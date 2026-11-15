@@ -2,6 +2,13 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.2.1
+
+Plume Viewer fonctionne depuis un téléphone sur le même Wi-Fi quand Windows considère le réseau comme « Public ».
+
+### Plume Viewer
+- **Les téléphones de votre Wi-Fi peuvent de nouveau se connecter** : sur un réseau que Windows considère comme « Public », le pare-feu de Windows bloquait sans rien dire la connexion du téléphone (« les deux appareils n'ont pas pu se joindre »). Plume Viewer le signale maintenant et le règle avec un seul bouton **Autoriser** (Windows vous demande de confirmer une fois). Retirer Plume Viewer retire aussi sa règle de pare-feu.
+
 ## 1.2.0 - 2026-11-12
 
 Quatre nouvelles applications rejoignent Plume Suite : **Plume Notepad** remplace le Bloc-notes de Windows et ajoute des pense-bêtes, **Plume Cut** monte vos vidéos, **Plume Create** retouche vos photos et crée vos visuels, et **Plume Boost** applique des réglages de performance mesurés et annulables. Plume FEx gagne les dossiers récents, les catégories et les mini-panneaux, Plume Media les dossiers épinglés et une frise, et Plume Suite peut faire des applis Plume vos applications par défaut de Windows. Win+E ouvre de nouveau Plume FEx sur le dernier Windows 11, et Plume Viewer fonctionne depuis un iPhone.

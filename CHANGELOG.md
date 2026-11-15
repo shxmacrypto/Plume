@@ -2,6 +2,13 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.2.1
+
+Plume Viewer works from a phone on the same Wi-Fi when Windows calls the network "Public".
+
+### Plume Viewer
+- **Phones on your Wi-Fi can connect again**: on a network Windows calls "Public", Windows Firewall silently dropped the phone's connection ("the two devices could not reach each other"). Plume Viewer now says so and fixes it with one **Allow** button (Windows asks you to confirm once). Removing Plume Viewer removes its firewall rule too.
+
 ## 1.2.0 - 2026-11-12
 
 Four new apps join Plume Suite: **Plume Notepad** replaces Windows Notepad and adds sticky pads, **Plume Cut** edits your videos, **Plume Create** retouches photos and designs posts, and **Plume Boost** applies measured performance tweaks you can undo. Plume FEx gets recent folders, categories and mini panels, Plume Media gets pinned folders and a timeline, and Plume Suite can make Plume apps your Windows default apps. Win+E opens Plume FEx again on the latest Windows 11, and Plume Viewer works from an iPhone.

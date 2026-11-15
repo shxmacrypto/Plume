@@ -4,11 +4,13 @@
 //
 //   plume-viewer.exe                 the window
 //   plume-viewer.exe --background    no window, only the icon near the clock (start with Windows)
-//   plume-viewer.exe --unregister    no more start with Windows, and the running Plume Viewer quits (uninstall)
+//   plume-viewer.exe --unregister    no more start with Windows, its firewall rule removed, and the running Plume Viewer quits (uninstall)
+//   plume-viewer.exe --firewall allow|remove   (as administrator) let phones on this network reach it, or not
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod capture;
 mod crypto;
+mod firewall;
 mod gate;
 mod i18n;
 mod input;
@@ -74,8 +76,17 @@ fn theme() -> Theme {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
     let background = args.iter().any(|a| a == "--background");
+    // run as administrator by Plume Viewer itself (Windows asked first): let phones on this network reach it, or not
+    if let Some(i) = args.iter().position(|a| a == "--firewall") {
+        let allow = args.get(i + 1).is_some_and(|a| a == "allow");
+        std::process::exit(firewall::apply(allow));
+    }
     if args.iter().any(|a| a == "--unregister") {
         sys::set_autostart(false);
+        // its firewall rule goes with it (Windows asks for the administrator's OK)
+        if firewall::has_rules() {
+            firewall::elevate("remove");
+        }
         if let Some(w) = window::find(MARK) {
             w.send_text("quit");
             // it closes its sessions and its link: wait for it, so its file can be removed

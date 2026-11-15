@@ -49,6 +49,7 @@ pub enum Id {
     Allow,
     Refuse,
     Disconnect,
+    Firewall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +101,9 @@ pub struct App {
     edit_pending: bool,
     pub autostart: bool,
     pub toast: Option<(String, Instant)>,
+    /// What Windows Firewall does with phones on this network (None: not read yet, or can't be read).
+    pub fw: Option<crate::firewall::State>,
+    fw_busy: bool,
     copied: Option<(Id, Instant)>,
     /// Read by the window hook: closing the window hides it instead (password set, or a session).
     pub keep: Rc<Cell<bool>>,
@@ -174,13 +178,37 @@ impl App {
             edit_pending: false,
             autostart: sys::autostart(),
             toast: None,
+            fw: None,
+            fw_busy: false,
             copied: None,
             keep,
             log: Vec::new(),
             quitting: false,
         };
         app.update_keep();
+        app.check_firewall(None);
         app
+    }
+
+    /// Reads the firewall away from the window (it can take a moment); after an Allow, `said` tells how it went.
+    fn check_firewall(&mut self, said: Option<bool>) {
+        let sender = self.win.sender();
+        std::thread::spawn(move || {
+            let state = crate::firewall::state();
+            sender.send(move |h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.fw = state;
+                    app.fw_busy = false;
+                    app.note(format!("firewall {state:?}"));
+                    if let Some(ok) = said {
+                        let open = state == Some(crate::firewall::State::Open);
+                        let text = if ok && open { app.s.fw_done } else { app.s.fw_failed };
+                        app.say(text.to_string(), cx);
+                    }
+                    cx.repaint();
+                }
+            });
+        });
     }
 
     pub fn site(&self) -> String {
@@ -383,6 +411,19 @@ impl App {
                     cx.timer(TICK, Some(500));
                 }
             }
+            Id::Firewall if !self.fw_busy => {
+                self.fw_busy = true;
+                let sender = self.win.sender();
+                std::thread::spawn(move || {
+                    let ok = crate::firewall::elevate("allow");
+                    sender.send(move |h, _| {
+                        if let Some(app) = h.as_any().downcast_mut::<App>() {
+                            app.check_firewall(Some(ok));
+                        }
+                    });
+                });
+            }
+            Id::Firewall => {}
             Id::NewCode => {
                 self.code = crypto::new_code();
                 self.note("new code".into());
@@ -665,6 +706,25 @@ impl App {
         h
     }
 
+    /// Windows Firewall blocks phones on this network: say it, with the one button that fixes it.
+    fn paint_firewall(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
+        if self.fw != Some(crate::firewall::State::Blocked) {
+            return 0.0;
+        }
+        let t = self.theme.clone();
+        let s = self.s;
+        let card = rect(x, y, cw, 80.0);
+        c.fill_round(card, 16.0, t.orange.fade(if t.dark { 0.16 } else { 0.1 }));
+        c.stroke_round(card, 16.0, t.orange.fade(0.5), 1.0);
+        let label = if self.fw_busy { "…" } else { s.fw_allow };
+        let bw = c.text_width(s.fw_allow, Font::BodyBold) + 40.0;
+        self.button(c, rect(card.right() - 20.0 - bw, y + 22.0, bw, 36.0), label, 1, Id::Firewall);
+        let tw = card.w - bw - 64.0;
+        c.text(s.fw_title, rect(x + 22.0, y + 14.0, tw, 22.0), Font::Title, t.t1, Align::Left);
+        c.text_block(s.fw_sub, rect(x + 22.0, y + 38.0, tw, 36.0), Font::Small, t.t2);
+        card.h + 16.0
+    }
+
     fn paint_live(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
         let Some(l) = &self.live else { return 0.0 };
         let t = self.theme.clone();
@@ -730,6 +790,7 @@ impl Handler for App {
         c.text(&fill(self.s.sub, &[("site", &host)]), rect(x, y, cw, 20.0), Font::Body, t.t3, Align::Left);
         y += 34.0;
         y += self.paint_live(c, x, y, cw);
+        y += self.paint_firewall(c, x, y, cw);
         y += self.paint_main(c, x, y, cw) + 16.0;
         y += self.paint_password(c, x, y, cw) + 16.0;
         self.paint_more(c, x, y, cw);

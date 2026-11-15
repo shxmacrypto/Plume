@@ -63,3 +63,12 @@ cargo build --profile fast -p plume-viewer --features test-hook  # build driven 
 
 With `PLUME_VIEWER_TEST_PORT`, the test build answers JSON commands on 127.0.0.1 (`state`, `click`, `type`, `quit`);
 with `PLUME_VIEWER_FAKE_INPUT=<file>` it writes the viewer's input to that file instead of moving the mouse.
+
+## Windows Firewall
+
+A phone on the same Wi-Fi reaches the PC directly; its browser hides its own address, so the PC can't open the way
+first. On a network Windows calls *Public*, Windows Firewall drops it unless Plume Viewer is allowed. Plume Viewer reads
+the rules (no rights needed) and, when they block it, shows a card with **Allow**: it runs `plume-viewer.exe --firewall
+allow` as administrator (one Windows prompt), which removes any rule for the program (a *Block* left by a refused
+Windows prompt) and adds an inbound *Allow* rule named "Plume Viewer". `--unregister` asks to remove it (`--firewall
+remove`). Tests use `PLUME_VIEWER_FAKE_FIREWALL=<file>` (test-hook builds only) and never touch the real firewall.
