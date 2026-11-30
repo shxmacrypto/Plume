@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "version": "1.3.1",
+  "apps": [
+    "music"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Albums stay in place",
+        "fr": "Les albums restent en place"
+      },
+      "text": {
+        "en": "Albums from an imported playlist no longer change places when the mouse moves, here and on Home.",
+        "fr": "Les albums d'une playlist importée ne changent plus de place quand la souris bouge, ici et sur l'accueil."
+      },
+      "picture": {
+        "dark": "albums-dark.jpg",
+        "light": "albums-light.jpg"
+      }
+    }
+  ]
+}

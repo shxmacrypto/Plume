@@ -2,6 +2,13 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.3.1 - 2026-11-30
+
+Coming from Plume Suite 1.2? Jam, Plume Mail, the site panel and the rest are in the [1.3.0 notes](https://github.com/shxmacrypto/Plume/releases/tag/v1.3.0).
+
+### Plume Music
+- **Albums stay in place**: on the Albums page and on Home, albums added at the same moment (an imported playlist) changed places at every move of the mouse.
+
 ## 1.3.0 - 2026-11-29
 
 Listen together with a **Jam** in Plume Music, with your playlists in your own order, backgrounds that follow the sound and lyrics for many more songs. **Plume Mail** joins the suite, Plume Web gets a panel for each site, and Plume Suite shows you what is new, in pictures.

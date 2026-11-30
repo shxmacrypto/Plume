@@ -908,7 +908,7 @@ impl App {
             View::Artist(name) => {
                 let n = name.to_lowercase();
                 let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.artist.to_lowercase().contains(&n)).collect();
-                v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)));
+                v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)).then(a.key.cmp(&b.key)));
                 v.into_iter().map(|t| t.key.clone()).collect()
             }
             _ => Vec::new(),

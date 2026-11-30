@@ -252,7 +252,7 @@ impl App {
         }
         // made for you: radios of the most played songs
         let mut top: Vec<&Track> = self.lib.tracks.values().filter(|t| t.plays > 0 && t.yt.is_some()).collect();
-        top.sort_by_key(|t| std::cmp::Reverse(t.plays));
+        top.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.key.cmp(&b.key)));
         let mut seen = std::collections::HashSet::new();
         let mixes: Vec<Card> = top
             .into_iter()
@@ -397,7 +397,8 @@ impl App {
             .into_iter()
             .map(|(name, n)| {
                 let lower = name.to_lowercase();
-                let cover = self.lib.tracks.values().find(|t| t.artist.to_lowercase().starts_with(&lower)).and_then(art::source);
+                let cover =
+                    self.lib.tracks.values().filter(|t| t.artist.to_lowercase().starts_with(&lower)).min_by(|a, b| a.key.cmp(&b.key)).and_then(art::source);
                 Card {
                     kind: CardKind::Artist(name.clone()),
                     title: name,

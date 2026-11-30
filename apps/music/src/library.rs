@@ -212,7 +212,15 @@ impl Library {
     /// Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
     pub fn songs(&self) -> Vec<&Track> {
         let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.local() || t.liked || self.in_playlist(&t.key)).collect();
-        v.sort_by(|a, b| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()).then(a.album.cmp(&b.album)).then(a.no.cmp(&b.no)).then(a.title.cmp(&b.title)));
+        v.sort_by(|a, b| {
+            a.artist
+                .to_lowercase()
+                .cmp(&b.artist.to_lowercase())
+                .then(a.album.cmp(&b.album))
+                .then(a.no.cmp(&b.no))
+                .then(a.title.cmp(&b.title))
+                .then(a.key.cmp(&b.key))
+        });
         v
     }
 
@@ -220,7 +228,8 @@ impl Library {
         self.playlists.iter().any(|p| p.tracks.iter().any(|k| k == key))
     }
 
-    /// Albums (artist, album, its songs in order), the most recently added first.
+    /// Albums (artist, album, its songs in order), the most recently added first. The order never depends on the map (it
+    /// changes at every call): a playlist gives the same date to all its albums.
     pub fn albums(&self) -> Vec<(String, String, Vec<String>)> {
         let mut map: HashMap<String, (String, String, Vec<&Track>, u64)> = HashMap::new();
         for t in self.songs() {
@@ -231,11 +240,11 @@ impl Library {
             e.3 = e.3.max(t.added);
             e.2.push(t);
         }
-        let mut v: Vec<_> = map.into_values().collect();
-        v.sort_by_key(|a| std::cmp::Reverse(a.3));
+        let mut v: Vec<_> = map.into_iter().collect();
+        v.sort_by(|(ka, a), (kb, b)| b.3.cmp(&a.3).then(ka.cmp(kb)));
         v.into_iter()
-            .map(|(ar, al, mut ts, _)| {
-                ts.sort_by_key(|t| (t.no, t.title.clone()));
+            .map(|(_, (ar, al, mut ts, _))| {
+                ts.sort_by(|a, b| a.no.cmp(&b.no).then(a.title.cmp(&b.title)).then(a.key.cmp(&b.key)));
                 (ar, al, ts.into_iter().map(|t| t.key.clone()).collect())
             })
             .collect()
@@ -258,13 +267,13 @@ impl Library {
 
     pub fn liked(&self) -> Vec<String> {
         let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.liked).collect();
-        v.sort_by_key(|t| std::cmp::Reverse(t.added));
+        v.sort_by(|a, b| b.added.cmp(&a.added).then(a.key.cmp(&b.key)));
         v.into_iter().map(|t| t.key.clone()).collect()
     }
 
     pub fn downloaded(&self) -> Vec<String> {
         let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.local() && (t.yt.is_some() || t.url.is_some())).collect();
-        v.sort_by_key(|t| std::cmp::Reverse(t.added));
+        v.sort_by(|a, b| b.added.cmp(&a.added).then(a.key.cmp(&b.key)));
         v.into_iter().map(|t| t.key.clone()).collect()
     }
 
@@ -282,7 +291,7 @@ impl Library {
                 words.iter().all(|w| hay.contains(w.as_str()))
             })
             .collect();
-        v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)));
+        v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)).then(a.key.cmp(&b.key)));
         v.into_iter().take(50).map(|t| t.key.clone()).collect()
     }
 
@@ -384,6 +393,36 @@ pub fn safe_name(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every album of an imported playlist has the same date: they must still come in the same order each time (the page
+    /// asks at every repaint, so at every move of the mouse).
+    #[test]
+    fn lists_keep_their_order() {
+        let mut l = Library::default();
+        for i in 0..60 {
+            let key = format!("yt:{i}");
+            l.upsert(Track {
+                key: key.clone(),
+                title: format!("Song {}", i % 7),
+                artist: format!("Band {}", i % 20),
+                album: format!("Album {}", i % 30),
+                added: 5,
+                liked: true,
+                ..Default::default()
+            });
+        }
+        let (albums, liked, artists, songs) = (l.albums(), l.liked(), l.artists(), l.songs().iter().map(|t| t.key.clone()).collect::<Vec<_>>());
+        assert!(albums.len() >= 30);
+        for _ in 0..20 {
+            assert_eq!(l.albums(), albums);
+            // the same songs in another map (another run of the app)
+            let again = Library { tracks: l.tracks.iter().map(|(k, t)| (k.clone(), t.clone())).collect(), ..Default::default() };
+            assert_eq!(again.albums(), albums);
+            assert_eq!(again.liked(), liked);
+            assert_eq!(again.artists(), artists);
+            assert_eq!(again.songs().iter().map(|t| t.key.clone()).collect::<Vec<_>>(), songs);
+        }
+    }
 
     #[test]
     fn upsert_keeps_user_data() {

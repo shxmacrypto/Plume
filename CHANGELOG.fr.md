@@ -2,6 +2,13 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.3.1 - 2026-11-30
+
+Vous venez de Plume Suite 1.2 ? La Jam, Plume Mail, le panneau des sites et le reste sont dans les [notes de la 1.3.0](https://github.com/shxmacrypto/Plume/releases/tag/v1.3.0).
+
+### Plume Music
+- **Les albums restent en place** : sur la page Albums et l'accueil, les albums ajoutés au même moment (une playlist importée) changeaient de place à chaque mouvement de la souris.
+
 ## 1.3.0 - 2026-11-29
 
 Écoutez à plusieurs avec une **Jam** dans Plume Music, avec vos playlists dans votre ordre, des fonds qui suivent le son et des paroles pour bien plus de titres. **Plume Mail** rejoint la suite, Plume Web gagne un panneau pour chaque site, et Plume Suite vous montre les nouveautés, en images.
