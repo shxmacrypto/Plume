@@ -3,12 +3,22 @@
 
 use crate::{
     message::{self, Summary},
-    net::{Conn, Security, sasl_plain},
+    net::{Conn, Endpoint, Security, sasl_plain, unbase64},
+    trouble::{Trouble, words},
 };
 use std::{
     fmt,
     io::{self, Read, Write},
+    time::{Duration, Instant},
 };
+
+/// Ce qu'un serveur peut nous envoyer au plus : il ne doit pas pouvoir remplir la mémoire ni nous tenir pour toujours.
+const LINE_MAX: usize = 16 * 1024 * 1024;
+pub const MESSAGE_MAX: usize = 64 * 1024 * 1024;
+const ANSWER_MAX: usize = 160 * 1024 * 1024;
+/// Listes emboîtées : au-delà, les parenthèses sont ignorées.
+const DEPTH_MAX: usize = 32;
+const COMMAND_MAX: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug)]
 pub enum Error {
@@ -18,13 +28,39 @@ pub enum Error {
     No(String),
     /// Une réponse qu'on ne comprend pas.
     Bad(String),
+    /// Le nom et le mot de passe sont refusés.
+    SignIn(String),
+    /// Le serveur n'accepte pas de mot de passe.
+    NoPasswords,
+    /// Un serveur de Microsoft 365.
+    Microsoft,
+    /// Le message n'est plus sur le serveur.
+    Gone,
+}
+
+impl Error {
+    /// Ce qu'il faut dire à la personne, en parlant de ce serveur.
+    pub fn trouble(&self, host: &str) -> Trouble {
+        match self {
+            Error::Io(e) => Trouble::from_io(host, e),
+            Error::No(m) => Trouble::Refused(words(m)),
+            Error::Bad(m) => Trouble::Strange(words(m)),
+            Error::SignIn(m) => Trouble::SignIn(words(m)),
+            Error::NoPasswords => Trouble::NoPasswords(host.to_string()),
+            Error::Microsoft => Trouble::Microsoft,
+            Error::Gone => Trouble::Gone,
+        }
+    }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io(e) => write!(f, "{e}"),
-            Error::No(m) | Error::Bad(m) => f.write_str(m),
+            Error::No(m) | Error::Bad(m) | Error::SignIn(m) => f.write_str(m),
+            Error::NoPasswords => f.write_str("the server does not accept passwords"),
+            Error::Microsoft => f.write_str("a Microsoft 365 server"),
+            Error::Gone => f.write_str("the message is no longer on the server"),
         }
     }
 }
@@ -241,26 +277,78 @@ pub struct Imap {
     pub caps: Vec<String>,
     /// Le compte rendu de la dernière commande acceptée (« A7 OK [APPENDUID 77 12] done »).
     last_ok: String,
+    /// Jusqu'où la ligne en cours d'arrivée a déjà été regardée.
+    scanned: usize,
+    /// Octets reçus pour la commande en cours, et quand elle doit avoir fini.
+    answered: usize,
+    deadline: Instant,
+    /// Le mot d'accueil est celui d'un serveur de Microsoft 365.
+    microsoft: bool,
+}
+
+/// Un mot d'accueil de Microsoft 365 : « ... Microsoft Exchange IMAP4 service is ready. [nom du serveur en base64] ».
+/// Un serveur Exchange d'entreprise dit la même chose, mais son nom n'est pas chez Microsoft.
+fn greets_like_microsoft(greeting: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(greeting);
+    let Some(inside) = text.rsplit_once('[').and_then(|(_, r)| r.split(']').next()).filter(|_| text.contains("Microsoft Exchange")) else { return false };
+    String::from_utf8_lossy(&unbase64(inside)).replace('\0', "").to_ascii_lowercase().contains(".outlook.com")
 }
 
 impl Imap {
     /// Se connecte et lit le mot d'accueil du serveur. Rien n'est envoyé en clair si `security` n'est pas `Plain`.
-    pub fn connect(host: &str, port: u16, security: Security) -> Result<Imap> {
-        let mut imap = Imap { conn: Conn::connect(host, port, security)?, buf: Vec::new(), at: 0, tag: 0, caps: vec![], last_ok: String::new() };
+    pub fn connect(server: &Endpoint) -> Result<Imap> {
+        Imap::greeted(Conn::connect(server)?, server)
+    }
+
+    fn greeted(conn: Conn, server: &Endpoint) -> Result<Imap> {
+        let mut imap = Imap::over(conn, 0);
         let greeting = imap.line()?;
-        if !greeting.starts_with(b"* OK") && !greeting.starts_with(b"* PREAUTH") {
+        // « PREAUTH » (déjà identifié) ferait croire que tout va bien sans mot de passe ni chiffrement : refusé
+        if !greeting.starts_with(b"* OK") {
             return Err(Error::Bad(String::from_utf8_lossy(&greeting).into_owned()));
         }
-        if security == Security::StartTls {
+        let microsoft = greets_like_microsoft(&greeting);
+        if server.security == Security::StartTls {
             imap.command("STARTTLS")?;
+            // quelqu'un sur le chemin aurait glissé des réponses en clair pour qu'elles comptent une fois chiffré
+            if imap.at < imap.buf.len() {
+                return Err(Error::Bad("unexpected data before encryption".into()));
+            }
             // rien de ce qui a été reçu en clair ne compte plus
-            imap.buf.clear();
-            imap.at = 0;
             let Imap { conn, .. } = imap;
-            imap = Imap { conn: conn.secure(host)?, buf: Vec::new(), at: 0, tag: 1, caps: vec![], last_ok: String::new() };
+            imap = Imap::over(conn.secure(server)?, 1);
         }
+        imap.microsoft = microsoft;
         imap.capabilities()?;
         Ok(imap)
+    }
+
+    fn over(conn: Conn, tag: u32) -> Imap {
+        Imap {
+            conn,
+            buf: Vec::new(),
+            at: 0,
+            tag,
+            caps: vec![],
+            last_ok: String::new(),
+            scanned: 0,
+            answered: 0,
+            deadline: Instant::now() + COMMAND_MAX,
+            microsoft: false,
+        }
+    }
+
+    /// L'empreinte du certificat du serveur.
+    pub fn certificate(&self) -> String {
+        self.conn.certificate()
+    }
+
+    /// Une commande commence : le compte de ce qu'elle reçoit repart de zéro.
+    fn begin(&mut self) -> String {
+        self.tag = self.tag.wrapping_add(1);
+        self.answered = 0;
+        self.deadline = Instant::now() + COMMAND_MAX;
+        format!("A{}", self.tag)
     }
 
     fn capabilities(&mut self) -> Result<()> {
@@ -280,14 +368,23 @@ impl Imap {
     // ───────────────────────── lire ─────────────────────────
 
     fn fill(&mut self) -> io::Result<()> {
-        if self.at > 0 && self.at == self.buf.len() {
-            self.buf.clear();
+        // ce qui est déjà lu s'en va (d'un coup, pas à chaque fois)
+        if self.at > 0 && (self.at == self.buf.len() || self.at > 1024 * 1024) {
+            self.buf.drain(..self.at);
+            self.scanned = self.scanned.saturating_sub(self.at);
             self.at = 0;
         }
         let mut chunk = [0u8; 16 * 1024];
         let n = self.conn.read(&mut chunk)?;
         if n == 0 {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the server closed the connection"));
+        }
+        self.answered += n;
+        if self.answered > ANSWER_MAX {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "the server answered too much"));
+        }
+        if Instant::now() > self.deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the server took too long"));
         }
         self.buf.extend_from_slice(&chunk[..n]);
         Ok(())
@@ -296,21 +393,33 @@ impl Imap {
     /// Une ligne, sans son retour à la ligne.
     fn line(&mut self) -> io::Result<Vec<u8>> {
         loop {
-            if let Some(end) = self.buf[self.at..].iter().position(|&b| b == b'\n') {
-                let line = self.buf[self.at..self.at + end].strip_suffix(b"\r").unwrap_or(&self.buf[self.at..self.at + end]).to_vec();
-                self.at += end + 1;
+            // seule la partie neuve se regarde : une ligne immense ne se relit pas à chaque paquet
+            let from = self.scanned.max(self.at);
+            if let Some(end) = self.buf[from..].iter().position(|&b| b == b'\n').map(|i| from + i) {
+                let line = &self.buf[self.at..end];
+                let line = line.strip_suffix(b"\r").unwrap_or(line).to_vec();
+                self.at = end + 1;
+                self.scanned = self.at;
                 return Ok(line);
+            }
+            self.scanned = self.buf.len();
+            if self.buf.len() - self.at > LINE_MAX {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "a line is too long"));
             }
             self.fill()?;
         }
     }
 
     fn exact(&mut self, n: usize) -> io::Result<Vec<u8>> {
+        if n > MESSAGE_MAX {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "the message is too big"));
+        }
         while self.buf.len() - self.at < n {
             self.fill()?;
         }
         let data = self.buf[self.at..self.at + n].to_vec();
         self.at += n;
+        self.scanned = self.at;
         Ok(data)
     }
 
@@ -323,7 +432,9 @@ impl Imap {
             match data[i] {
                 b' ' => i += 1,
                 b'(' => {
-                    stack.push(vec![]);
+                    if stack.len() <= DEPTH_MAX {
+                        stack.push(vec![]);
+                    }
                     i += 1;
                 }
                 b')' => {
@@ -358,11 +469,11 @@ impl Imap {
                 }
                 _ => {
                     // un mot ; entre crochets, espaces et parenthèses en font partie : BODY[HEADER.FIELDS (FROM TO)]
-                    let (start, mut depth) = (i, 0);
+                    let (start, mut depth) = (i, 0usize);
                     while i < data.len() {
                         match data[i] {
                             b'[' => depth += 1,
-                            b']' => depth = (depth as i32 - 1).max(0) as usize,
+                            b']' => depth = depth.saturating_sub(1),
                             b' ' | b'(' | b')' if depth == 0 => break,
                             _ => {}
                         }
@@ -388,8 +499,7 @@ impl Imap {
     }
 
     fn send(&mut self, parts: &[Part]) -> Result<Vec<Vec<Tok>>> {
-        self.tag += 1;
-        let tag = format!("A{}", self.tag);
+        let tag = self.begin();
         let mut data: Vec<Vec<Tok>> = vec![];
         let mut out = format!("{tag} ").into_bytes();
         for part in parts {
@@ -457,15 +567,37 @@ impl Imap {
 
     /// S'identifie. Le mot de passe ne part jamais sur une connexion en clair, sauf vers un serveur d'essai.
     pub fn login(&mut self, user: &str, password: &str) -> Result<()> {
+        // Microsoft 365 n'accepte plus de mot de passe : il n'en reçoit donc pas
+        if self.microsoft {
+            return Err(Error::Microsoft);
+        }
+        if !self.conn.may_carry_secrets() {
+            return Err(Error::Bad("the connection is not encrypted".into()));
+        }
+        if self.can("LOGINDISABLED") && !self.can("AUTH=PLAIN") {
+            return Err(Error::NoPasswords);
+        }
+        match self.try_login(user, password) {
+            Err(Error::No(m)) if !passing(&m) => Err(Error::SignIn(m)),
+            other => other,
+        }?;
+        // une fois identifié, le serveur en dit souvent plus sur ce qu'il sait faire
+        self.capabilities()
+    }
+
+    fn try_login(&mut self, user: &str, password: &str) -> Result<()> {
         if self.can("AUTH=PLAIN") {
-            self.tag += 1;
-            let tag = format!("A{}", self.tag);
+            let tag = self.begin();
+            let mut sent = false;
             self.conn.write_all(format!("{tag} AUTHENTICATE PLAIN\r\n").as_bytes())?;
             self.conn.flush()?;
             loop {
                 let line = self.line()?;
                 if line.starts_with(b"+") {
-                    self.conn.write_all(format!("{}\r\n", sasl_plain(user, password)).as_bytes())?;
+                    // une seule fois ; à une seconde question, « * » abandonne
+                    let reply = if sent { "*\r\n".to_string() } else { format!("{}\r\n", sasl_plain(user, password)) };
+                    sent = true;
+                    self.conn.write_all(reply.as_bytes())?;
                     self.conn.flush()?;
                 } else if let Some(done) = self.status(&tag, &line) {
                     done?;
@@ -479,15 +611,16 @@ impl Imap {
             Imap::arg(&mut parts, password);
             self.send(&parts)?;
         }
-        // une fois identifié, le serveur en dit souvent plus sur ce qu'il sait faire
-        self.capabilities()
+        Ok(())
     }
 
     /// S'identifie par un jeton du fournisseur (XOAUTH2), comme l'exige Microsoft.
     pub fn login_token(&mut self, user: &str, token: &str) -> Result<()> {
+        if !self.conn.may_carry_secrets() {
+            return Err(Error::Bad("the connection is not encrypted".into()));
+        }
         let sasl = crate::oauth::xoauth2(user, token);
-        self.tag += 1;
-        let tag = format!("A{}", self.tag);
+        let tag = self.begin();
         // la réponse initiale tient sur la ligne de commande quand le serveur le permet (SASL-IR)
         let mut sent = self.can("SASL-IR");
         let first = if sent { format!("{tag} AUTHENTICATE XOAUTH2 {sasl}\r\n") } else { format!("{tag} AUTHENTICATE XOAUTH2\r\n") };
@@ -587,9 +720,9 @@ impl Imap {
         items.chunks(2).find(|pair| pair[0].atom().is_some_and(|a| a.to_ascii_uppercase().starts_with(name))).and_then(|pair| pair.get(1))
     }
 
-    /// Le numéro et les drapeaux de tous les messages du dossier ouvert.
-    pub fn all_flags(&mut self) -> Result<Vec<(u32, Flags)>> {
-        let data = self.command("UID FETCH 1:* (UID FLAGS)")?;
+    /// Le numéro et les drapeaux des `limit` messages les plus récents du dossier ouvert, qui en compte `exists`.
+    pub fn recent_flags(&mut self, exists: u32, limit: u32) -> Result<Vec<(u32, Flags)>> {
+        let data = self.command(&format!("FETCH {}:* (UID FLAGS)", exists.saturating_sub(limit) + 1))?;
         let mut all: Vec<(u32, Flags)> = Imap::fetched(&data)
             .filter_map(|items| {
                 let uid = Imap::item(items, "UID")?.number()?;
@@ -643,7 +776,7 @@ impl Imap {
                 Some(Tok::Text(bytes)) => Some(bytes.clone()),
                 _ => None,
             })
-            .ok_or_else(|| Error::No("The message is no longer on the server.".into()))
+            .ok_or(Error::Gone)
     }
 
     /// Pose ou retire un drapeau (« \Seen », « \Flagged ») sur des messages du dossier ouvert.
@@ -735,14 +868,14 @@ impl Imap {
     /// à chaque fois ; l'attente dure tant que `stop` ne dit pas d'arrêter (regardé toutes les deux secondes) et se
     /// renouvelle toutes les 25 minutes, comme le demande la norme. Ne revient qu'à l'arrêt ou sur une panne.
     pub fn idle(&mut self, stop: &dyn Fn() -> bool, changed: &mut dyn FnMut()) -> Result<()> {
-        use std::time::{Duration, Instant};
         const TICK: Duration = Duration::from_secs(2);
         const RENEW: Duration = Duration::from_secs(25 * 60);
         self.conn.set_read_timeout(Some(TICK))?;
         let result = (|| -> Result<()> {
             loop {
-                self.tag += 1;
-                let tag = format!("A{}", self.tag);
+                let tag = self.begin();
+                // l'attente dure exprès ; seule la réponse au renouvellement est pressée
+                self.deadline = Instant::now() + RENEW + COMMAND_MAX;
                 self.conn.write_all(format!("{tag} IDLE\r\n").as_bytes())?;
                 self.conn.flush()?;
                 let started = Instant::now();
@@ -752,10 +885,14 @@ impl Imap {
                         Ok(line) => line,
                         // rien de neuf pendant deux secondes : faut-il s'arrêter, ou renouveler l'attente ?
                         Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                            if Instant::now() > self.deadline {
+                                return Err(e.into());
+                            }
                             if !done_sent && (stop() || started.elapsed() >= RENEW) {
                                 self.conn.write_all(b"DONE\r\n")?;
                                 self.conn.flush()?;
                                 done_sent = true;
+                                self.deadline = Instant::now() + Duration::from_secs(20);
                             }
                             continue;
                         }
@@ -778,7 +915,7 @@ impl Imap {
                 }
             }
         })();
-        let _ = self.conn.set_read_timeout(Some(Duration::from_secs(90)));
+        self.conn.be_patient();
         result
     }
 
@@ -788,8 +925,15 @@ impl Imap {
     }
 
     pub fn logout(mut self) {
+        let _ = self.conn.set_read_timeout(Some(Duration::from_secs(3)));
         let _ = self.command("LOGOUT");
     }
+}
+
+/// Un refus qui peut passer tout seul (serveur occupé, trop de connexions), et qui ne dit rien du mot de passe.
+fn passing(message: &str) -> bool {
+    let m = message.to_ascii_uppercase();
+    ["[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]", "TOO MANY SIMULTANEOUS", "TRY AGAIN LATER"].iter().any(|k| m.contains(k))
 }
 
 #[cfg(test)]
@@ -866,7 +1010,7 @@ pub(crate) mod tests {
                 ("DONE", "A9 OK idle done\r\n".into()),
             ],
         );
-        let mut imap = Imap::connect("127.0.0.1", port, Security::Plain).unwrap();
+        let mut imap = Imap::connect(&Endpoint::new("127.0.0.1", port, Security::Plain)).unwrap();
         imap.login("sam", "pw").unwrap();
         assert_eq!(imap.append_draft("Drafts", b"Subject: x").unwrap(), Some(12));
         imap.select("INBOX").unwrap();
@@ -894,7 +1038,7 @@ pub(crate) mod tests {
                     "* LIST (\\HasNoChildren) \"/\" INBOX\r\n* LIST (\\HasNoChildren \\Sent) \"/\" \"&AMk-l&AOk-ments envoy&AOk-s\"\r\n* LIST (\\Noselect \\HasChildren) \"/\" Work\r\n* LIST (\\HasNoChildren) \"/\" {12}\r\nWork/Plume 1\r\n* LIST (\\HasNoChildren) \"/\" Trash\r\n{tag} OK done\r\n".into(),
                 ),
                 ("SELECT \"INBOX\"", "* 2 EXISTS\r\n* OK [UIDVALIDITY 77] ok\r\n* OK [UIDNEXT 9] next\r\n* FLAGS (\\Seen)\r\n{tag} OK [READ-WRITE] done\r\n".into()),
-                ("UID FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 4 FLAGS (\\Seen \\Answered))\r\n* 2 FETCH (FLAGS (\\Flagged) UID 8)\r\n{tag} OK done\r\n".into()),
+                ("FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 4 FLAGS (\\Seen \\Answered))\r\n* 2 FETCH (FLAGS (\\Flagged) UID 8)\r\n{tag} OK done\r\n".into()),
                 (
                     "UID FETCH 4,8 (UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS",
                     format!("* 1 FETCH (UID 4 FLAGS (\\Seen) RFC822.SIZE 1234 INTERNALDATE \"10-Nov-2026 12:00:05 +0000\" BODY[HEADER.FIELDS (DATE FROM TO)] {{{}}}\r\n{header})\r\n* 2 FETCH (UID 8 FLAGS () RFC822.SIZE 99 INTERNALDATE \"09-Nov-2026 08:30:00 -0500\" BODY[HEADER.FIELDS (DATE FROM TO)] {{2}}\r\n\r\n)\r\n{{tag}} OK done\r\n", header.len()),
@@ -908,7 +1052,7 @@ pub(crate) mod tests {
                 ("SELECT \"Nope\"", "{tag} NO [NONEXISTENT] Unknown Mailbox: Nope\r\n".into()),
             ],
         );
-        let mut imap = Imap::connect("127.0.0.1", port, Security::Plain).unwrap();
+        let mut imap = Imap::connect(&Endpoint::new("127.0.0.1", port, Security::Plain)).unwrap();
         imap.login("sam", "p\"ss é").unwrap();
         assert!(imap.can("MOVE") && imap.can("UIDPLUS") && !imap.can("AUTH=PLAIN"));
         let folders = imap.folders().unwrap();
@@ -925,7 +1069,7 @@ pub(crate) mod tests {
         );
         assert_eq!(folders[1].raw, "&AMk-l&AOk-ments envoy&AOk-s");
         assert_eq!(imap.select("INBOX").unwrap(), Mailbox { exists: 2, uid_validity: 77, uid_next: 9 });
-        let flags = imap.all_flags().unwrap();
+        let flags = imap.recent_flags(2, 500).unwrap();
         assert_eq!(flags.iter().map(|f| f.0).collect::<Vec<_>>(), [4, 8]);
         assert!(flags[0].1.seen && flags[0].1.answered && flags[1].1.flagged && !flags[1].1.seen);
         let list = imap.summaries(&[4, 8]).unwrap();
@@ -944,6 +1088,144 @@ pub(crate) mod tests {
         match imap.select("Nope") {
             Err(Error::No(m)) => assert!(m.contains("Unknown Mailbox")),
             other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// Des serveurs hostiles : réponses abîmées, immenses, emboîtées, tentatives d'éteindre le chiffrement.
+#[cfg(test)]
+mod hostile {
+    use super::*;
+    use crate::fuzz;
+    use std::net::TcpListener;
+
+    /// Un serveur qui envoie tout ceci d'un coup à chaque connexion, lit ce qu'on lui dit, puis ferme. Renvoie son port
+    /// et de quoi relire ce qu'il a entendu.
+    fn shouts(data: Vec<u8>) -> (u16, std::sync::mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+            let _ = stream.write_all(&data);
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let mut heard = Vec::new();
+            let _ = stream.read_to_end(&mut heard);
+            let _ = tx.send(String::from_utf8_lossy(&heard).into_owned());
+        });
+        (port, rx)
+    }
+
+    fn plain(port: u16) -> Result<Imap> {
+        Imap::connect(&Endpoint::new("127.0.0.1", port, Security::Plain))
+    }
+
+    /// Une séance entière, avec un serveur qui répond ce qu'il veut.
+    fn session(said: Vec<u8>) -> Result<()> {
+        let mut imap = Imap::greeted(Conn::Said(io::Cursor::new(said)), &Endpoint::new("x", 1, Security::Plain))?;
+        let _ = imap.login("sam", "pw");
+        let _ = imap.folders();
+        let _ = imap.select("INBOX");
+        let _ = imap.recent_flags(2, 500);
+        let _ = imap.summaries(&[4, 8]);
+        let _ = imap.body(4);
+        let _ = imap.search_text(&["x".into()]);
+        let _ = imap.append_draft("Drafts", b"x");
+        Ok(())
+    }
+
+    const SEED: &str = "* OK ready\r\n* CAPABILITY IMAP4rev1 MOVE\r\nA1 OK\r\nA2 OK\r\n* CAPABILITY IMAP4rev1\r\nA3 OK\r\n* LIST (\\HasNoChildren) \"/\" INBOX\r\n* LIST (\\Sent) \"/\" {4}\r\nSent\r\n* LIST () NIL \"&AMk-t&AOk-\"\r\nA4 OK\r\n* 2 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\nA5 OK\r\n* 1 FETCH (UID 4 FLAGS (\\Seen))\r\nA6 OK\r\n* 1 FETCH (UID 4 FLAGS () RFC822.SIZE 12 INTERNALDATE \"10-Nov-2026 12:00:05 +0000\" BODY[HEADER.FIELDS (DATE FROM)] {12}\r\nSubject: x\r\n)\r\nA7 OK\r\n* 1 FETCH (UID 4 BODY[] {5}\r\nHello)\r\nA8 OK\r\n* SEARCH 4 8\r\nA9 OK\r\n+ go\r\nA10 OK [APPENDUID 7 12] x\r\n";
+
+    #[test]
+    fn random_and_mangled_answers() {
+        let n = fuzz::run(3.0, |rng| {
+            let data = if rng.below(5) == 0 {
+                let size = rng.below(400);
+                rng.bytes(size)
+            } else {
+                rng.mangle(SEED.as_bytes())
+            };
+            let _ = session(data);
+        });
+        assert!(n > 20, "{n}");
+        // la même séance, intacte, se lit bien
+        assert!(session(SEED.as_bytes().to_vec()).is_ok());
+    }
+
+    #[test]
+    fn names_never_break() {
+        fuzz::run(0.5, |rng| {
+            let raw = String::from_utf8_lossy(&rng.mangle("Work/&AMk-t&AOk-/&ZeVnLIqe-".as_bytes())).into_owned();
+            let _ = decode_name(&raw);
+            let _ = message::parse_internal_date(&String::from_utf8_lossy(&rng.mangle(b"10-Nov-2026 12:00:05 +0000")));
+        });
+    }
+
+    #[test]
+    fn huge_and_nested_answers() {
+        let start = Instant::now();
+        let with = |answer: Vec<u8>| {
+            let mut data = b"* OK ready\r\n* CAPABILITY IMAP4rev1\r\nA1 OK\r\n".to_vec();
+            data.extend(answer);
+            let (port, _rx) = shouts(data);
+            plain(port).and_then(|mut imap| imap.folders())
+        };
+        // des millions de parenthèses : ni pile épuisée, ni mémoire dévorée
+        let deep = [b"* LIST ".to_vec(), b"(".repeat(3_000_000), b")".repeat(3_000_000), b"\r\nA2 OK\r\n".to_vec()].concat();
+        assert!(with(deep).is_ok());
+        let open = [b"* LIST ".to_vec(), b"(".repeat(3_000_000), b"\r\nA2 OK\r\n".to_vec()].concat();
+        assert!(with(open).is_ok());
+        // un littéral plus gros que tout message, ou dont la taille déborde
+        for n in ["99999999999", "99999999999999999999999999", "18446744073709551615"] {
+            assert!(with(format!("* LIST () \"/\" {{{n}}}\r\nx").into_bytes()).is_err());
+        }
+        // une ligne sans fin
+        assert!(with([b"* LIST ".to_vec(), b"x".repeat(LINE_MAX + 100_000)].concat()).is_err());
+        // une ligne longue mais permise, arrivée par petits paquets, se lit sans y passer la journée
+        assert!(with([b"* SEARCH".to_vec(), b" 1234567".repeat(1_000_000), b"\r\nA2 OK\r\n".to_vec()].concat()).is_ok());
+        assert!(start.elapsed() < Duration::from_secs(60), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn encryption_cannot_be_turned_off() {
+        let start_tls = |port| Imap::connect(&Endpoint::new("localhost", port, Security::StartTls));
+        // le serveur (ou quelqu'un devant lui) ne propose pas de chiffrer : rien ne lui est confié
+        let (port, rx) = shouts(b"* OK ready\r\nA1 NO not here\r\n* CAPABILITY IMAP4rev1\r\nA2 OK\r\nA3 OK\r\n".to_vec());
+        assert!(matches!(start_tls(port), Err(Error::No(_))));
+        assert_eq!(rx.recv().unwrap().trim(), "A1 STARTTLS");
+        // des réponses glissées en clair avant le chiffrement : refusé
+        let (port, rx) = shouts(b"* OK ready\r\nA1 OK go\r\n* CAPABILITY IMAP4rev1\r\nA2 OK\r\n".to_vec());
+        assert!(matches!(start_tls(port), Err(Error::Bad(_))));
+        assert_eq!(rx.recv().unwrap().trim(), "A1 STARTTLS");
+        // « déjà identifié » : refusé, dans les deux façons de se connecter
+        for security in [Security::StartTls, Security::Plain] {
+            let (port, rx) = shouts(b"* PREAUTH hello\r\nA1 OK\r\n".to_vec());
+            assert!(matches!(Imap::connect(&Endpoint::new("127.0.0.1", port, security)), Err(Error::Bad(_))));
+            assert_eq!(rx.recv().unwrap(), "");
+        }
+    }
+
+    #[test]
+    fn passwords_are_not_given_where_they_are_not_wanted() {
+        // Microsoft 365, reconnu à son mot d'accueil (le nom de son serveur y est en base64)
+        let name = crate::net::base64(b"YT4PR01CA0012.CANPRD01.PROD.OUTLOOK.COM");
+        let hello = format!("* OK The Microsoft Exchange IMAP4 service is ready. [{name}]\r\n* CAPABILITY IMAP4 AUTH=PLAIN\r\nA1 OK\r\n+ \r\n");
+        let (port, rx) = shouts(hello.clone().into_bytes());
+        assert!(matches!(plain(port).unwrap().login("sam", "s3cret"), Err(Error::Microsoft)));
+        assert!(!rx.recv().unwrap().contains("AUTHENTICATE"));
+        assert!(greets_like_microsoft(hello.as_bytes()));
+        // un serveur Exchange d'entreprise garde ses mots de passe
+        let own = format!("* OK The Microsoft Exchange IMAP4 service is ready. [{}]", crate::net::base64(b"mail.contoso.example"));
+        assert!(!greets_like_microsoft(own.as_bytes()) && !greets_like_microsoft(b"* OK [x] ready"));
+        // un serveur qui n'en veut pas
+        let (port, rx) = shouts(b"* OK ready\r\n* CAPABILITY IMAP4rev1 LOGINDISABLED AUTH=XOAUTH2\r\nA1 OK\r\n".to_vec());
+        assert!(matches!(plain(port).unwrap().login("sam", "s3cret"), Err(Error::NoPasswords)));
+        assert!(!rx.recv().unwrap().contains("s3cret"));
+        // refusé pour de bon, ou seulement occupé
+        for (answer, refused) in [("NO [AUTHENTICATIONFAILED] Invalid credentials", true), ("NO [UNAVAILABLE] Try again later", false)] {
+            let (port, _rx) = shouts(format!("* OK ready\r\n* CAPABILITY IMAP4rev1\r\nA1 OK\r\nA2 {answer}\r\n").into_bytes());
+            assert_eq!(matches!(plain(port).unwrap().login("sam", "x"), Err(Error::SignIn(_))), refused, "{answer}");
         }
     }
 }

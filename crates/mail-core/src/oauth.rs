@@ -4,7 +4,7 @@
 //! Mail écoute le temps de la connexion. Plume Mail ne voit jamais le mot de passe : il reçoit un jeton, qu'il
 //! renouvelle seul, gardé chiffré par Windows comme l'était le mot de passe.
 
-use crate::net::{Conn, Security, base64};
+use crate::net::{Conn, Endpoint, Security, base64};
 use serde_json::Value;
 use std::{
     io::{self, Read, Write},
@@ -281,7 +281,8 @@ fn post(url: &str, body: &str) -> Result<(u16, Vec<u8>), String> {
     if !secure && !matches!(host, "127.0.0.1" | "localhost") {
         return Err("Sign-in pages are only reached over HTTPS.".into());
     }
-    let mut conn = Conn::connect(host, port, if secure { Security::Tls } else { Security::Plain }).map_err(|e| e.to_string())?;
+    let security = if secure { Security::Tls } else { Security::Plain };
+    let mut conn = Conn::connect(&Endpoint::new(host, port, security)).map_err(|e| e.to_string())?;
     let request = format!(
         "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nAccept: application/json\r\nUser-Agent: Plume Mail\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -320,11 +321,11 @@ fn dechunk(data: &[u8]) -> Vec<u8> {
         let size_text = String::from_utf8_lossy(&data[at..at + end]).into_owned();
         let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
         at += end + 2;
-        if size == 0 || at + size > data.len() {
+        if size == 0 || size > data.len() - at {
             break;
         }
         out.extend_from_slice(&data[at..at + size]);
-        at += size + 2;
+        at = (at + size + 2).min(data.len());
     }
     out
 }

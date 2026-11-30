@@ -161,6 +161,69 @@ fn pixels(src: &IWICBitmapSource) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// A picture from its pixels (premultiplied BGRA).
+pub fn from_pixels(wic: &IWICImagingFactory, (w, h, px): &Pixels) -> Option<IWICBitmapSource> {
+    unsafe { wic.CreateBitmapFromMemory(*w, *h, &GUID_WICPixelFormat32bppPBGRA, w * 4, px).ok()?.cast().ok() }
+}
+
+/// Width, height, premultiplied BGRA.
+pub type Pixels = (u32, u32, Vec<u8>);
+
+/// A cover made ready for "Now playing" on another thread: nothing is left to decode or to blur when it is shown.
+pub struct Prepared {
+    pub big_key: u64,
+    pub big: Pixels,
+    /// Small and softly blurred, to fill the window.
+    pub blur_key: u64,
+    pub blur: Pixels,
+    pub palette: Vec<Color>,
+    pub at: std::time::Instant,
+}
+
+/// Prepares the cached cover of a source (blocking; COM must be initialised on this thread).
+pub fn prepare(src: &str) -> Option<Prepared> {
+    let path = cached(src)?;
+    let wic = wic()?;
+    let big = pixels(&decode_file(&wic, &path, 720)?)?;
+    let mut blur = pixels(&decode_file(&wic, &path, 256)?)?;
+    soften(&mut blur);
+    let palette = palette(&wic, &path);
+    let k = key(src);
+    Some(Prepared { big_key: k ^ 0x0B16_0000_0000_0001, big, blur_key: k ^ 0x0B1A_0000_0000_0002, blur, palette, at: std::time::Instant::now() })
+}
+
+/// A soft blur: three passes of a box make a bell.
+fn soften((w, h, px): &mut Pixels) {
+    let (w, h) = (*w as usize, *h as usize);
+    let r = (w.max(h) / 75).max(1);
+    let mut line = vec![0u8; w.max(h) * 4];
+    let mut pass = |px: &mut [u8], start: usize, step: usize, n: usize| {
+        for ch in 0..4 {
+            let at = |i: usize| start + i * step + ch;
+            let mut sum = px[at(0)] as u32 * (r as u32 + 1);
+            for i in 0..r {
+                sum += px[at((i + 1).min(n - 1))] as u32;
+            }
+            for i in 0..n {
+                line[i * 4 + ch] = (sum / (2 * r as u32 + 1)) as u8;
+                sum += px[at((i + r + 1).min(n - 1))] as u32;
+                sum -= px[at(i.saturating_sub(r))] as u32;
+            }
+        }
+        for i in 0..n {
+            px[start + i * step..start + i * step + 4].copy_from_slice(&line[i * 4..i * 4 + 4]);
+        }
+    };
+    for _ in 0..3 {
+        for y in 0..h {
+            pass(px, y * w * 4, 4, w);
+        }
+        for x in 0..w {
+            pass(px, x * 4, w * 4, h);
+        }
+    }
+}
+
 /// The main colors of a cover, the most colorful first (for gradients, the accent and the animated background).
 pub fn palette(wic: &IWICImagingFactory, path: &Path) -> Vec<Color> {
     let Some(src) = decode_file(wic, path, 32) else { return Vec::new() };
@@ -456,5 +519,27 @@ mod tests {
         assert!(v.r > 0.8 && v.g < 0.3);
         let grey = vivid(Color { r: 0.4, g: 0.4, b: 0.41, a: 1.0 });
         assert!(grey.r > 0.9); // rose
+    }
+}
+
+#[cfg(test)]
+mod soft_tests {
+    use super::*;
+
+    #[test]
+    fn softening_keeps_the_light_and_removes_the_edges() {
+        let (w, h) = (150u32, 150u32);
+        let mut px = (w, h, vec![0u8; (w * h * 4) as usize]);
+        for y in 0..150usize {
+            for x in 75..150usize {
+                px.2[(y * 150 + x) * 4..(y * 150 + x) * 4 + 4].copy_from_slice(&[200, 200, 200, 255]);
+            }
+        }
+        soften(&mut px);
+        let at = |x: usize| px.2[(70 * 150 + x) * 4];
+        assert!(at(0) < 3 && at(149) > 197);
+        assert!((80..120).contains(&at(75)), "{}", at(75));
+        // no step bigger than a small part of the edge
+        assert!((1..150).all(|x| at(x).abs_diff(at(x - 1)) < 60));
     }
 }

@@ -1,11 +1,15 @@
-//! Lyrics: a .lrc file next to the song, the song's own tag, or LRCLIB (a free, open lyrics database, with
-//! time-synced lyrics for most songs). Kept in the cache once found.
+//! Lyrics: a .lrc file next to the song, the song's own tag, then LRCLIB (a free, open lyrics database), YouTube
+//! Music's own lyrics and the captions people wrote for the video. What was found (or chosen by the person) is kept per
+//! song; a song without lyrics is looked up again after a day, then a week, then every month.
 
-use crate::{
-    library::{Track, data_dir},
-    net,
-};
-use std::path::PathBuf;
+mod lrclib;
+mod names;
+mod youtube;
+
+use crate::library::{Track, data_dir, now};
+use names::Match;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lyrics {
@@ -13,6 +17,8 @@ pub struct Lyrics {
     pub lines: Vec<(f64, String)>,
     pub synced: bool,
     pub source: String,
+    /// Seconds the person made them come earlier (positive) or later (negative).
+    pub shift: f64,
 }
 
 impl Lyrics {
@@ -21,8 +27,73 @@ impl Lyrics {
         if !self.synced {
             return None;
         }
+        let t = t + self.shift;
         let i = self.lines.partition_point(|(at, _)| *at <= t + 0.15);
         i.checked_sub(1)
+    }
+
+    /// When line `i` is sung, in the song.
+    pub fn time_of(&self, i: usize) -> Option<f64> {
+        self.lines.get(i).map(|l| (l.0 - self.shift).max(0.0))
+    }
+}
+
+/// What is known of a song's lyrics.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answer {
+    pub lyrics: Option<Lyrics>,
+    /// Why there are none.
+    pub why: Why,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Why {
+    #[default]
+    NotFound,
+    /// Nobody sings in this song.
+    Instrumental,
+    /// The person said there are none ("No lyrics").
+    Hidden,
+    /// The network failed: they may exist.
+    Offline,
+}
+
+/// Lyrics found somewhere, for one song.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    /// "LRCLIB", "YouTube Music (…)", "YouTube: English"…
+    pub source: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub dur: f64,
+    pub synced: bool,
+    pub fit: Match,
+    pub id: String,
+    /// LRC, or plain lines.
+    pub text: String,
+}
+
+impl Found {
+    /// Right for this recording, in time.
+    pub fn same(&self) -> bool {
+        self.fit == Match::Same
+    }
+    fn name(&self) -> String {
+        format!("{} — {}, {:.0}", self.title, self.artist, self.dur)
+    }
+    /// What is shown: without its timing when it is another recording's.
+    fn shown(&self) -> String {
+        if self.synced && self.fit != Match::Same {
+            parse(&self.text).lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>().join("\n")
+        } else {
+            self.text.clone()
+        }
+    }
+    /// The first words, for the list to choose from.
+    pub fn preview(&self) -> String {
+        let l = parse(&self.text);
+        l.lines.iter().map(|l| l.1.as_str()).filter(|l| !l.is_empty()).take(2).collect::<Vec<_>>().join(" / ")
     }
 }
 
@@ -63,19 +134,23 @@ pub fn parse(text: &str) -> Lyrics {
             lines.push(((t - offset).max(0.0), rest.trim().to_string()));
         }
     }
-    let synced = !lines.is_empty() && lines.iter().all(|(t, _)| !t.is_nan());
+    let synced = lines.iter().any(|(t, _)| !t.is_nan());
     if synced {
+        // a stray line without a time among timed ones (a blank line, a credit)
+        lines.retain(|(t, _)| !t.is_nan());
         lines.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     } else {
         for l in lines.iter_mut() {
             l.0 = 0.0;
         }
-        // trailing empty lines
+        while lines.first().is_some_and(|l| l.1.is_empty()) {
+            lines.remove(0);
+        }
         while lines.last().is_some_and(|l| l.1.is_empty()) {
             lines.pop();
         }
     }
-    Lyrics { lines, synced, source: String::new() }
+    Lyrics { lines, synced, ..Default::default() }
 }
 
 fn parse_time(tag: &str) -> Option<f64> {
@@ -85,105 +160,271 @@ fn parse_time(tag: &str) -> Option<f64> {
     Some(m * 60.0 + s)
 }
 
-fn cache_file(t: &Track) -> PathBuf {
+/// LRC text from timed lines.
+fn to_lrc(lines: &[(f64, String)]) -> String {
+    lines.iter().map(|(t, l)| format!("[{:02}:{:05.2}]{l}\n", (t / 60.0) as u32, t % 60.0)).collect()
+}
+
+/// Real lyrics: at least two lines of words.
+fn usable(text: &str) -> bool {
+    let l = parse(text);
+    let words: Vec<&str> = l.lines.iter().map(|l| l.1.trim()).filter(|l| l.chars().any(char::is_alphanumeric)).collect();
+    words.len() >= 2 && words.iter().map(|w| w.chars().count()).sum::<usize>() >= 12
+}
+
+// ───────────────────────── kept per song ─────────────────────────
+
+const DAY: u64 = 86_400;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Record {
+    /// The song's key (the file is named after its hash).
+    key: String,
+    /// "": found or not by the app; "chosen": by the person; "none": the person wants none.
+    pick: String,
+    text: String,
+    source: String,
+    /// The song they were found as ("title — artist, seconds").
+    found_as: String,
+    instrumental: bool,
+    shift: f64,
+    /// Searches without timed lyrics so far, and when to search again.
+    tries: u32,
+    next: u64,
+}
+
+fn record_file(key: &str) -> PathBuf {
+    data_dir().join("lyrics").join(format!("{:016x}.json", crate::yt::fnv(key)))
+}
+
+impl Record {
+    fn load(key: &str) -> Option<Record> {
+        let r: Record = serde_json::from_slice(&std::fs::read(record_file(key)).ok()?).ok()?;
+        (r.key == key).then_some(r)
+    }
+    fn load_or_new(key: &str) -> Record {
+        Record::load(key).unwrap_or_else(|| Record { key: key.into(), ..Default::default() })
+    }
+    fn save(&self) {
+        let f = record_file(&self.key);
+        let _ = f.parent().map(std::fs::create_dir_all);
+        let tmp = f.with_extension("tmp");
+        if let Ok(b) = serde_json::to_vec(self)
+            && std::fs::write(&tmp, b).is_ok()
+        {
+            let _ = std::fs::rename(&tmp, f);
+        }
+    }
+    fn answer(&self) -> Answer {
+        if self.pick == "none" {
+            return Answer { lyrics: None, why: Why::Hidden };
+        }
+        if self.text.is_empty() {
+            return Answer { lyrics: None, why: if self.instrumental { Why::Instrumental } else { Why::NotFound } };
+        }
+        let mut l = parse(&self.text);
+        l.source = self.source.clone();
+        l.shift = self.shift;
+        Answer { lyrics: Some(l), why: Why::NotFound }
+    }
+}
+
+/// When to look again after `tries` searches in vain: a day, a week, then every four weeks.
+fn wait(tries: u32) -> u64 {
+    match tries {
+        0 | 1 => DAY,
+        2 => 7 * DAY,
+        _ => 28 * DAY,
+    }
+}
+
+/// How versions before 1.3 kept them: by artist and title, "[none]" for good when nothing was found.
+fn old_file(t: &Track) -> PathBuf {
     data_dir().join("lyrics").join(format!("{:016x}.lrc", crate::yt::fnv(&format!("{}\u{1}{}", t.artist.to_lowercase(), t.title.to_lowercase()))))
 }
 
-/// Finds the lyrics of a song (blocking: network). None: nowhere.
-pub fn find(t: &Track) -> Option<Lyrics> {
-    // 1. a .lrc next to the file
-    if let Some(p) = &t.path {
-        let lrc = p.with_extension("lrc");
-        if let Ok(s) = std::fs::read_to_string(&lrc) {
-            let mut l = parse(&s);
-            l.source = "file".into();
-            return Some(l);
-        }
-        // 2. the file's own lyrics tag
-        if let Some(s) = embedded(p) {
-            let mut l = parse(&s);
-            l.source = "tag".into();
-            return Some(l);
-        }
+/// The lyrics of a song (blocking: files and network). `again`: search now, even if nothing was found recently.
+pub fn find(t: &Track, again: bool) -> Answer {
+    let rec = Record::load_or_new(&t.key);
+    // 1. what the person chose
+    if !rec.pick.is_empty() {
+        return rec.answer();
     }
-    // 3. found before
-    let cache = cache_file(t);
-    if let Ok(s) = std::fs::read_to_string(&cache) {
-        if s.trim() == "[none]" {
-            return None;
-        }
-        let mut l = parse(&s);
-        l.source = "LRCLIB".into();
-        return Some(l);
+    // 2. a .lrc next to the file, or the file's own tag
+    if let Some(mut l) = t.path.as_deref().and_then(beside) {
+        l.shift = rec.shift;
+        return Answer { lyrics: Some(l), why: Why::NotFound };
     }
-    // 4. LRCLIB
-    let found = lrclib(t);
-    let _ = std::fs::create_dir_all(cache.parent()?);
-    match &found {
-        Some(text) => {
-            let _ = std::fs::write(&cache, text);
-        }
-        None => {
-            let _ = std::fs::write(&cache, "[none]");
-        }
+    // 3. found before (or recently searched in vain)
+    if !again && rec.tries > 0 && now() < rec.next {
+        return rec.answer();
     }
-    found.map(|s| {
-        let mut l = parse(&s);
-        l.source = "LRCLIB".into();
-        l
-    })
+    // 4. online
+    search_online(t, rec)
 }
 
-fn embedded(p: &std::path::Path) -> Option<String> {
+fn search_online(t: &Track, mut rec: Record) -> Answer {
+    let s = best_online(t);
+    let better = s.best.filter(|f| rec.text.is_empty() || f.synced && f.same());
+    match better {
+        Some(f) => {
+            rec.text = f.shown();
+            rec.source = f.source.clone();
+            rec.found_as = f.name();
+            rec.instrumental = false;
+            rec.tries += 1;
+            // timed lyrics stay; for the others, timed ones may come
+            rec.next = if parse(&rec.text).synced { u64::MAX } else { now() + wait(rec.tries + 1) };
+            rec.save();
+            rec.answer()
+        }
+        None if s.error => {
+            // not a miss: asked again at the next play
+            if rec.text.is_empty()
+                && let Ok(old) = std::fs::read_to_string(old_file(t))
+                && usable(&old)
+            {
+                let mut l = parse(&old);
+                l.source = "LRCLIB".into();
+                l.shift = rec.shift;
+                return Answer { lyrics: Some(l), why: Why::NotFound };
+            }
+            let a = rec.answer();
+            Answer { why: if a.lyrics.is_none() && !rec.instrumental { Why::Offline } else { a.why }, ..a }
+        }
+        None => {
+            rec.instrumental = s.instrumental;
+            rec.tries += 1;
+            rec.next = now() + wait(rec.tries);
+            rec.save();
+            rec.answer()
+        }
+    }
+}
+
+struct Search {
+    best: Option<Found>,
+    instrumental: bool,
+    error: bool,
+}
+
+/// The first sure lyrics: timed ones of this recording from LRCLIB, then from YouTube Music, then untimed ones, then
+/// the captions of the video.
+fn best_online(t: &Track) -> Search {
+    let mut l = lrclib::search(t, false);
+    let mut error = l.error.is_some();
+    l.found.retain(|f| f.fit != Match::No);
+    let timed = |f: &Found| f.synced && f.same();
+    if let Some(f) = l.found.iter().find(|f| timed(f)) {
+        return Search { best: Some(f.clone()), instrumental: false, error };
+    }
+    let mut y = youtube::music(t, false).unwrap_or_else(|_| {
+        error = true;
+        Vec::new()
+    });
+    y.retain(|f| f.fit != Match::No);
+    if let Some(f) = y.iter().find(|f| timed(f)) {
+        return Search { best: Some(f.clone()), instrumental: false, error };
+    }
+    // untimed: of this recording first
+    let mut rest: Vec<Found> = l.found.into_iter().chain(y).collect();
+    rest.sort_by_key(|f| std::cmp::Reverse(f.fit));
+    if let Some(f) = rest.into_iter().next() {
+        return Search { best: Some(f), instrumental: false, error };
+    }
+    if l.instrumental {
+        return Search { best: None, instrumental: true, error: false };
+    }
+    match youtube::captions(t, false) {
+        Ok(c) => Search { best: c.into_iter().find(timed), instrumental: false, error },
+        // a video without captions, or no yt-dlp: not a failure of the search
+        Err(_) => Search { best: None, instrumental: false, error },
+    }
+}
+
+/// Everything that could be the lyrics of this song, given source by source (blocking).
+pub fn others(t: &Track, mut each: impl FnMut(Vec<Found>)) {
+    let l = lrclib::search(t, true);
+    each(l.found.into_iter().take(12).collect());
+    each(youtube::music(t, true).unwrap_or_default());
+    each(youtube::captions(t, true).unwrap_or_default());
+}
+
+/// The person chose these lyrics: never replaced by a search.
+pub fn choose(t: &Track, f: &Found) {
+    let mut r = Record::load_or_new(&t.key);
+    r.pick = "chosen".into();
+    // chosen with its timing, even from another recording: the timing can be shifted
+    r.text = f.text.clone();
+    r.source = f.source.clone();
+    r.found_as = f.name();
+    r.save();
+}
+
+/// The person wants no lyrics for this song.
+pub fn hide(t: &Track) {
+    let mut r = Record::load_or_new(&t.key);
+    r.pick = "none".into();
+    r.save();
+}
+
+/// Forgets the person's choice: the app searches by itself again.
+pub fn automatic(t: &Track) {
+    let r = Record::load_or_new(&t.key);
+    Record { key: r.key, shift: r.shift, ..Default::default() }.save();
+}
+
+/// True: the person chose these lyrics (or chose to have none).
+pub fn picked(t: &Track) -> bool {
+    Record::load(&t.key).is_some_and(|r| !r.pick.is_empty())
+}
+
+/// The timing of a song's lyrics, kept.
+pub fn set_shift(t: &Track, shift: f64) {
+    let mut r = Record::load_or_new(&t.key);
+    r.shift = shift;
+    r.save();
+}
+
+/// A .lrc (or .txt) file the person gives for this song. Err: no lyrics in it.
+pub fn import(t: &Track, file: &Path) -> Result<(), ()> {
+    let text = std::fs::metadata(file).ok().filter(|m| m.len() < 2_000_000).and_then(|_| std::fs::read(file).ok()).map(|b| decode(&b)).ok_or(())?;
+    if parse(&text).lines.iter().all(|l| l.1.is_empty()) {
+        return Err(());
+    }
+    let mut r = Record::load_or_new(&t.key);
+    r.pick = "chosen".into();
+    r.text = text;
+    r.source = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    r.shift = 0.0;
+    r.save();
+    Ok(())
+}
+
+/// UTF-8, UTF-16 (with its mark), or Windows' western letters.
+fn decode(b: &[u8]) -> String {
+    match b {
+        [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(&rest.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()),
+        [0xfe, 0xff, rest @ ..] => String::from_utf16_lossy(&rest.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect::<Vec<_>>()),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8(b.to_vec()).unwrap_or_else(|_| b.iter().map(|c| *c as char).collect()),
+    }
+}
+
+fn beside(p: &Path) -> Option<Lyrics> {
+    let file = std::fs::read(p.with_extension("lrc")).ok().map(|b| (decode(&b), "file"));
+    let (text, source) = file.or_else(|| embedded(p).map(|s| (s, "tag")))?;
+    let mut l = parse(&text);
+    l.source = source.into();
+    (!l.lines.is_empty()).then_some(l)
+}
+
+fn embedded(p: &Path) -> Option<String> {
     use lofty::{file::TaggedFileExt, tag::ItemKey};
     let f = lofty::read_from_path(p).ok()?;
     let tag = f.primary_tag().or_else(|| f.first_tag())?;
     tag.get_string(&ItemKey::Lyrics).map(String::from).filter(|s| !s.trim().is_empty())
-}
-
-fn clean_title(s: &str) -> String {
-    // "Song (feat. X)", "Song - Remastered 2011": LRCLIB knows the bare title
-    let mut s = s.to_string();
-    for cut in [" (feat", " (ft", " [feat", " - Remaster", " (Remaster", " - From ", " (From "] {
-        if let Some(i) = s.find(cut) {
-            s.truncate(i);
-        }
-    }
-    s.trim().to_string()
-}
-
-fn lrclib(t: &Track) -> Option<String> {
-    let artist = t.artist.split(',').next().unwrap_or("").trim();
-    let title = clean_title(&t.title);
-    if title.is_empty() {
-        return None;
-    }
-    let pick = |v: &serde_json::Value| -> Option<String> {
-        v["syncedLyrics"].as_str().filter(|s| !s.trim().is_empty()).or(v["plainLyrics"].as_str().filter(|s| !s.trim().is_empty())).map(String::from)
-    };
-    let mut url = format!("https://lrclib.net/api/get?artist_name={}&track_name={}", net::enc(artist), net::enc(&title));
-    if !t.album.is_empty() {
-        url.push_str(&format!("&album_name={}", net::enc(&t.album)));
-    }
-    if t.dur > 0.0 {
-        url.push_str(&format!("&duration={}", t.dur.round() as u64));
-    }
-    if let Ok(v) = net::get_json(&url)
-        && let Some(s) = pick(&v)
-    {
-        return Some(s);
-    }
-    // a looser search: the closest length among the results
-    let v = net::get_json(&format!("https://lrclib.net/api/search?track_name={}&artist_name={}", net::enc(&title), net::enc(artist))).ok()?;
-    let list = v.as_array()?;
-    let best = list
-        .iter()
-        .filter(|x| pick(x).is_some())
-        .min_by_key(|x| if t.dur > 0.0 { ((x["duration"].as_f64().unwrap_or(0.0) - t.dur).abs() * 10.0) as u64 } else { 0 })?;
-    if t.dur > 0.0 && (best["duration"].as_f64().unwrap_or(0.0) - t.dur).abs() > 15.0 {
-        return None;
-    }
-    pick(best)
 }
 
 #[cfg(test)]
@@ -198,17 +439,70 @@ mod tests {
         assert_eq!(l.current(14.0), Some(0));
         assert_eq!(l.current(5.0), None);
         assert_eq!(l.current(100.0), Some(3));
-        let p = parse("Just words\nand more\n");
+        let p = parse("\nJust words\nand more\n");
         assert!(!p.synced);
         assert_eq!(p.lines.len(), 2);
-        assert_eq!(clean_title("Song (feat. X) - Remastered"), "Song");
+        // a line without a time among timed ones does not make them untimed
+        let m = parse("[00:01.00]One\nstray\n[00:02.00]Two");
+        assert!(m.synced && m.lines.len() == 2);
+        assert_eq!(parse(&to_lrc(&l.lines)).lines, l.lines);
+        assert!(!usable("♪\n♪\n") && usable("the kettle hums\nthe lamp agrees"));
     }
 
     #[test]
+    fn shifting() {
+        let mut l = parse("[00:10.00]One\n[00:20.00]Two");
+        assert_eq!(l.current(19.0), Some(0));
+        l.shift = 1.5; // earlier
+        assert_eq!(l.current(19.0), Some(1));
+        assert_eq!(l.time_of(1), Some(18.5));
+        l.shift = -1.5; // later
+        assert_eq!(l.current(20.5), Some(0));
+        assert_eq!(l.time_of(1), Some(21.5));
+    }
+
+    #[test]
+    fn retries() {
+        assert_eq!((wait(1), wait(2), wait(3), wait(9)), (DAY, 7 * DAY, 28 * DAY, 28 * DAY));
+    }
+
+    #[test]
+    fn files_in_any_encoding() {
+        let s = "[00:01.00]Été\n";
+        let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain(s.encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
+        assert_eq!(decode(&utf16), s);
+        assert_eq!(decode(s.as_bytes()), s);
+        assert_eq!(decode(&[0xef, 0xbb, 0xbf, b'a']), "a");
+        assert_eq!(decode(&[0xc9, b't', 0xe9]), "Été");
+    }
+
+    /// Counts (never the words) over a list of songs: PLUME_LYRICS_LIST, a JSON array of songs.
+    #[test]
     #[ignore] // network
-    fn live_lrclib() {
-        let t = Track { title: "Blinding Lights".into(), artist: "The Weeknd".into(), album: "After Hours".into(), dur: 200.0, ..Default::default() };
-        let s = lrclib(&t).expect("lyrics");
-        assert!(parse(&s).synced);
+    fn measure() {
+        let list: Vec<Track> = serde_json::from_slice(&std::fs::read(std::env::var("PLUME_LYRICS_LIST").unwrap()).unwrap()).unwrap();
+        let (mut synced, mut plain, mut none, mut offline) = (0, 0, 0, 0);
+        let mut by: std::collections::BTreeMap<String, usize> = Default::default();
+        for t in &list {
+            let start = std::time::Instant::now();
+            let a = find(t, true);
+            let kind = match &a.lyrics {
+                Some(l) if l.synced => "synced",
+                Some(_) => "plain",
+                None if a.why == Why::Offline => "offline",
+                None => "none",
+            };
+            match kind {
+                "synced" => synced += 1,
+                "plain" => plain += 1,
+                "offline" => offline += 1,
+                _ => none += 1,
+            }
+            if let Some(l) = &a.lyrics {
+                *by.entry(l.source.clone()).or_default() += 1;
+            }
+            println!("{kind:8} {:5.1} s  {}", start.elapsed().as_secs_f32(), t.title);
+        }
+        println!("songs {} synced {synced} plain {plain} none {none} offline {offline}\n{by:?}", list.len());
     }
 }

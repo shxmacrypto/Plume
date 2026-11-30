@@ -64,20 +64,27 @@ impl Smtc {
         if !new_song {
             return;
         }
-        let Ok(u) = self.c.DisplayUpdater() else { return };
-        let _ = u.SetType(MediaPlaybackType::Music);
-        if let Ok(mp) = u.MusicProperties() {
-            let _ = mp.SetTitle(&HSTRING::from(title));
-            let _ = mp.SetArtist(&HSTRING::from(artist));
-            let _ = mp.SetAlbumTitle(&HSTRING::from(album));
-        }
-        if let Some(p) = cover
-            && let Ok(op) = StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_path()))
-            && let Ok(f) = op.get()
-            && let Ok(r) = RandomAccessStreamReference::CreateFromFile(&f)
-        {
-            let _ = u.SetThumbnail(&r);
-        }
-        let _ = u.Update();
+        // Windows opens the cover's file: on another thread, the window never waits for it
+        let (c, title, artist, album) = (self.c.clone(), HSTRING::from(title), HSTRING::from(artist), HSTRING::from(album));
+        std::thread::spawn(move || {
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            let Ok(u) = c.DisplayUpdater() else { return };
+            let _ = u.SetType(MediaPlaybackType::Music);
+            if let Ok(mp) = u.MusicProperties() {
+                let _ = mp.SetTitle(&title);
+                let _ = mp.SetArtist(&artist);
+                let _ = mp.SetAlbumTitle(&album);
+            }
+            if let Some(p) = cover
+                && let Ok(op) = StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_path()))
+                && let Ok(f) = op.get()
+                && let Ok(r) = RandomAccessStreamReference::CreateFromFile(&f)
+            {
+                let _ = u.SetThumbnail(&r);
+            }
+            let _ = u.Update();
+        });
     }
 }

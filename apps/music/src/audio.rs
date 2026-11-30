@@ -3,7 +3,7 @@
 //! mixes the current song and the next one (crossfade, or gapless), applies the equalizer and the volume, and feeds
 //! WASAPI. A song still downloading is read as it arrives (`Growth`).
 
-use crate::wasapi::Output;
+use crate::{viz::Tap, wasapi::Output};
 use rubato::{FftFixedIn, Resampler};
 use std::{
     collections::VecDeque,
@@ -133,6 +133,9 @@ struct Source {
     pos: u64,
     gain: f32,
     rate: u32,
+    /// Played this much faster (a Jam closing a small gap; 1: as it is), and how far between two frames we are.
+    speed: f64,
+    frac: f64,
 }
 
 impl Drop for Source {
@@ -168,7 +171,16 @@ impl Source {
                 }
             })
             .expect("decode thread");
-        Source { id: spec.id, spec: spec.clone(), sh, pos: (spec.start_at.max(0.0) * rate as f64) as u64, gain: 10f32.powf(spec.gain_db / 20.0), rate }
+        Source {
+            id: spec.id,
+            spec: spec.clone(),
+            sh,
+            pos: (spec.start_at.max(0.0) * rate as f64) as u64,
+            gain: 10f32.powf(spec.gain_db / 20.0),
+            rate,
+            speed: 1.0,
+            frac: 0.0,
+        }
     }
 
     fn seek(&mut self, t: f64) {
@@ -196,11 +208,54 @@ impl Source {
         if g.seek.is_some() {
             return 0;
         }
+        if self.speed != 1.0 {
+            // a little faster or slower: between the frames (a fraction of a percent, nothing to hear)
+            let (have, k) = (g.buf.len() / 2, k * self.gain);
+            let mut i = 0;
+            while i < n {
+                let x = self.frac + i as f64 * self.speed;
+                let j = x as usize;
+                if j + 1 >= have {
+                    break;
+                }
+                let f = (x - j as f64) as f32;
+                for ch in 0..2 {
+                    out[i * 2 + ch] += (g.buf[j * 2 + ch] * (1.0 - f) + g.buf[j * 2 + 2 + ch] * f) * k;
+                }
+                i += 1;
+            }
+            let x = self.frac + i as f64 * self.speed;
+            let used = (x as usize).min(have);
+            self.frac = x - used as f64;
+            g.buf.drain(..used * 2);
+            // the last frame of the song
+            if i < n && g.finished {
+                g.buf.clear();
+            }
+            self.pos += used as u64;
+            drop(g);
+            self.sh.cv.notify_all();
+            return i;
+        }
         let have = (g.buf.len() / 2).min(n);
         let k = k * self.gain;
         for (i, s) in g.buf.drain(..have * 2).enumerate() {
             out[i] += s * k;
         }
+        self.pos += have as u64;
+        drop(g);
+        self.sh.cv.notify_all();
+        have
+    }
+
+    /// Passes over up to `n` frames already decoded, without playing them. Returns the frames passed.
+    fn skip(&mut self, n: usize) -> usize {
+        let mut g = self.sh.inner.lock().unwrap();
+        if g.seek.is_some() {
+            return 0;
+        }
+        let have = (g.buf.len() / 2).min(n);
+        g.buf.drain(..have * 2);
         self.pos += have as u64;
         drop(g);
         self.sh.cv.notify_all();
@@ -261,6 +316,8 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     let mut pending: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
     let mut sbuf: Option<SampleBuffer<f32>> = None;
     let mut epoch = 0u64;
+    // frames decoded before the place asked by a seek (a packet starts where it starts)
+    let mut early = 0u64;
     let max = (AHEAD * rate as f64) as usize * 2;
     loop {
         // wait while the buffer is full (or the song is over), unless a seek comes
@@ -297,7 +354,14 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                     streaming = false;
                 }
                 let to = SeekTo::Time { time: Time::from(t), track_id: Some(track.id) };
-                let _ = format.seek(SeekMode::Coarse, to);
+                early = match format.seek(SeekMode::Accurate, to) {
+                    Ok(s) => {
+                        let ts = s.required_ts.saturating_sub(s.actual_ts);
+                        let secs = track.codec_params.time_base.map(|b| b.calc_time(ts)).map(|t| t.seconds as f64 + t.frac).unwrap_or(0.0);
+                        (secs * in_rate as f64).round() as u64
+                    }
+                    Err(_) => 0,
+                };
                 dec.reset();
                 pending[0].clear();
                 pending[1].clear();
@@ -356,7 +420,9 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
         let ch = spec_.channels.count().max(1);
         let s = sb.samples();
         // to stereo (mono doubled, more channels: the first two)
-        for f in 0..frames {
+        let first = early.min(frames as u64) as usize;
+        early -= first as u64;
+        for f in first..frames {
             let l = s[f * ch];
             let r = if ch > 1 { s[f * ch + 1] } else { l };
             pending[0].push(l);
@@ -444,6 +510,11 @@ pub enum Cmd {
     Play,
     Pause,
     Seek(f64),
+    /// What is heard at that moment is this place of the song (silent until then; when the moment is past, as if it
+    /// had started then). For a Jam: everybody at the same moment.
+    PlayAt(f64, Instant),
+    /// A little faster or slower (0.99 to 1.01; 1: as it is).
+    Speed(f64),
     Volume(f32),
     /// Gains of the 10 bands in dB and the preamp (None: equalizer off).
     Eq(Option<([f32; 10], f32)>),
@@ -454,6 +525,8 @@ pub enum Cmd {
 pub struct Status {
     pub id: Option<u64>,
     pub pos: f64,
+    /// When `pos` was heard.
+    pub at: Option<Instant>,
     pub dur: f64,
     pub playing: bool,
     pub buffering: bool,
@@ -461,6 +534,8 @@ pub struct Status {
     /// Peak of the last output block (for a small level meter), 0..1.
     pub level: f32,
     pub device_ok: bool,
+    /// Times the sound card ran out of sound while a song played (0: no glitch).
+    pub underruns: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -469,12 +544,16 @@ pub enum Note {
     Started(u64),
     /// This song played to its end.
     Ended(u64),
+    /// Enough of it is decoded to start at once (after a Load).
+    Ready(u64),
     Failed(u64, String),
 }
 
 pub struct Engine {
     tx: Sender<Cmd>,
     pub status: Arc<Mutex<Status>>,
+    /// What the visualizer hears.
+    pub tap: Arc<Tap>,
 }
 
 impl Engine {
@@ -482,8 +561,10 @@ impl Engine {
         let (tx, rx) = mpsc::channel();
         let status = Arc::new(Mutex::new(Status::default()));
         let st = status.clone();
-        std::thread::Builder::new().name("audio".into()).spawn(move || run(rx, st, notes)).expect("audio thread");
-        Engine { tx, status }
+        let tap = Arc::new(Tap::new());
+        let t2 = tap.clone();
+        std::thread::Builder::new().name("audio".into()).spawn(move || run(rx, st, &t2, notes)).expect("audio thread");
+        Engine { tx, status, tap }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -495,7 +576,12 @@ impl Engine {
     }
 }
 
-fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
+/// Tests never make a sound, whatever the volume.
+fn muted() -> bool {
+    cfg!(feature = "test-hook") && std::env::var_os("PLUME_MUSIC_TEST_PORT").is_some()
+}
+
+fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(Note)) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -515,6 +601,11 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
     let mut rate = 48_000u32;
     let mut last_status = Instant::now();
     let mut failed_reported: Option<u64> = None;
+    let muted = muted();
+    let mut underruns = 0u64;
+    let mut start: Option<Instant> = None; // PlayAt: the moment to wait for (or to catch up with)
+    let mut speed = 1.0f64;
+    let mut ready_reported: Option<u64> = None;
     loop {
         // commands
         loop {
@@ -533,8 +624,10 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
                     };
                     next_spec = None;
                     playing = play;
+                    start = None;
                     gain = 0.0;
                     failed_reported = None;
+                    ready_reported = None;
                     notes(Note::Started(id));
                 }
                 Cmd::Next(spec) => {
@@ -543,8 +636,27 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
                         next_spec = spec;
                     }
                 }
-                Cmd::Play => playing = cur.is_some(),
-                Cmd::Pause => playing = false,
+                Cmd::Play => {
+                    playing = cur.is_some();
+                    start = None;
+                }
+                Cmd::Pause => {
+                    playing = false;
+                    start = None;
+                }
+                Cmd::PlayAt(pos, at) => {
+                    if let Some(c) = cur.as_mut() {
+                        let want = (pos.max(0.0) * rate as f64) as u64;
+                        if c.pos.abs_diff(want) > rate as u64 / 1000 {
+                            c.seek(pos);
+                        }
+                        c.frac = 0.0;
+                        start = Some(at);
+                        playing = true;
+                        gain = 0.0;
+                    }
+                }
+                Cmd::Speed(s) => speed = s.clamp(0.98, 1.02),
                 Cmd::Seek(t) => {
                     if let Some(c) = cur.as_mut() {
                         c.seek(t);
@@ -557,6 +669,13 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
                     bands.clear();
                 }
                 Cmd::Crossfade(s) => xfade = s.clamp(0.0, 12.0),
+            }
+        }
+        if let Some(c) = cur.as_mut() {
+            c.speed = speed;
+            if ready_reported != Some(c.id) && c.ready() && c.error().is_none() {
+                ready_reported = Some(c.id);
+                notes(Note::Ready(c.id));
             }
         }
         // the output (again after a device change)
@@ -605,13 +724,42 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
         let mut ended: Vec<Note> = Vec::new();
         let mut level = 0.0f32;
         let mut buffering = false;
+        let full = o.frames() as usize;
+        let was_on = gain > 0.0 || playing && cur.as_ref().is_some_and(|c| c.pos > rate as u64 / 2);
         let fed = o.feed(100, &mut |buf: &mut [f32]| {
             let n = buf.len() / 2;
+            if n >= full && was_on {
+                underruns += 1;
+            }
             mix.clear();
             mix.resize(buf.len(), 0.0);
             let target = if playing { volume * volume } else { 0.0 };
+            let mut heard = tap.writer(rate);
+            // the frame of this block where a start asked for a moment begins (0: already playing)
+            let mut from = 0;
+            if let (Some(at), Some(c)) = (start, cur.as_mut()) {
+                // the block is heard after what Windows still holds
+                let when = Instant::now() + Duration::from_secs_f64((full - n.min(full)) as f64 / rate as f64);
+                let wait = (at.saturating_duration_since(when).as_secs_f64() * rate as f64) as usize;
+                if wait >= n {
+                    from = n;
+                } else if !c.ready() {
+                    from = n;
+                    buffering = true;
+                } else {
+                    // late: what should have been heard meanwhile is passed over
+                    let late = (when.saturating_duration_since(at).as_secs_f64() * rate as f64) as usize;
+                    c.skip(late);
+                    from = wait;
+                    start = None;
+                }
+            }
             if let Some(c) = cur.as_mut() {
-                if playing || gain > 0.0005 {
+                if from > 0 {
+                    if from < n && c.take(&mut mix[from * 2..], n - from, 1.0) < n - from {
+                        buffering = true;
+                    }
+                } else if playing || gain > 0.0005 {
                     // crossfade: the end of this song under the start of the next
                     let xf = (xfade * rate as f32) as u64;
                     let fading = xf > 0 && next.as_ref().is_some_and(|nx| nx.ready()) && c.remaining().is_some_and(|r| r <= xf);
@@ -642,7 +790,9 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
                 // smoothed gain, equalizer, soft limit
                 let step = 1.0 / (0.012 * rate as f32);
                 for i in 0..n {
+                    let target = if i < from { 0.0 } else { target };
                     gain += (target - gain).clamp(-step, step);
+                    let mut mono = 0.0;
                     for ch in 0..2 {
                         let mut x = mix[i * 2 + ch];
                         if !bands.is_empty() {
@@ -651,17 +801,27 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
                                 x = b.run(x, ch);
                             }
                         }
+                        mono += x;
                         x *= gain;
                         let a = x.abs();
                         if a > 0.9 {
                             x = x.signum() * (0.9 + 0.1 * ((a - 0.9) / 0.1).tanh());
                         }
                         level = level.max(x.abs());
-                        buf[i * 2 + ch] = x;
+                        buf[i * 2 + ch] = if muted { 0.0 } else { x };
+                    }
+                    // the visualizer: after the equalizer, before the volume (a low volume moves it as much)
+                    if let Some(w) = heard.as_mut() {
+                        w.push(mono * 0.5);
                     }
                 }
             } else {
                 buf.fill(0.0);
+                if let Some(w) = heard.as_mut() {
+                    for _ in 0..n {
+                        w.push(0.0);
+                    }
+                }
             }
             // the current song is over: the next one takes its place (it already played if crossfading)
             let over = cur.as_ref().is_some_and(|c| c.over());
@@ -678,6 +838,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
                     next_spec = None;
                 } else {
                     playing = false;
+                    start = None;
                 }
             }
         });
@@ -702,11 +863,13 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, notes: impl Fn(Note)) {
             let mut s = status.lock().unwrap();
             s.id = cur.as_ref().map(|c| c.id);
             s.pos = cur.as_ref().map(|c| c.pos.saturating_sub(queued) as f64 / rate as f64).unwrap_or(0.0);
+            s.at = Some(Instant::now());
             s.dur = cur.as_ref().and_then(|c| c.duration()).unwrap_or(0.0);
             s.playing = playing && cur.is_some();
             s.buffering = buffering;
             s.rate = rate;
             s.level = s.level * 0.7 + level * 0.3;
+            s.underruns = underruns;
         }
     }
 }

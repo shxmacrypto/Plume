@@ -2,26 +2,32 @@
 //! middle, the player bar at the bottom, a side panel (lyrics or queue) and the full-window "Now playing" with its
 //! animated background. Network, decoding and covers run on other threads and report here.
 
+pub mod anim;
 pub mod draw;
+pub mod jam;
+mod lyrics;
 mod now;
+mod order;
 mod paint;
 mod player;
 mod settings_view;
 mod views;
+mod viz;
 
 use crate::{
     art,
     audio::{Engine, Note, Status},
     i18n::tr,
     library::{Library, Track},
-    lyrics::Lyrics,
+    lyrics::Answer,
     settings::Settings,
+    viz::Viz,
     yt,
 };
-use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Window, m};
+use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window, rect};
 use std::{
     any::Any,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
     sync::{
         Arc, Mutex,
@@ -34,6 +40,7 @@ use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 pub const TICK: usize = 1;
 pub const ANIM: usize = 2;
 pub const TYPED: usize = 3;
+pub const JAM: usize = 4;
 pub const SIDEBAR_W: f32 = 248.0;
 pub const SIDEBAR_SMALL: f32 = 76.0;
 pub const PLAYER_H: f32 = 92.0;
@@ -61,6 +68,7 @@ pub enum View {
 pub enum Panel {
     Lyrics,
     Queue,
+    Jam,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,7 +133,19 @@ pub enum Hit {
     NowTab(Panel),
     NowTitle,
     NowArtist,
+    /// The big cover (a click goes back).
+    NowCover,
+    NowBackground,
+    /// The Jam's button, its panel's buttons, and the people in it.
+    JamBtn,
+    Jam(&'static str),
+    JamPerson(usize),
     LyricLine(usize),
+    LyricsMore,
+    /// A button of the lyrics ("again", "others", "import", "hide", "auto", "earlier", "later").
+    Lyrics(&'static str),
+    /// One of the lyrics to choose from.
+    LyricsPick(usize),
     QueueRow(usize),
     QueueRemove(usize),
     QueueClear,
@@ -145,6 +165,8 @@ pub enum Hit {
     Action(&'static str),
     FolderRemove(usize),
     Scrollbar,
+    /// Behind a dialog: clicks stop there.
+    Nothing,
 }
 
 /// What a drag holds.
@@ -155,6 +177,8 @@ pub enum Drag {
     Slider(&'static str),
     EqBand(usize),
     Scrollbar(f32, f32),
+    /// Songs of a playlist (their rows), and where the pointer is.
+    Rows(Vec<usize>, Pt),
 }
 
 #[derive(Clone, Debug)]
@@ -177,6 +201,15 @@ pub enum MenuAct {
     Sleep(u32),
     SleepEnd,
     SleepOff,
+    /// Songs of a playlist (their rows) to its top, or its bottom.
+    MoveEnd(String, Vec<usize>, bool),
+    RemoveMany(String, Vec<usize>),
+    QueueMany(Vec<String>),
+    Lyrics(&'static str),
+    Background(&'static str),
+    /// The host's: give the role, remove someone (a person's id).
+    JamHost(String),
+    JamKick(String),
     Header,
 }
 
@@ -188,10 +221,17 @@ pub struct Menu {
 
 #[derive(Clone, Debug)]
 pub enum Modal {
-    Import { stage: ImportStage },
-    NewPlaylist { with: Option<String> },
+    Import {
+        stage: ImportStage,
+    },
+    NewPlaylist {
+        with: Option<String>,
+    },
     Rename(String),
     Tools,
+    /// "Other lyrics…".
+    Lyrics,
+    Jam(jam::Ask),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,12 +243,14 @@ pub enum ImportStage {
         total: usize,
         name: String,
     },
-    /// `missing`: the songs not found ("Title — Artist"); `capped`: Spotify only showed the first 100.
+    /// `missing`: the songs not found ("Title — Artist"); `capped`: Spotify only showed the first 100; `again`: the
+    /// playlist was already here, and this many songs are new in it.
     Done {
         playlist: String,
         found: usize,
         missing: Vec<String>,
         capped: bool,
+        again: Option<usize>,
     },
     Failed(String),
 }
@@ -318,6 +360,13 @@ impl Pool {
     }
 }
 
+/// The main window at the start of a movement, as a picture, and what answers clicks in it.
+pub struct Snap {
+    pub bmp: windows::Win32::Graphics::Direct2D::ID2D1Bitmap,
+    pub hits: Vec<(Rect, Hit)>,
+    pub size: (f32, f32),
+}
+
 pub struct App {
     pub win: Window,
     /// Kept alive with the window (Direct2D and DirectWrite factories).
@@ -335,6 +384,8 @@ pub struct App {
     pub qpos: usize,
     pub unshuffled: Option<Vec<String>>,
     pub context: String,
+    /// The playlist this queue plays (its new order is followed).
+    pub queue_from: Option<String>,
     pub next_id: u64,
     pub cur: Option<(u64, String)>,
     pub prepared: Option<(u64, String)>,
@@ -358,7 +409,19 @@ pub struct App {
     pub hover: Option<Hit>,
     pub pressed: Option<Hit>,
     pub drag: Option<Drag>,
+    /// The row in hand, the others selected with it, and the far end of a Shift selection.
     pub sel: Option<usize>,
+    pub sel_end: usize,
+    pub picked: BTreeSet<usize>,
+    pub press_at: Option<Pt>,
+    pub press_mods: Mods,
+    /// Where the rows of the page are: first row, how many, and their top in the page.
+    pub row_tops: Vec<(usize, usize, f32)>,
+    /// The playlist as it was when the drag began, and the time of its last scroll.
+    pub drag_list: Vec<String>,
+    pub drag_tick: Instant,
+    /// Moves that Ctrl+Z can undo.
+    pub moves: Vec<order::Moved>,
     // search
     pub query: String,
     pub results: Vec<String>,
@@ -372,16 +435,55 @@ pub struct App {
     pub search_rect: Option<Rect>,
     // overlays
     pub now_open: bool,
+    /// How far "Now playing" is open, and how far its panel is.
+    pub now_p: anim::Spring,
+    pub side_p: anim::Spring,
+    pub now_art: now::NowArt,
+    /// Since when nothing moves in it.
+    pub now_still: Instant,
+    pub now_cover_rect: Option<Rect>,
+    pub snap: Option<Snap>,
+    /// The panel chosen in it, and the one drawn (the last one, while it goes away).
+    pub now_panel: Option<Panel>,
     pub now_tab: Panel,
+    pub over_now: bool,
     pub panel: Option<Panel>,
     pub menu: Option<Menu>,
     pub modal: Option<Modal>,
     pub modal_text: String,
     pub toast: Option<(String, Instant)>,
     // lyrics
-    pub lyrics: Option<(String, Option<Lyrics>)>,
+    pub lyrics: Option<(String, Answer)>,
     pub lyrics_loading: Option<String>,
     pub lyric_y: f32,
+    pub lyr_gen: u64,
+    pub lyr_layout: Option<lyrics::Layout>,
+    /// Where they are drawn, when, and when the wheel last moved them.
+    pub lyr_rect: Rect,
+    pub lyr_at: Instant,
+    pub lyr_manual: Option<Instant>,
+    pub others: Option<lyrics::Others>,
+    // the visualizer
+    pub viz: Viz,
+    pub viz_res: Option<viz::Res>,
+    pub motion_viz: viz::Motion,
+    /// The covers prepared for "Now playing", the latest last, and those on their way.
+    pub arts: HashMap<String, Rc<art::Prepared>>,
+    pub arts_order: Vec<String>,
+    pub arts_pending: HashSet<String>,
+    /// Minimised, or wholly behind another window: nothing is animated.
+    pub hidden: bool,
+    /// Windows says "fewer animations".
+    pub win_reduce: bool,
+    /// The timer of the animations, when it runs.
+    pub anim_on: bool,
+    /// Images drawn; and, while something travels, (seconds since the last one, seconds to draw it).
+    pub paints: u64,
+    pub paint_at: Instant,
+    pub frames: Vec<(f32, f32)>,
+    pub queue_dirty: bool,
+    /// Off in tests: their window is always behind others.
+    pub cover_check: bool,
     // pictures
     pub covers_pending: HashSet<String>,
     pub palettes: HashMap<u64, Vec<Color>>,
@@ -393,7 +495,6 @@ pub struct App {
     pub gif_due: Instant,
     pub gif_frame: u64,
     pub gif_failed: bool,
-    pub blur: Option<(u64, windows::Win32::Graphics::Direct2D::ID2D1Bitmap, usize)>,
     pub t0: Instant,
     pub downloads: HashMap<String, Dl>,
     pub dl_running: usize,
@@ -401,6 +502,19 @@ pub struct App {
     pub scanning: bool,
     pub resolving: HashSet<String>,
     pub smtc: Option<crate::smtc::Smtc>,
+    // the Jam
+    pub jam: Option<jam::Live>,
+    pub jam_trouble: Option<jam::Trouble>,
+    /// Why a song just asked was not added (told instead of "Added").
+    pub jam_said: Option<&'static str>,
+    pub jam_scroll: f32,
+    pub jam_h: f32,
+    pub jam_rect: Rect,
+    /// What a test copied (it never touches the clipboard).
+    #[cfg(feature = "test-hook")]
+    pub jam_copied: String,
+    pub presence: Option<crate::jam::discord::Presence>,
+    pub win_w: f32,
     pub log: Vec<String>,
 }
 
@@ -431,11 +545,23 @@ impl App {
         engine.send(crate::audio::Cmd::Eq(set.eq_cmd()));
         engine.send(crate::audio::Cmd::Crossfade(set.crossfade));
         let wic = art::wic().expect("WIC");
+        let hwnd = win.hwnd.0 as usize;
+        let viz = Viz::start(engine.tap.clone(), move || unsafe {
+            // the next image, as soon as the spectrum is known
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(windows::Win32::Foundation::HWND(hwnd as _)), None, false);
+        });
+        viz.tune(set.viz_sensitivity, set.viz_smoothing);
+        let accent = accent_named(&set.accent, dark);
+        let now_panel = match set.now_panel.as_str() {
+            "lyrics" => Some(Panel::Lyrics),
+            "queue" => Some(Panel::Queue),
+            _ => None,
+        };
         let mut app = App {
             win,
             gfx,
             wic,
-            pal: Pal::new(dark, accent_named(&set.accent, dark)),
+            pal: Pal::new(dark, accent),
             lib,
             set,
             engine,
@@ -445,6 +571,7 @@ impl App {
             qpos: 0,
             unshuffled: None,
             context: String::new(),
+            queue_from: None,
             next_id: 1,
             cur: None,
             prepared: None,
@@ -468,6 +595,14 @@ impl App {
             pressed: None,
             drag: None,
             sel: None,
+            sel_end: 0,
+            picked: BTreeSet::new(),
+            press_at: None,
+            press_mods: Mods::default(),
+            row_tops: Vec::new(),
+            drag_list: Vec::new(),
+            drag_tick: Instant::now(),
+            moves: Vec::new(),
             query: String::new(),
             results: Vec::new(),
             local_results: Vec::new(),
@@ -479,7 +614,15 @@ impl App {
             edit_shown: None,
             search_rect: None,
             now_open: false,
-            now_tab: Panel::Lyrics,
+            now_p: anim::Spring::new(0.0, now::OPEN),
+            side_p: anim::Spring::new(if now_panel.is_some() { 1.0 } else { 0.0 }, now::GLIDE),
+            now_art: now::NowArt::new(),
+            now_still: Instant::now(),
+            now_cover_rect: None,
+            snap: None,
+            now_panel,
+            now_tab: now_panel.unwrap_or(Panel::Lyrics),
+            over_now: false,
             panel: None,
             menu: None,
             modal: None,
@@ -488,6 +631,26 @@ impl App {
             lyrics: None,
             lyrics_loading: None,
             lyric_y: 0.0,
+            lyr_gen: 0,
+            lyr_layout: None,
+            lyr_rect: Rect::default(),
+            lyr_at: Instant::now(),
+            lyr_manual: None,
+            others: None,
+            viz,
+            viz_res: None,
+            motion_viz: viz::Motion::new(accent),
+            arts: HashMap::new(),
+            arts_order: Vec::new(),
+            arts_pending: HashSet::new(),
+            hidden: false,
+            win_reduce: windows_reduces_motion(),
+            anim_on: false,
+            paints: 0,
+            paint_at: Instant::now(),
+            frames: Vec::new(),
+            queue_dirty: false,
+            cover_check: true,
             covers_pending: HashSet::new(),
             palettes: HashMap::new(),
             drawn: Vec::new(),
@@ -498,7 +661,6 @@ impl App {
             gif_due: Instant::now(),
             gif_frame: 0,
             gif_failed: false,
-            blur: None,
             t0: Instant::now(),
             downloads: HashMap::new(),
             dl_running: 0,
@@ -506,6 +668,16 @@ impl App {
             scanning: false,
             resolving: HashSet::new(),
             smtc: None,
+            jam: None,
+            jam_trouble: None,
+            jam_said: None,
+            jam_scroll: 0.0,
+            jam_h: 0.0,
+            jam_rect: Rect::default(),
+            #[cfg(feature = "test-hook")]
+            jam_copied: String::new(),
+            presence: None,
+            win_w: 1240.0,
             log: Vec::new(),
         };
         if app.set.show_lyrics_panel {
@@ -529,7 +701,8 @@ impl App {
     }
 
     pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx) {
-        self.toast = Some((text.into(), Instant::now()));
+        let text = self.jam_said.take().map_or_else(|| text.into(), String::from);
+        self.toast = Some((text, Instant::now()));
         cx.repaint();
     }
 
@@ -567,17 +740,81 @@ impl App {
         self.palettes.get(&art::key(src)).cloned()
     }
 
+    /// The colors of a cover, found on another thread (the window is repainted when they are known).
     pub fn ensure_palette(&mut self, src: &str) {
         let k = art::key(src);
-        if self.palettes.contains_key(&k) {
+        if self.palettes.contains_key(&k) || self.arts_pending.contains(&format!("pal:{src}")) {
             return;
         }
-        if let Some(p) = art::cached(src) {
-            let pal = art::palette(&self.wic, &p);
-            self.palettes.insert(k, pal);
-        } else {
+        let Some(path) = art::cached(src) else {
             self.request_cover(src);
+            return;
+        };
+        let tag = format!("pal:{src}");
+        self.arts_pending.insert(tag.clone());
+        let sender = self.win.sender();
+        self.pool.run(move || {
+            let pal = art::wic().map(|w| art::palette(&w, &path)).unwrap_or_default();
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.arts_pending.remove(&tag);
+                    app.palettes.insert(k, pal);
+                    app.refresh_accent();
+                    cx.repaint();
+                }
+            });
+        });
+    }
+
+    /// Makes a cover ready for "Now playing" on another thread: decoded, blurred for the background, its colors.
+    pub fn prepare_art(&mut self, src: &str) {
+        if self.arts.contains_key(src) || self.arts_pending.contains(src) {
+            return;
         }
+        if art::cached(src).is_none() {
+            self.request_cover(src);
+            return;
+        }
+        self.arts_pending.insert(src.to_string());
+        let s = src.to_string();
+        let sender = self.win.sender();
+        self.pool.run(move || {
+            let made = art::prepare(&s);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.arts_pending.remove(&s);
+                    if let Some(a) = made {
+                        app.palettes.insert(art::key(&s), a.palette.clone());
+                        app.arts_order.push(s.clone());
+                        app.arts.insert(s, Rc::new(a));
+                        app.refresh_accent();
+                        cx.repaint();
+                    }
+                }
+            });
+        });
+    }
+
+    /// Gives the prepared covers to the graphics card before they are needed (one per image), and drops the old ones.
+    fn upload_art(&mut self, c: &mut Canvas) {
+        while self.arts_order.len() > 4 {
+            let old = self.arts_order.remove(0);
+            if let Some(a) = self.arts.remove(&old) {
+                c.forget_image(a.big_key);
+                c.forget_image(a.blur_key);
+            }
+        }
+        let wic = self.wic.clone();
+        for a in self.arts.values() {
+            let nowhere = rect(-10.0, -10.0, 1.0, 1.0);
+            c.image(a.big_key, nowhere, 0.0, || art::from_pixels(&wic, &a.big));
+            c.image(a.blur_key, nowhere, 0.0, || art::from_pixels(&wic, &a.blur));
+        }
+    }
+
+    /// Fewer animations: Plume Music's setting, or Windows'.
+    pub fn reduced(&self) -> bool {
+        self.set.reduce_motion || self.win_reduce
     }
 
     /// Asks for a cover (downloaded or taken from the file); the window is repainted when it arrives.
@@ -596,8 +833,7 @@ impl App {
                     if ok {
                         let cur = app.current().and_then(art::source);
                         if cur.as_deref() == Some(s.as_str()) {
-                            app.ensure_palette(&s);
-                            app.refresh_accent();
+                            app.prepare_art(&s);
                         }
                     }
                     cx.repaint();
@@ -622,10 +858,10 @@ impl App {
     fn enter(&mut self, cx: &mut Cx) {
         self.scroll = 0.0;
         self.scroll_to = 0.0;
-        self.sel = None;
+        self.pick_none();
         self.rows_for = None;
         self.menu = None;
-        self.now_open = false;
+        self.show_now(false);
         if self.view == View::Search {
             self.focus_search();
         }
@@ -692,6 +928,7 @@ impl App {
             self.go(View::Search, cx);
         }
         self.local_results = self.lib.search(&self.query);
+        self.pick_none();
         cx.timer(TYPED, Some(350));
         cx.repaint();
     }
@@ -910,7 +1147,10 @@ impl App {
             let cover = found.cover.clone();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
-                    let id = app.lib.new_playlist(&name);
+                    // imported before: the same playlist is completed, in the person's order
+                    let known =
+                        app.lib.playlists.iter().find(|p| p.source.as_deref().is_some_and(|s| crate::import::same_source(s, &link))).map(|p| p.id.clone());
+                    let id = known.clone().unwrap_or_else(|| app.lib.new_playlist(&name));
                     let mut keys = Vec::new();
                     let mut missing = Vec::new();
                     for (i, t) in list.into_iter().enumerate() {
@@ -924,14 +1164,33 @@ impl App {
                             None => missing.push(wanted.get(i).cloned().unwrap_or_default()),
                         }
                     }
-                    if let Some(p) = app.lib.playlist_mut(&id) {
+                    let mut again = None;
+                    if known.is_some() {
+                        // the same song found again under another video is not new
+                        let names: HashMap<String, String> = app
+                            .lib
+                            .playlist(&id)
+                            .map(|p| p.tracks.clone())
+                            .unwrap_or_default()
+                            .iter()
+                            .chain(keys.iter())
+                            .filter_map(|k| app.lib.tracks.get(k).map(|t| (k.clone(), format!("{}\u{1}{}", t.title.to_lowercase(), t.artist.to_lowercase()))))
+                            .collect();
+                        let mine = app.lib.playlist(&id).map(|p| p.tracks.clone()).unwrap_or_default();
+                        let (list, new) = crate::order::merge(&mine, &keys, |a, b| names.get(a).is_some_and(|n| names.get(b) == Some(n)));
+                        again = Some(new);
+                        if let Some(p) = app.lib.playlist_mut(&id) {
+                            p.tracks = list;
+                        }
+                    } else if let Some(p) = app.lib.playlist_mut(&id) {
                         p.tracks = keys.clone();
                         p.source = Some(link.clone());
                         p.cover = cover;
                     }
+                    app.rows_for = None;
                     app.lib.save();
-                    app.note(format!("imported {} {} missing {:?}", name, keys.len(), missing));
-                    app.modal = Some(Modal::Import { stage: ImportStage::Done { playlist: id, found: keys.len(), missing, capped } });
+                    app.note(format!("imported {} {} missing {:?} again {:?}", name, keys.len(), missing, again));
+                    app.modal = Some(Modal::Import { stage: ImportStage::Done { playlist: id, found: keys.len(), missing, capped, again } });
                     cx.repaint();
                 }
             });
@@ -955,6 +1214,7 @@ impl App {
                             if matches!(app.modal, Some(Modal::Tools)) {
                                 app.modal = None;
                             }
+                            app.jam_retry(cx);
                             app.say(tr("Installed"), cx);
                         }
                         Err(e) => app.say(e, cx),
@@ -1095,6 +1355,7 @@ impl App {
 
     pub fn settings_changed(&mut self, cx: &mut Cx) {
         self.set.save();
+        self.viz.tune(self.set.viz_sensitivity, self.set.viz_smoothing);
         crate::i18n::set(&self.set.lang);
         yt::CACHE_MB.store(self.set.cache_mb, Ordering::Relaxed);
         self.engine.send(crate::audio::Cmd::Eq(self.set.eq_cmd()));
@@ -1123,28 +1384,120 @@ impl App {
         }
     }
 
+    /// Something moves by itself.
     pub fn animating(&self) -> bool {
-        let reduce = self.set.reduce_motion;
-        (self.now_open && !reduce)
+        if self.hidden {
+            return false;
+        }
+        let reduce = self.reduced();
+        let lyrics = self.st.playing || self.lyr_manual.is_some();
+        self.now_moving()
             || self.drag.is_some()
             || (self.scroll - self.scroll_to).abs() > 0.5
-            || (self.set.gif_everywhere && self.gif.is_some() && !reduce)
-            || (self.motion.is_some() && !reduce && (self.now_open || self.panel.is_some()))
-            || (self.panel == Some(Panel::Lyrics) && self.st.playing)
+            || (self.now_open && !reduce && self.now_living())
+            || (self.now_open && self.now_panel == Some(Panel::Lyrics) && lyrics)
+            || (!self.now_open && self.set.gif_everywhere && self.gif.is_some() && !reduce)
+            || (!self.now_open && self.panel == Some(Panel::Lyrics) && self.st.playing)
             || self.toast.is_some()
     }
 
+    /// The background of "Now playing" moves now.
+    fn now_living(&self) -> bool {
+        match self.set.background.as_str() {
+            "plain" | "blur" => self.motion.is_some(),
+            "cover" | "gif" => true,
+            // the visualizer stops with the sound
+            _ => self.motion.is_some() || self.st.playing || !self.viz.frame().still() || self.motion_viz.energy > 0.0,
+        }
+    }
+
+    /// Starts or stops the timer of the animations and the analysis of the sound.
     pub fn kick(&mut self, cx: &mut Cx) {
-        if self.animating() {
-            cx.timer(ANIM, Some(16));
+        let on = self.animating();
+        let viz = on && self.now_open && self.viz_style().is_some() && self.now_living();
+        self.viz.set(if viz { 60 } else { 0 });
+        // the visualizer gives the beat itself
+        let timer = on && !viz;
+        if timer != self.anim_on {
+            self.anim_on = timer;
+            cx.timer(ANIM, timer.then_some(16));
+            cx.repaint();
+        }
+    }
+
+    /// After an image: the next one at once while something travels (Direct2D waits for the screen by itself).
+    fn after_paint(&mut self) {
+        if self.now_moving() && !self.hidden {
+            self.win.repaint();
+        }
+        self.paints += 1;
+    }
+
+    /// Minimised, on another desktop, or wholly behind another window (a game, a film): nothing to animate for.
+    fn check_hidden(&mut self) {
+        self.hidden = if self.win.is_minimized() { true } else { self.cover_check && covered(self.win.hwnd) };
+    }
+}
+
+/// Windows' "show animations" is off.
+fn windows_reduces_motion() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut on = windows::core::BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    !on.as_bool()
+}
+
+/// The window is not on screen at all: cloaked (another desktop), or behind the window in front.
+fn covered(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    use windows::Win32::{
+        Foundation::RECT,
+        Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+        UI::WindowsAndMessaging::{GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, IsWindowVisible, WS_EX_LAYERED, WS_EX_TRANSPARENT},
+    };
+    unsafe {
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        if cloaked != 0 || !IsWindowVisible(hwnd).as_bool() {
+            return true;
+        }
+        let front = GetForegroundWindow();
+        if front == hwnd || front.is_invalid() || !IsWindowVisible(front).as_bool() {
+            return false;
+        }
+        // the desktop is behind everything; what can be seen through does not hide
+        let mut name = [0u16; 64];
+        let n = GetClassNameW(front, &mut name) as usize;
+        let class = String::from_utf16_lossy(&name[..n]);
+        let style = GetWindowLongW(front, GWL_EXSTYLE) as u32;
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "XamlExplorerHostIslandWindow" | "ForegroundStaging")
+            || style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) != 0
+        {
+            return false;
+        }
+        let bounds = |h| {
+            let mut r = RECT::default();
+            DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut _, size_of::<RECT>() as u32).is_ok().then_some(r)
+        };
+        match (bounds(hwnd), bounds(front)) {
+            (Some(a), Some(b)) => b.left <= a.left && b.top <= a.top && b.right >= a.right && b.bottom >= a.bottom,
+            _ => false,
         }
     }
 }
 
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
+        let start = Instant::now();
+        let moving = self.now_moving();
+        let since = (start - self.paint_at).as_secs_f32();
+        self.paint_at = start;
         self.paint_all(c, cx);
         self.forget_old_bitmaps(c);
+        if moving && self.frames.len() < 600 {
+            self.frames.push((since, start.elapsed().as_secs_f32()));
+        }
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
@@ -1184,6 +1537,10 @@ impl App {
                     self.drag_to(d, p, cx);
                     return;
                 }
+                self.maybe_drag_rows(p, cx);
+                if self.drag.is_some() {
+                    return;
+                }
                 let h = self.hits.at(p).cloned();
                 if h != self.hover {
                     self.hover = h;
@@ -1194,8 +1551,10 @@ impl App {
                 self.hover = None;
                 cx.repaint();
             }
-            Event::MouseDown { p, button: Button::Left, clicks, .. } => {
+            Event::MouseDown { p, button: Button::Left, clicks, mods } => {
                 let h = self.hits.at(p).cloned();
+                self.press_mods = mods;
+                self.press_at = Some(p);
                 // a menu closes on any click outside it
                 if self.menu.is_some() && !matches!(h, Some(Hit::MenuItem(_))) {
                     self.menu = None;
@@ -1216,13 +1575,16 @@ impl App {
                 {
                     self.play_rows(i, cx);
                     self.pressed = None;
+                    self.press_at = None;
                 }
                 cx.capture(true);
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                self.press_at = None;
                 if let Some(d) = self.drag.take() {
+                    self.pressed = None;
                     self.drag_end(d, p, cx);
                     cx.repaint();
                     return;
@@ -1238,7 +1600,7 @@ impl App {
             Event::MouseDown { p, button: Button::Right, .. } => {
                 let h = self.hits.at(p).cloned();
                 match h {
-                    Some(Hit::Row(i) | Hit::RowMore(i)) => self.row_menu(i, p, cx),
+                    Some(Hit::Row(i) | Hit::RowMore(i) | Hit::RowPlay(i)) => self.row_menu(i, p, cx),
                     Some(Hit::NavPlaylist(id)) => self.playlist_menu(&id, p, cx),
                     Some(Hit::QueueRow(i)) => {
                         if let Some(k) = self.queue.get(i).cloned() {
@@ -1278,10 +1640,9 @@ impl App {
                 }
             }
             Event::Timer(TICK) => self.tick(cx),
+            Event::Timer(JAM) => self.jam_pump(cx),
             Event::Timer(ANIM) => {
-                if !self.animating() {
-                    cx.timer(ANIM, None);
-                }
+                self.drag_scroll(cx);
                 cx.repaint();
             }
             Event::Timer(TYPED) => {
@@ -1294,24 +1655,42 @@ impl App {
             }
             Event::Close => {
                 self.save_queue();
+                if let Some(j) = &mut self.jam {
+                    j.s.leave();
+                }
                 self.lib.save();
                 self.set.save();
             }
             Event::SystemTheme => {
+                self.win_reduce = windows_reduces_motion();
                 if self.set.theme == "system" {
                     self.set_theme();
                 }
                 cx.repaint();
             }
-            Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
+            Event::Active(false) => {
+                // a drag cannot end in another window
+                self.cancel_row_drag(cx);
+                cx.repaint();
+            }
+            Event::Resized | Event::Scale | Event::Active(true) => {
+                self.check_hidden();
+                cx.repaint();
+            }
             _ => {}
         }
     }
 
     /// Files given on the command line (or dropped on the icon): played.
     pub fn open_args(&mut self, text: &str, cx: &mut Cx) {
+        // an invite link (a page, Discord): nothing else of the line counts
+        let parts = split_args(text);
+        if let Some(link) = parts.iter().find(|p| p.starts_with("plume-music:")) {
+            self.jam_opened(link, cx);
+            return;
+        }
         let mut keys = Vec::new();
-        for part in split_args(text) {
+        for part in parts {
             let p = std::path::PathBuf::from(&part);
             if p.is_file()
                 && let Some(t) = crate::library::read_file(&p)
@@ -1325,11 +1704,15 @@ impl App {
     }
 
     fn tick(&mut self, cx: &mut Cx) {
+        self.check_hidden();
         let st = self.engine.status();
         let changed = (st.pos - self.st.pos).abs() > 0.2 || st.playing != self.st.playing || st.buffering != self.st.buffering || st.dur != self.st.dur;
         self.st = st;
         if changed {
-            cx.repaint();
+            // (the animations repaint by themselves)
+            if !self.hidden {
+                cx.repaint();
+            }
             self.update_smtc();
         }
         // sleep timer
@@ -1337,13 +1720,20 @@ impl App {
             && Instant::now() >= at
         {
             self.sleep_at = None;
-            self.engine.send(crate::audio::Cmd::Pause);
+            // (in a Jam: this person goes, the others go on)
+            self.jam_leave(cx);
+            self.set_playing(false, cx);
         }
         if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4)) {
             self.toast = None;
             cx.repaint();
         }
-        if self.lib.dirty {
+        // files are written when nothing travels on screen
+        if self.queue_dirty && !self.now_moving() {
+            self.queue_dirty = false;
+            self.save_queue();
+        }
+        if self.lib.dirty && !self.now_moving() {
             static LAST: Mutex<Option<Instant>> = Mutex::new(None);
             let mut l = LAST.lock().unwrap();
             if l.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
@@ -1357,6 +1747,7 @@ impl App {
 
     pub fn close_modal(&mut self, cx: &mut Cx) {
         self.modal = None;
+        self.others = None;
         if self.edit_for == Some("modal") {
             self.edit_for = None;
             cx.after(|w| w.edit_hide());
@@ -1369,12 +1760,26 @@ impl App {
             (0x20, false, _) => self.toggle_play(cx),
             (0x27, true, _) | (0xB0, _, _) => self.skip(1, cx),
             (0x25, true, _) | (0xB1, _, _) => self.skip(-1, cx),
+            // Alt + up, down: the selected songs in their playlist; up, down: the selection
+            (0x26 | 0x28, false, false) if mods.alt && !self.now_open => {
+                self.nudge(vk == 0x28, cx);
+                cx.handled();
+            }
+            (0x26 | 0x28, false, _) if !mods.alt && !self.now_open && self.modal.is_none() => self.pick_step(vk == 0x28, mods.shift, cx),
+            (0x0D, false, _) if !self.now_open && self.modal.is_none() => {
+                if let Some(i) = self.sel {
+                    self.play_rows(i, cx);
+                }
+            }
+            (0x41, true, _) if !self.now_open => self.pick_all(cx), // Ctrl+A
+            (0x5A, true, _) => self.undo_move(cx),                  // Ctrl+Z
             (0xB3, _, _) => self.toggle_play(cx),
             (0x27, false, true) => self.seek_by(10.0),
             (0x25, false, true) => self.seek_by(-10.0),
             (0x26, true, _) => self.change_volume(0.05),
             (0x28, true, _) => self.change_volume(-0.05),
-            (0x4C, true, _) => self.toggle_panel(Panel::Lyrics, cx), // Ctrl+L
+            (0x4C, true, _) if self.now_open => self.toggle_now_panel(Panel::Lyrics), // Ctrl+L
+            (0x4C, true, _) => self.toggle_panel(Panel::Lyrics, cx),
             (0x46, true, _) | (0x4B, true, _) => {
                 // Ctrl+F, Ctrl+K: search
                 self.go(View::Search, cx);
@@ -1392,18 +1797,21 @@ impl App {
                 self.edit_for = Some("modal");
             }
             (0x7A, _, _) => {
-                self.now_open = !self.now_open; // F11
+                self.show_now(!self.now_open); // F11
                 if self.now_open {
                     cx.after(|w| w.edit_hide());
                 }
             }
             (0x1B, _, _) => {
-                if self.menu.is_some() {
+                if self.cancel_row_drag(cx) {
+                } else if self.menu.is_some() {
                     self.menu = None;
                 } else if self.modal.is_some() {
                     self.close_modal(cx);
                 } else if self.now_open {
-                    self.now_open = false;
+                    self.show_now(false);
+                } else if self.picked.len() > 1 {
+                    self.pick_none();
                 }
             }
             (0x25, false, false) if mods.alt => self.nav_back(cx),
@@ -1428,12 +1836,29 @@ impl App {
             cx.repaint();
             return;
         }
+        if matches!(self.modal, Some(Modal::Lyrics)) {
+            self.scroll_others(dy);
+            cx.repaint();
+            return;
+        }
+        let shown = if self.now_open { self.now_panel } else { self.panel };
+        if shown == Some(Panel::Jam) && self.modal.is_none() && self.jam_rect.contains(p) {
+            self.jam_wheel(dy);
+            cx.repaint();
+            return;
+        }
+        let lyrics = shown == Some(Panel::Lyrics);
+        if lyrics && self.modal.is_none() && self.lyr_rect.contains(p) {
+            self.scroll_lyrics(dy);
+            cx.repaint();
+            return;
+        }
         if self.now_open || self.modal.is_some() {
             return;
         }
         let max = (self.content_h - self.view_h).max(0.0);
         self.scroll_to = (self.scroll_to - dy * 120.0).clamp(0.0, max);
-        if self.set.reduce_motion {
+        if self.reduced() {
             self.scroll = self.scroll_to;
         }
         cx.repaint();
@@ -1493,17 +1918,3 @@ pub fn split_args(s: &str) -> Vec<String> {
     }
     out
 }
-
-/// Easing for the animations.
-pub fn ease(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
-
-#[allow(dead_code)]
-pub fn rect_contains(r: Rect, p: Pt) -> bool {
-    r.contains(p)
-}
-
-#[allow(dead_code)]
-const _TITLE: f32 = m::TITLE_H;

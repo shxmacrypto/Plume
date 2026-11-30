@@ -14,7 +14,7 @@ use windows::{
     Win32::{
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile},
-            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RegDeleteTreeW, RegSetKeyValueW},
+            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
         },
         UI::Shell::{FOLDERID_Desktop, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink},
     },
@@ -72,9 +72,9 @@ pub const ALL: [App; COUNT] = [
     App::Create,
     App::Boost,
 ];
-/// L'ordre des cartes dans la fenêtre : le quotidien d'abord (navigateur, fichiers, musique, photos), puis le
-/// téléphone, les outils, l'entretien du PC, et « Bientôt » en dernier.
-pub const SHOWN: [usize; COUNT] = [0, 1, 4, 8, 17, 18, 3, 5, 6, 7, 16, 12, 13, 14, 15, 9, 10, 19, 11, 2];
+/// L'ordre des cartes dans la fenêtre : le quotidien d'abord (navigateur, fichiers, musique, photos, création, courrier),
+/// puis le téléphone, les outils et l'entretien du PC.
+pub const SHOWN: [usize; COUNT] = [0, 1, 4, 8, 17, 18, 2, 3, 5, 6, 7, 16, 12, 13, 14, 15, 9, 10, 19, 11];
 
 /// Nom de la ligne de commande, nom affiché, programme, raccourci du menu Démarrer (dans l'ordre de [`ALL`]).
 const INFO: [(&str, &str, &str, &str); COUNT] = [
@@ -100,15 +100,24 @@ const INFO: [(&str, &str, &str, &str); COUNT] = [
     ("boost", "Plume Boost", "plume-boost.exe", "Plume Boost.lnk"),
 ];
 
-/// Plume Mail fait-il partie de cette version (`PLUME_WITH_MAIL=1` à la compilation, comme pour l'installeur) ?
+/// Plume Mail fait partie de toute version, sauf compilation avec `PLUME_WITH_MAIL=0` (comme pour l'installeur).
 pub fn mail_ready() -> bool {
-    option_env!("PLUME_WITH_MAIL") == Some("1")
+    option_env!("PLUME_WITH_MAIL") != Some("0")
 }
+
+/// Ce qui ne marche pas encore, et pourquoi (anglais, français) : la carte porte la pastille « Broken » / « En panne »
+/// et cette ligne. L'application reste installable, ouvrable et retirable. Réparée, sa ligne s'enlève d'ici.
+pub const BROKEN: &[(App, [&str; 2])] =
+    &[(App::Viewer, ["Connecting from some phones does not work yet.", "La connexion depuis certains téléphones ne marche pas encore."])];
 
 impl App {
     /// L'application peut être installée par cette version (sinon : « Bientôt »).
     pub fn available(self) -> bool {
         self != App::Mail || mail_ready()
+    }
+    /// Ce qui ne marche pas encore dans l'application ([`BROKEN`]).
+    pub fn broken(self) -> Option<&'static [&'static str; 2]> {
+        BROKEN.iter().find(|(a, _)| *a == self).map(|(_, why)| why)
     }
 }
 
@@ -265,9 +274,19 @@ fn shortcut(lnk: &Path, exe: &Path, description: &str) -> windows::core::Result<
     }
 }
 
-fn reg_sz(key: &str, name: &str, value: &str) -> bool {
+pub fn reg_sz(key: &str, name: &str, value: &str) -> bool {
     let w: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), REG_SZ.0, Some(w.as_ptr() as _), (w.len() * 2) as u32).is_ok() }
+}
+
+/// Une valeur texte de HKCU.
+pub fn reg_text(key: &str, name: &str) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut bytes = size_of_val(&buf) as u32;
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut bytes))
+    };
+    r.is_ok().then(|| String::from_utf16_lossy(&buf[..(bytes as usize / 2).min(buf.len())]).trim_end_matches('\0').to_string())
 }
 
 fn reg_dword(key: &str, name: &str, value: u32) -> bool {
@@ -297,6 +316,9 @@ pub fn register(with_desktop: bool) -> bool {
         ok &= shortcut(&d.join("Plume Suite.lnk"), &exe, "Plume Suite").is_ok();
     }
     let key = uninstall_key();
+    // la version que cette installation remplace (None : première installation), avant que l'entrée ne change
+    let before = reg_text(&key, "DisplayVersion");
+    crate::startup::registered(before.as_deref());
     let setup = format!("\"{}\"", setup().display());
     let repo = plume_update::REPO;
     ok &= reg_sz(&key, "DisplayName", "Plume Suite")
@@ -325,6 +347,7 @@ pub fn unregister() {
     if let Some(d) = desktop() {
         let _ = std::fs::remove_file(d.join("Plume Suite.lnk"));
     }
+    crate::startup::unregistered();
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(uninstall_key()));
     }
@@ -356,6 +379,13 @@ mod tests {
                 assert_eq!(spec.app, app.name());
             }
         }
+        // Plume Mail est dans toute version normale, et n'est pas reléguée au bout de la liste
+        assert_eq!(App::Mail.available(), option_env!("PLUME_WITH_MAIL") != Some("0"));
+        assert!(SHOWN.iter().position(|&i| i == App::Mail as usize).unwrap() < 8);
+        for (app, why) in BROKEN {
+            assert!(why.iter().all(|w| !w.is_empty()) && app.broken().is_some());
+        }
+        assert!(App::Fex.broken().is_none());
         assert!(App::Fex.defaults().is_none() && App::Web.defaults().is_none());
         assert!(!running_installed()); // les essais tournent depuis target\
         assert!(uninstall_key().ends_with(r"\Uninstall\Plume") || std::env::var_os("PLUME_SUITE_TEST_KEY").is_some());

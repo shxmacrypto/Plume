@@ -67,6 +67,7 @@ impl App {
         let p = self.pal.clone();
         c.clip(page);
         self.view_h = page.h;
+        self.row_tops.clear();
         // a glow of the accent (or of the cover of the page) at the top
         let tint = self.page_tint().unwrap_or(p.accent);
         draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(if p.dark { 0.32 } else { 0.18 }), tint.fade(0.0));
@@ -449,7 +450,7 @@ impl App {
         // the biggest size that fits
         let size = [56.0, 46.0, 38.0, 30.0, 24.0].into_iter().find(|s| draw::text_width(c, &title, *s, 800) <= hw).unwrap_or(24.0);
         let ty = if kind.is_empty() && !matches!(self.view, View::Liked) { y } else { y + 74.0 };
-        draw::text(c, &title, rect(hx, ty, hw, size + 12.0), size, 800, p.t1, Align::Left);
+        draw::text(c, &title, rect(hx, ty, hw, size * 1.4), size, 800, p.t1, Align::Left);
         let total: f64 = keys.iter().filter_map(|k| self.lib.tracks.get(k)).map(|t| t.dur).sum();
         let n = keys.len();
         let mut sub = if n == 1 { tr("1 song").to_string() } else { fill(tr("{n} songs"), &[&n.to_string()]) };
@@ -519,6 +520,13 @@ impl App {
             yy += 34.0;
             c.hline(x, yy - 2.0, w, p.line);
         }
+        if !keys.is_empty() {
+            self.row_tops.push((base, keys.len(), yy + self.scroll));
+        }
+        let dragged: Vec<usize> = match &self.drag {
+            Some(Drag::Rows(rows, _)) => rows.clone(),
+            _ => Vec::new(),
+        };
         for (j, key) in keys.iter().enumerate() {
             let i = base + j;
             let r = rect(x, yy + j as f32 * ROW_H, w, ROW_H - 2.0);
@@ -532,7 +540,7 @@ impl App {
                 || self.hovered(&Hit::RowLike(i))
                 || self.hovered(&Hit::RowMore(i))
                 || self.hovered(&Hit::RowDownload(i));
-            let selected = self.sel == Some(i);
+            let selected = self.picked.contains(&i);
             if selected {
                 c.fill_round(r, 8.0, p.t1.fade(0.14));
             } else if hot {
@@ -598,7 +606,12 @@ impl App {
             if hot {
                 self.icon_btn(c, &icons::MORE, rect(r.right() - 44.0, r.y + 13.0, 32.0, 32.0), Hit::RowMore(i), p.t2);
             }
+            // on its way elsewhere
+            if dragged.contains(&i) {
+                c.fill_round(r, 8.0, p.bg.fade(0.55));
+            }
         }
+        self.paint_drop_line(c, x, w, page);
         yy + keys.len() as f32 * ROW_H + 10.0
     }
 
@@ -650,7 +663,7 @@ impl App {
                 self.set.sidebar_small = !self.set.sidebar_small;
                 self.set.save();
             }
-            Hit::Row(i) => self.sel = Some(i),
+            Hit::Row(i) => self.click_row(i),
             Hit::RowPlay(i) => self.play_rows(i, cx),
             Hit::RowLike(i) => {
                 if let Some(k) = self.page_keys().get(i).cloned() {
@@ -670,6 +683,7 @@ impl App {
                 let ctx = self.page_title();
                 let start = if self.set.shuffle && !keys.is_empty() { (crate::library::now() as usize) % keys.len() } else { 0 };
                 self.play_list(keys, start, ctx, cx);
+                self.queue_is_page();
             }
             Hit::ShuffleAll => {
                 if !self.set.shuffle {
@@ -680,6 +694,7 @@ impl App {
                 let ctx = self.page_title();
                 let start = if keys.is_empty() { 0 } else { (crate::library::now() as usize) % keys.len() };
                 self.play_list(keys, start, ctx, cx);
+                self.queue_is_page();
             }
             Hit::DownloadAll => {
                 let keys = self.page_keys();
@@ -714,30 +729,35 @@ impl App {
             }
             Hit::LyricsBtn => {
                 if self.now_open {
-                    self.now_tab = Panel::Lyrics;
+                    self.toggle_now_panel(Panel::Lyrics);
                 } else {
                     self.toggle_panel(Panel::Lyrics, cx);
                 }
             }
             Hit::QueueBtn => {
                 if self.now_open {
-                    self.now_tab = Panel::Queue;
+                    self.toggle_now_panel(Panel::Queue);
                 } else {
                     self.toggle_panel(Panel::Queue, cx);
                 }
             }
-            Hit::NowOpen => {
-                self.now_open = true;
-                self.menu = None;
-            }
-            Hit::NowClose => self.now_open = false,
+            Hit::NowOpen => self.show_now(true),
+            Hit::NowClose | Hit::NowCover => self.show_now(false),
             Hit::NowTab(t) => {
                 if self.now_open {
-                    self.now_tab = t;
+                    self.toggle_now_panel(t);
                 } else {
-                    self.panel = Some(t);
+                    self.toggle_panel(t, cx);
                 }
             }
+            Hit::NowBackground => self.background_menu(p, cx),
+            Hit::JamBtn => self.jam_button(cx),
+            Hit::Jam(a) => self.jam_act(a, cx),
+            Hit::JamPerson(i) => self.jam_person_menu(i, p, cx),
+            Hit::LyricsMore => self.lyrics_menu(p, cx),
+            Hit::Lyrics(a) => self.lyrics_act(a, cx),
+            Hit::LyricsPick(i) => self.choose_lyrics(i, cx),
+            Hit::Nothing => {}
             Hit::NowTitle | Hit::NowArtist => {
                 if let Some(a) = self.current().map(|t| t.artist.split(',').next().unwrap_or("").trim().to_string())
                     && !a.is_empty()
@@ -750,14 +770,20 @@ impl App {
                 }
             }
             Hit::LyricLine(i) => {
-                if let Some((_, Some(l))) = &self.lyrics
+                if let Some(l) = self.lyrics.as_ref().and_then(|(_, a)| a.lyrics.as_ref())
                     && l.synced
-                    && let Some((t, _)) = l.lines.get(i)
+                    && let Some(t) = l.time_of(i)
                 {
-                    self.engine.send(Cmd::Seek(*t));
+                    self.seek_to(t);
+                    self.lyr_manual = None;
                 }
             }
             Hit::QueueRow(i) => self.play_at(i, cx),
+            Hit::QueueRemove(i) if self.in_jam() => {
+                if let Some(id) = self.jam_item(i) {
+                    self.jam_cmd(crate::jam::proto::Cmd::Del(id), cx);
+                }
+            }
             Hit::QueueRemove(i) => {
                 if i < self.queue.len() && i != self.qpos {
                     self.queue.remove(i);
@@ -767,6 +793,7 @@ impl App {
                     self.prepare_next();
                 }
             }
+            Hit::QueueClear if self.in_jam() => {}
             Hit::QueueClear => {
                 let cur = self.queue.get(self.qpos).cloned();
                 self.queue = cur.into_iter().collect();
@@ -811,6 +838,7 @@ impl App {
                 if play {
                     let keys = self.lib.playlist(&id).map(|p| p.tracks.clone()).unwrap_or_default();
                     self.play_list(keys, 0, card.title, cx);
+                    self.queue_from = Some(id);
                 } else {
                     self.go(View::Playlist(id), cx);
                 }
@@ -880,6 +908,8 @@ impl App {
                 self.close_modal(cx);
             }
             Modal::Tools => self.install_tools(false, cx),
+            Modal::Lyrics => self.close_modal(cx),
+            Modal::Jam(a) => self.jam_modal_ok(a, &text, cx),
         }
     }
 
@@ -903,6 +933,7 @@ impl App {
     pub fn drag_to(&mut self, d: Drag, p: Pt, cx: &mut Cx) {
         let frac = |r: Rect| ((p.x - r.x) / r.w.max(1.0)).clamp(0.0, 1.0);
         match d {
+            Drag::Rows(rows, _) => self.drag = Some(Drag::Rows(rows, p)),
             Drag::Seek(_) => {
                 if let Some(r) = self.rect_of(&Hit::Seek) {
                     self.drag = Some(Drag::Seek(frac(r)));
@@ -945,35 +976,30 @@ impl App {
         cx.repaint();
     }
 
-    pub fn drag_end(&mut self, d: Drag, _p: Pt, _cx: &mut Cx) {
+    pub fn drag_end(&mut self, d: Drag, p: Pt, cx: &mut Cx) {
         match d {
-            Drag::Seek(_) => {
-                if let Some(Drag::Seek(v)) = Some(d.clone()) {
-                    let _ = v;
+            Drag::Seek(v) => {
+                let dur = self.shown_position().1;
+                if dur > 0.0 {
+                    self.seek_to(v as f64 * dur);
                 }
-                // the last position of the drag (kept in self.drag until now)
             }
             Drag::Volume | Drag::Slider(_) | Drag::EqBand(_) => self.set.save(),
             Drag::Scrollbar(..) => {}
+            Drag::Rows(rows, _) => self.drop_rows(&rows, p, cx),
         }
-        if let Drag::Seek(v) = self.last_seek(d) {
-            let dur = self.shown_position().1;
-            if dur > 0.0 {
-                self.engine.send(Cmd::Seek(v as f64 * dur));
-                self.st.pos = v as f64 * dur;
-            }
-        }
-    }
-
-    fn last_seek(&self, d: Drag) -> Drag {
-        d
     }
 
     // ───────────────────────── menus ─────────────────────────
 
     pub fn row_menu(&mut self, i: usize, p: Pt, cx: &mut Cx) {
         let Some(k) = self.page_keys().get(i).cloned() else { return };
-        self.sel = Some(i);
+        // several selected: the menu is theirs
+        if self.picked.len() > 1 && self.picked.contains(&i) {
+            self.many_menu(p, cx);
+            return;
+        }
+        self.pick_one(i);
         let pos = match &self.view {
             View::Playlist(id) => Some((id.clone(), i)),
             _ => None,
@@ -1008,6 +1034,8 @@ impl App {
             items.push((tr("Copy link").into(), MenuAct::CopyLink(k.clone())));
         }
         if let Some((id, i)) = in_playlist {
+            items.push((tr("Move to top").into(), MenuAct::MoveEnd(id.clone(), vec![i], true)));
+            items.push((tr("Move to bottom").into(), MenuAct::MoveEnd(id.clone(), vec![i], false)));
             items.push((tr("Remove from playlist").into(), MenuAct::RemoveFrom(id, i)));
         }
         items.push((tr("Add to playlist").into(), MenuAct::Header));
@@ -1026,6 +1054,23 @@ impl App {
             (tr("Delete playlist").into(), MenuAct::DeletePlaylist(id.to_string())),
         ];
         self.menu = Some(Menu { x: p.x, y: p.y, items });
+        cx.repaint();
+    }
+
+    /// The backgrounds of "Now playing", from its own button.
+    fn background_menu(&mut self, p: Pt, cx: &mut Cx) {
+        let cur = self.set.background.clone();
+        let mut items: Vec<(String, MenuAct)> = Vec::new();
+        for (i, (name, label)) in super::settings_view::backgrounds().into_iter().enumerate() {
+            if i == 0 {
+                items.push((tr("Background").into(), MenuAct::Header));
+            }
+            if i == 4 {
+                items.push((tr("Follows the music").into(), MenuAct::Header));
+            }
+            items.push((format!("{} {label}", if cur == name { "✓" } else { "    " }), MenuAct::Background(name)));
+        }
+        self.menu = Some(Menu { x: p.x, y: p.y + 14.0, items });
         cx.repaint();
     }
 
@@ -1074,12 +1119,23 @@ impl App {
             }
             MenuAct::Radio(k) => self.start_radio(&k, cx),
             MenuAct::RemoveFrom(id, i) => {
-                if let Some(pl) = self.lib.playlist_mut(&id)
-                    && i < pl.tracks.len()
-                {
-                    pl.tracks.remove(i);
+                self.remove_rows(&id, &[i]);
+            }
+            MenuAct::RemoveMany(id, rows) => self.remove_rows(&id, &rows),
+            MenuAct::MoveEnd(id, rows, top) => self.move_to_end(&id, &rows, top, cx),
+            MenuAct::QueueMany(keys) => {
+                for k in keys {
+                    self.add_queue(&k);
                 }
-                self.rows_for = None;
+                self.say(tr("Added to the queue"), cx);
+            }
+            MenuAct::Lyrics(a) => self.lyrics_act(a, cx),
+            MenuAct::Background(b) => {
+                self.set.background = b.into();
+                if b == "gif" && self.set.gif.is_none() {
+                    self.pick_gif();
+                }
+                self.settings_changed(cx);
             }
             MenuAct::ShowFile(k) => {
                 if let Some(p) = self.lib.tracks.get(&k).and_then(|t| t.path.clone()) {
@@ -1100,6 +1156,8 @@ impl App {
                 self.edit_for = Some("modal");
                 self.edit_shown = None;
             }
+            MenuAct::JamHost(id) => self.jam_cmd(crate::jam::proto::Cmd::Host(id), cx),
+            MenuAct::JamKick(id) => self.jam_cmd(crate::jam::proto::Cmd::Kick(id), cx),
             MenuAct::DeletePlaylist(id) => {
                 self.lib.playlists.retain(|p| p.id != id);
                 self.lib.dirty = true;

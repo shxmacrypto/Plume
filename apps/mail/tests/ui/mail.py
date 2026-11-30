@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 EXE = os.environ.get("MAIL_EXE") or os.path.join(ROOT, "target", "fast", "plume-mail.exe")
 CAP = os.path.join(ROOT, "apps", "fex", "tests", "ui", "capture.ps1")
-OUT = os.path.join(ROOT, "target", "mail-ui")
+OUT = os.environ.get("MAIL_OUT") or os.path.join(ROOT, "target", "mail-ui")
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -78,15 +78,21 @@ class Mail:
         if text is not None:
             self.edit(text)
 
+    def resize(self, w, h):
+        self.cmd("size", w=w, h=h)
+        time.sleep(0.3)
+
     def menu(self, button, label):
         """Opens a menu with its button and picks the entry with this label."""
         self.click(button)
         items = self.wait(lambda s: s["menu"], what="menu")["menu"]
+        time.sleep(0.1)
         self.click("Menu(%d)" % items.index(label))
+        time.sleep(0.1)   # painted again: what is under the menu can be clicked
         return items
 
     def shot(self, name):
-        path = os.path.join(OUT, name + ".png")
+        path = os.path.join(os.environ.get("MAIL_SHOTS") or OUT, name + ".png")
         time.sleep(0.3)
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", CAP, "-ProcId", str(self.p.pid), "-Out", path],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

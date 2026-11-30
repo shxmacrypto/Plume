@@ -103,6 +103,11 @@ impl Output {
         }
     }
 
+    /// Frames in Windows' buffer.
+    pub fn frames(&self) -> u32 {
+        self.size
+    }
+
     /// Sound still queued in Windows (for the position shown: what is heard, not what was written).
     pub fn queued(&self) -> u32 {
         unsafe { self.client.GetCurrentPadding().unwrap_or(0) }

@@ -249,3 +249,71 @@ body.qrhover #omni:hover #qrBtn{display:flex}
 .defok svg{width:15px;height:15px;stroke-width:2.4}
 .defbig{width:88px;height:88px;border-radius:50%;background:linear-gradient(145deg,#409cff,#0a84ff);display:grid;place-items:center;margin:0 auto 18px;box-shadow:0 10px 30px rgba(10,132,255,.35)}
 .defbig svg{width:46px;height:46px;stroke:#fff;stroke-width:1.5}
+
+/* ===== 1.3 · panneau du site (icône à gauche de l'adresse) ===== */
+#siteBtn{flex:none}
+#siteBtn svg{stroke-width:1.6;width:15px;height:15px}
+#siteBtn[aria-expanded=true]{background:var(--fill2);color:var(--t1)}
+#siteBtn.bad{color:var(--red)}
+#siteBtn.mixed{color:var(--orange)}
+#siteBtn .nsec{white-space:nowrap}
+#siteBtn .nsec:empty{display:none}
+@media (max-width:640px){#siteBtn .nsec{display:none}}
+.card.site{overflow-x:hidden;padding:8px;outline:0!important}
+.card.site .hr{margin:6px 4px}
+.sihd{display:flex;align-items:flex-start;gap:4px;padding:2px 0 6px 6px}
+.sihd b{flex:1;min-width:0;font-size:15px;font-weight:700;line-height:1.3;padding-top:4px;overflow-wrap:anywhere;max-height:168px;overflow:auto;user-select:text}
+.sihd .icb{flex:none}
+.sihd .icb[data-f=si-x] svg{width:11px;height:11px}
+.sirow,.siperm,.siexp{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:5px 8px;border-radius:9px;text-align:left}
+.sirow:hover,.sirow:focus-visible{background:var(--hover)}
+.sirow>svg:last-child{width:13px;height:13px;color:var(--t3)}
+.card.site .pri:not(.pill),.spsel .pri{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--fill);color:var(--t2);flex:none}
+.card.site .pri:not(.pill) svg,.spsel .pri svg{width:16px;height:16px;stroke-width:1.5}
+.card.site .tt{flex:1;min-width:0}
+.card.site .tt b{display:block;font-weight:500;overflow-wrap:anywhere}
+.card.site .tt span{display:block;color:var(--t3);font-size:12px;overflow-wrap:anywhere}
+.card.site .sirow.ok .pri,.card.site .siexp.ok .pri,.card.site .siperm.allow .pri{color:var(--green)}
+.card.site .sirow.bad .pri,.card.site .sirow.bad .tt b,.card.site .siexp.bad .pri,.card.site .siexp.bad b,.card.site .siperm.deny .pri{color:var(--red)}
+.card.site .sirow.warn .pri,.card.site .siexp.warn .pri{color:var(--orange)}
+.siperm.off{opacity:.75}
+.siperm .sw{flex:none}
+.siexp{align-items:flex-start}
+.siexp b{display:block;font-weight:600;padding-top:4px}
+.siexp p{margin-top:4px;color:var(--t2);font-size:12.5px;line-height:1.45}
+.siurl{user-select:text;overflow-wrap:anywhere;font-size:12px;color:var(--t2);padding:4px 8px 6px;max-height:110px;overflow:auto}
+.sireset{margin:6px 8px 4px 46px;min-height:28px;height:28px;font-size:12.5px}
+.siwide{display:block;width:calc(100% - 16px);margin:6px 8px}
+.sireload{display:flex;align-items:center;gap:10px;margin:8px 4px 4px;padding:8px 8px 8px 12px;border-radius:10px;background:var(--fill);font-size:12.5px}
+.sireload span{flex:1;min-width:0}
+.sikv{display:flex;gap:12px;padding:5px 8px;font-size:12.5px}
+.sikv span{flex:none;width:104px;color:var(--t3)}
+.sikv b{flex:1;min-width:0;font-weight:500;overflow-wrap:anywhere;user-select:text}
+.sikv.bad b{color:var(--red)}
+.sikv.col{flex-direction:column;gap:2px}
+.sikv.col span{width:auto}
+.sikv.col b{padding:0}
+.sigh{padding:4px 8px 4px!important}
+.silist{margin:0 8px!important;padding:0;max-height:170px;overflow:auto}
+.siw{color:var(--orange)!important}
+.sidel{margin:4px;padding:10px 12px;border-radius:10px;background:var(--fill)}
+.sidel b{font-weight:600;overflow-wrap:anywhere}
+.sidel p{margin:4px 0 10px;font-size:12.5px;color:var(--t2);line-height:1.45}
+.sidel .acts{display:flex;justify-content:flex-end;gap:8px}
+.card.site .small2{margin:6px 8px 4px}
+/* plume://sites */
+.page[data-pg=sites] .lead{margin-bottom:18px}
+.sphd{display:flex;align-items:center;gap:10px;margin:6px 0 16px;flex-wrap:wrap}
+.sphd .mini{display:flex;align-items:center;gap:4px;margin:0}
+.sphd .mini svg{width:12px;height:12px}
+.sphd h3{font-size:17px;font-weight:700;overflow-wrap:anywhere;min-width:0}
+.sphd .spo{color:var(--t4);font-size:12px;overflow-wrap:anywhere;min-width:0}
+.spsel .opt{min-height:46px;padding:6px 12px}
+.spsel .sel2.allow{color:var(--green)}
+.spsel .sel2.deny{color:var(--red)}
+.sprow .lbl b{overflow-wrap:anywhere}
+.sprow .lbl small{color:var(--orange);font-weight:600}
+.spics{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.spics i{display:grid;place-items:center}
+.spics .ok{color:var(--green)}.spics .bad{color:var(--red)}
+.spics svg{width:15px;height:15px;stroke-width:1.5}

@@ -8,7 +8,6 @@ use crate::{
     art,
     i18n::{fill, tr},
     library::clock,
-    yt,
 };
 use plume_ui::{Align, Canvas, Color, EditStyle, Font, PaintCx, Rect, icons, icons::Icon, m, rect};
 
@@ -26,7 +25,7 @@ impl App {
         let p = self.pal.clone();
         if let Some(s) = src {
             if let Some(path) = art::cached(s) {
-                let key = art::key(s) ^ (px as u64) << 56;
+                let key = art::key(s) ^ (px as u64) << 48;
                 self.drawn.push(key);
                 let wic = self.wic.clone();
                 draw::image_fill(c, key, r, radius, 1.0, || art::decode_file(&wic, &path, px));
@@ -39,13 +38,32 @@ impl App {
         c.icon(&ic::NOTE, rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s), p.t3);
     }
 
+    /// A cover without round corners, already in the cache (nothing is asked).
+    pub fn cover_plain(&mut self, c: &mut Canvas, src: &str, r: Rect, px: u32, opacity: f32) {
+        match art::cached(src) {
+            Some(path) => {
+                let key = art::key(src) ^ (px as u64) << 48;
+                self.drawn.push(key);
+                let wic = self.wic.clone();
+                c.image(key, r, opacity, || art::decode_file(&wic, &path, px));
+            }
+            None => {
+                c.fill(r, self.pal.solid2.fade(opacity));
+                let s = (r.w * 0.4).min(48.0);
+                c.icon(&ic::NOTE, r.centered(s, s), self.pal.t3.fade(opacity));
+            }
+        }
+    }
+
     pub fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, color: Color) {
         let hot = self.hovered(&hit);
+        // over "Now playing", always white
+        let hot_ink = if self.over_now { Color::hex(0xffffff) } else { self.pal.t1 };
         if hot {
-            c.fill_round(r, r.h / 2.0, self.pal.t1.fade(0.08));
+            c.fill_round(r, r.h / 2.0, hot_ink.fade(0.08));
         }
         let s = (r.w * 0.5).round();
-        let ink = if hot { self.pal.t1 } else { color };
+        let ink = if hot { hot_ink } else { color };
         c.icon(icon, rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s), ink);
         self.hits.add(r, hit);
     }
@@ -78,9 +96,10 @@ impl App {
         let hot = self.hovered(&hit) || self.drag.is_some() && self.pressed.as_ref() == Some(&hit);
         let y = r.y + r.h / 2.0;
         let track = rect(r.x, y - 2.0, r.w, 4.0);
-        c.fill_round(track, 2.0, p.t1.fade(0.18));
+        let ink = if self.over_now { Color::hex(0xffffff) } else { p.t1 };
+        c.fill_round(track, 2.0, ink.fade(0.18));
         let w = r.w * v.clamp(0.0, 1.0);
-        c.fill_round(rect(r.x, y - 2.0, w, 4.0), 2.0, if hot { on } else { p.t1.fade(0.85) });
+        c.fill_round(rect(r.x, y - 2.0, w, 4.0), 2.0, if hot { on } else { ink.fade(0.85) });
         if hot {
             c.fill_round(rect(r.x + w - 6.0, y - 6.0, 12.0, 12.0), 6.0, Color::hex(0xffffff));
         }
@@ -92,20 +111,69 @@ impl App {
         self.hits.clear();
         c.clear(p.bg);
         let (w, h) = (cx.w, cx.h);
+        self.win_w = w;
         // smooth scrolling
-        let k = if self.set.reduce_motion { 1.0 } else { 0.28 };
+        let k = if self.reduced() { 1.0 } else { 0.28 };
         self.scroll += (self.scroll_to - self.scroll) * k;
         if (self.scroll - self.scroll_to).abs() < 0.5 {
             self.scroll = self.scroll_to;
         }
-        if self.now_open {
-            self.paint_now(c, w, h);
-            self.paint_caption(c, w, cx, true);
-            self.paint_menu(c, w, h);
-            self.paint_toast(c, w, h);
-            self.place_edit(None);
-            return;
+        self.now_p.step();
+        self.side_p.step();
+        self.upload_art(c);
+        // "Now playing" hides the rest once its background is opaque
+        let hidden = self.now_p.x >= if self.reduced() { 1.0 } else { 0.62 };
+        if !self.now_p.moving() {
+            self.snap = None;
         }
+        match &self.snap {
+            // on the way: the window as it was when the movement began (nothing to lay out again)
+            Some(s) if s.size == (w, h) => {
+                if !hidden {
+                    let bmp = s.bmp.clone();
+                    draw::bitmap(c, &bmp, rect(0.0, 0.0, w, h));
+                }
+                for (r, hit) in s.hits.clone() {
+                    self.hits.add(r, hit);
+                }
+            }
+            _ if !hidden || self.now_p.moving() => {
+                self.paint_main(c, cx, w, h);
+                if self.now_p.moving()
+                    && let Some(bmp) = draw::snapshot(c)
+                {
+                    self.snap = Some(super::Snap { bmp, hits: self.hits.iter().cloned().collect(), size: (w, h) });
+                }
+            }
+            _ => {}
+        }
+        if self.now_shown() {
+            // only one of the two answers clicks
+            let main = std::mem::take(&mut self.hits);
+            self.over_now = true;
+            self.paint_now(c, w, h);
+            self.over_now = false;
+            if self.now_open {
+                self.paint_caption(c, w, cx, true);
+            } else {
+                self.hits = main;
+                self.paint_caption(c, w, cx, self.now_p.x > 0.5);
+                // a click on the cover on its way back opens it again
+                if let Some(r) = self.now_cover_rect {
+                    self.hits.add(r, Hit::NowOpen);
+                }
+            }
+        }
+        self.paint_menu(c, w, h);
+        let field = self.paint_modal(c, w, h);
+        self.paint_drag_chip(c, w, h);
+        self.paint_toast(c, w, h);
+        self.place_edit(field);
+        self.after_paint();
+    }
+
+    /// The window without "Now playing" over it.
+    fn paint_main(&mut self, c: &mut Canvas, cx: &mut PaintCx, w: f32, h: f32) {
         if self.set.gif_everywhere {
             self.paint_gif(c, rect(0.0, 0.0, w, h), 0.18);
         }
@@ -121,11 +189,9 @@ impl App {
         }
         self.paint_sidebar(c, side);
         self.paint_bar(c, rect(0.0, h - PLAYER_H, w, PLAYER_H));
-        self.paint_caption(c, w, cx, false);
-        self.paint_menu(c, w, h);
-        let field = self.paint_modal(c, w, h);
-        self.paint_toast(c, w, h);
-        self.place_edit(field);
+        if !self.now_open {
+            self.paint_caption(c, w, cx, false);
+        }
     }
 
     /// The single text field of the window: in the search box, or in the open dialog.
@@ -342,7 +408,10 @@ impl App {
         if let Some(t) = &t {
             let cr = rect(r.x + 16.0, r.y + 16.0, 60.0, 60.0);
             let src = art::source(t);
-            self.cover(c, src.as_deref(), cr, 8.0, 128);
+            // away while it travels to "Now playing" and back
+            if !self.now_shown() || self.reduced() {
+                self.cover(c, src.as_deref(), cr, 8.0, 128);
+            }
             self.hits.add(cr, Hit::NowOpen);
             let tx = cr.right() + 14.0;
             let tw = left_w - (tx - r.x) - 44.0;
@@ -391,7 +460,7 @@ impl App {
         if self.set.repeat > 0 {
             c.fill_round(rect(mid + 94.5, cy + 34.0, 3.0, 3.0), 1.5, p.accent);
         }
-        let bw = (r.w * 0.38).clamp(260.0, 620.0);
+        let bw = if r.w < 1000.0 { (r.w * 0.3).max(240.0) } else { (r.w * 0.38).clamp(260.0, 620.0) };
         let by = r.y + 56.0;
         let (pos, dur) = self.shown_position();
         c.text(&clock(pos), rect(mid - bw / 2.0 - 52.0, by, 44.0, 20.0), Font::Small, p.t3, Align::Right);
@@ -403,19 +472,28 @@ impl App {
         let mut x = r.right() - 20.0;
         x -= 32.0;
         self.icon_btn(c, &ic::EXPAND, rect(x, r.y + 30.0, 32.0, 32.0), Hit::NowOpen, p.t2);
-        x -= 110.0;
+        // six buttons: closer when the window is not wide
+        let (step, vw) = if r.w < 1290.0 { (34.0, 86.0) } else { (38.0, 100.0) };
+        x -= vw + 10.0;
         let vol = self.set.volume;
-        self.slider(c, rect(x, r.y + 36.0, 100.0, 20.0), vol, Hit::Volume, accent);
-        x -= 36.0;
+        self.slider(c, rect(x, r.y + 36.0, vw, 20.0), vol, Hit::Volume, accent);
+        x -= step - 2.0;
         let vicon = if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME };
         self.icon_btn(c, vicon, rect(x, r.y + 30.0, 32.0, 32.0), Hit::Mute, p.t2);
-        x -= 38.0;
+        x -= step;
         let qon = self.panel == Some(Panel::Queue);
         self.icon_btn(c, &ic::QUEUE, rect(x, r.y + 30.0, 32.0, 32.0), Hit::QueueBtn, on(qon));
-        x -= 38.0;
+        x -= step;
         let lon = self.panel == Some(Panel::Lyrics);
         self.icon_btn(c, &ic::LYRICS, rect(x, r.y + 30.0, 32.0, 32.0), Hit::LyricsBtn, on(lon));
-        x -= 38.0;
+        x -= step;
+        let jr = rect(x, r.y + 30.0, 32.0, 32.0);
+        // (its round only touches the end of the time label when hovered)
+        if x > mid + bw / 2.0 + 4.0 {
+            self.icon_btn(c, &ic::JAM, jr, Hit::JamBtn, on(self.panel == Some(Panel::Jam) || self.jam.is_some()));
+            self.paint_jam_badge(c, jr, p.accent, p.on_accent);
+        }
+        x -= step;
         let timer_on = self.sleep_at.is_some() || self.sleep_end_of_song;
         if x > mid + bw / 2.0 + 60.0 {
             self.icon_btn(c, &ic::TIMER, rect(x, r.y + 30.0, 32.0, 32.0), Hit::Timer, on(timer_on));
@@ -428,16 +506,34 @@ impl App {
         if let Some(super::Drag::Seek(v)) = &self.drag {
             return (*v as f64 * dur, dur);
         }
+        // in a Jam, a song still on its way (or not to be had here) shows where the others are
+        if let Some(t) = self.jam_position() {
+            return (t.min(dur.max(t)), dur);
+        }
         if self.loading.is_some() || self.cur.is_none() {
             return (0.0, dur);
         }
         (self.st.pos.min(dur.max(self.st.pos)), dur)
     }
 
+    /// How many people are in the Jam, on its button.
+    pub fn paint_jam_badge(&mut self, c: &mut Canvas, r: Rect, fill: Color, ink: Color) {
+        let Some(n) = self.jam.as_ref().filter(|_| self.in_jam()).map(|j| j.s.sync.people.len().max(1)) else { return };
+        let label = n.to_string();
+        let w = (c.text_width(&label, Font::SmallBold) + 8.0).max(16.0);
+        let b = rect(r.right() - 11.0, r.y - 2.0, w, 16.0);
+        c.fill_round(b, 8.0, fill);
+        draw::text(c, &label, b, 10.5, 700, ink, Align::Center);
+    }
+
     fn paint_panel(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
         c.fill(r, p.side);
         c.vline(r.x, r.y, r.h, p.line);
+        if self.panel == Some(Panel::Jam) {
+            self.paint_jam(c, rect(r.x, 52.0, r.w, r.h - 52.0), false);
+            return;
+        }
         let tabs = [(Panel::Lyrics, tr("Lyrics")), (Panel::Queue, tr("Queue"))];
         let mut x = r.x + 20.0;
         for (tab, label) in tabs {
@@ -453,7 +549,7 @@ impl App {
         match self.panel {
             Some(Panel::Lyrics) => self.paint_lyrics(c, body, false),
             Some(Panel::Queue) => self.paint_queue(c, body, false),
-            None => {}
+            Some(Panel::Jam) | None => {}
         }
     }
 
@@ -462,7 +558,9 @@ impl App {
         let p = self.pal.clone();
         let items: Vec<(String, bool)> = menu.items.iter().map(|(l, a)| (l.clone(), matches!(a, super::MenuAct::Header))).collect();
         let mw = items.iter().map(|(l, _)| c.text_width(l, Font::Body)).fold(160.0f32, f32::max) + 44.0;
-        let mh = items.len() as f32 * 36.0 + 12.0;
+        // a long menu in a small window: closer lines
+        let rh = ((h - 28.0) / items.len().max(1) as f32).clamp(22.0, 36.0);
+        let mh = items.len() as f32 * rh + 12.0;
         let x = menu.x.min(w - mw - 8.0).max(8.0);
         let y = if menu.y + mh > h - 8.0 { (menu.y - mh).max(8.0) } else { menu.y };
         let box_ = rect(x, y, mw, mh);
@@ -470,7 +568,7 @@ impl App {
         c.fill_round(box_, 12.0, p.solid);
         c.stroke_round(box_, 12.0, p.ring, 1.0);
         for (i, (label, header)) in items.iter().enumerate() {
-            let row = rect(x + 6.0, y + 6.0 + i as f32 * 36.0, mw - 12.0, 34.0);
+            let row = rect(x + 6.0, y + 6.0 + i as f32 * rh, mw - 12.0, rh - 2.0);
             if *header {
                 c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::SmallBold, p.t3, Align::Left);
                 continue;
@@ -487,6 +585,10 @@ impl App {
     /// Dialogs. Returns where the text field goes.
     fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> {
         let modal = self.modal.clone()?;
+        if matches!(modal, Modal::Lyrics) {
+            self.paint_others(c, w, h);
+            return None;
+        }
         let p = self.pal.clone();
         c.fill(rect(0.0, 0.0, w, h), Color::hex(0).fade(if p.dark { 0.5 } else { 0.28 }));
         let mw = (w - 80.0).min(520.0);
@@ -501,9 +603,14 @@ impl App {
                         None,
                         false,
                     ),
-                    ImportStage::Done { found, missing, capped, .. } => (
+                    ImportStage::Done { found, missing, capped, again, .. } => (
                         {
-                            let mut t = if missing.is_empty() {
+                            let mut t = if let Some(new) = again {
+                                // a playlist already here: the person's order stays
+                                let n =
+                                    if *new == 0 { tr("No new song.").to_string() } else { fill(tr("New songs added at the end: {n}."), &[&new.to_string()]) };
+                                format!("{} {n}\n{}", tr("This playlist was already here: it was updated."), tr("Your order was kept."))
+                            } else if missing.is_empty() {
                                 fill(tr("Imported: {a} songs"), &[&found.to_string()])
                             } else {
                                 fill(tr("Imported: {a} songs, {b} not found"), &[&found.to_string(), &missing.len().to_string()])
@@ -531,6 +638,37 @@ impl App {
             }
             Modal::NewPlaylist { .. } => (tr("New playlist").to_string(), String::new(), Some(tr("Create").to_string()), tr("Cancel").to_string(), true),
             Modal::Rename(_) => (tr("Rename").to_string(), String::new(), Some(tr("Save").to_string()), tr("Cancel").to_string(), true),
+            Modal::Lyrics => return None,
+            Modal::Jam(a) => {
+                use super::jam::Ask;
+                let cancel = tr("Cancel").to_string();
+                let name = tr("The name your friends see:");
+                match a {
+                    Ask::Start => (tr("Start a Jam").to_string(), name.to_string(), Some(tr("Start").to_string()), cancel, true),
+                    Ask::Link(bad) => (
+                        tr("Join a Jam").to_string(),
+                        if *bad { tr("This is not the link of a Jam.") } else { tr("Paste the link a friend sent you:") }.to_string(),
+                        Some(tr("Continue").to_string()),
+                        cancel,
+                        true,
+                    ),
+                    Ask::Join(_) => (
+                        tr("Join this Jam?").to_string(),
+                        format!("{}\n\n{name}", tr("Your player follows the Jam until you leave it. Your own queue comes back after.")),
+                        Some(tr("Join").to_string()),
+                        cancel,
+                        true,
+                    ),
+                    Ask::Name => (tr("Your name").to_string(), name.to_string(), Some(tr("Save").to_string()), cancel, true),
+                    Ask::End => (
+                        tr("End the Jam for everyone?").to_string(),
+                        tr("Everybody goes back to their own music.").to_string(),
+                        Some(tr("End for everyone").to_string()),
+                        cancel,
+                        false,
+                    ),
+                }
+            }
             Modal::Tools => (
                 "yt-dlp".to_string(),
                 format!(
@@ -570,7 +708,7 @@ impl App {
             let f = rect(b.x + 28.0, y, mw - 56.0, 42.0);
             c.fill_round(f, 10.0, p.fill.over(p.solid));
             c.stroke_round(f, 10.0, p.accent, 1.5);
-            let icon = if matches!(modal, Modal::Import { .. }) { &ic::LINK } else { &icons::PENCIL };
+            let icon = if matches!(modal, Modal::Import { .. } | Modal::Jam(super::jam::Ask::Link(_))) { &ic::LINK } else { &icons::PENCIL };
             c.icon(icon, rect(f.x + 13.0, f.y + 12.0, 18.0, 18.0), p.t3);
             if self.edit_for != Some("modal") {
                 c.text(&self.modal_text, rect(f.x + 40.0, f.y, f.w - 52.0, f.h), Font::Body, p.t1, Align::Left);
@@ -594,9 +732,6 @@ impl App {
             let label = tr("Paste copied songs");
             let pw = c.text_width(label, Font::BodyBold) + 36.0;
             self.pill(c, rect(b.x + 28.0, by, pw, 36.0), label, false, Hit::Action("paste_songs"));
-        }
-        if matches!(modal, Modal::Tools) {
-            let _ = yt::have_ytdlp();
         }
         field_rect
     }
@@ -668,11 +803,12 @@ impl App {
             self.gif_failed = self.gif.is_none();
             self.gif_due = std::time::Instant::now();
         }
+        let still = self.reduced();
         let Some(g) = self.gif.as_mut() else { return false };
         let key_base = 0x6900_0000_0000_0000u64;
         let now = std::time::Instant::now();
         let mut src = None;
-        if now >= self.gif_due && !self.set.reduce_motion {
+        if now >= self.gif_due && !still {
             src = g.advance(&self.wic);
             self.gif_due = now + std::time::Duration::from_millis(g.delay as u64);
             c.forget_image(key_base + self.gif_frame);

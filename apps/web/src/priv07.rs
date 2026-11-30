@@ -239,7 +239,7 @@ impl App {
     }
 
     /// Une WebView vivante par profil : l'interface pour le profil par défaut, un onglet pour chaque conteneur.
-    fn profile_views(&self) -> Vec<(u32, ICoreWebView2)> {
+    pub fn profile_views(&self) -> Vec<(u32, ICoreWebView2)> {
         let mut out = vec![(0, self.ui.webview())];
         let all = self.tabs.iter().chain(self.others.iter().flat_map(|w| w.tabs.iter())).chain(self.x.stash.iter().flat_map(|s| s.1.iter()));
         for t in all {

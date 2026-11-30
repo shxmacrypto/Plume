@@ -2,6 +2,8 @@
 //! et la vérification de son empreinte SHA-256. Toutes les applications de la suite s'en servent : un seul
 //! installeur met tout à jour.
 
+pub mod whatsnew;
+
 /// Dépôt GitHub de la suite (le même que `REPO` dans le navigateur, réécrit par release.ps1).
 pub const REPO: &str = "shxmacrypto/Plume";
 /// Version de la suite : toutes les applications partagent celle de l'espace de travail.
@@ -526,7 +528,7 @@ mod tests {
 
     /// WinINet limite le nombre de connexions par serveur dans un même processus : les tests qui parlent
     /// à 127.0.0.1 passent un par un, sinon ils attendent une place et dépassent leurs délais.
-    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         static NET_TESTS: Mutex<()> = Mutex::new(());
         NET_TESTS.lock().unwrap_or_else(|e| e.into_inner())
     }

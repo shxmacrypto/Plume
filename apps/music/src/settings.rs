@@ -17,6 +17,9 @@ pub const PRESETS: [(&str, f32, [f32; 10]); 9] = [
     ("Loudness", -4.0, [5.0, 3.5, 0.0, 0.0, -1.5, 0.0, -0.5, -4.0, 4.0, 1.5]),
 ];
 
+/// Backgrounds of "Now playing" that follow the music.
+pub const VISUALIZERS: [&str; 5] = ["bars", "circle", "waves", "particles", "aurora"];
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -24,8 +27,12 @@ pub struct Settings {
     pub theme: String,
     /// "cover" (the playing song's color), or a fixed color: "rose", "teal", "blue", "green", "orange", "violet".
     pub accent: String,
-    /// Behind "Now playing": "cover" (moving colors of the cover), "blur" (the cover, blurred), "gif", "plain".
+    /// Behind "Now playing": "cover" (moving colors of the cover), "blur" (the cover, blurred), "gif", "plain", or a
+    /// style that follows the music (`VISUALIZERS`).
     pub background: String,
+    /// How much the visualizer moves, and how softly (0..1).
+    pub viz_sensitivity: f32,
+    pub viz_smoothing: f32,
     pub gif: Option<PathBuf>,
     /// The GIF also behind the whole window, softly.
     pub gif_everywhere: bool,
@@ -56,7 +63,13 @@ pub struct Settings {
     /// 0 off, 1 all, 2 one.
     pub repeat: u8,
     pub show_lyrics_panel: bool,
+    /// Beside the cover in "Now playing": "" (nothing), "lyrics", "queue".
+    pub now_panel: String,
     pub notify: bool,
+    /// The name shown to the others in a Jam ("": Guest).
+    pub jam_name: String,
+    /// The song playing, on the person's Discord profile.
+    pub discord: bool,
 }
 
 impl Default for Settings {
@@ -65,6 +78,8 @@ impl Default for Settings {
             theme: "system".into(),
             accent: "rose".into(),
             background: "cover".into(),
+            viz_sensitivity: 0.5,
+            viz_smoothing: 0.5,
             gif: None,
             gif_everywhere: false,
             animated_covers: true,
@@ -88,7 +103,10 @@ impl Default for Settings {
             shuffle: false,
             repeat: 0,
             show_lyrics_panel: false,
+            now_panel: String::new(),
             notify: true,
+            jam_name: String::new(),
+            discord: false,
         }
     }
 }

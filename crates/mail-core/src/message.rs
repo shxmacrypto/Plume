@@ -45,62 +45,186 @@ pub struct Parsed {
     pub text: String,
     /// Le message n'existait qu'en HTML : sa mise en page n'est pas reproduite.
     pub from_html: bool,
+    /// Le texte est trop long : seul son début est là.
+    pub cut: bool,
     pub attachments: Vec<Attachment>,
 }
 
+/// Les caractères qui ne se voient pas mais changent ce qui se lit : ceux qui retournent le sens du texte (un nom de
+/// fichier « annexe\u{202e}fdp.exe » se lirait « annexeexe.pdf »), et ceux de largeur nulle.
+fn deceiving(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{00ad}' | '\u{061c}' | '\u{180e}')
+}
+
+/// Un texte sans caractère de commande ni caractère trompeur.
+pub fn visible(text: &str) -> String {
+    text.chars().filter(|c| !deceiving(*c) && !c.is_control()).collect()
+}
+
+/// Un texte d'en-tête sur une seule ligne, montrable et réutilisable dans un en-tête : pas de retour à la ligne qui
+/// en ajouterait un autre, pas de caractère trompeur, `most` caractères au plus.
+pub fn one_line(text: &str, most: usize) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for c in text.chars().filter(|c| !deceiving(*c)) {
+        let space = c.is_whitespace() || c.is_control();
+        if space && (out.is_empty() || out.ends_with(' ')) {
+            continue;
+        }
+        if n == most {
+            return format!("{}…", out.trim_end());
+        }
+        out.push(if space { ' ' } else { c });
+        n += 1;
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// Le texte d'un message, montrable : une fin de ligne est « \n », rien n'y commande l'affichage.
+fn body_text(text: &str) -> (String, bool) {
+    let mut out = String::with_capacity(text.len().min(TEXT_MAX + 4));
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                if chars.peek() != Some(&'\n') {
+                    out.push('\n');
+                }
+            }
+            '\n' | '\t' => out.push(c),
+            '\u{202a}'..='\u{202e}' => {}
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+        if out.len() > TEXT_MAX {
+            out.push_str("\n…");
+            return (out, true);
+        }
+    }
+    (out, false)
+}
+
+/// Texte d'un message gardé pour l'affichage au plus (le message entier reste dans la boîte).
+const TEXT_MAX: usize = 1024 * 1024;
+/// Personnes d'un champ d'adresses, références d'un message, pièces jointes : au-delà, ce n'est plus du courrier.
+const PEOPLE_MAX: usize = 500;
+const REFERENCES_MAX: usize = 60;
+const FILES_MAX: usize = 200;
+
+/// Les extensions que Windows exécute ou qui en lancent d'autres : elles se disent avant d'être enregistrées.
+#[rustfmt::skip]
+const RUNS: [&str; 47] = [
+    "exe", "com", "scr", "pif", "bat", "cmd", "msi", "msp", "msix", "appx", "appinstaller", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta",
+    "cpl", "dll", "sys", "reg", "inf", "lnk", "url", "scf", "jar", "chm", "hlp", "iso", "img", "vhd", "vhdx", "one", "xll", "docm", "xlsm", "pptm", "dotm",
+    "xlam", "settingcontent-ms", "application", "gadget", "library-ms", "search-ms",
+];
+
+/// Ouvrir ce fichier peut lancer un programme.
+pub fn can_run(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| RUNS.contains(&ext.trim().to_ascii_lowercase().as_str()))
+}
+
+/// Le nom d'un fichier joint, sans rien qui vise un autre endroit ni qui trompe : pas de dossier, de caractère
+/// interdit par Windows, de nom réservé (CON, NUL, COM1…), d'espaces qui repoussent l'extension hors de vue. La
+/// vraie extension, la dernière, est toujours gardée.
+pub fn file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = one_line(last, 1000).chars().map(|c| if r#"<>:"|?*"#.contains(c) { '_' } else { c }).collect();
+    let clean = clean.trim_matches(|c: char| c == '.' || c == ' ' || c == '…');
+    // « CON », « CON.txt », « com1 .x » désignent des appareils, pas des fichiers
+    let stem = clean.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")))
+            .is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    let clean = if device { format!("_{clean}") } else { clean.to_string() };
+    if clean.is_empty() {
+        return "attachment".into();
+    }
+    // trop long : c'est le début qui raccourcit, pas l'extension
+    if clean.chars().count() <= 120 {
+        return clean;
+    }
+    let (stem, ext) = clean.rsplit_once('.').unwrap_or((clean.as_str(), ""));
+    let ext: String = ext.chars().take(20).collect();
+    let stem: String = stem.chars().take(95).collect();
+    if ext.is_empty() { stem } else { format!("{}.{ext}", stem.trim_end_matches([' ', '.'])) }
+}
+
 fn show(name: Option<&str>, address: Option<&str>) -> String {
-    match (name.map(str::trim).filter(|n| !n.is_empty()), address.unwrap_or_default()) {
-        (Some(name), "") => name.to_string(),
-        (Some(name), address) => format!("{name} <{address}>"),
-        (None, address) => address.to_string(),
+    let address = one_line(address.unwrap_or_default(), 320);
+    let name = name.map(|n| one_line(n, 200)).filter(|n| !n.is_empty());
+    match (name, address.as_str()) {
+        (Some(name), "") => name,
+        (Some(name), address) => format!("{} <{address}>", quoted_name(&name)),
+        (None, _) => address,
     }
 }
 
+/// Un nom qui contient une virgule ou un chevron s'écrit entre guillemets : il ne doit pas se lire comme une autre
+/// personne quand on répond à tous.
+fn quoted_name(name: &str) -> String {
+    if name.chars().any(|c| ",;<>\"@".contains(c)) { format!("\"{}\"", name.replace(['"', '<', '>'], "")) } else { name.to_string() }
+}
+
 fn people(list: Option<mail_parser::AddressList<'_>>) -> String {
-    list.map(|l| l.mailboxes().map(|m| show(m.name(), m.address())).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+    list.map(|l| l.mailboxes().take(PEOPLE_MAX).map(|m| show(m.name(), m.address())).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+}
+
+/// Un identifiant de message (« Message-ID ») : sans espace ni chevron, d'une longueur raisonnable.
+fn message_id(text: &str) -> String {
+    let id: String = text.chars().filter(|c| c.is_ascii_graphic() && !"<>".contains(*c)).collect();
+    if id.len() > 400 { String::new() } else { id }
 }
 
 fn summary_of(m: &mail_parser::Message<'_>) -> Summary {
     let from = m.from().and_then(|f| f.first());
-    let mut references: Vec<String> = m.references().map(|r| r.iter().map(str::to_string).collect()).unwrap_or_default();
+    let mut references: Vec<String> = m.references().map(|r| r.iter().map(message_id).filter(|r| !r.is_empty()).collect()).unwrap_or_default();
     // un message qui ne cite que celui auquel il répond
-    if let Some(parent) = m.in_reply_to().and_then(|r| r.iter().last().map(str::to_string))
+    if let Some(parent) = m.in_reply_to().and_then(|r| r.iter().last().map(message_id))
+        && !parent.is_empty()
         && !references.contains(&parent)
     {
         references.push(parent);
     }
+    // une très longue conversation : ses derniers messages suffisent
+    references.drain(..references.len().saturating_sub(REFERENCES_MAX));
     Summary {
         date: m.date().filter(|d| d.is_valid()).map_or(0, |d| d.to_timestamp()),
-        subject: m.subject().unwrap_or_default().trim().to_string(),
-        from_name: from.and_then(|f| f.name()).unwrap_or_default().trim().to_string(),
-        from: from.and_then(|f| f.address()).unwrap_or_default().to_string(),
+        subject: one_line(m.subject().unwrap_or_default(), 500),
+        from_name: one_line(from.and_then(|f| f.name()).unwrap_or_default(), 200),
+        from: one_line(from.and_then(|f| f.address()).unwrap_or_default(), 320),
         to: people(m.to()),
-        message_id: m.message_id().unwrap_or_default().to_string(),
+        message_id: message_id(m.message_id().unwrap_or_default()),
         references,
         attachments: m.is_content_type("multipart", "mixed") || m.has_attachments(),
         ..Summary::default()
     }
 }
 
+/// Le lecteur de messages, avec des limites : un message piégé (des milliers de parties emboîtées) ne l'occupe pas.
+fn parser() -> MessageParser {
+    MessageParser::new().max_depth(16).max_parts(1000).max_encoded_nesting(1)
+}
+
 /// Lit les en-têtes d'un message (ceux que le serveur donne pour la liste).
 pub fn summary(header: &[u8]) -> Summary {
-    MessageParser::new().parse(header).map(|m| summary_of(&m)).unwrap_or_default()
+    parser().parse(header).map(|m| summary_of(&m)).unwrap_or_default()
 }
 
 /// Lit un message entier.
 pub fn parse(raw: &[u8]) -> Parsed {
-    let Some(m) = MessageParser::new().parse(raw) else { return Parsed::default() };
+    let Some(m) = parser().parse(raw) else { return Parsed::default() };
     // sans version en texte, le « texte » du message est son HTML : on le rend lisible nous-mêmes
     let is_html = |part: mail_parser::MessagePart<'_>| part.content_type().is_some_and(|c| c.subtype().is_some_and(|s| s.eq_ignore_ascii_case("html")));
     let from_html = m.text_body().len() > 0 && m.text_body().all(is_html);
-    let text = if from_html {
-        m.html_bodies().map(|h| html::to_text(&h)).collect::<Vec<_>>().join("\n\n")
-    } else {
-        m.text_bodies().collect::<Vec<_>>().join("\n").replace("\r\n", "\n")
-    };
+    let text =
+        if from_html { m.html_bodies().map(|h| html::to_text(&h)).collect::<Vec<_>>().join("\n\n") } else { m.text_bodies().collect::<Vec<_>>().join("\n") };
+    let (text, cut) = body_text(&text);
     let attachments = m
         .attachments()
         .enumerate()
+        .take(FILES_MAX)
         .map(|(index, part)| {
             let kind = part.content_type().map(|c| match c.subtype() {
                 Some(sub) => format!("{}/{sub}", c.ctype()),
@@ -108,8 +232,8 @@ pub fn parse(raw: &[u8]) -> Parsed {
             });
             let fallback = if matches!(part.kind(), PartKind::Message(_)) { "message.eml" } else { "attachment" };
             Attachment {
-                name: part.attachment_name().unwrap_or(fallback).to_string(),
-                kind: kind.unwrap_or_default().to_lowercase(),
+                name: file_name(part.attachment_name().unwrap_or(fallback)),
+                kind: one_line(&kind.unwrap_or_default().to_lowercase(), 100),
                 size: part.decoded_len(),
                 index,
             }
@@ -118,12 +242,12 @@ pub fn parse(raw: &[u8]) -> Parsed {
     let mut summary = summary_of(&m);
     summary.attachments = !attachments.is_empty();
     summary.size = raw.len() as u32;
-    Parsed { summary, cc: people(m.cc()), reply_to: people(m.reply_to()), text: text.trim_end().to_string(), from_html, attachments }
+    Parsed { summary, cc: people(m.cc()), reply_to: people(m.reply_to()), text: text.trim_end().to_string(), from_html, cut, attachments }
 }
 
 /// Le contenu d'une pièce jointe d'un message.
 pub fn attachment(raw: &[u8], index: usize) -> Option<Vec<u8>> {
-    let m = MessageParser::new().parse(raw)?;
+    let m = parser().parse(raw)?;
     m.attachments().nth(index).map(|part| part.decoded().into_owned())
 }
 
@@ -133,9 +257,15 @@ pub fn parse_internal_date(text: &str) -> Option<i64> {
     let mut parts = text.split_whitespace();
     let mut date = parts.next()?.split('-');
     let (day, month, year): (i64, &str, i64) = (date.next()?.parse().ok()?, date.next()?, date.next()?.parse().ok()?);
+    if !(1970..=9999).contains(&year) || !(1..=31).contains(&day) {
+        return None;
+    }
     let month = MONTHS.iter().position(|m| month.eq_ignore_ascii_case(m))? as i64 + 1;
     let mut clock = parts.next()?.split(':');
     let (h, mi, s): (i64, i64, i64) = (clock.next()?.parse().ok()?, clock.next()?.parse().ok()?, clock.next().and_then(|s| s.parse().ok()).unwrap_or(0));
+    if !(0..24).contains(&h) || !(0..60).contains(&mi) || !(0..=60).contains(&s) {
+        return None;
+    }
     let zone = parts.next().unwrap_or("+0000");
     let offset = zone.get(1..3).and_then(|h| h.parse::<i64>().ok()).unwrap_or(0) * 3600 + zone.get(3..5).and_then(|m| m.parse::<i64>().ok()).unwrap_or(0) * 60;
     let offset = if zone.starts_with('-') { -offset } else { offset };
@@ -232,6 +362,7 @@ pub fn addresses(field: &str) -> Vec<String> {
 /// Un texte d'en-tête : tel quel s'il est en ASCII, sinon sous la forme « =?UTF-8?B?...?= », par mots de 36 octets
 /// au plus pour que les lignes restent courtes.
 fn encoded(text: &str) -> String {
+    let text = &one_line(text, 2000);
     if text.is_ascii() && !text.contains("=?") {
         return text.to_string();
     }
@@ -254,8 +385,8 @@ fn address_header(field: &str) -> String {
         .into_iter()
         .map(|piece| match (piece.rfind('<'), piece.rfind('>')) {
             (Some(a), Some(b)) if a < b => {
-                let name = piece[..a].trim().trim_matches('"');
-                let address = piece[a + 1..b].trim();
+                let name = &one_line(piece[..a].trim().trim_matches('"'), 200);
+                let address = &one_line(piece[a + 1..b].trim(), 320);
                 if name.is_empty() {
                     address.to_string()
                 } else if name.is_ascii() {
@@ -264,7 +395,7 @@ fn address_header(field: &str) -> String {
                     format!("{} <{address}>", encoded(name))
                 }
             }
-            _ => piece.to_string(),
+            _ => one_line(piece, 320),
         })
         .collect::<Vec<_>>()
         .join(",\r\n ")
@@ -282,7 +413,8 @@ fn base64_lines(data: &[u8]) -> String {
 }
 
 fn plain_part(text: &str) -> String {
-    let body = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    // toutes les fins de ligne deviennent « CR LF » : un CR ou un LF seul se lirait autrement d'un serveur à l'autre
+    let body = text.replace("\r\n", "\n").replace('\r', "\n").replace('\0', "").replace('\n', "\r\n");
     // du texte simple aux lignes courtes part tel quel ; le reste (accents, longues lignes) en base64
     if body.is_ascii() && body.lines().all(|l| l.len() <= 78) {
         format!("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n{body}\r\n")
@@ -294,21 +426,24 @@ fn plain_part(text: &str) -> String {
 /// Le message tel qu'il part : en-têtes puis corps. `now` : l'instant de l'envoi (secondes depuis 1970) ; `unique` :
 /// de quoi rendre son identifiant unique.
 pub fn build(draft: &Draft, now: i64, unique: u64) -> Vec<u8> {
-    let domain = draft.from.split_once('@').map_or("localhost", |(_, d)| d);
+    let from = one_line(&draft.from, 320);
+    let domain = from.split_once('@').map_or("localhost", |(_, d)| d);
     let id = format!("{now:x}.{unique:016x}@{domain}");
     let mut head = String::new();
-    let from = if draft.from_name.trim().is_empty() { draft.from.clone() } else { address_header(&format!("{} <{}>", draft.from_name.trim(), draft.from)) };
+    let sender = one_line(&draft.from_name, 200).replace([',', ';', '<', '>', '"'], " ");
+    let from = if sender.trim().is_empty() { from.clone() } else { address_header(&format!("{} <{from}>", sender.trim())) };
     head.push_str(&format!("From: {from}\r\nTo: {}\r\n", address_header(&draft.to)));
     if !addresses(&draft.cc).is_empty() {
         head.push_str(&format!("Cc: {}\r\n", address_header(&draft.cc)));
     }
     // les destinataires en copie cachée ne figurent nulle part dans le message
     head.push_str(&format!("Subject: {}\r\nDate: {}\r\nMessage-ID: <{id}>\r\n", encoded(draft.subject.trim()), rfc5322_date(now)));
-    if !draft.in_reply_to.is_empty() {
-        head.push_str(&format!("In-Reply-To: <{}>\r\n", draft.in_reply_to));
-        let mut chain = draft.references.clone();
-        if !chain.contains(&draft.in_reply_to) {
-            chain.push(draft.in_reply_to.clone());
+    let parent = message_id(&draft.in_reply_to);
+    if !parent.is_empty() {
+        head.push_str(&format!("In-Reply-To: <{parent}>\r\n"));
+        let mut chain: Vec<String> = draft.references.iter().map(|r| message_id(r)).filter(|r| !r.is_empty()).collect();
+        if !chain.contains(&parent) {
+            chain.push(parent);
         }
         head.push_str(&format!("References: {}\r\n", chain.iter().map(|r| format!("<{r}>")).collect::<Vec<_>>().join("\r\n ")));
     }
@@ -320,7 +455,7 @@ pub fn build(draft: &Draft, now: i64, unique: u64) -> Vec<u8> {
     let boundary = format!("plume-{unique:016x}-{now:x}");
     head.push_str(&format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n{}", plain_part(&draft.text)));
     for (name, data) in &draft.files {
-        let shown = name.replace(['"', '\\', '\r', '\n'], "_");
+        let shown = file_name(name);
         // un nom à accents s'écrit deux fois : en clair pour les lecteurs récents, encodé pour les autres
         let file = if shown.is_ascii() { format!("\"{shown}\"") } else { format!("\"{}\"", encoded(&shown)) };
         head.push_str(&format!(
@@ -349,6 +484,55 @@ pub fn people_in(field: &str) -> Vec<(String, String)> {
             (addresses(address).len() == 1).then(|| (name.to_string(), address.to_string()))
         })
         .collect()
+}
+
+/// Ce qu'un lien « mailto: » demande d'écrire.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mailto {
+    pub to: String,
+    pub cc: String,
+    pub subject: String,
+    pub body: String,
+}
+
+/// Lit un lien « mailto:ann@example.com?subject=... ». Seuls les destinataires, l'objet et le texte sont repris : un
+/// lien ne peut ni joindre un fichier ni ajouter un destinataire caché. None : ce n'en est pas un.
+pub fn mailto(link: &str) -> Option<Mailto> {
+    let link = link.trim().trim_matches('"');
+    if !link.get(..7)?.eq_ignore_ascii_case("mailto:") {
+        return None;
+    }
+    let decode = |s: &str| {
+        let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
+        while i < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16);
+            match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+                (b'%', Some(h), Some(l)) => {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                }
+                (c, ..) => {
+                    out.push(c);
+                    i += 1;
+                }
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    let people = |s: &str| addresses_lenient(&one_line(&decode(s), 4000)).join(", ");
+    let rest: String = link[7..].chars().take(20_000).collect();
+    let (to, query) = rest.split_once('?').unwrap_or((&rest, ""));
+    let mut out = Mailto { to: people(to), ..Mailto::default() };
+    for (key, value) in query.split('&').filter_map(|kv| kv.split_once('=')) {
+        match key.to_ascii_lowercase().as_str() {
+            "to" => out.to = [out.to.clone(), people(value)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", "),
+            "cc" => out.cc = people(value),
+            "subject" => out.subject = one_line(&decode(value), 500),
+            "body" => out.body = body_text(&decode(value)).0,
+            _ => {}
+        }
+    }
+    Some(out)
 }
 
 /// Minuscules et sans les accents les plus courants : pour chercher sans y penser.
@@ -483,7 +667,9 @@ mod tests {
         assert_eq!(parse_internal_date("10-Nov-2026 12:00:05 +0000"), Some(1_794_312_005));
         assert_eq!(parse_internal_date(" 9-Nov-2026 08:30:00 -0500"), Some(1_794_231_000));
         assert_eq!(parse_internal_date("01-Jan-1970 01:00:00 +0100"), Some(0));
-        assert_eq!(parse_internal_date("nonsense"), None);
+        for bad in ["nonsense", "99-Nov-2026 00:00:00 +0000", "01-Jan-9223372036854775807 00:00:00 +0000", "01-Jan-2026 99:99:99", "01-Jan-2026 1:1:1 é0000"] {
+            assert!(parse_internal_date(bad).is_none_or(|t| t < 2_000_000_000), "{bad}");
+        }
         assert_eq!(rfc5322_date(1_794_312_000), "Tue, 10 Nov 2026 12:00:00 +0000");
         assert_eq!(rfc5322_date(0), "Thu, 01 Jan 1970 00:00:00 +0000");
         assert_eq!(rfc5322_date(951_782_400), "Tue, 29 Feb 2000 00:00:00 +0000");
@@ -570,10 +756,191 @@ mod tests {
     }
 
     #[test]
+    fn names_of_attachments_are_safe() {
+        for (given, safe) in [
+            ("plan.pdf", "plan.pdf"),
+            ("../../Startup/run.bat", "run.bat"),
+            ("C:\\Windows\\system32\\x.dll", "x.dll"),
+            ("\\\\server\\share\\x.txt", "x.txt"),
+            ("a:b.txt", "a_b.txt"),
+            ("note.txt:hidden.exe", "note.txt_hidden.exe"),
+            ("CON", "_CON"),
+            ("nul.txt", "_nul.txt"),
+            ("Com1 .log", "_Com1 .log"),
+            ("lpt9", "_lpt9"),
+            ("COM10.txt", "COM10.txt"),
+            ("..", "attachment"),
+            ("", "attachment"),
+            ("a\r\nb.txt", "a b.txt"),
+            ("trailing. . ", "trailing"),
+            ("invoice\u{202e}fdp.exe", "invoicefdp.exe"),
+            ("photo.jpg                                                    .exe", "photo.jpg .exe"),
+            ("photo.jpg.exe", "photo.jpg.exe"),
+        ] {
+            assert_eq!(file_name(given), safe, "{given:?}");
+        }
+        let long = file_name(&format!("{}.pdf.exe", "é".repeat(400)));
+        assert!(long.ends_with(".exe") && long.chars().count() <= 120, "{long}");
+        assert!(can_run("a.pdf.EXE") && can_run("x.lnk") && can_run("macro.docm") && !can_run("a.exe.pdf") && !can_run("exe"));
+    }
+
+    #[test]
+    fn links_that_ask_to_write() {
+        let m = mailto("mailto:ann@example.com?subject=R%C3%A9union%20demain&body=Bonjour,%0D%0AOui&cc=bob@example.com").unwrap();
+        assert_eq!(
+            (m.to.as_str(), m.cc.as_str(), m.subject.as_str(), m.body.as_str()),
+            ("ann@example.com", "bob@example.com", "Réunion demain", "Bonjour,\nOui")
+        );
+        assert_eq!(mailto("MAILTO:").unwrap(), Mailto::default());
+        // rien de caché ni de joint, pas de retour à la ligne dans l'objet
+        let m = mailto("mailto:a@b.co?bcc=evil@x.co&attach=C:/secret.txt&attachment=x&subject=a%0D%0ABcc:%20e@x.co&to=c@d.co").unwrap();
+        assert_eq!((m.to.as_str(), m.cc.as_str(), m.subject.as_str(), m.body.as_str()), ("a@b.co, c@d.co", "", "a Bcc: e@x.co", ""));
+        for other in ["http://x", "--background", "", "mail", "mailto", "é€mailto:"] {
+            assert_eq!(mailto(other), None, "{other}");
+        }
+        crate::fuzz::run(0.3, |rng| {
+            let _ = mailto(&String::from_utf8_lossy(&rng.mangle("mailto:a@b.co?subject=%C3%A9&body=%0D%0A%zz".as_bytes())));
+        });
+    }
+
+    #[test]
+    fn nothing_received_can_add_a_header() {
+        // un objet, un nom, un identifiant qui cachent un retour à la ligne : la réponse n'en hérite pas
+        let raw = "From: =?utf-8?q?Ann=0D=0ABcc:_evil=40example.com?= <ann@example.com>\r\nSubject: =?utf-8?b?SGkNCkJjYzogZXZpbEBleGFtcGxlLmNvbQ==?=\r\nMessage-ID: <a\tb@x>\r\nTo: =?utf-8?q?Bob,_x=40evil.example?= <bob@example.com>\r\n\r\nHi\r\n";
+        let p = parse(raw.as_bytes());
+        assert_eq!(p.summary.subject, "Hi Bcc: evil@example.com");
+        assert!(!p.summary.from_name.contains(['\r', '\n']), "{:?}", p.summary.from_name);
+        // la virgule d'un nom n'en fait pas un second destinataire
+        assert_eq!(addresses(&p.summary.to), ["bob@example.com"], "{}", p.summary.to);
+        let draft = Draft {
+            from: "sam@example.com".into(),
+            from_name: "Sam\r\nX-Evil: 1, \"x\" <y@z.q>".into(),
+            to: format!("{} <{}>", p.summary.from_name.replace(',', ""), p.summary.from),
+            subject: "a\r\nX-Evil: 1".into(),
+            in_reply_to: "x>\r\nX-Evil: 1".into(),
+            references: vec!["y>\r\nX-Evil: 1".into()],
+            files: vec![("a\"\r\nX-Evil: 1.txt".into(), vec![1])],
+            text: "one\rtwo\r\n.\r\nthree".into(),
+            ..Draft::default()
+        };
+        let built = String::from_utf8(build(&draft, 0, 1)).unwrap();
+        assert!(!built.lines().any(|l| l.starts_with("X-Evil") || l.starts_with("Bcc:")), "{built}");
+        assert!(!built.replace("\r\n", "").contains(['\r', '\n']), "{built:?}");
+    }
+
+    #[test]
     fn replies() {
         assert_eq!(subject_with("Re:", "Hello"), "Re: Hello");
         assert_eq!(subject_with("Re:", "RE: Hello"), "RE: Hello");
         assert_eq!(subject_with("Fwd:", " Re: Hello "), "Fwd: Re: Hello");
         assert_eq!(quote("Ann", "2026-11-10 07:00", "Hi\n\nBye"), "\n\nAnn, 2026-11-10 07:00:\n> Hi\n>\n> Bye\n");
+    }
+}
+
+/// Des messages hostiles : abîmés au hasard, immenses, emboîtés. Rien ne panique, rien ne traîne.
+#[cfg(test)]
+mod hostile {
+    use super::*;
+    use crate::fuzz;
+    use std::time::{Duration, Instant};
+
+    const SEED: &str = "From: =?utf-8?b?QW5uIETDqXBhcnQ=?= <ann@example.com>\r\nTo: a@b.c, \"x, y\" <d@e.f>\r\nSubject: =?iso-8859-1?q?R=E9union?=\r\nDate: Tue, 10 Nov 2026 07:00:00 -0500\r\nMessage-ID: <m2@x>\r\nReferences: <m0@x> <m1@x>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<html><head><title>x</title></head><body><a href=3D\"https://e.com/?a=3Db\">l</a><pre>a  &amp;</pre>\r\n--b1\r\nContent-Type: message/rfc822\r\n\r\nSubject: in\r\nContent-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\n\r\nt\r\n--b2--\r\n--b1\r\nContent-Type: application/pdf; name*=utf-8''pl%C3%A9.pdf\r\nContent-Disposition: attachment; filename*0=\"a\"; filename*1=\"b.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n";
+
+    /// Tout ce que l'application fait d'un message reçu.
+    fn use_it(raw: &[u8]) {
+        let p = parse(raw);
+        let _ = summary(raw);
+        for a in &p.attachments {
+            assert!(!a.name.is_empty() && !a.name.contains(['/', '\\', ':', '\0', '\n', '\u{202e}']), "{:?}", a.name);
+            let _ = attachment(raw, a.index);
+        }
+        assert!(p.text.len() <= TEXT_MAX + 16 && !p.summary.subject.contains(['\r', '\n']));
+        let _ = threads(std::slice::from_ref(&p.summary));
+        let reply = Draft {
+            from: "sam@example.com".into(),
+            to: p.reply_to.clone(),
+            cc: p.summary.to.clone(),
+            subject: subject_with("Re:", &p.summary.subject),
+            text: quote(&p.summary.from_name, "x", &p.text.chars().take(2000).collect::<String>()),
+            in_reply_to: p.summary.message_id.clone(),
+            references: p.summary.references.clone(),
+            ..Draft::default()
+        };
+        let built = build(&reply, p.summary.date, 1);
+        let head = String::from_utf8_lossy(&built).split("\r\n\r\n").next().unwrap_or_default().to_string();
+        for l in head.lines().filter(|l| !l.starts_with(' ')) {
+            assert!(
+                [
+                    "From: ",
+                    "To: ",
+                    "Cc: ",
+                    "Subject: ",
+                    "Date: ",
+                    "Message-ID: ",
+                    "In-Reply-To: ",
+                    "References: ",
+                    "MIME-Version: ",
+                    "User-Agent: ",
+                    "Content-"
+                ]
+                .iter()
+                .any(|k| l.starts_with(k)),
+                "{l:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn random_and_mangled_messages() {
+        let n = fuzz::run(2.5, |rng| {
+            let size = rng.below(600);
+            let noise = rng.bytes(size);
+            use_it(&noise);
+            let mut raw = SEED.as_bytes().to_vec();
+            for _ in 0..1 + rng.below(4) {
+                raw = rng.mangle(&raw);
+            }
+            use_it(&raw);
+        });
+        assert!(n > 50, "{n}");
+    }
+
+    #[test]
+    fn huge_and_nested_messages() {
+        let mut worst = Duration::ZERO;
+        let mut time = |what: &str, raw: &[u8]| {
+            let start = Instant::now();
+            use_it(raw);
+            assert!(start.elapsed() < Duration::from_secs(20), "{what}: {:?}", start.elapsed());
+            worst = worst.max(start.elapsed());
+        };
+        let html = |body: String| format!("Content-Type: text/html\r\n\r\n{body}").into_bytes();
+        time("ampersands", &html("&".repeat(1 << 20)));
+        time("tags", &html("<".repeat(1 << 20)));
+        time("open links", &html("<a href='x".repeat(100_000)));
+        time("quotes", &html("<a \"><b>".repeat(60_000)));
+        time("comments", &html("<!-- <!-- ".repeat(80_000)));
+        time("blockquotes", &html("<blockquote>".repeat(80_000)));
+        time("spaces", &html(format!("<pre>{}", " <br> ".repeat(100_000))));
+        time("titles", &html("<title><p>".repeat(80_000)));
+        time("one long line", &html("x".repeat(8 << 20)));
+        let mut nested = String::new();
+        for i in 0..20_000 {
+            nested.push_str(&format!("Content-Type: multipart/mixed; boundary=b{i}\r\n\r\n--b{i}\r\n"));
+        }
+        time("nested parts", nested.as_bytes());
+        time("nested messages", "Content-Type: message/rfc822\r\n\r\n".repeat(30_000).as_bytes());
+        time(
+            "many parts",
+            format!(
+                "Content-Type: multipart/mixed; boundary=b\r\n\r\n{}",
+                "--b\r\nContent-Disposition: attachment; filename=x.exe\r\n\r\na\r\n".repeat(30_000)
+            )
+            .as_bytes(),
+        );
+        time("many recipients", format!("To: {}\r\n\r\nx", "a@b.c, ".repeat(100_000)).as_bytes());
+        time("many references", format!("References: {}\r\n\r\nx", "<a@b>\r\n ".repeat(50_000)).as_bytes());
+        time("many headers", "X-A: b\r\n".repeat(100_000).as_bytes());
+        time("encoded subject", format!("Subject: {}\r\n\r\nx", "=?utf-8?q?=0D=0A?= ".repeat(50_000)).as_bytes());
     }
 }

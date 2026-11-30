@@ -1,0 +1,40 @@
+# Plume Music Jam: keeps several Plume Music on the same song at the same moment. No audio goes through it.
+# Deploy: npx wrangler deploy   (see README.md next to this file)
+name = "plume-music-jam"
+main = "src/worker.js"
+compatibility_date = "2025-10-01"
+
+# the addresses contain the codes of the Jams: nothing is logged
+[observability]
+enabled = false
+
+# the picture and the style of the invite page; the worker adds the safe headers to every answer
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# one object per Jam, named by its code
+[[durable_objects.bindings]]
+name = "JAMS"
+class_name = "Jam"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Jam"]
+
+# per internet address, counted in memory by Cloudflare and never written down by us
+[[ratelimits]]
+name = "NEW_LIMIT"
+namespace_id = "7301"
+simple = { limit = 6, period = 60 }
+
+[[ratelimits]]
+name = "JOIN_LIMIT"
+namespace_id = "7302"
+simple = { limit = 40, period = 60 }
+
+[[ratelimits]]
+name = "PAGE_LIMIT"
+namespace_id = "7303"
+simple = { limit = 60, period = 60 }

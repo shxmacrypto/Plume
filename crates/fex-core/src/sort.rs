@@ -107,6 +107,11 @@ pub fn sort_by<T>(items: &mut Vec<T>, fields: impl Fn(&T) -> Fields<'_>, key: So
             SortKey::Created => x.ctime.cmp(&y.ctime),
             SortKey::Type => a.1.cmp(&b.1),
         };
+        // par date, les dossiers restent avant les fichiers dans les deux sens (le plus récent en haut est le tri de
+        // départ : sinon tous les dossiers passeraient en bas) ; à date égale, par nom
+        if matches!(key, SortKey::Modified | SortKey::Created) {
+            return group.then(if ascending { main } else { main.reverse() }).then_with(|| a.0.cmp(&b.0));
+        }
         let o = group.then(main).then_with(|| a.0.cmp(&b.0));
         if ascending { o } else { o.reverse() }
     });
@@ -164,7 +169,9 @@ mod tests {
         sort_entries(&mut l, SortKey::Size, true, true);
         assert_eq!(names(&l), ["d", "c.txt", "b.txt", "a.zip"]);
         sort_entries(&mut l, SortKey::Modified, false, true);
-        assert_eq!(names(&l), ["b.txt", "c.txt", "a.zip", "d"]);
+        assert_eq!(names(&l), ["d", "b.txt", "c.txt", "a.zip"], "par date décroissante, les dossiers restent en haut");
+        sort_entries(&mut l, SortKey::Modified, true, true);
+        assert_eq!(names(&l), ["d", "a.zip", "c.txt", "b.txt"]);
         sort_entries(&mut l, SortKey::Type, true, true);
         assert_eq!(names(&l), ["d", "b.txt", "c.txt", "a.zip"]);
     }

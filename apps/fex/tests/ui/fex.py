@@ -14,11 +14,15 @@ os.makedirs(OUT, exist_ok=True)
 
 
 class Fex:
-    def __init__(self, *args, port=47811, profile="prof-test", fresh=True, env=None, index=""):
+    def __init__(self, *args, port=47811, profile="prof-test", fresh=True, env=None, index="", by_name=True):
         # index: folders to index instead of the whole disk ("" = no index: the search box only filters the folder)
         prof = os.path.join(OUT, profile)
         if fresh and os.path.isdir(prof):
             shutil.rmtree(prof, ignore_errors=True)
+        if fresh and by_name:
+            os.makedirs(prof, exist_ok=True)
+            with open(os.path.join(prof, "settings.json"), "w", encoding="utf-8") as f:
+                json.dump({"sort": "name", "sort_asc": True}, f)
         e = dict(os.environ)
         e.update({"PLUME_FEX_NOACTIVATE": "1", "PLUME_FEX_TEST_PORT": str(port), "PLUME_FEX_PROFILE": prof, "PLUME_FEX_INDEX_ROOTS": index})
         e.update(env or {})

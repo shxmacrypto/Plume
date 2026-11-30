@@ -283,4 +283,85 @@ function qrSvg(q, px) {
   const n = q.size + 8;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="${px}" height="${px}" shape-rendering="crispEdges" role="img" style="fill:#000;stroke:none"><rect width="${n}" height="${n}" fill="#fff" stroke="none"/><path d="${d}" fill="#000" stroke="none"/></svg>`;
 }
-if (typeof module !== 'undefined') module.exports = { fuzzyScore, calcExpr, parseConv, convert, fmtCalc, qrEncode, qrSvg, rsDivisor, rsRemainder, qrFormatBits, qrVersionBits, qrRawModules, qrDataCodewords, QR_ECC, QR_BLK };
+/* ===== 1.3 · Panneau du site ===== */
+const SITE_KINDS = ['cam', 'mic', 'geo', 'notif', 'clip', 'sensors', 'midi', 'multidl', 'files', 'autoplay', 'fonts', 'windows'];
+/** Autorisations que le moteur demande vraiment ; les autres suivent son comportement par défaut. */
+const siteAsks = (k) => k !== 'sensors' && k !== 'autoplay';
+/** Origine d'une page web (« https://exemple.fr »), '' pour tout le reste. Même règle que site07.rs. */
+function siteOrigin(u) {
+  try {
+    const x = new URL(u);
+    if ((x.protocol !== 'https:' && x.protocol !== 'http:') || x.hostname === 'reading.plume') return '';
+    return x.origin;
+  } catch { return ''; }
+}
+/** Nom affiché : le site entier (avec www et le port), le nom du fichier pour un fichier local. */
+function siteName(u) {
+  try {
+    const x = new URL(u);
+    if (x.protocol === 'file:') { const n = x.pathname.split('/').pop(); try { return decodeURIComponent(n); } catch { return n; } }
+    return x.host;
+  } catch { return ''; }
+}
+/** Cette machine (localhost, *.localhost, 127.x.x.x, ::1). */
+function siteLocal(u) {
+  try {
+    const h = new URL(u).hostname;
+    return h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(h);
+  } catch { return false; }
+}
+/** Le moteur n'ouvre la caméra, le micro, la position… qu'aux pages sûres : https ou cette machine. */
+const siteSafe = (u) => /^https:/i.test(u || '') || siteLocal(u);
+/** Nature de la page : '' = pas d'icône (nouvel onglet, pages plume://). `sec` = état donné par le moteur, `bad` = certificat refusé. */
+function siteKind(u, sec, bad) {
+  if (!u || /^(plume:|about:blank)/i.test(u)) return '';
+  if (/^file:/i.test(u)) return 'file';
+  if (/^(chrome-extension|extension):/i.test(u)) return 'ext';
+  if (/^https?:\/\/reading\.plume(\/|$)/i.test(u)) return 'saved';
+  const is = (sec && sec.issues) || [], iss = (r) => is.some((x) => r.test(x));
+  if (/^https:/i.test(u)) {
+    // certificat de développement de cette machine : accepté par Plume (--allow-insecure-localhost)
+    if (siteLocal(u) && sec && sec.error) return 'local';
+    if ((sec && sec.error) || (bad && !(sec && sec.state === 'secure'))) return 'cert';
+    if (iss(/^is-error-page$/)) return 'noload';
+    if (iss(/mixed-(content|form)|content-with-cert-errors/)) return 'mixed';
+    if (sec && /^insecure/.test(sec.state || '')) return 'cert';
+    return 'secure';
+  }
+  if (/^http:/i.test(u)) return iss(/^is-error-page$/) ? 'noload' : siteLocal(u) ? 'local' : 'http';
+  return 'internal';
+}
+/** Lignes du panneau : caméra et micro toujours, puis ce qui est réglé ou demandé. off = jamais ouvert à une page non sûre. */
+function siteRows(perms, asked, safe) {
+  return SITE_KINDS.filter((k) => k === 'cam' || k === 'mic' || perms[k] || asked.includes(k))
+    .map((k) => ({ k, st: perms[k] === 'allow' || perms[k] === 'deny' ? perms[k] : 'ask', off: !safe && !perms[k] && k !== 'multidl' && k !== 'autoplay' }));
+}
+/** Place du panneau sous l'icône, dans la zone de la page (coordonnées relatives à elle). */
+function siteAnchor(left, bottom, ovLeft, ovTop, ovWidth) {
+  const width = Math.max(200, Math.min(340, ovWidth - 16));
+  return { left: Math.round(Math.max(8, Math.min(left - ovLeft - 8, ovWidth - width - 8))), top: Math.round(Math.max(6, bottom - ovTop + 6)), width };
+}
+/** Tab reste dans le panneau : prochain élément (i = -1 : le focus est ailleurs). */
+const siteTab = (i, n, back) => (i < 0 ? (back ? n - 1 : 0) : (i + (back ? n - 1 : 1)) % n);
+function siteBytes(b, lang) {
+  const fr = lang === 'fr', u = fr ? ['o', 'Ko', 'Mo', 'Go'] : ['B', 'KB', 'MB', 'GB'];
+  let i = 0, v = Math.max(0, b || 0);
+  while (v >= 1024 && i < 3) { v /= 1024; i++; }
+  return `${v.toLocaleString(lang, { maximumFractionDigits: i && v < 100 ? 1 : 0 })} ${u[i]}`;
+}
+/** Domaines plus larges que le site parmi ses cookies (« .exemple.fr » vu depuis a.exemple.fr). */
+function siteShared(names, hostname) {
+  const h = hostname.replace(/:\d+$/, '');
+  return [...new Set(names.map((x) => x[1]).filter((d) => d.startsWith('.') && d.slice(1) !== h).map((d) => d.slice(1)))];
+}
+/** [[origine, autorisation, état]…] → un groupe par site, triés par nom. */
+function siteGroups(all) {
+  const m = new Map();
+  for (const [o, k, st] of all) {
+    if (!m.has(o)) m.set(o, { o, allow: [], deny: [] });
+    (st === 'allow' ? m.get(o).allow : m.get(o).deny).push(k);
+  }
+  const name = (o) => siteName(o).replace(/^www\./, '');
+  return [...m.values()].sort((a, b) => name(a.o).localeCompare(name(b.o)) || a.o.localeCompare(b.o));
+}
+if (typeof module !== 'undefined') module.exports = { fuzzyScore, calcExpr, parseConv, convert, fmtCalc, qrEncode, qrSvg, rsDivisor, rsRemainder, qrFormatBits, qrVersionBits, qrRawModules, qrDataCodewords, QR_ECC, QR_BLK, SITE_KINDS, siteAsks, siteOrigin, siteName, siteLocal, siteSafe, siteKind, siteRows, siteAnchor, siteTab, siteBytes, siteShared, siteGroups };

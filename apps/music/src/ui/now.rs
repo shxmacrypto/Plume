@@ -1,94 +1,270 @@
-//! "Now playing": the whole window for the song. Its cover (animated when Apple Music has a motion cover), a living
-//! background (the cover's colors drifting, the cover blurred, or a GIF), the controls, and the lyrics that follow
-//! the song line by line, or the queue.
+//! "Now playing": the whole window for the song. The small cover of the player bar grows into it (and goes back), over
+//! a living background: the cover itself filling the window, its colors drifting, a GIF, or a picture of the sound. The
+//! lyrics or the queue come on the right when wanted; the cover then glides to the left.
 
 use super::{
-    App, Hit, Panel,
+    App, Hit, PLAYER_H, Panel,
+    anim::{lerp, ramp},
     draw::{self, ic},
-    ease,
+    viz::veil,
 };
-use crate::{
-    art,
-    i18n::{fill, tr},
-    library::clock,
-};
+use crate::{art, i18n::tr, library::clock};
 use plume_ui::{Align, Canvas, Color, Font, Rect, icons, rect};
+use std::time::Instant;
+
+/// Opening and closing, in seconds.
+pub const OPEN: f32 = 0.43;
+pub const CLOSE: f32 = 0.36;
+/// The cover gliding for the panel.
+pub const GLIDE: f32 = 0.42;
+
+/// The covers "Now playing" shows: the song's, over the one before while it fades in.
+pub struct NowArt {
+    shown: Option<String>,
+    before: Option<String>,
+    at: Instant,
+    /// The song whose title is shown, and since when.
+    song: Option<String>,
+    song_at: Instant,
+}
+
+impl NowArt {
+    pub fn new() -> NowArt {
+        let now = Instant::now();
+        NowArt { shown: None, before: None, at: now, song: None, song_at: now }
+    }
+    /// How far the cover's crossfade is (1: over).
+    fn fade(&self) -> f32 {
+        ramp(self.at.elapsed().as_secs_f32(), 0.0, 0.45)
+    }
+    fn title(&self) -> f32 {
+        ramp(self.song_at.elapsed().as_secs_f32(), 0.0, 0.30)
+    }
+    pub fn moving(&self) -> bool {
+        self.before.is_some() || self.song_at.elapsed().as_secs_f32() < 0.30
+    }
+}
+
+/// Where things are.
+#[derive(Clone, Copy)]
+struct Place {
+    /// The part of the window left to the cover, and the panel's width.
+    left: f32,
+    side: f32,
+    cover: Rect,
+    radius: f32,
+    tx: f32,
+    tw: f32,
+    ty: f32,
+}
 
 impl App {
-    /// The moving background of "Now playing".
-    fn paint_backdrop(&mut self, c: &mut Canvas, r: Rect) {
-        let base = Color::hex(0x0b0b0e);
-        c.fill(r, base);
-        let src = self.current().and_then(art::source);
-        let pal = src.as_deref().and_then(|s| self.palette_of(s)).unwrap_or_else(|| vec![self.pal.accent, Color::hex(0x6d4aff)]);
-        let t = if self.set.reduce_motion { 0.0 } else { self.t0.elapsed().as_secs_f32() };
-        let mut drawn = false;
-        match self.set.background.as_str() {
-            "gif" => {
-                drawn = self.paint_gif(c, r, 1.0);
-            }
-            "blur" => {
-                if let Some(s) = &src
-                    && let Some(path) = art::cached(s)
-                {
-                    let rt = c.target();
-                    let id = art::key(s);
-                    let rt_id = windows::core::Interface::as_raw(&rt) as usize;
-                    if self.blur.as_ref().is_none_or(|(k, _, r_)| *k != id || *r_ != rt_id)
-                        && let Some(src_bmp) = art::decode_file(&self.wic, &path, 256)
-                        && let Ok(b) = unsafe { rt.CreateBitmapFromWicBitmap(&src_bmp, None) }
-                    {
-                        self.blur = Some((id, b, rt_id));
-                    }
-                    if let Some((_, b, _)) = &self.blur {
-                        drawn = draw::blurred(&rt, b, r, 40.0);
-                    }
-                }
-            }
-            "plain" => drawn = true,
-            _ => {}
+    /// Opens or closes "Now playing" (it can turn around at any time).
+    pub fn show_now(&mut self, open: bool) {
+        if self.now_open == open {
+            return;
         }
-        if !drawn {
-            // the cover's colors, drifting slowly (Apple Music's living background)
+        self.now_open = open;
+        self.menu = None;
+        self.frames.clear();
+        let time = match (self.reduced(), open) {
+            (true, _) => 0.16,
+            (_, true) => OPEN,
+            (_, false) => CLOSE,
+        };
+        self.now_p.go(if open { 1.0 } else { 0.0 }, time);
+    }
+
+    /// The lyrics or the queue of "Now playing", on and off.
+    pub fn toggle_now_panel(&mut self, t: Panel) {
+        self.now_panel = if self.now_panel == Some(t) { None } else { Some(t) };
+        if let Some(t) = self.now_panel {
+            self.now_tab = t;
+        }
+        self.set.now_panel = match self.now_panel {
+            Some(Panel::Lyrics) => "lyrics",
+            Some(Panel::Queue) => "queue",
+            Some(Panel::Jam) | None => "",
+        }
+        .into();
+        self.set.save();
+        self.frames.clear();
+        let to = if self.now_panel.is_some() { 1.0 } else { 0.0 };
+        if self.reduced() {
+            self.side_p.jump(to);
+        } else {
+            self.side_p.go(to, GLIDE);
+        }
+    }
+
+    /// Something of "Now playing" is on its way: every image of the screen is wanted.
+    pub fn now_moving(&self) -> bool {
+        self.now_p.moving() || (self.now_shown() && (self.side_p.moving() || self.now_art.moving()))
+    }
+
+    /// "Now playing" is at least partly on screen.
+    pub fn now_shown(&self) -> bool {
+        self.now_open || self.now_p.x > 0.0
+    }
+
+    fn place(&self, w: f32, h: f32) -> Place {
+        let side = (w * 0.42).clamp(380.0, 560.0);
+        let left = w - side * self.side_p.x;
+        let mut size = (left * 0.62).min(h - 390.0).clamp(140.0, 560.0);
+        let top = (h - size - 230.0).max(70.0) / 2.0 + 30.0;
+        let ty = top + size + 28.0;
+        let tw = size.max(420.0).min(left - 60.0);
+        let mut cover = rect((left - size) / 2.0, top, size, size);
+        let mut radius = 14.0;
+        if self.viz_style() == Some("circle") {
+            // a record, with room for the rays around it
+            cover = cover.inset(size * 0.14);
+            size = cover.w;
+            radius = size / 2.0;
+        }
+        Place { left, side, cover, radius, tx: (left - tw) / 2.0, tw, ty }
+    }
+
+    /// The cover in the player bar.
+    pub fn bar_cover(h: f32) -> Rect {
+        rect(16.0, h - PLAYER_H + 16.0, 60.0, 60.0)
+    }
+
+    /// The song or its cover changed: the new one fades in over the old one, once it is ready.
+    fn follow_song(&mut self) {
+        let cur = self.current().cloned();
+        let key = cur.as_ref().map(|t| t.key.clone());
+        if self.now_art.song != key {
+            self.now_art.song = key;
+            self.now_art.song_at = Instant::now();
+        }
+        let src = cur.as_ref().and_then(art::source);
+        if src != self.now_art.shown {
+            let ready = match &src {
+                Some(s) => {
+                    self.prepare_art(s);
+                    self.arts.contains_key(s)
+                }
+                None => true,
+            };
+            // closed: nothing to fade
+            let fading = self.now_p.x > 0.5 && !self.reduced();
+            if ready || !fading {
+                let old = std::mem::replace(&mut self.now_art.shown, src);
+                self.now_art.before = if fading { old } else { None };
+                self.now_art.at = Instant::now();
+            }
+        }
+        if self.now_art.before.is_some() && self.now_art.fade() >= 1.0 {
+            self.now_art.before = None;
+        }
+    }
+
+    /// The cover filling the window like a 16:9 picture: scaled to cover it, cropped, in the middle, softly blurred.
+    fn paint_picture(&mut self, c: &mut Canvas, r: Rect, k_all: f32) -> bool {
+        let k = self.now_art.fade();
+        let list = [(self.now_art.before.clone(), 1.0), (self.now_art.shown.clone(), if self.now_art.before.is_some() { k } else { 1.0 })];
+        let mut drawn = false;
+        for (src, opacity) in list {
+            let Some(a) = src.as_ref().and_then(|s| self.arts.get(s)).cloned() else { continue };
+            let side = r.w.max(r.h) * 1.04;
+            let q = rect(r.x + (r.w - side) / 2.0, r.y + (r.h - side) / 2.0, side, side);
+            let wic = self.wic.clone();
+            c.image(a.blur_key, q, opacity * k_all, || art::from_pixels(&wic, &a.blur));
+            drawn = true;
+        }
+        drawn
+    }
+
+    /// The background of "Now playing", more or less there (`k`).
+    fn paint_backdrop(&mut self, c: &mut Canvas, r: Rect, at: &Place, k: f32) {
+        let side = at.side * self.side_p.x;
+        if let Some(style) = self.viz_style() {
+            draw::layer(c, r, k, |c| {
+                self.paint_viz(c, style, r, at.cover);
+                veil(c, r, side, 0.10, 0.52);
+                c.gradient_v(rect(r.x, r.bottom() - 260.0, r.w, 260.0), Color::hex(0).fade(0.0), Color::hex(0).fade(0.40));
+            });
+            return;
+        }
+        // each part is as transparent as the whole must be: no layer to blend
+        c.fill(r, Color::hex(0x0b0b0e).fade(k));
+        let style = self.set.background.as_str();
+        let drawn = match style {
+            "gif" => self.paint_gif(c, r, k),
+            "plain" => true,
+            _ => self.paint_picture(c, r, k),
+        };
+        // the cover's colors, drifting slowly over it ("blur": the cover alone)
+        if !drawn || !matches!(self.set.background.as_str(), "gif" | "plain" | "blur") {
+            let pal = self.cover_colors();
+            let t = if self.reduced() { 0.0 } else { self.t0.elapsed().as_secs_f32() };
             let (w, h) = (r.w, r.h);
             let size = w.max(h) * 0.75;
+            let strong = if drawn { 0.30 } else { 0.62 } * k;
             for (i, col) in pal.iter().cycle().take(5).enumerate() {
                 let f = i as f32;
                 let cx = r.x + w * (0.5 + 0.38 * (t * (0.05 + f * 0.013) + f * 1.9).sin());
                 let cy = r.y + h * (0.5 + 0.36 * (t * (0.043 + f * 0.017) + f * 2.7).cos());
                 let rad = size * (0.75 + 0.18 * (t * 0.07 + f).sin());
-                draw::glow(c, cx, cy, rad, col.fade(0.62));
+                draw::glow(c, cx, cy, rad, col.mix(Color::hex(0), 0.25).fade(strong));
             }
         }
-        // darker toward the bottom and the edges: white text stays readable
-        // a GIF can be bright anywhere: a deeper veil
-        let veil = if self.set.background == "gif" { 0.5 } else { 0.28 };
-        c.fill(r, Color::hex(0).fade(veil));
-        c.gradient_v(rect(r.x, r.bottom() - 260.0, r.w, 260.0), Color::hex(0).fade(0.0), Color::hex(0).fade(0.55));
+        // darker toward the bottom and under the words: white text stays readable (a GIF can be bright anywhere)
+        let all = match self.set.background.as_str() {
+            "gif" => 0.5,
+            "plain" => 0.1,
+            _ => 0.34,
+        };
+        veil(c, r, side, all * k, if self.set.background == "plain" { 0.0 } else { 0.34 * k });
+        c.gradient_v(rect(r.x, r.bottom() - 260.0, r.w, 260.0), Color::hex(0).fade(0.0), Color::hex(0).fade(0.5 * k));
     }
 
-    pub fn paint_now(&mut self, c: &mut Canvas, w: f32, h: f32) {
-        let full = rect(0.0, 0.0, w, h);
-        self.paint_backdrop(c, full);
-        let white = Color::hex(0xffffff);
-        let dim = white.fade(0.66);
-        // close (and the tabs)
-        self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::NowClose, white);
-        let Some(t) = self.current().cloned() else {
-            draw::text(c, tr("Nothing is playing"), rect(0.0, h / 2.0 - 20.0, w, 40.0), 24.0, 700, white, Align::Center);
-            return;
+    /// The cover on its way (or at its place): its shadow, then the pictures. `p`: 0 in the bar, 1 in place.
+    fn paint_big_cover(&mut self, c: &mut Canvas, r: Rect, radius: f32, p: f32) {
+        // a soft shadow that grows with it
+        for i in 0..14 {
+            let d = i as f32 * 2.6 * p;
+            c.fill_round(r.offset(0.0, 14.0 * p).inset(-d + 10.0 * p), radius + d, Color::hex(0).fade(0.034 * p));
+        }
+        let fade = self.now_art.fade();
+        let (before, shown) = (self.now_art.before.clone(), self.now_art.shown.clone());
+        let pal = self.pal.clone();
+        let wic = self.wic.clone();
+        let arts: Vec<(Option<String>, f32)> = match &before {
+            Some(_) => vec![(before, 1.0), (shown, fade)],
+            None => vec![(shown, 1.0)],
         };
-        let wide = w > 1000.0;
-        let side = if wide { (w * 0.42).min(560.0) } else { 0.0 };
-        let left = rect(0.0, 0.0, w - side, h);
-        // the cover
-        let size = (left.w * 0.62).min(h - 390.0).clamp(140.0, 560.0);
-        let cr = rect(left.x + (left.w - size) / 2.0, (h - size - 230.0).max(70.0) / 2.0 + 30.0, size, size);
-        c.fill_round(cr.offset(0.0, 18.0).inset(10.0), 22.0, Color::hex(0).fade(0.35));
-        let mut animated = false;
+        draw::rounded(c, r, radius, |c| {
+            for (src, opacity) in arts {
+                match src {
+                    Some(s) => {
+                        // the bar's small picture first, then the big one: no jump from blurred to sharp
+                        let big = self.arts.get(&s).cloned();
+                        let k = big.as_ref().map(|a| ramp(p, 0.04, 0.35) * ramp(a.at.elapsed().as_secs_f32(), 0.0, 0.2)).unwrap_or(0.0);
+                        if k < 1.0 {
+                            self.cover_plain(c, &s, r, 128, opacity);
+                        }
+                        if let Some(a) = big
+                            && k > 0.0
+                        {
+                            c.image(a.big_key, r, opacity * k, || art::from_pixels(&wic, &a.big));
+                        }
+                    }
+                    None => {
+                        c.fill(r, pal.solid2.fade(opacity));
+                        let s = (r.w * 0.4).min(48.0);
+                        c.icon(&ic::NOTE, r.centered(s, s), pal.t3.fade(opacity));
+                    }
+                }
+            }
+        });
+        // Apple Music's motion cover, once everything is in place
         if let Some((_, m)) = &self.motion
-            && !self.set.reduce_motion
+            && !self.reduced()
             && !m.frames.is_empty()
+            && p >= 1.0
+            && !self.now_moving()
         {
             let i = ((self.t0.elapsed().as_secs_f32() * m.fps) as usize) % m.frames.len();
             let key = 0x4d00_0000_0000_0000u64 + i as u64;
@@ -98,155 +274,127 @@ impl App {
                 c.forget_image(old);
             }
             self.motion_last = Some(key);
-            let wic = self.wic.clone();
             let data = m.frames[i].as_slice();
-            draw::image_fill(c, key, cr, 14.0, 1.0, || art::decode_bytes(&wic, data, 600));
-            animated = true;
+            let k = ramp(self.now_still.elapsed().as_secs_f32(), 0.0, 0.35);
+            draw::image_fill(c, key, r, radius, k, || art::decode_bytes(&wic, data, 600));
         }
-        if !animated {
-            let src = art::source(&t);
-            self.cover(c, src.as_deref(), cr, 14.0, 640);
+    }
+
+    /// "Now playing", at the point of its opening where the spring is.
+    pub fn paint_now(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        self.follow_song();
+        if self.now_moving() {
+            self.now_still = Instant::now();
         }
-        // title, artist, like
-        let ty = cr.bottom() + 28.0;
-        let tw = size.max(420.0).min(left.w - 60.0);
-        let tx = left.x + (left.w - tw) / 2.0;
-        draw::text(c, &t.title, rect(tx, ty, tw - 50.0, 36.0), 26.0, 800, white, Align::Left);
-        self.hits.add(rect(tx, ty, tw - 50.0, 36.0), Hit::NowTitle);
-        c.text(&t.artist, rect(tx, ty + 36.0, tw - 50.0, 24.0), Font::Title, dim, Align::Left);
-        self.hits.add(rect(tx, ty + 36.0, tw - 50.0, 24.0), Hit::NowArtist);
-        let heart = rect(tx + tw - 40.0, ty + 10.0, 40.0, 40.0);
-        if t.liked {
-            self.icon_fill_btn(c, &ic::HEART, heart, Hit::LikeNow, white);
-        } else {
-            self.icon_btn(c, &ic::HEART, heart, Hit::LikeNow, dim);
-        }
-        // progress
-        let py = ty + 78.0;
-        let (pos, dur) = self.shown_position();
-        let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-        self.slider(c, rect(tx, py, tw, 20.0), v, Hit::Seek, white);
-        c.text(&clock(pos), rect(tx, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Left);
-        c.text(&format!("-{}", clock((dur - pos).max(0.0))), rect(tx + tw - 80.0, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Right);
-        // controls
-        let cy = py + 52.0;
-        let mid = tx + tw / 2.0;
-        let on = |b: bool| if b { white } else { dim };
-        self.icon_btn(c, &ic::SHUFFLE, rect(mid - 150.0, cy + 8.0, 40.0, 40.0), Hit::Shuffle, on(self.set.shuffle));
-        self.icon_fill_btn(c, &ic::PREV, rect(mid - 92.0, cy + 4.0, 48.0, 48.0), Hit::Prev, white);
-        let pr = rect(mid - 32.0, cy - 4.0, 64.0, 64.0);
-        let hot = self.hovered(&Hit::PlayPause);
-        c.fill_round(if hot { pr.inset(-2.0) } else { pr }, 32.0, white);
-        let icon = if self.st.playing && self.loading.is_none() { &ic::PAUSE } else { &ic::PLAY };
-        c.icon_fill(icon, rect(pr.x + 19.0, pr.y + 19.0, 26.0, 26.0), Color::hex(0x111111));
-        self.hits.add(pr, Hit::PlayPause);
-        self.icon_fill_btn(c, &ic::NEXT, rect(mid + 44.0, cy + 4.0, 48.0, 48.0), Hit::Next, white);
-        self.icon_btn(c, &ic::REPEAT, rect(mid + 110.0, cy + 8.0, 40.0, 40.0), Hit::Repeat, on(self.set.repeat > 0));
-        if self.set.repeat == 2 {
-            c.text("1", rect(mid + 135.0, cy + 8.0, 12.0, 12.0), Font::SmallBold, white, Align::Center);
-        }
-        // volume and the lyrics/queue switch under the controls
-        let vy = cy + 76.0;
-        let vol = self.set.volume;
-        c.icon(if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 110.0, vy + 2.0, 16.0, 16.0), dim);
-        self.hits.add(rect(mid - 116.0, vy - 4.0, 28.0, 28.0), Hit::Mute);
-        self.slider(c, rect(mid - 84.0, vy, 168.0, 20.0), vol, Hit::Volume, white);
-        if !wide {
-            let lon = self.now_tab == Panel::Lyrics;
-            self.icon_btn(c, &ic::LYRICS, rect(mid + 100.0, vy - 6.0, 32.0, 32.0), Hit::LyricsBtn, on(lon));
-        }
-        // lyrics or queue on the side
-        if wide {
-            let sr = rect(w - side, 60.0, side - 30.0, h - 90.0);
+        let p = self.now_p.x;
+        let full = rect(0.0, 0.0, w, h);
+        let at = self.place(w, h);
+        let still = self.reduced();
+        // reduced motion: a short crossfade, nothing travels
+        let (bg, title, controls, extra, travel) =
+            if still { (p, p, p, p, 1.0) } else { (ramp(p, 0.0, 0.62), ramp(p, 0.48, 0.90), ramp(p, 0.58, 0.97), ramp(p, 0.62, 1.0), p) };
+        self.paint_backdrop(c, full, &at, bg);
+        let white = Color::hex(0xffffff);
+        let dim = white.fade(0.66);
+        // the cover, from the bar to its place
+        let from = Self::bar_cover(h);
+        let to = at.cover;
+        let cr = rect(lerp(from.x, to.x, travel), lerp(from.y, to.y, travel), lerp(from.w, to.w, travel), lerp(from.h, to.h, travel));
+        let radius = lerp(8.0, at.radius, travel);
+        let cur = self.current().cloned();
+        // the buttons of the top
+        draw::layer(c, rect(0.0, 0.0, w - 140.0, 60.0), extra, |c| {
+            self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::NowClose, white);
+            self.icon_btn(c, &ic::BARS, rect(60.0, 14.0, 36.0, 36.0), Hit::NowBackground, if self.viz_style().is_some() { white } else { dim });
+            let jam = self.now_panel == Some(Panel::Jam) || self.jam.is_some();
+            let jr = rect(102.0, 14.0, 36.0, 36.0);
+            if self.now_panel == Some(Panel::Jam) {
+                c.fill_round(jr, 18.0, white.fade(0.2));
+            }
+            self.icon_btn(c, &ic::JAM, jr, Hit::JamBtn, if jam { white } else { dim });
+            self.paint_jam_badge(c, jr, white, Color::hex(0x111111));
+            // on the right when nothing is open, over the panel otherwise
             let tabs = [(Panel::Lyrics, tr("Lyrics")), (Panel::Queue, tr("Queue"))];
-            let mut x = sr.x;
+            let wide: f32 = tabs.iter().map(|t| c.text_width(t.1, Font::BodyBold) + 38.0).sum();
+            let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x);
             for (tab, label) in tabs {
                 let tw = c.text_width(label, Font::BodyBold) + 30.0;
                 let r = rect(x, 14.0, tw, 34.0);
-                let active = self.now_tab == tab;
-                c.fill_round(r, 17.0, if active { white } else { white.fade(0.14) });
+                let active = self.now_panel == Some(tab);
+                let hot = self.hovered(&Hit::NowTab(tab));
+                c.fill_round(r, 17.0, if active { white } else { white.fade(if hot { 0.24 } else { 0.14 }) });
                 c.text(label, r, Font::BodyBold, if active { Color::hex(0x111111) } else { white }, Align::Center);
                 self.hits.add(r, Hit::NowTab(tab));
                 x += tw + 8.0;
             }
-            match self.now_tab {
-                Panel::Lyrics => self.paint_lyrics(c, sr, true),
-                Panel::Queue => self.paint_queue(c, sr, true),
-            }
-        }
-        let _ = (fill, icons::MORE);
-    }
-
-    /// The lyrics: the line sung now in full light, the others dimmed, scrolling smoothly with the song.
-    pub fn paint_lyrics(&mut self, c: &mut Canvas, r: Rect, big: bool) {
-        let p = self.pal.clone();
-        let (ink, dim) = if big { (Color::hex(0xffffff), Color::hex(0xffffff).fade(0.38)) } else { (p.t1, p.t3) };
-        let key = self.current().map(|t| t.key.clone());
-        let lyr = match (&self.lyrics, &key) {
-            (Some((k, l)), Some(cur)) if k == cur => l.clone(),
-            _ => {
-                if key.is_some() {
-                    let text = if self.lyrics_loading.is_some() { tr("Looking for lyrics…") } else { tr("No lyrics for this song.") };
-                    c.text(text, rect(r.x + 20.0, r.y + 20.0, r.w - 40.0, 30.0), Font::Body, dim, Align::Left);
-                }
-                return;
-            }
-        };
-        let Some(l) = lyr else {
-            c.text(tr("No lyrics for this song."), rect(r.x + 20.0, r.y + 20.0, r.w - 40.0, 30.0), Font::Body, dim, Align::Left);
+        });
+        let Some(t) = cur else {
+            draw::text(c, tr("Nothing is playing"), rect(0.0, h / 2.0 - 20.0, w, 40.0), 24.0, 700, white.fade(extra), Align::Center);
             return;
         };
-        let size = [if big { 26.0 } else { 18.0 }, if big { 32.0 } else { 21.0 }, if big { 40.0 } else { 25.0 }][self.set.lyrics_size.min(2) as usize];
-        // room for the source line at the bottom of the side panel
-        let r = if big { r } else { rect(r.x, r.y, r.w, r.h - 34.0) };
-        let pos = self.st.pos + 0.25; // a little ahead: the line lights up as it is sung
-        let current = l.current(pos);
-        let x = r.x + 20.0;
-        let w = r.w - 40.0;
-        // heights of the lines (cached by layout per frame: lyrics are short)
-        let gap = size * 0.55;
-        let mut ys = Vec::with_capacity(l.lines.len());
-        let mut y = 0.0;
-        for (_, line) in &l.lines {
-            ys.push(y);
-            let text = if line.is_empty() { "♪" } else { line.as_str() };
-            y += draw::text_wrap(c, text, rect(x, 0.0, w, 0.0), size, 800, ink, Align::Left, false) + gap;
-        }
-        let total = y;
-        // the current line a third of the way down
-        let target = match current {
-            Some(i) if l.synced => (ys[i] - r.h * 0.33).max(0.0),
-            _ => self.lyric_y.min((total - r.h * 0.6).max(0.0)),
-        };
-        if l.synced {
-            let k = if self.set.reduce_motion { 1.0 } else { ease(0.16) };
-            self.lyric_y += (target - self.lyric_y) * k;
-        }
-        c.clip(r);
-        for (i, (_, line)) in l.lines.iter().enumerate() {
-            let ly = r.y + 10.0 + ys[i] - self.lyric_y;
-            let lh = ys.get(i + 1).copied().unwrap_or(total) - ys[i];
-            if ly + lh < r.y || ly > r.bottom() {
-                continue;
-            }
-            let active = current == Some(i) || !l.synced;
-            let past = current.is_some_and(|c_| i < c_);
-            let col = if active {
-                ink
-            } else if past {
-                dim.fade(0.8)
+        let slide = |k: f32| if still { 0.0 } else { (1.0 - k) * 22.0 };
+        let (tx, tw) = (at.tx, at.tw);
+        let mid = tx + tw / 2.0;
+        // title, artist, like
+        let ty = at.ty + slide(title);
+        let band = rect(tx - 20.0, ty - 10.0, tw + 40.0, 84.0);
+        let words = if still { 1.0 } else { self.now_art.title() };
+        draw::layer(c, band, title, |c| {
+            draw::text(c, &t.title, rect(tx, ty, tw - 50.0, 36.0), 26.0, 800, white.fade(words), Align::Left);
+            self.hits.add(rect(tx, ty, tw - 50.0, 36.0), Hit::NowTitle);
+            c.text(&t.artist, rect(tx, ty + 36.0, tw - 50.0, 24.0), Font::Title, dim.fade(words), Align::Left);
+            self.hits.add(rect(tx, ty + 36.0, tw - 50.0, 24.0), Hit::NowArtist);
+            let heart = rect(tx + tw - 40.0, ty + 10.0, 40.0, 40.0);
+            if t.liked {
+                self.icon_fill_btn(c, &ic::HEART, heart, Hit::LikeNow, white);
             } else {
-                dim
-            };
-            let text = if line.is_empty() { "♪" } else { line.as_str() };
-            draw::text_wrap(c, text, rect(x, ly, w, lh), size, 800, col, Align::Left, true);
-            if l.synced {
-                self.hits.add(rect(x, ly, w, lh - gap * 0.5), Hit::LyricLine(i));
+                self.icon_btn(c, &ic::HEART, heart, Hit::LikeNow, dim);
             }
-        }
-        c.unclip();
-        if !l.source.is_empty() && !big {
-            c.text(&fill(tr("Lyrics from {s}"), &[&l.source]), rect(r.x + 20.0, r.bottom() + 8.0, r.w - 40.0, 20.0), Font::Small, p.t3, Align::Left);
+        });
+        // progress, controls, volume
+        let py = at.ty + 78.0 + slide(controls);
+        let band = rect(tx - 60.0, py - 10.0, tw + 120.0, 190.0);
+        draw::layer(c, band, controls, |c| {
+            let (pos, dur) = self.shown_position();
+            let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
+            self.slider(c, rect(tx, py, tw, 20.0), v, Hit::Seek, white);
+            c.text(&clock(pos), rect(tx, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Left);
+            c.text(&format!("-{}", clock((dur - pos).max(0.0))), rect(tx + tw - 80.0, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Right);
+            let cy = py + 52.0;
+            let on = |b: bool| if b { white } else { dim };
+            self.icon_btn(c, &ic::SHUFFLE, rect(mid - 150.0, cy + 8.0, 40.0, 40.0), Hit::Shuffle, on(self.set.shuffle));
+            self.icon_fill_btn(c, &ic::PREV, rect(mid - 92.0, cy + 4.0, 48.0, 48.0), Hit::Prev, white);
+            let pr = rect(mid - 32.0, cy - 4.0, 64.0, 64.0);
+            let hot = self.hovered(&Hit::PlayPause);
+            c.fill_round(if hot { pr.inset(-2.0) } else { pr }, 32.0, white);
+            let icon = if self.st.playing && self.loading.is_none() { &ic::PAUSE } else { &ic::PLAY };
+            c.icon_fill(icon, rect(pr.x + 19.0, pr.y + 19.0, 26.0, 26.0), Color::hex(0x111111));
+            self.hits.add(pr, Hit::PlayPause);
+            self.icon_fill_btn(c, &ic::NEXT, rect(mid + 44.0, cy + 4.0, 48.0, 48.0), Hit::Next, white);
+            self.icon_btn(c, &ic::REPEAT, rect(mid + 110.0, cy + 8.0, 40.0, 40.0), Hit::Repeat, on(self.set.repeat > 0));
+            if self.set.repeat == 2 {
+                c.text("1", rect(mid + 135.0, cy + 8.0, 12.0, 12.0), Font::SmallBold, white, Align::Center);
+            }
+            let vy = cy + 76.0;
+            let vol = self.set.volume;
+            c.icon(if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 110.0, vy + 2.0, 16.0, 16.0), dim);
+            self.hits.add(rect(mid - 116.0, vy - 4.0, 28.0, 28.0), Hit::Mute);
+            self.slider(c, rect(mid - 84.0, vy, 168.0, 20.0), vol, Hit::Volume, white);
+        });
+        // over the words it passes on its way
+        draw::layer(c, full, if still { p } else { 1.0 }, |c| self.paint_big_cover(c, cr, radius, travel));
+        self.hits.add(cr, Hit::NowCover);
+        self.now_cover_rect = Some(cr);
+        // lyrics or queue, coming from the right
+        let s = self.side_p.x * extra;
+        if s > 0.003 {
+            let k = ramp(s, 0.15, 1.0);
+            let sr = rect(at.left + (1.0 - k) * 30.0, 60.0, at.side - 30.0, h - 76.0);
+            draw::layer(c, rect(at.left, 50.0, w - at.left, h - 50.0), k, |c| match self.now_tab {
+                Panel::Lyrics => self.paint_lyrics(c, sr, true),
+                Panel::Queue => self.paint_queue(c, sr, true),
+                Panel::Jam => self.paint_jam(c, sr, true),
+            });
         }
     }
 
@@ -260,9 +408,11 @@ impl App {
         c.clip(r);
         let mut y = r.y + 4.0;
         c.text(tr("Now playing"), rect(r.x + 20.0, y, r.w - 120.0, 24.0), Font::SmallBold, dim, Align::Left);
-        let clear = rect(r.right() - 110.0, y - 2.0, 96.0, 26.0);
-        c.text(tr("Clear queue"), clear, Font::Small, if self.hovered(&Hit::QueueClear) { ink } else { dim }, Align::Right);
-        self.hits.add(clear, Hit::QueueClear);
+        if !self.in_jam() {
+            let clear = rect(r.right() - 110.0, y - 2.0, 96.0, 26.0);
+            c.text(tr("Clear queue"), clear, Font::Small, if self.hovered(&Hit::QueueClear) { ink } else { dim }, Align::Right);
+            self.hits.add(clear, Hit::QueueClear);
+        }
         y += 30.0;
         let keys = self.queue.clone();
         let start = self.qpos;

@@ -2,12 +2,35 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
-## 1.2.1
+## 1.3.0 - 2026-11-29
 
-Plume Viewer fonctionne depuis un téléphone sur le même Wi-Fi quand Windows considère le réseau comme « Public ».
+Écoutez à plusieurs avec une **Jam** dans Plume Music, avec vos playlists dans votre ordre, des fonds qui suivent le son et des paroles pour bien plus de titres. **Plume Mail** rejoint la suite, Plume Web gagne un panneau pour chaque site, et Plume Suite vous montre les nouveautés, en images.
+
+Déjà sur Plume Suite 1.2 ? Plume Suite et chaque application affichent la mise à jour : un clic l'installe. Plume Mail est ensuite à un clic dans Plume Suite.
+
+### Plume Music
+- **Jam : écouter ensemble.** Lancez une Jam, envoyez le lien (sur Discord ou ailleurs), et tout le monde entend le même titre au même moment. Le Plume Music de chacun le joue sur son propre PC : aucun son ne passe d'un PC à l'autre. Un petit serveur (un Worker Cloudflare, dans `apps/music/jam-server`) garde la Jam synchronisée, seulement pendant que vous y êtes.
+- **Vos playlists, dans votre ordre** : glissez un titre ou plusieurs, dans les playlists importées aussi ; au clavier avec Alt+Haut et Alt+Bas ; Ctrl+Z annule. Réimporter la même playlist la complète : votre ordre reste et les nouveaux titres vont à la fin.
+- **Des paroles pour bien plus de titres** : plusieurs orthographes sur LRCLIB, puis YouTube Music, puis les sous-titres écrits par des personnes. Un titre sans paroles est recherché de nouveau plus tard. *Autres paroles* liste tout ce qui a été trouvé, un fichier .lrc peut être importé, et le décalage se règle plus tôt ou plus tard.
+- **Des fonds qui suivent le son** : barres, cercle, vagues, particules et aurore, aux couleurs de la pochette. Ils s'arrêtent quand rien ne joue ou que la fenêtre est cachée.
+- **« En cours » refait** : la petite pochette grandit jusqu'à la grande et revient, en douceur, et peut repartir dans l'autre sens à mi-chemin. Les paroles sont fermées au départ : un clic les montre, un clic les enlève. La pochette remplit toute la fenêtre derrière.
+
+### Plume Mail (nouveau)
+- **Plume Mail rejoint Plume Suite** : Gmail, Yahoo, iCloud, Fastmail, Proton (avec son Bridge) et d'autres, en texte sûr, sans pixel espion et sans rien qui s'exécute. L'appli dit ce que demande chaque fournisseur (un *mot de passe d'application* pour la plupart) et ouvre sa page ; les deux serveurs sont essayés avant de garder quoi que ce soit.
+- **Pas encore là** : Outlook.com, Hotmail, Live et Microsoft 365 (Microsoft n'accepte les applis que par sa propre page de connexion ; Plume Mail le dit et ne demande rien), un agenda, le Cci, et les notifications quand la fenêtre est fermée.
+
+### Plume Web
+- **Un panneau pour chaque site** : l'icône à gauche de l'adresse l'ouvre. Connexion, caméra, micro et toutes les autorisations demandées par le site, avec *Réinitialiser les autorisations*, les cookies et données du site, les paramètres du site, et à propos de cette page.
+
+### Plume Suite
+- **Les nouveautés, en images** : à l'ouverture de session, quand une nouvelle version est sortie, Plume Suite s'ouvre et la montre, avec une image par nouveauté. Elle ne s'ouvre qu'à ce moment, et une fois de plus après la mise à jour ; un interrupteur sur cet écran et dans le menu la désactive. Pour le savoir, Plume Suite vérifie la dernière version de ce dépôt à l'ouverture de session, et lit les images sur `raw.githubusercontent.com`.
+- **Plume Viewer affiche « Broken »** sur sa carte tant que certains téléphones n'arrivent pas à se connecter. Elle reste ouvrable et retirable.
+
+### Plume FEx
+- **Les plus récents d'abord** : les dossiers s'ouvrent avec vos derniers fichiers en haut, les dossiers toujours avant les fichiers. Choisissez un autre tri et il est maintenant retenu.
 
 ### Plume Viewer
-- **Les téléphones de votre Wi-Fi peuvent de nouveau se connecter** : sur un réseau que Windows considère comme « Public », le pare-feu de Windows bloquait sans rien dire la connexion du téléphone (« les deux appareils n'ont pas pu se joindre »). Plume Viewer le signale maintenant et le règle avec un seul bouton **Autoriser** (Windows vous demande de confirmer une fois). Retirer Plume Viewer retire aussi sa règle de pare-feu.
+- **Les téléphones de votre Wi-Fi peuvent se connecter quand Windows considère le réseau comme « Public »** : le pare-feu de Windows bloquait sans rien dire la connexion du téléphone (« les deux appareils n'ont pas pu se joindre »). Plume Viewer le signale maintenant et le règle avec un seul bouton **Autoriser** (Windows vous demande de confirmer une fois). Retirer Plume Viewer retire aussi sa règle de pare-feu.
 
 ## 1.2.0 - 2026-11-12
 

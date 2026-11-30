@@ -4,7 +4,7 @@
 
 use crate::app::{
     App, Id,
-    forms::{OAuth, Sheet},
+    forms::{LookUp, OAuth, Sheet},
 };
 use mail_core::engine::Work;
 use plume_ui::{Button, Cx, Event, Handler, Mods, Pt, Sender, Window, pt};
@@ -89,7 +89,9 @@ fn state(app: &App) -> Value {
             "folders": mb.folders.iter().map(|f| json!({ "name": f.name, "label": app.folder_label(f), "role": format!("{:?}", f.role), "depth": f.depth })).collect::<Vec<_>>(),
             "work": format!("{:?}", mb.work),
             "idle": mb.work == Work::Idle,
-            "error": mb.error,
+            "error": mb.error.as_ref().map(|e| crate::app::words::trouble(app.s, e, mb.account.kind())),
+            "unread": mb.unread,
+            "pins": [mb.account.imap_pin, mb.account.smtp_pin],
         })).collect::<Vec<_>>(),
         "cur": app.cur.as_ref().map(|(b, raw)| json!({ "account": b, "folder": raw })),
         "rows": app.shown.len(),
@@ -106,6 +108,8 @@ fn state(app: &App) -> Value {
             "attachments": r.message.as_ref().map(|m| m.attachments.iter().map(|a| json!({ "name": a.name, "size": a.size })).collect::<Vec<_>>()),
             "scroll": r.scroll,
             "max_scroll": r.max_scroll,
+            "cut": r.cut,
+            "lines": r.paragraphs.len(),
         })),
         "links": app.links(),
         "filter": app.filter,
@@ -118,13 +122,19 @@ fn state(app: &App) -> Value {
                 "active": f.active,
                 "error": f.error,
                 "editing": f.editing,
-                "microsoft": App::microsoft_form(f),
+                "microsoft": f.microsoft(),
+                "blocked": f.blocked(),
+                "provider": format!("{:?}", f.kind()),
+                "checking": f.checking.is_some(),
+                "anyway": f.anyway,
+                "advice": f.advice(app.s.lang).map(|a| json!([a.title, a.steps, a.button, a.field])),
+                "lookup": match &f.lookup { LookUp::No => json!("no"), LookUp::Waiting(_) => json!("waiting"), LookUp::Nothing => json!("nothing"), LookUp::Found(p) => json!([p.source, p.imap.0, p.imap.1, p.smtp.0, p.smtp.1]) },
                 "oauth": match &f.oauth { OAuth::Idle => "idle", OAuth::Waiting { .. } => "waiting", OAuth::Ready(_) => "ready" },
                 "oauth_url": match &f.oauth { OAuth::Waiting { url, .. } => Some(url.clone()), _ => None },
             }),
-            Sheet::Compose(f) => json!({ "kind": "compose", "fields": f.fields, "active": f.active, "error": f.error, "sending": f.sending, "saving": f.saving, "draft": f.draft.as_ref().map(|d| d.1), "files": f.files.iter().map(|(n, d)| json!([n, d.len()])).collect::<Vec<_>>(), "in_reply_to": f.in_reply_to }),
+            Sheet::Compose(f) => json!({ "kind": "compose", "account": f.account, "fields": f.fields, "active": f.active, "error": f.error, "sending": f.sending, "saving": f.saving, "draft": f.draft.as_ref().map(|d| d.1), "files": f.files.iter().map(|(n, d)| json!([n, d.len()])).collect::<Vec<_>>(), "in_reply_to": f.in_reply_to }),
             Sheet::Signature { account, text } => json!({ "kind": "signature", "account": account, "text": text }),
-            Sheet::Confirm { title, action, .. } => json!({ "kind": "confirm", "title": title, "action": action }),
+            Sheet::Confirm { title, text, action, .. } => json!({ "kind": "confirm", "title": title, "text": text, "action": action }),
         }),
         "suggest": app.suggest.iter().map(|c| json!([c.name, c.email])).collect::<Vec<_>>(),
         "suggest_at": app.suggest_at,
@@ -132,12 +142,19 @@ fn state(app: &App) -> Value {
         "threads": app.set.threads,
         "signature": app.boxes.iter().map(|mb| mb.account.signature.clone()).collect::<Vec<_>>(),
         "menu": app.menu.as_ref().map(|m| m.items.iter().map(|(label, _)| label.clone()).collect::<Vec<_>>()),
+        "opened": app.opened,
         "toast": app.toast.as_ref().map(|t| t.0.clone()),
         "hover": app.hover.map(|h| format!("{h:?}")),
         "dark": app.theme.dark,
         "lang": format!("{:?}", app.s.lang),
         "lay": { "w": app.lay.w, "h": app.lay.h },
     })
+}
+
+/// Change la taille de la fenêtre (en pixels), sans l'activer.
+fn resize(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
+    unsafe { SetWindowPos(hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }.is_ok()
 }
 
 fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
@@ -177,6 +194,11 @@ fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             let i = cmd.get("i").and_then(Value::as_u64).unwrap_or(0) as usize;
             app.sheet_click(Id::Field(i), cx);
         }
+        "size" => {
+            let n = |k: &str| cmd.get(k).and_then(Value::as_f64).unwrap_or(0.0) as i32;
+            return json!({ "ok": resize(app.win.hwnd, n("w"), n("h")) });
+        }
+        "update" => app.update = Some(text("text")),
         "close" => cx.after(|w| w.close()),
         _ => return json!({ "error": format!("unknown command: {name}") }),
     }

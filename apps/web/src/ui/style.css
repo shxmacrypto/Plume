@@ -109,7 +109,8 @@ body.big #omni{height:40px}
 #q::placeholder{color:var(--t3)}
 #q::selection{background:var(--acc-ring)}
 #omni:focus-within #q{text-align:left}
-#omni:focus-within .ob:not(#star){display:none}
+/* seulement pendant la saisie : un bouton atteint avec Tab ne doit pas disparaître */
+#omni:has(#q:focus) .ob:not(#star){display:none}
 #star.on{color:#ffd60a}#star.on svg{fill:#ffd60a;stroke:#ffd60a}
 #prog{position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;overflow:hidden;opacity:0;transition:opacity .3s}
 #prog.on{opacity:1}

@@ -60,6 +60,8 @@ pub struct Spec {
     pub primary: &'static [&'static str],
     /// Types claimed only when a Windows Imaging Component decoder reads them (HEIC, AVIF, camera RAW…).
     pub needs_codec: &'static [&'static str],
+    /// The app's own links (`plume-music://…`): nobody else's.
+    pub schemes: &'static [&'static str],
 }
 
 /// Plume Media: every photo WIC can read (the codec-dependent ones only when the codec is there) and every video
@@ -87,6 +89,7 @@ pub const MEDIA: Spec = Spec {
     ],
     primary: &["jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "mkv"],
     needs_codec: &["webp", "heic", "heif", "avif", "cr2", "cr3", "nef", "nrw", "arw", "dng", "orf", "rw2", "raf", "pef", "srw"],
+    schemes: &[],
 };
 
 /// Plume Music: the files its library reads (apps/music/src/library.rs, AUDIO_EXT, without mp4: videos go to
@@ -99,6 +102,7 @@ pub const MUSIC: Spec = Spec {
     types: &[ProgId { id: "PlumeMusic.Audio", name: "Audio (Plume Music)", exts: &["mp3", "m4a", "aac", "flac", "ogg", "oga", "wav", "alac", "aiff"] }],
     primary: &["mp3", "m4a", "flac", "wav"],
     needs_codec: &[],
+    schemes: &["plume-music"],
 };
 
 pub const PDF: Spec = Spec {
@@ -109,6 +113,7 @@ pub const PDF: Spec = Spec {
     types: &[ProgId { id: "PlumePDF.Document", name: "PDF document (Plume PDF)", exts: &["pdf"] }],
     primary: &["pdf"],
     needs_codec: &[],
+    schemes: &[],
 };
 
 /// Plume Notepad: the same keys as its own registry plan (apps/notepad/src/registry.rs, `assoc_plan`).
@@ -120,6 +125,7 @@ pub const NOTEPAD: Spec = Spec {
     types: &[ProgId { id: "PlumeNotepad.txt", name: "Text document", exts: &["txt", "log", "ini", "md", "csv", "json", "xml", "cfg", "conf", "nfo"] }],
     primary: &["txt"],
     needs_codec: &[],
+    schemes: &[],
 };
 
 /// Plume Cut's projects (apps/cut/src/project.rs, EXT).
@@ -131,6 +137,7 @@ pub const CUT: Spec = Spec {
     types: &[ProgId { id: "PlumeCut.Project", name: "Plume Cut project", exts: &["plumecut"] }],
     primary: &["plumecut"],
     needs_codec: &[],
+    schemes: &[],
 };
 
 /// Plume Create's projects.
@@ -142,6 +149,7 @@ pub const CREATE: Spec = Spec {
     types: &[ProgId { id: "PlumeCreate.Project", name: "Plume Create project", exts: &["plumecreate"] }],
     primary: &["plumecreate"],
     needs_codec: &[],
+    schemes: &[],
 };
 
 impl Spec {
@@ -237,6 +245,20 @@ pub fn register_plan(spec: &Spec, exe: &str, keep: &dyn Fn(&str) -> bool) -> Vec
         }
     }
     ops.push(set(REGISTERED, spec.app, &caps));
+    ops.extend(links_plan(spec, exe));
+    ops
+}
+
+/// The app's own links: `plume-music://jam/…` opens the app with that address as its argument.
+pub fn links_plan(spec: &Spec, exe: &str) -> Vec<Op> {
+    let mut ops = Vec::new();
+    for s in spec.schemes {
+        let p = format!(r"{CLASSES}\{s}");
+        ops.push(set(&p, "", &format!("URL:{}", spec.app)));
+        ops.push(set(&p, "URL Protocol", ""));
+        ops.push(set(&format!(r"{p}\DefaultIcon"), "", &format!("\"{exe}\",0")));
+        ops.push(set(&format!(r"{p}\shell\open\command"), "", &format!("\"{exe}\" \"%1\"")));
+    }
     ops
 }
 
@@ -250,6 +272,9 @@ pub fn unregister_plan(spec: &Spec) -> Vec<Op> {
     ops.push(Op::DropIfEmpty { key: r"Software\Plume".into() });
     for t in spec.types {
         ops.push(Op::DropTree { key: format!(r"{CLASSES}\{}", t.id) });
+    }
+    for s in spec.schemes {
+        ops.push(Op::DropTree { key: format!(r"{CLASSES}\{s}") });
     }
     for (ext, id) in spec.pairs() {
         let owp = format!(r"{CLASSES}\.{ext}\OpenWithProgids");
@@ -431,8 +456,15 @@ pub fn unregister(spec: &Spec, root: &Root) -> Result<(), String> {
     r
 }
 
-/// `--register-defaults` / `--unregister-defaults` as the first argument: does it and returns the exit code. Any
-/// other command line: None (the app starts as usual).
+/// Registers the app's own links only (no file type): for the installer, so that an invite opens the app at once.
+pub fn register_links(spec: &Spec, root: &Root, exe: &Path) -> Result<(), String> {
+    let r = apply(root, &links_plan(spec, &exe.display().to_string()));
+    notify(root);
+    r
+}
+
+/// `--register-defaults` / `--register-links` / `--unregister-defaults` as the first argument: does it and returns the
+/// exit code. Any other command line: None (the app starts as usual).
 pub fn switch(spec: &Spec, args: &[String]) -> Option<i32> {
     let root = Root::from_env();
     match args.first().map(|a| a.to_ascii_lowercase()).as_deref() {
@@ -440,6 +472,7 @@ pub fn switch(spec: &Spec, args: &[String]) -> Option<i32> {
             let exe = std::env::current_exe().unwrap_or_default();
             Some(if register(spec, &root, &exe).is_ok() { 0 } else { 1 })
         }
+        Some("--register-links") => Some(if register_links(spec, &root, &std::env::current_exe().unwrap_or_default()).is_ok() { 0 } else { 1 }),
         Some("--unregister-defaults") => Some(if unregister(spec, &root).is_ok() { 0 } else { 1 }),
         _ => None,
     }
@@ -575,6 +608,25 @@ mod tests {
             // and again: nothing to remove is fine
             apply(root, &unregister_plan(spec)).unwrap();
         }
+    }
+
+    #[test]
+    fn links_of_the_app() {
+        let t = TestRoot::new("links");
+        let root = &t.0;
+        apply(root, &[set(r"Software\Classes\other", "URL Protocol", "")]).unwrap();
+        let exe = r"C:\Plume\plume-music.exe";
+        register_links(&MUSIC, root, Path::new(exe)).unwrap();
+        let key = r"Software\Classes\plume-music";
+        assert_eq!(get(root, key, "").as_deref(), Some("URL:Plume Music"));
+        assert_eq!(get(root, key, "URL Protocol").as_deref(), Some(""));
+        assert_eq!(get(root, &format!(r"{key}\shell\open\command"), "").as_deref(), Some("\"C:\\Plume\\plume-music.exe\" \"%1\""));
+        // links only: no file type was touched
+        assert!(!exists(root, r"Software\Classes\.mp3") && !is_registered(&MUSIC, root));
+        apply(root, &unregister_plan(&MUSIC)).unwrap();
+        assert!(!exists(root, key) && exists(root, r"Software\Classes\other"));
+        assert!(links_plan(&PDF, exe).is_empty());
+        assert!(register_plan(&MUSIC, exe, &|_| true).iter().any(|o| matches!(o, Op::Set { key: k, .. } if k == key)));
     }
 
     #[test]

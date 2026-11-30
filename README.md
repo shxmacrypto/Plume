@@ -46,7 +46,7 @@
 | **[Plume Cut](apps/cut)** | A video editor with a timeline (video, text, overlay, sound and music tracks), cuts, text, transitions, colour and speed, exported in 9:16, 16:9 or 1:1 with the graphics card. |
 | **[Plume Create](apps/create)** | Photo editing and graphic design in one app: layers, crop, adjustments and looks, background remover, text effects, templates for stories and posts. |
 | **[Plume Boost](apps/boost)** | Measured Windows performance tweaks and graphics card tuning (NVIDIA, AMD, Intel Arc) with a keep-or-revert countdown, a stability test and a crash guard; every change undoable and backed up with Plume Backup. |
-| **[Plume Mail](apps/mail)** *(coming soon)* | A mail app for IMAP accounts, Outlook.com and Microsoft 365, that never loads a remote image. It is built and tested, and joins the installer once its *Sign in with Microsoft* is registered. |
+| **[Plume Mail](apps/mail)** | Gmail, Yahoo, iCloud, Fastmail and other mail as safe text: no remote image, no script. (Outlook.com and Microsoft 365: not yet.) |
 
 Each app is a single program drawn by Windows itself (FEx and Mail use Direct2D, no web view). When a new version
 is out, every app shows it in its title bar and Plume Suite updates them all in one click.
@@ -95,12 +95,10 @@ And much more, each feature optional and free when switched off:
 - **[Plume Viewer](apps/viewer)**: the PC's ID, a one-time code and a QR code; the phone sees only what changes on the screen,
   taps, long-presses, drags, zooms and types (accents included). A permanent password for your own devices, five wrong
   tries lock the PC, and the screen goes straight from device to device, encrypted.
-- **[Plume Music](apps/music)**: search YouTube Music, paste a Spotify, Apple Music or SoundCloud link to import a playlist,
-  synced lyrics, Apple Music's animated covers, a moving background (cover colors, blur or your GIF), gapless and
-  crossfade, a 10-band equalizer, autoplay of similar songs, downloads in M4A or MP3, media keys. 4 MB, native.
-- **[Plume Mail](apps/mail)** (coming soon, not in the 1.0.0 installer): several accounts, *Sign in with Microsoft*, new mail pushed by the server,
-  conversations, drafts kept on the server, signatures, address suggestions, search in the text of messages,
-  HTML shown as text with nothing loaded or run, the mailbox kept offline.
+- **[Plume Music](apps/music)**: listen together in a Jam, search YouTube Music, paste a Spotify, Apple Music or SoundCloud link to import a playlist,
+  playlists in your own order, synced lyrics, visualizers, Apple Music's animated covers, a moving background (cover colors, blur or your GIF), gapless and
+  crossfade, a 10-band equalizer, autoplay of similar songs, downloads in M4A or MP3, media keys. 5 MB, native.
+- **[Plume Mail](apps/mail)**: several accounts, new mail pushed by the server, HTML shown as text with nothing loaded or run, the mailbox kept offline. It explains the app password Gmail, Yahoo, iCloud and Fastmail ask for; Outlook.com and Microsoft 365 are not supported yet.
 
 Their READMEs list what they do, their keys and what they don't do yet.
 
@@ -120,7 +118,7 @@ Requires Windows 10 or 11 (64-bit). Plume Web also needs the **WebView2 Runtime*
 
 ## Privacy
 
-No Plume app has an account or telemetry. Everything stays in `%LOCALAPPDATA%\Plume`. Plume FEx goes online only for the SFTP servers you connect to; Plume Mail (coming soon) only talks to your mail servers (and to Microsoft's sign-in page for a Microsoft account). Plume Viewer keeps a small link to its relay (a Cloudflare Worker, [apps/viewer/relay](apps/viewer/relay)) so phones can find the PC by its ID: the relay sees the ID and the devices' addresses, never the screen, the code or the password (the screen goes directly between the two devices, encrypted); STUN (`stun.cloudflare.com`) tells the PC its public address when a session starts. Plume Music talks to YouTube Music (search, radio, and the sound through yt-dlp), to LRCLIB for lyrics, to the pages of the playlists you import, and to Apple's iTunes search for animated covers when they are on (details in [apps/music](apps/music)). Plume Drop only listens on your local network, for the phones you allow. Plume Calendar downloads only the calendars you subscribe to, and Plume Convert and Plume Cut only FFmpeg, the first time they need it. Plume Launcher opens your browser only when you pick its web search line. Plume Passwords, Media, Task, Clean, Backup, Clipboard, PDF, Notepad, Create and Boost make no network connection at all (apart from the update check). Plume Suite and each app check this repository's latest release at start (the same request as below). Plume Web only goes online when you ask it to, plus:
+No Plume app has an account or telemetry. Everything stays in `%LOCALAPPDATA%\Plume`. Plume FEx goes online only for the SFTP servers you connect to; Plume Mail only talks to your mail servers (and, when you add an account, asks its domain for their addresses). Plume Viewer keeps a small link to its relay (a Cloudflare Worker, [apps/viewer/relay](apps/viewer/relay)) so phones can find the PC by its ID: the relay sees the ID and the devices' addresses, never the screen, the code or the password (the screen goes directly between the two devices, encrypted); STUN (`stun.cloudflare.com`) tells the PC its public address when a session starts. Plume Music talks to YouTube Music (search, radio, and the sound through yt-dlp), to LRCLIB and YouTube for lyrics, to the Jam server (a Cloudflare Worker, [apps/music/jam-server](apps/music/jam-server)) only while you are in a Jam: it sees the names people chose, the songs and the listening position, never any sound, to the pages of the playlists you import, and to Apple's iTunes search for animated covers when they are on (details in [apps/music](apps/music)). Plume Drop only listens on your local network, for the phones you allow. Plume Calendar downloads only the calendars you subscribe to, and Plume Convert and Plume Cut only FFmpeg, the first time they need it. Plume Launcher opens your browser only when you pick its web search line. Plume Passwords, Media, Task, Clean, Backup, Clipboard, PDF, Notepad, Create and Boost make no network connection at all (apart from the update check). Plume Suite and each app check this repository's latest release at start (the same request as below); Plume Suite also does it when you sign in to Windows, to show what is new with its pictures (from `raw.githubusercontent.com`), unless you switch that off. Plume Web only goes online when you ask it to, plus:
 
 | Request | When | Can be turned off |
 |---|---|---|
@@ -150,7 +148,7 @@ Plume builds with the **GNU** Rust toolchain, so Visual Studio is not needed.
    ```powershell
    .\build.ps1
    ```
-   The result is the installer `dist\PlumeSetup.exe` plus `dist\PlumeSetup.exe.sha256`. It holds Plume Suite, Plume Web and Plume FEx; set `PLUME_WITH_MAIL=1` to add Plume Mail (Plume Suite then offers it too).
+   The result is the installer `dist\PlumeSetup.exe` plus `dist\PlumeSetup.exe.sha256`. It holds Plume Suite and every app; set `PLUME_WITH_MAIL=0` to leave Plume Mail out.
 
 Run the tests with `cargo test --workspace` (Rust) and `node --test apps/web/tests/ui07.test.js` (Plume Web's interface functions: calculator, fuzzy search, QR codes). Tests that need the network are marked `#[ignore]`. FEx, Mail and the installer also have end-to-end scenarios that drive the real windows (`apps/*/tests`).
 
@@ -197,7 +195,7 @@ apps/music/        Plume Music, the music player (see its README)
 apps/drop/ apps/launcher/ apps/passwords/ apps/media/ apps/task/ apps/clean/ apps/backup/ apps/clipboard/
 apps/pdf/ apps/calendar/ apps/convert/ apps/notepad/ apps/cut/ apps/create/ apps/boost/
                    the tools, one native program each (each README lists what it does and how it is tested)
-apps/mail/         Plume Mail, the mail app (see its README; not in the installer yet)
+apps/mail/         Plume Mail, the mail app (see its README)
 crates/plume-ui/   the native interface kit of every app but the browser (Win32, Direct2D, DirectWrite)
 crates/fex-core/   FEx without interface: listing, index, change journal, query language
 crates/mail-core/  Mail without interface: IMAP, SMTP, messages, OAuth, the kept mailbox

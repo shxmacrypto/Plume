@@ -2,12 +2,35 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
-## 1.2.1
+## 1.3.0 - 2026-11-29
 
-Plume Viewer works from a phone on the same Wi-Fi when Windows calls the network "Public".
+Listen together with a **Jam** in Plume Music, with your playlists in your own order, backgrounds that follow the sound and lyrics for many more songs. **Plume Mail** joins the suite, Plume Web gets a panel for each site, and Plume Suite shows you what is new, in pictures.
+
+Already on Plume Suite 1.2? Plume Suite and each app show the update: one click installs it. Plume Mail is then one click away in Plume Suite.
+
+### Plume Music
+- **Jam: listen together.** Start a Jam, send the link (on Discord or anywhere), and everyone hears the same song at the same moment. Each person's Plume Music plays it on their own PC: no sound goes from one PC to another. A small server (a Cloudflare Worker, in `apps/music/jam-server`) keeps the Jam in step, only while you are in one.
+- **Your playlists, in your order**: drag one song or several, imported playlists too; from the keyboard with Alt+Up and Alt+Down; Ctrl+Z undoes it. Importing the same playlist again completes it: your order stays and the new songs go to the end.
+- **Lyrics for many more songs**: several spellings on LRCLIB, then YouTube Music, then captions written by people. A song without lyrics is looked up again later. *Other lyrics* lists everything found, a .lrc file can be imported, and the timing moves earlier or later.
+- **Backgrounds that follow the sound**: bars, circle, waves, particles and aurora, in the colours of the cover. They stop when nothing plays or the window is hidden.
+- **Now playing, remade**: the small cover grows into the big one and goes back, smoothly, and can be turned around midway. Lyrics are off at first: one click shows them, one click hides them. The cover fills the whole window behind.
+
+### Plume Mail (new)
+- **Plume Mail joins Plume Suite**: Gmail, Yahoo, iCloud, Fastmail, Proton (with its Bridge) and other mail, as safe text, with no tracking pixel and nothing that runs. The app says what each provider asks for (an *app password* for most of them) and opens its page; both servers are tried before anything is kept.
+- **Not there yet**: Outlook.com, Hotmail, Live and Microsoft 365 (Microsoft only lets apps in through its own sign-in page; Plume Mail says so and asks for nothing), a calendar, Bcc, and notifications when the window is closed.
+
+### Plume Web
+- **A panel for each site**: the icon left of the address opens it. Connection, camera, microphone and every permission the site asked for, with *Reset permissions*, cookies and site data, site settings, and about this page.
+
+### Plume Suite
+- **What's new, in pictures**: when you sign in and a new version is out, Plume Suite opens and shows it, with a picture for each new thing. It opens only then, and once more after the update; a switch on that screen and in the menu turns it off. To know, Plume Suite checks this repository's latest release at sign-in, and reads the pictures from `raw.githubusercontent.com`.
+- **Plume Viewer shows "Broken"** on its card while some phones still cannot connect. It stays openable and removable.
+
+### Plume FEx
+- **Newest first**: folders open with your latest files at the top, folders still before files. Choose another sort and it is now remembered.
 
 ### Plume Viewer
-- **Phones on your Wi-Fi can connect again**: on a network Windows calls "Public", Windows Firewall silently dropped the phone's connection ("the two devices could not reach each other"). Plume Viewer now says so and fixes it with one **Allow** button (Windows asks you to confirm once). Removing Plume Viewer removes its firewall rule too.
+- **Phones on your Wi-Fi can connect when Windows calls the network "Public"**: Windows Firewall silently dropped the phone's connection ("the two devices could not reach each other"). Plume Viewer now says so and fixes it with one **Allow** button (Windows asks you to confirm once). Removing Plume Viewer removes its firewall rule too.
 
 ## 1.2.0 - 2026-11-12
 

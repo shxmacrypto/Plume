@@ -34,6 +34,26 @@ pub fn service(url: &str) -> Option<Service> {
     }
 }
 
+/// The same list at the same service: links of one playlist differ by their language or their sharing code.
+pub fn same_source(a: &str, b: &str) -> bool {
+    let id = |u: &str| -> Option<String> {
+        let u = u.trim();
+        let s = service(u)?;
+        if s == Service::YouTube {
+            let q = u.split_once('?')?.1;
+            return q.split(['&', '#']).find_map(|p| p.strip_prefix("list=")).map(|l| format!("yt:{l}"));
+        }
+        let path = u.split("://").nth(1)?.split(['?', '#']).next()?.trim_end_matches('/');
+        let parts: Vec<&str> = path.split('/').skip(1).filter(|p| !p.is_empty() && !p.starts_with("intl-") && p.len() != 2).collect();
+        Some(format!("{s:?}:{}", parts.join("/")))
+    };
+    // songs copied one by one are compared as they were pasted
+    if spotify_track_ids(a).len() > 1 || spotify_track_ids(b).len() > 1 {
+        return a.trim() == b.trim();
+    }
+    matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
+}
+
 /// The Spotify songs in a text: the links Spotify copies with Ctrl+A, Ctrl+C in a playlist (every song, not only the
 /// first 100 that a shared playlist link shows), or spotify:track: URIs. In order, without repeats.
 pub fn spotify_track_ids(text: &str) -> Vec<String> {
@@ -308,6 +328,20 @@ fn html_unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_of_one_list() {
+        let s = |a: &str, b: &str| same_source(a, b);
+        assert!(s("https://open.spotify.com/playlist/abc?si=1", "https://open.spotify.com/intl-fr/playlist/abc?si=2"));
+        assert!(!s("https://open.spotify.com/playlist/abc", "https://open.spotify.com/playlist/abd"));
+        assert!(!s("https://open.spotify.com/playlist/abc", "https://open.spotify.com/album/abc"));
+        assert!(s("https://music.apple.com/fr/playlist/x/pl.u-1", "https://music.apple.com/us/playlist/x/pl.u-1"));
+        assert!(s("https://www.youtube.com/playlist?list=PL1", "https://music.youtube.com/playlist?list=PL1&si=9"));
+        assert!(!s("https://www.youtube.com/playlist?list=PL1", "https://www.youtube.com/playlist?list=PL2"));
+        assert!(s("https://soundcloud.com/me/sets/one?utm=1", "https://soundcloud.com/me/sets/one"));
+        assert!(s("https://www.deezer.com/fr/playlist/12", "https://www.deezer.com/playlist/12"));
+        assert!(!s("not a link", "not a link"));
+    }
 
     #[test]
     fn services() {

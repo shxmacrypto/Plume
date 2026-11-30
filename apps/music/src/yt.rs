@@ -96,10 +96,27 @@ fn cmd() -> Command {
 
 // ───────────────────────── search ─────────────────────────
 
-fn innertube(endpoint: &str, body: Value) -> Result<Value, String> {
+fn api() -> String {
+    #[cfg(any(test, feature = "test-hook"))]
+    if let Ok(b) = std::env::var("PLUME_MUSIC_YTM") {
+        return b;
+    }
+    "https://music.youtube.com".into()
+}
+
+pub fn innertube(endpoint: &str, body: Value) -> Result<Value, String> {
+    innertube_as(json!({ "clientName": "WEB_REMIX", "clientVersion": CLIENT_VERSION, "hl": "en", "gl": "US" }), endpoint, body)
+}
+
+/// The same answers as a phone gets them (timed lyrics are only there).
+pub fn innertube_mobile(endpoint: &str, body: Value) -> Result<Value, String> {
+    innertube_as(json!({ "clientName": "ANDROID_MUSIC", "clientVersion": "7.21.50", "hl": "en", "gl": "US" }), endpoint, body)
+}
+
+fn innertube_as(client: Value, endpoint: &str, body: Value) -> Result<Value, String> {
     let mut b = body;
-    b["context"] = json!({ "client": { "clientName": "WEB_REMIX", "clientVersion": CLIENT_VERSION, "hl": "en", "gl": "US" } });
-    let url = format!("https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false");
+    b["context"] = json!({ "client": client });
+    let url = format!("{}/youtubei/v1/{endpoint}?prettyPrint=false", api());
     let (status, data) = net::request(
         "POST",
         &url,
@@ -403,6 +420,43 @@ pub fn radio(id: &str) -> Result<Vec<Track>, String> {
         });
     }
     Ok(out)
+}
+
+// ───────────────────────── captions ─────────────────────────
+
+/// What yt-dlp knows of a video, without fetching it (its language, its captions).
+pub fn video_info(id: &str) -> Result<Value, String> {
+    if !have_ytdlp() {
+        return Err("yt-dlp missing".into());
+    }
+    let out = cmd()
+        .args(["-J", "--skip-download", "--", &format!("https://www.youtube.com/watch?v={id}")])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("yt-dlp failed".into());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+/// The captions people wrote in one language (WebVTT).
+pub fn caption(id: &str, code: &str) -> Option<String> {
+    let dir = data_dir().join("captions");
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = format!("cc-{}", crate::library::safe_name(id));
+    let _ = cmd()
+        .args(["--skip-download", "--write-subs", "--no-write-auto-subs", "--sub-langs", code, "--sub-format", "vtt", "-o"])
+        .arg(dir.join(format!("{name}.%(ext)s")))
+        .args(["--", &format!("https://www.youtube.com/watch?v={id}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let file = dir.join(format!("{name}.{code}.vtt"));
+    let text = std::fs::read_to_string(&file).ok();
+    let _ = std::fs::remove_file(file);
+    text
 }
 
 // ───────────────────────── sound ─────────────────────────

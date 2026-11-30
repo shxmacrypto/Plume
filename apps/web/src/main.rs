@@ -18,6 +18,7 @@ mod priv07;
 mod pwgen;
 mod settings;
 mod setup;
+mod site07;
 mod sqlite;
 mod tabs07;
 mod tools07;
@@ -83,6 +84,7 @@ const UI_HTML: &str = concat!(
     include_str!("ui/feat_tabs.js"),
     include_str!("ui/feat_nav.js"),
     include_str!("ui/feat_priv.js"),
+    include_str!("ui/feat_site.js"),
     include_str!("ui/feat_look.js"),
     include_str!("ui/feat_tools.js"),
     include_str!("ui/devtools.js"),
@@ -259,6 +261,10 @@ struct Tab {
     pip: bool,
     /// onglet ouvert par un lien d'un autre onglet (fermé s'il ne sert qu'à un téléchargement)
     opener: u32,
+    /// autorisations demandées par le site affiché : (origine, autorisation) (panneau du site)
+    asked: Vec<(String, i32)>,
+    /// origine dont le certificat a été refusé par le moteur
+    bad_cert: Option<String>,
 }
 
 impl Tab {
@@ -291,6 +297,8 @@ impl Tab {
             auto_muted: false,
             pip: false,
             opener: 0,
+            asked: vec![],
+            bad_cert: None,
         }
     }
 }
@@ -1861,7 +1869,7 @@ impl App {
                 json!({"id": t.id, "t": t.title, "u": t.url, "f": t.fav, "l": t.loading, "p": t.private, "g": t.group, "pin": t.pinned,
                        "s": t.view.is_none() && !t.url.is_empty() && !internal(&t.url), "ram": t.ram,
                        "ns": self.cfg["sleepWl"] == true && strs(&self.cfg["sleepList"]).contains(&import::host_of(&t.url)),
-                       "nt": self.has_note(&t.url), "c": t.cont, "au": t.audio, "mu": t.muted, "pip": t.pip})
+                       "nt": self.has_note(&t.url), "c": t.cont, "au": t.audio, "mu": t.muted, "pip": t.pip, "bc": t.bad_cert.is_some()})
             })
             .collect();
         let t = &self.tabs[self.active];
@@ -2871,6 +2879,7 @@ impl App {
                         if !u.is_empty() && u != "about:blank" {
                             self.tabs[i].opener = 0;
                         }
+                        self.si_moved(i, &u);
                         if host_of(&u) != host_of(&self.tabs[i].url) {
                             self.tabs[i].fav.clear();
                             // « Enregistrer le mot de passe ? » survit une minute aux redirections qui suivent une
@@ -2907,6 +2916,10 @@ impl App {
                         self.tabs[i].blocked = 0;
                         self.tabs[i].bl.clear();
                         self.tabs[i].speaking = false;
+                        // page rechargée : elle suit les choix faits dans le panneau du site
+                        if self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "site") {
+                            self.tabs[i].info = None;
+                        }
                     } else {
                         self.record_history(i);
                     }
@@ -3552,6 +3565,11 @@ impl App {
                         }
                     }
                     "store" => self.install_ext(&str_of(&info["id"])),
+                    "reload" => {
+                        if let Some(w) = &self.tabs[i].view {
+                            let _ = w.reload();
+                        }
+                    }
                     // mot de passe solide proposé sur un formulaire d'inscription (#22)
                     "gen" => self.eval_tab(i, &format!("window.__plume&&__plume.fillNew&&__plume.fillNew({})", info["pw"])),
                     "ext-enable" => {
@@ -4051,6 +4069,7 @@ unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<(
     unsafe {
         let core = v.webview();
         hook_accel(&v.controller(), proxy, Who::Tab(id))?;
+        let _ = site07::hook_site(&core, id, proxy);
         let pf = proxy.clone();
         let mut tok0 = 0i64;
         v.controller().add_GotFocus(

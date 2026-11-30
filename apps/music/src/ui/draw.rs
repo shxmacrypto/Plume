@@ -6,12 +6,10 @@ use std::{cell::RefCell, collections::HashMap};
 use windows::{
     Win32::Graphics::{
         Direct2D::{
-            CLSID_D2D1GaussianBlur,
-            Common::{D2D_RECT_F, D2D1_BORDER_MODE_HARD, D2D1_COLOR_F, D2D1_COMPOSITE_MODE_SOURCE_OVER, D2D1_GRADIENT_STOP},
-            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
-            D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_LAYER_OPTIONS_NONE,
-            D2D1_LAYER_PARAMETERS, D2D1_PROPERTY_TYPE_ENUM, D2D1_PROPERTY_TYPE_FLOAT, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, ID2D1Bitmap,
-            ID2D1DeviceContext, ID2D1RenderTarget,
+            Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP},
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS, D2D1_ELLIPSE,
+            D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+            D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, ID2D1Bitmap,
         },
         DirectWrite::{
             DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
@@ -25,7 +23,7 @@ use windows::{
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
-fn col(c: Color) -> D2D1_COLOR_F {
+pub fn col(c: Color) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }
 }
 fn rf(q: Rect) -> D2D_RECT_F {
@@ -62,6 +60,64 @@ pub fn rounded(c: &mut Canvas, q: Rect, radius: f32, body: impl FnOnce(&mut Canv
         // the layer parameters hold a reference: give it back
         let mut p = params;
         std::mem::ManuallyDrop::drop(&mut p.geometricMask);
+    }
+}
+
+/// Draws whatever `body` draws as one picture, more or less transparent (nothing at 0, straight at 1).
+pub fn layer(c: &mut Canvas, q: Rect, opacity: f32, body: impl FnOnce(&mut Canvas)) {
+    if opacity <= 0.004 {
+        return;
+    }
+    if opacity >= 0.996 {
+        body(c);
+        return;
+    }
+    let rt = c.target();
+    unsafe {
+        let params = D2D1_LAYER_PARAMETERS {
+            contentBounds: rf(q),
+            geometricMask: std::mem::ManuallyDrop::new(None),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 },
+            opacity,
+            opacityBrush: std::mem::ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+        };
+        rt.PushLayer(&params, None);
+        body(c);
+        rt.PopLayer();
+    }
+}
+
+/// What is drawn so far, as a picture of the surface (copied by the graphics card).
+pub fn snapshot(c: &mut Canvas) -> Option<ID2D1Bitmap> {
+    let rt = c.target();
+    unsafe {
+        let (mut dx, mut dy) = (96.0f32, 96.0f32);
+        rt.GetDpi(&mut dx, &mut dy);
+        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: rt.GetPixelFormat(), dpiX: dx, dpiY: dy };
+        let bmp = rt.CreateBitmap(rt.GetPixelSize(), None, 0, &props).ok()?;
+        bmp.CopyFromRenderTarget(None, &rt, None).ok()?;
+        Some(bmp)
+    }
+}
+
+/// A picture of this surface, straight.
+pub fn bitmap(c: &mut Canvas, bmp: &ID2D1Bitmap, q: Rect) {
+    let rt = c.target();
+    unsafe { rt.DrawBitmap(bmp, Some(&rf(q)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None) };
+}
+
+/// A gradient from left to right.
+pub fn gradient_h(c: &mut Canvas, q: Rect, left: Color, right: Color) {
+    let rt = c.target();
+    unsafe {
+        let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: col(left) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(right) }];
+        let Ok(coll) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: q.x, Y: 0.0 }, endPoint: Vector2 { X: q.x + q.w, Y: 0.0 } };
+        if let Ok(b) = rt.CreateLinearGradientBrush(&props, None, &coll) {
+            rt.FillRectangle(&rf(q), &b);
+        }
     }
 }
 
@@ -194,35 +250,6 @@ pub fn fade_v(c: &mut Canvas, q: Rect, top: Color, bottom: Color) {
     c.gradient_v(q, top, bottom);
 }
 
-/// A cover blurred to fill `q` (Apple Music's background). `bmp`: the cover as a Direct2D bitmap of this target.
-pub fn blurred(rt: &ID2D1RenderTarget, bmp: &ID2D1Bitmap, q: Rect, sigma: f32) -> bool {
-    unsafe {
-        let Ok(dc) = rt.cast::<ID2D1DeviceContext>() else { return false };
-        let Ok(fx) = dc.CreateEffect(&CLSID_D2D1GaussianBlur) else { return false };
-        fx.SetInput(0, bmp, true);
-        let _ = fx.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &sigma.to_le_bytes());
-        let _ = fx.SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &(D2D1_BORDER_MODE_HARD.0 as u32).to_le_bytes());
-        let size = bmp.GetSize();
-        // the bitmap scaled to cover the area (the effect works in pixels: the screen's scale is added back)
-        let k = (q.w / size.width.max(1.0)).max(q.h / size.height.max(1.0)) * 1.08;
-        let ox = q.x + (q.w - size.width * k) / 2.0;
-        let oy = q.y + (q.h - size.height * k) / 2.0;
-        let (mut dx, mut dy) = (96.0f32, 96.0f32);
-        dc.GetDpi(&mut dx, &mut dy);
-        let kd = k * dx / 96.0;
-        let mut old = Matrix3x2::default();
-        dc.GetTransform(&mut old);
-        dc.SetTransform(&Matrix3x2 { M11: kd, M12: 0.0, M21: 0.0, M22: kd, M31: ox, M32: oy });
-        let Ok(img) = fx.GetOutput() else {
-            dc.SetTransform(&old);
-            return false;
-        };
-        dc.DrawImage(&img, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
-        dc.SetTransform(&old);
-        true
-    }
-}
-
 /// Plume Music's icons (16 × 16, like Plume's).
 pub mod ic {
     use super::*;
@@ -255,9 +282,9 @@ pub mod ic {
         ALBUM = [C(8.0, 8.0, 5.8), C(8.0, 8.0, 1.6)];
         MIC = [R(5.8, 2.0, 4.4, 7.5, 2.2), P("M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14")];
         TIMER = [C(8.0, 9.0, 5.0), P("M8 6.5V9l1.8 1.3M6.5 2h3")];
+        BARS = [P("M3 13V9.5M6.3 13V4.5M9.7 13V7M13 13v-2.5")];
+        INFO = [C(8.0, 8.0, 6.0), P("M8 7.4v3.6M8 5v.1")];
+        JAM = [C(5.8, 5.4, 2.3), P("M1.8 13.2c0-2.5 1.8-4.2 4-4.2s4 1.7 4 4.2M10.4 3.3a2.1 2.1 0 0 1 0 4.1M11.6 9.3c1.6.4 2.6 1.9 2.6 3.9")];
         LINK = [P("M6.8 9.2a2.5 2.5 0 0 0 3.6 0l2.2-2.2a2.5 2.5 0 0 0-3.6-3.6l-.8.8M9.2 6.8a2.5 2.5 0 0 0-3.6 0L3.4 9a2.5 2.5 0 0 0 3.6 3.6l.8-.8")];
     }
 }
-
-#[allow(dead_code)]
-const _UNUSED: Option<&D2D_RECT_F> = None;

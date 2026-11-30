@@ -122,3 +122,59 @@ test('#36 QR : chaque texte se relit à l\'identique', () => {
   assert.equal(qrEncode('x'.repeat(3000)), null);
   assert.ok(qrSvg(qrEncode('a'), 200).startsWith('<svg'));
 });
+
+/* ---------- 1.3 panneau du site ---------- */
+const site = require('../src/ui/pure07.js');
+
+test('1.3 panneau du site : origine et nom', () => {
+  assert.equal(site.siteOrigin('https://Example.com/a?b'), 'https://example.com');
+  assert.equal(site.siteOrigin('http://user:pw@localhost:3000/x'), 'http://localhost:3000');
+  for (const u of ['', undefined, 'about:blank', 'file:///C:/a.html', 'plume://settings', 'chrome-extension://abc/p.html', 'https://reading.plume/a/', 'nope']) assert.equal(site.siteOrigin(u), '', String(u));
+  assert.equal(site.siteName('https://www.example.com:8443/x'), 'www.example.com:8443');
+  assert.equal(site.siteName('file:///C:/My%20page.html'), 'My page.html');
+  assert.equal(site.siteName('file:///C:/100%.html'), '100%.html');
+});
+
+test('1.3 panneau du site : nature de la page', () => {
+  const k = site.siteKind;
+  assert.equal(k(''), ''); assert.equal(k(undefined), ''); assert.equal(k('plume://settings'), ''); assert.equal(k('about:blank'), '');
+  assert.equal(k('https://a.fr/'), 'secure');
+  assert.equal(k('http://a.fr/'), 'http');
+  assert.equal(k('http://192.168.1.4/'), 'http'); // le réseau local n'est pas chiffré
+  for (const u of ['http://localhost:3000/', 'http://x.localhost/', 'http://127.0.0.1/', 'http://127.8.9.1/', 'http://[::1]/']) assert.equal(k(u), 'local', u);
+  assert.equal(k('http://localhost.evil.com/'), 'http'); assert.equal(k('http://127.0.0.1.evil.com/'), 'http');
+  assert.equal(k('file:///C:/a.html'), 'file'); assert.equal(k('chrome-extension://abc/p.html'), 'ext'); assert.equal(k('edge://version'), 'internal'); assert.equal(k('data:text/html,x'), 'internal');
+  assert.equal(k('https://reading.plume/a/'), 'saved'); assert.equal(k('https://reading.plume.evil.com/'), 'secure');
+  // certificat
+  assert.equal(k('https://a.fr/', null, true), 'cert');
+  assert.equal(k('https://a.fr/', { error: 'net::ERR_CERT_DATE_INVALID', issues: ['is-error-page'] }), 'cert');
+  assert.equal(k('https://a.fr/', { state: 'secure', issues: [] }, true), 'secure'); // réparé depuis
+  assert.equal(k('https://a.fr/', { state: 'insecure-broken', issues: [] }), 'cert');
+  assert.equal(k('https://localhost:8443/', { error: 'net::ERR_CERT_AUTHORITY_INVALID' }), 'local');
+  assert.equal(k('https://a.fr/', { state: 'neutral', issues: ['displayed-mixed-content'] }), 'mixed');
+  assert.equal(k('https://a.fr/', { state: 'neutral', issues: ['contained-mixed-form'] }), 'mixed');
+  assert.equal(k('https://a.fr/', { state: 'neutral', issues: ['is-error-page'] }), 'noload');
+  assert.equal(k('http://a.fr/', { state: 'neutral', issues: ['scheme-is-not-cryptographic'] }), 'http');
+});
+
+test('1.3 panneau du site : lignes', () => {
+  const r = site.siteRows({ geo: 'deny' }, ['notif', 'cam'], true);
+  assert.deepEqual(r.map((x) => x.k + ':' + x.st), ['cam:ask', 'mic:ask', 'geo:deny', 'notif:ask']);
+  assert.ok(r.every((x) => !x.off));
+  const h = site.siteRows({ mic: 'deny' }, ['multidl'], false);
+  assert.deepEqual(h.map((x) => [x.k, x.st, x.off]), [['cam', 'ask', true], ['mic', 'deny', false], ['multidl', 'ask', false]]); // un choix existant reste modifiable
+  assert.equal(site.SITE_KINDS.length, 12);
+  assert.equal(site.siteAsks('cam'), true); assert.equal(site.siteAsks('autoplay'), false);
+});
+
+test('1.3 panneau du site : place, Tab, tailles, listes', () => {
+  assert.deepEqual(site.siteAnchor(335, 78, 0, 86, 1280), { left: 327, top: 6, width: 340 });
+  assert.deepEqual(site.siteAnchor(335, 78, 0, 86, 480), { left: 132, top: 6, width: 340 }); // fenêtre étroite
+  assert.deepEqual(site.siteAnchor(300, 70, 250, 78, 230), { left: 8, top: 6, width: 214 }); // onglets verticaux, étroite
+  assert.equal(site.siteAnchor(335, 120, 0, 86, 1280).top, 40);
+  assert.equal(site.siteTab(0, 5, false), 1); assert.equal(site.siteTab(4, 5, false), 0); assert.equal(site.siteTab(0, 5, true), 4); assert.equal(site.siteTab(-1, 5, false), 0); assert.equal(site.siteTab(-1, 5, true), 4);
+  assert.equal(site.siteBytes(0, 'en'), '0 B'); assert.equal(site.siteBytes(25853, 'en'), '25.2 KB'); assert.equal(site.siteBytes(1680336, 'fr').replace(/\s/g, ' '), '1,6 Mo'); assert.equal(site.siteBytes(200 * 1024, 'en'), '200 KB');
+  assert.deepEqual(site.siteShared([['a', '.example.com'], ['b', 'x.example.com'], ['c', '.x.example.com'], ['d', '.example.com']], 'x.example.com:8443'), ['example.com']);
+  const g = site.siteGroups([['https://www.b.com', 'cam', 'allow'], ['https://a.com', 'mic', 'deny'], ['https://www.b.com', 'geo', 'deny']]);
+  assert.deepEqual(g, [{ o: 'https://a.com', allow: [], deny: ['mic'] }, { o: 'https://www.b.com', allow: ['cam'], deny: ['geo'] }]);
+});

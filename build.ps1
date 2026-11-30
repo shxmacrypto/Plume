@@ -20,8 +20,8 @@ foreach ($tool in "dlltool.exe", "windres.exe") {
 $env:Path = "$binutils;$env:USERPROFILE\.cargo\bin;$env:Path"
 
 # 1. The programs: the browser (apps/web), Plume Suite and the apps
-# Plume Mail waits for its Microsoft sign-in: it is left out unless PLUME_WITH_MAIL=1 (read by Plume Suite and the launcher)
-$withMail = $env:PLUME_WITH_MAIL -eq "1"
+# Plume Mail is part of the suite since 1.3.0; PLUME_WITH_MAIL=0 leaves it out (read by Plume Suite and the launcher)
+$withMail = $env:PLUME_WITH_MAIL -ne "0"
 $apps = "fex", "viewer", "music", "drop", "launcher", "passwords", "media", "task", "clean", "backup", "clipboard", "pdf", "calendar", "convert", "notepad", "cut", "create", "boost"
 $pkgs = "-p plume -p plume-suite " + (($apps | ForEach-Object { "-p plume-$_" }) -join " ")
 if ($withMail) { $pkgs += " -p plume-mail" }

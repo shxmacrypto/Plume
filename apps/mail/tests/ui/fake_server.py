@@ -39,8 +39,15 @@ class Mailbox:
 
 
 class FakeMail:
-    def __init__(self, user="sam@example.test", password="pw-test", tls=None, tokens=()):
-        self.user, self.password, self.tls = user, password, tls
+    def __init__(self, user="sam@example.test", password="pw-test", tls=None, tokens=(), starttls=False, greeting="* OK fake mail ready", idle=True):
+        self.user, self.password, self.tls, self.starttls, self.greeting, self.can_idle = user, password, tls, starttls, greeting, idle
+        self.refusal = "[AUTHENTICATIONFAILED] Invalid credentials"   # what IMAP says to a wrong password
+        self.smtp_refuses = False   # SMTP refuses every password (IMAP still accepts)
+        self.slow = 0.0             # seconds before each IMAP answer
+        self.hang = False           # IMAP stops answering at all
+        self.cut = False            # connections are closed as soon as they speak
+        self.attempts = 0           # passwords received, right or wrong
+        self.sockets = set()
         self.tokens = set(tokens)   # the access tokens accepted for XOAUTH2 (a Microsoft account)
         self.lock = threading.RLock()
         # the names are the ones the server gives: accents written the IMAP way
@@ -60,7 +67,11 @@ class FakeMail:
             def handle(self):
                 sock = self.request
                 try:
-                    if outer.tls:
+                    if outer.cut:
+                        return
+                    with outer.lock:
+                        outer.sockets.add(sock)
+                    if outer.tls and not outer.starttls:
                         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                         ctx.load_cert_chain(*outer.tls)
                         sock = ctx.wrap_socket(sock, server_side=True)
@@ -93,6 +104,21 @@ class FakeMail:
                         pass
         return m
 
+    def secure(self, sock):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(*self.tls)
+        return ctx.wrap_socket(sock, server_side=True)
+
+    def drop_all(self):
+        """Every open connection falls, as when the network does."""
+        with self.lock:
+            gone, self.sockets = self.sockets, set()
+        for s in gone:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
     def stop(self):
         for s in (self.imap, self.smtp):
             s.shutdown()
@@ -102,9 +128,10 @@ class FakeMail:
 
     def _imap(self, sock):
         f = sock.makefile("rb")
-        send = lambda text: sock.sendall(text if isinstance(text, bytes) else text.encode("utf-8"))
-        send("* OK fake mail ready\r\n")
-        selected, authed = None, False
+        conn = {"sock": sock}
+        send = lambda text: conn["sock"].sendall(text if isinstance(text, bytes) else text.encode("utf-8"))
+        send(self.greeting + "\r\n")
+        selected, authed, secured = None, False, not self.starttls
 
         def text_arg(rest):
             """A quoted string, or bytes announced by their length: returns (value, what follows)."""
@@ -133,8 +160,17 @@ class FakeMail:
                 cmd = "UID " + sub.upper()
             with self.lock:
                 self.commands.append(cmd if cmd in ("LOGIN", "AUTHENTICATE") else rest)
+            while self.hang:
+                time.sleep(0.05)
+            if self.slow:
+                time.sleep(self.slow)
             if cmd == "CAPABILITY":
-                send("* CAPABILITY IMAP4rev1 AUTH=PLAIN MOVE UIDPLUS IDLE\r\n%s OK done\r\n" % tag)
+                send("* CAPABILITY IMAP4rev1 %sMOVE UIDPLUS%s\r\n%s OK done\r\n" % ("AUTH=PLAIN " if secured else "STARTTLS LOGINDISABLED ", " IDLE" if self.can_idle else "", tag))
+            elif cmd == "STARTTLS" and not secured:
+                send("%s OK go\r\n" % tag)
+                conn["sock"] = self.secure(sock)
+                f = conn["sock"].makefile("rb")
+                secured = True
             elif cmd == "AUTHENTICATE" and args.upper().startswith("XOAUTH2"):
                 initial = args[7:].strip()
                 if not initial:
@@ -157,12 +193,15 @@ class FakeMail:
                 authed = parts[-2:] == [self.user, self.password]
                 with self.lock:
                     self.logins += authed
-                send("%s OK logged in\r\n" % tag if authed else "%s NO [AUTHENTICATIONFAILED] Invalid credentials\r\n" % tag)
+                    self.attempts += 1
+                send("%s OK logged in\r\n" % tag if authed else "%s NO %s\r\n" % (tag, self.refusal))
             elif cmd == "LOGIN":
                 user, tail = text_arg(args)
                 password, _ = text_arg(tail)
                 authed = (user, password) == (self.user, self.password)
-                send("%s OK logged in\r\n" % tag if authed else "%s NO [AUTHENTICATIONFAILED] Invalid credentials\r\n" % tag)
+                with self.lock:
+                    self.attempts += 1
+                send("%s OK logged in\r\n" % tag if authed else "%s NO %s\r\n" % (tag, self.refusal))
             elif cmd == "LOGOUT":
                 send("* BYE\r\n%s OK bye\r\n" % tag)
                 return
@@ -186,6 +225,11 @@ class FakeMail:
                     send("* %d EXISTS\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] done\r\n" % (len(box.messages), box.validity, box.next, tag))
             elif selected is None and cmd != "APPEND":
                 send("%s BAD no mailbox selected\r\n" % tag)
+            elif cmd == "FETCH":
+                first = int(args.split(":")[0])
+                with self.lock:
+                    lines = ["* %d FETCH (UID %d FLAGS (%s))\r\n" % (n, m.uid, " ".join(sorted(m.flags))) for n, m in enumerate(selected.messages, 1) if n >= first]
+                send("".join(lines) + "%s OK done\r\n" % tag)
             elif cmd == "UID FETCH":
                 uid_set, _, items = args.partition(" ")
                 out = b""
@@ -277,17 +321,25 @@ class FakeMail:
 
     def _smtp(self, sock):
         f = sock.makefile("rb")
-        send = lambda text: sock.sendall(text.encode("utf-8"))
+        conn = {"sock": sock}
+        send = lambda text: conn["sock"].sendall(text.encode("utf-8"))
         send("220 fake mail ready\r\n")
-        sender, rcpt, authed = "", [], False
+        sender, rcpt, authed, secured = "", [], False, not self.starttls
         while True:
             line = f.readline()
             if not line:
                 return
             line = line.decode("utf-8").rstrip("\r\n")
             upper = line.upper()
+            while self.hang:
+                time.sleep(0.05)
             if upper.startswith("EHLO"):
-                send("250-fake\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n")
+                send("250-fake\r\n250-%s\r\n250 8BITMIME\r\n" % ("AUTH PLAIN LOGIN" if secured else "STARTTLS"))
+            elif upper == "STARTTLS" and not secured:
+                send("220 go\r\n")
+                conn["sock"] = self.secure(sock)
+                f = conn["sock"].makefile("rb")
+                secured = True
             elif upper.startswith("AUTH XOAUTH2"):
                 fields = base64.b64decode(line.split(" ", 2)[2]).decode("utf-8").split("\x01")
                 authed = fields[0] == "user=" + self.user and fields[1].removeprefix("auth=Bearer ") in self.tokens
@@ -299,7 +351,7 @@ class FakeMail:
                     send("535 5.7.3 Authentication unsuccessful\r\n")
             elif upper.startswith("AUTH PLAIN"):
                 parts = base64.b64decode(line.split(" ", 2)[2]).decode("utf-8").split("\0")
-                authed = parts[-2:] == [self.user, self.password]
+                authed = parts[-2:] == [self.user, self.password] and not self.smtp_refuses
                 send("235 ok\r\n" if authed else "535 5.7.8 Authentication credentials invalid\r\n")
             elif not authed and not upper.startswith("QUIT"):
                 send("530 5.7.0 Authentication required\r\n")

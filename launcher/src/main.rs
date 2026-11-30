@@ -129,11 +129,11 @@ static ONES: [One; 19] = [
     One { key: "mail", name: "Plume Mail", exe: "plume-mail.exe", bytes: MAIL, unregister: "", needs: &[] },
 ];
 /// Celles que Plume Suite peut faire ouvrir les fichiers à la place des applications de Windows (« Set as default »,
-/// crates/plume-defaults) : nom dans RegisteredApplications, clé de leurs Capabilities, leurs ProgID. Avant de les
+/// crates/plume-defaults) : nom dans RegisteredApplications, clé de leurs Capabilities, leurs ProgID (et, pour Plume Music, ses liens plume-music://). Avant de les
 /// retirer, `--unregister-defaults` défait tout ; [`defaults_cleanup`] vérifie ensuite.
 const DEFAULTS: [(&str, &str, &str, &[&str]); 6] = [
     ("media", "Plume Media", r"Software\Plume\Media", &["PlumeMedia.Photo", "PlumeMedia.Video"]),
-    ("music", "Plume Music", r"Software\Plume\Music", &["PlumeMusic.Audio"]),
+    ("music", "Plume Music", r"Software\Plume\Music", &["PlumeMusic.Audio", "plume-music"]),
     ("pdf", "Plume PDF", r"Software\Plume\PDF", &["PlumePDF.Document"]),
     ("notepad", "Plume Notepad", r"Software\Plume\Notepad", &["PlumeNotepad.txt"]),
     ("cut", "Plume Cut", r"Software\Plume\Cut", &["PlumeCut.Project"]),
@@ -308,6 +308,10 @@ fn register(dir: &Path, desktop: bool) -> bool {
     let mut ok = true;
     if App::Web.installed(dir) {
         ok &= run(&App::Web.exe(dir), &["--register"]) == 0;
+    }
+    // les invitations à un Jam (plume-music://…) ouvrent Plume Music ; son retrait les défait
+    if let Some(music) = apps().find(|a| a.key() == "music").filter(|a| a.installed(dir)) {
+        run(&music.exe(dir), &["--register-links"]);
     }
     let suite = dir.join("plume-suite.exe");
     ok &= run(&suite, if desktop { &["--register", "--desktop"] } else { &["--register"] }) == 0;

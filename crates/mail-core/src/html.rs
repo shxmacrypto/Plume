@@ -10,6 +10,39 @@ const BLOCKS: [&str; 26] = [
 /// Celles dont le contenu ne s'affiche pas.
 const HIDDEN: [&str; 6] = ["script", "style", "head", "title", "template", "noscript"];
 
+/// Les balises dont le contenu n'est pas du HTML : seule leur fermeture y compte.
+const RAW: [&str; 3] = ["script", "style", "title"];
+/// Texte rendu au plus : au-delà, le message est coupé (il reste entier dans la boîte).
+const MOST: usize = 2 * 1024 * 1024;
+
+/// Où commence `needle` (en minuscules) dans `text`, sans tenir compte de la casse.
+fn find_no_case(text: &str, needle: &str) -> Option<usize> {
+    let (t, n) = (text.as_bytes(), needle.as_bytes());
+    (0..t.len().saturating_sub(n.len() - 1)).find(|&i| t[i] == n[0] && t[i..i + n.len()].eq_ignore_ascii_case(n))
+}
+
+/// La fin d'une balise (sa place, après « < ») : le premier « > » hors des guillemets d'un attribut. Un guillemet
+/// jamais refermé ne fait pas avaler la suite du message.
+fn tag_end(tag: &str) -> Option<usize> {
+    let bytes = tag.as_bytes();
+    let mut quote = 0u8;
+    let first = bytes.iter().position(|&b| b == b'>')?;
+    for (i, &b) in bytes.iter().enumerate().take(first + 1024) {
+        match b {
+            b'>' if quote == 0 => return Some(i),
+            b'"' | b'\'' if quote == 0 && i > 0 && (bytes[i - 1] == b'=' || bytes[i - 1].is_ascii_whitespace()) => quote = b,
+            b if b == quote => quote = 0,
+            _ => {}
+        }
+    }
+    Some(first)
+}
+
+/// L'adresse d'un lien, d'un seul tenant : sans espace, retour à la ligne ni caractère invisible qui la déguiserait.
+fn link_address(href: &str) -> String {
+    crate::message::visible(&href.replace("&amp;", "&")).chars().filter(|c| !c.is_whitespace()).take(2000).collect()
+}
+
 /// La valeur d'un attribut d'une balise : `attribute("a href=\"x\" id=y", "href")` donne `x`.
 fn attribute(tag: &str, name: &str) -> Option<String> {
     let lower = tag.to_ascii_lowercase();
@@ -114,7 +147,7 @@ fn push_text(out: &mut String, raw: &str, keep_lines: bool) {
         let c = rest.chars().next().unwrap_or(' ');
         if c == '&' {
             // une entité, si elle se termine vite par un point-virgule
-            if let Some(end) = rest[1..].find(';').filter(|&e| e <= 10)
+            if let Some(end) = rest.as_bytes()[1..].iter().take(11).position(|&b| b == b';')
                 && let Some(decoded) = entity(&rest[1..1 + end])
             {
                 if decoded != '\u{200b}' {
@@ -162,7 +195,6 @@ pub fn to_text(html: &str) -> String {
     let mut rest = html;
     // la balise dont on ignore le contenu, le lien en cours (adresse, début de son texte), « pre »
     let (mut hidden, mut link, mut pre): (Option<String>, Option<(String, usize)>, bool) = (None, None, false);
-    let mut quote = 0usize;
     while !rest.is_empty() {
         let Some(open) = rest.find('<') else {
             if hidden.is_none() {
@@ -173,25 +205,48 @@ pub fn to_text(html: &str) -> String {
         if hidden.is_none() {
             push_text(&mut out, &rest[..open], pre);
         }
+        if out.len() > MOST {
+            out.push('…');
+            break;
+        }
         rest = &rest[open..];
         // un commentaire : jusqu'à « --> »
         if rest.starts_with("<!--") {
             rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
             continue;
         }
-        let Some(close) = rest.find('>') else { break };
+        // « < » suivi d'autre chose qu'une balise (« 3 < 5 ») : du texte
+        if !rest.as_bytes().get(1).is_some_and(|b| b.is_ascii_alphabetic() || b"/!?".contains(b)) {
+            if hidden.is_none() {
+                out.push('<');
+            }
+            rest = &rest[1..];
+            continue;
+        }
+        let Some(close) = tag_end(&rest[1..]).map(|i| i + 1) else { break };
         let tag = &rest[1..close];
         rest = &rest[close + 1..];
         let closing = tag.starts_with('/');
         let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
         if let Some(waiting) = &hidden {
-            if closing && *waiting == name {
+            // un en-tête jamais refermé s'arrête où le corps commence
+            let ends = (closing && *waiting == name) || (*waiting == "head" && name == "body");
+            if ends {
                 hidden = None;
+            } else if !closing && RAW.contains(&name.as_str()) {
+                // dans un en-tête, le contenu d'un style ou d'un script se saute en entier
+                let needle = format!("</{name}");
+                rest = find_no_case(rest, &needle).map_or("", |i| &rest[i..]);
             }
             continue;
         }
         if HIDDEN.contains(&name.as_str()) {
             if !closing && !tag.ends_with('/') {
+                if RAW.contains(&name.as_str()) {
+                    // ce qu'il contient peut ressembler à des balises : on va droit à sa fermeture
+                    let needle = format!("</{name}");
+                    rest = find_no_case(rest, &needle).map_or("", |i| &rest[i..]);
+                }
                 hidden = Some(name);
             }
             continue;
@@ -208,7 +263,6 @@ pub fn to_text(html: &str) -> String {
             }
             "blockquote" => {
                 new_line(&mut out, true);
-                quote = if closing { quote.saturating_sub(1) } else { quote + 1 };
             }
             "pre" => {
                 new_line(&mut out, true);
@@ -218,13 +272,20 @@ pub fn to_text(html: &str) -> String {
             "a" => {
                 // l'adresse d'un lien s'affiche si son texte ne la montre pas déjà
                 if let Some((href, start)) = link.take() {
-                    let shown = out[start.min(out.len())..].trim().to_string();
-                    let web = href.starts_with("http://") || href.starts_with("https://");
+                    // le texte a pu raccourcir depuis (espaces retirés en fin de ligne)
+                    let shown = out.get(start.min(out.len())..).unwrap_or_default().trim().to_string();
+                    let href = link_address(&href);
+                    let lower = href.to_ascii_lowercase();
+                    let web = lower.starts_with("http://") || lower.starts_with("https://");
+                    // une adresse de courrier se montre elle aussi, sans ce que le lien voudrait y ajouter
+                    let mail = lower.starts_with("mailto:").then(|| href[7..].split('?').next().unwrap_or_default().to_string()).filter(|m| !m.is_empty());
                     let bare = |s: &str| s.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_lowercase();
                     if web && shown.is_empty() {
                         out.push_str(&href);
                     } else if web && bare(&shown) != bare(&href) {
                         out.push_str(&format!(" ({href})"));
+                    } else if let Some(mail) = mail.filter(|m| !shown.contains(m.as_str())) {
+                        out.push_str(&if shown.is_empty() { mail } else { format!(" ({mail})") });
                     }
                 }
             }
@@ -242,7 +303,6 @@ pub fn to_text(html: &str) -> String {
             n if BLOCKS.contains(&n) => new_line(&mut out, false),
             _ => {}
         }
-        let _ = quote;
     }
     // les lignes sans rien, et pas plus d'une ligne vide de suite
     let mut clean = String::with_capacity(out.len());
@@ -274,7 +334,7 @@ mod tests {
         let text = to_text(html);
         assert_eq!(
             text,
-            "Plume 0.8\n\nBonjour Sam,\nvoici les nouveautés & plus…\n\n• Recherche → rapide\n• Onglets\n\nPrix 10 €\nTotal 12 $\n\nVoir les notes (https://example.com/notes?id=1), ou example.com. Écrire [Logo] (https://example.com/x)\n\n────────\nFin"
+            "Plume 0.8\n\nBonjour Sam,\nvoici les nouveautés & plus…\n\n• Recherche → rapide\n• Onglets\n\nPrix 10 €\nTotal 12 $\n\nVoir les notes (https://example.com/notes?id=1), ou example.com. Écrire (sam@example.com) [Logo] (https://example.com/x)\n\n────────\nFin"
         );
         // rien de ce qui ne se lit pas ne passe
         assert!(!text.contains("alert") && !text.contains("color") && !text.contains("Ignored") && !text.contains("tracker"));
@@ -290,6 +350,18 @@ mod tests {
         assert_eq!(to_text("x &#147;quoted&#148; &#150; y"), "x “quoted” – y");
         assert_eq!(to_text("<a href='javascript:alert(1)'>click</a>"), "click");
         assert_eq!(to_text("<style>a{}</style><STYLE>b{}</STYLE>seen"), "seen");
+        assert_eq!(to_text("<a href='JAVASCRIPT:x'>a</a> <a href=' file:///c:/x '>b</a> <a href='ms-settings:'>c</a>"), "a b c");
+        // un lien qui se fait passer pour un autre montre le vrai
+        assert_eq!(to_text("<a href=\"https://evil.example/\n x\u{202e}y\">https://bank.example</a>"), "https://bank.example (https://evil.example/xy)");
+        assert_eq!(to_text("<a href='HTTPS://evil.example'>here</a>"), "here (HTTPS://evil.example)");
+        assert_eq!(to_text("3 < 5 and 7 > 2"), "3 < 5 and 7 > 2");
+        assert_eq!(to_text("<img alt='a > b'>c"), "[a > b]c");
+        assert_eq!(to_text("<p title=\"never closed>seen</p> and this"), "seen\n\nand this");
+        assert_eq!(to_text("<script>if(a<b)x=\"</p>\"</script>seen"), "seen");
+        assert_eq!(to_text("<html><head><title>no</title><body>seen"), "seen");
+        assert_eq!(to_text("<head><style>a>b{}</style></head>seen"), "seen");
+        // des espaces retirés après le début d'un lien : jamais au milieu d'une lettre
+        assert_eq!(to_text("<pre>a    <a href='https://e.com'><p>éééé</a></pre>"), "a\n\néééé (https://e.com)");
         assert_eq!(attribute("a id=x href=\"https://e.com/a b\"", "href").as_deref(), Some("https://e.com/a b"));
         assert_eq!(attribute("img data-alt=no alt=yes", "alt").as_deref(), Some("yes"));
     }

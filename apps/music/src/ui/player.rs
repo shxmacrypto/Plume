@@ -18,11 +18,16 @@ impl App {
         if keys.is_empty() {
             return;
         }
+        if self.in_jam() {
+            self.jam_play_list(&keys, start, cx);
+            return;
+        }
         let first = keys.get(start).cloned().unwrap_or_else(|| keys[0].clone());
         self.queue = keys;
         self.qpos = start.min(self.queue.len() - 1);
         self.unshuffled = None;
         self.context = context;
+        self.queue_from = None;
         if self.set.shuffle {
             self.shuffle_rest(true);
             self.qpos = self.queue.iter().position(|k| *k == first).unwrap_or(0);
@@ -38,6 +43,14 @@ impl App {
         }
         let ctx = self.page_title();
         self.play_list(rows, i, ctx, cx);
+        self.queue_is_page();
+    }
+
+    /// The queue just started is the playlist of the page: it follows its order.
+    pub fn queue_is_page(&mut self) {
+        if let super::View::Playlist(id) = &self.view {
+            self.queue_from = Some(id.clone());
+        }
     }
 
     /// Mixes what comes after the current song (Fisher–Yates on the indexes, with Windows' random numbers).
@@ -63,6 +76,10 @@ impl App {
     }
 
     pub fn toggle_shuffle(&mut self, cx: &mut Cx) {
+        if self.in_jam() {
+            self.say(tr("Shuffle and repeat are off in a Jam."), cx);
+            return;
+        }
         self.set.shuffle = !self.set.shuffle;
         let cur = self.queue.get(self.qpos).cloned();
         if self.set.shuffle {
@@ -84,6 +101,10 @@ impl App {
     }
 
     pub fn cycle_repeat(&mut self, cx: &mut Cx) {
+        if self.in_jam() {
+            self.say(tr("Shuffle and repeat are off in a Jam."), cx);
+            return;
+        }
         self.set.repeat = (self.set.repeat + 1) % 3;
         self.set.save();
         self.prepare_next();
@@ -92,6 +113,10 @@ impl App {
 
     /// Starts the song at `i` of the queue (fetching its sound first if it comes from YouTube or SoundCloud).
     pub fn play_at(&mut self, i: usize, cx: &mut Cx) {
+        if self.in_jam() {
+            self.jam_go(i, cx);
+            return;
+        }
         let Some(key) = self.queue.get(i).cloned() else { return };
         self.qpos = i;
         let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
@@ -152,21 +177,21 @@ impl App {
         cx.repaint();
     }
 
-    fn new_id(&mut self) -> u64 {
+    pub(super) fn new_id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
     }
 
-    fn gain(&self, t: &Track) -> f32 {
+    pub(super) fn gain(&self, t: &Track) -> f32 {
         if self.set.normalize { t.gain.unwrap_or(0.0).clamp(-12.0, 6.0) } else { 0.0 }
     }
 
-    fn after_start(&mut self, cx: &mut Cx) {
+    pub(super) fn after_start(&mut self, cx: &mut Cx) {
         if let Some((_, k)) = self.cur.clone() {
             self.lib.played(&k);
         }
         self.prepare_next();
-        self.save_queue();
+        self.queue_dirty = true;
         self.update_smtc();
         cx.repaint();
     }
@@ -187,6 +212,10 @@ impl App {
 
     /// Prepares the next song in the engine (its sound fetched ahead when it comes from the network).
     pub fn prepare_next(&mut self) {
+        // in a Jam, the Jam says what comes next
+        if self.in_jam() {
+            return;
+        }
         let Some(i) = self.next_index() else {
             self.prepared = None;
             self.engine.send(Cmd::Next(None));
@@ -198,7 +227,15 @@ impl App {
         if self.prepared.as_ref().is_some_and(|(_, k)| *k == key) {
             return;
         }
+        // another song was prepared: it must not start by itself
+        if self.prepared.take().is_some() {
+            self.engine.send(Cmd::Next(None));
+        }
         let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
+        // its cover too
+        if let Some(src) = art::source(&t) {
+            self.prepare_art(&src);
+        }
         let gain = self.gain(&t);
         if t.local() {
             let id = self.new_id();
@@ -233,7 +270,7 @@ impl App {
 
     /// The queue is ending: similar songs from YouTube Music's radio of the last one.
     fn autoplay_more(&mut self) {
-        if !self.set.autoplay || self.set.repeat != 0 || self.queue.is_empty() {
+        if self.in_jam() || !self.set.autoplay || self.set.repeat != 0 || self.queue.is_empty() {
             return;
         }
         let Some(seed) = self.queue.last().and_then(|k| self.lib.tracks.get(k)).and_then(|t| t.yt.clone()) else { return };
@@ -270,7 +307,12 @@ impl App {
 
     /// News from the engine.
     pub fn on_note(&mut self, n: Note, cx: &mut Cx) {
+        if self.in_jam() {
+            self.jam_note(n, cx);
+            return;
+        }
         match n {
+            Note::Ready(_) => return,
             Note::Started(id) => {
                 // the prepared song took over (gapless, crossfade)
                 if let Some((pid, key)) = self.prepared.clone()
@@ -287,7 +329,7 @@ impl App {
                     self.after_start(cx);
                     if self.sleep_end_of_song {
                         self.sleep_end_of_song = false;
-                        self.engine.send(Cmd::Pause);
+                        self.set_playing(false, cx);
                     }
                 }
             }
@@ -323,38 +365,16 @@ impl App {
     }
 
     /// A new song is heard: its lyrics, its colors, its animated cover.
-    fn on_track_change(&mut self, t: &Track, cx: &mut Cx) {
+    pub(super) fn on_track_change(&mut self, t: &Track, cx: &mut Cx) {
         if let Some(src) = art::source(t) {
-            self.ensure_palette(&src);
+            self.prepare_art(&src);
         }
         self.refresh_accent();
         self.lyric_y = 0.0;
-        self.load_lyrics(t);
+        self.lyr_manual = None;
+        self.load_lyrics(t, false);
         self.load_motion(t);
-        self.blur = None;
         cx.repaint();
-    }
-
-    pub fn load_lyrics(&mut self, t: &Track) {
-        if self.lyrics.as_ref().is_some_and(|(k, _)| *k == t.key) || self.lyrics_loading.as_deref() == Some(t.key.as_str()) {
-            return;
-        }
-        self.lyrics = None;
-        self.lyrics_loading = Some(t.key.clone());
-        let t = t.clone();
-        let sender = self.win.sender();
-        self.pool.run(move || {
-            let l = crate::lyrics::find(&t);
-            sender.send(move |h, cx| {
-                if let Some(app) = with_app(h)
-                    && app.lyrics_loading.as_deref() == Some(t.key.as_str())
-                {
-                    app.lyrics_loading = None;
-                    app.lyrics = Some((t.key.clone(), l));
-                    cx.repaint();
-                }
-            });
-        });
     }
 
     fn load_motion(&mut self, t: &Track) {
@@ -387,6 +407,10 @@ impl App {
     }
 
     pub fn toggle_play(&mut self, cx: &mut Cx) {
+        if self.in_jam() {
+            self.jam_toggle(cx);
+            return;
+        }
         if self.cur.is_none() {
             if !self.queue.is_empty() {
                 let i = self.qpos;
@@ -400,10 +424,29 @@ impl App {
             }
             return;
         }
-        self.engine.send(if self.st.playing { Cmd::Pause } else { Cmd::Play });
-        self.st.playing = !self.st.playing;
+        self.set_playing(!self.st.playing, cx);
+    }
+
+    /// Plays or pauses the song that is loaded.
+    pub fn set_playing(&mut self, on: bool, cx: &mut Cx) {
+        if self.in_jam() {
+            self.jam_cmd(if on { crate::jam::proto::Cmd::Play } else { crate::jam::proto::Cmd::Pause }, cx);
+            return;
+        }
+        self.engine.send(if on { Cmd::Play } else { Cmd::Pause });
+        self.st.playing = on && self.cur.is_some();
         self.update_smtc();
         cx.repaint();
+    }
+
+    /// Goes to `t` seconds of the song.
+    pub fn seek_to(&mut self, t: f64) {
+        if self.in_jam() {
+            self.jam_seek(t);
+            return;
+        }
+        self.engine.send(Cmd::Seek(t.max(0.0)));
+        self.st.pos = t.max(0.0);
     }
 
     /// Next (1) or previous (-1). Previous restarts the song after its first 3 seconds.
@@ -412,7 +455,11 @@ impl App {
             return;
         }
         if dir < 0 && self.st.pos > 3.0 {
-            self.engine.send(Cmd::Seek(0.0));
+            self.seek_to(0.0);
+            return;
+        }
+        if self.in_jam() {
+            self.jam_cmd(if dir > 0 { crate::jam::proto::Cmd::Next } else { crate::jam::proto::Cmd::Prev }, cx);
             return;
         }
         let n = self.queue.len() as i32;
@@ -432,7 +479,7 @@ impl App {
 
     pub fn seek_by(&mut self, d: f64) {
         let t = (self.st.pos + d).clamp(0.0, (self.st.dur - 1.0).max(0.0));
-        self.engine.send(Cmd::Seek(t));
+        self.seek_to(t);
     }
 
     pub fn change_volume(&mut self, d: f32) {
@@ -449,6 +496,10 @@ impl App {
     }
 
     pub fn play_next(&mut self, key: &str) {
+        if self.in_jam() {
+            self.jam_add(&[key.to_string()], true);
+            return;
+        }
         if self.queue.is_empty() {
             self.queue.push(key.to_string());
             return;
@@ -459,6 +510,10 @@ impl App {
     }
 
     pub fn add_queue(&mut self, key: &str) {
+        if self.in_jam() {
+            self.jam_add(&[key.to_string()], false);
+            return;
+        }
         self.queue.push(key.to_string());
         self.prepare_next();
     }
@@ -492,7 +547,11 @@ impl App {
     // ───────────────────────── remembered between launches ─────────────────────────
 
     pub fn save_queue(&self) {
-        let v = json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "at": self.st.pos });
+        // a Jam's queue is not this person's: theirs is kept
+        let v = match self.jam_saved() {
+            Some(v) => v,
+            None => json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "from": self.queue_from, "at": self.st.pos }),
+        };
         let _ = std::fs::create_dir_all(data_dir());
         let _ = std::fs::write(data_dir().join("queue.json"), v.to_string());
     }
@@ -506,19 +565,21 @@ impl App {
             .unwrap_or_default();
         self.qpos = (v["pos"].as_u64().unwrap_or(0) as usize).min(self.queue.len().saturating_sub(1));
         self.context = v["context"].as_str().unwrap_or("").to_string();
+        self.queue_from = v["from"].as_str().map(String::from);
         if let Some(t) = self.queue.get(self.qpos).and_then(|k| self.lib.tracks.get(k)).cloned() {
             // shown in the player bar, ready to play
             if let Some(src) = art::source(&t) {
-                self.ensure_palette(&src);
+                self.prepare_art(&src);
             }
             self.refresh_accent();
-            self.load_lyrics(&t);
+            self.load_lyrics(&t, false);
         }
     }
 
     // ───────────────────────── Windows' media overlay ─────────────────────────
 
     pub fn update_smtc(&mut self) {
+        self.update_presence();
         let Some(t) = self.current().cloned() else { return };
         let cover = art::source(&t).and_then(|s| art::cached(&s));
         if let Some(s) = &mut self.smtc {

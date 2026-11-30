@@ -9,6 +9,21 @@ use crate::{
 };
 use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, icons, rect};
 
+/// The backgrounds of "Now playing": the first four stand still or drift, the others follow the music.
+pub fn backgrounds() -> [(&'static str, &'static str); 9] {
+    [
+        ("cover", tr("Cover and its colors")),
+        ("blur", tr("Cover")),
+        ("gif", tr("Animated GIF")),
+        ("plain", tr("Plain")),
+        ("bars", tr("Bars")),
+        ("circle", tr("Circle")),
+        ("waves", tr("Waves")),
+        ("particles", tr("Particles")),
+        ("aurora", tr("Aurora")),
+    ]
+}
+
 impl App {
     fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
         let p = self.pal.clone();
@@ -96,10 +111,22 @@ impl App {
         c.text(tr("From the cover"), rect(r.x + w * 0.3, r.y, 200.0, r.h), Font::Small, p.t3, Align::Left);
         y += r.h + 1.0;
         let r = self.row(c, x, y, w, tr("Now playing background"), "");
-        let bgs = ["cover", "blur", "gif", "plain"];
-        let cur = bgs.iter().position(|b| *b == self.set.background).unwrap_or(0);
-        self.choices(c, r, &[tr("Moving colors of the cover"), tr("Blurred cover"), tr("Animated GIF"), tr("Plain")], cur, "background");
+        let bgs = backgrounds();
+        let cur = bgs.iter().position(|b| b.0 == self.set.background).unwrap_or(0);
+        let labels: Vec<&str> = bgs.iter().map(|b| b.1).collect();
+        self.choices(c, r, &labels[..4], cur, "background");
         y += r.h + 1.0;
+        let sub = if self.reduced() { tr("Still while animations are reduced.") } else { tr("Draws the sound that plays, in the colors of the cover.") };
+        let r = self.row(c, x, y, w, tr("Follows the music"), sub);
+        self.choices(c, r, &labels[4..], cur.wrapping_sub(4), "background_viz");
+        y += r.h + 1.0;
+        let accent = p.accent;
+        for (name, label, v) in [("viz_sensitivity", tr("Sensitivity"), self.set.viz_sensitivity), ("viz_smoothing", tr("Softness"), self.set.viz_smoothing)] {
+            let r = self.row(c, x, y, w, label, "");
+            c.text(&format!("{:.0} %", v * 100.0), rect(r.right() - 270.0, r.y, 50.0, r.h), Font::Small, p.t2, Align::Right);
+            self.slider(c, rect(r.right() - 210.0, r.y + 14.0, 210.0, 20.0), v, Hit::Slider(name), accent);
+            y += r.h + 1.0;
+        }
         let gif_name =
             self.set.gif.as_ref().and_then(|g| g.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| tr("Choose a GIF…").to_string());
         let r = self.row(c, x, y, w, tr("Animated GIF"), &gif_name);
@@ -129,7 +156,6 @@ impl App {
         let r = self.row(c, x, y, w, tr("Crossfade"), "");
         c.text(&label, rect(r.right() - 270.0, r.y, 50.0, r.h), Font::Small, p.t2, Align::Right);
         let v = self.set.crossfade / 12.0;
-        let accent = p.accent;
         self.slider(c, rect(r.right() - 210.0, r.y + 14.0, 210.0, 20.0), v, Hit::Slider("crossfade"), accent);
         y += r.h + 1.0;
         for (name, label, sub) in [
@@ -273,6 +299,20 @@ impl App {
         y += 28.0;
 
         // language
+        y = self.group(c, x, y, w, tr("Jam"));
+        let name = self.jam_name();
+        let r = self.row(c, x, y, w, tr("Your name in a Jam"), &name);
+        let bw = c.text_width(tr("Change"), Font::BodyBold) + 32.0;
+        self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), tr("Change"), false, Hit::Jam("name"));
+        y += r.h + 1.0;
+        if crate::jam::discord::Presence::available() {
+            let r = self.row(c, x, y, w, tr("Show the song on Discord"), tr("On your Discord profile, with a button to join while you are in a Jam."));
+            self.toggle(c, r, self.set.discord, "discord");
+            y += r.h + 1.0;
+        }
+        y += 28.0;
+
+        // language
         y = self.group(c, x, y, w, tr("Language"));
         let r = self.row(c, x, y, w, tr("Language"), "");
         let cur = ["system", "en", "fr"].iter().position(|l| *l == self.set.lang).unwrap_or(0);
@@ -281,16 +321,20 @@ impl App {
 
         // shortcuts
         y = self.group(c, x, y, w, tr("Keyboard shortcuts"));
-        let keys: [(&str, &str); 10] = [
+        let keys: [(&str, &str); 14] = [
             ("Space", tr("Play")),
-            ("Ctrl + →  /  Ctrl + ←", "Next / Previous"),
+            ("Ctrl + →  /  Ctrl + ←", tr("Next / Previous")),
             ("Shift + →  /  Shift + ←", "+10 s / -10 s"),
             ("Ctrl + ↑  /  Ctrl + ↓", tr("Volume")),
             ("Ctrl + F", tr("Search")),
             ("Ctrl + L", tr("Lyrics")),
-            ("Ctrl + S  /  Ctrl + R", "Shuffle / Repeat"),
+            ("Ctrl + S  /  Ctrl + R", tr("Shuffle / Repeat")),
             ("Ctrl + I", tr("Import a playlist")),
             ("Ctrl + N", tr("New playlist")),
+            ("Alt + ↑  /  Alt + ↓", tr("Move the selected songs in their playlist")),
+            ("Ctrl + Z", tr("Undo the last move")),
+            ("Ctrl + A", tr("Select all the songs")),
+            ("Enter", tr("Play the selected song")),
             ("F11", tr("Full screen")),
         ];
         for (k, what) in keys {
@@ -308,6 +352,15 @@ impl App {
             "crossfade" => {
                 self.set.crossfade = (v * 12.0).round();
                 self.engine.send(Cmd::Crossfade(self.set.crossfade));
+            }
+            "viz_sensitivity" | "viz_smoothing" => {
+                let v = (v * 20.0).round() / 20.0;
+                if name == "viz_sensitivity" {
+                    self.set.viz_sensitivity = v;
+                } else {
+                    self.set.viz_smoothing = v;
+                }
+                self.viz.tune(self.set.viz_sensitivity, self.set.viz_smoothing);
             }
             "cache" => {
                 let mb = 256.0 + v * (16384.0 - 256.0);
@@ -337,10 +390,14 @@ impl App {
                         }
                     }
                     "eq_on" => s.eq_on = !s.eq_on,
+                    "discord" => s.discord = !s.discord,
                     _ => {}
                 }
                 if name == "animated_covers" && self.set.animated_covers && !yt::have_ffmpeg() {
                     self.install_tools(true, cx);
+                }
+                if name == "discord" {
+                    self.update_presence();
                 }
                 self.settings_changed(cx);
             }
@@ -348,8 +405,9 @@ impl App {
                 match name {
                     "theme" => self.set.theme = ["system", "dark", "light"][i.min(2)].into(),
                     "accent" => self.set.accent = ["cover", "rose", "teal", "blue", "green", "orange", "violet"][i.min(6)].into(),
+                    "background_viz" => self.set.background = backgrounds()[(i + 4).min(8)].0.into(),
                     "background" => {
-                        self.set.background = ["cover", "blur", "gif", "plain"][i.min(3)].into();
+                        self.set.background = backgrounds()[i.min(3)].0.into();
                         if self.set.background == "gif" && self.set.gif.is_none() {
                             self.pick_gif();
                         }
@@ -418,7 +476,7 @@ impl App {
         cx.repaint();
     }
 
-    fn pick_gif(&mut self) {
+    pub fn pick_gif(&mut self) {
         let files = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Choose a GIF…"));
         if let Some(f) = files.into_iter().find(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))) {
             self.set.gif = Some(f);

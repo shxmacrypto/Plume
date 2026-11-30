@@ -1,25 +1,43 @@
 //! L'envoi d'un message (SMTP) : se connecter, s'identifier, donner l'expéditeur, les destinataires, le message.
 
-use crate::net::{Conn, Security, base64, sasl_plain};
-use std::io::{self, Read, Write};
+use crate::{
+    net::{Conn, Endpoint, Security, base64, sasl_plain},
+    trouble::{Trouble, words},
+};
+use std::{
+    io::{self, Read, Write},
+    time::{Duration, Instant},
+};
 
-/// Ce que le serveur a refusé, dans ses mots ; ou la panne de réseau.
-pub type Result<T> = std::result::Result<T, String>;
+/// Ce que le serveur a refusé, ou la panne de réseau.
+pub type Result<T> = std::result::Result<T, Trouble>;
 
-struct Smtp {
+/// Une réponse plus longue que cela n'en est pas une.
+const REPLY_MAX: usize = 64 * 1024;
+const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
+
+struct Smtp<'a> {
+    host: &'a str,
     conn: Conn,
     buf: Vec<u8>,
 }
 
-impl Smtp {
+impl Smtp<'_> {
     /// Une réponse du serveur : son code et son texte (toutes ses lignes).
     fn reply(&mut self) -> io::Result<(u16, String)> {
         let mut text = String::new();
+        let start = Instant::now();
         loop {
             // une ligne entière
             let end = loop {
                 if let Some(end) = self.buf.iter().position(|&b| b == b'\n') {
                     break end;
+                }
+                if self.buf.len() + text.len() > REPLY_MAX {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "the server answered too much"));
+                }
+                if start.elapsed() > REPLY_WAIT {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "the server took too long"));
                 }
                 let mut chunk = [0u8; 4096];
                 let n = self.conn.read(&mut chunk)?;
@@ -37,18 +55,29 @@ impl Smtp {
                 return Ok((code, text));
             }
             text.push('\n');
+            if text.len() > REPLY_MAX {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "the server answered too much"));
+            }
         }
+    }
+
+    fn io(&self, e: io::Error) -> Trouble {
+        Trouble::from_io(self.host, &e)
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        self.conn.write_all(data).and_then(|_| self.conn.flush()).map_err(|e| self.io(e))
     }
 
     /// Envoie une ligne et attend une réponse dont le code commence par `want` (2 : accepté, 3 : continuez).
     fn say(&mut self, line: &str, want: u16) -> Result<String> {
-        self.conn.write_all(format!("{line}\r\n").as_bytes()).and_then(|_| self.conn.flush()).map_err(|e| e.to_string())?;
+        self.write(format!("{line}\r\n").as_bytes())?;
         self.expect(want)
     }
 
     fn expect(&mut self, want: u16) -> Result<String> {
-        let (code, text) = self.reply().map_err(|e| e.to_string())?;
-        if code / 100 == want { Ok(text) } else { Err(format!("{code} {text}")) }
+        let (code, text) = self.reply().map_err(|e| self.io(e))?;
+        if code / 100 == want { Ok(text) } else { Err(Trouble::Refused(words(&format!("{code} {text}")))) }
     }
 }
 
@@ -57,55 +86,95 @@ const HELLO: &str = "EHLO [127.0.0.1]";
 
 /// Le serveur d'envoi et de quoi s'y identifier (`user` vide : sans identification).
 pub struct Server<'a> {
-    pub host: &'a str,
-    pub port: u16,
-    pub security: Security,
+    pub endpoint: Endpoint<'a>,
     pub user: &'a str,
     pub password: &'a str,
     /// `password` est un jeton du fournisseur (XOAUTH2), pas un mot de passe.
     pub bearer: bool,
 }
 
-/// Envoie un message. `from` et `to` : les adresses seules (l'enveloppe) ; `message` : en-têtes et corps.
-pub fn send(server: &Server, from: &str, to: &[String], message: &[u8]) -> Result<()> {
-    let Server { host, port, security, user, password, bearer } = *server;
-    if to.is_empty() {
-        return Err("No recipient.".into());
-    }
-    let conn = Conn::connect(host, port, security).map_err(|e| e.to_string())?;
-    let mut smtp = Smtp { conn, buf: Vec::new() };
+/// Se connecte et s'identifie : le serveur est prêt à recevoir un message.
+fn open<'a>(server: &Server<'a>) -> Result<Smtp<'a>> {
+    let conn = Conn::connect(&server.endpoint).map_err(|e| Trouble::from_io(server.endpoint.host, &e))?;
+    open_over(conn, server)
+}
+
+fn open_over<'a>(conn: Conn, server: &Server<'a>) -> Result<Smtp<'a>> {
+    let Server { endpoint, user, password, bearer } = *server;
+    let host = endpoint.host;
+    let io = |e: io::Error| Trouble::from_io(host, &e);
+    let mut smtp = Smtp { host, conn, buf: Vec::new() };
     smtp.expect(2)?;
     let mut features = smtp.say(HELLO, 2)?;
-    if security == Security::StartTls {
-        smtp.say("STARTTLS", 2)?;
+    if endpoint.security == Security::StartTls {
+        // un serveur qui ne propose pas de chiffrer n'aura ni mot de passe ni message
+        smtp.say("STARTTLS", 2).map_err(|e| if e.is_network() { e } else { Trouble::Encryption(host.into(), "STARTTLS".into()) })?;
+        // quelqu'un sur le chemin aurait glissé des réponses en clair pour qu'elles comptent une fois chiffré
+        if !smtp.buf.is_empty() {
+            return Err(Trouble::Encryption(host.into(), "STARTTLS".into()));
+        }
         // rien de ce qui a été reçu en clair ne compte plus
         let Smtp { conn, .. } = smtp;
-        smtp = Smtp { conn: conn.secure(host).map_err(|e| e.to_string())?, buf: Vec::new() };
+        smtp = Smtp { host, conn: conn.secure(&endpoint).map_err(io)?, buf: Vec::new() };
         features = smtp.say(HELLO, 2)?;
     }
+    if user.is_empty() {
+        return Ok(smtp);
+    }
     // le mot de passe ne part jamais sur une connexion en clair, sauf vers un serveur d'essai de ce PC
+    if !smtp.conn.may_carry_secrets() {
+        return Err(Trouble::Encryption(host.into(), String::new()));
+    }
     if bearer {
         let line = format!("AUTH XOAUTH2 {}\r\n", crate::oauth::xoauth2(user, password));
-        smtp.conn.write_all(line.as_bytes()).and_then(|_| smtp.conn.flush()).map_err(|e| e.to_string())?;
-        let (code, text) = smtp.reply().map_err(|e| e.to_string())?;
+        smtp.write(line.as_bytes())?;
+        let (code, text) = smtp.reply().map_err(io)?;
         if code == 334 {
             // le refus s'explique d'abord ; une ligne vide, et vient le code final
             let _ = smtp.say("", 5);
-            return Err(format!("535 {}", "The mail server refused the sign-in token."));
+            return Err(Trouble::SignIn("535".into()));
         }
         if code / 100 != 2 {
-            return Err(format!("{code} {text}"));
+            return Err(Trouble::SignIn(words(&format!("{code} {text}"))));
         }
-    } else if !user.is_empty() {
-        let auth = features.lines().find(|l| l.to_ascii_uppercase().starts_with("AUTH")).unwrap_or_default().to_ascii_uppercase();
-        if auth.contains("PLAIN") || !auth.contains("LOGIN") {
-            smtp.say(&format!("AUTH PLAIN {}", sasl_plain(user, password)), 2)?;
-        } else {
-            smtp.say("AUTH LOGIN", 3)?;
-            smtp.say(&base64(user.as_bytes()), 3)?;
-            smtp.say(&base64(password.as_bytes()), 2)?;
-        }
+        return Ok(smtp);
     }
+    let auth = features.lines().find(|l| l.to_ascii_uppercase().starts_with("AUTH")).unwrap_or_default().to_ascii_uppercase();
+    let says = |what: &str| auth.split([' ', '=']).any(|w| w == what);
+    if !auth.is_empty() && !says("PLAIN") && !says("LOGIN") {
+        return Err(Trouble::NoPasswords(host.into()));
+    }
+    let signed = if says("PLAIN") || !says("LOGIN") {
+        smtp.say(&format!("AUTH PLAIN {}", sasl_plain(user, password)), 2)
+    } else {
+        smtp.say("AUTH LOGIN", 3).and_then(|_| smtp.say(&base64(user.as_bytes()), 3)).and_then(|_| smtp.say(&base64(password.as_bytes()), 2))
+    };
+    match signed {
+        // « 4.. » : le serveur est occupé ; « 5.. » : c'est non
+        Err(Trouble::Refused(m)) if m.starts_with('5') => Err(Trouble::SignIn(m)),
+        Err(e) => Err(e),
+        Ok(_) => Ok(smtp),
+    }
+}
+
+/// S'identifie, sans rien envoyer. Renvoie l'empreinte du certificat du serveur.
+pub fn check(server: &Server) -> Result<String> {
+    let mut smtp = open(server)?;
+    let print = smtp.conn.certificate();
+    let _ = smtp.conn.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = smtp.say("QUIT", 2);
+    Ok(print)
+}
+
+/// Envoie un message. `from` et `to` : les adresses seules (l'enveloppe) ; `message` : en-têtes et corps.
+pub fn send(server: &Server, from: &str, to: &[String], message: &[u8]) -> Result<()> {
+    if to.is_empty() || to.iter().map(String::as_str).chain([from]).any(|a| a.chars().any(|c| c.is_control() || c == '<' || c == '>')) {
+        return Err(Trouble::Recipients);
+    }
+    deliver(open(server)?, from, to, message)
+}
+
+fn deliver(mut smtp: Smtp, from: &str, to: &[String], message: &[u8]) -> Result<()> {
     smtp.say(&format!("MAIL FROM:<{from}>"), 2)?;
     for rcpt in to {
         smtp.say(&format!("RCPT TO:<{rcpt}>"), 2)?;
@@ -123,8 +192,10 @@ pub fn send(server: &Server, from: &str, to: &[String], message: &[u8]) -> Resul
         body.extend_from_slice(b"\r\n");
     }
     body.extend_from_slice(b".\r\n");
-    smtp.conn.write_all(&body).and_then(|_| smtp.conn.flush()).map_err(|e| e.to_string())?;
+    smtp.write(&body)?;
     smtp.expect(2)?;
+    // le message est parti : ce qui suit ne peut plus en faire un envoi manqué, ni faire attendre
+    let _ = smtp.conn.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = smtp.say("QUIT", 2);
     Ok(())
 }
@@ -194,7 +265,7 @@ mod tests {
     }
 
     fn server(port: u16, password: &'static str) -> Server<'static> {
-        Server { host: "127.0.0.1", port, security: Security::Plain, user: "sam", password, bearer: false }
+        Server { endpoint: Endpoint::new("127.0.0.1", port, Security::Plain), user: "sam", password, bearer: false }
     }
 
     #[test]
@@ -218,10 +289,98 @@ mod tests {
         // un mauvais mot de passe, un destinataire inconnu : le message du serveur revient tel quel
         let (port, _) = stage("AUTH PLAIN");
         let refused = send(&server(port, "wrong"), "sam@example.com", &["ann@example.com".into()], b"x\r\n").unwrap_err();
-        assert!(refused.starts_with("535") && refused.contains("credentials invalid"), "{refused}");
+        assert!(matches!(&refused, Trouble::SignIn(m) if m.starts_with("535") && m.contains("credentials invalid")), "{refused:?}");
         let (port, _) = stage("AUTH PLAIN");
         let unknown = send(&server(port, "pw"), "sam@example.com", &["nobody@example.com".into()], b"x\r\n").unwrap_err();
-        assert!(unknown.contains("No such user"), "{unknown}");
+        assert!(matches!(&unknown, Trouble::Refused(m) if m.contains("No such user")), "{unknown:?}");
         assert!(send(&Server { user: "", ..server(1, "") }, "a@b.c", &[], b"x").is_err());
+        assert_eq!(send(&server(1, ""), "a@b.c", &["x@y.z>\r\nRCPT TO:<evil@y.z".into()], b"x"), Err(Trouble::Recipients));
+        // s'identifier sans rien envoyer
+        let (port, seen) = stage("AUTH PLAIN");
+        assert_eq!(check(&server(port, "pw")), Ok(String::new()));
+        assert!(!seen.recv().unwrap().iter().any(|l| l.starts_with("MAIL") || l.starts_with("DATA")));
+        // un serveur qui n'accepte pas de mot de passe n'en reçoit pas
+        let (port, seen) = stage("AUTH XOAUTH2");
+        assert_eq!(check(&server(port, "pw")), Err(Trouble::NoPasswords("127.0.0.1".into())));
+        assert!(!seen.recv().unwrap().iter().any(|l| l.contains(&base64(b"\0sam\0pw"))));
+    }
+}
+
+/// Des serveurs d'envoi hostiles.
+#[cfg(test)]
+mod hostile {
+    use super::*;
+    use crate::fuzz;
+    use std::net::TcpListener;
+
+    fn shouts(data: Vec<u8>) -> (u16, std::sync::mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+            let _ = stream.write_all(&data);
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let mut heard = Vec::new();
+            let _ = stream.read_to_end(&mut heard);
+            let _ = tx.send(String::from_utf8_lossy(&heard).into_owned());
+        });
+        (port, rx)
+    }
+
+    fn to(port: u16, security: Security) -> Server<'static> {
+        Server { endpoint: Endpoint::new("127.0.0.1", port, security), user: "sam", password: "s3cret", bearer: false }
+    }
+
+    #[test]
+    fn random_and_endless_answers() {
+        let seed = b"220 hi
+250-x
+250-AUTH PLAIN LOGIN
+250 8BITMIME
+235 ok
+250 ok
+250 ok
+354 go
+250 done
+221 bye
+";
+        let one = |said: Vec<u8>| {
+            open_over(Conn::Said(io::Cursor::new(said)), &to(1, Security::Plain)).and_then(|smtp| {
+                deliver(
+                    smtp,
+                    "a@b.c",
+                    &["d@e.f".into()],
+                    b"x
+",
+                )
+            })
+        };
+        let n = fuzz::run(1.0, |rng| {
+            let _ = one(rng.mangle(seed));
+        });
+        assert!(n > 100, "{n}");
+        assert!(one(seed.to_vec()).is_ok());
+        for endless in [
+            b"220-x
+"
+            .repeat(300_000),
+            b"x".repeat(3_000_000),
+        ] {
+            assert!(one(endless).is_err());
+        }
+    }
+
+    #[test]
+    fn encryption_cannot_be_turned_off() {
+        // pas de chiffrement proposé, ou des réponses glissées en clair avant lui : ni mot de passe ni message
+        for answer in ["502 no\r\n235 ok\r\n250 ok\r\n", "220 go\r\n250-AUTH PLAIN\r\n250 ok\r\n235 ok\r\n"] {
+            let (port, rx) = shouts(format!("220 hi\r\n250-x\r\n250 AUTH PLAIN\r\n{answer}").into_bytes());
+            let failed = send(&to(port, Security::StartTls), "a@b.c", &["d@e.f".into()], b"the message\r\n");
+            assert!(matches!(&failed, Err(Trouble::Encryption(..))), "{failed:?}");
+            let heard = rx.recv().unwrap();
+            assert!(heard.ends_with("STARTTLS\r\n") && !heard.contains("AUTH") && !heard.contains("the message"), "{heard}");
+        }
     }
 }

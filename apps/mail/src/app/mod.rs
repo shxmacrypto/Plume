@@ -6,6 +6,7 @@ pub mod forms;
 pub mod i18n;
 pub mod settings;
 pub mod view;
+pub mod words;
 
 use forms::{Confirm, Sheet};
 use i18n::Strings;
@@ -13,7 +14,9 @@ use mail_core::{
     engine::{Command, Engine, News, Work},
     imap::{Folder, Role},
     message::{self, Parsed, Summary, fold},
+    providers::Kind,
     store::{Account, Contact, Store},
+    trouble::Trouble,
 };
 use plume_ui::{Area, Button, Canvas, Cursor, Cx, EditStyle, Event, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window, m, rect};
 use settings::Settings;
@@ -28,8 +31,13 @@ const TIMER_TOAST: usize = 2;
 const TIMER_SEARCH: usize = 3;
 /// Le serveur a annoncé du nouveau : on relève, une fois la rafale d'annonces passée.
 const TIMER_PUSH: usize = 4;
+/// Un message en cours d'écriture est gardé sur ce PC de temps en temps.
+pub const TIMER_KEEP: usize = 5;
 /// Le courrier est relevé tout seul à cet intervalle.
 const SYNC_EVERY_MS: u32 = 180_000;
+/// Ce qu'un message affiche au plus : lignes, et caractères d'une ligne (une plus longue se coupe en plusieurs).
+const LINES_MOST: usize = 3000;
+const LINE_MOST: usize = 3000;
 
 const K_BACK: u16 = 0x08;
 const K_TAB: u16 = 0x09;
@@ -91,6 +99,15 @@ pub enum Id {
     SheetReveal,
     /// « Se connecter avec Microsoft », à la place du mot de passe.
     SignIn,
+    /// La page officielle du fournisseur ; les réglages du domaine, à chercher puis à prendre ; ajouter sans essayer.
+    Page,
+    LookUp,
+    UseFound,
+    SheetAnyway,
+    /// L'adresse qui écrit : le compte suivant.
+    From,
+    /// Ce qui ne va pas, dans la barre d'état : ouvrir les réglages du compte.
+    StatusError,
     Attach,
     SaveDraft,
     Chip(usize),
@@ -118,6 +135,10 @@ pub enum Action {
     Theme(&'static str),
     Lang(&'static str),
     OpenLink(String),
+    /// Écrire à cette adresse.
+    Write(String),
+    /// Le menu d'un compte.
+    Account(usize),
 }
 
 pub struct Menu {
@@ -133,7 +154,11 @@ pub struct MailBox {
     pub folders: Vec<Folder>,
     pub work: Work,
     /// La dernière commande n'a pas abouti : pourquoi.
-    pub error: Option<String>,
+    pub error: Option<Trouble>,
+    /// Ce qui distingue cette mise au travail des précédentes : les nouvelles tardives d'un fil lâché ne comptent plus.
+    pub serial: u64,
+    /// Les messages non lus de chaque dossier vu.
+    pub unread: std::collections::HashMap<String, usize>,
 }
 
 /// Le message ouvert à droite.
@@ -151,6 +176,8 @@ pub struct Reading {
     pub laid_for: f32,
     pub scroll: f32,
     pub max_scroll: f32,
+    /// Le message est trop long : seul son début est affiché.
+    pub cut: bool,
 }
 
 /// Ce qu'une ligne de la liste montre de sa conversation.
@@ -178,6 +205,7 @@ pub struct Lay {
     pub search: Rect,
     pub search_text: Rect,
     pub list_max: f32,
+    pub nav_max: f32,
 }
 
 pub struct App {
@@ -208,6 +236,9 @@ pub struct App {
     pub suggest_at: usize,
     pub sel: Option<u32>,
     pub list_scroll: f32,
+    pub nav_scroll: f32,
+    /// La hauteur mesurée du conseil affiché dans la boîte du compte : (son texte et sa largeur, sa hauteur).
+    pub measured: Option<(String, f32, f32)>,
     pub reading: Option<Reading>,
     pub filter: String,
     pub edit: Option<Editing>,
@@ -221,6 +252,14 @@ pub struct App {
     /// Pour décoder le logo de la barre de titre.
     pub wic: windows::Win32::Graphics::Imaging::IWICImagingFactory,
     pub active: bool,
+    /// Les mises au travail de comptes, et les essais de comptes, jusqu'ici.
+    pub serials: u64,
+    pub tries: u64,
+    /// Ce qui est gardé sur ce PC du message en cours d'écriture.
+    pub kept: Option<([String; 4], usize, bool)>,
+    /// Essais automatiques : les adresses qui se seraient ouvertes dans le navigateur.
+    #[cfg(feature = "test-hook")]
+    pub opened: Vec<String>,
 }
 
 /// Les adresses web d'un texte, dans l'ordre, sans doublon (les vingt premières).
@@ -228,7 +267,10 @@ fn links_in(text: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for word in text.split(|c: char| c.is_whitespace() || "()<>[]\"".contains(c)) {
         let url = word.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
-        if (url.starts_with("https://") || url.starts_with("http://")) && url.len() > 10 && !out.iter().any(|u| u == url) {
+        let lower: String = url.chars().take(8).collect::<String>().to_ascii_lowercase();
+        let web = (lower.starts_with("https://") || lower.starts_with("http://")) && url.len() > 10 && url.len() < 4000;
+        let mail = !web && url.len() < 320 && url.contains('@') && message::addresses(url).len() == 1;
+        if (web || mail) && !out.iter().any(|u| u == url) {
             out.push(url.to_string());
             if out.len() == 20 {
                 break;
@@ -238,7 +280,77 @@ fn links_in(text: &str) -> Vec<String> {
     out
 }
 
+/// Le serveur où mène une adresse web, tel que le navigateur l'appellera (« xn--... » pour un nom à lettres
+/// étrangères, qui peut en imiter un autre), et l'adresse récrite avec lui.
+pub fn real_address(url: &str) -> Option<(String, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(end);
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => (h, format!(":{p}")),
+        _ => (host_port, String::new()),
+    };
+    let ascii = if host.is_ascii() {
+        host.to_ascii_lowercase()
+    } else {
+        let wide: Vec<u16> = host.encode_utf16().collect();
+        let mut out = vec![0u16; 512];
+        let n = unsafe { windows::Win32::Globalization::IdnToAscii(Default::default(), &wide, Some(&mut out)) };
+        if n <= 0 {
+            return None;
+        }
+        String::from_utf16_lossy(&out[..n as usize])
+    };
+    let user = authority.rsplit_once('@').map(|(u, _)| format!("{u}@")).unwrap_or_default();
+    (!ascii.is_empty()).then(|| (ascii.clone(), format!("{scheme}://{user}{ascii}{port}{path}")))
+}
+
+/// Une adresse web à relire avant de l'ouvrir : elle cache son serveur derrière autre chose, ou elle est très longue.
+fn needs_a_look(url: &str, host: &str) -> bool {
+    let authority = url.split_once("://").map_or("", |(_, r)| r.split(['/', '?', '#', '\\']).next().unwrap_or_default());
+    authority.contains('@')
+        || host.contains("xn--")
+        || host.split('.').all(|l| l.bytes().all(|b| b.is_ascii_digit()))
+        || url.chars().count() > 90
+        || url.contains('\\')
+}
+
 impl App {
+    /// Ouvre une adresse web dans le navigateur. Seules les adresses web : jamais un fichier ni un programme.
+    pub fn open_url(&mut self, url: String, cx: &mut Cx) {
+        let lower = url.get(..8).unwrap_or_default().to_ascii_lowercase();
+        if !(lower.starts_with("https://") || lower.starts_with("http://")) || url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') {
+            return;
+        }
+        // essais automatiques : aucun navigateur ne s'ouvre
+        #[cfg(feature = "test-hook")]
+        if std::env::var_os("PLUME_MAIL_PROFILE").is_some() {
+            self.opened.push(url);
+            return;
+        }
+        cx.after(move |w| {
+            w.open(&url);
+        });
+    }
+
+    /// Ouvre un lien d'un message : une adresse de courrier, c'est écrire ; une adresse web qui se déguise se relit d'abord.
+    fn open_link(&mut self, url: &str, cx: &mut Cx) {
+        let Some((host, real)) = real_address(url) else { return };
+        if !needs_a_look(url, &host) {
+            return self.open_url(real, cx);
+        }
+        let shown: String = real.chars().take(600).collect();
+        self.end_edit();
+        self.sheet = Some(Sheet::Confirm {
+            title: self.s.link_title.into(),
+            text: self.s.fill(self.s.link_text, &[&host, &shown]),
+            action: self.s.link_open.into(),
+            what: Confirm::OpenLink(real),
+            danger: false,
+        });
+    }
+
     /// Installée, l'application regarde s'il existe une version plus récente de la suite : un bouton l'annonce
     /// dans la barre de titre, et Plume Suite met tout à jour.
     fn watch_updates(&self) {
@@ -280,6 +392,8 @@ impl App {
             suggest_at: 0,
             sel: None,
             list_scroll: 0.0,
+            nav_scroll: 0.0,
+            measured: None,
             reading: None,
             filter: String::new(),
             edit: None,
@@ -292,36 +406,58 @@ impl App {
             toast: None,
             wic,
             active: true,
+            serials: 0,
+            tries: 0,
+            kept: None,
+            #[cfg(feature = "test-hook")]
+            opened: vec![],
         };
         app.watch_updates();
         for account in app.store.accounts() {
             app.start_box(account);
         }
-        match app.boxes.is_empty() {
-            // premier lancement : la boîte « Ajouter un compte » s'ouvre d'elle-même
-            true => app.ask_account(None),
-            false => {
-                let inbox = app.inbox_of(0);
-                app.open_folder(0, inbox);
+        if !app.boxes.is_empty() {
+            let inbox = app.inbox_of(0);
+            app.open_folder(0, inbox);
+            // les autres comptes aussi ont pu recevoir du courrier
+            for b in 1..app.boxes.len() {
+                let folder = app.inbox_of(b);
+                app.boxes[b].engine.send(Command::Sync { folder });
             }
         }
         win.timer(TIMER_SYNC, Some(SYNC_EVERY_MS));
         app
     }
 
+    /// La fenêtre est là : les boîtes qui ont un champ de saisie peuvent s'ouvrir (il se pose sur elle).
+    pub fn ready(&mut self) {
+        match self.boxes.is_empty() {
+            // premier lancement : la boîte « Ajouter un compte » s'ouvre d'elle-même
+            true => self.ask_account(None),
+            false => self.bring_back_unsent(),
+        }
+    }
+
     /// Met un compte au travail : son fil, et ce qu'on gardait de lui sur le disque.
     pub fn start_box(&mut self, account: Account) -> usize {
         let sender = self.win.sender();
         let push = std::env::var_os("PLUME_MAIL_NO_PUSH").is_none();
+        self.serials += 1;
+        let serial = self.serials;
         let engine = Engine::start(account.clone(), self.store.clone(), push, move |news| {
             sender.send(move |h, cx| {
                 if let Some(app) = h.as_any().downcast_mut::<App>() {
-                    app.on_news(news, cx);
+                    app.on_news(serial, news, cx);
                 }
             });
         });
         let folders = self.store.folders(&account.id);
-        self.boxes.push(MailBox { account, engine, folders, work: Work::Idle, error: None });
+        let mut unread = std::collections::HashMap::new();
+        if let Some(inbox) = folders.iter().find(|f| f.role == Role::Inbox) {
+            let n = self.store.listing(&account.id, &inbox.raw).messages.iter().filter(|m| !m.flags.seen).count();
+            unread.insert(inbox.raw.clone(), n);
+        }
+        self.boxes.push(MailBox { account, engine, folders, work: Work::Idle, error: None, serial, unread });
         self.boxes.len() - 1
     }
 
@@ -338,6 +474,7 @@ impl App {
             Id::Flag => format!("{} (Ctrl+D)", if flags.is_some_and(|f| f.flagged) { s.unflag } else { s.flag }),
             Id::Sync => format!("{} (F5)", s.sync),
             Id::New => format!("{} (Ctrl+N)", s.new_message),
+            Id::StatusError => s.fix.to_string(),
             _ => return None,
         })
     }
@@ -509,6 +646,7 @@ impl App {
             laid_for: 0.0,
             scroll: 0.0,
             max_scroll: 0.0,
+            cut: false,
         });
         self.boxes[b].engine.send(Command::Read { folder, uid });
         let row = self.shown.iter().position(|&k| self.messages[k].uid == uid).unwrap_or(row);
@@ -534,8 +672,9 @@ impl App {
 
     // ───────────────────────── les nouvelles des comptes ─────────────────────────
 
-    pub fn on_news(&mut self, news: News, cx: &mut Cx) {
-        let find = |boxes: &[MailBox], id: &str| boxes.iter().position(|mb| mb.account.id == id);
+    pub fn on_news(&mut self, serial: u64, news: News, cx: &mut Cx) {
+        // les nouvelles d'un fil lâché (compte retiré, ou reparti avec d'autres réglages) ne comptent plus
+        let find = |boxes: &[MailBox], id: &str| boxes.iter().position(|mb| mb.account.id == id && mb.serial == serial);
         match news {
             News::Folders { account, folders } => {
                 if let Some(b) = find(&self.boxes, &account) {
@@ -546,6 +685,7 @@ impl App {
             News::Messages { account, folder, messages } => {
                 let Some(b) = find(&self.boxes, &account) else { return };
                 self.boxes[b].error = None;
+                self.boxes[b].unread.insert(folder.clone(), messages.iter().filter(|m| !m.flags.seen).count());
                 if self.cur.as_ref().is_some_and(|(cb, cf)| *cb == b && *cf == folder) {
                     self.messages = messages;
                     self.regroup();
@@ -559,7 +699,8 @@ impl App {
             News::Message { account, folder, uid, message } => {
                 let Some(b) = find(&self.boxes, &account) else { return };
                 if let Some(r) = self.reading.as_mut().filter(|r| r.account == b && r.folder == folder && r.uid == uid) {
-                    r.paragraphs = message.text.lines().map(str::to_string).collect();
+                    (r.paragraphs, r.cut) = paragraphs(&message.text);
+                    r.cut |= message.cut;
                     r.links = links_in(&message.text);
                     r.message = Some(*message);
                     r.laid_for = 0.0;
@@ -567,8 +708,8 @@ impl App {
                 }
             }
             News::Sent { account, result } => {
-                if find(&self.boxes, &account).is_some() {
-                    self.on_sent(result);
+                if let Some(b) = find(&self.boxes, &account) {
+                    self.on_sent(b, result);
                 }
             }
             News::DraftSaved { account, result } => {
@@ -578,7 +719,7 @@ impl App {
                     {
                         self.boxes[b].engine.send(Command::Sync { folder: folder.clone() });
                     }
-                    self.on_draft_saved(result);
+                    self.on_draft_saved(b, result);
                 }
             }
             News::Found { account, folder, text, uids, extra } => {
@@ -615,13 +756,13 @@ impl App {
             }
             News::Failed { account, why } => {
                 if let Some(b) = find(&self.boxes, &account) {
-                    // un refus de s'identifier : dit simplement, suivi des mots du serveur
-                    let lower = why.to_lowercase();
-                    let refused =
-                        ["authenticationfailed", "invalid credentials", "authentication failed", "login failed", "535"].iter().any(|k| lower.contains(k));
-                    let why = if refused { format!("{} ({why})", self.s.sign_in_refused) } else { why };
-                    self.boxes[b].error = Some(why.clone());
-                    self.toast(why);
+                    let text = words::trouble(self.s, &why, self.boxes[b].account.kind());
+                    // la même panne à chaque relève se dit une fois, et reste dans la barre d'état
+                    let again = self.boxes[b].error.as_ref() == Some(&why);
+                    self.boxes[b].error = Some(why);
+                    if !again {
+                        self.toast(text);
+                    }
                 }
             }
         }
@@ -630,14 +771,21 @@ impl App {
 
     // ───────────────────────── ce que l'on fait des messages ─────────────────────────
 
-    pub fn sync(&mut self) {
-        if let Some((b, folder)) = self.cur.clone() {
-            self.boxes[b].engine.send(Command::Sync { folder });
-        } else {
-            for b in 0..self.boxes.len() {
-                let folder = self.inbox_of(b);
+    /// Relève le courrier : le dossier affiché et la boîte de réception de chaque compte. `asked` : la personne le
+    /// demande ; tout seul, un compte dont le mot de passe est refusé n'insiste pas (son serveur le bloquerait).
+    pub fn sync(&mut self, asked: bool) {
+        for b in 0..self.boxes.len() {
+            if !asked && self.boxes[b].error.as_ref().is_some_and(Trouble::needs_the_person) {
+                continue;
+            }
+            let inbox = self.inbox_of(b);
+            if let Some((cb, folder)) = self.cur.clone()
+                && cb == b
+                && folder != inbox
+            {
                 self.boxes[b].engine.send(Command::Sync { folder });
             }
+            self.boxes[b].engine.send(Command::Sync { folder: inbox });
         }
     }
 
@@ -674,6 +822,7 @@ impl App {
                     text: self.s.delete_text.into(),
                     action: self.s.delete.into(),
                     what: Confirm::DeleteMessage { account: b, folder, uid },
+                    danger: true,
                 });
             }
         }
@@ -734,7 +883,7 @@ impl App {
             Id::Delete => self.delete(),
             Id::Unread => self.toggle("\\Seen"),
             Id::Flag => self.toggle("\\Flagged"),
-            Id::Sync => self.sync(),
+            Id::Sync => self.sync(true),
             Id::More => self.more_menu(),
             Id::Search => self.start_search(),
             Id::SearchClear => {
@@ -756,7 +905,7 @@ impl App {
             Id::Row(row) => self.select(row),
             Id::ThreadToggle(row) => self.fold_thread(row, None),
             Id::EditDraft => self.edit_draft(),
-            Id::Attachment(i) => self.save_attachment(i, cx),
+            Id::Attachment(i) => self.ask_attachment(i, cx),
             Id::Links => self.links_menu(),
             Id::CopyText => {
                 if let Some(text) = self.reading.as_ref().and_then(|r| r.message.as_ref()).map(|m| m.text.clone()) {
@@ -772,6 +921,17 @@ impl App {
             Id::MenuDim => self.menu = None,
             Id::Field(_) | Id::SheetOk | Id::SheetCancel | Id::SheetReveal | Id::SignIn | Id::Attach | Id::SaveDraft | Id::Chip(_) | Id::Suggest(_) => {
                 self.sheet_click(id, cx)
+            }
+            Id::Page | Id::LookUp | Id::UseFound | Id::SheetAnyway | Id::From => self.sheet_click(id, cx),
+            Id::StatusError => {
+                if let Some(b) = self.shown_account() {
+                    let why = self.boxes[b].error.clone();
+                    self.ask_account(Some(b));
+                    if let (Some(why), Some(Sheet::Account(f))) = (why, self.sheet.as_mut()) {
+                        f.error = Some(words::trouble(self.s, &why, self.boxes[b].account.kind()));
+                        self.place_edit();
+                    }
+                }
             }
             Id::List | Id::Reading | Id::SheetCard | Id::SheetDim => {}
         }
@@ -790,6 +950,7 @@ impl App {
                         text: format!("{email} — {}", self.s.remove_text),
                         action: self.s.remove.into(),
                         what: Confirm::RemoveAccount(b),
+                        danger: true,
                     });
                 }
             }
@@ -812,13 +973,12 @@ impl App {
                 self.s = i18n::strings(self.set.language());
                 self.update_title();
             }
-            Action::OpenLink(url) => {
-                // seules les adresses web s'ouvrent : jamais un fichier ni un programme
-                if url.starts_with("https://") || url.starts_with("http://") {
-                    cx.after(move |w| {
-                        w.open(&url);
-                    });
-                }
+            Action::OpenLink(url) => self.open_link(&url, cx),
+            Action::Write(address) => self.compose_to(&format!("mailto:{address}")),
+            Action::Account(b) => {
+                let items = self.account_items(b);
+                let at = self.hits.rect_of(|id| *id == Id::More).map_or(plume_ui::pt(self.lay.w, TOP), |r| plume_ui::pt(r.right(), r.bottom() + 6.0));
+                self.menu = Some(Menu { at, items });
             }
         }
     }
@@ -828,10 +988,13 @@ impl App {
         let s = self.s;
         let Some(button) = self.hits.rect_of(|id| *id == Id::More) else { return };
         let mut items = vec![(s.add_account.to_string(), Action::AddAccount)];
-        for (b, mb) in self.boxes.iter().enumerate() {
-            items.push((s.fill(s.edit_account, &[&mb.account.email]), Action::EditAccount(b)));
-            items.push((s.fill(s.signature_menu, &[&mb.account.email]), Action::Signature(b)));
-            items.push((s.fill(s.remove_account, &[&mb.account.email]), Action::RemoveAccount(b)));
+        // un ou deux comptes : tout est là ; davantage : chacun a son propre menu
+        for b in 0..self.boxes.len() {
+            if self.boxes.len() <= 2 {
+                items.extend(self.account_items(b));
+            } else {
+                items.push((format!("{}  ›", self.boxes[b].account.email), Action::Account(b)));
+            }
         }
         items.extend([
             ((if self.set.threads { s.threads_off } else { s.threads_on }).to_string(), Action::Threads),
@@ -846,29 +1009,57 @@ impl App {
         self.menu = Some(Menu { at: plume_ui::pt(button.right(), button.bottom() + 6.0), items });
     }
 
-    /// Le menu des liens du message ouvert.
+    /// Ce que l'on peut faire d'un compte.
+    fn account_items(&self, b: usize) -> Vec<(String, Action)> {
+        let s = self.s;
+        let Some(mb) = self.boxes.get(b) else { return vec![] };
+        let email = &mb.account.email;
+        vec![
+            (s.fill(s.edit_account, &[email]), Action::EditAccount(b)),
+            (s.fill(s.signature_menu, &[email]), Action::Signature(b)),
+            (s.fill(s.remove_account, &[email]), Action::RemoveAccount(b)),
+        ]
+    }
+
+    /// Le menu des liens du message ouvert : le vrai serveur de chacun d'abord, puis l'adresse entière.
     fn links_menu(&mut self) {
         let Some(button) = self.hits.rect_of(|id| *id == Id::Links) else { return };
-        let items: Vec<(String, Action)> = self.links().iter().map(|url| (url.clone(), Action::OpenLink(url.clone()))).collect();
+        let s = self.s;
+        let items: Vec<(String, Action)> = self
+            .links()
+            .iter()
+            .filter_map(|link| {
+                if !link.contains("://") {
+                    return Some((s.fill(s.write_to, &[link]), Action::Write(link.clone())));
+                }
+                let (host, real) = real_address(link)?;
+                Some((format!("{host}  —  {real}"), Action::OpenLink(link.clone())))
+            })
+            .collect();
         if !items.is_empty() {
             self.menu = Some(Menu { at: plume_ui::pt(button.right(), button.bottom() + 6.0), items });
         }
     }
 
     /// Enregistre une pièce jointe du message ouvert, là où l'utilisateur le demande.
-    fn save_attachment(&mut self, index: usize, cx: &mut Cx) {
+    pub fn save_attachment(&mut self, index: usize, cx: &mut Cx) {
         let Some(r) = self.reading.as_ref() else { return };
+        // le nom est déjà sans dossier, sans caractère interdit ni nom réservé (message::file_name)
         let Some(name) = r.message.as_ref().and_then(|m| m.attachments.get(index)).map(|a| a.name.clone()) else { return };
         let Some(raw) = self.boxes.get(r.account).and_then(|mb| self.store.body(&mb.account.id, &r.folder, r.uid)) else { return };
-        let Some(data) = mail_core::message::attachment(&raw, index) else { return };
+        let Some(data) = message::attachment(&raw, index) else { return };
         let (s, hwnd) = (self.s, self.win.hwnd);
-        // un nom sans dossier ni caractère interdit par Windows
-        let safe: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
-        let ext = safe.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
+        let ext = name.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
         cx.after(move |win| {
-            let Some(path) = plume_ui::dialogs::save_as(hwnd, s.save_title, &safe, &ext, &[(s.all_files, "*.*")]) else { return };
+            let Some(path) = plume_ui::dialogs::save_as(hwnd, s.save_title, &name, &ext, &[(s.all_files, "*.*")]) else { return };
             let text = match std::fs::write(&path, &data) {
-                Ok(()) => s.fill(s.saved_to, &[&path.display().to_string()]),
+                Ok(()) => {
+                    // Windows sait ainsi que le fichier vient d'ailleurs : il prévient avant de l'exécuter
+                    let mut mark = path.clone().into_os_string();
+                    mark.push(":Zone.Identifier");
+                    let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+                    s.fill(s.saved_to, &[&path.display().to_string()])
+                }
                 Err(_) => s.save_failed.to_string(),
             };
             win.with(|h, _| {
@@ -876,6 +1067,24 @@ impl App {
                     app.toast(text);
                 }
             });
+        });
+    }
+
+    /// Enregistrer une pièce jointe ; une qui peut lancer un programme se dit d'abord.
+    fn ask_attachment(&mut self, index: usize, cx: &mut Cx) {
+        let Some(name) = self.reading.as_ref().and_then(|r| r.message.as_ref()).and_then(|m| m.attachments.get(index)).map(|a| a.name.clone()) else {
+            return;
+        };
+        if !message::can_run(&name) {
+            return self.save_attachment(index, cx);
+        }
+        self.end_edit();
+        self.sheet = Some(Sheet::Confirm {
+            title: self.s.run_title.into(),
+            text: self.s.fill(self.s.run_text, &[&name]),
+            action: self.s.run_save.into(),
+            what: Confirm::SaveAttachment(index),
+            danger: true,
         });
     }
 
@@ -916,6 +1125,8 @@ impl App {
             if let Some(r) = self.reading.as_mut() {
                 r.scroll = (r.scroll - dy * 60.0).clamp(0.0, r.max_scroll);
             }
+        } else if self.lay.nav.contains(p) {
+            self.nav_scroll = (self.nav_scroll - dy * 60.0).clamp(0.0, self.lay.nav_max);
         } else if self.lay.list.contains(p) {
             self.list_scroll = (self.list_scroll - dy * ROW_H * 1.5).clamp(0.0, self.lay.list_max);
         }
@@ -991,7 +1202,7 @@ impl App {
             K_NEXT | K_SPACE => self.scroll_reading(page),
             K_PRIOR => self.scroll_reading(-page),
             K_DELETE | K_BACK => self.delete(),
-            K_F5 => self.sync(),
+            K_F5 => self.sync(true),
             K_ESCAPE => {
                 self.filter.clear();
                 self.refilter();
@@ -1029,7 +1240,18 @@ impl App {
         cx.repaint();
     }
 
+    /// Le compte dont la barre d'état parle.
+    pub fn shown_account(&self) -> Option<usize> {
+        self.cur.as_ref().map(|c| c.0).or((!self.boxes.is_empty()).then_some(0)).filter(|b| *b < self.boxes.len())
+    }
+
+    /// Le fournisseur du compte affiché, pour expliquer ce qui ne va pas.
+    pub fn kind_of(&self, b: usize) -> Kind {
+        self.boxes.get(b).map_or(Kind::Other, |mb| mb.account.kind())
+    }
+
     fn on_close(&mut self) {
+        self.keep_unsent();
         self.set.win = self.win.placement();
         self.set.save();
     }
@@ -1075,7 +1297,21 @@ impl Handler for App {
                 self.theme = Theme::new(self.set.dark(), Some(self.set.accent_color()));
                 cx.repaint();
             }
-            Event::Timer(TIMER_SYNC) => self.sync(),
+            Event::Timer(TIMER_SYNC) => self.sync(false),
+            Event::Timer(TIMER_KEEP) => {
+                self.keep_unsent();
+                if !matches!(self.sheet, Some(Sheet::Compose(_))) {
+                    cx.timer(TIMER_KEEP, None);
+                }
+            }
+            Event::Opened(text) => {
+                // essais automatiques : la fenêtre ne passe pas devant
+                if std::env::var_os("PLUME_MAIL_NOACTIVATE").is_none() {
+                    self.win.bring_to_front();
+                }
+                self.compose_to(&text);
+                cx.repaint();
+            }
             Event::Timer(TIMER_SEARCH) => {
                 cx.timer(TIMER_SEARCH, None);
                 self.search_text();
@@ -1140,4 +1376,61 @@ impl Handler for App {
 /// La zone de texte d'un champ dessiné : un peu en retrait de son cadre.
 pub fn text_of(field: Rect) -> Rect {
     rect(field.x + 10.0, field.y, (field.w - 20.0).max(10.0), field.h)
+}
+
+/// Le texte d'un message, ligne par ligne, prêt à dessiner : une ligne immense se coupe, un texte immense s'arrête
+/// (vrai : il a été coupé). La fenêtre ne doit pas se figer pour un message.
+fn paragraphs(text: &str) -> (Vec<String>, bool) {
+    let mut out = vec![];
+    for line in text.lines() {
+        let mut rest = line;
+        loop {
+            if out.len() == LINES_MOST {
+                return (out, true);
+            }
+            match rest.char_indices().nth(LINE_MOST) {
+                Some((cut, _)) => {
+                    out.push(rest[..cut].to_string());
+                    rest = &rest[cut..];
+                }
+                None => {
+                    out.push(rest.to_string());
+                    break;
+                }
+            }
+        }
+    }
+    (out, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_show_where_they_lead() {
+        assert_eq!(real_address("https://example.com/a?b").unwrap(), ("example.com".into(), "https://example.com/a?b".into()));
+        assert_eq!(real_address("https://bank.example@evil.example/x").unwrap().0, "evil.example");
+        assert_eq!(real_address("https://bank.example\\@evil.example/x").unwrap().0, "bank.example");
+        assert_eq!(real_address("http://EXAMPLE.com:8080").unwrap(), ("example.com".into(), "http://example.com:8080".into()));
+        // des lettres cyrilliques qui imitent « paypal »
+        assert!(real_address("https://\u{440}aypal.com/").unwrap().0.starts_with("xn--"));
+        let look = |url: &str| needs_a_look(url, &real_address(url).unwrap().0);
+        assert!(look("https://bank.example@evil.example/") && look("https://10.0.0.1/") && look("https://\u{440}aypal.com/"));
+        assert!(look(&format!("https://example.com/{}", "a".repeat(100))) && !look("https://example.com/notes?id=1"));
+        assert!(real_address("mailto:x").is_none() && real_address("https://").is_none());
+        assert_eq!(
+            links_in("see (https://a.example/x), HTTP://b.example/y. ann@c.example; file:///c:/x javascript:alert(1)"),
+            ["https://a.example/x", "HTTP://b.example/y", "ann@c.example"]
+        );
+    }
+
+    #[test]
+    fn long_messages_are_cut_for_display() {
+        assert_eq!(paragraphs("a\n\nb"), (vec!["a".into(), "".into(), "b".into()], false));
+        let (lines, cut) = paragraphs(&"é".repeat(LINE_MOST * 2 + 5));
+        assert_eq!((lines.len(), lines[2].chars().count(), cut), (3, 5, false));
+        let (lines, cut) = paragraphs(&"x\n".repeat(LINES_MOST + 10));
+        assert!(lines.len() == LINES_MOST && cut);
+    }
 }

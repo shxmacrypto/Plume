@@ -1,8 +1,12 @@
 //! Le dessin de la fenêtre : barre d'outils, comptes et dossiers, liste des messages, message ouvert, barre d'état.
 //! Tout est redessiné à chaque image à partir de l'état ; les zones cliquables sont inscrites au passage.
 
-use super::{App, Editing, Id, Lay, ROW_H, TOP, forms::size_text};
-use mail_core::{engine::Work, imap::Role};
+use super::{
+    App, Editing, Id, Lay, ROW_H, TOP,
+    forms::{short_name, size_text},
+    words,
+};
+use mail_core::{engine::Work, imap::Role, message};
 use plume_ui::{Align, Canvas, Color, Font, PaintCx, Rect, Theme, icons, m, rect};
 use windows::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
@@ -61,7 +65,7 @@ impl App {
         let month = s.months[(mo as usize).clamp(1, 12) - 1];
         if (y, mo, d) == (now.wYear, now.wMonth, now.wDay) {
             format!("{h:02}:{mi:02}")
-        } else if (y, mo, d + 1) == (now.wYear, now.wMonth, now.wDay) {
+        } else if local(ts + 86_400).is_some_and(|(y, mo, d, ..)| (y, mo, d) == (now.wYear, now.wMonth, now.wDay)) {
             s.yesterday.to_string()
         } else if y == now.wYear {
             match s.lang {
@@ -92,6 +96,7 @@ impl App {
             search,
             search_text: rect(search.x + 32.0, search.y, (search.w - 60.0).max(20.0), search.h),
             list_max: 0.0,
+            nav_max: 0.0,
         };
         self.paint_reading(c, &t);
         self.paint_list(c, &t);
@@ -235,8 +240,11 @@ impl App {
         c.fill(nav, t.bg2);
         c.vline(nav.right() - 1.0, nav.y, nav.h, t.sep);
         c.clip(nav);
-        let unread = self.messages.iter().filter(|m| !m.flags.seen).count();
-        let mut y = nav.y + 10.0;
+        // plusieurs comptes peuvent dépasser la fenêtre : la barre défile
+        let total = 10.0 + self.boxes.iter().map(|mb| (1 + mb.folders.len()) as f32 * m::NAV_ROW_H + 10.0).sum::<f32>() + m::NAV_ROW_H + 8.0;
+        self.lay.nav_max = (total - nav.h).max(0.0);
+        self.nav_scroll = self.nav_scroll.clamp(0.0, self.lay.nav_max);
+        let mut y = nav.y + 10.0 - c.snap(self.nav_scroll);
         for b in 0..self.boxes.len() {
             // le compte : un clic ouvre sa boîte de réception
             let r = rect(nav.x + 6.0, y, nav.w - 12.0, m::NAV_ROW_H);
@@ -249,10 +257,11 @@ impl App {
             if mb.error.is_some() {
                 c.fill_round(rect(r.right() - 16.0, r.y + 11.0, 8.0, 8.0), 4.0, t.red);
             }
-            self.hits.add(r, Id::Account(b));
+            self.hits.add(r.intersect(&nav), Id::Account(b));
             y += m::NAV_ROW_H;
             for f in 0..self.boxes[b].folders.len() {
-                let folder = &self.boxes[b].folders[f];
+                let mb = &self.boxes[b];
+                let folder = &mb.folders[f];
                 let r = rect(nav.x + 6.0, y, nav.w - 12.0, m::NAV_ROW_H);
                 let current = self.cur.as_ref().is_some_and(|(cb, raw)| *cb == b && *raw == folder.raw);
                 if current {
@@ -272,7 +281,9 @@ impl App {
                 let x = r.x + 22.0 + folder.depth as f32 * 14.0;
                 c.icon(icon, rect(x, r.y + 7.0, 16.0, 16.0), if current { t.accent } else { t.t3 });
                 let label = self.folder_label(folder);
-                let count = if current && unread > 0 { unread.to_string() } else { String::new() };
+                // le nombre de non-lus, là où il veut dire quelque chose
+                let unread = if matches!(folder.role, Role::Drafts | Role::Sent | Role::Trash) { 0 } else { mb.unread.get(&folder.raw).copied().unwrap_or(0) };
+                let count = if unread > 0 { unread.to_string() } else { String::new() };
                 let cw = if count.is_empty() { 0.0 } else { c.text_width(&count, Font::SmallBold) + 14.0 };
                 let ink = match (folder.no_select, current) {
                     (true, _) => t.t4,
@@ -284,7 +295,7 @@ impl App {
                     c.text(&count, rect(r.right() - cw - 4.0, r.y, cw, r.h), Font::SmallBold, t.accent, Align::Right);
                 }
                 if !folder.no_select {
-                    self.hits.add(r, Id::Folder(b, f));
+                    self.hits.add(r.intersect(&nav), Id::Folder(b, f));
                 }
                 y += m::NAV_ROW_H;
             }
@@ -296,8 +307,13 @@ impl App {
         }
         c.icon(&icons::PLUS, rect(r.x + 8.0, r.y + 7.0, 16.0, 16.0), t.t3);
         c.text(s.add_account, rect(r.x + 32.0, r.y, r.w - 40.0, r.h), Font::Body, t.t3, Align::Left);
-        self.hits.add(r, Id::AddAccount);
+        self.hits.add(r.intersect(&nav), Id::AddAccount);
         c.unclip();
+        if self.lay.nav_max > 0.0 {
+            let thumb_h = (nav.h * nav.h / total).max(28.0);
+            let ty = nav.y + (nav.h - thumb_h) * (self.nav_scroll / self.lay.nav_max);
+            c.fill_round(rect(nav.right() - 6.0, ty, 4.0, thumb_h), 2.0, t.t4);
+        }
     }
 
     fn paint_list(&mut self, c: &mut Canvas, t: &Theme) {
@@ -469,10 +485,11 @@ impl App {
         let subject = if sum.subject.is_empty() { s.no_subject } else { sum.subject.as_str() };
         let subject_h = c.text_height(subject, width, Font::Title);
         let note_h = if msg.from_html { c.text_height(s.from_html, width, Font::Small) + 12.0 } else { 0.0 };
+        let cut_h = if r.cut { 30.0 } else { 0.0 };
         let files_h = if msg.attachments.is_empty() { 0.0 } else { 40.0 };
         let head_h = 22.0 + subject_h + 12.0 + 22.0 + 20.0 + 14.0 + files_h + 44.0 + 12.0;
         let body_h: f32 = r.heights.iter().sum();
-        r.max_scroll = (head_h + note_h + body_h + 30.0 - area.h).max(0.0);
+        r.max_scroll = (head_h + note_h + body_h + cut_h + 30.0 - area.h).max(0.0);
         r.scroll = r.scroll.clamp(0.0, r.max_scroll);
         let scroll = c.snap(r.scroll);
         c.clip(area);
@@ -489,7 +506,8 @@ impl App {
         c.text(&who, rect(x, y, (width - when_w - 8.0).max(10.0), 22.0), Font::BodyBold, t.t1, Align::Left);
         c.text(&when, rect(x + width - when_w, y, when_w, 22.0), Font::Small, t.t3, Align::Right);
         y += 22.0;
-        let to = if msg.cc.is_empty() { format!("{} {}", s.to, sum.to) } else { format!("{} {}   {} {}", s.to, sum.to, s.cc, msg.cc) };
+        let few = |list: &str| list.chars().take(300).collect::<String>();
+        let to = if msg.cc.is_empty() { format!("{} {}", s.to, few(&sum.to)) } else { format!("{} {}   {} {}", s.to, few(&sum.to), s.cc, few(&msg.cc)) };
         c.text(&to, rect(x, y, width, 20.0), Font::Small, t.t3, Align::Left);
         y += 20.0 + 14.0;
         let mut hits: Vec<(Rect, Id)> = vec![];
@@ -497,15 +515,18 @@ impl App {
         if !msg.attachments.is_empty() {
             let mut cx = x;
             for (i, a) in msg.attachments.iter().enumerate() {
-                let label = format!("{}  ·  {}", a.name, size_text(a.size));
+                // la vraie extension, la dernière, se voit toujours : un nom trop long perd son milieu
+                let label = format!("{}  ·  {}", short_name(&a.name, 44), size_text(a.size));
                 let w = (c.text_width(&label, Font::Small) + 40.0).min(width);
-                if cx + w > x + width && cx > x {
+                if cx + w > x + width - 34.0 && cx > x {
+                    c.text(&format!("+{}", msg.attachments.len() - i), rect(cx, y, 34.0, 28.0), Font::Small, t.t3, Align::Left);
                     break;
                 }
+                let runs = message::can_run(&a.name);
                 let chip = rect(cx, y, w, 28.0);
                 c.fill_round(chip, 14.0, if hover == Some(Id::Attachment(i)) { t.fill2 } else { t.fill });
-                c.icon(&icons::CLIP, rect(chip.x + 10.0, chip.y + 7.0, 14.0, 14.0), t.t3);
-                c.text(&label, rect(chip.x + 30.0, chip.y, w - 38.0, chip.h), Font::Small, t.t1, Align::Left);
+                c.icon(&icons::CLIP, rect(chip.x + 10.0, chip.y + 7.0, 14.0, 14.0), if runs { t.orange } else { t.t3 });
+                c.text(&label, rect(chip.x + 30.0, chip.y, w - 38.0, chip.h), Font::Small, if runs { t.orange } else { t.t1 }, Align::Left);
                 hits.push((chip, Id::Attachment(i)));
                 cx += w + 8.0;
             }
@@ -535,6 +556,7 @@ impl App {
             c.text_block(s.from_html, rect(x, y, width, note_h), Font::Small, t.t3);
             y += note_h;
         }
+        let end = y + body_h;
         // le texte : seuls les paragraphes visibles sont dessinés ; ce qui est cité (« > ») est plus discret
         for (p, height) in r.paragraphs.iter().zip(&r.heights) {
             if y + height >= area.y && y <= area.bottom() {
@@ -544,6 +566,9 @@ impl App {
             if y > area.bottom() {
                 break;
             }
+        }
+        if r.cut {
+            c.text(s.cut_note, rect(x, end + 8.0, width, 18.0), Font::Small, t.t3, Align::Left);
         }
         c.unclip();
         if r.max_scroll > 0.0 {
@@ -565,22 +590,28 @@ impl App {
         let unread = self.messages.iter().filter(|m| !m.flags.seen).count();
         let mut left = if self.cur.is_some() { s.count(self.shown.len(), s.message) } else { String::new() };
         if unread > 0 {
-            left.push_str(&format!("  ·  {unread} {}", s.unread));
+            left.push_str(&format!("  ·  {}", s.count(unread, s.unread)));
         }
         c.text(&left, rect(st.x + 14.0, st.y, st.w * 0.5, st.h), Font::Small, t.t3, Align::Left);
         // à droite : ce que fait le compte affiché, ou ce qui n'a pas marché
-        let b = self.cur.as_ref().map(|c| c.0).or((!self.boxes.is_empty()).then_some(0));
-        if let Some(mb) = b.and_then(|b| self.boxes.get(b)) {
+        if let Some(b) = self.shown_account() {
+            let mb = &self.boxes[b];
             let (text, col) = match (mb.work, &mb.error) {
                 (Work::Connecting, _) => (s.connecting.to_string(), t.t3),
                 (Work::Syncing, _) => (s.syncing.to_string(), t.t3),
                 (Work::Reading, _) => (s.reading.to_string(), t.t3),
                 (Work::Sending, _) => (s.sending.to_string(), t.t3),
                 (Work::Searching, _) => (s.searching.to_string(), t.t3),
-                (Work::Idle, Some(error)) => (error.clone(), t.red),
+                (Work::Idle, Some(error)) => (words::trouble(s, error, self.kind_of(b)), t.red),
                 (Work::Idle, None) => (String::new(), t.t3),
             };
-            c.text(&text, rect(st.x + st.w * 0.4, st.y, st.w * 0.6 - 14.0, st.h), Font::Small, col, Align::Right);
+            let room = rect(st.x + st.w * 0.3, st.y, st.w * 0.7 - 14.0, st.h);
+            c.text(&text, room, Font::Small, col, Align::Right);
+            // ce qui ne va pas mène aux réglages du compte
+            if mb.work == Work::Idle && mb.error.is_some() {
+                let w = c.text_width(&text, Font::Small).min(room.w);
+                self.hits.add(rect(room.right() - w, st.y, w, st.h), Id::StatusError);
+            }
         }
     }
 
@@ -618,10 +649,23 @@ impl App {
 
     fn paint_toast(&mut self, c: &mut Canvas, t: &Theme) {
         let Some((text, _)) = self.toast.as_ref() else { return };
-        let w = (c.text_width(text, Font::Body) + 36.0).min(self.lay.w - 40.0);
-        let r = rect(((self.lay.w - w) / 2.0).round(), self.lay.status.y - 52.0, w, 36.0);
-        c.fill_round(r, 18.0, t.solid2);
-        c.stroke_round(r, 18.0, t.ring, 1.0);
-        c.text(text, r.inset_xy(16.0, 0.0), Font::Body, t.t1, Align::Center);
+        // un texte long passe à la ligne : une panne se lit en entier
+        let most = (self.lay.w - 80.0).min(620.0);
+        let wide = c.text_width(text, Font::Body);
+        if wide <= most {
+            let w = wide + 36.0;
+            // une boîte ouverte a ses boutons en bas : le mot se pose dans la barre de titre
+            let (y, h) = if self.sheet.is_some() { (6.0, 30.0) } else { (self.lay.status.y - 52.0, 36.0) };
+            let r = rect(((self.lay.w - w) / 2.0).round(), y, w, h);
+            c.fill_round(r, h / 2.0, t.solid2);
+            c.stroke_round(r, h / 2.0, t.ring, 1.0);
+            return c.text(text, r.inset_xy(16.0, 0.0), Font::Body, t.t1, Align::Center);
+        }
+        let h = c.text_height(text, most, Font::Body).min(120.0);
+        let y = if self.sheet.is_some() { 6.0 } else { self.lay.status.y - 16.0 - h - 20.0 };
+        let r = rect(((self.lay.w - most - 36.0) / 2.0).round(), y, most + 36.0, h + 20.0);
+        c.fill_round(r, 14.0, t.solid2);
+        c.stroke_round(r, 14.0, t.ring, 1.0);
+        c.text_block(text, rect(r.x + 18.0, r.y + 10.0, most, h), Font::Body, t.t1);
     }
 }

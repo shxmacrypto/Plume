@@ -1,9 +1,15 @@
 //! La fenêtre de Plume Suite : une carte par application (installer, ouvrir, retirer), sur deux colonnes quand la
-//! place le permet et qui défilent sous la barre de titre, et les mises à jour de toute la suite. Les opérations longues (installeur, téléchargement) tournent sur un autre fil ; la fenêtre reste vivante.
+//! place le permet et qui défilent sous la barre de titre, et les mises à jour de toute la suite (l'écran des nouveautés,
+//! qui prend la place de la liste, est dans screen.rs). Les opérations longues (installeur, téléchargement) tournent sur
+//! un autre fil ; la fenêtre reste vivante.
 
 use crate::{
     apps::{self, ALL, App, COUNT},
     i18n::{Strings, fill},
+    news::News,
+    screen::Screen,
+    startup,
+    state::State,
 };
 use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, m, rect};
 use std::{
@@ -46,7 +52,7 @@ const LOGOS: [&[u8]; COUNT + 1] = [
     include_bytes!("../../../assets/brand/plume-suite-256.png"),
 ];
 /// Le logo de Plume Suite (dans la barre de titre).
-const SUITE_LOGO: usize = COUNT;
+pub const SUITE_LOGO: usize = COUNT;
 /// Hauteur d'une carte d'application, et l'espace entre deux cartes.
 const CARD_H: f32 = 132.0;
 const GAP: f32 = 14.0;
@@ -67,6 +73,19 @@ pub enum Id {
     Check,
     Site,
     Notes,
+    /// The "show what's new when Windows starts" switch.
+    Startup,
+    /// The what's new screen: open it, its pictures (previous, next, a dot, the picture itself), its answers, its links.
+    WhatsNew,
+    Prev,
+    Next,
+    Dot(usize),
+    Slide,
+    Later,
+    Skip,
+    GotIt,
+    Back,
+    FullNotes,
     /// The removal dialog: confirm, cancel, and the dimmed window behind it (clicks there do nothing).
     DialogOk,
     DialogCancel,
@@ -107,7 +126,7 @@ pub struct Hub {
     pub scroll: f32,
     content_h: f32,
     /// La partie de la fenêtre où la liste défile (entre la barre de titre et le pied).
-    view: Rect,
+    pub view: Rect,
     /// Le haut et le bas de chaque carte dans la liste (sans le défilement), pour la montrer (`reveal`).
     cards: [(f32, f32); COUNT],
     /// The application whose removal is being confirmed (dialog open).
@@ -120,6 +139,31 @@ pub struct Hub {
     pub defaulting: Option<usize>,
     /// The last Default apps page opened (with PLUME_DEFAULTS_ROOT, the tests: only noted, never opened).
     pub settings_link: Option<String>,
+    /// L'écran des nouveautés, quand il est ouvert ; ce qu'il montre ; et la place de son image.
+    pub screen: Option<Screen>,
+    pub news: Option<News>,
+    pub news_gen: u64,
+    pub slide_rect: Rect,
+    /// La version dont l'écran s'ouvrira dès que ses textes seront là.
+    pub news_wanted: Option<String>,
+    /// Une version a déjà été proposée par l'écran depuis l'ouverture de la fenêtre.
+    pub offered: bool,
+    /// Fenêtre ouverte par `--startup` : elle se ferme quand la personne a répondu.
+    pub from_startup: bool,
+    /// L'interrupteur « au démarrage de Windows », et s'il y a lieu de le montrer (pas pour un build de développement).
+    pub startup_on: bool,
+    pub can_startup: bool,
+}
+
+/// Comment la fenêtre a été ouverte.
+#[derive(Default)]
+pub struct Start {
+    /// La mise à jour vient de se finir (la nouvelle version se relance elle-même).
+    pub updated: bool,
+    /// Le bouton « Mettre à jour » d'une autre application.
+    pub update_now: bool,
+    /// Le démarrage de Windows.
+    pub found: Option<startup::Found>,
 }
 
 /// Décode un PNG intégré au programme en image prête pour Direct2D.
@@ -136,12 +180,12 @@ fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSourc
 }
 
 /// La vérification des mises à jour n'a de sens que pour la suite installée (ou un serveur d'essai local).
-fn checks_updates() -> bool {
+pub fn checks_updates() -> bool {
     apps::running_installed() || std::env::var_os("PLUME_UPDATE_FEED").is_some()
 }
 
 impl Hub {
-    pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme, s: &'static Strings, updated: bool, update_now: bool) -> Hub {
+    pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme, s: &'static Strings, start: Start) -> Hub {
         let mut h = Hub {
             win,
             gfx,
@@ -153,7 +197,7 @@ impl Hub {
             installed: [false; COUNT],
             busy: None,
             upd: if checks_updates() { Upd::Checking } else { Upd::Dev },
-            update_when_found: update_now,
+            update_when_found: start.update_now,
             toast: None,
             scroll: 0.0,
             content_h: 0.0,
@@ -164,12 +208,28 @@ impl Hub {
             explain: None,
             defaulting: None,
             settings_link: None,
+            screen: None,
+            news: None,
+            news_gen: 0,
+            slide_rect: rect(0.0, 0.0, 0.0, 0.0),
+            news_wanted: None,
+            offered: false,
+            from_startup: false,
+            startup_on: !State::load().startup_off,
+            can_startup: startup::can_register(),
         };
         h.refresh();
-        if updated {
-            h.upd = Upd::Done;
-        } else if h.upd == Upd::Checking {
-            h.check();
+        match start.found {
+            Some(found) => h.show_found(found),
+            None if start.updated => {
+                h.upd = Upd::Done;
+                h.after_update(true);
+            }
+            None if h.upd == Upd::Checking => {
+                h.after_update(false);
+                h.check();
+            }
+            None => {}
         }
         h
     }
@@ -258,6 +318,9 @@ impl Hub {
                         Ok(_) => Upd::UpToDate,
                         Err(_) => Upd::Offline,
                     };
+                    if let Upd::Available(tag) = hub.upd.clone() {
+                        hub.offer(&tag);
+                    }
                     if hub.update_when_found && matches!(hub.upd, Upd::Available(_)) {
                         hub.update_when_found = false;
                         hub.update();
@@ -409,7 +472,7 @@ impl Hub {
                 self.confirm = None;
                 self.explain = None;
             }
-            Id::DialogDim => {}
+            Id::DialogDim | Id::Slide => {}
             Id::Update => match self.upd {
                 Upd::Failed(_) => {
                     self.check();
@@ -418,6 +481,12 @@ impl Hub {
                 _ => self.update(),
             },
             Id::Check => self.check(),
+            Id::Startup => {
+                self.startup_on = !self.startup_on;
+                startup::set(self.startup_on);
+            }
+            Id::WhatsNew => self.whats_new(cx),
+            Id::Later | Id::Skip | Id::GotIt | Id::Back | Id::Prev | Id::Next | Id::Dot(_) | Id::FullNotes => self.screen_act(id, cx),
             Id::Site => {
                 self.win.open(SITE);
             }
@@ -430,7 +499,7 @@ impl Hub {
 
     // ───────────────────────── dessin ─────────────────────────
 
-    fn button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, id: Option<Id>) {
+    pub fn button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, id: Option<Id>) {
         let t = &self.theme;
         let hot = id.is_some() && self.hover == id;
         let down = hot && self.pressed == id;
@@ -450,14 +519,14 @@ impl Hub {
         };
         c.text(label, r, Font::BodyBold, ink, Align::Center);
         if let Some(id) = id {
-            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update);
+            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update | Id::WhatsNew);
             if !scrolled || (r.y >= self.view.y && r.bottom() <= self.view.bottom()) {
                 self.hits.add(r, id);
             }
         }
     }
 
-    fn logo(&mut self, c: &mut Canvas, k: usize, r: Rect) {
+    pub fn logo(&mut self, c: &mut Canvas, k: usize, r: Rect) {
         let wic = self.gfx.wic.clone();
         c.image(100 + k as u64, r, 1.0, || png(&wic, LOGOS[k]));
     }
@@ -501,12 +570,18 @@ impl Hub {
         let card = rect(x, y, cw, 76.0);
         c.fill_round(card, 16.0, t.accent.fade(if t.dark { 0.16 } else { 0.1 }));
         c.stroke_round(card, 16.0, t.accent.fade(0.45), 1.0);
-        let text_w = cw - 40.0 - if button.is_some() { 190.0 } else { 0.0 };
+        // les nouveautés de la version, à côté du bouton (pas dans une fenêtre étroite : le lien du pied de fenêtre y mène)
+        let more = matches!(self.upd, Upd::Available(_)) && cw >= 640.0;
+        let more_w = if more { c.text_width(s.whats_new, Font::BodyBold) + 40.0 + 10.0 } else { 0.0 };
+        let text_w = cw - 40.0 - if button.is_some() { 190.0 + more_w } else { 0.0 };
         c.text(&title, rect(x + 20.0, y + 14.0, text_w, 22.0), Font::Title, t.t1, Align::Left);
         c.text(&sub, rect(x + 20.0, y + 40.0, text_w, 20.0), Font::Small, t.t2, Align::Left);
         if let Some((label, id)) = button {
             let bw = c.text_width(label, Font::BodyBold) + 40.0;
             self.button(c, rect(card.right() - 20.0 - bw, y + 21.0, bw, 34.0), label, true, Some(id));
+            if more {
+                self.button(c, rect(card.right() - 20.0 - bw - more_w, y + 21.0, more_w - 10.0, 34.0), s.whats_new, false, Some(Id::WhatsNew));
+            }
         }
         if let Upd::Downloading(_, p) = self.upd {
             let bar = rect(x + 20.0, card.bottom() - 10.0, cw - 40.0, 4.0);
@@ -530,16 +605,24 @@ impl Hub {
         let installed = self.installed[i];
         let name_w = c.text_width(app.name(), Font::Large).min(text_w);
         c.text(app.name(), rect(x, card.y + 16.0, text_w, 24.0), Font::Large, t.t1, Align::Left);
-        let (state, ink) = match (installed, app.available()) {
-            (true, _) => (s.installed, t.green),
-            (false, true) => (s.not_installed, t.t3),
-            (false, false) => (s.coming_soon, t.accent),
+        let broken = app.broken().filter(|_| app.available());
+        let state = match (installed, app.available()) {
+            (true, _) if broken.is_some() => None,
+            (true, _) => Some((s.installed, t.green)),
+            (false, true) => Some((s.not_installed, t.t3)),
+            (false, false) => Some((s.coming_soon, t.accent)),
         };
-        let pw = c.text_width(state, Font::SmallBold) + 18.0;
-        if name_w + 12.0 + pw <= text_w {
-            let pill = rect(x + name_w + 12.0, card.y + 18.0, pw, 20.0);
-            c.fill_round(pill, 10.0, ink.fade(0.16));
-            c.text(state, pill, Font::SmallBold, ink, Align::Center);
+        // en panne : la pastille rouge, à la place de « Installed », et avant l'installation à côté de « Not installed »
+        let pills = [broken.map(|_| (s.broken, t.red)), state];
+        let mut px = x + name_w + 12.0;
+        for (label, ink) in pills.into_iter().flatten() {
+            let pw = c.text_width(label, Font::SmallBold) + 18.0;
+            if px + pw <= x + text_w {
+                let pill = rect(px, card.y + 18.0, pw, 20.0);
+                c.fill_round(pill, 10.0, ink.fade(0.16));
+                c.text(label, pill, Font::SmallBold, ink, Align::Center);
+                px += pw + 6.0;
+            }
         }
         // ce que fait l'application, sur deux lignes au plus
         let desc = rect(x, card.y + 44.0, text_w, 38.0);
@@ -551,7 +634,14 @@ impl Hub {
         } else {
             format!("{} {}", s.desc[i], fill(s.installs_too, &[("apps", &needs.join(", "))]))
         };
-        c.text_block(&text, desc, Font::Small, t.t2);
+        match broken {
+            // ce que fait l'application sur une ligne, puis ce qui ne marche pas
+            Some(why) => {
+                c.text(&text, rect(desc.x, desc.y - 1.0, desc.w, 17.0), Font::Small, t.t2, Align::Left);
+                c.text(why[s.fr as usize], rect(desc.x, desc.y + 16.0, desc.w, 17.0), Font::Small, t.red, Align::Left);
+            }
+            None => c.text_block(&text, desc, Font::Small, t.t2),
+        }
         c.unclip();
         // en bas à droite, les boutons
         let mut right = card.right() - 20.0;
@@ -616,16 +706,22 @@ impl Hub {
         };
         let sw = c.text_width(&status, Font::Small);
         c.text(&status, rect(24.0, y, sw + 4.0, 44.0), Font::Small, t.t3, Align::Left);
+        let mut taken = 24.0 + sw + 16.0;
         if matches!(self.upd, Upd::UpToDate | Upd::Offline) {
             let lw = c.text_width(s.check_now, Font::SmallBold) + 4.0;
             let r = rect(24.0 + sw + 14.0, y + 12.0, lw, 20.0);
             c.text(s.check_now, r, Font::SmallBold, if self.hover == Some(Id::Check) { t.t1 } else { t.accent }, Align::Left);
             self.hits.add(r, Id::Check);
+            taken = r.right() + 16.0;
         }
         let mut x = cx.w - 24.0;
-        for (label, id) in [(s.notes, Id::Notes), (s.website, Id::Site)] {
+        for (label, id) in [(s.whats_new, Id::WhatsNew), (s.notes, Id::Notes), (s.website, Id::Site)] {
             let lw = c.text_width(label, Font::Small) + 4.0;
             x -= lw;
+            // la place manque (fenêtre étroite, longue phrase à gauche) : les derniers liens cèdent
+            if x < taken {
+                break;
+            }
             let r = rect(x, y + 12.0, lw, 20.0);
             c.text(label, r, Font::Small, if self.hover == Some(id) { t.t1 } else { t.t3 }, Align::Left);
             self.hits.add(r, id);
@@ -703,6 +799,12 @@ impl Handler for Hub {
         let t = self.theme.clone();
         self.hits.clear();
         c.clear(t.bg);
+        if self.screen.is_some() {
+            self.paint_screen(c, cx);
+            self.paint_head(c, cx);
+            self.paint_toast(c, cx);
+            return;
+        }
         // la liste défile entre la barre de titre et le pied
         self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H - FOOT_H).max(0.0));
         self.clamp_scroll();
@@ -729,7 +831,16 @@ impl Handler for Hub {
             }
         }
         let rows = COUNT.div_ceil(cols);
-        y += rows as f32 * (CARD_H + GAP) + 16.0;
+        y += rows as f32 * (CARD_H + GAP);
+        // au bout de la liste, l'interrupteur du démarrage de Windows
+        if self.can_startup {
+            let row = rect(x, y, cw, 56.0);
+            c.fill_round(row, 18.0, t.card);
+            c.stroke_round(row, 18.0, t.sep, 1.0);
+            self.switch(c, x + 20.0, y + 16.0, self.s.news_startup, Font::Body);
+            y += 56.0 + GAP;
+        }
+        y += 16.0;
         c.unclip();
         self.content_h = y - top;
         // la barre de défilement, quand tout ne tient pas
@@ -746,6 +857,9 @@ impl Handler for Hub {
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
+        if self.screen.is_some() && self.screen_event(&ev, cx) {
+            return;
+        }
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).copied();
@@ -810,6 +924,8 @@ impl Handler for Hub {
             }
             Event::Opened(text) => {
                 self.win.bring_to_front();
+                // la personne l'ouvre elle-même : sa fenêtre ne se fermera plus toute seule
+                self.from_startup = false;
                 if text.contains("--update-now") {
                     self.update_requested();
                 }
@@ -822,6 +938,8 @@ impl Handler for Hub {
                     cx.repaint();
                 }
             }
+            // fermer sans répondre la fenêtre ouverte au démarrage : demain
+            Event::Close if self.from_startup && self.screen_is_new() && matches!(self.upd, Upd::Available(_) | Upd::Failed(_)) => self.postpone(),
             Event::Resized | Event::Scale | Event::Active(false) => cx.repaint(),
             _ => {}
         }
@@ -838,7 +956,7 @@ impl Handler for Hub {
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Id::Min | Id::Max | Id::Close | Id::DialogDim) | None => Cursor::Arrow,
+            Some(Id::Min | Id::Max | Id::Close | Id::DialogDim | Id::Slide) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }

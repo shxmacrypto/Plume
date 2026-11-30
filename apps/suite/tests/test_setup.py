@@ -88,7 +88,9 @@ check("--uninstall music removes it", setup("--uninstall", "music", exe=CACHED) 
 for key in NEW:
     check("--uninstall %s removes it" % key, setup("--uninstall", key, exe=CACHED) == 0 and not there("plume-%s.exe" % key), files())
 check("removing an app that is not there is fine", setup("--uninstall", "mail", exe=CACHED) == 0)
-check("Plume Mail is not in this version: it cannot be installed", setup("--install", "mail", exe=CACHED) != 0 and not there("plume-mail.exe"), files())
+# Plume Mail is part of every build since 1.3.0 (PLUME_WITH_MAIL=0 leaves it out)
+check("--install mail", setup("--install", "mail", exe=CACHED) == 0 and there("plume-mail.exe"), files())
+check("--uninstall mail removes it", setup("--uninstall", "mail", exe=CACHED) == 0 and not there("plume-mail.exe"), files())
 check("the browser can be removed too (sandbox: its files only)", setup("--uninstall", "web", exe=CACHED) == 0 and not there("plume.exe"), files())
 
 
@@ -149,7 +151,8 @@ try:
     check("the window sees what is installed (nothing now)", s["installed"] == NONE, s)
     ui.shot("suite-empty.png")
     hits = [h["id"] for h in ui.cmd(cmd="hits")]
-    check("Plume Mail shows as coming soon, without an Install button", "Install(2)" not in hits and "Install(1)" in hits, hits)
+    check("Plume Mail can be installed from the window", "Install(2)" in hits and "Install(1)" in hits, hits)
+    check("only Plume Viewer is marked broken", [i for i, b in enumerate(s["broken"]) if b] == [3], s["broken"])
     check("Plume Viewer can be installed from the window", "Install(3)" in hits, hits)
     check("Plume Music can be installed from the window", "Install(4)" in hits, hits)
     # the cards further down come into view when the list scrolls; each new app has its Install button
@@ -242,6 +245,19 @@ try:
     check("its Uninstall runs the kept installer", unin.lower() == ('"%s" --uninstall-all' % CACHED).lower(), unin)
 except OSError as e:
     check("the test key exists", False, e)
+# the start-up entry: under the test key, never Windows' own Run key
+RUN = r"Software\PlumeSuiteTest\Run"
+
+
+def run_value():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as k:
+            return winreg.QueryValueEx(k, "Plume Suite")[0]
+    except OSError:
+        return None
+
+
+check("--register adds the start-up entry", (run_value() or "").lower() == ('"%s" --startup' % suite_exe).lower(), run_value())
 menu = os.path.join(ROAMING, r"Microsoft\Windows\Start Menu\Programs")
 check("Start menu: Plume Suite and the installed app (FEx), not the others",
       sorted(os.listdir(menu)) == ["Plume FEx.lnk", "Plume Suite.lnk"], os.listdir(menu) if os.path.isdir(menu) else None)
@@ -253,6 +269,8 @@ try:
     gone = False
 except OSError:
     pass
+check("--unregister removes the start-up entry", run_value() is None, run_value())
+subprocess.run(["reg", "delete", r"HKCU\Software\PlumeSuiteTest", "/f"], capture_output=True)
 check("--unregister removes the key and the shortcuts", gone and not os.listdir(menu) and not os.path.isfile(os.path.join(DESK, "Plume Suite.lnk")))
 
 
@@ -292,6 +310,8 @@ ui = Ui(FENV)
 try:
     s = ui.wait(lambda s: s["update"]["kind"] == "available", "update found")
     check("the window finds the new version", s["update"].get("version") == "v9.9.9", s)
+    s = ui.wait(lambda s: s["screen"], "the what's new screen")
+    check("the what's new screen opens for it (no manifest here: without pictures)", s["screen"]["new"] and s["screen"]["version"] == "9.9.9" and s["news"]["items"] == [], s["screen"])
     ui.shot("suite-update.png")
     ui.cmd(cmd="click", id="Update")
     try:
@@ -316,6 +336,7 @@ try:
     f.flush()
     st = json.loads(f.readline())
     check("after the update, the new Plume Suite opens and says it is done", st["update"]["kind"] == "done", st)
+    check("on what is new in it", st["screen"] and not st["screen"]["new"] and st["screen"]["version"] == st["version"], st["screen"])
     subprocess.run(["taskkill", "/PID", str(subprocess.run(["powershell", "-NoProfile", "-Command",
                    "(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '%s' }).ProcessId" % os.path.join(DIR, "plume-suite.exe")],
                    capture_output=True, text=True).stdout.strip() or "0")], capture_output=True)

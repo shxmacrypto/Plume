@@ -225,7 +225,6 @@ function renderDlBtn() {
 function showUrl() {
   const u = act().u || '';
   $('q').value = u.startsWith('https://') ? host(u) : u.startsWith('http://') ? u.slice(7).replace(/\/$/, '') : u;
-  $('lock').classList.toggle('hide', !u.startsWith('https://'));
 }
 
 /* ---------- Onglets (horizontaux) ---------- */
@@ -299,6 +298,8 @@ function renderInfo() {
     msg = t('info.choose', v); btns = i.list.map((u, k) => `<button class="pill" data-info="fill" data-i="${k}">${esc(u || '—')}</button>`).join('');
   } else if (i.k === 'gen') {
     msg = `${t('info.gen')} <code class="genpw">${esc(i.pw || '')}</code>`; btns = `<button class="pill pri" data-info="gen">${t('b.usePw')}</button>`;
+  } else if (i.k === 'site') {
+    ic = I.reload; msg = t('info.site'); btns = `<button class="pill pri" data-info="reload">${t('b.reloadPage')}</button>`;
   } else if (i.k === 'store') {
     ic = I.puzzle;
     msg = S.extOn ? t('info.store') : t('info.storeOff');
@@ -667,7 +668,7 @@ function go(u) {
 /* ---------- Barre d'adresse ---------- */
 const q = $('q');
 q.addEventListener('focus', () => {
-  q.value = act().u || ''; q.select(); typed = ''; $('lock').classList.add('hide');
+  q.value = act().u || ''; q.select(); typed = '';
   if (['set', 'hist', 'dl'].includes(mode)) prevMode = mode;
   setMode('omni');
 });
@@ -730,7 +731,7 @@ document.addEventListener('click', (e) => {
   if (xs) { setMode(null); send('ext-open', { id: xs.dataset.xside, page: xs.dataset.page, how: 'side' }); return; }
   const xp = e.target.closest('[data-xpin]');
   if (xp) { const l = C().pinExt || [], id = xp.dataset.xpin; send('set', { k: 'pinExt', v: l.includes(id) ? l.filter((x) => x !== id) : [...l, id] }); return; }
-  const el = e.target.closest('[data-c],[data-x],[data-del],[data-hrm],[data-u],[data-i],[data-m],[data-z],[data-g],[data-gcol],[data-info],[data-upd],[data-dl],[data-xo],#new,#vnew,#vcol,#back,#fwd,#reload,#star,#menuBtn,#shield,#readerBtn,#extBtn,#dlBtn,#mediaBtn');
+  const el = e.target.closest('[data-c],[data-x],[data-del],[data-hrm],[data-u],[data-i],[data-m],[data-z],[data-g],[data-gcol],[data-info],[data-upd],[data-dl],[data-xo],#new,#vnew,#vcol,#back,#fwd,#reload,#star,#menuBtn,#shield,#siteBtn,#readerBtn,#extBtn,#dlBtn,#mediaBtn');
   if (!el) { if (e.target === $('ov') && mode) setMode(null, true); return; }
   if (el.closest('.set') && !el.dataset.m) return; // les réglages gèrent leurs propres clics
   const d = el.dataset;
@@ -759,7 +760,8 @@ document.addEventListener('click', (e) => {
     case 'fwd': return send('fwd');
     case 'reload': return send(act().l ? 'stop' : 'reload');
     case 'star': return send('star');
-    case 'shield': return C().privReport && window.openPriv ? (mode === 'pop' ? setMode(null, true) : openPriv()) : setMode(mode === 'menu' ? null : 'menu', true);
+    case 'shield': return C().privReport && window.openPriv ? (mode === 'pop' && !SI.open ? setMode(null, true) : openPriv()) : setMode(mode === 'menu' ? null : 'menu', true);
+    case 'siteBtn': return siteToggle(e);
     case 'readerBtn': return send('reader');
     case 'mediaBtn': return openMedia();
     case 'extBtn': return setMode(mode === 'ext' ? null : 'ext', true);

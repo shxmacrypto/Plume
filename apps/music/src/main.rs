@@ -2,20 +2,24 @@
 // SoundCloud, with synced lyrics, animated covers and backgrounds, in one light native player.
 //
 //   plume-music.exe [files…]     the window (and plays the files given)
+//   plume-music.exe plume-music://jam/<code>     the same, and asks to join that Jam
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
 mod audio;
 mod i18n;
 mod import;
+mod jam;
 mod library;
 mod lyrics;
 mod net;
+mod order;
 mod settings;
 mod smtc;
 #[cfg(feature = "test-hook")]
 mod test_hook;
 mod ui;
+mod viz;
 mod wasapi;
 mod yt;
 mod zip;

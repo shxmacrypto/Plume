@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "version": "1.3.0",
+  "apps": [
+    "music",
+    "web",
+    "mail",
+    "fex"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Jam: listen together",
+        "fr": "Jam : écouter ensemble"
+      },
+      "text": {
+        "en": "Send a link, and everyone hears the same song at the same moment, each on their own PC.",
+        "fr": "Envoyez un lien : tout le monde entend le même titre au même moment, chacun sur son PC."
+      },
+      "picture": {
+        "dark": "jam-dark.jpg",
+        "light": "jam-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Visualizers and more lyrics",
+        "fr": "Visualiseurs et plus de paroles"
+      },
+      "text": {
+        "en": "Backgrounds that move with the real sound, and lyrics found for many more songs.",
+        "fr": "Des fonds qui bougent avec le vrai son, et des paroles trouvées pour bien plus de titres."
+      },
+      "picture": {
+        "dark": "visualizers-dark.jpg",
+        "light": "visualizers-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Reorder your playlists",
+        "fr": "Changez l'ordre de vos playlists"
+      },
+      "text": {
+        "en": "Drag a song to its new place, in your own playlists and in the imported ones.",
+        "fr": "Glissez un titre à sa nouvelle place, dans vos playlists comme dans celles importées."
+      },
+      "picture": {
+        "dark": "reorder-dark.jpg",
+        "light": "reorder-light.jpg"
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "A panel for each site",
+        "fr": "Un panneau pour chaque site"
+      },
+      "text": {
+        "en": "Click the icon left of the address: connection, camera, microphone, cookies, all in one place.",
+        "fr": "Cliquez sur l'icône à gauche de l'adresse : connexion, caméra, micro, cookies, tout au même endroit."
+      },
+      "picture": {
+        "dark": "site-panel-dark.jpg",
+        "light": "site-panel-light.jpg"
+      }
+    },
+    {
+      "app": "mail",
+      "title": {
+        "en": "Plume Mail is here",
+        "fr": "Plume Mail est là"
+      },
+      "text": {
+        "en": "Gmail, Yahoo, iCloud and other mail in a fast app that shows no tracking pixels.",
+        "fr": "Gmail, Yahoo, iCloud et d'autres dans une appli rapide, sans pixels espions."
+      },
+      "picture": {
+        "dark": "mail-dark.jpg",
+        "light": "mail-light.jpg"
+      }
+    },
+    {
+      "app": "fex",
+      "title": {
+        "en": "Newest files first",
+        "fr": "Les fichiers récents d'abord"
+      },
+      "text": {
+        "en": "Plume FEx now opens every folder with your latest files at the top.",
+        "fr": "Plume FEx ouvre maintenant chaque dossier avec vos derniers fichiers en haut."
+      },
+      "picture": {
+        "dark": "newest-first-dark.jpg",
+        "light": "newest-first-light.jpg"
+      }
+    }
+  ]
+}

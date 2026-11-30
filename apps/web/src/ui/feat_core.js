@@ -58,10 +58,11 @@ setMode = function (m, f) {
 };
 
 /* ---------- Petit panneau ancré en haut à droite (mode Lite, QR, minuteur…) ---------- */
-const POP = { html: null };
-window.openPop = (html) => { POP.html = html; if (mode === 'pop') renderPanel(); else setMode('pop', true); };
+const POP = { html: null, at: null, cls: '', label: '' };
+// o : { at: () => style de placement, cls, label } ; sans o, le panneau est en haut à droite
+window.openPop = (html, o) => { POP.html = html; POP.at = o?.at || null; POP.cls = o?.cls || ''; POP.label = o?.label || ''; if (mode === 'pop') renderPanel(); else setMode('pop', true); };
 window.panelHook = (under) => {
-  if (mode === 'pop' && POP.html) { ovSet(under + `<div class="card pop" role="dialog" style="right:10px;top:6px">${POP.html()}</div>`); return true; }
+  if (mode === 'pop' && POP.html) { ovSet(under + `<div class="card pop${POP.cls ? ' ' + POP.cls : ''}" role="dialog"${POP.label ? ` aria-label="${esc(POP.label)}"` : ''} style="${POP.at ? POP.at() : 'right:10px;top:6px'}">${POP.html()}</div>`); return true; }
   if (mode === 'modal' && POP.html) { ovSet(under + `<div class="modal"><div class="card wmodal" role="dialog" aria-modal="true">${POP.html()}</div></div>`); return true; }
   return false;
 };

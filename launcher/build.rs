@@ -2,10 +2,10 @@
 include!("../tools/icon_res.rs");
 fn main() {
     embed_icon(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/brand/plume-suite.ico"), "Plume Suite Setup", "PlumeSetup.exe");
-    // Plume Mail n'est dans l'installeur que si PLUME_WITH_MAIL le demande (il attend la connexion Microsoft)
+    // Plume Mail fait partie de la suite depuis la 1.3.0 ; PLUME_WITH_MAIL=0 l'en retire
     println!("cargo::rustc-check-cfg=cfg(plume_mail)");
     println!("cargo:rerun-if-env-changed=PLUME_WITH_MAIL");
-    let mail = std::env::var("PLUME_WITH_MAIL").is_ok_and(|v| v == "1");
+    let mail = std::env::var("PLUME_WITH_MAIL").map_or(true, |v| v != "0");
     if mail {
         println!("cargo:rustc-cfg=plume_mail");
     }

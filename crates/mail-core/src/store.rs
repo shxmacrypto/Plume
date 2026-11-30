@@ -5,12 +5,17 @@
 use crate::{
     imap::{Flags, Folder, Role},
     message::Summary,
-    net::Security,
+    net::{Endpoint, Security},
+    providers::{self, Kind},
 };
 use serde_json::{Value, json};
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +37,9 @@ pub struct Account {
     pub signature: String,
     /// Comment s'identifier : par mot de passe, ou par la page du fournisseur (son jeton est gardé à la place).
     pub sign_in: SignIn,
+    /// Les certificats retenus des serveurs qui tournent sur ce PC (Proton Mail Bridge) ; vides pour les autres.
+    pub imap_pin: String,
+    pub smtp_pin: String,
 }
 
 /// Comment un compte s'identifie auprès de ses serveurs.
@@ -89,44 +97,63 @@ impl Account {
     /// domaine (et se corrigent dans la boîte de dialogue du compte).
     pub fn guess(name: &str, email: &str) -> Account {
         let email = email.trim().to_string();
-        let domain = email.rsplit_once('@').map_or("", |(_, d)| d).to_lowercase();
-        let known: Option<(&str, u16, &str, u16, Security)> = match domain.as_str() {
-            "gmail.com" | "googlemail.com" => Some(("imap.gmail.com", 993, "smtp.gmail.com", 465, Security::Tls)),
-            "outlook.com" | "hotmail.com" | "live.com" | "msn.com" | "outlook.fr" | "hotmail.fr" | "live.ca" | "live.fr" => {
-                Some(("outlook.office365.com", 993, "smtp-mail.outlook.com", 587, Security::StartTls))
-            }
-            "yahoo.com" | "yahoo.fr" | "yahoo.ca" | "ymail.com" => Some(("imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, Security::Tls)),
-            "icloud.com" | "me.com" | "mac.com" => Some(("imap.mail.me.com", 993, "smtp.mail.me.com", 587, Security::StartTls)),
-            "fastmail.com" | "fastmail.fm" => Some(("imap.fastmail.com", 993, "smtp.fastmail.com", 465, Security::Tls)),
-            "gmx.com" | "gmx.net" | "gmx.fr" => Some(("imap.gmx.com", 993, "mail.gmx.com", 587, Security::StartTls)),
-            "aol.com" => Some(("imap.aol.com", 993, "smtp.aol.com", 465, Security::Tls)),
-            "zoho.com" => Some(("imap.zoho.com", 993, "smtp.zoho.com", 465, Security::Tls)),
-            _ => None,
-        };
-        let (imap_host, imap_port, smtp_host, smtp_port, smtp_security) = match known {
-            Some((i, ip, s, sp, sec)) => (i.to_string(), ip, s.to_string(), sp, sec),
-            None => (format!("imap.{domain}"), 993, format!("smtp.{domain}"), 587, Security::StartTls),
+        let domain = providers::domain(&email);
+        let own = |host: String, port, security| (host, port, security);
+        let (imap, smtp) = match providers::of_domain(&domain).servers() {
+            Some(known) => (own(known.imap.0.into(), known.imap.1, known.imap.2), own(known.smtp.0.into(), known.smtp.1, known.smtp.2)),
+            None => (own(format!("imap.{domain}"), 993, Security::Tls), own(format!("smtp.{domain}"), 587, Security::StartTls)),
         };
         Account {
             id: String::new(),
             name: name.trim().to_string(),
             user: email.clone(),
             email,
-            imap_host,
-            imap_port,
-            imap_security: Security::Tls,
-            smtp_host,
-            smtp_port,
-            smtp_security,
+            imap_host: imap.0,
+            imap_port: imap.1,
+            imap_security: imap.2,
+            smtp_host: smtp.0,
+            smtp_port: smtp.1,
+            smtp_security: smtp.2,
             signature: String::new(),
             sign_in: SignIn::Password,
+            imap_pin: String::new(),
+            smtp_pin: String::new(),
         }
     }
 
-    /// Ce fournisseur n'accepte plus de mot de passe pour le courrier (il exige une connexion par son site, que
-    /// Plume Mail ne sait pas encore faire).
+    /// Le fournisseur de ce compte : celui de son adresse, sinon celui de ses serveurs.
+    pub fn kind(&self) -> Kind {
+        match providers::of_server(&self.imap_host) {
+            Kind::Other => providers::of_domain(&providers::domain(&self.email)),
+            kind => kind,
+        }
+    }
+
+    /// Le serveur de réception et celui d'envoi.
+    pub fn imap(&self) -> Endpoint<'_> {
+        Endpoint { pin: &self.imap_pin, ..Endpoint::new(&self.imap_host, self.imap_port, self.imap_security) }
+    }
+
+    pub fn smtp(&self) -> Endpoint<'_> {
+        Endpoint { pin: &self.smtp_pin, ..Endpoint::new(&self.smtp_host, self.smtp_port, self.smtp_security) }
+    }
+
+    /// Les noms à essayer pour s'identifier à la réception. Apple veut le nom sans « @icloud.com » ; l'adresse entière
+    /// en second, comme le dit sa documentation.
+    pub fn imap_users(&self) -> Vec<&str> {
+        if providers::of_server(&self.imap_host) == Kind::ICloud
+            && self.user == self.email
+            && providers::of_domain(&providers::domain(&self.email)) == Kind::ICloud
+            && let Some((name, _)) = self.user.split_once('@')
+        {
+            return vec![name, &self.user];
+        }
+        vec![&self.user]
+    }
+
+    /// Un serveur de Microsoft : pas de mot de passe, la connexion se fait par sa page.
     pub fn needs_web_sign_in(&self) -> bool {
-        self.imap_host.eq_ignore_ascii_case("outlook.office365.com")
+        providers::of_server(&self.imap_host) == Kind::Microsoft
     }
 
     fn to_json(&self) -> Value {
@@ -139,6 +166,11 @@ impl Account {
         // un compte à mot de passe n'en dit rien (le mot de passe lui-même n'est jamais ici)
         if self.sign_in != SignIn::Password {
             v["sign_in"] = json!(self.sign_in.name());
+        }
+        for (key, pin) in [("imap_pin", &self.imap_pin), ("smtp_pin", &self.smtp_pin)] {
+            if !pin.is_empty() {
+                v[key] = json!(pin);
+            }
         }
         v
     }
@@ -159,6 +191,8 @@ impl Account {
             smtp_security: Security::parse(&text("smtp_security").unwrap_or_default()),
             signature: text("signature").unwrap_or_default(),
             sign_in: SignIn::parse(&text("sign_in").unwrap_or_default()),
+            imap_pin: text("imap_pin").unwrap_or_default(),
+            smtp_pin: text("smtp_pin").unwrap_or_default(),
         })
     }
 }
@@ -235,26 +269,45 @@ fn read_json(path: &Path) -> Option<Value> {
 #[derive(Clone, Debug)]
 pub struct Store {
     pub dir: PathBuf,
-    /// Dossier d'essai (PLUME_MAIL_PROFILE) : les mots de passe y restent, dans un fichier, pour ne jamais toucher
-    /// au Gestionnaire d'identification de l'utilisateur.
+    /// Dossier d'essai : les mots de passe y restent, dans un fichier, pour ne jamais toucher au Gestionnaire
+    /// d'identification de l'utilisateur. Jamais dans une version publiée.
+    #[cfg(any(test, feature = "test-hook"))]
     test: bool,
+    /// Le compte a été retiré ou repart avec d'autres réglages : ce que son ancien fil sait encore ne s'écrit plus.
+    dead: Option<Arc<AtomicBool>>,
 }
 
 impl Store {
     /// Le dossier de Plume Mail : `%LOCALAPPDATA%\Plume\Mail`, ou celui que désigne PLUME_MAIL_PROFILE (essais).
     pub fn open() -> Store {
-        match std::env::var_os("PLUME_MAIL_PROFILE") {
-            Some(dir) => Store { dir: PathBuf::from(dir), test: true },
-            None => {
-                let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-                Store { dir: base.join("Plume").join("Mail"), test: false }
-            }
+        #[cfg(any(test, feature = "test-hook"))]
+        if let Some(dir) = std::env::var_os("PLUME_MAIL_PROFILE") {
+            // PLUME_MAIL_TEST_VAULT : le vrai Gestionnaire d'identification, sous des noms d'essai seulement
+            return Store { dir: PathBuf::from(dir), test: std::env::var_os("PLUME_MAIL_TEST_VAULT").is_none(), dead: None };
+        }
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        Store {
+            dir: base.join("Plume").join("Mail"),
+            #[cfg(any(test, feature = "test-hook"))]
+            test: false,
+            dead: None,
         }
     }
 
     /// Un dossier précis, pour les essais.
+    #[cfg(any(test, feature = "test-hook"))]
     pub fn at(dir: PathBuf) -> Store {
-        Store { dir, test: true }
+        Store { dir, test: true, dead: None }
+    }
+
+    /// La même boîte, vue par le fil d'un compte : elle n'écrit plus rien une fois `dead` levé.
+    pub fn until(&self, dead: Arc<AtomicBool>) -> Store {
+        Store { dead: Some(dead), ..self.clone() }
+    }
+
+    /// Le compte de ce fil a été lâché.
+    pub fn is_dead(&self) -> bool {
+        self.dead.as_ref().is_some_and(|d| d.load(Ordering::Relaxed))
     }
 
     pub fn accounts(&self) -> Vec<Account> {
@@ -281,11 +334,13 @@ impl Store {
 
     // ───────────────────────── mots de passe ─────────────────────────
 
+    #[cfg(any(test, feature = "test-hook"))]
     fn secrets_file(&self) -> PathBuf {
         self.dir.join("test-secrets.json")
     }
 
     pub fn password(&self, id: &str) -> Option<String> {
+        #[cfg(any(test, feature = "test-hook"))]
         if self.test {
             return read_json(&self.secrets_file())?.get(id)?.as_str().map(str::to_string);
         }
@@ -293,6 +348,10 @@ impl Store {
     }
 
     pub fn set_password(&self, id: &str, user: &str, password: &str) -> bool {
+        if self.is_dead() {
+            return false;
+        }
+        #[cfg(any(test, feature = "test-hook"))]
         if self.test {
             let mut all = read_json(&self.secrets_file()).filter(Value::is_object).unwrap_or_else(|| json!({}));
             all[id] = json!(password);
@@ -302,6 +361,7 @@ impl Store {
     }
 
     pub fn forget_password(&self, id: &str) {
+        #[cfg(any(test, feature = "test-hook"))]
         if self.test {
             if let Some(mut all) = read_json(&self.secrets_file()).filter(Value::is_object) {
                 all.as_object_mut().map(|o| o.remove(id));
@@ -343,6 +403,9 @@ impl Store {
     }
 
     pub fn save_folders(&self, account: &str, folders: &[Folder]) {
+        if self.is_dead() {
+            return;
+        }
         let list: Vec<Value> = folders
             .iter()
             .map(|f| json!({ "raw": f.raw, "name": f.name, "path": f.path, "role": role_name(f.role), "no_select": f.no_select, "depth": f.depth }))
@@ -359,6 +422,9 @@ impl Store {
     }
 
     pub fn save_listing(&self, account: &str, folder: &str, listing: &Listing) {
+        if self.is_dead() {
+            return;
+        }
         let v = json!({ "uid_validity": listing.uid_validity, "messages": listing.messages.iter().map(summary_json).collect::<Vec<_>>() });
         let _ = write(&self.folder_dir(account, folder).join("index.json"), v.to_string().as_bytes());
     }
@@ -369,6 +435,9 @@ impl Store {
     }
 
     pub fn save_body(&self, account: &str, folder: &str, uid: u32, raw: &[u8]) {
+        if self.is_dead() {
+            return;
+        }
         let _ = write(&self.folder_dir(account, folder).join(format!("{uid}.eml")), raw);
     }
 
@@ -420,6 +489,10 @@ impl Store {
 }
 
 fn target(id: &str) -> String {
+    #[cfg(feature = "test-hook")]
+    if let Ok(name) = std::env::var("PLUME_MAIL_TEST_VAULT") {
+        return format!("Plume Mail test {name}/{id}");
+    }
     format!("Plume Mail/{id}")
 }
 
@@ -563,6 +636,12 @@ mod tests {
             ("imap.mon-domaine.ca", "smtp.mon-domaine.ca", 587, Security::StartTls)
         );
         assert!(Account::guess("", "x@hotmail.com").needs_web_sign_in() && !g.needs_web_sign_in());
+        assert_eq!((g.kind(), own.kind(), Account::guess("", "x@live.ca").kind()), (Kind::Gmail, Kind::Other, Kind::Microsoft));
+        // Apple : le nom seul d'abord
+        assert_eq!(Account::guess("", "sam@icloud.com").imap_users(), ["sam", "sam@icloud.com"]);
+        assert_eq!(g.imap_users(), ["sam@gmail.com"]);
+        let proton = Account::guess("", "sam@proton.me");
+        assert_eq!((proton.imap_host.as_str(), proton.imap_port, proton.smtp_port, proton.imap_security), ("127.0.0.1", 1143, 1025, Security::StartTls));
     }
 
     #[test]
@@ -584,9 +663,37 @@ mod tests {
         assert_eq!(store.password("a2"), None);
         store.remove_account("a1");
         assert_eq!(store.password("a1"), None);
+        // un compte retiré : son ancien fil n'écrit plus rien
+        let dead = Arc::new(AtomicBool::new(false));
+        let late = store.until(dead.clone());
+        dead.store(true, Ordering::Relaxed);
+        assert!(!late.set_password("a1", "x", "late"));
+        late.save_body("a1", "INBOX", 1, b"late");
+        late.save_folders("a1", &[]);
+        assert!(store.password("a1").is_none() && !store.dir.join("a1").exists());
         // un fichier abîmé : pas de compte, pas de plantage
         std::fs::write(store.dir.join("accounts.json"), b"[{\"id\": \"../x\"}, 42, {\"id\": \"a9\"}]").unwrap();
         assert!(store.accounts().is_empty());
+        let _ = std::fs::remove_dir_all(&store.dir);
+    }
+
+    #[test]
+    fn a_damaged_mailbox_never_breaks() {
+        let store = scratch("hostile");
+        let folder = Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0 };
+        store.save_folders("a1", std::slice::from_ref(&folder));
+        store.save_listing("a1", "INBOX", &Listing { uid_validity: 1, messages: vec![Summary { uid: 1, subject: "x".into(), ..Summary::default() }] });
+        store.save_accounts(&[Account::guess("Sam", "sam@example.com")]).unwrap();
+        let files = [store.dir.join("accounts.json"), store.dir.join("a1").join("folders.json"), store.folder_dir("a1", "INBOX").join("index.json")];
+        let good: Vec<Vec<u8>> = files.iter().map(|f| std::fs::read(f).unwrap()).collect();
+        let mut rng = crate::fuzz::Rng::new(3);
+        let start = std::time::Instant::now();
+        while start.elapsed().as_millis() < 600 {
+            for (f, g) in files.iter().zip(&good) {
+                std::fs::write(f, rng.mangle(g)).unwrap();
+            }
+            let _ = (store.accounts(), store.folders("a1"), store.listing("a1", "INBOX"), store.contacts("a1", "x"));
+        }
         let _ = std::fs::remove_dir_all(&store.dir);
     }
 

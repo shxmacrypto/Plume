@@ -5,8 +5,10 @@
 use crate::{
     imap::{self, Flags, Folder, Imap, Role},
     message::{self, Draft, Parsed, Summary},
+    net::Endpoint,
     oauth, smtp,
     store::{Account, Listing, SignIn, Store},
+    trouble::Trouble,
 };
 use std::{
     collections::HashMap,
@@ -104,7 +106,7 @@ pub enum News {
     },
     Sent {
         account: String,
-        result: Result<(), String>,
+        result: Result<(), Trouble>,
     },
     Working {
         account: String,
@@ -113,7 +115,7 @@ pub enum News {
     /// Le brouillon est gardé sur le serveur : (son dossier, son numéro s'il est connu), ou pourquoi il ne l'est pas.
     DraftSaved {
         account: String,
-        result: Result<(String, Option<u32>), String>,
+        result: Result<(String, Option<u32>), Trouble>,
     },
     /// Les messages du dossier dont le texte contient ce qui est cherché. `extra` : ceux qui ne sont pas parmi les
     /// plus récents gardés dans la liste (le serveur les a trouvés plus loin).
@@ -129,10 +131,10 @@ pub enum News {
         account: String,
         folder: String,
     },
-    /// Une commande n'a pas abouti : la raison, dans les mots du serveur ou du réseau.
+    /// Une commande n'a pas abouti.
     Failed {
         account: String,
-        why: String,
+        why: Trouble,
     },
 }
 
@@ -148,6 +150,8 @@ impl Engine {
         let (tx, rx) = mpsc::channel();
         let notify: Notify = Arc::new(notify);
         let stop = Arc::new(AtomicBool::new(false));
+        // une fois le compte lâché, rien de ce que son fil apprend encore ne s'écrit
+        let store = store.until(stop.clone());
         let keys = Arc::new(Keys { account: account.clone(), store: store.clone(), cache: Default::default() });
         // le guet : sur un serveur qui sait prévenir (IDLE), le nouveau courrier arrive sans attendre
         if push {
@@ -156,7 +160,11 @@ impl Engine {
         }
         std::thread::spawn(move || {
             let mut worker = Worker { account, store, keys, imap: None, selected: None, notify };
+            let gone = worker.keys.store.clone();
             for command in rx {
+                if gone.is_dead() && !matches!(command, Command::Send { .. } | Command::SaveDraft { .. }) {
+                    continue;
+                }
                 worker.handle(command);
             }
             if let Some(imap) = worker.imap.take() {
@@ -193,12 +201,15 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
         }
     };
     let mut backoff = 5;
+    let mut told = std::time::Instant::now() - std::time::Duration::from_secs(5);
     while !stopped() {
         let inbox = store.folders(&account.id).into_iter().find(|f| f.role == Role::Inbox).map_or("INBOX".to_string(), |f| f.raw);
         let mut imap = match keys.imap() {
             Ok(imap) => imap,
+            // refusé : insister ferait bloquer le compte par son serveur ; corrigé, le compte repart avec un nouveau guet
+            Err(why) if why.needs_the_person() => return,
             Err(_) => {
-                // pas de réseau, mot de passe refusé : le fil du compte le dira ; on réessaie plus tard
+                // pas de réseau : le fil du compte le dira ; on réessaie plus tard
                 pause(backoff);
                 backoff = (backoff * 2).min(300);
                 continue;
@@ -213,16 +224,27 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
             backoff = (backoff * 2).min(300);
             continue;
         }
-        backoff = 5;
         let id = account.id.clone();
-        let result = imap.idle(&stopped, &mut || notify(News::Changed { account: id.clone(), folder: inbox.clone() }));
+        let since = std::time::Instant::now();
+        let result = imap.idle(&stopped, &mut || {
+            // un serveur qui annonce sans arrêt ne submerge pas la fenêtre
+            if told.elapsed() >= std::time::Duration::from_millis(500) {
+                told = std::time::Instant::now();
+                notify(News::Changed { account: id.clone(), folder: inbox.clone() });
+            }
+        });
         if result.is_ok() {
             imap.logout();
             return;
         }
         // la connexion est tombée (veille, réseau) : on se reconnecte, et ce qui a pu arriver entre-temps se relève
+        if stopped() {
+            return;
+        }
         notify(News::Changed { account: account.id.clone(), folder: inbox });
-        pause(2);
+        // un serveur qui coupe aussitôt n'est pas rappelé toutes les deux secondes
+        backoff = if since.elapsed().as_secs() > 60 { 2 } else { (backoff * 2).min(300) };
+        pause(backoff);
     }
 }
 
@@ -244,7 +266,7 @@ impl Keys {
     fn secret(&self) -> Result<Secret, Trouble> {
         let id = &self.account.id;
         match self.account.sign_in {
-            SignIn::Password => self.store.password(id).map(Secret::Password).ok_or_else(|| Trouble::Refused("No password is saved for this account.".into())),
+            SignIn::Password => self.store.password(id).map(Secret::Password).ok_or(Trouble::MissingPassword),
             SignIn::Microsoft => {
                 let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some((token, until)) = cache.as_ref()
@@ -252,11 +274,11 @@ impl Keys {
                 {
                     return Ok(Secret::Bearer(token.clone()));
                 }
-                let provider = oauth::microsoft().ok_or_else(|| Trouble::Refused(SIGN_IN_AGAIN.into()))?;
-                let refresh = self.store.password(id).ok_or_else(|| Trouble::Refused(SIGN_IN_AGAIN.into()))?;
+                let provider = oauth::microsoft().ok_or(Trouble::Microsoft)?;
+                let refresh = self.store.password(id).ok_or_else(|| Trouble::SignInAgain(String::new()))?;
                 let tokens = oauth::refresh(&provider, &refresh).map_err(|e| match e {
-                    oauth::Failure::Network(m) => Trouble::Network(m),
-                    oauth::Failure::Refused(m) => Trouble::Refused(format!("{SIGN_IN_AGAIN} ({m})")),
+                    oauth::Failure::Network(_) => Trouble::Unreachable("login.microsoftonline.com".into()),
+                    oauth::Failure::Refused(m) => Trouble::SignInAgain(crate::trouble::words(&m)),
                 })?;
                 // Microsoft donne parfois un nouveau jeton de renouvellement : c'est lui qu'on garde
                 if !tokens.refresh.is_empty() && tokens.refresh != refresh {
@@ -277,38 +299,38 @@ impl Keys {
     /// Une connexion au serveur de réception, identifiée.
     fn imap(&self) -> Result<Imap, Trouble> {
         let a = &self.account;
-        let secret = self.secret()?;
-        let mut imap = Imap::connect(&a.imap_host, a.imap_port, a.imap_security)?;
-        let signed = match &secret {
-            Secret::Password(p) => imap.login(&a.user, p),
-            Secret::Bearer(t) => imap.login_token(&a.user, t),
-        };
-        if signed.is_err() && matches!(secret, Secret::Bearer(_)) {
-            self.forget();
+        match self.secret()? {
+            Secret::Password(p) => sign_in(a, &a.imap(), &p),
+            Secret::Bearer(t) => {
+                let trouble = |e: imap::Error| e.trouble(&a.imap_host);
+                let mut imap = Imap::connect(&a.imap()).map_err(trouble)?;
+                imap.login_token(&a.user, &t).map_err(|e| {
+                    self.forget();
+                    match e.trouble(&a.imap_host) {
+                        Trouble::Refused(m) => Trouble::SignInAgain(m),
+                        other => other,
+                    }
+                })?;
+                Ok(imap)
+            }
         }
-        signed?;
-        Ok(imap)
     }
 }
 
-/// Ce que dit un compte Microsoft dont la connexion ne vaut plus.
-const SIGN_IN_AGAIN: &str = "Sign in to Microsoft again, in the account settings.";
-
-/// Pourquoi une commande n'a pas abouti.
-enum Trouble {
-    /// Le réseau : on se reconnecte et on réessaie une fois.
-    Network(String),
-    /// Le serveur a dit non, ou il manque quelque chose : réessayer n'y changerait rien.
-    Refused(String),
-}
-
-impl From<imap::Error> for Trouble {
-    fn from(e: imap::Error) -> Self {
-        match e {
-            imap::Error::Io(e) => Trouble::Network(e.to_string()),
-            imap::Error::No(m) | imap::Error::Bad(m) => Trouble::Refused(m),
+/// Une connexion au serveur de réception `server`, identifiée par mot de passe.
+pub(crate) fn sign_in(a: &Account, server: &Endpoint, password: &str) -> Result<Imap, Trouble> {
+    let trouble = |e: imap::Error| e.trouble(server.host);
+    let mut refused = None;
+    for user in a.imap_users() {
+        let mut imap = Imap::connect(server).map_err(trouble)?;
+        match imap.login(user, password) {
+            Ok(()) => return Ok(imap),
+            // l'autre façon d'écrire le nom, s'il y en a une
+            Err(e @ imap::Error::SignIn(_)) => refused = Some(trouble(e)),
+            Err(e) => return Err(trouble(e)),
         }
     }
+    Err(refused.unwrap_or(Trouble::MissingPassword))
 }
 
 type Done = Result<(), Trouble>;
@@ -339,12 +361,12 @@ impl Worker {
     fn handle(&mut self, command: Command) {
         let mut result = self.run(&command);
         // la connexion était tombée (veille, changement de réseau) : une nouvelle, et on recommence une fois
-        if matches!(result, Err(Trouble::Network(_))) && self.imap.is_some() {
+        if matches!(&result, Err(why) if why.is_network()) && self.imap.is_some() && !matches!(command, Command::Send { .. }) {
             self.imap = None;
             self.selected = None;
             result = self.run(&command);
         }
-        if let Err(Trouble::Network(why) | Trouble::Refused(why)) = result {
+        if let Err(why) = result {
             self.imap = None;
             self.selected = None;
             // un envoi manqué a sa propre nouvelle : la fenêtre garde le message ouvert
@@ -368,10 +390,16 @@ impl Worker {
         Ok(self.imap.as_mut().expect("just connected"))
     }
 
+    /// Demande quelque chose au serveur de réception.
+    fn ask<T>(&mut self, f: impl FnOnce(&mut Imap) -> imap::Result<T>) -> Result<T, Trouble> {
+        let host = self.account.imap_host.clone();
+        f(self.imap()?).map_err(|e| e.trouble(&host))
+    }
+
     /// Ouvre le dossier sur le serveur s'il ne l'est pas déjà.
     fn open(&mut self, folder: &str) -> Done {
         if self.selected.as_deref() != Some(folder) {
-            self.imap()?.select(folder)?;
+            self.ask(|imap| imap.select(folder))?;
             self.selected = Some(folder.to_string());
         }
         Ok(())
@@ -392,7 +420,7 @@ impl Worker {
             Command::Read { folder, uid } => self.read(folder, *uid),
             Command::Flag { folder, uids, flag, on } => {
                 self.open(folder)?;
-                self.imap()?.set_flag(uids, flag, *on)?;
+                self.ask(|imap| imap.set_flag(uids, flag, *on))?;
                 self.update(folder, |list| {
                     for m in list.iter_mut().filter(|m| uids.contains(&m.uid)) {
                         match *flag {
@@ -406,13 +434,13 @@ impl Worker {
             }
             Command::Move { folder, uids, to } => {
                 self.open(folder)?;
-                self.imap()?.move_to(uids, to)?;
+                self.ask(|imap| imap.move_to(uids, to))?;
                 self.update(folder, |list| list.retain(|m| !uids.contains(&m.uid)));
                 Ok(())
             }
             Command::Remove { folder, uids } => {
                 self.open(folder)?;
-                self.imap()?.remove(uids)?;
+                self.ask(|imap| imap.remove(uids))?;
                 self.update(folder, |list| list.retain(|m| !uids.contains(&m.uid)));
                 Ok(())
             }
@@ -432,7 +460,7 @@ impl Worker {
     /// Retire un message d'un dossier sur le serveur et de la liste gardée.
     fn drop_message(&mut self, folder: &str, uid: u32) -> Done {
         self.open(folder)?;
-        self.imap()?.remove(&[uid])?;
+        self.ask(|imap| imap.remove(&[uid]))?;
         if !self.store.listing(&self.account.id, folder).messages.is_empty() {
             self.update(folder, |list| list.retain(|m| m.uid != uid));
         }
@@ -443,11 +471,11 @@ impl Worker {
         self.working(Work::Sending);
         let id = self.account.id.clone();
         let Some(drafts) = self.store.folders(&id).into_iter().find(|f| f.role == Role::Drafts) else {
-            return Err(Trouble::Refused("This account has no Drafts folder on its server.".into()));
+            return Err(Trouble::NoDrafts);
         };
         let unique = std::collections::hash_map::RandomState::new().build_hasher().finish();
         let raw = message::build(draft, now(), unique);
-        let uid = self.imap()?.append_draft(&drafts.raw, &raw)?;
+        let uid = self.ask(|imap| imap.append_draft(&drafts.raw, &raw))?;
         if let Some((folder, old)) = replace {
             let _ = self.drop_message(folder, *old);
         }
@@ -483,13 +511,13 @@ impl Worker {
         // le serveur cherche avec les mots tels qu'ils ont été tapés (il ignore souvent la casse, pas les accents)
         let typed: Vec<String> = text.split_whitespace().map(str::to_string).collect();
         self.open(folder)?;
-        let on_server = self.imap()?.search_text(&typed)?;
+        let on_server = self.ask(|imap| imap.search_text(&typed))?;
         let known: std::collections::HashSet<u32> = listing.messages.iter().map(|m| m.uid).collect();
         // trouvés plus loin que les messages gardés : leurs lignes de liste (les plus récents, cinquante au plus)
         let mut farther: Vec<u32> = on_server.iter().copied().filter(|u| !known.contains(u)).collect();
         farther.sort_unstable_by(|a, b| b.cmp(a));
         farther.truncate(50);
-        let mut extra = if farther.is_empty() { vec![] } else { self.imap()?.summaries(&farther)? };
+        let mut extra = if farther.is_empty() { vec![] } else { self.ask(|imap| imap.summaries(&farther))? };
         extra.sort_by(|a, b| b.date.cmp(&a.date).then(b.uid.cmp(&a.uid)));
         found.extend(on_server);
         found.sort_unstable();
@@ -501,7 +529,7 @@ impl Worker {
     fn sync(&mut self, wanted: &str) -> Done {
         self.working(Work::Syncing);
         let id = self.account.id.clone();
-        let folders = self.imap()?.folders()?;
+        let folders = self.ask(|imap| imap.folders())?;
         self.store.save_folders(&id, &folders);
         self.tell(News::Folders { account: id.clone(), folders: folders.clone() });
         // le dossier demandé n'existe plus : la boîte de réception
@@ -515,7 +543,7 @@ impl Worker {
             }
         };
         // toujours rouvrir : c'est ce qui donne le nombre de messages du moment
-        let mailbox = self.imap()?.select(&folder)?;
+        let mailbox = self.ask(|imap| imap.select(&folder))?;
         self.selected = Some(folder.clone());
         let mut listing = self.store.listing(&id, &folder);
         if listing.uid_validity != mailbox.uid_validity {
@@ -523,13 +551,13 @@ impl Worker {
             self.store.clear_folder(&id, &folder);
             listing = Listing { uid_validity: mailbox.uid_validity, messages: vec![] };
         }
-        let on_server: Vec<(u32, Flags)> = if mailbox.exists == 0 { vec![] } else { self.imap()?.all_flags()? };
+        let on_server: Vec<(u32, Flags)> = if mailbox.exists == 0 { vec![] } else { self.ask(|imap| imap.recent_flags(mailbox.exists, LIMIT as u32))? };
         let recent = &on_server[on_server.len().saturating_sub(LIMIT)..];
         let mut known: HashMap<u32, Summary> = listing.messages.drain(..).map(|m| (m.uid, m)).collect();
         let missing: Vec<u32> = recent.iter().map(|(uid, _)| *uid).filter(|uid| !known.contains_key(uid)).collect();
         // les plus récents d'abord
         for batch in missing.rchunks(BATCH) {
-            for summary in self.imap()?.summaries(batch)? {
+            for summary in self.ask(|imap| imap.summaries(batch))? {
                 known.insert(summary.uid, summary);
             }
         }
@@ -556,7 +584,7 @@ impl Worker {
             None => {
                 self.working(Work::Reading);
                 self.open(folder)?;
-                let raw = self.imap()?.body(uid)?;
+                let raw = self.ask(|imap| imap.body(uid))?;
                 self.store.save_body(&id, folder, uid, &raw);
                 raw
             }
@@ -570,7 +598,7 @@ impl Worker {
             // la liste change tout de suite ; le serveur l'apprend ensuite
             self.update(folder, |list| list.iter_mut().filter(|m| m.uid == uid).for_each(|m| m.flags.seen = true));
             self.open(folder)?;
-            self.imap()?.set_flag(&[uid], "\\Seen", true)?;
+            self.ask(|imap| imap.set_flag(&[uid], "\\Seen", true))?;
         }
         Ok(())
     }
@@ -579,7 +607,7 @@ impl Worker {
         self.working(Work::Sending);
         let to: Vec<String> = [&draft.to, &draft.cc, &draft.bcc].into_iter().flat_map(|field| message::addresses(field)).collect();
         if to.is_empty() || message::addresses(&draft.to).is_empty() {
-            return Err(Trouble::Refused("Check the recipients: an address is missing or badly written.".into()));
+            return Err(Trouble::Recipients);
         }
         let unique = std::collections::hash_map::RandomState::new().build_hasher().finish();
         let raw = message::build(draft, now(), unique);
@@ -588,12 +616,11 @@ impl Worker {
             Secret::Bearer(t) => (t, true),
         };
         let a = self.account.clone();
-        let server = smtp::Server { host: &a.smtp_host, port: a.smtp_port, security: a.smtp_security, user: &a.user, password: &secret, bearer };
-        smtp::send(&server, &a.email, &to, &raw).map_err(|why| {
+        let server = smtp::Server { endpoint: a.smtp(), user: &a.user, password: &secret, bearer };
+        smtp::send(&server, &a.email, &to, &raw).inspect_err(|_| {
             if bearer {
                 self.keys.forget();
             }
-            Trouble::Refused(why)
         })?;
         self.tell(News::Sent { account: a.id.clone(), result: Ok(()) });
         // La copie dans « Envoyés ». Gmail la range lui-même : l'y déposer la mettrait en double. Si elle échoue,
@@ -627,7 +654,7 @@ mod tests {
                 ("CAPABILITY", "* CAPABILITY IMAP4rev1 MOVE\r\n{tag} OK\r\n".into()),
                 ("LIST", "* LIST () \"/\" INBOX\r\n* LIST (\\Trash) \"/\" Trash\r\n{tag} OK\r\n".into()),
                 ("SELECT \"INBOX\"", "* 2 EXISTS\r\n* OK [UIDVALIDITY 5] ok\r\n{tag} OK\r\n".into()),
-                ("UID FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 3 FLAGS (\\Seen))\r\n* 2 FETCH (UID 4 FLAGS ())\r\n{tag} OK\r\n".into()),
+                ("FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 3 FLAGS (\\Seen))\r\n* 2 FETCH (UID 4 FLAGS ())\r\n{tag} OK\r\n".into()),
                 (
                     "UID FETCH 3:4 (UID FLAGS RFC822.SIZE",
                     format!(

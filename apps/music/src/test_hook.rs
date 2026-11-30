@@ -10,6 +10,15 @@
 //!   {"cmd":"import","link":"https://…"}    imports a link
 //!   {"cmd":"search","q":"…"}               searches
 //!   {"cmd":"play_result","i":0}            plays the n-th row of the page
+//!   {"cmd":"mouse","do":"down","x":1,"y":1}  a mouse event (down, move, up), with ctrl and shift
+//!   {"cmd":"pick","rows":[1,2]}            selects rows of the page
+//!   {"cmd":"order","id":"…"}               the songs of a playlist, the queue and where it is
+//!   {"cmd":"spectrum"}                     what the visualizer hears
+//!   {"cmd":"now_at","p":0.5}               holds "Now playing" in the middle of its opening
+//!   {"cmd":"frames"}                       the images of the last movement
+//!   {"cmd":"jam"}                          the Jam, and how far the sound is from where it should be
+//!   {"cmd":"open","text":"…"}              what the command line or a link gives
+//!   {"cmd":"others"}                       the lyrics to choose from (never their words)
 
 use crate::ui::{App, View};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -42,6 +51,23 @@ pub fn start(win: Window) {
             }
         }
     });
+}
+
+fn mods(cmd: &Value) -> Mods {
+    let on = |k: &str| cmd[k].as_bool().unwrap_or(false);
+    Mods { ctrl: on("ctrl"), shift: on("shift"), alt: on("alt") }
+}
+
+/// The images of the last movement: how long between two of them, and to draw one, in milliseconds.
+fn frames(app: &mut App) -> Value {
+    let stat = |mut v: Vec<f32>| {
+        v.sort_by(f32::total_cmp);
+        let ms = |x: f32| (x * 100_000.0).round() / 100.0;
+        if v.is_empty() { json!(null) } else { json!({ "median": ms(v[v.len() / 2]), "worst": ms(v[v.len() - 1]), "n": v.len() }) }
+    };
+    // the first one waited for the click
+    let between: Vec<f32> = app.frames.iter().skip(1).map(|f| f.0).collect();
+    json!({ "between": stat(between), "all": app.frames.iter().map(|f| ((f.0 * 10_000.0).round() / 10.0, (f.1 * 10_000.0).round() / 10.0)).collect::<Vec<_>>(), "draw": stat(app.frames.iter().map(|f| f.1).collect()), "p": app.now_p.x, "side": app.side_p.x, "moving": app.now_moving(), "arts": app.arts.len() })
 }
 
 fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value {
@@ -85,7 +111,7 @@ fn run(sender: &Sender, line: &str) -> String {
                         app.event(
                             Event::Key {
                                 vk,
-                                mods: Mods { ctrl: cmd["ctrl"].as_bool().unwrap_or(false), shift: cmd["shift"].as_bool().unwrap_or(false), alt: false },
+                                mods: mods(&cmd),
                                 repeat: false,
                             },
                             cx,
@@ -125,10 +151,99 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "ok": true })
                 }
                 "now" => {
-                    app.now_open = cmd["open"].as_bool().unwrap_or(true);
+                    app.show_now(cmd["open"].as_bool().unwrap_or(true));
+                    app.kick(cx);
                     cx.repaint();
                     json!({ "ok": true })
                 }
+                "now_at" => {
+                    app.show_now(cmd["open"].as_bool().unwrap_or(true));
+                    app.now_p.jump(cmd["p"].as_f64().unwrap_or(0.5) as f32);
+                    app.now_p.held = true;
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
+                "frames" => frames(app),
+                "mouse" => {
+                    let p = pt(cmd["x"].as_f64().unwrap_or(0.0) as f32, cmd["y"].as_f64().unwrap_or(0.0) as f32);
+                    let m = mods(&cmd);
+                    app.event(
+                        match cmd["do"].as_str() {
+                            Some("down") => Event::MouseDown { p, button: Button::Left, clicks: 1, mods: m },
+                            Some("up") => Event::MouseUp { p, button: Button::Left, mods: m },
+                            _ => Event::MouseMove { p, mods: m },
+                        },
+                        cx,
+                    );
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
+                "pick" => {
+                    app.picked = cmd["rows"].as_array().into_iter().flatten().filter_map(|r| r.as_u64().map(|r| r as usize)).collect();
+                    app.sel = app.picked.first().copied();
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
+                "order" => {
+                    let id = cmd["id"].as_str().unwrap_or("");
+                    json!({
+                        "tracks": app.lib.playlist(id).map(|p| p.tracks.clone()),
+                        "queue": app.queue,
+                        "qpos": app.qpos,
+                        "from": app.queue_from,
+                        "picked": app.picked.iter().collect::<Vec<_>>(),
+                        "rows": app.row_tops,
+                        "drop": match &app.drag { Some(crate::ui::Drag::Rows(_, p)) => app.drop_at(*p), _ => None },
+                        "dragging": app.drag.is_some(),
+                    })
+                }
+                "playlist" => {
+                    // invented songs: {"name":…, "source":…, "tracks":[{…}]}
+                    let id = app.lib.new_playlist(cmd["name"].as_str().unwrap_or("Test"));
+                    let keys: Vec<String> = cmd["tracks"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|t| serde_json::from_value::<crate::library::Track>(t.clone()).ok())
+                        .map(|t| app.lib.upsert(t))
+                        .collect();
+                    if let Some(p) = app.lib.playlist_mut(&id) {
+                        p.tracks = keys;
+                        p.source = cmd["source"].as_str().map(String::from);
+                    }
+                    app.lib.save();
+                    app.rows_for = None;
+                    cx.repaint();
+                    json!({ "id": id })
+                }
+                "jam" => crate::ui::jam::state(app),
+                "open" => {
+                    app.open_args(cmd["text"].as_str().unwrap_or(""), cx);
+                    json!({ "ok": true })
+                }
+                "spectrum" => {
+                    let f = app.viz.frame();
+                    json!({
+                        "bands": f.bands.to_vec(), "level": f.level, "bass": f.bass, "beat": f.beat, "peak_hz": f.peak_hz, "seq": f.seq,
+                        "still": f.still(), "fps": app.viz.fps(), "busy_us": app.viz.busy_us(), "paints": app.paints, "anim": app.anim_on,
+                        "energy": app.motion_viz.energy, "phase": app.motion_viz.phase, "band_1k": crate::viz::band_of(1000.0),
+                        "underruns": app.st.underruns, "hidden": app.hidden,
+                    })
+                }
+                "cover_check" => {
+                    app.cover_check = cmd["on"].as_bool().unwrap_or(false);
+                    json!({ "ok": true })
+                }
+                "win_reduce" => {
+                    app.win_reduce = cmd["on"].as_bool().unwrap_or(true);
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
+                "others" => json!(app.others.as_ref().map(|o| json!({
+                    "done": o.done,
+                    "list": o.list.iter().map(|f| json!({ "source": f.source, "title": f.title, "artist": f.artist, "dur": f.dur, "synced": f.synced, "fit": format!("{:?}", f.fit) })).collect::<Vec<_>>(),
+                }))),
+                "menu" => json!(app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>())),
                 "search" => {
                     app.query = cmd["q"].as_str().unwrap_or("").to_string();
                     app.go(View::Search, cx);
@@ -192,7 +307,14 @@ fn state(app: &mut App) -> Value {
         "prepared": app.prepared.as_ref().map(|p| p.1.clone()),
         "now_open": app.now_open,
         "panel": format!("{:?}", app.panel),
-        "lyrics": app.lyrics.as_ref().map(|(k, l)| json!({ "key": k, "found": l.is_some(), "synced": l.as_ref().is_some_and(|l| l.synced), "lines": l.as_ref().map(|l| l.lines.len()) })),
+        "lyrics": app.lyrics.as_ref().map(|(k, a)| {
+            let l = a.lyrics.as_ref();
+            json!({ "key": k, "found": l.is_some(), "synced": l.is_some_and(|l| l.synced), "lines": l.map(|l| l.lines.len()), "source": l.map(|l| l.source.clone()),
+                    "shift": l.map(|l| l.shift), "why": format!("{:?}", a.why), "current": l.and_then(|l| l.current(app.st.pos)) })
+        }),
+        "lyrics_loading": app.lyrics_loading,
+        "now_panel": format!("{:?}", app.now_panel),
+        "now_p": app.now_p.x,
         "motion": app.motion.as_ref().map(|(k, m)| json!({ "album": k, "frames": m.frames.len() })),
         "gif": app.gif.as_ref().map(|g| json!({ "w": g.w, "h": g.h, "count": g.count })),
         "modal": modal,

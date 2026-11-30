@@ -77,6 +77,7 @@ const SECTION = {
     + chipsBox('allow', t('p.allow')) + chipsBox('never', t('p.never'))
     + box(`<div class="opt"><div class="lbl"><b>${t('p.clear')}</b><span>${t('p.clearSub')}</span></div><button class="pill red" data-sa="clear">${SET.clear ? t('p.clearConfirm') : t('b.clear')}</button></div>`
       + `<div class="opt"><div class="lbl"><b>${t('m.priv')}</b><span>${t('home.privNote')}</span></div><button class="pill" data-sa="private">Ctrl+Shift+N</button></div>`)
+    + box(`<div class="opt"><div class="lbl"><b>${t('si.setTitle')}</b><span>${t('si.setSub')}</span></div><button class="pill" data-sa="page:sites">${t('si.setOpen')}</button></div>`)
     + reg('privacy') + secReset('privacy'),
   pw: () => head('pw', t('pw.lead')) + pwBody(),
   ext: () => head('ext', t('x.lead')) + extBody(),

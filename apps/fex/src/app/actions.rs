@@ -665,6 +665,7 @@ impl App {
         tab.sort = key.unwrap_or(tab.sort);
         tab.asc = asc.unwrap_or(tab.asc);
         tab.resort();
+        self.keep_sort();
         if let Some(f) = self.tab().focus {
             self.reveal(f);
         }

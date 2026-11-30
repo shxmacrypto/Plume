@@ -1000,7 +1000,9 @@ impl App {
         let id = self.next_id;
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.cur + 1 };
-        self.tabs.insert(at, Tab::new(id, loc));
+        let mut tab = Tab::new(id, loc);
+        (tab.sort, tab.asc) = (self.set.sort, self.set.sort_asc);
+        self.tabs.insert(at, tab);
         if activate || self.tabs.len() == 1 {
             self.cur = at;
             self.update_title();
@@ -1448,10 +1450,20 @@ impl App {
             tab.asc = !matches!(key, SortKey::Modified | SortKey::Created | SortKey::Size);
         }
         tab.resort();
+        self.keep_sort();
         if let Some(f) = self.tab().focus {
             self.reveal(f);
         }
         self.win.repaint();
+    }
+
+    /// Le tri choisi devient celui des nouveaux onglets et des prochains lancements.
+    pub(super) fn keep_sort(&mut self) {
+        let (key, asc) = (self.tab().sort, self.tab().asc);
+        if (self.set.sort, self.set.sort_asc) != (key, asc) {
+            (self.set.sort, self.set.sort_asc) = (key, asc);
+            self.set.save();
+        }
     }
 
     // ───────────────────────── souris ─────────────────────────

@@ -97,29 +97,27 @@ try:
     x.field(1, "sam@gmail.com")
     s = x.state()
     check("the servers of a known provider are filled in", s["sheet"]["fields"][3:] == ["imap.gmail.com:993", "smtp.gmail.com:465"], s["sheet"]["fields"])
-    x.field(1, "sam@hotmail.com")
-    s = x.state()
-    check("a Microsoft address asks to sign in through Microsoft, not for a password", s["sheet"]["microsoft"] and s["sheet"]["oauth"] == "idle", s["sheet"])
-    x.click("SheetOk")
-    s = x.state()
-    check("a build without a Microsoft sign-in says so", s["sheet"] and "Microsoft" in (s["sheet"]["error"] or ""), s["sheet"])
     x.field(1, "not an address"); x.click("SheetOk")
     check("an address that is not one is refused", "name@example.com" in (x.state()["sheet"]["error"] or ""), x.state()["sheet"])
     x.field(1, "sam@example.test"); x.field(2, "x")
     s = x.state()
     check("unknown domain: servers guessed from it; the password is never shown", s["sheet"]["fields"][3:] == ["imap.example.test:993", "smtp.example.test:587"] and s["sheet"]["fields"][2] == "•", s["sheet"]["fields"])
-    # a wrong password: the account is kept, and says why it cannot connect
+    # a wrong password: said in the form, nothing added
     add_account(x, server, password="wrong")
-    s = x.wait(lambda s: s["accounts"] and s["accounts"][0]["error"], what="refused sign-in")
-    check("a wrong password: said plainly, with the server's own words", s["accounts"][0]["error"].startswith("The mail server refused the sign-in") and "Invalid credentials" in s["accounts"][0]["error"] and s["sheet"] is None, s["accounts"][0]["error"])
+    s = x.wait(lambda s: s["sheet"] and s["sheet"]["error"], what="refused sign-in")
+    check("a wrong password: said plainly in the form, with the server's own words; nothing is added", s["sheet"]["error"].startswith("The mail server refused the sign-in") and "Invalid credentials" in s["sheet"]["error"] and s["accounts"] == [] and s["edit"] == "Field(2)", s["sheet"])
+    check("nothing of it is written on this PC", not os.path.exists(os.path.join(x.profile, "accounts.json")) and not os.path.exists(os.path.join(x.profile, "test-secrets.json")))
+    x.field(2, "pw-test"); x.click("SheetOk")
+    s = x.wait(lambda s: s["rows"] == 3 and idle(s) and not s["accounts"][0]["error"], what="first sync")
     with open(os.path.join(x.profile, "accounts.json"), encoding="utf-8") as f:
         accounts_file = f.read()
-    check("the accounts file holds no password", "wrong" not in accounts_file and "password" not in accounts_file.lower() and "sam@example.test" in accounts_file)
+    check("the accounts file holds no password", "pw-test" not in accounts_file and "password" not in accounts_file.lower() and "sam@example.test" in accounts_file)
     items = x.menu("More", "Account settings: sam@example.test…")
     s = x.wait(lambda s: s["sheet"], what="account settings")
     check("the menu opens the account's settings, password field empty", s["sheet"]["editing"] == 0 and s["sheet"]["fields"][2] == "" and s["sheet"]["fields"][1] == "sam@example.test", (items, s["sheet"]))
-    x.field(2, "pw-test"); x.click("SheetOk")
-    s = x.wait(lambda s: s["rows"] == 3 and idle(s) and not s["accounts"][0]["error"], what="first sync")
+    before = server.attempts
+    x.field(0, "Sam Élan"); x.click("SheetOk")
+    s = x.wait(lambda s: s["sheet"] is None and s["rows"] == 3 and idle(s), what="settings saved")
     # ── folders and list
     a = s["accounts"][0]
     check("folders: usual ones named in the interface language, sub-folders under their parent",
@@ -355,8 +353,8 @@ if made:
     try:
         x.wait(lambda s: s["sheet"])
         add_account(x, server, host="localhost")
-        s = x.wait(lambda s: s["accounts"] and s["accounts"][0]["error"], timeout=40, what="certificate refused")
-        check("TLS: a certificate nobody signed is refused, and nothing is sent", server.logins == 0 and s["rows"] == 0, s["accounts"][0]["error"])
+        s = x.wait(lambda s: s["sheet"] and s["sheet"]["error"], timeout=40, what="certificate refused")
+        check("TLS: a certificate nobody signed is refused, said plainly, and no password is sent", server.attempts == 0 and s["accounts"] == [] and "does not trust the security certificate" in s["sheet"]["error"] and not s["sheet"]["anyway"], s["sheet"])
     finally:
         x.close()
     x = Mail(port=47844, profile="prof-mail-tls", env={"PLUME_MAIL_TEST_SECURITY": "tls", "PLUME_MAIL_TEST_TRUST": "1"})

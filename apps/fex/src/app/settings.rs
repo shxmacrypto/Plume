@@ -4,6 +4,7 @@
 
 use super::i18n::Lang;
 use crate::{shell::integration::Backup, ui::Color};
+use fex_core::SortKey;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use windows::{
@@ -29,6 +30,20 @@ pub const CAT_COLORS: [u32; 7] = [0xff9f0a, 0xff453a, 0x30d158, 0x0a84ff, 0xbf5a
 
 /// Combien de dossiers récents sont gardés et montrés.
 pub const RECENT_MAX: usize = 8;
+
+fn sort_name(k: SortKey) -> &'static str {
+    match k {
+        SortKey::Name | SortKey::Path => "name",
+        SortKey::Size => "size",
+        SortKey::Modified => "modified",
+        SortKey::Created => "created",
+        SortKey::Type => "type",
+    }
+}
+
+fn sort_key(name: &str) -> Option<SortKey> {
+    [SortKey::Name, SortKey::Size, SortKey::Modified, SortKey::Created, SortKey::Type].into_iter().find(|k| sort_name(*k) == name)
+}
 
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -57,6 +72,9 @@ pub struct Settings {
     pub folder_sizes: bool,
     /// Volet d'aperçu à droite de la liste (Alt+P).
     pub preview: bool,
+    /// Le tri des dossiers (le dernier choisi, gardé) : du plus récent au plus ancien au départ.
+    pub sort: SortKey,
+    pub sort_asc: bool,
     /// Vue en icônes (sinon « Détails »), et leur taille : 0 très grandes, 1 grandes, 2 moyennes, 3 petites.
     pub thumbs: bool,
     pub icon_size: u8,
@@ -133,6 +151,8 @@ impl Settings {
             col_folder: 0.0,
             folder_sizes: false,
             preview: false,
+            sort: SortKey::Modified,
+            sort_asc: false,
             thumbs: false,
             icon_size: 1,
             win: None,
@@ -169,6 +189,10 @@ impl Settings {
             s.folder_sizes = b("folder_sizes", s.folder_sizes);
             s.preview = b("preview", s.preview);
             s.thumbs = b("thumbs", s.thumbs);
+            if let Some(k) = v.get("sort").and_then(Value::as_str).and_then(sort_key) {
+                s.sort = k;
+                s.sort_asc = b("sort_asc", s.sort_asc);
+            }
             s.icon_size = v.get("icon_size").and_then(Value::as_u64).map_or(s.icon_size, |k| k.min(3) as u8);
             s.col_folder = Some(f("col_folder", 0.0)).filter(|w| *w > 0.0).map_or(0.0, |w| w.clamp(60.0, 900.0));
             s.nav_w = f("nav_w", s.nav_w).clamp(140.0, 480.0);
@@ -271,6 +295,8 @@ impl Settings {
             "col_folder": self.col_folder,
             "folder_sizes": self.folder_sizes,
             "preview": self.preview,
+            "sort": sort_name(self.sort),
+            "sort_asc": self.sort_asc,
             "thumbs": self.thumbs,
             "icon_size": self.icon_size,
             "search_everywhere": self.search_everywhere,

@@ -5,6 +5,12 @@
 //!   {"cmd":"click","id":"Install(1)"}     un clic sur un élément (son nom tel que `hits` le donne)
 //!   {"cmd":"hits"}                        les éléments cliquables et leur rectangle
 //!   {"cmd":"refresh"}                     relit ce qui est installé
+//!   {"cmd":"key","vk":39}                 une touche
+//!   {"cmd":"hover","id":"Slide"}         la souris sur un élément (sans nom : elle s'en va)
+//!   {"cmd":"wheel","dy":-1}               la molette (dx : le pavé tactile)
+//!   {"cmd":"drag","dx":-200}              un glissement de l'image des nouveautés (hold : sans relâcher)
+//!   {"cmd":"resize","w":560,"h":560}      la taille de la fenêtre
+//!   {"cmd":"close"}                       la croix de la fenêtre
 //!   {"cmd":"reveal","app":9}              fait défiler la liste jusqu'à la carte de cette application
 
 use crate::ui::{Hub, Upd};
@@ -59,6 +65,48 @@ fn run(sender: &Sender, line: &str) -> String {
                     }
                     cx.repaint();
                     state(hub)
+                }
+                "key" => {
+                    hub.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods: Mods::default(), repeat: false }, cx);
+                    state(hub)
+                }
+                "hover" => {
+                    let want = cmd["id"].as_str().unwrap_or("");
+                    match hub.hits.rect_of(|id| format!("{id:?}") == want) {
+                        Some(r) => hub.event(Event::MouseMove { p: pt(r.x + r.w / 2.0, r.y + 20.0), mods: Mods::default() }, cx),
+                        None => hub.event(Event::MouseLeave, cx),
+                    }
+                    state(hub)
+                }
+                "wheel" => {
+                    let f = |k: &str| cmd[k].as_f64().unwrap_or(0.0) as f32;
+                    hub.event(Event::Wheel { p: pt(300.0, 300.0), dx: f("dx"), dy: f("dy"), mods: Mods::default() }, cx);
+                    state(hub)
+                }
+                "drag" => {
+                    let r = hub.slide_rect;
+                    let (p, mods) = (pt(r.x + r.w / 2.0, r.y + r.h / 2.0 - 60.0), Mods::default());
+                    let q = pt(p.x + cmd["dx"].as_f64().unwrap_or(0.0) as f32, p.y);
+                    hub.event(Event::MouseDown { p, button: Button::Left, clicks: 1, mods }, cx);
+                    hub.event(Event::MouseMove { p: q, mods }, cx);
+                    if !cmd["hold"].as_bool().unwrap_or(false) {
+                        hub.event(Event::MouseUp { p: q, button: Button::Left, mods }, cx);
+                    }
+                    state(hub)
+                }
+                "resize" => {
+                    let s = hub.win.scale();
+                    let px = |k: &str| (cmd[k].as_f64().unwrap_or(800.0) as f32 * s) as i32;
+                    let (w, h, hwnd) = (px("w"), px("h"), hub.win.hwnd);
+                    cx.after(move |_| unsafe {
+                        use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
+                        let _ = SetWindowPos(hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    });
+                    json!({ "ok": true })
+                }
+                "close" => {
+                    cx.after(|w| w.close());
+                    json!({ "ok": true })
                 }
                 "hits" => json!(hub.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
                 "click" => {
@@ -119,5 +167,18 @@ fn state(hub: &Hub) -> Value {
         "confirm": hub.confirm,
         "defaulting": hub.defaulting,
         "settings_link": hub.settings_link,
+        "broken": crate::apps::ALL.iter().map(|a| a.broken().is_some()).collect::<Vec<_>>(),
+        "startup_on": hub.startup_on,
+        "from_startup": hub.from_startup,
+        "focused": hub.win.is_active(),
+        "screen": hub.screen.as_ref().map(|s| json!({
+            "version": s.version, "new": hub.screen_is_new(), "index": s.idx, "auto": s.auto, "notes_scroll": s.notes_scroll,
+        })),
+        "news": hub.news.as_ref().map(|n| json!({
+            "version": n.version, "done": n.done, "notes": n.notes,
+            "items": n.items().iter().map(|i| json!({ "title": i.title, "text": i.text, "app": i.app.map(|a| a.key()) })).collect::<Vec<_>>(),
+            "pictures": n.pictures.iter().map(|p| p.as_ref().map(|p| [p.w, p.h])).collect::<Vec<_>>(),
+            "apps": n.manifest.as_ref().map(|m| m.apps.iter().map(|a| a.key()).collect::<Vec<_>>()),
+        })),
     })
 }

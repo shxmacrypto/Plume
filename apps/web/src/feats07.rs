@@ -107,6 +107,7 @@ impl App {
             "pw-hibp" => self.pw_hibp_all(),
             /* #24 Windows Hello */
             "hello-unlock" => self.hello_unlock(),
+            _ if c.starts_with("si-") => self.on_ui_site(c, v),
             _ => self.on_ui_look(c, v),
         }
     }
