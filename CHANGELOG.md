@@ -2,6 +2,20 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.3.2 - 2026-12-02
+
+**UI Improvement.** The lyrics over your games, backgrounds that flow with the music in the colours of the whole cover, a real full screen and a cleaner look all over Plume Music.
+
+### Plume Music
+- **Lyrics over your games**: Ctrl+Shift+L shows the lyrics above any game, see-through, and Plume Music goes down to the taskbar. Clicks go through it. Six looks: soft shadow, karaoke (the line lights up as it is sung), one line, light veil, column and glass card. Move it, resize it, choose the colour of the line sung, the size and how dark behind the words, in *Settings*. It works over games in borderless or windowed mode; Windows lets nothing over a game in exclusive full screen.
+- **Four soft backgrounds that follow the music**: fluid, silk, soft spectrum and tide.
+- **All the colours of the cover**: a cover in red, yellow and blue now gives the three to the backgrounds, not three reds, and a white cover with a touch of icy blue stays white and blue instead of turning pink.
+- **F11 on Now playing**: a real full screen, without the edges of the window. F11 or Esc again goes back.
+- **Cleaner look**: new previous and next buttons everywhere, and the top of each page melts softly into the bar when you scroll instead of being cut under it.
+
+### Plume Web
+- **Named "Plume Web" on your PC**: in the Start menu, Windows search, the apps list and the shortcut, where it was only "Plume". The old shortcut is replaced.
+
 ## 1.3.1 - 2026-11-30
 
 Coming from Plume Suite 1.2? Jam, Plume Mail, the site panel and the rest are in the [1.3.0 notes](https://github.com/shxmacrypto/Plume/releases/tag/v1.3.0).

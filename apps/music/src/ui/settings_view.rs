@@ -10,7 +10,7 @@ use crate::{
 use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, icons, rect};
 
 /// The backgrounds of "Now playing": the first four stand still or drift, the others follow the music.
-pub fn backgrounds() -> [(&'static str, &'static str); 9] {
+pub fn backgrounds() -> [(&'static str, &'static str); 13] {
     [
         ("cover", tr("Cover and its colors")),
         ("blur", tr("Cover")),
@@ -21,6 +21,10 @@ pub fn backgrounds() -> [(&'static str, &'static str); 9] {
         ("waves", tr("Waves")),
         ("particles", tr("Particles")),
         ("aurora", tr("Aurora")),
+        ("fluid", tr("Fluid")),
+        ("silk", tr("Silk")),
+        ("spectrum", tr("Soft spectrum")),
+        ("tide", tr("Tide")),
     ]
 }
 
@@ -118,7 +122,11 @@ impl App {
         y += r.h + 1.0;
         let sub = if self.reduced() { tr("Still while animations are reduced.") } else { tr("Draws the sound that plays, in the colors of the cover.") };
         let r = self.row(c, x, y, w, tr("Follows the music"), sub);
-        self.choices(c, r, &labels[4..], cur.wrapping_sub(4), "background_viz");
+        self.choices(c, r, &labels[4..9], cur.wrapping_sub(4), "background_viz");
+        y += r.h + 1.0;
+        // the soft ones, on a line of their own
+        let r = self.row(c, x, y, w, "", "");
+        self.choices(c, r, &labels[9..], cur.wrapping_sub(9), "background_soft");
         y += r.h + 1.0;
         let accent = p.accent;
         for (name, label, v) in [("viz_sensitivity", tr("Sensitivity"), self.set.viz_sensitivity), ("viz_smoothing", tr("Softness"), self.set.viz_smoothing)] {
@@ -148,6 +156,64 @@ impl App {
         let r = self.row(c, x, y, w, tr("Lyrics size"), "");
         let cur = self.set.lyrics_size as usize;
         self.choices(c, r, &[tr("Small"), tr("Medium"), tr("Large")], cur, "lyrics_size");
+        y += r.h + 28.0;
+
+        // the lyrics over games
+        y = self.group(c, x, y, w, tr("Lyrics over games"));
+        let r = self.row(c, x, y, w, tr("Show the lyrics over games"), tr("Ctrl+Shift+L shows or hides them, from any game."));
+        let on = self.overlay.as_ref().is_some_and(|o| o.on);
+        self.toggle(c, r, on, "overlay_on");
+        y += r.h + 1.0;
+        let labels = super::overlay::theme_labels();
+        let cur = super::overlay::THEMES.iter().position(|t| t.0 == self.set.overlay_theme).unwrap_or(0);
+        let r = self.row(c, x, y, w, tr("Theme"), "");
+        self.choices(c, r, &labels[..3], cur, "overlay_theme");
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, "", "");
+        self.choices(c, r, &labels[3..], cur.wrapping_sub(3), "overlay_theme2");
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Color of the line sung"), "");
+        let colors = super::overlay::COLORS;
+        let mut sx = r.right() - colors.len() as f32 * 34.0;
+        for (i, name) in colors.iter().enumerate() {
+            let s = rect(sx, r.y + 11.0, 26.0, 26.0);
+            match *name {
+                "cover" => {
+                    c.fill_round(rect(s.x, s.y, 13.0, 26.0), 6.0, super::accent_named("rose", true));
+                    c.fill_round(rect(s.x + 13.0, s.y, 13.0, 26.0), 6.0, Color::hex(0x8b5cf6));
+                    c.fill_round(rect(s.x + 6.0, s.y + 6.0, 14.0, 14.0), 7.0, Color::hex(0x14b8a6));
+                }
+                "white" => {
+                    c.fill_round(s, 13.0, Color::hex(0xffffff));
+                    c.stroke_round(s, 13.0, p.line, 1.0);
+                }
+                n => c.fill_round(s, 13.0, super::accent_named(n, true)),
+            }
+            if self.set.overlay_color == *name {
+                c.stroke_round(s.inset(-3.0), 16.0, p.t1, 2.0);
+            }
+            self.hits.add(s, Hit::Choice("overlay_color", i));
+            sx += 34.0;
+        }
+        c.text(tr("From the cover"), rect(r.x + w * 0.3, r.y, 200.0, r.h), Font::Small, p.t3, Align::Left);
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Size of the words"), "");
+        let cur = self.set.overlay_size as usize;
+        self.choices(c, r, &[tr("Small"), tr("Medium"), tr("Large")], cur, "overlay_size");
+        y += r.h + 1.0;
+        let v = self.set.overlay_bg;
+        let r = self.row(c, x, y, w, tr("Dark behind the words"), tr("0 %: only the words over the game."));
+        c.text(&format!("{:.0} %", v * 100.0), rect(r.right() - 270.0, r.y, 50.0, r.h), Font::Small, p.t2, Align::Right);
+        self.slider(c, rect(r.right() - 210.0, r.y + 21.0, 210.0, 20.0), v, Hit::Slider("overlay_bg"), accent);
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Plume Music goes down to the taskbar"), tr("When the lyrics are shown over games."));
+        let on = self.set.overlay_minimize;
+        self.toggle(c, r, on, "overlay_minimize");
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Place"), tr("Move it and change its size on the screen."));
+        let label = tr("Move and resize");
+        let bw = c.text_width(label, Font::BodyBold) + 32.0;
+        self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), label, false, Hit::Action("overlay_edit"));
         y += r.h + 28.0;
 
         // playback
@@ -362,6 +428,7 @@ impl App {
                 }
                 self.viz.tune(self.set.viz_sensitivity, self.set.viz_smoothing);
             }
+            "overlay_bg" => self.set.overlay_bg = (v * 20.0).round() / 20.0,
             "cache" => {
                 let mb = 256.0 + v * (16384.0 - 256.0);
                 self.set.cache_mb = ((mb / 256.0).round() * 256.0) as u64;
@@ -390,6 +457,14 @@ impl App {
                         }
                     }
                     "eq_on" => s.eq_on = !s.eq_on,
+                    "overlay_minimize" => s.overlay_minimize = !s.overlay_minimize,
+                    "overlay_on" => {
+                        let on = !self.overlay.as_ref().is_some_and(|o| o.on);
+                        // from the settings: Plume Music stays (the person is choosing)
+                        let keep = std::mem::replace(&mut self.set.overlay_minimize, false);
+                        self.set_overlay(on, cx);
+                        self.set.overlay_minimize = keep;
+                    }
                     "discord" => s.discord = !s.discord,
                     _ => {}
                 }
@@ -406,6 +481,14 @@ impl App {
                     "theme" => self.set.theme = ["system", "dark", "light"][i.min(2)].into(),
                     "accent" => self.set.accent = ["cover", "rose", "teal", "blue", "green", "orange", "violet"][i.min(6)].into(),
                     "background_viz" => self.set.background = backgrounds()[(i + 4).min(8)].0.into(),
+                    "background_soft" => self.set.background = backgrounds()[(i + 9).min(12)].0.into(),
+                    "overlay_theme" | "overlay_theme2" => {
+                        let i = if name == "overlay_theme2" { i + 3 } else { i };
+                        self.set.overlay_theme = super::overlay::THEMES[i.min(5)].0.into();
+                        self.overlay_theme_changed();
+                    }
+                    "overlay_color" => self.set.overlay_color = super::overlay::COLORS[i.min(6)].into(),
+                    "overlay_size" => self.set.overlay_size = i.min(2) as u8,
                     "background" => {
                         self.set.background = backgrounds()[i.min(3)].0.into();
                         if self.set.background == "gif" && self.set.gif.is_none() {
@@ -441,6 +524,7 @@ impl App {
                 }
             }
             Hit::Action(a) => match a {
+                "overlay_edit" => self.overlay_edit(true, cx),
                 "gif" => {
                     self.pick_gif();
                     self.settings_changed(cx);

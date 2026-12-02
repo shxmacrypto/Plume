@@ -78,7 +78,7 @@ pub const SHOWN: [usize; COUNT] = [0, 1, 4, 8, 17, 18, 2, 3, 5, 6, 7, 16, 12, 13
 
 /// Nom de la ligne de commande, nom affiché, programme, raccourci du menu Démarrer (dans l'ordre de [`ALL`]).
 const INFO: [(&str, &str, &str, &str); COUNT] = [
-    ("web", "Plume Web", "plume.exe", "Plume.lnk"),
+    ("web", "Plume Web", "plume.exe", "Plume Web.lnk"),
     ("fex", "Plume FEx", "plume-fex.exe", "Plume FEx.lnk"),
     ("mail", "Plume Mail", "plume-mail.exe", "Plume Mail.lnk"),
     ("viewer", "Plume Viewer", "plume-viewer.exe", "Plume Viewer.lnk"),
@@ -138,7 +138,7 @@ impl App {
     pub fn installed(self) -> bool {
         self.exe().is_file()
     }
-    /// Raccourci du menu Démarrer. Celui de Plume Web (« Plume.lnk ») est géré par le navigateur lui-même.
+    /// Raccourci du menu Démarrer. Celui de Plume Web (« Plume Web.lnk ») est géré par le navigateur lui-même.
     fn shortcut(self) -> &'static str {
         INFO[self as usize].3
     }

@@ -70,7 +70,8 @@ impl App {
         self.row_tops.clear();
         // a glow of the accent (or of the cover of the page) at the top
         let tint = self.page_tint().unwrap_or(p.accent);
-        draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(if p.dark { 0.32 } else { 0.18 }), tint.fade(0.0));
+        let glow = if p.dark { 0.32 } else { 0.18 };
+        draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(glow), tint.fade(0.0));
         let x = page.x + 28.0;
         let w = page.w - 56.0;
         let top = TOP_H + 16.0 - self.scroll;
@@ -87,6 +88,7 @@ impl App {
         if self.scroll_to > max {
             self.scroll_to = max;
         }
+        self.paint_top_veil(c, page, tint, glow);
         // scroll bar
         if self.content_h > self.view_h + 1.0 {
             let track_h = page.h - TOP_H - 8.0;
@@ -98,6 +100,25 @@ impl App {
             self.hits.add(rect(page.right() - 14.0, page.y + TOP_H, 14.0, track_h), Hit::Scrollbar);
         }
         c.unclip();
+    }
+
+    /// A veil of the page's own background under the back, forward and search buttons: what scrolls up melts into
+    /// it instead of being cut under the buttons. It comes in with the first pixels of scrolling, so the top of a
+    /// page at rest looks the same as before.
+    fn paint_top_veil(&self, c: &mut Canvas, page: Rect, tint: Color, glow: f32) {
+        let k = (self.scroll / 48.0).clamp(0.0, 1.0);
+        if k <= 0.0 {
+            return;
+        }
+        let p = &self.pal;
+        // the background at a height: the window's color under the glow, which fades out over 340 px
+        let bg_at = |y: f32| tint.fade(glow * (1.0 - y / 340.0).max(0.0)).over(p.bg);
+        let solid = TOP_H * 0.45;
+        let end = TOP_H + 18.0;
+        // thin: strong behind the buttons only, then a short fall to nothing
+        c.gradient_v(rect(page.x, page.y, page.w, solid), bg_at(0.0).fade(0.88 * k), bg_at(solid).fade(0.72 * k));
+        c.gradient_v(rect(page.x, page.y + solid, page.w, TOP_H - solid), bg_at(solid).fade(0.72 * k), bg_at(TOP_H).fade(0.3 * k));
+        c.gradient_v(rect(page.x, page.y + TOP_H, page.w, end - TOP_H), bg_at(TOP_H).fade(0.3 * k), bg_at(end).fade(0.0));
     }
 
     /// The color of the page's picture (a playlist's cover), for the glow at the top.
@@ -621,6 +642,7 @@ impl App {
     pub fn act(&mut self, hit: Hit, p: Pt, cx: &mut Cx) {
         match hit {
             Hit::Min => cx.after(|w| w.minimize()),
+            Hit::Max if self.full.is_some() => self.set_fullscreen(false),
             Hit::Max => cx.after(|w| w.toggle_maximize()),
             Hit::Close => cx.after(|w| w.close()),
             Hit::Back => self.nav_back(cx),

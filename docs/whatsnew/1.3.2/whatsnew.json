@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "version": "1.3.2",
+  "apps": [
+    "music",
+    "web"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Lyrics over your games",
+        "fr": "Les paroles par-dessus vos jeux"
+      },
+      "text": {
+        "en": "Ctrl+Shift+L shows the lyrics over any game, see-through, in six looks. Move it, resize it, choose its colours.",
+        "fr": "Ctrl+Maj+L affiche les paroles sur n'importe quel jeu, en transparence, en six styles. Déplacez-le, changez sa taille et ses couleurs."
+      },
+      "picture": {
+        "dark": "overlay-dark.jpg",
+        "light": "overlay-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "All the colours of the cover",
+        "fr": "Toutes les couleurs de la pochette"
+      },
+      "text": {
+        "en": "Backgrounds take every colour of the cover, and four new ones follow the music: fluid, silk, soft spectrum and tide.",
+        "fr": "Les fonds prennent toutes les couleurs de la pochette, et quatre nouveaux suivent la musique : fluide, soie, spectre doux et marée."
+      },
+      "picture": {
+        "dark": "backgrounds-dark.jpg",
+        "light": "backgrounds-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "A real full screen",
+        "fr": "Un vrai plein écran"
+      },
+      "text": {
+        "en": "F11 on Now playing fills the whole screen. F11 or Esc goes back.",
+        "fr": "F11 sur « En cours » remplit tout l'écran. F11 ou Échap pour revenir."
+      },
+      "picture": {
+        "dark": "fullscreen-dark.jpg",
+        "light": "fullscreen-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "A cleaner look",
+        "fr": "Un aspect plus net"
+      },
+      "text": {
+        "en": "New previous and next buttons, and pages that melt softly under the bar when you scroll.",
+        "fr": "De nouveaux boutons précédent et suivant, et des pages qui se fondent doucement sous la barre quand on fait défiler."
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "Plume Web, by its name",
+        "fr": "Plume Web, par son nom"
+      },
+      "text": {
+        "en": "The Start menu, Windows search and the shortcut now say Plume Web.",
+        "fr": "Le menu Démarrer, la recherche Windows et le raccourci disent maintenant Plume Web."
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ pub mod jam;
 mod lyrics;
 mod now;
 mod order;
+pub mod overlay;
 mod paint;
 mod player;
 mod settings_view;
@@ -435,6 +436,8 @@ pub struct App {
     pub search_rect: Option<Rect>,
     // overlays
     pub now_open: bool,
+    /// Full screen (F11, on "Now playing"): the window as it was before.
+    pub full: Option<now::Full>,
     /// How far "Now playing" is open, and how far its panel is.
     pub now_p: anim::Spring,
     pub side_p: anim::Spring,
@@ -467,6 +470,9 @@ pub struct App {
     pub viz: Viz,
     pub viz_res: Option<viz::Res>,
     pub motion_viz: viz::Motion,
+    /// The lyrics over games (its window is made at the first tick).
+    pub overlay: Option<overlay::Overlay>,
+    overlay_tried: bool,
     /// The covers prepared for "Now playing", the latest last, and those on their way.
     pub arts: HashMap<String, Rc<art::Prepared>>,
     pub arts_order: Vec<String>,
@@ -614,6 +620,7 @@ impl App {
             edit_shown: None,
             search_rect: None,
             now_open: false,
+            full: None,
             now_p: anim::Spring::new(0.0, now::OPEN),
             side_p: anim::Spring::new(if now_panel.is_some() { 1.0 } else { 0.0 }, now::GLIDE),
             now_art: now::NowArt::new(),
@@ -640,6 +647,8 @@ impl App {
             viz,
             viz_res: None,
             motion_viz: viz::Motion::new(accent),
+            overlay: None,
+            overlay_tried: false,
             arts: HashMap::new(),
             arts_order: Vec::new(),
             arts_pending: HashSet::new(),
@@ -1511,6 +1520,7 @@ impl Handler for App {
             Some(Hit::Min | Hit::Close) => Area::Control,
             Some(_) => Area::Client,
             None if p.y < 40.0 && !self.now_open && self.modal.is_none() => Area::Caption,
+            None if self.full.is_some() => Area::Client,
             None if self.now_open && p.y < 40.0 => Area::Caption,
             None => Area::Client,
         }
@@ -1645,6 +1655,7 @@ impl App {
                 self.drag_scroll(cx);
                 cx.repaint();
             }
+            Event::Timer(overlay::TIMER) => self.overlay_tick(cx),
             Event::Timer(TYPED) => {
                 cx.timer(TYPED, None);
                 self.run_search(cx);
@@ -1705,6 +1716,10 @@ impl App {
 
     fn tick(&mut self, cx: &mut Cx) {
         self.check_hidden();
+        if !self.overlay_tried {
+            self.overlay_tried = true;
+            self.overlay_init();
+        }
         let st = self.engine.status();
         let changed = (st.pos - self.st.pos).abs() > 0.2 || st.playing != self.st.playing || st.buffering != self.st.buffering || st.dur != self.st.dur;
         self.st = st;
@@ -1797,8 +1812,12 @@ impl App {
                 self.edit_for = Some("modal");
             }
             (0x7A, _, _) => {
-                self.show_now(!self.now_open); // F11
-                if self.now_open {
+                // F11: "Now playing" in full screen, and back to the window (still on "Now playing")
+                if self.full.is_some() {
+                    self.set_fullscreen(false);
+                } else {
+                    self.show_now(true);
+                    self.set_fullscreen(true);
                     cx.after(|w| w.edit_hide());
                 }
             }
@@ -1808,6 +1827,8 @@ impl App {
                     self.menu = None;
                 } else if self.modal.is_some() {
                     self.close_modal(cx);
+                } else if self.full.is_some() {
+                    self.set_fullscreen(false);
                 } else if self.now_open {
                     self.show_now(false);
                 } else if self.picked.len() > 1 {

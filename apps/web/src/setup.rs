@@ -116,7 +116,7 @@ fn shortcut(lnk: &Path, exe: &Path) -> windows::core::Result<()> {
             sl.SetWorkingDirectory(&HSTRING::from(d))?;
         }
         sl.SetIconLocation(&HSTRING::from(exe), 0)?;
-        sl.SetDescription(&HSTRING::from("Plume"))?;
+        sl.SetDescription(&HSTRING::from("Plume Web"))?;
         sl.cast::<IPersistFile>()?.Save(&HSTRING::from(lnk), true)
     }
 }
@@ -125,6 +125,10 @@ fn dir_kb(dir: &Path) -> u32 {
     std::fs::read_dir(dir).map(|r| r.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum::<u64>() / 1024).unwrap_or(0) as u32
 }
 
+/// The shortcuts' file name: what Windows shows in the Start menu, its search and on the desktop.
+const LNK: &str = "Plume Web.lnk";
+const OLD_LNK: &str = "Plume.lnk";
+
 /// `plume.exe --register [--desktop]` : raccourci du menu Démarrer (+ bureau à la première installation)
 /// et entrée « Plume » dans Paramètres › Applications, avec sa version et sa désinstallation.
 pub fn register(with_desktop: bool) -> bool {
@@ -132,14 +136,22 @@ pub fn register(with_desktop: bool) -> bool {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     let (dir, exe) = (install_dir(), exe());
-    let mut ok = shortcut(&start_menu().join("Plume.lnk"), &exe).is_ok();
-    if with_desktop && let Some(d) = desktop() {
-        ok &= shortcut(&d.join("Plume.lnk"), &exe).is_ok();
+    let mut ok = shortcut(&start_menu().join(LNK), &exe).is_ok();
+    // before 1.3.2 the shortcuts were named "Plume": the Start menu one goes, a desktop one is renamed (kept if it was there)
+    let _ = std::fs::remove_file(start_menu().join(OLD_LNK));
+    let old_desktop = desktop().map(|d| d.join(OLD_LNK)).filter(|p| p.is_file());
+    if let Some(d) = desktop()
+        && (with_desktop || old_desktop.is_some())
+    {
+        ok &= shortcut(&d.join(LNK), &exe).is_ok();
+    }
+    if let Some(p) = old_desktop {
+        let _ = std::fs::remove_file(p);
     }
     let q = format!("\"{}\"", exe.display());
     let owner = crate::REPO.split('/').next().unwrap_or("Plume");
     ok &= in_suite()
-        || reg_sz("DisplayName", "Plume")
+        || reg_sz("DisplayName", "Plume Web")
             && reg_sz("DisplayVersion", crate::VERSION)
             && reg_sz("Publisher", owner)
             && reg_sz("DisplayIcon", &format!("{},0", exe.display()))
@@ -203,9 +215,11 @@ pub fn uninstall(quiet: bool) -> i32 {
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
         );
 
-    let _ = std::fs::remove_file(start_menu().join("Plume.lnk"));
-    if let Some(d) = desktop() {
-        let _ = std::fs::remove_file(d.join("Plume.lnk"));
+    for name in [LNK, OLD_LNK] {
+        let _ = std::fs::remove_file(start_menu().join(name));
+        if let Some(d) = desktop() {
+            let _ = std::fs::remove_file(d.join(name));
+        }
     }
     let suite = in_suite();
     if !suite {

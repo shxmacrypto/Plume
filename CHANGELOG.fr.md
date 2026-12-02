@@ -2,6 +2,20 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.3.2 - 2026-12-02
+
+**Interface améliorée.** Les paroles par-dessus vos jeux, des fonds qui coulent avec la musique dans les couleurs de toute la pochette, un vrai plein écran et un aspect plus net partout dans Plume Music.
+
+### Plume Music
+- **Les paroles par-dessus vos jeux** : Ctrl+Maj+L affiche les paroles au-dessus de n'importe quel jeu, en transparence, et Plume Music descend dans la barre des tâches. Les clics passent à travers. Six styles : ombre douce, karaoké (la ligne s'allume pendant qu'elle est chantée), une ligne, voile léger, colonne et carte en verre. Déplacez-le, changez sa taille, la couleur de la ligne chantée, la taille des mots et le sombre derrière, dans *Paramètres*. Ça marche sur les jeux en fenêtre ou en fenêtre sans bordure ; Windows ne laisse rien s'afficher sur un jeu en plein écran exclusif.
+- **Quatre fonds doux qui suivent la musique** : fluide, soie, spectre doux et marée.
+- **Toutes les couleurs de la pochette** : une pochette rouge, jaune et bleue donne maintenant les trois aux fonds, et plus trois rouges, et une pochette blanche avec un peu de bleu glacé reste blanche et bleue au lieu de virer au rose.
+- **F11 sur « En cours »** : un vrai plein écran, sans les bords de la fenêtre. F11 ou Échap pour revenir.
+- **Aspect plus net** : de nouveaux boutons précédent et suivant partout, et le haut de chaque page se fond doucement sous la barre quand on fait défiler, au lieu d'être coupé net.
+
+### Plume Web
+- **Appelé « Plume Web » sur votre PC** : dans le menu Démarrer, la recherche Windows, la liste des applications et le raccourci, là où il s'appelait seulement « Plume ». L'ancien raccourci est remplacé.
+
 ## 1.3.1 - 2026-11-30
 
 Vous venez de Plume Suite 1.2 ? La Jam, Plume Mail, le panneau des sites et le reste sont dans les [notes de la 1.3.0](https://github.com/shxmacrypto/Plume/releases/tag/v1.3.0).

@@ -18,7 +18,7 @@ pub const PRESETS: [(&str, f32, [f32; 10]); 9] = [
 ];
 
 /// Backgrounds of "Now playing" that follow the music.
-pub const VISUALIZERS: [&str; 5] = ["bars", "circle", "waves", "particles", "aurora"];
+pub const VISUALIZERS: [&str; 9] = ["bars", "circle", "waves", "particles", "aurora", "fluid", "silk", "spectrum", "tide"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -70,6 +70,16 @@ pub struct Settings {
     pub jam_name: String,
     /// The song playing, on the person's Discord profile.
     pub discord: bool,
+    /// The lyrics over games: its theme (`overlay::THEMES`), the color of the line sung (`overlay::COLORS`),
+    /// the size of the words (0 small, 1 medium, 2 large) and how dark behind them (0..1).
+    pub overlay_theme: String,
+    pub overlay_color: String,
+    pub overlay_size: u8,
+    pub overlay_bg: f32,
+    /// Where each theme was left on the screen (pixels: x, y, width, height).
+    pub overlay_rects: std::collections::BTreeMap<String, [i32; 4]>,
+    /// Plume Music goes down to the taskbar when the overlay is shown.
+    pub overlay_minimize: bool,
 }
 
 impl Default for Settings {
@@ -107,6 +117,12 @@ impl Default for Settings {
             notify: true,
             jam_name: String::new(),
             discord: false,
+            overlay_theme: "shadow".into(),
+            overlay_color: "cover".into(),
+            overlay_size: 1,
+            overlay_bg: 0.0,
+            overlay_rects: Default::default(),
+            overlay_minimize: true,
         }
     }
 }

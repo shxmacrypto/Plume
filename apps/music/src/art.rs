@@ -226,12 +226,109 @@ fn soften((w, h, px): &mut Pixels) {
 
 /// The main colors of a cover, the most colorful first (for gradients, the accent and the animated background).
 pub fn palette(wic: &IWICImagingFactory, path: &Path) -> Vec<Color> {
-    let Some(src) = decode_file(wic, path, 32) else { return Vec::new() };
+    let Some(src) = decode_file(wic, path, 48) else { return Vec::new() };
     let Some((_, _, px)) = pixels(&src) else { return Vec::new() };
+    let rgb: Vec<[f32; 3]> = px.as_chunks::<4>().0.iter().map(|p| [p[2] as f32 / 255.0, p[1] as f32 / 255.0, p[0] as f32 / 255.0]).collect();
+    let mut out = hues(&rgb);
+    if out.is_empty() {
+        return boxes(&rgb);
+    }
+    // a cover mostly white or grey: its light counts too, after its colors (white and icy blue, not blue alone)
+    let colored = rgb.iter().filter(|p| saturation(p[0], p[1], p[2]) >= 0.12).count() as f32 / rgb.len() as f32;
+    if colored < 0.3 {
+        for c in boxes(&rgb) {
+            if out.len() >= 4 {
+                break;
+            }
+            if saturation(c.r, c.g, c.b) < 0.12 && out.iter().all(|o| (o.r - c.r).abs() + (o.g - c.g).abs() + (o.b - c.b).abs() > 0.25) {
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+fn saturation(r: f32, g: f32, b: f32) -> f32 {
+    let max = r.max(g).max(b);
+    if max > 0.0 { (max - r.min(g).min(b)) / max } else { 0.0 }
+}
+
+/// Where a color sits on the color wheel (0..1, red at 0).
+fn hue(r: f32, g: f32, b: f32) -> f32 {
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    if d <= 0.0 {
+        return 0.0;
+    }
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    h / 6.0
+}
+
+/// Up to five colors from different parts of the color wheel, each covering a real part of the picture, the
+/// strongest first: a cover in red, yellow and blue gives the three, not three reds. Empty when it has no color.
+fn hues(px: &[[f32; 3]]) -> Vec<Color> {
+    const N: usize = 36;
+    // each pixel weighs as much as it is colorful and bright: greys and shadows weigh nothing
+    let mut bins = [(0.0f32, [0.0f32; 3]); N];
+    for &[r, g, b] in px {
+        let max = r.max(g).max(b);
+        let sat = if max > 0.0 { (max - r.min(g).min(b)) / max } else { 0.0 };
+        if sat < 0.12 || max < 0.15 {
+            continue;
+        }
+        let i = ((hue(r, g, b) * N as f32) as usize).min(N - 1);
+        let w = sat * max;
+        bins[i].0 += w;
+        bins[i].1[0] += r * w;
+        bins[i].1[1] += g * w;
+        bins[i].1[2] += b * w;
+    }
+    let total: f32 = bins.iter().map(|b| b.0).sum();
+    // a few tinted pixels are enough (an icy blue on a grey cover); none: no color at all
+    let tinted = px.iter().filter(|p| saturation(p[0], p[1], p[2]) >= 0.12 && p[0].max(p[1]).max(p[2]) >= 0.15).count();
+    if tinted < (px.len() / 200).max(4) || total <= 0.0 {
+        return Vec::new();
+    }
+    let mut taken = [false; N];
+    let mut out = Vec::new();
+    while out.len() < 5 {
+        // the strongest hue left, with its two neighbours
+        let around = |i: usize| [(i + N - 1) % N, i, (i + 1) % N];
+        let Some(i) = (0..N).filter(|i| !taken[*i]).max_by(|a, b| {
+            let w = |i: usize| around(i).iter().map(|j| bins[*j].0).sum::<f32>();
+            w(*a).partial_cmp(&w(*b)).unwrap_or(std::cmp::Ordering::Equal)
+        }) else {
+            break;
+        };
+        let (w, s) = around(i).iter().fold((0.0, [0.0; 3]), |(w, s), j| {
+            let b = bins[*j];
+            (w + b.0, [s[0] + b.1[0], s[1] + b.1[1], s[2] + b.1[2]])
+        });
+        if w < total * 0.04 {
+            break;
+        }
+        out.push(Color { r: s[0] / w, g: s[1] / w, b: s[2] / w, a: 1.0 });
+        // the next one is at least 30° further round the wheel (blue and teal stay two)
+        for d in 0..=2 {
+            taken[(i + d) % N] = true;
+            taken[(i + N - d) % N] = true;
+        }
+    }
+    out
+}
+
+/// The main colors of a picture without color (black and white, greys): by boxes of color.
+fn boxes(px: &[[f32; 3]]) -> Vec<Color> {
     // 4×4×4 color boxes, weighted by how many pixels and how colorful
     let mut bins = vec![(0u32, [0u32; 3]); 64];
-    for p in px.as_chunks::<4>().0 {
-        let (b, g, r) = (p[0] as u32, p[1] as u32, p[2] as u32);
+    for p in px {
+        let (r, g, b) = ((p[0] * 255.0) as u32, (p[1] * 255.0) as u32, (p[2] * 255.0) as u32);
         let i = ((r >> 6) << 4 | (g >> 6) << 2 | (b >> 6)) as usize;
         bins[i].0 += 1;
         bins[i].1[0] += r;
@@ -261,6 +358,19 @@ pub fn palette(wic: &IWICImagingFactory, path: &Path) -> Vec<Color> {
         }
     }
     out
+}
+
+/// A color bright enough to glow in the backgrounds, that keeps a pale cover pale: a nearly grey color stays silver,
+/// its tint a little clearer (an icy blue stays blue), never Plume's rose.
+pub fn lively(c: Color) -> Color {
+    let max = c.r.max(c.g).max(c.b).max(0.01);
+    let k = (0.88 / max).min(5.0);
+    let (r, g, b) = ((c.r * k).min(1.0), (c.g * k).min(1.0), (c.b * k).min(1.0));
+    let mean = (r + g + b) / 3.0;
+    let spread = r.max(g).max(b) - r.min(g).min(b);
+    let boost = if spread > 0.02 && spread < 0.25 { (0.25 / spread).min(2.5) } else { 1.0 };
+    let f = |v: f32| (mean + (v - mean) * boost).clamp(0.0, 1.0);
+    Color { r: f(r), g: f(g), b: f(b), a: 1.0 }
 }
 
 /// A color bright enough for buttons and text on a dark background.
@@ -519,6 +629,44 @@ mod tests {
         assert!(v.r > 0.8 && v.g < 0.3);
         let grey = vivid(Color { r: 0.4, g: 0.4, b: 0.41, a: 1.0 });
         assert!(grey.r > 0.9); // rose
+    }
+
+    #[test]
+    fn a_cover_of_many_colors_gives_many_colors() {
+        // a dark cover with red, yellow, blue and green on it, red the biggest
+        let mut px = vec![[0.04, 0.04, 0.06]; 1000];
+        let parts = [([0.95, 0.25, 0.30], 220), ([1.0, 0.82, 0.25], 120), ([0.24, 0.65, 1.0], 120), ([0.18, 0.77, 0.71], 90)];
+        let mut at = 0;
+        for (c, n) in parts {
+            px[at..at + n].fill(c);
+            at += n;
+        }
+        let pal = hues(&px);
+        assert_eq!(pal.len(), 4, "{pal:?}");
+        assert!(pal[0].r > 0.9 && pal[0].g < 0.4, "red first: {:?}", pal[0]);
+        assert!(pal.iter().any(|c| c.b > 0.9 && c.r < 0.4), "blue: {pal:?}");
+        assert!(pal.iter().any(|c| c.r > 0.9 && c.g > 0.7), "yellow: {pal:?}");
+    }
+
+    #[test]
+    fn a_white_cover_with_icy_blue_stays_white_and_blue() {
+        // nearly all light grey, a little pale blue (a statue cover)
+        let mut px = vec![[0.75, 0.75, 0.76]; 2304];
+        px[..300].fill([0.42, 0.42, 0.43]);
+        px[300..330].fill([0.62, 0.72, 0.82]);
+        let pal = hues(&px);
+        assert_eq!(pal.len(), 1, "{pal:?}");
+        assert!(pal[0].b > pal[0].r + 0.1, "blue: {:?}", pal[0]);
+        let shown: Vec<Color> = pal.iter().map(|c| lively(*c)).collect();
+        assert!(shown.iter().all(|c| !(c.r > 0.8 && c.b < 0.6)), "never rose: {shown:?}");
+        assert!(lively(Color { r: 0.75, g: 0.75, b: 0.76, a: 1.0 }).r > 0.8, "grey stays silver");
+    }
+
+    #[test]
+    fn a_grey_cover_still_has_colors() {
+        let px: Vec<[f32; 3]> = (0..400).map(|i| [i as f32 / 400.0; 3]).collect();
+        assert!(hues(&px).is_empty());
+        assert!(!boxes(&px).is_empty());
     }
 }
 

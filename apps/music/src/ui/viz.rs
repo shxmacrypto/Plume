@@ -1,4 +1,5 @@
-//! The backgrounds that follow the music: bars, a circle around the cover, waves, particles, an aurora. Drawn with
+//! The backgrounds that follow the music: bars, a circle around the cover, waves, particles, an aurora, and the soft
+//! ones (fluid clouds, a silk ribbon, a soft spectrum, a tide). Drawn with
 //! Direct2D in the colors of the cover, from the spectrum of the sound (`viz.rs`). Everything moves with the sound and
 //! by real time: in silence, nothing moves.
 
@@ -18,8 +19,8 @@ use windows::{
                 D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
             },
             D2D1_ANTIALIAS_MODE_ALIASED, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_PROPERTIES, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
-            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, D2D1_ROUNDED_RECT, ID2D1Bitmap, ID2D1LinearGradientBrush,
-            ID2D1PathGeometry, ID2D1RenderTarget, ID2D1SolidColorBrush,
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, D2D1_QUADRATIC_BEZIER_SEGMENT, D2D1_ROUNDED_RECT, ID2D1Bitmap,
+            ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1RenderTarget, ID2D1SolidColorBrush,
         },
         Dxgi::Common::DXGI_FORMAT_A8_UNORM,
     },
@@ -38,7 +39,12 @@ pub struct Res {
     brush: ID2D1SolidColorBrush,
     /// The bars' gradient, for a place and colors.
     bars: Option<([u32; 5], ID2D1LinearGradientBrush)>,
+    /// The soft styles' gradients, each in its slot, kept while their place and colors stay.
+    grads: Vec<Option<(Vec<u32>, ID2D1LinearGradientBrush)>>,
 }
+
+/// How many bands the soft spectrum shows.
+const SOFT: usize = 48;
 
 /// What moves on between two images.
 pub struct Motion {
@@ -50,15 +56,23 @@ pub struct Motion {
     /// How far the particles have flown.
     flight: f32,
     /// The colors shown, on their way to those of the cover.
-    pub colors: [Color; 4],
+    pub colors: [Color; 5],
+    /// A clock that runs with the sound: the clouds, the silk and the tide drift on it.
+    pub drift: f32,
+    /// The kick, swelling and falling back slowly (0..1).
+    pub kick: f32,
+    /// The middle of the sound, breathing (0..1).
+    pub mid: f32,
+    /// The spectrum, slower and softer.
+    pub soft: [f32; SOFT],
 }
 
 impl Motion {
     pub fn new(accent: Color) -> Motion {
-        Motion { last: Instant::now(), phase: 0.0, energy: 0.0, flight: 0.0, colors: [accent; 4] }
+        Motion { last: Instant::now(), phase: 0.0, energy: 0.0, flight: 0.0, colors: [accent; 5], drift: 0.0, kick: 0.0, mid: 0.0, soft: [0.0; SOFT] }
     }
 
-    pub fn advance(&mut self, f: &Frame, colors: [Color; 4]) {
+    pub fn advance(&mut self, f: &Frame, colors: [Color; 5]) {
         let dt = self.last.elapsed().as_secs_f32().min(0.1);
         self.last = Instant::now();
         let k = 1.0 - (-dt / 0.35).exp();
@@ -75,6 +89,13 @@ impl Motion {
         }
         self.phase += dt * self.energy * (0.35 + f.bass * 0.9);
         self.flight += dt * self.energy * (0.05 + f.level * 0.16 + f.beat * 0.5);
+        self.drift += dt * (self.energy * 1.5).min(1.0);
+        self.kick += (f.bass.max(f.beat * 0.8) - self.kick) * (1.0 - (-dt * 9.0).exp());
+        self.mid += ((f.level * 1.4).min(1.0) - self.mid) * (1.0 - (-dt * 3.0).exp());
+        let k = 1.0 - (-dt / 0.14).exp();
+        for (i, s) in self.soft.iter_mut().enumerate() {
+            *s += (at(f, i as f32 / (SOFT - 1) as f32) - *s) * k;
+        }
     }
 }
 
@@ -112,23 +133,27 @@ impl App {
         VISUALIZERS.iter().copied().find(|s| *s == self.set.background)
     }
 
-    /// The four colors of the song's cover, made bright.
-    pub fn cover_colors(&self) -> [Color; 4] {
+    /// Five colors of the song's cover, made bright: as many of its own as it has, then blends of them.
+    pub fn cover_colors(&self) -> [Color; 5] {
         let pal = self
             .current()
             .and_then(art::source)
             .and_then(|s| self.palette_of(&s))
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| vec![super::accent_named("rose", true), Color::hex(0x8b5cf6), Color::hex(0x3b82f6)]);
-        let mut out = [pal[0]; 4];
+        let n = pal.len();
+        let mut out = [pal[0]; 5];
         for (i, o) in out.iter_mut().enumerate() {
-            *o = art::vivid(pal[i % pal.len()]);
+            let own = art::lively(pal[i % n]);
+            // past its own colors: halfway to the next one
+            *o = if i < n { own } else { own.mix(art::lively(pal[(i + 1) % n]), 0.5) };
         }
-        // a cover of one color: its neighbours
-        if pal.len() == 1 {
-            out[1] = out[0].mix(Color::hex(0x8b5cf6), 0.5);
-            out[2] = out[0].mix(Color::hex(0xffffff), 0.35);
-            out[3] = out[0].mix(Color::hex(0x3b82f6), 0.4);
+        // a cover of one color: its own lighter and deeper shades (no color it does not have)
+        if n == 1 {
+            out[1] = out[0].mix(Color::hex(0xffffff), 0.45);
+            out[2] = out[0].mix(Color::hex(0xffffff), 0.2);
+            out[3] = out[0].mix(Color::hex(0x000000), 0.22);
+            out[4] = out[0].mix(Color::hex(0xffffff), 0.65);
         }
         out
     }
@@ -152,8 +177,9 @@ impl App {
             dpiY: 96.0,
         };
         let made = unsafe {
-            rt.CreateBitmap(D2D_SIZE_U { width: DOT as u32, height: DOT as u32 }, Some(px.as_ptr() as *const _), DOT as u32, &props)
-                .and_then(|dot| Ok(Res { dot, brush: rt.CreateSolidColorBrush(&draw::col(Color::hex(0)), None)?, rt: rt.clone(), bars: None }))
+            rt.CreateBitmap(D2D_SIZE_U { width: DOT as u32, height: DOT as u32 }, Some(px.as_ptr() as *const _), DOT as u32, &props).and_then(|dot| {
+                Ok(Res { dot, brush: rt.CreateSolidColorBrush(&draw::col(Color::hex(0)), None)?, rt: rt.clone(), bars: None, grads: Vec::new() })
+            })
         };
         self.viz_res = made.ok();
         self.viz_res.is_some()
@@ -176,6 +202,10 @@ impl App {
                 "circle" => res.circle(r, cover, &f, m),
                 "waves" => res.waves(c, r, &f, m),
                 "particles" => res.particles(r, cover, &f, m),
+                "fluid" => res.fluid(r, m),
+                "silk" => res.silk(c, r, m),
+                "spectrum" => res.spectrum(c, r, m),
+                "tide" => res.tide(c, r, m),
                 _ => res.aurora(r, &f, m),
             }
         }
@@ -224,7 +254,7 @@ impl Res {
     /// The spectrum, mirrored left and right (the bass in the middle), over its reflection.
     unsafe fn bars(&mut self, r: Rect, cover: Rect, f: &Frame, m: &Motion) {
         let mid = cover.x + cover.w * 0.5;
-        let [a, b, d, _] = m.colors;
+        let [a, b, d, ..] = m.colors;
         let base = r.y + r.h * 0.68;
         let tall = r.h * 0.56;
         unsafe {
@@ -266,7 +296,7 @@ impl Res {
 
     /// Rays of the spectrum around the cover, and a halo on the beat.
     unsafe fn circle(&mut self, r: Rect, cover: Rect, f: &Frame, m: &Motion) {
-        let [a, b, d, _] = m.colors;
+        let [a, b, d, ..] = m.colors;
         let (cx, cy) = (cover.x + cover.w * 0.5, cover.y + cover.h * 0.5);
         let inner = cover.w * 0.5 + 10.0 + 6.0 * f.beat;
         let long = (cover.w * 0.34).min(150.0);
@@ -390,6 +420,203 @@ impl Res {
                 }));
             }
         }
+    }
+    /// A gradient along a line, kept in `slot` while its line and colors stay the same.
+    unsafe fn grad(&mut self, slot: usize, from: Vector2, to: Vector2, stops: &[(f32, Color)]) -> Option<ID2D1LinearGradientBrush> {
+        let mut key = vec![from.X.to_bits(), from.Y.to_bits(), to.X.to_bits(), to.Y.to_bits()];
+        key.extend(stops.iter().flat_map(|(at, c)| [at.to_bits(), bits(*c)]));
+        if self.grads.len() <= slot {
+            self.grads.resize_with(slot + 1, || None);
+        }
+        if let Some((k, b)) = &self.grads[slot]
+            && *k == key
+        {
+            return Some(b.clone());
+        }
+        unsafe {
+            let list: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(at, c)| D2D1_GRADIENT_STOP { position: *at, color: draw::col(*c) }).collect();
+            let coll = self.rt.CreateGradientStopCollection(&list, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let brush = self.rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: from, endPoint: to }, None, &coll).ok()?;
+            self.grads[slot] = Some((key, brush.clone()));
+            Some(brush)
+        }
+    }
+
+    /// The cover's colors as big soft clouds that drift and melt into each other; the kick breathes in them.
+    unsafe fn fluid(&mut self, r: Rect, m: &Motion) {
+        let (t, k) = (m.drift, m.kick);
+        let cols = m.colors;
+        let cloud = |i: usize| {
+            let f = i as f32;
+            let x = r.x + r.w * (0.5 + 0.38 * (t * 0.07 * (f + 1.3) + f * 1.7).sin());
+            let y = r.y + r.h * (0.5 + 0.36 * (t * 0.06 * (f + 2.1) + f * 2.3).cos());
+            let rad = r.h * (0.62 + 0.14 * (t * 0.21 + f).sin()) * (1.0 + 0.1 * k);
+            (x, y, rad)
+        };
+        unsafe {
+            // wide clouds first, then their brighter hearts over all of them
+            self.spots((0..5).map(|i| {
+                let (x, y, rad) = cloud(i);
+                (x, y, rad * 1.4, rad * 1.4, cols[i].fade(0.6))
+            }));
+            self.spots((0..5).map(|i| {
+                let (x, y, rad) = cloud(i);
+                (x, y, rad * 0.72, rad * 0.72, cols[i].mix(Color::hex(0xffffff), 0.12).fade(0.38 + 0.14 * k))
+            }));
+            self.brush.SetColor(&draw::col(Color::hex(0).fade(0.16 - 0.08 * k)));
+            self.rt.FillRectangle(&rf(r), &self.brush);
+        }
+    }
+
+    /// Fine threads making one ribbon in the cover's colors: it waves, and opens when the music is louder.
+    unsafe fn silk(&mut self, c: &Canvas, r: Rect, m: &Motion) {
+        let (t, k, mid) = (m.drift, m.kick, m.mid);
+        let cols = m.colors;
+        // drawn on a 1280 × 720 picture, stretched to the window
+        let (sx, sy) = (r.w / 1280.0, r.h / 720.0);
+        unsafe {
+            self.spots(
+                [
+                    (r.x + r.w * 0.3, r.y + r.h * 0.5, r.w * 0.4, r.h * 0.42, cols[0].fade(0.10 + 0.12 * mid)),
+                    (r.x + r.w * 0.72, r.y + r.h * 0.5, r.w * 0.4, r.h * 0.42, cols[1].fade(0.08 + 0.12 * mid)),
+                ]
+                .into_iter(),
+            );
+            let stops = [(0.0, cols[2]), (0.25, cols[0]), (0.5, cols[4]), (0.75, cols[1]), (1.0, cols[3])];
+            let Some(brush) = self.grad(0, v(r.x, 0.0), v(r.right(), 0.0), &stops) else { return };
+            const THREADS: usize = 42;
+            const STEPS: usize = 72;
+            // the threads in four groups, brighter toward the middle of the ribbon: one drawing per group
+            let mut groups: Vec<Vec<Vec<(f32, f32)>>> = vec![Vec::new(); 4];
+            for j in 0..THREADS {
+                let f = j as f32 / (THREADS - 1) as f32;
+                let pts = (0..=STEPS)
+                    .map(|i| {
+                        let x = -20.0 + 1320.0 * i as f32 / STEPS as f32;
+                        let env = 0.55 + 0.45 * (x * 0.0021 - t * 0.35).sin();
+                        let a = (70.0 + 90.0 * mid + 40.0 * k) * env;
+                        let y = 360.0 + a * (x * 0.0042 + t * 0.55 + f * 2.2).sin() + (f - 0.5) * (60.0 + 70.0 * mid) * (x * 0.003 - t * 0.4).cos();
+                        (r.x + x * sx, r.y + y * sy)
+                    })
+                    .collect();
+                groups[(((f * std::f32::consts::PI).sin() * 3.0).round() as usize).min(3)].push(pts);
+            }
+            for (g, list) in groups.iter().enumerate() {
+                if let Some(shape) = lines(c, list) {
+                    brush.SetOpacity(0.18 + 0.26 * g as f32 / 3.0);
+                    self.rt.DrawGeometry(&shape, &brush, 1.4, None);
+                }
+            }
+            brush.SetOpacity(1.0);
+        }
+    }
+
+    /// The spectrum as three soft hills, one before the other, over their reflection.
+    unsafe fn spectrum(&mut self, c: &Canvas, r: Rect, m: &Motion) {
+        let cols = m.colors;
+        let base = r.y + r.h * 0.72;
+        let tall = r.h * 0.36;
+        // each band softened with its neighbours: round hills, no teeth
+        let near = |b: usize, d: isize| m.soft[(b as isize + d).clamp(0, SOFT as isize - 1) as usize];
+        let pts: Vec<(f32, f32)> = (0..SOFT)
+            .map(|b| {
+                let s = (near(b, -2) + 2.0 * near(b, -1) + 3.0 * near(b, 0) + 2.0 * near(b, 1) + near(b, 2)) / 9.0;
+                let bf = b as f32;
+                let kick = if b < 9 { 0.25 * m.kick * (1.0 - bf / 9.0) } else { 0.0 };
+                let v = (0.05 + s * (1.0 - bf / 90.0) + kick).min(1.1);
+                (r.x + r.w * bf / (SOFT - 1) as f32, base - v * tall)
+            })
+            .collect();
+        unsafe {
+            self.spots([(r.x + r.w * 0.5, base, r.w * 0.55, tall * 0.9, cols[0].fade(0.10 + 0.18 * m.kick))].into_iter());
+            for (i, (col, scale)) in [(cols[2], 1.0), (cols[0], 0.78), (cols[1], 0.55)].into_iter().enumerate() {
+                let stops = [(0.0, col.fade(0.9)), (1.0, cols[(i + 3) % 5].fade(0.25))];
+                if let (Some(brush), Some(g)) = (self.grad(1 + i, v(0.0, base - tall * 1.07), v(0.0, base), &stops), hill(c, &pts, base, scale)) {
+                    self.rt.FillGeometry(&g, &brush, None);
+                }
+                // the reflection, fading away downward
+                let stops = [(0.0, col.fade(0.16)), (1.0, col.fade(0.0))];
+                if let (Some(brush), Some(g)) = (self.grad(8 + i, v(0.0, base), v(0.0, base + tall * scale * 0.6), &stops), hill(c, &pts, base, -scale * 0.6)) {
+                    self.rt.FillGeometry(&g, &brush, None);
+                }
+            }
+        }
+    }
+
+    /// Layers of light waves rising from the bottom, each a color of the cover, sliding at their own pace.
+    unsafe fn tide(&mut self, c: &Canvas, r: Rect, m: &Motion) {
+        let (t, k, mid) = (m.drift, m.kick, m.mid);
+        let cols = m.colors;
+        let (sx, sy) = (r.w / 1280.0, r.h / 720.0);
+        unsafe {
+            if let Some(sky) = self.grad(4, v(0.0, r.y), v(0.0, r.bottom()), &[(0.0, cols[2].fade(0.0)), (1.0, cols[2].fade(0.45))]) {
+                self.rt.FillRectangle(&rf(r), &sky);
+            }
+            const N: usize = 64;
+            let mut pts = [(0.0f32, 0.0f32); N + 1];
+            for (l, col) in cols.iter().enumerate() {
+                let lf = l as f32;
+                let yb = 720.0 * (0.48 + lf * 0.1);
+                let amp = (26.0 + lf * 10.0) * (0.7 + 0.5 * mid) + 30.0 * k * (1.0 - lf * 0.15);
+                for (i, p) in pts.iter_mut().enumerate() {
+                    let x = 1280.0 * i as f32 / N as f32;
+                    let y = yb
+                        + amp * (x * (0.0035 + lf * 0.0007) + t * (0.35 + lf * 0.12) + lf * 1.9).sin()
+                        + amp * 0.4 * (x * 0.009 - t * (0.5 + lf * 0.1)).sin();
+                    *p = (r.x + x * sx, r.y + y * sy);
+                }
+                let stops = [(0.0, col.fade(0.55)), (1.0, col.fade(0.05))];
+                if let (Some(brush), Some(g)) =
+                    (self.grad(5 + l, v(0.0, r.y + (yb - 70.0) * sy), v(0.0, r.bottom()), &stops), smooth(c, &pts, Some(r.bottom() + 4.0)))
+                {
+                    self.rt.FillGeometry(&g, &brush, None);
+                }
+            }
+        }
+    }
+}
+
+fn rf(r: Rect) -> D2D_RECT_F {
+    D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }
+}
+
+/// Open lines through points, all in one shape (drawn at once).
+fn lines(c: &Canvas, list: &[Vec<(f32, f32)>]) -> Option<ID2D1PathGeometry> {
+    if list.is_empty() {
+        return None;
+    }
+    unsafe {
+        let g = c.gfx.d2d.CreatePathGeometry().ok()?;
+        let s = g.Open().ok()?;
+        for p in list {
+            s.BeginFigure(v(p[0].0, p[0].1), D2D1_FIGURE_BEGIN_HOLLOW);
+            let rest: Vec<Vector2> = p[1..].iter().map(|q| v(q.0, q.1)).collect();
+            s.AddLines(&rest);
+            s.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        s.Close().ok()?;
+        Some(g)
+    }
+}
+
+/// A hill through the points, from `base` (`scale` < 0: upside down, below it), its top rounded.
+fn hill(c: &Canvas, p: &[(f32, f32)], base: f32, scale: f32) -> Option<ID2D1PathGeometry> {
+    let y = |py: f32| base + (py - base) * scale;
+    unsafe {
+        let g = c.gfx.d2d.CreatePathGeometry().ok()?;
+        let s = g.Open().ok()?;
+        s.BeginFigure(v(p[0].0, base), D2D1_FIGURE_BEGIN_FILLED);
+        s.AddLine(v(p[0].0, y(p[0].1)));
+        for i in 1..p.len() {
+            let (a, b) = (p[i - 1], p[i]);
+            s.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v(a.0, y(a.1)), point2: v((a.0 + b.0) / 2.0, (y(a.1) + y(b.1)) / 2.0) });
+        }
+        let last = p[p.len() - 1];
+        s.AddLine(v(last.0, y(last.1)));
+        s.AddLine(v(last.0, base));
+        s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        s.Close().ok()?;
+        Some(g)
     }
 }
 

@@ -274,6 +274,40 @@ fn run(sender: &Sender, line: &str) -> String {
                     cx.repaint();
                     json!({ "ok": true })
                 }
+                "overlay" => {
+                    if let Some(on) = cmd["on"].as_bool() {
+                        app.set_overlay(on, cx);
+                    }
+                    if let Some(on) = cmd["edit"].as_bool() {
+                        app.overlay_edit(on, cx);
+                    }
+                    if let Some(r) = cmd["rect"].as_array()
+                        && let Some(o) = &app.overlay
+                    {
+                        let v: Vec<i32> = r.iter().map(|x| x.as_i64().unwrap_or(0) as i32).collect();
+                        if v.len() == 4 {
+                            o.place([v[0], v[1], v[2], v[3]]);
+                        }
+                    }
+                    app.overlay_paint();
+                    // the picture, for the script to lay over a game of its own
+                    if let Some(path) = cmd["save"].as_str()
+                        && let Some((w, h, px)) = app.overlay.as_ref().and_then(|o| o.pixels())
+                    {
+                        let _ = std::fs::write(path, &px);
+                        json!({ "w": w, "h": h })
+                    } else {
+                        let o = app.overlay.as_ref();
+                        json!({
+                            "made": o.is_some(),
+                            "on": o.is_some_and(|o| o.on),
+                            "editing": o.is_some_and(|o| o.editing),
+                            "rect": o.map(|o| o.rect()),
+                            "minimized": app.win.is_minimized(),
+                            "theme": app.set.overlay_theme,
+                        })
+                    }
+                }
                 _ => json!({ "error": "unknown command" }),
             },
             None => json!({ "error": "no app" }),
@@ -306,6 +340,7 @@ fn state(app: &mut App) -> Value {
         "qpos": app.qpos,
         "prepared": app.prepared.as_ref().map(|p| p.1.clone()),
         "now_open": app.now_open,
+        "full": app.full.is_some(),
         "panel": format!("{:?}", app.panel),
         "lyrics": app.lyrics.as_ref().map(|(k, a)| {
             let l = a.lyrics.as_ref();

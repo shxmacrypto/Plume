@@ -68,6 +68,10 @@ impl App {
 
     /// What the buttons and the menu of the lyrics do.
     pub fn lyrics_act(&mut self, a: &'static str, cx: &mut Cx) {
+        if a == "overlay" {
+            self.toggle_overlay(cx);
+            return;
+        }
         let Some(t) = self.current().cloned() else { return };
         match a {
             "again" => {
@@ -132,6 +136,8 @@ impl App {
             items.push((tr("Back to automatic").into(), MenuAct::Lyrics("auto")));
         }
         items.push((tr("No lyrics for this song").into(), MenuAct::Lyrics("hide")));
+        let on = self.overlay.as_ref().is_some_and(|o| o.on);
+        items.push(((if on { tr("Hide the lyrics over games") } else { tr("Lyrics over games (Ctrl+Shift+L)") }).into(), MenuAct::Lyrics("overlay")));
         self.menu = Some(Menu { x: p.x - 180.0, y: p.y, items });
         cx.repaint();
     }

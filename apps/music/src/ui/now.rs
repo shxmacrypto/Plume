@@ -58,13 +58,62 @@ struct Place {
     ty: f32,
 }
 
+/// The window as it was before full screen.
+pub struct Full {
+    style: isize,
+    placement: windows::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT,
+}
+
 impl App {
+    /// Full screen: the window covers its whole screen (the taskbar too), without its frame; then back as it was.
+    pub fn set_fullscreen(&mut self, on: bool) {
+        use windows::Win32::{
+            Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+            UI::WindowsAndMessaging::*,
+        };
+        let hwnd = self.win.hwnd;
+        unsafe {
+            if on && self.full.is_none() {
+                let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+                let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+                let _ = GetWindowPlacement(hwnd, &mut placement);
+                let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                let _ = GetMonitorInfoW(mon, &mut mi);
+                self.full = Some(Full { style, placement });
+                // without WS_MAXIMIZE, a maximized window keeps no room for its frame at the top (IsZoomed reads it)
+                SetWindowLongPtrW(
+                    hwnd,
+                    GWL_STYLE,
+                    (style & !(WS_OVERLAPPEDWINDOW.0 as isize | WS_MAXIMIZE.0 as isize)) | WS_POPUP.0 as isize | WS_VISIBLE.0 as isize,
+                );
+                let r = mi.rcMonitor;
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOP),
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+                );
+            } else if !on && let Some(s) = self.full.take() {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, s.style);
+                let _ = SetWindowPlacement(hwnd, &s.placement);
+                let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
+
     /// Opens or closes "Now playing" (it can turn around at any time).
     pub fn show_now(&mut self, open: bool) {
         if self.now_open == open {
             return;
         }
         self.now_open = open;
+        if !open {
+            self.set_fullscreen(false);
+        }
         self.menu = None;
         self.frames.clear();
         let time = match (self.reduced(), open) {
