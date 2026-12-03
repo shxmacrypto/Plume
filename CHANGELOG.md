@@ -2,6 +2,17 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.4.1 - 2026-12-03
+
+**Lighter again.** A download four times smaller, lighter apps, and release notes that open right at your version.
+
+### All apps
+- **A download four times smaller**: PlumeSetup.exe is now 9 MB instead of 35 (it was 51 MB in 1.4.0). The programs travel compressed inside it, so installing and every update are faster to download.
+- **About 19 MB lighter on disk**: Inter, the font of every Plume app, is now one shared file next to the apps instead of a copy inside each of them, and Plume Music (-1.1 MB), Plume FEx (-0.6 MB) and Plume Web (-0.4 MB) lost weight of their own. The 21 programs now weigh 32 MB together. If the font file is missing, the apps use Windows' own font.
+
+### Plume Suite
+- **Release notes on the website**: *Release notes* and *Full release notes* now open the Plume website's notes page right at your version, in your language, instead of GitHub.
+
 ## 1.4.0 - 2026-12-02
 
 **Liquid Glass.** Plume Music in glass, the official music video behind your songs, a smarter cache, a new equalizer and the version of each song you prefer. Plume Web no longer loses your tab to ads. And every Plume app now writes in Inter.

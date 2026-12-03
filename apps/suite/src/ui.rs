@@ -496,7 +496,8 @@ impl Hub {
                 self.win.open(SITE);
             }
             Id::Notes => {
-                self.win.open(&format!("{SITE}notes.html"));
+                // the notes of the version installed, on the site
+                self.win.open(&plume_update::whatsnew::notes_page(env!("CARGO_PKG_VERSION")));
             }
         }
         cx.repaint();

@@ -8,7 +8,7 @@ use crate::{
     news::{self, News, Part},
     startup,
     state::{State, local_now},
-    ui::{Hub, Id, SITE, SUITE_LOGO, Upd},
+    ui::{Hub, Id, SUITE_LOGO, Upd},
 };
 use plume_ui::{Align, Button, Canvas, Color, Cx, Event, Font, PaintCx, Rect, icons, m, rect};
 use std::time::{Duration, Instant};
@@ -283,11 +283,11 @@ impl Hub {
             Id::Next => self.turn(1, cx),
             Id::Dot(k) => self.go(k, cx),
             Id::FullNotes => {
-                if let Some(page) = self.screen.as_ref().and_then(|s| plume_update::whatsnew::release_page(&s.version)) {
-                    self.open_link(page);
+                if let Some(s) = self.screen.as_ref() {
+                    self.open_link(plume_update::whatsnew::notes_page(&s.version));
                 }
             }
-            Id::MissedMore => self.open_link(format!("{SITE}notes.html")),
+            Id::MissedMore => self.open_link(plume_update::whatsnew::NOTES.to_string()),
             Id::Missed => {
                 if let Some(s) = &mut self.screen {
                     s.page = s.missed_at.min(s.page_room);

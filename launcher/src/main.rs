@@ -2,6 +2,8 @@
 // applications de la suite, voir `ONES`) et les installe pour l'utilisateur courant, sans droits administrateur, dans
 // %LOCALAPPDATA%\Programs\Plume. Une copie de lui-même y reste : Plume Suite s'en sert pour installer une application
 // sans rien télécharger. Les mises à jour (de Plume Suite ou de Plume Web) le téléchargent puis le lancent avec --update.
+// Les programmes y sont compressés en un seul flux (voir src/payload.rs) : décompressés une fois par lancement, et
+// seulement jusqu'au dernier dont l'installation a besoin.
 //
 //   PlumeSetup.exe                     installe Plume Suite (et met à jour les applications déjà là), puis l'ouvre
 //   PlumeSetup.exe --quiet | /s        la même chose, sans rien ouvrir ; --no-desktop : pas de raccourci sur le bureau
@@ -11,6 +13,11 @@
 //   PlumeSetup.exe --uninstall-all [--quiet]   retire toute la suite (Paramètres › Applications) ; les données restent
 #![windows_subsystem = "windows"]
 
+#[cfg(test)]
+mod pack;
+mod payload;
+
+use payload::Payload;
 use std::{
     env, fs, io,
     os::windows::process::CommandExt,
@@ -18,22 +25,29 @@ use std::{
     process::Command,
 };
 
-static SUITE: &[u8] = include_bytes!(env!("PLUME_SUITE_EXE"));
-static WEB: &[u8] = include_bytes!(env!("PLUME_CORE_EXE"));
-static DLL: &[u8] = include_bytes!(env!("PLUME_LOADER_DLL"));
-#[cfg(plume_mail)]
-const MAIL: &[u8] = include_bytes!(env!("PLUME_MAIL_EXE"));
-/// Plume Mail ne fait pas partie de cette version : il ne s'installe pas (un ancien reste se retire quand même).
-#[cfg(not(plume_mail))]
-const MAIL: &[u8] = &[];
+// Les programmes, compressés par build.rs : BLOB, DICT_SIZE, et FILES, la table des fichiers (Plume Suite,
+// InterVariable.ttf et sa licence, plume.exe, WebView2Loader.dll, puis l'exe de chaque application de `ONES`).
+// Plume Mail peut ne pas faire partie de cette version (PLUME_WITH_MAIL=0) : il ne s'installe pas, mais un ancien
+// reste se retire quand même.
+include!(concat!(env!("OUT_DIR"), "/payload.rs"));
+
+/// Le flux des programmes, décompressé au fil des besoins.
+fn unpacker() -> Payload<'static> {
+    Payload::new(BLOB, DICT_SIZE, &FILES)
+}
+
+/// Ce fichier fait-il partie de cet installeur ?
+fn carried(name: &str) -> bool {
+    FILES.iter().any(|f| f.name.eq_ignore_ascii_case(name))
+}
 
 /// Une application de la suite qui tient en un seul programme.
 struct One {
     /// Le nom de la ligne de commande (`--install music`).
     key: &'static str,
     name: &'static str,
+    /// Son programme, sous ce nom dans le dossier et dans `FILES`.
     exe: &'static str,
-    bytes: &'static [u8],
     /// Lancé avant de retirer le programme : il défait ce qu'il a fait dans Windows (démarrage avec Windows, « Ouvrir
     /// avec », dossiers…) et quitte s'il tournait près de l'horloge.
     unregister: &'static str,
@@ -43,90 +57,27 @@ struct One {
 
 /// Dans l'ordre de Plume Suite (et des mises à jour). Plume Mail en dernier : il peut manquer à cette version.
 static ONES: [One; 19] = [
-    One { key: "fex", name: "Plume FEx", exe: "plume-fex.exe", bytes: include_bytes!(env!("PLUME_FEX_EXE")), unregister: "--unregister", needs: &[] },
-    One {
-        key: "viewer",
-        name: "Plume Viewer",
-        exe: "plume-viewer.exe",
-        bytes: include_bytes!(env!("PLUME_VIEWER_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One { key: "music", name: "Plume Music", exe: "plume-music.exe", bytes: include_bytes!(env!("PLUME_MUSIC_EXE")), unregister: "", needs: &[] },
-    One { key: "drop", name: "Plume Drop", exe: "plume-drop.exe", bytes: include_bytes!(env!("PLUME_DROP_EXE")), unregister: "", needs: &[] },
-    One {
-        key: "launcher",
-        name: "Plume Launcher",
-        exe: "plume-launcher.exe",
-        bytes: include_bytes!(env!("PLUME_LAUNCHER_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One {
-        key: "passwords",
-        name: "Plume Passwords",
-        exe: "plume-passwords.exe",
-        bytes: include_bytes!(env!("PLUME_PASSWORDS_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One {
-        key: "media",
-        name: "Plume Media",
-        exe: "plume-media.exe",
-        bytes: include_bytes!(env!("PLUME_MEDIA_EXE")),
-        unregister: "--unregister-open-with",
-        needs: &[],
-    },
-    One { key: "task", name: "Plume Task", exe: "plume-task.exe", bytes: include_bytes!(env!("PLUME_TASK_EXE")), unregister: "", needs: &[] },
-    One { key: "clean", name: "Plume Clean", exe: "plume-clean.exe", bytes: include_bytes!(env!("PLUME_CLEAN_EXE")), unregister: "", needs: &[] },
-    One {
-        key: "backup",
-        name: "Plume Backup",
-        exe: "plume-backup.exe",
-        bytes: include_bytes!(env!("PLUME_BACKUP_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One {
-        key: "clipboard",
-        name: "Plume Clipboard",
-        exe: "plume-clipboard.exe",
-        bytes: include_bytes!(env!("PLUME_CLIPBOARD_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One { key: "pdf", name: "Plume PDF", exe: "plume-pdf.exe", bytes: include_bytes!(env!("PLUME_PDF_EXE")), unregister: "", needs: &[] },
-    One {
-        key: "calendar",
-        name: "Plume Calendar",
-        exe: "plume-calendar.exe",
-        bytes: include_bytes!(env!("PLUME_CALENDAR_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One { key: "convert", name: "Plume Convert", exe: "plume-convert.exe", bytes: include_bytes!(env!("PLUME_CONVERT_EXE")), unregister: "", needs: &[] },
+    One { key: "fex", name: "Plume FEx", exe: "plume-fex.exe", unregister: "--unregister", needs: &[] },
+    One { key: "viewer", name: "Plume Viewer", exe: "plume-viewer.exe", unregister: "--unregister", needs: &[] },
+    One { key: "music", name: "Plume Music", exe: "plume-music.exe", unregister: "", needs: &[] },
+    One { key: "drop", name: "Plume Drop", exe: "plume-drop.exe", unregister: "", needs: &[] },
+    One { key: "launcher", name: "Plume Launcher", exe: "plume-launcher.exe", unregister: "--unregister", needs: &[] },
+    One { key: "passwords", name: "Plume Passwords", exe: "plume-passwords.exe", unregister: "--unregister", needs: &[] },
+    One { key: "media", name: "Plume Media", exe: "plume-media.exe", unregister: "--unregister-open-with", needs: &[] },
+    One { key: "task", name: "Plume Task", exe: "plume-task.exe", unregister: "", needs: &[] },
+    One { key: "clean", name: "Plume Clean", exe: "plume-clean.exe", unregister: "", needs: &[] },
+    One { key: "backup", name: "Plume Backup", exe: "plume-backup.exe", unregister: "--unregister", needs: &[] },
+    One { key: "clipboard", name: "Plume Clipboard", exe: "plume-clipboard.exe", unregister: "--unregister", needs: &[] },
+    One { key: "pdf", name: "Plume PDF", exe: "plume-pdf.exe", unregister: "", needs: &[] },
+    One { key: "calendar", name: "Plume Calendar", exe: "plume-calendar.exe", unregister: "--unregister", needs: &[] },
+    One { key: "convert", name: "Plume Convert", exe: "plume-convert.exe", unregister: "", needs: &[] },
     // Plume Notepad rend notepad.exe à Windows (et retire son démarrage avec Windows et ses types de fichiers)
-    One {
-        key: "notepad",
-        name: "Plume Notepad",
-        exe: "plume-notepad.exe",
-        bytes: include_bytes!(env!("PLUME_NOTEPAD_EXE")),
-        unregister: "--unregister",
-        needs: &[],
-    },
-    One { key: "cut", name: "Plume Cut", exe: "plume-cut.exe", bytes: include_bytes!(env!("PLUME_CUT_EXE")), unregister: "", needs: &[] },
-    One { key: "create", name: "Plume Create", exe: "plume-create.exe", bytes: include_bytes!(env!("PLUME_CREATE_EXE")), unregister: "", needs: &[] },
+    One { key: "notepad", name: "Plume Notepad", exe: "plume-notepad.exe", unregister: "--unregister", needs: &[] },
+    One { key: "cut", name: "Plume Cut", exe: "plume-cut.exe", unregister: "", needs: &[] },
+    One { key: "create", name: "Plume Create", exe: "plume-create.exe", unregister: "", needs: &[] },
     // Plume Boost remet chaque réglage de Windows qu'il avait changé
-    One {
-        key: "boost",
-        name: "Plume Boost",
-        exe: "plume-boost.exe",
-        bytes: include_bytes!(env!("PLUME_BOOST_EXE")),
-        unregister: "--undo-all",
-        needs: &["backup"],
-    },
-    One { key: "mail", name: "Plume Mail", exe: "plume-mail.exe", bytes: MAIL, unregister: "", needs: &[] },
+    One { key: "boost", name: "Plume Boost", exe: "plume-boost.exe", unregister: "--undo-all", needs: &["backup"] },
+    One { key: "mail", name: "Plume Mail", exe: "plume-mail.exe", unregister: "", needs: &[] },
 ];
 /// Celles que Plume Suite peut faire ouvrir les fichiers à la place des applications de Windows (« Set as default »,
 /// crates/plume-defaults) : nom dans RegisteredApplications, clé de leurs Capabilities, leurs ProgID (et, pour Plume Music, ses liens plume-music://). Avant de les
@@ -207,7 +158,7 @@ impl App {
         }
         let i = ONES.iter().position(|o| o.key == s)?;
         // une application absente de cette version (Plume Mail) ne s'installe pas, mais un ancien reste se retire
-        (!ONES[i].bytes.is_empty() || std::env::args().any(|a| a.eq_ignore_ascii_case("--uninstall"))).then_some(App::One(i))
+        (carried(ONES[i].exe) || std::env::args().any(|a| a.eq_ignore_ascii_case("--uninstall"))).then_some(App::One(i))
     }
     fn key(self) -> &'static str {
         match self {
@@ -238,11 +189,11 @@ impl App {
         self.exe(dir).is_file()
     }
     /// Écrit les fichiers de l'application. Vrai si un ancien fichier tournait encore (redémarrage à faire).
-    fn write(self, dir: &Path) -> io::Result<bool> {
+    fn write(self, dir: &Path, files: &mut Payload) -> io::Result<bool> {
         Ok(match self {
-            App::Web => put(&dir.join("WebView2Loader.dll"), DLL)? | put(&self.exe(dir), WEB)?,
-            App::One(i) if ONES[i].bytes.is_empty() => false,
-            App::One(i) => put(&self.exe(dir), ONES[i].bytes)?,
+            App::Web => put(dir, "WebView2Loader.dll", files)? | put(dir, "plume.exe", files)?,
+            App::One(i) if !carried(ONES[i].exe) => false,
+            App::One(i) => put(dir, ONES[i].exe, files)?,
         })
     }
 }
@@ -255,7 +206,12 @@ fn apps() -> impl Iterator<Item = App> {
 /// Écrit un fichier même s'il est en cours d'utilisation : un exe ou une DLL chargés ne peuvent pas être
 /// remplacés, mais peuvent être renommés. L'ancien est mis de côté (*.old), effacé au démarrage suivant.
 /// Renvoie vrai si l'ancien fichier était encore utilisé (programme ouvert).
-fn put(path: &Path, bytes: &[u8]) -> io::Result<bool> {
+fn put(dir: &Path, name: &str, files: &mut Payload) -> io::Result<bool> {
+    write_file(&dir.join(name), files.get(name)?)
+}
+
+/// [`put`] pour des octets déjà là.
+fn write_file(path: &Path, bytes: &[u8]) -> io::Result<bool> {
     if fs::metadata(path).is_ok_and(|m| m.len() == bytes.len() as u64) && fs::read(path).is_ok_and(|b| b == bytes) {
         return Ok(false);
     }
@@ -287,14 +243,17 @@ fn run(exe: &Path, args: &[&str]) -> i32 {
 }
 
 /// Plume Suite elle-même, et la copie de cet installeur (pour installer une application plus tard sans télécharger).
-fn write_suite(dir: &Path) -> io::Result<bool> {
+fn write_suite(dir: &Path, files: &mut Payload) -> io::Result<bool> {
     fs::create_dir_all(dir)?;
-    let running = put(&dir.join("plume-suite.exe"), SUITE)?;
+    let running = put(dir, "plume-suite.exe", files)?;
+    // la police : une police ouverte par une appli se remplace comme un exe (renommée, puis effacée plus tard)
+    put(dir, "InterVariable.ttf", files)?;
+    put(dir, "InterVariable-OFL.txt", files)?;
     let me = env::current_exe()?;
     let copy = dir.join("PlumeSetup.exe");
     let same = |a: &Path, b: &Path| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy());
     if !same(&me, &copy) {
-        put(&copy, &fs::read(&me)?)?;
+        write_file(&copy, &fs::read(&me)?)?;
     }
     Ok(running)
 }
@@ -520,17 +479,20 @@ fn main() {
     let first = !dir.join("plume-suite.exe").is_file();
     // Plume Suite, puis les applications déjà installées (une mise à jour les prend toutes), puis celle demandée
     let mut running = false;
-    let written = write_suite(&dir).and_then(|r| {
+    let mut files = unpacker();
+    let written = write_suite(&dir, &mut files).and_then(|r| {
         running |= r;
         for app in apps() {
             // celle demandée, et celles dont elle a besoin (Plume Boost garde ses réglages avec Plume Backup)
             let needed = install.is_some_and(|i| i.needs().contains(&app.key()));
             if app.installed(&dir) || install == Some(app) || needed {
-                running |= app.write(&dir)?;
+                running |= app.write(&dir, &mut files)?;
             }
         }
         Ok(())
     });
+    // la mémoire des programmes décompressés est rendue avant d'enregistrer et d'ouvrir les applications
+    drop(files);
     if let Err(e) = written {
         if !(quiet || update || install.is_some()) {
             let msg = if fr { format!("Impossible d'installer Plume Suite :\n{e}") } else { format!("Plume Suite could not be installed:\n{e}") };
@@ -559,4 +521,150 @@ fn main() {
         alert(&msg, 0x40);
     }
     let _ = Command::new(dir.join("plume-suite.exe")).current_dir(&dir).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use payload::{Entry, crc32};
+
+    /// Des fichiers qui ressemblent aux vrais : du code x86 (appels E8), du texte, du bruit, un fichier vide.
+    fn sample() -> Vec<(String, Vec<u8>)> {
+        let mut seed = 0x1234_5678_u32;
+        let mut noise = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        };
+        let code: Vec<u8> = (0..300_000).map(|i| if i % 7 == 0 { 0xE8 } else { (i * 31 % 251) as u8 }).collect();
+        let text = "Plume Suite, Plume Web, Plume FEx. ".repeat(4000).into_bytes();
+        let random: Vec<u8> = (0..70_000).map(|_| noise()).collect();
+        let mut code2 = code.clone();
+        code2[1000] ^= 0xFF;
+        vec![("a.exe".into(), code), ("empty.txt".into(), Vec::new()), ("b.txt".into(), text), ("c.bin".into(), random), ("d.exe".into(), code2)]
+    }
+
+    fn table(p: &pack::Packed) -> Vec<Entry> {
+        p.table
+            .iter()
+            .map(|(name, offset, size, crc)| Entry { name: Box::leak(name.clone().into_boxed_str()), offset: *offset, size: *size, crc: *crc })
+            .collect()
+    }
+
+    #[test]
+    fn crc32_matches_the_standard() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b""), 0);
+    }
+
+    #[test]
+    fn unpacks_each_file_in_any_order_and_only_as_far_as_needed() {
+        let files = sample();
+        let packed = pack::pack(&files).unwrap();
+        let total: usize = files.iter().map(|f| f.1.len()).sum();
+        assert!(packed.blob.len() < total / 3, "{} -> {}", total, packed.blob.len());
+        let entries = table(&packed);
+        let mut p = Payload::new(&packed.blob, packed.dict_size, &entries);
+        assert_eq!(p.unpacked(), 0);
+        assert_eq!(p.get("a.exe").unwrap(), &files[0].1[..]);
+        assert_eq!(p.unpacked(), files[0].1.len());
+        // plus loin dans le flux, puis en arrière (déjà décompressé), sans tenir compte de la casse
+        assert_eq!(p.get("C.BIN").unwrap(), &files[3].1[..]);
+        assert_eq!(p.get("b.txt").unwrap(), &files[2].1[..]);
+        assert_eq!(p.get("empty.txt").unwrap(), b"");
+        assert_eq!(p.get("d.exe").unwrap(), &files[4].1[..]);
+        assert_eq!(p.unpacked(), total);
+        assert_eq!(p.get("a.exe").unwrap(), &files[0].1[..]);
+        assert_eq!(p.get("nope.exe").unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_damaged_stream_never_gives_wrong_bytes() {
+        let files = sample();
+        let packed = pack::pack(&files).unwrap();
+        let entries = table(&packed);
+        // un octet changé au milieu, ou le flux coupé : une erreur, jamais un fichier faux
+        for cut in [false, true] {
+            let mut blob = packed.blob.clone();
+            if cut {
+                blob.truncate(blob.len() / 2);
+            } else {
+                let mid = blob.len() / 2;
+                blob[mid] ^= 0x55;
+            }
+            let mut p = Payload::new(&blob, packed.dict_size, &entries);
+            let mut failed = false;
+            for (name, bytes) in &files {
+                match p.get(name) {
+                    Ok(got) => assert_eq!(got, &bytes[..], "{name}"),
+                    Err(e) => {
+                        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+                        failed = true;
+                    }
+                }
+            }
+            assert!(failed, "cut={cut}");
+            assert!(p.get("d.exe").is_err());
+        }
+        // une table qui ne correspond pas au flux
+        let mut wrong = table(&packed);
+        wrong[2].crc ^= 1;
+        let mut p = Payload::new(&packed.blob, packed.dict_size, &wrong);
+        assert_eq!(p.get("b.txt").unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(p.get("c.bin").unwrap(), &files[3].1[..]);
+    }
+
+    #[test]
+    fn the_installer_carries_every_program() {
+        // la table : des fichiers bout à bout, sans trou
+        let mut end = 0;
+        for f in &FILES {
+            assert_eq!(f.offset, end, "{}", f.name);
+            end += f.size;
+            assert!(f.size > 0, "{}", f.name);
+        }
+        for name in ["plume-suite.exe", "InterVariable.ttf", "InterVariable-OFL.txt", "plume.exe", "WebView2Loader.dll"] {
+            assert!(carried(name), "{name}");
+        }
+        for one in &ONES {
+            assert!(carried(one.exe) || one.key == "mail", "{}", one.exe);
+        }
+        assert_eq!(FILES.len(), 5 + ONES.len() - usize::from(!carried("plume-mail.exe")));
+        // tout se décompresse et se vérifie ; les exe sont des exe
+        let mut files = unpacker();
+        for f in FILES.iter().rev() {
+            let bytes = files.get(f.name).unwrap();
+            assert_eq!(bytes.len(), f.size);
+            if f.name.ends_with(".exe") || f.name.ends_with(".dll") {
+                assert_eq!(&bytes[..2], b"MZ", "{}", f.name);
+            }
+        }
+        assert!(BLOB.len() < end / 2, "{} -> {}", end, BLOB.len());
+    }
+
+    #[test]
+    fn put_writes_skips_identical_files_and_replaces_old_ones() {
+        let dir = env::temp_dir().join(format!("plume-setup-put-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut files = unpacker();
+        let font = files.get("InterVariable.ttf").unwrap().to_vec();
+        let path = dir.join("InterVariable.ttf");
+        assert!(!put(&dir, "InterVariable.ttf", &mut files).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), font);
+        // identique : rien n'est réécrit
+        let when = fs::metadata(&path).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!put(&dir, "InterVariable.ttf", &mut files).unwrap());
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), when);
+        // une ancienne version : remplacée, rien ne traîne
+        fs::write(&path, b"old").unwrap();
+        assert!(!put(&dir, "InterVariable.ttf", &mut files).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), font);
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["InterVariable.ttf"]);
+        assert!(put(&dir, "nope.exe", &mut files).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

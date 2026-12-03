@@ -19,6 +19,12 @@ foreach ($tool in "dlltool.exe", "windres.exe") {
 }
 $env:Path = "$binutils;$env:USERPROFILE\.cargo\bin;$env:Path"
 
+# Published builds carry no path of this PC (user name): the cargo registry and the repository are renamed
+# inside the exes, and PLUME_RELEASE drops the repository font fallback (plume-ui, apps/web).
+$env:PLUME_RELEASE = "1"
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+$env:RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo --remap-path-prefix=$PSScriptRoot=plume"
+
 # 1. The programs: the browser (apps/web), Plume Suite and the apps
 # Plume Mail is part of the suite since 1.3.0; PLUME_WITH_MAIL=0 leaves it out (read by Plume Suite and the launcher)
 $withMail = $env:PLUME_WITH_MAIL -ne "0"

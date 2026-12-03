@@ -1,7 +1,7 @@
 //! Ressources graphiques du processus : fabriques Direct2D / DirectWrite / WIC, polices, formats de texte.
 //! Elles ne dépendent d'aucune fenêtre (les brosses et images, elles, appartiennent à un `Canvas`).
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf};
 use windows::{
     Win32::{
         Graphics::{
@@ -14,7 +14,7 @@ use windows::{
                 DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteFactory5,
                 IDWriteFontCollection, IDWriteTextFormat,
             },
-            Gdi::AddFontMemResourceEx,
+            Gdi::{AddFontResourceExW, FR_PRIVATE},
             Imaging::{CLSID_WICImagingFactory, IWICImagingFactory},
         },
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
@@ -23,7 +23,21 @@ use windows::{
 };
 
 /// Inter (SIL Open Font License 1.1, voir assets/fonts/OFL.txt) : la police de l'interface de toutes les apps Plume.
-static INTER: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.ttf");
+/// Un seul fichier, posé par l'installeur à côté des programmes (pas une copie dans chaque exe : 0,86 Mo de moins par appli).
+pub const FONT_FILE: &str = "InterVariable.ttf";
+
+/// La police du dépôt, pour un programme lancé depuis target\ (essais). Pas dans les versions publiées (build.ps1 pose
+/// PLUME_RELEASE) : le chemin du dépôt, avec le nom de l'utilisateur, ne doit pas partir dans les exe.
+const REPO_FONT: Option<&str> = match option_env!("PLUME_RELEASE") {
+    Some(_) => None,
+    None => Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/InterVariable.ttf")),
+};
+
+/// Où trouver Inter : à côté du programme (installé), sinon dans le dépôt (programme lancé depuis target\, essais).
+pub fn font_path() -> Option<PathBuf> {
+    let here = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(FONT_FILE)));
+    here.into_iter().chain(REPO_FONT.map(PathBuf::from)).find(|p| p.is_file())
+}
 
 /// Les styles de texte de l'interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,23 +101,21 @@ fn has_font(fonts: &IDWriteFontCollection, family: PCWSTR) -> bool {
     unsafe { fonts.FindFamilyName(family, &mut index, &mut exists).is_ok() && exists.as_bool() }
 }
 
-/// Inter, chargée depuis l'exécutable : pour DirectWrite (une collection à part, rien n'est installé dans Windows) et pour
-/// les champs de saisie Win32 (GDI, réservée à ce processus). `None` si Windows ne sait pas charger une police en mémoire.
+/// Inter, chargée depuis son fichier : pour DirectWrite (une collection à part, rien n'est installé dans Windows) et pour
+/// les champs de saisie Win32 (GDI, réservée à ce processus). `None` sans le fichier, ou si Windows ne sait pas la charger.
 /// Rend (collection, nom pour DirectWrite, nom pour GDI) : DirectWrite range la police variable sous « Inter Variable Text »
 /// (ses 18 épaisseurs), GDI aussi, en régulier seulement.
 fn bundled(dw: &IDWriteFactory) -> Option<(IDWriteFontCollection, &'static str, &'static str)> {
     unsafe {
         let f5: IDWriteFactory5 = dw.cast().ok()?;
-        let loader = f5.CreateInMemoryFontFileLoader().ok()?;
-        f5.RegisterFontFileLoader(&loader).ok()?;
-        let file = loader.CreateInMemoryFontFileReference(dw, INTER.as_ptr().cast(), INTER.len() as u32, None).ok()?;
+        let path = HSTRING::from(font_path()?.as_os_str());
+        let file = dw.CreateFontFileReference(&path, None).ok()?;
         let builder = f5.CreateFontSetBuilder().ok()?;
         builder.AddFontFile(&file).ok()?;
         let fonts: IDWriteFontCollection = f5.CreateFontCollectionFromFontSet(&builder.CreateFontSet().ok()?).ok()?.cast().ok()?;
         let name = ["Inter Variable Text", "Inter Variable", "Inter"].into_iter().find(|n| has_font(&fonts, PCWSTR(HSTRING::from(*n).as_ptr())))?;
-        let count = 0u32;
-        let gdi = AddFontMemResourceEx(INTER.as_ptr().cast(), INTER.len() as u32, None, &count);
-        Some((fonts, name, if gdi.is_invalid() { "Segoe UI" } else { "Inter Variable Text" }))
+        let gdi = AddFontResourceExW(&path, FR_PRIVATE, None);
+        Some((fonts, name, if gdi == 0 { "Segoe UI" } else { "Inter Variable Text" }))
     }
 }
 

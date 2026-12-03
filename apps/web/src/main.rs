@@ -32,7 +32,10 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tabs07::WinX;
@@ -65,36 +68,32 @@ use wry::{
 
 type Res<T> = std::result::Result<T, String>;
 
-/// Interface assemblée à la compilation (un seul document servi par plume://).
-const UI_HTML: &str = concat!(
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Plume UI</title><style>",
-    include_str!("ui/style.css"),
-    include_str!("ui/style07.css"),
-    "</style></head><body>",
-    include_str!("ui/body.html"),
-    "<script>const SCHEMA=",
-    include_str!("settings.json"),
-    ";",
-    include_str!("ui/i18n.js"),
-    include_str!("ui/i18n07.js"),
-    include_str!("ui/app.js"),
-    include_str!("ui/settings.js"),
-    include_str!("ui/pure07.js"),
-    include_str!("ui/feat_core.js"),
-    include_str!("ui/feat_perf.js"),
-    include_str!("ui/feat_tabs.js"),
-    include_str!("ui/feat_nav.js"),
-    include_str!("ui/feat_priv.js"),
-    include_str!("ui/feat_site.js"),
-    include_str!("ui/feat_look.js"),
-    include_str!("ui/feat_tools.js"),
-    include_str!("ui/devtools.js"),
-    include_str!("ui/boot.js"),
-    "</script></body></html>"
-);
-const PAGE_JS: &str = include_str!("page.js");
-/// Inter, la police de l'interface, servie par plume://ui/inter.woff2.
-static INTER_WOFF2: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.woff2");
+/// Un texte gardé compressé dans l'exe (build.rs), décompressé une fois, au premier usage.
+pub fn unpacked(cell: &'static OnceLock<String>, packed: &[u8]) -> &'static str {
+    cell.get_or_init(|| String::from_utf8(miniz_oxide::inflate::decompress_to_vec(packed).unwrap_or_default()).unwrap_or_default())
+}
+
+/// Interface assemblée à la compilation (un seul document servi par plume://, voir build.rs).
+fn ui_html() -> &'static str {
+    static CELL: OnceLock<String> = OnceLock::new();
+    unpacked(&CELL, include_bytes!(concat!(env!("OUT_DIR"), "/ui.z")))
+}
+/// Le script ajouté à chaque page (page.js).
+fn page_js() -> &'static str {
+    static CELL: OnceLock<String> = OnceLock::new();
+    unpacked(&CELL, include_bytes!(concat!(env!("OUT_DIR"), "/page.z")))
+}
+/// Inter, la police de l'interface, servie par plume://ui/inter.ttf : le fichier que l'installeur pose une fois à côté
+/// des programmes de Plume (sinon celui du dépôt, pour un programme lancé depuis target\). Sans lui : Segoe UI.
+fn inter_font() -> Option<Vec<u8>> {
+    let here = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("InterVariable.ttf")));
+    // le dépôt seulement hors des versions publiées (build.ps1 pose PLUME_RELEASE : aucun chemin du PC dans l'exe)
+    const REPO: Option<&str> = match option_env!("PLUME_RELEASE") {
+        Some(_) => None,
+        None => Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/InterVariable.ttf")),
+    };
+    here.into_iter().chain(REPO.map(std::path::PathBuf::from)).find_map(|p| std::fs::read(p).ok())
+}
 
 /// Version (une seule source : Cargo.toml) et dépôt GitHub (vérification des mises à jour).
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -1310,7 +1309,7 @@ impl App {
             .with_visible(false)
             .with_devtools(true)
             .with_initialization_script_for_main_only(self.cfg_script(), true)
-            .with_initialization_script_for_main_only(PAGE_JS, true)
+            .with_initialization_script_for_main_only(page_js(), true)
             .with_document_title_changed_handler(move |t| {
                 let _ = p1.send_event(Ev::Title(id, t));
             })
@@ -4062,13 +4061,14 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
                     .unwrap();
             }
             // Inter, la police de l'interface (SIL OFL, assets/fonts/OFL.txt)
-            if req.uri().path() == "/inter.woff2" {
-                return wry::http::Response::builder().header("Content-Type", "font/woff2").body(std::borrow::Cow::Borrowed(INTER_WOFF2)).unwrap();
+            if req.uri().path() == "/inter.ttf" {
+                let (code, data) = inter_font().map_or((404, Vec::new()), |d| (200, d));
+                return wry::http::Response::builder().status(code).header("Content-Type", "font/ttf").body(std::borrow::Cow::Owned(data)).unwrap();
             }
             wry::http::Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")
                 .header("Cache-Control", "no-store")
-                .body(std::borrow::Cow::Borrowed(UI_HTML.as_bytes()))
+                .body(std::borrow::Cow::Borrowed(ui_html().as_bytes()))
                 .unwrap()
         })
         .with_url("plume://ui/")

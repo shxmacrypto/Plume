@@ -1,6 +1,6 @@
 [package]
 name = "plume-launcher"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2024"
 build = "build.rs"
 
@@ -8,7 +8,15 @@ build = "build.rs"
 name = "PlumeSetup"
 path = "src/main.rs"
 
+# Les programmes sont compressés (build.rs) et décompressés (src/payload.rs) par lzma-rust2 : du Rust seul, pas de C.
 [dependencies]
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "optimization"] }
+
+[build-dependencies]
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "encoder", "optimization"] }
+
+[dev-dependencies]
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "encoder", "optimization"] }
 
 [profile.release]
 opt-level = "s"
@@ -16,6 +24,17 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# La décompression au plus vite (quelques Ko de plus), et build.rs compilé optimisé : la compression des programmes
+# prendrait sinon plusieurs minutes.
+[profile.release.package.lzma-rust2]
+opt-level = 3
+[profile.release.build-override]
+opt-level = 3
+[profile.dev.build-override]
+opt-level = 3
+[profile.dev.package.lzma-rust2]
+opt-level = 3
 
 # Construit à part (il porte les programmes déjà compilés) : pas dans l'espace de travail de la suite.
 [workspace]

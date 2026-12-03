@@ -6,7 +6,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-static LIST: &str = include_str!("../assets/adlist.txt");
+/// La liste (assets/adlist.txt), gardée compressée dans l'exe (build.rs).
+fn list() -> &'static str {
+    static CELL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    crate::unpacked(&CELL, include_bytes!(concat!(env!("OUT_DIR"), "/adlist.z")))
+}
 static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
 pub static ON: AtomicBool = AtomicBool::new(true);
 /// Sites où l'utilisateur a désactivé le bloqueur.
@@ -17,7 +21,7 @@ pub fn listed(host: &str) -> bool {
     if !ON.load(Ordering::Relaxed) {
         return false;
     }
-    let set = SET.get_or_init(|| LIST.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect());
+    let set = SET.get_or_init(|| list().lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect());
     let mut h = host;
     loop {
         if set.contains(h) {
@@ -36,7 +40,7 @@ pub fn allowed(page_host: &str) -> bool {
 }
 
 pub fn count() -> usize {
-    LIST.lines().filter(|l| !l.trim().is_empty()).count()
+    list().lines().filter(|l| !l.trim().is_empty()).count()
 }
 
 /// Mode Lite par site (#5) : bits 1 = JavaScript, 2 = images, 4 = polices web, 8 = lecture auto.

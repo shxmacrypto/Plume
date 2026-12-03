@@ -375,7 +375,7 @@ try:
         ui.cmd("drag", dx=0)
         ui.cmd("key", vk=0x24)
         ui.click("FullNotes")
-        check("the full notes are this version's GitHub page", ui.state()["settings_link"] == "https://github.com/shxmacrypto/Plume/releases/tag/v9.9.9", ui.state()["settings_link"])
+        check("the full notes are this version's notes on the site", ui.state()["settings_link"] == "https://plumeweb.netlify.app/notes#v9.9.9", ui.state()["settings_link"])
         ui.close()
         # narrow and short
         fresh()
@@ -835,7 +835,7 @@ try:
               and m["more"] == 4, m)
         ui.cmd("key", vk=0x23)
         ui.click("MissedMore")
-        check("and N more: the release notes", ui.state()["settings_link"] == "https://plumeweb.netlify.app/notes.html", ui.state()["settings_link"])
+        check("and N more: the release notes", ui.state()["settings_link"] == "https://plumeweb.netlify.app/notes", ui.state()["settings_link"])
         ui.shot("missed-more-dark-en.png")
         ui.close()
         # no list (offline, API refused): no section, the screen as before

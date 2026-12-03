@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "version": "1.4.1",
+  "apps": [
+    "music",
+    "fex",
+    "web"
+  ],
+  "items": [
+    {
+      "app": "suite",
+      "title": {
+        "en": "A download four times smaller",
+        "fr": "Un téléchargement quatre fois plus petit"
+      },
+      "text": {
+        "en": "PlumeSetup.exe is now 9 MB (it was 51 MB in 1.4.0): installing and every update are faster to download.",
+        "fr": "PlumeSetup.exe fait maintenant 9 Mo (51 Mo en 1.4.0) : l'installation et chaque mise à jour se téléchargent plus vite."
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "About 19 MB lighter on disk",
+        "fr": "Environ 19 Mo de moins sur le disque"
+      },
+      "text": {
+        "en": "The Inter font is now one shared file, and Plume Music, Plume FEx and Plume Web lost weight. The 21 programs weigh 32 MB together.",
+        "fr": "La police Inter est maintenant un seul fichier partagé, et Plume Music, Plume FEx et Plume Web ont maigri. Les 21 programmes pèsent 32 Mo ensemble."
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Release notes on the website",
+        "fr": "Notes de version sur le site"
+      },
+      "text": {
+        "en": "Release notes now open the Plume website right at your version, in your language, instead of GitHub.",
+        "fr": "Les notes de version ouvrent maintenant le site Plume directement à votre version, dans votre langue, au lieu de GitHub."
+      }
+    }
+  ]
+}

@@ -6,6 +6,9 @@ version.workspace = true
 edition = "2024"
 build = "build.rs"
 
+[build-dependencies]
+miniz_oxide = "0.8"
+
 [dependencies]
 tao = "0.34"
 wry = { version = "0.53", features = ["devtools"] }

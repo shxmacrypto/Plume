@@ -219,4 +219,21 @@ mod tests {
         // too short to say
         assert_eq!(offset(&song[..1000], &other), None);
     }
+
+    /// CPU cost of placing a 4 min song in a 4 min 45 s clip (its FFTs).
+    /// `cargo test --release -p plume-music speed_of_alignment -- --ignored --nocapture`
+    #[test]
+    #[ignore] // a measure, not a check: run it in release
+    fn speed_of_alignment() {
+        let song = music(240.0, 7);
+        let mut clip = music(12.25, 99);
+        clip.extend_from_slice(&song);
+        clip.extend(music(33.0, 5));
+        let t = std::time::Instant::now();
+        let o = offset(&song, &clip).expect("found");
+        let took = t.elapsed().as_secs_f64();
+        println!("aligning a 240 s song in a 285 s clip: {:.1} ms", took * 1000.0);
+        assert!((o - 12.25).abs() < 0.01, "{o}");
+        assert!(took < 5.0, "{took} s");
+    }
 }

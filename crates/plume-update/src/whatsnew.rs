@@ -100,6 +100,17 @@ pub fn release_page(version: &str) -> Option<String> {
     clean_version(version).map(|v| format!("https://github.com/{REPO}/releases/tag/v{v}"))
 }
 
+/// Les notes de version sur le site, ouvertes à cette version (sans version reconnue : en haut de la page).
+pub fn notes_page(version: &str) -> String {
+    match clean_version(version) {
+        Some(v) => format!("{NOTES}#v{v}"),
+        None => NOTES.to_string(),
+    }
+}
+
+/// La page des notes de version du site (en anglais ou en français, lisible sans compte GitHub).
+pub const NOTES: &str = "https://plumeweb.netlify.app/notes";
+
 /// Les essais remplacent GitHub par un serveur local.
 pub fn test_feed() -> bool {
     std::env::var("PLUME_UPDATE_FEED").is_ok_and(|u| local(&u))
@@ -199,6 +210,9 @@ mod tests {
         assert_eq!(address_for(GH, "1.3.0/../../x", "whatsnew.json"), None);
         assert!(address_for("http://127.0.0.1:4810/latest.json", "1.3.0", "a.png").unwrap().starts_with("http://127.0.0.1:4810/raw/"));
         assert_eq!(release_page("v1.3.0").unwrap(), format!("https://github.com/{REPO}/releases/tag/v1.3.0"));
+        assert_eq!(notes_page("v1.4.0"), "https://plumeweb.netlify.app/notes#v1.4.0");
+        assert_eq!(notes_page("1.10.2"), "https://plumeweb.netlify.app/notes#v1.10.2");
+        assert_eq!(notes_page("v1.4<script>"), "https://plumeweb.netlify.app/notes");
         assert_eq!(release_page("<x>"), None);
     }
 

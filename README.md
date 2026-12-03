@@ -219,7 +219,7 @@ Built with [mail-parser](https://github.com/stalwartlabs/mail-parser), [zip](htt
 
 - The ad list in `assets/adlist.txt` is based on [Peter Lowe's ad server list](https://pgl.yoyo.org/adservers/); see that site for its terms of use.
 - `WebView2Loader.dll` is redistributed from Microsoft's WebView2 SDK.
-- The interface font is [Inter](https://github.com/rsms/inter) by The Inter Project Authors, under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`). It is built into each app.
+- The interface font is [Inter](https://github.com/rsms/inter) by The Inter Project Authors, under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`). The installer puts it once next to the apps.
 - yt-dlp and FFmpeg are not bundled. They are downloaded from their official sources only when you use video download, and keep their own licenses.
 
 ## License

@@ -306,6 +306,17 @@ fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> {
     Ok((format, dec, track))
 }
 
+/// Frames of each channel given to the resampler at a time.
+const CHUNK: usize = 1024;
+
+/// The resampler from a file's rate to the output's (None: same rate, or a rate it refuses).
+fn resampler(from: u32, to: u32) -> Option<FftFixedIn<f32>> {
+    if from == to {
+        return None;
+    }
+    FftFixedIn::<f32>::new(from as usize, to as usize, CHUNK, 2, 2).ok()
+}
+
 /// The decoding thread of a song: until the end, or until the song is dropped.
 fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     let (mut format, mut dec, track) = open(spec, sh)?;
@@ -314,8 +325,7 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     if let Some(n) = track.codec_params.n_frames {
         sh.inner.lock().unwrap().duration = Some(n as f64 / in_rate as f64);
     }
-    const CHUNK: usize = 1024;
-    let mut rs = if in_rate != rate { FftFixedIn::<f32>::new(in_rate as usize, rate as usize, CHUNK, 2, 2).ok() } else { None };
+    let mut rs = resampler(in_rate, rate);
     let mut pending: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
     let mut sbuf: Option<SampleBuffer<f32>> = None;
     let mut epoch = 0u64;
@@ -868,6 +878,46 @@ mod tests {
         assert!((src.duration().unwrap() - 1.0).abs() < 0.01);
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.3 && peak < 0.4, "{peak}");
+    }
+
+    /// CPU cost of resampling a 44.1 kHz song for a 48 kHz output, as the decoding thread does it (chunks of
+    /// `CHUNK` frames). `cargo test --release -p plume-music speed_of_resampling -- --ignored --nocapture`.
+    /// PLUME_MUSIC_RESAMPLE_OUT=<file>: writes the output (raw f32, planar) to compare two builds.
+    #[test]
+    #[ignore] // a measure, not a check: run it in release
+    fn speed_of_resampling() {
+        const SECONDS: usize = 60;
+        let n = 44_100 * SECONDS;
+        // two different chords that move, so that every frequency band has work
+        let input: [Vec<f32>; 2] = std::array::from_fn(|c| {
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 / 44_100.0;
+                    let f = 110.0 * (1.0 + c as f32 * 0.5) * (1.0 + (t * 0.3).sin() * 0.1);
+                    ((t * f * std::f32::consts::TAU).sin()
+                        + (t * f * 3.01 * std::f32::consts::TAU).sin() * 0.3
+                        + (t * 9_000.0 * std::f32::consts::TAU).sin() * 0.05)
+                        * 0.4
+                })
+                .collect()
+        });
+        let mut rs = resampler(44_100, 48_000).expect("resampler");
+        let mut out: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
+        let t = Instant::now();
+        for start in (0..n - CHUNK).step_by(CHUNK) {
+            let chunk = [input[0][start..start + CHUNK].to_vec(), input[1][start..start + CHUNK].to_vec()];
+            let o = rs.process(&chunk, None).unwrap();
+            out[0].extend_from_slice(&o[0]);
+            out[1].extend_from_slice(&o[1]);
+        }
+        let took = t.elapsed().as_secs_f64();
+        println!("resampling {SECONDS} s of stereo 44.1 kHz to 48 kHz: {:.1} ms ({:.2}% of real time)", took * 1000.0, took / SECONDS as f64 * 100.0);
+        assert!(out[0].len() > 48_000 * (SECONDS - 1));
+        if let Ok(path) = std::env::var("PLUME_MUSIC_RESAMPLE_OUT") {
+            let bytes: Vec<u8> = out.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+            std::fs::write(path, bytes).unwrap();
+        }
+        assert!(took < SECONDS as f64 * 0.1, "{took} s");
     }
 }
 

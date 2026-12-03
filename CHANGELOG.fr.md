@@ -2,6 +2,17 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.4.1 - 2026-12-03
+
+**Encore plus léger.** Un téléchargement quatre fois plus petit, des applis plus légères, et des notes de version qui s'ouvrent directement à votre version.
+
+### Toutes les applis
+- **Un téléchargement quatre fois plus petit** : PlumeSetup.exe fait maintenant 9 Mo au lieu de 35 (il faisait 51 Mo en 1.4.0). Les programmes y voyagent compressés : l'installation et chaque mise à jour se téléchargent plus vite.
+- **Environ 19 Mo de moins sur le disque** : Inter, la police de toutes les applis Plume, est maintenant un seul fichier partagé à côté des applis au lieu d'une copie dans chacune, et Plume Music (-1,1 Mo), Plume FEx (-0,6 Mo) et Plume Web (-0,4 Mo) ont maigri de leur côté. Les 21 programmes pèsent maintenant 32 Mo ensemble. Si le fichier de la police manque, les applis prennent la police de Windows.
+
+### Plume Suite
+- **Notes de version sur le site** : *Notes de version* et *Notes de version complètes* ouvrent maintenant la page des notes du site Plume directement à votre version, dans votre langue, au lieu de GitHub.
+
 ## 1.4.0 - 2026-12-02
 
 **Verre liquide.** Plume Music en verre, le clip officiel derrière vos chansons, un cache plus malin, un nouvel égaliseur et la version de chaque chanson que vous préférez. Plume Web ne se fait plus voler l'onglet par les pubs. Et toutes les applis Plume écrivent maintenant en Inter.

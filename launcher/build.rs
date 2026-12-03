@@ -1,26 +1,80 @@
-// Intègre l'icône, et recompile l'installeur quand l'un des programmes qu'il porte change.
+// Intègre l'icône, et compresse les programmes que porte l'installeur (voir src/pack.rs) : OUT_DIR/payload.bin, le
+// flux, et OUT_DIR/payload.rs, sa table. Recompile l'installeur quand l'un d'eux change.
 include!("../tools/icon_res.rs");
+#[path = "src/pack.rs"]
+mod pack;
+#[allow(dead_code)]
+#[path = "src/payload.rs"]
+mod payload;
+
+use std::{fmt::Write, path::PathBuf};
+
 fn main() {
-    embed_icon(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/brand/plume-suite.ico"), "Plume Suite Setup", "PlumeSetup.exe");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    embed_icon(&root.join("../assets/brand/plume-suite.ico"), "Plume Suite Setup", "PlumeSetup.exe");
     // Plume Mail fait partie de la suite depuis la 1.3.0 ; PLUME_WITH_MAIL=0 l'en retire
-    println!("cargo::rustc-check-cfg=cfg(plume_mail)");
     println!("cargo:rerun-if-env-changed=PLUME_WITH_MAIL");
     let mail = std::env::var("PLUME_WITH_MAIL").map_or(true, |v| v != "0");
+
+    // (nom installé, chemin) dans l'ordre du flux : ce qu'installe un premier lancement d'abord (Plume Suite et la
+    // police), puis Plume Web et les applications dans l'ordre de `ONES` : on ne décompresse que jusqu'au dernier voulu
+    let var = |name: &str| {
+        println!("cargo:rerun-if-env-changed={name}");
+        PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} manquant (utiliser build.ps1)")))
+    };
+    let mut files = vec![
+        ("plume-suite.exe".to_string(), var("PLUME_SUITE_EXE")),
+        // Inter (SIL OFL), la police de toutes les applis : un seul fichier pour toutes, à côté des programmes
+        ("InterVariable.ttf".to_string(), root.join("../assets/fonts/InterVariable.ttf")),
+        ("InterVariable-OFL.txt".to_string(), root.join("../assets/fonts/OFL.txt")),
+        ("plume.exe".to_string(), var("PLUME_CORE_EXE")),
+        ("WebView2Loader.dll".to_string(), var("PLUME_LOADER_DLL")),
+    ];
+    let mut apps = vec![
+        "fex",
+        "viewer",
+        "music",
+        "drop",
+        "launcher",
+        "passwords",
+        "media",
+        "task",
+        "clean",
+        "backup",
+        "clipboard",
+        "pdf",
+        "calendar",
+        "convert",
+        "notepad",
+        "cut",
+        "create",
+        "boost",
+    ];
     if mail {
-        println!("cargo:rustc-cfg=plume_mail");
+        apps.push("mail");
     }
-    let mut vars = vec!["PLUME_SUITE_EXE", "PLUME_CORE_EXE", "PLUME_LOADER_DLL", "PLUME_FEX_EXE", "PLUME_VIEWER_EXE", "PLUME_MUSIC_EXE"];
-    for app in
-        ["DROP", "LAUNCHER", "PASSWORDS", "MEDIA", "TASK", "CLEAN", "BACKUP", "CLIPBOARD", "PDF", "CALENDAR", "CONVERT", "NOTEPAD", "CUT", "CREATE", "BOOST"]
-    {
-        vars.push(Box::leak(format!("PLUME_{app}_EXE").into_boxed_str()));
+    for app in apps {
+        files.push((format!("plume-{app}.exe"), var(&format!("PLUME_{}_EXE", app.to_uppercase()))));
     }
-    if mail {
-        vars.push("PLUME_MAIL_EXE");
+
+    let mut data = Vec::with_capacity(files.len());
+    for (name, path) in files {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        data.push((name, bytes));
     }
-    for var in vars {
-        println!("cargo:rerun-if-env-changed={var}");
-        let path = std::env::var(var).unwrap_or_else(|_| panic!("{var} manquant (utiliser build.ps1)"));
-        println!("cargo:rerun-if-changed={path}");
+    let packed = pack::pack(&data).expect("compression");
+
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("payload.bin"), &packed.blob).unwrap();
+    let mut src = format!(
+        "/// Le flux compressé (voir `payload`).\nstatic BLOB: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/payload.bin\"));\nconst DICT_SIZE: u32 = {};\n/// Les fichiers du flux, dans l'ordre.\nstatic FILES: [payload::Entry; {}] = [\n",
+        packed.dict_size,
+        packed.table.len()
+    );
+    for (name, offset, size, crc) in &packed.table {
+        writeln!(src, "    payload::Entry {{ name: {name:?}, offset: {offset}, size: {size}, crc: {crc:#010x} }},").unwrap();
     }
+    src.push_str("];\n");
+    std::fs::write(out.join("payload.rs"), src).unwrap();
 }

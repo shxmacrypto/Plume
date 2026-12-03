@@ -9,7 +9,7 @@ default-members = ["apps/web"]
 exclude = ["launcher", "vendor/wry"]
 
 [workspace.package]
-version = "1.4.0"
+version = "1.4.1"
 
 [profile.release]
 opt-level = "s"
@@ -23,6 +23,8 @@ strip = true
 opt-level = 3
 [profile.release.package.plume-fex]
 opt-level = 3
+# sans cette ligne, cargo garde la table des symboles de FEx (0,6 Mo) malgré `strip = true` plus haut
+strip = true
 
 # Construction rapide pour les essais de Plume FEx (pas de LTO) : `cargo build --profile fast -p plume-fex`
 [profile.fast]
@@ -35,3 +37,7 @@ strip = false
 # wry avec le nom de profil WebView2 (conteneurs, #19) : voir vendor/wry/PLUME.md
 [patch.crates-io]
 wry = { path = "vendor/wry" }
+# Plume Music plus léger : tables de Symphonia sur le tas (vendor/lazy_static/PLUME.md),
+# FFT de rubato sans variantes SIMD (vendor/rubato/PLUME.md)
+lazy_static = { path = "vendor/lazy_static" }
+rubato = { path = "vendor/rubato" }

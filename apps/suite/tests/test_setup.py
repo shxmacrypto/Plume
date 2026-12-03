@@ -57,7 +57,8 @@ def files():
 
 # ── 1. a fresh install: Plume Suite and the copy of the installer, no app yet
 check("a fresh install exits cleanly", setup("--quiet") == 0)
-check("it installs Plume Suite and keeps a copy of the installer, nothing else", files() == ["PlumeSetup.exe", "plume-suite.exe"], files())
+check("it installs Plume Suite, the shared font with its licence, and keeps a copy of the installer, nothing else",
+      files() == ["InterVariable-OFL.txt", "InterVariable.ttf", "PlumeSetup.exe", "plume-suite.exe"], files())
 check("the kept installer is this one", open(os.path.join(DIR, "PlumeSetup.exe"), "rb").read() == open(SETUP, "rb").read())
 CACHED = os.path.join(DIR, "PlumeSetup.exe")
 
