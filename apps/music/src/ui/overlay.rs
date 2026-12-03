@@ -52,11 +52,18 @@ pub const TIMER: usize = 5;
 const HOTKEY: i32 = 0x504c;
 
 /// The themes: their name in the settings and their size when first shown (DIP).
-pub const THEMES: [(&str, f32, f32); 6] =
-    [("shadow", 900.0, 170.0), ("karaoke", 900.0, 150.0), ("line", 620.0, 84.0), ("veil", 900.0, 150.0), ("column", 400.0, 340.0), ("card", 340.0, 430.0)];
+pub const THEMES: [(&str, f32, f32); 7] = [
+    ("shadow", 900.0, 170.0),
+    ("karaoke", 900.0, 150.0),
+    ("line", 620.0, 84.0),
+    ("veil", 900.0, 150.0),
+    ("column", 400.0, 340.0),
+    ("card", 340.0, 430.0),
+    ("glass", 420.0, 300.0),
+];
 
-pub fn theme_labels() -> [&'static str; 6] {
-    [tr("Soft shadow"), tr("Karaoke"), tr("One line"), tr("Light veil"), tr("Column"), tr("Glass card")]
+pub fn theme_labels() -> [&'static str; 7] {
+    [tr("Soft shadow"), tr("Karaoke"), tr("One line"), tr("Light veil"), tr("Column"), tr("Glass card"), tr("Glass")]
 }
 
 /// The colors of the line being sung.
@@ -316,24 +323,18 @@ impl Overlay {
         }
     }
 
-    fn format(
-        &mut self,
-        dw: &windows::Win32::Graphics::DirectWrite::IDWriteFactory,
-        font: &str,
-        size: f32,
-        weight: u32,
-        align: u8,
-    ) -> Option<IDWriteTextFormat> {
+    fn format(&mut self, gfx: &plume_ui::Gfx, font: &str, size: f32, weight: u32, align: u8) -> Option<IDWriteTextFormat> {
         let key = ((size * 4.0) as u32, weight, align);
         if let Some(f) = self.formats.get(&key) {
             return Some(f.clone());
         }
         unsafe {
             let name = wide(&format!("{font}\0"));
-            let f = dw
+            let f = gfx
+                .dw
                 .CreateTextFormat(
                     PCWSTR(name.as_ptr()),
-                    None,
+                    gfx.fonts_for(font),
                     DWRITE_FONT_WEIGHT(weight as i32),
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
@@ -482,6 +483,16 @@ impl Pen<'_> {
         }
     }
 
+    fn radial(&self, at: Vector2, r: f32, stops: &[(f32, Color)]) -> Option<ID2D1Brush> {
+        unsafe {
+            let list: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: col(*c) }).collect();
+            let coll = self.rt.CreateGradientStopCollection(&list, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: at, gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 }, radiusX: r, radiusY: r };
+            let b = self.rt.CreateRadialGradientBrush(&props, None, &coll).ok()?;
+            Some(b.into())
+        }
+    }
+
     fn gradient(&self, from: Vector2, to: Vector2, stops: &[(f32, Color)]) -> Option<ID2D1Brush> {
         unsafe {
             let list: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: col(*c) }).collect();
@@ -571,7 +582,7 @@ impl App {
         let (w, h) = ((w * k) as i32, (h * k) as i32);
         let (sw, sh) = (work.right - work.left, work.bottom - work.top);
         let (x, y) = match name {
-            "column" | "card" => (work.right - w - (40.0 * k) as i32, work.top + (sh - h) / 2),
+            "column" | "card" | "glass" => (work.right - w - (40.0 * k) as i32, work.top + (sh - h) / 2),
             "line" => (work.left + (40.0 * k) as i32, work.bottom - h - (60.0 * k) as i32),
             _ => (work.left + (sw - w) / 2, work.bottom - h - (70.0 * k) as i32),
         };
@@ -777,6 +788,13 @@ impl App {
             o.cover = sung.cover.clone().map(|s| (s, bmp));
         }
         let fresh = ease(o.line_at.elapsed().as_secs_f32() / if self.reduced() { 0.001 } else { 0.3 });
+        // the glass: how long the line has been sung, the time that moves its light, and the cover's colors in it
+        let still = self.reduced();
+        let glass = Glassy {
+            line_t: if still { 10.0 } else { o.line_at.elapsed().as_secs_f32() },
+            t: if still { 0.0 } else { self.t0.elapsed().as_secs_f32() },
+            colors: self.cover_colors(),
+        };
         // the text formats this image needs, made first (they are kept)
         let mut fmts: HashMap<&'static str, IDWriteTextFormat> = HashMap::new();
         let base = |n: f32| n * size_k;
@@ -786,10 +804,11 @@ impl App {
             "veil" => &[("big", base(30.0), 700, 1), ("small", base(18.0), 500, 1)],
             "column" => &[("big", base(26.0), 800, 2), ("small", base(18.0), 600, 2)],
             "card" => &[("big", base(22.0), 800, 0), ("small", base(17.0), 600, 0), ("title", base(16.0), 700, 0), ("artist", base(13.0), 500, 0)],
+            "glass" => &[("big", base(24.0), 800, 0), ("small", base(17.0), 600, 0), ("title", base(13.0), 650, 0)],
             _ => &[("big", base(32.0), 800, 1), ("small", base(17.0), 600, 1)],
         };
         for (name, size, weight, align) in wanted {
-            if let Some(f) = o.format(&gfx.dw, font, *size, *weight, *align) {
+            if let Some(f) = o.format(&gfx, font, *size, *weight, *align) {
                 fmts.insert(name, f);
             }
         }
@@ -815,6 +834,7 @@ impl App {
                     "card" => {
                         paint_card(&pen, &fmts, w, h, &sung, pos, color, bg, cover_bmp.as_ref(), size_k);
                     }
+                    "glass" => paint_glass(&pen, &fmts, w, h, &sung, pos, color, bg, &glass, k),
                     "column" => {
                         if bg > 0.0 {
                             pen.fill(rf(0.0, 0.0, w, h), 18.0, Color::hex(0).fade(bg * 0.6));
@@ -930,7 +950,7 @@ impl App {
                     }
                 }
                 if editing {
-                    done = paint_edit(&pen, &fmts, w, h, font, &gfx.dw, k);
+                    done = paint_edit(&pen, &fmts, w, h, font, &gfx, k);
                 }
                 let _ = s.rt.EndDraw(None, None);
             }
@@ -1076,16 +1096,191 @@ fn paint_card(
     }
 }
 
+/// What moves in the glass card.
+struct Glassy {
+    /// Seconds since the line sung changed.
+    line_t: f32,
+    /// Seconds, for the light that travels over it (0: still).
+    t: f32,
+    /// The cover's colors, flowing softly inside the glass.
+    colors: [Color; 5],
+}
+
+/// The glass card: a pane with a rounded bevel, a bright rim and a light that travels over it, the cover's colors
+/// flowing inside it, and the lyrics, bent and split at its top and bottom edges like through the rim of a lens. Nothing
+/// of the screen behind is read (no capture: the game stays its own); the glass is made of its own light.
+#[allow(clippy::too_many_arguments)]
+fn paint_glass(pen: &Pen, fmts: &HashMap<&str, IDWriteTextFormat>, w: f32, h: f32, sung: &Sung, pos: f32, color: Color, bg: f32, g: &Glassy, k: f32) {
+    let white = Color::hex(0xffffff);
+    let radius = 26.0f32.min(h / 2.0);
+    let card = rf(1.0, 1.0, w - 2.0, h - 2.0);
+    let round = |r: D2D_RECT_F, rad: f32| D2D1_ROUNDED_RECT { rect: r, radiusX: rad, radiusY: rad };
+    unsafe {
+        // the body: a deep frosted tint, darker as asked
+        pen.fill(card, radius, Color::hex(0x0b0d16).fade(0.36 + bg * 0.5));
+        // the cover's colors flowing inside, clipped to the card
+        let geo = pen.rt.GetFactory().and_then(|f| f.CreateRoundedRectangleGeometry(&round(card, radius)));
+        if let Ok(geo) = &geo {
+            for (i, c) in g.colors.iter().take(3).enumerate() {
+                let f = i as f32;
+                let cx = w * (0.5 + 0.38 * (g.t * (0.21 + f * 0.07) + f * 2.1).sin());
+                let cy = h * (0.5 + 0.34 * (g.t * (0.17 + f * 0.05) + f * 1.3).cos());
+                let r = w.max(h) * (0.42 + 0.06 * (g.t * 0.3 + f).sin());
+                if let Some(b) = pen.radial(Vector2 { X: cx, Y: cy }, r, &[(0.0, c.fade(0.3)), (0.6, c.fade(0.1)), (1.0, c.fade(0.0))]) {
+                    pen.rt.FillGeometry(geo, &b, None);
+                }
+            }
+        }
+        // light from above, fading by the middle; light gathered at the bottom
+        if let Some(b) = pen.gradient(Vector2 { X: 0.0, Y: 0.0 }, Vector2 { X: 0.0, Y: h * 0.55 }, &[(0.0, white.fade(0.18)), (1.0, white.fade(0.0))]) {
+            pen.rt.FillRoundedRectangle(&round(card, radius), &b);
+        }
+        if let Some(b) = pen.gradient(Vector2 { X: 0.0, Y: h * 0.72 }, Vector2 { X: 0.0, Y: h }, &[(0.0, white.fade(0.0)), (1.0, white.fade(0.07))]) {
+            pen.rt.FillRoundedRectangle(&round(card, radius), &b);
+        }
+        // a light that travels slowly across, corner to corner
+        if g.t > 0.0
+            && let Ok(geo) = &geo
+        {
+            let s = (g.t / 7.0).fract();
+            let (lx, ly) = (-w * 0.3 + s * w * 1.6, -h * 0.2 + s * h * 1.4);
+            if let Some(b) = pen.radial(Vector2 { X: lx, Y: ly }, w.max(h) * 0.35, &[(0.0, white.fade(0.12)), (1.0, white.fade(0.0))]) {
+                pen.rt.FillGeometry(geo, &b, None);
+            }
+        }
+        // the bevel: rings inside the edge, lit at the top left, in shade at the bottom right
+        for i in 0..6 {
+            let d = 2.0 + i as f32 * 2.2;
+            let a = (1.0 - i as f32 / 6.0).powi(2);
+            let r = rf(1.0 + d, 1.0 + d, w - 2.0 - 2.0 * d, h - 2.0 - 2.0 * d);
+            if let Some(b) = pen.gradient(
+                Vector2 { X: 0.0, Y: 0.0 },
+                Vector2 { X: w, Y: h },
+                &[(0.0, white.fade(0.22 * a)), (0.45, white.fade(0.03 * a)), (1.0, Color::hex(0).fade(0.22 * a))],
+            ) {
+                pen.rt.DrawRoundedRectangle(&round(r, (radius - d).max(2.0)), &b, 2.2, None);
+            }
+        }
+        // the rim: bright where the light comes from, its reflection at the bottom right
+        if let Some(b) = pen.gradient(
+            Vector2 { X: 0.0, Y: 0.0 },
+            Vector2 { X: w.min(h * 2.0), Y: h },
+            &[(0.0, white.fade(0.9)), (0.25, white.fade(0.25)), (0.55, white.fade(0.08)), (0.8, white.fade(0.2)), (1.0, white.fade(0.6))],
+        ) {
+            pen.rt.DrawRoundedRectangle(&round(rf(1.5, 1.5, w - 3.0, h - 3.0), radius - 0.5), &b, 1.3, None);
+        }
+    }
+    // the song, small, at the top
+    let head = 14.0 + 22.0 * k.min(1.4);
+    if let Some(f) = fmts.get("title") {
+        let info = if sung.artist.is_empty() { sung.title.clone() } else { format!("{} · {}", sung.title, sung.artist) };
+        if let Some(l) = pen.layout(f, &info, w - 64.0, false) {
+            note_icon(pen, 22.0, 12.0, color);
+            pen.text(&l, 38.0, 14.0, white.fade(0.72), 0.3);
+        }
+    }
+    if let Some(b) =
+        pen.gradient(Vector2 { X: 22.0, Y: 0.0 }, Vector2 { X: w - 22.0, Y: 0.0 }, &[(0.0, white.fade(0.0)), (0.5, white.fade(0.35)), (1.0, white.fade(0.0))])
+    {
+        unsafe { pen.rt.FillRectangle(&rf(22.0, head + 6.0, w - 44.0, 1.0), &b) };
+    }
+    let area = rf(22.0, head + 12.0, w - 44.0, h - head - 22.0);
+    if sung.words {
+        unsafe { pen.rt.PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+        glass_lines(pen, fmts, area, sung, pos, color, g, k);
+        unsafe { pen.rt.PopAxisAlignedClip() };
+    } else if !sung.note.is_empty()
+        && let Some(f) = fmts.get("small")
+        && let Some(l) = pen.layout(f, &sung.note, w - 44.0, true)
+    {
+        pen.text(&l, 22.0, head + 18.0, white.fade(0.6), 0.3);
+    }
+}
+
+/// The lines in the glass: the one sung big, in color, glowing, arriving with a little bounce; those near the top
+/// and bottom edges squeezed toward the rim and split in color, as through the curved edge of the glass.
+#[allow(clippy::too_many_arguments)]
+fn glass_lines(pen: &Pen, fmts: &HashMap<&str, IDWriteTextFormat>, area: D2D_RECT_F, sung: &Sung, pos: f32, color: Color, g: &Glassy, k: f32) {
+    let (Some(big), Some(small)) = (fmts.get("big"), fmts.get("small")) else { return };
+    let w = area.right - area.left;
+    let h = area.bottom - area.top;
+    let gap = 10.0;
+    let first = (pos.floor() as isize - 6).max(0);
+    let last = (pos.ceil() as isize + 8).min(sung.lines.len() as isize - 1);
+    if last < first {
+        return;
+    }
+    let mut items = Vec::new();
+    for i in first..=last {
+        let near = (1.0 - (i as f32 - pos).abs()).clamp(0.0, 1.0);
+        let f = if near > 0.5 { big } else { small };
+        let Some(l) = pen.layout(f, &sung.lines[i as usize], w, true) else { continue };
+        let m = Pen::metrics(&l);
+        items.push((i, l, m.height, m.width, near));
+    }
+    let mut y_of = HashMap::new();
+    let mut y = 0.0;
+    for (i, _, hh, _, _) in &items {
+        y_of.insert(*i, y);
+        y += hh + gap;
+    }
+    let fl = pos.floor() as isize;
+    let frac = pos - fl as f32;
+    let y0 = y_of.get(&fl).copied().unwrap_or(0.0);
+    let y1 = y_of.get(&(fl + 1)).copied().unwrap_or(y0);
+    let top = area.top + h * 0.36 - (y0 + (y1 - y0) * frac);
+    let white = Color::hex(0xffffff);
+    let band = 44.0;
+    let base = |m: Matrix3x2| unsafe { pen.rt.SetTransform(&m) };
+    let plain = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: 0.0, M32: 0.0 };
+    // the line sung arrives with a little bounce (and its glow grows)
+    let pop = crate::ui::anim::bounce(g.line_t, 2.4, 0.38);
+    for (i, l, hh, lw, near) in &items {
+        let ly = top + y_of[i];
+        if ly + hh < area.top - band || ly > area.bottom + band {
+            continue;
+        }
+        // near the rim: squeezed toward it and split in color
+        let (dt, db) = (ly + hh / 2.0 - area.top, area.bottom - (ly + hh / 2.0));
+        let e = (1.0 - dt.min(db) / band).clamp(0.0, 1.0);
+        let (ay, sy) = if dt < db { (area.top, 1.0 - 0.42 * e) } else { (area.bottom, 1.0 - 0.42 * e) };
+        let dist = (*i as f32 - pos).abs();
+        let soft = if dist < 1.5 { 0.6 } else { 0.36 };
+        let mut c = white.fade(soft).mix(color, *near);
+        c.a = soft + (1.0 - soft) * near;
+        c.a *= 1.0 - 0.55 * e;
+        let current = sung.at == Some(*i as usize);
+        // the line sung grows from its left edge
+        let s = if current { 0.94 + 0.06 * pop } else { 1.0 };
+        let (ax, cy) = (area.left, ly + hh / 2.0);
+        let m = Matrix3x2 { M11: s * k, M12: 0.0, M21: 0.0, M22: s * sy * k, M31: (ax - ax * s) * k, M32: (ay - ay * sy + (cy - cy * s) * sy) * k };
+        base(m);
+        if current && *near > 0.3 {
+            // its glow: a soft light behind it in its color
+            let glow = (pop.min(1.0) * 0.32 * near).max(0.0);
+            if let Some(b) = pen.radial(Vector2 { X: area.left + lw / 2.0, Y: cy }, lw.max(80.0) * 0.62, &[(0.0, color.fade(glow)), (1.0, color.fade(0.0))]) {
+                unsafe {
+                    pen.rt.FillEllipse(
+                        &D2D1_ELLIPSE { point: Vector2 { X: area.left + lw / 2.0, Y: cy }, radiusX: lw.max(80.0) * 0.62, radiusY: hh * 0.5 + 18.0 },
+                        &b,
+                    )
+                };
+            }
+            for (dx, dy) in [(-1.2, 0.0), (1.2, 0.0), (0.0, -1.2), (0.0, 1.2)] {
+                pen.text(l, area.left + dx, ly + dy, color.fade(0.16 * c.a), 0.0);
+            }
+        }
+        if e > 0.02 {
+            pen.text(l, area.left - 1.6 * e, ly, Color::hex(0xff5a6e).fade(0.45 * e * c.a), 0.0);
+            pen.text(l, area.left + 1.6 * e, ly, Color::hex(0x5ac8ff).fade(0.45 * e * c.a), 0.0);
+        }
+        pen.text(l, area.left, ly, c, 0.55);
+    }
+    base(plain);
+}
+
 /// While it is placed: a blue outline, the corner to pull, a line of help and "Done". Returns where "Done" is (pixels).
-fn paint_edit(
-    pen: &Pen,
-    _fmts: &HashMap<&str, IDWriteTextFormat>,
-    w: f32,
-    h: f32,
-    font: &str,
-    dw: &windows::Win32::Graphics::DirectWrite::IDWriteFactory,
-    k: f32,
-) -> RECT {
+fn paint_edit(pen: &Pen, _fmts: &HashMap<&str, IDWriteTextFormat>, w: f32, h: f32, font: &str, gfx: &plume_ui::Gfx, k: f32) -> RECT {
     let blue = Color::hex(0x0a84ff);
     pen.fill(rf(0.0, 0.0, w, h), 14.0, Color::hex(0x0a84ff).fade(0.08));
     pen.stroke(rf(1.5, 1.5, w - 3.0, h - 3.0), 14.0, blue, 2.0);
@@ -1098,7 +1293,16 @@ fn paint_edit(
     }
     let make = |size: f32, weight: u32| unsafe {
         let name = wide(&format!("{font}\0"));
-        dw.CreateTextFormat(PCWSTR(name.as_ptr()), None, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!(""))
+        gfx.dw
+            .CreateTextFormat(
+                PCWSTR(name.as_ptr()),
+                gfx.fonts_for(font),
+                DWRITE_FONT_WEIGHT(weight as i32),
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!(""),
+            )
             .ok()
     };
     let (Some(fb), Some(fh)) = (make(13.0, 600), make(12.0, 500)) else { return RECT::default() };

@@ -4,19 +4,6 @@ use crate::library::{data_dir, music_folder};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Equalizer presets: name, preamp, 10 bands (31 Hz … 16 kHz).
-pub const PRESETS: [(&str, f32, [f32; 10]); 9] = [
-    ("Flat", 0.0, [0.0; 10]),
-    ("Bass boost", -4.0, [6.0, 5.0, 4.0, 2.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    ("Treble boost", -3.0, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.5, 4.0, 5.0, 5.5]),
-    ("Vocal", -2.0, [-2.0, -1.5, -1.0, 1.0, 3.0, 3.5, 3.0, 1.5, 0.0, -1.0]),
-    ("Electronic", -4.0, [5.0, 4.0, 1.5, 0.0, -1.5, 1.0, 0.5, 1.5, 4.0, 5.0]),
-    ("Rock", -3.5, [4.5, 3.5, 2.0, 0.5, -1.0, -0.5, 1.0, 2.5, 3.5, 4.0]),
-    ("Hip-hop", -4.0, [5.5, 4.5, 1.5, 2.5, -1.0, -1.0, 1.0, -0.5, 2.0, 3.0]),
-    ("Acoustic", -2.0, [3.5, 3.0, 2.5, 1.0, 1.5, 1.5, 3.0, 3.5, 3.0, 2.0]),
-    ("Loudness", -4.0, [5.0, 3.5, 0.0, 0.0, -1.5, 0.0, -0.5, -4.0, 4.0, 1.5]),
-];
-
 /// Backgrounds of "Now playing" that follow the music.
 pub const VISUALIZERS: [&str; 9] = ["bars", "circle", "waves", "particles", "aurora", "fluid", "silk", "spectrum", "tide"];
 
@@ -40,6 +27,11 @@ pub struct Settings {
     pub animated_covers: bool,
     /// Fewer animations (also follows Windows' setting).
     pub reduce_motion: bool,
+    /// Liquid glass: the sidebar, the player bar, menus, cards and the panels of "Now playing" become glass that bends
+    /// and frosts what is behind it, with bouncier movements (asks more of the graphics card). Off: as before.
+    pub glass: bool,
+    /// 0 subtle (more frost, a light bend), 1 strong (clearer, a deep bend, colors split at the rim).
+    pub glass_strength: u8,
     pub crossfade: f32,
     pub gapless: bool,
     pub normalize: bool,
@@ -47,14 +39,25 @@ pub struct Settings {
     pub eq: [f32; 10],
     pub preamp: f32,
     pub preset: String,
+    /// Lowers the preamp by as much as the curve rises (the equalizer never clips).
+    pub eq_auto: bool,
     pub volume: f32,
     /// When the queue ends, keep playing similar songs (YouTube Music radio).
     pub autoplay: bool,
     pub explicit: bool,
+    /// The version of a song to pick when both exist: "" (no preference), "explicit" or "clean".
+    pub version: String,
     /// "m4a" (as YouTube serves it, no loss) or "mp3" (320 kbps, needs FFmpeg).
     pub format: String,
     pub download_dir: PathBuf,
+    /// Room for streamed songs (MB; 0: no limit). The often played ones stay, the others go first.
     pub cache_mb: u64,
+    /// Streamed songs played less than this are "heard once"; from it (or liked) they stay in the cache.
+    pub cache_keep_plays: u32,
+    /// A song heard once is deleted this many songs after it (0: kept until the room runs out).
+    pub cache_drop_after: u32,
+    /// Height of the music videos behind "Now playing" ("auto", "360", "480", "720", "1080").
+    pub clip_quality: String,
     /// 0 small, 1 medium, 2 large.
     pub lyrics_size: u8,
     pub lang: String,
@@ -94,6 +97,8 @@ impl Default for Settings {
             gif_everywhere: false,
             animated_covers: true,
             reduce_motion: false,
+            glass: false,
+            glass_strength: 0,
             crossfade: 0.0,
             gapless: true,
             normalize: true,
@@ -101,12 +106,17 @@ impl Default for Settings {
             eq: [0.0; 10],
             preamp: 0.0,
             preset: "Flat".into(),
+            eq_auto: true,
             volume: 0.8,
             autoplay: true,
             explicit: true,
+            version: String::new(),
             format: "m4a".into(),
             download_dir: music_folder().join("Plume Music"),
             cache_mb: 2048,
+            cache_keep_plays: 3,
+            cache_drop_after: 0,
+            clip_quality: "720".into(),
             lyrics_size: 1,
             lang: "system".into(),
             sidebar_small: false,
@@ -143,7 +153,42 @@ impl Settings {
             let _ = std::fs::rename(&tmp, Self::file());
         }
     }
-    pub fn eq_cmd(&self) -> Option<([f32; 10], f32)> {
-        self.eq_on.then_some((self.eq, self.preamp))
+    pub fn eq_cmd(&self) -> crate::eq::Params {
+        crate::eq::Params { on: self.eq_on, gains: self.eq, preamp: self.preamp, auto: self.eq_auto }
+    }
+
+    /// The version to prefer: Some(true) explicit, Some(false) clean (also when explicit songs are not allowed).
+    pub fn want_explicit(&self) -> Option<bool> {
+        if !self.explicit {
+            return Some(false);
+        }
+        match self.version.as_str() {
+            "explicit" => Some(true),
+            "clean" => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The height of the music videos (auto: by the window's height).
+    pub fn clip_height(&self, window_h: f32) -> u32 {
+        match self.clip_quality.parse::<u32>() {
+            Ok(h) if (144..=2160).contains(&h) => h,
+            _ => [360, 480, 720, 1080].into_iter().find(|h| *h as f32 >= window_h * 0.75).unwrap_or(1080),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glass_is_off_by_default_and_old_files_keep_it_off() {
+        let s = Settings::default();
+        assert!(!s.glass);
+        assert_eq!(s.glass_strength, 0);
+        // a settings file from before the glass
+        let old: Settings = serde_json::from_str(r#"{"theme":"dark","overlay_theme":"card"}"#).unwrap();
+        assert!(!old.glass && old.glass_strength == 0 && old.overlay_theme == "card");
     }
 }

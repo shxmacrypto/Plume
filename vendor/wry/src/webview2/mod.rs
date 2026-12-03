@@ -694,6 +694,11 @@ impl InnerWebView {
       .take()
       .map(std::sync::Arc::new);
     let env_ = env.clone();
+    // Plume: NewWindowResponse::Create completes through dispatch_handler, whose message handler was
+    // only attached with custom protocols: without it the opener page hung in window.open forever.
+    if new_window_req_handler.is_some() {
+      Self::attach_main_thread_dispatcher(hwnd);
+    }
     // New window handler
     webview.add_NewWindowRequested(
       &NewWindowRequestedEventHandler::create(Box::new(move |webview, args| {
@@ -708,6 +713,10 @@ impl InnerWebView {
             args.Uri(&mut uri)?;
             take_pwstr(uri)
           };
+          // Plume: tell user-initiated windows (click, key) from script popups.
+          let mut user_initiated: BOOL = false.into();
+          let _ = args.IsUserInitiated(&mut user_initiated);
+          let user_initiated = user_initiated.as_bool();
 
           let features = args
             .WindowFeatures()
@@ -743,6 +752,7 @@ impl InnerWebView {
                   webview: webview.clone(),
                   environment: env_.clone(),
                 },
+                user_initiated,
               }
             })
             .unwrap_or_else(|_| NewWindowFeatures {
@@ -752,6 +762,7 @@ impl InnerWebView {
                 webview: webview.clone(),
                 environment: env_.clone(),
               },
+              user_initiated,
             });
 
           let new_window_req_handler = new_window_req_handler.clone();

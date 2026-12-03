@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "version": "1.4.0",
+  "apps": [
+    "music",
+    "web"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Liquid glass",
+        "fr": "Verre liquide"
+      },
+      "text": {
+        "en": "Turn it on in Settings: Plume Music becomes panes of glass that bend the colours behind them, with springy pages and jelly menus.",
+        "fr": "À activer dans Paramètres : Plume Music devient des plaques de verre qui courbent les couleurs derrière elles, avec des pages qui rebondissent."
+      },
+      "picture": {
+        "dark": "glass-dark.jpg",
+        "light": "glass-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "The official music video behind your song",
+        "fr": "Le clip officiel derrière votre chanson"
+      },
+      "text": {
+        "en": "Choose Music video in Now playing's background menu: the artist's clip plays muted, in time with the song.",
+        "fr": "Choisissez Clip vidéo dans le menu des fonds de « En cours » : le clip de l'artiste joue sans le son, calé sur la chanson."
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "A new equalizer and a smarter cache",
+        "fr": "Un nouvel égaliseur et un cache plus malin"
+      },
+      "text": {
+        "en": "Ten bands, thirteen presets, no distortion. Your downloads are never deleted, the songs you love are kept.",
+        "fr": "Dix bandes, treize préréglages, aucune saturation. Vos téléchargements ne sont jamais supprimés, les chansons que vous aimez restent."
+      },
+      "picture": {
+        "dark": "equalizer-dark.jpg",
+        "light": "equalizer-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Explicit or clean, your choice",
+        "fr": "Explicite ou propre, à vous de choisir"
+      },
+      "text": {
+        "en": "Search finds the version you prefer, and one click switches your playlists to it.",
+        "fr": "La recherche trouve la version que vous préférez, et un clic y passe vos playlists."
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "Ads can no longer steal your tab",
+        "fr": "Les pubs ne volent plus votre onglet"
+      },
+      "text": {
+        "en": "Pop-ups without a click are blocked and the page stays where it is. Sign-in windows open and close properly.",
+        "fr": "Les pop-ups sans clic sont bloqués et la page reste où elle est. Les fenêtres de connexion s'ouvrent et se ferment bien."
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "What you missed",
+        "fr": "Ce que vous avez manqué"
+      },
+      "text": {
+        "en": "Skipped a few updates? This screen now lists what each of them brought. And every app now writes in Inter.",
+        "fr": "Vous avez sauté des mises à jour ? Cet écran montre maintenant ce que chacune a apporté. Et toutes les applis écrivent en Inter."
+      }
+    }
+  ]
+}

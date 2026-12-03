@@ -709,7 +709,17 @@ q.addEventListener('keydown', (e) => {
   }
 });
 $('omni').addEventListener('mousedown', (e) => {
-  if (e.target === $('omni')) { e.preventDefault(); q.focus(); }
+  if (e.target === $('omni')) {
+    e.preventDefault();
+    // à côté d'une icône (au-dessus, en dessous, dans l'espace entre deux) : c'est l'icône, pas la saisie
+    const r = q.getBoundingClientRect();
+    if (e.button === 0 && (e.clientX < r.left || e.clientX > r.right)) {
+      const near = [...$('omni').querySelectorAll('.ob')].map((b) => [b, b.getBoundingClientRect()]).filter(([, br]) => br.width)
+        .map(([b, br]) => [b, Math.max(0, br.left - e.clientX, e.clientX - br.right)]).sort((a, b) => a[1] - b[1])[0];
+      if (near && near[1] <= 8) { near[0].click(); return; }
+    }
+    q.focus();
+  }
   // bouclier, QR, lecteur, favori… : pas de prise de focus, sinon la barre se met en mode saisie, cache ces icônes et le clic se perd
   else if (e.target.closest('.ob')) e.preventDefault();
 });

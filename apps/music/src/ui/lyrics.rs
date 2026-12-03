@@ -262,6 +262,8 @@ impl App {
             self.lyric_y += (target - self.lyric_y) * k;
         }
         self.lyr_at = Instant::now();
+        // (with the glass: the line sung glows through it)
+        let glow = if big { self.cover_colors()[0].mix(white, 0.5) } else { p.accent };
         c.clip(body);
         for (i, (_, line)) in l.lines.iter().enumerate() {
             let Some(top) = lay.ys.get(i).copied() else { break };
@@ -279,6 +281,13 @@ impl App {
                 _ => dim,
             };
             let text = if line.is_empty() { "♪" } else { line.as_str() };
+            if l.synced && current == Some(i) && self.set.glass {
+                self.line_glow(c, i, rect(x, ly, w, lh - gap), glow);
+                // and the words themselves shine a little around their edges
+                for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] {
+                    draw::text_wrap(c, text, rect(x + dx, ly + dy, w, lh), size, 800, glow.fade(0.22), Align::Left, true);
+                }
+            }
             draw::text_wrap(c, text, rect(x, ly, w, lh), size, 800, col, Align::Left, true);
             if l.synced {
                 self.hits.add(rect(x, ly, w, lh - gap * 0.5).intersect(&body), Hit::LyricLine(i));

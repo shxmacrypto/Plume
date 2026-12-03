@@ -63,11 +63,23 @@ pub struct Canvas {
     /// Images propres à cette surface (icônes de fichiers…), rangées par clé de l'appelant.
     bitmaps: HashMap<u64, Option<ID2D1Bitmap>>,
     widths: HashMap<(Font, u64), f32>,
+    /// The liquid glass of this surface, made the first time an app asks for a pane (see `glass`).
+    pub(crate) glass: Option<Box<super::glass::State>>,
 }
 
 impl Canvas {
     pub fn new(gfx: Rc<Gfx>, hwnd: HWND, dpi: u32) -> Canvas {
-        Canvas { gfx, hwnd, rt: None, brush: None, dpi: dpi as f32, wbuf: Vec::with_capacity(260), bitmaps: HashMap::new(), widths: HashMap::new() }
+        Canvas {
+            gfx,
+            hwnd,
+            rt: None,
+            brush: None,
+            dpi: dpi as f32,
+            wbuf: Vec::with_capacity(260),
+            bitmaps: HashMap::new(),
+            widths: HashMap::new(),
+            glass: None,
+        }
     }
 
     fn pixel_size(&self) -> D2D_SIZE_U {
@@ -78,7 +90,7 @@ impl Canvas {
         D2D_SIZE_U { width: (rc.right - rc.left).max(1) as u32, height: (rc.bottom - rc.top).max(1) as u32 }
     }
 
-    fn rt(&mut self) -> &ID2D1HwndRenderTarget {
+    pub(crate) fn rt(&mut self) -> &ID2D1HwndRenderTarget {
         if self.rt.is_none() {
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 // fenêtre opaque : le texte peut utiliser ClearType
@@ -129,6 +141,9 @@ impl Canvas {
     }
 
     pub fn begin(&mut self) {
+        if let Some(g) = &mut self.glass {
+            g.new_frame();
+        }
         unsafe { self.rt().BeginDraw() };
     }
 
@@ -139,6 +154,7 @@ impl Canvas {
             self.rt = None;
             self.brush = None;
             self.bitmaps.clear();
+            self.glass = None;
         }
     }
 

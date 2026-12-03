@@ -6,7 +6,7 @@ use windows::{
     Win32::Graphics::DirectWrite::{
         DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES, DWRITE_FONT_FEATURE_TAG_KERNING, DWRITE_FONT_FEATURE_TAG_REQUIRED_LIGATURES,
         DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_METRICS,
-        DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteFactory, IDWriteTextFormat, IDWriteTypography,
+        DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat, IDWriteTypography,
     },
     core::HSTRING,
 };
@@ -64,14 +64,15 @@ impl Measure {
         }
     }
 
-    pub fn new(dw: &IDWriteFactory, family: &str, size: f32) -> Measure {
+    /// `fonts` : où trouver `family` (les polices livrées avec l'app, voir `Gfx::fonts_for`), `None` pour celles de Windows.
+    pub fn new(dw: &IDWriteFactory, fonts: Option<&IDWriteFontCollection>, family: &str, size: f32) -> Measure {
         let mut m = Measure::fixed(size * 0.6);
         m.family = family.to_string();
         m.size = size;
         unsafe {
             let Ok(f) = dw.CreateTextFormat(
                 &HSTRING::from(family),
-                None,
+                fonts,
                 DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,

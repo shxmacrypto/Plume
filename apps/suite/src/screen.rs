@@ -8,7 +8,7 @@ use crate::{
     news::{self, News, Part},
     startup,
     state::{State, local_now},
-    ui::{Hub, Id, SUITE_LOGO, Upd},
+    ui::{Hub, Id, SITE, SUITE_LOGO, Upd},
 };
 use plume_ui::{Align, Button, Canvas, Color, Cx, Event, Font, PaintCx, Rect, icons, m, rect};
 use std::time::{Duration, Instant};
@@ -27,6 +27,9 @@ const HEAD_H: f32 = 64.0;
 const DOTS_H: f32 = 28.0;
 const APPS_H: f32 = 44.0;
 const PAD: f32 = 28.0;
+/// Ce qui a été manqué : la part visible sous les images (son titre), et la largeur de ses cartes.
+const PEEK: f32 = 48.0;
+const MISSED_W: f32 = 760.0;
 
 /// L'écran ouvert.
 pub struct Screen {
@@ -44,6 +47,13 @@ pub struct Screen {
     wheel_at: Instant,
     pub notes_scroll: f32,
     notes_room: f32,
+    /// La page qui défile quand il y a ce qui a été manqué sous les images : où elle en est, jusqu'où elle va, où
+    /// commence la section.
+    pub page: f32,
+    pub page_room: f32,
+    missed_at: f32,
+    /// Hauteurs des phrases manquées, pour une largeur, une langue et des nouveautés données.
+    missed_h: Option<(f32, usize, u64, Vec<f32>)>,
 }
 
 /// L'avance automatique s'arrête quand Windows ne montre pas d'animations.
@@ -107,9 +117,11 @@ impl Hub {
         }
         self.news = Some(News::new(version));
         self.news_gen += 1;
+        // avant que l'écran ne note cette version comme vue
+        let since = news::since(&State::load().seen, plume_update::VERSION, version);
         let (number, dark, version, sender) = (self.news_gen, self.theme.dark, version.to_string(), self.win.sender());
         std::thread::spawn(move || {
-            news::load(&version, dark, &mut |part| {
+            news::load(&version, since.as_deref(), dark, &mut |part| {
                 sender.send(move |h, cx| {
                     if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
                         hub.news_part(number, part, cx);
@@ -124,7 +136,7 @@ impl Hub {
             return;
         }
         let Some(news) = &mut self.news else { return };
-        let ready = !matches!(part, Part::Picture(..));
+        let ready = !matches!(part, Part::Picture(..) | Part::Missed(..));
         news.add(part);
         let (version, content) = (news.version.clone(), news.has_content());
         if ready && self.news_wanted.as_ref() == Some(&version) {
@@ -195,6 +207,10 @@ impl Hub {
             wheel_at: now,
             notes_scroll: 0.0,
             notes_room: 0.0,
+            page: 0.0,
+            page_room: 0.0,
+            missed_at: 0.0,
+            missed_h: None,
         });
         self.hover = None;
         self.win.timer(NEWS_TIMER, Some(250));
@@ -268,15 +284,31 @@ impl Hub {
             Id::Dot(k) => self.go(k, cx),
             Id::FullNotes => {
                 if let Some(page) = self.screen.as_ref().and_then(|s| plume_update::whatsnew::release_page(&s.version)) {
-                    // les essais notent l'adresse sans ouvrir le navigateur
-                    if !plume_update::whatsnew::test_feed() {
-                        self.win.open(&page);
-                    }
-                    self.settings_link = Some(page);
+                    self.open_link(page);
                 }
+            }
+            Id::MissedMore => self.open_link(format!("{SITE}notes.html")),
+            Id::Missed => {
+                if let Some(s) = &mut self.screen {
+                    s.page = s.missed_at.min(s.page_room);
+                }
+                self.hover = None;
             }
             _ => {}
         }
+    }
+
+    fn open_link(&mut self, page: String) {
+        // les essais notent l'adresse sans ouvrir le navigateur
+        if !plume_update::whatsnew::test_feed() {
+            self.win.open(&page);
+        }
+        self.settings_link = Some(page);
+    }
+
+    /// L'écran défile : des nouveautés en images, et ce qui a été manqué dessous.
+    fn paged(&self) -> bool {
+        self.news.as_ref().is_some_and(|n| n.manifest.is_some() && n.missed.is_some())
     }
 
     // ───────────────────────── avancer ─────────────────────────
@@ -393,9 +425,14 @@ impl Hub {
                 return false;
             }
             Event::Wheel { dx, dy, .. } => {
+                let paged = self.paged();
                 let Some(s) = &mut self.screen else { return true };
                 if n == 0 {
                     s.notes_scroll = (s.notes_scroll - dy * 72.0).clamp(0.0, s.notes_room);
+                } else if paged && dy != 0.0 {
+                    // une page qui défile : la molette la fait défiler, le pavé tactile de côté tourne les images
+                    s.page = (s.page - dy * 72.0).clamp(0.0, s.page_room);
+                    self.hover = None;
                 } else if s.wheel_at.elapsed() > Duration::from_millis(350) {
                     // un cran de molette (ou un balayage du pavé tactile) : une image
                     s.wheel += dx - dy;
@@ -408,21 +445,29 @@ impl Hub {
                 cx.repaint();
             }
             Event::Key { vk, .. } => {
-                if n == 0
+                let paged = self.paged();
+                let page = if paged { (self.view.h - 60.0).max(60.0) } else { 300.0 };
+                if (n == 0 || paged)
                     && let Some(s) = &mut self.screen
                 {
                     let d = match vk {
                         0x26 => -40.0,
                         0x28 => 40.0,
-                        0x21 => -300.0,
-                        0x22 => 300.0,
+                        0x21 => -page,
+                        0x22 => page,
                         0x24 => -f32::MAX,
                         0x23 => f32::MAX,
                         _ => 0.0,
                     };
-                    s.notes_scroll = (s.notes_scroll + d).clamp(0.0, s.notes_room);
+                    if paged {
+                        s.page = (s.page + d).clamp(0.0, s.page_room);
+                    } else {
+                        s.notes_scroll = (s.notes_scroll + d).clamp(0.0, s.notes_room);
+                    }
                 }
                 match vk {
+                    // la page a défilé ; les flèches de côté tournent toujours les images
+                    0x21..=0x24 | 0x26 | 0x28 if paged => {}
                     0x25 | 0x21 | 0x26 => self.turn(-1, cx),
                     0x27 | 0x22 | 0x28 | 0x20 => self.turn(1, cx),
                     0x24 => self.go(0, cx),
@@ -445,6 +490,14 @@ impl Hub {
     }
 
     // ───────────────────────── dessin ─────────────────────────
+
+    /// Une cible de l'écran, pour la part qui s'en voit (la page défile sous l'en-tête et le bas).
+    fn hit(&mut self, r: Rect, id: Id) {
+        let r = r.intersect(&self.view);
+        if !r.is_empty() {
+            self.hits.add(r, id);
+        }
+    }
 
     /// Un interrupteur et son texte. Rend la largeur prise.
     pub fn switch(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, font: Font) -> f32 {
@@ -530,7 +583,7 @@ impl Hub {
             }
         });
         c.stroke_round(frame, 16.0, t.ring, 1.0);
-        self.hits.add(frame, Id::Slide);
+        self.hit(frame, Id::Slide);
         if n > 1 {
             for (id, left) in [(Id::Prev, true), (Id::Next, false)] {
                 let x = match (left, gutter > 0.0) {
@@ -545,7 +598,7 @@ impl Hub {
                 let bg = if gutter > 0.0 { if hot { t.fill2 } else { t.fill } } else { t.solid.fade(if hot { 1.0 } else { 0.88 }) };
                 c.fill_round(r, 20.0, bg);
                 c.icon(if left { &icons::BACK } else { &icons::FORWARD }, r.centered(16.0, 16.0), t.t1);
-                self.hits.add(r, id);
+                self.hit(r, id);
             }
         }
         // le titre et la phrase, sous le bord gauche de l'image
@@ -573,7 +626,7 @@ impl Hub {
                     _ => t.t4,
                 };
                 c.fill_round(rect(x, dy - 4.0, w, 8.0), 4.0, ink);
-                self.hits.add(rect(x - 4.0, dy - 12.0, w + 8.0, 24.0), Id::Dot(k));
+                self.hit(rect(x - 4.0, dy - 12.0, w + 8.0, 24.0), Id::Dot(k));
                 x += w + 8.0;
             }
         }
@@ -638,6 +691,119 @@ impl Hub {
                 x += 10.0;
             }
         }
+    }
+
+    /// Les nouveautés, puis ce qui a été manqué : une page qui défile entre l'en-tête et le bas de l'écran.
+    fn paint_page(&mut self, c: &mut Canvas, cx: &mut PaintCx, view: Rect, x: f32, w: f32) {
+        let t = self.theme.clone();
+        self.view = view;
+        let scroll = self.screen.as_ref().map_or(0.0, |s| s.page);
+        let top = view.y - scroll;
+        c.clip(view);
+        // les images comme sans la section, un peu moins hautes : le titre de la section se voit dessous
+        let area = rect(x, top, w, (view.h - APPS_H - PEEK).max(160.0));
+        self.paint_items(c, cx, area);
+        self.paint_apps(c, rect(x, area.bottom(), w, APPS_H));
+        let end = self.paint_missed(c, x, area.bottom() + APPS_H, w);
+        c.unclip();
+        let room = (end - top - view.h).max(0.0);
+        if let Some(s) = &mut self.screen {
+            s.missed_at = area.bottom() + APPS_H - top;
+            s.page_room = room;
+            // la fenêtre a grandi : la page revient (à l'image suivante)
+            if s.page > room {
+                s.page = room;
+                cx.animate = true;
+            }
+        }
+        if room > 1.0 {
+            let track = view.inset_xy(0.0, 6.0);
+            let h = (track.h * view.h / (view.h + room)).max(36.0);
+            let at = track.y + (track.h - h) * scroll.min(room) / room;
+            c.fill_round(rect(cx.w - 9.0, at, 5.0, h), 2.5, t.t3.fade(0.45));
+        }
+    }
+
+    /// « Ce que vous avez manqué » : une carte par version sautée, ses nouveautés en titres et en phrases, sans images.
+    /// Rend le bas de la section.
+    fn paint_missed(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+        let t = self.theme.clone();
+        let s = self.s;
+        let lang = s.fr as usize;
+        let Some(missed) = self.news.as_ref().and_then(|n| n.missed.clone()) else { return y };
+        let cw = w.min(MISSED_W);
+        let x = (x + (w - cw) / 2.0).round();
+        let view = self.view;
+        // le titre, sur une ligne (il se voit en entier sous les images) : un clic l'amène en haut
+        let mut y = y + 10.0;
+        let hot = self.hover == Some(Id::Missed);
+        c.fill_round(rect(x, y + 2.0, 28.0, 28.0), 14.0, if hot { t.fill2 } else { t.fill });
+        c.icon(&icons::CHEVRON_DOWN, rect(x + 6.0, y + 8.0, 16.0, 16.0), t.t1);
+        let hw = c.text_width(s.news_missed, Font::Large).min(cw - 40.0);
+        c.text(s.news_missed, rect(x + 40.0, y, hw + 4.0, 32.0), Font::Large, t.t1, Align::Left);
+        let sub = rect(x + 40.0 + hw + 14.0, y + 1.0, cw - 40.0 - hw - 14.0, 32.0);
+        c.text(&fill(s.news_missed_sub, &[("v", &missed.since)]), sub, Font::Small, t.t3, Align::Left);
+        self.hit(rect(x, y, cw, 32.0), Id::Missed);
+        y += 32.0 + 16.0;
+        // les hauteurs des phrases ne changent qu'avec la largeur et la langue
+        let tw = cw - 40.0 - 40.0;
+        let key = (tw, lang, self.news_gen);
+        let cached = self.screen.as_ref().and_then(|s| s.missed_h.as_ref()).filter(|h| (h.0, h.1, h.2) == key).map(|h| h.3.clone());
+        let heights = cached.unwrap_or_else(|| {
+            let all = missed.versions.iter().flat_map(|(_, m)| &m.items);
+            let hs: Vec<f32> = all.map(|i| if i.text[lang].is_empty() { 0.0 } else { c.text_height(&i.text[lang], tw, Font::Body) }).collect();
+            if let Some(s) = &mut self.screen {
+                s.missed_h = Some((key.0, key.1, key.2, hs.clone()));
+            }
+            hs
+        });
+        let mut k = 0;
+        for (version, m) in &missed.versions {
+            let hs = heights.get(k..k + m.items.len()).unwrap_or(&[]);
+            k += m.items.len();
+            let card_h = 16.0 + 26.0 + hs.iter().map(|h| 12.0 + (22.0 + h).max(30.0)).sum::<f32>() + 18.0;
+            let card = rect(x, y, cw, card_h);
+            y += card_h + 12.0;
+            // seules les cartes visibles sont dessinées
+            if card.bottom() < view.y || card.y > view.bottom() {
+                continue;
+            }
+            c.fill_round(card, 18.0, t.card);
+            c.stroke_round(card, 18.0, t.sep, 1.0);
+            let mut iy = card.y + 16.0;
+            let name = format!("Plume Suite {version}");
+            let nw = c.text_width(&name, Font::Title);
+            c.text(&name, rect(x + 20.0, iy, cw - 40.0, 24.0), Font::Title, t.t1, Align::Left);
+            // les applications concernées, à droite, autant qu'il en tient
+            let fit = ((cw - 40.0 - nw - 16.0) / 26.0).max(0.0) as usize;
+            let mut lx = card.right() - 20.0 - 20.0;
+            for a in m.apps.iter().take(fit) {
+                self.logo(c, *a as usize, rect(lx, iy + 2.0, 20.0, 20.0));
+                lx -= 26.0;
+            }
+            iy += 26.0;
+            for (item, h) in m.items.iter().zip(hs) {
+                iy += 12.0;
+                self.logo(c, item.app.map_or(SUITE_LOGO, |a| a as usize), rect(x + 20.0, iy + 1.0, 28.0, 28.0));
+                c.text(&item.title[lang], rect(x + 60.0, iy, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
+                c.text_block(&item.text[lang], rect(x + 60.0, iy + 22.0, tw, h + 2.0), Font::Body, t.t2);
+                iy += (22.0 + h).max(30.0);
+            }
+        }
+        // les plus anciennes : les notes de version
+        if missed.more > 0 {
+            let label = if missed.more == 1 { s.news_missed_one.to_string() } else { fill(s.news_missed_more, &[("n", &missed.more.to_string())]) };
+            let lw = c.text_width(&label, Font::Body);
+            let kw = c.text_width(s.news_missed_all, Font::Body) + 4.0;
+            c.text(&label, rect(x + 4.0, y + 2.0, lw + 4.0, 24.0), Font::Body, t.t3, Align::Left);
+            // à la suite, ou dessous si la place manque
+            let (kx, ky) = if lw + 12.0 + kw <= cw - 8.0 { (x + 4.0 + lw + 8.0, y + 2.0) } else { (x + 4.0, y + 28.0) };
+            let r = rect(kx, ky, kw, 24.0);
+            c.text(s.news_missed_all, r, Font::Body, if self.hover == Some(Id::MissedMore) { t.t1 } else { t.accent }, Align::Left);
+            self.hit(r, Id::MissedMore);
+            y = r.bottom() + 6.0;
+        }
+        y + 10.0
     }
 
     fn right_side(&self) -> Right {
@@ -737,6 +903,9 @@ impl Hub {
         };
         c.text(&sub, rect(x + 62.0, y + 28.0, tw, 20.0), Font::Body, ink, Align::Left);
         let top = y + HEAD_H;
+        if self.paged() {
+            return self.paint_page(c, cx, rect(0.0, top, cx.w, (cx.h - bottom - top).max(60.0)), x, w);
+        }
         let list = self.news.as_ref().is_some_and(|n| n.manifest.is_some());
         let apps_h = if list { APPS_H } else { 0.0 };
         let area = rect(x, top, w, (cx.h - bottom - apps_h - top).max(60.0));

@@ -191,13 +191,15 @@ impl App {
             self.lib.played(&k);
         }
         self.prepare_next();
+        self.cache_started();
+        self.clip_update();
         self.queue_dirty = true;
         self.update_smtc();
         cx.repaint();
     }
 
     /// The song after this one, by the queue and repeat (None: the end).
-    fn next_index(&self) -> Option<usize> {
+    pub(super) fn next_index(&self) -> Option<usize> {
         if self.set.repeat == 2 {
             return Some(self.qpos);
         }
@@ -284,9 +286,9 @@ impl App {
             sender.send(move |h, _cx| {
                 let Some(app) = with_app(h) else { return };
                 app.resolving.remove("radio");
-                let explicit = app.set.explicit;
                 let mut added = 0;
-                for t in r.into_iter().skip(1).filter(|t| explicit || !t.explicit) {
+                let r = app.versions_in(r.into_iter().skip(1).collect());
+                for t in r {
                     if app.queue.contains(&t.key) || added >= 15 {
                         continue;
                     }

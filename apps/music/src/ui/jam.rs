@@ -666,7 +666,7 @@ impl App {
         }
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let found = if named { if offline() { None } else { yt::find_match(&t).filter(|g| bridge::safe(&t, g)) } } else { Some(t) };
+            let found = if named { if offline() { None } else { yt::find_match(&t, None).filter(|g| bridge::safe(&t, g)) } } else { Some(t) };
             let got = found.as_ref().filter(|t| t.playable()).map(|t| if yt::have_ytdlp() || t.local() { yt::fetch(t) } else { Err("yt-dlp missing".into()) });
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };

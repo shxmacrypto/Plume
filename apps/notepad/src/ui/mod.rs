@@ -215,7 +215,7 @@ impl App {
     pub fn new(win: Window, sh: Rc<RefCell<Shared>>) -> App {
         let measure = {
             let s = sh.borrow();
-            Rc::new(Measure::new(&s.gfx.dw, &Self::family(&s), 14.0 * s.set.zoom))
+            Rc::new(Measure::new(&s.gfx.dw, s.gfx.fonts_for(&Self::family(&s)), &Self::family(&s), 14.0 * s.set.zoom))
         };
         let mut app = App {
             win,
@@ -594,7 +594,7 @@ impl App {
     pub fn rebuild_font(&mut self) {
         let m = {
             let s = self.sh.borrow();
-            Rc::new(Measure::new(&s.gfx.dw, &Self::family(&s), 14.0 * s.set.zoom))
+            Rc::new(Measure::new(&s.gfx.dw, s.gfx.fonts_for(&Self::family(&s)), &Self::family(&s), 14.0 * s.set.zoom))
         };
         self.measure = m.clone();
         for t in &mut self.tabs {

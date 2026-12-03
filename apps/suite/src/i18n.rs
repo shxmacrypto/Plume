@@ -62,6 +62,11 @@ pub struct Strings {
     pub news_update: &'static str,
     pub news_done: &'static str,
     pub news_close: &'static str,
+    pub news_missed: &'static str,
+    pub news_missed_sub: &'static str,
+    pub news_missed_one: &'static str,
+    pub news_missed_more: &'static str,
+    pub news_missed_all: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -145,6 +150,11 @@ const EN: Strings = Strings {
     news_update: "Update now",
     news_done: "Updated",
     news_close: "Got it",
+    news_missed: "What you missed",
+    news_missed_sub: "Since version {v}, newest first",
+    news_missed_one: "And one older update.",
+    news_missed_more: "And {n} older updates.",
+    news_missed_all: "All release notes",
 };
 
 const FR: Strings = Strings {
@@ -228,6 +238,11 @@ const FR: Strings = Strings {
     news_update: "Mettre à jour",
     news_done: "Mise à jour faite",
     news_close: "C'est vu",
+    news_missed: "Ce que vous avez manqué",
+    news_missed_sub: "Depuis la version {v}, la plus récente d'abord",
+    news_missed_one: "Et une mise à jour plus ancienne.",
+    news_missed_more: "Et {n} mises à jour plus anciennes.",
+    news_missed_all: "Toutes les notes de version",
 };
 
 /// Langue choisie dans Plume (le navigateur, ou Plume Suite), sinon celle de Windows.
@@ -252,7 +267,7 @@ pub fn strings(fr: bool) -> &'static Strings {
     if fr { &FR } else { &EN }
 }
 
-/// Remplace {v}, {p}, {e} et {app}.
+/// Remplace {v}, {p}, {e}, {n} et {app}.
 pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String {
     let mut out = s.to_string();
     for (k, v) in pairs {

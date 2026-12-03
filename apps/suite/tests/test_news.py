@@ -60,6 +60,8 @@ def bomb(w, h):
 
 class Feed(http.server.BaseHTTPRequestHandler):
     tag, files, notes, log, installer, bad_sha, slow = "v" + NEWV, {}, None, [], b"", False, 0
+    # the folders of docs/whatsnew (None: the API answers 404), and the files of other versions than the shown one
+    listing, others = None, {}
 
     def log_message(self, *a):
         pass
@@ -99,9 +101,16 @@ class Feed(http.server.BaseHTTPRequestHandler):
             if C.notes is None:
                 return self.reply(b"{}", 404)
             return self.reply(json.dumps({"tag_name": C.tag, "body": C.notes}).encode())
+        if self.path.startswith("/contents/docs/whatsnew?ref=v"):
+            if C.listing is None:
+                return self.reply(b'{"message":"Not Found"}', 404)
+            return self.reply(json.dumps([{"name": n, "type": "file" if n.endswith(".md") else "dir"} for n in C.listing]).encode())
         if self.path.startswith("/raw/shxmacrypto/Plume/v"):
-            name = self.path.rsplit("/", 1)[1]
-            f = C.files.get(name)
+            folder, name = self.path.rsplit("/", 2)[1:]
+            if folder in C.others:
+                f = C.others[folder].get(name)
+            else:
+                f = None if C.others and folder != C.tag[1:] else C.files.get(name)
             if f is None:
                 return self.reply(b"404: Not Found", 404)
             if f == "hang":
@@ -131,8 +140,16 @@ def manifest(items, version=NEWV, **more):
     return json.dumps(dict({"schema": 1, "version": version, "items": items}, **more)).encode()
 
 
-def feed(files=None, notes=None, tag="v" + NEWV, bad_sha=False, slow=0):
+def feed(files=None, notes=None, tag="v" + NEWV, bad_sha=False, slow=0, listing=None, others=None):
     Feed.files, Feed.notes, Feed.tag, Feed.bad_sha, Feed.slow, Feed.log = files or {}, notes, tag, bad_sha, slow, []
+    Feed.listing, Feed.others = listing, others or {}
+
+
+def published(folder, version):
+    """The manifest published in docs/whatsnew/<folder>, as that version's (texts only)."""
+    doc = json.load(open(os.path.join(ROOT, "docs", "whatsnew", folder, "whatsnew.json"), encoding="utf-8"))
+    doc["version"] = version
+    return {"whatsnew.json": json.dumps(doc).encode()}
 
 
 # ── the throwaway profile
@@ -541,7 +558,9 @@ try:
               and "\u202e" not in n["items"][0]["text"][0], n["items"][0])
         check("texts are cut", len(n["items"][1]["title"][0]) == 80 and len(n["items"][1]["text"][0]) <= 240)
         check("unknown apps are ignored", n["items"][1]["app"] is None and n["apps"] == ["music"], n["apps"])
-        asked = [p for p in Feed.log if not p.startswith(("/releases/latest", "/raw/shxmacrypto/Plume/v9.9.9/docs/whatsnew/9.9.9/"))]
+        # (and the list of versions with news, at this tag, for what was missed since the installed one)
+        asked = [p for p in Feed.log if not p.startswith(("/releases/latest", "/raw/shxmacrypto/Plume/v9.9.9/docs/whatsnew/9.9.9/"))
+                 and p != "/contents/docs/whatsnew?ref=v9.9.9"]
         check("nothing was asked from anywhere else", asked == [], asked)
         kept = sorted(os.listdir(os.path.join(DATA, "whatsnew", NEWV)))
         check("only the manifest and the good picture are on the disk", kept == ["p-good.png", "whatsnew.json"], kept)
@@ -754,6 +773,121 @@ try:
         ui = Ui("--startup")
         s = ui.wait(lambda s: s["screen"], "the start-up window")
         check("a newer version goes before the installed one's news", s["screen"]["version"] == NEWV and s["screen"]["new"], s["screen"])
+        ui.close()
+
+    if section("missed"):
+        # ── versions skipped since the last one seen: their news under the pictures, newest first
+        missed_feed = dict(listing=["9.9.8", "9.9.7", "9.9.6", "9.9.5", "9.9.9", "9.9.10", "0.0.1", "README.md"],
+                           others={"9.9.8": published("1.3.2", "9.9.8"), "9.9.7": published("1.3.1", "9.9.7"), "9.9.5": published("1.3.0", "9.9.5")})
+        fresh()
+        feed(sample(), **missed_feed)
+        ui = Ui(env={"PLUME_SUITE_NEWS_MS": "100000"})
+        s = ui.wait(lambda s: s["news"] and s["news"]["done"], "the news")
+        m = s["news"]["missed"]
+        check("what was missed: the versions in between that have news, newest first", m and [v["version"] for v in m["versions"]] == ["9.9.8", "9.9.7", "9.9.5"]
+              and m["since"] == VERSION and m["more"] == 0, m)
+        check("with their titles", m and m["versions"][1]["titles"] == [["Albums stay in place", "Les albums restent en place"]], m)
+        check("the pictures are still there", s["news"]["pictures"] == [[1600, 900]] * 6, s["news"]["pictures"])
+        asked = [p for p in Feed.log if p.startswith(("/raw/", "/contents/"))]
+        check("one list, the missed manifests, never their pictures", len([p for p in asked if p.startswith("/contents/")]) == 1
+              and not any(("/9.9.8/" in p or "/9.9.7/" in p or "/9.9.5/" in p) and not p.endswith("whatsnew.json") for p in asked), asked)
+        check("the screen opened as usual", s["screen"] and s["screen"]["new"] and s["screen"]["page"] == 0 and s["screen"]["page_room"] > 0, s["screen"])
+        check("the heading of the section shows under the pictures", "Missed" in ui.hits(), ui.hits())
+        ui.shot("missed-top-dark-en.png")
+        s = ui.cmd("wheel", dy=-2)
+        check("the wheel scrolls the page, not the pictures", s["screen"]["page"] > 0 and s["screen"]["index"] == 0, s["screen"])
+        time.sleep(0.4)
+        check("the touchpad sideways still turns them", ui.cmd("wheel", dx=1)["screen"]["index"] == 1)
+        check("the right arrow too", ui.cmd("key", vk=0x27)["screen"]["index"] == 2)
+        check("Home goes back to the top", ui.cmd("key", vk=0x24)["screen"]["page"] == 0)
+        ui.click("Missed")
+        s = ui.state()
+        check("a click on the heading brings the section up", s["screen"]["page"] > 0, s["screen"])
+        ui.shot("missed-section-dark-en.png")
+        s = ui.cmd("key", vk=0x23)
+        check("End goes to the bottom", s["screen"]["page"] == s["screen"]["page_room"], s["screen"])
+        ui.shot("missed-end-dark-en.png")
+        check("buttons under the scrolled page are not clickable through it", "Update" in ui.hits() and "Slide" not in ui.hits(), ui.hits())
+        ui.close()
+        fresh()
+        feed(sample(), **missed_feed)
+        ui = Ui(env={"PLUME_SUITE_LANG": "fr", "PLUME_SUITE_THEME": "light", "PLUME_SUITE_NEWS_MS": "100000"})
+        ui.wait(lambda s: s["news"] and s["news"]["done"] and s["news"]["missed"], "the news")
+        ui.shot("missed-top-light-fr.png")
+        ui.click("Missed")
+        ui.shot("missed-section-light-fr.png")
+        ui.cmd("resize", w=576, h=569)
+        time.sleep(0.3)
+        ui.cmd("key", vk=0x24)
+        ui.click("Missed")
+        ui.shot("missed-narrow-light-fr.png")
+        ui.close()
+        # a failed manifest is left out, the others stay; past eight, a line leads to the release notes
+        many = ["9.9.%d" % k for k in range(11)] + ["9.8.%d" % k for k in range(3)]
+        others = {v: published("1.3.1", v) for v in many}
+        others["9.9.7"] = {"whatsnew.json": b"<html>"}
+        fresh()
+        feed(sample(), listing=many, others=others)
+        ui = Ui()
+        s = ui.wait(lambda s: s["news"] and s["news"]["done"], "the news")
+        m = s["news"]["missed"]
+        check("at most eight, the newest; a broken one is left out", m and [v["version"] for v in m["versions"]] == ["9.9.8", "9.9.6", "9.9.5", "9.9.4", "9.9.3", "9.9.2", "9.9.1"]
+              and m["more"] == 4, m)
+        ui.cmd("key", vk=0x23)
+        ui.click("MissedMore")
+        check("and N more: the release notes", ui.state()["settings_link"] == "https://plumeweb.netlify.app/notes.html", ui.state()["settings_link"])
+        ui.shot("missed-more-dark-en.png")
+        ui.close()
+        # no list (offline, API refused): no section, the screen as before
+        fresh()
+        feed(sample())
+        ui = Ui()
+        s = ui.wait(lambda s: s["news"] and s["news"]["done"], "the news")
+        check("no list: no section", s["news"]["missed"] is None and s["screen"]["page_room"] == 0 and "Missed" not in ui.hits(), s)
+        check("and the wheel turns the pictures again", ui.cmd("wheel", dy=-1)["screen"]["index"] == 1)
+        ui.close()
+        # one version further: nothing to ask, nothing shown
+        major, minor, patch = (VERSION.split(".") + ["0", "0"])[:3]
+        nxt = "%s.%s.%d" % (major, minor, int(patch) + 1)
+        fresh()
+        feed(sample(nxt), tag="v" + nxt, listing=[nxt, VERSION])
+        ui = Ui()
+        s = ui.wait(lambda s: s["news"] and s["news"]["done"], "the news")
+        check("updating by one version: no section, and no list asked for", s["news"]["missed"] is None and not any("/contents/" in p for p in Feed.log), Feed.log)
+        ui.close()
+        # after an update from an old version: what was missed since it; then never again, even from What's new
+        fresh(seen="1.0.0")
+        feed(sample(VERSION), tag="v" + VERSION, listing=["1.0.0", "1.0.5", VERSION], others={"1.0.5": published("1.3.1", "1.0.5")})
+        ui = Ui()
+        s = ui.wait(lambda s: s["screen"] and s["news"]["done"], "the screen")
+        m = s["news"]["missed"]
+        check("after an update: what was missed since the version before", not s["screen"]["new"] and m and m["since"] == "1.0.0"
+              and [v["version"] for v in m["versions"]] == ["1.0.5"], s)
+        check("it is remembered as seen", saved()["seen"] == VERSION, saved())
+        ui.shot("missed-after-dark-en.png")
+        ui.close()
+        feed(sample(VERSION), tag="v" + VERSION, listing=["1.0.0", "1.0.5", VERSION], others={"1.0.5": published("1.3.1", "1.0.5")})
+        ui = Ui()
+        ui.wait(lambda s: s["update"]["kind"] == "up-to-date", "up to date")
+        ui.click("WhatsNew")
+        s = ui.wait(lambda s: s["screen"] and s["news"]["done"], "What's new")
+        check("What's new later: no section, no list asked for", s["news"]["missed"] is None and not any("/contents/" in p for p in Feed.log), Feed.log)
+        ui.close()
+        # a first installation has nothing missed (and an unknown version before: nothing either)
+        state_file()
+        feed(sample(VERSION), tag="v" + VERSION, listing=["1.0.5", VERSION], others={"1.0.5": published("1.3.1", "1.0.5")})
+        ui = Ui()
+        ui.wait(lambda s: s["update"]["kind"] == "up-to-date", "up to date")
+        ui.click("WhatsNew")
+        s = ui.wait(lambda s: s["screen"] and s["news"]["done"], "What's new")
+        check("a first installation: no section", s["news"]["missed"] is None and not any("/contents/" in p for p in Feed.log), Feed.log)
+        ui.close()
+        # at sign-in, everything is loaded before the window shows
+        fresh(seen="1.0.0")
+        feed(sample(VERSION), tag="v" + VERSION, listing=["1.0.5", VERSION], others={"1.0.5": published("1.3.1", "1.0.5")})
+        ui = Ui("--startup")
+        s = ui.wait(lambda s: s["screen"], "the start-up window")
+        check("--startup: the section is there from the start", s["news"]["missed"] and s["news"]["missed"]["since"] == "1.0.0", s["news"])
         ui.close()
 
     if section("entry"):

@@ -7,6 +7,7 @@ pub mod edit;
 pub mod folder;
 pub mod geom;
 pub mod gfx;
+pub mod glass;
 pub mod icons;
 pub mod theme;
 pub mod window;
@@ -15,6 +16,7 @@ pub use canvas::{Align, Canvas};
 pub use edit::EditStyle;
 pub use geom::{Color, Pt, Rect, pt, rect};
 pub use gfx::{Font, Gfx};
+pub use glass::{Frost, Look};
 pub use theme::{Theme, m};
 pub use window::{Area, Button, Cursor, Cx, Event, Handler, Mods, PaintCx, Sender, Window};
 

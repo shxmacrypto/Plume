@@ -23,10 +23,11 @@ body.rm *,body.rm *::before,body.rm *::after{animation:none!important;transition
 body.rmb *:not(#splash,#splash *,#onb,#onb *),body.rmb *:not(#splash,#splash *,#onb,#onb *)::before,body.rmb *:not(#splash,#splash *,#onb,#onb *)::after{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
+@font-face{font-family:"Inter";src:url("inter.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:block}
 *{margin:0;padding:0;box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;background:var(--bg2);color:var(--t1);
-  font:13px/1.35 "Segoe UI Variable Text","Segoe UI",-apple-system,system-ui,sans-serif;
+  font:13px/1.35 "Inter","Segoe UI Variable Text","Segoe UI",-apple-system,system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;user-select:none}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:none;border:0;outline:0;cursor:default}
@@ -206,7 +207,7 @@ body.big .row{height:44px}
 .hint{color:var(--t3);margin:-4px 0 34px 6px}
 .hero{display:flex;flex-direction:column;align-items:center;padding:34px 0 46px}
 .hero .logo{width:76px;height:76px;filter:drop-shadow(0 10px 26px rgba(10,132,255,.38))}
-.hero h1{font:600 32px/1.1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.025em;margin:16px 0 26px}
+.hero h1{font:600 32px/1.1 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.025em;margin:16px 0 26px}
 .hero h1 em{font-style:normal;color:var(--t3)}
 .priv .hero h1{color:var(--purple)}
 .fake{width:min(620px,100%);height:52px;display:flex;align-items:center;gap:13px;padding:0 14px 0 18px;border-radius:26px;
@@ -326,7 +327,7 @@ input[type=range]{width:180px;accent-color:var(--acc)}
 #splash .logo .fe{transform-origin:20px 44px;animation:write 1.2s ease-in-out .5s infinite alternate}
 @keyframes pop2{0%{transform:scale(.5) rotate(-14deg);opacity:0}60%{transform:scale(1.05) rotate(2deg);opacity:1}100%{transform:none}}
 @keyframes write{to{transform:rotate(-7deg) translate(1px,-1px)}}
-#splash h1{font:600 28px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.02em;margin:22px 0 18px;animation:up .6s .2s var(--ease) both}
+#splash h1{font:600 28px/1.2 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.02em;margin:22px 0 18px;animation:up .6s .2s var(--ease) both}
 #splash .ld{position:relative;width:128px;height:3px;border-radius:3px;background:rgba(118,118,128,.3);overflow:hidden;animation:up .6s .3s both}
 #splash .ld::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:linear-gradient(90deg,#64d2ff,#0a84ff,#5e5ce6);animation:slide 1s ease-in-out infinite}
 #splash.welcome .logo{width:132px;height:132px;animation:pop2 1.2s var(--ease) both}
@@ -341,7 +342,7 @@ input[type=range]{width:180px;accent-color:var(--acc)}
 #onb.on{display:grid}
 #onb .box{width:min(640px,calc(100% - 40px));padding:40px 0;text-align:center;animation:up .5s var(--ease)}
 #onb .logo{width:72px;height:72px;filter:drop-shadow(0 10px 26px rgba(10,132,255,.45))}
-#onb h1{font:600 32px/1.15 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.02em;margin:18px 0 8px}
+#onb h1{font:600 32px/1.15 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.02em;margin:18px 0 8px}
 #onb p.l{color:rgba(235,235,245,.65);font-size:15px;margin-bottom:28px}
 #onb .inp{width:min(360px,100%);height:48px;font-size:17px;text-align:center;background:rgba(118,118,128,.24);color:#fff}
 #onb .modes{display:grid;grid-template-columns:1fr 1fr;gap:14px;text-align:left;margin-bottom:26px}
@@ -406,12 +407,12 @@ body.light .tg{color:#881280}body.light .at{color:#994500}body.light .av{color:#
 .kv{display:grid;grid-template-columns:minmax(90px,40%) 1fr;gap:2px 10px;padding:6px 10px}
 .kv b{color:var(--t3);font-weight:400;overflow:hidden;text-overflow:ellipsis}
 .kv span{word-break:break-all}
-.sh{position:sticky;top:0;background:var(--bg);padding:6px 10px;font:600 11px "Segoe UI",sans-serif;color:var(--t3);text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--sep)}
+.sh{position:sticky;top:0;background:var(--bg);padding:6px 10px;font:600 11px "Inter","Segoe UI",sans-serif;color:var(--t3);text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--sep)}
 .boxm{margin:10px auto;width:min(260px,90%);text-align:center;font-size:11px}
 .boxm div{padding:10px;border:1px dashed var(--t4);border-radius:4px}
 .boxm .m{background:rgba(255,159,10,.14)}.boxm .b{background:rgba(255,214,10,.14)}.boxm .p{background:rgba(48,209,88,.14)}.boxm .c{background:rgba(10,132,255,.2);padding:6px}
 table.nt{width:100%;border-collapse:collapse;font-size:12px}
-table.nt th{position:sticky;top:0;background:var(--bg);text-align:left;font:600 11px "Segoe UI",sans-serif;color:var(--t3);padding:5px 8px;border-bottom:1px solid var(--sep)}
+table.nt th{position:sticky;top:0;background:var(--bg);text-align:left;font:600 11px "Inter","Segoe UI",sans-serif;color:var(--t3);padding:5px 8px;border-bottom:1px solid var(--sep)}
 table.nt td{padding:3px 8px;border-bottom:1px solid var(--sep);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px}
 table.nt tr:hover td{background:var(--hover)}
 table.nt tr.sel td{background:color-mix(in srgb,var(--acc) 24%,transparent)}
@@ -424,9 +425,9 @@ table.nt tr.bad td{color:var(--red)}
 .dtbar .mini:hover{background:var(--fill2)}
 .dtbar .mini.on{background:var(--acc);color:#fff}
 .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;padding:12px}
-.metric{padding:12px;border-radius:12px;background:var(--solid);box-shadow:var(--ring);font-family:"Segoe UI",sans-serif}
+.metric{padding:12px;border-radius:12px;background:var(--solid);box-shadow:var(--ring);font-family:"Inter","Segoe UI",sans-serif}
 .metric span{display:block;color:var(--t3);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-.metric b{font:600 22px/1.3 "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.metric b{font:600 22px/1.3 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 .metric svg{width:100%;height:36px;margin-top:6px;stroke:var(--acc);stroke-width:1.6}
 .ccol{display:flex;flex-direction:column;flex:1;min-width:0}
 #onb .seg button[aria-checked=true]{background:rgba(255,255,255,.22)}
@@ -440,7 +441,7 @@ table.nt tr.bad td{color:var(--red)}
 .bcard{display:flex;align-items:center;gap:14px;padding:10px 14px;border-radius:12px;cursor:pointer;text-align:left;transition:background-color .2s}
 .bcard:hover{background:rgba(255,255,255,.06)}
 .bcard:has(.rchk:checked){background:rgba(10,132,255,.16)}
-.btile{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;font:700 17px "Segoe UI",sans-serif;color:#fff;
+.btile{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;font:700 17px "Inter","Segoe UI",sans-serif;color:#fff;
   background:linear-gradient(145deg,color-mix(in srgb,var(--bc) 75%,#fff),var(--bc));box-shadow:0 4px 14px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.15)}
 .bcard .nm{flex:1;min-width:0}.bcard .nm b{display:block;font-size:15px}.bcard .nm span{font-size:12px;color:rgba(235,235,245,.55)}
 .rchk{appearance:none;margin:0;width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;cursor:pointer;
@@ -473,7 +474,7 @@ table.nt tr.bad td{color:var(--red)}
 .okbig svg{width:46px;height:46px;stroke:#fff;stroke-width:2.6;stroke-dasharray:24;stroke-dashoffset:24;animation:draw .45s .35s ease-out forwards}
 @keyframes draw{to{stroke-dashoffset:0}}
 .impnums{display:flex;gap:40px;justify-content:center;margin:10px 0 26px;animation:up .5s .3s both}
-.impnums b{display:block;font:600 34px/1.1 "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.impnums b{display:block;font:600 34px/1.1 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 .impnums span{color:rgba(235,235,245,.6);font-size:13px}
 .chk2 .rchk{width:24px;height:24px}
 .set .rchk{border-color:var(--t4)}

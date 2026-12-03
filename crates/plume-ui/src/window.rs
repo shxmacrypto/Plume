@@ -998,7 +998,7 @@ pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Ha
             edit: OnceCell::new(),
             edit_multi: OnceCell::new(),
             multi: Cell::new(false),
-            font: gfx.ui_font,
+            font: gfx.edit_font,
             hook: RefCell::new(None),
         });
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);

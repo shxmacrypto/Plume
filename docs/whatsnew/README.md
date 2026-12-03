@@ -9,6 +9,12 @@ So the folder of a version must be committed **before** its tag is pushed (`rele
 Nothing here takes part in the update itself: the installer and its SHA-256 are chosen and checked as always. Without
 this folder, Plume Suite shows the text of the release notes instead.
 
+**What you missed.** Someone who skipped versions (1.2.0 straight to 1.3.2) also sees, under the pictures, the titles
+and sentences of every version in between, newest first, at most 8 (then a line to the release notes). Plume Suite
+finds them in the list of folders here, at the tag of the version shown (one call to GitHub's API), then reads each
+`whatsnew.json` at its own tag. Their pictures are never downloaded. A version without a folder is simply left out, so
+keep the folders of older versions here.
+
 ## whatsnew.json
 
 ```json

@@ -2,20 +2,29 @@
 
 use super::{App, Hit, draw};
 use crate::{
-    audio::{Cmd, EQ_FREQS},
+    audio::Cmd,
+    cache,
+    eq::PRESETS,
     i18n::{fill, tr},
-    settings::PRESETS,
     yt,
 };
 use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, icons, rect};
 
-/// The backgrounds of "Now playing": the first four stand still or drift, the others follow the music.
-pub fn backgrounds() -> [(&'static str, &'static str); 13] {
+/// Room for streamed songs (MB; 0: no limit).
+const CACHE_SIZES: [u64; 6] = [500, 1024, 2048, 5120, 10240, 0];
+/// Songs heard once go after this many songs (0: kept).
+const DROP_AFTER: [u32; 4] = [0, 1, 3, 10];
+const KEEP_PLAYS: [u32; 4] = [2, 3, 5, 10];
+const CLIP_QUALITY: [&str; 5] = ["auto", "360", "480", "720", "1080"];
+
+/// The backgrounds of "Now playing": the first five stand still, drift or play the clip, the others follow the music.
+pub fn backgrounds() -> [(&'static str, &'static str); 14] {
     [
         ("cover", tr("Cover and its colors")),
         ("blur", tr("Cover")),
         ("gif", tr("Animated GIF")),
         ("plain", tr("Plain")),
+        ("video", tr("Music video")),
         ("bars", tr("Bars")),
         ("circle", tr("Circle")),
         ("waves", tr("Waves")),
@@ -29,14 +38,14 @@ pub fn backgrounds() -> [(&'static str, &'static str); 13] {
 }
 
 impl App {
-    fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
+    pub(super) fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
         let p = self.pal.clone();
         draw::text(c, title, rect(x, y, w, 30.0), 19.0, 700, p.t1, Align::Left);
         y + 40.0
     }
 
     /// A row: label (and a line under it) on the left; returns the row's rect for the control on the right.
-    fn row(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, label: &str, sub: &str) -> Rect {
+    pub(super) fn row(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, label: &str, sub: &str) -> Rect {
         let p = self.pal.clone();
         let h = if sub.is_empty() { 48.0 } else { 62.0 };
         let r = rect(x, y, w, h);
@@ -48,7 +57,7 @@ impl App {
         r
     }
 
-    fn toggle(&mut self, c: &mut Canvas, r: Rect, on: bool, name: &'static str) {
+    pub(super) fn toggle(&mut self, c: &mut Canvas, r: Rect, on: bool, name: &'static str) {
         let p = self.pal.clone();
         let sw = rect(r.right() - 48.0, r.y + (r.h - 26.0) / 2.0, 48.0, 26.0);
         c.fill_round(sw, 13.0, if on { p.accent } else { p.fill2 });
@@ -114,19 +123,42 @@ impl App {
         }
         c.text(tr("From the cover"), rect(r.x + w * 0.3, r.y, 200.0, r.h), Font::Small, p.t3, Align::Left);
         y += r.h + 1.0;
+        let sub = if self.reduced() {
+            tr("The glass stays still while animations are reduced.")
+        } else {
+            tr("Glass that bends and frosts the background, with springy movements.")
+        };
+        let r = self.row(c, x, y, w, tr("Liquid glass (uses more performance)"), sub);
+        let on = self.set.glass;
+        self.toggle(c, r, on, "glass");
+        y += r.h + 1.0;
+        if self.set.glass {
+            let r = self.row(c, x, y, w, tr("Glass intensity"), "");
+            let cur = self.set.glass_strength.min(1) as usize;
+            self.choices(c, r, &[tr("Subtle"), tr("Strong")], cur, "glass_strength");
+            y += r.h + 1.0;
+        }
         let r = self.row(c, x, y, w, tr("Now playing background"), "");
         let bgs = backgrounds();
         let cur = bgs.iter().position(|b| b.0 == self.set.background).unwrap_or(0);
         let labels: Vec<&str> = bgs.iter().map(|b| b.1).collect();
         self.choices(c, r, &labels[..4], cur, "background");
         y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Music video"), tr("The official clip of the song, muted and in time with it. Without one: the cover."));
+        let on = self.set.background == "video";
+        self.toggle(c, r, on, "video");
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Music video quality (can use more performance)"), "");
+        let cur_q = CLIP_QUALITY.iter().position(|q| *q == self.set.clip_quality).unwrap_or(3);
+        self.choices(c, r, &[tr("Auto"), "360p", "480p", "720p", "1080p"], cur_q, "clip_quality");
+        y += r.h + 1.0;
         let sub = if self.reduced() { tr("Still while animations are reduced.") } else { tr("Draws the sound that plays, in the colors of the cover.") };
         let r = self.row(c, x, y, w, tr("Follows the music"), sub);
-        self.choices(c, r, &labels[4..9], cur.wrapping_sub(4), "background_viz");
+        self.choices(c, r, &labels[5..10], cur.wrapping_sub(5), "background_viz");
         y += r.h + 1.0;
         // the soft ones, on a line of their own
         let r = self.row(c, x, y, w, "", "");
-        self.choices(c, r, &labels[9..], cur.wrapping_sub(9), "background_soft");
+        self.choices(c, r, &labels[10..], cur.wrapping_sub(10), "background_soft");
         y += r.h + 1.0;
         let accent = p.accent;
         for (name, label, v) in [("viz_sensitivity", tr("Sensitivity"), self.set.viz_sensitivity), ("viz_smoothing", tr("Softness"), self.set.viz_smoothing)] {
@@ -242,69 +274,31 @@ impl App {
             self.toggle(c, r, on, name);
             y += r.h + 1.0;
         }
+        // explicit or clean
+        let r = self.row(c, x, y, w, tr("Version to prefer"), tr("Searches and imports pick this version when both exist."));
+        let cur = ["", "explicit", "clean"].iter().position(|v| *v == self.set.version).unwrap_or(0);
+        self.choices(c, r, &[tr("No preference"), tr("Explicit"), tr("Clean")], cur, "version");
+        y += r.h + 1.0;
+        let status = match &self.versions {
+            Some(v) => fill(tr("Checking {a} of {b}…"), &[&v.done.to_string(), &v.total.to_string()]),
+            None => tr("Playlists and liked songs switch to that version; likes and plays follow.").to_string(),
+        };
+        let r = self.row(c, x, y, w, tr("Replace in my playlists"), &status);
+        let label = if self.versions.is_some() { tr("Stop") } else { tr("Replace") };
+        let bw = c.text_width(label, Font::BodyBold) + 32.0;
+        self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), label, false, Hit::Action("versions"));
+        if !self.lib.swaps.is_empty() {
+            let undo = fill(tr("Undo ({n})"), &[&self.lib.swaps.len().to_string()]);
+            let uw = c.text_width(&undo, Font::BodyBold) + 32.0;
+            self.pill(c, rect(r.right() - bw - uw - 8.0, r.y + 13.0, uw, 36.0), &undo, false, Hit::Action("versions_undo"));
+        }
+        y += r.h + 1.0;
         y += 28.0;
 
         // equalizer
         y = self.group(c, x, y, w, tr("Equalizer"));
-        let r = self.row(c, x, y, w, tr("Equalizer"), "");
-        let on = self.set.eq_on;
-        self.toggle(c, r, on, "eq_on");
-        y += r.h + 12.0;
-        // presets
-        let mut px = x;
-        let mut py = y;
-        for (i, (name, _, _)) in PRESETS.iter().enumerate() {
-            let tw = c.text_width(name, Font::Small) + 26.0;
-            if px + tw > x + w {
-                px = x;
-                py += 38.0;
-            }
-            let b = rect(px, py, tw, 30.0);
-            let active = self.set.preset == *name;
-            let hit = Hit::Preset(i);
-            c.fill_round(
-                b,
-                15.0,
-                if active {
-                    p.accent
-                } else if self.hovered(&hit) {
-                    p.t1.fade(0.14)
-                } else {
-                    p.t1.fade(0.07)
-                },
-            );
-            c.text(name, b, Font::Small, if active { p.on_accent } else { p.t1 }, Align::Center);
-            self.hits.add(b, hit);
-            px += tw + 8.0;
-        }
-        y = py + 50.0;
-        // the bands (and the preamp), vertical sliders
-        let bh = 160.0;
-        let n = 11;
-        let col_w = (w / n as f32).min(70.0);
-        #[allow(clippy::needless_range_loop)] // 10 bands and the preamp, side by side
-        for i in 0..n {
-            let cxm = x + col_w * i as f32 + col_w / 2.0;
-            let db = if i == 10 { self.set.preamp } else { self.set.eq[i] };
-            let track = rect(cxm - 2.0, y, 4.0, bh);
-            c.fill_round(track, 2.0, p.t1.fade(0.15));
-            let zero = y + bh / 2.0;
-            let ky = y + bh * (1.0 - (db + 12.0) / 24.0);
-            let (top, h) = if ky < zero { (ky, zero - ky) } else { (zero, ky - zero) };
-            let col = if self.set.eq_on { p.accent } else { p.t3 };
-            c.fill_round(rect(cxm - 2.0, top, 4.0, h.max(1.0)), 2.0, col);
-            c.fill_round(rect(cxm - 8.0, ky - 8.0, 16.0, 16.0), 8.0, if self.set.eq_on { Color::hex(0xffffff) } else { p.t2.over(p.bg) });
-            self.hits.add(rect(cxm - col_w / 2.0, y - 8.0, col_w, bh + 16.0), Hit::EqBand(i));
-            let label = if i == 10 {
-                tr("Preamp").to_string()
-            } else {
-                let f = EQ_FREQS[i];
-                if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") }
-            };
-            c.text(&label, rect(cxm - col_w / 2.0, y + bh + 12.0, col_w, 18.0), Font::Small, p.t3, Align::Center);
-            c.text(&format!("{:+.0}", db), rect(cxm - col_w / 2.0, y - 28.0, col_w, 18.0), Font::Small, p.t2, Align::Center);
-        }
-        y += bh + 64.0;
+        y = self.paint_eq(c, x, y, w);
+        y += 28.0;
 
         // downloads and storage
         y = self.group(c, x, y, w, tr("Downloads and storage"));
@@ -337,12 +331,39 @@ impl App {
             self.icon_btn(c, &icons::CLOSE, rect(rr.right() - 34.0, rr.y + 5.0, 28.0, 28.0), Hit::FolderRemove(i), p.t3);
             y += 38.0;
         }
-        let size_mb = yt::cache_size() / (1024 * 1024);
-        let r = self.row(c, x, y, w, tr("Cache for streamed songs"), &format!("{size_mb} MB / {} MB", self.set.cache_mb));
+        y += 28.0;
+
+        // the cache of streamed songs
+        y = self.group(c, x, y, w, tr("Cache"));
+        let used = match cache::report() {
+            Some(r) => fill(tr("{size} for {n} songs. Your downloads are never deleted."), &[&cache::size_text(r.bytes), &r.songs.to_string()]),
+            None => tr("Measuring…").to_string(),
+        };
+        let r = self.row(c, x, y, w, tr("Room for streamed songs"), &used);
+        // a size set before these choices: the closest one is shown
+        let mb = self.set.cache_mb;
+        let cur = if mb == 0 { 5 } else { (0..5).min_by_key(|i| CACHE_SIZES[*i].abs_diff(mb)).unwrap_or(2) };
+        let sizes = if crate::i18n::french() { ["500 Mo", "1 Go", "2 Go", "5 Go", "10 Go"] } else { ["500 MB", "1 GB", "2 GB", "5 GB", "10 GB"] };
+        self.choices(c, r, &[sizes[0], sizes[1], sizes[2], sizes[3], sizes[4], tr("Unlimited")], cur, "cache_mb");
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Songs heard once"), tr("Deleted a few songs later. Current, next and previous stay."));
+        let cur = DROP_AFTER.iter().position(|d| *d == self.set.cache_drop_after).unwrap_or(0);
+        let (three, ten) = (fill(tr("After {n} songs"), &["3"]), fill(tr("After {n} songs"), &["10"]));
+        self.choices(c, r, &[tr("Keep"), tr("Right away"), three.as_str(), ten.as_str()], cur, "cache_drop");
+        y += r.h + 1.0;
+        let r = self.row(c, x, y, w, tr("Often played from"), tr("From this many plays (or liked), a song stays while there is room."));
+        let cur = KEEP_PLAYS.iter().position(|d| *d == self.set.cache_keep_plays).unwrap_or(1);
+        let labels: Vec<String> = KEEP_PLAYS.iter().map(|n| fill(tr("{n} plays"), &[&n.to_string()])).collect();
+        let labels: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
+        self.choices(c, r, &labels, cur, "cache_keep");
+        y += r.h + 1.0;
+        let freed = match cache::report() {
+            Some(r) if self.cache_cleared => fill(tr("{size} freed"), &[&cache::size_text(r.freed)]),
+            _ => tr("Deletes the streamed songs not in use. Downloads stay.").to_string(),
+        };
+        let r = self.row(c, x, y, w, tr("Clear the cache"), &freed);
         let cw = c.text_width(tr("Clear"), Font::BodyBold) + 32.0;
         self.pill(c, rect(r.right() - cw, r.y + 13.0, cw, 36.0), tr("Clear"), false, Hit::Action("clear_cache"));
-        let v = (self.set.cache_mb as f32 - 256.0) / (16384.0 - 256.0);
-        self.slider(c, rect(r.right() - cw - 220.0, r.y + 21.0, 200.0, 20.0), v, Hit::Slider("cache"), accent);
         y += r.h + 28.0;
 
         // tools
@@ -429,11 +450,6 @@ impl App {
                 self.viz.tune(self.set.viz_sensitivity, self.set.viz_smoothing);
             }
             "overlay_bg" => self.set.overlay_bg = (v * 20.0).round() / 20.0,
-            "cache" => {
-                let mb = 256.0 + v * (16384.0 - 256.0);
-                self.set.cache_mb = ((mb / 256.0).round() * 256.0) as u64;
-                yt::CACHE_MB.store(self.set.cache_mb, std::sync::atomic::Ordering::Relaxed);
-            }
             _ => {}
         }
     }
@@ -446,6 +462,7 @@ impl App {
                     "gif_everywhere" => s.gif_everywhere = !s.gif_everywhere,
                     "animated_covers" => s.animated_covers = !s.animated_covers,
                     "reduce_motion" => s.reduce_motion = !s.reduce_motion,
+                    "glass" => s.glass = !s.glass,
                     "gapless" => s.gapless = !s.gapless,
                     "normalize" => s.normalize = !s.normalize,
                     "autoplay" => s.autoplay = !s.autoplay,
@@ -457,6 +474,8 @@ impl App {
                         }
                     }
                     "eq_on" => s.eq_on = !s.eq_on,
+                    "eq_auto" => s.eq_auto = !s.eq_auto,
+                    "video" => s.background = if s.background == "video" { "cover" } else { "video" }.into(),
                     "overlay_minimize" => s.overlay_minimize = !s.overlay_minimize,
                     "overlay_on" => {
                         let on = !self.overlay.as_ref().is_some_and(|o| o.on);
@@ -480,11 +499,26 @@ impl App {
                 match name {
                     "theme" => self.set.theme = ["system", "dark", "light"][i.min(2)].into(),
                     "accent" => self.set.accent = ["cover", "rose", "teal", "blue", "green", "orange", "violet"][i.min(6)].into(),
-                    "background_viz" => self.set.background = backgrounds()[(i + 4).min(8)].0.into(),
-                    "background_soft" => self.set.background = backgrounds()[(i + 9).min(12)].0.into(),
+                    "background_viz" => self.set.background = backgrounds()[(i + 5).min(9)].0.into(),
+                    "background_soft" => self.set.background = backgrounds()[(i + 10).min(13)].0.into(),
+                    "clip_quality" => self.set.clip_quality = CLIP_QUALITY[i.min(4)].into(),
+                    "glass_strength" => self.set.glass_strength = i.min(1) as u8,
+                    "cache_mb" => {
+                        self.set.cache_mb = CACHE_SIZES[i.min(5)];
+                        self.cache_refresh(Some(cache::Job::Trim));
+                    }
+                    "cache_drop" => self.set.cache_drop_after = DROP_AFTER[i.min(3)],
+                    "cache_keep" => self.set.cache_keep_plays = KEEP_PLAYS[i.min(3)],
+                    "version" => {
+                        let v = ["", "explicit", "clean"][i.min(2)];
+                        if self.set.version != v {
+                            self.versions_stop();
+                        }
+                        self.set.version = v.into();
+                    }
                     "overlay_theme" | "overlay_theme2" => {
                         let i = if name == "overlay_theme2" { i + 3 } else { i };
-                        self.set.overlay_theme = super::overlay::THEMES[i.min(5)].0.into();
+                        self.set.overlay_theme = super::overlay::THEMES[i.min(super::overlay::THEMES.len() - 1)].0.into();
                         self.overlay_theme_changed();
                     }
                     "overlay_color" => self.set.overlay_color = super::overlay::COLORS[i.min(6)].into(),
@@ -508,9 +542,9 @@ impl App {
                 self.settings_changed(cx);
             }
             Hit::Preset(i) => {
-                if let Some((name, pre, bands)) = PRESETS.get(i) {
+                if let Some((name, bands)) = PRESETS.get(i) {
                     self.set.preset = name.to_string();
-                    self.set.preamp = *pre;
+                    self.set.preamp = 0.0;
                     self.set.eq = *bands;
                     self.set.eq_on = true;
                     self.settings_changed(cx);
@@ -545,10 +579,21 @@ impl App {
                     }
                 }
                 "rescan" => self.rescan(),
-                "clear_cache" => {
-                    yt::clear_cache();
-                    self.say(tr("Done"), cx);
+                "clear_cache" => self.cache_clear(cx),
+                "eq_reset" => {
+                    self.set.eq = [0.0; 10];
+                    self.set.preamp = 0.0;
+                    self.set.preset = "Flat".into();
+                    self.settings_changed(cx);
                 }
+                "versions" => {
+                    if self.versions.is_some() {
+                        self.versions_stop();
+                    } else {
+                        self.versions_start(cx);
+                    }
+                }
+                "versions_undo" => self.versions_undo(cx),
                 "install_ytdlp" => self.install_tools(false, cx),
                 "install_ffmpeg" => self.install_tools(true, cx),
                 "paste_songs" => self.import_clipboard(cx),

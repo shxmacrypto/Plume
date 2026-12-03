@@ -45,7 +45,7 @@ fn format(c: &Canvas, size: f32, weight: u32, align: Align) -> Option<IDWriteTex
             .dw
             .CreateTextFormat(
                 &HSTRING::from(c.gfx.ui_font),
-                None,
+                c.gfx.ui_fonts.as_ref(),
                 DWRITE_FONT_WEIGHT(weight as i32),
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,

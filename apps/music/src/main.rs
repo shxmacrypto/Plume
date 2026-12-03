@@ -5,13 +5,18 @@
 //   plume-music.exe plume-music://jam/<code>     the same, and asks to join that Jam
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod align;
 mod art;
 mod audio;
+mod cache;
+mod clip;
+mod eq;
 mod i18n;
 mod import;
 mod jam;
 mod library;
 mod lyrics;
+mod mp4;
 mod net;
 mod order;
 mod settings;

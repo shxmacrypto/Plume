@@ -177,6 +177,8 @@ pub struct Prepared {
     pub blur_key: u64,
     pub blur: Pixels,
     pub palette: Vec<Color>,
+    /// How much of the cover is near black (see [`palette`]).
+    pub dark: f32,
     pub at: std::time::Instant,
 }
 
@@ -187,9 +189,9 @@ pub fn prepare(src: &str) -> Option<Prepared> {
     let big = pixels(&decode_file(&wic, &path, 720)?)?;
     let mut blur = pixels(&decode_file(&wic, &path, 256)?)?;
     soften(&mut blur);
-    let palette = palette(&wic, &path);
+    let (palette, dark) = palette(&wic, &path);
     let k = key(src);
-    Some(Prepared { big_key: k ^ 0x0B16_0000_0000_0001, big, blur_key: k ^ 0x0B1A_0000_0000_0002, blur, palette, at: std::time::Instant::now() })
+    Some(Prepared { big_key: k ^ 0x0B16_0000_0000_0001, big, blur_key: k ^ 0x0B1A_0000_0000_0002, blur, palette, dark, at: std::time::Instant::now() })
 }
 
 /// A soft blur: three passes of a box make a bell.
@@ -225,18 +227,37 @@ fn soften((w, h, px): &mut Pixels) {
 }
 
 /// The main colors of a cover, the most colorful first (for gradients, the accent and the animated background).
-pub fn palette(wic: &IWICImagingFactory, path: &Path) -> Vec<Color> {
-    let Some(src) = decode_file(wic, path, 48) else { return Vec::new() };
-    let Some((_, _, px)) = pixels(&src) else { return Vec::new() };
+/// Also how much of it is near black (0..1): a black cover with a little skin or a little color gets a dark background,
+/// not a bright one in that little color.
+pub fn palette(wic: &IWICImagingFactory, path: &Path) -> (Vec<Color>, f32) {
+    let Some(src) = decode_file(wic, path, 48) else { return (Vec::new(), 0.0) };
+    let Some((_, _, px)) = pixels(&src) else { return (Vec::new(), 0.0) };
     let rgb: Vec<[f32; 3]> = px.as_chunks::<4>().0.iter().map(|p| [p[2] as f32 / 255.0, p[1] as f32 / 255.0, p[0] as f32 / 255.0]).collect();
-    let mut out = hues(&rgb);
+    (colors(&rgb), darkness(&rgb))
+}
+
+/// The share of near-black pixels.
+fn darkness(px: &[[f32; 3]]) -> f32 {
+    if px.is_empty() {
+        return 0.0;
+    }
+    px.iter().filter(|p| p[0].max(p[1]).max(p[2]) < 0.2).count() as f32 / px.len() as f32
+}
+
+/// How much a background drawn from a cover should go toward black: nothing under half dark, all of it from 90 %.
+pub fn dimming(dark: f32) -> f32 {
+    ((dark - 0.5) / 0.4).clamp(0.0, 1.0)
+}
+
+fn colors(rgb: &[[f32; 3]]) -> Vec<Color> {
+    let mut out = hues(rgb);
     if out.is_empty() {
-        return boxes(&rgb);
+        return boxes(rgb);
     }
     // a cover mostly white or grey: its light counts too, after its colors (white and icy blue, not blue alone)
     let colored = rgb.iter().filter(|p| saturation(p[0], p[1], p[2]) >= 0.12).count() as f32 / rgb.len() as f32;
     if colored < 0.3 {
-        for c in boxes(&rgb) {
+        for c in boxes(rgb) {
             if out.len() >= 4 {
                 break;
             }
@@ -646,6 +667,21 @@ mod tests {
         assert!(pal[0].r > 0.9 && pal[0].g < 0.4, "red first: {:?}", pal[0]);
         assert!(pal.iter().any(|c| c.b > 0.9 && c.r < 0.4), "blue: {pal:?}");
         assert!(pal.iter().any(|c| c.r > 0.9 && c.g > 0.7), "yellow: {pal:?}");
+    }
+
+    #[test]
+    fn a_black_cover_with_a_little_skin_gets_a_dark_background() {
+        // mostly black, a hand in pink and skin tones (a glove on black)
+        let mut px = vec![[0.02, 0.02, 0.03]; 2304];
+        px[..300].fill([0.80, 0.62, 0.60]);
+        px[300..500].fill([0.55, 0.38, 0.33]);
+        let dark = darkness(&px);
+        assert!(dark > 0.75, "{dark}");
+        assert!(dimming(dark) > 0.6);
+        // its colors are still found (the accent keeps them), only the background goes dark
+        assert!(!colors(&px).is_empty());
+        // a colorful cover is not dimmed
+        assert_eq!(dimming(darkness(&vec![[0.9, 0.3, 0.2]; 2304])), 0.0);
     }
 
     #[test]

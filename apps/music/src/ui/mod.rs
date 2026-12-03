@@ -3,8 +3,12 @@
 //! animated background. Network, decoding and covers run on other threads and report here.
 
 pub mod anim;
+mod clips;
 pub mod draw;
+mod eq_view;
 pub mod jam;
+mod keep;
+mod liquid;
 mod lyrics;
 mod now;
 mod order;
@@ -481,8 +485,11 @@ pub struct App {
     pub hidden: bool,
     /// Windows says "fewer animations".
     pub win_reduce: bool,
-    /// The timer of the animations, when it runs.
+    /// The timer of the animations, when it runs, and its beat (ms).
     pub anim_on: bool,
+    pub anim_ms: u32,
+    /// The liquid glass (pointer light, springs), when it is on.
+    pub liquid: liquid::Liquid,
     /// Images drawn; and, while something travels, (seconds since the last one, seconds to draw it).
     pub paints: u64,
     pub paint_at: Instant,
@@ -493,6 +500,8 @@ pub struct App {
     // pictures
     pub covers_pending: HashSet<String>,
     pub palettes: HashMap<u64, Vec<Color>>,
+    /// How much of each cover is near black (`art::palette`), by `art::key`.
+    pub darks: HashMap<u64, f32>,
     pub drawn: Vec<u64>,
     pub motion: Option<(String, art::Motion)>,
     pub motion_loading: Option<String>,
@@ -507,6 +516,16 @@ pub struct App {
     pub tools_busy: bool,
     pub scanning: bool,
     pub resolving: HashSet<String>,
+    /// Songs heard once, waiting to leave the cache; the size it reported after clearing it.
+    pub cache_offs: crate::cache::OneOffs,
+    pub cache_cleared: bool,
+    /// The replacement of songs by their other version (explicit or clean), while it runs.
+    pub versions: Option<keep::Versions>,
+    /// The music video behind "Now playing", and the songs that have none.
+    pub clip: Option<clips::ClipBg>,
+    pub clips_none: HashSet<String>,
+    /// How far the big cover of "Now playing" has faded away for the music video (0 shown, 1 gone), and when.
+    pub clip_hide: (f32, Instant),
     pub smtc: Option<crate::smtc::Smtc>,
     // the Jam
     pub jam: Option<jam::Live>,
@@ -519,6 +538,9 @@ pub struct App {
     /// What a test copied (it never touches the clipboard).
     #[cfg(feature = "test-hook")]
     pub jam_copied: String,
+    /// The images drawn while the page scrolls (tests: seconds since the one before, seconds to draw it).
+    #[cfg(feature = "test-hook")]
+    pub scroll_frames: Vec<(f32, f32)>,
     pub presence: Option<crate::jam::discord::Presence>,
     pub win_w: f32,
     pub log: Vec<String>,
@@ -533,7 +555,6 @@ impl App {
         let lib = Library::load();
         let set = Settings::load();
         crate::i18n::set(&set.lang);
-        yt::CACHE_MB.store(set.cache_mb, Ordering::Relaxed);
         let dark = match set.theme.as_str() {
             "dark" => true,
             "light" => false,
@@ -655,6 +676,8 @@ impl App {
             hidden: false,
             win_reduce: windows_reduces_motion(),
             anim_on: false,
+            anim_ms: 0,
+            liquid: liquid::Liquid::new(),
             paints: 0,
             paint_at: Instant::now(),
             frames: Vec::new(),
@@ -662,6 +685,7 @@ impl App {
             cover_check: true,
             covers_pending: HashSet::new(),
             palettes: HashMap::new(),
+            darks: HashMap::new(),
             drawn: Vec::new(),
             motion: None,
             motion_loading: None,
@@ -676,6 +700,12 @@ impl App {
             tools_busy: false,
             scanning: false,
             resolving: HashSet::new(),
+            cache_offs: Default::default(),
+            cache_cleared: false,
+            versions: None,
+            clip: None,
+            clips_none: HashSet::new(),
+            clip_hide: (0.0, Instant::now()),
             smtc: None,
             jam: None,
             jam_trouble: None,
@@ -685,6 +715,8 @@ impl App {
             jam_rect: Rect::default(),
             #[cfg(feature = "test-hook")]
             jam_copied: String::new(),
+            #[cfg(feature = "test-hook")]
+            scroll_frames: Vec::new(),
             presence: None,
             win_w: 1240.0,
             log: Vec::new(),
@@ -693,6 +725,12 @@ impl App {
             app.panel = Some(Panel::Lyrics);
         }
         app.restore_queue();
+        // the cache measures itself and makes room on its own thread; the settings page shows what it found
+        let sender = app.win.sender();
+        crate::cache::on_report(move || {
+            sender.send(|_, cx| cx.repaint());
+        });
+        app.cache_refresh(Some(crate::cache::Job::Trim));
         app.rescan();
         yt::update_tools_weekly();
         app.win.timer(TICK, Some(250));
@@ -763,11 +801,12 @@ impl App {
         self.arts_pending.insert(tag.clone());
         let sender = self.win.sender();
         self.pool.run(move || {
-            let pal = art::wic().map(|w| art::palette(&w, &path)).unwrap_or_default();
+            let (pal, dark) = art::wic().map(|w| art::palette(&w, &path)).unwrap_or_default();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.arts_pending.remove(&tag);
                     app.palettes.insert(k, pal);
+                    app.darks.insert(k, dark);
                     app.refresh_accent();
                     cx.repaint();
                 }
@@ -794,6 +833,7 @@ impl App {
                     app.arts_pending.remove(&s);
                     if let Some(a) = made {
                         app.palettes.insert(art::key(&s), a.palette.clone());
+                        app.darks.insert(art::key(&s), a.dark);
                         app.arts_order.push(s.clone());
                         app.arts.insert(s, Rc::new(a));
                         app.refresh_accent();
@@ -865,6 +905,7 @@ impl App {
     }
 
     fn enter(&mut self, cx: &mut Cx) {
+        self.liquid_page();
         self.scroll = 0.0;
         self.scroll_to = 0.0;
         self.pick_none();
@@ -970,9 +1011,9 @@ impl App {
                     app.searching = false;
                     match res {
                         Ok(list) => {
-                            app.results = list
+                            app.results = app
+                                .versions_in(list)
                                 .into_iter()
-                                .filter(|t| app.set.explicit || !t.explicit)
                                 .map(|t| {
                                     let k = t.key.clone();
                                     if !app.lib.tracks.contains_key(&k) {
@@ -1052,6 +1093,7 @@ impl App {
         self.modal = Some(Modal::Import { stage: ImportStage::Reading });
         self.edit_for = None;
         let sender = self.win.sender();
+        let prefer = self.set.want_explicit();
         std::thread::spawn(move || {
             let found = if copied.is_empty() {
                 crate::import::read(&link)
@@ -1118,7 +1160,7 @@ impl App {
                             let got = if want.title.starts_with("spotify:track:") {
                                 None
                             } else if needs_match {
-                                yt::find_match(want).map(|mut m| {
+                                yt::find_match(want, prefer).map(|mut m| {
                                     // the service's names, YouTube's sound and cover
                                     if !want.album.is_empty() {
                                         m.album = want.album.clone();
@@ -1366,7 +1408,8 @@ impl App {
         self.set.save();
         self.viz.tune(self.set.viz_sensitivity, self.set.viz_smoothing);
         crate::i18n::set(&self.set.lang);
-        yt::CACHE_MB.store(self.set.cache_mb, Ordering::Relaxed);
+        self.cache_refresh(None);
+        self.clip_update();
         self.engine.send(crate::audio::Cmd::Eq(self.set.eq_cmd()));
         self.engine.send(crate::audio::Cmd::Crossfade(self.set.crossfade));
         self.set_theme();
@@ -1408,13 +1451,14 @@ impl App {
             || (!self.now_open && self.set.gif_everywhere && self.gif.is_some() && !reduce)
             || (!self.now_open && self.panel == Some(Panel::Lyrics) && self.st.playing)
             || self.toast.is_some()
+            || self.liquid_moving()
     }
 
     /// The background of "Now playing" moves now.
     fn now_living(&self) -> bool {
         match self.set.background.as_str() {
             "plain" | "blur" => self.motion.is_some(),
-            "cover" | "gif" => true,
+            "cover" | "gif" | "video" => true,
             // the visualizer stops with the sound
             _ => self.motion.is_some() || self.st.playing || !self.viz.frame().still() || self.motion_viz.energy > 0.0,
         }
@@ -1425,11 +1469,18 @@ impl App {
         let on = self.animating();
         let viz = on && self.now_open && self.viz_style().is_some() && self.now_living();
         self.viz.set(if viz { 60 } else { 0 });
-        // the visualizer gives the beat itself
-        let timer = on && !viz;
-        if timer != self.anim_on {
-            self.anim_on = timer;
-            cx.timer(ANIM, timer.then_some(16));
+        // the visualizer gives the beat itself; the glass's background alone drifts slowly: a slower beat
+        let ms = if on && !viz {
+            16
+        } else if !on && self.ambient_drifting() {
+            66
+        } else {
+            0
+        };
+        if ms != self.anim_ms {
+            self.anim_ms = ms;
+            self.anim_on = ms == 16;
+            cx.timer(ANIM, (ms > 0).then_some(ms));
             cx.repaint();
         }
     }
@@ -1502,10 +1553,16 @@ impl Handler for App {
         let moving = self.now_moving();
         let since = (start - self.paint_at).as_secs_f32();
         self.paint_at = start;
+        #[cfg(feature = "test-hook")]
+        let scrolling = (self.scroll - self.scroll_to).abs() > 0.5;
         self.paint_all(c, cx);
         self.forget_old_bitmaps(c);
         if moving && self.frames.len() < 600 {
             self.frames.push((since, start.elapsed().as_secs_f32()));
+        }
+        #[cfg(feature = "test-hook")]
+        if scrolling && self.scroll_frames.len() < 600 {
+            self.scroll_frames.push((since, start.elapsed().as_secs_f32()));
         }
     }
 
@@ -1543,6 +1600,9 @@ impl App {
     fn handle(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
+                if self.liquid_mouse(Some(p)) {
+                    cx.repaint();
+                }
                 if let Some(d) = self.drag.clone() {
                     self.drag_to(d, p, cx);
                     return;
@@ -1558,6 +1618,7 @@ impl App {
                 }
             }
             Event::MouseLeave => {
+                self.liquid_mouse(None);
                 self.hover = None;
                 cx.repaint();
             }
@@ -1572,6 +1633,7 @@ impl App {
                     return;
                 }
                 self.pressed = h.clone();
+                self.press_squish(h.as_ref());
                 if let Some(h) = &h
                     && let Some(d) = self.drag_start(h, p)
                 {
@@ -1592,6 +1654,7 @@ impl App {
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                self.release_squish();
                 self.press_at = None;
                 if let Some(d) = self.drag.take() {
                     self.pressed = None;
@@ -1723,6 +1786,7 @@ impl App {
         let st = self.engine.status();
         let changed = (st.pos - self.st.pos).abs() > 0.2 || st.playing != self.st.playing || st.buffering != self.st.buffering || st.dur != self.st.dur;
         self.st = st;
+        self.clip_update();
         if changed {
             // (the animations repaint by themselves)
             if !self.hidden {

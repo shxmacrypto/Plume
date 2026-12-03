@@ -2,6 +2,31 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.4.0 - 2026-12-02
+
+**Liquid Glass.** Plume Music in glass, the official music video behind your songs, a smarter cache, a new equalizer and the version of each song you prefer. Plume Web no longer loses your tab to ads. And every Plume app now writes in Inter.
+
+### Plume Music
+- **Liquid glass**: turn it on in *Settings > Appearance* (it uses more performance). The sidebar, the player bar, menus, cards and Now playing become panes of glass that bend the colours behind them at their edges, with a light that follows the cursor. Pages spring in, menus open like jelly, the player bar stretches up into Now playing. Two strengths: subtle and strong. Off, Plume Music looks exactly as before.
+- **Music video background**: choose *Music video* in the background menu of Now playing and the artist's official clip plays behind the song, muted and in time with it, even when the clip has a longer intro. The cover steps aside and the song's card gets smaller so you see the video. Choose the quality in *Settings* (higher quality uses more performance). Songs without an official clip keep the cover's colours.
+- **Smarter cache**: songs you downloaded are never deleted. Streamed songs you play often or like are kept, up to the size you choose (500 MB to unlimited), and songs heard once can be removed a few songs later. *Settings* shows how much it takes and can clear it.
+- **New equalizer**: ten bands that really match the curve you draw, a preamp, thirteen presets, no clicks when you move a slider, and no distortion when you boost.
+- **Explicit or clean**: choose the version you prefer. Search and autoplay find it directly, and one click replaces the songs of your playlists with that version (and one click puts them back).
+- **Glass lyrics over your games**: a seventh look for Ctrl+Shift+L, a pane of glass with the sung line glowing through it.
+- **Dark covers, dark background**: a cover that is mostly black now gives a dark background instead of a bright one in its few other colours.
+- **More compact controls** in Now playing.
+
+### Plume Web
+- **Ads can no longer steal your tab**: on sites that open pop-ups (streaming sites, for example), the page stays where it is. Pop-ups without a click are blocked, pop-ups after a click open in a new tab, and a page can no longer send your tab to an ad.
+- **Sign-in windows work properly**: "Sign in with Google, Microsoft or Discord" opens a real window that talks back to the site and closes by itself.
+- **Address bar**: a click just next to the shield or another icon now opens it instead of starting to type, and the shield's panel opens right under it.
+
+### Plume Suite
+- **What you missed**: if you skip versions, the update screen lists what each skipped version brought, newest first.
+
+### All apps
+- **A new font**: every Plume app and the website now use Inter, built in, so the text looks the same on every PC.
+
 ## 1.3.2 - 2026-12-02
 
 **UI Improvement.** The lyrics over your games, backgrounds that flow with the music in the colours of the whole cover, a real full screen and a cleaner look all over Plume Music.

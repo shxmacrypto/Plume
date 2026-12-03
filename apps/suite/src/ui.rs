@@ -86,6 +86,9 @@ pub enum Id {
     GotIt,
     Back,
     FullNotes,
+    /// Below the pictures: the "What you missed" heading (brings it to the top) and its "All release notes" link.
+    Missed,
+    MissedMore,
     /// The removal dialog: confirm, cancel, and the dimmed window behind it (clicks there do nothing).
     DialogOk,
     DialogCancel,
@@ -486,7 +489,9 @@ impl Hub {
                 startup::set(self.startup_on);
             }
             Id::WhatsNew => self.whats_new(cx),
-            Id::Later | Id::Skip | Id::GotIt | Id::Back | Id::Prev | Id::Next | Id::Dot(_) | Id::FullNotes => self.screen_act(id, cx),
+            Id::Later | Id::Skip | Id::GotIt | Id::Back | Id::Prev | Id::Next | Id::Dot(_) | Id::FullNotes | Id::Missed | Id::MissedMore => {
+                self.screen_act(id, cx)
+            }
             Id::Site => {
                 self.win.open(SITE);
             }

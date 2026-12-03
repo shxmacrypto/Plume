@@ -35,6 +35,9 @@ const MAX_H: u32 = 1600;
 const MAX_SCANS: usize = 24;
 /// Durée maximale de tout le chargement.
 const BUDGET: Duration = Duration::from_secs(45);
+/// Les versions manquées montrées au plus, et la durée de leur chargement (avant les images).
+pub const MAX_MISSED: usize = 8;
+const MISSED_BUDGET: Duration = Duration::from_secs(15);
 
 /// Une nouveauté : un titre et une phrase (anglais, français), l'application concernée, une image (sombre, claire).
 #[derive(Clone, Debug, PartialEq)]
@@ -68,10 +71,22 @@ pub struct Picture {
     pub h: u32,
 }
 
+/// Ce que la personne a manqué : les nouveautés des versions sautées entre la dernière vue et celle de l'écran.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Missed {
+    /// La dernière version vue (ou installée).
+    pub since: String,
+    /// De la plus récente à la plus ancienne, au plus [`MAX_MISSED`].
+    pub versions: Vec<(String, Manifest)>,
+    /// Les versions plus anciennes encore, laissées aux notes de version.
+    pub more: usize,
+}
+
 /// Un morceau des nouveautés, dans l'ordre où il arrive.
 pub enum Part {
     Manifest(Manifest),
     Notes(String),
+    Missed(Missed),
     Picture(usize, Picture),
     End,
 }
@@ -82,13 +97,14 @@ pub struct News {
     pub manifest: Option<Manifest>,
     pub notes: Option<String>,
     pub pictures: Vec<Option<Picture>>,
+    pub missed: Option<Missed>,
     /// Tout est arrivé (ou n'arrivera pas).
     pub done: bool,
 }
 
 impl News {
     pub fn new(version: &str) -> News {
-        News { version: version.into(), manifest: None, notes: None, pictures: vec![], done: false }
+        News { version: version.into(), manifest: None, notes: None, pictures: vec![], missed: None, done: false }
     }
 
     pub fn add(&mut self, part: Part) {
@@ -98,6 +114,7 @@ impl News {
                 self.manifest = Some(m);
             }
             Part::Notes(n) => self.notes = Some(n),
+            Part::Missed(m) => self.missed = Some(m),
             Part::Picture(i, p) if i < self.pictures.len() => self.pictures[i] = Some(p),
             Part::Picture(..) => {}
             Part::End => self.done = true,
@@ -229,6 +246,68 @@ fn plain_notes(md: &str) -> String {
     cut(out.trim_end().to_string(), MAX_NOTES)
 }
 
+// ───────────────────────── ce qui a été manqué ─────────────────────────
+
+/// Depuis quelle version la personne n'a rien vu, pour l'écran de `shown` : la plus ancienne entre la dernière dont
+/// les nouveautés ont été montrées (`seen`) et celle qui est installée, si elles sont plus anciennes que `shown`.
+/// None : inconnue (une installation d'avant cet écran), ou rien de plus ancien (première installation, même version,
+/// retour en arrière).
+pub fn since(seen: &str, installed: &str, shown: &str) -> Option<String> {
+    let older = |v: &str| (clean_version(v).is_some() && plume_update::newer(shown, v)).then(|| v.to_string());
+    match (older(seen), older(installed)) {
+        (Some(a), Some(b)) => Some(if plume_update::newer(&a, &b) { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Les versions sautées : celles de `found` après `since` et avant `shown`, de la plus récente à la plus ancienne, sans
+/// doublon. Rend les `cap` premières et le nombre des autres.
+pub fn pick_missed(found: &[String], since: &str, shown: &str, cap: usize) -> (Vec<String>, usize) {
+    use std::cmp::Ordering;
+    let order = |a: &String, b: &String| match (plume_update::newer(a, b), plume_update::newer(b, a)) {
+        (true, _) => Ordering::Less,
+        (_, true) => Ordering::Greater,
+        _ => Ordering::Equal,
+    };
+    let mut list: Vec<String> = found.iter().filter(|v| plume_update::newer(v, since) && plume_update::newer(shown, v)).cloned().collect();
+    list.sort_by(order);
+    list.dedup_by(|a, b| order(a, b) == Ordering::Equal);
+    let more = list.len().saturating_sub(cap);
+    list.truncate(cap);
+    (list, more)
+}
+
+/// La version qui suit tout juste (1.3.1 puis 1.3.2) : rien n'a pu être sauté, inutile de demander la liste.
+fn next_patch(since: &str, shown: &str) -> bool {
+    let parts = |v: &str| v.split('.').map(|p| p.parse::<u32>().ok()).collect::<Option<Vec<u32>>>();
+    match (parts(since), parts(shown)) {
+        (Some(a), Some(b)) if a.len() == 3 && b.len() == 3 => a[..2] == b[..2] && a[2].checked_add(1) == Some(b[2]),
+        _ => false,
+    }
+}
+
+/// Les titres et les phrases des versions sautées (sans leurs images). Une version qui ne vient pas est passée.
+fn load_missed(version: &str, since: &str, on: &mut dyn FnMut(Part)) {
+    if !plume_update::newer(version, since) || next_patch(since, version) {
+        return;
+    }
+    let end = Instant::now() + MISSED_BUDGET;
+    let Ok(found) = remote::versions(version) else { return };
+    let (list, more) = pick_missed(&found, since, version, MAX_MISSED);
+    let mut versions = vec![];
+    for v in list {
+        if Instant::now() > end {
+            break;
+        }
+        if let Some(m) = remote::file(&v, MANIFEST, MANIFEST_MAX).ok().and_then(|b| parse(&b, &v).ok()) {
+            versions.push((v, m));
+        }
+    }
+    if !versions.is_empty() {
+        on(Part::Missed(Missed { since: since.into(), versions, more }));
+    }
+}
+
 // ───────────────────────── les images ─────────────────────────
 
 /// Le type et les dimensions d'une image, lus dans son en-tête sans rien décoder. None : ni PNG ni JPEG, ou malsaine.
@@ -354,19 +433,20 @@ fn clean(root: &Path, keep: &[&str]) {
 }
 
 /// Charge les nouveautés d'une version (déjà gardées sur ce PC, sinon GitHub) et les donne au fur et à mesure. À
-/// appeler hors du fil de la fenêtre : cela prend quelques secondes, au plus [`BUDGET`].
-pub fn load(version: &str, dark: bool, on: &mut dyn FnMut(Part)) {
+/// appeler hors du fil de la fenêtre : cela prend quelques secondes, au plus [`BUDGET`]. `since` : la dernière
+/// version vue (voir [`since`]), pour les nouveautés des versions sautées.
+pub fn load(version: &str, since: Option<&str>, dark: bool, on: &mut dyn FnMut(Part)) {
     if clean_version(version).as_deref() == Some(version) {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         clean(&folder(), &[version, plume_update::VERSION]);
-        load_from(&folder().join(version), version, dark, on);
+        load_from(&folder().join(version), version, since, dark, on);
     }
     on(Part::End);
 }
 
-fn load_from(dir: &Path, version: &str, dark: bool, on: &mut dyn FnMut(Part)) {
+fn load_from(dir: &Path, version: &str, since: Option<&str>, dark: bool, on: &mut dyn FnMut(Part)) {
     let end = Instant::now() + BUDGET;
     let local = kept(dir, MANIFEST, MANIFEST_MAX).and_then(|b| parse(&b, version).ok());
     let manifest = local.or_else(|| {
@@ -389,6 +469,10 @@ fn load_from(dir: &Path, version: &str, dark: bool, on: &mut dyn FnMut(Part)) {
     };
     let wanted: Vec<Option<String>> = manifest.items.iter().map(|i| i.picture(dark).map(String::from)).collect();
     on(Part::Manifest(manifest));
+    // les textes des versions sautées, petits : avant les images, pour que l'écran ne bouge plus ensuite
+    if let Some(since) = since {
+        load_missed(version, since, on);
+    }
     let mut total = 0usize;
     for (i, name) in wanted.into_iter().enumerate() {
         let Some(name) = name else { continue };
@@ -482,6 +566,45 @@ mod tests {
         assert_eq!(clean_text("a\u{202e}gpj\u{0}\n\tb\u{200b}", 80), "agpj b");
         // du texte qui ressemble à du code n'est que du texte
         assert_eq!(clean_text("<script>alert(1)</script>", 80), "<script>alert(1)</script>");
+    }
+
+    #[test]
+    fn missed_since() {
+        // après une mise à jour : la dernière version vue
+        assert_eq!(since("1.2.0", "1.3.2", "1.3.2").as_deref(), Some("1.2.0"));
+        // une version proposée : l'installée, ou plus ancienne si ses nouveautés n'ont pas été vues
+        assert_eq!(since("1.3.0", "1.3.0", "1.3.2").as_deref(), Some("1.3.0"));
+        assert_eq!(since("1.2.0", "1.3.0", "1.3.2").as_deref(), Some("1.2.0"));
+        assert_eq!(since("", "1.3.0", "1.3.2").as_deref(), Some("1.3.0"));
+        // la version d'avant inconnue, déjà vue, ou un retour en arrière : rien de manqué
+        assert_eq!(since("", "1.3.2", "1.3.2"), None);
+        assert_eq!(since("1.3.2", "1.3.2", "1.3.2"), None);
+        assert_eq!(since("1.4.0", "1.3.2", "1.3.2"), None);
+        assert_eq!(since("broken", "1.3.2", "1.3.2"), None);
+        // 1.10 vient après 1.9
+        assert_eq!(since("1.9.0", "1.10.0", "1.10.0").as_deref(), Some("1.9.0"));
+        assert_eq!(since("1.10.0", "1.10.0", "1.9.0"), None);
+    }
+
+    #[test]
+    fn missed_versions() {
+        let found: Vec<String> = ["1.3.0", "1.3.1", "1.3.2", "1.2.0", "1.10.0", "1.9.0", "1.9.1", "1.1.0", "1.3.1"].map(String::from).to_vec();
+        let pick = |since: &str, shown: &str, cap: usize| pick_missed(&found, since, shown, cap);
+        let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // de 1.2.0 à 1.3.2 : celles d'entre les deux, la plus récente d'abord, sans doublon
+        assert_eq!(pick("1.2.0", "1.3.2", 8), (list(&["1.3.1", "1.3.0"]), 0));
+        // une seule version de plus : rien, et la liste n'est même pas demandée
+        assert_eq!(pick("1.3.1", "1.3.2", 8), (list(&[]), 0));
+        assert!(next_patch("1.3.1", "1.3.2") && !next_patch("1.2.0", "1.3.2") && !next_patch("1.3.9", "1.4.0") && !next_patch("1.3", "1.4"));
+        // la même version, un retour en arrière
+        assert_eq!(pick("1.3.2", "1.3.2", 8), (list(&[]), 0));
+        assert_eq!(pick("1.10.0", "1.3.2", 8), (list(&[]), 0));
+        // 1.10 après 1.9, comparées en nombres
+        assert_eq!(pick("1.3.2", "1.10.1", 8), (list(&["1.10.0", "1.9.1", "1.9.0"]), 0));
+        // une limite : les plus récentes, et combien d'autres
+        assert_eq!(pick("1.0.0", "2.0.0", 3), (list(&["1.10.0", "1.9.1", "1.9.0"]), 5));
+        // ni la version d'avant ni celle de l'écran
+        assert!(!pick("1.1.0", "1.10.0", 8).0.iter().any(|v| v == "1.1.0" || v == "1.10.0"));
     }
 
     #[test]

@@ -19,6 +19,8 @@
 //!   {"cmd":"jam"}                          the Jam, and how far the sound is from where it should be
 //!   {"cmd":"open","text":"…"}              what the command line or a link gives
 //!   {"cmd":"others"}                       the lyrics to choose from (never their words)
+//!   {"cmd":"wheel","x":1,"y":1,"dy":-3}    the mouse wheel (the page scrolls smoothly)
+//!   {"cmd":"scroll_frames"}                the images drawn while the page scrolled (then forgotten)
 
 use crate::ui::{App, View};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -270,6 +272,20 @@ fn run(sender: &Sender, line: &str) -> String {
                     cx.repaint();
                     json!({ "ok": true })
                 }
+                "wheel" => {
+                    let p = pt(cmd["x"].as_f64().unwrap_or(0.0) as f32, cmd["y"].as_f64().unwrap_or(0.0) as f32);
+                    app.event(Event::Wheel { p, dx: 0.0, dy: cmd["dy"].as_f64().unwrap_or(-1.0) as f32, mods: mods(&cmd) }, cx);
+                    json!({ "ok": true })
+                }
+                "scroll_frames" => {
+                    let f = std::mem::take(&mut app.scroll_frames);
+                    let mut between: Vec<f32> = f.iter().skip(1).map(|x| x.0 * 1000.0).collect();
+                    let mut draw: Vec<f32> = f.iter().map(|x| x.1 * 1000.0).collect();
+                    between.sort_by(f32::total_cmp);
+                    draw.sort_by(f32::total_cmp);
+                    let at = |v: &Vec<f32>, q: f32| v.get(((v.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(0.0);
+                    json!({ "n": f.len(), "between_median": at(&between, 0.5), "between_worst": at(&between, 1.0), "draw_median": at(&draw, 0.5), "draw_worst": at(&draw, 1.0) })
+                }
                 "repaint" => {
                     cx.repaint();
                     json!({ "ok": true })
@@ -366,5 +382,18 @@ fn state(app: &mut App) -> Value {
         "content_h": app.content_h,
         "log": app.log,
         "hwnd": app.win.hwnd.0 as isize,
+        "more": more(app),
+    })
+}
+
+/// The cache, the music video and the explicit/clean replacement.
+fn more(app: &App) -> Value {
+    json!({
+        "cache": crate::cache::report().map(|r| json!({ "bytes": r.bytes, "songs": r.songs, "freed": r.freed })),
+        "one_offs": app.cache_offs.waiting.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+        "clip": app.clip_state(),
+        "versions": app.versions.as_ref().map(|v| json!({ "done": v.done, "total": v.total, "replaced": v.replaced })),
+        "swaps": app.lib.swaps.len(),
+        "results_keys": app.results.clone(),
     })
 }

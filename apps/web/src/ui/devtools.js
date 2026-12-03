@@ -197,7 +197,7 @@ function nodeHtml(n, depth) {
 }
 function elementsHtml() {
   if (!DT.root) { loadDoc(); return `<div class="pane"><div class="empty">…</div></div>`; }
-  let side = `<div class="empty" style="font-family:'Segoe UI'">${t('dt.selectEl')}</div>`;
+  let side = `<div class="empty">${t('dt.selectEl')}</div>`;
   if (DT.side) {
     const s = DT.side;
     const bm = s.box ? (() => { const q = (a) => [a[0], a[1], a[2], a[5]]; const [c, p, b, m] = [s.box.content, s.box.padding, s.box.border, s.box.margin].map(q); const w = Math.round(c[2] - c[0]), h = Math.round(c[3] - c[1]); return `<div class="sh">${t('dt.box')}</div><div class="boxm"><div class="m">margin<div class="b">border<div class="p">padding<div class="c">${w} × ${h}</div></div></div></div></div>`; })() : '';

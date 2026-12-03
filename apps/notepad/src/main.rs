@@ -170,7 +170,7 @@ fn main() {
     i18n::set(&set.lang);
     let theme = model::theme_for(&set);
     let noactivate = std::env::var_os("PLUME_NOTEPAD_NOACTIVATE").is_some();
-    let pad_measure = Rc::new(layout::Measure::new(&gfx.dw, gfx.ui_font, 15.0));
+    let pad_measure = Rc::new(layout::Measure::new(&gfx.dw, gfx.ui_fonts.as_ref(), gfx.ui_font, 15.0));
     let placement = set.placement.map(|(x, y, w, h, maximized)| window::Placement { x, y, w, h, maximized });
     let sh = Rc::new(RefCell::new(Shared {
         dir,

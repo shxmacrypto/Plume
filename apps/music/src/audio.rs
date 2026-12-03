@@ -3,7 +3,11 @@
 //! mixes the current song and the next one (crossfade, or gapless), applies the equalizer and the volume, and feeds
 //! WASAPI. A song still downloading is read as it arrives (`Growth`).
 
-use crate::{viz::Tap, wasapi::Output};
+use crate::{
+    eq::{Eq, Limiter},
+    viz::Tap,
+    wasapi::Output,
+};
 use rubato::{FftFixedIn, Resampler};
 use std::{
     collections::VecDeque,
@@ -31,7 +35,6 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 /// Seconds decoded ahead of what is heard.
 const AHEAD: f64 = 2.0;
-pub const EQ_FREQS: [f32; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
 
 // ───────────────────────── a file still downloading ─────────────────────────
 
@@ -462,44 +465,6 @@ fn push(sh: &Shared, epoch: u64, planar: &[Vec<f32>], n: usize) {
     }
 }
 
-// ───────────────────────── equalizer ─────────────────────────
-
-#[derive(Clone, Copy, Default)]
-struct Biquad {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    z: [[f32; 2]; 2],
-}
-
-impl Biquad {
-    /// A peaking band (RBJ cookbook), Q 1.1.
-    fn peak(f: f32, gain_db: f32, rate: f32) -> Biquad {
-        let a = 10f32.powf(gain_db / 40.0);
-        let w = 2.0 * std::f32::consts::PI * (f / rate).min(0.49);
-        let alpha = w.sin() / (2.0 * 1.1);
-        let a0 = 1.0 + alpha / a;
-        Biquad {
-            b0: (1.0 + alpha * a) / a0,
-            b1: -2.0 * w.cos() / a0,
-            b2: (1.0 - alpha * a) / a0,
-            a1: -2.0 * w.cos() / a0,
-            a2: (1.0 - alpha / a) / a0,
-            z: [[0.0; 2]; 2],
-        }
-    }
-
-    #[inline]
-    fn run(&mut self, x: f32, c: usize) -> f32 {
-        let y = self.b0 * x + self.z[c][0];
-        self.z[c][0] = self.b1 * x - self.a1 * y + self.z[c][1];
-        self.z[c][1] = self.b2 * x - self.a2 * y;
-        y
-    }
-}
-
 // ───────────────────────── the engine ─────────────────────────
 
 pub enum Cmd {
@@ -516,8 +481,8 @@ pub enum Cmd {
     /// A little faster or slower (0.99 to 1.01; 1: as it is).
     Speed(f64),
     Volume(f32),
-    /// Gains of the 10 bands in dB and the preamp (None: equalizer off).
-    Eq(Option<([f32; 10], f32)>),
+    /// The equalizer's sliders (it glides to them).
+    Eq(crate::eq::Params),
     Crossfade(f32),
 }
 
@@ -593,9 +558,8 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
     let mut playing = false;
     let mut volume = 0.8f32;
     let mut gain = 0.0f32; // smoothed (no clicks on pause, play, seek)
-    let mut eq: Option<([f32; 10], f32)> = None;
-    let mut bands: Vec<Biquad> = Vec::new();
-    let mut preamp = 1.0f32;
+    let mut eq = Eq::new(48_000);
+    let mut lim = Limiter::new(48_000);
     let mut xfade = 0.0f32;
     let mut mix: Vec<f32> = Vec::new();
     let mut rate = 48_000u32;
@@ -664,10 +628,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     }
                 }
                 Cmd::Volume(v) => volume = v.clamp(0.0, 1.0),
-                Cmd::Eq(e) => {
-                    eq = e;
-                    bands.clear();
-                }
+                Cmd::Eq(p) => eq.set(p),
                 Cmd::Crossfade(s) => xfade = s.clamp(0.0, 12.0),
             }
         }
@@ -696,7 +657,8 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                         });
                         next = None;
                     }
-                    bands.clear();
+                    eq.set_rate(rate);
+                    lim = Limiter::new(rate);
                     out = Some(o);
                     status.lock().unwrap().device_ok = true;
                 }
@@ -713,12 +675,6 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             && cur.as_ref().is_none_or(|c| c.remaining().is_none_or(|r| r < (rate as u64) * (xfade as u64 + 25)))
         {
             next = Some(Source::start(spec, rate));
-        }
-        if bands.is_empty()
-            && let Some((g, pre)) = eq
-        {
-            bands = EQ_FREQS.iter().zip(g.iter()).map(|(f, db)| Biquad::peak(*f, *db, rate as f32)).collect();
-            preamp = 10f32.powf(pre / 20.0);
         }
         let o = out.as_ref().unwrap();
         let mut ended: Vec<Note> = Vec::new();
@@ -787,29 +743,24 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                         }
                     }
                 }
-                // smoothed gain, equalizer, soft limit
+                // smoothed gain, equalizer, limiter
                 let step = 1.0 / (0.012 * rate as f32);
+                let eq_on = eq.active();
+                if eq_on {
+                    eq.block(n);
+                }
                 for i in 0..n {
                     let target = if i < from { 0.0 } else { target };
                     gain += (target - gain).clamp(-step, step);
-                    let mut mono = 0.0;
-                    for ch in 0..2 {
-                        let mut x = mix[i * 2 + ch];
-                        if !bands.is_empty() {
-                            x *= preamp;
-                            for b in bands.iter_mut() {
-                                x = b.run(x, ch);
-                            }
-                        }
-                        mono += x;
-                        x *= gain;
-                        let a = x.abs();
-                        if a > 0.9 {
-                            x = x.signum() * (0.9 + 0.1 * ((a - 0.9) / 0.1).tanh());
-                        }
-                        level = level.max(x.abs());
-                        buf[i * 2 + ch] = if muted { 0.0 } else { x };
+                    let (mut l, mut r) = (mix[i * 2], mix[i * 2 + 1]);
+                    if eq_on {
+                        (l, r) = eq.frame(l, r);
                     }
+                    let mono = l + r;
+                    let (l, r) = lim.frame(l * gain, r * gain);
+                    level = level.max(l.abs()).max(r.abs());
+                    buf[i * 2] = if muted { 0.0 } else { l };
+                    buf[i * 2 + 1] = if muted { 0.0 } else { r };
                     // the visualizer: after the equalizer, before the volume (a low volume moves it as much)
                     if let Some(w) = heard.as_mut() {
                         w.push(mono * 0.5);
@@ -877,16 +828,6 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn biquad_flat_at_zero_db() {
-        let mut b = Biquad::peak(1000.0, 0.0, 48_000.0);
-        let mut last = 0.0;
-        for i in 0..2000 {
-            last = b.run(if i % 2 == 0 { 0.5 } else { -0.5 }, 0);
-        }
-        assert!((last.abs() - 0.5).abs() < 0.01, "{last}");
-    }
 
     #[test]
     fn decodes_a_generated_wav() {

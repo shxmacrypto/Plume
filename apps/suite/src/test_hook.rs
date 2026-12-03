@@ -173,12 +173,17 @@ fn state(hub: &Hub) -> Value {
         "focused": hub.win.is_active(),
         "screen": hub.screen.as_ref().map(|s| json!({
             "version": s.version, "new": hub.screen_is_new(), "index": s.idx, "auto": s.auto, "notes_scroll": s.notes_scroll,
+            "page": s.page, "page_room": s.page_room,
         })),
         "news": hub.news.as_ref().map(|n| json!({
             "version": n.version, "done": n.done, "notes": n.notes,
             "items": n.items().iter().map(|i| json!({ "title": i.title, "text": i.text, "app": i.app.map(|a| a.key()) })).collect::<Vec<_>>(),
             "pictures": n.pictures.iter().map(|p| p.as_ref().map(|p| [p.w, p.h])).collect::<Vec<_>>(),
             "apps": n.manifest.as_ref().map(|m| m.apps.iter().map(|a| a.key()).collect::<Vec<_>>()),
+            "missed": n.missed.as_ref().map(|m| json!({
+                "since": m.since, "more": m.more,
+                "versions": m.versions.iter().map(|(v, m)| json!({ "version": v, "titles": m.items.iter().map(|i| &i.title).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+            })),
         })),
     })
 }

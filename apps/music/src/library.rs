@@ -48,6 +48,8 @@ pub struct Track {
     /// ReplayGain of the file, in dB.
     pub gain: Option<f32>,
     pub explicit: bool,
+    /// When its other version (explicit or clean) was last looked for (0: never).
+    pub checked: u64,
 }
 
 impl Track {
@@ -89,8 +91,26 @@ pub struct Library {
     pub recent: Vec<String>,
     /// Recent searches.
     pub searches: Vec<String>,
+    /// Songs replaced by their other version (explicit or clean), to undo it.
+    pub swaps: Vec<Swap>,
     #[serde(skip)]
     pub dirty: bool,
+}
+
+/// A song replaced by its other version: what to put back.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Swap {
+    pub old: String,
+    pub new: String,
+    /// Playlists and places where the old one was.
+    pub places: Vec<(String, usize)>,
+    pub liked_old: bool,
+    /// What the new one had before (it may have been known already).
+    pub liked_new: bool,
+    pub plays_new: u32,
+    pub last_new: u64,
+    pub added_new: u64,
 }
 
 /// The user's Music folder (Windows' known folder), the default place to scan and download to.
@@ -119,7 +139,13 @@ impl Library {
     pub fn load() -> Library {
         let mut lib: Library = std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         // songs only seen in a search or an autoplay last time, never kept: forgotten
-        let keep: std::collections::HashSet<String> = lib.playlists.iter().flat_map(|p| p.tracks.iter().cloned()).chain(lib.recent.iter().cloned()).collect();
+        let keep: std::collections::HashSet<String> = lib
+            .playlists
+            .iter()
+            .flat_map(|p| p.tracks.iter().cloned())
+            .chain(lib.recent.iter().cloned())
+            .chain(lib.swaps.iter().flat_map(|s| [s.old.clone(), s.new.clone()]))
+            .collect();
         lib.tracks.retain(|k, t| t.added != 0 || t.plays > 0 || t.liked || t.local() || keep.contains(k));
         if lib.folders.is_empty() && std::env::var_os("PLUME_MUSIC_DIR").is_none() {
             lib.folders.push(music_folder());
@@ -169,6 +195,10 @@ impl Library {
                 }
                 if t.gain.is_some() {
                     old.gain = t.gain;
+                }
+                // (a missing badge may only mean "not known")
+                if t.explicit {
+                    old.explicit = true;
                 }
             }
             None => {
@@ -293,6 +323,80 @@ impl Library {
             .collect();
         v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)).then(a.key.cmp(&b.key)));
         v.into_iter().take(50).map(|t| t.key.clone()).collect()
+    }
+
+    /// Puts the other version of a song (explicit or clean) in its place in every playlist; its likes, plays and dates
+    /// go with it. The old entry stays in the library, and `undo_swaps` puts everything back.
+    pub fn swap(&mut self, old_key: &str, new: Track) -> bool {
+        let Some(old) = self.tracks.get(old_key).cloned() else { return false };
+        if new.key == old_key || new.key.is_empty() {
+            return false;
+        }
+        let before = self.tracks.get(&new.key).cloned();
+        let mut rec = Swap {
+            old: old_key.to_string(),
+            new: new.key.clone(),
+            liked_old: old.liked,
+            liked_new: before.as_ref().is_some_and(|t| t.liked),
+            plays_new: before.as_ref().map_or(0, |t| t.plays),
+            last_new: before.as_ref().map_or(0, |t| t.last),
+            added_new: before.as_ref().map_or(0, |t| t.added),
+            ..Default::default()
+        };
+        let explicit = new.explicit;
+        let key = self.upsert(new);
+        if let Some(n) = self.tracks.get_mut(&key) {
+            n.explicit = explicit;
+            n.liked |= old.liked;
+            n.plays += old.plays;
+            n.last = n.last.max(old.last);
+            // the same place among the liked songs (sorted by date)
+            if old.added != 0 {
+                n.added = old.added;
+            }
+            n.checked = now();
+        }
+        if let Some(o) = self.tracks.get_mut(old_key) {
+            o.liked = false;
+            o.checked = now();
+        }
+        for p in self.playlists.iter_mut() {
+            for (i, k) in p.tracks.iter_mut().enumerate() {
+                if k == old_key {
+                    *k = key.clone();
+                    rec.places.push((p.id.clone(), i));
+                }
+            }
+        }
+        self.swaps.push(rec);
+        self.dirty = true;
+        true
+    }
+
+    /// Puts back every song replaced by its other version. Returns how many.
+    pub fn undo_swaps(&mut self) -> usize {
+        let all = std::mem::take(&mut self.swaps);
+        let n = all.len();
+        for s in all.into_iter().rev() {
+            for (pid, i) in &s.places {
+                if let Some(k) = self.playlists.iter_mut().find(|p| p.id == *pid).and_then(|p| p.tracks.get_mut(*i))
+                    && *k == s.new
+                {
+                    *k = s.old.clone();
+                }
+            }
+            if let Some(o) = self.tracks.get_mut(&s.old) {
+                o.liked = s.liked_old;
+            }
+            if let Some(t) = self.tracks.get_mut(&s.new) {
+                t.liked = s.liked_new;
+                t.plays = s.plays_new;
+                t.last = s.last_new;
+                t.added = s.added_new;
+            }
+        }
+        self.dirty = true;
+        n
     }
 
     /// Files that disappeared: the song stays (with its YouTube source if it has one) but loses its file.
@@ -433,6 +537,35 @@ mod tests {
         let t = &l.tracks["yt:a"];
         assert!(t.liked && t.title == "A" && t.artist == "B");
         assert_eq!(l.liked(), vec!["yt:a".to_string()]);
+    }
+
+    #[test]
+    fn swap_keeps_order_likes_and_plays() {
+        let mut l = Library::default();
+        for (k, liked, plays) in [("yt:a", false, 1), ("yt:clean", true, 7), ("yt:c", false, 0)] {
+            l.upsert(Track { key: k.into(), title: k.into(), added: 100, ..Default::default() });
+            let t = l.tracks.get_mut(k).unwrap();
+            t.liked = liked;
+            t.plays = plays;
+            t.last = 50;
+        }
+        let id = l.new_playlist("Mix");
+        l.playlist_mut(&id).unwrap().tracks = vec!["yt:a".into(), "yt:clean".into(), "yt:c".into(), "yt:clean".into()];
+        let before_tracks = l.playlist(&id).unwrap().tracks.clone();
+        assert!(l.swap("yt:clean", Track { key: "yt:dirty".into(), title: "Dirty".into(), explicit: true, ..Default::default() }));
+        let p = &l.playlist(&id).unwrap().tracks;
+        assert_eq!(p, &["yt:a", "yt:dirty", "yt:c", "yt:dirty"]);
+        let (n, o) = (&l.tracks["yt:dirty"], &l.tracks["yt:clean"]);
+        assert!(n.liked && n.plays == 7 && n.explicit && n.added == 100 && !o.liked);
+        assert_eq!(l.liked(), vec!["yt:dirty".to_string()]);
+        // nothing replaced by itself or by nothing
+        assert!(!l.swap("yt:a", Track { key: "yt:a".into(), ..Default::default() }));
+        assert!(!l.swap("yt:none", Track { key: "yt:x".into(), ..Default::default() }));
+        // undo: as it was
+        assert_eq!(l.undo_swaps(), 1);
+        assert_eq!(l.playlist(&id).unwrap().tracks, before_tracks);
+        assert!(l.tracks["yt:clean"].liked && !l.tracks["yt:dirty"].liked && l.tracks["yt:dirty"].plays == 0);
+        assert!(l.swaps.is_empty());
     }
 
     #[test]

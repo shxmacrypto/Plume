@@ -14,6 +14,7 @@ mod import;
 mod look07;
 mod media;
 mod perf;
+mod popups;
 mod priv07;
 mod pwgen;
 mod settings;
@@ -92,6 +93,8 @@ const UI_HTML: &str = concat!(
     "</script></body></html>"
 );
 const PAGE_JS: &str = include_str!("page.js");
+/// Inter, la police de l'interface, servie par plume://ui/inter.woff2.
+static INTER_WOFF2: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.woff2");
 
 /// Version (une seule source : Cargo.toml) et dépôt GitHub (vérification des mises à jour).
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -172,7 +175,11 @@ pub(crate) enum Ev {
     Fav(u32, String),
     Nav(u32, bool, bool),
     Blocked(u32, String),
-    Open(u32, String, bool),
+    /// window.open / target=_blank après un clic : la page attend la vue qui l'accueille (onglet ou fenêtre popup)
+    NewWin(NewWin),
+    /// Fenêtre popup (connexion…) : titre de sa page, fermeture par window.close()
+    PopTitle(tao::window::WindowId, String),
+    PopClose(tao::window::WindowId),
     Cmd(Who, Cmd),
     Active(u32, bool),
     Tick,
@@ -205,6 +212,24 @@ pub(crate) enum Ev {
     /// Fenêtre déplacée à la souris : (fenêtre, fin du déplacement). Sert quand c'est son seul onglet qu'on tire.
     Moving(u32, bool),
 }
+
+/// Nouvelle fenêtre demandée par une page : la vue créée (pas encore chargée) revient par `tx` et devient
+/// la fenêtre de window.open (vrai objet window, window.opener et postMessage).
+pub(crate) struct NewWin {
+    opener: u32,
+    url: String,
+    private: bool,
+    /// fenêtre avec taille ou position (connexion Google/Microsoft/Discord, paiement…) : (taille, position) CSS
+    popup: Option<PopupGeom>,
+    tx: std::sync::mpsc::Sender<Option<SendCore>>,
+}
+
+/// Taille et position CSS demandées par window.open.
+type PopupGeom = (Option<(f64, f64)>, Option<(f64, f64)>);
+
+/// Vue WebView2 passée au fil du gestionnaire de wry, qui la remet ensuite au fil de l'interface.
+pub(crate) struct SendCore(ICoreWebView2);
+unsafe impl Send for SendCore {}
 
 /// Fréquence du relevé mémoire (s) ; 0 = arrêté. Un seul fil, créé seulement quand on en a besoin.
 static RAM_EVERY: AtomicU32 = AtomicU32::new(0);
@@ -358,6 +383,10 @@ struct App {
     notes: Option<Value>,
     others: Vec<Win>,
     want_window: Vec<WinReq>,
+    /// Fenêtres popup ouvertes par les pages (connexion…), hors des fenêtres de Plume
+    popwins: Vec<(Window, WebView)>,
+    /// Prochain build_view : vue vide (window.open la remplit), sans navigation
+    adopt_blank: bool,
     proxy: EventLoopProxy<Ev>,
     ui: WebView,
     env: ICoreWebView2Environment,
@@ -539,6 +568,8 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         notes: None,
         others: vec![],
         want_window: vec![],
+        popwins: vec![],
+        adopt_blank: false,
         proxy: proxy.clone(),
         ui,
         env,
@@ -679,6 +710,15 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait; // ~0 % CPU au repos
         match event {
+            Event::WindowEvent { window_id, event, .. } if app.popwins.iter().any(|p| p.0.id() == window_id) => match event {
+                WindowEvent::CloseRequested => app.popwins.retain(|p| p.0.id() != window_id),
+                WindowEvent::Resized(sz) => {
+                    if let Some(p) = app.popwins.iter().find(|p| p.0.id() == window_id) {
+                        let _ = p.1.set_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: sz.into() });
+                    }
+                }
+                _ => {}
+            },
             Event::WindowEvent { window_id, event, .. } => {
                 if app.focus_window_id(window_id) {
                     match event {
@@ -693,6 +733,13 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
                     }
                 }
             }
+            Event::UserEvent(Ev::NewWin(r)) => app.new_win(target, r),
+            Event::UserEvent(Ev::PopTitle(w, t)) => {
+                if let Some(p) = app.popwins.iter().find(|p| p.0.id() == w) {
+                    p.0.set_title(&t);
+                }
+            }
+            Event::UserEvent(Ev::PopClose(w)) => app.popwins.retain(|p| p.0.id() != w),
             Event::UserEvent(ev) => app.on_event(ev),
             _ => {}
         }
@@ -1252,9 +1299,13 @@ impl App {
         if cont > 0 {
             b = b.with_profile_name(format!("plume-c{cont}")); // conteneur : cookies et stockage à part (#19)
         }
+        // vue pour window.open : WebView2 exige une vue jamais chargée, la page d'origine la remplit
+        let blank = std::mem::take(&mut self.adopt_blank);
+        if !blank {
+            b = b.with_url(if rl { "about:blank" } else { url.as_str() });
+        }
         let built = b
             .with_back_forward_navigation_gestures(self.cfg["navBtns"] == true && self.cfg["navSwipe"] == true)
-            .with_url(if rl { "about:blank" } else { url.as_str() })
             .with_bounds(self.content_rect())
             .with_visible(false)
             .with_devtools(true)
@@ -1266,14 +1317,25 @@ impl App {
             .with_on_page_load_handler(move |e, _| {
                 let _ = p2.send_event(Ev::Loading(id, matches!(e, PageLoadEvent::Started)));
             })
-            // Comme Chrome : window.open avec une taille (connexion Google/GitHub/Netlify, paiement…)
-            // → vraie fenêtre popup liée à la page (window.opener conservé) ; un simple lien → onglet.
+            // Comme Chrome : fenêtre ouverte par un script sans clic → bloquée (compteur du bouclier) ;
+            // window.open avec une taille (connexion Google/Microsoft/Discord, paiement…) → fenêtre popup de Plume,
+            // un simple lien → onglet. Dans les deux cas la vue devient la fenêtre de window.open (window.opener,
+            // postMessage, window.close). Jamais l'onglet lui-même.
             .with_new_window_req_handler(move |u, f| {
-                if is_popup(&f) {
-                    return NewWindowResponse::Allow;
+                // garde : l'onglet ne suit pas la fenêtre par script (popups::steer, dans hook_tab)
+                popups::note(id, &u, private, f.user_initiated);
+                if !f.user_initiated {
+                    let _ = p3.send_event(Ev::Blocked(id, popups::host(&u)));
+                    return NewWindowResponse::Deny;
                 }
-                let _ = p3.send_event(Ev::Open(id, u, private));
-                NewWindowResponse::Deny
+                // ce fil (créé par wry) attend la vue que la boucle de Plume crée
+                let popup = is_popup(&f).then(|| (f.size.map(|s| (s.width, s.height)), f.position.map(|p| (p.x, p.y))));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let _ = p3.send_event(Ev::NewWin(NewWin { opener: id, url: u, private, popup, tx }));
+                match rx.recv_timeout(Duration::from_secs(10)) {
+                    Ok(Some(c)) => NewWindowResponse::Create { webview: c.0 },
+                    _ => NewWindowResponse::Deny,
+                }
             })
             .with_ipc_handler(move |r| {
                 let _ = p4.send_event(Ev::Page(id, r.uri().to_string(), r.body().clone()));
@@ -1437,6 +1499,110 @@ impl App {
         self.push_lists();
     }
 
+    /// Requête, fenêtre ou redirection bloquée dans un onglet : compteur du bouclier et liste par domaine.
+    fn count_blocked(&mut self, id: u32, h: String) {
+        self.stat_add("b", 1.0);
+        if let Some(i) = self.idx(id) {
+            self.tabs[i].blocked += 1;
+            let bl = &mut self.tabs[i].bl;
+            match bl.iter().position(|x| x.0 == h) {
+                Some(k) => bl[k].1 += 1,
+                None if bl.len() < 300 => bl.push((h, 1)),
+                None => {}
+            }
+            if i == self.active {
+                self.js(&format!("blk({})", self.tabs[i].blocked));
+            }
+        }
+    }
+
+    /// window.open / target=_blank après un clic (Ev::NewWin) : crée la vue, vide, qui accueille la nouvelle page.
+    fn new_win(&mut self, target: &EventLoopWindowTarget<Ev>, r: NewWin) {
+        let mut core = None;
+        if self.focus_tab(r.opener) {
+            let (oc, page) = self.idx(r.opener).map_or((0, String::new()), |k| (self.tabs[k].cont, import::host_of(&self.tabs[k].url)));
+            let oc = if r.private { 0 } else { oc };
+            // fenêtre vers un domaine de pub connu : bloquée comme ses requêtes (sauf site où le bloqueur est coupé)
+            let h = popups::host(&r.url);
+            if adblock::listed(&h) && !adblock::allowed(&page) {
+                self.count_blocked(r.opener, h);
+            } else if let Some((size, pos)) = r.popup {
+                core = self.popup_window(target, size, pos, oc, r.private);
+            } else {
+                // même profil que la page d'origine (exigé par WebView2), donc même conteneur
+                self.open_cont = Some(oc);
+                self.next_opener = r.opener;
+                self.adopt_blank = true;
+                self.new_tab(Some(r.url.clone()), true, r.private);
+                self.adopt_blank = false;
+                core = self.tabs.get(self.active).and_then(|t| t.view.as_ref()).map(|v| v.webview());
+            }
+        }
+        let tab = self.tabs.get(self.active).map(|t| t.id);
+        // la page n'attend plus (délai dépassé) : l'onglet vide charge l'adresse lui-même
+        if r.tx.send(core.clone().map(SendCore)).is_err()
+            && r.popup.is_none()
+            && core.is_some()
+            && let Some(v) = tab.and_then(|t| self.idx(t)).and_then(|i| self.tabs[i].view.as_ref())
+        {
+            let _ = v.load_url(&r.url);
+        }
+    }
+
+    /// Fenêtre popup demandée avec une taille (connexion Google/Microsoft/Discord, paiement…) : vraie fenêtre
+    /// Windows avec sa vue, même profil que la page d'origine ; window.close() la ferme.
+    fn popup_window(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
+        size: Option<(f64, f64)>,
+        pos: Option<(f64, f64)>,
+        cont: u32,
+        private: bool,
+    ) -> Option<ICoreWebView2> {
+        let (w, h) = size.unwrap_or((500.0, 600.0));
+        let mut wb = WindowBuilder::new().with_title("Plume").with_inner_size(tao::dpi::LogicalSize::new(w.clamp(200.0, 1600.0), h.clamp(200.0, 1200.0)));
+        if let Some((x, y)) = pos {
+            wb = wb.with_position(tao::dpi::LogicalPosition::new(x, y));
+        }
+        let win = wb.build(target).ok()?;
+        let wid = win.id();
+        let (p1, p2, p3) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
+        let mut b = WebViewBuilder::new().with_environment(self.env.clone()).with_incognito(private);
+        if cont > 0 {
+            b = b.with_profile_name(format!("plume-c{cont}"));
+        }
+        let ui = self.wid;
+        let v = b
+            .with_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: win.inner_size().into() })
+            .with_devtools(true)
+            .with_document_title_changed_handler(move |t| {
+                let _ = p1.send_event(Ev::PopTitle(wid, t));
+            })
+            // depuis la popup : lien ou fenêtre au clic → onglet de Plume, script sans clic → bloqué
+            .with_new_window_req_handler(move |u, f| {
+                if f.user_initiated {
+                    let _ = p2.send_event(Ev::Ui(ui, json!({"c": "open", "u": u}).to_string()));
+                }
+                NewWindowResponse::Deny
+            })
+            .build_as_child(&win)
+            .ok()?;
+        let core = v.webview();
+        unsafe {
+            let mut tok = 0i64;
+            let _ = core.add_WindowCloseRequested(
+                &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                    let _ = p3.send_event(Ev::PopClose(wid));
+                    Ok(())
+                })),
+                &mut tok,
+            );
+        }
+        let _ = v.focus();
+        self.popwins.push((win, v));
+        Some(core)
+    }
+
     fn new_tab(&mut self, url: Option<String>, fg: bool, private: bool) {
         let id = self.next();
         // jamais au milieu des onglets épinglés
@@ -1506,6 +1672,7 @@ impl App {
             return;
         }
         let i = self.active;
+        popups::forget(self.tabs[i].id); // l'utilisateur va ailleurs lui-même : pas de garde anti-détournement
         // site toujours ouvert dans un conteneur (#19)
         if let Some(c) = self.cont_site(&url).filter(|c| *c != self.tabs[i].cont && !self.tabs[i].private) {
             if self.tabs[i].view.is_some() {
@@ -2712,7 +2879,6 @@ impl App {
             | Ev::PageFs(id, _)
             | Ev::Audio(id, _)
             | Ev::FocusBlock(id, _)
-            | Ev::Open(id, ..)
             | Ev::Cmd(Who::Tab(id), _) => self.focus_tab(*id),
             Ev::Dev(m) => self.focus_tab(m.tab()),
             // téléchargement : traité dans la fenêtre de son onglet (boîte « Enregistrer sous », onglet vide), toujours traité
@@ -2769,6 +2935,7 @@ impl App {
                 }
             }
             Ev::Moving(..) => {}
+            Ev::NewWin(_) | Ev::PopTitle(..) | Ev::PopClose(_) => {} // traités dans la boucle (fenêtres popup)
             Ev::Media(v) => self.js(&format!("MEDIA({v})")),
             Ev::Upd(v) => {
                 let st = v["state"].as_str().unwrap_or("");
@@ -2815,13 +2982,6 @@ impl App {
             Ev::RamTick => self.poll_procs(),
             Ev::Procs(list) => self.on_procs(list),
             Ev::Power => self.update_power(),
-            Ev::Open(oid, u, private) => {
-                // un lien ouvert depuis un conteneur y reste, sauf site associé à un autre conteneur (#19)
-                let oc = self.idx(oid).map_or(0, |k| self.tabs[k].cont);
-                self.open_cont = self.cont_site(&u).or((oc > 0).then_some(oc));
-                self.next_opener = oid;
-                self.new_tab(Some(u), true, private)
-            }
             Ev::Dev(m) => {
                 if let Some(js) = self.dev.on_msg(m) {
                     self.js(&js);
@@ -2836,21 +2996,7 @@ impl App {
             Ev::PageFs(id, on) => self.page_fullscreen(id, on),
             Ev::Audio(id, on) => self.on_audio(id, on),
             Ev::FocusBlock(id, u) => self.focus_block(id, &u),
-            Ev::Blocked(id, h) => {
-                self.stat_add("b", 1.0);
-                if let Some(i) = self.idx(id) {
-                    self.tabs[i].blocked += 1;
-                    let bl = &mut self.tabs[i].bl;
-                    match bl.iter().position(|x| x.0 == h) {
-                        Some(k) => bl[k].1 += 1,
-                        None if bl.len() < 300 => bl.push((h, 1)),
-                        None => {}
-                    }
-                    if i == self.active {
-                        self.js(&format!("blk({})", self.tabs[i].blocked));
-                    }
-                }
-            }
+            Ev::Blocked(id, h) => self.count_blocked(id, h),
             Ev::Title(id, t) => {
                 if let Some(i) = self.idx(id) {
                     if let Some(h) = self.history.first_mut()
@@ -3915,6 +4061,10 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
                     .body(std::borrow::Cow::Owned(data))
                     .unwrap();
             }
+            // Inter, la police de l'interface (SIL OFL, assets/fonts/OFL.txt)
+            if req.uri().path() == "/inter.woff2" {
+                return wry::http::Response::builder().header("Content-Type", "font/woff2").body(std::borrow::Cow::Borrowed(INTER_WOFF2)).unwrap();
+            }
             wry::http::Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")
                 .header("Cache-Control", "no-store")
@@ -4154,6 +4304,30 @@ unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<(
                         args.SetCancel(true)?;
                         let _ = pfb.send_event(Ev::FocusBlock(id, uri));
                         return Ok(());
+                    }
+                    // garde anti-détournement : juste après avoir ouvert une fenêtre, la page ne part pas vers un
+                    // autre site par script (pub « popunder » qui renvoie l'onglet d'origine vers la pub)
+                    if let Some(popup) = popups::recent(id) {
+                        let (mut user, mut redir) = (BOOL(0), BOOL(0));
+                        args.IsUserInitiated(&mut user)?;
+                        args.IsRedirected(&mut redir)?;
+                        let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+                        if let Ok(a3) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() {
+                            let _ = a3.NavigationKind(&mut kind);
+                        }
+                        let mut from = PWSTR::null();
+                        s.Source(&mut from)?;
+                        let from = webview2_com::take_pwstr(from);
+                        if !redir.as_bool() && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT {
+                            match popups::steer(&popup, &from, &uri, user.as_bool()) {
+                                popups::Steer::Go => {}
+                                popups::Steer::Drop => {
+                                    args.SetCancel(true)?;
+                                    let _ = pfb.send_event(Ev::Blocked(id, popups::host(&uri)));
+                                    return Ok(());
+                                }
+                            }
+                        }
                     }
                     let js_off = adblock::lite(&host) & adblock::LITE_JS != 0;
                     let st = s.Settings()?;

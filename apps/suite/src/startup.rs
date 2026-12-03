@@ -294,7 +294,8 @@ pub fn run(dark: bool) -> Result<Found, Quiet> {
         None => return Err(Quiet::NothingNew),
     };
     let mut news = News::new(&version);
-    news::load(&version, dark, &mut |part| news.add(part));
+    let since = news::since(&state.seen, plume_update::VERSION, &version);
+    news::load(&version, since.as_deref(), dark, &mut |part| news.add(part));
     if tag.is_none() && !news.has_content() {
         return Err(Quiet::Offline);
     }

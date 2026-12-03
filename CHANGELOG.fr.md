@@ -2,6 +2,31 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.4.0 - 2026-12-02
+
+**Verre liquide.** Plume Music en verre, le clip officiel derrière vos chansons, un cache plus malin, un nouvel égaliseur et la version de chaque chanson que vous préférez. Plume Web ne se fait plus voler l'onglet par les pubs. Et toutes les applis Plume écrivent maintenant en Inter.
+
+### Plume Music
+- **Verre liquide** : à activer dans *Paramètres > Apparence* (demande plus de performance). La barre latérale, la barre du lecteur, les menus, les cartes et « En cours » deviennent des plaques de verre qui courbent les couleurs derrière elles sur leurs bords, avec une lumière qui suit le curseur. Les pages arrivent en rebondissant, les menus s'ouvrent comme de la gelée, la barre du lecteur s'étire jusqu'à « En cours ». Deux intensités : subtil et fort. Désactivé, Plume Music reste exactement comme avant.
+- **Fond clip vidéo** : choisissez *Clip vidéo* dans le menu des fonds de « En cours » et le clip officiel de l'artiste joue derrière la chanson, sans le son et calé sur elle, même quand le clip a une intro plus longue. La pochette s'efface et la carte de la chanson rétrécit pour laisser voir la vidéo. Choisissez la qualité dans *Paramètres* (une qualité plus haute demande plus de performance). Les chansons sans clip officiel gardent les couleurs de la pochette.
+- **Cache plus malin** : les chansons que vous avez téléchargées ne sont jamais supprimées. Les chansons écoutées en streaming que vous écoutez souvent ou que vous aimez sont gardées, jusqu'à la taille choisie (de 500 Mo à illimité), et celles écoutées une seule fois peuvent être supprimées quelques chansons plus tard. *Paramètres* montre la place prise et peut le vider.
+- **Nouvel égaliseur** : dix bandes qui suivent vraiment la courbe dessinée, un préampli, treize préréglages, plus aucun clic quand on bouge un curseur, et aucune saturation quand on monte.
+- **Explicite ou propre** : choisissez la version que vous préférez. La recherche et la lecture automatique la trouvent directement, et un clic remplace les chansons de vos playlists par cette version (et un clic les remet).
+- **Paroles en verre sur vos jeux** : un septième style pour Ctrl+Maj+L, une plaque de verre où la ligne chantée brille à travers.
+- **Pochette sombre, fond sombre** : une pochette surtout noire donne maintenant un fond sombre, et plus un fond clair dans ses quelques autres couleurs.
+- **Contrôles plus compacts** dans « En cours ».
+
+### Plume Web
+- **Les pubs ne volent plus votre onglet** : sur les sites qui ouvrent des pop-ups (les sites de streaming par exemple), la page reste où elle est. Les pop-ups sans clic sont bloqués, ceux après un clic s'ouvrent dans un nouvel onglet, et une page ne peut plus envoyer votre onglet vers une pub.
+- **Les fenêtres de connexion marchent bien** : « Se connecter avec Google, Microsoft ou Discord » ouvre une vraie fenêtre qui répond au site et se ferme toute seule.
+- **Barre d'adresse** : un clic juste à côté du bouclier ou d'une autre icône l'ouvre au lieu de passer en saisie, et le panneau du bouclier s'ouvre juste en dessous.
+
+### Plume Suite
+- **Ce que vous avez manqué** : si vous sautez des versions, l'écran de mise à jour montre ce que chaque version sautée a apporté, de la plus récente à la plus ancienne.
+
+### Toutes les applis
+- **Une nouvelle police** : toutes les applis Plume et le site utilisent maintenant Inter, intégrée, pour que le texte soit le même sur tous les PC.
+
 ## 1.3.2 - 2026-12-02
 
 **Interface améliorée.** Les paroles par-dessus vos jeux, des fonds qui coulent avec la musique dans les couleurs de toute la pochette, un vrai plein écran et un aspect plus net partout dans Plume Music.

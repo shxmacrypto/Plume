@@ -45,7 +45,7 @@ pub fn have_ffmpeg() -> bool {
 }
 
 pub fn cache_dir() -> PathBuf {
-    data_dir().join("cache")
+    crate::cache::dir()
 }
 
 /// Downloads yt-dlp (and FFmpeg if asked). Blocking: call it on a thread.
@@ -154,15 +154,39 @@ pub fn big_thumb(url: &str, px: u32) -> String {
 
 /// Songs of YouTube Music for `q` (title, artists, album, length, cover).
 pub fn search(q: &str) -> Result<Vec<Track>, String> {
-    search_in(q, SONGS)
+    search_in(q, SONGS).map(|v| v.into_iter().map(|(t, _)| t).collect())
 }
 
 /// Music videos (some songs are on YouTube Music only as their video or "official audio").
 pub fn search_videos(q: &str) -> Result<Vec<Track>, String> {
-    search_in(q, VIDEOS)
+    search_in(q, VIDEOS).map(|v| v.into_iter().map(|(t, _)| t).collect())
 }
 
-fn search_in(q: &str, filter: &str) -> Result<Vec<Track>, String> {
+/// The "E" badge of YouTube Music (explicit lyrics), on a song of a search or of a radio.
+pub fn explicit_badge(r: &Value) -> bool {
+    ["badges", "subtitleBadges"].iter().filter_map(|k| r[*k].as_array()).flatten().any(|b| {
+        let m = &b["musicInlineBadgeRenderer"];
+        m.pointer("/icon/iconType").and_then(|t| t.as_str()) == Some("MUSIC_EXPLICIT_BADGE")
+            || m.pointer("/accessibilityData/accessibilityData/label").and_then(|t| t.as_str()).is_some_and(|l| l.eq_ignore_ascii_case("explicit"))
+    })
+}
+
+/// What kind of video YouTube Music says it is: "MUSIC_VIDEO_TYPE_OMV" (the official clip), "…_ATV" (the song with its
+/// cover), "…_UGC" (anybody's upload), "…_OFFICIAL_SOURCE_MUSIC"…
+fn video_type(v: &Value) -> String {
+    const CONFIG: &str = "/watchEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType";
+    [
+        format!("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint{CONFIG}"),
+        format!("/navigationEndpoint{CONFIG}"),
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(|t| t.as_str()))
+    .unwrap_or("")
+    .to_string()
+}
+
+/// Songs (or videos) and what kind of video each one is.
+fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> {
     let v = innertube("search", json!({ "query": q, "params": filter }))?;
     let mut out = Vec::new();
     let sections = v
@@ -203,18 +227,21 @@ fn search_in(q: &str, filter: &str) -> Result<Vec<Track>, String> {
             }
             let thumbs = r.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails").and_then(|t| t.as_array()).cloned().unwrap_or_default();
             let cover = thumbs.last().and_then(|t| t["url"].as_str()).map(|u| big_thumb(u, 544));
-            let explicit = r["badges"].to_string().contains("EXPLICIT");
-            out.push(Track {
-                key: format!("yt:{id}"),
-                title,
-                artist: artists.join(", "),
-                album,
-                dur,
-                yt: Some(id.to_string()),
-                cover,
-                explicit,
-                ..Default::default()
-            });
+            let explicit = explicit_badge(r);
+            out.push((
+                Track {
+                    key: format!("yt:{id}"),
+                    title,
+                    artist: artists.join(", "),
+                    album,
+                    dur,
+                    yt: Some(id.to_string()),
+                    cover,
+                    explicit,
+                    ..Default::default()
+                },
+                video_type(r),
+            ));
         }
     }
     Ok(out)
@@ -336,20 +363,35 @@ pub fn score(want: &Track, got: &Track) -> f64 {
     (if far { s * 0.5 } else { s }).clamp(0.0, 1.0)
 }
 
-fn best_of(want: &Track, results: Vec<Track>) -> Option<(f64, Track)> {
-    results.into_iter().take(8).map(|t| (score(want, &t), t)).max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+/// The best match; when a version is wanted (`explicit`: Some(true) explicit, Some(false) clean) and the other version
+/// of the same song is about as good, that one.
+pub fn best_of(want: &Track, results: Vec<Track>, explicit: Option<bool>) -> Option<(f64, Track)> {
+    let scored: Vec<(f64, Track)> = results.into_iter().take(8).map(|t| (score(want, &t), t)).collect();
+    let best = scored.iter().max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))?.clone();
+    let wanted = explicit.or(want.explicit.then_some(true));
+    if let Some(w) = wanted
+        && best.1.explicit != w
+        && let Some(twin) = scored
+            .iter()
+            .filter(|(s, t)| t.explicit == w && *s >= best.0 - 0.12 && same_song(&best.1, t))
+            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+    {
+        return Some(twin.clone());
+    }
+    Some(best)
 }
 
 /// The YouTube Music song for a song known by its title, artist and length (an imported one). None: nothing close.
-/// Songs first; then the music videos (some songs are only there, like Drake's "Hotline Bling").
-pub fn find_match(want: &Track) -> Option<Track> {
+/// Songs first; then the music videos (some songs are only there, like Drake's "Hotline Bling"). `explicit`: the
+/// version wanted when both exist (None: the one the service had, or YouTube Music's first).
+pub fn find_match(want: &Track, explicit: Option<bool>) -> Option<Track> {
     let q = format!("{} {}", want.artist.split(',').next().unwrap_or(""), bare_title(&want.title));
-    if let Some((s, t)) = search(q.trim()).ok().and_then(|r| best_of(want, r))
+    if let Some((s, t)) = search(q.trim()).ok().and_then(|r| best_of(want, r, explicit))
         && s >= 0.55
     {
         return Some(t);
     }
-    let (s, mut t) = search_videos(q.trim()).ok().and_then(|r| best_of(want, r))?;
+    let (s, mut t) = search_videos(q.trim()).ok().and_then(|r| best_of(want, r, None))?;
     if s < 0.6 {
         return None;
     }
@@ -359,6 +401,403 @@ pub fn find_match(want: &Track) -> Option<Track> {
     t.album = want.album.clone();
     t.cover = want.cover.clone().or_else(|| itunes_cover(want)).or(t.cover);
     Some(t)
+}
+
+// ───────────────────────── explicit and clean versions ─────────────────────────
+
+/// Words that only say which version a song is.
+const VERSION_WORDS: [&str; 11] = ["clean", "explicit", "edited", "edit", "censored", "uncensored", "dirty", "version", "radio", "lp", "album"];
+
+/// The title (or album) without what only names the version: "(Clean)", "[Explicit]", "(Edited Version)", "- Clean".
+pub fn plain_title(s: &str) -> String {
+    let only_version = |inner: &str| {
+        let w: Vec<String> = inner.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect();
+        !w.is_empty()
+            && w.iter().all(|w| VERSION_WORDS.contains(&w.as_str()))
+            && w.iter().any(|w| matches!(w.as_str(), "clean" | "explicit" | "edited" | "censored" | "uncensored" | "dirty"))
+    };
+    let mut out = s.to_string();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        let mut from = 0;
+        while let Some(i) = out[from..].find(open).map(|i| i + from) {
+            let Some(len) = out[i + 1..].find(close) else { break };
+            if only_version(&out[i + 1..i + 1 + len]) {
+                out.replace_range(i..i + len + 2, "");
+            } else {
+                from = i + 1;
+            }
+        }
+    }
+    if let Some(i) = out.rfind(" - ")
+        && only_version(&out[i + 3..])
+    {
+        out.truncate(i);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Two entries of the same song (whatever their version): same title and main artist, same album or same length,
+/// lengths close.
+pub fn same_song(a: &Track, b: &Track) -> bool {
+    let title = |t: &Track| words(&bare_title(&plain_title(&t.title)));
+    if title(a).is_empty() || title(a) != title(b) {
+        return false;
+    }
+    let main = |t: &Track| words(t.artist.split([',', '&']).next().unwrap_or(""));
+    let (ma, mb) = (main(a), main(b));
+    let all_b = words(&b.artist);
+    let all_a = words(&a.artist);
+    if ma.is_empty() || mb.is_empty() || !(ma.iter().all(|w| all_b.contains(w)) || mb.iter().all(|w| all_a.contains(w))) {
+        return false;
+    }
+    let known = a.dur > 0.0 && b.dur > 0.0;
+    let gap = (a.dur - b.dur).abs();
+    if known && gap > 8.0 {
+        return false;
+    }
+    let album = |t: &Track| words(&plain_title(&t.album));
+    let same_album = a.album.is_empty() || b.album.is_empty() || album(a) == album(b);
+    same_album || (known && gap <= 2.0)
+}
+
+/// With a version wanted, a list keeps one entry per song: the wanted version, at the place of the first of the two.
+/// Songs with one version stay as they are.
+pub fn prefer(list: Vec<Track>, explicit: Option<bool>) -> Vec<Track> {
+    let Some(w) = explicit else { return list };
+    let mut out: Vec<Track> = Vec::with_capacity(list.len());
+    let mut used = vec![false; list.len()];
+    for i in 0..list.len() {
+        if used[i] {
+            continue;
+        }
+        let t = &list[i];
+        let twin = (0..list.len()).find(|&j| j != i && !used[j] && list[j].explicit != t.explicit && same_song(t, &list[j]));
+        match twin {
+            Some(j) => {
+                used[i] = true;
+                used[j] = true;
+                out.push(if t.explicit == w { t.clone() } else { list[j].clone() });
+            }
+            None => {
+                used[i] = true;
+                out.push(t.clone());
+            }
+        }
+    }
+    out
+}
+
+/// What a search says about the other version of a song.
+#[derive(Debug, Default)]
+pub struct Version {
+    /// The wanted version of the same song, if YouTube Music has it.
+    pub other: Option<Track>,
+    /// The song itself was in the results: whether it is explicit.
+    pub itself: Option<bool>,
+}
+
+/// Looks for the explicit (or clean) version of a song on YouTube Music.
+pub fn find_version(t: &Track, explicit: bool) -> Result<Version, String> {
+    let q = format!("{} {}", t.artist.split(',').next().unwrap_or(""), bare_title(&plain_title(&t.title)));
+    let found = search(q.trim())?;
+    Ok(pick_version(t, found, explicit))
+}
+
+pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version {
+    let itself = found.iter().find(|r| r.key == t.key).map(|r| r.explicit);
+    let other = found
+        .into_iter()
+        .filter(|r| r.key != t.key && r.explicit == explicit && same_song(t, r))
+        .map(|r| (score(t, &r), r))
+        .filter(|(s, _)| *s >= 0.5)
+        .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(_, r)| r);
+    Version { other, itself }
+}
+
+// ───────────────────────── music videos ─────────────────────────
+
+/// Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio
+/// with its cover, its lyric video, its instrumental…).
+const CLIP_JUNK: [&str; 19] = [
+    "lyric",
+    "lyrics",
+    "visualizer",
+    "visualiser",
+    "audio",
+    "letra",
+    "paroles",
+    "karaoke",
+    "fan",
+    "instrumental",
+    "remix",
+    "live",
+    "cover",
+    "acoustic",
+    "teaser",
+    "trailer",
+    "sped",
+    "slowed",
+    "nightcore",
+];
+
+/// Is this video the official clip of the song: official ("OMV"), same song, not a lyric video, close length (a clip
+/// may be up to two minutes longer, for its scenes: its sound then has to say where the song is in it, see `clip_sync`).
+pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool {
+    if kind != "MUSIC_VIDEO_TYPE_OMV" {
+        return false;
+    }
+    // every word here ("words" leaves out "audio" and "official")
+    let all = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
+    let st = all(&song.title);
+    if all(&v.title).iter().any(|w| CLIP_JUNK.contains(&w.as_str()) && !st.contains(w)) {
+        return false;
+    }
+    if song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > 20.0 || v.dur - song.dur > 120.0) {
+        return false;
+    }
+    let plain = Track { title: plain_title(&song.title), dur: 0.0, ..song.clone() };
+    score(&plain, &Track { dur: 0.0, ..v.clone() }) >= 0.6
+}
+
+/// The official music video of a song (its YouTube id), if there is one: YouTube Music's own "video" side of the song
+/// first, then its search of videos.
+pub fn find_clip(t: &Track) -> Option<Track> {
+    if let Some(id) = &t.yt
+        && let Ok(v) = innertube("next", json!({ "videoId": id, "isAudioOnly": true }))
+        && let Some(first) = v
+            .pointer("/contents/singleColumnMusicWatchNextResultsRenderer/tabbedRenderer/watchNextTabbedResultsRenderer/tabs/0/tabRenderer/content/musicQueueRenderer/content/playlistPanelRenderer/contents/0")
+    {
+        let primary = first.pointer("/playlistPanelVideoWrapperRenderer/primaryRenderer/playlistPanelVideoRenderer").unwrap_or(&first["playlistPanelVideoRenderer"]);
+        let mut sides = vec![primary];
+        if let Some(c) = first.pointer("/playlistPanelVideoWrapperRenderer/counterpart/0/counterpartRenderer/playlistPanelVideoRenderer") {
+            sides.push(c);
+        }
+        for r in sides {
+            let Some(vid) = r["videoId"].as_str() else { continue };
+            let v = Track {
+                key: format!("yt:{vid}"),
+                title: runs_text(&r["title"]),
+                artist: r["longBylineText"]["runs"].as_array().and_then(|a| a.first()).and_then(|x| x["text"].as_str()).unwrap_or("").to_string(),
+                dur: parse_clock(&runs_text(&r["lengthText"])).unwrap_or(0.0),
+                yt: Some(vid.to_string()),
+                ..Default::default()
+            };
+            let kind = video_type(r);
+            let ok = clip_ok(t, &v, &kind);
+            crate::clip::log(format!("clip: next {vid} {kind} {:?} {:.0}s ok={ok}", v.title, v.dur));
+            if ok {
+                return Some(v);
+            }
+        }
+    }
+    let q = format!("{} {}", t.artist.split(',').next().unwrap_or(""), bare_title(&plain_title(&t.title)));
+    let found = match search_in(q.trim(), VIDEOS) {
+        Ok(f) => f,
+        Err(e) => {
+            crate::clip::log(format!("clip: video search {q:?} failed: {e}"));
+            return None;
+        }
+    };
+    if crate::clip::logging() {
+        for (v, kind) in found.iter().take(6) {
+            crate::clip::log(format!(
+                "clip: search {} {kind} {:?} by {:?} {:.0}s (song {:.0}s) ok={}",
+                v.key,
+                v.title,
+                v.artist,
+                v.dur,
+                t.dur,
+                clip_ok(t, v, kind)
+            ));
+        }
+    }
+    found.into_iter().take(6).filter(|(v, kind)| clip_ok(t, v, kind)).map(|(v, _)| (score(t, &v), v)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| v)
+}
+
+/// The name of a song's files in the cache (its music video's files start with it too).
+fn clip_name(t: &Track, clip_id: &str) -> String {
+    cache_name(t).unwrap_or_else(|| format!("yt-v{}", crate::library::safe_name(clip_id)))
+}
+
+/// Where a song's music video is kept: next to its sound in the cache (they go together), one file per height.
+pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf {
+    cache_dir().join(format!("{}.clip.{height}.mp4", clip_name(t, clip_id)))
+}
+
+/// How far ahead of the song its clip `v` plays (seconds), kept in the cache next to it ("<clip id> <seconds>").
+/// None: the clip's sound is not the song's recording, and the clip is too much longer than the song to be played in
+/// time without knowing where the song is in it.
+fn clip_sync(t: &Track, v: &Track) -> Option<f64> {
+    let id = v.yt.as_deref().unwrap_or("");
+    let path = cache_dir().join(format!("{}.clip.sync", clip_name(t, id)));
+    if let Ok(s) = std::fs::read_to_string(&path) {
+        let mut p = s.split_whitespace();
+        if p.next() == Some(id)
+            && let Some(o) = p.next().and_then(|o| o.parse::<f64>().ok())
+        {
+            return Some(o);
+        }
+    }
+    let long = t.dur > 0.0 && v.dur > 0.0 && (v.dur - t.dur).abs() > 20.0;
+    let start = Instant::now();
+    let found = clip_offset(t, id);
+    crate::clip::log(format!("clip: where the song is in the clip ({:.0}s, song {:.0}s): {found:?} in {:.1}s", v.dur, t.dur, start.elapsed().as_secs_f64()));
+    let o = match found {
+        Ok(Some(o)) => o,
+        // (not saved: the song may still be downloading, or the network down)
+        Err(_) => return (!long).then_some(0.0),
+        Ok(None) if long => return None,
+        Ok(None) => 0.0,
+    };
+    let _ = std::fs::write(&path, format!("{id} {o:.3}"));
+    Some(o)
+}
+
+/// Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
+fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<f64>, String> {
+    let song = match t.path.as_ref().filter(|p| p.is_file()) {
+        Some(p) => p.clone(),
+        None => {
+            // the song's own download is usually done long before
+            let start = Instant::now();
+            loop {
+                if let Some(p) = cached(t) {
+                    break p;
+                }
+                if start.elapsed() > Duration::from_secs(90) {
+                    return Err("the song is not in the cache".into());
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    };
+    if !have_ytdlp() {
+        return Err("yt-dlp missing".into());
+    }
+    let name = clip_name(t, clip_id);
+    let sound = cache_dir().join(format!("{name}.clip.sound.m4a"));
+    let marker = cache_dir().join(format!("{name}.clip.sound.downloading"));
+    let _ = std::fs::write(&marker, b"");
+    let ok = cmd()
+        .args(["-f", "140/bestaudio[ext=m4a]", "--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
+        .arg(&sound)
+        .arg("--")
+        .arg(format!("https://www.youtube.com/watch?v={clip_id}"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let r = if ok {
+        crate::align::mono(&song).and_then(|a| Ok(crate::align::offset(&a, &crate::align::mono(&sound)?)))
+    } else {
+        Err("its sound could not be fetched".into())
+    };
+    let _ = std::fs::remove_file(&sound);
+    let _ = std::fs::remove_file(&marker);
+    r
+}
+
+/// The yt-dlp choice of a music video at `h` lines: picture only, H.264 in MP4 (what Windows always decodes), from
+/// YouTube's DASH streams (its HLS ones arrive as MPEG-TS, which Media Foundation will not read as an MP4); the height
+/// closest to `h` without going over, else the smallest above. Another MP4 codec (AV1) only when there is no H.264.
+pub fn clip_format(h: u32) -> [String; 4] {
+    ["-f".into(), "bv*[vcodec^=avc1][ext=mp4][protocol=https]/bv*[ext=mp4][protocol=https]".into(), "-S".into(), format!("res:{h}")]
+}
+
+/// Fetches the music video `v` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into
+/// the cache, as a plain MP4, with how far ahead of the song it plays. None: it cannot be played in time with the song.
+/// Blocking: call it on a thread.
+pub fn fetch_clip(t: &Track, v: &Track, height: u32) -> Result<Option<(PathBuf, f64)>, String> {
+    let clip_id = v.yt.as_deref().unwrap_or("");
+    let Some(offset) = clip_sync(t, v) else { return Ok(None) };
+    let h = height.clamp(144, 2160);
+    let file = clip_path(t, clip_id, h);
+    let marker = file.with_extension("downloading");
+    if file.is_file() && !marker.exists() {
+        // (one fetched by an earlier version may still be in fragments)
+        if crate::mp4::fragmented(&file) {
+            let _ = std::fs::write(&marker, b"");
+            let r = plain_clip(&file);
+            let _ = std::fs::remove_file(&marker);
+            r?;
+        }
+        return Ok(Some((file, offset)));
+    }
+    if !have_ytdlp() {
+        return Err("yt-dlp missing".into());
+    }
+    std::fs::create_dir_all(cache_dir()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::write(&marker, b"");
+    let format = clip_format(h);
+    crate::clip::log(format!("clip: yt-dlp {} -o {} {clip_id}", format.join(" "), file.display()));
+    let start = Instant::now();
+    let out = cmd()
+        .args(&format)
+        .args(["--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
+        .arg(&file)
+        .arg("--")
+        .arg(format!("https://www.youtube.com/watch?v={clip_id}"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output();
+    let ok = out.as_ref().is_ok_and(|o| o.status.success()) && file.is_file();
+    if crate::clip::logging() {
+        match &out {
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                let tail: Vec<&str> = err.lines().rev().take(6).collect();
+                crate::clip::log(format!("clip: yt-dlp exit {:?} in {:.1}s, stderr: {}", o.status.code(), start.elapsed().as_secs_f64(), tail.join(" | ")));
+            }
+            Err(e) => crate::clip::log(format!("clip: yt-dlp did not start: {e}")),
+        }
+        if ok {
+            crate::clip::log(format!("clip: file {} bytes, {}", std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0), probe(&file)));
+        }
+    }
+    let ok = ok && plain_clip(&file).is_ok();
+    let _ = std::fs::remove_file(&marker);
+    if !ok {
+        let _ = std::fs::remove_file(&file);
+        return Err("video download failed".into());
+    }
+    crate::cache::request(crate::cache::Job::Trim);
+    Ok(Some((file, offset)))
+}
+
+/// YouTube's DASH video comes in fragments, and Media Foundation cannot seek in those (it jumps to the end): the file
+/// is rewritten as a plain MP4, the pictures untouched. A file it cannot rewrite is deleted (the cover instead).
+fn plain_clip(file: &Path) -> Result<(), String> {
+    if !crate::mp4::fragmented(file) {
+        return Ok(());
+    }
+    let tmp = file.with_extension("plain.mp4");
+    let start = Instant::now();
+    let r = crate::mp4::defragment(file, &tmp).and_then(|_| std::fs::rename(&tmp, file).map_err(|e| e.to_string()));
+    crate::clip::log(format!("clip: fragments rewritten as a plain MP4 in {:.2}s: {r:?}", start.elapsed().as_secs_f64()));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(file);
+    } else if crate::clip::logging() {
+        crate::clip::log(format!("clip: plain file {}", probe(file)));
+    }
+    r
+}
+
+/// For the log: what a video file holds (ffprobe, next to FFmpeg, when it is there).
+fn probe(file: &Path) -> String {
+    let exe = tools_dir().join("ffprobe.exe");
+    if !exe.is_file() {
+        return "(no ffprobe)".into();
+    }
+    Command::new(exe)
+        .creation_flags(NO_WINDOW)
+        .args(["-v", "error", "-show_entries", "format=format_name:stream=codec_name,profile,width,height", "-of", "compact"])
+        .arg(file)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).replace(['\r', '\n'], " "))
+        .unwrap_or_default()
 }
 
 /// The album cover of a song from Apple's public search (600 px).
@@ -416,6 +855,7 @@ pub fn radio(id: &str) -> Result<Vec<Track>, String> {
             dur: parse_clock(&runs_text(&r["lengthText"])).unwrap_or(0.0),
             yt: Some(vid.to_string()),
             cover,
+            explicit: explicit_badge(r),
             ..Default::default()
         });
     }
@@ -560,47 +1000,10 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
             let _ = std::fs::remove_file(&f2);
             let _ = std::fs::remove_file(&marker);
         }
-        trim_cache();
+        // the cache makes room on its own thread (the often played songs stay)
+        crate::cache::request(crate::cache::Job::Trim);
     });
     Ok((file, g))
-}
-
-/// Cache size limit (MB), from the settings; the oldest songs go first.
-pub static CACHE_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(2048);
-
-pub fn cache_size() -> u64 {
-    std::fs::read_dir(cache_dir()).map(|r| r.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0)
-}
-
-pub fn trim_cache() {
-    let limit = CACHE_MB.load(Ordering::Relaxed) * 1024 * 1024;
-    let Ok(rd) = std::fs::read_dir(cache_dir()) else { return };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
-        .flatten()
-        .filter_map(|e| {
-            let m = e.metadata().ok()?;
-            Some((m.accessed().or_else(|_| m.modified()).ok()?, m.len(), e.path()))
-        })
-        .filter(|(_, _, p)| p.extension().is_none_or(|e| e != "downloading"))
-        .collect();
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
-    files.sort_by_key(|f| f.0);
-    for (_, len, p) in files {
-        if total <= limit {
-            break;
-        }
-        if std::fs::remove_file(&p).is_ok() {
-            total -= len;
-        }
-    }
-}
-
-pub fn clear_cache() {
-    if let Ok(rd) = std::fs::read_dir(cache_dir()) {
-        for e in rd.flatten() {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
 }
 
 /// Saves a song for good in `folder` ("Artist - Title.m4a"), with its tags and cover. The sound comes from the
@@ -819,15 +1222,114 @@ mod tests {
         assert_eq!(bare_title("Song feat. X"), "Song");
     }
 
+    fn t(key: &str, title: &str, artist: &str, album: &str, dur: f64, explicit: bool) -> Track {
+        Track {
+            key: key.into(),
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            dur,
+            explicit,
+            yt: Some(key[3..].into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn explicit_badges() {
+        let song = serde_json::json!({ "badges": [{ "musicInlineBadgeRenderer": { "icon": { "iconType": "MUSIC_EXPLICIT_BADGE" },
+            "accessibilityData": { "accessibilityData": { "label": "Explicit" } } } }] });
+        assert!(explicit_badge(&song));
+        let label_only = serde_json::json!({ "subtitleBadges": [{ "musicInlineBadgeRenderer": { "accessibilityData": { "accessibilityData": { "label": "Explicit" } } } }] });
+        assert!(explicit_badge(&label_only));
+        // another badge (a download mark), or none: clean
+        let other = serde_json::json!({ "badges": [{ "musicInlineBadgeRenderer": { "icon": { "iconType": "OFFLINE_PIN" } } }] });
+        assert!(!explicit_badge(&other));
+        assert!(!explicit_badge(&serde_json::json!({ "title": "Explicit Content" })));
+    }
+
+    #[test]
+    fn versions_of_a_song() {
+        assert_eq!(plain_title("Night Drive (Clean)"), "Night Drive");
+        assert_eq!(plain_title("Night Drive [Explicit Version]"), "Night Drive");
+        assert_eq!(plain_title("Night Drive (Radio Edit) - Clean"), "Night Drive (Radio Edit)");
+        assert_eq!(plain_title("Night Drive (Live)"), "Night Drive (Live)");
+        assert_eq!(plain_title("Clean Water"), "Clean Water");
+        let e = t("yt:e1", "Night Drive", "The Tin Boats", "Harbour", 201.0, true);
+        let c = t("yt:c1", "Night Drive (Clean)", "The Tin Boats", "Harbour (Clean)", 200.0, false);
+        let live = t("yt:l1", "Night Drive (Live)", "The Tin Boats", "Harbour Live", 260.0, false);
+        let other = t("yt:o1", "Night Drive", "Velvet Ladder", "Roads", 201.0, false);
+        let single = t("yt:s1", "Night Drive", "The Tin Boats feat. Marble Foxes", "", 200.5, false);
+        assert!(same_song(&e, &c) && same_song(&c, &e));
+        assert!(!same_song(&e, &live) && !same_song(&e, &other));
+        assert!(same_song(&e, &single));
+        // a different album and 5 s apart: not sure enough
+        assert!(!same_song(&e, &t("yt:x", "Night Drive", "The Tin Boats", "Greatest Hits", 206.0, false)));
+
+        // a search list keeps the wanted version at the place of the first one; songs with one version stay
+        let list = vec![c.clone(), live.clone(), e.clone(), other.clone()];
+        let keys = |v: Vec<Track>| v.into_iter().map(|t| t.key).collect::<Vec<_>>();
+        assert_eq!(keys(prefer(list.clone(), Some(true))), ["yt:e1", "yt:l1", "yt:o1"]);
+        assert_eq!(keys(prefer(list.clone(), Some(false))), ["yt:c1", "yt:l1", "yt:o1"]);
+        assert_eq!(keys(prefer(list.clone(), None)), ["yt:c1", "yt:l1", "yt:e1", "yt:o1"]);
+
+        // the other version of a song from its search
+        let v = pick_version(&c, list.clone(), true);
+        assert_eq!(v.other.map(|t| t.key).as_deref(), Some("yt:e1"));
+        assert_eq!(v.itself, Some(false));
+        // only one version exists: nothing, the song stays
+        let v = pick_version(&live, list.clone(), true);
+        assert!(v.other.is_none());
+        let v = pick_version(&e, vec![e.clone(), other.clone()], false);
+        assert!(v.other.is_none() && v.itself == Some(true));
+
+        // matching an imported song: the version wanted when both are close
+        let want = Track { title: "Night Drive".into(), artist: "The Tin Boats".into(), dur: 200.0, ..Default::default() };
+        assert_eq!(best_of(&want, list.clone(), Some(false)).unwrap().1.key, "yt:c1");
+        assert_eq!(best_of(&want, list.clone(), Some(true)).unwrap().1.key, "yt:e1");
+        // the service said explicit: that one when nothing is preferred
+        assert_eq!(best_of(&Track { explicit: true, ..want.clone() }, vec![c.clone(), e.clone()], None).unwrap().1.key, "yt:e1");
+        // only the clean one exists: it is taken all the same
+        assert_eq!(best_of(&want, vec![c.clone(), other.clone()], Some(true)).unwrap().1.key, "yt:c1");
+    }
+
+    #[test]
+    fn official_clips_only() {
+        let song = t("yt:a1", "Night Drive", "The Tin Boats", "Harbour", 200.0, false);
+        let clip = t("yt:v1", "The Tin Boats - Night Drive (Official Video)", "The Tin Boats", "", 212.0, false);
+        assert!(clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_OMV"));
+        assert!(!clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_UGC"));
+        assert!(!clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_ATV"));
+        let lyric = t("yt:v2", "Night Drive (Lyric Video)", "The Tin Boats", "", 200.0, false);
+        assert!(!clip_ok(&song, &lyric, "MUSIC_VIDEO_TYPE_OMV"));
+        // longer for its scenes: up to two minutes (its sound will say where the song is in it)
+        let scenes = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 290.0, false);
+        assert!(clip_ok(&song, &scenes, "MUSIC_VIDEO_TYPE_OMV"));
+        let long = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 330.0, false);
+        assert!(!clip_ok(&song, &long, "MUSIC_VIDEO_TYPE_OMV"));
+        let short = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 170.0, false);
+        assert!(!clip_ok(&song, &short, "MUSIC_VIDEO_TYPE_OMV"));
+        let other = t("yt:v4", "Morning Walk (Official Video)", "The Tin Boats", "", 200.0, false);
+        assert!(!clip_ok(&song, &other, "MUSIC_VIDEO_TYPE_OMV"));
+        // what YouTube Music also calls official: the song with its cover, its instrumental
+        let audio = t("yt:v5", "Night Drive (Official Audio)", "The Tin Boats", "", 201.0, false);
+        assert!(!clip_ok(&song, &audio, "MUSIC_VIDEO_TYPE_OMV"));
+        let inst = t("yt:v6", "Night Drive (Official Instrumental)", "The Tin Boats", "", 201.0, false);
+        assert!(!clip_ok(&song, &inst, "MUSIC_VIDEO_TYPE_OMV"));
+        // unless the song is that version itself
+        let live = t("yt:a2", "Night Drive (Live)", "The Tin Boats", "", 200.0, false);
+        assert!(clip_ok(&live, &t("yt:v7", "Night Drive (Live) [Official Video]", "The Tin Boats", "", 205.0, false), "MUSIC_VIDEO_TYPE_OMV"));
+    }
+
     #[test]
     #[ignore] // network
     fn live_search() {
         let r = search("the weeknd blinding lights").unwrap();
         assert!(r.iter().any(|t| t.title == "Blinding Lights" && t.artist.contains("Weeknd") && t.dur > 150.0), "{r:?}");
         // only a video on YouTube Music
-        let hb = find_match(&Track { title: "Hotline Bling".into(), artist: "Drake".into(), dur: 267.0, ..Default::default() }).expect("Hotline Bling");
+        let hb = find_match(&Track { title: "Hotline Bling".into(), artist: "Drake".into(), dur: 267.0, ..Default::default() }, None).expect("Hotline Bling");
         assert!(hb.yt.is_some() && hb.title == "Hotline Bling" && hb.cover.as_deref().is_some_and(|c| c.contains("mzstatic")), "{hb:?}");
-        let m = find_match(&Track { title: "Blinding Lights".into(), artist: "The Weeknd".into(), dur: 200.0, ..Default::default() }).unwrap();
+        let m = find_match(&Track { title: "Blinding Lights".into(), artist: "The Weeknd".into(), dur: 200.0, ..Default::default() }, None).unwrap();
         assert_eq!(m.title, "Blinding Lights");
         let r = radio(m.yt.as_deref().unwrap()).unwrap();
         assert!(r.len() >= 10 && r.iter().all(|t| t.yt.is_some() && !t.title.is_empty() && t.dur > 0.0), "{}", r.len());

@@ -36,7 +36,7 @@ fn format(c: &Canvas, size: f32, weight: u32, align: Align, mono: bool) -> Optio
             .dw
             .CreateTextFormat(
                 &HSTRING::from(family),
-                None,
+                c.gfx.fonts_for(family),
                 DWRITE_FONT_WEIGHT(weight as i32),
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,

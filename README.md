@@ -96,8 +96,9 @@ And much more, each feature optional and free when switched off:
   taps, long-presses, drags, zooms and types (accents included). A permanent password for your own devices, five wrong
   tries lock the PC, and the screen goes straight from device to device, encrypted.
 - **[Plume Music](apps/music)**: listen together in a Jam, search YouTube Music, paste a Spotify, Apple Music or SoundCloud link to import a playlist,
-  playlists in your own order, synced lyrics, visualizers, Apple Music's animated covers, a moving background (cover colors, blur or your GIF), gapless and
-  crossfade, a 10-band equalizer, autoplay of similar songs, downloads in M4A or MP3, media keys. 5 MB, native.
+  playlists in your own order, synced lyrics (also over your games with Ctrl+Shift+L), visualizers, Apple Music's animated covers, a moving background (cover colors,
+  the official music video, blur or your GIF), an optional liquid glass look, gapless and crossfade, a 10-band equalizer with presets, explicit or clean versions,
+  a cache that keeps the songs you love, autoplay of similar songs, downloads in M4A or MP3, media keys. Native.
 - **[Plume Mail](apps/mail)**: several accounts, new mail pushed by the server, HTML shown as text with nothing loaded or run, the mailbox kept offline. It explains the app password Gmail, Yahoo, iCloud and Fastmail ask for; Outlook.com and Microsoft 365 are not supported yet.
 
 Their READMEs list what they do, their keys and what they don't do yet.
@@ -218,6 +219,7 @@ Built with [mail-parser](https://github.com/stalwartlabs/mail-parser), [zip](htt
 
 - The ad list in `assets/adlist.txt` is based on [Peter Lowe's ad server list](https://pgl.yoyo.org/adservers/); see that site for its terms of use.
 - `WebView2Loader.dll` is redistributed from Microsoft's WebView2 SDK.
+- The interface font is [Inter](https://github.com/rsms/inter) by The Inter Project Authors, under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`). It is built into each app.
 - yt-dlp and FFmpeg are not bundled. They are downloaded from their official sources only when you use video download, and keep their own licenses.
 
 ## License

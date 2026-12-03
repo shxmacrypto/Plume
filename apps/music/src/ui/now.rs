@@ -6,6 +6,7 @@ use super::{
     App, Hit, PLAYER_H, Panel,
     anim::{lerp, ramp},
     draw::{self, ic},
+    liquid::{Pane, scaled_from, squeeze},
     viz::veil,
 };
 use crate::{art, i18n::tr, library::clock};
@@ -159,8 +160,8 @@ impl App {
     fn place(&self, w: f32, h: f32) -> Place {
         let side = (w * 0.42).clamp(380.0, 560.0);
         let left = w - side * self.side_p.x;
-        let mut size = (left * 0.62).min(h - 390.0).clamp(140.0, 560.0);
-        let top = (h - size - 230.0).max(70.0) / 2.0 + 30.0;
+        let mut size = (left * 0.62).min(h - 368.0).clamp(140.0, 560.0);
+        let top = (h - size - 208.0).max(70.0) / 2.0 + 30.0;
         let ty = top + size + 28.0;
         let tw = size.max(420.0).min(left - 60.0);
         let mut cover = rect((left - size) / 2.0, top, size, size);
@@ -238,15 +239,18 @@ impl App {
         }
         // each part is as transparent as the whole must be: no layer to blend
         c.fill(r, Color::hex(0x0b0b0e).fade(k));
+        // the music video when there is one (otherwise: the cover and its colors)
+        let clip = self.set.background == "video" && self.paint_clip(c, r, k);
         let style = self.set.background.as_str();
         let drawn = match style {
+            _ if clip => true,
             "gif" => self.paint_gif(c, r, k),
             "plain" => true,
             _ => self.paint_picture(c, r, k),
         };
         // the cover's colors, drifting slowly over it ("blur": the cover alone)
-        if !drawn || !matches!(self.set.background.as_str(), "gif" | "plain" | "blur") {
-            let pal = self.cover_colors();
+        if !clip && (!drawn || !matches!(self.set.background.as_str(), "gif" | "plain" | "blur")) {
+            let pal = self.backdrop_colors();
             let t = if self.reduced() { 0.0 } else { self.t0.elapsed().as_secs_f32() };
             let (w, h) = (r.w, r.h);
             let size = w.max(h) * 0.75;
@@ -261,6 +265,7 @@ impl App {
         }
         // darker toward the bottom and under the words: white text stays readable (a GIF can be bright anywhere)
         let all = match self.set.background.as_str() {
+            _ if clip => 0.5,
             "gif" => 0.5,
             "plain" => 0.1,
             _ => 0.34,
@@ -343,6 +348,10 @@ impl App {
         let (bg, title, controls, extra, travel) =
             if still { (p, p, p, p, 1.0) } else { (ramp(p, 0.0, 0.62), ramp(p, 0.48, 0.90), ramp(p, 0.58, 0.97), ramp(p, 0.62, 1.0), p) };
         self.paint_backdrop(c, full, &at, bg);
+        let glass = self.set.glass;
+        if glass {
+            self.glass_copy(c, Pane::Over);
+        }
         let white = Color::hex(0xffffff);
         let dim = white.fade(0.66);
         // the cover, from the bar to its place
@@ -353,6 +362,9 @@ impl App {
         let cur = self.current().cloned();
         // the buttons of the top
         draw::layer(c, rect(0.0, 0.0, w - 140.0, 60.0), extra, |c| {
+            if glass {
+                self.glass_pane(c, rect(12.0, 10.0, 132.0, 44.0), 22.0, Pane::Over);
+            }
             self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::NowClose, white);
             self.icon_btn(c, &ic::BARS, rect(60.0, 14.0, 36.0, 36.0), Hit::NowBackground, if self.viz_style().is_some() { white } else { dim });
             let jam = self.now_panel == Some(Panel::Jam) || self.jam.is_some();
@@ -371,7 +383,12 @@ impl App {
                 let r = rect(x, 14.0, tw, 34.0);
                 let active = self.now_panel == Some(tab);
                 let hot = self.hovered(&Hit::NowTab(tab));
-                c.fill_round(r, 17.0, if active { white } else { white.fade(if hot { 0.24 } else { 0.14 }) });
+                if glass && !active {
+                    self.glass_pane(c, r, 17.0, Pane::Over);
+                    c.fill_round(r, 17.0, white.fade(if hot { 0.12 } else { 0.0 }));
+                } else {
+                    c.fill_round(r, 17.0, if active { white } else { white.fade(if hot { 0.24 } else { 0.14 }) });
+                }
                 c.text(label, r, Font::BodyBold, if active { Color::hex(0x111111) } else { white }, Align::Center);
                 self.hits.add(r, Hit::NowTab(tab));
                 x += tw + 8.0;
@@ -382,8 +399,23 @@ impl App {
             return;
         };
         let slide = |k: f32| if still { 0.0 } else { (1.0 - k) * 22.0 };
-        let (tx, tw) = (at.tx, at.tw);
+        // a music video playing behind: the song's card narrows, the video stays in view
+        let vid = self.clip_cover_hide();
+        let tw = lerp(at.tw, at.tw.min(400.0), vid);
+        let tx = at.tx + (at.tw - tw) / 2.0;
         let mid = tx + tw / 2.0;
+        if glass {
+            // the song and its controls on a pane of glass: the player bar itself, stretching up into it like a drop
+            let card = rect(tx - 28.0, at.ty - 16.0, tw + 56.0, 230.0);
+            let from = Self::bar_pane(rect(0.0, h - PLAYER_H, w, PLAYER_H));
+            let e = if still { 1.0 } else { travel };
+            let r = rect(lerp(from.x, card.x, e), lerp(from.y, card.y, e), lerp(from.w, card.w, e), lerp(from.h, card.h, e));
+            let wave = (e * std::f32::consts::PI).sin();
+            let r = squeeze(r, (1.0 + 0.07 * wave, 1.0 - 0.06 * wave));
+            let op = if still { p } else { 1.0 };
+            // (one edge map, the card's, stretched on the way)
+            self.glass_pane_with(c, r, lerp(24.0, 28.0, e), Pane::Over, op, Some((card.w, card.h)));
+        }
         // title, artist, like
         let ty = at.ty + slide(title);
         let band = rect(tx - 20.0, ty - 10.0, tw + 40.0, 84.0);
@@ -402,43 +434,57 @@ impl App {
         });
         // progress, controls, volume
         let py = at.ty + 78.0 + slide(controls);
-        let band = rect(tx - 60.0, py - 10.0, tw + 120.0, 190.0);
+        let band = rect(tx - 60.0, py - 10.0, tw + 120.0, 168.0);
         draw::layer(c, band, controls, |c| {
             let (pos, dur) = self.shown_position();
             let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
             self.slider(c, rect(tx, py, tw, 20.0), v, Hit::Seek, white);
             c.text(&clock(pos), rect(tx, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Left);
             c.text(&format!("-{}", clock((dur - pos).max(0.0))), rect(tx + tw - 80.0, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Right);
-            let cy = py + 52.0;
+            // compact: the controls take little room over a picture or a video
+            let cy = py + 46.0;
             let on = |b: bool| if b { white } else { dim };
-            self.icon_btn(c, &ic::SHUFFLE, rect(mid - 150.0, cy + 8.0, 40.0, 40.0), Hit::Shuffle, on(self.set.shuffle));
-            self.icon_fill_btn(c, &ic::PREV, rect(mid - 92.0, cy + 4.0, 48.0, 48.0), Hit::Prev, white);
-            let pr = rect(mid - 32.0, cy - 4.0, 64.0, 64.0);
+            self.icon_btn(c, &ic::SHUFFLE, rect(mid - 130.0, cy + 6.0, 36.0, 36.0), Hit::Shuffle, on(self.set.shuffle));
+            self.icon_fill_btn(c, &ic::PREV, rect(mid - 80.0, cy + 2.0, 44.0, 44.0), Hit::Prev, white);
+            let pr = rect(mid - 26.0, cy - 2.0, 52.0, 52.0);
             let hot = self.hovered(&Hit::PlayPause);
-            c.fill_round(if hot { pr.inset(-2.0) } else { pr }, 32.0, white);
+            let q = squeeze(if hot { pr.inset(-2.0) } else { pr }, self.squish(&Hit::PlayPause));
+            c.fill_round(q, q.h.min(q.w) / 2.0, white);
             let icon = if self.st.playing && self.loading.is_none() { &ic::PAUSE } else { &ic::PLAY };
-            c.icon_fill(icon, rect(pr.x + 19.0, pr.y + 19.0, 26.0, 26.0), Color::hex(0x111111));
+            c.icon_fill(icon, rect(pr.x + 15.0, pr.y + 15.0, 22.0, 22.0), Color::hex(0x111111));
             self.hits.add(pr, Hit::PlayPause);
-            self.icon_fill_btn(c, &ic::NEXT, rect(mid + 44.0, cy + 4.0, 48.0, 48.0), Hit::Next, white);
-            self.icon_btn(c, &ic::REPEAT, rect(mid + 110.0, cy + 8.0, 40.0, 40.0), Hit::Repeat, on(self.set.repeat > 0));
+            self.icon_fill_btn(c, &ic::NEXT, rect(mid + 36.0, cy + 2.0, 44.0, 44.0), Hit::Next, white);
+            self.icon_btn(c, &ic::REPEAT, rect(mid + 94.0, cy + 6.0, 36.0, 36.0), Hit::Repeat, on(self.set.repeat > 0));
             if self.set.repeat == 2 {
-                c.text("1", rect(mid + 135.0, cy + 8.0, 12.0, 12.0), Font::SmallBold, white, Align::Center);
+                c.text("1", rect(mid + 117.0, cy + 6.0, 12.0, 12.0), Font::SmallBold, white, Align::Center);
             }
-            let vy = cy + 76.0;
+            let vy = cy + 62.0;
             let vol = self.set.volume;
-            c.icon(if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 110.0, vy + 2.0, 16.0, 16.0), dim);
-            self.hits.add(rect(mid - 116.0, vy - 4.0, 28.0, 28.0), Hit::Mute);
-            self.slider(c, rect(mid - 84.0, vy, 168.0, 20.0), vol, Hit::Volume, white);
+            c.icon(if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 96.0, vy + 2.0, 16.0, 16.0), dim);
+            self.hits.add(rect(mid - 102.0, vy - 4.0, 28.0, 28.0), Hit::Mute);
+            self.slider(c, rect(mid - 70.0, vy, 140.0, 20.0), vol, Hit::Volume, white);
         });
-        // over the words it passes on its way
-        draw::layer(c, full, if still { p } else { 1.0 }, |c| self.paint_big_cover(c, cr, radius, travel));
-        self.hits.add(cr, Hit::NowCover);
+        // over the words it passes on its way; a music video playing behind: it fades away once out of the bar
+        let gone = vid * if still { 1.0 } else { ramp(travel, 0.15, 0.75) };
+        let shown = if still { p } else { 1.0 } * (1.0 - gone);
+        if shown > 0.003 {
+            draw::layer(c, full, shown, |c| self.paint_big_cover(c, cr, radius, travel));
+        }
+        if gone < 0.5 {
+            self.hits.add(cr, Hit::NowCover);
+        }
         self.now_cover_rect = Some(cr);
         // lyrics or queue, coming from the right
         let s = self.side_p.x * extra;
         if s > 0.003 {
             let k = ramp(s, 0.15, 1.0);
             let sr = rect(at.left + (1.0 - k) * 30.0, 60.0, at.side - 30.0, h - 76.0);
+            if glass {
+                // the panel's glass swells in from the right
+                let pane = rect(sr.x - 6.0, sr.y - 8.0, sr.w + 12.0, sr.h + 12.0);
+                let pane = scaled_from(pane, pane.right(), pane.y + pane.h / 2.0, 0.9 + 0.1 * k, 1.0);
+                self.glass_pane_with(c, pane, 24.0, Pane::Over, k, Some((sr.w + 12.0, sr.h + 12.0)));
+            }
             draw::layer(c, rect(at.left, 50.0, w - at.left, h - 50.0), k, |c| match self.now_tab {
                 Panel::Lyrics => self.paint_lyrics(c, sr, true),
                 Panel::Queue => self.paint_queue(c, sr, true),

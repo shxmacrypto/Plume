@@ -147,7 +147,7 @@ button.ntpcredit:hover{background:rgba(0,0,0,.35)}
 /* ===== #28 widgets ===== */
 .wrow{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:-24px 0 34px}
 .wcard{flex:1 1 210px;max-width:300px;min-height:96px;padding:14px 16px;border-radius:16px;background:var(--fill);box-shadow:var(--ring);display:flex;flex-direction:column;gap:4px;text-align:left;color:var(--t1)}
-.wclock b{font:600 34px/1.05 "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.wclock b{font:600 34px/1.05 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .wclock span{color:var(--t3);font-size:13px}
 .wclock span::first-letter{text-transform:uppercase}
 .wwx{flex-direction:row;align-items:center;gap:14px}
@@ -155,7 +155,7 @@ button.ntpcredit:hover{background:rgba(0,0,0,.35)}
 button.wwx.wmsg:hover{background:var(--fill2)}
 .wxi svg{width:42px;height:42px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .wxt{display:flex;flex-direction:column;gap:2px;min-width:0}
-.wxt b{font:600 28px/1 "Segoe UI Variable Display","Segoe UI",sans-serif}
+.wxt b{font:600 28px/1 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif}
 .wxt span{font-size:13px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wxt small{font-size:12px;color:var(--t3)}
 .wtodo{max-width:340px}
@@ -217,7 +217,7 @@ body.pagefs #hdr,body.pagefs #side,body.pagefs #zenStrip{display:none}
 .nb.fopill{width:auto;padding:0 10px;gap:6px;display:flex;align-items:center;color:var(--green);font-weight:600;font-variant-numeric:tabular-nums;font-size:12.5px;background:color-mix(in srgb,var(--green) 14%,transparent)}
 .nb.fopill.brk{color:var(--orange);background:color-mix(in srgb,var(--orange) 14%,transparent)}
 .nb.fopill svg{width:15px;height:15px}
-.fobig{font:600 44px/1.1 "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:6px 4px 14px}
+.fobig{font:600 44px/1.1 "Inter","Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:6px 4px 14px}
 /* ===== #36 QR ===== */
 #qrBtn svg{fill:none;stroke:currentColor;stroke-width:1.4}
 body.qrhover #qrBtn{display:none}

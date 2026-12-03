@@ -17,6 +17,8 @@ pub const PICTURE_MAX: usize = 2 << 20;
 pub const TOTAL_MAX: usize = 12 << 20;
 /// La réponse de GitHub qui porte les notes de version.
 const NOTES_MAX: usize = 512 << 10;
+/// La liste des dossiers de nouveautés (un millier de versions tiennent dedans).
+const LIST_MAX: usize = 1 << 20;
 
 /// Délais de la décoration : plus courts que ceux de la mise à jour, et sans nouvel essai.
 const LIMITS: Limits = Limits { connect: 8_000, send: 8_000, recv: 8_000, pause: Duration::ZERO };
@@ -70,6 +72,27 @@ pub fn notes(version: &str) -> Result<String, String> {
     let body = capped(&url, &LIMITS, NOTES_MAX, PER_FILE)?;
     let j: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
     j["body"].as_str().filter(|b| !b.trim().is_empty()).map(String::from).ok_or_else(|| "no notes".into())
+}
+
+/// Les versions qui ont des nouveautés, telles que le dépôt les range au tag de `version` : les noms des dossiers de
+/// docs/whatsnew (une seule requête à l'API de GitHub). Seuls les noms de version propres sont gardés.
+pub fn versions(version: &str) -> Result<Vec<String>, String> {
+    let v = clean_version(version).filter(|v| v == version).ok_or("refused version")?;
+    let feed = feed();
+    let url = if local(&feed) {
+        format!("{}/contents/docs/whatsnew?ref=v{v}", origin(&feed))
+    } else {
+        format!("https://api.github.com/repos/{REPO}/contents/docs/whatsnew?ref=v{v}")
+    };
+    folders(&capped(&url, &LIMITS, LIST_MAX, PER_FILE)?)
+}
+
+/// Les dossiers nommés comme une version, dans la réponse de l'API (une liste d'entrées `{"name", "type"}`).
+fn folders(body: &[u8]) -> Result<Vec<String>, String> {
+    let j: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    let list = j.as_array().ok_or("not a folder")?;
+    let name = |e: &Value| e["name"].as_str().filter(|n| e["type"] == "dir" && clean_version(n).as_deref() == Some(*n)).map(String::from);
+    Ok(list.iter().take(1000).filter_map(name).collect())
 }
 
 /// La page de la version sur GitHub, à ouvrir dans le navigateur.
@@ -177,6 +200,17 @@ mod tests {
         assert!(address_for("http://127.0.0.1:4810/latest.json", "1.3.0", "a.png").unwrap().starts_with("http://127.0.0.1:4810/raw/"));
         assert_eq!(release_page("v1.3.0").unwrap(), format!("https://github.com/{REPO}/releases/tag/v1.3.0"));
         assert_eq!(release_page("<x>"), None);
+    }
+
+    #[test]
+    fn folders_are_versions() {
+        let body = br#"[{"name":"1.3.0","type":"dir"},{"name":"README.md","type":"file"},{"name":"1.10.2","type":"dir"},
+            {"name":"1.3.1","type":"file"},{"name":"../x","type":"dir"},{"name":"v1.4.0","type":"dir"},{"type":"dir"},7,
+            {"name":"1.3.2","type":"dir"}]"#;
+        assert_eq!(folders(body).unwrap(), ["1.3.0", "1.10.2", "1.3.2"]);
+        assert!(folders(br#"{"message":"API rate limit exceeded"}"#).is_err());
+        assert!(folders(b"<html>").is_err());
+        assert_eq!(folders(b"[]").unwrap(), Vec::<String>::new());
     }
 
     /// Répond `head`, puis `times` fois `chunk`.

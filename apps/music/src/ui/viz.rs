@@ -158,6 +158,12 @@ impl App {
         out
     }
 
+    /// The cover's colors for a background: as they are, or deep and dark when the cover is mostly black.
+    pub fn backdrop_colors(&self) -> [Color; 5] {
+        let k = self.current().and_then(art::source).and_then(|s| self.darks.get(&art::key(&s)).copied()).map(art::dimming).unwrap_or(0.0);
+        self.cover_colors().map(|c| c.mix(Color::hex(0x050507), 0.78 * k))
+    }
+
     fn viz_res(&mut self, c: &mut Canvas) -> bool {
         let rt = c.target();
         if self.viz_res.as_ref().is_some_and(|r| r.rt.as_raw() == rt.as_raw()) {
@@ -191,7 +197,7 @@ impl App {
             return;
         }
         let f = self.viz.frame();
-        let colors = self.cover_colors();
+        let colors = self.backdrop_colors();
         self.motion_viz.advance(&f, colors);
         let m = &self.motion_viz;
         let Some(res) = self.viz_res.as_mut() else { return };

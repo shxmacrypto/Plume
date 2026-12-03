@@ -137,7 +137,13 @@ window.openPriv = () => {
   send('priv-report');
   // page sans réponse (scripts coupés, page interne…) : on affiche ce qu'on sait déjà
   PR.t = setTimeout(() => { if (!PR.r) { PR.r = { id: act().id, partial: true, blocked: S.blocked || 0, bl: [], third: [], perms: [], cookies: null }; prRefresh(); } }, 900);
-  openPop(privPop);
+  openPop(privPop, { at: privAt, label: t('t.shield') });
+};
+// juste sous le bouclier, dans les bords de la fenêtre
+const privAt = () => {
+  const r = $('shield').getBoundingClientRect(), o = $('omni').getBoundingClientRect(), ov = $('ov').getBoundingClientRect();
+  const a = siteAnchor(r.left, o.bottom, ov.left, ov.top, ov.width);
+  return `left:${a.left}px;top:${a.top}px;width:${a.width}px;max-height:calc(100% - ${a.top + 10}px)`;
 };
 window.privRep = (r) => { if (r.id !== act().id) return; PR.r = r; prRefresh(); };
 const prRefresh = () => { if (mode === 'pop' && POP.html === privPop) renderPanel(); };

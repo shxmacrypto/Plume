@@ -3,6 +3,7 @@
 use super::{
     App, Card, CardKind, Dl, Drag, Hit, ImportStage, Menu, MenuAct, Modal, Panel, ROW_H, TOP_H, View,
     draw::{self, ic},
+    liquid,
 };
 use crate::{
     art,
@@ -72,23 +73,37 @@ impl App {
         let tint = self.page_tint().unwrap_or(p.accent);
         let glow = if p.dark { 0.32 } else { 0.18 };
         draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(glow), tint.fade(0.0));
+        let glass = self.set.glass;
+        if glass && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists) {
+            // the cards of the page are glass over the background
+            c.unclip();
+            self.glass_copy(c, liquid::Pane::Card);
+            c.clip(page);
+        }
         let x = page.x + 28.0;
         let w = page.w - 56.0;
-        let top = TOP_H + 16.0 - self.scroll;
-        let h = match self.view.clone() {
-            View::Home => self.paint_home(c, x, top, w, page),
-            View::Search => self.paint_search(c, x, top, w, page),
-            View::Albums => self.paint_albums(c, x, top, w, page),
-            View::Artists => self.paint_artists(c, x, top, w, page),
-            View::Settings => self.paint_settings(c, x, top, w, page),
-            _ => self.paint_list(c, x, top, w, page),
-        };
+        // (with the glass: a new page rises in on a spring)
+        let arrive = self.page_in();
+        let top = TOP_H + 16.0 - self.scroll + (1.0 - arrive) * 46.0;
+        let mut h = 0.0;
+        draw::layer(c, page, (arrive * 1.6).clamp(0.0, 1.0), |c| {
+            h = match self.view.clone() {
+                View::Home => self.paint_home(c, x, top, w, page),
+                View::Search => self.paint_search(c, x, top, w, page),
+                View::Albums => self.paint_albums(c, x, top, w, page),
+                View::Artists => self.paint_artists(c, x, top, w, page),
+                View::Settings => self.paint_settings(c, x, top, w, page),
+                _ => self.paint_list(c, x, top, w, page),
+            }
+        });
         self.content_h = h + TOP_H + 60.0;
         let max = (self.content_h - self.view_h).max(0.0);
         if self.scroll_to > max {
             self.scroll_to = max;
         }
-        self.paint_top_veil(c, page, tint, glow);
+        if !glass {
+            self.paint_top_veil(c, page, tint, glow);
+        }
         // scroll bar
         if self.content_h > self.view_h + 1.0 {
             let track_h = page.h - TOP_H - 8.0;
@@ -167,7 +182,13 @@ impl App {
             let idx = base + i;
             let hit = Hit::Card(idx);
             let hot = self.hovered(&hit) || self.hovered(&Hit::CardPlay(idx));
-            if hot {
+            if self.set.glass {
+                // a pane of glass under each card, swelling in one after the other
+                let k = self.card_in(i);
+                let pane = liquid::squeeze(r.inset(-8.0), (0.9 + 0.1 * k, 0.86 + 0.14 * k));
+                let sq = self.squish(&hit);
+                self.glass_pane_with(c, liquid::squeeze(pane, sq), 16.0, liquid::Pane::Card, k.clamp(0.0, 1.0), Some((r.w + 16.0, r.h + 16.0)));
+            } else if hot {
                 c.fill_round(r.inset(-8.0), 14.0, p.t1.fade(0.06));
             }
             let cover = rect(r.x, r.y, cw, cw);
@@ -224,7 +245,11 @@ impl App {
         if tiles.is_empty() && self.lib.recent.is_empty() {
             // first launch
             let b = rect(x, y, w.min(720.0), 170.0);
-            c.fill_round(b, 18.0, p.card);
+            if self.set.glass {
+                self.glass_pane(c, b, 20.0, liquid::Pane::Card);
+            } else {
+                c.fill_round(b, 18.0, p.card);
+            }
             draw::text(c, tr("Start listening"), rect(b.x + 28.0, b.y + 24.0, b.w - 56.0, 34.0), 22.0, 700, p.t1, Align::Left);
             c.text_block(
                 tr("Search for a song, an artist or an album, or import a playlist from Spotify, Apple Music, Deezer or SoundCloud."),
@@ -244,7 +269,14 @@ impl App {
             for (i, card) in tiles.iter().enumerate() {
                 let r = rect(x + (i % cols) as f32 * (tw + gap), y + (i / cols) as f32 * 68.0, tw, 58.0);
                 let hit = Hit::Card(base + i);
-                c.fill_round(r, 8.0, if self.hovered(&hit) { p.t1.fade(0.16) } else { p.t1.fade(0.08) });
+                if self.set.glass {
+                    let k = self.card_in(i);
+                    let pane = liquid::squeeze(r, (0.94 + 0.06 * k, 0.9 + 0.1 * k));
+                    let pane = liquid::squeeze(pane, self.squish(&hit));
+                    self.glass_pane_with(c, pane, 12.0, liquid::Pane::Card, k.clamp(0.0, 1.0), Some((r.w, r.h)));
+                } else {
+                    c.fill_round(r, 8.0, if self.hovered(&hit) { p.t1.fade(0.16) } else { p.t1.fade(0.08) });
+                }
                 let cr = rect(r.x, r.y, 58.0, 58.0);
                 if matches!(card.kind, CardKind::Liked) {
                     draw::rounded(c, cr, 8.0, |c| c.gradient_v(cr, Color::hex(0x6d4aff), Color::hex(0xc3b7ff)));
@@ -976,16 +1008,7 @@ impl App {
             }
             Drag::EqBand(i) => {
                 if let Some(r) = self.rect_of(&Hit::EqBand(i)) {
-                    let v = ((r.bottom() - p.y) / r.h).clamp(0.0, 1.0);
-                    let db = (v * 24.0 - 12.0).round();
-                    if i == 10 {
-                        self.set.preamp = db;
-                    } else {
-                        self.set.eq[i] = db;
-                    }
-                    self.set.preset = "Custom".into();
-                    self.set.eq_on = true;
-                    self.engine.send(Cmd::Eq(self.set.eq_cmd()));
+                    self.set_band(i, (r.bottom() - p.y) / r.h);
                 }
             }
             Drag::Scrollbar(..) => {
@@ -1088,7 +1111,7 @@ impl App {
             if i == 0 {
                 items.push((tr("Background").into(), MenuAct::Header));
             }
-            if i == 4 {
+            if i == 5 {
                 items.push((tr("Follows the music").into(), MenuAct::Header));
             }
             items.push((format!("{} {label}", if cur == name { "✓" } else { "    " }), MenuAct::Background(name)));

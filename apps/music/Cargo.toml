@@ -22,8 +22,10 @@ serde_json = "1"
 symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "alac", "pcm", "adpcm"] }
 lofty = "0.22"
 rubato = "0.16"
+realfft = "3.5"
 serde = { version = "1", features = ["derive"] }
 miniz_oxide = "0.8"
+windows-core = "0.61"
 windows-numerics = "0.2"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "native-tls"] }
 windows = { version = "0.61", features = [
@@ -38,6 +40,7 @@ windows = { version = "0.61", features = [
     "Win32_Graphics_Imaging",
     "Win32_Media_Audio",
     "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
     "Win32_Media_Multimedia",
     "Win32_Networking_WinInet",
     "Win32_Security",

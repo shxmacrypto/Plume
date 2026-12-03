@@ -531,6 +531,10 @@ pub struct NewWindowFeatures {
   pub position: Option<dpi::LogicalPosition<f64>>,
   /// Information about the webview opener containing data that must be used when creating the new webview.
   pub opener: NewWindowOpener,
+  /// Plume : demande née d'un geste de l'utilisateur (clic, touche), sinon fenêtre ouverte par un script
+  /// (ICoreWebView2NewWindowRequestedEventArgs::IsUserInitiated ; le bloqueur de popups d'Edge est coupé dans WebView2).
+  #[cfg(windows)]
+  pub user_initiated: bool,
 }
 
 /// An id for a webview

@@ -366,6 +366,9 @@ impl App {
                 true,
             )
             .with_new_window_req_handler(move |u, f| {
+                if !f.user_initiated {
+                    return NewWindowResponse::Deny; // fenêtre ouverte par un script sans clic : bloquée, comme dans les onglets
+                }
                 if is_popup(&f) {
                     return NewWindowResponse::Allow;
                 }

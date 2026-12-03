@@ -1,8 +1,10 @@
 //! The frame of the window: sidebar, top bar, player bar, side panel, menus, dialogs and messages.
 
 use super::{
-    App, Hit, ImportStage, Modal, PANEL_W, PLAYER_H, Panel, SIDEBAR_SMALL, SIDEBAR_W, View,
+    App, Hit, ImportStage, Modal, PANEL_W, PLAYER_H, Panel, SIDEBAR_SMALL, SIDEBAR_W, TOP_H, View,
+    anim::ramp,
     draw::{self, ic},
+    liquid::{Pane, scaled_from, squeeze},
 };
 use crate::{
     art,
@@ -10,6 +12,7 @@ use crate::{
     library::clock,
 };
 use plume_ui::{Align, Canvas, Color, EditStyle, Font, PaintCx, Rect, icons, icons::Icon, m, rect};
+use windows_numerics::Matrix3x2;
 
 impl App {
     pub fn hovered(&self, h: &Hit) -> bool {
@@ -59,17 +62,21 @@ impl App {
         let hot = self.hovered(&hit);
         // over "Now playing", always white
         let hot_ink = if self.over_now { Color::hex(0xffffff) } else { self.pal.t1 };
+        // (pressed with the glass on: squeezed like jelly)
+        let k = self.squish(&hit);
         if hot {
-            c.fill_round(r, r.h / 2.0, hot_ink.fade(0.08));
+            let q = squeeze(r, k);
+            c.fill_round(q, q.h / 2.0, hot_ink.fade(0.08));
         }
-        let s = (r.w * 0.5).round();
+        let s = (r.w * 0.5 * (k.0 * k.1).sqrt()).round();
         let ink = if hot { hot_ink } else { color };
         c.icon(icon, rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s), ink);
         self.hits.add(r, hit);
     }
 
     pub fn icon_fill_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, color: Color) {
-        let s = (r.w * 0.5).round();
+        let k = self.squish(&hit);
+        let s = (r.w * 0.5 * (k.0 * k.1).sqrt()).round();
         c.icon_fill(icon, rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s), color);
         self.hits.add(r, hit);
     }
@@ -85,7 +92,8 @@ impl App {
         } else {
             p.fill
         };
-        c.fill_round(r, r.h / 2.0, fill);
+        let q = squeeze(r, self.squish(&hit));
+        c.fill_round(q, q.h / 2.0, fill);
         c.text(label, r, Font::BodyBold, if primary { p.on_accent } else { p.t1 }, Align::Center);
         self.hits.add(r, hit);
     }
@@ -110,6 +118,9 @@ impl App {
         let p = self.pal.clone();
         self.hits.clear();
         c.clear(p.bg);
+        if self.set.glass {
+            self.liquid_frame();
+        }
         let (w, h) = (cx.w, cx.h);
         self.win_w = w;
         // smooth scrolling
@@ -164,6 +175,10 @@ impl App {
                 }
             }
         }
+        // the glass of menus, dialogs and messages bends all that is under them
+        if self.set.glass && (self.menu.is_some() || self.modal.is_some() || self.toast.is_some()) {
+            self.glass_copy(c, Pane::Menu);
+        }
         self.paint_menu(c, w, h);
         let field = self.paint_modal(c, w, h);
         self.paint_drag_chip(c, w, h);
@@ -174,6 +189,10 @@ impl App {
 
     /// The window without "Now playing" over it.
     fn paint_main(&mut self, c: &mut Canvas, cx: &mut PaintCx, w: f32, h: f32) {
+        let glass = self.set.glass;
+        if glass {
+            self.paint_ambient(c, rect(0.0, 0.0, w, h));
+        }
         if self.set.gif_everywhere {
             self.paint_gif(c, rect(0.0, 0.0, w, h), 0.18);
         }
@@ -182,6 +201,10 @@ impl App {
         let side = rect(0.0, 0.0, sw, h - PLAYER_H);
         let page = rect(sw, 0.0, w - sw - pw, h - PLAYER_H);
         self.paint_page(c, page);
+        // the bars and panels bend the page and the background under them
+        if glass {
+            self.glass_copy(c, Pane::Chrome);
+        }
         self.paint_top(c, page);
         if pw > 0.0 {
             let panel = rect(w - pw, 0.0, pw, h - PLAYER_H);
@@ -255,7 +278,11 @@ impl App {
 
     fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
-        c.fill(r, p.side);
+        if self.set.glass {
+            self.glass_pane(c, rect(r.x + 8.0, r.y + 8.0, r.w - 12.0, r.h - 12.0), 22.0, Pane::Chrome);
+        } else {
+            c.fill(r, p.side);
+        }
         let small = self.set.sidebar_small;
         // the name
         let logo = rect(r.x + 18.0, 18.0, 30.0, 30.0);
@@ -370,16 +397,34 @@ impl App {
         let y = 14.0;
         let can_back = !self.back.is_empty();
         let can_fwd = !self.fwd.is_empty();
+        let glass = self.set.glass;
+        // with the glass: a bar of glass comes in with the first pixels of scrolling, under round panes of glass
+        if glass && self.scroll > 0.5 {
+            let k = (self.scroll / 48.0).clamp(0.0, 1.0);
+            self.glass_pane_with(c, rect(page.x + 10.0, 6.0, page.w - 20.0, TOP_H - 8.0), 24.0, Pane::Chrome, k, None);
+        }
+        let round = |app: &mut App, c: &mut Canvas, r: Rect| {
+            if glass {
+                app.glass_pane(c, r, r.h / 2.0, Pane::Pill);
+            } else {
+                c.fill_round(r, r.h / 2.0, p.bg.fade(0.7));
+            }
+        };
         let b = rect(page.x + 20.0, y, 34.0, 34.0);
-        c.fill_round(b, 17.0, p.bg.fade(0.7));
+        round(self, c, b);
         self.icon_btn(c, &icons::BACK, b, Hit::Back, if can_back { p.t1 } else { p.t3 });
         let f = rect(page.x + 60.0, y, 34.0, 34.0);
-        c.fill_round(f, 17.0, p.bg.fade(0.7));
+        round(self, c, f);
         self.icon_btn(c, &icons::FORWARD, f, Hit::Forward, if can_fwd { p.t1 } else { p.t3 });
         let sw = (page.w - 300.0).clamp(220.0, 460.0);
         let s = rect(page.x + 108.0, y - 1.0, sw, 36.0);
         let focused = self.edit_for == Some("search");
-        c.fill_round(s, 18.0, if focused { p.t1.fade(0.12).over(p.bg) } else { p.t1.fade(0.08).over(p.bg) });
+        // (focused: the field of Windows is in it, solid; glass around it would not match)
+        if glass && !focused {
+            self.glass_pane(c, s, 18.0, Pane::Pill);
+        } else {
+            c.fill_round(s, 18.0, if focused { p.t1.fade(0.12).over(p.bg) } else { p.t1.fade(0.08).over(p.bg) });
+        }
         if focused {
             c.stroke_round(s, 18.0, p.t1.fade(0.5), 1.5);
         }
@@ -393,15 +438,19 @@ impl App {
         // the import button, on the right of the search
         let ir = rect(s.right() + 10.0, y, 34.0, 34.0);
         if ir.right() < page.right() - 150.0 {
-            c.fill_round(ir, 17.0, p.bg.fade(0.7));
+            round(self, c, ir);
             self.icon_btn(c, &ic::IMPORT, ir, Hit::ImportOpen, p.t2);
         }
     }
 
     fn paint_bar(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
-        c.fill(r, p.bar);
-        c.hline(r.x, r.y, r.w, p.line);
+        if self.set.glass {
+            self.glass_pane(c, Self::bar_pane(r), 24.0, Pane::Chrome);
+        } else {
+            c.fill(r, p.bar);
+            c.hline(r.x, r.y, r.w, p.line);
+        }
         let t = self.current().cloned();
         // left: the song
         let left_w = (r.w * 0.3).clamp(200.0, 380.0);
@@ -437,7 +486,8 @@ impl App {
         self.icon_fill_btn(c, &ic::PREV, rect(mid - 68.0, cy + 2.0, 32.0, 32.0), Hit::Prev, p.t1);
         let pr = rect(mid - 20.0, cy - 2.0, 40.0, 40.0);
         let hot = self.hovered(&Hit::PlayPause);
-        c.fill_round(if hot { pr.inset(-1.5) } else { pr }, 20.0, p.t1);
+        let q = squeeze(if hot { pr.inset(-1.5) } else { pr }, self.squish(&Hit::PlayPause));
+        c.fill_round(q, q.h.min(q.w) / 2.0, p.t1);
         let busy = self.loading.is_some() || self.st.buffering;
         let icon = if self.st.playing && !busy { &ic::PAUSE } else { &ic::PLAY };
         if busy {
@@ -500,6 +550,11 @@ impl App {
         }
     }
 
+    /// The glass of the player bar (`r`: the bar).
+    pub fn bar_pane(r: Rect) -> Rect {
+        rect(r.x + 8.0, r.y + 2.0, r.w - 16.0, r.h - 8.0)
+    }
+
     /// Position shown: the dragged one while seeking.
     pub fn shown_position(&self) -> (f64, f64) {
         let dur = if self.st.dur > 0.0 { self.st.dur } else { self.current().map(|t| t.dur).unwrap_or(0.0) };
@@ -528,8 +583,12 @@ impl App {
 
     fn paint_panel(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
-        c.fill(r, p.side);
-        c.vline(r.x, r.y, r.h, p.line);
+        if self.set.glass {
+            self.glass_pane(c, rect(r.x + 4.0, r.y + 8.0, r.w - 12.0, r.h - 12.0), 22.0, Pane::Chrome);
+        } else {
+            c.fill(r, p.side);
+            c.vline(r.x, r.y, r.h, p.line);
+        }
         if self.panel == Some(Panel::Jam) {
             self.paint_jam(c, rect(r.x, 52.0, r.w, r.h - 52.0), false);
             return;
@@ -564,9 +623,27 @@ impl App {
         let x = menu.x.min(w - mw - 8.0).max(8.0);
         let y = if menu.y + mh > h - 8.0 { (menu.y - mh).max(8.0) } else { menu.y };
         let box_ = rect(x, y, mw, mh);
+        if self.set.glass {
+            // it opens like jelly from where it was asked (its top corner, or its bottom one when it goes up)
+            let (mx, my) = (menu.x, menu.y);
+            let (sx, sy, words) = self.menu_jelly(mx, my);
+            let (ax, ay) = (mx.clamp(x, x + mw), if y < my { y + mh } else { y });
+            let morph = scaled_from(box_, ax, ay, sx, sy);
+            self.glass_pane_with(c, morph, 14.0, Pane::Menu, ramp(sx, 0.6, 0.75), Some((mw, mh)));
+            let rt = c.target();
+            unsafe { rt.SetTransform(&Matrix3x2 { M11: sx, M12: 0.0, M21: 0.0, M22: sy, M31: ax - ax * sx, M32: ay - ay * sy }) };
+            draw::layer(c, box_, words, |c| self.menu_items(c, &items, x, y, mw, rh));
+            unsafe { rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 }) };
+            return;
+        }
         c.fill_round(box_.offset(0.0, 6.0).inset(-2.0), 14.0, Color::hex(0).fade(0.25));
         c.fill_round(box_, 12.0, p.solid);
         c.stroke_round(box_, 12.0, p.ring, 1.0);
+        self.menu_items(c, &items, x, y, mw, rh);
+    }
+
+    fn menu_items(&mut self, c: &mut Canvas, items: &[(String, bool)], x: f32, y: f32, mw: f32, rh: f32) {
+        let p = self.pal.clone();
         for (i, (label, header)) in items.iter().enumerate() {
             let row = rect(x + 6.0, y + 6.0 + i as f32 * rh, mw - 12.0, rh - 2.0);
             if *header {
@@ -686,8 +763,13 @@ impl App {
         let howto_h = if howto { 252.0 } else { 0.0 };
         let mh = 76.0 + body_h + howto_h + if field { 56.0 } else { 0.0 } + 70.0;
         let b = rect((w - mw) / 2.0, (h - mh) / 2.0, mw, mh);
-        c.fill_round(b, 20.0, p.solid);
-        c.stroke_round(b, 20.0, p.ring, 1.0);
+        if self.set.glass {
+            self.glass_copy(c, Pane::Menu);
+            self.glass_pane(c, b, 22.0, Pane::Menu);
+        } else {
+            c.fill_round(b, 20.0, p.solid);
+            c.stroke_round(b, 20.0, p.ring, 1.0);
+        }
         c.text(&title, rect(b.x + 28.0, b.y + 24.0, mw - 56.0, 28.0), Font::Large, p.t1, Align::Left);
         let mut y = b.y + 66.0;
         if !body.is_empty() {
@@ -777,7 +859,8 @@ impl App {
     }
 
     fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32) {
-        let Some((text, at)) = &self.toast else { return };
+        let Some((text, at)) = self.toast.clone() else { return };
+        let text = text.as_str();
         let p = self.pal.clone();
         let age = at.elapsed().as_secs_f32();
         let a = if age < 0.2 {
@@ -789,8 +872,12 @@ impl App {
         };
         let tw = (c.text_width(text, Font::Body) + 44.0).min(w - 40.0);
         let r = rect((w - tw) / 2.0, h - PLAYER_H - 66.0 + (1.0 - a) * 10.0, tw, 42.0);
-        c.fill_round(r, 21.0, p.solid2.fade(a));
-        c.stroke_round(r, 21.0, p.ring.fade(a), 1.0);
+        if self.set.glass {
+            self.glass_pane_with(c, r, 21.0, Pane::Menu, a, None);
+        } else {
+            c.fill_round(r, 21.0, p.solid2.fade(a));
+            c.stroke_round(r, 21.0, p.ring.fade(a), 1.0);
+        }
         c.text(text, r.inset_xy(18.0, 0.0), Font::Body, p.t1.fade(a), Align::Center);
         self.hits.add(r, Hit::Toast);
     }
