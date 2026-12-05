@@ -14,6 +14,9 @@ pub enum ClipState {
     Missing,
 }
 
+/// The clip fetched ahead (song, height) and whether that fetch is still running: at most one at a time.
+static AHEAD: std::sync::Mutex<(Option<(String, u32)>, bool)> = std::sync::Mutex::new((None, false));
+
 pub struct ClipBg {
     /// The song (library key) and the height asked.
     pub key: String,
@@ -28,7 +31,7 @@ impl App {
     }
 
     fn clip_visible(&self) -> bool {
-        self.set.background == "video" && self.now_open && !self.hidden
+        self.wants_clip() && self.now_open && !self.hidden
     }
 
     /// Where the song is now (seconds), between two reports of the engine.
@@ -40,13 +43,20 @@ impl App {
         self.st.pos + extra
     }
 
+    /// Where the song `key` is and whether it plays: still on its way (its sound being fetched), at its start, waiting.
+    fn clip_clock(&self, key: &str) -> (f64, bool) {
+        if self.cur.as_ref().is_some_and(|(_, k)| k == key) { (self.song_now(), self.st.playing) } else { (0.0, false) }
+    }
+
     /// Every tick and at each new song: the right clip, playing or paused like the song.
     pub fn clip_update(&mut self) {
-        if self.set.background != "video" {
+        if !self.wants_clip() {
             self.clip = None;
             return;
         }
-        let Some(t) = self.cur.as_ref().and_then(|(_, k)| self.lib.tracks.get(k)).cloned() else {
+        // the song asked for, as soon as it is asked: its clip is looked for while its sound is still being fetched
+        let song = self.loading.as_ref().or(self.cur.as_ref().map(|(_, k)| k));
+        let Some(t) = song.and_then(|k| self.lib.tracks.get(k)).cloned() else {
             self.clip = None;
             return;
         };
@@ -68,10 +78,7 @@ impl App {
             crate::clip::log(format!("clip: looking for {} {:?} by {:?} at {height}p", t.key, t.title, t.artist));
             let sender = self.win.sender();
             std::thread::spawn(move || {
-                let r = match yt::find_clip(&t) {
-                    Some(v) => yt::fetch_clip(&t, &v, height),
-                    None => Ok(None),
-                };
+                let r = yt::clip_for(&t, height);
                 sender.send(move |h, cx| {
                     if let Some(app) = with_app(h) {
                         app.clip_loaded(&t.key, height, r);
@@ -81,8 +88,8 @@ impl App {
             });
             return;
         }
-        let playing = self.st.playing;
-        let pos = self.song_now();
+        self.clip_ahead(height);
+        let (pos, playing) = self.clip_clock(&t.key);
         let Some(bg) = self.clip.as_mut() else { return };
         let ClipState::Ready(c) = &mut bg.state else { return };
         if c.failed() {
@@ -119,7 +126,7 @@ impl App {
             Ok(Some((path, offset))) => match Clip::open(&path) {
                 Ok(mut c) => {
                     c.offset = offset;
-                    c.seek((self.song_now() + offset).max(0.0));
+                    c.seek((self.clip_clock(key).0 + offset).max(0.0));
                     self.clip_note(format!("clip ready {key} (offset {offset:.2}s)"));
                     ClipState::Ready(c)
                 }
@@ -145,9 +152,46 @@ impl App {
         self.clip_update();
     }
 
+    /// The next song's clip fetched while this one plays, so that it shows at once when that song starts: only while the
+    /// video can be seen, once this song's own clip is settled, one song ahead and one fetch at a time.
+    fn clip_ahead(&mut self, height: u32) {
+        if !self.clip_visible() || self.loading.is_some() || self.in_jam() || !yt::have_ytdlp() {
+            return;
+        }
+        if self.clip.as_ref().is_none_or(|b| matches!(b.state, ClipState::Finding)) {
+            return;
+        }
+        let Some(t) = self.next_index().and_then(|i| self.queue.get(i)).and_then(|k| self.lib.tracks.get(k)).cloned() else { return };
+        if self.clip.as_ref().is_some_and(|b| b.key == t.key) || self.clips_none.contains(&t.key) || (t.yt.is_none() && t.title.is_empty()) {
+            return;
+        }
+        let want = (t.key.clone(), height);
+        {
+            let mut ahead = AHEAD.lock().unwrap_or_else(|e| e.into_inner());
+            if ahead.1 || ahead.0.as_ref() == Some(&want) {
+                return;
+            }
+            *ahead = (Some(want), true);
+        }
+        crate::clip::log(format!("clip: ahead for {} {:?} at {height}p", t.key, t.title));
+        let sender = self.win.sender();
+        std::thread::spawn(move || {
+            let r = yt::clip_for(&t, height);
+            AHEAD.lock().unwrap_or_else(|e| e.into_inner()).1 = false;
+            crate::clip::log(format!("clip: ahead done {}: {:?}", t.key, r.as_ref().map(|o| o.as_ref().map(|(_, off)| *off))));
+            if let Ok(None) = r {
+                sender.send(move |h, _cx| {
+                    if let Some(app) = with_app(h) {
+                        app.clips_none.insert(t.key.clone());
+                    }
+                });
+            }
+        });
+    }
+
     /// A music video is on screen (its first picture drawn): the big cover steps aside for it.
     fn clip_showing(&self) -> bool {
-        self.set.background == "video" && matches!(self.clip.as_ref().map(|b| &b.state), Some(ClipState::Ready(c)) if c.frames > 0)
+        self.wants_clip() && matches!(self.clip.as_ref().map(|b| &b.state), Some(ClipState::Ready(c)) if c.frames > 0)
     }
 
     /// How far the big cover has faded away for the video (0: shown, 1: gone), moving toward where it should be.

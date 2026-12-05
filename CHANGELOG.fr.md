@@ -2,6 +2,19 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.5.0 - 2026-12-04
+
+**Sur scène.** Plume Music a maintenant une scène : le clip seul, avec les paroles en verre. Les paroles s'allument mot par mot, la barre des tâches a ses boutons de lecture, votre chanson s'affiche sur Discord, et les clips comme les chansons démarrent plus vite.
+
+### Plume Music
+- **Scène** : cliquez sur *Scène* dans « En cours » (ou appuyez sur K) et il ne reste que le clip, avec la ligne chantée au milieu. Ses mots arrivent un par un, chaque lettre est un morceau de verre transparent qui déforme le clip derrière elle. Deux styles : la ligne qui se remplit, ou un mot à la fois. Échap pour revenir.
+- **Paroles mot par mot** : la ligne chantée se remplit maintenant mot par mot, dans le panneau des paroles et dans le style « karaoké » des paroles sur vos jeux. Quand YouTube a des sous-titres pour la chanson, chaque mot s'allume au moment où il est vraiment chanté (une vingtaine de secondes pour les trouver la première fois, puis ils sont gardés) ; sinon les mots sont répartis sur leur ligne. Les fichiers de paroles avec un temps par mot (LRC étendu) sont lus aussi.
+- **Boutons dans la barre des tâches** : survolez Plume Music dans la barre des tâches pour précédent, lecture ou pause, et suivant, sans ouvrir la fenêtre.
+- **Votre chanson sur Discord** : le titre, l'artiste et la pochette sur votre profil Discord, avec un bouton « Écouter sur Plume Music », et « Rejoindre la Jam » pendant une Jam. À désactiver dans *Paramètres > Jam*.
+- **Les clips arrivent bien plus vite** : plus de deux fois plus vite pour une nouvelle chanson, environ une demi-seconde pour la chanson suivante de la file, et tout de suite pour un clip déjà vu.
+- **Les chansons démarrent plus vite** : environ une seconde de moins avant le son, avec une copie de yt-dlp qui démarre plus vite.
+- **Rien à installer à la main** : yt-dlp, l'outil qui lit YouTube et SoundCloud, arrive tout seul au premier lancement. Une chanson demandée entre-temps démarre dès qu'il est là.
+
 ## 1.4.1 - 2026-12-03
 
 **Encore plus léger.** Un téléchargement quatre fois plus petit, des applis plus légères, et des notes de version qui s'ouvrent directement à votre version.

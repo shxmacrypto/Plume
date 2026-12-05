@@ -806,6 +806,11 @@ impl App {
                 }
             }
             Hit::NowBackground => self.background_menu(p, cx),
+            Hit::Stage => self.toggle_stage(),
+            Hit::StageStyle => {
+                self.set.stage_one = !self.set.stage_one;
+                self.set.save();
+            }
             Hit::JamBtn => self.jam_button(cx),
             Hit::Jam(a) => self.jam_act(a, cx),
             Hit::JamPerson(i) => self.jam_person_menu(i, p, cx),

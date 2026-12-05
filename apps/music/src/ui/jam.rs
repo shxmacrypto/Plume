@@ -798,7 +798,7 @@ impl App {
         p.set(self.current().filter(|_| playing).map(|t| {
             let now = crate::library::now();
             let times = (t.dur > 1.0).then(|| (now.saturating_sub(self.st.pos as u64), now + (t.dur - self.st.pos).max(0.0) as u64));
-            Activity { title: t.title.clone(), artist: t.artist.clone(), times, join, french: french() }
+            Activity { title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), cover: t.cover.clone(), times, join, french: french() }
         }));
     }
 

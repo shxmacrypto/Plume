@@ -141,7 +141,7 @@ thread_local! {
     static FORMATS: RefCell<HashMap<(u32, u32, u8, bool), IDWriteTextFormat>> = RefCell::new(HashMap::new());
 }
 
-fn format(c: &Canvas, size: f32, weight: u32, align: Align, wrap: bool) -> Option<IDWriteTextFormat> {
+pub fn format(c: &Canvas, size: f32, weight: u32, align: Align, wrap: bool) -> Option<IDWriteTextFormat> {
     let key = ((size * 4.0) as u32, weight, align as u8, wrap);
     if let Some(f) = FORMATS.with(|m| m.borrow().get(&key).cloned()) {
         return Some(f);
@@ -287,5 +287,51 @@ pub mod ic {
         INFO = [C(8.0, 8.0, 6.0), P("M8 7.4v3.6M8 5v.1")];
         JAM = [C(5.8, 5.4, 2.3), P("M1.8 13.2c0-2.5 1.8-4.2 4-4.2s4 1.7 4 4.2M10.4 3.3a2.1 2.1 0 0 1 0 4.1M11.6 9.3c1.6.4 2.6 1.9 2.6 3.9")];
         LINK = [P("M6.8 9.2a2.5 2.5 0 0 0 3.6 0l2.2-2.2a2.5 2.5 0 0 0-3.6-3.6l-.8.8M9.2 6.8a2.5 2.5 0 0 0-3.6 0L3.4 9a2.5 2.5 0 0 0 3.6 3.6l.8-.8")];
+    }
+}
+
+/// One line of text as a picture of how much ink there is at each pixel (0 to 255), with `pad` DIP of nothing around
+/// it: (pixels across, pixels down, the picture). For shapes cut out of text (glass letters).
+pub fn text_alpha(c: &mut Canvas, s: &str, size: f32, weight: u32, pad: f32) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Graphics::{
+        Direct2D::{
+            Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
+            D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE,
+            D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+        },
+        Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+        Imaging::{GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad},
+    };
+    let f = format(c, size, weight, Align::Left, true)?;
+    let text: Vec<u16> = s.encode_utf16().collect();
+    let scale = c.scale();
+    unsafe {
+        let layout = c.gfx.dw.CreateTextLayout(&text, &f, 100_000.0, 10_000.0).ok()?;
+        let mut m = DWRITE_TEXT_METRICS::default();
+        layout.GetMetrics(&mut m).ok()?;
+        let (w, h) = (((m.widthIncludingTrailingWhitespace + 2.0 * pad) * scale).ceil() as u32, ((m.height + 2.0 * pad) * scale).ceil() as u32);
+        if !(3..=8192).contains(&w) || !(3..=4096).contains(&h) {
+            return None;
+        }
+        let bmp = c.gfx.wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad).ok()?;
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            dpiX: 96.0 * scale,
+            dpiY: 96.0 * scale,
+            usage: D2D1_RENDER_TARGET_USAGE_NONE,
+            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+        };
+        let rt = c.gfx.d2d.CreateWicBitmapRenderTarget(&bmp, &props).ok()?;
+        let brush = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, None).ok()?;
+        rt.BeginDraw();
+        rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+        // (no colored fringes: only how much ink counts)
+        rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        rt.DrawTextLayout(Vector2 { X: pad, Y: pad }, &layout, &brush, D2D1_DRAW_TEXT_OPTIONS(0));
+        rt.EndDraw(None, None).ok()?;
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        bmp.CopyPixels(std::ptr::null(), w * 4, &mut px).ok()?;
+        Some((w, h, px.as_chunks::<4>().0.iter().map(|p| p[3]).collect()))
     }
 }

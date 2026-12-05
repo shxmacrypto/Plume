@@ -237,6 +237,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Not found on YouTube Music" => "Introuvable sur YouTube Music",
         "Volume" => "Volume",
         "Full screen" => "Plein écran",
+        "Stage: the music video and the words alone" => "Scène : le clip et les paroles seuls",
+        "Stage" => "Scène",
         "Mini player" => "Mini lecteur",
         "Back" => "Retour",
         "Clear queue" => "Vider la file",
@@ -274,6 +276,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Reset the timing" => "Remettre le calage à zéro",
         "Back to automatic" => "Revenir au choix automatique",
         "No lyrics for this song" => "Pas de paroles pour ce titre",
+        "No timed lyrics for this song" => "Pas de paroles synchronisées pour ce titre",
         "No lyrics" => "Pas de paroles",
         "Automatic" => "Automatique",
         "Nobody sings in this song." => "Personne ne chante dans ce titre.",
@@ -407,7 +410,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Your name in a Jam" => "Votre nom dans une Jam",
         "Change" => "Changer",
         "Show the song on Discord" => "Afficher le titre sur Discord",
-        "On your Discord profile, with a button to join while you are in a Jam." => "Sur votre profil Discord, avec un bouton pour rejoindre pendant une Jam.",
+        "On your Discord profile: the song, its artist and its cover, and a button to join while you are in a Jam." => {
+            "Sur votre profil Discord : le titre, l'artiste et la pochette, et un bouton pour rejoindre pendant une Jam."
+        }
         "Version to prefer" => "Version à privilégier",
         "Searches and imports pick this version when both exist." => "Recherches et imports choisissent cette version quand les deux existent.",
         "No preference" => "Sans préférence",

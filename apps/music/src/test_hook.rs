@@ -324,6 +324,48 @@ fn run(sender: &Sender, line: &str) -> String {
                         })
                     }
                 }
+                // the buttons under the window's preview in the taskbar; "click": the message a real click sends
+                "thumb" => {
+                    if let Some(id) = cmd["click"].as_u64() {
+                        use windows::Win32::{
+                            Foundation::{LPARAM, WPARAM},
+                            UI::{
+                                Shell::THBN_CLICKED,
+                                WindowsAndMessaging::{PostMessageW, WM_COMMAND},
+                            },
+                        };
+                        let wp = WPARAM(((THBN_CLICKED as usize) << 16) | id as usize);
+                        unsafe {
+                            let _ = PostMessageW(Some(app.win.hwnd), WM_COMMAND, wp, LPARAM(0));
+                        }
+                    }
+                    // the pictures as Windows draws them, for the script to look at
+                    if let Some(path) = cmd["save"].as_str()
+                        && let Some((w, h, px)) = app.thumb.as_ref().and_then(|t| t.picture())
+                    {
+                        let _ = std::fs::write(path, &px);
+                        json!({ "w": w, "h": h })
+                    } else {
+                        json!(app.thumb.as_ref().map(|t| t.state()))
+                    }
+                }
+                // the stage (the video and the words alone): on or off, its style, and the words on screen
+                "stage" => {
+                    if let Some(on) = cmd["on"].as_bool()
+                        && on != app.stage.on
+                    {
+                        app.toggle_stage();
+                    }
+                    if let Some(one) = cmd["one"].as_bool() {
+                        app.set.stage_one = one;
+                    }
+                    cx.repaint();
+                    // the images drawn since the last ask: (ms since the one before, ms spent on the stage, glass made)
+                    let perf = if cmd["perf"].as_bool() == Some(true) { std::mem::take(&mut app.stage.perf) } else { Vec::new() };
+                    json!({ "on": app.stage.on, "one": app.set.stage_one, "seen": app.stage.seen, "perf": perf })
+                }
+                // yt-dlp: is it there, is it being fetched, does it come by itself
+                "tools" => json!({ "ytdlp": crate::yt::have_ytdlp(), "busy": app.tools_busy, "auto": app.tools_auto.is_some(), "then": app.tools_then }),
                 _ => json!({ "error": "unknown command" }),
             },
             None => json!({ "error": "no app" }),
@@ -361,7 +403,9 @@ fn state(app: &mut App) -> Value {
         "lyrics": app.lyrics.as_ref().map(|(k, a)| {
             let l = a.lyrics.as_ref();
             json!({ "key": k, "found": l.is_some(), "synced": l.is_some_and(|l| l.synced), "lines": l.map(|l| l.lines.len()), "source": l.map(|l| l.source.clone()),
-                    "shift": l.map(|l| l.shift), "why": format!("{:?}", a.why), "current": l.and_then(|l| l.current(app.st.pos)) })
+                    "shift": l.map(|l| l.shift), "why": format!("{:?}", a.why), "current": l.and_then(|l| l.current(app.st.pos)),
+                    "timing": l.map(|l| format!("{:?}", l.timing)), "timed_lines": l.map(|l| l.words.iter().filter(|w| !w.is_empty()).count()),
+                    "words_asked": app.words_asked })
         }),
         "lyrics_loading": app.lyrics_loading,
         "now_panel": format!("{:?}", app.now_panel),

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "version": "1.5.0",
+  "apps": [
+    "music"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "The stage: the music video and the words in glass",
+        "fr": "La scène : le clip et les paroles en verre"
+      },
+      "text": {
+        "en": "Click Stage in Now playing, or press K: only the music video stays, and the line being sung arrives word by word in letters of clear glass.",
+        "fr": "Cliquez sur Scène dans « En cours », ou appuyez sur K : il ne reste que le clip, et la ligne chantée arrive mot par mot en lettres de verre transparent."
+      },
+      "picture": {
+        "dark": "stage-dark.jpg",
+        "light": "stage-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Lyrics that light up word by word",
+        "fr": "Des paroles qui s'allument mot par mot"
+      },
+      "text": {
+        "en": "The line being sung now fills word by word, in time with the voice when YouTube has captions for the song.",
+        "fr": "La ligne chantée se remplit maintenant mot par mot, calée sur la voix quand YouTube a des sous-titres pour la chanson."
+      },
+      "picture": {
+        "dark": "karaoke-dark.jpg",
+        "light": "karaoke-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Play, pause and skip from the taskbar",
+        "fr": "Lecture, pause et suivant depuis la barre des tâches"
+      },
+      "text": {
+        "en": "Hover over Plume Music in the taskbar: previous, play or pause, and next, without opening the window.",
+        "fr": "Survolez Plume Music dans la barre des tâches : précédent, lecture ou pause, et suivant, sans ouvrir la fenêtre."
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Your song on Discord",
+        "fr": "Votre chanson sur Discord"
+      },
+      "text": {
+        "en": "The title, the artist and the cover on your Discord profile, with a button to listen on Plume Music. Switch it off in Settings.",
+        "fr": "Le titre, l'artiste et la pochette sur votre profil Discord, avec un bouton pour écouter sur Plume Music. À désactiver dans les Paramètres."
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Music videos and songs start sooner",
+        "fr": "Les clips et les chansons démarrent plus vite"
+      },
+      "text": {
+        "en": "The video shows more than twice as fast, the next one almost at once, and songs start about a second sooner. Nothing to install by hand anymore.",
+        "fr": "Le clip s'affiche plus de deux fois plus vite, le suivant presque tout de suite, et les chansons démarrent environ une seconde plus tôt. Plus rien à installer à la main."
+      }
+    }
+  ]
+}

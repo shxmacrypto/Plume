@@ -137,6 +137,8 @@ impl App {
         }
         if !yt::have_ytdlp() {
             self.loading = None;
+            // (it is on its way, or the person installs it from here: this song starts when it is there)
+            self.tools_then = Some(i);
             self.modal = Some(super::Modal::Tools);
             cx.repaint();
             return;

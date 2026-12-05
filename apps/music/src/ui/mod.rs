@@ -16,6 +16,7 @@ pub mod overlay;
 mod paint;
 mod player;
 mod settings_view;
+pub mod stage;
 mod views;
 mod viz;
 
@@ -141,6 +142,9 @@ pub enum Hit {
     /// The big cover (a click goes back).
     NowCover,
     NowBackground,
+    /// The stage (the video and the words alone) on and off, and its two ways of showing the words.
+    Stage,
+    StageStyle,
     /// The Jam's button, its panel's buttons, and the people in it.
     JamBtn,
     Jam(&'static str),
@@ -462,6 +466,8 @@ pub struct App {
     // lyrics
     pub lyrics: Option<(String, Answer)>,
     pub lyrics_loading: Option<String>,
+    /// The song whose word times were asked for (once per song and session).
+    pub words_asked: Option<String>,
     pub lyric_y: f32,
     pub lyr_gen: u64,
     pub lyr_layout: Option<lyrics::Layout>,
@@ -514,6 +520,10 @@ pub struct App {
     pub downloads: HashMap<String, Dl>,
     pub dl_running: usize,
     pub tools_busy: bool,
+    /// yt-dlp is missing and comes by itself: when it is asked for again (None: not to be, a test).
+    pub tools_auto: Option<Instant>,
+    /// The song that waits for yt-dlp to arrive (its place in the queue).
+    pub tools_then: Option<usize>,
     pub scanning: bool,
     pub resolving: HashSet<String>,
     /// Songs heard once, waiting to leave the cache; the size it reported after clearing it.
@@ -527,6 +537,9 @@ pub struct App {
     /// How far the big cover of "Now playing" has faded away for the music video (0 shown, 1 gone), and when.
     pub clip_hide: (f32, Instant),
     pub smtc: Option<crate::smtc::Smtc>,
+    pub stage: stage::Stage,
+    /// The buttons under the window's preview in the taskbar.
+    pub thumb: Option<crate::taskbar::Thumb>,
     // the Jam
     pub jam: Option<jam::Live>,
     pub jam_trouble: Option<jam::Trouble>,
@@ -658,6 +671,7 @@ impl App {
             toast: None,
             lyrics: None,
             lyrics_loading: None,
+            words_asked: None,
             lyric_y: 0.0,
             lyr_gen: 0,
             lyr_layout: None,
@@ -698,6 +712,8 @@ impl App {
             downloads: HashMap::new(),
             dl_running: 0,
             tools_busy: false,
+            tools_auto: None,
+            tools_then: None,
             scanning: false,
             resolving: HashSet::new(),
             cache_offs: Default::default(),
@@ -707,6 +723,8 @@ impl App {
             clips_none: HashSet::new(),
             clip_hide: (0.0, Instant::now()),
             smtc: None,
+            stage: stage::Stage::new(),
+            thumb: None,
             jam: None,
             jam_trouble: None,
             jam_said: None,
@@ -733,11 +751,30 @@ impl App {
         app.cache_refresh(Some(crate::cache::Job::Trim));
         app.rescan();
         yt::update_tools_weekly();
+        // yt-dlp comes by itself at the first launch (20 MB, in the background): nothing to press before the first
+        // song from YouTube. A test starts without it on purpose, unless it asks for this.
+        if std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none() || std::env::var_os("PLUME_MUSIC_AUTO_TOOLS").is_some() {
+            app.tools_auto = Some(Instant::now());
+        }
         app.win.timer(TICK, Some(250));
         if app.set.notify {
             app.smtc = crate::smtc::Smtc::new(&app.win);
         }
+        app.thumb = crate::taskbar::Thumb::new(&app.win);
         app
+    }
+
+    /// A click on a button under the window's preview in the taskbar.
+    pub fn thumb_click(&mut self, button: u32, cx: &mut Cx) {
+        match button {
+            crate::taskbar::PREV => self.skip(-1, cx),
+            crate::taskbar::NEXT => self.skip(1, cx),
+            _ => self.toggle_play(cx),
+        }
+        let any = !self.queue.is_empty();
+        if let Some(t) = &mut self.thumb {
+            t.update(self.st.playing, any);
+        }
     }
 
     pub fn note(&mut self, s: String) {
@@ -1250,6 +1287,13 @@ impl App {
     }
 
     pub fn install_tools(&mut self, ffmpeg: bool, cx: &mut Cx) {
+        self.fetch_tools(ffmpeg, false);
+        cx.repaint();
+    }
+
+    /// Downloads yt-dlp (and FFmpeg if asked) in the background. `quiet`: by itself, nobody asked: it says nothing,
+    /// and tries again later when the network is not there.
+    fn fetch_tools(&mut self, ffmpeg: bool, quiet: bool) {
         if self.tools_busy {
             return;
         }
@@ -1266,15 +1310,32 @@ impl App {
                                 app.modal = None;
                             }
                             app.jam_retry(cx);
-                            app.say(tr("Installed"), cx);
+                            // the song that was asked for meanwhile starts now
+                            match app.tools_then.take() {
+                                Some(i) if app.cur.is_none() && app.loading.is_none() && i < app.queue.len() => app.play_at(i, cx),
+                                _ if !quiet => app.say(tr("Installed"), cx),
+                                _ => {}
+                            }
                         }
-                        Err(e) => app.say(e, cx),
+                        Err(e) if !quiet => app.say(e, cx),
+                        Err(e) => app.note(format!("yt-dlp not fetched: {e}")),
                     }
                     cx.repaint();
                 }
             });
         });
-        cx.repaint();
+    }
+
+    /// Every tick: yt-dlp, when it is missing, is fetched without being asked (again every two minutes while the
+    /// network is away).
+    fn tools_tick(&mut self) {
+        let Some(at) = self.tools_auto else { return };
+        if yt::have_ytdlp() {
+            self.tools_auto = None;
+        } else if !self.tools_busy && Instant::now() >= at {
+            self.tools_auto = Some(Instant::now() + Duration::from_secs(120));
+            self.fetch_tools(false, true);
+        }
     }
 
     // ───────────────────────── library ─────────────────────────
@@ -1446,7 +1507,9 @@ impl App {
         self.now_moving()
             || self.drag.is_some()
             || (self.scroll - self.scroll_to).abs() > 0.5
-            || (self.now_open && !reduce && self.now_living())
+            // (the stage paused, its way out faded: a still picture)
+            || (self.now_open && !reduce && self.now_living() && !(self.staged() && !self.st.playing && !self.stage.stirring()))
+            || (self.staged() && (self.st.playing || self.stage.stirring() || self.stage.making))
             || (self.now_open && self.now_panel == Some(Panel::Lyrics) && lyrics)
             || (!self.now_open && self.set.gif_everywhere && self.gif.is_some() && !reduce)
             || (!self.now_open && self.panel == Some(Panel::Lyrics) && self.st.playing)
@@ -1470,8 +1533,10 @@ impl App {
         let viz = on && self.now_open && self.viz_style().is_some() && self.now_living();
         self.viz.set(if viz { 60 } else { 0 });
         // the visualizer gives the beat itself; the glass's background alone drifts slowly: a slower beat
+        // (Windows' timers tick every 15.6 ms: 16 waits two ticks, about 32 images a second, enough for a background;
+        // the stage's words land in a quarter of a second and want every tick, about 64)
         let ms = if on && !viz {
-            16
+            if self.staged() { 15 } else { 16 }
         } else if !on && self.ambient_drifting() {
             66
         } else {
@@ -1479,7 +1544,7 @@ impl App {
         };
         if ms != self.anim_ms {
             self.anim_ms = ms;
-            self.anim_on = ms == 16;
+            self.anim_on = ms == 16 || ms == 15;
             cx.timer(ANIM, (ms > 0).then_some(ms));
             cx.repaint();
         }
@@ -1600,6 +1665,11 @@ impl App {
     fn handle(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
+                if self.staged() {
+                    // the way out of the stage comes back with the pointer
+                    self.stage.stirred = Instant::now();
+                    cx.repaint();
+                }
                 if self.liquid_mouse(Some(p)) {
                     cx.repaint();
                 }
@@ -1787,6 +1857,12 @@ impl App {
         let changed = (st.pos - self.st.pos).abs() > 0.2 || st.playing != self.st.playing || st.buffering != self.st.buffering || st.dur != self.st.dur;
         self.st = st;
         self.clip_update();
+        let any = !self.queue.is_empty();
+        if let Some(t) = &mut self.thumb {
+            t.update(self.st.playing, any);
+        }
+        self.tools_tick();
+        self.words_tick();
         if changed {
             // (the animations repaint by themselves)
             if !self.hidden {
@@ -1891,6 +1967,8 @@ impl App {
                     self.menu = None;
                 } else if self.modal.is_some() {
                     self.close_modal(cx);
+                } else if self.staged() {
+                    self.toggle_stage();
                 } else if self.full.is_some() {
                     self.set_fullscreen(false);
                 } else if self.now_open {
@@ -1901,6 +1979,8 @@ impl App {
             }
             (0x25, false, false) if mods.alt => self.nav_back(cx),
             (0x27, false, false) if mods.alt => self.nav_forward(cx),
+            // K: the stage (the video and the words alone)
+            (0x4B, false, false) if !mods.alt && self.now_open => self.toggle_stage(),
             (0x4C, false, false) if !mods.alt => {
                 if let Some((_, k)) = self.cur.clone() {
                     self.toggle_like(&k, cx);

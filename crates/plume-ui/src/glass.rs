@@ -11,6 +11,9 @@
 //! Nothing here runs unless an app calls it: the other apps draw exactly as before. Without Direct2D 1.1 a pane is a
 //! frosted color with the same rim and light.
 
+mod shape;
+pub use shape::{Maps, Shape, ShapeLook, shape_maps};
+
 use super::{
     canvas::Canvas,
     geom::{Color, Pt, Rect},

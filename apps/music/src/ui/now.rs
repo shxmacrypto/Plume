@@ -114,6 +114,9 @@ impl App {
         self.now_open = open;
         if !open {
             self.set_fullscreen(false);
+            if self.stage.on {
+                self.toggle_stage();
+            }
         }
         self.menu = None;
         self.frames.clear();
@@ -228,7 +231,9 @@ impl App {
 
     /// The background of "Now playing", more or less there (`k`).
     fn paint_backdrop(&mut self, c: &mut Canvas, r: Rect, at: &Place, k: f32) {
-        let side = at.side * self.side_p.x;
+        // on the stage nothing is written over the picture but the glass words: it stays bright
+        let stage = self.staged();
+        let side = if stage { 0.0 } else { at.side * self.side_p.x };
         if let Some(style) = self.viz_style() {
             draw::layer(c, r, k, |c| {
                 self.paint_viz(c, style, r, at.cover);
@@ -240,7 +245,7 @@ impl App {
         // each part is as transparent as the whole must be: no layer to blend
         c.fill(r, Color::hex(0x0b0b0e).fade(k));
         // the music video when there is one (otherwise: the cover and its colors)
-        let clip = self.set.background == "video" && self.paint_clip(c, r, k);
+        let clip = self.wants_clip() && self.paint_clip(c, r, k);
         let style = self.set.background.as_str();
         let drawn = match style {
             _ if clip => true,
@@ -265,13 +270,15 @@ impl App {
         }
         // darker toward the bottom and under the words: white text stays readable (a GIF can be bright anywhere)
         let all = match self.set.background.as_str() {
+            _ if stage => 0.2,
             _ if clip => 0.5,
             "gif" => 0.5,
             "plain" => 0.1,
             _ => 0.34,
         };
         veil(c, r, side, all * k, if self.set.background == "plain" { 0.0 } else { 0.34 * k });
-        c.gradient_v(rect(r.x, r.bottom() - 260.0, r.w, 260.0), Color::hex(0).fade(0.0), Color::hex(0).fade(0.5 * k));
+        let foot = if stage { 0.3 } else { 0.5 };
+        c.gradient_v(rect(r.x, r.bottom() - 260.0, r.w, 260.0), Color::hex(0).fade(0.0), Color::hex(0).fade(foot * k));
     }
 
     /// The cover on its way (or at its place): its shadow, then the pictures. `p`: 0 in the bar, 1 in place.
@@ -348,6 +355,10 @@ impl App {
         let (bg, title, controls, extra, travel) =
             if still { (p, p, p, p, 1.0) } else { (ramp(p, 0.0, 0.62), ramp(p, 0.48, 0.90), ramp(p, 0.58, 0.97), ramp(p, 0.62, 1.0), p) };
         self.paint_backdrop(c, full, &at, bg);
+        if self.staged() && !self.now_moving() {
+            self.paint_stage(c, w, h);
+            return;
+        }
         let glass = self.set.glass;
         if glass {
             self.glass_copy(c, Pane::Over);
@@ -376,7 +387,9 @@ impl App {
             self.paint_jam_badge(c, jr, white, Color::hex(0x111111));
             // on the right when nothing is open, over the panel otherwise
             let tabs = [(Panel::Lyrics, tr("Lyrics")), (Panel::Queue, tr("Queue"))];
-            let wide: f32 = tabs.iter().map(|t| c.text_width(t.1, Font::BodyBold) + 38.0).sum();
+            // (with them, the way to the stage: the video and the words alone)
+            let stage_w = c.text_width(tr("Stage"), Font::BodyBold) + 52.0;
+            let wide: f32 = tabs.iter().map(|t| c.text_width(t.1, Font::BodyBold) + 38.0).sum::<f32>() + stage_w + 8.0;
             let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x);
             for (tab, label) in tabs {
                 let tw = c.text_width(label, Font::BodyBold) + 30.0;
@@ -393,6 +406,17 @@ impl App {
                 self.hits.add(r, Hit::NowTab(tab));
                 x += tw + 8.0;
             }
+            let r = rect(x, 14.0, stage_w, 34.0);
+            let hot = self.hovered(&Hit::Stage);
+            if glass {
+                self.glass_pane(c, r, 17.0, Pane::Over);
+                c.fill_round(r, 17.0, white.fade(if hot { 0.12 } else { 0.0 }));
+            } else {
+                c.fill_round(r, 17.0, white.fade(if hot { 0.24 } else { 0.14 }));
+            }
+            c.icon(&ic::MIC, rect(r.x + 12.0, r.y + 9.0, 16.0, 16.0), white);
+            c.text(tr("Stage"), rect(r.x + 32.0, r.y, r.w - 44.0, r.h), Font::BodyBold, white, Align::Center);
+            self.hits.add(r, Hit::Stage);
         });
         let Some(t) = cur else {
             draw::text(c, tr("Nothing is playing"), rect(0.0, h / 2.0 - 20.0, w, 40.0), 24.0, 700, white.fade(extra), Align::Center);

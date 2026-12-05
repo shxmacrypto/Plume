@@ -8,7 +8,18 @@ use crate::{
     lyrics::{self, Found, Why},
 };
 use plume_ui::{Align, Canvas, Color, Cx, Font, Pt, Rect, icons, rect};
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
+use windows::Win32::Graphics::{
+    Direct2D::{
+        Common::{D2D_RECT_F, D2D1_GRADIENT_STOP},
+        D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, ID2D1Brush,
+    },
+    DirectWrite::{DWRITE_HIT_TEST_METRICS, IDWriteTextLayout},
+};
+use windows_numerics::Vector2;
 
 /// How much one click shifts the timing, in seconds.
 const STEP: f64 = 0.25;
@@ -19,6 +30,79 @@ pub struct Layout {
     key: (u64, u32, u32),
     ys: Vec<f32>,
     total: f32,
+}
+
+/// The line being sung, laid out once (not at every image): its words and where each one sits.
+struct SungLine {
+    key: (u64, usize, u32, u32),
+    layout: IDWriteTextLayout,
+    words: Vec<lyrics::Word>,
+    /// Per word: left, top, right, bottom in the layout.
+    boxes: Vec<[f32; 4]>,
+}
+
+thread_local! {
+    static SUNG: RefCell<Option<SungLine>> = const { RefCell::new(None) };
+}
+
+/// The (UTF-16) start and length of each word of `text`, as `split_whitespace` cuts them.
+pub fn word_ranges(text: &str) -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    let mut at = 0u32;
+    let mut open: Option<u32> = None;
+    for ch in text.chars() {
+        let n = ch.len_utf16() as u32;
+        if ch.is_whitespace() {
+            if let Some(s) = open.take() {
+                out.push((s, at - s));
+            }
+        } else if open.is_none() {
+            open = Some(at);
+        }
+        at += n;
+    }
+    if let Some(s) = open {
+        out.push((s, at - s));
+    }
+    out
+}
+
+/// Where the fill of a line stops on each row of its words: (top, bottom, left, right), the word sung `k` being
+/// `frac` filled. A word wrapped alone on its row starts the row.
+fn fill_rows(boxes: &[[f32; 4]], k: usize, frac: f32) -> Vec<[f32; 4]> {
+    let mut rows: Vec<[f32; 4]> = Vec::new();
+    for (j, b) in boxes.iter().enumerate().take(k + 1) {
+        let right = if j < k { b[2] } else { b[0] + (b[2] - b[0]) * frac };
+        match rows.last_mut() {
+            Some(r) if (r[0] - b[1]).abs() < 1.0 => r[3] = right,
+            _ => rows.push([b[1], b[3], b[0], right]),
+        }
+    }
+    rows
+}
+
+/// Lays out line `i` and measures where its words sit (once per line, size and width).
+fn sung_line(c: &mut Canvas, l: &lyrics::Lyrics, i: usize, text: &str, size: f32, w: f32, key: (u64, usize, u32, u32)) -> Option<SungLine> {
+    let words = l.words_of(i);
+    let ranges = word_ranges(text);
+    if words.is_empty() || ranges.len() != words.len() {
+        return None;
+    }
+    let f = draw::format(c, size, 800, Align::Left, true)?;
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    unsafe {
+        let layout = c.gfx.dw.CreateTextLayout(&wide, &f, w.max(1.0), 10_000.0).ok()?;
+        let mut boxes = Vec::with_capacity(ranges.len());
+        for (start, len) in ranges {
+            let mut m = [DWRITE_HIT_TEST_METRICS::default(); 4];
+            let mut n = 0u32;
+            layout.HitTestTextRange(start, len, 0.0, 0.0, Some(&mut m), &mut n).ok()?;
+            // a word longer than the width breaks over rows: its last row
+            let r = m[(n.max(1) as usize - 1).min(3)];
+            boxes.push([r.left, r.top, r.left + r.width, r.top + r.height]);
+        }
+        Some(SungLine { key, layout, words, boxes })
+    }
 }
 
 /// The lyrics to choose from.
@@ -32,6 +116,42 @@ pub struct Others {
 impl App {
     // ───────────────────────── finding them ─────────────────────────
 
+    /// Every tick: when the words of the song are on screen (the lyrics' panel, the overlay over games, the stage) and
+    /// nothing timed them yet, their times are looked for, once per song, on a thread of their own (a minute at
+    /// most); the words are spread over their line meanwhile. Nothing is fetched for lyrics nobody looks at.
+    pub fn words_tick(&mut self) {
+        let shown = if self.now_open { self.now_panel } else { self.panel } == Some(super::Panel::Lyrics);
+        if self.hidden && !self.overlay.as_ref().is_some_and(|o| o.on) {
+            return;
+        }
+        if !(shown || self.staged() || self.overlay.as_ref().is_some_and(|o| o.on)) {
+            return;
+        }
+        let Some((key, a)) = &self.lyrics else { return };
+        let Some(ly) = a.lyrics.as_ref().filter(|ly| ly.synced && ly.words.is_empty()) else { return };
+        if self.words_asked.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        let Some(t) = self.lib.tracks.get(key).cloned() else { return };
+        self.words_asked = Some(key.clone());
+        let (ly, sender) = (ly.clone(), self.win.sender());
+        std::thread::spawn(move || {
+            let Some(w) = lyrics::heard_words(&t, &ly) else { return };
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h)
+                    && let Some((k, a)) = &mut app.lyrics
+                    && *k == t.key
+                    && let Some(cur) = a.lyrics.as_mut()
+                    && cur.lines == ly.lines
+                {
+                    cur.with_heard(w);
+                    app.lyr_gen += 1;
+                    cx.repaint();
+                }
+            });
+        });
+    }
+
     /// Looks for the lyrics of a song (`again`: even if they were searched for recently).
     pub fn load_lyrics(&mut self, t: &Track, again: bool) {
         if !again && (self.lyrics.as_ref().is_some_and(|(k, _)| *k == t.key) || self.lyrics_loading.as_deref() == Some(t.key.as_str())) {
@@ -42,7 +162,14 @@ impl App {
         let t = t.clone();
         let sender = self.win.sender();
         self.pool.run(move || {
-            let l = lyrics::find(&t, again);
+            let mut l = lyrics::find(&t, again);
+            // word times kept from an earlier search: at once (one small file). Looking for new ones costs several
+            // runs of yt-dlp: only when the words are on screen (`words_tick`)
+            if let Some(ly) = l.lyrics.as_mut().filter(|ly| ly.synced && ly.words.is_empty())
+                && let Some(w) = lyrics::kept_words(&t, ly)
+            {
+                ly.with_heard(w);
+            }
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h)
                     && app.lyrics_loading.as_deref() == Some(t.key.as_str())
@@ -192,6 +319,75 @@ impl App {
 
     // ───────────────────────── on screen ─────────────────────────
 
+    /// The song's time now, between two news of the sound (they come in blocks): the fill of the words moves at every
+    /// image, not by steps.
+    pub fn heard_at(&self) -> f64 {
+        let s = self.engine.status();
+        match s.at {
+            Some(at) if s.playing && !s.buffering => s.pos + at.elapsed().as_secs_f64().min(0.25),
+            _ => s.pos,
+        }
+    }
+
+    /// The line being sung, filled word by word: the words sung in `lit`, the one being sung filling, the rest in
+    /// `unlit`. Its layout and its words are measured once per line.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_sung(&self, c: &mut Canvas, l: &lyrics::Lyrics, i: usize, q: Rect, size: f32, lit: Color, unlit: Color) {
+        let text = l.lines.get(i).map(|x| x.1.as_str()).unwrap_or("");
+        let key = (self.lyr_gen, i, (size * 4.0) as u32, q.w as u32);
+        SUNG.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.as_ref().is_none_or(|s| s.key != key) {
+                *s = sung_line(c, l, i, text, size, q.w, key);
+            }
+            let Some(sl) = s.as_ref() else {
+                draw::text_wrap(c, if text.is_empty() { "♪" } else { text }, q, size, 800, lit, Align::Left, true);
+                return;
+            };
+            let t = self.heard_at() + l.shift;
+            let at = sl.words.iter().rposition(|w| w.start <= t).map(|k| {
+                let w = &sl.words[k];
+                (k, (((t - w.start) / (w.end - w.start).max(0.01)) as f32).clamp(0.0, 1.0))
+            });
+            let rt = c.target();
+            let opts = D2D1_DRAW_TEXT_OPTIONS(4);
+            let origin = Vector2 { X: q.x, Y: q.y };
+            unsafe {
+                let Ok(b) = rt.CreateSolidColorBrush(&draw::col(unlit), None) else { return };
+                rt.DrawTextLayout(origin, &sl.layout, &b, opts);
+                let Some((k, frac)) = at else { return };
+                let rows = fill_rows(&sl.boxes, k.min(sl.boxes.len().saturating_sub(1)), frac);
+                let last = rows.len().saturating_sub(1);
+                let soft = (size * 0.6).max(8.0);
+                for (r, row) in rows.iter().enumerate() {
+                    let (top, bottom, left, right) = (q.y + row[0], q.y + row[1], q.x + row[2] - 4.0, q.x + row[3]);
+                    let feather = if r == last && frac < 1.0 { soft } else { 0.0 };
+                    let brush: Option<ID2D1Brush> = if feather > 0.0 {
+                        // the word being sung: lit up to where it is, fading over a few pixels
+                        let stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: draw::col(lit) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: draw::col(lit.fade(0.0)) },
+                        ];
+                        rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok().and_then(|coll| {
+                            let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                                startPoint: Vector2 { X: right - feather * 0.5, Y: 0.0 },
+                                endPoint: Vector2 { X: right + feather * 0.5, Y: 0.0 },
+                            };
+                            rt.CreateLinearGradientBrush(&p, None, &coll).ok().map(|g| g.into())
+                        })
+                    } else {
+                        rt.CreateSolidColorBrush(&draw::col(lit), None).ok().map(|b| b.into())
+                    };
+                    let Some(brush) = brush else { continue };
+                    let clip = D2D_RECT_F { left, top, right: right + feather * 0.5, bottom };
+                    rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
+                    rt.DrawTextLayout(origin, &sl.layout, &brush, opts);
+                    rt.PopAxisAlignedClip();
+                }
+            }
+        });
+    }
+
     /// "LRCLIB", "a .lrc file next to the song"…
     fn source_label(s: &str) -> String {
         match s {
@@ -288,7 +484,13 @@ impl App {
                     draw::text_wrap(c, text, rect(x + dx, ly + dy, w, lh), size, 800, glow.fade(0.22), Align::Left, true);
                 }
             }
-            draw::text_wrap(c, text, rect(x, ly, w, lh), size, 800, col, Align::Left, true);
+            if l.synced && current == Some(i) && !line.is_empty() {
+                // word by word, like a karaoke
+                let unlit = if big { white.fade(0.6) } else { p.t2.fade(0.8) };
+                self.paint_sung(c, &l, i, rect(x, ly, w, lh), size, ink, unlit);
+            } else {
+                draw::text_wrap(c, text, rect(x, ly, w, lh), size, 800, col, Align::Left, true);
+            }
             if l.synced {
                 self.hits.add(rect(x, ly, w, lh - gap * 0.5).intersect(&body), Hit::LyricLine(i));
             }
@@ -424,5 +626,25 @@ impl App {
         if let Some(o) = self.others.as_mut() {
             o.scroll = (o.scroll - dy * 90.0).max(0.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_in_utf16() {
+        assert_eq!(word_ranges("  Été  au 🎵port "), vec![(2, 3), (7, 2), (10, 6)]);
+        assert!(word_ranges("   ").is_empty());
+    }
+
+    #[test]
+    fn the_fill_follows_the_rows() {
+        // two words on a first row, one on the second
+        let boxes = [[0.0, 0.0, 50.0, 30.0], [60.0, 0.0, 120.0, 30.0], [0.0, 30.0, 80.0, 60.0]];
+        assert_eq!(fill_rows(&boxes, 0, 0.5), vec![[0.0, 30.0, 0.0, 25.0]]);
+        assert_eq!(fill_rows(&boxes, 1, 1.0), vec![[0.0, 30.0, 0.0, 120.0]]);
+        assert_eq!(fill_rows(&boxes, 2, 0.25), vec![[0.0, 30.0, 0.0, 120.0], [30.0, 60.0, 0.0, 20.0]]);
     }
 }

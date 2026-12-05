@@ -1,0 +1,245 @@
+//! Word times for timed lyrics, from what YouTube's speech recognition heard in an upload of the same recording: the
+//! song's own video, its music video once the app placed it in time, or an upload found by name and placed by
+//! comparing the two sounds (`align`). Only the times of the words heard that are also in the lyrics are used; the
+//! captions are never shown nor kept. What was found is kept per song (times only), and a search in vain waits a week.
+
+use super::{Lyrics, Word, heard};
+use crate::{
+    library::{Track, data_dir, now},
+    yt,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+const WEEK: u64 = 7 * 86_400;
+const NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
+    key: String,
+    /// The lyrics the times are for (a hash of their lines and times).
+    lines: u64,
+    /// The upload heard.
+    from: String,
+    /// Per line, each word's start and end (the lines' clock). Empty: nothing usable was found.
+    times: Vec<Vec<(f64, f64)>>,
+    /// When it was last searched in vain.
+    tried: u64,
+}
+
+fn file(key: &str) -> PathBuf {
+    data_dir().join("lyrics").join(format!("{:016x}.words.json", yt::fnv(key)))
+}
+
+/// What the kept times are for: the lines and their times.
+fn lines_hash(l: &Lyrics) -> u64 {
+    yt::fnv(&l.lines.iter().map(|(t, s)| format!("{t:.2}{s}\n")).collect::<String>())
+}
+
+fn rebuild(l: &Lyrics, times: &[Vec<(f64, f64)>]) -> Option<Vec<Vec<Word>>> {
+    if times.len() != l.lines.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(times.len());
+    for ((_, text), t) in l.lines.iter().zip(times) {
+        let parts: Vec<&str> = text.split_whitespace().collect();
+        if !t.is_empty() && t.len() != parts.len() {
+            return None;
+        }
+        out.push(t.iter().zip(parts).map(|((s, e), p)| Word { start: *s, end: *e, text: p.to_string() }).collect());
+    }
+    Some(out)
+}
+
+/// The word times kept for these lyrics, without searching (quick: one small file).
+pub fn kept(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> {
+    let k: Kept = serde_json::from_slice(&std::fs::read(file(&t.key)).ok()?).ok()?;
+    (k.key == t.key && k.lines == lines_hash(l) && !k.times.is_empty()).then(|| rebuild(l, &k.times)).flatten()
+}
+
+/// Word times for a song's timed lyrics, found and kept (blocking: network, a few seconds to a minute). None: none
+/// found (or searched in vain this week).
+pub fn find(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> {
+    if !l.synced || l.lines.is_empty() || !yt::have_ytdlp() {
+        return None;
+    }
+    if let Some(w) = kept(t, l) {
+        return Some(w);
+    }
+    let path = file(&t.key);
+    let old: Option<Kept> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    if old.as_ref().is_some_and(|k| k.key == t.key && k.lines == lines_hash(l) && now() < k.tried + WEEK) {
+        return None;
+    }
+    // (the song still downloading: asked again next time)
+    let Ok(found) = search(t, l) else { return None };
+    let k = match &found {
+        Some((from, w)) => Kept {
+            key: t.key.clone(),
+            lines: lines_hash(l),
+            from: from.clone(),
+            times: w.iter().map(|line| line.iter().map(|w| (w.start, w.end)).collect()).collect(),
+            tried: 0,
+        },
+        None => Kept { key: t.key.clone(), lines: lines_hash(l), tried: now(), ..Default::default() },
+    };
+    let _ = path.parent().map(std::fs::create_dir_all);
+    if let Ok(b) = serde_json::to_vec(&k) {
+        let _ = std::fs::write(&path, b);
+    }
+    found.map(|f| f.1)
+}
+
+/// Uploads to listen to, in order: (video id, how far ahead of the song it plays when known).
+fn candidates(t: &Track) -> Vec<(String, Option<f64>)> {
+    let mut out: Vec<(String, Option<f64>)> = Vec::new();
+    if let Some(id) = &t.yt {
+        out.push((id.clone(), Some(0.0)));
+    }
+    // the music video the app already placed in time
+    if let Some(name) = yt::cache_name(t)
+        && let Ok(s) = std::fs::read_to_string(yt::cache_dir().join(format!("{name}.clip.sync")))
+    {
+        let mut p = s.split_whitespace();
+        if let (Some(id), Some(o)) = (p.next(), p.next().and_then(|o| o.parse::<f64>().ok()))
+            && !out.iter().any(|c| c.0 == id)
+        {
+            out.push((id.to_string(), Some(o)));
+        }
+    }
+    // uploads found by name (placed by their sound later)
+    let q = format!("{} {}", t.artist.split(',').next().unwrap_or("").trim(), t.title.trim());
+    if let Ok(o) = ytdlp().args(["--flat-playlist", "-J", "--", &format!("ytsearch4:{q}")]).stdout(Stdio::piped()).stderr(Stdio::null()).output()
+        && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout)
+    {
+        for e in v["entries"].as_array().into_iter().flatten() {
+            let (Some(id), d) = (e["id"].as_str(), e["duration"].as_f64().unwrap_or(0.0)) else { continue };
+            // the same length, or a little longer (a clip's scenes)
+            let fits = t.dur <= 0.0 || d <= 0.0 || (d > t.dur - 25.0 && d < t.dur + 150.0);
+            if fits && !out.iter().any(|c| c.0 == id) {
+                out.push((id.to_string(), None));
+            }
+        }
+    }
+    out
+}
+
+/// The upload heard, and the words' times.
+type Found = (String, Vec<Vec<Word>>);
+
+/// Err: the song's sound is not there yet to compare with.
+fn search(t: &Track, l: &Lyrics) -> Result<Option<Found>, ()> {
+    let vocabulary: std::collections::HashSet<String> = l.lines.iter().flat_map(|x| x.1.split_whitespace().map(heard::norm)).filter(|w| w.len() >= 3).collect();
+    let mut song: Option<Vec<f32>> = None;
+    for (id, offset) in candidates(t).into_iter().take(5) {
+        let Some(words) = captions(&id) else { continue };
+        // captions of the lyrics' language and of this song (YouTube sometimes hears another language)
+        let known = words.iter().filter(|w| vocabulary.contains(&w.text)).count();
+        if known < 15 || (known as f64) < words.len() as f64 * 0.2 {
+            continue;
+        }
+        let offset = match offset {
+            Some(o) => o,
+            None => {
+                if song.is_none() {
+                    song = crate::align::mono(&song_file(t).ok_or(())?).ok();
+                }
+                let Some(s) = song.as_deref() else { return Ok(None) };
+                let Some(o) = place(&id, s) else { continue };
+                o
+            }
+        };
+        // (on the lines' clock: the person's shift moves the words with the lines)
+        if let Some(w) = heard::anchor(l, &words, offset - l.shift) {
+            return Ok(Some((id, w)));
+        }
+    }
+    Ok(None)
+}
+
+/// The song's own file, waiting a little for its download to end.
+fn song_file(t: &Track) -> Option<PathBuf> {
+    if let Some(p) = t.path.clone().filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    for _ in 0..240 {
+        if let Some(p) = yt::cached(t) {
+            return Some(p);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    None
+}
+
+fn ytdlp() -> Command {
+    let mut c = Command::new(yt::ytdlp());
+    c.creation_flags(NO_WINDOW).stdin(Stdio::null()).args(["--encoding", "utf-8", "--no-warnings", "--no-playlist"]);
+    c
+}
+
+/// The words YouTube heard in a video (its automatic captions in the language it heard), or None.
+fn captions(id: &str) -> Option<Vec<heard::Heard>> {
+    let v = yt::video_info(id).ok()?;
+    let lang = v["automatic_captions"].as_object()?.keys().find(|k| k.ends_with("-orig"))?.clone();
+    let dir = data_dir().join("captions");
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = format!("auto-{}", crate::library::safe_name(id));
+    let _ = ytdlp()
+        .args(["--skip-download", "--write-auto-subs", "--sub-langs", &lang, "--sub-format", "json3", "-o"])
+        .arg(dir.join(format!("{name}.%(ext)s")))
+        .args(["--", &format!("https://www.youtube.com/watch?v={id}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let f = dir.join(format!("{name}.{lang}.json3"));
+    let text = std::fs::read_to_string(&f).ok();
+    let _ = std::fs::remove_file(&f);
+    let words = heard::json3(&text?);
+    (!words.is_empty()).then_some(words)
+}
+
+/// How far ahead of the song the upload plays, by comparing their sounds (its sound fetched, then deleted). None:
+/// another recording.
+fn place(id: &str, song: &[f32]) -> Option<f64> {
+    let tmp: PathBuf = std::env::temp_dir().join(format!("plume-music-words-{}.m4a", crate::library::safe_name(id)));
+    let ok = ytdlp()
+        .args(["-f", "140/bestaudio[ext=m4a]", "--no-part", "--force-overwrites", "--fixup", "never", "-o"])
+        .arg(&tmp)
+        .args(["--", &format!("https://www.youtube.com/watch?v={id}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let r = if ok { other(&tmp).and_then(|o| crate::align::offset(song, &o)) } else { None };
+    let _ = std::fs::remove_file(&tmp);
+    r
+}
+
+fn other(p: &Path) -> Option<Vec<f32>> {
+    crate::align::mono(p).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lyrics::parse;
+
+    #[test]
+    fn kept_times_follow_their_lyrics() {
+        let l = parse("[00:01.00]Paper lanterns\n[00:04.00]over the harbour");
+        let times = vec![vec![(1.0, 1.6), (1.6, 2.4)], vec![(4.0, 4.3), (4.3, 4.5), (4.5, 5.2)]];
+        let w = rebuild(&l, &times).unwrap();
+        assert_eq!(w[1][2], Word { start: 4.5, end: 5.2, text: "harbour".into() });
+        // other lyrics (another count of words): not theirs
+        assert!(rebuild(&l, &times[..1]).is_none());
+        assert!(rebuild(&l, &[vec![(1.0, 2.0)], vec![]]).is_none());
+        // a line without times stays to the spread
+        assert!(rebuild(&l, &[vec![], times[1].clone()]).unwrap()[0].is_empty());
+        assert_ne!(lines_hash(&l), lines_hash(&parse("[00:01.10]Paper lanterns\n[00:04.00]over the harbour")));
+    }
+}

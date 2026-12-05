@@ -26,6 +26,13 @@ native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
   timing can be moved a little earlier or later, and all of it is kept per song. A song without lyrics is looked up again
   after a day, then a week, then every month, or at once with *Search again*; another band's, another song's or another
   recording's lyrics are never shown by themselves.
+- **Word by word**: the line sung fills word by word. Each word's time comes from the lyrics file when it has them
+  (enhanced LRC), else from YouTube's automatic captions of the same recording, used only as times for the words of the
+  lyrics (never shown; looked for once per song, while the lyrics are on screen); else the words are spread over their
+  line.
+- **Stage** (the *Stage* button of Now playing, or K): only the music video, and the line sung in the middle, its
+  words arriving one by one in letters of clear glass that bend the video behind them; or one word at a time. Esc goes
+  back.
 - **Your order**: drag a song of a playlist, or the selected ones together (Ctrl or Shift + click); the list scrolls near
   its edges. Alt + ↑ / ↓ from the keyboard, *Move to top* and *Move to bottom* in the menu, Ctrl + Z to undo. The queue
   that plays the playlist follows, without touching the song playing. A playlist imported again is completed: your order
@@ -43,12 +50,18 @@ native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
   same moment, each from their own Plume Music. No sound goes from one PC to another. The host can keep the control,
   lock the Jam, remove someone or end it; when a song exists only on one PC, the others wait for the next one rather
   than hear a wrong one. Leaving gives you back your own queue, where it was.
-- **Windows**: the song and its cover in Windows' media overlay, and the keyboard's media keys, even in the background.
+- **Windows**: the song and its cover in Windows' media overlay, the keyboard's media keys, even in the background,
+  and previous, play or pause and next under the window's preview in the taskbar.
+- **Discord**: the song, its artist and its cover on your Discord profile, with a *Listen on Plume Music* button, and
+  *Join the Jam* while you are in one. On unless you switch it off in the settings; nothing is sent without the
+  Discord app running on the PC.
 - **Settings**: theme (system, dark, light), accent color (from the cover or fixed), backgrounds, animations, lyrics
   size, playback, equalizer, download format and folder, music folders, cache size, language (English, French).
 
-YouTube and SoundCloud sounds are fetched by [yt-dlp](https://github.com/yt-dlp/yt-dlp) (installed on first use, shared
-with Plume Web, kept up to date every week); FFmpeg is only needed for animated covers and MP3 downloads.
+YouTube and SoundCloud sounds are fetched by [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloaded by itself at the
+first launch (its folder build, which starts faster, in `%LOCALAPPDATA%\Plume	ools\yt-dlp_win`, checked against the
+release's SHA-256 and renewed when a new one is out, looked for every week); FFmpeg is only needed for animated covers
+and MP3 downloads.
 
 ## Keyboard
 
@@ -69,12 +82,15 @@ with Plume Web, kept up to date every week); FFmpeg is only needed for animated 
 | Ctrl + N | new playlist |
 | L | like the song playing |
 | F11 | now playing, full window |
+| K | the stage (in now playing) |
 
 ## What goes online
 
 - YouTube Music's search, suggestions and radio (`music.youtube.com`), and the sound through yt-dlp.
 - The public page of a playlist you import (Spotify's embed page, Apple Music, SoundCloud).
-- Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video through yt-dlp (no key, no account). Covers: the address given by YouTube Music, Spotify or Apple.
+- Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video through yt-dlp (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, through yt-dlp, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify or Apple.
+- yt-dlp itself: `github.com/yt-dlp/yt-dlp` releases, at the first launch and when a new one is out.
+- Discord (when on): the song's title, artist and cover address go to the Discord app on this PC, through its local pipe; Discord shows them on your profile and fetches the cover itself.
 - Animated covers (when on): the iTunes search API and the album's Apple Music page.
 
 - In a Jam only: the Jam server (`jam-server/`, a Cloudflare Worker): the name you typed, the queue and the position.
@@ -90,15 +106,18 @@ src/wasapi.rs     the sound card (WASAPI, shared mode, event driven)
 src/yt.rs         YouTube Music search and radio, matching, fetching (yt-dlp), downloads and tags
 src/import.rs     playlist links: Spotify, Apple Music, SoundCloud, YouTube
 src/lyrics.rs     lyrics: what is kept per song, .lrc files, LRC parsing, when to look again
-src/lyrics/       names.rs (is it the same song?), lrclib.rs, youtube.rs (YouTube Music and captions)
+src/lyrics/       names.rs (is it the same song?), lrclib.rs, youtube.rs (YouTube Music and captions), tags.rs (word
+                  times in a file), heard.rs and timing.rs (word times from automatic captions)
 src/order.rs      the order of a playlist: moving, undoing, the queue that follows, importing again
 src/viz.rs        what the visualizer hears: a lock-free tap of the sound, the spectrum, the beats
 src/art.rs        covers, their colors, Apple motion covers (FFmpeg), animated GIFs (WIC)
 src/library.rs    songs, playlists, likes, play counts, folder scan (lofty)
 src/smtc.rs       Windows' media overlay and media keys
+src/taskbar.rs    the buttons under the window's preview in the taskbar
 src/jam/          the Jam: protocol, clock, what the player must do, the link to its server, Discord
 src/ui/           the window: sidebar, pages, player bar, settings; now.rs (now playing and its transition),
-                  viz.rs (the backgrounds that follow the music), lyrics.rs, order.rs (selection and drag), anim.rs
+                  viz.rs (the backgrounds that follow the music), lyrics.rs, order.rs (selection and drag), anim.rs,
+                  stage.rs (the stage: the video and the words in glass)
 ```
 
 ## Tests

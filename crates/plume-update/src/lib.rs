@@ -225,6 +225,11 @@ fn fetch_latest() -> Result<Release, String> {
     Ok(Release { tag, page: j["html_url"].as_str().unwrap_or("").to_string(), asset })
 }
 
+/// L'empreinte SHA-256 de `data`, en hexadécimal minuscule (pour les apps qui vérifient leurs propres téléchargements).
+pub fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }

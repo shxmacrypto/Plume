@@ -71,7 +71,9 @@ pub struct Settings {
     pub notify: bool,
     /// The name shown to the others in a Jam ("": Guest).
     pub jam_name: String,
-    /// The song playing, on the person's Discord profile.
+    /// The song playing, on the person's Discord profile: on unless the person switches it off. (Kept under a new
+    /// name: under the old one every settings file says "off", from the time no build could show anything.)
+    #[serde(rename = "discord_presence")]
     pub discord: bool,
     /// The lyrics over games: its theme (`overlay::THEMES`), the color of the line sung (`overlay::COLORS`),
     /// the size of the words (0 small, 1 medium, 2 large) and how dark behind them (0..1).
@@ -83,6 +85,8 @@ pub struct Settings {
     pub overlay_rects: std::collections::BTreeMap<String, [i32; 4]>,
     /// Plume Music goes down to the taskbar when the overlay is shown.
     pub overlay_minimize: bool,
+    /// The stage (the music video and the words alone): one word at a time instead of the line filling up.
+    pub stage_one: bool,
 }
 
 impl Default for Settings {
@@ -126,13 +130,14 @@ impl Default for Settings {
             now_panel: String::new(),
             notify: true,
             jam_name: String::new(),
-            discord: false,
+            discord: true,
             overlay_theme: "shadow".into(),
             overlay_color: "cover".into(),
             overlay_size: 1,
             overlay_bg: 0.0,
             overlay_rects: Default::default(),
             overlay_minimize: true,
+            stage_one: false,
         }
     }
 }

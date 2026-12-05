@@ -2,9 +2,19 @@
 //! Music's own lyrics and the captions people wrote for the video. What was found (or chosen by the person) is kept per
 //! song; a song without lyrics is looked up again after a day, then a week, then every month.
 
+#[cfg(test)]
+mod eval;
+mod heard;
 mod lrclib;
 mod names;
+#[cfg(test)]
+mod sound;
+mod tags;
+mod timing;
 mod youtube;
+
+/// Word times heard by YouTube in the song (see `timing`): kept ones (quick), or searched (blocking).
+pub use timing::{find as heard_words, kept as kept_words};
 
 use crate::library::{Track, data_dir, now};
 use names::Match;
@@ -19,9 +29,46 @@ pub struct Lyrics {
     pub source: String,
     /// Seconds the person made them come earlier (positive) or later (negative).
     pub shift: f64,
+    /// Per line, its words with the time each is sung, when something timed them (word tags in the file, the song's
+    /// own sound). No entry, or an empty one: `words_of` spreads the line's words over the time the line lasts.
+    pub words: Vec<Vec<Word>>,
+    /// Per line, when its singing ends, when the source says it (YouTube Music does, a tag at the end of an LRC line
+    /// does). Empty or None: unknown.
+    pub ends: Vec<Option<f64>>,
+    /// Where the times of `words` come from.
+    pub timing: Timing,
+}
+
+/// Where the word times come from, from the surest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Timing {
+    /// Word tags in the lyrics themselves (written by a person or a tool that heard the song).
+    Tags,
+    /// YouTube's automatic captions of the same recording: the words it heard that are also in the lyrics, the
+    /// others placed between them.
+    Captions,
+    /// No word times: each line's words spread over the time it lasts, by their length.
+    #[default]
+    Spread,
+}
+
+/// One word of a line and when it is sung (seconds in the song, on the same clock as the lines).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Word {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
 }
 
 impl Lyrics {
+    /// Gives the lines word times found for them (YouTube's captions).
+    pub fn with_heard(&mut self, words: Vec<Vec<Word>>) {
+        if words.len() == self.lines.len() {
+            self.words = words;
+            self.timing = Timing::Captions;
+        }
+    }
+
     /// The line sung at `t` (synced lyrics only).
     pub fn current(&self, t: f64) -> Option<usize> {
         if !self.synced {
@@ -35,6 +82,74 @@ impl Lyrics {
     /// When line `i` is sung, in the song.
     pub fn time_of(&self, i: usize) -> Option<f64> {
         self.lines.get(i).map(|l| (l.0 - self.shift).max(0.0))
+    }
+
+    /// The words of line `i` and when each is sung (the lines' clock: compare with the song's time plus `shift`).
+    /// Measured times when the line has them, else its words spread over the time it lasts, longer words longer.
+    pub fn words_of(&self, i: usize) -> Vec<Word> {
+        if let Some(w) = self.words.get(i).filter(|w| !w.is_empty()) {
+            return w.clone();
+        }
+        let Some((_, text)) = self.lines.get(i) else { return Vec::new() };
+        let Some((start, span, total)) = self.spread(i) else {
+            return text.split_whitespace().map(|p| Word { start: 0.0, end: 0.0, text: p.to_string() }).collect();
+        };
+        let mut at = start;
+        text.split_whitespace()
+            .map(|p| {
+                let d = span * weight(p) / total;
+                let w = Word { start: at, end: at + d, text: p.to_string() };
+                at += d;
+                w
+            })
+            .collect()
+    }
+
+    /// How line `i`'s words are spread when nothing timed them: (start, how long, the weight of all its words).
+    fn spread(&self, i: usize) -> Option<(f64, f64, f64)> {
+        let (start, text) = self.lines.get(i)?;
+        let total: f64 = text.split_whitespace().map(weight).sum();
+        if total <= 0.0 || !self.synced {
+            return None;
+        }
+        let next = self.lines[i + 1..].iter().map(|l| l.0).find(|t| *t > *start).unwrap_or(start + 8.0);
+        let span = match self.ends.get(i).copied().flatten() {
+            // the source says when the singing of the line stops
+            Some(end) if end > *start => (end.min(next) - start).max(0.3),
+            // sung at about 13 letters a second at the slowest: a long silence after the line is not part of it
+            _ => (next - start).min(total * 0.115 + 0.6).max(0.3),
+        };
+        // an estimate ends the last word half a second before the next line when the gap allows: a view that clears
+        // the line just before the next one still shows that word
+        let room = next - start;
+        let span = span.min((room - 0.5).max(room * 0.7)).max(0.3f64.min(room));
+        Some((*start, span, total))
+    }
+
+    /// Where the song is in line `i` at `t` (the song's time): the word being sung and how far into it (0 to 1).
+    /// None before the line's first word; after its last one, that word, done. Cheap: nothing is copied.
+    pub fn word_at(&self, i: usize, t: f64) -> Option<(usize, f32)> {
+        let t = t + self.shift;
+        if let Some(w) = self.words.get(i).filter(|w| !w.is_empty()) {
+            let k = w.iter().rposition(|w| w.start <= t)?;
+            return Some((k, Self::fraction(t, w[k].start, w[k].end)));
+        }
+        let (start, span, total) = self.spread(i)?;
+        let mut at = start;
+        let mut found = None;
+        for (k, p) in self.lines[i].1.split_whitespace().enumerate() {
+            if at > t {
+                break;
+            }
+            let d = span * weight(p) / total;
+            found = Some((k, Self::fraction(t, at, at + d)));
+            at += d;
+        }
+        found
+    }
+
+    fn fraction(t: f64, start: f64, end: f64) -> f32 {
+        (((t - start) / (end - start).max(0.01)) as f32).clamp(0.0, 1.0)
     }
 }
 
@@ -97,9 +212,11 @@ impl Found {
     }
 }
 
-/// Reads LRC text ("[01:02.34]words"); plain text gives unsynced lines.
+/// Reads LRC text ("[01:02.34]words", with word tags "<01:02.80>" or not); plain text gives unsynced lines.
 pub fn parse(text: &str) -> Lyrics {
-    let mut lines = Vec::new();
+    let mut lines: Vec<(f64, String)> = Vec::new();
+    // per line: its tagged words and end (same order as `lines` until sorted)
+    let mut timed: Vec<(Vec<Word>, Option<f64>)> = Vec::new();
     let mut offset = 0.0;
     for raw in text.lines() {
         let mut rest = raw.trim();
@@ -126,20 +243,23 @@ pub fn parse(text: &str) -> Lyrics {
         }
         if times.is_empty() {
             if !raw.trim().starts_with('[') {
-                lines.push((f64::NAN, raw.trim().to_string()));
+                lines.push((f64::NAN, tags::read(raw.trim(), 0.0).text));
+                timed.push((Vec::new(), None));
             }
             continue;
         }
+        let first = times[0];
+        let tagged = tags::read(rest.trim(), first);
         for t in times {
-            lines.push(((t - offset).max(0.0), rest.trim().to_string()));
+            // word tags are times in the song: a line sung again later moves its words with it
+            let d = t - first - offset;
+            let words = tagged.words.iter().map(|w| Word { start: w.start + d, end: w.end + d, text: w.text.clone() }).collect();
+            lines.push(((t - offset).max(0.0), tagged.text.clone()));
+            timed.push((words, tagged.end.map(|e| e + d)));
         }
     }
     let synced = lines.iter().any(|(t, _)| !t.is_nan());
-    if synced {
-        // a stray line without a time among timed ones (a blank line, a credit)
-        lines.retain(|(t, _)| !t.is_nan());
-        lines.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    } else {
+    if !synced {
         for l in lines.iter_mut() {
             l.0 = 0.0;
         }
@@ -149,8 +269,34 @@ pub fn parse(text: &str) -> Lyrics {
         while lines.last().is_some_and(|l| l.1.is_empty()) {
             lines.pop();
         }
+        return Lyrics { lines, synced, ..Default::default() };
     }
-    Lyrics { lines, synced, ..Default::default() }
+    // a stray line without a time among timed ones (a blank line, a credit)
+    type Timed = (Vec<Word>, Option<f64>);
+    let mut all: Vec<((f64, String), Timed)> = lines.into_iter().zip(timed).filter(|(l, _)| !l.0.is_nan()).collect();
+    all.sort_by(|a, b| a.0.0.partial_cmp(&b.0.0).unwrap_or(std::cmp::Ordering::Equal));
+    let (lines, timed): (Vec<_>, Vec<_>) = all.into_iter().unzip();
+    let (mut words, ends): (Vec<Vec<Word>>, Vec<Option<f64>>) = timed.into_iter().unzip();
+    // a last word nothing ends: at a singer's pace, and before the next line
+    for (i, ws) in words.iter_mut().enumerate() {
+        let next = lines[i + 1..].iter().map(|l| l.0).find(|t| *t > lines[i].0).unwrap_or(f64::INFINITY);
+        if let Some(w) = ws.last_mut()
+            && w.end.is_nan()
+        {
+            w.end = (w.start + weight(&w.text) * 0.11 + 0.3).min(next).max(w.start + 0.05);
+        }
+    }
+    let timing = if words.iter().any(|w| !w.is_empty()) { Timing::Tags } else { Timing::Spread };
+    if timing == Timing::Spread {
+        words = Vec::new();
+    }
+    let ends = if ends.iter().any(Option::is_some) { ends } else { Vec::new() };
+    Lyrics { lines, synced, words, ends, timing, ..Default::default() }
+}
+
+/// What a word weighs in the time of its line: its letters and a little more (the breath between two words).
+pub fn weight(p: &str) -> f64 {
+    p.chars().filter(|c| c.is_alphanumeric()).count() as f64 + 1.5
 }
 
 fn parse_time(tag: &str) -> Option<f64> {
@@ -459,6 +605,48 @@ mod tests {
         l.shift = -1.5; // later
         assert_eq!(l.current(20.5), Some(0));
         assert_eq!(l.time_of(1), Some(21.5));
+    }
+
+    #[test]
+    fn word_tags_in_lrc() {
+        let l = parse(
+            "[offset:500]
+[00:10.50]<00:10.50>Paper <00:11.00>lanterns <00:12.00>
+[00:20.00][00:40.00]<00:20.00>glow <00:20.80>on
+[00:30.00]plain line",
+        );
+        assert_eq!(l.timing, Timing::Tags);
+        assert_eq!(l.lines[0], (10.0, "Paper lanterns".to_string()));
+        assert_eq!(l.words[0].iter().map(|w| (w.start, w.end)).collect::<Vec<_>>(), vec![(10.0, 10.5), (10.5, 11.5)]);
+        // the line sung again: its words move with it; its last word ends at a singer's pace, before the next line
+        assert_eq!(l.words[3][1].start, 39.5 + 0.8);
+        assert!(l.words[3][1].end > 40.3 && l.words[3][1].end < 41.0);
+        // an untagged line: spread
+        assert!(l.words[2].is_empty());
+        assert_eq!(l.words_of(2).len(), 2);
+        assert_eq!(l.word_at(0, 10.75), Some((1, 0.25)));
+        assert_eq!(l.word_at(0, 9.0), None);
+    }
+
+    #[test]
+    fn spread_words() {
+        let mut l = parse(
+            "[00:10.00]one two three four five six seven eight nine ten
+[00:13.00]next",
+        );
+        let w = l.words_of(0);
+        assert_eq!(w.len(), 10);
+        assert!(w.windows(2).all(|p| (p[0].end - p[1].start).abs() < 1e-9));
+        // the last word ends half a second before the next line
+        assert!((w[9].end - 12.5).abs() < 1e-9, "{}", w[9].end);
+        assert_eq!(l.word_at(0, 10.0).map(|x| x.0), Some(0));
+        assert_eq!(l.word_at(0, 12.9), Some((9, 1.0)));
+        // a known end (YouTube Music's) is used
+        l.ends = vec![Some(11.0), None];
+        assert!((l.words_of(0)[9].end - 11.0).abs() < 1e-9);
+        // and the person's shift
+        l.shift = 1.0;
+        assert_eq!(l.word_at(0, 9.0).map(|x| x.0), Some(0));
     }
 
     #[test]

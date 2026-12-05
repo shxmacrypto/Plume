@@ -2,6 +2,19 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.5.0 - 2026-12-04
+
+**On stage.** Plume Music gets a stage: the music video alone with the words in glass. Lyrics light up word by word, the taskbar gets play buttons, your song shows on Discord, and videos and songs start sooner.
+
+### Plume Music
+- **Stage**: click *Stage* in Now playing (or press K) and only the music video stays, with the line being sung in the middle. Its words arrive one by one, each letter a piece of clear glass that bends the video behind it. Two styles: the line filling up, or one word at a time. Esc goes back.
+- **Lyrics word by word**: the line being sung now fills word by word, in the lyrics panel and in the "karaoke" look of the lyrics over your games. When YouTube has captions for the song, each word lights up when it is really sung (about twenty seconds to find them the first time, then they are kept); otherwise the words are spread over their line. Lyrics files with a time for each word (enhanced LRC) are read too.
+- **Buttons in the taskbar**: hover over Plume Music in the taskbar for previous, play or pause, and next, without opening the window.
+- **Your song on Discord**: the title, the artist and the cover on your Discord profile, with a "Listen on Plume Music" button, and "Join the Jam" while you are in one. Switch it off in *Settings > Jam*.
+- **Music videos appear much sooner**: more than twice as fast for a new song, about half a second for the next song of the queue, and at once for a video you have already seen.
+- **Songs start sooner**: about a second less before the sound, with a copy of yt-dlp that starts faster.
+- **Nothing to install by hand**: yt-dlp, the tool that reads YouTube and SoundCloud, comes by itself at the first launch. A song asked for meanwhile starts as soon as it is there.
+
 ## 1.4.1 - 2026-12-03
 
 **Lighter again.** A download four times smaller, lighter apps, and release notes that open right at your version.

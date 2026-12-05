@@ -1,7 +1,6 @@
 //! Discord Rich Presence: "Listening to <song>" on the person's profile, with a "Join the Jam" button, through the pipe
-//! the Discord app opens on this PC (nothing goes to the internet from here). Only when an application ID was given
-//! when building (`PLUME_MUSIC_DISCORD_APP_ID`) and only when the person switched it on: otherwise nothing at all, the
-//! pipe is not even looked for.
+//! the Discord app opens on this PC (nothing goes to the internet from here: Discord itself fetches the cover from the
+//! address it is given). Only when the person switched it on: otherwise nothing at all, the pipe is not even looked for.
 
 use serde_json::{Value, json};
 use std::{
@@ -12,7 +11,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const APP_ID: Option<&str> = option_env!("PLUME_MUSIC_DISCORD_APP_ID");
+/// Plume Music's application at Discord (public: it only names the app). Another one can be given when building.
+const APP_ID: Option<&str> = Some(match option_env!("PLUME_MUSIC_DISCORD_APP_ID") {
+    Some(id) => id,
+    None => "1578602200568041634",
+});
+/// Plume Music's page on Plume's website, for the "Listen on Plume Music" button.
+const PAGE: &str = "https://plumeweb.netlify.app/music";
+/// Plume Music's own picture, where Discord can fetch it.
+const LOGO: &str = "https://raw.githubusercontent.com/shxmacrypto/Plume/main/assets/brand/plume-music-256.png";
 const PIPE: &str = r"\\.\pipe\discord-ipc-";
 /// Discord takes 5 changes every 20 seconds.
 const EVERY: Duration = Duration::from_secs(4);
@@ -24,6 +31,9 @@ const MAX_FRAME: u32 = 64 * 1024;
 pub struct Activity {
     pub title: String,
     pub artist: String,
+    pub album: String,
+    /// The cover's address on the web (a song from a file has none: Plume Music's picture then).
+    pub cover: Option<String>,
     /// When the song started and ends (seconds since 1970), for the progress bar. None: paused.
     pub times: Option<(u64, u64)>,
     /// The https link of the Jam, for the button.
@@ -44,6 +54,10 @@ impl Presence {
     /// Call only when the person switched it on. None: this build has no application ID. Dropping it takes the
     /// activity away.
     pub fn start() -> Option<Presence> {
+        // (a window driven by a test script never shows anything on the person's own Discord)
+        if std::env::var_os("PLUME_MUSIC_TEST_PORT").is_some() {
+            return None;
+        }
         Some(Presence::spawn(APP_ID.filter(|i| good_id(i))?.to_string(), PIPE.to_string()))
     }
 
@@ -77,7 +91,15 @@ fn field(s: &str) -> String {
 }
 
 fn activity(a: &Activity) -> Value {
-    let mut v = json!({ "type": 2, "details": field(&a.title), "instance": false, "assets": { "large_image": "plume_music", "large_text": "Plume Music" } });
+    // (Discord takes an https address of at most 256 characters as a picture)
+    let assets = match a.cover.as_deref().filter(|u| u.starts_with("https://") && u.len() <= 256 && !u.contains(char::is_whitespace)) {
+        Some(cover) => {
+            let album = if a.album.trim().is_empty() { "Plume Music".to_string() } else { field(&a.album) };
+            json!({ "large_image": cover, "large_text": album, "small_image": LOGO, "small_text": "Plume Music" })
+        }
+        None => json!({ "large_image": LOGO, "large_text": "Plume Music" }),
+    };
+    let mut v = json!({ "type": 2, "details": field(&a.title), "instance": false, "assets": assets });
     if !a.artist.trim().is_empty() {
         v["state"] = field(&a.artist).into();
     }
@@ -86,9 +108,13 @@ fn activity(a: &Activity) -> Value {
     {
         v["timestamps"] = json!({ "start": start, "end": end });
     }
+    // (Discord shows two buttons at most, to the others: not to the person themself)
+    let mut buttons = Vec::new();
     if let Some(u) = a.join.as_deref().filter(|u| super::parse_link(u).is_some() && u.starts_with("https://")) {
-        v["buttons"] = json!([{ "label": if a.french { "Rejoindre la Jam" } else { "Join the Jam" }, "url": u }]);
+        buttons.push(json!({ "label": if a.french { "Rejoindre la Jam" } else { "Join the Jam" }, "url": u }));
     }
+    buttons.push(json!({ "label": if a.french { "Écouter sur Plume Music" } else { "Listen on Plume Music" }, "url": PAGE }));
+    v["buttons"] = buttons.into();
     v
 }
 
@@ -231,17 +257,48 @@ mod tests {
     #[test]
     fn what_is_shown() {
         let link = format!("{}/j/abcdefgh2345", super::super::SERVER);
-        let a = Activity { title: "T\u{202e}\n".into(), artist: "A".repeat(300), times: Some((10, 20)), join: Some(link.clone()), french: false };
+        let a = Activity {
+            title: "T\u{202e}\n".into(),
+            artist: "A".repeat(300),
+            album: "Album".into(),
+            cover: Some("https://lh3.googleusercontent.com/abc=w544-h544".into()),
+            times: Some((10, 20)),
+            join: Some(link.clone()),
+            french: false,
+        };
         let v = activity(&a);
+        assert_eq!(
+            (v["assets"]["large_image"].as_str(), v["assets"]["large_text"].as_str(), v["assets"]["small_image"].as_str()),
+            (Some("https://lh3.googleusercontent.com/abc=w544-h544"), Some("Album"), Some(LOGO))
+        );
+        // a file's cover is on this PC only, and an address Discord would refuse: Plume Music's picture
+        for bad in [None, Some("file:C:\\song.mp3".to_string()), Some("http://x/y.jpg".into()), Some(format!("https://x/{}", "a".repeat(260)))] {
+            let v = activity(&Activity { title: "Song".into(), cover: bad, ..Default::default() });
+            assert_eq!((v["assets"]["large_image"].as_str(), v["assets"].get("small_image")), (Some(LOGO), None));
+        }
         assert!(v["details"].as_str().unwrap().chars().count() >= 2 && v["state"].as_str().unwrap().len() == 120);
         assert_eq!(
             (v["timestamps"]["end"].as_u64(), v["buttons"][0]["url"].as_str(), v["buttons"][0]["label"].as_str()),
             (Some(20), Some(link.as_str()), Some("Join the Jam"))
         );
+        assert_eq!((v["buttons"][1]["url"].as_str(), v["buttons"][1]["label"].as_str()), (Some(PAGE), Some("Listen on Plume Music")));
         let v = activity(&Activity { title: "Song".into(), join: Some("https://evil.com/j/abcdefgh2345".into()), times: Some((20, 10)), ..Default::default() });
-        assert!(v.get("buttons").is_none() && v.get("timestamps").is_none() && v.get("state").is_none());
+        // no Jam to join (or a link that is not one): only the way to Plume Music
+        assert_eq!((v["buttons"].as_array().map(Vec::len), v["buttons"][0]["url"].as_str()), (Some(1), Some(PAGE)));
+        assert!(v.get("timestamps").is_none() && v.get("state").is_none());
         let v = activity(&Activity { title: "Song".into(), join: Some("plume-music://jam/abcdefgh2345".into()), ..Default::default() });
-        assert!(v.get("buttons").is_none(), "an https link only");
+        assert_eq!(v["buttons"].as_array().map(Vec::len), Some(1), "an https link only");
+        let v = activity(&Activity { title: "Song".into(), french: true, ..Default::default() });
+        let label = v["buttons"][0]["label"].as_str().unwrap();
+        assert!(label == "Écouter sur Plume Music" && label.chars().count() <= 32, "Discord takes 32 characters");
+    }
+
+    /// The real Discord on this PC, the way the app opens it (says hello, shows nothing):
+    /// `cargo test -p plume-music discord_is_there -- --ignored`.
+    #[test]
+    #[ignore]
+    fn discord_is_there() {
+        assert!(connect(APP_ID.unwrap(), PIPE).is_some(), "Discord answers READY to Plume Music's application");
     }
 
     #[test]

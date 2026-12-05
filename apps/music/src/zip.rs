@@ -1,9 +1,9 @@
-//! A minimal ZIP reader (stored / deflate), safe against "../" paths: enough to take ffmpeg.exe out of its archive.
-//! The same as Plume Web's.
+//! A minimal ZIP reader (stored / deflate), safe against "../" paths: enough to take ffmpeg.exe out of its archive,
+//! and to unpack yt-dlp's folder build. The same as Plume Web's.
 
 use std::{
     fs,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
 };
 
 fn u16le(d: &[u8], i: usize) -> usize {
@@ -15,6 +15,17 @@ fn u32le(d: &[u8], i: usize) -> usize {
 
 /// Extracts only the named files, flat, into `dir`.
 pub fn extract_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> {
+    extract(z, |rel| rel.file_name().and_then(|f| f.to_str()).filter(|f| names.contains(f)).map(|f| dir.join(f)))
+}
+
+/// Extracts every file into `dir`, keeping the archive's folders.
+pub fn extract_all(z: &[u8], dir: &Path) -> Result<(), String> {
+    extract(z, |rel| Some(dir.join(rel)))
+}
+
+/// Writes each file of the archive where `to` says (nowhere when it says None). Folder entries and any name that
+/// would leave the target ("..", absolute paths) are skipped.
+fn extract(z: &[u8], to: impl Fn(&Path) -> Option<PathBuf>) -> Result<(), String> {
     let eocd = (0..z.len().saturating_sub(21)).rev().find(|&i| z[i..].starts_with(&[0x50, 0x4b, 0x05, 0x06])).ok_or("zip: EOCD")?;
     let (count, mut p) = (u16le(z, eocd + 10), u32le(z, eocd + 16));
     for _ in 0..count {
@@ -29,7 +40,10 @@ pub fn extract_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> 
         if rel.components().any(|c| !matches!(c, Component::Normal(_))) || name.ends_with('/') {
             continue;
         }
-        let Some(f) = rel.file_name().and_then(|f| f.to_str()).filter(|f| names.contains(f)) else { continue };
+        let Some(dest) = to(rel) else { continue };
+        if local + 30 > z.len() {
+            return Err("zip: local header".into());
+        }
         let data_at = local + 30 + u16le(z, local + 26) + u16le(z, local + 28);
         let raw = z.get(data_at..data_at + csize).ok_or("zip: data")?;
         let bytes = match method {
@@ -37,7 +51,10 @@ pub fn extract_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> 
             8 => miniz_oxide::inflate::decompress_to_vec(raw).map_err(|_| "zip: inflate")?,
             m => return Err(format!("zip: method {m}")),
         };
-        fs::write(dir.join(f), bytes).map_err(|e| e.to_string())?;
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(dest, bytes).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

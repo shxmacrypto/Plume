@@ -455,6 +455,8 @@ struct Sung {
     at: Option<usize>,
     /// How far into the line (0..1), for the karaoke.
     progress: f32,
+    /// The karaoke's word being sung in the line and how far into it (the lyrics' word times).
+    fill: Option<(usize, f32)>,
     /// Something to show (synced lyrics, or the examples while it is placed).
     words: bool,
     /// Why there are no words (the card says it).
@@ -619,7 +621,8 @@ impl App {
             }
             o.last = Instant::now();
         }
-        cx.timer(TIMER, Some(33));
+        // the karaoke fills word by word: every image of a 60 Hz screen
+        cx.timer(TIMER, Some(if self.set.overlay_theme == "karaoke" { 16 } else { 33 }));
         if on && self.set.overlay_minimize && !self.overlay.as_ref().is_some_and(|o| o.editing) {
             unsafe {
                 let _ = ShowWindow(self.win.hwnd, SW_MINIMIZE);
@@ -645,7 +648,8 @@ impl App {
         if !on {
             self.overlay_moved(true);
         }
-        cx.timer(TIMER, Some(33));
+        // the karaoke fills word by word: every image of a 60 Hz screen
+        cx.timer(TIMER, Some(if self.set.overlay_theme == "karaoke" { 16 } else { 33 }));
         cx.repaint();
     }
 
@@ -702,6 +706,7 @@ impl App {
             lines: Vec::new(),
             at: None,
             progress: 0.0,
+            fill: None,
             words: false,
             note: String::new(),
         };
@@ -716,6 +721,8 @@ impl App {
                     let chars = l.lines[i].1.chars().count() as f64;
                     let dur = (next - start).min(chars * 0.11 + 0.8).max(0.3);
                     s.progress = ((pos - start) / dur).clamp(0.0, 1.0) as f32;
+                    // (none yet while the line is announced, a little before its first word)
+                    s.fill = l.word_at(i, self.heard_at()).or(Some((0, 0.0)));
                 }
                 s.lines = l.lines.into_iter().map(|(_, t)| t).collect();
                 s.words = true;
@@ -867,7 +874,12 @@ impl App {
                                     pen.text(&l, 20.0, y, white.fade(0.62 * fresh), 1.0);
                                     let m = Pen::metrics(&l);
                                     let x0 = 20.0 + m.left;
-                                    s.rt.PushAxisAlignedClip(&rf(x0, 0.0, m.width * sung.progress, dh), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                                    // lit up to where the word being sung is (the line's share of its time while it is placed)
+                                    let lit = match sung.fill {
+                                        Some((k, frac)) => karaoke_x(&l, c, k, frac).map(|x| 20.0 + x - x0).unwrap_or(0.0),
+                                        None => m.width * sung.progress,
+                                    };
+                                    s.rt.PushAxisAlignedClip(&rf(x0 - 4.0, 0.0, lit + 4.0, dh), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                                     pen.text(&l, 20.0, y, color.fade(fresh), 0.0);
                                     s.rt.PopAxisAlignedClip();
                                 }
@@ -960,6 +972,22 @@ impl App {
         o.present(o.alpha);
         self.overlay = Some(o);
     }
+}
+
+/// Where the karaoke's light stops in the one-line layout of `text` (from the layout's left): word `k`, `frac` of it.
+fn karaoke_x(l: &IDWriteTextLayout, text: &str, k: usize, frac: f32) -> Option<f32> {
+    let ranges = super::lyrics::word_ranges(text);
+    let ((start, len), frac) = match ranges.get(k) {
+        Some(r) => (*r, frac),
+        None => (*ranges.last()?, 1.0),
+    };
+    let mut m = windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS::default();
+    let (mut a, mut b, mut y) = (0f32, 0f32, 0f32);
+    unsafe {
+        l.HitTestTextPosition(start, false, &mut a, &mut y, &mut m).ok()?;
+        l.HitTestTextPosition(start + len - 1, true, &mut b, &mut y, &mut m).ok()?;
+    }
+    Some(a + (b - a).max(0.0) * frac)
 }
 
 /// A small note (♪), drawn.

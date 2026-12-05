@@ -393,7 +393,14 @@ impl App {
         self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), tr("Change"), false, Hit::Jam("name"));
         y += r.h + 1.0;
         if crate::jam::discord::Presence::available() {
-            let r = self.row(c, x, y, w, tr("Show the song on Discord"), tr("On your Discord profile, with a button to join while you are in a Jam."));
+            let r = self.row(
+                c,
+                x,
+                y,
+                w,
+                tr("Show the song on Discord"),
+                tr("On your Discord profile: the song, its artist and its cover, and a button to join while you are in a Jam."),
+            );
             self.toggle(c, r, self.set.discord, "discord");
             y += r.h + 1.0;
         }
@@ -408,7 +415,7 @@ impl App {
 
         // shortcuts
         y = self.group(c, x, y, w, tr("Keyboard shortcuts"));
-        let keys: [(&str, &str); 14] = [
+        let keys: [(&str, &str); 15] = [
             ("Space", tr("Play")),
             ("Ctrl + →  /  Ctrl + ←", tr("Next / Previous")),
             ("Shift + →  /  Shift + ←", "+10 s / -10 s"),
@@ -423,6 +430,7 @@ impl App {
             ("Ctrl + A", tr("Select all the songs")),
             ("Enter", tr("Play the selected song")),
             ("F11", tr("Full screen")),
+            ("K", tr("Stage: the music video and the words alone")),
         ];
         for (k, what) in keys {
             c.text(k, rect(x, y, 260.0, 30.0), Font::SmallBold, p.t2, Align::Left);

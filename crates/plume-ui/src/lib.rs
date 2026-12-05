@@ -16,7 +16,7 @@ pub use canvas::{Align, Canvas};
 pub use edit::EditStyle;
 pub use geom::{Color, Pt, Rect, pt, rect};
 pub use gfx::{Font, Gfx};
-pub use glass::{Frost, Look};
+pub use glass::{Frost, Look, Shape, ShapeLook};
 pub use theme::{Theme, m};
 pub use window::{Area, Button, Cursor, Cx, Event, Handler, Mods, PaintCx, Sender, Window};
 

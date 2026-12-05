@@ -13,12 +13,13 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+const YTDLP_ZIP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip";
 const FFMPEG_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 /// Filters "songs" and "videos" of YouTube Music's search.
 const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
@@ -31,8 +32,15 @@ pub fn tools_dir() -> PathBuf {
     }
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(r"Plume\tools")
 }
+/// Music's own yt-dlp: the folder build (yt-dlp_win.zip). The one-file exe unpacks itself into %TEMP% at every run,
+/// which costs about a second per song; this one starts straight away. Plume Web keeps tools\yt-dlp.exe, untouched.
+fn ytdlp_dir() -> PathBuf {
+    tools_dir().join("yt-dlp_win")
+}
+/// The folder build when it is there, else the one-file exe shared with Plume Web.
 pub fn ytdlp() -> PathBuf {
-    tools_dir().join("yt-dlp.exe")
+    let fast = ytdlp_dir().join("yt-dlp.exe");
+    if fast.is_file() { fast } else { tools_dir().join("yt-dlp.exe") }
 }
 pub fn ffmpeg() -> PathBuf {
     tools_dir().join("ffmpeg.exe")
@@ -48,18 +56,103 @@ pub fn cache_dir() -> PathBuf {
     crate::cache::dir()
 }
 
+fn ytdlp_url() -> String {
+    // (a test gives its own server: never GitHub from a test)
+    #[cfg(any(test, feature = "test-hook"))]
+    if let Ok(u) = std::env::var("PLUME_MUSIC_YTDLP_URL") {
+        return u;
+    }
+    YTDLP_URL.to_string()
+}
+
+/// Where the folder build comes from. None in a test that gave no .zip of its own (never GitHub from a test).
+fn ytdlp_zip_url() -> Option<String> {
+    #[cfg(any(test, feature = "test-hook"))]
+    if ["PLUME_TOOLS_DIR", "PLUME_MUSIC_TEST_PORT", "PLUME_MUSIC_YTDLP_URL"].iter().any(|v| std::env::var_os(v).is_some()) {
+        return std::env::var("PLUME_MUSIC_YTDLP_URL").ok().filter(|u| u.ends_with(".zip"));
+    }
+    Some(YTDLP_ZIP_URL.to_string())
+}
+
+/// The SHA-256 the release lists for yt-dlp_win.zip (a small file next to it): the 24 MB come only when it changed.
+fn ytdlp_zip_sum(zip_url: &str) -> Option<String> {
+    let (base, _) = zip_url.rsplit_once('/')?;
+    let sums = net::get_tool(&format!("{base}/SHA2-256SUMS")).ok()?;
+    let sums = String::from_utf8_lossy(&sums);
+    sums.lines().find_map(|l| l.split_once("  ").filter(|(_, f)| f.trim() == "yt-dlp_win.zip").map(|(h, _)| h.trim().to_lowercase()))
+}
+
+/// Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames,
+/// so `have_ytdlp()` never sees half a folder. Fails (to be tried again later) while a run holds the old folder.
+fn install_folder(url: &str, sum: Option<&str>) -> Result<(), String> {
+    // one at a time: the launch's migration and the Install button would share the ".part" folder
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = ytdlp_dir();
+    let part = dir.with_extension("part");
+    let old = dir.with_extension("old");
+    let _ = std::fs::remove_dir_all(&part);
+    let unpacked = net::get_tool(url).and_then(|data| {
+        // what the release says the archive is, when it says so: a download cut short or altered is not unpacked
+        match sum {
+            Some(s) if plume_update::sha256_hex(&data) != s => Err("yt-dlp: the archive is not the one the release lists".into()),
+            _ => crate::zip::extract_all(&data, &part),
+        }
+    });
+    // a run proves the build works here (and lets the antivirus scan it now, not at the first song)
+    let runs = || {
+        Command::new(part.join("yt-dlp.exe"))
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .arg("--version")
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    let checked = unpacked.and_then(|()| if runs() { Ok(()) } else { Err("yt-dlp: the folder build does not run".into()) });
+    if let Some(s) = sum.filter(|_| checked.is_ok()) {
+        let _ = std::fs::write(part.join("plume.sha256"), s);
+    }
+    let swapped = checked.and_then(|()| {
+        let _ = std::fs::remove_dir_all(&old);
+        if dir.exists() {
+            std::fs::rename(&dir, &old).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&part, &dir).map_err(|e| {
+            let _ = std::fs::rename(&old, &dir);
+            e.to_string()
+        })
+    });
+    let _ = std::fs::remove_dir_all(&part);
+    // (never the last build left: "old" goes only once a folder is back in place)
+    if dir.exists() {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    swapped
+}
+
 /// Downloads yt-dlp (and FFmpeg if asked). Blocking: call it on a thread.
 pub fn install(with_ffmpeg: bool) -> Result<(), String> {
     let dir = tools_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // the folder build first; the one-file exe if it cannot be had
+    if !have_ytdlp()
+        && let Some(url) = ytdlp_zip_url()
+    {
+        let sum = ytdlp_zip_sum(&url);
+        if let Err(e) = install_folder(&url, sum.as_deref()) {
+            crate::clip::log(format!("yt-dlp folder build not installed: {e}"));
+        }
+    }
     if !have_ytdlp() {
-        let data = net::get_tool(YTDLP_URL)?;
+        let data = net::get_tool(&ytdlp_url())?;
         if data.len() < 1_000_000 || &data[..2] != b"MZ" {
             return Err("yt-dlp: unexpected download".into());
         }
         let tmp = dir.join("yt-dlp.exe.part");
         std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, ytdlp()).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, dir.join("yt-dlp.exe")).map_err(|e| e.to_string())?;
     }
     if with_ffmpeg && !have_ffmpeg() {
         let data = net::get_tool(FFMPEG_URL)?;
@@ -71,18 +164,56 @@ pub fn install(with_ffmpeg: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// YouTube changes often: yt-dlp updates itself, at most once a week (on a thread).
+/// YouTube changes often: yt-dlp is renewed at most once a week (on a thread). The folder build is replaced from
+/// the latest release when its checksum changed: its own "-U" would put the one-file exe in its place. Someone who
+/// only has the one-file exe gets the folder build at this launch, in the background; songs keep using the exe
+/// until the swap.
 pub fn update_tools_weekly() {
-    let stamp = tools_dir().join("yt-dlp.updated");
-    let old = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|e| e > Duration::from_secs(7 * 86400));
-    if have_ytdlp() && old {
-        std::thread::spawn(move || {
-            let ok = cmd().arg("-U").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-            if ok {
-                let _ = std::fs::write(stamp, b"");
-            }
-        });
+    if !have_ytdlp() {
+        return;
     }
+    let week_old = |stamp: &Path| {
+        std::fs::metadata(stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|e| e > Duration::from_secs(7 * 86400))
+    };
+    let folder_stamp = tools_dir().join("yt-dlp_win.updated");
+    let exe_stamp = tools_dir().join("yt-dlp.updated");
+    // a folder build that could not be put in place (no network, an antivirus, a song playing): once a day at most,
+    // not 24 MB at every launch
+    let tried_stamp = tools_dir().join("yt-dlp_win.tried");
+    let tried_today =
+        std::fs::metadata(&tried_stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e < Duration::from_secs(86400));
+    let has_folder = ytdlp_dir().join("yt-dlp.exe").is_file();
+    if has_folder && !week_old(&folder_stamp) || !has_folder && !week_old(&exe_stamp) && ytdlp_zip_url().is_none() {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Some(url) = ytdlp_zip_url().filter(|_| !tried_today) {
+            let sum = ytdlp_zip_sum(&url);
+            let current = std::fs::read_to_string(ytdlp_dir().join("plume.sha256")).ok();
+            let fresh = has_folder && sum.is_some() && sum == current;
+            if fresh || install_folder(&url, sum.as_deref()).is_ok() {
+                // (a dated content: rewriting an empty file with nothing leaves its time as it was)
+                let _ = std::fs::write(&folder_stamp, unix_now().to_string());
+                return;
+            }
+            let _ = std::fs::write(&tried_stamp, unix_now().to_string());
+        }
+        // no folder build (a test, or it could not be had): the one-file exe updates itself, as it always did
+        let exe = tools_dir().join("yt-dlp.exe");
+        if !ytdlp_dir().join("yt-dlp.exe").is_file() && exe.is_file() && week_old(&exe_stamp) {
+            let ok = Command::new(exe)
+                .creation_flags(NO_WINDOW)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .arg("-U")
+                .status()
+                .is_ok_and(|s| s.success());
+            if ok {
+                let _ = std::fs::write(&exe_stamp, unix_now().to_string());
+            }
+        }
+    });
 }
 
 fn cmd() -> Command {
@@ -561,8 +692,8 @@ pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool {
 }
 
 /// The official music video of a song (its YouTube id), if there is one: YouTube Music's own "video" side of the song
-/// first, then its search of videos.
-pub fn find_clip(t: &Track) -> Option<Track> {
+/// first, then its search of videos. Err: the search could not be made (nothing to remember).
+pub fn find_clip(t: &Track) -> Result<Option<Track>, String> {
     if let Some(id) = &t.yt
         && let Ok(v) = innertube("next", json!({ "videoId": id, "isAudioOnly": true }))
         && let Some(first) = v
@@ -587,7 +718,7 @@ pub fn find_clip(t: &Track) -> Option<Track> {
             let ok = clip_ok(t, &v, &kind);
             crate::clip::log(format!("clip: next {vid} {kind} {:?} {:.0}s ok={ok}", v.title, v.dur));
             if ok {
-                return Some(v);
+                return Ok(Some(v));
             }
         }
     }
@@ -596,7 +727,7 @@ pub fn find_clip(t: &Track) -> Option<Track> {
         Ok(f) => f,
         Err(e) => {
             crate::clip::log(format!("clip: video search {q:?} failed: {e}"));
-            return None;
+            return Err(e);
         }
     };
     if crate::clip::logging() {
@@ -612,7 +743,89 @@ pub fn find_clip(t: &Track) -> Option<Track> {
             ));
         }
     }
-    found.into_iter().take(6).filter(|(v, kind)| clip_ok(t, v, kind)).map(|(v, _)| (score(t, &v), v)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| v)
+    Ok(found.into_iter().take(6).filter(|(v, kind)| clip_ok(t, v, kind)).map(|(v, _)| (score(t, &v), v)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| v))
+}
+
+/// Where the search of a song's clip is remembered ("<clip id> <seconds>", or "none <when>"), next to its sound in
+/// the cache (it goes with it). Songs that are only files of the person's are searched each time.
+fn clip_memo(t: &Track) -> Option<PathBuf> {
+    cache_name(t).map(|n| cache_dir().join(format!("{n}.clip.id")))
+}
+
+/// Songs without a clip are searched again after this long (one may come out).
+const CLIP_NONE_DAYS: u64 = 30;
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// What the memo says: Some(Some(clip)), Some(None) for "no clip", None when there is nothing (usable) in it.
+fn read_clip_memo(s: &str) -> Option<Option<Track>> {
+    let mut p = s.split_whitespace();
+    match (p.next()?, p.next()?.parse::<f64>().ok()?) {
+        ("none", at) => (unix_now().saturating_sub(at as u64) < CLIP_NONE_DAYS * 86400).then_some(None),
+        (id, dur) => Some(Some(Track { key: format!("yt:{id}"), yt: Some(id.to_string()), dur, ..Default::default() })),
+    }
+}
+
+/// The official clip of a song: remembered from an earlier search (that search is most of a second), else searched.
+pub fn clip_of(t: &Track) -> Result<Option<Track>, String> {
+    let memo = clip_memo(t);
+    if let Some(known) = memo.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| read_clip_memo(&s)) {
+        crate::clip::log(format!("clip: remembered {:?}", known.as_ref().and_then(|v| v.yt.as_deref())));
+        return Ok(known);
+    }
+    let v = find_clip(t)?;
+    if let Some(p) = memo {
+        let _ = std::fs::create_dir_all(cache_dir());
+        let line = match &v {
+            Some(v) => format!("{} {:.1}", v.yt.as_deref().unwrap_or(""), v.dur),
+            None => format!("none {}", unix_now()),
+        };
+        let _ = std::fs::write(p, line);
+    }
+    Ok(v)
+}
+
+/// Songs whose clip is being fetched: one fetch per song at a time (the next song's clip, fetched ahead, may still be
+/// on its way when that song starts: the second one waits for it, then finds the file in the cache).
+static CLIP_TURNS: (std::sync::Mutex<Vec<String>>, std::sync::Condvar) = (std::sync::Mutex::new(Vec::new()), std::sync::Condvar::new());
+
+struct ClipTurn(String);
+
+impl ClipTurn {
+    fn take(key: &str) -> ClipTurn {
+        let (m, c) = &CLIP_TURNS;
+        let mut busy = m.lock().unwrap_or_else(|e| e.into_inner());
+        while busy.iter().any(|k| k == key) {
+            busy = c.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        busy.push(key.to_string());
+        ClipTurn(key.to_string())
+    }
+}
+
+impl Drop for ClipTurn {
+    fn drop(&mut self) {
+        let (m, c) = &CLIP_TURNS;
+        m.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != self.0);
+        c.notify_all();
+    }
+}
+
+/// The music video of the song `t` at `height`, found and fetched (see `fetch_clip`), or from the cache.
+/// Blocking: call it on a thread.
+pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, f64)>, String> {
+    let _turn = ClipTurn::take(&t.key);
+    let Some(v) = clip_of(t)? else { return Ok(None) };
+    let r = fetch_clip(t, &v, height);
+    if r.is_err() {
+        // (the video may be gone from YouTube: searched again next time)
+        if let Some(p) = clip_memo(t) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    r
 }
 
 /// The name of a song's files in the cache (its music video's files start with it too).
@@ -625,20 +838,29 @@ pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf {
     cache_dir().join(format!("{}.clip.{height}.mp4", clip_name(t, clip_id)))
 }
 
-/// How far ahead of the song its clip `v` plays (seconds), kept in the cache next to it ("<clip id> <seconds>").
-/// None: the clip's sound is not the song's recording, and the clip is too much longer than the song to be played in
-/// time without knowing where the song is in it.
+/// What the cache says of where the song is in its clip `id`: Some(None) when it was found not to follow the song (not
+/// fetched and compared again at each play), None when nothing is known yet.
+fn known_sync(t: &Track, id: &str) -> Option<Option<f64>> {
+    let s = std::fs::read_to_string(cache_dir().join(format!("{}.clip.sync", clip_name(t, id)))).ok()?;
+    let mut p = s.split_whitespace();
+    if p.next() != Some(id) {
+        return None;
+    }
+    match p.next()? {
+        "none" => Some(None),
+        o => o.parse::<f64>().ok().map(Some),
+    }
+}
+
+/// How far ahead of the song its clip `v` plays (seconds), kept in the cache next to it ("<clip id> <seconds>", or
+/// "<clip id> none"). None: the clip's sound is not the song's recording, and the clip is too much longer than the song
+/// to be played in time without knowing where the song is in it.
 fn clip_sync(t: &Track, v: &Track) -> Option<f64> {
     let id = v.yt.as_deref().unwrap_or("");
-    let path = cache_dir().join(format!("{}.clip.sync", clip_name(t, id)));
-    if let Ok(s) = std::fs::read_to_string(&path) {
-        let mut p = s.split_whitespace();
-        if p.next() == Some(id)
-            && let Some(o) = p.next().and_then(|o| o.parse::<f64>().ok())
-        {
-            return Some(o);
-        }
+    if let Some(known) = known_sync(t, id) {
+        return known;
     }
+    let path = cache_dir().join(format!("{}.clip.sync", clip_name(t, id)));
     let long = t.dur > 0.0 && v.dur > 0.0 && (v.dur - t.dur).abs() > 20.0;
     let start = Instant::now();
     let found = clip_offset(t, id);
@@ -647,37 +869,44 @@ fn clip_sync(t: &Track, v: &Track) -> Option<f64> {
         Ok(Some(o)) => o,
         // (not saved: the song may still be downloading, or the network down)
         Err(_) => return (!long).then_some(0.0),
-        Ok(None) if long => return None,
+        Ok(None) if long => {
+            let _ = std::fs::write(&path, format!("{id} none"));
+            return None;
+        }
         Ok(None) => 0.0,
     };
     let _ = std::fs::write(&path, format!("{id} {o:.3}"));
     Some(o)
 }
 
+/// The song's whole sound: the person's file, or the cache once its download is done (waited for).
+fn song_file(t: &Track) -> Result<PathBuf, String> {
+    if let Some(p) = t.path.as_ref().filter(|p| p.is_file()) {
+        return Ok(p.clone());
+    }
+    let start = Instant::now();
+    loop {
+        if let Some(p) = cached(t) {
+            return Ok(p);
+        }
+        if start.elapsed() > Duration::from_secs(90) {
+            return Err("the song is not in the cache".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
 fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<f64>, String> {
-    let song = match t.path.as_ref().filter(|p| p.is_file()) {
-        Some(p) => p.clone(),
-        None => {
-            // the song's own download is usually done long before
-            let start = Instant::now();
-            loop {
-                if let Some(p) = cached(t) {
-                    break p;
-                }
-                if start.elapsed() > Duration::from_secs(90) {
-                    return Err("the song is not in the cache".into());
-                }
-                std::thread::sleep(Duration::from_millis(500));
-            }
-        }
-    };
     if !have_ytdlp() {
         return Err("yt-dlp missing".into());
     }
+    // the clip's sound is fetched while the song's own is still on its way (the clip is looked for as soon as the
+    // song is asked): compared once both are there
     let name = clip_name(t, clip_id);
     let sound = cache_dir().join(format!("{name}.clip.sound.m4a"));
     let marker = cache_dir().join(format!("{name}.clip.sound.downloading"));
+    let _ = std::fs::create_dir_all(cache_dir());
     let _ = std::fs::write(&marker, b"");
     let ok = cmd()
         .args(["-f", "140/bestaudio[ext=m4a]", "--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
@@ -688,10 +917,11 @@ fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<f64>, String> {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    let r = if ok {
-        crate::align::mono(&song).and_then(|a| Ok(crate::align::offset(&a, &crate::align::mono(&sound)?)))
-    } else {
+    crate::clip::log(format!("clip: its sound fetched ({ok})"));
+    let r = if !ok {
         Err("its sound could not be fetched".into())
+    } else {
+        song_file(t).and_then(|song| crate::align::mono(&song).and_then(|a| Ok(crate::align::offset(&a, &crate::align::mono(&sound)?))))
     };
     let _ = std::fs::remove_file(&sound);
     let _ = std::fs::remove_file(&marker);
@@ -710,25 +940,53 @@ pub fn clip_format(h: u32) -> [String; 4] {
 /// Blocking: call it on a thread.
 pub fn fetch_clip(t: &Track, v: &Track, height: u32) -> Result<Option<(PathBuf, f64)>, String> {
     let clip_id = v.yt.as_deref().unwrap_or("");
-    let Some(offset) = clip_sync(t, v) else { return Ok(None) };
     let h = height.clamp(144, 2160);
     let file = clip_path(t, clip_id, h);
+    match known_sync(t, clip_id) {
+        Some(None) => return Ok(None),
+        Some(Some(o)) => {
+            clip_video(clip_id, h, &file)?;
+            return Ok(Some((file, o)));
+        }
+        None => {}
+    }
+    // the clip's sound is compared with the song's while its picture downloads: each is a yt-dlp run of several
+    // seconds (mostly its start-up), so side by side rather than one after the other
+    let sync = std::thread::spawn({
+        let (t, v) = (t.clone(), v.clone());
+        move || clip_sync(&t, &v)
+    });
+    let got = clip_video(clip_id, h, &file);
+    let offset = sync.join().unwrap_or(None);
+    match (got, offset) {
+        (Ok(()), Some(o)) => Ok(Some((file, o))),
+        // a clip that cannot follow the song: its picture is of no use
+        (_, None) => {
+            let _ = std::fs::remove_file(&file);
+            Ok(None)
+        }
+        (Err(e), _) => Err(e),
+    }
+}
+
+/// The picture of the clip `clip_id` at `h` lines into `file` (from the cache when it is there), as a plain MP4.
+fn clip_video(clip_id: &str, h: u32, file: &Path) -> Result<(), String> {
     let marker = file.with_extension("downloading");
     if file.is_file() && !marker.exists() {
         // (one fetched by an earlier version may still be in fragments)
-        if crate::mp4::fragmented(&file) {
+        if crate::mp4::fragmented(file) {
             let _ = std::fs::write(&marker, b"");
-            let r = plain_clip(&file);
+            let r = plain_clip(file);
             let _ = std::fs::remove_file(&marker);
             r?;
         }
-        return Ok(Some((file, offset)));
+        return Ok(());
     }
     if !have_ytdlp() {
         return Err("yt-dlp missing".into());
     }
     std::fs::create_dir_all(cache_dir()).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(file);
     let _ = std::fs::write(&marker, b"");
     let format = clip_format(h);
     crate::clip::log(format!("clip: yt-dlp {} -o {} {clip_id}", format.join(" "), file.display()));
@@ -736,7 +994,7 @@ pub fn fetch_clip(t: &Track, v: &Track, height: u32) -> Result<Option<(PathBuf, 
     let out = cmd()
         .args(&format)
         .args(["--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
-        .arg(&file)
+        .arg(file)
         .arg("--")
         .arg(format!("https://www.youtube.com/watch?v={clip_id}"))
         .stdout(Stdio::null())
@@ -753,17 +1011,17 @@ pub fn fetch_clip(t: &Track, v: &Track, height: u32) -> Result<Option<(PathBuf, 
             Err(e) => crate::clip::log(format!("clip: yt-dlp did not start: {e}")),
         }
         if ok {
-            crate::clip::log(format!("clip: file {} bytes, {}", std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0), probe(&file)));
+            crate::clip::log(format!("clip: file {} bytes, {}", std::fs::metadata(file).map(|m| m.len()).unwrap_or(0), probe(file)));
         }
     }
-    let ok = ok && plain_clip(&file).is_ok();
+    let ok = ok && plain_clip(file).is_ok();
     let _ = std::fs::remove_file(&marker);
     if !ok {
-        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(file);
         return Err("video download failed".into());
     }
     crate::cache::request(crate::cache::Job::Trim);
-    Ok(Some((file, offset)))
+    Ok(())
 }
 
 /// YouTube's DASH video comes in fragments, and Media Foundation cannot seek in those (it jumps to the end): the file
@@ -1319,6 +1577,43 @@ mod tests {
         // unless the song is that version itself
         let live = t("yt:a2", "Night Drive (Live)", "The Tin Boats", "", 200.0, false);
         assert!(clip_ok(&live, &t("yt:v7", "Night Drive (Live) [Official Video]", "The Tin Boats", "", 205.0, false), "MUSIC_VIDEO_TYPE_OMV"));
+    }
+
+    /// The real thing, from yt-dlp's release (24 MB): `cargo test -p plume-music folder_build -- --ignored`.
+    #[test]
+    #[ignore]
+    fn folder_build_from_the_release() {
+        let dir = std::env::temp_dir().join(format!("plume-ytdlp-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // (this test is alone to use the tools folder: the others never ask where it is)
+        unsafe { std::env::set_var("PLUME_TOOLS_DIR", &dir) };
+        let sum = ytdlp_zip_sum(YTDLP_ZIP_URL).expect("the release lists the archive's SHA-256");
+        assert!(sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()), "{sum}");
+        let start = Instant::now();
+        install_folder(YTDLP_ZIP_URL, Some(&sum)).expect("installed");
+        println!("installed in {:.1}s", start.elapsed().as_secs_f64());
+        assert!(have_ytdlp() && ytdlp().starts_with(ytdlp_dir()), "the folder build is the one used");
+        assert_eq!(std::fs::read_to_string(ytdlp_dir().join("plume.sha256")).unwrap(), sum);
+        assert!(!dir.join("yt-dlp_win.part").exists() && !dir.join("yt-dlp_win.old").exists());
+        let start = Instant::now();
+        let out = Command::new(ytdlp()).creation_flags(NO_WINDOW).arg("--version").output().unwrap();
+        println!("version {} in {:.2}s", String::from_utf8_lossy(&out.stdout).trim(), start.elapsed().as_secs_f64());
+        assert!(out.status.success());
+        // an archive that is not the listed one is refused, and what is there stays
+        assert!(install_folder(YTDLP_ZIP_URL, Some(&"0".repeat(64))).is_err());
+        assert!(have_ytdlp());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remembers_clip_searches() {
+        let v = read_clip_memo("dQw4w9WgXcQ 213.0").expect("known").expect("a clip");
+        assert_eq!((v.yt.as_deref(), v.dur), (Some("dQw4w9WgXcQ"), 213.0));
+        // "no clip" is trusted for a while, then searched again
+        assert!(matches!(read_clip_memo(&format!("none {}", unix_now() - 86400)), Some(None)));
+        assert!(read_clip_memo(&format!("none {}", unix_now() - (CLIP_NONE_DAYS + 1) * 86400)).is_none());
+        assert!(read_clip_memo("").is_none() && read_clip_memo("abc").is_none());
     }
 
     #[test]

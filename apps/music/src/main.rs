@@ -21,6 +21,7 @@ mod net;
 mod order;
 mod settings;
 mod smtc;
+mod taskbar;
 #[cfg(feature = "test-hook")]
 mod test_hook;
 mod ui;
@@ -33,12 +34,16 @@ use plume_ui::{Gfx, window};
 use std::rc::Rc;
 use windows::{
     Win32::{
+        Foundation::LRESULT,
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
             Ole::OleInitialize,
             Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         },
-        UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+            WindowsAndMessaging::{WM_DPICHANGED, WM_SETTINGCHANGE},
+        },
     },
     core::w,
 };
@@ -98,6 +103,26 @@ fn main() {
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark))).expect("window");
     win.mark(MARK);
+    // the buttons under the window's preview in the taskbar: given when the taskbar says its button is there,
+    // redrawn with Windows' colors, and their clicks
+    let (created, sender) = (taskbar::created_msg(), win.sender());
+    win.set_hook(Some(Rc::new(move |msg, wp, _lp| {
+        if msg == created || msg == WM_SETTINGCHANGE || msg == WM_DPICHANGED {
+            sender.send(move |h, _| {
+                if let Some(t) = ui::with_app(h).and_then(|app| app.thumb.as_mut()) {
+                    if msg == created { t.created() } else { t.look_changed() }
+                }
+            });
+            return None;
+        }
+        let button = taskbar::clicked(msg, wp)?;
+        sender.send(move |h, cx| {
+            if let Some(app) = ui::with_app(h) {
+                app.thumb_click(button, cx);
+            }
+        });
+        Some(LRESULT(0))
+    })));
     if !raw.is_empty() {
         win.with(|h, cx| {
             if let Some(app) = ui::with_app(h) {
