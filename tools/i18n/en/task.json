@@ -1,0 +1,676 @@
+{
+ "app": "task",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Apps",
+   "fr": "Applications"
+  },
+  {
+   "id": 1,
+   "en": "Performance",
+   "fr": "Performances"
+  },
+  {
+   "id": 2,
+   "en": "Startup apps",
+   "fr": "Démarrage"
+  },
+  {
+   "id": 3,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 4,
+   "en": "Background processes",
+   "fr": "Processus en arrière-plan"
+  },
+  {
+   "id": 5,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 6,
+   "en": "Processor",
+   "fr": "Processeur"
+  },
+  {
+   "id": 7,
+   "en": "Memory",
+   "fr": "Mémoire"
+  },
+  {
+   "id": 8,
+   "en": "Disk",
+   "fr": "Disque"
+  },
+  {
+   "id": 9,
+   "en": "Graphics",
+   "fr": "Graphique"
+  },
+  {
+   "id": 10,
+   "en": "Network",
+   "fr": "Réseau"
+  },
+  {
+   "id": 11,
+   "en": "Battery impact",
+   "fr": "Impact batterie"
+  },
+  {
+   "id": 12,
+   "en": "Very low",
+   "fr": "Très faible"
+  },
+  {
+   "id": 13,
+   "en": "Low",
+   "fr": "Faible"
+  },
+  {
+   "id": 14,
+   "en": "Moderate",
+   "fr": "Modéré"
+  },
+  {
+   "id": 15,
+   "en": "High",
+   "fr": "Élevé"
+  },
+  {
+   "id": 16,
+   "en": "Very high",
+   "fr": "Très élevé"
+  },
+  {
+   "id": 17,
+   "en": "Search a program, a process or a PID",
+   "fr": "Rechercher un programme, un processus ou un PID"
+  },
+  {
+   "id": 18,
+   "en": "End task",
+   "fr": "Fin de tâche"
+  },
+  {
+   "id": 19,
+   "en": "Details",
+   "fr": "Détails"
+  },
+  {
+   "id": 20,
+   "en": "Show",
+   "fr": "Voir"
+  },
+  {
+   "id": 21,
+   "en": "Open file location",
+   "fr": "Ouvrir l'emplacement"
+  },
+  {
+   "id": 22,
+   "en": "Show its processes",
+   "fr": "Voir ses processus"
+  },
+  {
+   "id": 23,
+   "en": "Collapse",
+   "fr": "Replier"
+  },
+  {
+   "id": 24,
+   "en": "{} programs, {} processes",
+   "fr": "{} programmes, {} processus"
+  },
+  {
+   "id": 25,
+   "en": "Reading the programs…",
+   "fr": "Lecture des programmes…"
+  },
+  {
+   "id": 26,
+   "en": "No program matches this search.",
+   "fr": "Aucun programme ne correspond à cette recherche."
+  },
+  {
+   "id": 27,
+   "en": "The list is paused.",
+   "fr": "La liste est en pause."
+  },
+  {
+   "id": 28,
+   "en": "No program matches this search",
+   "fr": "Aucun programme ne correspond"
+  },
+  {
+   "id": 29,
+   "en": "Nothing here is called “{}”.",
+   "fr": "Rien ici ne s'appelle « {} »."
+  },
+  {
+   "id": 30,
+   "en": "Clear the search",
+   "fr": "Effacer la recherche"
+  },
+  {
+   "id": 31,
+   "en": "The list is paused",
+   "fr": "La liste est en pause"
+  },
+  {
+   "id": 32,
+   "en": "Refreshing is paused in the settings.",
+   "fr": "L'actualisation est en pause dans les paramètres."
+  },
+  {
+   "id": 33,
+   "en": "Resume",
+   "fr": "Reprendre"
+  },
+  {
+   "id": 34,
+   "en": "It takes a second.",
+   "fr": "Cela prend une seconde."
+  },
+  {
+   "id": 35,
+   "en": "Nothing starts with Windows",
+   "fr": "Rien ne démarre avec Windows"
+  },
+  {
+   "id": 36,
+   "en": "Programs set to open at sign-in will show here.",
+   "fr": "Les programmes qui s'ouvrent à la connexion apparaîtront ici."
+  },
+  {
+   "id": 37,
+   "en": "{} programs, {} on",
+   "fr": "{} programmes, {} activés"
+  },
+  {
+   "id": 38,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 39,
+   "en": "Numbers",
+   "fr": "Chiffres"
+  },
+  {
+   "id": 40,
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 41,
+   "en": "Slower uses even less of the processor.",
+   "fr": "Plus lent sollicite encore moins le processeur."
+  },
+  {
+   "id": 42,
+   "en": "Your PC is running smoothly",
+   "fr": "Votre PC tourne sans souci"
+  },
+  {
+   "id": 43,
+   "en": "Nothing is slowing it down right now.",
+   "fr": "Rien ne le ralentit en ce moment."
+  },
+  {
+   "id": 44,
+   "en": "Nothing is slowing it down. The busiest program is {} ({} of the processor).",
+   "fr": "Rien ne le ralentit. Le programme le plus actif est {} ({} du processeur)."
+  },
+  {
+   "id": 45,
+   "en": "Memory is almost full",
+   "fr": "La mémoire est presque pleine"
+  },
+  {
+   "id": 46,
+   "en": "Memory is filling up",
+   "fr": "La mémoire se remplit"
+  },
+  {
+   "id": 47,
+   "en": "{} uses {}. Closing programs you don't need frees memory.",
+   "fr": "{} utilise {}. Fermer les programmes inutiles libère de la mémoire."
+  },
+  {
+   "id": 48,
+   "en": "The processor is working hard",
+   "fr": "Le processeur est très sollicité"
+  },
+  {
+   "id": 49,
+   "en": "The processor is busy",
+   "fr": "Le processeur est occupé"
+  },
+  {
+   "id": 50,
+   "en": "{} uses {} of it. End it if you don't need it now.",
+   "fr": "{} en utilise {}. Arrêtez-le si vous n'en avez pas besoin maintenant."
+  },
+  {
+   "id": 51,
+   "en": "The disk is very busy",
+   "fr": "Le disque est très sollicité"
+  },
+  {
+   "id": 52,
+   "en": "The disk is busy",
+   "fr": "Le disque est occupé"
+  },
+  {
+   "id": 53,
+   "en": "{} reads and writes the most ({}).",
+   "fr": "{} lit et écrit le plus ({})."
+  },
+  {
+   "id": 54,
+   "en": "The graphics card is working hard",
+   "fr": "La carte graphique est très sollicitée"
+  },
+  {
+   "id": 55,
+   "en": "The graphics card is busy",
+   "fr": "La carte graphique est occupée"
+  },
+  {
+   "id": 56,
+   "en": "{} uses {} of it.",
+   "fr": "{} en utilise {}."
+  },
+  {
+   "id": 57,
+   "en": "End {}?",
+   "fr": "Arrêter {} ?"
+  },
+  {
+   "id": 58,
+   "en": "Plume Task can't end {}",
+   "fr": "Plume Task ne peut pas arrêter {}"
+  },
+  {
+   "id": 59,
+   "en": "It will close. Anything not saved in it will be lost.",
+   "fr": "Il va se fermer. Ce qui n'y est pas enregistré sera perdu."
+  },
+  {
+   "id": 60,
+   "en": "Its {} processes will close. Anything not saved in it will be lost.",
+   "fr": "Ses {} processus vont se fermer. Ce qui n'y est pas enregistré sera perdu."
+  },
+  {
+   "id": 61,
+   "en": "{} of its {} processes will close; the others can't be ended. {}",
+   "fr": "{} de ses {} processus vont se fermer ; les autres ne peuvent pas être arrêtés. {}"
+  },
+  {
+   "id": 62,
+   "en": "It runs as administrator. To end it, open Plume Task as administrator.",
+   "fr": "Il tourne en administrateur. Pour l'arrêter, ouvrez Plume Task en administrateur."
+  },
+  {
+   "id": 63,
+   "en": "It is part of Windows, which protects it.",
+   "fr": "Il fait partie de Windows, qui le protège."
+  },
+  {
+   "id": 64,
+   "en": "It is a Windows service. Services are stopped from Windows' Services app.",
+   "fr": "C'est un service de Windows. Les services s'arrêtent depuis l'application Services de Windows."
+  },
+  {
+   "id": 65,
+   "en": "It has already closed.",
+   "fr": "Il s'est déjà fermé."
+  },
+  {
+   "id": 66,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 67,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 68,
+   "en": "{} was ended.",
+   "fr": "{} a été arrêté."
+  },
+  {
+   "id": 69,
+   "en": "Windows refused to end part of {}.",
+   "fr": "Windows a refusé d'arrêter une partie de {}."
+  },
+  {
+   "id": 70,
+   "en": "Windows doesn't show where this one is.",
+   "fr": "Windows ne montre pas où se trouve celui-ci."
+  },
+  {
+   "id": 71,
+   "en": "Program",
+   "fr": "Programme"
+  },
+  {
+   "id": 72,
+   "en": "Process",
+   "fr": "Processus"
+  },
+  {
+   "id": 73,
+   "en": "Processes",
+   "fr": "Processus"
+  },
+  {
+   "id": 74,
+   "en": "Publisher",
+   "fr": "Éditeur"
+  },
+  {
+   "id": 75,
+   "en": "PID",
+   "fr": "PID"
+  },
+  {
+   "id": 76,
+   "en": "Parent PID",
+   "fr": "PID parent"
+  },
+  {
+   "id": 77,
+   "en": "Started",
+   "fr": "Démarré"
+  },
+  {
+   "id": 78,
+   "en": "Location",
+   "fr": "Emplacement"
+  },
+  {
+   "id": 79,
+   "en": "Command line",
+   "fr": "Ligne de commande"
+  },
+  {
+   "id": 80,
+   "en": "Threads",
+   "fr": "Threads"
+  },
+  {
+   "id": 81,
+   "en": "Handles",
+   "fr": "Handles"
+  },
+  {
+   "id": 82,
+   "en": "Not available",
+   "fr": "Non disponible"
+  },
+  {
+   "id": 83,
+   "en": "Where",
+   "fr": "Où"
+  },
+  {
+   "id": 84,
+   "en": "Entry",
+   "fr": "Entrée"
+  },
+  {
+   "id": 85,
+   "en": "State",
+   "fr": "État"
+  },
+  {
+   "id": 86,
+   "en": "Windows has been running for {}  ·  {} processes  ·  {} threads",
+   "fr": "Windows tourne depuis {}  ·  {} processus  ·  {} threads"
+  },
+  {
+   "id": 87,
+   "en": "Logical processors",
+   "fr": "Processeurs logiques"
+  },
+  {
+   "id": 88,
+   "en": "Up time",
+   "fr": "Temps de fonctionnement"
+  },
+  {
+   "id": 89,
+   "en": "{} of {} in use",
+   "fr": "{} sur {} utilisés"
+  },
+  {
+   "id": 90,
+   "en": "{} of {}",
+   "fr": "{} sur {}"
+  },
+  {
+   "id": 91,
+   "en": "{} processes",
+   "fr": "{} processus"
+  },
+  {
+   "id": 92,
+   "en": "Available",
+   "fr": "Disponible"
+  },
+  {
+   "id": 93,
+   "en": "Committed",
+   "fr": "Validée"
+  },
+  {
+   "id": 94,
+   "en": "Cached",
+   "fr": "En cache"
+  },
+  {
+   "id": 95,
+   "en": "Share of the time the disks are busy",
+   "fr": "Part du temps où les disques travaillent"
+  },
+  {
+   "id": 96,
+   "en": "Read",
+   "fr": "Lecture"
+  },
+  {
+   "id": 97,
+   "en": "Write",
+   "fr": "Écriture"
+  },
+  {
+   "id": 98,
+   "en": "All connected adapters",
+   "fr": "Toutes les cartes connectées"
+  },
+  {
+   "id": 99,
+   "en": "Receive",
+   "fr": "Réception"
+  },
+  {
+   "id": 100,
+   "en": "Send",
+   "fr": "Envoi"
+  },
+  {
+   "id": 101,
+   "en": "Graphics card",
+   "fr": "Carte graphique"
+  },
+  {
+   "id": 102,
+   "en": "Dedicated memory",
+   "fr": "Mémoire dédiée"
+  },
+  {
+   "id": 103,
+   "en": "60 seconds",
+   "fr": "60 secondes"
+  },
+  {
+   "id": 104,
+   "en": "Programs that open by themselves when you sign in. Turning one off keeps it installed.",
+   "fr": "Les programmes qui s'ouvrent seuls à la connexion. En désactiver un le laisse installé."
+  },
+  {
+   "id": 105,
+   "en": "Refresh",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 106,
+   "en": "Reading the startup list…",
+   "fr": "Lecture de la liste de démarrage…"
+  },
+  {
+   "id": 107,
+   "en": "Test mode: a test registry key and folder.",
+   "fr": "Mode test : une clé de registre et un dossier de test."
+  },
+  {
+   "id": 108,
+   "en": "on",
+   "fr": "activés"
+  },
+  {
+   "id": 109,
+   "en": "On",
+   "fr": "Activé"
+  },
+  {
+   "id": 110,
+   "en": "Off",
+   "fr": "Désactivé"
+  },
+  {
+   "id": 111,
+   "en": "Nothing starts with Windows.",
+   "fr": "Rien ne démarre avec Windows."
+  },
+  {
+   "id": 112,
+   "en": "running, {}",
+   "fr": "ouvert, {}"
+  },
+  {
+   "id": 113,
+   "en": "Registry, your account",
+   "fr": "Registre, votre compte"
+  },
+  {
+   "id": 114,
+   "en": "Registry, all accounts",
+   "fr": "Registre, tous les comptes"
+  },
+  {
+   "id": 115,
+   "en": "Startup folder",
+   "fr": "Dossier Démarrage"
+  },
+  {
+   "id": 116,
+   "en": "Startup folder, all accounts",
+   "fr": "Dossier Démarrage, tous les comptes"
+  },
+  {
+   "id": 117,
+   "en": "Scheduled task at sign-in",
+   "fr": "Tâche planifiée à la connexion"
+  },
+  {
+   "id": 118,
+   "en": "This entry can't be changed here.",
+   "fr": "Cette entrée ne peut pas être modifiée ici."
+  },
+  {
+   "id": 119,
+   "en": "Windows refused: this one needs administrator rights.",
+   "fr": "Windows a refusé : celle-ci demande les droits d'administrateur."
+  },
+  {
+   "id": 120,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 121,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 122,
+   "en": "Same as Windows",
+   "fr": "Comme Windows"
+  },
+  {
+   "id": 123,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 124,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 125,
+   "en": "How often the numbers are read again. Slower uses even less of the processor.",
+   "fr": "À quelle fréquence les chiffres sont relus. Plus lent sollicite encore moins le processeur."
+  },
+  {
+   "id": 126,
+   "en": "Fast (½ s)",
+   "fr": "Rapide (½ s)"
+  },
+  {
+   "id": 127,
+   "en": "Normal (1 s)",
+   "fr": "Normale (1 s)"
+  },
+  {
+   "id": 128,
+   "en": "Slow (2 s)",
+   "fr": "Lente (2 s)"
+  },
+  {
+   "id": 129,
+   "en": "Paused",
+   "fr": "En pause"
+  },
+  {
+   "id": 130,
+   "en": "Apps apart from background processes",
+   "fr": "Applications séparées des processus en arrière-plan"
+  },
+  {
+   "id": 131,
+   "en": "Programs with a window come first, in their own section.",
+   "fr": "Les programmes avec une fenêtre viennent d'abord, dans leur propre section."
+  },
+  {
+   "id": 132,
+   "en": "Plume Task itself uses {} of the processor (average of the last minute).",
+   "fr": "Plume Task lui-même utilise {} du processeur (moyenne de la dernière minute)."
+  },
+  {
+   "id": 133,
+   "en": "Everything stays on this PC: Plume Task sends nothing online.",
+   "fr": "Tout reste sur ce PC : Plume Task n'envoie rien en ligne."
+  }
+ ]
+}

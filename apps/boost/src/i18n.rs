@@ -13,7 +13,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -55,10 +57,25 @@ pub fn fill(s: &str, args: &[&str]) -> String {
 
 /// A text written in both languages where it is used.
 pub fn tf(en: &'static str, fr: &'static str) -> &'static str {
-    if french() { fr } else { en }
+    // (another language's translation first: the generated table knows these pairs by their English)
+    crate::i18n_more::tr(en).unwrap_or(if french() { fr } else { en })
+}
+
+/// A word that English writes like another one of this app ("Load" the reading and "Load" the button): the table of
+/// translations knows one text per English, so this one carries its nine other languages itself, in the order of
+/// plume-ui's list (Español, Deutsch, Italiano, Português, Nederlands, Polski, Türkçe, 日本語, 简体中文).
+pub fn each(en: &'static str, fr: &'static str, more: [&'static str; 9]) -> &'static str {
+    match plume_ui::lang::more() {
+        Some(l) => more.get((l as usize).wrapping_sub(2)).copied().unwrap_or(en),
+        None if french() => fr,
+        None => en,
+    }
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if !french() {
         return en;
     }

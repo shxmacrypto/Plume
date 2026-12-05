@@ -13,10 +13,10 @@ use std::{
 use windows::{
     Win32::{
         System::{
-            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile},
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ},
             Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
         },
-        UI::Shell::{FOLDERID_Desktop, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink},
+        UI::Shell::{FOLDERID_Desktop, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHGetPathFromIDListW, ShellLink},
     },
     core::{HSTRING, Interface},
 };
@@ -139,7 +139,7 @@ impl App {
         self.exe().is_file()
     }
     /// Raccourci du menu Démarrer. Celui de Plume Web (« Plume Web.lnk ») est géré par le navigateur lui-même.
-    fn shortcut(self) -> &'static str {
+    pub fn shortcut(self) -> &'static str {
         INFO[self as usize].3
     }
     /// Les applications dont elle a besoin : PlumeSetup.exe les installe avec elle (Plume Boost garde une copie des
@@ -176,6 +176,11 @@ fn local_appdata() -> PathBuf {
 
 pub fn install_dir() -> PathBuf {
     local_appdata().join("Programs").join("Plume")
+}
+
+/// The data of every Plume app: %LOCALAPPDATA%\Plume (each app has its folder in it).
+pub fn plume_data() -> PathBuf {
+    local_appdata().join("Plume")
 }
 
 /// Données de la suite (téléchargements de mise à jour) : %LOCALAPPDATA%\Plume\Suite.
@@ -241,7 +246,7 @@ pub fn uninstall_key() -> String {
     format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{name}")
 }
 
-fn start_menu() -> PathBuf {
+pub fn start_menu() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(local_appdata).join(r"Microsoft\Windows\Start Menu\Programs")
 }
 
@@ -271,6 +276,56 @@ fn shortcut(lnk: &Path, exe: &Path, description: &str) -> windows::core::Result<
         sl.SetIconLocation(&HSTRING::from(exe), 0)?;
         sl.SetDescription(&HSTRING::from(description))?;
         sl.cast::<IPersistFile>()?.Save(&HSTRING::from(lnk), true)
+    }
+}
+
+/// Where a shortcut points (None: not a shortcut, or unreadable).
+fn link_target(lnk: &Path) -> Option<String> {
+    unsafe {
+        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        sl.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(lnk), STGM_READ).ok()?;
+        let pidl = sl.GetIDList().ok()?;
+        let mut buf = [0u16; 260];
+        let ok = SHGetPathFromIDListW(pidl, &mut buf).as_bool();
+        CoTaskMemFree(Some(pidl as _));
+        ok.then(|| String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]))
+    }
+}
+
+/// The app's shortcut on the desktop (the card's "Add to desktop"), named like its Start menu one.
+pub fn desktop_link(app: App) -> Option<PathBuf> {
+    desktop().map(|d| link_in(&d, app))
+}
+
+/// The app's shortcut in a folder: "Plume Clipboard.lnk".
+pub fn link_in(dir: &Path, app: App) -> PathBuf {
+    dir.join(app.shortcut())
+}
+
+pub fn on_desktop(app: App) -> bool {
+    desktop_link(app).is_some_and(|l| l.is_file())
+}
+
+/// Adds or removes the app's desktop shortcut (the same kind of shortcut as the Start menu's).
+pub fn set_on_desktop(app: App, on: bool) -> bool {
+    let Some(lnk) = desktop_link(app) else { return false };
+    if on {
+        shortcut(&lnk, &app.exe(), app.name()).is_ok() && lnk.is_file()
+    } else {
+        let _ = std::fs::remove_file(&lnk);
+        !lnk.exists()
+    }
+}
+
+/// Desktop shortcuts to apps that are gone (`all`: to every app) are removed; only those that point to the app
+/// in the install folder (a shortcut of the person's own, to something else, stays).
+fn clean_desktop(all: bool) {
+    for app in ALL.into_iter().filter(|a| all || !a.installed()) {
+        if let Some(lnk) = desktop_link(app).filter(|l| l.is_file())
+            && link_target(&lnk).is_some_and(|t| t.eq_ignore_ascii_case(&app.exe().to_string_lossy()))
+        {
+            let _ = std::fs::remove_file(lnk);
+        }
     }
 }
 
@@ -315,6 +370,8 @@ pub fn register(with_desktop: bool) -> bool {
     if with_desktop && let Some(d) = desktop() {
         ok &= shortcut(&d.join("Plume Suite.lnk"), &exe, "Plume Suite").is_ok();
     }
+    // an app removed takes its desktop shortcut (added from its card) with it
+    clean_desktop(false);
     let key = uninstall_key();
     // la version que cette installation remplace (None : première installation), avant que l'entrée ne change
     let before = reg_text(&key, "DisplayVersion");
@@ -347,6 +404,7 @@ pub fn unregister() {
     if let Some(d) = desktop() {
         let _ = std::fs::remove_file(d.join("Plume Suite.lnk"));
     }
+    clean_desktop(true);
     crate::startup::unregistered();
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(uninstall_key()));

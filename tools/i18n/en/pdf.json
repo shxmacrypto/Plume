@@ -1,0 +1,571 @@
+{
+ "app": "pdf",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Could not open “{name}”.",
+   "fr": "Impossible d'ouvrir « {name} »."
+  },
+  {
+   "id": 1,
+   "en": "This file can be read but not changed ({why}).",
+   "fr": "Ce fichier peut être lu mais pas modifié ({why})."
+  },
+  {
+   "id": 2,
+   "en": "The file is still opening.",
+   "fr": "Le fichier s'ouvre encore."
+  },
+  {
+   "id": 3,
+   "en": "Page deleted.",
+   "fr": "Page supprimée."
+  },
+  {
+   "id": 4,
+   "en": "{n} pages deleted.",
+   "fr": "{n} pages supprimées."
+  },
+  {
+   "id": 5,
+   "en": "This file cannot be changed.",
+   "fr": "Ce fichier ne peut pas être modifié."
+  },
+  {
+   "id": 6,
+   "en": "Saved “{name}”.",
+   "fr": "« {name} » enregistré."
+  },
+  {
+   "id": 7,
+   "en": "Could not save: {e}",
+   "fr": "Enregistrement impossible : {e}"
+  },
+  {
+   "id": 8,
+   "en": " (edited)",
+   "fr": " (modifié)"
+  },
+  {
+   "id": 9,
+   "en": "Save a copy",
+   "fr": "Enregistrer une copie"
+  },
+  {
+   "id": 10,
+   "en": "No changes to save.",
+   "fr": "Aucune modification à enregistrer."
+  },
+  {
+   "id": 11,
+   "en": "Open PDF files",
+   "fr": "Ouvrir des fichiers PDF"
+  },
+  {
+   "id": 12,
+   "en": "PDF files to add",
+   "fr": "Fichiers PDF à ajouter"
+  },
+  {
+   "id": 13,
+   "en": "it is protected by a password",
+   "fr": "il est protégé par un mot de passe"
+  },
+  {
+   "id": 14,
+   "en": "Could not add “{name}”: {e}",
+   "fr": "Impossible d'ajouter « {name} » : {e}"
+  },
+  {
+   "id": 15,
+   "en": "{n} files added at the end.",
+   "fr": "{n} fichiers ajoutés à la fin."
+  },
+  {
+   "id": 16,
+   "en": "Merged.pdf",
+   "fr": "Fusion.pdf"
+  },
+  {
+   "id": 17,
+   "en": "{n} files merged. Save to keep the result.",
+   "fr": "{n} fichiers fusionnés. Enregistrez pour garder le résultat."
+  },
+  {
+   "id": 18,
+   "en": "pages",
+   "fr": "pages"
+  },
+  {
+   "id": 19,
+   "en": "Save the pages as",
+   "fr": "Enregistrer les pages sous"
+  },
+  {
+   "id": 20,
+   "en": "Pages not understood: {part}",
+   "fr": "Pages non comprises : {part}"
+  },
+  {
+   "id": 21,
+   "en": "{n} files written.",
+   "fr": "{n} fichiers écrits."
+  },
+  {
+   "id": 22,
+   "en": "{n} pages sent to the printer.",
+   "fr": "{n} pages envoyées à l'imprimante."
+  },
+  {
+   "id": 23,
+   "en": "Could not print: {e}",
+   "fr": "Impression impossible : {e}"
+  },
+  {
+   "id": 24,
+   "en": "Signature saved. Click where it goes.",
+   "fr": "Signature enregistrée. Cliquez là où elle va."
+  },
+  {
+   "id": 25,
+   "en": "Draw your signature in the box first.",
+   "fr": "Dessinez d'abord votre signature dans le cadre."
+  },
+  {
+   "id": 26,
+   "en": "Folder for the new files",
+   "fr": "Dossier des nouveaux fichiers"
+  },
+  {
+   "id": 27,
+   "en": "Merge PDFs…",
+   "fr": "Fusionner des PDF…"
+  },
+  {
+   "id": 28,
+   "en": "Split into files…",
+   "fr": "Découper en fichiers…"
+  },
+  {
+   "id": 29,
+   "en": "Save pages as a new file…",
+   "fr": "Enregistrer des pages dans un nouveau fichier…"
+  },
+  {
+   "id": 30,
+   "en": "Rotate left",
+   "fr": "Tourner à gauche"
+  },
+  {
+   "id": 31,
+   "en": "Rotate right",
+   "fr": "Tourner à droite"
+  },
+  {
+   "id": 32,
+   "en": "Delete pages",
+   "fr": "Supprimer les pages"
+  },
+  {
+   "id": 33,
+   "en": "Save a copy…",
+   "fr": "Enregistrer une copie…"
+  },
+  {
+   "id": 34,
+   "en": "Print…",
+   "fr": "Imprimer…"
+  },
+  {
+   "id": 35,
+   "en": "New signature…",
+   "fr": "Nouvelle signature…"
+  },
+  {
+   "id": 36,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 37,
+   "en": "Edit text",
+   "fr": "Modifier le texte"
+  },
+  {
+   "id": 38,
+   "en": "Drag over text to highlight it",
+   "fr": "Glissez sur le texte pour le surligner"
+  },
+  {
+   "id": 39,
+   "en": "Click to add a note",
+   "fr": "Cliquez pour ajouter une note"
+  },
+  {
+   "id": 40,
+   "en": "Draw on the page",
+   "fr": "Dessinez sur la page"
+  },
+  {
+   "id": 41,
+   "en": "Click or drag to add text",
+   "fr": "Cliquez ou glissez pour ajouter du texte"
+  },
+  {
+   "id": 42,
+   "en": "Click to place your signature",
+   "fr": "Cliquez pour placer votre signature"
+  },
+  {
+   "id": 43,
+   "en": "Pages",
+   "fr": "Pages"
+  },
+  {
+   "id": 44,
+   "en": "Outline",
+   "fr": "Sommaire"
+  },
+  {
+   "id": 45,
+   "en": "1 page",
+   "fr": "1 page"
+  },
+  {
+   "id": 46,
+   "en": "{n} pages",
+   "fr": "{n} pages"
+  },
+  {
+   "id": 47,
+   "en": "No bookmarks in this file.",
+   "fr": "Pas de signets dans ce fichier."
+  },
+  {
+   "id": 48,
+   "en": "Opening…",
+   "fr": "Ouverture…"
+  },
+  {
+   "id": 49,
+   "en": "This file is protected",
+   "fr": "Ce fichier est protégé"
+  },
+  {
+   "id": 50,
+   "en": "It needs a password to open.",
+   "fr": "Il faut un mot de passe pour l'ouvrir."
+  },
+  {
+   "id": 51,
+   "en": "Enter the password",
+   "fr": "Saisir le mot de passe"
+  },
+  {
+   "id": 52,
+   "en": "This file could not be opened",
+   "fr": "Ce fichier n'a pas pu être ouvert"
+  },
+  {
+   "id": 53,
+   "en": "Find in the document",
+   "fr": "Rechercher dans le document"
+  },
+  {
+   "id": 54,
+   "en": "Reading…",
+   "fr": "Lecture…"
+  },
+  {
+   "id": 55,
+   "en": "No text",
+   "fr": "Pas de texte"
+  },
+  {
+   "id": 56,
+   "en": "No results",
+   "fr": "Aucun résultat"
+  },
+  {
+   "id": 57,
+   "en": "{i} of {n}",
+   "fr": "{i} sur {n}"
+  },
+  {
+   "id": 58,
+   "en": "Read, sign, annotate and merge PDF files.",
+   "fr": "Lisez, signez, annotez et fusionnez vos PDF."
+  },
+  {
+   "id": 59,
+   "en": "Open a PDF",
+   "fr": "Ouvrir un PDF"
+  },
+  {
+   "id": 60,
+   "en": "Or drop PDF files on this window.",
+   "fr": "Ou déposez des PDF sur cette fenêtre."
+  },
+  {
+   "id": 61,
+   "en": "Recent",
+   "fr": "Récents"
+  },
+  {
+   "id": 62,
+   "en": "Password needed",
+   "fr": "Mot de passe nécessaire"
+  },
+  {
+   "id": 63,
+   "en": "That password is not right. Try again.",
+   "fr": "Ce mot de passe n'est pas le bon. Réessayez."
+  },
+  {
+   "id": 64,
+   "en": "“{name}” is protected. Enter its password to open it.",
+   "fr": "« {name} » est protégé. Saisissez son mot de passe pour l'ouvrir."
+  },
+  {
+   "id": 65,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 66,
+   "en": "Replace the original file?",
+   "fr": "Remplacer le fichier d'origine ?"
+  },
+  {
+   "id": 67,
+   "en": "“{name}” will be overwritten with your changes. You can save a copy instead.",
+   "fr": "« {name} » sera remplacé par la version modifiée. Vous pouvez plutôt enregistrer une copie."
+  },
+  {
+   "id": 68,
+   "en": "Replace",
+   "fr": "Remplacer"
+  },
+  {
+   "id": 69,
+   "en": "Close without saving?",
+   "fr": "Fermer sans enregistrer ?"
+  },
+  {
+   "id": 70,
+   "en": "Changes to “{name}” will be lost.",
+   "fr": "Les modifications de « {name} » seront perdues."
+  },
+  {
+   "id": 71,
+   "en": "Close without saving",
+   "fr": "Fermer sans enregistrer"
+  },
+  {
+   "id": 72,
+   "en": "Quit without saving?",
+   "fr": "Quitter sans enregistrer ?"
+  },
+  {
+   "id": 73,
+   "en": "Some files have changes that are not saved.",
+   "fr": "Certains fichiers ont des modifications non enregistrées."
+  },
+  {
+   "id": 74,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 75,
+   "en": "Split into files",
+   "fr": "Découper en fichiers"
+  },
+  {
+   "id": 76,
+   "en": "Pages for each new file, separated by commas. Example: 1-3, 4-6, 7",
+   "fr": "Les pages de chaque nouveau fichier, séparées par des virgules. Exemple : 1-3, 4-6, 7"
+  },
+  {
+   "id": 77,
+   "en": "Choose a folder…",
+   "fr": "Choisir un dossier…"
+  },
+  {
+   "id": 78,
+   "en": "Note",
+   "fr": "Note"
+  },
+  {
+   "id": 79,
+   "en": "Ctrl+Enter to finish.",
+   "fr": "Ctrl+Entrée pour terminer."
+  },
+  {
+   "id": 80,
+   "en": "Done",
+   "fr": "OK"
+  },
+  {
+   "id": 81,
+   "en": "Text",
+   "fr": "Texte"
+  },
+  {
+   "id": 82,
+   "en": "Draw your signature",
+   "fr": "Dessinez votre signature"
+  },
+  {
+   "id": 83,
+   "en": "It is kept on this computer only, ready to place on any page.",
+   "fr": "Elle reste sur cet ordinateur, prête à être placée sur n'importe quelle page."
+  },
+  {
+   "id": 84,
+   "en": "Save signature",
+   "fr": "Enregistrer la signature"
+  },
+  {
+   "id": 85,
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 86,
+   "en": "Sign here with the mouse or a pen",
+   "fr": "Signez ici avec la souris ou un stylet"
+  },
+  {
+   "id": 87,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 88,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 89,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 90,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 91,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 92,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 93,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 94,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 95,
+   "en": "Dark pages",
+   "fr": "Pages sombres"
+  },
+  {
+   "id": 96,
+   "en": "Shows pages in dark colors (the file is not changed).",
+   "fr": "Affiche les pages en couleurs sombres (le fichier n'est pas modifié)."
+  },
+  {
+   "id": 97,
+   "en": "Reading",
+   "fr": "Lecture"
+  },
+  {
+   "id": 98,
+   "en": "Zoom when a file opens",
+   "fr": "Zoom à l'ouverture"
+  },
+  {
+   "id": 99,
+   "en": "Fit width",
+   "fr": "Largeur"
+  },
+  {
+   "id": 100,
+   "en": "Whole page",
+   "fr": "Page entière"
+  },
+  {
+   "id": 101,
+   "en": "Reopen files where I left them",
+   "fr": "Rouvrir les fichiers là où je les ai laissés"
+  },
+  {
+   "id": 102,
+   "en": "Remembers the last page read in each file.",
+   "fr": "Retient la dernière page lue de chaque fichier."
+  },
+  {
+   "id": 103,
+   "en": "Signature and files",
+   "fr": "Signature et fichiers"
+  },
+  {
+   "id": 104,
+   "en": "Your signature",
+   "fr": "Votre signature"
+  },
+  {
+   "id": 105,
+   "en": "Saved on this computer only.",
+   "fr": "Enregistrée sur cet ordinateur uniquement."
+  },
+  {
+   "id": 106,
+   "en": "None yet.",
+   "fr": "Aucune pour l'instant."
+  },
+  {
+   "id": 107,
+   "en": "Forget",
+   "fr": "Oublier"
+  },
+  {
+   "id": 108,
+   "en": "Draw…",
+   "fr": "Dessiner…"
+  },
+  {
+   "id": 109,
+   "en": "Open PDF files with Plume PDF",
+   "fr": "Ouvrir les PDF avec Plume PDF"
+  },
+  {
+   "id": 110,
+   "en": "Choose it in Windows' default apps.",
+   "fr": "Choisissez-le dans les applications par défaut de Windows."
+  },
+  {
+   "id": 111,
+   "en": "Default apps…",
+   "fr": "Applications par défaut…"
+  },
+  {
+   "id": 112,
+   "en": "Nothing leaves your computer.",
+   "fr": "Rien ne quitte votre ordinateur."
+  }
+ ]
+}

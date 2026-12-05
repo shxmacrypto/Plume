@@ -1,0 +1,521 @@
+{
+ "app": "notepad",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "(empty pad)",
+   "fr": "(pad vide)"
+  },
+  {
+   "id": 1,
+   "en": "1 pad",
+   "fr": "1 pad"
+  },
+  {
+   "id": 2,
+   "en": "1 replacement",
+   "fr": "1 remplacement"
+  },
+  {
+   "id": 3,
+   "en": "1 result",
+   "fr": "1 résultat"
+  },
+  {
+   "id": 4,
+   "en": "All files",
+   "fr": "Tous les fichiers"
+  },
+  {
+   "id": 5,
+   "en": "Anywhere in Windows: Ctrl+Alt+N",
+   "fr": "Partout dans Windows : Ctrl+Alt+N"
+  },
+  {
+   "id": 6,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 7,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 8,
+   "en": "Choose Plume Notepad for .txt in Windows Settings",
+   "fr": "Choisissez Plume Notepad pour .txt dans les Paramètres de Windows"
+  },
+  {
+   "id": 9,
+   "en": "Choose…",
+   "fr": "Choisir…"
+  },
+  {
+   "id": 10,
+   "en": "Couldn't change it",
+   "fr": "Impossible de le changer"
+  },
+  {
+   "id": 11,
+   "en": "Couldn't open the file: {e}",
+   "fr": "Impossible d'ouvrir le fichier : {e}"
+  },
+  {
+   "id": 12,
+   "en": "Couldn't save: {e}",
+   "fr": "Impossible d'enregistrer : {e}"
+  },
+  {
+   "id": 13,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 14,
+   "en": "Default app for text files",
+   "fr": "App par défaut des fichiers texte"
+  },
+  {
+   "id": 15,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 16,
+   "en": "Delete pad",
+   "fr": "Supprimer le pad"
+  },
+  {
+   "id": 17,
+   "en": "Delete this pad?",
+   "fr": "Supprimer ce pad ?"
+  },
+  {
+   "id": 18,
+   "en": "Don't save",
+   "fr": "Ne pas enregistrer"
+  },
+  {
+   "id": 19,
+   "en": "Editor",
+   "fr": "Éditeur"
+  },
+  {
+   "id": 20,
+   "en": "English",
+   "fr": "English"
+  },
+  {
+   "id": 21,
+   "en": "Find",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 22,
+   "en": "Fixed width",
+   "fr": "Chasse fixe"
+  },
+  {
+   "id": 23,
+   "en": "Font",
+   "fr": "Police"
+  },
+  {
+   "id": 24,
+   "en": "For notepad.exe, the Run box and apps that open Notepad. Windows asks for an administrator's permission.",
+   "fr": "Pour notepad.exe, la boîte Exécuter et les apps qui ouvrent le Bloc-notes. Windows demande l'accord d'un administrateur."
+  },
+  {
+   "id": 25,
+   "en": "Français",
+   "fr": "Français"
+  },
+  {
+   "id": 26,
+   "en": "Go",
+   "fr": "Aller"
+  },
+  {
+   "id": 27,
+   "en": "Go to line",
+   "fr": "Atteindre la ligne"
+  },
+  {
+   "id": 28,
+   "en": "Go to line…",
+   "fr": "Atteindre la ligne…"
+  },
+  {
+   "id": 29,
+   "en": "Hide all pads",
+   "fr": "Masquer tous les pads"
+  },
+  {
+   "id": 30,
+   "en": "Insert time and date",
+   "fr": "Insérer l'heure et la date"
+  },
+  {
+   "id": 31,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 32,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 33,
+   "en": "Line number (1 to {n})",
+   "fr": "Numéro de ligne (1 à {n})"
+  },
+  {
+   "id": 34,
+   "en": "Line numbers",
+   "fr": "Numéros de ligne"
+  },
+  {
+   "id": 35,
+   "en": "Ln {l}, Col {c}",
+   "fr": "Ligne {l}, col. {c}"
+  },
+  {
+   "id": 36,
+   "en": "More",
+   "fr": "Plus"
+  },
+  {
+   "id": 37,
+   "en": "New pad",
+   "fr": "Nouveau pad"
+  },
+  {
+   "id": 38,
+   "en": "New sticky pad",
+   "fr": "Nouveau pad"
+  },
+  {
+   "id": 39,
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 40,
+   "en": "No results",
+   "fr": "Aucun résultat"
+  },
+  {
+   "id": 41,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 42,
+   "en": "Open Plume Notepad",
+   "fr": "Ouvrir Plume Notepad"
+  },
+  {
+   "id": 43,
+   "en": "Open Plume Notepad instead of Windows Notepad",
+   "fr": "Ouvrir Plume Notepad à la place du Bloc-notes"
+  },
+  {
+   "id": 44,
+   "en": "Open in Plume Notepad",
+   "fr": "Ouvrir dans Plume Notepad"
+  },
+  {
+   "id": 45,
+   "en": "Open my pads when I sign in",
+   "fr": "Ouvrir mes pads à la connexion"
+  },
+  {
+   "id": 46,
+   "en": "Plume Notepad stays near the clock when its window is closed.",
+   "fr": "Plume Notepad reste près de l'horloge quand sa fenêtre est fermée."
+  },
+  {
+   "id": 47,
+   "en": "Plume Notepad: 1 pad",
+   "fr": "Plume Notepad : 1 pad"
+  },
+  {
+   "id": 48,
+   "en": "Plume Notepad: plain text, tabs, and sticky pads.",
+   "fr": "Plume Notepad : texte brut, onglets et pads repositionnables."
+  },
+  {
+   "id": 49,
+   "en": "Plume Notepad: {n} pads",
+   "fr": "Plume Notepad : {n} pads"
+  },
+  {
+   "id": 50,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 51,
+   "en": "Redo",
+   "fr": "Rétablir"
+  },
+  {
+   "id": 52,
+   "en": "Reopen as {enc}",
+   "fr": "Rouvrir en {enc}"
+  },
+  {
+   "id": 53,
+   "en": "Replace",
+   "fr": "Remplacer"
+  },
+  {
+   "id": 54,
+   "en": "Replace all",
+   "fr": "Tout remplacer"
+  },
+  {
+   "id": 55,
+   "en": "Replace with",
+   "fr": "Remplacer par"
+  },
+  {
+   "id": 56,
+   "en": "Reset zoom",
+   "fr": "Zoom par défaut"
+  },
+  {
+   "id": 57,
+   "en": "Sans serif",
+   "fr": "Sans empattement"
+  },
+  {
+   "id": 58,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 59,
+   "en": "Save all",
+   "fr": "Tout enregistrer"
+  },
+  {
+   "id": 60,
+   "en": "Save anyway",
+   "fr": "Enregistrer quand même"
+  },
+  {
+   "id": 61,
+   "en": "Save as",
+   "fr": "Enregistrer sous"
+  },
+  {
+   "id": 62,
+   "en": "Save as UTF-8",
+   "fr": "Enregistrer en UTF-8"
+  },
+  {
+   "id": 63,
+   "en": "Save as {enc}",
+   "fr": "Enregistrer en {enc}"
+  },
+  {
+   "id": 64,
+   "en": "Save as…",
+   "fr": "Enregistrer sous…"
+  },
+  {
+   "id": 65,
+   "en": "Save changes to {name}?",
+   "fr": "Enregistrer les modifications de {name} ?"
+  },
+  {
+   "id": 66,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 67,
+   "en": "Show all",
+   "fr": "Tout afficher"
+  },
+  {
+   "id": 68,
+   "en": "Show all pads",
+   "fr": "Afficher tous les pads"
+  },
+  {
+   "id": 69,
+   "en": "Some bytes are not valid {enc}: they show as �",
+   "fr": "Certains octets ne sont pas du {enc} valide : ils s'affichent en �"
+  },
+  {
+   "id": 70,
+   "en": "Some characters can't be saved in ANSI",
+   "fr": "Certains caractères n'existent pas en ANSI"
+  },
+  {
+   "id": 71,
+   "en": "Status bar",
+   "fr": "Barre d'état"
+  },
+  {
+   "id": 72,
+   "en": "Sticky pad",
+   "fr": "Pad"
+  },
+  {
+   "id": 73,
+   "en": "Sticky pads",
+   "fr": "Pads"
+  },
+  {
+   "id": 74,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 75,
+   "en": "Text files",
+   "fr": "Fichiers texte"
+  },
+  {
+   "id": 76,
+   "en": "The file is too big (more than 512 MB)",
+   "fr": "Le fichier est trop gros (plus de 512 Mo)"
+  },
+  {
+   "id": 77,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 78,
+   "en": "They would become \"?\". Save in UTF-8 instead?",
+   "fr": "Ils deviendraient « ? ». Enregistrer plutôt en UTF-8 ?"
+  },
+  {
+   "id": 79,
+   "en": "This is a folder",
+   "fr": "C'est un dossier"
+  },
+  {
+   "id": 80,
+   "en": "Type a line number",
+   "fr": "Tapez un numéro de ligne"
+  },
+  {
+   "id": 81,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 82,
+   "en": "Untitled",
+   "fr": "Sans titre"
+  },
+  {
+   "id": 83,
+   "en": "Untitled {n}",
+   "fr": "Sans titre {n}"
+  },
+  {
+   "id": 84,
+   "en": "Waiting for Windows…",
+   "fr": "En attente de Windows…"
+  },
+  {
+   "id": 85,
+   "en": "Windows Notepad",
+   "fr": "Bloc-notes de Windows"
+  },
+  {
+   "id": 86,
+   "en": "Windows Notepad is back",
+   "fr": "Le Bloc-notes de Windows est de retour"
+  },
+  {
+   "id": 87,
+   "en": "Windows did not allow it",
+   "fr": "Windows ne l'a pas permis"
+  },
+  {
+   "id": 88,
+   "en": "Windows lets only you choose it: Plume Notepad is listed for .txt, .log, .ini, .md…",
+   "fr": "Windows vous laisse seul le choisir : Plume Notepad est proposé pour .txt, .log, .ini, .md…"
+  },
+  {
+   "id": 89,
+   "en": "Windows now opens Plume Notepad instead of Notepad",
+   "fr": "Windows ouvre désormais Plume Notepad au lieu du Bloc-notes"
+  },
+  {
+   "id": 90,
+   "en": "Word wrap",
+   "fr": "Retour à la ligne"
+  },
+  {
+   "id": 91,
+   "en": "Write something…",
+   "fr": "Écrivez quelque chose…"
+  },
+  {
+   "id": 92,
+   "en": "Your changes will be lost if you don't save them.",
+   "fr": "Vos modifications seront perdues si vous ne les enregistrez pas."
+  },
+  {
+   "id": 93,
+   "en": "Zoom in",
+   "fr": "Zoom avant"
+  },
+  {
+   "id": 94,
+   "en": "Zoom out",
+   "fr": "Zoom arrière"
+  },
+  {
+   "id": 95,
+   "en": "\"{q}\" not found",
+   "fr": "« {q} » introuvable"
+  },
+  {
+   "id": 96,
+   "en": "{i} of {n}",
+   "fr": "{i} sur {n}"
+  },
+  {
+   "id": 97,
+   "en": "{name} will be created when you save",
+   "fr": "{name} sera créé à l'enregistrement"
+  },
+  {
+   "id": 98,
+   "en": "{n} characters",
+   "fr": "{n} caractères"
+  },
+  {
+   "id": 99,
+   "en": "{n} characters ({s} selected)",
+   "fr": "{n} caractères ({s} sélectionnés)"
+  },
+  {
+   "id": 100,
+   "en": "{n} pads",
+   "fr": "{n} pads"
+  },
+  {
+   "id": 101,
+   "en": "{n} replacements",
+   "fr": "{n} remplacements"
+  },
+  {
+   "id": 102,
+   "en": "{n} results",
+   "fr": "{n} résultats"
+  }
+ ]
+}

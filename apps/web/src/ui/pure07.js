@@ -364,4 +364,21 @@ function siteGroups(all) {
   const name = (o) => siteName(o).replace(/^www\./, '');
   return [...m.values()].sort((a, b) => name(a.o).localeCompare(name(b.o)) || a.o.localeCompare(b.o));
 }
-if (typeof module !== 'undefined') module.exports = { fuzzyScore, calcExpr, parseConv, convert, fmtCalc, qrEncode, qrSvg, rsDivisor, rsRemainder, qrFormatBits, qrVersionBits, qrRawModules, qrDataCodewords, QR_ECC, QR_BLK, SITE_KINDS, siteAsks, siteOrigin, siteName, siteLocal, siteSafe, siteKind, siteRows, siteAnchor, siteTab, siteBytes, siteShared, siteGroups };
+/* Plume's languages, each by its own name, in the order of crates/plume-ui/src/lang.rs (ALL) */
+function plumeLangs() {
+  return [['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'],
+    ['nl', 'Nederlands'], ['pl', 'Polski'], ['tr', 'Türkçe'], ['ja', '日本語'], ['zh', '简体中文']];
+}
+/* « pt-BR » → « pt » ; '' when it is not one of Plume's (Plume's Chinese is the Simplified: not Taiwan, Hong Kong, Macao) */
+function langCode(x) {
+  const [c, r = ''] = String(x || '').trim().toLowerCase().split(/[-_]/);
+  if (c === 'zh' && /^(tw|hk|mo|hant)$/.test(r)) return '';
+  return plumeLangs().some((l) => l[0] === c) ? c : '';
+}
+/* The interface's language: the Language setting, unless « auto »; then the one Plume computed in Rust (the language
+   chosen for Plume in Plume Suite, otherwise Windows'), then the page's own; otherwise English. A language without
+   its texts yet still counts: t() shows those texts in English. */
+function uiLang(setting, rust, nav) {
+  return (setting !== 'auto' && langCode(setting)) || langCode(rust) || langCode(nav) || 'en';
+}
+if (typeof module !== 'undefined') module.exports = { fuzzyScore, calcExpr, parseConv, convert, fmtCalc, qrEncode, qrSvg, rsDivisor, rsRemainder, qrFormatBits, qrVersionBits, qrRawModules, qrDataCodewords, QR_ECC, QR_BLK, SITE_KINDS, siteAsks, siteOrigin, siteName, siteLocal, siteSafe, siteKind, siteRows, siteAnchor, siteTab, siteBytes, siteShared, siteGroups, plumeLangs, langCode, uiLang };

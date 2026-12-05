@@ -3,6 +3,13 @@
 
 use crate::rank::{fold, score};
 
+impl Page {
+    /// Its name in the interface's language.
+    pub fn title(&self, french: bool) -> &'static str {
+        crate::i18n_more::tr(self.en).unwrap_or(if french { self.fr } else { self.en })
+    }
+}
+
 pub struct Page {
     pub uri: &'static str,
     pub en: &'static str,
@@ -114,6 +121,10 @@ pub fn search(q: &str, french: bool) -> Vec<(&'static Page, i32)> {
         let mut best = score(q, &fold(main)).filter(|s| *s >= 500);
         if let Some(s) = score(q, &fold(other)).filter(|s| *s >= 500) {
             best = Some(best.unwrap_or(0).max(s - 40));
+        }
+        // its name in the interface's language, when that is neither English nor French: found like the main one
+        if let Some(s) = crate::i18n_more::tr(page.en).and_then(|own| score(q, &fold(own))).filter(|s| *s >= 500) {
+            best = Some(best.unwrap_or(0).max(s));
         }
         for w in page.words.split(',') {
             if let Some(s) = score(q, &fold(w.trim())) {

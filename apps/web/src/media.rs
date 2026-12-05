@@ -66,7 +66,7 @@ pub fn install(with_ffmpeg: bool, p: &EventLoopProxy<Ev>) -> Result<(), String> 
         // seuls ffmpeg.exe et ffprobe.exe nous intéressent
         crate::ext::unzip_only(&data, &dir, &["ffmpeg.exe", "ffprobe.exe"])?;
         if !have_ffmpeg() {
-            return Err("ffmpeg.exe introuvable dans l'archive".into());
+            return Err(crate::i18n::tr("ffmpeg.exe is not in the download").into());
         }
     }
     Ok(())

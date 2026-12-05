@@ -1,0 +1,686 @@
+{
+ "app": "backup",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Stopped. The next backup carries on from there.",
+   "fr": "Arrêtée. La prochaine sauvegarde reprendra là où elle s'est arrêtée."
+  },
+  {
+   "id": 1,
+   "en": "Add at least one folder to back up.",
+   "fr": "Ajoutez au moins un dossier à sauvegarder."
+  },
+  {
+   "id": 2,
+   "en": "Choose where to save the backup.",
+   "fr": "Choisissez où enregistrer la sauvegarde."
+  },
+  {
+   "id": 3,
+   "en": "The destination is not available: plug in the drive or check the network share.",
+   "fr": "La destination n'est pas disponible : branchez le disque ou vérifiez le partage réseau."
+  },
+  {
+   "id": 4,
+   "en": "A folder to back up is missing: {}. Nothing was changed.",
+   "fr": "Un dossier à sauvegarder est introuvable : {}. Rien n'a été modifié."
+  },
+  {
+   "id": 5,
+   "en": "The backup can't be inside a folder it backs up.",
+   "fr": "La sauvegarde ne peut pas se trouver dans un dossier qu'elle sauvegarde."
+  },
+  {
+   "id": 6,
+   "en": "The destination is full.",
+   "fr": "La destination est pleine."
+  },
+  {
+   "id": 7,
+   "en": "Error: {}",
+   "fr": "Erreur : {}"
+  },
+  {
+   "id": 8,
+   "en": "{}: {}",
+   "fr": "{} : {}"
+  },
+  {
+   "id": 9,
+   "en": "Plume Backup: backing up {}… {} %",
+   "fr": "Plume Backup : sauvegarde de {}… {} %"
+  },
+  {
+   "id": 10,
+   "en": "Plume Backup: last backup {}",
+   "fr": "Plume Backup : dernière sauvegarde {}"
+  },
+  {
+   "id": 11,
+   "en": "Backup done",
+   "fr": "Sauvegarde terminée"
+  },
+  {
+   "id": 12,
+   "en": "{}: {} copied, {} in all.",
+   "fr": "{} : {} copiés, {} en tout."
+  },
+  {
+   "id": 13,
+   "en": "1 file",
+   "fr": "1 fichier"
+  },
+  {
+   "id": 14,
+   "en": "Restored: {}",
+   "fr": "Restauré : {}"
+  },
+  {
+   "id": 15,
+   "en": "The different file that was there is kept, with “before restore” in its name.",
+   "fr": "Le fichier différent qui s'y trouvait est gardé, avec « before restore » dans son nom."
+  },
+  {
+   "id": 16,
+   "en": "Backup done, with problems",
+   "fr": "Sauvegarde terminée, avec des problèmes"
+  },
+  {
+   "id": 17,
+   "en": "{}: {} files could not be backed up.",
+   "fr": "{} : {} fichiers n'ont pas pu être sauvegardés."
+  },
+  {
+   "id": 18,
+   "en": "Backup failed",
+   "fr": "La sauvegarde a échoué"
+  },
+  {
+   "id": 19,
+   "en": "Backup {}",
+   "fr": "Sauvegarde {}"
+  },
+  {
+   "id": 20,
+   "en": "Backup",
+   "fr": "Sauvegarde"
+  },
+  {
+   "id": 21,
+   "en": "Plan “{}” saved",
+   "fr": "Plan « {} » enregistré"
+  },
+  {
+   "id": 22,
+   "en": "Plan “{}” deleted. Its backups are still on the destination.",
+   "fr": "Plan « {} » supprimé. Ses sauvegardes restent sur la destination."
+  },
+  {
+   "id": 23,
+   "en": "Choose a file or a folder first.",
+   "fr": "Choisissez d'abord un fichier ou un dossier."
+  },
+  {
+   "id": 24,
+   "en": "Already there and identical: nothing to restore.",
+   "fr": "Déjà en place et identique : rien à restaurer."
+  },
+  {
+   "id": 25,
+   "en": "Restored {} to {}",
+   "fr": "{} restaurés dans {}"
+  },
+  {
+   "id": 26,
+   "en": "{} different files that were there are kept, with “before restore” in their name.",
+   "fr": "{} fichiers différents qui s'y trouvaient sont gardés, avec « before restore » dans leur nom."
+  },
+  {
+   "id": 27,
+   "en": "{} could not be restored.",
+   "fr": "{} n'ont pas pu être restaurés."
+  },
+  {
+   "id": 28,
+   "en": "Folder to back up",
+   "fr": "Dossier à sauvegarder"
+  },
+  {
+   "id": 29,
+   "en": "Where to save the backup",
+   "fr": "Où enregistrer la sauvegarde"
+  },
+  {
+   "id": 30,
+   "en": "Restore to this folder",
+   "fr": "Restaurer dans ce dossier"
+  },
+  {
+   "id": 31,
+   "en": "Only when you ask",
+   "fr": "Seulement quand vous le demandez"
+  },
+  {
+   "id": 32,
+   "en": "Every hour",
+   "fr": "Toutes les heures"
+  },
+  {
+   "id": 33,
+   "en": "Every day from {}",
+   "fr": "Chaque jour à partir de {}"
+  },
+  {
+   "id": 34,
+   "en": "When the drive is plugged in",
+   "fr": "Quand le disque est branché"
+  },
+  {
+   "id": 35,
+   "en": "Mirror",
+   "fr": "Miroir"
+  },
+  {
+   "id": 36,
+   "en": "Versions: all kept",
+   "fr": "Versions : toutes gardées"
+  },
+  {
+   "id": 37,
+   "en": "Versions: {} kept",
+   "fr": "Versions : {} gardées"
+  },
+  {
+   "id": 38,
+   "en": ", {} days at most",
+   "fr": ", {} jours au plus"
+  },
+  {
+   "id": 39,
+   "en": "{} days",
+   "fr": "{} jours"
+  },
+  {
+   "id": 40,
+   "en": "Backups",
+   "fr": "Sauvegardes"
+  },
+  {
+   "id": 41,
+   "en": "Restore",
+   "fr": "Restaurer"
+  },
+  {
+   "id": 42,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 43,
+   "en": "Backing up {}",
+   "fr": "Sauvegarde de {}"
+  },
+  {
+   "id": 44,
+   "en": "Your folders, copied automatically to a drive, another folder or a PC on your network.",
+   "fr": "Vos dossiers, copiés automatiquement sur un disque, dans un autre dossier ou sur un PC de votre réseau."
+  },
+  {
+   "id": 45,
+   "en": "New plan",
+   "fr": "Nouveau plan"
+  },
+  {
+   "id": 46,
+   "en": "No backup plan yet",
+   "fr": "Aucun plan de sauvegarde"
+  },
+  {
+   "id": 47,
+   "en": "Choose the folders to protect and where to copy them.",
+   "fr": "Choisissez les dossiers à protéger et où les copier."
+  },
+  {
+   "id": 48,
+   "en": "Create a plan",
+   "fr": "Créer un plan"
+  },
+  {
+   "id": 49,
+   "en": "Edit",
+   "fr": "Modifier"
+  },
+  {
+   "id": 50,
+   "en": "Stop",
+   "fr": "Arrêter"
+  },
+  {
+   "id": 51,
+   "en": "Back up now",
+   "fr": "Sauvegarder"
+  },
+  {
+   "id": 52,
+   "en": "Looking at the files…",
+   "fr": "Examen des fichiers…"
+  },
+  {
+   "id": 53,
+   "en": "Tidying up old versions…",
+   "fr": "Rangement des anciennes versions…"
+  },
+  {
+   "id": 54,
+   "en": "{} of {} files · {} of {} · {} %",
+   "fr": "{} fichiers sur {} · {} sur {} · {} %"
+  },
+  {
+   "id": 55,
+   "en": "Waiting for its turn",
+   "fr": "En attente de son tour"
+  },
+  {
+   "id": 56,
+   "en": "Paused: the schedule is off",
+   "fr": "En pause : la planification est arrêtée"
+  },
+  {
+   "id": 57,
+   "en": "Never backed up",
+   "fr": "Jamais sauvegardé"
+  },
+  {
+   "id": 58,
+   "en": "Last backup {}: {} copied, {} unchanged",
+   "fr": "Dernière sauvegarde {} : {} copiés, {} inchangés"
+  },
+  {
+   "id": 59,
+   "en": ", {} removed from the sources (kept)",
+   "fr": ", {} retirés des sources (gardés)"
+  },
+  {
+   "id": 60,
+   "en": ", {} skipped",
+   "fr": ", {} ignorés"
+  },
+  {
+   "id": 61,
+   "en": "Waiting for the destination",
+   "fr": "En attente de la destination"
+  },
+  {
+   "id": 62,
+   "en": "Edit the plan",
+   "fr": "Modifier le plan"
+  },
+  {
+   "id": 63,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 64,
+   "en": "Name of the plan",
+   "fr": "Nom du plan"
+  },
+  {
+   "id": 65,
+   "en": "Folders to back up",
+   "fr": "Dossiers à sauvegarder"
+  },
+  {
+   "id": 66,
+   "en": "No folder yet.",
+   "fr": "Aucun dossier pour l'instant."
+  },
+  {
+   "id": 67,
+   "en": "Add a folder…",
+   "fr": "Ajouter un dossier…"
+  },
+  {
+   "id": 68,
+   "en": "Save to",
+   "fr": "Enregistrer sur"
+  },
+  {
+   "id": 69,
+   "en": "A USB drive, another disk or folder, or a network share such as \\\\PC\\Backups. A USB drive is found again even if Windows gives it another letter.",
+   "fr": "Une clé ou un disque USB, un autre disque ou dossier, ou un partage réseau comme \\\\PC\\Sauvegardes. Un disque USB est retrouvé même si Windows lui donne une autre lettre."
+  },
+  {
+   "id": 70,
+   "en": "Removable drive",
+   "fr": "Disque amovible"
+  },
+  {
+   "id": 71,
+   "en": "Network share",
+   "fr": "Partage réseau"
+  },
+  {
+   "id": 72,
+   "en": "Disk of this PC",
+   "fr": "Disque de ce PC"
+  },
+  {
+   "id": 73,
+   "en": "Choose…",
+   "fr": "Choisir…"
+  },
+  {
+   "id": 74,
+   "en": "When",
+   "fr": "Quand"
+  },
+  {
+   "id": 75,
+   "en": "Every day",
+   "fr": "Chaque jour"
+  },
+  {
+   "id": 76,
+   "en": "Only when I ask",
+   "fr": "Quand je le demande"
+  },
+  {
+   "id": 77,
+   "en": "From",
+   "fr": "À partir de"
+  },
+  {
+   "id": 78,
+   "en": "How",
+   "fr": "Comment"
+  },
+  {
+   "id": 79,
+   "en": "Each backup is a complete dated copy you can go back to. Files that did not change are shared between copies, so they take no extra space.",
+   "fr": "Chaque sauvegarde est une copie complète et datée où revenir. Les fichiers qui n'ont pas changé sont partagés entre les copies : ils ne prennent pas plus de place."
+  },
+  {
+   "id": 80,
+   "en": "One copy, kept identical to your folders. Files you delete are moved to a dated “deleted” folder at the destination, never simply erased.",
+   "fr": "Une seule copie, gardée identique à vos dossiers. Les fichiers que vous supprimez vont dans un dossier daté « deleted » sur la destination, jamais simplement effacés."
+  },
+  {
+   "id": 81,
+   "en": "Versions",
+   "fr": "Versions"
+  },
+  {
+   "id": 82,
+   "en": "All",
+   "fr": "Toutes"
+  },
+  {
+   "id": 83,
+   "en": "Versions kept",
+   "fr": "Versions gardées"
+  },
+  {
+   "id": 84,
+   "en": "Oldest version kept",
+   "fr": "Version la plus ancienne gardée"
+  },
+  {
+   "id": 85,
+   "en": "Removed files kept",
+   "fr": "Fichiers retirés gardés"
+  },
+  {
+   "id": 86,
+   "en": "Leave out",
+   "fr": "Laisser de côté"
+  },
+  {
+   "id": 87,
+   "en": "Patterns, for example *.iso, node_modules, Videos/Raw",
+   "fr": "Motifs, par exemple *.iso, node_modules, Vidéos/Brut"
+  },
+  {
+   "id": 88,
+   "en": "Skip temporary files",
+   "fr": "Ignorer les fichiers temporaires"
+  },
+  {
+   "id": 89,
+   "en": "*.tmp, ~$ files of Office, Thumbs.db, unfinished downloads…",
+   "fr": "*.tmp, fichiers ~$ d'Office, Thumbs.db, téléchargements inachevés…"
+  },
+  {
+   "id": 90,
+   "en": "Check each copy",
+   "fr": "Vérifier chaque copie"
+  },
+  {
+   "id": 91,
+   "en": "Reads every copied file back and compares it with the original. Slower.",
+   "fr": "Relit chaque fichier copié et le compare à l'original. Plus lent."
+  },
+  {
+   "id": 92,
+   "en": "Paused",
+   "fr": "En pause"
+  },
+  {
+   "id": 93,
+   "en": "While paused, the schedule does not start this backup.",
+   "fr": "En pause, la planification ne lance pas cette sauvegarde."
+  },
+  {
+   "id": 94,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 95,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 96,
+   "en": "Delete the plan",
+   "fr": "Supprimer le plan"
+  },
+  {
+   "id": 97,
+   "en": "Pick a backup by its date, then a file or a folder to put back.",
+   "fr": "Choisissez une sauvegarde par sa date, puis un fichier ou un dossier à remettre."
+  },
+  {
+   "id": 98,
+   "en": "Create a plan first: its backups will show here.",
+   "fr": "Créez d'abord un plan : ses sauvegardes apparaîtront ici."
+  },
+  {
+   "id": 99,
+   "en": "Looking for the backups…",
+   "fr": "Recherche des sauvegardes…"
+  },
+  {
+   "id": 100,
+   "en": "No backup yet.",
+   "fr": "Aucune sauvegarde pour l'instant."
+  },
+  {
+   "id": 101,
+   "en": "Version",
+   "fr": "Version"
+  },
+  {
+   "id": 102,
+   "en": "Mirror (latest)",
+   "fr": "Miroir (la plus récente)"
+  },
+  {
+   "id": 103,
+   "en": "Removed from the sources",
+   "fr": "Retirés des sources"
+  },
+  {
+   "id": 104,
+   "en": "{} files",
+   "fr": "{} fichiers"
+  },
+  {
+   "id": 105,
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 106,
+   "en": "Modified",
+   "fr": "Modifié"
+  },
+  {
+   "id": 107,
+   "en": "This folder is empty.",
+   "fr": "Ce dossier est vide."
+  },
+  {
+   "id": 108,
+   "en": "Restore to its place",
+   "fr": "Restaurer à sa place"
+  },
+  {
+   "id": 109,
+   "en": "Restore to…",
+   "fr": "Restaurer vers…"
+  },
+  {
+   "id": 110,
+   "en": "Restoring…",
+   "fr": "Restauration…"
+  },
+  {
+   "id": 111,
+   "en": "Choose a file or a folder.",
+   "fr": "Choisissez un fichier ou un dossier."
+  },
+  {
+   "id": 112,
+   "en": "In the background",
+   "fr": "En arrière-plan"
+  },
+  {
+   "id": 113,
+   "en": "Start with Windows",
+   "fr": "Démarrer avec Windows"
+  },
+  {
+   "id": 114,
+   "en": "In the background, so scheduled backups run without opening the window.",
+   "fr": "En arrière-plan, pour que les sauvegardes planifiées tournent sans ouvrir la fenêtre."
+  },
+  {
+   "id": 115,
+   "en": "Keep running near the clock",
+   "fr": "Rester actif près de l'horloge"
+  },
+  {
+   "id": 116,
+   "en": "When the window is closed, backups keep their schedule.",
+   "fr": "Quand la fenêtre est fermée, les sauvegardes gardent leur planification."
+  },
+  {
+   "id": 117,
+   "en": "Notifications",
+   "fr": "Notifications"
+  },
+  {
+   "id": 118,
+   "en": "When a backup is done",
+   "fr": "Quand une sauvegarde est terminée"
+  },
+  {
+   "id": 119,
+   "en": "When a backup fails or skips files",
+   "fr": "Quand une sauvegarde échoue ou ignore des fichiers"
+  },
+  {
+   "id": 120,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 121,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 122,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 123,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 124,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 125,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 126,
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 127,
+   "en": "Your backups go only where you choose: a drive, a folder, or a share on your network. Plume Backup never sends anything online, and it never changes or deletes anything in the folders it backs up.",
+   "fr": "Vos sauvegardes vont seulement où vous le choisissez : un disque, un dossier ou un partage de votre réseau. Plume Backup n'envoie jamais rien en ligne, et ne modifie ni ne supprime jamais rien dans les dossiers qu'il sauvegarde."
+  },
+  {
+   "id": 128,
+   "en": "The plan goes away. Its backups stay on the destination, where you can still open them.",
+   "fr": "Le plan disparaît. Ses sauvegardes restent sur la destination, où vous pouvez toujours les ouvrir."
+  },
+  {
+   "id": 129,
+   "en": "Delete the plan “{}”?",
+   "fr": "Supprimer le plan « {} » ?"
+  },
+  {
+   "id": 130,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 131,
+   "en": "No limit",
+   "fr": "Sans limite"
+  },
+  {
+   "id": 132,
+   "en": "Forever",
+   "fr": "Toujours"
+  },
+  {
+   "id": 133,
+   "en": "Open Plume Backup",
+   "fr": "Ouvrir Plume Backup"
+  },
+  {
+   "id": 134,
+   "en": "Back up all now",
+   "fr": "Tout sauvegarder maintenant"
+  },
+  {
+   "id": 135,
+   "en": "Quit",
+   "fr": "Quitter"
+  }
+ ]
+}

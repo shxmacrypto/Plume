@@ -53,6 +53,12 @@ pub struct Stage {
     until: f64,
     /// The glass of each word, by its text and its size.
     shapes: HashMap<(String, u32), Shape>,
+    /// Where each letter of a word's glass is, across (DIP, in the glass's own picture): to shake them one by one.
+    cuts: HashMap<(String, u32), Vec<(f32, f32)>>,
+    /// How hard the letters shake now (0 to 1), from the bass of the song.
+    pub shake: f32,
+    /// For the tests: a shake held, whatever the sound.
+    pub shake_held: Option<f32>,
     /// The size, margin and edge of the line's letters (to make what is missing of its glass).
     letters: (f32, f32, f32),
     /// The line after it, planned ahead: its glass is made a word at each image, before it is needed.
@@ -82,6 +88,9 @@ impl Stage {
             until: 0.0,
             letters: (0.0, 0.0, 0.0),
             shapes: HashMap::new(),
+            cuts: HashMap::new(),
+            shake: 0.0,
+            shake_held: None,
             ahead: None,
             stirred: long_ago,
             seen: Vec::new(),
@@ -114,6 +123,71 @@ fn stage_at(p: &Placed, size: (f32, f32), row_h: f32) -> Rect {
     let (sw, sh) = size;
     let y = p.row_top + (row_h - (sh - 2.0 * p.pad)) / 2.0;
     rect((p.left - p.pad).round(), (y - p.pad).round(), sw, sh)
+}
+
+/// Where the letters of a word are in its picture (`alpha`: how much ink at each of its `w` × `h` pixels): for each
+/// letter, the columns it owns, from the middle of the gap before it to the middle of the gap after it, the whole
+/// picture shared out. Letters that touch count as one.
+pub fn letters(w: usize, h: usize, alpha: &[u8]) -> Vec<(usize, usize)> {
+    let inked: Vec<bool> = (0..w).map(|x| (0..h).any(|y| alpha.get(y * w + x).is_some_and(|a| *a > 24))).collect();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut x = 0;
+    while x < w {
+        if inked[x] {
+            let start = x;
+            while x < w && inked[x] {
+                x += 1;
+            }
+            runs.push((start, x));
+        } else {
+            x += 1;
+        }
+    }
+    let mut out = Vec::with_capacity(runs.len().max(1));
+    let mut left = 0;
+    for (i, run) in runs.iter().enumerate() {
+        let right = match runs.get(i + 1) {
+            Some(next) => (run.1 + next.0) / 2,
+            None => w,
+        };
+        out.push((left, right));
+        left = right;
+    }
+    if out.is_empty() {
+        out.push((0, w));
+    }
+    out
+}
+
+/// A number from 0 to 1 that looks drawn at random, the same for the same `n`.
+fn dice(n: u32) -> f32 {
+    let mut x = n.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    x = x.wrapping_mul(0x297A_2D39);
+    x ^= x >> 15;
+    (x >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// The setting "Letters shake on the bass" (0 off, 1 soft, 2 normal, 3 strong): from which bass the shake starts,
+/// at which it is full, and how far the letters go (normal: 1). None: off.
+pub fn shake_level(level: u8) -> Option<(f32, f32, f32)> {
+    match level {
+        0 => None,
+        1 => Some((0.76, 0.98, 0.55)),
+        3 => Some((0.56, 0.84, 1.6)),
+        _ => Some((0.66, 0.92, 1.0)),
+    }
+}
+
+/// How hard the letters shake (0 to 1) for this much bass (0 to 1) and this beat (1 on a beat, then fading), at this
+/// level of the setting: nothing below a heavy bass, then harder with it, in bursts on the beats.
+pub fn shake_of(bass: f32, beat: f32, level: u8) -> f32 {
+    let Some((from, full, _)) = shake_level(level) else { return 0.0 };
+    let heavy = ((bass - from) / (full - from)).clamp(0.0, 1.0);
+    let heavy = heavy * heavy * (3.0 - 2.0 * heavy);
+    heavy * (0.3 + 0.7 * beat.clamp(0.0, 1.0))
 }
 
 /// The words of a line cut into rows no wider than `max`: for each word, its row and where it starts in it; then the
@@ -175,6 +249,8 @@ impl App {
         }
         let Some((w, h, alpha)) = draw::text_alpha(c, text, size, 800, pad) else { return false };
         let Some(shape) = c.glass_shape_new(w, h, &alpha, bevel) else { return false };
+        let scale = c.scale();
+        self.stage.cuts.insert(key.clone(), letters(w as usize, h as usize, &alpha).into_iter().map(|(a, b)| (a as f32 / scale, b as f32 / scale)).collect());
         self.stage.shapes.insert(key, shape);
         #[cfg(feature = "test-hook")]
         {
@@ -365,6 +441,22 @@ impl App {
             return;
         }
         let one = self.set.stage_one;
+        // a heavy bass shakes the letters, each on its own, as much as the setting says (never with fewer animations
+        // asked for)
+        let level = if still { 0 } else { self.set.stage_shake };
+        let reach = shake_level(level).map_or(0.0, |l| l.2);
+        let heard = self.viz.frame();
+        let want = if !self.st.playing { 0.0 } else { shake_of(heard.bass, heard.beat, level) };
+        let want = if reach > 0.0 { self.stage.shake_held.unwrap_or(want) } else { 0.0 };
+        // (it comes at once and goes in a moment: a shake that stops dead looks like a fault)
+        self.stage.shake = if want > self.stage.shake { want } else { self.stage.shake * 0.82 + want * 0.18 };
+        let shake = if self.stage.shake < 0.02 { 0.0 } else { self.stage.shake };
+        // (a new throw of the dice 28 times a second: faster is a blur, slower a wobble)
+        let tick = (self.t0.elapsed().as_secs_f32() * 28.0) as u32;
+        if self.stage.cuts.len() > self.stage.shapes.len() + 8 {
+            let shapes = &self.stage.shapes;
+            self.stage.cuts.retain(|k, _| shapes.contains_key(k));
+        }
         // the picture behind, frosted once for all the letters (it moves at every image)
         c.glass_source(&Frost { blur: 2.0, vibrance: 1.1, lift: 0.0 });
         let n = self.stage.words.len();
@@ -407,7 +499,24 @@ impl App {
                 ..Default::default()
             };
             let Some(shape) = self.stage.shapes.get(&p.key) else { continue };
-            lost |= !c.glass_shape(shape, q, &look);
+            match self.stage.cuts.get(&p.key).filter(|_| shake > 0.0) {
+                Some(cuts) => {
+                    // each letter thrown a little off its place, further when the bass is heavier
+                    let far = (at.h * 0.03).clamp(2.0, 7.0) * shake * reach;
+                    let (_, sh) = shape.size();
+                    // (one shadow for the word, in its place: cut with the letters, it would show their seams)
+                    lost |= !c.glass_shape(shape, q, &ShapeLook { body: false, ..look });
+                    let look = ShapeLook { shadow: 0.0, ..look };
+                    for (j, (x0, x1)) in cuts.iter().enumerate() {
+                        let n = (k as u32) << 20 ^ (j as u32) << 10 ^ tick.wrapping_mul(2);
+                        let (dx, dy) = ((dice(n) - 0.5) * 2.0 * far, (dice(n + 1) - 0.5) * 2.0 * far);
+                        let moved = rect(q.x + dx, q.y + dy, q.w, q.h);
+                        let part = ShapeLook { part: Some(rect(*x0, 0.0, x1 - x0, sh)), ..look };
+                        lost |= !c.glass_shape(shape, moved, &part);
+                    }
+                }
+                None => lost |= !c.glass_shape(shape, q, &look),
+            }
             self.stage.seen.push((p.key.0.clone(), op));
         }
         if lost {
@@ -422,6 +531,68 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_of_a_word() {
+        // three letters: columns 2..5, 8..10 and 14..18 of 20, the gaps shared out
+        let (w, h) = (20usize, 4usize);
+        let mut a = vec![0u8; w * h];
+        for x in (2..5).chain(8..10).chain(14..18) {
+            a[w + x] = 255;
+        }
+        assert_eq!(letters(w, h, &a), [(0, 6), (6, 12), (12, 20)]);
+        // faint ink (the soft edge of a neighbour) is not a letter; nothing at all is one piece
+        a[2 * w + 11] = 10;
+        assert_eq!(letters(w, h, &a).len(), 3);
+        assert_eq!(letters(w, h, &vec![0u8; w * h]), [(0, 20)]);
+    }
+
+    #[test]
+    fn the_bass_shakes() {
+        // (normal: the level of before)
+        let shake = |b, beat| shake_of(b, beat, 2);
+        // nothing for a quiet or an ordinary bass, whatever the beat
+        assert_eq!(shake(0.3, 1.0), 0.0);
+        assert_eq!(shake(0.66, 1.0), 0.0);
+        // heavier: more; on the beat: more than between two beats
+        assert!(shake(0.8, 1.0) > 0.3 && shake(0.95, 1.0) > shake(0.8, 1.0));
+        assert!(shake(0.95, 1.0) > 0.95 && shake(0.95, 0.0) < 0.35 && shake(0.95, 0.0) > 0.2);
+        // the dice: between 0 and 1, the same for the same number, not the same for its neighbours
+        let d: Vec<f32> = (0..200).map(dice).collect();
+        assert!(d.iter().all(|v| (0.0..1.0).contains(v)) && dice(7) == dice(7));
+        let mean = d.iter().sum::<f32>() / 200.0;
+        assert!((0.4..0.6).contains(&mean) && d.windows(2).filter(|p| (p[0] - p[1]).abs() > 0.05).count() > 150);
+    }
+
+    #[test]
+    fn the_shake_follows_its_setting() {
+        // off: never, whatever the bass
+        for b in [0.0, 0.5, 0.8, 0.95, 1.0] {
+            assert_eq!(shake_of(b, 1.0, 0), 0.0);
+        }
+        assert!(shake_level(0).is_none());
+        // a level from before this setting (or out of range): normal
+        assert_eq!(shake_level(7), shake_level(2));
+        // from soft to strong: it starts with less bass, it is never weaker, and the letters go further
+        let (soft, normal, strong) = (shake_level(1).unwrap(), shake_level(2).unwrap(), shake_level(3).unwrap());
+        assert!(soft.0 > normal.0 && normal.0 > strong.0);
+        assert!(soft.2 < normal.2 && normal.2 < strong.2);
+        for i in 0..=100 {
+            let b = i as f32 / 100.0;
+            for beat in [0.0, 0.5, 1.0] {
+                let (s, n, t) = (shake_of(b, beat, 1), shake_of(b, beat, 2), shake_of(b, beat, 3));
+                assert!((0.0..=1.0).contains(&s) && s <= n && n <= t, "{b} {beat}: {s} {n} {t}");
+            }
+        }
+        // a bass a little heavy: only strong; a very heavy one: every level, soft the least
+        assert!(shake_of(0.62, 1.0, 3) > 0.0 && shake_of(0.62, 1.0, 2) == 0.0 && shake_of(0.62, 1.0, 1) == 0.0);
+        assert!(shake_of(0.7, 1.0, 2) > 0.0 && shake_of(0.7, 1.0, 1) == 0.0);
+        assert!(shake_of(0.9, 1.0, 1) > 0.0 && shake_of(0.9, 1.0, 1) < shake_of(0.9, 1.0, 2));
+        // full on a full bass and a beat, at every level that shakes
+        for l in 1..=3 {
+            assert!((shake_of(1.0, 1.0, l) - 1.0).abs() < 1e-6, "{l}");
+        }
+    }
 
     #[test]
     fn a_word_lands() {

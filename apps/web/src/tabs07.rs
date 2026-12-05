@@ -482,7 +482,7 @@ impl App {
             for w in &self.others {
                 tabs.extend(self.session_tabs(&w.tabs));
             }
-            let name = if self.lang() == "fr" { "Dernière session" } else { "Last session" };
+            let name = crate::i18n::tr("Last session");
             self.save_session(name, tabs, true);
         }
         self.clear_on_exit(); // #20

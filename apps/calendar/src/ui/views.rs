@@ -161,7 +161,7 @@ impl App {
                     c.fill(cell.inset(1.0), t.hover.fade(0.5));
                 }
                 let num = rect(cell.x + 6.0, cell.y + 5.0, 24.0, 24.0);
-                let label = if d.d == 1 { format!("{} {}", d.d, i18n::month_short(d.m)) } else { d.d.to_string() };
+                let label = if d.d == 1 { i18n::first_of_month(d) } else { d.d.to_string() };
                 if d == today {
                     let w = (c.text_width(&label, Font::SmallBold) + 14.0).max(24.0);
                     c.fill_round(rect(num.x, num.y, w, 24.0), 12.0, t.accent);
@@ -326,10 +326,17 @@ impl App {
         let lanes_n = ln.iter().map(|l| l + 1).max().unwrap_or(0);
         let shown_lanes = lanes_n.min(3);
         let more = lanes_n > 3;
-        let ad_h = (shown_lanes.max(1) as f32 * 22.0 + 8.0 + if more { 18.0 } else { 0.0 }).max(30.0);
+        // "All-day" on one line when it fits the gutter, otherwise on two (several languages say it in two words)
+        let label = tr("All-day");
+        let two_lines = c.text_width(label, Font::Small) > GUTTER - 4.0;
+        let ad_h = (shown_lanes.max(1) as f32 * 22.0 + 8.0 + if more { 18.0 } else { 0.0 }).max(if two_lines { 36.0 } else { 30.0 });
         let allday = rect(inner.x, head.bottom(), inner.w, ad_h);
         c.hline(inner.x, allday.y, inner.w, t.sep);
-        c.text(tr("All-day"), rect(allday.x + 4.0, allday.y + 4.0, GUTTER - 8.0, 20.0), Font::Small, t.t3, Align::Center);
+        if two_lines {
+            c.text_block(label, rect(allday.x + 4.0, allday.y + 2.0, GUTTER - 4.0, allday.h - 2.0), Font::Small, t.t3);
+        } else {
+            c.text(label, rect(allday.x + 2.0, allday.y + 4.0, GUTTER - 4.0, 20.0), Font::Small, t.t3, Align::Center);
+        }
         let drag_days = self.drag_days();
         for (k, d) in days.iter().enumerate() {
             let cell = rect(col_x + k as f32 * col_w, allday.y, col_w, allday.h);

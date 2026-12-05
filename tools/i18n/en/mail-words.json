@@ -1,0 +1,311 @@
+{
+ "app": "mail-words",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Gmail needs an app password. Your usual password will not work.",
+   "fr": "Gmail demande un mot de passe d'application. Le vôtre ne marchera pas."
+  },
+  {
+   "id": 1,
+   "en": "1. Turn on 2-Step Verification for your Google account, if it is not on yet.\n2. Open Google's app passwords page and make one named “Plume Mail”.\n3. Copy the 16 letters that Google shows, and paste them below.",
+   "fr": "1. Activez la validation en deux étapes de votre compte Google, si ce n'est pas fait.\n2. Ouvrez la page des mots de passe d'application et créez-en un, nommé « Plume Mail ».\n3. Copiez les 16 lettres que Google affiche et collez-les ci-dessous."
+  },
+  {
+   "id": 2,
+   "en": "Open Google's page",
+   "fr": "Ouvrir la page de Google"
+  },
+  {
+   "id": 3,
+   "en": "App password (16 letters)",
+   "fr": "Mot de passe d'application (16 lettres)"
+  },
+  {
+   "id": 4,
+   "en": "iCloud needs an app-specific password. Your usual password will not work.",
+   "fr": "iCloud demande un mot de passe pour app. Le vôtre ne marchera pas."
+  },
+  {
+   "id": 5,
+   "en": "1. Sign in to account.apple.com (two-factor authentication must be on).\n2. In “Sign-In and Security”, choose “App-Specific Passwords” and make one.\n3. Copy it and paste it below, dashes included.",
+   "fr": "1. Connectez-vous à account.apple.com (l'identification à deux facteurs doit être active).\n2. Dans « Connexion et sécurité », choisissez « Mots de passe pour apps » et créez-en un.\n3. Copiez-le et collez-le ci-dessous, avec ses tirets."
+  },
+  {
+   "id": 6,
+   "en": "Open Apple's page",
+   "fr": "Ouvrir la page d'Apple"
+  },
+  {
+   "id": 7,
+   "en": "App-specific password",
+   "fr": "Mot de passe pour app"
+  },
+  {
+   "id": 8,
+   "en": "Yahoo needs an app password. Your usual password will not work.",
+   "fr": "Yahoo demande un mot de passe d'application. Le vôtre ne marchera pas."
+  },
+  {
+   "id": 9,
+   "en": "1. Open the account security page of Yahoo and sign in.\n2. Under “External connections”, choose “Create app password”, named “Plume Mail”.\n3. Copy the password that Yahoo shows, and paste it below.",
+   "fr": "1. Ouvrez la page de sécurité du compte Yahoo et connectez-vous.\n2. Sous « Connexions externes », créez un mot de passe d'application nommé « Plume Mail ».\n3. Copiez le mot de passe que Yahoo affiche et collez-le ci-dessous."
+  },
+  {
+   "id": 10,
+   "en": "Open Yahoo's page",
+   "fr": "Ouvrir la page de Yahoo"
+  },
+  {
+   "id": 11,
+   "en": "App password",
+   "fr": "Mot de passe d'application"
+  },
+  {
+   "id": 12,
+   "en": "AOL needs an app password. Your usual password will not work.",
+   "fr": "AOL demande un mot de passe d'application. Le vôtre ne marchera pas."
+  },
+  {
+   "id": 13,
+   "en": "1. Open AOL's help page: it leads to the account security page.\n2. Choose “Generate app password”, named “Plume Mail”.\n3. Copy the password that AOL shows, and paste it below.",
+   "fr": "1. Ouvrez la page d'aide d'AOL : elle mène à la sécurité du compte.\n2. Choisissez « Generate app password », nommé « Plume Mail ».\n3. Copiez le mot de passe qu'AOL affiche et collez-le ci-dessous."
+  },
+  {
+   "id": 14,
+   "en": "Open AOL's help page",
+   "fr": "Ouvrir l'aide d'AOL"
+  },
+  {
+   "id": 15,
+   "en": "Fastmail needs an app password. Your usual password will not work.",
+   "fr": "Fastmail demande un mot de passe d'application. Le vôtre ne marchera pas."
+  },
+  {
+   "id": 16,
+   "en": "1. Open the Privacy & Security settings of Fastmail.\n2. In “Manage app passwords and access”, make one for mail, named “Plume Mail”.\n3. Copy it and paste it below. (Basic plans do not include this access.)",
+   "fr": "1. Ouvrez les réglages de sécurité (« Privacy & Security ») de Fastmail.\n2. Dans « Manage app passwords and access », créez-en un pour le courrier, nommé « Plume Mail ».\n3. Copiez-le et collez-le ci-dessous. (Les forfaits de base n'ont pas cet accès.)"
+  },
+  {
+   "id": 17,
+   "en": "Open Fastmail's page",
+   "fr": "Ouvrir la page de Fastmail"
+  },
+  {
+   "id": 18,
+   "en": "GMX keeps mail apps out until you let them in.",
+   "fr": "GMX refuse les applications de courrier tant que vous ne les autorisez pas."
+  },
+  {
+   "id": 19,
+   "en": "Sign in to GMX in your browser, open the mail settings, “POP3 & IMAP”, and turn it on. Then use your usual password here.",
+   "fr": "Connectez-vous à GMX dans votre navigateur, ouvrez les réglages du courrier, « POP3 & IMAP », et activez-le. Votre mot de passe habituel convient ensuite."
+  },
+  {
+   "id": 20,
+   "en": "Open GMX's help",
+   "fr": "Ouvrir l'aide de GMX"
+  },
+  {
+   "id": 21,
+   "en": "Zoho keeps mail apps out until you turn IMAP on.",
+   "fr": "Zoho refuse les applications de courrier tant qu'IMAP n'est pas activé."
+  },
+  {
+   "id": 22,
+   "en": "In Zoho Mail, open Settings, Mail Accounts, your address, and check “IMAP Access”. With two-factor sign-in, Zoho also wants an app-specific password here. Addresses of a company use imappro.zoho.com and smtppro.zoho.com.",
+   "fr": "Dans Zoho Mail, ouvrez Réglages, Comptes, votre adresse, et cochez « IMAP Access ». Avec la double authentification, Zoho veut aussi un mot de passe d'application ici. Les adresses d'entreprise utilisent imappro.zoho.com et smtppro.zoho.com."
+  },
+  {
+   "id": 23,
+   "en": "Open Zoho's help",
+   "fr": "Ouvrir l'aide de Zoho"
+  },
+  {
+   "id": 24,
+   "en": "Proton Mail needs Proton Mail Bridge, running on this PC.",
+   "fr": "Proton Mail demande Proton Mail Bridge, ouvert sur ce PC."
+  },
+  {
+   "id": 25,
+   "en": "1. Install Bridge from Proton and sign in to it (it needs a paid Proton plan).\n2. In Bridge, open the mailbox details.\n3. Copy the password that Bridge shows (not your Proton password), and check the two ports below.",
+   "fr": "1. Installez Bridge, de Proton, et connectez-vous-y (il faut un forfait Proton payant).\n2. Dans Bridge, ouvrez les détails de la boîte.\n3. Copiez le mot de passe que Bridge affiche (pas celui de Proton) et vérifiez les deux ports ci-dessous."
+  },
+  {
+   "id": 26,
+   "en": "Open Proton's page",
+   "fr": "Ouvrir la page de Proton"
+  },
+  {
+   "id": 27,
+   "en": "Password shown by Bridge",
+   "fr": "Mot de passe affiché par Bridge"
+  },
+  {
+   "id": 28,
+   "en": "Infomaniak gives each device its own mail password.",
+   "fr": "Infomaniak donne à chaque appareil son propre mot de passe."
+  },
+  {
+   "id": 29,
+   "en": "In the Infomaniak Manager, open your mail address, add a device and copy the password it shows. It is not the password you use to sign in to Infomaniak.",
+   "fr": "Dans le Manager Infomaniak, ouvrez votre adresse, ajoutez un appareil et copiez le mot de passe affiché. Ce n'est pas celui qui vous connecte à Infomaniak."
+  },
+  {
+   "id": 30,
+   "en": "Open Infomaniak's page",
+   "fr": "Ouvrir la page d'Infomaniak"
+  },
+  {
+   "id": 31,
+   "en": "Password of this device",
+   "fr": "Mot de passe de cet appareil"
+  },
+  {
+   "id": 32,
+   "en": "Microsoft accounts are not supported yet.",
+   "fr": "Les comptes Microsoft ne sont pas encore pris en charge."
+  },
+  {
+   "id": 33,
+   "en": "Outlook.com, Hotmail, Live and Microsoft 365 only let apps in through Microsoft's own sign-in page, and Plume Mail cannot use it yet. Nothing is asked and nothing is tried. You can read this mailbox on outlook.com, and add another address here.",
+   "fr": "Outlook.com, Hotmail, Live et Microsoft 365 n'ouvrent la porte que par la page de connexion de Microsoft, que Plume Mail ne sait pas encore utiliser. Rien n'est demandé, rien n'est tenté. Lisez cette boîte sur outlook.com, et ajoutez ici une autre adresse."
+  },
+  {
+   "id": 34,
+   "en": "The mail of {} is at {}. {}",
+   "fr": "Le courrier de {} est chez {}. {}"
+  },
+  {
+   "id": 35,
+   "en": "The server {} was not found. Check its name and your Internet connection.",
+   "fr": "Le serveur {} est introuvable. Vérifiez son nom et votre connexion à Internet."
+  },
+  {
+   "id": 36,
+   "en": "Proton Mail Bridge does not answer on this PC. Open it, then try again.",
+   "fr": "Proton Mail Bridge ne répond pas sur ce PC. Ouvrez-le, puis réessayez."
+  },
+  {
+   "id": 37,
+   "en": "{} does not answer. Check the port and your Internet connection.",
+   "fr": "{} ne répond pas. Vérifiez le port et votre connexion à Internet."
+  },
+  {
+   "id": 38,
+   "en": "{} took too long to answer. Try again in a moment.",
+   "fr": "{} a mis trop de temps à répondre. Réessayez dans un moment."
+  },
+  {
+   "id": 39,
+   "en": "The connection to {} was cut. Try again in a moment.",
+   "fr": "La connexion à {} a été coupée. Réessayez dans un moment."
+  },
+  {
+   "id": 40,
+   "en": "The security certificate of {} has expired. Nothing was sent to it.",
+   "fr": "Le certificat de sécurité de {} a expiré. Rien ne lui a été envoyé."
+  },
+  {
+   "id": 41,
+   "en": "The security certificate that answers for {} belongs to another server. Nothing was sent to it.",
+   "fr": "Le certificat de sécurité qui répond pour {} est celui d'un autre serveur. Rien ne lui a été envoyé."
+  },
+  {
+   "id": 42,
+   "en": "Windows does not trust the security certificate of {}. Nothing was sent to it.",
+   "fr": "Windows ne reconnaît pas le certificat de sécurité de {}. Rien ne lui a été envoyé."
+  },
+  {
+   "id": 43,
+   "en": "The mail program on this PC ({}) has a new certificate. If you reinstalled it, open the account settings and save again.",
+   "fr": "Le programme de courrier de ce PC ({}) a un nouveau certificat. Si vous l'avez réinstallé, ouvrez les réglages du compte et enregistrez."
+  },
+  {
+   "id": 44,
+   "en": "{} could not encrypt the connection, so nothing was sent to it. Check the port: usually 993 to receive, 465 or 587 to send.",
+   "fr": "{} n'a pas pu chiffrer la connexion : rien ne lui a été envoyé. Vérifiez le port : souvent 993 pour recevoir, 465 ou 587 pour envoyer."
+  },
+  {
+   "id": 45,
+   "en": "{} does not accept passwords from mail apps, only its own sign-in page, which Plume Mail cannot use yet.",
+   "fr": "{} n'accepte pas de mot de passe des applications de courrier, seulement sa page de connexion, que Plume Mail ne sait pas encore utiliser."
+  },
+  {
+   "id": 46,
+   "en": "This mailbox is at Microsoft, which only lets apps in through its own sign-in page. Plume Mail cannot use it yet. No password was sent.",
+   "fr": "Cette boîte est chez Microsoft, qui n'ouvre la porte que par sa page de connexion. Plume Mail ne sait pas encore l'utiliser. Aucun mot de passe n'a été envoyé."
+  },
+  {
+   "id": 47,
+   "en": "No password is saved for this account. Open its settings.",
+   "fr": "Aucun mot de passe n'est gardé pour ce compte. Ouvrez ses réglages."
+  },
+  {
+   "id": 48,
+   "en": "Sign in to Microsoft again, in the account settings.",
+   "fr": "Connectez-vous de nouveau à Microsoft, dans les réglages du compte."
+  },
+  {
+   "id": 49,
+   "en": "This account has no Drafts folder on its server.",
+   "fr": "Ce compte n'a pas de dossier Brouillons sur son serveur."
+  },
+  {
+   "id": 50,
+   "en": "This message is no longer on the server.",
+   "fr": "Ce message n'est plus sur le serveur."
+  },
+  {
+   "id": 51,
+   "en": "The mail server gave an answer that Plume Mail does not accept. ({})",
+   "fr": "Le serveur de courrier a donné une réponse que Plume Mail n'accepte pas. ({})"
+  },
+  {
+   "id": 52,
+   "en": "The mail server said no: {}",
+   "fr": "Le serveur de courrier a dit non : {}"
+  },
+  {
+   "id": 53,
+   "en": "Google refused this password. It must be an app password (16 letters), not the one you use to sign in to Gmail.",
+   "fr": "Google a refusé ce mot de passe. Il faut un mot de passe d'application (16 lettres), pas celui de votre compte Gmail."
+  },
+  {
+   "id": 54,
+   "en": "Apple refused this password. It must be an app-specific password, not the one of your Apple account.",
+   "fr": "Apple a refusé ce mot de passe. Il faut un mot de passe pour app, pas celui de votre compte Apple."
+  },
+  {
+   "id": 55,
+   "en": "{} refused this password. It must be an app password made on its site, not your usual password.",
+   "fr": "{} a refusé ce mot de passe. Il faut un mot de passe d'application fait sur son site, pas le vôtre."
+  },
+  {
+   "id": 56,
+   "en": "Proton Mail Bridge refused this password. Use the one that Bridge shows for this mailbox, not your Proton password.",
+   "fr": "Proton Mail Bridge a refusé ce mot de passe. Prenez celui que Bridge affiche pour cette boîte, pas celui de Proton."
+  },
+  {
+   "id": 57,
+   "en": "Infomaniak refused this password. Use the one made for this device, not the one of your Infomaniak account.",
+   "fr": "Infomaniak a refusé ce mot de passe. Prenez celui fait pour cet appareil, pas celui de votre compte Infomaniak."
+  },
+  {
+   "id": 58,
+   "en": "{} refused the sign-in. Check the password, and that mail apps (IMAP) are allowed in its settings.",
+   "fr": "{} a refusé la connexion. Vérifiez le mot de passe, et que l'accès des applications (IMAP) est permis dans ses réglages."
+  },
+  {
+   "id": 59,
+   "en": " If your company uses Microsoft 365, its mailboxes are not supported yet.",
+   "fr": " Si votre entreprise est chez Microsoft 365, ses boîtes ne sont pas encore prises en charge."
+  },
+  {
+   "id": 60,
+   "en": " This server wants an app password.",
+   "fr": " Ce serveur demande un mot de passe d'application."
+  }
+ ]
+}

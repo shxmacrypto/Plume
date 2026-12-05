@@ -4,7 +4,6 @@
 //! out and why.
 
 use crate::backend::{Hive, guids};
-use crate::i18n::french;
 
 /// A text in English and French.
 #[derive(Clone, Copy, Debug)]
@@ -15,7 +14,7 @@ pub struct L {
 
 impl L {
     pub fn get(&self) -> &'static str {
-        if french() { self.fr } else { self.en }
+        crate::i18n::tf(self.en, self.fr)
     }
 }
 

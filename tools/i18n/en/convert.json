@@ -1,0 +1,751 @@
+{
+ "app": "convert",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "For phone",
+   "fr": "Pour téléphone"
+  },
+  {
+   "id": 1,
+   "en": "For Discord",
+   "fr": "Pour Discord"
+  },
+  {
+   "id": 2,
+   "en": "Smaller file",
+   "fr": "Fichier plus léger"
+  },
+  {
+   "id": 3,
+   "en": "Audio only",
+   "fr": "Son seul"
+  },
+  {
+   "id": 4,
+   "en": "GIF",
+   "fr": "GIF"
+  },
+  {
+   "id": 5,
+   "en": "Images",
+   "fr": "Images"
+  },
+  {
+   "id": 6,
+   "en": "Extract frames",
+   "fr": "Captures"
+  },
+  {
+   "id": 7,
+   "en": "Trim",
+   "fr": "Couper"
+  },
+  {
+   "id": 8,
+   "en": "Mute",
+   "fr": "Sans le son"
+  },
+  {
+   "id": 9,
+   "en": "Rotate",
+   "fr": "Pivoter"
+  },
+  {
+   "id": 10,
+   "en": "Advanced",
+   "fr": "Avancé"
+  },
+  {
+   "id": 11,
+   "en": "Plays everywhere",
+   "fr": "Se lit partout"
+  },
+  {
+   "id": 12,
+   "en": "Under the size limit",
+   "fr": "Sous la limite"
+  },
+  {
+   "id": 13,
+   "en": "Fewer MB",
+   "fr": "Moins de Mo"
+  },
+  {
+   "id": 14,
+   "en": "MP3, M4A, FLAC…",
+   "fr": "MP3, M4A, FLAC…"
+  },
+  {
+   "id": 15,
+   "en": "Video or photos",
+   "fr": "Vidéo ou photos"
+  },
+  {
+   "id": 16,
+   "en": "WebP, JPEG, PNG…",
+   "fr": "WebP, JPEG, PNG…"
+  },
+  {
+   "id": 17,
+   "en": "Stills from a video",
+   "fr": "Images d'une vidéo"
+  },
+  {
+   "id": 18,
+   "en": "Keep a part",
+   "fr": "Garder un passage"
+  },
+  {
+   "id": 19,
+   "en": "Remove the sound",
+   "fr": "Retirer le son"
+  },
+  {
+   "id": 20,
+   "en": "Turn the picture",
+   "fr": "Tourner l'image"
+  },
+  {
+   "id": 21,
+   "en": "Pick every setting",
+   "fr": "Tous les réglages"
+  },
+  {
+   "id": 22,
+   "en": "Presets",
+   "fr": "Préréglages"
+  },
+  {
+   "id": 23,
+   "en": "MP4 with H.264 and AAC, at most 1080p: plays on every phone, TV and browser.",
+   "fr": "MP4 en H.264 et AAC, 1080p au plus : se lit sur tous les téléphones, téléviseurs et navigateurs."
+  },
+  {
+   "id": 24,
+   "en": "Two passes find the quality that fills the size without going over.",
+   "fr": "Deux passes trouvent la qualité qui remplit la taille sans la dépasser."
+  },
+  {
+   "id": 25,
+   "en": "Stay under",
+   "fr": "Rester sous"
+  },
+  {
+   "id": 26,
+   "en": "H.264 at a lower quality and at most 1080p. Often a third of the size.",
+   "fr": "H.264 en qualité un peu plus basse, 1080p au plus. Souvent trois fois plus léger."
+  },
+  {
+   "id": 27,
+   "en": "Format",
+   "fr": "Format"
+  },
+  {
+   "id": 28,
+   "en": "Frames per second",
+   "fr": "Images par seconde"
+  },
+  {
+   "id": 29,
+   "en": "From a video",
+   "fr": "D'une vidéo"
+  },
+  {
+   "id": 30,
+   "en": "From photos",
+   "fr": "De photos"
+  },
+  {
+   "id": 31,
+   "en": "Trim the video first: GIFs grow fast.",
+   "fr": "Coupez d'abord la vidéo : un GIF grossit vite."
+  },
+  {
+   "id": 32,
+   "en": "Each photo stays",
+   "fr": "Chaque photo dure"
+  },
+  {
+   "id": 33,
+   "en": "Several photos",
+   "fr": "Plusieurs photos"
+  },
+  {
+   "id": 34,
+   "en": "Plays",
+   "fr": "Lecture"
+  },
+  {
+   "id": 35,
+   "en": "One animated GIF",
+   "fr": "Un GIF animé"
+  },
+  {
+   "id": 36,
+   "en": "One GIF each",
+   "fr": "Un GIF par photo"
+  },
+  {
+   "id": 37,
+   "en": "In a loop",
+   "fr": "En boucle"
+  },
+  {
+   "id": 38,
+   "en": "Once",
+   "fr": "Une fois"
+  },
+  {
+   "id": 39,
+   "en": "One photo makes a still GIF. Several play one after the other, in name order.",
+   "fr": "Une photo donne un GIF fixe. Plusieurs défilent l'une après l'autre, dans l'ordre des noms."
+  },
+  {
+   "id": 40,
+   "en": "Slideshow of {n} photos",
+   "fr": "Diaporama de {n} photos"
+  },
+  {
+   "id": 41,
+   "en": "Quality",
+   "fr": "Qualité"
+  },
+  {
+   "id": 42,
+   "en": "Longest side",
+   "fr": "Plus grand côté"
+  },
+  {
+   "id": 43,
+   "en": "Take",
+   "fr": "Prendre"
+  },
+  {
+   "id": 44,
+   "en": "As",
+   "fr": "En"
+  },
+  {
+   "id": 45,
+   "en": "The pictures go in a new folder next to the video.",
+   "fr": "Les images vont dans un nouveau dossier à côté de la vidéo."
+  },
+  {
+   "id": 46,
+   "en": "Start",
+   "fr": "Début"
+  },
+  {
+   "id": 47,
+   "en": "End",
+   "fr": "Fin"
+  },
+  {
+   "id": 48,
+   "en": "The end",
+   "fr": "La fin"
+  },
+  {
+   "id": 49,
+   "en": "Keeps {t}",
+   "fr": "Garde {t}"
+  },
+  {
+   "id": 50,
+   "en": "Keeps everything after the start",
+   "fr": "Garde tout après le début"
+  },
+  {
+   "id": 51,
+   "en": "Cut",
+   "fr": "Coupe"
+  },
+  {
+   "id": 52,
+   "en": "Exact",
+   "fr": "Exacte"
+  },
+  {
+   "id": 53,
+   "en": "Fast, no re-encode",
+   "fr": "Rapide, sans réencoder"
+  },
+  {
+   "id": 54,
+   "en": "Same picture, copied as it is, without the sound. Takes a second.",
+   "fr": "La même image, copiée telle quelle, sans le son. Une seconde suffit."
+  },
+  {
+   "id": 55,
+   "en": "Turn",
+   "fr": "Tourner"
+  },
+  {
+   "id": 56,
+   "en": "90° right",
+   "fr": "90° à droite"
+  },
+  {
+   "id": 57,
+   "en": "90° left",
+   "fr": "90° à gauche"
+  },
+  {
+   "id": 58,
+   "en": "Container",
+   "fr": "Conteneur"
+  },
+  {
+   "id": 59,
+   "en": "Video codec",
+   "fr": "Codec vidéo"
+  },
+  {
+   "id": 60,
+   "en": "Audio codec",
+   "fr": "Codec audio"
+  },
+  {
+   "id": 61,
+   "en": "Resolution",
+   "fr": "Résolution"
+  },
+  {
+   "id": 62,
+   "en": "Frame rate",
+   "fr": "Images par seconde"
+  },
+  {
+   "id": 63,
+   "en": "Video size by",
+   "fr": "Taille de la vidéo par"
+  },
+  {
+   "id": 64,
+   "en": "Bitrate",
+   "fr": "Débit"
+  },
+  {
+   "id": 65,
+   "en": "Video bitrate",
+   "fr": "Débit vidéo"
+  },
+  {
+   "id": 66,
+   "en": "Audio bitrate",
+   "fr": "Débit audio"
+  },
+  {
+   "id": 67,
+   "en": "Sample rate",
+   "fr": "Fréquence"
+  },
+  {
+   "id": 68,
+   "en": "High",
+   "fr": "Haute"
+  },
+  {
+   "id": 69,
+   "en": "Good",
+   "fr": "Bonne"
+  },
+  {
+   "id": 70,
+   "en": "Smaller",
+   "fr": "Plus léger"
+  },
+  {
+   "id": 71,
+   "en": "Smallest",
+   "fr": "Le plus léger"
+  },
+  {
+   "id": 72,
+   "en": "Same",
+   "fr": "Identique"
+  },
+  {
+   "id": 73,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 74,
+   "en": "None",
+   "fr": "Aucun"
+  },
+  {
+   "id": 75,
+   "en": "Every frame",
+   "fr": "Chaque image"
+  },
+  {
+   "id": 76,
+   "en": "10 a second",
+   "fr": "10 par seconde"
+  },
+  {
+   "id": 77,
+   "en": "1 a second",
+   "fr": "1 par seconde"
+  },
+  {
+   "id": 78,
+   "en": "Every 5 s",
+   "fr": "Toutes les 5 s"
+  },
+  {
+   "id": 79,
+   "en": "Every 10 s",
+   "fr": "Toutes les 10 s"
+  },
+  {
+   "id": 80,
+   "en": "Graphics card encoding",
+   "fr": "Encodage par la carte graphique"
+  },
+  {
+   "id": 81,
+   "en": "H.264, H.265 and AV1, when the PC has one",
+   "fr": "H.264, H.265 et AV1, si le PC en a une"
+  },
+  {
+   "id": 82,
+   "en": "None found: the processor does it",
+   "fr": "Aucune trouvée : le processeur s'en charge"
+  },
+  {
+   "id": 83,
+   "en": "Saved in the chosen folder",
+   "fr": "Enregistré dans le dossier choisi"
+  },
+  {
+   "id": 84,
+   "en": "Saved next to the original",
+   "fr": "Enregistré à côté de l'original"
+  },
+  {
+   "id": 85,
+   "en": "Add files",
+   "fr": "Ajouter des fichiers"
+  },
+  {
+   "id": 86,
+   "en": "Drop files here",
+   "fr": "Déposez vos fichiers ici"
+  },
+  {
+   "id": 87,
+   "en": "Videos, sounds and pictures. Nothing leaves this PC.",
+   "fr": "Vidéos, sons et images. Rien ne quitte ce PC."
+  },
+  {
+   "id": 88,
+   "en": "Drop more files here",
+   "fr": "Déposez d'autres fichiers ici"
+  },
+  {
+   "id": 89,
+   "en": "or click to choose them",
+   "fr": "ou cliquez pour les choisir"
+  },
+  {
+   "id": 90,
+   "en": "Queue · {n}",
+   "fr": "File d'attente · {n}"
+  },
+  {
+   "id": 91,
+   "en": "Clear finished",
+   "fr": "Effacer les terminés"
+  },
+  {
+   "id": 92,
+   "en": "Ready",
+   "fr": "Prêt"
+  },
+  {
+   "id": 93,
+   "en": "Waiting",
+   "fr": "En attente"
+  },
+  {
+   "id": 94,
+   "en": "Waiting for FFmpeg",
+   "fr": "En attente de FFmpeg"
+  },
+  {
+   "id": 95,
+   "en": "{t} left",
+   "fr": "encore {t}"
+  },
+  {
+   "id": 96,
+   "en": "Done",
+   "fr": "Terminé"
+  },
+  {
+   "id": 97,
+   "en": "{n} pictures",
+   "fr": "{n} images"
+  },
+  {
+   "id": 98,
+   "en": "Failed",
+   "fr": "Échec"
+  },
+  {
+   "id": 99,
+   "en": "Cancelled",
+   "fr": "Annulé"
+  },
+  {
+   "id": 100,
+   "en": "Save to",
+   "fr": "Vers"
+  },
+  {
+   "id": 101,
+   "en": "Next to the original",
+   "fr": "À côté de l'original"
+  },
+  {
+   "id": 102,
+   "en": "Convert",
+   "fr": "Convertir"
+  },
+  {
+   "id": 103,
+   "en": "Convert {n} files",
+   "fr": "Convertir {n} fichiers"
+  },
+  {
+   "id": 104,
+   "en": "Cancel all",
+   "fr": "Tout annuler"
+  },
+  {
+   "id": 105,
+   "en": "Downloading FFmpeg… {n} %",
+   "fr": "Téléchargement de FFmpeg… {n} %"
+  },
+  {
+   "id": 106,
+   "en": "FFmpeg is ready",
+   "fr": "FFmpeg est prêt"
+  },
+  {
+   "id": 107,
+   "en": "FFmpeg could not be downloaded",
+   "fr": "FFmpeg n'a pas pu être téléchargé"
+  },
+  {
+   "id": 108,
+   "en": "Save results in",
+   "fr": "Enregistrer les résultats dans"
+  },
+  {
+   "id": 109,
+   "en": "Convert with Plume",
+   "fr": "Convertir avec Plume"
+  },
+  {
+   "id": 110,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 111,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 112,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 113,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 114,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 115,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 116,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 117,
+   "en": "Converting",
+   "fr": "Conversion"
+  },
+  {
+   "id": 118,
+   "en": "Save results",
+   "fr": "Enregistrer les résultats"
+  },
+  {
+   "id": 119,
+   "en": "Choose a folder…",
+   "fr": "Choisir un dossier…"
+  },
+  {
+   "id": 120,
+   "en": "Keep metadata",
+   "fr": "Garder les métadonnées"
+  },
+  {
+   "id": 121,
+   "en": "Title, date, place and chapters of videos and sounds.",
+   "fr": "Titre, date, lieu et chapitres des vidéos et des sons."
+  },
+  {
+   "id": 122,
+   "en": "Off: the processor does everything.",
+   "fr": "Désactivé : le processeur fait tout."
+  },
+  {
+   "id": 123,
+   "en": "Looking for the graphics card's encoder…",
+   "fr": "Recherche de l'encodeur de la carte graphique…"
+  },
+  {
+   "id": 124,
+   "en": "Found: {name}. Falls back to the processor if it fails.",
+   "fr": "Trouvé : {name}. Le processeur prend le relais en cas d'échec."
+  },
+  {
+   "id": 125,
+   "en": "Faster H.264, H.265 and AV1 with NVIDIA, Intel or AMD.",
+   "fr": "H.264, H.265 et AV1 plus rapides avec NVIDIA, Intel ou AMD."
+  },
+  {
+   "id": 126,
+   "en": "Explorer menu",
+   "fr": "Menu de l'Explorateur"
+  },
+  {
+   "id": 127,
+   "en": "Adds \"Convert with Plume\" when you right-click a file.",
+   "fr": "Ajoute « Convertir avec Plume » au clic droit sur un fichier."
+  },
+  {
+   "id": 128,
+   "en": "Installed in {path}",
+   "fr": "Installé dans {path}"
+  },
+  {
+   "id": 129,
+   "en": "Downloaded the first time a video or a sound is converted (about 100 MB).",
+   "fr": "Téléchargé à la première conversion d'une vidéo ou d'un son (environ 100 Mo)."
+  },
+  {
+   "id": 130,
+   "en": "Video and sound engine",
+   "fr": "Moteur vidéo et son"
+  },
+  {
+   "id": 131,
+   "en": "Download now",
+   "fr": "Télécharger maintenant"
+  },
+  {
+   "id": 132,
+   "en": "Plume Convert works on this PC: your files are never uploaded. The only download is FFmpeg, from gyan.dev.",
+   "fr": "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis gyan.dev."
+  },
+  {
+   "id": 133,
+   "en": "A little too big: trying again smaller",
+   "fr": "Un peu trop gros : nouvel essai plus léger"
+  },
+  {
+   "id": 134,
+   "en": "Graphics card encoder failed: using the processor",
+   "fr": "L'encodeur de la carte graphique a échoué : le processeur prend le relais"
+  },
+  {
+   "id": 135,
+   "en": "FFmpeg is needed for WebP",
+   "fr": "FFmpeg est nécessaire pour le WebP"
+  },
+  {
+   "id": 136,
+   "en": "No picture or sound found in this file",
+   "fr": "Ni image ni son dans ce fichier"
+  },
+  {
+   "id": 137,
+   "en": "Not a video or audio file",
+   "fr": "Ce n'est ni une vidéo ni un son"
+  },
+  {
+   "id": 138,
+   "en": "The end must come after the start",
+   "fr": "La fin doit venir après le début"
+  },
+  {
+   "id": 139,
+   "en": "The start is after the end of the file",
+   "fr": "Le début est après la fin du fichier"
+  },
+  {
+   "id": 140,
+   "en": "The video's length is unknown",
+   "fr": "La durée de la vidéo est inconnue"
+  },
+  {
+   "id": 141,
+   "en": "This file has no sound",
+   "fr": "Ce fichier n'a pas de son"
+  },
+  {
+   "id": 142,
+   "en": "This is a picture: use the Images or GIF preset",
+   "fr": "C'est une image : utilisez le préréglage Images ou GIF"
+  },
+  {
+   "id": 143,
+   "en": "This needs a video",
+   "fr": "Il faut une vidéo"
+  },
+  {
+   "id": 144,
+   "en": "Too long to fit in that size",
+   "fr": "Trop long pour tenir dans cette taille"
+  },
+  {
+   "id": 145,
+   "en": "WebM needs Opus sound",
+   "fr": "Le WebM demande un son en Opus"
+  },
+  {
+   "id": 146,
+   "en": "WebM needs VP9 or AV1",
+   "fr": "Le WebM demande du VP9 ou de l'AV1"
+  },
+  {
+   "id": 147,
+   "en": "Windows cannot read this picture (its codec may be missing)",
+   "fr": "Windows ne sait pas lire cette image (son codec manque peut-être)"
+  },
+  {
+   "id": 148,
+   "en": "FFmpeg stopped with an error",
+   "fr": "FFmpeg s'est arrêté sur une erreur"
+  }
+ ]
+}

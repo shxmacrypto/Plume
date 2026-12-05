@@ -35,7 +35,7 @@ fn store<T: Serialize>(name: &str, v: &T) {
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system" (Plume's or Windows' language) or a code of `plume_ui::lang::ALL` ("en", "fr", "es"…).
     pub lang: String,
     /// How a file opens: "width" (fit the width), "page" (whole page), "100".
     pub zoom: String,

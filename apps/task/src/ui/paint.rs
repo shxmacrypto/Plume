@@ -2,7 +2,7 @@
 //! share (buttons, pills, the scrollbar).
 
 use super::{
-    App, Hit, Modal, Page, SIDEBAR_W,
+    App, Hit, MenuAct, Modal, Page, SIDEBAR_W,
     draw::{self, ic},
 };
 use crate::{
@@ -239,8 +239,13 @@ impl App {
         let Some(menu) = &self.menu else { return };
         let p = self.pal.clone();
         let labels: Vec<String> = menu.items.iter().map(|i| i.0.clone()).collect();
+        // "End task" in red; in the list of languages, the one in use checked
+        let red: Vec<bool> = menu.items.iter().map(|i| matches!(i.1, MenuAct::End)).collect();
+        let lang = super::settings_view::lang_code(&self.set.lang);
+        let checks: Vec<Option<bool>> = menu.items.iter().map(|i| if let MenuAct::Lang(l) = i.1 { Some(l == lang) } else { None }).collect();
         let (mx, my) = (menu.x, menu.y);
-        let mw = labels.iter().map(|l| c.text_width(l, Font::Body)).fold(170.0f32, f32::max) + 40.0;
+        let pad = if checks.iter().any(Option::is_some) { 22.0 } else { 0.0 };
+        let mw = labels.iter().map(|l| c.text_width(l, Font::Body)).fold(170.0f32, f32::max) + 40.0 + pad;
         let mh = labels.len() as f32 * 36.0 + 12.0;
         let x = mx.min(w - mw - 8.0).max(8.0);
         let y = if my + mh > h - 8.0 { (my - mh).max(8.0) } else { my };
@@ -254,8 +259,12 @@ impl App {
             if self.hovered(&hit) {
                 c.fill_round(row, 10.0, p.hover);
             }
-            let ink = if i == 0 { p.red } else { p.t1 };
-            c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::Body, ink, Align::Left);
+            let ink = if red[i] { p.red } else { p.t1 };
+            if checks[i] == Some(true) {
+                c.icon(&icons::CHECK, rect(row.x + 10.0, row.y + 11.0, 14.0, 14.0), p.accent);
+            }
+            let font = if checks[i] == Some(true) { Font::BodyBold } else { Font::Body };
+            c.text(label, rect(row.x + 12.0 + pad, row.y, row.w - 20.0 - pad, row.h), font, ink, Align::Left);
             self.hits.add(row, hit);
         }
     }

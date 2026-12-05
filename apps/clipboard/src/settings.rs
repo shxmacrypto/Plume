@@ -8,7 +8,7 @@ use std::path::Path;
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// The shortcut that opens the panel.
     pub hotkey: String,

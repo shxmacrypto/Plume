@@ -12,7 +12,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -53,6 +55,9 @@ pub fn fill(s: &str, args: &[&str]) -> String {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if french() { french_of(en).unwrap_or(en) } else { en }
 }
 

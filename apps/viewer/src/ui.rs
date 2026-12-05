@@ -235,6 +235,7 @@ impl App {
 
     pub fn update_keep(&mut self) {
         self.keep.set(!self.quitting && (self.pw_key.is_some() || self.live.is_some() || !self.asks.is_empty()));
+        crate::today::publish(self.live.as_ref().filter(|l| l.linked).map(|l| (l.run, l.name.as_str(), l.since)));
     }
 
     pub fn tray_tip(&self) -> String {
@@ -392,6 +393,7 @@ impl App {
         if let Some(l) = &self.live {
             l.session.end_and_wait(Duration::from_secs(1));
         }
+        crate::today::publish(None);
         self.relay.stop();
         sys::tray_remove(self.win.hwnd);
     }

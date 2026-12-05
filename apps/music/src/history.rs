@@ -1,0 +1,342 @@
+//! The listening history: one line per song heard (when it started, how many seconds were really heard, the song's
+//! key, title and artist), kept in history.tsv next to the library, on this PC only. Nothing in it is ever sent.
+//! Lines are only added at the end; a line cut by a crash is skipped, and the file keeps the last `KEEP` songs.
+
+use crate::library::data_dir;
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+};
+
+/// Songs kept (about ten years of listening for most people, 8 to 12 MB).
+pub const KEEP: usize = 100_000;
+/// Past this size the file is cut back to the last `KEEP` songs before the next one is added.
+const MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// A title or an artist longer than this is cut (one odd tag must not swell the file).
+const FIELD: usize = 200;
+
+/// One song heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Play {
+    /// When it started (seconds since 1970, UTC).
+    pub at: u64,
+    /// Seconds really heard (pauses not counted).
+    pub heard: u32,
+    /// Its place in `History::songs`.
+    pub song: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Song {
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+}
+
+#[derive(Default)]
+pub struct History {
+    /// Oldest first.
+    pub plays: Vec<Play>,
+    pub songs: Vec<Song>,
+    index: HashMap<String, u32>,
+    path: PathBuf,
+    keep: usize,
+    max_bytes: u64,
+}
+
+fn clean(s: &str) -> String {
+    s.chars().map(|c| if c == '\t' || c.is_control() { ' ' } else { c }).take(FIELD).collect::<String>().trim().to_string()
+}
+
+/// One line of the file: "at \t heard \t key \t title \t artist".
+fn line(at: u64, heard: u32, key: &str, title: &str, artist: &str) -> String {
+    format!("{at}\t{heard}\t{}\t{}\t{}\n", clean(key), clean(title), clean(artist))
+}
+
+fn parse(l: &str) -> Option<(u64, u32, &str, &str, &str)> {
+    let mut f = l.splitn(5, '\t');
+    let at: u64 = f.next()?.parse().ok()?;
+    let heard: u32 = f.next()?.parse().ok()?;
+    let key = f.next()?;
+    let title = f.next()?;
+    let artist = f.next()?;
+    // (a year 2001 or later, under a day heard, a key: anything else is not a line of ours)
+    (at >= 1_000_000_000 && heard <= 86_400 && !key.is_empty()).then_some((at, heard, key, title, artist))
+}
+
+impl History {
+    pub fn file() -> PathBuf {
+        data_dir().join("history.tsv")
+    }
+
+    pub fn load() -> History {
+        Self::load_from(&Self::file(), KEEP, MAX_BYTES)
+    }
+
+    /// Reads a history file (none: an empty history). Lines that do not read are skipped, and so is a last line
+    /// without its end (written when the PC stopped). Too long: cut back to the last `keep` songs, for good.
+    pub fn load_from(path: &Path, keep: usize, max_bytes: u64) -> History {
+        let mut h = History { path: path.to_path_buf(), keep, max_bytes, ..Default::default() };
+        let text = fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let mut lines: Vec<&str> = text.split('\n').collect();
+        // after the last '\n' there is "" (a whole file) or a line cut in the middle
+        lines.pop();
+        for l in lines {
+            if let Some((at, heard, key, title, artist)) = parse(l.trim_end_matches('\r')) {
+                h.push(at, heard, key, title, artist);
+            }
+        }
+        if h.plays.len() > keep + keep / 10 {
+            h.trim();
+            h.rewrite();
+        }
+        h
+    }
+
+    fn push(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str) {
+        let song = match self.index.get(key) {
+            Some(i) => {
+                // the newest title and artist win (a song renamed by its tags)
+                let s = &mut self.songs[*i as usize];
+                if !title.is_empty() {
+                    s.title = title.to_string();
+                }
+                if !artist.is_empty() {
+                    s.artist = artist.to_string();
+                }
+                *i
+            }
+            None => {
+                let i = self.songs.len() as u32;
+                self.songs.push(Song { key: key.to_string(), title: title.to_string(), artist: artist.to_string() });
+                self.index.insert(key.to_string(), i);
+                i
+            }
+        };
+        self.plays.push(Play { at, heard, song });
+    }
+
+    /// Only the last `keep` songs heard.
+    fn trim(&mut self) {
+        if self.plays.len() > self.keep {
+            let cut = self.plays.len() - self.keep;
+            self.plays.drain(..cut);
+        }
+    }
+
+    /// The file written again from what is in memory (through a temporary file: never half a history).
+    fn rewrite(&self) {
+        if let Some(dir) = self.path.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let mut out = String::with_capacity(self.plays.len() * 80);
+        for p in &self.plays {
+            let s = &self.songs[p.song as usize];
+            out.push_str(&line(p.at, p.heard, &s.key, &s.title, &s.artist));
+        }
+        let tmp = self.path.with_extension("tmp");
+        if fs::write(&tmp, out).is_ok() {
+            let _ = fs::rename(&tmp, &self.path);
+        }
+    }
+
+    /// A song heard: in memory, and one line at the end of the file.
+    pub fn add(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str) {
+        let (key, title, artist) = (clean(key), clean(title), clean(artist));
+        if key.is_empty() {
+            return;
+        }
+        self.push(at, heard, &key, &title, &artist);
+        let size = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
+        if size > self.max_bytes || self.plays.len() > self.keep + self.keep / 10 {
+            self.trim();
+            self.rewrite();
+            return;
+        }
+        let _ = append(&self.path, &line(at, heard, &key, &title, &artist));
+    }
+
+    /// Everything forgotten, the file deleted.
+    pub fn erase(&mut self) {
+        self.plays.clear();
+        self.songs.clear();
+        self.index.clear();
+        let _ = fs::remove_file(&self.path);
+    }
+
+    pub fn song(&self, p: &Play) -> &Song {
+        &self.songs[p.song as usize]
+    }
+}
+
+/// Adds a line at the end of the file; a last line left without its end gets one first, so the new line stays whole.
+fn append(path: &Path, l: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut f = fs::OpenOptions::new().read(true).append(true).create(true).open(path)?;
+    let len = f.metadata()?.len();
+    let mut out = String::new();
+    if len > 0 {
+        let mut last = [0u8; 1];
+        f.seek(SeekFrom::Start(len - 1))?;
+        f.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            out.push('\n');
+        }
+    }
+    out.push_str(l);
+    f.write_all(out.as_bytes())
+}
+
+// ───────────────────────── the time of day where the PC is ─────────────────────────
+
+/// Seconds to add to a UTC time to get the PC's local time at that moment (Windows' rules, summer time included).
+pub fn local_offset(at: u64) -> i64 {
+    use std::cell::RefCell;
+    use windows::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    };
+    thread_local! {
+        // by the hour: the offset only changes twice a year
+        static SEEN: RefCell<HashMap<u64, i64>> = RefCell::new(HashMap::new());
+    }
+    let hour = at / 3600;
+    if let Some(o) = SEEN.with(|s| s.borrow().get(&hour).copied()) {
+        return o;
+    }
+    let t = (hour * 3600 + 11_644_473_600) * 10_000_000;
+    let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    let off = unsafe {
+        if FileTimeToSystemTime(&ft, &mut utc).is_ok() && SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_ok() {
+            let days = crate::recap::days_from_civil(local.wYear as i64, local.wMonth as u32, local.wDay as u32);
+            days * 86_400 + local.wHour as i64 * 3600 + local.wMinute as i64 * 60 + local.wSecond as i64 - (hour * 3600) as i64
+        } else {
+            0
+        }
+    };
+    SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.len() > 50_000 {
+            s.clear();
+        }
+        s.insert(hour, off);
+    });
+    off
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("plume-music-history-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const T: u64 = 1_780_000_000;
+
+    #[test]
+    fn append_and_reload() {
+        let d = dir("reload");
+        let f = d.join("history.tsv");
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        assert!(h.plays.is_empty());
+        h.add(T, 200, "yt:a", "Paper\tCrowns", "Dee Ombre");
+        h.add(T + 300, 12, "yt:b", "Tin Halo", "Dee Ombre");
+        h.add(T + 600, 180, "yt:a", "Paper Crowns (Live)", "Dee Ombre");
+        assert_eq!(h.plays.len(), 3);
+        assert_eq!(h.songs.len(), 2);
+        let again = History::load_from(&f, 1000, 1 << 20);
+        assert_eq!(again.plays, h.plays);
+        // a tab in a title never breaks a line; the newest title wins
+        assert_eq!(again.song(&again.plays[0]).title, "Paper Crowns (Live)");
+        assert_eq!(again.song(&again.plays[1]), &Song { key: "yt:b".into(), title: "Tin Halo".into(), artist: "Dee Ombre".into() });
+        let text = fs::read_to_string(&f).unwrap();
+        assert_eq!(text.lines().count(), 3);
+        assert!(text.starts_with(&format!("{T}\t200\tyt:a\tPaper Crowns\tDee Ombre\n")));
+        // erased: nothing left, not even the file
+        let mut again = again;
+        again.erase();
+        assert!(again.plays.is_empty() && !f.exists());
+        assert!(History::load_from(&f, 1000, 1 << 20).plays.is_empty());
+    }
+
+    #[test]
+    fn a_damaged_line_is_skipped() {
+        let d = dir("damaged");
+        let f = d.join("history.tsv");
+        // a good line, rubbish, a line with a missing field, a good line, then a line cut by a crash (no end)
+        fs::write(&f, format!("{T}\t200\tyt:a\tA\tB\nnot a line at all\n{T}\t20\tyt:x\tno artist field\n{}\t30\tyt:c\tC\tD\n{}\t4", T + 10, T + 20)).unwrap();
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        assert_eq!(h.plays.len(), 2);
+        assert_eq!(h.song(&h.plays[1]).key, "yt:c");
+        // the next line is written whole, on a line of its own
+        h.add(T + 30, 99, "yt:e", "E", "F");
+        let again = History::load_from(&f, 1000, 1 << 20);
+        assert_eq!(again.plays.len(), 3);
+        assert_eq!(again.plays[2], Play { at: T + 30, heard: 99, song: again.plays[2].song });
+        assert_eq!(again.song(&again.plays[2]).title, "E");
+        // a time from before 2001 or a day-long "heard" is not ours either
+        fs::write(&f, format!("12\t200\tyt:a\tA\tB\n{T}\t99999\tyt:a\tA\tB\n{T}\t1\t\tA\tB\n")).unwrap();
+        assert!(History::load_from(&f, 1000, 1 << 20).plays.is_empty());
+    }
+
+    #[test]
+    fn bounded() {
+        let d = dir("bound");
+        let f = d.join("history.tsv");
+        let mut h = History::load_from(&f, 50, 1 << 20);
+        for i in 0..200u64 {
+            h.add(T + i * 60, 100, &format!("yt:{}", i % 7), "Song", "Band");
+        }
+        // never more than the bound and a tenth in memory or in the file, and always the newest ones
+        assert!(h.plays.len() <= 55, "{}", h.plays.len());
+        assert_eq!(h.plays.last().unwrap().at, T + 199 * 60);
+        let again = History::load_from(&f, 50, 1 << 20);
+        assert!(again.plays.len() <= 55 && again.plays.len() >= 50);
+        assert_eq!(again.plays.last().unwrap().at, T + 199 * 60);
+        // a file grown past the bound (an older version, another PC): cut back when read
+        let big: String = (0..300u64).map(|i| line(T + i, 100, "yt:z", "Z", "Y")).collect();
+        fs::write(&f, big).unwrap();
+        let cut = History::load_from(&f, 50, 1 << 20);
+        assert_eq!(cut.plays.len(), 50);
+        assert_eq!(cut.plays[0].at, T + 250);
+        assert_eq!(fs::read_to_string(&f).unwrap().lines().count(), 50);
+        // too many bytes: cut back too
+        let mut h = History::load_from(&f, 50, 1_000);
+        h.add(T + 999, 1, "yt:q", &"x".repeat(150), "Y");
+        let text = fs::read_to_string(&f).unwrap();
+        assert_eq!(text.lines().count(), 50);
+        assert!(text.ends_with(&format!("{}\t1\tyt:q\t{}\tY\n", T + 999, "x".repeat(150))));
+    }
+
+    /// 50,000 songs: read in well under a second, about 4 MB.
+    #[test]
+    fn fifty_thousand() {
+        let d = dir("big");
+        let f = d.join("history.tsv");
+        let big: String =
+            (0..50_000u64).map(|i| line(T + i * 200, 180, &format!("yt:song{:05}", i % 3000), &format!("Song number {}", i % 3000), "Some Band")).collect();
+        fs::write(&f, &big).unwrap();
+        let t0 = std::time::Instant::now();
+        let h = History::load_from(&f, KEEP, MAX_BYTES);
+        assert_eq!(h.plays.len(), 50_000);
+        assert_eq!(h.songs.len(), 3000);
+        assert!(t0.elapsed().as_secs_f32() < 2.0, "{:?}", t0.elapsed());
+        assert!(big.len() < 5_000_000);
+    }
+
+    #[test]
+    fn local_time_is_a_whole_number_of_quarter_hours() {
+        let o = local_offset(T);
+        assert_eq!(o % 900, 0);
+        assert!(o.abs() <= 14 * 3600);
+    }
+}

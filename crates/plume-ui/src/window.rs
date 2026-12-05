@@ -267,8 +267,49 @@ fn state<'a>(hwnd: HWND) -> Option<&'a State> {
     unsafe { p.as_ref() }
 }
 
+/// La taille de l'interface choisie dans Plume Suite (1.0 : celle de Windows), en bits ; 0 : pas encore lue.
+static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// La taille de l'interface : un zoom de toutes les fenêtres du kit par-dessus l'échelle de l'écran (les mesures en
+/// DIP ne changent pas, tout est plus grand ou plus petit). Lue une fois dans le choix de Plume Suite (`look`).
+pub fn zoom() -> f32 {
+    use std::sync::atomic::Ordering;
+    let bits = ZOOM.load(Ordering::Relaxed);
+    if bits != 0 {
+        return f32::from_bits(bits);
+    }
+    let z = super::look::scale();
+    ZOOM.store(z.to_bits(), Ordering::Relaxed);
+    z
+}
+
+/// Change la taille de l'interface pour les fenêtres à venir ; une fenêtre ouverte suit par [`Window::rezoom`].
+pub fn set_zoom(z: f32) {
+    let z = if z.is_finite() && z > 0.0 { z.clamp(0.5, 3.0) } else { 1.0 };
+    ZOOM.store(z.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Pixels réels par DIP dans cette fenêtre : l'échelle de l'écran fois la taille choisie.
 fn scale_of(hwnd: HWND) -> f32 {
-    unsafe { GetDpiForWindow(hwnd) as f32 / 96.0 }
+    unsafe { GetDpiForWindow(hwnd) as f32 / 96.0 * zoom() }
+}
+
+/// L'espace de travail (sans la barre des tâches) de l'écran de la fenêtre, en pixels.
+fn work_area(hwnd: HWND) -> Option<RECT> {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) }.as_bool().then_some(mi.rcWork)
+}
+
+/// La taille minimale en pixels : celle demandée par l'appli, sans jamais dépasser l'écran.
+fn min_px(hwnd: HWND, min: (f32, f32)) -> (i32, i32) {
+    let s = scale_of(hwnd);
+    let (mut w, mut h) = ((min.0 * s) as i32, (min.1 * s) as i32);
+    if let Some(r) = work_area(hwnd) {
+        w = w.min(r.right - r.left);
+        h = h.min(r.bottom - r.top);
+    }
+    (w, h)
 }
 
 fn mods() -> Mods {
@@ -364,6 +405,37 @@ impl Window {
 
     pub fn scale(&self) -> f32 {
         scale_of(self.hwnd)
+    }
+
+    /// La taille de l'interface a changé ([`set_zoom`]) : la fenêtre redessine tout à la nouvelle taille, garde sa
+    /// place à l'écran et grandit seulement si elle devient plus petite que son minimum. À appeler hors d'un
+    /// événement (`cx.after`).
+    pub fn rezoom(&self) {
+        let Some(st) = state(self.hwnd) else { return };
+        if let Ok(mut c) = st.canvas.try_borrow_mut() {
+            c.set_dpi_f(unsafe { GetDpiForWindow(self.hwnd) } as f32 * zoom());
+        }
+        if !self.is_maximized() && !self.is_minimized() {
+            let mut r = RECT::default();
+            unsafe {
+                let _ = GetWindowRect(self.hwnd, &mut r);
+            }
+            let (mw, mh) = min_px(self.hwnd, st.min);
+            let (w, h) = ((r.right - r.left).max(mw), (r.bottom - r.top).max(mh));
+            if (w, h) != (r.right - r.left, r.bottom - r.top) {
+                // plus grande : elle reste dans l'écran
+                let (mut x, mut y) = (r.left, r.top);
+                if let Some(a) = work_area(self.hwnd) {
+                    x = x.min(a.right - w).max(a.left);
+                    y = y.min(a.bottom - h).max(a.top);
+                }
+                unsafe {
+                    let _ = SetWindowPos(self.hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+        }
+        dispatch(self.hwnd, st, Event::Scale);
+        self.repaint();
     }
 
     /// Point de l'écran (pixels) en coordonnées de la fenêtre (DIP).
@@ -748,7 +820,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_DPICHANGED => {
                 let rc = &*(lp.0 as *const RECT);
                 if let Ok(mut c) = st.canvas.try_borrow_mut() {
-                    c.set_dpi((wp.0 & 0xffff) as u32);
+                    c.set_dpi_f((wp.0 & 0xffff) as f32 * zoom());
                 }
                 let _ = SetWindowPos(hwnd, None, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 dispatch(hwnd, st, Event::Scale);
@@ -757,8 +829,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_GETMINMAXINFO => {
                 let info = &mut *(lp.0 as *mut MINMAXINFO);
-                let s = scale_of(hwnd);
-                info.ptMinTrackSize = POINT { x: (st.min.0 * s) as i32, y: (st.min.1 * s) as i32 };
+                let (x, y) = min_px(hwnd, st.min);
+                info.ptMinTrackSize = POINT { x, y };
                 LRESULT(0)
             }
             WM_ACTIVATE => {
@@ -988,7 +1060,11 @@ pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Ha
         let dpi = GetDpiForWindow(hwnd);
         let st = Box::new(State {
             handler: RefCell::new(make(win)),
-            canvas: RefCell::new(Canvas::new(gfx.clone(), hwnd, dpi)),
+            canvas: RefCell::new({
+                let mut c = Canvas::new(gfx.clone(), hwnd, dpi);
+                c.set_dpi_f(dpi as f32 * zoom());
+                c
+            }),
             min: o.min,
             tracking: Cell::new(false),
             tracking_nc: Cell::new(false),
@@ -1004,9 +1080,22 @@ pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Ha
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
         WINDOWS.with(|n| n.set(n.get() + 1));
         win.set_dark(o.dark);
-        // taille demandée, et cadre recalculé maintenant que la fenêtre a son état
-        let s = dpi as f32 / 96.0;
-        let _ = SetWindowPos(hwnd, None, 0, 0, (o.size.0 * s) as i32, (o.size.1 * s) as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        // taille demandée (jamais plus grande que l'écran, même agrandie par la taille choisie), et cadre recalculé
+        // maintenant que la fenêtre a son état
+        let s = scale_of(hwnd);
+        let (mut w, mut h) = ((o.size.0 * s) as i32, (o.size.1 * s) as i32);
+        let mut flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        let (mut x, mut y) = (0, 0);
+        if let Some(a) = work_area(hwnd) {
+            let (aw, ah) = (a.right - a.left, a.bottom - a.top);
+            if w > aw - 32 || h > ah - 32 {
+                // trop grande pour l'écran : elle le remplit presque, au milieu
+                (w, h) = (w.min(aw - 32).max(200), h.min(ah - 32).max(150));
+                (x, y) = (a.left + (aw - w) / 2, a.top + (ah - h) / 2);
+                flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+            }
+        }
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, flags);
         let mut show = if o.activate { SW_SHOWNORMAL } else { SW_SHOWNOACTIVATE };
         if let Some(p) = o.placement.filter(|p| p.w >= 300 && p.h >= 200) {
             // Windows ramène de lui-même à l'écran une fenêtre dont le moniteur a disparu

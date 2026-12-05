@@ -7,6 +7,23 @@ use plume_ui::{Align, Canvas, Color, Font, Rect, icons, rect};
 /// Inner padding of a card.
 const PAD: f32 = 20.0;
 
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
+/// own name.
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|l| (l.1, l.2))).collect()
+}
+
+/// The setting as the list knows it: a code of Plume's languages, anything else is "system".
+pub fn lang_code(setting: &str) -> &'static str {
+    plume_ui::lang::ALL.iter().find(|l| l.1 == setting).map_or("system", |l| l.1)
+}
+
+/// What the language drop-down shows: the language's own name, or "System".
+pub fn lang_label(setting: &str) -> &'static str {
+    let code = lang_code(setting);
+    lang_choices().into_iter().find(|c| c.0 == code).map_or("", |c| c.1)
+}
+
 impl App {
     /// A row: label (and a line under it) on the left, leaving `reserve` on the right for its control; returns the
     /// row for the control.
@@ -101,11 +118,16 @@ impl App {
         self.choices(c, r, &labels, cur, "theme");
         ry += r.h;
         self.divider(c, x, ry, w);
-        let labels = [tr("System"), "English", "Français"];
-        let cw = Self::choices_w(c, &labels);
+        let label = lang_label(&self.set.lang);
+        let cw = c.text_width(label, Font::SmallBold) + 52.0;
         let r = self.row(c, x, ry, w, tr("Language"), "", cw);
-        let cur = ["system", "en", "fr"].iter().position(|t| *t == self.set.lang).unwrap_or(0);
-        self.choices(c, r, &labels, cur, "lang");
+        let b = rect(r.right() - PAD - cw, r.y + (r.h - 32.0) / 2.0, cw, 32.0);
+        let hit = Hit::Btn("lang_menu");
+        let open = self.menu.as_ref().is_some_and(|m| m.langs);
+        c.fill_round(b, 16.0, if open || self.hovered(&hit) { p.fill2 } else { p.fill });
+        c.text(label, rect(b.x + 16.0, b.y, cw - 40.0, 32.0), Font::SmallBold, p.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 28.0, b.y + 9.0, 14.0, 14.0), p.t2);
+        self.hits.add(b, hit);
         ry += r.h;
         self.divider(c, x, ry, w);
         let r = self.row(c, x, ry, w, tr("Dark pages"), tr("Shows pages in dark colors (the file is not changed)."), 46.0);
@@ -149,5 +171,36 @@ impl App {
             p.t3,
             Align::Left,
         );
+    }
+}
+
+impl App {
+    /// The list of languages, under the language drop-down.
+    pub(super) fn open_lang_menu(&mut self) {
+        let at = self.hits.rect_of(|h| *h == Hit::Btn("lang_menu")).unwrap_or_default();
+        let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), code)).collect();
+        self.menu = Some(super::Menu { x: at.x, y: at.bottom() + 4.0, items, more: false, langs: true });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, Lang};
+
+    #[test]
+    fn every_language_is_offered() {
+        let list = lang_choices();
+        assert_eq!(list.len(), ALL.len() + 1);
+        assert_eq!(list[0].0, "system");
+        for (l, code, name) in ALL {
+            assert!(list.contains(&(code, name)), "{code}");
+            assert_eq!((lang_code(code), lang_label(code)), (code, name));
+            // the code kept in the settings is the one `i18n::set` turns into that language
+            assert_eq!(Lang::parse(lang_code(code)), Some(l));
+        }
+        for other in ["system", "", "xx", "english"] {
+            assert_eq!((lang_code(other), lang_label(other)), ("system", list[0].1));
+        }
     }
 }

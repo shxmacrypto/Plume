@@ -545,7 +545,9 @@ impl App {
                 self.settings_changed(cx);
             }
             "lang" => {
-                self.set.lang = ["system", "en", "fr"][i.min(2)].into();
+                self.lang_menu = None;
+                let choices = super::lang_choices();
+                self.set.lang = choices[i.min(choices.len() - 1)].0.into();
                 self.settings_changed(cx);
             }
             _ => {}

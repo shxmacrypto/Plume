@@ -1,0 +1,2501 @@
+{
+ "app": "music",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Home",
+   "fr": "Accueil"
+  },
+  {
+   "id": 1,
+   "en": "For you",
+   "fr": "Pour vous"
+  },
+  {
+   "id": 2,
+   "en": "Your mixes",
+   "fr": "Vos mix"
+  },
+  {
+   "id": 3,
+   "en": "Because you listen to {g}",
+   "fr": "Parce que vous écoutez {g}"
+  },
+  {
+   "id": 4,
+   "en": "{g} mix",
+   "fr": "Mix {g}"
+  },
+  {
+   "id": 417,
+   "en": "Recap",
+   "fr": "Récap"
+  },
+  {
+   "id": 418,
+   "en": "This month",
+   "fr": "Ce mois-ci"
+  },
+  {
+   "id": 419,
+   "en": "This year",
+   "fr": "Cette année"
+  },
+  {
+   "id": 420,
+   "en": "All time",
+   "fr": "Depuis le début"
+  },
+  {
+   "id": 421,
+   "en": "Time listened",
+   "fr": "Temps d'écoute"
+  },
+  {
+   "id": 422,
+   "en": "{h} h {m} min",
+   "fr": "{h} h {m} min"
+  },
+  {
+   "id": 423,
+   "en": "{m} min",
+   "fr": "{m} min"
+  },
+  {
+   "id": 424,
+   "en": "1 play",
+   "fr": "1 écoute"
+  },
+  {
+   "id": 425,
+   "en": "Different songs",
+   "fr": "Titres différents"
+  },
+  {
+   "id": 426,
+   "en": "Different artists",
+   "fr": "Artistes différents"
+  },
+  {
+   "id": 427,
+   "en": "Best streak",
+   "fr": "Meilleure série"
+  },
+  {
+   "id": 428,
+   "en": "1 day",
+   "fr": "1 jour"
+  },
+  {
+   "id": 429,
+   "en": "{n} days",
+   "fr": "{n} jours"
+  },
+  {
+   "id": 430,
+   "en": "You listen most",
+   "fr": "Vous écoutez le plus"
+  },
+  {
+   "id": 431,
+   "en": "around {h}",
+   "fr": "vers {h}"
+  },
+  {
+   "id": 432,
+   "en": "Top artists",
+   "fr": "Artistes les plus écoutés"
+  },
+  {
+   "id": 433,
+   "en": "Top songs",
+   "fr": "Titres les plus écoutés"
+  },
+  {
+   "id": 434,
+   "en": "Top genres",
+   "fr": "Genres les plus écoutés"
+  },
+  {
+   "id": 435,
+   "en": "Top genre",
+   "fr": "Genre favori"
+  },
+  {
+   "id": 436,
+   "en": "Genres show once For you has learned the genres of your songs.",
+   "fr": "Les genres s'affichent une fois que Pour vous connaît les genres de vos titres."
+  },
+  {
+   "id": 437,
+   "en": "Save as picture",
+   "fr": "Enregistrer en image"
+  },
+  {
+   "id": 438,
+   "en": "PNG picture",
+   "fr": "Image PNG"
+  },
+  {
+   "id": 439,
+   "en": "Picture saved",
+   "fr": "Image enregistrée"
+  },
+  {
+   "id": 440,
+   "en": "Could not save the picture.",
+   "fr": "Impossible d'enregistrer l'image."
+  },
+  {
+   "id": 441,
+   "en": "My Recap",
+   "fr": "Mon récap"
+  },
+  {
+   "id": 442,
+   "en": "{n} artists",
+   "fr": "{n} artistes"
+  },
+  {
+   "id": 443,
+   "en": "Listening history is off",
+   "fr": "L'historique d'écoute est désactivé"
+  },
+  {
+   "id": 444,
+   "en": "Your Recap is made from the songs you listen to, kept on this PC only. Turn the history on to start it.",
+   "fr": "Votre récap est fait des titres que vous écoutez, gardés sur ce PC uniquement. Activez l'historique pour le commencer."
+  },
+  {
+   "id": 445,
+   "en": "Turn it on",
+   "fr": "L'activer"
+  },
+  {
+   "id": 446,
+   "en": "Your Recap fills in as you listen",
+   "fr": "Votre récap se remplit à mesure que vous écoutez"
+  },
+  {
+   "id": 447,
+   "en": "Not enough songs for this period yet. Your history goes back to {d}: try a longer period, or listen a little.",
+   "fr": "Pas encore assez de titres pour cette période. Votre historique remonte au {d} : essayez une période plus longue, ou écoutez un peu."
+  },
+  {
+   "id": 448,
+   "en": "From now on, each song you listen to counts, on this PC only. After a few songs, your time listened, top artists, songs and genres, the day and hour you listen most and your best streak will show here.",
+   "fr": "Dès maintenant, chaque titre écouté compte, sur ce PC uniquement. Après quelques titres, vous verrez ici votre temps d'écoute, vos artistes, titres et genres préférés, le jour et l'heure où vous écoutez le plus et votre meilleure série."
+  },
+  {
+   "id": 449,
+   "en": "Listening history",
+   "fr": "Historique d'écoute"
+  },
+  {
+   "id": 450,
+   "en": "The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere.",
+   "fr": "Les titres que vous écoutez, pour votre récap et Pour vous. Il reste sur ce PC et n'est jamais envoyé nulle part."
+  },
+  {
+   "id": 451,
+   "en": "1 song kept",
+   "fr": "1 titre gardé"
+  },
+  {
+   "id": 452,
+   "en": "{n} songs kept",
+   "fr": "{n} titres gardés"
+  },
+  {
+   "id": 453,
+   "en": "Erase the listening history",
+   "fr": "Effacer l'historique d'écoute"
+  },
+  {
+   "id": 454,
+   "en": "Erase",
+   "fr": "Effacer"
+  },
+  {
+   "id": 455,
+   "en": "Erase for good?",
+   "fr": "Effacer pour de bon ?"
+  },
+  {
+   "id": 456,
+   "en": "Listening history erased",
+   "fr": "Historique d'écoute effacé"
+  },
+  {
+   "id": 5,
+   "en": "Discoveries",
+   "fr": "Découvertes"
+  },
+  {
+   "id": 6,
+   "en": "Some you love, some new",
+   "fr": "Vos favoris et des nouveautés"
+  },
+  {
+   "id": 7,
+   "en": "New songs for you",
+   "fr": "Des nouveautés pour vous"
+  },
+  {
+   "id": 8,
+   "en": "Refresh",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 9,
+   "en": "Updating…",
+   "fr": "Mise à jour…"
+  },
+  {
+   "id": 10,
+   "en": "Getting to know your music… {a} of {b} songs",
+   "fr": "Découverte de vos goûts… {a} titres sur {b}"
+  },
+  {
+   "id": 11,
+   "en": "Like songs or add them to a playlist: songs and mixes chosen for you will show here.",
+   "fr": "Aimez des titres ou ajoutez-les à une playlist : des titres et des mix choisis pour vous apparaîtront ici."
+  },
+  {
+   "id": 12,
+   "en": "Mix for you",
+   "fr": "Mix pour vous"
+  },
+  {
+   "id": 13,
+   "en": "Save to my playlists",
+   "fr": "Enregistrer dans mes playlists"
+  },
+  {
+   "id": 14,
+   "en": "Open the playlist",
+   "fr": "Ouvrir la playlist"
+  },
+  {
+   "id": 15,
+   "en": "Saved to your playlists",
+   "fr": "Enregistrée dans vos playlists"
+  },
+  {
+   "id": 16,
+   "en": "This mix has been renewed.",
+   "fr": "Ce mix a été renouvelé."
+  },
+  {
+   "id": 17,
+   "en": "Suggestions for you",
+   "fr": "Suggestions pour vous"
+  },
+  {
+   "id": 18,
+   "en": "Songs and mixes chosen from the genres of your playlists, on the Search page. The titles and artists of the songs of your playlists go to Apple's search to learn their genre, and YouTube Music gives the songs.",
+   "fr": "Des titres et des mix choisis selon les genres de vos playlists, sur la page Rechercher. Les titres et les artistes de vos playlists vont à la recherche d'Apple pour connaître leur genre, et YouTube Music donne les titres."
+  },
+  {
+   "id": 19,
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 20,
+   "en": "Library",
+   "fr": "Bibliothèque"
+  },
+  {
+   "id": 21,
+   "en": "Songs",
+   "fr": "Titres"
+  },
+  {
+   "id": 22,
+   "en": "Albums",
+   "fr": "Albums"
+  },
+  {
+   "id": 23,
+   "en": "Artists",
+   "fr": "Artistes"
+  },
+  {
+   "id": 24,
+   "en": "Liked songs",
+   "fr": "Titres likés"
+  },
+  {
+   "id": 25,
+   "en": "Downloads",
+   "fr": "Téléchargements"
+  },
+  {
+   "id": 26,
+   "en": "Playlists",
+   "fr": "Playlists"
+  },
+  {
+   "id": 27,
+   "en": "New playlist",
+   "fr": "Nouvelle playlist"
+  },
+  {
+   "id": 28,
+   "en": "Import a playlist",
+   "fr": "Importer une playlist"
+  },
+  {
+   "id": 29,
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 30,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 31,
+   "en": "Good morning",
+   "fr": "Bonjour"
+  },
+  {
+   "id": 32,
+   "en": "Good afternoon",
+   "fr": "Bon après-midi"
+  },
+  {
+   "id": 33,
+   "en": "Good evening",
+   "fr": "Bonsoir"
+  },
+  {
+   "id": 34,
+   "en": "Recently played",
+   "fr": "Écoutés récemment"
+  },
+  {
+   "id": 35,
+   "en": "Recently added",
+   "fr": "Ajoutés récemment"
+  },
+  {
+   "id": 36,
+   "en": "Your playlists",
+   "fr": "Vos playlists"
+  },
+  {
+   "id": 37,
+   "en": "Made for you",
+   "fr": "Pour vous"
+  },
+  {
+   "id": 38,
+   "en": "Start listening",
+   "fr": "Commencez à écouter"
+  },
+  {
+   "id": 39,
+   "en": "Search for a song, an artist or an album, or import a playlist from Spotify, Apple Music, Deezer or SoundCloud.",
+   "fr": "Cherchez un titre, un artiste ou un album, ou importez une playlist de Spotify, Apple Music, Deezer ou SoundCloud."
+  },
+  {
+   "id": 40,
+   "en": "What do you want to listen to?",
+   "fr": "Que voulez-vous écouter ?"
+  },
+  {
+   "id": 41,
+   "en": "On YouTube Music",
+   "fr": "Sur YouTube Music"
+  },
+  {
+   "id": 42,
+   "en": "In your library",
+   "fr": "Dans votre bibliothèque"
+  },
+  {
+   "id": 43,
+   "en": "Recent searches",
+   "fr": "Recherches récentes"
+  },
+  {
+   "id": 44,
+   "en": "No results",
+   "fr": "Aucun résultat"
+  },
+  {
+   "id": 45,
+   "en": "Searching…",
+   "fr": "Recherche…"
+  },
+  {
+   "id": 46,
+   "en": "Play",
+   "fr": "Lecture"
+  },
+  {
+   "id": 47,
+   "en": "Pause",
+   "fr": "Pause"
+  },
+  {
+   "id": 48,
+   "en": "Shuffle",
+   "fr": "Aléatoire"
+  },
+  {
+   "id": 49,
+   "en": "Repeat",
+   "fr": "Répéter"
+  },
+  {
+   "id": 50,
+   "en": "Next",
+   "fr": "Suivant"
+  },
+  {
+   "id": 51,
+   "en": "Previous",
+   "fr": "Précédent"
+  },
+  {
+   "id": 52,
+   "en": "Lyrics",
+   "fr": "Paroles"
+  },
+  {
+   "id": 53,
+   "en": "Queue",
+   "fr": "File d'attente"
+  },
+  {
+   "id": 54,
+   "en": "Now playing",
+   "fr": "En cours"
+  },
+  {
+   "id": 55,
+   "en": "Next up",
+   "fr": "À suivre"
+  },
+  {
+   "id": 56,
+   "en": "Download",
+   "fr": "Télécharger"
+  },
+  {
+   "id": 57,
+   "en": "Downloaded",
+   "fr": "Téléchargé"
+  },
+  {
+   "id": 58,
+   "en": "Downloading…",
+   "fr": "Téléchargement…"
+  },
+  {
+   "id": 59,
+   "en": "Download all",
+   "fr": "Tout télécharger"
+  },
+  {
+   "id": 60,
+   "en": "Like",
+   "fr": "J'aime"
+  },
+  {
+   "id": 61,
+   "en": "Play next",
+   "fr": "Lire ensuite"
+  },
+  {
+   "id": 62,
+   "en": "Add to queue",
+   "fr": "Ajouter à la file"
+  },
+  {
+   "id": 63,
+   "en": "Add to playlist",
+   "fr": "Ajouter à une playlist"
+  },
+  {
+   "id": 64,
+   "en": "Remove from playlist",
+   "fr": "Retirer de la playlist"
+  },
+  {
+   "id": 65,
+   "en": "Go to album",
+   "fr": "Voir l'album"
+  },
+  {
+   "id": 66,
+   "en": "Go to artist",
+   "fr": "Voir l'artiste"
+  },
+  {
+   "id": 67,
+   "en": "Rename",
+   "fr": "Renommer"
+  },
+  {
+   "id": 68,
+   "en": "Delete playlist",
+   "fr": "Supprimer la playlist"
+  },
+  {
+   "id": 69,
+   "en": "Show in folder",
+   "fr": "Afficher dans le dossier"
+  },
+  {
+   "id": 70,
+   "en": "Copy link",
+   "fr": "Copier le lien"
+  },
+  {
+   "id": 71,
+   "en": "Song radio",
+   "fr": "Radio du titre"
+  },
+  {
+   "id": 72,
+   "en": "{n} songs",
+   "fr": "{n} titres"
+  },
+  {
+   "id": 73,
+   "en": "1 song",
+   "fr": "1 titre"
+  },
+  {
+   "id": 74,
+   "en": "Playlist",
+   "fr": "Playlist"
+  },
+  {
+   "id": 75,
+   "en": "Album",
+   "fr": "Album"
+  },
+  {
+   "id": 76,
+   "en": "Artist",
+   "fr": "Artiste"
+  },
+  {
+   "id": 77,
+   "en": "Title",
+   "fr": "Titre"
+  },
+  {
+   "id": 78,
+   "en": "Duration",
+   "fr": "Durée"
+  },
+  {
+   "id": 79,
+   "en": "No lyrics for this song.",
+   "fr": "Pas de paroles pour ce titre."
+  },
+  {
+   "id": 80,
+   "en": "Looking for lyrics…",
+   "fr": "Recherche des paroles…"
+  },
+  {
+   "id": 81,
+   "en": "Lyrics from {s}",
+   "fr": "Paroles : {s}"
+  },
+  {
+   "id": 82,
+   "en": "Nothing is playing",
+   "fr": "Rien en cours"
+  },
+  {
+   "id": 83,
+   "en": "The queue is empty.",
+   "fr": "La file d'attente est vide."
+  },
+  {
+   "id": 84,
+   "en": "Paste a link to a playlist, an album or a song from Spotify, Apple Music, SoundCloud or YouTube.",
+   "fr": "Collez le lien d'une playlist, d'un album ou d'un titre de Spotify, Apple Music, SoundCloud ou YouTube."
+  },
+  {
+   "id": 85,
+   "en": "Reading the link…",
+   "fr": "Lecture du lien…"
+  },
+  {
+   "id": 86,
+   "en": "Finding the songs on YouTube Music: {a} of {b}",
+   "fr": "Recherche des titres sur YouTube Music : {a} sur {b}"
+  },
+  {
+   "id": 87,
+   "en": "Imported: {a} songs, {b} not found",
+   "fr": "Importée : {a} titres, {b} introuvables"
+  },
+  {
+   "id": 88,
+   "en": "Imported: {a} songs",
+   "fr": "Importée : {a} titres"
+  },
+  {
+   "id": 89,
+   "en": "Paste copied songs",
+   "fr": "Coller les titres copiés"
+  },
+  {
+   "id": 90,
+   "en": "Link: 100 songs max",
+   "fr": "Lien : 100 titres max"
+  },
+  {
+   "id": 91,
+   "en": "Copy & paste: no limit",
+   "fr": "Copier-coller : sans limite"
+  },
+  {
+   "id": 92,
+   "en": "Link: every song",
+   "fr": "Lien : tous les titres"
+  },
+  {
+   "id": 93,
+   "en": "Spotify, every song: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs.",
+   "fr": "Spotify, tous les titres : ouvrez la playlist dans Spotify, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
+  },
+  {
+   "id": 94,
+   "en": "Paste a link to a playlist, an album or a song from Spotify, Apple Music, Deezer, SoundCloud or YouTube.",
+   "fr": "Collez le lien d'une playlist, d'un album ou d'un titre de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
+  },
+  {
+   "id": 95,
+   "en": "A whole Spotify playlist: open it in Spotify, press Ctrl+A then Ctrl+C, then Paste copied songs.",
+   "fr": "Une playlist Spotify entière : ouvrez-la dans Spotify, faites Ctrl+A puis Ctrl+C, puis Coller les titres copiés."
+  },
+  {
+   "id": 96,
+   "en": "Songs from Spotify",
+   "fr": "Titres de Spotify"
+  },
+  {
+   "id": 97,
+   "en": "For all of them: in Spotify, open the playlist, press Ctrl+A then Ctrl+C, then click Paste copied songs.",
+   "fr": "Pour tous les avoir : dans Spotify, ouvrez la playlist, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
+  },
+  {
+   "id": 98,
+   "en": "No Spotify songs were copied. In Spotify, open the playlist, press Ctrl+A then Ctrl+C, and try again.",
+   "fr": "Aucun titre Spotify copié. Dans Spotify, ouvrez la playlist, faites Ctrl+A puis Ctrl+C, et réessayez."
+  },
+  {
+   "id": 99,
+   "en": "Spotify only shows the first 100 songs of a shared link.",
+   "fr": "Spotify ne montre que les 100 premiers titres d'un lien partagé."
+  },
+  {
+   "id": 100,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 101,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 102,
+   "en": "Done",
+   "fr": "Terminé"
+  },
+  {
+   "id": 103,
+   "en": "Create",
+   "fr": "Créer"
+  },
+  {
+   "id": 104,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 105,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 106,
+   "en": "My playlist #{n}",
+   "fr": "Ma playlist n°{n}"
+  },
+  {
+   "id": 107,
+   "en": "Plume Music needs yt-dlp to play songs from YouTube and SoundCloud (a free tool, 20 MB, shared with Plume Web).",
+   "fr": "Plume Music a besoin de yt-dlp pour lire les titres de YouTube et SoundCloud (un outil libre, 20 Mo, partagé avec Plume Web)."
+  },
+  {
+   "id": 108,
+   "en": "Install yt-dlp",
+   "fr": "Installer yt-dlp"
+  },
+  {
+   "id": 109,
+   "en": "Installing…",
+   "fr": "Installation…"
+  },
+  {
+   "id": 110,
+   "en": "Only download music you have the right to keep.",
+   "fr": "Ne téléchargez que la musique que vous avez le droit de garder."
+  },
+  {
+   "id": 111,
+   "en": "Could not play this song: {s}",
+   "fr": "Impossible de lire ce titre : {s}"
+  },
+  {
+   "id": 112,
+   "en": "Could not find this song.",
+   "fr": "Titre introuvable."
+  },
+  {
+   "id": 113,
+   "en": "Added to {s}",
+   "fr": "Ajouté à {s}"
+  },
+  {
+   "id": 114,
+   "en": "Added to the queue",
+   "fr": "Ajouté à la file"
+  },
+  {
+   "id": 115,
+   "en": "Saved to Downloads",
+   "fr": "Enregistré dans Téléchargements"
+  },
+  {
+   "id": 116,
+   "en": "Playlist created",
+   "fr": "Playlist créée"
+  },
+  {
+   "id": 117,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 118,
+   "en": "Scanning your music…",
+   "fr": "Analyse de votre musique…"
+  },
+  {
+   "id": 119,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 120,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 121,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 122,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 123,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 124,
+   "en": "Accent color",
+   "fr": "Couleur d'accent"
+  },
+  {
+   "id": 125,
+   "en": "From the cover",
+   "fr": "Celle de la pochette"
+  },
+  {
+   "id": 126,
+   "en": "Now playing background",
+   "fr": "Fond de « En cours »"
+  },
+  {
+   "id": 127,
+   "en": "Animated GIF",
+   "fr": "GIF animé"
+  },
+  {
+   "id": 128,
+   "en": "Plain",
+   "fr": "Uni"
+  },
+  {
+   "id": 129,
+   "en": "Choose a GIF…",
+   "fr": "Choisir un GIF…"
+  },
+  {
+   "id": 130,
+   "en": "Also behind the whole window",
+   "fr": "Aussi derrière toute la fenêtre"
+  },
+  {
+   "id": 131,
+   "en": "Animated album covers",
+   "fr": "Pochettes animées"
+  },
+  {
+   "id": 132,
+   "en": "When Apple Music has a motion cover for the album (needs FFmpeg).",
+   "fr": "Quand Apple Music a une pochette animée pour l'album (nécessite FFmpeg)."
+  },
+  {
+   "id": 133,
+   "en": "Reduce motion",
+   "fr": "Réduire les animations"
+  },
+  {
+   "id": 134,
+   "en": "Playback",
+   "fr": "Lecture audio"
+  },
+  {
+   "id": 135,
+   "en": "Crossfade",
+   "fr": "Fondu enchaîné"
+  },
+  {
+   "id": 136,
+   "en": "Off",
+   "fr": "Désactivé"
+  },
+  {
+   "id": 137,
+   "en": "Gapless playback",
+   "fr": "Lecture sans blanc"
+  },
+  {
+   "id": 138,
+   "en": "Normalize volume",
+   "fr": "Normaliser le volume"
+  },
+  {
+   "id": 139,
+   "en": "Uses the songs' ReplayGain when they have one.",
+   "fr": "Utilise le ReplayGain des titres quand ils en ont un."
+  },
+  {
+   "id": 140,
+   "en": "Autoplay",
+   "fr": "Lecture automatique"
+  },
+  {
+   "id": 141,
+   "en": "When the queue ends, keep playing similar songs.",
+   "fr": "À la fin de la file, continuer avec des titres similaires."
+  },
+  {
+   "id": 142,
+   "en": "Allow explicit songs",
+   "fr": "Autoriser les titres explicites"
+  },
+  {
+   "id": 143,
+   "en": "Equalizer",
+   "fr": "Égaliseur"
+  },
+  {
+   "id": 144,
+   "en": "Preset",
+   "fr": "Préréglage"
+  },
+  {
+   "id": 145,
+   "en": "Preamp",
+   "fr": "Préampli"
+  },
+  {
+   "id": 146,
+   "en": "Downloads and storage",
+   "fr": "Téléchargements et stockage"
+  },
+  {
+   "id": 147,
+   "en": "Format",
+   "fr": "Format"
+  },
+  {
+   "id": 148,
+   "en": "M4A (original, no loss)",
+   "fr": "M4A (original, sans perte)"
+  },
+  {
+   "id": 149,
+   "en": "MP3 320 kbps (FFmpeg)",
+   "fr": "MP3 320 kbit/s (FFmpeg)"
+  },
+  {
+   "id": 150,
+   "en": "Download folder",
+   "fr": "Dossier de téléchargement"
+  },
+  {
+   "id": 151,
+   "en": "Change…",
+   "fr": "Changer…"
+  },
+  {
+   "id": 152,
+   "en": "Music folders",
+   "fr": "Dossiers de musique"
+  },
+  {
+   "id": 153,
+   "en": "Add a folder…",
+   "fr": "Ajouter un dossier…"
+  },
+  {
+   "id": 154,
+   "en": "Rescan",
+   "fr": "Réanalyser"
+  },
+  {
+   "id": 155,
+   "en": "Cache for streamed songs",
+   "fr": "Cache des titres écoutés"
+  },
+  {
+   "id": 156,
+   "en": "Clear",
+   "fr": "Vider"
+  },
+  {
+   "id": 157,
+   "en": "Lyrics size",
+   "fr": "Taille des paroles"
+  },
+  {
+   "id": 158,
+   "en": "Small",
+   "fr": "Petite"
+  },
+  {
+   "id": 159,
+   "en": "Medium",
+   "fr": "Moyenne"
+  },
+  {
+   "id": 160,
+   "en": "Large",
+   "fr": "Grande"
+  },
+  {
+   "id": 161,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 162,
+   "en": "Tools",
+   "fr": "Outils"
+  },
+  {
+   "id": 163,
+   "en": "Installed",
+   "fr": "Installé"
+  },
+  {
+   "id": 164,
+   "en": "Not installed",
+   "fr": "Non installé"
+  },
+  {
+   "id": 165,
+   "en": "Install FFmpeg",
+   "fr": "Installer FFmpeg"
+  },
+  {
+   "id": 166,
+   "en": "Keyboard shortcuts",
+   "fr": "Raccourcis clavier"
+  },
+  {
+   "id": 167,
+   "en": "Sleep timer",
+   "fr": "Minuteur de mise en veille"
+  },
+  {
+   "id": 168,
+   "en": "Stop in {n} min",
+   "fr": "Arrêt dans {n} min"
+  },
+  {
+   "id": 169,
+   "en": "End of song",
+   "fr": "Fin du titre"
+  },
+  {
+   "id": 170,
+   "en": "Notifications",
+   "fr": "Notifications"
+  },
+  {
+   "id": 171,
+   "en": "Show the song in Windows' media overlay and use the media keys.",
+   "fr": "Afficher le titre dans le panneau multimédia de Windows et utiliser les touches multimédia."
+  },
+  {
+   "id": 172,
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 173,
+   "en": "Update",
+   "fr": "Mettre à jour"
+  },
+  {
+   "id": 174,
+   "en": "Explicit",
+   "fr": "Explicite"
+  },
+  {
+   "id": 175,
+   "en": "Matching…",
+   "fr": "Correspondance…"
+  },
+  {
+   "id": 176,
+   "en": "Not found on YouTube Music",
+   "fr": "Introuvable sur YouTube Music"
+  },
+  {
+   "id": 177,
+   "en": "Volume",
+   "fr": "Volume"
+  },
+  {
+   "id": 178,
+   "en": "Full screen",
+   "fr": "Plein écran"
+  },
+  {
+   "id": 179,
+   "en": "Stage: the music video and the words alone",
+   "fr": "Scène : le clip et les paroles seuls"
+  },
+  {
+   "id": 180,
+   "en": "Stage",
+   "fr": "Scène"
+  },
+  {
+   "id": 181,
+   "en": "Mini player",
+   "fr": "Mini lecteur"
+  },
+  {
+   "id": 182,
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 183,
+   "en": "Clear queue",
+   "fr": "Vider la file"
+  },
+  {
+   "id": 184,
+   "en": "Radio",
+   "fr": "Radio"
+  },
+  {
+   "id": 185,
+   "en": "Similar songs",
+   "fr": "Titres similaires"
+  },
+  {
+   "id": 186,
+   "en": "Songs can be put in order in a playlist. Add these to one first.",
+   "fr": "Les titres se mettent dans l'ordre dans une playlist. Ajoutez d'abord ceux-ci à l'une d'elles."
+  },
+  {
+   "id": 187,
+   "en": "This list is sorted by itself. Songs can be put in order in a playlist.",
+   "fr": "Cette liste se trie toute seule. Les titres se mettent dans l'ordre dans une playlist."
+  },
+  {
+   "id": 188,
+   "en": "Move to top",
+   "fr": "Placer tout en haut"
+  },
+  {
+   "id": 189,
+   "en": "Move to bottom",
+   "fr": "Placer tout en bas"
+  },
+  {
+   "id": 190,
+   "en": "New order saved. Ctrl+Z to undo.",
+   "fr": "Nouvel ordre enregistré. Ctrl+Z pour annuler."
+  },
+  {
+   "id": 191,
+   "en": "{s}: the last move is undone.",
+   "fr": "{s} : le dernier déplacement est annulé."
+  },
+  {
+   "id": 192,
+   "en": "No move to undo.",
+   "fr": "Aucun déplacement à annuler."
+  },
+  {
+   "id": 193,
+   "en": "Move the selected songs in their playlist",
+   "fr": "Déplacer les titres sélectionnés dans leur playlist"
+  },
+  {
+   "id": 194,
+   "en": "Undo the last move",
+   "fr": "Annuler le dernier déplacement"
+  },
+  {
+   "id": 195,
+   "en": "Select all the songs",
+   "fr": "Sélectionner tous les titres"
+  },
+  {
+   "id": 196,
+   "en": "Play the selected song",
+   "fr": "Lire le titre sélectionné"
+  },
+  {
+   "id": 197,
+   "en": "Next / Previous",
+   "fr": "Suivant / Précédent"
+  },
+  {
+   "id": 198,
+   "en": "Shuffle / Repeat",
+   "fr": "Aléatoire / Répéter"
+  },
+  {
+   "id": 199,
+   "en": "This playlist was already here: it was updated.",
+   "fr": "Cette playlist était déjà là : elle a été mise à jour."
+  },
+  {
+   "id": 200,
+   "en": "No new song.",
+   "fr": "Aucun nouveau titre."
+  },
+  {
+   "id": 201,
+   "en": "New songs added at the end: {n}.",
+   "fr": "Nouveaux titres ajoutés à la fin : {n}."
+  },
+  {
+   "id": 202,
+   "en": "Your order was kept.",
+   "fr": "Votre ordre a été gardé."
+  },
+  {
+   "id": 203,
+   "en": "Search again",
+   "fr": "Chercher à nouveau"
+  },
+  {
+   "id": 204,
+   "en": "Other lyrics…",
+   "fr": "Autres paroles…"
+  },
+  {
+   "id": 205,
+   "en": "Other lyrics",
+   "fr": "Autres paroles"
+  },
+  {
+   "id": 206,
+   "en": "Import a .lrc file…",
+   "fr": "Importer un fichier .lrc…"
+  },
+  {
+   "id": 207,
+   "en": "Lyrics imported",
+   "fr": "Paroles importées"
+  },
+  {
+   "id": 208,
+   "en": "No lyrics in this file.",
+   "fr": "Pas de paroles dans ce fichier."
+  },
+  {
+   "id": 209,
+   "en": "Reset the timing",
+   "fr": "Remettre le calage à zéro"
+  },
+  {
+   "id": 210,
+   "en": "Back to automatic",
+   "fr": "Revenir au choix automatique"
+  },
+  {
+   "id": 211,
+   "en": "No lyrics for this song",
+   "fr": "Pas de paroles pour ce titre"
+  },
+  {
+   "id": 212,
+   "en": "No timed lyrics for this song",
+   "fr": "Pas de paroles synchronisées pour ce titre"
+  },
+  {
+   "id": 213,
+   "en": "No lyrics",
+   "fr": "Pas de paroles"
+  },
+  {
+   "id": 214,
+   "en": "Automatic",
+   "fr": "Automatique"
+  },
+  {
+   "id": 215,
+   "en": "Nobody sings in this song.",
+   "fr": "Personne ne chante dans ce titre."
+  },
+  {
+   "id": 216,
+   "en": "You chose no lyrics for this song.",
+   "fr": "Vous avez choisi de ne pas mettre de paroles à ce titre."
+  },
+  {
+   "id": 217,
+   "en": "Could not look for lyrics. Check your connection.",
+   "fr": "Impossible de chercher les paroles. Vérifiez votre connexion."
+  },
+  {
+   "id": 218,
+   "en": "a .lrc file next to the song",
+   "fr": "fichier .lrc à côté du titre"
+  },
+  {
+   "id": 219,
+   "en": "the song's own tag",
+   "fr": "étiquette du fichier"
+  },
+  {
+   "id": 220,
+   "en": "not timed",
+   "fr": "non minutées"
+  },
+  {
+   "id": 221,
+   "en": "{n} s earlier",
+   "fr": "{n} s plus tôt"
+  },
+  {
+   "id": 222,
+   "en": "{n} s later",
+   "fr": "{n} s plus tard"
+  },
+  {
+   "id": 223,
+   "en": "Earlier",
+   "fr": "Plus tôt"
+  },
+  {
+   "id": 224,
+   "en": "Later",
+   "fr": "Plus tard"
+  },
+  {
+   "id": 225,
+   "en": "Timed",
+   "fr": "Minutées"
+  },
+  {
+   "id": 226,
+   "en": "Not timed",
+   "fr": "Non minutées"
+  },
+  {
+   "id": 227,
+   "en": "Nothing else was found.",
+   "fr": "Rien d'autre n'a été trouvé."
+  },
+  {
+   "id": 228,
+   "en": "Background",
+   "fr": "Fond"
+  },
+  {
+   "id": 229,
+   "en": "Follows the music",
+   "fr": "Suit la musique"
+  },
+  {
+   "id": 230,
+   "en": "Cover and its colors",
+   "fr": "Pochette et ses couleurs"
+  },
+  {
+   "id": 231,
+   "en": "Cover",
+   "fr": "Pochette"
+  },
+  {
+   "id": 232,
+   "en": "Bars",
+   "fr": "Barres"
+  },
+  {
+   "id": 233,
+   "en": "Circle",
+   "fr": "Cercle"
+  },
+  {
+   "id": 234,
+   "en": "Waves",
+   "fr": "Vagues"
+  },
+  {
+   "id": 235,
+   "en": "Particles",
+   "fr": "Particules"
+  },
+  {
+   "id": 236,
+   "en": "Aurora",
+   "fr": "Aurore"
+  },
+  {
+   "id": 237,
+   "en": "Fluid",
+   "fr": "Fluide"
+  },
+  {
+   "id": 238,
+   "en": "Silk",
+   "fr": "Soie"
+  },
+  {
+   "id": 239,
+   "en": "Soft spectrum",
+   "fr": "Spectre doux"
+  },
+  {
+   "id": 240,
+   "en": "Tide",
+   "fr": "Marée"
+  },
+  {
+   "id": 241,
+   "en": "Soft shadow",
+   "fr": "Ombre douce"
+  },
+  {
+   "id": 242,
+   "en": "Karaoke",
+   "fr": "Karaoké"
+  },
+  {
+   "id": 243,
+   "en": "One line",
+   "fr": "Une ligne"
+  },
+  {
+   "id": 244,
+   "en": "Light veil",
+   "fr": "Voile léger"
+  },
+  {
+   "id": 245,
+   "en": "Column",
+   "fr": "Colonne"
+  },
+  {
+   "id": 246,
+   "en": "Glass card",
+   "fr": "Carte en verre"
+  },
+  {
+   "id": 247,
+   "en": "Lyrics over games",
+   "fr": "Paroles par-dessus les jeux"
+  },
+  {
+   "id": 248,
+   "en": "Show the lyrics over games",
+   "fr": "Afficher les paroles par-dessus les jeux"
+  },
+  {
+   "id": 249,
+   "en": "Ctrl+Shift+L shows or hides them, from any game.",
+   "fr": "Ctrl+Maj+L les affiche ou les cache, depuis n'importe quel jeu."
+  },
+  {
+   "id": 250,
+   "en": "Color of the line sung",
+   "fr": "Couleur de la ligne chantée"
+  },
+  {
+   "id": 251,
+   "en": "Size of the words",
+   "fr": "Taille des mots"
+  },
+  {
+   "id": 252,
+   "en": "Dark behind the words",
+   "fr": "Sombre derrière les mots"
+  },
+  {
+   "id": 253,
+   "en": "0 %: only the words over the game.",
+   "fr": "0 % : seulement les mots sur le jeu."
+  },
+  {
+   "id": 254,
+   "en": "Plume Music goes down to the taskbar",
+   "fr": "Plume Music descend dans la barre des tâches"
+  },
+  {
+   "id": 255,
+   "en": "When the lyrics are shown over games.",
+   "fr": "Quand les paroles s'affichent par-dessus les jeux."
+  },
+  {
+   "id": 256,
+   "en": "Place",
+   "fr": "Emplacement"
+  },
+  {
+   "id": 257,
+   "en": "Move it and change its size on the screen.",
+   "fr": "Le déplacer et changer sa taille à l'écran."
+  },
+  {
+   "id": 258,
+   "en": "Move and resize",
+   "fr": "Déplacer et redimensionner"
+  },
+  {
+   "id": 259,
+   "en": "Drag to move, pull the corner to resize",
+   "fr": "Glisse pour déplacer, tire le coin pour la taille"
+  },
+  {
+   "id": 260,
+   "en": "The lyrics will show here",
+   "fr": "Les paroles s'afficheront ici"
+  },
+  {
+   "id": 261,
+   "en": "The line being sung lights up",
+   "fr": "La ligne chantée s'allume"
+  },
+  {
+   "id": 262,
+   "en": "Drag it, pull the corner",
+   "fr": "Glisse-la, tire le coin"
+  },
+  {
+   "id": 263,
+   "en": "Then press Done",
+   "fr": "Puis appuie sur Terminé"
+  },
+  {
+   "id": 264,
+   "en": "These lyrics are not timed.",
+   "fr": "Ces paroles ne sont pas minutées."
+  },
+  {
+   "id": 265,
+   "en": "Lyrics over games (Ctrl+Shift+L)",
+   "fr": "Paroles par-dessus les jeux (Ctrl+Maj+L)"
+  },
+  {
+   "id": 266,
+   "en": "Hide the lyrics over games",
+   "fr": "Cacher les paroles par-dessus les jeux"
+  },
+  {
+   "id": 267,
+   "en": "Sensitivity",
+   "fr": "Sensibilité"
+  },
+  {
+   "id": 268,
+   "en": "Softness",
+   "fr": "Douceur"
+  },
+  {
+   "id": 269,
+   "en": "Still while animations are reduced.",
+   "fr": "Immobile tant que les animations sont réduites."
+  },
+  {
+   "id": 270,
+   "en": "Draws the sound that plays, in the colors of the cover.",
+   "fr": "Dessine le son joué, dans les couleurs de la pochette."
+  },
+  {
+   "id": 271,
+   "en": "Listen together",
+   "fr": "Écouter ensemble"
+  },
+  {
+   "id": 272,
+   "en": "Start a Jam and send the link to your friends: everyone hears the same songs at the same moment, each from their own Plume Music.",
+   "fr": "Lancez une Jam et envoyez le lien à vos amis : tout le monde entend les mêmes chansons au même moment, chacun avec son Plume Music."
+  },
+  {
+   "id": 273,
+   "en": "Start a Jam",
+   "fr": "Lancer une Jam"
+  },
+  {
+   "id": 274,
+   "en": "Join with a link",
+   "fr": "Rejoindre avec un lien"
+  },
+  {
+   "id": 275,
+   "en": "Join a Jam",
+   "fr": "Rejoindre une Jam"
+  },
+  {
+   "id": 276,
+   "en": "No sound goes from one PC to another: each one plays the song itself. A Jam ends by itself after 12 hours, and nothing of it is kept.",
+   "fr": "Aucun son ne passe d’un PC à l’autre : chacun joue la chanson lui-même. Une Jam se termine d’elle-même après 12 heures et rien n’en est gardé."
+  },
+  {
+   "id": 277,
+   "en": "Connecting…",
+   "fr": "Connexion…"
+  },
+  {
+   "id": 278,
+   "en": "Your Jam is starting.",
+   "fr": "Votre Jam se lance."
+  },
+  {
+   "id": 279,
+   "en": "Joining the Jam.",
+   "fr": "Connexion à la Jam."
+  },
+  {
+   "id": 280,
+   "en": "In sync",
+   "fr": "Synchronisé"
+  },
+  {
+   "id": 281,
+   "en": "Reconnecting…",
+   "fr": "Reconnexion…"
+  },
+  {
+   "id": 282,
+   "en": "Reconnecting to the Jam…",
+   "fr": "Reconnexion à la Jam…"
+  },
+  {
+   "id": 283,
+   "en": "No safe match for this song on this PC: you join in at the next one.",
+   "fr": "Pas de correspondance sûre pour ce titre sur ce PC : vous reprenez au suivant."
+  },
+  {
+   "id": 284,
+   "en": "Copy for Discord",
+   "fr": "Pour Discord"
+  },
+  {
+   "id": 285,
+   "en": "1 person",
+   "fr": "1 personne"
+  },
+  {
+   "id": 286,
+   "en": "{n} people",
+   "fr": "{n} personnes"
+  },
+  {
+   "id": 287,
+   "en": "you",
+   "fr": "vous"
+  },
+  {
+   "id": 288,
+   "en": "Host",
+   "fr": "Hôte"
+  },
+  {
+   "id": 289,
+   "en": "Listening",
+   "fr": "Écoute"
+  },
+  {
+   "id": 290,
+   "en": "Getting the song…",
+   "fr": "Récupère le titre…"
+  },
+  {
+   "id": 291,
+   "en": "No safe match, waiting",
+   "fr": "Pas de titre sûr, attend"
+  },
+  {
+   "id": 292,
+   "en": "Only I control the music",
+   "fr": "Je contrôle seul la musique"
+  },
+  {
+   "id": 293,
+   "en": "Show the song on the link",
+   "fr": "Montrer le titre sur le lien"
+  },
+  {
+   "id": 294,
+   "en": "Nobody new can come in",
+   "fr": "Personne d’autre ne peut entrer"
+  },
+  {
+   "id": 295,
+   "en": "The host controls the music.",
+   "fr": "L’hôte contrôle la musique."
+  },
+  {
+   "id": 296,
+   "en": "Everyone controls the music and the queue.",
+   "fr": "Tout le monde contrôle la musique et la file."
+  },
+  {
+   "id": 297,
+   "en": "Leave",
+   "fr": "Quitter"
+  },
+  {
+   "id": 298,
+   "en": "End for everyone",
+   "fr": "Terminer pour tous"
+  },
+  {
+   "id": 299,
+   "en": "Leave the Jam",
+   "fr": "Quitter la Jam"
+  },
+  {
+   "id": 300,
+   "en": "Make host",
+   "fr": "Nommer hôte"
+  },
+  {
+   "id": 301,
+   "en": "Remove from the Jam",
+   "fr": "Retirer de la Jam"
+  },
+  {
+   "id": 302,
+   "en": "The Jam server cannot be reached. Check your connection.",
+   "fr": "Le serveur des Jams est injoignable. Vérifiez votre connexion."
+  },
+  {
+   "id": 303,
+   "en": "This Jam is over, or the link is wrong.",
+   "fr": "Cette Jam est terminée, ou le lien est faux."
+  },
+  {
+   "id": 304,
+   "en": "This Jam is full (20 people).",
+   "fr": "Cette Jam est pleine (20 personnes)."
+  },
+  {
+   "id": 305,
+   "en": "The host locked this Jam: nobody new can come in.",
+   "fr": "L’hôte a verrouillé cette Jam : personne d’autre ne peut entrer."
+  },
+  {
+   "id": 306,
+   "en": "The host removed you from this Jam.",
+   "fr": "L’hôte vous a retiré de cette Jam."
+  },
+  {
+   "id": 307,
+   "en": "Update Plume Music to join this Jam.",
+   "fr": "Mettez Plume Music à jour pour rejoindre cette Jam."
+  },
+  {
+   "id": 308,
+   "en": "The host ended the Jam.",
+   "fr": "L’hôte a terminé la Jam."
+  },
+  {
+   "id": 309,
+   "en": "The Jam ended: they last 12 hours at most.",
+   "fr": "La Jam est terminée : elles durent 12 heures au plus."
+  },
+  {
+   "id": 310,
+   "en": "The Jam is over.",
+   "fr": "La Jam est terminée."
+  },
+  {
+   "id": 311,
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 312,
+   "en": "This is not the link of a Jam.",
+   "fr": "Ce n’est pas le lien d’une Jam."
+  },
+  {
+   "id": 313,
+   "en": "Only the host controls the music of this Jam.",
+   "fr": "Seul l’hôte contrôle la musique de cette Jam."
+  },
+  {
+   "id": 314,
+   "en": "Your friends could not find this song: it has no artist.",
+   "fr": "Vos amis ne pourraient pas trouver ce titre : il n’a pas d’artiste."
+  },
+  {
+   "id": 315,
+   "en": "The queue of the Jam is full (200 songs).",
+   "fr": "La file de la Jam est pleine (200 titres)."
+  },
+  {
+   "id": 316,
+   "en": "Too fast: wait a moment.",
+   "fr": "Trop vite : attendez un instant."
+  },
+  {
+   "id": 317,
+   "en": "Shuffle and repeat are off in a Jam.",
+   "fr": "Pas d’aléatoire ni de répétition dans une Jam."
+  },
+  {
+   "id": 318,
+   "en": "**Listen with me on Plume Music**: the same songs, at the same moment.\n{link}",
+   "fr": "**Écoute avec moi sur Plume Music** : les mêmes chansons, au même moment.\n{link}"
+  },
+  {
+   "id": 319,
+   "en": "The name your friends see:",
+   "fr": "Le nom que vos amis voient :"
+  },
+  {
+   "id": 320,
+   "en": "Start",
+   "fr": "Lancer"
+  },
+  {
+   "id": 321,
+   "en": "Continue",
+   "fr": "Continuer"
+  },
+  {
+   "id": 322,
+   "en": "Join",
+   "fr": "Rejoindre"
+  },
+  {
+   "id": 323,
+   "en": "Join this Jam?",
+   "fr": "Rejoindre cette Jam ?"
+  },
+  {
+   "id": 324,
+   "en": "Paste the link a friend sent you:",
+   "fr": "Collez le lien envoyé par un ami :"
+  },
+  {
+   "id": 325,
+   "en": "Your player follows the Jam until you leave it. Your own queue comes back after.",
+   "fr": "Votre lecteur suit la Jam jusqu’à ce que vous la quittiez. Votre file revient ensuite."
+  },
+  {
+   "id": 326,
+   "en": "Your name",
+   "fr": "Votre nom"
+  },
+  {
+   "id": 327,
+   "en": "End the Jam for everyone?",
+   "fr": "Terminer la Jam pour tout le monde ?"
+  },
+  {
+   "id": 328,
+   "en": "Everybody goes back to their own music.",
+   "fr": "Chacun retrouve sa propre musique."
+  },
+  {
+   "id": 329,
+   "en": "Guest",
+   "fr": "Invité"
+  },
+  {
+   "id": 330,
+   "en": "Your name in a Jam",
+   "fr": "Votre nom dans une Jam"
+  },
+  {
+   "id": 331,
+   "en": "Change",
+   "fr": "Changer"
+  },
+  {
+   "id": 332,
+   "en": "Show the song on Discord",
+   "fr": "Afficher le titre sur Discord"
+  },
+  {
+   "id": 333,
+   "en": "On your Discord profile: the song, its artist and its cover, and a button to join while you are in a Jam.",
+   "fr": "Sur votre profil Discord : le titre, l'artiste et la pochette, et un bouton pour rejoindre pendant une Jam."
+  },
+  {
+   "id": 334,
+   "en": "Version to prefer",
+   "fr": "Version à privilégier"
+  },
+  {
+   "id": 335,
+   "en": "Searches and imports pick this version when both exist.",
+   "fr": "Recherches et imports choisissent cette version quand les deux existent."
+  },
+  {
+   "id": 336,
+   "en": "No preference",
+   "fr": "Sans préférence"
+  },
+  {
+   "id": 337,
+   "en": "Clean",
+   "fr": "Non explicite"
+  },
+  {
+   "id": 338,
+   "en": "Replace in my playlists",
+   "fr": "Remplacer dans mes playlists"
+  },
+  {
+   "id": 339,
+   "en": "Playlists and liked songs switch to that version; likes and plays follow.",
+   "fr": "Playlists et titres aimés passent à cette version ; j'aime et écoutes suivent."
+  },
+  {
+   "id": 340,
+   "en": "Replace",
+   "fr": "Remplacer"
+  },
+  {
+   "id": 341,
+   "en": "Checking {a} of {b}…",
+   "fr": "Vérification {a} sur {b}…"
+  },
+  {
+   "id": 342,
+   "en": "Stop",
+   "fr": "Arrêter"
+  },
+  {
+   "id": 343,
+   "en": "Undo ({n})",
+   "fr": "Annuler ({n})"
+  },
+  {
+   "id": 344,
+   "en": "Songs replaced: {n}",
+   "fr": "Titres remplacés : {n}"
+  },
+  {
+   "id": 345,
+   "en": "Nothing to replace",
+   "fr": "Rien à remplacer"
+  },
+  {
+   "id": 346,
+   "en": "Songs put back: {n}",
+   "fr": "Titres rétablis : {n}"
+  },
+  {
+   "id": 347,
+   "en": "Choose a version to prefer first.",
+   "fr": "Choisissez d'abord une version à privilégier."
+  },
+  {
+   "id": 348,
+   "en": "Cache",
+   "fr": "Cache"
+  },
+  {
+   "id": 349,
+   "en": "Room for streamed songs",
+   "fr": "Place pour les titres en streaming"
+  },
+  {
+   "id": 350,
+   "en": "{size} for {n} songs. Your downloads are never deleted.",
+   "fr": "{size} pour {n} titres. Vos téléchargements restent."
+  },
+  {
+   "id": 351,
+   "en": "Measuring…",
+   "fr": "Mesure…"
+  },
+  {
+   "id": 352,
+   "en": "Unlimited",
+   "fr": "Illimité"
+  },
+  {
+   "id": 353,
+   "en": "Songs heard once",
+   "fr": "Titres écoutés une fois"
+  },
+  {
+   "id": 354,
+   "en": "Deleted a few songs later. Current, next and previous stay.",
+   "fr": "Supprimés quelques titres plus tard. En cours, suivant et précédent restent."
+  },
+  {
+   "id": 355,
+   "en": "Keep",
+   "fr": "Garder"
+  },
+  {
+   "id": 356,
+   "en": "Right away",
+   "fr": "Aussitôt"
+  },
+  {
+   "id": 357,
+   "en": "After {n} songs",
+   "fr": "Après {n} titres"
+  },
+  {
+   "id": 358,
+   "en": "Often played from",
+   "fr": "Souvent écoutés dès"
+  },
+  {
+   "id": 359,
+   "en": "From this many plays (or liked), a song stays while there is room.",
+   "fr": "Dès ce nombre d'écoutes (ou aimé), un titre reste tant qu'il y a de la place."
+  },
+  {
+   "id": 360,
+   "en": "{n} plays",
+   "fr": "{n} écoutes"
+  },
+  {
+   "id": 361,
+   "en": "Clear the cache",
+   "fr": "Vider le cache"
+  },
+  {
+   "id": 362,
+   "en": "Deletes the streamed songs not in use. Downloads stay.",
+   "fr": "Supprime les titres en streaming qui ne servent pas. Les téléchargements restent."
+  },
+  {
+   "id": 363,
+   "en": "{size} freed",
+   "fr": "{size} libérés"
+  },
+  {
+   "id": 364,
+   "en": "Prevent clipping",
+   "fr": "Éviter la saturation"
+  },
+  {
+   "id": 365,
+   "en": "Lowers the volume by as much as the curve rises: no distortion.",
+   "fr": "Baisse le volume d'autant que la courbe monte : aucune distorsion."
+  },
+  {
+   "id": 366,
+   "en": "Reset",
+   "fr": "Réinitialiser"
+  },
+  {
+   "id": 367,
+   "en": "Custom",
+   "fr": "Personnalisé"
+  },
+  {
+   "id": 368,
+   "en": "Flat",
+   "fr": "Plat"
+  },
+  {
+   "id": 369,
+   "en": "Bass boost",
+   "fr": "Renfort des basses"
+  },
+  {
+   "id": 370,
+   "en": "Bass reducer",
+   "fr": "Moins de basses"
+  },
+  {
+   "id": 371,
+   "en": "Treble boost",
+   "fr": "Renfort des aigus"
+  },
+  {
+   "id": 372,
+   "en": "Vocal",
+   "fr": "Voix"
+  },
+  {
+   "id": 373,
+   "en": "Loudness",
+   "fr": "Loudness"
+  },
+  {
+   "id": 374,
+   "en": "Electronic",
+   "fr": "Électro"
+  },
+  {
+   "id": 375,
+   "en": "Rock",
+   "fr": "Rock"
+  },
+  {
+   "id": 376,
+   "en": "Hip-hop",
+   "fr": "Hip-hop"
+  },
+  {
+   "id": 377,
+   "en": "Acoustic",
+   "fr": "Acoustique"
+  },
+  {
+   "id": 378,
+   "en": "Classical",
+   "fr": "Classique"
+  },
+  {
+   "id": 379,
+   "en": "Small speakers",
+   "fr": "Petites enceintes"
+  },
+  {
+   "id": 380,
+   "en": "Late night",
+   "fr": "Tard le soir"
+  },
+  {
+   "id": 381,
+   "en": "Lowered by {n} dB so it never clips.",
+   "fr": "Baissé de {n} dB pour ne jamais saturer."
+  },
+  {
+   "id": 382,
+   "en": "Music video",
+   "fr": "Clip vidéo"
+  },
+  {
+   "id": 383,
+   "en": "The official clip of the song, muted and in time with it. Without one: the cover.",
+   "fr": "Le clip officiel du titre, sans le son et synchronisé. Sans clip : la pochette."
+  },
+  {
+   "id": 384,
+   "en": "Music video quality (can use more performance)",
+   "fr": "Qualité du clip vidéo (peut demander plus de performance)"
+  },
+  {
+   "id": 385,
+   "en": "Auto",
+   "fr": "Auto"
+  },
+  {
+   "id": 386,
+   "en": "Liquid glass (uses more performance)",
+   "fr": "Verre liquide (demande plus de performance)"
+  },
+  {
+   "id": 387,
+   "en": "Glass that bends and frosts the background, with springy movements.",
+   "fr": "Du verre qui courbe et dépolit l'arrière-plan, avec des mouvements élastiques."
+  },
+  {
+   "id": 388,
+   "en": "The glass stays still while animations are reduced.",
+   "fr": "Le verre reste immobile tant que les animations sont réduites."
+  },
+  {
+   "id": 389,
+   "en": "Glass intensity",
+   "fr": "Intensité du verre"
+  },
+  {
+   "id": 390,
+   "en": "Subtle",
+   "fr": "Subtil"
+  },
+  {
+   "id": 391,
+   "en": "Strong",
+   "fr": "Fort"
+  },
+  {
+   "id": 392,
+   "en": "Glass",
+   "fr": "Verre"
+  },
+  {
+   "id": 393,
+   "en": "Translate",
+   "fr": "Traduire"
+  },
+  {
+   "id": 394,
+   "en": "Original",
+   "fr": "Original"
+  },
+  {
+   "id": 395,
+   "en": "Translate the lyrics",
+   "fr": "Traduire les paroles"
+  },
+  {
+   "id": 396,
+   "en": "Hide the translation",
+   "fr": "Masquer la traduction"
+  },
+  {
+   "id": 397,
+   "en": "Translating…",
+   "fr": "Traduction…"
+  },
+  {
+   "id": 398,
+   "en": "These lyrics are already in French.",
+   "fr": "Ces paroles sont déjà en français."
+  },
+  {
+   "id": 399,
+   "en": "These lyrics are already in English.",
+   "fr": "Ces paroles sont déjà en anglais."
+  },
+  {
+   "id": 400,
+   "en": "These lyrics are already in your language.",
+   "fr": "Ces paroles sont déjà dans votre langue."
+  },
+  {
+   "id": 401,
+   "en": "Today's free translations are used up. Try again tomorrow, or add a DeepL key in Settings.",
+   "fr": "Les traductions gratuites du jour sont épuisées. Réessayez demain, ou ajoutez une clé DeepL dans les Paramètres."
+  },
+  {
+   "id": 402,
+   "en": "Your DeepL key has no characters left this month. Remove it in Settings to use the free service.",
+   "fr": "Votre clé DeepL n'a plus de caractères ce mois-ci. Retirez-la dans les Paramètres pour utiliser le service gratuit."
+  },
+  {
+   "id": 403,
+   "en": "DeepL refused the key. Check it in Settings.",
+   "fr": "DeepL a refusé la clé. Vérifiez-la dans les Paramètres."
+  },
+  {
+   "id": 404,
+   "en": "Could not translate. Check your connection and try again.",
+   "fr": "Traduction impossible. Vérifiez votre connexion et réessayez."
+  },
+  {
+   "id": 405,
+   "en": "Lyrics translation",
+   "fr": "Traduction des paroles"
+  },
+  {
+   "id": 406,
+   "en": "Free translation (MyMemory)",
+   "fr": "Traduction gratuite (MyMemory)"
+  },
+  {
+   "id": 407,
+   "en": "Only when you click Translate. The song's words are sent, and MyMemory keeps them.",
+   "fr": "Seulement quand vous cliquez sur Traduire. Les paroles sont envoyées, et MyMemory les garde."
+  },
+  {
+   "id": 408,
+   "en": "Not in use",
+   "fr": "Non utilisée"
+  },
+  {
+   "id": 409,
+   "en": "A few songs a day",
+   "fr": "Quelques titres par jour"
+  },
+  {
+   "id": 410,
+   "en": "The song's words go to DeepL instead.",
+   "fr": "Les paroles partent chez DeepL à la place."
+  },
+  {
+   "id": 411,
+   "en": "Optional. DeepL API Free: 500,000 characters a month. Copy your key, then Paste.",
+   "fr": "Facultatif. DeepL API Free : 500 000 caractères par mois. Copiez votre clé, puis Coller."
+  },
+  {
+   "id": 412,
+   "en": "Your DeepL key",
+   "fr": "Votre clé DeepL"
+  },
+  {
+   "id": 413,
+   "en": "Paste",
+   "fr": "Coller"
+  },
+  {
+   "id": 414,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 415,
+   "en": "DeepL key saved",
+   "fr": "Clé DeepL enregistrée"
+  },
+  {
+   "id": 416,
+   "en": "Copy your DeepL key first, then click Paste.",
+   "fr": "Copiez d'abord votre clé DeepL, puis cliquez sur Coller."
+  },
+  {
+   "id": 457,
+   "en": "These lyrics are already in Japanese.",
+   "fr": "Ces paroles sont déjà en japonais."
+  },
+  {
+   "id": 458,
+   "en": "These lyrics are already in Chinese.",
+   "fr": "Ces paroles sont déjà en chinois."
+  },
+  {
+   "id": 459,
+   "en": "Latin letters",
+   "fr": "Lettres latines"
+  },
+  {
+   "id": 460,
+   "en": "Show in Latin letters",
+   "fr": "Afficher en lettres latines"
+  },
+  {
+   "id": 461,
+   "en": "Hide the Latin letters",
+   "fr": "Masquer les lettres latines"
+  },
+  {
+   "id": 462,
+   "en": "Letters shake on the bass",
+   "fr": "Les lettres tremblent sur les basses"
+  },
+  {
+   "id": 463,
+   "en": "On the stage, when the bass is heavy.",
+   "fr": "Sur la scène, quand les basses sont lourdes."
+  },
+  {
+   "id": 464,
+   "en": "Off while animations are reduced.",
+   "fr": "Désactivé tant que les animations sont réduites."
+  },
+  {
+   "id": 465,
+   "en": "Soft",
+   "fr": "Doux"
+  },
+  {
+   "id": 466,
+   "en": "Normal",
+   "fr": "Normal"
+  },
+  {
+   "id": 467,
+   "en": "Pop",
+   "fr": "Pop"
+  },
+  {
+   "id": 468,
+   "en": "pop",
+   "fr": "de la pop"
+  },
+  {
+   "id": 469,
+   "en": "Rap & hip-hop",
+   "fr": "Rap & hip-hop"
+  },
+  {
+   "id": 470,
+   "en": "rap and hip-hop",
+   "fr": "du rap et du hip-hop"
+  },
+  {
+   "id": 471,
+   "en": "rock",
+   "fr": "du rock"
+  },
+  {
+   "id": 472,
+   "en": "electronic music",
+   "fr": "de l'électro"
+  },
+  {
+   "id": 473,
+   "en": "R&B & soul",
+   "fr": "R&B & soul"
+  },
+  {
+   "id": 474,
+   "en": "R&B and soul",
+   "fr": "du R&B et de la soul"
+  },
+  {
+   "id": 475,
+   "en": "Latin",
+   "fr": "Latino"
+  },
+  {
+   "id": 476,
+   "en": "Latin music",
+   "fr": "de la musique latine"
+  },
+  {
+   "id": 477,
+   "en": "Jazz",
+   "fr": "Jazz"
+  },
+  {
+   "id": 478,
+   "en": "jazz",
+   "fr": "du jazz"
+  },
+  {
+   "id": 479,
+   "en": "classical music",
+   "fr": "de la musique classique"
+  },
+  {
+   "id": 480,
+   "en": "Country",
+   "fr": "Country"
+  },
+  {
+   "id": 481,
+   "en": "country",
+   "fr": "de la country"
+  },
+  {
+   "id": 482,
+   "en": "Metal",
+   "fr": "Metal"
+  },
+  {
+   "id": 483,
+   "en": "metal",
+   "fr": "du metal"
+  },
+  {
+   "id": 484,
+   "en": "Reggae",
+   "fr": "Reggae"
+  },
+  {
+   "id": 485,
+   "en": "reggae",
+   "fr": "du reggae"
+  },
+  {
+   "id": 486,
+   "en": "Folk",
+   "fr": "Folk"
+  },
+  {
+   "id": 487,
+   "en": "folk",
+   "fr": "du folk"
+  },
+  {
+   "id": 488,
+   "en": "French pop",
+   "fr": "Chanson française"
+  },
+  {
+   "id": 489,
+   "en": "Afro",
+   "fr": "Afro"
+  },
+  {
+   "id": 490,
+   "en": "Afro music",
+   "fr": "de l'afro"
+  },
+  {
+   "id": 491,
+   "en": "K-pop & J-pop",
+   "fr": "K-pop & J-pop"
+  },
+  {
+   "id": 492,
+   "en": "K-pop and J-pop",
+   "fr": "de la K-pop et de la J-pop"
+  },
+  {
+   "id": 493,
+   "en": "Soundtracks",
+   "fr": "Musiques de film"
+  },
+  {
+   "id": 494,
+   "en": "soundtracks",
+   "fr": "des musiques de film"
+  },
+  {
+   "id": 495,
+   "en": "Blues",
+   "fr": "Blues"
+  },
+  {
+   "id": 496,
+   "en": "blues",
+   "fr": "du blues"
+  },
+  {
+   "id": 497,
+   "en": "World",
+   "fr": "Musiques du monde"
+  },
+  {
+   "id": 498,
+   "en": "world music",
+   "fr": "des musiques du monde"
+  }
+ ]
+}

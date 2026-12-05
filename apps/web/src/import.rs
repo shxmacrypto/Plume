@@ -122,7 +122,7 @@ pub fn run(sources: &[Value], hist: bool, bm: bool) -> Value {
             _ => chromium(&path, hist, bm, n, &mut history, &mut bookmarks),
         };
         if let Err(e) = r {
-            errors.push(format!("{label} : {e}"));
+            errors.push(crate::i18n::trf("{browser}: {error}", &[("browser", &label), ("error", &e)]));
         }
     }
     json!({"history": history, "bookmarks": bookmarks, "errors": errors})
@@ -132,7 +132,7 @@ fn chromium(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mu
     let b0 = b.len();
     if bm {
         if let Ok(s) = fs::read_to_string(p.join("Bookmarks")) {
-            let v: Value = serde_json::from_str(&s).map_err(|_| "favoris illisibles")?;
+            let v: Value = serde_json::from_str(&s).map_err(|_| crate::i18n::tr("Can't read the favorites"))?;
             fn walk(v: &Value, b: &mut Vec<Value>) {
                 if v["type"] == "url" {
                     let u = v["url"].as_str().unwrap_or("");
@@ -174,7 +174,7 @@ fn chromium(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mu
         }
     }
     if hist && p.join("History").exists() {
-        let tmp = temp_copy(&p.join("History"), &format!("c{n}")).ok_or("historique verrouillé (fermez le navigateur)")?;
+        let tmp = temp_copy(&p.join("History"), &format!("c{n}")).ok_or(crate::i18n::tr("History is locked (close the browser)"))?;
         let rows = sqlite::query(&tmp, "SELECT url, title, visit_count, last_visit_time FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT 2000");
         cleanup(&tmp);
         for r in rows? {
@@ -190,7 +190,7 @@ fn chromium(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mu
 }
 
 fn firefox(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mut Vec<Value>) -> Result<(), String> {
-    let tmp = temp_copy(&p.join("places.sqlite"), &format!("f{n}")).ok_or("places.sqlite verrouillé (fermez Firefox)")?;
+    let tmp = temp_copy(&p.join("places.sqlite"), &format!("f{n}")).ok_or(crate::i18n::tr("Firefox history is locked (close Firefox)"))?;
     let res = (|| -> Result<(), String> {
         if hist {
             for r in sqlite::query(

@@ -1,0 +1,328 @@
+{
+ "app": "viewer",
+ "kind": "struct",
+ "items": [
+  {
+   "id": 0,
+   "field": "title",
+   "n": 0,
+   "en": "Plume Viewer",
+   "fr": "Plume Viewer"
+  },
+  {
+   "id": 1,
+   "field": "hero",
+   "n": 0,
+   "en": "Control this PC from your phone",
+   "fr": "Contrôlez ce PC depuis votre téléphone"
+  },
+  {
+   "id": 2,
+   "field": "sub",
+   "n": 0,
+   "en": "Scan the code with the phone's camera, or type the ID and the code on {site}.",
+   "fr": "Scannez le code avec l'appareil photo du téléphone, ou tapez l'ID et le code sur {site}."
+  },
+  {
+   "id": 3,
+   "field": "your_id",
+   "n": 0,
+   "en": "Your ID",
+   "fr": "Votre ID"
+  },
+  {
+   "id": 4,
+   "field": "code",
+   "n": 0,
+   "en": "One-time code",
+   "fr": "Code à usage unique"
+  },
+  {
+   "id": 5,
+   "field": "new_code",
+   "n": 0,
+   "en": "New code",
+   "fr": "Nouveau code"
+  },
+  {
+   "id": 6,
+   "field": "copy",
+   "n": 0,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 7,
+   "field": "copied",
+   "n": 0,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 8,
+   "field": "scan",
+   "n": 0,
+   "en": "Scan to connect",
+   "fr": "Scanner pour se connecter"
+  },
+  {
+   "id": 9,
+   "field": "ready",
+   "n": 0,
+   "en": "Ready",
+   "fr": "Prêt"
+  },
+  {
+   "id": 10,
+   "field": "connecting",
+   "n": 0,
+   "en": "Connecting…",
+   "fr": "Connexion…"
+  },
+  {
+   "id": 11,
+   "field": "offline",
+   "n": 0,
+   "en": "Offline",
+   "fr": "Hors ligne"
+  },
+  {
+   "id": 12,
+   "field": "locked",
+   "n": 0,
+   "en": "Locked for a few minutes: too many wrong codes",
+   "fr": "Bloqué quelques minutes : trop de codes faux"
+  },
+  {
+   "id": 13,
+   "field": "password",
+   "n": 0,
+   "en": "Permanent password",
+   "fr": "Mot de passe permanent"
+  },
+  {
+   "id": 14,
+   "field": "password_sub",
+   "n": 0,
+   "en": "For your own devices: connect without anyone at this PC accepting.",
+   "fr": "Pour vos propres appareils : se connecter sans que personne n'accepte devant ce PC."
+  },
+  {
+   "id": 15,
+   "field": "password_on",
+   "n": 0,
+   "en": "On: your devices can connect with it while Plume Viewer runs.",
+   "fr": "Activé : vos appareils peuvent se connecter avec lui tant que Plume Viewer tourne."
+  },
+  {
+   "id": 16,
+   "field": "set_password",
+   "n": 0,
+   "en": "Set a password",
+   "fr": "Définir un mot de passe"
+  },
+  {
+   "id": 17,
+   "field": "change",
+   "n": 0,
+   "en": "Change",
+   "fr": "Changer"
+  },
+  {
+   "id": 18,
+   "field": "remove",
+   "n": 0,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 19,
+   "field": "save",
+   "n": 0,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 20,
+   "field": "cancel",
+   "n": 0,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 21,
+   "field": "password_hint",
+   "n": 0,
+   "en": "At least 8 characters",
+   "fr": "Au moins 8 caractères"
+  },
+  {
+   "id": 22,
+   "field": "too_short",
+   "n": 0,
+   "en": "The password needs at least 8 characters.",
+   "fr": "Le mot de passe doit faire au moins 8 caractères."
+  },
+  {
+   "id": 23,
+   "field": "password_saved",
+   "n": 0,
+   "en": "Password saved",
+   "fr": "Mot de passe enregistré"
+  },
+  {
+   "id": 24,
+   "field": "password_removed",
+   "n": 0,
+   "en": "Password removed",
+   "fr": "Mot de passe retiré"
+  },
+  {
+   "id": 25,
+   "field": "autostart",
+   "n": 0,
+   "en": "Start with Windows",
+   "fr": "Démarrer avec Windows"
+  },
+  {
+   "id": 26,
+   "field": "autostart_sub",
+   "n": 0,
+   "en": "In the background, so the PC can be reached with its password.",
+   "fr": "En arrière-plan, pour joindre le PC avec son mot de passe."
+  },
+  {
+   "id": 27,
+   "field": "other",
+   "n": 0,
+   "en": "Control another PC",
+   "fr": "Contrôler un autre PC"
+  },
+  {
+   "id": 28,
+   "field": "other_sub",
+   "n": 0,
+   "en": "Opens the viewer in your browser: type the ID and the code of the other PC.",
+   "fr": "Ouvre le viewer dans votre navigateur : tapez l'ID et le code de l'autre PC."
+  },
+  {
+   "id": 29,
+   "field": "fw_title",
+   "n": 0,
+   "en": "Phones on this Wi-Fi can't reach this PC yet",
+   "fr": "Les téléphones de ce Wi-Fi ne peuvent pas encore joindre ce PC"
+  },
+  {
+   "id": 30,
+   "field": "fw_sub",
+   "n": 0,
+   "en": "Windows Firewall blocks Plume Viewer on this network. Allow it once: Windows asks you to confirm.",
+   "fr": "Le pare-feu de Windows bloque Plume Viewer sur ce réseau. Autorisez-le une fois : Windows vous demande de confirmer."
+  },
+  {
+   "id": 31,
+   "field": "fw_allow",
+   "n": 0,
+   "en": "Allow",
+   "fr": "Autoriser"
+  },
+  {
+   "id": 32,
+   "field": "fw_done",
+   "n": 0,
+   "en": "Phones on this network can now connect.",
+   "fr": "Les téléphones de ce réseau peuvent maintenant se connecter."
+  },
+  {
+   "id": 33,
+   "field": "fw_failed",
+   "n": 0,
+   "en": "Not allowed: Windows Firewall still blocks Plume Viewer.",
+   "fr": "Pas autorisé : le pare-feu de Windows bloque toujours Plume Viewer."
+  },
+  {
+   "id": 34,
+   "field": "open_viewer",
+   "n": 0,
+   "en": "Open the viewer",
+   "fr": "Ouvrir le viewer"
+  },
+  {
+   "id": 35,
+   "field": "asks",
+   "n": 0,
+   "en": "{name} wants to control this PC",
+   "fr": "{name} veut contrôler ce PC"
+  },
+  {
+   "id": 36,
+   "field": "asks_sub",
+   "n": 0,
+   "en": "It will see your screen and use your mouse and keyboard. Only allow someone you know.",
+   "fr": "Cet appareil verra votre écran et utilisera votre souris et votre clavier. N'acceptez que quelqu'un que vous connaissez."
+  },
+  {
+   "id": 37,
+   "field": "allow",
+   "n": 0,
+   "en": "Allow",
+   "fr": "Autoriser"
+  },
+  {
+   "id": 38,
+   "field": "refuse",
+   "n": 0,
+   "en": "Refuse",
+   "fr": "Refuser"
+  },
+  {
+   "id": 39,
+   "field": "controlled",
+   "n": 0,
+   "en": "{name} is controlling this PC",
+   "fr": "{name} contrôle ce PC"
+  },
+  {
+   "id": 40,
+   "field": "linking",
+   "n": 0,
+   "en": "{name} is connecting…",
+   "fr": "{name} se connecte…"
+  },
+  {
+   "id": 41,
+   "field": "disconnect",
+   "n": 0,
+   "en": "Disconnect",
+   "fr": "Déconnecter"
+  },
+  {
+   "id": 42,
+   "field": "ended",
+   "n": 0,
+   "en": "The session ended",
+   "fr": "La session est terminée"
+  },
+  {
+   "id": 43,
+   "field": "tray_open",
+   "n": 0,
+   "en": "Open Plume Viewer",
+   "fr": "Ouvrir Plume Viewer"
+  },
+  {
+   "id": 44,
+   "field": "tray_quit",
+   "n": 0,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 45,
+   "field": "tray_tip",
+   "n": 0,
+   "en": "Plume Viewer: ID {id}",
+   "fr": "Plume Viewer : ID {id}"
+  }
+ ]
+}

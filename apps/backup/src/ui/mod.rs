@@ -37,6 +37,20 @@ pub const KEEP: [u32; 10] = [3, 5, 7, 10, 14, 20, 30, 50, 100, 0];
 pub const DAYS: [u32; 8] = [0, 7, 14, 30, 60, 90, 180, 365];
 pub const DELETED_DAYS: [u32; 8] = [7, 14, 30, 60, 90, 180, 365, 0];
 
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
+}
+
+/// The height of a line of the language list.
+const LANG_ROW: f32 = 32.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Plans,
@@ -96,6 +110,11 @@ pub enum Id {
     Background,
     NotifyOk,
     NotifyFail,
+    /// The Language row: opens the list of languages.
+    LangOpen,
+    /// A click outside the open list of languages: closes it.
+    LangShut,
+    /// A line of the list of languages (its place in `lang_choices`).
     Lang(u8),
     Theme(u8),
 }
@@ -180,20 +199,22 @@ pub struct App {
     /// Command-line requests waiting for a plan's run to end: (plan id, answer id).
     pub cli_waits: Vec<(u64, String)>,
     tip: String,
+    /// The list of languages, when open: the line under the mouse or the arrow keys.
+    pub lang_menu: Option<usize>,
+    lang_scroll: f32,
+    /// The Language row and the open list, as last drawn.
+    lang_at: Rect,
+    lang_box: Rect,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
 }
 
-/// The theme: the setting, otherwise Windows'; the accent is the emerald of Plume Backup's icon.
+/// The theme: the setting, otherwise Plume Suite's (Appearance), Plume Web's or Windows'; the accent is the one
+/// chosen in Plume Suite, else the emerald of Plume Backup's icon.
 pub fn theme(set: &Settings) -> Theme {
-    let dark = match std::env::var("PLUME_SUITE_THEME").ok().as_deref().unwrap_or(set.theme.as_str()) {
-        "dark" => true,
-        "light" => false,
-        _ => crate::system_dark(),
-    };
-    Theme::new(dark, Some(Color::hex(ACCENT)))
+    plume_ui::look::theme(&set.theme, Some(Color::hex(ACCENT)))
 }
 
 fn new_id() -> u64 {
@@ -248,6 +269,10 @@ impl App {
             log: Vec::new(),
             cli_waits: Vec::new(),
             tip: String::new(),
+            lang_menu: None,
+            lang_scroll: 0.0,
+            lang_at: Rect::default(),
+            lang_box: Rect::default(),
         };
         app.update_keep();
         app
@@ -378,6 +403,7 @@ impl App {
             let Some(plan) = self.store.plan(id).cloned() else { continue };
             let stop = Arc::new(AtomicBool::new(false));
             self.running = Some(Running { id, stop: stop.clone(), prog: Progress::default() });
+            crate::today::running(&self.store, Some(&plan.name));
             self.note(format!("start {}", plan.name));
             let sender = self.win.sender();
             std::thread::spawn(move || {
@@ -424,6 +450,7 @@ impl App {
             && r.id == id
         {
             r.prog = p;
+            crate::today::progress(&self.store, percent(&r.prog));
             cx.repaint();
         }
     }
@@ -431,6 +458,7 @@ impl App {
     pub fn on_done(&mut self, id: u64, now: u64, result: Result<Report, Fail>, cx: &mut Cx) {
         if self.running.as_ref().is_some_and(|r| r.id == id) {
             self.running = None;
+            crate::today::running(&self.store, None);
         }
         let name = self.store.plan(id).map(|p| p.name.clone()).unwrap_or_default();
         let st = self.store.states.entry(id).or_default();
@@ -984,8 +1012,16 @@ impl App {
                 self.set.notify_fail = !self.set.notify_fail;
                 self.set.save();
             }
+            Id::LangOpen => {
+                let cur = lang_index(&self.set.lang);
+                self.lang_menu = Some(cur);
+                self.lang_scroll = (cur as f32 * LANG_ROW - 3.0 * LANG_ROW).max(0.0);
+            }
+            Id::LangShut => self.lang_menu = None,
             Id::Lang(k) => {
-                self.set.lang = ["system", "en", "fr"][k.min(2) as usize].into();
+                self.lang_menu = None;
+                let choices = lang_choices();
+                self.set.lang = choices[(k as usize).min(choices.len() - 1)].0.into();
                 i18n::set(&self.set.lang);
                 self.set.save();
                 self.tip.clear();
@@ -1011,6 +1047,33 @@ impl App {
             r.stop.store(true, Ordering::Relaxed);
         }
         sys::tray_remove(self.win.hwnd);
+    }
+
+    /// The keys of the open list of languages: arrows, Home, End, Enter, Esc.
+    fn lang_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(hi) = self.lang_menu else { return };
+        let last = lang_choices().len() - 1;
+        let hi = match vk {
+            0x26 => hi.saturating_sub(1),
+            0x28 => (hi + 1).min(last),
+            0x24 => 0,
+            0x23 => last,
+            0x0D | 0x20 => return self.act(Id::Lang(hi as u8), cx),
+            0x1B => {
+                self.lang_menu = None;
+                return cx.repaint();
+            }
+            _ => return,
+        };
+        self.lang_menu = Some(hi);
+        // the line stays in sight
+        let (top, h) = (hi as f32 * LANG_ROW, self.lang_box.h - 12.0);
+        if top < self.lang_scroll {
+            self.lang_scroll = top;
+        } else if top + LANG_ROW > self.lang_scroll + h {
+            self.lang_scroll = top + LANG_ROW - h;
+        }
+        cx.repaint();
     }
 
     fn zone_at(&self, p: Pt) -> Option<Zone> {
@@ -1055,6 +1118,11 @@ impl Handler for App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).copied();
+                if let Some(Id::Lang(k)) = h
+                    && self.lang_menu.is_some()
+                {
+                    self.lang_menu = Some(k as usize);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -1085,6 +1153,15 @@ impl Handler for App {
                 }
                 cx.repaint();
             }
+            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
+                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
+                if self.lang_box.contains(p) {
+                    self.lang_scroll = (self.lang_scroll - dy * 60.0).max(0.0);
+                } else {
+                    self.lang_menu = None;
+                }
+                cx.repaint();
+            }
             Event::Wheel { p, dy, .. } => {
                 if let Some(z) = self.zone_at(p) {
                     let k = z as usize;
@@ -1102,6 +1179,7 @@ impl Handler for App {
                 }
             }
             Event::EditKey { vk: 0x0D | 0x1B | 0x09, .. } | Event::EditBlur => self.close_field(cx),
+            Event::Key { vk, .. } if self.lang_menu.is_some() => self.lang_key(vk, cx),
             Event::Key { vk: 0x1B, .. } => {
                 if self.confirm_delete {
                     self.confirm_delete = false;
@@ -1190,6 +1268,24 @@ impl Handler for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_is_offered() {
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
+        }
+    }
 
     #[test]
     fn steppers() {

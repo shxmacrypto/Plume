@@ -1,7 +1,7 @@
 //! The window's parts: title bar, start screen, media bin, preview (drawn from the clips' frames, with the handles
 //! of the selected picture), the dialogs (export, shortcuts, settings), the toast, and the small controls they share.
 
-use super::{App, BinTab, Dialog, ExportState, Handle, Hit, Screen, TOP_H, Tools, draw, draw::ic, text_presets};
+use super::{App, BinTab, Dialog, ExportState, Handle, Hit, LANG_ROW, Screen, TOP_H, Tools, draw, draw::ic, lang_choices, lang_index, text_presets};
 use crate::{
     export,
     ffmpeg::fit_box,
@@ -52,6 +52,7 @@ impl App {
         if let Some(d) = self.dialog {
             self.paint_dialog(c, d, w, h);
         }
+        self.paint_lang_menu(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit(&fields);
     }
@@ -162,6 +163,105 @@ impl App {
             draw::text(c, l, s.inset_xy(4.0, 0.0), 12.0, 600, if i == cur { p.t1 } else { p.t2 }, Align::Center);
             self.hits.add(s, hit);
         }
+    }
+
+    /// The Language setting: the language in use by its own name; a click opens the list of them all.
+    fn lang_row(&mut self, c: &mut Canvas, r: Rect) {
+        let p = self.pal.clone();
+        let open = self.lang_menu.is_some();
+        let hit = Hit::Action("lang_open");
+        c.fill_round(r, r.h / 2.0, if open || self.hovered(&hit) { p.fill2 } else { p.fill });
+        if open {
+            c.stroke_round(r, r.h / 2.0, p.ring, 1.0);
+        }
+        let name = lang_choices()[lang_index(&self.set.lang)].1;
+        draw::text(c, name, rect(r.x + 16.0, r.y, r.w - 48.0, r.h), 12.0, 600, p.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(r.right() - 32.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), p.t2);
+        self.hits.add(r, hit);
+        self.lang_at = r;
+    }
+
+    /// The open list of languages, under its row (moved up as much as needed to stay in the window), the current one
+    /// ticked. Over everything: a click outside it closes it. Its lines are the chips of the "lang" setting.
+    fn paint_lang_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some(hi) = self.lang_menu else { return };
+        let p = self.pal.clone();
+        let items = lang_choices();
+        let cur = lang_index(&self.set.lang);
+        let a = self.lang_at;
+        let full = items.len() as f32 * LANG_ROW + 12.0;
+        let bh = full.min(h - TOP_H - 16.0).max(LANG_ROW + 12.0);
+        let y = (a.bottom() + 6.0).min(h - 8.0 - bh).max(TOP_H + 8.0);
+        let bw = a.w.min(280.0);
+        let r = rect(a.x, y, bw, bh);
+        self.lang_box = r;
+        self.lang_scroll = self.lang_scroll.clamp(0.0, (full - bh).max(0.0));
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::Action("lang_shut"));
+        c.fill_round(r.offset(0.0, 6.0).inset(-2.0), 16.0, Color::hexa(0x000000, if p.dark { 0.35 } else { 0.12 }));
+        c.fill_round(r, 14.0, p.solid2);
+        c.stroke_round(r, 14.0, p.ring, 1.0);
+        let inner = r.inset_xy(6.0, 6.0);
+        c.clip(inner);
+        for (k, (_, name)) in items.iter().enumerate() {
+            let line = rect(inner.x, inner.y + k as f32 * LANG_ROW - self.lang_scroll, inner.w, LANG_ROW);
+            if line.bottom() < inner.y || line.y > inner.bottom() {
+                continue;
+            }
+            if k == hi {
+                c.fill_round(line, 9.0, p.hover);
+            }
+            let on = k == cur;
+            draw::text(c, name, rect(line.x + 12.0, line.y, line.w - 44.0, line.h), 13.0, if on { 600 } else { 400 }, p.t1, Align::Left);
+            if on {
+                c.icon(&icons::CHECK, rect(line.right() - 28.0, line.y + (line.h - 16.0) / 2.0, 16.0, 16.0), p.accent);
+            }
+            let vis = line.intersect(&inner);
+            if !vis.is_empty() {
+                self.hits.add(vis, Hit::Chip("lang", k));
+            }
+        }
+        c.unclip();
+    }
+
+    /// Opens or closes the list of languages.
+    pub fn lang_open(&mut self, open: bool) {
+        self.lang_menu = None;
+        if open {
+            let cur = lang_index(&self.set.lang);
+            self.lang_menu = Some(cur);
+            self.lang_scroll = (cur as f32 * LANG_ROW - 3.0 * LANG_ROW).max(0.0);
+        }
+    }
+
+    /// The keys of the open list of languages: arrows, Home, End, Enter, Esc.
+    pub fn lang_key(&mut self, vk: u16, cx: &mut plume_ui::Cx) {
+        let Some(hi) = self.lang_menu else { return };
+        let last = lang_choices().len() - 1;
+        let hi = match vk {
+            0x26 => hi.saturating_sub(1),
+            0x28 => (hi + 1).min(last),
+            0x24 => 0,
+            0x23 => last,
+            0x0D | 0x20 => {
+                self.lang_menu = None;
+                self.chip("lang", hi, cx);
+                return cx.repaint();
+            }
+            0x1B => {
+                self.lang_menu = None;
+                return cx.repaint();
+            }
+            _ => return,
+        };
+        self.lang_menu = Some(hi);
+        // the line stays in sight
+        let (top, h) = (hi as f32 * LANG_ROW, self.lang_box.h - 12.0);
+        if top < self.lang_scroll {
+            self.lang_scroll = top;
+        } else if top + LANG_ROW > self.lang_scroll + h {
+            self.lang_scroll = top + LANG_ROW - h;
+        }
+        cx.repaint();
     }
 
     pub fn switch(&mut self, c: &mut Canvas, x: f32, y: f32, on: bool, hit: Hit) {
@@ -826,12 +926,7 @@ impl App {
         y += 50.0;
         self.row_label(c, y, r.x, r.w, tr("Language"));
         y += 24.0;
-        let cur = match self.set.lang.as_str() {
-            "en" => 1,
-            "fr" => 2,
-            _ => 0,
-        };
-        self.segmented(c, rect(r.x, y, r.w, 34.0), &[tr("Like Windows"), "English", "Français"], cur, "lang");
+        self.lang_row(c, rect(r.x, y, r.w, 34.0));
         y += 54.0;
         draw::text(c, tr("Export with the graphics card"), rect(r.x, y, r.w - 60.0, 24.0), 13.0, 400, p.t1, Align::Left);
         self.switch(c, r.right() - 40.0, y, self.set.hw, Hit::Toggle("hw"));

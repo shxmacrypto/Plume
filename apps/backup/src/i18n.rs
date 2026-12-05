@@ -12,7 +12,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -90,24 +92,31 @@ pub fn when(t: u64, now: u64) -> String {
     if t == 0 {
         return String::new();
     }
-    let fr = french();
+    let lang = plume_ui::dates::lang(french());
     let l = crate::sys::local(t);
     let hm = format!("{:02}:{:02}", l.hour, l.minute);
     let today = crate::sys::day_start(now);
     if t >= today && t < today + 86_400 {
-        return format!("{} {hm}", if fr { "Aujourd'hui" } else { "Today" });
+        return format!("{} {hm}", plume_ui::dates::today(lang));
     }
     if t < today && t + 86_400 >= today {
-        return format!("{} {hm}", if fr { "Hier" } else { "Yesterday" });
+        return format!("{} {hm}", plume_ui::dates::yesterday(lang));
     }
-    const EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const FR_M: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-    let m = (l.month.clamp(1, 12) - 1) as usize;
-    let tail = if crate::sys::local(now).year == l.year { hm } else { l.year.to_string() };
-    if fr { format!("{} {} {tail}", l.day, FR_M[m]) } else { format!("{} {}, {tail}", EN[m], l.day) }
+    use plume_ui::{dates, lang::Lang};
+    let (d, m) = (l.day as u32, l.month as u32);
+    let this_year = crate::sys::local(now).year == l.year;
+    match lang {
+        // (as it was written before the other languages)
+        Lang::En => format!("{}, {}", dates::day_month_short(lang, d, m), if this_year { hm } else { l.year.to_string() }),
+        _ if this_year => format!("{} {hm}", dates::day_month_short(lang, d, m)),
+        _ => dates::date_short(lang, d, m, l.year as i64),
+    }
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if !french() {
         return en;
     }

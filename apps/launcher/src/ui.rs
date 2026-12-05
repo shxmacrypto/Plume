@@ -25,13 +25,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Graphics::Imaging::GUID_WICPixelFormat32bppPBGRA,
-        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-    },
-    core::{Interface, w},
-};
+use windows::{Win32::Graphics::Imaging::GUID_WICPixelFormat32bppPBGRA, core::Interface};
 
 /// Width of the box, heights of its parts (DIP).
 pub const W: f32 = 660.0;
@@ -90,32 +84,10 @@ pub fn load_history() -> History {
     std::fs::read(data_dir().join("history.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-pub fn system_dark() -> bool {
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
-}
-
-/// The theme chosen in the settings (or Windows'), with Plume Launcher's indigo.
+/// The theme chosen in the settings, else in Plume Suite (Appearance), Plume Web or Windows; the accent chosen in
+/// Plume Suite, else Plume Launcher's indigo (the icon's).
 pub fn theme_for(set: &Settings) -> Theme {
-    let env = std::env::var("PLUME_SUITE_THEME").ok();
-    let dark = match env.as_deref().unwrap_or(set.theme.as_str()) {
-        "dark" => true,
-        "light" => false,
-        _ => system_dark(),
-    };
-    // the indigo of the icon
-    Theme::new(dark, Some(Color::hex(0x6366f1)))
+    plume_ui::look::theme(&set.theme, Some(Color::hex(0x6366f1)))
 }
 
 /// The box's background.
@@ -176,7 +148,7 @@ pub fn results(q: &str, set: &Settings, apps: &[apps::App], found: &[files::Hit]
     }
     if set.settings {
         for (p, s) in pages::search(&fq, fr) {
-            let title = if fr { p.fr } else { p.en };
+            let title = p.title(fr);
             add(
                 &mut out,
                 s,

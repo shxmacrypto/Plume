@@ -1,0 +1,6936 @@
+{
+ "app": "web",
+ "kind": "js",
+ "items": [
+  {
+   "id": 0,
+   "key": "w.clock",
+   "en": "Clock",
+   "fr": "Horloge"
+  },
+  {
+   "id": 1,
+   "key": "w.weather",
+   "en": "Weather",
+   "fr": "Météo"
+  },
+  {
+   "id": 2,
+   "key": "w.todo",
+   "en": "To-do list",
+   "fr": "Liste de tâches"
+  },
+  {
+   "id": 3,
+   "key": "w.freq",
+   "en": "Most visited sites",
+   "fr": "Sites les plus visités"
+  },
+  {
+   "id": 4,
+   "key": "w.up",
+   "en": "Move up",
+   "fr": "Monter"
+  },
+  {
+   "id": 5,
+   "key": "w.down",
+   "en": "Move down",
+   "fr": "Descendre"
+  },
+  {
+   "id": 6,
+   "key": "wx.setCity",
+   "en": "Add your city in Settings › Appearance to see the weather.",
+   "fr": "Ajoutez votre ville dans Paramètres › Apparence pour voir la météo."
+  },
+  {
+   "id": 7,
+   "key": "wx.loading",
+   "en": "Loading the weather…",
+   "fr": "Chargement de la météo…"
+  },
+  {
+   "id": 8,
+   "key": "wx.noCity",
+   "en": "City not found. Check its name in Settings › Appearance.",
+   "fr": "Ville introuvable. Vérifiez son nom dans Paramètres › Apparence."
+  },
+  {
+   "id": 9,
+   "key": "wx.err",
+   "en": "Weather unavailable (no connection?)",
+   "fr": "Météo indisponible (pas de connexion ?)"
+  },
+  {
+   "id": 10,
+   "key": "wx.c0",
+   "en": "Clear",
+   "fr": "Ciel dégagé"
+  },
+  {
+   "id": 11,
+   "key": "wx.c1",
+   "en": "Mostly clear",
+   "fr": "Plutôt dégagé"
+  },
+  {
+   "id": 12,
+   "key": "wx.c2",
+   "en": "Partly cloudy",
+   "fr": "Partiellement nuageux"
+  },
+  {
+   "id": 13,
+   "key": "wx.c3",
+   "en": "Cloudy",
+   "fr": "Couvert"
+  },
+  {
+   "id": 14,
+   "key": "wx.fog",
+   "en": "Fog",
+   "fr": "Brouillard"
+  },
+  {
+   "id": 15,
+   "key": "wx.drizzle",
+   "en": "Drizzle",
+   "fr": "Bruine"
+  },
+  {
+   "id": 16,
+   "key": "wx.rain",
+   "en": "Rain",
+   "fr": "Pluie"
+  },
+  {
+   "id": 17,
+   "key": "wx.snow",
+   "en": "Snow",
+   "fr": "Neige"
+  },
+  {
+   "id": 18,
+   "key": "wx.showers",
+   "en": "Showers",
+   "fr": "Averses"
+  },
+  {
+   "id": 19,
+   "key": "wx.storm",
+   "en": "Thunderstorm",
+   "fr": "Orage"
+  },
+  {
+   "id": 20,
+   "key": "td.title",
+   "en": "To do",
+   "fr": "À faire"
+  },
+  {
+   "id": 21,
+   "key": "td.ph",
+   "en": "Add a task and press Enter",
+   "fr": "Ajoutez une tâche puis Entrée"
+  },
+  {
+   "id": 22,
+   "key": "td.clear",
+   "en": "Clear done",
+   "fr": "Retirer les tâches faites"
+  },
+  {
+   "id": 23,
+   "key": "td.del",
+   "en": "Delete task",
+   "fr": "Supprimer la tâche"
+  },
+  {
+   "id": 24,
+   "key": "td.empty",
+   "en": "Nothing to do. Nice.",
+   "fr": "Rien à faire. Parfait."
+  },
+  {
+   "id": 25,
+   "key": "cc.menu",
+   "en": "Customize this site…",
+   "fr": "Personnaliser ce site…"
+  },
+  {
+   "id": 26,
+   "key": "cc.title",
+   "en": "Customize {h}",
+   "fr": "Personnaliser {h}"
+  },
+  {
+   "id": 27,
+   "key": "cc.css",
+   "en": "CSS",
+   "fr": "CSS"
+  },
+  {
+   "id": 28,
+   "key": "cc.cssSub",
+   "en": "Applied as soon as the page loads.",
+   "fr": "Appliqué dès le chargement de la page."
+  },
+  {
+   "id": 29,
+   "key": "cc.js",
+   "en": "JavaScript",
+   "fr": "JavaScript"
+  },
+  {
+   "id": 30,
+   "key": "cc.warn",
+   "en": "A script added here runs on every page of this site with full access: it can read what you type, including passwords. Only paste code you wrote or fully trust.",
+   "fr": "Un script ajouté ici s'exécute sur toutes les pages de ce site avec un accès complet : il peut lire ce que vous tapez, mots de passe compris. Ne collez que du code écrit par vous ou de toute confiance."
+  },
+  {
+   "id": 31,
+   "key": "cc.ack",
+   "en": "I understand the risk",
+   "fr": "Je comprends le risque"
+  },
+  {
+   "id": 32,
+   "key": "cc.on",
+   "en": "Active on this site",
+   "fr": "Actif sur ce site"
+  },
+  {
+   "id": 33,
+   "key": "cc.del",
+   "en": "Remove customization",
+   "fr": "Retirer la personnalisation"
+  },
+  {
+   "id": 34,
+   "key": "cc.none",
+   "en": "No site customized yet. Use the page menu › Customize this site.",
+   "fr": "Aucun site personnalisé. Menu de la page › Personnaliser ce site."
+  },
+  {
+   "id": 35,
+   "key": "cc.export",
+   "en": "Export",
+   "fr": "Exporter"
+  },
+  {
+   "id": 36,
+   "key": "cc.import",
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 37,
+   "key": "cc.edit",
+   "en": "Edit",
+   "fr": "Modifier"
+  },
+  {
+   "id": 38,
+   "key": "cc.jsOff",
+   "en": "JavaScript is off: choose “CSS and JavaScript” above to run it.",
+   "fr": "JavaScript est coupé : choisissez « CSS et JavaScript » ci-dessus pour l'exécuter."
+  },
+  {
+   "id": 39,
+   "key": "toast.cc-saved",
+   "en": "Customization saved",
+   "fr": "Personnalisation enregistrée"
+  },
+  {
+   "id": 40,
+   "key": "toast.cc-exported",
+   "en": "Customizations exported",
+   "fr": "Personnalisations exportées"
+  },
+  {
+   "id": 41,
+   "key": "toast.cc-imported",
+   "en": "{n} sites imported",
+   "fr": "{n} sites importés"
+  },
+  {
+   "id": 42,
+   "key": "toast.cc-bad",
+   "en": "This file is not a Plume export",
+   "fr": "Ce fichier n'est pas un export de Plume"
+  },
+  {
+   "id": 43,
+   "key": "toast.ntp-big",
+   "en": "This picture is too large (25 MB max.)",
+   "fr": "Cette image est trop lourde (25 Mo max.)"
+  },
+  {
+   "id": 44,
+   "key": "zn.menu",
+   "en": "Zen mode",
+   "fr": "Mode zen"
+  },
+  {
+   "id": 45,
+   "key": "fs.menu",
+   "en": "Full screen",
+   "fr": "Plein écran"
+  },
+  {
+   "id": 46,
+   "key": "a.zen",
+   "en": "Zen mode",
+   "fr": "Mode zen"
+  },
+  {
+   "id": 47,
+   "key": "a.fs",
+   "en": "Full screen",
+   "fr": "Plein écran"
+  },
+  {
+   "id": 48,
+   "key": "a.cc",
+   "en": "Customize this site",
+   "fr": "Personnaliser ce site"
+  },
+  {
+   "id": 49,
+   "key": "pl.ph",
+   "en": "Type a command, a setting, a tab, a favorite…",
+   "fr": "Tapez une commande, un réglage, un onglet, un favori…"
+  },
+  {
+   "id": 50,
+   "key": "pl.actions",
+   "en": "Actions",
+   "fr": "Actions"
+  },
+  {
+   "id": 51,
+   "key": "pl.tabs",
+   "en": "Tabs",
+   "fr": "Onglets"
+  },
+  {
+   "id": 52,
+   "key": "pl.bm",
+   "en": "Favorites",
+   "fr": "Favoris"
+  },
+  {
+   "id": 53,
+   "key": "pl.hist",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 54,
+   "key": "pl.set",
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 55,
+   "key": "pl.none",
+   "en": "Nothing found.",
+   "fr": "Rien trouvé."
+  },
+  {
+   "id": 56,
+   "key": "pl.on",
+   "en": "on",
+   "fr": "activé"
+  },
+  {
+   "id": 57,
+   "key": "pl.off",
+   "en": "off",
+   "fr": "désactivé"
+  },
+  {
+   "id": 58,
+   "key": "pl.open",
+   "en": "Open in Settings",
+   "fr": "Ouvrir dans les paramètres"
+  },
+  {
+   "id": 59,
+   "key": "a.newTab",
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 60,
+   "key": "a.newWin",
+   "en": "New window",
+   "fr": "Nouvelle fenêtre"
+  },
+  {
+   "id": 61,
+   "key": "a.priv",
+   "en": "New InPrivate window",
+   "fr": "Nouvelle fenêtre InPrivate"
+  },
+  {
+   "id": 62,
+   "key": "a.reopen",
+   "en": "Reopen closed tab",
+   "fr": "Rouvrir l'onglet fermé"
+  },
+  {
+   "id": 63,
+   "key": "a.closeTab",
+   "en": "Close tab",
+   "fr": "Fermer l'onglet"
+  },
+  {
+   "id": 64,
+   "key": "a.hist",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 65,
+   "key": "a.dl",
+   "en": "Downloads",
+   "fr": "Téléchargements"
+  },
+  {
+   "id": 66,
+   "key": "a.settings",
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 67,
+   "key": "a.pw",
+   "en": "Passwords",
+   "fr": "Mots de passe"
+  },
+  {
+   "id": 68,
+   "key": "a.ext",
+   "en": "Extensions",
+   "fr": "Extensions"
+  },
+  {
+   "id": 69,
+   "key": "a.tasks",
+   "en": "Task manager",
+   "fr": "Gestionnaire de tâches"
+  },
+  {
+   "id": 70,
+   "key": "a.stats",
+   "en": "Savings statistics",
+   "fr": "Statistiques d'économies"
+  },
+  {
+   "id": 71,
+   "key": "a.sess",
+   "en": "Sessions",
+   "fr": "Sessions"
+  },
+  {
+   "id": 72,
+   "key": "a.arch",
+   "en": "Archive",
+   "fr": "Archive"
+  },
+  {
+   "id": 73,
+   "key": "a.reader",
+   "en": "Reader mode",
+   "fr": "Mode lecture"
+  },
+  {
+   "id": 74,
+   "key": "a.speak",
+   "en": "Read aloud",
+   "fr": "Lire à voix haute"
+  },
+  {
+   "id": 75,
+   "key": "a.translate",
+   "en": "Translate page",
+   "fr": "Traduire la page"
+  },
+  {
+   "id": 76,
+   "key": "a.dark",
+   "en": "Dark mode on this site",
+   "fr": "Mode sombre sur ce site"
+  },
+  {
+   "id": 77,
+   "key": "a.ab",
+   "en": "Ad blocker on this site",
+   "fr": "Bloqueur de pubs sur ce site"
+  },
+  {
+   "id": 78,
+   "key": "a.print",
+   "en": "Print",
+   "fr": "Imprimer"
+  },
+  {
+   "id": 79,
+   "key": "a.dev",
+   "en": "Developer tools",
+   "fr": "Outils de développement"
+  },
+  {
+   "id": 80,
+   "key": "a.zoomIn",
+   "en": "Zoom in",
+   "fr": "Zoom avant"
+  },
+  {
+   "id": 81,
+   "key": "a.zoomOut",
+   "en": "Zoom out",
+   "fr": "Zoom arrière"
+  },
+  {
+   "id": 82,
+   "key": "a.zoom0",
+   "en": "Reset zoom",
+   "fr": "Réinitialiser le zoom"
+  },
+  {
+   "id": 83,
+   "key": "a.bmbar",
+   "en": "Favorites bar",
+   "fr": "Barre des favoris"
+  },
+  {
+   "id": 84,
+   "key": "a.star",
+   "en": "Add to favorites",
+   "fr": "Ajouter aux favoris"
+  },
+  {
+   "id": 85,
+   "key": "a.split",
+   "en": "Split screen",
+   "fr": "Écran partagé"
+  },
+  {
+   "id": 86,
+   "key": "a.tabsearch",
+   "en": "Search tabs",
+   "fr": "Rechercher un onglet"
+  },
+  {
+   "id": 87,
+   "key": "a.ultra",
+   "en": "Switch to Ultra-light mode",
+   "fr": "Passer en mode Ultra-léger"
+  },
+  {
+   "id": 88,
+   "key": "a.full",
+   "en": "Switch to Full mode",
+   "fr": "Passer en mode Complet"
+  },
+  {
+   "id": 89,
+   "key": "a.themeDark",
+   "en": "Dark theme",
+   "fr": "Thème sombre"
+  },
+  {
+   "id": 90,
+   "key": "a.themeLight",
+   "en": "Light theme",
+   "fr": "Thème clair"
+  },
+  {
+   "id": 91,
+   "key": "a.themeSys",
+   "en": "System theme",
+   "fr": "Thème du système"
+  },
+  {
+   "id": 92,
+   "key": "a.sessSave",
+   "en": "Save this window as a session",
+   "fr": "Enregistrer cette fenêtre comme session"
+  },
+  {
+   "id": 93,
+   "key": "a.lite",
+   "en": "Lite mode for this site",
+   "fr": "Mode Lite pour ce site"
+  },
+  {
+   "id": 94,
+   "key": "a.note",
+   "en": "Note for this page",
+   "fr": "Note pour cette page"
+  },
+  {
+   "id": 95,
+   "key": "calc.copy",
+   "en": "Press Enter to copy",
+   "fr": "Entrée pour copier"
+  },
+  {
+   "id": 96,
+   "key": "calc.fx",
+   "en": "Rate from {d} (ECB)",
+   "fr": "Taux du {d} (BCE)"
+  },
+  {
+   "id": 97,
+   "key": "toast.calc-copied",
+   "en": "Result copied",
+   "fr": "Résultat copié"
+  },
+  {
+   "id": 98,
+   "key": "g.L",
+   "en": "← left",
+   "fr": "← gauche"
+  },
+  {
+   "id": 99,
+   "key": "g.R",
+   "en": "→ right",
+   "fr": "→ droite"
+  },
+  {
+   "id": 100,
+   "key": "g.U",
+   "en": "↑ up",
+   "fr": "↑ haut"
+  },
+  {
+   "id": 101,
+   "key": "g.D",
+   "en": "↓ down",
+   "fr": "↓ bas"
+  },
+  {
+   "id": 102,
+   "key": "g.DR",
+   "en": "↓→ down, right",
+   "fr": "↓→ bas, droite"
+  },
+  {
+   "id": 103,
+   "key": "g.DL",
+   "en": "↓← down, left",
+   "fr": "↓← bas, gauche"
+  },
+  {
+   "id": 104,
+   "key": "g.UR",
+   "en": "↑→ up, right",
+   "fr": "↑→ haut, droite"
+  },
+  {
+   "id": 105,
+   "key": "g.UL",
+   "en": "↑← up, left",
+   "fr": "↑← haut, gauche"
+  },
+  {
+   "id": 106,
+   "key": "g.DU",
+   "en": "↓↑ down, up",
+   "fr": "↓↑ bas, haut"
+  },
+  {
+   "id": 107,
+   "key": "g.UD",
+   "en": "↑↓ up, down",
+   "fr": "↑↓ haut, bas"
+  },
+  {
+   "id": 108,
+   "key": "g.RL",
+   "en": "→← right, left",
+   "fr": "→← droite, gauche"
+  },
+  {
+   "id": 109,
+   "key": "g.LR",
+   "en": "←→ left, right",
+   "fr": "←→ gauche, droite"
+  },
+  {
+   "id": 110,
+   "key": "ga.none",
+   "en": "Nothing",
+   "fr": "Rien"
+  },
+  {
+   "id": 111,
+   "key": "ga.back",
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 112,
+   "key": "ga.fwd",
+   "en": "Forward",
+   "fr": "Avancer"
+  },
+  {
+   "id": 113,
+   "key": "ga.close",
+   "en": "Close the tab",
+   "fr": "Fermer l'onglet"
+  },
+  {
+   "id": 114,
+   "key": "ga.new",
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 115,
+   "key": "ga.reload",
+   "en": "Reload",
+   "fr": "Recharger"
+  },
+  {
+   "id": 116,
+   "key": "ga.reopen",
+   "en": "Reopen closed tab",
+   "fr": "Rouvrir l'onglet fermé"
+  },
+  {
+   "id": 117,
+   "key": "ga.top",
+   "en": "Scroll to top",
+   "fr": "Haut de la page"
+  },
+  {
+   "id": 118,
+   "key": "ga.bottom",
+   "en": "Scroll to bottom",
+   "fr": "Bas de la page"
+  },
+  {
+   "id": 119,
+   "key": "ga.next",
+   "en": "Next tab",
+   "fr": "Onglet suivant"
+  },
+  {
+   "id": 120,
+   "key": "ga.prev",
+   "en": "Previous tab",
+   "fr": "Onglet précédent"
+  },
+  {
+   "id": 121,
+   "key": "ks.hint",
+   "en": "Search {s}",
+   "fr": "Rechercher sur {s}"
+  },
+  {
+   "id": 122,
+   "key": "ks.ph",
+   "en": "Search {s}",
+   "fr": "Rechercher sur {s}"
+  },
+  {
+   "id": 123,
+   "key": "ks.in",
+   "en": "Search on {s}",
+   "fr": "Rechercher sur {s}"
+  },
+  {
+   "id": 124,
+   "key": "ks.tab",
+   "en": "Tab",
+   "fr": "Tab"
+  },
+  {
+   "id": 125,
+   "key": "k.siteSearch",
+   "en": "Tab to search a site",
+   "fr": "Rechercher dans un site avec Tab"
+  },
+  {
+   "id": 126,
+   "key": "k.siteSearch.d",
+   "en": "Type the start of a site (for example “yout”), then press Tab to search it directly: YouTube, Wikipedia, Amazon, GitHub, Reddit and more.",
+   "fr": "Tapez le début d’un site (par exemple « yout »), puis Tab pour y chercher directement : YouTube, Wikipédia, Amazon, GitHub, Reddit et d’autres."
+  },
+  {
+   "id": 127,
+   "key": "pg.none",
+   "en": "This Plume page does not exist.",
+   "fr": "Cette page Plume n'existe pas."
+  },
+  {
+   "id": 128,
+   "key": "pg.search",
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 129,
+   "key": "pf.shared",
+   "en": "Shared with other tabs of the same site",
+   "fr": "Partagé avec d'autres onglets du même site"
+  },
+  {
+   "id": 130,
+   "key": "pf.tasks",
+   "en": "Task manager",
+   "fr": "Gestionnaire de tâches"
+  },
+  {
+   "id": 131,
+   "key": "pf.tasksLead",
+   "en": "{n} processes · {m} in total. Ending a page process stops the tabs it shows; reload them to bring them back.",
+   "fr": "{n} processus · {m} au total. Terminer le processus d'une page arrête les onglets qu'il affiche ; rechargez-les pour les retrouver."
+  },
+  {
+   "id": 132,
+   "key": "pf.proc",
+   "en": "Process",
+   "fr": "Processus"
+  },
+  {
+   "id": 133,
+   "key": "pf.mem",
+   "en": "Memory",
+   "fr": "Mémoire"
+  },
+  {
+   "id": 134,
+   "key": "pf.end",
+   "en": "End",
+   "fr": "Terminer"
+  },
+  {
+   "id": 135,
+   "key": "pf.unload",
+   "en": "Unload",
+   "fr": "Décharger"
+  },
+  {
+   "id": 136,
+   "key": "pf.kPlume",
+   "en": "Plume",
+   "fr": "Plume"
+  },
+  {
+   "id": 137,
+   "key": "pf.kBrowser",
+   "en": "Browser engine",
+   "fr": "Moteur du navigateur"
+  },
+  {
+   "id": 138,
+   "key": "pf.kGpu",
+   "en": "Graphics (GPU)",
+   "fr": "Graphismes (GPU)"
+  },
+  {
+   "id": 139,
+   "key": "pf.kUtility",
+   "en": "Utility",
+   "fr": "Utilitaire"
+  },
+  {
+   "id": 140,
+   "key": "pf.kRenderer",
+   "en": "Page",
+   "fr": "Page"
+  },
+  {
+   "id": 141,
+   "key": "pf.kOther",
+   "en": "Other",
+   "fr": "Autre"
+  },
+  {
+   "id": 142,
+   "key": "pf.ui",
+   "en": "Plume interface",
+   "fr": "Interface de Plume"
+  },
+  {
+   "id": 143,
+   "key": "pf.battOn",
+   "en": "Battery saver is on",
+   "fr": "L'économie de batterie est active"
+  },
+  {
+   "id": 144,
+   "key": "pf.noSleep",
+   "en": "Never put this site to sleep",
+   "fr": "Ne jamais mettre en veille ce site"
+  },
+  {
+   "id": 145,
+   "key": "pf.sleepOk",
+   "en": "Allow this site to sleep",
+   "fr": "Autoriser la veille pour ce site"
+  },
+  {
+   "id": 146,
+   "key": "pf.liteT",
+   "en": "Lite mode",
+   "fr": "Mode Lite"
+  },
+  {
+   "id": 147,
+   "key": "pf.lite.js",
+   "en": "Turn off JavaScript",
+   "fr": "Couper JavaScript"
+  },
+  {
+   "id": 148,
+   "key": "pf.lite.img",
+   "en": "Turn off images",
+   "fr": "Couper les images"
+  },
+  {
+   "id": 149,
+   "key": "pf.lite.font",
+   "en": "Turn off web fonts",
+   "fr": "Couper les polices web"
+  },
+  {
+   "id": 150,
+   "key": "pf.lite.auto",
+   "en": "Turn off video autoplay",
+   "fr": "Couper la lecture auto des vidéos"
+  },
+  {
+   "id": 151,
+   "key": "pf.liteNote",
+   "en": "The page reloads to apply the change. These rules only apply to this site.",
+   "fr": "La page se recharge pour appliquer le changement. Ces règles ne valent que pour ce site."
+  },
+  {
+   "id": 152,
+   "key": "pf.liteS.js",
+   "en": "JS",
+   "fr": "JS"
+  },
+  {
+   "id": 153,
+   "key": "pf.liteS.img",
+   "en": "images",
+   "fr": "images"
+  },
+  {
+   "id": 154,
+   "key": "pf.liteS.font",
+   "en": "fonts",
+   "fr": "polices"
+  },
+  {
+   "id": 155,
+   "key": "pf.liteS.auto",
+   "en": "autoplay",
+   "fr": "lecture auto"
+  },
+  {
+   "id": 156,
+   "key": "pf.liteNone",
+   "en": "nothing off",
+   "fr": "rien de coupé"
+  },
+  {
+   "id": 157,
+   "key": "pf.stats",
+   "en": "What Plume saved you",
+   "fr": "Ce que Plume vous a fait économiser"
+  },
+  {
+   "id": 158,
+   "key": "pf.stFreed",
+   "en": "memory freed by sleeping tabs",
+   "fr": "de mémoire libérée par la veille"
+  },
+  {
+   "id": 159,
+   "key": "pf.stBlocked",
+   "en": "ads and trackers blocked",
+   "fr": "pubs et traqueurs bloqués"
+  },
+  {
+   "id": 160,
+   "key": "pf.stData",
+   "en": "data not downloaded (estimate)",
+   "fr": "de données évitées (estimation)"
+  },
+  {
+   "id": 161,
+   "key": "pf.stTime",
+   "en": "loading time saved (estimate)",
+   "fr": "de chargement gagné (estimation)"
+  },
+  {
+   "id": 162,
+   "key": "pf.stDays",
+   "en": "Ads and trackers blocked per day",
+   "fr": "Pubs et traqueurs bloqués par jour"
+  },
+  {
+   "id": 163,
+   "key": "pf.stNote",
+   "en": "Estimates: 25 kB and 40 ms per blocked request. Everything is computed and kept on your PC.",
+   "fr": "Estimations : 25 ko et 40 ms par requête bloquée. Tout est calculé et conservé sur votre PC."
+  },
+  {
+   "id": 164,
+   "key": "pf.stOff",
+   "en": "Statistics are turned off (Settings › Performance).",
+   "fr": "Les statistiques sont désactivées (Paramètres › Performance)."
+  },
+  {
+   "id": 165,
+   "key": "pf.stResetQ",
+   "en": "Reset all statistics?",
+   "fr": "Réinitialiser toutes les statistiques ?"
+  },
+  {
+   "id": 166,
+   "key": "ct.in",
+   "en": "Container: {c}",
+   "fr": "Conteneur : {c}"
+  },
+  {
+   "id": 167,
+   "key": "ct.reopen",
+   "en": "Reopen in “{c}”",
+   "fr": "Rouvrir dans « {c} »"
+  },
+  {
+   "id": 168,
+   "key": "ct.use",
+   "en": "Use container “{c}”",
+   "fr": "Utiliser le conteneur « {c} »"
+  },
+  {
+   "id": 169,
+   "key": "ct.out",
+   "en": "Reopen without container",
+   "fr": "Rouvrir sans conteneur"
+  },
+  {
+   "id": 170,
+   "key": "ct.always",
+   "en": "Always open {h} in “{c}”",
+   "fr": "Toujours ouvrir {h} dans « {c} »"
+  },
+  {
+   "id": 171,
+   "key": "ct.newFrom",
+   "en": "New container…",
+   "fr": "Nouveau conteneur…"
+  },
+  {
+   "id": 172,
+   "key": "ct.newTabMenu",
+   "en": "New container tab…",
+   "fr": "Nouvel onglet de conteneur…"
+  },
+  {
+   "id": 173,
+   "key": "ct.newTab",
+   "en": "New tab in “{c}”",
+   "fr": "Nouvel onglet dans « {c} »"
+  },
+  {
+   "id": 174,
+   "key": "ct.new",
+   "en": "New container",
+   "fr": "Nouveau conteneur"
+  },
+  {
+   "id": 175,
+   "key": "ct.edit",
+   "en": "Edit container",
+   "fr": "Modifier le conteneur"
+  },
+  {
+   "id": 176,
+   "key": "ct.editB",
+   "en": "Edit",
+   "fr": "Modifier"
+  },
+  {
+   "id": 177,
+   "key": "ct.name",
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 178,
+   "key": "ct.del",
+   "en": "Delete container",
+   "fr": "Supprimer le conteneur"
+  },
+  {
+   "id": 179,
+   "key": "ct.open",
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 180,
+   "key": "ct.none",
+   "en": "No container yet. Each container keeps its own cookies and sign-ins.",
+   "fr": "Aucun conteneur pour le moment. Chaque conteneur garde ses propres cookies et connexions."
+  },
+  {
+   "id": 181,
+   "key": "ct.sitesHelp",
+   "en": "Right-click a tab in a container to always open its site there.",
+   "fr": "Clic droit sur un onglet d'un conteneur pour toujours y ouvrir son site."
+  },
+  {
+   "id": 182,
+   "key": "ct.s1",
+   "en": "Personal",
+   "fr": "Personnel"
+  },
+  {
+   "id": 183,
+   "key": "ct.s2",
+   "en": "Work",
+   "fr": "Travail"
+  },
+  {
+   "id": 184,
+   "key": "ct.s3",
+   "en": "Shopping",
+   "fr": "Achats"
+  },
+  {
+   "id": 185,
+   "key": "ct.s4",
+   "en": "Banking",
+   "fr": "Banque"
+  },
+  {
+   "id": 186,
+   "key": "ct.pick",
+   "en": "Open a new tab in",
+   "fr": "Ouvrir un nouvel onglet dans"
+  },
+  {
+   "id": 187,
+   "key": "ct.delNote",
+   "en": "Its tabs go back to normal and its cookies are deleted at the next start.",
+   "fr": "Ses onglets redeviennent normaux et ses cookies sont supprimés au prochain démarrage."
+  },
+  {
+   "id": 188,
+   "key": "pr.title",
+   "en": "Privacy on this site",
+   "fr": "Confidentialité sur ce site"
+  },
+  {
+   "id": 189,
+   "key": "pr.block",
+   "en": "Block trackers on this site",
+   "fr": "Bloquer les traqueurs sur ce site"
+  },
+  {
+   "id": 190,
+   "key": "pr.blockSub",
+   "en": "Turn off if the site does not work properly.",
+   "fr": "À couper si le site ne fonctionne pas bien."
+  },
+  {
+   "id": 191,
+   "key": "pr.abOff",
+   "en": "Tracker blocking is off in Settings.",
+   "fr": "Le blocage des traqueurs est coupé dans les paramètres."
+  },
+  {
+   "id": 192,
+   "key": "pr.https",
+   "en": "Secure connection (HTTPS)",
+   "fr": "Connexion sécurisée (HTTPS)"
+  },
+  {
+   "id": 193,
+   "key": "pr.http",
+   "en": "Connection not secure",
+   "fr": "Connexion non sécurisée"
+  },
+  {
+   "id": 194,
+   "key": "pr.blocked",
+   "en": "Trackers blocked",
+   "fr": "Traqueurs bloqués"
+  },
+  {
+   "id": 195,
+   "key": "pr.third",
+   "en": "Other sites contacted",
+   "fr": "Autres sites contactés"
+  },
+  {
+   "id": 196,
+   "key": "pr.cookies",
+   "en": "Cookies from this site",
+   "fr": "Cookies de ce site"
+  },
+  {
+   "id": 197,
+   "key": "pr.perms",
+   "en": "Permissions granted",
+   "fr": "Permissions accordées"
+  },
+  {
+   "id": 198,
+   "key": "pr.none",
+   "en": "None",
+   "fr": "Aucune"
+  },
+  {
+   "id": 199,
+   "key": "pr.wait",
+   "en": "Analyzing the page…",
+   "fr": "Analyse de la page…"
+  },
+  {
+   "id": 200,
+   "key": "pr.perm.geolocation",
+   "en": "Location",
+   "fr": "Position"
+  },
+  {
+   "id": 201,
+   "key": "pr.perm.notifications",
+   "en": "Notifications",
+   "fr": "Notifications"
+  },
+  {
+   "id": 202,
+   "key": "pr.perm.camera",
+   "en": "Camera",
+   "fr": "Caméra"
+  },
+  {
+   "id": 203,
+   "key": "pr.perm.microphone",
+   "en": "Microphone",
+   "fr": "Micro"
+  },
+  {
+   "id": 204,
+   "key": "pr.more",
+   "en": "+{n} more",
+   "fr": "+{n} autres"
+  },
+  {
+   "id": 205,
+   "key": "pr.detail",
+   "en": "Settings › Privacy › Privacy report shows the full lists.",
+   "fr": "Paramètres › Confidentialité › Rapport de confidentialité affiche les listes complètes."
+  },
+  {
+   "id": 206,
+   "key": "pg2.gen",
+   "en": "Password generator",
+   "fr": "Générateur de mots de passe"
+  },
+  {
+   "id": 207,
+   "key": "pg2.copy",
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 208,
+   "key": "pg2.again",
+   "en": "New password",
+   "fr": "Nouveau mot de passe"
+  },
+  {
+   "id": 209,
+   "key": "pg2.opts",
+   "en": "Length, symbols and passphrase are in Settings › Privacy.",
+   "fr": "Longueur, symboles et phrase de passe : Paramètres › Confidentialité."
+  },
+  {
+   "id": 210,
+   "key": "pa.title",
+   "en": "Password health",
+   "fr": "Santé des mots de passe"
+  },
+  {
+   "id": 211,
+   "key": "pa.check",
+   "en": "Check again",
+   "fr": "Vérifier à nouveau"
+  },
+  {
+   "id": 212,
+   "key": "pa.leaks",
+   "en": "Check for leaks",
+   "fr": "Chercher les fuites"
+  },
+  {
+   "id": 213,
+   "key": "pa.leaksSub",
+   "en": "Uses Have I Been Pwned: only 5 characters of a hash are sent.",
+   "fr": "Utilise Have I Been Pwned : seuls 5 caractères d'une empreinte sont envoyés."
+  },
+  {
+   "id": 214,
+   "key": "pa.sum",
+   "en": "{w} weak · {r} reused · {l} leaked",
+   "fr": "{w} faibles · {r} réutilisés · {l} divulgués"
+  },
+  {
+   "id": 215,
+   "key": "pa.sumNoLeak",
+   "en": "{w} weak · {r} reused",
+   "fr": "{w} faibles · {r} réutilisés"
+  },
+  {
+   "id": 216,
+   "key": "pa.weak",
+   "en": "weak",
+   "fr": "faible"
+  },
+  {
+   "id": 217,
+   "key": "pa.reused",
+   "en": "reused",
+   "fr": "réutilisé"
+  },
+  {
+   "id": 218,
+   "key": "pa.leaked",
+   "en": "found in {n} leaks",
+   "fr": "dans {n} fuites"
+  },
+  {
+   "id": 219,
+   "key": "pa.ok",
+   "en": "All your passwords look good.",
+   "fr": "Tous vos mots de passe ont l’air solides."
+  },
+  {
+   "id": 220,
+   "key": "pa.busy",
+   "en": "Checking…",
+   "fr": "Vérification…"
+  },
+  {
+   "id": 221,
+   "key": "pa.err",
+   "en": "Leak check failed (no connection?)",
+   "fr": "Vérification des fuites impossible (pas de connexion ?)"
+  },
+  {
+   "id": 222,
+   "key": "info.gen",
+   "en": "Use a strong password for this account?",
+   "fr": "Utiliser un mot de passe solide pour ce compte ?"
+  },
+  {
+   "id": 223,
+   "key": "b.usePw",
+   "en": "Use it",
+   "fr": "L'utiliser"
+  },
+  {
+   "id": 224,
+   "key": "hl.use",
+   "en": "Windows Hello",
+   "fr": "Windows Hello"
+  },
+  {
+   "id": 225,
+   "key": "hl.busy",
+   "en": "Waiting for Windows Hello…",
+   "fr": "En attente de Windows Hello…"
+  },
+  {
+   "id": 226,
+   "key": "toast.hello-on",
+   "en": "Windows Hello can now unlock your passwords",
+   "fr": "Windows Hello peut maintenant déverrouiller vos mots de passe"
+  },
+  {
+   "id": 227,
+   "key": "toast.hello-unlock",
+   "en": "Unlock your passwords first, then turn on Windows Hello",
+   "fr": "Déverrouillez d'abord vos mots de passe, puis activez Windows Hello"
+  },
+  {
+   "id": 228,
+   "key": "toast.hello-novault",
+   "en": "Create your password vault first",
+   "fr": "Créez d'abord votre coffre de mots de passe"
+  },
+  {
+   "id": 229,
+   "key": "toast.hello-unsupported",
+   "en": "Windows Hello is not set up on this PC",
+   "fr": "Windows Hello n'est pas configuré sur ce PC"
+  },
+  {
+   "id": 230,
+   "key": "toast.hello-canceled",
+   "en": "Windows Hello was canceled",
+   "fr": "Windows Hello a été annulé"
+  },
+  {
+   "id": 231,
+   "key": "toast.hello-failed",
+   "en": "Windows Hello did not work",
+   "fr": "Windows Hello n'a pas fonctionné"
+  },
+  {
+   "id": 232,
+   "key": "toast.pw-breached",
+   "en": "This password appears in {n} known leaks. Change it.",
+   "fr": "Ce mot de passe apparaît dans {n} fuites connues. Changez-le."
+  },
+  {
+   "id": 233,
+   "key": "toast.pw-copied",
+   "en": "Password copied",
+   "fr": "Mot de passe copié"
+  },
+  {
+   "id": 234,
+   "key": "t.site",
+   "en": "Site information",
+   "fr": "Informations sur le site"
+  },
+  {
+   "id": 235,
+   "key": "t.siteBad",
+   "en": "Site information: connection not secure",
+   "fr": "Informations sur le site : connexion non sécurisée"
+  },
+  {
+   "id": 236,
+   "key": "b.reloadPage",
+   "en": "Reload",
+   "fr": "Recharger"
+  },
+  {
+   "id": 237,
+   "key": "info.site",
+   "en": "Reload this page to apply your new choices for this site.",
+   "fr": "Rechargez cette page pour appliquer vos nouveaux choix pour ce site."
+  },
+  {
+   "id": 238,
+   "key": "si.insec",
+   "en": "Not secure",
+   "fr": "Non sécurisé"
+  },
+  {
+   "id": 239,
+   "key": "si.back",
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 240,
+   "key": "si.closeP",
+   "en": "Close site information",
+   "fr": "Fermer les informations sur le site"
+  },
+  {
+   "id": 241,
+   "key": "si.c.secure",
+   "en": "Connection is secure",
+   "fr": "La connexion est sécurisée"
+  },
+  {
+   "id": 242,
+   "key": "si.c.secure.d",
+   "en": "What you send to this site (passwords, card numbers…) is encrypted and cannot be read by others on the way.",
+   "fr": "Ce que vous envoyez à ce site (mots de passe, numéros de carte…) est chiffré et ne peut pas être lu en chemin."
+  },
+  {
+   "id": 243,
+   "key": "si.c.mixed",
+   "en": "Not everything is secure",
+   "fr": "Tout n'est pas sécurisé"
+  },
+  {
+   "id": 244,
+   "key": "si.c.mixed.d",
+   "en": "The page itself is encrypted, but it loaded images or other content that is not. Someone on the network could see or change that part.",
+   "fr": "La page elle-même est chiffrée, mais elle a chargé des images ou d'autres contenus qui ne le sont pas. Quelqu'un sur le réseau pourrait voir ou modifier cette partie."
+  },
+  {
+   "id": 245,
+   "key": "si.c.cert",
+   "en": "Certificate problem",
+   "fr": "Problème de certificat"
+  },
+  {
+   "id": 246,
+   "key": "si.c.cert.d",
+   "en": "This site could not prove that it is really the one it claims to be. Do not type a password or a card number here.",
+   "fr": "Ce site n'a pas pu prouver qu'il est bien celui qu'il prétend être. N'y tapez ni mot de passe ni numéro de carte."
+  },
+  {
+   "id": 247,
+   "key": "si.c.http",
+   "en": "Connection is not secure",
+   "fr": "La connexion n'est pas sécurisée"
+  },
+  {
+   "id": 248,
+   "key": "si.c.http.d",
+   "en": "What you send to this site is not encrypted: others on the network can read or change it. Do not type a password or a card number here.",
+   "fr": "Ce que vous envoyez à ce site n'est pas chiffré : d'autres personnes sur le réseau peuvent le lire ou le modifier. N'y tapez ni mot de passe ni numéro de carte."
+  },
+  {
+   "id": 249,
+   "key": "si.c.local",
+   "en": "A page from your own PC",
+   "fr": "Une page de votre propre PC"
+  },
+  {
+   "id": 250,
+   "key": "si.c.local.d",
+   "en": "This address is this computer (localhost). Nothing goes over the network, so it does not need encryption.",
+   "fr": "Cette adresse est cet ordinateur (localhost). Rien ne passe par le réseau, il n'y a donc pas besoin de chiffrement."
+  },
+  {
+   "id": 251,
+   "key": "si.c.noload",
+   "en": "The page did not load",
+   "fr": "La page ne s'est pas chargée"
+  },
+  {
+   "id": 252,
+   "key": "si.c.noload.d",
+   "en": "What you see is an error page, so there is no connection to check.",
+   "fr": "Vous voyez une page d'erreur : il n'y a pas de connexion à vérifier."
+  },
+  {
+   "id": 253,
+   "key": "si.x.file",
+   "en": "A file on your PC",
+   "fr": "Un fichier de votre PC"
+  },
+  {
+   "id": 254,
+   "key": "si.x.file.d",
+   "en": "This page is a file stored on this computer. It has no connection, and no permissions or cookies to manage.",
+   "fr": "Cette page est un fichier enregistré sur cet ordinateur. Elle n'a pas de connexion, ni d'autorisations ou de cookies à gérer."
+  },
+  {
+   "id": 255,
+   "key": "si.x.saved",
+   "en": "A saved article",
+   "fr": "Un article enregistré"
+  },
+  {
+   "id": 256,
+   "key": "si.x.saved.d",
+   "en": "This is an article from your reading list, read from this PC. It has no connection, and no permissions or cookies to manage.",
+   "fr": "C'est un article de votre liste de lecture, lu depuis ce PC. Il n'a pas de connexion, ni d'autorisations ou de cookies à gérer."
+  },
+  {
+   "id": 257,
+   "key": "si.x.ext",
+   "en": "An extension page",
+   "fr": "Une page d'extension"
+  },
+  {
+   "id": 258,
+   "key": "si.x.ext.d",
+   "en": "This page belongs to an extension you installed. Its permissions are in Settings › Extensions.",
+   "fr": "Cette page appartient à une extension que vous avez installée. Ses autorisations sont dans Paramètres › Extensions."
+  },
+  {
+   "id": 259,
+   "key": "si.x.internal",
+   "en": "A built-in page",
+   "fr": "Une page intégrée"
+  },
+  {
+   "id": 260,
+   "key": "si.x.internal.d",
+   "en": "This page is part of the browser. It has no connection, and no permissions or cookies to manage.",
+   "fr": "Cette page fait partie du navigateur. Elle n'a pas de connexion, ni d'autorisations ou de cookies à gérer."
+  },
+  {
+   "id": 261,
+   "key": "si.cert",
+   "en": "Certificate",
+   "fr": "Certificat"
+  },
+  {
+   "id": 262,
+   "key": "si.cert.to",
+   "en": "Issued to",
+   "fr": "Délivré à"
+  },
+  {
+   "id": 263,
+   "key": "si.cert.by",
+   "en": "Issued by",
+   "fr": "Délivré par"
+  },
+  {
+   "id": 264,
+   "key": "si.cert.from",
+   "en": "Valid from",
+   "fr": "Valable depuis"
+  },
+  {
+   "id": 265,
+   "key": "si.cert.until",
+   "en": "Expires",
+   "fr": "Expire"
+  },
+  {
+   "id": 266,
+   "key": "si.proto",
+   "en": "Encryption",
+   "fr": "Chiffrement"
+  },
+  {
+   "id": 267,
+   "key": "si.err",
+   "en": "Problem",
+   "fr": "Problème"
+  },
+  {
+   "id": 268,
+   "key": "si.old",
+   "en": "This site uses an old kind of encryption.",
+   "fr": "Ce site utilise un chiffrement ancien."
+  },
+  {
+   "id": 269,
+   "key": "si.weak",
+   "en": "This certificate uses an outdated signature.",
+   "fr": "Ce certificat utilise une signature dépassée."
+  },
+  {
+   "id": 270,
+   "key": "si.noCert",
+   "en": "No details to show.",
+   "fr": "Aucun détail à afficher."
+  },
+  {
+   "id": 271,
+   "key": "si.perms",
+   "en": "Permissions",
+   "fr": "Autorisations"
+  },
+  {
+   "id": 272,
+   "key": "si.p.cam",
+   "en": "Camera",
+   "fr": "Caméra"
+  },
+  {
+   "id": 273,
+   "key": "si.p.mic",
+   "en": "Microphone",
+   "fr": "Micro"
+  },
+  {
+   "id": 274,
+   "key": "si.p.geo",
+   "en": "Location",
+   "fr": "Position"
+  },
+  {
+   "id": 275,
+   "key": "si.p.notif",
+   "en": "Notifications",
+   "fr": "Notifications"
+  },
+  {
+   "id": 276,
+   "key": "si.p.sensors",
+   "en": "Motion sensors",
+   "fr": "Capteurs de mouvement"
+  },
+  {
+   "id": 277,
+   "key": "si.p.clip",
+   "en": "Read the clipboard",
+   "fr": "Lire le presse-papiers"
+  },
+  {
+   "id": 278,
+   "key": "si.p.multidl",
+   "en": "Several downloads in a row",
+   "fr": "Plusieurs téléchargements de suite"
+  },
+  {
+   "id": 279,
+   "key": "si.p.files",
+   "en": "Edit files on your PC",
+   "fr": "Modifier des fichiers du PC"
+  },
+  {
+   "id": 280,
+   "key": "si.p.autoplay",
+   "en": "Autoplay with sound",
+   "fr": "Lecture automatique avec le son"
+  },
+  {
+   "id": 281,
+   "key": "si.p.fonts",
+   "en": "See your fonts",
+   "fr": "Voir vos polices"
+  },
+  {
+   "id": 282,
+   "key": "si.p.midi",
+   "en": "MIDI devices",
+   "fr": "Appareils MIDI"
+  },
+  {
+   "id": 283,
+   "key": "si.p.windows",
+   "en": "Place windows on your screens",
+   "fr": "Placer des fenêtres sur vos écrans"
+  },
+  {
+   "id": 284,
+   "key": "si.st.allow",
+   "en": "Allowed",
+   "fr": "Autorisé"
+  },
+  {
+   "id": 285,
+   "key": "si.st.deny",
+   "en": "Blocked",
+   "fr": "Bloqué"
+  },
+  {
+   "id": 286,
+   "key": "si.st.ask",
+   "en": "Asks first",
+   "fr": "Demande d'abord"
+  },
+  {
+   "id": 287,
+   "key": "si.st.def",
+   "en": "Default",
+   "fr": "Par défaut"
+  },
+  {
+   "id": 288,
+   "key": "si.st.off",
+   "en": "Needs a secure connection (https)",
+   "fr": "Demande une connexion sécurisée (https)"
+  },
+  {
+   "id": 289,
+   "key": "si.block",
+   "en": "Block",
+   "fr": "Bloquer"
+  },
+  {
+   "id": 290,
+   "key": "si.blockL",
+   "en": "Block: {p}",
+   "fr": "Bloquer : {p}"
+  },
+  {
+   "id": 291,
+   "key": "si.reset",
+   "en": "Reset permissions",
+   "fr": "Réinitialiser les autorisations"
+  },
+  {
+   "id": 292,
+   "key": "si.reload",
+   "en": "Reload the page to apply your choices.",
+   "fr": "Rechargez la page pour appliquer vos choix."
+  },
+  {
+   "id": 293,
+   "key": "si.noPerm",
+   "en": "Open the page to see its permissions.",
+   "fr": "Ouvrez la page pour voir ses autorisations."
+  },
+  {
+   "id": 294,
+   "key": "si.wait",
+   "en": "Reading…",
+   "fr": "Lecture…"
+  },
+  {
+   "id": 295,
+   "key": "si.priv",
+   "en": "Private window: these choices and cookies are forgotten when you close it.",
+   "fr": "Fenêtre privée : ces choix et ces cookies sont oubliés à sa fermeture."
+  },
+  {
+   "id": 296,
+   "key": "si.cont",
+   "en": "Container “{c}”: these choices and cookies belong to this container only.",
+   "fr": "Conteneur « {c} » : ces choix et ces cookies ne valent que dans ce conteneur."
+  },
+  {
+   "id": 297,
+   "key": "si.data",
+   "en": "Cookies and site data",
+   "fr": "Cookies et données du site"
+  },
+  {
+   "id": 298,
+   "key": "si.ck0",
+   "en": "No cookies",
+   "fr": "Aucun cookie"
+  },
+  {
+   "id": 299,
+   "key": "si.ck1",
+   "en": "1 cookie",
+   "fr": "1 cookie"
+  },
+  {
+   "id": 300,
+   "key": "si.ckn",
+   "en": "{n} cookies",
+   "fr": "{n} cookies"
+  },
+  {
+   "id": 301,
+   "key": "si.none",
+   "en": "Nothing stored",
+   "fr": "Rien d’enregistré"
+  },
+  {
+   "id": 302,
+   "key": "si.del",
+   "en": "Delete cookies and data",
+   "fr": "Supprimer les cookies et données"
+  },
+  {
+   "id": 303,
+   "key": "si.delQ",
+   "en": "Delete the cookies and data of {h}?",
+   "fr": "Supprimer les cookies et données de {h} ?"
+  },
+  {
+   "id": 304,
+   "key": "si.delD",
+   "en": "You will be signed out of this site, and what it saved on this PC is lost. Other sites keep theirs.",
+   "fr": "Vous serez déconnecté de ce site, et ce qu’il a enregistré sur ce PC sera perdu. Les autres sites gardent les leurs."
+  },
+  {
+   "id": 305,
+   "key": "si.delShared",
+   "en": "This includes cookies shared with all of {d}.",
+   "fr": "Cela comprend des cookies partagés avec tout {d}."
+  },
+  {
+   "id": 306,
+   "key": "si.delYes",
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 307,
+   "key": "si.names",
+   "en": "Cookies of this site",
+   "fr": "Cookies de ce site"
+  },
+  {
+   "id": 308,
+   "key": "si.more",
+   "en": "+{n} more",
+   "fr": "+{n} autres"
+  },
+  {
+   "id": 309,
+   "key": "si.set",
+   "en": "Site settings",
+   "fr": "Paramètres du site"
+  },
+  {
+   "id": 310,
+   "key": "si.about",
+   "en": "About this page",
+   "fr": "À propos de cette page"
+  },
+  {
+   "id": 311,
+   "key": "si.a.addr",
+   "en": "Address",
+   "fr": "Adresse"
+  },
+  {
+   "id": 312,
+   "key": "si.a.title",
+   "en": "Title",
+   "fr": "Titre"
+  },
+  {
+   "id": 313,
+   "key": "si.a.seen",
+   "en": "Your visits",
+   "fr": "Vos visites"
+  },
+  {
+   "id": 314,
+   "key": "si.a.seen0",
+   "en": "First visit to this page",
+   "fr": "Première visite sur cette page"
+  },
+  {
+   "id": 315,
+   "key": "si.a.seenN",
+   "en": "This page: {n} · this site: {m}",
+   "fr": "Cette page : {n} · ce site : {m}"
+  },
+  {
+   "id": 316,
+   "key": "si.a.seenP",
+   "en": "Not recorded (private window)",
+   "fr": "Non enregistrées (fenêtre privée)"
+  },
+  {
+   "id": 317,
+   "key": "si.a.mod",
+   "en": "Last changed",
+   "fr": "Dernière modification"
+  },
+  {
+   "id": 318,
+   "key": "si.a.lang",
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 319,
+   "key": "si.a.type",
+   "en": "Type",
+   "fr": "Type"
+  },
+  {
+   "id": 320,
+   "key": "si.a.blocked",
+   "en": "Trackers blocked",
+   "fr": "Traqueurs bloqués"
+  },
+  {
+   "id": 321,
+   "key": "si.a.note",
+   "en": "Read from the page and your own history. Nothing is sent anywhere.",
+   "fr": "Lu dans la page et dans votre propre historique. Rien n'est envoyé."
+  },
+  {
+   "id": 322,
+   "key": "si.a.priv",
+   "en": "Privacy on this site",
+   "fr": "Confidentialité sur ce site"
+  },
+  {
+   "id": 323,
+   "key": "si.pg.title",
+   "en": "Site settings",
+   "fr": "Paramètres du site"
+  },
+  {
+   "id": 324,
+   "key": "si.pg.lead",
+   "en": "What each site may use. A site you have not decided on asks you first.",
+   "fr": "Ce que chaque site peut utiliser. Un site pour lequel vous n'avez rien choisi vous demande d'abord."
+  },
+  {
+   "id": 325,
+   "key": "si.pg.all",
+   "en": "All sites",
+   "fr": "Tous les sites"
+  },
+  {
+   "id": 326,
+   "key": "si.pg.list",
+   "en": "Sites with your choices",
+   "fr": "Sites avec vos choix"
+  },
+  {
+   "id": 327,
+   "key": "si.pg.none",
+   "en": "No site has a choice yet. Open a site and click the icon at the left of its address.",
+   "fr": "Aucun site n'a encore de choix. Ouvrez un site et cliquez sur l'icône à gauche de son adresse."
+  },
+  {
+   "id": 328,
+   "key": "si.pg.noHit",
+   "en": "No site matches.",
+   "fr": "Aucun site ne correspond."
+  },
+  {
+   "id": 329,
+   "key": "si.pg.rules",
+   "en": "Plume on this site",
+   "fr": "Plume sur ce site"
+  },
+  {
+   "id": 330,
+   "key": "si.pg.ab",
+   "en": "Block trackers",
+   "fr": "Bloquer les traqueurs"
+  },
+  {
+   "id": 331,
+   "key": "si.pg.abOff",
+   "en": "Tracker blocking is off in Settings.",
+   "fr": "Le blocage des traqueurs est coupé dans les paramètres."
+  },
+  {
+   "id": 332,
+   "key": "si.pg.pw",
+   "en": "Offer to save passwords",
+   "fr": "Proposer d'enregistrer les mots de passe"
+  },
+  {
+   "id": 333,
+   "key": "si.pg.sleep",
+   "en": "Keep its tabs awake",
+   "fr": "Garder ses onglets éveillés"
+  },
+  {
+   "id": 334,
+   "key": "si.pg.sum",
+   "en": "Allowed: {a} · blocked: {d}",
+   "fr": "Autorisé : {a} · bloqué : {d}"
+  },
+  {
+   "id": 335,
+   "key": "si.pg.edit",
+   "en": "Change",
+   "fr": "Modifier"
+  },
+  {
+   "id": 336,
+   "key": "si.pg.http",
+   "en": "This address is not secure (http): most of these are never available to it.",
+   "fr": "Cette adresse n'est pas sécurisée (http) : la plupart de ces accès ne lui sont jamais ouverts."
+  },
+  {
+   "id": 337,
+   "key": "si.setTitle",
+   "en": "Site permissions",
+   "fr": "Autorisations des sites"
+  },
+  {
+   "id": 338,
+   "key": "si.setSub",
+   "en": "Camera, microphone, location and the other choices you made for each site.",
+   "fr": "Caméra, micro, position et les autres choix que vous avez faits pour chaque site."
+  },
+  {
+   "id": 339,
+   "key": "si.setOpen",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 340,
+   "key": "toast.si-err",
+   "en": "The browser engine refused this change",
+   "fr": "Le moteur du navigateur a refusé ce changement"
+  },
+  {
+   "id": 341,
+   "key": "toast.si-cleared",
+   "en": "Cookies and data of this site deleted",
+   "fr": "Cookies et données de ce site supprimés"
+  },
+  {
+   "id": 342,
+   "key": "toast.si-reset",
+   "en": "Permissions reset",
+   "fr": "Autorisations réinitialisées"
+  },
+  {
+   "id": 343,
+   "key": "b.make",
+   "en": "Create",
+   "fr": "Créer"
+  },
+  {
+   "id": 344,
+   "key": "sp.main",
+   "en": "Main",
+   "fr": "Principal"
+  },
+  {
+   "id": 345,
+   "key": "sp.new",
+   "en": "New space",
+   "fr": "Nouvel espace"
+  },
+  {
+   "id": 346,
+   "key": "sp.edit",
+   "en": "Edit space",
+   "fr": "Modifier l'espace"
+  },
+  {
+   "id": 347,
+   "key": "sp.name",
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 348,
+   "key": "sp.del",
+   "en": "Delete this space",
+   "fr": "Supprimer cet espace"
+  },
+  {
+   "id": 349,
+   "key": "sp.delNote",
+   "en": "Its tabs move to Main.",
+   "fr": "Ses onglets rejoignent Principal."
+  },
+  {
+   "id": 350,
+   "key": "sp.title",
+   "en": "Spaces",
+   "fr": "Espaces"
+  },
+  {
+   "id": 351,
+   "key": "sp.moveTo",
+   "en": "Move to “{s}”",
+   "fr": "Déplacer vers « {s} »"
+  },
+  {
+   "id": 352,
+   "key": "sp.color",
+   "en": "Color",
+   "fr": "Couleur"
+  },
+  {
+   "id": 353,
+   "key": "sp.icon",
+   "en": "Icon",
+   "fr": "Icône"
+  },
+  {
+   "id": 354,
+   "key": "sp.cont",
+   "en": "Open new tabs in container",
+   "fr": "Ouvrir les nouveaux onglets dans le conteneur"
+  },
+  {
+   "id": 355,
+   "key": "sp.noCont",
+   "en": "No container",
+   "fr": "Aucun conteneur"
+  },
+  {
+   "id": 356,
+   "key": "ar.title",
+   "en": "Archive",
+   "fr": "Archive"
+  },
+  {
+   "id": 357,
+   "key": "ar.lead",
+   "en": "Tabs closed after {d} without a visit. Open one to bring it back.",
+   "fr": "Onglets fermés après {d} sans visite. Ouvrez-en un pour le retrouver."
+  },
+  {
+   "id": 358,
+   "key": "ar.empty",
+   "en": "Nothing in the archive.",
+   "fr": "Rien dans l'archive."
+  },
+  {
+   "id": 359,
+   "key": "ar.clear",
+   "en": "Empty the archive",
+   "fr": "Vider l'archive"
+  },
+  {
+   "id": 360,
+   "key": "ar.open",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 361,
+   "key": "ar.never",
+   "en": "Inactive tabs are not closed automatically (Settings › Tabs).",
+   "fr": "Les onglets inactifs ne sont pas fermés automatiquement (Paramètres › Onglets)."
+  },
+  {
+   "id": 362,
+   "key": "spl.with",
+   "en": "Open in split screen",
+   "fr": "Ouvrir en écran partagé"
+  },
+  {
+   "id": 363,
+   "key": "spl.close",
+   "en": "Close split screen",
+   "fr": "Fermer l'écran partagé"
+  },
+  {
+   "id": 364,
+   "key": "spl.swap",
+   "en": "Swap sides",
+   "fr": "Inverser les côtés"
+  },
+  {
+   "id": 365,
+   "key": "spl.hint",
+   "en": "Drag to resize · double-click to swap",
+   "fr": "Glisser pour redimensionner · double-clic pour inverser"
+  },
+  {
+   "id": 366,
+   "key": "ts.title",
+   "en": "Search tabs",
+   "fr": "Rechercher un onglet"
+  },
+  {
+   "id": 367,
+   "key": "ts.ph",
+   "en": "Search open tabs, recently closed tabs and the archive",
+   "fr": "Chercher dans les onglets ouverts, fermés récemment et l'archive"
+  },
+  {
+   "id": 368,
+   "key": "ts.open",
+   "en": "Open tabs",
+   "fr": "Onglets ouverts"
+  },
+  {
+   "id": 369,
+   "key": "ts.closed",
+   "en": "Recently closed",
+   "fr": "Fermés récemment"
+  },
+  {
+   "id": 370,
+   "key": "ts.archive",
+   "en": "Archive",
+   "fr": "Archive"
+  },
+  {
+   "id": 371,
+   "key": "ts.none",
+   "en": "No tab matches.",
+   "fr": "Aucun onglet ne correspond."
+  },
+  {
+   "id": 372,
+   "key": "ts.other",
+   "en": "Other window",
+   "fr": "Autre fenêtre"
+  },
+  {
+   "id": 373,
+   "key": "ts.space",
+   "en": "Space: {s}",
+   "fr": "Espace : {s}"
+  },
+  {
+   "id": 374,
+   "key": "pk.open",
+   "en": "Open in a tab",
+   "fr": "Ouvrir dans un onglet"
+  },
+  {
+   "id": 375,
+   "key": "pk.close",
+   "en": "Close (Esc)",
+   "fr": "Fermer (Échap)"
+  },
+  {
+   "id": 376,
+   "key": "ss.title",
+   "en": "Sessions",
+   "fr": "Sessions"
+  },
+  {
+   "id": 377,
+   "key": "ss.lead",
+   "en": "Saved sessions reopen in a new window, with their tabs asleep.",
+   "fr": "Les sessions enregistrées se rouvrent dans une nouvelle fenêtre, onglets en veille."
+  },
+  {
+   "id": 378,
+   "key": "ss.saveWin",
+   "en": "Save this window",
+   "fr": "Enregistrer cette fenêtre"
+  },
+  {
+   "id": 379,
+   "key": "ss.saveGrp",
+   "en": "Save group as session",
+   "fr": "Enregistrer le groupe comme session"
+  },
+  {
+   "id": 380,
+   "key": "ss.import",
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 381,
+   "key": "ss.export",
+   "en": "Export",
+   "fr": "Exporter"
+  },
+  {
+   "id": 382,
+   "key": "ss.empty",
+   "en": "No session saved yet.",
+   "fr": "Aucune session enregistrée pour le moment."
+  },
+  {
+   "id": 383,
+   "key": "ss.open",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 384,
+   "key": "ss.tabs",
+   "en": "{n} tabs",
+   "fr": "{n} onglets"
+  },
+  {
+   "id": 385,
+   "key": "ss.auto",
+   "en": "automatic",
+   "fr": "automatique"
+  },
+  {
+   "id": 386,
+   "key": "ss.namePh",
+   "en": "Session name",
+   "fr": "Nom de la session"
+  },
+  {
+   "id": 387,
+   "key": "ss.menu",
+   "en": "Save session…",
+   "fr": "Enregistrer la session…"
+  },
+  {
+   "id": 388,
+   "key": "toast.sess-saved",
+   "en": "Session saved",
+   "fr": "Session enregistrée"
+  },
+  {
+   "id": 389,
+   "key": "toast.sess-exported",
+   "en": "Sessions exported",
+   "fr": "Sessions exportées"
+  },
+  {
+   "id": 390,
+   "key": "toast.sess-imported",
+   "en": "{n} sessions imported",
+   "fr": "{n} sessions importées"
+  },
+  {
+   "id": 391,
+   "key": "nt.title",
+   "en": "Note",
+   "fr": "Note"
+  },
+  {
+   "id": 392,
+   "key": "nt.ctx",
+   "en": "Note…",
+   "fr": "Note…"
+  },
+  {
+   "id": 393,
+   "key": "nt.ph",
+   "en": "Write a note for this page…",
+   "fr": "Écrivez une note pour cette page…"
+  },
+  {
+   "id": 394,
+   "key": "nt.site",
+   "en": "For every page of {h}",
+   "fr": "Pour toutes les pages de {h}"
+  },
+  {
+   "id": 395,
+   "key": "nt.tab",
+   "en": "For this page",
+   "fr": "Pour cette page"
+  },
+  {
+   "id": 396,
+   "key": "nt.locked",
+   "en": "Your notes are encrypted with your password vault. Unlock it to read and write them.",
+   "fr": "Vos notes sont chiffrées avec votre coffre de mots de passe. Déverrouillez-le pour les lire et les écrire."
+  },
+  {
+   "id": 397,
+   "key": "nt.saved",
+   "en": "Saved",
+   "fr": "Enregistré"
+  },
+  {
+   "id": 398,
+   "key": "md2.title",
+   "en": "Playing",
+   "fr": "En lecture"
+  },
+  {
+   "id": 399,
+   "key": "md2.play",
+   "en": "Play / pause",
+   "fr": "Lecture / pause"
+  },
+  {
+   "id": 400,
+   "key": "md2.next",
+   "en": "Next",
+   "fr": "Suivant"
+  },
+  {
+   "id": 401,
+   "key": "md2.prev",
+   "en": "Previous",
+   "fr": "Précédent"
+  },
+  {
+   "id": 402,
+   "key": "md2.mute",
+   "en": "Mute",
+   "fr": "Couper le son"
+  },
+  {
+   "id": 403,
+   "key": "md2.unmute",
+   "en": "Unmute",
+   "fr": "Rétablir le son"
+  },
+  {
+   "id": 404,
+   "key": "md2.go",
+   "en": "Go to tab",
+   "fr": "Aller à l'onglet"
+  },
+  {
+   "id": 405,
+   "key": "md2.btn",
+   "en": "Media control",
+   "fr": "Contrôle média"
+  },
+  {
+   "id": 406,
+   "key": "md2.muted",
+   "en": "muted",
+   "fr": "son coupé"
+  },
+  {
+   "id": 407,
+   "key": "md2.paused",
+   "en": "paused",
+   "fr": "en pause"
+  },
+  {
+   "id": 408,
+   "key": "fo.focus",
+   "en": "Focus",
+   "fr": "Focus"
+  },
+  {
+   "id": 409,
+   "key": "fo.break",
+   "en": "Break",
+   "fr": "Pause"
+  },
+  {
+   "id": 410,
+   "key": "fo.skip",
+   "en": "Skip",
+   "fr": "Passer"
+  },
+  {
+   "id": 411,
+   "key": "fo.stop",
+   "en": "Stop",
+   "fr": "Arrêter"
+  },
+  {
+   "id": 412,
+   "key": "fo.start",
+   "en": "Start a focus session",
+   "fr": "Démarrer une session de focus"
+  },
+  {
+   "id": 413,
+   "key": "fo.left",
+   "en": "{m} left",
+   "fr": "encore {m}"
+  },
+  {
+   "id": 414,
+   "key": "toast.fo-break",
+   "en": "Break time. Blocked sites are open for {n} min.",
+   "fr": "Pause ! Les sites bloqués sont ouverts pendant {n} min."
+  },
+  {
+   "id": 415,
+   "key": "toast.fo-focus",
+   "en": "Back to focus for {n} min.",
+   "fr": "On se reconcentre pour {n} min."
+  },
+  {
+   "id": 416,
+   "key": "dq.color",
+   "en": "Pick a color",
+   "fr": "Pipette de couleur"
+  },
+  {
+   "id": 417,
+   "key": "dq.ruler",
+   "en": "Measure (ruler)",
+   "fr": "Mesurer (règle)"
+  },
+  {
+   "id": 418,
+   "key": "toast.dq-copied",
+   "en": "Copied {c}",
+   "fr": "{c} copié"
+  },
+  {
+   "id": 419,
+   "key": "toast.dq-shown",
+   "en": "Color: {c}",
+   "fr": "Couleur : {c}"
+  },
+  {
+   "id": 420,
+   "key": "toast.dq-none",
+   "en": "The color picker works on web pages",
+   "fr": "La pipette fonctionne sur les pages web"
+  },
+  {
+   "id": 421,
+   "key": "qr.title",
+   "en": "QR code of this page",
+   "fr": "QR code de cette page"
+  },
+  {
+   "id": 422,
+   "key": "qr.copy",
+   "en": "Copy image",
+   "fr": "Copier l'image"
+  },
+  {
+   "id": 423,
+   "key": "qr.long",
+   "en": "This address is too long for a QR code.",
+   "fr": "Cette adresse est trop longue pour un QR code."
+  },
+  {
+   "id": 424,
+   "key": "toast.qr-copied",
+   "en": "QR code copied",
+   "fr": "QR code copié"
+  },
+  {
+   "id": 425,
+   "key": "qr.btn",
+   "en": "QR code",
+   "fr": "QR code"
+  },
+  {
+   "id": 426,
+   "key": "ex.pdf",
+   "en": "Save as PDF…",
+   "fr": "Enregistrer en PDF…"
+  },
+  {
+   "id": 427,
+   "key": "ex.md",
+   "en": "Save as Markdown…",
+   "fr": "Enregistrer en Markdown…"
+  },
+  {
+   "id": 428,
+   "key": "toast.exp-busy",
+   "en": "Saving…",
+   "fr": "Enregistrement…"
+  },
+  {
+   "id": 429,
+   "key": "toast.exp-ok",
+   "en": "Saved: {p}",
+   "fr": "Enregistré : {p}"
+  },
+  {
+   "id": 430,
+   "key": "toast.exp-err",
+   "en": "Could not save the file",
+   "fr": "Impossible d'enregistrer le fichier"
+  },
+  {
+   "id": 431,
+   "key": "rl.save",
+   "en": "Save for later",
+   "fr": "Lire plus tard"
+  },
+  {
+   "id": 432,
+   "key": "rl.title",
+   "en": "Reading list",
+   "fr": "Liste de lecture"
+  },
+  {
+   "id": 433,
+   "key": "rl.lead",
+   "en": "Articles saved with their text and pictures, readable without a connection.",
+   "fr": "Articles enregistrés avec leur texte et leurs images, lisibles sans connexion."
+  },
+  {
+   "id": 434,
+   "key": "rl.empty",
+   "en": "Nothing saved yet. Page menu › Save for later.",
+   "fr": "Rien pour le moment. Menu de la page › Lire plus tard."
+  },
+  {
+   "id": 435,
+   "key": "rl.unread",
+   "en": "To read",
+   "fr": "À lire"
+  },
+  {
+   "id": 436,
+   "key": "rl.read",
+   "en": "Read",
+   "fr": "Lus"
+  },
+  {
+   "id": 437,
+   "key": "rl.markRead",
+   "en": "Mark as read",
+   "fr": "Marquer comme lu"
+  },
+  {
+   "id": 438,
+   "key": "rl.markUnread",
+   "en": "Mark as unread",
+   "fr": "Marquer comme non lu"
+  },
+  {
+   "id": 439,
+   "key": "rl.del",
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 440,
+   "key": "rl.open",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 441,
+   "key": "rl.words",
+   "en": "{n} min read",
+   "fr": "{n} min de lecture"
+  },
+  {
+   "id": 442,
+   "key": "toast.rl-saving",
+   "en": "Saving for later…",
+   "fr": "Enregistrement pour plus tard…"
+  },
+  {
+   "id": 443,
+   "key": "toast.rl-saved",
+   "en": "Saved to your reading list",
+   "fr": "Ajouté à votre liste de lecture"
+  },
+  {
+   "id": 444,
+   "key": "toast.rl-already",
+   "en": "Already in your reading list",
+   "fr": "Déjà dans votre liste de lecture"
+  },
+  {
+   "id": 445,
+   "key": "toast.rl-fail",
+   "en": "This page could not be saved",
+   "fr": "Cette page n'a pas pu être enregistrée"
+  },
+  {
+   "id": 446,
+   "key": "a.focus",
+   "en": "Always show focus outline",
+   "fr": "Toujours afficher le contour de focus"
+  },
+  {
+   "id": 447,
+   "key": "a.focusStop",
+   "en": "Stop the focus session",
+   "fr": "Arrêter la session de focus"
+  },
+  {
+   "id": 448,
+   "key": "a.dqColor",
+   "en": "Pick a color",
+   "fr": "Pipette de couleur"
+  },
+  {
+   "id": 449,
+   "key": "a.dqRuler",
+   "en": "Ruler",
+   "fr": "Règle"
+  },
+  {
+   "id": 450,
+   "key": "a.qr",
+   "en": "QR code of this page",
+   "fr": "QR code de cette page"
+  },
+  {
+   "id": 451,
+   "key": "a.pdf",
+   "en": "Save as PDF",
+   "fr": "Enregistrer en PDF"
+  },
+  {
+   "id": 452,
+   "key": "a.md",
+   "en": "Save as Markdown",
+   "fr": "Enregistrer en Markdown"
+  },
+  {
+   "id": 453,
+   "key": "a.rlSave",
+   "en": "Save for later",
+   "fr": "Lire plus tard"
+  },
+  {
+   "id": 454,
+   "key": "a.rl",
+   "en": "Reading list",
+   "fr": "Liste de lecture"
+  },
+  {
+   "id": 455,
+   "key": "t.new",
+   "en": "New tab (Ctrl+T)",
+   "fr": "Nouvel onglet (Ctrl+T)"
+  },
+  {
+   "id": 456,
+   "key": "t.min",
+   "en": "Minimize",
+   "fr": "Réduire"
+  },
+  {
+   "id": 457,
+   "key": "t.max",
+   "en": "Maximize",
+   "fr": "Agrandir"
+  },
+  {
+   "id": 458,
+   "key": "t.restore",
+   "en": "Restore",
+   "fr": "Restaurer"
+  },
+  {
+   "id": 459,
+   "key": "t.close",
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 460,
+   "key": "t.back",
+   "en": "Back (Alt+←)",
+   "fr": "Précédent (Alt+←)"
+  },
+  {
+   "id": 461,
+   "key": "t.fwd",
+   "en": "Forward (Alt+→)",
+   "fr": "Suivant (Alt+→)"
+  },
+  {
+   "id": 462,
+   "key": "t.reload",
+   "en": "Reload (F5)",
+   "fr": "Actualiser (F5)"
+  },
+  {
+   "id": 463,
+   "key": "t.stop",
+   "en": "Stop",
+   "fr": "Arrêter"
+  },
+  {
+   "id": 464,
+   "key": "t.shield",
+   "en": "Ad blocker",
+   "fr": "Bloqueur de pubs"
+  },
+  {
+   "id": 465,
+   "key": "t.reader",
+   "en": "Reader mode (F9)",
+   "fr": "Mode lecture (F9)"
+  },
+  {
+   "id": 466,
+   "key": "t.media",
+   "en": "Download video or audio",
+   "fr": "Télécharger la vidéo ou l'audio"
+  },
+  {
+   "id": 467,
+   "key": "t.star",
+   "en": "Add to favorites (Ctrl+D)",
+   "fr": "Ajouter aux favoris (Ctrl+D)"
+  },
+  {
+   "id": 468,
+   "key": "t.exts",
+   "en": "Extensions",
+   "fr": "Extensions"
+  },
+  {
+   "id": 469,
+   "key": "t.dl",
+   "en": "Downloads (Ctrl+J)",
+   "fr": "Téléchargements (Ctrl+J)"
+  },
+  {
+   "id": 470,
+   "key": "t.menu",
+   "en": "Settings and more",
+   "fr": "Réglages et plus"
+  },
+  {
+   "id": 471,
+   "key": "q.ph",
+   "en": "Search {e} or type a URL",
+   "fr": "Rechercher avec {e} ou saisir une adresse"
+  },
+  {
+   "id": 472,
+   "key": "q.go",
+   "en": "Go to site",
+   "fr": "Aller sur le site"
+  },
+  {
+   "id": 473,
+   "key": "q.search",
+   "en": "{e} Search",
+   "fr": "Recherche {e}"
+  },
+  {
+   "id": 474,
+   "key": "tab.new",
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 475,
+   "key": "tab.asleep",
+   "en": "asleep (memory saver)",
+   "fr": "en veille (économiseur de mémoire)"
+  },
+  {
+   "id": 476,
+   "key": "tab.closeTab",
+   "en": "Close tab (Ctrl+W)",
+   "fr": "Fermer l'onglet (Ctrl+W)"
+  },
+  {
+   "id": 477,
+   "key": "tab.private",
+   "en": "InPrivate",
+   "fr": "InPrivate"
+  },
+  {
+   "id": 478,
+   "key": "home.fav",
+   "en": "Favorites",
+   "fr": "Favoris"
+  },
+  {
+   "id": 479,
+   "key": "home.favHint",
+   "en": "Press Ctrl+D on any page to add it here.",
+   "fr": "Appuyez sur Ctrl+D sur une page pour l'ajouter ici."
+  },
+  {
+   "id": 480,
+   "key": "home.freq",
+   "en": "Frequently visited",
+   "fr": "Sites fréquents"
+  },
+  {
+   "id": 481,
+   "key": "home.hi",
+   "en": "Hello, {n}",
+   "fr": "Bonjour, {n}"
+  },
+  {
+   "id": 482,
+   "key": "home.priv",
+   "en": "InPrivate browsing",
+   "fr": "Navigation InPrivate"
+  },
+  {
+   "id": 483,
+   "key": "home.privNote",
+   "en": "Plume won't save your history, cookies or passwords from this tab. Your downloads and favorites are kept.",
+   "fr": "Plume n'enregistre ni l'historique, ni les cookies, ni les mots de passe de cet onglet. Vos téléchargements et favoris sont conservés."
+  },
+  {
+   "id": 484,
+   "key": "m.new",
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 485,
+   "key": "m.win",
+   "en": "New window",
+   "fr": "Nouvelle fenêtre"
+  },
+  {
+   "id": 486,
+   "key": "m.privWin",
+   "en": "New InPrivate window",
+   "fr": "Nouvelle fenêtre InPrivate"
+  },
+  {
+   "id": 487,
+   "key": "m.media",
+   "en": "Download video / audio…",
+   "fr": "Télécharger la vidéo / l'audio…"
+  },
+  {
+   "id": 488,
+   "key": "ctx.toWin",
+   "en": "Move to new window",
+   "fr": "Déplacer dans une nouvelle fenêtre"
+  },
+  {
+   "id": 489,
+   "key": "ctx.pin",
+   "en": "Pin tab",
+   "fr": "Épingler l'onglet"
+  },
+  {
+   "id": 490,
+   "key": "ctx.unpin",
+   "en": "Unpin tab",
+   "fr": "Détacher l'onglet"
+  },
+  {
+   "id": 491,
+   "key": "x.pin",
+   "en": "Pin to toolbar",
+   "fr": "Épingler dans la barre"
+  },
+  {
+   "id": 492,
+   "key": "x.side",
+   "en": "Open in side panel",
+   "fr": "Ouvrir dans le panneau latéral"
+  },
+  {
+   "id": 493,
+   "key": "x.toTab",
+   "en": "Open in a tab",
+   "fr": "Ouvrir dans un onglet"
+  },
+  {
+   "id": 494,
+   "key": "x.unpin",
+   "en": "Unpin from toolbar",
+   "fr": "Retirer de la barre"
+  },
+  {
+   "id": 495,
+   "key": "m.priv",
+   "en": "New InPrivate tab",
+   "fr": "Nouvel onglet InPrivate"
+  },
+  {
+   "id": 496,
+   "key": "m.reopen",
+   "en": "Reopen closed tab",
+   "fr": "Rouvrir l'onglet fermé"
+  },
+  {
+   "id": 497,
+   "key": "m.reader",
+   "en": "Reader mode",
+   "fr": "Mode lecture"
+  },
+  {
+   "id": 498,
+   "key": "m.speak",
+   "en": "Read aloud",
+   "fr": "Lire à voix haute"
+  },
+  {
+   "id": 499,
+   "key": "m.stopSpeak",
+   "en": "Stop reading",
+   "fr": "Arrêter la lecture"
+  },
+  {
+   "id": 500,
+   "key": "m.translate",
+   "en": "Translate page",
+   "fr": "Traduire la page"
+  },
+  {
+   "id": 501,
+   "key": "m.darkSite",
+   "en": "Dark mode on this site",
+   "fr": "Mode sombre sur ce site"
+  },
+  {
+   "id": 502,
+   "key": "m.abSite",
+   "en": "Block ads on this site",
+   "fr": "Bloquer les pubs sur ce site"
+  },
+  {
+   "id": 503,
+   "key": "m.star",
+   "en": "Add to favorites",
+   "fr": "Ajouter aux favoris"
+  },
+  {
+   "id": 504,
+   "key": "m.unstar",
+   "en": "Remove from favorites",
+   "fr": "Retirer des favoris"
+  },
+  {
+   "id": 505,
+   "key": "m.bmbar",
+   "en": "Favorites bar",
+   "fr": "Barre des favoris"
+  },
+  {
+   "id": 506,
+   "key": "m.hist",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 507,
+   "key": "m.dl",
+   "en": "Downloads",
+   "fr": "Téléchargements"
+  },
+  {
+   "id": 508,
+   "key": "m.exts",
+   "en": "Extensions",
+   "fr": "Extensions"
+  },
+  {
+   "id": 509,
+   "key": "m.pw",
+   "en": "Passwords",
+   "fr": "Mots de passe"
+  },
+  {
+   "id": 510,
+   "key": "m.zoom",
+   "en": "Zoom",
+   "fr": "Zoom"
+  },
+  {
+   "id": 511,
+   "key": "m.print",
+   "en": "Print…",
+   "fr": "Imprimer…"
+  },
+  {
+   "id": 512,
+   "key": "m.dev",
+   "en": "Developer tools",
+   "fr": "Outils de développement"
+  },
+  {
+   "id": 513,
+   "key": "m.settings",
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 514,
+   "key": "m.saver",
+   "en": "Memory saver on · {n} asleep",
+   "fr": "Économiseur de mémoire actif · {n} en veille"
+  },
+  {
+   "id": 515,
+   "key": "m.blocked",
+   "en": "{n} ads & trackers blocked",
+   "fr": "{n} pubs et traqueurs bloqués"
+  },
+  {
+   "id": 516,
+   "key": "ctx.newRight",
+   "en": "New tab to the right",
+   "fr": "Nouvel onglet à droite"
+  },
+  {
+   "id": 517,
+   "key": "ctx.reload",
+   "en": "Reload",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 518,
+   "key": "ctx.dup",
+   "en": "Duplicate",
+   "fr": "Dupliquer"
+  },
+  {
+   "id": 519,
+   "key": "ctx.newGroup",
+   "en": "Add tab to new group",
+   "fr": "Ajouter à un nouveau groupe"
+  },
+  {
+   "id": 520,
+   "key": "ctx.toGroup",
+   "en": "Add to “{g}”",
+   "fr": "Ajouter à « {g} »"
+  },
+  {
+   "id": 521,
+   "key": "ctx.ungroup",
+   "en": "Remove from group",
+   "fr": "Retirer du groupe"
+  },
+  {
+   "id": 522,
+   "key": "ctx.others",
+   "en": "Close other tabs",
+   "fr": "Fermer les autres onglets"
+  },
+  {
+   "id": 523,
+   "key": "ctx.right",
+   "en": "Close tabs to the right",
+   "fr": "Fermer les onglets à droite"
+  },
+  {
+   "id": 524,
+   "key": "ctx.close",
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 525,
+   "key": "g.name",
+   "en": "Name this group",
+   "fr": "Nommer ce groupe"
+  },
+  {
+   "id": 526,
+   "key": "g.ungroup",
+   "en": "Ungroup",
+   "fr": "Dissocier"
+  },
+  {
+   "id": 527,
+   "key": "g.close",
+   "en": "Close group",
+   "fr": "Fermer le groupe"
+  },
+  {
+   "id": 528,
+   "key": "g.unnamed",
+   "en": "Group",
+   "fr": "Groupe"
+  },
+  {
+   "id": 529,
+   "key": "hist.title",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 530,
+   "key": "hist.search",
+   "en": "Search history",
+   "fr": "Rechercher dans l'historique"
+  },
+  {
+   "id": 531,
+   "key": "hist.clear",
+   "en": "Clear history",
+   "fr": "Effacer l'historique"
+  },
+  {
+   "id": 532,
+   "key": "hist.empty",
+   "en": "No history yet.",
+   "fr": "Aucun historique."
+  },
+  {
+   "id": 533,
+   "key": "hist.today",
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 534,
+   "key": "hist.yesterday",
+   "en": "Yesterday",
+   "fr": "Hier"
+  },
+  {
+   "id": 535,
+   "key": "dl.title",
+   "en": "Downloads",
+   "fr": "Téléchargements"
+  },
+  {
+   "id": 536,
+   "key": "dl.empty",
+   "en": "No downloads yet.",
+   "fr": "Aucun téléchargement."
+  },
+  {
+   "id": 537,
+   "key": "dl.clear",
+   "en": "Clear list",
+   "fr": "Vider la liste"
+  },
+  {
+   "id": 538,
+   "key": "dl.open",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 539,
+   "key": "dl.show",
+   "en": "Show in folder",
+   "fr": "Afficher dans le dossier"
+  },
+  {
+   "id": 540,
+   "key": "dl.cancel",
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 541,
+   "key": "dl.done",
+   "en": "Done",
+   "fr": "Terminé"
+  },
+  {
+   "id": 542,
+   "key": "dl.fail",
+   "en": "Failed",
+   "fr": "Échec"
+  },
+  {
+   "id": 543,
+   "key": "dl.started",
+   "en": "Downloading {n}",
+   "fr": "Téléchargement de {n}"
+  },
+  {
+   "id": 544,
+   "key": "info.save",
+   "en": "Save password for <b>{u}</b> <span>on {h}</span>?",
+   "fr": "Enregistrer le mot de passe de <b>{u}</b> <span>sur {h}</span> ?"
+  },
+  {
+   "id": 545,
+   "key": "info.upd",
+   "en": "Update password for <b>{u}</b> <span>on {h}</span>?",
+   "fr": "Mettre à jour le mot de passe de <b>{u}</b> <span>sur {h}</span> ?"
+  },
+  {
+   "id": 546,
+   "key": "info.unlock",
+   "en": "Unlock Plume passwords to sign in to <b>{h}</b>",
+   "fr": "Déverrouillez vos mots de passe Plume pour vous connecter à <b>{h}</b>"
+  },
+  {
+   "id": 547,
+   "key": "info.choose",
+   "en": "Sign in to <b>{h}</b> as:",
+   "fr": "Se connecter à <b>{h}</b> avec :"
+  },
+  {
+   "id": 548,
+   "key": "info.store",
+   "en": "Add this extension to <b>Plume</b>?",
+   "fr": "Ajouter cette extension à <b>Plume</b> ?"
+  },
+  {
+   "id": 549,
+   "key": "info.storeOff",
+   "en": "Extensions are off (Ultra-light mode).",
+   "fr": "Les extensions sont désactivées (mode Ultra-léger)."
+  },
+  {
+   "id": 550,
+   "key": "b.save",
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 551,
+   "key": "b.update",
+   "en": "Update",
+   "fr": "Mettre à jour"
+  },
+  {
+   "id": 552,
+   "key": "b.never",
+   "en": "Never for this site",
+   "fr": "Jamais pour ce site"
+  },
+  {
+   "id": 553,
+   "key": "b.unlock",
+   "en": "Unlock",
+   "fr": "Déverrouiller"
+  },
+  {
+   "id": 554,
+   "key": "b.add",
+   "en": "Add to Plume",
+   "fr": "Ajouter à Plume"
+  },
+  {
+   "id": 555,
+   "key": "b.enable",
+   "en": "Enable & restart",
+   "fr": "Activer et redémarrer"
+  },
+  {
+   "id": 556,
+   "key": "b.cancel",
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 557,
+   "key": "b.ok",
+   "en": "OK",
+   "fr": "OK"
+  },
+  {
+   "id": 558,
+   "key": "b.close",
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 559,
+   "key": "b.next",
+   "en": "Continue",
+   "fr": "Continuer"
+  },
+  {
+   "id": 560,
+   "key": "b.back",
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 561,
+   "key": "b.skip",
+   "en": "Skip",
+   "fr": "Passer"
+  },
+  {
+   "id": 562,
+   "key": "b.import",
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 563,
+   "key": "b.install",
+   "en": "Install",
+   "fr": "Installer"
+  },
+  {
+   "id": 564,
+   "key": "b.installed",
+   "en": "Installed",
+   "fr": "Installée"
+  },
+  {
+   "id": 565,
+   "key": "b.remove",
+   "en": "Remove",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 566,
+   "key": "b.options",
+   "en": "Options",
+   "fr": "Options"
+  },
+  {
+   "id": 567,
+   "key": "b.open",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 568,
+   "key": "b.restart",
+   "en": "Restart Plume",
+   "fr": "Redémarrer Plume"
+  },
+  {
+   "id": 569,
+   "key": "b.create",
+   "en": "Create vault",
+   "fr": "Créer le coffre"
+  },
+  {
+   "id": 570,
+   "key": "b.lock",
+   "en": "Lock",
+   "fr": "Verrouiller"
+  },
+  {
+   "id": 571,
+   "key": "b.copy",
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 572,
+   "key": "b.show",
+   "en": "Show",
+   "fr": "Afficher"
+  },
+  {
+   "id": 573,
+   "key": "b.hide",
+   "en": "Hide",
+   "fr": "Masquer"
+  },
+  {
+   "id": 574,
+   "key": "b.delete",
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 575,
+   "key": "b.clear",
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 576,
+   "key": "b.done",
+   "en": "Done",
+   "fr": "Terminé"
+  },
+  {
+   "id": 577,
+   "key": "unlock.t",
+   "en": "Unlock passwords",
+   "fr": "Déverrouiller les mots de passe"
+  },
+  {
+   "id": 578,
+   "key": "unlock.p",
+   "en": "Enter your Plume master password.",
+   "fr": "Saisissez votre mot de passe maître Plume."
+  },
+  {
+   "id": 579,
+   "key": "unlock.ph",
+   "en": "Master password",
+   "fr": "Mot de passe maître"
+  },
+  {
+   "id": 580,
+   "key": "unlock.wrong",
+   "en": "Wrong password. Try again.",
+   "fr": "Mot de passe incorrect. Réessayez."
+  },
+  {
+   "id": 581,
+   "key": "toast.pw-saved",
+   "en": "Password saved",
+   "fr": "Mot de passe enregistré"
+  },
+  {
+   "id": 582,
+   "key": "toast.cleared",
+   "en": "Browsing data cleared",
+   "fr": "Données de navigation effacées"
+  },
+  {
+   "id": 583,
+   "key": "toast.ext-dl",
+   "en": "Downloading extension…",
+   "fr": "Téléchargement de l'extension…"
+  },
+  {
+   "id": 584,
+   "key": "toast.ext-bad",
+   "en": "Not a Chrome Web Store link",
+   "fr": "Ce n'est pas un lien du Chrome Web Store"
+  },
+  {
+   "id": 585,
+   "key": "toast.ext-off",
+   "en": "Extensions are disabled (Settings › Performance)",
+   "fr": "Les extensions sont désactivées (Réglages › Performances)"
+  },
+  {
+   "id": 586,
+   "key": "toast.copied",
+   "en": "Copied — clipboard clears in 30 s",
+   "fr": "Copié — le presse-papiers sera vidé dans 30 s"
+  },
+  {
+   "id": 587,
+   "key": "toast.extAdded",
+   "en": "“{n}” added to Plume",
+   "fr": "« {n} » ajoutée à Plume"
+  },
+  {
+   "id": 588,
+   "key": "toast.imported",
+   "en": "Imported {b} favorites and {h} history entries",
+   "fr": "{b} favoris et {h} pages d'historique importés"
+  },
+  {
+   "id": 589,
+   "key": "toast.pwImported",
+   "en": "{n} passwords imported",
+   "fr": "{n} mots de passe importés"
+  },
+  {
+   "id": 590,
+   "key": "s.title",
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 591,
+   "key": "s.general",
+   "en": "General",
+   "fr": "Général"
+  },
+  {
+   "id": 592,
+   "key": "s.look",
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 593,
+   "key": "s.a11y",
+   "en": "Accessibility",
+   "fr": "Accessibilité"
+  },
+  {
+   "id": 594,
+   "key": "s.privacy",
+   "en": "Privacy & security",
+   "fr": "Confidentialité et sécurité"
+  },
+  {
+   "id": 595,
+   "key": "s.pw",
+   "en": "Passwords",
+   "fr": "Mots de passe"
+  },
+  {
+   "id": 596,
+   "key": "s.ext",
+   "en": "Extensions",
+   "fr": "Extensions"
+  },
+  {
+   "id": 597,
+   "key": "s.import",
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 598,
+   "key": "s.perf",
+   "en": "Performance",
+   "fr": "Performances"
+  },
+  {
+   "id": 599,
+   "key": "s.about",
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 600,
+   "key": "s.restartNote",
+   "en": "Some changes take effect after a restart.",
+   "fr": "Certains changements prennent effet après un redémarrage."
+  },
+  {
+   "id": 601,
+   "key": "g.lead",
+   "en": "Your name, language and search.",
+   "fr": "Votre nom, la langue et la recherche."
+  },
+  {
+   "id": 602,
+   "key": "g.name2",
+   "en": "Your name",
+   "fr": "Votre prénom"
+  },
+  {
+   "id": 603,
+   "key": "g.lang",
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 604,
+   "key": "g.auto",
+   "en": "Automatic",
+   "fr": "Automatique"
+  },
+  {
+   "id": 605,
+   "key": "g.search",
+   "en": "Search engine",
+   "fr": "Moteur de recherche"
+  },
+  {
+   "id": 606,
+   "key": "g.restore",
+   "en": "Restore tabs on startup",
+   "fr": "Restaurer les onglets au démarrage"
+  },
+  {
+   "id": 607,
+   "key": "g.restoreSub",
+   "en": "Reopens your previous tabs (asleep, so they use no memory until opened).",
+   "fr": "Rouvre vos onglets précédents (en veille : ils n'utilisent pas de mémoire tant qu'on ne les ouvre pas)."
+  },
+  {
+   "id": 608,
+   "key": "l.lead",
+   "en": "Make Plume yours.",
+   "fr": "Personnalisez Plume."
+  },
+  {
+   "id": 609,
+   "key": "l.theme",
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 610,
+   "key": "l.dark",
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 611,
+   "key": "l.light",
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 612,
+   "key": "l.system",
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 613,
+   "key": "l.accent",
+   "en": "Accent color",
+   "fr": "Couleur d'accent"
+  },
+  {
+   "id": 614,
+   "key": "l.tabs",
+   "en": "Tab layout",
+   "fr": "Disposition des onglets"
+  },
+  {
+   "id": 615,
+   "key": "l.h",
+   "en": "Horizontal",
+   "fr": "Horizontale"
+  },
+  {
+   "id": 616,
+   "key": "l.v",
+   "en": "Vertical",
+   "fr": "Verticale"
+  },
+  {
+   "id": 617,
+   "key": "l.bmbar",
+   "en": "Show favorites bar",
+   "fr": "Afficher la barre des favoris"
+  },
+  {
+   "id": 618,
+   "key": "a.lead",
+   "en": "Plume adapts to you: bigger text, more contrast, less motion, full keyboard control.",
+   "fr": "Plume s'adapte à vous : texte plus grand, plus de contraste, moins d'animations, tout au clavier."
+  },
+  {
+   "id": 619,
+   "key": "a.ui",
+   "en": "Interface size",
+   "fr": "Taille de l'interface"
+  },
+  {
+   "id": 620,
+   "key": "a.uiSub",
+   "en": "Scales tabs, menus and settings.",
+   "fr": "Agrandit onglets, menus et réglages."
+  },
+  {
+   "id": 621,
+   "key": "a.page",
+   "en": "Default page zoom",
+   "fr": "Zoom des pages par défaut"
+  },
+  {
+   "id": 622,
+   "key": "a.contrast",
+   "en": "High contrast",
+   "fr": "Contraste élevé"
+  },
+  {
+   "id": 623,
+   "key": "a.contrastSub",
+   "en": "Stronger text and borders.",
+   "fr": "Textes et bordures plus marqués."
+  },
+  {
+   "id": 624,
+   "key": "a.motion",
+   "en": "Reduce motion",
+   "fr": "Réduire les animations"
+  },
+  {
+   "id": 625,
+   "key": "a.motionSub",
+   "en": "Turns off animations.",
+   "fr": "Désactive les animations."
+  },
+  {
+   "id": 626,
+   "key": "a.big",
+   "en": "Larger click targets",
+   "fr": "Cibles de clic plus grandes"
+  },
+  {
+   "id": 627,
+   "key": "a.bigSub",
+   "en": "Bigger buttons and rows, easier to hit.",
+   "fr": "Boutons et lignes plus grands, plus faciles à atteindre."
+  },
+  {
+   "id": 628,
+   "key": "a.focusSub",
+   "en": "Highlights the element you are on, even with the mouse.",
+   "fr": "Met en évidence l'élément actif, même à la souris."
+  },
+  {
+   "id": 629,
+   "key": "a.tts",
+   "en": "Read-aloud speed",
+   "fr": "Vitesse de lecture à voix haute"
+  },
+  {
+   "id": 630,
+   "key": "a.keys",
+   "en": "Keyboard shortcuts",
+   "fr": "Raccourcis clavier"
+  },
+  {
+   "id": 631,
+   "key": "p.lead",
+   "en": "Plume blocks ads and trackers and never sends your data anywhere.",
+   "fr": "Plume bloque les pubs et les traqueurs et n'envoie jamais vos données."
+  },
+  {
+   "id": 632,
+   "key": "p.ab",
+   "en": "Ad & tracker blocker",
+   "fr": "Bloqueur de pubs et de traqueurs"
+  },
+  {
+   "id": 633,
+   "key": "p.abSub",
+   "en": "{n} domains blocked + cosmetic filters. Uses less memory too.",
+   "fr": "{n} domaines bloqués + filtres visuels. Consomme aussi moins de mémoire."
+  },
+  {
+   "id": 634,
+   "key": "p.allow",
+   "en": "Sites where the blocker is off",
+   "fr": "Sites où le bloqueur est désactivé"
+  },
+  {
+   "id": 635,
+   "key": "p.track",
+   "en": "Tracking prevention",
+   "fr": "Protection contre le pistage"
+  },
+  {
+   "id": 636,
+   "key": "p.off",
+   "en": "Off",
+   "fr": "Désactivée"
+  },
+  {
+   "id": 637,
+   "key": "p.basic",
+   "en": "Basic",
+   "fr": "Basique"
+  },
+  {
+   "id": 638,
+   "key": "p.balanced",
+   "en": "Balanced",
+   "fr": "Équilibrée"
+  },
+  {
+   "id": 639,
+   "key": "p.strict",
+   "en": "Strict",
+   "fr": "Stricte"
+  },
+  {
+   "id": 640,
+   "key": "p.darkAll",
+   "en": "Dark mode on every site",
+   "fr": "Mode sombre sur tous les sites"
+  },
+  {
+   "id": 641,
+   "key": "p.darkAllSub",
+   "en": "Darkens light websites (sites already dark are left alone).",
+   "fr": "Assombrit les sites clairs (ceux déjà sombres ne sont pas touchés)."
+  },
+  {
+   "id": 642,
+   "key": "p.never",
+   "en": "Never save passwords for",
+   "fr": "Ne jamais enregistrer de mot de passe pour"
+  },
+  {
+   "id": 643,
+   "key": "p.clear",
+   "en": "Clear browsing data",
+   "fr": "Effacer les données de navigation"
+  },
+  {
+   "id": 644,
+   "key": "p.clearSub",
+   "en": "History, cookies, cache and site data.",
+   "fr": "Historique, cookies, cache et données des sites."
+  },
+  {
+   "id": 645,
+   "key": "p.clearConfirm",
+   "en": "Click again to confirm",
+   "fr": "Cliquez à nouveau pour confirmer"
+  },
+  {
+   "id": 646,
+   "key": "pw.lead",
+   "en": "Encrypted with AES-256-GCM. Your master password never leaves this PC and can't be recovered if forgotten.",
+   "fr": "Chiffrés en AES-256-GCM. Votre mot de passe maître ne quitte jamais ce PC et ne peut pas être récupéré en cas d'oubli."
+  },
+  {
+   "id": 647,
+   "key": "pw.howT",
+   "en": "How it works",
+   "fr": "Comment ça marche"
+  },
+  {
+   "id": 648,
+   "key": "pw.h1",
+   "en": "Create ONE master password",
+   "fr": "Créez UN mot de passe maître"
+  },
+  {
+   "id": 649,
+   "key": "pw.h1s",
+   "en": "It is the only password you will ever need to remember. It locks your vault — it is not a website password.",
+   "fr": "C'est le seul mot de passe à retenir. Il verrouille votre coffre — ce n'est pas le mot de passe d'un site."
+  },
+  {
+   "id": 650,
+   "key": "pw.h2",
+   "en": "Sign in to your sites as usual",
+   "fr": "Connectez-vous à vos sites comme d'habitude"
+  },
+  {
+   "id": 651,
+   "key": "pw.h2s",
+   "en": "After each sign-in, a bar appears at the top: click “Save”. Each site gets its own entry.",
+   "fr": "Après chaque connexion, une barre apparaît en haut : cliquez « Enregistrer ». Chaque site a sa propre entrée."
+  },
+  {
+   "id": 652,
+   "key": "pw.h3",
+   "en": "Next time, Plume fills it in",
+   "fr": "La prochaine fois, Plume remplit tout seul"
+  },
+  {
+   "id": 653,
+   "key": "pw.h3s",
+   "en": "Click the username field: Plume fills in the username and password for you.",
+   "fr": "Cliquez dans le champ identifiant : Plume remplit l'identifiant et le mot de passe."
+  },
+  {
+   "id": 654,
+   "key": "pw.create",
+   "en": "Create a master password",
+   "fr": "Créer un mot de passe maître"
+  },
+  {
+   "id": 655,
+   "key": "pw.createSub",
+   "en": "At least 8 characters. A short sentence is easiest to remember.",
+   "fr": "Au moins 8 caractères. Une petite phrase est la plus facile à retenir."
+  },
+  {
+   "id": 656,
+   "key": "pw.pw",
+   "en": "Master password",
+   "fr": "Mot de passe maître"
+  },
+  {
+   "id": 657,
+   "key": "pw.pw2",
+   "en": "Confirm password",
+   "fr": "Confirmer le mot de passe"
+  },
+  {
+   "id": 658,
+   "key": "pw.mismatch",
+   "en": "Passwords don't match.",
+   "fr": "Les mots de passe ne correspondent pas."
+  },
+  {
+   "id": 659,
+   "key": "pw.short",
+   "en": "At least 8 characters.",
+   "fr": "Au moins 8 caractères."
+  },
+  {
+   "id": 660,
+   "key": "pw.weak",
+   "en": "Weak",
+   "fr": "Faible"
+  },
+  {
+   "id": 661,
+   "key": "pw.ok",
+   "en": "Good",
+   "fr": "Correct"
+  },
+  {
+   "id": 662,
+   "key": "pw.strong",
+   "en": "Strong",
+   "fr": "Fort"
+  },
+  {
+   "id": 663,
+   "key": "pw.locked",
+   "en": "Your passwords are locked",
+   "fr": "Vos mots de passe sont verrouillés"
+  },
+  {
+   "id": 664,
+   "key": "pw.forgot",
+   "en": "Forgot it? Reset the vault",
+   "fr": "Oublié ? Réinitialiser le coffre"
+  },
+  {
+   "id": 665,
+   "key": "pw.resetConfirm",
+   "en": "This deletes all saved passwords. Click again to confirm.",
+   "fr": "Tous les mots de passe seront supprimés. Cliquez à nouveau pour confirmer."
+  },
+  {
+   "id": 666,
+   "key": "pw.search",
+   "en": "Search passwords",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 667,
+   "key": "pw.add",
+   "en": "Add",
+   "fr": "Ajouter"
+  },
+  {
+   "id": 668,
+   "key": "pw.csv",
+   "en": "Import CSV…",
+   "fr": "Importer un CSV…"
+  },
+  {
+   "id": 669,
+   "key": "pw.empty",
+   "en": "No saved passwords yet. Plume offers to save them when you sign in.",
+   "fr": "Aucun mot de passe. Plume propose de les enregistrer quand vous vous connectez."
+  },
+  {
+   "id": 670,
+   "key": "pw.site",
+   "en": "Website",
+   "fr": "Site web"
+  },
+  {
+   "id": 671,
+   "key": "pw.user",
+   "en": "Username",
+   "fr": "Identifiant"
+  },
+  {
+   "id": 672,
+   "key": "pw.autolock",
+   "en": "Lock automatically after",
+   "fr": "Verrouiller automatiquement après"
+  },
+  {
+   "id": 673,
+   "key": "pw.min",
+   "en": "{n} min",
+   "fr": "{n} min"
+  },
+  {
+   "id": 674,
+   "key": "pw.never",
+   "en": "Never",
+   "fr": "Jamais"
+  },
+  {
+   "id": 675,
+   "key": "pw.csvHelp",
+   "en": "Export from your old browser: Chrome/Edge/Brave › Settings › Passwords › Export · Firefox › about:logins › ⋯ › Export.",
+   "fr": "Exportez depuis votre ancien navigateur : Chrome/Edge/Brave › Paramètres › Mots de passe › Exporter · Firefox › about:logins › ⋯ › Exporter."
+  },
+  {
+   "id": 676,
+   "key": "x.lead",
+   "en": "Chrome extensions from the Chrome Web Store. Most work; some features (toolbar popups) open in a tab.",
+   "fr": "Les extensions Chrome du Chrome Web Store. La plupart fonctionnent ; certaines fenêtres (popups) s'ouvrent dans un onglet."
+  },
+  {
+   "id": 677,
+   "key": "x.off",
+   "en": "Extensions are disabled in Ultra-light mode to save memory.",
+   "fr": "Les extensions sont désactivées en mode Ultra-léger pour économiser la mémoire."
+  },
+  {
+   "id": 678,
+   "key": "x.enable",
+   "en": "Enable extensions",
+   "fr": "Activer les extensions"
+  },
+  {
+   "id": 679,
+   "key": "x.link",
+   "en": "Paste a Chrome Web Store link",
+   "fr": "Collez un lien du Chrome Web Store"
+  },
+  {
+   "id": 680,
+   "key": "x.store",
+   "en": "Browse the Chrome Web Store",
+   "fr": "Parcourir le Chrome Web Store"
+  },
+  {
+   "id": 681,
+   "key": "x.rec",
+   "en": "Recommended",
+   "fr": "Recommandées"
+  },
+  {
+   "id": 682,
+   "key": "x.inst",
+   "en": "Installed",
+   "fr": "Installées"
+  },
+  {
+   "id": 683,
+   "key": "x.none",
+   "en": "No extensions yet.",
+   "fr": "Aucune extension."
+  },
+  {
+   "id": 684,
+   "key": "x.adblock",
+   "en": "Blocks ads everywhere, even on YouTube",
+   "fr": "Bloque les pubs partout, même sur YouTube"
+  },
+  {
+   "id": 685,
+   "key": "x.dark",
+   "en": "Dark theme for every website",
+   "fr": "Thème sombre pour tous les sites"
+  },
+  {
+   "id": 686,
+   "key": "x.vault",
+   "en": "Open-source password manager",
+   "fr": "Gestionnaire de mots de passe libre"
+  },
+  {
+   "id": 687,
+   "key": "x.skip",
+   "en": "Skips sponsors in YouTube videos",
+   "fr": "Passe les sponsors des vidéos YouTube"
+  },
+  {
+   "id": 688,
+   "key": "i.lead",
+   "en": "Bring your favorites and history from another browser.",
+   "fr": "Récupérez vos favoris et votre historique d'un autre navigateur."
+  },
+  {
+   "id": 689,
+   "key": "i.found",
+   "en": "Browsers found on this PC",
+   "fr": "Navigateurs trouvés sur ce PC"
+  },
+  {
+   "id": 690,
+   "key": "i.none",
+   "en": "No other browser found.",
+   "fr": "Aucun autre navigateur trouvé."
+  },
+  {
+   "id": 691,
+   "key": "i.what",
+   "en": "What to import",
+   "fr": "À importer"
+  },
+  {
+   "id": 692,
+   "key": "i.hist",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 693,
+   "key": "i.fav",
+   "en": "Favorites",
+   "fr": "Favoris"
+  },
+  {
+   "id": 694,
+   "key": "i.pw",
+   "en": "Passwords",
+   "fr": "Mots de passe"
+  },
+  {
+   "id": 695,
+   "key": "i.pwSub",
+   "en": "Import a CSV export in Passwords.",
+   "fr": "Importez un export CSV dans Mots de passe."
+  },
+  {
+   "id": 696,
+   "key": "i.running",
+   "en": "Importing…",
+   "fr": "Importation…"
+  },
+  {
+   "id": 697,
+   "key": "i.errors",
+   "en": "Some profiles could not be read (close that browser and try again):",
+   "fr": "Certains profils n'ont pas pu être lus (fermez ce navigateur et réessayez) :"
+  },
+  {
+   "id": 698,
+   "key": "f.lead",
+   "en": "Choose how Plume balances features and memory.",
+   "fr": "Choisissez l'équilibre entre fonctions et mémoire."
+  },
+  {
+   "id": 699,
+   "key": "f.mode",
+   "en": "Performance profile",
+   "fr": "Profil de performances"
+  },
+  {
+   "id": 700,
+   "key": "f.ultra",
+   "en": "Ultra-light",
+   "fr": "Ultra-léger"
+  },
+  {
+   "id": 701,
+   "key": "f.full",
+   "en": "Full",
+   "fr": "Complet"
+  },
+  {
+   "id": 702,
+   "key": "f.ultraSub",
+   "en": "Lowest RAM: low-end mode, extensions off, strict tracking protection, tabs sleep after 3 min.",
+   "fr": "RAM minimale : moteur économe, extensions coupées, protection stricte, onglets en veille après 3 min."
+  },
+  {
+   "id": 703,
+   "key": "f.fullSub",
+   "en": "Every feature on, still very optimized: extensions, tabs sleep after 10 min.",
+   "fr": "Toutes les fonctions, toujours très optimisé : extensions, onglets en veille après 10 min."
+  },
+  {
+   "id": 704,
+   "key": "f.sleep",
+   "en": "Put inactive tabs to sleep after",
+   "fr": "Mettre en veille les onglets inactifs après"
+  },
+  {
+   "id": 705,
+   "key": "f.eco",
+   "en": "Low-memory engine (Eco)",
+   "fr": "Moteur économe (Eco)"
+  },
+  {
+   "id": 706,
+   "key": "f.ecoSub",
+   "en": "Fewer processes, lighter rendering. Restart required.",
+   "fr": "Moins de processus, rendu plus léger. Redémarrage nécessaire."
+  },
+  {
+   "id": 707,
+   "key": "f.ext",
+   "en": "Extensions",
+   "fr": "Extensions"
+  },
+  {
+   "id": 708,
+   "key": "f.extSub",
+   "en": "Extensions use extra memory. Restart required.",
+   "fr": "Les extensions utilisent de la mémoire. Redémarrage nécessaire."
+  },
+  {
+   "id": 709,
+   "key": "f.stats",
+   "en": "{t} tabs · {s} asleep",
+   "fr": "{t} onglets · {s} en veille"
+  },
+  {
+   "id": 710,
+   "key": "ab.version",
+   "en": "Version {v}",
+   "fr": "Version {v}"
+  },
+  {
+   "id": 711,
+   "key": "ab.made",
+   "en": "A browser made with Rust and WebView2 — tiny, fast and private.",
+   "fr": "Un navigateur écrit en Rust avec WebView2 — minuscule, rapide et privé."
+  },
+  {
+   "id": 712,
+   "key": "ab.onb",
+   "en": "Replay the welcome setup",
+   "fr": "Revoir l'assistant de bienvenue"
+  },
+  {
+   "id": 713,
+   "key": "u.title",
+   "en": "Updates",
+   "fr": "Mises à jour"
+  },
+  {
+   "id": 714,
+   "key": "u.sub",
+   "en": "Plume checks GitHub for new versions.",
+   "fr": "Plume vérifie les nouvelles versions sur GitHub."
+  },
+  {
+   "id": 715,
+   "key": "u.latest",
+   "en": "You have the latest version.",
+   "fr": "Vous avez la dernière version."
+  },
+  {
+   "id": 716,
+   "key": "u.checking",
+   "en": "Checking for updates…",
+   "fr": "Recherche de mises à jour…"
+  },
+  {
+   "id": 717,
+   "key": "u.error",
+   "en": "Could not check for updates: {e}",
+   "fr": "Impossible de vérifier les mises à jour : {e}"
+  },
+  {
+   "id": 718,
+   "key": "u.connecting",
+   "en": "Connecting to GitHub…",
+   "fr": "Connexion à GitHub…"
+  },
+  {
+   "id": 719,
+   "key": "u.slow",
+   "en": "GitHub is slow to answer…",
+   "fr": "GitHub tarde à répondre…"
+  },
+  {
+   "id": 720,
+   "key": "u.avail",
+   "en": "Plume {v} is available.",
+   "fr": "Plume {v} est disponible."
+  },
+  {
+   "id": 721,
+   "key": "u.get",
+   "en": "Download",
+   "fr": "Télécharger"
+  },
+  {
+   "id": 722,
+   "key": "u.check",
+   "en": "Check now",
+   "fr": "Vérifier"
+  },
+  {
+   "id": 723,
+   "key": "u.auto",
+   "en": "Check for updates automatically",
+   "fr": "Vérifier automatiquement"
+  },
+  {
+   "id": 724,
+   "key": "u.autoSub",
+   "en": "Each time Plume starts, a single request to GitHub. Nothing else is sent.",
+   "fr": "À chaque démarrage de Plume, une seule requête à GitHub. Rien d'autre n'est envoyé."
+  },
+  {
+   "id": 725,
+   "key": "u.menu",
+   "en": "Update available — {v}",
+   "fr": "Mise à jour disponible — {v}"
+  },
+  {
+   "id": 726,
+   "key": "u.install",
+   "en": "Install update",
+   "fr": "Installer la mise à jour"
+  },
+  {
+   "id": 727,
+   "key": "u.notes",
+   "en": "What's new",
+   "fr": "Nouveautés"
+  },
+  {
+   "id": 728,
+   "key": "u.downloading",
+   "en": "Downloading Plume {v}… {p}%",
+   "fr": "Téléchargement de Plume {v}… {p} %"
+  },
+  {
+   "id": 729,
+   "key": "u.installing",
+   "en": "Installing Plume {v}…",
+   "fr": "Installation de Plume {v}…"
+  },
+  {
+   "id": 730,
+   "key": "u.ready",
+   "en": "Plume {v} is installed. Restart Plume to finish.",
+   "fr": "Plume {v} est installé. Redémarrez Plume pour terminer."
+  },
+  {
+   "id": 731,
+   "key": "u.restart",
+   "en": "Restart now",
+   "fr": "Redémarrer"
+  },
+  {
+   "id": 732,
+   "key": "u.restartMenu",
+   "en": "Restart to update to {v}",
+   "fr": "Redémarrer pour passer à {v}"
+  },
+  {
+   "id": 733,
+   "key": "u.failed",
+   "en": "The update failed: {e}",
+   "fr": "La mise à jour a échoué : {e}"
+  },
+  {
+   "id": 734,
+   "key": "u.retry",
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 735,
+   "key": "u.manual",
+   "en": "Download from GitHub",
+   "fr": "Télécharger sur GitHub"
+  },
+  {
+   "id": 736,
+   "key": "u.later",
+   "en": "Later",
+   "fr": "Plus tard"
+  },
+  {
+   "id": 737,
+   "key": "toast.upd-ready",
+   "en": "Plume {v} is ready: restart to finish",
+   "fr": "Plume {v} est prêt : redémarrez pour terminer"
+  },
+  {
+   "id": 738,
+   "key": "onb.hi",
+   "en": "Welcome to Plume",
+   "fr": "Bienvenue dans Plume"
+  },
+  {
+   "id": 739,
+   "key": "onb.hiSub",
+   "en": "A light, fast and private browser. Let's set it up — it takes 20 seconds.",
+   "fr": "Un navigateur léger, rapide et privé. Configurons-le — 20 secondes suffisent."
+  },
+  {
+   "id": 740,
+   "key": "onb.name",
+   "en": "What's your name?",
+   "fr": "Comment vous appelez-vous ?"
+  },
+  {
+   "id": 741,
+   "key": "onb.modeT",
+   "en": "How should Plume run?",
+   "fr": "Comment Plume doit-il fonctionner ?"
+  },
+  {
+   "id": 742,
+   "key": "onb.modeSub",
+   "en": "You can change this anytime in Settings › Performance.",
+   "fr": "Modifiable à tout moment dans Réglages › Performances."
+  },
+  {
+   "id": 743,
+   "key": "onb.u1",
+   "en": "Lowest memory use",
+   "fr": "Utilisation mémoire minimale"
+  },
+  {
+   "id": 744,
+   "key": "onb.u2",
+   "en": "Tabs sleep after 3 minutes",
+   "fr": "Onglets en veille après 3 minutes"
+  },
+  {
+   "id": 745,
+   "key": "onb.u3",
+   "en": "Strict tracking protection",
+   "fr": "Protection stricte contre le pistage"
+  },
+  {
+   "id": 746,
+   "key": "onb.u4",
+   "en": "Extensions off",
+   "fr": "Extensions désactivées"
+  },
+  {
+   "id": 747,
+   "key": "onb.f1",
+   "en": "Every feature on",
+   "fr": "Toutes les fonctions"
+  },
+  {
+   "id": 748,
+   "key": "onb.f2",
+   "en": "Chrome extensions",
+   "fr": "Extensions Chrome"
+  },
+  {
+   "id": 749,
+   "key": "onb.f3",
+   "en": "Still very optimized",
+   "fr": "Toujours très optimisé"
+  },
+  {
+   "id": 750,
+   "key": "onb.f4",
+   "en": "Tabs sleep after 10 minutes",
+   "fr": "Onglets en veille après 10 minutes"
+  },
+  {
+   "id": 751,
+   "key": "onb.uTag",
+   "en": "Maximum optimization",
+   "fr": "Optimisation maximale"
+  },
+  {
+   "id": 752,
+   "key": "onb.fTag",
+   "en": "Recommended",
+   "fr": "Recommandé"
+  },
+  {
+   "id": 753,
+   "key": "onb.impT",
+   "en": "Bring your stuff",
+   "fr": "Récupérez vos données"
+  },
+  {
+   "id": 754,
+   "key": "onb.impSub",
+   "en": "Import favorites and history from another browser.",
+   "fr": "Importez favoris et historique d'un autre navigateur."
+  },
+  {
+   "id": 755,
+   "key": "onb.impRun",
+   "en": "Bringing your stuff…",
+   "fr": "On récupère vos données…"
+  },
+  {
+   "id": 756,
+   "key": "onb.impRunSub",
+   "en": "Favorites and history are moving into Plume.",
+   "fr": "Favoris et historique déménagent dans Plume."
+  },
+  {
+   "id": 757,
+   "key": "onb.impOk",
+   "en": "All moved in!",
+   "fr": "Tout est arrivé !"
+  },
+  {
+   "id": 758,
+   "key": "onb.later",
+   "en": "Ultra-light settings take full effect the next time you open Plume.",
+   "fr": "Les réglages Ultra-léger s'appliquent entièrement au prochain lancement de Plume."
+  },
+  {
+   "id": 759,
+   "key": "onb.welcome",
+   "en": "Welcome to Plume, {n}",
+   "fr": "Bienvenue dans Plume, {n}"
+  },
+  {
+   "id": 760,
+   "key": "onb.welcome0",
+   "en": "Welcome to Plume",
+   "fr": "Bienvenue dans Plume"
+  },
+  {
+   "id": 761,
+   "key": "onb.ready",
+   "en": "Everything is ready.",
+   "fr": "Tout est prêt."
+  },
+  {
+   "id": 762,
+   "key": "dt.console",
+   "en": "Console",
+   "fr": "Console"
+  },
+  {
+   "id": 763,
+   "key": "dt.elements",
+   "en": "Elements",
+   "fr": "Éléments"
+  },
+  {
+   "id": 764,
+   "key": "dt.network",
+   "en": "Network",
+   "fr": "Réseau"
+  },
+  {
+   "id": 765,
+   "key": "dt.storage",
+   "en": "Storage",
+   "fr": "Stockage"
+  },
+  {
+   "id": 766,
+   "key": "dt.perf",
+   "en": "Performance",
+   "fr": "Performances"
+  },
+  {
+   "id": 767,
+   "key": "dt.pick",
+   "en": "Select an element in the page",
+   "fr": "Sélectionner un élément de la page"
+  },
+  {
+   "id": 768,
+   "key": "dt.edge",
+   "en": "Open full Edge DevTools",
+   "fr": "Ouvrir les DevTools complets d'Edge"
+  },
+  {
+   "id": 769,
+   "key": "dt.close",
+   "en": "Close DevTools (F12)",
+   "fr": "Fermer les DevTools (F12)"
+  },
+  {
+   "id": 770,
+   "key": "dt.clear",
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 771,
+   "key": "dt.filter",
+   "en": "Filter",
+   "fr": "Filtrer"
+  },
+  {
+   "id": 772,
+   "key": "dt.nocache",
+   "en": "Disable cache",
+   "fr": "Désactiver le cache"
+  },
+  {
+   "id": 773,
+   "key": "dt.preserve",
+   "en": "Preserve log",
+   "fr": "Conserver le journal"
+  },
+  {
+   "id": 774,
+   "key": "dt.reqs",
+   "en": "{n} requests",
+   "fr": "{n} requêtes"
+  },
+  {
+   "id": 775,
+   "key": "dt.transferred",
+   "en": "{s} transferred",
+   "fr": "{s} transférés"
+  },
+  {
+   "id": 776,
+   "key": "dt.eval",
+   "en": "Type JavaScript and press Enter",
+   "fr": "Tapez du JavaScript puis Entrée"
+  },
+  {
+   "id": 777,
+   "key": "dt.styles",
+   "en": "Computed styles",
+   "fr": "Styles calculés"
+  },
+  {
+   "id": 778,
+   "key": "dt.attrs",
+   "en": "Attributes",
+   "fr": "Attributs"
+  },
+  {
+   "id": 779,
+   "key": "dt.box",
+   "en": "Box model",
+   "fr": "Modèle de boîte"
+  },
+  {
+   "id": 780,
+   "key": "dt.headers",
+   "en": "Headers",
+   "fr": "En-têtes"
+  },
+  {
+   "id": 781,
+   "key": "dt.reqH",
+   "en": "Request headers",
+   "fr": "En-têtes de requête"
+  },
+  {
+   "id": 782,
+   "key": "dt.resH",
+   "en": "Response headers",
+   "fr": "En-têtes de réponse"
+  },
+  {
+   "id": 783,
+   "key": "dt.general",
+   "en": "General",
+   "fr": "Général"
+  },
+  {
+   "id": 784,
+   "key": "dt.local",
+   "en": "Local storage",
+   "fr": "Local storage"
+  },
+  {
+   "id": 785,
+   "key": "dt.session",
+   "en": "Session storage",
+   "fr": "Session storage"
+  },
+  {
+   "id": 786,
+   "key": "dt.cookies",
+   "en": "Cookies",
+   "fr": "Cookies"
+  },
+  {
+   "id": 787,
+   "key": "dt.refresh",
+   "en": "Refresh",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 788,
+   "key": "dt.heap",
+   "en": "JS memory",
+   "fr": "Mémoire JS"
+  },
+  {
+   "id": 789,
+   "key": "dt.nodes",
+   "en": "DOM nodes",
+   "fr": "Nœuds DOM"
+  },
+  {
+   "id": 790,
+   "key": "dt.docs",
+   "en": "Documents",
+   "fr": "Documents"
+  },
+  {
+   "id": 791,
+   "key": "dt.layouts",
+   "en": "Layouts",
+   "fr": "Mises en page"
+  },
+  {
+   "id": 792,
+   "key": "dt.listeners",
+   "en": "Event listeners",
+   "fr": "Écouteurs"
+  },
+  {
+   "id": 793,
+   "key": "dt.script",
+   "en": "Script time",
+   "fr": "Temps de script"
+  },
+  {
+   "id": 794,
+   "key": "dt.gc",
+   "en": "Collect garbage",
+   "fr": "Libérer la mémoire"
+  },
+  {
+   "id": 795,
+   "key": "dt.noTab",
+   "en": "Open a web page to inspect it.",
+   "fr": "Ouvrez une page web pour l'inspecter."
+  },
+  {
+   "id": 796,
+   "key": "md.title",
+   "en": "Download video or audio",
+   "fr": "Télécharger la vidéo ou l'audio"
+  },
+  {
+   "id": 797,
+   "key": "md.setupT",
+   "en": "Download videos and music",
+   "fr": "Télécharger vidéos et musique"
+  },
+  {
+   "id": 798,
+   "key": "md.setupP",
+   "en": "Plume uses two free, open-source tools. They are downloaded once and stay on this PC.",
+   "fr": "Plume utilise deux outils libres et gratuits. Ils sont téléchargés une seule fois et restent sur ce PC."
+  },
+  {
+   "id": 799,
+   "key": "md.ytdlp",
+   "en": "grabs videos from YouTube and 1,800+ sites",
+   "fr": "récupère les vidéos de YouTube et de 1 800+ sites"
+  },
+  {
+   "id": 800,
+   "key": "md.ffmpeg",
+   "en": "converts to MP3, WAV, FLAC, MP4…",
+   "fr": "convertit en MP3, WAV, FLAC, MP4…"
+  },
+  {
+   "id": 801,
+   "key": "md.install",
+   "en": "Install (138 MB)",
+   "fr": "Installer (138 Mo)"
+  },
+  {
+   "id": 802,
+   "key": "md.installing",
+   "en": "Installing {t}… (one time only)",
+   "fr": "Installation de {t}… (une seule fois)"
+  },
+  {
+   "id": 803,
+   "key": "md.loading",
+   "en": "Analyzing the video…",
+   "fr": "Analyse de la vidéo…"
+  },
+  {
+   "id": 804,
+   "key": "md.err",
+   "en": "Could not read this page",
+   "fr": "Impossible de lire cette page"
+  },
+  {
+   "id": 805,
+   "key": "md.retry",
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 806,
+   "key": "md.video",
+   "en": "Video",
+   "fr": "Vidéo"
+  },
+  {
+   "id": 807,
+   "key": "md.audio",
+   "en": "Audio only",
+   "fr": "Audio seulement"
+  },
+  {
+   "id": 808,
+   "key": "md.quality",
+   "en": "Quality",
+   "fr": "Qualité"
+  },
+  {
+   "id": 809,
+   "key": "md.best",
+   "en": "Best",
+   "fr": "Meilleure"
+  },
+  {
+   "id": 810,
+   "key": "md.mp4",
+   "en": "Plays everywhere",
+   "fr": "Lisible partout"
+  },
+  {
+   "id": 811,
+   "key": "md.webm",
+   "en": "Lighter, web",
+   "fr": "Plus léger, web"
+  },
+  {
+   "id": 812,
+   "key": "md.mkv",
+   "en": "Max quality",
+   "fr": "Qualité max"
+  },
+  {
+   "id": 813,
+   "key": "md.mov",
+   "en": "Apple / editing",
+   "fr": "Apple / montage"
+  },
+  {
+   "id": 814,
+   "key": "md.mp3",
+   "en": "Universal",
+   "fr": "Universel"
+  },
+  {
+   "id": 815,
+   "key": "md.wav",
+   "en": "Uncompressed",
+   "fr": "Sans compression"
+  },
+  {
+   "id": 816,
+   "key": "md.flac",
+   "en": "Lossless",
+   "fr": "Sans perte"
+  },
+  {
+   "id": 817,
+   "key": "md.opus",
+   "en": "Small & good",
+   "fr": "Léger et bon"
+  },
+  {
+   "id": 818,
+   "key": "md.all",
+   "en": "All formats ({n})",
+   "fr": "Tous les formats ({n})"
+  },
+  {
+   "id": 819,
+   "key": "md.res",
+   "en": "Resolution",
+   "fr": "Résolution"
+  },
+  {
+   "id": 820,
+   "key": "md.audioOnly",
+   "en": "audio only",
+   "fr": "audio seul"
+  },
+  {
+   "id": 821,
+   "key": "md.legal",
+   "en": "Only download content you have the right to save.",
+   "fr": "Téléchargez uniquement du contenu que vous avez le droit d'enregistrer."
+  },
+  {
+   "id": 822,
+   "key": "toast.md.started",
+   "en": "Download started — see Downloads",
+   "fr": "Téléchargement lancé — voir Téléchargements"
+  },
+  {
+   "id": 823,
+   "key": "dt.name",
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 824,
+   "key": "dt.status",
+   "en": "Status",
+   "fr": "Statut"
+  },
+  {
+   "id": 825,
+   "key": "dt.type",
+   "en": "Type",
+   "fr": "Type"
+  },
+  {
+   "id": 826,
+   "key": "dt.size",
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 827,
+   "key": "dt.time",
+   "en": "Time",
+   "fr": "Durée"
+  },
+  {
+   "id": 828,
+   "key": "dt.key",
+   "en": "Key",
+   "fr": "Clé"
+  },
+  {
+   "id": 829,
+   "key": "dt.value",
+   "en": "Value",
+   "fr": "Valeur"
+  },
+  {
+   "id": 830,
+   "key": "dt.selectEl",
+   "en": "Select an element to see its styles.",
+   "fr": "Sélectionnez un élément pour voir ses styles."
+  },
+  {
+   "id": 831,
+   "key": "s.tabs",
+   "en": "Tabs",
+   "fr": "Onglets"
+  },
+  {
+   "id": 832,
+   "key": "s.nav",
+   "en": "Navigation",
+   "fr": "Navigation"
+  },
+  {
+   "id": 833,
+   "key": "s.tools",
+   "en": "Tools",
+   "fr": "Outils"
+  },
+  {
+   "id": 834,
+   "key": "s.tabsLead",
+   "en": "Spaces, split screen, sessions and everything that keeps your tabs tidy.",
+   "fr": "Espaces, écran partagé, sessions et tout ce qui garde vos onglets en ordre."
+  },
+  {
+   "id": 835,
+   "key": "s.navLead",
+   "en": "Command palette, calculator in the address bar, mouse gestures.",
+   "fr": "Palette de commandes, calculatrice dans la barre d'adresse, gestes de souris."
+  },
+  {
+   "id": 836,
+   "key": "s.toolsLead",
+   "en": "Picture-in-picture, media control, focus mode, QR codes, export and reading list.",
+   "fr": "Image dans l'image, contrôle média, mode focus, QR codes, export et liste de lecture."
+  },
+  {
+   "id": 837,
+   "key": "s.search",
+   "en": "Search settings",
+   "fr": "Rechercher un réglage"
+  },
+  {
+   "id": 838,
+   "key": "s.results",
+   "en": "Search results",
+   "fr": "Résultats"
+  },
+  {
+   "id": 839,
+   "key": "s.noResult",
+   "en": "No setting matches this search.",
+   "fr": "Aucun réglage ne correspond à cette recherche."
+  },
+  {
+   "id": 840,
+   "key": "s.reset",
+   "en": "Reset",
+   "fr": "Réinitialiser"
+  },
+  {
+   "id": 841,
+   "key": "s.resetSec",
+   "en": "Reset this section",
+   "fr": "Réinitialiser cette section"
+  },
+  {
+   "id": 842,
+   "key": "s.resetConfirm",
+   "en": "Click again to confirm",
+   "fr": "Cliquez encore pour confirmer"
+  },
+  {
+   "id": 843,
+   "key": "s.resetAll",
+   "en": "Reset all settings",
+   "fr": "Tout réinitialiser"
+  },
+  {
+   "id": 844,
+   "key": "s.resetAllSub",
+   "en": "Every setting goes back to the default of your mode. Your favorites, history, passwords and data are kept.",
+   "fr": "Chaque réglage reprend la valeur par défaut de votre mode. Favoris, historique, mots de passe et données sont conservés."
+  },
+  {
+   "id": 845,
+   "key": "s.net",
+   "en": "network",
+   "fr": "réseau"
+  },
+  {
+   "id": 846,
+   "key": "s.netSub",
+   "en": "This option contacts an online service.",
+   "fr": "Cette option contacte un service en ligne."
+  },
+  {
+   "id": 847,
+   "key": "s.restartTag",
+   "en": "restart",
+   "fr": "redémarrage"
+  },
+  {
+   "id": 848,
+   "key": "s.pressKeys",
+   "en": "Press keys…",
+   "fr": "Appuyez sur les touches…"
+  },
+  {
+   "id": 849,
+   "key": "k.ram",
+   "en": "Memory badge on tabs",
+   "fr": "Mémoire sur les onglets"
+  },
+  {
+   "id": 850,
+   "key": "k.ram.d",
+   "en": "Shows how much RAM a tab uses. Tabs of the same site share a process, so they show the same figure.",
+   "fr": "Indique la RAM utilisée par un onglet. Les onglets d'un même site partagent un processus : ils affichent le même chiffre."
+  },
+  {
+   "id": 851,
+   "key": "k.ramShow",
+   "en": "Show the badge",
+   "fr": "Afficher le badge"
+  },
+  {
+   "id": 852,
+   "key": "k.ramShow.hover",
+   "en": "On hover",
+   "fr": "Au survol"
+  },
+  {
+   "id": 853,
+   "key": "k.ramShow.always",
+   "en": "Always",
+   "fr": "Toujours"
+  },
+  {
+   "id": 854,
+   "key": "k.ramUnit",
+   "en": "Unit",
+   "fr": "Unité"
+  },
+  {
+   "id": 855,
+   "key": "k.ramUnit.auto",
+   "en": "MB / GB",
+   "fr": "Mo / Go"
+  },
+  {
+   "id": 856,
+   "key": "k.ramUnit.mb",
+   "en": "MB only",
+   "fr": "Mo seulement"
+  },
+  {
+   "id": 857,
+   "key": "k.ramEvery",
+   "en": "Refresh every",
+   "fr": "Actualiser toutes les"
+  },
+  {
+   "id": 858,
+   "key": "k.taskmgr",
+   "en": "Task manager",
+   "fr": "Gestionnaire de tâches"
+  },
+  {
+   "id": 859,
+   "key": "k.taskmgr.d",
+   "en": "Tabs, extensions and WebView2 processes with their CPU and RAM. Shortcut: Shift+Esc.",
+   "fr": "Onglets, extensions et processus WebView2 avec leur CPU et leur RAM. Raccourci : Maj+Échap."
+  },
+  {
+   "id": 860,
+   "key": "k.taskmgr.b",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 861,
+   "key": "k.batt",
+   "en": "Battery saver",
+   "fr": "Économie de batterie"
+  },
+  {
+   "id": 862,
+   "key": "k.batt.d",
+   "en": "On battery, tabs fall asleep sooner and the interface animations stop.",
+   "fr": "Sur batterie, les onglets s'endorment plus vite et les animations de l'interface s'arrêtent."
+  },
+  {
+   "id": 863,
+   "key": "k.battWhen",
+   "en": "Turns on",
+   "fr": "S'active"
+  },
+  {
+   "id": 864,
+   "key": "k.battWhen.battery",
+   "en": "As soon as I am on battery",
+   "fr": "Dès que je suis sur batterie"
+  },
+  {
+   "id": 865,
+   "key": "k.battWhen.below",
+   "en": "Below a battery level",
+   "fr": "Sous un niveau de batterie"
+  },
+  {
+   "id": 866,
+   "key": "k.battPct",
+   "en": "Battery level",
+   "fr": "Niveau de batterie"
+  },
+  {
+   "id": 867,
+   "key": "k.battPct.d",
+   "en": "Used when \"below a battery level\" is chosen.",
+   "fr": "Utilisé quand « Sous un niveau de batterie » est choisi."
+  },
+  {
+   "id": 868,
+   "key": "k.battSleep",
+   "en": "Tabs fall asleep after",
+   "fr": "Les onglets s'endorment après"
+  },
+  {
+   "id": 869,
+   "key": "k.battAnim",
+   "en": "Stop interface animations",
+   "fr": "Couper les animations de l'interface"
+  },
+  {
+   "id": 870,
+   "key": "k.battIcon",
+   "en": "Show a leaf in the toolbar when active",
+   "fr": "Afficher une feuille dans la barre quand c'est actif"
+  },
+  {
+   "id": 871,
+   "key": "k.sleepWl",
+   "en": "Never-sleep list",
+   "fr": "Liste blanche de la veille"
+  },
+  {
+   "id": 872,
+   "key": "k.sleepWl.d",
+   "en": "Sites here are never put to sleep or unloaded by the memory saver.",
+   "fr": "Ces sites ne sont jamais mis en veille ni déchargés par l'économiseur de mémoire."
+  },
+  {
+   "id": 873,
+   "key": "k.sleepList",
+   "en": "Sites",
+   "fr": "Sites"
+  },
+  {
+   "id": 874,
+   "key": "k.sleepList.ph",
+   "en": "example.com",
+   "fr": "exemple.com"
+  },
+  {
+   "id": 875,
+   "key": "k.sleepAudio",
+   "en": "Protect tabs playing sound",
+   "fr": "Protéger les onglets qui jouent du son"
+  },
+  {
+   "id": 876,
+   "key": "k.sleepForms",
+   "en": "Protect tabs with an unsent form",
+   "fr": "Protéger les onglets avec un formulaire non envoyé"
+  },
+  {
+   "id": 877,
+   "key": "k.sleepCalls",
+   "en": "Protect tabs in a call (camera or microphone in use)",
+   "fr": "Protéger les onglets en appel (caméra ou micro actifs)"
+  },
+  {
+   "id": 878,
+   "key": "k.prefetch",
+   "en": "Smart preloading",
+   "fr": "Préchargement intelligent"
+  },
+  {
+   "id": 879,
+   "key": "k.prefetch.d",
+   "en": "When you hover a link for a moment, Plume starts connecting to it so it opens faster.",
+   "fr": "Quand vous survolez un lien un instant, Plume commence à s'y connecter pour qu'il s'ouvre plus vite."
+  },
+  {
+   "id": 880,
+   "key": "k.prefetchMode",
+   "en": "Preload",
+   "fr": "Précharger"
+  },
+  {
+   "id": 881,
+   "key": "k.prefetchMode.connect",
+   "en": "Connection only",
+   "fr": "La connexion seulement"
+  },
+  {
+   "id": 882,
+   "key": "k.prefetchMode.full",
+   "en": "Full page",
+   "fr": "La page complète"
+  },
+  {
+   "id": 883,
+   "key": "k.prefetchDelay",
+   "en": "Hover delay",
+   "fr": "Délai de survol"
+  },
+  {
+   "id": 884,
+   "key": "k.prefetchSave",
+   "en": "Pause on battery or metered connection",
+   "fr": "En pause sur batterie ou connexion limitée"
+  },
+  {
+   "id": 885,
+   "key": "k.lite",
+   "en": "Lite mode per site",
+   "fr": "Mode Lite par site"
+  },
+  {
+   "id": 886,
+   "key": "k.lite.d",
+   "en": "Turn off JavaScript, images, web fonts or video autoplay on the sites you choose, from the page menu.",
+   "fr": "Coupez JavaScript, les images, les polices web ou la lecture auto des vidéos sur les sites de votre choix, depuis le menu de la page."
+  },
+  {
+   "id": 887,
+   "key": "k.liteJs",
+   "en": "JavaScript off by default",
+   "fr": "JavaScript coupé par défaut"
+  },
+  {
+   "id": 888,
+   "key": "k.liteImg",
+   "en": "Images off by default",
+   "fr": "Images coupées par défaut"
+  },
+  {
+   "id": 889,
+   "key": "k.liteFont",
+   "en": "Web fonts off by default",
+   "fr": "Polices web coupées par défaut"
+  },
+  {
+   "id": 890,
+   "key": "k.liteAutoplay",
+   "en": "Video autoplay off by default",
+   "fr": "Lecture auto des vidéos coupée par défaut"
+  },
+  {
+   "id": 891,
+   "key": "k.liteBadge",
+   "en": "Show \"Lite\" in the address bar",
+   "fr": "Afficher « Lite » dans la barre d'adresse"
+  },
+  {
+   "id": 892,
+   "key": "k.liteSites",
+   "en": "Sites with their own rules",
+   "fr": "Sites avec leurs propres règles"
+  },
+  {
+   "id": 893,
+   "key": "k.liteSites.none",
+   "en": "No site yet. Use the page menu › Lite mode.",
+   "fr": "Aucun site pour le moment. Passez par le menu de la page › Mode Lite."
+  },
+  {
+   "id": 894,
+   "key": "k.stats",
+   "en": "Savings statistics",
+   "fr": "Statistiques d'économies"
+  },
+  {
+   "id": 895,
+   "key": "k.stats.d",
+   "en": "Memory freed by sleeping tabs, ads blocked, data and time saved. Everything stays on your PC.",
+   "fr": "Mémoire libérée par la veille, pubs bloquées, données et temps économisés. Tout reste sur votre PC."
+  },
+  {
+   "id": 896,
+   "key": "k.statsHome",
+   "en": "Show on the new tab page",
+   "fr": "Afficher sur la nouvelle page"
+  },
+  {
+   "id": 897,
+   "key": "k.statsPeriod",
+   "en": "Period",
+   "fr": "Période"
+  },
+  {
+   "id": 898,
+   "key": "k.statsPeriod.today",
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 899,
+   "key": "k.statsPeriod.week",
+   "en": "This week",
+   "fr": "Cette semaine"
+  },
+  {
+   "id": 900,
+   "key": "k.statsPeriod.all",
+   "en": "All time",
+   "fr": "Depuis le début"
+  },
+  {
+   "id": 901,
+   "key": "k.statsOpen",
+   "en": "Statistics page",
+   "fr": "Page des statistiques"
+  },
+  {
+   "id": 902,
+   "key": "k.statsOpen.b",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 903,
+   "key": "k.statsReset",
+   "en": "Reset statistics",
+   "fr": "Réinitialiser les statistiques"
+  },
+  {
+   "id": 904,
+   "key": "k.statsReset.b",
+   "en": "Reset",
+   "fr": "Réinitialiser"
+  },
+  {
+   "id": 905,
+   "key": "k.spaces",
+   "en": "Spaces",
+   "fr": "Espaces de travail"
+  },
+  {
+   "id": 906,
+   "key": "k.spaces.d",
+   "en": "Separate sets of tabs (Personal, Studies…), each with a name, a color and an icon. Ctrl+Alt+1…9 to switch.",
+   "fr": "Des ensembles d'onglets séparés (Perso, Études…), chacun avec un nom, une couleur et une icône. Ctrl+Alt+1…9 pour changer."
+  },
+  {
+   "id": 907,
+   "key": "k.spacesBm",
+   "en": "Favorites",
+   "fr": "Favoris"
+  },
+  {
+   "id": 908,
+   "key": "k.spacesBm.shared",
+   "en": "Shared",
+   "fr": "Partagés"
+  },
+  {
+   "id": 909,
+   "key": "k.spacesBm.separate",
+   "en": "One list per space",
+   "fr": "Une liste par espace"
+  },
+  {
+   "id": 910,
+   "key": "k.spacesPos",
+   "en": "Space switcher",
+   "fr": "Sélecteur d'espace"
+  },
+  {
+   "id": 911,
+   "key": "k.spacesPos.top",
+   "en": "In the tab bar",
+   "fr": "Dans la barre d'onglets"
+  },
+  {
+   "id": 912,
+   "key": "k.spacesPos.side",
+   "en": "In the side bar",
+   "fr": "Dans la barre latérale"
+  },
+  {
+   "id": 913,
+   "key": "k.spacesUnload",
+   "en": "Unload tabs when leaving a space",
+   "fr": "Décharger les onglets en quittant un espace"
+  },
+  {
+   "id": 914,
+   "key": "k.pageTabs",
+   "en": "Settings, History and Downloads in tabs",
+   "fr": "Réglages, Historique et Téléchargements en onglets"
+  },
+  {
+   "id": 915,
+   "key": "k.pageTabs.d",
+   "en": "Open them in their own tab (plume://settings, plume://downloads…) instead of a panel over the page.",
+   "fr": "Les ouvrir dans leur propre onglet (plume://settings, plume://downloads…) plutôt qu'en panneau par-dessus la page."
+  },
+  {
+   "id": 916,
+   "key": "k.autoClose",
+   "en": "Close inactive tabs",
+   "fr": "Fermer les onglets inactifs"
+  },
+  {
+   "id": 917,
+   "key": "k.autoClose.d",
+   "en": "Tabs you have not opened for a while are closed and kept in an archive you can search.",
+   "fr": "Les onglets que vous n'avez pas ouverts depuis un moment sont fermés et rangés dans une archive où l'on peut chercher."
+  },
+  {
+   "id": 918,
+   "key": "k.autoCloseAfter",
+   "en": "After",
+   "fr": "Après"
+  },
+  {
+   "id": 919,
+   "key": "k.autoCloseAfter.12h",
+   "en": "12 h",
+   "fr": "12 h"
+  },
+  {
+   "id": 920,
+   "key": "k.autoCloseAfter.1d",
+   "en": "1 day",
+   "fr": "1 jour"
+  },
+  {
+   "id": 921,
+   "key": "k.autoCloseAfter.3d",
+   "en": "3 days",
+   "fr": "3 jours"
+  },
+  {
+   "id": 922,
+   "key": "k.autoCloseAfter.7d",
+   "en": "7 days",
+   "fr": "7 jours"
+  },
+  {
+   "id": 923,
+   "key": "k.autoCloseAfter.30d",
+   "en": "30 days",
+   "fr": "30 jours"
+  },
+  {
+   "id": 924,
+   "key": "k.autoCloseSkip",
+   "en": "Keep pinned, grouped and never-sleep tabs",
+   "fr": "Garder les onglets épinglés, groupés et en liste blanche"
+  },
+  {
+   "id": 925,
+   "key": "k.archiveKeep",
+   "en": "Keep the archive",
+   "fr": "Garder l'archive"
+  },
+  {
+   "id": 926,
+   "key": "k.archiveKeep.0",
+   "en": "Forever",
+   "fr": "Toujours"
+  },
+  {
+   "id": 927,
+   "key": "k.archiveOpen",
+   "en": "Archive",
+   "fr": "Archive"
+  },
+  {
+   "id": 928,
+   "key": "k.archiveOpen.b",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 929,
+   "key": "k.split",
+   "en": "Split screen",
+   "fr": "Écran partagé"
+  },
+  {
+   "id": 930,
+   "key": "k.split.d",
+   "en": "Two tabs side by side. Right-click a tab › Open in split screen, or drag a tab to the edge of the page.",
+   "fr": "Deux onglets côte à côte. Clic droit sur un onglet › Ouvrir en écran partagé, ou glissez un onglet sur le bord de la page."
+  },
+  {
+   "id": 931,
+   "key": "k.splitDir",
+   "en": "Orientation",
+   "fr": "Orientation"
+  },
+  {
+   "id": 932,
+   "key": "k.splitDir.v",
+   "en": "Side by side",
+   "fr": "Côte à côte"
+  },
+  {
+   "id": 933,
+   "key": "k.splitDir.h",
+   "en": "One above the other",
+   "fr": "L'un au-dessus de l'autre"
+  },
+  {
+   "id": 934,
+   "key": "k.splitRatio",
+   "en": "Default size",
+   "fr": "Taille par défaut"
+  },
+  {
+   "id": 935,
+   "key": "k.splitSync",
+   "en": "Scroll both pages together",
+   "fr": "Faire défiler les deux pages ensemble"
+  },
+  {
+   "id": 936,
+   "key": "k.splitKey",
+   "en": "Shortcut",
+   "fr": "Raccourci"
+  },
+  {
+   "id": 937,
+   "key": "k.tabSearch",
+   "en": "Tab search",
+   "fr": "Recherche dans les onglets"
+  },
+  {
+   "id": 938,
+   "key": "k.tabSearch.d",
+   "en": "Find any open tab by its title or address, in every window and space.",
+   "fr": "Retrouvez n'importe quel onglet ouvert par son titre ou son adresse, dans toutes les fenêtres et tous les espaces."
+  },
+  {
+   "id": 939,
+   "key": "k.tsClosed",
+   "en": "Include recently closed tabs",
+   "fr": "Inclure les onglets fermés récemment"
+  },
+  {
+   "id": 940,
+   "key": "k.tsArchive",
+   "en": "Include the archive",
+   "fr": "Inclure l'archive"
+  },
+  {
+   "id": 941,
+   "key": "k.tsWindows",
+   "en": "Include other windows",
+   "fr": "Inclure les autres fenêtres"
+  },
+  {
+   "id": 942,
+   "key": "k.tsKey",
+   "en": "Shortcut",
+   "fr": "Raccourci"
+  },
+  {
+   "id": 943,
+   "key": "k.peek",
+   "en": "Peek",
+   "fr": "Coup d'œil"
+  },
+  {
+   "id": 944,
+   "key": "k.peek.d",
+   "en": "Open a link in a floating preview instead of a new tab. Esc closes it.",
+   "fr": "Ouvre un lien dans un aperçu flottant plutôt que dans un nouvel onglet. Échap le ferme."
+  },
+  {
+   "id": 945,
+   "key": "k.peekTrigger",
+   "en": "Trigger",
+   "fr": "Déclencheur"
+  },
+  {
+   "id": 946,
+   "key": "k.peekTrigger.shift",
+   "en": "Shift+click",
+   "fr": "Maj+clic"
+  },
+  {
+   "id": 947,
+   "key": "k.peekTrigger.alt",
+   "en": "Alt+click",
+   "fr": "Alt+clic"
+  },
+  {
+   "id": 948,
+   "key": "k.peekTrigger.long",
+   "en": "Long press",
+   "fr": "Appui long"
+  },
+  {
+   "id": 949,
+   "key": "k.peekSize",
+   "en": "Preview size",
+   "fr": "Taille de l'aperçu"
+  },
+  {
+   "id": 950,
+   "key": "k.peekSites",
+   "en": "Always peek external links from",
+   "fr": "Toujours en aperçu pour les liens externes de"
+  },
+  {
+   "id": 951,
+   "key": "k.peekSites.ph",
+   "en": "news.ycombinator.com",
+   "fr": "news.ycombinator.com"
+  },
+  {
+   "id": 952,
+   "key": "k.sessions",
+   "en": "Saved sessions",
+   "fr": "Sessions sauvegardées"
+  },
+  {
+   "id": 953,
+   "key": "k.sessions.d",
+   "en": "Save a group or a window under a name and reopen it later. Tabs come back asleep.",
+   "fr": "Enregistrez un groupe ou une fenêtre sous un nom et rouvrez-la plus tard. Les onglets reviennent en veille."
+  },
+  {
+   "id": 954,
+   "key": "k.sessAuto",
+   "en": "Save the last session when Plume closes",
+   "fr": "Sauvegarder la dernière session à la fermeture"
+  },
+  {
+   "id": 955,
+   "key": "k.sessMax",
+   "en": "Sessions kept",
+   "fr": "Sessions conservées"
+  },
+  {
+   "id": 956,
+   "key": "k.sessOpen",
+   "en": "Sessions",
+   "fr": "Sessions"
+  },
+  {
+   "id": 957,
+   "key": "k.sessOpen.b",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 958,
+   "key": "k.notes",
+   "en": "Tab notes",
+   "fr": "Notes d'onglet"
+  },
+  {
+   "id": 959,
+   "key": "k.notes.d",
+   "en": "A quick note attached to a page. Encrypted with your vault when it is set up.",
+   "fr": "Une note rapide attachée à une page. Chiffrée avec votre coffre-fort s'il est configuré."
+  },
+  {
+   "id": 960,
+   "key": "k.notesScope",
+   "en": "A note belongs to",
+   "fr": "Une note appartient à"
+  },
+  {
+   "id": 961,
+   "key": "k.notesScope.tab",
+   "en": "The tab",
+   "fr": "L'onglet"
+  },
+  {
+   "id": 962,
+   "key": "k.notesScope.site",
+   "en": "The site",
+   "fr": "Le site"
+  },
+  {
+   "id": 963,
+   "key": "k.notesIcon",
+   "en": "Show an icon on tabs with a note",
+   "fr": "Afficher une icône sur les onglets qui ont une note"
+  },
+  {
+   "id": 964,
+   "key": "k.notesInSess",
+   "en": "Save notes with sessions",
+   "fr": "Garder les notes dans les sessions"
+  },
+  {
+   "id": 965,
+   "key": "k.palette",
+   "en": "Command palette",
+   "fr": "Palette de commandes"
+  },
+  {
+   "id": 966,
+   "key": "k.palette.d",
+   "en": "One box to run an action, change a setting or find a tab, a favorite or a page you visited.",
+   "fr": "Un seul champ pour lancer une action, changer un réglage ou retrouver un onglet, un favori ou une page visitée."
+  },
+  {
+   "id": 967,
+   "key": "k.palKey",
+   "en": "Shortcut",
+   "fr": "Raccourci"
+  },
+  {
+   "id": 968,
+   "key": "k.palActions",
+   "en": "Actions",
+   "fr": "Actions"
+  },
+  {
+   "id": 969,
+   "key": "k.palTabs",
+   "en": "Open tabs",
+   "fr": "Onglets ouverts"
+  },
+  {
+   "id": 970,
+   "key": "k.palBm",
+   "en": "Favorites",
+   "fr": "Favoris"
+  },
+  {
+   "id": 971,
+   "key": "k.palHist",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 972,
+   "key": "k.palSet",
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 973,
+   "key": "k.palKeys",
+   "en": "Show keyboard shortcuts",
+   "fr": "Afficher les raccourcis clavier"
+  },
+  {
+   "id": 974,
+   "key": "k.calc",
+   "en": "Calculator and conversions",
+   "fr": "Calculs et conversions"
+  },
+  {
+   "id": 975,
+   "key": "k.calc.d",
+   "en": "Type 12*7, 10 km in miles or 50 EUR in USD in the address bar: the result shows in the suggestions, Enter copies it.",
+   "fr": "Tapez 12*7, 10 km en miles ou 50 € en $ dans la barre d'adresse : le résultat s'affiche dans les suggestions, Entrée le copie."
+  },
+  {
+   "id": 976,
+   "key": "k.calcMath",
+   "en": "Calculations",
+   "fr": "Calculs"
+  },
+  {
+   "id": 977,
+   "key": "k.calcUnits",
+   "en": "Units",
+   "fr": "Unités"
+  },
+  {
+   "id": 978,
+   "key": "k.calcFx",
+   "en": "Currencies",
+   "fr": "Devises"
+  },
+  {
+   "id": 979,
+   "key": "k.calcFx.d",
+   "en": "Exchange rates are downloaded at most once a day (European Central Bank, via frankfurter.app).",
+   "fr": "Les taux de change sont téléchargés au plus une fois par jour (Banque centrale européenne, via frankfurter.app)."
+  },
+  {
+   "id": 980,
+   "key": "k.calcFmt",
+   "en": "Number format",
+   "fr": "Format des nombres"
+  },
+  {
+   "id": 981,
+   "key": "k.calcFmt.auto",
+   "en": "Interface language",
+   "fr": "Langue de l'interface"
+  },
+  {
+   "id": 982,
+   "key": "k.calcFmt.fr",
+   "en": "1 234,5",
+   "fr": "1 234,5"
+  },
+  {
+   "id": 983,
+   "key": "k.calcFmt.en",
+   "en": "1,234.5",
+   "fr": "1,234.5"
+  },
+  {
+   "id": 984,
+   "key": "k.gestures",
+   "en": "Mouse gestures",
+   "fr": "Gestes de souris"
+  },
+  {
+   "id": 985,
+   "key": "k.gestures.d",
+   "en": "Hold the right button and draw: ← back, → forward, ↓→ close the tab, ↑ new tab, ↓↑ reload.",
+   "fr": "Maintenez le clic droit et tracez : ← retour, → avancer, ↓→ fermer l'onglet, ↑ nouvel onglet, ↓↑ recharger."
+  },
+  {
+   "id": 986,
+   "key": "k.gestTrail",
+   "en": "Show the trail",
+   "fr": "Afficher la trace"
+  },
+  {
+   "id": 987,
+   "key": "k.gestSens",
+   "en": "Minimum stroke length",
+   "fr": "Longueur minimale du tracé"
+  },
+  {
+   "id": 988,
+   "key": "k.gestMap",
+   "en": "Gestures",
+   "fr": "Gestes"
+  },
+  {
+   "id": 989,
+   "key": "k.navBtns",
+   "en": "Mouse side buttons and touchpad",
+   "fr": "Boutons latéraux et pavé tactile"
+  },
+  {
+   "id": 990,
+   "key": "k.navBtns.d",
+   "en": "Back and forward with the side buttons of the mouse and a two-finger swipe.",
+   "fr": "Précédent et suivant avec les boutons latéraux de la souris et un balayage à deux doigts."
+  },
+  {
+   "id": 991,
+   "key": "k.navSide",
+   "en": "Mouse buttons 4 and 5",
+   "fr": "Boutons 4 et 5 de la souris"
+  },
+  {
+   "id": 992,
+   "key": "k.navSwipe",
+   "en": "Two-finger swipe (new tabs)",
+   "fr": "Balayage à deux doigts (nouveaux onglets)"
+  },
+  {
+   "id": 993,
+   "key": "k.containers",
+   "en": "Containers",
+   "fr": "Conteneurs"
+  },
+  {
+   "id": 994,
+   "key": "k.containers.d",
+   "en": "Tabs with their own cookies and storage, to be signed in to two accounts at once. Extensions are added to each container.",
+   "fr": "Des onglets avec leurs propres cookies et stockage, pour être connecté à deux comptes en même temps. Les extensions sont ajoutées à chaque conteneur."
+  },
+  {
+   "id": 995,
+   "key": "k.contList",
+   "en": "Containers",
+   "fr": "Conteneurs"
+  },
+  {
+   "id": 996,
+   "key": "k.contSites",
+   "en": "Always open in a container",
+   "fr": "Toujours ouvrir dans un conteneur"
+  },
+  {
+   "id": 997,
+   "key": "k.clearExit",
+   "en": "Clear when closing",
+   "fr": "Effacer à la fermeture"
+  },
+  {
+   "id": 998,
+   "key": "k.clearExit.d",
+   "en": "Deletes site data when Plume closes, except for the sites you keep.",
+   "fr": "Supprime les données des sites à la fermeture de Plume, sauf pour les sites conservés."
+  },
+  {
+   "id": 999,
+   "key": "k.clearWhen",
+   "en": "When",
+   "fr": "Quand"
+  },
+  {
+   "id": 1000,
+   "key": "k.clearWhen.exit",
+   "en": "When Plume closes",
+   "fr": "À la fermeture de Plume"
+  },
+  {
+   "id": 1001,
+   "key": "k.clearWhen.lasttab",
+   "en": "When the last tab of a site closes",
+   "fr": "À la fermeture du dernier onglet d'un site"
+  },
+  {
+   "id": 1002,
+   "key": "k.clrCookies",
+   "en": "Cookies",
+   "fr": "Cookies"
+  },
+  {
+   "id": 1003,
+   "key": "k.clrCache",
+   "en": "Cache",
+   "fr": "Cache"
+  },
+  {
+   "id": 1004,
+   "key": "k.clrHist",
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 1005,
+   "key": "k.clrStorage",
+   "en": "Site storage (local storage, databases)",
+   "fr": "Stockage des sites (stockage local, bases de données)"
+  },
+  {
+   "id": 1006,
+   "key": "k.clearKeep",
+   "en": "Sites kept",
+   "fr": "Sites conservés"
+  },
+  {
+   "id": 1007,
+   "key": "k.clearKeep.ph",
+   "en": "example.com",
+   "fr": "exemple.com"
+  },
+  {
+   "id": 1008,
+   "key": "k.privReport",
+   "en": "Privacy report",
+   "fr": "Rapport de confidentialité"
+  },
+  {
+   "id": 1009,
+   "key": "k.privReport.d",
+   "en": "In the shield menu: trackers blocked on this site, third-party cookies, permissions and HTTPS.",
+   "fr": "Dans le menu du bouclier : traqueurs bloqués sur ce site, cookies tiers, permissions et HTTPS."
+  },
+  {
+   "id": 1010,
+   "key": "k.prCount",
+   "en": "Show the count on the shield",
+   "fr": "Afficher le compteur sur le bouclier"
+  },
+  {
+   "id": 1011,
+   "key": "k.prDetail",
+   "en": "Detail",
+   "fr": "Niveau de détail"
+  },
+  {
+   "id": 1012,
+   "key": "k.prDetail.simple",
+   "en": "Simple",
+   "fr": "Simple"
+  },
+  {
+   "id": 1013,
+   "key": "k.prDetail.detailed",
+   "en": "Detailed",
+   "fr": "Détaillé"
+  },
+  {
+   "id": 1014,
+   "key": "k.pwgen",
+   "en": "Password generator and audit",
+   "fr": "Générateur et audit de mots de passe"
+  },
+  {
+   "id": 1015,
+   "key": "k.pwgen.d",
+   "en": "Suggests a strong password on sign-up forms and flags weak or reused passwords.",
+   "fr": "Propose un mot de passe solide sur les formulaires d'inscription et signale les mots de passe faibles ou réutilisés."
+  },
+  {
+   "id": 1016,
+   "key": "k.pwLen",
+   "en": "Length",
+   "fr": "Longueur"
+  },
+  {
+   "id": 1017,
+   "key": "k.pwSym",
+   "en": "Symbols",
+   "fr": "Symboles"
+  },
+  {
+   "id": 1018,
+   "key": "k.pwDigits",
+   "en": "Digits",
+   "fr": "Chiffres"
+  },
+  {
+   "id": 1019,
+   "key": "k.pwPhrase",
+   "en": "Passphrase (words) instead of characters",
+   "fr": "Phrase de passe (des mots) au lieu de caractères"
+  },
+  {
+   "id": 1020,
+   "key": "k.pwOffer",
+   "en": "Suggest on sign-up forms",
+   "fr": "Proposer sur les formulaires d'inscription"
+  },
+  {
+   "id": 1021,
+   "key": "k.pwAudit",
+   "en": "Show the audit in Passwords",
+   "fr": "Afficher l'audit dans Mots de passe"
+  },
+  {
+   "id": 1022,
+   "key": "k.hibp",
+   "en": "Data breach check",
+   "fr": "Vérification des fuites"
+  },
+  {
+   "id": 1023,
+   "key": "k.hibp.d",
+   "en": "Checks your passwords against Have I Been Pwned. Only the first 5 characters of a SHA-1 hash are sent, never the password.",
+   "fr": "Compare vos mots de passe à Have I Been Pwned. Seuls les 5 premiers caractères d'une empreinte SHA-1 sont envoyés, jamais le mot de passe."
+  },
+  {
+   "id": 1024,
+   "key": "k.hibpAuto",
+   "en": "Check automatically when a password is saved",
+   "fr": "Vérifier automatiquement à l'enregistrement d'un mot de passe"
+  },
+  {
+   "id": 1025,
+   "key": "k.hibpAudit",
+   "en": "Show results in the audit",
+   "fr": "Afficher les résultats dans l'audit"
+  },
+  {
+   "id": 1026,
+   "key": "k.hello",
+   "en": "Windows Hello",
+   "fr": "Windows Hello"
+  },
+  {
+   "id": 1027,
+   "key": "k.hello.d",
+   "en": "Unlock your passwords with your PIN, fingerprint or face. The master password always works too.",
+   "fr": "Déverrouillez vos mots de passe avec votre code PIN, votre empreinte ou votre visage. Le mot de passe maître fonctionne toujours."
+  },
+  {
+   "id": 1028,
+   "key": "k.helloEach",
+   "en": "Ask for Windows Hello",
+   "fr": "Demander Windows Hello"
+  },
+  {
+   "id": 1029,
+   "key": "k.helloEach.session",
+   "en": "Once per unlock",
+   "fr": "Une fois par déverrouillage"
+  },
+  {
+   "id": 1030,
+   "key": "k.helloEach.each",
+   "en": "Before each autofill",
+   "fr": "Avant chaque remplissage"
+  },
+  {
+   "id": 1031,
+   "key": "k.doh",
+   "en": "Secure DNS (DNS over HTTPS)",
+   "fr": "DNS sécurisé (DNS over HTTPS)"
+  },
+  {
+   "id": 1032,
+   "key": "k.doh.d",
+   "en": "Encrypts the lookup of site addresses. Takes effect after a restart.",
+   "fr": "Chiffre la recherche de l'adresse des sites. Prend effet après un redémarrage."
+  },
+  {
+   "id": 1033,
+   "key": "k.dohProv",
+   "en": "Provider",
+   "fr": "Fournisseur"
+  },
+  {
+   "id": 1034,
+   "key": "k.dohProv.cloudflare",
+   "en": "Cloudflare (1.1.1.1)",
+   "fr": "Cloudflare (1.1.1.1)"
+  },
+  {
+   "id": 1035,
+   "key": "k.dohProv.quad9",
+   "en": "Quad9",
+   "fr": "Quad9"
+  },
+  {
+   "id": 1036,
+   "key": "k.dohProv.nextdns",
+   "en": "NextDNS",
+   "fr": "NextDNS"
+  },
+  {
+   "id": 1037,
+   "key": "k.dohProv.google",
+   "en": "Google",
+   "fr": "Google"
+  },
+  {
+   "id": 1038,
+   "key": "k.dohProv.custom",
+   "en": "Custom",
+   "fr": "Personnalisé"
+  },
+  {
+   "id": 1039,
+   "key": "k.dohUrl",
+   "en": "Custom address",
+   "fr": "Adresse personnalisée"
+  },
+  {
+   "id": 1040,
+   "key": "k.dohUrl.ph",
+   "en": "https://dns.example/dns-query",
+   "fr": "https://dns.exemple/dns-query"
+  },
+  {
+   "id": 1041,
+   "key": "k.dohMode",
+   "en": "Mode",
+   "fr": "Mode"
+  },
+  {
+   "id": 1042,
+   "key": "k.dohMode.d",
+   "en": "Your network’s DNS is only encrypted if its provider supports it; the provider above is not used in that mode.",
+   "fr": "Le DNS de votre réseau n’est chiffré que si son fournisseur le permet ; le fournisseur ci-dessus ne sert pas dans ce mode."
+  },
+  {
+   "id": 1043,
+   "key": "k.dohMode.strict",
+   "en": "Always this provider",
+   "fr": "Toujours ce fournisseur"
+  },
+  {
+   "id": 1044,
+   "key": "k.dohMode.auto",
+   "en": "Network DNS, encrypted when possible",
+   "fr": "DNS du réseau, chiffré si possible"
+  },
+  {
+   "id": 1045,
+   "key": "k.adaptive",
+   "en": "Adaptive tint",
+   "fr": "Teinte adaptative"
+  },
+  {
+   "id": 1046,
+   "key": "k.adaptive.d",
+   "en": "The toolbar takes the color of the site you are on.",
+   "fr": "La barre d'outils prend la couleur du site où vous êtes."
+  },
+  {
+   "id": 1047,
+   "key": "k.glass",
+   "en": "Glass effect",
+   "fr": "Effet verre"
+  },
+  {
+   "id": 1048,
+   "key": "k.glass.d",
+   "en": "Opacity of the translucent surfaces.",
+   "fr": "Opacité des surfaces translucides."
+  },
+  {
+   "id": 1049,
+   "key": "k.ntpBg",
+   "en": "New tab background",
+   "fr": "Fond de la nouvelle page"
+  },
+  {
+   "id": 1050,
+   "key": "k.ntpBg.gradient",
+   "en": "Gradient",
+   "fr": "Dégradé"
+  },
+  {
+   "id": 1051,
+   "key": "k.ntpBg.animated",
+   "en": "Animated gradient (stops on battery)",
+   "fr": "Dégradé animé (s'arrête sur batterie)"
+  },
+  {
+   "id": 1052,
+   "key": "k.ntpBg.color",
+   "en": "Solid color",
+   "fr": "Couleur unie"
+  },
+  {
+   "id": 1053,
+   "key": "k.ntpBg.image",
+   "en": "My picture",
+   "fr": "Mon image"
+  },
+  {
+   "id": 1054,
+   "key": "k.ntpBg.daily",
+   "en": "Picture of the day (Bing, network)",
+   "fr": "Image du jour (Bing, réseau)"
+  },
+  {
+   "id": 1055,
+   "key": "k.ntpColor",
+   "en": "Background color",
+   "fr": "Couleur du fond"
+  },
+  {
+   "id": 1056,
+   "key": "k.ntpImage",
+   "en": "Picture",
+   "fr": "Image"
+  },
+  {
+   "id": 1057,
+   "key": "k.ntpImage.b",
+   "en": "Choose…",
+   "fr": "Choisir…"
+  },
+  {
+   "id": 1058,
+   "key": "k.ntpBlur",
+   "en": "Picture blur",
+   "fr": "Flou de l'image"
+  },
+  {
+   "id": 1059,
+   "key": "k.ntpDim",
+   "en": "Picture darkening",
+   "fr": "Assombrir l'image"
+  },
+  {
+   "id": 1060,
+   "key": "k.widgets",
+   "en": "New tab widgets",
+   "fr": "Widgets de la nouvelle page"
+  },
+  {
+   "id": 1061,
+   "key": "k.widgets.d",
+   "en": "Add, remove and reorder: clock, weather, to-do list, most visited sites.",
+   "fr": "Ajoutez, retirez et réordonnez : horloge, météo, tâches, sites les plus visités."
+  },
+  {
+   "id": 1062,
+   "key": "k.wCity",
+   "en": "City for the weather",
+   "fr": "Ville pour la météo"
+  },
+  {
+   "id": 1063,
+   "key": "k.wCity.d",
+   "en": "The weather comes from Open-Meteo, only if the weather widget is added.",
+   "fr": "La météo vient de Open-Meteo, seulement si le widget météo est ajouté."
+  },
+  {
+   "id": 1064,
+   "key": "k.wCity.ph",
+   "en": "Montréal",
+   "fr": "Montréal"
+  },
+  {
+   "id": 1065,
+   "key": "k.wClock24",
+   "en": "Clock format",
+   "fr": "Format de l'heure"
+  },
+  {
+   "id": 1066,
+   "key": "k.wClock24.auto",
+   "en": "Automatic",
+   "fr": "Automatique"
+  },
+  {
+   "id": 1067,
+   "key": "k.wClock24.12",
+   "en": "12 h",
+   "fr": "12 h"
+  },
+  {
+   "id": 1068,
+   "key": "k.wClock24.24",
+   "en": "24 h",
+   "fr": "24 h"
+  },
+  {
+   "id": 1069,
+   "key": "k.customCss",
+   "en": "Custom CSS and JS per site",
+   "fr": "CSS et JS personnalisés par site"
+  },
+  {
+   "id": 1070,
+   "key": "k.customCss.d",
+   "en": "Change how a site looks from the page menu › Customize this site.",
+   "fr": "Changez l'apparence d'un site depuis le menu de la page › Personnaliser ce site."
+  },
+  {
+   "id": 1071,
+   "key": "k.ccMode",
+   "en": "Allow",
+   "fr": "Autoriser"
+  },
+  {
+   "id": 1072,
+   "key": "k.ccMode.css",
+   "en": "CSS only",
+   "fr": "CSS seulement"
+  },
+  {
+   "id": 1073,
+   "key": "k.ccMode.cssjs",
+   "en": "CSS and JavaScript",
+   "fr": "CSS et JavaScript"
+  },
+  {
+   "id": 1074,
+   "key": "k.ccSites",
+   "en": "Customized sites",
+   "fr": "Sites personnalisés"
+  },
+  {
+   "id": 1075,
+   "key": "k.density",
+   "en": "Density",
+   "fr": "Densité"
+  },
+  {
+   "id": 1076,
+   "key": "k.density.normal",
+   "en": "Normal",
+   "fr": "Normale"
+  },
+  {
+   "id": 1077,
+   "key": "k.density.compact",
+   "en": "Compact",
+   "fr": "Compacte"
+  },
+  {
+   "id": 1078,
+   "key": "k.zen",
+   "en": "Zen mode",
+   "fr": "Mode zen"
+  },
+  {
+   "id": 1079,
+   "key": "k.zen.d",
+   "en": "Hides the tabs and address bar. They come back when the mouse touches the top of the window.",
+   "fr": "Cache les onglets et la barre d'adresse. Ils reviennent quand la souris touche le haut de la fenêtre."
+  },
+  {
+   "id": 1080,
+   "key": "k.zen.off",
+   "en": "Off",
+   "fr": "Désactivé"
+  },
+  {
+   "id": 1081,
+   "key": "k.zen.manual",
+   "en": "With the shortcut",
+   "fr": "Avec le raccourci"
+  },
+  {
+   "id": 1082,
+   "key": "k.zen.fullscreen",
+   "en": "In full screen (F11)",
+   "fr": "En plein écran (F11)"
+  },
+  {
+   "id": 1083,
+   "key": "k.zenDelay",
+   "en": "Reveal delay",
+   "fr": "Délai d'apparition"
+  },
+  {
+   "id": 1084,
+   "key": "k.zenKey",
+   "en": "Shortcut",
+   "fr": "Raccourci"
+  },
+  {
+   "id": 1085,
+   "key": "k.autoPip",
+   "en": "Automatic picture-in-picture",
+   "fr": "Image dans l'image automatique"
+  },
+  {
+   "id": 1086,
+   "key": "k.autoPip.d",
+   "en": "When you leave a tab that plays a video, it keeps playing in a small floating window.",
+   "fr": "Quand vous quittez un onglet qui lit une vidéo, elle continue dans une petite fenêtre flottante."
+  },
+  {
+   "id": 1087,
+   "key": "k.pipSound",
+   "en": "Only for videos playing with sound",
+   "fr": "Seulement pour les vidéos qui jouent avec le son"
+  },
+  {
+   "id": 1088,
+   "key": "k.pipExclude",
+   "en": "Never on",
+   "fr": "Jamais sur"
+  },
+  {
+   "id": 1089,
+   "key": "k.pipExclude.ph",
+   "en": "example.com",
+   "fr": "exemple.com"
+  },
+  {
+   "id": 1090,
+   "key": "k.mediaCtl",
+   "en": "Media control",
+   "fr": "Contrôle média"
+  },
+  {
+   "id": 1091,
+   "key": "k.mediaCtl.d",
+   "en": "A button appears when a tab plays sound: play / pause, next, go to the tab.",
+   "fr": "Un bouton apparaît quand un onglet joue du son : lecture / pause, suivant, aller à l'onglet."
+  },
+  {
+   "id": 1092,
+   "key": "k.mediaBtn",
+   "en": "Show the toolbar button",
+   "fr": "Afficher le bouton dans la barre"
+  },
+  {
+   "id": 1093,
+   "key": "k.muteIcon",
+   "en": "Speaker icon on tabs (click to mute)",
+   "fr": "Icône haut-parleur sur les onglets (clic pour couper)"
+  },
+  {
+   "id": 1094,
+   "key": "k.autoMuteBg",
+   "en": "Mute tabs opened in the background",
+   "fr": "Couper le son des onglets ouverts en arrière-plan"
+  },
+  {
+   "id": 1095,
+   "key": "k.focus",
+   "en": "Focus mode",
+   "fr": "Mode focus"
+  },
+  {
+   "id": 1096,
+   "key": "k.focus.d",
+   "en": "Blocks distracting sites for a set time, with a timer in the toolbar.",
+   "fr": "Bloque les sites qui distraient pendant un temps donné, avec un minuteur dans la barre."
+  },
+  {
+   "id": 1097,
+   "key": "k.focusMin",
+   "en": "Focus time",
+   "fr": "Durée de concentration"
+  },
+  {
+   "id": 1098,
+   "key": "k.breakMin",
+   "en": "Break",
+   "fr": "Pause"
+  },
+  {
+   "id": 1099,
+   "key": "k.focusSites",
+   "en": "Blocked sites",
+   "fr": "Sites bloqués"
+  },
+  {
+   "id": 1100,
+   "key": "k.focusSites.ph",
+   "en": "example.com",
+   "fr": "exemple.com"
+  },
+  {
+   "id": 1101,
+   "key": "k.focusSnooze",
+   "en": "Allow \"5 more minutes\"",
+   "fr": "Autoriser « 5 minutes de plus »"
+  },
+  {
+   "id": 1102,
+   "key": "k.focusSound",
+   "en": "Sound at the end of a session",
+   "fr": "Son en fin de session"
+  },
+  {
+   "id": 1103,
+   "key": "k.focusStart",
+   "en": "Start a session",
+   "fr": "Lancer une session"
+  },
+  {
+   "id": 1104,
+   "key": "k.focusStart.b",
+   "en": "Start",
+   "fr": "Lancer"
+  },
+  {
+   "id": 1105,
+   "key": "k.devQuick",
+   "en": "Quick developer tools",
+   "fr": "Outils développeur rapides"
+  },
+  {
+   "id": 1106,
+   "key": "k.devQuick.d",
+   "en": "Color picker and ruler, from the DevTools, the page menu and the command palette.",
+   "fr": "Pipette de couleur et règle, depuis les DevTools, le menu de la page et la palette de commandes."
+  },
+  {
+   "id": 1107,
+   "key": "k.dqFmt",
+   "en": "Color format",
+   "fr": "Format de couleur"
+  },
+  {
+   "id": 1108,
+   "key": "k.dqFmt.hex",
+   "en": "HEX",
+   "fr": "HEX"
+  },
+  {
+   "id": 1109,
+   "key": "k.dqFmt.rgb",
+   "en": "RGB",
+   "fr": "RGB"
+  },
+  {
+   "id": 1110,
+   "key": "k.dqFmt.hsl",
+   "en": "HSL",
+   "fr": "HSL"
+  },
+  {
+   "id": 1111,
+   "key": "k.dqButtons",
+   "en": "Buttons in the toolbar",
+   "fr": "Boutons dans la barre"
+  },
+  {
+   "id": 1112,
+   "key": "k.qr",
+   "en": "QR code of the page",
+   "fr": "QR code de la page"
+  },
+  {
+   "id": 1113,
+   "key": "k.qr.d",
+   "en": "Generated on your PC, no online service.",
+   "fr": "Généré sur votre PC, sans service en ligne."
+  },
+  {
+   "id": 1114,
+   "key": "k.qrShow",
+   "en": "Show the icon",
+   "fr": "Afficher l'icône"
+  },
+  {
+   "id": 1115,
+   "key": "k.qrShow.hover",
+   "en": "On hover of the address bar",
+   "fr": "Au survol de la barre d'adresse"
+  },
+  {
+   "id": 1116,
+   "key": "k.qrShow.always",
+   "en": "Always",
+   "fr": "Toujours"
+  },
+  {
+   "id": 1117,
+   "key": "k.qrSize",
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 1118,
+   "key": "k.export",
+   "en": "Export as PDF or Markdown",
+   "fr": "Export PDF et Markdown"
+  },
+  {
+   "id": 1119,
+   "key": "k.export.d",
+   "en": "Save the page as a PDF, or its article as Markdown.",
+   "fr": "Enregistrez la page en PDF, ou son article en Markdown."
+  },
+  {
+   "id": 1120,
+   "key": "k.expFmt",
+   "en": "Default format",
+   "fr": "Format par défaut"
+  },
+  {
+   "id": 1121,
+   "key": "k.expFmt.pdf",
+   "en": "PDF",
+   "fr": "PDF"
+  },
+  {
+   "id": 1122,
+   "key": "k.expFmt.md",
+   "en": "Markdown",
+   "fr": "Markdown"
+  },
+  {
+   "id": 1123,
+   "key": "k.expImg",
+   "en": "Include images (Markdown)",
+   "fr": "Inclure les images (Markdown)"
+  },
+  {
+   "id": 1124,
+   "key": "k.expAsk",
+   "en": "Ask where to save each time",
+   "fr": "Demander où enregistrer à chaque fois"
+  },
+  {
+   "id": 1125,
+   "key": "k.expDir",
+   "en": "Folder",
+   "fr": "Dossier"
+  },
+  {
+   "id": 1126,
+   "key": "k.expDir.d",
+   "en": "Empty = your Downloads folder.",
+   "fr": "Vide = votre dossier Téléchargements."
+  },
+  {
+   "id": 1127,
+   "key": "k.expDir.ph",
+   "en": "C:\\Users\\…\\Documents",
+   "fr": "C:\\Users\\…\\Documents"
+  },
+  {
+   "id": 1128,
+   "key": "k.readLater",
+   "en": "Read later",
+   "fr": "Lire plus tard"
+  },
+  {
+   "id": 1129,
+   "key": "k.readLater.d",
+   "en": "Saves the article (text and pictures) to read offline.",
+   "fr": "Enregistre l'article (texte et images) pour le lire hors ligne."
+  },
+  {
+   "id": 1130,
+   "key": "k.rlImages",
+   "en": "Download pictures",
+   "fr": "Télécharger les images"
+  },
+  {
+   "id": 1131,
+   "key": "k.rlPurge",
+   "en": "Delete read articles after",
+   "fr": "Supprimer les articles lus après"
+  },
+  {
+   "id": 1132,
+   "key": "k.rlPurge.0",
+   "en": "Never",
+   "fr": "Jamais"
+  },
+  {
+   "id": 1133,
+   "key": "k.rlReader",
+   "en": "Open in reader mode",
+   "fr": "Ouvrir en mode lecture"
+  },
+  {
+   "id": 1134,
+   "key": "k.rlOpen",
+   "en": "Reading list",
+   "fr": "Liste de lecture"
+  },
+  {
+   "id": 1135,
+   "key": "k.rlOpen.b",
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 1136,
+   "key": "dl.all",
+   "en": "All downloads",
+   "fr": "Tous les téléchargements"
+  },
+  {
+   "id": 1137,
+   "key": "k.dlAsk",
+   "en": "Ask where to save each file",
+   "fr": "Demander où enregistrer chaque fichier"
+  },
+  {
+   "id": 1138,
+   "key": "k.dlAsk.d",
+   "en": "Choose the folder and the name before each download. Off: files go straight to your Downloads folder.",
+   "fr": "Avant chaque téléchargement, choisissez le dossier et le nom. Désactivé : les fichiers vont directement dans Téléchargements."
+  },
+  {
+   "id": 1139,
+   "key": "def.title",
+   "en": "Default browser",
+   "fr": "Navigateur par défaut"
+  },
+  {
+   "id": 1140,
+   "key": "def.yes",
+   "en": "Plume is your default browser",
+   "fr": "Plume est votre navigateur par défaut"
+  },
+  {
+   "id": 1141,
+   "key": "def.yesSub",
+   "en": "Links you open from other apps open in Plume.",
+   "fr": "Les liens ouverts depuis vos autres applications s’ouvrent dans Plume."
+  },
+  {
+   "id": 1142,
+   "key": "def.no",
+   "en": "Plume isn’t your default browser",
+   "fr": "Plume n’est pas votre navigateur par défaut"
+  },
+  {
+   "id": 1143,
+   "key": "def.noSub",
+   "en": "Links from your email, chats and documents open in another browser.",
+   "fr": "Les liens de vos e-mails, messageries et documents s’ouvrent dans un autre navigateur."
+  },
+  {
+   "id": 1144,
+   "key": "def.inst",
+   "en": "Available in the installed version of Plume (PlumeSetup.exe).",
+   "fr": "Disponible dans la version installée de Plume (PlumeSetup.exe)."
+  },
+  {
+   "id": 1145,
+   "key": "def.btn",
+   "en": "Make default",
+   "fr": "Définir par défaut"
+  },
+  {
+   "id": 1146,
+   "key": "k.defAsk",
+   "en": "Suggest making Plume the default browser",
+   "fr": "Proposer de faire de Plume le navigateur par défaut"
+  },
+  {
+   "id": 1147,
+   "key": "k.defAsk.d",
+   "en": "A small bar asks about once a week, until Plume is your default browser.",
+   "fr": "Une petite barre le propose environ une fois par semaine, tant que Plume n’est pas votre navigateur par défaut."
+  },
+  {
+   "id": 1148,
+   "key": "def.bar",
+   "en": "Make Plume your default browser? Links from your other apps will open here.",
+   "fr": "Faire de Plume votre navigateur par défaut ? Les liens de vos autres applications s’ouvriront ici."
+  },
+  {
+   "id": 1149,
+   "key": "def.later",
+   "en": "Not now",
+   "fr": "Plus tard"
+  },
+  {
+   "id": 1150,
+   "key": "def.never",
+   "en": "Don’t ask again",
+   "fr": "Ne plus demander"
+  },
+  {
+   "id": 1151,
+   "key": "toast.def.done",
+   "en": "Plume is now your default browser",
+   "fr": "Plume est maintenant votre navigateur par défaut"
+  },
+  {
+   "id": 1152,
+   "key": "onb.defT",
+   "en": "Make Plume your default browser?",
+   "fr": "Faire de Plume votre navigateur par défaut ?"
+  },
+  {
+   "id": 1153,
+   "key": "onb.defSub",
+   "en": "Links from your email, chats and documents will open in Plume. Windows opens its settings: click “Set default”, then come back here.",
+   "fr": "Les liens de vos e-mails, messageries et documents s’ouvriront dans Plume. Windows ouvre ses paramètres : cliquez sur « Définir par défaut », puis revenez ici."
+  },
+  {
+   "id": 1154,
+   "key": "onb.defBtn",
+   "en": "Open Windows settings",
+   "fr": "Ouvrir les paramètres Windows"
+  }
+ ]
+}

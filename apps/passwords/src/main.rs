@@ -12,6 +12,8 @@ mod csv;
 mod generator;
 mod hello;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod qr;
 mod settings;
 mod sys;
@@ -24,57 +26,24 @@ mod vault;
 use plume_ui::{Color, Gfx, Theme, window};
 use settings::Settings;
 use std::{cell::Cell, rc::Rc};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        System::{
-            Ole::OleInitialize,
-            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        },
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    System::Ole::OleInitialize,
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
     },
-    core::w,
 };
 
 /// Marks the window: a second launch finds it and brings it forward.
 const MARK: &str = "PlumePasswordsWindow";
 
-fn system_dark() -> bool {
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
-}
-
-/// The theme: this app's setting, else the suite's (PLUME_SUITE_THEME, Plume Web's), else Windows'. The accent is
-/// Plume Passwords' slate, the colour of its icon (a deeper slate on light backgrounds, to stay readable).
+/// The theme: this app's setting, else Plume Suite's (Appearance), Plume Web's or Windows' (`plume_ui::look`). The
+/// accent is the one chosen in Plume Suite, else Plume Passwords' slate, the colour of its icon (a deeper slate on
+/// light backgrounds, to stay readable).
 pub fn theme(set: &Settings) -> Theme {
-    let suite = std::env::var("PLUME_SUITE_THEME").ok().or_else(|| {
-        std::env::var_os("LOCALAPPDATA")
-            .and_then(|b| std::fs::read_to_string(std::path::Path::new(&b).join("Plume").join("plume.json")).ok())
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
-            .and_then(|v| v["cfg"]["theme"].as_str().map(String::from))
-    });
-    let dark = match (set.theme.as_str(), suite.as_deref()) {
-        ("dark", _) => true,
-        ("light", _) => false,
-        (_, Some("dark")) => true,
-        (_, Some("light")) => false,
-        _ => system_dark(),
-    };
-    Theme::new(dark, Some(if dark { Color::hex(0x94a3b8) } else { Color::hex(0x64748b) }))
+    let dark = plume_ui::look::dark(&set.theme);
+    Theme::new(dark, plume_ui::look::accent(Some(if dark { Color::hex(0x94a3b8) } else { Color::hex(0x64748b) })))
 }
 
 fn main() {

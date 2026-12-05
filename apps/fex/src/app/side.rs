@@ -60,7 +60,20 @@ pub struct NavDrop {
 
 /// Le nom des couleurs des pastilles, dans l'ordre de `CAT_COLORS`.
 pub fn color_names(fr: bool) -> [&'static str; 7] {
-    if fr { ["Orange", "Rouge", "Vert", "Bleu", "Violet", "Rose", "Gris"] } else { ["Orange", "Red", "Green", "Blue", "Purple", "Pink", "Grey"] }
+    use plume_ui::lang::Lang;
+    match plume_ui::lang::more() {
+        Some(Lang::Es) => ["Naranja", "Rojo", "Verde", "Azul", "Morado", "Rosa", "Gris"],
+        Some(Lang::De) => ["Orange", "Rot", "Grün", "Blau", "Violett", "Rosa", "Grau"],
+        Some(Lang::It) => ["Arancione", "Rosso", "Verde", "Blu", "Viola", "Rosa", "Grigio"],
+        Some(Lang::Pt) => ["Laranja", "Vermelho", "Verde", "Azul", "Roxo", "Rosa", "Cinza"],
+        Some(Lang::Nl) => ["Oranje", "Rood", "Groen", "Blauw", "Paars", "Roze", "Grijs"],
+        Some(Lang::Pl) => ["Pomarańczowy", "Czerwony", "Zielony", "Niebieski", "Fioletowy", "Różowy", "Szary"],
+        Some(Lang::Tr) => ["Turuncu", "Kırmızı", "Yeşil", "Mavi", "Mor", "Pembe", "Gri"],
+        Some(Lang::Ja) => ["オレンジ", "赤", "緑", "青", "紫", "ピンク", "グレー"],
+        Some(Lang::Zh) => ["橙色", "红色", "绿色", "蓝色", "紫色", "粉色", "灰色"],
+        _ if fr => ["Orange", "Rouge", "Vert", "Bleu", "Violet", "Rose", "Gris"],
+        _ => ["Orange", "Red", "Green", "Blue", "Purple", "Pink", "Grey"],
+    }
 }
 
 pub fn cat_color(k: u8) -> Option<Color> {

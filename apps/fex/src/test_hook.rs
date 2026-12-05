@@ -205,6 +205,8 @@ fn state(app: &App) -> Value {
         "drag": format!("{:?}", app.drag).split([' ', '{', '(']).next().unwrap_or("").to_string(),
         "dark": app.theme.dark,
         "lang": app.s.lang.code(),
+        // the language of the interface, among all of Plume's (`lang` above: its English or French base)
+        "ui_lang": plume_ui::lang::current().code(),
         "show_hidden": app.set.show_hidden,
         "lay": { "w": app.lay.w, "nav": r4(app.lay.nav), "list": r4(app.lay.list), "addr": r4(app.lay.addr), "search": r4(app.lay.search) },
     })

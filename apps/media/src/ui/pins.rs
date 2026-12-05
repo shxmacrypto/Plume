@@ -77,7 +77,7 @@ pub fn accept_drops(win: Window) {
             let _ = DragQueryPoint(drop, &mut pt);
             DragFinish(drop);
         }
-        let k = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+        let k = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0 * plume_ui::window::zoom();
         let at = Pt { x: pt.x as f32 / k, y: pt.y as f32 / k };
         post(&s, move |app, cx| app.dropped(paths, at, cx));
         Some(LRESULT(0))

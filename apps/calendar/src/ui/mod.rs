@@ -132,6 +132,8 @@ pub enum Id {
     ConfirmCancel,
     MenuItem(usize),
     MenuColor(usize),
+    /// The Language setting: opens the menu of languages.
+    LangMenu,
     Undo,
     AlertSnooze(usize),
     AlertDismiss(usize),
@@ -241,6 +243,8 @@ pub enum MenuAct {
     Export(usize),
     Refresh(usize),
     Remove(usize),
+    /// A language of the Language setting ("system" or a code of `plume_ui::lang::ALL`).
+    Lang(&'static str),
 }
 
 pub struct Menu {
@@ -248,7 +252,25 @@ pub struct Menu {
     pub at: Pt,
     /// The calendar whose colors are offered.
     pub colors_for: Option<usize>,
+    /// The item ticked (the current choice of a setting).
+    pub checked: Option<usize>,
+    /// The item under the mouse or the arrow keys.
+    pub hi: Option<usize>,
 }
+
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
+}
+
+/// The width of a menu.
+pub const MENU_W: f32 = 236.0;
 
 /// What waits for "this event / all events".
 pub enum ScopeAct {
@@ -348,7 +370,7 @@ pub fn theme_for(set: &Settings) -> Theme {
         _ => crate::system_dark(),
     };
     // the icon's sky; a deeper sky on white so accent text stays readable
-    Theme::new(dark, Color::parse(if dark { "#0ea5e9" } else { "#0284c7" }))
+    Theme::new(dark, plume_ui::look::accent(Color::parse(if dark { "#0ea5e9" } else { "#0284c7" })))
 }
 
 /// A color written "#rrggbb".
@@ -1056,6 +1078,7 @@ impl App {
             }
             MenuAct::Export(i) => self.export_cal(i, cx),
             MenuAct::Refresh(i) => self.refresh_cal(i, false, cx),
+            MenuAct::Lang(code) => self.change_setting("lang", code, cx),
             MenuAct::Remove(i) => {
                 let text = if self.store.cals[i].read_only() { tr("Unsubscribe from this calendar?") } else { tr("Delete this calendar and its events?") };
                 self.confirm = Some(Confirm { text: format!("{}\n{}", self.store.cals[i].name, text), act: ConfirmAct::RemoveCalendar(i) });
@@ -1093,6 +1116,7 @@ impl App {
 
     pub fn check_reminders(&mut self, cx: &mut Cx) {
         let now = self.now();
+        crate::today::publish(&self.store, now);
         if now <= self.last_check {
             return;
         }
@@ -1227,7 +1251,7 @@ impl App {
                     items.push((tr("Refresh").to_string(), MenuAct::Refresh(i)));
                 }
                 items.push((tr("Remove").to_string(), MenuAct::Remove(i)));
-                self.menu = Some(Menu { items, at: self.pointer, colors_for: Some(i) });
+                self.menu = Some(Menu { items, at: self.pointer, colors_for: Some(i), checked: None, hi: None });
             }
             Id::CalAdd => {
                 self.menu = Some(Menu {
@@ -1238,7 +1262,16 @@ impl App {
                     ],
                     at: self.pointer,
                     colors_for: None,
+                    checked: None,
+                    hi: None,
                 })
+            }
+            Id::LangMenu => {
+                // under the row's button, right-aligned with it (the menu is MENU_W wide)
+                let b = self.hits.rect_of(|h| *h == Id::LangMenu).unwrap_or_default();
+                let cur = lang_index(&self.set.lang);
+                let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), MenuAct::Lang(code))).collect();
+                self.menu = Some(Menu { items, at: Pt { x: b.right() - MENU_W, y: b.bottom() + 6.0 }, colors_for: None, checked: Some(cur), hi: Some(cur) });
             }
             Id::MenuItem(k) => {
                 if let Some(m) = self.menu.take()
@@ -1521,6 +1554,9 @@ impl App {
         match self.drag.clone() {
             Drag::None => {
                 let h = self.hits.at(p).cloned();
+                if let (Some(Id::MenuItem(k)), Some(m)) = (&h, self.menu.as_mut()) {
+                    m.hi = Some(*k);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -1635,6 +1671,8 @@ impl App {
 
     fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx) {
         if self.settings_open {
+            // the menu of languages would stay behind while its row scrolls away
+            self.menu = None;
             self.settings_scroll = (self.settings_scroll - dy * 60.0).max(0.0);
         } else {
             match self.view {
@@ -1656,6 +1694,27 @@ impl App {
 
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
         let modal = self.editor.is_some() || self.dialog.is_some() || self.scope.is_some() || self.confirm.is_some();
+        // an open menu: the arrows move in it, Enter chooses (Esc closes it, below)
+        if !modal
+            && let Some(m) = self.menu.as_mut()
+            && matches!(vk, 0x26 | 0x28 | 0x24 | 0x23 | 0x0D)
+        {
+            let last = m.items.len().saturating_sub(1);
+            let hi = m.hi.unwrap_or(if vk == 0x26 { last } else { 0 });
+            match vk {
+                0x26 => m.hi = Some(if m.hi.is_none() { hi } else { hi.saturating_sub(1) }),
+                0x28 => m.hi = Some(if m.hi.is_none() { hi } else { (hi + 1).min(last) }),
+                0x24 => m.hi = Some(0),
+                0x23 => m.hi = Some(last),
+                _ => {
+                    if m.hi.is_some() {
+                        self.act(Id::MenuItem(hi), 1, cx);
+                    }
+                }
+            }
+            cx.repaint();
+            return;
+        }
         match vk {
             0x1B => {
                 if self.scope.is_some() {
@@ -1919,5 +1978,28 @@ impl Handler for App {
 
     fn as_any(&mut self) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod lang_tests {
+    use super::*;
+
+    #[test]
+    fn every_language_is_offered() {
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: crate::settings::Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
+        }
     }
 }

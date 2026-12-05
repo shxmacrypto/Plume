@@ -44,6 +44,8 @@ fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSourc
 enum Control {
     Toggle(&'static str, bool),
     Choice(&'static str, Vec<String>, usize),
+    /// A drop-down: the current choice, a click opens the list (the language).
+    Drop(String),
     /// A button: label, what it does, and whether it has the focus (the shortcut being recorded).
     Pill(String, Hit, bool),
 }
@@ -67,6 +69,10 @@ pub enum Hit {
     Hotkey,
     Toggle(&'static str),
     Choice(&'static str, usize),
+    /// The language drop-down, a language of its list (an index of `lang_choices`), a click beside the list.
+    LangOpen,
+    Lang(usize),
+    LangClose,
     Rebuild,
     ClearHistory,
 }
@@ -84,6 +90,19 @@ pub struct SettingsApp {
     pub note: Option<String>,
     scroll: f32,
     content_h: f32,
+    /// The list of languages is open.
+    pub lang_open: bool,
+}
+
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
+/// own name.
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|l| (l.1, l.2))).collect()
+}
+
+/// Where the setting is in `lang_choices`: a code of Plume's languages, anything else is "system" (0).
+pub fn lang_index(setting: &str) -> usize {
+    plume_ui::lang::ALL.iter().position(|l| l.1 == setting).map_or(0, |i| i + 1)
 }
 
 /// Opens the settings window (or brings it forward).
@@ -116,6 +135,7 @@ pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
             note: None,
             scroll: 0.0,
             content_h: 0.0,
+            lang_open: false,
         })
     }) {
         sh.settings_win.set(Some(w));
@@ -159,6 +179,50 @@ impl SettingsApp {
             c.text(l, b, font, ink, Align::Center);
             self.hits.add(b, hit);
             x += w;
+        }
+    }
+
+    /// The drop-down on the right of `r`: the current choice and a chevron.
+    fn drop(&mut self, c: &mut Canvas, r: Rect, label: &str) {
+        let t = self.theme.clone();
+        let w = c.text_width(label, Font::SmallBold) + 52.0;
+        let b = rect(r.right() - w, r.y + (r.h - 32.0) / 2.0, w, 32.0);
+        let bg = if self.lang_open || self.hover == Some(Hit::LangOpen) { t.fill2 } else { t.fill };
+        c.fill_round(b, 16.0, bg);
+        c.text(label, rect(b.x + 16.0, b.y, w - 40.0, 32.0), Font::SmallBold, t.t1, Align::Left);
+        c.icon(&plume_ui::icons::CHEVRON_DOWN, rect(b.right() - 28.0, b.y + 9.0, 14.0, 14.0), t.t2);
+        self.hits.add(b, Hit::LangOpen);
+    }
+
+    /// The open list of languages, under its drop-down (above it when there is no room below), over everything.
+    fn paint_lang_list(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some(at) = self.hits.rect_of(|h| *h == Hit::LangOpen) else { return };
+        let t = self.theme.clone();
+        const ROW: f32 = 32.0;
+        let list = lang_choices();
+        let cur = lang_index(&self.sh.set.borrow().lang);
+        let lw = list.iter().map(|l| c.text_width(l.1, Font::Body)).fold(0.0f32, f32::max).max(at.w - 40.0) + 56.0;
+        let lh = list.len() as f32 * ROW + 8.0;
+        let x = (at.right() - lw).clamp(8.0, (w - lw - 8.0).max(8.0));
+        let below = at.bottom() + 4.0;
+        let y = if below + lh <= h - 8.0 { below } else { (at.y - 4.0 - lh).max(TITLE_H + 4.0) };
+        // a click anywhere else closes it
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::LangClose);
+        let r = rect(x, y, lw, lh);
+        c.fill_round(r.offset(0.0, 4.0), 12.0, Color::hex(0x000000).fade(if t.dark { 0.35 } else { 0.12 }));
+        c.fill_round(r, 12.0, t.solid);
+        c.stroke_round(r, 12.0, t.ring, 1.0);
+        for (i, (_, name)) in list.iter().enumerate() {
+            let ir = rect(r.x + 4.0, r.y + 4.0 + i as f32 * ROW, r.w - 8.0, ROW);
+            if self.hover == Some(Hit::Lang(i)) {
+                c.fill_round(ir, 8.0, t.hover);
+            }
+            if i == cur {
+                c.icon(&plume_ui::icons::CHECK, rect(ir.x + 10.0, ir.y + 9.0, 14.0, 14.0), t.accent);
+            }
+            let (font, ink) = if i == cur { (Font::BodyBold, t.t1) } else { (Font::Body, t.t1) };
+            c.text(name, rect(ir.x + 34.0, ir.y, ir.w - 40.0, ROW), font, ink, Align::Left);
+            self.hits.add(ir, Hit::Lang(i));
         }
     }
 
@@ -208,6 +272,7 @@ impl SettingsApp {
             match row.control {
                 Control::Toggle(name, on) => self.toggle(c, r, on, name),
                 Control::Choice(name, labels, cur) => self.choices(c, r, &labels, cur, name),
+                Control::Drop(label) => self.drop(c, r, &label),
                 Control::Pill(label, hit, focus) => self.pill(c, r, &label, focus, hit),
             }
             if k + 1 < n {
@@ -279,11 +344,11 @@ impl SettingsApp {
         y = self.section(c, x, y, w, tr("Search in"), rows);
 
         let theme = ["system", "dark", "light"].iter().position(|t| *t == set.theme).unwrap_or(0);
-        let lang = ["system", "en", "fr"].iter().position(|t| *t == set.lang).unwrap_or(0);
+        let lang = lang_choices()[lang_index(&set.lang)].1.to_string();
         let n = self.sh.history.borrow().picks.len();
         let rows = vec![
             row(tr("Theme"), "", Control::Choice("theme", vec![tr("System").into(), tr("Dark").into(), tr("Light").into()], theme)),
-            row(tr("Language"), "", Control::Choice("lang", vec![tr("System").into(), "English".into(), "Français".into()], lang)),
+            row(tr("Language"), "", Control::Drop(lang)),
             row(tr("Start with Windows"), tr("Runs in the background, with an icon near the clock"), Control::Toggle("autostart", sys::autostart())),
             row(
                 tr("History"),
@@ -377,19 +442,27 @@ impl SettingsApp {
                     let mut s = self.sh.set.borrow_mut();
                     match name {
                         "engine" => s.engine = ENGINES[i.min(ENGINES.len() - 1)].0.into(),
-                        "theme" => s.theme = ["system", "dark", "light"][i.min(2)].into(),
-                        _ => s.lang = ["system", "en", "fr"][i.min(2)].into(),
+                        _ => s.theme = ["system", "dark", "light"][i.min(2)].into(),
                     }
                     s.save();
-                }
-                if name == "lang" {
-                    i18n::set(&self.sh.set.borrow().lang);
-                    self.win.set_title(tr("Plume Launcher settings"));
                 }
                 if name == "theme" {
                     self.theme = theme_for(&self.sh.set.borrow());
                     self.win.set_dark(self.theme.dark);
                 }
+            }
+            Hit::LangOpen => self.lang_open = !self.lang_open,
+            Hit::LangClose => self.lang_open = false,
+            Hit::Lang(i) => {
+                self.lang_open = false;
+                let list = lang_choices();
+                {
+                    let mut s = self.sh.set.borrow_mut();
+                    s.lang = list[i.min(list.len() - 1)].0.into();
+                    s.save();
+                }
+                i18n::set(&self.sh.set.borrow().lang);
+                self.win.set_title(tr("Plume Launcher settings"));
             }
             Hit::Rebuild => self.sh.files.rebuild(),
             Hit::ClearHistory => {
@@ -416,6 +489,9 @@ impl Handler for SettingsApp {
         let end = self.paint_content(c, x, top, w);
         self.content_h = end - top + 16.0;
         c.unclip();
+        if self.lang_open {
+            self.paint_lang_list(c, cx.w, cx.h);
+        }
         // the title bar: logo, name, the window's buttons
         c.gradient_v(rect(0.0, 0.0, cx.w, TITLE_H), t.hdr1, t.hdr2);
         if self.scroll > 0.5 {
@@ -448,6 +524,10 @@ impl Handler for SettingsApp {
             Event::Key { vk, mods, .. } if self.capturing => {
                 self.capture_key(vk, mods.ctrl, mods.alt, mods.shift, cx);
                 cx.handled();
+            }
+            Event::Key { vk: 0x1B, .. } if self.lang_open => {
+                self.lang_open = false;
+                cx.repaint();
             }
             Event::Key { vk: 0x1B, .. } => self.win.close(),
             Event::MouseMove { p, .. } => {
@@ -482,6 +562,7 @@ impl Handler for SettingsApp {
                 cx.repaint();
             }
             Event::Wheel { dy, .. } => {
+                self.lang_open = false;
                 self.scroll -= dy * 60.0;
                 cx.repaint();
             }
@@ -531,5 +612,26 @@ impl SettingsApp {
     fn hit_at(&self, p: Pt) -> Option<Hit> {
         let h = self.hits.at(p).copied();
         if p.y < TITLE_H { h.filter(|h| matches!(h, Hit::Min | Hit::Max | Hit::Close)) } else { h }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, Lang};
+
+    #[test]
+    fn every_language_is_offered() {
+        let list = lang_choices();
+        assert_eq!(list.len(), ALL.len() + 1);
+        assert_eq!((list[0].0, lang_index("system")), ("system", 0));
+        for (l, code, name) in ALL {
+            assert_eq!(list[lang_index(code)], (code, name));
+            // the code kept in the settings is the one `i18n::set` turns into that language
+            assert_eq!(Lang::parse(list[lang_index(code)].0), Some(l));
+        }
+        for other in ["", "xx", "english", "auto"] {
+            assert_eq!(lang_index(other), 0, "{other}");
+        }
     }
 }

@@ -6,6 +6,7 @@ pub mod anim;
 mod clips;
 pub mod draw;
 mod eq_view;
+pub mod foryou;
 pub mod jam;
 mod keep;
 mod liquid;
@@ -15,6 +16,8 @@ mod order;
 pub mod overlay;
 mod paint;
 mod player;
+pub mod recap;
+mod recap_card;
 mod settings_view;
 pub mod stage;
 mod views;
@@ -68,6 +71,10 @@ pub enum View {
     Album(String),
     Artist(String),
     Settings,
+    /// A mix made for the person ("For you" on the Search page), by its id.
+    Made(String),
+    /// What the person listened to (ui/recap.rs).
+    Recap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +93,8 @@ pub enum CardKind {
     Mix(String),
     Liked,
     Track(String),
+    /// A mix of "For you" (its id).
+    Made(String),
 }
 
 #[derive(Clone, Debug)]
@@ -172,6 +181,10 @@ pub enum Hit {
     EqBand(usize),
     Preset(usize),
     Action(&'static str),
+    /// "For you": "refresh", "save" (a mix as a playlist), "switch" (its setting).
+    ForYou(&'static str),
+    /// The Recap: a period ("month", "year", "all"), "save", "show", "on"; its setting: "history", "erase".
+    Recap(&'static str),
     FolderRemove(usize),
     Scrollbar,
     /// Behind a dialog: clicks stop there.
@@ -216,6 +229,8 @@ pub enum MenuAct {
     QueueMany(Vec<String>),
     Lyrics(&'static str),
     Background(&'static str),
+    /// The language of the interface ("system", or a code of `plume_ui::lang::ALL`).
+    Lang(&'static str),
     /// The host's: give the role, remove someone (a person's id).
     JamHost(String),
     JamKick(String),
@@ -331,7 +346,12 @@ pub fn accent_named(name: &str, dark: bool) -> Color {
         (_, true) => 0xfb3e6e,
         (_, false) => 0xe11d48,
     };
-    Color::hex(hex)
+    let own = Color::hex(hex);
+    // the rose is Plume Music's default: the colour chosen in Plume Suite (Appearance) replaces it
+    match name {
+        "teal" | "blue" | "green" | "orange" | "violet" | "cover" => own,
+        _ => plume_ui::look::accent(Some(own)).unwrap_or(own),
+    }
 }
 
 /// A few background jobs at a time (covers, lyrics, searches), so a page full of covers does not open 200 threads.
@@ -471,6 +491,8 @@ pub struct App {
     pub lyric_y: f32,
     pub lyr_gen: u64,
     pub lyr_layout: Option<lyrics::Layout>,
+    /// The lyrics translated under their lines (asked by the person, for one song).
+    pub translated: Option<lyrics::Translated>,
     /// Where they are drawn, when, and when the wheel last moved them.
     pub lyr_rect: Rect,
     pub lyr_at: Instant,
@@ -540,6 +562,10 @@ pub struct App {
     pub stage: stage::Stage,
     /// The buttons under the window's preview in the taskbar.
     pub thumb: Option<crate::taskbar::Thumb>,
+    /// "For you": the genres learned, the rows and mixes made.
+    pub foryou: foryou::ForYou,
+    /// The listening history and the Recap made from it.
+    pub recap: recap::RecapState,
     // the Jam
     pub jam: Option<jam::Live>,
     pub jam_trouble: Option<jam::Trouble>,
@@ -675,6 +701,7 @@ impl App {
             lyric_y: 0.0,
             lyr_gen: 0,
             lyr_layout: None,
+            translated: None,
             lyr_rect: Rect::default(),
             lyr_at: Instant::now(),
             lyr_manual: None,
@@ -725,6 +752,8 @@ impl App {
             smtc: None,
             stage: stage::Stage::new(),
             thumb: None,
+            foryou: foryou::ForYou::new(),
+            recap: recap::RecapState::new(),
             jam: None,
             jam_trouble: None,
             jam_said: None,
@@ -998,6 +1027,8 @@ impl App {
                 v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)).then(a.key.cmp(&b.key)));
                 v.into_iter().map(|t| t.key.clone()).collect()
             }
+            View::Made(id) => self.made_keys(id),
+            View::Recap => self.recap_keys(),
             _ => Vec::new(),
         };
         self.rows_for = Some(self.view.clone());
@@ -1530,7 +1561,8 @@ impl App {
     /// Starts or stops the timer of the animations and the analysis of the sound.
     pub fn kick(&mut self, cx: &mut Cx) {
         let on = self.animating();
-        let viz = on && self.now_open && self.viz_style().is_some() && self.now_living();
+        // (the stage listens too: a heavy bass shakes its letters)
+        let viz = on && self.now_open && ((self.viz_style().is_some() && self.now_living()) || (self.staged() && self.st.playing && !self.reduced()));
         self.viz.set(if viz { 60 } else { 0 });
         // the visualizer gives the beat itself; the glass's background alone drifts slowly: a slower beat
         // (Windows' timers tick every 15.6 ms: 16 waits two ticks, about 32 images a second, enough for a background;
@@ -1798,6 +1830,8 @@ impl App {
                 self.open_args(&text, cx);
             }
             Event::Close => {
+                crate::today::closing(self.current());
+                self.recap_finish();
                 self.save_queue();
                 if let Some(j) = &mut self.jam {
                     j.s.leave();
@@ -1862,7 +1896,10 @@ impl App {
             t.update(self.st.playing, any);
         }
         self.tools_tick();
+        self.ahead_tick();
         self.words_tick();
+        self.foryou_tick(cx);
+        self.recap_tick();
         if changed {
             // (the animations repaint by themselves)
             if !self.hidden {

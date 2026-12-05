@@ -1,0 +1,626 @@
+{
+ "app": "launcher",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Add Ctrl, Alt or Win to the key",
+   "fr": "Ajoutez Ctrl, Alt ou Win à la touche"
+  },
+  {
+   "id": 1,
+   "en": "Another app already uses this shortcut: choose another one",
+   "fr": "Une autre application utilise déjà ce raccourci : choisissez-en un autre"
+  },
+  {
+   "id": 2,
+   "en": "App",
+   "fr": "Application"
+  },
+  {
+   "id": 3,
+   "en": "Apps",
+   "fr": "Applications"
+  },
+  {
+   "id": 4,
+   "en": "Calculator",
+   "fr": "Calculatrice"
+  },
+  {
+   "id": 5,
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 6,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 7,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 8,
+   "en": "Desktop, Documents, Downloads, Pictures, Music, Videos, OneDrive",
+   "fr": "Bureau, Documents, Téléchargements, Images, Musique, Vidéos, OneDrive"
+  },
+  {
+   "id": 9,
+   "en": "Enter to copy the result",
+   "fr": "Entrée pour copier le résultat"
+  },
+  {
+   "id": 10,
+   "en": "Enter to open, Ctrl+Enter to open its folder",
+   "fr": "Entrée pour ouvrir, Ctrl+Entrée pour ouvrir son dossier"
+  },
+  {
+   "id": 11,
+   "en": "Enter to search the web",
+   "fr": "Entrée pour chercher sur le web"
+  },
+  {
+   "id": 12,
+   "en": "File index",
+   "fr": "Index des fichiers"
+  },
+  {
+   "id": 13,
+   "en": "File",
+   "fr": "Fichier"
+  },
+  {
+   "id": 14,
+   "en": "Files and folders",
+   "fr": "Fichiers et dossiers"
+  },
+  {
+   "id": 15,
+   "en": "Folder",
+   "fr": "Dossier"
+  },
+  {
+   "id": 16,
+   "en": "General",
+   "fr": "Général"
+  },
+  {
+   "id": 17,
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 18,
+   "en": "Indexing files…",
+   "fr": "Indexation des fichiers…"
+  },
+  {
+   "id": 19,
+   "en": "Indexing your folders…",
+   "fr": "Indexation de vos dossiers…"
+  },
+  {
+   "id": 20,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 21,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 22,
+   "en": "Nothing found",
+   "fr": "Aucun résultat"
+  },
+  {
+   "id": 23,
+   "en": "Open Plume Launcher",
+   "fr": "Ouvrir Plume Launcher"
+  },
+  {
+   "id": 24,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 25,
+   "en": "Opens the search box from anywhere",
+   "fr": "Ouvre la recherche depuis n'importe où"
+  },
+  {
+   "id": 26,
+   "en": "Plume Launcher settings",
+   "fr": "Paramètres de Plume Launcher"
+  },
+  {
+   "id": 27,
+   "en": "Press keys…",
+   "fr": "Appuyez…"
+  },
+  {
+   "id": 28,
+   "en": "Press the new shortcut, or Esc to cancel",
+   "fr": "Appuyez sur le nouveau raccourci, ou Échap pour annuler"
+  },
+  {
+   "id": 29,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 30,
+   "en": "Rebuild",
+   "fr": "Reconstruire"
+  },
+  {
+   "id": 31,
+   "en": "Recent",
+   "fr": "Récents"
+  },
+  {
+   "id": 32,
+   "en": "Runs in the background, with an icon near the clock",
+   "fr": "Tourne en arrière-plan, avec une icône près de l'horloge"
+  },
+  {
+   "id": 33,
+   "en": "Search apps, files, settings…",
+   "fr": "Rechercher applications, fichiers, paramètres…"
+  },
+  {
+   "id": 34,
+   "en": "Search engine",
+   "fr": "Moteur de recherche"
+  },
+  {
+   "id": 35,
+   "en": "Search in",
+   "fr": "Rechercher dans"
+  },
+  {
+   "id": 36,
+   "en": "Search the web for “{q}”",
+   "fr": "Rechercher « {q} » sur le web"
+  },
+  {
+   "id": 37,
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 38,
+   "en": "Setting",
+   "fr": "Paramètre"
+  },
+  {
+   "id": 39,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 40,
+   "en": "Shortcut",
+   "fr": "Raccourci"
+  },
+  {
+   "id": 41,
+   "en": "Start menu and Store apps",
+   "fr": "Menu Démarrer et applications du Store"
+  },
+  {
+   "id": 42,
+   "en": "Start with Windows",
+   "fr": "Lancer avec Windows"
+  },
+  {
+   "id": 43,
+   "en": "Sums, percentages and units, like 15% of 80 or 5 km in mi",
+   "fr": "Calculs, pourcentages et unités, comme 15% de 80 ou 5 km en mi"
+  },
+  {
+   "id": 44,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 45,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 46,
+   "en": "Type to search apps, files and settings, or to calculate",
+   "fr": "Tapez pour chercher applications, fichiers et paramètres, ou pour calculer"
+  },
+  {
+   "id": 47,
+   "en": "Up and down to move, Enter to open",
+   "fr": "Haut et bas pour choisir, Entrée pour ouvrir"
+  },
+  {
+   "id": 48,
+   "en": "Web search",
+   "fr": "Recherche web"
+  },
+  {
+   "id": 49,
+   "en": "Web",
+   "fr": "Web"
+  },
+  {
+   "id": 50,
+   "en": "When nothing else matches, search the web",
+   "fr": "Quand rien d'autre ne correspond, chercher sur le web"
+  },
+  {
+   "id": 51,
+   "en": "Windows settings",
+   "fr": "Paramètres Windows"
+  },
+  {
+   "id": 52,
+   "en": "What the search box looks in, and how it opens",
+   "fr": "Ce que la recherche parcourt, et comment elle s'ouvre"
+  },
+  {
+   "id": 53,
+   "en": "updated just now",
+   "fr": "mis à jour à l'instant"
+  },
+  {
+   "id": 54,
+   "en": "updated {n} h ago",
+   "fr": "mis à jour il y a {n} h"
+  },
+  {
+   "id": 55,
+   "en": "updated {n} min ago",
+   "fr": "mis à jour il y a {n} min"
+  },
+  {
+   "id": 56,
+   "en": "{n} items",
+   "fr": "{n} éléments"
+  },
+  {
+   "id": 57,
+   "en": "{n} results remembered, to put your picks first",
+   "fr": "{n} résultats retenus, pour mettre vos choix en premier"
+  },
+  {
+   "id": 58,
+   "en": "Display",
+   "fr": "Écran"
+  },
+  {
+   "id": 59,
+   "en": "Night light",
+   "fr": "Éclairage nocturne"
+  },
+  {
+   "id": 60,
+   "en": "Sound",
+   "fr": "Son"
+  },
+  {
+   "id": 61,
+   "en": "Volume mixer",
+   "fr": "Mélangeur de volume"
+  },
+  {
+   "id": 62,
+   "en": "Notifications",
+   "fr": "Notifications"
+  },
+  {
+   "id": 63,
+   "en": "Do not disturb",
+   "fr": "Ne pas déranger"
+  },
+  {
+   "id": 64,
+   "en": "Power & sleep",
+   "fr": "Alimentation et mise en veille"
+  },
+  {
+   "id": 65,
+   "en": "Battery",
+   "fr": "Batterie"
+  },
+  {
+   "id": 66,
+   "en": "Storage",
+   "fr": "Stockage"
+  },
+  {
+   "id": 67,
+   "en": "Multitasking",
+   "fr": "Multitâche"
+  },
+  {
+   "id": 68,
+   "en": "Clipboard",
+   "fr": "Presse-papiers"
+  },
+  {
+   "id": 69,
+   "en": "Remote Desktop",
+   "fr": "Bureau à distance"
+  },
+  {
+   "id": 70,
+   "en": "About this PC",
+   "fr": "Informations système"
+  },
+  {
+   "id": 71,
+   "en": "Bluetooth & devices",
+   "fr": "Bluetooth et appareils"
+  },
+  {
+   "id": 72,
+   "en": "Printers & scanners",
+   "fr": "Imprimantes et scanners"
+  },
+  {
+   "id": 73,
+   "en": "Mouse",
+   "fr": "Souris"
+  },
+  {
+   "id": 74,
+   "en": "Touchpad",
+   "fr": "Pavé tactile"
+  },
+  {
+   "id": 75,
+   "en": "Typing",
+   "fr": "Saisie"
+  },
+  {
+   "id": 76,
+   "en": "AutoPlay",
+   "fr": "Exécution automatique"
+  },
+  {
+   "id": 77,
+   "en": "USB",
+   "fr": "USB"
+  },
+  {
+   "id": 78,
+   "en": "Network & internet",
+   "fr": "Réseau et Internet"
+  },
+  {
+   "id": 79,
+   "en": "Wi-Fi",
+   "fr": "Wi-Fi"
+  },
+  {
+   "id": 80,
+   "en": "Ethernet",
+   "fr": "Ethernet"
+  },
+  {
+   "id": 81,
+   "en": "VPN",
+   "fr": "VPN"
+  },
+  {
+   "id": 82,
+   "en": "Proxy",
+   "fr": "Proxy"
+  },
+  {
+   "id": 83,
+   "en": "Mobile hotspot",
+   "fr": "Point d'accès sans fil mobile"
+  },
+  {
+   "id": 84,
+   "en": "Airplane mode",
+   "fr": "Mode avion"
+  },
+  {
+   "id": 85,
+   "en": "Personalization",
+   "fr": "Personnalisation"
+  },
+  {
+   "id": 86,
+   "en": "Background",
+   "fr": "Arrière-plan"
+  },
+  {
+   "id": 87,
+   "en": "Colors",
+   "fr": "Couleurs"
+  },
+  {
+   "id": 88,
+   "en": "Themes",
+   "fr": "Thèmes"
+  },
+  {
+   "id": 89,
+   "en": "Lock screen",
+   "fr": "Écran de verrouillage"
+  },
+  {
+   "id": 90,
+   "en": "Start",
+   "fr": "Démarrer"
+  },
+  {
+   "id": 91,
+   "en": "Taskbar",
+   "fr": "Barre des tâches"
+  },
+  {
+   "id": 92,
+   "en": "Fonts",
+   "fr": "Polices"
+  },
+  {
+   "id": 93,
+   "en": "Installed apps",
+   "fr": "Applications installées"
+  },
+  {
+   "id": 94,
+   "en": "Default apps",
+   "fr": "Applications par défaut"
+  },
+  {
+   "id": 95,
+   "en": "Startup apps",
+   "fr": "Applications de démarrage"
+  },
+  {
+   "id": 96,
+   "en": "Optional features",
+   "fr": "Fonctionnalités facultatives"
+  },
+  {
+   "id": 97,
+   "en": "Your info",
+   "fr": "Vos informations"
+  },
+  {
+   "id": 98,
+   "en": "Sign-in options",
+   "fr": "Options de connexion"
+  },
+  {
+   "id": 99,
+   "en": "Email & accounts",
+   "fr": "E-mail et comptes"
+  },
+  {
+   "id": 100,
+   "en": "Other users",
+   "fr": "Autres utilisateurs"
+  },
+  {
+   "id": 101,
+   "en": "Date & time",
+   "fr": "Date et heure"
+  },
+  {
+   "id": 102,
+   "en": "Language & region",
+   "fr": "Langue et région"
+  },
+  {
+   "id": 103,
+   "en": "Speech",
+   "fr": "Voix"
+  },
+  {
+   "id": 104,
+   "en": "Game Bar",
+   "fr": "Game Bar"
+  },
+  {
+   "id": 105,
+   "en": "Game Mode",
+   "fr": "Mode Jeu"
+  },
+  {
+   "id": 106,
+   "en": "Text size",
+   "fr": "Taille du texte"
+  },
+  {
+   "id": 107,
+   "en": "Narrator",
+   "fr": "Narrateur"
+  },
+  {
+   "id": 108,
+   "en": "Magnifier",
+   "fr": "Loupe"
+  },
+  {
+   "id": 109,
+   "en": "Contrast themes",
+   "fr": "Thèmes de contraste"
+  },
+  {
+   "id": 110,
+   "en": "Keyboard accessibility",
+   "fr": "Accessibilité du clavier"
+  },
+  {
+   "id": 111,
+   "en": "Privacy & security",
+   "fr": "Confidentialité et sécurité"
+  },
+  {
+   "id": 112,
+   "en": "Location",
+   "fr": "Localisation"
+  },
+  {
+   "id": 113,
+   "en": "Camera permissions",
+   "fr": "Autorisations de la caméra"
+  },
+  {
+   "id": 114,
+   "en": "Microphone permissions",
+   "fr": "Autorisations du microphone"
+  },
+  {
+   "id": 115,
+   "en": "Windows Security",
+   "fr": "Sécurité Windows"
+  },
+  {
+   "id": 116,
+   "en": "Windows Update",
+   "fr": "Windows Update"
+  },
+  {
+   "id": 117,
+   "en": "Update history",
+   "fr": "Historique des mises à jour"
+  },
+  {
+   "id": 118,
+   "en": "Recovery",
+   "fr": "Récupération"
+  },
+  {
+   "id": 119,
+   "en": "Activation",
+   "fr": "Activation"
+  },
+  {
+   "id": 120,
+   "en": "Windows Backup",
+   "fr": "Sauvegarde Windows"
+  },
+  {
+   "id": 121,
+   "en": "For developers",
+   "fr": "Pour les développeurs"
+  },
+  {
+   "id": 122,
+   "en": "Troubleshoot",
+   "fr": "Résolution des problèmes"
+  },
+  {
+   "id": 123,
+   "en": "Screen timeout",
+   "fr": "Délai de mise en veille de l'écran"
+  }
+ ]
+}

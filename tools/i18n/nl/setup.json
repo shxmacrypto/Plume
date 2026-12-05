@@ -1,0 +1,10 @@
+{
+ "0": "Sluit {app} en probeer het opnieuw.",
+ "1": "Plume Suite en de apps verwijderen?\n\nJe gegevens (favorieten, wachtwoorden, mail, instellingen) blijven op deze pc.",
+ "2": "Sluit {app} en start het verwijderen opnieuw.",
+ "3": "Plume Suite is verwijderd.",
+ "4": "Plume Suite kon niet worden geïnstalleerd:\n{error}",
+ "5": "Er is nog een Plume-bestand in gebruik. Sluit de Plume-apps en probeer het opnieuw.",
+ "6": "Dit installatieprogramma is beschadigd. Download het opnieuw.",
+ "7": "Plume Suite {version} is geïnstalleerd.\n\nGeopende apps gebruiken de nieuwe versie als je ze opnieuw start."
+}

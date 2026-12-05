@@ -13,6 +13,8 @@ mod crypto;
 mod firewall;
 mod gate;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod input;
 mod relay;
 mod rtc;
@@ -20,57 +22,28 @@ mod store;
 mod sys;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod today;
 mod ui;
 
 use plume_ui::{Color, Gfx, Theme, window};
 use std::{cell::Cell, rc::Rc};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LRESULT},
-        System::{
-            Ole::OleInitialize,
-            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        },
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
-        },
+use windows::Win32::{
+    Foundation::{HWND, LRESULT},
+    System::Ole::OleInitialize,
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::{WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
     },
-    core::w,
 };
 
 /// Marks the window: a second launch finds it and brings it forward.
 const MARK: &str = "PlumeViewerWindow";
 
-fn system_dark() -> bool {
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
-}
-
-/// The theme chosen in Plume Web, otherwise Windows'; the accent is Plume Viewer's teal.
+/// The theme chosen in Plume Suite (Appearance), else Plume Web's, else Windows'; the accent chosen in Plume
+/// Suite, else Plume Viewer's teal.
 fn theme() -> Theme {
-    let cfg = std::env::var_os("LOCALAPPDATA")
-        .and_then(|b| std::fs::read_to_string(std::path::Path::new(&b).join("Plume").join("plume.json")).ok())
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
-        .map(|v| v["cfg"].clone())
-        .unwrap_or_default();
-    let dark = match (std::env::var("PLUME_SUITE_THEME").ok().as_deref(), cfg["theme"].as_str()) {
-        (Some("dark"), _) | (None, Some("dark")) => true,
-        (Some("light"), _) | (None, Some("light")) => false,
-        _ => system_dark(),
-    };
-    Theme::new(dark, Color::parse(if dark { "#14b8a6" } else { "#0d9488" }))
+    let dark = plume_ui::look::dark("system");
+    Theme::new(dark, plume_ui::look::accent(Color::parse(if dark { "#14b8a6" } else { "#0d9488" })))
 }
 
 fn main() {

@@ -13,7 +13,7 @@ use windows::{
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// "auto" (the language's habit, or Windows'), "mon", "sun", "sat".
     pub first_day: String,

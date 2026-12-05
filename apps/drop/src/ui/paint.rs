@@ -1,7 +1,7 @@
 //! Drawing the window from the app's state: the title bar, the home page (QR code, send, devices, history), the
 //! settings, the question when a device asks to connect, and the toast.
 
-use super::{App, Id, View};
+use super::{App, Id, LANG_ROW, View, lang_choices, lang_index};
 use crate::{
     hub::DevState,
     i18n::{fill, french, tr},
@@ -69,10 +69,7 @@ pub fn when(at: u64) -> String {
     if (y, mo, d) == (ty, tmo, td) {
         return format!("{h:02}:{mi:02}");
     }
-    const EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const FR: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-    let k = (mo.clamp(1, 12) - 1) as usize;
-    if french() { format!("{d} {}", FR[k]) } else { format!("{} {d}", EN[k]) }
+    plume_ui::dates::day_month_short(plume_ui::dates::lang(french()), d as u32, mo as u32)
 }
 
 /// Button styles.
@@ -522,28 +519,20 @@ fn paint_settings(app: &mut App, c: &mut Canvas, cx: &PaintCx, top: f32) -> f32 
     let on = app.settings.open_links;
     switch(app, c, rect(x + cw - 24.0 - 48.0, y + (h - 28.0) / 2.0, 48.0, 28.0), on, Id::OpenLinksSwitch);
     y += h + 14.0;
-    // language
-    let langs = [(tr("System"), "system"), ("English", "en"), ("Français", "fr")];
-    let widths: Vec<f32> = langs.iter().map(|(l, _)| c.text_width(l, Font::BodyBold) + 28.0).collect();
-    let total: f32 = widths.iter().sum::<f32>() + 8.0;
-    let h = setting_row(app, c, (x, y, cw), tr("Language"), "", total);
-    // segmented control: a pill track, the chosen segment raised
-    let seg = rect(x + cw - 24.0 - total, y + (h - 36.0) / 2.0, total, 36.0);
-    c.fill_round(seg, 18.0, t.fill);
-    let mut sx = seg.x + 4.0;
-    for (k, ((label, code), bw)) in langs.iter().zip(&widths).enumerate() {
-        let r = rect(sx, seg.y + 4.0, *bw, 28.0);
-        let on = app.settings.lang == *code;
-        if on {
-            c.fill_round(r, 14.0, t.fill2);
-            c.stroke_round(r, 14.0, t.ring, 1.0);
-        } else if app.hover == Some(Id::Lang(k as u8)) {
-            c.fill_round(r, 14.0, t.hover);
-        }
-        c.text(label, r, Font::BodyBold, if on { t.t1 } else { t.t2 }, Align::Center);
-        app.hits.add(r, Id::Lang(k as u8));
-        sx += bw;
+    // language: the one in use by its own name; a click opens the list of them all
+    let name = lang_choices()[lang_index(&app.settings.lang)].1;
+    let bw = (c.text_width(name, Font::BodyBold) + 60.0).max(170.0);
+    let h = setting_row(app, c, (x, y, cw), tr("Language"), "", bw);
+    let b = rect(x + cw - 24.0 - bw, y + (h - 36.0) / 2.0, bw, 36.0);
+    let open = app.lang_menu.is_some();
+    c.fill_round(b, 18.0, if open || app.hover == Some(Id::LangOpen) { t.fill2 } else { t.fill });
+    if open {
+        c.stroke_round(b, 18.0, t.ring, 1.0);
     }
+    c.text(name, rect(b.x + 18.0, b.y, b.w - 50.0, b.h), Font::BodyBold, t.t1, Align::Left);
+    c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 32.0, b.y + 10.0, 16.0, 16.0), t.t2);
+    app.hits.add(b, Id::LangOpen);
+    app.lang_at = b;
     y += h + 14.0;
     let h = setting_row(
         app,
@@ -583,6 +572,48 @@ fn paint_ask(app: &mut App, c: &mut Canvas, cx: &PaintCx) {
     button(app, c, rect(card_r.x + 24.0 + bw + 12.0, by, bw, 36.0), tr("Allow"), Style::Accent, Id::Allow);
 }
 
+/// The open list of languages, under its row (above it when there is more room there), the current one ticked.
+/// Over everything: a click outside it closes it.
+fn paint_lang_menu(app: &mut App, c: &mut Canvas, cx: &PaintCx) {
+    let Some(hi) = app.lang_menu else { return };
+    let t = app.theme.clone();
+    let items = lang_choices();
+    let cur = lang_index(&app.settings.lang);
+    let a = app.lang_at;
+    let full = items.len() as f32 * LANG_ROW + 12.0;
+    let (below, above) = (cx.h - 8.0 - (a.bottom() + 6.0), a.y - 6.0 - (m::TITLE_H + 8.0));
+    let bh = full.min(below.max(above)).max(LANG_ROW + 12.0);
+    let y = if below >= full || below >= above { a.bottom() + 6.0 } else { a.y - 6.0 - bh };
+    let bw = a.w.max(200.0);
+    let r = rect((a.right() - bw).max(8.0), y, bw, bh);
+    app.lang_box = r;
+    app.lang_scroll = app.lang_scroll.clamp(0.0, (full - bh).max(0.0));
+    app.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::LangShut);
+    c.fill_round(r, 14.0, if t.dark { t.solid2 } else { t.solid });
+    c.stroke_round(r, 14.0, t.ring, 1.0);
+    let inner = r.inset_xy(6.0, 6.0);
+    c.clip(inner);
+    for (k, (_, name)) in items.iter().enumerate() {
+        let line = rect(inner.x, inner.y + k as f32 * LANG_ROW - app.lang_scroll, inner.w, LANG_ROW);
+        if line.bottom() < inner.y || line.y > inner.bottom() {
+            continue;
+        }
+        if k == hi {
+            c.fill_round(line, 9.0, t.hover);
+        }
+        let on = k == cur;
+        c.text(name, rect(line.x + 12.0, line.y, line.w - 44.0, line.h), if on { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
+        if on {
+            c.icon(&icons::CHECK, rect(line.right() - 28.0, line.y + (line.h - 16.0) / 2.0, 16.0, 16.0), t.accent);
+        }
+        let vis = line.intersect(&inner);
+        if !vis.is_empty() {
+            app.hits.add(vis, Id::Lang(k as u8));
+        }
+    }
+    c.unclip();
+}
+
 fn paint_toast(app: &App, c: &mut Canvas, cx: &PaintCx) {
     let Some((text, _)) = &app.toast else { return };
     let t = &app.theme;
@@ -619,6 +650,7 @@ pub fn paint(app: &mut App, c: &mut Canvas, cx: &mut PaintCx) {
         c.fill_round(rect(cx.w - 7.0, bar_y + 2.0, 4.0, bar_h - 4.0), 2.0, t.fill2);
     }
     paint_head(app, c, cx);
+    paint_lang_menu(app, c, cx);
     paint_toast(app, c, cx);
     paint_ask(app, c, cx);
 }

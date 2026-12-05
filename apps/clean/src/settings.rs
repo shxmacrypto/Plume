@@ -19,7 +19,7 @@ pub const DUP_MB: [u64; 4] = [1, 10, 100, 1000];
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// Removed files go to the Recycle Bin.
     pub recycle: bool,
@@ -65,5 +65,24 @@ mod tests {
         assert_eq!(s.old_days, 30);
         assert!(s.recycle);
         assert_eq!(s.large_mb, 500);
+    }
+
+    #[test]
+    fn every_language_is_offered() {
+        use crate::ui::{lang_choices, lang_index};
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
+        }
     }
 }

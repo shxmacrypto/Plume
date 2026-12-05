@@ -35,7 +35,7 @@ fn save<T: Serialize>(path: &Path, v: &T) -> bool {
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system" (Plume's or Windows' language) or a code of `plume_ui::lang::ALL` ("en", "fr", "es"…).
     pub lang: String,
     pub wrap: bool,
     pub numbers: bool,

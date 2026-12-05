@@ -7,6 +7,7 @@ use crate::{
     apps::{self, ALL, App, COUNT},
     i18n::{Strings, fill},
     news::News,
+    pages::{self, Page, tr},
     screen::Screen,
     startup,
     state::State,
@@ -61,6 +62,16 @@ const FOOT_H: f32 = 44.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
+    /// The tabs in the title bar (Apps, Today, Settings), the pages of Settings, and a place of the page that shows
+    /// (the page's own number for it).
+    Tab(usize),
+    Sub(usize),
+    Page(u16),
+    /// The language: its link in the footer, a line of its list (0: Windows' language, then `plume_ui::lang::ALL`),
+    /// and the rest of the window while the list is open.
+    Language,
+    Lang(usize),
+    LangDim,
     Min,
     Max,
     Close,
@@ -69,6 +80,11 @@ pub enum Id {
     Remove(usize),
     /// "Set as default": the app registers its file types, then Windows' Default apps page opens.
     SetDefault(usize),
+    /// The three dots of an installed app's card, a line of its menu, and the rest of the window while it is open
+    /// (card_menu.rs).
+    More(usize),
+    MenuLine(usize),
+    MenuDim,
     Update,
     Check,
     Site,
@@ -110,6 +126,23 @@ pub enum Upd {
     Failed(String),
 }
 
+/// What the window shows under its title bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Apps,
+    Today,
+    Settings,
+}
+
+/// A question a page asks in a dialog: its title and text (separated by an empty line), its OK button, and the
+/// place of the page that OK clicks.
+pub struct Ask {
+    pub text: String,
+    pub ok: String,
+    pub danger: bool,
+    pub n: u16,
+}
+
 pub struct Hub {
     pub win: Window,
     gfx: Rc<Gfx>,
@@ -134,6 +167,9 @@ pub struct Hub {
     cards: [(f32, f32); COUNT],
     /// The application whose removal is being confirmed (dialog open).
     pub confirm: Option<usize>,
+    /// The list of languages is open; and the language chosen here (None: Windows' language).
+    pub lang_open: bool,
+    pub lang_choice: Option<plume_ui::lang::Lang>,
     /// What Windows opens the app's file types with (None: the app is not installed, or opens no files).
     pub defaults: [Option<plume_defaults::State>; COUNT],
     /// The first "Set as default": what Windows will ask, explained before its page opens (dialog open).
@@ -156,6 +192,19 @@ pub struct Hub {
     /// L'interrupteur « au démarrage de Windows », et s'il y a lieu de le montrer (pas pour un build de développement).
     pub startup_on: bool,
     pub can_startup: bool,
+    /// The tab that shows, the page of Settings last chosen, the pages (a page leaves its slot for the time of a
+    /// call), each tab's scrolling, and the question a page asks.
+    pub tab: Tab,
+    pub sub: usize,
+    pub pages: [Option<Box<dyn Page>>; pages::COUNT],
+    scrolls: [f32; 3],
+    pub asking: Option<Ask>,
+    /// The app whose card menu is open, the button it hangs from, and its lines as they were when it opened
+    /// (card_menu.rs); the last data folder opened from it (tests: only noted).
+    pub menu: Option<usize>,
+    pub menu_anchor: Rect,
+    pub menu_lines_now: Vec<crate::card_menu::Line>,
+    pub opened: Option<String>,
 }
 
 /// Comment la fenêtre a été ouverte.
@@ -207,6 +256,8 @@ impl Hub {
             view: rect(0.0, 0.0, 0.0, 0.0),
             cards: [(0.0, 0.0); COUNT],
             confirm: None,
+            lang_open: false,
+            lang_choice: std::fs::read_to_string(crate::apps::data_dir().join("settings.json")).ok().and_then(|c| plume_ui::lang::chosen_in(&c)),
             defaults: [None; COUNT],
             explain: None,
             defaulting: None,
@@ -220,6 +271,15 @@ impl Hub {
             from_startup: false,
             startup_on: !State::load().startup_off,
             can_startup: startup::can_register(),
+            tab: Tab::Apps,
+            sub: 0,
+            pages: pages::all(),
+            scrolls: [0.0; 3],
+            asking: None,
+            menu: None,
+            menu_anchor: rect(0.0, 0.0, 0.0, 0.0),
+            menu_lines_now: Vec::new(),
+            opened: None,
         };
         h.refresh();
         match start.found {
@@ -297,7 +357,7 @@ impl Hub {
         self.scroll = self.scroll.clamp(0.0, (self.content_h - self.view.h).max(0.0));
     }
 
-    fn say(&mut self, text: String, cx: &mut Cx) {
+    pub fn say(&mut self, text: String, cx: &mut Cx) {
         self.toast = Some((text, Instant::now()));
         cx.timer(TOAST_TIMER, Some(500));
         cx.repaint();
@@ -367,6 +427,8 @@ impl Hub {
                 let asset = rel.asset.ok_or("no installer in this release")?;
                 let file = plume_update::download(&asset, &rel.tag, &apps::data_dir().join("updates"), &mut |p| show(Upd::Downloading(rel.tag.clone(), p)))?;
                 show(Upd::Installing);
+                // the installer kept until now becomes the one of the version before (Settings › Repair › Go back)
+                let _ = pages::repair_core::keep_previous(&rel.tag);
                 plume_update::install(&file)
             })();
             match result {
@@ -463,8 +525,22 @@ impl Hub {
                     self.explain = Some(i);
                 }
             }
+            Id::More(i) => self.toggle_menu(i),
+            Id::MenuLine(k) => self.menu_act(k, cx),
+            Id::MenuDim => self.menu = None,
+            Id::Tab(i) => self.show_tab([Tab::Apps, Tab::Today, Tab::Settings][i.min(2)], self.sub, cx),
+            Id::Sub(i) => self.show_tab(Tab::Settings, i, cx),
+            Id::Page(n) => {
+                if let Some(k) = self.page_now() {
+                    self.with_page(k, cx, |page, hub, cx| page.act(n, hub, cx));
+                }
+            }
             Id::DialogOk => {
-                if let Some(i) = self.explain.take() {
+                if let Some(a) = self.asking.take() {
+                    if let Some(k) = self.page_now() {
+                        self.with_page(k, cx, |page, hub, cx| page.act(a.n, hub, cx));
+                    }
+                } else if let Some(i) = self.explain.take() {
                     apps::set_defaults_explained();
                     self.set_default(i, cx);
                 } else if let Some(i) = self.confirm.take() {
@@ -474,8 +550,21 @@ impl Hub {
             Id::DialogCancel => {
                 self.confirm = None;
                 self.explain = None;
+                self.asking = None;
             }
             Id::DialogDim | Id::Slide => {}
+            Id::Language => self.lang_open = !self.lang_open,
+            Id::LangDim => self.lang_open = false,
+            Id::Lang(i) => {
+                // kept for every Plume app (they read it when they open), and this window speaks it at once
+                let choice = i.checked_sub(1).and_then(|k| plume_ui::lang::ALL.get(k)).map(|l| l.0);
+                let code = choice.map_or("system", |l| l.code());
+                pages::set_setting("lang", code.into());
+                plume_ui::lang::choose(code);
+                self.lang_choice = choice;
+                self.s = crate::i18n::strings(matches!(plume_ui::lang::current(), plume_ui::lang::Lang::Fr));
+                self.lang_open = false;
+            }
             Id::Update => match self.upd {
                 Upd::Failed(_) => {
                     self.check();
@@ -503,6 +592,158 @@ impl Hub {
         cx.repaint();
     }
 
+    // ───────────────────────── pages ─────────────────────────
+
+    /// The page that shows (its place in `pages`), when the tab is not the list of apps.
+    pub fn page_now(&self) -> Option<usize> {
+        match self.tab {
+            Tab::Apps => None,
+            Tab::Today => Some(pages::TODAY),
+            Tab::Settings => Some(pages::LOOK + self.sub.min(3)),
+        }
+    }
+
+    /// Runs `f` on the page `k`, taken out of its slot for that time (so the page can use the window).
+    pub fn with_page<R>(&mut self, k: usize, cx: &mut Cx, f: impl FnOnce(&mut dyn Page, &mut Hub, &mut Cx) -> R) -> Option<R> {
+        let mut page = self.pages.get_mut(k)?.take()?;
+        let r = f(page.as_mut(), self, cx);
+        self.pages[k] = Some(page);
+        Some(r)
+    }
+
+    /// Shows a tab (and, for Settings, one of its pages): each tab keeps its scrolling.
+    pub fn show_tab(&mut self, tab: Tab, sub: usize, cx: &mut Cx) {
+        let sub = sub.min(3);
+        if (tab, sub) != (self.tab, self.sub)
+            && let Some(k) = self.page_now()
+        {
+            self.with_page(k, cx, |page, hub, cx| page.hidden(hub, cx));
+        }
+        self.scrolls[self.tab as usize] = self.scroll;
+        self.scroll = if tab == Tab::Settings && sub != self.sub { 0.0 } else { self.scrolls[tab as usize] };
+        self.tab = tab;
+        self.sub = sub;
+        self.lang_open = false;
+        self.menu = None;
+        self.hover = None;
+        if let Some(k) = self.page_now() {
+            self.with_page(k, cx, |page, hub, cx| page.shown(hub, cx));
+        }
+        cx.repaint();
+    }
+
+    /// A clickable place of the page that shows (only the part of the page that is in view).
+    pub fn page_hit(&mut self, r: Rect, n: u16) {
+        if r.bottom() > self.view.y && r.y < self.view.bottom() {
+            self.hits.add(r, Id::Page(n));
+        }
+    }
+
+    /// The pointer is on the place `n` of the page; and it is held down there.
+    pub fn hot(&self, n: u16) -> bool {
+        self.hover == Some(Id::Page(n))
+    }
+
+    pub fn down(&self, n: u16) -> bool {
+        self.hot(n) && self.pressed == Some(Id::Page(n))
+    }
+
+    /// The rounded panel every block of a page sits on.
+    pub fn card(&self, c: &mut Canvas, r: Rect) {
+        c.fill_round(r, 18.0, self.theme.card);
+        c.stroke_round(r, 18.0, self.theme.sep, 1.0);
+    }
+
+    /// A button of the page (`n` None: shown, not clickable).
+    pub fn page_button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, n: Option<u16>) {
+        self.button(c, r, label, primary, n.map(Id::Page));
+    }
+
+    /// A switch and its text, clickable as the place `n` of the page. Returns the width taken (height: 24).
+    pub fn toggle(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, on: bool, n: u16) -> f32 {
+        let t = self.theme.clone();
+        let lw = c.text_width(label, Font::Body);
+        let hot = self.hot(n);
+        let pill = rect(x, y + 2.0, 36.0, 20.0);
+        let base = if on { t.accent } else { t.solid2.mix(t.t1, 0.18) };
+        c.fill_round(pill, 10.0, if hot { base.mix(Color::hex(0xffffff), 0.1) } else { base });
+        c.fill_round(rect(if on { pill.right() - 18.0 } else { pill.x + 2.0 }, pill.y + 2.0, 16.0, 16.0), 8.0, Color::hex(0xffffff));
+        c.text(label, rect(x + 46.0, y, lw + 4.0, 24.0), Font::Body, if hot { t.t1 } else { t.t2 }, Align::Left);
+        self.page_hit(rect(x, y, 46.0 + lw, 24.0), n);
+        46.0 + lw
+    }
+
+    /// Opens a dialog over the window: `text` is a title, an empty line, then the explanation; OK (red when
+    /// `danger`) clicks the place `n` of the page, Cancel and Esc close it.
+    pub fn ask(&mut self, text: String, ok: &str, danger: bool, n: u16) {
+        self.asking = Some(Ask { text, ok: ok.to_string(), danger, n });
+    }
+
+    /// The tab's title, the pages of Settings, then the page itself, scrolling between the title bar and the foot.
+    fn paint_tab(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let t = self.theme.clone();
+        self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H - FOOT_H).max(0.0));
+        self.clamp_scroll();
+        let top = m::TITLE_H - self.scroll;
+        let cw = (cx.w - 64.0).clamp(300.0, 1100.0);
+        let x = (cx.w - cw) / 2.0;
+        c.clip(self.view);
+        let mut y = top + 30.0;
+        let title = if self.tab == Tab::Today { tr("Today") } else { tr("Settings") };
+        c.text(title, rect(x, y, cw, 34.0), Font::Hero, t.t1, Align::Left);
+        y += 52.0;
+        if self.tab == Tab::Settings {
+            // the pages of Settings: chips, on more lines when the window is narrow
+            let (mut px, mut py) = (x, y);
+            for (i, name) in [tr("Appearance"), tr("Startup and shortcuts"), tr("Move to another PC"), tr("Repair")].into_iter().enumerate() {
+                let pw = c.text_width(name, Font::BodyBold) + 28.0;
+                if px + pw > x + cw && px > x {
+                    px = x;
+                    py += 40.0;
+                }
+                let r = rect(px, py, pw, 32.0);
+                let (on, hot) = (i == self.sub, self.hover == Some(Id::Sub(i)));
+                c.fill_round(
+                    r,
+                    16.0,
+                    if on {
+                        t.accent
+                    } else if hot {
+                        t.fill2
+                    } else {
+                        t.fill
+                    },
+                );
+                c.text(name, r, Font::BodyBold, if on { Color::hex(0xffffff) } else { t.t1 }, Align::Center);
+                if r.y >= self.view.y && r.bottom() <= self.view.bottom() {
+                    self.hits.add(r, Id::Sub(i));
+                }
+                px += pw + 8.0;
+            }
+            y = py + 32.0 + 22.0;
+        }
+        if let Some(k) = self.page_now()
+            && let Some(mut page) = self.pages[k].take()
+        {
+            y += page.paint(self, c, x, y, cw);
+            self.pages[k] = Some(page);
+        }
+        y += 30.0;
+        c.unclip();
+        self.content_h = y - top;
+        self.paint_scrollbar(c, cx);
+    }
+
+    /// The scroll bar, when everything does not fit.
+    fn paint_scrollbar(&self, c: &mut Canvas, cx: &PaintCx) {
+        if self.content_h > self.view.h + 1.0 {
+            let track = self.view.inset_xy(0.0, 6.0);
+            let h = (track.h * self.view.h / self.content_h).max(36.0);
+            let at = track.y + (track.h - h) * self.scroll / (self.content_h - self.view.h);
+            c.fill_round(rect(cx.w - 9.0, at, 5.0, h), 2.5, self.theme.t3.fade(0.45));
+        }
+    }
+
     // ───────────────────────── dessin ─────────────────────────
 
     pub fn button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, id: Option<Id>) {
@@ -525,7 +766,7 @@ impl Hub {
         };
         c.text(label, r, Font::BodyBold, ink, Align::Center);
         if let Some(id) = id {
-            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update | Id::WhatsNew);
+            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update | Id::WhatsNew | Id::Page(_));
             if !scrolled || (r.y >= self.view.y && r.bottom() <= self.view.bottom()) {
                 self.hits.add(r, id);
             }
@@ -542,8 +783,31 @@ impl Hub {
         let w = cx.w;
         c.gradient_v(rect(0.0, 0.0, w, m::TITLE_H), t.hdr1, t.hdr2);
         self.logo(c, SUITE_LOGO, rect(14.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0));
-        c.text(self.s.title, rect(40.0, 0.0, 200.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
         let cap_x = w - 3.0 * m::CAPTION_W;
+        // the tabs, after the title (which gives way to them in a narrow window); not over the what's new screen
+        let names = [tr("Apps"), tr("Today"), tr("Settings")];
+        let widths = names.map(|n| c.text_width(n, Font::BodyBold) + 26.0);
+        let tabs_w = widths.iter().sum::<f32>() + 8.0;
+        let title_w = c.text_width(self.s.title, Font::BodyBold);
+        let tabs = self.screen.is_none();
+        let titled = !tabs || 40.0 + title_w + 22.0 + tabs_w <= cap_x - 12.0;
+        if titled {
+            c.text(self.s.title, rect(40.0, 0.0, title_w + 8.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
+        }
+        let mut tx = if titled { 40.0 + title_w + 22.0 } else { 40.0 };
+        for (i, name) in names.into_iter().enumerate().filter(|_| tabs) {
+            let r = rect(tx, (m::TITLE_H - 28.0) / 2.0, widths[i], 28.0);
+            if r.right() > cap_x - 8.0 {
+                break;
+            }
+            let (on, hot) = (self.tab as usize == i, self.hover == Some(Id::Tab(i)));
+            if on || hot {
+                c.fill_round(r, 14.0, if on { t.fill2 } else { t.hover });
+            }
+            c.text(name, r, Font::BodyBold, if on && cx.active { t.t1 } else { t.t2 }, Align::Center);
+            self.hits.add(r, Id::Tab(i));
+            tx += widths[i] + 4.0;
+        }
         let glyphs = [(Id::Min, '\u{E921}'), (Id::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Id::Close, '\u{E8BB}')];
         for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
             let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
@@ -601,7 +865,7 @@ impl Hub {
         let t = self.theme.clone();
         let s = self.s;
         let app = ALL[i];
-        let hot = matches!(self.hover, Some(Id::Install(k) | Id::Open(k) | Id::Remove(k) | Id::SetDefault(k)) if k == i);
+        let hot = matches!(self.hover, Some(Id::Install(k) | Id::Open(k) | Id::Remove(k) | Id::SetDefault(k) | Id::More(k)) if k == i);
         c.fill_round(card, 18.0, if hot { t.card.mix(t.t1, 0.03) } else { t.card });
         c.stroke_round(card, 18.0, t.sep, 1.0);
         self.logo(c, i, rect(card.x + 20.0, card.y + 20.0, 56.0, 56.0));
@@ -671,6 +935,9 @@ impl Hub {
                     let rw = c.text_width(s.remove, Font::BodyBold) + 32.0;
                     self.button(c, rect(right - 10.0 - rw, by, rw, 32.0), s.remove, false, (!others_busy).then_some(Id::Remove(i)));
                     right -= 10.0 + rw;
+                    // the three dots of its menu (desktop, start with Windows, data folder), left of Remove
+                    self.paint_more(c, i, rect(right - 10.0 - 32.0, by, 32.0, 32.0));
+                    right -= 10.0 + 32.0;
                 }
                 // bottom left, under the logo: Windows opens its files with it, or the way to ask for it
                 if let Some(state) = self.defaults[i] {
@@ -720,14 +987,29 @@ impl Hub {
             self.hits.add(r, Id::Check);
             taken = r.right() + 16.0;
         }
-        let mut x = cx.w - 24.0;
-        for (label, id) in [(s.whats_new, Id::WhatsNew), (s.notes, Id::Notes), (s.website, Id::Site)] {
-            let lw = c.text_width(label, Font::Small) + 4.0;
-            x -= lw;
-            // la place manque (fenêtre étroite, longue phrase à gauche) : les derniers liens cèdent
-            if x < taken {
+        // from the right; the number says which link gives way first when room is missing (a narrow window, a long
+        // sentence on the left): the website, then the notes, then what's new. The language is the last to go: it
+        // is chosen nowhere else in this window.
+        let links = [(s.whats_new, Id::WhatsNew, 2), (s.notes, Id::Notes, 1), (s.website, Id::Site, 0), (plume_ui::lang::current().name(), Id::Language, 3)];
+        let widths = links.map(|l| c.text_width(l.0, Font::Small) + 4.0);
+        let mut keep = [true; 4];
+        for giving in 0..4 {
+            let n = keep.iter().filter(|k| **k).count();
+            let need: f32 = widths.iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| *w).sum::<f32>() + 18.0 * n.saturating_sub(1) as f32;
+            if need <= cx.w - 24.0 - taken {
                 break;
             }
+            if let Some(k) = links.iter().position(|l| l.2 == giving) {
+                keep[k] = false;
+            }
+        }
+        let mut x = cx.w - 24.0;
+        for (k, (label, id, _)) in links.into_iter().enumerate() {
+            if !keep[k] {
+                continue;
+            }
+            let lw = widths[k];
+            x -= lw;
             let r = rect(x, y + 12.0, lw, 20.0);
             c.text(label, r, Font::Small, if self.hover == Some(id) { t.t1 } else { t.t3 }, Align::Left);
             self.hits.add(r, id);
@@ -735,23 +1017,54 @@ impl Hub {
         }
     }
 
+    /// The list of languages, above the footer on the right: Windows' language, then each language by its own name.
+    fn paint_languages(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        if !self.lang_open {
+            return;
+        }
+        let t = self.theme.clone();
+        let all = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
+        self.hits.add(all, Id::LangDim);
+        let names: Vec<&str> = std::iter::once(self.s.lang_auto).chain(plume_ui::lang::ALL.iter().map(|l| l.2)).collect();
+        // (a low window: the lines get closer rather than leave it)
+        let room = cx.h - FOOT_H - m::TITLE_H - 28.0;
+        let line = (room / names.len() as f32).clamp(22.0, 32.0);
+        let (w, h) = (220.0, line * names.len() as f32 + 12.0);
+        let card = rect((cx.w - 24.0 - w).max(8.0), (cx.h - FOOT_H - 8.0 - h).max(m::TITLE_H + 4.0), w, h);
+        c.fill_round(card, 14.0, t.solid);
+        c.stroke_round(card, 14.0, t.ring, 1.0);
+        self.hits.add(card, Id::DialogDim);
+        let chosen = self.lang_choice.map_or(0, |l| l as usize + 1);
+        for (i, name) in names.iter().enumerate() {
+            let r = rect(card.x + 6.0, card.y + 6.0 + i as f32 * line, w - 12.0, line);
+            if self.hover == Some(Id::Lang(i)) {
+                c.fill_round(r, 8.0, t.fill2);
+            }
+            let (font, ink) = if i == chosen { (Font::BodyBold, t.accent) } else { (Font::Body, t.t1) };
+            c.text(name, r.inset_xy(12.0, 0.0), font, ink, Align::Left);
+            self.hits.add(r, Id::Lang(i));
+        }
+    }
+
     /// Removing an application, or what Windows will ask before "Set as default": a centred card over the dimmed
     /// window, Cancel then Remove (red) or Continue (accent) on the right.
     fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let s = self.s;
-        let (text, ok_label, danger) = match (self.confirm, self.explain) {
-            (Some(i), _) => {
+        let (text, ok_label, danger) = match (&self.asking, self.confirm, self.explain) {
+            (Some(a), ..) => (a.text.clone(), a.ok.clone(), a.danger),
+            (None, Some(i), _) => {
                 let users: Vec<&str> = ALL[i].needed_by().iter().map(|a| a.name()).collect();
                 let text = if users.is_empty() {
                     fill(s.confirm_remove, &[("app", ALL[i].name())])
                 } else {
                     fill(s.confirm_remove_needed, &[("app", ALL[i].name()), ("users", &users.join(", "))])
                 };
-                (text, s.remove, true)
+                (text, s.remove.to_string(), true)
             }
-            (None, Some(i)) => (fill(s.default_explain, &[("app", ALL[i].name())]), s.continue_, false),
+            (None, None, Some(i)) => (fill(s.default_explain, &[("app", ALL[i].name())]), s.continue_.to_string(), false),
             _ => return,
         };
+        let ok_label = ok_label.as_str();
         let t = self.theme.clone();
         let dim = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
         c.fill(dim, Color::hexa(0x000000, if t.dark { 0.5 } else { 0.28 }));
@@ -811,6 +1124,15 @@ impl Handler for Hub {
             self.paint_toast(c, cx);
             return;
         }
+        if self.tab != Tab::Apps {
+            self.paint_tab(c, cx);
+            self.paint_footer(c, cx);
+            self.paint_languages(c, cx);
+            self.paint_head(c, cx);
+            self.paint_toast(c, cx);
+            self.paint_confirm(c, cx);
+            return;
+        }
         // la liste défile entre la barre de titre et le pied
         self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H - FOOT_H).max(0.0));
         self.clamp_scroll();
@@ -849,14 +1171,10 @@ impl Handler for Hub {
         y += 16.0;
         c.unclip();
         self.content_h = y - top;
-        // la barre de défilement, quand tout ne tient pas
-        if self.content_h > self.view.h + 1.0 {
-            let track = self.view.inset_xy(0.0, 6.0);
-            let h = (track.h * self.view.h / self.content_h).max(36.0);
-            let at = track.y + (track.h - h) * self.scroll / (self.content_h - self.view.h);
-            c.fill_round(rect(cx.w - 9.0, at, 5.0, h), 2.5, t.t3.fade(0.45));
-        }
+        self.paint_scrollbar(c, cx);
         self.paint_footer(c, cx);
+        self.paint_languages(c, cx);
+        self.paint_menu(c, cx);
         self.paint_head(c, cx);
         self.paint_toast(c, cx);
         self.paint_confirm(c, cx);
@@ -866,6 +1184,17 @@ impl Handler for Hub {
         if self.screen.is_some() && self.screen_event(&ev, cx) {
             return;
         }
+        // the page that shows sees every event first (not under a dialog or the list of languages)
+        if self.asking.is_none()
+            && self.confirm.is_none()
+            && self.explain.is_none()
+            && !self.lang_open
+            && let Some(k) = self.page_now()
+            && self.with_page(k, cx, |page, hub, cx| page.event(&ev, hub, cx)) == Some(true)
+        {
+            return;
+        }
+        let dialog = self.confirm.is_some() || self.explain.is_some() || self.asking.is_some();
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).copied();
@@ -893,13 +1222,24 @@ impl Handler for Hub {
                 }
                 cx.repaint();
             }
-            Event::Key { vk: 0x1B, .. } if self.confirm.is_some() || self.explain.is_some() => {
-                self.confirm = None;
-                self.explain = None;
+            Event::Key { vk: 0x1B, .. } if self.lang_open => {
+                self.lang_open = false;
                 cx.repaint();
             }
-            Event::Wheel { .. } | Event::Key { .. } if self.confirm.is_some() || self.explain.is_some() => {}
+            Event::Key { vk: 0x1B, .. } if self.menu.is_some() && !dialog => {
+                self.menu = None;
+                cx.repaint();
+            }
+            Event::Key { vk: 0x1B, .. } if dialog => {
+                self.confirm = None;
+                self.explain = None;
+                self.asking = None;
+                cx.repaint();
+            }
+            Event::Wheel { .. } | Event::Key { .. } if dialog => {}
             Event::Wheel { dy, .. } => {
+                // the card menu would stay behind its button
+                self.menu = None;
                 self.scroll -= dy * 72.0;
                 self.clamp_scroll();
                 // ce qui est sous la souris a changé
@@ -926,6 +1266,9 @@ impl Handler for Hub {
             }
             Event::Active(true) => {
                 self.refresh();
+                if let Some(k) = self.page_now() {
+                    self.with_page(k, cx, |page, hub, cx| page.shown(hub, cx));
+                }
                 cx.repaint();
             }
             Event::Opened(text) => {
@@ -947,6 +1290,8 @@ impl Handler for Hub {
             // fermer sans répondre la fenêtre ouverte au démarrage : demain
             Event::Close if self.from_startup && self.screen_is_new() && matches!(self.upd, Upd::Available(_) | Upd::Failed(_)) => self.postpone(),
             Event::Resized | Event::Scale | Event::Active(false) => cx.repaint(),
+            // Windows changed its theme or its accent colour: the hub follows when it is chosen to (Appearance)
+            Event::SystemTheme => crate::pages::look::apply(self, cx),
             _ => {}
         }
     }
@@ -954,7 +1299,7 @@ impl Handler for Hub {
     fn area(&self, p: Pt) -> Area {
         match self.hits.at(p) {
             Some(Id::Max) => Area::MaxButton,
-            Some(Id::Min | Id::Close) => Area::Control,
+            Some(Id::Min | Id::Close | Id::Tab(_)) => Area::Control,
             _ if p.y < m::TITLE_H => Area::Caption,
             _ => Area::Client,
         }

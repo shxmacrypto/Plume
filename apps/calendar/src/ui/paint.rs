@@ -1,7 +1,7 @@
 //! Drawing the frame: title bar (with the quick-add box), toolbar, sidebar (mini month, calendars), and what floats
 //! above the views: event details, menus, dialogs, the toast and the reminders.
 
-use super::{App, ConfirmAct, DlgKind, Drag, Field, Id, OccRef, View, color, editor};
+use super::{App, ConfirmAct, DlgKind, Drag, Field, Id, MENU_W, OccRef, View, color, editor};
 use crate::{
     date::Date,
     i18n::{self, tr},
@@ -321,20 +321,7 @@ impl App {
         match self.view {
             View::Month => i18n::month_year(self.anchor),
             View::Day => i18n::cap(&i18n::long_date_year(self.anchor)),
-            View::Week | View::Agenda => {
-                let last = b.add_days(-1);
-                if a.m == last.m && a.y == last.y {
-                    if i18n::french() {
-                        format!("{} – {} {} {}", a.d, last.d, i18n::month(a.m), a.y)
-                    } else {
-                        format!("{} {} – {}, {}", i18n::month(a.m), a.d, last.d, a.y)
-                    }
-                } else if a.y == last.y {
-                    format!("{} – {}, {}", i18n::short_date(a), i18n::short_date(last), a.y)
-                } else {
-                    format!("{} {} – {} {}", i18n::short_date(a), a.y, i18n::short_date(last), last.y)
-                }
-            }
+            View::Week | View::Agenda => i18n::span(a, b.add_days(-1)),
         }
     }
 
@@ -575,9 +562,12 @@ impl App {
         let t = self.t.clone();
         let labels: Vec<String> = menu.items.iter().map(|(l, _)| l.clone()).collect();
         let colors = menu.colors_for;
-        let at = menu.at;
-        let w = 236.0;
-        let h = 12.0 + labels.len() as f32 * 40.0 + if colors.is_some() { 74.0 } else { 0.0 };
+        let (at, checked, hi) = (menu.at, menu.checked, menu.hi);
+        let w = MENU_W;
+        let extra = 12.0 + if colors.is_some() { 74.0 } else { 0.0 };
+        // a long menu (the languages) gets lower lines rather than going out of the window
+        let line = ((cx.h - m::TITLE_H - 12.0 - extra) / labels.len().max(1) as f32).clamp(26.0, 40.0);
+        let h = extra + labels.len() as f32 * line;
         let x = at.x.min(cx.w - w - 8.0);
         let y = at.y.min(cx.h - h - 8.0).max(m::TITLE_H + 4.0);
         let card = rect(x, y, w, h);
@@ -599,15 +589,19 @@ impl App {
             yy += 6.0;
         }
         for (k, label) in labels.iter().enumerate() {
-            let r = rect(x + 6.0, yy, w - 12.0, 40.0);
+            let r = rect(x + 6.0, yy, w - 12.0, line);
             let id = Id::MenuItem(k);
-            if self.hot(&id) {
+            if self.hot(&id) || hi == Some(k) {
                 c.fill_round(r, 10.0, t.hover);
             }
             let red = label == tr("Remove");
-            c.text(label, r.inset_xy(12.0, 0.0), Font::Body, if red { t.red } else { t.t1 }, Align::Left);
+            let on = checked == Some(k);
+            c.text(label, rect(r.x + 12.0, r.y, r.w - 44.0, r.h), if on { Font::BodyBold } else { Font::Body }, if red { t.red } else { t.t1 }, Align::Left);
+            if on {
+                c.icon(&icons::CHECK, rect(r.right() - 28.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), t.accent);
+            }
             self.hits.add(r, id);
-            yy += 40.0;
+            yy += line;
         }
     }
 

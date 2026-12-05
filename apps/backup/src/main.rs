@@ -13,44 +13,33 @@
 mod cli;
 mod engine;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod settings;
 mod sys;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod today;
 mod ui;
 
 use plume_ui::{Gfx, window};
 use std::{cell::Cell, rc::Rc};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            Ole::OleInitialize,
-            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        },
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    System::{
+        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+        Ole::OleInitialize,
     },
-    core::w,
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
+    },
 };
 
+/// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
+/// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
+    plume_ui::look::dark("system")
 }
 
 fn main() {

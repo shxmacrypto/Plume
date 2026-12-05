@@ -5,6 +5,7 @@
 //!   {"cmd":"click","id":"Install(1)"}     un clic sur un élément (son nom tel que `hits` le donne)
 //!   {"cmd":"hits"}                        les éléments cliquables et leur rectangle
 //!   {"cmd":"refresh"}                     relit ce qui est installé
+//!   {"cmd":"update"}                      « Mettre à jour » (vérifie d'abord s'il le faut), sans dessin
 //!   {"cmd":"key","vk":39}                 une touche
 //!   {"cmd":"hover","id":"Slide"}         la souris sur un élément (sans nom : elle s'en va)
 //!   {"cmd":"wheel","dy":-1}               la molette (dx : le pavé tactile)
@@ -12,8 +13,13 @@
 //!   {"cmd":"resize","w":560,"h":560}      la taille de la fenêtre
 //!   {"cmd":"close"}                       la croix de la fenêtre
 //!   {"cmd":"reveal","app":9}              fait défiler la liste jusqu'à la carte de cette application
+//!   {"cmd":"tab","tab":"settings","sub":2}  shows a tab (apps, today, settings) and, for Settings, one of its pages
+//!   {"cmd":"page"}                        what the page that shows reports (its `state()`)
+//!   {"cmd":"act","n":3}                   a click on the place `n` of the page that shows, without needing a paint
+//!   {"cmd":"card","app":12}               the "more" button of an app's card (its menu opens or closes), without a paint
+//!   {"cmd":"card","app":12,"line":0}      that menu opened, then its line `line` clicked
 
-use crate::ui::{Hub, Upd};
+use crate::ui::{Hub, Tab, Upd};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
@@ -53,8 +59,47 @@ fn run(sender: &Sender, line: &str) -> String {
         let out = match h.as_any().downcast_mut::<Hub>() {
             Some(hub) => match cmd["cmd"].as_str().unwrap_or("") {
                 "state" => state(hub),
+                // the "Update" of the list (or of another app): checks if needed, then updates the whole suite
+                "update" => {
+                    hub.update_requested();
+                    cx.repaint();
+                    state(hub)
+                }
                 "refresh" => {
                     hub.refresh();
+                    cx.repaint();
+                    state(hub)
+                }
+                "tab" => {
+                    let tab = match cmd["tab"].as_str().unwrap_or("") {
+                        "today" => Tab::Today,
+                        "settings" => Tab::Settings,
+                        _ => Tab::Apps,
+                    };
+                    hub.show_tab(tab, cmd["sub"].as_u64().map_or(hub.sub, |n| n as usize), cx);
+                    state(hub)
+                }
+                "page" => hub.page_now().and_then(|k| hub.pages[k].as_ref().map(|p| p.state())).unwrap_or(Value::Null),
+                "act" => {
+                    let n = cmd["n"].as_u64().unwrap_or(0) as u16;
+                    if let Some(k) = hub.page_now() {
+                        hub.with_page(k, cx, |page, hub, cx| page.act(n, hub, cx));
+                    }
+                    cx.repaint();
+                    state(hub)
+                }
+                "card" => {
+                    let i = cmd["app"].as_u64().unwrap_or(0) as usize;
+                    if i < crate::apps::COUNT {
+                        match cmd["line"].as_u64() {
+                            Some(k) => {
+                                hub.menu = None;
+                                hub.toggle_menu(i);
+                                hub.menu_act(k as usize, cx);
+                            }
+                            None => hub.toggle_menu(i),
+                        }
+                    }
                     cx.repaint();
                     state(hub)
                 }
@@ -152,6 +197,9 @@ fn state(hub: &Hub) -> Value {
         "busy": hub.busy.map(|(i, install)| json!({ "app": i, "install": install })),
         "update": upd,
         "toast": hub.toast.as_ref().map(|(t, _)| t.clone()),
+        "tab": format!("{:?}", hub.tab),
+        "sub": hub.sub,
+        "asking": hub.asking.as_ref().map(|a| json!({ "text": a.text, "ok": a.ok, "danger": a.danger, "n": a.n })),
         "hover": hub.hover.map(|id| format!("{id:?}")),
         "scroll": hub.scroll,
         "hwnd": hub.win.hwnd.0 as isize,
@@ -169,6 +217,9 @@ fn state(hub: &Hub) -> Value {
         "settings_link": hub.settings_link,
         "broken": crate::apps::ALL.iter().map(|a| a.broken().is_some()).collect::<Vec<_>>(),
         "startup_on": hub.startup_on,
+        // the card menu that is open (card_menu.rs): its app and lines; the last data folder it opened
+        "menu": hub.menu.map(|i| json!({ "app": i, "lines": hub.menu_lines_now.iter().map(|l| format!("{l:?}")).collect::<Vec<_>>() })),
+        "opened": hub.opened,
         "from_startup": hub.from_startup,
         "focused": hub.win.is_active(),
         "screen": hub.screen.as_ref().map(|s| json!({

@@ -5,10 +5,6 @@ use super::i18n::Lang;
 use plume_ui::{Color, window::Placement};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use windows::{
-    Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-    core::PCWSTR,
-};
 
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -27,23 +23,9 @@ pub struct Settings {
     pub threads: bool,
 }
 
-/// Windows est-il réglé sur le thème sombre pour les applications ?
+/// Sombre ou non sans réglage propre : le choix de Plume Suite (Apparence), sinon du navigateur, sinon de Windows.
 pub fn system_dark() -> bool {
-    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
-    let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), wide("AppsUseLightTheme"));
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(key.as_ptr()),
-            PCWSTR(name.as_ptr()),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
+    plume_ui::look::dark("system")
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -100,15 +82,17 @@ impl Settings {
         Lang::parse(&self.lang)
     }
 
-    /// L'accent : le rose de l'icône de Plume Mail, sauf s'il est choisi dans ses réglages.
+    /// L'accent : celui choisi dans ses réglages, sinon dans Plume Suite (Apparence), sinon le rose de son icône.
     pub fn accent_color(&self) -> Color {
-        self.accent.unwrap_or_else(|| Color::hex(if self.dark() { 0xff375f } else { 0xff2d55 }))
+        let own = Color::hex(if self.dark() { 0xff375f } else { 0xff2d55 });
+        self.accent.unwrap_or_else(|| plume_ui::look::accent(Some(own)).unwrap_or(own))
     }
 
+    /// Son propre thème, sinon celui de Plume Suite, du navigateur ou de Windows (`plume_ui::look`).
     pub fn dark(&self) -> bool {
-        match self.theme.as_str() {
-            "dark" => true,
-            "light" => false,
+        match (self.own_theme, self.theme.as_str()) {
+            (true, "dark") => true,
+            (true, "light") => false,
             _ => system_dark(),
         }
     }

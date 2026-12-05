@@ -1,0 +1,671 @@
+{
+ "app": "clean",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Drives",
+   "fr": "Lecteurs"
+  },
+  {
+   "id": 1,
+   "en": "Map",
+   "fr": "Carte"
+  },
+  {
+   "id": 2,
+   "en": "Cleanup",
+   "fr": "Nettoyage"
+  },
+  {
+   "id": 3,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 4,
+   "en": "Local Disk",
+   "fr": "Disque local"
+  },
+  {
+   "id": 5,
+   "en": "USB drive",
+   "fr": "Clé USB"
+  },
+  {
+   "id": 6,
+   "en": "Test folder",
+   "fr": "Dossier d’essai"
+  },
+  {
+   "id": 7,
+   "en": " · read in {t}",
+   "fr": " · lu en {t}"
+  },
+  {
+   "id": 8,
+   "en": " · some folders could not be read",
+   "fr": " · certains dossiers n’ont pas pu être lus"
+  },
+  {
+   "id": 9,
+   "en": "A folder",
+   "fr": "Un dossier"
+  },
+  {
+   "id": 10,
+   "en": "A test build does not restart as administrator.",
+   "fr": "Une version d’essai ne redémarre pas en administrateur."
+  },
+  {
+   "id": 11,
+   "en": "Biggest files",
+   "fr": "Plus gros fichiers"
+  },
+  {
+   "id": 12,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 13,
+   "en": "Changed",
+   "fr": "Modifié"
+  },
+  {
+   "id": 14,
+   "en": "Choose a drive",
+   "fr": "Choisir un lecteur"
+  },
+  {
+   "id": 15,
+   "en": "Choose a folder to scan",
+   "fr": "Choisir un dossier à analyser"
+  },
+  {
+   "id": 16,
+   "en": "Choose a folder…",
+   "fr": "Choisir un dossier…"
+  },
+  {
+   "id": 17,
+   "en": "Clean now?",
+   "fr": "Nettoyer maintenant ?"
+  },
+  {
+   "id": 18,
+   "en": "Clean selected",
+   "fr": "Nettoyer la sélection"
+  },
+  {
+   "id": 19,
+   "en": "Clean",
+   "fr": "Nettoyer"
+  },
+  {
+   "id": 20,
+   "en": "Cleaning…",
+   "fr": "Nettoyage…"
+  },
+  {
+   "id": 21,
+   "en": "Close {name} first",
+   "fr": "Fermez d’abord {name}"
+  },
+  {
+   "id": 22,
+   "en": "Comparing files… {size} read",
+   "fr": "Comparaison des fichiers… {size} lus"
+  },
+  {
+   "id": 23,
+   "en": "Copy path",
+   "fr": "Copier le chemin"
+  },
+  {
+   "id": 24,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 25,
+   "en": "Done",
+   "fr": "Terminé"
+  },
+  {
+   "id": 26,
+   "en": "Empty folder",
+   "fr": "Dossier vide"
+  },
+  {
+   "id": 27,
+   "en": "Empty the Recycle Bin to get the space back.",
+   "fr": "Videz la Corbeille pour récupérer la place."
+  },
+  {
+   "id": 28,
+   "en": "Everything else goes to the Recycle Bin: you can still get it back.",
+   "fr": "Tout le reste va dans la Corbeille : vous pouvez encore le récupérer."
+  },
+  {
+   "id": 29,
+   "en": "Explorer",
+   "fr": "Explorateur"
+  },
+  {
+   "id": 30,
+   "en": "Files are removed for good (the Recycle Bin is off in the settings).",
+   "fr": "Les fichiers sont supprimés définitivement (la Corbeille est désactivée dans les réglages)."
+  },
+  {
+   "id": 31,
+   "en": "Find duplicates",
+   "fr": "Chercher les doublons"
+  },
+  {
+   "id": 32,
+   "en": "Free up space",
+   "fr": "Libérer de la place"
+  },
+  {
+   "id": 33,
+   "en": "In the Recycle Bin you can still get them back until you empty it.",
+   "fr": "Dans la Corbeille, vous pouvez encore les récupérer tant que vous ne la videz pas."
+  },
+  {
+   "id": 34,
+   "en": "In this folder",
+   "fr": "Dans ce dossier"
+  },
+  {
+   "id": 35,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 36,
+   "en": "Look",
+   "fr": "Apparence"
+  },
+  {
+   "id": 37,
+   "en": "From this size:",
+   "fr": "À partir de :"
+  },
+  {
+   "id": 38,
+   "en": "Looked for among files from:",
+   "fr": "Cherchés parmi les fichiers à partir de :"
+  },
+  {
+   "id": 39,
+   "en": "No scan yet",
+   "fr": "Pas encore d’analyse"
+  },
+  {
+   "id": 40,
+   "en": "Last scan: {path}, {size}",
+   "fr": "Dernière analyse : {path}, {size}"
+  },
+  {
+   "id": 41,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 42,
+   "en": "Looking at temporary files, caches and downloads…",
+   "fr": "Examen des fichiers temporaires, des caches et des téléchargements…"
+  },
+  {
+   "id": 43,
+   "en": "Measuring…",
+   "fr": "Mesure…"
+  },
+  {
+   "id": 44,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 45,
+   "en": "Needs administrator",
+   "fr": "Droits d’administrateur requis"
+  },
+  {
+   "id": 46,
+   "en": "Not touched for at least:",
+   "fr": "Pas ouverts depuis au moins :"
+  },
+  {
+   "id": 47,
+   "en": "Nothing goes online. Scans stay on this PC and are not saved.",
+   "fr": "Rien ne passe par Internet. Les analyses restent sur ce PC et ne sont pas enregistrées."
+  },
+  {
+   "id": 48,
+   "en": "Nothing here.",
+   "fr": "Rien ici."
+  },
+  {
+   "id": 49,
+   "en": "Nothing to clean",
+   "fr": "Rien à nettoyer"
+  },
+  {
+   "id": 50,
+   "en": "OK",
+   "fr": "OK"
+  },
+  {
+   "id": 51,
+   "en": "Old downloads",
+   "fr": "Anciens téléchargements"
+  },
+  {
+   "id": 52,
+   "en": "Open here",
+   "fr": "Ouvrir ici"
+  },
+  {
+   "id": 53,
+   "en": "Open in Plume FEx",
+   "fr": "Ouvrir dans Plume FEx"
+  },
+  {
+   "id": 54,
+   "en": "Open the map",
+   "fr": "Ouvrir la carte"
+  },
+  {
+   "id": 55,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 56,
+   "en": "Path copied.",
+   "fr": "Chemin copié."
+  },
+  {
+   "id": 57,
+   "en": "Pick a drive to see what fills it. Nothing is changed by a scan.",
+   "fr": "Choisissez un lecteur pour voir ce qui le remplit. Une analyse ne change rien."
+  },
+  {
+   "id": 58,
+   "en": "Plume Clean closes and opens again; Windows asks you first.",
+   "fr": "Plume Clean se ferme et se rouvre ; Windows vous demande d’abord."
+  },
+  {
+   "id": 59,
+   "en": "Plume FEx is not installed. Install it from Plume Suite.",
+   "fr": "Plume FEx n’est pas installé. Installez-le depuis Plume Suite."
+  },
+  {
+   "id": 60,
+   "en": "Plume FEx",
+   "fr": "Plume FEx"
+  },
+  {
+   "id": 61,
+   "en": "Refresh",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 62,
+   "en": "Removed files",
+   "fr": "Fichiers supprimés"
+  },
+  {
+   "id": 63,
+   "en": "Rescan",
+   "fr": "Analyser à nouveau"
+  },
+  {
+   "id": 64,
+   "en": "Restart as administrator",
+   "fr": "Redémarrer en administrateur"
+  },
+  {
+   "id": 65,
+   "en": "Restart as administrator?",
+   "fr": "Redémarrer en administrateur ?"
+  },
+  {
+   "id": 66,
+   "en": "Restart",
+   "fr": "Redémarrer"
+  },
+  {
+   "id": 67,
+   "en": "Review",
+   "fr": "Choisir"
+  },
+  {
+   "id": 68,
+   "en": "Scan a drive first",
+   "fr": "Analysez d’abord un lecteur"
+  },
+  {
+   "id": 69,
+   "en": "Scan a drive or a folder to see what fills it.",
+   "fr": "Analysez un lecteur ou un dossier pour voir ce qui le remplit."
+  },
+  {
+   "id": 70,
+   "en": "Scan only one folder, faster.",
+   "fr": "N’analyser qu’un dossier, plus vite."
+  },
+  {
+   "id": 71,
+   "en": "Scan stopped.",
+   "fr": "Analyse arrêtée."
+  },
+  {
+   "id": 72,
+   "en": "Scan",
+   "fr": "Analyser"
+  },
+  {
+   "id": 73,
+   "en": "Scanning…",
+   "fr": "Analyse…"
+  },
+  {
+   "id": 74,
+   "en": "Selected: {size}",
+   "fr": "Sélection : {size}"
+  },
+  {
+   "id": 75,
+   "en": "Send to the Recycle Bin",
+   "fr": "Envoyer dans la Corbeille"
+  },
+  {
+   "id": 76,
+   "en": "Show in Explorer",
+   "fr": "Afficher dans l’Explorateur"
+  },
+  {
+   "id": 77,
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 78,
+   "en": "Some of Windows' own files need administrator rights.",
+   "fr": "Certains fichiers de Windows demandent des droits d’administrateur."
+  },
+  {
+   "id": 79,
+   "en": "Stop",
+   "fr": "Arrêter"
+  },
+  {
+   "id": 80,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 81,
+   "en": "Test mode: files in the test folder are removed for good.",
+   "fr": "Mode d’essai : les fichiers du dossier d’essai sont supprimés définitivement."
+  },
+  {
+   "id": 82,
+   "en": "The Recycle Bin is emptied: what is in it is gone for good.",
+   "fr": "La Corbeille est vidée : ce qu’elle contient disparaît définitivement."
+  },
+  {
+   "id": 83,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 84,
+   "en": "This folder holds nothing that takes space.",
+   "fr": "Ce dossier ne contient rien qui prenne de la place."
+  },
+  {
+   "id": 85,
+   "en": "Tick all copies but the oldest",
+   "fr": "Cocher toutes les copies sauf la plus ancienne"
+  },
+  {
+   "id": 86,
+   "en": "Tick all",
+   "fr": "Tout cocher"
+  },
+  {
+   "id": 87,
+   "en": "Tick what you want to clean.",
+   "fr": "Cochez ce que vous voulez nettoyer."
+  },
+  {
+   "id": 88,
+   "en": "Untick all",
+   "fr": "Tout décocher"
+  },
+  {
+   "id": 89,
+   "en": "Windows could not open it.",
+   "fr": "Windows n’a pas pu l’ouvrir."
+  },
+  {
+   "id": 90,
+   "en": "Windows did not give administrator rights.",
+   "fr": "Windows n’a pas donné les droits d’administrateur."
+  },
+  {
+   "id": 91,
+   "en": "Windows' own files can only be cleaned with administrator rights.",
+   "fr": "Les fichiers propres à Windows ne se nettoient qu’avec les droits d’administrateur."
+  },
+  {
+   "id": 92,
+   "en": "Your drives",
+   "fr": "Vos lecteurs"
+  },
+  {
+   "id": 93,
+   "en": "empty",
+   "fr": "vide"
+  },
+  {
+   "id": 94,
+   "en": "{a} of {b} ticked",
+   "fr": "{a} sur {b} cochés"
+  },
+  {
+   "id": 95,
+   "en": "{a} of {b} ticked, {size}",
+   "fr": "{a} sur {b} cochés, {size}"
+  },
+  {
+   "id": 96,
+   "en": "{free} free of {total}",
+   "fr": "{free} libres sur {total}"
+  },
+  {
+   "id": 97,
+   "en": "{n} days",
+   "fr": "{n} jours"
+  },
+  {
+   "id": 98,
+   "en": "{n} files so far",
+   "fr": "{n} fichiers pour l’instant"
+  },
+  {
+   "id": 99,
+   "en": "{n} in use, left in place.",
+   "fr": "{n} en cours d’utilisation, laissés en place."
+  },
+  {
+   "id": 100,
+   "en": "{n} items",
+   "fr": "{n} éléments"
+  },
+  {
+   "id": 101,
+   "en": "1 item",
+   "fr": "1 élément"
+  },
+  {
+   "id": 102,
+   "en": "{n} not touched: Plume Clean never removes them there.",
+   "fr": "{n} non touchés : Plume Clean n’y supprime jamais rien."
+  },
+  {
+   "id": 103,
+   "en": "{size} can be freed safely. Nothing is ticked until you choose.",
+   "fr": "{size} peuvent être libérés sans risque. Rien n’est coché tant que vous ne choisissez pas."
+  },
+  {
+   "id": 104,
+   "en": "{size} freed.",
+   "fr": "{size} libérés."
+  },
+  {
+   "id": 105,
+   "en": "{size} in {n} files",
+   "fr": "{size} dans {n} fichiers"
+  },
+  {
+   "id": 106,
+   "en": "{used} used",
+   "fr": "{used} utilisés"
+  },
+  {
+   "id": 107,
+   "en": "Temporary files",
+   "fr": "Fichiers temporaires"
+  },
+  {
+   "id": 108,
+   "en": "Windows temporary files",
+   "fr": "Fichiers temporaires de Windows"
+  },
+  {
+   "id": 109,
+   "en": "Recycle Bin",
+   "fr": "Corbeille"
+  },
+  {
+   "id": 110,
+   "en": "Edge cache",
+   "fr": "Cache d’Edge"
+  },
+  {
+   "id": 111,
+   "en": "Chrome cache",
+   "fr": "Cache de Chrome"
+  },
+  {
+   "id": 112,
+   "en": "Firefox cache",
+   "fr": "Cache de Firefox"
+  },
+  {
+   "id": 113,
+   "en": "Plume Web cache",
+   "fr": "Cache de Plume Web"
+  },
+  {
+   "id": 114,
+   "en": "Thumbnail cache",
+   "fr": "Cache des miniatures"
+  },
+  {
+   "id": 115,
+   "en": "Crash reports",
+   "fr": "Rapports de plantage"
+  },
+  {
+   "id": 116,
+   "en": "Windows crash dumps",
+   "fr": "Vidages mémoire de Windows"
+  },
+  {
+   "id": 117,
+   "en": "Windows Update leftovers",
+   "fr": "Restes de Windows Update"
+  },
+  {
+   "id": 118,
+   "en": "Large files",
+   "fr": "Gros fichiers"
+  },
+  {
+   "id": 119,
+   "en": "Duplicate files",
+   "fr": "Fichiers en double"
+  },
+  {
+   "id": 120,
+   "en": "Empty folders",
+   "fr": "Dossiers vides"
+  },
+  {
+   "id": 121,
+   "en": "Files apps left behind while they worked. Apps make new ones when they need them; files still in use are skipped.",
+   "fr": "Des fichiers laissés par les applications pendant leur travail. Elles en refont quand il le faut ; ceux encore utilisés sont ignorés."
+  },
+  {
+   "id": 122,
+   "en": "The same for Windows itself and its services.",
+   "fr": "La même chose pour Windows et ses services."
+  },
+  {
+   "id": 123,
+   "en": "Files you already deleted. Emptying it removes them for good.",
+   "fr": "Des fichiers que vous avez déjà supprimés. La vider les efface définitivement."
+  },
+  {
+   "id": 124,
+   "en": "Copies of web pages and pictures kept to load sites faster. Sites load a bit slower the first time again. Your history, passwords and sign-ins stay.",
+   "fr": "Des copies de pages et d’images gardées pour charger les sites plus vite. Les sites seront un peu plus lents la première fois. L’historique, les mots de passe et les connexions restent."
+  },
+  {
+   "id": 125,
+   "en": "Small previews of your pictures and videos. Windows draws them again when you open a folder.",
+   "fr": "Les petits aperçus de vos images et vidéos. Windows les redessine quand vous ouvrez un dossier."
+  },
+  {
+   "id": 126,
+   "en": "Reports written when an app crashed. Only useful to send to its makers.",
+   "fr": "Des rapports écrits quand une application a planté. Utiles seulement pour ses créateurs."
+  },
+  {
+   "id": 127,
+   "en": "Memory copies Windows wrote after a crash or an error report.",
+   "fr": "Des copies de la mémoire écrites par Windows après un plantage ou un rapport d’erreur."
+  },
+  {
+   "id": 128,
+   "en": "Update files Windows already installed. Windows downloads them again if it needs them.",
+   "fr": "Des fichiers de mise à jour déjà installés. Windows les retélécharge s’il en a besoin."
+  },
+  {
+   "id": 129,
+   "en": "Things in your Downloads folder you have not touched for a long time. Look before you tick.",
+   "fr": "Ce que vous n’avez pas ouvert depuis longtemps dans Téléchargements. Regardez avant de cocher."
+  },
+  {
+   "id": 130,
+   "en": "The biggest files of the last scan. Nothing is ticked: choose what you no longer need.",
+   "fr": "Les plus gros fichiers de la dernière analyse. Rien n’est coché : choisissez ce dont vous n’avez plus besoin."
+  },
+  {
+   "id": 131,
+   "en": "Files with exactly the same content in several places. Keeping one copy is enough.",
+   "fr": "Des fichiers au contenu identique à plusieurs endroits. Une seule copie suffit."
+  },
+  {
+   "id": 132,
+   "en": "Folders with nothing inside, from the last scan.",
+   "fr": "Des dossiers sans rien dedans, trouvés par la dernière analyse."
+  }
+ ]
+}

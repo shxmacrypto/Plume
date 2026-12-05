@@ -13,6 +13,7 @@ const UI: &[&str] = &[
     ";",
     "@src/ui/i18n.js",
     "@src/ui/i18n07.js",
+    "@src/ui/i18n_more.js",
     "@src/ui/app.js",
     "@src/ui/settings.js",
     "@src/ui/pure07.js",

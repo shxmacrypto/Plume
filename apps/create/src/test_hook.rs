@@ -108,6 +108,8 @@ fn run(sender: &Sender, line: &str) -> String {
                 let mods = Mods { ctrl: b("ctrl"), shift: b("shift"), alt: b("alt") };
                 let r = match cmd["cmd"].as_str().unwrap_or("") {
                     "state" => state(app),
+                    // the language the interface speaks now (the Language setting, else Plume's or Windows')
+                    "ui_lang" => json!({ "ui": plume_ui::lang::current().code() }),
                     "hits" => json!(app.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
                     "click" => click(app, cmd["id"].as_str().unwrap_or(""), cmd["clicks"].as_u64().unwrap_or(1) as u8, mods, cx),
                     "move" => {

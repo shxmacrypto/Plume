@@ -6,8 +6,13 @@ pub mod whatsnew;
 
 /// Dépôt GitHub de la suite (le même que `REPO` dans le navigateur, réécrit par release.ps1).
 pub const REPO: &str = "shxmacrypto/Plume";
-/// Version de la suite : toutes les applications partagent celle de l'espace de travail.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version de la suite : toutes les applications partagent celle de l'espace de travail. PLUME_TEST_VERSION, au
+/// moment de compiler, en donne une autre : seulement pour les essais (deux versions de suite à installer l'une après
+/// l'autre) ; jamais dans un build publié (build.ps1 ne la donne pas).
+pub const VERSION: &str = match option_env!("PLUME_TEST_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
 
 // Mises à jour intégrées : Plume lit sa dernière version publiée sur GitHub, télécharge PlumeSetup.exe,
 // vérifie son empreinte SHA-256 (publiée par GitHub) puis le lance avec --update. L'installeur remplace
@@ -225,6 +230,16 @@ fn fetch_latest() -> Result<Release, String> {
     Ok(Release { tag, page: j["html_url"].as_str().unwrap_or("").to_string(), asset })
 }
 
+/// L'installeur publié d'une version donnée (« 1.6.0 ») : Plume Suite le retélécharge quand la copie qu'elle garde
+/// manque ou est abîmée (Réglages › Réparer). `download` le vérifie avec le PlumeSetup.exe.sha256 publié à côté,
+/// comme une mise à jour. None : pas un numéro de version.
+pub fn release_asset(version: &str) -> Option<Asset> {
+    let v = whatsnew::clean_version(version)?;
+    let feed = feed();
+    let base = if local(&feed) { format!("{}/releases/download/v{v}", origin(&feed)) } else { format!("https://github.com/{REPO}/releases/download/v{v}") };
+    Some(Asset { url: format!("{base}/{ASSET}"), size: 0, sha_url: format!("{base}/{ASSET}.sha256"), digest: String::new() })
+}
+
 /// L'empreinte SHA-256 de `data`, en hexadécimal minuscule (pour les apps qui vérifient leurs propres téléchargements).
 pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
@@ -256,6 +271,10 @@ pub fn download(a: &Asset, tag: &str, dir: &Path, progress: &mut dyn FnMut(u32))
     // à chaque pour cent, et au moins chaque seconde tant que des données arrivent :
     // l'interface distingue ainsi un téléchargement lent d'un téléchargement bloqué
     let body = get(&a.url, &mut |n| {
+        // (taille inconnue : `release_asset`) pas de pourcentage plutôt qu'un faux
+        if a.size == 0 {
+            return;
+        }
         let p = ((n as u64 * 100) / size).min(100) as u32;
         if p != shown || at.elapsed() >= Duration::from_secs(1) {
             (shown, at) = (p, Instant::now());
@@ -642,6 +661,52 @@ mod tests {
         assert!(!trusted("https://evil.example/PlumeSetup.exe", &gh));
         assert!(trusted("http://127.0.0.1:4810/PlumeSetup.exe", "http://127.0.0.1:4810/latest.json"));
         assert!(!trusted("http://127.0.0.1:9999/PlumeSetup.exe", "http://127.0.0.1:4810/latest.json"));
+    }
+
+    /// L'installeur d'une version donnée : l'adresse des versions publiées (ou du serveur local), vérifié avec le
+    /// .sha256 publié à côté ; une empreinte qui ne correspond pas est refusée.
+    #[test]
+    fn installer_of_a_given_version() {
+        let _one = one_at_a_time();
+        unsafe { std::env::remove_var("PLUME_UPDATE_FEED") };
+        let a = release_asset("1.5.0").unwrap();
+        assert_eq!(a.url, format!("https://github.com/{REPO}/releases/download/v1.5.0/PlumeSetup.exe"));
+        assert_eq!(a.sha_url, format!("{}.sha256", a.url));
+        assert!(trusted(&a.url, &feed()) && trusted(&a.sha_url, &feed()));
+        assert!(release_asset("v1.5.0").is_some_and(|b| b.url == a.url));
+        assert!(release_asset("1.5.0/../../x").is_none() && release_asset("").is_none());
+        let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", srv.local_addr().unwrap().port());
+        let body: Vec<u8> = (0..100_000u32).map(|i| (i % 253) as u8).collect();
+        let good = sha256_hex(&body);
+        let served = body.clone();
+        std::thread::spawn(move || {
+            for (n, s) in srv.incoming().take(4).flatten().enumerate() {
+                let mut s = s;
+                let mut req = [0u8; 2048];
+                let len = s.read(&mut req).unwrap_or(0);
+                let path = String::from_utf8_lossy(&req[..len]).split_whitespace().nth(1).unwrap_or("").to_string();
+                // the second .sha256 asked for is wrong
+                let data: Vec<u8> = match path.as_str() {
+                    "/releases/download/v1.5.0/PlumeSetup.exe.sha256" if n < 2 => format!("{good}  PlumeSetup.exe\n").into_bytes(),
+                    "/releases/download/v1.5.0/PlumeSetup.exe.sha256" => format!("{}  PlumeSetup.exe\n", "1".repeat(64)).into_bytes(),
+                    "/releases/download/v1.5.0/PlumeSetup.exe" => served.clone(),
+                    _ => Vec::new(),
+                };
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+                let _ = s.write_all(&data);
+            }
+        });
+        unsafe { std::env::set_var("PLUME_UPDATE_FEED", format!("{base}/latest.json")) };
+        let a = release_asset("1.5.0").unwrap();
+        assert_eq!(a.url, format!("{base}/releases/download/v1.5.0/PlumeSetup.exe"));
+        let dir = std::env::temp_dir().join(format!("plume-upd-given-{}", std::process::id()));
+        let mut seen = vec![];
+        let file = download(&a, "v1.5.0", &dir, &mut |p| seen.push(p)).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), body);
+        assert!(seen.is_empty(), "no made-up percentage when the size is unknown");
+        assert_eq!(download(&a, "v1.5.0", &dir, &mut |_| {}).unwrap_err(), "the download is damaged (SHA-256 mismatch)");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Flux local : release JSON + « installeur » ; vérifie le choix du fichier, la progression et l'empreinte.

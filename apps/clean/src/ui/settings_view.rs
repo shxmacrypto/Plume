@@ -1,13 +1,13 @@
 //! The settings page: look, language, how files are removed, and the limits of the suggestions. Grouped in cards,
 //! one setting per row: its name and a line on the left, its control on the right.
 
-use super::{App, Hit};
+use super::{App, Hit, lang_choices, lang_index};
 use crate::{
     clean::human,
     i18n::{fill, tr},
     settings::{DUP_MB, LARGE_MB, OLD_DAYS},
 };
-use plume_ui::{Align, Canvas, Font, Rect, rect};
+use plume_ui::{Align, Canvas, Font, Rect, icons, rect};
 
 const ROW: f32 = 64.0;
 
@@ -17,6 +17,20 @@ impl App {
         let w: f32 = labels.iter().map(|l| c.text_width(l, Font::BodyBold) + 30.0).sum::<f32>() + 6.0;
         let items: Vec<(String, Hit, bool)> = labels.iter().enumerate().map(|(i, l)| (l.clone(), Hit::Choice(key, i), i == on)).collect();
         self.segmented(c, right - w, y + (ROW - 34.0) / 2.0, &items);
+    }
+
+    /// The Language setting, right-aligned on its row: the language in use by its own name; a click opens the menu
+    /// of all of them.
+    fn lang_button(&mut self, c: &mut Canvas, right: f32, y: f32) {
+        let p = self.pal.clone();
+        let name = lang_choices()[lang_index(&self.set.lang)].1;
+        let w = (c.text_width(name, Font::BodyBold) + 58.0).max(180.0);
+        let b = rect(right - w, y + (ROW - 34.0) / 2.0, w, 34.0);
+        let open = self.menu.as_ref().is_some_and(|m| m.items.iter().any(|i| matches!(i.1, super::MenuAct::Lang(_))));
+        c.fill_round(b, 17.0, if open || self.hovered(&Hit::LangMenu) { p.fill2 } else { p.fill });
+        c.text(name, rect(b.x + 16.0, b.y, b.w - 44.0, b.h), Font::BodyBold, p.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 30.0, b.y + 9.0, 16.0, 16.0), p.t2);
+        self.hits.add(b, Hit::LangMenu);
     }
 
     /// One row of a settings card: the name, a line under it, a hairline above when it is not the first.
@@ -58,8 +72,7 @@ impl App {
         self.choices(c, right, ry, "theme", &[tr("System").into(), tr("Dark").into(), tr("Light").into()], on);
         ry += ROW;
         self.row(c, rect(rx, ry, rw, ROW), tr("Language"), "", false, 300.0);
-        let on = ["system", "en", "fr"].iter().position(|t| *t == self.set.lang).unwrap_or(0);
-        self.choices(c, right, ry, "lang", &[tr("System").into(), "English".into(), "Français".into()], on);
+        self.lang_button(c, right, ry);
 
         // cleanup
         let card = self.group(c, x0, card.bottom() + 24.0, w, tr("Cleanup"), 4);

@@ -118,7 +118,12 @@ impl Canvas {
     }
 
     pub fn set_dpi(&mut self, dpi: u32) {
-        self.dpi = dpi as f32;
+        self.set_dpi_f(dpi as f32);
+    }
+
+    /// Comme `set_dpi`, pour une échelle qui n'est pas un nombre entier de points (taille de l'interface choisie).
+    pub fn set_dpi_f(&mut self, dpi: f32) {
+        self.dpi = dpi.max(24.0);
         if let Some(rt) = &self.rt {
             unsafe { rt.SetDpi(self.dpi, self.dpi) };
         }

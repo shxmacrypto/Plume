@@ -1,7 +1,7 @@
 //! Lists and cards over the window: the app menu, blend modes, fonts, the colour picker, and the dialogs
 //! (export, new size, canvas size, shortcuts, settings).
 
-use super::{Act, App, Ct, Dialog, Field, Hit, Popup, Sg, Sl, draw};
+use super::{Act, App, Ct, Dialog, Field, Hit, Popup, Sg, Sl, draw, lang_choices, lang_index};
 use crate::{
     engine::{doc::Rgba, templates::PALETTES},
     i18n::tr,
@@ -497,12 +497,13 @@ impl App {
                 self.segmented(c, rect(x + 110.0, y, iw - 110.0, 32.0), &[tr("System"), tr("Dark"), tr("Light")], ti, Sg::Theme);
                 y += 46.0;
                 c.text(tr("Language"), rect(x, y, 110.0, 32.0), Font::Body, p.t2, Align::Left);
-                let li = match self.set.lang.as_str() {
-                    "en" => 1,
-                    "fr" => 2,
-                    _ => 0,
-                };
-                self.segmented(c, rect(x + 110.0, y, iw - 110.0, 32.0), &[tr("System"), "English", "Français"], li, Sg::Lang);
+                // the language in use by its own name; a click opens the menu of all of them
+                let lr = rect(x + 110.0, y, iw - 110.0, 32.0);
+                let open = matches!(&self.popup, Some(Popup::Menu(m)) if m.items.iter().any(|i| matches!(i.2, Act::Lang(_))));
+                c.fill_round(lr, 10.0, if open || self.hovered(&Hit::LangMenu) { p.fill2 } else { p.fill });
+                c.text(lang_choices()[lang_index(&self.set.lang)].1, lr.inset_xy(12.0, 0.0), Font::Body, p.t1, Align::Left);
+                c.icon(&plume_ui::icons::CHEVRON_DOWN, rect(lr.right() - 26.0, lr.y + 8.0, 16.0, 16.0), p.t3);
+                self.hits.add(lr, Hit::LangMenu);
                 let pr = rect(r.right() - 24.0 - 104.0, r.bottom() - 24.0 - 36.0, 104.0, 36.0);
                 self.pill(c, pr, tr("Close"), true, Hit::Act(Act::CloseDialog));
             }

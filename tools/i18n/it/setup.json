@@ -1,0 +1,10 @@
+{
+ "0": "Chiudi {app}, poi riprova.",
+ "1": "Disinstallare Plume Suite e le sue app?\n\nI tuoi dati (preferiti, password, posta, impostazioni) restano su questo PC.",
+ "2": "Chiudi {app}, poi avvia di nuovo la disinstallazione.",
+ "3": "Plume Suite è stata disinstallata.",
+ "4": "Impossibile installare Plume Suite:\n{error}",
+ "5": "Un file di Plume è ancora in uso. Chiudi le app Plume, poi riprova.",
+ "6": "Questo programma di installazione è danneggiato. Scaricalo di nuovo.",
+ "7": "Plume Suite {version} è installata.\n\nLe app aperte useranno la nuova versione al prossimo avvio."
+}

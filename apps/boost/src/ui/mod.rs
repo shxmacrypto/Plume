@@ -92,6 +92,12 @@ pub enum Hit {
     StartProfile(usize),
     Choice(&'static str, usize),
     Toggle(&'static str),
+    /// The Language setting: opens the list of languages.
+    LangOpen,
+    /// A click outside the open list of languages: closes it.
+    LangShut,
+    /// A line of the list of languages (its place in `settings_view::lang_choices`).
+    Lang(usize),
     ModalOk,
     ModalCancel,
     ModalSwitch,
@@ -229,7 +235,10 @@ pub const ACCENT_LIGHT: u32 = 0x0891b2;
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, Some(Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT })));
+        // the icon's cyan, unless another colour is chosen in Plume Suite (Appearance)
+        let own = Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT });
+        let chosen = plume_ui::look::accent(Some(own)).filter(|a| *a != own);
+        let t = plume_ui::Theme::new(dark, Some(chosen.unwrap_or(own)));
         Pal {
             bg: t.bg,
             side: t.bg2,
@@ -246,7 +255,7 @@ impl Pal {
             t3: t.t3,
             t4: t.t4,
             accent: t.accent,
-            on_accent: if dark { Color::hex(0x0b1f24) } else { Color::hex(0xffffff) },
+            on_accent: if dark && chosen.is_none() { Color::hex(0x0b1f24) } else { Color::hex(0xffffff) },
             red: t.red,
             orange: t.orange,
             green: t.green,
@@ -311,6 +320,12 @@ pub struct App {
     pub notes: Vec<String>,
     #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
     pub started: Instant,
+    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
+    pub lang_menu: Option<usize>,
+    pub lang_scroll: f32,
+    /// The Language row and the open list, as last drawn.
+    pub lang_at: plume_ui::Rect,
+    pub lang_box: plume_ui::Rect,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -381,6 +396,10 @@ impl App {
             toast: None,
             notes: Vec::new(),
             started: Instant::now(),
+            lang_menu: None,
+            lang_scroll: 0.0,
+            lang_at: plume_ui::Rect::default(),
+            lang_box: plume_ui::Rect::default(),
             set,
         };
         app.refresh();
@@ -480,6 +499,7 @@ impl App {
     }
 
     pub fn go(&mut self, p: Page, cx: &mut Cx) {
+        self.lang_menu = None;
         self.page = p;
         self.set.page = p.key().into();
         self.set.save();
@@ -875,6 +895,11 @@ impl App {
                     return;
                 }
                 let h = self.hits.at(p).cloned();
+                if let Some(Hit::Lang(k)) = h
+                    && self.lang_menu.is_some()
+                {
+                    self.lang_menu = Some(k);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -916,12 +941,25 @@ impl App {
                 }
                 cx.repaint();
             }
+            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
+                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
+                if self.lang_box.contains(p) {
+                    self.lang_scroll = (self.lang_scroll - dy * 56.0).max(0.0);
+                } else {
+                    self.lang_menu = None;
+                }
+                cx.repaint();
+            }
             Event::Wheel { dy, .. } => {
                 if self.modal.is_none() {
                     let s = self.scroll();
                     self.set_scroll(s - dy * 56.0);
                     cx.repaint();
                 }
+            }
+            Event::Key { vk, .. } if self.lang_menu.is_some() && self.modal.is_none() => {
+                self.lang_key(vk, cx);
+                cx.handled();
             }
             Event::Key { vk, .. } => match vk {
                 0x1b if self.modal.is_some() => {
@@ -1001,7 +1039,7 @@ impl App {
                     self.set_limit(setting, *ac, *v, cx);
                 }
             }
-            Hit::Choice(..) | Hit::Toggle(_) => self.settings_act(h, cx),
+            Hit::Choice(..) | Hit::Toggle(_) | Hit::LangOpen | Hit::LangShut | Hit::Lang(_) => self.settings_act(h, cx),
             Hit::ModalSwitch => {
                 if let Some(Modal::Confirm { restore, .. }) = &mut self.modal {
                     *restore = !*restore;

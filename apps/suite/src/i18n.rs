@@ -67,6 +67,8 @@ pub struct Strings {
     pub news_missed_one: &'static str,
     pub news_missed_more: &'static str,
     pub news_missed_all: &'static str,
+    /// Dans la liste des langues : suivre celle de Windows.
+    pub lang_auto: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -155,6 +157,7 @@ const EN: Strings = Strings {
     news_missed_one: "And one older update.",
     news_missed_more: "And {n} older updates.",
     news_missed_all: "All release notes",
+    lang_auto: "Windows' language",
 };
 
 const FR: Strings = Strings {
@@ -243,6 +246,7 @@ const FR: Strings = Strings {
     news_missed_one: "Et une mise à jour plus ancienne.",
     news_missed_more: "Et {n} mises à jour plus anciennes.",
     news_missed_all: "Toutes les notes de version",
+    lang_auto: "Langue de Windows",
 };
 
 /// Langue choisie dans Plume (le navigateur, ou Plume Suite), sinon celle de Windows.
@@ -264,6 +268,10 @@ pub fn french() -> bool {
 }
 
 pub fn strings(fr: bool) -> &'static Strings {
+    // (another language than English and French: plume-ui `lang`, the generated `i18n_more`)
+    if let Some(s) = crate::i18n_more::strings() {
+        return s;
+    }
     if fr { &FR } else { &EN }
 }
 

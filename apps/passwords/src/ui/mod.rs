@@ -112,6 +112,9 @@ pub enum Hit {
     Gen(&'static str),
     Slider(&'static str),
     Choice(&'static str, usize),
+    /// The language drop-down of the settings, and a language of its list (an index of `views::lang_choices`).
+    LangMenu,
+    Lang(usize),
     Toggle(&'static str),
     Action(&'static str),
     ModalOk,
@@ -167,6 +170,8 @@ pub struct App {
     pub modal_error: String,
     pub reveal_modal: bool,
     pub menu_new: bool,
+    /// The settings' list of languages is open.
+    pub menu_lang: bool,
     pub new_btn: Rect,
     /// Secrets of the selected entry shown in clear.
     pub shown: HashSet<&'static str>,
@@ -236,6 +241,7 @@ impl App {
             modal_error: String::new(),
             reveal_modal: false,
             menu_new: false,
+            menu_lang: false,
             new_btn: Rect::default(),
             shown: HashSet::new(),
             edit_for: Some(F::Master),
@@ -1083,6 +1089,9 @@ impl App {
         if !matches!(hit, Hit::New | Hit::NewKind(_)) {
             self.menu_new = false;
         }
+        if hit != Hit::LangMenu {
+            self.menu_lang = false;
+        }
         match hit {
             Hit::Min => cx.after(|w| w.minimize()),
             Hit::Max => cx.after(|w| w.toggle_maximize()),
@@ -1212,7 +1221,7 @@ impl App {
                     }
                 }
             }
-            Hit::Gen(_) | Hit::Slider(_) | Hit::Choice(..) | Hit::Toggle(_) | Hit::Action(_) => self.views_act(hit, cx),
+            Hit::Gen(_) | Hit::Slider(_) | Hit::Choice(..) | Hit::Toggle(_) | Hit::Action(_) | Hit::LangMenu | Hit::Lang(_) => self.views_act(hit, cx),
             Hit::ModalOk => self.modal_ok(cx),
             Hit::ModalCancel => self.close_modal(cx),
             Hit::Backdrop => {}
@@ -1310,7 +1319,9 @@ impl App {
     }
 
     fn escape(&mut self, cx: &mut Cx) {
-        if self.menu_new {
+        if self.menu_lang {
+            self.menu_lang = false;
+        } else if self.menu_new {
             self.menu_new = false;
         } else if self.modal.is_some() {
             self.close_modal(cx);
@@ -1454,12 +1465,14 @@ impl Handler for App {
                     && a == b
                 {
                     self.act(a, cx);
-                } else if self.menu_new {
+                } else if self.menu_new || self.menu_lang {
                     self.menu_new = false;
+                    self.menu_lang = false;
                 }
                 cx.repaint();
             }
             Event::Wheel { p, dy, .. } => {
+                self.menu_lang = false;
                 let step = dy * 60.0;
                 if self.screen == Screen::Main && self.form.is_none() && matches!(self.view, View::All | View::Favorites | View::Kind(_) | View::Folder(_)) {
                     if p.x < SIDEBAR_W + LIST_W {

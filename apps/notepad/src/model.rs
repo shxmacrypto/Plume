@@ -13,27 +13,10 @@ use std::{collections::HashMap, path::PathBuf, rc::Rc};
 pub const ACCENT_DARK: u32 = 0xc8894e;
 pub const ACCENT_LIGHT: u32 = 0xa0652e;
 
+/// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
+/// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
-    use windows::{
-        Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        core::w,
-    };
-    if let Ok(t) = std::env::var("PLUME_SUITE_THEME") {
-        return t != "light";
-    }
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
+    plume_ui::look::dark("system")
 }
 
 pub fn theme_for(set: &Settings) -> Theme {
@@ -42,12 +25,13 @@ pub fn theme_for(set: &Settings) -> Theme {
         "light" => false,
         _ => system_dark(),
     };
-    Theme::new(dark, Some(Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT })))
+    Theme::new(dark, plume_ui::look::accent(Some(Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT }))))
 }
 
 /// Text on the accent: near-black on the light sand of dark mode, white on the deeper one of light mode.
 pub fn on_accent(t: &Theme) -> Color {
-    if t.dark { Color::hex(0x1c1410) } else { Color::hex(0xffffff) }
+    // (another accent chosen in Plume Suite: white, like every swatch there)
+    if t.dark && t.accent == Color::hex(ACCENT_DARK) { Color::hex(0x1c1410) } else { Color::hex(0xffffff) }
 }
 
 /// The registry root for the machine-wide keys (Windows Notepad's replacement): a test root in a test build.

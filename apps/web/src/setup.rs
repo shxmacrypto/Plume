@@ -10,7 +10,6 @@ use std::{
 use windows::{
     Win32::{
         Foundation::CloseHandle,
-        Globalization::GetUserDefaultUILanguage,
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile},
             Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RegDeleteTreeW, RegSetKeyValueW},
@@ -135,6 +134,7 @@ pub fn register(with_desktop: bool) -> bool {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    choose_lang(); // (the descriptions Windows shows in Default apps, written below)
     let (dir, exe) = (install_dir(), exe());
     let mut ok = shortcut(&start_menu().join(LNK), &exe).is_ok();
     // before 1.3.2 the shortcuts were named "Plume": the Start menu one goes, a desktop one is renamed (kept if it was there)
@@ -169,16 +169,9 @@ pub fn register(with_desktop: bool) -> bool {
     ok
 }
 
-/// Langue des boîtes de dialogue : celle choisie dans Plume, sinon celle de Windows.
-fn french() -> bool {
-    let cfg = std::fs::read_to_string(data_dir().join("plume.json")).unwrap_or_default();
-    if cfg.contains(r#""lang":"fr""#) {
-        return true;
-    }
-    if cfg.contains(r#""lang":"en""#) {
-        return false;
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+/// Langue des boîtes de dialogue : celle choisie dans Plume Web, sinon celle de Plume (Plume Suite), sinon Windows.
+fn choose_lang() {
+    crate::i18n::set_from_file(&data_dir().join("plume.json"));
 }
 
 fn dialog(text: &str, style: MESSAGEBOX_STYLE) -> bool {
@@ -187,14 +180,11 @@ fn dialog(text: &str, style: MESSAGEBOX_STYLE) -> bool {
 
 /// `plume.exe --uninstall [--quiet]` (lancé depuis Paramètres › Applications).
 pub fn uninstall(quiet: bool) -> i32 {
-    let fr = french();
-    let tr = |en: &'static str, f: &'static str| if fr { f } else { en };
+    choose_lang();
+    let tr = crate::i18n::tr;
     if !quiet
         && !dialog(
-            tr(
-                "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step.",
-                "Désinstaller Plume ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante.",
-            ),
+            tr("Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step."),
             MB_YESNO | MB_ICONQUESTION,
         )
     {
@@ -202,16 +192,13 @@ pub fn uninstall(quiet: bool) -> i32 {
     }
     if running() {
         if !quiet {
-            dialog(tr("Close Plume, then uninstall it again.", "Fermez Plume, puis relancez la désinstallation."), MB_ICONWARNING);
+            dialog(tr("Close Plume, then uninstall it again."), MB_ICONWARNING);
         }
         return 2;
     }
     let wipe = !quiet
         && dialog(
-            tr(
-                "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone.",
-                "Supprimer aussi vos données Plume (favoris, historique, mots de passe, extensions) ?\n\nC'est définitif.",
-            ),
+            tr("Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone."),
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
         );
 
@@ -247,7 +234,7 @@ pub fn uninstall(quiet: bool) -> i32 {
     };
     let _ = Command::new("cmd").raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & {clean}")).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW).spawn();
     if !quiet {
-        dialog(tr("Plume has been uninstalled.", "Plume a été désinstallé."), MB_ICONINFORMATION);
+        dialog(tr("Plume has been uninstalled."), MB_ICONINFORMATION);
     }
     0
 }

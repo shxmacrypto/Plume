@@ -17,7 +17,7 @@ pub fn data_dir() -> PathBuf {
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// Where results go; None: next to the original.
     pub out_dir: Option<PathBuf>,

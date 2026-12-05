@@ -1,7 +1,7 @@
 //! Drawing: the title bar, the side bar, and each view, from the state in `App`. Every clickable element is
 //! registered in `hits` with its `Id` as it is drawn.
 
-use super::{App, Browse, Field, Id, View, ZONES, Zone, percent};
+use super::{App, Browse, Field, Id, LANG_ROW, View, ZONES, Zone, lang_choices, lang_index, percent};
 use crate::{
     engine::{Fail, Kind, Mode, Phase, Plan, Schedule},
     i18n::{self, fill, tr},
@@ -203,6 +203,62 @@ impl App {
         }
     }
 
+    /// The Language setting: the language in use by its own name, and a list of them all when clicked.
+    fn lang_row(&mut self, c: &mut Canvas, r: Rect) {
+        let t = self.theme.clone();
+        let open = self.lang_menu.is_some();
+        c.fill_round(r, r.h / 2.0, if open || self.hover == Some(Id::LangOpen) { t.fill2 } else { t.fill });
+        if open {
+            c.stroke_round(r, r.h / 2.0, t.ring, 1.0);
+        }
+        let name = lang_choices()[lang_index(&self.set.lang)].1;
+        c.text(name, rect(r.x + 18.0, r.y, r.w - 52.0, r.h), Font::Body, t.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(r.right() - 32.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), t.t2);
+        self.hit(r, Id::LangOpen);
+        self.lang_at = r;
+    }
+
+    /// The open list of languages, under its row (above it when there is more room there), the current one ticked.
+    /// Over everything: a click outside it closes it.
+    fn paint_lang_menu(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let Some(hi) = self.lang_menu else { return };
+        let t = self.theme.clone();
+        let items = lang_choices();
+        let cur = lang_index(&self.set.lang);
+        let a = self.lang_at;
+        let full = items.len() as f32 * LANG_ROW + 12.0;
+        let (below, above) = (cx.h - 8.0 - (a.bottom() + 6.0), a.y - 6.0 - (m::TITLE_H + 8.0));
+        let h = full.min(below.max(above)).max(LANG_ROW + 12.0);
+        let y = if below >= full || below >= above { a.bottom() + 6.0 } else { a.y - 6.0 - h };
+        let r = rect(a.x, y, a.w, h);
+        self.lang_box = r;
+        self.lang_scroll = self.lang_scroll.clamp(0.0, (full - h).max(0.0));
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::LangShut);
+        c.fill_round(r, 14.0, if t.dark { t.solid2 } else { t.solid });
+        c.stroke_round(r, 14.0, t.ring, 1.0);
+        let inner = r.inset_xy(6.0, 6.0);
+        c.clip(inner);
+        for (k, (_, name)) in items.iter().enumerate() {
+            let line = rect(inner.x, inner.y + k as f32 * LANG_ROW - self.lang_scroll, inner.w, LANG_ROW);
+            if line.bottom() < inner.y || line.y > inner.bottom() {
+                continue;
+            }
+            if k == hi {
+                c.fill_round(line, 9.0, t.hover);
+            }
+            let on = k == cur;
+            c.text(name, rect(line.x + 12.0, line.y, line.w - 44.0, line.h), if on { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
+            if on {
+                c.icon(&icons::CHECK, rect(line.right() - 28.0, line.y + (line.h - 16.0) / 2.0, 16.0, 16.0), self.accent_ink());
+            }
+            let vis = line.intersect(&inner);
+            if !vis.is_empty() {
+                self.hits.add(vis, Id::Lang(k as u8));
+            }
+        }
+        c.unclip();
+    }
+
     /// "Title ........ [−] value [+]".
     fn stepper_row(&mut self, c: &mut Canvas, at: Rect, title: &str, value: &str, down: Id, up: Id) -> f32 {
         let (x, y, w) = (at.x, at.y, at.w);
@@ -264,6 +320,7 @@ impl App {
         self.paint_side(c, cx);
         self.paint_head(c, cx);
         self.paint_toast(c, cx);
+        self.paint_lang_menu(c, cx);
         if self.confirm_delete {
             self.paint_confirm(c, cx);
         }
@@ -874,10 +931,7 @@ impl App {
         self.card(c, rect(x, y, w, 120.0));
         let half = (w - 40.0) / 2.0;
         c.text(tr("Language"), rect(x + 20.0, y + 10.0, half, 40.0), Font::Body, t.t1, Align::Left);
-        let lang = ["system", "en", "fr"].iter().position(|l| *l == self.set.lang).unwrap_or(0);
-        let items: Vec<(String, Id, bool)> =
-            [tr("System"), "English", "Français"].iter().enumerate().map(|(k, l)| (l.to_string(), Id::Lang(k as u8), k == lang)).collect();
-        self.segments(c, rect(x + w - 20.0 - 320.0, y + 12.0, 320.0, 36.0), &items);
+        self.lang_row(c, rect(x + w - 20.0 - 320.0, y + 12.0, 320.0, 36.0));
         c.text(tr("Theme"), rect(x + 20.0, y + 66.0, half, 40.0), Font::Body, t.t1, Align::Left);
         let th = ["system", "dark", "light"].iter().position(|l| *l == self.set.theme).unwrap_or(0);
         let items: Vec<(String, Id, bool)> =

@@ -227,6 +227,7 @@ impl App {
         }
         self.paint_caption(c, w, cx);
         self.paint_menu(c);
+        self.paint_lang_menu(c, w, h);
         self.paint_modal(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit();

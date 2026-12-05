@@ -1,0 +1,1401 @@
+{
+ "app": "suite-pages",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Apps",
+   "fr": "Applis"
+  },
+  {
+   "id": 1,
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 2,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 3,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 4,
+   "en": "Startup and shortcuts",
+   "fr": "Démarrage et raccourcis"
+  },
+  {
+   "id": 5,
+   "en": "Move to another PC",
+   "fr": "Changer de PC"
+  },
+  {
+   "id": 6,
+   "en": "Repair",
+   "fr": "Réparer"
+  },
+  {
+   "id": 7,
+   "en": "Just now",
+   "fr": "À l'instant"
+  },
+  {
+   "id": 8,
+   "en": "Now",
+   "fr": "Maintenant"
+  },
+  {
+   "id": 9,
+   "en": "{n} min ago",
+   "fr": "Il y a {n} min"
+  },
+  {
+   "id": 10,
+   "en": "{n} h ago",
+   "fr": "Il y a {n} h"
+  },
+  {
+   "id": 11,
+   "en": "Yesterday at {t}",
+   "fr": "Hier à {t}"
+  },
+  {
+   "id": 12,
+   "en": "{n} days ago",
+   "fr": "Il y a {n} jours"
+  },
+  {
+   "id": 13,
+   "en": "In {n} min",
+   "fr": "Dans {n} min"
+  },
+  {
+   "id": 14,
+   "en": "In {n} h",
+   "fr": "Dans {n} h"
+  },
+  {
+   "id": 15,
+   "en": "Today at {t}",
+   "fr": "Aujourd'hui à {t}"
+  },
+  {
+   "id": 16,
+   "en": "Tomorrow at {t}",
+   "fr": "Demain à {t}"
+  },
+  {
+   "id": 17,
+   "en": "In {n} days",
+   "fr": "Dans {n} jours"
+  },
+  {
+   "id": 18,
+   "en": "Playing now",
+   "fr": "En cours de lecture"
+  },
+  {
+   "id": 19,
+   "en": "Paused",
+   "fr": "En pause"
+  },
+  {
+   "id": 20,
+   "en": "Last played",
+   "fr": "Dernière écoute"
+  },
+  {
+   "id": 21,
+   "en": "Happening now, until {t}",
+   "fr": "En cours, jusqu'à {t}"
+  },
+  {
+   "id": 22,
+   "en": "Happening now",
+   "fr": "En cours"
+  },
+  {
+   "id": 23,
+   "en": "Today, all day",
+   "fr": "Aujourd'hui, toute la journée"
+  },
+  {
+   "id": 24,
+   "en": "Tomorrow, all day",
+   "fr": "Demain, toute la journée"
+  },
+  {
+   "id": 25,
+   "en": "Next event",
+   "fr": "Prochain événement"
+  },
+  {
+   "id": 26,
+   "en": "Reminder",
+   "fr": "Rappel"
+  },
+  {
+   "id": 27,
+   "en": "Backing up… {p}",
+   "fr": "Sauvegarde en cours… {p}"
+  },
+  {
+   "id": 28,
+   "en": "Last backup failed",
+   "fr": "La dernière sauvegarde a échoué"
+  },
+  {
+   "id": 29,
+   "en": "Last backup",
+   "fr": "Dernière sauvegarde"
+  },
+  {
+   "id": 30,
+   "en": "next: {when}",
+   "fr": "prochaine : {when}"
+  },
+  {
+   "id": 31,
+   "en": "Failed",
+   "fr": "Échec"
+  },
+  {
+   "id": 32,
+   "en": "1 unread message",
+   "fr": "1 message non lu"
+  },
+  {
+   "id": 33,
+   "en": "{n} unread messages",
+   "fr": "{n} messages non lus"
+  },
+  {
+   "id": 34,
+   "en": "In your inboxes",
+   "fr": "Dans vos boîtes de réception"
+  },
+  {
+   "id": 35,
+   "en": "Received",
+   "fr": "Reçu"
+  },
+  {
+   "id": 36,
+   "en": "Received from {device}",
+   "fr": "Reçu de {device}"
+  },
+  {
+   "id": 37,
+   "en": "A device",
+   "fr": "Un appareil"
+  },
+  {
+   "id": 38,
+   "en": "Connected to this PC",
+   "fr": "Connecté à ce PC"
+  },
+  {
+   "id": 39,
+   "en": "1 note not saved yet",
+   "fr": "1 note pas encore enregistrée"
+  },
+  {
+   "id": 40,
+   "en": "{n} notes not saved yet",
+   "fr": "{n} notes pas encore enregistrées"
+  },
+  {
+   "id": 41,
+   "en": "Kept safe until you save them",
+   "fr": "Gardées en lieu sûr jusqu'à leur enregistrement"
+  },
+  {
+   "id": 42,
+   "en": "Exporting… {p}",
+   "fr": "Exportation… {p}"
+  },
+  {
+   "id": 43,
+   "en": "Export failed",
+   "fr": "L'exportation a échoué"
+  },
+  {
+   "id": 44,
+   "en": "Exported",
+   "fr": "Exportée"
+  },
+  {
+   "id": 45,
+   "en": "Converting… {p}",
+   "fr": "Conversion… {p}"
+  },
+  {
+   "id": 46,
+   "en": "{n} waiting",
+   "fr": "{n} en attente"
+  },
+  {
+   "id": 47,
+   "en": "Conversion failed",
+   "fr": "La conversion a échoué"
+  },
+  {
+   "id": 48,
+   "en": "Converted",
+   "fr": "Converti"
+  },
+  {
+   "id": 49,
+   "en": "{size} free on {drive}",
+   "fr": "{size} libres sur {drive}"
+  },
+  {
+   "id": 50,
+   "en": "Your system disk is almost full: Plume Clean can free space",
+   "fr": "Votre disque système est presque plein : Plume Clean peut libérer de la place"
+  },
+  {
+   "id": 51,
+   "en": "Free space on the system disk",
+   "fr": "Espace libre sur le disque système"
+  },
+  {
+   "id": 52,
+   "en": "Low space",
+   "fr": "Peu d'espace"
+  },
+  {
+   "id": 53,
+   "en": "Updating Plume Suite",
+   "fr": "Mise à jour de Plume Suite"
+  },
+  {
+   "id": 54,
+   "en": "Plume Suite {v} is available",
+   "fr": "Plume Suite {v} est disponible"
+  },
+  {
+   "id": 55,
+   "en": "Open Apps to update everything at once",
+   "fr": "Ouvrez Applis pour tout mettre à jour d'un coup"
+  },
+  {
+   "id": 56,
+   "en": "Downloading… {p}",
+   "fr": "Téléchargement… {p}"
+  },
+  {
+   "id": 57,
+   "en": "Everything is up to date",
+   "fr": "Tout est à jour"
+  },
+  {
+   "id": 58,
+   "en": "Nothing to report. Open an app and it will show here.",
+   "fr": "Rien à signaler. Ouvrez une appli et elle apparaîtra ici."
+  },
+  {
+   "id": 59,
+   "en": "Coming up",
+   "fr": "À venir"
+  },
+  {
+   "id": 60,
+   "en": "Earlier",
+   "fr": "Plus tôt"
+  },
+  {
+   "id": 61,
+   "en": "Good to know",
+   "fr": "Bon à savoir"
+  },
+  {
+   "id": 62,
+   "en": "Read on this PC only. Each app shows here what it is doing; no account, nothing goes online.",
+   "fr": "Lu sur ce PC uniquement. Chaque appli montre ici ce qu'elle fait ; aucun compte, rien ne part en ligne."
+  },
+  {
+   "id": 63,
+   "en": "Applied here at once, and in the other Plume apps the next time they open.",
+   "fr": "S'applique ici tout de suite, et dans les autres applis Plume à leur prochaine ouverture."
+  },
+  {
+   "id": 64,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 65,
+   "en": "Like Windows",
+   "fr": "Comme Windows"
+  },
+  {
+   "id": 66,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 67,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 68,
+   "en": "Accent colour",
+   "fr": "Couleur d'accent"
+  },
+  {
+   "id": 69,
+   "en": "Buttons, switches and what is chosen take this colour. Plume's default keeps each app's own colour.",
+   "fr": "Les boutons, les interrupteurs et ce qui est choisi prennent cette couleur. Celle de Plume garde la couleur propre à chaque appli."
+  },
+  {
+   "id": 70,
+   "en": "Plume's default",
+   "fr": "Celle de Plume"
+  },
+  {
+   "id": 71,
+   "en": "Blue",
+   "fr": "Bleu"
+  },
+  {
+   "id": 72,
+   "en": "Purple",
+   "fr": "Violet"
+  },
+  {
+   "id": 73,
+   "en": "Pink",
+   "fr": "Rose"
+  },
+  {
+   "id": 74,
+   "en": "Red",
+   "fr": "Rouge"
+  },
+  {
+   "id": 75,
+   "en": "Amber",
+   "fr": "Ambre"
+  },
+  {
+   "id": 76,
+   "en": "Green",
+   "fr": "Vert"
+  },
+  {
+   "id": 77,
+   "en": "Teal",
+   "fr": "Bleu canard"
+  },
+  {
+   "id": 78,
+   "en": "Size of text and interface",
+   "fr": "Taille du texte et de l'interface"
+  },
+  {
+   "id": 79,
+   "en": "Makes everything bigger or smaller in every Plume app, on top of Windows' display scale.",
+   "fr": "Agrandit ou réduit tout dans chaque appli Plume, en plus de l'échelle d'affichage de Windows."
+  },
+  {
+   "id": 80,
+   "en": "{n}%",
+   "fr": "{n} %"
+  },
+  {
+   "id": 81,
+   "en": "Preview",
+   "fr": "Aperçu"
+  },
+  {
+   "id": 82,
+   "en": "Your Plume apps",
+   "fr": "Vos applis Plume"
+  },
+  {
+   "id": 83,
+   "en": "Titles, text, buttons and switches will look like this.",
+   "fr": "Les titres, les textes, les boutons et les interrupteurs ressembleront à ceci."
+  },
+  {
+   "id": 84,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 85,
+   "en": "This is only a preview.",
+   "fr": "Ce n'est qu'un aperçu."
+  },
+  {
+   "id": 86,
+   "en": "Back to the defaults",
+   "fr": "Revenir aux réglages par défaut"
+  },
+  {
+   "id": 87,
+   "en": "Starts with Windows",
+   "fr": "Démarre avec Windows"
+  },
+  {
+   "id": 88,
+   "en": "These apps start by themselves when you sign in to Windows. Each switch does the same as the one in the app.",
+   "fr": "Ces applis démarrent toutes seules quand vous ouvrez votre session Windows. Chaque interrupteur fait la même chose que celui de l'appli."
+  },
+  {
+   "id": 89,
+   "en": "Shows what is new after an update, and tells you when one is out.",
+   "fr": "Montre les nouveautés après une mise à jour, et prévient quand il y en a une."
+  },
+  {
+   "id": 90,
+   "en": "Gives Win+E to Plume FEx while folders open in it. Change it in Plume FEx.",
+   "fr": "Donne Win+E à Plume FEx tant que les dossiers s'ouvrent dans celui-ci. Se change dans Plume FEx."
+  },
+  {
+   "id": 91,
+   "en": "Lets your phone reach this PC as soon as Windows starts.",
+   "fr": "Votre téléphone peut joindre ce PC dès le démarrage de Windows."
+  },
+  {
+   "id": 92,
+   "en": "Waits near the clock for its shortcut.",
+   "fr": "Attend son raccourci près de l'horloge."
+  },
+  {
+   "id": 93,
+   "en": "Waits near the clock, locked, so auto-type works.",
+   "fr": "Attend près de l'horloge, verrouillé, pour que la saisie automatique marche."
+  },
+  {
+   "id": 94,
+   "en": "Runs scheduled backups without opening its window.",
+   "fr": "Fait les sauvegardes prévues sans ouvrir sa fenêtre."
+  },
+  {
+   "id": 95,
+   "en": "Keeps what you copy from the moment Windows starts.",
+   "fr": "Garde ce que vous copiez dès le démarrage de Windows."
+  },
+  {
+   "id": 96,
+   "en": "Shows reminders even when its window is closed.",
+   "fr": "Montre les rappels même quand sa fenêtre est fermée."
+  },
+  {
+   "id": 97,
+   "en": "Opens your sticky pads when you sign in.",
+   "fr": "Ouvre vos notes autocollantes à l'ouverture de session."
+  },
+  {
+   "id": 98,
+   "en": "Turned on",
+   "fr": "Activé"
+  },
+  {
+   "id": 99,
+   "en": "Turned off",
+   "fr": "Désactivé"
+  },
+  {
+   "id": 100,
+   "en": "Keyboard shortcuts that work everywhere",
+   "fr": "Raccourcis clavier qui marchent partout"
+  },
+  {
+   "id": 101,
+   "en": "They work even when the app's window is not in front. Each app keeps its own: change them in the app.",
+   "fr": "Ils marchent même quand la fenêtre de l'appli n'est pas devant. Chaque appli garde les siens : changez-les dans l'appli."
+  },
+  {
+   "id": 102,
+   "en": "{app}: {what}",
+   "fr": "{app} : {what}"
+  },
+  {
+   "id": 103,
+   "en": "Opens Plume FEx instead of File Explorer",
+   "fr": "Ouvre Plume FEx à la place de l'Explorateur de fichiers"
+  },
+  {
+   "id": 104,
+   "en": "Shows or hides the lyrics over games",
+   "fr": "Montre ou cache les paroles par-dessus les jeux"
+  },
+  {
+   "id": 105,
+   "en": "Opens the search box",
+   "fr": "Ouvre la zone de recherche"
+  },
+  {
+   "id": 106,
+   "en": "Types the password of the app in front",
+   "fr": "Tape le mot de passe de l'appli qui est devant"
+  },
+  {
+   "id": 107,
+   "en": "Opens the clipboard history",
+   "fr": "Ouvre l'historique du presse-papiers"
+  },
+  {
+   "id": 108,
+   "en": "Makes a new sticky pad",
+   "fr": "Crée une nouvelle note autocollante"
+  },
+  {
+   "id": 109,
+   "en": "Conflict",
+   "fr": "Conflit"
+  },
+  {
+   "id": 110,
+   "en": "{apps} uses the same keys. Only the first app opened gets them.",
+   "fr": "{apps} utilise les mêmes touches. Seule la première appli ouverte les obtient."
+  },
+  {
+   "id": 111,
+   "en": "Taken by Windows",
+   "fr": "Pris par Windows"
+  },
+  {
+   "id": 112,
+   "en": "Windows keeps these keys for itself, so the app does not get them.",
+   "fr": "Windows garde ces touches pour lui : l'appli ne les obtient pas."
+  },
+  {
+   "id": 113,
+   "en": "Replaces Windows",
+   "fr": "Remplace Windows"
+  },
+  {
+   "id": 114,
+   "en": "Used instead of Windows' own shortcut, on purpose.",
+   "fr": "Utilisé à la place du raccourci de Windows, exprès."
+  },
+  {
+   "id": 115,
+   "en": "Not in use: turned off in {app}.",
+   "fr": "Pas utilisé : désactivé dans {app}."
+  },
+  {
+   "id": 116,
+   "en": "Fixed keys",
+   "fr": "Touches fixes"
+  },
+  {
+   "id": 117,
+   "en": "This shortcut can't be changed.",
+   "fr": "Ce raccourci ne peut pas être changé."
+  },
+  {
+   "id": 118,
+   "en": "Change keys",
+   "fr": "Changer les touches"
+  },
+  {
+   "id": 119,
+   "en": "Couldn't open {app}.",
+   "fr": "Impossible d'ouvrir {app}."
+  },
+  {
+   "id": 120,
+   "en": "Couldn't change it.",
+   "fr": "Impossible de le changer."
+  },
+  {
+   "id": 121,
+   "en": "{app} now starts with Windows.",
+   "fr": "{app} démarre maintenant avec Windows."
+  },
+  {
+   "id": 122,
+   "en": "{app} no longer starts with Windows.",
+   "fr": "{app} ne démarre plus avec Windows."
+  },
+  {
+   "id": 123,
+   "en": "Nothing starts by itself",
+   "fr": "Rien ne démarre tout seul"
+  },
+  {
+   "id": 124,
+   "en": "None of the apps you have installed starts with Windows or has a shortcut that works everywhere. Launcher, Clipboard, Passwords, Notepad and a few others do.",
+   "fr": "Aucune des applis installées ne démarre avec Windows ni n'a de raccourci qui marche partout. Launcher, Clipboard, Passwords, Notepad et quelques autres le font."
+  },
+  {
+   "id": 125,
+   "en": "Add to desktop",
+   "fr": "Ajouter au bureau"
+  },
+  {
+   "id": 126,
+   "en": "Remove from desktop",
+   "fr": "Retirer du bureau"
+  },
+  {
+   "id": 127,
+   "en": "Start with Windows",
+   "fr": "Démarrer avec Windows"
+  },
+  {
+   "id": 128,
+   "en": "Open its data folder",
+   "fr": "Ouvrir son dossier de données"
+  },
+  {
+   "id": 129,
+   "en": "{app} is on the desktop.",
+   "fr": "{app} est sur le bureau."
+  },
+  {
+   "id": 130,
+   "en": "{app} is no longer on the desktop.",
+   "fr": "{app} n'est plus sur le bureau."
+  },
+  {
+   "id": 131,
+   "en": "Couldn't change the desktop shortcut.",
+   "fr": "Impossible de changer le raccourci du bureau."
+  },
+  {
+   "id": 132,
+   "en": "{app} has not saved anything yet.",
+   "fr": "{app} n'a encore rien enregistré."
+  },
+  {
+   "id": 133,
+   "en": "The data folder of {app} is open.",
+   "fr": "Le dossier de données de {app} est ouvert."
+  },
+  {
+   "id": 134,
+   "en": "{n} KB",
+   "fr": "{n} Ko"
+  },
+  {
+   "id": 135,
+   "en": "{n} MB",
+   "fr": "{n} Mo"
+  },
+  {
+   "id": 136,
+   "en": "{n} GB",
+   "fr": "{n} Go"
+  },
+  {
+   "id": 137,
+   "en": "Something went wrong: {e}",
+   "fr": "Quelque chose n'a pas marché : {e}"
+  },
+  {
+   "id": 138,
+   "en": "Cancelled.",
+   "fr": "Annulé."
+  },
+  {
+   "id": 139,
+   "en": "This is not a Plume file.",
+   "fr": "Ce n'est pas un fichier Plume."
+  },
+  {
+   "id": 140,
+   "en": "This file is damaged: it cannot be restored.",
+   "fr": "Ce fichier est abîmé : il ne peut pas être restauré."
+  },
+  {
+   "id": 141,
+   "en": "This file was made by a newer Plume. Update Plume first, then open it again.",
+   "fr": "Ce fichier vient d'une version plus récente de Plume. Mettez d'abord Plume à jour, puis ouvrez-le de nouveau."
+  },
+  {
+   "id": 142,
+   "en": "This file is protected by a password.",
+   "fr": "Ce fichier est protégé par un mot de passe."
+  },
+  {
+   "id": 143,
+   "en": "Wrong password, or the file is damaged.",
+   "fr": "Mauvais mot de passe, ou fichier abîmé."
+  },
+  {
+   "id": 144,
+   "en": "Password",
+   "fr": "Mot de passe"
+  },
+  {
+   "id": 145,
+   "en": "Choose a password of at least {n} characters.",
+   "fr": "Choisissez un mot de passe d'au moins {n} caractères."
+  },
+  {
+   "id": 146,
+   "en": "Save the Plume file",
+   "fr": "Enregistrer le fichier Plume"
+  },
+  {
+   "id": 147,
+   "en": "Plume file",
+   "fr": "Fichier Plume"
+  },
+  {
+   "id": 148,
+   "en": "Saved.",
+   "fr": "Enregistré."
+  },
+  {
+   "id": 149,
+   "en": "Saved {n} apps ({size}) to {path}.",
+   "fr": "{n} applis enregistrées ({size}) dans {path}."
+  },
+  {
+   "id": 150,
+   "en": "Choose a Plume file",
+   "fr": "Choisir un fichier Plume"
+  },
+  {
+   "id": 151,
+   "en": "{app}: not installed on this PC. Install it to use it.",
+   "fr": "{app} : pas installée sur ce PC. Installez-la pour vous en servir."
+  },
+  {
+   "id": 152,
+   "en": "Restored {n} apps.",
+   "fr": "{n} applis restaurées."
+  },
+  {
+   "id": 153,
+   "en": "Restored.",
+   "fr": "Restauré."
+  },
+  {
+   "id": 154,
+   "en": "The last restore was undone.",
+   "fr": "La dernière restauration est annulée."
+  },
+  {
+   "id": 155,
+   "en": "The last restore was undone: your earlier data is back.",
+   "fr": "La dernière restauration est annulée : vos données d'avant sont revenues."
+  },
+  {
+   "id": 156,
+   "en": "The kept copy was deleted.",
+   "fr": "La copie gardée a été supprimée."
+  },
+  {
+   "id": 157,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 158,
+   "en": "Show",
+   "fr": "Afficher"
+  },
+  {
+   "id": 159,
+   "en": "Save everything to one file",
+   "fr": "Tout enregistrer dans un fichier"
+  },
+  {
+   "id": 160,
+   "en": "The settings and data of your Plume apps, in one file you can take to another PC or keep for after reinstalling Windows.",
+   "fr": "Les réglages et les données de vos applis Plume, dans un seul fichier à emporter sur un autre PC ou à garder pour après une réinstallation de Windows."
+  },
+  {
+   "id": 161,
+   "en": "Looking at what each app keeps…",
+   "fr": "Recherche de ce que garde chaque appli…"
+  },
+  {
+   "id": 162,
+   "en": "No Plume app has data to save on this PC yet.",
+   "fr": "Aucune appli Plume n'a encore de données à enregistrer sur ce PC."
+  },
+  {
+   "id": 163,
+   "en": "Total: {size}",
+   "fr": "Total : {size}"
+  },
+  {
+   "id": 164,
+   "en": "Protect with a password",
+   "fr": "Protéger par un mot de passe"
+  },
+  {
+   "id": 165,
+   "en": "The file is encrypted (AES-256). Without this password nobody can open it, not even you: write it down.",
+   "fr": "Le fichier est chiffré (AES-256). Sans ce mot de passe, personne ne peut l'ouvrir, pas même vous : notez-le."
+  },
+  {
+   "id": 166,
+   "en": "The file is not encrypted: keep it somewhere safe. The passwords vault inside stays locked by its own master password.",
+   "fr": "Le fichier n'est pas chiffré : gardez-le en lieu sûr. Le coffre de mots de passe qu'il contient reste verrouillé par son propre mot de passe maître."
+  },
+  {
+   "id": 167,
+   "en": "Saving…",
+   "fr": "Enregistrement…"
+  },
+  {
+   "id": 168,
+   "en": "Save to a file…",
+   "fr": "Enregistrer dans un fichier…"
+  },
+  {
+   "id": 169,
+   "en": "Bring it back",
+   "fr": "Tout récupérer"
+  },
+  {
+   "id": 170,
+   "en": "Open a file saved here or on another PC, choose the apps, and their data comes back. What it replaces is kept aside, so you can undo it.",
+   "fr": "Ouvrez un fichier enregistré ici ou sur un autre PC, choisissez les applis, et leurs données reviennent. Ce qui est remplacé est mis de côté : vous pouvez annuler."
+  },
+  {
+   "id": 171,
+   "en": "Opening…",
+   "fr": "Ouverture…"
+  },
+  {
+   "id": 172,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 173,
+   "en": "From {pc}, {date}, Plume {version}.",
+   "fr": "Depuis {pc}, le {date}, Plume {version}."
+  },
+  {
+   "id": 174,
+   "en": "Protected by a password.",
+   "fr": "Protégé par un mot de passe."
+  },
+  {
+   "id": 175,
+   "en": "Not installed on this PC: its data is restored anyway. Install it to use it.",
+   "fr": "Pas installée sur ce PC : ses données sont restaurées quand même. Installez-la pour vous en servir."
+  },
+  {
+   "id": 176,
+   "en": "Undoing…",
+   "fr": "Annulation…"
+  },
+  {
+   "id": 177,
+   "en": "Restore from a file…",
+   "fr": "Restaurer depuis un fichier…"
+  },
+  {
+   "id": 178,
+   "en": "Restoring…",
+   "fr": "Restauration…"
+  },
+  {
+   "id": 179,
+   "en": "Close {apps} first: their data cannot be replaced while they are open.",
+   "fr": "Fermez d'abord {apps} : leurs données ne peuvent pas être remplacées tant qu'elles sont ouvertes."
+  },
+  {
+   "id": 180,
+   "en": "Waiting for them to close… it goes on by itself.",
+   "fr": "En attente de leur fermeture… la suite se fait toute seule."
+  },
+  {
+   "id": 181,
+   "en": "Wait for them to close",
+   "fr": "Attendre leur fermeture"
+  },
+  {
+   "id": 182,
+   "en": "Restore",
+   "fr": "Restaurer"
+  },
+  {
+   "id": 183,
+   "en": "Undo the last restore",
+   "fr": "Annuler la dernière restauration"
+  },
+  {
+   "id": 184,
+   "en": "What the last restore replaced is kept next to the apps' folders, in {path}.",
+   "fr": "Ce que la dernière restauration a remplacé est gardé à côté des dossiers des applis, dans {path}."
+  },
+  {
+   "id": 185,
+   "en": "Copies kept by earlier restores are in {path}.",
+   "fr": "Les copies gardées par les restaurations précédentes sont dans {path}."
+  },
+  {
+   "id": 186,
+   "en": "Folders: {list} ({size}).",
+   "fr": "Dossiers : {list} ({size})."
+  },
+  {
+   "id": 187,
+   "en": "The last restore replaced nothing: undoing it removes the data it brought.",
+   "fr": "La dernière restauration n'a rien remplacé : l'annuler retire les données qu'elle a apportées."
+  },
+  {
+   "id": 188,
+   "en": "Delete the kept copy",
+   "fr": "Supprimer la copie gardée"
+  },
+  {
+   "id": 189,
+   "en": "Changing PC or reinstalling Windows? Save the settings and data of every Plume app in one file, then bring them back on the new PC.",
+   "fr": "Vous changez de PC ou réinstallez Windows ? Enregistrez les réglages et les données de toutes les applis Plume dans un fichier, puis récupérez-les sur le nouveau PC."
+  },
+  {
+   "id": 190,
+   "en": "Undo the last restore?",
+   "fr": "Annuler la dernière restauration ?"
+  },
+  {
+   "id": 191,
+   "en": "The data it brought is removed and your earlier data is put back. The apps concerned must be closed.",
+   "fr": "Les données qu'elle a apportées sont retirées et vos données d'avant sont remises. Les applis concernées doivent être fermées."
+  },
+  {
+   "id": 192,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 193,
+   "en": "Delete the kept copy?",
+   "fr": "Supprimer la copie gardée ?"
+  },
+  {
+   "id": 194,
+   "en": "The last restore can no longer be undone. This cannot be undone.",
+   "fr": "La dernière restauration ne pourra plus être annulée. C'est définitif."
+  },
+  {
+   "id": 195,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 196,
+   "en": "Favourites, history, open tabs, reading list, notes, extensions, settings, and the passwords vault (still locked by its master password)",
+   "fr": "Favoris, historique, onglets ouverts, liste de lecture, notes, extensions, réglages, et le coffre de mots de passe (toujours verrouillé par son mot de passe maître)"
+  },
+  {
+   "id": 197,
+   "en": "Pinned folders, recent places, saved servers and settings",
+   "fr": "Dossiers épinglés, emplacements récents, serveurs enregistrés et réglages"
+  },
+  {
+   "id": 198,
+   "en": "Your accounts (without their passwords), signatures and settings",
+   "fr": "Vos comptes (sans leurs mots de passe), signatures et réglages"
+  },
+  {
+   "id": 199,
+   "en": "Your settings",
+   "fr": "Vos réglages"
+  },
+  {
+   "id": 200,
+   "en": "Your playlists, likes, play history, kept lyrics and settings",
+   "fr": "Vos playlists, j'aime, historique d'écoute, paroles gardées et réglages"
+  },
+  {
+   "id": 201,
+   "en": "What you pick most, and settings",
+   "fr": "Ce que vous choisissez le plus, et les réglages"
+  },
+  {
+   "id": 202,
+   "en": "Your vault, copied as it is (still locked by its master password), and settings",
+   "fr": "Votre coffre, copié tel quel (toujours verrouillé par son mot de passe maître), et les réglages"
+  },
+  {
+   "id": 203,
+   "en": "Favourites, where each video stopped, and settings",
+   "fr": "Favoris, où chaque vidéo s'est arrêtée, et réglages"
+  },
+  {
+   "id": 204,
+   "en": "Your backup plans and settings",
+   "fr": "Vos plans de sauvegarde et réglages"
+  },
+  {
+   "id": 205,
+   "en": "Clipboard history that is not encrypted, pinned items and settings",
+   "fr": "L'historique du presse-papiers non chiffré, les éléments épinglés et les réglages"
+  },
+  {
+   "id": 206,
+   "en": "The language and look shared by every app",
+   "fr": "La langue et l'apparence communes à toutes les applis"
+  },
+  {
+   "id": 207,
+   "en": "Not the website caches, nor the daily background picture",
+   "fr": "Pas les caches des sites, ni l'image de fond du jour"
+  },
+  {
+   "id": 208,
+   "en": "Not the search index (it is built again)",
+   "fr": "Pas l'index de recherche (il est refait)"
+  },
+  {
+   "id": 209,
+   "en": "Not the messages kept on this PC (they come back from the mail server)",
+   "fr": "Pas les messages gardés sur ce PC (ils reviennent du serveur de courrier)"
+  },
+  {
+   "id": 210,
+   "en": "Not the songs kept for offline listening, nor the covers (fetched again)",
+   "fr": "Pas les titres gardés pour l'écoute hors connexion, ni les pochettes (téléchargées de nouveau)"
+  },
+  {
+   "id": 211,
+   "en": "Not the file index (it is built again)",
+   "fr": "Pas l'index des fichiers (il est refait)"
+  },
+  {
+   "id": 212,
+   "en": "Not the thumbnails and the list of files (made again)",
+   "fr": "Pas les miniatures ni la liste des fichiers (refaites)"
+  },
+  {
+   "id": 213,
+   "en": "Not the backups themselves: they stay where they were made",
+   "fr": "Pas les sauvegardes elles-mêmes : elles restent là où elles ont été faites"
+  },
+  {
+   "id": 214,
+   "en": "Not the snapshots, the undo list nor the graphics profiles: they describe this PC only",
+   "fr": "Pas les instantanés, la liste d'annulation ni les profils graphiques : ils ne décrivent que ce PC"
+  },
+  {
+   "id": 215,
+   "en": "Website sign-ins and cookies are locked by Windows to this PC: you will sign in to websites again. Windows Hello unlock must be turned on again.",
+   "fr": "Les connexions aux sites et les cookies sont verrouillés par Windows sur ce PC : vous vous reconnecterez aux sites. Le déverrouillage par Windows Hello sera à réactiver."
+  },
+  {
+   "id": 216,
+   "en": "This PC's Viewer ID and permanent password stay with it: the new PC gets its own ID, and you set a permanent password again.",
+   "fr": "L'identifiant Viewer de ce PC et son mot de passe permanent restent avec lui : le nouveau PC reçoit son propre identifiant, et vous choisirez de nouveau un mot de passe permanent."
+  },
+  {
+   "id": 217,
+   "en": "Windows Hello unlock stays with this PC: turn it on again on the new one.",
+   "fr": "Le déverrouillage par Windows Hello reste lié à ce PC : réactivez-le sur le nouveau."
+  },
+  {
+   "id": 218,
+   "en": "The encrypted clipboard history is locked by Windows to this PC: it stays there.",
+   "fr": "L'historique chiffré du presse-papiers est verrouillé par Windows sur ce PC : il y reste."
+  },
+  {
+   "id": 219,
+   "en": "Passwords and sign-ins are kept by Windows on the old PC: you will sign in to your mail accounts again.",
+   "fr": "Les mots de passe et les connexions sont gardés par Windows sur l'ancien PC : vous vous reconnecterez à vos comptes de courrier."
+  },
+  {
+   "id": 220,
+   "en": "Also the messages kept on this PC",
+   "fr": "Aussi les messages gardés sur ce PC"
+  },
+  {
+   "id": 221,
+   "en": "Also the songs kept for offline listening",
+   "fr": "Aussi les titres gardés pour l'écoute hors connexion"
+  },
+  {
+   "id": 222,
+   "en": "Trusted devices, transfer history and settings",
+   "fr": "Appareils de confiance, historique des transferts et réglages"
+  },
+  {
+   "id": 223,
+   "en": "Your signature, where you stopped in each file, and settings",
+   "fr": "Votre signature, où vous vous êtes arrêté dans chaque fichier, et les réglages"
+  },
+  {
+   "id": 224,
+   "en": "Your calendars, events, subscriptions and settings",
+   "fr": "Vos agendas, événements, abonnements et réglages"
+  },
+  {
+   "id": 225,
+   "en": "Your settings and last choices",
+   "fr": "Vos réglages et derniers choix"
+  },
+  {
+   "id": 226,
+   "en": "Open tabs, sticky notes and settings",
+   "fr": "Onglets ouverts, notes adhésives et réglages"
+  },
+  {
+   "id": 227,
+   "en": "Your settings and recent projects",
+   "fr": "Vos réglages et projets récents"
+  },
+  {
+   "id": 228,
+   "en": "Your settings and recent files",
+   "fr": "Vos réglages et fichiers récents"
+  },
+  {
+   "id": 229,
+   "en": "Check and repair",
+   "fr": "Vérifier et réparer"
+  },
+  {
+   "id": 230,
+   "en": "Plume compares the files of each app with the installer it keeps on this PC. Nothing changes until you click Repair, and your data is never touched.",
+   "fr": "Plume compare les fichiers de chaque appli avec l'installeur qu'il garde sur ce PC. Rien ne change avant que vous cliquiez sur Réparer, et vos données ne sont jamais touchées."
+  },
+  {
+   "id": 231,
+   "en": "Checking…",
+   "fr": "Vérification…"
+  },
+  {
+   "id": 232,
+   "en": "Everything is fine",
+   "fr": "Tout va bien"
+  },
+  {
+   "id": 233,
+   "en": "1 problem found",
+   "fr": "1 problème trouvé"
+  },
+  {
+   "id": 234,
+   "en": "{n} problems found",
+   "fr": "{n} problèmes trouvés"
+  },
+  {
+   "id": 235,
+   "en": "Checked in {s} s",
+   "fr": "Vérifié en {s} s"
+  },
+  {
+   "id": 236,
+   "en": "Check again",
+   "fr": "Vérifier de nouveau"
+  },
+  {
+   "id": 237,
+   "en": "Repair everything",
+   "fr": "Tout réparer"
+  },
+  {
+   "id": 238,
+   "en": "Repairing…",
+   "fr": "Réparation…"
+  },
+  {
+   "id": 239,
+   "en": "Repaired.",
+   "fr": "Réparé."
+  },
+  {
+   "id": 240,
+   "en": "Repaired. Plume Suite uses its repaired program the next time it opens.",
+   "fr": "Réparé. Plume Suite utilisera son programme réparé à sa prochaine ouverture."
+  },
+  {
+   "id": 241,
+   "en": "The kept installer cannot repair anything: download it again.",
+   "fr": "L'installeur gardé ne peut rien réparer : téléchargez-le de nouveau."
+  },
+  {
+   "id": 242,
+   "en": "The repair did not work ({e}).",
+   "fr": "La réparation n'a pas marché ({e})."
+  },
+  {
+   "id": 243,
+   "en": "Wait until the current installation is over.",
+   "fr": "Attendez la fin de l'installation en cours."
+  },
+  {
+   "id": 244,
+   "en": "{app} is open\n\nClose it, then repair it.",
+   "fr": "{app} est ouvert\n\nFermez-le, puis réparez-le."
+  },
+  {
+   "id": 245,
+   "en": "Repair now",
+   "fr": "Réparer maintenant"
+  },
+  {
+   "id": 246,
+   "en": "Kept installer",
+   "fr": "Installeur gardé"
+  },
+  {
+   "id": 247,
+   "en": "Shared font",
+   "fr": "Police commune"
+  },
+  {
+   "id": 248,
+   "en": "Entry in Settings › Apps",
+   "fr": "Entrée dans Paramètres › Applications"
+  },
+  {
+   "id": 249,
+   "en": "Start menu shortcuts",
+   "fr": "Raccourcis du menu Démarrer"
+  },
+  {
+   "id": 250,
+   "en": "Not checked in a test setup",
+   "fr": "Pas vérifié dans une installation d'essai"
+  },
+  {
+   "id": 251,
+   "en": "Cannot be checked without the kept installer",
+   "fr": "Impossible à vérifier sans l'installeur gardé"
+  },
+  {
+   "id": 252,
+   "en": "Replaced by another build, not damaged: {file}",
+   "fr": "Remplacé par une autre version, pas abîmé : {file}"
+  },
+  {
+   "id": 253,
+   "en": "Missing from this PC",
+   "fr": "Absent de ce PC"
+  },
+  {
+   "id": 254,
+   "en": "Not up to date",
+   "fr": "Pas à jour"
+  },
+  {
+   "id": 255,
+   "en": "A shortcut is missing: {file}",
+   "fr": "Un raccourci manque : {file}"
+  },
+  {
+   "id": 256,
+   "en": "A file is missing: {file}",
+   "fr": "Un fichier manque : {file}"
+  },
+  {
+   "id": 257,
+   "en": "A file is different: {file}",
+   "fr": "Un fichier est différent : {file}"
+  },
+  {
+   "id": 258,
+   "en": "Version {v}, intact",
+   "fr": "Version {v}, intact"
+  },
+  {
+   "id": 259,
+   "en": "Damaged: it cannot be used",
+   "fr": "Abîmé : il ne peut pas servir"
+  },
+  {
+   "id": 260,
+   "en": "Version {v}: too old to check the apps",
+   "fr": "Version {v} : trop ancien pour vérifier les applis"
+  },
+  {
+   "id": 261,
+   "en": "Version {v}, but Plume Suite is version {w}",
+   "fr": "Version {v}, mais Plume Suite est en version {w}"
+  },
+  {
+   "id": 262,
+   "en": "Download it again",
+   "fr": "Le télécharger de nouveau"
+  },
+  {
+   "id": 263,
+   "en": "Downloading the installer…",
+   "fr": "Téléchargement de l'installeur…"
+  },
+  {
+   "id": 264,
+   "en": "Downloading the installer… {p} %",
+   "fr": "Téléchargement de l'installeur… {p} %"
+  },
+  {
+   "id": 265,
+   "en": "The installer of version {v} was downloaded and checked.",
+   "fr": "L'installeur de la version {v} a été téléchargé et vérifié."
+  },
+  {
+   "id": 266,
+   "en": "Could not download the installer: {e}",
+   "fr": "Impossible de télécharger l'installeur : {e}"
+  },
+  {
+   "id": 267,
+   "en": "Version before",
+   "fr": "Version précédente"
+  },
+  {
+   "id": 268,
+   "en": "Version before: {v}",
+   "fr": "Version précédente : {v}"
+  },
+  {
+   "id": 269,
+   "en": "If something stopped working after the last update, go back to it. The apps go back, your data stays.",
+   "fr": "Si quelque chose ne marche plus depuis la dernière mise à jour, revenez-y. Les applis reviennent en arrière, vos données restent."
+  },
+  {
+   "id": 270,
+   "en": "No version before is kept on this PC.",
+   "fr": "Aucune version précédente n'est gardée sur ce PC."
+  },
+  {
+   "id": 271,
+   "en": "When Plume installs an update, it keeps the installer of the version before, so you can go back to it.",
+   "fr": "Quand Plume installe une mise à jour, il garde l'installeur de la version précédente, pour que vous puissiez y revenir."
+  },
+  {
+   "id": 272,
+   "en": "The copy of version {v} changed since it was kept, so it will not be used.",
+   "fr": "La copie de la version {v} a changé depuis qu'elle a été gardée : elle ne servira pas."
+  },
+  {
+   "id": 273,
+   "en": "The copy of version {v} changed since it was kept, so it was not run.",
+   "fr": "La copie de la version {v} a changé depuis qu'elle a été gardée : elle n'a pas été lancée."
+  },
+  {
+   "id": 274,
+   "en": "Go back to {v}",
+   "fr": "Revenir à la {v}"
+  },
+  {
+   "id": 275,
+   "en": "Go back to version {v}?\n\nEvery Plume app goes back to version {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual.",
+   "fr": "Revenir à la version {v} ?\n\nToutes les applis Plume reviennent à la version {v}, et Plume Suite redémarre. Vos données restent sur ce PC. Ce que la version {w} a écrit est en principe encore lu par la version {v}, mais ce n'est pas garanti.\n\nLa version {w} est alors ignorée, comme avec « Ignorer cette version » : elle ne s'ouvre plus d'elle-même, mais le bouton de mise à jour la propose toujours, et toute version plus récente est proposée comme d'habitude."
+  },
+  {
+   "id": 276,
+   "en": "Going back…",
+   "fr": "Retour en arrière…"
+  },
+  {
+   "id": 277,
+   "en": "Back to version {v}.",
+   "fr": "Revenu à la version {v}."
+  },
+  {
+   "id": 278,
+   "en": "Could not go back: {e}",
+   "fr": "Impossible de revenir en arrière : {e}"
+  }
+ ]
+}

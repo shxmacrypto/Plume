@@ -187,6 +187,9 @@ fn state(app: &mut App) -> Value {
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
         "icons": app.icons.len(),
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),
+        // the language in use and a text in it
+        "lang": plume_ui::lang::current().code(),
+        "text": crate::i18n::tr("Settings"),
         "scroll": app.scroll(),
         "content_h": app.content_h,
         "log": app.log,

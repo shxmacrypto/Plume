@@ -69,8 +69,8 @@ pub(super) mod cmd {
     pub const THEME_DARK: u32 = 0x7018;
     pub const THEME_LIGHT: u32 = 0x7019;
     pub const LANG_AUTO: u32 = 0x701A;
-    pub const LANG_EN: u32 = 0x701B;
-    pub const LANG_FR: u32 = 0x701C;
+    /// Les langues de Plume : LANG_FIRST + leur rang dans `plume_ui::lang::ALL`.
+    pub const LANG_FIRST: u32 = 0x7600;
     pub const ABOUT: u32 = 0x701D;
     pub const SELECT_ALL: u32 = 0x701E;
     pub const EDIT_ADDRESS: u32 = 0x701F;
@@ -108,6 +108,18 @@ const K_F2: u16 = 0x71;
 const K_F10: u16 = 0x79;
 
 /// Redonne la main à l'application depuis un travail lancé par `Cx::after`.
+/// Le rang de la langue réglée dans `plume_ui::lang::ALL` ; None : celle de Plume ou de Windows (« auto », ou un
+/// code inconnu).
+fn lang_index(setting: &str) -> Option<usize> {
+    let code = setting.trim().to_ascii_lowercase();
+    plume_ui::lang::ALL.iter().position(|l| l.1 == code)
+}
+
+/// Le code de la langue d'une entrée du menu Langue (None : pas une langue).
+fn lang_of(id: u32) -> Option<&'static str> {
+    plume_ui::lang::ALL.get(id.checked_sub(cmd::LANG_FIRST)? as usize).map(|l| l.1)
+}
+
 pub(super) fn with_app(win: &Window, f: impl FnOnce(&mut App, &mut Cx)) {
     win.with(|h, cx| {
         if let Some(app) = h.as_any().downcast_mut::<App>() {
@@ -318,11 +330,13 @@ impl App {
         theme.check(cmd::THEME_SYSTEM, s.theme_system, self.set.theme == "system");
         theme.check(cmd::THEME_DARK, s.theme_dark, self.set.theme == "dark");
         theme.check(cmd::THEME_LIGHT, s.theme_light, self.set.theme == "light");
-        let lang = self.set.lang.to_ascii_lowercase();
+        // « Système », puis chaque langue de Plume sous son propre nom
+        let chosen = lang_index(&self.set.lang);
         let mut language = Menu::new();
-        language.check(cmd::LANG_AUTO, s.theme_system, lang != "en" && lang != "fr");
-        language.check(cmd::LANG_EN, "English", lang == "en");
-        language.check(cmd::LANG_FR, "Français", lang == "fr");
+        language.check(cmd::LANG_AUTO, s.theme_system, chosen.is_none());
+        for (k, l) in plume_ui::lang::ALL.iter().enumerate() {
+            language.check(cmd::LANG_FIRST + k as u32, l.2, chosen == Some(k));
+        }
         let mut m = Menu::new();
         m.item(cmd::NEW_TAB, s.new_tab)
             .item(cmd::CONNECT, s.sftp_connect)
@@ -601,13 +615,8 @@ impl App {
                 self.set.save();
                 self.apply_theme();
             }
-            cmd::LANG_AUTO | cmd::LANG_EN | cmd::LANG_FR => {
-                self.set.lang = match id {
-                    cmd::LANG_EN => "en",
-                    cmd::LANG_FR => "fr",
-                    _ => "auto",
-                }
-                .to_string();
+            id if id == cmd::LANG_AUTO || lang_of(id).is_some() => {
+                self.set.lang = lang_of(id).unwrap_or("auto").to_string();
                 self.set.own_lang = true;
                 self.set.save();
                 self.s = i18n::strings(self.set.language());
@@ -1032,5 +1041,28 @@ impl App {
                 self.background_menu(at, cx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, Lang};
+
+    #[test]
+    fn every_language_in_the_menu() {
+        for (k, (l, code, _)) in ALL.iter().enumerate() {
+            let id = cmd::LANG_FIRST + k as u32;
+            // its line gives its code, kept in the settings, and the code gives back the line and the language
+            assert_eq!(lang_of(id), Some(*code));
+            assert_eq!(lang_index(code), Some(k));
+            assert_eq!(Lang::parse(code), Some(*l));
+        }
+        assert_eq!(lang_of(cmd::LANG_FIRST + ALL.len() as u32), None);
+        assert_eq!(lang_of(cmd::LANG_AUTO), None);
+        for other in ["auto", "system", "", "xx"] {
+            assert_eq!(lang_index(other), None, "{other}");
+        }
+        assert_eq!(lang_index("FR"), Some(1));
     }
 }

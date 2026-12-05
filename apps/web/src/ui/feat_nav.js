@@ -197,7 +197,7 @@ function kwFor(raw) {
 }
 const kwUrl = (k, text) => {
   const e = encodeURIComponent(text.trim());
-  if (k.s.u === 'wiki') return `https://${LANG === 'fr' ? 'fr' : 'en'}.wikipedia.org/w/index.php?search=${e}`;
+  if (k.s.u === 'wiki') return `https://${langCode(LANG) || 'en'}.wikipedia.org/w/index.php?search=${e}`; // (a Wikipedia in each of Plume's languages)
   const h = k.h.includes('/') || k.h.startsWith('maps.') || k.h.startsWith('open.') || k.h.startsWith('m.') ? k.s.h.find((d) => !d.includes('/')) : k.h;
   return k.s.u.replace('{h}', h).replace('%s', e);
 };

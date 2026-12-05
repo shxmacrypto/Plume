@@ -1,14 +1,29 @@
 //! The Settings page: language, theme, how often the numbers refresh, how the list is laid out, and what Plume Task
 //! costs itself. Grouped cards of rows, a segmented control or a switch on the right of each row.
 
-use super::{App, Hit, startup_view::switch};
+use super::{App, Hit, Menu, MenuAct, startup_view::switch};
 use crate::{
     i18n::{fill, tr},
     model,
 };
-use plume_ui::{Align, Canvas, Cx, Font, Rect, rect};
+use plume_ui::{Align, Canvas, Cx, Font, Rect, icons, rect};
 
-const LANGS: [(&str, &str); 3] = [("system", "Same as Windows"), ("en", "English"), ("fr", "Français")];
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
+/// own name.
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("Same as Windows"))).chain(plume_ui::lang::ALL.iter().map(|l| (l.1, l.2))).collect()
+}
+
+/// The setting as the list knows it: a code of Plume's languages, anything else is "system".
+pub fn lang_code(setting: &str) -> &'static str {
+    plume_ui::lang::ALL.iter().find(|l| l.1 == setting).map_or("system", |l| l.1)
+}
+
+/// What the language drop-down shows: the language's own name, or "Same as Windows".
+pub fn lang_label(setting: &str) -> &'static str {
+    let code = lang_code(setting);
+    lang_choices().into_iter().find(|c| c.0 == code).map_or("", |c| c.1)
+}
 const THEMES: [(&str, &str); 3] = [("system", "Same as Windows"), ("dark", "Dark"), ("light", "Light")];
 const SPEEDS: [(u32, &str); 4] = [(500, "Fast (½ s)"), (1000, "Normal (1 s)"), (2000, "Slow (2 s)"), (0, "Paused")];
 
@@ -26,16 +41,14 @@ impl App {
         let scroll = self.scroll();
         c.clip(area);
         let mut y = area.y - scroll;
-        let lang = LANGS.iter().position(|l| l.0 == self.set.lang).unwrap_or(0);
         let theme = THEMES.iter().position(|t| t.0 == self.set.theme).unwrap_or(0);
         let speed = SPEEDS.iter().position(|s| s.0 == self.set.interval).unwrap_or(1);
 
         // appearance
         y = self.group_title(c, x, y, w, tr("Appearance"));
         let card = self.group_card(c, x, y, w, 2);
-        let langs = LANGS.map(|l| if l.0 == "system" { tr(l.1) } else { l.1 });
         let r = self.row(c, card, 0, tr("Language"), "");
-        self.segmented(c, r, &langs, lang, "lang");
+        self.lang_drop(c, r);
         let r = self.row(c, card, 1, tr("Theme"), "");
         self.segmented(c, r, &THEMES.map(|t| tr(t.1)), theme, "theme");
         y = card.bottom() + 14.0;
@@ -131,14 +144,61 @@ impl App {
         }
     }
 
+    /// The language drop-down on the right of a row: the language in use and a chevron; a click opens the list.
+    fn lang_drop(&mut self, c: &mut Canvas, r: Rect) {
+        let p = self.pal.clone();
+        let label = lang_label(&self.set.lang);
+        let w = c.text_width(label, Font::SmallBold) + 56.0;
+        let b = rect(r.right() - w, r.y + (r.h - 36.0) / 2.0, w, 36.0);
+        let hit = Hit::Choice("lang", 0);
+        let open = self.menu.as_ref().is_some_and(|m| m.items.iter().any(|i| matches!(i.1, MenuAct::Lang(_))));
+        c.fill_round(b, 18.0, if open || self.hovered(&hit) { p.fill2 } else { p.fill });
+        c.text(label, rect(b.x + 18.0, b.y, w - 44.0, b.h), Font::SmallBold, p.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 30.0, b.y + 11.0, 14.0, 14.0), p.t2);
+        self.hits.add(b, hit);
+    }
+
+    /// The list of languages, under the language drop-down.
+    fn open_lang_menu(&mut self, cx: &mut Cx) {
+        let at = self.hits.rect_of(|h| *h == Hit::Choice("lang", 0)).unwrap_or_default();
+        let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), MenuAct::Lang(code))).collect();
+        self.menu = Some(Menu { x: at.x, y: at.bottom() + 4.0, items });
+        cx.repaint();
+    }
+
     pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx) {
         match hit {
-            Hit::Choice("lang", i) => self.set.lang = LANGS[i.min(2)].0.into(),
+            Hit::Choice("lang", _) => {
+                self.open_lang_menu(cx);
+                return;
+            }
             Hit::Choice("theme", i) => self.set.theme = THEMES[i.min(2)].0.into(),
             Hit::Choice("speed", i) => self.set.interval = SPEEDS[i.min(3)].0,
             Hit::Toggle("sections") => self.set.sections = !self.set.sections,
             _ => return,
         }
         self.settings_changed(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, Lang};
+
+    #[test]
+    fn every_language_is_offered() {
+        let list = lang_choices();
+        assert_eq!(list.len(), ALL.len() + 1);
+        assert_eq!(list[0].0, "system");
+        for (l, code, name) in ALL {
+            assert!(list.contains(&(code, name)), "{code}");
+            assert_eq!((lang_code(code), lang_label(code)), (code, name));
+            // the code kept in the settings is the one `i18n::set` turns into that language
+            assert_eq!(Lang::parse(lang_code(code)), Some(l));
+        }
+        for other in ["system", "", "xx", "english"] {
+            assert_eq!((lang_code(other), lang_label(other)), ("system", list[0].1));
+        }
     }
 }

@@ -3,6 +3,7 @@
 //! language writes them.
 
 use crate::date::Date;
+use plume_ui::dates;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
@@ -14,7 +15,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -54,70 +57,74 @@ pub fn fill(s: &str, args: &[&str]) -> String {
     out
 }
 
-const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const MONTHS_FR: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-const SHORT_FR: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-const DAYS_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const DAYS_FR: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
-
-/// "November" / "novembre".
-pub fn month(m: u32) -> &'static str {
-    let i = (m.clamp(1, 12) - 1) as usize;
-    if french() { MONTHS_FR[i] } else { MONTHS_EN[i] }
+/// The language dates are written in: one of the translated languages, otherwise French or English.
+fn lang() -> plume_ui::lang::Lang {
+    dates::lang(french())
 }
 
 /// "Nov" / "nov.".
 pub fn month_short(m: u32) -> String {
-    let i = (m.clamp(1, 12) - 1) as usize;
-    if french() { SHORT_FR[i].to_string() } else { MONTHS_EN[i][..3].to_string() }
+    dates::month_short(lang(), m).to_string()
 }
 
 /// "Wednesday" / "mercredi" (0 = Monday).
 pub fn day(wd: u32) -> &'static str {
-    if french() { DAYS_FR[wd as usize % 7] } else { DAYS_EN[wd as usize % 7] }
+    dates::day(lang(), wd)
 }
 
 /// "Wed" / "mer.".
 pub fn day_short(wd: u32) -> String {
-    let d = day(wd);
-    if french() { format!("{}.", &d[..3]) } else { d[..3].to_string() }
+    dates::day_short(lang(), wd).to_string()
 }
 
 /// "W" / "M" (the mini month's column heads).
 pub fn day_letter(wd: u32) -> String {
-    day(wd).chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
+    dates::day_letter(lang(), wd).to_string()
 }
 
 pub fn cap(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
+    dates::cap(s)
 }
 
 /// "November 2026" / "Novembre 2026".
 pub fn month_year(d: Date) -> String {
-    cap(&format!("{} {}", month(d.m), d.y))
+    dates::month_year(lang(), d.y as i64, d.m)
 }
 
 /// "Wednesday, November 11" / "Mercredi 11 novembre".
 pub fn long_date(d: Date) -> String {
-    if french() {
-        cap(&format!("{} {} {}", day(d.weekday()), if d.d == 1 { "1er".into() } else { d.d.to_string() }, month(d.m)))
-    } else {
-        format!("{}, {} {}", day(d.weekday()), month(d.m), d.d)
-    }
+    cap(&dates::long_date(lang(), d.weekday(), d.d, d.m, None))
 }
 
 /// Like `long_date`, with the year.
 pub fn long_date_year(d: Date) -> String {
-    if french() { format!("{} {}", long_date(d), d.y) } else { format!("{}, {}", long_date(d), d.y) }
+    cap(&dates::long_date(lang(), d.weekday(), d.d, d.m, Some(d.y as i64)))
 }
 
 /// "Nov 11" / "11 nov.".
 pub fn short_date(d: Date) -> String {
-    if french() { format!("{} {}", d.d, month_short(d.m)) } else { format!("{} {}", month_short(d.m), d.d) }
+    dates::day_month_short(lang(), d.d, d.m)
+}
+
+/// The first day of a month in the month's grid: "1 Dec" / "1 déc." / "12月1日".
+pub fn first_of_month(d: Date) -> String {
+    match lang() {
+        // (as it was written before the other languages)
+        plume_ui::lang::Lang::En | plume_ui::lang::Lang::Fr => format!("{} {}", d.d, month_short(d.m)),
+        l => dates::day_month_short(l, d.d, d.m),
+    }
+}
+
+/// The days a week or an agenda shows: "November 9 – 15, 2026", "Nov 30 – Dec 6, 2026"…
+pub fn span(a: Date, last: Date) -> String {
+    let l = lang();
+    if a.m == last.m && a.y == last.y {
+        dates::days_of_month(l, a.d, last.d, a.m, a.y as i64)
+    } else if a.y == last.y {
+        dates::days_of_year(l, (a.d, a.m), (last.d, last.m), a.y as i64)
+    } else {
+        dates::days_of_years(l, (a.d, a.m, a.y as i64), (last.d, last.m, last.y as i64))
+    }
 }
 
 /// "14:30", or "2:30 PM" / "2 PM" on a 12-hour clock.
@@ -157,6 +164,9 @@ pub fn reminder(before: i64) -> String {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if !french() {
         return en;
     }

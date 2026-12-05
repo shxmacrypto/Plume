@@ -114,9 +114,9 @@ pub const COLS: [f32; 3] = [150.0, 170.0, 96.0];
 
 const EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 
-/// Windows est-il réglé sur le thème sombre pour les applications ?
+/// Sombre ou non sans réglage propre : le choix de Plume Suite (Apparence), sinon de Plume Web, sinon de Windows.
 pub fn system_dark() -> bool {
-    reg_dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == Some(0)
+    plume_ui::look::dark("system")
 }
 
 fn local_app_data() -> PathBuf {
@@ -270,15 +270,18 @@ impl Settings {
         Lang::parse(&self.lang)
     }
 
-    /// L'accent : l'orange de l'icône de Plume FEx (plus soutenu sur fond clair), sauf s'il est choisi dans ses réglages.
+    /// L'accent : celui choisi dans ses réglages, sinon dans Plume Suite (Apparence), sinon l'orange de son icône
+    /// (plus soutenu sur fond clair).
     pub fn accent_color(&self) -> Color {
-        self.accent.unwrap_or_else(|| Color::hex(if self.dark() { 0xff9f0a } else { 0xd97a00 }))
+        let own = Color::hex(if self.dark() { 0xff9f0a } else { 0xd97a00 });
+        self.accent.unwrap_or_else(|| plume_ui::look::accent(Some(own)).unwrap_or(own))
     }
 
+    /// Son propre thème, sinon celui de Plume Suite, de Plume Web ou de Windows (`plume_ui::look`).
     pub fn dark(&self) -> bool {
-        match self.theme.as_str() {
-            "dark" => true,
-            "light" => false,
+        match (self.own_theme, self.theme.as_str()) {
+            (true, "dark") => true,
+            (true, "light") => false,
             _ => system_dark(),
         }
     }

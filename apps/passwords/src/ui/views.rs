@@ -18,6 +18,19 @@ enum Ctl {
     Choices(Vec<String>, usize, &'static str),
     Button(&'static str, Option<&'static Icon>, Hit),
     Slider(f32, &'static str),
+    /// A drop-down: the current choice and a chevron; a click opens its list.
+    Drop(String, Hit),
+}
+
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
+/// own name.
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|l| (l.1, l.2))).collect()
+}
+
+/// Where the setting is in `lang_choices`: a code of Plume's languages, anything else is "system" (0).
+pub fn lang_index(setting: &str) -> usize {
+    plume_ui::lang::ALL.iter().position(|l| l.1 == setting).map_or(0, |i| i + 1)
 }
 
 struct Row {
@@ -64,6 +77,7 @@ impl App {
             }
             Ctl::Button(label, icon, _) => c.text_width(label, Font::BodyBold) + if icon.is_some() { 52.0 } else { 36.0 },
             Ctl::Slider(..) => 240.0,
+            Ctl::Drop(label, _) => c.text_width(label, Font::SmallBold) + 52.0,
         }
     }
 
@@ -98,6 +112,14 @@ impl App {
                 }
                 Ctl::Button(label, None, hit) => self.pill(c, rect(line.right() - cw, ry + (h - 34.0) / 2.0, cw, 34.0), label, 0, hit),
                 Ctl::Slider(v, name) => self.slider(c, rect(line.right() - cw + 9.0, ry + (h - 28.0) / 2.0, cw - 18.0, 28.0), v, name),
+                Ctl::Drop(label, hit) => {
+                    let b = rect(line.right() - cw, ry + (h - 32.0) / 2.0, cw, 32.0);
+                    let open = hit == Hit::LangMenu && self.menu_lang;
+                    c.fill_round(b, 16.0, if open || self.hovered(&hit) { t.fill2 } else { t.fill });
+                    c.text(&label, rect(b.x + 16.0, b.y, cw - 40.0, 32.0), Font::SmallBold, t.t1, Align::Left);
+                    c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 28.0, b.y + 9.0, 14.0, 14.0), t.t2);
+                    self.hits.add(b, hit);
+                }
             }
             if k + 1 < n {
                 c.hline(ix, ry + h, iw, t.sep);
@@ -379,15 +401,7 @@ impl App {
                     "theme",
                 ),
             ),
-            row(
-                tr("Language"),
-                "",
-                Ctl::Choices(
-                    vec![tr("System").into(), "English".into(), "Français".into()],
-                    ["system", "en", "fr"].iter().position(|v| *v == s.lang).unwrap_or(0),
-                    "lang",
-                ),
-            ),
+            row(tr("Language"), "", Ctl::Drop(lang_choices()[lang_index(&s.lang)].1.into(), Hit::LangMenu)),
         ];
         y = self.rows_card(c, x, y, w, rows) + 10.0;
         c.text(&format!("Plume Passwords {}", plume_update::VERSION), rect(x + 4.0, y, w, 20.0), Font::Small, t.t3, Align::Left);
@@ -447,8 +461,11 @@ impl App {
                 self.set.theme = ["system", "dark", "light"][i.min(2)].into();
                 self.settings_changed(cx);
             }
-            Hit::Choice("lang", i) => {
-                self.set.lang = ["system", "en", "fr"][i.min(2)].into();
+            Hit::LangMenu => self.menu_lang = !self.menu_lang,
+            Hit::Lang(i) => {
+                self.menu_lang = false;
+                let list = lang_choices();
+                self.set.lang = list[i.min(list.len() - 1)].0.into();
                 self.settings_changed(cx);
             }
             Hit::Toggle("winlock") => {
@@ -497,5 +514,61 @@ impl App {
             _ => {}
         }
         cx.repaint();
+    }
+
+    /// The open list of languages, under its drop-down (above it when there is no room below), over the page.
+    pub fn paint_lang_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        if !self.menu_lang {
+            return;
+        }
+        let Some(at) = self.hits.rect_of(|h| *h == Hit::LangMenu) else { return };
+        let t = self.t.clone();
+        const ROW: f32 = 34.0;
+        let list = lang_choices();
+        let cur = lang_index(&self.set.lang);
+        let mw = list.iter().map(|l| c.text_width(l.1, Font::Body)).fold(at.w, f32::max) + 56.0;
+        let mh = list.len() as f32 * ROW + 12.0;
+        let x = (at.right() - mw).clamp(6.0, (w - mw - 6.0).max(6.0));
+        let below = at.bottom() + 6.0;
+        let y = if below + mh <= h - 6.0 { below } else { (at.y - 6.0 - mh).max(plume_ui::m::TITLE_H + 4.0) };
+        let card = rect(x, y, mw, mh);
+        c.fill_round(card.offset(0.0, 2.0), 14.0, Color::hex(0).fade(0.18));
+        c.fill_round(card, 14.0, t.solid);
+        c.stroke_round(card, 14.0, t.ring, 1.0);
+        // between the lines: as a click on the drop-down (it closes)
+        self.hits.add(card, Hit::LangMenu);
+        for (i, (_, name)) in list.iter().enumerate() {
+            let r = rect(card.x + 6.0, card.y + 6.0 + i as f32 * ROW, mw - 12.0, ROW);
+            let hit = Hit::Lang(i);
+            if self.hovered(&hit) {
+                c.fill_round(r, 10.0, t.hover);
+            }
+            if i == cur {
+                c.icon(&icons::CHECK, rect(r.x + 10.0, r.y + 10.0, 14.0, 14.0), t.accent);
+            }
+            c.text(name, rect(r.x + 34.0, r.y, r.w - 40.0, r.h), if i == cur { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
+            self.hits.add(r, hit);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, Lang};
+
+    #[test]
+    fn every_language_is_offered() {
+        let list = lang_choices();
+        assert_eq!(list.len(), ALL.len() + 1);
+        assert_eq!((list[0].0, lang_index("system")), ("system", 0));
+        for (l, code, name) in ALL {
+            assert_eq!(list[lang_index(code)], (code, name));
+            // the code kept in the settings is the one `i18n::set` turns into that language
+            assert_eq!(Lang::parse(list[lang_index(code)].0), Some(l));
+        }
+        for other in ["", "xx", "english", "auto"] {
+            assert_eq!(lang_index(other), 0, "{other}");
+        }
     }
 }

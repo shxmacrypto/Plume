@@ -125,6 +125,8 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
     let ok = json!({ "ok": true });
     match cmd["cmd"].as_str().unwrap_or("") {
         "state" => state(app),
+        // the language the interface speaks now (the Language setting, else Plume's or Windows')
+        "ui_lang" => json!({ "ui": plume_ui::lang::current().code() }),
         "hits" => json!(app.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
         c @ ("click" | "dclick" | "rclick") => match target(app, &cmd["id"]) {
             Some(p) => {

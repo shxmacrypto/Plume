@@ -1,0 +1,10 @@
+{
+ "0": "Feche o {app} e tente de novo.",
+ "1": "Desinstalar o Plume Suite e seus apps?\n\nSeus dados (favoritos, senhas, e-mails, configurações) ficam neste PC.",
+ "2": "Feche o {app} e desinstale de novo.",
+ "3": "O Plume Suite foi desinstalado.",
+ "4": "Não foi possível instalar o Plume Suite:\n{error}",
+ "5": "Um arquivo do Plume ainda está em uso. Feche os apps Plume e tente de novo.",
+ "6": "Este instalador está danificado. Baixe-o novamente.",
+ "7": "O Plume Suite {version} está instalado.\n\nOs apps abertos vão usar a nova versão na próxima vez que você os iniciar."
+}

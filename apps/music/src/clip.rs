@@ -97,8 +97,13 @@ pub struct Clip {
     bmp_size: (u32, u32),
     /// Frames shown (for the tests).
     pub frames: u64,
-    /// How far ahead of the song it plays (seconds): where the song starts in it.
-    pub offset: f64,
+    /// Where the song is in it: from each song time on, how far ahead of the song it plays (seconds).
+    pub map: Vec<(f64, f64)>,
+    /// The speed asked of it now (1: its own; a little more or less to catch up with the song without a jump).
+    rate: f64,
+    /// A seek asked and not done yet (when), and how long seeks take here (the song moves on meanwhile).
+    seek_at: Option<std::time::Instant>,
+    seek_lag: f64,
     /// The black bars inside the picture (left, top, right, bottom, in pixels): the thinnest seen so far, how many
     /// pictures said so, and the crop shown now (it moves smoothly when they get thinner).
     bars: [u32; 4],
@@ -142,7 +147,10 @@ impl Clip {
                 bmp_rt: 0,
                 bmp_size: (0, 0),
                 frames: 0,
-                offset: 0.0,
+                map: vec![(0.0, 0.0)],
+                rate: 1.0,
+                seek_at: None,
+                seek_lag: 0.12,
                 bars: [u32::MAX; 4],
                 bars_seen: 0,
                 crop: [0.0; 4],
@@ -177,6 +185,63 @@ impl Clip {
             let _ = self.engine.SetCurrentTime(t.max(0.0));
         }
     }
+    /// How far ahead of the song it plays at song time `t`.
+    pub fn offset_at(&self, t: f64) -> f64 {
+        crate::align::offset_at(&self.map, t)
+    }
+
+    /// Where the picture should be for the song at `song` seconds: its place in the clip, a little ahead because a
+    /// picture is on screen a frame or so after its time comes (taken at the next paint, then presented).
+    pub fn wanted(&self, song: f64) -> f64 {
+        song + self.offset_at(song) + SHOW_LAG
+    }
+
+    /// A seek that also counts the time seeks take here (the song goes on while the video gets there).
+    pub fn seek_ahead(&mut self, t: f64) {
+        self.set_rate(1.0);
+        self.seek(t + self.seek_lag);
+        self.seek_at = Some(std::time::Instant::now());
+    }
+
+    fn set_rate(&mut self, r: f64) {
+        if (r - self.rate).abs() > 0.002 {
+            self.rate = r;
+            unsafe {
+                let _ = self.engine.SetPlaybackRate(r);
+            }
+        }
+    }
+
+    /// Keeps the playing video on `want` (where the song is in it now): a jump when it is far, else a slightly faster
+    /// or slower picture until it is back (no visible jump for small gaps). Returns the gap (seconds, + ahead).
+    /// `resumed`: it starts again after a pause, its gap is closed by a jump unless it is tiny.
+    pub fn follow(&mut self, want: f64, resumed: bool) -> Option<f64> {
+        if self.busy() {
+            return None;
+        }
+        if let Some(at) = self.seek_at.take() {
+            // (how long that seek took: the next one aims that much further)
+            self.seek_lag = (self.seek_lag * 0.6 + at.elapsed().as_secs_f64().min(1.0) * 0.4).clamp(0.02, 0.6);
+        }
+        let dur = self.duration();
+        let pos = self.position();
+        if dur > 0.0 && want >= dur - 0.2 {
+            // past its end: its last picture stays
+            self.set_rate(1.0);
+            return None;
+        }
+        let gap = pos - want;
+        let way = if resumed && gap.abs() > RESUME_CLOSE { Steer::Seek } else { steer(gap) };
+        match way {
+            Steer::Seek => {
+                log(format!("clip seek {pos:.2} -> {want:.2} (gap {gap:+.3}, lag {:.2}, frames {})", self.seek_lag, self.frames));
+                self.seek_ahead(want);
+            }
+            Steer::Rate(r) => self.set_rate(r),
+        }
+        Some(gap)
+    }
+
     /// Still opening, or seeking: asking it to seek again now would only start over.
     pub fn busy(&self) -> bool {
         unsafe { self.engine.IsSeeking().as_bool() || self.engine.GetReadyState() < MF_MEDIA_ENGINE_READY_HAVE_METADATA.0 as u16 }
@@ -321,15 +386,33 @@ pub fn black_bars(px: &[u8], stride: usize, w: usize, h: usize) -> Option<[u32; 
     Some([left, top, right, bottom].map(|b| if b > 2 { b as u32 + 2 } else { 0 }))
 }
 
-/// How far the video may drift from the song before it is put back in place (seconds).
-pub const DRIFT: f64 = 0.35;
+/// How long after its time a picture is on screen (taken at the next paint, about 30 a second, then presented).
+pub const SHOW_LAG: f64 = 0.025;
+/// A gap this large is closed by a jump (a seek); smaller ones by playing a little faster or slower.
+pub const SEEK_OVER: f64 = 0.3;
+/// When the picture starts again after a pause (or a hidden window), a gap larger than this is closed by a jump.
+pub const RESUME_CLOSE: f64 = 0.06;
+/// A gap this small is left alone.
+pub const CLOSE: f64 = 0.004;
+/// The most the picture's speed changes to catch up (8 %: not seen on a music video), and in how long it aims to close a gap.
+const NUDGE: f64 = 0.08;
+const CATCH: f64 = 1.0;
 
-/// What to do with the video so it follows the song: Some(t) seek to t. Past the end of the video: nothing.
-pub fn sync(video_pos: f64, video_dur: f64, song_pos: f64) -> Option<f64> {
-    if video_dur > 0.0 && song_pos >= video_dur - 0.2 {
-        return None;
+#[derive(Debug, PartialEq)]
+pub enum Steer {
+    Seek,
+    Rate(f64),
+}
+
+/// What to do with the video `gap` seconds ahead of where it should be (behind: negative).
+pub fn steer(gap: f64) -> Steer {
+    if gap.abs() > SEEK_OVER {
+        Steer::Seek
+    } else if gap.abs() <= CLOSE {
+        Steer::Rate(1.0)
+    } else {
+        Steer::Rate((1.0 - gap / CATCH).clamp(1.0 - NUDGE, 1.0 + NUDGE))
     }
-    ((video_pos - song_pos).abs() > DRIFT).then_some(song_pos)
 }
 
 #[cfg(test)]
@@ -360,10 +443,14 @@ mod tests {
 
     #[test]
     fn follows_the_song() {
-        assert_eq!(sync(10.0, 200.0, 10.2), None);
-        assert_eq!(sync(10.0, 200.0, 42.0), Some(42.0));
-        assert_eq!(sync(50.0, 200.0, 3.0), Some(3.0));
-        // the song is longer than its video: the last picture stays
-        assert_eq!(sync(199.0, 200.0, 230.0), None);
+        // on time: its own speed; far: a jump
+        assert_eq!(steer(0.003), Steer::Rate(1.0));
+        assert_eq!(steer(32.0), Steer::Seek);
+        assert_eq!(steer(-0.8), Steer::Seek);
+        // a little ahead: a little slower; behind: faster, never more than 8 %
+        let Steer::Rate(r) = steer(0.03) else { panic!() };
+        assert!(r < 1.0 && r > 0.95, "{r}");
+        assert_eq!(steer(-0.3), Steer::Rate(1.0 + NUDGE));
+        assert_eq!(steer(0.3), Steer::Rate(1.0 - NUDGE));
     }
 }

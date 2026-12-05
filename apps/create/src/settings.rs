@@ -17,7 +17,7 @@ pub fn data_dir() -> PathBuf {
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// Projects and photos opened lately, newest first.
     pub recent: Vec<PathBuf>,

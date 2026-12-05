@@ -178,3 +178,24 @@ test('1.3 panneau du site : place, Tab, tailles, listes', () => {
   const g = site.siteGroups([['https://www.b.com', 'cam', 'allow'], ['https://a.com', 'mic', 'deny'], ['https://www.b.com', 'geo', 'deny']]);
   assert.deepEqual(g, [{ o: 'https://a.com', allow: [], deny: ['mic'] }, { o: 'https://www.b.com', allow: ['cam'], deny: ['geo'] }]);
 });
+
+test('languages: the list of Plume, the first-run choice and "auto"', () => {
+  const { plumeLangs, langCode, uiLang } = require('../src/ui/pure07.js');
+  const fs = require('fs'), path = require('path');
+  // the same codes, names and order as the native apps (crates/plume-ui/src/lang.rs, ALL)
+  const rs = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'crates', 'plume-ui', 'src', 'lang.rs'), 'utf8');
+  const all = [...rs.matchAll(/\(Lang::\w+, "(\w+)", "([^"]+)"\)/g)].map((m) => [m[1], m[2]]);
+  assert.equal(all.length, 11);
+  assert.deepEqual(plumeLangs(), all);
+  // the Settings list offers them all too
+  const set = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.js'), 'utf8');
+  for (const [k, name] of all) assert.ok(set.includes(`['${k}', '${name}']`), k);
+  assert.equal(langCode('pt-BR'), 'pt'); assert.equal(langCode('ZH_cn'), 'zh'); assert.equal(langCode('zh-TW'), ''); assert.equal(langCode('ko'), ''); assert.equal(langCode(undefined), '');
+  // a language set in Settings wins; "auto" takes the one Rust found (Plume Suite's choice, otherwise Windows'), then the page's
+  assert.equal(uiLang('ja', 'fr', 'en-US'), 'ja');
+  assert.equal(uiLang('auto', 'de', 'en-US'), 'de');
+  assert.equal(uiLang('auto', undefined, 'es-MX'), 'es');
+  assert.equal(uiLang(undefined, 'zh', 'en'), 'zh');
+  assert.equal(uiLang('auto', 'ko', 'zh-HK'), 'en');
+  assert.equal(uiLang('xx', undefined, undefined), 'en');
+});

@@ -633,16 +633,24 @@ impl App {
         self.hits.add(rect(0.0, 0.0, self.lay.w, self.lay.h), Id::MenuDim);
         let widest = menu.items.iter().map(|(label, _)| c.text_width(label, Font::Body)).fold(0.0f32, f32::max);
         let w = (widest + 32.0).clamp(200.0, (self.lay.w - 24.0).clamp(200.0, 560.0));
-        let h = menu.items.len() as f32 * 30.0 + 12.0;
+        // a long menu (every language, several accounts) in a short window: its lines get closer
+        let n = menu.items.len() as f32;
+        let row = ((self.lay.h - TOP - 8.0 - 12.0) / n).clamp(22.0, 30.0);
+        let h = n * row + 12.0;
         let card = rect((menu.at.x - w).max(8.0), menu.at.y.min((self.lay.h - h - 8.0).max(TOP)), w, h);
         c.fill_round(card, 12.0, t.solid);
         c.stroke_round(card, 12.0, t.ring, 1.0);
-        for (i, (label, _)) in menu.items.iter().enumerate() {
-            let r = rect(card.x + 6.0, card.y + 6.0 + i as f32 * 30.0, w - 12.0, 30.0);
+        // the language in use is checked
+        let lang = super::lang_code(&self.set.lang);
+        for (i, (label, action)) in menu.items.iter().enumerate() {
+            let r = rect(card.x + 6.0, card.y + 6.0 + i as f32 * row, w - 12.0, row);
             if self.hover == Some(Id::Menu(i)) {
                 c.fill_round(r, 7.0, t.fill);
             }
             c.text(label, r.inset_xy(10.0, 0.0), Font::Body, t.t1, Align::Left);
+            if matches!(action, super::Action::Lang(l) if *l == lang) {
+                c.icon(&icons::CHECK, rect(r.right() - 26.0, r.y + (row - 14.0) / 2.0, 14.0, 14.0), t.accent);
+            }
             self.hits.add(r, Id::Menu(i));
         }
     }

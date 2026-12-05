@@ -43,7 +43,7 @@ pub const SPEEDS: [u32; 5] = [3, 5, 8, 12, 20];
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system" (Plume's or Windows' language) or a code of `plume_ui::lang::ALL` ("en", "fr", "es"…).
     pub lang: String,
     /// Library folders (searched with their subfolders).
     pub folders: Vec<PathBuf>,

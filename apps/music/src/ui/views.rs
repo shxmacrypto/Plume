@@ -29,6 +29,7 @@ impl App {
     /// The songs of the page, in order (what Play plays).
     pub fn page_keys(&mut self) -> Vec<String> {
         match &self.view {
+            View::Search if self.query.trim().is_empty() => self.foryou_keys(),
             View::Search => {
                 let mut v = self.local_results.clone();
                 for k in &self.results {
@@ -51,6 +52,7 @@ impl App {
     pub fn page_title(&self) -> String {
         match &self.view {
             View::Home => tr("Home").into(),
+            View::Search if self.query.trim().is_empty() => tr("For you").into(),
             View::Search => self.query.clone(),
             View::Songs => tr("Songs").into(),
             View::Albums => tr("Albums").into(),
@@ -61,6 +63,8 @@ impl App {
             View::Album(k) => k.split('\u{1}').nth(1).unwrap_or("").to_string(),
             View::Artist(a) => a.clone(),
             View::Settings => tr("Settings").into(),
+            View::Made(id) => self.made_title(id),
+            View::Recap => tr("Recap").into(),
         }
     }
 
@@ -74,7 +78,7 @@ impl App {
         let glow = if p.dark { 0.32 } else { 0.18 };
         draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(glow), tint.fade(0.0));
         let glass = self.set.glass;
-        if glass && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists) {
+        if glass && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists | View::Recap) {
             // the cards of the page are glass over the background
             c.unclip();
             self.glass_copy(c, liquid::Pane::Card);
@@ -93,6 +97,8 @@ impl App {
                 View::Albums => self.paint_albums(c, x, top, w, page),
                 View::Artists => self.paint_artists(c, x, top, w, page),
                 View::Settings => self.paint_settings(c, x, top, w, page),
+                View::Made(_) => self.paint_made(c, x, top, w, page),
+                View::Recap => self.paint_recap(c, x, top, w, page),
                 _ => self.paint_list(c, x, top, w, page),
             }
         });
@@ -153,7 +159,7 @@ impl App {
         self.palette_of(&src).and_then(|p| p.first().copied()).map(art::vivid)
     }
 
-    fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
+    pub(super) fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
         let p = self.pal.clone();
         draw::text(c, title, rect(x, y, w, 34.0), 22.0, 700, p.t1, Align::Left);
         y + 44.0
@@ -161,7 +167,7 @@ impl App {
 
     /// Cards in a row (or a grid when `wrap`), each a cover, a title and a line. Returns the bottom.
     #[allow(clippy::too_many_arguments)]
-    fn cards_grid(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, cards: Vec<Card>, wrap: bool, round: bool) -> f32 {
+    pub(super) fn cards_grid(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, cards: Vec<Card>, wrap: bool, round: bool) -> f32 {
         let p = self.pal.clone();
         let cw = 176.0;
         let gap = 18.0;
@@ -367,6 +373,7 @@ impl App {
                 }
                 y = cy + 60.0;
             }
+            y = self.paint_foryou(c, x, y, w, page);
             let b = rect(x, y, w.min(720.0), 130.0);
             c.fill_round(b, 18.0, p.card);
             c.text_block(
@@ -885,6 +892,9 @@ impl App {
                 self.edit_shown = None;
             }
             Hit::Toast => self.toast = None,
+            Hit::ForYou(a) => self.foryou_act(a, cx),
+            Hit::Recap(a) => self.recap_act(a, cx),
+            Hit::Action("lang") => self.lang_menu(p, cx),
             Hit::Choice(..) | Hit::Toggle(_) | Hit::Action(_) | Hit::Preset(_) | Hit::FolderRemove(_) => self.settings_act(hit, cx),
             Hit::Seek | Hit::Volume | Hit::Slider(_) | Hit::EqBand(_) | Hit::Scrollbar => {}
         }
@@ -922,6 +932,7 @@ impl App {
                 }
             }
             CardKind::Mix(k) => self.start_radio(&k, cx),
+            CardKind::Made(id) => self.open_made(&id, play, cx),
             CardKind::Track(k) => {
                 // a recently played song: from there on, the recent ones
                 let keys: Vec<String> = self.lib.recent.iter().filter(|k| self.lib.tracks.contains_key(*k)).take(50).cloned().collect();
@@ -1181,6 +1192,11 @@ impl App {
                 self.say(tr("Added to the queue"), cx);
             }
             MenuAct::Lyrics(a) => self.lyrics_act(a, cx),
+            MenuAct::Lang(code) => {
+                // the interface changes at once
+                self.set.lang = code.into();
+                self.settings_changed(cx);
+            }
             MenuAct::Background(b) => {
                 self.set.background = b.into();
                 if b == "gif" && self.set.gif.is_none() {

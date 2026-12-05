@@ -2,6 +2,7 @@
 //! thème et icônes de Plume. Il ne sait rien de ce que l'application affiche : Plume FEx et Plume Mail l'utilisent.
 
 pub mod canvas;
+pub mod dates;
 pub mod dialogs;
 pub mod edit;
 pub mod folder;
@@ -9,7 +10,10 @@ pub mod geom;
 pub mod gfx;
 pub mod glass;
 pub mod icons;
+pub mod lang;
+pub mod look;
 pub mod theme;
+pub mod today;
 pub mod window;
 
 pub use canvas::{Align, Canvas};

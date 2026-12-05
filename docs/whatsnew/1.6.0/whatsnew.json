@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "version": "1.6.0",
+  "apps": [
+    "music",
+    "web"
+  ],
+  "items": [
+    {
+      "app": "suite",
+      "title": {
+        "en": "Plume in eleven languages",
+        "fr": "Plume en onze langues"
+      },
+      "text": {
+        "en": "Español, Deutsch, Italiano, Português, Nederlands, Polski, Türkçe, 日本語 and 简体中文 join English and French, in every app and in the installer. Click the language's name at the bottom of this window to choose.",
+        "fr": "Español, Deutsch, Italiano, Português, Nederlands, Polski, Türkçe, 日本語 et 简体中文 rejoignent le français et l'anglais, dans toutes les applis et dans l'installeur. Cliquez sur le nom de la langue en bas de cette fenêtre pour choisir."
+      },
+      "picture": {
+        "dark": "languages-dark.jpg",
+        "light": "languages-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Today: one line per app",
+        "fr": "Aujourd'hui : une ligne par appli"
+      },
+      "text": {
+        "en": "The new Today tab shows the song playing, your next event, the last backup, a file just received, free space. A click opens the app. Read on your PC only.",
+        "fr": "Le nouvel onglet Aujourd'hui montre le titre en cours, votre prochain rendez-vous, la dernière sauvegarde, un fichier tout juste reçu, l'espace libre. Un clic ouvre l'appli. Lu sur votre PC seulement."
+      },
+      "picture": {
+        "dark": "today-dark.jpg",
+        "light": "today-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "One look for every app",
+        "fr": "Une apparence pour toutes les applis"
+      },
+      "text": {
+        "en": "Settings > Appearance sets the theme, the accent colour and the size of the interface once, for every Plume app.",
+        "fr": "Réglages > Apparence règle une fois le thème, la couleur d'accent et la taille de l'interface, pour toutes les applis Plume."
+      },
+      "picture": {
+        "dark": "look-dark.jpg",
+        "light": "look-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Startup, shortcuts and the desktop",
+        "fr": "Démarrage, raccourcis et bureau"
+      },
+      "text": {
+        "en": "See which apps start with Windows and every keyboard shortcut, with conflicts pointed out. The three dots on an app's card add it to your desktop.",
+        "fr": "Voyez quelles applis démarrent avec Windows et tous les raccourcis clavier, avec les conflits signalés. Les trois points de la carte d'une appli l'ajoutent au bureau."
+      },
+      "picture": {
+        "dark": "startup-dark.jpg",
+        "light": "startup-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Move to another PC, repair, go back",
+        "fr": "Changer de PC, réparer, revenir en arrière"
+      },
+      "text": {
+        "en": "Save your apps' settings and data in one file and bring them back elsewhere. Check and repair the apps' files. From the next update on, go back to the version before in one click.",
+        "fr": "Enregistrez les réglages et les données de vos applis dans un seul fichier et retrouvez-les ailleurs. Vérifiez et réparez les fichiers des applis. À partir de la prochaine mise à jour, revenez à la version précédente en un clic."
+      },
+      "picture": {
+        "dark": "move-dark.jpg",
+        "light": "move-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Your Recap",
+        "fr": "Votre récap"
+      },
+      "text": {
+        "en": "Time listened, top artists, songs and genres, the hour you listen most and your best streak, for the month, the year or all time, with a picture to share. Kept on your PC only.",
+        "fr": "Temps d'écoute, artistes, titres et genres préférés, l'heure où vous écoutez le plus et votre meilleure série, pour le mois, l'année ou depuis le début, avec une image à partager. Gardé sur votre PC seulement."
+      },
+      "picture": {
+        "dark": "recap-dark.jpg",
+        "light": "recap-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Translate the lyrics, or read them in Latin letters",
+        "fr": "Traduire les paroles, ou les lire en lettres latines"
+      },
+      "text": {
+        "en": "Translate shows each line in your language under the original. Latin letters shows the reading of Korean, Japanese kana, Cyrillic or Greek lyrics, worked out on your PC.",
+        "fr": "Traduire affiche chaque ligne dans votre langue sous l'originale. Lettres latines affiche la lecture des paroles en coréen, en kana japonais, en cyrillique ou en grec, calculée sur votre PC."
+      },
+      "picture": {
+        "dark": "translate-dark.jpg",
+        "light": "translate-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "The right music video, in time with the sound",
+        "fr": "Le bon clip, calé sur le son"
+      },
+      "text": {
+        "en": "Only the artist's real music video is shown: lyric videos and reposts are refused. And the picture now follows the song all along, to a few milliseconds.",
+        "fr": "Seul le vrai clip de l'artiste est affiché : les vidéos de paroles et les republications sont refusées. Et l'image suit maintenant la chanson du début à la fin, à quelques millisecondes près."
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "For you: mixes and songs from your genres",
+        "fr": "Pour vous : des mix et des titres de vos genres"
+      },
+      "text": {
+        "en": "The Search page now offers mixes made for you and songs you do not have yet, from the genres of your playlists. Save a mix as a playlist in one click.",
+        "fr": "La page Rechercher propose maintenant des mix faits pour vous et des titres que vous n'avez pas encore, dans les genres de vos playlists. Un mix s'enregistre comme playlist en un clic."
+      },
+      "picture": {
+        "dark": "foryou-dark.jpg",
+        "light": "foryou-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Songs start sooner",
+        "fr": "Les chansons démarrent plus vite"
+      },
+      "text": {
+        "en": "A song you point at, or one of the first of the page, starts in less than half a second instead of about two.",
+        "fr": "Une chanson que vous pointez, ou l'une des premières de la page, démarre en moins d'une demi-seconde au lieu d'environ deux."
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "The stage shakes with the bass",
+        "fr": "La scène tremble avec les basses"
+      },
+      "text": {
+        "en": "On the stage, the glass letters shake one by one when the bass is heavy.",
+        "fr": "Sur la scène, les lettres de verre tremblent une par une quand les basses sont fortes."
+      },
+      "picture": {
+        "dark": "shake-dark.jpg",
+        "light": "shake-light.jpg"
+      }
+    }
+  ]
+}

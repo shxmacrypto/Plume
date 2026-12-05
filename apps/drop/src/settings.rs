@@ -35,7 +35,7 @@ pub struct Settings {
     pub copy_text: bool,
     /// Received links open in the browser.
     pub open_links: bool,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// The code in the QR code. It stays the same between launches, so a phone that scanned it once can come back;
     /// "New code" changes it.

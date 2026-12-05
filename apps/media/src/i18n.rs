@@ -12,7 +12,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -52,30 +54,26 @@ pub fn fill(s: &str, args: &[&str]) -> String {
     out
 }
 
-pub const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-pub const MONTHS_FR: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-
-/// "November 2026" / "Novembre 2026".
+/// "November 2026" / "Novembre 2026" / "2026年11月".
 pub fn month_year(year: i64, month: u32) -> String {
-    let i = (month.clamp(1, 12) - 1) as usize;
-    if french() {
-        let m = MONTHS_FR[i];
-        let mut c = m.chars();
-        let cap: String = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
-        format!("{cap} {year}")
-    } else {
-        format!("{} {year}", MONTHS_EN[i])
+    plume_ui::dates::month_year(plume_ui::dates::lang(french()), year, month)
+}
+
+/// "14 November 2026, 18:05" / "14 novembre 2026, 18:05" / "14. November 2026, 18:05".
+pub fn date_time(year: i64, month: u32, day: u32, h: u32, m: u32) -> String {
+    use plume_ui::{dates, lang::Lang};
+    match dates::lang(french()) {
+        // (the day first in English too, as it was written before the other languages)
+        l @ (Lang::En | Lang::Fr) => format!("{day} {} {year}, {h:02}:{m:02}", dates::month(l, month)),
+        l @ (Lang::Ja | Lang::Zh) => format!("{} {h:02}:{m:02}", dates::date(l, day, month, year)),
+        l => format!("{}, {h:02}:{m:02}", dates::date(l, day, month, year)),
     }
 }
 
-/// "14 November 2026, 18:05" / "14 novembre 2026, 18:05".
-pub fn date_time(year: i64, month: u32, day: u32, h: u32, m: u32) -> String {
-    let i = (month.clamp(1, 12) - 1) as usize;
-    let name = if french() { MONTHS_FR[i] } else { MONTHS_EN[i] };
-    format!("{day} {name} {year}, {h:02}:{m:02}")
-}
-
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if !french() {
         return en;
     }

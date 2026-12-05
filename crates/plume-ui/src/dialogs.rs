@@ -35,8 +35,18 @@ mod real {
     }
 
     pub fn save_as(owner: HWND, title: &str, name: &str, ext: &str, kinds: &[(&str, &str)]) -> Option<PathBuf> {
+        save_as_in(owner, title, name, ext, kinds, None)
+    }
+
+    pub fn save_as_in(owner: HWND, title: &str, name: &str, ext: &str, kinds: &[(&str, &str)], folder: Option<&std::path::Path>) -> Option<PathBuf> {
         unsafe {
             let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            // the folder shown first (when Windows can open it)
+            if let Some(item) = folder.and_then(|f| {
+                windows::Win32::UI::Shell::SHCreateItemFromParsingName::<_, _, IShellItem>(&windows::core::HSTRING::from(f.as_os_str()), None).ok()
+            }) {
+                let _ = dialog.SetFolder(&item);
+            }
             // les textes doivent vivre aussi longtemps que la liste qui les désigne
             let texts: Vec<(Vec<u16>, Vec<u16>)> = kinds.iter().map(|(label, pattern)| (w(label), w(pattern))).collect();
             let specs: Vec<COMDLG_FILTERSPEC> =
@@ -75,6 +85,12 @@ pub fn save_as(owner: HWND, title: &str, name: &str, ext: &str, kinds: &[(&str, 
     real::save_as(owner, title, name, ext, kinds)
 }
 
+/// Comme `save_as`, en ouvrant d'abord `folder` (les Images, par exemple).
+#[cfg(not(feature = "test-hook"))]
+pub fn save_as_in(owner: HWND, title: &str, name: &str, ext: &str, kinds: &[(&str, &str)], folder: Option<&std::path::Path>) -> Option<PathBuf> {
+    real::save_as_in(owner, title, name, ext, kinds, folder)
+}
+
 /// Demande un dossier. None : annulé.
 #[cfg(not(feature = "test-hook"))]
 pub fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
@@ -89,6 +105,11 @@ pub fn pick_files(owner: HWND, title: &str) -> Vec<PathBuf> {
 
 #[cfg(feature = "test-hook")]
 pub fn save_as(_owner: HWND, _title: &str, _name: &str, _ext: &str, _kinds: &[(&str, &str)]) -> Option<PathBuf> {
+    std::env::var_os("PLUME_TEST_SAVE").map(PathBuf::from)
+}
+
+#[cfg(feature = "test-hook")]
+pub fn save_as_in(_owner: HWND, _title: &str, _name: &str, _ext: &str, _kinds: &[(&str, &str)], _folder: Option<&std::path::Path>) -> Option<PathBuf> {
     std::env::var_os("PLUME_TEST_SAVE").map(PathBuf::from)
 }
 

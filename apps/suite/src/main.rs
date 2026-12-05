@@ -9,8 +9,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apps;
+mod card_menu;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod news;
+mod pages;
 mod screen;
 mod startup;
 mod state;
@@ -18,22 +22,18 @@ mod state;
 mod test_hook;
 mod ui;
 
-use plume_ui::{Color, Gfx, Theme, window};
+use plume_ui::{Gfx, Theme, window};
 use std::rc::Rc;
-use windows::{
-    Win32::{
-        Foundation::RECT,
-        System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            Ole::OleInitialize,
-            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        },
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW},
-        },
+use windows::Win32::{
+    Foundation::RECT,
+    System::{
+        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+        Ole::OleInitialize,
     },
-    core::w,
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::{SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW},
+    },
 };
 
 /// Taille de la fenêtre des nouveautés au démarrage.
@@ -51,7 +51,7 @@ fn centered(size: (f32, f32)) -> Option<window::Placement> {
     let mut r = RECT::default();
     unsafe {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut r as *mut RECT as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()?;
-        let s = GetDpiForSystem() as f32 / 96.0;
+        let s = GetDpiForSystem() as f32 / 96.0 * window::zoom();
         let (w, h) = ((size.0 * s) as i32, (size.1 * s) as i32);
         let (w, h) = (w.min(r.right - r.left - 32), h.min(r.bottom - r.top - 32));
         // (coordonnées de l'espace de travail : son coin est à zéro)
@@ -59,35 +59,10 @@ fn centered(size: (f32, f32)) -> Option<window::Placement> {
     }
 }
 
-fn system_dark() -> bool {
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
-}
-
-/// Le thème et la couleur d'accent choisis dans Plume Web, sinon ceux de Windows : toute la suite a le même visage.
-fn theme() -> Theme {
-    let cfg = std::env::var_os("LOCALAPPDATA")
-        .and_then(|b| std::fs::read_to_string(std::path::Path::new(&b).join("Plume").join("plume.json")).ok())
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
-        .map(|v| v["cfg"].clone())
-        .unwrap_or_default();
-    let dark = match (std::env::var("PLUME_SUITE_THEME").ok().as_deref(), cfg["theme"].as_str()) {
-        (Some("dark"), _) | (None, Some("dark")) => true,
-        (Some("light"), _) | (None, Some("light")) => false,
-        _ => system_dark(),
-    };
-    Theme::new(dark, cfg["accent"].as_str().and_then(Color::parse))
+/// Le thème de la suite : le choix de Réglages › Apparence (`plume_ui::look`), sinon le thème et l'accent de Plume
+/// Web, sinon ceux de Windows. Relu par la page Apparence à chaque choix.
+pub(crate) fn theme() -> Theme {
+    plume_ui::look::theme("system", plume_ui::look::web().accent)
 }
 
 fn main() {

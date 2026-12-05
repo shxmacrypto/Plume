@@ -284,9 +284,26 @@ impl Source {
 
 type Opened = (Box<dyn symphonia::core::formats::FormatReader>, Box<dyn symphonia::core::codecs::Decoder>, symphonia::core::formats::Track);
 
+/// Opens a file that another program may hold for an instant (an antivirus or a sync tool looking at a file that was
+/// just written): Windows' "used by another process" is tried again for two seconds before it counts as a failure,
+/// so the song is not skipped for it.
+fn open_patiently(path: &std::path::Path, stop: &std::sync::atomic::AtomicBool) -> std::io::Result<File> {
+    let mut tries = 0;
+    loop {
+        match File::open(path) {
+            // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) && tries < 40 && !stop.load(Ordering::Acquire) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Opens the song's file (as a stream while it is still downloading).
 fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> {
-    let file = File::open(&spec.path).map_err(|e| e.to_string())?;
+    let file = open_patiently(&spec.path, &sh.stop).map_err(|e| e.to_string())?;
     let growing = spec.growth.as_ref().is_some_and(|g| !g.done.load(Ordering::Acquire));
     let src: Box<dyn MediaSource> = match (&spec.growth, growing) {
         (Some(g), true) => Box::new(GrowingFile { f: file, g: g.clone(), stop: sh.stop.clone() }),

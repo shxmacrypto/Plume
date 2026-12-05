@@ -1,0 +1,62 @@
+{
+ "app": "setup",
+ "kind": "struct",
+ "items": [
+  {
+   "id": 0,
+   "field": "close_app",
+   "n": 0,
+   "en": "Close {app}, then try again.",
+   "fr": "Fermez {app}, puis réessayez."
+  },
+  {
+   "id": 1,
+   "field": "uninstall_ask",
+   "n": 0,
+   "en": "Uninstall Plume Suite and its apps?\n\nYour data (favorites, passwords, mail, settings) stays on this PC.",
+   "fr": "Désinstaller Plume Suite et ses applications ?\n\nVos données (favoris, mots de passe, courrier, réglages) restent sur ce PC."
+  },
+  {
+   "id": 2,
+   "field": "close_then_uninstall",
+   "n": 0,
+   "en": "Close {app}, then uninstall again.",
+   "fr": "Fermez {app}, puis relancez la désinstallation."
+  },
+  {
+   "id": 3,
+   "field": "uninstalled",
+   "n": 0,
+   "en": "Plume Suite has been uninstalled.",
+   "fr": "Plume Suite a été désinstallée."
+  },
+  {
+   "id": 4,
+   "field": "install_failed",
+   "n": 0,
+   "en": "Plume Suite could not be installed:\n{error}",
+   "fr": "Impossible d'installer Plume Suite :\n{error}"
+  },
+  {
+   "id": 5,
+   "field": "file_in_use",
+   "n": 0,
+   "en": "A Plume file is still in use. Close the Plume apps, then try again.",
+   "fr": "Un fichier de Plume est encore utilisé. Fermez les applications Plume, puis réessayez."
+  },
+  {
+   "id": 6,
+   "field": "damaged",
+   "n": 0,
+   "en": "This installer is damaged. Download it again.",
+   "fr": "Ce programme d'installation est abîmé. Téléchargez-le à nouveau."
+  },
+  {
+   "id": 7,
+   "field": "installed",
+   "n": 0,
+   "en": "Plume Suite {version} is installed.\n\nOpen apps will use the new version the next time you start them.",
+   "fr": "Plume Suite {version} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement."
+  }
+ ]
+}

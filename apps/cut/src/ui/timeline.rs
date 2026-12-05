@@ -724,6 +724,8 @@ impl App {
             Hit::Action(a) => match a {
                 "fit" | "fill" | "reset_pos" | "reset_color" => self.clip_action(a),
                 "export_go" => self.start_export(cx),
+                "lang_open" => self.lang_open(true),
+                "lang_shut" => self.lang_open(false),
                 "export_cancel" => self.cancel_export(),
                 "export_close" | "dialog_close" => {
                     if !matches!(self.export, ExportState::Running { .. }) {

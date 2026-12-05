@@ -11,12 +11,25 @@
 //   PlumeSetup.exe --install <app>     installe une application (utilisé par Plume Suite) : web, fex, music…
 //   PlumeSetup.exe --uninstall <app>   la retire ; ses données restent
 //   PlumeSetup.exe --uninstall-all [--quiet]   retire toute la suite (Paramètres › Applications) ; les données restent
+//   PlumeSetup.exe --list              écrit (sortie standard, JSON) sa version et chaque fichier qu'il porte : nom,
+//                                      taille, SHA-256 ; tout est décompressé et vérifié, rien n'est écrit sur le disque
+//   PlumeSetup.exe --repair <quoi>…    réécrit ces fichiers comme une installation (Réglages › Réparer de Plume Suite) :
+//                                      `suite` (plume-suite.exe), `font` (la police), ou une application (web, fex…) ;
+//                                      puis raccourcis et entrée de Windows comme une mise à jour. Rien d'autre ne change.
+//
+// Codes de sortie : 0 réussi ; 1 désinstallation refusée par la personne ; 2 application inconnue ou fichiers
+// impossibles à écrire ; 3 fichiers écrits mais raccourcis ou entrée de Windows ratés ; 4 une application ouverte
+// n'a pas pu être retirée ; 5 cet installeur est abîmé (--list, --repair). Avec --quiet (ou /s), aucune fenêtre ne s'ouvre, même en cas d'échec (winget s'en sert).
 #![windows_subsystem = "windows"]
 
+mod i18n;
+mod i18n_more;
 #[cfg(test)]
 mod pack;
 mod payload;
+mod sha256;
 
+use i18n::Strings;
 use payload::Payload;
 use std::{
     env, fs, io,
@@ -90,16 +103,13 @@ const DEFAULTS: [(&str, &str, &str, &[&str]); 6] = [
     ("cut", "Plume Cut", r"Software\Plume\Cut", &["PlumeCut.Project"]),
     ("create", "Plume Create", r"Software\Plume\Create", &["PlumeCreate.Project"]),
 ];
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// La version de la suite (build.rs la prend dans le Cargo.toml de l'espace de travail).
+const VERSION: &str = env!("PLUME_SETUP_VERSION");
 const NO_WINDOW: u32 = 0x0800_0000;
 
 #[link(name = "user32", kind = "raw-dylib")]
 unsafe extern "system" {
     fn MessageBoxW(hwnd: *mut u8, text: *const u16, caption: *const u16, kind: u32) -> i32;
-}
-#[link(name = "kernel32", kind = "raw-dylib")]
-unsafe extern "system" {
-    fn GetUserDefaultUILanguage() -> u16;
 }
 #[link(name = "advapi32", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -130,13 +140,13 @@ fn local_appdata() -> PathBuf {
     env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(env::temp_dir)
 }
 
-/// Langue choisie dans Plume, sinon celle de Windows.
-fn french() -> bool {
-    let cfg = fs::read_to_string(local_appdata().join(r"Plume\plume.json")).unwrap_or_default();
-    if cfg.contains(r#""lang":"fr""#) || cfg.contains(r#""lang":"en""#) {
-        return cfg.contains(r#""lang":"fr""#);
+/// La raison d'un échec d'installation, dite simplement quand on la connaît.
+fn why(e: &io::Error, t: &Strings) -> String {
+    match e.kind() {
+        io::ErrorKind::InvalidData => t.damaged.into(),
+        io::ErrorKind::ResourceBusy => t.file_in_use.into(),
+        _ => e.to_string(),
     }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
 }
 
 /// Essais : PLUME_SETUP_SANDBOX évite tout ce qui touche Windows au-delà des fichiers (registre, raccourcis).
@@ -231,7 +241,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         });
         if !moved {
             let _ = fs::remove_file(&new);
-            return Err(io::Error::other("file in use"));
+            return Err(io::Error::new(io::ErrorKind::ResourceBusy, "file in use"));
         }
     }
     fs::rename(&new, path).map(|_| in_use)
@@ -345,7 +355,7 @@ fn defaults_cleanup(name: &str, key: &str, progids: &[&str]) {
 }
 
 /// Retire une application. Rend un code de sortie (0 : retirée).
-fn uninstall(app: App, dir: &Path, quiet: bool, fr: bool) -> i32 {
+fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
     if !app.installed(dir) {
         return 0;
     }
@@ -390,8 +400,7 @@ fn uninstall(app: App, dir: &Path, quiet: bool, fr: bool) -> i32 {
             });
             if !removed {
                 if !quiet {
-                    let msg = if fr { format!("Fermez {}, puis réessayez.", app.name()) } else { format!("Close {}, then try again.", app.name()) };
-                    alert(&msg, 0x30);
+                    alert(&t.close_app.replace("{app}", app.name()), 0x30);
                 }
                 return 4;
             }
@@ -414,27 +423,15 @@ fn uninstall(app: App, dir: &Path, quiet: bool, fr: bool) -> i32 {
 }
 
 /// Retire toute la suite (Paramètres › Applications › Plume Suite › Désinstaller). Les données restent.
-fn uninstall_all(dir: &Path, quiet: bool, fr: bool) -> i32 {
-    if !quiet {
-        let ask = if fr {
-            "Désinstaller Plume Suite et ses applications ?\n\nVos données (favoris, mots de passe, courrier, réglages) restent sur ce PC."
-        } else {
-            "Uninstall Plume Suite and its apps?\n\nYour data (favorites, passwords, mail, settings) stays on this PC."
-        };
-        if !alert(ask, 0x24 | 0x100) {
-            return 1;
-        }
+fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
+    if !quiet && !alert(t.uninstall_ask, 0x24 | 0x100) {
+        return 1;
     }
     for app in apps() {
-        let code = uninstall(app, dir, true, fr);
+        let code = uninstall(app, dir, true, t);
         if code != 0 {
             if !quiet {
-                let msg = if fr {
-                    format!("Fermez {}, puis relancez la désinstallation.", app.name())
-                } else {
-                    format!("Close {}, then uninstall again.", app.name())
-                };
-                alert(&msg, 0x30);
+                alert(&t.close_then_uninstall.replace("{app}", app.name()), 0x30);
             }
             return code;
         }
@@ -449,25 +446,101 @@ fn uninstall_all(dir: &Path, quiet: bool, fr: bool) -> i32 {
         .creation_flags(NO_WINDOW)
         .spawn();
     if !quiet {
-        alert(if fr { "Plume Suite a été désinstallée." } else { "Plume Suite has been uninstalled." }, 0x40);
+        alert(t.uninstalled, 0x40);
     }
     0
+}
+
+/// `--list` : la version et chaque fichier de `entries` (nom, taille, SHA-256 du contenu décompressé et vérifié), en
+/// JSON. Rend aussi vrai si tout est intact ; un fichier abîmé a `"sha256":null`.
+fn listing(entries: &[payload::Entry], files: &mut Payload) -> (String, bool) {
+    let mut intact = true;
+    let mut lines = Vec::with_capacity(entries.len());
+    // dans l'ordre du flux : une seule lecture, du début à la fin
+    for e in entries {
+        let sha = match files.get(e.name) {
+            Ok(bytes) => format!("\"{}\"", sha256::hex(bytes)),
+            Err(_) => {
+                intact = false;
+                "null".to_string()
+            }
+        };
+        // (des noms de fichiers simples, écrits par build.rs : rien à échapper)
+        lines.push(format!("{{\"name\":\"{}\",\"size\":{},\"sha256\":{sha}}}", e.name.replace(['"', '\\'], "_"), e.size));
+    }
+    (format!("{{\"version\":\"{VERSION}\",\"intact\":{intact},\"files\":[{}]}}\n", lines.join(",")), intact)
+}
+
+/// Ce que `--repair` sait réécrire : `suite`, `font`, ou la clé d'une application que porte cet installeur.
+fn repairable(what: &str) -> bool {
+    matches!(what, "suite" | "font") || App::parse(what).is_some()
+}
+
+/// `--repair <quoi>…` : réécrit ces fichiers seulement (un fichier identique n'est pas touché), comme une installation.
+/// Les autres fichiers du dossier, même différents (un build d'essai mis là exprès), restent tels quels. Rend vrai si
+/// un ancien fichier tournait encore.
+fn repair(dir: &Path, what: &[String], files: &mut Payload) -> io::Result<bool> {
+    if let Some(bad) = what.iter().find(|w| !repairable(w)) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{bad} is not in this installer")));
+    }
+    fs::create_dir_all(dir)?;
+    let mut running = false;
+    for w in what {
+        match w.as_str() {
+            "suite" => running |= put(dir, "plume-suite.exe", files)?,
+            "font" => {
+                running |= put(dir, "InterVariable.ttf", files)?;
+                put(dir, "InterVariable-OFL.txt", files)?;
+            }
+            key => {
+                if let Some(app) = App::parse(key) {
+                    running |= app.write(dir, files)?;
+                }
+            }
+        }
+    }
+    Ok(running)
 }
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).map(|a| a.to_lowercase()).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
     let after = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).and_then(|a| App::parse(a));
-    let fr = french();
+    let t = i18n::strings(i18n::Lang::system());
     let dir = local_appdata().join(r"Programs\Plume");
     let quiet = has("--quiet") || has("/s");
 
     if has("--uninstall-all") {
-        std::process::exit(uninstall_all(&dir, quiet, fr));
+        std::process::exit(uninstall_all(&dir, quiet, t));
     }
     if has("--uninstall") {
         let Some(app) = after("--uninstall") else { std::process::exit(2) };
-        std::process::exit(uninstall(app, &dir, quiet, fr));
+        std::process::exit(uninstall(app, &dir, quiet, t));
+    }
+
+    // Réglages › Réparer de Plume Suite : jamais de fenêtre, le code de sortie dit tout (5 : cet installeur est abîmé)
+    if has("--list") {
+        let (json, intact) = listing(&FILES, &mut unpacker());
+        let _ = io::Write::write_all(&mut io::stdout(), json.as_bytes());
+        std::process::exit(if intact { 0 } else { 5 });
+    }
+    if let Some(at) = args.iter().position(|a| a == "--repair") {
+        let what: Vec<String> = args[at + 1..].iter().take_while(|a| !a.starts_with('-') && !a.starts_with('/')).cloned().collect();
+        let mut files = unpacker();
+        let written = repair(&dir, &what, &mut files);
+        drop(files);
+        std::process::exit(match written {
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => 5,
+            Err(_) => 2,
+            // raccourcis et entrée de Paramètres › Applications, comme après une mise à jour
+            Ok(_) => {
+                if register(&dir, false) {
+                    0
+                } else {
+                    3
+                }
+            }
+        });
     }
 
     let update = has("--update");
@@ -495,8 +568,7 @@ fn main() {
     drop(files);
     if let Err(e) = written {
         if !(quiet || update || install.is_some()) {
-            let msg = if fr { format!("Impossible d'installer Plume Suite :\n{e}") } else { format!("Plume Suite could not be installed:\n{e}") };
-            alert(&msg, 0x10);
+            alert(&t.install_failed.replace("{error}", &why(&e, t)), 0x10);
         }
         std::process::exit(2);
     }
@@ -509,16 +581,13 @@ fn main() {
     if update || install.is_some() {
         std::process::exit(if registered { 0 } else { 3 });
     }
+    // sans fenêtre (winget…), le code de sortie seul dit si tout s'est bien passé : 3, installée mais sans ses
+    // raccourcis ni son entrée de Paramètres › Applications
     if quiet {
-        return;
+        std::process::exit(if registered { 0 } else { 3 });
     }
     if running {
-        let msg = if fr {
-            format!("Plume Suite {VERSION} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement.")
-        } else {
-            format!("Plume Suite {VERSION} is installed.\n\nOpen apps will use the new version the next time you start them.")
-        };
-        alert(&msg, 0x40);
+        alert(&t.installed.replace("{version}", VERSION), 0x40);
     }
     let _ = Command::new(dir.join("plume-suite.exe")).current_dir(&dir).spawn();
 }
@@ -641,6 +710,63 @@ mod tests {
             }
         }
         assert!(BLOB.len() < end / 2, "{} -> {}", end, BLOB.len());
+    }
+
+    #[test]
+    fn the_listing_gives_each_file_its_size_and_hash_and_spots_damage() {
+        let files = sample();
+        let packed = pack::pack(&files).unwrap();
+        let entries = table(&packed);
+        let (json, intact) = listing(&entries, &mut Payload::new(&packed.blob, packed.dict_size, &entries));
+        assert!(intact, "{json}");
+        assert!(json.starts_with(&format!("{{\"version\":\"{VERSION}\",\"intact\":true,\"files\":[")), "{json}");
+        for (name, bytes) in &files {
+            assert!(json.contains(&format!("{{\"name\":\"{name}\",\"size\":{},\"sha256\":\"{}\"}}", bytes.len(), sha256::hex(bytes))), "{name}");
+        }
+        assert!(json.contains("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")); // le fichier vide
+        // un flux abîmé : la liste le dit, et ne donne aucune empreinte fausse
+        let mut blob = packed.blob.clone();
+        let mid = blob.len() / 2;
+        blob[mid] ^= 0x55;
+        let (json, intact) = listing(&entries, &mut Payload::new(&blob, packed.dict_size, &entries));
+        assert!(!intact && json.contains("\"intact\":false") && json.contains("\"sha256\":null"), "{json}");
+        assert!(json.contains(&sha256::hex(&files[0].1)), "the files before the damage are still right");
+        // la vraie table : une ligne par fichier porté
+        let (json, intact) = listing(&FILES, &mut unpacker());
+        assert!(intact);
+        assert_eq!(json.matches("\"sha256\":\"").count(), FILES.len());
+        assert!(VERSION.split('.').count() == 3 && VERSION != "1.4.1", "the installer has the suite's version, not an old one: {VERSION}");
+    }
+
+    #[test]
+    fn repair_rewrites_only_what_it_is_asked_for() {
+        let dir = env::temp_dir().join(format!("plume-setup-repair-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut files = unpacker();
+        let fex = files.get("plume-fex.exe").unwrap().to_vec();
+        let font = files.get("InterVariable.ttf").unwrap().to_vec();
+        // plume-fex.exe abîmé, la police manque, un build d'essai de Plume Drop et des données à côté
+        fs::write(dir.join("plume-fex.exe"), &fex[..fex.len() / 2]).unwrap();
+        fs::write(dir.join("plume-drop.exe"), b"MZ test build").unwrap();
+        fs::write(dir.join("notes.txt"), b"mine").unwrap();
+        // une demande inconnue : rien n'est écrit
+        let ask = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(repair(&dir, &ask(&["fex", "nope"]), &mut files).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read(dir.join("plume-fex.exe")).unwrap().len(), fex.len() / 2);
+        assert!(!repair(&dir, &ask(&["fex", "font"]), &mut files).unwrap());
+        assert_eq!(fs::read(dir.join("plume-fex.exe")).unwrap(), fex);
+        assert_eq!(fs::read(dir.join("InterVariable.ttf")).unwrap(), font);
+        assert!(dir.join("InterVariable-OFL.txt").is_file());
+        // ce qui n'était pas demandé reste tel quel
+        assert_eq!(fs::read(dir.join("plume-drop.exe")).unwrap(), b"MZ test build");
+        assert_eq!(fs::read(dir.join("notes.txt")).unwrap(), b"mine");
+        assert!(!dir.join("plume-suite.exe").exists() && !dir.join("plume.exe").exists());
+        // une application absente est écrite si on la demande ; Plume Web vient avec son chargeur WebView2
+        repair(&dir, &ask(&["web", "suite"]), &mut files).unwrap();
+        assert!(dir.join("plume.exe").is_file() && dir.join("WebView2Loader.dll").is_file() && dir.join("plume-suite.exe").is_file());
+        assert!(repairable("suite") && repairable("music") && !repairable("setup") && !repairable(""));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,0 +1,993 @@
+{
+ "app": "mail",
+ "kind": "struct",
+ "items": [
+  {
+   "id": 0,
+   "field": "new_message",
+   "n": 0,
+   "en": "New message",
+   "fr": "Nouveau message"
+  },
+  {
+   "id": 1,
+   "field": "update_to",
+   "n": 0,
+   "en": "Update to {v}",
+   "fr": "Mettre à jour ({v})"
+  },
+  {
+   "id": 2,
+   "field": "reply",
+   "n": 0,
+   "en": "Reply",
+   "fr": "Répondre"
+  },
+  {
+   "id": 3,
+   "field": "reply_all",
+   "n": 0,
+   "en": "Reply all",
+   "fr": "Répondre à tous"
+  },
+  {
+   "id": 4,
+   "field": "forward",
+   "n": 0,
+   "en": "Forward",
+   "fr": "Transférer"
+  },
+  {
+   "id": 5,
+   "field": "delete",
+   "n": 0,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 6,
+   "field": "mark_unread",
+   "n": 0,
+   "en": "Mark as unread",
+   "fr": "Marquer comme non lu"
+  },
+  {
+   "id": 7,
+   "field": "mark_read",
+   "n": 0,
+   "en": "Mark as read",
+   "fr": "Marquer comme lu"
+  },
+  {
+   "id": 8,
+   "field": "flag",
+   "n": 0,
+   "en": "Flag",
+   "fr": "Suivre"
+  },
+  {
+   "id": 9,
+   "field": "unflag",
+   "n": 0,
+   "en": "Remove flag",
+   "fr": "Ne plus suivre"
+  },
+  {
+   "id": 10,
+   "field": "sync",
+   "n": 0,
+   "en": "Check for new mail",
+   "fr": "Relever le courrier"
+  },
+  {
+   "id": 11,
+   "field": "search",
+   "n": 0,
+   "en": "Search this folder",
+   "fr": "Rechercher dans ce dossier"
+  },
+  {
+   "id": 12,
+   "field": "inbox",
+   "n": 0,
+   "en": "Inbox",
+   "fr": "Boîte de réception"
+  },
+  {
+   "id": 13,
+   "field": "drafts",
+   "n": 0,
+   "en": "Drafts",
+   "fr": "Brouillons"
+  },
+  {
+   "id": 14,
+   "field": "sent",
+   "n": 0,
+   "en": "Sent",
+   "fr": "Envoyés"
+  },
+  {
+   "id": 15,
+   "field": "archive",
+   "n": 0,
+   "en": "Archive",
+   "fr": "Archives"
+  },
+  {
+   "id": 16,
+   "field": "junk",
+   "n": 0,
+   "en": "Junk",
+   "fr": "Indésirables"
+  },
+  {
+   "id": 17,
+   "field": "trash",
+   "n": 0,
+   "en": "Trash",
+   "fr": "Corbeille"
+  },
+  {
+   "id": 18,
+   "field": "all_mail",
+   "n": 0,
+   "en": "All mail",
+   "fr": "Tous les messages"
+  },
+  {
+   "id": 19,
+   "field": "add_account",
+   "n": 0,
+   "en": "Add an account…",
+   "fr": "Ajouter un compte…"
+  },
+  {
+   "id": 20,
+   "field": "edit_account",
+   "n": 0,
+   "en": "Account settings: {}…",
+   "fr": "Réglages du compte : {}…"
+  },
+  {
+   "id": 21,
+   "field": "remove_account",
+   "n": 0,
+   "en": "Remove {}…",
+   "fr": "Retirer {}…"
+  },
+  {
+   "id": 22,
+   "field": "welcome",
+   "n": 0,
+   "en": "Welcome to Plume Mail",
+   "fr": "Bienvenue dans Plume Mail"
+  },
+  {
+   "id": 23,
+   "field": "welcome_text",
+   "n": 0,
+   "en": "Add your mail account to start.",
+   "fr": "Ajoutez votre compte de courrier pour commencer."
+  },
+  {
+   "id": 24,
+   "field": "no_messages",
+   "n": 0,
+   "en": "No messages in this folder.",
+   "fr": "Aucun message dans ce dossier."
+  },
+  {
+   "id": 25,
+   "field": "no_match",
+   "n": 0,
+   "en": "No message matches your search.",
+   "fr": "Aucun message ne correspond à votre recherche."
+  },
+  {
+   "id": 26,
+   "field": "pick_message",
+   "n": 0,
+   "en": "Pick a message to read it here.",
+   "fr": "Choisissez un message pour le lire ici."
+  },
+  {
+   "id": 27,
+   "field": "loading",
+   "n": 0,
+   "en": "Loading…",
+   "fr": "Chargement…"
+  },
+  {
+   "id": 28,
+   "field": "from_html",
+   "n": 0,
+   "en": "This message was written as a web page. It is shown as plain text: nothing is downloaded or run.",
+   "fr": "Ce message a été écrit comme une page web. Il est affiché en texte : rien n'est téléchargé ni exécuté."
+  },
+  {
+   "id": 29,
+   "field": "to",
+   "n": 0,
+   "en": "To",
+   "fr": "À"
+  },
+  {
+   "id": 30,
+   "field": "cc",
+   "n": 0,
+   "en": "Cc",
+   "fr": "Cc"
+  },
+  {
+   "id": 31,
+   "field": "subject",
+   "n": 0,
+   "en": "Subject",
+   "fr": "Objet"
+  },
+  {
+   "id": 32,
+   "field": "no_subject",
+   "n": 0,
+   "en": "(no subject)",
+   "fr": "(sans objet)"
+  },
+  {
+   "id": 33,
+   "field": "message",
+   "n": 0,
+   "en": "message",
+   "fr": "message"
+  },
+  {
+   "id": 34,
+   "field": "message",
+   "n": 1,
+   "en": "messages",
+   "fr": "messages"
+  },
+  {
+   "id": 35,
+   "field": "unread",
+   "n": 0,
+   "en": "unread",
+   "fr": "non lu"
+  },
+  {
+   "id": 36,
+   "field": "unread",
+   "n": 1,
+   "en": "unread",
+   "fr": "non lus"
+  },
+  {
+   "id": 37,
+   "field": "connecting",
+   "n": 0,
+   "en": "Connecting…",
+   "fr": "Connexion…"
+  },
+  {
+   "id": 38,
+   "field": "syncing",
+   "n": 0,
+   "en": "Checking for new mail…",
+   "fr": "Relève du courrier…"
+  },
+  {
+   "id": 39,
+   "field": "reading",
+   "n": 0,
+   "en": "Getting the message…",
+   "fr": "Récupération du message…"
+  },
+  {
+   "id": 40,
+   "field": "sending",
+   "n": 0,
+   "en": "Sending…",
+   "fr": "Envoi…"
+  },
+  {
+   "id": 41,
+   "field": "sent_ok",
+   "n": 0,
+   "en": "Message sent.",
+   "fr": "Message envoyé."
+  },
+  {
+   "id": 42,
+   "field": "send",
+   "n": 0,
+   "en": "Send",
+   "fr": "Envoyer"
+  },
+  {
+   "id": 43,
+   "field": "cancel",
+   "n": 0,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 44,
+   "field": "attach",
+   "n": 0,
+   "en": "Attach files…",
+   "fr": "Joindre des fichiers…"
+  },
+  {
+   "id": 45,
+   "field": "write_title",
+   "n": 0,
+   "en": "New message",
+   "fr": "Nouveau message"
+  },
+  {
+   "id": 46,
+   "field": "body_placeholder",
+   "n": 0,
+   "en": "Write your message",
+   "fr": "Écrivez votre message"
+  },
+  {
+   "id": 47,
+   "field": "recipients_bad",
+   "n": 0,
+   "en": "Check the “To” line: an address is missing or badly written.",
+   "fr": "Vérifiez la ligne « À » : une adresse manque ou est mal écrite."
+  },
+  {
+   "id": 48,
+   "field": "account_title",
+   "n": 0,
+   "en": "Add a mail account",
+   "fr": "Ajouter un compte de courrier"
+  },
+  {
+   "id": 49,
+   "field": "account_edit_title",
+   "n": 0,
+   "en": "Account settings",
+   "fr": "Réglages du compte"
+  },
+  {
+   "id": 50,
+   "field": "account_hint",
+   "n": 0,
+   "en": "Your password stays on this PC, encrypted by Windows.",
+   "fr": "Votre mot de passe reste sur ce PC, chiffré par Windows."
+  },
+  {
+   "id": 51,
+   "field": "f_name",
+   "n": 0,
+   "en": "Your name",
+   "fr": "Votre nom"
+  },
+  {
+   "id": 52,
+   "field": "f_email",
+   "n": 0,
+   "en": "Email address",
+   "fr": "Adresse de courrier"
+  },
+  {
+   "id": 53,
+   "field": "f_password",
+   "n": 0,
+   "en": "Password",
+   "fr": "Mot de passe"
+  },
+  {
+   "id": 54,
+   "field": "f_imap",
+   "n": 0,
+   "en": "Incoming server (IMAP)",
+   "fr": "Serveur de réception (IMAP)"
+  },
+  {
+   "id": 55,
+   "field": "f_smtp",
+   "n": 0,
+   "en": "Outgoing server (SMTP)",
+   "fr": "Serveur d'envoi (SMTP)"
+  },
+  {
+   "id": 56,
+   "field": "password_keep",
+   "n": 0,
+   "en": "Leave empty to keep the saved password",
+   "fr": "Laissez vide pour garder le mot de passe enregistré"
+  },
+  {
+   "id": 57,
+   "field": "account_bad_email",
+   "n": 0,
+   "en": "Write a complete email address, like name@example.com.",
+   "fr": "Écrivez une adresse complète, comme nom@exemple.com."
+  },
+  {
+   "id": 58,
+   "field": "account_no_password",
+   "n": 0,
+   "en": "Type the password of the account.",
+   "fr": "Tapez le mot de passe du compte."
+  },
+  {
+   "id": 59,
+   "field": "account_bad_server",
+   "n": 0,
+   "en": "Write the servers as name:port, like imap.example.com:993.",
+   "fr": "Écrivez les serveurs sous la forme nom:port, comme imap.exemple.com:993."
+  },
+  {
+   "id": 60,
+   "field": "save",
+   "n": 0,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 61,
+   "field": "show",
+   "n": 0,
+   "en": "Show",
+   "fr": "Afficher"
+  },
+  {
+   "id": 62,
+   "field": "hide",
+   "n": 0,
+   "en": "Hide",
+   "fr": "Masquer"
+  },
+  {
+   "id": 63,
+   "field": "remove_title",
+   "n": 0,
+   "en": "Remove this account?",
+   "fr": "Retirer ce compte ?"
+  },
+  {
+   "id": 64,
+   "field": "remove_text",
+   "n": 0,
+   "en": "Its messages stay on the mail server. Only this PC forgets them.",
+   "fr": "Ses messages restent sur le serveur de courrier. Seul ce PC les oublie."
+  },
+  {
+   "id": 65,
+   "field": "remove",
+   "n": 0,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 66,
+   "field": "delete_title",
+   "n": 0,
+   "en": "Delete for good?",
+   "fr": "Supprimer définitivement ?"
+  },
+  {
+   "id": 67,
+   "field": "delete_text",
+   "n": 0,
+   "en": "This cannot be undone: the message leaves the server.",
+   "fr": "Sans retour possible : le message quitte le serveur."
+  },
+  {
+   "id": 68,
+   "field": "theme_system",
+   "n": 0,
+   "en": "Theme: same as Windows",
+   "fr": "Thème : comme Windows"
+  },
+  {
+   "id": 69,
+   "field": "theme_dark",
+   "n": 0,
+   "en": "Theme: dark",
+   "fr": "Thème : sombre"
+  },
+  {
+   "id": 70,
+   "field": "theme_light",
+   "n": 0,
+   "en": "Theme: light",
+   "fr": "Thème : clair"
+  },
+  {
+   "id": 71,
+   "field": "lang_auto",
+   "n": 0,
+   "en": "Language: same as Windows",
+   "fr": "Langue : comme Windows"
+  },
+  {
+   "id": 72,
+   "field": "copy_text",
+   "n": 0,
+   "en": "Copy the text",
+   "fr": "Copier le texte"
+  },
+  {
+   "id": 73,
+   "field": "copied",
+   "n": 0,
+   "en": "Text copied.",
+   "fr": "Texte copié."
+  },
+  {
+   "id": 74,
+   "field": "links",
+   "n": 0,
+   "en": "Links",
+   "fr": "Liens"
+  },
+  {
+   "id": 75,
+   "field": "saved_to",
+   "n": 0,
+   "en": "Saved: {}",
+   "fr": "Enregistré : {}"
+  },
+  {
+   "id": 76,
+   "field": "save_failed",
+   "n": 0,
+   "en": "The file could not be saved.",
+   "fr": "Le fichier n'a pas pu être enregistré."
+  },
+  {
+   "id": 77,
+   "field": "attach_title",
+   "n": 0,
+   "en": "Attach files",
+   "fr": "Joindre des fichiers"
+  },
+  {
+   "id": 78,
+   "field": "save_title",
+   "n": 0,
+   "en": "Save the attachment",
+   "fr": "Enregistrer la pièce jointe"
+  },
+  {
+   "id": 79,
+   "field": "all_files",
+   "n": 0,
+   "en": "All files",
+   "fr": "Tous les fichiers"
+  },
+  {
+   "id": 80,
+   "field": "yesterday",
+   "n": 0,
+   "en": "Yesterday",
+   "fr": "Hier"
+  },
+  {
+   "id": 81,
+   "field": "months",
+   "n": 0,
+   "en": "Jan",
+   "fr": "janv."
+  },
+  {
+   "id": 82,
+   "field": "months",
+   "n": 1,
+   "en": "Feb",
+   "fr": "févr."
+  },
+  {
+   "id": 83,
+   "field": "months",
+   "n": 2,
+   "en": "Mar",
+   "fr": "mars"
+  },
+  {
+   "id": 84,
+   "field": "months",
+   "n": 3,
+   "en": "Apr",
+   "fr": "avr."
+  },
+  {
+   "id": 85,
+   "field": "months",
+   "n": 4,
+   "en": "May",
+   "fr": "mai"
+  },
+  {
+   "id": 86,
+   "field": "months",
+   "n": 5,
+   "en": "Jun",
+   "fr": "juin"
+  },
+  {
+   "id": 87,
+   "field": "months",
+   "n": 6,
+   "en": "Jul",
+   "fr": "juil."
+  },
+  {
+   "id": 88,
+   "field": "months",
+   "n": 7,
+   "en": "Aug",
+   "fr": "août"
+  },
+  {
+   "id": 89,
+   "field": "months",
+   "n": 8,
+   "en": "Sep",
+   "fr": "sept."
+  },
+  {
+   "id": 90,
+   "field": "months",
+   "n": 9,
+   "en": "Oct",
+   "fr": "oct."
+  },
+  {
+   "id": 91,
+   "field": "months",
+   "n": 10,
+   "en": "Nov",
+   "fr": "nov."
+  },
+  {
+   "id": 92,
+   "field": "months",
+   "n": 11,
+   "en": "Dec",
+   "fr": "déc."
+  },
+  {
+   "id": 93,
+   "field": "wrote",
+   "n": 0,
+   "en": "{} wrote",
+   "fr": "{} a écrit"
+  },
+  {
+   "id": 94,
+   "field": "sign_in_refused",
+   "n": 0,
+   "en": "The mail server refused the sign-in. Check the password.",
+   "fr": "Le serveur de courrier a refusé la connexion. Vérifiez le mot de passe."
+  },
+  {
+   "id": 95,
+   "field": "searching",
+   "n": 0,
+   "en": "Searching the text of messages…",
+   "fr": "Recherche dans le texte des messages…"
+  },
+  {
+   "id": 96,
+   "field": "save_draft",
+   "n": 0,
+   "en": "Save draft",
+   "fr": "Garder en brouillon"
+  },
+  {
+   "id": 97,
+   "field": "draft_saved",
+   "n": 0,
+   "en": "Saved in Drafts.",
+   "fr": "Gardé dans les Brouillons."
+  },
+  {
+   "id": 98,
+   "field": "draft_failed",
+   "n": 0,
+   "en": "The draft could not be saved: {}",
+   "fr": "Le brouillon n'a pas pu être gardé : {}"
+  },
+  {
+   "id": 99,
+   "field": "draft_discard",
+   "n": 0,
+   "en": "Press Cancel again to close without keeping it.",
+   "fr": "Appuyez encore sur Annuler pour fermer sans le garder."
+  },
+  {
+   "id": 100,
+   "field": "edit_draft",
+   "n": 0,
+   "en": "Edit the draft",
+   "fr": "Reprendre le brouillon"
+  },
+  {
+   "id": 101,
+   "field": "signature_menu",
+   "n": 0,
+   "en": "Signature: {}…",
+   "fr": "Signature : {}…"
+  },
+  {
+   "id": 102,
+   "field": "signature_title",
+   "n": 0,
+   "en": "Signature",
+   "fr": "Signature"
+  },
+  {
+   "id": 103,
+   "field": "signature_hint",
+   "n": 0,
+   "en": "Added under the messages you write from {}.",
+   "fr": "Ajoutée sous les messages que vous écrivez depuis {}."
+  },
+  {
+   "id": 104,
+   "field": "signature_placeholder",
+   "n": 0,
+   "en": "Your name, your title, a phone number…",
+   "fr": "Votre nom, votre fonction, un numéro…"
+  },
+  {
+   "id": 105,
+   "field": "signature_saved",
+   "n": 0,
+   "en": "Signature saved.",
+   "fr": "Signature enregistrée."
+  },
+  {
+   "id": 106,
+   "field": "threads_on",
+   "n": 0,
+   "en": "Group conversations",
+   "fr": "Regrouper les conversations"
+  },
+  {
+   "id": 107,
+   "field": "threads_off",
+   "n": 0,
+   "en": "Show one message per line",
+   "fr": "Afficher un message par ligne"
+  },
+  {
+   "id": 108,
+   "field": "f_microsoft",
+   "n": 0,
+   "en": "Microsoft account",
+   "fr": "Compte Microsoft"
+  },
+  {
+   "id": 109,
+   "field": "ms_sign_in",
+   "n": 0,
+   "en": "Sign in with Microsoft…",
+   "fr": "Se connecter avec Microsoft…"
+  },
+  {
+   "id": 110,
+   "field": "ms_waiting",
+   "n": 0,
+   "en": "Finish in your browser… (click to cancel)",
+   "fr": "Terminez dans votre navigateur… (cliquez pour annuler)"
+  },
+  {
+   "id": 111,
+   "field": "ms_signed_in",
+   "n": 0,
+   "en": "Signed in with Microsoft",
+   "fr": "Connecté avec Microsoft"
+  },
+  {
+   "id": 112,
+   "field": "ms_first",
+   "n": 0,
+   "en": "Sign in with Microsoft first.",
+   "fr": "Connectez-vous d'abord avec Microsoft."
+  },
+  {
+   "id": 113,
+   "field": "ms_hint",
+   "n": 0,
+   "en": "Signing in happens on Microsoft's page, in your browser.",
+   "fr": "Connexion sur la page de Microsoft, dans votre navigateur."
+  },
+  {
+   "id": 114,
+   "field": "add",
+   "n": 0,
+   "en": "Add",
+   "fr": "Ajouter"
+  },
+  {
+   "id": 115,
+   "field": "checking",
+   "n": 0,
+   "en": "Checking…",
+   "fr": "Essai…"
+  },
+  {
+   "id": 116,
+   "field": "add_anyway",
+   "n": 0,
+   "en": "Add anyway",
+   "fr": "Ajouter quand même"
+  },
+  {
+   "id": 117,
+   "field": "email_placeholder",
+   "n": 0,
+   "en": "name@example.com",
+   "fr": "nom@exemple.com"
+  },
+  {
+   "id": 118,
+   "field": "account_twice",
+   "n": 0,
+   "en": "This address is already in Plume Mail.",
+   "fr": "Cette adresse est déjà dans Plume Mail."
+  },
+  {
+   "id": 119,
+   "field": "password_not_kept",
+   "n": 0,
+   "en": "Windows could not keep the password. The account was not added.",
+   "fr": "Windows n'a pas pu garder le mot de passe. Le compte n'a pas été ajouté."
+  },
+  {
+   "id": 120,
+   "field": "outgoing_failed",
+   "n": 0,
+   "en": "Receiving works, sending does not.",
+   "fr": "La réception marche, l'envoi non."
+  },
+  {
+   "id": 121,
+   "field": "guessed",
+   "n": 0,
+   "en": "Guessed from the address.",
+   "fr": "Devinés d'après l'adresse."
+  },
+  {
+   "id": 122,
+   "field": "look_up",
+   "n": 0,
+   "en": "Look them up",
+   "fr": "Les chercher"
+  },
+  {
+   "id": 123,
+   "field": "looking_up",
+   "n": 0,
+   "en": "Asking {}…",
+   "fr": "Question à {}…"
+  },
+  {
+   "id": 124,
+   "field": "look_up_none",
+   "n": 0,
+   "en": "{} does not publish its settings. Your provider's help gives them.",
+   "fr": "{} ne publie pas ses réglages. L'aide de votre fournisseur les donne."
+  },
+  {
+   "id": 125,
+   "field": "look_up_found",
+   "n": 0,
+   "en": "{} says: {} and {}",
+   "fr": "{} indique : {} et {}"
+  },
+  {
+   "id": 126,
+   "field": "use_found",
+   "n": 0,
+   "en": "Use them",
+   "fr": "Les utiliser"
+  },
+  {
+   "id": 127,
+   "field": "busy_writing",
+   "n": 0,
+   "en": "Finish or close the open message first.",
+   "fr": "Terminez ou fermez d'abord le message ouvert."
+  },
+  {
+   "id": 128,
+   "field": "unsent_back",
+   "n": 0,
+   "en": "Your unfinished message is back.",
+   "fr": "Votre message pas fini est revenu."
+  },
+  {
+   "id": 129,
+   "field": "maybe_sent",
+   "n": 0,
+   "en": "This message was being sent when Plume Mail closed. Look in Sent before sending it again.",
+   "fr": "Ce message était en train de partir quand Plume Mail s'est fermé. Regardez dans Envoyés avant de le renvoyer."
+  },
+  {
+   "id": 130,
+   "field": "attach_big",
+   "n": 0,
+   "en": "“{}” is too big: 25 MB at most in all.",
+   "fr": "« {} » est trop gros : 25 Mo au plus en tout."
+  },
+  {
+   "id": 131,
+   "field": "attach_failed",
+   "n": 0,
+   "en": "“{}” could not be read.",
+   "fr": "« {} » n'a pas pu être lu."
+  },
+  {
+   "id": 132,
+   "field": "cut_note",
+   "n": 0,
+   "en": "This message is very long: only its beginning is shown.",
+   "fr": "Ce message est très long : seul son début est affiché."
+  },
+  {
+   "id": 133,
+   "field": "link_title",
+   "n": 0,
+   "en": "Open this address?",
+   "fr": "Ouvrir cette adresse ?"
+  },
+  {
+   "id": 134,
+   "field": "link_text",
+   "n": 0,
+   "en": "It leads to {}.\n{}",
+   "fr": "Elle mène à {}.\n{}"
+  },
+  {
+   "id": 135,
+   "field": "link_open",
+   "n": 0,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 136,
+   "field": "write_to",
+   "n": 0,
+   "en": "Write to {}",
+   "fr": "Écrire à {}"
+  },
+  {
+   "id": 137,
+   "field": "run_title",
+   "n": 0,
+   "en": "This file can run a program",
+   "fr": "Ce fichier peut lancer un programme"
+  },
+  {
+   "id": 138,
+   "field": "run_text",
+   "n": 0,
+   "en": "“{}” is not a document. Save it only if you know the sender and were expecting it.",
+   "fr": "« {} » n'est pas un document. Enregistrez-le seulement si vous connaissez l'expéditeur et que vous l'attendiez."
+  },
+  {
+   "id": 139,
+   "field": "run_save",
+   "n": 0,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 140,
+   "field": "fix",
+   "n": 0,
+   "en": "Click to open the account settings",
+   "fr": "Cliquez pour ouvrir les réglages du compte"
+  }
+ ]
+}

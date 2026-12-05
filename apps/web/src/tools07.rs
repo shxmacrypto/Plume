@@ -50,14 +50,12 @@ pub fn focus_blocked(host: &str) -> bool {
     f.sites.iter().any(|s| hit(s)) && !f.snooze.iter().any(|(s, t)| hit(s) && Instant::now() < *t)
 }
 
-/// Page de blocage douce (affichée à la place du site), dans la langue de Plume.
-pub fn block_page(url: &str, host: &str, end_ms: u64, snooze: bool, fr: bool) -> String {
+/// Page de blocage douce (affichée à la place du site), dans la langue de Plume (`tr` : i18n::tr, `lang` son code).
+pub fn block_page(url: &str, host: &str, end_ms: u64, snooze: bool, tr: fn(&'static str) -> &'static str, lang: &str) -> String {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let (t1, t2, more, back, left) = if fr {
-        ("On reste concentré", "est en pause pendant votre session de focus.", "5 minutes de plus", "Revenir en arrière", "Reviens dans")
-    } else {
-        ("Stay focused", "is paused during your focus session.", "5 more minutes", "Go back", "Come back in")
-    };
+    let (t1, more, back) = (esc(tr("Stay focused")), esc(tr("5 more minutes")), esc(tr("Go back")));
+    let paused = esc(tr("{site} is paused during your focus session.")).replace("{site}", &format!("<b>{}</b>", esc(host)));
+    let left = esc(tr("Come back in {time}")).replace("{time}", r#"<b id="m">–</b>"#);
     format!(
         r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><title>{t1}</title><style>
 :root{{color-scheme:dark light;--bg:#141416;--fg:#f5f5f7;--mut:#a1a1a6;--acc:#30d158}}
@@ -68,7 +66,7 @@ main{{height:100%;display:flex;flex-direction:column;align-items:center;justify-
 h1{{margin:0;font:600 30px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif}} p{{margin:0;color:var(--mut)}} b{{color:var(--fg)}}
 .acts{{display:flex;gap:10px;margin-top:22px}} button{{font:600 14px "Segoe UI";height:38px;padding:0 18px;border-radius:19px;border:0;cursor:pointer;background:rgba(127,127,127,.2);color:var(--fg)}}
 button.pri{{background:var(--acc);color:#fff}} button:focus-visible{{outline:2px solid var(--acc);outline-offset:2px}}
-</style></head><body><main><div class="ring" id="r">–</div><h1>{t1}</h1><p><b>{host}</b> {t2}</p><p>{left} <b id="m">–</b></p>
+</style></head><body><main><div class="ring" id="r">–</div><h1>{t1}</h1><p>{paused}</p><p>{left}</p>
 <div class="acts">{more_btn}<button class="pri" id="back">{back}</button></div></main><script>
 const end={end_ms},u={url_js};
 const post=(o)=>{{try{{window.ipc.postMessage(JSON.stringify(o))}}catch(e){{}}}};
@@ -77,8 +75,7 @@ tick();setInterval(tick,5000);
 document.getElementById('back').onclick=()=>history.length>1?history.back():post({{c:'focus-close'}});
 const mb=document.getElementById('more');if(mb)mb.onclick=()=>post({{c:'focus-more',u}});
 </script></body></html>"#,
-        lang = if fr { "fr" } else { "en" },
-        host = esc(host),
+        lang = esc(lang),
         more_btn = if snooze { format!(r#"<button id="more">{more}</button>"#) } else { String::new() },
         url_js = serde_json::to_string(url).unwrap_or_else(|_| "\"\"".into()).replace("</", "<\\/"),
     )
@@ -337,7 +334,7 @@ impl App {
     pub fn focus_block(&mut self, id: u32, url: &str) {
         let Some(i) = self.idx(id) else { return };
         let end = self.focus["end"].as_u64().unwrap_or(0);
-        let html = block_page(url, &import::host_of(url), end, self.cfg["focusSnooze"] != false, self.lang() == "fr");
+        let html = block_page(url, &import::host_of(url), end, self.cfg["focusSnooze"] != false, crate::i18n::tr, self.lang());
         if let Some(v) = &self.tabs[i].view {
             unsafe {
                 let _ = v.webview().NavigateToString(&HSTRING::from(html));
@@ -377,7 +374,8 @@ impl App {
         if let Some(v) = &self.tabs[i].view {
             let _ = v.focus();
         }
-        let (id, p, fmt, lang, s2) = (self.tabs[i].id, self.proxy.clone(), str_of(&self.cfg["dqFmt"]), self.lang().to_string(), stream.clone());
+        let (id, p, fmt, s2) = (self.tabs[i].id, self.proxy.clone(), str_of(&self.cfg["dqFmt"]), stream.clone());
+        let tx = json!({"tip": crate::i18n::tr("Click a color · Esc to cancel")});
         unsafe {
             let _ = w.CapturePreview(
                 COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
@@ -389,7 +387,7 @@ impl App {
                         if png.is_empty() {
                             return app.js("dqColor('')");
                         }
-                        app.eval_tab(i, &format!("window.__plume&&__plume.pickColor({},{},{})", json!(ext::b64(&png)), json!(fmt), json!(lang)));
+                        app.eval_tab(i, &format!("window.__plume&&__plume.pickColor({},{},{tx})", json!(ext::b64(&png)), json!(fmt)));
                     })));
                     Ok(())
                 })),
@@ -557,7 +555,8 @@ impl App {
                     if let Some(w) = &self.tabs[i].view {
                         let _ = w.focus();
                     }
-                    self.eval_tab(i, &format!("window.__plume&&__plume.ruler&&__plume.ruler({})", json!(self.lang())));
+                    let tx = json!({"tip": crate::i18n::tr("Drag to measure · Esc to exit")});
+                    self.eval_tab(i, &format!("window.__plume&&__plume.ruler&&__plume.ruler({tx})"));
                 }
             }
             "export" => {
@@ -649,7 +648,8 @@ mod tests {
 
     #[test]
     fn block_page_escapes() {
-        let h = block_page("https://x.com/\"</script>", "x.com<b>", 0, true, false);
+        let h = block_page("https://x.com/\"</script>", "x.com<b>", 0, true, |en| en, "en");
         assert!(h.contains("x.com&lt;b&gt;") && !h.contains("</script>\"") && h.contains("5 more minutes"));
+        assert!(h.contains("<p><b>x.com&lt;b&gt;</b> is paused during your focus session.</p>") && h.contains(r#"Come back in <b id="m">"#));
     }
 }

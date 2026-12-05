@@ -84,6 +84,8 @@ pub enum Hit {
     Toggle(&'static str),
     // shared
     MenuItem(usize),
+    /// The Language setting: opens the menu of languages.
+    LangMenu,
     ModalOk,
     ModalCancel,
     Toast,
@@ -96,12 +98,29 @@ pub enum MenuAct {
     Explorer(PathBuf),
     Fex(PathBuf),
     Copy(PathBuf),
+    /// A language of the Language setting ("system" or a code of `plume_ui::lang::ALL`).
+    Lang(&'static str),
 }
 
 pub struct Menu {
     pub x: f32,
     pub y: f32,
     pub items: Vec<(String, MenuAct)>,
+    /// The item ticked (the current choice of a setting).
+    pub checked: Option<usize>,
+    /// The item under the mouse or the arrow keys.
+    pub hi: Option<usize>,
+}
+
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,7 +167,10 @@ pub struct Pal {
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, Some(Color::hex(LIME)));
+        // the lime of the icon, unless another colour is chosen in Plume Suite (Appearance)
+        let accent = plume_ui::look::accent(Some(Color::hex(LIME))).unwrap_or(Color::hex(LIME));
+        let own = accent == Color::hex(LIME);
+        let t = plume_ui::Theme::new(dark, Some(accent));
         Pal {
             dark,
             bg: t.bg,
@@ -170,8 +192,13 @@ impl Pal {
             red: t.red,
             warn: t.orange,
             accent: t.accent,
-            ink: if dark { Color::hex(0xa3e635) } else { Color::hex(0x4d7c0f) },
-            on_accent: Color::hex(0x1a2e05),
+            ink: match (own, dark) {
+                (true, true) => Color::hex(0xa3e635),
+                (true, false) => Color::hex(0x4d7c0f),
+                (false, true) => accent.mix(Color::hex(0xffffff), 0.25),
+                (false, false) => accent,
+            },
+            on_accent: if own { Color::hex(0x1a2e05) } else { Color::hex(0xffffff) },
         }
     }
 }
@@ -758,6 +785,7 @@ impl App {
             }
             Hit::DismissResult => self.result = None,
             Hit::Choice(key, i) => self.choose(key, i, cx),
+            Hit::LangMenu => self.lang_menu(),
             Hit::Toggle(key) => {
                 if key == "recycle" {
                     self.set.recycle = !self.set.recycle;
@@ -774,6 +802,10 @@ impl App {
                         MenuAct::Explorer(p) => self.show_in_explorer(&p, cx),
                         MenuAct::Fex(p) => self.open_in_fex(&p, cx),
                         MenuAct::Copy(p) => self.copy_path(&p, cx),
+                        MenuAct::Lang(code) => {
+                            self.set.lang = code.into();
+                            self.settings_changed(cx);
+                        }
                     }
                 }
             }
@@ -793,7 +825,7 @@ impl App {
         use crate::settings::{DUP_MB, LARGE_MB, OLD_DAYS};
         match key {
             "theme" => self.set.theme = ["system", "dark", "light"][i.min(2)].into(),
-            "lang" => self.set.lang = ["system", "en", "fr"][i.min(2)].into(),
+            "lang" => self.set.lang = lang_choices().get(i).map_or("system", |l| l.0).into(),
             "old_days" => self.set.old_days = OLD_DAYS[i.min(3)],
             "large_mb" => self.set.large_mb = LARGE_MB[i.min(3)],
             "dup_mb" => {
@@ -824,7 +856,7 @@ impl App {
         items.push((tr("Open in Plume FEx").to_string(), MenuAct::Fex(path.clone())));
         items.push((tr("Copy path").to_string(), MenuAct::Copy(path)));
         self.sel = Some(id);
-        self.menu = Some(Menu { x: p.x, y: p.y, items });
+        self.menu = Some(Menu { x: p.x, y: p.y, items, checked: None, hi: None });
     }
 
     pub fn item_menu(&mut self, k: usize, p: Pt) {
@@ -838,6 +870,8 @@ impl App {
                 (tr("Show in Explorer").to_string(), MenuAct::Explorer(path.clone())),
                 (tr("Copy path").to_string(), MenuAct::Copy(path)),
             ],
+            checked: None,
+            hi: None,
         });
     }
 
@@ -869,7 +903,33 @@ impl App {
         cx.repaint();
     }
 
+    /// The menu of languages, under the Language setting's button, the current one ticked.
+    pub fn lang_menu(&mut self) {
+        let b = self.hits.rect_of(|h| *h == Hit::LangMenu).unwrap_or_default();
+        let cur = lang_index(&self.set.lang);
+        let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), MenuAct::Lang(code))).collect();
+        self.menu = Some(Menu { x: b.x, y: b.bottom() + 6.0, items, checked: Some(cur), hi: Some(cur) });
+    }
+
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
+        // an open menu: the arrows move in it, Enter chooses (Esc closes it, below)
+        if self.modal.is_none()
+            && let Some(m) = self.menu.as_mut()
+            && matches!(vk, 0x26 | 0x28 | 0x24 | 0x23 | 0x0D)
+        {
+            let last = m.items.len().saturating_sub(1);
+            match (vk, m.hi) {
+                (0x0D, Some(k)) => self.act(Hit::MenuItem(k), Pt::default(), cx),
+                (0x0D, None) => {}
+                (0x26, Some(k)) => m.hi = Some(k.saturating_sub(1)),
+                (0x28, Some(k)) => m.hi = Some((k + 1).min(last)),
+                (0x26 | 0x23, _) => m.hi = Some(last),
+                _ => m.hi = Some(0),
+            }
+            cx.handled();
+            cx.repaint();
+            return;
+        }
         match vk {
             0x1B => {
                 if self.menu.take().is_none() && self.modal.take().is_none() {
@@ -897,6 +957,9 @@ impl App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
+                if let (Some(Hit::MenuItem(k)), Some(m)) = (&h, self.menu.as_mut()) {
+                    m.hi = Some(*k);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();

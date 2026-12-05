@@ -32,7 +32,7 @@ pub const HOTKEYS: [(&str, u32, u32); 3] = [("Ctrl+Alt+A", 3, b'A' as u32), ("Ct
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system" (Plume's or Windows' language) or a code of `plume_ui::lang::ALL` ("en", "fr", "es"…).
     pub lang: String,
     pub autolock_min: u32,
     pub lock_on_windows_lock: bool,

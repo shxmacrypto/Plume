@@ -52,13 +52,38 @@ fn clean(w: &str) -> String {
     w.trim_matches(|c: char| matches!(c, ',' | ';' | '!' | '?' | '(' | ')')).trim_end_matches('.').to_lowercase().replace('’', "'")
 }
 
-fn month_of(w: &str) -> Option<u32> {
-    let w = w.trim_end_matches('.');
-    MONTHS.iter().position(|names| names.contains(&w)).map(|i| i as u32 + 1)
+/// "Today" and "tomorrow" in each of Plume's languages (one word each: what the box's example shows).
+const TODAY_WORDS: &[&str] = &["today", "aujourd'hui", "auj", "hoy", "heute", "oggi", "hoje", "vandaag", "dzisiaj", "dziś", "bugün", "今日", "今天"];
+const TOMORROW_WORDS: &[&str] = &["tomorrow", "demain", "mañana", "morgen", "domani", "amanhã", "jutro", "yarın", "明日", "明天"];
+
+fn is_today(w: &str) -> bool {
+    TODAY_WORDS.contains(&w)
 }
 
+fn is_tomorrow(w: &str) -> bool {
+    TOMORROW_WORDS.contains(&w)
+}
+
+/// English and French whatever the interface language, and the names of the interface's own language (only that
+/// one: a short name of another language can be an ordinary word of this one).
+fn month_of(w: &str) -> Option<u32> {
+    let w = w.trim_end_matches('.');
+    MONTHS.iter().position(|names| names.contains(&w)).map(|i| i as u32 + 1).or_else(|| {
+        let l = plume_ui::lang::current();
+        (1..=12).find(|m| {
+            plume_ui::dates::month(l, *m).to_lowercase() == w
+                || plume_ui::dates::month_of(l, *m).to_lowercase() == w
+                || plume_ui::dates::month_short(l, *m).trim_end_matches('.').to_lowercase() == w
+        })
+    })
+}
+
+/// English and French whatever the interface language, and the full names of the interface's own language.
 fn weekday_of(w: &str) -> Option<u32> {
-    WEEKDAYS.iter().position(|names| names.contains(&w)).map(|i| i as u32)
+    WEEKDAYS.iter().position(|names| names.contains(&w)).map(|i| i as u32).or_else(|| {
+        let l = plume_ui::lang::current();
+        (0..7).find(|d| plume_ui::dates::day(l, *d).to_lowercase() == w)
+    })
 }
 
 /// "14", "14th", "1st", "1er", "2nd" → day of the month.
@@ -197,7 +222,7 @@ pub fn parse_date(text: &str, today: Date, fr: bool) -> Option<Date> {
     // "Thu 12 Nov 2026" as the field shows it: the weekday is not needed
     let words: Vec<String> = t.split_whitespace().map(clean).filter(|w| weekday_of(w).is_none() || t.split_whitespace().count() == 1).collect();
     let q = parse(&words.join(" "), today, fr);
-    (q.title.is_empty() && (q.date != today || words.iter().any(|w| matches!(w.as_str(), "today" | "aujourd'hui")))).then_some(q.date).or_else(|| {
+    (q.title.is_empty() && (q.date != today || words.iter().any(|w| is_today(w)))).then_some(q.date).or_else(|| {
         let dd: Vec<&str> = words.iter().map(String::as_str).collect();
         match dd.as_slice() {
             [a, b, y] => {
@@ -269,14 +294,14 @@ pub fn parse(text: &str, today: Date, fr: bool) -> Quick {
             };
         }
         // relative days
-        else if cur == "today" || cur == "aujourd'hui" || cur == "auj" {
+        else if is_today(cur) {
             date = Some(today);
             take = 1;
         } else if cur == "tonight" || (cur == "ce" && w(i + 1) == "soir") {
             date = Some(today);
             evening = true;
             take = if cur == "ce" { 2 } else { 1 };
-        } else if cur == "tomorrow" || cur == "demain" {
+        } else if is_tomorrow(cur) {
             date = Some(today.add_days(1));
             take = 1;
         } else if cur == "après-demain" || cur == "apres-demain" || (cur == "après" && w(i + 1) == "demain") {
@@ -432,7 +457,9 @@ pub fn parse(text: &str, today: Date, fr: bool) -> Quick {
 
 /// Whether the word starts a date or a time (where a location given with "@" stops).
 fn is_when(cur: &str, next: &str, today: Date, fr: bool) -> bool {
-    matches!(cur, "today" | "tomorrow" | "tonight" | "demain" | "aujourd'hui" | "après-demain" | "apres-demain" | "next")
+    matches!(cur, "tonight" | "après-demain" | "apres-demain" | "next")
+        || is_today(cur)
+        || is_tomorrow(cur)
         || weekday_of(cur).is_some()
         || numeric_date(cur, today, fr).is_some()
         || time_of(cur, false).is_some()
@@ -576,6 +603,14 @@ mod tests {
         assert_eq!(parse_time("7h05"), hm(7, 5));
         assert_eq!(parse_date("2026-12-01", TODAY, false), Some(Date::new(2026, 12, 1)));
         assert_eq!(parse_date("tomorrow", TODAY, false), Some(Date::new(2026, 11, 12)));
+        // "tomorrow" in the other languages, as their example in the box says it
+        for w in ["mañana", "morgen", "domani", "amanhã", "jutro", "yarın", "明日", "明天"] {
+            assert_eq!(parse_date(w, TODAY, false), Some(Date::new(2026, 11, 12)), "{w}");
+        }
+        let got = parse("Lunch z Maxem jutro 12:30", TODAY, false);
+        assert_eq!((got.title.as_str(), got.date, got.start), ("Lunch z Maxem", Date::new(2026, 11, 12), Some(12 * 3600 + 1800)));
+        let got = parse("Almoço com Max amanhã 12:30", TODAY, false);
+        assert_eq!((got.title.as_str(), got.date, got.start), ("Almoço com Max", Date::new(2026, 11, 12), Some(12 * 3600 + 1800)));
         assert_eq!(parse_date("today", TODAY, false), Some(TODAY));
         assert_eq!(parse_date("3 janvier 2027", TODAY, true), Some(Date::new(2027, 1, 3)));
         assert_eq!(parse_date("Thursday, November 12, 2026", TODAY, false), Some(Date::new(2026, 11, 12)));

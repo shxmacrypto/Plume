@@ -37,7 +37,29 @@ pub fn backgrounds() -> [(&'static str, &'static str); 14] {
     ]
 }
 
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume.
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|(_, code, name)| (*code, *name))).collect()
+}
+
+/// How the language setting reads: "System", or the language by its own name.
+fn lang_name(setting: &str) -> &'static str {
+    let code = plume_ui::lang::Lang::parse(setting).map_or("system", |l| l.code());
+    lang_choices().into_iter().find(|c| c.0 == code).map_or(tr("System"), |c| c.1)
+}
+
 impl App {
+    /// The menu of the languages, under the button of the settings.
+    pub fn lang_menu(&mut self, p: plume_ui::Pt, cx: &mut Cx) {
+        let cur = plume_ui::lang::Lang::parse(&self.set.lang).map_or("system", |l| l.code());
+        let items = lang_choices()
+            .into_iter()
+            .map(|(code, name)| (if code == cur { format!("{name}  ✓") } else { name.to_string() }, super::MenuAct::Lang(code)))
+            .collect();
+        self.menu = Some(super::Menu { x: p.x - 120.0, y: p.y + 14.0, items });
+        cx.repaint();
+    }
+
     pub(super) fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
         let p = self.pal.clone();
         draw::text(c, title, rect(x, y, w, 30.0), 19.0, 700, p.t1, Align::Left);
@@ -185,6 +207,12 @@ impl App {
         let on = self.set.reduce_motion;
         self.toggle(c, r, on, "reduce_motion");
         y += r.h + 1.0;
+        // the stage: how hard a heavy bass shakes its letters
+        let sub = if self.reduced() { tr("Off while animations are reduced.") } else { tr("On the stage, when the bass is heavy.") };
+        let r = self.row(c, x, y, w, tr("Letters shake on the bass"), sub);
+        let cur = self.set.stage_shake.min(3) as usize;
+        self.choices(c, r, &[tr("Off"), tr("Soft"), tr("Normal"), tr("Strong")], cur, "stage_shake");
+        y += r.h + 1.0;
         let r = self.row(c, x, y, w, tr("Lyrics size"), "");
         let cur = self.set.lyrics_size as usize;
         self.choices(c, r, &[tr("Small"), tr("Medium"), tr("Large")], cur, "lyrics_size");
@@ -274,6 +302,8 @@ impl App {
             self.toggle(c, r, on, name);
             y += r.h + 1.0;
         }
+        y = self.foryou_setting(c, x, y, w);
+        y = self.history_setting(c, x, y, w);
         // explicit or clean
         let r = self.row(c, x, y, w, tr("Version to prefer"), tr("Searches and imports pick this version when both exist."));
         let cur = ["", "explicit", "clean"].iter().position(|v| *v == self.set.version).unwrap_or(0);
@@ -406,11 +436,37 @@ impl App {
         }
         y += 28.0;
 
+        // translating lyrics: what goes where, said next to the key
+        y = self.group(c, x, y, w, tr("Lyrics translation"));
+        let keyed = !self.set.deepl_key.trim().is_empty();
+        let r =
+            self.row(c, x, y, w, tr("Free translation (MyMemory)"), tr("Only when you click Translate. The song's words are sent, and MyMemory keeps them."));
+        let state = if keyed { tr("Not in use") } else { tr("A few songs a day") };
+        c.text(state, rect(r.right() - 220.0, r.y, 220.0, r.h), Font::Small, p.t2, Align::Right);
+        y += r.h + 1.0;
+        let sub = if keyed {
+            let k = self.set.deepl_key.trim();
+            let tail: String = k.chars().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
+            format!("…{tail}  ·  {}", tr("The song's words go to DeepL instead."))
+        } else {
+            tr("Optional. DeepL API Free: 500,000 characters a month. Copy your key, then Paste.").to_string()
+        };
+        let r = self.row(c, x, y, w, tr("Your DeepL key"), &sub);
+        let bw = c.text_width(tr("Paste"), Font::BodyBold) + 32.0;
+        self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), tr("Paste"), false, Hit::Action("deepl_paste"));
+        if keyed {
+            let rw = c.text_width(tr("Remove"), Font::BodyBold) + 32.0;
+            self.pill(c, rect(r.right() - bw - rw - 8.0, r.y + 13.0, rw, 36.0), tr("Remove"), false, Hit::Action("deepl_remove"));
+        }
+        y += r.h + 28.0;
+
         // language
         y = self.group(c, x, y, w, tr("Language"));
         let r = self.row(c, x, y, w, tr("Language"), "");
-        let cur = ["system", "en", "fr"].iter().position(|l| *l == self.set.lang).unwrap_or(0);
-        self.choices(c, r, &[tr("System"), "English", "Français"], cur, "lang");
+        // every language of Plume, by its own name: too many for a row of buttons, a menu
+        let label = format!("{}  ▾", lang_name(&self.set.lang));
+        let bw = c.text_width(&label, Font::BodyBold) + 32.0;
+        self.pill(c, rect(r.right() - bw, r.y + 6.0, bw, 36.0), &label, false, Hit::Action("lang"));
         y += r.h + 28.0;
 
         // shortcuts
@@ -544,7 +600,7 @@ impl App {
                             self.install_tools(true, cx);
                         }
                     }
-                    "lang" => self.set.lang = ["system", "en", "fr"][i.min(2)].into(),
+                    "stage_shake" => self.set.stage_shake = i.min(3) as u8,
                     _ => {}
                 }
                 self.settings_changed(cx);
@@ -605,6 +661,25 @@ impl App {
                 "install_ytdlp" => self.install_tools(false, cx),
                 "install_ffmpeg" => self.install_tools(true, cx),
                 "paste_songs" => self.import_clipboard(cx),
+                "deepl_paste" => {
+                    // pasted, not typed: the key is long and never shown whole
+                    let k = super::clipboard_text(self.win.hwnd).unwrap_or_default().trim().to_string();
+                    if crate::translate::looks_like_key(&k) {
+                        self.set.deepl_key = k;
+                        self.translated = None;
+                        self.lyr_gen += 1;
+                        self.settings_changed(cx);
+                        self.say(tr("DeepL key saved"), cx);
+                    } else {
+                        self.say(tr("Copy your DeepL key first, then click Paste."), cx);
+                    }
+                }
+                "deepl_remove" => {
+                    self.set.deepl_key.clear();
+                    self.translated = None;
+                    self.lyr_gen += 1;
+                    self.settings_changed(cx);
+                }
                 _ => {}
             },
             _ => {}
@@ -619,6 +694,37 @@ impl App {
             self.set.gif = Some(f);
             self.gif = None;
             self.gif_failed = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_is_offered_by_its_code_and_name() {
+        let all = plume_ui::lang::ALL;
+        let ch = lang_choices();
+        // "System", then each language of Plume once, in the list's order
+        assert_eq!(ch.len(), all.len() + 1);
+        assert_eq!(ch[0].0, "system");
+        for ((code, name), (l, c, n)) in ch[1..].iter().zip(all.iter()) {
+            assert_eq!((*code, *name), (*c, *n));
+            // the code kept is one the interface understands
+            assert_eq!(plume_ui::lang::Lang::parse(code), Some(*l));
+        }
+        let mut codes: Vec<&str> = ch.iter().map(|c| c.0).collect();
+        codes.sort();
+        codes.dedup();
+        assert_eq!(codes.len(), ch.len());
+        // the button says the language chosen, by its own name
+        assert_eq!(lang_name("de"), "Deutsch");
+        assert_eq!(lang_name("ja"), "日本語");
+        assert_eq!(lang_name("zh"), "简体中文");
+        assert_eq!(lang_name("pt-BR"), "Português");
+        for s in ["system", "", "auto", "xx"] {
+            assert_eq!(lang_name(s), tr("System"), "{s}");
         }
     }
 }

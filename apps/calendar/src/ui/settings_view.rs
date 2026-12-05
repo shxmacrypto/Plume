@@ -1,6 +1,6 @@
 //! The settings page.
 
-use super::{App, Id};
+use super::{App, Id, lang_choices, lang_index};
 use crate::{
     i18n::{fill, tr},
     tz::Zone,
@@ -35,6 +35,19 @@ impl App {
         self.seg(c, r.right() - 20.0 - w, r.y + (r.h - 32.0) / 2.0, 32.0, &items);
     }
 
+    /// The Language setting: the language in use by its own name; a click opens the menu of all of them.
+    fn lang_right(&mut self, c: &mut Canvas, r: Rect, current: &str) {
+        let t = self.t.clone();
+        let name = lang_choices()[lang_index(current)].1;
+        let w = c.text_width(name, Font::BodyBold) + 56.0;
+        let b = rect(r.right() - 20.0 - w, r.y + (r.h - 32.0) / 2.0, w, 32.0);
+        let open = self.menu.as_ref().is_some_and(|m| m.items.iter().any(|i| matches!(i.1, super::MenuAct::Lang(_))));
+        c.fill_round(b, 16.0, if open || self.hot(&Id::LangMenu) { t.fill2 } else { t.fill });
+        c.text(name, rect(b.x + 14.0, b.y, b.w - 40.0, b.h), Font::BodyBold, t.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 28.0, b.y + 8.0, 16.0, 16.0), t.t2);
+        self.hits.add(b, Id::LangMenu);
+    }
+
     fn switch_right(&mut self, c: &mut Canvas, r: Rect, key: &'static str, on: bool) {
         self.toggle(c, rect(r.right() - 20.0 - 48.0, r.y, 48.0, r.h), on, Id::Set(key, if on { "off" } else { "on" }));
     }
@@ -58,7 +71,7 @@ impl App {
             c.hline(r.x + 18.0, r.y, r.w - 36.0, t.sep);
         }
         self.row_label(c, rows[0], tr("Language"), None);
-        self.seg_right(c, rows[0], "lang", &[("system", tr("System")), ("en", "English"), ("fr", "Français")], &set.lang);
+        self.lang_right(c, rows[0], &set.lang);
         self.row_label(c, rows[1], tr("Theme"), None);
         self.seg_right(c, rows[1], "theme", &[("system", tr("System")), ("dark", tr("Dark")), ("light", tr("Light"))], &set.theme);
         self.row_label(c, rows[2], tr("First day of the week"), None);

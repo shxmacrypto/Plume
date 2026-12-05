@@ -539,7 +539,7 @@ impl App {
         }
         let (id, item) = (self.tabs[i].id, item.clone());
         let hwnd = self.window.hwnd();
-        let msg = if self.lang() == "fr" { "Plume : remplir le mot de passe" } else { "Plume: fill in the password" };
+        let msg = crate::i18n::tr("Plume: fill in the password");
         let p = self.proxy.clone();
         std::thread::spawn(move || {
             let ok = hello::verify(HWND(hwnd as _), msg);

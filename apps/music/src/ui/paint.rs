@@ -294,9 +294,10 @@ impl App {
         let tb = if small { rect(r.x + 22.0, 58.0, 32.0, 28.0) } else { rect(r.right() - 44.0, 19.0, 28.0, 28.0) };
         self.icon_btn(c, &icons::SIDEBAR, tb, Hit::SidebarToggle, p.t3);
         let mut y = if small { 96.0 } else { 70.0 };
-        let navs: [(&Icon, &str, View); 7] = [
+        let navs: [(&Icon, &str, View); 8] = [
             (&icons::HOME, tr("Home"), View::Home),
             (&icons::SEARCH, tr("Search"), View::Search),
+            (&ic::RECAP, tr("Recap"), View::Recap),
             (&ic::NOTE, tr("Songs"), View::Songs),
             (&ic::ALBUM, tr("Albums"), View::Albums),
             (&ic::MIC, tr("Artists"), View::Artists),
@@ -304,7 +305,7 @@ impl App {
             (&ic::DOWNLOAD, tr("Downloads"), View::Downloads),
         ];
         for (i, (icon, label, v)) in navs.into_iter().enumerate() {
-            if i == 2 && !small {
+            if i == 3 && !small {
                 c.text(tr("Library"), rect(r.x + 22.0, y + 6.0, r.w - 40.0, 22.0), Font::SmallBold, p.t3, Align::Left);
                 y += 30.0;
             }
@@ -333,13 +334,20 @@ impl App {
         y += 10.0;
         c.hline(r.x + 18.0, y, r.w - 36.0, p.line);
         y += 12.0;
+        // a very low window (the smallest one, a big interface size): Settings, at the bottom, would sit on this
+        // heading, so the heading gives way
+        let fits = y + if small { 30.0 } else { 27.0 } <= r.bottom() - 48.0;
         if !small {
-            c.text(tr("Playlists"), rect(r.x + 22.0, y, r.w - 110.0, 26.0), Font::SmallBold, p.t3, Align::Left);
-            self.icon_btn(c, &ic::IMPORT, rect(r.right() - 74.0, y - 1.0, 28.0, 28.0), Hit::ImportOpen, p.t2);
-            self.icon_btn(c, &icons::PLUS, rect(r.right() - 42.0, y - 1.0, 28.0, 28.0), Hit::NewPlaylist, p.t2);
+            if fits {
+                c.text(tr("Playlists"), rect(r.x + 22.0, y, r.w - 110.0, 26.0), Font::SmallBold, p.t3, Align::Left);
+                self.icon_btn(c, &ic::IMPORT, rect(r.right() - 74.0, y - 1.0, 28.0, 28.0), Hit::ImportOpen, p.t2);
+                self.icon_btn(c, &icons::PLUS, rect(r.right() - 42.0, y - 1.0, 28.0, 28.0), Hit::NewPlaylist, p.t2);
+            }
             y += 32.0;
         } else {
-            self.icon_btn(c, &icons::PLUS, rect(r.x + 22.0, y, 32.0, 30.0), Hit::NewPlaylist, p.t2);
+            if fits {
+                self.icon_btn(c, &icons::PLUS, rect(r.x + 22.0, y, 32.0, 30.0), Hit::NewPlaylist, p.t2);
+            }
             y += 36.0;
         }
         let bottom = r.bottom() - 52.0;

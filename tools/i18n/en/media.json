@@ -1,0 +1,741 @@
+{
+ "app": "media",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Timeline",
+   "fr": "Chronologie"
+  },
+  {
+   "id": 1,
+   "en": "Videos",
+   "fr": "Vidéos"
+  },
+  {
+   "id": 2,
+   "en": "Folders",
+   "fr": "Dossiers"
+  },
+  {
+   "id": 3,
+   "en": "Favorites",
+   "fr": "Favoris"
+  },
+  {
+   "id": 4,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 5,
+   "en": "Add a folder",
+   "fr": "Ajouter un dossier"
+  },
+  {
+   "id": 6,
+   "en": "Library",
+   "fr": "Bibliothèque"
+  },
+  {
+   "id": 7,
+   "en": "Photos and videos",
+   "fr": "Photos et vidéos"
+  },
+  {
+   "id": 8,
+   "en": "Looking for photos and videos…",
+   "fr": "Recherche des photos et vidéos…"
+  },
+  {
+   "id": 9,
+   "en": "No photos or videos yet",
+   "fr": "Pas encore de photos ni de vidéos"
+  },
+  {
+   "id": 10,
+   "en": "Add a folder to see its photos and videos here.",
+   "fr": "Ajoutez un dossier pour voir ici ses photos et vidéos."
+  },
+  {
+   "id": 11,
+   "en": "No favorites yet",
+   "fr": "Pas encore de favoris"
+  },
+  {
+   "id": 12,
+   "en": "Press the star on a photo or a video to find it here.",
+   "fr": "Appuyez sur l'étoile d'une photo ou d'une vidéo pour la retrouver ici."
+  },
+  {
+   "id": 13,
+   "en": "No videos yet",
+   "fr": "Pas encore de vidéos"
+  },
+  {
+   "id": 14,
+   "en": "{n} items",
+   "fr": "{n} éléments"
+  },
+  {
+   "id": 15,
+   "en": "1 item",
+   "fr": "1 élément"
+  },
+  {
+   "id": 16,
+   "en": "{n} folders",
+   "fr": "{n} dossiers"
+  },
+  {
+   "id": 17,
+   "en": "1 folder",
+   "fr": "1 dossier"
+  },
+  {
+   "id": 18,
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 19,
+   "en": "Previous",
+   "fr": "Précédent"
+  },
+  {
+   "id": 20,
+   "en": "Next",
+   "fr": "Suivant"
+  },
+  {
+   "id": 21,
+   "en": "Zoom in",
+   "fr": "Agrandir"
+  },
+  {
+   "id": 22,
+   "en": "Zoom out",
+   "fr": "Réduire"
+  },
+  {
+   "id": 23,
+   "en": "Rotate left",
+   "fr": "Pivoter à gauche"
+  },
+  {
+   "id": 24,
+   "en": "Rotate right",
+   "fr": "Pivoter à droite"
+  },
+  {
+   "id": 25,
+   "en": "Favorite",
+   "fr": "Favori"
+  },
+  {
+   "id": 26,
+   "en": "Info",
+   "fr": "Infos"
+  },
+  {
+   "id": 27,
+   "en": "Slideshow",
+   "fr": "Diaporama"
+  },
+  {
+   "id": 28,
+   "en": "Full screen",
+   "fr": "Plein écran"
+  },
+  {
+   "id": 29,
+   "en": "Exit full screen",
+   "fr": "Quitter le plein écran"
+  },
+  {
+   "id": 30,
+   "en": "Play",
+   "fr": "Lecture"
+  },
+  {
+   "id": 31,
+   "en": "Pause",
+   "fr": "Pause"
+  },
+  {
+   "id": 32,
+   "en": "Mute",
+   "fr": "Couper le son"
+  },
+  {
+   "id": 33,
+   "en": "Volume",
+   "fr": "Volume"
+  },
+  {
+   "id": 34,
+   "en": "Speed",
+   "fr": "Vitesse"
+  },
+  {
+   "id": 35,
+   "en": "Normal",
+   "fr": "Normale"
+  },
+  {
+   "id": 36,
+   "en": "Subtitles",
+   "fr": "Sous-titres"
+  },
+  {
+   "id": 37,
+   "en": "Off",
+   "fr": "Désactivés"
+  },
+  {
+   "id": 38,
+   "en": "Audio track",
+   "fr": "Piste audio"
+  },
+  {
+   "id": 39,
+   "en": "Track",
+   "fr": "Piste"
+  },
+  {
+   "id": 40,
+   "en": "Loading…",
+   "fr": "Chargement…"
+  },
+  {
+   "id": 41,
+   "en": "This picture can't be opened.",
+   "fr": "Impossible d'ouvrir cette image."
+  },
+  {
+   "id": 42,
+   "en": "This video can't be played.",
+   "fr": "Impossible de lire cette vidéo."
+  },
+  {
+   "id": 43,
+   "en": "Windows has no codec for this format. HEIC and RAW need the free extensions from the Microsoft Store.",
+   "fr": "Windows n'a pas de codec pour ce format. HEIC et RAW demandent les extensions gratuites du Microsoft Store."
+  },
+  {
+   "id": 44,
+   "en": "File",
+   "fr": "Fichier"
+  },
+  {
+   "id": 45,
+   "en": "Folder",
+   "fr": "Dossier"
+  },
+  {
+   "id": 46,
+   "en": "Dimensions",
+   "fr": "Dimensions"
+  },
+  {
+   "id": 47,
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 48,
+   "en": "Taken",
+   "fr": "Prise le"
+  },
+  {
+   "id": 49,
+   "en": "Modified",
+   "fr": "Modifié le"
+  },
+  {
+   "id": 50,
+   "en": "Camera",
+   "fr": "Appareil"
+  },
+  {
+   "id": 51,
+   "en": "Lens",
+   "fr": "Objectif"
+  },
+  {
+   "id": 52,
+   "en": "Exposure",
+   "fr": "Exposition"
+  },
+  {
+   "id": 53,
+   "en": "Location",
+   "fr": "Lieu"
+  },
+  {
+   "id": 54,
+   "en": "Duration",
+   "fr": "Durée"
+  },
+  {
+   "id": 55,
+   "en": "Audio tracks",
+   "fr": "Pistes audio"
+  },
+  {
+   "id": 56,
+   "en": "Flash fired",
+   "fr": "Flash déclenché"
+  },
+  {
+   "id": 57,
+   "en": "No flash",
+   "fr": "Sans flash"
+  },
+  {
+   "id": 58,
+   "en": "Rotated",
+   "fr": "Pivotée"
+  },
+  {
+   "id": 59,
+   "en": "Rotated in Plume Media only: this format can't be rewritten without loss.",
+   "fr": "Pivotée dans Plume Media seulement : ce format ne peut pas être réécrit sans perte."
+  },
+  {
+   "id": 60,
+   "en": "Couldn't rotate the file.",
+   "fr": "Impossible de pivoter le fichier."
+  },
+  {
+   "id": 61,
+   "en": "Added to favorites",
+   "fr": "Ajoutée aux favoris"
+  },
+  {
+   "id": 62,
+   "en": "Removed from favorites",
+   "fr": "Retirée des favoris"
+  },
+  {
+   "id": 63,
+   "en": "Resuming at {t}",
+   "fr": "Reprise à {t}"
+  },
+  {
+   "id": 64,
+   "en": "Start over",
+   "fr": "Recommencer"
+  },
+  {
+   "id": 65,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 66,
+   "en": "Show in File Explorer",
+   "fr": "Afficher dans l'Explorateur"
+  },
+  {
+   "id": 67,
+   "en": "Add to favorites",
+   "fr": "Ajouter aux favoris"
+  },
+  {
+   "id": 68,
+   "en": "Remove from favorites",
+   "fr": "Retirer des favoris"
+  },
+  {
+   "id": 69,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 70,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 71,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 72,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 73,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 74,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 75,
+   "en": "Library folders",
+   "fr": "Dossiers de la bibliothèque"
+  },
+  {
+   "id": 76,
+   "en": "Their subfolders are included.",
+   "fr": "Leurs sous-dossiers sont inclus."
+  },
+  {
+   "id": 77,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 78,
+   "en": "Photos",
+   "fr": "Photos"
+  },
+  {
+   "id": 79,
+   "en": "Opening zoom",
+   "fr": "Zoom à l'ouverture"
+  },
+  {
+   "id": 80,
+   "en": "Fit",
+   "fr": "Ajuster"
+  },
+  {
+   "id": 81,
+   "en": "Fill",
+   "fr": "Remplir"
+  },
+  {
+   "id": 82,
+   "en": "Actual size",
+   "fr": "Taille réelle"
+  },
+  {
+   "id": 83,
+   "en": "Fit: whole picture, small ones are not enlarged. Fill: whole picture, as large as the window.",
+   "fr": "Ajuster : l'image entière, les petites ne sont pas agrandies. Remplir : l'image entière, aussi grande que la fenêtre."
+  },
+  {
+   "id": 84,
+   "en": "Slideshow speed",
+   "fr": "Vitesse du diaporama"
+  },
+  {
+   "id": 85,
+   "en": "{n} s per photo",
+   "fr": "{n} s par photo"
+  },
+  {
+   "id": 86,
+   "en": "Thumbnail size",
+   "fr": "Taille des vignettes"
+  },
+  {
+   "id": 87,
+   "en": "Small",
+   "fr": "Petites"
+  },
+  {
+   "id": 88,
+   "en": "Medium",
+   "fr": "Moyennes"
+  },
+  {
+   "id": 89,
+   "en": "Large",
+   "fr": "Grandes"
+  },
+  {
+   "id": 90,
+   "en": "Open with",
+   "fr": "Ouvrir avec"
+  },
+  {
+   "id": 91,
+   "en": "Offer Plume Media in Windows' \"Open with\" menu for photos and videos.",
+   "fr": "Proposer Plume Media dans le menu « Ouvrir avec » de Windows pour les photos et vidéos."
+  },
+  {
+   "id": 92,
+   "en": "Add to \"Open with\"",
+   "fr": "Ajouter à « Ouvrir avec »"
+  },
+  {
+   "id": 93,
+   "en": "Remove from \"Open with\"",
+   "fr": "Retirer de « Ouvrir avec »"
+  },
+  {
+   "id": 94,
+   "en": "Added to \"Open with\"",
+   "fr": "Ajouté à « Ouvrir avec »"
+  },
+  {
+   "id": 95,
+   "en": "Removed from \"Open with\"",
+   "fr": "Retiré de « Ouvrir avec »"
+  },
+  {
+   "id": 96,
+   "en": "Thumbnails",
+   "fr": "Vignettes"
+  },
+  {
+   "id": 97,
+   "en": "{n} on disk",
+   "fr": "{n} sur le disque"
+  },
+  {
+   "id": 98,
+   "en": "Clear",
+   "fr": "Vider"
+  },
+  {
+   "id": 99,
+   "en": "Thumbnails cleared",
+   "fr": "Vignettes effacées"
+  },
+  {
+   "id": 100,
+   "en": "Rescan",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 101,
+   "en": "Keyboard shortcuts",
+   "fr": "Raccourcis clavier"
+  },
+  {
+   "id": 102,
+   "en": "Photos: ← → previous / next, + − zoom, 0 fit, 1 actual size, R rotate, I info, F full screen, S slideshow, Ctrl+D favorite.",
+   "fr": "Photos : ← → précédente / suivante, + − zoom, 0 ajuster, 1 taille réelle, R pivoter, I infos, F plein écran, S diaporama, Ctrl+D favori."
+  },
+  {
+   "id": 103,
+   "en": "Videos: Space play / pause, ← → 5 s, ↑ ↓ volume, M mute, F full screen, C subtitles, [ ] speed, Page Up / Down previous / next.",
+   "fr": "Vidéos : Espace lecture / pause, ← → 5 s, ↑ ↓ volume, M couper le son, F plein écran, C sous-titres, [ ] vitesse, Page préc. / suiv. précédente / suivante."
+  },
+  {
+   "id": 104,
+   "en": "Nothing goes online: your photos and videos stay on this PC.",
+   "fr": "Rien ne passe par Internet : vos photos et vidéos restent sur ce PC."
+  },
+  {
+   "id": 105,
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 106,
+   "en": "{a} of {b}",
+   "fr": "{a} sur {b}"
+  },
+  {
+   "id": 107,
+   "en": "Slideshow: Esc to stop",
+   "fr": "Diaporama : Échap pour arrêter"
+  },
+  {
+   "id": 108,
+   "en": "Settings saved",
+   "fr": "Paramètres enregistrés"
+  },
+  {
+   "id": 109,
+   "en": "Folder added",
+   "fr": "Dossier ajouté"
+  },
+  {
+   "id": 110,
+   "en": "Already in the library",
+   "fr": "Déjà dans la bibliothèque"
+  },
+  {
+   "id": 111,
+   "en": "No library folder yet",
+   "fr": "Aucun dossier pour l'instant"
+  },
+  {
+   "id": 112,
+   "en": "Pinned",
+   "fr": "Épinglés"
+  },
+  {
+   "id": 113,
+   "en": "Pin a folder",
+   "fr": "Épingler un dossier"
+  },
+  {
+   "id": 114,
+   "en": "Drop to pin",
+   "fr": "Déposer pour épingler"
+  },
+  {
+   "id": 115,
+   "en": "Pin to sidebar",
+   "fr": "Épingler dans la barre latérale"
+  },
+  {
+   "id": 116,
+   "en": "Unpin from sidebar",
+   "fr": "Retirer de la barre latérale"
+  },
+  {
+   "id": 117,
+   "en": "Pin its folder to the sidebar",
+   "fr": "Épingler son dossier dans la barre latérale"
+  },
+  {
+   "id": 118,
+   "en": "Folder pinned",
+   "fr": "Dossier épinglé"
+  },
+  {
+   "id": 119,
+   "en": "{n} folders pinned",
+   "fr": "{n} dossiers épinglés"
+  },
+  {
+   "id": 120,
+   "en": "Already pinned",
+   "fr": "Déjà épinglé"
+  },
+  {
+   "id": 121,
+   "en": "Unpinned",
+   "fr": "Retiré de la barre latérale"
+  },
+  {
+   "id": 122,
+   "en": "Rename",
+   "fr": "Renommer"
+  },
+  {
+   "id": 123,
+   "en": "Move up",
+   "fr": "Monter"
+  },
+  {
+   "id": 124,
+   "en": "Move down",
+   "fr": "Descendre"
+  },
+  {
+   "id": 125,
+   "en": "All",
+   "fr": "Tout"
+  },
+  {
+   "id": 126,
+   "en": "Date taken",
+   "fr": "Date de prise de vue"
+  },
+  {
+   "id": 127,
+   "en": "Date modified",
+   "fr": "Date de modification"
+  },
+  {
+   "id": 128,
+   "en": "Include subfolders",
+   "fr": "Inclure les sous-dossiers"
+  },
+  {
+   "id": 129,
+   "en": "Show all",
+   "fr": "Tout afficher"
+  },
+  {
+   "id": 130,
+   "en": "Nothing to show here",
+   "fr": "Rien à afficher ici"
+  },
+  {
+   "id": 131,
+   "en": "This folder has no photos or videos.",
+   "fr": "Ce dossier ne contient ni photo ni vidéo."
+  },
+  {
+   "id": 132,
+   "en": "Nothing matches this filter in this folder.",
+   "fr": "Rien ne correspond à ce filtre dans ce dossier."
+  },
+  {
+   "id": 133,
+   "en": "Open in Plume Cut",
+   "fr": "Ouvrir dans Plume Cut"
+  },
+  {
+   "id": 134,
+   "en": "English",
+   "fr": "Anglais"
+  },
+  {
+   "id": 135,
+   "en": "French",
+   "fr": "Français"
+  },
+  {
+   "id": 136,
+   "en": "German",
+   "fr": "Allemand"
+  },
+  {
+   "id": 137,
+   "en": "Spanish",
+   "fr": "Espagnol"
+  },
+  {
+   "id": 138,
+   "en": "Italian",
+   "fr": "Italien"
+  },
+  {
+   "id": 139,
+   "en": "Portuguese",
+   "fr": "Portugais"
+  },
+  {
+   "id": 140,
+   "en": "Japanese",
+   "fr": "Japonais"
+  },
+  {
+   "id": 141,
+   "en": "Korean",
+   "fr": "Coréen"
+  },
+  {
+   "id": 142,
+   "en": "Chinese",
+   "fr": "Chinois"
+  },
+  {
+   "id": 143,
+   "en": "Russian",
+   "fr": "Russe"
+  },
+  {
+   "id": 144,
+   "en": "Arabic",
+   "fr": "Arabe"
+  },
+  {
+   "id": 145,
+   "en": "Dutch",
+   "fr": "Néerlandais"
+  },
+  {
+   "id": 146,
+   "en": "Unknown",
+   "fr": "Inconnue"
+  }
+ ]
+}

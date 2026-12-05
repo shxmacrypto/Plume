@@ -11,6 +11,8 @@ mod apps;
 mod calc;
 mod files;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod icons;
 mod pages;
 mod rank;

@@ -6,10 +6,13 @@ use crate::{
     i18n::{fill, tr},
     library::{Track, clock},
     lyrics::{self, Found, Why},
+    romanize,
+    translate::{self, Outcome},
 };
 use plume_ui::{Align, Canvas, Color, Cx, Font, Pt, Rect, icons, rect};
 use std::{
     cell::RefCell,
+    rc::Rc,
     time::{Duration, Instant},
 };
 use windows::Win32::Graphics::{
@@ -29,7 +32,26 @@ const ROW: f32 = 74.0;
 pub struct Layout {
     key: (u64, u32, u32),
     ys: Vec<f32>,
+    /// Per line, where its reading in Latin letters and its translation start under it (0: none).
+    subs: Vec<[f32; 2]>,
     total: f32,
+}
+
+/// The lyrics of one song translated, or on their way.
+pub struct Translated {
+    pub key: String,
+    /// Which lyrics (`translate::text_key`): others chosen for the song are not these.
+    pub text: u64,
+    pub lang: &'static str,
+    pub state: TrState,
+}
+
+#[derive(Debug)]
+pub enum TrState {
+    Loading,
+    Shown(Vec<String>),
+    /// Something to say instead (already in the language, the limit, a failure).
+    Note(Outcome),
 }
 
 /// The line being sung, laid out once (not at every image): its words and where each one sits.
@@ -41,8 +63,26 @@ struct SungLine {
     boxes: Vec<[f32; 4]>,
 }
 
+/// The readings of some lyrics: which ones (`translate::text_key`), and their lines in Latin letters (None: none).
+type Readings = (u64, Option<Rc<Vec<String>>>);
+
 thread_local! {
     static SUNG: RefCell<Option<SungLine>> = const { RefCell::new(None) };
+    /// The readings in Latin letters of the last lyrics asked (`translate::text_key`), worked out once.
+    static READINGS: RefCell<Option<Readings>> = const { RefCell::new(None) };
+}
+
+/// The lines of these lyrics in Latin letters (None: nothing in them to read so).
+fn readings_of(l: &lyrics::Lyrics) -> Option<Rc<Vec<String>>> {
+    let lines = texts(l);
+    let key = translate::text_key(&lines);
+    READINGS.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.as_ref().is_none_or(|(k, _)| *k != key) {
+            *r = Some((key, romanize::readings(&lines).map(Rc::new)));
+        }
+        r.as_ref().and_then(|(_, v)| v.clone())
+    })
 }
 
 /// The (UTF-16) start and length of each word of `text`, as `split_whitespace` cuts them.
@@ -103,6 +143,11 @@ fn sung_line(c: &mut Canvas, l: &lyrics::Lyrics, i: usize, text: &str, size: f32
         }
         Some(SungLine { key, layout, words, boxes })
     }
+}
+
+/// The text of each line, as the translation keys and sends them.
+fn texts(l: &lyrics::Lyrics) -> Vec<String> {
+    l.lines.iter().map(|x| x.1.clone()).collect()
 }
 
 /// The lyrics to choose from.
@@ -228,6 +273,12 @@ impl App {
                 self.close_modal(cx);
                 self.reload_lyrics(true);
             }
+            "translate" => self.translate_lyrics(&t),
+            "latin" => {
+                self.set.lyrics_latin = !self.set.lyrics_latin;
+                self.set.save();
+                self.lyr_gen += 1;
+            }
             "earlier" | "later" | "reset" => {
                 if let Some((k, ans)) = &mut self.lyrics
                     && *k == t.key
@@ -262,11 +313,131 @@ impl App {
         if picked {
             items.push((tr("Back to automatic").into(), MenuAct::Lyrics("auto")));
         }
+        if self.lyrics.as_ref().is_some_and(|(_, a)| a.lyrics.is_some()) {
+            let label = if self.translation_on() { tr("Hide the translation") } else { tr("Translate the lyrics") };
+            items.push((label.into(), MenuAct::Lyrics("translate")));
+        }
+        if self.readings_offered() {
+            let label = if self.set.lyrics_latin { tr("Hide the Latin letters") } else { tr("Show in Latin letters") };
+            items.push((label.into(), MenuAct::Lyrics("latin")));
+        }
         items.push((tr("No lyrics for this song").into(), MenuAct::Lyrics("hide")));
         let on = self.overlay.as_ref().is_some_and(|o| o.on);
         items.push(((if on { tr("Hide the lyrics over games") } else { tr("Lyrics over games (Ctrl+Shift+L)") }).into(), MenuAct::Lyrics("overlay")));
         self.menu = Some(Menu { x: p.x - 180.0, y: p.y, items });
         cx.repaint();
+    }
+
+    // ───────────────────────── in Latin letters ─────────────────────────
+
+    /// The lyrics on screen are in a script read in Latin letters here (the button is offered).
+    fn readings_offered(&self) -> bool {
+        self.lyrics.as_ref().and_then(|(_, a)| a.lyrics.as_ref()).and_then(readings_of).is_some()
+    }
+
+    /// The readings shown under the lines: asked for, and these lyrics have some.
+    fn readings_shown(&self, l: &lyrics::Lyrics) -> Option<Rc<Vec<String>>> {
+        if self.set.lyrics_latin { readings_of(l).filter(|r| r.len() == l.lines.len()) } else { None }
+    }
+
+    /// For the tests: the readings of the lyrics on screen, and how many lines show one (and both sub-lines).
+    #[cfg(feature = "test-hook")]
+    pub fn latin_state(&self) -> serde_json::Value {
+        let l = self.lyrics.as_ref().and_then(|(_, a)| a.lyrics.as_ref());
+        let lay = self.lyr_layout.as_ref();
+        serde_json::json!({
+            "offered": self.readings_offered(),
+            "on": self.set.lyrics_latin,
+            "lines": l.and_then(readings_of).map(|r| r.as_ref().clone()),
+            "subs": lay.map(|l| l.subs.iter().filter(|s| s[0] > 0.0).count()),
+            "both": lay.map(|l| l.subs.iter().filter(|s| s[0] > 0.0 && s[1] > s[0]).count()),
+        })
+    }
+
+    // ───────────────────────── translating them ─────────────────────────
+
+    /// The translation of the lyrics on screen, when it is for them.
+    fn translation(&self) -> Option<&Translated> {
+        let (k, a) = self.lyrics.as_ref()?;
+        let l = a.lyrics.as_ref()?;
+        self.translated.as_ref().filter(|x| x.key == *k && x.lang == translate::target() && x.text == translate::text_key(&texts(l)))
+    }
+
+    /// The translation is shown or on its way (the button then hides it).
+    fn translation_on(&self) -> bool {
+        self.translation().is_some_and(|t| !matches!(t.state, TrState::Note(_)))
+    }
+
+    /// "Translate": the lines translated under them, from what was kept or asked now on a thread of its own; again:
+    /// hidden. Nothing goes online before this click.
+    fn translate_lyrics(&mut self, t: &Track) {
+        if self.translation_on() {
+            self.translated = None;
+            self.lyr_gen += 1;
+            return;
+        }
+        let Some(lines) = self.lyrics.as_ref().filter(|(k, _)| *k == t.key).and_then(|(_, a)| a.lyrics.as_ref()).map(texts) else { return };
+        let (lang, text) = (translate::target(), translate::text_key(&lines));
+        self.translated = Some(Translated { key: t.key.clone(), text, lang, state: TrState::Loading });
+        self.lyr_gen += 1;
+        let (key, song, sender) = (self.set.deepl_key.clone(), t.key.clone(), self.win.sender());
+        std::thread::spawn(move || {
+            let out = translate::translate(&lines, lang, &key);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h)
+                    && let Some(x) = app.translated.as_mut().filter(|x| x.key == song && x.text == text && matches!(x.state, TrState::Loading))
+                {
+                    x.state = match out {
+                        Outcome::Lines(l) => TrState::Shown(l),
+                        o => TrState::Note(o),
+                    };
+                    app.lyr_gen += 1;
+                    cx.repaint();
+                }
+            });
+        });
+    }
+
+    /// The sentence under the lyrics instead of their source, when the translation has something to say.
+    fn translation_note(&self) -> Option<String> {
+        let x = self.translation()?;
+        Some(match &x.state {
+            TrState::Loading => tr("Translating…").into(),
+            TrState::Shown(_) => return None,
+            TrState::Note(Outcome::Same) => match x.lang {
+                "fr" => tr("These lyrics are already in French.").into(),
+                "en" => tr("These lyrics are already in English.").into(),
+                "ja" => tr("These lyrics are already in Japanese.").into(),
+                "zh" => tr("These lyrics are already in Chinese.").into(),
+                _ => tr("These lyrics are already in your language.").into(),
+            },
+            TrState::Note(Outcome::Limit { daily: true }) => {
+                tr("Today's free translations are used up. Try again tomorrow, or add a DeepL key in Settings.").into()
+            }
+            TrState::Note(Outcome::Limit { daily: false }) => {
+                tr("Your DeepL key has no characters left this month. Remove it in Settings to use the free service.").into()
+            }
+            TrState::Note(Outcome::BadKey) => tr("DeepL refused the key. Check it in Settings.").into(),
+            TrState::Note(_) => tr("Could not translate. Check your connection and try again.").into(),
+        })
+    }
+
+    /// For the tests: the translation of the lyrics on screen, and the sentence shown.
+    #[cfg(feature = "test-hook")]
+    pub fn translation_state(&self) -> serde_json::Value {
+        let x = self.translation();
+        serde_json::json!({
+            "on": self.translation_on(),
+            "lang": x.map(|x| x.lang),
+            "state": x.map(|x| match &x.state {
+                TrState::Loading => "loading".to_string(),
+                TrState::Shown(_) => "shown".to_string(),
+                TrState::Note(o) => format!("{o:?}"),
+            }),
+            "lines": x.and_then(|x| if let TrState::Shown(v) = &x.state { Some(v.clone()) } else { None }),
+            "note": self.translation_note(),
+            "subs": self.lyr_layout.as_ref().map(|l| l.subs.iter().filter(|s| s[1] > 0.0).count()),
+        })
     }
 
     fn open_others(&mut self, t: Track) {
@@ -434,17 +605,40 @@ impl App {
         let x = r.x + 20.0;
         let w = r.w - 40.0;
         let gap = size * 0.55;
+        // the translation, smaller and dimmer under each line
+        let subs = match self.translation().map(|x| &x.state) {
+            Some(TrState::Shown(v)) if v.len() == l.lines.len() => v.clone(),
+            _ => Vec::new(),
+        };
+        let sub_size = (size * 0.62f32).max(12.0);
+        // and before it, the reading in Latin letters
+        let reads = self.readings_shown(&l);
+        let read = |i: usize| reads.as_ref().and_then(|r| r.get(i)).filter(|s| !s.is_empty());
         // the heights, measured once
         let key = (self.lyr_gen, (size * 4.0) as u32, w as u32);
         if self.lyr_layout.as_ref().is_none_or(|y| y.key != key) {
             let mut ys = Vec::with_capacity(l.lines.len());
+            let mut sub_ys = Vec::with_capacity(l.lines.len());
             let mut y = 0.0;
-            for (_, line) in &l.lines {
+            for (i, (_, line)) in l.lines.iter().enumerate() {
                 ys.push(y);
                 let text = if line.is_empty() { "♪" } else { line.as_str() };
-                y += draw::text_wrap(c, text, rect(x, 0.0, w, 0.0), size, 800, ink, Align::Left, false) + gap;
+                let mut at = draw::text_wrap(c, text, rect(x, 0.0, w, 0.0), size, 800, ink, Align::Left, false);
+                let mut s = [0.0f32; 2];
+                if let Some(rd) = read(i) {
+                    at += size * 0.12;
+                    s[0] = at;
+                    at += draw::text_wrap(c, rd, rect(x, 0.0, w, 0.0), sub_size, 500, ink, Align::Left, false);
+                }
+                if let Some(sub) = subs.get(i).filter(|s| !s.is_empty()) {
+                    at += if s[0] > 0.0 { size * 0.06 } else { size * 0.12 };
+                    s[1] = at;
+                    at += draw::text_wrap(c, sub, rect(x, 0.0, w, 0.0), sub_size, 500, ink, Align::Left, false);
+                }
+                sub_ys.push(s);
+                y += at + gap;
             }
-            self.lyr_layout = Some(Layout { key, ys, total: y });
+            self.lyr_layout = Some(Layout { key, ys, subs: sub_ys, total: y });
         }
         let Some(lay) = self.lyr_layout.take() else { return };
         // a little ahead: the line lights up as it is sung
@@ -477,8 +671,12 @@ impl App {
                 _ => dim,
             };
             let text = if line.is_empty() { "♪" } else { line.as_str() };
+            let sub_at = lay.subs.get(i).copied().unwrap_or([0.0; 2]);
+            // the line itself, without what is under it
+            let first = if sub_at[0] > 0.0 { sub_at[0] } else { sub_at[1] };
+            let own = if first > 0.0 { first - size * 0.12 } else { lh - gap };
             if l.synced && current == Some(i) && self.set.glass {
-                self.line_glow(c, i, rect(x, ly, w, lh - gap), glow);
+                self.line_glow(c, i, rect(x, ly, w, own), glow);
                 // and the words themselves shine a little around their edges
                 for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] {
                     draw::text_wrap(c, text, rect(x + dx, ly + dy, w, lh), size, 800, glow.fade(0.22), Align::Left, true);
@@ -491,6 +689,17 @@ impl App {
             } else {
                 draw::text_wrap(c, text, rect(x, ly, w, lh), size, 800, col, Align::Left, true);
             }
+            let sub_col = col.fade(if active { 0.62 } else { 0.7 });
+            if sub_at[0] > 0.0
+                && let Some(rd) = read(i)
+            {
+                draw::text_wrap(c, rd, rect(x, ly + sub_at[0], w, lh - sub_at[0]), sub_size, 500, sub_col, Align::Left, true);
+            }
+            if sub_at[1] > 0.0
+                && let Some(sub) = subs.get(i)
+            {
+                draw::text_wrap(c, sub, rect(x, ly + sub_at[1], w, lh - sub_at[1]), sub_size, 500, sub_col, Align::Left, true);
+            }
             if l.synced {
                 self.hits.add(rect(x, ly, w, lh - gap * 0.5).intersect(&body), Hit::LyricLine(i));
             }
@@ -499,8 +708,11 @@ impl App {
         self.lyr_layout = Some(lay);
         // where they come from, and their timing
         let soft = if big { white.fade(0.6) } else { p.t3 };
+        let note = self.translation_note();
         let mut label = fill(tr("Lyrics from {s}"), &[&Self::source_label(&l.source)]);
-        if !l.synced {
+        if let Some(n) = &note {
+            label = n.clone();
+        } else if !l.synced {
             label.push_str(" · ");
             label.push_str(tr("not timed"));
         } else if l.shift != 0.0 {
@@ -511,16 +723,32 @@ impl App {
         let more = rect(r.right() - 48.0, r.bottom() - 38.0, 32.0, 32.0);
         self.icon_btn(c, &icons::MORE, more, Hit::LyricsMore, soft);
         let mut right = more.x - 6.0;
+        let translate = if self.translation_on() { tr("Original") } else { tr("Translate") };
+        let mut buttons = vec![(translate, "translate")];
+        // the reading in Latin letters, only for lyrics in a script read so
+        if self.readings_offered() {
+            buttons.push((tr("Latin letters"), "latin"));
+        }
         if l.synced {
-            for (text, act) in [(tr("Later"), "later"), (tr("Earlier"), "earlier")] {
-                let bw = c.text_width(text, Font::Small) + 22.0;
-                right -= bw;
-                self.glass_small(c, rect(right, r.bottom() - 36.0, bw, 28.0), text, Hit::Lyrics(act), big);
-                right -= 6.0;
-            }
+            buttons.splice(0..0, [(tr("Later"), "later"), (tr("Earlier"), "earlier")]);
+        }
+        for (text, act) in buttons {
+            let bw = c.text_width(text, Font::Small) + 22.0;
+            right -= bw;
+            let on = act == "latin" && self.set.lyrics_latin;
+            self.glass_small(c, rect(right, r.bottom() - 36.0, bw, 28.0), text, Hit::Lyrics(act), big, on);
+            right -= 6.0;
         }
         let line = if big { rect(x, r.bottom() - 38.0, (right - x - 8.0).max(0.0), 32.0) } else { rect(x, r.bottom() - 72.0, w, 24.0) };
-        c.text(&label, line, Font::Small, soft, Align::Left);
+        if note.is_some() {
+            // a whole sentence (what to do when the free limit is reached): on two rows if it needs them
+            let size = 12.5f32;
+            let h = draw::text_wrap(c, &label, rect(line.x, 0.0, line.w, 0.0), size, 400, soft, Align::Left, false);
+            let top = if big { line.y + ((line.h - h) / 2.0).max(-6.0) } else { line.y - 4.0 };
+            draw::text_wrap(c, &label, rect(line.x, top, line.w, h), size, 400, soft, Align::Left, true);
+        } else {
+            c.text(&label, line, Font::Small, soft, Align::Left);
+        }
     }
 
     /// A quiet button, on the page or over the background of "Now playing".
@@ -532,10 +760,24 @@ impl App {
         self.hits.add(r, hit);
     }
 
-    fn glass_small(&mut self, c: &mut Canvas, r: Rect, label: &str, hit: Hit, big: bool) {
+    /// (`on`: a button that stays pressed, filled more.)
+    fn glass_small(&mut self, c: &mut Canvas, r: Rect, label: &str, hit: Hit, big: bool, on: bool) {
         let ink = if big { Color::hex(0xffffff) } else { self.pal.t1 };
         let hot = self.hovered(&hit);
-        c.fill_round(r, r.h / 2.0, ink.fade(if hot { 0.2 } else { 0.09 }));
+        c.fill_round(
+            r,
+            r.h / 2.0,
+            ink.fade(if on {
+                0.28
+            } else if hot {
+                0.2
+            } else {
+                0.09
+            }),
+        );
+        if on {
+            c.stroke_round(r, r.h / 2.0, ink.fade(0.45), 1.0);
+        }
         c.text(label, r, Font::Small, ink.fade(0.9), Align::Center);
         self.hits.add(r, hit);
     }

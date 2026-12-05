@@ -10,10 +10,14 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::{HashMap, HashSet},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{
+        Arc, Condvar, LazyLock, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicU8, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -649,39 +653,88 @@ pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version {
 // ───────────────────────── music videos ─────────────────────────
 
 /// Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio
-/// with its cover, its lyric video, its instrumental…).
-const CLIP_JUNK: [&str; 19] = [
+/// with its cover, its lyric video, its instrumental…; pages that repost songs add "paroles", "lyrics", "8D"…).
+const CLIP_JUNK: [&str; 47] = [
     "lyric",
     "lyrics",
+    "lyrical",
     "visualizer",
     "visualiser",
     "audio",
     "letra",
+    "letras",
     "paroles",
+    "parole",
+    "testo",
+    "lyricvideo",
     "karaoke",
     "fan",
+    "fanmade",
     "instrumental",
     "remix",
     "live",
+    "concert",
+    "performance",
     "cover",
     "acoustic",
     "teaser",
     "trailer",
+    "extrait",
+    "snippet",
+    "preview",
     "sped",
+    "speed",
     "slowed",
+    "reverb",
     "nightcore",
+    "reaction",
+    "8d",
+    "hour",
+    "hours",
+    "heure",
+    "loop",
+    "traduction",
+    "traducida",
+    "subtitulado",
+    "legendado",
+    "vostfr",
+    "amv",
+    "shorts",
+    // (a track of an album put on YouTube with its cover: "Song // [05] Album …")
+    "album",
+    "tracklist",
 ];
 
-/// Is this video the official clip of the song: official ("OMV"), same song, not a lyric video, close length (a clip
-/// may be up to two minutes longer, for its scenes: its sound then has to say where the song is in it, see `clip_sync`).
+/// Words of a real YouTube title that say it is the clip itself.
+const CLIP_SAYS_CLIP: [&str; 4] = ["clip", "mv", "video", "videoclip"];
+
+/// Lowercase, without accents, words of letters and digits only: "Clip Vidéo" and "CLIP VIDEO" read the same.
+fn fold_words(s: &str) -> Vec<String> {
+    let fold = |c: char| match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        c => c,
+    };
+    s.to_lowercase().chars().map(fold).collect::<String>().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+}
+
+/// A word of the title says it is something else than the clip (a word of the song's own title or artist does not).
+fn clip_junk(title: &str, song: &Track) -> bool {
+    let mine: Vec<String> = fold_words(&format!("{} {}", song.title, song.artist));
+    fold_words(title).iter().any(|w| CLIP_JUNK.contains(&w.as_str()) && !mine.contains(w))
+}
+
+/// Is this video the official clip of the song, by what YouTube Music lists: official ("OMV"), same song, not a lyric
+/// video, close length (a clip may be up to two minutes longer, for its scenes: its sound then has to say where the
+/// song is in it, see `clip_sync`).
 pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool {
-    if kind != "MUSIC_VIDEO_TYPE_OMV" {
-        return false;
-    }
-    // every word here ("words" leaves out "audio" and "official")
-    let all = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
-    let st = all(&song.title);
-    if all(&v.title).iter().any(|w| CLIP_JUNK.contains(&w.as_str()) && !st.contains(w)) {
+    if kind != "MUSIC_VIDEO_TYPE_OMV" || clip_junk(&v.title, song) {
         return false;
     }
     if song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > 20.0 || v.dur - song.dur > 120.0) {
@@ -691,9 +744,119 @@ pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool {
     score(&plain, &Track { dur: 0.0, ..v.clone() }) >= 0.6
 }
 
-/// The official music video of a song (its YouTube id), if there is one: YouTube Music's own "video" side of the song
-/// first, then its search of videos. Err: the search could not be made (nothing to remember).
-pub fn find_clip(t: &Track) -> Result<Option<Track>, String> {
+/// The clip chosen for a song. `own`: it is on the artist's own channel (only then may a clip of the song's very length
+/// play from its start when its sound is another mix and cannot say where the song is in it).
+#[derive(Clone, Debug, Default)]
+pub struct ClipPick {
+    pub v: Track,
+    pub own: bool,
+}
+
+/// A video YouTube Music lists, its kind, and the artist pages its byline links to.
+struct ClipCandidate {
+    v: Track,
+    kind: String,
+    artists: Vec<String>,
+}
+
+/// The artist pages (channel ids) a byline links to.
+fn artist_pages(runs: &Value) -> Vec<String> {
+    const PAGE: &str = "/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType";
+    runs.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r.pointer(PAGE).and_then(|p| p.as_str()) == Some("MUSIC_PAGE_TYPE_ARTIST"))
+        .filter_map(|r| r.pointer("/navigationEndpoint/browseEndpoint/browseId").and_then(|b| b.as_str()).map(String::from))
+        .collect()
+}
+
+/// YouTube Music's search of videos, with the artist pages of each (the search of songs does not keep them).
+fn clip_search(q: &str) -> Result<Vec<ClipCandidate>, String> {
+    let v = innertube("search", json!({ "query": q, "params": VIDEOS }))?;
+    let mut out = Vec::new();
+    let sections = v
+        .pointer("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents")
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+    for s in sections {
+        for it in s.pointer("/musicShelfRenderer/contents").and_then(|c| c.as_array()).into_iter().flatten() {
+            let r = &it["musicResponsiveListItemRenderer"];
+            let Some(id) = r.pointer("/playlistItemData/videoId").and_then(|x| x.as_str()) else { continue };
+            let col = |i: usize| r.pointer(&format!("/flexColumns/{i}/musicResponsiveListItemFlexColumnRenderer/text")).cloned().unwrap_or(Value::Null);
+            let by = col(1);
+            let runs = by["runs"].as_array().cloned().unwrap_or_default();
+            let names: Vec<&str> =
+                runs.iter().filter(|x| x.pointer("/navigationEndpoint/browseEndpoint").is_some()).filter_map(|x| x["text"].as_str()).collect();
+            let dur = runs.iter().filter_map(|x| x["text"].as_str()).filter(|t| t.contains(':')).find_map(parse_clock).unwrap_or(0.0);
+            let artist = if names.is_empty() { runs.first().and_then(|x| x["text"].as_str()).unwrap_or("").to_string() } else { names.join(", ") };
+            out.push(ClipCandidate {
+                v: Track { key: format!("yt:{id}"), title: runs_text(&col(0)), artist, dur, yt: Some(id.to_string()), ..Default::default() },
+                kind: video_type(r),
+                artists: artist_pages(&by["runs"]),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// What YouTube itself shows of a video (YouTube Music cleans the titles: "Song (Lyrics)" becomes "Song"): its
+/// real title and its channel. None: YouTube will not say (a video that cannot be embedded): not taken.
+fn clip_real(v: &Track) -> Result<Option<(String, String)>, String> {
+    #[cfg(any(test, feature = "test-hook"))]
+    if std::env::var_os("PLUME_MUSIC_YTM").is_some() {
+        // (a fake YouTube Music in the tests: what it lists is the whole truth)
+        return Ok(Some((v.title.clone(), v.artist.clone())));
+    }
+    let id = v.yt.as_deref().unwrap_or("");
+    let url = format!("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{}", net::enc(id));
+    match net::request("GET", &url, &["Accept: application/json"], None)? {
+        (200, b) => {
+            let j: Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+            // the channel: its name and its handle ("DigitalTV", "@laylowxsirkloTV": the handle says whose it is)
+            let handle = j["author_url"].as_str().and_then(|u| u.rsplit_once('@')).map(|(_, h)| h).unwrap_or("");
+            Ok(Some((j["title"].as_str().unwrap_or("").to_string(), format!("{} {handle}", j["author_name"].as_str().unwrap_or("")))))
+        }
+        (s, _) if s >= 500 => Err(format!("YouTube: HTTP {s}")),
+        _ => Ok(None),
+    }
+}
+
+/// Is a channel the artist's own: its name (or handle) holds the artist's ("DamsoVEVO", "JuL", "Angèle").
+fn own_channel(channel: &str, song: &Track) -> bool {
+    let ch = fold_words(channel).concat();
+    song.artist.split([',', '&']).map(|a| fold_words(a).concat()).any(|a| a.chars().count() >= 3 && ch.contains(&a))
+}
+
+/// The verdict on a video once its real title and channel are known: Some((own channel, says it is the clip)).
+/// Refused: a title that says lyrics, audio, live… (reposts with the words of the song), or that is not the song's,
+/// a video on someone else's channel whose title does not say it is the clip, or a bare title on the artist's channel
+/// without the artist's name (what artists' channels call their song with its cover).
+fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)> {
+    if clip_junk(title, song) {
+        return None;
+    }
+    let have = fold_words(title);
+    let want = fold_words(&bare_title(&plain_title(&song.title)));
+    if want.is_empty() || (want.iter().filter(|w| have.contains(w)).count() as f64) < want.len() as f64 * 0.75 {
+        return None;
+    }
+    let own = own_channel(channel, song);
+    let says = have.iter().any(|w| CLIP_SAYS_CLIP.contains(&w.as_str())) || (have.contains(&"official".to_string()) && !have.contains(&"audio".to_string()));
+    let named = song.artist.split([',', '&']).any(|a| {
+        let a = fold_words(a);
+        !a.is_empty() && a.iter().all(|w| have.contains(w))
+    });
+    (says || (own && named)).then_some((own, says))
+}
+
+/// The official music video of a song, if there is one: among the videos YouTube Music lists for it ("video" side of
+/// the song, then its search of videos), one it calls the official clip, by the song's own artist, whose real title and
+/// channel on YouTube agree. When in doubt, none: a wrong clip is worse than the cover.
+/// Err: the search could not be made (nothing to remember).
+pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
+    let mut artists: Vec<String> = Vec::new();
+    let mut found: Vec<ClipCandidate> = Vec::new();
     if let Some(id) = &t.yt
         && let Ok(v) = innertube("next", json!({ "videoId": id, "isAudioOnly": true }))
         && let Some(first) = v
@@ -706,48 +869,83 @@ pub fn find_clip(t: &Track) -> Result<Option<Track>, String> {
         }
         for r in sides {
             let Some(vid) = r["videoId"].as_str() else { continue };
-            let v = Track {
-                key: format!("yt:{vid}"),
-                title: runs_text(&r["title"]),
-                artist: r["longBylineText"]["runs"].as_array().and_then(|a| a.first()).and_then(|x| x["text"].as_str()).unwrap_or("").to_string(),
-                dur: parse_clock(&runs_text(&r["lengthText"])).unwrap_or(0.0),
-                yt: Some(vid.to_string()),
-                ..Default::default()
-            };
-            let kind = video_type(r);
-            let ok = clip_ok(t, &v, &kind);
-            crate::clip::log(format!("clip: next {vid} {kind} {:?} {:.0}s ok={ok}", v.title, v.dur));
-            if ok {
-                return Ok(Some(v));
+            let pages = artist_pages(&r["longBylineText"]["runs"]);
+            if vid == id {
+                // the song itself says who its artists are
+                artists = pages.clone();
             }
+            found.push(ClipCandidate {
+                v: Track {
+                    key: format!("yt:{vid}"),
+                    title: runs_text(&r["title"]),
+                    artist: r["longBylineText"]["runs"].as_array().and_then(|a| a.first()).and_then(|x| x["text"].as_str()).unwrap_or("").to_string(),
+                    dur: parse_clock(&runs_text(&r["lengthText"])).unwrap_or(0.0),
+                    yt: Some(vid.to_string()),
+                    ..Default::default()
+                },
+                kind: video_type(r),
+                artists: pages,
+            });
         }
     }
     let q = format!("{} {}", t.artist.split(',').next().unwrap_or(""), bare_title(&plain_title(&t.title)));
-    let found = match search_in(q.trim(), VIDEOS) {
-        Ok(f) => f,
+    match clip_search(q.trim()) {
+        Ok(f) => found.extend(f.into_iter().take(6)),
         Err(e) => {
             crate::clip::log(format!("clip: video search {q:?} failed: {e}"));
             return Err(e);
         }
+    }
+    // by the song's own artist: the same artist page when both are known (a page that reposts songs links to itself)
+    // (or an artist the song's title features: its clip is often on that artist's channel)
+    let main = t.artist.split([',', '&']).next().unwrap_or("").trim();
+    let featured: Vec<String> = {
+        let low = t.title.to_lowercase();
+        ["feat.", "ft.", "featuring"]
+            .iter()
+            .filter_map(|k| low.find(k).map(|i| &low[i + k.len()..]))
+            .flat_map(|rest| rest.split([',', '&', ')', ']']).map(|n| fold_words(n.trim_start_matches(" and ")).concat()).collect::<Vec<_>>())
+            .filter(|n| n.chars().count() >= 4)
+            .collect()
     };
-    if crate::clip::logging() {
-        for (v, kind) in found.iter().take(6) {
-            crate::clip::log(format!(
-                "clip: search {} {kind} {:?} by {:?} {:.0}s (song {:.0}s) ok={}",
-                v.key,
-                v.title,
-                v.artist,
-                v.dur,
-                t.dur,
-                clip_ok(t, v, kind)
-            ));
+    let by_artist = |c: &ClipCandidate| {
+        let name = fold_words(&c.v.artist).concat();
+        let feat = name.chars().count() >= 4 && featured.iter().any(|f| f.contains(&name) || name.contains(f.as_str()));
+        if !artists.is_empty() && !c.artists.is_empty() {
+            c.artists.iter().any(|a| artists.contains(a)) || feat
+        } else {
+            (!main.is_empty() && name.contains(&fold_words(main).concat())) || feat
+        }
+    };
+    let mut ok: Vec<(f64, &ClipCandidate)> = Vec::new();
+    for c in &found {
+        let fine = clip_ok(t, &c.v, &c.kind) && by_artist(c);
+        crate::clip::log(format!("clip: candidate {} {} {:?} by {:?} {:.0}s (song {:.0}s) ok={fine}", c.v.key, c.kind, c.v.title, c.v.artist, c.v.dur, t.dur));
+        if fine && !ok.iter().any(|(_, o)| o.v.key == c.v.key) {
+            ok.push((score(t, &c.v), c));
         }
     }
-    Ok(found.into_iter().take(6).filter(|(v, kind)| clip_ok(t, v, kind)).map(|(v, _)| (score(t, &v), v)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| v))
+    ok.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // the best told: one whose title says it is the clip, else a plain "Artist - Title" on the artist's channel
+    let mut plain: Option<ClipPick> = None;
+    for (_, c) in ok.into_iter().take(4) {
+        let Some((title, channel)) = clip_real(&c.v)? else {
+            crate::clip::log(format!("clip: {} not described by YouTube: not taken", c.v.key));
+            continue;
+        };
+        let verdict = clip_verdict(t, &title, &channel);
+        crate::clip::log(format!("clip: {} is {title:?} on {channel:?}: {verdict:?}", c.v.key));
+        match verdict {
+            Some((own, true)) => return Ok(Some(ClipPick { v: c.v.clone(), own })),
+            Some((own, false)) if plain.is_none() => plain = Some(ClipPick { v: c.v.clone(), own }),
+            _ => {}
+        }
+    }
+    Ok(plain)
 }
 
-/// Where the search of a song's clip is remembered ("<clip id> <seconds>", or "none <when>"), next to its sound in
-/// the cache (it goes with it). Songs that are only files of the person's are searched each time.
+/// Where the search of a song's clip is remembered (see `read_clip_memo`), next to its sound in the cache (it goes
+/// with it). Songs that are only files of the person's are searched each time.
 fn clip_memo(t: &Track) -> Option<PathBuf> {
     cache_name(t).map(|n| cache_dir().join(format!("{n}.clip.id")))
 }
@@ -755,36 +953,64 @@ fn clip_memo(t: &Track) -> Option<PathBuf> {
 /// Songs without a clip are searched again after this long (one may come out).
 const CLIP_NONE_DAYS: u64 = 30;
 
+/// The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video
+/// YouTube Music listed, lyric videos and reposts included) are not trusted, the song is looked at again.
+const CLIP_MARK: &str = "c2";
+
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// What the memo says: Some(Some(clip)), Some(None) for "no clip", None when there is nothing (usable) in it.
-fn read_clip_memo(s: &str) -> Option<Option<Track>> {
+/// What the memo says ("c2 <clip id> <seconds> <own channel 0|1>", or "c2 none <when>"): Some(Some(clip)), Some(None)
+/// for "no clip", None when there is nothing (usable) in it.
+fn read_clip_memo(s: &str) -> Option<Option<ClipPick>> {
     let mut p = s.split_whitespace();
+    if p.next()? != CLIP_MARK {
+        return None;
+    }
     match (p.next()?, p.next()?.parse::<f64>().ok()?) {
         ("none", at) => (unix_now().saturating_sub(at as u64) < CLIP_NONE_DAYS * 86400).then_some(None),
-        (id, dur) => Some(Some(Track { key: format!("yt:{id}"), yt: Some(id.to_string()), dur, ..Default::default() })),
+        (id, dur) => {
+            let own = p.next() == Some("1");
+            Some(Some(ClipPick { v: Track { key: format!("yt:{id}"), yt: Some(id.to_string()), dur, ..Default::default() }, own }))
+        }
     }
 }
 
-/// The official clip of a song: remembered from an earlier search (that search is most of a second), else searched.
-pub fn clip_of(t: &Track) -> Result<Option<Track>, String> {
+/// Every clip file of a song (memo, offsets, pictures) written by an older version: they may hold a wrong clip.
+fn forget_old_clips(t: &Track) {
+    let Some(name) = cache_name(t) else { return };
+    let head = format!("{name}.clip.");
+    for e in std::fs::read_dir(cache_dir()).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(&head) {
+            // (one still open, being played, stays: it goes with the song later)
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// The official clip of a song: remembered from an earlier search (that search takes a second or so), else searched.
+pub fn clip_of(t: &Track) -> Result<Option<ClipPick>, String> {
     let memo = clip_memo(t);
-    if let Some(known) = memo.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| read_clip_memo(&s)) {
-        crate::clip::log(format!("clip: remembered {:?}", known.as_ref().and_then(|v| v.yt.as_deref())));
+    let text = memo.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
+    if let Some(known) = text.as_deref().and_then(read_clip_memo) {
+        crate::clip::log(format!("clip: remembered {:?}", known.as_ref().and_then(|c| c.v.yt.as_deref())));
         return Ok(known);
     }
-    let v = find_clip(t)?;
+    if text.is_some_and(|s| !s.starts_with(CLIP_MARK)) {
+        crate::clip::log("clip: an older choice, looked at again");
+        forget_old_clips(t);
+    }
+    let pick = find_clip(t)?;
     if let Some(p) = memo {
         let _ = std::fs::create_dir_all(cache_dir());
-        let line = match &v {
-            Some(v) => format!("{} {:.1}", v.yt.as_deref().unwrap_or(""), v.dur),
-            None => format!("none {}", unix_now()),
+        let line = match &pick {
+            Some(c) => format!("{CLIP_MARK} {} {:.1} {}", c.v.yt.as_deref().unwrap_or(""), c.v.dur, c.own as u8),
+            None => format!("{CLIP_MARK} none {}", unix_now()),
         };
         let _ = std::fs::write(p, line);
     }
-    Ok(v)
+    Ok(pick)
 }
 
 /// Songs whose clip is being fetched: one fetch per song at a time (the next song's clip, fetched ahead, may still be
@@ -813,12 +1039,15 @@ impl Drop for ClipTurn {
     }
 }
 
+/// Where the song is in its clip all along: from each song time on (seconds), how far ahead of the song the clip plays.
+pub type ClipMap = Vec<(f64, f64)>;
+
 /// The music video of the song `t` at `height`, found and fetched (see `fetch_clip`), or from the cache.
 /// Blocking: call it on a thread.
-pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, f64)>, String> {
+pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> {
     let _turn = ClipTurn::take(&t.key);
-    let Some(v) = clip_of(t)? else { return Ok(None) };
-    let r = fetch_clip(t, &v, height);
+    let Some(pick) = clip_of(t)? else { return Ok(None) };
+    let r = fetch_clip(t, &pick, height);
     if r.is_err() {
         // (the video may be gone from YouTube: searched again next time)
         if let Some(p) = clip_memo(t) {
@@ -838,45 +1067,55 @@ pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf {
     cache_dir().join(format!("{}.clip.{height}.mp4", clip_name(t, clip_id)))
 }
 
-/// What the cache says of where the song is in its clip `id`: Some(None) when it was found not to follow the song (not
-/// fetched and compared again at each play), None when nothing is known yet.
-fn known_sync(t: &Track, id: &str) -> Option<Option<f64>> {
-    let s = std::fs::read_to_string(cache_dir().join(format!("{}.clip.sync", clip_name(t, id)))).ok()?;
-    let mut p = s.split_whitespace();
-    if p.next() != Some(id) {
-        return None;
-    }
-    match p.next()? {
-        "none" => Some(None),
-        o => o.parse::<f64>().ok().map(Some),
+/// The offsets as kept in the cache: "c2 <clip id> none", or "c2 <clip id> <from>:<offset> …".
+fn write_map(id: &str, map: Option<&ClipMap>) -> String {
+    match map {
+        None => format!("{CLIP_MARK} {id} none"),
+        Some(m) => format!("{CLIP_MARK} {id} {}", m.iter().map(|(t, o)| format!("{t:.2}:{o:.4}")).collect::<Vec<_>>().join(" ")),
     }
 }
 
-/// How far ahead of the song its clip `v` plays (seconds), kept in the cache next to it ("<clip id> <seconds>", or
-/// "<clip id> none"). None: the clip's sound is not the song's recording, and the clip is too much longer than the song
-/// to be played in time without knowing where the song is in it.
-fn clip_sync(t: &Track, v: &Track) -> Option<f64> {
+/// What such a line says of the clip `id`: Some(None) when it was found not to follow the song (not fetched and
+/// compared again at each play), None when nothing (trusted) is known.
+fn read_map(s: &str, id: &str) -> Option<Option<ClipMap>> {
+    let mut p = s.split_whitespace();
+    if p.next() != Some(CLIP_MARK) || p.next() != Some(id) {
+        return None;
+    }
+    let rest: Vec<&str> = p.collect();
+    if rest == ["none"] {
+        return Some(None);
+    }
+    let map: Option<ClipMap> = rest.iter().map(|x| x.split_once(':').and_then(|(t, o)| Some((t.parse().ok()?, o.parse().ok()?)))).collect();
+    map.filter(|m| !m.is_empty()).map(Some)
+}
+
+fn known_sync(t: &Track, id: &str) -> Option<Option<ClipMap>> {
+    read_map(&std::fs::read_to_string(cache_dir().join(format!("{}.clip.sync", clip_name(t, id)))).ok()?, id)
+}
+
+/// Where the song is in its clip `pick`, kept in the cache next to it. Found by comparing their sounds. When the clip's
+/// sound is another mix (nothing to compare), it is only played from its start if it is on the artist's own channel and
+/// has the song's very length: anything else could be off all along. None: it cannot be played in time.
+fn clip_sync(t: &Track, pick: &ClipPick) -> Option<ClipMap> {
+    let v = &pick.v;
     let id = v.yt.as_deref().unwrap_or("");
     if let Some(known) = known_sync(t, id) {
         return known;
     }
     let path = cache_dir().join(format!("{}.clip.sync", clip_name(t, id)));
-    let long = t.dur > 0.0 && v.dur > 0.0 && (v.dur - t.dur).abs() > 20.0;
+    let same_length = t.dur > 0.0 && v.dur > 0.0 && (v.dur - t.dur).abs() <= 3.0;
     let start = Instant::now();
     let found = clip_offset(t, id);
     crate::clip::log(format!("clip: where the song is in the clip ({:.0}s, song {:.0}s): {found:?} in {:.1}s", v.dur, t.dur, start.elapsed().as_secs_f64()));
-    let o = match found {
-        Ok(Some(o)) => o,
+    let map = match found {
+        Ok(Some(m)) => Some(m),
         // (not saved: the song may still be downloading, or the network down)
-        Err(_) => return (!long).then_some(0.0),
-        Ok(None) if long => {
-            let _ = std::fs::write(&path, format!("{id} none"));
-            return None;
-        }
-        Ok(None) => 0.0,
+        Err(_) => return (pick.own && same_length).then(|| vec![(0.0, 0.0)]),
+        Ok(None) => (pick.own && same_length).then(|| vec![(0.0, 0.0)]),
     };
-    let _ = std::fs::write(&path, format!("{id} {o:.3}"));
-    Some(o)
+    let _ = std::fs::write(&path, write_map(id, map.as_ref()));
+    map
 }
 
 /// The song's whole sound: the person's file, or the cache once its download is done (waited for).
@@ -897,7 +1136,7 @@ fn song_file(t: &Track) -> Result<PathBuf, String> {
 }
 
 /// Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
-fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<f64>, String> {
+fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> {
     if !have_ytdlp() {
         return Err("yt-dlp missing".into());
     }
@@ -921,7 +1160,7 @@ fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<f64>, String> {
     let r = if !ok {
         Err("its sound could not be fetched".into())
     } else {
-        song_file(t).and_then(|song| crate::align::mono(&song).and_then(|a| Ok(crate::align::offset(&a, &crate::align::mono(&sound)?))))
+        song_file(t).and_then(|song| crate::align::mono(&song).and_then(|a| Ok(crate::align::offsets(&a, &crate::align::mono(&sound)?))))
     };
     let _ = std::fs::remove_file(&sound);
     let _ = std::fs::remove_file(&marker);
@@ -935,31 +1174,31 @@ pub fn clip_format(h: u32) -> [String; 4] {
     ["-f".into(), "bv*[vcodec^=avc1][ext=mp4][protocol=https]/bv*[ext=mp4][protocol=https]".into(), "-S".into(), format!("res:{h}")]
 }
 
-/// Fetches the music video `v` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into
-/// the cache, as a plain MP4, with how far ahead of the song it plays. None: it cannot be played in time with the song.
+/// Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into
+/// the cache, as a plain MP4, with where the song is in it. None: it cannot be played in time with the song.
 /// Blocking: call it on a thread.
-pub fn fetch_clip(t: &Track, v: &Track, height: u32) -> Result<Option<(PathBuf, f64)>, String> {
-    let clip_id = v.yt.as_deref().unwrap_or("");
+pub fn fetch_clip(t: &Track, pick: &ClipPick, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> {
+    let clip_id = pick.v.yt.as_deref().unwrap_or("");
     let h = height.clamp(144, 2160);
     let file = clip_path(t, clip_id, h);
     match known_sync(t, clip_id) {
         Some(None) => return Ok(None),
-        Some(Some(o)) => {
+        Some(Some(m)) => {
             clip_video(clip_id, h, &file)?;
-            return Ok(Some((file, o)));
+            return Ok(Some((file, m)));
         }
         None => {}
     }
     // the clip's sound is compared with the song's while its picture downloads: each is a yt-dlp run of several
     // seconds (mostly its start-up), so side by side rather than one after the other
     let sync = std::thread::spawn({
-        let (t, v) = (t.clone(), v.clone());
-        move || clip_sync(&t, &v)
+        let (t, pick) = (t.clone(), pick.clone());
+        move || clip_sync(&t, &pick)
     });
     let got = clip_video(clip_id, h, &file);
-    let offset = sync.join().unwrap_or(None);
-    match (got, offset) {
-        (Ok(()), Some(o)) => Ok(Some((file, o))),
+    let map = sync.join().unwrap_or(None);
+    match (got, map) {
+        (Ok(()), Some(m)) => Ok(Some((file, m))),
         // a clip that cannot follow the song: its picture is of no use
         (_, None) => {
             let _ = std::fs::remove_file(&file);
@@ -1185,6 +1424,329 @@ pub fn cached(t: &Track) -> Option<PathBuf> {
         .find(|p| p.is_file() && !cache_dir().join(format!("{name}.downloading")).exists())
 }
 
+// ───────────────────────── addresses ahead ─────────────────────────
+//
+// yt-dlp needs about two seconds to find a song's audio address (its start, YouTube's page and player). Asked
+// ahead for the rows someone is likely to play, the press of Play then only downloads: YouTube gives the address
+// for about six hours, it is kept in memory, and its bytes come straight into the cache file. yt-dlp stays the way
+// that always works: at the first failure of a direct download, it takes over, and the direct way rests a while.
+
+/// yt-dlp's choice of a song's sound: YouTube's AAC as it is served.
+const SONG_FORMAT: &str = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]";
+/// How long the direct way rests after a failure (so no song pays for it twice).
+const DIRECT_REST: Duration = Duration::from_secs(15 * 60);
+/// Bytes per ranged request, as large as YouTube serves at full speed.
+const CHUNK: u64 = 10 * 1024 * 1024;
+
+struct Addr {
+    url: String,
+    len: Option<u64>,
+    until: Instant,
+}
+
+#[derive(Default)]
+struct Ahead {
+    addrs: HashMap<String, Addr>,
+    /// Ids whose address yt-dlp is looking for now.
+    busy: HashSet<String>,
+    /// Ids waiting for their turn, the most likely first.
+    wanted: Vec<String>,
+    worker: bool,
+    /// The direct download failed: yt-dlp alone until then.
+    rest_until: Option<Instant>,
+}
+
+static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Default::default);
+static AHEAD_CV: Condvar = Condvar::new();
+
+fn ahead() -> MutexGuard<'static, Ahead> {
+    AHEAD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn resting(a: &Ahead) -> bool {
+    a.rest_until.is_some_and(|t| Instant::now() < t)
+}
+
+fn fresh(a: &Ahead, id: &str) -> bool {
+    a.addrs.get(id).is_some_and(|x| Instant::now() < x.until)
+}
+
+/// Asks yt-dlp, in the background and one at a time, for the audio addresses of these songs (the most likely first,
+/// at most 4). A new wish replaces the songs of the last one still waiting.
+pub fn resolve_ahead(tracks: &[Track]) {
+    // (a test measures yt-dlp alone)
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_MUSIC_NO_AHEAD").is_some() {
+        return;
+    }
+    if !have_ytdlp() {
+        return;
+    }
+    let ids: Vec<String> = tracks.iter().filter(|t| cached(t).is_none()).filter_map(|t| t.yt.clone()).take(4).collect();
+    let mut a = ahead();
+    if resting(&a) {
+        return;
+    }
+    a.wanted = ids.into_iter().filter(|id| !fresh(&a, id) && !a.busy.contains(id)).collect();
+    if a.wanted.is_empty() || a.worker {
+        return;
+    }
+    a.worker = true;
+    std::thread::spawn(|| {
+        loop {
+            let id = {
+                let mut a = ahead();
+                if a.wanted.is_empty() || resting(&a) {
+                    a.worker = false;
+                    return;
+                }
+                let id = a.wanted.remove(0);
+                a.busy.insert(id.clone());
+                id
+            };
+            let found = find_addr(&id);
+            let mut a = ahead();
+            a.busy.remove(&id);
+            let now = Instant::now();
+            a.addrs.retain(|_, x| now < x.until);
+            if let Some(x) = found {
+                a.addrs.insert(id, x);
+            }
+            AHEAD_CV.notify_all();
+        }
+    });
+}
+
+/// The address yt-dlp gives for a song's sound, and how long it lasts (its "expire" parameter).
+fn find_addr(id: &str) -> Option<Addr> {
+    // (asked for a song that may never be played: below the normal priority, the song that plays comes first)
+    const BELOW_NORMAL: u32 = 0x0000_4000;
+    let out = cmd()
+        .creation_flags(NO_WINDOW | BELOW_NORMAL)
+        .args(["-f", SONG_FORMAT, "-g", "--", &format!("https://music.youtube.com/watch?v={id}")])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let addr = addr_from(String::from_utf8_lossy(&out.stdout).lines().next()?.trim(), unix_now())?;
+    // (a test breaks the address as YouTube would refuse it: the fallback to yt-dlp is measured)
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_MUSIC_DIRECT_BROKEN").is_some() {
+        return Some(Addr { url: addr.url.replace("sig=", "sig=0"), ..addr });
+    }
+    Some(addr)
+}
+
+/// An address as yt-dlp prints it: kept while it lasts (its "expire", unix seconds, minus a margin), with its
+/// size ("clen") when it says it. None for anything but one plain file (not a playlist of pieces).
+fn addr_from(url: &str, now: u64) -> Option<Addr> {
+    if !url.starts_with("https://") || !url.contains("/videoplayback") {
+        return None;
+    }
+    let param = |k: &str| url.split(['?', '&']).find_map(|p| p.strip_prefix(k)?.strip_prefix('=')).and_then(|v| v.parse::<u64>().ok());
+    let left = param("expire").map_or(3600, |e| e.saturating_sub(now));
+    // (a margin: a song started near the end still downloads before it expires)
+    let keep = left.checked_sub(15 * 60)?;
+    Some(Addr { url: url.to_string(), len: param("clen"), until: Instant::now() + Duration::from_secs(keep) })
+}
+
+/// A fresh address of this song, waiting a few seconds when yt-dlp is looking for it now (Play pressed while its
+/// address was being found ahead).
+fn take_addr(id: &str) -> Option<(String, Option<u64>)> {
+    let mut a = ahead();
+    let end = Instant::now() + Duration::from_secs(6);
+    while a.busy.contains(id) && !fresh(&a, id) {
+        let left = end.checked_duration_since(Instant::now())?;
+        a = AHEAD_CV.wait_timeout(a, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    if resting(&a) || !fresh(&a, id) {
+        return None;
+    }
+    // used once: a second download of it would be a new song's
+    a.addrs.remove(id).map(|x| (x.url, x.len))
+}
+
+/// The direct way failed: forgotten addresses, yt-dlp alone for a while.
+fn direct_failed(why: &str) {
+    let mut a = ahead();
+    a.addrs.clear();
+    a.wanted.clear();
+    a.rest_until = Some(Instant::now() + DIRECT_REST);
+    crate::clip::log(format!("direct sound download failed ({why}): yt-dlp alone for a while"));
+}
+
+/// Downloads `url` into `file` in ranged requests, retrying a request twice. Err when it stopped for good. The
+/// file is created with the first bytes (`opened` says so): before them, nothing holds it.
+fn download_direct(url: &str, len: Option<u64>, file: &Path, stop: &AtomicBool, opened: &AtomicBool) -> Result<(), String> {
+    use std::io::Write;
+    let mut out: Option<std::fs::File> = None;
+    let (mut at, mut tries) = (0u64, 0);
+    loop {
+        if len.is_some_and(|l| at >= l) {
+            return Ok(());
+        }
+        let before = at;
+        let to = len.map_or(at + CHUNK, |l| l.min(at + CHUNK)) - 1;
+        let range = format!("Range: bytes={at}-{to}");
+        let r = net::get_stream(url, &["Accept: */*", &range], &mut |status, b| {
+            // 206: the part asked; 200: the whole file (only right from the start)
+            if status != 206 && !(status == 200 && before == 0) {
+                return Err(format!("HTTP {status}"));
+            }
+            if stop.load(Ordering::Acquire) {
+                return Err("stopped".into());
+            }
+            if out.is_none() {
+                out = Some(std::fs::File::create(file).map_err(|e| e.to_string())?);
+                opened.store(true, Ordering::Release);
+            }
+            out.as_mut().map_or(Ok(()), |f| f.write_all(b)).map_err(|e| e.to_string())?;
+            at += b.len() as u64;
+            Ok(())
+        });
+        match r {
+            Ok(_) if at > before => tries = 0,
+            // the end of a file of unknown size: nothing more (or YouTube's 416)
+            Ok(_) if len.is_none() && at > 0 => return Ok(()),
+            Ok(s) => {
+                tries += 1;
+                if tries > 2 {
+                    return Err(format!("HTTP {s}"));
+                }
+            }
+            Err(e) => {
+                tries += 1;
+                if tries > 2 || stop.load(Ordering::Acquire) || e.starts_with("HTTP ") {
+                    return Err(e);
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        }
+    }
+}
+
+/// Sound fetches running now, by cache name: a second ask for the same song (the next song fetched ahead, then
+/// chosen) waits for the first one rather than starting over the same file.
+static RUNNING: LazyLock<Mutex<HashMap<String, Arc<Growth>>>> = LazyLock::new(Default::default);
+
+fn running() -> MutexGuard<'static, HashMap<String, Arc<Growth>>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Waits until `file` has enough bytes to start playing (or is complete), as a fetch's answer.
+fn first_bytes(file: &Path, g: Arc<Growth>, limit: Duration) -> Result<(PathBuf, Arc<Growth>), String> {
+    let start = Instant::now();
+    loop {
+        if g.done.load(Ordering::Acquire) || std::fs::metadata(file).is_ok_and(|m| m.len() >= FIRST_BYTES) {
+            return Ok((file.to_path_buf(), g));
+        }
+        if g.failed.load(Ordering::Acquire) {
+            return Err("download failed".into());
+        }
+        if start.elapsed() > limit {
+            return Err("timed out".into());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// What the player needs before it starts (the MP4 header and the first moments of sound).
+const FIRST_BYTES: u64 = 64 * 1024;
+
+/// Takes a fetch out of the running ones, if it is still this one (a later fetch of the same song may be there).
+fn unregister(name: &str, g: &Arc<Growth>) {
+    let mut r = running();
+    if r.get(name).is_some_and(|x| Arc::ptr_eq(x, g)) {
+        r.remove(name);
+    }
+}
+
+// Who owns a direct download's file, decided once (the asker and the download thread may both decide at once).
+const WAITING: u8 = 0;
+/// The asker got its first bytes: the thread finishes the song (or cleans up after a failure).
+const HANDED: u8 = 1;
+/// The thread failed before: the asker cleans up and calls yt-dlp.
+const FAILED_EARLY: u8 = 2;
+/// The asker gave up waiting: same, and the thread only stops.
+const ABANDONED: u8 = 3;
+
+/// The direct way for a YouTube song whose address is known: Some once its first bytes are there, None when
+/// yt-dlp must do it (no address, or it failed before the first bytes; `g` then stays the fetch's progress).
+fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth>) -> Option<(PathBuf, Arc<Growth>)> {
+    let asked = Instant::now();
+    let (url, len) = take_addr(id)?;
+    crate::clip::log(format!("direct sound of {name}: address in {:.2}s", asked.elapsed().as_secs_f64()));
+    let _ = std::fs::remove_file(file);
+    let _ = std::fs::write(marker, b"");
+    let g = g.clone();
+    let state = Arc::new(AtomicU8::new(WAITING));
+    let stop = Arc::new(AtomicBool::new(false));
+    let opened = Arc::new(AtomicBool::new(false));
+    let ended = Arc::new(AtomicBool::new(false));
+    {
+        let (g, state, stop, opened, ended) = (g.clone(), state.clone(), stop.clone(), opened.clone(), ended.clone());
+        let (file, marker, name) = (file.to_path_buf(), marker.to_path_buf(), name.to_string());
+        std::thread::spawn(move || {
+            let r = download_direct(&url, len, &file, &stop, &opened);
+            ended.store(true, Ordering::Release);
+            let owner = match &r {
+                Ok(()) => state.compare_exchange(WAITING, HANDED, Ordering::AcqRel, Ordering::Acquire).unwrap_or_else(|s| s),
+                Err(_) => state.compare_exchange(WAITING, FAILED_EARLY, Ordering::AcqRel, Ordering::Acquire).unwrap_or_else(|s| s),
+            };
+            // (before the asker got its first bytes, the asker cleans up)
+            if owner != WAITING && owner != HANDED {
+                return;
+            }
+            if let (WAITING, Err(e)) = (owner, &r) {
+                crate::clip::log(format!("direct sound download of {name}: {e}"));
+                return;
+            }
+            match r {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&marker);
+                    g.done.store(true, Ordering::Release);
+                }
+                Err(e) => {
+                    direct_failed(&e);
+                    g.failed.store(true, Ordering::Release);
+                    let _ = std::fs::remove_file(&file);
+                    let _ = std::fs::remove_file(&marker);
+                }
+            }
+            unregister(&name, &g);
+            crate::cache::request(crate::cache::Job::Trim);
+        });
+    }
+    let start = Instant::now();
+    let why = loop {
+        let s = state.load(Ordering::Acquire);
+        if s == FAILED_EARLY {
+            break "refused";
+        }
+        let enough = g.done.load(Ordering::Acquire) || std::fs::metadata(file).is_ok_and(|m| m.len() >= FIRST_BYTES);
+        if enough && (s == HANDED || state.compare_exchange(WAITING, HANDED, Ordering::AcqRel, Ordering::Acquire).is_ok()) {
+            crate::clip::log(format!("direct sound of {name}: first bytes in {:.2}s", start.elapsed().as_secs_f64()));
+            return Some((file.to_path_buf(), g));
+        }
+        // too slow before the first sound
+        if start.elapsed() > Duration::from_secs(6) && state.compare_exchange(WAITING, ABANDONED, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+            stop.store(true, Ordering::Release);
+            break "too slow";
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // yt-dlp will write the same file: not while the direct download still holds it
+    let end = Instant::now() + Duration::from_secs(20);
+    while opened.load(Ordering::Acquire) && !ended.load(Ordering::Acquire) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    direct_failed(why);
+    None
+}
+
 /// Starts fetching a song's sound into the cache. Returns the file and its progress as soon as the first bytes are
 /// there (playback can start), or an error. Blocking for those first seconds: call it on a thread.
 pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
@@ -1193,22 +1755,45 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
         g.done.store(true, Ordering::Release);
         return Ok((p, g));
     }
-    if !have_ytdlp() {
-        return Err("yt-dlp missing".into());
-    }
     let name = cache_name(t).ok_or("nothing to fetch")?;
     let dir = cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (url, format, ext) = match (&t.yt, &t.url) {
-        (Some(id), _) => (format!("https://music.youtube.com/watch?v={id}"), "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "m4a"),
+        (Some(id), _) => (format!("https://music.youtube.com/watch?v={id}"), SONG_FORMAT, "m4a"),
         (None, Some(u)) => (u.clone(), "http_mp3_128/hls_mp3_128/bestaudio[ext=mp3]/bestaudio[acodec^=mp4a]/bestaudio", "mp3"),
         _ => return Err("nothing to fetch".into()),
     };
     let file = dir.join(format!("{name}.{ext}"));
     let marker = dir.join(format!("{name}.downloading"));
+    if !have_ytdlp() {
+        return Err("yt-dlp missing".into());
+    }
+    // one fetch per song: looked up and registered at once (two asks at the same moment would both start one)
+    let g = {
+        let mut r = running();
+        if let Some(g) = r.get(&name).cloned() {
+            drop(r);
+            return first_bytes(&file, g, Duration::from_secs(40));
+        }
+        let g = Arc::new(Growth::default());
+        r.insert(name.clone(), g.clone());
+        g
+    };
+    let give_up = |e: String| {
+        g.failed.store(true, Ordering::Release);
+        unregister(&name, &g);
+        Err(e)
+    };
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return give_up(e.to_string());
+    }
+    if let Some(id) = &t.yt
+        && let Some(r) = fetch_direct(id, &name, &file, &marker, &g)
+    {
+        return Ok(r);
+    }
     let _ = std::fs::remove_file(&file);
     let _ = std::fs::write(&marker, b"");
-    let mut child = cmd()
+    let child = cmd()
         // no "fixup": the player reads YouTube's stream format as it is, and keeps the file open while it plays
         .args(["-f", format, "--no-part", "--no-mtime", "--no-continue", "--force-overwrites", "--fixup", "never", "-o"])
         .arg(&file)
@@ -1216,13 +1801,18 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
         .arg(&url)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let g = Arc::new(Growth::default());
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::remove_file(&marker);
+            return give_up(e.to_string());
+        }
+    };
     // wait for the first bytes (or the end, or an error)
     let start = Instant::now();
     loop {
-        if std::fs::metadata(&file).is_ok_and(|m| m.len() > 64 * 1024) {
+        if std::fs::metadata(&file).is_ok_and(|m| m.len() >= FIRST_BYTES) {
             break;
         }
         if let Ok(Some(st)) = child.try_wait() {
@@ -1235,15 +1825,19 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
                 let _ = e.read_to_string(&mut err);
             }
             let _ = std::fs::remove_file(&marker);
+            g.failed.store(true, Ordering::Release);
+            unregister(&name, &g);
             let line = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").replace("ERROR: ", "");
             return Err(line.chars().take(200).collect());
         }
         if start.elapsed() > Duration::from_secs(40) {
             let _ = child.kill();
             let _ = std::fs::remove_file(&marker);
+            g.failed.store(true, Ordering::Release);
+            unregister(&name, &g);
             return Err("timed out".into());
         }
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(20));
     }
     // the rest arrives while the song plays
     let g2 = g.clone();
@@ -1258,6 +1852,7 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
             let _ = std::fs::remove_file(&f2);
             let _ = std::fs::remove_file(&marker);
         }
+        unregister(&name, &g2);
         // the cache makes room on its own thread (the often played songs stay)
         crate::cache::request(crate::cache::Job::Trim);
     });
@@ -1415,6 +2010,21 @@ pub fn list(url: &str) -> Result<(String, Vec<Track>), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn direct_addresses() {
+        let now = 1_000_000;
+        let a = super::addr_from("https://rr1---sn-x.googlevideo.com/videoplayback?expire=1021600&itag=140&clen=4557665&sig=AB", now).unwrap();
+        assert_eq!(a.len, Some(4_557_665));
+        let left = a.until.duration_since(std::time::Instant::now()).as_secs();
+        assert!((20_690..=20_700).contains(&left), "{left}");
+        // nearly expired, a playlist of pieces, not an address: not kept
+        assert!(super::addr_from("https://rr1---sn-x.googlevideo.com/videoplayback?expire=1000600&clen=1", now).is_none());
+        assert!(super::addr_from("https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/1021600/index.m3u8", now).is_none());
+        assert!(super::addr_from("ERROR: nothing", now).is_none());
+        // no size given: read to the end
+        assert_eq!(super::addr_from("https://x.googlevideo.com/videoplayback?expire=1021600", now).unwrap().len, None);
+    }
+
     use super::*;
 
     #[test]
@@ -1608,12 +2218,61 @@ mod tests {
 
     #[test]
     fn remembers_clip_searches() {
-        let v = read_clip_memo("dQw4w9WgXcQ 213.0").expect("known").expect("a clip");
-        assert_eq!((v.yt.as_deref(), v.dur), (Some("dQw4w9WgXcQ"), 213.0));
+        let c = read_clip_memo("c2 dQw4w9WgXcQ 213.0 1").expect("known").expect("a clip");
+        assert_eq!((c.v.yt.as_deref(), c.v.dur, c.own), (Some("dQw4w9WgXcQ"), 213.0, true));
         // "no clip" is trusted for a while, then searched again
-        assert!(matches!(read_clip_memo(&format!("none {}", unix_now() - 86400)), Some(None)));
-        assert!(read_clip_memo(&format!("none {}", unix_now() - (CLIP_NONE_DAYS + 1) * 86400)).is_none());
+        assert!(matches!(read_clip_memo(&format!("c2 none {}", unix_now() - 86400)), Some(None)));
+        assert!(read_clip_memo(&format!("c2 none {}", unix_now() - (CLIP_NONE_DAYS + 1) * 86400)).is_none());
         assert!(read_clip_memo("").is_none() && read_clip_memo("abc").is_none());
+        // what 1.5.0 wrote (it took lyric videos and reposts too) is not trusted
+        assert!(read_clip_memo("dQw4w9WgXcQ 213.0").is_none());
+        assert!(read_clip_memo(&format!("none {}", unix_now())).is_none());
+    }
+
+    #[test]
+    fn keeps_where_the_song_is_in_its_clip() {
+        let m = vec![(0.0, 6.098), (183.5, 7.224)];
+        assert_eq!(read_map(&write_map("abc", Some(&m)), "abc"), Some(Some(m)));
+        assert_eq!(read_map(&write_map("abc", None), "abc"), Some(None));
+        // another clip, or what 1.5.0 wrote: not known
+        assert_eq!(read_map(&write_map("abc", None), "xyz"), None);
+        assert_eq!(read_map("abc 6.062", "abc"), None);
+        assert_eq!(read_map("abc none", "abc"), None);
+    }
+
+    #[test]
+    fn only_the_real_clip() {
+        let song = t("yt:s", "Intro", "Josman", "", 222.0, false);
+        // the artist's channel, the clip: own
+        assert_eq!(clip_verdict(&song, "Josman - Intro (Clip Officiel)", "Josman"), Some((true, true)));
+        // a page that reposts songs with their words; the song with its cover; another song of the artist
+        assert_eq!(clip_verdict(&song, "Josman - Intro (Paroles)", "Paroles Françaises"), None);
+        assert_eq!(clip_verdict(&song, "Josman - Intro (Audio)", "Josman"), None);
+        assert_eq!(clip_verdict(&song, "JOSMAN - Intro // [01] Album // 2020", "Josman"), None);
+        assert_eq!(clip_verdict(&song, "Josman - Un Zder, Un Thé (Clip Officiel)", "Josman"), None);
+        // someone else's channel: only when its title says it is the clip (a label's, a director's)
+        assert_eq!(clip_verdict(&song, "JOSMAN - INTRO (CLIP VIDÉO)", "Some Label"), Some((false, true)));
+        assert_eq!(clip_verdict(&song, "Josman - Intro", "Some Page"), None);
+        // the artist's VEVO channel, a plain title
+        let k = t("yt:k", "Not Like Us", "Kendrick Lamar", "", 275.0, false);
+        assert_eq!(clip_verdict(&k, "Kendrick Lamar - Not Like Us", "KendrickLamarVEVO"), Some((true, false)));
+        // a bare title on the artist's channel: the song with its cover, not taken
+        assert_eq!(clip_verdict(&k, "Not Like Us", "Kendrick Lamar"), None);
+        // lyric videos, live, sped up, 8D, visualizers, whatever their spelling
+        for bad in [
+            "Lomepal - Beau la folie (lyrics video)",
+            "Not Like Us (Live)",
+            "Not Like Us [Sped Up]",
+            "Not Like Us 8D",
+            "NOT LIKE US - Visualizer",
+            "Not Like Us (Lyric Video)",
+            "Not Like Us | Letra",
+        ] {
+            assert_eq!(clip_verdict(&k, bad, "KendrickLamarVEVO"), None, "{bad}");
+        }
+        // a word of the song's own title is no reason to refuse it
+        let live = t("yt:l", "Live Forever", "Oasis", "", 276.0, false);
+        assert_eq!(clip_verdict(&live, "Oasis - Live Forever (Official Video)", "OasisVEVO"), Some((true, true)));
     }
 
     #[test]
@@ -1628,5 +2287,26 @@ mod tests {
         assert_eq!(m.title, "Blinding Lights");
         let r = radio(m.yt.as_deref().unwrap()).unwrap();
         assert!(r.len() >= 10 && r.iter().all(|t| t.yt.is_some() && !t.title.is_empty() && t.dur > 0.0), "{}", r.len());
+    }
+
+    /// Which clip each song gets (titles and ids only): one search per line of the file PLUME_CLIP_AUDIT.
+    /// `cargo test -p plume-music clip_audit -- --ignored --nocapture`
+    #[test]
+    #[ignore] // network, a report rather than a check
+    fn clip_audit() {
+        let Ok(list) = std::fs::read_to_string(std::env::var("PLUME_CLIP_AUDIT").unwrap_or_default()) else { return };
+        for q in list.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let Some(t) = search(q).ok().and_then(|r| r.into_iter().next()) else {
+                println!("{q}\tno song");
+                continue;
+            };
+            let c = find_clip(&t);
+            let shown = match &c {
+                Ok(Some(c)) => format!("{}\t{:?}\t{:?}\t{:.0}s\town={}", c.v.yt.as_deref().unwrap_or(""), c.v.title, c.v.artist, c.v.dur, c.own),
+                Ok(None) => "none".into(),
+                Err(e) => format!("error {e}"),
+            };
+            println!("{q}\t{}\t{:?}\t{:?}\t{:.0}s\t=> {shown}", t.key, t.title, t.artist, t.dur);
+        }
     }
 }

@@ -1,0 +1,10 @@
+{
+ "0": "{app} uygulamasını kapatın, sonra yeniden deneyin.",
+ "1": "Plume Suite ve uygulamaları kaldırılsın mı?\n\nVerileriniz (sık kullanılanlar, parolalar, postalar, ayarlar) bu bilgisayarda kalır.",
+ "2": "{app} uygulamasını kapatın, sonra yeniden kaldırın.",
+ "3": "Plume Suite kaldırıldı.",
+ "4": "Plume Suite yüklenemedi:\n{error}",
+ "5": "Bir Plume dosyası hâlâ kullanılıyor. Plume uygulamalarını kapatın, sonra yeniden deneyin.",
+ "6": "Bu yükleyici bozuk. Yeniden indirin.",
+ "7": "Plume Suite {version} yüklendi.\n\nAçık uygulamalar, bir sonraki başlatışınızda yeni sürümü kullanır."
+}

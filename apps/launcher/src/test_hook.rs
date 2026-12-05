@@ -183,6 +183,14 @@ fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Valu
             "note": s.note,
             "hwnd": s.win.hwnd.0 as isize,
             "autostart": sys::autostart(),
+            // the language list: open, its lines as drawn, and a text of the window in the language in use
+            "lang_open": s.lang_open,
+            "lang_list": s.hits.iter().filter_map(|(_, id)| match id {
+                settings_ui::Hit::Lang(i) => settings_ui::lang_choices().get(*i).map(|l| l.1),
+                _ => None,
+            }).collect::<Vec<_>>(),
+            "lang": plume_ui::lang::current().code(),
+            "text": crate::i18n::tr("Settings"),
         }),
         "hits" => json!(s.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
         "click" => {

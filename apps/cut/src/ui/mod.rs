@@ -207,7 +207,7 @@ pub struct Pal {
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, Some(if dark { Color::hex(0xee3fa6) } else { Color::hex(0xc2187e) }));
+        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(if dark { Color::hex(0xee3fa6) } else { Color::hex(0xc2187e) })));
         Pal {
             dark,
             bg: t.bg,
@@ -300,7 +300,27 @@ pub struct App {
     pub trim_left: bool,
     /// Typing in a field since this id was set: one undo step for it all.
     pub typing: Option<Id>,
+    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
+    pub lang_menu: Option<usize>,
+    pub lang_scroll: f32,
+    /// The Language row and the open list, as last drawn.
+    pub lang_at: Rect,
+    pub lang_box: Rect,
 }
+
+/// The choices of the Language setting: Like Windows, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("Like Windows"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is the first choice.
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
+}
+
+/// The height of a line of the language list.
+pub const LANG_ROW: f32 = 32.0;
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
@@ -399,6 +419,10 @@ impl App {
             recents: HashMap::new(),
             trim_left: false,
             typing: None,
+            lang_menu: None,
+            lang_scroll: 0.0,
+            lang_at: Rect::default(),
+            lang_box: Rect::default(),
             set,
         };
         app.win.timer(TICK, Some(250));
@@ -920,6 +944,7 @@ impl App {
         let ctl = Arc::new(Ctl::default());
         self.export_ctl = Some(ctl.clone());
         self.export = ExportState::Running { frac: 0.0, note: String::new(), started: Instant::now() };
+        crate::today::publish(Some((&self.project.name, 0.0)), None);
         self.dialog = Some(Dialog::Export);
         let sender = cx.sender();
         std::thread::spawn(move || {
@@ -930,7 +955,10 @@ impl App {
                         && let ExportState::Running { frac, note, .. } = &mut app.export
                     {
                         match msg {
-                            export::Msg::Progress(f) => *frac = f,
+                            export::Msg::Progress(f) => {
+                                *frac = f;
+                                crate::today::publish(Some((&app.project.name, f)), None);
+                            }
                             export::Msg::Note(n) => *note = n,
                         }
                         cx.repaint();
@@ -943,11 +971,17 @@ impl App {
                     app.export = match r {
                         Ok((path, size)) => {
                             app.note(format!("exported {}", path.display()));
+                            let made = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            crate::today::publish(None, Some((&made, true, app.file.as_deref())));
                             ExportState::Done { path, size }
                         }
-                        Err(e) if e == ffmpeg::CANCELLED => ExportState::Idle,
+                        Err(e) if e == ffmpeg::CANCELLED => {
+                            crate::today::publish(None, None);
+                            ExportState::Idle
+                        }
                         Err(e) => {
                             app.note(format!("export failed: {e}"));
+                            crate::today::publish(None, Some((&app.project.name, false, app.file.as_deref())));
                             ExportState::Failed(e)
                         }
                     };
@@ -1105,6 +1139,11 @@ impl App {
                     return;
                 }
                 let h = self.hits.at(p).cloned();
+                if let Some(Hit::Chip("lang", k)) = h
+                    && self.lang_menu.is_some()
+                {
+                    self.lang_menu = Some(k);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -1179,6 +1218,11 @@ impl App {
             return;
         }
         let fps = self.project.fps as i64;
+        if self.lang_menu.is_some() {
+            self.lang_key(vk, cx);
+            cx.handled();
+            return;
+        }
         if let Some(d) = self.dialog {
             if vk == 0x1B {
                 if d == Dialog::Export && matches!(self.export, ExportState::Running { .. }) {
@@ -1273,6 +1317,11 @@ impl App {
     }
 
     fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx) {
+        if self.lang_menu.is_some() && self.lang_box.contains(p) {
+            self.lang_scroll = (self.lang_scroll - dy * 60.0).max(0.0);
+            cx.repaint();
+            return;
+        }
         if self.dialog.is_some() {
             return;
         }
@@ -1401,5 +1450,28 @@ mod tests {
     fn args() {
         assert_eq!(super::split_args(r#"--add "C:\a b\c.mp4" "d.png"  e"#), vec!["--add", r"C:\a b\c.mp4", "d.png", "e"]);
         assert!(super::split_args("  ").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod lang_tests {
+    use super::*;
+
+    #[test]
+    fn every_language_is_offered() {
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: crate::settings::Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is Like Windows
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
+        }
     }
 }

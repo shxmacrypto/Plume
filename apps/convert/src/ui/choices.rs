@@ -24,7 +24,17 @@ const VBITRATE: [u32; 5] = [1000, 2500, 5000, 8000, 16000];
 const ABITRATE: [u32; 6] = [96, 128, 160, 192, 256, 320];
 const SRATE: [u32; 3] = [0, 44100, 48000];
 const THEME: [&str; 3] = ["system", "dark", "light"];
-const LANG: [&str; 3] = ["system", "en", "fr"];
+
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
+}
 
 fn pos<T: PartialEq>(list: &[T], v: &T) -> usize {
     list.iter().position(|x| x == v).unwrap_or(0)
@@ -92,7 +102,7 @@ impl App {
             "abitrate" => (ABITRATE.iter().map(|k| format!("{k} kbps")).collect(), pos(&ABITRATE, &o.abitrate)),
             "sample_rate" => (vec![tr("Same").into(), "44.1 kHz".into(), "48 kHz".into()], pos(&SRATE, &o.sample_rate)),
             "theme" => (vec![tr("System").into(), tr("Dark").into(), tr("Light").into()], pos(&THEME, &self.set.theme.as_str())),
-            "lang" => (vec![tr("System").into(), "English".into(), "Français".into()], pos(&LANG, &self.set.lang.as_str())),
+            "lang" => (lang_choices().into_iter().map(|l| l.1.to_string()).collect(), lang_index(&self.set.lang)),
             _ => (Vec::new(), 0),
         }
     }
@@ -137,8 +147,35 @@ impl App {
             "abitrate" => o.abitrate = ABITRATE[i.min(5)],
             "sample_rate" => o.sample_rate = SRATE[i.min(2)],
             "theme" => self.set.theme = THEME[i.min(2)].into(),
-            "lang" => self.set.lang = LANG[i.min(2)].into(),
+            "lang" => {
+                let choices = lang_choices();
+                self.set.lang = choices[i.min(choices.len() - 1)].0.into();
+            }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    #[test]
+    fn every_language_is_offered() {
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
         }
     }
 }

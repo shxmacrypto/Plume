@@ -15,6 +15,7 @@
 //!   {"cmd":"toggle","name":"default"}  {"cmd":"button","name":"default_apps"}  {"cmd":"scroll","y":2}
 //!   {"cmd":"pad_new"}  {"cmd":"pads"}  {"cmd":"pad","id":1,"do":"type|key|open|delete|state|hits|click","hit":"Pin",…}
 //!   {"cmd":"tray_menu"}  {"cmd":"tray","id":1}  {"cmd":"show"}  {"cmd":"quit"}
+//!   {"cmd":"lang_menu"}  {"cmd":"lang","id":403}       the settings' language menu, and one of its lines chosen
 
 use crate::{
     codec::{Encoding, Eol},
@@ -276,6 +277,14 @@ fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         "tray_menu" => {
             let items = pads::tray_items(&app.sh.borrow());
             json!(items.iter().map(|i| json!({ "id": i.id, "label": i.label, "checked": i.checked })).collect::<Vec<_>>())
+        }
+        "lang_menu" => {
+            let items = app.lang_menu_items();
+            json!(items.iter().map(|i| json!({ "id": i.id, "label": i.label, "checked": i.checked })).collect::<Vec<_>>())
+        }
+        "lang" => {
+            app.lang_command(cmd["id"].as_u64().unwrap_or(0) as u32, cx);
+            json!({ "ok": true, "lang": plume_ui::lang::current().code(), "text": crate::i18n::tr("Settings") })
         }
         "tray" => {
             let sh = app.sh.clone();

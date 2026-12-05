@@ -1,0 +1,10 @@
+{
+ "0": "Zamknij {app}, a potem spróbuj ponownie.",
+ "1": "Odinstalować Plume Suite i jej aplikacje?\n\nTwoje dane (ulubione, hasła, poczta, ustawienia) zostają na tym komputerze.",
+ "2": "Zamknij {app}, a potem ponownie uruchom odinstalowywanie.",
+ "3": "Plume Suite została odinstalowana.",
+ "4": "Nie udało się zainstalować Plume Suite:\n{error}",
+ "5": "Plik Plume jest nadal używany. Zamknij aplikacje Plume i spróbuj ponownie.",
+ "6": "Ten instalator jest uszkodzony. Pobierz go ponownie.",
+ "7": "Zainstalowano Plume Suite {version}.\n\nOtwarte aplikacje użyją nowej wersji przy następnym uruchomieniu."
+}

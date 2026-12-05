@@ -101,33 +101,37 @@ impl App {
             return;
         }
         // where the song is in the video (before its music starts there: its first picture waits)
-        let want = pos + c.offset;
+        let want = c.wanted(pos);
         if !visible || !playing || want < 0.0 {
             if !c.paused() {
                 c.pause();
             }
-        } else if c.paused() {
-            c.play();
-        }
-        if c.busy() {
             return;
         }
-        if let Some(to) = crate::clip::sync(c.position(), c.duration(), want.max(0.0)) {
-            crate::clip::log(format!("clip seek {:.2} -> {to:.2} (dur {:.1}, frames {})", c.position(), c.duration(), c.frames));
-            c.seek(to);
+        // (starting again after a pause or a hidden window: put back in place at once rather than caught up slowly)
+        let resumed = c.paused();
+        if resumed {
+            c.play();
         }
+        c.follow(want, resumed);
     }
 
-    fn clip_loaded(&mut self, key: &str, height: u32, r: Result<Option<(std::path::PathBuf, f64)>, String>) {
+    fn clip_loaded(&mut self, key: &str, height: u32, r: Result<Option<(std::path::PathBuf, yt::ClipMap)>, String>) {
         if self.clip.as_ref().is_none_or(|c| c.key != key || c.height != height) {
             return;
         }
         let state = match r {
-            Ok(Some((path, offset))) => match Clip::open(&path) {
+            Ok(Some((path, map))) => match Clip::open(&path) {
                 Ok(mut c) => {
-                    c.offset = offset;
-                    c.seek((self.clip_clock(key).0 + offset).max(0.0));
-                    self.clip_note(format!("clip ready {key} (offset {offset:.2}s)"));
+                    c.map = map;
+                    let (pos, playing) = self.clip_clock(key);
+                    let want = c.wanted(pos).max(0.0);
+                    if playing {
+                        c.seek_ahead(want)
+                    } else {
+                        c.seek(want)
+                    }
+                    self.clip_note(format!("clip ready {key} (offsets {:?})", c.map));
                     ClipState::Ready(c)
                 }
                 Err(e) => {
@@ -178,7 +182,7 @@ impl App {
         std::thread::spawn(move || {
             let r = yt::clip_for(&t, height);
             AHEAD.lock().unwrap_or_else(|e| e.into_inner()).1 = false;
-            crate::clip::log(format!("clip: ahead done {}: {:?}", t.key, r.as_ref().map(|o| o.as_ref().map(|(_, off)| *off))));
+            crate::clip::log(format!("clip: ahead done {}: {:?}", t.key, r.as_ref().map(|o| o.as_ref().map(|(_, m)| m))));
             if let Ok(None) = r {
                 sender.send(move |h, _cx| {
                     if let Some(app) = with_app(h) {
@@ -223,8 +227,13 @@ impl App {
                     ClipState::Missing => ("missing", 0, 0.0, true),
                     ClipState::Ready(c) => ("ready", c.frames, c.position(), c.paused()),
                 };
-                let offset = if let ClipState::Ready(c) = &b.state { c.offset } else { 0.0 };
-                serde_json::json!({ "key": b.key, "height": b.height, "state": state, "frames": frames, "pos": pos, "paused": paused, "offset": offset })
+                let (song, _) = self.clip_clock(&b.key);
+                // (the gap: where the video is against where it should be now, both read at once)
+                let (offset, gap) = match &b.state {
+                    ClipState::Ready(c) => (c.offset_at(song), c.position() - c.wanted(song)),
+                    _ => (0.0, 0.0),
+                };
+                serde_json::json!({ "key": b.key, "height": b.height, "state": state, "frames": frames, "pos": pos, "paused": paused, "offset": offset, "gap": gap, "song": song })
             }
         }
     }

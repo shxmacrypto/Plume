@@ -168,6 +168,7 @@ impl App {
                         | Hit::Slider(_)
                         | Hit::Field(_)
                         | Hit::Act(_)
+                        | Hit::LangMenu
                         | Hit::Popup
                         | Hit::MenuItem(_)
                         | Hit::PickSv
@@ -187,6 +188,7 @@ impl App {
             Hit::Close => self.win.close(),
             Hit::Bar | Hit::Rail | Hit::PanelArea | Hit::LayersArea | Hit::Dialog | Hit::Popup | Hit::Scrim => {}
             Hit::AppMenu => self.open_app_menu(),
+            Hit::LangMenu => self.open_lang_menu(),
             Hit::Act(a) => {
                 if !self.editing && self.home_click(&Hit::Act(a.clone()), cx) {
                     return;
@@ -408,6 +410,26 @@ impl App {
             cx.handled();
             return;
         }
+        // a menu: the arrows move in it, Enter chooses
+        if let Some(Popup::Menu(m)) = &self.popup
+            && matches!(vk, VK_UP | VK_DOWN | VK_RETURN)
+        {
+            let last = m.items.len().saturating_sub(1);
+            let at = match self.hover {
+                Some(Hit::MenuItem(k)) => Some(k.min(last)),
+                _ => None,
+            };
+            match (vk, at) {
+                (VK_RETURN, Some(k)) => self.menu_pick(k, cx),
+                (VK_RETURN, None) => {}
+                (VK_UP, Some(k)) => self.hover = Some(Hit::MenuItem(k.saturating_sub(1))),
+                (VK_UP, None) => self.hover = Some(Hit::MenuItem(last)),
+                (_, Some(k)) => self.hover = Some(Hit::MenuItem((k + 1).min(last))),
+                (_, None) => self.hover = Some(Hit::MenuItem(0)),
+            }
+            cx.handled();
+            return;
+        }
         if self.dialog.is_some() {
             if vk == VK_RETURN {
                 match self.dialog {
@@ -538,6 +560,15 @@ impl App {
         items.push((tr("Keyboard shortcuts").into(), false, Act::Shortcuts));
         items.push((tr("Settings…").into(), false, Act::Settings));
         self.popup = Some(Popup::Menu(Menu { items, anchor }));
+    }
+
+    /// The menu of languages, under the Language setting, the current one ticked and under the arrow keys.
+    pub fn open_lang_menu(&mut self) {
+        let anchor = self.hits.rect_of(|h| *h == Hit::LangMenu).unwrap_or_default();
+        let cur = super::lang_index(&self.set.lang);
+        let items = super::lang_choices().into_iter().enumerate().map(|(k, (code, name))| (name.to_string(), k == cur, Act::Lang(code))).collect();
+        self.popup = Some(Popup::Menu(Menu { items, anchor }));
+        self.hover = Some(Hit::MenuItem(cur));
     }
 
     fn menu_pick(&mut self, i: usize, cx: &mut Cx) {

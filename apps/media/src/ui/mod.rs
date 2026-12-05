@@ -102,6 +102,8 @@ pub enum Hit {
     // settings
     Theme(&'static str),
     Lang(&'static str),
+    /// The language button: opens the list of languages.
+    LangMenu,
     Zoom(&'static str),
     SlideSpeed(u32),
     Tiles(u8),
@@ -154,6 +156,8 @@ pub enum MenuAct {
     ExplorerPath(PathBuf),
     OpenFolder(PathBuf),
     Cut(PathBuf),
+    /// A language of the settings' list ("system" or a code of `plume_ui::lang::ALL`).
+    Lang(&'static str),
 }
 
 #[derive(Clone, Debug)]
@@ -303,7 +307,8 @@ pub struct Pal {
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let accent = Color::hex(GOLD);
+        // the icon's gold, unless another colour is chosen in Plume Suite (Appearance)
+        let accent = plume_ui::look::accent(Some(Color::hex(GOLD))).unwrap_or(Color::hex(GOLD));
         let t = Theme::new(dark, Some(accent));
         let night = Theme::dark();
         Pal {
@@ -322,7 +327,7 @@ impl Pal {
             solid2: t.solid2,
             ring: t.ring,
             accent,
-            on_accent: accent.mix(Color::hex(0x000000), 0.86),
+            on_accent: if accent == Color::hex(GOLD) { accent.mix(Color::hex(0x000000), 0.86) } else { Color::hex(0xffffff) },
             ink: if dark { accent } else { accent.mix(Color::hex(0x000000), 0.32) },
             stage: night.bg2.mix(Color::hex(0x000000), 0.5),
             tile: t.fill.over(t.bg),
@@ -1685,6 +1690,10 @@ impl App {
                 self.set.lang = l.into();
                 self.settings_changed(cx);
             }
+            Hit::LangMenu => {
+                self.lang_menu();
+                cx.repaint();
+            }
             Hit::Zoom(z) => {
                 self.set.zoom = z.into();
                 self.settings_changed(cx);
@@ -1770,6 +1779,7 @@ impl App {
             }
             MenuAct::OpenFolder(p) => self.go(Page::Folder(p), cx),
             MenuAct::Cut(p) => self.open_in_cut(&p),
+            MenuAct::Lang(l) => self.act(Hit::Lang(l), self.mouse, 1, cx),
         }
     }
 
@@ -2258,7 +2268,7 @@ fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<(PathBuf, f64, u64)> {
 
 /// The subtitles shown first: those in the interface's language, else the plain "<name>.srt", else the first.
 fn default_subs(video: &Path, subs: &[PathBuf]) -> usize {
-    let lang = if crate::i18n::french() { "fr" } else { "en" };
+    let lang = plume_ui::lang::current().code();
     let label = |s: &PathBuf| srt::label(video, s).to_lowercase();
     subs.iter().position(|s| label(s).split(['-', '_']).next() == Some(lang)).or_else(|| subs.iter().position(|s| label(s).is_empty())).unwrap_or(0)
 }

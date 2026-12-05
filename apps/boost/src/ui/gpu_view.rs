@@ -158,7 +158,8 @@ impl App {
                 t.hotspot_c.map(|v| fill(tf("hotspot {} °C", "point chaud {} °C"), &[&format!("{v:.0}")])).unwrap_or_default(),
             ),
             (
-                tf("Power", "Puissance"),
+                // (the watts it draws; "Power" is also the name of a group of tweaks)
+                crate::i18n::each("Power", "Puissance", ["Potencia", "Leistung", "Potenza", "Potência", "Vermogen", "Moc", "Güç", "電力", "功率"]),
                 t.power_w.map(|v| format!("{v:.0} W")).unwrap_or_else(dash),
                 t.power_limit_w.map(|v| fill(tf("limit {} W", "limite {} W"), &[&format!("{v:.0}")])).unwrap_or_default(),
             ),
@@ -469,7 +470,12 @@ impl App {
             for (label, hit, tone) in [
                 (tf("Delete", "Supprimer"), Hit::ProfileDelete(i), None),
                 (if on { tf("At sign-in ✓", "À la connexion ✓") } else { tf("At sign-in", "À la connexion") }, Hit::ProfileSignin(i), on.then_some(p.accent)),
-                (tf("Load", "Charger"), Hit::ProfileLoad(i), None),
+                // (loads the profile; "Load" is also the reading of how busy the card is)
+                (
+                    crate::i18n::each("Load", "Charger", ["Cargar", "Laden", "Carica", "Carregar", "Laden", "Wczytaj", "Yükle", "読み込む", "加载"]),
+                    Hit::ProfileLoad(i),
+                    None,
+                ),
             ] {
                 let bw = self.pill_w(c, label, false);
                 bx -= bw;

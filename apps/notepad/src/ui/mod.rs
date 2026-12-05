@@ -514,6 +514,10 @@ impl App {
             active: self.active,
         };
         if self.session_saved.as_ref() != Some(&session) && session.save(&dir) {
+            // Plume Suite's Today page: how many tabs are not saved in a file yet (a count only, never their text)
+            let n = session.tabs.iter().filter(|t| t.unsaved).count() as u64;
+            let line = plume_ui::today::Line::new(plume_ui::today::Kind::NotepadUnsaved).n(n);
+            plume_ui::today::publish(&dir, if n > 0 { std::slice::from_ref(&line) } else { &[] });
             self.session_saved = Some(session);
         }
         // the window's place

@@ -208,6 +208,11 @@ pub struct ShapeLook {
     pub chroma: f32,
     /// Clear glass: the picture behind is seen sharp through it (bent, not frosted).
     pub clear: bool,
+    /// Only this part of the shape is drawn (in its own DIP, before any stretch): a letter of a word, moved apart
+    /// from the others.
+    pub part: Option<Rect>,
+    /// False: only its shadow is drawn (the shadow of a whole word under letters drawn one by one).
+    pub body: bool,
 }
 
 impl Default for ShapeLook {
@@ -222,6 +227,8 @@ impl Default for ShapeLook {
             opacity: 1.0,
             chroma: 0.0,
             clear: false,
+            part: None,
+            body: true,
         }
     }
 }
@@ -292,12 +299,30 @@ impl Canvas {
             return true;
         }
         let (w, h) = s.size();
-        let picture = st.shape_picture(q, s, look);
-        let dc = st.dc.clone();
-        unsafe {
+        if !look.body {
             if look.shadow > 0.0 {
                 let below = Rect { x: q.x, y: q.y + look.drop, w: q.w, h: q.h };
-                rt.DrawBitmap(&s.shadow, Some(&rf(below)), (look.shadow * op).min(1.0), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                unsafe { rt.DrawBitmap(&s.shadow, Some(&rf(below)), (look.shadow * op).min(1.0), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
+            }
+            return true;
+        }
+        let picture = st.shape_picture(q, s, look);
+        let dc = st.dc.clone();
+        // the part drawn: of the shape's own pictures (`from`), and where it lands (`to`)
+        let from = look.part.map(|p| Rect { x: p.x.max(0.0), y: p.y.max(0.0), w: p.w.min(w - p.x.max(0.0)), h: p.h.min(h - p.y.max(0.0)) });
+        let to = match from {
+            Some(p) => Rect { x: q.x + p.x * q.w / w, y: q.y + p.y * q.h / h, w: p.w * q.w / w, h: p.h * q.h / h },
+            None => q,
+        };
+        if to.w < 0.5 || to.h < 0.5 {
+            return true;
+        }
+        let from = from.map(rf);
+        let from = from.as_ref().map(|r| r as *const D2D_RECT_F);
+        unsafe {
+            if look.shadow > 0.0 {
+                let below = Rect { x: to.x, y: to.y + look.drop, w: to.w, h: to.h };
+                rt.DrawBitmap(&s.shadow, Some(&rf(below)), (look.shadow * op).min(1.0), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, from);
             }
             // everything else only where there is glass: a layer the shape makes transparent elsewhere
             let bp = D2D1_BITMAP_BRUSH_PROPERTIES {
@@ -309,7 +334,7 @@ impl Canvas {
             let Ok(cut) = rt.CreateBitmapBrush(&s.mask, Some(&bp), Some(&place)) else { return true };
             let Ok(cut) = cut.cast::<ID2D1Brush>() else { return true };
             let mut params = D2D1_LAYER_PARAMETERS {
-                contentBounds: rf(q),
+                contentBounds: rf(to),
                 geometricMask: std::mem::ManuallyDrop::new(None),
                 maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                 maskTransform: translate_scale(0.0, 0.0, 1.0, 1.0),
@@ -320,8 +345,8 @@ impl Canvas {
             rt.PushLayer(&params, None);
             let drawn = match (&picture, &dc) {
                 (Some(img), Some(dc)) => {
-                    let at = Vector2 { X: q.x, Y: q.y };
-                    dc.DrawImage(img, Some(&at), Some(&rf(q)), D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                    let at = Vector2 { X: to.x, Y: to.y };
+                    dc.DrawImage(img, Some(&at), Some(&rf(to)), D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
                     true
                 }
                 _ => false,
@@ -330,11 +355,11 @@ impl Canvas {
                 if c.a > 0.0
                     && let Ok(b) = rt.CreateSolidColorBrush(&col(c), None)
                 {
-                    rt.FillRectangle(&rf(q), &b);
+                    rt.FillRectangle(&rf(to), &b);
                 }
             }
             if look.light > 0.0 {
-                rt.DrawBitmap(&s.light, Some(&rf(q)), look.light.min(1.0), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                rt.DrawBitmap(&s.light, Some(&rf(to)), look.light.min(1.0), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, from);
             }
             rt.PopLayer();
             // (the layer's parameters hold the brush: given back)

@@ -21,6 +21,7 @@
 //!   {"cmd":"others"}                       the lyrics to choose from (never their words)
 //!   {"cmd":"wheel","x":1,"y":1,"dy":-3}    the mouse wheel (the page scrolls smoothly)
 //!   {"cmd":"scroll_frames"}                the images drawn while the page scrolled (then forgotten)
+//!   {"cmd":"latin"}                        the lyrics' readings in Latin letters (offered, on, lines, drawn)
 
 use crate::ui::{App, View};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -147,6 +148,7 @@ fn run(sender: &Sender, line: &str) -> String {
                         "liked" => View::Liked,
                         "downloads" => View::Downloads,
                         "settings" => View::Settings,
+                        "recap" => View::Recap,
                         p => View::Playlist(p.trim_start_matches("playlist:").to_string()),
                     };
                     app.go(v, cx);
@@ -219,6 +221,9 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "id": id })
                 }
                 "jam" => crate::ui::jam::state(app),
+                "foryou" => crate::ui::foryou::state(app),
+                // the listening history and the Recap: {"period": "month"}, {"reload": true}, {"card": "<path>.png"}
+                "recap" => crate::ui::recap::hook(app, &cmd, cx),
                 "open" => {
                     app.open_args(cmd["text"].as_str().unwrap_or(""), cx);
                     json!({ "ok": true })
@@ -359,13 +364,21 @@ fn run(sender: &Sender, line: &str) -> String {
                     if let Some(one) = cmd["one"].as_bool() {
                         app.set.stage_one = one;
                     }
+                    // a shake held (0 to 1), or let go with a negative number
+                    if let Some(s) = cmd["shake"].as_f64() {
+                        app.stage.shake_held = (s >= 0.0).then_some(s as f32);
+                    }
                     cx.repaint();
                     // the images drawn since the last ask: (ms since the one before, ms spent on the stage, glass made)
                     let perf = if cmd["perf"].as_bool() == Some(true) { std::mem::take(&mut app.stage.perf) } else { Vec::new() };
-                    json!({ "on": app.stage.on, "one": app.set.stage_one, "seen": app.stage.seen, "perf": perf })
+                    json!({ "on": app.stage.on, "one": app.set.stage_one, "seen": app.stage.seen, "perf": perf, "shake": app.stage.shake })
                 }
                 // yt-dlp: is it there, is it being fetched, does it come by itself
                 "tools" => json!({ "ytdlp": crate::yt::have_ytdlp(), "busy": app.tools_busy, "auto": app.tools_auto.is_some(), "then": app.tools_then }),
+                // the lyrics translated under their lines
+                "translation" => app.translation_state(),
+                // the lyrics' lines in Latin letters under them
+                "latin" => app.latin_state(),
                 _ => json!({ "error": "unknown command" }),
             },
             None => json!({ "error": "no app" }),

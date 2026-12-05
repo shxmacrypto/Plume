@@ -10,6 +10,8 @@ mod devtools;
 mod ext;
 mod feats07;
 mod hello;
+mod i18n;
+mod i18n_more;
 mod import;
 mod look07;
 mod media;
@@ -467,6 +469,34 @@ struct App {
     _ctx: WebContext,
 }
 
+/// The theme in use: this app's own setting, or Plume Suite's choice (Settings > Appearance) while it says "system".
+fn theme_of(cfg: &serde_json::Value) -> &'static str {
+    use plume_ui::look::Mode;
+    match (cfg["theme"].as_str().unwrap_or("system"), plume_ui::look::hub().mode) {
+        ("light", _) | ("system", Mode::Light) => "light",
+        ("dark", _) | ("system", Mode::Dark) => "dark",
+        _ => "system",
+    }
+}
+
+/// Plume Suite's choice for the interface: a theme and an accent colour, each empty when it leaves that to this app
+/// (the page uses them while its own Theme and Accent settings are on their defaults).
+fn hub_look() -> serde_json::Value {
+    use plume_ui::look::{Accent, Mode};
+    let hub = plume_ui::look::hub();
+    let theme = match hub.mode {
+        Mode::Light => "light",
+        Mode::Dark => "dark",
+        Mode::System => "",
+    };
+    let accent = match hub.accent {
+        Accent::Default => None,
+        _ => plume_ui::look::accent(None),
+    };
+    let hex = accent.map(|c| format!("#{:02x}{:02x}{:02x}", (c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8));
+    serde_json::json!({ "theme": theme, "accent": hex.unwrap_or_default() })
+}
+
 fn main() {
     // Lien ou fichier ouvert depuis une autre application : tout ce qui suit --single-argument est l'adresse,
     // et aucune option n'est lue (un lien piégé ne peut pas déclencher --uninstall)
@@ -512,6 +542,7 @@ fn main() {
         cfg["cfgV"] = json!(settings::SCHEMA); // premier lancement : rien à migrer
     }
     settings::migrate(&mut cfg);
+    i18n::set(cfg["lang"].as_str().unwrap_or("auto"));
     let eco = args.iter().any(|a| a == "--eco") || cfg["eco"].as_bool().unwrap_or(false);
     let ext_on = cfg["ext"].as_bool().unwrap_or(true);
     adblock::ON.store(cfg["ab"].as_bool().unwrap_or(true), Ordering::Relaxed);
@@ -520,7 +551,7 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    let window = make_window(&event_loop, None, cfg["theme"] != "light", &proxy, 1);
+    let window = make_window(&event_loop, None, theme_of(&cfg) != "light", &proxy, 1);
 
     let mut ctx = WebContext::new(Some(dir.clone()));
 
@@ -828,7 +859,7 @@ impl App {
         let pos = req.pos.or_else(|| self.window.outer_position().ok().map(|p| tao::dpi::PhysicalPosition::new(p.x + 36, p.y + 36)));
         let wid = self.next_wid;
         self.next_wid += 1;
-        let window = make_window(target, pos, self.cfg["theme"] != "light", &self.proxy, wid);
+        let window = make_window(target, pos, theme_of(&self.cfg) != "light", &self.proxy, wid);
         let base = WebViewBuilder::new().with_environment(self.env.clone());
         let ui = build_ui(&window, base, &self.proxy, wid);
         let mut w = Win {
@@ -951,7 +982,9 @@ impl App {
     }
 
     fn ui_scale(&self) -> f64 {
-        self.cfg["uiScale"].as_f64().unwrap_or(1.0).clamp(0.8, 2.0)
+        let own = self.cfg["uiScale"].as_f64().unwrap_or(1.0).clamp(0.8, 2.0);
+        // left at 100 %: the size chosen for every Plume app in Plume Suite (Settings > Appearance)
+        if (own - 1.0).abs() < 0.005 { (plume_ui::look::scale() as f64).clamp(0.8, 2.0) } else { own }
     }
 
     /// Coin de la fenêtre d'un onglet lâché hors de la bande : son onglet arrive sous la souris, et la
@@ -1418,11 +1451,10 @@ impl App {
     /// Fermeture de Plume pendant un téléchargement : Oui ferme quand même.
     fn confirm_quit(&self) -> bool {
         let n = self.dl_count();
-        let msg = match (self.lang() == "fr", n) {
-            (true, 1) => "Un téléchargement est en cours. Il s'arrêtera si vous fermez Plume.\n\nFermer Plume quand même ?".to_string(),
-            (true, _) => format!("{n} téléchargements sont en cours. Ils s'arrêteront si vous fermez Plume.\n\nFermer Plume quand même ?"),
-            (false, 1) => "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?".to_string(),
-            (false, _) => format!("{n} downloads are in progress. They will stop if you close Plume.\n\nClose Plume anyway?"),
+        let msg = if n == 1 {
+            i18n::tr("A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?").to_string()
+        } else {
+            i18n::trf("{n} downloads are in progress. They will stop if you close Plume.\n\nClose Plume anyway?", &[("n", &n.to_string())])
         };
         unsafe { MessageBoxW(Some(HWND(self.window.hwnd() as _)), &HSTRING::from(msg), w!("Plume"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES }
     }
@@ -2059,7 +2091,7 @@ impl App {
             "vault": {"exists": self.vault.exists(), "unlocked": self.vault.unlocked(), "n": self.vault.items.len(), "hello": self.hello_ready()},
             "dl": self.downloads.iter().filter(|d| d["state"] == "run").count(), "dlAny": !self.downloads.is_empty(),
             "exts": exts, "extOn": self.ext_on, "restart": self.needs_restart(), "adlist": adblock::count(),
-            "dev": self.dev.height() > 0.0, "lang": self.lang(), "version": VERSION, "repo": REPO, "installed": setup::installed(), "isDefault": self.is_default, "batt": self.batt,
+            "dev": self.dev.height() > 0.0, "lang": self.lang(), "hub": hub_look(), "version": VERSION, "repo": REPO, "installed": setup::installed(), "isDefault": self.is_default, "batt": self.batt,
             "spaces": self.spaces_json(), "space": self.x.space, "notesLocked": self.notes.is_none(),
             "split": self.x.split.map(|sp| json!({"a": sp.a, "b": sp.b, "r": sp.ratio})),
             "tint": if self.cfg["adaptive"] == true { json!(t.tint) } else { Value::Null }, "zen": self.x.zen, "pageFs": self.x.page_fs,
@@ -2087,7 +2119,7 @@ impl App {
         // dernier dossier choisi, sinon celui de Windows (Téléchargements)
         let dir = self.cfg["dlLastDir"].as_str().map(PathBuf::from).filter(|d| d.is_dir()).or_else(|| path.parent().map(PathBuf::from)).unwrap_or_default();
         let ext = std::path::Path::new(&name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let all = if self.lang() == "fr" { "Tous les fichiers" } else { "All files" };
+        let all = i18n::tr("All files");
         let filter = if ext.is_empty() { format!("{all} (*.*)\0*.*\0\0") } else { format!("{} (*.{ext})\0*.{ext}\0{all} (*.*)\0*.*\0\0", ext.to_uppercase()) };
         let chosen = tools07::save_dialog(HWND(self.window.hwnd() as _), &dir.join(&name).to_string_lossy(), &filter, &ext);
         let origin = json!({"tab": start["tab"], "url": start["url"]});
@@ -2391,16 +2423,16 @@ impl App {
 
     fn reader(&self) {
         let c = &self.cfg;
-        let o = json!({"size": c["readerSize"], "theme": c["readerTheme"], "lang": self.lang(), "rate": c["ttsRate"]});
+        let tr = i18n::tr;
+        let t = json!({"smaller": tr("Smaller text"), "larger": tr("Larger text"), "theme": tr("Theme"), "listen": tr("Listen"), "close": tr("Close reader")});
+        let o = json!({"size": c["readerSize"], "theme": c["readerTheme"], "lang": self.lang(), "rate": c["ttsRate"], "t": t});
         self.eval_tab(self.active, &format!("window.__plume&&__plume.reader({o})"));
     }
 
-    fn lang(&self) -> &str {
-        match self.cfg["lang"].as_str() {
-            Some("fr") => "fr",
-            Some("en") => "en",
-            _ => sys_lang(),
-        }
+    /// The code of the language in use ("en", "fr", "ja"…): the Language setting, "auto" being the language chosen
+    /// for Plume, otherwise Windows' (see i18n.rs; set at start and when the setting changes).
+    fn lang(&self) -> &'static str {
+        i18n::code()
     }
 
     /* ---------- Réglages ---------- */
@@ -2461,6 +2493,7 @@ impl App {
                 }
             }
             "hello" => self.hello_toggle(),
+            "lang" => i18n::set(self.cfg["lang"].as_str().unwrap_or("auto")),
             "dlAsk" => DL_ASK.store(self.cfg["dlAsk"] != false, Ordering::Relaxed),
             "containers" | "contList" | "privReport" | "prCount" => self.push(),
             "ab" => adblock::ON.store(self.cfg["ab"].as_bool().unwrap_or(true), Ordering::Relaxed),
@@ -2468,7 +2501,7 @@ impl App {
             "tracking" | "theme" => {
                 self.apply_profile();
                 unsafe {
-                    let dark: i32 = (self.cfg["theme"] != "light") as i32;
+                    let dark: i32 = (theme_of(&self.cfg) != "light") as i32;
                     let _ = DwmSetWindowAttribute(HWND(self.window.hwnd() as _), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
                 }
             }
@@ -2490,7 +2523,7 @@ impl App {
 
     /// Après un changement de mode ou une réinitialisation : réapplique tout.
     fn cfg_effect_all(&mut self) {
-        for k in ["ab", "allow", "tracking", "uiScale", "pageZoom", "ram", "lite", "batt", "palette", "zen", "ntpBg", "dlAsk"] {
+        for k in ["ab", "allow", "tracking", "uiScale", "pageZoom", "ram", "lite", "batt", "palette", "zen", "ntpBg", "dlAsk", "lang"] {
             self.cfg_effect(k);
         }
         self.push_page_cfg();
@@ -2517,7 +2550,7 @@ impl App {
     fn apply_profile(&self) {
         unsafe {
             let Ok(p) = self.ui.webview().cast::<ICoreWebView2_13>().and_then(|c| c.Profile()) else { return };
-            let scheme = match self.cfg["theme"].as_str() {
+            let scheme = match Some(theme_of(&self.cfg)) {
                 Some("light") => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
                 Some("system") => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
                 _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
@@ -2597,9 +2630,9 @@ impl App {
                 // fichier et empreinte via l'API ; « Réessayer » reprend sa réponse récente au lieu de la redemander
                 let r = update::latest_cached()?;
                 if !update::newer(&r.tag, VERSION) {
-                    return Err("Plume is already up to date".into());
+                    return Err(i18n::tr("Plume is already up to date").into());
                 }
-                let a = r.asset.ok_or("this release has no installer")?;
+                let a = r.asset.ok_or(i18n::tr("this release has no installer"))?;
                 send(json!({"state": "downloading", "tag": r.tag, "pct": 0, "page": r.page}));
                 // recv : les données arrivent (avant, l'interface affiche « Connexion à GitHub… »)
                 let file = update::download(&a, &r.tag, &dir, &mut |pct| {
@@ -3653,7 +3686,8 @@ impl App {
             "translate" => {
                 let u = self.tabs[self.active].url.clone();
                 if u.starts_with("http") && !u.contains("translate.goog") {
-                    let tl = self.lang().to_string();
+                    // (Google Translate's code for Simplified Chinese is zh-CN)
+                    let tl = if self.lang() == "zh" { "zh-CN" } else { self.lang() };
                     let enc: String = u
                         .bytes()
                         .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
@@ -4126,13 +4160,6 @@ fn strs(v: &Value) -> Vec<String> {
 
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-/// Langue de Windows : français si l'interface est en français, sinon anglais.
-fn sys_lang() -> &'static str {
-    let mut buf = [0u16; 85];
-    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buf) };
-    if String::from_utf16_lossy(&buf[..n.max(1) as usize - 1]).starts_with("fr") { "fr" } else { "en" }
 }
 
 /// Boîte de dialogue Windows « Ouvrir » (fichiers CSV).

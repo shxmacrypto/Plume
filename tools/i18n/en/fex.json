@@ -1,0 +1,1322 @@
+{
+ "app": "fex",
+ "kind": "struct",
+ "items": [
+  {
+   "id": 0,
+   "field": "this_pc",
+   "n": 0,
+   "en": "This PC",
+   "fr": "Ce PC"
+  },
+  {
+   "id": 1,
+   "field": "new_tab",
+   "n": 0,
+   "en": "New tab",
+   "fr": "Nouvel onglet"
+  },
+  {
+   "id": 2,
+   "field": "update_to",
+   "n": 0,
+   "en": "Update to {v}",
+   "fr": "Mettre à jour ({v})"
+  },
+  {
+   "id": 3,
+   "field": "preview_pane",
+   "n": 0,
+   "en": "Preview pane",
+   "fr": "Volet d'aperçu"
+  },
+  {
+   "id": 4,
+   "field": "preview_none",
+   "n": 0,
+   "en": "Select a file to see it here.",
+   "fr": "Sélectionnez un fichier pour le voir ici."
+  },
+  {
+   "id": 5,
+   "field": "preview_loading",
+   "n": 0,
+   "en": "Loading…",
+   "fr": "Chargement…"
+  },
+  {
+   "id": 6,
+   "field": "undo",
+   "n": 0,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 7,
+   "field": "view",
+   "n": 0,
+   "en": "View",
+   "fr": "Affichage"
+  },
+  {
+   "id": 8,
+   "field": "view_xl",
+   "n": 0,
+   "en": "Extra large icons",
+   "fr": "Très grandes icônes"
+  },
+  {
+   "id": 9,
+   "field": "view_large",
+   "n": 0,
+   "en": "Large icons",
+   "fr": "Grandes icônes"
+  },
+  {
+   "id": 10,
+   "field": "view_medium",
+   "n": 0,
+   "en": "Medium icons",
+   "fr": "Icônes moyennes"
+  },
+  {
+   "id": 11,
+   "field": "view_small",
+   "n": 0,
+   "en": "Small icons",
+   "fr": "Petites icônes"
+  },
+  {
+   "id": 12,
+   "field": "view_details",
+   "n": 0,
+   "en": "Details",
+   "fr": "Détails"
+  },
+  {
+   "id": 13,
+   "field": "undone",
+   "n": 0,
+   "en": "Undone.",
+   "fr": "Annulé."
+  },
+  {
+   "id": 14,
+   "field": "nothing_to_undo",
+   "n": 0,
+   "en": "Nothing to undo.",
+   "fr": "Rien à annuler."
+  },
+  {
+   "id": 15,
+   "field": "undo_failed",
+   "n": 0,
+   "en": "That could not be undone (it changed in the meantime).",
+   "fr": "Impossible d'annuler (cela a changé entre-temps)."
+  },
+  {
+   "id": 16,
+   "field": "search",
+   "n": 0,
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 17,
+   "field": "search_in",
+   "n": 0,
+   "en": "Search in {}",
+   "fr": "Rechercher dans {}"
+  },
+  {
+   "id": 18,
+   "field": "col_name",
+   "n": 0,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 19,
+   "field": "col_date",
+   "n": 0,
+   "en": "Date modified",
+   "fr": "Modifié le"
+  },
+  {
+   "id": 20,
+   "field": "col_type",
+   "n": 0,
+   "en": "Type",
+   "fr": "Type"
+  },
+  {
+   "id": 21,
+   "field": "col_size",
+   "n": 0,
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 22,
+   "field": "col_total",
+   "n": 0,
+   "en": "Total size",
+   "fr": "Taille totale"
+  },
+  {
+   "id": 23,
+   "field": "col_free",
+   "n": 0,
+   "en": "Free space",
+   "fr": "Espace libre"
+  },
+  {
+   "id": 24,
+   "field": "col_folder",
+   "n": 0,
+   "en": "Folder",
+   "fr": "Dossier"
+  },
+  {
+   "id": 25,
+   "field": "empty",
+   "n": 0,
+   "en": "This folder is empty.",
+   "fr": "Ce dossier est vide."
+  },
+  {
+   "id": 26,
+   "field": "no_match",
+   "n": 0,
+   "en": "No items match your search.",
+   "fr": "Aucun élément ne correspond à votre recherche."
+  },
+  {
+   "id": 27,
+   "field": "loading",
+   "n": 0,
+   "en": "Loading…",
+   "fr": "Chargement…"
+  },
+  {
+   "id": 28,
+   "field": "denied",
+   "n": 0,
+   "en": "You don't have permission to open this folder.",
+   "fr": "Vous n'avez pas l'autorisation d'ouvrir ce dossier."
+  },
+  {
+   "id": 29,
+   "field": "cant_open",
+   "n": 0,
+   "en": "This folder can't be opened.",
+   "fr": "Impossible d'ouvrir ce dossier."
+  },
+  {
+   "id": 30,
+   "field": "not_found",
+   "n": 0,
+   "en": "Windows can't find “{}”. Check the spelling and try again.",
+   "fr": "Windows ne trouve pas « {} ». Vérifiez l'orthographe et réessayez."
+  },
+  {
+   "id": 31,
+   "field": "gone",
+   "n": 0,
+   "en": "This folder no longer exists.",
+   "fr": "Ce dossier n'existe plus."
+  },
+  {
+   "id": 32,
+   "field": "item",
+   "n": 0,
+   "en": "item",
+   "fr": "élément"
+  },
+  {
+   "id": 33,
+   "field": "item",
+   "n": 1,
+   "en": "items",
+   "fr": "éléments"
+  },
+  {
+   "id": 34,
+   "field": "selected",
+   "n": 0,
+   "en": "item selected",
+   "fr": "élément sélectionné"
+  },
+  {
+   "id": 35,
+   "field": "selected",
+   "n": 1,
+   "en": "items selected",
+   "fr": "éléments sélectionnés"
+  },
+  {
+   "id": 36,
+   "field": "byte",
+   "n": 0,
+   "en": "byte",
+   "fr": "octet"
+  },
+  {
+   "id": 37,
+   "field": "units",
+   "n": 0,
+   "en": "bytes",
+   "fr": "octets"
+  },
+  {
+   "id": 38,
+   "field": "units",
+   "n": 1,
+   "en": "KB",
+   "fr": "Ko"
+  },
+  {
+   "id": 39,
+   "field": "units",
+   "n": 2,
+   "en": "MB",
+   "fr": "Mo"
+  },
+  {
+   "id": 40,
+   "field": "units",
+   "n": 3,
+   "en": "GB",
+   "fr": "Go"
+  },
+  {
+   "id": 41,
+   "field": "units",
+   "n": 4,
+   "en": "TB",
+   "fr": "To"
+  },
+  {
+   "id": 42,
+   "field": "group",
+   "n": 0,
+   "en": ",",
+   "fr": " "
+  },
+  {
+   "id": 43,
+   "field": "open",
+   "n": 0,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 44,
+   "field": "open_new_tab",
+   "n": 0,
+   "en": "Open in new tab",
+   "fr": "Ouvrir dans un nouvel onglet"
+  },
+  {
+   "id": 45,
+   "field": "paste",
+   "n": 0,
+   "en": "Paste",
+   "fr": "Coller"
+  },
+  {
+   "id": 46,
+   "field": "copy_path",
+   "n": 0,
+   "en": "Copy as path",
+   "fr": "Copier le chemin d'accès"
+  },
+  {
+   "id": 47,
+   "field": "properties",
+   "n": 0,
+   "en": "Properties",
+   "fr": "Propriétés"
+  },
+  {
+   "id": 48,
+   "field": "new_folder",
+   "n": 0,
+   "en": "New folder",
+   "fr": "Nouveau dossier"
+  },
+  {
+   "id": 49,
+   "field": "refresh",
+   "n": 0,
+   "en": "Refresh",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 50,
+   "field": "sort_by",
+   "n": 0,
+   "en": "Sort by",
+   "fr": "Trier par"
+  },
+  {
+   "id": 51,
+   "field": "ascending",
+   "n": 0,
+   "en": "Ascending",
+   "fr": "Croissant"
+  },
+  {
+   "id": 52,
+   "field": "descending",
+   "n": 0,
+   "en": "Descending",
+   "fr": "Décroissant"
+  },
+  {
+   "id": 53,
+   "field": "show_hidden",
+   "n": 0,
+   "en": "Show hidden items",
+   "fr": "Afficher les éléments masqués"
+  },
+  {
+   "id": 54,
+   "field": "show_ext",
+   "n": 0,
+   "en": "Show file name extensions",
+   "fr": "Afficher les extensions de noms de fichiers"
+  },
+  {
+   "id": 55,
+   "field": "open_terminal",
+   "n": 0,
+   "en": "Open in Terminal",
+   "fr": "Ouvrir dans le Terminal"
+  },
+  {
+   "id": 56,
+   "field": "pin",
+   "n": 0,
+   "en": "Pin to sidebar",
+   "fr": "Épingler à la barre latérale"
+  },
+  {
+   "id": 57,
+   "field": "unpin",
+   "n": 0,
+   "en": "Unpin from sidebar",
+   "fr": "Désépingler de la barre latérale"
+  },
+  {
+   "id": 58,
+   "field": "close_tab",
+   "n": 0,
+   "en": "Close tab",
+   "fr": "Fermer l'onglet"
+  },
+  {
+   "id": 59,
+   "field": "close_others",
+   "n": 0,
+   "en": "Close other tabs",
+   "fr": "Fermer les autres onglets"
+  },
+  {
+   "id": 60,
+   "field": "duplicate_tab",
+   "n": 0,
+   "en": "Duplicate tab",
+   "fr": "Dupliquer l'onglet"
+  },
+  {
+   "id": 61,
+   "field": "select_all",
+   "n": 0,
+   "en": "Select all",
+   "fr": "Tout sélectionner"
+  },
+  {
+   "id": 62,
+   "field": "theme",
+   "n": 0,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 63,
+   "field": "theme_system",
+   "n": 0,
+   "en": "Same as Windows",
+   "fr": "Comme Windows"
+  },
+  {
+   "id": 64,
+   "field": "theme_dark",
+   "n": 0,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 65,
+   "field": "theme_light",
+   "n": 0,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 66,
+   "field": "language",
+   "n": 0,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 67,
+   "field": "about",
+   "n": 0,
+   "en": "About Plume FEx",
+   "fr": "À propos de Plume FEx"
+  },
+  {
+   "id": 68,
+   "field": "everywhere",
+   "n": 0,
+   "en": "Everywhere",
+   "fr": "Partout"
+  },
+  {
+   "id": 69,
+   "field": "results",
+   "n": 0,
+   "en": "result",
+   "fr": "résultat"
+  },
+  {
+   "id": 70,
+   "field": "results",
+   "n": 1,
+   "en": "results",
+   "fr": "résultats"
+  },
+  {
+   "id": 71,
+   "field": "results_shown",
+   "n": 0,
+   "en": "First {} of {} results",
+   "fr": "{} premiers résultats sur {}"
+  },
+  {
+   "id": 72,
+   "field": "search_in_label",
+   "n": 0,
+   "en": "Search in:",
+   "fr": "Rechercher dans :"
+  },
+  {
+   "id": 73,
+   "field": "indexing",
+   "n": 0,
+   "en": "Preparing instant search…",
+   "fr": "Préparation de la recherche instantanée…"
+  },
+  {
+   "id": 74,
+   "field": "search_results",
+   "n": 0,
+   "en": "Search results",
+   "fr": "Résultats de la recherche"
+  },
+  {
+   "id": 75,
+   "field": "open_location",
+   "n": 0,
+   "en": "Open file location",
+   "fr": "Ouvrir l'emplacement du fichier"
+  },
+  {
+   "id": 76,
+   "field": "copied_path",
+   "n": 0,
+   "en": "Path copied",
+   "fr": "Chemin copié"
+  },
+  {
+   "id": 77,
+   "field": "invalid_name",
+   "n": 0,
+   "en": "A file name can't contain any of these characters:  {}",
+   "fr": "Un nom de fichier ne peut contenir aucun de ces caractères :  {}"
+  },
+  {
+   "id": 78,
+   "field": "extract_here",
+   "n": 0,
+   "en": "Extract here",
+   "fr": "Extraire ici"
+  },
+  {
+   "id": 79,
+   "field": "extract_to",
+   "n": 0,
+   "en": "Extract to “{}\\”",
+   "fr": "Extraire vers « {}\\ »"
+  },
+  {
+   "id": 80,
+   "field": "compress",
+   "n": 0,
+   "en": "Compress to ZIP file",
+   "fr": "Compresser en fichier ZIP"
+  },
+  {
+   "id": 81,
+   "field": "extracting",
+   "n": 0,
+   "en": "Extracting {}…",
+   "fr": "Extraction de {}…"
+  },
+  {
+   "id": 82,
+   "field": "compressing",
+   "n": 0,
+   "en": "Compressing to {}…",
+   "fr": "Compression vers {}…"
+  },
+  {
+   "id": 83,
+   "field": "compress_password",
+   "n": 0,
+   "en": "Compress with a password…",
+   "fr": "Compresser avec un mot de passe…"
+  },
+  {
+   "id": 84,
+   "field": "pw_title_lock",
+   "n": 0,
+   "en": "Protect with a password",
+   "fr": "Protéger par un mot de passe"
+  },
+  {
+   "id": 85,
+   "field": "pw_title_unlock",
+   "n": 0,
+   "en": "Password required",
+   "fr": "Mot de passe requis"
+  },
+  {
+   "id": 86,
+   "field": "pw_placeholder",
+   "n": 0,
+   "en": "Password",
+   "fr": "Mot de passe"
+  },
+  {
+   "id": 87,
+   "field": "pw_show",
+   "n": 0,
+   "en": "Show",
+   "fr": "Afficher"
+  },
+  {
+   "id": 88,
+   "field": "pw_hide",
+   "n": 0,
+   "en": "Hide",
+   "fr": "Masquer"
+  },
+  {
+   "id": 89,
+   "field": "pw_wrong",
+   "n": 0,
+   "en": "Wrong password. Try again.",
+   "fr": "Mot de passe incorrect. Réessayez."
+  },
+  {
+   "id": 90,
+   "field": "pw_empty",
+   "n": 0,
+   "en": "Enter a password.",
+   "fr": "Saisissez un mot de passe."
+  },
+  {
+   "id": 91,
+   "field": "pw_note_zip",
+   "n": 0,
+   "en": "AES-256. Opens in WinRAR, 7-Zip and Windows 11.",
+   "fr": "AES-256. S'ouvre dans WinRAR, 7-Zip et Windows 11."
+  },
+  {
+   "id": 92,
+   "field": "pw_note_rar",
+   "n": 0,
+   "en": "File names are hidden too. Made with your WinRAR.",
+   "fr": "Les noms de fichiers sont cachés aussi. Créé avec votre WinRAR."
+  },
+  {
+   "id": 93,
+   "field": "pw_note_7z",
+   "n": 0,
+   "en": "AES-256, file names hidden too. Opens in 7-Zip and WinRAR.",
+   "fr": "AES-256, noms de fichiers cachés aussi. S'ouvre dans 7-Zip et WinRAR."
+  },
+  {
+   "id": 94,
+   "field": "pw_note_no_rar",
+   "n": 0,
+   "en": "AES-256. RAR needs WinRAR, which is not installed.",
+   "fr": "AES-256. Le format RAR demande WinRAR, qui n'est pas installé."
+  },
+  {
+   "id": 95,
+   "field": "need_winrar",
+   "n": 0,
+   "en": "This password-protected archive can only be opened with WinRAR installed.",
+   "fr": "Cette archive protégée ne s'ouvre qu'avec WinRAR installé."
+  },
+  {
+   "id": 96,
+   "field": "btn_cancel",
+   "n": 0,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 97,
+   "field": "btn_create",
+   "n": 0,
+   "en": "Create",
+   "fr": "Créer"
+  },
+  {
+   "id": 98,
+   "field": "btn_extract",
+   "n": 0,
+   "en": "Extract",
+   "fr": "Extraire"
+  },
+  {
+   "id": 99,
+   "field": "open_in_fex",
+   "n": 0,
+   "en": "Open in Plume FEx",
+   "fr": "Ouvrir dans Plume FEx"
+  },
+  {
+   "id": 100,
+   "field": "ctx_entry",
+   "n": 0,
+   "en": "Add “Open in Plume FEx” to the right-click menu of folders",
+   "fr": "Ajouter « Ouvrir dans Plume FEx » au clic droit sur les dossiers"
+  },
+  {
+   "id": 101,
+   "field": "default_explorer",
+   "n": 0,
+   "en": "Open folders and Win+E with Plume FEx",
+   "fr": "Ouvrir les dossiers et Win+E avec Plume FEx"
+  },
+  {
+   "id": 102,
+   "field": "folder_sizes",
+   "n": 0,
+   "en": "Show folder sizes",
+   "fr": "Afficher la taille des dossiers"
+  },
+  {
+   "id": 103,
+   "field": "rename",
+   "n": 0,
+   "en": "Rename",
+   "fr": "Renommer"
+  },
+  {
+   "id": 104,
+   "field": "delete",
+   "n": 0,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 105,
+   "field": "btn_ok",
+   "n": 0,
+   "en": "OK",
+   "fr": "OK"
+  },
+  {
+   "id": 106,
+   "field": "sftp_connect",
+   "n": 0,
+   "en": "Connect to a server (SFTP, beta)…",
+   "fr": "Se connecter à un serveur (SFTP, essai)…"
+  },
+  {
+   "id": 107,
+   "field": "sftp_title",
+   "n": 0,
+   "en": "Connect to a server",
+   "fr": "Se connecter à un serveur"
+  },
+  {
+   "id": 108,
+   "field": "sftp_hint",
+   "n": 0,
+   "en": "SFTP (beta). Write user@host, or user@host:port.",
+   "fr": "SFTP (version d'essai). Écrivez utilisateur@hôte, ou utilisateur@hôte:port."
+  },
+  {
+   "id": 109,
+   "field": "sftp_placeholder",
+   "n": 0,
+   "en": "user@host",
+   "fr": "utilisateur@hôte"
+  },
+  {
+   "id": 110,
+   "field": "btn_connect",
+   "n": 0,
+   "en": "Connect",
+   "fr": "Se connecter"
+  },
+  {
+   "id": 111,
+   "field": "sftp_bad_address",
+   "n": 0,
+   "en": "Write the address as user@host or user@host:port.",
+   "fr": "Écrivez l'adresse sous la forme utilisateur@hôte ou utilisateur@hôte:port."
+  },
+  {
+   "id": 112,
+   "field": "sftp_no_client",
+   "n": 0,
+   "en": "Windows' OpenSSH client is missing. Add it in Settings > System > Optional features.",
+   "fr": "Le client OpenSSH de Windows manque. Ajoutez-le dans Paramètres > Système > Fonctionnalités facultatives."
+  },
+  {
+   "id": 113,
+   "field": "sftp_download",
+   "n": 0,
+   "en": "Download",
+   "fr": "Télécharger"
+  },
+  {
+   "id": 114,
+   "field": "sftp_download_to",
+   "n": 0,
+   "en": "Download to…",
+   "fr": "Télécharger dans…"
+  },
+  {
+   "id": 115,
+   "field": "sftp_upload",
+   "n": 0,
+   "en": "Upload files…",
+   "fr": "Envoyer des fichiers…"
+  },
+  {
+   "id": 116,
+   "field": "sftp_downloading",
+   "n": 0,
+   "en": "Downloading {}…",
+   "fr": "Téléchargement de {}…"
+  },
+  {
+   "id": 117,
+   "field": "sftp_uploading",
+   "n": 0,
+   "en": "Uploading {}…",
+   "fr": "Envoi de {}…"
+  },
+  {
+   "id": 118,
+   "field": "sftp_deleting",
+   "n": 0,
+   "en": "Deleting…",
+   "fr": "Suppression…"
+  },
+  {
+   "id": 119,
+   "field": "sftp_downloaded",
+   "n": 0,
+   "en": "Downloaded to {}",
+   "fr": "Téléchargé dans {}"
+  },
+  {
+   "id": 120,
+   "field": "sftp_uploaded",
+   "n": 0,
+   "en": "Uploaded: {}",
+   "fr": "Envoyé : {}"
+  },
+  {
+   "id": 121,
+   "field": "sftp_nothing_to_paste",
+   "n": 0,
+   "en": "Copy files first, then paste them here to upload them.",
+   "fr": "Copiez d'abord des fichiers, puis collez-les ici pour les envoyer."
+  },
+  {
+   "id": 122,
+   "field": "sftp_delete_title",
+   "n": 0,
+   "en": "Delete from the server?",
+   "fr": "Supprimer du serveur ?"
+  },
+  {
+   "id": 123,
+   "field": "sftp_delete_text",
+   "n": 0,
+   "en": "This cannot be undone: a server has no recycle bin.",
+   "fr": "Suppression définitive : un serveur n'a pas de corbeille."
+  },
+  {
+   "id": 124,
+   "field": "sftp_disconnect",
+   "n": 0,
+   "en": "Disconnect",
+   "fr": "Se déconnecter"
+  },
+  {
+   "id": 125,
+   "field": "sftp_forget",
+   "n": 0,
+   "en": "Remove from the list",
+   "fr": "Retirer de la liste"
+  },
+  {
+   "id": 126,
+   "field": "filter_all",
+   "n": 0,
+   "en": "All types",
+   "fr": "Tous les types"
+  },
+  {
+   "id": 127,
+   "field": "kind_folder",
+   "n": 0,
+   "en": "Folder",
+   "fr": "Dossier"
+  },
+  {
+   "id": 128,
+   "field": "kinds",
+   "n": 0,
+   "en": "Audio",
+   "fr": "Audio"
+  },
+  {
+   "id": 129,
+   "field": "kinds",
+   "n": 1,
+   "en": "Compressed",
+   "fr": "Compressé"
+  },
+  {
+   "id": 130,
+   "field": "kinds",
+   "n": 2,
+   "en": "Document",
+   "fr": "Document"
+  },
+  {
+   "id": 131,
+   "field": "kinds",
+   "n": 3,
+   "en": "Executable",
+   "fr": "Exécutable"
+  },
+  {
+   "id": 132,
+   "field": "kinds",
+   "n": 4,
+   "en": "Picture",
+   "fr": "Image"
+  },
+  {
+   "id": 133,
+   "field": "kinds",
+   "n": 5,
+   "en": "Video",
+   "fr": "Vidéo"
+  },
+  {
+   "id": 134,
+   "field": "match_case",
+   "n": 0,
+   "en": "Match case",
+   "fr": "Respecter la casse"
+  },
+  {
+   "id": 135,
+   "field": "match_word",
+   "n": 0,
+   "en": "Match whole word",
+   "fr": "Mot entier"
+  },
+  {
+   "id": 136,
+   "field": "match_path",
+   "n": 0,
+   "en": "Match path",
+   "fr": "Chercher dans le chemin"
+  },
+  {
+   "id": 137,
+   "field": "match_regex",
+   "n": 0,
+   "en": "Regular expression",
+   "fr": "Expression régulière"
+  },
+  {
+   "id": 138,
+   "field": "match_content",
+   "n": 0,
+   "en": "Search inside files (slower)",
+   "fr": "Chercher dans le contenu (plus lent)"
+  },
+  {
+   "id": 139,
+   "field": "export_results",
+   "n": 0,
+   "en": "Export results…",
+   "fr": "Exporter les résultats…"
+  },
+  {
+   "id": 140,
+   "field": "export_title",
+   "n": 0,
+   "en": "Export results",
+   "fr": "Exporter les résultats"
+  },
+  {
+   "id": 141,
+   "field": "csv_files",
+   "n": 0,
+   "en": "CSV file",
+   "fr": "Fichier CSV"
+  },
+  {
+   "id": 142,
+   "field": "exported",
+   "n": 0,
+   "en": "Exported: {}",
+   "fr": "Exporté : {}"
+  },
+  {
+   "id": 143,
+   "field": "export_failed",
+   "n": 0,
+   "en": "The results could not be saved.",
+   "fr": "Les résultats n'ont pas pu être enregistrés."
+  },
+  {
+   "id": 144,
+   "field": "default_on",
+   "n": 0,
+   "en": "Folders now open in Plume FEx. Turn this off before removing Plume FEx.",
+   "fr": "Les dossiers s'ouvrent maintenant dans Plume FEx. Désactivez ceci avant de supprimer Plume FEx."
+  },
+  {
+   "id": 145,
+   "field": "default_off",
+   "n": 0,
+   "en": "Folders open in Windows Explorer again.",
+   "fr": "Les dossiers s'ouvrent de nouveau dans l'Explorateur Windows."
+  },
+  {
+   "id": 146,
+   "field": "registry_failed",
+   "n": 0,
+   "en": "Windows did not accept the change.",
+   "fr": "Windows n'a pas accepté le changement."
+  },
+  {
+   "id": 147,
+   "field": "copy_address",
+   "n": 0,
+   "en": "Copy address",
+   "fr": "Copier l'adresse"
+  },
+  {
+   "id": 148,
+   "field": "edit_address",
+   "n": 0,
+   "en": "Edit address",
+   "fr": "Modifier l'adresse"
+  },
+  {
+   "id": 149,
+   "field": "recent",
+   "n": 0,
+   "en": "Recent",
+   "fr": "Récents"
+  },
+  {
+   "id": 150,
+   "field": "categories",
+   "n": 0,
+   "en": "Categories",
+   "fr": "Catégories"
+  },
+  {
+   "id": 151,
+   "field": "new_category",
+   "n": 0,
+   "en": "New category",
+   "fr": "Nouvelle catégorie"
+  },
+  {
+   "id": 152,
+   "field": "new_category_dots",
+   "n": 0,
+   "en": "New category…",
+   "fr": "Nouvelle catégorie…"
+  },
+  {
+   "id": 153,
+   "field": "delete_category",
+   "n": 0,
+   "en": "Delete category",
+   "fr": "Supprimer la catégorie"
+  },
+  {
+   "id": 154,
+   "field": "color",
+   "n": 0,
+   "en": "Colour",
+   "fr": "Couleur"
+  },
+  {
+   "id": 155,
+   "field": "color_none",
+   "n": 0,
+   "en": "None",
+   "fr": "Aucune"
+  },
+  {
+   "id": 156,
+   "field": "move_up",
+   "n": 0,
+   "en": "Move up",
+   "fr": "Monter"
+  },
+  {
+   "id": 157,
+   "field": "move_down",
+   "n": 0,
+   "en": "Move down",
+   "fr": "Descendre"
+  },
+  {
+   "id": 158,
+   "field": "add_to_category",
+   "n": 0,
+   "en": "Add to category",
+   "fr": "Ajouter à une catégorie"
+  },
+  {
+   "id": 159,
+   "field": "add_to_category_dots",
+   "n": 0,
+   "en": "Add to category…",
+   "fr": "Ajouter à une catégorie…"
+  },
+  {
+   "id": 160,
+   "field": "remove_from_category",
+   "n": 0,
+   "en": "Remove from category",
+   "fr": "Retirer de la catégorie"
+  },
+  {
+   "id": 161,
+   "field": "remove_recent",
+   "n": 0,
+   "en": "Remove from recent",
+   "fr": "Retirer des récents"
+  },
+  {
+   "id": 162,
+   "field": "clear_recent",
+   "n": 0,
+   "en": "Clear recent folders",
+   "fr": "Effacer les dossiers récents"
+  },
+  {
+   "id": 163,
+   "field": "hide_recent",
+   "n": 0,
+   "en": "Hide recent folders",
+   "fr": "Masquer les dossiers récents"
+  },
+  {
+   "id": 164,
+   "field": "show_recent",
+   "n": 0,
+   "en": "Recent folders in the sidebar",
+   "fr": "Dossiers récents dans la barre latérale"
+  },
+  {
+   "id": 165,
+   "field": "added_to",
+   "n": 0,
+   "en": "Added to {}",
+   "fr": "Ajouté à {}"
+  },
+  {
+   "id": 166,
+   "field": "only_folders",
+   "n": 0,
+   "en": "Only folders can go in a category.",
+   "fr": "Seuls des dossiers vont dans une catégorie."
+  },
+  {
+   "id": 167,
+   "field": "add_to",
+   "n": 0,
+   "en": "Add to {}",
+   "fr": "Ajouter à {}"
+  },
+  {
+   "id": 168,
+   "field": "category_deleted",
+   "n": 0,
+   "en": "Category “{}” deleted. Its folders are untouched.",
+   "fr": "Catégorie « {} » supprimée. Ses dossiers restent intacts."
+  },
+  {
+   "id": 169,
+   "field": "open_mini",
+   "n": 0,
+   "en": "Open in a mini panel\tCtrl+right-click",
+   "fr": "Ouvrir dans un mini-panneau\tCtrl+clic droit"
+  },
+  {
+   "id": 170,
+   "field": "move_to",
+   "n": 0,
+   "en": "Move to {}",
+   "fr": "Déplacer vers {}"
+  },
+  {
+   "id": 171,
+   "field": "copy_to",
+   "n": 0,
+   "en": "Copy to {}",
+   "fr": "Copier vers {}"
+  },
+  {
+   "id": 172,
+   "field": "date_modified",
+   "n": 0,
+   "en": "Date modified",
+   "fr": "Date de modification"
+  },
+  {
+   "id": 173,
+   "field": "any_time",
+   "n": 0,
+   "en": "Any time",
+   "fr": "N'importe quand"
+  },
+  {
+   "id": 174,
+   "field": "today",
+   "n": 0,
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 175,
+   "field": "yesterday",
+   "n": 0,
+   "en": "Yesterday",
+   "fr": "Hier"
+  },
+  {
+   "id": 176,
+   "field": "this_week",
+   "n": 0,
+   "en": "This week",
+   "fr": "Cette semaine"
+  },
+  {
+   "id": 177,
+   "field": "last_week",
+   "n": 0,
+   "en": "Last week",
+   "fr": "La semaine dernière"
+  },
+  {
+   "id": 178,
+   "field": "this_month",
+   "n": 0,
+   "en": "This month",
+   "fr": "Ce mois-ci"
+  },
+  {
+   "id": 179,
+   "field": "this_year",
+   "n": 0,
+   "en": "This year",
+   "fr": "Cette année"
+  },
+  {
+   "id": 180,
+   "field": "any_size",
+   "n": 0,
+   "en": "Any size",
+   "fr": "N'importe quelle taille"
+  },
+  {
+   "id": 181,
+   "field": "size_empty",
+   "n": 0,
+   "en": "Empty (0 bytes)",
+   "fr": "Vide (0 octet)"
+  },
+  {
+   "id": 182,
+   "field": "size_small",
+   "n": 0,
+   "en": "Smaller than 1 MB",
+   "fr": "Moins de 1 Mo"
+  },
+  {
+   "id": 183,
+   "field": "size_medium",
+   "n": 0,
+   "en": "1 MB to 100 MB",
+   "fr": "De 1 Mo à 100 Mo"
+  },
+  {
+   "id": 184,
+   "field": "size_large",
+   "n": 0,
+   "en": "100 MB to 1 GB",
+   "fr": "De 100 Mo à 1 Go"
+  },
+  {
+   "id": 185,
+   "field": "size_huge",
+   "n": 0,
+   "en": "Larger than 1 GB",
+   "fr": "Plus de 1 Go"
+  },
+  {
+   "id": 186,
+   "field": "col_created",
+   "n": 0,
+   "en": "Date created",
+   "fr": "Date de création"
+  },
+  {
+   "id": 187,
+   "field": "clear_filters",
+   "n": 0,
+   "en": "Clear filters",
+   "fr": "Effacer les filtres"
+  }
+ ]
+}

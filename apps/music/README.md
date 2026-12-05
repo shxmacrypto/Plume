@@ -10,6 +10,16 @@ native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
 
 - **Search** YouTube Music as you type (songs with their artist, album, length and cover), with suggestions, recent
   searches and your own library in the same results.
+- **For you**, on the Search page before anything is typed: for the genres you listen to most, songs you do not have
+  yet ("Because you listen to…"), and two to four mixes made for you each day (your favorites and new songs of a
+  genre, and *Discoveries*), played like a playlist and kept as one with *Save to my playlists*. What you really
+  listen to counts too: songs played often lately weigh more, and an artist whose songs you skip again and again a
+  little less.
+- **Recap** (in the sidebar): for this month, this year or all time, the time you listened, how many different songs
+  and artists, your top 5 artists and songs (a click plays them), your top genres, the day and the hour you listen
+  most and your longest streak of days. *Save as picture* makes a 1080 × 1920 card of it (PNG, in your Pictures
+  folder by default) to share wherever you like; nothing is uploaded. It comes from your listening history, kept on
+  this PC only (Settings: switch it off, or erase it).
 - **Import a playlist** from a link: Spotify (playlist, album, song), Apple Music (playlist, album), SoundCloud (set,
   song), YouTube and YouTube Music playlists. Spotify and Apple Music songs are found on YouTube Music by their title,
   artist and length (100 songs in about 25 seconds; when a song exists only as its music video, that is used). A shared
@@ -30,9 +40,29 @@ native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
   (enhanced LRC), else from YouTube's automatic captions of the same recording, used only as times for the words of the
   lyrics (never shown; looked for once per song, while the lyrics are on screen); else the words are spread over their
   line.
+- **Translated lyrics**: *Translate* under the lyrics (or in their … menu) shows each line's translation, smaller,
+  under it, in the language of the interface; *Original* hides it. Only when clicked; kept for good, so the same
+  lyrics are never sent twice. Lyrics already in that language are said so, without asking anyone. Free through
+  MyMemory, without a key (about 5,000 characters a day for everyone on the same address: two or three songs), or
+  with your own DeepL API key (DeepL API Free: 500,000 characters a month), pasted in the settings. Japanese and
+  Chinese lyrics are recognized by their script when the interface is in that language.
+- **Lyrics in Latin letters**: for lyrics in a script you may not read, *Latin letters* under them (or in their …
+  menu) shows each line's reading, smaller, under it (above its translation when both are on), and stays on for the
+  next songs. Worked out on the PC from each script's public rules, nothing is sent: Korean in Revised Romanization
+  (with the sound changes between syllables that are certain: 같이 *gachi*, 신라 *silla*, 감사합니다 *gamsahamnida*),
+  Japanese kana in Hepburn (small kana, long vowels *ō*, っ doubling the next consonant), Russian, Ukrainian,
+  Bulgarian and Serbian Cyrillic in their usual systems (the language told from its letters), Greek (ELOT 743).
+  Kanji cannot be read without a dictionary: they stay as they are, and a song mostly in kanji gets no button; は and
+  へ are read *ha* and *he* even where they mean *wa* and *e*. Chinese (it would need a reading for every character)
+  and Arabic (it does not write its vowels) are not read: no button for them. Only in the lyrics beside Now playing
+  or the library, not over games nor on the Stage (where translations are not shown either).
+- **Music video** behind Now playing (the *Music video* background): the artist's own music video, muted, kept in
+  time with the song all along. Only the real one: the video's real title and channel are checked, and lyric videos,
+  "audio" uploads, visualizers and reposts are refused; in doubt, no video.
 - **Stage** (the *Stage* button of Now playing, or K): only the music video, and the line sung in the middle, its
-  words arriving one by one in letters of clear glass that bend the video behind them; or one word at a time. Esc goes
-  back.
+  words arriving one by one in letters of clear glass that bend the video behind them; or one word at a time. A heavy
+  bass shakes the letters: *Letters shake on the bass* in the settings (Off, Soft, Normal, Strong) says how easily and
+  how far; never with *Reduce motion*. Esc goes back.
 - **Your order**: drag a song of a playlist, or the selected ones together (Ctrl or Shift + click); the list scrolls near
   its edges. Alt + ↑ / ↓ from the keyboard, *Move to top* and *Move to bottom* in the menu, Ctrl + Z to undo. The queue
   that plays the playlist follows, without touching the song playing. A playlist imported again is completed: your order
@@ -56,10 +86,11 @@ native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
   *Join the Jam* while you are in one. On unless you switch it off in the settings; nothing is sent without the
   Discord app running on the PC.
 - **Settings**: theme (system, dark, light), accent color (from the cover or fixed), backgrounds, animations, lyrics
-  size, playback, equalizer, download format and folder, music folders, cache size, language (English, French).
+  size, playback, equalizer, download format and folder, music folders, cache size, language (the one chosen in Plume
+  Suite, or any of Plume's languages, each by its own name, from a menu).
 
 YouTube and SoundCloud sounds are fetched by [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloaded by itself at the
-first launch (its folder build, which starts faster, in `%LOCALAPPDATA%\Plume	ools\yt-dlp_win`, checked against the
+first launch (its folder build, which starts faster, in `%LOCALAPPDATA%\Plume\tools\yt-dlp_win`, checked against the
 release's SHA-256 and renewed when a new one is out, looked for every week); FFmpeg is only needed for animated covers
 and MP3 downloads.
 
@@ -86,17 +117,28 @@ and MP3 downloads.
 
 ## What goes online
 
-- YouTube Music's search, suggestions and radio (`music.youtube.com`), and the sound through yt-dlp.
+- YouTube Music's search, suggestions and radio (`music.youtube.com`), and the sound through yt-dlp (or straight
+  from the address yt-dlp found a moment before, for a song you point at). For a music video: its title and channel
+  from YouTube (`youtube.com/oembed`), then the video through yt-dlp.
 - The public page of a playlist you import (Spotify's embed page, Apple Music, SoundCloud).
 - Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video through yt-dlp (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, through yt-dlp, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify or Apple.
 - yt-dlp itself: `github.com/yt-dlp/yt-dlp` releases, at the first launch and when a new one is out.
 - Discord (when on): the song's title, artist and cover address go to the Discord app on this PC, through its local pipe; Discord shows them on your profile and fetches the cover itself.
 - Animated covers (when on): the iTunes search API and the album's Apple Music page.
+- Translated lyrics, only when you click *Translate* and the translation is not kept yet: the lines of the song's
+  lyrics (each different line once) go to MyMemory (`api.mymemory.translated.net`, which keeps what it is sent), or
+  to DeepL (`api-free.deepl.com` or `api.deepl.com`) with your key when you added one.
+- Suggestions for you (when on, the default): the titles and artists of the songs of your playlists go to Apple's search (`itunes.apple.com`) to learn their genre, and YouTube Music gives the songs (the radio of a few of your songs, once a day).
 
 - In a Jam only: the Jam server (`jam-server/`, a Cloudflare Worker): the name you typed, the queue and the position.
   It keeps nothing after the Jam and never stores names.
 
-Nothing else: no account, no statistics. The library, settings, cache and lyrics stay in `%LOCALAPPDATA%\Plume\Music`.
+Lyrics in Latin letters are worked out on the PC: nothing goes online for them.
+
+Nothing else: no account, no statistics. The library, settings, cache, lyrics and their translations stay in `%LOCALAPPDATA%\Plume\Music`.
+The listening history (`history.tsv` there: when each song started, how many seconds were heard, its title and
+artist; the last 100,000 songs) never leaves the PC: it is read only for the Recap and for *For you*, and the
+Recap's picture is made on the PC. Switch it off or erase it in the settings, under *Listening history*.
 
 ## Layout
 
@@ -106,18 +148,24 @@ src/wasapi.rs     the sound card (WASAPI, shared mode, event driven)
 src/yt.rs         YouTube Music search and radio, matching, fetching (yt-dlp), downloads and tags
 src/import.rs     playlist links: Spotify, Apple Music, SoundCloud, YouTube
 src/lyrics.rs     lyrics: what is kept per song, .lrc files, LRC parsing, when to look again
-src/lyrics/       names.rs (is it the same song?), lrclib.rs, youtube.rs (YouTube Music and captions), tags.rs (word
-                  times in a file), heard.rs and timing.rs (word times from automatic captions)
+src/lyrics/       names.rs (is it the same song?), lrclib.rs, youtube.rs (YouTube Music and captions), tags.rs (word times in a file), heard.rs and timing.rs (word times from automatic captions)
+src/translate.rs  translated lyrics: MyMemory (no key) or DeepL (your key), lines into requests and back, kept per lyrics
+src/romanize.rs   lyrics in Latin letters: Korean, Japanese kana, Cyrillic, Greek, on the PC
 src/order.rs      the order of a playlist: moving, undoing, the queue that follows, importing again
 src/viz.rs        what the visualizer hears: a lock-free tap of the sound, the spectrum, the beats
 src/art.rs        covers, their colors, Apple motion covers (FFmpeg), animated GIFs (WIC)
 src/library.rs    songs, playlists, likes, play counts, folder scan (lofty)
+src/history.rs    the listening history: one line per song heard (history.tsv), damaged lines skipped, bounded
+src/recap.rs      the Recap's numbers: totals, top artists, songs and genres, busiest day and hour, streak (local time)
+src/taste.rs      "For you": the genres of your songs (Apple's search), your top genres (weighed by what you really
+                  listen to), the rows and mixes made from them
 src/smtc.rs       Windows' media overlay and media keys
 src/taskbar.rs    the buttons under the window's preview in the taskbar
 src/jam/          the Jam: protocol, clock, what the player must do, the link to its server, Discord
 src/ui/           the window: sidebar, pages, player bar, settings; now.rs (now playing and its transition),
                   viz.rs (the backgrounds that follow the music), lyrics.rs, order.rs (selection and drag), anim.rs,
-                  stage.rs (the stage: the video and the words in glass)
+                  stage.rs (the stage: the video and the words in glass), recap.rs (the Recap page and the
+                  seconds heard), recap_card.rs (the picture to share, drawn offscreen and saved as PNG)
 ```
 
 ## Tests
@@ -129,5 +177,7 @@ cargo build --profile fast -p plume-music --features test-hook
 ```
 
 The test build answers JSON commands on 127.0.0.1 when `PLUME_MUSIC_TEST_PORT` is set (`state`, `click`, `search`,
-`import`, `play_result`, `set`, `mouse`, `order`, `spectrum`, `frames`…) and never makes a sound. `PLUME_MUSIC_DIR` gives
-it its own library; `PLUME_MUSIC_LRCLIB` and `PLUME_MUSIC_YTM` another lyrics server.
+`import`, `play_result`, `set`, `mouse`, `order`, `spectrum`, `frames`, `recap`…) and never makes a sound. `PLUME_MUSIC_DIR` gives
+it its own library; `PLUME_MUSIC_LRCLIB` and `PLUME_MUSIC_YTM` another lyrics server; `PLUME_MUSIC_MYMEMORY` and `PLUME_MUSIC_DEEPL` another translation server;
+`PLUME_MUSIC_ITUNES` another Apple search (genres of "For you") and `PLUME_MUSIC_TASTE_MS` the time between two
+genre questions.

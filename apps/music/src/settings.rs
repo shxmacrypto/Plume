@@ -87,6 +87,17 @@ pub struct Settings {
     pub overlay_minimize: bool,
     /// The stage (the music video and the words alone): one word at a time instead of the line filling up.
     pub stage_one: bool,
+    /// How hard a heavy bass shakes the letters of the stage: 0 off, 1 soft, 2 normal, 3 strong.
+    pub stage_shake: u8,
+    /// The lyrics' lines also in Latin letters, under them (when their script is read so: `romanize`).
+    pub lyrics_latin: bool,
+    /// "For you" on the Search page: the genres of the person's songs learned from Apple's search, songs and mixes
+    /// from YouTube Music. Off: nothing is asked.
+    pub foryou: bool,
+    /// The listening history (history.tsv, on this PC only), for the Recap and "For you". Off: nothing is kept.
+    pub history: bool,
+    /// The person's own DeepL key, to translate lyrics with DeepL ("": MyMemory's free service, no key).
+    pub deepl_key: String,
 }
 
 impl Default for Settings {
@@ -138,6 +149,11 @@ impl Default for Settings {
             overlay_rects: Default::default(),
             overlay_minimize: true,
             stage_one: false,
+            stage_shake: 2,
+            lyrics_latin: false,
+            foryou: true,
+            history: true,
+            deepl_key: String::new(),
         }
     }
 }
@@ -195,5 +211,13 @@ mod tests {
         // a settings file from before the glass
         let old: Settings = serde_json::from_str(r#"{"theme":"dark","overlay_theme":"card"}"#).unwrap();
         assert!(!old.glass && old.glass_strength == 0 && old.overlay_theme == "card");
+    }
+
+    #[test]
+    fn the_stage_shakes_as_before_and_latin_letters_are_asked_for() {
+        // a settings file from before these two: the shake of before (normal), no Latin letters
+        let old: Settings = serde_json::from_str(r#"{"theme":"dark","stage_one":true}"#).unwrap();
+        assert_eq!((old.stage_shake, old.lyrics_latin, old.stage_one), (2, false, true));
+        assert_eq!(Settings::default().stage_shake, 2);
     }
 }

@@ -188,6 +188,7 @@ impl App {
         }
         self.paint_top(c, w);
         self.paint_caption(c, w, cx);
+        self.paint_lang_menu(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit(&fields);
     }

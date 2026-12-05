@@ -30,6 +30,24 @@ pub fn request(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>) -
 }
 
 fn request_max(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> {
+    let mut out = Vec::new();
+    let status = request_with(method, url, headers, body, &mut |_, b| {
+        out.extend_from_slice(b);
+        if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
+    })?;
+    Ok((status, out))
+}
+
+/// Where a body goes as it arrives: (status, bytes); an error stops the transfer.
+pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>;
+
+/// A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound. `sink` stops
+/// the transfer by returning an error.
+pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> {
+    request_with("GET", url, headers, None, sink)
+}
+
+fn request_with(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, sink: Sink) -> Result<u16, String> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -79,19 +97,16 @@ fn request_max(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, m
         sent.map_err(|e| format!("request failed: {}", e.message()))?;
         let (mut status, mut len) = (0u32, 4u32);
         let _ = HttpQueryInfoW(req.0, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut status as *mut u32 as _), &mut len, None);
-        let (mut out, mut buf) = (Vec::new(), vec![0u8; 32 * 1024]);
+        let mut buf = vec![0u8; 32 * 1024];
         loop {
             let mut n = 0u32;
             InternetReadFile(req.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut n).map_err(|e| e.message().to_string())?;
             if n == 0 {
                 break;
             }
-            out.extend_from_slice(&buf[..n as usize]);
-            if out.len() > max {
-                return Err("answer too large".into());
-            }
+            sink(status as u16, &buf[..n as usize])?;
         }
-        Ok((status as u16, out))
+        Ok(status as u16)
     }
 }
 

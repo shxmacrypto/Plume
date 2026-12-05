@@ -5,9 +5,124 @@ use crate::{
     i18n::{fill, tr},
     settings::{DAYS, IMAGE_MB, MAX_ITEMS, SECRET_MINUTES},
 };
-use plume_ui::{Align, Canvas, Color, Font, Rect, icons, rect};
+use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, icons, m, rect};
+
+/// The height of a line of the language list.
+const LANG_ROW: f32 = 32.0;
+
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
+}
 
 impl App {
+    /// The Language setting, right-aligned in `r`: the language in use by its own name; a click opens the list.
+    fn lang_row(&mut self, c: &mut Canvas, r: Rect, current: &str) {
+        let t = self.theme();
+        let name = lang_choices()[lang_index(current)].1;
+        let w = (c.text_width(name, Font::SmallBold) + 56.0).max(180.0);
+        let b = rect(r.right() - w, r.y + (r.h - 34.0) / 2.0, w, 34.0);
+        let open = self.lang_menu.is_some();
+        c.fill_round(b, 17.0, if open || self.hovered(&Hit::LangOpen) { t.fill2 } else { t.fill });
+        if open {
+            c.stroke_round(b.inset(0.5), 17.0, t.ring, 1.0);
+        }
+        c.text(name, rect(b.x + 16.0, b.y, b.w - 44.0, b.h), Font::SmallBold, t.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 30.0, b.y + 9.0, 16.0, 16.0), t.t2);
+        self.hits.add(b, Hit::LangOpen);
+        self.lang_at = b;
+    }
+
+    /// The open list of languages, under its row (above it when there is more room there), the current one ticked.
+    /// Over everything: a click outside it closes it.
+    pub fn paint_lang_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some(hi) = self.lang_menu else { return };
+        let t = self.theme();
+        let items = lang_choices();
+        let cur = lang_index(&self.model.borrow().set.lang);
+        let a = self.lang_at;
+        let full = items.len() as f32 * LANG_ROW + 12.0;
+        let (below, above) = (h - 8.0 - (a.bottom() + 6.0), a.y - 6.0 - (m::TITLE_H + 8.0));
+        let bh = full.min(below.max(above)).max(LANG_ROW + 12.0);
+        let y = if below >= full || below >= above { a.bottom() + 6.0 } else { a.y - 6.0 - bh };
+        let bw = a.w.max(200.0);
+        let r = rect((a.right() - bw).max(8.0), y, bw, bh);
+        self.lang_box = r;
+        self.lang_scroll = self.lang_scroll.clamp(0.0, (full - bh).max(0.0));
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::LangShut);
+        c.fill_round(r, 14.0, if t.dark { t.solid2 } else { t.solid });
+        c.stroke_round(r, 14.0, t.ring, 1.0);
+        let inner = r.inset_xy(6.0, 6.0);
+        c.clip(inner);
+        for (k, (_, name)) in items.iter().enumerate() {
+            let line = rect(inner.x, inner.y + k as f32 * LANG_ROW - self.lang_scroll, inner.w, LANG_ROW);
+            if line.bottom() < inner.y || line.y > inner.bottom() {
+                continue;
+            }
+            if k == hi {
+                c.fill_round(line, 9.0, t.hover);
+            }
+            let on = k == cur;
+            c.text(name, rect(line.x + 12.0, line.y, line.w - 44.0, line.h), if on { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
+            if on {
+                c.icon(&icons::CHECK, rect(line.right() - 28.0, line.y + (line.h - 16.0) / 2.0, 16.0, 16.0), t.accent);
+            }
+            let vis = line.intersect(&inner);
+            if !vis.is_empty() {
+                self.hits.add(vis, Hit::Lang(k));
+            }
+        }
+        c.unclip();
+    }
+
+    pub fn lang_act(&mut self, h: Hit, cx: &mut Cx) {
+        match h {
+            Hit::LangOpen => {
+                let cur = lang_index(&self.model.borrow().set.lang);
+                self.lang_menu = Some(cur);
+                self.lang_scroll = (cur as f32 * LANG_ROW - 3.0 * LANG_ROW).max(0.0);
+            }
+            Hit::Lang(i) => {
+                self.lang_menu = None;
+                let choices = lang_choices();
+                let code = choices[i.min(choices.len() - 1)].0;
+                self.change_setting(|s| s.lang = code.into(), cx);
+            }
+            _ => self.lang_menu = None,
+        }
+        cx.repaint();
+    }
+
+    /// The keys of the open list of languages: arrows, Home, End, Enter, Esc.
+    pub fn lang_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(hi) = self.lang_menu else { return };
+        let last = lang_choices().len() - 1;
+        let hi = match vk {
+            0x26 => hi.saturating_sub(1),
+            0x28 => (hi + 1).min(last),
+            0x24 => 0,
+            0x23 => last,
+            0x0D | 0x20 => return self.lang_act(Hit::Lang(hi), cx),
+            0x1B => return self.lang_act(Hit::LangShut, cx),
+            _ => return,
+        };
+        self.lang_menu = Some(hi);
+        // the line stays in sight
+        let (top, h) = (hi as f32 * LANG_ROW, self.lang_box.h - 12.0);
+        if top < self.lang_scroll {
+            self.lang_scroll = top;
+        } else if top + LANG_ROW > self.lang_scroll + h {
+            self.lang_scroll = top + LANG_ROW - h;
+        }
+        cx.repaint();
+    }
+
     fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
         let t = self.theme();
         c.text(title, rect(x, y, w, 28.0), Font::Large, t.t1, Align::Left);
@@ -240,8 +355,7 @@ impl App {
         self.choices(c, r, &[tr("System"), tr("Dark"), tr("Light")], cur, "theme");
         y += r.h + 1.0;
         let r = self.row(c, x, y, w, tr("Language"), "");
-        let cur = ["system", "en", "fr"].iter().position(|s| *s == set.lang).unwrap_or(0);
-        self.choices(c, r, &[tr("System"), "English", "Français"], cur, "lang");
+        self.lang_row(c, r, &set.lang);
         y += r.h + 26.0;
         c.text(&format!("Plume Clipboard {}", plume_update::VERSION), rect(x, y, w, 20.0), Font::Small, t.t3, Align::Left);
         y += 40.0;
@@ -249,5 +363,29 @@ impl App {
         c.unclip();
         self.content_h = y + self.scroll - area.y;
         self.scroll = self.scroll.min((self.content_h - area.h).max(0.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_is_offered() {
+        use crate::settings::Settings;
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
+        }
     }
 }

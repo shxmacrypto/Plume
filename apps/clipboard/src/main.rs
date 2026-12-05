@@ -12,6 +12,8 @@ mod crypto;
 mod detect;
 mod hotkey;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod image;
 mod input;
 mod model;

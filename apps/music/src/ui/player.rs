@@ -146,7 +146,9 @@ impl App {
         let sender = self.win.sender();
         let gain = self.gain(&t);
         std::thread::spawn(move || {
+            let asked = std::time::Instant::now();
             let r = yt::fetch(&t);
+            crate::clip::log(format!("play {}: sound fetched in {:.2}s", t.key, asked.elapsed().as_secs_f64()));
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
                 if app.load_gen != g {
@@ -270,6 +272,52 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Every tick: the audio addresses of the songs likely to be played next are asked for ahead, so that Play only
+    /// has to download (see yt::resolve_ahead): the row under the pointer for a moment, then the page's first rows.
+    /// Only when that wish changes.
+    pub fn ahead_tick(&mut self) {
+        // (the row under the pointer, since when; the last wish)
+        static LAST: std::sync::Mutex<(Option<usize>, Option<std::time::Instant>, Vec<String>)> = std::sync::Mutex::new((None, None, Vec::new()));
+        use super::{Hit, View};
+        let under = match self.hover {
+            Some(Hit::Row(i) | Hit::RowPlay(i)) => Some(i),
+            _ => None,
+        };
+        // (only the rows needed: a library page can hold thousands)
+        let (first, pointed): (Vec<String>, Option<String>) = match &self.view {
+            View::Search => {
+                let k = self.page_keys();
+                (k.iter().take(3).cloned().collect(), under.and_then(|i| k.get(i).cloned()))
+            }
+            View::Songs | View::Liked | View::Playlist(_) | View::Album(_) | View::Artist(_) => {
+                // (not recomputed while a row is pressed or dragged: the drag reorders them)
+                if self.pressed.is_none() && self.drag.is_none() {
+                    self.refresh_rows();
+                }
+                (self.rows.iter().take(3).cloned().collect(), under.and_then(|i| self.rows.get(i).cloned()))
+            }
+            _ => (Vec::new(), None),
+        };
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if under != last.0 {
+            *last = (under, Some(std::time::Instant::now()), std::mem::take(&mut last.2));
+        }
+        let dwelt = last.1.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(250));
+        let mut wish: Vec<String> = pointed.filter(|_| dwelt).into_iter().collect();
+        for k in &first {
+            if !wish.contains(k) {
+                wish.push(k.clone());
+            }
+        }
+        if wish == last.2 {
+            return;
+        }
+        let tracks: Vec<Track> = wish.iter().filter_map(|k| self.lib.tracks.get(k).cloned()).collect();
+        last.2 = wish;
+        drop(last);
+        yt::resolve_ahead(&tracks);
     }
 
     /// The queue is ending: similar songs from YouTube Music's radio of the last one.
@@ -584,6 +632,7 @@ impl App {
 
     pub fn update_smtc(&mut self) {
         self.update_presence();
+        crate::today::publish(self.current(), &self.st);
         let Some(t) = self.current().cloned() else { return };
         let cover = art::source(&t).and_then(|s| art::cached(&s));
         if let Some(s) = &mut self.smtc {

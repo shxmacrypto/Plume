@@ -1,0 +1,841 @@
+{
+ "app": "cut",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Project",
+   "fr": "Projet"
+  },
+  {
+   "id": 1,
+   "en": "Cannot create the project",
+   "fr": "Impossible de créer le projet"
+  },
+  {
+   "id": 2,
+   "en": "{} file(s) of this project cannot be found",
+   "fr": "{} fichier(s) de ce projet sont introuvables"
+  },
+  {
+   "id": 3,
+   "en": "Cannot open the project",
+   "fr": "Impossible d'ouvrir le projet"
+  },
+  {
+   "id": 4,
+   "en": "Open a project",
+   "fr": "Ouvrir un projet"
+  },
+  {
+   "id": 5,
+   "en": "Nothing to split under the playhead",
+   "fr": "Rien à couper sous la tête de lecture"
+  },
+  {
+   "id": 6,
+   "en": "Gap closed",
+   "fr": "Espace refermé"
+  },
+  {
+   "id": 7,
+   "en": "Select the clip a transition leads into",
+   "fr": "Sélectionnez le clip où mène la transition"
+  },
+  {
+   "id": 8,
+   "en": "Plume Cut needs FFmpeg to read videos: install it first",
+   "fr": "Plume Cut a besoin de FFmpeg pour lire les vidéos : installez-le d'abord"
+  },
+  {
+   "id": 9,
+   "en": "Import media",
+   "fr": "Importer des médias"
+  },
+  {
+   "id": 10,
+   "en": "Nothing to play",
+   "fr": "Rien à lire"
+  },
+  {
+   "id": 11,
+   "en": "The timeline is empty",
+   "fr": "La timeline est vide"
+  },
+  {
+   "id": 12,
+   "en": "None found: the processor encodes",
+   "fr": "Aucune trouvée : le processeur encode"
+  },
+  {
+   "id": 13,
+   "en": "Looking…",
+   "fr": "Recherche…"
+  },
+  {
+   "id": 14,
+   "en": "Saved",
+   "fr": "Enregistré"
+  },
+  {
+   "id": 15,
+   "en": "Your text",
+   "fr": "Votre texte"
+  },
+  {
+   "id": 16,
+   "en": "Snapping on",
+   "fr": "Magnétisme activé"
+  },
+  {
+   "id": 17,
+   "en": "Snapping off",
+   "fr": "Magnétisme désactivé"
+  },
+  {
+   "id": 18,
+   "en": "Title",
+   "fr": "Titre"
+  },
+  {
+   "id": 19,
+   "en": "Subtitle",
+   "fr": "Sous-titre"
+  },
+  {
+   "id": 20,
+   "en": "Caption on a box",
+   "fr": "Légende sur un fond"
+  },
+  {
+   "id": 21,
+   "en": "Your caption",
+   "fr": "Votre légende"
+  },
+  {
+   "id": 22,
+   "en": "Big and bold",
+   "fr": "Grand et gras"
+  },
+  {
+   "id": 23,
+   "en": "WOW",
+   "fr": "WOW"
+  },
+  {
+   "id": 24,
+   "en": "Main",
+   "fr": "Vidéo"
+  },
+  {
+   "id": 25,
+   "en": "Overlay",
+   "fr": "Calque"
+  },
+  {
+   "id": 26,
+   "en": "Text",
+   "fr": "Texte"
+  },
+  {
+   "id": 27,
+   "en": "Sound",
+   "fr": "Son"
+  },
+  {
+   "id": 28,
+   "en": "Music",
+   "fr": "Musique"
+  },
+  {
+   "id": 29,
+   "en": "Export",
+   "fr": "Exporter"
+  },
+  {
+   "id": 30,
+   "en": "Cut, arrange and export your videos, on this PC.",
+   "fr": "Coupez, assemblez et exportez vos vidéos, sur ce PC."
+  },
+  {
+   "id": 31,
+   "en": "New project",
+   "fr": "Nouveau projet"
+  },
+  {
+   "id": 32,
+   "en": "Open project",
+   "fr": "Ouvrir un projet"
+  },
+  {
+   "id": 33,
+   "en": "Recent projects",
+   "fr": "Projets récents"
+  },
+  {
+   "id": 34,
+   "en": "No projects yet",
+   "fr": "Aucun projet pour l'instant"
+  },
+  {
+   "id": 35,
+   "en": "Start a new one, or drop videos on this window.",
+   "fr": "Créez-en un, ou déposez des vidéos sur cette fenêtre."
+  },
+  {
+   "id": 36,
+   "en": "Plume Cut reads and exports videos with FFmpeg (about 100 MB, downloaded once).",
+   "fr": "Plume Cut lit et exporte les vidéos avec FFmpeg (environ 100 Mo, téléchargé une fois)."
+  },
+  {
+   "id": 37,
+   "en": "Downloading FFmpeg… {}%",
+   "fr": "Téléchargement de FFmpeg… {} %"
+  },
+  {
+   "id": 38,
+   "en": "FFmpeg could not be installed",
+   "fr": "FFmpeg n'a pas pu être installé"
+  },
+  {
+   "id": 39,
+   "en": "Install FFmpeg",
+   "fr": "Installer FFmpeg"
+  },
+  {
+   "id": 40,
+   "en": "Media",
+   "fr": "Médias"
+  },
+  {
+   "id": 41,
+   "en": "Transitions",
+   "fr": "Transitions"
+  },
+  {
+   "id": 42,
+   "en": "No media yet",
+   "fr": "Aucun média pour l'instant"
+  },
+  {
+   "id": 43,
+   "en": "Import videos, pictures and music, or drop them here.",
+   "fr": "Importez des vidéos, des photos et de la musique, ou déposez-les ici."
+  },
+  {
+   "id": 44,
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 45,
+   "en": "Reading {} file(s)…",
+   "fr": "Lecture de {} fichier(s)…"
+  },
+  {
+   "id": 46,
+   "en": "missing",
+   "fr": "introuvable"
+  },
+  {
+   "id": 47,
+   "en": "Click to add a text at the playhead.",
+   "fr": "Cliquez pour ajouter un texte à la tête de lecture."
+  },
+  {
+   "id": 48,
+   "en": "Select a clip that follows another, then pick how it begins.",
+   "fr": "Sélectionnez un clip qui en suit un autre, puis choisissez comment il commence."
+  },
+  {
+   "id": 49,
+   "en": "Cut",
+   "fr": "Cut"
+  },
+  {
+   "id": 50,
+   "en": "Crossfade",
+   "fr": "Fondu enchaîné"
+  },
+  {
+   "id": 51,
+   "en": "Dip to black",
+   "fr": "Passage au noir"
+  },
+  {
+   "id": 52,
+   "en": "Add clips to the timeline to see them here",
+   "fr": "Ajoutez des clips à la timeline pour les voir ici"
+  },
+  {
+   "id": 53,
+   "en": "Exporting…",
+   "fr": "Exportation…"
+  },
+  {
+   "id": 54,
+   "en": "about {} left",
+   "fr": "encore {} environ"
+  },
+  {
+   "id": 55,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 56,
+   "en": "Your video is ready",
+   "fr": "Votre vidéo est prête"
+  },
+  {
+   "id": 57,
+   "en": "Done",
+   "fr": "Terminé"
+  },
+  {
+   "id": 58,
+   "en": "Show in folder",
+   "fr": "Afficher dans le dossier"
+  },
+  {
+   "id": 59,
+   "en": "The export failed",
+   "fr": "L'exportation a échoué"
+  },
+  {
+   "id": 60,
+   "en": "Resolution",
+   "fr": "Résolution"
+  },
+  {
+   "id": 61,
+   "en": "Format",
+   "fr": "Format"
+  },
+  {
+   "id": 62,
+   "en": "16:9 YouTube",
+   "fr": "16:9 YouTube"
+  },
+  {
+   "id": 63,
+   "en": "9:16 TikTok, Reels",
+   "fr": "9:16 TikTok, Reels"
+  },
+  {
+   "id": 64,
+   "en": "1:1 Square",
+   "fr": "1:1 Carré"
+  },
+  {
+   "id": 65,
+   "en": "Video codec",
+   "fr": "Codec vidéo"
+  },
+  {
+   "id": 66,
+   "en": "H.264 (everywhere)",
+   "fr": "H.264 (partout)"
+  },
+  {
+   "id": 67,
+   "en": "Use the graphics card",
+   "fr": "Utiliser la carte graphique"
+  },
+  {
+   "id": 68,
+   "en": "Change",
+   "fr": "Changer"
+  },
+  {
+   "id": 69,
+   "en": "Keyboard shortcuts",
+   "fr": "Raccourcis clavier"
+  },
+  {
+   "id": 70,
+   "en": "Play / pause",
+   "fr": "Lecture / pause"
+  },
+  {
+   "id": 71,
+   "en": "Backwards, stop, forwards (again: faster)",
+   "fr": "Arrière, stop, avant (encore : plus vite)"
+  },
+  {
+   "id": 72,
+   "en": "One frame (Shift: one second)",
+   "fr": "Une image (Maj : une seconde)"
+  },
+  {
+   "id": 73,
+   "en": "Previous / next cut",
+   "fr": "Coupe précédente / suivante"
+  },
+  {
+   "id": 74,
+   "en": "Start / end",
+   "fr": "Début / fin"
+  },
+  {
+   "id": 75,
+   "en": "Split at the playhead",
+   "fr": "Couper à la tête de lecture"
+  },
+  {
+   "id": 76,
+   "en": "Delete the selected clips",
+   "fr": "Supprimer les clips sélectionnés"
+  },
+  {
+   "id": 77,
+   "en": "Delete and close the gap",
+   "fr": "Supprimer et refermer l'espace"
+  },
+  {
+   "id": 78,
+   "en": "Select several clips",
+   "fr": "Sélectionner plusieurs clips"
+  },
+  {
+   "id": 79,
+   "en": "Select everything",
+   "fr": "Tout sélectionner"
+  },
+  {
+   "id": 80,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 81,
+   "en": "Redo",
+   "fr": "Rétablir"
+  },
+  {
+   "id": 82,
+   "en": "Add a text",
+   "fr": "Ajouter un texte"
+  },
+  {
+   "id": 83,
+   "en": "Snapping on or off",
+   "fr": "Magnétisme activé ou non"
+  },
+  {
+   "id": 84,
+   "en": "Zoom the timeline",
+   "fr": "Zoomer la timeline"
+  },
+  {
+   "id": 85,
+   "en": "Show the whole timeline",
+   "fr": "Voir toute la timeline"
+  },
+  {
+   "id": 86,
+   "en": "Zoom around the mouse",
+   "fr": "Zoomer autour de la souris"
+  },
+  {
+   "id": 87,
+   "en": "Save now (saving is automatic)",
+   "fr": "Enregistrer (l'enregistrement est automatique)"
+  },
+  {
+   "id": 88,
+   "en": "New project / open a project",
+   "fr": "Nouveau projet / ouvrir un projet"
+  },
+  {
+   "id": 89,
+   "en": "Clear the selection, close a dialog",
+   "fr": "Désélectionner, fermer une fenêtre"
+  },
+  {
+   "id": 90,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 91,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 92,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 93,
+   "en": "Like Windows",
+   "fr": "Comme Windows"
+  },
+  {
+   "id": 94,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 95,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 96,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 97,
+   "en": "Export with the graphics card",
+   "fr": "Exporter avec la carte graphique"
+  },
+  {
+   "id": 98,
+   "en": "FFmpeg is not installed yet",
+   "fr": "FFmpeg n'est pas encore installé"
+  },
+  {
+   "id": 99,
+   "en": "Exports go to",
+   "fr": "Les exports vont dans"
+  },
+  {
+   "id": 100,
+   "en": "just now",
+   "fr": "à l'instant"
+  },
+  {
+   "id": 101,
+   "en": "{} min ago",
+   "fr": "il y a {} min"
+  },
+  {
+   "id": 102,
+   "en": "{} h ago",
+   "fr": "il y a {} h"
+  },
+  {
+   "id": 103,
+   "en": "{} days ago",
+   "fr": "il y a {} jours"
+  },
+  {
+   "id": 104,
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 105,
+   "en": "Left / right",
+   "fr": "Gauche / droite"
+  },
+  {
+   "id": 106,
+   "en": "Up / down",
+   "fr": "Haut / bas"
+  },
+  {
+   "id": 107,
+   "en": "Rotation",
+   "fr": "Rotation"
+  },
+  {
+   "id": 108,
+   "en": "Opacity",
+   "fr": "Opacité"
+  },
+  {
+   "id": 109,
+   "en": "Crop left",
+   "fr": "Rogner à gauche"
+  },
+  {
+   "id": 110,
+   "en": "Crop top",
+   "fr": "Rogner en haut"
+  },
+  {
+   "id": 111,
+   "en": "Crop right",
+   "fr": "Rogner à droite"
+  },
+  {
+   "id": 112,
+   "en": "Crop bottom",
+   "fr": "Rogner en bas"
+  },
+  {
+   "id": 113,
+   "en": "Volume",
+   "fr": "Volume"
+  },
+  {
+   "id": 114,
+   "en": "Fade in",
+   "fr": "Fondu d'entrée"
+  },
+  {
+   "id": 115,
+   "en": "Fade out",
+   "fr": "Fondu de sortie"
+  },
+  {
+   "id": 116,
+   "en": "Speed",
+   "fr": "Vitesse"
+  },
+  {
+   "id": 117,
+   "en": "Brightness",
+   "fr": "Luminosité"
+  },
+  {
+   "id": 118,
+   "en": "Contrast",
+   "fr": "Contraste"
+  },
+  {
+   "id": 119,
+   "en": "Saturation",
+   "fr": "Saturation"
+  },
+  {
+   "id": 120,
+   "en": "Box opacity",
+   "fr": "Opacité du fond"
+  },
+  {
+   "id": 121,
+   "en": "Animation length",
+   "fr": "Durée de l'animation"
+  },
+  {
+   "id": 122,
+   "en": "Transition length",
+   "fr": "Durée de la transition"
+  },
+  {
+   "id": 123,
+   "en": "Picture",
+   "fr": "Image"
+  },
+  {
+   "id": 124,
+   "en": "Colour",
+   "fr": "Couleur"
+  },
+  {
+   "id": 125,
+   "en": "Style",
+   "fr": "Style"
+  },
+  {
+   "id": 126,
+   "en": "Motion",
+   "fr": "Animation"
+  },
+  {
+   "id": 127,
+   "en": "{} clips selected",
+   "fr": "{} clips sélectionnés"
+  },
+  {
+   "id": 128,
+   "en": "Drag them together on the timeline, or delete them.",
+   "fr": "Déplacez-les ensemble sur la timeline, ou supprimez-les."
+  },
+  {
+   "id": 129,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 130,
+   "en": "Delete and close the gaps",
+   "fr": "Supprimer et refermer les espaces"
+  },
+  {
+   "id": 131,
+   "en": "Fit",
+   "fr": "Ajuster"
+  },
+  {
+   "id": 132,
+   "en": "Fill",
+   "fr": "Remplir"
+  },
+  {
+   "id": 133,
+   "en": "Reset",
+   "fr": "Réinitialiser"
+  },
+  {
+   "id": 134,
+   "en": "Crop",
+   "fr": "Rogner"
+  },
+  {
+   "id": 135,
+   "en": "Lower the music under voices",
+   "fr": "Baisser la musique sous les voix"
+  },
+  {
+   "id": 136,
+   "en": "While other sounds play, the music gets quieter by itself.",
+   "fr": "Pendant que d'autres sons jouent, la musique baisse d'elle-même."
+  },
+  {
+   "id": 137,
+   "en": "The clip keeps the same moment of the video: faster makes it shorter.",
+   "fr": "Le clip garde le même moment de la vidéo : plus vite le rend plus court."
+  },
+  {
+   "id": 138,
+   "en": "Font",
+   "fr": "Police"
+  },
+  {
+   "id": 139,
+   "en": "Bold",
+   "fr": "Gras"
+  },
+  {
+   "id": 140,
+   "en": "Box behind the text",
+   "fr": "Fond derrière le texte"
+  },
+  {
+   "id": 141,
+   "en": "Position",
+   "fr": "Position"
+  },
+  {
+   "id": 142,
+   "en": "Centre",
+   "fr": "Centrer"
+  },
+  {
+   "id": 143,
+   "en": "None",
+   "fr": "Aucune"
+  },
+  {
+   "id": 144,
+   "en": "Fade",
+   "fr": "Fondu"
+  },
+  {
+   "id": 145,
+   "en": "Rise",
+   "fr": "Montée"
+  },
+  {
+   "id": 146,
+   "en": "Slide",
+   "fr": "Glissement"
+  },
+  {
+   "id": 147,
+   "en": "Coming in",
+   "fr": "À l'entrée"
+  },
+  {
+   "id": 148,
+   "en": "Going out",
+   "fr": "À la sortie"
+  },
+  {
+   "id": 149,
+   "en": "Transition in",
+   "fr": "Transition d'entrée"
+  },
+  {
+   "id": 150,
+   "en": "Place this clip right after another one to add a transition.",
+   "fr": "Placez ce clip juste après un autre pour ajouter une transition."
+  },
+  {
+   "id": 151,
+   "en": "{} clips",
+   "fr": "{} clips"
+  },
+  {
+   "id": 152,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 153,
+   "en": "Frame",
+   "fr": "Cadre"
+  },
+  {
+   "id": 154,
+   "en": "Frames per second",
+   "fr": "Images par seconde"
+  },
+  {
+   "id": 155,
+   "en": "Select a clip on the timeline to change it. Projects save by themselves.",
+   "fr": "Sélectionnez un clip sur la timeline pour le modifier. Les projets s'enregistrent tout seuls."
+  },
+  {
+   "id": 156,
+   "en": "Drag media here, or click + on a clip of the bin",
+   "fr": "Glissez des médias ici, ou cliquez sur + d'un média de la bibliothèque"
+  },
+  {
+   "id": 157,
+   "en": "Save exports in",
+   "fr": "Enregistrer les exports dans"
+  },
+  {
+   "id": 158,
+   "en": "No room there",
+   "fr": "Pas de place ici"
+  },
+  {
+   "id": 159,
+   "en": "Unknown media",
+   "fr": "Média inconnu"
+  },
+  {
+   "id": 160,
+   "en": "Unknown track",
+   "fr": "Piste inconnue"
+  },
+  {
+   "id": 161,
+   "en": "That track does not take this kind of file",
+   "fr": "Cette piste ne prend pas ce type de fichier"
+  },
+  {
+   "id": 162,
+   "en": "No track for it",
+   "fr": "Aucune piste pour lui"
+  },
+  {
+   "id": 163,
+   "en": "That is not a sound file",
+   "fr": "Ce n'est pas un fichier son"
+  },
+  {
+   "id": 164,
+   "en": "That track does not take this kind of clip",
+   "fr": "Cette piste ne prend pas ce type de clip"
+  },
+  {
+   "id": 165,
+   "en": "A transition needs a clip right before this one",
+   "fr": "Une transition a besoin d'un clip juste avant celui-ci"
+  },
+  {
+   "id": 166,
+   "en": "Graphics card encoder failed: using the processor",
+   "fr": "L'encodeur de la carte graphique a échoué : le processeur prend le relais"
+  }
+ ]
+}

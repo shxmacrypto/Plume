@@ -2,6 +2,44 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.6.0 - 2026-12-05
+
+**Eleven languages, your Recap, and a Plume Suite that does more.** Every app, the installer and Plume Web now speak eleven languages. Plume Suite gains a Today page, one look for every app, a page for what starts with Windows and for keyboard shortcuts, a way to move everything to another PC, and repair. Plume Music shows your listening Recap, translates lyrics or reads them in Latin letters, and plays the artist's real music video in time with the sound.
+
+### All apps
+- **Nine more languages**: Español, Deutsch, Italiano, Português, Nederlands, Polski, Türkçe, 日本語 and 简体中文 join English and French. Plume follows the language of Windows; to choose another one, click the language's name at the bottom of Plume Suite. Each app's own Language setting now lists them all, and "System" follows that choice. The installer speaks them too. A text that is not translated yet is shown in English; the release notes stay in English and French.
+- **Translated by AI**: these nine languages have not been read by a native speaker yet. If a text reads wrong, tell us on Discord, or fix it yourself: a translation is one line of one JSON file in `tools/i18n` on GitHub.
+- **One look for every app**: *Settings > Appearance* in Plume Suite sets the theme (like Windows, light, dark), the accent colour and the size of text and interface (90 to 150 %) once. Plume Suite changes at once, the other apps the next time they open. An app's own theme or colour, when you set one there, still wins.
+
+### Plume Suite
+- **Three tabs**: Apps, Today and Settings, in the title bar.
+- **Today**: one line per app that has something to say now: the song playing, your next event, the last backup and the next one, a file just received, a device connected to this PC, an export in progress, unread mail, free space on the disk. A click opens the app. Everything is read on your PC; nothing about your passwords, mail subjects or clipboard is ever shown.
+- **Startup and shortcuts**: which Plume apps start with Windows, each with a switch, and every keyboard shortcut that works everywhere, with a warning when two apps want the same keys or when Windows already uses them.
+- **More on each app's card** (the three dots): add the app to the desktop or remove it, start it with Windows, open its data folder.
+- **Move to another PC**: saves the settings and data of the apps you choose in one file, protected by a password if you like, and brings them back on another PC, keeping what was there aside so you can undo. Caches are left out. What Windows ties to this PC cannot move, and the page says so before you save: website sign-ins in Plume Web, mail account passwords, the encrypted clipboard history.
+- **Repair**: checks every installed file against the installer kept on your PC, shows what is missing or damaged, and puts it right without touching your data. If the kept installer is damaged, it is downloaded again and verified.
+- **Go back to the version before**: from the next update on, Plume Suite keeps the previous installer, and *Settings > Repair* can return to it in one click, after telling you what that means.
+
+### Plume Music
+- **Recap**: a new page with your time listened, top artists, songs and genres, the day and the hour you listen most and your best streak, for this month, this year or all time. *Save as picture* makes a card to share. It is built from a listening history kept on your PC only, never sent anywhere; switch it off or erase it in *Settings > Listening history*.
+- **For you follows what you really listen to**: the mixes and suggestions now weigh the songs you played lately, not only what is in your playlists, and an artist you keep skipping counts less.
+- **Translate the lyrics**: *Translate* in the lyrics panel shows each line in your language under the original. Free and without an account for two or three songs a day (the MyMemory service, which keeps the text it is sent); paste your own DeepL key in *Settings > Lyrics translation* for more. Nothing is sent before you click, and a translation is kept so it is never asked for twice.
+- **Lyrics in Latin letters**: for Korean, Japanese kana, Russian, Ukrainian, Bulgarian, Serbian and Greek lyrics, *Latin letters* shows the reading of each line under it, worked out on your PC. Kanji are left as they are; Chinese and Arabic are not read.
+- **The right music video**: only the artist's real music video is shown. Lyric videos, "audio" uploads, visualizers and channels that repost songs are refused, and when there is a doubt there is no video rather than a wrong one. The videos chosen by 1.5.0 are checked again once.
+- **In time with the sound**: the picture now follows the song all along, to a few milliseconds, also in videos that have an extra scene in the middle, after a jump in the song and after a pause.
+- **Suggestions**: the Search page, before you type, shows mixes made for you and songs you do not have yet. A mix can be saved as a playlist in one click. To learn their genre, the titles and artists of your songs go to Apple's public search; switch it off in *Settings > Suggestions for you*.
+- **Songs start sooner**: a song you point at, or one of the first of the page, now starts in less than half a second instead of about two.
+- **Stage**: the glass letters shake, one by one, when the bass is heavy. *Settings > Letters shake on the bass* sets how much: off, soft, normal or strong.
+- **Fixed**: a song was sometimes skipped right as it started, when another program (an antivirus, a sync tool) held its file for an instant. Plume Music now waits for it.
+
+### Plume Web
+- **Its dialogs in your language**: the messages that come from outside the page (uninstall, downloads, import, updates, the focus page, the reader's buttons) now follow the language too, and the first launch offers the eleven languages.
+- **Follows Plume Suite's look**: while its own theme, accent and interface size are on their defaults, Plume Web takes the ones chosen in Plume Suite.
+
+### Installer
+- **Clearer errors**: "a Plume file is still in use" and "this installer is damaged" are now said in plain words, in your language.
+- **Its version number is right** in every build (it could show an older one).
+
 ## 1.5.0 - 2026-12-04
 
 **On stage.** Plume Music gets a stage: the music video alone with the words in glass. Lyrics light up word by word, the taskbar gets play buttons, your song shows on Discord, and videos and songs start sooner.

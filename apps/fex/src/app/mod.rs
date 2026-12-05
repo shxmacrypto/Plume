@@ -4,6 +4,8 @@
 mod actions;
 pub mod format;
 pub mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 pub mod load;
 pub mod model;
 pub mod panel;

@@ -359,7 +359,6 @@ impl App {
                 self.panel_scroll = 0.0;
             }
             Sg::Theme => self.act(super::Act::Theme(["system", "dark", "light"][i.min(2)]), cx),
-            Sg::Lang => self.act(super::Act::Lang(["system", "en", "fr"][i.min(2)]), cx),
             Sg::Format => {
                 if let Some(super::Dialog::Export { format, .. }) = &mut self.dialog {
                     *format = [crate::wic::Format::Png, crate::wic::Format::Jpeg, crate::wic::Format::Webp][i.min(2)];

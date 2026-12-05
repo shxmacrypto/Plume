@@ -12,7 +12,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -72,15 +74,7 @@ pub fn ago(ft: u64, now: u64) -> String {
         return String::new();
     }
     let days = now.saturating_sub(ft) / (86_400 * 10_000_000);
-    let fr = french();
-    let (n, unit_en, unit_fr) = match days {
-        0 => return (if fr { "aujourd’hui" } else { "today" }).into(),
-        1 => return (if fr { "hier" } else { "yesterday" }).into(),
-        2..=60 => (days, "days", "jours"),
-        61..=730 => (days / 30, "months", "mois"),
-        _ => (days / 365, "years", "ans"),
-    };
-    if fr { format!("il y a {n} {unit_fr}") } else { format!("{n} {unit_en} ago") }
+    plume_ui::dates::ago(plume_ui::dates::lang(french()), days)
 }
 
 /// "1 item", "12 items".
@@ -89,6 +83,9 @@ pub fn items(n: u64) -> String {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if !french() {
         return en;
     }

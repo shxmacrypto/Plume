@@ -26,11 +26,11 @@
 
 | App | What it is |
 |---|---|
-| **Plume Suite** | The app that installs, opens, updates and removes the others. Nothing to download: the installer holds them all. |
+| **Plume Suite** | The app that installs, opens, updates and removes the others, and where you choose the language (eleven of them) and the look of them all. Its *Today* tab shows one line per app (the song playing, your next event, the last backup…); its settings list what starts with Windows and every keyboard shortcut, move everything to another PC in one file, check and repair the apps, and go back to the version before. Nothing to download: the installer holds them all. |
 | **Plume Web** | An ultra-light web browser on the WebView2 engine already in Windows. |
 | **[Plume FEx](apps/fex)** | A file explorer that opens folders in milliseconds and searches the whole PC as you type, without administrator rights. |
 | **[Plume Viewer](apps/viewer)** | Control this PC from your phone or any browser: scan a QR code, accept, and the screen, mouse and keyboard are yours. Direct and encrypted. |
-| **[Plume Music](apps/music)** | Your music files and YouTube Music, playlists imported from Spotify, Apple Music and SoundCloud, lyrics that light up word by word, a stage with the music video and the words in glass, animated covers and backgrounds, downloads. |
+| **[Plume Music](apps/music)** | Your music files and YouTube Music, playlists imported from Spotify, Apple Music and SoundCloud, lyrics that light up word by word, that you can translate or read in Latin letters, a stage with the music video and the words in glass, a Recap of your listening kept on your PC, animated covers and backgrounds, downloads. |
 | **[Plume Drop](apps/drop)** | Send files, photos and links between this PC and a phone: scan a QR code, the phone's browser does the rest. |
 | **[Plume Launcher](apps/launcher)** | Alt+Space, then type: apps, files, Windows settings pages and quick sums, in a few milliseconds. |
 | **[Plume Passwords](apps/passwords)** | An encrypted password vault with 2FA codes, a generator, a security report, auto-type and Windows Hello. Never online. |
@@ -70,7 +70,7 @@ The browser that weighs nothing.
 - **Video & audio download** — MP4, WEBM, MKV, MP3, WAV, FLAC… via yt-dlp + FFmpeg, installed on demand.
 - **Plume DevTools** — a docked panel with console, elements, network, storage and performance.
 - **Updates in one click** — Plume checks GitHub each time it starts (or right away with *Settings › About › Check now*), then downloads, verifies (SHA-256) and installs new versions itself. If GitHub is slow or down, it says so instead of hanging.
-- **For everyone** — French & English, light/dark themes, text size, high contrast, reduced motion, full keyboard support.
+- **For everyone** — eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Simplified Chinese), light/dark themes, text size, high contrast, reduced motion, full keyboard support.
 
 And much more, each feature optional and free when switched off:
 
@@ -98,7 +98,7 @@ And much more, each feature optional and free when switched off:
 - **[Plume Music](apps/music)**: listen together in a Jam, search YouTube Music, paste a Spotify, Apple Music or SoundCloud link to import a playlist,
   playlists in your own order, lyrics that light up word by word (also over your games with Ctrl+Shift+L), a stage with only the music video and the words in glass letters, visualizers, Apple Music's animated covers, a moving background (cover colors,
   the official music video, blur or your GIF), an optional liquid glass look, gapless and crossfade, a 10-band equalizer with presets, explicit or clean versions,
-  a cache that keeps the songs you love, autoplay of similar songs, downloads in M4A or MP3, media keys, play buttons in the taskbar, your song on your Discord profile. Native.
+  a cache that keeps the songs you love, autoplay of similar songs, downloads in M4A or MP3, media keys, play buttons in the taskbar, your song on your Discord profile, mixes and songs suggested from the genres you listen to. Native.
 - **[Plume Mail](apps/mail)**: several accounts, new mail pushed by the server, HTML shown as text with nothing loaded or run, the mailbox kept offline. It explains the app password Gmail, Yahoo, iCloud and Fastmail ask for; Outlook.com and Microsoft 365 are not supported yet.
 
 Their READMEs list what they do, their keys and what they don't do yet.
@@ -119,7 +119,7 @@ Requires Windows 10 or 11 (64-bit). Plume Web also needs the **WebView2 Runtime*
 
 ## Privacy
 
-No Plume app has an account or telemetry. Everything stays in `%LOCALAPPDATA%\Plume`. Plume FEx goes online only for the SFTP servers you connect to; Plume Mail only talks to your mail servers (and, when you add an account, asks its domain for their addresses). Plume Viewer keeps a small link to its relay (a Cloudflare Worker, [apps/viewer/relay](apps/viewer/relay)) so phones can find the PC by its ID: the relay sees the ID and the devices' addresses, never the screen, the code or the password (the screen goes directly between the two devices, encrypted); STUN (`stun.cloudflare.com`) tells the PC its public address when a session starts. Plume Music talks to YouTube Music (search, radio, and the sound through yt-dlp, which it downloads from yt-dlp's GitHub releases at the first launch and checks every week), to LRCLIB and YouTube for lyrics and for when each word is sung, to the Discord app on your PC to show your song on your profile unless you switch that off (Discord then fetches the cover itself), to the Jam server (a Cloudflare Worker, [apps/music/jam-server](apps/music/jam-server)) only while you are in a Jam: it sees the names people chose, the songs and the listening position, never any sound, to the pages of the playlists you import, and to Apple's iTunes search for animated covers when they are on (details in [apps/music](apps/music)). Plume Drop only listens on your local network, for the phones you allow. Plume Calendar downloads only the calendars you subscribe to, and Plume Convert and Plume Cut only FFmpeg, the first time they need it. Plume Launcher opens your browser only when you pick its web search line. Plume Passwords, Media, Task, Clean, Backup, Clipboard, PDF, Notepad, Create and Boost make no network connection at all (apart from the update check). Plume Suite and each app check this repository's latest release at start (the same request as below); Plume Suite also does it when you sign in to Windows, to show what is new with its pictures (from `raw.githubusercontent.com`), unless you switch that off. Plume Web only goes online when you ask it to, plus:
+No Plume app has an account or telemetry. Everything stays in `%LOCALAPPDATA%\Plume`. Plume FEx goes online only for the SFTP servers you connect to; Plume Mail only talks to your mail servers (and, when you add an account, asks its domain for their addresses). Plume Viewer keeps a small link to its relay (a Cloudflare Worker, [apps/viewer/relay](apps/viewer/relay)) so phones can find the PC by its ID: the relay sees the ID and the devices' addresses, never the screen, the code or the password (the screen goes directly between the two devices, encrypted); STUN (`stun.cloudflare.com`) tells the PC its public address when a session starts. Plume Music talks to YouTube Music (search, radio, and the sound through yt-dlp, which it downloads from yt-dlp's GitHub releases at the first launch and checks every week), to LRCLIB and YouTube for lyrics and for when each word is sung, to Apple's public search for the genre of the songs of your playlists (for its suggestions, unless you switch them off), to MyMemory, or to DeepL with your own key, with the lines of the lyrics you ask to translate (only when you click *Translate*; MyMemory keeps what it is sent), to YouTube for the title and channel of a music video before showing it, to the Discord app on your PC to show your song on your profile unless you switch that off (Discord then fetches the cover itself), to the Jam server (a Cloudflare Worker, [apps/music/jam-server](apps/music/jam-server)) only while you are in a Jam: it sees the names people chose, the songs and the listening position, never any sound, to the pages of the playlists you import, and to Apple's iTunes search for animated covers when they are on (details in [apps/music](apps/music)). Plume Drop only listens on your local network, for the phones you allow. Plume Calendar downloads only the calendars you subscribe to, and Plume Convert and Plume Cut only FFmpeg, the first time they need it. Plume Launcher opens your browser only when you pick its web search line. Plume Passwords, Media, Task, Clean, Backup, Clipboard, PDF, Notepad, Create and Boost make no network connection at all (apart from the update check). Plume Music's listening history and Recap, Plume Suite's Today page (each app writes a small `today.json` in its own folder, read only by Plume Suite) and the file made by *Move to another PC* never leave your PC unless you move them yourself. Plume Suite and each app check this repository's latest release at start (the same request as below); Plume Suite's *Repair* downloads the installer of your version from this repository's releases only when the copy kept on your PC is missing or damaged; Plume Suite also does it when you sign in to Windows, to show what is new with its pictures (from `raw.githubusercontent.com`), unless you switch that off. Plume Web only goes online when you ask it to, plus:
 
 | Request | When | Can be turned off |
 |---|---|---|
@@ -164,6 +164,20 @@ The code style is set in `rustfmt.toml` (lines up to 160 columns). `vendor/wry` 
 
 `vendor/wry` is a copy of wry 0.53.5 with two small changes: the WebView2 profile name used by containers, and page messages from addresses that `http::Uri` can't parse (such as local `file:///` pages) no longer crash Plume (see `vendor/wry/PLUME.md`). The root `Cargo.toml` points to it with `[patch.crates-io]`.
 
+## Languages
+
+English and French are written in the code. The nine others (Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Simplified Chinese) are JSON files in `tools/i18n/<code>/`, one per app, keyed by a number each text keeps for good; a text without a translation is shown in English. After changing a text or a translation:
+
+```powershell
+python tools/i18n/extract.py; node tools/i18n/web_extract.js   # the texts of the apps -> tools/i18n/en
+python tools/i18n/check.py es                                  # what is missing or wrong in a language
+python tools/i18n/generate.py                                  # writes every i18n_more.rs (and Plume Web's i18n_more.js)
+```
+
+The language is chosen once, in Plume Suite (the link at the bottom of its window), for every app; without a choice it is Windows' language. Plume Web also has its own (its welcome screen and Settings › General › Language; *Automatic* follows Plume Suite, then Windows). Its texts are two files: `web` (its interface) and `web-native` (what it writes from Rust: dialogs, the focus page, the reader bar…). The release notes are in English and French.
+
+**These nine languages were translated by AI and no native speaker has read them yet.** If a text reads wrong, tell us on [Discord](https://discord.gg/dRdfgPbhkh) or fix it yourself: a translation is one line of one JSON file (`tools/i18n/<code>/<app>.json`, the English is next to it in `tools/i18n/en/<app>.json`), and a pull request with that single change is welcome.
+
 ## Publish a new version
 
 ```powershell
@@ -177,6 +191,8 @@ The code style is set in `rustfmt.toml` (lines up to 160 columns). `vendor/wry` 
 4. Installed copies see the new version at their next start (right away with *Check now* in Plume Suite) and install it in one click.
 
 The version number has a single source: `version` in `Cargo.toml` (`[workspace.package]`, shared by every app).
+
+**winget.** Once the release is published on GitHub, run `.\tools\winget.ps1 1.2.0`: it reads `dist\PlumeSetup.exe`, computes its SHA-256 and writes the manifests of that version (package `shxmacrypto.PlumeSuite`: version, installer, English and French) into `target\winget\1.2.0\`, then checks them with `winget validate` if winget is on the PC. Copy the four files to `manifests\s\shxmacrypto\PlumeSuite\1.2.0\` in a fork of [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) and open a pull request; once Microsoft merges it, `winget install shxmacrypto.PlumeSuite` installs that version.
 
 ## Project layout
 
@@ -205,6 +221,8 @@ crates/plume-defaults/  "Set as default": the file types an app can open instead
 launcher/          PlumeSetup.exe: holds the programs and installs, updates and removes them
 assets/brand/      every logo and icon (SVG sources, PNG, ICO)
 tools/             icon_res.rs (icons and version info of every .exe), site-notes.ps1 (release notes for the website)
+tools/i18n/        the texts of every app in the seven languages after English and French, as JSON, and the scripts
+                   that write each app's i18n_more.rs from them (see its README)
 vendor/wry/        wry 0.53.5 with two small changes (see vendor/wry/PLUME.md)
 docs/              the suite plan, screenshots
 build.ps1          builds dist\PlumeSetup.exe        release.ps1   publishes a version

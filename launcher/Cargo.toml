@@ -1,5 +1,6 @@
 [package]
 name = "plume-launcher"
+# (not the installer's version: build.rs takes the suite's, from the workspace Cargo.toml; release.ps1 still bumps this one)
 version = "1.4.1"
 edition = "2024"
 build = "build.rs"

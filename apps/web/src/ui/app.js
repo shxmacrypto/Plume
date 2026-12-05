@@ -77,13 +77,15 @@ function toast(k, v) {
 /* ---------- Réglages appliqués à l'interface ---------- */
 function applyCfg() {
   const c = C(), b = document.body.classList;
-  const l = c.lang && c.lang !== 'auto' ? c.lang : S.lang || (navigator.language || 'en').slice(0, 2);
-  const nl = TXT[l] ? l : 'en';
+  const nl = uiLang(c.lang, S.lang, navigator.language);
   if (nl !== LANG) { LANG = nl; document.documentElement.lang = nl; applyLang(); }
-  const light = c.theme === 'light' || (c.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+  // Plume Suite's choice (Settings > Appearance) while this app's own Theme and Accent are on their defaults
+  const hub = (S && S.hub) || {};
+  const theme = c.theme === 'system' && hub.theme ? hub.theme : c.theme;
+  const light = theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
   b.toggle('light', light); b.toggle('hc', !!c.contrast); b.toggle('rm', !!c.motion); b.toggle('big', !!c.bigTargets); b.toggle('fr', !!c.focusRings);
   b.toggle('vt', c.tabs === 'v'); b.toggle('vtn', c.tabs === 'v' && store.get('vtn', false));
-  const acc = c.accent || '#0a84ff';
+  const acc = ((!c.accent || c.accent === '#0a84ff') && hub.accent) || c.accent || '#0a84ff';
   document.documentElement.style.setProperty('--acc', acc);
   const n = parseInt(acc.slice(1), 16);
   document.documentElement.style.setProperty('--acc-ring', `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},.55)`);
@@ -1032,7 +1034,8 @@ function renderOnb() {
     html = `<div class="defbig" aria-hidden="true">${I.globe}</div><h1>${t('onb.defT')}</h1><p class="l">${t('onb.defSub')}</p>`
       + `<div class="acts"><button class="pill" data-o="def-later">${t('def.later')}</button><button class="pill pri" data-o="def-set">${t('onb.defBtn')}</button></div>`;
   } else if (ONB.step === 0) {
-    html = `<div class="seg" role="radiogroup" aria-label="Langue / Language" style="display:inline-flex;margin-bottom:26px;background:rgba(118,118,128,.24)">${[['fr', 'Français'], ['en', 'English']].map(([k, l]) => `<button role="radio" aria-checked="${LANG === k}" data-olang="${k}" style="color:#fff">${l}</button>`).join('')}</div><br>${logo()}<h1>${t('onb.hi')}</h1><p class="l">${t('onb.hiSub')}</p>`
+    // the language, preselected: the one chosen for Plume (Plume Suite), otherwise Windows', otherwise English (uiLang)
+    html = `<label class="olang">${I.globe}<select id="onblang" aria-label="${esc(t('g.lang'))}${LANG === 'en' ? '' : ' / Language'}">${plumeLangs().map(([k, l]) => `<option value="${k}" lang="${k}"${LANG === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><br>${logo()}<h1>${t('onb.hi')}</h1><p class="l">${t('onb.hiSub')}</p>`
       + `<form id="onbf"><label class="sr" for="onbn">${t('onb.name')}</label><input class="inp" id="onbn" maxlength="40" placeholder="${esc(t('onb.name'))}" value="${esc(ONB.name)}" autocomplete="given-name"></form>`
       + `<div class="acts" style="margin-top:22px"><button class="pill pri" data-o="next">${t('b.next')}</button></div>`;
   } else if (ONB.step === 1) {
@@ -1070,7 +1073,7 @@ function renderOnb() {
   el.innerHTML = `<div class="onbcap"><i class="dr" data-oc="drag"></i><button data-oc="min" aria-label="${esc(t('t.min'))}">&#xE921;</button><button data-oc="quit" class="cl" aria-label="${esc(t('t.close'))}">&#xE8BB;</button></div><div class="box">${html}${dots}</div>`;
   countUp(el);
   if (ONB.step === 0) {
-    const n = $('onbn'); setTimeout(() => n.focus(), 50);
+    const n = $('onbn'); setTimeout(() => { if (document.activeElement !== $('onblang')) n.focus(); }, 50);
     n.oninput = () => (ONB.name = n.value);
     $('onbf').onsubmit = (e) => { e.preventDefault(); ONB.step = 1; renderOnb(); };
   }
@@ -1078,9 +1081,8 @@ function renderOnb() {
 $('onb').addEventListener('mousedown', (e) => { if (e.target.dataset.oc === 'drag' && e.button === 0) { e.preventDefault(); send(e.detail === 2 ? 'max' : 'drag'); } });
 $('onb').addEventListener('click', (e) => {
   const oc = e.target.closest('button[data-oc]'); if (oc) return send(oc.dataset.oc);
-  const b = e.target.closest('[data-o],[data-om],[data-olang]');
+  const b = e.target.closest('[data-o],[data-om]');
   if (!b) return;
-  if (b.dataset.olang) { send('set', { k: 'lang', v: b.dataset.olang }); C().lang = b.dataset.olang; applyCfg(); return renderOnb(); }
   if (b.dataset.om) { ONB.mode = b.dataset.om; return renderOnb(); }
   const o = b.dataset.o;
   if (o === 'next') ONB.step++;
@@ -1091,7 +1093,10 @@ $('onb').addEventListener('click', (e) => {
   if (o === 'def-set' || o === 'def-later') { send(o); return finishOnb(); }
   renderOnb();
 });
-$('onb').addEventListener('change', (e) => { const id = e.target.dataset.imp; if (id != null) { e.target.checked ? IMP.sel.add(+id) : IMP.sel.delete(+id); renderOnb(); } });
+$('onb').addEventListener('change', (e) => {
+  // the language switch: the whole page changes at once (and the choice is kept, like in Settings)
+  if (e.target.id === 'onblang') { const v = e.target.value; send('set', { k: 'lang', v }); C().lang = v; applyCfg(); renderOnb(); return $('onblang').focus(); }
+  const id = e.target.dataset.imp; if (id != null) { e.target.checked ? IMP.sel.add(+id) : IMP.sel.delete(+id); renderOnb(); } });
 function finishOnb() {
   const name = ONB.name.trim();
   send('onboard', { name, mode: ONB.mode });

@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// "system", "dark", "light".
     pub theme: String,
@@ -86,6 +86,7 @@ impl Store {
     }
     pub fn save(&self) {
         save_json("plans.json", self);
+        crate::today::publish(self);
     }
     pub fn state(&self, id: u64) -> PlanState {
         self.states.get(&id).cloned().unwrap_or_default()

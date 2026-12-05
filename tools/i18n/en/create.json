@@ -1,0 +1,1331 @@
+{
+ "app": "create",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "What will you create?",
+   "fr": "Que voulez-vous créer ?"
+  },
+  {
+   "id": 1,
+   "en": "Edit a photo, or start a design from a size or a template. Everything stays on this PC.",
+   "fr": "Retouchez une photo, ou partez d'un format ou d'un modèle. Tout reste sur ce PC."
+  },
+  {
+   "id": 2,
+   "en": "Edit a photo",
+   "fr": "Retoucher une photo"
+  },
+  {
+   "id": 3,
+   "en": "Crop, straighten, adjust the light and colours, add a look, text or shapes, remove the background.",
+   "fr": "Recadrez, redressez, réglez la lumière et les couleurs, ajoutez un style, du texte ou des formes, détourez."
+  },
+  {
+   "id": 4,
+   "en": "Open a photo…",
+   "fr": "Ouvrir une photo…"
+  },
+  {
+   "id": 5,
+   "en": "PNG, JPEG, WebP, HEIC, GIF, BMP · or a .plumecreate project",
+   "fr": "PNG, JPEG, WebP, HEIC, GIF, BMP · ou un projet .plumecreate"
+  },
+  {
+   "id": 6,
+   "en": "Start a design",
+   "fr": "Créer un visuel"
+  },
+  {
+   "id": 7,
+   "en": "Custom size",
+   "fr": "Taille libre"
+  },
+  {
+   "id": 8,
+   "en": "Any width and height",
+   "fr": "Largeur et hauteur au choix"
+  },
+  {
+   "id": 9,
+   "en": "Templates",
+   "fr": "Modèles"
+  },
+  {
+   "id": 10,
+   "en": "Recent",
+   "fr": "Récents"
+  },
+  {
+   "id": 11,
+   "en": "Instagram post",
+   "fr": "Publication Instagram"
+  },
+  {
+   "id": 12,
+   "en": "Instagram portrait",
+   "fr": "Instagram portrait"
+  },
+  {
+   "id": 13,
+   "en": "Instagram story",
+   "fr": "Story Instagram"
+  },
+  {
+   "id": 14,
+   "en": "TikTok video cover",
+   "fr": "Couverture TikTok"
+  },
+  {
+   "id": 15,
+   "en": "YouTube thumbnail",
+   "fr": "Miniature YouTube"
+  },
+  {
+   "id": 16,
+   "en": "Poster A4",
+   "fr": "Affiche A4"
+  },
+  {
+   "id": 17,
+   "en": "Banner",
+   "fr": "Bannière"
+  },
+  {
+   "id": 18,
+   "en": "Bold story",
+   "fr": "Story percutante"
+  },
+  {
+   "id": 19,
+   "en": "Quote post",
+   "fr": "Citation"
+  },
+  {
+   "id": 20,
+   "en": "Video thumbnail",
+   "fr": "Miniature vidéo"
+  },
+  {
+   "id": 21,
+   "en": "Event poster",
+   "fr": "Affiche d'évènement"
+  },
+  {
+   "id": 22,
+   "en": "Clean banner",
+   "fr": "Bannière sobre"
+  },
+  {
+   "id": 23,
+   "en": "Untitled",
+   "fr": "Sans titre"
+  },
+  {
+   "id": 24,
+   "en": "Design",
+   "fr": "Visuel"
+  },
+  {
+   "id": 25,
+   "en": "Move and transform",
+   "fr": "Déplacer et transformer"
+  },
+  {
+   "id": 26,
+   "en": "Select",
+   "fr": "Sélection"
+  },
+  {
+   "id": 27,
+   "en": "Crop and straighten",
+   "fr": "Recadrer et redresser"
+  },
+  {
+   "id": 28,
+   "en": "Brush",
+   "fr": "Pinceau"
+  },
+  {
+   "id": 29,
+   "en": "Eraser",
+   "fr": "Gomme"
+  },
+  {
+   "id": 30,
+   "en": "Fill",
+   "fr": "Remplir"
+  },
+  {
+   "id": 31,
+   "en": "Eyedropper",
+   "fr": "Pipette"
+  },
+  {
+   "id": 32,
+   "en": "Text",
+   "fr": "Texte"
+  },
+  {
+   "id": 33,
+   "en": "Shapes",
+   "fr": "Formes"
+  },
+  {
+   "id": 34,
+   "en": "Clone and heal",
+   "fr": "Cloner et corriger"
+  },
+  {
+   "id": 35,
+   "en": "Remove background",
+   "fr": "Détourer"
+  },
+  {
+   "id": 36,
+   "en": "Hand",
+   "fr": "Main"
+  },
+  {
+   "id": 37,
+   "en": "Clone",
+   "fr": "Cloner"
+  },
+  {
+   "id": 38,
+   "en": "Heal",
+   "fr": "Corriger"
+  },
+  {
+   "id": 39,
+   "en": "Erase",
+   "fr": "Effacer"
+  },
+  {
+   "id": 40,
+   "en": "Restore",
+   "fr": "Rétablir"
+  },
+  {
+   "id": 41,
+   "en": "Size",
+   "fr": "Taille"
+  },
+  {
+   "id": 42,
+   "en": "Hardness",
+   "fr": "Dureté"
+  },
+  {
+   "id": 43,
+   "en": "Opacity",
+   "fr": "Opacité"
+  },
+  {
+   "id": 44,
+   "en": "Tolerance",
+   "fr": "Tolérance"
+  },
+  {
+   "id": 45,
+   "en": "Click a photo layer to fill an area, a shape or a text to recolour it.",
+   "fr": "Cliquez une photo pour remplir une zone, une forme ou un texte pour le recolorer."
+  },
+  {
+   "id": 46,
+   "en": "Deselect",
+   "fr": "Désélectionner"
+  },
+  {
+   "id": 47,
+   "en": "Invert",
+   "fr": "Inverser"
+  },
+  {
+   "id": 48,
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 49,
+   "en": "To layer",
+   "fr": "Vers un calque"
+  },
+  {
+   "id": 50,
+   "en": "To mask",
+   "fr": "Vers un masque"
+  },
+  {
+   "id": 51,
+   "en": "Crop",
+   "fr": "Recadrer"
+  },
+  {
+   "id": 52,
+   "en": "Drag on the canvas to select. Shift: square or circle.",
+   "fr": "Faites glisser sur le canevas pour sélectionner. Maj : carré ou cercle."
+  },
+  {
+   "id": 53,
+   "en": "Free",
+   "fr": "Libre"
+  },
+  {
+   "id": 54,
+   "en": "Original",
+   "fr": "Original"
+  },
+  {
+   "id": 55,
+   "en": "Straighten",
+   "fr": "Redresser"
+  },
+  {
+   "id": 56,
+   "en": "Apply",
+   "fr": "Appliquer"
+  },
+  {
+   "id": 57,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 58,
+   "en": "Colour",
+   "fr": "Couleur"
+  },
+  {
+   "id": 59,
+   "en": "Drag on the canvas. Shift keeps proportions.",
+   "fr": "Faites glisser sur le canevas. Maj garde les proportions."
+  },
+  {
+   "id": 60,
+   "en": "Click on the canvas to add text, on a text to change it.",
+   "fr": "Cliquez sur le canevas pour ajouter du texte, sur un texte pour le modifier."
+  },
+  {
+   "id": 61,
+   "en": "Click on the canvas to take its colour.",
+   "fr": "Cliquez sur le canevas pour prendre sa couleur."
+  },
+  {
+   "id": 62,
+   "en": "Click a layer to select it, Shift+click to add. Drag to move; handles scale and turn.",
+   "fr": "Cliquez un calque pour le choisir, Maj+clic pour en ajouter. Glissez pour déplacer ; les poignées agrandissent et tournent."
+  },
+  {
+   "id": 63,
+   "en": "{a} selected · arrows nudge, Shift+arrows by 10",
+   "fr": "{a} choisi(s) · flèches pour décaler, Maj+flèches de 10"
+  },
+  {
+   "id": 64,
+   "en": "Drag to move around. Space does the same with any tool.",
+   "fr": "Glissez pour vous déplacer. Espace fait de même avec tout outil."
+  },
+  {
+   "id": 65,
+   "en": "Paint to copy. Alt+click picks another source.",
+   "fr": "Peignez pour copier. Alt+clic choisit une autre source."
+  },
+  {
+   "id": 66,
+   "en": "Alt+click where to copy from.",
+   "fr": "Alt+clic là où copier."
+  },
+  {
+   "id": 67,
+   "en": "{a} × {b} px",
+   "fr": "{a} × {b} px"
+  },
+  {
+   "id": 68,
+   "en": "Layer",
+   "fr": "Calque"
+  },
+  {
+   "id": 69,
+   "en": "Adjust",
+   "fr": "Réglages"
+  },
+  {
+   "id": 70,
+   "en": "Looks",
+   "fr": "Styles"
+  },
+  {
+   "id": 71,
+   "en": "Layers",
+   "fr": "Calques"
+  },
+  {
+   "id": 72,
+   "en": "{a} layers",
+   "fr": "{a} calques"
+  },
+  {
+   "id": 73,
+   "en": "Group",
+   "fr": "Grouper"
+  },
+  {
+   "id": 74,
+   "en": "Ungroup",
+   "fr": "Dissocier"
+  },
+  {
+   "id": 75,
+   "en": "Flip",
+   "fr": "Retourner"
+  },
+  {
+   "id": 76,
+   "en": "Canvas",
+   "fr": "Canevas"
+  },
+  {
+   "id": 77,
+   "en": "{a} × {b} pixels",
+   "fr": "{a} × {b} pixels"
+  },
+  {
+   "id": 78,
+   "en": "Change the canvas size…",
+   "fr": "Changer la taille du canevas…"
+  },
+  {
+   "id": 79,
+   "en": "Click a layer on the canvas or in the list below to change it.",
+   "fr": "Cliquez un calque sur le canevas ou dans la liste ci-dessous pour le modifier."
+  },
+  {
+   "id": 80,
+   "en": "Blend",
+   "fr": "Fusion"
+  },
+  {
+   "id": 81,
+   "en": "Rotation",
+   "fr": "Rotation"
+  },
+  {
+   "id": 82,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 83,
+   "en": "Thin",
+   "fr": "Fin"
+  },
+  {
+   "id": 84,
+   "en": "Tone",
+   "fr": "Tons"
+  },
+  {
+   "id": 85,
+   "en": "Regular",
+   "fr": "Normal"
+  },
+  {
+   "id": 86,
+   "en": "Semi",
+   "fr": "Demi"
+  },
+  {
+   "id": 87,
+   "en": "Bold",
+   "fr": "Gras"
+  },
+  {
+   "id": 88,
+   "en": "Black",
+   "fr": "Noir"
+  },
+  {
+   "id": 89,
+   "en": "Letter spacing",
+   "fr": "Espacement"
+  },
+  {
+   "id": 90,
+   "en": "Line height",
+   "fr": "Interligne"
+  },
+  {
+   "id": 91,
+   "en": "Outline",
+   "fr": "Contour"
+  },
+  {
+   "id": 92,
+   "en": "Outline width",
+   "fr": "Épaisseur du contour"
+  },
+  {
+   "id": 93,
+   "en": "Shadow",
+   "fr": "Ombre"
+  },
+  {
+   "id": 94,
+   "en": "Shadow softness",
+   "fr": "Flou de l'ombre"
+  },
+  {
+   "id": 95,
+   "en": "Shadow distance",
+   "fr": "Distance de l'ombre"
+  },
+  {
+   "id": 96,
+   "en": "Shape",
+   "fr": "Forme"
+  },
+  {
+   "id": 97,
+   "en": "Gradient",
+   "fr": "Dégradé"
+  },
+  {
+   "id": 98,
+   "en": "Gradient angle",
+   "fr": "Angle du dégradé"
+  },
+  {
+   "id": 99,
+   "en": "Thickness",
+   "fr": "Épaisseur"
+  },
+  {
+   "id": 100,
+   "en": "Corner radius",
+   "fr": "Arrondi des coins"
+  },
+  {
+   "id": 101,
+   "en": "Photo",
+   "fr": "Photo"
+  },
+  {
+   "id": 102,
+   "en": "Works best on a subject in front of a plain background. Not AI: it reads the colours at the edges.",
+   "fr": "Idéal pour un sujet devant un fond uni. Pas d'IA : il lit les couleurs des bords."
+  },
+  {
+   "id": 103,
+   "en": "Mask",
+   "fr": "Masque"
+  },
+  {
+   "id": 104,
+   "en": "Add a mask",
+   "fr": "Ajouter un masque"
+  },
+  {
+   "id": 105,
+   "en": "Add a mask from the selection",
+   "fr": "Masque depuis la sélection"
+  },
+  {
+   "id": 106,
+   "en": "Mask on",
+   "fr": "Masque actif"
+  },
+  {
+   "id": 107,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 108,
+   "en": "Paint on the mask with the Remove background tool (K): Erase hides, Restore shows.",
+   "fr": "Peignez le masque avec l'outil Détourer (K) : Effacer cache, Rétablir montre."
+  },
+  {
+   "id": 109,
+   "en": "Select a layer to adjust it. Adjustments never change the layer itself: change them or reset them at any time.",
+   "fr": "Choisissez un calque pour le régler. Les réglages ne modifient jamais le calque : changez-les ou annulez-les quand vous voulez."
+  },
+  {
+   "id": 110,
+   "en": "Levels",
+   "fr": "Niveaux"
+  },
+  {
+   "id": 111,
+   "en": "Details",
+   "fr": "Détails"
+  },
+  {
+   "id": 112,
+   "en": "Exposure",
+   "fr": "Exposition"
+  },
+  {
+   "id": 113,
+   "en": "Brightness",
+   "fr": "Luminosité"
+  },
+  {
+   "id": 114,
+   "en": "Contrast",
+   "fr": "Contraste"
+  },
+  {
+   "id": 115,
+   "en": "Saturation",
+   "fr": "Saturation"
+  },
+  {
+   "id": 116,
+   "en": "Vibrance",
+   "fr": "Vibrance"
+  },
+  {
+   "id": 117,
+   "en": "Temperature",
+   "fr": "Température"
+  },
+  {
+   "id": 118,
+   "en": "Tint",
+   "fr": "Teinte"
+  },
+  {
+   "id": 119,
+   "en": "Black point",
+   "fr": "Point noir"
+  },
+  {
+   "id": 120,
+   "en": "White point",
+   "fr": "Point blanc"
+  },
+  {
+   "id": 121,
+   "en": "Midtones",
+   "fr": "Tons moyens"
+  },
+  {
+   "id": 122,
+   "en": "Sharpen",
+   "fr": "Netteté"
+  },
+  {
+   "id": 123,
+   "en": "Blur",
+   "fr": "Flou"
+  },
+  {
+   "id": 124,
+   "en": "Vignette",
+   "fr": "Vignette"
+  },
+  {
+   "id": 125,
+   "en": "Reset adjustments",
+   "fr": "Annuler les réglages"
+  },
+  {
+   "id": 126,
+   "en": "Select a layer (a photo works best) to give it a look in one click.",
+   "fr": "Choisissez un calque (une photo de préférence) pour lui donner un style en un clic."
+  },
+  {
+   "id": 127,
+   "en": "Strength",
+   "fr": "Intensité"
+  },
+  {
+   "id": 128,
+   "en": "Vivid",
+   "fr": "Éclatant"
+  },
+  {
+   "id": 129,
+   "en": "Warm",
+   "fr": "Chaud"
+  },
+  {
+   "id": 130,
+   "en": "Cool",
+   "fr": "Froid"
+  },
+  {
+   "id": 131,
+   "en": "Mono",
+   "fr": "Mono"
+  },
+  {
+   "id": 132,
+   "en": "Noir",
+   "fr": "Noir et blanc"
+  },
+  {
+   "id": 133,
+   "en": "Vintage",
+   "fr": "Rétro"
+  },
+  {
+   "id": 134,
+   "en": "Faded",
+   "fr": "Délavé"
+  },
+  {
+   "id": 135,
+   "en": "Film",
+   "fr": "Pellicule"
+  },
+  {
+   "id": 136,
+   "en": "Dusk",
+   "fr": "Crépuscule"
+  },
+  {
+   "id": 137,
+   "en": "Matte",
+   "fr": "Mat"
+  },
+  {
+   "id": 138,
+   "en": "Bright",
+   "fr": "Lumineux"
+  },
+  {
+   "id": 139,
+   "en": "No layers",
+   "fr": "Aucun calque"
+  },
+  {
+   "id": 140,
+   "en": "Normal",
+   "fr": "Normal"
+  },
+  {
+   "id": 141,
+   "en": "Multiply",
+   "fr": "Produit"
+  },
+  {
+   "id": 142,
+   "en": "Screen",
+   "fr": "Superposition"
+  },
+  {
+   "id": 143,
+   "en": "Overlay",
+   "fr": "Incrustation"
+  },
+  {
+   "id": 144,
+   "en": "Darken",
+   "fr": "Obscurcir"
+  },
+  {
+   "id": 145,
+   "en": "Lighten",
+   "fr": "Éclaircir"
+  },
+  {
+   "id": 146,
+   "en": "Color dodge",
+   "fr": "Densité couleur −"
+  },
+  {
+   "id": 147,
+   "en": "Color burn",
+   "fr": "Densité couleur +"
+  },
+  {
+   "id": 148,
+   "en": "Hard light",
+   "fr": "Lumière crue"
+  },
+  {
+   "id": 149,
+   "en": "Soft light",
+   "fr": "Lumière tamisée"
+  },
+  {
+   "id": 150,
+   "en": "Difference",
+   "fr": "Différence"
+  },
+  {
+   "id": 151,
+   "en": "Exclusion",
+   "fr": "Exclusion"
+  },
+  {
+   "id": 152,
+   "en": "Hue",
+   "fr": "Teinte"
+  },
+  {
+   "id": 153,
+   "en": "Color",
+   "fr": "Couleur"
+  },
+  {
+   "id": 154,
+   "en": "Luminosity",
+   "fr": "Luminosité"
+  },
+  {
+   "id": 155,
+   "en": "Background",
+   "fr": "Fond"
+  },
+  {
+   "id": 156,
+   "en": "Painting",
+   "fr": "Peinture"
+  },
+  {
+   "id": 157,
+   "en": "Rectangle",
+   "fr": "Rectangle"
+  },
+  {
+   "id": 158,
+   "en": "Ellipse",
+   "fr": "Ellipse"
+  },
+  {
+   "id": 159,
+   "en": "Line",
+   "fr": "Ligne"
+  },
+  {
+   "id": 160,
+   "en": "Arrow",
+   "fr": "Flèche"
+  },
+  {
+   "id": 161,
+   "en": "Your text",
+   "fr": "Votre texte"
+  },
+  {
+   "id": 162,
+   "en": "copy",
+   "fr": "copie"
+  },
+  {
+   "id": 163,
+   "en": "Type your text",
+   "fr": "Tapez votre texte"
+  },
+  {
+   "id": 164,
+   "en": "New design or photo…",
+   "fr": "Nouveau visuel ou photo…"
+  },
+  {
+   "id": 165,
+   "en": "Open…",
+   "fr": "Ouvrir…"
+  },
+  {
+   "id": 166,
+   "en": "Save project",
+   "fr": "Enregistrer le projet"
+  },
+  {
+   "id": 167,
+   "en": "Save project as…",
+   "fr": "Enregistrer le projet sous…"
+  },
+  {
+   "id": 168,
+   "en": "Export…",
+   "fr": "Exporter…"
+  },
+  {
+   "id": 169,
+   "en": "Place a photo…",
+   "fr": "Importer une photo…"
+  },
+  {
+   "id": 170,
+   "en": "Place a photo",
+   "fr": "Importer une photo"
+  },
+  {
+   "id": 171,
+   "en": "Canvas size…",
+   "fr": "Taille du canevas…"
+  },
+  {
+   "id": 172,
+   "en": "Canvas size",
+   "fr": "Taille du canevas"
+  },
+  {
+   "id": 173,
+   "en": "Keyboard shortcuts",
+   "fr": "Raccourcis clavier"
+  },
+  {
+   "id": 174,
+   "en": "Settings…",
+   "fr": "Paramètres…"
+  },
+  {
+   "id": 175,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 176,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 177,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 178,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 179,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 180,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 181,
+   "en": "Export",
+   "fr": "Exporter"
+  },
+  {
+   "id": 182,
+   "en": "Size in pixels",
+   "fr": "Taille en pixels"
+  },
+  {
+   "id": 183,
+   "en": "Quality",
+   "fr": "Qualité"
+  },
+  {
+   "id": 184,
+   "en": "WebP is written without loss; a lower quality rounds the colours a little for a smaller file.",
+   "fr": "Le WebP est écrit sans perte ; une qualité plus basse arrondit un peu les couleurs pour un fichier plus léger."
+  },
+  {
+   "id": 185,
+   "en": "JPEG has no transparency: see-through parts become white.",
+   "fr": "Le JPEG n'a pas de transparence : les parties transparentes deviennent blanches."
+  },
+  {
+   "id": 186,
+   "en": "PNG keeps transparency.",
+   "fr": "Le PNG garde la transparence."
+  },
+  {
+   "id": 187,
+   "en": "Width and height in pixels.",
+   "fr": "Largeur et hauteur en pixels."
+  },
+  {
+   "id": 188,
+   "en": "Layers stay centred; nothing is scaled.",
+   "fr": "Les calques restent centrés ; rien n'est redimensionné."
+  },
+  {
+   "id": 189,
+   "en": "Create",
+   "fr": "Créer"
+  },
+  {
+   "id": 190,
+   "en": "Search fonts",
+   "fr": "Chercher une police"
+  },
+  {
+   "id": 191,
+   "en": "No font matches",
+   "fr": "Aucune police ne correspond"
+  },
+  {
+   "id": 192,
+   "en": "Open a photo or a project",
+   "fr": "Ouvrir une photo ou un projet"
+  },
+  {
+   "id": 193,
+   "en": "Save the project",
+   "fr": "Enregistrer le projet"
+  },
+  {
+   "id": 194,
+   "en": "Plume Create project",
+   "fr": "Projet Plume Create"
+  },
+  {
+   "id": 195,
+   "en": "Select / Lasso",
+   "fr": "Sélection / Lasso"
+  },
+  {
+   "id": 196,
+   "en": "Clone and heal (Alt+click: source)",
+   "fr": "Cloner et corriger (Alt+clic : source)"
+  },
+  {
+   "id": 197,
+   "en": "Brush smaller / bigger",
+   "fr": "Pinceau plus petit / plus grand"
+  },
+  {
+   "id": 198,
+   "en": "Swap the two colours",
+   "fr": "Échanger les deux couleurs"
+  },
+  {
+   "id": 199,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 200,
+   "en": "Redo",
+   "fr": "Rétablir"
+  },
+  {
+   "id": 201,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 202,
+   "en": "Duplicate",
+   "fr": "Dupliquer"
+  },
+  {
+   "id": 203,
+   "en": "Group (Shift: ungroup)",
+   "fr": "Grouper (Maj : dissocier)"
+  },
+  {
+   "id": 204,
+   "en": "Layer down / up",
+   "fr": "Calque vers le bas / le haut"
+  },
+  {
+   "id": 205,
+   "en": "Select all / none",
+   "fr": "Tout / rien sélectionner"
+  },
+  {
+   "id": 206,
+   "en": "Invert the selection",
+   "fr": "Inverser la sélection"
+  },
+  {
+   "id": 207,
+   "en": "Fit / 100 %",
+   "fr": "Ajuster / 100 %"
+  },
+  {
+   "id": 208,
+   "en": "Zoom",
+   "fr": "Zoom"
+  },
+  {
+   "id": 209,
+   "en": "Nudge (Shift: 10 px)",
+   "fr": "Décaler (Maj : 10 px)"
+  },
+  {
+   "id": 210,
+   "en": "Delete the layer",
+   "fr": "Supprimer le calque"
+  },
+  {
+   "id": 211,
+   "en": "Grid / snapping",
+   "fr": "Grille / magnétisme"
+  },
+  {
+   "id": 212,
+   "en": "Apply / cancel",
+   "fr": "Appliquer / annuler"
+  },
+  {
+   "id": 213,
+   "en": "Colour picked: {a}",
+   "fr": "Couleur prise : {a}"
+  },
+  {
+   "id": 214,
+   "en": "Could not export: {a}",
+   "fr": "Export impossible : {a}"
+  },
+  {
+   "id": 215,
+   "en": "Could not open this picture: {a}",
+   "fr": "Impossible d'ouvrir cette image : {a}"
+  },
+  {
+   "id": 216,
+   "en": "Could not open this project: {a}",
+   "fr": "Impossible d'ouvrir ce projet : {a}"
+  },
+  {
+   "id": 217,
+   "en": "Could not save: {a}",
+   "fr": "Enregistrement impossible : {a}"
+  },
+  {
+   "id": 218,
+   "en": "Cropped to {a} × {b}",
+   "fr": "Recadré en {a} × {b}"
+  },
+  {
+   "id": 219,
+   "en": "Exported: {a}",
+   "fr": "Exporté : {a}"
+  },
+  {
+   "id": 220,
+   "en": "Project saved",
+   "fr": "Projet enregistré"
+  },
+  {
+   "id": 221,
+   "en": "Background removed: touch up with the brush (Erase / Restore)",
+   "fr": "Fond retiré : retouchez au pinceau (Effacer / Rétablir)"
+  },
+  {
+   "id": 222,
+   "en": "Alt+click where to copy from first",
+   "fr": "Faites d'abord Alt+clic là où copier"
+  },
+  {
+   "id": 223,
+   "en": "Source set: now paint where it should go",
+   "fr": "Source choisie : peignez maintenant là où la copier"
+  },
+  {
+   "id": 224,
+   "en": "Select a layer first",
+   "fr": "Choisissez d'abord un calque"
+  },
+  {
+   "id": 225,
+   "en": "Select a photo layer first",
+   "fr": "Choisissez d'abord un calque photo"
+  },
+  {
+   "id": 226,
+   "en": "Select a photo or painting layer first",
+   "fr": "Choisissez d'abord une photo ou un calque de peinture"
+  },
+  {
+   "id": 227,
+   "en": "Layers in different groups cannot be grouped",
+   "fr": "Des calques de groupes différents ne peuvent pas être groupés"
+  },
+  {
+   "id": 228,
+   "en": "Windows has no codec for this format",
+   "fr": "Windows n'a pas de codec pour ce format"
+  },
+  {
+   "id": 229,
+   "en": "Circle",
+   "fr": "Cercle"
+  },
+  {
+   "id": 230,
+   "en": "Ring",
+   "fr": "Anneau"
+  },
+  {
+   "id": 231,
+   "en": "Kicker",
+   "fr": "Accroche"
+  },
+  {
+   "id": 232,
+   "en": "NEW SEASON",
+   "fr": "NOUVELLE SAISON"
+  },
+  {
+   "id": 233,
+   "en": "SUMMER\nSALE",
+   "fr": "SOLDES\nD'ÉTÉ"
+  },
+  {
+   "id": 234,
+   "en": "Title",
+   "fr": "Titre"
+  },
+  {
+   "id": 235,
+   "en": "Badge",
+   "fr": "Pastille"
+  },
+  {
+   "id": 236,
+   "en": "Badge text",
+   "fr": "Texte de la pastille"
+  },
+  {
+   "id": 237,
+   "en": "On everything, this weekend only.",
+   "fr": "Sur tout, ce week-end seulement."
+  },
+  {
+   "id": 238,
+   "en": "Button",
+   "fr": "Bouton"
+  },
+  {
+   "id": 239,
+   "en": "Button text",
+   "fr": "Texte du bouton"
+  },
+  {
+   "id": 240,
+   "en": "Shop now",
+   "fr": "J'en profite"
+  },
+  {
+   "id": 241,
+   "en": "Accent",
+   "fr": "Accent"
+  },
+  {
+   "id": 242,
+   "en": "Quote mark",
+   "fr": "Guillemet"
+  },
+  {
+   "id": 243,
+   "en": "Make it simple, but significant.",
+   "fr": "Faire simple, mais marquant."
+  },
+  {
+   "id": 244,
+   "en": "Quote",
+   "fr": "Citation"
+  },
+  {
+   "id": 245,
+   "en": "Author",
+   "fr": "Auteur"
+  },
+  {
+   "id": 246,
+   "en": "— YOUR NAME",
+   "fr": "— VOTRE NOM"
+  },
+  {
+   "id": 247,
+   "en": "Slab",
+   "fr": "Bande"
+  },
+  {
+   "id": 248,
+   "en": "I TRIED\nIT ALL",
+   "fr": "J'AI TOUT\nESSAYÉ"
+  },
+  {
+   "id": 249,
+   "en": "Tag",
+   "fr": "Étiquette"
+  },
+  {
+   "id": 250,
+   "en": "Tag text",
+   "fr": "Texte de l'étiquette"
+  },
+  {
+   "id": 251,
+   "en": "PART 1",
+   "fr": "PARTIE 1"
+  },
+  {
+   "id": 252,
+   "en": "Sun",
+   "fr": "Soleil"
+  },
+  {
+   "id": 253,
+   "en": "Ground",
+   "fr": "Sol"
+  },
+  {
+   "id": 254,
+   "en": "Date",
+   "fr": "Date"
+  },
+  {
+   "id": 255,
+   "en": "SATURDAY 14 JUNE",
+   "fr": "SAMEDI 14 JUIN"
+  },
+  {
+   "id": 256,
+   "en": "Open Air\nNight",
+   "fr": "Nuit en\nplein air"
+  },
+  {
+   "id": 257,
+   "en": "Event",
+   "fr": "Évènement"
+  },
+  {
+   "id": 258,
+   "en": "Place",
+   "fr": "Lieu"
+  },
+  {
+   "id": 259,
+   "en": "Music · Food · Friends\nCity park, from 7 pm",
+   "fr": "Musique · Cuisine · Amis\nParc de la ville, dès 19 h"
+  },
+  {
+   "id": 260,
+   "en": "Band",
+   "fr": "Bande"
+  },
+  {
+   "id": 261,
+   "en": "Dot",
+   "fr": "Point"
+  },
+  {
+   "id": 262,
+   "en": "Your name or brand",
+   "fr": "Votre nom ou marque"
+  },
+  {
+   "id": 263,
+   "en": "Tagline",
+   "fr": "Slogan"
+  },
+  {
+   "id": 264,
+   "en": "What you do, in one short line.",
+   "fr": "Ce que vous faites, en une ligne."
+  }
+ ]
+}

@@ -327,7 +327,7 @@ pub fn language_name(code: &str) -> String {
         "und" => ["Unknown", "Inconnue"],
         _ => return code.to_string(),
     };
-    n[fr as usize].to_string()
+    crate::i18n_more::tr(n[0]).unwrap_or(n[fr as usize]).to_string()
 }
 
 /// Reads single frames of a video, scaled down (thumbnails, seek bar preview). Keep one open to read several.

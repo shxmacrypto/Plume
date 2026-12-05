@@ -61,6 +61,10 @@ pub enum Hit {
     ItemRemove(u64),
     Action(&'static str),
     Toast,
+    /// The Language setting: opens the list of languages (its lines are `Chip("lang", i)`).
+    LangOpen,
+    /// A click outside the open list of languages: closes it.
+    LangShut,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,7 +130,7 @@ pub struct Pal {
 impl Pal {
     /// The suite's colours (plume_ui::Theme), with Convert's accent: the vermilion of its icon.
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, Some(Color::hex(0xf4622a)));
+        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(0xf4622a))));
         Pal {
             dark,
             bg: t.bg,
@@ -180,6 +184,12 @@ pub struct App {
     pub hw_checking: bool,
     pub menu_on: bool,
     pub log: Vec<String>,
+    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
+    pub lang_menu: Option<usize>,
+    pub lang_scroll: f32,
+    /// The Language row and the open list, as last drawn.
+    pub lang_at: plume_ui::Rect,
+    pub lang_box: plume_ui::Rect,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -223,6 +233,10 @@ impl App {
             hw_checking: false,
             menu_on: crate::shell::installed(),
             log: Vec::new(),
+            lang_menu: None,
+            lang_scroll: 0.0,
+            lang_at: plume_ui::Rect::default(),
+            lang_box: plume_ui::Rect::default(),
             set,
         };
         app.win.timer(TICK, Some(500));
@@ -456,6 +470,7 @@ impl App {
         it.frac = 0.0;
         let ctl = Arc::new(Ctl::default());
         self.running = Some((id, ctl.clone()));
+        crate::today::publish(&self.items, Some(id));
         self.note(format!("start {id} {:?}", spec.preset));
         let sender = self.win.sender();
         std::thread::spawn(move || {
@@ -486,6 +501,7 @@ impl App {
                 Msg::Progress(f) => it.frac = f,
                 Msg::Note(n) => it.note = n,
             }
+            crate::today::publish(&self.items, Some(id));
             cx.repaint();
         }
     }
@@ -506,10 +522,12 @@ impl App {
                 Err(e) if e == queue::CANCELLED => it.state = State::Cancelled,
                 Err(e) => it.state = State::Failed(e),
             }
+            crate::today::finished(it);
             let line = format!("end {id} {:?}", it.state);
             self.note(line);
         }
         self.pump(cx);
+        crate::today::publish(&self.items, self.running.as_ref().map(|r| r.0));
         cx.repaint();
     }
 
@@ -653,6 +671,11 @@ impl App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
+                if let Some(Hit::Chip("lang", k)) = h
+                    && self.lang_menu.is_some()
+                {
+                    self.lang_menu = Some(k);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -677,6 +700,15 @@ impl App {
                 }
                 cx.repaint();
             }
+            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
+                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
+                if self.lang_box.contains(p) {
+                    self.lang_scroll = (self.lang_scroll - dy * 60.0).max(0.0);
+                } else {
+                    self.lang_menu = None;
+                }
+                cx.repaint();
+            }
             Event::Wheel { p, dy, .. } => {
                 let step = dy * 60.0;
                 if self.view == View::Settings || p.x < LEFT_W {
@@ -685,6 +717,10 @@ impl App {
                     self.queue_scroll = (self.queue_scroll - step).clamp(0.0, self.queue_h.max(0.0));
                 }
                 cx.repaint();
+            }
+            Event::Key { vk, .. } if self.lang_menu.is_some() => {
+                self.lang_key(vk, cx);
+                cx.handled();
             }
             Event::Key { vk, mods, .. } => match vk {
                 // Ctrl+O: add files
@@ -748,6 +784,7 @@ impl App {
             Hit::Max => cx.after(|w| w.toggle_maximize()),
             Hit::Close => cx.after(|w| w.close()),
             Hit::Gear => {
+                self.lang_menu = None;
                 self.view = if self.view == View::Settings { View::Main } else { View::Settings };
                 self.left_scroll = 0.0;
                 self.edit_for = None;
@@ -756,6 +793,7 @@ impl App {
                 }
             }
             Hit::Back => {
+                self.lang_menu = None;
                 self.view = View::Main;
                 self.left_scroll = 0.0;
             }
@@ -764,7 +802,16 @@ impl App {
                 self.edit_for = None;
                 self.set.save();
             }
+            Hit::LangOpen => {
+                let cur = choices::lang_index(&self.set.lang);
+                self.lang_menu = Some(cur);
+                self.lang_scroll = (cur as f32 * settings_view::LANG_ROW - 3.0 * settings_view::LANG_ROW).max(0.0);
+            }
+            Hit::LangShut => self.lang_menu = None,
             Hit::Chip(name, i) => {
+                if name == "lang" {
+                    self.lang_menu = None;
+                }
                 self.chip(name, i);
                 self.set.save();
                 if matches!(name, "theme" | "lang") {

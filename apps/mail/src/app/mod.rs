@@ -4,9 +4,13 @@
 
 pub mod forms;
 pub mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 pub mod settings;
+mod today;
 pub mod view;
 pub mod words;
+mod words_more;
 
 use forms::{Confirm, Sheet};
 use i18n::Strings;
@@ -139,6 +143,13 @@ pub enum Action {
     Write(String),
     /// Le menu d'un compte.
     Account(usize),
+}
+
+/// La langue réglée telle que le menu la connaît : un code de `plume_ui::lang::ALL`, sinon « auto » (celle de Plume
+/// ou de Windows).
+pub(crate) fn lang_code(setting: &str) -> &'static str {
+    let code = setting.trim().to_ascii_lowercase();
+    plume_ui::lang::ALL.iter().find(|l| l.1 == code).map_or("auto", |l| l.1)
 }
 
 pub struct Menu {
@@ -458,6 +469,7 @@ impl App {
             unread.insert(inbox.raw.clone(), n);
         }
         self.boxes.push(MailBox { account, engine, folders, work: Work::Idle, error: None, serial, unread });
+        today::publish(&self.store.dir, &self.boxes);
         self.boxes.len() - 1
     }
 
@@ -686,6 +698,7 @@ impl App {
                 let Some(b) = find(&self.boxes, &account) else { return };
                 self.boxes[b].error = None;
                 self.boxes[b].unread.insert(folder.clone(), messages.iter().filter(|m| !m.flags.seen).count());
+                today::publish(&self.store.dir, &self.boxes);
                 if self.cur.as_ref().is_some_and(|(cb, cf)| *cb == b && *cf == folder) {
                     self.messages = messages;
                     self.regroup();
@@ -983,7 +996,7 @@ impl App {
         }
     }
 
-    /// Le menu « … » : les comptes, le thème, la langue.
+    /// Le menu « … » : les comptes, le thème, la langue (« comme Windows », puis chaque langue de Plume).
     fn more_menu(&mut self) {
         let s = self.s;
         let Some(button) = self.hits.rect_of(|id| *id == Id::More) else { return };
@@ -1002,9 +1015,9 @@ impl App {
             (s.theme_dark.to_string(), Action::Theme("dark")),
             (s.theme_light.to_string(), Action::Theme("light")),
             (s.lang_auto.to_string(), Action::Lang("auto")),
-            ("English".to_string(), Action::Lang("en")),
-            ("Français".to_string(), Action::Lang("fr")),
         ]);
+        // chaque langue de Plume sous son propre nom
+        items.extend(plume_ui::lang::ALL.iter().map(|l| (l.2.to_string(), Action::Lang(l.1))));
         self.end_edit();
         self.menu = Some(Menu { at: plume_ui::pt(button.right(), button.bottom() + 6.0), items });
     }
@@ -1406,6 +1419,19 @@ fn paragraphs(text: &str) -> (Vec<String>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_is_kept() {
+        for (l, code, _) in plume_ui::lang::ALL {
+            // a code of the menu stays as it is, and is that language
+            assert_eq!(lang_code(code), code);
+            assert_eq!(plume_ui::lang::Lang::parse(lang_code(code)), Some(l));
+        }
+        assert_eq!(lang_code("FR"), "fr");
+        for other in ["auto", "system", "", "xx"] {
+            assert_eq!(lang_code(other), "auto", "{other}");
+        }
+    }
 
     #[test]
     fn links_show_where_they_lead() {

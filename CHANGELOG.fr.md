@@ -2,6 +2,44 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.6.0 - 2026-12-05
+
+**Onze langues, votre récap, et un Plume Suite plus complet.** Toutes les applis, l'installeur et Plume Web parlent maintenant onze langues. Plume Suite gagne une page Aujourd'hui, une apparence commune à toutes les applis, une page pour ce qui démarre avec Windows et pour les raccourcis clavier, de quoi tout emporter sur un autre PC, et la réparation. Plume Music montre le récap de vos écoutes, traduit les paroles ou les lit en lettres latines, et affiche le vrai clip de l'artiste, calé sur le son.
+
+### Toutes les applis
+- **Neuf langues de plus** : Español, Deutsch, Italiano, Português, Nederlands, Polski, Türkçe, 日本語 et 简体中文 rejoignent le français et l'anglais. Plume suit la langue de Windows ; pour en choisir une autre, cliquez sur le nom de la langue en bas de Plume Suite. Le réglage Langue de chaque appli les propose maintenant toutes, et « Système » suit ce choix. L'installeur les parle aussi. Un texte pas encore traduit s'affiche en anglais ; les notes de version restent en français et en anglais.
+- **Traduit par IA** : ces neuf langues n'ont pas encore été relues par une personne dont c'est la langue. Si un texte sonne faux, dites-le sur Discord, ou corrigez-le vous-même : une traduction, c'est une ligne d'un fichier JSON dans `tools/i18n` sur GitHub.
+- **Une apparence pour toutes les applis** : *Réglages > Apparence* dans Plume Suite règle une fois le thème (comme Windows, clair, sombre), la couleur d'accent et la taille du texte et de l'interface (de 90 à 150 %). Plume Suite change tout de suite, les autres applis à leur prochaine ouverture. Le thème ou la couleur réglés dans une appli gardent la priorité.
+
+### Plume Suite
+- **Trois onglets** : Applis, Aujourd'hui et Réglages, dans la barre de titre.
+- **Aujourd'hui** : une ligne par appli qui a quelque chose à dire maintenant : le titre en cours, votre prochain rendez-vous, la dernière sauvegarde et la prochaine, un fichier tout juste reçu, un appareil connecté à ce PC, un export en cours, les mails non lus, l'espace libre sur le disque. Un clic ouvre l'appli. Tout est lu sur votre PC ; rien de vos mots de passe, des objets de vos mails ni du presse-papiers n'est jamais affiché.
+- **Démarrage et raccourcis** : quelles applis Plume démarrent avec Windows, chacune avec son interrupteur, et tous les raccourcis clavier qui marchent partout, avec un avertissement quand deux applis veulent les mêmes touches ou quand Windows les utilise déjà.
+- **Plus de choix sur la carte de chaque appli** (les trois points) : ajouter l'appli au bureau ou l'en retirer, la démarrer avec Windows, ouvrir son dossier de données.
+- **Changer de PC** : enregistre les réglages et les données des applis de votre choix dans un seul fichier, protégé par un mot de passe si vous voulez, et les remet sur un autre PC en gardant de côté ce qui s'y trouvait, pour pouvoir annuler. Les caches sont laissés de côté. Ce que Windows attache à ce PC ne peut pas suivre, et la page le dit avant d'enregistrer : les connexions aux sites dans Plume Web, les mots de passe des comptes mail, l'historique chiffré du presse-papiers.
+- **Réparer** : compare chaque fichier installé à l'installeur gardé sur votre PC, montre ce qui manque ou est abîmé, et le remet en état sans toucher à vos données. Si l'installeur gardé est abîmé, il est téléchargé de nouveau et vérifié.
+- **Revenir à la version précédente** : à partir de la prochaine mise à jour, Plume Suite garde l'installeur précédent, et *Réglages > Réparer* y revient en un clic, après vous avoir dit ce que cela implique.
+
+### Plume Music
+- **Récap** : une nouvelle page avec votre temps d'écoute, vos artistes, titres et genres préférés, le jour et l'heure où vous écoutez le plus et votre meilleure série, pour ce mois, cette année ou depuis le début. *Enregistrer en image* en fait une carte à partager. Il se construit à partir d'un historique d'écoute gardé sur votre PC seulement, jamais envoyé ; à désactiver ou à effacer dans *Paramètres > Historique d'écoute*.
+- **Pour vous suit ce que vous écoutez vraiment** : les mix et les suggestions tiennent maintenant compte des titres joués récemment, pas seulement de vos playlists, et un artiste que vous passez sans cesse compte moins.
+- **Traduire les paroles** : *Traduire* dans le panneau des paroles affiche chaque ligne dans votre langue sous l'originale. Gratuit et sans compte pour deux ou trois chansons par jour (le service MyMemory, qui garde le texte qu'il reçoit) ; collez votre propre clé DeepL dans *Paramètres > Traduction des paroles* pour davantage. Rien n'est envoyé avant votre clic, et une traduction est gardée pour ne jamais être redemandée.
+- **Les paroles en lettres latines** : pour les paroles en coréen, en kana japonais, en russe, ukrainien, bulgare, serbe et en grec, *Lettres latines* affiche la lecture de chaque ligne en dessous, calculée sur votre PC. Les kanji restent tels quels ; le chinois et l'arabe ne sont pas lus.
+- **Le bon clip** : seul le vrai clip de l'artiste est affiché. Les vidéos de paroles, les mises en ligne « audio », les visualizers et les chaînes qui republient des chansons sont refusés, et dans le doute il n'y a pas de clip plutôt qu'un mauvais. Les clips choisis par la 1.5.0 sont revérifiés une fois.
+- **Calé sur le son** : l'image suit maintenant la chanson du début à la fin, à quelques millisecondes près, y compris dans les clips qui ont une scène en plus au milieu, après un saut dans la chanson et après une pause.
+- **Suggestions** : la page Rechercher, avant de taper, montre des mix faits pour vous et des titres que vous n'avez pas encore. Un mix s'enregistre comme playlist en un clic. Pour connaître leur genre, les titres et artistes de vos chansons sont envoyés à la recherche publique d'Apple ; à désactiver dans *Paramètres > Suggestions pour vous*.
+- **Les chansons démarrent plus vite** : une chanson que vous pointez, ou l'une des premières de la page, démarre maintenant en moins d'une demi-seconde au lieu d'environ deux.
+- **Scène** : les lettres de verre tremblent, une par une, quand les basses sont fortes. *Paramètres > Les lettres tremblent sur les basses* règle la force : désactivé, doux, normal ou fort.
+- **Corrigé** : une chanson était parfois passée juste à son démarrage, quand un autre programme (un antivirus, un outil de synchronisation) tenait son fichier un instant. Plume Music attend maintenant qu'il le libère.
+
+### Plume Web
+- **Ses fenêtres dans votre langue** : les messages qui ne viennent pas de la page (désinstallation, téléchargements, import, mises à jour, page de concentration, boutons du lecteur) suivent maintenant la langue eux aussi, et le premier lancement propose les onze langues.
+- **Suit l'apparence de Plume Suite** : tant que son thème, sa couleur d'accent et la taille de son interface sont à leur valeur par défaut, Plume Web prend ceux choisis dans Plume Suite.
+
+### Installeur
+- **Des erreurs plus claires** : « un fichier de Plume est encore utilisé » et « cet installeur est abîmé » sont maintenant dits en clair, dans votre langue.
+- **Son numéro de version est juste** dans toutes les compilations (il pouvait en afficher un plus ancien).
+
 ## 1.5.0 - 2026-12-04
 
 **Sur scène.** Plume Music a maintenant une scène : le clip seul, avec les paroles en verre. Les paroles s'allument mot par mot, la barre des tâches a ses boutons de lecture, votre chanson s'affiche sur Discord, et les clips comme les chansons démarrent plus vite.

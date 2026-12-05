@@ -147,6 +147,8 @@ fn state(app: &App) -> Value {
         "hover": app.hover.map(|h| format!("{h:?}")),
         "dark": app.theme.dark,
         "lang": format!("{:?}", app.s.lang),
+        // the language of the interface, among all of Plume's (`lang` above: its English or French base)
+        "ui_lang": plume_ui::lang::current().code(),
         "lay": { "w": app.lay.w, "h": app.lay.h },
     })
 }

@@ -86,7 +86,8 @@ fn t(text: &str, size: f32, weight: u16, color: Rgba, align: TextAlign) -> TextL
 /// A starter design, its words in English or French.
 pub fn template(key: &str, fr: bool, measure: &dyn Fn(&TextL, f32) -> f32) -> Option<Doc> {
     let tp = TEMPLATES.iter().find(|t| t.key == key)?;
-    let tr = |en: &'static str, f: &'static str| if fr { f } else { en };
+    // (another language's translation first: the generated table knows these pairs by their English)
+    let tr = |en: &'static str, f: &'static str| crate::i18n_more::tr(en).unwrap_or(if fr { f } else { en });
     let mut b = B { d: Doc::new(tp.w, tp.h), measure };
     let (w, h) = (tp.w as f32, tp.h as f32);
     match key {

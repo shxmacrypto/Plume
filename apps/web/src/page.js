@@ -196,16 +196,19 @@
     v.addEventListener('leavepictureinpicture', () => post({ c: 'pip', on: false }), { once: true });
     return 'on';
   }
+  // Texts written by Plume (in its language, from Rust: i18n.rs), HTML-escaped; `en` when Plume gave none
+  const ptx = (tx, k, en) => String((tx && typeof tx === 'object' && typeof tx[k] === 'string' && tx[k]) || en)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   // #35 Règle : glisser pour mesurer (px CSS), Échap ou clic droit pour quitter
-  function ruler(lang) {
+  function ruler(tx) {
     if (document.querySelector('plume-ruler')) return;
-    const fr = lang === 'fr', host = document.createElement('plume-ruler'), sh = host.attachShadow({ mode: 'closed' });
+    const host = document.createElement('plume-ruler'), sh = host.attachShadow({ mode: 'closed' });
     sh.innerHTML = `<style>:host{all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;display:block}
       .h,.v{position:fixed;background:rgba(255,55,95,.55);pointer-events:none}.h{left:0;right:0;height:1px}.v{top:0;bottom:0;width:1px}
       .box{position:fixed;border:1px solid #ff375f;background:rgba(255,55,95,.12);pointer-events:none}
       .lbl{position:fixed;font:600 12px/1 system-ui,sans-serif;color:#fff;background:#ff375f;padding:5px 7px;border-radius:6px;pointer-events:none;white-space:nowrap}
       .tip{position:fixed;left:50%;top:12px;transform:translateX(-50%);font:600 12px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.78);padding:7px 11px;border-radius:9px;pointer-events:none}</style>
-      <div class="h"></div><div class="v"></div><div class="box" hidden></div><div class="lbl" hidden></div><div class="tip">${fr ? 'Glissez pour mesurer · Échap pour quitter' : 'Drag to measure · Esc to exit'}</div>`;
+      <div class="h"></div><div class="v"></div><div class="box" hidden></div><div class="lbl" hidden></div><div class="tip">${ptx(tx, 'tip', 'Drag to measure · Esc to exit')}</div>`;
     const [h, v, box, lbl] = ['.h', '.v', '.box', '.lbl'].map((q) => sh.querySelector(q));
     let st = null;
     const show = (x, y, txt) => { lbl.hidden = false; lbl.textContent = txt; lbl.style.left = Math.min(x + 12, innerWidth - 160) + 'px'; lbl.style.top = Math.min(y + 12, innerHeight - 30) + 'px'; };
@@ -246,9 +249,8 @@
     }
     return hex;
   };
-  async function pickColor(b64, fmt, lang) {
+  async function pickColor(b64, fmt, tx) {
     if (document.querySelector('plume-picker')) return;
-    const fr = lang === 'fr';
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
     const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' })); // pas d'<img> : la CSP du site ne s'applique pas
     const host = document.createElement('plume-picker'), sh = host.attachShadow({ mode: 'closed' });
@@ -261,7 +263,7 @@
       .lbl b{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}
       .tip{position:fixed;left:50%;top:12px;transform:translateX(-50%);font:600 12px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.78);padding:7px 11px;border-radius:9px;pointer-events:none}</style>
       <canvas class="bg"></canvas><div class="lens" hidden><canvas width="15" height="15"></canvas><i></i></div><div class="lbl" hidden><b></b><span></span></div>
-      <div class="tip">${fr ? 'Cliquez sur une couleur · Échap pour annuler' : 'Click a color · Esc to cancel'}</div>`;
+      <div class="tip">${ptx(tx, 'tip', 'Click a color · Esc to cancel')}</div>`;
     const bg = sh.querySelector('canvas.bg'), g = bg.getContext('2d', { willReadFrequently: true });
     bg.width = bmp.width; bg.height = bmp.height; g.drawImage(bmp, 0, 0);
     const lens = sh.querySelector('.lens'), lc = sh.querySelector('.lens canvas').getContext('2d'), lbl = sh.querySelector('.lbl');
@@ -303,7 +305,7 @@
     const title = (document.querySelector('h1') || {}).innerText || document.title;
     reader = document.createElement('plume-reader');
     const sh = reader.attachShadow({ mode: 'closed' });
-    const fr = o.lang === 'fr';
+    const T = (k, en) => ptx(o.t, k, en);
     sh.innerHTML = `<style>
       :host{all:initial;position:fixed;inset:0;z-index:2147483647;overflow:auto;display:block;
         --bg:#fbfaf7;--fg:#1d1d1f;--mut:#6e6e73;--link:#0066cc;background:var(--bg);color:var(--fg)}
@@ -320,8 +322,8 @@
       a{color:var(--link)} pre{white-space:pre-wrap;font-size:.8em} blockquote{border-left:3px solid var(--mut);margin-left:0;padding-left:1em;color:var(--mut)}
       @media (prefers-reduced-motion:no-preference){:host{animation:in .25s ease-out}}@keyframes in{from{opacity:0;transform:translateY(8px)}}
     </style>
-    <div class="bar" role="toolbar"><button data-a="-" aria-label="${fr ? 'Texte plus petit' : 'Smaller text'}">A−</button><button data-a="+" aria-label="${fr ? 'Texte plus grand' : 'Larger text'}">A+</button>
-      <button data-a="t">${fr ? 'Thème' : 'Theme'}</button><button data-a="s">${fr ? 'Écouter' : 'Listen'}</button><button data-a="x" aria-label="${fr ? 'Fermer le mode lecture' : 'Close reader'}">✕</button></div>
+    <div class="bar" role="toolbar"><button data-a="-" aria-label="${T('smaller', 'Smaller text')}">A−</button><button data-a="+" aria-label="${T('larger', 'Larger text')}">A+</button>
+      <button data-a="t">${T('theme', 'Theme')}</button><button data-a="s">${T('listen', 'Listen')}</button><button data-a="x" aria-label="${T('close', 'Close reader')}">✕</button></div>
     <main lang="${document.documentElement.lang || ''}"><h1></h1><div class="meta"></div><div class="c">${clean(art)}</div></main>`;
     sh.querySelector('h1').textContent = title;
     sh.querySelector('.meta').textContent = `${host} · ${Math.max(1, Math.round(words / 220))} min`;
@@ -618,8 +620,8 @@
       // 0.7 · Outils
       pipAuto: (sound) => pipAuto(!!sound),
       mediaCtl: (a) => mediaCtl(String(a)),
-      ruler: (lang) => ruler(String(lang || '')),
-      pickColor: (b64, fmt, lang) => { pickColor(String(b64), String(fmt), String(lang)).catch(() => post({ c: 'dq-picked', v: '' })); },
+      ruler: (tx) => ruler(tx),
+      pickColor: (b64, fmt, tx) => { pickColor(String(b64), String(fmt), tx).catch(() => post({ c: 'dq-picked', v: '' })); },
       mdExport(img) {
         const div = safeArticle(), title = articleTitle();
         const md = toMd(div, !!img).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();

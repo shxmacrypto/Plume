@@ -215,6 +215,7 @@ impl App {
         }
         self.paint_sidebar(c, rect(0.0, 0.0, SIDEBAR_W, h), cx.active);
         self.paint_caption(c, w, cx);
+        self.paint_lang_menu(c, w, h);
         self.paint_modal(c, w, h);
         self.paint_toast(c, w, h);
     }

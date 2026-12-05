@@ -18,7 +18,7 @@ const SQLITE_OPEN_URI: c_int = 0x40;
 /// Exécute une requête en lecture seule et renvoie toutes les lignes (colonnes en texte).
 pub fn query(path: &std::path::Path, sql: &str) -> Result<Vec<Vec<String>>, String> {
     unsafe {
-        let lib = LoadLibraryW(w!("winsqlite3.dll")).map_err(|_| "winsqlite3.dll introuvable".to_string())?;
+        let lib = LoadLibraryW(w!("winsqlite3.dll")).map_err(|_| crate::i18n::tr("winsqlite3.dll is missing").to_string())?;
         macro_rules! f {
             ($n:literal, $t:ty) => {
                 std::mem::transmute::<_, $t>(GetProcAddress(lib, PCSTR(concat!($n, "\0").as_ptr())).ok_or(concat!("sqlite: ", $n))?)
@@ -38,13 +38,13 @@ pub fn query(path: &std::path::Path, sql: &str) -> Result<Vec<Vec<String>>, Stri
         let mut db = std::ptr::null_mut();
         if open(uri.as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_URI, std::ptr::null()) != 0 {
             close(db);
-            return Err("base illisible".into());
+            return Err(crate::i18n::tr("Can't read the database").into());
         }
         let csql = CString::new(sql).map_err(|e| e.to_string())?;
         let mut st = std::ptr::null_mut();
         if prepare(db, csql.as_ptr(), -1, &mut st, std::ptr::null_mut()) != 0 || st.is_null() {
             close(db);
-            return Err("requête invalide".into());
+            return Err(crate::i18n::tr("Can't read the data").into());
         }
         let n = count(st);
         let mut rows = vec![];

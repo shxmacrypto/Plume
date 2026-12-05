@@ -167,6 +167,10 @@ pub fn french() -> bool {
 }
 
 pub fn strings(fr: bool) -> &'static Strings {
+    // (another language than English and French: plume-ui `lang`, the generated `i18n_more`)
+    if let Some(s) = crate::i18n_more::strings() {
+        return s;
+    }
     if fr { &FR } else { &EN }
 }
 

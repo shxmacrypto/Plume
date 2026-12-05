@@ -1,15 +1,32 @@
 //! Settings: appearance, library folders, photos, "Open with", thumbnails, shortcuts, about.
 
-use super::{App, Hit, SIDEBAR_W, draw};
+use super::{App, Hit, Menu, MenuAct, SIDEBAR_W, draw};
 use crate::{
     i18n::{fill, tr},
     library,
     settings::SPEEDS,
 };
-use plume_ui::{Align, Canvas, Font, PaintCx, Rect, rect};
+use plume_ui::{Align, Canvas, Font, PaintCx, Rect, icons, rect};
 
 const PAD: f32 = 28.0;
 const TOP: f32 = 100.0;
+
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
+/// own name.
+pub(crate) fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|l| (l.1, l.2))).collect()
+}
+
+/// The setting as the list knows it: a code of Plume's languages, anything else is "system".
+pub(crate) fn lang_code(setting: &str) -> &'static str {
+    plume_ui::lang::ALL.iter().find(|l| l.1 == setting).map_or("system", |l| l.1)
+}
+
+/// What the language button shows: the language's own name, or "System".
+pub(crate) fn lang_label(setting: &str) -> &'static str {
+    let code = lang_code(setting);
+    lang_choices().into_iter().find(|c| c.0 == code).map_or("", |c| c.1)
+}
 
 impl App {
     /// A row of choices, one of them on.
@@ -33,6 +50,26 @@ impl App {
             cx += w;
         }
         x + total
+    }
+
+    /// The language: the one in use by its own name, a click opens the list of every language.
+    fn lang_button(&mut self, c: &mut Canvas, x: f32, y: f32, code: &str) {
+        let p = self.pal.clone();
+        let label = lang_label(code);
+        let r = rect(x, y, c.text_width(label, Font::BodyBold) + 58.0, 36.0);
+        let open = self.menu.as_ref().is_some_and(|m| m.items.iter().any(|i| matches!(i.2, MenuAct::Lang(_))));
+        c.fill_round(r, 18.0, if self.hovered(&Hit::LangMenu) || open { p.fill2 } else { p.fill });
+        c.text(label, rect(r.x + 18.0, r.y, r.w - 46.0, r.h), Font::BodyBold, p.t1, Align::Left);
+        c.icon(&icons::CHEVRON_DOWN, rect(r.right() - 30.0, r.y + 11.0, 14.0, 14.0), p.t2);
+        self.hits.add(r, Hit::LangMenu);
+    }
+
+    /// The list of languages, opened under the language button.
+    pub(super) fn lang_menu(&mut self) {
+        let cur = self.set.lang.clone();
+        let items = lang_choices().into_iter().map(|(k, l)| (l.to_string(), k == lang_code(&cur), MenuAct::Lang(k))).collect();
+        let anchor = self.hits.rect_of(|h| *h == Hit::LangMenu).unwrap_or(Rect { x: self.mouse.x, y: self.mouse.y, w: 1.0, h: 1.0 });
+        self.menu = Some(Menu { items, anchor, up: false });
     }
 
     fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, title: &str) {
@@ -75,13 +112,11 @@ impl App {
         if wide {
             c.text(tr("Language"), rect(lx, y + 46.0, 200.0, 20.0), Font::Small, p.t3, Align::Left);
         }
-        let opts: Vec<(String, Hit, bool)> =
-            [("system", tr("System")), ("en", "English"), ("fr", "Français")].into_iter().map(|(k, l)| (l.to_string(), Hit::Lang(k), lang == k)).collect();
         if wide {
-            let _ = self.segmented(c, lx, y + 66.0, &opts);
+            self.lang_button(c, lx, y + 66.0, &lang);
         } else {
             c.text(tr("Language"), rect(ix, y + 106.0, 200.0, 20.0), Font::Small, p.t3, Align::Left);
-            let _ = self.segmented(c, ix, y + 124.0, &opts);
+            self.lang_button(c, ix, y + 124.0, &lang);
         }
         y += ah + 14.0;
 
@@ -189,5 +224,31 @@ impl App {
             }
         }
         self.paint_scrollbar(c, cx.w - 9.0, TOP, self.view_h);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, current};
+
+    #[test]
+    fn every_language_is_offered() {
+        let _l = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set("en");
+        let list = lang_choices();
+        assert_eq!(list.len(), ALL.len() + 1);
+        assert_eq!(list[0], ("system", "System"));
+        for (l, code, name) in ALL {
+            assert!(list.contains(&(code, name)), "{code}");
+            assert_eq!((lang_code(code), lang_label(code)), (code, name));
+            // chosen, it is the language of the interface
+            crate::i18n::set(code);
+            assert_eq!(current(), l);
+        }
+        crate::i18n::set("en");
+        for other in ["system", "", "xx", "english"] {
+            assert_eq!((lang_code(other), lang_label(other)), ("system", "System"));
+        }
     }
 }

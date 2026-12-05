@@ -25,7 +25,10 @@ pub const PROG_ID: &str = "PlumeHTML";
 const CLASSES: &str = r"Software\Classes\PlumeHTML";
 const CLIENT: &str = r"Software\Clients\StartMenuInternet\Plume";
 const REGISTERED: &str = r"Software\RegisteredApplications";
-const DESC: &str = "Light browser for Windows";
+/// (written at registration, in the language of Plume then)
+fn desc() -> &'static str {
+    crate::i18n::tr("Light browser for Windows")
+}
 /// Fichiers que Plume propose d'ouvrir (Windows ne change rien tant que l'utilisateur ne le choisit pas).
 const FILES: [&str; 5] = [".htm", ".html", ".shtml", ".xht", ".xhtml"];
 /// Marque du message WM_COPYDATA qui passe un lien à la fenêtre ouverte (« PLUM »).
@@ -108,17 +111,17 @@ pub fn register(exe: &Path) -> bool {
     let icon = format!("{e},0");
     let cap = format!(r"{CLIENT}\Capabilities");
     let app = format!(r"{CLASSES}\Application");
-    let mut ok = set(CLASSES, None, "Plume HTML Document")
+    let mut ok = set(CLASSES, None, crate::i18n::tr("Plume HTML Document"))
         & set(&format!(r"{CLASSES}\DefaultIcon"), None, &icon)
         & set(&format!(r"{CLASSES}\shell\open\command"), None, &format!("\"{e}\" --single-argument %1"))
         & set(&app, Some("ApplicationName"), "Plume")
         & set(&app, Some("ApplicationIcon"), &icon)
-        & set(&app, Some("ApplicationDescription"), DESC)
+        & set(&app, Some("ApplicationDescription"), desc())
         & set(CLIENT, None, "Plume")
         & set(&format!(r"{CLIENT}\DefaultIcon"), None, &icon)
         & set(&format!(r"{CLIENT}\shell\open\command"), None, &format!("\"{e}\""))
         & set(&cap, Some("ApplicationName"), "Plume")
-        & set(&cap, Some("ApplicationDescription"), DESC)
+        & set(&cap, Some("ApplicationDescription"), desc())
         & set(&cap, Some("ApplicationIcon"), &icon)
         & set(&format!(r"{cap}\StartMenu"), Some("StartMenuInternet"), "Plume");
     for f in FILES {

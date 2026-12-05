@@ -336,7 +336,9 @@ impl App {
         let Some(menu) = &self.menu else { return };
         let p = self.pal.clone();
         let items: Vec<String> = menu.items.iter().map(|(l, _)| l.clone()).collect();
-        let mw = items.iter().map(|l| c.text_width(l, Font::Body)).fold(160.0f32, f32::max) + 44.0;
+        let (checked, hi) = (menu.checked, menu.hi);
+        let tick = if checked.is_some() { 28.0 } else { 0.0 };
+        let mw = items.iter().map(|l| c.text_width(l, Font::BodyBold)).fold(160.0f32, f32::max) + 44.0 + tick;
         let mh = items.len() as f32 * 36.0 + 12.0;
         let x = menu.x.min(w - mw - 8.0).max(8.0);
         let y = if menu.y + mh > h - 8.0 { (menu.y - mh).max(8.0) } else { menu.y };
@@ -347,10 +349,14 @@ impl App {
         for (i, label) in items.iter().enumerate() {
             let row = rect(x + 6.0, y + 6.0 + i as f32 * 36.0, mw - 12.0, 36.0);
             let hit = Hit::MenuItem(i);
-            if self.hovered(&hit) {
+            if self.hovered(&hit) || hi == Some(i) {
                 c.fill_round(row, 10.0, p.hover);
             }
-            c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::Body, p.t1, Align::Left);
+            let on = checked == Some(i);
+            c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0 - tick, row.h), if on { Font::BodyBold } else { Font::Body }, p.t1, Align::Left);
+            if on {
+                c.icon(&icons::CHECK, rect(row.right() - 28.0, row.y + (row.h - 16.0) / 2.0, 16.0, 16.0), p.accent);
+            }
             self.hits.add(row, hit);
         }
     }

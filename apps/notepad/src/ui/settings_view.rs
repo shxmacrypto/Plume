@@ -3,9 +3,37 @@
 use super::{App, Hit, draw};
 use crate::{
     i18n::{fill, tr},
-    model, pads, registry,
+    model, pads, registry, sys,
 };
-use plume_ui::{Align, Canvas, Cx, Font, Rect, icons, rect};
+use plume_ui::{Align, Canvas, Cx, Font, Pt, Rect, icons, rect};
+
+/// The ids of the language menu's lines: this one, then one more for each choice of `lang_choices`.
+pub const LANG_MENU: u32 = 400;
+
+/// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
+/// own name.
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|l| (l.1, l.2))).collect()
+}
+
+/// Where the setting is in `lang_choices`: a code of Plume's languages, anything else is "system" (0).
+pub fn lang_index(setting: &str) -> usize {
+    plume_ui::lang::ALL.iter().position(|l| l.1 == setting).map_or(0, |i| i + 1)
+}
+
+/// The language menu, the current one checked.
+pub fn lang_items(setting: &str) -> Vec<sys::Item> {
+    let cur = lang_index(setting);
+    lang_choices()
+        .into_iter()
+        .enumerate()
+        .map(|(k, (_, name))| {
+            let mut it = sys::item(LANG_MENU + k as u32, name);
+            it.checked = k == cur;
+            it
+        })
+        .collect()
+}
 
 const ROW: f32 = 56.0;
 const PAD: f32 = 22.0;
@@ -13,6 +41,8 @@ const PAD: f32 = 22.0;
 enum Row {
     Switch(&'static str, &'static str, Option<&'static str>, bool),
     Choice(&'static str, &'static str, Vec<&'static str>, usize),
+    /// A drop-down: its name, its label, the current choice (a click opens a menu).
+    Drop(&'static str, &'static str, &'static str),
     Button(&'static str, String, Option<String>, &'static str),
 }
 
@@ -75,6 +105,16 @@ impl App {
                         self.hits.add(b, Hit::Choice(name, k));
                     }
                 }
+                Row::Drop(name, label, value) => {
+                    label_box(c, tr(label), None);
+                    let bw = draw::pill_w(c, value) + 22.0;
+                    let b = rect(r.right() - bw, r.y + (r.h - 34.0) / 2.0, bw, 34.0);
+                    let hit = Hit::Button(name);
+                    draw::pill(c, &t, b, "", 0, self.hovered(&hit), false, Font::BodyBold);
+                    c.text(value, rect(b.x + 17.0, b.y, bw - 40.0, b.h), Font::BodyBold, t.t1, Align::Left);
+                    c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 31.0, b.y + 10.0, 14.0, 14.0), t.t2);
+                    self.hits.add(b, hit);
+                }
                 Row::Button(name, label, sub, button) => {
                     label_box(c, &label, sub.as_deref());
                     let bl = tr(button);
@@ -117,7 +157,7 @@ impl App {
             tr("Appearance"),
             vec![
                 Row::Choice("theme", "Theme", vec!["System", "Dark", "Light"], idx(&s.theme, &["system", "dark", "light"])),
-                Row::Choice("lang", "Language", vec!["System", "English", "Français"], idx(&s.lang, &["system", "en", "fr"])),
+                Row::Drop("lang", "Language", lang_choices()[lang_index(&s.lang)].1),
                 Row::Choice("font", "Font", vec!["Fixed width", "Sans serif"], idx(&s.font, &["mono", "sans"])),
             ],
         );
@@ -192,7 +232,6 @@ impl App {
     pub fn choice(&mut self, name: &str, i: usize, cx: &mut Cx) {
         match name {
             "theme" => self.change_setting(|s| s.theme = ["system", "dark", "light"][i.min(2)].into(), cx),
-            "lang" => self.change_setting(|s| s.lang = ["system", "en", "fr"][i.min(2)].into(), cx),
             "font" => self.change_setting(|s| s.font = ["mono", "sans"][i.min(1)].into(), cx),
             _ => {}
         }
@@ -200,6 +239,7 @@ impl App {
 
     pub fn button(&mut self, name: &str, cx: &mut Cx) {
         match name {
+            "lang" => self.lang_menu(cx),
             "default_apps" => self.default_apps(cx),
             "new_pad" => self.new_pad(cx),
             "show_pads" => {
@@ -208,6 +248,61 @@ impl App {
                 cx.after(move |_| pads::show_all(&sh, activate));
             }
             _ => {}
+        }
+    }
+
+    /// The menu of languages, under the language button.
+    fn lang_menu(&mut self, cx: &mut Cx) {
+        let r = self.hits.rect_of(|h| *h == Hit::Button("lang")).unwrap_or_default();
+        let at = self.win.to_screen(Pt { x: r.x, y: r.bottom() + 4.0 });
+        let items = lang_items(&self.sh.borrow().set.lang);
+        cx.after(move |w| {
+            let cmd = sys::popup(w.hwnd, &items, Some(at), false);
+            w.with(|h, cx| {
+                if let Some(a) = super::with_app(h) {
+                    a.lang_command(cmd, cx);
+                }
+            });
+        });
+    }
+
+    /// The language menu's lines (for the test socket).
+    #[cfg(feature = "test-hook")]
+    pub fn lang_menu_items(&self) -> Vec<sys::Item> {
+        lang_items(&self.sh.borrow().set.lang)
+    }
+
+    /// A line of the language menu chosen (anything else: nothing).
+    pub fn lang_command(&mut self, cmd: u32, cx: &mut Cx) {
+        let list = lang_choices();
+        if let Some(&(code, _)) = cmd.checked_sub(LANG_MENU).and_then(|k| list.get(k as usize)) {
+            self.change_setting(|s| s.lang = code.into(), cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::lang::{ALL, Lang};
+
+    #[test]
+    fn every_language_is_offered() {
+        let list = lang_choices();
+        assert_eq!(list.len(), ALL.len() + 1);
+        assert_eq!((list[0].0, lang_index("system")), ("system", 0));
+        for (l, code, name) in ALL {
+            assert_eq!(list[lang_index(code)], (code, name));
+            // the code kept in the settings is the one `i18n::set` turns into that language
+            assert_eq!(Lang::parse(list[lang_index(code)].0), Some(l));
+            // the menu: every language, this one checked
+            let items = lang_items(code);
+            assert_eq!(items.len(), list.len());
+            assert_eq!(items.iter().filter(|i| i.checked).map(|i| i.label.as_str()).collect::<Vec<_>>(), [name]);
+        }
+        for other in ["", "xx", "english", "auto"] {
+            assert_eq!(lang_index(other), 0, "{other}");
+            assert!(lang_items(other)[0].checked);
         }
     }
 }

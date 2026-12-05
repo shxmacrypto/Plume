@@ -10,7 +10,7 @@ use crate::{
     settings::{self, Dir, Entry, Kind, Settings, State},
     util,
 };
-use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Theme, Window, dialogs, m};
+use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, dialogs, m};
 use std::{
     any::Any,
     net::{IpAddr, Ipv4Addr},
@@ -49,6 +49,11 @@ pub enum Id {
     OpenFolder,
     CopyTextSwitch,
     OpenLinksSwitch,
+    /// The Language setting: opens the list of languages.
+    LangOpen,
+    /// A click outside the open list of languages: closes it.
+    LangShut,
+    /// A line of the list of languages (its place in `lang_choices`).
     Lang(u8),
     /// A history row and a device row (hover only).
     Row(u64),
@@ -97,7 +102,27 @@ pub struct App {
     content_h: f32,
     /// What happened, for the tests.
     pub log: Vec<String>,
+    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
+    pub lang_menu: Option<usize>,
+    pub lang_scroll: f32,
+    /// The Language row and the open list, as last drawn.
+    pub lang_at: Rect,
+    pub lang_box: Rect,
 }
+
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
+}
+
+/// The height of a line of the language list.
+pub const LANG_ROW: f32 = 32.0;
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
@@ -167,6 +192,10 @@ impl App {
             scroll: 0.0,
             content_h: 0.0,
             log: Vec::new(),
+            lang_menu: None,
+            lang_scroll: 0.0,
+            lang_at: Rect::default(),
+            lang_box: Rect::default(),
         }
     }
 
@@ -194,6 +223,7 @@ impl App {
 
     fn save_history(&mut self) {
         settings::save_history(&self.history);
+        crate::today::publish(&self.history);
         self.history_dirty = false;
     }
 
@@ -364,9 +394,34 @@ impl App {
     }
 
     pub fn set_lang(&mut self, lang: &str) {
+        self.lang_menu = None;
         self.settings.lang = lang.to_string();
         i18n::set(lang);
         self.settings.save();
+    }
+
+    /// The keys of the open list of languages: arrows, Home, End, Enter, Esc.
+    fn lang_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(hi) = self.lang_menu else { return };
+        let last = lang_choices().len() - 1;
+        let hi = match vk {
+            0x26 => hi.saturating_sub(1),
+            0x28 => (hi + 1).min(last),
+            0x24 => 0,
+            0x23 => last,
+            0x0D | 0x20 => return self.act(Id::Lang(hi as u8), cx),
+            0x1B => return self.act(Id::LangShut, cx),
+            _ => return,
+        };
+        self.lang_menu = Some(hi);
+        // the line stays in sight
+        let (top, h) = (hi as f32 * LANG_ROW, self.lang_box.h - 12.0);
+        if top < self.lang_scroll {
+            self.lang_scroll = top;
+        } else if top + LANG_ROW > self.lang_scroll + h {
+            self.lang_scroll = top + LANG_ROW - h;
+        }
+        cx.repaint();
     }
 
     // ───────────────────────── actions ─────────────────────────
@@ -387,6 +442,7 @@ impl App {
                 self.scroll = 0.0;
             }
             Id::Back => {
+                self.lang_menu = None;
                 self.view = View::Home;
                 self.scroll = 0.0;
             }
@@ -500,7 +556,16 @@ impl App {
                 self.settings.open_links = !self.settings.open_links;
                 self.settings.save();
             }
-            Id::Lang(k) => self.set_lang(["system", "en", "fr"][k.min(2) as usize]),
+            Id::LangOpen => {
+                let cur = lang_index(&self.settings.lang);
+                self.lang_menu = Some(cur);
+                self.lang_scroll = (cur as f32 * LANG_ROW - 3.0 * LANG_ROW).max(0.0);
+            }
+            Id::LangShut => self.lang_menu = None,
+            Id::Lang(k) => {
+                let choices = lang_choices();
+                self.set_lang(choices[(k as usize).min(choices.len() - 1)].0);
+            }
         }
         cx.repaint();
     }
@@ -545,6 +610,11 @@ impl Handler for App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).copied();
+                if let Some(Id::Lang(k)) = h
+                    && self.lang_menu.is_some()
+                {
+                    self.lang_menu = Some(k as usize);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -572,10 +642,20 @@ impl Handler for App {
                 }
                 cx.repaint();
             }
+            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
+                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
+                if self.lang_box.contains(p) {
+                    self.lang_scroll = (self.lang_scroll - dy * 64.0).max(0.0);
+                } else {
+                    self.lang_menu = None;
+                }
+                cx.repaint();
+            }
             Event::Wheel { dy, .. } => {
                 self.scroll = (self.scroll - dy * 64.0).max(0.0);
                 cx.repaint();
             }
+            Event::Key { vk, .. } if self.lang_menu.is_some() => self.lang_key(vk, cx),
             Event::EditKey { vk: 0x0D, .. } => self.act(Id::ComposeSend, cx),
             Event::EditKey { vk: 0x1B, .. } => self.act(Id::ComposeCancel, cx),
             Event::Key { vk: 0x1B, .. } if !self.asks.is_empty() => self.answer(false, cx),
@@ -686,6 +766,24 @@ pub fn dropped_files(drop: windows::Win32::UI::Shell::HDROP) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_is_offered() {
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
+        }
+    }
 
     #[test]
     fn args() {

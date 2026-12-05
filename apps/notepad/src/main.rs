@@ -17,6 +17,8 @@ mod clip;
 mod codec;
 mod editor;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod layout;
 mod model;
 mod pads;

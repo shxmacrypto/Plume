@@ -1,0 +1,846 @@
+{
+ "app": "calendar",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Personal",
+   "fr": "Personnel"
+  },
+  {
+   "id": 1,
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 2,
+   "en": "Day",
+   "fr": "Jour"
+  },
+  {
+   "id": 3,
+   "en": "Week",
+   "fr": "Semaine"
+  },
+  {
+   "id": 4,
+   "en": "Month",
+   "fr": "Mois"
+  },
+  {
+   "id": 5,
+   "en": "Agenda",
+   "fr": "Agenda"
+  },
+  {
+   "id": 6,
+   "en": "New event",
+   "fr": "Nouvel événement"
+  },
+  {
+   "id": 7,
+   "en": "Calendars",
+   "fr": "Calendriers"
+  },
+  {
+   "id": 8,
+   "en": "Subscriptions",
+   "fr": "Abonnements"
+  },
+  {
+   "id": 9,
+   "en": "All day",
+   "fr": "Toute la journée"
+  },
+  {
+   "id": 10,
+   "en": "all day",
+   "fr": "toute la journée"
+  },
+  {
+   "id": 11,
+   "en": "All-day",
+   "fr": "Journée"
+  },
+  {
+   "id": 12,
+   "en": "At the start",
+   "fr": "Au début"
+  },
+  {
+   "id": 13,
+   "en": "day",
+   "fr": "jour"
+  },
+  {
+   "id": 14,
+   "en": "days",
+   "fr": "jours"
+  },
+  {
+   "id": 15,
+   "en": "hour",
+   "fr": "heure"
+  },
+  {
+   "id": 16,
+   "en": "hours",
+   "fr": "heures"
+  },
+  {
+   "id": 17,
+   "en": "minute",
+   "fr": "minute"
+  },
+  {
+   "id": 18,
+   "en": "minutes",
+   "fr": "minutes"
+  },
+  {
+   "id": 19,
+   "en": "{} {} before",
+   "fr": "{} {} avant"
+  },
+  {
+   "id": 20,
+   "en": "{} {} after",
+   "fr": "{} {} après"
+  },
+  {
+   "id": 21,
+   "en": "Week {}",
+   "fr": "Semaine {}"
+  },
+  {
+   "id": 22,
+   "en": "W",
+   "fr": "S"
+  },
+  {
+   "id": 23,
+   "en": "Add an event: “Lunch with Max tomorrow 12:30”",
+   "fr": "Ajouter : « Déjeuner avec Max demain 12h30 »"
+  },
+  {
+   "id": 24,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 25,
+   "en": "Title",
+   "fr": "Titre"
+  },
+  {
+   "id": 26,
+   "en": "Location",
+   "fr": "Lieu"
+  },
+  {
+   "id": 27,
+   "en": "Notes",
+   "fr": "Notes"
+  },
+  {
+   "id": 28,
+   "en": "Starts",
+   "fr": "Début"
+  },
+  {
+   "id": 29,
+   "en": "Ends",
+   "fr": "Fin"
+  },
+  {
+   "id": 30,
+   "en": "Repeat",
+   "fr": "Répétition"
+  },
+  {
+   "id": 31,
+   "en": "Reminder",
+   "fr": "Rappel"
+  },
+  {
+   "id": 32,
+   "en": "Calendar",
+   "fr": "Calendrier"
+  },
+  {
+   "id": 33,
+   "en": "Color",
+   "fr": "Couleur"
+  },
+  {
+   "id": 34,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 35,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 36,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 37,
+   "en": "Edit",
+   "fr": "Modifier"
+  },
+  {
+   "id": 38,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 39,
+   "en": "Untitled",
+   "fr": "Sans titre"
+  },
+  {
+   "id": 40,
+   "en": "None",
+   "fr": "Aucun"
+  },
+  {
+   "id": 41,
+   "en": "Never",
+   "fr": "Jamais"
+  },
+  {
+   "id": 42,
+   "en": "Does not repeat",
+   "fr": "Ne se répète pas"
+  },
+  {
+   "id": 43,
+   "en": "Every day",
+   "fr": "Tous les jours"
+  },
+  {
+   "id": 44,
+   "en": "Every weekday",
+   "fr": "Du lundi au vendredi"
+  },
+  {
+   "id": 45,
+   "en": "Every week",
+   "fr": "Toutes les semaines"
+  },
+  {
+   "id": 46,
+   "en": "Every month",
+   "fr": "Tous les mois"
+  },
+  {
+   "id": 47,
+   "en": "Every year",
+   "fr": "Tous les ans"
+  },
+  {
+   "id": 48,
+   "en": "Every {} days",
+   "fr": "Tous les {} jours"
+  },
+  {
+   "id": 49,
+   "en": "Every {} weeks",
+   "fr": "Toutes les {} semaines"
+  },
+  {
+   "id": 50,
+   "en": "Every {} months",
+   "fr": "Tous les {} mois"
+  },
+  {
+   "id": 51,
+   "en": "Every {} years",
+   "fr": "Tous les {} ans"
+  },
+  {
+   "id": 52,
+   "en": "on {}",
+   "fr": "le {}"
+  },
+  {
+   "id": 53,
+   "en": "on the {}",
+   "fr": "le {}"
+  },
+  {
+   "id": 54,
+   "en": "on day {}",
+   "fr": "le {}"
+  },
+  {
+   "id": 55,
+   "en": "first",
+   "fr": "premier"
+  },
+  {
+   "id": 56,
+   "en": "second",
+   "fr": "deuxième"
+  },
+  {
+   "id": 57,
+   "en": "third",
+   "fr": "troisième"
+  },
+  {
+   "id": 58,
+   "en": "fourth",
+   "fr": "quatrième"
+  },
+  {
+   "id": 59,
+   "en": "fifth",
+   "fr": "cinquième"
+  },
+  {
+   "id": 60,
+   "en": "last",
+   "fr": "dernier"
+  },
+  {
+   "id": 61,
+   "en": "{} times",
+   "fr": "{} fois"
+  },
+  {
+   "id": 62,
+   "en": "until {}",
+   "fr": "jusqu'au {}"
+  },
+  {
+   "id": 63,
+   "en": "Every",
+   "fr": "Tous les"
+  },
+  {
+   "id": 64,
+   "en": "Year",
+   "fr": "Année"
+  },
+  {
+   "id": 65,
+   "en": "Ends on",
+   "fr": "Se termine"
+  },
+  {
+   "id": 66,
+   "en": "After",
+   "fr": "Après"
+  },
+  {
+   "id": 67,
+   "en": "times",
+   "fr": "fois"
+  },
+  {
+   "id": 68,
+   "en": "Until",
+   "fr": "Jusqu'au"
+  },
+  {
+   "id": 69,
+   "en": "Monthly on day {}",
+   "fr": "Tous les mois le {}"
+  },
+  {
+   "id": 70,
+   "en": "Monthly on the {} {}",
+   "fr": "Tous les mois le {} {}"
+  },
+  {
+   "id": 71,
+   "en": "Repeating event",
+   "fr": "Événement répété"
+  },
+  {
+   "id": 72,
+   "en": "Change only this event, or all the events of the series?",
+   "fr": "Modifier seulement cet événement, ou tous ceux de la série ?"
+  },
+  {
+   "id": 73,
+   "en": "Delete only this event, or all the events of the series?",
+   "fr": "Supprimer seulement cet événement, ou tous ceux de la série ?"
+  },
+  {
+   "id": 74,
+   "en": "This event",
+   "fr": "Cet événement"
+  },
+  {
+   "id": 75,
+   "en": "All events",
+   "fr": "Tous les événements"
+  },
+  {
+   "id": 76,
+   "en": "New calendar",
+   "fr": "Nouveau calendrier"
+  },
+  {
+   "id": 77,
+   "en": "Subscribe",
+   "fr": "S'abonner"
+  },
+  {
+   "id": 78,
+   "en": "Subscribe to a calendar",
+   "fr": "S'abonner à un calendrier"
+  },
+  {
+   "id": 79,
+   "en": "Paste the address of a calendar (.ics or webcal://): school, sports, public holidays… It stays read-only and refreshes every hour.",
+   "fr": "Collez l'adresse d'un calendrier (.ics ou webcal://) : école, sport, jours fériés… Il reste en lecture seule et se met à jour toutes les heures."
+  },
+  {
+   "id": 80,
+   "en": "Calendar name",
+   "fr": "Nom du calendrier"
+  },
+  {
+   "id": 81,
+   "en": "Add",
+   "fr": "Ajouter"
+  },
+  {
+   "id": 82,
+   "en": "Import .ics",
+   "fr": "Importer un .ics"
+  },
+  {
+   "id": 83,
+   "en": "Export .ics",
+   "fr": "Exporter en .ics"
+  },
+  {
+   "id": 84,
+   "en": "Import",
+   "fr": "Importer"
+  },
+  {
+   "id": 85,
+   "en": "Export",
+   "fr": "Exporter"
+  },
+  {
+   "id": 86,
+   "en": "Refresh",
+   "fr": "Actualiser"
+  },
+  {
+   "id": 87,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 88,
+   "en": "Rename",
+   "fr": "Renommer"
+  },
+  {
+   "id": 89,
+   "en": "Show",
+   "fr": "Afficher"
+  },
+  {
+   "id": 90,
+   "en": "Hide",
+   "fr": "Masquer"
+  },
+  {
+   "id": 91,
+   "en": "Read-only",
+   "fr": "Lecture seule"
+  },
+  {
+   "id": 92,
+   "en": "Updated {}",
+   "fr": "Mis à jour {}"
+  },
+  {
+   "id": 93,
+   "en": "Downloading…",
+   "fr": "Téléchargement…"
+  },
+  {
+   "id": 94,
+   "en": "Could not download: {}",
+   "fr": "Téléchargement impossible : {}"
+  },
+  {
+   "id": 95,
+   "en": "{} events imported into {}",
+   "fr": "{} événements importés dans {}"
+  },
+  {
+   "id": 96,
+   "en": "Nothing to import in this file",
+   "fr": "Rien à importer dans ce fichier"
+  },
+  {
+   "id": 97,
+   "en": "Subscribed to {} ({} events)",
+   "fr": "Abonné à {} ({} événements)"
+  },
+  {
+   "id": 98,
+   "en": "Exported to {}",
+   "fr": "Exporté vers {}"
+  },
+  {
+   "id": 99,
+   "en": "Event added: {}",
+   "fr": "Événement ajouté : {}"
+  },
+  {
+   "id": 100,
+   "en": "Event deleted",
+   "fr": "Événement supprimé"
+  },
+  {
+   "id": 101,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 102,
+   "en": "Nothing planned",
+   "fr": "Rien de prévu"
+  },
+  {
+   "id": 103,
+   "en": "Nothing in the next {} days.",
+   "fr": "Rien dans les {} prochains jours."
+  },
+  {
+   "id": 104,
+   "en": "{} more",
+   "fr": "{} de plus"
+  },
+  {
+   "id": 105,
+   "en": "Now",
+   "fr": "Maintenant"
+  },
+  {
+   "id": 106,
+   "en": "Snooze 5 min",
+   "fr": "Rappeler dans 5 min"
+  },
+  {
+   "id": 107,
+   "en": "Dismiss",
+   "fr": "Ignorer"
+  },
+  {
+   "id": 108,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 109,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 110,
+   "en": "In {} min",
+   "fr": "Dans {} min"
+  },
+  {
+   "id": 111,
+   "en": "Starting now",
+   "fr": "Maintenant"
+  },
+  {
+   "id": 112,
+   "en": "Started {} min ago",
+   "fr": "A commencé il y a {} min"
+  },
+  {
+   "id": 113,
+   "en": "General",
+   "fr": "Général"
+  },
+  {
+   "id": 114,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 115,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 116,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 117,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 118,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 119,
+   "en": "First day of the week",
+   "fr": "Premier jour de la semaine"
+  },
+  {
+   "id": 120,
+   "en": "Automatic",
+   "fr": "Automatique"
+  },
+  {
+   "id": 121,
+   "en": "Monday",
+   "fr": "Lundi"
+  },
+  {
+   "id": 122,
+   "en": "Sunday",
+   "fr": "Dimanche"
+  },
+  {
+   "id": 123,
+   "en": "Saturday",
+   "fr": "Samedi"
+  },
+  {
+   "id": 124,
+   "en": "Time format",
+   "fr": "Format de l'heure"
+  },
+  {
+   "id": 125,
+   "en": "24-hour",
+   "fr": "24 heures"
+  },
+  {
+   "id": 126,
+   "en": "12-hour",
+   "fr": "12 heures"
+  },
+  {
+   "id": 127,
+   "en": "Week numbers",
+   "fr": "Numéros de semaine"
+  },
+  {
+   "id": 128,
+   "en": "Show the week numbers in the month and the week.",
+   "fr": "Afficher les numéros de semaine dans le mois et la semaine."
+  },
+  {
+   "id": 129,
+   "en": "Default reminder",
+   "fr": "Rappel par défaut"
+  },
+  {
+   "id": 130,
+   "en": "Given to new events.",
+   "fr": "Donné aux nouveaux événements."
+  },
+  {
+   "id": 131,
+   "en": "Reminders",
+   "fr": "Rappels"
+  },
+  {
+   "id": 132,
+   "en": "Reminder style",
+   "fr": "Style des rappels"
+  },
+  {
+   "id": 133,
+   "en": "Plume popup",
+   "fr": "Fenêtre Plume"
+  },
+  {
+   "id": 134,
+   "en": "Windows notification",
+   "fr": "Notification Windows"
+  },
+  {
+   "id": 135,
+   "en": "Keep running near the clock",
+   "fr": "Rester près de l'horloge"
+  },
+  {
+   "id": 136,
+   "en": "Closing the window keeps Plume Calendar running for reminders.",
+   "fr": "Fermer la fenêtre laisse Plume Calendar ouvert pour les rappels."
+  },
+  {
+   "id": 137,
+   "en": "Start with Windows",
+   "fr": "Lancer avec Windows"
+  },
+  {
+   "id": 138,
+   "en": "Starts in the background, near the clock, for reminders.",
+   "fr": "Démarre en arrière-plan, près de l'horloge, pour les rappels."
+  },
+  {
+   "id": 139,
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 140,
+   "en": "Your agenda, offline. Only the calendars you subscribe to go online, to download them.",
+   "fr": "Votre agenda, hors ligne. Seuls les calendriers auxquels vous vous abonnez passent par Internet, pour les télécharger."
+  },
+  {
+   "id": 141,
+   "en": "Open the data folder",
+   "fr": "Ouvrir le dossier des données"
+  },
+  {
+   "id": 142,
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 143,
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 144,
+   "en": "Delete this calendar and its events?",
+   "fr": "Supprimer ce calendrier et ses événements ?"
+  },
+  {
+   "id": 145,
+   "en": "Unsubscribe from this calendar?",
+   "fr": "Se désabonner de ce calendrier ?"
+  },
+  {
+   "id": 146,
+   "en": "Event",
+   "fr": "Événement"
+  },
+  {
+   "id": 147,
+   "en": "Edit event",
+   "fr": "Modifier l'événement"
+  },
+  {
+   "id": 148,
+   "en": "Date",
+   "fr": "Date"
+  },
+  {
+   "id": 149,
+   "en": "Time",
+   "fr": "Heure"
+  },
+  {
+   "id": 150,
+   "en": "Not a date",
+   "fr": "Date non reconnue"
+  },
+  {
+   "id": 151,
+   "en": "Not a time",
+   "fr": "Heure non reconnue"
+  },
+  {
+   "id": 152,
+   "en": "No calendar you can write to",
+   "fr": "Aucun calendrier modifiable"
+  },
+  {
+   "id": 153,
+   "en": "This calendar is read-only",
+   "fr": "Ce calendrier est en lecture seule"
+  },
+  {
+   "id": 154,
+   "en": "Time zone: {}",
+   "fr": "Fuseau horaire : {}"
+  },
+  {
+   "id": 155,
+   "en": "Mo",
+   "fr": "Lu"
+  },
+  {
+   "id": 156,
+   "en": "Tu",
+   "fr": "Ma"
+  },
+  {
+   "id": 157,
+   "en": "We",
+   "fr": "Me"
+  },
+  {
+   "id": 158,
+   "en": "Th",
+   "fr": "Je"
+  },
+  {
+   "id": 159,
+   "en": "Fr",
+   "fr": "Ve"
+  },
+  {
+   "id": 160,
+   "en": "Sa",
+   "fr": "Sa"
+  },
+  {
+   "id": 161,
+   "en": "Su",
+   "fr": "Di"
+  },
+  {
+   "id": 162,
+   "en": "Ends never",
+   "fr": "Sans fin"
+  },
+  {
+   "id": 163,
+   "en": "Count",
+   "fr": "Nombre"
+  },
+  {
+   "id": 164,
+   "en": "End date",
+   "fr": "Date de fin"
+  },
+  {
+   "id": 165,
+   "en": "Reminder: {}",
+   "fr": "Rappel : {}"
+  },
+  {
+   "id": 166,
+   "en": "Minimize",
+   "fr": "Réduire"
+  },
+  {
+   "id": 167,
+   "en": "Maximize",
+   "fr": "Agrandir"
+  }
+ ]
+}

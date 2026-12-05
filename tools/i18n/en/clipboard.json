@@ -1,0 +1,636 @@
+{
+ "app": "clipboard",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "1 day",
+   "fr": "1 jour"
+  },
+  {
+   "id": 1,
+   "en": "1 year",
+   "fr": "1 an"
+  },
+  {
+   "id": 2,
+   "en": "30 days",
+   "fr": "30 jours"
+  },
+  {
+   "id": 3,
+   "en": "7 days",
+   "fr": "7 jours"
+  },
+  {
+   "id": 4,
+   "en": "Add",
+   "fr": "Ajouter"
+  },
+  {
+   "id": 5,
+   "en": "All",
+   "fr": "Tout"
+  },
+  {
+   "id": 6,
+   "en": "Always",
+   "fr": "Toujours"
+  },
+  {
+   "id": 7,
+   "en": "Another app uses it: try other keys.",
+   "fr": "Une autre app l'utilise : essayez d'autres touches."
+  },
+  {
+   "id": 8,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 9,
+   "en": "Clear the history",
+   "fr": "Effacer l'historique"
+  },
+  {
+   "id": 10,
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 11,
+   "en": "Clear the search",
+   "fr": "Effacer la recherche"
+  },
+  {
+   "id": 12,
+   "en": "Click again to clear",
+   "fr": "Cliquez encore pour effacer"
+  },
+  {
+   "id": 13,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 14,
+   "en": "Copy something, then press {k} to paste it again.",
+   "fr": "Copiez quelque chose, puis {k} pour le recoller."
+  },
+  {
+   "id": 15,
+   "en": "Could not copy",
+   "fr": "Copie impossible"
+  },
+  {
+   "id": 16,
+   "en": "Ctrl+Enter saves.",
+   "fr": "Ctrl+Entrée enregistre."
+  },
+  {
+   "id": 17,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 18,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 19,
+   "en": "Encrypt the history",
+   "fr": "Chiffrer l'historique"
+  },
+  {
+   "id": 20,
+   "en": "Enter paste · Shift+Enter plain text · Del remove · Esc close",
+   "fr": "Entrée colle · Maj+Entrée texte brut · Suppr retire · Échap ferme"
+  },
+  {
+   "id": 21,
+   "en": "Everything stays on this PC.",
+   "fr": "Tout reste sur ce PC."
+  },
+  {
+   "id": 22,
+   "en": "Files",
+   "fr": "Fichiers"
+  },
+  {
+   "id": 23,
+   "en": "General",
+   "fr": "Général"
+  },
+  {
+   "id": 24,
+   "en": "History cleared",
+   "fr": "Historique effacé"
+  },
+  {
+   "id": 25,
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 26,
+   "en": "Ignored apps",
+   "fr": "Apps ignorées"
+  },
+  {
+   "id": 27,
+   "en": "In the background, with its icon near the clock.",
+   "fr": "En arrière-plan, avec son icône près de l'horloge."
+  },
+  {
+   "id": 28,
+   "en": "Keep copied files",
+   "fr": "Garder les fichiers copiés"
+  },
+  {
+   "id": 29,
+   "en": "Keep for",
+   "fr": "Garder pendant"
+  },
+  {
+   "id": 30,
+   "en": "Keep pictures",
+   "fr": "Garder les images"
+  },
+  {
+   "id": 31,
+   "en": "Keep up to",
+   "fr": "Garder jusqu'à"
+  },
+  {
+   "id": 32,
+   "en": "Kept forever. The arrows change their order.",
+   "fr": "Gardés pour toujours. Les flèches changent leur ordre."
+  },
+  {
+   "id": 33,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 34,
+   "en": "Largest picture",
+   "fr": "Image la plus grande"
+  },
+  {
+   "id": 35,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 36,
+   "en": "Links",
+   "fr": "Liens"
+  },
+  {
+   "id": 37,
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 38,
+   "en": "New snippet",
+   "fr": "Nouvel extrait"
+  },
+  {
+   "id": 39,
+   "en": "No pins yet",
+   "fr": "Rien d'épinglé"
+  },
+  {
+   "id": 40,
+   "en": "No snippets yet",
+   "fr": "Aucun extrait"
+  },
+  {
+   "id": 41,
+   "en": "Nothing copied yet",
+   "fr": "Rien de copié pour l'instant"
+  },
+  {
+   "id": 42,
+   "en": "Nothing found",
+   "fr": "Rien trouvé"
+  },
+  {
+   "id": 43,
+   "en": "Nothing new is kept until you turn this off.",
+   "fr": "Rien de nouveau n'est gardé tant que c'est activé."
+  },
+  {
+   "id": 44,
+   "en": "Off: the item is only put back on the clipboard.",
+   "fr": "Désactivé : l'élément est seulement remis dans le presse-papiers."
+  },
+  {
+   "id": 45,
+   "en": "Open Plume Clipboard",
+   "fr": "Ouvrir Plume Clipboard"
+  },
+  {
+   "id": 46,
+   "en": "Open the panel",
+   "fr": "Ouvrir le panneau"
+  },
+  {
+   "id": 47,
+   "en": "Opens the panel in any app",
+   "fr": "Ouvre le panneau dans n'importe quelle app"
+  },
+  {
+   "id": 48,
+   "en": "Paste after picking",
+   "fr": "Coller après le choix"
+  },
+  {
+   "id": 49,
+   "en": "Pause",
+   "fr": "Pause"
+  },
+  {
+   "id": 50,
+   "en": "Paused",
+   "fr": "En pause"
+  },
+  {
+   "id": 51,
+   "en": "Paused: nothing new is kept",
+   "fr": "En pause : rien de nouveau n'est gardé"
+  },
+  {
+   "id": 52,
+   "en": "Picture",
+   "fr": "Image"
+  },
+  {
+   "id": 53,
+   "en": "Pictures",
+   "fr": "Images"
+  },
+  {
+   "id": 54,
+   "en": "Pin an item to keep it forever: right-click it, or its pin button.",
+   "fr": "Épinglez un élément pour le garder toujours : clic droit, ou son bouton épingle."
+  },
+  {
+   "id": 55,
+   "en": "Pinned items and snippets stay.",
+   "fr": "Les éléments épinglés et les extraits restent."
+  },
+  {
+   "id": 56,
+   "en": "Pinned items do not count.",
+   "fr": "Les éléments épinglés ne comptent pas."
+  },
+  {
+   "id": 57,
+   "en": "Pinned",
+   "fr": "Épinglés"
+  },
+  {
+   "id": 58,
+   "en": "Pinned: kept forever",
+   "fr": "Épinglé : gardé pour toujours"
+  },
+  {
+   "id": 59,
+   "en": "Press the new keys…",
+   "fr": "Appuyez sur les touches…"
+  },
+  {
+   "id": 60,
+   "en": "Privacy",
+   "fr": "Confidentialité"
+  },
+  {
+   "id": 61,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 62,
+   "en": "Save a text you type often, with a trigger like ;sig.",
+   "fr": "Enregistrez un texte que vous tapez souvent, avec un déclencheur comme ;sig."
+  },
+  {
+   "id": 63,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 64,
+   "en": "Search it, then Enter pastes into the app you were in.",
+   "fr": "Cherchez, puis Entrée colle dans l'app où vous étiez."
+  },
+  {
+   "id": 65,
+   "en": "Search the history",
+   "fr": "Chercher dans l'historique"
+  },
+  {
+   "id": 66,
+   "en": "Search, or type a snippet's ;trigger",
+   "fr": "Cherchez, ou tapez le ;déclencheur d'un extrait"
+  },
+  {
+   "id": 67,
+   "en": "Settings",
+   "fr": "Paramètres"
+  },
+  {
+   "id": 68,
+   "en": "Shortcut unavailable: pick another one in Settings",
+   "fr": "Raccourci indisponible : choisissez-en un autre dans les paramètres"
+  },
+  {
+   "id": 69,
+   "en": "Shortcut",
+   "fr": "Raccourci"
+  },
+  {
+   "id": 70,
+   "en": "Show all",
+   "fr": "Tout afficher"
+  },
+  {
+   "id": 71,
+   "en": "Signature",
+   "fr": "Signature"
+  },
+  {
+   "id": 72,
+   "en": "Snippet saved",
+   "fr": "Extrait enregistré"
+  },
+  {
+   "id": 73,
+   "en": "Snippets",
+   "fr": "Extraits"
+  },
+  {
+   "id": 74,
+   "en": "Start with Windows",
+   "fr": "Démarrer avec Windows"
+  },
+  {
+   "id": 75,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 76,
+   "en": "Text",
+   "fr": "Texte"
+  },
+  {
+   "id": 77,
+   "en": "Texts you type often. Type their trigger in the panel.",
+   "fr": "Les textes que vous tapez souvent. Tapez leur déclencheur dans le panneau."
+  },
+  {
+   "id": 78,
+   "en": "Their paths: the files themselves stay where they are.",
+   "fr": "Leurs chemins : les fichiers restent où ils sont."
+  },
+  {
+   "id": 79,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 80,
+   "en": "Trigger",
+   "fr": "Déclencheur"
+  },
+  {
+   "id": 81,
+   "en": "Try other words.",
+   "fr": "Essayez d'autres mots."
+  },
+  {
+   "id": 82,
+   "en": "Type it in the panel to find this snippet.",
+   "fr": "Tapez-le dans le panneau pour trouver cet extrait."
+  },
+  {
+   "id": 83,
+   "en": "Unpinned",
+   "fr": "Désépinglé"
+  },
+  {
+   "id": 84,
+   "en": "What apps mark as private is never kept: password managers mark the passwords they copy. Everything stays on this PC, nothing goes online.",
+   "fr": "Ce que les apps marquent comme privé n'est jamais gardé : les gestionnaires de mots de passe marquent les mots de passe qu'ils copient. Tout reste sur ce PC, rien ne part en ligne."
+  },
+  {
+   "id": 85,
+   "en": "What the snippet pastes",
+   "fr": "Ce que l'extrait colle"
+  },
+  {
+   "id": 86,
+   "en": "What you copy in these apps is never kept.",
+   "fr": "Ce que vous copiez dans ces apps n'est jamais gardé."
+  },
+  {
+   "id": 87,
+   "en": "Windows locks it to your account (DPAPI).",
+   "fr": "Windows le verrouille sur votre compte (DPAPI)."
+  },
+  {
+   "id": 88,
+   "en": "copied {n} times",
+   "fr": "copié {n} fois"
+  },
+  {
+   "id": 89,
+   "en": "now",
+   "fr": "à l'instant"
+  },
+  {
+   "id": 90,
+   "en": "yesterday",
+   "fr": "hier"
+  },
+  {
+   "id": 91,
+   "en": "{n} characters",
+   "fr": "{n} caractères"
+  },
+  {
+   "id": 92,
+   "en": "{n} days ago",
+   "fr": "il y a {n} jours"
+  },
+  {
+   "id": 93,
+   "en": "{n} files",
+   "fr": "{n} fichiers"
+  },
+  {
+   "id": 94,
+   "en": "{n} found",
+   "fr": "{n} trouvés"
+  },
+  {
+   "id": 95,
+   "en": "{n} h ago",
+   "fr": "il y a {n} h"
+  },
+  {
+   "id": 96,
+   "en": "{n} items",
+   "fr": "{n} éléments"
+  },
+  {
+   "id": 97,
+   "en": "{n} items, newest first",
+   "fr": "{n} éléments, les plus récents d'abord"
+  },
+  {
+   "id": 98,
+   "en": "{n} min ago",
+   "fr": "il y a {n} min"
+  },
+  {
+   "id": 99,
+   "en": "Password",
+   "fr": "Mot de passe"
+  },
+  {
+   "id": 100,
+   "en": "IP address",
+   "fr": "Adresse IP"
+  },
+  {
+   "id": 101,
+   "en": "Key",
+   "fr": "Clé"
+  },
+  {
+   "id": 102,
+   "en": "hidden",
+   "fr": "masqué"
+  },
+  {
+   "id": 103,
+   "en": "hidden, removed in {n} min",
+   "fr": "masqué, retiré dans {n} min"
+  },
+  {
+   "id": 104,
+   "en": "{n} sensitive items cleared",
+   "fr": "{n} éléments sensibles effacés"
+  },
+  {
+   "id": 105,
+   "en": "Pin this sensitive item?",
+   "fr": "Épingler cet élément sensible ?"
+  },
+  {
+   "id": 106,
+   "en": "This item ({kind}) will be kept forever instead of a short time. It stays hidden and sealed.",
+   "fr": "Cet élément ({kind}) sera gardé pour toujours au lieu d'un court moment. Il reste masqué et scellé."
+  },
+  {
+   "id": 107,
+   "en": "Pin it",
+   "fr": "Épingler"
+  },
+  {
+   "id": 108,
+   "en": "Sensitive items are pinned from the main window.",
+   "fr": "Les éléments sensibles s'épinglent depuis la fenêtre principale."
+  },
+  {
+   "id": 109,
+   "en": "Clear sensitive items",
+   "fr": "Effacer les éléments sensibles"
+  },
+  {
+   "id": 110,
+   "en": "Sensitive copies",
+   "fr": "Copies sensibles"
+  },
+  {
+   "id": 111,
+   "en": "Shown hidden, sealed on this PC even if the history is not encrypted, and kept a short time.",
+   "fr": "Affichées masquées, scellées sur ce PC même si l'historique n'est pas chiffré, et gardées peu de temps."
+  },
+  {
+   "id": 112,
+   "en": "Hide passwords",
+   "fr": "Masquer les mots de passe"
+  },
+  {
+   "id": 113,
+   "en": "One word mixing capitals, digits and symbols.",
+   "fr": "Un mot qui mélange majuscules, chiffres et symboles."
+  },
+  {
+   "id": 114,
+   "en": "Hide IP addresses",
+   "fr": "Masquer les adresses IP"
+  },
+  {
+   "id": 115,
+   "en": "Hide keys and tokens",
+   "fr": "Masquer les clés et jetons"
+  },
+  {
+   "id": 116,
+   "en": "API keys, tokens, JWTs and private keys.",
+   "fr": "Clés d'API, jetons, JWT et clés privées."
+  },
+  {
+   "id": 117,
+   "en": "Keep them for",
+   "fr": "Les garder pendant"
+  },
+  {
+   "id": 118,
+   "en": "Unless pinned.",
+   "fr": "Sauf si épinglées."
+  },
+  {
+   "id": 119,
+   "en": "5 min",
+   "fr": "5 min"
+  },
+  {
+   "id": 120,
+   "en": "15 min",
+   "fr": "15 min"
+  },
+  {
+   "id": 121,
+   "en": "1 hour",
+   "fr": "1 heure"
+  },
+  {
+   "id": 122,
+   "en": "8 hours",
+   "fr": "8 heures"
+  },
+  {
+   "id": 123,
+   "en": "Never keep sensitive items",
+   "fr": "Ne jamais garder les éléments sensibles"
+  },
+  {
+   "id": 124,
+   "en": "Skipped like private content.",
+   "fr": "Ignorées comme le contenu privé."
+  },
+  {
+   "id": 125,
+   "en": "Pinned ones too.",
+   "fr": "Les épinglés aussi."
+  }
+ ]
+}

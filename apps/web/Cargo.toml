@@ -19,6 +19,8 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 miniz_oxide = "0.8"
 sha2 = "0.10"
 plume-update = { path = "../../crates/plume-update" }
+# only its `lang` (the language chosen for Plume, shared with the other apps); the rest is left out of the exe
+plume-ui = { path = "../../crates/plume-ui" }
 sha1 = "0.10"
 windows-future = "0.2"
 windows = { version = "0.61", features = [

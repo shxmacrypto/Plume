@@ -834,7 +834,8 @@ impl App {
         let p = self.pal.clone();
         let Some(menu) = &self.menu else { return };
         let items = menu.items.clone();
-        let mw = items.iter().map(|(l, _)| c.text_width(l, Font::Body)).fold(160.0, f32::max) + 36.0;
+        let menu_langs = menu.langs;
+        let mw = items.iter().map(|(l, _)| c.text_width(l, Font::Body)).fold(160.0, f32::max) + if menu_langs { 58.0 } else { 36.0 };
         let mh = items.len() as f32 * 38.0 + 12.0;
         let x = menu.x.clamp(6.0, (w - mw - 6.0).max(6.0));
         let y = menu.y.clamp(TITLE_H, (h - mh - 6.0).max(TITLE_H));
@@ -848,7 +849,16 @@ impl App {
             if self.hovered(&hit) {
                 c.fill_round(row, 10.0, p.hover);
             }
-            c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::Body, p.t1, Align::Left);
+            if menu_langs {
+                // the language in use is checked
+                let on = items[i].1 == super::settings_view::lang_code(&self.set.lang);
+                if on {
+                    c.icon(&icons::CHECK, rect(row.x + 10.0, row.y + 12.0, 14.0, 14.0), p.accent);
+                }
+                c.text(label, rect(row.x + 34.0, row.y, row.w - 42.0, row.h), if on { Font::BodyBold } else { Font::Body }, p.t1, Align::Left);
+            } else {
+                c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::Body, p.t1, Align::Left);
+            }
             self.hits.add(row, hit);
         }
     }

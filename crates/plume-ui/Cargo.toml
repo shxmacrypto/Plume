@@ -10,6 +10,7 @@ license = "MIT"
 test-hook = []
 
 [dependencies]
+serde_json = "1"
 windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Win32_Foundation",

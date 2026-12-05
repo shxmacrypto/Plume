@@ -74,7 +74,8 @@ pub struct Pal {
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let accent = Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT });
+        let own = Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT });
+        let accent = plume_ui::look::accent(Some(own)).unwrap_or(own);
         let t = Theme::new(dark, Some(accent));
         Pal {
             dark,
@@ -263,7 +264,6 @@ pub enum Sg {
     Tab,
     Format,
     Theme,
-    Lang,
     CropRatio,
     ExportSize,
     CloneMode,
@@ -358,6 +358,8 @@ pub enum Hit {
     Look(Look),
     BlendMenu,
     FontMenu,
+    /// The Language setting: opens the menu of languages.
+    LangMenu,
     LayerRow(Id),
     LayerEye(Id),
     LayerLock(Id),
@@ -378,6 +380,17 @@ pub enum Hit {
     Scrim,
     Rail,
     Bar,
+}
+
+/// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("system", tr("System"))).chain(plume_ui::lang::ALL.iter().map(|&(_, code, name)| (code, name))).collect()
+}
+
+/// Where a stored Language setting is in `lang_choices`; anything that is not a language of Plume is System (0).
+pub fn lang_index(code: &str) -> usize {
+    let l = plume_ui::lang::Lang::parse(code);
+    plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
 }
 
 /// A small list that drops from a button.
@@ -1520,6 +1533,29 @@ pub fn flip(l: &mut Layer, horizontal: bool) {
                 l.xf.flip_y = !l.xf.flip_y;
             }
             l.xf.rot = -l.xf.rot;
+        }
+    }
+}
+
+#[cfg(test)]
+mod lang_tests {
+    use super::*;
+
+    #[test]
+    fn every_language_is_offered() {
+        let choices = lang_choices();
+        assert_eq!(choices.len(), plume_ui::lang::ALL.len() + 1);
+        assert_eq!((choices[0].0, lang_index("system")), ("system", 0));
+        for (i, (_, code, name)) in plume_ui::lang::ALL.iter().enumerate() {
+            assert_eq!(choices[i + 1], (*code, *name));
+            // a settings file with that code keeps it, and the list finds it
+            let set: crate::settings::Settings = serde_json::from_str(&format!(r#"{{"lang":"{code}"}}"#)).unwrap();
+            assert_eq!((set.lang.as_str(), lang_index(&set.lang)), (*code, i + 1));
+        }
+        // an older file ("en", "fr", "system") still works; an unknown code is System
+        assert_eq!((lang_index("en"), lang_index("fr")), (1, 2));
+        for unknown in ["", "auto", "xx", "klingon"] {
+            assert_eq!(lang_index(unknown), 0, "{unknown}");
         }
     }
 }

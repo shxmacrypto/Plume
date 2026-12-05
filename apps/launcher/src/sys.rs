@@ -265,6 +265,8 @@ pub fn place(hwnd: HWND, w: f32, h: f32, activate: bool) {
     MAY_SHOW.with(|m| m.set(true));
     unsafe {
         let (work, scale) = screen_under_mouse();
+        // the size of the interface chosen in Plume Suite, on top of the screen's scale
+        let scale = scale * plume_ui::window::zoom();
         let put = |scale: f32, flags: SET_WINDOW_POS_FLAGS| {
             let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
             let x = work.left + (work.right - work.left - pw) / 2;
@@ -273,7 +275,7 @@ pub fn place(hwnd: HWND, w: f32, h: f32, activate: bool) {
         };
         put(scale, SWP_NOACTIVATE);
         // another screen with another scale: the window has taken it, its size follows
-        let now = GetDpiForWindow(hwnd) as f32 / 96.0;
+        let now = GetDpiForWindow(hwnd) as f32 / 96.0 * plume_ui::window::zoom();
         let show = if activate { SWP_SHOWWINDOW } else { SWP_SHOWWINDOW | SWP_NOACTIVATE };
         put(now, show);
         if activate {
@@ -285,7 +287,7 @@ pub fn place(hwnd: HWND, w: f32, h: f32, activate: bool) {
 /// New height of the box (DIP), its top staying where it is.
 pub fn set_height(hwnd: HWND, w: f32, h: f32) {
     unsafe {
-        let s = GetDpiForWindow(hwnd) as f32 / 96.0;
+        let s = GetDpiForWindow(hwnd) as f32 / 96.0 * plume_ui::window::zoom();
         let _ = SetWindowPos(hwnd, None, 0, 0, (w * s).round() as i32, (h * s).round() as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }

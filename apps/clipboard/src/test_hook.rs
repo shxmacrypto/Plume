@@ -169,6 +169,8 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
     let Some(app) = h.as_any().downcast_mut::<App>() else { return json!({ "error": "no app" }) };
     match cmd["cmd"].as_str().unwrap_or("") {
         "state" => state(app),
+        // the language the interface speaks now (the Language setting, else Plume's or Windows')
+        "ui_lang" => json!({ "ui": plume_ui::lang::current().code() }),
         "hits" => json!(app.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
         "click" | "rclick" => {
             let want = cmd["id"].as_str().unwrap_or("").to_string();

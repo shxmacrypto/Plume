@@ -251,6 +251,9 @@ pub struct Menu {
     pub items: Vec<(String, &'static str)>,
     /// Opened by the toolbar's "more" button (it shows as pressed).
     pub more: bool,
+    /// The settings' list of languages: the ids are language codes ("system" or a code of `plume_ui::lang::ALL`),
+    /// the current one is checked.
+    pub langs: bool,
 }
 
 /// Colors of Plume PDF: plume-ui's theme (the Plume look), with the accent of the app's icon. Only the paper of
@@ -290,7 +293,7 @@ pub const ACCENT: u32 = 0xe5383b;
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, Some(Color::hex(ACCENT)));
+        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT))));
         Pal {
             dark,
             chrome: t.bg,
@@ -1750,7 +1753,12 @@ impl App {
                 if let Some(m) = self.menu.take()
                     && let Some((_, id)) = m.items.get(i)
                 {
-                    self.button(id, p, cx);
+                    if m.langs {
+                        self.set.lang = (*id).into();
+                        self.settings_changed(cx);
+                    } else {
+                        self.button(id, p, cx);
+                    }
                 }
             }
             Hit::ModalOk => self.modal_ok(cx),
@@ -1773,7 +1781,6 @@ impl App {
             Hit::Choice(name, i) => {
                 match name {
                     "theme" => self.set.theme = ["system", "dark", "light"][i.min(2)].into(),
-                    "lang" => self.set.lang = ["system", "en", "fr"][i.min(2)].into(),
                     "zoom" => self.set.zoom = ["width", "page", "100"][i.min(2)].into(),
                     _ => {}
                 }
@@ -1794,6 +1801,7 @@ impl App {
 
     pub fn button(&mut self, b: &str, p: Pt, cx: &mut Cx) {
         match b {
+            "lang_menu" => self.open_lang_menu(),
             "open" => self.ask_open(cx),
             "save" => self.save(cx),
             "save_as" => self.ask_save_as(cx),
@@ -1855,7 +1863,7 @@ impl App {
                 if self.tab().is_none() {
                     items = vec![(tr("Merge PDFs…").into(), "merge"), (tr("New signature…").into(), "new_signature")];
                 }
-                self.menu = Some(Menu { x: p.x - 200.0, y: TITLE_H + BAR_H - 4.0, items, more: true });
+                self.menu = Some(Menu { x: p.x - 200.0, y: TITLE_H + BAR_H - 4.0, items, more: true, langs: false });
             }
             "merge" => self.ask_merge(cx),
             "split" => {
@@ -2170,7 +2178,7 @@ impl App {
             ],
             _ => return,
         };
-        self.menu = Some(Menu { x: p.x, y: p.y, items, more: false });
+        self.menu = Some(Menu { x: p.x, y: p.y, items, more: false, langs: false });
         cx.repaint();
     }
 

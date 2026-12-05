@@ -1,0 +1,195 @@
+//! The texts Plume Web writes from Rust (dialogs, the focus page, the reader bar, import and update errors…).
+//! English is the key given to `tr`, French is the table below; the other languages are translations
+//! (tools/i18n/<code>/web-native.json, turned into the generated `i18n_more.rs`). A text with no translation shows
+//! in English. The page's own texts are elsewhere: the `TXT` tables of src/ui.
+//!
+//! The language is the browser's Language setting; "auto" is the one chosen for Plume in Plume Suite, otherwise
+//! Windows' (the same order as the native apps: `plume_ui::lang`).
+
+use plume_ui::lang::{self, Lang};
+
+/// From now on the texts follow `setting`: "en", "fr", "ja"… or "auto" (anything else means "auto").
+pub fn set(setting: &str) {
+    lang::choose(setting);
+}
+
+/// The Language setting written in the browser's plume.json (`{"cfg": {"lang": …}}`), "auto" when there is none.
+pub fn setting_in(plume_json: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(plume_json.trim_start_matches('\u{feff}')).unwrap_or_default();
+    v["cfg"]["lang"].as_str().unwrap_or("auto").to_string()
+}
+
+/// Before the browser's window exists (uninstall, registration): the setting read from plume.json.
+pub fn set_from_file(path: &std::path::Path) {
+    set(&setting_in(&std::fs::read_to_string(path).unwrap_or_default()));
+}
+
+/// The code of the language in use ("en", "fr", "zh"…).
+pub fn code() -> &'static str {
+    lang::current().code()
+}
+
+/// `en` in the language in use.
+pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
+    if lang::current() != Lang::Fr {
+        return en;
+    }
+    french(en).unwrap_or(en)
+}
+
+/// `tr`, then each `{name}` replaced by its value.
+pub fn trf(en: &'static str, values: &[(&str, &str)]) -> String {
+    let mut s = tr(en).to_string();
+    for (k, v) in values {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    s
+}
+
+#[rustfmt::skip]
+fn french(en: &str) -> Option<&'static str> {
+    Some(match en {
+        // uninstall (setup.rs)
+        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Désinstaller Plume ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante.",
+        "Close Plume, then uninstall it again." => "Fermez Plume, puis relancez la désinstallation.",
+        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Supprimer aussi vos données Plume (favoris, historique, mots de passe, extensions) ?\n\nC'est définitif.",
+        "Plume has been uninstalled." => "Plume a été désinstallé.",
+        // default browser (defbrowser.rs): Windows shows them in Default apps and in Explorer
+        "Light browser for Windows" => "Navigateur léger pour Windows",
+        "Plume HTML Document" => "Document HTML Plume",
+        // closing during a download, "Save as" (main.rs)
+        "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Un téléchargement est en cours. Il s'arrêtera si vous fermez Plume.\n\nFermer Plume quand même ?",
+        "{n} downloads are in progress. They will stop if you close Plume.\n\nClose Plume anyway?" => "{n} téléchargements sont en cours. Ils s'arrêteront si vous fermez Plume.\n\nFermer Plume quand même ?",
+        "All files" => "Tous les fichiers",
+        "Images" => "Images",
+        // updates (shown in "The update failed: …")
+        "Plume is already up to date" => "Plume est déjà à jour",
+        "this release has no installer" => "cette version n'a pas d'installeur",
+        // passwords, sessions
+        "Plume: fill in the password" => "Plume : remplir le mot de passe",
+        "Last session" => "Dernière session",
+        // focus: the page shown instead of a blocked site (tools07.rs)
+        "Stay focused" => "On reste concentré",
+        "{site} is paused during your focus session." => "{site} est en pause pendant votre session de focus.",
+        "5 more minutes" => "5 minutes de plus",
+        "Go back" => "Revenir en arrière",
+        "Come back in {time}" => "Reviens dans {time}",
+        // in web pages (page.js): ruler, color picker, reader
+        "Drag to measure · Esc to exit" => "Glissez pour mesurer · Échap pour quitter",
+        "Click a color · Esc to cancel" => "Cliquez sur une couleur · Échap pour annuler",
+        "Smaller text" => "Texte plus petit",
+        "Larger text" => "Texte plus grand",
+        "Theme" => "Thème",
+        "Listen" => "Écouter",
+        "Close reader" => "Fermer le mode lecture",
+        // importing from another browser (import.rs, sqlite.rs)
+        "{browser}: {error}" => "{browser} : {error}",
+        "Can't read the favorites" => "Favoris illisibles",
+        "History is locked (close the browser)" => "Historique verrouillé (fermez le navigateur)",
+        "Firefox history is locked (close Firefox)" => "Historique de Firefox verrouillé (fermez Firefox)",
+        "Can't read the database" => "Base illisible",
+        "Can't read the data" => "Données illisibles",
+        "winsqlite3.dll is missing" => "winsqlite3.dll introuvable",
+        // extensions, video tools
+        "The extension has no manifest.json" => "L'extension n'a pas de manifest.json",
+        "Not an extension file (is the extension still available?)" => "Pas un fichier d'extension (l'extension est-elle encore disponible ?)",
+        "The extension file is incomplete" => "Le fichier de l'extension est incomplet",
+        "ffmpeg.exe is not in the download" => "ffmpeg.exe ne se trouve pas dans le téléchargement",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `tr("…")` / `trf("…"` of the Rust files, as written in the source.
+    fn used() -> Vec<String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut out = vec![];
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().is_none_or(|x| x != "rs") || p.file_name().is_some_and(|n| n == "i18n.rs" || n == "i18n_more.rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&p).unwrap();
+            for call in ["tr(\"", "trf(\""] {
+                for (at, _) in src.match_indices(call) {
+                    // `i18n::tr("` or `tr("` alone (not `attr("`…)
+                    if src[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let rest = &src[at + call.len()..];
+                    let mut lit = String::new();
+                    let mut chars = rest.chars();
+                    while let Some(c) = chars.next() {
+                        match c {
+                            '"' => break,
+                            '\\' => match chars.next() {
+                                Some('n') => lit.push('\n'),
+                                Some(o) => lit.push(o),
+                                None => {}
+                            },
+                            c => lit.push(c),
+                        }
+                    }
+                    out.push(lit);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_text_has_english_and_french() {
+        let used = used();
+        assert!(used.len() >= 30, "the texts are found: {}", used.len());
+        for en in &used {
+            let fr = french(en).unwrap_or_else(|| panic!("no French for {en:?}"));
+            assert!(!fr.trim().is_empty() && !en.trim().is_empty(), "{en:?}");
+            let holes = |s: &str| {
+                let mut h: Vec<String> = s.split('{').skip(1).filter_map(|x| x.split_once('}').map(|y| y.0.to_string())).collect();
+                h.sort();
+                h
+            };
+            assert_eq!(holes(en), holes(fr), "same {{placeholders}} in French: {en:?}");
+        }
+    }
+
+    // one test for everything that changes the language: tests run side by side and the language is shared
+    #[test]
+    fn the_language_setting() {
+        assert_eq!(setting_in(r#"{"cfg":{"theme":"dark","lang":"ja"},"rl":[{"lang":"de"}]}"#), "ja");
+        assert_eq!(setting_in("\u{feff}{\"cfg\":{\"lang\":\"fr\"}}"), "fr");
+        assert_eq!(setting_in(r#"{"cfg":{}}"#), "auto");
+        assert_eq!(setting_in("not json"), "auto");
+
+        for (l, c, _) in lang::ALL {
+            set(c);
+            assert_eq!((lang::current(), code()), (l, c));
+        }
+        set("fr");
+        assert_eq!(tr("Stay focused"), "On reste concentré");
+        assert_eq!(trf("Come back in {time}", &[("time", "5 min")]), "Reviens dans 5 min");
+        set("en");
+        assert_eq!(tr("Stay focused"), "Stay focused");
+        assert_eq!(trf("{site} is paused during your focus session.", &[("site", "x.com")]), "x.com is paused during your focus session.");
+        // a text with no translation shows in English, in every language
+        for (_, c, _) in lang::ALL {
+            set(c);
+            assert_eq!(tr("not a text of Plume"), "not a text of Plume");
+            if c != "fr" {
+                assert_eq!(crate::i18n_more::tr("not a text of Plume"), None);
+            }
+        }
+        // "auto" (or anything that is not a language) is not a language: `choose` then takes the language chosen for
+        // Plume, otherwise Windows' (Lang::system, tested in plume-ui; not called here: it reads the real profile)
+        for auto in ["auto", "", "system", "xx"] {
+            assert_eq!(Lang::parse(auto), None);
+        }
+        set("en");
+    }
+}

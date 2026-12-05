@@ -1,0 +1,587 @@
+{
+ "app": "suite",
+ "kind": "struct",
+ "items": [
+  {
+   "id": 0,
+   "field": "title",
+   "n": 0,
+   "en": "Plume Suite",
+   "fr": "Plume Suite"
+  },
+  {
+   "id": 1,
+   "field": "welcome",
+   "n": 0,
+   "en": "Your Plume apps",
+   "fr": "Vos applis Plume"
+  },
+  {
+   "id": 2,
+   "field": "sub_none",
+   "n": 0,
+   "en": "Pick the apps you want. Each one installs in a second, without administrator rights.",
+   "fr": "Choisissez les applis que vous voulez. Chacune s'installe en une seconde, sans droits administrateur."
+  },
+  {
+   "id": 3,
+   "field": "sub_some",
+   "n": 0,
+   "en": "Open, add or remove them here. One update brings all of them up to date.",
+   "fr": "Ouvrez-les, ajoutez-les ou retirez-les ici. Une seule mise à jour les met toutes à jour."
+  },
+  {
+   "id": 4,
+   "field": "desc",
+   "n": 0,
+   "en": "The light browser: sleeping tabs, a built-in blocker, encrypted passwords.",
+   "fr": "Le navigateur léger : onglets en veille, bloqueur intégré, mots de passe chiffrés."
+  },
+  {
+   "id": 5,
+   "field": "browser",
+   "n": 0,
+   "en": "The file explorer that finds any file on your PC while you type.",
+   "fr": "L'explorateur de fichiers qui trouve n'importe quel fichier de votre PC pendant que vous tapez."
+  },
+  {
+   "id": 6,
+   "field": "browser",
+   "n": 1,
+   "en": "Gmail, Yahoo, iCloud and other mail, shown as safe text: no tracking pixels, no ads.",
+   "fr": "Gmail, Yahoo, iCloud et d'autres, affichés en texte sûr : pas de pixels espions, pas de pubs."
+  },
+  {
+   "id": 7,
+   "field": "text",
+   "n": 0,
+   "en": "Control this PC from your phone with a QR code.",
+   "fr": "Contrôlez ce PC depuis votre téléphone avec un QR code."
+  },
+  {
+   "id": 8,
+   "field": "text",
+   "n": 1,
+   "en": "Your music and YouTube Music, playlists from Spotify and Apple Music, synced lyrics.",
+   "fr": "Votre musique et YouTube Music, vos playlists Spotify et Apple Music, les paroles synchronisées."
+  },
+  {
+   "id": 9,
+   "field": "text",
+   "n": 2,
+   "en": "Send files, photos and links between this PC and your phone with a QR code.",
+   "fr": "Envoyez fichiers, photos et liens entre ce PC et votre téléphone avec un QR code."
+  },
+  {
+   "id": 10,
+   "field": "text",
+   "n": 3,
+   "en": "Alt+Space, then type: apps, files, settings and quick sums, instantly.",
+   "fr": "Alt+Espace, puis tapez : applis, fichiers, paramètres et calculs, instantanément."
+  },
+  {
+   "id": 11,
+   "field": "type",
+   "n": 0,
+   "en": "An encrypted vault for your passwords and 2FA codes, with auto-type.",
+   "fr": "Un coffre chiffré pour vos mots de passe et codes 2FA, avec saisie automatique."
+  },
+  {
+   "id": 12,
+   "field": "type",
+   "n": 1,
+   "en": "Your photos and videos: an instant viewer, a timeline and a player.",
+   "fr": "Vos photos et vidéos : une visionneuse instantanée, une frise et un lecteur."
+  },
+  {
+   "id": 13,
+   "field": "videos",
+   "n": 0,
+   "en": "See what slows your PC down, and stop it in one click.",
+   "fr": "Voyez ce qui ralentit votre PC, et arrêtez-le en un clic."
+  },
+  {
+   "id": 14,
+   "field": "videos",
+   "n": 1,
+   "en": "See what fills your drives and free space safely, step by step.",
+   "fr": "Voyez ce qui remplit vos disques et libérez de la place sans risque."
+  },
+  {
+   "id": 15,
+   "field": "videos",
+   "n": 2,
+   "en": "Automatic backups of your folders to a drive or another PC.",
+   "fr": "Des sauvegardes automatiques de vos dossiers sur un disque ou un autre PC."
+  },
+  {
+   "id": 16,
+   "field": "videos",
+   "n": 3,
+   "en": "Clipboard history with Ctrl+Shift+V, pinned items and snippets.",
+   "fr": "L'historique du presse-papiers avec Ctrl+Maj+V, les éléments épinglés et les extraits."
+  },
+  {
+   "id": 17,
+   "field": "videos",
+   "n": 4,
+   "en": "Read, annotate, sign, merge and split PDF files.",
+   "fr": "Lisez, annotez, signez, fusionnez et découpez vos PDF."
+  },
+  {
+   "id": 18,
+   "field": "videos",
+   "n": 5,
+   "en": "Your agenda with reminders, recurring events and subscribed calendars.",
+   "fr": "Votre agenda avec rappels, événements récurrents et calendriers abonnés."
+  },
+  {
+   "id": 19,
+   "field": "videos",
+   "n": 6,
+   "en": "Drop a video, song or picture and get it in the format you need.",
+   "fr": "Déposez une vidéo, un son ou une image et obtenez le format qu'il vous faut."
+  },
+  {
+   "id": 20,
+   "field": "videos",
+   "n": 7,
+   "en": "Replaces Windows Notepad: tabs, find and replace, and sticky pads that stay on top.",
+   "fr": "Remplace le Bloc-notes de Windows : onglets, rechercher-remplacer et pense-bêtes toujours au premier plan."
+  },
+  {
+   "id": 21,
+   "field": "videos",
+   "n": 8,
+   "en": "Edit your videos on a timeline: cuts, text, transitions and music, then export.",
+   "fr": "Montez vos vidéos sur une frise : coupes, textes, transitions et musique, puis exportez."
+  },
+  {
+   "id": 22,
+   "field": "timeline",
+   "n": 0,
+   "en": "Photo editing and graphic design in one app: layers, looks, text and templates.",
+   "fr": "Retouche photo et création graphique en une seule appli : calques, looks, textes et modèles."
+  },
+  {
+   "id": 23,
+   "field": "app",
+   "n": 0,
+   "en": "Measured performance tweaks for Windows, each one undoable in one click.",
+   "fr": "Des réglages de performance mesurés pour Windows, chacun annulable en un clic."
+  },
+  {
+   "id": 24,
+   "field": "installed",
+   "n": 0,
+   "en": "Installed",
+   "fr": "Installée"
+  },
+  {
+   "id": 25,
+   "field": "not_installed",
+   "n": 0,
+   "en": "Not installed",
+   "fr": "Pas installée"
+  },
+  {
+   "id": 26,
+   "field": "coming_soon",
+   "n": 0,
+   "en": "Coming soon",
+   "fr": "Bientôt"
+  },
+  {
+   "id": 27,
+   "field": "fex_default",
+   "n": 0,
+   "en": "Folders and Win+E now open in Plume FEx. To undo it: Plume FEx, … menu.",
+   "fr": "Les dossiers et Win+E s'ouvrent maintenant dans Plume FEx. Pour l'annuler : Plume FEx, menu …."
+  },
+  {
+   "id": 28,
+   "field": "install",
+   "n": 0,
+   "en": "Install",
+   "fr": "Installer"
+  },
+  {
+   "id": 29,
+   "field": "open",
+   "n": 0,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 30,
+   "field": "remove",
+   "n": 0,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 31,
+   "field": "cancel",
+   "n": 0,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 32,
+   "field": "installing",
+   "n": 0,
+   "en": "Installing…",
+   "fr": "Installation…"
+  },
+  {
+   "id": 33,
+   "field": "removing",
+   "n": 0,
+   "en": "Removing…",
+   "fr": "Retrait…"
+  },
+  {
+   "id": 34,
+   "field": "checking",
+   "n": 0,
+   "en": "Checking for updates…",
+   "fr": "Recherche de mises à jour…"
+  },
+  {
+   "id": 35,
+   "field": "up_to_date",
+   "n": 0,
+   "en": "Plume Suite {v} · up to date",
+   "fr": "Plume Suite {v} · à jour"
+  },
+  {
+   "id": 36,
+   "field": "dev_build",
+   "n": 0,
+   "en": "Plume Suite {v} · development build: updates are checked once installed",
+   "fr": "Plume Suite {v} · version de développement : les mises à jour sont vérifiées une fois installée"
+  },
+  {
+   "id": 37,
+   "field": "offline",
+   "n": 0,
+   "en": "Plume Suite {v} · could not check for updates",
+   "fr": "Plume Suite {v} · impossible de vérifier les mises à jour"
+  },
+  {
+   "id": 38,
+   "field": "available",
+   "n": 0,
+   "en": "Plume Suite {v} is available",
+   "fr": "Plume Suite {v} est disponible"
+  },
+  {
+   "id": 39,
+   "field": "available_sub",
+   "n": 0,
+   "en": "Every installed app is updated at once. Open apps take the new version when you restart them.",
+   "fr": "Toutes les applis installées sont mises à jour d'un coup. Celles qui sont ouvertes prennent la nouvelle version à leur redémarrage."
+  },
+  {
+   "id": 40,
+   "field": "update_all",
+   "n": 0,
+   "en": "Update everything",
+   "fr": "Tout mettre à jour"
+  },
+  {
+   "id": 41,
+   "field": "downloading",
+   "n": 0,
+   "en": "Downloading {v}… {p} %",
+   "fr": "Téléchargement de {v}… {p} %"
+  },
+  {
+   "id": 42,
+   "field": "updating",
+   "n": 0,
+   "en": "Installing the update…",
+   "fr": "Installation de la mise à jour…"
+  },
+  {
+   "id": 43,
+   "field": "updated",
+   "n": 0,
+   "en": "Everything is up to date. Restart the apps that were open to use the new version.",
+   "fr": "Tout est à jour. Redémarrez les applis qui étaient ouvertes pour utiliser la nouvelle version."
+  },
+  {
+   "id": 44,
+   "field": "update_failed",
+   "n": 0,
+   "en": "The update did not work: {e}",
+   "fr": "La mise à jour n'a pas abouti : {e}"
+  },
+  {
+   "id": 45,
+   "field": "retry",
+   "n": 0,
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 46,
+   "field": "check_now",
+   "n": 0,
+   "en": "Check now",
+   "fr": "Vérifier"
+  },
+  {
+   "id": 47,
+   "field": "missing_setup",
+   "n": 0,
+   "en": "The installer is missing from the Plume folder. Download Plume again from the website.",
+   "fr": "L'installeur manque dans le dossier de Plume. Téléchargez de nouveau Plume depuis le site."
+  },
+  {
+   "id": 48,
+   "field": "failed",
+   "n": 0,
+   "en": "That did not work (error {e}).",
+   "fr": "Cela n'a pas marché (erreur {e})."
+  },
+  {
+   "id": 49,
+   "field": "confirm_remove",
+   "n": 0,
+   "en": "Remove {app}?\n\nYour data stays on this PC: installing it again brings everything back.",
+   "fr": "Retirer {app} ?\n\nVos données restent sur ce PC : le réinstaller retrouve tout."
+  },
+  {
+   "id": 50,
+   "field": "confirm_remove_needed",
+   "n": 0,
+   "en": "Remove {app}?\n\n{users} uses it and will ask to install it again. Your data stays on this PC.",
+   "fr": "Retirer {app} ?\n\n{users} s'en sert et proposera de le réinstaller. Vos données restent sur ce PC."
+  },
+  {
+   "id": 51,
+   "field": "installs_too",
+   "n": 0,
+   "en": "Also installs {apps}, which it needs.",
+   "fr": "Installe aussi {apps}, dont elle a besoin."
+  },
+  {
+   "id": 52,
+   "field": "website",
+   "n": 0,
+   "en": "Website",
+   "fr": "Site web"
+  },
+  {
+   "id": 53,
+   "field": "notes",
+   "n": 0,
+   "en": "Release notes",
+   "fr": "Notes de version"
+  },
+  {
+   "id": 54,
+   "field": "set_default",
+   "n": 0,
+   "en": "Set as default",
+   "fr": "Définir par défaut"
+  },
+  {
+   "id": 55,
+   "field": "is_default",
+   "n": 0,
+   "en": "Default ✓",
+   "fr": "Par défaut ✓"
+  },
+  {
+   "id": 56,
+   "field": "opening",
+   "n": 0,
+   "en": "Opening…",
+   "fr": "Ouverture…"
+  },
+  {
+   "id": 57,
+   "field": "default_explain",
+   "n": 0,
+   "en": "Make {app} your default app\n\nWindows asks you to confirm it. In the page that opens, click Set default at the top. On older versions of Windows, choose {app} for each file type instead.",
+   "fr": "Faire de {app} votre appli par défaut\n\nWindows vous demande de le confirmer. Dans la page qui s'ouvre, cliquez sur Définir par défaut, en haut. Sur les versions plus anciennes de Windows, choisissez {app} pour chaque type de fichier."
+  },
+  {
+   "id": 58,
+   "field": "continue_",
+   "n": 0,
+   "en": "Continue",
+   "fr": "Continuer"
+  },
+  {
+   "id": 59,
+   "field": "default_opened",
+   "n": 0,
+   "en": "Windows Settings is open: click Set default to finish.",
+   "fr": "Les Paramètres de Windows sont ouverts : cliquez sur Définir par défaut pour terminer."
+  },
+  {
+   "id": 60,
+   "field": "broken",
+   "n": 0,
+   "en": "Broken",
+   "fr": "En panne"
+  },
+  {
+   "id": 61,
+   "field": "whats_new",
+   "n": 0,
+   "en": "What's new",
+   "fr": "Nouveautés"
+  },
+  {
+   "id": 62,
+   "field": "news_new",
+   "n": 0,
+   "en": "Plume Suite {v} is here",
+   "fr": "Plume Suite {v} est là"
+  },
+  {
+   "id": 63,
+   "field": "news_new_sub",
+   "n": 0,
+   "en": "You have {v}. One update brings all your Plume apps up to date.",
+   "fr": "Vous avez la {v}. Une seule mise à jour met à jour toutes vos applis Plume."
+  },
+  {
+   "id": 64,
+   "field": "news_have",
+   "n": 0,
+   "en": "You now have Plume Suite {v}",
+   "fr": "Vous avez maintenant Plume Suite {v}"
+  },
+  {
+   "id": 65,
+   "field": "news_have_sub",
+   "n": 0,
+   "en": "Here is what is new.",
+   "fr": "Voici ce qui est nouveau."
+  },
+  {
+   "id": 66,
+   "field": "news_apps",
+   "n": 0,
+   "en": "In this update",
+   "fr": "Dans cette mise à jour"
+  },
+  {
+   "id": 67,
+   "field": "news_loading",
+   "n": 0,
+   "en": "Loading what is new…",
+   "fr": "Chargement des nouveautés…"
+  },
+  {
+   "id": 68,
+   "field": "news_nothing",
+   "n": 0,
+   "en": "The list of changes could not be loaded. You can read it in the full release notes.",
+   "fr": "La liste des changements n'a pas pu être chargée. Vous pouvez la lire dans les notes complètes."
+  },
+  {
+   "id": 69,
+   "field": "news_back",
+   "n": 0,
+   "en": "My apps",
+   "fr": "Mes applis"
+  },
+  {
+   "id": 70,
+   "field": "news_notes",
+   "n": 0,
+   "en": "Full release notes",
+   "fr": "Notes de version complètes"
+  },
+  {
+   "id": 71,
+   "field": "news_startup",
+   "n": 0,
+   "en": "Show what's new when Windows starts",
+   "fr": "Montrer les nouveautés au démarrage de Windows"
+  },
+  {
+   "id": 72,
+   "field": "news_later",
+   "n": 0,
+   "en": "Later",
+   "fr": "Plus tard"
+  },
+  {
+   "id": 73,
+   "field": "news_skip",
+   "n": 0,
+   "en": "Skip this version",
+   "fr": "Ignorer cette version"
+  },
+  {
+   "id": 74,
+   "field": "news_update",
+   "n": 0,
+   "en": "Update now",
+   "fr": "Mettre à jour"
+  },
+  {
+   "id": 75,
+   "field": "news_done",
+   "n": 0,
+   "en": "Updated",
+   "fr": "Mise à jour faite"
+  },
+  {
+   "id": 76,
+   "field": "news_close",
+   "n": 0,
+   "en": "Got it",
+   "fr": "C'est vu"
+  },
+  {
+   "id": 77,
+   "field": "news_missed",
+   "n": 0,
+   "en": "What you missed",
+   "fr": "Ce que vous avez manqué"
+  },
+  {
+   "id": 78,
+   "field": "news_missed_sub",
+   "n": 0,
+   "en": "Since version {v}, newest first",
+   "fr": "Depuis la version {v}, la plus récente d'abord"
+  },
+  {
+   "id": 79,
+   "field": "news_missed_one",
+   "n": 0,
+   "en": "And one older update.",
+   "fr": "Et une mise à jour plus ancienne."
+  },
+  {
+   "id": 80,
+   "field": "news_missed_more",
+   "n": 0,
+   "en": "And {n} older updates.",
+   "fr": "Et {n} mises à jour plus anciennes."
+  },
+  {
+   "id": 81,
+   "field": "news_missed_all",
+   "n": 0,
+   "en": "All release notes",
+   "fr": "Toutes les notes de version"
+  },
+  {
+   "id": 82,
+   "field": "lang_auto",
+   "n": 0,
+   "en": "Windows' language",
+   "fr": "Langue de Windows"
+  }
+ ]
+}

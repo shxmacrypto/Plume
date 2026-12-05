@@ -19,27 +19,10 @@ pub const RETRY: usize = 3;
 pub const TOAST: usize = 4;
 pub const REVEAL: usize = 5;
 
+/// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
+/// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
-    use windows::{
-        Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        core::w,
-    };
-    if let Ok(t) = std::env::var("PLUME_SUITE_THEME") {
-        return t != "light";
-    }
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
+    plume_ui::look::dark("system")
 }
 
 /// Plume Clipboard's accent: the fuchsia of its icon.
@@ -52,7 +35,7 @@ pub fn theme_for(set: &Settings) -> Theme {
         "light" => false,
         _ => system_dark(),
     };
-    Theme::new(dark, Some(Color::hex(ACCENT)))
+    Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT))))
 }
 
 pub struct Model {

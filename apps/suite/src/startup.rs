@@ -60,7 +60,7 @@ pub struct Found {
 // ───────────────────────── l'entrée de démarrage ─────────────────────────
 
 /// La clé Run. PLUME_SUITE_TEST_KEY (essais) : une clé à part, que Windows ne lit pas.
-fn run_key() -> &'static str {
+pub fn run_key() -> &'static str {
     if std::env::var_os("PLUME_SUITE_TEST_KEY").is_some() { r"Software\PlumeSuiteTest\Run" } else { r"Software\Microsoft\Windows\CurrentVersion\Run" }
 }
 

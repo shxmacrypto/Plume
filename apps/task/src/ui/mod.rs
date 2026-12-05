@@ -111,6 +111,8 @@ pub enum MenuAct {
     Location,
     Details,
     Expand,
+    /// A language of the settings' list ("system" or a code of `plume_ui::lang::ALL`).
+    Lang(&'static str),
 }
 
 pub struct Menu {
@@ -167,7 +169,7 @@ pub const ACCENT: u32 = 0xa855f7;
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, Some(Color::hex(ACCENT)));
+        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT))));
         let base = if dark { plume_ui::Theme::dark() } else { plume_ui::Theme::light() };
         Pal {
             bg: t.bg,
@@ -889,6 +891,10 @@ impl App {
                 if let Some((gi, _)) = self.selected() {
                     self.toggle_expand(gi);
                 }
+            }
+            MenuAct::Lang(code) => {
+                self.set.lang = code.into();
+                self.settings_changed(cx);
             }
         }
         cx.repaint();

@@ -40,7 +40,7 @@ pub fn fetch(id: &str, root: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(&dir);
     unzip(crx_zip(&data)?, &dir)?;
     if !dir.join("manifest.json").exists() {
-        return Err("manifest.json missing".into());
+        return Err(crate::i18n::tr("The extension has no manifest.json").into());
     }
     Ok(dir)
 }
@@ -58,14 +58,14 @@ fn crx_zip(d: &[u8]) -> Result<&[u8], String> {
         return Ok(d);
     }
     if !d.starts_with(b"Cr24") {
-        return Err("not a CRX (extension unavailable?)".into());
+        return Err(crate::i18n::tr("Not an extension file (is the extension still available?)").into());
     }
     let start = match u32le(d, 4) {
         3 => 12 + u32le(d, 8),
         2 => 16 + u32le(d, 8) + u32le(d, 12),
         v => return Err(format!("CRX v{v}")),
     };
-    d.get(start..).ok_or_else(|| "CRX tronqué".into())
+    d.get(start..).ok_or_else(|| crate::i18n::tr("The extension file is incomplete").into())
 }
 
 /// Extrait seulement les fichiers nommés (à plat, dans `dir`).

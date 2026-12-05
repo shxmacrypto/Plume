@@ -103,6 +103,8 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
     let ok = json!({ "ok": true });
     match cmd["cmd"].as_str().unwrap_or("") {
         "state" => state(app),
+        // the language the interface speaks now (the Language setting, else Plume's or Windows')
+        "ui_lang" => json!({ "ui": plume_ui::lang::current().code() }),
         "hits" => json!(app.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
         "click" => click(app, cmd["id"].as_str().unwrap_or(""), cx),
         // a mouse drag from an element (at `fx`, `fy` of its box, the centre by default) by dx, dy, in steps

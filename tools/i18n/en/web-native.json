@@ -1,0 +1,191 @@
+{
+ "app": "web-native",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step.",
+   "fr": "Désinstaller Plume ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante."
+  },
+  {
+   "id": 1,
+   "en": "Close Plume, then uninstall it again.",
+   "fr": "Fermez Plume, puis relancez la désinstallation."
+  },
+  {
+   "id": 2,
+   "en": "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone.",
+   "fr": "Supprimer aussi vos données Plume (favoris, historique, mots de passe, extensions) ?\n\nC'est définitif."
+  },
+  {
+   "id": 3,
+   "en": "Plume has been uninstalled.",
+   "fr": "Plume a été désinstallé."
+  },
+  {
+   "id": 4,
+   "en": "Light browser for Windows",
+   "fr": "Navigateur léger pour Windows"
+  },
+  {
+   "id": 5,
+   "en": "Plume HTML Document",
+   "fr": "Document HTML Plume"
+  },
+  {
+   "id": 6,
+   "en": "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?",
+   "fr": "Un téléchargement est en cours. Il s'arrêtera si vous fermez Plume.\n\nFermer Plume quand même ?"
+  },
+  {
+   "id": 7,
+   "en": "{n} downloads are in progress. They will stop if you close Plume.\n\nClose Plume anyway?",
+   "fr": "{n} téléchargements sont en cours. Ils s'arrêteront si vous fermez Plume.\n\nFermer Plume quand même ?"
+  },
+  {
+   "id": 8,
+   "en": "All files",
+   "fr": "Tous les fichiers"
+  },
+  {
+   "id": 9,
+   "en": "Images",
+   "fr": "Images"
+  },
+  {
+   "id": 10,
+   "en": "Plume is already up to date",
+   "fr": "Plume est déjà à jour"
+  },
+  {
+   "id": 11,
+   "en": "this release has no installer",
+   "fr": "cette version n'a pas d'installeur"
+  },
+  {
+   "id": 12,
+   "en": "Plume: fill in the password",
+   "fr": "Plume : remplir le mot de passe"
+  },
+  {
+   "id": 13,
+   "en": "Last session",
+   "fr": "Dernière session"
+  },
+  {
+   "id": 14,
+   "en": "Stay focused",
+   "fr": "On reste concentré"
+  },
+  {
+   "id": 15,
+   "en": "{site} is paused during your focus session.",
+   "fr": "{site} est en pause pendant votre session de focus."
+  },
+  {
+   "id": 16,
+   "en": "5 more minutes",
+   "fr": "5 minutes de plus"
+  },
+  {
+   "id": 17,
+   "en": "Go back",
+   "fr": "Revenir en arrière"
+  },
+  {
+   "id": 18,
+   "en": "Come back in {time}",
+   "fr": "Reviens dans {time}"
+  },
+  {
+   "id": 19,
+   "en": "Drag to measure · Esc to exit",
+   "fr": "Glissez pour mesurer · Échap pour quitter"
+  },
+  {
+   "id": 20,
+   "en": "Click a color · Esc to cancel",
+   "fr": "Cliquez sur une couleur · Échap pour annuler"
+  },
+  {
+   "id": 21,
+   "en": "Smaller text",
+   "fr": "Texte plus petit"
+  },
+  {
+   "id": 22,
+   "en": "Larger text",
+   "fr": "Texte plus grand"
+  },
+  {
+   "id": 23,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 24,
+   "en": "Listen",
+   "fr": "Écouter"
+  },
+  {
+   "id": 25,
+   "en": "Close reader",
+   "fr": "Fermer le mode lecture"
+  },
+  {
+   "id": 26,
+   "en": "{browser}: {error}",
+   "fr": "{browser} : {error}"
+  },
+  {
+   "id": 27,
+   "en": "Can't read the favorites",
+   "fr": "Favoris illisibles"
+  },
+  {
+   "id": 28,
+   "en": "History is locked (close the browser)",
+   "fr": "Historique verrouillé (fermez le navigateur)"
+  },
+  {
+   "id": 29,
+   "en": "Firefox history is locked (close Firefox)",
+   "fr": "Historique de Firefox verrouillé (fermez Firefox)"
+  },
+  {
+   "id": 30,
+   "en": "Can't read the database",
+   "fr": "Base illisible"
+  },
+  {
+   "id": 31,
+   "en": "Can't read the data",
+   "fr": "Données illisibles"
+  },
+  {
+   "id": 32,
+   "en": "winsqlite3.dll is missing",
+   "fr": "winsqlite3.dll introuvable"
+  },
+  {
+   "id": 33,
+   "en": "The extension has no manifest.json",
+   "fr": "L'extension n'a pas de manifest.json"
+  },
+  {
+   "id": 34,
+   "en": "Not an extension file (is the extension still available?)",
+   "fr": "Pas un fichier d'extension (l'extension est-elle encore disponible ?)"
+  },
+  {
+   "id": 35,
+   "en": "The extension file is incomplete",
+   "fr": "Le fichier de l'extension est incomplet"
+  },
+  {
+   "id": 36,
+   "en": "ffmpeg.exe is not in the download",
+   "fr": "ffmpeg.exe ne se trouve pas dans le téléchargement"
+  }
+ ]
+}

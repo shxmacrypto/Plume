@@ -1,0 +1,10 @@
+{
+ "0": "Schließen Sie {app} und versuchen Sie es dann erneut.",
+ "1": "Plume Suite und ihre Apps deinstallieren?\n\nIhre Daten (Favoriten, Passwörter, Mails, Einstellungen) bleiben auf diesem PC.",
+ "2": "Schließen Sie {app} und starten Sie die Deinstallation dann erneut.",
+ "3": "Plume Suite wurde deinstalliert.",
+ "4": "Plume Suite konnte nicht installiert werden:\n{error}",
+ "5": "Eine Plume-Datei wird noch verwendet. Schließen Sie die Plume-Apps und versuchen Sie es dann erneut.",
+ "6": "Dieses Installationsprogramm ist beschädigt. Laden Sie es erneut herunter.",
+ "7": "Plume Suite {version} ist installiert.\n\nGeöffnete Apps nutzen die neue Version beim nächsten Start."
+}

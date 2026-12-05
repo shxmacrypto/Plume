@@ -6,6 +6,8 @@
 
 mod ffmpeg;
 mod i18n;
+#[rustfmt::skip]
+mod i18n_more;
 mod image;
 mod naming;
 mod opts;
@@ -14,6 +16,7 @@ mod settings;
 mod shell;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod today;
 mod tools;
 mod ui;
 
@@ -25,7 +28,6 @@ use windows::{
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
             Ole::OleInitialize,
-            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
             Threading::CreateMutexW,
         },
         UI::{
@@ -40,23 +42,10 @@ use windows::{
 pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-convert-256.png");
 const MARK: &str = "PlumeConvertWindow";
 
+/// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
+/// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
-    if let Ok(t) = std::env::var("PLUME_SUITE_THEME") {
-        return t != "light";
-    }
-    let (mut data, mut size) = (1u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut data as *mut u32 as *mut _),
-            Some(&mut size),
-        )
-    };
-    read.is_ok() && data == 0
+    plume_ui::look::dark("system")
 }
 
 /// The paths of files dropped on the window.

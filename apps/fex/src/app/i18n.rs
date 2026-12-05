@@ -9,11 +9,15 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// « fr », « en » ; autre chose (ou « auto ») : la langue de Windows.
+    /// « fr », « en » ; une autre langue de Plume (« es »…) : l'anglais pour base (ses textes viennent de
+    /// `i18n_more`) ; autre chose (ou « auto ») : la langue de Windows.
     pub fn parse(s: &str) -> Lang {
+        // (the other languages follow the same choice: plume-ui `lang`)
+        plume_ui::lang::choose(s);
         match s.trim().to_ascii_lowercase().as_str() {
             "fr" => Lang::Fr,
             "en" => Lang::En,
+            other if plume_ui::lang::Lang::parse(other).is_some() => Lang::En,
             _ => Lang::system(),
         }
     }
@@ -582,6 +586,10 @@ pub static FR: Strings = Strings {
 };
 
 pub fn strings(lang: Lang) -> &'static Strings {
+    // (another language than English and French: plume-ui `lang`, the generated `i18n_more`)
+    if let Some(s) = super::i18n_more::strings() {
+        return s;
+    }
     match lang {
         Lang::En => &EN,
         Lang::Fr => &FR,

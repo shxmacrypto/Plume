@@ -40,7 +40,7 @@ pub fn save_json<T: Serialize>(file: &std::path::Path, v: &T) {
 pub struct Settings {
     /// "system", "dark", "light".
     pub theme: String,
-    /// "system", "en", "fr".
+    /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
     /// "overview", "tweaks", "cpu", "changes", "settings".
     pub page: String,

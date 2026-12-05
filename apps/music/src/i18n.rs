@@ -12,7 +12,9 @@ pub fn set(lang: &str) {
         "en" => false,
         _ => system_french(),
     };
-    FR.store(fr, Ordering::Relaxed);
+    // the other languages (plume-ui `lang`, the generated `i18n_more`): French then steps aside
+    plume_ui::lang::choose(lang);
+    FR.store(fr && plume_ui::lang::more().is_none(), Ordering::Relaxed);
 }
 
 pub fn french() -> bool {
@@ -53,11 +55,86 @@ pub fn fill(s: &str, args: &[&str]) -> String {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return t;
+    }
     if !french() {
         return en;
     }
     match en {
         "Home" => "Accueil",
+        // "For you" (ui/foryou.rs)
+        "For you" => "Pour vous",
+        "Your mixes" => "Vos mix",
+        "Because you listen to {g}" => "Parce que vous écoutez {g}",
+        "{g} mix" => "Mix {g}",
+        // the Recap and the listening history (ui/recap.rs)
+        "Recap" => "Récap",
+        "This month" => "Ce mois-ci",
+        "This year" => "Cette année",
+        "All time" => "Depuis le début",
+        "Time listened" => "Temps d'écoute",
+        "{h} h {m} min" => "{h} h {m} min",
+        "{m} min" => "{m} min",
+        "1 play" => "1 écoute",
+        "Different songs" => "Titres différents",
+        "Different artists" => "Artistes différents",
+        "Best streak" => "Meilleure série",
+        "1 day" => "1 jour",
+        "{n} days" => "{n} jours",
+        "You listen most" => "Vous écoutez le plus",
+        "around {h}" => "vers {h}",
+        "Top artists" => "Artistes les plus écoutés",
+        "Top songs" => "Titres les plus écoutés",
+        "Top genres" => "Genres les plus écoutés",
+        "Top genre" => "Genre favori",
+        "Genres show once For you has learned the genres of your songs." => "Les genres s'affichent une fois que Pour vous connaît les genres de vos titres.",
+        "Save as picture" => "Enregistrer en image",
+        "PNG picture" => "Image PNG",
+        "Picture saved" => "Image enregistrée",
+        "Could not save the picture." => "Impossible d'enregistrer l'image.",
+        "My Recap" => "Mon récap",
+        "{n} artists" => "{n} artistes",
+        "Listening history is off" => "L'historique d'écoute est désactivé",
+        "Your Recap is made from the songs you listen to, kept on this PC only. Turn the history on to start it." => {
+            "Votre récap est fait des titres que vous écoutez, gardés sur ce PC uniquement. Activez l'historique pour le commencer."
+        }
+        "Turn it on" => "L'activer",
+        "Your Recap fills in as you listen" => "Votre récap se remplit à mesure que vous écoutez",
+        "Not enough songs for this period yet. Your history goes back to {d}: try a longer period, or listen a little." => {
+            "Pas encore assez de titres pour cette période. Votre historique remonte au {d} : essayez une période plus longue, ou écoutez un peu."
+        }
+        "From now on, each song you listen to counts, on this PC only. After a few songs, your time listened, top artists, songs and genres, the day and hour you listen most and your best streak will show here." => {
+            "Dès maintenant, chaque titre écouté compte, sur ce PC uniquement. Après quelques titres, vous verrez ici votre temps d'écoute, vos artistes, titres et genres préférés, le jour et l'heure où vous écoutez le plus et votre meilleure série."
+        }
+        "Listening history" => "Historique d'écoute",
+        "The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere." => {
+            "Les titres que vous écoutez, pour votre récap et Pour vous. Il reste sur ce PC et n'est jamais envoyé nulle part."
+        }
+        "1 song kept" => "1 titre gardé",
+        "{n} songs kept" => "{n} titres gardés",
+        "Erase the listening history" => "Effacer l'historique d'écoute",
+        "Erase" => "Effacer",
+        "Erase for good?" => "Effacer pour de bon ?",
+        "Listening history erased" => "Historique d'écoute effacé",
+        "Discoveries" => "Découvertes",
+        "Some you love, some new" => "Vos favoris et des nouveautés",
+        "New songs for you" => "Des nouveautés pour vous",
+        "Refresh" => "Actualiser",
+        "Updating…" => "Mise à jour…",
+        "Getting to know your music… {a} of {b} songs" => "Découverte de vos goûts… {a} titres sur {b}",
+        "Like songs or add them to a playlist: songs and mixes chosen for you will show here." => {
+            "Aimez des titres ou ajoutez-les à une playlist : des titres et des mix choisis pour vous apparaîtront ici."
+        }
+        "Mix for you" => "Mix pour vous",
+        "Save to my playlists" => "Enregistrer dans mes playlists",
+        "Open the playlist" => "Ouvrir la playlist",
+        "Saved to your playlists" => "Enregistrée dans vos playlists",
+        "This mix has been renewed." => "Ce mix a été renouvelé.",
+        "Suggestions for you" => "Suggestions pour vous",
+        "Songs and mixes chosen from the genres of your playlists, on the Search page. The titles and artists of the songs of your playlists go to Apple's search to learn their genre, and YouTube Music gives the songs." => {
+            "Des titres et des mix choisis selon les genres de vos playlists, sur la page Rechercher. Les titres et les artistes de vos playlists vont à la recherche d'Apple pour connaître leur genre, et YouTube Music donne les titres."
+        }
         "Search" => "Rechercher",
         "Library" => "Bibliothèque",
         "Songs" => "Titres",
@@ -478,6 +555,51 @@ pub fn tr(en: &'static str) -> &'static str {
         "Subtle" => "Subtil",
         "Strong" => "Fort",
         "Glass" => "Verre",
+        // translating lyrics
+        "Translate" => "Traduire",
+        "Original" => "Original",
+        "Translate the lyrics" => "Traduire les paroles",
+        "Hide the translation" => "Masquer la traduction",
+        "Translating…" => "Traduction…",
+        "These lyrics are already in French." => "Ces paroles sont déjà en français.",
+        "These lyrics are already in English." => "Ces paroles sont déjà en anglais.",
+        "These lyrics are already in your language." => "Ces paroles sont déjà dans votre langue.",
+        "Today's free translations are used up. Try again tomorrow, or add a DeepL key in Settings." => {
+            "Les traductions gratuites du jour sont épuisées. Réessayez demain, ou ajoutez une clé DeepL dans les Paramètres."
+        }
+        "Your DeepL key has no characters left this month. Remove it in Settings to use the free service." => {
+            "Votre clé DeepL n'a plus de caractères ce mois-ci. Retirez-la dans les Paramètres pour utiliser le service gratuit."
+        }
+        "DeepL refused the key. Check it in Settings." => "DeepL a refusé la clé. Vérifiez-la dans les Paramètres.",
+        "Could not translate. Check your connection and try again." => "Traduction impossible. Vérifiez votre connexion et réessayez.",
+        "Lyrics translation" => "Traduction des paroles",
+        "Free translation (MyMemory)" => "Traduction gratuite (MyMemory)",
+        "Only when you click Translate. The song's words are sent, and MyMemory keeps them." => {
+            "Seulement quand vous cliquez sur Traduire. Les paroles sont envoyées, et MyMemory les garde."
+        }
+        "Not in use" => "Non utilisée",
+        "A few songs a day" => "Quelques titres par jour",
+        "The song's words go to DeepL instead." => "Les paroles partent chez DeepL à la place.",
+        "Optional. DeepL API Free: 500,000 characters a month. Copy your key, then Paste." => {
+            "Facultatif. DeepL API Free : 500 000 caractères par mois. Copiez votre clé, puis Coller."
+        }
+        "Your DeepL key" => "Votre clé DeepL",
+        "Paste" => "Coller",
+        "Remove" => "Retirer",
+        "DeepL key saved" => "Clé DeepL enregistrée",
+        "Copy your DeepL key first, then click Paste." => "Copiez d'abord votre clé DeepL, puis cliquez sur Coller.",
+        "These lyrics are already in Japanese." => "Ces paroles sont déjà en japonais.",
+        "These lyrics are already in Chinese." => "Ces paroles sont déjà en chinois.",
+        // lyrics in Latin letters (romanize.rs)
+        "Latin letters" => "Lettres latines",
+        "Show in Latin letters" => "Afficher en lettres latines",
+        "Hide the Latin letters" => "Masquer les lettres latines",
+        // the stage's shake
+        "Letters shake on the bass" => "Les lettres tremblent sur les basses",
+        "On the stage, when the bass is heavy." => "Sur la scène, quand les basses sont lourdes.",
+        "Off while animations are reduced." => "Désactivé tant que les animations sont réduites.",
+        "Soft" => "Doux",
+        "Normal" => "Normal",
         _ => en,
     }
 }

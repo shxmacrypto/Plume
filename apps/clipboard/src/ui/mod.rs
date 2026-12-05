@@ -120,6 +120,12 @@ pub enum Hit {
     DeleteSnippet,
     Toggle(&'static str),
     Choice(&'static str, usize),
+    /// The Language setting: opens the list of languages.
+    LangOpen,
+    /// A click outside the open list of languages: closes it.
+    LangShut,
+    /// A line of the list of languages (its place in `settings_view::lang_choices`).
+    Lang(usize),
     Hotkey,
     IgnoredRemove(usize),
     IgnoredAdd,
@@ -165,6 +171,12 @@ pub struct App {
     /// Thumbnails drawn, to forget those of removed items.
     drawn: HashSet<u64>,
     pub quitting: Rc<Cell<bool>>,
+    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
+    pub lang_menu: Option<usize>,
+    pub lang_scroll: f32,
+    /// The Language row and the open list, as last drawn.
+    pub lang_at: Rect,
+    pub lang_box: Rect,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -205,6 +217,10 @@ impl App {
             retries: 0,
             drawn: HashSet::new(),
             quitting,
+            lang_menu: None,
+            lang_scroll: 0.0,
+            lang_at: Rect::default(),
+            lang_box: Rect::default(),
         }
     }
 
@@ -229,6 +245,7 @@ impl App {
     }
 
     pub fn go(&mut self, p: Page, cx: &mut Cx) {
+        self.lang_menu = None;
         if self.page != p {
             self.page = p;
             self.scroll = 0.0;
@@ -513,6 +530,7 @@ impl App {
             }
             Hit::Toggle(name) => self.toggle(name, cx),
             Hit::Choice(name, i) => self.choose(name, i, cx),
+            Hit::LangOpen | Hit::LangShut | Hit::Lang(_) => self.lang_act(h, cx),
             Hit::Hotkey => {
                 self.capturing = !self.capturing;
                 self.hotkey_error = false;
@@ -585,7 +603,6 @@ impl App {
         self.change_setting(
             |s| match name {
                 "theme" => s.theme = ["system", "dark", "light"][i.min(2)].into(),
-                "lang" => s.lang = ["system", "en", "fr"][i.min(2)].into(),
                 "max_items" => s.max_items = settings::MAX_ITEMS[i.min(settings::MAX_ITEMS.len() - 1)],
                 "days" => s.days = settings::DAYS[i.min(settings::DAYS.len() - 1)],
                 "image_mb" => s.max_image_mb = settings::IMAGE_MB[i.min(settings::IMAGE_MB.len() - 1)],
@@ -615,6 +632,11 @@ impl App {
             }
             cx.handled();
             cx.repaint();
+            return;
+        }
+        if self.lang_menu.is_some() {
+            self.lang_key(vk, cx);
+            cx.handled();
             return;
         }
         match vk {
@@ -694,7 +716,16 @@ impl App {
         cx.repaint();
     }
 
-    fn wheel(&mut self, dy: f32, cx: &mut Cx) {
+    fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx) {
+        if self.lang_menu.is_some() {
+            // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
+            if self.lang_box.contains(p) {
+                self.lang_scroll = (self.lang_scroll - dy * 96.0).max(0.0);
+            } else {
+                self.lang_menu = None;
+            }
+            return cx.repaint();
+        }
         let max = (self.content_h - self.view_h).max(0.0);
         self.scroll = (self.scroll - dy * 96.0).clamp(0.0, max);
         cx.repaint();
@@ -704,6 +735,11 @@ impl App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
+                if let Some(Hit::Lang(k)) = h
+                    && self.lang_menu.is_some()
+                {
+                    self.lang_menu = Some(k);
+                }
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -744,7 +780,7 @@ impl App {
                     self.act(Hit::RowPin(id), cx);
                 }
             }
-            Event::Wheel { dy, .. } => self.wheel(dy, cx),
+            Event::Wheel { p, dy, .. } => self.wheel(p, dy, cx),
             Event::Key { vk, mods, .. } => self.key(vk, mods, cx),
             Event::Char(ch) => {
                 // typing anywhere in the history: it goes to the search

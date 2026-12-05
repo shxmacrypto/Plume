@@ -57,9 +57,26 @@ fn weather(city: &str, lang: &str, unit: &str) -> std::result::Result<Value, Str
               "max": f["daily"]["temperature_2m_max"][0], "min": f["daily"]["temperature_2m_min"][0], "u": unit}))
 }
 
+/// Bing's market for the language of Plume (its image of the day and its caption); otherwise the United States.
+fn bing_market(lang: &str) -> &'static str {
+    match lang {
+        "fr" => "fr-FR",
+        "es" => "es-ES",
+        "de" => "de-DE",
+        "it" => "it-IT",
+        "pt" => "pt-BR",
+        "nl" => "nl-NL",
+        "pl" => "pl-PL",
+        "tr" => "tr-TR",
+        "ja" => "ja-JP",
+        "zh" => "zh-CN",
+        _ => "en-US",
+    }
+}
+
 /// Image du jour de Bing : téléchargée une fois par jour, seulement si ce fond est choisi.
 fn daily_image(lang: &str) -> std::result::Result<Value, String> {
-    let mkt = if lang == "fr" { "fr-FR" } else { "en-US" };
+    let mkt = bing_market(lang);
     let v: Value = serde_json::from_slice(&update::http_get(&format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt={mkt}"))?)
         .map_err(|e| e.to_string())?;
     let im = &v["images"][0];
@@ -410,7 +427,8 @@ impl App {
 fn pick_image(owner: HWND) -> Option<std::path::PathBuf> {
     use windows::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW};
     let mut buf = [0u16; 1024];
-    let filter: Vec<u16> = "Images (*.jpg;*.jpeg;*.png;*.webp;*.gif)\0*.jpg;*.jpeg;*.png;*.webp;*.gif\0\0".encode_utf16().collect();
+    let filter: Vec<u16> =
+        format!("{} (*.jpg;*.jpeg;*.png;*.webp;*.gif)\0*.jpg;*.jpeg;*.png;*.webp;*.gif\0\0", crate::i18n::tr("Images")).encode_utf16().collect();
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
@@ -443,5 +461,14 @@ mod tests {
     fn url_encoding() {
         assert_eq!(url_enc("Montréal"), "Montr%C3%A9al");
         assert_eq!(url_enc("New York"), "New%20York");
+    }
+
+    #[test]
+    fn a_bing_market_for_every_language() {
+        for (_, code, _) in plume_ui::lang::ALL {
+            let m = bing_market(code);
+            assert!(m.starts_with(code) && m.len() == 5, "{code}: {m}");
+        }
+        assert_eq!(bing_market("xx"), "en-US");
     }
 }

@@ -1,0 +1,386 @@
+{
+ "app": "drop",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Send to your phone",
+   "fr": "Envoyer vers votre téléphone"
+  },
+  {
+   "id": 1,
+   "en": "Scan with your phone",
+   "fr": "Scannez avec votre téléphone"
+  },
+  {
+   "id": 2,
+   "en": "Open the camera and point it at the code. Same Wi-Fi, nothing to install.",
+   "fr": "Ouvrez l'appareil photo et visez le code. Même Wi-Fi, rien à installer."
+  },
+  {
+   "id": 3,
+   "en": "Copy link",
+   "fr": "Copier le lien"
+  },
+  {
+   "id": 4,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 5,
+   "en": "New code",
+   "fr": "Nouveau code"
+  },
+  {
+   "id": 6,
+   "en": "The first time, Windows Firewall may ask whether Plume Drop can use the network: allow it on private networks.",
+   "fr": "La première fois, le Pare-feu Windows peut demander si Plume Drop peut utiliser le réseau : autorisez-le sur les réseaux privés."
+  },
+  {
+   "id": 7,
+   "en": "Not on a network",
+   "fr": "Pas de réseau"
+  },
+  {
+   "id": 8,
+   "en": "Connect this PC to Wi-Fi or Ethernet.",
+   "fr": "Connectez ce PC au Wi-Fi ou à un câble réseau."
+  },
+  {
+   "id": 9,
+   "en": "Can't start",
+   "fr": "Démarrage impossible"
+  },
+  {
+   "id": 10,
+   "en": "Ready",
+   "fr": "Prêt"
+  },
+  {
+   "id": 11,
+   "en": "Drop files here",
+   "fr": "Déposez des fichiers ici"
+  },
+  {
+   "id": 12,
+   "en": "Phones that are connected can save them.",
+   "fr": "Les téléphones connectés peuvent les enregistrer."
+  },
+  {
+   "id": 13,
+   "en": "Send files…",
+   "fr": "Envoyer des fichiers…"
+  },
+  {
+   "id": 14,
+   "en": "Send text…",
+   "fr": "Envoyer un texte…"
+  },
+  {
+   "id": 15,
+   "en": "Text or link for your phone",
+   "fr": "Texte ou lien pour votre téléphone"
+  },
+  {
+   "id": 16,
+   "en": "Send",
+   "fr": "Envoyer"
+  },
+  {
+   "id": 17,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 18,
+   "en": "Devices",
+   "fr": "Appareils"
+  },
+  {
+   "id": 19,
+   "en": "No device yet. Scan the code to connect one.",
+   "fr": "Aucun appareil. Scannez le code pour en connecter un."
+  },
+  {
+   "id": 20,
+   "en": "Connected",
+   "fr": "Connecté"
+  },
+  {
+   "id": 21,
+   "en": "Not connected",
+   "fr": "Non connecté"
+  },
+  {
+   "id": 22,
+   "en": "Waiting for your OK",
+   "fr": "Attend votre accord"
+  },
+  {
+   "id": 23,
+   "en": "Disconnect",
+   "fr": "Déconnecter"
+  },
+  {
+   "id": 24,
+   "en": "Forget",
+   "fr": "Oublier"
+  },
+  {
+   "id": 25,
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 26,
+   "en": "Clear",
+   "fr": "Effacer"
+  },
+  {
+   "id": 27,
+   "en": "Nothing sent or received yet.",
+   "fr": "Rien d'envoyé ni de reçu pour l'instant."
+  },
+  {
+   "id": 28,
+   "en": "from {}",
+   "fr": "de {}"
+  },
+  {
+   "id": 29,
+   "en": "to phones",
+   "fr": "vers les téléphones"
+  },
+  {
+   "id": 30,
+   "en": "Offered",
+   "fr": "Proposé"
+  },
+  {
+   "id": 31,
+   "en": "saved by {}",
+   "fr": "enregistré par {}"
+  },
+  {
+   "id": 32,
+   "en": "Received",
+   "fr": "Reçu"
+  },
+  {
+   "id": 33,
+   "en": "Failed",
+   "fr": "Échec"
+  },
+  {
+   "id": 34,
+   "en": "Sent",
+   "fr": "Envoyé"
+  },
+  {
+   "id": 35,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 36,
+   "en": "Show in folder",
+   "fr": "Afficher dans le dossier"
+  },
+  {
+   "id": 37,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 38,
+   "en": "Stop",
+   "fr": "Retirer"
+  },
+  {
+   "id": 39,
+   "en": "{} wants to connect",
+   "fr": "{} veut se connecter"
+  },
+  {
+   "id": 40,
+   "en": "Allow it to send files to this PC and to save what you share. It is asked only once per device.",
+   "fr": "Autorisez-le à envoyer des fichiers vers ce PC et à enregistrer ce que vous partagez. Ce n'est demandé qu'une fois par appareil."
+  },
+  {
+   "id": 41,
+   "en": "Allow",
+   "fr": "Autoriser"
+  },
+  {
+   "id": 42,
+   "en": "Refuse",
+   "fr": "Refuser"
+  },
+  {
+   "id": 43,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 44,
+   "en": "Back",
+   "fr": "Retour"
+  },
+  {
+   "id": 45,
+   "en": "Received files",
+   "fr": "Fichiers reçus"
+  },
+  {
+   "id": 46,
+   "en": "Change…",
+   "fr": "Modifier…"
+  },
+  {
+   "id": 47,
+   "en": "Open folder",
+   "fr": "Ouvrir le dossier"
+  },
+  {
+   "id": 48,
+   "en": "Received text",
+   "fr": "Texte reçu"
+  },
+  {
+   "id": 49,
+   "en": "Copy it to the clipboard",
+   "fr": "Le copier dans le presse-papiers"
+  },
+  {
+   "id": 50,
+   "en": "Received links",
+   "fr": "Liens reçus"
+  },
+  {
+   "id": 51,
+   "en": "Open them in the browser",
+   "fr": "Les ouvrir dans le navigateur"
+  },
+  {
+   "id": 52,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 53,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 54,
+   "en": "Security",
+   "fr": "Sécurité"
+  },
+  {
+   "id": 55,
+   "en": "Phones need the code in the QR code, and your OK the first time. New code makes every phone scan again.",
+   "fr": "Les téléphones ont besoin du code du QR code, et de votre accord la première fois. Nouveau code oblige chaque téléphone à scanner de nouveau."
+  },
+  {
+   "id": 56,
+   "en": "About",
+   "fr": "À propos"
+  },
+  {
+   "id": 57,
+   "en": "Phones talk straight to this PC on your Wi-Fi. Nothing goes through the internet, no account.",
+   "fr": "Les téléphones parlent directement à ce PC sur votre Wi-Fi. Rien ne passe par internet, sans compte."
+  },
+  {
+   "id": 58,
+   "en": "Choose where received files go",
+   "fr": "Choisir où vont les fichiers reçus"
+  },
+  {
+   "id": 59,
+   "en": "Choose files to send",
+   "fr": "Choisir les fichiers à envoyer"
+  },
+  {
+   "id": 60,
+   "en": "Text copied to the clipboard",
+   "fr": "Texte copié dans le presse-papiers"
+  },
+  {
+   "id": 61,
+   "en": "Link received",
+   "fr": "Lien reçu"
+  },
+  {
+   "id": 62,
+   "en": "New code: phones must scan again",
+   "fr": "Nouveau code : les téléphones doivent scanner de nouveau"
+  },
+  {
+   "id": 63,
+   "en": "{} disconnected",
+   "fr": "{} déconnecté"
+  },
+  {
+   "id": 64,
+   "en": "{} file(s) offered to your phones",
+   "fr": "{} fichier(s) proposé(s) à vos téléphones"
+  },
+  {
+   "id": 65,
+   "en": "Offered to your phones",
+   "fr": "Proposé à vos téléphones"
+  },
+  {
+   "id": 66,
+   "en": "Received {}",
+   "fr": "Reçu : {}"
+  },
+  {
+   "id": 67,
+   "en": "Address",
+   "fr": "Adresse"
+  },
+  {
+   "id": 68,
+   "en": "now",
+   "fr": "à l'instant"
+  },
+  {
+   "id": 69,
+   "en": "{} min ago",
+   "fr": "il y a {} min"
+  },
+  {
+   "id": 70,
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 71,
+   "en": "No device yet",
+   "fr": "Aucun appareil"
+  },
+  {
+   "id": 72,
+   "en": "Scan the code with your phone's camera to connect it.",
+   "fr": "Scannez le code avec l'appareil photo du téléphone pour le connecter."
+  },
+  {
+   "id": 73,
+   "en": "Nothing yet",
+   "fr": "Rien pour l'instant"
+  },
+  {
+   "id": 74,
+   "en": "Files, text and links you send or receive show up here.",
+   "fr": "Les fichiers, textes et liens envoyés ou reçus apparaissent ici."
+  },
+  {
+   "id": 75,
+   "en": "Where files go, what happens to text and links, and the language.",
+   "fr": "Où vont les fichiers, ce que deviennent les textes et les liens, et la langue."
+  }
+ ]
+}

@@ -1,0 +1,221 @@
+// Les textes de l'installeur et sa langue. L'anglais et le français sont écrits ici ; les autres langues viennent de
+// tools/i18n/<code>/setup.json, par le fichier généré `i18n_more.rs` (tools/i18n/generate.py), et un texte sans
+// traduction s'affiche en anglais. La langue se choisit comme dans les applis (crates/plume-ui/src/lang.rs, dont
+// quelques lignes sont reprises ici : l'installeur ne dépend pas de plume-ui, pour rester petit).
+
+use std::path::Path;
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn GetUserDefaultUILanguage() -> u16;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    Fr,
+    Es,
+    De,
+    It,
+    Pt,
+    Nl,
+    Pl,
+    Tr,
+    Ja,
+    Zh,
+}
+
+/// Toutes les langues et leur code.
+const ALL: [(Lang, &str); 11] = [
+    (Lang::En, "en"),
+    (Lang::Fr, "fr"),
+    (Lang::Es, "es"),
+    (Lang::De, "de"),
+    (Lang::It, "it"),
+    (Lang::Pt, "pt"),
+    (Lang::Nl, "nl"),
+    (Lang::Pl, "pl"),
+    (Lang::Tr, "tr"),
+    (Lang::Ja, "ja"),
+    (Lang::Zh, "zh"),
+];
+
+impl Lang {
+    /// « fr », « pt-BR »… None : pas une langue de Plume (« system », vide…).
+    pub fn parse(code: &str) -> Option<Lang> {
+        let c = code.trim().to_ascii_lowercase();
+        let c = c.split(['-', '_']).next().unwrap_or("");
+        ALL.iter().find(|l| l.1 == c).map(|l| l.0)
+    }
+
+    /// La langue d'un identifiant de langue de Windows ; l'anglais si Plume ne la parle pas.
+    pub fn of_windows_id(id: u16) -> Lang {
+        // le chinois de Plume est le simplifié : Chine et Singapour seulement
+        if matches!(id, 0x0804 | 0x1004) {
+            return Lang::Zh;
+        }
+        match id & 0x3ff {
+            0x0c => Lang::Fr,
+            0x0a => Lang::Es,
+            0x07 => Lang::De,
+            0x10 => Lang::It,
+            0x16 => Lang::Pt,
+            0x13 => Lang::Nl,
+            0x15 => Lang::Pl,
+            0x1f => Lang::Tr,
+            0x11 => Lang::Ja,
+            _ => Lang::En,
+        }
+    }
+
+    /// La langue choisie pour Plume (Plume Suite, sinon le navigateur), sinon celle de Windows, sinon l'anglais.
+    pub fn system() -> Lang {
+        let forced = std::env::var("PLUME_SUITE_LANG").ok();
+        let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
+        let read = |p: &Path| std::fs::read_to_string(p).ok();
+        let files = [read(&base.join(r"Suite\settings.json")), read(&base.join("plume.json"))];
+        pick(forced.as_deref(), &files, || unsafe { GetUserDefaultUILanguage() })
+    }
+}
+
+/// Le choix lui-même : `forced` (PLUME_SUITE_LANG, essais), puis la langue écrite dans le premier fichier de réglages
+/// qui en a une, puis celle de Windows (lue seulement s'il le faut).
+fn pick(forced: Option<&str>, files: &[Option<String>], windows: impl FnOnce() -> u16) -> Lang {
+    forced.and_then(Lang::parse).or_else(|| files.iter().flatten().find_map(|cfg| chosen_in(cfg))).unwrap_or_else(|| Lang::of_windows_id(windows()))
+}
+
+/// La langue écrite dans un fichier de réglages de Plume : `"lang":"es"` (avec ou sans espaces).
+fn chosen_in(cfg: &str) -> Option<Lang> {
+    let at = cfg.find("\"lang\"")?;
+    let rest = cfg[at + 6..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    Lang::parse(&rest[..rest.find('"')?])
+}
+
+/// Les textes que l'installeur peut montrer. `{app}`, `{error}`, `{version}` sont remplacés au moment de les montrer.
+/// (tools/i18n/extract.py lit les valeurs EN et FR ci-dessous : une chaîne par champ, pas de commentaire dedans.)
+pub struct Strings {
+    /// Une application à retirer tourne encore.
+    pub close_app: &'static str,
+    /// Paramètres › Applications › Plume Suite › Désinstaller.
+    pub uninstall_ask: &'static str,
+    /// La désinstallation de toute la suite bute sur une application ouverte.
+    pub close_then_uninstall: &'static str,
+    pub uninstalled: &'static str,
+    pub install_failed: &'static str,
+    /// La raison d'un échec : un fichier encore ouvert.
+    pub file_in_use: &'static str,
+    /// La raison d'un échec : l'installeur téléchargé est abîmé.
+    pub damaged: &'static str,
+    /// Installée alors que des applications étaient ouvertes.
+    pub installed: &'static str,
+}
+
+#[rustfmt::skip]
+pub static EN: Strings = Strings {
+    close_app: "Close {app}, then try again.",
+    uninstall_ask: "Uninstall Plume Suite and its apps?\n\nYour data (favorites, passwords, mail, settings) stays on this PC.",
+    close_then_uninstall: "Close {app}, then uninstall again.",
+    uninstalled: "Plume Suite has been uninstalled.",
+    install_failed: "Plume Suite could not be installed:\n{error}",
+    file_in_use: "A Plume file is still in use. Close the Plume apps, then try again.",
+    damaged: "This installer is damaged. Download it again.",
+    installed: "Plume Suite {version} is installed.\n\nOpen apps will use the new version the next time you start them.",
+};
+
+#[rustfmt::skip]
+pub static FR: Strings = Strings {
+    close_app: "Fermez {app}, puis réessayez.",
+    uninstall_ask: "Désinstaller Plume Suite et ses applications ?\n\nVos données (favoris, mots de passe, courrier, réglages) restent sur ce PC.",
+    close_then_uninstall: "Fermez {app}, puis relancez la désinstallation.",
+    uninstalled: "Plume Suite a été désinstallée.",
+    install_failed: "Impossible d'installer Plume Suite :\n{error}",
+    file_in_use: "Un fichier de Plume est encore utilisé. Fermez les applications Plume, puis réessayez.",
+    damaged: "Ce programme d'installation est abîmé. Téléchargez-le à nouveau.",
+    installed: "Plume Suite {version} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement.",
+};
+
+/// Les textes dans cette langue (l'anglais pour une langue pas encore traduite ; un texte manquant d'une traduction
+/// y est déjà en anglais, voir generate.py).
+pub fn strings(lang: Lang) -> &'static Strings {
+    match lang {
+        Lang::En => &EN,
+        Lang::Fr => &FR,
+        other => crate::i18n_more::strings(other).unwrap_or(&EN),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_chosen_for_plume_comes_first() {
+        let never = || -> u16 { panic!("Windows is not asked when Plume has a language") };
+        let suite = Some(r#"{"theme":"dark","lang":"de"}"#.to_string());
+        let web = Some("{\n  \"lang\" : \"ja\"\n}".to_string());
+        // Plume Suite, then the browser, whatever Windows says
+        assert_eq!(pick(None, &[suite.clone(), web.clone()], never), Lang::De);
+        assert_eq!(pick(None, &[None, web.clone()], never), Lang::Ja);
+        assert_eq!(pick(None, &[Some(r#"{"lang":"system"}"#.into()), web.clone()], never), Lang::Ja);
+        assert_eq!(pick(None, &[Some("not json".into()), Some(r#"{"lang":"zh"}"#.into())], never), Lang::Zh);
+        // PLUME_SUITE_LANG (tests) before everything; a value that is not a language is ignored
+        assert_eq!(pick(Some("fr"), &[suite.clone(), web.clone()], never), Lang::Fr);
+        assert_eq!(pick(Some("pt-BR"), &[], never), Lang::Pt);
+        assert_eq!(pick(Some("auto"), &[suite, web], never), Lang::De);
+    }
+
+    #[test]
+    fn otherwise_the_language_of_windows_otherwise_english() {
+        let none = [None, Some(r#"{"lang":"system"}"#.to_string())];
+        for (id, l) in [
+            (0x040c, Lang::Fr),
+            (0x0c0c, Lang::Fr),
+            (0x0c0a, Lang::Es),
+            (0x080a, Lang::Es),
+            (0x0407, Lang::De),
+            (0x0410, Lang::It),
+            (0x0416, Lang::Pt),
+            (0x0816, Lang::Pt),
+            (0x0413, Lang::Nl),
+            (0x0415, Lang::Pl),
+            (0x041f, Lang::Tr),
+            (0x0411, Lang::Ja),
+            (0x0804, Lang::Zh),
+            (0x1004, Lang::Zh),
+            (0x0409, Lang::En),
+            // traditional Chinese (Taiwan, Hong Kong), Korean: not a language of Plume
+            (0x0404, Lang::En),
+            (0x0c04, Lang::En),
+            (0x0412, Lang::En),
+        ] {
+            assert_eq!(pick(None, &none, || id), l, "{id:#06x}");
+        }
+        assert_eq!(pick(None, &[], || 0x0411), Lang::Ja);
+    }
+
+    fn all(s: &Strings) -> [&'static str; 8] {
+        [s.close_app, s.uninstall_ask, s.close_then_uninstall, s.uninstalled, s.install_failed, s.file_in_use, s.damaged, s.installed]
+    }
+
+    #[test]
+    fn every_text_has_its_english_and_its_french() {
+        for (en, fr) in all(&EN).into_iter().zip(all(&FR)) {
+            assert!(!en.trim().is_empty() && !fr.trim().is_empty());
+            assert_ne!(en, fr, "a French text left in English");
+            // the same {placeholders}
+            let holes = |t: &str| t.split('{').skip(1).map(|p| p.split('}').next().unwrap().to_string()).collect::<Vec<_>>();
+            assert_eq!(holes(en), holes(fr), "{en}");
+        }
+        assert_eq!(strings(Lang::En).uninstalled, EN.uninstalled);
+        assert_eq!(strings(Lang::Fr).uninstalled, FR.uninstalled);
+        // every language (a translation, or English where there is none yet): never an empty text, the same
+        // {placeholders} as the English one
+        let holes = |t: &str| t.split('{').skip(1).map(|p| p.split('}').next().unwrap().to_string()).collect::<Vec<_>>();
+        for (l, _) in ALL {
+            for (t, en) in all(strings(l)).into_iter().zip(all(&EN)) {
+                assert!(!t.trim().is_empty(), "{l:?}");
+                assert_eq!(holes(t), holes(en), "{l:?}: {t}");
+            }
+        }
+    }
+}

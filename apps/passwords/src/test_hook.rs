@@ -235,5 +235,15 @@ fn state(app: &mut App) -> Value {
         "search_field": app.fields.iter().any(|(f, _)| *f == F::Search),
         "hwnd": app.win.hwnd.0 as isize,
         "paints": app.paints,
+        // the settings' list of languages as drawn (System, then each language's own name), the language in use and a
+        // text in it
+        "menu_lang": app.menu_lang,
+        "lang_list": app.hits.iter().filter_map(|(_, h)| match h {
+            crate::ui::Hit::Lang(0) => Some(crate::i18n::tr("System")),
+            crate::ui::Hit::Lang(i) => plume_ui::lang::ALL.get(i - 1).map(|l| l.2),
+            _ => None,
+        }).collect::<Vec<_>>(),
+        "lang": plume_ui::lang::current().code(),
+        "text": crate::i18n::tr("Settings"),
     })
 }

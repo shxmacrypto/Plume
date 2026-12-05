@@ -51,7 +51,7 @@ const restartNote = () => S.restart ? `<div class="note warn">${I.gear}<span>${t
 const SECTION = {
   general: () => head('general', t('g.lead'))
     + box(`<div class="opt"><div class="lbl"><b><label for="sname">${t('g.name2')}</label></b></div><input class="inp" id="sname" maxlength="40" value="${esc(C().name || '')}" style="width:220px"></div>`
-      + selx('lang', t('g.lang'), [['auto', t('g.auto')], ['fr', 'Français'], ['en', 'English']])
+      + selx('lang', t('g.lang'), [['auto', t('g.auto')], ['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['tr', 'Türkçe'], ['ja', '日本語'], ['zh', '简体中文']])
       + selx('search', t('g.search'), Object.entries(ENGINES))
       + sw('restore', t('g.restore'), t('g.restoreSub')))
     + box(defRow() + sw('defAsk', t('k.defAsk'), t('k.defAsk.d')), t('def.title'))

@@ -11,6 +11,13 @@ use std::{fmt::Write, path::PathBuf};
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    // La version de l'installeur est celle de la suite (Cargo.toml de l'espace de travail), quelle que soit celle
+    // de launcher/Cargo.toml : un build fait par build.ps1 seul (sans release.ps1) ne peut plus porter une
+    // ancienne version. PLUME_TEST_VERSION (essais seulement) en donne une autre.
+    let version = workspace_version(&root);
+    println!("cargo:rustc-env=PLUME_SETUP_VERSION={version}");
+    // (lue par embed_icon pour les informations de version de l'exe, celles que Plume Suite lit sans le lancer)
+    unsafe { std::env::set_var("CARGO_PKG_VERSION", &version) };
     embed_icon(&root.join("../assets/brand/plume-suite.ico"), "Plume Suite Setup", "PlumeSetup.exe");
     // Plume Mail fait partie de la suite depuis la 1.3.0 ; PLUME_WITH_MAIL=0 l'en retire
     println!("cargo:rerun-if-env-changed=PLUME_WITH_MAIL");
@@ -77,4 +84,26 @@ fn main() {
     }
     src.push_str("];\n");
     std::fs::write(out.join("payload.rs"), src).unwrap();
+}
+
+/// La version de `[workspace.package]` dans le Cargo.toml de la suite (ou PLUME_TEST_VERSION, pour les essais).
+fn workspace_version(root: &std::path::Path) -> String {
+    println!("cargo:rerun-if-env-changed=PLUME_TEST_VERSION");
+    if let Ok(v) = std::env::var("PLUME_TEST_VERSION")
+        && !v.is_empty()
+    {
+        return v;
+    }
+    let toml = root.join("../Cargo.toml");
+    println!("cargo:rerun-if-changed={}", toml.display());
+    let text = std::fs::read_to_string(&toml).expect("Cargo.toml de l'espace de travail");
+    let mut in_package = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[workspace.package]";
+        } else if in_package && let Some(v) = line.strip_prefix("version").map(str::trim_start).and_then(|l| l.strip_prefix('=')) {
+            return v.trim().trim_matches('"').to_string();
+        }
+    }
+    panic!("pas de version dans [workspace.package] de {}", toml.display());
 }
