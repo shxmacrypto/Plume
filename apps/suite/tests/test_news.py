@@ -844,6 +844,8 @@ try:
         ui = Ui()
         s = ui.wait(lambda s: s["news"] and s["news"]["done"], "the news")
         check("no list: no section", s["news"]["missed"] is None and s["screen"]["page_room"] == 0 and "Missed" not in ui.hits(), s)
+        # (the screen does not listen to the wheel during its first 350 ms: a wheel still turning when it opens)
+        time.sleep(0.45)
         check("and the wheel turns the pictures again", ui.cmd("wheel", dy=-1)["screen"]["index"] == 1)
         ui.close()
         # one version further: nothing to ask, nothing shown

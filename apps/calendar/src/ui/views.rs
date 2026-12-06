@@ -578,15 +578,24 @@ impl App {
                     if j > 0 {
                         c.hline(row.x + 110.0, row.y, row.w - 120.0, t.sep);
                     }
-                    let (tl, tl2) = if o.all_day || (o.start <= ds && o.end >= de) {
-                        (tr("All day").to_string(), String::new())
+                    if o.all_day || (o.start <= ds && o.end >= de) {
+                        // "All day" on one line when it fits the time column, otherwise on the row's two lines
+                        // (several languages say it in three words: "Toute la journée", "Tutto il giorno")
+                        let label = tr("All day");
+                        let col_w = 86.0;
+                        if c.text_width(label, Font::BodyBold) <= col_w {
+                            c.text(label, rect(row.x + 16.0, row.y + 6.0, col_w, 18.0), Font::BodyBold, t.t1, Align::Left);
+                        } else {
+                            let font = if c.text_height(label, col_w, Font::BodyBold) <= row.h - 8.0 { Font::BodyBold } else { Font::Small };
+                            let h = c.text_height(label, col_w, font);
+                            c.text_block(label, rect(row.x + 16.0, row.y + ((row.h - h) / 2.0).max(2.0), col_w, h), font, t.t1);
+                        }
                     } else {
                         let sa = if o.start < ds { "…".to_string() } else { i18n::time(z.to_wall(o.start).secs, h24) };
                         let sb = if o.end > de { "…".to_string() } else { i18n::time(z.to_wall(o.end).secs, h24) };
-                        (sa, sb)
-                    };
-                    c.text(&tl, rect(row.x + 16.0, row.y + 6.0, 86.0, 18.0), Font::BodyBold, t.t1, Align::Left);
-                    c.text(&tl2, rect(row.x + 16.0, row.y + 25.0, 86.0, 16.0), Font::Small, t.t3, Align::Left);
+                        c.text(&sa, rect(row.x + 16.0, row.y + 6.0, 86.0, 18.0), Font::BodyBold, t.t1, Align::Left);
+                        c.text(&sb, rect(row.x + 16.0, row.y + 25.0, 86.0, 16.0), Font::Small, t.t3, Align::Left);
+                    }
                     c.fill_round(rect(row.x + 104.0, row.y + 8.0, 4.0, 32.0), 2.0, col);
                     let cal = self.store.cals[o.cal].name.clone();
                     let cw = c.text_width(&cal, Font::Small).min(160.0);

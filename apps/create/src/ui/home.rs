@@ -46,13 +46,15 @@ impl App {
             true,
             Hit::Act(Act::Open),
         );
-        c.text(
-            tr("PNG, JPEG, WebP, HEIC, GIF, BMP · or a .plumecreate project"),
-            rect(ix, photo.bottom() - 24.0 - 30.0, photo.w - 48.0, 30.0),
-            Font::Small,
-            p.t3,
-            Align::Center,
-        );
+        // the formats, on two lines (at the " · ") when the card is too narrow for one
+        let formats = tr("PNG, JPEG, WebP, HEIC, GIF, BMP · or a .plumecreate project");
+        match formats.split_once(" · ") {
+            Some((kinds, project)) if c.text_width(formats, Font::Small) > photo.w - 48.0 => {
+                c.text(kinds, rect(ix, photo.bottom() - 24.0 - 34.0, photo.w - 48.0, 17.0), Font::Small, p.t3, Align::Center);
+                c.text(project, rect(ix, photo.bottom() - 24.0 - 17.0, photo.w - 48.0, 17.0), Font::Small, p.t3, Align::Center);
+            }
+            _ => c.text(formats, rect(ix, photo.bottom() - 24.0 - 30.0, photo.w - 48.0, 30.0), Font::Small, p.t3, Align::Center),
+        }
         // sizes
         let design = rect(photo.right() + 14.0, y, w - left_w - 14.0, card_h);
         self.card(c, design);
@@ -93,6 +95,7 @@ impl App {
         let ratios: f32 = TEMPLATES.iter().map(|t| (t.w as f32 / t.h as f32).max(0.56)).sum();
         let tile_h = 168.0f32.min(cx.h - y - 120.0).min((w - gap * (n - 1) as f32) / ratios).max(80.0);
         let mut tx = x;
+        let mut two_lines = false;
         for (i, t) in TEMPLATES.iter().enumerate() {
             let ar = t.w as f32 / t.h as f32;
             let tw = tile_h * ar.max(0.56);
@@ -112,11 +115,18 @@ impl App {
                 c.unclip();
             }
             c.stroke_round(r, 12.0, if hot { p.accent } else { p.line }, if hot { 2.0 } else { 1.0 });
-            c.text(tr(t.name), rect(r.x, r.bottom() + 6.0, r.w, 20.0), Font::Body, if hot { p.ink } else { p.t2 }, Align::Center);
-            self.hits.add(rect(r.x, r.y, r.w, r.h + 26.0), hit);
+            // its name, on a second line when it is wider than the tile (and the gaps beside it)
+            let cr = rect(r.x - gap / 2.0 + 2.0, r.bottom() + 6.0, r.w + gap - 4.0, 20.0);
+            let lines = caption_lines(c, tr(t.name), cr.w, Font::Body);
+            for (k, line) in lines.iter().enumerate() {
+                c.text(line, rect(cr.x, cr.y + k as f32 * 18.0, cr.w, cr.h), Font::Body, if hot { p.ink } else { p.t2 }, Align::Center);
+            }
+            let extra = (lines.len() - 1) as f32 * 18.0;
+            two_lines |= extra > 0.0;
+            self.hits.add(rect(r.x, r.y, r.w, r.h + 26.0 + extra), hit);
             tx += tw + gap;
         }
-        y += tile_h + 44.0;
+        y += tile_h + 44.0 + if two_lines { 18.0 } else { 0.0 };
         // lately opened
         let recent: Vec<_> = self.set.recent.iter().filter(|p| p.exists()).cloned().collect();
         if !recent.is_empty() && y + 70.0 < cx.h {
@@ -193,4 +203,20 @@ impl App {
         cx.repaint();
         true
     }
+}
+
+/// A caption cut at a space into two lines when it is wider than `w` (the longest first line that fits); a single
+/// long word stays on one line (and ends in "…").
+fn caption_lines(c: &mut Canvas, s: &str, w: f32, font: Font) -> Vec<String> {
+    if c.text_width(s, font) <= w {
+        return vec![s.to_string()];
+    }
+    let words: Vec<&str> = s.split(' ').collect();
+    for k in (1..words.len()).rev() {
+        let first = words[..k].join(" ");
+        if c.text_width(&first, font) <= w {
+            return vec![first, words[k..].join(" ")];
+        }
+    }
+    vec![s.to_string()]
 }

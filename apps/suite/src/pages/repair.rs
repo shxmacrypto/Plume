@@ -27,6 +27,8 @@ const GO_BACK: u16 = 4;
 const GO_BACK_SURE: u16 = 5;
 /// "Try again" after closing an open app: everything, or the line `n - RETRY`.
 const RETRY_ALL: u16 = 6;
+/// "Prepare a report" (the "Report a problem" dialog, report.rs).
+const REPORT: u16 = 7;
 /// The Repair button of the line `n - LINE`.
 const LINE: u16 = 100;
 const RETRY: u16 = 300;
@@ -407,7 +409,23 @@ impl Page for Repair {
             let bw = c.text_width(&label, Font::BodyBold) + 40.0;
             hub.page_button(c, rect(cx0, cy + 16.0, bw, 32.0), &label, false, (!busy).then_some(GO_BACK));
         }
-        total += h2;
+        total += h2 + 14.0;
+
+        // ── Report a problem: a text to post on the Plume Discord (the dialog shows all of it; nothing is sent)
+        let y3 = y + total;
+        let explain = tr("Prepares a text about this PC and your Plume apps, to post on the Plume Discord. You see all of it first; Plume sends nothing.");
+        let eh = c.text_height(explain, inner, Font::Small);
+        let label = tr("Prepare a report");
+        let bw = (c.text_width(label, Font::BodyBold) + 40.0).min(inner);
+        let h3 = 20.0 + 24.0 + 6.0 + eh + 16.0 + 32.0 + 20.0;
+        hub.card(c, rect(x, y3, w, h3));
+        let mut cy = y3 + 20.0;
+        c.text(tr("Report a problem"), rect(cx0, cy, inner, 24.0), Font::Large, t.t1, Align::Left);
+        cy += 30.0;
+        c.text_block(explain, rect(cx0, cy, inner, eh), Font::Small, t.t2);
+        cy += eh + 16.0;
+        hub.page_button(c, rect(cx0, cy, bw, 32.0), label, false, Some(REPORT));
+        total += h3;
         total
     }
 
@@ -436,6 +454,7 @@ impl Page for Repair {
                 }
             }
             GO_BACK_SURE => self.go_back(hub, cx),
+            REPORT => hub.open_report(cx),
             n if (LINE..RETRY).contains(&n) || n >= RETRY => {
                 let i = (if n >= RETRY { n - RETRY } else { n - LINE }) as usize;
                 if let Some((target, s)) = lines.get(i)
@@ -458,7 +477,7 @@ impl Page for Repair {
             "report": self.report.as_ref().map(|r| r.json()),
             "can_go_back": self.previous().is_some_and(|p| p.intact),
             "places": {
-                "check": CHECK, "repair_all": REPAIR_ALL, "download": DOWNLOAD, "go_back": GO_BACK, "go_back_sure": GO_BACK_SURE, "line": LINE,
+                "check": CHECK, "repair_all": REPAIR_ALL, "download": DOWNLOAD, "go_back": GO_BACK, "go_back_sure": GO_BACK_SURE, "line": LINE, "report": REPORT,
             },
         })
     }

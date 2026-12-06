@@ -286,7 +286,7 @@
 "284": "Bez animacji, cieni i zanikania; tekst pozostaje wygładzony.",
 "285": "Opcja „Dopasuj w celu uzyskania najlepszej wydajności” z System › Zaawansowane › Opcje wydajności, z wyjątkiem wygładzania czcionek ekranowych i miniatur, które zostają: animacje okien i paska zadań, zanikanie menu i cienie są wyłączane.",
 "286": "Okna reagują natychmiast (bez animacji 200 ms), a pulpit mniej obciąża GPU: odczuwalne na zintegrowanej grafice i starszych komputerach, niewidoczne na komputerze do gier.",
-"287": "Windows wygląda skromniej. Działa po wylogowaniu.",
+"287": "Okna wyglądają skromniej. Działa po wylogowaniu.",
 "288": "Te same wartości, które Windows zapisuje dla tej opcji: UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (niestandardowe).",
 "289": "Okna otwierają się i minimalizują bez animacji 200 ms; w Menedżerze zadań › GPU użycie przez dwm.exe spada na zintegrowanej grafice.",
 "290": "Bez efektów przezroczystości",
@@ -519,5 +519,7 @@
 "517": "Migawki są zawsze zapisywane na tym komputerze; Plume Backup trzyma datowane kopie w innym miejscu.",
 "518": "Jak to sprawdzić",
 "519": "Brak mierzalnego efektu: nieoferowane",
-"520": "Popularne przełączniki „optymalizatorów” i dlaczego Plume Boost je pomija. Każde usprawnienie powyżej ma udokumentowany efekt, który możesz sprawdzić."
+"520": "Popularne przełączniki „optymalizatorów” i dlaczego Plume Boost je pomija. Każde usprawnienie powyżej ma udokumentowany efekt, który możesz sprawdzić.",
+"521": "Przy zasilaniu sieciowym procesor pracuje z pełną szybkością.",
+"522": "Microsoft zaleca plan Zrównoważony dla większości komputerów; wybór Tryb zasilania w Ustawieniach Windows 11 działa na jego podstawie."
 }

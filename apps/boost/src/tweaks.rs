@@ -194,7 +194,7 @@ pub static TWEAKS: &[Tweak] = &[
         id: "plan_high",
         cat: Cat::Power,
         title: l("High performance plan", "Mode Performances élevées"),
-        summary: l("The processor stays at full speed, plugged in or not.", "Le processeur reste à pleine vitesse, sur secteur ou non."),
+        summary: l("The processor stays at full speed when plugged in.", "Sur secteur, le processeur reste à pleine vitesse."),
         what: l(
             "Makes Windows' High performance plan active: the processor's minimum state is 100 % when plugged in, so it never slows down to save power.",
             "Active le mode Performances élevées de Windows : l'état minimal du processeur est de 100 % sur secteur, il ne ralentit donc jamais pour économiser.",
@@ -241,8 +241,8 @@ pub static TWEAKS: &[Tweak] = &[
             "Des délais de réveil un peu plus longs qu'en Performances élevées (voir Aperçu › Délai de réveil).",
         ),
         evidence: l(
-            "Microsoft recommends Balanced for most PCs; Windows 11's Settings › Power mode slider works on top of it.",
-            "Microsoft recommande Équilibré pour la plupart des PC ; le curseur Paramètres › Mode d'alimentation de Windows 11 s'appuie dessus.",
+            "Microsoft recommends Balanced for most PCs; Windows 11's Power mode choice in Settings works on top of it.",
+            "Microsoft recommande Équilibré pour la plupart des PC ; le choix Mode d'alimentation des Paramètres de Windows 11 s'appuie dessus.",
         ),
         check: l(
             "Overview › Processor clock at idle falls well below its base clock; battery time in Windows' battery report (powercfg /batteryreport).",
@@ -476,7 +476,7 @@ pub static TWEAKS: &[Tweak] = &[
             "Windows feel instant (no 200 ms animations) and the desktop uses less GPU: noticeable on integrated graphics and older PCs, invisible on a gaming PC.",
             "Les fenêtres réagissent instantanément (plus d'animations de 200 ms) et le bureau sollicite moins le GPU : sensible sur une puce graphique intégrée ou un vieux PC, invisible sur un PC de jeu.",
         ),
-        cost: l("Windows look plainer. Takes effect after signing out.", "Windows a l'air plus sobre. Prend effet après une déconnexion."),
+        cost: l("Windows look plainer. Takes effect after signing out.", "Les fenêtres ont l'air plus sobres. Prend effet après une déconnexion."),
         evidence: l(
             "The same values Windows writes for this choice: UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (custom).",
             "Les mêmes valeurs que Windows écrit pour ce choix : UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (personnalisé).",

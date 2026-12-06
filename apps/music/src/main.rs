@@ -80,6 +80,8 @@ fn main() {
         let _ = OleInitialize(None);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    // (Plume Music draws its own Liquid glass, which follows Plume Suite's Glass switch: never the shared glass too)
+    plume_ui::look::own_glass();
     let gfx = Rc::new(Gfx::new().expect("Direct2D"));
     let dark = system_dark();
     let o = window::Options {

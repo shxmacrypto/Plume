@@ -346,7 +346,8 @@ except OSError:
 
 # ── 8. uninstall everything
 check("--uninstall-all --quiet", setup("--uninstall-all", "--quiet", exe=CACHED) == 0)
-for _ in range(20):
+# (the installer runs from that folder: a helper removes it a few seconds after it has closed, later on a busy PC)
+for _ in range(120):
     if not os.path.isdir(DIR):
         break
     time.sleep(0.5)

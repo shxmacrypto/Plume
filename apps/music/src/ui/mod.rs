@@ -4,6 +4,7 @@
 
 pub mod anim;
 mod clips;
+mod cross;
 pub mod draw;
 mod eq_view;
 pub mod foryou;
@@ -558,6 +559,29 @@ pub struct App {
     pub clips_none: HashSet<String>,
     /// How far the big cover of "Now playing" has faded away for the music video (0 shown, 1 gone), and when.
     pub clip_hide: (f32, Instant),
+    /// A crossfade of two songs on screen (the picture and the words go over with the sound), see cross.rs.
+    pub xf: Option<cross::Crossing>,
+    /// The other song's music video: the next one (opened a few seconds before it is heard, then during the
+    /// crossfade), or, in the last moment of a crossfade, the one going away.
+    pub clip_other: Option<clips::ClipBg>,
+    /// The other song's lyrics, likewise (fetched ahead for the next song).
+    pub lyr_other: lyrics::Side,
+    /// The song whose words are being drawn when they are not the current song's, and where it is (seconds).
+    pub words_for: Option<(String, f64)>,
+    /// How far the lines of the lyrics are moved down (a crossfade: the song going's go up, the coming one's come up).
+    pub lyr_dy: f32,
+    /// How much the lines after the one sung are there (a crossfade: the song going's fade sooner, the coming song's
+    /// lines take their place).
+    pub lyr_rest: f32,
+    /// For the tests: when the crossfade began to be heard, what happened to it, and each image drawn meanwhile.
+    #[cfg(feature = "test-hook")]
+    pub xf_audio_start: Option<Instant>,
+    #[cfg(feature = "test-hook")]
+    pub xf_events: Vec<(String, f64)>,
+    #[cfg(feature = "test-hook")]
+    pub xf_frame: Option<[f64; 8]>,
+    #[cfg(feature = "test-hook")]
+    pub xf_log: Vec<[f64; 9]>,
     pub smtc: Option<crate::smtc::Smtc>,
     pub stage: stage::Stage,
     /// The buttons under the window's preview in the taskbar.
@@ -749,6 +773,20 @@ impl App {
             clip: None,
             clips_none: HashSet::new(),
             clip_hide: (0.0, Instant::now()),
+            xf: None,
+            clip_other: None,
+            lyr_other: Default::default(),
+            words_for: None,
+            lyr_dy: 0.0,
+            lyr_rest: 1.0,
+            #[cfg(feature = "test-hook")]
+            xf_audio_start: None,
+            #[cfg(feature = "test-hook")]
+            xf_events: Vec::new(),
+            #[cfg(feature = "test-hook")]
+            xf_frame: None,
+            #[cfg(feature = "test-hook")]
+            xf_log: Vec::new(),
             smtc: None,
             stage: stage::Stage::new(),
             thumb: None,
@@ -946,8 +984,10 @@ impl App {
                 if let Some(app) = with_app(h) {
                     app.covers_pending.remove(&s);
                     if ok {
+                        // (the current song's cover, or the next one's: ready before a crossfade shows it)
+                        let next = app.prepared.as_ref().and_then(|p| app.lib.tracks.get(&p.1)).and_then(art::source);
                         let cur = app.current().and_then(art::source);
-                        if cur.as_deref() == Some(s.as_str()) {
+                        if cur.as_deref() == Some(s.as_str()) || next.as_deref() == Some(s.as_str()) {
                             app.prepare_art(&s);
                         }
                     }
@@ -1497,6 +1537,7 @@ impl App {
     }
 
     pub fn settings_changed(&mut self, cx: &mut Cx) {
+        self.set.settle_glass(plume_ui::look::suite_glass());
         self.set.save();
         self.viz.tune(self.set.viz_sensitivity, self.set.viz_smoothing);
         crate::i18n::set(&self.set.lang);
@@ -1546,6 +1587,8 @@ impl App {
             || (!self.now_open && self.panel == Some(Panel::Lyrics) && self.st.playing)
             || self.toast.is_some()
             || self.liquid_moving()
+            // (a crossfade of the songs: the picture and the words go over with the sound)
+            || (self.xf.is_some() && (self.now_open || self.panel == Some(Panel::Lyrics)))
     }
 
     /// The background of "Now playing" moves now.
@@ -1654,6 +1697,19 @@ impl Handler for App {
         let scrolling = (self.scroll - self.scroll_to).abs() > 0.5;
         self.paint_all(c, cx);
         self.forget_old_bitmaps(c);
+        #[cfg(feature = "test-hook")]
+        if let Some(mut f) = self.xf_frame.take()
+            && self.xf_log.len() < 4000
+        {
+            // (each image of a crossfade, or of a late music video fading in: its numbers, then the time to draw it)
+            // [ms since the window started, the mix heard (engine), the mix used, picture, words, words with lines on
+            //  screen, the late video's own fade-in, that video drawn, ms to draw]
+            f[0] = (start.saturating_duration_since(self.t0).as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
+            let mut row = [0.0; 9];
+            row[..8].copy_from_slice(&f);
+            row[8] = (start.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+            self.xf_log.push(row);
+        }
         if moving && self.frames.len() < 600 {
             self.frames.push((since, start.elapsed().as_secs_f32()));
         }
@@ -1890,6 +1946,8 @@ impl App {
         let st = self.engine.status();
         let changed = (st.pos - self.st.pos).abs() > 0.2 || st.playing != self.st.playing || st.buffering != self.st.buffering || st.dur != self.st.dur;
         self.st = st;
+        self.cross_frame();
+        self.words_ahead();
         self.clip_update();
         let any = !self.queue.is_empty();
         if let Some(t) = &mut self.thumb {

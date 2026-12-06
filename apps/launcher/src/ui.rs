@@ -92,8 +92,9 @@ pub fn theme_for(set: &Settings) -> Theme {
 
 /// The box's background.
 pub fn surface(t: &Theme) -> Color {
-    // a card of Plume, made opaque: the window has no transparency
-    t.card.over(t.bg)
+    // Glass chosen in Plume Suite: the window's background colour, drawn by the kit as the soft background (like the
+    // other apps); otherwise a card of Plume, made opaque: the window has no transparency
+    if plume_ui::look::glass() { t.bg } else { t.card.over(t.bg) }
 }
 
 fn enabled(set: &Settings, k: Kind) -> bool {
@@ -653,6 +654,11 @@ impl App {
     fn paint_box(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let t = self.theme.clone();
         c.clear(surface(&t));
+        if plume_ui::look::glass() {
+            // (on glass the search line is a field of frosted glass: the letters of Windows' text field sit on its
+            // calm surface rather than on the colours of the background)
+            c.fill_round(rect(10.0, 9.0, w - 20.0, BAR_H - 18.0), 12.0, t.solid);
+        }
         self.hits.clear();
         self.hits.add(rect(0.0, 0.0, w, BAR_H), Hit::Field);
         c.icon(&icons::SEARCH, rect(20.0, (BAR_H - 18.0) / 2.0, 18.0, 18.0), if self.query.is_empty() { t.t3 } else { t.accent });

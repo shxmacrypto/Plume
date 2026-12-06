@@ -37,6 +37,25 @@ pub struct Layout {
     total: f32,
 }
 
+/// The lyrics of a song beside the current one (fetched ahead for the next song; during a crossfade, the other song's
+/// words on screen with the current one's): the same parts as the current song's in `App`.
+#[derive(Default)]
+pub struct Side {
+    pub lyrics: Option<(String, lyrics::Answer)>,
+    pub loading: Option<String>,
+    pub layout: Option<Layout>,
+    pub y: f32,
+    pub at: Option<Instant>,
+    pub manual: Option<Instant>,
+}
+
+impl Side {
+    /// Its words are this song's (there, or on their way).
+    pub fn holds(&self, key: &str) -> bool {
+        self.lyrics.as_ref().is_some_and(|(k, _)| k == key) || self.loading.as_deref() == Some(key)
+    }
+}
+
 /// The lyrics of one song translated, or on their way.
 pub struct Translated {
     pub key: String,
@@ -56,7 +75,7 @@ pub enum TrState {
 
 /// The line being sung, laid out once (not at every image): its words and where each one sits.
 struct SungLine {
-    key: (u64, usize, u32, u32),
+    key: (u64, u64, usize, u32, u32),
     layout: IDWriteTextLayout,
     words: Vec<lyrics::Word>,
     /// Per word: left, top, right, bottom in the layout.
@@ -67,9 +86,11 @@ struct SungLine {
 type Readings = (u64, Option<Rc<Vec<String>>>);
 
 thread_local! {
-    static SUNG: RefCell<Option<SungLine>> = const { RefCell::new(None) };
-    /// The readings in Latin letters of the last lyrics asked (`translate::text_key`), worked out once.
-    static READINGS: RefCell<Option<Readings>> = const { RefCell::new(None) };
+    /// (the two songs of a crossfade each have theirs)
+    static SUNG: RefCell<Vec<SungLine>> = const { RefCell::new(Vec::new()) };
+    /// The readings in Latin letters of the last lyrics asked (`translate::text_key`), worked out once (the last two:
+    /// a crossfade shows two songs' lyrics).
+    static READINGS: RefCell<Vec<Readings>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The lines of these lyrics in Latin letters (None: nothing in them to read so).
@@ -78,10 +99,15 @@ fn readings_of(l: &lyrics::Lyrics) -> Option<Rc<Vec<String>>> {
     let key = translate::text_key(&lines);
     READINGS.with(|r| {
         let mut r = r.borrow_mut();
-        if r.as_ref().is_none_or(|(k, _)| *k != key) {
-            *r = Some((key, romanize::readings(&lines).map(Rc::new)));
+        if let Some(i) = r.iter().position(|(k, _)| *k == key) {
+            return r[i].1.clone();
         }
-        r.as_ref().and_then(|(_, v)| v.clone())
+        let made = romanize::readings(&lines).map(Rc::new);
+        r.push((key, made.clone()));
+        if r.len() > 2 {
+            r.remove(0);
+        }
+        made
     })
 }
 
@@ -122,7 +148,7 @@ fn fill_rows(boxes: &[[f32; 4]], k: usize, frac: f32) -> Vec<[f32; 4]> {
 }
 
 /// Lays out line `i` and measures where its words sit (once per line, size and width).
-fn sung_line(c: &mut Canvas, l: &lyrics::Lyrics, i: usize, text: &str, size: f32, w: f32, key: (u64, usize, u32, u32)) -> Option<SungLine> {
+fn sung_line(c: &mut Canvas, l: &lyrics::Lyrics, i: usize, text: &str, size: f32, w: f32, key: (u64, u64, usize, u32, u32)) -> Option<SungLine> {
     let words = l.words_of(i);
     let ranges = word_ranges(text);
     if words.is_empty() || ranges.len() != words.len() {
@@ -202,8 +228,41 @@ impl App {
         if !again && (self.lyrics.as_ref().is_some_and(|(k, _)| *k == t.key) || self.lyrics_loading.as_deref() == Some(t.key.as_str())) {
             return;
         }
+        // fetched ahead (the next song, near the end of this one): there at once, no "Looking for lyrics" between
+        if !again && self.xf.is_none() && self.lyr_other.holds(&t.key) {
+            self.swap_words();
+            self.lyr_other = Default::default();
+            self.lyric_y = 0.0;
+            self.lyr_gen += 1;
+            return;
+        }
         self.lyrics = None;
         self.lyrics_loading = Some(t.key.clone());
+        self.fetch_words(t, again);
+    }
+
+    /// The next song's words, fetched while this one ends (before a crossfade, or to be there at once after it).
+    pub fn words_ahead(&mut self) {
+        if self.xf.is_some() || self.in_jam() || !self.near_end(20.0) {
+            return;
+        }
+        let Some((_, key)) = self.prepared.clone() else { return };
+        if self.lyr_other.holds(&key) || self.lyrics.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        if let Some(t) = self.lib.tracks.get(&key).cloned() {
+            self.fetch_other_words(&t);
+        }
+    }
+
+    /// Fetches a song's words for the other side (the next song, or the coming one of a crossfade).
+    pub fn fetch_other_words(&mut self, t: &Track) {
+        self.lyr_other = Side { loading: Some(t.key.clone()), ..Default::default() };
+        self.fetch_words(t, false);
+    }
+
+    /// Looks for a song's words on a thread: they go to whichever side waits for that song when they come.
+    fn fetch_words(&mut self, t: &Track, again: bool) {
         let t = t.clone();
         let sender = self.win.sender();
         self.pool.run(move || {
@@ -216,13 +275,18 @@ impl App {
                 ly.with_heard(w);
             }
             sender.send(move |h, cx| {
-                if let Some(app) = with_app(h)
-                    && app.lyrics_loading.as_deref() == Some(t.key.as_str())
-                {
+                let Some(app) = with_app(h) else { return };
+                if app.lyrics_loading.as_deref() == Some(t.key.as_str()) {
                     app.lyrics_loading = None;
                     app.lyrics = Some((t.key.clone(), l));
                     app.lyr_gen += 1;
                     app.lyr_manual = None;
+                    cx.repaint();
+                } else if app.lyr_other.loading.as_deref() == Some(t.key.as_str()) {
+                    let o = &mut app.lyr_other;
+                    o.loading = None;
+                    o.lyrics = Some((t.key.clone(), l));
+                    o.layout = None;
                     cx.repaint();
                 }
             });
@@ -493,7 +557,14 @@ impl App {
     /// The song's time now, between two news of the sound (they come in blocks): the fill of the words moves at every
     /// image, not by steps.
     pub fn heard_at(&self) -> f64 {
+        if let Some((_, at)) = &self.words_for {
+            return *at;
+        }
         let s = self.engine.status();
+        // (just after a hand-over the engine's report may still be of the song before, for a moment)
+        if s.id.is_some() && s.id != self.cur.as_ref().map(|c| c.0) && self.st.at.is_some_and(|at| at.elapsed().as_secs_f64() < 0.5) {
+            return self.st.pos + self.st.at.map_or(0.0, |at| if self.st.playing { at.elapsed().as_secs_f64() } else { 0.0 });
+        }
         match s.at {
             Some(at) if s.playing && !s.buffering => s.pos + at.elapsed().as_secs_f64().min(0.25),
             _ => s.pos,
@@ -505,13 +576,21 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn paint_sung(&self, c: &mut Canvas, l: &lyrics::Lyrics, i: usize, q: Rect, size: f32, lit: Color, unlit: Color) {
         let text = l.lines.get(i).map(|x| x.1.as_str()).unwrap_or("");
-        let key = (self.lyr_gen, i, (size * 4.0) as u32, q.w as u32);
+        let song = self.words_track().map(|t| song_tag(&t.key)).unwrap_or(0);
+        let key = (song, self.lyr_gen, i, (size * 4.0) as u32, q.w as u32);
         SUNG.with(|s| {
             let mut s = s.borrow_mut();
-            if s.as_ref().is_none_or(|s| s.key != key) {
-                *s = sung_line(c, l, i, text, size, q.w, key);
+            if !s.iter().any(|x| x.key == key) {
+                // (this song's line replaces its own older one, the other song's stays)
+                s.retain(|x| x.key.0 != song);
+                if let Some(made) = sung_line(c, l, i, text, size, q.w, key) {
+                    s.push(made);
+                }
+                if s.len() > 2 {
+                    s.remove(0);
+                }
             }
-            let Some(sl) = s.as_ref() else {
+            let Some(sl) = s.iter().find(|x| x.key == key) else {
                 draw::text_wrap(c, if text.is_empty() { "♪" } else { text }, q, size, 800, lit, Align::Left, true);
                 return;
             };
@@ -568,11 +647,75 @@ impl App {
         }
     }
 
+    /// The lyrics; during a crossfade, the other song's under or over them, each as much as its sound is heard.
     pub fn paint_lyrics(&mut self, c: &mut Canvas, r: Rect, big: bool) {
+        let Some((main, other, key, clock)) = self.cross_words() else {
+            #[cfg(feature = "test-hook")]
+            self.xf_note(5, if self.words_lines(false) { 1.0 } else { 0.0 });
+            self.paint_lyrics_of(c, r, big);
+            return;
+        };
+        #[cfg(feature = "test-hook")]
+        self.xf_note(5, main as f64 * self.words_lines(false) as u8 as f64 + other as f64 * self.words_lines(true) as u8 as f64);
+        // (the other song's buttons answer nothing: they are not the current song's)
+        // (they also pass each other a little, like one list going on: the song going's lines up and away, the
+        // coming one's up from below; fewer animations: nothing travels)
+        let reach = if self.reduced() { 0.0 } else { r.h * 0.5 };
+        let landed = self.xf.as_ref().is_some_and(|x| x.landed);
+        let gone = if landed { other } else { main };
+        let (dy_main, dy_other) = if landed { (reach * gone, -reach * (1.0 - gone)) } else { (-reach * (1.0 - gone), reach * gone) };
+        // (the song going's lines still to come will not be sung: they leave first, room for the coming ones)
+        let (rest_main, rest_other) = if landed { (1.0, gone) } else { (gone, 1.0) };
+        let hits = std::mem::take(&mut self.hits);
+        self.swap_words();
+        self.words_for = Some((key, clock));
+        (self.lyr_dy, self.lyr_rest) = (dy_other, rest_other);
+        draw::layer(c, r, other, |c| self.paint_lyrics_of(c, r, big));
+        self.words_for = None;
+        self.swap_words();
+        self.hits = hits;
+        (self.lyr_dy, self.lyr_rest) = (dy_main, rest_main);
+        draw::layer(c, r, main, |c| self.paint_lyrics_of(c, r, big));
+        (self.lyr_dy, self.lyr_rest) = (0.0, 1.0);
+    }
+
+    /// For the tests: the current song's lyrics (or the other's) have lines to show.
+    #[cfg(feature = "test-hook")]
+    fn words_lines(&self, other: bool) -> bool {
+        let l = if other { &self.lyr_other.lyrics } else { &self.lyrics };
+        l.as_ref().and_then(|(_, a)| a.lyrics.as_ref()).is_some_and(|l| !l.lines.is_empty())
+    }
+
+    /// The two songs' words trade places (the other song's are drawn, or the engine handed over to it).
+    pub fn swap_words(&mut self) {
+        let o = &mut self.lyr_other;
+        std::mem::swap(&mut self.lyrics, &mut o.lyrics);
+        std::mem::swap(&mut self.lyrics_loading, &mut o.loading);
+        std::mem::swap(&mut self.lyr_layout, &mut o.layout);
+        std::mem::swap(&mut self.lyric_y, &mut o.y);
+        std::mem::swap(&mut self.lyr_manual, &mut o.manual);
+        let at = o.at.replace(self.lyr_at).unwrap_or_else(Instant::now);
+        self.lyr_at = at;
+    }
+
+    /// The song whose words are drawn: the current one, or the other one of a crossfade.
+    pub fn words_track(&self) -> Option<&Track> {
+        match &self.words_for {
+            Some((k, _)) => self.lib.tracks.get(k),
+            None => self.current(),
+        }
+    }
+
+    /// Where that song is (seconds).
+    pub fn words_clock(&self) -> f64 {
+        self.words_for.as_ref().map_or(self.st.pos, |w| w.1)
+    }
+
+    fn paint_lyrics_of(&mut self, c: &mut Canvas, r: Rect, big: bool) {
         let p = self.pal.clone();
         let white = Color::hex(0xffffff);
         let (ink, dim) = if big { (white, white.fade(0.52)) } else { (p.t1, p.t3) };
-        let Some(t) = self.current().cloned() else { return };
+        let Some(t) = self.words_track().cloned() else { return };
         let ans = match &self.lyrics {
             Some((k, a)) if *k == t.key => a.clone(),
             _ => {
@@ -642,7 +785,7 @@ impl App {
         }
         let Some(lay) = self.lyr_layout.take() else { return };
         // a little ahead: the line lights up as it is sung
-        let current = l.current(self.st.pos + 0.25);
+        let current = l.current(self.words_clock() + 0.25);
         // the wheel was used: no following for a while
         let manual = self.lyr_manual.is_some_and(|t| !l.synced || t.elapsed() < Duration::from_secs(5));
         if l.synced && !manual {
@@ -657,7 +800,7 @@ impl App {
         c.clip(body);
         for (i, (_, line)) in l.lines.iter().enumerate() {
             let Some(top) = lay.ys.get(i).copied() else { break };
-            let ly = body.y + 10.0 + top - self.lyric_y;
+            let ly = body.y + 10.0 + top - self.lyric_y + self.lyr_dy;
             let lh = lay.ys.get(i + 1).copied().unwrap_or(lay.total) - top;
             if ly + lh < body.y || ly > body.bottom() {
                 continue;
@@ -668,14 +811,14 @@ impl App {
                 (true, _) if !l.synced && big => white.fade(0.92),
                 (true, _) => ink,
                 (_, true) => dim.fade(0.85),
-                _ => dim,
+                _ => dim.fade(if l.synced { self.lyr_rest } else { 1.0 }),
             };
             let text = if line.is_empty() { "♪" } else { line.as_str() };
             let sub_at = lay.subs.get(i).copied().unwrap_or([0.0; 2]);
             // the line itself, without what is under it
             let first = if sub_at[0] > 0.0 { sub_at[0] } else { sub_at[1] };
             let own = if first > 0.0 { first - size * 0.12 } else { lh - gap };
-            if l.synced && current == Some(i) && self.set.glass {
+            if l.synced && current == Some(i) && self.set.glass && self.words_for.is_none() {
                 self.line_glow(c, i, rect(x, ly, w, own), glow);
                 // and the words themselves shine a little around their edges
                 for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] {
@@ -869,6 +1012,14 @@ impl App {
             o.scroll = (o.scroll - dy * 90.0).max(0.0);
         }
     }
+}
+
+/// A number for a song (its line laid out is kept apart from the other song's).
+fn song_tag(key: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    h.finish()
 }
 
 #[cfg(test)]

@@ -109,6 +109,15 @@ pub enum Id {
     DialogOk,
     DialogCancel,
     DialogDim,
+    /// The first-launch screen's "Get started" (welcome.rs; its other places are `Page(n)` while it shows).
+    GetStarted,
+    /// The buttons of "Report a problem" (report.rs).
+    ReportCopy,
+    ReportSave,
+    ReportDiscord,
+    ReportClose,
+    /// "Restart them": the apps still running the version before (stale.rs).
+    Stale,
 }
 
 /// Où en sont les mises à jour de la suite.
@@ -160,7 +169,7 @@ pub struct Hub {
     pub toast: Option<(String, Instant)>,
     /// Défilement de la liste, en pixels, et la place qu'elle prend (mesurée au dernier dessin).
     pub scroll: f32,
-    content_h: f32,
+    pub content_h: f32,
     /// La partie de la fenêtre où la liste défile (entre la barre de titre et le pied).
     pub view: Rect,
     /// Le haut et le bas de chaque carte dans la liste (sans le défilement), pour la montrer (`reveal`).
@@ -205,6 +214,14 @@ pub struct Hub {
     pub menu_anchor: Rect,
     pub menu_lines_now: Vec<crate::card_menu::Line>,
     pub opened: Option<String>,
+    /// The first-launch screen, while it shows (welcome.rs).
+    pub welcome: Option<crate::welcome::Welcome>,
+    /// The "Report a problem" dialog, while it is open, and what its buttons did in a test window (report.rs).
+    pub report: Option<crate::report::Dialog>,
+    #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
+    pub report_log: Vec<serde_json::Value>,
+    /// The Plume apps still running the version before an update (stale.rs).
+    pub stale: crate::stale::Status,
 }
 
 /// Comment la fenêtre a été ouverte.
@@ -280,8 +297,24 @@ impl Hub {
             menu_anchor: rect(0.0, 0.0, 0.0, 0.0),
             menu_lines_now: Vec::new(),
             opened: None,
+            welcome: None,
+            report: None,
+            report_log: Vec::new(),
+            stale: Default::default(),
         };
         h.refresh();
+        // the apps an update left on their old program (also right after an update: `--updated`)
+        h.stale_check();
+        // the first launch on this PC: the welcome screen first (never at Windows start-up, after an update, or when
+        // another app asks for the update)
+        if start.found.is_none()
+            && !start.updated
+            && !start.update_now
+            && crate::welcome::allowed()
+            && crate::welcome::first_launch(&crate::welcome::traces(), plume_update::VERSION)
+        {
+            h.open_welcome();
+        }
         match start.found {
             Some(found) => h.show_found(found),
             None if start.updated => {
@@ -353,7 +386,7 @@ impl Hub {
         self.clamp_scroll();
     }
 
-    fn clamp_scroll(&mut self) {
+    pub fn clamp_scroll(&mut self) {
         self.scroll = self.scroll.clamp(0.0, (self.content_h - self.view.h).max(0.0));
     }
 
@@ -530,6 +563,10 @@ impl Hub {
             Id::MenuDim => self.menu = None,
             Id::Tab(i) => self.show_tab([Tab::Apps, Tab::Today, Tab::Settings][i.min(2)], self.sub, cx),
             Id::Sub(i) => self.show_tab(Tab::Settings, i, cx),
+            Id::GetStarted => self.welcome_done(cx),
+            Id::ReportCopy | Id::ReportSave | Id::ReportDiscord | Id::ReportClose => self.report_act(id, cx),
+            Id::Stale => self.stale_restart(cx),
+            Id::Page(n) if self.welcome.is_some() => self.welcome_act(n, cx),
             Id::Page(n) => {
                 if let Some(k) = self.page_now() {
                     self.with_page(k, cx, |page, hub, cx| page.act(n, hub, cx));
@@ -735,7 +772,7 @@ impl Hub {
     }
 
     /// The scroll bar, when everything does not fit.
-    fn paint_scrollbar(&self, c: &mut Canvas, cx: &PaintCx) {
+    pub fn paint_scrollbar(&self, c: &mut Canvas, cx: &PaintCx) {
         if self.content_h > self.view.h + 1.0 {
             let track = self.view.inset_xy(0.0, 6.0);
             let h = (track.h * self.view.h / self.content_h).max(36.0);
@@ -766,7 +803,7 @@ impl Hub {
         };
         c.text(label, r, Font::BodyBold, ink, Align::Center);
         if let Some(id) = id {
-            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update | Id::WhatsNew | Id::Page(_));
+            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update | Id::WhatsNew | Id::Page(_) | Id::Stale);
             if !scrolled || (r.y >= self.view.y && r.bottom() <= self.view.bottom()) {
                 self.hits.add(r, id);
             }
@@ -789,7 +826,7 @@ impl Hub {
         let widths = names.map(|n| c.text_width(n, Font::BodyBold) + 26.0);
         let tabs_w = widths.iter().sum::<f32>() + 8.0;
         let title_w = c.text_width(self.s.title, Font::BodyBold);
-        let tabs = self.screen.is_none();
+        let tabs = self.screen.is_none() && self.welcome.is_none();
         let titled = !tabs || 40.0 + title_w + 22.0 + tabs_w <= cap_x - 12.0;
         if titled {
             c.text(self.s.title, rect(40.0, 0.0, title_w + 8.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
@@ -1118,6 +1155,12 @@ impl Handler for Hub {
         let t = self.theme.clone();
         self.hits.clear();
         c.clear(t.bg);
+        if self.welcome.is_some() {
+            self.paint_welcome(c, cx);
+            self.paint_head(c, cx);
+            self.paint_toast(c, cx);
+            return;
+        }
         if self.screen.is_some() {
             self.paint_screen(c, cx);
             self.paint_head(c, cx);
@@ -1131,6 +1174,10 @@ impl Handler for Hub {
             self.paint_head(c, cx);
             self.paint_toast(c, cx);
             self.paint_confirm(c, cx);
+            self.paint_report(c, cx);
+            if self.report.is_some() {
+                self.paint_toast(c, cx);
+            }
             return;
         }
         // la liste défile entre la barre de titre et le pied
@@ -1147,6 +1194,7 @@ impl Handler for Hub {
         c.text(sub, rect(x, y, cw, 20.0), Font::Body, t.t3, Align::Left);
         y += 40.0;
         y += self.paint_update(c, x, y, cw);
+        y += self.paint_stale(c, x, y, cw);
         // deux colonnes dès que chaque carte garde une largeur confortable
         let cols = if cw >= 760.0 { 2 } else { 1 };
         let card_w = (cw - GAP * (cols - 1) as f32) / cols as f32;
@@ -1178,17 +1226,46 @@ impl Handler for Hub {
         self.paint_head(c, cx);
         self.paint_toast(c, cx);
         self.paint_confirm(c, cx);
+        self.paint_report(c, cx);
+        if self.report.is_some() {
+            self.paint_toast(c, cx);
+        }
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         if self.screen.is_some() && self.screen_event(&ev, cx) {
             return;
         }
+        // the welcome screen: Enter and Esc both mean "Get started"
+        if self.welcome.is_some()
+            && let Event::Key { vk: 0x0D | 0x1B, .. } = ev
+        {
+            self.welcome_done(cx);
+            return;
+        }
+        // the report dialog: Esc closes it, the wheel scrolls its text, other keys do nothing
+        if self.report.is_some() {
+            match ev {
+                Event::Key { vk: 0x1B, .. } => {
+                    self.report = None;
+                    cx.repaint();
+                    return;
+                }
+                Event::Key { .. } => return,
+                Event::Wheel { dy, .. } => {
+                    self.report_wheel(dy);
+                    cx.repaint();
+                    return;
+                }
+                _ => {}
+            }
+        }
         // the page that shows sees every event first (not under a dialog or the list of languages)
         if self.asking.is_none()
             && self.confirm.is_none()
             && self.explain.is_none()
             && !self.lang_open
+            && self.report.is_none()
             && let Some(k) = self.page_now()
             && self.with_page(k, cx, |page, hub, cx| page.event(&ev, hub, cx)) == Some(true)
         {
@@ -1266,6 +1343,7 @@ impl Handler for Hub {
             }
             Event::Active(true) => {
                 self.refresh();
+                self.stale_check();
                 if let Some(k) = self.page_now() {
                     self.with_page(k, cx, |page, hub, cx| page.shown(hub, cx));
                 }

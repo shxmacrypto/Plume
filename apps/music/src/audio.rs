@@ -528,12 +528,27 @@ pub struct Status {
     pub device_ok: bool,
     /// Times the sound card ran out of sound while a song played (0: no glitch).
     pub underruns: u64,
+    /// A crossfade being heard (None: none).
+    pub fade: Option<Fade>,
+}
+
+/// A crossfade as it is heard: the song going, the one coming, how far the mix is (0: only the first, 1: only the
+/// second, as the sound mixes them), its length (seconds), and where the coming song is heard (seconds).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fade {
+    pub from: u64,
+    pub to: u64,
+    pub t: f32,
+    pub secs: f32,
+    pub to_pos: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Note {
     /// This song is now heard (after a Load, or the next one taking over).
     Started(u64),
+    /// The next song starts under the end of this one (a crossfade): it takes over (`Started`) when this one ends.
+    Crossing(u64),
     /// This song played to its end.
     Ended(u64),
     /// Enough of it is decoded to start at once (after a Load).
@@ -597,6 +612,11 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
     let mut start: Option<Instant> = None; // PlayAt: the moment to wait for (or to catch up with)
     let mut speed = 1.0f64;
     let mut ready_reported: Option<u64> = None;
+    // the crossfade mixed last (going, coming), and the coming song told; after the hand-over, the rest of the
+    // crossfade still to be heard: (going, coming, where the coming song was when the going one ended, its length)
+    let mut mixing: Option<(u64, u64)> = None;
+    let mut told: Option<u64> = None;
+    let mut tail: Option<(u64, u64, u64, u64)> = None;
     loop {
         // commands
         loop {
@@ -619,6 +639,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     gain = 0.0;
                     failed_reported = None;
                     ready_reported = None;
+                    (mixing, tail) = (None, None);
                     notes(Note::Started(id));
                 }
                 Cmd::Next(spec) => {
@@ -652,7 +673,13 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     if let Some(c) = cur.as_mut() {
                         c.seek(t);
                         gain = 0.0;
+                        // a seek during a crossfade: no crossfade any more; the next song starts again from its
+                        // beginning when the end comes back (and the window is told again then)
+                        if mixing.is_some_and(|(a, _)| a == c.id) {
+                            (mixing, told, next) = (None, None, None);
+                        }
                     }
+                    tail = None;
                 }
                 Cmd::Volume(v) => volume = v.clamp(0.0, 1.0),
                 Cmd::Eq(p) => eq.set(p),
@@ -754,6 +781,12 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                         c.take(&mut mix, n, k_out);
                         if let Some(nx) = next.as_mut() {
                             nx.take(&mut mix, n, k_in);
+                            // (the window is told at once: the picture and the words follow the sound)
+                            mixing = Some((c.id, nx.id));
+                            if told != Some(nx.id) {
+                                told = Some(nx.id);
+                                ended.push(Note::Crossing(nx.id));
+                            }
                         }
                     } else {
                         let got = c.take(&mut mix, n, 1.0);
@@ -805,12 +838,18 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             let over = cur.as_ref().is_some_and(|c| c.over());
             if over {
                 let done = cur.take().map(|c| (c.id, c.error()));
+                let old = done.as_ref().map(|d| d.0);
                 match done {
                     Some((id, Some(e))) => ended.push(Note::Failed(id, e)),
                     Some((id, None)) => ended.push(Note::Ended(id)),
                     None => {}
                 }
                 if let Some(nx) = next.take() {
+                    // after a crossfade, its last part is still on its way to the ears
+                    tail = match mixing.take() {
+                        Some((a, b)) if old == Some(a) && b == nx.id => Some((a, b, nx.pos, (xfade * rate as f32) as u64)),
+                        _ => None,
+                    };
                     ended.push(Note::Started(nx.id));
                     cur = Some(nx);
                     next_spec = None;
@@ -848,6 +887,28 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             s.rate = rate;
             s.level = s.level * 0.7 + level * 0.3;
             s.underruns = underruns;
+            // the crossfade as heard: what Windows still holds was mixed earlier
+            let xf = (xfade * rate as f32) as u64;
+            let heard = |frames: u64| frames as f64 / rate as f64;
+            s.fade = match (&cur, &next) {
+                (Some(c), Some(nx)) if xf > 0 && mixing == Some((c.id, nx.id)) => c.remaining().map(|r| Fade {
+                    from: c.id,
+                    to: nx.id,
+                    t: (1.0 - (r + queued) as f32 / xf as f32).clamp(-1.0, 1.0),
+                    secs: xfade,
+                    to_pos: heard(nx.pos.saturating_sub(queued)),
+                }),
+                _ => None,
+            };
+            if let (Some((from, to, end, len)), Some(c)) = (tail, &cur) {
+                let at = c.pos.saturating_sub(queued);
+                if c.id == to && at < end && len > 0 {
+                    s.fade =
+                        Some(Fade { from, to, t: (1.0 - (end - at) as f32 / len as f32).clamp(0.0, 1.0), secs: len as f32 / rate as f32, to_pos: heard(at) });
+                } else {
+                    tail = None;
+                }
+            }
         }
     }
 }

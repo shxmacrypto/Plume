@@ -1013,6 +1013,10 @@ impl App {
         let t: SYSTEMTIME = unsafe { GetLocalTime() };
         let s = if crate::i18n::french() {
             format!("{:02}:{:02} {:02}/{:02}/{}", t.wHour, t.wMinute, t.wDay, t.wMonth, t.wYear)
+        } else if let Some(s) = regional_stamp(&t, test_region().as_deref()) {
+            // the time and the short date as this PC's Windows writes them (its region), as Windows Notepad does:
+            // 14:05 06.12.2026 in Germany, 2:05 PM 12/6/2026 in the United States
+            s
         } else {
             let h = if t.wHour.is_multiple_of(12) { 12 } else { t.wHour % 12 };
             format!("{}:{:02} {} {}/{}/{}", h, t.wMinute, if t.wHour < 12 { "AM" } else { "PM" }, t.wMonth, t.wDay, t.wYear)
@@ -1627,5 +1631,69 @@ impl App {
             _ => {}
         }
         self.touch(cx);
+    }
+}
+
+/// A test build can ask for the form of another region than this PC's ("de-DE", "ja-JP"), to see it on screen.
+fn test_region() -> Option<String> {
+    if cfg!(feature = "test-hook") { std::env::var("PLUME_NOTEPAD_REGION").ok().filter(|r| !r.is_empty()) } else { None }
+}
+
+/// "<time without seconds> <short date>" in the formats of Windows' region on this PC (or of the region named, for
+/// the tests); None if Windows gives none.
+fn regional_stamp(t: &windows::Win32::Foundation::SYSTEMTIME, region: Option<&str>) -> Option<String> {
+    use windows::Win32::Globalization::{DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
+    use windows::core::PCWSTR;
+    let name: Option<Vec<u16>> = region.map(|r| r.encode_utf16().chain(Some(0)).collect());
+    let locale = name.as_ref().map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr()));
+    let (mut time, mut date) = ([0u16; 64], [0u16; 64]);
+    let (nt, nd) = unsafe {
+        (
+            GetTimeFormatEx(locale, TIME_NOSECONDS, Some(t), PCWSTR::null(), Some(&mut time)),
+            GetDateFormatEx(locale, DATE_SHORTDATE, Some(t), PCWSTR::null(), Some(&mut date), PCWSTR::null()),
+        )
+    };
+    if nt <= 1 || nd <= 1 {
+        return None;
+    }
+    // (recent versions of Windows put a narrow no-break space before AM and PM: a plain space in a text file)
+    let clean =
+        |b: &[u16], n: i32| String::from_utf16_lossy(&b[..n as usize - 1]).replace([char::from_u32(0x202f).unwrap(), char::from_u32(0xa0).unwrap()], " ");
+    Some(format!("{} {}", clean(&time, nt), clean(&date, nd)))
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    /// Windows gives a time and a date for this PC's region, without seconds and without odd spaces.
+    #[test]
+    fn the_stamp_of_this_region() {
+        let t = windows::Win32::Foundation::SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 6, wHour: 14, wMinute: 5, wSecond: 59, ..Default::default() };
+        let s = super::regional_stamp(&t, None).expect("a time and a date");
+        assert!(s.contains("05") && s.contains("2026") && !s.contains("59"), "{s}");
+        assert!(s.is_ascii() || !s.contains(char::from_u32(0x202f).unwrap()), "{s}");
+        assert!(s.starts_with("14:05") || s.starts_with("2:05") || s.starts_with("02:05"), "{s}");
+    }
+
+    /// Each region its own form: the hour clock, the order of day, month and year, and the sign between them.
+    #[test]
+    fn the_stamp_of_other_regions() {
+        let t = windows::Win32::Foundation::SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 6, wHour: 14, wMinute: 5, wSecond: 59, ..Default::default() };
+        let of = |region: &str| super::regional_stamp(&t, Some(region)).expect(region);
+        assert_eq!(of("en-US"), "2:05 PM 12/6/2026");
+        assert_eq!(of("en-GB"), "14:05 06/12/2026");
+        assert_eq!(of("de-DE"), "14:05 06.12.2026");
+        assert_eq!(of("fr-FR"), "14:05 06/12/2026");
+        assert_eq!(of("ja-JP"), "14:05 2026/12/06");
+        assert_eq!(of("it-IT"), "14:05 06/12/2026");
+        assert_eq!(of("pt-BR"), "14:05 06/12/2026");
+        // every language of the suite, and a few regions that write otherwise: a time, a date, no seconds, plain spaces
+        for region in ["es-ES", "nl-NL", "pl-PL", "tr-TR", "zh-CN", "ko-KR", "sv-SE", "en-CA", "fr-CA", "hu-HU", "ru-RU", "ar-SA", "th-TH"] {
+            let s = of(region);
+            assert!(s.contains(' ') && !s.contains("59"), "{region}: {s}");
+            assert!(!s.contains(char::from_u32(0x202f).unwrap()) && !s.contains(char::from_u32(0xa0).unwrap()), "{region}: {s}");
+            println!("{region}: {s}");
+        }
+        // a region Windows does not know gives nothing (the app then writes its own plain form)
+        assert_eq!(super::regional_stamp(&t, Some("xx-not-a-region-ZZ")), None);
     }
 }

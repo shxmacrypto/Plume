@@ -16,7 +16,7 @@ pub use shape::{Maps, Shape, ShapeLook, shape_maps};
 
 use super::{
     canvas::Canvas,
-    geom::{Color, Pt, Rect},
+    geom::{Color, Pt, Rect, pt},
 };
 use std::collections::HashMap;
 use windows::{
@@ -373,6 +373,10 @@ pub(crate) struct State {
     used: usize,
     /// Gradient stops, by their colors (the same few at every image).
     stops: HashMap<Vec<u32>, ID2D1GradientStopCollection>,
+    /// Shared glass: what the kept copy shows (size in pixels, dark, the colour), to draw it again as it is.
+    ambient: Option<(u32, u32, bool, [u32; 3])>,
+    /// Shared glass: a small bitmap the processor can read, to know the colour under a text field (`shared_under`).
+    probe: Option<(u32, u32, ID2D1Bitmap1)>,
 }
 
 impl State {
@@ -391,6 +395,8 @@ impl State {
             chains: Vec::new(),
             used: 0,
             stops: HashMap::new(),
+            ambient: None,
+            probe: None,
         }
     }
 
@@ -567,6 +573,8 @@ impl Canvas {
     /// computer cannot (the panes are then a frosted color). No clip nor layer may be open.
     pub fn glass_source(&mut self, frost: &Frost) -> bool {
         let (st, rt) = self.glass_state();
+        // (the copy now holds what the app drew: the shared glass's soft background must be made again from it)
+        st.ambient = None;
         st.capture(&rt, frost)
     }
 
@@ -669,6 +677,274 @@ impl Canvas {
                 && let Some(b) = linear(&rt, (q.x, q.y), (q.x, q.y + q.h), &coll)
             {
                 rt.DrawRoundedRectangle(&ir, &b, 1.0, None);
+            }
+        }
+    }
+}
+
+// ───────────────────────── shared glass (Plume Suite > Appearance > Glass) ─────────────────────────
+//
+// Every app at once, without touching how it draws: before an app paints, the window draws a soft background in the
+// app's colour and copies it (`shared_begin`). The app then paints as always with the glass theme (`Theme::glass`),
+// whose background and surface colours are marks: `Canvas::fill`, `fill_round`, `clear` and `gradient_v` put the
+// soft background back where a background colour is asked, and a pane of glass where a surface colour is.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The soft background of this app: dark or not, and its colour (set where the app builds its theme).
+static AMBIENT: [AtomicU32; 4] = [AtomicU32::new(1), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
+
+pub(crate) fn set_ambient(dark: bool, accent: Color) {
+    AMBIENT[0].store(dark as u32, Ordering::Relaxed);
+    for (slot, v) in AMBIENT[1..].iter().zip([accent.r, accent.g, accent.b]) {
+        slot.store(v.to_bits(), Ordering::Relaxed);
+    }
+}
+
+fn ambient() -> (bool, Color) {
+    let v = |i: usize| f32::from_bits(AMBIENT[i].load(Ordering::Relaxed));
+    let unset = AMBIENT[1..].iter().all(|a| a.load(Ordering::Relaxed) == 0);
+    let accent = if unset { Color::hex(0x0a84ff) } else { Color { r: v(1), g: v(2), b: v(3), a: 1.0 } };
+    (AMBIENT[0].load(Ordering::Relaxed) != 0, accent)
+}
+
+/// `c` with its hue turned by `deg` degrees, at most as light as `top` (0..1).
+pub fn turn_hue(c: Color, deg: f32, top: f32) -> Color {
+    let (max, min) = (c.r.max(c.g).max(c.b), c.r.min(c.g).min(c.b));
+    let (l, d) = ((max + min) / 2.0, max - min);
+    let s = if d < 1e-4 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-4) };
+    let h = if d < 1e-4 {
+        0.0
+    } else if max == c.r {
+        60.0 * ((c.g - c.b) / d).rem_euclid(6.0)
+    } else if max == c.g {
+        60.0 * ((c.b - c.r) / d + 2.0)
+    } else {
+        60.0 * ((c.r - c.g) / d + 4.0)
+    };
+    let (h, l) = ((h + deg).rem_euclid(360.0), l.min(top));
+    let k = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = k * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (k, x, 0.0),
+        1 => (x, k, 0.0),
+        2 => (0.0, k, x),
+        3 => (0.0, x, k),
+        4 => (x, 0.0, k),
+        _ => (k, 0.0, x),
+    };
+    let m = l - k / 2.0;
+    Color { r: (r + m).clamp(0.0, 1.0), g: (g + m).clamp(0.0, 1.0), b: (b + m).clamp(0.0, 1.0), a: c.a }
+}
+
+impl Canvas {
+    /// Shared glass is chosen: draws the soft background of this image and copies it for the panes. Called by the
+    /// window before the app paints. The picture is made once for a window size and a colour, then drawn again as
+    /// it is at every image.
+    pub(crate) fn shared_begin(&mut self) {
+        self.shared = false;
+        if !super::look::glass() {
+            return;
+        }
+        let (dark, accent) = ambient();
+        let (w, h) = self.size();
+        let (st, rt) = self.glass_state();
+        let px = unsafe { rt.GetPixelSize() };
+        let key = (px.width, px.height, dark, [accent.r.to_bits(), accent.g.to_bits(), accent.b.to_bits()]);
+        let full = D2D_RECT_F { left: 0.0, top: 0.0, right: w, bottom: h };
+        if st.ambient == Some(key)
+            && st.soft.is_some()
+            && let Some(src) = st.src.clone()
+        {
+            unsafe { rt.DrawBitmap(&src, Some(&full), 1.0, windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&full)) };
+            st.fresh = true;
+            self.shared = true;
+            return;
+        }
+        #[cfg(feature = "test-hook")]
+        super::window::paint_note("ambient");
+        // the background: a deep (or pale) base, and four soft lights in the app's colour and its neighbours
+        let base = if dark { Color::hex(0x0b0b10) } else { Color::hex(0xeef0f6) };
+        let top = if dark { 0.46 } else { 0.72 };
+        let k = if dark { 1.0 } else { 0.62 };
+        // (close neighbours of the app's colour, so a window keeps one mood: its colour, a warmer and a cooler one)
+        let lights = [
+            (pt(w * 0.10, h * 0.06), w.max(h) * 0.64, turn_hue(accent, 0.0, top), 0.60 * k),
+            (pt(w * 0.96, h * 0.14), w.max(h) * 0.50, turn_hue(accent, 26.0, top), 0.40 * k),
+            (pt(w * 0.80, h * 1.04), w.max(h) * 0.62, turn_hue(accent, -22.0, top * 0.9), 0.44 * k),
+            (pt(w * 0.04, h * 1.00), w.max(h) * 0.44, turn_hue(accent, 12.0, top * 0.6), 0.30 * k),
+        ];
+        unsafe { rt.Clear(Some(&col(base))) };
+        for (at, r, c, a) in lights {
+            let stops = [(0.0, c.fade(a)), (0.5, c.fade(a * 0.42)), (1.0, c.fade(0.0))];
+            if let Some(coll) = st.stops(&rt, &stops)
+                && let Some(b) = radial(&rt, at, r, &coll)
+            {
+                unsafe { rt.FillRectangle(&full, &b) };
+            }
+        }
+        let frost = Frost { blur: 26.0, vibrance: if dark { 1.18 } else { 1.08 }, lift: if dark { 0.0 } else { 0.03 } };
+        let ok = st.capture(&rt, &frost);
+        st.ambient = ok.then_some(key);
+        // (without Direct2D 1.1 there is no copy: the surfaces are then the theme's own translucent colours)
+        self.shared = ok;
+    }
+
+    /// Shared glass: the colours drawn so far in `px` (pixels of the surface), one per column of pixels (the mean
+    /// of a band through the middle), for a text field of Windows that sits there and paints its own background.
+    /// None without shared glass or Direct2D 1.1.
+    pub(crate) fn shared_under(&mut self, px: (u32, u32, u32, u32)) -> Option<Vec<Color>> {
+        use windows::Win32::Graphics::Direct2D::{
+            Common::{D2D_POINT_2U, D2D_RECT_U},
+            D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_MAP_OPTIONS_READ,
+        };
+        if !self.shared {
+            return None;
+        }
+        let (x, y, w, h) = px;
+        // (a band through the middle of the field is enough: the glass under a field is soft)
+        let (h, y) = if h > 6 { (6, y + (h - 6) / 2) } else { (h, y) };
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let (st, rt) = self.glass_state();
+        let dc = st.dc.clone()?;
+        unsafe {
+            let size = rt.GetPixelSize();
+            if x + w > size.width || y + h > size.height {
+                return None;
+            }
+            if st.probe.as_ref().is_none_or(|(pw, ph, _)| *pw < w || *ph < h) {
+                let props = D2D1_BITMAP_PROPERTIES1 {
+                    pixelFormat: rt.GetPixelFormat(),
+                    dpiX: 96.0,
+                    dpiY: 96.0,
+                    bitmapOptions: D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                    colorContext: std::mem::ManuallyDrop::new(None),
+                };
+                let (pw, ph) = (w.max(256), h.max(8));
+                st.probe = dc.CreateBitmap(D2D_SIZE_U { width: pw, height: ph }, None, 0, &props).ok().map(|b| (pw, ph, b));
+            }
+            let (_, _, bmp) = st.probe.as_ref()?;
+            bmp.CopyFromRenderTarget(Some(&D2D_POINT_2U { x: 0, y: 0 }), &rt, Some(&D2D_RECT_U { left: x, top: y, right: x + w, bottom: y + h })).ok()?;
+            let map = bmp.Map(D2D1_MAP_OPTIONS_READ).ok()?;
+            let mut sums = vec![[0u32; 3]; w as usize];
+            for row in 0..h as usize {
+                let line = std::slice::from_raw_parts(map.bits.add(row * map.pitch as usize), w as usize * 4);
+                for (s, p) in sums.iter_mut().zip(line.as_chunks::<4>().0) {
+                    s[0] += p[2] as u32;
+                    s[1] += p[1] as u32;
+                    s[2] += p[0] as u32;
+                }
+            }
+            let _ = bmp.Unmap();
+            let k = 1.0 / (h as f32 * 255.0);
+            Some(sums.iter().map(|s| Color { r: s[0] as f32 * k, g: s[1] as f32 * k, b: s[2] as f32 * k, a: 1.0 }).collect())
+        }
+    }
+
+    /// The soft background put back in `q` (what a background colour asks for under shared glass).
+    pub(crate) fn shared_back(&mut self, q: Rect, radius: f32) {
+        let (st, rt) = self.glass_state();
+        let Some(src) = st.src.clone() else { return };
+        unsafe {
+            if radius <= 0.01 {
+                rt.DrawBitmap(&src, Some(&rf(q)), 1.0, windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&rf(q)));
+            } else if let Ok(b) = rt.CreateBitmapBrush(&src, None, None) {
+                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(q), radiusX: radius, radiusY: radius }, &b);
+            }
+        }
+    }
+
+    /// A pane of shared glass in `q`: the soft background frosted, the theme's surface colour (`tint`) over it, a
+    /// sheen and a rim lit from the top left; `raised` (a menu, a dialog, a field): a shadow under it when big.
+    ///
+    /// No pane bends what is under it here (`glass` does, for Plume Music): under a pane there is only the soft
+    /// background, already blurred, and a bend of it cannot be seen, while each bent pane keeps a chain of effects
+    /// on the graphics card (measured in Plume Suite: about 60 MB more for its cards, notes-1.7.0/perf.py).
+    pub(crate) fn shared_pane(&mut self, q: Rect, radius: f32, tint: Color, raised: bool) {
+        let radius = radius.min(q.w / 2.0).min(q.h / 2.0).max(0.0);
+        let dark = ambient().0;
+        let big = q.w.min(q.h) >= 44.0 && q.w * q.h >= 9000.0;
+        // the shadow, soft and a little below (a dialog, a menu)
+        if raised && big {
+            for i in 0..6 {
+                let d = i as f32 * 2.6;
+                let s = Rect { x: q.x - d, y: q.y - d + 3.0 + i as f32 * 0.9, w: q.w + 2.0 * d, h: q.h + 2.0 * d };
+                self.shared = false;
+                self.fill_round(s, radius + d, Color::hexa(0, 0.04 * 0.42));
+                self.shared = true;
+            }
+        }
+        let scale = self.scale();
+        let (st, rt) = self.glass_state();
+        let rr = D2D1_ROUNDED_RECT { rect: rf(q), radiusX: radius, radiusY: radius };
+        let fill = |st: &mut State, list: &[(f32, Color)], from: (f32, f32), to: (f32, f32)| {
+            if let Some(coll) = st.stops(&rt, list)
+                && let Some(b) = linear(&rt, from, to, &coll)
+            {
+                unsafe { rt.FillRoundedRectangle(&rr, &b) };
+            }
+        };
+        let (top, bottom) = ((q.x, q.y), (q.x, q.y + q.h));
+        unsafe {
+            if let (Some(dc), Some(stage)) = (st.dc.clone(), st.stage.as_ref())
+                && st.fresh
+                && let Ok(soft) = stage.edge.GetOutput()
+            {
+                let props = D2D1_IMAGE_BRUSH_PROPERTIES {
+                    sourceRectangle: rf(q),
+                    extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                    extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                    interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+                };
+                let bp = D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: translate_scale(0.0, 0.0, 1.0, 1.0) };
+                if let Ok(b) = dc.CreateImageBrush(&soft, &props, Some(&bp)) {
+                    rt.FillRoundedRectangle(&rr, &b);
+                }
+            }
+        }
+        fill(st, &[(0.0, tint), (1.0, tint)], top, bottom);
+        // (only where there is room for them: a sheen at the top fading by the middle, light gathered at the bottom,
+        // a rim bright at the top left and at its reflection bottom right, the glass's thickness just inside)
+        if q.w.min(q.h) < 14.0 {
+            return;
+        }
+        let k = if dark { 0.34 } else { 0.9 };
+        if big {
+            let sheen = [
+                (0.0, Color::hexa(0xffffff, 0.16 * k)),
+                (0.55, Color::hexa(0xffffff, 0.0)),
+                (0.7, Color::hexa(0xffffff, 0.0)),
+                (1.0, Color::hexa(0xffffff, 0.06 * k)),
+            ];
+            fill(st, &sheen, top, bottom);
+        }
+        let px = 1.0 / scale;
+        let width = if big { 1.2 } else { px };
+        let rim = q.inset(width * 0.5);
+        let ring = D2D1_ROUNDED_RECT { rect: rf(rim), radiusX: (radius - width * 0.5).max(0.0), radiusY: (radius - width * 0.5).max(0.0) };
+        let lights = [
+            (0.0, Color::hexa(0xffffff, 0.95 * k)),
+            (0.22, Color::hexa(0xffffff, 0.28 * k)),
+            (0.5, Color::hexa(0xffffff, 0.08 * k)),
+            (0.78, Color::hexa(0xffffff, 0.22 * k)),
+            (1.0, Color::hexa(0xffffff, 0.62 * k)),
+        ];
+        unsafe {
+            if let Some(coll) = st.stops(&rt, &lights)
+                && let Some(b) = linear(&rt, (q.x, q.y), (q.x + q.w.min(q.h * 3.0), q.y + q.h), &coll)
+            {
+                rt.DrawRoundedRectangle(&ring, &b, width, None);
+            }
+            if big {
+                let inner = q.inset(1.8);
+                let ir = D2D1_ROUNDED_RECT { rect: rf(inner), radiusX: (radius - 1.8).max(0.0), radiusY: (radius - 1.8).max(0.0) };
+                if let Some(coll) = st.stops(&rt, &[(0.0, Color::hexa(0, 0.0)), (1.0, Color::hexa(0, 0.10))])
+                    && let Some(b) = linear(&rt, top, bottom, &coll)
+                {
+                    rt.DrawRoundedRectangle(&ir, &b, 1.0, None);
+                }
             }
         }
     }

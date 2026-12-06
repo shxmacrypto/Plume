@@ -66,6 +66,8 @@ pub struct Stage {
     pub stirred: Instant,
     /// The line shown still lacks some of its glass: images go on until it has it all, even while the song is paused.
     pub making: bool,
+    /// How much the line is there during a crossfade of the songs (1 otherwise).
+    pub op: f32,
     /// For the tests: the words on screen at the last image, with how much each is there.
     pub seen: Vec<(String, f32)>,
     /// For the tests: each image drawn (ms since the one before, ms spent here, words whose glass was made).
@@ -95,6 +97,7 @@ impl Stage {
             stirred: long_ago,
             seen: Vec::new(),
             making: false,
+            op: 1.0,
             #[cfg(feature = "test-hook")]
             perf: Vec::new(),
             #[cfg(feature = "test-hook")]
@@ -234,6 +237,9 @@ impl App {
 
     /// Where the song is now (seconds), between two reports of the engine.
     fn stage_clock(&self) -> f64 {
+        if let Some((_, at)) = &self.words_for {
+            return *at;
+        }
         let extra = match self.st.at {
             Some(at) if self.st.playing => at.elapsed().as_secs_f64().min(0.5),
             _ => 0.0,
@@ -362,7 +368,26 @@ impl App {
     pub fn paint_stage(&mut self, c: &mut Canvas, w: f32, h: f32) {
         #[cfg(feature = "test-hook")]
         let t0 = Instant::now();
-        self.paint_stage_all(c, w, h);
+        // a crossfade of the songs: one line at a time, the song going's while it sings and the coming one is not
+        // singing yet, then the coming one's; each as much as its sound is heard
+        match self.stage_side() {
+            Some((true, op, key, clock)) => {
+                self.swap_words();
+                self.words_for = Some((key, clock));
+                self.stage.op = op;
+                self.paint_stage_all(c, w, h);
+                self.words_for = None;
+                self.swap_words();
+            }
+            Some((false, op, _, _)) => {
+                self.stage.op = op;
+                self.paint_stage_all(c, w, h);
+            }
+            None => {
+                self.stage.op = 1.0;
+                self.paint_stage_all(c, w, h);
+            }
+        }
         #[cfg(feature = "test-hook")]
         if self.stage.perf.len() < 4000 {
             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
@@ -372,11 +397,26 @@ impl App {
         }
     }
 
+    /// During a crossfade: whose line the stage shows (true: the other song's, with its key and clock) and how much.
+    fn stage_side(&self) -> Option<(bool, f32, String, f64)> {
+        let (_, _, okey, oclock) = self.cross_words()?;
+        let x = self.xf.as_ref()?;
+        let sings = |l: &Option<(String, crate::lyrics::Answer)>, at: f64| {
+            l.as_ref().and_then(|(_, a)| a.lyrics.as_ref()).filter(|l| l.synced).and_then(|l| l.current(at)).is_some()
+        };
+        let (main, other) = (sings(&self.lyrics, self.stage_clock()), sings(&self.lyr_other.lyrics, oclock));
+        // (the coming song: the other one until the hand-over, then the current one)
+        let (coming, going) = if x.landed { (main, other) } else { (other, main) };
+        let show_coming = coming && (!going || x.kl >= 0.5) || !going;
+        let op = if show_coming { if coming { x.kl } else { 1.0 } } else { 1.0 - x.kl };
+        Some((show_coming != x.landed, op, okey, oclock))
+    }
+
     fn paint_stage_all(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let still = self.reduced();
         let fade = if still { 1.0 } else { (self.stage.since.elapsed().as_secs_f32() / 0.35).min(1.0) };
         let white = Color::hex(0xffffff);
-        let key = self.current().map(|t| t.key.clone());
+        let key = self.words_track().map(|t| t.key.clone());
         let synced = match (&self.lyrics, &key) {
             (Some((k, a)), Some(key)) if k == key => a.lyrics.as_ref().filter(|l| l.synced).map(|l| (l.shift, l.current(self.stage_clock()))),
             _ => None,
@@ -400,7 +440,7 @@ impl App {
                 } else {
                     self.stage.making = true;
                 }
-                self.paint_stage_words(c, now, fade, still);
+                self.paint_stage_words(c, now, fade * self.stage.op, still);
             }
             Some((_, None)) => {}
             None => {

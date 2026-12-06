@@ -84,7 +84,7 @@ fn swatch_name(i: usize) -> &'static str {
     }
 }
 
-fn mode_name(m: Mode) -> &'static str {
+pub(crate) fn mode_name(m: Mode) -> &'static str {
     match m {
         Mode::System => tr("Like Windows"),
         Mode::Light => tr("Light"),
@@ -99,7 +99,7 @@ const PILL_H: f32 = 32.0;
 const DOT: f32 = 30.0;
 
 /// Pills side by side, on more lines when they do not fit in `w`: their rectangles (from `x`, 0) and the height.
-fn flow(c: &mut Canvas, x: f32, w: f32, labels: &[String]) -> (Vec<Rect>, f32) {
+pub(crate) fn flow(c: &mut Canvas, x: f32, w: f32, labels: &[String]) -> (Vec<Rect>, f32) {
     let (mut px, mut py, mut out) = (x, 0.0, Vec::new());
     for l in labels {
         let pw = (c.text_width(l, Font::BodyBold) + 32.0).min(w);
@@ -114,7 +114,7 @@ fn flow(c: &mut Canvas, x: f32, w: f32, labels: &[String]) -> (Vec<Rect>, f32) {
 }
 
 /// A card's title and its explanation (if any); returns the height they take.
-fn heading(c: &mut Canvas, hub: &Hub, x: f32, y: f32, w: f32, title: &str, text: Option<&str>) -> f32 {
+pub(crate) fn heading(c: &mut Canvas, hub: &Hub, x: f32, y: f32, w: f32, title: &str, text: Option<&str>) -> f32 {
     let t = &hub.theme;
     c.text(title, rect(x, y, w, TITLE_H), Font::Large, t.t1, Align::Left);
     let Some(text) = text else { return TITLE_H };
@@ -123,7 +123,7 @@ fn heading(c: &mut Canvas, hub: &Hub, x: f32, y: f32, w: f32, title: &str, text:
     TITLE_H + 4.0 + h
 }
 
-fn text_h(c: &mut Canvas, text: Option<&str>, w: f32) -> f32 {
+pub(crate) fn text_h(c: &mut Canvas, text: Option<&str>, w: f32) -> f32 {
     text.map_or(TITLE_H, |s| TITLE_H + 4.0 + c.text_height(s, w, Font::Small))
 }
 
@@ -157,6 +157,15 @@ impl Page for Look {
             let on = self.choice.mode == MODES[i];
             hub.page_button(c, r.offset(0.0, top), &labels[i], on, Some(THEME + i as u16));
         }
+        y = card.bottom() + GAP;
+
+        // glass
+        let explain = tr("Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card.");
+        let head = text_h(c, Some(explain), iw);
+        let card = rect(x, y, w, PAD + head + 12.0 + 24.0 + PAD);
+        hub.card(c, card);
+        heading(c, hub, ix, y + PAD, iw, tr("Glass"), Some(explain));
+        hub.toggle(c, ix, y + PAD + head + 12.0, tr("Glass in every app"), self.choice.glass, GLASS);
         y = card.bottom() + GAP;
 
         // accent colour
@@ -278,6 +287,7 @@ impl Page for Look {
             "theme": c.mode.code(),
             "accent": c.accent.code(),
             "scale": scale_value(c.scale),
+            "glass": c.glass,
             "accent_place": accent_place(c.accent),
             "scale_place": scale_place(c.scale),
             "is_default": c == Choice::default(),

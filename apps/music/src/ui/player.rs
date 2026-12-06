@@ -122,6 +122,8 @@ impl App {
         let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
         self.load_gen += 1;
         let g = self.load_gen;
+        // (a crossfade on screen stops here: the song asked for comes at once, its words and video if they were ready)
+        self.cross_cancel();
         self.loading = Some(key.clone());
         self.prepared = None;
         self.engine.send(Cmd::Next(None));
@@ -365,11 +367,20 @@ impl App {
         }
         match n {
             Note::Ready(_) => return,
+            Note::Crossing(id) => {
+                // the prepared song begins under the end of this one: the picture and the words go over with it
+                if let Some((pid, key)) = self.prepared.clone()
+                    && pid == id
+                {
+                    self.cross_start(id, key);
+                }
+            }
             Note::Started(id) => {
                 // the prepared song took over (gapless, crossfade)
                 if let Some((pid, key)) = self.prepared.clone()
                     && pid == id
                 {
+                    self.cross_land(id);
                     if let Some(i) = self.next_index() {
                         self.qpos = i;
                     }
@@ -422,7 +433,10 @@ impl App {
             self.prepare_art(&src);
         }
         self.refresh_accent();
-        self.lyric_y = 0.0;
+        // (after a crossfade its words are already on screen, where they are)
+        if !self.xf.as_ref().is_some_and(|x| x.landed && x.to == t.key) {
+            self.lyric_y = 0.0;
+        }
         self.lyr_manual = None;
         self.load_lyrics(t, false);
         self.load_motion(t);

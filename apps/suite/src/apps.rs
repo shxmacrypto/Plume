@@ -6,6 +6,7 @@
 //! dans ce dossier : Plume Suite s'en sert pour installer une application sans rien télécharger.
 
 use std::{
+    fs,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
@@ -186,6 +187,44 @@ pub fn plume_data() -> PathBuf {
 /// Données de la suite (téléchargements de mise à jour) : %LOCALAPPDATA%\Plume\Suite.
 pub fn data_dir() -> PathBuf {
     local_appdata().join("Plume").join("Suite")
+}
+
+/// Un fichier qu'une mise à jour a mis de côté parce qu'il tournait encore : `nom.old`, `nom.old1`… `nom.old9`
+/// (stale.rs finds the apps that still run one).
+fn set_aside(name: &Path) -> bool {
+    name.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        let e = e.to_ascii_lowercase();
+        e == "old" || (e.len() == 4 && e.starts_with("old") && e.as_bytes()[3].is_ascii_digit())
+    })
+}
+
+/// Ce que les mises à jour laissent derrière elles, dans `programs` (les fichiers mis de côté) et dans `updates`
+/// (les installeurs téléchargés, 10 Mo chacun). Un fichier encore ouvert résiste : il partira une autre fois.
+/// Rend le nombre de fichiers effacés.
+fn tidy_in(programs: &Path, updates: Option<&Path>) -> usize {
+    let files = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect::<Vec<_>>();
+    let old = files(programs).into_iter().filter(|p| set_aside(p));
+    old.chain(updates.map(files).unwrap_or_default()).filter(|p| fs::remove_file(p).is_ok()).count()
+}
+
+/// Who tidies: the installed suite, or a test build in its sandbox (stale.rs). A development build touches nothing.
+fn may_tidy() -> bool {
+    running_installed() || crate::stale::test_sandbox()
+}
+
+/// Au démarrage de la suite installée, avant qu'elle ne télécharge quoi que ce soit : voir [`tidy_in`].
+pub fn tidy() {
+    if may_tidy() {
+        tidy_in(&install_dir(), Some(&data_dir().join("updates")));
+    }
+}
+
+/// After "Restart them" (stale.rs): the old programs of the apps that were restarted are free now and go, like at
+/// start. Only those: an update may be downloading into `updates` meanwhile.
+pub fn tidy_old() {
+    if may_tidy() {
+        tidy_in(&install_dir(), None);
+    }
 }
 
 /// La copie de l'installeur gardée à côté des applications.
@@ -414,6 +453,34 @@ pub fn unregister() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_updates_leave_behind_goes() {
+        assert!(set_aside(Path::new("plume-suite.old")) && set_aside(Path::new("plume-fex.OLD3")));
+        for keep in ["plume-suite.exe", "plume-suite.new", "old", "notes.older", "a.old10", "PlumeSetup.previous.exe"] {
+            assert!(!set_aside(Path::new(keep)), "{keep}");
+        }
+        let dir = std::env::temp_dir().join(format!("plume-suite-tidy-{}", std::process::id()));
+        let (programs, updates) = (dir.join("programs"), dir.join("updates"));
+        fs::create_dir_all(&programs).unwrap();
+        fs::create_dir_all(updates.join("kept-folder")).unwrap();
+        for f in ["plume-suite.exe", "plume-suite.old", "plume-launcher.old1", "PlumeSetup.previous.exe", "InterVariable.ttf"] {
+            fs::write(programs.join(f), b"x").unwrap();
+        }
+        fs::write(updates.join("PlumeSetup-1.6.0.exe"), b"x").unwrap();
+        fs::write(programs.join("plume-music.old2"), b"x").unwrap();
+        // the programs only (after "Restart them"): what is being downloaded stays
+        assert_eq!(tidy_in(&programs, None), 3);
+        assert!(updates.join("PlumeSetup-1.6.0.exe").is_file());
+        assert_eq!(tidy_in(&programs, Some(&updates)), 1);
+        let mut left: Vec<String> = fs::read_dir(&programs).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["InterVariable.ttf", "PlumeSetup.previous.exe", "plume-suite.exe"]);
+        // the folder itself stays (it also says an update was made here), and so does anything that is not a file
+        assert!(updates.join("kept-folder").is_dir());
+        assert_eq!(tidy_in(&programs, Some(&dir.join("missing"))), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn layout() {

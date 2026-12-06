@@ -1143,9 +1143,9 @@
    "fr": "Mode Performances élevées"
   },
   {
-   "id": 228,
-   "en": "The processor stays at full speed, plugged in or not.",
-   "fr": "Le processeur reste à pleine vitesse, sur secteur ou non."
+   "id": 521,
+   "en": "The processor stays at full speed when plugged in.",
+   "fr": "Sur secteur, le processeur reste à pleine vitesse."
   },
   {
    "id": 229,
@@ -1198,9 +1198,9 @@
    "fr": "Des délais de réveil un peu plus longs qu'en Performances élevées (voir Aperçu › Délai de réveil)."
   },
   {
-   "id": 239,
-   "en": "Microsoft recommends Balanced for most PCs; Windows 11's Settings › Power mode slider works on top of it.",
-   "fr": "Microsoft recommande Équilibré pour la plupart des PC ; le curseur Paramètres › Mode d'alimentation de Windows 11 s'appuie dessus."
+   "id": 522,
+   "en": "Microsoft recommends Balanced for most PCs; Windows 11's Power mode choice in Settings works on top of it.",
+   "fr": "Microsoft recommande Équilibré pour la plupart des PC ; le choix Mode d'alimentation des Paramètres de Windows 11 s'appuie dessus."
   },
   {
    "id": 240,
@@ -1440,7 +1440,7 @@
   {
    "id": 287,
    "en": "Windows look plainer. Takes effect after signing out.",
-   "fr": "Windows a l'air plus sobre. Prend effet après une déconnexion."
+   "fr": "Les fenêtres ont l'air plus sobres. Prend effet après une déconnexion."
   },
   {
    "id": 288,

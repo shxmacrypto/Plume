@@ -2,6 +2,40 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.7.0 - 2026-12-06
+
+**Glass in every app, a welcome on first launch, and updates that clean up after themselves.** One switch in Plume Suite gives every Plume app panes of frosted glass over a soft background in its own colour. A new PC is greeted by one screen to choose the language and the look. And when something goes wrong, Plume Suite prepares a report that you read before you share it.
+
+### All apps
+- **Glass**: *Settings > Appearance > Glass* in Plume Suite turns cards, menus and dialogs into panes of frosted glass, over a soft background in each app's own colour, in light and in dark. Off by default. Plume Suite changes at once, the other apps the next time they open.
+- **What it costs**: on our test PC, about one millisecond more for each image drawn and 10 to 20 MB more memory per app. Nothing is drawn while a window sits still, with or without glass.
+
+### Plume Suite
+- **A welcome on first launch**: the first time Plume Suite opens on a PC, one screen offers the language (the eleven of them, the one of Windows already chosen), the theme and Glass, each applied as you click. *Get started* opens Plume Suite as usual. The screen shows once, and never after an update.
+- **Report a problem**: *Settings > Repair > Report a problem* writes a short text about your PC and your Plume apps (versions, Windows, display scale, language, look, graphics card, memory) and shows all of it before anything else happens. Copy it, save it as a file, or open the Plume Discord to post it. Plume sends nothing itself, and the report holds no name, no folder of yours, no file name and no history.
+- **Updates leave nothing behind**: after an update, Plume Suite removes the old program files it had to set aside and the installer it downloaded (about 10 MB stayed on the disk at each update until now). Uninstalling takes those installers with it. Your settings and your data stay, as always.
+- **Background apps follow the update**: an app that was running during an update (Plume Launcher behind its shortcut, Plume Clipboard) kept running the version before until you closed it or signed out. Plume Suite now says which ones, and one button restarts them on the new version, after telling them to save. An app that may be busy (a backup, a song, an export) is never closed for you: Plume Suite asks you to close it and open it again.
+
+### Plume Music
+- **Follows Glass**: with Glass on in Plume Suite, Plume Music shows its own Liquid glass. Its own switch in *Settings* decides again as soon as you touch it.
+- **Crossfade you can see**: with *Crossfade* on, the music video, the lyrics, the cover, the title and the colours now go from one song to the next at the same time as the sound, instead of changing late with a jump. The next song's lyrics and video are made ready a few seconds ahead, also without crossfade.
+- **More songs get their music video**: Plume Music only took what YouTube Music calls an official video. It now also takes the video an artist posted on a plain channel of their own, and the official video posted by a label or a director whose channel YouTube has verified. Titles spelled a little differently no longer hide a video, a video with scenes can be up to three minutes longer than the song, and a song without a video is looked up again after three days instead of thirty. Lyric videos, audio with a cover, reposts and "recaps" are still refused.
+
+### Plume Web
+- **Glass**: the new tab page, the menus, the settings pages and the bars around a page follow Glass too. The web pages themselves are never tinted, and Plume Web's high contrast setting switches glass off.
+
+### Plume Launcher
+- **Its search box on glass**: with Glass on, the box is a pane of glass like the other apps' windows.
+
+### Fixes
+- **Plume Calendar**: in the agenda, the "All day" label is no longer cut in French and Italian.
+- **Plume Create**: labels and hints that were cut in German, Polish, French and Japanese now fit (text weights, tool options, export notes, template names), and the Clone hint no longer sits on top of a slider.
+- **Plume Notepad**: F5 writes the time and the date the way your Windows region does. Outside French it always used the American form.
+- **Plume Boost**: two explanations corrected (the High performance plan keeps the processor at full speed when plugged in; Windows 11's Power mode is a choice in Settings, not a slider), and a sentence about windows that seven languages had read as "Windows".
+
+### Behind the scenes
+- **Updates tested for real**: before each release, a test now installs the published 1.5.0, lets it update itself to 1.6.0 and then to the new version with its own updater, goes back one version and uninstalls, checking every file, the settings and a backup plan at each step.
+
 ## 1.6.0 - 2026-12-05
 
 **Eleven languages, your Recap, and a Plume Suite that does more.** Every app, the installer and Plume Web now speak eleven languages. Plume Suite gains a Today page, one look for every app, a page for what starts with Windows and for keyboard shortcuts, a way to move everything to another PC, and repair. Plume Music shows your listening Recap, translates lyrics or reads them in Latin letters, and plays the artist's real music video in time with the sound.

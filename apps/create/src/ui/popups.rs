@@ -412,7 +412,12 @@ impl App {
                     } else {
                         tr("JPEG has no transparency: see-through parts become white.")
                     };
-                    c.text(note, rect(x, y - 4.0, iw, 18.0), Font::Small, p.t3, Align::Left);
+                    // on two lines when it is too long for one (French, and the WebP note in English too)
+                    if c.text_width(note, Font::Small) <= iw {
+                        c.text(note, rect(x, y - 4.0, iw, 18.0), Font::Small, p.t3, Align::Left);
+                    } else {
+                        c.text_block(note, rect(x, y - 3.0, iw, 0.0), Font::Small, p.t3);
+                    }
                 } else {
                     c.text(tr("PNG keeps transparency."), rect(x, y - 6.0, iw, 18.0), Font::Small, p.t3, Align::Left);
                 }

@@ -5,6 +5,7 @@ use super::{
     geom::{Color, Rect},
     gfx::{Font, Gfx},
     icons::Icon,
+    theme::GlassClass,
 };
 use std::{
     collections::HashMap,
@@ -65,6 +66,8 @@ pub struct Canvas {
     widths: HashMap<(Font, u64), f32>,
     /// The liquid glass of this surface, made the first time an app asks for a pane (see `glass`).
     pub(crate) glass: Option<Box<super::glass::State>>,
+    /// Shared glass is on for this image: the glass theme's marks are drawn as the soft background or as panes.
+    pub(crate) shared: bool,
 }
 
 impl Canvas {
@@ -79,6 +82,7 @@ impl Canvas {
             bitmaps: HashMap::new(),
             widths: HashMap::new(),
             glass: None,
+            shared: false,
         }
     }
 
@@ -170,12 +174,34 @@ impl Canvas {
         b
     }
 
+    /// Under shared glass, a mark of the glass theme is not painted as a colour: the soft background or a pane of
+    /// glass takes its place. True when that was done.
+    fn shared_fill(&mut self, q: Rect, radius: f32, col: Color) -> bool {
+        if !self.shared {
+            return false;
+        }
+        match super::theme::glass_class(col) {
+            Some(GlassClass::Back) => self.shared_back(q, radius),
+            Some(GlassClass::Card) => self.shared_pane(q, radius, col, false),
+            Some(GlassClass::Solid) => self.shared_pane(q, radius, col, true),
+            None => return false,
+        }
+        true
+    }
+
     pub fn clear(&mut self, col: Color) {
+        let (w, h) = self.size();
+        if self.shared_fill(Rect { x: 0.0, y: 0.0, w, h }, 0.0, col) {
+            return;
+        }
         unsafe { self.rt().Clear(Some(&c(col))) };
     }
 
     pub fn fill(&mut self, q: Rect, col: Color) {
         if q.is_empty() || col.a <= 0.0 {
+            return;
+        }
+        if self.shared_fill(q, 0.0, col) {
             return;
         }
         let b = self.brush(col);
@@ -184,6 +210,9 @@ impl Canvas {
 
     pub fn fill_round(&mut self, q: Rect, radius: f32, col: Color) {
         if q.is_empty() || col.a <= 0.0 {
+            return;
+        }
+        if self.shared_fill(q, radius, col) {
             return;
         }
         let b = self.brush(col);
@@ -228,6 +257,11 @@ impl Canvas {
 
     /// Dégradé vertical (en-tête de Plume).
     pub fn gradient_v(&mut self, q: Rect, top: Color, bottom: Color) {
+        // (a header that fades from one background colour to another: the soft background under shared glass)
+        if self.shared && super::theme::glass_class(top) == Some(GlassClass::Back) && super::theme::glass_class(bottom) == Some(GlassClass::Back) {
+            self.shared_back(q, 0.0);
+            return;
+        }
         unsafe {
             let rt = self.rt().clone();
             let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: c(top) }, D2D1_GRADIENT_STOP { position: 1.0, color: c(bottom) }];

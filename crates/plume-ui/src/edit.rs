@@ -6,10 +6,12 @@ use super::geom::{Color, Rect};
 use std::cell::Cell;
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, FW_NORMAL, GetDC, GetTextMetricsW, HBRUSH,
-            HDC, HFONT, InvalidateRect, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkColor, SetTextColor, TEXTMETRICW,
+            BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateBitmap, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
+            CreatePatternBrush, CreateSolidBrush, DEFAULT_CHARSET, DeleteDC, DeleteObject, EndPaint, FW_NORMAL, FillRect, GetDC, GetTextMetricsW, HBRUSH, HDC,
+            HFONT, InvalidateRect, MapWindowPoints, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetTextColor,
+            TEXTMETRICW, TRANSPARENT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -66,13 +68,110 @@ pub(super) struct Edit {
     dark: Cell<Option<bool>>,
     /// Le texte est en train d'être posé par le programme : pas d'événement « modifié ».
     pub quiet: Cell<bool>,
+    /// Shared glass: the colours really drawn under the field, one per column of pixels (`adopt`), its background
+    /// instead of the app's plain colour; empty: the app's colour.
+    under: std::cell::RefCell<Vec<u32>>,
+}
+
+/// The same colours, to two levels in 255 per channel: reading the picture back gives values that move by a level
+/// from one image to the next, and that is not a reason to draw the field again.
+fn close(a: &[u32], b: &[u32]) -> bool {
+    let near = |x: u32, y: u32| (0..3).all(|k| ((x >> (8 * k)) & 0xff).abs_diff((y >> (8 * k)) & 0xff) <= 2);
+    a.len() == b.len() && !a.is_empty() && a.iter().zip(b).all(|(&x, &y)| near(x, y))
 }
 
 fn wz(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, multiline: usize) -> LRESULT {
+/// The field on shared glass (its background is the glass under it, its letters drawn without a box): it is drawn
+/// whole again after anything that changes its text, selection or scroll, so no old letter stays.
+const GLASS_PROP: PCWSTR = w!("PlumeGlassEdit");
+
+/// Draws the whole field in one go, for the field on shared glass: its background and its text are drawn in memory,
+/// then put on screen together. Windows' own way (erase the background, then draw the text) lets the empty field
+/// show for an instant each time, which reads as a flicker when the field is drawn again at every key.
+unsafe fn paint_whole(h: HWND) {
+    unsafe {
+        let mut ps = PAINTSTRUCT::default();
+        let dc = BeginPaint(h, &mut ps);
+        let mut rc = RECT::default();
+        let _ = GetClientRect(h, &mut rc);
+        let (w, hgt) = (rc.right - rc.left, rc.bottom - rc.top);
+        if w > 0 && hgt > 0 {
+            let mem = CreateCompatibleDC(Some(dc));
+            let bmp = CreateCompatibleBitmap(dc, w, hgt);
+            if !mem.is_invalid() && !bmp.is_invalid() {
+                let old = SelectObject(mem, bmp.into());
+                // the window gives the brush (the glass under the field) and the colours, as for any drawing of it
+                let parent = GetParent(h).unwrap_or_default();
+                let brush = SendMessageW(parent, WM_CTLCOLOREDIT, Some(WPARAM(mem.0 as usize)), Some(LPARAM(h.0 as isize)));
+                if brush.0 != 0 {
+                    FillRect(mem, &rc, HBRUSH(brush.0 as *mut _));
+                }
+                const PRF_CLIENT: isize = 4;
+                DefSubclassProc(h, WM_PRINTCLIENT, WPARAM(mem.0 as usize), LPARAM(PRF_CLIENT));
+                // (the text cursor is drawn by Windows over the field: it steps aside while the picture is put down)
+                let _ = HideCaret(Some(h));
+                let _ = BitBlt(dc, 0, 0, w, hgt, Some(mem), 0, 0, SRCCOPY);
+                let _ = ShowCaret(Some(h));
+                SelectObject(mem, old);
+            }
+            if !bmp.is_invalid() {
+                let _ = DeleteObject(bmp.into());
+            }
+            if !mem.is_invalid() {
+                let _ = DeleteDC(mem);
+            }
+        }
+        let _ = EndPaint(h, &ps);
+    }
+}
+
+unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, multiline: usize) -> LRESULT {
+    unsafe {
+        if matches!(msg, WM_ERASEBKGND | WM_PAINT) && !GetPropW(h, GLASS_PROP).is_invalid() {
+            // (nothing is erased first: `paint_whole` draws the background too)
+            if msg == WM_PAINT {
+                paint_whole(h);
+                return LRESULT(0);
+            }
+            return LRESULT(1);
+        }
+    }
+    let r = unsafe { edit_proc_inner(h, msg, wp, lp, id, multiline) };
+    const REDRAW: [u32; 20] = [
+        WM_CHAR,
+        WM_KEYDOWN,
+        WM_KEYUP,
+        WM_LBUTTONDOWN,
+        WM_LBUTTONUP,
+        WM_LBUTTONDBLCLK,
+        WM_PASTE,
+        WM_CUT,
+        WM_CLEAR,
+        WM_UNDO,
+        WM_SETTEXT,
+        EM_REPLACESEL,
+        EM_SETSEL,
+        WM_IME_COMPOSITION,
+        WM_IME_ENDCOMPOSITION,
+        WM_SETFOCUS,
+        WM_KILLFOCUS,
+        WM_VSCROLL,
+        WM_HSCROLL,
+        WM_MOUSEWHEEL,
+    ];
+    let drag = msg == WM_MOUSEMOVE && wp.0 & 1 != 0;
+    unsafe {
+        if (drag || REDRAW.contains(&msg)) && !GetPropW(h, GLASS_PROP).is_invalid() {
+            let _ = InvalidateRect(Some(h), None, true);
+        }
+    }
+    r
+}
+
+unsafe fn edit_proc_inner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, multiline: usize) -> LRESULT {
     unsafe {
         let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
         let multiline = multiline != 0;
@@ -172,6 +271,7 @@ impl Edit {
                 multiline,
                 dark: Cell::new(None),
                 quiet: Cell::new(false),
+                under: std::cell::RefCell::new(Vec::new()),
             })
         }
     }
@@ -231,18 +331,112 @@ impl Edit {
         }
     }
 
-    pub fn show(&self, r: Rect, scale: f32, text: &str, st: &EditStyle) {
-        self.set_font((st.size * scale).round() as i32);
-        if st.bg != self.bg.get() || self.brush.get().is_invalid() {
+    fn set_bg(&self, bg: Color) {
+        // (back to a plain colour: the glass under the field is forgotten)
+        if !self.under.borrow().is_empty() {
+            self.under.borrow_mut().clear();
+            self.brush.set(self.swap_brush(HBRUSH::default()));
             unsafe {
-                let old = self.brush.replace(CreateSolidBrush(COLORREF(st.bg.colorref())));
+                let _ = RemovePropW(self.hwnd, GLASS_PROP);
+            }
+        }
+        if bg != self.bg.get() || self.brush.get().is_invalid() {
+            unsafe {
+                let old = self.brush.replace(CreateSolidBrush(COLORREF(bg.colorref())));
                 if !old.is_invalid() {
                     let _ = DeleteObject(old.into());
                 }
             }
         }
+        self.bg.set(bg);
+    }
+
+    fn swap_brush(&self, new: HBRUSH) -> HBRUSH {
+        let old = self.brush.replace(new);
+        if !old.is_invalid() {
+            unsafe {
+                let _ = DeleteObject(old.into());
+            }
+        }
+        new
+    }
+
+    /// Shared glass: the field sits on glass, whose colours only the drawing knows. The window gives the colours drawn
+    /// under the field after each image (one per column of pixels); the field paints them as its background, its
+    /// letters without a box, and is drawn again only when they changed.
+    pub fn adopt(&self, cols: &[Color]) {
+        if cols.is_empty() {
+            return;
+        }
+        let pack = |c: &Color| ((c.r * 255.0).round() as u32) << 16 | ((c.g * 255.0).round() as u32) << 8 | (c.b * 255.0).round() as u32;
+        // A field of several lines (a mail being written, a note) takes one colour, the mean of the glass under it:
+        // Windows then redraws only what changes as one types, as on a plain theme. Drawing such a field whole
+        // again at every key, as the one-line field below does, would flicker.
+        if self.multiline {
+            let n = cols.len() as f32;
+            let mean =
+                cols.iter().fold(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, |m, c| Color { r: m.r + c.r / n, g: m.g + c.g / n, b: m.b + c.b / n, a: 1.0 });
+            let px = vec![pack(&mean)];
+            if close(&self.under.borrow(), &px) {
+                return;
+            }
+            unsafe {
+                self.swap_brush(CreateSolidBrush(COLORREF(mean.colorref())));
+                self.bg.set(mean);
+                *self.under.borrow_mut() = px;
+                let _ = InvalidateRect(Some(self.hwnd), None, true);
+            }
+            return;
+        }
+        let px: Vec<u32> = cols.iter().map(pack).collect();
+        if close(&self.under.borrow(), &px) {
+            return;
+        }
+        unsafe {
+            let bmp = CreateBitmap(px.len() as i32, 1, 1, 32, Some(px.as_ptr() as *const _));
+            if bmp.is_invalid() {
+                return;
+            }
+            let brush = CreatePatternBrush(bmp);
+            let _ = DeleteObject(bmp.into());
+            if brush.is_invalid() {
+                return;
+            }
+            self.swap_brush(brush);
+            let n = cols.len() as f32;
+            let mean =
+                cols.iter().fold(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, |m, c| Color { r: m.r + c.r / n, g: m.g + c.g / n, b: m.b + c.b / n, a: 1.0 });
+            self.bg.set(mean);
+            *self.under.borrow_mut() = px;
+            let _ = SetPropW(self.hwnd, GLASS_PROP, Some(windows::Win32::Foundation::HANDLE(1 as _)));
+            let _ = InvalidateRect(Some(self.hwnd), None, true);
+        }
+    }
+
+    /// The field's rectangle in its window, in pixels (x, y, width, height), when it is shown.
+    pub fn rect_px(&self) -> Option<(u32, u32, u32, u32)> {
+        if !self.visible() {
+            return None;
+        }
+        unsafe {
+            let mut r = RECT::default();
+            GetWindowRect(self.hwnd, &mut r).ok()?;
+            let parent = GetParent(self.hwnd).ok()?;
+            let mut pts = [POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom }];
+            MapWindowPoints(None, Some(parent), &mut pts);
+            let (x, y) = (pts[0].x.max(0), pts[0].y.max(0));
+            let (w, h) = (pts[1].x - x, pts[1].y - y);
+            (w > 0 && h > 0).then_some((x as u32, y as u32, w as u32, h as u32))
+        }
+    }
+
+    pub fn show(&self, r: Rect, scale: f32, text: &str, st: &EditStyle) {
+        self.set_font((st.size * scale).round() as i32);
+        // (on shared glass, the glass last seen under the field until the next image says what it is now)
+        if self.under.borrow().is_empty() || !super::look::glass() {
+            self.set_bg(st.bg);
+        }
         self.fg.set(st.fg);
-        self.bg.set(st.bg);
         // la barre de défilement d'un texte de plusieurs lignes suit le thème : sombre sur un fond sombre
         let dark = st.bg.r * 0.299 + st.bg.g * 0.587 + st.bg.b * 0.114 < 0.5;
         if self.multiline && self.dark.replace(Some(dark)) != Some(dark) {
@@ -325,6 +519,10 @@ impl Edit {
         unsafe {
             SetTextColor(dc, COLORREF(self.fg.get().colorref()));
             SetBkColor(dc, COLORREF(self.bg.get().colorref()));
+            // (on glass: the letters without a box, over the glass's own colours)
+            if !self.under.borrow().is_empty() && !self.multiline {
+                SetBkMode(dc, TRANSPARENT);
+            }
         }
         LRESULT(self.brush.get().0 as isize)
     }

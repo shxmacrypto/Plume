@@ -698,7 +698,15 @@ impl App {
 
     /// What is sung now.
     fn sung(&self, editing: bool) -> Sung {
-        let t = self.current().cloned();
+        // a crossfade: one song at a time over the game, the coming one's once its sound is in front
+        let coming =
+            self.xf.as_ref().filter(|x| !x.landed && x.kl >= 0.5 && self.lyr_other.lyrics.as_ref().is_some_and(|(k, _)| *k == x.to)).map(|x| x.to.clone());
+        let t = match &coming {
+            Some(k) => self.lib.tracks.get(k).cloned(),
+            None => self.current().cloned(),
+        };
+        let lyrics = if coming.is_some() { &self.lyr_other.lyrics } else { &self.lyrics };
+        let heard = if coming.is_some() { self.cross_to_now() } else { self.heard_at() };
         let mut s = Sung {
             title: t.as_ref().map(|t| t.title.clone()).unwrap_or_default(),
             artist: t.as_ref().map(|t| t.artist.clone()).unwrap_or_default(),
@@ -710,10 +718,10 @@ impl App {
             words: false,
             note: String::new(),
         };
-        let lyr = t.as_ref().and_then(|t| self.lyrics.as_ref().filter(|(k, _)| *k == t.key)).and_then(|(_, a)| a.lyrics.clone());
+        let lyr = t.as_ref().and_then(|t| lyrics.as_ref().filter(|(k, _)| *k == t.key)).and_then(|(_, a)| a.lyrics.clone());
         match lyr {
             Some(l) if l.synced && !l.lines.is_empty() => {
-                let pos = self.engine.status().pos + 0.25;
+                let pos = heard + 0.25;
                 s.at = l.current(pos);
                 if let Some(i) = s.at {
                     let start = l.time_of(i).unwrap_or(0.0);
@@ -722,7 +730,7 @@ impl App {
                     let dur = (next - start).min(chars * 0.11 + 0.8).max(0.3);
                     s.progress = ((pos - start) / dur).clamp(0.0, 1.0) as f32;
                     // (none yet while the line is announced, a little before its first word)
-                    s.fill = l.word_at(i, self.heard_at()).or(Some((0, 0.0)));
+                    s.fill = l.word_at(i, heard).or(Some((0, 0.0)));
                 }
                 s.lines = l.lines.into_iter().map(|(_, t)| t).collect();
                 s.words = true;
@@ -743,6 +751,13 @@ impl App {
             }
         }
         s
+    }
+
+    /// For the tests: what the overlay shows (the song, how many lines, the line sung).
+    #[cfg(feature = "test-hook")]
+    pub fn overlay_sung(&self) -> serde_json::Value {
+        let s = self.sung(false);
+        serde_json::json!({ "title": s.title, "lines": s.lines.len(), "at": s.at, "note": s.note })
     }
 
     /// Draws the overlay and gives it to Windows.

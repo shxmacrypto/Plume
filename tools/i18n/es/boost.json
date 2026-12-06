@@ -286,7 +286,7 @@
  "284": "Sin animaciones, sombras ni fundidos; el texto sigue suavizado.",
  "285": "La opción «Ajustar para obtener el mejor rendimiento» de Sistema › Configuración avanzada › Opciones de rendimiento, salvo el suavizado de fuentes y las miniaturas, que se conservan: se desactivan las animaciones de ventanas y de la barra de tareas, los fundidos de los menús y las sombras.",
  "286": "Las ventanas responden al instante (sin animaciones de 200 ms) y el escritorio usa menos GPU: se nota en gráficos integrados y en PC antiguos, no en un PC para juegos.",
- "287": "Windows se ve más sobrio. Se aplica tras cerrar sesión.",
+ "287": "Las ventanas se ven más sobrias. Se aplica tras cerrar sesión.",
  "288": "Los mismos valores que escribe Windows para esta opción: UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (personalizado).",
  "289": "Las ventanas se abren y minimizan sin la animación de 200 ms; en el Administrador de tareas, el uso de GPU de dwm.exe baja en gráficos integrados.",
  "290": "Sin efectos de transparencia",
@@ -519,5 +519,7 @@
  "517": "Las instantáneas siempre se guardan en este PC; Plume Backup conserva copias con fecha en otro lugar.",
  "518": "Cómo comprobarlo",
  "519": "Sin efecto medible: no se ofrece",
- "520": "Interruptores populares de los «optimizadores», y por qué Plume Boost los deja fuera. Cada ajuste de arriba tiene un efecto documentado que puedes comprobar."
+ "520": "Interruptores populares de los «optimizadores», y por qué Plume Boost los deja fuera. Cada ajuste de arriba tiene un efecto documentado que puedes comprobar.",
+ "521": "El procesador se mantiene a máxima velocidad con el equipo enchufado.",
+ "522": "Microsoft recomienda Equilibrado para la mayoría de los PC; la opción Modo de energía de la Configuración de Windows 11 funciona sobre él."
 }

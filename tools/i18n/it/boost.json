@@ -286,7 +286,7 @@
 "284": "Niente animazioni, ombre o dissolvenze; il testo resta nitido.",
 "285": "La scelta \"Regola in modo da ottenere le prestazioni migliori\" di Sistema › Avanzate › Opzioni prestazioni, tranne i caratteri dello schermo smussati e le anteprime, che restano: animazioni di finestre e barra delle applicazioni, dissolvenze dei menu e ombre vengono disattivate.",
 "286": "Le finestre rispondono all'istante (niente animazioni da 200 ms) e il desktop usa meno GPU: si nota con una grafica integrata e sui PC più vecchi, invisibile su un PC da gioco.",
-"287": "Windows ha un aspetto più semplice. Ha effetto dopo la disconnessione.",
+"287": "Le finestre hanno un aspetto più semplice. Ha effetto dopo la disconnessione.",
 "288": "Gli stessi valori che Windows scrive per questa scelta: UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (personalizzato).",
 "289": "Le finestre si aprono e si riducono a icona senza l'animazione da 200 ms; in Gestione attività › GPU, dwm.exe scende con una grafica integrata.",
 "290": "Niente effetti di trasparenza",
@@ -519,5 +519,7 @@
 "517": "Le istantanee sono sempre salvate su questo PC; Plume Backup ne conserva copie datate altrove.",
 "518": "Come verificarlo",
 "519": "Nessun effetto misurabile: non proposti",
-"520": "Interruttori popolari degli \"ottimizzatori\", e perché Plume Boost li lascia fuori. Ogni ottimizzazione qui sopra ha un effetto documentato che puoi verificare."
+"520": "Interruttori popolari degli \"ottimizzatori\", e perché Plume Boost li lascia fuori. Ogni ottimizzazione qui sopra ha un effetto documentato che puoi verificare.",
+"521": "Il processore resta alla massima velocità con l'alimentazione collegata.",
+"522": "Microsoft consiglia Bilanciato per la maggior parte dei PC; la scelta Modalità risparmio energia nelle Impostazioni di Windows 11 agisce sopra questa combinazione."
 }

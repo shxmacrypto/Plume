@@ -18,6 +18,13 @@
 //!   {"cmd":"act","n":3}                   a click on the place `n` of the page that shows, without needing a paint
 //!   {"cmd":"card","app":12}               the "more" button of an app's card (its menu opens or closes), without a paint
 //!   {"cmd":"card","app":12,"line":0}      that menu opened, then its line `line` clicked
+//!   {"cmd":"welcome"}                     what the first-launch screen shows (null: it is not there)
+//!   {"cmd":"welcome","n":3}               a click on its place `n` (welcome.rs), without needing a paint
+//!   {"cmd":"welcome","done":true}         its "Get started"
+//!   {"cmd":"report"}                      the "Report a problem" dialog: open?, its text, what its buttons did
+//!   {"cmd":"report","act":"open"}         opens it (also: copy, save, discord, close), without needing a paint
+//!   {"cmd":"stale"}                       the apps still running the version before (stale.rs): list, line, last restart
+//!   {"cmd":"stale","act":"check"}         reads the list again ("restart": "Restart them" without needing a paint)
 
 use crate::ui::{Hub, Tab, Upd};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -102,6 +109,39 @@ fn run(sender: &Sender, line: &str) -> String {
                     }
                     cx.repaint();
                     state(hub)
+                }
+                "welcome" => {
+                    if let Some(n) = cmd["n"].as_u64() {
+                        if hub.welcome.is_some() {
+                            hub.welcome_act(n as u16, cx);
+                        }
+                    } else if cmd["done"].as_bool() == Some(true) && hub.welcome.is_some() {
+                        hub.welcome_done(cx);
+                    }
+                    cx.repaint();
+                    hub.welcome_state()
+                }
+                "report" => {
+                    use crate::ui::Id;
+                    match cmd["act"].as_str().unwrap_or("") {
+                        "open" => hub.open_report(cx),
+                        "copy" => hub.report_act(Id::ReportCopy, cx),
+                        "save" => hub.report_act(Id::ReportSave, cx),
+                        "discord" => hub.report_act(Id::ReportDiscord, cx),
+                        "close" => hub.report_act(Id::ReportClose, cx),
+                        _ => {}
+                    }
+                    cx.repaint();
+                    hub.report_state()
+                }
+                "stale" => {
+                    match cmd["act"].as_str().unwrap_or("") {
+                        "check" => hub.stale_check(),
+                        "restart" => hub.stale_restart(cx),
+                        _ => {}
+                    }
+                    cx.repaint();
+                    stale(hub)
                 }
                 "reveal" => {
                     let i = cmd["app"].as_u64().unwrap_or(0) as usize;
@@ -192,7 +232,7 @@ fn state(hub: &Hub) -> Value {
         Upd::Done => json!({ "kind": "done" }),
         Upd::Failed(e) => json!({ "kind": "failed", "error": e }),
     };
-    json!({
+    let mut v = json!({
         "installed": hub.installed,
         "busy": hub.busy.map(|(i, install)| json!({ "app": i, "install": install })),
         "update": upd,
@@ -236,5 +276,30 @@ fn state(hub: &Hub) -> Value {
                 "versions": m.versions.iter().map(|(v, m)| json!({ "version": v, "titles": m.items.iter().map(|i| &i.title).collect::<Vec<_>>() })).collect::<Vec<_>>(),
             })),
         })),
+    });
+    // the first-launch screen and the report dialog are open
+    v["welcome"] = Value::from(hub.welcome.is_some());
+    v["report"] = Value::from(hub.report.is_some());
+    v["stale"] = stale(hub);
+    v
+}
+
+/// The apps still running the version before: each process, the words of the line, the last restart.
+fn stale(hub: &Hub) -> Value {
+    use crate::stale;
+    let st = &hub.stale;
+    let (still, by_hand) = st.groups();
+    let tr = crate::pages::tr;
+    json!({
+        "enabled": stale::enabled(),
+        "busy": st.busy,
+        "tried": st.tried,
+        "list": st.list.iter().map(|p| json!({ "pid": p.pid, "app": p.app.key(), "exe": p.exe.display().to_string(), "windowed": p.windowed })).collect::<Vec<_>>(),
+        "still": still.iter().map(|a| a.key()).collect::<Vec<_>>(),
+        "by_hand": by_hand.iter().map(|a| a.key()).collect::<Vec<_>>(),
+        "line": (!still.is_empty()).then(|| stale::still_line(&still, tr)),
+        "hand_line": (!by_hand.is_empty()).then(|| stale::by_hand_line(&by_hand, tr)),
+        "button": (!still.is_empty()).then(|| stale::button_label(still.len(), st.busy, tr)),
+        "last": st.last.iter().map(|d| json!({ "pid": d.pid, "app": d.app.key(), "outcome": format!("{:?}", d.outcome), "started": d.started })).collect::<Vec<_>>(),
     })
 }

@@ -2,6 +2,40 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.7.0 - 2026-12-06
+
+**Le verre dans toutes les applis, un accueil au premier lancement, et des mises à jour qui ne laissent rien traîner.** Un seul interrupteur dans Plume Suite donne à chaque appli Plume des panneaux de verre dépoli sur un fond doux à sa couleur. Un nouveau PC est accueilli par un écran pour choisir la langue et l'apparence. Et quand quelque chose ne va pas, Plume Suite prépare un rapport que vous lisez avant de le partager.
+
+### Toutes les applis
+- **Verre** : *Réglages > Apparence > Verre* dans Plume Suite transforme les cartes, les menus et les dialogues en panneaux de verre dépoli, sur un fond doux à la couleur de chaque appli, en clair comme en sombre. Désactivé par défaut. Plume Suite change tout de suite, les autres applis à leur prochaine ouverture.
+- **Ce que ça coûte** : sur notre PC d'essai, environ une milliseconde de plus par image dessinée et 10 à 20 Mo de mémoire en plus par appli. Rien n'est dessiné tant qu'une fenêtre ne bouge pas, avec ou sans verre.
+
+### Plume Suite
+- **Un accueil au premier lancement** : la première fois que Plume Suite s'ouvre sur un PC, un écran propose la langue (les onze, celle de Windows déjà choisie), le thème et le Verre, appliqués à chaque clic. *Commencer* ouvre Plume Suite comme d'habitude. L'écran s'affiche une seule fois, et jamais après une mise à jour.
+- **Signaler un problème** : *Réglages > Réparer > Signaler un problème* écrit un court texte sur votre PC et vos applis Plume (versions, Windows, échelle d'affichage, langue, apparence, carte graphique, mémoire) et vous le montre en entier avant quoi que ce soit d'autre. Copiez-le, enregistrez-le dans un fichier, ou ouvrez le Discord de Plume pour le poster. Plume n'envoie rien de lui-même, et le rapport ne contient ni nom, ni dossier à vous, ni nom de fichier, ni historique.
+- **Les mises à jour ne laissent rien traîner** : après une mise à jour, Plume Suite supprime les anciens fichiers de programme qu'il avait dû mettre de côté et l'installeur qu'il avait téléchargé (environ 10 Mo restaient sur le disque à chaque mise à jour jusqu'ici). La désinstallation emporte aussi ces installeurs. Vos réglages et vos données restent, comme toujours.
+- **Les applis de fond suivent la mise à jour** : une appli ouverte pendant une mise à jour (Plume Launcher derrière son raccourci, Plume Clipboard) continuait de tourner sur la version d'avant jusqu'à sa fermeture ou la fin de session. Plume Suite dit maintenant lesquelles, et un bouton les relance sur la nouvelle version, après leur avoir dit d'enregistrer. Une appli peut-être occupée (une sauvegarde, une chanson, un export) n'est jamais fermée à votre place : Plume Suite vous demande de la fermer et de la rouvrir.
+
+### Plume Music
+- **Suit le Verre** : avec le Verre activé dans Plume Suite, Plume Music affiche son propre Liquid glass. Son interrupteur dans *Réglages* décide à nouveau dès que vous y touchez.
+- **Un fondu enchaîné qui se voit** : avec le *Fondu enchaîné* activé, le clip, les paroles, la pochette, le titre et les couleurs passent d'une chanson à la suivante en même temps que le son, au lieu de changer en retard d'un coup. Les paroles et le clip de la chanson suivante sont prêts quelques secondes à l'avance, même sans fondu.
+- **Plus de chansons ont leur clip** : Plume Music ne prenait que ce que YouTube Music appelle un clip officiel. Il prend maintenant aussi le clip qu'un artiste a posté sur sa propre chaîne ordinaire, et le clip officiel posté par un label ou un réalisateur dont YouTube a vérifié la chaîne. Un titre écrit un peu différemment ne cache plus un clip, un clip avec des scènes peut durer jusqu'à trois minutes de plus que la chanson, et une chanson sans clip est recherchée à nouveau après trois jours au lieu de trente. Les vidéos de paroles, l'audio avec la pochette, les republications et les « récaps » restent refusés.
+
+### Plume Web
+- **Verre** : la page Nouvel onglet, les menus, les pages de réglages et les barres autour d'une page suivent aussi le Verre. Les pages web elles-mêmes ne sont jamais teintées, et le réglage Contraste élevé de Plume Web coupe le verre.
+
+### Plume Launcher
+- **Sa barre de recherche en verre** : avec le Verre activé, la barre est un panneau de verre comme les fenêtres des autres applis.
+
+### Corrections
+- **Plume Calendar** : dans l'agenda, le libellé « Toute la journée » n'est plus coupé (en français et en italien).
+- **Plume Create** : les libellés et les aides qui étaient coupés en allemand, en polonais, en français et en japonais tiennent maintenant (graisses du texte, options des outils, notes d'export, noms des modèles), et l'aide de l'outil Cloner ne se pose plus sur un curseur.
+- **Plume Notepad** : F5 écrit l'heure et la date comme la région de votre Windows. Hors du français, c'était toujours la forme américaine.
+- **Plume Boost** : deux explications corrigées (le mode Performances élevées garde le processeur à pleine vitesse sur secteur ; le Mode d'alimentation de Windows 11 est un choix dans les Paramètres, pas un curseur), et une phrase sur les fenêtres que sept langues avaient comprise comme « Windows ».
+
+### En coulisses
+- **Des mises à jour testées pour de vrai** : avant chaque sortie, un test installe maintenant la 1.5.0 publiée, la laisse se mettre à jour toute seule en 1.6.0 puis vers la nouvelle version, revient d'une version en arrière et désinstalle, en vérifiant chaque fichier, les réglages et un plan de sauvegarde à chaque étape.
+
 ## 1.6.0 - 2026-12-05
 
 **Onze langues, votre récap, et un Plume Suite plus complet.** Toutes les applis, l'installeur et Plume Web parlent maintenant onze langues. Plume Suite gagne une page Aujourd'hui, une apparence commune à toutes les applis, une page pour ce qui démarre avec Windows et pour les raccourcis clavier, de quoi tout emporter sur un autre PC, et la réparation. Plume Music montre le récap de vos écoutes, traduit les paroles ou les lit en lettres latines, et affiche le vrai clip de l'artiste, calé sur le son.
@@ -132,7 +166,7 @@ Déjà sur Plume Suite 1.2 ? Plume Suite et chaque application affichent la mise
 
 ### Plume Suite
 - **Les nouveautés, en images** : à l'ouverture de session, quand une nouvelle version est sortie, Plume Suite s'ouvre et la montre, avec une image par nouveauté. Elle ne s'ouvre qu'à ce moment, et une fois de plus après la mise à jour ; un interrupteur sur cet écran et dans le menu la désactive. Pour le savoir, Plume Suite vérifie la dernière version de ce dépôt à l'ouverture de session, et lit les images sur `raw.githubusercontent.com`.
-- **Plume Viewer affiche « Broken »** sur sa carte tant que certains téléphones n'arrivent pas à se connecter. Elle reste ouvrable et retirable.
+- **Plume Viewer affiche « En panne »** sur sa carte tant que certains téléphones n'arrivent pas à se connecter. Elle reste ouvrable et retirable.
 
 ### Plume FEx
 - **Les plus récents d'abord** : les dossiers s'ouvrent avec vos derniers fichiers en haut, les dossiers toujours avant les fichiers. Choisissez un autre tri et il est maintenant retenu.

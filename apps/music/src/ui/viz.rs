@@ -135,8 +135,17 @@ impl App {
 
     /// Five colors of the song's cover, made bright: as many of its own as it has, then blends of them.
     pub fn cover_colors(&self) -> [Color; 5] {
-        let pal = self
-            .current()
+        // a crossfade of the songs: from the song going's colors to the coming one's, with the sound
+        if let Some(x) = &self.xf {
+            let (a, b) = (self.colors_of(self.lib.tracks.get(&x.from)), self.colors_of(self.lib.tracks.get(&x.to)));
+            return std::array::from_fn(|i| a[i].mix(b[i], x.kx));
+        }
+        self.colors_of(self.current())
+    }
+
+    /// The colors of a song's cover (made lively), five of them.
+    fn colors_of(&self, t: Option<&crate::library::Track>) -> [Color; 5] {
+        let pal = t
             .and_then(art::source)
             .and_then(|s| self.palette_of(&s))
             .filter(|p| !p.is_empty())
@@ -160,7 +169,12 @@ impl App {
 
     /// The cover's colors for a background: as they are, or deep and dark when the cover is mostly black.
     pub fn backdrop_colors(&self) -> [Color; 5] {
-        let k = self.current().and_then(art::source).and_then(|s| self.darks.get(&art::key(&s)).copied()).map(art::dimming).unwrap_or(0.0);
+        let dark =
+            |t: Option<&crate::library::Track>| t.and_then(art::source).and_then(|s| self.darks.get(&art::key(&s)).copied()).map(art::dimming).unwrap_or(0.0);
+        let k = match &self.xf {
+            Some(x) => dark(self.lib.tracks.get(&x.from)) * (1.0 - x.kx) + dark(self.lib.tracks.get(&x.to)) * x.kx,
+            None => dark(self.current()),
+        };
         self.cover_colors().map(|c| c.mix(Color::hex(0x050507), 0.78 * k))
     }
 

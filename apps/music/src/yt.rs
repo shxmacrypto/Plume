@@ -654,7 +654,7 @@ pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version {
 
 /// Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio
 /// with its cover, its lyric video, its instrumental…; pages that repost songs add "paroles", "lyrics", "8D"…).
-const CLIP_JUNK: [&str; 47] = [
+const CLIP_JUNK: [&str; 55] = [
     "lyric",
     "lyrics",
     "lyrical",
@@ -703,6 +703,15 @@ const CLIP_JUNK: [&str; 47] = [
     // (a track of an album put on YouTube with its cover: "Song // [05] Album …")
     "album",
     "tracklist",
+    // (what an artist's channel posts around a song: "Rich Flex Her Loss Recap", "The making of …")
+    "recap",
+    "making",
+    "behind",
+    "interview",
+    "documentary",
+    "vlog",
+    "bts",
+    "episode",
 ];
 
 /// Words of a real YouTube title that say it is the clip itself.
@@ -730,14 +739,38 @@ fn clip_junk(title: &str, song: &Track) -> bool {
     fold_words(title).iter().any(|w| CLIP_JUNK.contains(&w.as_str()) && !mine.contains(w))
 }
 
-/// Is this video the official clip of the song, by what YouTube Music lists: official ("OMV"), same song, not a lyric
-/// video, close length (a clip may be up to two minutes longer, for its scenes: its sound then has to say where the
-/// song is in it, see `clip_sync`).
+/// What YouTube Music calls an official music video, and what it calls anybody's upload.
+const OMV: &str = "MUSIC_VIDEO_TYPE_OMV";
+const UGC: &str = "MUSIC_VIDEO_TYPE_UGC";
+
+/// The channel bears exactly the name of one of the song's artists ("JuicemanSF", "Angèle Officiel", "DamsoVEVO"),
+/// not merely a name that holds it ("JuicemanSF Fans"): what an artist's own plain channel looks like.
+fn named_like_artist(channel: &str, song: &Track) -> bool {
+    const TAILS: [&str; 6] = ["vevo", "official", "officiel", "tv", "music", "musique"];
+    let mut words = fold_words(channel);
+    while words.len() > 1 && words.last().is_some_and(|w| TAILS.contains(&w.as_str())) {
+        words.pop();
+    }
+    let whole = words.concat();
+    // ("DamsoVEVO": the tail glued to the name)
+    let bare = TAILS.iter().find_map(|t| whole.strip_suffix(t).filter(|s| s.chars().count() >= 3)).unwrap_or(&whole).to_string();
+    song.artist.split([',', '&']).map(|a| fold_words(a).concat()).any(|a| a.chars().count() >= 3 && (a == whole || a == bare))
+}
+
+/// Can this video be the clip of the song, by what YouTube Music lists: official ("OMV"), or a plain upload ("UGC")
+/// on a channel that bears exactly the artist's name (artists without an official channel post their clips there:
+/// YouTube Music lists them like anybody's upload) or whose title says it is the official video (a label's or a
+/// director's channel: `judge_clips` then wants YouTube to have verified it); the same song, not a lyric video, close
+/// length (an official clip may be up to three minutes longer, for its scenes: its sound then has to say where the
+/// song is in it, see `clip_sync`; a plain upload gets less room). Its real title and channel are judged afterwards
+/// (`clip_verdict`).
 pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool {
-    if kind != "MUSIC_VIDEO_TYPE_OMV" || clip_junk(&v.title, song) {
+    let listed = kind == OMV || (kind == UGC && (named_like_artist(&v.artist, song) || says_official_video(&v.title)));
+    if !listed || clip_junk(&v.title, song) {
         return false;
     }
-    if song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > 20.0 || v.dur - song.dur > 120.0) {
+    let longer = if kind == OMV { 180.0 } else { 45.0 };
+    if song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > 20.0 || v.dur - song.dur > longer) {
         return false;
     }
     let plain = Track { title: plain_title(&song.title), dur: 0.0, ..song.clone() };
@@ -828,6 +861,68 @@ fn own_channel(channel: &str, song: &Track) -> bool {
     song.artist.split([',', '&']).map(|a| fold_words(a).concat()).any(|a| a.chars().count() >= 3 && ch.contains(&a))
 }
 
+/// Two spellings of one word of a title: the same, or a long word and the same word with one or two letters more at
+/// its end ("Breakin" / "Breaking", "Drankin" / "Dranking").
+fn same_word(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    a == b || (short.chars().count() >= 5 && long.starts_with(short) && long.chars().count() - short.chars().count() <= 2)
+}
+
+/// The real title says "official video" (or clip): what a label or a director writes on the clip it posts.
+fn says_official_video(title: &str) -> bool {
+    let w = fold_words(title);
+    let has = |x: &str| w.iter().any(|y| y == x);
+    (has("official") || has("officiel") || has("oficial")) && CLIP_SAYS_CLIP.iter().any(|c| has(c))
+}
+
+/// One of the song's artists is named in the title, whole.
+fn names_an_artist(title: &str, song: &Track) -> bool {
+    let have = fold_words(title);
+    song.artist.split([',', '&']).any(|a| {
+        let a = fold_words(a);
+        !a.is_empty() && a.iter().all(|w| have.contains(w))
+    })
+}
+
+/// YouTube marks the channel of this video as verified (the tick of big channels: labels, directors, media; or the
+/// note of an official artist channel). Err: YouTube could not be asked.
+fn channel_verified(v: &Track) -> Result<bool, String> {
+    #[cfg(any(test, feature = "test-hook"))]
+    if std::env::var_os("PLUME_MUSIC_YTM").is_some() {
+        // (a fake YouTube Music in the tests: it has no such mark)
+        return Ok(false);
+    }
+    let body = json!({ "videoId": v.yt.as_deref().unwrap_or(""), "context": { "client": { "clientName": "WEB", "clientVersion": "2.20241023.01.00", "hl": "en", "gl": "US" } } });
+    let (status, data) = net::request(
+        "POST",
+        "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
+        &["Content-Type: application/json", "Origin: https://www.youtube.com"],
+        Some(body.to_string().as_bytes()),
+    )?;
+    if status != 200 {
+        return Err(format!("YouTube: HTTP {status}"));
+    }
+    let v: Value = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+    Ok(verified_in(&v))
+}
+
+/// The owner of the video in YouTube's answer carries a "verified" badge.
+fn verified_in(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => {
+            if let Some(owner) = o.get("videoOwnerRenderer") {
+                return owner["badges"].as_array().is_some_and(|b| {
+                    b.iter()
+                        .any(|x| x.pointer("/metadataBadgeRenderer/style").and_then(|s| s.as_str()).is_some_and(|s| s.starts_with("BADGE_STYLE_TYPE_VERIFIED")))
+                });
+            }
+            o.values().any(verified_in)
+        }
+        Value::Array(a) => a.iter().any(verified_in),
+        _ => false,
+    }
+}
+
 /// The verdict on a video once its real title and channel are known: Some((own channel, says it is the clip)).
 /// Refused: a title that says lyrics, audio, live… (reposts with the words of the song), or that is not the song's,
 /// a video on someone else's channel whose title does not say it is the clip, or a bare title on the artist's channel
@@ -838,7 +933,7 @@ fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)
     }
     let have = fold_words(title);
     let want = fold_words(&bare_title(&plain_title(&song.title)));
-    if want.is_empty() || (want.iter().filter(|w| have.contains(w)).count() as f64) < want.len() as f64 * 0.75 {
+    if want.is_empty() || (want.iter().filter(|w| have.iter().any(|h| same_word(w, h))).count() as f64) < want.len() as f64 * 0.75 {
         return None;
     }
     let own = own_channel(channel, song);
@@ -851,8 +946,10 @@ fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)
 }
 
 /// The official music video of a song, if there is one: among the videos YouTube Music lists for it ("video" side of
-/// the song, then its search of videos), one it calls the official clip, by the song's own artist, whose real title and
-/// channel on YouTube agree. When in doubt, none: a wrong clip is worse than the cover.
+/// the song, then its search of videos; a second search that asks for the "official video" when the first gave
+/// nothing, since what YouTube Music lists first changes from one day to the next), one that can be the clip
+/// (`clip_ok`), by the song's own artist, whose real title and channel on YouTube agree. When in doubt, none: a
+/// wrong clip is worse than the cover.
 /// Err: the search could not be made (nothing to remember).
 pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
     let mut artists: Vec<String> = Vec::new();
@@ -896,9 +993,35 @@ pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
             return Err(e);
         }
     }
-    // by the song's own artist: the same artist page when both are known (a page that reposts songs links to itself)
-    // (or an artist the song's title features: its clip is often on that artist's channel)
+    let seen: Vec<String> = found.iter().map(|c| c.v.key.clone()).collect();
+    if let Some(pick) = judge_clips(t, &artists, &found, false)? {
+        return Ok(Some(pick));
+    }
+    // nothing: asked again in the words a clip's title uses (a failed second search is no reason to forget the first)
+    let again = format!("{} official video", q.trim());
+    let more: Vec<ClipCandidate> = match clip_search(&again) {
+        Ok(f) => f.into_iter().take(8).filter(|c| !seen.contains(&c.v.key)).collect(),
+        Err(e) => {
+            crate::clip::log(format!("clip: video search {again:?} failed: {e}"));
+            Vec::new()
+        }
+    };
+    if more.is_empty() {
+        return Ok(None);
+    }
+    crate::clip::log(format!("clip: asked again as {again:?}"));
+    // (this search brings more of what is around a song: only a title that says it is the clip is taken)
+    judge_clips(t, &artists, &more, true)
+}
+
+/// The clip among these videos, if one of them is it. `artists`: the artist pages of the song itself, when known.
+/// `said`: only a video whose real title says it is the clip (not a bare "Artist - Title" on the artist's channel).
+fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: bool) -> Result<Option<ClipPick>, String> {
+    // by the song's own artist: the same artist page when both are known (a page that reposts songs links to itself),
+    // or the very same name (YouTube Music sometimes has two pages for one artist), or an artist the song's title
+    // features (its clip is often on that artist's channel)
     let main = t.artist.split([',', '&']).next().unwrap_or("").trim();
+    let main_name = fold_words(main).concat();
     let featured: Vec<String> = {
         let low = t.title.to_lowercase();
         ["feat.", "ft.", "featuring"]
@@ -911,21 +1034,32 @@ pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
     let by_artist = |c: &ClipCandidate| {
         let name = fold_words(&c.v.artist).concat();
         let feat = name.chars().count() >= 4 && featured.iter().any(|f| f.contains(&name) || name.contains(f.as_str()));
-        if !artists.is_empty() && !c.artists.is_empty() {
-            c.artists.iter().any(|a| artists.contains(a)) || feat
+        if c.kind == UGC {
+            // a plain upload: on a channel that bears exactly the name of one of the song's artists, or one that says
+            // it is the official video and names the artist (a label's, a director's: its channel is checked below)
+            named_like_artist(&c.v.artist, t) || (says_official_video(&c.v.title) && names_an_artist(&c.v.title, t))
+        } else if !artists.is_empty() && !c.artists.is_empty() {
+            c.artists.iter().any(|a| artists.contains(a))
+                || feat
+                || (main_name.chars().count() >= 3 && fold_words(c.v.artist.split([',', '&']).next().unwrap_or("")).concat() == main_name)
         } else {
-            (!main.is_empty() && name.contains(&fold_words(main).concat())) || feat
+            (!main.is_empty() && name.contains(&main_name)) || feat
         }
     };
     let mut ok: Vec<(f64, &ClipCandidate)> = Vec::new();
-    for c in &found {
-        let fine = clip_ok(t, &c.v, &c.kind) && by_artist(c);
-        crate::clip::log(format!("clip: candidate {} {} {:?} by {:?} {:.0}s (song {:.0}s) ok={fine}", c.v.key, c.kind, c.v.title, c.v.artist, c.v.dur, t.dur));
+    for c in found {
+        let (listed, theirs) = (clip_ok(t, &c.v, &c.kind), by_artist(c));
+        let fine = listed && theirs;
+        crate::clip::log(format!(
+            "clip: candidate {} {} {:?} by {:?} {:.0}s (song {:.0}s) ok={fine} (the song's: {listed}, the artist's: {theirs})",
+            c.v.key, c.kind, c.v.title, c.v.artist, c.v.dur, t.dur
+        ));
         if fine && !ok.iter().any(|(_, o)| o.v.key == c.v.key) {
             ok.push((score(t, &c.v), c));
         }
     }
-    ok.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // what YouTube Music calls official first, then the plain uploads; the closest to the song in each
+    ok.sort_by(|a, b| (b.1.kind == OMV).cmp(&(a.1.kind == OMV)).then(b.0.total_cmp(&a.0)));
     // the best told: one whose title says it is the clip, else a plain "Artist - Title" on the artist's channel
     let mut plain: Option<ClipPick> = None;
     for (_, c) in ok.into_iter().take(4) {
@@ -935,9 +1069,22 @@ pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
         };
         let verdict = clip_verdict(t, &title, &channel);
         crate::clip::log(format!("clip: {} is {title:?} on {channel:?}: {verdict:?}", c.v.key));
+        if c.kind == UGC {
+            // a plain upload is taken on the artist's own channel (by YouTube's own word), or, on someone else's, when
+            // its real title says it is the official video, names the artist, and YouTube has verified that channel
+            let own = matches!(verdict, Some((true, _)));
+            let trusted = !own && matches!(verdict, Some((false, true))) && says_official_video(&title) && names_an_artist(&title, t) && {
+                let verified = channel_verified(&c.v)?;
+                crate::clip::log(format!("clip: {} on a channel YouTube has verified: {verified}", c.v.key));
+                verified
+            };
+            if !(own || trusted) {
+                continue;
+            }
+        }
         match verdict {
             Some((own, true)) => return Ok(Some(ClipPick { v: c.v.clone(), own })),
-            Some((own, false)) if plain.is_none() => plain = Some(ClipPick { v: c.v.clone(), own }),
+            Some((own, false)) if plain.is_none() && !said => plain = Some(ClipPick { v: c.v.clone(), own }),
             _ => {}
         }
     }
@@ -950,8 +1097,9 @@ fn clip_memo(t: &Track) -> Option<PathBuf> {
     cache_name(t).map(|n| cache_dir().join(format!("{n}.clip.id")))
 }
 
-/// Songs without a clip are searched again after this long (one may come out).
-const CLIP_NONE_DAYS: u64 = 30;
+/// Songs without a clip are searched again after this long (one may come out, and what YouTube Music lists for a
+/// song changes from one day to the next: 30 days until 1.6.0 kept many songs without their clip).
+const CLIP_NONE_DAYS: u64 = 3;
 
 /// The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video
 /// YouTube Music listed, lyric videos and reposts included) are not trusted, the song is looked at again.
@@ -2166,14 +2314,30 @@ mod tests {
         let song = t("yt:a1", "Night Drive", "The Tin Boats", "Harbour", 200.0, false);
         let clip = t("yt:v1", "The Tin Boats - Night Drive (Official Video)", "The Tin Boats", "", 212.0, false);
         assert!(clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_OMV"));
-        assert!(!clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_UGC"));
         assert!(!clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_ATV"));
+        // a plain upload ("UGC", like anybody's): only on a channel that bears exactly the artist's name
+        assert!(clip_ok(&song, &clip, "MUSIC_VIDEO_TYPE_UGC"));
+        let repost = t("yt:v1", "The Tin Boats - Night Drive", "Harbour Reposts", "", 201.0, false);
+        assert!(!clip_ok(&song, &repost, "MUSIC_VIDEO_TYPE_UGC"));
+        let fans = t("yt:v1", "The Tin Boats - Night Drive (Music Video)", "The Tin Boats Fans", "", 212.0, false);
+        assert!(!clip_ok(&song, &fans, "MUSIC_VIDEO_TYPE_UGC"));
+        // someone else's channel that says "official video" is looked at (and taken only if YouTube verified it)
+        let label = t("yt:v1", "The Tin Boats - Night Drive (Official Music Video)", "Harbour Records", "", 212.0, false);
+        assert!(clip_ok(&song, &label, "MUSIC_VIDEO_TYPE_UGC"));
+        assert!(says_official_video("The Tin Boats - Night Drive (Official Music Video)") && says_official_video("Night Drive [Clip Officiel]"));
+        assert!(!says_official_video("Night Drive (Official Audio)") && !says_official_video("Night Drive (Music Video)"));
+        assert!(names_an_artist("The Tin Boats - Night Drive", &song) && !names_an_artist("Night Drive (Official Video)", &song));
+        let words = t("yt:v1", "The Tin Boats - Night Drive (Paroles)", "The Tin Boats", "", 200.0, false);
+        assert!(!clip_ok(&song, &words, "MUSIC_VIDEO_TYPE_UGC"));
+        // and with less room than an official clip for a longer video
+        let talk = t("yt:v1", "The Tin Boats - Night Drive", "The Tin Boats", "", 260.0, false);
+        assert!(clip_ok(&song, &talk, "MUSIC_VIDEO_TYPE_OMV") && !clip_ok(&song, &talk, "MUSIC_VIDEO_TYPE_UGC"));
         let lyric = t("yt:v2", "Night Drive (Lyric Video)", "The Tin Boats", "", 200.0, false);
         assert!(!clip_ok(&song, &lyric, "MUSIC_VIDEO_TYPE_OMV"));
-        // longer for its scenes: up to two minutes (its sound will say where the song is in it)
+        // longer for its scenes: up to three minutes (its sound will say where the song is in it)
         let scenes = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 290.0, false);
         assert!(clip_ok(&song, &scenes, "MUSIC_VIDEO_TYPE_OMV"));
-        let long = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 330.0, false);
+        let long = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 390.0, false);
         assert!(!clip_ok(&song, &long, "MUSIC_VIDEO_TYPE_OMV"));
         let short = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 170.0, false);
         assert!(!clip_ok(&song, &short, "MUSIC_VIDEO_TYPE_OMV"));
@@ -2214,6 +2378,103 @@ mod tests {
         assert!(install_folder(YTDLP_ZIP_URL, Some(&"0".repeat(64))).is_err());
         assert!(have_ytdlp());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_same_word_spelled_two_ways() {
+        for (a, b, same) in [
+            ("breakin", "breaking", true),
+            ("breaking", "breakin", true),
+            ("drankin", "drankin", true),
+            ("night", "nights", true),
+            ("bad", "bads", false),
+            ("drive", "driven", true),
+            ("drive", "driveway", false),
+            ("love", "lover", false),
+        ] {
+            assert_eq!(same_word(a, b), same, "{a} / {b}");
+        }
+        // a song whose own title drops a letter is still its clip
+        let song = t("yt:a1", "Breakin Night (Okay) (feat. Marble Foxes)", "The Tin Boats", "", 131.0, false);
+        assert_eq!(
+            clip_verdict(&song, "The Tin Boats - Breaking Night (Okay) ft. Marble Foxes (Official Video Release)", "The Tin Boats thetinboats"),
+            Some((true, true))
+        );
+        assert_eq!(clip_verdict(&song, "The Tin Boats - Morning Walk (Official Video)", "The Tin Boats thetinboats"), None);
+        // what a channel posts around a song is not its clip
+        assert_eq!(clip_verdict(&song, "The Tin Boats - Breakin Night Harbour Recap", "The Tin Boats thetinboats"), None);
+        assert_eq!(clip_verdict(&song, "The Tin Boats - Breakin Night (Behind The Scenes)", "The Tin Boats thetinboats"), None);
+    }
+
+    #[test]
+    fn a_verified_channel_in_youtubes_answer() {
+        let owner = |badges: Value| json!({ "contents": { "twoColumnWatchNextResults": { "results": [{ "videoSecondaryInfoRenderer": { "owner": { "videoOwnerRenderer": { "title": { "runs": [{ "text": "Harbour Records" }] }, "badges": badges } } } }] } } });
+        assert!(verified_in(&owner(json!([{ "metadataBadgeRenderer": { "style": "BADGE_STYLE_TYPE_VERIFIED" } }]))));
+        assert!(verified_in(&owner(json!([{ "metadataBadgeRenderer": { "style": "BADGE_STYLE_TYPE_VERIFIED_ARTIST" } }]))));
+        assert!(!verified_in(&owner(json!([]))));
+        assert!(!verified_in(&owner(Value::Null)));
+        assert!(!verified_in(&owner(json!([{ "metadataBadgeRenderer": { "style": "BADGE_STYLE_TYPE_MEMBERSHIP" } }]))));
+        assert!(!verified_in(&json!({ "nothing": 1 })));
+    }
+
+    #[test]
+    fn a_channel_named_like_the_artist() {
+        let song = |artist: &str| t("yt:a1", "Night Drive", artist, "", 200.0, false);
+        for (channel, artist, same) in [
+            ("The Tin Boats", "The Tin Boats", true),
+            ("thetinboats", "The Tin Boats", true),
+            ("The Tin Boats Officiel", "The Tin Boats", true),
+            ("TinBoatsVEVO", "Tin Boats", true),
+            ("Marble Foxes", "The Tin Boats, Marble Foxes & Kettle", true),
+            ("Tin Boats TV", "Tin Boats", true),
+            ("The Tin Boats Fans", "The Tin Boats", false),
+            ("Tin", "The Tin Boats", false),
+            ("Harbour Reposts", "The Tin Boats", false),
+            ("Boats", "The Tin Boats", false),
+            ("", "The Tin Boats", false),
+            ("TV", "TV", false),
+        ] {
+            assert_eq!(named_like_artist(channel, &song(artist)), same, "{channel} / {artist}");
+        }
+    }
+
+    /// The real thing, on real songs (network): which clip each song of a library gets, and why not.
+    /// `PLUME_CLIP_SURVEY=<library.json> [PLUME_CLIP_SURVEY_MAX=40] [PLUME_MUSIC_CLIP_LOG=<file>] cargo test -p
+    /// plume-music clip_survey -- --ignored --nocapture`. Only reads the library; writes no memo.
+    #[test]
+    #[ignore]
+    fn clip_survey() {
+        let Ok(path) = std::env::var("PLUME_CLIP_SURVEY") else { return };
+        let max: usize = std::env::var("PLUME_CLIP_SURVEY_MAX").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
+        let lib: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let mut tracks: Vec<Track> = lib["tracks"].as_object().unwrap().values().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
+        tracks.retain(|t: &Track| t.yt.is_some());
+        tracks.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.key.cmp(&b.key)));
+        // (PLUME_CLIP_SURVEY_ONLY: only the songs whose title holds one of these words, separated by |)
+        if let Ok(only) = std::env::var("PLUME_CLIP_SURVEY_ONLY") {
+            let only: Vec<String> = only.to_lowercase().split('|').map(String::from).collect();
+            tracks.retain(|t| only.iter().any(|o| t.title.to_lowercase().contains(o.as_str())));
+        }
+        let (mut with, mut without, mut failed) = (0, 0, 0);
+        for t in tracks.iter().take(max) {
+            crate::clip::log(format!("clip: ===== {} | {} | {}", t.key, t.artist, t.title));
+            match find_clip(t) {
+                Ok(Some(c)) => {
+                    with += 1;
+                    println!("CLIP  {} | {} | {} -> {} ({:.0}s, own channel: {})", t.key, t.artist, t.title, c.v.key, c.v.dur, c.own);
+                }
+                Ok(None) => {
+                    without += 1;
+                    println!("NONE  {} | {} | {}", t.key, t.artist, t.title);
+                }
+                Err(e) => {
+                    failed += 1;
+                    println!("ERROR {} | {} | {}: {e}", t.key, t.artist, t.title);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        println!("{with} with a clip, {without} without, {failed} not searched");
     }
 
     #[test]

@@ -328,6 +328,21 @@
    "fr": "Thème"
   },
   {
+   "id": 279,
+   "en": "Glass",
+   "fr": "Verre"
+  },
+  {
+   "id": 280,
+   "en": "Glass in every app",
+   "fr": "Du verre dans toutes les applis"
+  },
+  {
+   "id": 281,
+   "en": "Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card.",
+   "fr": "Des panneaux de verre dépoli sur un fond doux à la couleur de chaque appli, dans toutes les applis Plume. Cela demande un peu plus à la carte graphique."
+  },
+  {
    "id": 65,
    "en": "Like Windows",
    "fr": "Comme Windows"
@@ -1396,6 +1411,116 @@
    "id": 278,
    "en": "Could not go back: {e}",
    "fr": "Impossible de revenir en arrière : {e}"
+  },
+  {
+   "id": 282,
+   "en": "Welcome to Plume Suite",
+   "fr": "Bienvenue dans Plume Suite"
+  },
+  {
+   "id": 283,
+   "en": "Choose your language and how Plume looks. You can change all of this later in Settings.",
+   "fr": "Choisissez votre langue et l'apparence de Plume. Vous pourrez tout changer plus tard dans Réglages."
+  },
+  {
+   "id": 284,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 285,
+   "en": "Frosted glass over a soft coloured background, in every Plume app.",
+   "fr": "Du verre dépoli sur un fond doux et coloré, dans toutes les applis Plume."
+  },
+  {
+   "id": 286,
+   "en": "Get started",
+   "fr": "Commencer"
+  },
+  {
+   "id": 287,
+   "en": "Report a problem",
+   "fr": "Signaler un problème"
+  },
+  {
+   "id": 288,
+   "en": "Prepares a text about this PC and your Plume apps, to post on the Plume Discord. You see all of it first; Plume sends nothing.",
+   "fr": "Prépare un texte sur ce PC et vos applis Plume, à publier sur le Discord de Plume. Vous le voyez en entier d'abord ; Plume n'envoie rien."
+  },
+  {
+   "id": 289,
+   "en": "Prepare a report",
+   "fr": "Préparer un rapport"
+  },
+  {
+   "id": 290,
+   "en": "Nothing is sent automatically. Below is the whole report: copy it or save it, then post it on the Plume Discord.",
+   "fr": "Rien n'est envoyé automatiquement. Voici le rapport en entier : copiez-le ou enregistrez-le, puis publiez-le sur le Discord de Plume."
+  },
+  {
+   "id": 291,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 292,
+   "en": "Save as a file",
+   "fr": "Enregistrer dans un fichier"
+  },
+  {
+   "id": 293,
+   "en": "Open Discord",
+   "fr": "Ouvrir Discord"
+  },
+  {
+   "id": 294,
+   "en": "Copied to the clipboard.",
+   "fr": "Copié dans le presse-papiers."
+  },
+  {
+   "id": 295,
+   "en": "Could not copy to the clipboard.",
+   "fr": "Impossible de copier dans le presse-papiers."
+  },
+  {
+   "id": 296,
+   "en": "Saved in your Downloads folder: {file}",
+   "fr": "Enregistré dans votre dossier Téléchargements : {file}"
+  },
+  {
+   "id": 297,
+   "en": "Could not save the report: {e}",
+   "fr": "Impossible d'enregistrer le rapport : {e}"
+  },
+  {
+   "id": 298,
+   "en": "Still running the version before: {apps}.",
+   "fr": "Encore sur la version d'avant : {apps}."
+  },
+  {
+   "id": 299,
+   "en": "Restart it",
+   "fr": "La relancer"
+  },
+  {
+   "id": 300,
+   "en": "Restart them",
+   "fr": "Les relancer"
+  },
+  {
+   "id": 301,
+   "en": "Restarting…",
+   "fr": "Relance…"
+  },
+  {
+   "id": 302,
+   "en": "To finish the update, close {app} and open it again.",
+   "fr": "Pour finir la mise à jour, fermez {app} et rouvrez-la."
+  },
+  {
+   "id": 303,
+   "en": "To finish the update, close these apps and open them again: {apps}.",
+   "fr": "Pour finir la mise à jour, fermez ces applis et rouvrez-les : {apps}."
   }
  ]
 }

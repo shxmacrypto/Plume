@@ -256,7 +256,8 @@ pub fn french() -> bool {
     }
     let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
     for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        let cfg = std::fs::read_to_string(f).unwrap_or_default();
+        // (spaces taken out: a file written by hand as "lang": "fr" says the same)
+        let cfg: String = std::fs::read_to_string(f).unwrap_or_default().chars().filter(|c| !c.is_whitespace()).collect();
         if cfg.contains(r#""lang":"fr""#) {
             return true;
         }

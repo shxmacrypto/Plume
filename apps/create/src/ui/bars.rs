@@ -27,7 +27,9 @@ impl App {
         let x0 = w - 3.0 * m::CAPTION_W;
         if self.editing {
             // export, menu, undo, redo
-            let ex = rect(x0 - 12.0 - 104.0, 6.0, 104.0, 30.0);
+            // as wide as its label needs (icon 16, gap 8, 14 on each side), never narrower than in English
+            let ew = (c.text_width(tr("Export"), Font::BodyBold) + 16.0 + 8.0 + 28.0).max(104.0);
+            let ex = rect(x0 - 12.0 - ew, 6.0, ew, 30.0);
             self.pill_icon(c, ex, &icons::EXPORT, tr("Export"), true, Hit::Act(Act::Export));
             let mut bx = ex.x - 8.0 - 32.0;
             self.icon_btn(c, &ui_icons::MORE, rect(bx, 5.0, 32.0, 32.0), Hit::AppMenu, false);
@@ -111,26 +113,45 @@ impl App {
         let mut x = r.x + 16.0;
         let y = r.y + 8.0;
         let title = format!("{} ({})", tr(self.tool.label()), self.tool.key());
-        c.text(&title, rect(x, r.y, 200.0, r.h), Font::BodyBold, p.t1, Align::Left);
-        x += c.text_width(&title, Font::BodyBold).min(200.0) + 20.0;
+        // the tool's name whole (some languages need more than 200 px), up to 30 % of the bar
+        let title_w = c.text_width(&title, Font::BodyBold).min(200.0f32.max(r.w * 0.3));
+        c.text(&title, rect(x, r.y, title_w + 2.0, r.h), Font::BodyBold, p.t1, Align::Left);
+        x += title_w + 20.0;
         let room = r.right() - x - 16.0;
         let small = |c: &mut Canvas, x: f32, label: &str| -> f32 {
             c.text(label, rect(x, r.y, 120.0, r.h), Font::Body, p.t2, Align::Left);
             c.text_width(label, Font::Body) + 8.0
         };
+        let mut clone_hint = None;
         match self.tool {
             Tool::Brush | Tool::Eraser | Tool::Clone | Tool::Cutout => {
                 if self.tool == Tool::Clone {
-                    self.segmented(c, rect(x, y, 160.0, 32.0), &[tr("Clone"), tr("Heal")], self.heal as usize, Sg::CloneMode);
-                    x += 172.0;
+                    let items = [tr("Clone"), tr("Heal")];
+                    let segw = self.segmented_need(c, &items).max(160.0);
+                    self.segmented(c, rect(x, y, segw, 32.0), &items, self.heal as usize, Sg::CloneMode);
+                    x += segw + 12.0;
                 }
                 if self.tool == Tool::Cutout {
                     self.pill_icon(c, rect(x, y, 196.0, 32.0), &icons::WAND, tr("Remove background"), true, Hit::Act(Act::RemoveBg));
                     x += 206.0;
-                    self.segmented(c, rect(x, y, 170.0, 32.0), &[tr("Erase"), tr("Restore")], self.cut_restore as usize, Sg::CutMode);
-                    x += 182.0;
+                    let items = [tr("Erase"), tr("Restore")];
+                    let segw = self.segmented_need(c, &items).max(170.0);
+                    self.segmented(c, rect(x, y, segw, 32.0), &items, self.cut_restore as usize, Sg::CutMode);
+                    x += segw + 12.0;
                 }
-                let sw = ((room - (x - r.x - 16.0)) / 3.0).clamp(110.0, 170.0);
+                let mut sw = ((room - (x - r.x - 16.0)) / 3.0).clamp(110.0, 170.0);
+                if self.tool == Tool::Clone {
+                    // the hint at the end of the bar, if the three sliders can make room for it without overlapping
+                    let hint =
+                        if self.clone_src.is_some() { tr("Paint to copy. Alt+click picks another source.") } else { tr("Alt+click where to copy from.") };
+                    let hw = c.text_width(hint, Font::Body);
+                    // (what is left of the bar, less the hint and its gap, less the two gaps between sliders)
+                    let narrow = ((r.right() - 16.0 - x - hw - 24.0 - 28.0) / 3.0).min(170.0);
+                    if narrow >= 90.0 {
+                        sw = narrow;
+                        clone_hint = Some((hint, hw));
+                    }
+                }
                 self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Size"), Sl::BrushSize);
                 x += sw + 14.0;
                 self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Hardness"), Sl::BrushHard);
@@ -145,13 +166,7 @@ impl App {
                 let sw = 180.0;
                 self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Tolerance"), Sl::FillTol);
                 x += sw + 16.0;
-                c.text(
-                    tr("Click a photo layer to fill an area, a shape or a text to recolour it."),
-                    rect(x, r.y, r.right() - x - 8.0, r.h),
-                    Font::Body,
-                    p.t3,
-                    Align::Left,
-                );
+                bar_hint(c, tr("Click a photo layer to fill an area, a shape or a text to recolour it."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
             }
             Tool::Select => {
                 let si = match self.sel_mode {
@@ -180,21 +195,23 @@ impl App {
                         x += bw + 6.0;
                     }
                 } else {
-                    c.text(tr("Drag on the canvas to select. Shift: square or circle."), rect(x, r.y, r.right() - x - 8.0, r.h), Font::Body, p.t3, Align::Left);
+                    bar_hint(c, tr("Drag on the canvas to select. Shift: square or circle."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
                 }
             }
             Tool::Crop => {
                 let crop = self.crop.unwrap_or(CropState { cx: 0.0, cy: 0.0, w: 0.0, h: 0.0, angle: 0.0, ratio: 0 });
                 let items = [tr("Free"), tr("Original"), "1:1", "4:5", "9:16", "16:9"];
-                let segw = 380.0f32.min(room * 0.5);
+                // the two buttons first (as wide as their words), then the ratios and the slider in what is left
+                let bw = |c: &mut Canvas, s: &str| (c.text_width(s, Font::BodyBold) + 26.0).max(96.0);
+                let (aw, cw) = (bw(c, tr("Apply")), bw(c, tr("Cancel")));
+                let ok = rect(r.right() - 16.0 - aw, y, aw, 32.0);
+                let cancel = rect(ok.x - 8.0 - cw, y, cw, 32.0);
+                let segw = 380.0f32.min(room * 0.5).min(cancel.x - 14.0 - 174.0 - x);
                 self.segmented(c, rect(x, y, segw, 32.0), &items, crop.ratio, Sg::CropRatio);
                 x += segw + 14.0;
                 self.mini_slider(c, rect(x, r.y + 2.0, 160.0, r.h - 4.0), tr("Straighten"), Sl::Straighten);
-                x += 174.0;
-                let ok = rect(r.right() - 16.0 - 96.0, y, 96.0, 32.0);
                 self.pill(c, ok, tr("Apply"), true, Hit::Act(Act::CropApply));
-                self.pill(c, rect(ok.x - 104.0, y, 96.0, 32.0), tr("Cancel"), false, Hit::Act(Act::CropCancel));
-                let _ = x;
+                self.pill(c, cancel, tr("Cancel"), false, Hit::Act(Act::CropCancel));
             }
             Tool::Shape => {
                 let si = match self.new_shape {
@@ -208,13 +225,13 @@ impl App {
                 x += small(c, x, tr("Colour"));
                 self.swatch(c, rect(x, y + 2.0, 40.0, 28.0), self.colour, Ct::Brush);
                 x += 54.0;
-                c.text(tr("Drag on the canvas. Shift keeps proportions."), rect(x, r.y, r.right() - x - 8.0, r.h), Font::Body, p.t3, Align::Left);
+                bar_hint(c, tr("Drag on the canvas. Shift keeps proportions."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
             }
             Tool::Text => {
                 x += small(c, x, tr("Colour"));
                 self.swatch(c, rect(x, y + 2.0, 40.0, 28.0), self.colour, Ct::Brush);
                 x += 54.0;
-                c.text(tr("Click on the canvas to add text, on a text to change it."), rect(x, r.y, r.right() - x - 8.0, r.h), Font::Body, p.t3, Align::Left);
+                bar_hint(c, tr("Click on the canvas to add text, on a text to change it."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
             }
             Tool::Picker => {
                 x += small(c, x, tr("Colour"));
@@ -222,7 +239,7 @@ impl App {
                 x += 54.0;
                 c.text(&self.colour.to_hex(), rect(x, r.y, 90.0, r.h), Font::BodyBold, p.t1, Align::Left);
                 x += 96.0;
-                c.text(tr("Click on the canvas to take its colour."), rect(x, r.y, r.right() - x - 8.0, r.h), Font::Body, p.t3, Align::Left);
+                bar_hint(c, tr("Click on the canvas to take its colour."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
             }
             Tool::Move => {
                 let n = self.sel.len();
@@ -231,18 +248,15 @@ impl App {
                 } else {
                     fill(tr("{a} selected · arrows nudge, Shift+arrows by 10"), &[&n.to_string()])
                 };
-                c.text(&msg, rect(x, r.y, r.right() - x - 8.0, r.h), Font::Body, p.t3, Align::Left);
+                bar_hint(c, &msg, rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
             }
             Tool::Hand => {
-                c.text(tr("Drag to move around. Space does the same with any tool."), rect(x, r.y, r.right() - x - 8.0, r.h), Font::Body, p.t3, Align::Left);
+                bar_hint(c, tr("Drag to move around. Space does the same with any tool."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
             }
         }
-        if self.tool == Tool::Clone {
-            let hint = if self.clone_src.is_some() { tr("Paint to copy. Alt+click picks another source.") } else { tr("Alt+click where to copy from.") };
-            let hx = r.right() - 16.0 - c.text_width(hint, Font::Body);
-            if hx > x + 40.0 {
-                c.text(hint, rect(hx, r.y, r.right() - hx, r.h), Font::Body, p.t3, Align::Left);
-            }
+        if let Some((hint, hw)) = clone_hint {
+            let hx = r.right() - 16.0 - hw;
+            c.text(hint, rect(hx, r.y, hw + 8.0, r.h), Font::Body, p.t3, Align::Left);
         }
     }
 
@@ -250,8 +264,11 @@ impl App {
     pub fn mini_slider(&mut self, c: &mut Canvas, r: Rect, label: &str, sl: Sl) {
         let p = self.pal.clone();
         let (v, lo, hi) = self.slider_get(sl);
-        c.text(label, rect(r.x, r.y + 4.0, r.w - 60.0, 18.0), Font::Small, p.t2, Align::Left);
-        c.text(&self.slider_text(sl, v), rect(r.right() - 64.0, r.y + 4.0, 64.0, 18.0), Font::Small, p.t1, Align::Right);
+        // the label takes what the value leaves (a narrow slider keeps "Hardness" whole next to "70 %")
+        let value = self.slider_text(sl, v);
+        let vw = c.text_width(&value, Font::Small);
+        c.text(label, rect(r.x, r.y + 4.0, (r.w - vw - 8.0).max(r.w - 60.0), 18.0), Font::Small, p.t2, Align::Left);
+        c.text(&value, rect(r.right() - 64.0, r.y + 4.0, 64.0, 18.0), Font::Small, p.t1, Align::Right);
         let ty = r.y + 30.0;
         let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
         c.fill_round(rect(r.x, ty - 2.0, r.w, 4.0), 2.0, p.fill2);
@@ -370,5 +387,20 @@ impl App {
         c.fill_round(r, 19.0, p.solid2);
         c.stroke_round(r, 19.0, p.ring, 1.0);
         c.text(&text, r.inset_xy(16.0, 0.0), Font::Body, p.t1, Align::Center);
+    }
+}
+
+/// A hint in the options bar: on one line when it fits, else on two (the bar is tall enough for two lines of text),
+/// so that longer languages are not cut.
+fn bar_hint(c: &mut Canvas, s: &str, r: Rect, col: Color) {
+    if c.text_width(s, Font::Body) <= r.w {
+        c.text(s, r, Font::Body, col, Align::Left);
+        return;
+    }
+    let h = c.text_height(s, r.w, Font::Body);
+    if h <= r.h - 4.0 {
+        c.text_block(s, rect(r.x, r.y + (r.h - h) / 2.0, r.w, h), Font::Body, col);
+    } else {
+        c.text(s, r, Font::Body, col, Align::Left);
     }
 }

@@ -15,12 +15,15 @@ mod i18n;
 mod i18n_more;
 mod news;
 mod pages;
+mod report;
 mod screen;
+mod stale;
 mod startup;
 mod state;
 #[cfg(feature = "test-hook")]
 mod test_hook;
 mod ui;
+mod welcome;
 
 use plume_ui::{Gfx, Theme, window};
 use std::rc::Rc;
@@ -98,6 +101,8 @@ fn main() {
         w.send_text(&args.join(" "));
         return;
     }
+    // les restes des mises à jour passées, avant que cette fenêtre ne puisse en télécharger une
+    apps::tidy();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = OleInitialize(None);

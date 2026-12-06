@@ -558,3 +558,33 @@ table.nt tr.bad td{color:var(--red)}
 @keyframes upwait{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
 .updb{display:flex;align-items:center;gap:8px;flex:none}
 #menuBtn.updready::after{background:var(--green)}
+
+/* ---------- Glass (Plume Suite > Appearance > Glass) ----------
+   The same look as the other Plume apps: a soft background in the accent colour and its two neighbours, fixed to
+   the window so every surface that paints the background shows the same picture (they stay opaque: what scrolls
+   under a sticky header is still hidden), and cards, fields and menus of translucent glass over it.
+   Not with High contrast. */
+body.glass{
+  --bg:#101014;--bg2:#0d0d11;--hdr1:#131318;--hdr2:#0f0f13;--card:rgba(23,23,29,.42);--solid:rgba(35,35,43,.9);--solid2:rgba(59,59,70,.66);
+  --sep:rgba(255,255,255,.1);--ring:inset 0 0 0 1px rgba(255,255,255,.14);
+  --amb:
+    radial-gradient(64vmax 64vmax at 10% 6%,color-mix(in srgb,var(--acc) 50%,transparent),transparent 72%) fixed,
+    radial-gradient(50vmax 50vmax at 96% 14%,color-mix(in srgb,oklch(from var(--acc) l c calc(h + 26)) 34%,transparent),transparent 72%) fixed,
+    radial-gradient(62vmax 62vmax at 80% 104%,color-mix(in srgb,oklch(from var(--acc) l c calc(h - 22)) 36%,transparent),transparent 72%) fixed,
+    linear-gradient(#0b0b10,#0b0b10) fixed;
+}
+body.glass.light{
+  --bg:#eef0f6;--bg2:#e5e8f0;--hdr1:#f1f3f8;--hdr2:#e9ecf3;--card:rgba(255,255,255,.5);--solid:rgba(255,255,255,.92);--solid2:rgba(231,233,241,.78);
+  --sep:rgba(0,0,0,.09);--ring:inset 0 0 0 1px rgba(255,255,255,.6);
+  --amb:
+    radial-gradient(64vmax 64vmax at 10% 6%,color-mix(in srgb,var(--acc) 30%,transparent),transparent 72%) fixed,
+    radial-gradient(50vmax 50vmax at 96% 14%,color-mix(in srgb,oklch(from var(--acc) l c calc(h + 26)) 22%,transparent),transparent 72%) fixed,
+    radial-gradient(62vmax 62vmax at 80% 104%,color-mix(in srgb,oklch(from var(--acc) l c calc(h - 22)) 24%,transparent),transparent 72%) fixed,
+    linear-gradient(#eef0f6,#eef0f6) fixed;
+}
+body.glass,body.glass #hdr,body.glass #ov,body.glass #ov.full,body.glass .page,body.glass .set,body.glass #dt,body.glass .sh,body.glass table.nt th{background:var(--amb)}
+/* (the colour of the site in the header, Appearance > adaptive tint: laid over the soft background, not instead of it) */
+body.glass.tinted #hdr{background:linear-gradient(color-mix(in srgb,var(--tint) 26%,transparent),color-mix(in srgb,var(--tint) 26%,transparent)),var(--amb)}
+/* (the cards take their transparency from --glass-a and --glass-b, see style07.css; under Glass these values replace the app's own Transparency setting) */
+body.glass{--glass-a:.44;--glass-b:26px}
+body.glass.light{--glass-a:.5}

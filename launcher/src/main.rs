@@ -214,7 +214,8 @@ fn apps() -> impl Iterator<Item = App> {
 }
 
 /// Écrit un fichier même s'il est en cours d'utilisation : un exe ou une DLL chargés ne peuvent pas être
-/// remplacés, mais peuvent être renommés. L'ancien est mis de côté (*.old), effacé au démarrage suivant.
+/// remplacés, mais peuvent être renommés. L'ancien est mis de côté (*.old) : Plume Suite l'efface à son démarrage
+/// suivant (`tidy`), et la prochaine écriture ici aussi.
 /// Renvoie vrai si l'ancien fichier était encore utilisé (programme ouvert).
 fn put(dir: &Path, name: &str, files: &mut Payload) -> io::Result<bool> {
     write_file(&dir.join(name), files.get(name)?)
@@ -439,6 +440,8 @@ fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
     if !sandbox() {
         run(&dir.join("plume-suite.exe"), &["--unregister"]);
     }
+    // les installeurs téléchargés par les mises à jour ne sont pas des données : ils partent avec les programmes
+    let _ = fs::remove_dir_all(local_appdata().join(r"Plume\Suite\updates"));
     // cet installeur tourne depuis le dossier : cmd l'efface une fois fermé
     let _ = Command::new("cmd")
         .raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display()))

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "version": "1.7.0",
+  "apps": [
+    "web",
+    "fex",
+    "music",
+    "calendar"
+  ],
+  "items": [
+    {
+      "app": "suite",
+      "title": {
+        "en": "Glass, in every app",
+        "fr": "Le verre, dans toutes les applis"
+      },
+      "text": {
+        "en": "Settings > Appearance > Glass turns cards, menus and dialogs into frosted glass, over a soft background in each app's colour. Off by default; the other apps follow the next time they open.",
+        "fr": "Réglages > Apparence > Verre transforme les cartes, les menus et les dialogues en verre dépoli, sur un fond doux à la couleur de chaque appli. Désactivé par défaut ; les autres applis suivent à leur prochaine ouverture."
+      },
+      "picture": {
+        "dark": "glass-dark.jpg",
+        "light": "glass-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "A welcome on first launch",
+        "fr": "Un accueil au premier lancement"
+      },
+      "text": {
+        "en": "On a new PC, one screen offers the language, the theme and Glass, each applied as you click. It shows once, and never after an update.",
+        "fr": "Sur un nouveau PC, un écran propose la langue, le thème et le Verre, appliqués à chaque clic. Il s'affiche une seule fois, et jamais après une mise à jour."
+      },
+      "picture": {
+        "dark": "welcome-dark.jpg",
+        "light": "welcome-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Report a problem",
+        "fr": "Signaler un problème"
+      },
+      "text": {
+        "en": "Settings > Repair prepares a short report about your PC and your Plume apps, to post on Discord. You read all of it first; Plume sends nothing.",
+        "fr": "Réglages > Réparer prépare un court rapport sur votre PC et vos applis Plume, à poster sur Discord. Vous le lisez en entier d'abord ; Plume n'envoie rien."
+      },
+      "picture": {
+        "dark": "report-dark.jpg",
+        "light": "report-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Plume Music follows Glass",
+        "fr": "Plume Music suit le Verre"
+      },
+      "text": {
+        "en": "With Glass on in Plume Suite, Plume Music shows its own Liquid glass. Its own switch decides again as soon as you touch it.",
+        "fr": "Avec le Verre activé dans Plume Suite, Plume Music affiche son propre Liquid glass. Son interrupteur décide à nouveau dès que vous y touchez."
+      },
+      "picture": {
+        "dark": "music-dark.jpg",
+        "light": "music-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Updates leave nothing behind",
+        "fr": "Les mises à jour ne laissent rien traîner"
+      },
+      "text": {
+        "en": "After an update, Plume Suite removes the old program files and the installer it downloaded, and offers to restart the apps still running the version before. Your settings and data stay.",
+        "fr": "Après une mise à jour, Plume Suite supprime les anciens fichiers de programme et l'installeur téléchargé, et propose de relancer les applis restées sur la version d'avant. Vos réglages et vos données restent."
+      }
+    }
+  ]
+}

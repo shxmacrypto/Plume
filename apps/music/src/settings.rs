@@ -29,7 +29,15 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Liquid glass: the sidebar, the player bar, menus, cards and the panels of "Now playing" become glass that bends
     /// and frosts what is behind it, with bouncier movements (asks more of the graphics card). Off: as before.
+    /// This is the glass IN EFFECT (`settle_glass`): the person's own choice once they made one, otherwise the Glass
+    /// switch of Plume Suite. Not written to the file.
+    #[serde(skip)]
     pub glass: bool,
+    /// The person's own choice of Liquid glass (kept under the old name: files from before say what they chose).
+    #[serde(rename = "glass")]
+    pub glass_own: bool,
+    /// The person has set Music's own switch: from then on their choice wins over Plume Suite's Glass switch.
+    pub glass_chosen: bool,
     /// 0 subtle (more frost, a light bend), 1 strong (clearer, a deep bend, colors split at the rim).
     pub glass_strength: u8,
     pub crossfade: f32,
@@ -113,6 +121,8 @@ impl Default for Settings {
             animated_covers: true,
             reduce_motion: false,
             glass: false,
+            glass_own: false,
+            glass_chosen: false,
             glass_strength: 0,
             crossfade: 0.0,
             gapless: true,
@@ -163,7 +173,21 @@ impl Settings {
         data_dir().join("settings.json")
     }
     pub fn load() -> Settings {
-        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut s: Settings = std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        s.settle_glass(plume_ui::look::suite_glass());
+        s
+    }
+
+    /// Sets `glass`, the Liquid glass in effect, from the person's choice and Plume Suite's Glass switch (`suite`).
+    pub fn settle_glass(&mut self, suite: bool) {
+        self.glass = glass_in_effect(self.glass_own, self.glass_chosen, suite);
+    }
+
+    /// The person sets Music's own switch: their choice, from now on.
+    pub fn choose_glass(&mut self, on: bool) {
+        self.glass_own = on;
+        self.glass_chosen = true;
+        self.glass = on;
     }
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
@@ -199,9 +223,59 @@ impl Settings {
     }
 }
 
+/// Liquid glass in effect: the person's own choice once they set Music's switch (`chosen`); before that, Plume
+/// Suite's Glass switch (`suite`). A file from before this rule that says "on" was the person's doing (the switch was
+/// off by default), so it stays on.
+pub fn glass_in_effect(own: bool, chosen: bool, suite: bool) -> bool {
+    if chosen { own } else { own || suite }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn liquid_glass_follows_the_suite_until_the_person_chooses() {
+        // never touched: Plume Suite's Glass switch decides
+        assert!(!glass_in_effect(false, false, false));
+        assert!(glass_in_effect(false, false, true));
+        // their own choice wins, either way
+        assert!(glass_in_effect(true, true, false));
+        assert!(!glass_in_effect(false, true, true));
+        assert!(glass_in_effect(true, true, true));
+        // a file from before (1.4 to 1.6) with the glass switched on by the person: still on
+        assert!(glass_in_effect(true, false, false));
+    }
+
+    #[test]
+    fn liquid_glass_in_a_settings_file() {
+        // a file from before: "glass" is the person's own choice, nothing says they chose
+        let mut old: Settings = serde_json::from_str(r#"{"glass":false}"#).unwrap();
+        old.settle_glass(true);
+        assert!(old.glass && !old.glass_own && !old.glass_chosen);
+        let mut on: Settings = serde_json::from_str(r#"{"glass":true}"#).unwrap();
+        on.settle_glass(false);
+        assert!(on.glass);
+        // the switch set to off by the person while the suite's Glass is on: off, and it stays so in the file
+        let mut s = Settings::default();
+        s.settle_glass(true);
+        assert!(s.glass);
+        s.choose_glass(false);
+        assert!(!s.glass);
+        let text = serde_json::to_string(&s).unwrap();
+        let mut again: Settings = serde_json::from_str(&text).unwrap();
+        again.settle_glass(true);
+        assert!(!again.glass && again.glass_chosen);
+        // the glass in effect is never written: following the suite does not become the person's choice
+        let mut follows = Settings::default();
+        follows.settle_glass(true);
+        let v: serde_json::Value = serde_json::to_value(&follows).unwrap();
+        assert_eq!((v["glass"].as_bool(), v["glass_chosen"].as_bool()), (Some(false), Some(false)));
+        // and chosen on: written on
+        follows.choose_glass(true);
+        let v: serde_json::Value = serde_json::to_value(&follows).unwrap();
+        assert_eq!((v["glass"].as_bool(), v["glass_chosen"].as_bool()), (Some(true), Some(true)));
+    }
 
     #[test]
     fn glass_is_off_by_default_and_old_files_keep_it_off() {

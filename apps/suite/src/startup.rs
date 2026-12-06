@@ -103,6 +103,10 @@ pub fn set(on: bool) {
 /// Après une installation ou une mise à jour (`--register`). `before` : la version remplacée, None la première fois.
 pub fn registered(before: Option<&str>) {
     stop_waiting();
+    // an update never shows the first-launch screen
+    if before.is_some() {
+        crate::welcome::after_update();
+    }
     let s = State::change(|s| {
         // une première installation n'a pas de « nouveautés » ; une mise à jour les montrera une fois
         match before {

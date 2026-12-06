@@ -494,7 +494,7 @@ fn hub_look() -> serde_json::Value {
         _ => plume_ui::look::accent(None),
     };
     let hex = accent.map(|c| format!("#{:02x}{:02x}{:02x}", (c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8));
-    serde_json::json!({ "theme": theme, "accent": hex.unwrap_or_default() })
+    serde_json::json!({ "theme": theme, "accent": hex.unwrap_or_default(), "glass": hub.glass })
 }
 
 fn main() {

@@ -83,6 +83,8 @@ function applyCfg() {
   const hub = (S && S.hub) || {};
   const theme = c.theme === 'system' && hub.theme ? hub.theme : c.theme;
   const light = theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+  // Glass (Plume Suite > Appearance): a soft background in the accent colour, surfaces of glass (style.css)
+  b.toggle('glass', !!hub.glass && !c.contrast);
   b.toggle('light', light); b.toggle('hc', !!c.contrast); b.toggle('rm', !!c.motion); b.toggle('big', !!c.bigTargets); b.toggle('fr', !!c.focusRings);
   b.toggle('vt', c.tabs === 'v'); b.toggle('vtn', c.tabs === 'v' && store.get('vtn', false));
   const acc = ((!c.accent || c.accent === '#0a84ff') && hub.accent) || c.accent || '#0a84ff';

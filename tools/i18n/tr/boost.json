@@ -286,7 +286,7 @@
 "284": "Animasyon, gölge veya solma yok; metin pürüzsüz kalır.",
 "285": "Sistem › Gelişmiş › Performans seçeneklerindeki “En iyi performans için ayarla” seçeneği; yalnızca ekran yazı tiplerinin kenarlarını yumuşatma ve küçük resimler korunur: pencere ve görev çubuğu animasyonları, menü solmaları ve gölgeler kapatılır.",
 "286": "Pencereler anında tepki verir (200 ms'lik animasyon yok) ve masaüstü daha az GPU kullanır: tümleşik grafikte ve eski bilgisayarlarda fark edilir, oyun bilgisayarında görünmez.",
-"287": "Windows daha sade görünür. Oturum kapatıldıktan sonra etkili olur.",
+"287": "Pencereler daha sade görünür. Oturum kapatıldıktan sonra etkili olur.",
 "288": "Windows'un bu seçenek için yazdığı değerlerin aynısı: UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (özel).",
 "289": "Pencereler 200 ms'lik animasyon olmadan açılır ve simge durumuna küçülür; tümleşik grafikte dwm.exe'nin Görev Yöneticisi › GPU değeri düşer.",
 "290": "Saydamlık efekti yok",
@@ -519,5 +519,7 @@
 "517": "Anlık görüntüler her zaman bu bilgisayara kaydedilir; Plume Backup başka bir yerde tarihli kopyalar tutar.",
 "518": "Nasıl doğrulanır",
 "519": "Ölçülebilir etkisi yok: sunulmuyor",
-"520": "Popüler “optimize edici” anahtarları ve Plume Boost'un bunları neden dışarıda bıraktığı. Yukarıdaki her ayarın belgelenmiş ve doğrulayabileceğiniz bir etkisi vardır."
+"520": "Popüler “optimize edici” anahtarları ve Plume Boost'un bunları neden dışarıda bıraktığı. Yukarıdaki her ayarın belgelenmiş ve doğrulayabileceğiniz bir etkisi vardır.",
+"521": "İşlemci prize takılıyken tam hızda kalır.",
+"522": "Microsoft çoğu bilgisayar için Dengeli'yi önerir; Windows 11 Ayarlar'daki Güç modu seçimi bunun üzerinde çalışır."
 }

@@ -4,6 +4,11 @@
 use super::{App, Ct, Field, Hit, Sg, Sl, Tg};
 use plume_ui::{Align, Canvas, Color, Font, Rect, icons::Icon, rect};
 
+/// Room around a segment's label: 2 px of inset and 4 px of margin on each side, plus a little air.
+const SEG_PAD: f32 = 14.0;
+/// The least room around a label, when a row of segments is short of space: 2 px of inset and 1 px on each side.
+const SEG_PAD_TIGHT: f32 = 7.0;
+
 impl App {
     /// A rounded button: primary (accent) or quiet.
     pub fn pill(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, hit: Hit) {
@@ -95,9 +100,30 @@ impl App {
     pub fn segmented(&mut self, c: &mut Canvas, r: Rect, items: &[&str], sel: usize, sg: Sg) {
         let p = self.pal.clone();
         c.fill_round(r, r.h / 2.0, p.fill);
-        let w = r.w / items.len() as f32;
+        // equal segments; when a label does not fit its share (longer words in some languages), each segment
+        // gets the width of its label and the room left is shared; when even that is too wide, the margins
+        // around the labels get thinner before anything is cut
+        let n = items.len() as f32;
+        let text: Vec<f32> = items.iter().map(|l| c.text_width(l, Font::BodyBold)).collect();
+        let share = |pad: f32| -> Option<Vec<f32>> {
+            let total: f32 = text.iter().map(|t| t + pad).sum();
+            (total <= r.w).then(|| text.iter().map(|t| t + pad + (r.w - total) / n).collect())
+        };
+        let widths: Vec<f32> = if text.iter().all(|&t| t + SEG_PAD <= r.w / n) {
+            vec![r.w / n; items.len()]
+        } else if let Some(w) = share(SEG_PAD).or_else(|| share(SEG_PAD_TIGHT)) {
+            w
+        } else {
+            let total: f32 = text.iter().map(|t| t + SEG_PAD_TIGHT).sum();
+            text.iter().map(|t| (t + SEG_PAD_TIGHT) * r.w / total).collect()
+        };
+        let mut sx = r.x;
         for (i, label) in items.iter().enumerate() {
-            let s = rect(r.x + i as f32 * w, r.y, w, r.h).inset(2.0);
+            let w = widths[i];
+            let s = rect(sx, r.y, w, r.h).inset(2.0);
+            sx += w;
+            // the label's margin: 4 px, less in a segment that is only just wide enough
+            let margin = ((s.w - text[i]) / 2.0 - 1.0).clamp(1.0, 4.0);
             let hit = Hit::Seg(sg, i);
             if i == sel {
                 c.fill_round(s, s.h / 2.0, p.fill2.over(p.solid));
@@ -105,9 +131,14 @@ impl App {
             } else if self.hovered(&hit) {
                 c.fill_round(s, s.h / 2.0, p.hover);
             }
-            c.text(label, s.inset_xy(4.0, 0.0), if i == sel { Font::BodyBold } else { Font::Body }, if i == sel { p.t1 } else { p.t2 }, Align::Center);
+            c.text(label, s.inset_xy(margin, 0.0), if i == sel { Font::BodyBold } else { Font::Body }, if i == sel { p.t1 } else { p.t2 }, Align::Center);
             self.hits.add(s, hit);
         }
+    }
+
+    /// The width segments need to show every label whole.
+    pub fn segmented_need(&mut self, c: &mut Canvas, items: &[&str]) -> f32 {
+        items.iter().map(|l| c.text_width(l, Font::BodyBold) + SEG_PAD).sum()
     }
 
     /// Segments showing icons.

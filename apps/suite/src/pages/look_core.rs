@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 /// The places of the page: the three themes (1 + i), the two named accents, the swatches (20 + i), the sizes
 /// (40 + i), the switch and the button of the preview, and "Back to the defaults".
 pub const THEME: u16 = 1;
+pub const GLASS: u16 = 5;
 pub const ACCENT_WINDOWS: u16 = 10;
 pub const ACCENT_DEFAULT: u16 = 11;
 pub const SWATCH: u16 = 20;
@@ -31,6 +32,7 @@ pub fn chosen(n: u16, c: Choice) -> Option<Choice> {
     let i = n as usize;
     match n {
         THEME..=3 => Some(Choice { mode: MODES[i - THEME as usize], ..c }),
+        GLASS => Some(Choice { glass: !c.glass, ..c }),
         ACCENT_WINDOWS => Some(Choice { accent: Accent::Windows, ..c }),
         ACCENT_DEFAULT => Some(Choice { accent: Accent::Default, ..c }),
         _ if (SWATCH..SWATCH + SWATCHES.len() as u16).contains(&n) => Some(Choice { accent: Accent::Color(Color::hex(SWATCHES[i - SWATCH as usize].0)), ..c }),
@@ -56,6 +58,10 @@ pub fn writes(old: Choice, new: Choice) -> Vec<(&'static str, Value)> {
     }
     if old.scale != new.scale {
         out.push(("scale", scale_value(new.scale)));
+    }
+    if old.glass != new.glass {
+        // (off is the absence of the key, as before this choice existed)
+        out.push(("glass", if new.glass { Value::Bool(true) } else { Value::Null }));
     }
     out
 }
@@ -100,7 +106,7 @@ mod tests {
             assert_eq!(chosen(SCALE + i as u16, start).unwrap().scale, *s);
             assert_eq!(scale_place(*s), Some(SCALE + i as u16));
         }
-        let custom = Choice { mode: Mode::Dark, accent: Accent::Color(Color::hex(0x123456)), scale: 1.5 };
+        let custom = Choice { mode: Mode::Dark, accent: Accent::Color(Color::hex(0x123456)), scale: 1.5, glass: false };
         assert_eq!(chosen(DEFAULTS, custom), Some(Choice::default()));
         assert_eq!(chosen(ACCENT_DEFAULT, custom).unwrap().accent, Accent::Default);
         // not choices
@@ -132,7 +138,7 @@ mod tests {
         // the file the page writes is the file every app reads
         let mut all = Map::new();
         all.insert("lang".into(), Value::from("fr"));
-        let want = Choice { mode: Mode::Dark, accent: Accent::Windows, scale: 1.25 };
+        let want = Choice { mode: Mode::Dark, accent: Accent::Windows, scale: 1.25, glass: false };
         for (k, v) in writes(Choice::default(), want) {
             all.insert(k.into(), v);
         }

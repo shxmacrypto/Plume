@@ -27,22 +27,47 @@ pub struct NowArt {
     /// The song whose title is shown, and since when.
     song: Option<String>,
     song_at: Instant,
+    /// During a crossfade of the songs: how far the sound has moved to the coming one (the covers follow it, not
+    /// a clock of their own).
+    crossing: Option<f32>,
 }
 
 impl NowArt {
     pub fn new() -> NowArt {
         let now = Instant::now();
-        NowArt { shown: None, before: None, at: now, song: None, song_at: now }
+        NowArt { shown: None, before: None, at: now, song: None, song_at: now, crossing: None }
     }
     /// How far the cover's crossfade is (1: over).
     fn fade(&self) -> f32 {
-        ramp(self.at.elapsed().as_secs_f32(), 0.0, 0.45)
+        self.crossing.unwrap_or_else(|| ramp(self.at.elapsed().as_secs_f32(), 0.0, 0.45))
     }
     fn title(&self) -> f32 {
         ramp(self.song_at.elapsed().as_secs_f32(), 0.0, 0.30)
     }
     pub fn moving(&self) -> bool {
-        self.before.is_some() || self.song_at.elapsed().as_secs_f32() < 0.30
+        // (a crossfade of the songs moves with the sound: it is not a movement of "Now playing" itself)
+        self.crossing.is_none() && (self.before.is_some() || self.song_at.elapsed().as_secs_f32() < 0.30)
+    }
+    /// A crossfade of the songs: the cover of the song going under the coming one's, `k` of the way.
+    pub fn cross(&mut self, from: Option<String>, to: Option<String>, k: f32, song: String) {
+        self.before = from;
+        self.shown = to;
+        self.crossing = Some(k);
+        self.song_to(Some(song));
+    }
+    /// The song whose title is on screen, without a fade of its own (it already came with a crossfade).
+    pub fn song_to(&mut self, song: Option<String>) {
+        if self.song != song {
+            self.song = song;
+            let now = Instant::now();
+            self.song_at = now.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(now);
+        }
+    }
+    /// The crossfade is over (or gone): this cover alone, at once.
+    pub fn settle(&mut self, shown: Option<String>) {
+        self.crossing = None;
+        self.before = None;
+        self.shown = shown;
     }
 }
 
@@ -185,6 +210,10 @@ impl App {
 
     /// The song or its cover changed: the new one fades in over the old one, once it is ready.
     fn follow_song(&mut self) {
+        // (a crossfade of the songs sets them itself, with the sound: see cross.rs)
+        if self.xf.is_some() {
+            return;
+        }
         let cur = self.current().cloned();
         let key = cur.as_ref().map(|t| t.key.clone());
         if self.now_art.song != key {
@@ -219,14 +248,61 @@ impl App {
         let list = [(self.now_art.before.clone(), 1.0), (self.now_art.shown.clone(), if self.now_art.before.is_some() { k } else { 1.0 })];
         let mut drawn = false;
         for (src, opacity) in list {
-            let Some(a) = src.as_ref().and_then(|s| self.arts.get(s)).cloned() else { continue };
-            let side = r.w.max(r.h) * 1.04;
-            let q = rect(r.x + (r.w - side) / 2.0, r.y + (r.h - side) / 2.0, side, side);
-            let wic = self.wic.clone();
-            c.image(a.blur_key, q, opacity * k_all, || art::from_pixels(&wic, &a.blur));
-            drawn = true;
+            if let Some(s) = src {
+                drawn |= self.paint_cover_bg(c, r, &s, opacity * k_all);
+            }
         }
         drawn
+    }
+
+    /// One cover filling the window (blurred), at `opacity`. False: it is not ready.
+    fn paint_cover_bg(&mut self, c: &mut Canvas, r: Rect, src: &str, opacity: f32) -> bool {
+        let Some(a) = self.arts.get(src).cloned() else { return false };
+        let side = r.w.max(r.h) * 1.04;
+        let q = rect(r.x + (r.w - side) / 2.0, r.y + (r.h - side) / 2.0, side, side);
+        let wic = self.wic.clone();
+        c.image(a.blur_key, q, opacity, || art::from_pixels(&wic, &a.blur));
+        true
+    }
+
+    /// One song's background: its music video when there is one, else the chosen background with its cover (`cover`:
+    /// None for the covers "Now playing" shows, else that song's). `main`: the current song's video, else the other
+    /// one's (a crossfade). Returns how much video is on screen and whether a background was drawn.
+    fn paint_scene(&mut self, c: &mut Canvas, r: Rect, k: f32, main: bool, cover: Option<Option<String>>) -> (f32, bool) {
+        let a = if self.wants_clip() { self.side_clip(main) } else { None };
+        #[cfg(feature = "test-hook")]
+        let coming = main == self.xf.as_ref().is_none_or(|x| x.landed);
+        if a.is_some_and(|a| a >= 1.0) && self.paint_side_clip(c, r, k, main) {
+            #[cfg(feature = "test-hook")]
+            if coming {
+                self.xf_note(6, 1.0);
+                self.xf_note(7, 1.0);
+            }
+            return (1.0, true);
+        }
+        let drawn = match self.set.background.clone().as_str() {
+            "gif" => self.paint_gif(c, r, k),
+            "plain" => true,
+            _ => match cover {
+                None => self.paint_picture(c, r, k),
+                Some(Some(s)) => self.paint_cover_bg(c, r, &s, k),
+                Some(None) => false,
+            },
+        };
+        // a music video that came late (a crossfade moved to its song before it was there): it fades in over that
+        let mut vid = 0.0;
+        if let Some(a) = a.filter(|a| *a < 1.0)
+            && self.paint_side_clip(c, r, k * a, main)
+        {
+            vid = a;
+        }
+        #[cfg(feature = "test-hook")]
+        if coming {
+            // (the coming song's video, or the current one's after: its own fade-in and whether it is drawn)
+            self.xf_note(6, a.map_or(-1.0, |a| a as f64));
+            self.xf_note(7, if vid > 0.0 { 1.0 } else { 0.0 });
+        }
+        (vid, drawn)
     }
 
     /// The background of "Now playing", more or less there (`k`).
@@ -245,21 +321,33 @@ impl App {
         // each part is as transparent as the whole must be: no layer to blend
         c.fill(r, Color::hex(0x0b0b0e).fade(k));
         // the music video when there is one (otherwise: the cover and its colors)
-        let clip = self.wants_clip() && self.paint_clip(c, r, k);
-        let style = self.set.background.as_str();
-        let drawn = match style {
-            _ if clip => true,
-            "gif" => self.paint_gif(c, r, k),
-            "plain" => true,
-            _ => self.paint_picture(c, r, k),
+        let own = !matches!(self.set.background.as_str(), "gif" | "plain" | "blur");
+        // (how much of its colors' glow a scene wants: none over a video)
+        let glow_of = |(vid, drawn): (f32, bool)| (1.0 - vid) * if !drawn || own { if drawn { 0.30 } else { 0.62 } } else { 0.0 };
+        let (vid, glow) = match self.cross_picture() {
+            // a crossfade of the songs: the one coming over the one going, as much as the sound has moved to it
+            Some((kx, main_going)) => {
+                let src = |k: Option<&String>| k.and_then(|k| self.lib.tracks.get(k)).and_then(art::source);
+                let x = self.xf.as_ref();
+                let (from, to) = (src(x.map(|x| &x.from)), src(x.map(|x| &x.to)));
+                let a = self.paint_scene(c, r, k, main_going, Some(from));
+                let b = self.paint_scene(c, r, k * kx, !main_going, Some(to));
+                (lerp(a.0, b.0, kx), lerp(glow_of(a), glow_of(b), kx))
+            }
+            None => {
+                self.warm_clip_other(c);
+                let a = self.paint_scene(c, r, k, true, None);
+                (a.0, glow_of(a))
+            }
         };
+        let clip = vid >= 0.999;
         // the cover's colors, drifting slowly over it ("blur": the cover alone)
-        if !clip && (!drawn || !matches!(self.set.background.as_str(), "gif" | "plain" | "blur")) {
+        if glow > 0.0 {
             let pal = self.backdrop_colors();
             let t = if self.reduced() { 0.0 } else { self.t0.elapsed().as_secs_f32() };
             let (w, h) = (r.w, r.h);
             let size = w.max(h) * 0.75;
-            let strong = if drawn { 0.30 } else { 0.62 } * k;
+            let strong = glow * k;
             for (i, col) in pal.iter().cycle().take(5).enumerate() {
                 let f = i as f32;
                 let cx = r.x + w * (0.5 + 0.38 * (t * (0.05 + f * 0.013) + f * 1.9).sin());
@@ -273,8 +361,8 @@ impl App {
             _ if stage => 0.2,
             _ if clip => 0.5,
             "gif" => 0.5,
-            "plain" => 0.1,
-            _ => 0.34,
+            "plain" => lerp(0.1, 0.5, vid),
+            _ => lerp(0.34, 0.5, vid),
         };
         veil(c, r, side, all * k, if self.set.background == "plain" { 0.0 } else { 0.34 * k });
         let foot = if stage { 0.3 } else { 0.5 };
@@ -444,10 +532,19 @@ impl App {
         let ty = at.ty + slide(title);
         let band = rect(tx - 20.0, ty - 10.0, tw + 40.0, 84.0);
         let words = if still { 1.0 } else { self.now_art.title() };
+        // a crossfade of the songs: the title going fades out, then the coming one in, with the sound
+        let titles = match self.cross_titles() {
+            Some((a, b, k)) => vec![(a, 1.0 - ramp(k, 0.0, 0.55)), (b, ramp(k, 0.45, 1.0))],
+            None => vec![(t.clone(), words)],
+        };
         draw::layer(c, band, title, |c| {
-            draw::text(c, &t.title, rect(tx, ty, tw - 50.0, 36.0), 26.0, 800, white.fade(words), Align::Left);
+            for (song, words) in &titles {
+                if *words > 0.003 {
+                    draw::text(c, &song.title, rect(tx, ty, tw - 50.0, 36.0), 26.0, 800, white.fade(*words), Align::Left);
+                    c.text(&song.artist, rect(tx, ty + 36.0, tw - 50.0, 24.0), Font::Title, dim.fade(*words), Align::Left);
+                }
+            }
             self.hits.add(rect(tx, ty, tw - 50.0, 36.0), Hit::NowTitle);
-            c.text(&t.artist, rect(tx, ty + 36.0, tw - 50.0, 24.0), Font::Title, dim.fade(words), Align::Left);
             self.hits.add(rect(tx, ty + 36.0, tw - 50.0, 24.0), Hit::NowArtist);
             let heart = rect(tx + tw - 40.0, ty + 10.0, 40.0, 40.0);
             if t.liked {

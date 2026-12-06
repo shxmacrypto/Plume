@@ -526,7 +526,7 @@ impl App {
                     "gif_everywhere" => s.gif_everywhere = !s.gif_everywhere,
                     "animated_covers" => s.animated_covers = !s.animated_covers,
                     "reduce_motion" => s.reduce_motion = !s.reduce_motion,
-                    "glass" => s.glass = !s.glass,
+                    "glass" => s.choose_glass(!s.glass),
                     "gapless" => s.gapless = !s.gapless,
                     "normalize" => s.normalize = !s.normalize,
                     "autoplay" => s.autoplay = !s.autoplay,

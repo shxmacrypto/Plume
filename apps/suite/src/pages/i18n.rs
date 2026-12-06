@@ -85,6 +85,11 @@ pub fn tr(en: &'static str) -> &'static str {
             "S'applique ici tout de suite, et dans les autres applis Plume à leur prochaine ouverture."
         }
         "Theme" => "Thème",
+        "Glass" => "Verre",
+        "Glass in every app" => "Du verre dans toutes les applis",
+        "Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card." => {
+            "Des panneaux de verre dépoli sur un fond doux à la couleur de chaque appli, dans toutes les applis Plume. Cela demande un peu plus à la carte graphique."
+        }
         "Like Windows" => "Comme Windows",
         "Light" => "Clair",
         "Dark" => "Sombre",
@@ -372,6 +377,37 @@ pub fn tr(en: &'static str) -> &'static str {
         "Going back…" => "Retour en arrière…",
         "Back to version {v}." => "Revenu à la version {v}.",
         "Could not go back: {e}" => "Impossible de revenir en arrière : {e}",
+        // the first-launch screen (welcome.rs)
+        "Welcome to Plume Suite" => "Bienvenue dans Plume Suite",
+        "Choose your language and how Plume looks. You can change all of this later in Settings." => {
+            "Choisissez votre langue et l'apparence de Plume. Vous pourrez tout changer plus tard dans Réglages."
+        }
+        "Language" => "Langue",
+        "Frosted glass over a soft coloured background, in every Plume app." => "Du verre dépoli sur un fond doux et coloré, dans toutes les applis Plume.",
+        "Get started" => "Commencer",
+        // Report a problem (repair.rs, report.rs)
+        "Report a problem" => "Signaler un problème",
+        "Prepares a text about this PC and your Plume apps, to post on the Plume Discord. You see all of it first; Plume sends nothing." => {
+            "Prépare un texte sur ce PC et vos applis Plume, à publier sur le Discord de Plume. Vous le voyez en entier d'abord ; Plume n'envoie rien."
+        }
+        "Prepare a report" => "Préparer un rapport",
+        "Nothing is sent automatically. Below is the whole report: copy it or save it, then post it on the Plume Discord." => {
+            "Rien n'est envoyé automatiquement. Voici le rapport en entier : copiez-le ou enregistrez-le, puis publiez-le sur le Discord de Plume."
+        }
+        "Copy" => "Copier",
+        "Save as a file" => "Enregistrer dans un fichier",
+        "Open Discord" => "Ouvrir Discord",
+        "Copied to the clipboard." => "Copié dans le presse-papiers.",
+        "Could not copy to the clipboard." => "Impossible de copier dans le presse-papiers.",
+        "Saved in your Downloads folder: {file}" => "Enregistré dans votre dossier Téléchargements : {file}",
+        "Could not save the report: {e}" => "Impossible d'enregistrer le rapport : {e}",
+        // the apps still running the version before an update (stale.rs)
+        "Still running the version before: {apps}." => "Encore sur la version d'avant : {apps}.",
+        "Restart it" => "La relancer",
+        "Restart them" => "Les relancer",
+        "Restarting…" => "Relance…",
+        "To finish the update, close {app} and open it again." => "Pour finir la mise à jour, fermez {app} et rouvrez-la.",
+        "To finish the update, close these apps and open them again: {apps}." => "Pour finir la mise à jour, fermez ces applis et rouvrez-les : {apps}.",
         _ => en,
     }
 }

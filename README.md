@@ -26,7 +26,7 @@
 
 | App | What it is |
 |---|---|
-| **Plume Suite** | The app that installs, opens, updates and removes the others, and where you choose the language (eleven of them) and the look of them all. Its *Today* tab shows one line per app (the song playing, your next event, the last backup…); its settings list what starts with Windows and every keyboard shortcut, move everything to another PC in one file, check and repair the apps, and go back to the version before. Nothing to download: the installer holds them all. |
+| **Plume Suite** | The app that installs, opens, updates and removes the others, and where you choose the language (eleven of them) and the look of them all, frosted glass included. Its *Today* tab shows one line per app (the song playing, your next event, the last backup…); its settings list what starts with Windows and every keyboard shortcut, move everything to another PC in one file, check and repair the apps, go back to the version before, and prepare a problem report that you read before sharing it. Nothing to download: the installer holds them all. |
 | **Plume Web** | An ultra-light web browser on the WebView2 engine already in Windows. |
 | **[Plume FEx](apps/fex)** | A file explorer that opens folders in milliseconds and searches the whole PC as you type, without administrator rights. |
 | **[Plume Viewer](apps/viewer)** | Control this PC from your phone or any browser: scan a QR code, accept, and the screen, mouse and keyboard are yours. Direct and encrypted. |

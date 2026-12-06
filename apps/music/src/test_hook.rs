@@ -22,6 +22,7 @@
 //!   {"cmd":"wheel","x":1,"y":1,"dy":-3}    the mouse wheel (the page scrolls smoothly)
 //!   {"cmd":"scroll_frames"}                the images drawn while the page scrolled (then forgotten)
 //!   {"cmd":"latin"}                        the lyrics' readings in Latin letters (offered, on, lines, drawn)
+//!   {"cmd":"xf","log":true,"clear":true}   a crossfade on screen: the mix heard and drawn, events, each image's numbers
 
 use crate::ui::{App, View};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -127,8 +128,12 @@ fn run(sender: &Sender, line: &str) -> String {
                     let v = &cmd["value"];
                     let mut s = serde_json::to_value(&app.set).unwrap_or_default();
                     s[k] = v.clone();
-                    match serde_json::from_value(s) {
-                        Ok(new) => {
+                    match serde_json::from_value::<crate::settings::Settings>(s) {
+                        Ok(mut new) => {
+                            // (Music's own glass switch: set as the person sets it, their choice from then on)
+                            if k == "glass" {
+                                new.choose_glass(v.as_bool().unwrap_or(false));
+                            }
                             app.set = new;
                             app.gif = None;
                             app.gif_failed = false;
@@ -326,6 +331,7 @@ fn run(sender: &Sender, line: &str) -> String {
                             "rect": o.map(|o| o.rect()),
                             "minimized": app.win.is_minimized(),
                             "theme": app.set.overlay_theme,
+                            "sung": app.overlay_sung(),
                         })
                     }
                 }
@@ -379,6 +385,19 @@ fn run(sender: &Sender, line: &str) -> String {
                 "translation" => app.translation_state(),
                 // the lyrics' lines in Latin letters under them
                 "latin" => app.latin_state(),
+                // a crossfade of the songs on screen (the picture and the words with the sound)
+                "xf" => {
+                    let mut v = app.cross_state();
+                    if cmd["log"].as_bool() == Some(true) {
+                        v["log"] = json!(app.xf_log);
+                    }
+                    if cmd["clear"].as_bool() == Some(true) {
+                        app.xf_log.clear();
+                        app.xf_events.clear();
+                        app.xf_audio_start = None;
+                    }
+                    v
+                }
                 _ => json!({ "error": "unknown command" }),
             },
             None => json!({ "error": "no app" }),
@@ -396,6 +415,8 @@ fn state(app: &mut App) -> Value {
     let modal = app.modal.as_ref().map(|m| format!("{m:?}"));
     json!({
         "view": format!("{:?}", app.view),
+        "glass": app.set.glass,
+        "glass_chosen": app.set.glass_chosen,
         "query": app.query,
         "results": app.results.len(),
         "local_results": app.local_results.len(),
@@ -449,6 +470,7 @@ fn more(app: &App) -> Value {
         "cache": crate::cache::report().map(|r| json!({ "bytes": r.bytes, "songs": r.songs, "freed": r.freed })),
         "one_offs": app.cache_offs.waiting.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
         "clip": app.clip_state(),
+        "clip_other": app.clip_other_state(),
         "versions": app.versions.as_ref().map(|v| json!({ "done": v.done, "total": v.total, "replaced": v.replaced })),
         "swaps": app.lib.swaps.len(),
         "results_keys": app.results.clone(),

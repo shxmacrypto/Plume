@@ -519,5 +519,7 @@
  "517": "Os snapshots são sempre salvos neste PC; o Plume Backup guarda cópias datadas em outro lugar.",
  "518": "Como verificar",
  "519": "Sem efeito mensurável: não oferecido",
- "520": "Chaves populares de “otimizadores”, e por que o Plume Boost as deixa de fora. Cada ajuste acima tem um efeito documentado que você pode verificar."
+ "520": "Chaves populares de “otimizadores”, e por que o Plume Boost as deixa de fora. Cada ajuste acima tem um efeito documentado que você pode verificar.",
+ "521": "O processador fica em velocidade máxima na tomada.",
+ "522": "A Microsoft recomenda o Equilibrado para a maioria dos PCs; a opção Modo de energia nas Configurações do Windows 11 funciona por cima dele."
 }

@@ -132,6 +132,10 @@ impl App {
         self.now_p.step();
         self.side_p.step();
         self.upload_art(c);
+        // a crossfade of the songs: how far the sound is, for everything drawn in this image
+        self.cross_frame();
+        #[cfg(feature = "test-hook")]
+        self.xf_frame_begin();
         // "Now playing" hides the rest once its background is opaque
         let hidden = self.now_p.x >= if self.reduced() { 1.0 } else { 0.62 };
         if !self.now_p.moving() {

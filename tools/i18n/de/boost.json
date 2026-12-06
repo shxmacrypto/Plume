@@ -286,7 +286,7 @@
  "284": "Keine Animationen, Schatten oder Überblendungen; Text bleibt glatt.",
  "285": "Die Option „Für optimale Leistung anpassen“ unter System › Erweitert › Leistungsoptionen, außer der Kantenglättung für Bildschirmschriftarten und den Miniaturansichten, die bleiben: Fenster- und Taskleistenanimationen, Menü-Überblendungen und Schatten werden ausgeschaltet.",
  "286": "Fenster reagieren sofort (keine 200-ms-Animationen), und der Desktop braucht weniger GPU: spürbar bei integrierter Grafik und älteren PCs, unsichtbar auf einem Gaming-PC.",
- "287": "Windows sieht schlichter aus. Wirkt nach einer Abmeldung.",
+ "287": "Fenster sehen schlichter aus. Wirkt nach einer Abmeldung.",
  "288": "Dieselben Werte, die Windows für diese Option schreibt: UserPreferencesMask 90 12 03 80 10 00 00 00, MinAnimate 0, TaskbarAnimations 0, VisualFXSetting 3 (benutzerdefiniert).",
  "289": "Fenster öffnen und minimieren sich ohne die 200-ms-Animation; Task-Manager › GPU von dwm.exe sinkt bei integrierter Grafik.",
  "290": "Keine Transparenzeffekte",
@@ -519,5 +519,7 @@
  "517": "Snapshots werden immer auf diesem PC gespeichert; Plume Backup bewahrt datierte Kopien an anderer Stelle auf.",
  "518": "So prüfen Sie es",
  "519": "Kein messbarer Effekt: nicht angeboten",
- "520": "Beliebte „Optimierer“-Schalter und warum Plume Boost sie weglässt. Jede Optimierung oben hat eine dokumentierte Wirkung, die Sie prüfen können."
+ "520": "Beliebte „Optimierer“-Schalter und warum Plume Boost sie weglässt. Jede Optimierung oben hat eine dokumentierte Wirkung, die Sie prüfen können.",
+ "521": "Der Prozessor bleibt im Netzbetrieb auf voller Geschwindigkeit.",
+ "522": "Microsoft empfiehlt „Ausbalanciert“ für die meisten PCs; die Auswahl Energiemodus in den Einstellungen von Windows 11 setzt darauf auf."
 }

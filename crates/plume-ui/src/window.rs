@@ -679,9 +679,24 @@ fn paint(hwnd: HWND, st: &State) {
         let (Ok(mut h), Ok(mut c)) = (st.handler.try_borrow_mut(), st.canvas.try_borrow_mut()) else { return };
         let (w, hgt) = c.size();
         let mut cx = PaintCx { w, h: hgt, active: st.active.get(), maximized: unsafe { IsZoomed(hwnd) }.as_bool(), animate: false };
+        #[cfg(feature = "test-hook")]
+        let started = std::time::Instant::now();
         c.begin();
+        // (Glass chosen in Plume Suite: the soft background first, the app's surfaces become panes over it)
+        c.shared_begin();
         h.paint(&mut c, &mut cx);
+        // (shared glass: a text field of Windows takes the colour of the glass drawn under it)
+        if let Some(e) = st.edit()
+            && let Some(px) = e.rect_px()
+            && let Some(under) = c.shared_under(px)
+        {
+            e.adopt(&under);
+        }
+        #[cfg(feature = "test-hook")]
+        let drawn = started.elapsed().as_micros();
         c.end();
+        #[cfg(feature = "test-hook")]
+        paint_note(&format!("paint {drawn} {}", started.elapsed().as_micros()));
         cx.animate
     };
     if animate {
@@ -690,6 +705,23 @@ fn paint(hwnd: HWND, st: &State) {
             let _ = DwmFlush();
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
+    }
+}
+
+/// Test builds only: one line per event of drawing in the file named by PLUME_PAINT_LOG ("paint <µs> <µs>" for each
+/// image: begin to the end of the app's drawing, then to the end of `EndDraw`, where the graphics card's work is waited for; "ambient" when the soft background of the shared glass is made again). For measuring the cost.
+#[cfg(feature = "test-hook")]
+pub(crate) fn paint_note(line: &str) {
+    use std::io::Write;
+    static LOG: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
+    let log = LOG.get_or_init(|| {
+        let path = std::env::var_os("PLUME_PAINT_LOG")?;
+        std::fs::OpenOptions::new().create(true).append(true).open(path).ok().map(std::sync::Mutex::new)
+    });
+    if let Some(f) = log
+        && let Ok(mut f) = f.lock()
+    {
+        let _ = writeln!(f, "{line}");
     }
 }
 

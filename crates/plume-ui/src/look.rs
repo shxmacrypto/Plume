@@ -106,11 +106,13 @@ pub struct Choice {
     pub mode: Mode,
     pub accent: Accent,
     pub scale: f32,
+    /// Glass: panes of frosted glass over a soft coloured background, in every app (see `Theme::new`).
+    pub glass: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { mode: Mode::System, accent: Accent::Default, scale: 1.0 }
+        Choice { mode: Mode::System, accent: Accent::Default, scale: 1.0, glass: false }
     }
 }
 
@@ -127,6 +129,7 @@ pub fn parse(cfg: &str) -> Choice {
         mode: v["theme"].as_str().map_or(Mode::System, Mode::parse),
         accent: v["accent"].as_str().map_or(Accent::Default, Accent::parse),
         scale: v["scale"].as_f64().map_or(1.0, clean_scale),
+        glass: v["glass"].as_bool().unwrap_or(false),
     }
 }
 
@@ -152,6 +155,9 @@ fn read_hub() -> Choice {
     }
     if let Some(s) = std::env::var("PLUME_SUITE_SCALE").ok().and_then(|s| s.trim().parse::<f64>().ok()) {
         c.scale = clean_scale(s);
+    }
+    if let Ok(g) = std::env::var("PLUME_SUITE_GLASS") {
+        c.glass = g.trim() == "1";
     }
     c
 }
@@ -259,6 +265,25 @@ pub fn theme(app: &str, app_accent: Option<Color>) -> Theme {
     Theme::new(dark(app), accent(app_accent))
 }
 
+/// Glass is chosen in Plume Suite: every app then draws its surfaces as panes of glass (see `Theme::new`). Never in
+/// an app that draws its own glass (`own_glass`).
+pub fn glass() -> bool {
+    hub().glass && !OWN_GLASS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The Glass switch of Plume Suite as it is, also in an app that draws its own glass (to follow it there).
+pub fn suite_glass() -> bool {
+    hub().glass
+}
+
+static OWN_GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This app draws its own glass (Plume Music's Liquid glass): the shared glass never draws in it, so the two are
+/// never seen at once. To call at start, before the first theme is made.
+pub fn own_glass() {
+    OWN_GLASS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// La taille de l'interface choisie dans Plume Suite (1.0 : celle de Windows).
 pub fn scale() -> f32 {
     hub().scale
@@ -299,7 +324,7 @@ mod tests {
     #[test]
     fn a_settings_file() {
         let c = parse(r##"{"lang":"fr","theme":"dark","accent":"#dc2626","scale":1.25}"##);
-        assert_eq!(c, Choice { mode: Mode::Dark, accent: Accent::Color(Color::hex(0xdc2626)), scale: 1.25 });
+        assert_eq!(c, Choice { mode: Mode::Dark, accent: Accent::Color(Color::hex(0xdc2626)), scale: 1.25, glass: false });
         assert_eq!(parse(r#"{"accent":"windows"}"#).accent, Accent::Windows);
         // bad values, or no file: the defaults
         for bad in ["", "not json", "[1,2]", r#"{"theme":3,"accent":false,"scale":"big"}"#, r#"{"scale":9}"#, r#"{"scale":0.2}"#, r#"{"scale":-1}"#] {
@@ -358,7 +383,7 @@ mod tests {
             std::env::remove_var("PLUME_SUITE_SCALE");
         }
         reload();
-        assert_eq!(hub(), Choice { mode: Mode::Light, accent: Accent::Color(Color::hex(0x15803d)), scale: 1.1 });
+        assert_eq!(hub(), Choice { mode: Mode::Light, accent: Accent::Color(Color::hex(0x15803d)), scale: 1.1, glass: false });
         assert!(!dark("system") && dark("dark"));
         assert_eq!(accent(Some(Color::hex(0x123456))), Some(Color::hex(0x15803d)));
         assert_eq!(scale(), 1.1);
@@ -371,7 +396,7 @@ mod tests {
         // read once: nothing changes before a reload
         assert_eq!(scale(), 1.1);
         reload();
-        assert_eq!(hub(), Choice { mode: Mode::Dark, accent: Accent::Default, scale: 1.5 });
+        assert_eq!(hub(), Choice { mode: Mode::Dark, accent: Accent::Default, scale: 1.5, glass: false });
         assert!(dark("") && !dark("light"));
         assert_eq!(theme("system", Some(Color::hex(0x123456))).accent, Color::hex(0x123456));
         // a bad variable: ignored (theme) or the default (scale)
