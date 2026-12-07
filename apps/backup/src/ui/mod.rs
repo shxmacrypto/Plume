@@ -181,6 +181,9 @@ pub struct App {
     pub snap: usize,
     pub path: Vec<String>,
     pub rows: Vec<Entry>,
+    /// Each folder of a backup and its place on this PC: only the plan's own folders (`engine::origins`), with the
+    /// backup they were read from.
+    pub origins: (PathBuf, Vec<(String, PathBuf)>),
     pub sel: Option<usize>,
     pub restoring: bool,
     // the rest
@@ -256,6 +259,7 @@ impl App {
             snap: 0,
             path: Vec::new(),
             rows: Vec::new(),
+            origins: (PathBuf::new(), Vec::new()),
             sel: None,
             restoring: false,
             scroll: [0.0; ZONES],
@@ -326,6 +330,10 @@ impl App {
             Fail::SourceMissing(p) => fill(tr("A folder to back up is missing: {}. Nothing was changed."), &[&p.display().to_string()]),
             Fail::Overlap => tr("The backup can't be inside a folder it backs up.").into(),
             Fail::DestFull => tr("The destination is full.").into(),
+            Fail::Link(p) => fill(
+                tr("The backup folder holds a link that Plume Backup did not make: {}. Nothing was changed. Remove the link, then try again."),
+                &[&p.display().to_string()],
+            ),
             Fail::Io(e) => fill(tr("Error: {}"), &[e]),
         }
     }
@@ -734,9 +742,18 @@ impl App {
         self.scroll[Zone::Rows as usize] = 0.0;
         let Some(dir) = self.dir_now() else {
             self.rows.clear();
+            self.origins = (PathBuf::new(), Vec::new());
             return;
         };
-        self.bg(move || engine::list(&dir), |app, rows, _| app.rows = rows);
+        let snap = self.snaps.get(self.snap).map(|s| s.path.clone()).unwrap_or_default();
+        let sources = self.store.plans.get(self.rplan).map(|p| p.sources.clone()).unwrap_or_default();
+        self.bg(
+            move || (engine::list(&dir), (snap.clone(), engine::origins(&snap, &sources))),
+            |app, (rows, origins), _| {
+                app.rows = rows;
+                app.origins = origins;
+            },
+        );
     }
 
     /// What the restore buttons act on: the selected row, otherwise the folder shown (not the top of a backup).
@@ -750,6 +767,20 @@ impl App {
         Some(rel)
     }
 
+    /// Where "Restore to its place" puts what the buttons act on: shown before anything is restored. None when that
+    /// folder is not one of the plan's on this PC (then only "Restore to…" can put it back).
+    pub fn restore_place(&self) -> Option<PathBuf> {
+        engine::place(&self.origins_now(), &self.restore_rel()?)
+    }
+
+    /// The places of the backup shown (none while they are being read for another one).
+    fn origins_now(&self) -> Vec<(String, PathBuf)> {
+        match self.snaps.get(self.snap) {
+            Some(s) if s.path == self.origins.0 => self.origins.1.clone(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn do_restore(&mut self, to: Target, cx: &mut Cx) {
         let (Some(rel), Some(snap)) = (self.restore_rel(), self.snaps.get(self.snap).cloned()) else {
             return self.say(tr("Choose a file or a folder first.").into(), cx);
@@ -757,8 +788,11 @@ impl App {
         if self.restoring {
             return;
         }
+        let Some(dest) = engine::restore_target(&rel, &to) else {
+            return self.say(tr("This is not one of the plan's folders on this PC. Use “Restore to…” to choose where it goes.").into(), cx);
+        };
         self.restoring = true;
-        self.note(format!("restore {} {:?}", rel.display(), to));
+        self.note(format!("restore {} -> {}", rel.display(), dest.display()));
         let label = sys::stamp(snap.time);
         self.bg(
             move || engine::restore(&snap.path, &rel, &to, &label, &AtomicBool::new(false)),
@@ -974,7 +1008,7 @@ impl App {
                     self.list_dir();
                 }
             }
-            Id::RestoreHere => self.do_restore(Target::Original, cx),
+            Id::RestoreHere => self.do_restore(Target::Original(self.origins_now()), cx),
             Id::RestoreTo => {
                 if self.restore_rel().is_none() {
                     return self.say(tr("Choose a file or a folder first.").into(), cx);

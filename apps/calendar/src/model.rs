@@ -179,6 +179,10 @@ pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("PLUME_CALENDAR_DIR") {
         return PathBuf::from(d);
     }
+    // unit tests never write into the real profile
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("plume-calendar-unit-{}", std::process::id()));
+    }
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Plume").join("Calendar")
 }
 
@@ -188,6 +192,38 @@ pub struct Store {
     pub events: Vec<Vec<Event>>,
     /// Changes at every edit: cached occurrences are recomputed.
     pub version: u64,
+    /// Where the files are (None: [`data_dir`]).
+    pub dir: Option<PathBuf>,
+    /// calendars.json could not be read nor moved aside: it is not written over.
+    pub hold_list: bool,
+    /// Calendars whose event file could not be read nor moved aside: not written over.
+    pub held: Vec<String>,
+}
+
+/// Reads a file an antivirus or a sync program may hold for a moment: a few tries. NotFound at once.
+fn read_patiently(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let mut tries = 0;
+    loop {
+        match std::fs::read(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Moves a file that could not be read out of the way (`x.bad`, `x.bad2`…). None if it could not be moved.
+fn keep_aside(path: &std::path::Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    for n in 1..100 {
+        let aside = path.with_file_name(if n == 1 { format!("{name}.bad") } else { format!("{name}.bad{n}") });
+        if !aside.exists() {
+            return std::fs::rename(path, &aside).ok().map(|_| aside);
+        }
+    }
+    None
 }
 
 fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> bool {
@@ -199,35 +235,101 @@ fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> bool {
 }
 
 impl Store {
-    fn cals_file() -> PathBuf {
-        data_dir().join("calendars.json")
+    fn root(&self) -> PathBuf {
+        self.dir.clone().unwrap_or_else(data_dir)
     }
-    fn events_file(id: &str) -> PathBuf {
-        data_dir().join("events").join(format!("{id}.ics"))
+    fn cals_file(&self) -> PathBuf {
+        self.root().join("calendars.json")
+    }
+    fn events_file(&self, id: &str) -> PathBuf {
+        self.root().join("events").join(format!("{id}.ics"))
     }
 
     pub fn load() -> Store {
-        let cals: Vec<Calendar> = std::fs::read(Self::cals_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let mut s = Store { cals, ..Default::default() };
-        for c in &s.cals {
-            let text = std::fs::read_to_string(Self::events_file(&c.id)).unwrap_or_default();
-            s.events.push(ics::parse(&text).events);
+        Self::load_in(data_dir())
+    }
+
+    /// The calendars on disk. A calendars.json that is there but cannot be read or understood is moved aside
+    /// (`calendars.json.bad`) and the calendars are rebuilt from their event files (subscription addresses are
+    /// lost, the events are not); if it cannot even be moved, the list is never written this session. An event
+    /// file that cannot be read is moved aside the same way, or never written over.
+    pub fn load_in(dir: PathBuf) -> Store {
+        let mut s = Store { dir: Some(dir), ..Default::default() };
+        let list = s.cals_file();
+        let mut lost = false;
+        let read = match read_patiently(&list) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
+            Ok(b) => serde_json::from_slice::<Vec<Calendar>>(&b).ok(),
+            Err(_) => None,
+        };
+        match read {
+            Some(cals) => s.cals = cals,
+            None => {
+                lost = true;
+                s.hold_list = keep_aside(&list).is_none();
+            }
         }
+        let mut texts = Vec::new();
+        if lost {
+            // every events\<id>.ics becomes a calendar again
+            let mut files: Vec<PathBuf> = std::fs::read_dir(s.root().join("events"))
+                .map(|l| l.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ics")).collect())
+                .unwrap_or_default();
+            files.sort();
+            for f in files {
+                let Some(id) = f.file_stem().map(|n| n.to_string_lossy().to_string()) else { continue };
+                let text = s.read_events(&id);
+                let p = ics::parse(&text);
+                let color = p.color.clone().unwrap_or_else(|| PALETTE[s.cals.len() % PALETTE.len()].to_string());
+                let name = p.name.clone().unwrap_or_else(|| crate::i18n::tr("Calendar").to_string());
+                s.cals.push(Calendar { id, name, color, ..Default::default() });
+                texts.push(text);
+            }
+        } else {
+            let ids: Vec<String> = s.cals.iter().map(|c| c.id.clone()).collect();
+            texts = ids.iter().map(|id| s.read_events(id)).collect();
+        }
+        s.events = texts.iter().map(|t| ics::parse(t).events).collect();
         if s.cals.is_empty() {
             s.add_calendar(crate::i18n::tr("Personal"), None);
+        } else if lost {
+            s.save_list();
         }
         s
     }
 
+    /// The text of a calendar's events ("" when it has none yet). Unreadable: moved aside, or held.
+    fn read_events(&mut self, id: &str) -> String {
+        let path = self.events_file(id);
+        match read_patiently(&path) {
+            Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(_) => {
+                if keep_aside(&path).is_none() {
+                    self.held.push(id.to_string());
+                }
+                String::new()
+            }
+        }
+    }
+
     pub fn save_list(&self) {
+        if self.hold_list {
+            return;
+        }
         if let Ok(b) = serde_json::to_vec_pretty(&self.cals) {
-            write_atomic(&Self::cals_file(), &b);
+            write_atomic(&self.cals_file(), &b);
         }
     }
 
     pub fn save_cal(&self, i: usize) {
+        if let Some(c) = self.cals.get(i)
+            && self.held.contains(&c.id)
+        {
+            return;
+        }
         if let (Some(c), Some(evs)) = (self.cals.get(i), self.events.get(i)) {
-            write_atomic(&Self::events_file(&c.id), ics::write(&c.name, Some(&c.color), evs).as_bytes());
+            write_atomic(&self.events_file(&c.id), ics::write(&c.name, Some(&c.color), evs).as_bytes());
         }
     }
 
@@ -269,7 +371,7 @@ impl Store {
         }
         let c = self.cals.remove(i);
         self.events.remove(i);
-        let _ = std::fs::remove_file(Self::events_file(&c.id));
+        let _ = std::fs::remove_file(self.events_file(&c.id));
         self.save_list();
         self.touch();
     }
@@ -434,7 +536,28 @@ mod tests {
     }
 
     fn store_with(evs: Vec<Event>) -> Store {
-        Store { cals: vec![Calendar { id: "t".into(), name: "T".into(), ..Default::default() }], events: vec![evs], version: 0 }
+        Store { cals: vec![Calendar { id: "t".into(), name: "T".into(), ..Default::default() }], events: vec![evs], version: 0, ..Default::default() }
+    }
+
+    /// X1/L2: a calendars.json that is there but cannot be read is kept, and the calendars whose events are on
+    /// disk come back; nothing is written over it with a single new calendar.
+    #[test]
+    fn unreadable_calendar_list_is_kept() {
+        let dir = std::env::temp_dir().join(format!("plume-calendar-test-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Store { dir: Some(dir.clone()), ..Default::default() };
+        let work = s.add_calendar("Work", None);
+        let day = Date::new(2026, 11, 11).days() * DAY;
+        s.merge(work, vec![Event { uid: "w1".into(), title: "Review".into(), all_day: true, start: day, end: day + DAY, ..Default::default() }]);
+        s.add_calendar("Family", None);
+        std::fs::write(dir.join("calendars.json"), b"[{\"id\": \"ab").unwrap();
+        let back = Store::load_in(dir.clone());
+        let mut names: Vec<&str> = back.cals.iter().map(|c| c.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["Family", "Work"], "the calendars were lost");
+        assert_eq!(back.events.iter().map(Vec::len).sum::<usize>(), 1);
+        assert_eq!(std::fs::read(dir.join("calendars.json.bad")).unwrap(), b"[{\"id\": \"ab");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

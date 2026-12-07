@@ -371,13 +371,23 @@ impl App {
             Modal::Confirm => {
                 let mut lines = Vec::new();
                 for s in self.sugg.iter().filter(|s| s.selected && s.blocked.is_none()) {
-                    let n = if s.kind.review() { s.items.iter().filter(|i| i.selected).count() as u64 } else { s.count };
+                    let n = crate::clean::ticked_count(s);
                     let size = if s.kind == crate::clean::Kind::RecycleBin { s.size } else { s.selected_size() };
-                    lines.push(format!("•  {} — {}, {}", tr(s.kind.title()), human(size), crate::i18n::items(n)));
+                    lines.push(if s.kind == crate::clean::Kind::EmptyFolders {
+                        format!("•  {} — {}", tr(s.kind.title()), crate::i18n::folders(n))
+                    } else {
+                        format!("•  {} — {}, {}", tr(s.kind.title()), human(size), crate::i18n::items(n))
+                    });
                 }
                 lines.push(String::new());
                 if self.sugg.iter().any(|s| s.selected && s.kind == crate::clean::Kind::RecycleBin) {
                     lines.push(tr("The Recycle Bin is emptied: what is in it is gone for good.").to_string());
+                }
+                if self.set.recycle
+                    && self.places.sandbox.is_none()
+                    && crate::clean::to_clean(&self.sugg).iter().any(|s| s.kind == crate::clean::Kind::EmptyFolders)
+                {
+                    lines.push(tr("Empty folders are removed directly: there is nothing in them to get back.").to_string());
                 }
                 lines.push(if self.places.sandbox.is_some() {
                     tr("Test mode: files in the test folder are removed for good.").to_string()

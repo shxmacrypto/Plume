@@ -1,6 +1,11 @@
 //! The keys of Plume Viewer. A viewer proves that it knows the one-time code or the permanent password by signing
-//! the WebRTC offer with a key derived from it; the PC signs its answer with the same key. Nothing secret crosses
-//! the relay: it only sees the signatures. The same derivations run in the viewer page (viewer.js).
+//! the WebRTC offer with a key derived from it; the PC signs its answer with the same key. The code and the password
+//! are not sent; the relay passes the signatures along. That keeps them from strangers on the way, not from the
+//! relay: it serves the viewer page (a changed page could read what is typed), and one signed offer is enough to
+//! search every one-time code offline (8 characters from 31, about 40 bits: minutes on a graphics card) or to try
+//! passwords from a list (PBKDF2, 100 000 rounds, slows that down only). The relay is trusted. Removing that trust
+//! would take a PAKE over the code (CPace or SPAKE2: a guess needs a live exchange with the PC) and a viewer page that
+//! does not come from the relay (served from a separate, pinned place). The same derivations run in viewer.js.
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};

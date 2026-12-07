@@ -184,7 +184,7 @@ pub fn uninstall(quiet: bool) -> i32 {
     let tr = crate::i18n::tr;
     if !quiet
         && !dialog(
-            tr("Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step."),
+            tr("Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step."),
             MB_YESNO | MB_ICONQUESTION,
         )
     {
@@ -198,7 +198,9 @@ pub fn uninstall(quiet: bool) -> i32 {
     }
     let wipe = !quiet
         && dialog(
-            tr("Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone."),
+            tr(
+                "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone.",
+            ),
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
         );
 
@@ -215,28 +217,92 @@ pub fn uninstall(quiet: bool) -> i32 {
         }
     }
     crate::defbrowser::unregister();
-    let data = data_dir();
-    if wipe {
-        let _ = std::fs::remove_dir_all(&data);
-    } else {
-        // composants du programme rangés à côté des données : outils vidéo, anciennes copies, installeurs
-        for d in ["tools", "app", "updates"] {
-            let _ = std::fs::remove_dir_all(data.join(d));
-        }
-    }
+    remove_own(&data_dir(), &install_dir(), wipe);
     // Un exe en cours d'exécution ne peut pas s'effacer : cmd le fera une fois Plume fermé. Avec Plume Suite, seuls
     // les fichiers du navigateur partent ; le dossier garde les autres applications.
     let dir = install_dir();
-    let clean = if suite {
+    let clean = if suite && dir.join("plume-music.exe").is_file() {
+        // (Plume Music uses the same loader: it stays while Music is installed)
+        format!("del /f /q \"{}\"", dir.join("plume.exe").display())
+    } else if suite {
         format!("del /f /q \"{}\" \"{}\"", dir.join("plume.exe").display(), dir.join("WebView2Loader.dll").display())
     } else {
         format!("rmdir /s /q \"{}\"", dir.display())
     };
     let _ = Command::new("cmd").raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & {clean}")).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW).spawn();
     if !quiet {
-        dialog(tr("Plume has been uninstalled."), MB_ICONINFORMATION);
+        dialog(tr("Plume Web has been uninstalled."), MB_ICONINFORMATION);
     }
     0
+}
+
+/// The browser's own data in the Plume folder (%LOCALAPPDATA%\Plume), which also holds every other Plume app's
+/// folder (Passwords, Music, Suite…): only these go when the person asks to delete Plume Web's data. Read from
+/// the code that writes them: main.rs (plume.json, stats.json, vault.bin, extensions, the WebView2 profile
+/// EBWebView with the containers' profiles), vault.rs (hello.bin), tabs07.rs (archive, sessions, notes),
+/// look07.rs (todo, custom, the new tab page's pictures), tools07.rs (the reading list).
+const OWN_FILES: &[&str] = &[
+    "plume.json",
+    "archive.json",
+    "sessions.json",
+    "todo.json",
+    "custom.json",
+    "stats.json",
+    "reading.json",
+    "notes.json",
+    "notes.bin",
+    "vault.bin",
+    "hello.bin",
+    "ntp-daily.jpg",
+    "ntp-daily.json",
+    "ntp-bg.jpg",
+    "ntp-bg.jpeg",
+    "ntp-bg.png",
+    "ntp-bg.webp",
+    "ntp-bg.gif",
+    // what a save cut short leaves (`save_json`, the vault and notes write `<name>.tmp` first)
+    "plume.tmp",
+    "archive.tmp",
+    "sessions.tmp",
+    "todo.tmp",
+    "custom.tmp",
+    "stats.tmp",
+    "reading.tmp",
+    "notes.tmp",
+    "vault.tmp",
+];
+const OWN_DIRS: &[&str] = &["EBWebView", "extensions", "reading"];
+/// Parts of the program kept next to the data, never data: the copies unpacked by the old standalone Plume.exe
+/// (≤ 0.5) and the downloaded installers. They always go.
+const PROGRAM_DIRS: &[&str] = &["app", "updates"];
+/// The downloaded tools (yt-dlp, FFmpeg) are shared: Plume Music, Plume Convert and Plume Cut use them too.
+const TOOLS: &str = "tools";
+const TOOLS_USERS: &[&str] = &["plume-music.exe", "plume-convert.exe", "plume-cut.exe"];
+
+/// What Plume Web's uninstall removes from `data` (the Plume folder), `programs` being the folder of the programs:
+/// the program's parts, the shared tools when no other app that uses them is installed, and with `wipe` the
+/// browser's own data. Never another app's folder, whether Plume Web was installed alone or with the suite.
+fn own_paths(data: &Path, programs: &Path, wipe: bool) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = PROGRAM_DIRS.iter().map(|d| data.join(d)).collect();
+    if !TOOLS_USERS.iter().any(|exe| programs.join(exe).is_file()) {
+        out.push(data.join(TOOLS));
+    }
+    if wipe {
+        out.extend(OWN_DIRS.iter().chain(OWN_FILES).map(|n| data.join(n)));
+    }
+    out
+}
+
+/// Removes what [`own_paths`] lists; the Plume folder itself only if nothing else is left in it.
+fn remove_own(data: &Path, programs: &Path, wipe: bool) {
+    for p in own_paths(data, programs, wipe) {
+        if p.is_dir() {
+            let _ = std::fs::remove_dir_all(&p);
+        } else {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+    let _ = std::fs::remove_dir(data); // (refused while another app's folder is there)
 }
 
 /// Au démarrage de la version installée : efface les fichiers mis de côté par la mise à jour précédente,
@@ -265,5 +331,144 @@ mod tests {
         assert!(super::install_dir().ends_with(r"Programs\Plume"));
         assert!(super::desktop().is_some_and(|d| d.is_dir()));
         assert!(!super::installed()); // les tests tournent depuis target\
+    }
+
+    use std::{fs, path::Path};
+
+    fn put(p: &Path) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, b"x").unwrap();
+    }
+
+    /// A Plume folder as a suite leaves it: the browser's files next to the other apps' folders and the shared tools.
+    fn plume_folder(root: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let _ = fs::remove_dir_all(root);
+        let (data, programs) = (root.join(r"local\Plume"), root.join(r"local\Programs\Plume"));
+        for f in [
+            r"Passwords\vault.bin",
+            r"Passwords\settings.json",
+            r"Music\library.json",
+            r"Music\cache\a.m4a",
+            r"Mail\accounts.json",
+            r"Notepad\tabs.json",
+            r"Calendar\calendars.json",
+            r"Backup\plans.json",
+            r"Suite\settings.json",
+            r"Suite\moving\last-restore.json",
+            r"Music (before restore 2026-12-05 14-30-05)\library.json",
+            r"tools\yt-dlp.exe",
+            r"tools\ffmpeg.exe",
+            // the browser's own
+            "plume.json",
+            "vault.bin",
+            "hello.bin",
+            "sessions.json",
+            "notes.bin",
+            "ntp-bg.png",
+            "plume.tmp",
+            r"EBWebView\Default\Network\Cookies",
+            r"EBWebView\WV2Profile_plume-c1\Preferences",
+            r"extensions\abc\manifest.json",
+            r"reading\1.html",
+            // the program's parts
+            r"app\0123\plume.exe",
+            r"updates\PlumeSetup-1.7.0.exe",
+        ] {
+            put(&data.join(f));
+        }
+        put(&programs.join("plume.exe"));
+        (data, programs)
+    }
+
+    const OTHERS: [&str; 9] = [
+        r"Passwords\vault.bin",
+        r"Passwords\settings.json",
+        r"Music\library.json",
+        r"Music\cache\a.m4a",
+        r"Mail\accounts.json",
+        r"Notepad\tabs.json",
+        r"Calendar\calendars.json",
+        r"Backup\plans.json",
+        r"Suite\moving\last-restore.json",
+    ];
+    const OWN: [&str; 10] = [
+        "plume.json",
+        "vault.bin",
+        "hello.bin",
+        "sessions.json",
+        "notes.bin",
+        "ntp-bg.png",
+        "plume.tmp",
+        r"EBWebView\Default\Network\Cookies",
+        r"extensions\abc\manifest.json",
+        r"reading\1.html",
+    ];
+
+    #[test]
+    fn deleting_the_browsers_data_never_touches_another_apps_data() {
+        let root = std::env::temp_dir().join(format!("plume-web-uninstall-{}", std::process::id()));
+        // "Yes, delete my data", Plume Music installed (it uses the tools)
+        let (data, programs) = plume_folder(&root);
+        put(&programs.join("plume-music.exe"));
+        super::remove_own(&data, &programs, true);
+        for f in OTHERS.iter().chain(&[r"Music (before restore 2026-12-05 14-30-05)\library.json", r"Suite\settings.json"]) {
+            assert!(data.join(f).is_file(), "another app's file was deleted: {f}");
+        }
+        assert!(data.join(r"tools\yt-dlp.exe").is_file(), "the tools stay while Plume Music is installed");
+        for f in OWN {
+            assert!(!data.join(f).exists(), "the browser's own file is left: {f}");
+        }
+        assert!(!data.join("EBWebView").exists() && !data.join("app").exists() && !data.join("updates").exists());
+
+        // "No": the browser's data stays too; the tools stay for Plume Convert or Plume Cut as well
+        for (exe, tools_stay) in [("plume-convert.exe", true), ("plume-cut.exe", true), ("", false)] {
+            let (data, programs) = plume_folder(&root);
+            if !exe.is_empty() {
+                put(&programs.join(exe));
+            }
+            super::remove_own(&data, &programs, false);
+            for f in OTHERS.iter().chain(&OWN) {
+                assert!(data.join(f).is_file(), "{f} was deleted although the person said No");
+            }
+            assert_eq!(data.join(r"tools\ffmpeg.exe").is_file(), tools_stay, "{exe}");
+            assert!(!data.join("app").exists() && !data.join("updates").exists());
+        }
+
+        // Plume Web alone, nothing else in the folder: the folder itself goes
+        let (data, programs) = (root.join(r"alone\Plume"), root.join(r"alone\Programs\Plume"));
+        let _ = fs::remove_dir_all(root.join("alone"));
+        for f in OWN {
+            put(&data.join(f));
+        }
+        super::remove_own(&data, &programs, true);
+        assert!(!data.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn every_file_the_browser_keeps_in_the_plume_folder_is_on_its_list() {
+        // the names given to `save_json` / `load_json` / `data_file`, and those joined to the data folder
+        let sources = [
+            include_str!("main.rs"),
+            include_str!("tabs07.rs"),
+            include_str!("look07.rs"),
+            include_str!("tools07.rs"),
+            include_str!("vault.rs"),
+            include_str!("priv07.rs"),
+        ];
+        let mut names = Vec::new();
+        for src in sources {
+            for open in ["save_json(\"", "load_json(\"", "data_file(\"", "data_dir().join(\"", "dir.join(\"", "with_file_name(\""] {
+                for part in src.split(open).skip(1) {
+                    names.push(part.split('"').next().unwrap().to_string());
+                }
+            }
+        }
+        assert!(names.len() > 20, "{names:?}");
+        for n in names {
+            // (the Plume folder's other users: none of these files is in another app's folder)
+            let listed = super::OWN_FILES.contains(&n.as_str()) || super::OWN_DIRS.contains(&n.as_str()) || super::PROGRAM_DIRS.contains(&n.as_str());
+            assert!(listed || matches!(n.as_str(), "meta.json" | "manifest.json" | "Local State"), "{n} is not on the uninstall's list");
+        }
     }
 }

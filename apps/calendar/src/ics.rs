@@ -218,7 +218,7 @@ pub fn format_duration(secs: i64) -> String {
 fn parse_dt(value: &str, tzid: Option<&str>, value_type: Option<&str>, zones: &HashMap<String, Zone>) -> Option<(i64, bool, String)> {
     let v = value.trim();
     if value_type.is_some_and(|t| t.eq_ignore_ascii_case("DATE")) || (v.len() == 8 && !v.contains('T')) {
-        let d = Date::parse_iso(&v[..8.min(v.len())])?;
+        let d = Date::parse_iso(v.get(..8.min(v.len()))?)?;
         return Some((d.days() * DAY, true, String::new()));
     }
     let (d, t) = v.split_once('T')?;
@@ -607,6 +607,19 @@ END:VCALENDAR\r\n";
         let c = ev("c1");
         assert_eq!(Wall::from_naive(c.start).hour(), 9);
         assert_eq!(c.tzid, "UTC+0300");
+    }
+
+    /// L1: letters outside ASCII where a date or a rule is expected skip that value, never stop the program.
+    #[test]
+    fn non_ascii_dates_and_rules_are_skipped() {
+        let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a1\r\nSUMMARY:A\r\nDTSTART;VALUE=DATE:2026123\u{e9}\r\nEND:VEVENT\r\n\
+                    BEGIN:VEVENT\r\nUID:a2\r\nSUMMARY:B\r\nDTSTART;VALUE=DATE:\u{e9}\u{e9}\u{e9}\u{e9}\r\nEND:VEVENT\r\n\
+                    BEGIN:VEVENT\r\nUID:a3\r\nSUMMARY:C\r\nDTSTART:20261111T090000Z\r\nRRULE:FREQ=DAILY;UNTIL=20261231T1\u{e9}3456\r\nEND:VEVENT\r\n\
+                    BEGIN:VEVENT\r\nUID:a4\r\nSUMMARY:D\r\nDTSTART:20261111T090000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=\u{20ac}\r\nEND:VEVENT\r\n\
+                    BEGIN:VEVENT\r\nUID:a5\r\nSUMMARY:E\r\nDTSTART:20261111T09\u{e9}0Z\r\nEXDATE;VALUE=DATE:2026\u{20ac}11\r\nEND:VEVENT\r\n\
+                    BEGIN:VEVENT\r\nUID:ok\r\nSUMMARY:F\r\nDTSTART;VALUE=DATE:20261111\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let p = parse(text);
+        assert!(p.events.iter().any(|e| e.uid == "ok"));
     }
 
     #[test]

@@ -280,6 +280,10 @@ impl App {
                 }
                 self.save_history();
             }
+            HubEvent::NoSpace { name, size } => {
+                self.note(format!("no space {name} {size}"));
+                self.say(fill(tr("Not enough free space on this PC for {} ({})"), &[&name, &util::human_size(size)]), cx);
+            }
             HubEvent::Text { id, text, device } => {
                 let link = util::is_link(&text);
                 self.note(format!("text {}", if link { "link" } else { "text" }));

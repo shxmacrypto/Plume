@@ -304,6 +304,12 @@ function renderInfo() {
     msg = `${t('info.gen')} <code class="genpw">${esc(i.pw || '')}</code>`; btns = `<button class="pill pri" data-info="gen">${t('b.usePw')}</button>`;
   } else if (i.k === 'site') {
     ic = I.reload; msg = t('info.site'); btns = `<button class="pill pri" data-info="reload">${t('b.reloadPage')}</button>`;
+  } else if (i.k === 'ext-ok') {
+    // l'extension téléchargée : son nom et les sites auxquels elle aura accès, avant de l'ajouter
+    ic = I.puzzle;
+    const hs = (i.hosts || []).slice(0, 3).map(esc).join(', ') + ((i.hosts || []).length > 3 ? ' ' + t('info.extMore', { n: i.hosts.length - 3 }) : '');
+    msg = t('info.extOk', { n: esc(i.name || '?') }) + ' <span>' + (i.all ? t('info.extAll') : hs ? t('info.extSites', { s: hs }) : t('info.extNone')) + '</span>';
+    btns = `<button class="pill pri" data-info="ext-ok">${t('b.add')}</button>`;
   } else if (i.k === 'store') {
     ic = I.puzzle;
     msg = S.extOn ? t('info.store') : t('info.storeOff');
@@ -1151,6 +1157,28 @@ document.addEventListener('drop', (e) => {
   e.preventDefault();
   const to = +t.dataset.bi;
   if (to !== bmDrag) send('bm-move', { from: bmDrag, to });
+});
+// Lien (ou fichier local) lâché depuis l'extérieur de l'interface (une page, une autre application) : jamais une
+// navigation de l'interface elle-même. Sur la barre d'onglets → nouvel onglet ; sur la page de démarrage d'un onglet
+// vide → cet onglet. Plume vérifie ensuite l'adresse (http, https, fichier local seulement).
+const dropUrl = (dt) => {
+  const l = (dt.getData('text/uri-list') || '').split(/\r?\n/).map((x) => x.trim()).find((x) => x && !x.startsWith('#'));
+  const u = l || (dt.getData('text/plain') || '').trim();
+  return /^(https?:\/\/|file:\/\/\/)/i.test(u) && !/\s/.test(u) ? u : '';
+};
+document.addEventListener('dragover', (e) => {
+  if (bmDrag >= 0 || drag) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+document.addEventListener('drop', (e) => {
+  if (bmDrag >= 0 || drag) return;
+  e.preventDefault();
+  const u = dropUrl(e.dataTransfer);
+  if (!u) return;
+  const strip = e.target.closest && e.target.closest('#hdr,#side');
+  if (isBlank() && !strip) send('go', { u, drop: true });
+  else send('open', { u, drop: true });
 });
 document.addEventListener('dragend', () => {
   bmDrag = -1;

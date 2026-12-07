@@ -101,5 +101,6 @@
 "99": "{n} Zeichen ({s} ausgewählt)",
 "100": "{n} Zettel",
 "101": "{n} Ersetzungen",
-"102": "{n} Ergebnisse"
+"102": "{n} Ergebnisse",
+"103": "Die Liste Ihrer offenen Tabs konnte nicht gelesen werden. Nicht gespeicherte Texte wurden wieder geöffnet."
 }

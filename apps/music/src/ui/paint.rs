@@ -186,6 +186,7 @@ impl App {
         self.paint_menu(c, w, h);
         let field = self.paint_modal(c, w, h);
         self.paint_drag_chip(c, w, h);
+        self.paint_queue_chip(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit(field);
         self.after_paint();
@@ -226,6 +227,7 @@ impl App {
         let p = self.pal.clone();
         let want = match self.edit_for {
             Some("modal") => modal_field.map(|r| (r, self.modal_text.clone(), p.fill.over(p.solid))),
+            Some(f @ ("share_desc" | "share_by")) => modal_field.map(|r| (r, self.share_text(f), p.fill.over(p.solid))),
             Some("search") if !self.now_open && self.modal.is_none() => self.search_rect.map(|r| (r, self.query.clone(), p.t1.fade(0.08).over(p.bg))),
             _ => None,
         };
@@ -477,9 +479,12 @@ impl App {
             let tx = cr.right() + 14.0;
             let tw = left_w - (tx - r.x) - 44.0;
             c.text(&t.title, rect(tx, r.y + 22.0, tw, 22.0), Font::BodyBold, p.t1, Align::Left);
-            let sub = if self.loading.is_some() { tr("Downloading…").to_string() } else { t.artist.clone() };
-            c.text(&sub, rect(tx, r.y + 44.0, tw, 20.0), Font::Small, p.t2, Align::Left);
-            self.hits.add(rect(tx, r.y + 44.0, tw, 20.0), Hit::NowArtist);
+            if self.loading.is_some() {
+                c.text(tr("Downloading…"), rect(tx, r.y + 44.0, tw, 20.0), Font::Small, p.t2, Align::Left);
+            } else {
+                // each artist a link
+                self.artist_links(c, &t.artist, &t.key, rect(tx, r.y + 44.0, tw, 20.0), Font::Small, p.t2, p.t1, Align::Left);
+            }
             let heart = rect(r.x + left_w - 40.0, r.y + 30.0, 32.0, 32.0);
             if t.liked {
                 self.icon_fill_btn(c, &ic::HEART, heart, Hit::LikeNow, p.accent);
@@ -663,7 +668,7 @@ impl App {
                 continue;
             }
             let hit = Hit::MenuItem(i);
-            if self.hovered(&hit) {
+            if self.hovered(&hit) || self.menu_sel == Some(i) {
                 c.fill_round(row, 8.0, p.t1.fade(0.08));
             }
             c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::Body, p.t1, Align::Left);
@@ -678,6 +683,9 @@ impl App {
             self.paint_others(c, w, h);
             return None;
         }
+        if matches!(modal, Modal::Share(_)) {
+            return self.paint_share(c, w, h);
+        }
         let p = self.pal.clone();
         c.fill(rect(0.0, 0.0, w, h), Color::hex(0).fade(if p.dark { 0.5 } else { 0.28 }));
         let mw = (w - 80.0).min(520.0);
@@ -687,12 +695,15 @@ impl App {
                     // the services and how to bring each one (drawn as a list below)
                     ImportStage::Link => (String::new(), Some(tr("Import").to_string()), true),
                     ImportStage::Reading => (tr("Reading the link…").to_string(), None, false),
+                    ImportStage::Scrolling { done, total } => {
+                        (fill(tr("Reading the playlist's page: {a} of {b} songs"), &[&done.to_string(), &total.to_string()]), None, false)
+                    }
                     ImportStage::Matching { done, total, name } => (
                         format!("{name}\n{}", fill(tr("Finding the songs on YouTube Music: {a} of {b}"), &[&done.to_string(), &total.to_string()])),
                         None,
                         false,
                     ),
-                    ImportStage::Done { found, missing, capped, again, .. } => (
+                    ImportStage::Done { found, missing, capped, again, listed, declared, .. } => (
                         {
                             let mut t = if let Some(new) = again {
                                 // a playlist already here: the person's order stays
@@ -710,8 +721,14 @@ impl App {
                             if missing.len() > 6 {
                                 t.push_str(&format!("\n  · … +{}", missing.len() - 6));
                             }
-                            if *capped {
+                            // the link gave less than the list has: say how much
+                            let short = declared.filter(|d| d > listed);
+                            if let Some(d) = short {
                                 t.push_str("\n\n");
+                                t.push_str(&fill(tr("This link gave {a} of the {b} songs of the playlist."), &[&listed.to_string(), &d.to_string()]));
+                            }
+                            if *capped {
+                                t.push_str(if short.is_some() { " " } else { "\n\n" });
                                 t.push_str(tr("Spotify only shows the first 100 songs of a shared link."));
                                 t.push(' ');
                                 t.push_str(tr("For all of them: in Spotify, open the playlist, press Ctrl+A then Ctrl+C, then click Paste copied songs."));
@@ -727,7 +744,7 @@ impl App {
             }
             Modal::NewPlaylist { .. } => (tr("New playlist").to_string(), String::new(), Some(tr("Create").to_string()), tr("Cancel").to_string(), true),
             Modal::Rename(_) => (tr("Rename").to_string(), String::new(), Some(tr("Save").to_string()), tr("Cancel").to_string(), true),
-            Modal::Lyrics => return None,
+            Modal::Lyrics | Modal::Share(_) => return None,
             Modal::Jam(a) => {
                 use super::jam::Ask;
                 let cancel = tr("Cancel").to_string();
@@ -792,7 +809,7 @@ impl App {
             y = self.paint_howto(c, b.x + 28.0, y, mw - 56.0);
         }
         // a progress bar while matching
-        if let Modal::Import { stage: ImportStage::Matching { done, total, .. } } = &modal {
+        if let Modal::Import { stage: ImportStage::Matching { done, total, .. } | ImportStage::Scrolling { done, total } } = &modal {
             let bar = rect(b.x + 28.0, y - 4.0, mw - 56.0, 6.0);
             c.fill_round(bar, 3.0, p.t1.fade(0.1));
             c.fill_round(rect(bar.x, bar.y, bar.w * (*done as f32 / (*total).max(1) as f32), 6.0), 3.0, p.accent);
@@ -844,7 +861,7 @@ impl App {
         let green = Color::hex(0x1ed760);
         type Badges = Vec<(String, Color)>;
         let rows: [(&str, Color, Badges); 5] = [
-            ("Spotify", green, vec![(tr("Link: 100 songs max").to_string(), p.t2), (format!("{} ♾️", tr("Copy & paste: no limit")), green)]),
+            ("Spotify", green, vec![(tr("Link: every song").to_string(), p.t2), (format!("{} ♾️", tr("Copy & paste: no limit")), green)]),
             ("Apple Music", Color::hex(0xfa2d48), vec![(tr("Link: every song").to_string(), p.t2)]),
             ("Deezer", Color::hex(0xa238ff), vec![(tr("Link: every song").to_string(), p.t2)]),
             ("SoundCloud", Color::hex(0xff5500), vec![(tr("Link: every song").to_string(), p.t2)]),

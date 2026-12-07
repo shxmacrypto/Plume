@@ -1153,5 +1153,10 @@
 "1151": "Plume jest teraz twoją domyślną przeglądarką",
 "1152": "Ustawić Plume jako domyślną przeglądarkę?",
 "1153": "Linki z poczty, czatów i dokumentów będą się otwierać w Plume. Windows otworzy swoje ustawienia: kliknij „Ustaw domyślne”, a potem wróć tutaj.",
-"1154": "Otwórz ustawienia Windows"
+"1154": "Otwórz ustawienia Windows",
+"1155": "Dodać <b>{n}</b> do Plume?",
+"1156": "Będzie mogło odczytywać i zmieniać twoje dane na wszystkich stronach.",
+"1157": "Będzie mogło odczytywać i zmieniać twoje dane na {s}.",
+"1158": "Nie prosi o dostęp do żadnych stron.",
+"1159": "i {n} innych"
 }

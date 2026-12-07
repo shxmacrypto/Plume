@@ -6,5 +6,6 @@
  "4": "Plume Suite yüklenemedi:\n{error}",
  "5": "Bir Plume dosyası hâlâ kullanılıyor. Plume uygulamalarını kapatın, sonra yeniden deneyin.",
  "6": "Bu yükleyici bozuk. Yeniden indirin.",
- "7": "Plume Suite {version} yüklendi.\n\nAçık uygulamalar, bir sonraki başlatışınızda yeni sürümü kullanır."
+ "7": "Plume Suite {version} yüklendi.\n\nAçık uygulamalar, bir sonraki başlatışınızda yeni sürümü kullanır.",
+ "8": "Windows Not Defteri hâlâ Plume Notepad ile değiştirilmiş durumda: Windows bunu kapatmak için yönetici iznini vermedi. Not Defteri çalışmaya devam etsin diye Plume Notepad yüklü kalıyor.\n\nNot Defteri'ni Windows'a geri vermek için: Plume Notepad'i açın, ayarlarında “Windows Not Defteri yerine Plume Notepad'i aç” seçeneğini kapatın ve Windows'un sorusunu onaylayın. Ardından Plume Notepad'i yeniden kaldırın."
 }

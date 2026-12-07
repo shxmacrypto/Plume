@@ -108,6 +108,9 @@ pub struct Strings {
     pub damaged: &'static str,
     /// Installée alors que des applications étaient ouvertes.
     pub installed: &'static str,
+    /// Plume Notepad est gardé : le Bloc-notes de Windows est encore remplacé par lui (Windows a refusé l'autorisation
+    /// d'administrateur pour l'arrêter).
+    pub notepad_still_on: &'static str,
 }
 
 #[rustfmt::skip]
@@ -120,6 +123,7 @@ pub static EN: Strings = Strings {
     file_in_use: "A Plume file is still in use. Close the Plume apps, then try again.",
     damaged: "This installer is damaged. Download it again.",
     installed: "Plume Suite {version} is installed.\n\nOpen apps will use the new version the next time you start them.",
+    notepad_still_on: "Windows Notepad is still replaced by Plume Notepad: Windows did not give the administrator's permission to switch it off. Plume Notepad stays installed, so that Notepad keeps working.\n\nTo give Notepad back to Windows: open Plume Notepad, turn off \"Open Plume Notepad instead of Windows Notepad\" in its settings and accept Windows' prompt. Then remove Plume Notepad again.",
 };
 
 #[rustfmt::skip]
@@ -132,6 +136,7 @@ pub static FR: Strings = Strings {
     file_in_use: "Un fichier de Plume est encore utilisé. Fermez les applications Plume, puis réessayez.",
     damaged: "Ce programme d'installation est abîmé. Téléchargez-le à nouveau.",
     installed: "Plume Suite {version} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement.",
+    notepad_still_on: "Le Bloc-notes de Windows est toujours remplacé par Plume Notepad : Windows n'a pas donné l'autorisation d'administrateur pour l'arrêter. Plume Notepad reste installé, pour que le Bloc-notes continue de marcher.\n\nPour rendre le Bloc-notes à Windows : ouvrez Plume Notepad, désactivez « Ouvrir Plume Notepad à la place du Bloc-notes » dans ses réglages et acceptez la demande de Windows. Puis retirez de nouveau Plume Notepad.",
 };
 
 /// Les textes dans cette langue (l'anglais pour une langue pas encore traduite ; un texte manquant d'une traduction

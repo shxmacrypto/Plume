@@ -10,7 +10,6 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -375,10 +374,9 @@ impl Store {
     // ───────────────────────── la boîte gardée ─────────────────────────
 
     /// Le dossier du disque pour un dossier du compte : son nom peut contenir n'importe quoi, on n'en garde qu'une empreinte.
+    /// L'empreinte est `stable_hash` : la même qu'ont donnée toutes les versions publiées, et pour toujours.
     fn folder_dir(&self, account: &str, folder: &str) -> PathBuf {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        folder.hash(&mut h);
-        self.dir.join(account).join(format!("{:016x}", h.finish()))
+        self.dir.join(account).join(format!("{:016x}", stable_hash(folder)))
     }
 
     pub fn folders(&self, account: &str) -> Vec<Folder> {
@@ -486,6 +484,48 @@ impl Store {
     pub fn clear_folder(&self, account: &str, folder: &str) {
         let _ = std::fs::remove_dir_all(self.folder_dir(account, folder));
     }
+}
+
+/// L'empreinte d'un nom, qui ne changera jamais : elle nomme les dossiers gardés sur le disque.
+///
+/// Les versions publiées jusqu'à 1.7.0 prenaient `DefaultHasher` de Rust, dont le calcul peut changer d'une version de
+/// Rust à l'autre (rien ne le promet) : tous les dossiers gardés seraient alors perdus, et tout le courrier téléchargé
+/// à nouveau. Ce calcul-ci est le sien d'aujourd'hui, écrit ici une fois pour toutes : SipHash-1-3 à clé nulle sur
+/// les octets du nom suivis de 0xFF (ce que fait `str::hash`). Les dossiers déjà gardés gardent donc leur nom.
+pub fn stable_hash(name: &str) -> u64 {
+    fn round(v: &mut [u64; 4]) {
+        v[0] = v[0].wrapping_add(v[1]);
+        v[1] = v[1].rotate_left(13) ^ v[0];
+        v[0] = v[0].rotate_left(32);
+        v[2] = v[2].wrapping_add(v[3]);
+        v[3] = v[3].rotate_left(16) ^ v[2];
+        v[0] = v[0].wrapping_add(v[3]);
+        v[3] = v[3].rotate_left(21) ^ v[0];
+        v[2] = v[2].wrapping_add(v[1]);
+        v[1] = v[1].rotate_left(17) ^ v[2];
+        v[2] = v[2].rotate_left(32);
+    }
+    let mut v = [0x736f_6d65_7073_6575u64, 0x646f_7261_6e64_6f6d, 0x6c79_6765_6e65_7261, 0x7465_6462_7974_6573];
+    let bytes: Vec<u8> = name.bytes().chain(Some(0xff)).collect();
+    let (words, rest) = bytes.as_chunks::<8>();
+    for w in words {
+        let m = u64::from_le_bytes(*w);
+        v[3] ^= m;
+        round(&mut v);
+        v[0] ^= m;
+    }
+    let mut last = (bytes.len() as u64 & 0xff) << 56;
+    for (i, b) in rest.iter().enumerate() {
+        last |= u64::from(*b) << (8 * i);
+    }
+    v[3] ^= last;
+    round(&mut v);
+    v[0] ^= last;
+    v[2] ^= 0xff;
+    for _ in 0..3 {
+        round(&mut v);
+    }
+    v[0] ^ v[1] ^ v[2] ^ v[3]
 }
 
 fn target(id: &str) -> String {
@@ -674,6 +714,41 @@ mod tests {
         // un fichier abîmé : pas de compte, pas de plantage
         std::fs::write(store.dir.join("accounts.json"), b"[{\"id\": \"../x\"}, 42, {\"id\": \"a9\"}]").unwrap();
         assert!(store.accounts().is_empty());
+        let _ = std::fs::remove_dir_all(&store.dir);
+    }
+
+    #[test]
+    fn folder_cache_names_never_change() {
+        // the names the released versions (1.7.0 and before, Rust's DefaultHasher of rustc 1.99.1) gave on disk:
+        // they must stay the same for ever, or every cached folder is lost and all the mail is downloaded again
+        let released = [
+            ("", "30406ea523c53def"),
+            ("INBOX", "9323d7003838fef0"),
+            ("Sent", "b5eee5b6962ef81b"),
+            ("Drafts", "f2b370fd9f83a23f"),
+            ("Trash", "e3168dd265aa2cc7"),
+            ("1234567", "b9a4f30e757fe044"),
+            ("12345678", "40cc4e544a5af2cd"),
+            ("123456789", "e3f9279ea22e3919"),
+            ("Work/Projets &AOk-t&AOk-", "326ed4f093366983"),
+            ("[Gmail]/Tous les messages", "c9c305a646cf3db7"),
+            ("Été 🌞 / archives 2026 — 0123456789abcdef", "d453d0c2f49c1c88"),
+        ];
+        let store = scratch("names");
+        for (folder, name) in released {
+            assert_eq!(format!("{:016x}", stable_hash(folder)), name, "{folder}");
+            assert_eq!(store.folder_dir("a1", folder), store.dir.join("a1").join(name), "{folder}");
+        }
+        // Plume Mail's window mark (apps/mail main.rs) hashes the profile folder the same way
+        assert_eq!(format!("{:016x}", stable_hash(r"c:\users\someone\appdata\local\plume\mail")), "7bc8500e55787dec");
+        // a cache written by the released code (its folder name, its index) is read back
+        let old = store.dir.join("a1").join("9323d7003838fef0");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("index.json"), br#"{"uid_validity":7,"messages":[{"uid":3,"subject":"kept"}]}"#).unwrap();
+        std::fs::write(old.join("3.eml"), b"Subject: kept\r\n\r\nbody").unwrap();
+        let l = store.listing("a1", "INBOX");
+        assert_eq!((l.uid_validity, l.messages.len()), (7, 1));
+        assert_eq!(store.body("a1", "INBOX", 3).as_deref(), Some(&b"Subject: kept\r\n\r\nbody"[..]));
         let _ = std::fs::remove_dir_all(&store.dir);
     }
 

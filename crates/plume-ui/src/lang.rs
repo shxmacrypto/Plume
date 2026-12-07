@@ -85,20 +85,26 @@ impl Lang {
             return l;
         }
         let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-        for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-            if let Some(l) = std::fs::read_to_string(f).ok().and_then(|cfg| chosen_in(&cfg)) {
-                return l;
-            }
+        let read = |f: std::path::PathBuf| std::fs::read_to_string(f).ok();
+        // a choice made in Plume Suite decides, "Windows' language" ("system") included; Plume Web's only without one
+        match read(base.join("Suite").join("settings.json")).as_deref().and_then(setting_in) {
+            Some(choice) => choice.unwrap_or_else(Lang::windows),
+            None => read(base.join("plume.json")).as_deref().and_then(chosen_in).unwrap_or_else(Lang::windows),
         }
-        Lang::windows()
     }
 }
 
 /// La langue écrite dans un fichier de réglages de Plume : `"lang":"es"` (avec ou sans espaces).
 pub fn chosen_in(cfg: &str) -> Option<Lang> {
+    setting_in(cfg).flatten()
+}
+
+/// Le réglage `"lang"` d'un fichier : None s'il n'y en a pas ; Some(None) pour « system » (ou ce qui n'est pas une
+/// langue de Plume), c'est-à-dire la langue de Windows.
+fn setting_in(cfg: &str) -> Option<Option<Lang>> {
     let at = cfg.find("\"lang\"")?;
     let rest = cfg[at + 6..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
-    Lang::parse(&rest[..rest.find('"')?])
+    Some(Lang::parse(&rest[..rest.find('"')?]))
 }
 
 /// 255 : pas encore choisie (c'est alors celle de Plume ou de Windows, lue une fois).
@@ -168,5 +174,71 @@ mod tests {
         assert_eq!(chosen_in(r#"{"lang":"system"}"#), None);
         assert_eq!(chosen_in(r#"{"language":"de"}"#), None);
         assert_eq!(chosen_in("{}"), None);
+    }
+
+    /// Which file decides, for every combination of Plume Suite's settings and Plume Web's `plume.json`.
+    #[test]
+    fn suite_then_web_then_windows() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let win = Lang::windows();
+        // a language that is not Windows', for Plume Web and for Plume Suite
+        let web_lang = if win == Lang::Fr { Lang::De } else { Lang::Fr };
+        let suite_lang = if win == Lang::Es { Lang::It } else { Lang::Es };
+        let web = format!(r#"{{"cfg":{{"lang":"{}","theme":"dark"}}}}"#, web_lang.code());
+        let suite = format!(r#"{{"lang":"{}","theme":"dark"}}"#, suite_lang.code());
+        let suite_system = r#"{"lang":"system","theme":"dark"}"#;
+        let suite_other = r#"{"theme":"dark"}"#;
+        let web_auto = r#"{"cfg":{"lang":"auto"}}"#;
+        // (Suite\settings.json, plume.json, the language of the interface)
+        let table: [(Option<&str>, Option<&str>, Lang); 12] = [
+            (None, None, win),
+            (None, Some(&web), web_lang),
+            (None, Some(web_auto), win),
+            (Some(&suite), None, suite_lang),
+            (Some(&suite), Some(&web), suite_lang),
+            // "Windows' language" chosen in Plume Suite: Windows', whatever Plume Web says
+            (Some(suite_system), None, win),
+            (Some(suite_system), Some(&web), win),
+            (Some(suite_system), Some(web_auto), win),
+            // Plume Suite's file without a language: Plume Web's choice, otherwise Windows'
+            (Some(suite_other), Some(&web), web_lang),
+            (Some(suite_other), None, win),
+            (Some(""), Some(&web), web_lang),
+            (Some(suite_other), Some(web_auto), win),
+        ];
+        let base = std::env::temp_dir().join(format!("plume-lang-{}", std::process::id()));
+        let plume = base.join("Plume");
+        std::fs::create_dir_all(plume.join("Suite")).unwrap();
+        let before = (std::env::var_os("LOCALAPPDATA"), std::env::var_os("PLUME_SUITE_LANG"));
+        unsafe {
+            std::env::set_var("LOCALAPPDATA", &base);
+            std::env::remove_var("PLUME_SUITE_LANG");
+        }
+        let mut wrong = vec![];
+        for (suite, web, want) in table {
+            for (file, text) in [(plume.join("Suite").join("settings.json"), suite), (plume.join("plume.json"), web)] {
+                match text {
+                    Some(t) => std::fs::write(&file, t).unwrap(),
+                    None => {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                }
+            }
+            let got = Lang::system();
+            if got != want {
+                wrong.push(format!("Suite {suite:?}, Web {web:?}: {got:?} instead of {want:?}"));
+            }
+        }
+        unsafe {
+            match before.0 {
+                Some(v) => std::env::set_var("LOCALAPPDATA", v),
+                None => std::env::remove_var("LOCALAPPDATA"),
+            }
+            if let Some(v) = before.1 {
+                std::env::set_var("PLUME_SUITE_LANG", v);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

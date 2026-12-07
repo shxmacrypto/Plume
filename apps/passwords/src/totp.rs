@@ -69,14 +69,15 @@ impl Totp {
     /// A base32 secret, or an otpauth://totp/… address.
     pub fn parse(text: &str) -> Option<Totp> {
         let t = text.trim();
-        if t.len() >= 10 && t[..10].eq_ignore_ascii_case("otpauth://") {
+        // `get`: the text comes from the person, an import or a picture; byte 10 may fall inside a character
+        if t.get(..10).is_some_and(|p| p.eq_ignore_ascii_case("otpauth://")) {
             return Self::parse_uri(t);
         }
         Some(Totp { secret: Zeroizing::new(base32(t)?), algo: Algo::Sha1, digits: 6, period: 30, issuer: String::new(), account: String::new() })
     }
 
     fn parse_uri(uri: &str) -> Option<Totp> {
-        let rest = &uri[10..];
+        let rest = uri.get(10..)?;
         let (kind, rest) = rest.split_once('/')?;
         if !kind.eq_ignore_ascii_case("totp") {
             return None;
@@ -196,5 +197,20 @@ mod tests {
         assert!(Totp::parse("otpauth://hotp/x?secret=GEZDGNBV&counter=1").is_none());
         assert!(Totp::parse("otpauth://totp/x?secret=GEZDGNBV&digits=12").is_none());
         assert_eq!(grouped("123456"), "123 456");
+    }
+
+    /// P2: what an imported file can hold in its 2FA column. Byte 10 falls inside a character in each of these:
+    /// slicing there used to abort the app (and, once saved in the vault, at every unlock).
+    #[test]
+    fn any_text_is_refused_or_read_never_a_crash() {
+        for t in ["123456789é", "Clé: 12345", "otpauth:/é", "otpauth:/\u{1F511}", "日本語のコード", "otpauth://", "otpauth://totp", "otpauth://totp/é", "é", ""]
+        {
+            assert!(Totp::parse(t).is_none(), "{t:?} is not a 2FA secret");
+        }
+        // an accent in the label of a real address is fine
+        let t = Totp::parse("otpauth://totp/Société:zoé?secret=GEZDGNBVGY3TQOJQ&issuer=Société").unwrap();
+        assert_eq!((t.issuer.as_str(), t.account.as_str()), ("Société", "zoé"));
+        // upper case scheme, as some exports write it
+        assert!(Totp::parse("OTPAUTH://TOTP/x?secret=GEZDGNBV").is_some());
     }
 }

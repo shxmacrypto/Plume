@@ -2,7 +2,9 @@
  *
  * 1. The relay (this site) puts us in touch with the PC whose ID was given.
  * 2. We prove to the PC that we know its one-time code or its password, without sending it: both sides derive a key
- *    from it and sign the WebRTC offer and answer with it (HMAC-SHA256). The relay sees the signatures, never the key.
+ *    from it and sign the WebRTC offer and answer with it (HMAC-SHA256). The relay passes the signatures along.
+ *    It is trusted all the same: it serves this very page (a changed page could read what is typed), and one signed
+ *    offer lets whoever runs it search the one-time codes offline (they are short) or try passwords from a list.
  * 3. WebRTC then links us directly (encrypted with DTLS, whose fingerprints are in the signed offer and answer).
  *    The PC sends its screen as JPEG tiles of what changed; we send the mouse, the touches and the keyboard.
  */
@@ -14,8 +16,8 @@ const T = {
   id: ['PC ID', 'ID du PC'],
   secret: ['Code or password', 'Code ou mot de passe'],
   connect: ['Connect', 'Se connecter'],
-  fine: ['End-to-end encrypted. The person at the PC accepts each connection, unless you use its permanent password.',
-    'Chiffré de bout en bout. La personne devant le PC accepte chaque connexion, sauf avec son mot de passe permanent.'],
+  fine: ['The screen travels encrypted, straight between the two devices. The person at the PC accepts each connection, unless you use its permanent password.',
+    'L\'écran voyage chiffré, directement entre les deux appareils. La personne devant le PC accepte chaque connexion, sauf avec son mot de passe permanent.'],
   connecting: ['Connecting to {id}…', 'Connexion à {id}…'],
   offline: ['This PC is not reachable: Plume Viewer is not open on it, or it has no internet.', 'Ce PC est injoignable : Plume Viewer n\'y est pas ouvert, ou il n\'a pas internet.'],
   wait: ['Waiting for the person at the PC to accept…', 'En attente de l\'accord de la personne devant le PC…'],
@@ -67,7 +69,7 @@ $('form').addEventListener('submit', (e) => {
   e.preventDefault();
   const id = digits($('pcid').value);
   if (id.length !== 9) return say(t('badId'), true);
-  connect(id, $('secret').value.trim());
+  connect(id, $('secret').value);
 });
 
 /* ---------- the session ---------- */
@@ -85,10 +87,9 @@ function connect(id, secret) {
   if (S) return;
   $('go').disabled = true;
   say(t('connecting', { id: pretty(id) }));
-  const mode = /^[a-z0-9]{8}$/i.test(secret.replace(/[\s-]/g, '')) && !/[A-Z]/.test(secret) ? 'code' : 'password';
   const nv = rand(16);
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/join?id=' + id);
-  S = { id, ws, nv, secret, mode, tries: [mode, mode === 'code' ? 'password' : null].filter(Boolean) };
+  S = { id, ws, nv, secret };
   ws.onerror = () => fail(t('relay'));
   ws.onclose = () => { if (S && S.ws === ws && !S.linked) fail(S.lastErr || (S.hidden ? t('asleep') : t('relay'))); };
   awake(true);
@@ -137,18 +138,20 @@ async function onSignal(m) {
   if (m.t === 'offline') return (S.lastErr = t('offline'), fail(t('offline')));
   if (m.t === 'challenge') {
     S.nh = m.nh; S.salt = m.salt; S.modes = m.modes || ['code'];
-    // a code-shaped secret is tried as the code first; a PC without permanent password only takes codes
-    let mode = S.mode;
-    if (!S.modes.includes(mode)) mode = S.modes.includes('code') ? 'code' : 'password';
-    if (mode === 'password' && !S.modes.includes('password')) return fail(t('noPassword'));
-    S.mode = mode;
-    S.key = await keyFor(mode, S.id, S.secret, S.salt);
+    // a secret shaped like a code may also be the password: both are signed in the same offer (choose.js)
+    const plan = secretPlan(S.secret, S.modes);
+    if (!plan.modes.length) return fail(t('noPassword'));
+    S.mode = plan.modes[0];
+    S.key = await keyFor(S.mode, S.id, plan.secret, S.salt);
+    S.alt = plan.modes[1] ? { mode: plan.modes[1], key: await keyFor(plan.modes[1], S.id, plan.secret, S.salt) } : null;
     return offer();
   }
   if (m.t === 'wait') return showWait(t('wait'));
   if (m.t === 'refused') return fail(t(m.why in T ? m.why : 'denied'));
   if (m.t === 'answer') {
-    const ok = m.mac === (await mac(S.key, 'answer\n' + S.nv + '\n' + S.nh + '\n' + m.sdp));
+    // the PC signs with the key that was right (the code's or the password's)
+    const text = 'answer\n' + S.nv + '\n' + S.nh + '\n' + m.sdp;
+    const ok = m.mac === (await mac(S.key, text)) || (S.alt && m.mac === (await mac(S.alt.key, text)));
     if (!ok) return fail(t('forged'));
     showWait(t('linking'));
     await S.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
@@ -179,7 +182,10 @@ async function offer() {
     pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(tm); done(); } };
   });
   const sdp = pc.localDescription.sdp;
-  S.ws.send(JSON.stringify({ t: 'offer', mode: S.mode, sdp, mac: await mac(S.key, 'offer\n' + S.nh + '\n' + S.nv + '\n' + sdp) }));
+  const text = 'offer\n' + S.nh + '\n' + S.nv + '\n' + sdp;
+  const msg = { t: 'offer', mode: S.mode, sdp, mac: await mac(S.key, text) };
+  if (S.alt) msg.alt = { mode: S.alt.mode, mac: await mac(S.alt.key, text) };
+  S.ws.send(JSON.stringify(msg));
 }
 
 function showWait(text) {

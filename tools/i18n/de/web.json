@@ -1153,5 +1153,10 @@
 "1151": "Plume ist jetzt Ihr Standardbrowser",
 "1152": "Plume als Standardbrowser festlegen?",
 "1153": "Links aus Ihren E-Mails, Chats und Dokumenten öffnen sich dann in Plume. Windows öffnet seine Einstellungen: Klicken Sie auf „Als Standard festlegen“ und kommen Sie dann hierher zurück.",
-"1154": "Windows-Einstellungen öffnen"
+"1154": "Windows-Einstellungen öffnen",
+"1155": "<b>{n}</b> zu Plume hinzufügen?",
+"1156": "Sie kann Ihre Daten auf allen Websites lesen und ändern.",
+"1157": "Sie kann Ihre Daten auf {s} lesen und ändern.",
+"1158": "Sie verlangt keinen Zugriff auf Websites.",
+"1159": "und {n} weitere"
 }

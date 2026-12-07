@@ -7,11 +7,14 @@
 
 mod align;
 mod art;
+mod artist;
 mod audio;
 mod cache;
 mod clip;
+mod community;
 mod eq;
 mod history;
+mod homemix;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
@@ -21,6 +24,7 @@ mod library;
 mod lyrics;
 mod mp4;
 mod net;
+mod nocase;
 mod order;
 mod recap;
 mod romanize;
@@ -35,6 +39,7 @@ mod translate;
 mod ui;
 mod viz;
 mod wasapi;
+mod webpage;
 mod yt;
 mod zip;
 

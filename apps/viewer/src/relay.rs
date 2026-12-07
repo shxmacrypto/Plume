@@ -19,7 +19,9 @@ pub enum FromRelay {
     Taken,
     Join(String),
     Gone(String),
-    Msg(String, Value),
+    /// A viewer's message: its tag on the relay, where it comes from (its address as the relay counts it, "" if
+    /// the relay does not say), the message.
+    Msg(String, String, Value),
 }
 
 /// Sends to the relay; cloneable, usable from any thread.
@@ -133,7 +135,7 @@ fn session(mut ws: Ws, rx: &Receiver<String>, on: &impl Fn(FromRelay)) -> Result
                     Some("gone") => on(FromRelay::Gone(v["from"].as_str().unwrap_or("").into())),
                     _ => {
                         if let Some(from) = v["from"].as_str() {
-                            on(FromRelay::Msg(from.into(), v["m"].clone()));
+                            on(FromRelay::Msg(from.into(), v["src"].as_str().unwrap_or("").into(), v["m"].clone()));
                         }
                     }
                 }

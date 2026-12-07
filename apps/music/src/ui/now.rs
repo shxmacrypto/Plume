@@ -7,6 +7,7 @@ use super::{
     anim::{lerp, ramp},
     draw::{self, ic},
     liquid::{Pane, scaled_from, squeeze},
+    queue::QROW,
     viz::veil,
 };
 use crate::{art, i18n::tr, library::clock};
@@ -541,11 +542,26 @@ impl App {
             for (song, words) in &titles {
                 if *words > 0.003 {
                     draw::text(c, &song.title, rect(tx, ty, tw - 50.0, 36.0), 26.0, 800, white.fade(*words), Align::Left);
-                    c.text(&song.artist, rect(tx, ty + 36.0, tw - 50.0, 24.0), Font::Title, dim.fade(*words), Align::Left);
+                    if titles.len() > 1 {
+                        c.text(&song.artist, rect(tx, ty + 36.0, tw - 50.0, 24.0), Font::Title, dim.fade(*words), Align::Left);
+                    }
                 }
             }
             self.hits.add(rect(tx, ty, tw - 50.0, 36.0), Hit::NowTitle);
-            self.hits.add(rect(tx, ty + 36.0, tw - 50.0, 24.0), Hit::NowArtist);
+            // each artist a link (while two songs cross, their names are only text)
+            if titles.len() == 1 {
+                let (song, words) = titles[0].clone();
+                self.artist_links(
+                    c,
+                    &song.artist,
+                    &song.key,
+                    rect(tx, ty + 36.0, tw - 50.0, 24.0),
+                    Font::Title,
+                    dim.fade(words),
+                    white.fade(words),
+                    Align::Left,
+                );
+            }
             let heart = rect(tx + tw - 40.0, ty + 10.0, 40.0, 40.0);
             if t.liked {
                 self.icon_fill_btn(c, &ic::HEART, heart, Hit::LikeNow, white);
@@ -617,6 +633,7 @@ impl App {
     pub fn paint_queue(&mut self, c: &mut Canvas, r: Rect, big: bool) {
         let p = self.pal.clone();
         let (ink, dim) = if big { (Color::hex(0xffffff), Color::hex(0xffffff).fade(0.6)) } else { (p.t1, p.t3) };
+        self.qs.rect = r;
         if self.queue.is_empty() {
             c.text(tr("The queue is empty."), rect(r.x + 20.0, r.y + 20.0, r.w - 40.0, 30.0), Font::Body, dim, Align::Left);
             return;
@@ -631,41 +648,65 @@ impl App {
         }
         y += 30.0;
         let keys = self.queue.clone();
-        let start = self.qpos;
-        let mut first = true;
-        for (i, k) in keys.iter().enumerate().skip(start) {
-            if y > r.bottom() {
+        let start = self.qpos.min(keys.len() - 1);
+        // the song playing stays at the top; "Next up" scrolls under it
+        self.queue_row(c, r, y, start, &keys[start], big, ink, dim);
+        y += QROW + 8.0;
+        c.text(tr("Next up"), rect(r.x + 20.0, y, r.w - 40.0, 24.0), Font::SmallBold, dim, Align::Left);
+        y += 30.0;
+        self.qs.first_top = y;
+        let n = keys.len() - start - 1;
+        self.qs.max = (n as f32 * QROW - (r.bottom() - y)).max(0.0);
+        self.qs.scroll = self.qs.scroll.clamp(0.0, self.qs.max);
+        let list = rect(r.x, y, r.w, (r.bottom() - y).max(0.0));
+        c.clip(list);
+        for (i, k) in keys.iter().enumerate().skip(start + 1) {
+            let ry = y + (i - start - 1) as f32 * QROW - self.qs.scroll;
+            if ry > r.bottom() {
                 break;
             }
-            let Some(t) = self.lib.tracks.get(k).cloned() else { continue };
-            let row = rect(r.x + 10.0, y, r.w - 20.0, 56.0);
-            let hit = Hit::QueueRow(i);
-            if self.hovered(&hit) || self.hovered(&Hit::QueueRemove(i)) {
-                c.fill_round(row, 8.0, ink.fade(0.08));
+            if ry + QROW < y {
+                continue;
             }
-            let src = art::source(&t);
-            self.cover(c, src.as_deref(), rect(row.x + 8.0, row.y + 8.0, 40.0, 40.0), 5.0, 96);
-            let current = i == self.qpos;
-            c.text(
-                &t.title,
-                rect(row.x + 60.0, row.y + 8.0, row.w - 110.0, 22.0),
-                Font::BodyBold,
-                if current { p.accent.mix(Color::hex(0xffffff), if big { 0.4 } else { 0.0 }) } else { ink },
-                Align::Left,
-            );
-            c.text(&t.artist, rect(row.x + 60.0, row.y + 29.0, row.w - 110.0, 20.0), Font::Small, dim, Align::Left);
-            self.hits.add(row, hit);
-            if !current && (self.hovered(&Hit::QueueRow(i)) || self.hovered(&Hit::QueueRemove(i))) {
-                self.icon_btn(c, &icons::CLOSE, rect(row.right() - 38.0, row.y + 14.0, 28.0, 28.0), Hit::QueueRemove(i), dim);
-            }
-            y += 58.0;
-            if first {
-                first = false;
-                y += 8.0;
-                c.text(tr("Next up"), rect(r.x + 20.0, y, r.w - 40.0, 24.0), Font::SmallBold, dim, Align::Left);
-                y += 30.0;
-            }
+            self.queue_row(c, r, ry, i, k, big, ink, dim);
         }
+        self.paint_queue_waiting(c, r, dim);
+        self.paint_queue_drop(c, r.x + 10.0, r.w - 20.0);
         c.unclip();
+        c.unclip();
+    }
+
+    /// A row of the queue: its cover, title, artists (links), and its remove button under the pointer.
+    #[allow(clippy::too_many_arguments)]
+    fn queue_row(&mut self, c: &mut Canvas, r: Rect, y: f32, i: usize, k: &str, big: bool, ink: Color, dim: Color) {
+        let p = self.pal.clone();
+        let Some(t) = self.lib.tracks.get(k).cloned() else { return };
+        let row = rect(r.x + 10.0, y, r.w - 20.0, 56.0);
+        let hit = Hit::QueueRow(i);
+        let current = i == self.qpos;
+        let hot = self.hovered(&hit) || self.hovered(&Hit::QueueRemove(i)) || self.link_hovered(k);
+        let dragged = matches!(&self.drag, Some(super::Drag::Queue(d, _, dk)) if super::queue::find_entry(&self.queue, *d, dk) == Some(i));
+        if self.qs.sel == Some(i) && !current {
+            c.fill_round(row, 8.0, ink.fade(0.14));
+        } else if hot && self.drag.is_none() {
+            c.fill_round(row, 8.0, ink.fade(0.08));
+        }
+        let src = art::source(&t);
+        self.cover(c, src.as_deref(), rect(row.x + 8.0, row.y + 8.0, 40.0, 40.0), 5.0, 96);
+        c.text(
+            &t.title,
+            rect(row.x + 60.0, row.y + 8.0, row.w - 110.0, 22.0),
+            Font::BodyBold,
+            if current { p.accent.mix(Color::hex(0xffffff), if big { 0.4 } else { 0.0 }) } else { ink },
+            Align::Left,
+        );
+        self.hits.add(row, hit);
+        self.artist_links(c, &t.artist, k, rect(row.x + 60.0, row.y + 29.0, row.w - 110.0, 20.0), Font::Small, dim, ink, Align::Left);
+        if !current && hot && self.drag.is_none() {
+            self.icon_btn(c, &icons::CLOSE, rect(row.right() - 38.0, row.y + 14.0, 28.0, 28.0), Hit::QueueRemove(i), dim);
+        }
+        if dragged {
+            c.fill_round(row, 8.0, (if big { Color::hex(0) } else { p.bg }).fade(0.55));
+        }
     }
 }

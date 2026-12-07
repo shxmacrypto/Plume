@@ -738,6 +738,21 @@
    "fr": "Mauvais mot de passe, ou fichier abîmé."
   },
   {
+   "id": 324,
+   "en": "version {v} is not ready to download yet. Try again in a few minutes",
+   "fr": "la version {v} n'est pas encore prête au téléchargement. Réessayez dans quelques minutes"
+  },
+  {
+   "id": 325,
+   "en": "Not enough free space on this disk: restoring needs {size}. Nothing was changed.",
+   "fr": "Pas assez d'espace libre sur ce disque : la restauration a besoin de {size}. Rien n'a été changé."
+  },
+  {
+   "id": 326,
+   "en": "Also installs browser extensions in Plume Web ({n}) and its settings (search engine, proxy, secure DNS). An extension can read every website you visit: restore Plume Web only from a file you made yourself.",
+   "fr": "Installe aussi des extensions de navigateur dans Plume Web ({n}) et ses réglages (moteur de recherche, proxy, DNS sécurisé). Une extension peut lire tous les sites que vous visitez : ne restaurez Plume Web qu'à partir d'un fichier fait par vous."
+  },
+  {
    "id": 144,
    "en": "Password",
    "fr": "Mot de passe"
@@ -1443,9 +1458,9 @@
    "fr": "Signaler un problème"
   },
   {
-   "id": 288,
-   "en": "Prepares a text about this PC and your Plume apps, to post on the Plume Discord. You see all of it first; Plume sends nothing.",
-   "fr": "Prépare un texte sur ce PC et vos applis Plume, à publier sur le Discord de Plume. Vous le voyez en entier d'abord ; Plume n'envoie rien."
+   "id": 304,
+   "en": "Prepares a report about this PC and your Plume apps, or a suggestion, for the Plume team's Discord. You see all of it first; it is sent only when you press Send.",
+   "fr": "Prépare un rapport sur ce PC et vos applis Plume, ou une suggestion, pour le Discord de l'équipe Plume. Vous voyez tout d'abord ; rien n'est envoyé avant que vous appuyiez sur Envoyer."
   },
   {
    "id": 289,
@@ -1453,9 +1468,99 @@
    "fr": "Préparer un rapport"
   },
   {
-   "id": 290,
-   "en": "Nothing is sent automatically. Below is the whole report: copy it or save it, then post it on the Plume Discord.",
-   "fr": "Rien n'est envoyé automatiquement. Voici le rapport en entier : copiez-le ou enregistrez-le, puis publiez-le sur le Discord de Plume."
+   "id": 305,
+   "en": "Make a suggestion",
+   "fr": "Faire une suggestion"
+  },
+  {
+   "id": 306,
+   "en": "Sent only when you press Send, to the Plume team's Discord. No name, no file: only your words and what is shown below.",
+   "fr": "Envoyé seulement quand vous appuyez sur Envoyer, au Discord de l'équipe Plume. Ni nom, ni fichier : seulement vos mots et ce qui est affiché ci-dessous."
+  },
+  {
+   "id": 307,
+   "en": "A problem",
+   "fr": "Un problème"
+  },
+  {
+   "id": 308,
+   "en": "A suggestion",
+   "fr": "Une suggestion"
+  },
+  {
+   "id": 309,
+   "en": "What happened? (optional)",
+   "fr": "Que s'est-il passé ? (facultatif)"
+  },
+  {
+   "id": 310,
+   "en": "Your suggestion",
+   "fr": "Votre suggestion"
+  },
+  {
+   "id": 311,
+   "en": "Sent with your words:",
+   "fr": "Envoyé avec vos mots :"
+  },
+  {
+   "id": 312,
+   "en": "Send",
+   "fr": "Envoyer"
+  },
+  {
+   "id": 313,
+   "en": "Sending…",
+   "fr": "Envoi…"
+  },
+  {
+   "id": 314,
+   "en": "Sent",
+   "fr": "Envoyé"
+  },
+  {
+   "id": 315,
+   "en": "Sent. Thank you! The Plume team will read it on Discord.",
+   "fr": "Envoyé. Merci ! L'équipe Plume le lira sur Discord."
+  },
+  {
+   "id": 316,
+   "en": "Could not reach the Plume server. Check your internet connection, or copy the report and post it on Discord.",
+   "fr": "Impossible de joindre le serveur de Plume. Vérifiez votre connexion internet, ou copiez le rapport et publiez-le sur Discord."
+  },
+  {
+   "id": 317,
+   "en": "The Plume server did not answer in time. Try again later, or copy the report and post it on Discord.",
+   "fr": "Le serveur de Plume n'a pas répondu à temps. Réessayez plus tard, ou copiez le rapport et publiez-le sur Discord."
+  },
+  {
+   "id": 318,
+   "en": "Too many reports are being sent right now. Try again in a few minutes, or copy the report and post it on Discord.",
+   "fr": "Trop de rapports sont envoyés en ce moment. Réessayez dans quelques minutes, ou copiez le rapport et publiez-le sur Discord."
+  },
+  {
+   "id": 319,
+   "en": "Sending is switched off for now. Copy the report and post it on Discord instead.",
+   "fr": "L'envoi est coupé pour le moment. Copiez plutôt le rapport et publiez-le sur Discord."
+  },
+  {
+   "id": 320,
+   "en": "The Plume server refused the report. Copy it and post it on Discord instead.",
+   "fr": "Le serveur de Plume a refusé le rapport. Copiez-le plutôt et publiez-le sur Discord."
+  },
+  {
+   "id": 321,
+   "en": "Write a few words about your suggestion first.",
+   "fr": "Écrivez d'abord quelques mots sur votre suggestion."
+  },
+  {
+   "id": 322,
+   "en": "Your text is too long: at most {n} characters.",
+   "fr": "Votre texte est trop long : {n} caractères au plus."
+  },
+  {
+   "id": 323,
+   "en": "Wait {s} s before sending again.",
+   "fr": "Attendez {s} s avant d'envoyer de nouveau."
   },
   {
    "id": 291,

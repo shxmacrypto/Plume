@@ -134,5 +134,9 @@
 "132": "Para sempre",
 "133": "Abrir o Plume Backup",
 "134": "Fazer backup de tudo agora",
-"135": "Sair"
+"135": "Sair",
+"136": "Lugar original: {}",
+"137": "Não é uma das pastas deste plano: só “Restaurar em…” pode trazê-lo de volta.",
+"138": "Esta não é uma das pastas do plano neste PC. Use “Restaurar em…” para escolher onde colocar.",
+"139": "A pasta de backup contém um link que o Plume Backup não criou: {}. Nada foi alterado. Remova o link e tente de novo."
 }

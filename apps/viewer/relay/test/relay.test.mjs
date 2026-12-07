@@ -43,6 +43,7 @@ ok(join.t === 'join' && /^c-[0-9a-f]{16}$/.test(join.from), 'host told about the
 v.ws.send(JSON.stringify({ t: 'hello', nv: '00' }));
 const got = await host.ws.next();
 ok(got.from === join.from && got.m.t === 'hello', 'viewer -> host');
+ok(typeof got.src === 'string', 'the PC hears where the viewer comes from (src: ' + JSON.stringify(got.src) + ')');
 host.ws.send(JSON.stringify({ to: join.from, m: { t: 'challenge', nh: 'x' } }));
 ok((await v.ws.next()).t === 'challenge', 'host -> viewer');
 v.ws.close();
@@ -68,6 +69,18 @@ v3.ws.close();
 const again = await open('/ws/host?id=' + id + '&token=' + token);
 ok(again.ok, 'the PC gets its ID back');
 again.ws.close();
+
+// one address cannot use up an ID's joins: 10 a minute for it, then refused
+const id2 = String(100000000 + Math.floor(Math.random() * 899999999));
+const h2 = await open('/ws/host?id=' + id2 + '&token=' + token);
+let opened = 0;
+for (let i = 0; i < 11; i++) {
+  const j = await open('/ws/join?id=' + id2);
+  if (j.ok) opened++;
+  j.ws.close();
+}
+ok(opened === 10, 'ten joins a minute from one address, then refused (' + opened + ')');
+h2.ws.close();
 
 console.log(`${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

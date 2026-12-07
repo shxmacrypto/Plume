@@ -20,7 +20,7 @@ mod tweaks_view;
 use crate::{
     backend::{Fail, Shared, guids},
     engine::{Engine, Status, UndoLog},
-    i18n::{fill, tr},
+    i18n::{fill, tf, tr},
     live::{self, Live, Wake},
     settings::{self, Settings},
     tweaks::{After, Profile, TWEAKS, by_id},
@@ -461,6 +461,33 @@ impl App {
             self.first_live = false;
             if self.set.monitor && self.monitor.is_none() {
                 self.monitor = monitor::open(&self.gfx, self.pal.clone(), self.live.clone());
+            }
+            let refused = self.engine.try_lock().map(|e| e.refused.len()).unwrap_or(0);
+            if refused > 0 {
+                self.say(
+                    fill(
+                        tf(
+                            "{} entries of the undo list were left out: Plume Boost never makes such changes.",
+                            "{} entrées de la liste d'annulation ont été écartées : Plume Boost ne fait jamais ces changements.",
+                        ),
+                        &[&refused.to_string()],
+                    ),
+                    cx,
+                );
+            }
+            // shown last: it matters more (the toast shows one message)
+            let bad = self.engine.try_lock().ok().and_then(|e| e.bad_log.clone());
+            if let Some(bad) = bad {
+                self.say(
+                    fill(
+                        tf(
+                            "The undo list could not be read. It was kept as {} and a new one was started.",
+                            "La liste d'annulation n'a pas pu être lue. Elle a été gardée sous {} et une nouvelle a été commencée.",
+                        ),
+                        &[&bad.display().to_string()],
+                    ),
+                    cx,
+                );
             }
         }
         if samples % 5 == 1 {

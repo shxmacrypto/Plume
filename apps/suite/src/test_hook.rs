@@ -22,7 +22,9 @@
 //!   {"cmd":"welcome","n":3}               a click on its place `n` (welcome.rs), without needing a paint
 //!   {"cmd":"welcome","done":true}         its "Get started"
 //!   {"cmd":"report"}                      the "Report a problem" dialog: open?, its text, what its buttons did
-//!   {"cmd":"report","act":"open"}         opens it (also: copy, save, discord, close), without needing a paint
+//!   {"cmd":"report","act":"open"}         opens it (also: send, problem, idea, copy, save, discord, close), without
+//!                                         needing a paint
+//!   {"cmd":"report","words":"..."}        puts these words in its text field (as if typed; then `act`, if any)
 //!   {"cmd":"stale"}                       the apps still running the version before (stale.rs): list, line, last restart
 //!   {"cmd":"stale","act":"check"}         reads the list again ("restart": "Restart them" without needing a paint)
 
@@ -123,8 +125,16 @@ fn run(sender: &Sender, line: &str) -> String {
                 }
                 "report" => {
                     use crate::ui::Id;
+                    if let Some(words) = cmd["words"].as_str() {
+                        let words = words.to_string();
+                        hub.win.edit_set_text(&words);
+                        hub.report_words(words, cx);
+                    }
                     match cmd["act"].as_str().unwrap_or("") {
                         "open" => hub.open_report(cx),
+                        "send" => hub.report_act(Id::ReportSend, cx),
+                        "problem" => hub.report_act(Id::ReportProblem, cx),
+                        "idea" => hub.report_act(Id::ReportIdea, cx),
                         "copy" => hub.report_act(Id::ReportCopy, cx),
                         "save" => hub.report_act(Id::ReportSave, cx),
                         "discord" => hub.report_act(Id::ReportDiscord, cx),

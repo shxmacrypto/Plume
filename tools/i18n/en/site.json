@@ -669,12 +669,6 @@
    "field": "html"
   },
   {
-   "id": 143,
-   "en": "1.8 MB",
-   "fr": "1,8 Mo",
-   "field": "html"
-  },
-  {
    "id": 147,
    "en": "1.1 MB",
    "fr": "1,1 Mo",
@@ -993,12 +987,6 @@
    "field": "html"
   },
   {
-   "id": 209,
-   "en": "On the <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Plume Discord</a>: #help for questions, #suggestions for ideas, #bugs for problems. Every new version is announced there too.",
-   "fr": "Sur le <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Discord Plume</a> : #help pour les questions, #suggestions pour les idées, #bugs pour les problèmes. Chaque nouvelle version y est aussi annoncée.",
-   "field": "html"
-  },
-  {
    "id": 210,
    "en": "Mac or Linux?",
    "fr": "Et sur Mac ou Linux ?",
@@ -1224,12 +1212,6 @@
    "id": 253,
    "en": "Encrypted passwords",
    "fr": "Mots de passe chiffrés",
-   "field": "html"
-  },
-  {
-   "id": 254,
-   "en": "One master password protects your whole vault, encrypted with AES-256. Plume saves your logins and fills them in for you.",
-   "fr": "Un seul mot de passe maître protège tout votre coffre, chiffré en AES-256. Plume enregistre vos connexions et les remplit pour vous.",
    "field": "html"
   },
   {
@@ -1494,12 +1476,6 @@
    "id": 299,
    "en": "Light to look at, too.",
    "fr": "Léger à regarder, aussi.",
-   "field": "html"
-  },
-  {
-   "id": 300,
-   "en": "A clean interface inspired by iOS, built for Windows.",
-   "fr": "Une interface épurée inspirée d'iOS, pensée pour Windows.",
    "field": "html"
   },
   {
@@ -5049,12 +5025,6 @@
    "field": "html"
   },
   {
-   "id": 939,
-   "en": "Every request needs the code; 30 wrong codes lock an address out. File names are cleaned.",
-   "fr": "Chaque demande exige le code ; 30 codes faux bloquent une adresse. Les noms de fichiers sont nettoyés.",
-   "field": "html"
-  },
-  {
    "id": 940,
    "en": "Closes clean",
    "fr": "Se ferme proprement",
@@ -5799,12 +5769,6 @@
    "field": "html"
   },
   {
-   "id": 1072,
-   "en": "Playlists, albums and songs. A link shows up to 100 songs; for more, select the songs in Spotify (Ctrl+A, Ctrl+C) and click <b>Paste copied songs</b>: no limit.",
-   "fr": "Playlists, albums et titres. Un lien montre jusqu'à 100 titres ; au-delà, sélectionnez-les dans Spotify (Ctrl+A, Ctrl+C) et cliquez sur <b>Coller les titres copiés</b> : sans limite.",
-   "field": "html"
-  },
-  {
    "id": 1073,
    "en": "Playlists and albums, with their cover.",
    "fr": "Playlists et albums, avec leur pochette.",
@@ -5925,18 +5889,6 @@
    "field": "html"
   },
   {
-   "id": 1095,
-   "en": "Import by pasting a link",
-   "fr": "Importer en collant un lien",
-   "field": "html"
-  },
-  {
-   "id": 1096,
-   "en": "The import window says what each service gives and how to get a whole Spotify playlist. Songs that can't be found are listed, never replaced by a wrong one.",
-   "fr": "La fenêtre d'import dit ce que donne chaque service et comment récupérer une playlist Spotify entière. Les titres introuvables sont listés, jamais remplacés par un faux.",
-   "field": "html"
-  },
-  {
    "id": 1097,
    "en": "Make it yours",
    "fr": "À votre goût",
@@ -6003,12 +5955,6 @@
    "field": "html"
   },
   {
-   "id": 1108,
-   "en": "When the queue ends, similar songs keep playing.",
-   "fr": "Quand la file se termine, des titres proches prennent le relais.",
-   "field": "html"
-  },
-  {
    "id": 1109,
    "en": "Media keys",
    "fr": "Touches multimédia",
@@ -6018,12 +5964,6 @@
    "id": 1110,
    "en": "Windows' media overlay, your keyboard's media keys, and shortcuts for everything.",
    "fr": "Le panneau multimédia de Windows, les touches de votre clavier, et des raccourcis pour tout.",
-   "field": "html"
-  },
-  {
-   "id": 1112,
-   "en": "Home: what you played, your playlists, your albums.",
-   "fr": "L'accueil : ce que vous avez écouté, vos playlists, vos albums.",
    "field": "html"
   },
   {
@@ -6054,18 +5994,6 @@
    "id": 1117,
    "en": "A playlist imported from Spotify, with its lyrics panel.",
    "fr": "Une playlist importée de Spotify, avec le volet des paroles.",
-   "field": "html"
-  },
-  {
-   "id": 1118,
-   "en": "Import: paste a Spotify, Apple Music, Deezer, SoundCloud or YouTube link.",
-   "fr": "Importer : collez un lien Spotify, Apple Music, Deezer, SoundCloud ou YouTube.",
-   "field": "html"
-  },
-  {
-   "id": 1119,
-   "en": "Settings: background, equalizer, playback.",
-   "fr": "Réglages : fond, égaliseur, lecture.",
    "field": "html"
   },
   {
@@ -6132,18 +6060,6 @@
    "id": 1130,
    "en": "No. Plume Music only reads the public page of the playlist you paste. Nothing is signed in, nothing is sent to these services.",
    "fr": "Non. Plume Music lit seulement la page publique de la playlist collée. Aucune connexion, rien n'est envoyé à ces services.",
-   "field": "html"
-  },
-  {
-   "id": 1131,
-   "en": "Why only 100 songs from a Spotify link?",
-   "fr": "Pourquoi seulement 100 titres d'un lien Spotify ?",
-   "field": "html"
-  },
-  {
-   "id": 1132,
-   "en": "That's all a shared Spotify link shows without signing in. Select the songs in the Spotify app (Ctrl+A, Ctrl+C), then click <b>Paste copied songs</b>: Plume Music takes all of them.",
-   "fr": "C'est tout ce qu'un lien Spotify partagé montre sans connexion. Sélectionnez les titres dans l'appli Spotify (Ctrl+A, Ctrl+C), puis cliquez sur <b>Coller les titres copiés</b> : Plume Music les prend tous.",
    "field": "html"
   },
   {
@@ -6516,12 +6432,6 @@
    "id": 1199,
    "en": "Auto-type",
    "fr": "Saisie automatique",
-   "field": "html"
-  },
-  {
-   "id": 1200,
-   "en": "Press the shortcut in a sign-in window: the matching login is typed for you. Several matches? Pick one from a short list.",
-   "fr": "Appuyez sur le raccourci dans une fenêtre de connexion : l'identifiant qui correspond est tapé pour vous. Plusieurs ? Choisissez dans une courte liste.",
    "field": "html"
   },
   {
@@ -7251,12 +7161,6 @@
    "field": "html"
   },
   {
-   "id": 1330,
-   "en": "wrong tries, and the PC locks for 5 minutes",
-   "fr": "essais faux, et le PC se verrouille 5 minutes",
-   "field": "html"
-  },
-  {
    "id": 1331,
    "en": "An ID, a code, a QR code",
    "fr": "Un ID, un code, un QR code",
@@ -7302,18 +7206,6 @@
    "id": 1338,
    "en": "Only the parts of the screen that change are sent. A slow network gets fewer images, never a growing delay.",
    "fr": "Seules les parties de l'écran qui changent sont envoyées. Un réseau lent reçoit moins d'images, jamais un retard qui grossit.",
-   "field": "html"
-  },
-  {
-   "id": 1339,
-   "en": "Locks itself",
-   "fr": "Se verrouille seul",
-   "field": "html"
-  },
-  {
-   "id": 1340,
-   "en": "Five wrong codes or passwords lock the PC for 5 minutes.",
-   "fr": "Cinq codes ou mots de passe faux verrouillent le PC 5 minutes.",
    "field": "html"
   },
   {
@@ -7563,12 +7455,6 @@
    "field": "html"
   },
   {
-   "id": 1415,
-   "en": "1.8&nbsp;MB",
-   "fr": "1,8&nbsp;Mo",
-   "field": "html"
-  },
-  {
    "id": 1416,
    "en": "1.2&nbsp;MB",
    "fr": "1,2&nbsp;Mo",
@@ -7707,12 +7593,6 @@
    "field": "html"
   },
   {
-   "id": 1451,
-   "en": "YouTube Music (search and sound), YouTube for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. Your listening history and your Recap stay on your PC. No account, no telemetry.",
-   "fr": "YouTube Music (recherche et son), YouTube pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Paramètres › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. Votre historique d'écoute et votre récap restent sur votre PC. Pas de compte, pas de télémétrie.",
-   "field": "html"
-  },
-  {
    "id": 1452,
    "en": "Also: drag and drop, file types in Windows' Default apps, eleven languages.",
    "fr": "Et aussi : glisser-déposer, types de fichiers dans les Applications par défaut de Windows, onze langues.",
@@ -7749,12 +7629,6 @@
    "field": "html"
   },
   {
-   "id": 1469,
-   "en": "4.7 MB",
-   "fr": "4,7 Mo",
-   "field": "html"
-  },
-  {
    "id": 1470,
    "en": "2.7 MB",
    "fr": "2,7 Mo",
@@ -7779,18 +7653,6 @@
    "field": "html"
   },
   {
-   "id": 1477,
-   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 4.7&nbsp;MB.",
-   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 4,7&nbsp;Mo.",
-   "field": "html"
-  },
-  {
-   "id": 1478,
-   "en": "4.7&nbsp;MB",
-   "fr": "4,7&nbsp;Mo",
-   "field": "html"
-  },
-  {
    "id": 1479,
    "en": "2.7&nbsp;MB",
    "fr": "2,7&nbsp;Mo",
@@ -7803,33 +7665,9 @@
    "field": "html"
   },
   {
-   "id": 1492,
-   "en": "Plume Suite {v}: glass in every app, a welcome screen, cleaner updates",
-   "fr": "Plume Suite {v} : le verre dans toutes les applis, un écran d'accueil, des mises à jour plus propres",
-   "field": "html"
-  },
-  {
-   "id": 1493,
-   "en": "37&nbsp;MB",
-   "fr": "37 Mo",
-   "field": "html"
-  },
-  {
-   "id": 1494,
-   "en": "One switch gives every Plume app panes of frosted glass, in its own colour. A new PC gets a welcome screen, a problem report is one click away, and updates no longer leave files behind. The installer is still only {size}.",
-   "fr": "Un interrupteur donne à chaque appli Plume des panneaux de verre dépoli, à sa couleur. Un nouveau PC a son écran d'accueil, un rapport de problème est à un clic, et les mises à jour ne laissent plus de fichiers derrière elles. L'installeur ne fait toujours que {size}.",
-   "field": "html"
-  },
-  {
    "id": 1495,
    "en": "Six Plume apps, each shown plain and then with Glass on.",
    "fr": "Six applis Plume, chacune montrée sans verre puis avec le Verre activé.",
-   "field": "text"
-  },
-  {
-   "id": 1496,
-   "en": "Plume Suite with Glass on: panes of frosted glass over a soft blue background.",
-   "fr": "Plume Suite avec le Verre activé : des panneaux de verre dépoli sur un fond bleu doux.",
    "field": "text"
   },
   {
@@ -7845,96 +7683,6 @@
    "field": "html"
   },
   {
-   "id": 1499,
-   "en": "Plume Calendar on glass, over its blue-green background.",
-   "fr": "Plume Calendar en verre, sur son fond bleu-vert.",
-   "field": "text"
-  },
-  {
-   "id": 1500,
-   "en": "Each app in its own colour",
-   "fr": "Chaque appli dans sa couleur",
-   "field": "html"
-  },
-  {
-   "id": 1501,
-   "en": "Calendar in blue-green, FEx in amber, Mail in rose: the background takes the colour of the app, so you still know at a glance where you are.",
-   "fr": "Calendar en bleu-vert, FEx en ambre, Mail en rose : le fond prend la couleur de l'appli, et vous savez toujours d'un coup d'œil où vous êtes.",
-   "field": "html"
-  },
-  {
-   "id": 1502,
-   "en": "Plume FEx on glass in the light theme.",
-   "fr": "Plume FEx en verre avec le thème clair.",
-   "field": "text"
-  },
-  {
-   "id": 1503,
-   "en": "In light too",
-   "fr": "En clair aussi",
-   "field": "html"
-  },
-  {
-   "id": 1504,
-   "en": "Glass follows your theme. In the light theme the panes turn milky over a pale background, and the text stays dark and sharp.",
-   "fr": "Le verre suit votre thème. En clair, les panneaux deviennent laiteux sur un fond pâle, et le texte reste sombre et net.",
-   "field": "html"
-  },
-  {
-   "id": 1505,
-   "en": "Plume Music with its Liquid glass look.",
-   "fr": "Plume Music avec son apparence Liquid glass.",
-   "field": "text"
-  },
-  {
-   "id": 1506,
-   "en": "Plume Music follows",
-   "fr": "Plume Music suit",
-   "field": "html"
-  },
-  {
-   "id": 1507,
-   "en": "With Glass on, Plume Music shows its own Liquid glass. Its own switch decides again as soon as you touch it.",
-   "fr": "Avec le Verre activé, Plume Music affiche son propre Liquid glass. Son interrupteur décide à nouveau dès que vous y touchez.",
-   "field": "html"
-  },
-  {
-   "id": 1508,
-   "en": "The welcome screen of Plume Suite: language, theme and Glass.",
-   "fr": "L'écran d'accueil de Plume Suite : langue, thème et Verre.",
-   "field": "text"
-  },
-  {
-   "id": 1509,
-   "en": "A welcome on first launch",
-   "fr": "Un accueil au premier lancement",
-   "field": "html"
-  },
-  {
-   "id": 1510,
-   "en": "On a new PC, one screen offers the language, the theme and Glass, each applied as you click. It shows once.",
-   "fr": "Sur un nouveau PC, un écran propose la langue, le thème et le Verre, appliqués à chaque clic. Il s'affiche une seule fois.",
-   "field": "html"
-  },
-  {
-   "id": 1511,
-   "en": "The Report a problem window of Plume Suite, with the whole report shown.",
-   "fr": "La fenêtre Signaler un problème de Plume Suite, avec le rapport affiché en entier.",
-   "field": "text"
-  },
-  {
-   "id": 1512,
-   "en": "Report a problem",
-   "fr": "Signaler un problème",
-   "field": "html"
-  },
-  {
-   "id": 1513,
-   "en": "A short report about your PC and your Plume apps, to post on Discord. You read all of it first. Plume sends nothing, and the report holds no name and no file of yours.",
-   "fr": "Un court rapport sur votre PC et vos applis Plume, à poster sur Discord. Vous le lisez en entier d'abord. Plume n'envoie rien, et le rapport ne contient ni nom ni fichier à vous.",
-   "field": "html"
-  },
-  {
    "id": 1514,
    "en": "3.4 MB",
    "fr": "3,4 Mo",
@@ -7944,12 +7692,6 @@
    "id": 1515,
    "en": "2.4 MB",
    "fr": "2,4 Mo",
-   "field": "html"
-  },
-  {
-   "id": 1516,
-   "en": "One file: PlumeSetup.exe (10.3&nbsp;MB).",
-   "fr": "Un seul fichier : PlumeSetup.exe (10,3 Mo).",
    "field": "html"
   },
   {
@@ -8205,21 +7947,9 @@
    "field": "html"
   },
   {
-   "id": 1560,
-   "en": "The update check, and the pictures of what's new when a version is out, unless you switch that off. Repair downloads your version's installer only if the copy on your PC is damaged. Report a problem sends nothing.",
-   "fr": "La vérification de mise à jour, et les images des nouveautés quand une version sort, sauf si vous le désactivez. Réparer ne télécharge l'installeur de votre version que si la copie de votre PC est abîmée. Signaler un problème n'envoie rien.",
-   "field": "html"
-  },
-  {
    "id": 1561,
    "en": "Only the sites you visit and the update check. Weather, currency rates, the breach check and the picture of the day only when you use them.",
    "fr": "Seulement les sites visités et la vérification de mise à jour. La météo, les taux de change, la vérification des fuites et l'image du jour seulement quand vous les utilisez.",
-   "field": "html"
-  },
-  {
-   "id": 1562,
-   "en": "YouTube Music and YouTube (songs, music videos), LRCLIB for lyrics, the playlists you import, and yt-dlp from GitHub; Apple's search for the genre of your songs and the Discord app on your PC, unless you switch them off, and for animated covers when they are on; MyMemory or DeepL when you click Translate; the Jam server while you're in one. Your history and Recap stay on your PC.",
-   "fr": "YouTube Music et YouTube (titres, clips), LRCLIB pour les paroles, les playlists que vous importez, et yt-dlp depuis GitHub ; la recherche d'Apple pour le genre de vos titres et l'appli Discord de votre PC, sauf si vous les désactivez, et pour les pochettes animées quand elles sont activées ; MyMemory ou DeepL quand vous cliquez sur Traduire ; le serveur des Jams pendant une Jam. Votre historique et votre récap restent sur votre PC.",
    "field": "html"
   },
   {
@@ -8268,12 +7998,6 @@
    "id": 1570,
    "en": "Something is wrong. How do I report it?",
    "fr": "Quelque chose ne va pas. Comment le signaler ?",
-   "field": "html"
-  },
-  {
-   "id": 1571,
-   "en": "In Plume Suite, Settings › Repair › Report a problem writes a short text about your PC and your Plume apps. You read all of it first, then post it in #bugs on the <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Plume Discord</a>. Plume sends nothing itself, and the report holds no name and no file of yours.",
-   "fr": "Dans Plume Suite, Réglages › Réparer › Signaler un problème écrit un court texte sur votre PC et vos applis Plume. Vous le lisez en entier d'abord, puis vous le postez dans #bugs sur le <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Discord Plume</a>. Plume n'envoie rien de lui-même, et le rapport ne contient ni nom ni fichier à vous.",
    "field": "html"
   },
   {
@@ -8527,6 +8251,342 @@
    "en": "Everything that changes in Plume, version by version: new features, improvements and fixes, in plain words.",
    "fr": "Tout ce qui change dans Plume, version par version : nouveautés, améliorations et corrections, en mots simples.",
    "field": "text"
+  },
+  {
+   "id": 1614,
+   "en": "Plume Suite {v}: artist pages, mixes made for you, a report sent in one click",
+   "fr": "Plume Suite {v} : des pages d'artiste, des mix faits pour vous, un rapport envoyé en un clic",
+   "field": "html"
+  },
+  {
+   "id": 1616,
+   "en": "Artist pages",
+   "fr": "Pages d'artiste",
+   "field": "html"
+  },
+  {
+   "id": 1617,
+   "en": "Click an artist's name anywhere to open their page: most played songs, every album and single, music videos, similar artists, and your own songs by them. It works offline too.",
+   "fr": "Cliquez sur le nom d'un artiste, où qu'il soit, pour ouvrir sa page : titres les plus écoutés, tous ses albums et singles, clips, artistes similaires, et vos propres titres de lui. Elle fonctionne aussi hors ligne.",
+   "field": "html"
+  },
+  {
+   "id": 1618,
+   "en": "Mixes made for you",
+   "fr": "Des mix faits pour vous",
+   "field": "html"
+  },
+  {
+   "id": 1619,
+   "en": "New mixes on the home every day, made on your PC from what you listen to: around your favourite artists, songs you play a lot lately, songs you have not heard in a while, your favourite genres.",
+   "fr": "De nouveaux mix chaque jour sur l'accueil, composés sur votre PC à partir de ce que vous écoutez : autour de vos artistes préférés, les titres que vous écoutez beaucoup ces temps-ci, ceux que vous n'avez pas écoutés depuis un moment, vos genres préférés.",
+   "field": "html"
+  },
+  {
+   "id": 1620,
+   "en": "Community playlists",
+   "fr": "Playlists de la communauté",
+   "field": "html"
+  },
+  {
+   "id": 1621,
+   "en": "The home shows playlists chosen by the Plume team among the ones people share. To share one of yours, choose <i>Share on Plume Music</i> in its menu: you see exactly what is sent before it goes, the songs' names, never a file path, nothing about your PC.",
+   "fr": "L'accueil montre des playlists choisies par l'équipe Plume parmi celles que les gens partagent. Pour partager l'une des vôtres, choisissez <i>Partager sur Plume Music</i> dans son menu : vous voyez exactement ce qui part avant l'envoi, le nom des titres, jamais un chemin de fichier, rien sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 1622,
+   "en": "Reorder the queue",
+   "fr": "Réorganiser la file d'attente",
+   "field": "html"
+  },
+  {
+   "id": 1623,
+   "en": "Drag a song in <i>Next up</i>, or use Alt + ↑/↓. A song's menu has <i>Play next</i> and <i>Remove from the queue</i>.",
+   "fr": "Faites glisser un titre dans <i>À suivre</i>, ou utilisez Alt + ↑/↓. Le menu d'un titre propose <i>Lire ensuite</i> et <i>Retirer de la file d'attente</i>.",
+   "field": "html"
+  },
+  {
+   "id": 1624,
+   "en": "Send a report or a suggestion",
+   "fr": "Envoyer un rapport ou une suggestion",
+   "field": "html"
+  },
+  {
+   "id": 1625,
+   "en": "Settings › Repair › Report a problem: choose a problem or a suggestion, add your own words, press Send. It goes to the Plume team's Discord only when you press Send, and it is exactly what the window shows: no name, no file.",
+   "fr": "Réglages › Réparer › Signaler un problème : choisissez un problème ou une suggestion, ajoutez vos mots, appuyez sur Envoyer. Cela part au Discord de l'équipe Plume seulement quand vous appuyez sur Envoyer, et c'est exactement ce que la fenêtre affiche : ni nom, ni fichier.",
+   "field": "html"
+  },
+  {
+   "id": 1626,
+   "en": "And also",
+   "fr": "Et aussi",
+   "field": "html"
+  },
+  {
+   "id": 1627,
+   "en": "Spotify playlists import whole",
+   "fr": "Les playlists Spotify s'importent en entier",
+   "field": "html"
+  },
+  {
+   "id": 1628,
+   "en": "Of any length: Plume Music reads the playlist's public page as a visitor sees it, with no account. A playlist of 1,589 songs was read in about 30 seconds.",
+   "fr": "Quelle que soit leur longueur : Plume Music lit la page publique de la playlist comme un visiteur la voit, sans compte. Une playlist de 1 589 titres a été lue en 30 secondes environ.",
+   "field": "html"
+  },
+  {
+   "id": 1629,
+   "en": "Songs like the one you searched",
+   "fr": "Des titres proches de celui que vous cherchiez",
+   "field": "html"
+  },
+  {
+   "id": 1630,
+   "en": "A song played from a search is followed by songs like it: the same artist and similar ones. With <i>Autoplay</i> off, nothing changes.",
+   "fr": "Un titre lancé depuis une recherche est suivi de titres similaires : même artiste et artistes proches. Avec la <i>Lecture automatique</i> désactivée, rien ne change.",
+   "field": "html"
+  },
+  {
+   "id": 1631,
+   "en": "Lighter and faster",
+   "fr": "Plus léger et plus rapide",
+   "field": "html"
+  },
+  {
+   "id": 1632,
+   "en": "With a song without a cover on screen, Plume Music at rest went from about 74% of a processor core to under 1%. Pages draw 2 to 4 times faster.",
+   "fr": "Avec un titre sans pochette à l'écran, Plume Music au repos est passé d'environ 74 % d'un cœur du processeur à moins de 1 %. Les pages se dessinent 2 à 4 fois plus vite.",
+   "field": "html"
+  },
+  {
+   "id": 1633,
+   "en": "The update check, and the pictures of what's new when a version is out, unless you switch that off. Repair downloads your version's installer only if the copy on your PC is damaged. Report a problem sends a report or a suggestion to the Plume team's Discord, through a small relay on this site, only when you press Send: exactly what the window shows.",
+   "fr": "La vérification de mise à jour, et les images des nouveautés quand une version sort, sauf si vous le désactivez. Réparer ne télécharge l'installeur de votre version que si la copie de votre PC est abîmée. Signaler un problème envoie un rapport ou une suggestion au Discord de l'équipe Plume, par un petit relais sur ce site, seulement quand vous appuyez sur Envoyer : exactement ce que la fenêtre affiche.",
+   "field": "html"
+  },
+  {
+   "id": 1634,
+   "en": "YouTube Music and YouTube (songs, music videos, artist pages), LRCLIB for lyrics, the playlists you import, and yt-dlp from GitHub; Apple's search for the genre of your songs and the Discord app on your PC, unless you switch them off, and for animated covers when they are on; MyMemory or DeepL when you click Translate; the Jam server while you're in one; the list of community playlists, from this site. A playlist of yours goes to the Plume team only when you choose Share on Plume Music. Your history, Recap and mixes stay on your PC.",
+   "fr": "YouTube Music et YouTube (titres, clips, pages d'artiste), LRCLIB pour les paroles, les playlists que vous importez, et yt-dlp depuis GitHub ; la recherche d'Apple pour le genre de vos titres et l'appli Discord de votre PC, sauf si vous les désactivez, et pour les pochettes animées quand elles sont activées ; MyMemory ou DeepL quand vous cliquez sur Traduire ; le serveur des Jams pendant une Jam ; la liste des playlists de la communauté, depuis ce site. Une de vos playlists ne part à l'équipe Plume que si vous choisissez Partager sur Plume Music. Votre historique, votre récap et vos mix restent sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 1635,
+   "en": "In Plume Suite, Settings › Repair › Report a problem writes a short text about your PC and your Plume apps, and you can add your own words. You read all of it first. Press Send and it goes to the Plume team's Discord: only when you press Send, exactly what the window shows, with no name and no file of yours. You can also copy it and post it yourself in #bugs on the <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Plume Discord</a>.",
+   "fr": "Dans Plume Suite, Réglages › Réparer › Signaler un problème écrit un court texte sur votre PC et vos applis Plume, et vous pouvez ajouter vos propres mots. Vous le lisez en entier d'abord. Appuyez sur Envoyer et il part au Discord de l'équipe Plume : seulement quand vous appuyez sur Envoyer, exactement ce que la fenêtre affiche, sans nom ni fichier à vous. Vous pouvez aussi le copier et le poster vous-même dans #bugs sur le <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Discord Plume</a>.",
+   "field": "html"
+  },
+  {
+   "id": 1636,
+   "en": "On the <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Plume Discord</a>: #help for questions, #suggestions for ideas, #bugs for problems. Every new version is announced there too. An idea can also be sent from Plume Suite: Settings › Repair › Report a problem, then choose a suggestion.",
+   "fr": "Sur le <a href=\"https://discord.gg/dRdfgPbhkh\" data-link=\"discord\" target=\"_blank\" rel=\"noopener\">Discord Plume</a> : #help pour les questions, #suggestions pour les idées, #bugs pour les problèmes. Chaque nouvelle version y est aussi annoncée. Une idée peut aussi partir de Plume Suite : Réglages › Réparer › Signaler un problème, puis choisissez une suggestion.",
+   "field": "html"
+  },
+  {
+   "id": 1637,
+   "en": "Playlists, albums and songs. A playlist of any length imports whole: Plume Music reads its public page as a visitor sees it. When it cannot, the import says how many songs it found out of how many; then select the songs in Spotify (Ctrl+A, Ctrl+C) and click <b>Paste copied songs</b>.",
+   "fr": "Playlists, albums et titres. Une playlist de n'importe quelle longueur s'importe en entier : Plume Music lit sa page publique comme un visiteur la voit. Quand ce n'est pas possible, l'import dit combien de titres il a trouvés sur combien ; sélectionnez alors les titres dans Spotify (Ctrl+A, Ctrl+C) et cliquez sur <b>Coller les titres copiés</b>.",
+   "field": "html"
+  },
+  {
+   "id": 1638,
+   "en": "When the queue ends, similar songs keep playing. A song played from a search is followed by songs like it.",
+   "fr": "Quand la file se termine, des titres proches prennent le relais. Un titre lancé depuis une recherche est suivi de titres similaires.",
+   "field": "html"
+  },
+  {
+   "id": 1639,
+   "en": "Does a long Spotify playlist import whole?",
+   "fr": "Une longue playlist Spotify s'importe-t-elle en entier ?",
+   "field": "html"
+  },
+  {
+   "id": 1640,
+   "en": "Yes. Plume Music reads the playlist's public page as a visitor sees it, in a hidden page, with no account: a playlist of 1,589 songs was read in about 30 seconds. When it cannot, the import says how many songs it found out of how many. Then select the songs in the Spotify app (Ctrl+A, Ctrl+C) and click <b>Paste copied songs</b>: Plume Music takes all of them.",
+   "fr": "Oui. Plume Music lit la page publique de la playlist comme un visiteur la voit, dans une page cachée, sans compte : une playlist de 1 589 titres a été lue en 30 secondes environ. Quand ce n'est pas possible, l'import dit combien de titres il a trouvés sur combien. Sélectionnez alors les titres dans l'appli Spotify (Ctrl+A, Ctrl+C), puis cliquez sur <b>Coller les titres copiés</b> : Plume Music les prend tous.",
+   "field": "html"
+  },
+  {
+   "id": 1641,
+   "en": "YouTube Music (search, artist pages and sound), YouTube for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
+   "fr": "YouTube Music (recherche, pages d'artiste et son), YouTube pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Paramètres › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
+   "field": "html"
+  },
+  {
+   "id": 1642,
+   "en": "An artist's page in Plume Music.",
+   "fr": "La page d'un artiste dans Plume Music.",
+   "field": "text"
+  },
+  {
+   "id": 1643,
+   "en": "Mixes made for you on the home of Plume Music.",
+   "fr": "Des mix faits pour vous sur l'accueil de Plume Music.",
+   "field": "text"
+  },
+  {
+   "id": 1644,
+   "en": "Community playlists on the home of Plume Music.",
+   "fr": "Les playlists de la communauté sur l'accueil de Plume Music.",
+   "field": "text"
+  },
+  {
+   "id": 1645,
+   "en": "The queue of Plume Music.",
+   "fr": "La file d'attente de Plume Music.",
+   "field": "text"
+  },
+  {
+   "id": 1646,
+   "en": "The Report a problem window of Plume Suite, with its Send button.",
+   "fr": "La fenêtre Signaler un problème de Plume Suite, avec son bouton Envoyer.",
+   "field": "text"
+  },
+  {
+   "id": 1647,
+   "en": "A clean, calm interface, built for Windows.",
+   "fr": "Une interface épurée et calme, pensée pour Windows.",
+   "field": "html"
+  },
+  {
+   "id": 1648,
+   "en": "Import by pasting a link",
+   "fr": "Importer en collant un lien",
+   "field": "html"
+  },
+  {
+   "id": 1649,
+   "en": "Paste a playlist link: every song comes, whatever the length of the playlist. Songs that can't be found are listed, never replaced by a wrong one, and a long import can be cancelled and keeps what it found.",
+   "fr": "Collez le lien d'une playlist : tous les titres arrivent, quelle que soit sa longueur. Les titres introuvables sont listés, jamais remplacés par un faux, et un long import peut être annulé en gardant ce qu'il a trouvé.",
+   "field": "html"
+  },
+  {
+   "id": 1650,
+   "en": "Import: a playlist of 261 songs, imported whole.",
+   "fr": "Importer : une playlist de 261 titres, importée en entier.",
+   "field": "html"
+  },
+  {
+   "id": 1651,
+   "en": "38&nbsp;MB",
+   "fr": "38 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1652,
+   "en": "Plume Music opens an artist's page from any name, makes new mixes for you every day and shows the playlists people share. Spotify playlists of any length import whole, and in Plume Suite a problem or a suggestion reaches the Plume team in one click. The installer weighs only {size}.",
+   "fr": "Plume Music ouvre la page d'un artiste depuis n'importe quel nom, compose de nouveaux mix chaque jour et montre les playlists que les gens partagent. Les playlists Spotify s'importent en entier, quelle que soit leur longueur, et dans Plume Suite un problème ou une suggestion part à l'équipe Plume en un clic. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 1653,
+   "en": "A security review",
+   "fr": "Une revue de sécurité",
+   "field": "html"
+  },
+  {
+   "id": 1654,
+   "en": "Every app's code was read for ways a file, a web page or another program could harm you. What was found is fixed in this version.",
+   "fr": "Le code de chaque appli a été relu pour trouver ce qu'un fichier, une page web ou un autre programme pourrait faire contre vous. Ce qui a été trouvé est corrigé dans cette version.",
+   "field": "html"
+  },
+  {
+   "id": 1655,
+   "en": "5.3 MB",
+   "fr": "5,3 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1656,
+   "en": "1.9 MB",
+   "fr": "1,9 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1657,
+   "en": "1.3 MB",
+   "fr": "1,3 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1658,
+   "en": "One master password protects your whole vault, encrypted with AES-256. Plume saves your logins and fills them in when you click the field, only on their own site.",
+   "fr": "Un seul mot de passe maître protège tout votre coffre, chiffré en AES-256. Plume enregistre vos connexions et les remplit quand vous cliquez dans le champ, seulement sur leur site.",
+   "field": "html"
+  },
+  {
+   "id": 1659,
+   "en": "One file: PlumeSetup.exe (10.6&nbsp;MB).",
+   "fr": "Un seul fichier : PlumeSetup.exe (10,6 Mo).",
+   "field": "html"
+  },
+  {
+   "id": 1660,
+   "en": "Each phone you let in gets its own key from the PC, needed on every request; 30 wrong codes lock an address out. File names are cleaned.",
+   "fr": "Chaque téléphone accepté reçoit sa propre clé du PC, exigée à chaque demande ; 30 codes faux bloquent une adresse. Les noms de fichiers sont nettoyés.",
+   "field": "html"
+  },
+  {
+   "id": 1661,
+   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 5.3&nbsp;MB.",
+   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 5,3&nbsp;Mo.",
+   "field": "html"
+  },
+  {
+   "id": 1662,
+   "en": "5.3&nbsp;MB",
+   "fr": "5,3&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 1663,
+   "en": "Home: your playlists, your mixes and what you played.",
+   "fr": "L'accueil : vos playlists, vos mix et ce que vous avez écouté.",
+   "field": "html"
+  },
+  {
+   "id": 1664,
+   "en": "Settings: theme, accent colour, background and music video.",
+   "fr": "Réglages : thème, couleur d'accent, fond et clip.",
+   "field": "html"
+  },
+  {
+   "id": 1665,
+   "en": "1.9&nbsp;MB",
+   "fr": "1,9&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 1666,
+   "en": "1.3&nbsp;MB",
+   "fr": "1,3&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 1667,
+   "en": "Press the shortcut in a sign-in window: a short list of logins opens, the best match first, and Enter types it. You always choose, because a web page can fake its window title.",
+   "fr": "Appuyez sur le raccourci dans une fenêtre de connexion : une courte liste d'identifiants s'ouvre, le meilleur en premier, et Entrée le saisit. Vous choisissez toujours, car une page web peut imiter le titre de sa fenêtre.",
+   "field": "html"
+  },
+  {
+   "id": 1668,
+   "en": "wrong tries, and that device is shut out for 5 minutes",
+   "fr": "essais faux, et cet appareil est bloqué 5 minutes",
+   "field": "html"
+  },
+  {
+   "id": 1669,
+   "en": "Shuts out wrong guesses",
+   "fr": "Bloque les mauvais essais",
+   "field": "html"
+  },
+  {
+   "id": 1670,
+   "en": "Five wrong codes or passwords from one device shut it out for 5 minutes; your PC stays reachable.",
+   "fr": "Cinq codes ou mots de passe faux venus d'un appareil le bloquent 5 minutes ; votre PC reste joignable.",
+   "field": "html"
   }
  ]
 }

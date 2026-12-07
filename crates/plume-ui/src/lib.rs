@@ -24,6 +24,10 @@ pub use glass::{Frost, Look, Shape, ShapeLook};
 pub use theme::{Theme, m};
 pub use window::{Area, Button, Cursor, Cx, Event, Handler, Mods, PaintCx, Sender, Window};
 
+/// (Tests: the ones that change LOCALAPPDATA run one at a time.)
+#[cfg(test)]
+pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Zones cliquables de l'image en cours : chaque élément dessiné y inscrit son rectangle et son identifiant.
 /// Le dernier inscrit est au-dessus.
 pub struct Hits<T> {

@@ -131,5 +131,8 @@
 "129": "Dinge in Ihrem Download-Ordner, die Sie lange nicht geöffnet haben. Schauen Sie hin, bevor Sie anhaken.",
 "130": "Die größten Dateien des letzten Scans. Nichts ist angehakt: Wählen Sie, was Sie nicht mehr brauchen.",
 "131": "Dateien mit genau gleichem Inhalt an mehreren Orten. Eine Kopie genügt.",
-"132": "Ordner ohne Inhalt, aus dem letzten Scan."
+"132": "Ordner ohne Inhalt, aus dem letzten Scan.",
+"133": "{n} Ordner",
+"134": "1 Ordner",
+"135": "Leere Ordner werden direkt entfernt: Darin gibt es nichts zurückzuholen."
 }

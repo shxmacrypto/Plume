@@ -122,6 +122,7 @@ mod tests {
                 Event { uid: "hol".into(), title: "Holiday".into(), all_day: true, start: day, end: day + DAY, alarms: vec![15 * 3600], ..Default::default() },
             ]],
             version: 0,
+            ..Default::default()
         };
         // 12:20 is due (lunch 10 min before), with the daily one at 12:25
         let d = due(&store, s - 700, s - 590);

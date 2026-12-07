@@ -227,7 +227,6 @@
  "225": "A Microsoft o adicionou no Windows 10 1803 “para estações de trabalho” (GUID e9a42b02-d5df-448d-aa00-03f14749eb61). Comparações independentes o acham idêntico ao Alto desempenho em quase todas as configurações na tomada, com variações de FPS de 1-2 %.",
  "226": "Visão geral › Atraso de despertar, medido antes e depois: o atraso típico cai (muitas vezes pela metade em notebooks no Equilibrado).",
  "227": "Plano Alto desempenho",
- "228": "O processador fica em velocidade máxima, na tomada ou não.",
  "229": "Ativa o plano Alto desempenho do Windows: o estado mínimo do processador é 100 % na tomada, então ele nunca desacelera para economizar energia.",
  "230": "Resposta mais rápida a trabalho repentino (abrir apps, carregamentos em jogos) e atrasos de despertar menores. O mesmo pequeno efeito no FPS que o Desempenho Máximo.",
  "231": "Mais consumo, calor e ruído das ventoinhas. Nos processadores AMD Ryzen recentes, o plano Equilibrado do próprio driver de chipset é ajustado para eles; ali, o Alto desempenho pode reduzir a margem de boost.",
@@ -238,7 +237,6 @@
  "236": "Ativa o plano Equilibrado do Windows. Processadores modernos (Intel Speed Shift, AMD CPPC) sobem o clock em milissegundos neste plano.",
  "237": "Temperatura mais baixa, ventoinhas mais silenciosas e uma bateria que dura muito mais, com quase a mesma velocidade em jogos nos processadores recentes.",
  "238": "Atrasos de despertar um pouco maiores que no Alto desempenho (veja Visão geral › Atraso de despertar).",
- "239": "A Microsoft recomenda o Equilibrado para a maioria dos PCs; o controle Configurações › Modo de energia do Windows 11 funciona por cima dele.",
  "240": "Visão geral › Clock do processador em repouso fica bem abaixo do clock base; o tempo de bateria, no relatório de bateria do Windows (powercfg /batteryreport).",
  "241": "Turbo mais suave na bateria",
  "242": "Na bateria, o processador só entra em boost quando vale a pena.",
@@ -521,5 +519,8 @@
  "519": "Sem efeito mensurável: não oferecido",
  "520": "Chaves populares de “otimizadores”, e por que o Plume Boost as deixa de fora. Cada ajuste acima tem um efeito documentado que você pode verificar.",
  "521": "O processador fica em velocidade máxima na tomada.",
- "522": "A Microsoft recomenda o Equilibrado para a maioria dos PCs; a opção Modo de energia nas Configurações do Windows 11 funciona por cima dele."
+ "522": "A Microsoft recomenda o Equilibrado para a maioria dos PCs; a opção Modo de energia nas Configurações do Windows 11 funciona por cima dele.",
+ "523": "não restaurado: o Plume Boost nunca altera isto",
+ "524": "{} entradas da lista de desfazer foram deixadas de fora: o Plume Boost nunca faz essas alterações.",
+ "525": "Não foi possível ler a lista de desfazer. Ela foi guardada como {} e uma nova foi iniciada."
 }

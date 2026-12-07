@@ -6,5 +6,6 @@
  "4": "Impossibile installare Plume Suite:\n{error}",
  "5": "Un file di Plume è ancora in uso. Chiudi le app Plume, poi riprova.",
  "6": "Questo programma di installazione è danneggiato. Scaricalo di nuovo.",
- "7": "Plume Suite {version} è installata.\n\nLe app aperte useranno la nuova versione al prossimo avvio."
+ "7": "Plume Suite {version} è installata.\n\nLe app aperte useranno la nuova versione al prossimo avvio.",
+ "8": "Il Blocco note di Windows è ancora sostituito da Plume Notepad: Windows non ha concesso l'autorizzazione di amministratore per disattivarlo. Plume Notepad resta installato, così il Blocco note continua a funzionare.\n\nPer restituire il Blocco note a Windows: apri Plume Notepad, disattiva “Apri Plume Notepad al posto del Blocco note di Windows” nelle sue impostazioni e accetta la richiesta di Windows. Poi rimuovi di nuovo Plume Notepad."
 }

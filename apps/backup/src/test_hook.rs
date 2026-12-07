@@ -233,6 +233,8 @@ fn state(app: &mut App) -> Value {
             "path": app.path,
             "rows": app.rows.iter().map(|e| json!({ "name": e.name, "dir": e.dir, "size": e.size })).collect::<Vec<_>>(),
             "sel": app.sel,
+            // where "Restore to its place" would put the selection (shown under the list before the click)
+            "place": app.restore_place(),
         },
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
         "autostart": app.autostart,

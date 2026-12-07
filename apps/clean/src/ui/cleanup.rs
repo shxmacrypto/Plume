@@ -106,11 +106,19 @@ impl App {
         c.gradient_v(bar, p.hdr1, p.hdr2);
         c.hline(0.0, bar.y, bar.w, p.line);
         let sel = self.selected_total();
-        let bin = self.sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin && s.blocked.is_none());
-        let what = if sel == 0 && !bin { tr("Tick what you want to clean.").to_string() } else { fill(tr("Selected: {size}"), &[&human(sel)]) };
-        c.text(&what, rect(x0, bar.y, w - 220.0, bar.h), Font::Title, if sel > 0 || bin { p.t1 } else { p.t3 }, Align::Left);
+        let any = crate::clean::ready(&self.sugg);
+        // empty folders weigh nothing: their number tells what is ticked
+        let folders: u64 = crate::clean::to_clean(&self.sugg).iter().filter(|s| s.kind == Kind::EmptyFolders).map(crate::clean::ticked_count).sum();
+        let what = if !any {
+            tr("Tick what you want to clean.").to_string()
+        } else if sel == 0 && folders > 0 {
+            fill(tr("Selected: {size}"), &[&crate::i18n::folders(folders)])
+        } else {
+            fill(tr("Selected: {size}"), &[&human(sel)])
+        };
+        c.text(&what, rect(x0, bar.y, w - 220.0, bar.h), Font::Title, if any { p.t1 } else { p.t3 }, Align::Left);
         let label = if self.cleaning { tr("Cleaning…") } else { tr("Clean selected") };
-        let ready = (sel > 0 || bin) && !self.cleaning;
+        let ready = any && !self.cleaning;
         let tw = c.text_width(label, Font::BodyBold) + 40.0;
         let r = rect(x0 + w - tw, bar.y + (bar_h - 36.0) / 2.0, tw, 36.0);
         if ready {

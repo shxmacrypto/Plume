@@ -2,7 +2,6 @@
 //! (Plume Clipboard's setting, else Plume's, else Windows').
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 static FR: AtomicBool = AtomicBool::new(false);
 
@@ -22,20 +21,9 @@ pub fn french() -> bool {
 }
 
 fn system_french() -> bool {
-    if let Ok(l) = std::env::var("PLUME_SUITE_LANG") {
-        return l == "fr";
-    }
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-    for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        let cfg = std::fs::read_to_string(f).unwrap_or_default();
-        if cfg.contains(r#""lang":"fr""#) {
-            return true;
-        }
-        if cfg.contains(r#""lang":"en""#) {
-            return false;
-        }
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+    // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
+    // Web's only when Plume Suite has none)
+    plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
 /// `{n}`-style holes filled in order.

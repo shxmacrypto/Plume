@@ -553,6 +553,26 @@
    "fr": "Restaurer vers…"
   },
   {
+   "id": 136,
+   "en": "Its place: {}",
+   "fr": "Sa place : {}"
+  },
+  {
+   "id": 137,
+   "en": "Not one of this plan's folders: only “Restore to…” can put it back.",
+   "fr": "Pas un dossier de ce plan : seul « Restaurer vers… » peut le remettre."
+  },
+  {
+   "id": 138,
+   "en": "This is not one of the plan's folders on this PC. Use “Restore to…” to choose where it goes.",
+   "fr": "Ce n'est pas un des dossiers du plan sur ce PC. Utilisez « Restaurer vers… » pour choisir où il va."
+  },
+  {
+   "id": 139,
+   "en": "The backup folder holds a link that Plume Backup did not make: {}. Nothing was changed. Remove the link, then try again.",
+   "fr": "Le dossier de sauvegarde contient un lien que Plume Backup n'a pas créé : {}. Rien n'a été modifié. Supprimez ce lien, puis réessayez."
+  },
+  {
    "id": 110,
    "en": "Restoring…",
    "fr": "Restauration…"

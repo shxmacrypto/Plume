@@ -134,5 +134,9 @@
 "132": "Siempre",
 "133": "Abrir Plume Backup",
 "134": "Copiar todo ahora",
-"135": "Salir"
+"135": "Salir",
+"136": "Su sitio: {}",
+"137": "No es una de las carpetas de este plan: solo «Restaurar en…» puede devolverlo.",
+"138": "No es una de las carpetas del plan en este PC. Usa «Restaurar en…» para elegir dónde va.",
+"139": "La carpeta de la copia de seguridad contiene un enlace que Plume Backup no creó: {}. No se cambió nada. Elimina el enlace y vuelve a intentarlo."
 }

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -95,6 +95,36 @@ pub struct Library {
     pub swaps: Vec<Swap>,
     #[serde(skip)]
     pub dirty: bool,
+    /// library.json was there but could not be read (another program held it): this session never writes over it.
+    #[serde(skip)]
+    pub frozen: bool,
+}
+
+/// How a state file of the app was read: what it holds (None: missing or unreadable), and whether the app may write
+/// it. Missing: may write. Held by another program (a backup, an antivirus) even after a few tries: may NOT write, the
+/// file is kept as it is. Not readable as ours (cut short, damaged): set aside as "<name>.broken-<time>.json", then
+/// may write (the bad file is kept); when it cannot be set aside, may not write.
+pub fn read_state<T: serde::de::DeserializeOwned>(path: &Path) -> (Option<T>, bool) {
+    let mut tries = 0;
+    let bytes = loop {
+        match std::fs::read(path) {
+            Ok(b) => break b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (None, true),
+            Err(_) if tries < 4 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(_) => return (None, false),
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => (Some(v), true),
+        Err(_) => {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "state".into());
+            let aside = path.with_file_name(format!("{stem}.broken-{}.json", now()));
+            (None, !aside.exists() && std::fs::rename(path, &aside).is_ok())
+        }
+    }
 }
 
 /// A song replaced by its other version: what to put back.
@@ -137,7 +167,14 @@ impl Library {
     }
 
     pub fn load() -> Library {
-        let mut lib: Library = std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Self::load_from(&Self::file())
+    }
+
+    fn load_from(path: &Path) -> Library {
+        // (a file that cannot be read is never replaced by an empty library: see read_state)
+        let (lib, may_write) = read_state::<Library>(path);
+        let mut lib = lib.unwrap_or_default();
+        lib.frozen = !may_write;
         // songs only seen in a search or an autoplay last time, never kept: forgotten
         let keep: std::collections::HashSet<String> = lib
             .playlists
@@ -154,12 +191,21 @@ impl Library {
     }
 
     pub fn save(&mut self) {
-        let _ = std::fs::create_dir_all(data_dir());
-        let tmp = Self::file().with_extension("tmp");
+        self.save_to(&Self::file());
+    }
+
+    fn save_to(&mut self, path: &Path) {
+        if self.frozen {
+            return;
+        }
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = path.with_extension("tmp");
         if let Ok(b) = serde_json::to_vec(self)
             && std::fs::write(&tmp, b).is_ok()
         {
-            let _ = std::fs::rename(&tmp, Self::file());
+            let _ = std::fs::rename(&tmp, path);
             self.dirty = false;
         }
     }
@@ -241,7 +287,9 @@ impl Library {
 
     /// Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
     pub fn songs(&self) -> Vec<&Track> {
-        let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.local() || t.liked || self.in_playlist(&t.key)).collect();
+        // (the songs of every playlist at once: each song used to look through every playlist, songs × playlist songs)
+        let listed: HashSet<&str> = self.playlists.iter().flat_map(|p| p.tracks.iter().map(String::as_str)).collect();
+        let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.liked || listed.contains(t.key.as_str()) || t.local()).collect();
         v.sort_by(|a, b| {
             a.artist
                 .to_lowercase()
@@ -316,6 +364,8 @@ impl Library {
         let mut v: Vec<&Track> = self
             .tracks
             .values()
+            // (the person's songs: not those only seen in a search or on an artist's page)
+            .filter(|t| t.added != 0 || t.plays > 0 || t.liked || t.local())
             .filter(|t| {
                 let hay = format!("{} {} {}", t.title, t.artist, t.album).to_lowercase();
                 words.iter().all(|w| hay.contains(w.as_str()))
@@ -438,9 +488,7 @@ pub fn read_file(path: &Path) -> Option<Track> {
         t.no = tag.track().unwrap_or(0);
         t.gain = tag.get_string(&ItemKey::ReplayGainTrackGain).and_then(|g| g.trim().trim_end_matches("dB").trim().parse().ok());
         // songs downloaded by Plume Music remember their YouTube source in the comment
-        if let Some(id) = tag.comment().and_then(|c| c.strip_prefix("plume:yt:").map(|s| s.trim().to_string()))
-            && !id.is_empty()
-        {
+        if let Some(id) = tag.comment().and_then(|c| yt_from_comment(&c)) {
             t.yt = Some(id);
             t.key = format!("yt:{}", t.yt.as_deref().unwrap_or(""));
         }
@@ -456,6 +504,12 @@ pub fn read_file(path: &Path) -> Option<Track> {
         }
     }
     Some(t)
+}
+
+/// The YouTube video a downloaded file came from, as Plume Music writes it in the file's comment ("plume:yt:<id>").
+/// Only a real video id: anything else in a comment is not trusted.
+pub fn yt_from_comment(c: &str) -> Option<String> {
+    c.strip_prefix("plume:yt:").map(|s| s.trim().to_string()).filter(|id| crate::community::yt_id_ok(id))
 }
 
 /// Every music file under these folders (not following links, at most 20 levels deep).
@@ -497,6 +551,82 @@ pub fn safe_name(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file's comment "plume:yt:<id>" counts only with a real video id (audit #14).
+    #[test]
+    fn a_comment_gives_only_a_real_video_id() {
+        assert_eq!(yt_from_comment("plume:yt:abcDEF12-_x").as_deref(), Some("abcDEF12-_x"));
+        assert_eq!(yt_from_comment("plume:yt: abcDEF12-_x ").as_deref(), Some("abcDEF12-_x"));
+        for bad in [
+            "plume:yt:",
+            "plume:yt:../../x",
+            "plume:yt:abc",
+            "plume:yt:abcDEF12-_xy",
+            "plume:yt:--help",
+            "plume:yt:abc def ghij",
+            "plume:yt:ab/cd/ef/gh",
+            "other",
+        ] {
+            assert_eq!(yt_from_comment(bad), None, "{bad}");
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("plume-music-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn one_song() -> Library {
+        let mut l = Library::default();
+        l.upsert(Track { key: "yt:abcdefghijk".into(), title: "Paper Comet".into(), artist: "Lou Gravel".into(), added: 5, ..Default::default() });
+        l.new_playlist("Kept");
+        l
+    }
+
+    /// A library.json that cannot be parsed is set aside, never written over (audit #2).
+    #[test]
+    fn a_broken_library_is_kept_aside() {
+        let d = scratch("broken");
+        let path = d.join("library.json");
+        // a library cut short (the PC stopped, a disk error): it is not JSON any more
+        let full = serde_json::to_vec(&one_song()).unwrap();
+        let cut = &full[..full.len() / 2];
+        std::fs::write(&path, cut).unwrap();
+        let mut lib = Library::load_from(&path);
+        assert!(lib.tracks.is_empty());
+        lib.upsert(Track { key: "f:C:\\x.mp3".into(), title: "New".into(), ..Default::default() });
+        lib.save_to(&path);
+        let aside: Vec<PathBuf> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).filter(|p| p != &path).collect();
+        assert_eq!(aside.len(), 1, "the broken file is kept next to it: {aside:?}");
+        assert_eq!(std::fs::read(&aside[0]).unwrap(), cut, "kept as it was");
+        assert!(aside[0].file_name().unwrap().to_string_lossy().starts_with("library.broken-"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A library.json another program holds (a backup, an antivirus) is never replaced by an empty library.
+    #[test]
+    fn a_library_held_by_another_program_is_not_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = scratch("held");
+        let path = d.join("library.json");
+        let full = serde_json::to_vec(&one_song()).unwrap();
+        std::fs::write(&path, &full).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut lib = Library::load_from(&path);
+        assert!(lib.tracks.is_empty());
+        lib.upsert(Track { key: "f:C:\\y.mp3".into(), title: "New".into(), ..Default::default() });
+        lib.dirty = true;
+        lib.save_to(&path);
+        // (the other program lets go; the app saves again later in the session)
+        drop(held);
+        lib.save_to(&path);
+        assert_eq!(String::from_utf8_lossy(&std::fs::read(&path).unwrap()), String::from_utf8_lossy(&full), "the person's library is still there, untouched");
+        // read once it is free again: as it was
+        assert_eq!(Library::load_from(&path).tracks.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     /// Every album of an imported playlist has the same date: they must still come in the same order each time (the page
     /// asks at every repaint, so at every move of the mouse).

@@ -134,5 +134,9 @@
 "132": "Per sempre",
 "133": "Apri Plume Backup",
 "134": "Esegui tutti i backup ora",
-"135": "Esci"
+"135": "Esci",
+"136": "La sua posizione: {}",
+"137": "Non è una delle cartelle di questo piano: solo “Ripristina in…” può rimetterlo.",
+"138": "Non è una delle cartelle del piano su questo PC. Usa “Ripristina in…” per scegliere dove va.",
+"139": "La cartella di backup contiene un collegamento che Plume Backup non ha creato: {}. Non è stato cambiato nulla. Rimuovi il collegamento, poi riprova."
 }

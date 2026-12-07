@@ -86,6 +86,30 @@ fn windows_name(name: &str) -> String {
     if clean.is_empty() { "_".into() } else { clean }
 }
 
+/// Où arrive chaque élément téléchargé (chemin du serveur, dossier ?) dans le dossier `to` de ce PC : toujours un nom
+/// libre (« rapport (2).docx », « photos (2) »), car `sftp.exe` écrase un fichier du même nom sans demander et
+/// mélange un dossier au dossier du même nom. Deux éléments d'un même envoi n'ont jamais le même nom.
+fn download_targets(to: &std::path::Path, items: &[(String, bool)]) -> Vec<PathBuf> {
+    let mut taken: Vec<String> = Vec::new();
+    items
+        .iter()
+        .map(|(p, dir)| {
+            let name = windows_name(p.rsplit('/').next().unwrap_or_default());
+            // l'extension reste à la fin pour un fichier (« .bashrc » n'en a pas)
+            let (stem, ext) = match name.rfind('.') {
+                Some(i) if !dir && i > 0 => (&name[..i], &name[i..]),
+                _ => (name.as_str(), ""),
+            };
+            let free = (1..)
+                .map(|n| if n == 1 { name.clone() } else { format!("{stem} ({n}){ext}") })
+                .find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n)) && std::fs::symlink_metadata(to.join(n)).is_err())
+                .unwrap_or(name);
+            taken.push(free.clone());
+            to.join(free)
+        })
+        .collect()
+}
+
 impl Item {
     /// Un élément d'un dossier de serveur. Comme sur ces systèmes, un nom qui commence par un point est masqué.
     pub fn remote(e: &Entry) -> Item {
@@ -331,17 +355,22 @@ impl App {
         transfer.total.store(total.unwrap_or(0), Ordering::Relaxed);
         transfer.running.store(true, Ordering::Relaxed);
         self.transfer = Some(transfer.clone());
-        // un fichier comme un dossier arrive dans `to` sous son nom
-        let targets: Vec<PathBuf> = items.iter().map(|(p, _)| to.join(windows_name(p.rsplit('/').next().unwrap_or_default()))).collect();
+        // un fichier comme un dossier arrive dans `to` sous un nom libre ; le fichier à ouvrir, lui, remplace la copie
+        // de la fois d'avant dans le dossier temporaire de FEx
+        let targets: Vec<PathBuf> = match &open {
+            Some(_) => items.iter().map(|(p, _)| to.join(windows_name(p.rsplit('/').next().unwrap_or_default()))).collect(),
+            None => download_targets(&to, &items),
+        };
         let sender = self.win.sender();
-        watch_local(transfer.clone(), targets, sender);
+        watch_local(transfer.clone(), targets.clone(), sender);
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| {
                 std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-                for (path, dir) in &items {
-                    let name = windows_name(path.rsplit('/').next().unwrap_or_default());
-                    // un dossier arrive dans `to` sous son nom ; un fichier reçoit le sien
-                    s.get(path, &if *dir { to.clone() } else { to.join(name) }, *dir)?;
+                for ((path, dir), target) in items.iter().zip(&targets) {
+                    // `target` n'existe pas encore : sftp.exe y crée le fichier, ou le dossier avec son contenu
+                    s.get(path, target, *dir)?;
+                    // venu d'un serveur : marqué comme venu d'Internet, avant toute ouverture
+                    ops::mark_from_internet(target);
                 }
                 Ok(())
             });
@@ -643,5 +672,33 @@ impl App {
                 _ => {}
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// F2: a download never lands on a file or a folder that is already there (sftp.exe would overwrite or merge),
+    /// and two items of one download never share a name.
+    #[test]
+    fn downloads_get_free_names() {
+        let to = std::env::temp_dir().join(format!("fex-sftp-dl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&to);
+        std::fs::create_dir_all(to.join("photos")).unwrap();
+        std::fs::write(to.join("report.docx"), b"mine").unwrap();
+        std::fs::write(to.join(".bashrc"), b"mine").unwrap();
+        let items = vec![
+            ("/srv/report.docx".to_string(), false),
+            ("/srv/photos".to_string(), true),
+            ("/srv/.bashrc".to_string(), false),
+            ("/srv/new.txt".to_string(), false),
+            ("/other/new.txt".to_string(), false),
+            ("/srv/a:b".to_string(), false),
+        ];
+        let got: Vec<String> = download_targets(&to, &items).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(got, ["report (2).docx", "photos (2)", ".bashrc (2)", "new.txt", "new (2).txt", "a_b"]);
+        assert_eq!(std::fs::read(to.join("report.docx")).unwrap(), b"mine");
+        let _ = std::fs::remove_dir_all(&to);
     }
 }

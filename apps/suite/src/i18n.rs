@@ -1,7 +1,5 @@
 //! Les textes de Plume Suite, en anglais et en français. La langue est celle choisie dans Plume, sinon celle de Windows.
 
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
-
 pub struct Strings {
     pub fr: bool,
     pub title: &'static str,
@@ -251,21 +249,9 @@ const FR: Strings = Strings {
 
 /// Langue choisie dans Plume (le navigateur, ou Plume Suite), sinon celle de Windows.
 pub fn french() -> bool {
-    if let Ok(l) = std::env::var("PLUME_SUITE_LANG") {
-        return l == "fr";
-    }
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-    for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        // (spaces taken out: a file written by hand as "lang": "fr" says the same)
-        let cfg: String = std::fs::read_to_string(f).unwrap_or_default().chars().filter(|c| !c.is_whitespace()).collect();
-        if cfg.contains(r#""lang":"fr""#) {
-            return true;
-        }
-        if cfg.contains(r#""lang":"en""#) {
-            return false;
-        }
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+    // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
+    // Web's only when Plume Suite has none)
+    plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
 pub fn strings(fr: bool) -> &'static Strings {

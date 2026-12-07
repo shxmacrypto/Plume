@@ -352,7 +352,8 @@ impl Session {
         self.act(&format!("rmdir {quoted}"), QUICK)
     }
 
-    /// Télécharge un fichier sous le nom `to`, ou un dossier (avec son contenu) dans le dossier `to`, qui existe.
+    /// Télécharge un fichier sous le nom `to`, ou un dossier (avec son contenu) sous le nom `to`. `to` ne doit pas exister :
+    /// sftp.exe écraserait le fichier, ou mettrait le dossier dedans.
     pub fn get(&mut self, from: &str, to: &Path, dir: bool) -> Result<(), String> {
         let (from, to) = (quote(from).ok_or(BAD_NAME)?, local(to).ok_or(BAD_NAME)?);
         self.act(&format!("get {}{from} {to}", if dir { "-r " } else { "" }), LONG)

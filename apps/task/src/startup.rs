@@ -8,7 +8,7 @@
 use crate::i18n::tr;
 use windows::{
     Win32::{
-        Foundation::{ERROR_SUCCESS, VARIANT_FALSE, VARIANT_TRUE},
+        Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, VARIANT_FALSE, VARIANT_TRUE},
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
             Registry::{
@@ -105,16 +105,29 @@ pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
 fn values(root: HKEY, path: &str) -> Vec<(String, String)> {
     let Some(k) = open_key(root, path, KEY_READ) else { return Vec::new() };
     let mut out = Vec::new();
-    for i in 0.. {
+    let mut i = 0u32;
+    let mut room = 8192usize;
+    loop {
         let mut name = vec![0u16; 16384];
         let mut nlen = name.len() as u32;
         let mut kind = 0u32;
-        let mut data = vec![0u8; 8192];
+        let mut data = vec![0u8; room];
         let mut dlen = data.len() as u32;
         let st = unsafe { RegEnumValueW(k.0, i, Some(PWSTR(name.as_mut_ptr())), &mut nlen, None, Some(&mut kind), Some(data.as_mut_ptr()), Some(&mut dlen)) };
+        // a value longer than the buffer: the same one again with room for it (a value is at most 1 MB of text here)
+        if st == ERROR_MORE_DATA && room < (1 << 20) {
+            room = (dlen as usize).max(room * 2).min(1 << 20);
+            continue;
+        }
+        room = 8192;
+        if st == ERROR_MORE_DATA {
+            i += 1;
+            continue;
+        }
         if st != ERROR_SUCCESS {
             break;
         }
+        i += 1;
         // REG_SZ (1) or REG_EXPAND_SZ (2)
         if kind != 1 && kind != 2 {
             continue;
@@ -451,5 +464,32 @@ mod tests {
         unsafe {
             let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(kp.as_ptr()));
         }
+    }
+
+    /// T1: a Run value longer than the read buffer neither hides the entries after it nor is left out itself.
+    #[test]
+    fn a_long_run_value_hides_nothing() {
+        // only a test key of this test, removed at the end
+        let key = format!(r"Software\PlumeTaskUnitTestLong{}", std::process::id());
+        let p = w(&format!(r"{key}\Run"));
+        let long = format!(r#""C:\Nowhere\long.exe" {}"#, "x".repeat(20_000));
+        let mut k = HKEY::default();
+        unsafe {
+            RegCreateKeyExW(HKEY_CURRENT_USER, PCWSTR(p.as_ptr()), None, PCWSTR::null(), Default::default(), KEY_SET_VALUE, None, &mut k, None).ok().unwrap();
+            for (name, cmd) in [("First", r#""C:\Nowhere\a.exe""#), ("Long", long.as_str()), ("Last", r#""C:\Nowhere\z.exe""#)] {
+                let data: Vec<u8> = w(cmd).iter().flat_map(|c| c.to_le_bytes()).collect();
+                let n = w(name);
+                RegSetValueExW(k, PCWSTR(n.as_ptr()), None, windows::Win32::System::Registry::REG_SZ, Some(&data)).ok().unwrap();
+            }
+            let _ = RegCloseKey(k);
+        }
+        let src = Source { test_key: Some(key.clone()), test_dir: None };
+        let mut names: Vec<(String, usize)> = src.list().into_iter().map(|e| (e.name, e.command.len())).collect();
+        let kp = w(&key);
+        unsafe {
+            let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(kp.as_ptr()));
+        }
+        names.sort();
+        assert_eq!(names, [("First".to_string(), 18), ("Last".to_string(), 18), ("Long".to_string(), long.len())]);
     }
 }

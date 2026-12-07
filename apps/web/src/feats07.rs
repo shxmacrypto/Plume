@@ -120,14 +120,15 @@ impl App {
         self.push();
     }
 
-    pub fn on_page07b(&mut self, i: usize, c: &str, v: &Value) {
+    pub fn on_page07b(&mut self, i: usize, c: &str, v: &Value, trusted: bool) {
         match c {
             "tint" => self.set_tint(i, &v["v"]),
             "cc-js" => self.cc_run(i),
             "pw-new" => self.pw_offer(i),
-            "priv-page" => self.priv_page(i, v),
-            // #17 geste de souris terminé dans la page → action choisie dans les réglages
-            "gesture" if self.cfg["gestures"] == true => {
+            // réponse au rapport de confidentialité que Plume vient de demander à cet onglet
+            "priv-page" if self.asks.take(self.tabs[i].id, "priv", Duration::from_secs(30)) => self.priv_page(i, v),
+            // #17 geste de souris terminé dans la page (clic droit maintenu de la personne) → action choisie dans les réglages
+            "gesture" if self.cfg["gestures"] == true && trusted => {
                 let g = str_of(&v["g"]);
                 let act = self.cfg["gestMap"][g.as_str()].as_str().unwrap_or("none").to_string();
                 let n = self.tabs.len();
@@ -157,7 +158,7 @@ impl App {
                     _ => {}
                 }
             }
-            _ => self.on_page_tools(i, c, v),
+            _ => self.on_page_tools(i, c, v, trusted),
         }
     }
 }

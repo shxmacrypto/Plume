@@ -464,8 +464,26 @@ impl App {
                 self.icon_btn(c, &ic::LYRICS, rect(60.0, 14.0, 36.0, 36.0), Hit::StageStyle, ink);
             });
             if let Some(t) = self.current().cloned() {
-                let line = if t.artist.is_empty() { t.title.clone() } else { format!("{}  ·  {}", t.title, t.artist) };
-                c.text(&line, rect(24.0, h - 48.0, w - 48.0, 24.0), Font::BodyBold, white.fade(0.82 * k), Align::Center);
+                if t.artist.is_empty() {
+                    c.text(&t.title, rect(24.0, h - 48.0, w - 48.0, 24.0), Font::BodyBold, white.fade(0.82 * k), Align::Center);
+                } else {
+                    // the title, then its artists (links), centred together
+                    let head = format!("{}  ·  ", t.title);
+                    let (hw, aw) = (c.text_width(&head, Font::BodyBold), c.text_width(&t.artist, Font::BodyBold));
+                    let x0 = (24.0 + ((w - 48.0) - hw - aw) / 2.0).max(24.0);
+                    c.text(&head, rect(x0, h - 48.0, hw + 2.0, 24.0), Font::BodyBold, white.fade(0.82 * k), Align::Left);
+                    let ax = x0 + hw;
+                    self.artist_links(
+                        c,
+                        &t.artist,
+                        &t.key,
+                        rect(ax, h - 48.0, (w - 24.0 - ax).max(0.0), 24.0),
+                        Font::BodyBold,
+                        white.fade(0.82 * k),
+                        white.fade(k),
+                        Align::Left,
+                    );
+                }
             }
         }
     }

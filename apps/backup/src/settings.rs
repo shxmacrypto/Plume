@@ -106,6 +106,7 @@ pub fn fail_code(f: &Fail) -> String {
         Fail::SourceMissing(p) => format!("source_missing:{}", p.display()),
         Fail::Overlap => "overlap".into(),
         Fail::DestFull => "dest_full".into(),
+        Fail::Link(p) => format!("link:{}", p.display()),
         Fail::Io(e) => format!("io:{e}"),
     }
 }
@@ -113,6 +114,7 @@ pub fn fail_code(f: &Fail) -> String {
 pub fn fail_from(code: &str) -> Fail {
     match code.split_once(':') {
         Some(("source_missing", p)) => Fail::SourceMissing(PathBuf::from(p)),
+        Some(("link", p)) => Fail::Link(PathBuf::from(p)),
         Some(("io", e)) => Fail::Io(e.to_string()),
         _ => match code {
             "stopped" => Fail::Stopped,
@@ -132,7 +134,15 @@ mod tests {
 
     #[test]
     fn failures_round_trip() {
-        for f in [Fail::Stopped, Fail::DestMissing, Fail::SourceMissing(PathBuf::from(r"C:\a:b")), Fail::Io("x: y".into()), Fail::DestFull, Fail::Overlap] {
+        for f in [
+            Fail::Stopped,
+            Fail::DestMissing,
+            Fail::SourceMissing(PathBuf::from(r"C:\a:b")),
+            Fail::Io("x: y".into()),
+            Fail::DestFull,
+            Fail::Overlap,
+            Fail::Link(PathBuf::from(r"E:\Plume Backup\Docs\current")),
+        ] {
             assert_eq!(fail_from(&fail_code(&f)), f);
         }
     }

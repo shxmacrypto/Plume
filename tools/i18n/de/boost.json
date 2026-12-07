@@ -227,7 +227,6 @@
  "225": "Microsoft hat ihn in Windows 10 1803 „für Workstations“ eingeführt (GUID e9a42b02-d5df-448d-aa00-03f14749eb61). Unabhängige Vergleiche finden ihn im Netzbetrieb bei fast allen Einstellungen identisch mit „Höchstleistung“, mit FPS-Unterschieden von 1-2 %.",
  "226": "Übersicht › Weckverzögerung, vorher und nachher gemessen: Die typische Verzögerung sinkt (bei Laptops auf „Ausbalanciert“ oft um die Hälfte).",
  "227": "Plan „Höchstleistung“",
- "228": "Der Prozessor bleibt auf voller Geschwindigkeit, ob am Netz oder nicht.",
  "229": "Aktiviert den Plan „Höchstleistung“ von Windows: Der minimale Prozessorzustand liegt im Netzbetrieb bei 100 %, er wird also nie langsamer, um Strom zu sparen.",
  "230": "Schnellere Reaktion auf plötzliche Arbeit (Apps öffnen, Ladezeiten in Spielen) und kürzere Weckverzögerungen. Derselbe kleine FPS-Effekt wie bei „Ultimative Leistung“.",
  "231": "Mehr Stromverbrauch, Wärme und Lüftergeräusch. Für aktuelle AMD-Ryzen-Prozessoren ist der eigene Plan „Ausbalanciert“ des Chipsatztreibers abgestimmt; „Höchstleistung“ kann dort Boost-Spielraum kosten.",
@@ -238,7 +237,6 @@
  "236": "Aktiviert den Plan „Ausbalanciert“ von Windows. Moderne Prozessoren (Intel Speed Shift, AMD CPPC) erhöhen in diesem Plan ihren Takt innerhalb von Millisekunden.",
  "237": "Niedrigere Temperatur, leisere Lüfter und viel längere Akkulaufzeit, bei aktuellen Prozessoren mit fast gleicher Geschwindigkeit in Spielen.",
  "238": "Etwas längere Weckverzögerungen als bei „Höchstleistung“ (siehe Übersicht › Weckverzögerung).",
- "239": "Microsoft empfiehlt „Ausbalanciert“ für die meisten PCs; der Regler Einstellungen › Energiemodus von Windows 11 setzt darauf auf.",
  "240": "Übersicht › Der Prozessortakt fällt im Leerlauf deutlich unter den Basistakt; die Akkulaufzeit steht im Akkubericht von Windows (powercfg /batteryreport).",
  "241": "Sanfterer Turbo im Akkubetrieb",
  "242": "Im Akkubetrieb boostet der Prozessor nur, wenn es sich lohnt.",
@@ -521,5 +519,8 @@
  "519": "Kein messbarer Effekt: nicht angeboten",
  "520": "Beliebte „Optimierer“-Schalter und warum Plume Boost sie weglässt. Jede Optimierung oben hat eine dokumentierte Wirkung, die Sie prüfen können.",
  "521": "Der Prozessor bleibt im Netzbetrieb auf voller Geschwindigkeit.",
- "522": "Microsoft empfiehlt „Ausbalanciert“ für die meisten PCs; die Auswahl Energiemodus in den Einstellungen von Windows 11 setzt darauf auf."
+ "522": "Microsoft empfiehlt „Ausbalanciert“ für die meisten PCs; die Auswahl Energiemodus in den Einstellungen von Windows 11 setzt darauf auf.",
+ "523": "nicht zurückgesetzt: Plume Boost ändert dies nie",
+ "524": "{} Einträge der Rückgängig-Liste wurden ausgelassen: Solche Änderungen macht Plume Boost nie.",
+ "525": "Die Rückgängig-Liste konnte nicht gelesen werden. Sie wurde als {} aufbewahrt, und eine neue wurde begonnen."
 }

@@ -2,7 +2,6 @@
 //! (Plume's choice, otherwise Windows').
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 static FR: AtomicBool = AtomicBool::new(false);
 
@@ -22,20 +21,9 @@ pub fn french() -> bool {
 }
 
 fn system_french() -> bool {
-    if let Ok(l) = std::env::var("PLUME_SUITE_LANG") {
-        return l == "fr";
-    }
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-    for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        let cfg = std::fs::read_to_string(f).unwrap_or_default();
-        if cfg.contains(r#""lang":"fr""#) {
-            return true;
-        }
-        if cfg.contains(r#""lang":"en""#) {
-            return false;
-        }
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+    // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
+    // Web's only when Plume Suite has none)
+    plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
 /// `{n}`-style holes filled in order.
@@ -209,8 +197,11 @@ pub fn tr(en: &'static str) -> &'static str {
         "Finding the songs on YouTube Music: {a} of {b}" => "Recherche des titres sur YouTube Music : {a} sur {b}",
         "Imported: {a} songs, {b} not found" => "Importée : {a} titres, {b} introuvables",
         "Imported: {a} songs" => "Importée : {a} titres",
+        "This link gave {a} of the {b} songs of the playlist." => "Ce lien a donné {a} des {b} titres de la playlist.",
+        "Import stopped." => "Import arrêté.",
+        "Reading the playlist's page: {a} of {b} songs" => "Lecture de la page de la playlist : {a} titres sur {b}",
+        "Import stopped: {n} songs kept in {name}." => "Import arrêté : {n} titres gardés dans {name}.",
         "Paste copied songs" => "Coller les titres copiés",
-        "Link: 100 songs max" => "Lien : 100 titres max",
         "Copy & paste: no limit" => "Copier-coller : sans limite",
         "Link: every song" => "Lien : tous les titres",
         "Spotify, every song: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs." => {
@@ -600,6 +591,82 @@ pub fn tr(en: &'static str) -> &'static str {
         "Off while animations are reduced." => "Désactivé tant que les animations sont réduites.",
         "Soft" => "Doux",
         "Normal" => "Normal",
+        // artists' pages, the radio after a search, the queue's order
+        "Loading…" => "Chargement…",
+        "Show all ({n})" => "Tout afficher ({n})",
+        "Show less" => "Afficher moins",
+        "1 song in your library" => "1 titre dans votre bibliothèque",
+        "{n} songs in your library" => "{n} titres dans votre bibliothèque",
+        "YouTube Music could not be reached. What your library holds is below." => "YouTube Music est injoignable. Voici ce que contient votre bibliothèque.",
+        "This artist was not found on YouTube Music." => "Cet artiste est introuvable sur YouTube Music.",
+        "Which artist do you mean?" => "De quel artiste s'agit-il ?",
+        "YouTube Music has nothing more by this artist." => "YouTube Music n'a rien d'autre de cet artiste.",
+        "Popular" => "Populaires",
+        "Singles and EPs" => "Singles et EP",
+        "Music videos" => "Clips vidéo",
+        "Appears on" => "Apparaît sur",
+        "Fans also like" => "Les fans aiment aussi",
+        "Remove from the queue" => "Retirer de la file d'attente",
+        "Finding songs like this one…" => "Recherche de titres similaires…",
+        "Next: {s}" => "À suivre : {s}",
+        "(file name)" => "(nom du fichier)",
+        "Files with no title in their tags: {n}. The name of the file (without its extension) is sent as the title, marked below" => {
+            "Fichiers sans titre dans leurs tags : {n}. Le nom du fichier (sans son extension) est envoyé comme titre, signalé ci-dessous"
+        }
+        "Your library could not be read (another program is using it). Changes will not be saved until Plume Music is restarted." => {
+            "Votre bibliothèque n'a pas pu être lue (un autre programme l'utilise). Les changements ne seront pas enregistrés avant le redémarrage de Plume Music."
+        }
+        "The queue: pick a song (then Alt + ↑ / ↓ to move it, Delete to remove it)" => {
+            "La file d'attente : choisir un titre (puis Alt + ↑ / ↓ pour le déplacer, Suppr pour le retirer)"
+        }
+        "The menu of the selected song (Go to artist…)" => "Le menu du titre sélectionné (Voir l'artiste…)",
+        // the home's mixes made for the person and the community playlists
+        "Around {a}" => "Autour de {a}",
+        "Played a lot lately" => "Beaucoup écoutés ces temps-ci",
+        "Not heard in a while" => "Pas écoutés depuis un moment",
+        "New to you" => "Nouveau pour vous",
+        "{g} you love" => "{g} que vous aimez",
+        "With {a}" => "Avec {a}",
+        "Their songs, and songs like them" => "Ses titres, et des titres proches",
+        "The songs you come back to these days" => "Les titres auxquels vous revenez ces jours-ci",
+        "Songs you loved, not played for a while" => "Des titres aimés, pas écoutés depuis un moment",
+        "Songs you have never played, close to your taste" => "Des titres jamais écoutés, proches de vos goûts",
+        "Your favourites of this genre" => "Vos préférés de ce genre",
+        "Mixes made for you come after a few days of listening." => "Les mixes faits pour vous arrivent après quelques jours d'écoute.",
+        "Share on Plume Music" => "Partager sur Plume Music",
+        "Name: {s}" => "Nom : {s}",
+        "Community playlists" => "Playlists de la communauté",
+        "Community playlist" => "Playlist de la communauté",
+        "by {s}" => "par {s}",
+        "Finding {n} songs on YouTube Music…" => "Recherche de {n} titres sur YouTube Music…",
+        "{n} songs were not found on YouTube Music." => "{n} titres n'ont pas été trouvés sur YouTube Music.",
+        "Could not reach Plume's site. Check your connection and try again." => {
+            "Impossible de joindre le site de Plume. Vérifiez votre connexion et réessayez."
+        }
+        "Too many playlists are being shared right now. Try again in a few minutes." => {
+            "Trop de playlists sont partagées en ce moment. Réessayez dans quelques minutes."
+        }
+        "Sharing is switched off for now. Try again another day." => "Le partage est désactivé pour le moment. Réessayez un autre jour.",
+        "Plume's site refused this playlist ({s})." => "Le site de Plume a refusé cette playlist ({s}).",
+        "Plume's site could not pass it on. Try again later." => "Le site de Plume n'a pas pu la transmettre. Réessayez plus tard.",
+        "A playlist needs at least 2 songs to be shared." => "Il faut au moins 2 titres pour partager une playlist.",
+        "One share a minute: try again in {n} s." => "Un partage par minute : réessayez dans {n} s.",
+        "This playlist is sent to the Plume team. If they like it, it appears in the Community playlists on everyone's home. What is sent:" => {
+            "Cette playlist est envoyée à l'équipe Plume. Si elle lui plaît, elle apparaît dans les playlists de la communauté, sur l'accueil de tout le monde. Ce qui est envoyé :"
+        }
+        "{n} songs: title, artist, album, length and YouTube link" => "{n} titres : titre, artiste, album, durée et lien YouTube",
+        "{n} songs that are only files on your PC: their title and artist only" => {
+            "{n} titres qui ne sont que des fichiers sur votre PC : leur titre et leur artiste seulement"
+        }
+        "{n} songs are not sent (past 300, or without a title)" => "{n} titres ne sont pas envoyés (au-delà de 300, ou sans titre)",
+        "Nothing else: no account, no file path, nothing about your PC." => "Rien d'autre : pas de compte, pas de chemin de fichier, rien sur votre PC.",
+        "Sending…" => "Envoi…",
+        "Sent. The Plume team looks at it before it appears on everyone's home." => {
+            "Envoyée. L'équipe Plume la regarde avant qu'elle apparaisse sur l'accueil de tout le monde."
+        }
+        "A few words about it (optional)" => "Quelques mots sur elle (facultatif)",
+        "Sign with a name (optional)" => "Signer d'un nom (facultatif)",
+        "Send" => "Envoyer",
         _ => en,
     }
 }

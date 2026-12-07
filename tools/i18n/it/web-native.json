@@ -1,8 +1,5 @@
 {
- "0": "Disinstallare Plume?\n\nPreferiti, cronologia e password vengono conservati, a meno che tu non scelga di eliminarli nel passaggio successivo.",
  "1": "Chiudi Plume, poi avvia di nuovo la disinstallazione.",
- "2": "Eliminare anche i tuoi dati di Plume (preferiti, cronologia, password, estensioni)?\n\nL'operazione non si può annullare.",
- "3": "Plume è stato disinstallato.",
  "4": "Browser leggero per Windows",
  "5": "Documento HTML di Plume",
  "6": "È in corso un download. Si interromperà se chiudi Plume.\n\nChiudere Plume comunque?",
@@ -35,5 +32,10 @@
  "33": "L'estensione non ha un manifest.json",
  "34": "Non è un file di estensione (l'estensione è ancora disponibile?)",
  "35": "Il file dell'estensione è incompleto",
- "36": "ffmpeg.exe non è nel download"
+ "36": "ffmpeg.exe non è nel download",
+ "37": "Disinstallare Plume Web?\n\nPreferiti, cronologia e password vengono conservati, a meno che tu non scelga di eliminarli nel passaggio successivo.",
+ "38": "Eliminare anche i dati di Plume Web (preferiti, cronologia, le sue password salvate, accessi ai siti, estensioni, impostazioni)?\n\nLe altre app Plume conservano i loro dati. L'operazione non si può annullare.",
+ "39": "Plume Web è stato disinstallato.",
+ "40": "Plume: compila la tua password su {site}",
+ "41": "Non sicuro"
 }

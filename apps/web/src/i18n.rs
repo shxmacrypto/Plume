@@ -53,10 +53,10 @@ pub fn trf(en: &'static str, values: &[(&str, &str)]) -> String {
 fn french(en: &str) -> Option<&'static str> {
     Some(match en {
         // uninstall (setup.rs)
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Désinstaller Plume ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Désinstaller Plume Web ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante.",
         "Close Plume, then uninstall it again." => "Fermez Plume, puis relancez la désinstallation.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Supprimer aussi vos données Plume (favoris, historique, mots de passe, extensions) ?\n\nC'est définitif.",
-        "Plume has been uninstalled." => "Plume a été désinstallé.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Supprimer aussi les données de Plume Web (favoris, historique, ses mots de passe enregistrés, connexions aux sites, extensions, réglages) ?\n\nLes autres applications Plume gardent leurs données. C'est définitif.",
+        "Plume Web has been uninstalled." => "Plume Web a été désinstallé.",
         // default browser (defbrowser.rs): Windows shows them in Default apps and in Explorer
         "Light browser for Windows" => "Navigateur léger pour Windows",
         "Plume HTML Document" => "Document HTML Plume",
@@ -70,6 +70,9 @@ fn french(en: &str) -> Option<&'static str> {
         "this release has no installer" => "cette version n'a pas d'installeur",
         // passwords, sessions
         "Plume: fill in the password" => "Plume : remplir le mot de passe",
+        "Plume: fill in your password on {site}" => "Plume : remplir votre mot de passe sur {site}",
+        // the read-only address line of popup windows (main.rs)
+        "Not secure" => "Non sécurisé",
         "Last session" => "Dernière session",
         // focus: the page shown instead of a blocked site (tools07.rs)
         "Stay focused" => "On reste concentré",

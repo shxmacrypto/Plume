@@ -97,6 +97,8 @@ fn main() {
         }
     });
     sys::watch_session(hwnd, true);
+    // the window in front before ours, noted when it comes to the front: where the Auto-type button types
+    autotype::watch_foreground();
     sys::tray_add(hwnd, "Plume Passwords");
 
     // the window's close button hides it while it should keep running; "Quit" in the icon's menu really quits

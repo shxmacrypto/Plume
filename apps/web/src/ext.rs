@@ -77,17 +77,18 @@ fn unzip(z: &[u8], dir: &Path) -> Result<(), String> {
     unzip_filter(z, dir, None)
 }
 
-/// Extracteur ZIP minimal (stocké / deflate), protégé contre les chemins « ../ ».
+/// Extracteur ZIP minimal (stocké / deflate), protégé contre les chemins « ../ » et contre les archives
+/// tronquées ou fabriquées (chaque lecture est bornée : une erreur, jamais un plantage de Plume).
 fn unzip_filter(z: &[u8], dir: &Path, only: Option<&[&str]>) -> Result<(), String> {
     let eocd = (0..z.len().saturating_sub(21)).rev().find(|&i| z[i..].starts_with(&[0x50, 0x4b, 0x05, 0x06])).ok_or("zip: EOCD")?;
     let (count, mut p) = (u16le(z, eocd + 10), u32le(z, eocd + 16));
     for _ in 0..count {
-        if !z[p..].starts_with(&[0x50, 0x4b, 0x01, 0x02]) {
+        if !z.get(p..).is_some_and(|r| r.starts_with(&[0x50, 0x4b, 0x01, 0x02])) {
             return Err("zip: central dir".into());
         }
         let (method, csize) = (u16le(z, p + 10), u32le(z, p + 20));
         let (nlen, elen, clen, local) = (u16le(z, p + 28), u16le(z, p + 30), u16le(z, p + 32), u32le(z, p + 42));
-        let name = String::from_utf8_lossy(&z[p + 46..p + 46 + nlen]).replace('\\', "/");
+        let name = String::from_utf8_lossy(z.get(p + 46..p + 46 + nlen).ok_or("zip: name")?).replace('\\', "/");
         p += 46 + nlen + elen + clen;
         let rel = Path::new(&name);
         if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
@@ -105,7 +106,7 @@ fn unzip_filter(z: &[u8], dir: &Path, only: Option<&[&str]>) -> Result<(), Strin
             continue;
         }
         let data_at = local + 30 + u16le(z, local + 26) + u16le(z, local + 28);
-        let raw = z.get(data_at..data_at + csize).ok_or("zip: data")?;
+        let raw = z.get(data_at..data_at.saturating_add(csize)).ok_or("zip: data")?;
         let bytes = match method {
             0 => raw.to_vec(),
             8 => miniz_oxide::inflate::decompress_to_vec(raw).map_err(|_| "zip: inflate")?,
@@ -119,10 +120,33 @@ fn unzip_filter(z: &[u8], dir: &Path, only: Option<&[&str]>) -> Result<(), Strin
     Ok(())
 }
 
+/// Le manifeste d'une extension décompressée.
+pub fn manifest(dir: &Path) -> Value {
+    fs::read_to_string(dir.join("manifest.json")).ok().and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()).unwrap_or_default()
+}
+
+/// Chemin d'un fichier de l'extension, dans son dossier seulement (pas de « .. », pas de chemin absolu).
+fn inside(dir: &Path, rel: &str) -> Option<PathBuf> {
+    let r = Path::new(rel.trim_start_matches('/'));
+    (!rel.is_empty() && r.components().all(|c| matches!(c, Component::Normal(_)))).then(|| dir.join(r))
+}
+
+/// Nom de l'extension tel qu'elle le montre (« __MSG_nom__ » lu dans sa langue par défaut).
+pub fn manifest_name(dir: &Path, m: &Value) -> String {
+    let raw = m["name"].as_str().unwrap_or("").to_string();
+    let Some(key) = raw.strip_prefix("__MSG_").and_then(|k| k.strip_suffix("__")) else { return raw.chars().take(80).collect() };
+    let loc = m["default_locale"].as_str().unwrap_or("en");
+    let msgs: Value = inside(dir, &format!("_locales/{loc}/messages.json"))
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default();
+    let found = msgs.as_object().and_then(|o| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, v)| v["message"].as_str().map(String::from)));
+    found.unwrap_or(raw).chars().take(80).collect()
+}
+
 /// Infos utiles du manifeste : page popup, page d'options, icône (data: URI).
 pub fn manifest_info(dir: &Path) -> Value {
-    let m: Value =
-        fs::read_to_string(dir.join("manifest.json")).ok().and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()).unwrap_or_default();
+    let m = manifest(dir);
     let popup = m["action"]["default_popup"].as_str().or(m["browser_action"]["default_popup"].as_str()).unwrap_or("");
     let options = m["options_ui"]["page"].as_str().or(m["options_page"].as_str()).unwrap_or("");
     // plus grande icône ≤ 64 px
@@ -133,9 +157,11 @@ pub fn manifest_info(dir: &Path) -> Value {
                 .filter_map(|(k, v)| Some((k.parse::<u32>().ok()?, v.as_str()?)))
                 .filter(|(k, _)| *k <= 64)
                 .max_by_key(|(k, _)| *k)
-                .map(|(_, v)| v.trim_start_matches('/').to_string())
+                .map(|(_, v)| v.to_string())
         })
-        .and_then(|f| fs::read(dir.join(f)).ok())
+        // l'icône est un fichier de l'extension, jamais un fichier ailleurs sur le disque
+        .and_then(|f| inside(dir, &f))
+        .and_then(|f| fs::read(f).ok())
         .map(|b| format!("data:image/png;base64,{}", b64(&b)))
         .unwrap_or_default();
     let side = m["side_panel"]["default_path"].as_str().unwrap_or("");
@@ -163,6 +189,39 @@ mod tests {
             Some("ddkjiahejlhfcafbddmgiahcphecmpfh")
         );
         assert_eq!(super::store_id("https://example.com/"), None);
+    }
+
+    #[test]
+    fn malformed_archives_fail_without_panicking() {
+        let dir = std::env::temp_dir().join(format!("plume-unzip-test-{}", std::process::id()));
+        // EOCD that announces one entry at an offset past the end of the file
+        let mut z = vec![0u8; 10];
+        z.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0]);
+        assert!(super::unzip(&z, &dir).is_err());
+        // central entry whose name runs past the end of the file
+        let mut z = vec![0x50, 0x4b, 0x01, 0x02];
+        z.extend_from_slice(&[0u8; 24]);
+        z.extend_from_slice(&[0xff, 0xff, 0, 0, 0, 0]); // name length 65535
+        z.extend_from_slice(&[0u8; 14]);
+        z.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(super::unzip(&z, &dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn manifest_icon_stays_inside_the_extension() {
+        let root = std::env::temp_dir().join(format!("plume-ext-icon-test-{}", std::process::id()));
+        let dir = root.join("ext");
+        std::fs::create_dir_all(dir.join("_locales/fr")).unwrap();
+        std::fs::write(root.join("secret.txt"), b"SECRET").unwrap();
+        std::fs::write(dir.join("manifest.json"), r#"{"name":"__MSG_appName__","default_locale":"fr","icons":{"48":"../secret.txt"}}"#).unwrap();
+        std::fs::write(dir.join("_locales/fr/messages.json"), r#"{"appname":{"message":"Mon extension"}}"#).unwrap();
+        assert_eq!(super::manifest_info(&dir)["icon"], "", "a path outside the extension is not read");
+        assert_eq!(super::manifest_name(&dir, &super::manifest(&dir)), "Mon extension");
+        std::fs::write(dir.join("i.png"), b"PNG").unwrap();
+        std::fs::write(dir.join("manifest.json"), r#"{"name":"X","icons":{"48":"/i.png"}}"#).unwrap();
+        assert!(super::manifest_info(&dir)["icon"].as_str().unwrap().starts_with("data:image/png;base64,"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -27,6 +27,9 @@ realfft = { version = "3.5", default-features = false }
 serde = { version = "1", features = ["derive"] }
 miniz_oxide = "0.8"
 windows-core = "0.61"
+# WebView2 (a hidden public page read for a long Spotify playlist): its COM types only; the loader is opened at run
+# time from next to the app (no link to WebView2Loader.dll: the app starts without it)
+webview2-com = "0.38"
 windows-numerics = "0.2"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "native-tls"] }
 windows = { version = "0.61", features = [
@@ -54,6 +57,7 @@ windows = { version = "0.61", features = [
     "Storage_Streams",
     "Win32_System_Com",
     "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",

@@ -7,8 +7,17 @@ A Cloudflare Worker that does two small jobs:
    opens `/ws/join?id=<ID>`, and one Durable Object per ID passes their messages along until the two devices are linked.
 
 The screen, the mouse and the keyboard never go through it: they travel directly from device to device (WebRTC,
-encrypted). The relay never learns a one-time code or a password either. The viewer proves it knows one by signing its
+encrypted). The code and the password are not sent through it either: the viewer proves it knows one by signing its
 offer with a key derived from it, and the PC signs its answer the same way.
+
+The relay is trusted all the same. It serves the viewer page, so a changed relay could change the page and read what
+is typed; and from one signed offer, whoever runs it could search all one-time codes offline (they are short) or try
+passwords from a list. Run your own relay if you do not want to trust someone else's.
+
+Each viewer's address (CF-Connecting-IP; a whole /64 for IPv6) is passed to the PC with its messages, and joins are
+limited to 10 a minute per address and 120 a minute per ID: the PC locks out an address after five wrong tries in a
+row, so a stranger who knows an ID cannot lock its owner out. `node test/choose.test.mjs` checks the page's choice
+between code and password and how addresses are counted (no relay needed).
 
 ## Deploy (free plan)
 

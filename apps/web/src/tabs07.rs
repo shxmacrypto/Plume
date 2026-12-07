@@ -365,14 +365,11 @@ impl App {
                 "addEventListener('keydown',e=>{if(e.key==='Escape'){try{window.ipc.postMessage('{\"c\":\"peek-close\"}')}catch(x){}}},true)",
                 true,
             )
+            // lien ou fenêtre au clic → onglet de Plume (http et https seulement) ; script sans clic → bloqué
             .with_new_window_req_handler(move |u, f| {
-                if !f.user_initiated {
-                    return NewWindowResponse::Deny; // fenêtre ouverte par un script sans clic : bloquée, comme dans les onglets
+                if f.user_initiated {
+                    let _ = p1.send_event(Ev::Open(wid, u, crate::guard::Src::Page));
                 }
-                if is_popup(&f) {
-                    return NewWindowResponse::Allow;
-                }
-                let _ = p1.send_event(Ev::Ui(wid, json!({"c": "open", "u": u}).to_string()));
                 NewWindowResponse::Deny
             })
             .with_ipc_handler(move |r| {
@@ -383,8 +380,28 @@ impl App {
             .build_as_child(&self.window);
         if let Ok(v) = built {
             clip_siblings(&v);
+            let p3 = self.proxy.clone();
             unsafe {
                 let _ = hook_accel(&v.controller(), &self.proxy, Who::Win(wid));
+                // la barre du coup d'œil suit le document affiché (redirections, liens suivis dans l'aperçu)
+                let mut tok = 0i64;
+                let _ = v.webview().add_SourceChanged(
+                    &webview2_com::SourceChangedEventHandler::create(Box::new(move |s, _| {
+                        if let Some(s) = s {
+                            let mut u = windows::core::PWSTR::null();
+                            s.Source(&mut u)?;
+                            let u = webview2_com::take_pwstr(u);
+                            let _ = p3.send_event(Ev::Do(Box::new(move |app: &mut App| {
+                                if app.focus_win(wid) && app.x.peek.is_some() && app.x.peek_url != u {
+                                    app.x.peek_url = u.clone();
+                                    app.js(&format!("peekUrl({})", json!(u)));
+                                }
+                            })));
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                );
             }
             let _ = v.focus();
             self.x.peek = Some(v);
@@ -404,7 +421,8 @@ impl App {
     /* ---------- #10 Recherche dans les onglets ---------- */
     fn all_tabs(&self) -> Value {
         let c = &self.cfg;
-        let tab = |t: &Tab, w: u32, sp: u32, here: bool| json!({"id": t.id, "t": t.title, "u": t.url, "f": t.fav, "w": w, "sp": sp, "here": here, "c": t.cont});
+        // favicon d'un onglet InPrivate : jamais chargé par l'interface (elle est dans le profil normal)
+        let tab = |t: &Tab, w: u32, sp: u32, here: bool| json!({"id": t.id, "t": t.title, "u": t.shown(), "f": if t.private { "" } else { t.fav.as_str() }, "w": w, "sp": sp, "here": here, "c": t.cont});
         let mut l: Vec<Value> = self.tabs.iter().filter(|t| !t.url.is_empty()).map(|t| tab(t, self.wid, self.x.space, true)).collect();
         for (sp, tabs, _) in &self.x.stash {
             l.extend(tabs.iter().filter(|t| !t.url.is_empty()).map(|t| tab(t, self.wid, *sp, false)));
@@ -774,9 +792,10 @@ impl App {
     }
 
     /* ---------- Messages des pages (0.7) ---------- */
-    pub fn on_page07(&mut self, i: usize, c: &str, v: &Value) {
+    pub fn on_page07(&mut self, i: usize, c: &str, v: &Value, trusted: bool) {
         match c {
-            "peek" => {
+            // Maj+clic (ou autre déclencheur choisi) sur un lien : seulement juste après le clic de la personne
+            "peek" if trusted => {
                 if self.cfg["peek"] == true {
                     let u = str_of(&v["u"]);
                     if u.starts_with("http") {
@@ -800,7 +819,7 @@ impl App {
                     }
                 }
             }
-            _ => self.on_page07b(i, c, v),
+            _ => self.on_page07b(i, c, v, trusted),
         }
     }
 }

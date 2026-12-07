@@ -134,5 +134,9 @@
 "132": "Altijd",
 "133": "Plume Backup openen",
 "134": "Alles nu back-uppen",
-"135": "Afsluiten"
+"135": "Afsluiten",
+"136": "Eigen plek: {}",
+"137": "Geen map van dit plan: alleen “Terugzetten naar…” kan het terugzetten.",
+"138": "Dit is geen map van het plan op deze pc. Kies met “Terugzetten naar…” waar het heen gaat.",
+"139": "De back-upmap bevat een koppeling die Plume Backup niet heeft gemaakt: {}. Er is niets gewijzigd. Verwijder de koppeling en probeer het opnieuw."
 }

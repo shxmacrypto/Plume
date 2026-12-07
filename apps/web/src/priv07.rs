@@ -350,6 +350,7 @@ impl App {
     pub fn priv_report(&mut self) {
         let i = self.active;
         if self.cfg["privReport"] == true && self.tabs[i].url.starts_with("http") {
+            self.asks.ask(self.tabs[i].id, "priv");
             self.eval_tab(i, "window.__plume&&__plume.report&&__plume.report()");
         }
     }
@@ -359,8 +360,12 @@ impl App {
         let t = &self.tabs[i];
         let mut bl = t.bl.clone();
         bl.sort_by_key(|site| std::cmp::Reverse(site.1));
+        // listes de la page : des textes, en nombre limité (une page qui envoie autre chose ne casse pas le panneau)
+        let list = |x: &Value, n: usize| -> Vec<String> {
+            x.as_array().into_iter().flatten().filter_map(|s| s.as_str()).take(n).map(|s| s.chars().take(255).collect()).collect()
+        };
         let mut rep = json!({"id": t.id, "u": t.url, "https": t.url.starts_with("https://"), "blocked": t.blocked,
-                             "bl": bl.iter().map(|(h, n)| json!([h, n])).collect::<Vec<_>>(), "third": v["third"], "perms": v["perms"], "cookies": Value::Null});
+                             "bl": bl.iter().map(|(h, n)| json!([h, n])).collect::<Vec<_>>(), "third": list(&v["third"], 300), "perms": list(&v["perms"], 10), "cookies": Value::Null});
         let cm = t.view.as_ref().and_then(|w| unsafe { w.webview().cast::<ICoreWebView2_2>().ok()?.CookieManager().ok() });
         let Some(cm) = cm else { return self.js(&format!("privRep({rep})")) };
         let p = self.proxy.clone();
@@ -533,19 +538,25 @@ impl App {
     }
 
     /// Mode « avant chaque remplissage » : Windows Hello confirme la présence avant de remplir. true = remplissage différé.
-    pub fn hello_gate(&mut self, i: usize, item: &Value) -> bool {
+    /// Le remplissage reste lié au document qui l'a demandé (`url`, `nav`) : si l'onglet a changé de document pendant
+    /// la confirmation, rien n'est rempli. Le message de Windows Hello nomme le site.
+    pub fn hello_gate(&mut self, i: usize, item: &Value, url: &str, nav: u64) -> bool {
         if self.cfg["hello"] != true || self.cfg["helloEach"] != "each" || !self.hello_ready() {
             return false;
         }
-        let (id, item) = (self.tabs[i].id, item.clone());
+        let (id, item, url) = (self.tabs[i].id, item.clone(), url.to_string());
         let hwnd = self.window.hwnd();
-        let msg = crate::i18n::tr("Plume: fill in the password");
+        let site = site07::origin(&url).unwrap_or_else(|| import::host_of(&url));
+        let msg = crate::i18n::trf("Plume: fill in your password on {site}", &[("site", &site)]);
         let p = self.proxy.clone();
         std::thread::spawn(move || {
-            let ok = hello::verify(HWND(hwnd as _), msg);
+            let ok = hello::verify(HWND(hwnd as _), &msg);
             let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| {
-                if ok && let Some(i) = app.idx(id) {
-                    app.fill_now(i, &item);
+                if ok
+                    && app.focus_tab(id)
+                    && let Some(i) = app.idx(id)
+                {
+                    app.fill_now(i, &item, &url, nav);
                 }
             })));
         });

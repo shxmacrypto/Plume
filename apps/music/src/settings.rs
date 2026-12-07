@@ -106,6 +106,9 @@ pub struct Settings {
     pub history: bool,
     /// The person's own DeepL key, to translate lyrics with DeepL ("": MyMemory's free service, no key).
     pub deepl_key: String,
+    /// settings.json was there but could not be read (another program held it): never written over this session.
+    #[serde(skip)]
+    pub frozen: bool,
 }
 
 impl Default for Settings {
@@ -164,6 +167,7 @@ impl Default for Settings {
             foryou: true,
             history: true,
             deepl_key: String::new(),
+            frozen: false,
         }
     }
 }
@@ -173,8 +177,17 @@ impl Settings {
         data_dir().join("settings.json")
     }
     pub fn load() -> Settings {
-        let mut s: Settings = std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut s = Self::load_from(&Self::file());
         s.settle_glass(plume_ui::look::suite_glass());
+        s
+    }
+
+    /// The settings of a file (a damaged one is set aside, one held by another program is never written over: see
+    /// `library::read_state`).
+    fn load_from(path: &std::path::Path) -> Settings {
+        let (s, may_write) = crate::library::read_state::<Settings>(path);
+        let mut s = s.unwrap_or_default();
+        s.frozen = !may_write;
         s
     }
 
@@ -190,12 +203,21 @@ impl Settings {
         self.glass = on;
     }
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all(data_dir());
-        let tmp = Self::file().with_extension("tmp");
+        self.save_to(&Self::file());
+    }
+
+    fn save_to(&self, path: &std::path::Path) {
+        if self.frozen {
+            return;
+        }
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = path.with_extension("tmp");
         if let Ok(b) = serde_json::to_vec_pretty(self)
             && std::fs::write(&tmp, b).is_ok()
         {
-            let _ = std::fs::rename(&tmp, Self::file());
+            let _ = std::fs::rename(&tmp, path);
         }
     }
     pub fn eq_cmd(&self) -> crate::eq::Params {
@@ -233,6 +255,34 @@ pub fn glass_in_effect(own: bool, chosen: bool, suite: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A damaged settings.json is set aside (kept), one held by another program is never written over (audit #2).
+    #[test]
+    fn settings_that_cannot_be_read_are_not_lost() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("plume-music-test-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("settings.json");
+        std::fs::write(&path, br#"{"theme":"light","volume":"#).unwrap();
+        let s = Settings::load_from(&path);
+        assert!(!s.frozen && s.theme == Settings::default().theme);
+        s.save_to(&path);
+        let aside: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).filter(|p| p != &path).collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(std::fs::read(&aside[0]).unwrap(), br#"{"theme":"light","volume":"#);
+        // held by another program
+        let mine = br#"{"theme":"light"}"#;
+        std::fs::write(&path, mine).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let s = Settings::load_from(&path);
+        drop(held);
+        assert!(s.frozen);
+        s.save_to(&path);
+        assert_eq!(std::fs::read(&path).unwrap(), mine);
+        assert_eq!(Settings::load_from(&path).theme, "light");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn liquid_glass_follows_the_suite_until_the_person_chooses() {

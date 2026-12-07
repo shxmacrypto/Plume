@@ -715,6 +715,9 @@ impl App {
         if paths.is_empty() {
             return;
         }
+        // la Corbeille note l'heure de chaque suppression : seules celles d'après ce moment pourront revenir (avec
+        // deux secondes de marge pour l'horloge)
+        let since = super::undo::filetime_now().saturating_sub(2 * 10_000_000);
         self.later(move |win| {
             menu::invoke(win, &paths, verb, shift);
             with_app(win, |app, _| {
@@ -722,7 +725,7 @@ impl App {
                 if verb == "delete" && !shift {
                     let gone: Vec<PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
                     if !gone.is_empty() {
-                        app.remember(Undo::Recycled(gone));
+                        app.remember(Undo::Recycled { paths: gone, since });
                     }
                 }
                 app.check_now();
@@ -743,12 +746,15 @@ impl App {
                 (!to.exists() && from.parent() != Some(dir.as_path())).then_some((from, to))
             })
             .collect();
-        if !items.is_empty() {
-            self.remember(Undo::Pasted { moved, items });
-        }
         self.later(move |win| {
             menu::invoke(win, &[dir], "paste", false);
-            with_app(win, |app, _| app.check_now());
+            with_app(win, |app, _| {
+                // noted once the paste has run, and only what it made (a cancelled or failed paste leaves nothing)
+                if let Some(u) = super::undo::paste_record(moved, items) {
+                    app.remember(u);
+                }
+                app.check_now()
+            });
         });
     }
 

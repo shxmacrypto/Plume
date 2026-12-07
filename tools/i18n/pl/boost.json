@@ -227,7 +227,6 @@
 "225": "Microsoft dodał go w Windows 10 1803 „dla stacji roboczych” (GUID e9a42b02-d5df-448d-aa00-03f14749eb61). Niezależne porównania pokazują, że przy zasilaniu sieciowym jest niemal we wszystkich ustawieniach identyczny z Wysoką wydajnością, a FPS zmienia się o 1-2 %.",
 "226": "Przegląd › Opóźnienie wybudzenia, zmierzone przed i po: typowe opóźnienie spada (często o połowę w laptopach na planie Zrównoważony).",
 "227": "Plan Wysoka wydajność",
-"228": "Procesor pracuje z pełną szybkością, na zasilaniu sieciowym i na baterii.",
 "229": "Włącza plan Windows Wysoka wydajność: przy zasilaniu sieciowym minimalny stan procesora to 100 %, więc nigdy nie zwalnia, by oszczędzać energię.",
 "230": "Szybsza reakcja na nagłą pracę (otwieranie aplikacji, wczytywanie w grach) i krótsze opóźnienia wybudzenia. Ten sam niewielki wpływ na FPS co Najwyższa wydajność.",
 "231": "Większy pobór energii, więcej ciepła i hałasu wentylatorów. Dla nowych procesorów AMD Ryzen dostrojony jest plan Zrównoważony ze sterownika chipsetu AMD; Wysoka wydajność może tam zmniejszyć zapas boostu.",
@@ -238,7 +237,6 @@
 "236": "Włącza plan Windows Zrównoważony. Nowoczesne procesory (Intel Speed Shift, AMD CPPC) podnoszą w nim taktowanie w ciągu milisekund.",
 "237": "Niższa temperatura, cichsze wentylatory i znacznie dłuższa praca na baterii, przy niemal tej samej szybkości w grach na nowych procesorach.",
 "238": "Nieco dłuższe opóźnienia wybudzenia niż w Wysokiej wydajności (zobacz Przegląd › Opóźnienie wybudzenia).",
-"239": "Microsoft zaleca plan Zrównoważony dla większości komputerów; suwak Ustawienia › Tryb zasilania w Windows 11 działa na jego podstawie.",
 "240": "Przegląd › Taktowanie procesora w bezczynności spada wyraźnie poniżej bazowego; czas pracy na baterii w raporcie baterii Windows (powercfg /batteryreport).",
 "241": "Łagodniejsze turbo na baterii",
 "242": "Na baterii procesor przyspiesza tylko wtedy, gdy to się opłaca.",
@@ -521,5 +519,8 @@
 "519": "Brak mierzalnego efektu: nieoferowane",
 "520": "Popularne przełączniki „optymalizatorów” i dlaczego Plume Boost je pomija. Każde usprawnienie powyżej ma udokumentowany efekt, który możesz sprawdzić.",
 "521": "Przy zasilaniu sieciowym procesor pracuje z pełną szybkością.",
-"522": "Microsoft zaleca plan Zrównoważony dla większości komputerów; wybór Tryb zasilania w Ustawieniach Windows 11 działa na jego podstawie."
+"522": "Microsoft zaleca plan Zrównoważony dla większości komputerów; wybór Tryb zasilania w Ustawieniach Windows 11 działa na jego podstawie.",
+"523": "nie przywrócono: Plume Boost nigdy tego nie zmienia",
+"524": "Pominięto wpisy z listy cofania ({}): Plume Boost nigdy nie wprowadza takich zmian.",
+"525": "Nie udało się odczytać listy cofania. Zachowano ją jako {} i rozpoczęto nową."
 }

@@ -1,7 +1,5 @@
 //! The texts of Plume Viewer, in English and French. The language is the one chosen in Plume, otherwise Windows'.
 
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
-
 pub struct Strings {
     pub title: &'static str,
     pub hero: &'static str,
@@ -64,7 +62,7 @@ const EN: Strings = Strings {
     ready: "Ready",
     connecting: "Connecting…",
     offline: "Offline",
-    locked: "Locked for a few minutes: too many wrong codes",
+    locked: "Wrong codes were tried: that device is blocked for a few minutes",
     password: "Permanent password",
     password_sub: "For your own devices: connect without anyone at this PC accepting.",
     password_on: "On: your devices can connect with it while Plume Viewer runs.",
@@ -113,7 +111,7 @@ const FR: Strings = Strings {
     ready: "Prêt",
     connecting: "Connexion…",
     offline: "Hors ligne",
-    locked: "Bloqué quelques minutes : trop de codes faux",
+    locked: "Des codes faux ont été essayés : cet appareil est bloqué quelques minutes",
     password: "Mot de passe permanent",
     password_sub: "Pour vos propres appareils : se connecter sans que personne n'accepte devant ce PC.",
     password_on: "Activé : vos appareils peuvent se connecter avec lui tant que Plume Viewer tourne.",
@@ -150,20 +148,9 @@ const FR: Strings = Strings {
 };
 
 pub fn french() -> bool {
-    if let Ok(l) = std::env::var("PLUME_SUITE_LANG") {
-        return l == "fr";
-    }
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-    for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        let cfg = std::fs::read_to_string(f).unwrap_or_default();
-        if cfg.contains(r#""lang":"fr""#) {
-            return true;
-        }
-        if cfg.contains(r#""lang":"en""#) {
-            return false;
-        }
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+    // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
+    // Web's only when Plume Suite has none)
+    plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
 pub fn strings(fr: bool) -> &'static Strings {

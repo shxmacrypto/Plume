@@ -22,7 +22,10 @@
 //!   {"cmd":"wheel","x":1,"y":1,"dy":-3}    the mouse wheel (the page scrolls smoothly)
 //!   {"cmd":"scroll_frames"}                the images drawn while the page scrolled (then forgotten)
 //!   {"cmd":"latin"}                        the lyrics' readings in Latin letters (offered, on, lines, drawn)
+//!   {"cmd":"homemix","shift":86400}   the home's mixes (the clock moved by a test)
+//!   {"cmd":"community","refresh":true}  the community playlists and the share dialog
 //!   {"cmd":"xf","log":true,"clear":true}   a crossfade on screen: the mix heard and drawn, events, each image's numbers
+//!   {"cmd":"ma"}                           artists' pages (fetches, lists), the queue's list (scroll, pick), the radio of a search
 
 use crate::ui::{App, View};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -154,6 +157,9 @@ fn run(sender: &Sender, line: &str) -> String {
                         "downloads" => View::Downloads,
                         "settings" => View::Settings,
                         "recap" => View::Recap,
+                        p if p.starts_with("artist:") => View::Artist(p["artist:".len()..].to_string()),
+                        p if p.starts_with("release:") => View::Release(p["release:".len()..].to_string()),
+                        p if p.starts_with("made:") => View::Made(p[5..].to_string()),
                         p => View::Playlist(p.trim_start_matches("playlist:").to_string()),
                     };
                     app.go(v, cx);
@@ -226,7 +232,12 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "id": id })
                 }
                 "jam" => crate::ui::jam::state(app),
+                // artists' pages, the queue's order, the radio after a search
+                "ma" => app.ma_state(),
                 "foryou" => crate::ui::foryou::state(app),
+                // the home's mixes ({"shift": seconds on the clock}, {"check": true}) and the community playlists
+                "homemix" => crate::ui::homemix::hook(app, &cmd),
+                "community" => crate::ui::community::hook(app, &cmd),
                 // the listening history and the Recap: {"period": "month"}, {"reload": true}, {"card": "<path>.png"}
                 "recap" => crate::ui::recap::hook(app, &cmd, cx),
                 "open" => {
@@ -397,6 +408,18 @@ fn run(sender: &Sender, line: &str) -> String {
                         app.xf_audio_start = None;
                     }
                     v
+                }
+                // the queue changed by something else while a menu stays open (a Jam's op, the radio): {"remove": i}
+                // takes the song at place i out, {"add": key} puts a song at the end
+                "queue_change" => {
+                    if let Some(i) = cmd["remove"].as_u64() {
+                        app.queue_remove(i as usize, cx);
+                    }
+                    if let Some(k) = cmd["add"].as_str() {
+                        app.queue.push(k.to_string());
+                    }
+                    cx.repaint();
+                    json!({ "queue": app.queue, "qpos": app.qpos, "menu": app.menu.is_some() })
                 }
                 _ => json!({ "error": "unknown command" }),
             },

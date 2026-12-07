@@ -105,6 +105,32 @@ pub fn file_name(title: &str, ext: &str) -> String {
     format!("{}.{ext}", if n.is_empty() { "page".to_string() } else { n })
 }
 
+/// Hôte qu'on peut demander depuis Plume lui-même (images d'un article enregistré) : un nom de domaine public,
+/// jamais une adresse du réseau local, de la machine ou de l'intranet (Plume y serait reçu avec la session Windows).
+pub fn public_host(host: &str) -> bool {
+    let h = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    }
+    .trim_end_matches('.')
+    .to_ascii_lowercase();
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(a) => {
+                !(a.is_private()
+                    || a.is_loopback()
+                    || a.is_link_local()
+                    || a.is_unspecified()
+                    || a.is_broadcast()
+                    || a.octets()[0] == 100 && a.octets()[1] >= 64 && a.octets()[1] < 128)
+            }
+            std::net::IpAddr::V6(a) => !(a.is_loopback() || a.is_unspecified() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80),
+        };
+    }
+    let local = ["localhost", "local", "lan", "home", "internal", "intranet", "corp", "localdomain", "home.arpa"];
+    h.contains('.') && !local.iter().any(|l| h == *l || h.ends_with(&format!(".{l}")))
+}
+
 fn html_esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -158,6 +184,7 @@ fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: Str
         if imgs_on
             && n < 40
             && u.starts_with("http")
+            && public_host(&import::host_of(u))
             && let Ok(b) = update::http_get(u)
             && !b.is_empty()
             && b.len() < 8 << 20
@@ -335,6 +362,8 @@ impl App {
         let Some(i) = self.idx(id) else { return };
         let end = self.focus["end"].as_u64().unwrap_or(0);
         let html = block_page(url, &import::host_of(url), end, self.cfg["focusSnooze"] != false, crate::i18n::tr, self.lang());
+        // la barre garde l'adresse du site en pause (la page de blocage est un document about:blank de Plume)
+        self.tabs[i].focus_url = Some(url.to_string());
         if let Some(v) = &self.tabs[i].view {
             unsafe {
                 let _ = v.webview().NavigateToString(&HSTRING::from(html));
@@ -387,6 +416,7 @@ impl App {
                         if png.is_empty() {
                             return app.js("dqColor('')");
                         }
+                        app.asks.ask(id, "dq");
                         app.eval_tab(i, &format!("window.__plume&&__plume.pickColor({},{},{tx})", json!(ext::b64(&png)), json!(fmt)));
                     })));
                     Ok(())
@@ -418,6 +448,7 @@ impl App {
         }
         if fmt == "md" {
             let img = self.cfg["expImg"] != false;
+            self.asks.ask(self.tabs[i].id, "md");
             return self.eval_tab(i, &format!("window.__plume&&__plume.mdExport&&__plume.mdExport({img})"));
         }
         let title = self.tabs[i].title.clone();
@@ -485,10 +516,17 @@ impl App {
 
     /// La page a extrait son article : il est enregistré avec ses images (dans un fil), puis ajouté à la liste.
     fn rl_save(&mut self, i: usize, v: &Value) {
-        if self.cfg["readLater"] != true || str_of(&v["html"]).trim().is_empty() {
+        if self.cfg["readLater"] != true || str_of(&v["html"]).trim().is_empty() || str_of(&v["html"]).len() > 4 << 20 {
             return self.toast("rl-fail");
         }
-        let u = str_of(&v["u"]);
+        // l'adresse est celle de l'onglet (le document que la personne a demandé d'enregistrer), pas celle que dit la page
+        let u = self.tabs[i].url.clone();
+        if !u.starts_with("http") {
+            return self.toast("rl-fail");
+        }
+        let mut v = v.clone();
+        v["u"] = json!(u);
+        let v = &v;
         let mut l = self.rl_index();
         if l.iter().any(|x| x["u"] == u.as_str()) {
             return self.toast("rl-already");
@@ -566,6 +604,7 @@ impl App {
             "rl-save" => {
                 let i = self.active;
                 if self.cfg["readLater"] == true && self.tabs[i].url.starts_with("http") {
+                    self.asks.ask(self.tabs[i].id, "rl");
                     self.eval_tab(i, "window.__plume&&__plume.rlExtract&&__plume.rlExtract()");
                 }
             }
@@ -592,30 +631,54 @@ impl App {
         }
     }
 
-    pub fn on_page_tools(&mut self, i: usize, c: &str, v: &Value) {
+    /// Messages des pages (outils). Une page ne fait rien au-delà d'elle-même sans la personne : les réponses
+    /// (export, lire plus tard, pipette) seulement quand Plume les a demandées à cet onglet ; ouvrir un onglet ou
+    /// fermer la page seulement juste après un vrai clic (vérifié par `trusted`, voir App::with_gesture).
+    pub fn on_page_tools(&mut self, i: usize, c: &str, v: &Value, trusted: bool) {
+        let id = self.tabs[i].id;
         match c {
-            "pip" => {
-                self.tabs[i].pip = v["on"] == true;
-                if !self.tabs[i].pip && i != self.active && self.tabs[i].audio != 1 {
+            // la page ne peut que rendre la main (vidéo revenue dans la page) ; Plume met lui-même `pip` à vrai
+            "pip" if v["on"] == false => {
+                self.tabs[i].pip = false;
+                if i != self.active && self.tabs[i].audio != 1 {
                     self.sleep(i); // la vidéo est revenue dans un onglet caché : il peut dormir
                 }
             }
-            "focus-more" => self.focus_more(i, &str_of(&v["u"])),
-            "focus-close" => self.close_tab(i),
-            // lien ouvert en arrière-plan : même conteneur que la page (sauf site associé à un autre)
-            "open-bg" => {
-                let u = str_of(&v["u"]);
-                if u.starts_with("http") {
-                    let (oc, p) = (self.tabs[i].cont, self.tabs[i].private);
-                    self.open_cont = self.cont_site(&u).or((oc > 0).then_some(oc));
-                    self.next_opener = self.tabs[i].id;
-                    self.new_tab(Some(u), false, p);
-                    self.push();
+            // page de blocage du mode focus : un document de Plume (about:blank), boutons cliqués par la personne
+            "focus-more" | "focus-close" if trusted && self.tabs[i].focus_url.is_some() => {
+                if c == "focus-more" {
+                    let u = self.tabs[i].focus_url.clone().unwrap_or_default();
+                    self.focus_more(i, &u);
+                } else {
+                    self.close_tab(i);
                 }
             }
-            "md-out" => self.export_md(v),
-            "dq-picked" => self.js(&format!("dqColor({},{})", json!(str_of(&v["v"])), v["copied"] == true)),
-            "rl-data" => self.rl_save(i, v),
+            // Ctrl+clic ou clic molette sur un lien : onglet en arrière-plan, même conteneur que la page (sauf site
+            // associé à un autre) ; jamais un domaine de pub, jamais en rafale
+            "open-bg" if trusted => {
+                let u = str_of(&v["u"]);
+                let page = import::host_of(&self.tabs[i].url);
+                if !guard::may_open(&u, guard::Src::Page) {
+                    return;
+                }
+                if adblock::listed(&popups::host(&u)) && !adblock::allowed(&page) {
+                    return self.count_blocked(id, popups::host(&u));
+                }
+                if !self.rate.allow(id, 4, Duration::from_secs(3)) {
+                    return;
+                }
+                let (oc, p) = (self.tabs[i].cont, self.tabs[i].private);
+                self.open_cont = self.cont_site(&u).or((oc > 0).then_some(oc));
+                self.next_opener = id;
+                self.new_tab(Some(u), false, p);
+                self.push();
+            }
+            "md-out" if self.asks.take(id, "md", Duration::from_secs(60)) => self.export_md(v),
+            "dq-picked" if self.asks.take(id, "dq", Duration::from_secs(600)) => {
+                let col: String = str_of(&v["v"]).chars().take(40).collect();
+                self.js(&format!("dqColor({},{})", json!(col), v["copied"] == true))
+            }
+            "rl-data" if self.asks.take(id, "rl", Duration::from_secs(60)) => self.rl_save(i, v),
             _ => {}
         }
     }

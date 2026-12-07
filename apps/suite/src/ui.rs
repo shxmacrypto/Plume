@@ -111,7 +111,10 @@ pub enum Id {
     DialogDim,
     /// The first-launch screen's "Get started" (welcome.rs; its other places are `Page(n)` while it shows).
     GetStarted,
-    /// The buttons of "Report a problem" (report.rs).
+    /// The buttons of "Report a problem" (report.rs): Send, the two kinds, Copy, Save, Open Discord, Close.
+    ReportSend,
+    ReportProblem,
+    ReportIdea,
     ReportCopy,
     ReportSave,
     ReportDiscord,
@@ -248,6 +251,32 @@ fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSourc
     }
 }
 
+/// "Update", once version `offered` was found: asks for the release, downloads its installer, runs it. The release
+/// the API gives must be the version offered and newer than this one (minutes after a release, the API can still
+/// name the version before; a "latest" moved back must never take the suite down). `before` is the kept installer
+/// read before anything ran: it becomes the one of the version before (`keep`) only once the update has worked.
+fn run_update(
+    offered: &str,
+    latest: impl FnOnce() -> Result<plume_update::Release, String>,
+    download: impl FnOnce(&plume_update::Release) -> Result<std::path::PathBuf, String>,
+    install: impl FnOnce(&std::path::Path) -> Result<(), String>,
+    before: Option<Vec<u8>>,
+    keep: impl FnOnce(&[u8], &str),
+) -> Result<(), String> {
+    let rel = latest()?;
+    let same = !plume_update::newer(&rel.tag, offered) && !plume_update::newer(offered, &rel.tag);
+    if !same || !plume_update::newer(&rel.tag, plume_update::VERSION) {
+        return Err(fill(tr("version {v} is not ready to download yet. Try again in a few minutes"), &[("v", offered.trim_start_matches('v'))]));
+    }
+    let file = download(&rel)?;
+    install(&file)?;
+    // (Settings › Repair › Go back)
+    if let Some(bytes) = before {
+        keep(&bytes, &rel.tag);
+    }
+    Ok(())
+}
+
 /// La vérification des mises à jour n'a de sens que pour la suite installée (ou un serveur d'essai local).
 pub fn checks_updates() -> bool {
     apps::running_installed() || std::env::var_os("PLUME_UPDATE_FEED").is_some()
@@ -341,14 +370,17 @@ impl Hub {
     /// The app claims its file types (`--register-defaults`), then Windows' Default apps page opens on it: only
     /// the user can make it the default there ("Set default").
     fn set_default(&mut self, i: usize, cx: &mut Cx) {
-        if self.defaulting.is_some() {
+        // (the app's program may be the one an installer is writing)
+        if self.defaulting.is_some() || self.installing() {
             return;
         }
+        let Some(turn) = apps::installer_turn() else { return };
         self.defaulting = Some(i);
         cx.repaint();
         let sender = self.win.sender();
         std::thread::spawn(move || {
             let r = apps::run_app(ALL[i], &["--register-defaults"]);
+            drop(turn);
             sender.send(move |h, cx| {
                 if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
                     hub.defaulting = None;
@@ -398,7 +430,16 @@ impl Hub {
 
     // ───────────────────────── mises à jour ─────────────────────────
 
+    /// An installer started here runs (an app installed or removed, an update, a repair): nothing else may start one.
+    pub fn installing(&self) -> bool {
+        self.busy.is_some() || matches!(self.upd, Upd::Downloading(..) | Upd::Installing) || apps::installer_running()
+    }
+
     pub fn check(&mut self) {
+        // an update under way (or just done) keeps its line: a new check could offer "Update" again meanwhile
+        if matches!(self.upd, Upd::Downloading(..) | Upd::Installing | Upd::Done) {
+            return;
+        }
         if !checks_updates() {
             self.upd = Upd::Dev;
             return;
@@ -444,9 +485,15 @@ impl Hub {
             Upd::Available(t) => t.clone(),
             _ => return,
         };
+        // one installer at a time (an app's card, Repair)
+        if self.busy.is_some() {
+            return;
+        }
+        let Some(turn) = apps::installer_turn() else { return };
         self.upd = Upd::Downloading(tag.clone(), 0);
         let sender = self.win.sender();
         std::thread::spawn(move || {
+            let _turn = turn;
             let show = |upd: Upd| {
                 sender.send(move |h, cx| {
                     if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
@@ -455,15 +502,22 @@ impl Hub {
                     }
                 });
             };
-            let result = (|| -> Result<(), String> {
-                let rel = plume_update::latest()?;
-                let asset = rel.asset.ok_or("no installer in this release")?;
-                let file = plume_update::download(&asset, &rel.tag, &apps::data_dir().join("updates"), &mut |p| show(Upd::Downloading(rel.tag.clone(), p)))?;
-                show(Upd::Installing);
-                // the installer kept until now becomes the one of the version before (Settings › Repair › Go back)
-                let _ = pages::repair_core::keep_previous(&rel.tag);
-                plume_update::install(&file)
-            })();
+            let result = run_update(
+                &tag,
+                plume_update::latest,
+                |rel| {
+                    let asset = rel.asset.as_ref().ok_or("no installer in this release")?;
+                    plume_update::download(asset, &rel.tag, &apps::data_dir().join("updates"), &mut |p| show(Upd::Downloading(rel.tag.clone(), p)))
+                },
+                |file| {
+                    show(Upd::Installing);
+                    plume_update::install(file)
+                },
+                std::fs::read(apps::setup()).ok(),
+                |before, new_tag| {
+                    let _ = pages::repair_core::keep_previous(before, new_tag);
+                },
+            );
             match result {
                 Ok(()) => sender.send(|h, cx| {
                     if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
@@ -501,15 +555,18 @@ impl Hub {
     // ───────────────────────── applications ─────────────────────────
 
     fn run(&mut self, i: usize, install: bool, cx: &mut Cx) {
-        if self.busy.is_some() {
+        // one installer at a time: not during an update or a repair either
+        if self.installing() {
             return;
         }
+        let Some(turn) = apps::installer_turn() else { return };
         self.busy = Some((i, install));
         cx.repaint();
         let key = ALL[i].key();
         let sender = self.win.sender();
         std::thread::spawn(move || {
             let r = apps::run_setup(&[if install { "--install" } else { "--uninstall" }, key]);
+            drop(turn);
             sender.send(move |h, cx| {
                 if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
                     hub.busy = None;
@@ -564,7 +621,9 @@ impl Hub {
             Id::Tab(i) => self.show_tab([Tab::Apps, Tab::Today, Tab::Settings][i.min(2)], self.sub, cx),
             Id::Sub(i) => self.show_tab(Tab::Settings, i, cx),
             Id::GetStarted => self.welcome_done(cx),
-            Id::ReportCopy | Id::ReportSave | Id::ReportDiscord | Id::ReportClose => self.report_act(id, cx),
+            Id::ReportSend | Id::ReportProblem | Id::ReportIdea | Id::ReportCopy | Id::ReportSave | Id::ReportDiscord | Id::ReportClose => {
+                self.report_act(id, cx)
+            }
             Id::Stale => self.stale_restart(cx),
             Id::Page(n) if self.welcome.is_some() => self.welcome_act(n, cx),
             Id::Page(n) => {
@@ -885,7 +944,9 @@ impl Hub {
         c.text(&sub, rect(x + 20.0, y + 40.0, text_w, 20.0), Font::Small, t.t2, Align::Left);
         if let Some((label, id)) = button {
             let bw = c.text_width(label, Font::BodyBold) + 40.0;
-            self.button(c, rect(card.right() - 20.0 - bw, y + 21.0, bw, 34.0), label, true, Some(id));
+            // (not while an app's card or Repair runs the installer)
+            let id = (!self.installing()).then_some(id);
+            self.button(c, rect(card.right() - 20.0 - bw, y + 21.0, bw, 34.0), label, true, id);
             if more {
                 self.button(c, rect(card.right() - 20.0 - bw - more_w, y + 21.0, more_w - 10.0, 34.0), s.whats_new, false, Some(Id::WhatsNew));
             }
@@ -962,7 +1023,8 @@ impl Hub {
             // pas encore dans cette version : ni bouton ni installation
             _ if !installed && !app.available() => {}
             _ => {
-                let others_busy = self.busy.is_some();
+                // an app installing or being removed, an update, a repair: no other installer can start
+                let others_busy = self.installing();
                 let (label, id) = if installed { (s.open, Id::Open(i)) } else { (s.install, Id::Install(i)) };
                 let bw = (c.text_width(label, Font::BodyBold) + 40.0).max(96.0);
                 let enabled = !(others_busy && !installed);
@@ -1243,15 +1305,19 @@ impl Handler for Hub {
             self.welcome_done(cx);
             return;
         }
-        // the report dialog: Esc closes it, the wheel scrolls its text, other keys do nothing
+        // the report dialog: Esc closes it (also from its text field), the wheel scrolls its text, other keys do
+        // nothing; the field's text is kept as it changes (no key sends anything)
         if self.report.is_some() {
             match ev {
-                Event::Key { vk: 0x1B, .. } => {
-                    self.report = None;
-                    cx.repaint();
+                Event::Key { vk: 0x1B, .. } | Event::EditKey { vk: 0x1B, .. } => {
+                    self.close_report(cx);
                     return;
                 }
-                Event::Key { .. } => return,
+                Event::Key { .. } | Event::EditKey { .. } | Event::EditBlur => return,
+                Event::EditChanged(words) => {
+                    self.report_words(words, cx);
+                    return;
+                }
                 Event::Wheel { dy, .. } => {
                     self.report_wheel(dy);
                     cx.repaint();
@@ -1358,6 +1424,7 @@ impl Handler for Hub {
                 }
                 cx.repaint();
             }
+            Event::Timer(crate::report::SEND_TIMER) => self.report_tick(cx),
             Event::Timer(TOAST_TIMER) => {
                 if self.toast.as_ref().is_none_or(|(_, at)| at.elapsed() > Duration::from_secs(5)) {
                     self.toast = None;
@@ -1392,5 +1459,64 @@ impl Handler for Hub {
 
     fn as_any(&mut self) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_update;
+    use plume_update::{Release, VERSION};
+    use std::{cell::RefCell, path::PathBuf};
+
+    fn release(tag: &str) -> Release {
+        Release { tag: tag.into(), page: String::new(), asset: None }
+    }
+
+    /// The steps an update went through.
+    fn steps(offered: &str, api: &str, install_ok: bool) -> (Result<(), String>, Vec<String>) {
+        let log = RefCell::new(Vec::new());
+        let r = run_update(
+            offered,
+            || Ok(release(api)),
+            |rel| {
+                log.borrow_mut().push(format!("download {}", rel.tag));
+                Ok(PathBuf::from("PlumeSetup.exe"))
+            },
+            |_| {
+                log.borrow_mut().push("install".into());
+                if install_ok { Ok(()) } else { Err("the installer failed (code 2)".into()) }
+            },
+            Some(b"the installer of this version".to_vec()),
+            |bytes, tag| log.borrow_mut().push(format!("keep {} as before {tag}", String::from_utf8_lossy(bytes))),
+        );
+        (r, log.into_inner())
+    }
+
+    /// A version after this one: "v9.9.9", and one after it.
+    const NEXT: &str = "v9.9.9";
+
+    #[test]
+    fn an_update_only_goes_to_the_version_offered_and_never_down() {
+        // the API still names this version (minutes after a release), or an older one, or another one: nothing runs
+        let this = format!("v{VERSION}");
+        for api in [this.as_str(), "v1.0.0", "v9.9.8", "v10.0.0"] {
+            let (r, log) = steps(NEXT, api, true);
+            assert!(r.as_ref().is_err_and(|e| e.contains("9.9.9") && e.contains("few minutes")), "{api}: {r:?}");
+            assert!(log.is_empty(), "{api}: {log:?}");
+        }
+        // an offer that is not newer is not installed either
+        let (r, log) = steps(&this, &this, true);
+        assert!(r.is_err() && log.is_empty());
+        // the version offered, newer: downloaded, installed, then the installer before it is kept
+        let (r, log) = steps(NEXT, NEXT, true);
+        assert_eq!(r, Ok(()));
+        assert_eq!(log, [format!("download {NEXT}"), "install".into(), format!("keep the installer of this version as before {NEXT}")]);
+    }
+
+    #[test]
+    fn the_installer_of_the_version_before_is_kept_only_once_the_update_worked() {
+        let (r, log) = steps(NEXT, NEXT, false);
+        assert_eq!(r, Err("the installer failed (code 2)".into()));
+        assert_eq!(log, [format!("download {NEXT}"), "install".to_string()], "the kept installer was replaced although the update failed");
     }
 }

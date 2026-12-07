@@ -131,5 +131,8 @@
 "129": "Cosas de tu carpeta Descargas que no has abierto en mucho tiempo. Revísalas antes de marcarlas.",
 "130": "Los archivos más grandes del último análisis. No hay nada marcado: elige lo que ya no necesites.",
 "131": "Archivos con exactamente el mismo contenido en varios sitios. Basta con conservar una copia.",
-"132": "Carpetas sin nada dentro, del último análisis."
+"132": "Carpetas sin nada dentro, del último análisis.",
+"133": "{n} carpetas",
+"134": "1 carpeta",
+"135": "Las carpetas vacías se eliminan directamente: no hay nada dentro que recuperar."
 }

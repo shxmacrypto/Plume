@@ -56,6 +56,24 @@ pub fn to_json(p: &Project, file: &Path) -> String {
     serde_json::to_string_pretty(&p).unwrap_or_default()
 }
 
+/// A media path from a project file may be opened: on a drive (or relative), or on the very share / device path
+/// the project lies on. Probing `\\server\share\…` would make Windows connect to that server (and offer the
+/// user's sign-in to it) just because a project someone sent was opened.
+fn trusted(path: &Path, dir: &Path) -> bool {
+    use std::path::Prefix;
+    fn prefix(p: &Path) -> Option<std::path::PrefixComponent<'_>> {
+        match p.components().next() {
+            Some(Component::Prefix(x)) => Some(x),
+            _ => None,
+        }
+    }
+    match prefix(path) {
+        None => true,
+        Some(x) if matches!(x.kind(), Prefix::Disk(_)) => true,
+        Some(x) => prefix(dir).is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(x.as_os_str())),
+    }
+}
+
 /// A project from its JSON; media found next to the project first, then where they were.
 pub fn from_json(json: &str, file: &Path) -> Result<Project, String> {
     let mut p: Project = serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -63,14 +81,16 @@ pub fn from_json(json: &str, file: &Path) -> Result<Project, String> {
     for m in &mut p.media {
         let rel = (!m.rel.is_empty()).then(|| tidy(&dir.join(&m.rel)));
         let abs = (!m.abs.is_empty()).then(|| PathBuf::from(&m.abs));
+        // a path that may not be opened is never probed either: it stays as written, marked missing
+        let ok = |p: &PathBuf| trusted(p, dir) && p.is_file();
         m.path = match (rel, abs) {
-            (Some(r), _) if r.is_file() => r,
-            (_, Some(a)) if a.is_file() => a,
+            (Some(r), _) if ok(&r) => r,
+            (_, Some(a)) if ok(&a) => a,
             (Some(r), _) => r,
             (None, Some(a)) => a,
             (None, None) => PathBuf::new(),
         };
-        m.missing = !m.path.is_file();
+        m.missing = !ok(&m.path);
     }
     if p.fps == 0 {
         p.fps = 30;
@@ -170,6 +190,38 @@ mod tests {
         let f1 = new_file(&root, "Project").unwrap();
         let f2 = new_file(&root, "Project").unwrap();
         assert_ne!(f1, f2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// K1: a project's media on a network share or a device path (`\\server\share\…`, `\\?\…`, `\\.\…`) are not
+    /// opened unless the project itself lies there: marked missing, never probed.
+    #[test]
+    fn foreign_shares_and_device_paths_are_not_opened() {
+        let root = std::env::temp_dir().join(format!("plume-cut-unc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let clip = root.join("clip.mp4");
+        fs::write(&clip, b"x").unwrap();
+        let verbatim = format!(r"\\?\{}", clip.display());
+        let device = format!(r"\\.\{}", clip.display());
+        let json = serde_json::json!({
+            "name": "x",
+            "media": [
+                {"id": 1, "kind": "video", "abs": verbatim, "rel": ""},
+                {"id": 2, "kind": "video", "abs": "", "rel": device},
+                {"id": 3, "kind": "video", "abs": clip.display().to_string(), "rel": ""},
+            ]
+        })
+        .to_string();
+        let p = from_json(&json, &root.join("p.plumecut")).unwrap();
+        assert!(p.media[0].missing, "a \\\\?\\ path from the project was opened");
+        assert!(p.media[1].missing, "a \\\\.\\ path from the project was opened");
+        assert!(!p.media[2].missing);
+        // allowed when the project lies on that same share or device path
+        assert!(trusted(Path::new(r"\\srv\share\v\a.mp4"), Path::new(r"\\SRV\Share\projects")));
+        assert!(!trusted(Path::new(r"\\other\share\a.mp4"), Path::new(r"\\srv\share\projects")));
+        assert!(!trusted(Path::new(r"\\srv\share\a.mp4"), Path::new(r"C:\projects")));
+        assert!(trusted(Path::new(r"D:\v\a.mp4"), Path::new(r"C:\projects")));
         let _ = fs::remove_dir_all(&root);
     }
 

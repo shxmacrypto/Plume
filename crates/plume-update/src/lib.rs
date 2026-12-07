@@ -30,9 +30,10 @@ use windows::{
         Networking::WinInet::{
             ERROR_HTTP_INVALID_SERVER_RESPONSE, ERROR_INTERNET_CANNOT_CONNECT, ERROR_INTERNET_CONNECTION_ABORTED, ERROR_INTERNET_CONNECTION_RESET,
             ERROR_INTERNET_NAME_NOT_RESOLVED, ERROR_INTERNET_TIMEOUT, HTTP_QUERY_CONTENT_LENGTH, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_LOCATION,
-            HTTP_QUERY_STATUS_CODE, HttpQueryInfoW, INTERNET_FLAG_NO_AUTO_REDIRECT, INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES,
-            INTERNET_FLAG_NO_UI, INTERNET_FLAG_RELOAD, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT,
-            INTERNET_OPTION_SEND_TIMEOUT, InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile, InternetSetOptionW,
+            HTTP_QUERY_STATUS_CODE, HttpOpenRequestW, HttpQueryInfoW, HttpSendRequestW, INTERNET_FLAG_NO_AUTO_REDIRECT, INTERNET_FLAG_NO_CACHE_WRITE,
+            INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_NO_UI, INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_PRECONFIG,
+            INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_SERVICE_HTTP, InternetCloseHandle,
+            InternetConnectW, InternetOpenUrlW, InternetOpenW, InternetReadFile, InternetSetOptionW,
         },
     },
     core::{HSTRING, PCWSTR},
@@ -118,8 +119,12 @@ pub struct Release {
     pub asset: Option<Asset>,
 }
 
+/// The local test server: `http://127.0.0.1:<port>/…` or `http://localhost:<port>/…`, exactly (a user name such as
+/// `127.0.0.1:1@` before another host, or a host that only starts like 127.0.0.1, is somewhere else).
 fn local(u: &str) -> bool {
-    u.starts_with("http://127.0.0.1:") || u.starts_with("http://localhost:")
+    let Some(rest) = u.strip_prefix("http://127.0.0.1:").or_else(|| u.strip_prefix("http://localhost:")) else { return false };
+    let Some((port, _)) = rest.split_once('/') else { return false };
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
 }
 
 /// Adresse de la dernière version. PLUME_UPDATE_FEED permet de tester avec un serveur local (uniquement).
@@ -301,6 +306,96 @@ pub fn install(setup: &Path) -> Result<(), String> {
 /// GET simple pour les autres fonctions réseau (fuites de mots de passe, météo…).
 pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
     get(url, &mut |_| {})
+}
+
+/// Why a POST got no answer.
+#[derive(Debug, PartialEq)]
+pub enum PostFail {
+    /// no connection to the server (no internet, name not found, refused)
+    Offline,
+    /// connected, but no answer within the time limit
+    Timeout,
+    Other(String),
+}
+
+/// What a POST is answered: the status and the body (at most 64 KB are read).
+pub struct Posted {
+    pub status: u32,
+    pub body: Vec<u8>,
+}
+
+/// (scheme is https, host, port, path and query) of an http(s) address.
+fn split_url(url: &str) -> Option<(bool, String, u16, String)> {
+    let (secure, rest) = if let Some(r) = url.strip_prefix("https://") { (true, r) } else { (false, url.strip_prefix("http://")?) };
+    let (hostport, path) = rest.find('/').map_or((rest, "/"), |i| (&rest[..i], &rest[i..]));
+    let (host, port) = match hostport.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse().ok()?),
+        None => (hostport, if secure { 443 } else { 80 }),
+    };
+    (!host.is_empty() && !host.contains(['@', ' '])).then(|| (secure, host.to_string(), port, path.to_string()))
+}
+
+/// POST `body` to `url` through WinINet with Windows' proxy settings, no cache and no cookies. `agent` is the
+/// User-Agent; `limit_ms` the time allowed to connect, to send and to wait for the answer (each).
+///
+/// This function asks once and never tries again itself, but WinINet does: when the server cuts the connection
+/// before answering, Windows sends the same request again by itself (up to three requests seen for one call), and
+/// no flag stops it. So a server that must act once per call has to recognise the repeats: the caller puts its own
+/// id in the body (the report relay keeps the ids it forwarded and answers a repeat without acting again).
+pub fn http_post(url: &str, body: &[u8], content_type: &str, agent: &str, limit_ms: u32) -> Result<Posted, PostFail> {
+    let (secure, host, port, path) = split_url(url).ok_or(PostFail::Other("not an http address".into()))?;
+    let fail = |code: u32| match code {
+        ERROR_INTERNET_TIMEOUT => PostFail::Timeout,
+        ERROR_INTERNET_NAME_NOT_RESOLVED | ERROR_INTERNET_CANNOT_CONNECT => PostFail::Offline,
+        // (12029 cannot connect, 12007 name not resolved, 12157 secure channel: no usable connection)
+        12157 => PostFail::Offline,
+        c => PostFail::Other(format!("network error {c}")),
+    };
+    unsafe {
+        let net = H(InternetOpenW(&HSTRING::from(agent), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0));
+        if net.0.is_null() {
+            return Err(PostFail::Offline);
+        }
+        for opt in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] {
+            let _ = InternetSetOptionW(Some(net.0 as *const _), opt, Some(&limit_ms as *const u32 as *const _), 4);
+        }
+        let conn = H(InternetConnectW(net.0, &HSTRING::from(host.as_str()), port, PCWSTR::null(), PCWSTR::null(), INTERNET_SERVICE_HTTP, 0, None));
+        if conn.0.is_null() {
+            return Err(fail(GetLastError().0));
+        }
+        let flags = INTERNET_FLAG_RELOAD
+            | INTERNET_FLAG_NO_CACHE_WRITE
+            | INTERNET_FLAG_NO_UI
+            | INTERNET_FLAG_NO_COOKIES
+            | INTERNET_FLAG_NO_AUTO_REDIRECT
+            | if secure { INTERNET_FLAG_SECURE } else { 0 };
+        let req = H(HttpOpenRequestW(conn.0, &HSTRING::from("POST"), &HSTRING::from(path.as_str()), PCWSTR::null(), PCWSTR::null(), None, flags, None));
+        if req.0.is_null() {
+            return Err(fail(GetLastError().0));
+        }
+        let headers: Vec<u16> = format!("Content-Type: {content_type}\r\nAccept: application/json\r\n").encode_utf16().collect();
+        if HttpSendRequestW(req.0, Some(&headers), Some(body.as_ptr() as *const _), body.len() as u32).is_err() {
+            return Err(fail(GetLastError().0));
+        }
+        // (the request handle closes first, then the connection, then the session)
+        let c = Conn { req, _net: H(std::ptr::null_mut()) };
+        let status = c.num(HTTP_QUERY_STATUS_CODE);
+        let (mut out, mut buf) = (Vec::new(), vec![0u8; 8 * 1024]);
+        loop {
+            let mut n = 0u32;
+            if status.is_none() || InternetReadFile(c.req.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut n).is_err() || n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n as usize]);
+            if out.len() > 64 * 1024 {
+                break;
+            }
+        }
+        drop(c);
+        drop(conn);
+        drop(net);
+        Ok(Posted { status: status.ok_or(PostFail::Other("no status".into()))?, body: out })
+    }
 }
 
 /// GET via WinINet (réglages proxy de Windows, suit les redirections de GitHub, pas de cache), avec des
@@ -663,6 +758,45 @@ mod tests {
         assert!(!trusted("http://127.0.0.1:9999/PlumeSetup.exe", "http://127.0.0.1:4810/latest.json"));
     }
 
+    /// The local test server only: a user name in the address (`127.0.0.1:1@elsewhere`) or a host that merely starts
+    /// like 127.0.0.1 is not this PC. For every address `local` accepts, WinINet (which makes the requests) must read
+    /// the host as this PC.
+    #[test]
+    fn local_feed_is_this_pc_only() {
+        let good = ["http://127.0.0.1:4810/latest.json", "http://localhost:9/latest.json", "http://127.0.0.1:65535/"];
+        let bad = [
+            "http://127.0.0.1:1@updates.evil.example/latest.json",
+            "http://localhost:4810@evil.example/latest.json",
+            "http://127.0.0.1:4810.evil.example/latest.json",
+            "http://127.0.0.1:4810\\@evil.example/latest.json",
+            "http://127.0.0.1:/latest.json",
+            "http://127.0.0.1:+80/latest.json",
+            "http://127.0.0.1:99999/latest.json",
+            "http://127.0.0.1:4810",
+            "http://127.0.0.1.evil.example:4810/latest.json",
+            "https://127.0.0.1:4810/latest.json",
+        ];
+        for u in good {
+            assert!(local(u), "{u} is the local test server");
+        }
+        for u in good.iter().chain(&bad).filter(|u| local(u)) {
+            let wide: Vec<u16> = u.encode_utf16().collect();
+            let mut host = [0u16; 256];
+            let mut parts = windows::Win32::Networking::WinInet::URL_COMPONENTSW {
+                dwStructSize: size_of::<windows::Win32::Networking::WinInet::URL_COMPONENTSW>() as u32,
+                lpszHostName: windows::core::PWSTR(host.as_mut_ptr()),
+                dwHostNameLength: host.len() as u32,
+                ..Default::default()
+            };
+            unsafe { windows::Win32::Networking::WinInet::InternetCrackUrlW(&wide, Default::default(), &mut parts) }.unwrap();
+            let host = String::from_utf16_lossy(&host[..parts.dwHostNameLength as usize]);
+            assert!(host == "127.0.0.1" || host == "localhost", "{u}: WinINet would reach {host}");
+        }
+        for u in bad {
+            assert!(!local(u), "{u} is not the local test server");
+        }
+    }
+
     /// L'installeur d'une version donnée : l'adresse des versions publiées (ou du serveur local), vérifié avec le
     /// .sha256 publié à côté ; une empreinte qui ne correspond pas est refusée.
     #[test]
@@ -746,5 +880,78 @@ mod tests {
         let bad = Asset { digest: format!("sha256:{}", "0".repeat(64)), ..a };
         assert!(download(&bad, &r.tag, &dir, &mut |_| {}).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn post_split_url() {
+        assert_eq!(split_url("https://plumeweb.netlify.app/api/report"), Some((true, "plumeweb.netlify.app".into(), 443, "/api/report".into())));
+        assert_eq!(split_url("http://127.0.0.1:48641/api/report?x=1"), Some((false, "127.0.0.1".into(), 48641, "/api/report?x=1".into())));
+        assert_eq!(split_url("http://host"), Some((false, "host".into(), 80, "/".into())));
+        assert_eq!(split_url("ftp://host/x"), None);
+        assert_eq!(split_url("http://user@host/x"), None);
+        assert_eq!(split_url("http://127.0.0.1:99999/x"), None);
+    }
+
+    /// The POST sends its body, type and agent once, and gives back the status and the answer as they are (a 429
+    /// is not an error of the network, and is not tried again).
+    #[test]
+    fn post_once() {
+        let _one = one_at_a_time();
+        let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/api/report", srv.local_addr().unwrap().port());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for s in srv.incoming().take(2).flatten() {
+                let mut s = s;
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                // headers, then the body announced
+                loop {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    let t = String::from_utf8_lossy(&got).to_string();
+                    if let Some(end) = t.find("\r\n\r\n") {
+                        let len: usize =
+                            t.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0))).unwrap_or(0);
+                        if got.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let _ = tx.send(String::from_utf8_lossy(&got).to_string());
+                let body = r#"{"ok":false,"why":"busy"}"#;
+                let _ =
+                    write!(s, "HTTP/1.1 429 Too Many\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let r = http_post(&url, "{\"kind\":\"idea\",\"message\":\"Été\"}".as_bytes(), "application/json", "PlumeSuite/1.2.3 (report)", 3000).unwrap();
+        assert_eq!((r.status, String::from_utf8_lossy(&r.body).as_ref()), (429, r#"{"ok":false,"why":"busy"}"#));
+        let req = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(req.starts_with("POST /api/report HTTP/1.1\r\n"), "{req}");
+        let low = req.to_ascii_lowercase();
+        assert!(low.contains("user-agent: plumesuite/1.2.3 (report)\r\n") && low.contains("content-type: application/json\r\n"), "{req}");
+        assert!(req.ends_with("\r\n\r\n{\"kind\":\"idea\",\"message\":\"Été\"}"), "{req}");
+        // one request only
+        assert!(rx.recv_timeout(Duration::from_millis(600)).is_err());
+    }
+
+    #[test]
+    fn post_offline_and_silent() {
+        let _one = one_at_a_time();
+        // nobody listens there
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let r = http_post(&format!("http://127.0.0.1:{port}/x"), b"{}", "application/json", "PlumeSuite/1.2.3", 6000);
+        assert_eq!(r.err(), Some(PostFail::Offline));
+        // a server that reads and never answers: given up after the time limit (WinINet counts in steps)
+        let (url, _) = serve(vec![], vec![Reply::Silent]);
+        let t = Instant::now();
+        let r = http_post(&url, b"{}", "application/json", "PlumeSuite/1.2.3", 1000);
+        assert_eq!(r.err(), Some(PostFail::Timeout));
+        assert!(t.elapsed() < Duration::from_secs(15), "{:?}", t.elapsed());
     }
 }

@@ -181,7 +181,19 @@ pub fn apply(root: &Root, ops: &[Op]) -> Result<(), String> {
 /// The value Windows runs instead of notepad.exe. It adds the path of notepad.exe and its arguments after it:
 /// `--ifeo` tells Plume Notepad to skip that path.
 pub fn debugger_cmd(exe: &str) -> String {
-    format!("\"{exe}\" --ifeo")
+    format!("\"{}\" --ifeo", own_name(exe).display())
+}
+
+/// The program under its own name. After an update, a Plume Notepad that was open still runs from the file the
+/// installer set aside (`plume-notepad.old`, `.old3`), which Plume Suite deletes later: the value Windows runs for
+/// every account must never point at that file.
+fn own_name(exe: &str) -> std::path::PathBuf {
+    let p = std::path::Path::new(exe);
+    let set_aside = p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        let e = e.to_ascii_lowercase();
+        e == "old" || (e.len() == 4 && e.starts_with("old") && e.as_bytes()[3].is_ascii_digit())
+    });
+    if set_aside { p.with_extension("exe") } else { p.to_path_buf() }
 }
 
 pub fn is_ours(v: &str) -> bool {
@@ -400,6 +412,16 @@ mod tests {
         apply(root, &[set(IFEO, "Debugger", r#""C:\Tools\other.exe" -z"#)]).unwrap();
         let plan = ifeo_plan(false, &read_ifeo(root), "");
         assert!(plan.is_empty());
+    }
+
+    #[test]
+    fn the_replacement_never_points_at_the_program_an_update_set_aside() {
+        let dir = r"C:\Users\x\AppData\Local\Programs\Plume";
+        for running in ["plume-notepad.exe", "plume-notepad.old", "plume-notepad.OLD", "plume-notepad.old3"] {
+            assert_eq!(debugger_cmd(&format!(r"{dir}\{running}")), format!(r#""{dir}\plume-notepad.exe" --ifeo"#), "{running}");
+        }
+        // a test build keeps its own name
+        assert_eq!(debugger_cmd(r"C:\t\fast\plume-notepad-test.exe"), r#""C:\t\fast\plume-notepad-test.exe" --ifeo"#);
     }
 
     #[test]

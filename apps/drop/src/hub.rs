@@ -1,26 +1,34 @@
 //! The server on the local network. Phones open its page (from the QR code), then talk to it with small JSON
 //! requests: who they are, what the PC offers, and the files and texts they send. Every API request carries the
-//! code from the QR code; a phone seen for the first time waits until the person at the PC lets it in.
+//! code from the QR code; a phone seen for the first time waits until the person at the PC lets it in. Once let in,
+//! the PC hands that phone a long random key, once, and every later request of that phone must carry it: knowing a
+//! phone's id is not enough. Code, id and key travel in headers, never in an address.
+//!
+//! What this does not change: the page is plain HTTP on the Wi-Fi. Someone who can read the traffic (an open
+//! Wi-Fi, a network they control) sees the code and the key go by, and can replay them until "New code" or
+//! "Disconnect". The key stops replays of an id alone, and of anything captured before the phone was let in again.
 //!
 //! One thread per connection, one request per connection. Files are streamed to and from the disk in 64 KB pieces,
-//! never held whole in memory.
+//! never held whole in memory. Connections that have not shown the code yet have their own small budget (and the
+//! oldest of the busiest address gives way to a new one): strangers cannot take the places of the phones.
 
 use crate::{
     http::{self, Request},
     settings::{Kind, read_json, write_json},
-    util::{human_size, is_image, mime, now, safe_name, same_secret, unique_path, url_encode},
+    util::{claim_name, free_space, human_size, is_image, mime, now, random_text, safe_name, same_secret, url_encode},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
+    cell::Cell,
     collections::HashMap,
     fs::File,
     io::{self, BufReader, BufWriter, Read, Write},
-    net::{IpAddr, TcpListener, TcpStream},
+    net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, MutexGuard,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -36,7 +44,20 @@ const POLL_WAIT: Duration = Duration::from_secs(20);
 pub const CONNECTED_FOR: Duration = Duration::from_secs(45);
 /// A phone waiting for an answer that has gone away for this long is forgotten.
 const PENDING_FOR: Duration = Duration::from_secs(90);
-const MAX_CONNECTIONS: usize = 48;
+/// Connections that have not shown the code yet: at most this many in all, and this many per address. A new one
+/// always gets in: the oldest of the same address (or of the busiest one) is closed to make room.
+const WAITING_MAX: usize = 64;
+const WAITING_PER_ADDRESS: usize = 8;
+/// Connections that showed the code (the phones' requests, transfers in progress).
+const PROVEN_MAX: usize = 64;
+/// The request line and headers must all arrive within this time.
+const HEAD_TIME: Duration = Duration::from_secs(10);
+/// The key the PC gives a phone it let in: 43 letters and digits, about 256 bits.
+const KEY_LEN: usize = 43;
+/// A ticket of the Save button: good for one download, for this long at most.
+const TICKET_FOR: Duration = Duration::from_secs(3600);
+/// A received file is refused when the disk would keep less than this free.
+pub const FREE_RESERVE: u64 = 2 * 1024 * 1024 * 1024;
 /// Wrong codes from one address before it is refused for a while.
 const MAX_FAILS: u32 = 30;
 const FAIL_WINDOW: Duration = Duration::from_secs(600);
@@ -74,14 +95,39 @@ pub struct Device {
     pub seen: Instant,
     pub ip: Option<IpAddr>,
     asked: Instant,
+    /// The key the PC gave it when it was let in (None: never let in).
+    key: Option<String>,
+    /// Its key waits to be handed out (once, in the next answer to that device).
+    fresh: bool,
 }
 
-/// A device let in once: it comes back without asking.
+/// A device let in once: it comes back without asking, with the key it was given.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Known {
     pub id: String,
     pub name: String,
     pub added: u64,
+    /// Empty in the files of versions before keys: such a device is asked about again.
+    #[serde(default)]
+    pub key: String,
+}
+
+/// How a request's device proves itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Proof {
+    /// With the key the PC gave it.
+    Key,
+    /// Without a key, and none is due yet: a device not let in, or let in a moment ago (its key is on its way).
+    NoKey,
+    /// A wrong key, a key where none was given, or none where one was: the page starts again as a new device.
+    Wrong,
+}
+
+/// One download of one offer, by one device: what the Save button links to (a browser's link carries no header).
+struct Ticket {
+    device: String,
+    offer: u64,
+    at: Instant,
 }
 
 /// What the PC offers to the phones.
@@ -122,6 +168,11 @@ pub enum HubEvent {
     Failed {
         id: u64,
     },
+    /// A file refused before it came: the disk would be (nearly) full.
+    NoSpace {
+        name: String,
+        size: u64,
+    },
     Text {
         id: u64,
         text: String,
@@ -157,13 +208,57 @@ struct Inner {
     next: u64,
     fails: HashMap<IpAddr, (u32, Instant)>,
     pc: String,
+    tickets: HashMap<String, Ticket>,
+    /// Bytes of the uploads in progress (counted against the free space).
+    incoming: u64,
+}
+
+/// A connection that has not shown the code yet.
+struct Door {
+    conn: u64,
+    ip: IpAddr,
+    stream: TcpStream,
+}
+
+#[derive(Default)]
+struct Doors {
+    waiting: Vec<Door>,
+    proven: usize,
+}
+
+/// One connection, as its thread knows it.
+struct Conn {
+    id: u64,
+    ip: Option<IpAddr>,
+    proven: Cell<bool>,
 }
 
 pub struct Hub {
     inner: Mutex<Inner>,
     cv: Condvar,
     notify: Box<dyn Fn(HubEvent) + Send + Sync>,
-    active: AtomicUsize,
+    doors: Mutex<Doors>,
+    next_conn: AtomicU64,
+}
+
+/// The socket, with a time limit for the whole head of the request: a stranger who sends nothing, or a byte now and
+/// then, does not keep the connection for long.
+struct Timed {
+    s: TcpStream,
+    until: Option<Instant>,
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(until) = self.until {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.s.set_read_timeout(Some(left))?;
+        }
+        self.s.read(buf)
+    }
 }
 
 fn valid_device_id(id: &str) -> bool {
@@ -193,14 +288,14 @@ impl Inner {
         let mut changed = false;
         let dev = self.devices.entry(id.to_string()).or_insert_with(|| {
             changed = true;
-            let (state, label) = match &known {
-                Some(k) => (DevState::Allowed, k.name.clone()),
+            let (state, label, key) = match &known {
+                Some(k) => (DevState::Allowed, k.name.clone(), Some(k.key.clone())),
                 None => {
                     ask = true;
-                    (DevState::Pending, clean_device_name(name.unwrap_or("")))
+                    (DevState::Pending, clean_device_name(name.unwrap_or("")), None)
                 }
             };
-            Device { id: id.to_string(), name: label, state, seen: now, ip, asked: now }
+            Device { id: id.to_string(), name: label, state, seen: now, ip, asked: now, key, fresh: false }
         });
         dev.seen = now;
         dev.ip = ip;
@@ -241,9 +336,46 @@ impl Inner {
         }
         let k = self.known.iter().find(|k| k.id == id)?.clone();
         let now = Instant::now();
-        self.devices.insert(id.to_string(), Device { id: k.id, name: k.name, state: DevState::Allowed, seen: now, ip, asked: now });
+        self.devices
+            .insert(id.to_string(), Device { id: k.id, name: k.name, state: DevState::Allowed, seen: now, ip, asked: now, key: Some(k.key), fresh: false });
         self.bump();
         Some(DevState::Allowed)
+    }
+
+    /// Does the request's key fit the device it names? (Compared in a time that tells nothing about the key.)
+    fn proof(&self, id: &str, key: &str) -> Proof {
+        let dev = self.devices.get(id);
+        let expected = dev.and_then(|d| d.key.as_deref()).or_else(|| self.known.iter().find(|k| k.id == id).map(|k| k.key.as_str()));
+        match expected {
+            Some(k) if !key.is_empty() => {
+                if same_secret(key, k) {
+                    Proof::Key
+                } else {
+                    Proof::Wrong
+                }
+            }
+            Some(_) if dev.is_some_and(|d| d.fresh) => Proof::NoKey,
+            Some(_) => Proof::Wrong,
+            None if key.is_empty() => Proof::NoKey,
+            None => Proof::Wrong,
+        }
+    }
+
+    /// The key of a device let in a moment ago, for the answer that hands it out (once).
+    fn take_key(&mut self, id: &str) -> Option<String> {
+        let d = self.devices.get_mut(id)?;
+        if !d.fresh || d.state != DevState::Allowed {
+            return None;
+        }
+        d.fresh = false;
+        d.key.clone()
+    }
+
+    /// The answer carrying the key did not leave: the next one carries it.
+    fn give_back(&mut self, id: &str) {
+        if let Some(d) = self.devices.get_mut(id) {
+            d.fresh = true;
+        }
     }
 
     fn answer(&mut self, id: &str, allow: bool) -> bool {
@@ -253,13 +385,37 @@ impl Inner {
         }
         d.state = if allow { DevState::Allowed } else { DevState::Refused };
         d.asked = Instant::now();
-        if allow && !self.known.iter().any(|k| k.id == id) {
-            let name = d.name.clone();
-            self.known.push(Known { id: id.to_string(), name, added: now() });
+        if allow {
+            // a device let in again after a Disconnect keeps the key it holds; a new one gets its own
+            if d.key.is_none() {
+                d.key = Some(random_text(KEY_LEN));
+                d.fresh = true;
+            }
+            let (name, key) = (d.name.clone(), d.key.clone().unwrap_or_default());
+            self.known.retain(|k| k.id != id);
+            self.known.push(Known { id: id.to_string(), name, added: now(), key });
             self.save_known();
         }
         self.bump();
         true
+    }
+
+    /// The ticket of device `device` for offer `offer` (the same until it is used).
+    fn ticket(&mut self, device: &str, offer: u64) -> String {
+        if let Some((t, _)) = self.tickets.iter().find(|(_, t)| t.device == device && t.offer == offer && t.at.elapsed() < TICKET_FOR) {
+            return t.clone();
+        }
+        let t = random_text(32);
+        self.tickets.insert(t.clone(), Ticket { device: device.to_string(), offer, at: Instant::now() });
+        t
+    }
+
+    /// Tickets of offers withdrawn, of devices no longer let in, or too old, are gone.
+    fn tidy_tickets(&mut self) {
+        let (offers, devices) = (&self.offers, &self.devices);
+        self.tickets.retain(|_, t| {
+            t.at.elapsed() < TICKET_FOR && offers.iter().any(|o| o.id == t.offer) && devices.get(&t.device).is_some_and(|d| d.state == DevState::Allowed)
+        });
     }
 
     fn revoke(&mut self, id: &str) {
@@ -326,15 +482,92 @@ impl Inner {
 
 impl Hub {
     pub fn new(token: String, folder: PathBuf, known_file: PathBuf, notify: impl Fn(HubEvent) + Send + Sync + 'static) -> Arc<Hub> {
-        let known: Vec<Known> = read_json(&known_file);
+        let mut known: Vec<Known> = read_json(&known_file);
+        // a device let in by a version before keys proved itself with its id alone: it is asked about again
+        let before = known.len();
+        known.retain(|k| k.key.len() == KEY_LEN);
+        if known.len() != before {
+            write_json(&known_file, &known);
+        }
         let pc = std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "PC".into());
         let rev = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1);
         Arc::new(Hub {
-            inner: Mutex::new(Inner { token, folder, devices: HashMap::new(), known, known_file, offers: Vec::new(), rev, next: 1, fails: HashMap::new(), pc }),
+            inner: Mutex::new(Inner {
+                token,
+                folder,
+                devices: HashMap::new(),
+                known,
+                known_file,
+                offers: Vec::new(),
+                rev,
+                next: 1,
+                fails: HashMap::new(),
+                pc,
+                tickets: HashMap::new(),
+                incoming: 0,
+            }),
             cv: Condvar::new(),
             notify: Box::new(notify),
-            active: AtomicUsize::new(0),
+            doors: Mutex::new(Doors::default()),
+            next_conn: AtomicU64::new(1),
         })
+    }
+
+    fn doors(&self) -> MutexGuard<'_, Doors> {
+        self.doors.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A new connection gets in, always: if its address (or all strangers together) already hold their share, the
+    /// oldest connection of that address (or of the busiest one) that has not shown the code is closed.
+    fn admit(&self, stream: &TcpStream, ip: IpAddr) -> u64 {
+        let conn = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let mut d = self.doors();
+        let same = d.waiting.iter().filter(|w| w.ip == ip).count();
+        let victim = if same >= WAITING_PER_ADDRESS {
+            d.waiting.iter().position(|w| w.ip == ip)
+        } else if d.waiting.len() >= WAITING_MAX {
+            let mut count: HashMap<IpAddr, usize> = HashMap::new();
+            for w in &d.waiting {
+                *count.entry(w.ip).or_default() += 1;
+            }
+            let most = count.values().copied().max().unwrap_or(0);
+            d.waiting.iter().position(|w| count[&w.ip] == most)
+        } else {
+            None
+        };
+        if let Some(i) = victim {
+            let w = d.waiting.remove(i);
+            let _ = w.stream.shutdown(Shutdown::Both);
+        }
+        if let Ok(s) = stream.try_clone() {
+            d.waiting.push(Door { conn, ip, stream: s });
+        }
+        conn
+    }
+
+    /// The request showed the code: it no longer counts among the strangers' connections, and is never closed to
+    /// make room. False if it was closed already, or if too many such requests are running.
+    fn prove(&self, c: &Conn) -> bool {
+        if c.proven.get() {
+            return true;
+        }
+        let mut d = self.doors();
+        let Some(i) = d.waiting.iter().position(|w| w.conn == c.id) else { return false };
+        if d.proven >= PROVEN_MAX {
+            return false;
+        }
+        d.waiting.remove(i);
+        d.proven += 1;
+        c.proven.set(true);
+        true
+    }
+
+    fn leave(&self, c: &Conn) {
+        let mut d = self.doors();
+        d.waiting.retain(|w| w.conn != c.id);
+        if c.proven.get() {
+            d.proven = d.proven.saturating_sub(1);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -359,15 +592,17 @@ impl Hub {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
-                if hub.active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
-                    continue; // dropped: closes it
-                }
-                hub.active.fetch_add(1, Ordering::Relaxed);
+                let ip = stream.peer_addr().map(|a| a.ip()).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+                let conn = Conn { id: hub.admit(&stream, ip), ip: Some(ip), proven: Cell::new(false) };
                 let h = hub.clone();
-                std::thread::spawn(move || {
-                    let _ = h.serve(stream);
-                    h.active.fetch_sub(1, Ordering::Relaxed);
+                let id = conn.id;
+                let started = std::thread::Builder::new().spawn(move || {
+                    let _ = h.serve(stream, &conn);
+                    h.leave(&conn);
                 });
+                if started.is_err() {
+                    hub.leave(&Conn { id, ip: None, proven: Cell::new(false) });
+                }
             }
         });
         Ok(port)
@@ -474,16 +709,17 @@ impl Hub {
 
     // ───────────────────────── requests ─────────────────────────
 
-    fn serve(&self, stream: TcpStream) -> io::Result<()> {
-        stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+    fn serve(&self, stream: TcpStream, conn: &Conn) -> io::Result<()> {
         stream.set_write_timeout(Some(Duration::from_secs(60)))?;
         let _ = stream.set_nodelay(true);
-        let ip = stream.peer_addr().ok().map(|a| a.ip());
         let raw = stream.try_clone()?;
-        let mut reader = BufReader::with_capacity(CHUNK, stream.try_clone()?);
+        let mut reader = BufReader::with_capacity(CHUNK, Timed { s: stream.try_clone()?, until: Some(Instant::now() + HEAD_TIME) });
         let mut out = BufWriter::with_capacity(CHUNK, stream);
         let Some(req) = http::read_head(&mut reader)? else { return Ok(()) };
-        let r = self.route(&req, &mut reader, &mut out, ip);
+        // the body (a file) may take its time: the usual limit between two pieces
+        reader.get_mut().until = None;
+        raw.set_read_timeout(Some(Duration::from_secs(60)))?;
+        let r = self.route(&req, &mut reader, &mut out, conn);
         let _ = out.flush();
         drop(out);
         // An answer sent before the body was read (wrong code, refused device): closing with unread data would reset
@@ -501,7 +737,8 @@ impl Hub {
         r
     }
 
-    fn route(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, ip: Option<IpAddr>) -> io::Result<()> {
+    fn route(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, conn: &Conn) -> io::Result<()> {
+        let ip = conn.ip;
         let page_headers = [(
             "Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'".to_string(),
@@ -513,10 +750,12 @@ impl Hub {
             ("GET", "/app.css") => return http::respond(w, 200, "text/css; charset=utf-8", STYLE.as_bytes(), &[]),
             ("GET", "/icon.svg") => return http::respond(w, 200, "image/svg+xml", ICON, &[]),
             (_, p) if !p.starts_with("/api/") => return http::respond(w, 404, "text/plain", b"Not found", &[]),
+            ("GET", p) if p.starts_with("/api/dl/") => return self.ticket_download(w, p, conn),
             _ => {}
         }
-        // every API request: the code, then the device
-        let token = req.header("x-drop-token").filter(|t| !t.is_empty()).or_else(|| req.param("t")).unwrap_or("");
+        // every API request: the code, then the device and its key, in headers only (an address is kept in the
+        // browser's history and download list, a header is not)
+        let token = req.header("x-drop-token").unwrap_or("");
         let good = {
             let mut i = self.lock();
             if i.blocked(ip) {
@@ -534,27 +773,81 @@ impl Hub {
             std::thread::sleep(Duration::from_millis(300));
             return http::json(w, 401, &json!({ "status": "badcode" }));
         }
-        let device = req.header("x-drop-device").filter(|d| !d.is_empty()).or_else(|| req.param("d")).unwrap_or("").to_string();
+        let device = req.header("x-drop-device").unwrap_or("").to_string();
         if !valid_device_id(&device) {
             return http::json(w, 400, &json!({ "status": "nodevice" }));
+        }
+        let proof = {
+            let mut i = self.lock();
+            let proof = i.proof(&device, req.header("x-drop-key").unwrap_or(""));
+            if proof == Proof::Wrong {
+                i.failed(ip);
+            }
+            proof
+        };
+        if proof == Proof::Wrong {
+            // the page forgets this id and its key, and asks again as a new device
+            return http::json(w, 403, &json!({ "status": "rekey" }));
+        }
+        if !self.prove(conn) {
+            return http::json(w, 503, &json!({ "status": "busy" }));
         }
         match (req.method.as_str(), req.path.as_str()) {
             ("POST", "/api/hello") => self.hello(req, body, w, &device, ip),
             ("GET", "/api/poll") => self.poll(req, w, &device, ip),
             (method, path) => {
                 let state = self.lock().seen(&device, ip);
-                if state != Some(DevState::Allowed) {
+                // sending, receiving and saving: only with the key
+                if state != Some(DevState::Allowed) || proof != Proof::Key {
                     return http::json(w, 403, &json!({ "status": state.map_or("unknown", DevState::word) }));
                 }
                 let name = self.device_name(&device).unwrap_or_default();
                 match (method, path) {
                     ("POST", "/api/upload") => self.upload(req, body, w, &name),
                     ("POST", "/api/text") => self.text(req, body, w, &name),
-                    ("GET", p) if p.starts_with("/api/file/") => self.download(req, w, &name, p),
+                    ("GET", p) if p.starts_with("/api/file/") => {
+                        let id: u64 = p.trim_start_matches("/api/file/").parse().unwrap_or(0);
+                        self.download(w, id, &name, req.param("inline") == Some("1"))
+                    }
                     _ => http::json(w, 404, &json!({ "status": "notfound" })),
                 }
             }
         }
+    }
+
+    /// The Save button's link: a ticket, good once, for one offer and the device it was given to.
+    fn ticket_download(&self, w: &mut impl Write, path: &str, conn: &Conn) -> io::Result<()> {
+        let ticket = path.trim_start_matches("/api/dl/");
+        let found = {
+            let mut i = self.lock();
+            if i.blocked(conn.ip) {
+                drop(i);
+                return http::json(w, 429, &json!({ "status": "busy" }));
+            }
+            let t = i.tickets.remove(ticket);
+            let ok = t.filter(|t| {
+                t.at.elapsed() < TICKET_FOR
+                    && i.offers.iter().any(|o| o.id == t.offer)
+                    && i.devices.get(&t.device).is_some_and(|d| d.state == DevState::Allowed)
+            });
+            match ok {
+                Some(t) => {
+                    // the device's page hears of it at once, with a new ticket for the next save
+                    i.bump();
+                    Some((t.offer, i.devices.get(&t.device).map(|d| d.name.clone()).unwrap_or_default()))
+                }
+                None => {
+                    i.failed(conn.ip);
+                    None
+                }
+            }
+        };
+        let Some((offer, name)) = found else { return http::json(w, 404, &json!({ "status": "gone" })) };
+        self.changed();
+        if !self.prove(conn) {
+            return http::json(w, 503, &json!({ "status": "busy" }));
+        }
+        self.download(w, offer, &name, false)
     }
 
     fn after_touch(&self, device: &str, ask: bool) {
@@ -575,8 +868,24 @@ impl Hub {
         if !ask {
             (self.notify)(HubEvent::Devices);
         }
-        let pc = self.lock().pc.clone();
-        http::json(w, 200, &json!({ "status": state.word(), "pc": pc }))
+        let (pc, key) = {
+            let mut i = self.lock();
+            (i.pc.clone(), i.take_key(device))
+        };
+        let mut v = json!({ "status": state.word(), "pc": pc });
+        if let Some(k) = &key {
+            v["key"] = json!(k);
+        }
+        self.send_with_key(w, &v, device, key.is_some())
+    }
+
+    /// An answer that may hand out the device's key: if it could not be sent, the next answer carries the key.
+    fn send_with_key(&self, w: &mut impl Write, v: &serde_json::Value, device: &str, has_key: bool) -> io::Result<()> {
+        let r = http::json(w, 200, v).and_then(|_| w.flush());
+        if r.is_err() && has_key {
+            self.lock().give_back(device);
+        }
+        r
     }
 
     /// Waits (up to 20 s) for something newer than `since`, then tells the device where it stands and what is offered.
@@ -593,12 +902,15 @@ impl Hub {
         if let Some(d) = i.devices.get_mut(device) {
             d.seen = Instant::now();
         }
-        let offers: Vec<serde_json::Value> = if state == DevState::Allowed {
-            i.offers
-                .iter()
-                .rev()
+        let key = i.take_key(device);
+        // what is offered, only to a device that holds its key (or receives it in this very answer)
+        let holds_key = state == DevState::Allowed && i.devices.get(device).is_some_and(|d| !d.fresh);
+        let offers: Vec<serde_json::Value> = if holds_key {
+            i.tidy_tickets();
+            let list: Vec<Offer> = i.offers.iter().rev().cloned().collect();
+            list.iter()
                 .map(|o| {
-                    json!({
+                    let mut v = json!({
                         "id": o.id,
                         "kind": match o.kind { Kind::File => "file", Kind::Text => "text", Kind::Link => "link" },
                         "name": o.name,
@@ -606,15 +918,22 @@ impl Hub {
                         "sizeText": human_size(o.size),
                         "image": o.kind == Kind::File && is_image(&o.name),
                         "at": o.at,
-                    })
+                    });
+                    if o.kind == Kind::File {
+                        v["ticket"] = json!(i.ticket(device, o.id));
+                    }
+                    v
                 })
                 .collect()
         } else {
             Vec::new()
         };
-        let v = json!({ "status": state.word(), "rev": i.rev, "pc": i.pc, "offers": offers });
+        let mut v = json!({ "status": state.word(), "rev": i.rev, "pc": i.pc, "offers": offers });
+        if let Some(k) = &key {
+            v["key"] = json!(k);
+        }
         drop(i);
-        http::json(w, 200, &v)
+        self.send_with_key(w, &v, device, key.is_some())
     }
 
     fn upload(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str) -> io::Result<()> {
@@ -624,6 +943,28 @@ impl Hub {
         if std::fs::create_dir_all(&folder).is_err() {
             return http::json(w, 500, &json!({ "status": "folder" }));
         }
+        // the disk keeps FREE_RESERVE free, counting the files on their way: refused before a byte is written
+        let room = {
+            let mut i = self.lock();
+            let fits = free_space(&folder).is_none_or(|free| len.saturating_add(i.incoming).saturating_add(FREE_RESERVE) <= free);
+            if fits {
+                i.incoming += len;
+            }
+            fits
+        };
+        if !room {
+            (self.notify)(HubEvent::NoSpace { name, size: len });
+            return http::json(w, 413, &json!({ "status": "space" }));
+        }
+        let r = self.receive(body, w, device, &folder, &name, len);
+        let mut i = self.lock();
+        i.incoming = i.incoming.saturating_sub(len);
+        r
+    }
+
+    /// The body of an upload, to a temporary file, then under its own name (never over another file).
+    fn receive(&self, body: &mut impl Read, w: &mut impl Write, device: &str, folder: &Path, name: &str, len: u64) -> io::Result<()> {
+        let name = name.to_string();
         let id = self.next_id();
         (self.notify)(HubEvent::Incoming { id, name: name.clone(), size: len, device: device.to_string() });
         let tmp = folder.join(format!(".plumedrop-{id}.part"));
@@ -650,14 +991,22 @@ impl Hub {
         })();
         match result {
             Ok(done) if done == len => {
-                // the final name is chosen under the lock: two uploads of "IMG_1.jpg" at once get two names
-                let path = {
-                    let _i = self.lock();
-                    let path = unique_path(&folder, &name);
-                    std::fs::rename(&tmp, &path).map(|_| path)
-                };
+                // the final name is claimed on the disk (created empty, only if free), then the file takes its place:
+                // two uploads of "IMG_1.jpg" at once get two names, and no file already there is ever replaced
+                let path = claim_name(folder, &name).and_then(|path| match std::fs::rename(&tmp, &path) {
+                    Ok(()) => Ok(path),
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&path);
+                        Err(e)
+                    }
+                });
                 match path {
                     Ok(path) => {
+                        // Windows' mark of a file from elsewhere ("from the internet"): opening a program received this
+                        // way shows Windows' warning first, and Office opens documents in Protected View
+                        let mut mark = path.clone().into_os_string();
+                        mark.push(":Zone.Identifier");
+                        let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
                         let saved = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                         (self.notify)(HubEvent::Received { id, path });
                         http::json(w, 200, &json!({ "status": "ok", "name": saved }))
@@ -690,14 +1039,13 @@ impl Hub {
         http::json(w, 200, &json!({ "status": "ok" }))
     }
 
-    fn download(&self, req: &Request, w: &mut impl Write, device: &str, path: &str) -> io::Result<()> {
-        let id: u64 = path.trim_start_matches("/api/file/").parse().unwrap_or(0);
+    fn download(&self, w: &mut impl Write, id: u64, device: &str, preview: bool) -> io::Result<()> {
         let offer = self.lock().offers.iter().find(|o| o.id == id).cloned();
         let Some(Offer { name, path: Some(file_path), .. }) = offer else { return http::json(w, 404, &json!({ "status": "gone" })) };
         let Ok(mut file) = File::open(&file_path) else { return http::json(w, 404, &json!({ "status": "gone" })) };
         let len = file.metadata().map(|m| m.len()).unwrap_or(0);
         // a preview of a picture is not a save
-        let inline = req.param("inline") == Some("1") && is_image(&name);
+        let inline = preview && is_image(&name);
         let ascii: String = name.chars().map(|c| if c.is_ascii() && c != '"' && c != '\\' && !c.is_ascii_control() { c } else { '_' }).collect();
         let disposition = format!("{}; filename=\"{ascii}\"; filename*=UTF-8''{}", if inline { "inline" } else { "attachment" }, url_encode(&name));
         http::write_head(w, 200, mime(&name), len, &[("Content-Disposition", disposition)])?;
@@ -739,10 +1087,47 @@ mod tests {
             next: 1,
             fails: HashMap::new(),
             pc: "PC".into(),
+            tickets: HashMap::new(),
+            incoming: 0,
         }
     }
 
     const PHONE: &str = "abcdefghijklmnop0123";
+
+    #[test]
+    fn the_key_is_given_once_and_then_needed() {
+        let mut i = inner();
+        i.touch(PHONE, Some("Phone"), None, false);
+        assert_eq!(i.proof(PHONE, ""), Proof::NoKey);
+        assert_eq!(i.take_key(PHONE), None, "no key before the person at the PC says yes");
+        assert!(i.answer(PHONE, true));
+        assert_eq!(i.proof(PHONE, ""), Proof::NoKey, "its key is on its way");
+        let key = i.take_key(PHONE).unwrap();
+        assert_eq!(key.len(), KEY_LEN);
+        assert_eq!(i.take_key(PHONE), None, "once");
+        assert_eq!(i.proof(PHONE, ""), Proof::Wrong);
+        assert_eq!(i.proof(PHONE, &key), Proof::Key);
+        assert_eq!(i.proof(PHONE, &key[1..]), Proof::Wrong);
+        assert_eq!(i.known[0].key, key);
+        // an answer that could not leave: the next one carries the key again
+        i.give_back(PHONE);
+        assert_eq!(i.take_key(PHONE).as_deref(), Some(key.as_str()));
+        // after a restart: the key from the file
+        i.devices.clear();
+        assert_eq!((i.proof(PHONE, &key), i.proof(PHONE, "")), (Proof::Key, Proof::Wrong));
+        assert_eq!(i.seen(PHONE, None), Some(DevState::Allowed));
+        assert_eq!(i.take_key(PHONE), None);
+        // a key for a device the PC does not know
+        assert_eq!(i.proof("zzzzzzzzzzzzzzzzzzzz", &key), Proof::Wrong);
+        // Disconnect: the device keeps its key to hear it, and being let in again keeps the same key
+        i.revoke(PHONE);
+        assert_eq!(i.proof(PHONE, &key), Proof::Key);
+        i.devices.get_mut(PHONE).unwrap().asked -= Duration::from_secs(5);
+        assert_eq!(i.touch(PHONE, None, None, true), (DevState::Pending, true));
+        assert!(i.answer(PHONE, true));
+        assert_eq!((i.take_key(PHONE), i.known[0].key.as_str()), (None, key.as_str()));
+        let _ = std::fs::remove_file(&i.known_file);
+    }
 
     #[test]
     fn first_time_asks_then_remembers() {
@@ -767,7 +1152,7 @@ mod tests {
         let mut i = inner();
         assert_eq!(i.seen(PHONE, None), None);
         assert!(i.devices.is_empty());
-        i.known.push(Known { id: PHONE.into(), name: "Old phone".into(), added: 0 });
+        i.known.push(Known { id: PHONE.into(), name: "Old phone".into(), added: 0, key: "k".repeat(KEY_LEN) });
         assert_eq!(i.seen(PHONE, None), Some(DevState::Allowed));
         assert_eq!(i.devices[PHONE].name, "Old phone");
     }
@@ -830,3 +1215,7 @@ mod tests {
         assert_eq!(clean_device_name(&"x".repeat(80)).len(), 40);
     }
 }
+
+#[cfg(test)]
+#[path = "hub_wire_tests.rs"]
+mod wire;

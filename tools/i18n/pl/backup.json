@@ -134,5 +134,9 @@
  "132": "Zawsze",
  "133": "Otwórz Plume Backup",
  "134": "Utwórz wszystkie kopie teraz",
- "135": "Zakończ"
+ "135": "Zakończ",
+ "136": "Pierwotne miejsce: {}",
+ "137": "To nie jest folder tego planu: przywrócić go może tylko „Przywróć do…”.",
+ "138": "To nie jest folder planu na tym komputerze. Użyj „Przywróć do…”, aby wybrać, gdzie trafi.",
+ "139": "Folder kopii zapasowej zawiera łącze, którego nie utworzył Plume Backup: {}. Nic nie zostało zmienione. Usuń to łącze i spróbuj ponownie."
 }

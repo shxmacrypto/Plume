@@ -101,5 +101,6 @@
 "99": "Znaki: {n} (zaznaczone: {s})",
 "100": "Karteczki: {n}",
 "101": "Zamiany: {n}",
-"102": "Wyniki: {n}"
+"102": "Wyniki: {n}",
+"103": "Nie udało się odczytać listy otwartych kart. Niezapisane teksty zostały ponownie otwarte."
 }

@@ -372,7 +372,8 @@ mod tests {
 
     #[test]
     fn env_override() {
-        // the only test of this crate that touches these variables or the cache
+        // the only test of this crate that touches these variables or the cache (LOCALAPPDATA: with lang's, one at a time)
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("plume-look-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("Plume").join("Suite")).unwrap();
         std::fs::write(dir.join("Plume").join("Suite").join("settings.json"), r##"{"theme":"light","accent":"#15803d","scale":1.1}"##).unwrap();

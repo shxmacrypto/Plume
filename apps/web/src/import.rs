@@ -236,7 +236,8 @@ pub fn parse_csv(text: &str) -> Vec<Value> {
         .filter_map(|r| {
             let (u, n, p) = (r.get(cu)?, r.get(cn)?, r.get(cp)?);
             let host = host_of(u);
-            (!host.is_empty() && !p.is_empty()).then(|| json!({"o": host, "u": n, "p": p, "t": crate::now_ms()}))
+            let scheme = if u.trim().to_ascii_lowercase().starts_with("http://") { "http" } else { "https" };
+            (!host.is_empty() && !p.is_empty()).then(|| json!({"o": host, "s": scheme, "u": n, "p": p, "t": crate::now_ms()}))
         })
         .collect()
 }

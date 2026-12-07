@@ -92,6 +92,23 @@ unsafe fn cdp(w: &ICoreWebView2, method: &str, params: Value, done: impl FnOnce(
     }
 }
 
+/// La personne vient-elle d'agir dans la page (vrai clic, vraie touche : « activation » de Chromium, environ 5 s) ?
+/// Lu dans un monde isolé créé par Plume : la page ne peut ni le voir ni changer ce qu'il lit (ses propres scripts,
+/// et page.js, tournent dans un autre monde). `done(false)` si la réponse manque.
+pub unsafe fn user_active(w: &ICoreWebView2, done: impl FnOnce(bool) + 'static) {
+    let (w2, w3) = (w.clone(), w.clone());
+    unsafe {
+        cdp(w, "Page.getFrameTree", json!({}), move |t| {
+            let Some(fid) = t["frameTree"]["frame"]["id"].as_str().map(String::from) else { return done(false) };
+            cdp(&w2, "Page.createIsolatedWorld", json!({"frameId": fid, "worldName": "plume-gesture"}), move |r| {
+                let Some(ctx) = r["executionContextId"].as_i64() else { return done(false) };
+                let q = json!({"expression": "navigator.userActivation.isActive", "contextId": ctx, "returnByValue": true});
+                cdp(&w3, "Runtime.evaluate", q, move |e| done(e["result"]["value"] == true));
+            });
+        });
+    }
+}
+
 /// Tous les cookies du profil qui seraient envoyés à ce site : (liste, gestionnaire).
 unsafe fn cookies_of(
     w: &ICoreWebView2,

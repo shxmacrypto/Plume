@@ -151,6 +151,32 @@ pub fn copy_text(owner: HWND, text: &str) -> bool {
     }
 }
 
+/// Marque ce qui vient d'un serveur comme venu d'Internet (« Mark of the Web », zone 3), comme le fait un navigateur :
+/// SmartScreen, le mode protégé d'Office et le blocage des macros s'appliquent alors aux fichiers téléchargés. Un
+/// dossier : chaque fichier dedans (les liens ne sont pas suivis). Sans effet sur un disque qui ne le permet pas (FAT).
+pub fn mark_from_internet(path: &Path) {
+    mark_at(path, 0);
+}
+
+fn mark_at(path: &Path, depth: u32) {
+    use std::os::windows::fs::MetadataExt;
+    let Ok(m) = std::fs::symlink_metadata(path) else { return };
+    if m.file_attributes() & 0x400 != 0 {
+        return;
+    }
+    if m.is_dir() {
+        if depth < 64 {
+            for e in std::fs::read_dir(path).into_iter().flatten().flatten() {
+                mark_at(&e.path(), depth + 1);
+            }
+        }
+    } else if m.is_file() {
+        let mut ads = path.as_os_str().to_owned();
+        ads.push(":Zone.Identifier");
+        let _ = std::fs::write(PathBuf::from(ads), b"[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +210,24 @@ mod tests {
     fn copy_as_path_text() {
         let t = paths_text(&[PathBuf::from(r"C:\a b\c.txt"), PathBuf::from(r"D:\x")]);
         assert_eq!(t, "\"C:\\a b\\c.txt\"\r\n\"D:\\x\"");
+    }
+    /// F4 : un fichier téléchargé d'un serveur porte la marque d'Internet, ceux d'un dossier téléchargé aussi.
+    #[test]
+    fn downloads_are_marked_from_the_internet() {
+        let dir = std::env::temp_dir().join(format!("fex-motw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("folder").join("inner")).unwrap();
+        for f in ["macro.docm", "folder/run.js", "folder/inner/tool.exe"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        mark_from_internet(&dir.join("macro.docm"));
+        mark_from_internet(&dir.join("folder"));
+        for f in ["macro.docm", "folder/run.js", "folder/inner/tool.exe"] {
+            let ads = format!("{}:Zone.Identifier", dir.join(f).display());
+            let zone = std::fs::read_to_string(&ads).unwrap_or_default();
+            assert!(zone.contains("ZoneId=3"), "{f}: {zone:?}");
+            assert_eq!(std::fs::read(dir.join(f)).unwrap(), b"x", "the content stays");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

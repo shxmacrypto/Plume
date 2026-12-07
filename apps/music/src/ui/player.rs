@@ -37,6 +37,17 @@ impl App {
 
     /// Double-click (or play button) on a row of the current page.
     pub fn play_rows(&mut self, i: usize, cx: &mut Cx) {
+        match self.view.clone() {
+            // a song asked for in a search: it, then songs like it
+            super::View::Search if !self.query.trim().is_empty() => return self.play_search(i, cx),
+            // an artist's page: the list the row is in
+            super::View::Artist(v) => {
+                let (keys, start) = self.artist_section_of(&v, i);
+                let ctx = self.page_title();
+                return self.play_list(keys, start, ctx, cx);
+            }
+            _ => {}
+        }
         let rows = self.page_keys();
         if rows.is_empty() {
             return;
@@ -322,9 +333,101 @@ impl App {
         yt::resolve_ahead(&tracks);
     }
 
+    /// A song of a search played: it alone at first, then its radio (the same artist and similar ones) instead of the
+    /// other results. Its radio is YouTube Music's; a song from a file is looked for there first. Offline, or when
+    /// there is no radio, the other results follow as before (better than silence). With Autoplay off (no songs chosen
+    /// by the app), and in a Jam, the other results follow as before.
+    pub fn play_search(&mut self, i: usize, cx: &mut Cx) {
+        let rows = self.page_keys();
+        let Some(key) = rows.get(i).cloned() else { return };
+        let ctx = self.page_title();
+        if self.in_jam() || !self.set.autoplay {
+            self.play_list(rows, i, ctx, cx);
+            return;
+        }
+        let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
+        self.play_list(vec![key.clone()], 0, ctx, cx);
+        let g = self.load_gen;
+        let rest: Vec<String> = rows[i + 1..].iter().filter(|k| **k != key).cloned().collect();
+        self.radio_wait = Some((g, key.clone(), rest));
+        let prefer = self.set.want_explicit();
+        let sender = self.win.sender();
+        std::thread::spawn(move || {
+            // (a file: its twin on YouTube Music gives the radio)
+            let seed = t.yt.clone().or_else(|| yt::find_match(&t, prefer).and_then(|m| m.yt));
+            let r = match seed {
+                // (the radio begins with its seed: the song itself, or the file's twin)
+                Some(id) => yt::radio(&id).map(|v| v.into_iter().filter(|x| x.yt.as_deref() != Some(id.as_str())).collect()),
+                None => Err("no seed".into()),
+            };
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.search_radio(g, &key, r, cx);
+                }
+            });
+        });
+    }
+
+    /// The radio of a song asked for in a search is here: it follows the song (after what was queued by hand meanwhile).
+    fn search_radio(&mut self, g: u64, key: &str, r: Result<Vec<Track>, String>, cx: &mut Cx) {
+        let Some((wg, wk, rest)) = self.radio_wait.clone() else { return };
+        if wg != g || wk != key {
+            return;
+        }
+        self.radio_wait = None;
+        // another list was played meanwhile: it stays
+        if self.in_jam() || !self.queue.first().is_some_and(|k| k == key) {
+            return;
+        }
+        let asked = self.lib.tracks.get(key).cloned().unwrap_or_default();
+        let found = match r {
+            Ok(v) => v,
+            Err(e) => {
+                self.note(format!("search radio {key}: {e}"));
+                Vec::new()
+            }
+        };
+        let mut added: Vec<String> = Vec::new();
+        let mut last = asked.clone();
+        for t in self.versions_in(found) {
+            // never the song asked for again (nor another version of it), never the same song twice in a row
+            if t.key == key || again(&asked, &t) || again(&last, &t) || self.queue.contains(&t.key) || added.contains(&t.key) {
+                continue;
+            }
+            if added.len() >= 30 {
+                break;
+            }
+            if !self.lib.tracks.contains_key(&t.key) {
+                self.lib.tracks.insert(t.key.clone(), Track { added: 0, ..t.clone() });
+            }
+            added.push(t.key.clone());
+            last = t;
+        }
+        let radio = !added.is_empty();
+        if !radio {
+            // no radio (offline, nothing found): the other results, as before
+            added = rest.into_iter().filter(|k| !self.queue.contains(k)).collect();
+        }
+        self.note(format!("search radio {key}: {} {}", if radio { "radio" } else { "results" }, added.len()));
+        let ended = self.queue.len() == self.qpos + 1 && self.cur.is_some() && !self.st.playing && self.st.dur > 0.0 && self.st.pos >= self.st.dur - 0.5;
+        if radio {
+            self.context = format!("{} · {}", tr("Radio"), asked.title);
+        }
+        self.queue.extend(added);
+        self.queue_dirty = true;
+        if ended && self.qpos + 1 < self.queue.len() {
+            let n = self.qpos + 1;
+            self.play_at(n, cx);
+        } else {
+            self.prepare_next();
+        }
+        cx.repaint();
+    }
+
     /// The queue is ending: similar songs from YouTube Music's radio of the last one.
     fn autoplay_more(&mut self) {
-        if self.in_jam() || !self.set.autoplay || self.set.repeat != 0 || self.queue.is_empty() {
+        // (a song from a search waits for its own radio)
+        if self.in_jam() || !self.set.autoplay || self.set.repeat != 0 || self.queue.is_empty() || self.radio_wait.is_some() {
             return;
         }
         let Some(seed) = self.queue.last().and_then(|k| self.lib.tracks.get(k)).and_then(|t| t.yt.clone()) else { return };
@@ -653,6 +756,14 @@ impl App {
             s.update(&t.title, &t.artist, &t.album, self.st.playing, cover.as_deref());
         }
     }
+}
+
+/// The same song (another version, the music video, a live one of the same title): same title, same main artist,
+/// whatever its length.
+fn again(a: &Track, b: &Track) -> bool {
+    let title = |t: &Track| crate::artist::norm(&yt::bare_title(&yt::plain_title(&t.title)));
+    let main = |t: &Track| crate::artist::norm(t.artist.split([',', '&']).next().unwrap_or(""));
+    yt::same_song(a, b) || (!title(a).is_empty() && title(a) == title(b) && main(a) == main(b))
 }
 
 fn getrandom_fill(b: &mut [u8]) -> bool {

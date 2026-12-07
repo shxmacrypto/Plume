@@ -3,9 +3,9 @@
  "kind": "tr",
  "items": [
   {
-   "id": 0,
-   "en": "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step.",
-   "fr": "Désinstaller Plume ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante."
+   "id": 37,
+   "en": "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step.",
+   "fr": "Désinstaller Plume Web ?\n\nVos favoris, votre historique et vos mots de passe sont conservés, sauf si vous choisissez de les supprimer à l'étape suivante."
   },
   {
    "id": 1,
@@ -13,14 +13,14 @@
    "fr": "Fermez Plume, puis relancez la désinstallation."
   },
   {
-   "id": 2,
-   "en": "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone.",
-   "fr": "Supprimer aussi vos données Plume (favoris, historique, mots de passe, extensions) ?\n\nC'est définitif."
+   "id": 38,
+   "en": "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone.",
+   "fr": "Supprimer aussi les données de Plume Web (favoris, historique, ses mots de passe enregistrés, connexions aux sites, extensions, réglages) ?\n\nLes autres applications Plume gardent leurs données. C'est définitif."
   },
   {
-   "id": 3,
-   "en": "Plume has been uninstalled.",
-   "fr": "Plume a été désinstallé."
+   "id": 39,
+   "en": "Plume Web has been uninstalled.",
+   "fr": "Plume Web a été désinstallé."
   },
   {
    "id": 4,
@@ -66,6 +66,16 @@
    "id": 12,
    "en": "Plume: fill in the password",
    "fr": "Plume : remplir le mot de passe"
+  },
+  {
+   "id": 40,
+   "en": "Plume: fill in your password on {site}",
+   "fr": "Plume : remplir votre mot de passe sur {site}"
+  },
+  {
+   "id": 41,
+   "en": "Not secure",
+   "fr": "Non sécurisé"
   },
   {
    "id": 13,

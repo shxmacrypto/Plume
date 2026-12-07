@@ -1,6 +1,8 @@
 // Plume Drop, the phone page: sends files and text to the PC, and saves what the PC offers.
 // The code from the QR code comes after # in the address (browsers never send that part); it is kept on this
-// device and sent with every request. This page talks only to the PC that served it.
+// device and sent with every request. Once the person at the PC lets this device in, the PC gives it a key, once:
+// it is kept here too and sent with every request. Code, id and key go in headers, never in an address (a Save
+// link carries a ticket good for one download instead). This page talks only to the PC that served it.
 'use strict';
 
 const TEXTS = {
@@ -35,6 +37,7 @@ const TEXTS = {
     copied: 'Copied',
     waiting: 'Waiting…',
     failed: 'Failed',
+    space: 'Not enough free space on the PC',
     retry: 'Retry',
     saved: 'Saved on the PC as {name}',
     drop: 'Drop to send to the PC',
@@ -71,6 +74,7 @@ const TEXTS = {
     copied: 'Copié',
     waiting: 'En attente…',
     failed: 'Échec',
+    space: 'Pas assez d’espace libre sur le PC',
     retry: 'Réessayer',
     saved: 'Enregistré sur le PC : {name}',
     drop: 'Déposez pour envoyer au PC',
@@ -116,18 +120,46 @@ function deviceName() {
 
 let token = '';
 let device = '';
+let key = '';
 let rev = 0;
 let status = '';
 let polling = false;
 const desktop = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
 
 function headers(extra) {
-  return Object.assign({ 'X-Drop-Token': token, 'X-Drop-Device': device }, extra || {});
+  const h = { 'X-Drop-Token': token, 'X-Drop-Device': device };
+  if (key) h['X-Drop-Key'] = key;
+  return Object.assign(h, extra || {});
 }
 
-function auth(url) {
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}t=${encodeURIComponent(token)}&d=${encodeURIComponent(device)}`;
+// the key the PC gives once, in the answer that follows its OK
+function keep(j) {
+  if (j && j.key) key = store('pd.key', j.key);
+}
+
+function forget(k) {
+  try { localStorage.removeItem(k); } catch (_) { /* private mode */ }
+}
+
+// the PC does not know this id with this key (it was disconnected and restarted, or the key never arrived):
+// this device starts again under a new id, and the PC asks the person once more
+let restarts = 0;
+function startOver() {
+  forget('pd.key');
+  key = '';
+  device = store('pd.dev2', randomId());
+  status = '';
+  rev = 0;
+  polling = false;
+  restarts += 1;
+  if (restarts > 3) return gate('none');
+  gate('pending');
+  return hello(false);
+}
+
+async function isRekey(r) {
+  if (r.status !== 403) return false;
+  try { return (await r.clone().json()).status === 'rekey'; } catch (_) { return false; }
 }
 
 // ───────── state on screen ─────────
@@ -182,7 +214,9 @@ async function hello(retry) {
       cache: 'no-store',
     });
     if (r.status === 401) return setStatus('badcode');
+    if (await isRekey(r)) return startOver();
     const j = await r.json();
+    keep(j);
     online(true);
     if (j.pc) $('pc').textContent = j.pc;
     setStatus(j.status);
@@ -200,8 +234,10 @@ async function loop() {
     try {
       const r = await fetch(`/api/poll?since=${rev}`, { headers: headers(), cache: 'no-store' });
       if (r.status === 401) { setStatus('badcode'); break; }
+      if (await isRekey(r)) { polling = false; return startOver(); }
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
+      keep(j);
       failures = 0;
       if (j.status === 'unknown') {
         // the PC was restarted and forgot this visit: say hello again (it asks the PC if needed)
@@ -305,7 +341,12 @@ function upload(it) {
     x.onload = () => {
       if (x.status !== 200) {
         if (x.status === 401) setStatus('badcode');
-        return fail();
+        let why = '';
+        try { why = JSON.parse(x.responseText).status || ''; } catch (_) { /* no answer */ }
+        if (why === 'rekey') { startOver(); return fail(); }
+        fail();
+        if (why === 'space') { it.r.sub.firstChild.textContent = L.space + ' · '; toast(L.space); }
+        return;
       }
       let saved = it.file.name;
       try { saved = JSON.parse(x.responseText).name || saved; } catch (_) { /* keeps the name */ }
@@ -345,6 +386,7 @@ async function sendText() {
       cache: 'no-store',
     });
     if (r.status === 401) setStatus('badcode');
+    if (await isRekey(r)) { b.disabled = false; return startOver(); }
     if (!r.ok) throw new Error(String(r.status));
     area.value = '';
     toast(L.textSent);
@@ -357,6 +399,19 @@ async function sendText() {
 // ───────── what the PC offers ─────────
 
 let shown = '';
+let saveLinks = {}; // offer id -> its Save button
+let previews = []; // picture previews of the list shown (blob addresses, freed when the list changes)
+
+// a picture's preview: fetched with the headers, shown from memory
+async function preview(img, id) {
+  try {
+    const r = await fetch(`/api/file/${id}?inline=1`, { headers: headers(), cache: 'no-store' });
+    if (!r.ok) return;
+    const url = URL.createObjectURL(await r.blob());
+    previews.push(url);
+    img.src = url;
+  } catch (_) { /* no preview */ }
+}
 
 async function copy(text, button) {
   let ok = false;
@@ -396,9 +451,16 @@ function button(label, ghost) {
 }
 
 function offers(list) {
-  const key = JSON.stringify(list.map((o) => o.id));
-  if (key === shown) return;
-  shown = key;
+  const ids = JSON.stringify(list.map((o) => o.id));
+  if (ids === shown) {
+    // the same list: a saved file came back with a new ticket
+    for (const o of list) if (o.ticket && saveLinks[o.id]) saveLinks[o.id].href = `/api/dl/${o.ticket}`;
+    return;
+  }
+  shown = ids;
+  saveLinks = {};
+  for (const url of previews) URL.revokeObjectURL(url);
+  previews = [];
   const ul = $('offers');
   ul.textContent = '';
   $('none').hidden = list.length > 0;
@@ -410,8 +472,7 @@ function offers(list) {
       thumb = document.createElement('img');
       thumb.className = 'thumb';
       thumb.alt = '';
-      thumb.loading = 'lazy';
-      thumb.src = auth(`/api/file/${o.id}?inline=1`);
+      preview(thumb, o.id);
     } else {
       thumb = document.createElement('div');
       thumb.className = 'thumb';
@@ -437,8 +498,10 @@ function offers(list) {
       const a = document.createElement('a');
       a.className = 'btn small';
       a.textContent = L.save;
-      a.href = auth(`/api/file/${o.id}`);
+      // a ticket good for one download: the PC sends a new one for the next save
+      a.href = `/api/dl/${o.ticket}`;
       a.setAttribute('download', o.name);
+      saveLinks[o.id] = a;
       acts.append(a);
     } else {
       n.className = o.kind === 'link' ? 'name' : 'textbody';
@@ -478,7 +541,10 @@ function start() {
     history.replaceState(null, '', location.pathname);
   }
   token = store('pd.token') || '';
-  device = store('pd.device') || store('pd.device', randomId());
+  // an id from before keys ('pd.device') proved nothing by itself: this device starts under a new one
+  forget('pd.device');
+  key = store('pd.key') || '';
+  device = store('pd.dev2') || store('pd.dev2', randomId());
 
   $('files').addEventListener('change', (e) => {
     addFiles(Array.from(e.target.files || []));

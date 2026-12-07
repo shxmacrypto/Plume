@@ -96,6 +96,86 @@ impl Before {
     }
 }
 
+// ── what Plume Boost may write back ─────────────────────────────────────────────────────────────────────────────
+// undo.json and the snapshots live in the user's own folder, where any program of that user can edit them, and Undo
+// runs as administrator. So nothing is written back unless the program itself could have changed it: the lists
+// below are compiled in (the tweaks, current and retired, and the snapshot's own lists).
+
+/// A registry value some tweak, the DirectX string or the sign-in value changes.
+pub fn managed_reg(hive: Hive, path: &str, name: &str) -> bool {
+    crate::tweaks::registry_values().iter().any(|(h, p, n)| *h == hive && p.eq_ignore_ascii_case(path) && n.eq_ignore_ascii_case(name))
+}
+
+/// A service some tweak changes.
+pub fn managed_service(name: &str) -> bool {
+    crate::snapshot::SERVICES.iter().any(|s| s.eq_ignore_ascii_case(name))
+        || crate::tweaks::TWEAKS
+            .iter()
+            .chain(crate::tweaks::RETIRED.iter())
+            .flat_map(|t| t.ops)
+            .any(|op| matches!(op, Op::Service { name: n, .. } if n.eq_ignore_ascii_case(name)))
+}
+
+/// A service start type Plume Boost puts back: automatic, manual or disabled.
+pub fn managed_start(start: u32) -> bool {
+    (2..=4).contains(&start)
+}
+
+/// A name of the DirectX settings string some tweak changes.
+fn managed_dx(name: &str) -> bool {
+    crate::tweaks::TWEAKS
+        .iter()
+        .chain(crate::tweaks::RETIRED.iter())
+        .flat_map(|t| t.ops)
+        .any(|op| matches!(op, Op::DxFlag { name: n, .. } if n.eq_ignore_ascii_case(name)))
+}
+
+/// A processor setting Plume Boost changes (its visibility too when `attrib`).
+pub fn managed_power(setting: &str, attrib: bool) -> bool {
+    let list: &[&str] = if attrib { &crate::snapshot::ATTRIB_SETTINGS } else { &crate::snapshot::POWER_SETTINGS };
+    list.iter().any(|s| s.eq_ignore_ascii_case(setting))
+}
+
+/// "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", nothing else (a power plan).
+pub fn is_guid(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36 && b.iter().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { *c == b'-' } else { c.is_ascii_hexdigit() })
+}
+
+/// The words after a refused entry or change.
+pub fn refused_text() -> &'static str {
+    crate::i18n::tf("not put back: Plume Boost never changes this", "non remis : Plume Boost ne change jamais ceci")
+}
+
+impl Before {
+    /// Whether Plume Boost itself could have written this entry (see [`managed_reg`]). Anything else found in the
+    /// log is refused.
+    pub fn trusted(&self) -> bool {
+        let builtin = [guids::BALANCED, guids::HIGH, guids::POWER_SAVER, guids::ULTIMATE];
+        match self {
+            Before::Reg { hive, path, name, .. } => managed_reg(*hive, path, name),
+            Before::DxFlag { name, old } => managed_dx(name) && old.as_deref().is_none_or(|v| !v.contains([';', '='])),
+            Before::Plan { old, created } => {
+                is_guid(old) && created.as_deref().is_none_or(|c| is_guid(c) && !builtin.iter().any(|b| b.eq_ignore_ascii_case(c)))
+            }
+            Before::Power { plan, setting, .. } => is_guid(plan) && managed_power(setting, false),
+            Before::Service { name, old } => managed_service(name) && managed_start(*old),
+            // the card's own ranges are applied when it is put back
+            Before::Gpu { .. } => true,
+            Before::Attrib { setting, old } => managed_power(setting, true) && *old <= 2,
+        }
+    }
+}
+
+impl UndoLog {
+    /// Takes out the entries Plume Boost never writes; returns them.
+    pub fn take_untrusted(&mut self) -> Vec<Entry> {
+        let (ok, bad): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries).into_iter().partition(|e| e.before.trusted());
+        self.entries = ok;
+        bad
+    }
+}
+
 pub fn setting_name(guid: &str) -> &'static str {
     use crate::i18n::tr;
     match guid {
@@ -196,30 +276,77 @@ pub struct Engine {
     file: Option<PathBuf>,
     /// The user accepted Intel's overclocking waiver (Settings): needed before an Arc card is changed.
     pub waiver_ok: bool,
+    /// Entries of the log (or of a snapshot's log) that Plume Boost never writes: left out, never put back.
+    pub refused: Vec<Entry>,
+    /// The undo.json found unreadable at start, kept aside under this name (a new log was started).
+    pub bad_log: Option<PathBuf>,
+    /// undo.json is unreadable and could not be kept aside: it is never written, so nothing can change.
+    locked: bool,
 }
 
 /// The error when an Intel card is changed before its waiver was accepted.
 pub const NO_WAIVER: &str = "waiver";
 
+/// When the old value could not be saved (English, French).
+const SAVE_FAILED: (&str, &str) = (
+    "Plume Boost could not save its undo list, so nothing was changed.",
+    "Plume Boost n'a pas pu enregistrer sa liste d'annulation, donc rien n'a été changé.",
+);
+
+/// Renames `f` to a free "undo.bad.json" ("undo.bad (2).json"…) next to it. None if it couldn't be moved.
+fn keep_aside(f: &std::path::Path) -> Option<PathBuf> {
+    for n in 1..100 {
+        let name = if n == 1 { "undo.bad.json".to_string() } else { format!("undo.bad ({n}).json") };
+        let to = f.with_file_name(name);
+        if std::fs::symlink_metadata(&to).is_ok() {
+            continue;
+        }
+        return std::fs::rename(f, &to).ok().map(|_| to);
+    }
+    None
+}
+
 impl Engine {
     /// The engine with the log saved in `dir` (None: kept in memory only, for unit tests).
     pub fn new(be: Shared, dir: Option<PathBuf>) -> Engine {
         let file = dir.map(|d| d.join("undo.json"));
-        let log = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Engine { be, log, file, waiver_ok: false }
+        let (mut log, mut bad_log, mut locked) = (UndoLog::default(), None, false);
+        if let Some(f) = &file {
+            match std::fs::read(f).map(|b| serde_json::from_slice::<UndoLog>(&b)) {
+                Ok(Ok(l)) => log = l,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                // there but unreadable or damaged: never taken for an empty log, never written over
+                _ => match keep_aside(f) {
+                    Some(p) => bad_log = Some(p),
+                    None => locked = true,
+                },
+            }
+        }
+        let refused = log.take_untrusted();
+        if !refused.is_empty()
+            && let Some(f) = &file
+        {
+            // kept as found, for whoever wants to see what was there
+            let _ = std::fs::copy(f, f.with_file_name("undo.refused.json"));
+        }
+        Engine { be, log, file, waiver_ok: false, refused, bad_log, locked }
     }
 
-    fn save(&self) {
-        let Some(f) = &self.file else { return };
+    /// Writes the log (to a temporary file, then in place). An error when it could not be written: callers that are
+    /// about to change a setting then don't.
+    fn save(&self) -> Res {
+        let Some(f) = &self.file else { return Ok(()) };
+        let failed = || Fail::Other(crate::i18n::tf(SAVE_FAILED.0, SAVE_FAILED.1).to_string());
+        if self.locked {
+            return Err(failed());
+        }
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Ok(b) = serde_json::to_vec_pretty(&self.log) {
-            let tmp = f.with_extension("tmp");
-            if std::fs::write(&tmp, b).is_ok() {
-                let _ = std::fs::rename(&tmp, f);
-            }
-        }
+        let b = serde_json::to_vec_pretty(&self.log).map_err(|_| failed())?;
+        let tmp = f.with_extension("tmp");
+        std::fs::write(&tmp, b).map_err(|_| failed())?;
+        std::fs::rename(&tmp, f).map_err(|_| failed())
     }
 
     // ── reading ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -289,19 +416,38 @@ impl Engine {
 
     // ── changing ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// Logs the value a setting had. False when it was already logged for this tweak (nothing added).
-    fn record(&mut self, tweak: &str, before: Before) -> bool {
+    /// Logs the value a setting had and saves the log (before the setting changes). False when it was already logged
+    /// for this tweak (nothing added). An error, and nothing added, when the log could not be saved.
+    fn record(&mut self, tweak: &str, before: Before) -> Res<bool> {
         // the same tweak changing the same setting again (a second click on the Processor page): the first value
         // is the one to restore
         let key = before.key();
         if let Some(last) = self.log.entries.iter().rev().find(|e| e.before.key() == key)
             && last.tweak == tweak
         {
-            return false;
+            return Ok(false);
         }
         self.log.entries.push(Entry { tweak: tweak.into(), when: now(), before });
-        self.save();
-        true
+        if let Err(e) = self.save() {
+            self.log.entries.pop();
+            return Err(e);
+        }
+        Ok(true)
+    }
+
+    /// Saves the old value first (see [`Engine::record`]), then makes the change; a change that fails takes its
+    /// entry out again. Whether an entry was added.
+    fn change_logged(&mut self, tweak: &str, before: Before, change: impl FnOnce(&Shared) -> Res) -> Res<bool> {
+        let logged = self.record(tweak, before)?;
+        let be = self.be.clone();
+        if let Err(e) = change(&be) {
+            if logged {
+                self.log.entries.pop();
+                let _ = self.save();
+            }
+            return Err(e);
+        }
+        Ok(logged)
     }
 
     fn apply_op(&mut self, tweak: &str, op: &Op) -> Res {
@@ -313,8 +459,7 @@ impl Engine {
                 if old.as_ref() == Some(&new) {
                     return Ok(());
                 }
-                be.reg_set(hive, path, name, &new)?;
-                self.record(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old });
+                self.change_logged(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old }, |be| be.reg_set(hive, path, name, &new))?;
             }
             Op::DxFlag { name, val } => {
                 let cur = self.dx_string();
@@ -322,8 +467,8 @@ impl Engine {
                 if old.as_deref() == Some(val) {
                     return Ok(());
                 }
-                be.reg_set(Hive::User, DX_PATH, DX_NAME, &Val::Sz(dx_put(&cur, name, Some(val))))?;
-                self.record(tweak, Before::DxFlag { name: name.into(), old });
+                let new = Val::Sz(dx_put(&cur, name, Some(val)));
+                self.change_logged(tweak, Before::DxFlag { name: name.into(), old }, |be| be.reg_set(Hive::User, DX_PATH, DX_NAME, &new))?;
             }
             Op::Plan(src) => {
                 if self.plan_is_active(src) {
@@ -337,13 +482,12 @@ impl Engine {
                         (g.clone(), Some(g))
                     }
                 };
-                if let Err(e) = be.set_active_plan(&guid) {
+                if let Err(e) = self.change_logged(tweak, Before::Plan { old, created: created.clone() }, |be| be.set_active_plan(&guid)) {
                     if let Some(c) = &created {
                         let _ = be.delete_plan(c);
                     }
                     return Err(e);
                 }
-                self.record(tweak, Before::Plan { old, created });
             }
             Op::Power { setting, ac, val } => {
                 let plan = be.active_plan().ok_or_else(|| Fail::Other("no active power plan".into()))?;
@@ -354,8 +498,7 @@ impl Engine {
                 if old == start {
                     return Ok(());
                 }
-                be.set_service_start(name, start)?;
-                self.record(tweak, Before::Service { name: name.into(), old });
+                self.change_logged(tweak, Before::Service { name: name.into(), old }, |be| be.set_service_start(name, start))?;
             }
         }
         Ok(())
@@ -366,8 +509,9 @@ impl Engine {
         if old == val {
             return Ok(());
         }
-        self.be.power_set(plan, guids::SUB_PROCESSOR, setting, ac, val)?;
-        self.record(tweak, Before::Power { plan: plan.into(), setting: setting.into(), ac, old });
+        self.change_logged(tweak, Before::Power { plan: plan.into(), setting: setting.into(), ac, old }, |be| {
+            be.power_set(plan, guids::SUB_PROCESSOR, setting, ac, val)
+        })?;
         Ok(())
     }
 
@@ -429,6 +573,9 @@ impl Engine {
 
     fn restore(&self, b: &Before) -> Res {
         let be = &self.be;
+        if !b.trusted() {
+            return Err(Fail::Other(format!("{}: {}", b.describe(), refused_text())));
+        }
         match b {
             Before::Reg { hive, path, name, old } => match old {
                 Some(v) => be.reg_set(*hive, path, name, v),
@@ -452,7 +599,11 @@ impl Engine {
                 be.power_set(plan, guids::SUB_PROCESSOR, setting, *ac, *old)
             }
             Before::Service { name, old } => be.set_service_start(name, *old),
-            Before::Gpu { card, old } => be.gpu_set(card, old),
+            Before::Gpu { card, old } => {
+                // never beyond what the card's driver allows, whatever the log says
+                let c = be.gpus().into_iter().find(|c| &c.id == card).ok_or(Fail::Missing)?;
+                be.gpu_set(card, &c.caps.clamp(old))
+            }
             Before::Attrib { setting, old } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *old),
         }
     }
@@ -486,7 +637,7 @@ impl Engine {
                 Err(e) => fails.push(e),
             }
         }
-        self.save();
+        let _ = self.save();
         fails
     }
 
@@ -504,7 +655,7 @@ impl Engine {
                 Err(e) => fails.push((self.log.entries[i].tweak.clone(), e)),
             }
         }
-        self.save();
+        let _ = self.save();
         fails
     }
 
@@ -528,16 +679,14 @@ impl Engine {
             }
             self.be.gpu_waiver(card)?;
         }
-        self.be.gpu_set(card, &want)?;
-        let logged = self.record("gpu", Before::Gpu { card: card.into(), old: prev.clone() });
+        let logged = self.change_logged("gpu", Before::Gpu { card: card.into(), old: prev.clone() }, |be| be.gpu_set(card, &want))?;
         Ok((prev, logged))
     }
 
     /// Back to the card's stock settings (logged like any change).
     pub fn reset_gpu(&mut self, card: &str) -> Res<crate::gpu::Tuning> {
         let prev = self.be.gpu_get(card).ok_or(Fail::Missing)?;
-        self.be.gpu_reset(card)?;
-        self.record("gpu", Before::Gpu { card: card.into(), old: prev.clone() });
+        self.change_logged("gpu", Before::Gpu { card: card.into(), old: prev.clone() }, |be| be.gpu_reset(card))?;
         Ok(prev)
     }
 
@@ -548,7 +697,7 @@ impl Engine {
             let key = format!("gpu|{card}");
             if let Some(i) = self.log.entries.iter().rposition(|e| e.before.key() == key) {
                 self.log.entries.remove(i);
-                self.save();
+                let _ = self.save();
             }
         }
         Ok(())
@@ -560,8 +709,7 @@ impl Engine {
         if old == attrib {
             return Ok(());
         }
-        self.be.set_power_attrib(guids::SUB_PROCESSOR, setting, attrib)?;
-        self.record("cpu", Before::Attrib { setting: setting.into(), old });
+        self.change_logged("cpu", Before::Attrib { setting: setting.into(), old }, |be| be.set_power_attrib(guids::SUB_PROCESSOR, setting, attrib))?;
         Ok(())
     }
 
@@ -571,25 +719,25 @@ impl Engine {
         if old == v {
             return Ok(());
         }
-        match &v {
-            Some(v) => self.be.reg_set(hive, path, name, v)?,
-            None => self.be.reg_del(hive, path, name)?,
-        }
-        self.record(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old });
+        self.change_logged(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old }, |be| match &v {
+            Some(v) => be.reg_set(hive, path, name, v),
+            None => be.reg_del(hive, path, name),
+        })?;
         Ok(())
     }
 
     /// The log of a snapshot that was restored completely replaces this one (the PC is as it was then).
-    pub fn replace_log(&mut self, log: UndoLog) {
+    pub fn replace_log(&mut self, mut log: UndoLog) {
+        self.refused.extend(log.take_untrusted());
         self.log = log;
-        self.save();
+        let _ = self.save();
     }
 
     pub fn restore_point(&mut self) -> Res {
         let name = "Plume Boost";
         self.be.restore_point(name)?;
         self.log.restore_points.push((now(), name.into()));
-        self.save();
+        let _ = self.save();
         Ok(())
     }
 }
@@ -778,6 +926,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// X1: an undo.json that can't be read is kept aside, never written over as if it were empty.
+    #[test]
+    fn an_unreadable_log_is_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("plume-boost-x1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let garbage = b"{\"entries\": [ {\"tweak\": \"hags\", \"when\": 1, \"before\": tru".to_vec();
+        std::fs::write(dir.join("undo.json"), &garbage).unwrap();
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let mut e = Engine::new(fake.clone(), Some(dir.clone()));
+        assert!(e.apply(&["transparency_off"]).failed.is_empty());
+        let kept = std::fs::read_dir(&dir).unwrap().flatten().any(|f| std::fs::read(f.path()).is_ok_and(|b| b == garbage));
+        assert!(kept, "the old log is still on disk, untouched");
+        assert_eq!(e.bad_log.as_deref(), Some(dir.join("undo.bad.json").as_path()));
+        assert_eq!(e.log.entries.len(), 1, "a new log was started");
+        // a second unreadable log does not replace the first one kept aside
+        std::fs::write(dir.join("undo.json"), b"not json").unwrap();
+        let e2 = Engine::new(fake.clone(), Some(dir.clone()));
+        assert_eq!(e2.bad_log.as_deref(), Some(dir.join("undo.bad (2).json").as_path()));
+        assert_eq!(std::fs::read(dir.join("undo.bad.json")).unwrap(), garbage);
+        // held by another program (antivirus, sync): neither read nor moved, so never written and nothing changes
+        drop(e2);
+        std::fs::write(dir.join("undo.json"), b"{}").unwrap();
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("undo.json")).unwrap()
+        };
+        let fake3 = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let mut e3 = Engine::new(fake3.clone(), Some(dir.clone()));
+        assert!(e3.bad_log.is_none());
+        assert!(e3.apply(&["transparency_off"]).applied.is_empty());
+        assert!(fake3.snapshot().writes.is_empty());
+        drop(held);
+        assert_eq!(std::fs::read(dir.join("undo.json")).unwrap(), b"{}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O2: the old value is on disk before the setting changes; when it can't be saved, nothing changes.
+    #[test]
+    fn nothing_changes_when_the_old_value_cannot_be_saved() {
+        let dir = std::env::temp_dir().join(format!("plume-boost-o2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // the log can't be written: its temporary file's name is taken by a folder
+        std::fs::create_dir_all(dir.join("undo.tmp")).unwrap();
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let mut e = Engine::new(fake.clone(), Some(dir.clone()));
+        let r = e.apply(&["transparency_off", "hags"]);
+        assert!(r.applied.is_empty(), "{:?}", r.applied);
+        assert_eq!(r.failed.len(), 2);
+        assert!(fake.snapshot().writes.is_empty(), "no setting changed: {:?}", fake.snapshot().writes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn restore_point_needs_admin() {
         let (mut e, fake) = engine(false);
@@ -856,5 +1057,60 @@ mod tests {
         assert!(e.undo_all().is_empty());
         let end = fake.snapshot();
         assert_eq!((end.attribs, end.power, end.reg), (start.attribs, start.power, start.reg));
+    }
+
+    /// O1: undo.json is writable by any program of the user, and Undo runs as administrator. Entries for settings
+    /// Plume Boost never changes are refused, whatever the file says.
+    #[test]
+    fn undo_refuses_entries_plume_boost_never_writes() {
+        let dir = std::env::temp_dir().join(format!("plume-boost-o1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let be: crate::backend::Shared = fake.clone();
+        {
+            let mut e = Engine::new(be.clone(), Some(dir.clone()));
+            assert!(e.apply(&["hags", "sysmain_off"]).failed.is_empty());
+        }
+        // another program adds its own entries to the log
+        let mut log: UndoLog = serde_json::from_slice(&std::fs::read(dir.join("undo.json")).unwrap()).unwrap();
+        let ifeo = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe";
+        let evil = [
+            Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: Some(Val::Sz("cmd.exe".into())) },
+            Before::Reg {
+                hive: Hive::Machine,
+                path: r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers".into(),
+                name: "Evil".into(),
+                old: Some(Val::Dword(1)),
+            },
+            Before::Service { name: "WSearch\\..\\Spooler".into(), old: 2 },
+            Before::Service { name: "SysMain".into(), old: 0 },
+            Before::DxFlag { name: "SwapEffectUpgradeEnable".into(), old: Some("1;Injected=1".into()) },
+        ];
+        for b in evil {
+            log.entries.push(Entry { tweak: "hags".into(), when: 1, before: b });
+        }
+        std::fs::write(dir.join("undo.json"), serde_json::to_vec(&log).unwrap()).unwrap();
+
+        let mut e = Engine::new(be.clone(), Some(dir.clone()));
+        let fails = e.undo_all();
+        let s = fake.snapshot();
+        let bad: Vec<&String> =
+            s.writes.iter().filter(|w| ["image file", "evil", "spooler", "injected", "start = 0"].iter().any(|x| w.to_lowercase().contains(x))).collect();
+        assert!(bad.is_empty(), "never written: {bad:?}");
+        assert!(!s.reg.contains_key(&format!("HKLM\\{}\\debugger", ifeo.to_lowercase())));
+        assert_eq!(s.services.get("sysmain"), Some(&2), "SysMain gets its real old value back");
+        assert!(e.log.entries.is_empty());
+        // reported: left out of the log, kept aside as found, and Undo itself had nothing to refuse
+        assert_eq!(e.refused.len(), 5, "{:?}", e.refused);
+        assert!(fails.is_empty(), "{fails:?}");
+        assert!(dir.join("undo.refused.json").is_file());
+        assert!(e.restore(&Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: None }).is_err());
+        // a snapshot's log is vetted the same way
+        let mut snap_log = UndoLog::default();
+        snap_log.entries.push(Entry { tweak: "x".into(), when: 1, before: Before::Service { name: "Spooler".into(), old: 4 } });
+        snap_log.entries.push(Entry { tweak: "sysmain_off".into(), when: 1, before: Before::Service { name: "sysmain".into(), old: 2 } });
+        e.replace_log(snap_log);
+        assert_eq!((e.log.entries.len(), e.refused.len()), (1, 6));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

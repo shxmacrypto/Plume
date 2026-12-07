@@ -19,8 +19,11 @@ pub enum Undo {
         moved: bool,
         items: Vec<(PathBuf, PathBuf)>,
     },
-    /// Les chemins d'origine d'éléments envoyés à la Corbeille.
-    Recycled(Vec<PathBuf>),
+    /// Les chemins d'origine d'éléments envoyés à la Corbeille, et l'heure (FILETIME) juste avant l'envoi.
+    Recycled {
+        paths: Vec<PathBuf>,
+        since: u64,
+    },
 }
 
 /// Pas plus de cinquante opérations en mémoire.
@@ -59,9 +62,9 @@ impl App {
                         .collect();
                     !back.is_empty() && undo::move_items(owner, &back)
                 }
-                Undo::Recycled(paths) => {
+                Undo::Recycled { paths, since } => {
                     let n = paths.len();
-                    undo::restore(&paths).len() == n
+                    undo::restore(&paths, since).len() == n
                 }
             };
             super::actions::with_app(win, |app, _| {
@@ -70,5 +73,40 @@ impl App {
                 app.check_now();
             });
         });
+    }
+}
+
+/// Maintenant, en FILETIME (centaines de nanosecondes depuis 1601, UTC), comme les fichiers « $I… » de la Corbeille.
+pub fn filetime_now() -> u64 {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    (d.as_secs() + 11_644_473_600) * 10_000_000 + d.subsec_nanos() as u64 / 100
+}
+
+/// What Ctrl+Z will undo after a paste of `planned` (from, to): called once the paste has run.
+/// Only the targets that exist now (they did not before the paste) are kept.
+pub fn paste_record(moved: bool, planned: Vec<(PathBuf, PathBuf)>) -> Option<Undo> {
+    let items: Vec<(PathBuf, PathBuf)> = planned.into_iter().filter(|(_, to)| std::fs::symlink_metadata(to).is_ok()).collect();
+    (!items.is_empty()).then_some(Undo::Pasted { moved, items })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// F5: a paste that did not happen (cancelled, failed) leaves nothing for Ctrl+Z, so a file made later under
+    /// the same name is never sent to the Recycle Bin; a partial paste records only what it made.
+    #[test]
+    fn only_what_the_paste_made_is_undone() {
+        let d = std::env::temp_dir().join(format!("fex-paste-undo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let planned = vec![(PathBuf::from(r"C:\src\a.txt"), d.join("a.txt")), (PathBuf::from(r"C:\src\b.txt"), d.join("b.txt"))];
+        assert!(paste_record(false, planned.clone()).is_none(), "nothing was pasted");
+        std::fs::write(d.join("b.txt"), b"pasted").unwrap();
+        match paste_record(true, planned) {
+            Some(Undo::Pasted { moved: true, items }) => assert_eq!(items, vec![(PathBuf::from(r"C:\src\b.txt"), d.join("b.txt"))]),
+            _ => panic!("the pasted file is recorded"),
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

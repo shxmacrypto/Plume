@@ -183,6 +183,10 @@ impl App {
         if !self.set.history || l.heard < 1.0 {
             return;
         }
+        if l.heard >= recap::LISTENED as f64 {
+            // (the home's mixes are made again when many songs were listened to)
+            self.homemix.added += 1;
+        }
         self.history().add(l.at, l.heard.round() as u32, &l.key, &l.title, &l.artist);
     }
 

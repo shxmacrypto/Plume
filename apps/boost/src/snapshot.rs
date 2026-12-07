@@ -329,6 +329,9 @@ pub enum Change {
         name: String,
         tuning: Tuning,
     },
+    /// Something in the snapshot Plume Boost never changes (the folder was edited by another program): shown, never
+    /// made.
+    Refused(String),
 }
 
 impl Change {
@@ -357,6 +360,7 @@ impl Change {
             ),
             Change::Service { name, start } => format!("{} {name}: {}", crate::i18n::tr("Service"), crate::engine::start_name(*start)),
             Change::Gpu { name, tuning, .. } => format!("{name}: {}", tuning.describe()),
+            Change::Refused(what) => format!("{what}: {}", crate::engine::refused_text()),
         }
     }
 }
@@ -432,7 +436,38 @@ pub fn plan(be: &Shared, dir: &Path) -> Result<Vec<Change>, String> {
             }
         }
     }
-    Ok(out)
+    Ok(out.into_iter().map(vet).collect())
+}
+
+/// The change itself when Plume Boost could have saved it, [`Change::Refused`] otherwise (see
+/// [`crate::engine::managed_reg`]).
+fn vet(c: Change) -> Change {
+    use crate::engine::{is_guid, managed_power, managed_reg, managed_service, managed_start};
+    let ok = match &c {
+        Change::Reg { hive, path, name, .. } => managed_reg(*hive, path, name),
+        // only the plan's own export, in the snapshot folder itself
+        Change::Import { plan, file, .. } => {
+            is_guid(plan)
+                && file.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&format!("power-{plan}.pow")))
+                && file.parent().and_then(|d| d.file_name()).is_some()
+                && !file.components().any(|x| matches!(x, std::path::Component::ParentDir))
+        }
+        Change::Power { plan, setting, .. } => is_guid(plan) && managed_power(setting, false),
+        Change::Active(g) => is_guid(g),
+        Change::Attrib { setting, val } => managed_power(setting, true) && *val <= 2,
+        Change::Service { name, start } => managed_service(name) && managed_start(*start),
+        Change::Gpu { .. } | Change::Refused(_) => true,
+    };
+    if ok {
+        return c;
+    }
+    let what = match &c {
+        Change::Reg { hive, path, name, .. } => format!("{}\\{path}\\{name}", hive.short()),
+        Change::Import { name, file, .. } => format!("{name} ({})", file.display()),
+        Change::Service { name, start } => format!("{} {name} = {start}", crate::i18n::tr("Service")),
+        other => other.describe(),
+    };
+    Change::Refused(what)
 }
 
 /// Makes the changes; returns those that failed. A plan is imported before its settings, the active plan is set
@@ -455,6 +490,7 @@ pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> {
             Change::Attrib { setting, val } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *val),
             Change::Service { name, start } => be.set_service_start(name, *start),
             Change::Gpu { card, tuning, .. } => be.gpu_set(card, tuning),
+            Change::Refused(_) => Err(Fail::Other(crate::engine::refused_text().to_string())),
         };
         if let Err(f) = r {
             fails.push((c.clone(), f));
@@ -537,6 +573,56 @@ mod tests {
         assert!(matches!(changes[0], Change::Import { .. }) || changes.iter().any(|c| matches!(c, Change::Import { .. })));
         assert!(apply(&be, &changes).is_empty());
         assert_eq!(be.power_get(&g, guids::SUB_PROCESSOR, guids::PROC_MAX, true), Some(90));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// O1: a snapshot folder is writable by any program of the user; restoring it (as administrator) must only
+    /// touch what Plume Boost itself saves there.
+    #[test]
+    fn a_tampered_snapshot_changes_only_managed_settings() {
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let be: Shared = fake.clone();
+        let root = dir("tampered");
+        let snap = take_in(&be, &root, Why::Apply, "").unwrap();
+        let mut keys = regfile::parse_bytes(&std::fs::read(snap.join("registry.reg")).unwrap());
+        let ifeo = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe";
+        keys.push(Key {
+            hive: Hive::Machine,
+            path: ifeo.into(),
+            lines: vec![Line::Set(Raw::from_val("Debugger", &crate::backend::Val::Sz("cmd.exe".into())))],
+        });
+        keys[0].lines.push(Line::Set(Raw::from_val("NotPlumes", &crate::backend::Val::Dword(1))));
+        std::fs::write(snap.join("registry.reg"), regfile::bytes(&keys)).unwrap();
+        let mut services: BTreeMap<String, u32> = read_json(&snap.join("services.json")).unwrap();
+        services.insert("Spooler".into(), 4);
+        write_json(&snap.join("services.json"), &services).unwrap();
+        let mut power: PowerSave = read_json(&snap.join("power.json")).unwrap();
+        power.plans.push(PlanSave {
+            guid: "11111111-2222-3333-4444-555555555555".into(),
+            name: "x".into(),
+            settings: BTreeMap::new(),
+            file: Some(r"..\..\elsewhere.pow".into()),
+        });
+        power.attribs.insert("00000000-0000-0000-0000-000000000000".into(), 0);
+        write_json(&snap.join("power.json"), &power).unwrap();
+
+        let changes = plan(&be, &snap).unwrap();
+        let fails = apply(&be, &changes);
+        let s = fake.snapshot();
+        let bad: Vec<&String> = s
+            .writes
+            .iter()
+            .filter(|w| ["image file", "notplumes", "spooler", "plan import", "00000000-"].iter().any(|x| w.to_lowercase().contains(x)))
+            .collect();
+        assert!(bad.is_empty(), "never written: {bad:?}");
+        // shown before restoring, and reported as not put back
+        let refused: Vec<&Change> = changes.iter().filter(|c| matches!(c, Change::Refused(_))).collect();
+        assert_eq!(refused.len(), 4, "{changes:?}");
+        assert!(refused.iter().any(|c| c.describe().contains("sethc.exe")));
+        assert_eq!(fails.len(), 4, "{fails:?}");
+        // what Plume Boost saves itself still restores
+        be.set_service_start("SysMain", 4).unwrap();
+        assert!(plan(&be, &snap).unwrap().iter().any(|c| matches!(c, Change::Service { name, start: 2 } if name == "SysMain")));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -82,8 +82,10 @@ fn bins(drive: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(&root).map(|r| r.flatten().map(|e| e.path()).filter(|p| std::fs::read_dir(p).is_ok()).collect()).unwrap_or_default()
 }
 
-/// Remet en place des éléments envoyés à la Corbeille (le plus récent, pour chaque chemin). Rend ceux remis en place.
-pub fn restore(originals: &[PathBuf]) -> Vec<PathBuf> {
+/// Remet en place des éléments envoyés à la Corbeille (le plus récent, pour chaque chemin), seulement s'ils y sont
+/// arrivés à `since` (FILETIME) ou après : une copie plus ancienne du même chemin (supprimée hier) ne revient jamais
+/// à la place de celle d'aujourd'hui, partie pour de bon. Rend ceux remis en place.
+pub fn restore(originals: &[PathBuf], since: u64) -> Vec<PathBuf> {
     let same = |a: &Path, b: &Path| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy());
     let mut done = vec![];
     for original in originals {
@@ -99,7 +101,7 @@ pub fn restore(originals: &[PathBuf]) -> Vec<PathBuf> {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let Some(rest) = name.strip_prefix("$I") else { continue };
                 let Some((from, when)) = std::fs::read(e.path()).ok().and_then(|b| read_info(&b)) else { continue };
-                if same(&from, original) && best.as_ref().is_none_or(|b| when > b.0) {
+                if same(&from, original) && when >= since && best.as_ref().is_none_or(|b| when > b.0) {
                     best = Some((when, e.path(), bin.join(format!("$R{rest}"))));
                 }
             }
@@ -161,11 +163,16 @@ mod tests {
         std::fs::write(bin.join("$IBBB.txt"), info_v2(&original.to_string_lossy(), 20)).unwrap();
         std::fs::write(bin.join("$RBBB.txt"), b"new").unwrap();
         unsafe { std::env::set_var("PLUME_FEX_RECYCLE_ROOT", root.join("bin")) };
-        assert_eq!(restore(std::slice::from_ref(&original)), std::slice::from_ref(&original));
+        assert_eq!(restore(std::slice::from_ref(&original), 0), std::slice::from_ref(&original));
         assert_eq!(std::fs::read(&original).unwrap(), b"new");
         assert!(!bin.join("$IBBB.txt").exists() && bin.join("$IAAA.txt").exists());
         // déjà là : rien n'est touché
-        assert!(restore(std::slice::from_ref(&original)).is_empty());
+        assert!(restore(std::slice::from_ref(&original), 0).is_empty());
+        // F6 : supprimé pour de bon tout à l'heure (Maj+Suppr, trop gros pour la Corbeille) ; la Corbeille n'a qu'une
+        // copie d'hier (when = 10) : Ctrl+Z ne doit pas la ramener comme si c'était celle d'aujourd'hui
+        std::fs::remove_file(&original).unwrap();
+        assert!(restore(std::slice::from_ref(&original), 15).is_empty(), "an older copy is not brought back");
+        assert!(!original.exists() && bin.join("$RAAA.txt").exists());
         unsafe { std::env::remove_var("PLUME_FEX_RECYCLE_ROOT") };
         let _ = std::fs::remove_dir_all(&root);
     }

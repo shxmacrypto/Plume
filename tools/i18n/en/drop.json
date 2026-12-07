@@ -338,6 +338,11 @@
    "fr": "Reçu : {}"
   },
   {
+   "id": 76,
+   "en": "Not enough free space on this PC for {} ({})",
+   "fr": "Pas assez d'espace libre sur ce PC pour {} ({})"
+  },
+  {
    "id": 67,
    "en": "Address",
    "fr": "Adresse"

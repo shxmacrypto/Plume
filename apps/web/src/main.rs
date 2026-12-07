@@ -9,6 +9,7 @@ mod defbrowser;
 mod devtools;
 mod ext;
 mod feats07;
+mod guard;
 mod hello;
 mod i18n;
 mod i18n_more;
@@ -181,6 +182,10 @@ pub(crate) enum Ev {
     /// Fenêtre popup (connexion…) : titre de sa page, fermeture par window.close()
     PopTitle(tao::window::WindowId, String),
     PopClose(tao::window::WindowId),
+    /// Adresse affichée dans la barre (en lecture seule) d'une fenêtre popup : celle de son document
+    PopUrl(tao::window::WindowId, String),
+    /// Adresse à ouvrir dans un onglet de la fenêtre `u32`, avec sa provenance (guard::may_open décide)
+    Open(u32, String, guard::Src),
     Cmd(Who, Cmd),
     Active(u32, bool),
     Tick,
@@ -291,6 +296,15 @@ struct Tab {
     asked: Vec<(String, i32)>,
     /// origine dont le certificat a été refusé par le moteur
     bad_cert: Option<String>,
+    /// l'adresse vient d'un document affiché (false : onglet ouvert par window.open, rien n'est encore chargé ;
+    /// la barre montre alors about:blank, jamais l'adresse demandée)
+    committed: bool,
+    /// numéro du document affiché (change à chaque nouveau document) : un remplissage différé vise ce document-là
+    nav: u64,
+    /// identifiants à enregistrer proposés par la page de cet onglet (« Enregistrer le mot de passe ? »)
+    pend_pw: Option<Value>,
+    /// page de blocage du mode focus : l'onglet garde l'adresse du site en pause
+    focus_url: Option<String>,
 }
 
 impl Tab {
@@ -325,7 +339,16 @@ impl Tab {
             opener: 0,
             asked: vec![],
             bad_cert: None,
+            committed: true,
+            nav: 0,
+            pend_pw: None,
+            focus_url: None,
         }
+    }
+
+    /// Adresse montrée à l'interface : celle du document affiché.
+    fn shown(&self) -> &str {
+        if self.committed { &self.url } else { "about:blank" }
     }
 }
 
@@ -385,7 +408,9 @@ struct App {
     others: Vec<Win>,
     want_window: Vec<WinReq>,
     /// Fenêtres popup ouvertes par les pages (connexion…), hors des fenêtres de Plume
-    popwins: Vec<(Window, WebView)>,
+    /// Fenêtres popup ouvertes par les pages (connexion…), hors des fenêtres de Plume : (fenêtre, vue, ligne
+    /// d'adresse en lecture seule)
+    popwins: Vec<(Window, WebView, isize)>,
     /// Prochain build_view : vue vide (window.open la remplit), sans navigation
     adopt_blank: bool,
     proxy: EventLoopProxy<Ev>,
@@ -424,7 +449,12 @@ struct App {
     downloads: Vec<Value>,
     cfg: Value,
     vault: vault::Vault,
-    pending_pw: Option<Value>,
+    /// réponses que Plume a demandées à une page (export, lire plus tard, pipette, rapport) : acceptées une fois
+    asks: guard::Asks,
+    /// onglets en arrière-plan ouverts par une page (au clic) : pas plus de quelques-uns à la suite
+    rate: guard::Rate,
+    /// extension téléchargée qui attend l'accord de la personne (barre « Ajouter … ? ») : son dossier
+    ext_pending: Option<PathBuf>,
     pw_hosts: Vec<String>,
     pw_used: Instant,
     exts: Vec<Value>,
@@ -555,9 +585,11 @@ fn main() {
 
     let mut ctx = WebContext::new(Some(dir.clone()));
 
-    // Flags Chromium : moins de RAM / CPU / réseau en arrière-plan
+    // Flags Chromium : moins de RAM / CPU / réseau en arrière-plan. SmartScreen reste actif (sites de
+    // hameçonnage, téléchargements malveillants) : le « msSmartScreenProtection » des réglages par défaut de wry
+    // vise les applications, pas un navigateur.
     let mut flags = String::from(
-        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeTranslate,\
+        "--disable-features=msWebOOUI,msPdfOOUI,msEdgeTranslate,\
 Translate,MediaRouter,OptimizationHints,SpareRendererForSitePerProcess,\
 AutofillServerCommunication,InterestFeedContentSuggestions \
 --renderer-process-limit=3 --process-per-site --disable-background-networking \
@@ -626,7 +658,9 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         groups: list("groups"),
         downloads: vec![],
         vault: vault::Vault::new(dir.join("vault.bin")),
-        pending_pw: None,
+        asks: guard::Asks::default(),
+        rate: guard::Rate::default(),
+        ext_pending: None,
         pw_hosts: strs(&saved["pwhosts"]),
         pw_used: Instant::now(),
         exts: vec![],
@@ -742,9 +776,9 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         match event {
             Event::WindowEvent { window_id, event, .. } if app.popwins.iter().any(|p| p.0.id() == window_id) => match event {
                 WindowEvent::CloseRequested => app.popwins.retain(|p| p.0.id() != window_id),
-                WindowEvent::Resized(sz) => {
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     if let Some(p) = app.popwins.iter().find(|p| p.0.id() == window_id) {
-                        let _ = p.1.set_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: sz.into() });
+                        popup_layout(&p.0, &p.1, p.2);
                     }
                 }
                 _ => {}
@@ -770,6 +804,11 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
                 }
             }
             Event::UserEvent(Ev::PopClose(w)) => app.popwins.retain(|p| p.0.id() != w),
+            Event::UserEvent(Ev::PopUrl(w, u)) => {
+                if let Some(p) = app.popwins.iter().find(|p| p.0.id() == w) {
+                    popup_address(p.2, &u);
+                }
+            }
             Event::UserEvent(ev) => app.on_event(ev),
             _ => {}
         }
@@ -1215,7 +1254,7 @@ impl App {
                 if is_popup(&f) {
                     return NewWindowResponse::Allow; // vraie fenêtre (connexion, approbation…)
                 }
-                let _ = p1.send_event(Ev::Ui(wid, json!({"c": "open", "u": u}).to_string()));
+                let _ = p1.send_event(Ev::Open(wid, u, guard::Src::Page));
                 NewWindowResponse::Deny
             })
             .with_initialization_script(SIDE_PANEL_JS)
@@ -1316,7 +1355,22 @@ impl App {
             "peek": if c["peek"] == true { c["peekTrigger"].clone() } else { json!("") }, "peekSites": c["peekSites"],
             "gest": if c["gestures"] == true { json!({"trail": c["gestTrail"], "sens": c["gestSens"]}) } else { Value::Null },
             "navSide": c["navBtns"] == true && c["navSide"] == true});
+        // lu au tout début de chaque document, avant tout script de la page : page.js n'en garde que ce qui concerne
+        // le site de la page puis efface la variable (aucune page ne voit les listes de sites de la personne)
         format!("window.__plumeCfg={o};window.__plume&&window.__plume.apply();")
+    }
+
+    /// La configuration d'une page déjà ouverte : seulement ce qui concerne son propre site (voir guard::page_cfg_for).
+    fn page_cfg_js(&self, url: &str) -> String {
+        let full: Value = {
+            let js = self.cfg_script();
+            let body = js.trim_start_matches("window.__plumeCfg=");
+            let end = body.find(";window.__plume").unwrap_or(body.len());
+            serde_json::from_str(&body[..end]).unwrap_or_default()
+        };
+        let host = url.split_once("://").map_or("", |(_, r)| r).split(['/', '?', '#']).next().unwrap_or("");
+        let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+        format!("window.__plume&&window.__plume.apply({})", guard::page_cfg_for(&full, host))
     }
 
     fn build_view(&mut self, i: usize) {
@@ -1566,6 +1620,11 @@ impl App {
                 self.adopt_blank = true;
                 self.new_tab(Some(r.url.clone()), true, r.private);
                 self.adopt_blank = false;
+                // rien n'est chargé : la page qui l'a ouverte peut encore écrire dans son document vide ou arrêter
+                // la navigation ; la barre montre about:blank jusqu'au premier document affiché
+                if let Some(t) = self.tabs.get_mut(self.active) {
+                    t.committed = false;
+                }
                 core = self.tabs.get(self.active).and_then(|t| t.view.as_ref()).map(|v| v.webview());
             }
         }
@@ -1581,7 +1640,9 @@ impl App {
     }
 
     /// Fenêtre popup demandée avec une taille (connexion Google/Microsoft/Discord, paiement…) : vraie fenêtre
-    /// Windows avec sa vue, même profil que la page d'origine ; window.close() la ferme.
+    /// Windows avec sa vue, même profil que la page d'origine ; window.close() la ferme. Une ligne d'adresse en
+    /// lecture seule (dessinée par Windows, hors de la page) montre l'origine du document affiché ; la fenêtre reste
+    /// entière sur l'écran, et la page a les mêmes protections qu'un onglet (bloqueur, téléchargements, focus).
     fn popup_window(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
@@ -1591,13 +1652,48 @@ impl App {
         private: bool,
     ) -> Option<ICoreWebView2> {
         let (w, h) = size.unwrap_or((500.0, 600.0));
-        let mut wb = WindowBuilder::new().with_title("Plume").with_inner_size(tao::dpi::LogicalSize::new(w.clamp(200.0, 1600.0), h.clamp(200.0, 1200.0)));
-        if let Some((x, y)) = pos {
-            wb = wb.with_position(tao::dpi::LogicalPosition::new(x, y));
+        let (w, h) = (w.clamp(200.0, 1600.0), h.clamp(200.0, 1200.0));
+        let win = WindowBuilder::new()
+            .with_title("Plume")
+            .with_window_icon(Icon::from_resource(1, None).ok())
+            .with_inner_size(tao::dpi::LogicalSize::new(w, h + POPUP_STRIP))
+            .with_visible(false)
+            .build(target)
+            .ok()?;
+        // position demandée par la page (px CSS de l'écran), sinon au milieu de la fenêtre de Plume ; toujours
+        // ramenée dans la zone de travail de l'écran le plus proche
+        let k = self.scale();
+        let o = win.outer_size();
+        let (ow, oh) = (o.width as i32, o.height as i32);
+        let at = match pos {
+            Some((x, y)) => ((x * k) as i32, (y * k) as i32),
+            None => {
+                let m = self.window.outer_position().unwrap_or_default();
+                let ms = self.window.outer_size();
+                (m.x + (ms.width as i32 - ow) / 2, m.y + (ms.height as i32 - oh) / 3)
+            }
+        };
+        let mut at = at;
+        // deux passes : arrivée sur un écran d'une autre échelle, Windows redimensionne la fenêtre ; on la remet entière
+        for _ in 0..2 {
+            let o = win.outer_size();
+            let (ow, oh) = (o.width as i32, o.height as i32);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let hm = unsafe { MonitorFromPoint(POINT { x: at.0 + ow / 2, y: at.1 + oh / 2 }, MONITOR_DEFAULTTONEAREST) };
+            if unsafe { GetMonitorInfoW(hm, &mut mi) }.as_bool() {
+                let r = mi.rcWork;
+                let (x, y, cw, ch) = guard::clamp_rect(at.0, at.1, ow, oh, (r.left, r.top, r.right, r.bottom));
+                if cw < ow || ch < oh {
+                    let i = win.inner_size();
+                    win.set_inner_size(PhysicalSize::new(i.width.saturating_sub((ow - cw) as u32), i.height.saturating_sub((oh - ch) as u32)));
+                }
+                win.set_outer_position(PhysicalPosition::new(x, y));
+                at = win.outer_position().map(|p| (p.x, p.y)).unwrap_or((x, y));
+            }
         }
-        let win = wb.build(target).ok()?;
         let wid = win.id();
-        let (p1, p2, p3) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
+        let id = self.next(); // identifiant à part (jamais celui d'un onglet) pour les protections des onglets
+        let (p1, p2, p3, p4) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
         let mut b = WebViewBuilder::new().with_environment(self.env.clone()).with_incognito(private);
         if cont > 0 {
             b = b.with_profile_name(format!("plume-c{cont}"));
@@ -1609,17 +1705,20 @@ impl App {
             .with_document_title_changed_handler(move |t| {
                 let _ = p1.send_event(Ev::PopTitle(wid, t));
             })
-            // depuis la popup : lien ou fenêtre au clic → onglet de Plume, script sans clic → bloqué
+            // depuis la popup : lien ou fenêtre au clic → onglet de Plume (http et https seulement), script sans clic → bloqué
             .with_new_window_req_handler(move |u, f| {
                 if f.user_initiated {
-                    let _ = p2.send_event(Ev::Ui(ui, json!({"c": "open", "u": u}).to_string()));
+                    let _ = p2.send_event(Ev::Open(ui, u, guard::Src::Page));
                 }
                 NewWindowResponse::Deny
             })
             .build_as_child(&win)
             .ok()?;
+        clip_siblings(&v);
         let core = v.webview();
+        let edit = popup_strip(&win);
         unsafe {
+            let _ = hook_tab(&v, id, &self.proxy);
             let mut tok = 0i64;
             let _ = core.add_WindowCloseRequested(
                 &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
@@ -1628,9 +1727,23 @@ impl App {
                 })),
                 &mut tok,
             );
+            let _ = core.add_SourceChanged(
+                &SourceChangedEventHandler::create(Box::new(move |s, _| {
+                    if let Some(s) = s {
+                        let mut u = PWSTR::null();
+                        s.Source(&mut u)?;
+                        let _ = p4.send_event(Ev::PopUrl(wid, webview2_com::take_pwstr(u)));
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            );
         }
+        popup_address(edit, "about:blank");
+        popup_layout(&win, &v, edit);
+        win.set_visible(true);
         let _ = v.focus();
-        self.popwins.push((win, v));
+        self.popwins.push((win, v, edit));
         Some(core)
     }
 
@@ -2064,7 +2177,8 @@ impl App {
             .tabs
             .iter()
             .map(|t| {
-                json!({"id": t.id, "t": t.title, "u": t.url, "f": t.fav, "l": t.loading, "p": t.private, "g": t.group, "pin": t.pinned,
+                // favicon d'un onglet InPrivate : jamais chargé par l'interface (profil normal) : lettre à la place
+                json!({"id": t.id, "t": t.title, "u": t.shown(), "f": if t.private { "" } else { t.fav.as_str() }, "l": t.loading, "p": t.private, "g": t.group, "pin": t.pinned,
                        "s": t.view.is_none() && !t.url.is_empty() && !internal(&t.url), "ram": t.ram,
                        "ns": self.cfg["sleepWl"] == true && strs(&self.cfg["sleepList"]).contains(&import::host_of(&t.url)),
                        "nt": self.has_note(&t.url), "c": t.cont, "au": t.audio, "mu": t.muted, "pip": t.pip, "bc": t.bad_cert.is_some()})
@@ -2079,7 +2193,7 @@ impl App {
         } else {
             "Plume"
         });
-        let host = import::host_of(&t.url);
+        let host = import::host_of(t.shown());
         let exts: Vec<&Value> = self.exts.iter().filter(|e| e["on"] == true).collect();
         let state = json!({
             "tabs": tabs, "a": t.id, "back": t.back, "fwd": t.fwd, "star": self.starred(), "groups": self.groups,
@@ -2233,6 +2347,17 @@ impl App {
         }
     }
 
+    /// Adresse à ouvrir dans un nouvel onglet, selon sa provenance : seul endroit où se décide quels schémas une
+    /// page (popup, coup d'œil, extension, navigation refusée de l'interface) ou un glisser-déposer peut ouvrir.
+    fn open_from(&mut self, u: &str, src: guard::Src) {
+        let url = if src == guard::Src::Typed { self.to_url(u) } else { u.trim().to_string() };
+        if !guard::may_open(&url, src) {
+            return;
+        }
+        let p = self.tabs.get(self.active).is_some_and(|t| t.private) || self.private_win;
+        self.new_tab(Some(url), true, p)
+    }
+
     /// Relu quand une fenêtre reprend le focus (retour des Paramètres Windows).
     fn check_default(&mut self) {
         let d = defbrowser::is_default();
@@ -2297,7 +2422,7 @@ impl App {
 
     fn record_history(&mut self, i: usize) {
         let t = &self.tabs[i];
-        if !t.url.starts_with("http") || t.private {
+        if !t.url.starts_with("http") || t.private || !t.committed {
             return;
         }
         let (u, title, fav) = (t.url.clone(), t.title.clone(), t.fav.clone());
@@ -2542,7 +2667,8 @@ impl App {
                         .webview()
                         .AddScriptToExecuteOnDocumentCreated(&h, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
                 }
-                let _ = v.evaluate_script(&js);
+                // page déjà ouverte (ses scripts tournent) : seulement ce qui concerne son site
+                let _ = v.evaluate_script(&self.page_cfg_js(&t.url));
             }
         }
     }
@@ -2687,52 +2813,113 @@ impl App {
 
     /* ---------- Mots de passe ---------- */
 
+    /// Remplit l'identifiant choisi dans la page de l'onglet `i`, et seulement dans le document qui l'a demandé :
+    /// même origine (schéma, hôte, port) et même document (`nav`). Windows Hello d'abord si demandé.
     fn fill(&mut self, i: usize, item: &Value) {
-        if self.hello_gate(i, item) {
+        let (url, nav) = (self.tabs[i].url.clone(), self.tabs[i].nav);
+        if guard::login_fit(item, &url) == guard::Fit::No {
+            return;
+        }
+        if self.hello_gate(i, item, &url, nav) {
             return; // Windows Hello d'abord (#24)
         }
-        self.fill_now(i, item);
+        self.fill_now(i, item, &url, nav);
     }
 
-    fn fill_now(&mut self, i: usize, item: &Value) {
+    pub fn fill_now(&mut self, i: usize, item: &Value, url: &str, nav: u64) {
+        let t = &self.tabs[i];
+        let origin = site07::origin(url).unwrap_or_default();
+        // l'onglet a changé de document ou de site depuis la demande (fenêtre renvoyée ailleurs par la page qui
+        // l'a ouverte, redirection…) : rien n'est rempli
+        if t.nav != nav || site07::origin(&t.url).unwrap_or_default() != origin || origin.is_empty() {
+            return;
+        }
         self.pw_used = Instant::now();
-        self.eval_tab(i, &format!("window.__plume&&__plume.fill({},{})", item["u"], item["p"]));
+        // la page vérifie elle-même son origine juste avant de remplir (le document a pu changer entre-temps)
+        self.eval_tab(i, &format!("window.__plume&&__plume.fill({},{},{})", item["u"], item["p"], json!(origin)));
     }
 
-    /// Une page demande des identifiants (champ de connexion sélectionné).
-    fn pw_request(&mut self, i: usize, host: &str) {
+    /// Une page demande des identifiants (champ de connexion sélectionné). `trusted` : la personne vient de cliquer
+    /// ou de taper dans la page. Ne sont proposés que les identifiants de cette origine (remplis tout de suite s'il
+    /// n'y en a qu'un et que la personne agit), et ceux d'un autre hôte du même site (proposés dans la barre,
+    /// la personne choisit). Jamais ceux d'un site https sur une page http.
+    fn pw_request(&mut self, i: usize, url: &str, trusted: bool) {
         if !self.vault.exists() {
             return;
         }
+        let host = import::host_of(url);
         if self.vault.unlocked() {
-            let m: Vec<Value> = self.vault.matches(host).into_iter().cloned().collect();
-            match m.len() {
-                0 => {}
-                1 => self.fill(i, &m[0]),
-                _ => self.tabs[i].info = Some(json!({"k": "choose", "host": host, "list": m.iter().map(|x| x["u"].clone()).collect::<Vec<_>>()})),
+            let mut exact = vec![];
+            let mut offer = vec![];
+            for (k, x) in self.vault.items.iter().enumerate() {
+                match guard::login_fit(x, url) {
+                    guard::Fit::Exact => exact.push(k),
+                    guard::Fit::Offer => offer.push(k),
+                    guard::Fit::No => {}
+                }
             }
-        } else if self.pw_hosts.iter().any(|h| h == host || host.ends_with(&format!(".{h}"))) {
+            if trusted && exact.len() == 1 {
+                let item = self.vault.items[exact[0]].clone();
+                if self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "choose") {
+                    self.tabs[i].info = None;
+                }
+                return self.fill(i, &item);
+            }
+            let ids: Vec<usize> = exact.iter().chain(offer.iter()).copied().collect();
+            if ids.is_empty() {
+                return;
+            }
+            // un identifiant d'un autre hôte porte le nom de cet hôte dans la barre
+            let list: Vec<String> = ids
+                .iter()
+                .map(|k| {
+                    let x = &self.vault.items[*k];
+                    let u = str_of(&x["u"]);
+                    if exact.contains(k) { u } else { format!("{u} · {}", str_of(&x["o"])) }
+                })
+                .collect();
+            self.tabs[i].info = Some(json!({"k": "choose", "host": host, "list": list, "ids": ids, "url": url, "nav": self.tabs[i].nav}));
+        } else if self
+            .pw_hosts
+            .iter()
+            .any(|h| *h == host || popups::site(h.split(':').next().unwrap_or("")) == popups::site(host.split(':').next().unwrap_or("")))
+        {
             self.tabs[i].info = Some(json!({"k": "unlock", "host": host}));
+        }
+        if i == self.active {
+            self.push();
+        }
+    }
+
+    /// « Enregistrer » sur la barre de l'onglet `i` : ses propres identifiants, pour l'hôte que la barre nomme.
+    fn save_pending(&mut self, i: usize, bar_host: &str) {
+        let Some(p) = self.tabs[i].pend_pw.take() else { return };
+        if p["o"] != bar_host || !self.vault.unlocked() {
+            return;
+        }
+        let pw = str_of(&p["p"]);
+        if self.vault.upsert(p) {
+            let _ = self.vault.save();
+            self.toast("pw-saved");
+            self.pw_hibp_one(&pw);
         }
     }
 
     fn after_unlock(&mut self) {
         self.load_notes();
         self.pw_used = Instant::now();
-        if let Some(p) = self.pending_pw.take() {
-            let pw = str_of(&p["p"]);
-            if self.vault.upsert(p) {
-                let _ = self.vault.save();
-                self.toast("pw-saved");
-                self.pw_hibp_one(&pw);
-            }
+        let i = self.active;
+        let kind = self.tabs[i].info.as_ref().and_then(|x| x["k"].as_str().map(String::from));
+        if kind.as_deref() == Some("save") {
+            let h = self.tabs[i].info.as_ref().map(|x| str_of(&x["host"])).unwrap_or_default();
+            self.save_pending(i, &h);
         }
         self.sync_pw_hosts();
-        let i = self.active;
-        let host = import::host_of(&self.tabs[i].url);
-        if matches!(self.tabs[i].info.as_ref().and_then(|x| x["k"].as_str()), Some("unlock" | "save")) {
+        if matches!(kind.as_deref(), Some("unlock" | "save")) {
             self.tabs[i].info = None;
-            self.pw_request(i, &host);
+            let url = self.tabs[i].url.clone();
+            // la personne vient de déverrouiller pour ce site : comme un clic dans le champ
+            self.pw_request(i, &url, kind.as_deref() == Some("unlock"));
         }
     }
 
@@ -2846,6 +3033,46 @@ impl App {
         });
     }
 
+    /// La personne a confirmé sur la barre « Ajouter … ? » : l'extension téléchargée entre dans Plume.
+    fn ext_confirm(&mut self) {
+        let Some(dir) = self.ext_pending.take() else { return };
+        let Some(p7) = self.profile7() else { return };
+        let p = self.proxy.clone();
+        let d2 = dir.clone();
+        unsafe {
+            let res = p7.AddBrowserExtension(
+                &HSTRING::from(dir.as_path()),
+                &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |res, e| {
+                    let out = match (res, e) {
+                        (Ok(()), Some(e)) => {
+                            let (mut id, mut name) = (PWSTR::null(), PWSTR::null());
+                            e.Id(&mut id)?;
+                            e.Name(&mut name)?;
+                            Ok((webview2_com::take_pwstr(id), webview2_com::take_pwstr(name), d2))
+                        }
+                        (r, _) => Err(format!("{:?}", r.err())),
+                    };
+                    let _ = p.send_event(Ev::ExtAdded(out));
+                    Ok(())
+                })),
+            );
+            if let Err(e) = res {
+                self.js(&format!("extErr({})", json!(e.message())));
+            }
+        }
+    }
+
+    /// Extension téléchargée mais refusée (barre fermée) : son dossier est supprimé.
+    fn ext_drop(&mut self) {
+        if let Some(d) = self.ext_pending.take() {
+            // jamais le dossier d'une extension déjà installée (une mise à jour refusée la laisse en place)
+            let used = self.ext_meta.as_object().is_some_and(|m| m.values().any(|e| e["dir"].as_str().map(std::path::Path::new) == Some(d.as_path())));
+            if !used {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+    }
+
     fn save_ext_meta(&self) {
         let _ = std::fs::create_dir_all(&self.ext_dir);
         let _ = std::fs::write(self.ext_dir.join("meta.json"), self.ext_meta.to_string());
@@ -2900,7 +3127,7 @@ impl App {
     fn on_event(&mut self, ev: Ev) {
         // chaque événement est traité dans la fenêtre qu'il concerne
         let ok = match &ev {
-            Ev::Ui(w, _) | Ev::Active(w, _) | Ev::Cmd(Who::Win(w), _) | Ev::PopupSize(w, ..) | Ev::Remote(w, _) => self.focus_win(*w),
+            Ev::Ui(w, _) | Ev::Active(w, _) | Ev::Cmd(Who::Win(w), _) | Ev::PopupSize(w, ..) | Ev::Remote(w, _) | Ev::Open(w, ..) => self.focus_win(*w),
             Ev::Page(id, ..)
             | Ev::Title(id, _)
             | Ev::Url(id, _)
@@ -2967,7 +3194,8 @@ impl App {
                 }
             }
             Ev::Moving(..) => {}
-            Ev::NewWin(_) | Ev::PopTitle(..) | Ev::PopClose(_) => {} // traités dans la boucle (fenêtres popup)
+            Ev::NewWin(_) | Ev::PopTitle(..) | Ev::PopClose(_) | Ev::PopUrl(..) => {} // traités dans la boucle (fenêtres popup)
+            Ev::Open(_, u, src) => self.open_from(&u, src),
             Ev::Media(v) => self.js(&format!("MEDIA({v})")),
             Ev::Upd(v) => {
                 let st = v["state"].as_str().unwrap_or("");
@@ -3048,42 +3276,52 @@ impl App {
                 // page « nouvel onglet » interne de Chromium → onglet vide de Plume
                 let u = if u.starts_with("chrome-search://") || u.starts_with("edge://newtab") { String::new() } else { u };
                 if let Some(i) = self.idx(id) {
+                    // la barre dit toujours ce qui est affiché, about:blank compris (une page qui ouvre une fenêtre
+                    // peut la renvoyer vers about:blank et y écrire). Seule exception : la page de blocage du mode
+                    // focus, que Plume affiche lui-même à la place du site en pause.
+                    let u = match &self.tabs[i].focus_url {
+                        Some(f) if u == "about:blank" => f.clone(),
+                        _ => {
+                            self.tabs[i].focus_url = None;
+                            u
+                        }
+                    };
+                    if self.tabs[i].committed && u == self.tabs[i].url {
+                        return; // même document (fin de navigation)
+                    }
+                    self.tabs[i].committed = true;
                     if !self.tabs[i].private {
                         let c = self.tabs[i].cont;
                         self.note_visit(c, &u);
                     }
-                    if u != "about:blank" || self.tabs[i].url.is_empty() {
-                        // un document s'affiche (site, PDF, image) : l'onglet n'est plus un simple lien de téléchargement
-                        if !u.is_empty() && u != "about:blank" {
-                            self.tabs[i].opener = 0;
-                        }
-                        self.si_moved(i, &u);
-                        if host_of(&u) != host_of(&self.tabs[i].url) {
-                            self.tabs[i].fav.clear();
-                            // « Enregistrer le mot de passe ? » survit une minute aux redirections qui suivent une
-                            // connexion (accounts.google.com → mail.google.com, login.site → app.site…) ; les autres
-                            // barres ne concernent que la page qu'on quitte
-                            let save = self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "save");
-                            let fresh = self.pending_pw.as_ref().is_some_and(|p| now_ms().saturating_sub(p["t"].as_u64().unwrap_or(0)) < 60_000);
-                            if !(save && fresh) {
-                                if save {
-                                    self.pending_pw = None; // trop tard : ne sera pas enregistré en douce au prochain déverrouillage
-                                }
-                                self.tabs[i].info = None;
-                            }
-                            self.tabs[i].tint = None;
-                            if self.tabs[i].audio == 2 {
-                                self.tabs[i].audio = 0;
-                            }
-                        }
-                        // Chrome Web Store : proposer d'ajouter l'extension à Plume
-                        if (u.contains("chromewebstore.google.com/detail/") || u.contains("chrome.google.com/webstore/detail/"))
-                            && let Some(sid) = ext::store_id(&u)
-                        {
-                            self.tabs[i].info = Some(json!({"k": "store", "id": sid}));
-                        }
-                        self.tabs[i].url = u;
+                    // un document s'affiche (site, PDF, image) : l'onglet n'est plus un simple lien de téléchargement
+                    if !u.is_empty() && u != "about:blank" {
+                        self.tabs[i].opener = 0;
                     }
+                    self.si_moved(i, &u);
+                    if host_of(&u) != host_of(&self.tabs[i].url) {
+                        self.tabs[i].fav.clear();
+                        // « Enregistrer le mot de passe ? » survit une minute aux redirections qui suivent une
+                        // connexion (accounts.google.com → mail.google.com, login.site → app.site…) ; les autres
+                        // barres ne concernent que la page qu'on quitte
+                        let save = self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "save");
+                        let fresh = self.tabs[i].pend_pw.as_ref().is_some_and(|p| now_ms().saturating_sub(p["t"].as_u64().unwrap_or(0)) < 60_000);
+                        if !(save && fresh) {
+                            if save {
+                                self.tabs[i].pend_pw = None; // trop tard : ne sera pas enregistré en douce au prochain déverrouillage
+                            }
+                            self.tabs[i].info = None;
+                        }
+                        self.tabs[i].tint = None;
+                        if self.tabs[i].audio == 2 {
+                            self.tabs[i].audio = 0;
+                        }
+                    }
+                    // Chrome Web Store (son propre site, pas une adresse qui le contient) : proposer d'ajouter l'extension
+                    if let Some(sid) = guard::store_page_id(&u) {
+                        self.tabs[i].info = Some(json!({"k": "store", "id": sid}));
+                    }
+                    self.tabs[i].url = u;
                     self.push();
                 }
             }
@@ -3091,6 +3329,7 @@ impl App {
                 if let Some(i) = self.idx(id) {
                     self.tabs[i].loading = l;
                     if l {
+                        self.tabs[i].nav += 1; // nouveau document
                         self.tabs[i].blocked = 0;
                         self.tabs[i].bl.clear();
                         self.tabs[i].speaking = false;
@@ -3107,7 +3346,9 @@ impl App {
             Ev::Fav(id, f) => {
                 if let Some(i) = self.idx(id) {
                     let u = self.tabs[i].url.clone();
-                    for h in self.history.iter_mut().chain(self.bookmarks.iter_mut()).filter(|h| h["u"] == u.as_str()) {
+                    // un onglet InPrivate ne change rien au profil normal (historique, favoris)
+                    let keep = !self.tabs[i].private;
+                    for h in self.history.iter_mut().chain(self.bookmarks.iter_mut()).filter(|h| keep && h["u"] == u.as_str()) {
                         h["f"] = json!(f);
                     }
                     self.tabs[i].fav = f;
@@ -3184,32 +3425,17 @@ impl App {
                 self.js(&format!("impDone({})", json!({"b": nb, "h": nh, "errors": r["errors"]})));
             }
             Ev::ExtFetched(r) => match r {
-                Ok((store, dir)) => {
-                    let Some(p7) = self.profile7() else { return };
-                    let p = self.proxy.clone();
-                    let d2 = dir.clone();
-                    unsafe {
-                        let res = p7.AddBrowserExtension(
-                            &HSTRING::from(dir.as_path()),
-                            &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |res, e| {
-                                let out = match (res, e) {
-                                    (Ok(()), Some(e)) => {
-                                        let (mut id, mut name) = (PWSTR::null(), PWSTR::null());
-                                        e.Id(&mut id)?;
-                                        e.Name(&mut name)?;
-                                        Ok((webview2_com::take_pwstr(id), webview2_com::take_pwstr(name), d2))
-                                    }
-                                    (r, _) => Err(format!("{:?}", r.err())),
-                                };
-                                let _ = p.send_event(Ev::ExtAdded(out));
-                                Ok(())
-                            })),
-                        );
-                        if let Err(e) = res {
-                            self.js(&format!("extErr({})", json!(e.message())));
-                        }
+                // téléchargée : Plume montre son nom et les sites auxquels elle aura accès, la personne confirme
+                Ok((_, dir)) => {
+                    let m = ext::manifest(&dir);
+                    let (all, hosts) = guard::ext_hosts(&m);
+                    self.ext_drop();
+                    self.ext_pending = Some(dir.clone());
+                    let i = self.active;
+                    if let Some(t) = self.tabs.get_mut(i) {
+                        t.info = Some(json!({"k": "ext-ok", "name": ext::manifest_name(&dir, &m), "all": all, "hosts": hosts}));
                     }
-                    let _ = store;
+                    self.push();
                 }
                 Err(e) => self.js(&format!("extErr({})", json!(e))),
             },
@@ -3247,46 +3473,93 @@ impl App {
         }
     }
 
-    /// Messages des pages web (script page.js). L'origine vient de WebView2, pas de la page.
+    /// Messages des pages web (script page.js). L'origine vient de WebView2, pas de la page. La page peut envoyer
+    /// n'importe quoi (page.js tourne dans son propre monde) : ce qui agit au-delà de la page elle-même n'est accepté
+    /// que juste après une vraie action de la personne dans cette page (clic, touche), vérifiée par Plume.
     fn on_page(&mut self, id: u32, uri: &str, body: &str) {
         let Some(i) = self.idx(id) else { return };
         let v: Value = serde_json::from_str(body).unwrap_or_default();
+        let gated = match v["c"].as_str().unwrap_or("") {
+            "pw-get" | "open-bg" | "peek" | "gesture" | "focus-close" | "focus-more" => true,
+            // se protéger de la mise en veille : seulement après une action de la personne ; en sortir, toujours
+            "form" | "call" => v["on"] == true,
+            _ => false,
+        };
+        if gated {
+            self.with_gesture(i, uri.to_string(), v);
+        } else {
+            self.on_page_cmd(i, uri, &v, false);
+        }
+    }
+
+    /// Vérifie que la page vient d'être utilisée par la personne (activation d'un vrai clic ou d'une vraie touche,
+    /// lue par Plume dans un monde isolé où la page ne peut rien changer), puis traite le message avec ce résultat.
+    fn with_gesture(&mut self, i: usize, uri: String, v: Value) {
+        let (id, nav) = (self.tabs[i].id, self.tabs[i].nav);
+        let Some(core) = self.tabs[i].view.as_ref().map(|w| w.webview()) else { return };
+        // une page qui envoie sans arrêt ne fait pas travailler Plume sans fin
+        if !self.rate.allow(id.wrapping_add(1 << 31), 30, Duration::from_secs(10)) {
+            return;
+        }
+        let p = self.proxy.clone();
+        unsafe {
+            site07::user_active(&core, move |on| {
+                let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| {
+                    if app.focus_tab(id)
+                        && let Some(i) = app.idx(id)
+                        && app.tabs[i].nav == nav
+                    {
+                        app.on_page_cmd(i, &uri, &v, on);
+                    }
+                })));
+            });
+        }
+    }
+
+    /// `trusted` : la personne vient d'agir dans cette page (voir with_gesture).
+    fn on_page_cmd(&mut self, i: usize, uri: &str, v: &Value, trusted: bool) {
         let host = import::host_of(uri);
         let web = uri.starts_with("https://") || uri.starts_with("http://");
         match v["c"].as_str().unwrap_or("") {
-            "pw-get" if web && !self.tabs[i].private => self.pw_request(i, &host),
+            "pw-get" if web && !self.tabs[i].private => self.pw_request(i, uri, trusted),
             "pw-save" if web && !self.tabs[i].private => {
                 let (u, p) = (str_of(&v["u"]), str_of(&v["p"]));
-                if p.is_empty() || p.len() > 512 || strs(&self.cfg["never"]).contains(&host) {
+                if p.is_empty() || p.len() > 512 || u.len() > 512 || strs(&self.cfg["never"]).contains(&host) {
                     return;
                 }
+                let scheme = if uri.starts_with("https://") { "https" } else { "http" };
                 let mut upd = false;
                 if self.vault.unlocked() {
-                    match self.vault.matches(&host).iter().find(|x| x["u"] == u.as_str()) {
+                    let same = self.vault.items.iter().find(|x| guard::login_fit(x, uri) == guard::Fit::Exact && x["u"] == u.as_str());
+                    match same {
                         Some(x) if x["p"] == p.as_str() => return,
                         Some(_) => upd = true,
                         None => {}
                     }
                 }
-                self.pending_pw = Some(json!({"o": host, "u": u, "p": p, "t": now_ms()}));
+                // gardé dans l'onglet : « Enregistrer » sur la barre de cet onglet enregistre ces identifiants-là
+                self.tabs[i].pend_pw = Some(json!({"o": host, "s": scheme, "u": u, "p": p, "t": now_ms()}));
                 self.tabs[i].info = Some(json!({"k": "save", "host": host, "u": u, "upd": upd}));
             }
+            // réglages du mode lecture (boutons A−, A+, Thème) : une taille et un thème, rien d'autre
             "reader-pref" => {
-                self.cfg["readerSize"] = v["size"].clone();
-                self.cfg["readerTheme"] = v["theme"].clone();
+                if let Some((size, theme)) = guard::reader_pref(v) {
+                    self.cfg["readerSize"] = json!(size);
+                    self.cfg["readerTheme"] = json!(theme);
+                }
             }
             "speak" => self.tabs[i].speaking = v["on"] == true,
             "form" => {
-                self.tabs[i].dirty = v["on"] == true;
+                self.tabs[i].dirty = v["on"] == true && trusted;
                 return;
             }
             "call" => {
-                self.tabs[i].call = v["on"] == true;
+                self.tabs[i].call = v["on"] == true && trusted;
                 return;
             }
             other => {
                 let c = other.to_string();
-                self.on_page07(i, &c, &v);
+                self.on_page07(i, &c, v, trusted);
                 return;
             }
         }
@@ -3379,6 +3652,13 @@ impl App {
             }
             "update-install" => self.update_install(),
             "update-restart" => self.update_restart(),
+            "go" if v["drop"] == true => {
+                // lien lâché par la personne sur la page de démarrage d'un onglet vide
+                let u = s("u").trim().to_string();
+                if guard::may_open(&u, guard::Src::Drop) {
+                    self.go(&u);
+                }
+            }
             "go" => self.go(&s("u")),
             "new" => self.cmd(Cmd::NewTab),
             "private" => self.cmd(Cmd::Private),
@@ -3440,11 +3720,8 @@ impl App {
             "media-get" => {
                 media::start(s("u"), s("kind"), s("fmt"), v["h"].as_u64().unwrap_or(0), s("title"), self.proxy.clone());
             }
-            "open" => {
-                let u = self.to_url(&s("u"));
-                let p = self.tabs.get(self.active).is_some_and(|t| t.private);
-                self.new_tab(Some(u), true, p)
-            }
+            // ouvert depuis l'interface (favori, historique, menu) ou lien lâché sur la barre d'onglets
+            "open" => self.open_from(&s("u"), if v["drop"] == true { guard::Src::Drop } else { guard::Src::Typed }),
             "close" => {
                 if let Some(i) = self.idx(id) {
                     self.close_tab(i)
@@ -3718,14 +3995,15 @@ impl App {
                 match s("a").as_str() {
                     "save" => {
                         if self.vault.unlocked() {
-                            self.after_unlock();
+                            self.save_pending(i, &str_of(&info["host"]));
+                            self.sync_pw_hosts();
                         } else {
                             self.tabs[i].info = Some(info); // garde la barre jusqu'au déverrouillage
                             self.js(if self.vault.exists() { "openUnlock()" } else { "openPanel('set','pw')" });
                         }
                     }
                     "never" => {
-                        self.pending_pw = None;
+                        self.tabs[i].pend_pw = None;
                         if let Some(h) = info["host"].as_str() {
                             let h = h.to_string();
                             self.toggle_list("never", &h);
@@ -3735,15 +4013,20 @@ impl App {
                         self.tabs[i].info = Some(info);
                         self.js("openUnlock()");
                     }
+                    // compte choisi par la personne dans la barre : pour le document qui l'a demandé seulement
                     "fill" => {
-                        let host = str_of(&info["host"]);
                         let k = v["i"].as_u64().unwrap_or(0) as usize;
-                        let pick = self.vault.matches(&host).get(k).map(|x| (*x).clone());
-                        if let Some(x) = pick {
+                        let pick = info["ids"].get(k).and_then(|x| x.as_u64()).and_then(|x| self.vault.items.get(x as usize)).cloned();
+                        if let Some(x) = pick
+                            && info["nav"].as_u64() == Some(self.tabs[i].nav)
+                            && self.tabs[i].url == str_of(&info["url"])
+                        {
                             self.fill(i, &x);
                         }
                     }
                     "store" => self.install_ext(&str_of(&info["id"])),
+                    // extension téléchargée, nom et accès montrés : la personne confirme
+                    "ext-ok" => self.ext_confirm(),
                     "reload" => {
                         if let Some(w) = &self.tabs[i].view {
                             let _ = w.reload();
@@ -3755,7 +4038,10 @@ impl App {
                         self.cfg["ext"] = json!(true);
                         self.restart();
                     }
-                    _ => self.pending_pw = None,
+                    _ => {
+                        self.tabs[i].pend_pw = None;
+                        self.ext_drop();
+                    }
                 }
                 self.push();
             }
@@ -3806,8 +4092,9 @@ impl App {
             "vault-add" => {
                 if self.vault.unlocked() {
                     let host = import::host_of(&s("o"));
+                    let scheme = if s("o").trim().to_ascii_lowercase().starts_with("http://") { "http" } else { "https" };
                     if !host.is_empty() && !s("p").is_empty() {
-                        self.vault.upsert(json!({"o": host, "u": s("u"), "p": s("p"), "t": now_ms()}));
+                        self.vault.upsert(json!({"o": host, "s": scheme, "u": s("u"), "p": s("p"), "t": now_ms()}));
                         let _ = self.vault.save();
                         self.pw_hibp_one(&s("p"));
                         self.sync_pw_hosts();
@@ -4083,7 +4370,7 @@ fn make_window(target: &EventLoopWindowTarget<Ev>, pos: Option<tao::dpi::Physica
 
 /// Interface (onglets, barre d'adresse, panneaux) d'une fenêtre, servie par plume://.
 fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev>, wid: u32) -> WebView {
-    let p = proxy.clone();
+    let (p, pn) = (proxy.clone(), proxy.clone());
     let ui = base
         .with_custom_protocol("plume".into(), |_, req| {
             // images de la nouvelle page (#27) : plume://ui/ntp/image, plume://ui/ntp/daily
@@ -4112,14 +4399,32 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
         .with_default_context_menus(false)
         .with_browser_accelerator_keys(false)
         .with_hotkeys_zoom(false)
+        // le canal de l'interface : seul le document de l'interface (plume.ui, cadre principal : WebView2 ne livre
+        // ici que les messages du document principal) parle à Plume ; tout autre expéditeur est ignoré
         .with_ipc_handler(move |r| {
-            let _ = p.send_event(Ev::Ui(wid, r.body().clone()));
+            if guard::is_ui_origin(&r.uri().to_string()) {
+                let _ = p.send_event(Ev::Ui(wid, r.body().clone()));
+            }
         })
+        // la vue de l'interface ne quitte jamais son origine : un lien lâché dessus (ou toute autre navigation) est
+        // annulé, et une adresse http(s) s'ouvre dans un onglet
+        .with_navigation_handler(move |uri| {
+            if guard::is_ui_origin(&uri) {
+                return true;
+            }
+            let _ = pn.send_event(Ev::Open(wid, uri, guard::Src::Page));
+            false
+        })
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .build_as_child(window)
         .expect("ui");
     clip_siblings(&ui);
     unsafe {
         let _ = hook_accel(&ui.controller(), proxy, Who::Win(wid));
+        // SmartScreen vérifie les pages web, pas l'interface de Plume (servie par Plume lui-même)
+        if let Ok(s9) = ui.webview().Settings().and_then(|s| s.cast::<ICoreWebView2Settings9>()) {
+            let _ = s9.SetIsReputationCheckingRequired(false);
+        }
     }
     ui
 }
@@ -4381,9 +4686,15 @@ unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<(
             &mut tok,
         )?;
         // https://localhost… sur un serveur de dev en HTTP → on réessaie en http:// (comme Chrome)
+        let pc = proxy.clone();
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |s, args| {
                 if let (Some(s), Some(args)) = (s, args) {
+                    // navigation finie, arrêtée ou refusée (204, stop()) : la barre reprend le document affiché
+                    let mut cur = PWSTR::null();
+                    if s.Source(&mut cur).is_ok() {
+                        let _ = pc.send_event(Ev::Url(id, webview2_com::take_pwstr(cur)));
+                    }
                     let mut ok = BOOL(0);
                     let mut st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
                     args.IsSuccess(&mut ok)?;
@@ -4646,6 +4957,78 @@ fn is_local(s: &str) -> bool {
         || h.starts_with("10.")
         || h.starts_with("192.168.")
         || (h.starts_with("172.") && (16..32).contains(&second))
+}
+
+/// Hauteur (px logiques) de la ligne d'adresse des fenêtres popup.
+const POPUP_STRIP: f64 = 30.0;
+
+/// Ligne d'adresse d'une fenêtre popup : un champ Windows en lecture seule (la page ne peut ni le couvrir ni
+/// l'imiter, il est hors de sa vue). Renvoie son HWND.
+fn popup_strip(win: &Window) -> isize {
+    static FONT: OnceLock<isize> = OnceLock::new();
+    unsafe {
+        let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | (ES_READONLY as u32) | (ES_AUTOHSCROLL as u32));
+        let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), w!(""), style, 0, 0, 10, 10, Some(HWND(win.hwnd() as _)), None, None, None)
+            .map(|h| h.0 as isize)
+            .unwrap_or(0);
+        if h != 0 {
+            let k = win.scale_factor();
+            let font = *FONT.get_or_init(|| {
+                CreateFontW(
+                    -((14.0 * k) as i32),
+                    0,
+                    0,
+                    0,
+                    400,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,
+                    CLEARTYPE_QUALITY,
+                    0,
+                    w!("Segoe UI"),
+                )
+                .0 as isize
+            });
+            SendMessageW(HWND(h as _), WM_SETFONT, Some(WPARAM(font as usize)), Some(LPARAM(1)));
+        }
+        h
+    }
+}
+
+/// Ce que montre la ligne d'adresse : l'origine du document (https), « Non sécurisé » devant une page http,
+/// sinon l'adresse elle-même (about:blank, data:…), jamais le titre que la page choisit.
+fn popup_label(url: &str, not_secure: &str) -> String {
+    match site07::origin(url) {
+        Some(o) if o.starts_with("https://") => o,
+        Some(o) => format!("{not_secure} — {o}"),
+        None => url.chars().take(200).collect(),
+    }
+}
+
+fn popup_address(edit: isize, url: &str) {
+    if edit != 0 {
+        let text = popup_label(url, i18n::tr("Not secure"));
+        unsafe {
+            let _ = SetWindowTextW(HWND(edit as _), &HSTRING::from(text));
+        }
+    }
+}
+
+/// La ligne d'adresse en haut de la fenêtre popup, la page dessous.
+fn popup_layout(win: &Window, v: &WebView, edit: isize) {
+    let s = win.inner_size();
+    let k = win.scale_factor();
+    let strip = (POPUP_STRIP * k).round() as u32;
+    unsafe {
+        let m = (8.0 * k) as i32;
+        let eh = (20.0 * k) as i32;
+        let _ = MoveWindow(HWND(edit as _), m, (strip as i32 - eh) / 2, s.width as i32 - 2 * m, eh, true);
+    }
+    let _ =
+        v.set_bounds(Rect { position: PhysicalPosition::new(0, strip as i32).into(), size: PhysicalSize::new(s.width, s.height.saturating_sub(strip)).into() });
 }
 
 /// Les vues de wry ne se découpent pas entre elles (pas de WS_CLIPSIBLINGS) : sans ça, la page

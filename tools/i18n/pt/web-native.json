@@ -1,8 +1,5 @@
 {
- "0": "Desinstalar o Plume?\n\nSeus favoritos, histórico e senhas são mantidos, a menos que você escolha excluí-los na próxima etapa.",
  "1": "Feche o Plume e desinstale de novo.",
- "2": "Excluir também seus dados do Plume (favoritos, histórico, senhas, extensões)?\n\nIsso não pode ser desfeito.",
- "3": "O Plume foi desinstalado.",
  "4": "Navegador leve para Windows",
  "5": "Documento HTML do Plume",
  "6": "Um download está em andamento. Ele vai parar se você fechar o Plume.\n\nFechar o Plume mesmo assim?",
@@ -35,5 +32,10 @@
  "33": "A extensão não tem manifest.json",
  "34": "Não é um arquivo de extensão (a extensão ainda está disponível?)",
  "35": "O arquivo da extensão está incompleto",
- "36": "ffmpeg.exe não está no download"
+ "36": "ffmpeg.exe não está no download",
+ "37": "Desinstalar o Plume Web?\n\nSeus favoritos, histórico e senhas são mantidos, a menos que você escolha excluí-los na próxima etapa.",
+ "38": "Excluir também os dados do Plume Web (favoritos, histórico, as senhas salvas nele, logins em sites, extensões, configurações)?\n\nOs outros apps Plume mantêm os dados deles. Isso não pode ser desfeito.",
+ "39": "O Plume Web foi desinstalado.",
+ "40": "Plume: preencher sua senha em {site}",
+ "41": "Não seguro"
 }

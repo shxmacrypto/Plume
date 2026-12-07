@@ -90,8 +90,8 @@
    "id": 12,
    "field": "locked",
    "n": 0,
-   "en": "Locked for a few minutes: too many wrong codes",
-   "fr": "Bloqué quelques minutes : trop de codes faux"
+   "en": "Wrong codes were tried: that device is blocked for a few minutes",
+   "fr": "Des codes faux ont été essayés : cet appareil est bloqué quelques minutes"
   },
   {
    "id": 13,

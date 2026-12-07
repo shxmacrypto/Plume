@@ -648,14 +648,29 @@
    "fr": "Importée : {a} titres"
   },
   {
+   "id": 499,
+   "en": "This link gave {a} of the {b} songs of the playlist.",
+   "fr": "Ce lien a donné {a} des {b} titres de la playlist."
+  },
+  {
+   "id": 500,
+   "en": "Import stopped.",
+   "fr": "Import arrêté."
+  },
+  {
+   "id": 501,
+   "en": "Reading the playlist's page: {a} of {b} songs",
+   "fr": "Lecture de la page de la playlist : {a} titres sur {b}"
+  },
+  {
+   "id": 502,
+   "en": "Import stopped: {n} songs kept in {name}.",
+   "fr": "Import arrêté : {n} titres gardés dans {name}."
+  },
+  {
    "id": 89,
    "en": "Paste copied songs",
    "fr": "Coller les titres copiés"
-  },
-  {
-   "id": 90,
-   "en": "Link: 100 songs max",
-   "fr": "Lien : 100 titres max"
   },
   {
    "id": 91,
@@ -2336,6 +2351,296 @@
    "id": 466,
    "en": "Normal",
    "fr": "Normal"
+  },
+  {
+   "id": 503,
+   "en": "Loading…",
+   "fr": "Chargement…"
+  },
+  {
+   "id": 504,
+   "en": "Show all ({n})",
+   "fr": "Tout afficher ({n})"
+  },
+  {
+   "id": 505,
+   "en": "Show less",
+   "fr": "Afficher moins"
+  },
+  {
+   "id": 506,
+   "en": "1 song in your library",
+   "fr": "1 titre dans votre bibliothèque"
+  },
+  {
+   "id": 507,
+   "en": "{n} songs in your library",
+   "fr": "{n} titres dans votre bibliothèque"
+  },
+  {
+   "id": 508,
+   "en": "YouTube Music could not be reached. What your library holds is below.",
+   "fr": "YouTube Music est injoignable. Voici ce que contient votre bibliothèque."
+  },
+  {
+   "id": 509,
+   "en": "This artist was not found on YouTube Music.",
+   "fr": "Cet artiste est introuvable sur YouTube Music."
+  },
+  {
+   "id": 510,
+   "en": "Which artist do you mean?",
+   "fr": "De quel artiste s'agit-il ?"
+  },
+  {
+   "id": 511,
+   "en": "YouTube Music has nothing more by this artist.",
+   "fr": "YouTube Music n'a rien d'autre de cet artiste."
+  },
+  {
+   "id": 512,
+   "en": "Popular",
+   "fr": "Populaires"
+  },
+  {
+   "id": 513,
+   "en": "Singles and EPs",
+   "fr": "Singles et EP"
+  },
+  {
+   "id": 514,
+   "en": "Music videos",
+   "fr": "Clips vidéo"
+  },
+  {
+   "id": 515,
+   "en": "Appears on",
+   "fr": "Apparaît sur"
+  },
+  {
+   "id": 516,
+   "en": "Fans also like",
+   "fr": "Les fans aiment aussi"
+  },
+  {
+   "id": 517,
+   "en": "Remove from the queue",
+   "fr": "Retirer de la file d'attente"
+  },
+  {
+   "id": 518,
+   "en": "Finding songs like this one…",
+   "fr": "Recherche de titres similaires…"
+  },
+  {
+   "id": 519,
+   "en": "Next: {s}",
+   "fr": "À suivre : {s}"
+  },
+  {
+   "id": 558,
+   "en": "(file name)",
+   "fr": "(nom du fichier)"
+  },
+  {
+   "id": 561,
+   "en": "Files with no title in their tags: {n}. The name of the file (without its extension) is sent as the title, marked below",
+   "fr": "Fichiers sans titre dans leurs tags : {n}. Le nom du fichier (sans son extension) est envoyé comme titre, signalé ci-dessous"
+  },
+  {
+   "id": 560,
+   "en": "Your library could not be read (another program is using it). Changes will not be saved until Plume Music is restarted.",
+   "fr": "Votre bibliothèque n'a pas pu être lue (un autre programme l'utilise). Les changements ne seront pas enregistrés avant le redémarrage de Plume Music."
+  },
+  {
+   "id": 520,
+   "en": "The queue: pick a song (then Alt + ↑ / ↓ to move it, Delete to remove it)",
+   "fr": "La file d'attente : choisir un titre (puis Alt + ↑ / ↓ pour le déplacer, Suppr pour le retirer)"
+  },
+  {
+   "id": 521,
+   "en": "The menu of the selected song (Go to artist…)",
+   "fr": "Le menu du titre sélectionné (Voir l'artiste…)"
+  },
+  {
+   "id": 522,
+   "en": "Around {a}",
+   "fr": "Autour de {a}"
+  },
+  {
+   "id": 523,
+   "en": "Played a lot lately",
+   "fr": "Beaucoup écoutés ces temps-ci"
+  },
+  {
+   "id": 524,
+   "en": "Not heard in a while",
+   "fr": "Pas écoutés depuis un moment"
+  },
+  {
+   "id": 525,
+   "en": "New to you",
+   "fr": "Nouveau pour vous"
+  },
+  {
+   "id": 526,
+   "en": "{g} you love",
+   "fr": "{g} que vous aimez"
+  },
+  {
+   "id": 527,
+   "en": "With {a}",
+   "fr": "Avec {a}"
+  },
+  {
+   "id": 528,
+   "en": "Their songs, and songs like them",
+   "fr": "Ses titres, et des titres proches"
+  },
+  {
+   "id": 529,
+   "en": "The songs you come back to these days",
+   "fr": "Les titres auxquels vous revenez ces jours-ci"
+  },
+  {
+   "id": 530,
+   "en": "Songs you loved, not played for a while",
+   "fr": "Des titres aimés, pas écoutés depuis un moment"
+  },
+  {
+   "id": 531,
+   "en": "Songs you have never played, close to your taste",
+   "fr": "Des titres jamais écoutés, proches de vos goûts"
+  },
+  {
+   "id": 532,
+   "en": "Your favourites of this genre",
+   "fr": "Vos préférés de ce genre"
+  },
+  {
+   "id": 533,
+   "en": "Mixes made for you come after a few days of listening.",
+   "fr": "Les mixes faits pour vous arrivent après quelques jours d'écoute."
+  },
+  {
+   "id": 534,
+   "en": "Share on Plume Music",
+   "fr": "Partager sur Plume Music"
+  },
+  {
+   "id": 535,
+   "en": "Name: {s}",
+   "fr": "Nom : {s}"
+  },
+  {
+   "id": 536,
+   "en": "Community playlists",
+   "fr": "Playlists de la communauté"
+  },
+  {
+   "id": 537,
+   "en": "Community playlist",
+   "fr": "Playlist de la communauté"
+  },
+  {
+   "id": 538,
+   "en": "by {s}",
+   "fr": "par {s}"
+  },
+  {
+   "id": 539,
+   "en": "Finding {n} songs on YouTube Music…",
+   "fr": "Recherche de {n} titres sur YouTube Music…"
+  },
+  {
+   "id": 540,
+   "en": "{n} songs were not found on YouTube Music.",
+   "fr": "{n} titres n'ont pas été trouvés sur YouTube Music."
+  },
+  {
+   "id": 541,
+   "en": "Could not reach Plume's site. Check your connection and try again.",
+   "fr": "Impossible de joindre le site de Plume. Vérifiez votre connexion et réessayez."
+  },
+  {
+   "id": 542,
+   "en": "Too many playlists are being shared right now. Try again in a few minutes.",
+   "fr": "Trop de playlists sont partagées en ce moment. Réessayez dans quelques minutes."
+  },
+  {
+   "id": 543,
+   "en": "Sharing is switched off for now. Try again another day.",
+   "fr": "Le partage est désactivé pour le moment. Réessayez un autre jour."
+  },
+  {
+   "id": 544,
+   "en": "Plume's site refused this playlist ({s}).",
+   "fr": "Le site de Plume a refusé cette playlist ({s})."
+  },
+  {
+   "id": 545,
+   "en": "Plume's site could not pass it on. Try again later.",
+   "fr": "Le site de Plume n'a pas pu la transmettre. Réessayez plus tard."
+  },
+  {
+   "id": 546,
+   "en": "A playlist needs at least 2 songs to be shared.",
+   "fr": "Il faut au moins 2 titres pour partager une playlist."
+  },
+  {
+   "id": 547,
+   "en": "One share a minute: try again in {n} s.",
+   "fr": "Un partage par minute : réessayez dans {n} s."
+  },
+  {
+   "id": 548,
+   "en": "This playlist is sent to the Plume team. If they like it, it appears in the Community playlists on everyone's home. What is sent:",
+   "fr": "Cette playlist est envoyée à l'équipe Plume. Si elle lui plaît, elle apparaît dans les playlists de la communauté, sur l'accueil de tout le monde. Ce qui est envoyé :"
+  },
+  {
+   "id": 549,
+   "en": "{n} songs: title, artist, album, length and YouTube link",
+   "fr": "{n} titres : titre, artiste, album, durée et lien YouTube"
+  },
+  {
+   "id": 550,
+   "en": "{n} songs that are only files on your PC: their title and artist only",
+   "fr": "{n} titres qui ne sont que des fichiers sur votre PC : leur titre et leur artiste seulement"
+  },
+  {
+   "id": 551,
+   "en": "{n} songs are not sent (past 300, or without a title)",
+   "fr": "{n} titres ne sont pas envoyés (au-delà de 300, ou sans titre)"
+  },
+  {
+   "id": 552,
+   "en": "Nothing else: no account, no file path, nothing about your PC.",
+   "fr": "Rien d'autre : pas de compte, pas de chemin de fichier, rien sur votre PC."
+  },
+  {
+   "id": 553,
+   "en": "Sending…",
+   "fr": "Envoi…"
+  },
+  {
+   "id": 554,
+   "en": "Sent. The Plume team looks at it before it appears on everyone's home.",
+   "fr": "Envoyée. L'équipe Plume la regarde avant qu'elle apparaisse sur l'accueil de tout le monde."
+  },
+  {
+   "id": 555,
+   "en": "A few words about it (optional)",
+   "fr": "Quelques mots sur elle (facultatif)"
+  },
+  {
+   "id": 556,
+   "en": "Sign with a name (optional)",
+   "fr": "Signer d'un nom (facultatif)"
+  },
+  {
+   "id": 557,
+   "en": "Send",
+   "fr": "Envoyer"
   },
   {
    "id": 467,

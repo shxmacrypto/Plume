@@ -30,8 +30,25 @@ pub fn request(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>) -
 }
 
 fn request_max(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> {
+    request_as(method, url, UA, headers, body, max)
+}
+
+/// As `request`, with a user agent of its own (Plume's relays want to know which app speaks).
+pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> {
     let mut out = Vec::new();
-    let status = request_with(method, url, headers, body, &mut |_, b| {
+    let status = request_with(method, url, agent, headers, body, false, &mut |_, b| {
+        out.extend_from_slice(b);
+        if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
+    })?;
+    Ok((status, out))
+}
+
+/// A POST sent once by this code: never again by itself, never redirected (the server may have acted on it). Note:
+/// WinINet itself may still send it again when the connection is cut before an answer; what is posted carries an id
+/// the server uses to see it once.
+pub fn post_once(url: &str, agent: &str, headers: &[&str], body: &[u8], max: usize) -> Result<(u16, Vec<u8>), String> {
+    let mut out = Vec::new();
+    let status = request_with("POST", url, agent, headers, Some(body), true, &mut |_, b| {
         out.extend_from_slice(b);
         if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
     })?;
@@ -44,10 +61,10 @@ pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>;
 /// A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound. `sink` stops
 /// the transfer by returning an error.
 pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> {
-    request_with("GET", url, headers, None, sink)
+    request_with("GET", url, UA, headers, None, false, sink)
 }
 
-fn request_with(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, sink: Sink) -> Result<u16, String> {
+fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, sink: Sink) -> Result<u16, String> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -64,7 +81,7 @@ fn request_with(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, 
         _ => (hostport, if secure { 443 } else { 80 }),
     };
     unsafe {
-        let net = H(InternetOpenW(&HSTRING::from(UA), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0));
+        let net = H(InternetOpenW(&HSTRING::from(agent), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0));
         if net.0.is_null() {
             return Err("network unavailable".into());
         }
@@ -79,6 +96,9 @@ fn request_with(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, 
         let mut flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_COOKIES;
         if secure {
             flags |= INTERNET_FLAG_SECURE;
+        }
+        if once {
+            flags |= INTERNET_FLAG_NO_AUTO_REDIRECT;
         }
         let req = H(HttpOpenRequestW(conn.0, &HSTRING::from(method), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), None, flags, None));
         if req.0.is_null() {
@@ -127,6 +147,13 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
 
 pub fn get_text(url: &str) -> Result<String, String> {
     get(url).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// A page asked for under another name than a browser's (some sites draw the whole page on their side for a program,
+/// and only an empty shell for a browser that runs their script). (status, body)
+pub fn get_text_as(url: &str, ua: &str) -> Result<(u16, String), String> {
+    request_as("GET", url, ua, &["Accept: text/html,*/*", "Accept-Language: en-US,en;q=0.9"], None, MAX)
+        .map(|(s, b)| (s, String::from_utf8_lossy(&b).into_owned()))
 }
 
 pub fn get_json(url: &str) -> Result<serde_json::Value, String> {

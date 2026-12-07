@@ -581,6 +581,8 @@ pub enum Error {
     NeedPassword,
     /// The password does not open it (or the file is damaged: the two cannot be told apart).
     WrongPassword,
+    /// The disk has not enough free space for what the restore unpacks (these many bytes).
+    NoRoom(u64),
 }
 
 impl From<io::Error> for Error {
@@ -613,9 +615,13 @@ pub const KDF: (u32, u32, u32) = (1024, 1, 1);
 /// The shortest password accepted.
 pub const MIN_PASSWORD: usize = 8;
 
+/// The most a file may ask of Argon2id (memory KiB, passes, lanes): four times what Plume writes ([`KDF`]), so
+/// opening a crafted file can neither take minutes nor exhaust the memory of a small PC.
+const KDF_MAX: (u32, u32, u32) = (256 * 1024, 8, 4);
+
 fn derive(pw: &str, salt: &[u8], kdf: (u32, u32, u32)) -> Result<Zeroizing<[u8; 32]>, Error> {
     // a file asking for absurd parameters is not ours (and must not eat all the memory)
-    if kdf.0 < 8 || kdf.0 > 1 << 21 || kdf.1 == 0 || kdf.1 > 64 || kdf.2 == 0 || kdf.2 > 16 {
+    if kdf.0 < 8 || kdf.0 > KDF_MAX.0 || kdf.1 == 0 || kdf.1 > KDF_MAX.1 || kdf.2 == 0 || kdf.2 > KDF_MAX.2 {
         return Err(Error::Damaged);
     }
     let params = Params::new(kdf.0, kdf.1, kdf.2, Some(32)).map_err(|_| Error::Damaged)?;
@@ -1029,8 +1035,16 @@ impl Pack {
         pack.date = v["date"].as_str().unwrap_or("").to_string();
         pack.pc = v["pc"].as_str().unwrap_or("").to_string();
         pack.created = v["created"].as_u64().unwrap_or(0);
+        // the table must be exactly what `write_pack` writes: each app once, each file once, the files one after the
+        // other from the start of the stream up to the manifest (no gap, no overlap). An app listed twice would be
+        // swapped twice and overwrite the copies a restore keeps aside; files sharing bytes would make a small file
+        // ask for any amount of disk.
+        let mut next = 0u64;
         for a in v["apps"].as_array().ok_or(Error::Damaged)? {
             let entry = a["key"].as_str().and_then(entry).ok_or(Error::Damaged)?;
+            if pack.apps.iter().any(|p| p.entry == entry) {
+                return Err(Error::Damaged);
+            }
             let e = &TABLE[entry];
             let strs =
                 |k: &str| -> Vec<String> { a[k].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
@@ -1054,15 +1068,21 @@ impl Pack {
                 // inside the file, and only a name the app's line allows (so nothing lands outside its folder)
                 if !safe_rel(&path)
                     || !e.allows(&path, &extras)
+                    || off != next
                     || off.checked_add(stored).is_none_or(|end| end > m_off)
                     || (deflate && (size > DEFLATE_MAX || stored > DEFLATE_MAX))
                     || (!deflate && stored != size)
+                    || files.iter().any(|f: &PackFile| f.path.eq_ignore_ascii_case(&path))
                 {
                     return Err(Error::Damaged);
                 }
+                next = off + stored;
                 files.push(PackFile { path, size, sha, off, stored, deflate });
             }
             pack.apps.push(PackApp { entry, extras, left: a["left"].as_bool().unwrap_or(false), dirs, files });
+        }
+        if next != m_off {
+            return Err(Error::Damaged);
         }
         Ok(pack)
     }
@@ -1194,14 +1214,40 @@ fn move_file(from: &Path, to: &Path, journal: &mut Vec<(PathBuf, PathBuf)>) -> R
     if let Some(d) = to.parent() {
         fs::create_dir_all(d)?;
     }
+    // never onto a file that is there (a kept copy above all): a restore only ever moves into empty places
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(Error::Io(format!("{} already exists", to.display())));
+    }
     fs::rename(from, to)?;
     journal.push((from.to_path_buf(), to.to_path_buf()));
     Ok(())
 }
 
+/// Room kept free on the disk after a restore has unpacked everything (Windows and the other programs need some).
+const SPARE: u64 = 256 << 20;
+
+/// The free space on the disk of `dir` for this user (None: unknown).
+fn free_space(dir: &Path) -> Option<u64> {
+    use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::HSTRING};
+    let mut free = 0u64;
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
+/// Unpacking `need` bytes leaves enough room on a disk with `free` bytes free.
+fn fits(need: u64, free: Option<u64>) -> bool {
+    free.is_none_or(|f| need.checked_add(SPARE).is_some_and(|n| n <= f))
+}
+
 /// Puts the apps `chosen` (places in `pack.apps`) back into the Plume folder `root`. `stamp` names the kept folders.
 /// The apps must be closed. `progress(done, total)` in bytes.
 pub fn restore(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str, cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<Restored, Error> {
+    // everything is unpacked next to the apps' folders first: the disk must hold it
+    let need: u64 = chosen.iter().filter_map(|&i| pack.apps.get(i)).map(|a| a.size()).sum();
+    let _ = fs::create_dir_all(root);
+    if !fits(need, free_space(root)) {
+        return Err(Error::NoRoom(need));
+    }
     let stage = root.join(STAGE);
     let _ = fs::remove_dir_all(&stage);
     let r = unpack(pack, chosen, &stage, cancel, progress)
@@ -1378,8 +1424,13 @@ pub fn open_apps(apps: &[App]) -> Vec<App> {
         let keys: Vec<&str> = t.split(|c: char| !c.is_ascii_alphanumeric()).filter(|s| !s.is_empty()).collect();
         return apps.iter().copied().filter(|a| keys.contains(&a.key())).collect();
     }
-    let exes = running_exes();
-    apps.iter().copied().filter(|a| exes.iter().any(|e| e.eq_ignore_ascii_case(a.exe_name()))).collect()
+    open_among(apps, &running_exes())
+}
+
+/// The apps of `apps` that one of these running programs is: its own program, or the one an update set aside while
+/// it ran (`plume-music.old`, `plume-notepad.old2`: the app still runs its version before, with its data open).
+fn open_among(apps: &[App], exes: &[String]) -> Vec<App> {
+    apps.iter().copied().filter(|a| exes.iter().any(|e| e.eq_ignore_ascii_case(a.exe_name()) || crate::stale::app_of(e) == Some(*a))).collect()
 }
 
 fn running_exes() -> Vec<String> {
@@ -1756,6 +1807,121 @@ mod tests {
         forget_kept(&dst).unwrap();
         assert!(Record::load(&dst).is_none());
         assert!(!fs::read_dir(&dst).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("before restore")));
+    }
+
+    /// Rewrites the manifest of a plain file (the files' bytes stay as they are).
+    fn remanifest(file: &Path, edit: impl FnOnce(&mut Value)) {
+        let mut b = fs::read(file).unwrap();
+        let t = b.len() - TRAILER as usize;
+        let u = |i: usize| u64::from_le_bytes(b[t + i..t + i + 8].try_into().unwrap()) as usize;
+        let m_off = HEAD_PLAIN + u(0);
+        let mut v: Value = serde_json::from_slice(&b[m_off..t]).unwrap();
+        edit(&mut v);
+        let m = v.to_string();
+        b.truncate(m_off);
+        b.extend(m.as_bytes());
+        b.extend(((m_off - HEAD_PLAIN) as u64).to_le_bytes());
+        b.extend((m.len() as u64).to_le_bytes());
+        b.extend(Sha256::digest(m.as_bytes()));
+        b.extend(END);
+        fs::write(file, b).unwrap();
+    }
+
+    fn music_pack(t: &Tmp) -> PathBuf {
+        let src = t.0.join("src");
+        fill(&src);
+        let file = t.0.join("m.plumepack");
+        save(&src, &[plan("music"), plan("notepad")], &file, None, &info(), &no(), &mut |_, _| {}).unwrap();
+        assert!(Pack::open(&file, None).is_ok());
+        file
+    }
+
+    #[test]
+    fn a_table_other_than_the_hubs_own_is_refused() {
+        let t = tmp("table");
+        let good = fs::read(music_pack(&t)).unwrap();
+        let file = t.0.join("m.plumepack");
+        let again = |edit: &dyn Fn(&mut Value)| {
+            fs::write(&file, &good).unwrap();
+            remanifest(&file, |v| edit(v));
+            Pack::open(&file, None).err()
+        };
+        // untouched, it opens
+        assert_eq!(again(&|_| {}), None);
+        // the same app twice (the second time with only a folder): refused
+        assert_eq!(
+            again(&|v| {
+                let mut twice = v["apps"][0].clone();
+                twice["files"] = json!([]);
+                twice["dirs"] = json!(["lyrics"]);
+                v["apps"].as_array_mut().unwrap().push(twice);
+            }),
+            Some(Error::Damaged)
+        );
+        // the same file twice in an app (also written differently)
+        assert_eq!(
+            again(&|v| {
+                let mut f = v["apps"][0]["files"][0].clone();
+                f["path"] = json!(f["path"].as_str().unwrap().to_uppercase());
+                v["apps"][0]["files"].as_array_mut().unwrap().insert(1, f);
+            }),
+            Some(Error::Damaged)
+        );
+        // two files sharing the same bytes, or a hole, or bytes nobody owns before the list
+        assert_eq!(again(&|v| v["apps"][0]["files"][1]["offset"] = json!(0)), Some(Error::Damaged));
+        assert_eq!(
+            again(&|v| {
+                let o = v["apps"][0]["files"][1]["offset"].as_u64().unwrap();
+                v["apps"][0]["files"][1]["offset"] = json!(o + 1);
+            }),
+            Some(Error::Damaged)
+        );
+        assert_eq!(
+            again(&|v| {
+                let last = v["apps"][1]["files"].as_array_mut().unwrap();
+                last.pop();
+            }),
+            Some(Error::Damaged)
+        );
+    }
+
+    #[test]
+    fn a_restore_never_writes_over_a_kept_copy() {
+        let t = tmp("kept");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Music\library.json"), b"this PC's playlists");
+        let music = pack.apps.iter().position(|a| TABLE[a.entry].key == "music").unwrap();
+        restore(&pack, &[music], &dst, "same second", &no(), &mut |_, _| {}).unwrap();
+        let kept = dst.join(r"Music (before restore same second)\library.json");
+        assert_eq!(fs::read(&kept).unwrap(), b"this PC's playlists");
+        // a second restore that would keep its copy in the same folder stops, and puts everything back
+        assert!(restore(&pack, &[music], &dst, "same second", &no(), &mut |_, _| {}).is_err());
+        assert_eq!(fs::read(&kept).unwrap(), b"this PC's playlists", "the person's own data was overwritten");
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).unwrap(), fs::read(t.0.join(r"src\Music\library.json")).unwrap());
+    }
+
+    #[test]
+    fn a_file_cannot_ask_for_absurd_work_or_space() {
+        // Argon2id: at most four times what Plume itself asks
+        let salt = [7u8; 16];
+        for kdf in [(512 * 1024, 3, 1), (2 << 20, 64, 1), (1024, 9, 1), (1024, 1, 5), (4, 1, 1), (1024, 0, 1)] {
+            assert_eq!(derive("password", &salt, kdf).err(), Some(Error::Damaged), "{kdf:?}");
+        }
+        assert!(derive("password", &salt, (1024, 1, 1)).is_ok());
+        assert!(KDF_MAX.0 >= 64 * 1024 && KDF_MAX.1 >= 3 && KDF_MAX.2 >= 1, "Plume's own files still open");
+        // the disk must hold what is unpacked, and some more
+        assert!(fits(10, Some(SPARE + 10)) && !fits(11, Some(SPARE + 10)) && !fits(u64::MAX, Some(u64::MAX)) && fits(5, None));
+    }
+
+    #[test]
+    fn an_app_still_running_its_old_program_is_open() {
+        let running = |names: &[&str]| open_among(&[App::Music, App::Notepad, App::Web], &names.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(running(&["explorer.exe", "plume-music.exe"]), [App::Music]);
+        // after an update, the app still runs the program set aside
+        assert_eq!(running(&["plume-music.old"]), [App::Music]);
+        assert_eq!(running(&["PLUME-NOTEPAD.OLD3", "plume.old"]), [App::Notepad, App::Web]);
+        assert!(running(&["plume-suite.old", "plume-music.older", "plume-music.new"]).is_empty());
     }
 
     #[test]

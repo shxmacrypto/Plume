@@ -4,8 +4,32 @@
 (() => {
   if (window.__plume || location.protocol === 'chrome-extension:') return;
   const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch {} };
-  const cfg = () => window.__plumeCfg || {};
   const host = location.hostname.replace(/^www\./, '');
+  // Réglages de Plume pour CETTE page : au tout début du document (avant les scripts de la page), Plume pose sa
+  // configuration complète ; on n'en garde que ce qui concerne ce site et on l'efface. Une page ne voit jamais les
+  // listes de sites de la personne (blocage, sombre, CSS, coup d'œil…), même en détournant des fonctions de base.
+  // Plus tard, Plume n'envoie à une page ouverte que sa propre configuration (même forme, v: 2).
+  const ccHost = () => location.host.replace(/^www\./, '').toLowerCase();
+  function digest(c) {
+    if (!c || typeof c !== 'object') return {};
+    if (c.v === 2) return c;
+    const has = (l, h) => Array.isArray(l) && l.indexOf(h) >= 0;
+    const h = ccHost(), under = (d) => h === d || h.endsWith('.' + d);
+    const na = c.noAuto || [];
+    const ck = Object.keys(c.cc || {}).find(under);
+    return { v: 2, ab: !!c.ab && !has(c.allow, host), dark: c.darkAll ? !has(c.light, host) : has(c.dark, host),
+      auto: has(na, host) || (has(na, '*') && !has(na, '-' + host)), css: ck ? String(c.cc[ck]) : '',
+      ccjs: (c.ccjs || []).some(under), peekSite: has(c.peekSites, host), tint: c.tint, pf: c.pf, pfd: c.pfd, pwo: c.pwo,
+      form: c.form, call: c.call, peek: c.peek, gest: c.gest, navSide: c.navSide };
+  }
+  let CFG = {};
+  function takeCfg(o) {
+    if (o && typeof o === 'object') CFG = digest(o);
+    else if (window.__plumeCfg) CFG = digest(window.__plumeCfg);
+    try { delete window.__plumeCfg; } catch {}
+  }
+  takeCfg();
+  const cfg = () => CFG;
 
   /* ---------- Styles : mode sombre forcé + masquage des pubs ---------- */
   const ADS = ['ins.adsbygoogle', '[id^="google_ads"]', '[id^="div-gpt-ad"]', '[class*="ad-slot"]', '[class*="adslot"]',
@@ -16,8 +40,8 @@
   function apply() {
     const c = cfg();
     let css = '';
-    if (c.ab && !(c.allow || []).includes(host)) css += ADS + '{display:none!important}';
-    const dark = c.darkAll ? !(c.light || []).includes(host) : (c.dark || []).includes(host);
+    if (c.ab) css += ADS + '{display:none!important}';
+    const dark = !!c.dark;
     if (dark && !nativeDark()) {
       css += 'html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}'
         + 'img,video,picture,canvas,iframe,svg image,[style*="background-image"],embed,object{filter:invert(1) hue-rotate(180deg)!important}';
@@ -51,15 +75,21 @@
     return (before.pop() || ins[0] || null);
   };
   const loginPw = () => [...document.querySelectorAll('input[type=password]')].find((i) => i.offsetParent !== null);
-  let asked = false, lastSent = '';
-  document.addEventListener('focusin', (e) => {
-    const t = e.target;
-    if (asked || t.tagName !== 'INPUT') return;
+  let asked = false, lastSent = '', filled = false, again = 0;
+  const loginField = (t) => {
+    if (!t || t.tagName !== 'INPUT') return null;
     const pw = isPw(t) ? t : loginPw();
-    if (!pw || (t !== pw && t !== userOf(pw))) return;
+    return pw && (t === pw || t === userOf(pw)) ? pw : null;
+  };
+  document.addEventListener('focusin', (e) => {
+    if (asked || !loginField(e.target)) return;
     asked = true;
     post({ c: 'pw-get' });
   }, true);
+  // la personne clique ou tape dans le champ : Plume peut alors remplir (il vérifie lui-même que c'est un vrai clic)
+  const ask2 = (e) => { if (filled || again >= 3 || !e.isTrusted || !loginField(e.target)) return; again++; asked = true; post({ c: 'pw-get', g: 1 }); };
+  document.addEventListener('pointerdown', ask2, true);
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Shift') ask2(e); }, true);
   function capture(pw) {
     if (!pw || !pw.value) return;
     const pws = [...(pw.form || document).querySelectorAll('input[type=password]')].filter((i) => i.value);
@@ -466,8 +496,7 @@
       return () => { md.getUserMedia = gum; clearInterval(tm); };
     });
     // #5 Mode Lite : pas de lecture automatique tant qu'on n'a pas cliqué dans la page
-    const na = c.noAuto || [];
-    feat('auto', na.includes(host) || (na.includes('*') && !na.includes('-' + host)), () => {
+    feat('auto', !!c.auto, () => {
       const play = (e) => { if (!(navigator.userActivation && navigator.userActivation.hasBeenActive)) e.target.pause(); };
       document.addEventListener('play', play, true);
       return () => document.removeEventListener('play', play, true);
@@ -528,7 +557,7 @@
       const click = (e) => {
         const a = linkOf(e);
         if (!a || e.button !== 0) return;
-        const m = cfg().peek, auto = (cfg().peekSites || []).includes(host) && ext(a) && !e.ctrlKey && !e.shiftKey && !e.altKey;
+        const m = cfg().peek, auto = !!cfg().peekSite && ext(a) && !e.ctrlKey && !e.shiftKey && !e.altKey;
         const want = fired || (m === 'shift' && e.shiftKey) || (m === 'alt' && e.altKey) || auto;
         fired = false;
         if (!want) return;
@@ -548,21 +577,19 @@
     ccJs();
   }
   // #29 CSS personnalisé du site : feuille « construite » (pas de balise <style>, donc pas bloquée par la CSP du site)
-  const ccHost = () => location.host.replace(/^www\./, '').toLowerCase();
-  const ccKey = (keys) => { const h = ccHost(); return (keys || []).find((d) => h === d || h.endsWith('.' + d)); };
   let ccSheet = null, ccJsDone = false;
   // JS personnalisé : Plume l'exécute quand la page est prête, une fois par page (la CSP du site ne le bloque pas).
   // Appelé aussi après une mise à jour de la config : le script de config le plus récent passe après page.js.
   function ccJs() {
-    if (ccJsDone || !ccKey(cfg().ccjs)) return;
+    if (ccJsDone || !cfg().ccjs) return;
     ccJsDone = true;
     const go = () => post({ c: 'cc-js' });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true }); else go();
   }
   function ccApply() {
-    const m = cfg().cc || {}, k = ccKey(Object.keys(m)), css = k ? m[k] : '';
+    const css = cfg().css || '';
     try {
-      if (!css) {
+      if (!css) { // (css : la feuille de CE site seulement, voir digest)
         if (ccSheet) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== ccSheet); ccSheet = null; }
         return;
       }
@@ -593,7 +620,7 @@
   function sync(on2) { if (on2 === syncOn) return; syncOn = on2; if (on2) addEventListener('scroll', onScroll, { passive: true }); else removeEventListener('scroll', onScroll); }
   function scrollToF(f) { syncLock = Date.now() + 200; const max = document.documentElement.scrollHeight - innerHeight; window.scrollTo(0, f * max); }
   const apply0 = apply;
-  apply = function () { apply0(); features(); };
+  apply = function (o) { if (o !== undefined || window.__plumeCfg) takeCfg(o); apply0(); features(); };
   features();
 
   Object.defineProperty(window, '__plume', {
@@ -603,8 +630,11 @@
       scrollTo: (f) => scrollToF(+f || 0),
       reader: (o) => toggleReader(o),
       speak: (r) => speak(r),
-      fill(u, p) {
+      fill(u, p, o) {
+        // seulement dans le document qui a demandé (Plume donne son origine ; location ne peut pas être imitée)
+        if (typeof o !== 'string' || location.origin !== o) return;
         const pw = loginPw(); if (!pw) return;
+        filled = true;
         const us = userOf(pw);
         if (us && u) setVal(us, u);
         setVal(pw, p);

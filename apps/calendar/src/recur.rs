@@ -55,10 +55,11 @@ fn parse_until(v: &str) -> Option<Until> {
     let date = Date::parse_iso(d)?;
     let utc = t.ends_with('Z');
     let t = t.trim_end_matches('Z');
-    if t.len() < 6 {
+    // digits only: text from outside is never cut inside a letter
+    if t.len() < 6 || !t.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let w = Wall::new(date, t[..2].parse().ok()?, t[2..4].parse().ok()?, t[4..6].parse().ok()?);
+    let w = Wall::new(date, t.get(..2)?.parse().ok()?, t.get(2..4)?.parse().ok()?, t.get(4..6)?.parse().ok()?);
     Some(if utc { Until::Utc(w.naive()) } else { Until::Local(w) })
 }
 
@@ -91,7 +92,7 @@ impl RRule {
                 "BYDAY" => {
                     for d in list() {
                         let d = d.to_ascii_uppercase();
-                        let (num, code) = d.split_at(d.len().checked_sub(2)?);
+                        let (num, code) = d.split_at_checked(d.len().checked_sub(2)?)?;
                         let wd = DAY_CODES.iter().position(|c| *c == code)? as u32;
                         let n = if num.is_empty() { 0 } else { num.trim_start_matches('+').parse::<i32>().ok()? };
                         r.by_day.push((n, wd));
@@ -430,6 +431,18 @@ mod tests {
         assert_eq!(u.until, Some(Until::Utc(at(d(2026, 12, 31), 22, 59).naive() + 59)));
         assert_eq!(u.to_ics(), "FREQ=DAILY;UNTIL=20261231T225959Z");
         assert_eq!(RRule::parse("FREQ=YEARLY;UNTIL=20300101").unwrap().until, Some(Until::Date(d(2030, 1, 1))));
+    }
+
+    /// L1: a rule with letters outside ASCII is refused, never cut inside a letter.
+    #[test]
+    fn non_ascii_rules_are_refused() {
+        assert_eq!(RRule::parse("FREQ=DAILY;UNTIL=20261231T1\u{e9}3456"), None);
+        assert_eq!(RRule::parse("FREQ=DAILY;UNTIL=20261231T\u{e9}\u{e9}\u{e9}"), None);
+        assert_eq!(RRule::parse("FREQ=DAILY;UNTIL=2026\u{e9}231T123456"), None);
+        assert_eq!(RRule::parse("FREQ=WEEKLY;BYDAY=\u{20ac}"), None);
+        assert_eq!(RRule::parse("FREQ=WEEKLY;BYDAY=1\u{e9}"), None);
+        assert_eq!(RRule::parse("FREQ=WEEKLY;BYDAY=\u{e9}MO"), None);
+        assert_eq!(RRule::parse("FREQ=WEEKLY;BYDAY=MO").unwrap().by_day, vec![(0, 0)]);
     }
 
     #[test]

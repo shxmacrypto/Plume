@@ -159,7 +159,34 @@ fn says(e: &Error) -> String {
         Error::Newer => tr("This file was made by a newer Plume. Update Plume first, then open it again.").into(),
         Error::NeedPassword => tr("This file is protected by a password.").into(),
         Error::WrongPassword => tr("Wrong password, or the file is damaged.").into(),
+        Error::NoRoom(need) => fill(tr("Not enough free space on this disk: restoring needs {size}. Nothing was changed."), &[("size", &size(*need))]),
     }
+}
+
+/// What a file would install in Plume Web besides its data: the browser extensions it carries (their folders).
+fn extensions_in(pack: &Pack, i: usize) -> usize {
+    let Some(a) = pack.apps.get(i).filter(|a| TABLE[a.entry].key == "web") else { return 0 };
+    let mut ids: Vec<String> = a
+        .files
+        .iter()
+        .filter_map(|f| {
+            let rest = f.path.get(..11).filter(|p| p.eq_ignore_ascii_case("extensions/")).map(|_| &f.path[11..])?;
+            rest.split_once('/').map(|(id, _)| id.to_ascii_lowercase())
+        })
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids.len()
+}
+
+/// Said under Plume Web in an opened file that carries extensions: what restoring it will install.
+fn extensions_note(n: usize) -> String {
+    fill(
+        tr(
+            "Also installs browser extensions in Plume Web ({n}) and its settings (search engine, proxy, secure DNS). An extension can read every website you visit: restore Plume Web only from a file you made yourself.",
+        ),
+        &[("n", &n.to_string())],
+    )
 }
 
 /// "Plume Music, Plume Mail".
@@ -773,6 +800,10 @@ impl Moving {
                 c.text(&sz, rect(tx + tw - szw, cy, szw, 20.0), Font::Body, t.t2, Align::Right);
                 cy += 22.0;
                 cy += Self::para(c, tr(e.what), tx, cy, tw, Font::Small, t.t2);
+                let ext = extensions_in(&o.pack, i);
+                if ext > 0 {
+                    cy += Self::para(c, &extensions_note(ext), tx, cy, tw, Font::Small, t.orange);
+                }
                 if e.app.is_some_and(|a| !a.installed()) {
                     cy += Self::para(c, tr("Not installed on this PC: its data is restored anyway. Install it to use it."), tx, cy, tw, Font::Small, t.orange);
                 }
@@ -1072,6 +1103,8 @@ impl Page for Moving {
                 "apps": o.pack.apps.iter().enumerate().map(|(i, a)| json!({
                     "key": TABLE[a.entry].key, "n": PACK_ROW + i as u16, "picked": o.pick[i], "bytes": a.size(), "files": a.files.len(),
                     "left": a.left, "installed": TABLE[a.entry].app.is_none_or(|x| x.installed()),
+                    "extensions": extensions_in(&o.pack, i),
+                    "warning": (extensions_in(&o.pack, i) > 0).then(|| extensions_note(extensions_in(&o.pack, i))),
                 })).collect::<Vec<_>>(),
             })),
             "blocked": self.blocked.iter().map(|a| a.key()).collect::<Vec<_>>(),

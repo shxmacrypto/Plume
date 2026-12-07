@@ -35,7 +35,9 @@ function Embed($notes, $title, $links, $foot) {
     if ($notes.Length -gt $max) {
         $cut = $notes.LastIndexOf("`n", $max)
         if ($cut -lt 1) { $cut = $max }
-        $notes = $notes.Substring(0, $cut).TrimEnd() + "`n..."
+        $notes = $notes.Substring(0, $cut).TrimEnd()
+        # (never end on a section title with nothing under it)
+        $notes = [regex]::Replace($notes, '(\n\s*\*\*[^\n*]+\*\*)+\s*$', '').TrimEnd() + "`n..."
     }
     return @{ title = $title; url = $release; color = 0x0A84FF; description = "$notes`n`n$links"; footer = @{ text = $foot } }
 }

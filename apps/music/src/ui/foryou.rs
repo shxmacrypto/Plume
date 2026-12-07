@@ -332,15 +332,24 @@ impl App {
     }
 
     pub fn made_title(&self, id: &str) -> String {
-        match self.mix(id) {
-            Some(m) if m.genre.is_empty() => tr("Discoveries").into(),
-            Some(m) => fill(tr("{g} mix"), &[&taste::title(&m.genre)]),
-            None => String::new(),
-        }
+        self.made_view(id).map(|v| v.title).unwrap_or_default()
     }
 
     pub fn made_keys(&self, id: &str) -> Vec<String> {
-        self.mix(id).map(|m| m.tracks.iter().map(|t| t.key.clone()).collect()).unwrap_or_default()
+        self.made_view(id).map(|v| v.tracks.iter().map(|t| t.key.clone()).collect()).unwrap_or_default()
+    }
+
+    /// A mix of "For you" as a page.
+    pub fn foryou_view(&self, id: &str) -> Option<super::homemix::MadeView> {
+        let m = self.mix(id)?;
+        Some(super::homemix::MadeView {
+            label: tr("Mix for you").into(),
+            title: if m.genre.is_empty() { tr("Discoveries").into() } else { fill(tr("{g} mix"), &[&taste::title(&m.genre)]) },
+            line: String::new(),
+            note: None,
+            tracks: m.tracks.clone(),
+            saved: self.foryou.plan.saved.get(id).cloned(),
+        })
     }
 
     pub fn open_made(&mut self, id: &str, play: bool, cx: &mut Cx) {
@@ -365,22 +374,7 @@ impl App {
             }
             "save" => {
                 let View::Made(id) = self.view.clone() else { return };
-                if let Some(pid) = self.foryou.plan.saved.get(&id).cloned().filter(|p| self.lib.playlist(p).is_some()) {
-                    self.go(View::Playlist(pid), cx);
-                    return;
-                }
-                let Some(m) = self.mix(&id).cloned() else { return };
-                let name = self.made_title(&id);
-                let pid = self.lib.new_playlist(&name);
-                let keys: Vec<String> = m.tracks.into_iter().map(|t| self.lib.upsert(t)).collect();
-                if let Some(p) = self.lib.playlist_mut(&pid) {
-                    p.tracks = keys;
-                }
-                self.lib.save();
-                self.foryou.plan.saved.insert(id, pid);
-                self.foryou.plan.save();
-                self.rows_for = None;
-                self.say(tr("Saved to your playlists"), cx);
+                self.save_made(&id, cx);
             }
             _ => {}
         }
@@ -452,42 +446,56 @@ impl App {
         y + 10.0
     }
 
-    /// A mix's own page: like a playlist's, with "Save to my playlists".
+    /// A made playlist's own page (a mix, a community playlist): like a playlist's, with "Save to my playlists".
     pub fn paint_made(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 {
         let p = self.pal.clone();
         let View::Made(id) = self.view.clone() else { return y };
-        let Some(m) = self.mix(&id).cloned() else {
+        let Some(m) = self.made_view(&id) else {
             c.text(tr("This mix has been renewed."), rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
             return y + 60.0 + self.scroll;
         };
+        if id.starts_with("comm:") {
+            self.community_match(&id);
+        }
         let keys: Vec<String> = m.tracks.iter().map(|t| t.key.clone()).collect();
         let big = 196.0;
-        let cover = m.tracks.iter().find_map(art::source);
-        self.cover(c, cover.as_deref(), rect(x, y, big, big), 12.0, 400);
+        self.made_cover(c, &id, rect(x, y, big, big), 12.0, 400);
         let hx = x + big + 28.0;
         let hw = x + w - hx;
-        c.text(tr("Mix for you"), rect(hx, y + 54.0, hw, 20.0), Font::SmallBold, p.t2, Align::Left);
-        let title = self.made_title(&id);
+        c.text(&m.label, rect(hx, y + 40.0, hw, 20.0), Font::SmallBold, p.t2, Align::Left);
+        let title = m.title.clone();
         let size = [56.0, 46.0, 38.0, 30.0, 24.0].into_iter().find(|s| draw::text_width(c, &title, *s, 800) <= hw).unwrap_or(24.0);
-        draw::text(c, &title, rect(hx, y + 74.0, hw, size * 1.4), size, 800, p.t1, Align::Left);
+        draw::text(c, &title, rect(hx, y + 60.0, hw, size * 1.4), size, 800, p.t1, Align::Left);
         let total: f64 = m.tracks.iter().map(|t| t.dur).sum();
         let mut sub = fill(tr("{n} songs"), &[&keys.len().to_string()]);
         if total > 0.0 {
             sub.push_str(&format!(" · {}", clock(total)));
         }
-        c.text(&sub, rect(hx, y + 74.0 + size + 14.0, hw, 20.0), Font::Body, p.t2, Align::Left);
+        let mut ly = y + 60.0 + size + 14.0;
+        if !m.line.is_empty() {
+            c.text(&m.line, rect(hx, ly, hw, 20.0), Font::Body, p.t2, Align::Left);
+            ly += 24.0;
+        }
+        c.text(&sub, rect(hx, ly, hw, 20.0), Font::Body, p.t3, Align::Left);
         let mut y = y + big + 24.0;
-        let pb = rect(x, y, 56.0, 56.0);
-        let hot = self.hovered(&Hit::PlayAll);
-        c.fill_round(if hot { pb.inset(-2.0) } else { pb }, 28.0, p.accent);
-        c.icon_fill(&super::draw::ic::PLAY, rect(pb.x + 17.0, pb.y + 16.0, 24.0, 24.0), p.on_accent);
-        self.hits.add(pb, Hit::PlayAll);
-        self.icon_btn(c, &super::draw::ic::SHUFFLE, rect(x + 72.0, y + 10.0, 36.0, 36.0), Hit::ShuffleAll, if self.set.shuffle { p.accent } else { p.t2 });
-        let saved = self.foryou.plan.saved.get(&id).is_some_and(|pid| self.lib.playlist(pid).is_some());
-        let label = if saved { tr("Open the playlist") } else { tr("Save to my playlists") };
-        let bw = c.text_width(label, Font::BodyBold) + 32.0;
-        self.pill(c, rect(x + 124.0, y + 10.0, bw, 36.0), label, false, Hit::ForYou("save"));
-        y += 76.0;
+        if !keys.is_empty() {
+            let pb = rect(x, y, 56.0, 56.0);
+            let hot = self.hovered(&Hit::PlayAll);
+            c.fill_round(if hot { pb.inset(-2.0) } else { pb }, 28.0, p.accent);
+            c.icon_fill(&super::draw::ic::PLAY, rect(pb.x + 17.0, pb.y + 16.0, 24.0, 24.0), p.on_accent);
+            self.hits.add(pb, Hit::PlayAll);
+            self.icon_btn(c, &super::draw::ic::SHUFFLE, rect(x + 72.0, y + 10.0, 36.0, 36.0), Hit::ShuffleAll, if self.set.shuffle { p.accent } else { p.t2 });
+            let saved = m.saved.as_ref().is_some_and(|pid| self.lib.playlist(pid).is_some());
+            let label = if saved { tr("Open the playlist") } else { tr("Save to my playlists") };
+            let bw = c.text_width(label, Font::BodyBold) + 32.0;
+            self.pill(c, rect(x + 124.0, y + 10.0, bw, 36.0), label, false, Hit::ForYou("save"));
+            self.icon_btn(c, &plume_ui::icons::MORE, rect(x + 136.0 + bw, y + 10.0, 36.0, 36.0), Hit::HeaderMore, p.t2);
+            y += 76.0;
+        }
+        if let Some(n) = &m.note {
+            c.text(n, rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
+            y += 36.0;
+        }
         y = self.track_rows(c, x, y, w, page, &keys, 0, true);
         y + self.scroll
     }

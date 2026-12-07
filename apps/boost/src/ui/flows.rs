@@ -530,7 +530,7 @@ impl App {
                 Guard::clear();
             }
             Verdict::Revert(reason) => {
-                let r = self.be.gpu_set(&g.card, &g.previous);
+                let r = revert_guard(&self.be, &g);
                 Guard::clear();
                 self.set.gpu_signin_blocked = true;
                 self.set.gpu_notice = reason.text().to_string();
@@ -675,11 +675,31 @@ pub fn guard_verdict(be: &Shared, g: &Guard) -> Verdict {
 fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Done {
     let changes = snapshot::plan(be, dir).unwrap_or_default();
     let fails = snapshot::apply(be, &changes);
+    let mut refused = Vec::new();
     if fails.is_empty() {
-        // the PC is as it was then: the undo log of then is the right one
+        // the PC is as it was then: the undo log of then is the right one (minus what Plume Boost never writes)
+        let before = e.refused.len();
         e.replace_log(snapshot::saved_log(dir));
+        refused = e.refused[before..].iter().map(|x| format!("{}: {}", x.before.describe(), crate::engine::refused_text())).collect();
     }
-    Done::Restored { changed: changes.len() - fails.len(), fails: fails.iter().map(|(c, f)| format!("{} ({})", c.describe(), f.text())).collect() }
+    let changed = changes.len() - fails.len();
+    let mut fails: Vec<String> = fails
+        .iter()
+        .map(|(c, f)| match c {
+            Change::Refused(_) => c.describe(),
+            _ => format!("{} ({})", c.describe(), f.text()),
+        })
+        .collect();
+    fails.extend(refused);
+    Done::Restored { changed, fails }
+}
+
+/// Puts back the settings a crash guard saved. gpu_guard.json is in the user's own folder, where any program of
+/// the user can edit it, and this may run in a window started as administrator: only a card that is there, and
+/// only values inside what its driver reports (what Plume Boost itself read there), are ever set.
+pub fn revert_guard(be: &Shared, g: &Guard) -> crate::backend::Res {
+    let c = be.gpus().into_iter().find(|c| c.id == g.card).ok_or(Fail::Missing)?;
+    be.gpu_set(&g.card, &c.caps.clamp(&g.previous))
 }
 
 /// For the headless `--apply-gpu-profile` and `--undo-all`: the crash guard's check without a window.
@@ -692,7 +712,7 @@ pub fn guard_headless(be: &Shared) -> Option<crate::gpu::Reason> {
             None
         }
         Verdict::Revert(r) => {
-            let _ = be.gpu_set(&g.card, &g.previous);
+            let _ = revert_guard(be, &g);
             Guard::clear();
             let mut s = crate::settings::Settings::load();
             s.gpu_signin_blocked = true;
@@ -725,4 +745,38 @@ pub fn apply_profile_headless(be: Shared) -> i32 {
         }
     }
     code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::fake::{Fake, State, fake_gpu};
+    use crate::gpu::Fan;
+
+    /// gpu_guard.json lives in the user's own folder: whatever another program plants there, putting the
+    /// "previous" settings back never goes beyond what the card's driver reports.
+    #[test]
+    fn a_planted_guard_stays_inside_the_card_limits() {
+        let fake = std::sync::Arc::new(Fake::memory(State { gpus: vec![fake_gpu("nvidia").unwrap(), fake_gpu("amd").unwrap()], ..State::default() }));
+        let be: Shared = fake.clone();
+        // NVIDIA: the fan may not go under 30 %; AMD: a curve of 5 points, 20 % at least
+        let nv = Guard { card: "nvidia-1-rtx4070".into(), changed_at: 1, previous: Tuning { fan: Fan::Fixed(5), ..Default::default() }, boot: 1 };
+        let amd =
+            Guard { card: "amd-3-rx7800xt".into(), changed_at: 1, previous: Tuning { fan: Fan::Curve(vec![(100, 0); 40]), ..Default::default() }, boot: 1 };
+        let _ = revert_guard(&be, &nv);
+        let _ = revert_guard(&be, &amd);
+        let s = fake.snapshot();
+        let fan = |id: &str| s.gpus.iter().find(|g| g.card.id == id).map(|g| g.now.fan.clone());
+        match fan("nvidia-1-rtx4070") {
+            Some(Fan::Fixed(p)) => assert!(p >= 30, "NVIDIA fan at {p} %"),
+            other => panic!("{other:?}"),
+        }
+        match fan("amd-3-rx7800xt") {
+            Some(Fan::Curve(pts)) => assert!(pts.len() <= 5 && pts.iter().all(|(t, p)| *p >= 20 && (25..=100).contains(t)), "AMD curve {pts:?}"),
+            other => panic!("{other:?}"),
+        }
+        // a card that isn't there: nothing happens
+        let none = Guard { card: "nvidia-9-ghost".into(), ..nv };
+        assert!(revert_guard(&be, &none).is_err());
+    }
 }

@@ -479,6 +479,7 @@ impl App {
             c.text(&title, rect(card.x + 36.0, card.y + 28.0, card.w - 46.0, 18.0), Font::Small, t.t2, Align::Left);
             let lw = c.text_width(tr("Cancel"), Font::SmallBold) + 20.0;
             let cr = rect(card.right() - lw - 8.0, card.y + 48.0, lw, 22.0);
+            c.text(tr("Enter types the chosen login."), rect(card.x + 36.0, card.y + 48.0, cr.x - card.x - 44.0, 22.0), Font::Small, t.t3, Align::Left);
             c.text(tr("Cancel"), cr, Font::SmallBold, t.t1, Align::Center);
             self.hits.add(cr, Hit::CancelPick);
             y += 84.0;
@@ -518,9 +519,12 @@ impl App {
             let code_w = if code.is_some() { 74.0 } else { 0.0 };
             let tw = row.right() - tx - 10.0 - star - code_w;
             c.text(&e.title, rect(tx, row.y + 5.0, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
+            let host = crate::csv::host_of(&e.url);
             let sub = match e.kind {
+                // the shortcut's list: the site too, to compare with the address the browser shows
+                Kind::Login if self.pick.is_some() && !host.is_empty() && !e.username.is_empty() => format!("{} · {host}", e.username),
                 Kind::Login if !e.username.is_empty() => e.username.clone(),
-                Kind::Login => crate::csv::host_of(&e.url),
+                Kind::Login => host,
                 Kind::Totp => {
                     if e.username.is_empty() {
                         kind_name(Kind::Totp).to_string()
@@ -750,10 +754,11 @@ impl App {
         }
         if e.kind == Kind::Login && !e.password.is_empty() {
             self.icon_pill(c, x, y, 36.0, &ic::KEYBOARD, tr("Auto-type"), if self.pick.is_some() { 1 } else { 0 }, Hit::AutoType);
-            let hint = if self.set.autotype {
-                fill(tr("Or press {key} in the other window."), &[self.set.hotkey().0])
-            } else {
-                tr("Types the user name, Tab and the password into the window you used last.").to_string()
+            // where it types, named before the click (the window in front before ours, or the shortcut's)
+            let hint = match self.type_target() {
+                Some((_, w)) => fill(tr("Types into “{w}”."), &[&w]),
+                None if self.set.autotype => fill(tr("Or press {key} in the other window."), &[self.set.hotkey().0]),
+                None => tr("Types the user name, Tab and the password into the window you used last.").to_string(),
             };
             let pw = c.text_width(tr("Auto-type"), Font::BodyBold) + 52.0;
             c.text(&hint, rect(x + pw + 12.0, y, w - pw - 12.0, 36.0), Font::Small, t.t3, Align::Left);

@@ -186,6 +186,15 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "This file is protected by a password." => "Ce fichier est protégé par un mot de passe.",
         "Wrong password, or the file is damaged." => "Mauvais mot de passe, ou fichier abîmé.",
+        "version {v} is not ready to download yet. Try again in a few minutes" => {
+            "la version {v} n'est pas encore prête au téléchargement. Réessayez dans quelques minutes"
+        }
+        "Not enough free space on this disk: restoring needs {size}. Nothing was changed." => {
+            "Pas assez d'espace libre sur ce disque : la restauration a besoin de {size}. Rien n'a été changé."
+        }
+        "Also installs browser extensions in Plume Web ({n}) and its settings (search engine, proxy, secure DNS). An extension can read every website you visit: restore Plume Web only from a file you made yourself." => {
+            "Installe aussi des extensions de navigateur dans Plume Web ({n}) et ses réglages (moteur de recherche, proxy, DNS sécurisé). Une extension peut lire tous les sites que vous visitez : ne restaurez Plume Web qu'à partir d'un fichier fait par vous."
+        }
         "Password" => "Mot de passe",
         "Choose a password of at least {n} characters." => "Choisissez un mot de passe d'au moins {n} caractères.",
         "Save the Plume file" => "Enregistrer le fichier Plume",
@@ -387,13 +396,41 @@ pub fn tr(en: &'static str) -> &'static str {
         "Get started" => "Commencer",
         // Report a problem (repair.rs, report.rs)
         "Report a problem" => "Signaler un problème",
-        "Prepares a text about this PC and your Plume apps, to post on the Plume Discord. You see all of it first; Plume sends nothing." => {
-            "Prépare un texte sur ce PC et vos applis Plume, à publier sur le Discord de Plume. Vous le voyez en entier d'abord ; Plume n'envoie rien."
+        "Prepares a report about this PC and your Plume apps, or a suggestion, for the Plume team's Discord. You see all of it first; it is sent only when you press Send." => {
+            "Prépare un rapport sur ce PC et vos applis Plume, ou une suggestion, pour le Discord de l'équipe Plume. Vous voyez tout d'abord ; rien n'est envoyé avant que vous appuyiez sur Envoyer."
         }
         "Prepare a report" => "Préparer un rapport",
-        "Nothing is sent automatically. Below is the whole report: copy it or save it, then post it on the Plume Discord." => {
-            "Rien n'est envoyé automatiquement. Voici le rapport en entier : copiez-le ou enregistrez-le, puis publiez-le sur le Discord de Plume."
+        "Make a suggestion" => "Faire une suggestion",
+        "Sent only when you press Send, to the Plume team's Discord. No name, no file: only your words and what is shown below." => {
+            "Envoyé seulement quand vous appuyez sur Envoyer, au Discord de l'équipe Plume. Ni nom, ni fichier : seulement vos mots et ce qui est affiché ci-dessous."
         }
+        "A problem" => "Un problème",
+        "A suggestion" => "Une suggestion",
+        "What happened? (optional)" => "Que s'est-il passé ? (facultatif)",
+        "Your suggestion" => "Votre suggestion",
+        "Sent with your words:" => "Envoyé avec vos mots :",
+        "Send" => "Envoyer",
+        "Sending…" => "Envoi…",
+        "Sent" => "Envoyé",
+        "Sent. Thank you! The Plume team will read it on Discord." => "Envoyé. Merci ! L'équipe Plume le lira sur Discord.",
+        "Could not reach the Plume server. Check your internet connection, or copy the report and post it on Discord." => {
+            "Impossible de joindre le serveur de Plume. Vérifiez votre connexion internet, ou copiez le rapport et publiez-le sur Discord."
+        }
+        "The Plume server did not answer in time. Try again later, or copy the report and post it on Discord." => {
+            "Le serveur de Plume n'a pas répondu à temps. Réessayez plus tard, ou copiez le rapport et publiez-le sur Discord."
+        }
+        "Too many reports are being sent right now. Try again in a few minutes, or copy the report and post it on Discord." => {
+            "Trop de rapports sont envoyés en ce moment. Réessayez dans quelques minutes, ou copiez le rapport et publiez-le sur Discord."
+        }
+        "Sending is switched off for now. Copy the report and post it on Discord instead." => {
+            "L'envoi est coupé pour le moment. Copiez plutôt le rapport et publiez-le sur Discord."
+        }
+        "The Plume server refused the report. Copy it and post it on Discord instead." => {
+            "Le serveur de Plume a refusé le rapport. Copiez-le plutôt et publiez-le sur Discord."
+        }
+        "Write a few words about your suggestion first." => "Écrivez d'abord quelques mots sur votre suggestion.",
+        "Your text is too long: at most {n} characters." => "Votre texte est trop long : {n} caractères au plus.",
+        "Wait {s} s before sending again." => "Attendez {s} s avant d'envoyer de nouveau.",
         "Copy" => "Copier",
         "Save as a file" => "Enregistrer dans un fichier",
         "Open Discord" => "Ouvrir Discord",

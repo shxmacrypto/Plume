@@ -50,6 +50,7 @@ mod tests {
                 Event { uid: "d".into(), title: "Far".into(), start: now + 5 * 86_400, end: now + 5 * 86_400 + 60, ..Default::default() },
             ]],
             version: 0,
+            ..Default::default()
         };
         let l = lines(&store, now);
         assert_eq!(l.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(), ["Lunch", "Gym"]);

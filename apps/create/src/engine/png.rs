@@ -79,7 +79,13 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
+/// The largest side of a picture read back (Create's own text pictures reach 16 384).
+pub const MAX_SIDE: u32 = 16_384;
+/// The most pixels of a picture read back: 16 384 x 16 384.
+const MAX_PIXELS: u64 = 1 << 28;
+
 /// (width, height, channels, pixels). Only 8-bit grey (1), grey+alpha (2), RGB (3) and RGBA (4).
+/// Anything else, damaged, or larger than [`MAX_SIDE`] / [`MAX_PIXELS`]: None.
 pub fn decode(bytes: &[u8]) -> Option<(u32, u32, usize, Vec<u8>)> {
     if bytes.len() < 8 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
         return None;
@@ -88,17 +94,18 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, usize, Vec<u8>)> {
     let (mut w, mut h, mut ch) = (0u32, 0u32, 0usize);
     let mut idat = vec![];
     while at + 8 <= bytes.len() {
-        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().ok()?) as usize;
-        let kind = &bytes[at + 4..at + 8];
-        let data = bytes.get(at + 8..at + 8 + len)?;
+        let len = u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize;
+        let kind = bytes.get(at + 4..at + 8)?;
+        let data = bytes.get(at + 8..(at + 8).checked_add(len)?)?;
         match kind {
             b"IHDR" => {
-                w = u32::from_be_bytes(data[0..4].try_into().ok()?);
-                h = u32::from_be_bytes(data[4..8].try_into().ok()?);
-                if data[8] != 8 || data[12] != 0 {
+                let head: &[u8; 13] = data.get(..13)?.try_into().ok()?;
+                w = u32::from_be_bytes(head[0..4].try_into().ok()?);
+                h = u32::from_be_bytes(head[4..8].try_into().ok()?);
+                if head[8] != 8 || head[12] != 0 || w > MAX_SIDE || h > MAX_SIDE || w as u64 * h as u64 > MAX_PIXELS {
                     return None;
                 }
-                ch = match data[9] {
+                ch = match head[9] {
                     0 => 1,
                     4 => 2,
                     2 => 3,
@@ -110,14 +117,20 @@ pub fn decode(bytes: &[u8]) -> Option<(u32, u32, usize, Vec<u8>)> {
             b"IEND" => break,
             _ => {}
         }
-        at += 12 + len;
+        at = at.checked_add(12 + len)?;
     }
     if w == 0 || h == 0 || ch == 0 {
         return None;
     }
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&idat).ok()?;
     let stride = w as usize * ch;
-    if raw.len() < (stride + 1) * h as usize {
+    let need = (stride + 1).checked_mul(h as usize)?;
+    // never more than the rows the header declares: a small chunk that inflates to gigabytes stops there
+    let raw = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&idat, need) {
+        Ok(r) => r,
+        Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
+        Err(_) => return None,
+    };
+    if raw.len() < need {
         return None;
     }
     let mut out = vec![0u8; stride * h as usize];
@@ -226,5 +239,42 @@ mod tests {
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert!(decode(b"not a png").is_none());
+    }
+
+    fn png_of(ihdr: &[u8], raw: &[u8]) -> Vec<u8> {
+        let t = crc_table();
+        let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        chunk(&mut out, &t, b"IHDR", ihdr);
+        chunk(&mut out, &t, b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(raw, 9));
+        chunk(&mut out, &t, b"IEND", &[]);
+        out
+    }
+
+    /// R1: a damaged or hostile picture inside a project is refused, never read past its end or blown up.
+    #[test]
+    fn bad_pictures_are_refused() {
+        // IHDR shorter than 13 bytes
+        assert!(decode(&png_of(&[0, 0, 0, 2, 0, 0, 0, 2], &[0; 16])).is_none());
+        assert!(decode(&png_of(&[], &[0; 16])).is_none());
+        // a header asking for 100 000 x 100 000 pixels
+        let mut big = Vec::new();
+        big.extend_from_slice(&100_000u32.to_be_bytes());
+        big.extend_from_slice(&100_000u32.to_be_bytes());
+        big.extend_from_slice(&[8, 6, 0, 0, 0]);
+        assert!(decode(&png_of(&big, &[0; 64])).is_none());
+        // sizes whose product does not fit
+        let mut huge = Vec::new();
+        huge.extend_from_slice(&u32::MAX.to_be_bytes());
+        huge.extend_from_slice(&u32::MAX.to_be_bytes());
+        huge.extend_from_slice(&[8, 6, 0, 0, 0]);
+        assert!(decode(&png_of(&huge, &[0; 64])).is_none());
+        // a 2 x 2 picture whose data inflates to 64 MB: read no further than the 2 x 2 it declares
+        let mut small = Vec::new();
+        small.extend_from_slice(&2u32.to_be_bytes());
+        small.extend_from_slice(&2u32.to_be_bytes());
+        small.extend_from_slice(&[8, 0, 0, 0, 0]);
+        let bomb = png_of(&small, &vec![0u8; 64 << 20]);
+        assert!(bomb.len() < 200_000);
+        assert_eq!(decode(&bomb).map(|d| d.3.len()), Some(4));
     }
 }

@@ -87,6 +87,11 @@ pub fn fail_text(f: &Fail) -> String {
         Fail::NoSources => tf("No folder to back up.", "Aucun dossier à sauvegarder.").into(),
         Fail::NoDest => tf("No destination.", "Aucune destination.").into(),
         Fail::Stopped => tf("Stopped.", "Arrêtée.").into(),
+        Fail::Link(p) => format!(
+            "{} {}",
+            tf("The backup folder holds a link that Plume Backup did not make:", "Le dossier de sauvegarde contient un lien que Plume Backup n'a pas créé :"),
+            p.display()
+        ),
         Fail::Io(e) => e.clone(),
     }
 }

@@ -1153,5 +1153,10 @@
 "1151": "Plume is nu je standaardbrowser",
 "1152": "Plume je standaardbrowser maken?",
 "1153": "Links uit je e-mail, chats en documenten openen in Plume. Windows opent zijn instellingen: klik op “Als standaard instellen” en kom dan hier terug.",
-"1154": "Windows-instellingen openen"
+"1154": "Windows-instellingen openen",
+"1155": "<b>{n}</b> toevoegen aan Plume?",
+"1156": "Ze kan je gegevens op alle websites lezen en wijzigen.",
+"1157": "Ze kan je gegevens op {s} lezen en wijzigen.",
+"1158": "Ze vraagt geen toegang tot websites.",
+"1159": "en {n} meer"
 }

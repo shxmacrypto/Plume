@@ -19,7 +19,8 @@
 //
 // Codes de sortie : 0 réussi ; 1 désinstallation refusée par la personne ; 2 application inconnue ou fichiers
 // impossibles à écrire ; 3 fichiers écrits mais raccourcis ou entrée de Windows ratés ; 4 une application ouverte
-// n'a pas pu être retirée ; 5 cet installeur est abîmé (--list, --repair). Avec --quiet (ou /s), aucune fenêtre ne s'ouvre, même en cas d'échec (winget s'en sert).
+// n'a pas pu être retirée ; 5 cet installeur est abîmé (--list, --repair) ; 6 Plume Notepad gardé, parce que le
+// Bloc-notes de Windows est encore remplacé par lui (autorisation d'administrateur refusée). Avec --quiet (ou /s), aucune fenêtre ne s'ouvre, même en cas d'échec (winget s'en sert).
 #![windows_subsystem = "windows"]
 
 mod i18n;
@@ -117,6 +118,13 @@ unsafe extern "system" {
     fn RegDeleteKeyW(key: isize, subkey: *const u16) -> i32;
     fn RegDeleteKeyValueW(key: isize, subkey: *const u16, name: *const u16) -> i32;
     fn RegGetValueW(key: isize, subkey: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut u16, bytes: *mut u32) -> i32;
+    fn RegOpenKeyExW(key: isize, subkey: *const u16, options: u32, access: u32, out: *mut isize) -> i32;
+    fn RegEnumKeyExW(key: isize, index: u32, name: *mut u16, len: *mut u32, reserved: *mut u32, class: *mut u16, class_len: *mut u32, time: *mut u64) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
+}
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn SetDefaultDllDirectories(flags: u32) -> i32;
 }
 #[link(name = "user32", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -126,6 +134,8 @@ unsafe extern "system" {
 }
 /// HKEY_CURRENT_USER
 const HKCU: isize = 0x8000_0001_u32 as i32 as isize;
+/// HKEY_LOCAL_MACHINE (only read: Windows Notepad's replacement)
+const HKLM: isize = 0x8000_0002_u32 as i32 as isize;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -150,8 +160,29 @@ fn why(e: &io::Error, t: &Strings) -> String {
 }
 
 /// Essais : PLUME_SETUP_SANDBOX évite tout ce qui touche Windows au-delà des fichiers (registre, raccourcis).
+/// Only in a sandbox, that is with a LOCALAPPDATA that is not this user's own: left set in a person's
+/// environment, it would make an uninstall skip every clean-up (dossiers, applications par défaut, Bloc-notes).
 fn sandbox() -> bool {
-    env::var_os("PLUME_SETUP_SANDBOX").is_some()
+    sandbox_for(env::var_os("PLUME_SETUP_SANDBOX").is_some(), &local_appdata(), real_local_appdata().as_deref())
+}
+
+fn sandbox_for(asked: bool, local: &Path, real: Option<&Path>) -> bool {
+    asked && real.is_none_or(|real| !same_dir(real, local))
+}
+
+/// This user's own %LOCALAPPDATA%, as Windows keeps it (not the environment variable).
+fn real_local_appdata() -> Option<PathBuf> {
+    let mut buf = vec![0u16; 1024];
+    let mut bytes = (buf.len() * 2) as u32;
+    // RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ: %USERPROFILE%\AppData\Local, expanded
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders");
+    let r = unsafe { RegGetValueW(HKCU, key.as_ptr(), wide("Local AppData").as_ptr(), 0x2 | 0x4, std::ptr::null_mut(), buf.as_mut_ptr(), &mut bytes) };
+    (r == 0).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..(bytes as usize / 2).min(buf.len())]).trim_end_matches('\0')))
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let key = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
+    key(a) == key(b)
 }
 
 /// Plume Web (le navigateur, qui a sa propre installation) ou l'une des applications d'un seul programme.
@@ -203,6 +234,8 @@ impl App {
         Ok(match self {
             App::Web => put(dir, "WebView2Loader.dll", files)? | put(dir, "plume.exe", files)?,
             App::One(i) if !carried(ONES[i].exe) => false,
+            // Plume Music lit les longues playlists dans une page cachée : il lui faut le même chargeur que le navigateur
+            App::One(i) if ONES[i].key == "music" => put(dir, "WebView2Loader.dll", files)? | put(dir, ONES[i].exe, files)?,
             App::One(i) => put(dir, ONES[i].exe, files)?,
         })
     }
@@ -290,10 +323,14 @@ fn register(dir: &Path, desktop: bool) -> bool {
 
 /// Valeur texte d'une clé de HKCU (`name` vide : la valeur par défaut).
 fn reg_text(key: &str, name: &str) -> Option<String> {
+    reg_text_in(HKCU, key, name)
+}
+
+fn reg_text_in(hive: isize, key: &str, name: &str) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     let mut bytes = (buf.len() * 2) as u32;
     // 2 : RRF_RT_REG_SZ
-    let r = unsafe { RegGetValueW(HKCU, wide(key).as_ptr(), wide(name).as_ptr(), 2, std::ptr::null_mut(), buf.as_mut_ptr(), &mut bytes) };
+    let r = unsafe { RegGetValueW(hive, wide(key).as_ptr(), wide(name).as_ptr(), 2, std::ptr::null_mut(), buf.as_mut_ptr(), &mut bytes) };
     (r == 0).then(|| String::from_utf16_lossy(&buf[..(bytes as usize / 2).min(buf.len())]).trim_end_matches('\0').to_string())
 }
 
@@ -355,9 +392,109 @@ fn defaults_cleanup(name: &str, key: &str, progids: &[&str]) {
     }
 }
 
+/// Where Plume Notepad replaces Windows Notepad for every account (Image File Execution Options).
+const IFEO: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe";
+/// Exit code: Plume Notepad was kept, because Windows Notepad is still replaced by it (removing it would leave
+/// notepad.exe pointing at a missing file, for every account).
+const NOTEPAD_STILL_ON: i32 = 6;
+
+/// A `Debugger` value is Plume Notepad's (`"…\plume-notepad.exe" --ifeo`).
+fn notepads(debugger: &str) -> bool {
+    debugger.to_ascii_lowercase().contains("plume-notepad")
+}
+
+/// Windows Notepad is replaced by Plume Notepad: a `Debugger` of Plume Notepad on `key` of `hive`, or on one of its
+/// filters (Windows 11 keeps them in subkeys). Read only (HKLM in real life; tests read a key of their own).
+fn notepad_replaced(hive: isize, key: &str) -> bool {
+    let text = |k: &str| reg_text_in(hive, k, "Debugger");
+    if text(key).is_some_and(|d| notepads(&d)) {
+        return true;
+    }
+    let mut h = 0isize;
+    // 0x20019: KEY_READ
+    if unsafe { RegOpenKeyExW(hive, wide(key).as_ptr(), 0, 0x20019, &mut h) } != 0 {
+        return false;
+    }
+    let mut subs = Vec::new();
+    for i in 0.. {
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        let r =
+            unsafe { RegEnumKeyExW(h, i, buf.as_mut_ptr(), &mut len, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        if r != 0 {
+            break;
+        }
+        subs.push(String::from_utf16_lossy(&buf[..len as usize]));
+    }
+    unsafe { RegCloseKey(h) };
+    subs.iter().any(|s| text(&format!(r"{key}\{s}")).is_some_and(|d| notepads(&d)))
+}
+
+/// Windows Notepad is replaced by Plume Notepad on this PC.
+fn notepad_on() -> bool {
+    notepad_replaced(HKLM, IFEO)
+}
+
+/// Removes Plume Notepad's program only when Windows Notepad is no longer replaced by it. `unregister` runs Plume
+/// Notepad's own `--unregister` (it asks Windows for the administrator's permission); `rewrite` puts its program
+/// back first when it is missing (deleted, quarantined) so that it can. Returns true when the replacement is off.
+fn notepad_off(present: bool, still_on: &dyn Fn() -> bool, rewrite: &mut dyn FnMut() -> bool, unregister: &mut dyn FnMut()) -> bool {
+    if !still_on() {
+        return true;
+    }
+    if !present && !rewrite() {
+        return false;
+    }
+    unregister();
+    !still_on()
+}
+
+/// Le chargeur que Plume Music partageait avec le navigateur part avec le dernier des deux.
+fn shared_loader(app: App, dir: &Path) {
+    if app.key() == "music" && !App::Web.installed(dir) {
+        let _ = fs::remove_file(dir.join("WebView2Loader.dll"));
+    }
+}
+
+/// What an app left in Windows, removed after its program (and even without it: [`uninstall`]). Plume FEx parti :
+/// les dossiers et Win+E reviennent à coup sûr à l'Explorateur de Windows ; de même, les photos, la musique, les PDF
+/// reviennent aux applications de Windows ; « Convertir avec Plume » quitte le menu du clic droit.
+fn cleanups(app: App) {
+    if app.key() == "fex" {
+        fex_cleanup();
+    }
+    if app.key() == "convert" {
+        unsafe { RegDeleteTreeW(HKCU, wide(r"Software\Classes\*\shell\PlumeConvert").as_ptr()) };
+    }
+    if let Some((_, name, key, progids)) = DEFAULTS.iter().find(|d| d.0 == app.key()) {
+        defaults_cleanup(name, key, progids);
+    }
+}
+
 /// Retire une application. Rend un code de sortie (0 : retirée).
 fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
+    // Windows Notepad still replaced by Plume Notepad: its program stays until the replacement is off
+    if app.key() == "notepad" && !sandbox() {
+        let present = app.installed(dir);
+        let off = notepad_off(present, &notepad_on, &mut || app.write(dir, &mut unpacker()).is_ok() && app.installed(dir), &mut || {
+            run(&app.exe(dir), &["--unregister"]);
+        });
+        if !off {
+            if !quiet {
+                alert(t.notepad_still_on, 0x30);
+            }
+            return NOTEPAD_STILL_ON;
+        }
+        // (a program written back only for this is removed below like an installed one)
+    }
     if !app.installed(dir) {
+        // the program is already gone (deleted, quarantined): what it had set up in Windows goes anyway
+        if let App::One(_) = app {
+            shared_loader(app, dir);
+            if !sandbox() {
+                cleanups(app);
+            }
+        }
         return 0;
     }
     match app {
@@ -365,7 +502,10 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
         App::Web => {
             if sandbox() {
                 let _ = fs::remove_file(App::Web.exe(dir));
-                let _ = fs::remove_file(dir.join("WebView2Loader.dll"));
+                // (Plume Music se sert du même chargeur : il reste tant que Music est là)
+                if !dir.join("plume-music.exe").is_file() {
+                    let _ = fs::remove_file(dir.join("WebView2Loader.dll"));
+                }
                 return 0;
             }
             let code = run(&App::Web.exe(dir), if quiet { &["--uninstall", "--quiet"] } else { &["--uninstall"] });
@@ -405,15 +545,9 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
                 }
                 return 4;
             }
-            // Plume FEx parti : les dossiers et Win+E reviennent à coup sûr à l'Explorateur de Windows
-            if app.key() == "fex" && !sandbox() {
-                fex_cleanup();
-            }
-            // de même, les photos, la musique, les PDF reviennent aux applications de Windows
-            if let Some((_, name, key, progids)) = defaults
-                && !sandbox()
-            {
-                defaults_cleanup(name, key, progids);
+            shared_loader(app, dir);
+            if !sandbox() {
+                cleanups(app);
             }
         }
     }
@@ -432,7 +566,11 @@ fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
         let code = uninstall(app, dir, true, t);
         if code != 0 {
             if !quiet {
-                alert(&t.close_then_uninstall.replace("{app}", app.name()), 0x30);
+                if code == NOTEPAD_STILL_ON {
+                    alert(t.notepad_still_on, 0x30);
+                } else {
+                    alert(&t.close_then_uninstall.replace("{app}", app.name()), 0x30);
+                }
             }
             return code;
         }
@@ -442,6 +580,9 @@ fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
     }
     // les installeurs téléchargés par les mises à jour ne sont pas des données : ils partent avec les programmes
     let _ = fs::remove_dir_all(local_appdata().join(r"Plume\Suite\updates"));
+    // de même pour les outils téléchargés (yt-dlp, FFmpeg) que partageaient Plume Web, Music, Convert et Cut : tant
+    // que l'une d'elles restait, Plume Web les laissait (elle part la première)
+    let _ = fs::remove_dir_all(local_appdata().join(r"Plume\tools"));
     // cet installeur tourne depuis le dossier : cmd l'efface une fois fermé
     let _ = Command::new("cmd")
         .raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display()))
@@ -506,6 +647,9 @@ fn repair(dir: &Path, what: &[String], files: &mut Payload) -> io::Result<bool> 
 }
 
 fn main() {
+    // run from Downloads: the DLLs Windows loads later on (for its dialogs…) come from System32 only, never from the
+    // folder of this program, where any download could sit
+    unsafe { SetDefaultDllDirectories(0x800) }; // LOAD_LIBRARY_SEARCH_SYSTEM32
     let args: Vec<String> = env::args().skip(1).map(|a| a.to_lowercase()).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
     let after = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).and_then(|a| App::parse(a));
@@ -770,6 +914,97 @@ mod tests {
         assert!(dir.join("plume.exe").is_file() && dir.join("WebView2Loader.dll").is_file() && dir.join("plume-suite.exe").is_file());
         assert!(repairable("suite") && repairable("music") && !repairable("setup") && !repairable(""));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_sandbox_switch_works_only_in_a_sandbox() {
+        let real = Path::new(r"C:\Users\x\AppData\Local");
+        assert!(sandbox_for(true, Path::new(r"C:\t\suite-test\local"), Some(real)));
+        // left set in a person's own environment: ignored, every clean-up runs
+        assert!(!sandbox_for(true, Path::new(r"C:\Users\x\AppData\Local\"), Some(real)));
+        assert!(!sandbox_for(true, Path::new(r"c:\users\X\appdata\local"), Some(real)));
+        assert!(!sandbox_for(false, Path::new(r"C:\t\suite-test\local"), Some(real)));
+        // this user's folder as Windows keeps it is read (and it is this process's own LOCALAPPDATA here)
+        let mine = real_local_appdata().expect("User Shell Folders");
+        assert!(mine.is_absolute() && !mine.to_string_lossy().contains('%'), "{}", mine.display());
+    }
+
+    /// A key of its own under HKCU for the tests, removed at the end.
+    struct TestKey(String);
+    impl TestKey {
+        fn new(name: &str) -> TestKey {
+            let k = TestKey(format!(r"Software\PlumeSetupUnitTest\{name}-{}", std::process::id()));
+            k.drop_all();
+            k
+        }
+        fn set(&self, sub: &str, name: &str, value: &str) {
+            let key = if sub.is_empty() { format!(r"HKCU\{}", self.0) } else { format!(r"HKCU\{}\{sub}", self.0) };
+            let ok = Command::new("reg").args(["add", &key, "/v", name, "/d", value, "/f"]).output().unwrap().status.success();
+            assert!(ok, "{key}");
+        }
+        fn drop_all(&self) {
+            unsafe { RegDeleteTreeW(HKCU, wide(&self.0).as_ptr()) };
+            unsafe { RegDeleteKeyW(HKCU, wide(&self.0).as_ptr()) };
+            unsafe { RegDeleteKeyW(HKCU, wide(r"Software\PlumeSetupUnitTest").as_ptr()) };
+        }
+    }
+    impl Drop for TestKey {
+        fn drop(&mut self) {
+            self.drop_all();
+        }
+    }
+
+    #[test]
+    fn notepads_replacement_is_read_where_windows_keeps_it() {
+        let k = TestKey::new("ifeo");
+        assert!(!notepad_replaced(HKCU, &k.0), "no key");
+        // like Windows 11: filters in subkeys, nobody's Debugger
+        k.set("", "UseFilter", "1");
+        k.set("0", "FilterFullPath", r"C:\Windows\System32\notepad.exe");
+        assert!(!notepad_replaced(HKCU, &k.0));
+        // someone else's replacement is not Plume Notepad's
+        k.set("", "Debugger", r#""C:\Tools\other.exe" -z"#);
+        assert!(!notepad_replaced(HKCU, &k.0));
+        // Plume Notepad's, on a filter only, then on the key itself
+        k.set("1", "Debugger", r#""C:\Users\x\AppData\Local\Programs\Plume\plume-notepad.exe" --ifeo"#);
+        assert!(notepad_replaced(HKCU, &k.0));
+        k.set("", "Debugger", r#""C:\Users\x\AppData\Local\Programs\Plume\PLUME-NOTEPAD.EXE" --ifeo"#);
+        assert!(notepad_replaced(HKCU, &k.0));
+    }
+
+    #[test]
+    fn plume_notepad_is_removed_only_once_windows_notepad_is_given_back() {
+        use std::cell::Cell;
+        // what happened, for each case: (replacement off at the end, program written back, --unregister run)
+        let case = |on_before: bool, present: bool, rewrite_ok: bool, permission: bool| {
+            let on = Cell::new(on_before);
+            let (wrote, unreg) = (Cell::new(false), Cell::new(false));
+            let off = notepad_off(
+                present,
+                &|| on.get(),
+                &mut || {
+                    wrote.set(true);
+                    rewrite_ok
+                },
+                &mut || {
+                    unreg.set(true);
+                    if permission {
+                        on.set(false);
+                    }
+                },
+            );
+            (off, wrote.get(), unreg.get())
+        };
+        // not replaced: nothing to do
+        assert_eq!(case(false, true, true, true), (true, false, false));
+        assert_eq!(case(false, false, true, true), (true, false, false));
+        // replaced, the administrator's permission given: off, the program can go
+        assert_eq!(case(true, true, true, true), (true, false, true));
+        // permission refused (or a quiet uninstall where nobody answers): the program stays
+        assert_eq!(case(true, true, true, false), (false, false, true));
+        // the program is missing (quarantined): written back so that it can give Notepad back
+        assert_eq!(case(true, false, true, true), (true, true, true));
+        assert_eq!(case(true, false, false, true), (false, true, false));
     }
 
     #[test]

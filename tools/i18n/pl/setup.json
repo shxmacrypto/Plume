@@ -6,5 +6,6 @@
  "4": "Nie udało się zainstalować Plume Suite:\n{error}",
  "5": "Plik Plume jest nadal używany. Zamknij aplikacje Plume i spróbuj ponownie.",
  "6": "Ten instalator jest uszkodzony. Pobierz go ponownie.",
- "7": "Zainstalowano Plume Suite {version}.\n\nOtwarte aplikacje użyją nowej wersji przy następnym uruchomieniu."
+ "7": "Zainstalowano Plume Suite {version}.\n\nOtwarte aplikacje użyją nowej wersji przy następnym uruchomieniu.",
+ "8": "Notatnik Windows jest nadal zastąpiony przez Plume Notepad: Windows nie udzielił uprawnień administratora, aby to wyłączyć. Plume Notepad pozostaje zainstalowany, żeby Notatnik dalej działał.\n\nAby oddać Notatnik systemowi Windows: otwórz Plume Notepad, wyłącz w jego ustawieniach „Otwieraj Plume Notepad zamiast Notatnika Windows” i zaakceptuj monit Windows. Potem ponownie usuń Plume Notepad."
 }

@@ -1,8 +1,5 @@
 {
- "0": "Plume verwijderen?\n\nJe favorieten, geschiedenis en wachtwoorden blijven bewaard, tenzij je ervoor kiest ze in de volgende stap te verwijderen.",
  "1": "Sluit Plume en verwijder het dan opnieuw.",
- "2": "Ook je Plume-gegevens verwijderen (favorieten, geschiedenis, wachtwoorden, extensies)?\n\nDit kan niet ongedaan worden gemaakt.",
- "3": "Plume is verwijderd.",
  "4": "Lichte browser voor Windows",
  "5": "Plume HTML-document",
  "6": "Er loopt een download. Die stopt als je Plume sluit.\n\nPlume toch sluiten?",
@@ -35,5 +32,10 @@
  "33": "De extensie heeft geen manifest.json",
  "34": "Geen extensiebestand (is de extensie nog beschikbaar?)",
  "35": "Het extensiebestand is onvolledig",
- "36": "ffmpeg.exe zit niet in de download"
+ "36": "ffmpeg.exe zit niet in de download",
+ "37": "Plume Web verwijderen?\n\nJe favorieten, geschiedenis en wachtwoorden blijven bewaard, tenzij je ervoor kiest ze in de volgende stap te verwijderen.",
+ "38": "Ook de gegevens van Plume Web verwijderen (favorieten, geschiedenis, de opgeslagen wachtwoorden ervan, aanmeldingen bij websites, extensies, instellingen)?\n\nDe andere Plume-apps houden hun gegevens. Dit kan niet ongedaan worden gemaakt.",
+ "39": "Plume Web is verwijderd.",
+ "40": "Plume: je wachtwoord invullen op {site}",
+ "41": "Niet beveiligd"
 }

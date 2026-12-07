@@ -134,5 +134,9 @@
 "132": "Süresiz",
 "133": "Plume Backup'ı aç",
 "134": "Tümünü şimdi yedekle",
-"135": "Çık"
+"135": "Çık",
+"136": "Yeri: {}",
+"137": "Bu planın klasörlerinden biri değil: yalnızca “Şuraya geri yükle…” geri getirebilir.",
+"138": "Bu, bu bilgisayardaki plan klasörlerinden biri değil. Nereye gideceğini seçmek için “Şuraya geri yükle…” kullanın.",
+"139": "Yedekleme klasöründe Plume Backup'ın oluşturmadığı bir bağlantı var: {}. Hiçbir şey değiştirilmedi. Bağlantıyı kaldırın, sonra yeniden deneyin."
 }

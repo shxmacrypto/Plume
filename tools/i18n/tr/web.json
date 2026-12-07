@@ -1153,5 +1153,10 @@
 "1151": "Plume artık varsayılan tarayıcınız",
 "1152": "Plume varsayılan tarayıcınız olsun mu?",
 "1153": "E-postalarınızdaki, sohbetlerinizdeki ve belgelerinizdeki bağlantılar Plume'da açılır. Windows ayarlarını açar: “Varsayılan olarak ayarla”ya tıklayın, sonra buraya dönün.",
-"1154": "Windows ayarlarını aç"
+"1154": "Windows ayarlarını aç",
+"1155": "<b>{n}</b> Plume'a eklensin mi?",
+"1156": "Tüm web sitelerindeki verilerinizi okuyup değiştirebilecek.",
+"1157": "{s} üzerindeki verilerinizi okuyup değiştirebilecek.",
+"1158": "Web sitelerine erişim istemiyor.",
+"1159": "ve {n} tane daha"
 }

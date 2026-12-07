@@ -1,8 +1,5 @@
 {
- "0": "Plume deinstallieren?\n\nIhre Favoriten, Ihr Verlauf und Ihre Passwörter bleiben erhalten, es sei denn, Sie löschen sie im nächsten Schritt.",
  "1": "Schließen Sie Plume und starten Sie die Deinstallation dann erneut.",
- "2": "Auch Ihre Plume-Daten löschen (Favoriten, Verlauf, Passwörter, Erweiterungen)?\n\nDas kann nicht rückgängig gemacht werden.",
- "3": "Plume wurde deinstalliert.",
  "4": "Leichter Browser für Windows",
  "5": "Plume-HTML-Dokument",
  "6": "Ein Download läuft. Er wird abgebrochen, wenn Sie Plume schließen.\n\nPlume trotzdem schließen?",
@@ -35,5 +32,10 @@
  "33": "Die Erweiterung hat keine manifest.json",
  "34": "Keine Erweiterungsdatei (ist die Erweiterung noch verfügbar?)",
  "35": "Die Erweiterungsdatei ist unvollständig",
- "36": "ffmpeg.exe ist nicht im Download enthalten"
+ "36": "ffmpeg.exe ist nicht im Download enthalten",
+ "37": "Plume Web deinstallieren?\n\nIhre Favoriten, Ihr Verlauf und Ihre Passwörter bleiben erhalten, es sei denn, Sie löschen sie im nächsten Schritt.",
+ "38": "Auch die Daten von Plume Web löschen (Favoriten, Verlauf, seine gespeicherten Passwörter, Anmeldungen bei Websites, Erweiterungen, Einstellungen)?\n\nDie anderen Plume-Apps behalten ihre Daten. Das kann nicht rückgängig gemacht werden.",
+ "39": "Plume Web wurde deinstalliert.",
+ "40": "Plume: Ihr Passwort auf {site} ausfüllen",
+ "41": "Nicht sicher"
 }

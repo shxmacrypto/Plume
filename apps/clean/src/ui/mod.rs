@@ -544,8 +544,7 @@ impl App {
         if self.cleaning {
             return;
         }
-        let jobs: Vec<(Kind, Vec<(PathBuf, u64)>)> =
-            self.sugg.iter().filter(|s| s.selected && s.blocked.is_none() && s.selected_size() > 0).map(|s| (s.kind, s.to_remove())).collect();
+        let jobs = clean::to_clean(&self.sugg);
         if jobs.is_empty() {
             return;
         }
@@ -554,12 +553,11 @@ impl App {
         let places = self.places.clone();
         let recycle = self.set.recycle;
         let sender = cx.sender();
-        self.note(format!("clean {}", jobs.iter().map(|j| j.0.key()).collect::<Vec<_>>().join(",")));
+        self.note(format!("clean {}", jobs.iter().map(|j| j.kind.key()).collect::<Vec<_>>().join(",")));
         std::thread::spawn(move || {
             let mut total = Outcome::default();
-            for (kind, list) in jobs {
-                let o = if kind == Kind::RecycleBin { clean::empty_bin(&places) } else { clean::remove(&list, recycle, &places) };
-                total.add(&o);
+            for s in &jobs {
+                total.add(&clean::clean(s, recycle, &places));
             }
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -779,7 +777,7 @@ impl App {
             Hit::Elevate => self.modal = Some(Modal::Elevate),
             Hit::Refresh => self.measure(cx),
             Hit::Clean => {
-                if self.selected_total() > 0 || self.sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin && s.blocked.is_none()) {
+                if clean::ready(&self.sugg) {
                     self.modal = Some(Modal::Confirm);
                 }
             }

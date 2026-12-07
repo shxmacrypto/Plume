@@ -2,6 +2,53 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.8.0 - 2026-12-07
+
+**Des pages d'artiste, des mixes faits pour vous, les playlists de la communauté, et un rapport envoyé en un clic.** Plume Music ouvre la page d'un artiste depuis n'importe quel nom, compose de nouveaux mixes chaque jour et montre les playlists que les gens partagent. Les playlists Spotify s'importent en entier, quelle que soit leur longueur. Dans Plume Suite, un problème ou une suggestion part directement à l'équipe Plume.
+
+### Plume Music
+- **Pages d'artiste** : cliquez sur le nom d'un artiste partout (titres, file d'attente, lecteur, En cours) pour ouvrir sa page : titres les plus écoutés, tous ses albums et singles, clips, artistes similaires, et vos propres titres de lui. Elle fonctionne aussi hors ligne, avec ce que contient votre bibliothèque.
+- **Des mixes faits pour vous** : l'accueil propose de nouveaux mixes chaque jour, composés sur votre PC à partir de ce que vous écoutez : autour de vos artistes préférés, les titres que vous écoutez beaucoup ces temps-ci, ceux que vous n'avez pas écoutés depuis un moment, des nouveautés proches de vos goûts, et vos genres préférés. Ils arrivent après quelques jours d'écoute.
+- **Playlists de la communauté** : l'accueil montre des playlists choisies par l'équipe Plume parmi celles que vous partagez. Pour partager l'une des vôtres, ouvrez son menu et choisissez *Partager sur Plume Music* : vous voyez exactement ce qui part avant l'envoi (le nom des titres, jamais un chemin de fichier, rien sur votre PC).
+- **Les playlists Spotify de plus de 100 titres s'importent en entier** : Plume Music lit la page publique de la playlist comme un visiteur la voit, dans une page cachée (une playlist de 1 589 titres a été lue en 30 secondes environ). Quand ce n'est pas possible, l'import dit combien de titres il a trouvés sur combien.
+- **Des titres proches de celui que vous cherchiez** : un titre lancé depuis une recherche est maintenant suivi de titres similaires (même artiste et artistes proches) au lieu des autres résultats. Avec la *Lecture automatique* désactivée, rien ne change.
+- **Réorganiser la file d'attente** : faites glisser un titre dans *À suivre*, ou utilisez Alt + ↑/↓. Le menu d'un titre propose *Lire ensuite* et *Retirer de la file d'attente*.
+- **Plus léger et plus rapide** : Plume Music ne se redessine plus sans arrêt quand un titre sans pochette est à l'écran. Au repos, le processeur passe d'environ 74 % d'un cœur à moins de 1 % (mesuré avec une bibliothèque de 2 300 titres), les pages se dessinent 2 à 4 fois plus vite, et les résultats de recherche arrivent environ 0,2 s plus tôt.
+- **Longs imports** : un import peut être annulé et garde les titres déjà trouvés. Quand un service demande de ralentir, l'import attend puis reprend.
+
+### Plume Suite
+- **Envoyer un rapport ou une suggestion** : *Réglages > Réparer > Signaler un problème* propose maintenant le choix entre un problème et une suggestion, une place pour vos propres mots, et un bouton **Envoyer**. Cela part au Discord de l'équipe Plume, seulement quand vous appuyez sur Envoyer, et c'est exactement ce que la fenêtre affiche : ni nom, ni fichier. Copier, Enregistrer dans un fichier et Ouvrir Discord restent là.
+
+### Sécurité
+Le code de chaque appli a été relu ligne par ligne, à la recherche de ce qu'un fichier, une page web ou un autre programme pourrait faire contre vous. Ce qui a été trouvé est corrigé dans cette version.
+- **Plume Web** : une page web ne peut plus piloter l'interface du navigateur. Les mots de passe enregistrés ne sont proposés que sur le site exact où ils ont été enregistrés, jamais sur une page non chiffrée (http), et sont remplis quand vous cliquez dans le champ ou choisissez le compte. Les fenêtres popup affichent leur adresse et restent à l'écran. Une page ne peut plus ouvrir ou fermer d'onglets, écrire de fichiers ni remplir votre liste de lecture sans votre clic. La barre d'adresse montre toujours la page réellement affichée. La protection SmartScreen est réactivée. Une extension affiche son nom et les sites auxquels elle aura accès avant d'être ajoutée.
+- **Plume Passwords** : le raccourci de saisie automatique vous laisse toujours choisir l'identifiant (Entrée saisit le meilleur), car une page web peut imiter le titre de sa fenêtre. Le bouton Saisie auto indique la fenêtre où il va saisir.
+- **Plume Backup** : *Restaurer à sa place* n'écrit plus que dans les dossiers sauvegardés de ce PC, et montre où avant le clic. Un disque de sauvegarde modifié par quelqu'un d'autre ne peut plus envoyer de fichiers ailleurs, et les liens placés dans un dossier de sauvegarde sont refusés.
+- **Plume Drop** : un téléphone que vous acceptez reçoit maintenant sa propre clé secrète du PC, exigée à chaque requête : connaître son nom ne suffit plus. Après cette mise à jour, chaque téléphone est redemandé une fois. Les fichiers reçus portent la marque « provenant d'Internet » de Windows et perdent les caractères cachés de droite à gauche, un fichier n'en remplace jamais un autre, et des inconnus sur le Wi-Fi ne peuvent plus occuper les connexions des téléphones.
+- **Plume Viewer** : les codes faux bloquent l'adresse d'où ils viennent, plus votre PC. Quand quelqu'un se connecte, Plume Viewer passe toujours au premier plan et dit qui, même en arrière-plan.
+- **Plume Boost** : la liste d'annulation et les instantanés ne peuvent remettre que des réglages que Plume Boost change lui-même ; tout le reste trouvé dans ces fichiers est refusé et signalé.
+- **Plume FEx** : *Ouvrir dans le terminal* sur un dossier dont le nom contient un `;` ne peut plus lancer un autre programme. Un téléchargement depuis un serveur ne remplace jamais un fichier du même nom, et porte la marque « provenant d'Internet » de Windows.
+- **Plume Suite** : *Changer de PC* refuse les fichiers abîmés ou trafiqués, vérifie l'espace libre avant, et annonce les extensions de navigateur qu'un fichier contient avant de restaurer. Plume Suite ne lance jamais deux installations à la fois, et n'installe qu'une version plus récente.
+- **Plume Music** : la page cachée qui lit une playlist Spotify ne peut aller nulle part ailleurs, ne télécharge rien, et se voit refuser toute autorisation. Les noms et les mots partagés avec la communauté perdent les caractères cachés, et les liens qu'ils contiennent ne sont pas cliquables dans le Discord de l'équipe Plume.
+- **Plume Cut, Plume Create, Plume PDF, Plume Media, Plume Calendar** : un fichier fabriqué pour fermer l'appli, remplir la mémoire ou joindre un partage réseau est maintenant refusé.
+
+### Corrections
+- **Plume Suite** : retirer Plume Web n'efface plus que les données du navigateur, jamais celles d'une autre appli Plume (Passwords, Music, Notepad…). La langue choisie dans un fichier de réglages écrit à la main (avec des espaces) est reconnue, et *Langue de Windows* choisie dans Plume Suite l'emporte désormais sur la langue choisie dans Plume Web, dans toutes les applis.
+- **Toutes les applis** : une appli pouvait occuper tout un cœur du processeur, et ne plus répondre, pendant qu'une fenêtre de choix de fichier ou de dossier de Windows était ouverte. Les champs de texte n'affichent une barre de défilement que quand le texte en a besoin.
+- **Plume Music** : le nom d'un artiste avec certaines lettres (comme İ) ne ferme plus l'appli. *Lire ensuite* et *Retirer de la file d'attente* agissent sur le titre dont vous avez ouvert le menu, même si la file a bougé entre-temps. Une bibliothèque illisible est mise de côté, jamais écrasée. La fenêtre de partage liste tous les titres qui seront envoyés.
+- **Plume Notepad** : les textes non enregistrés ne sont plus perdus quand la liste des onglets ouverts ne peut pas être lue au démarrage : ils sont rouverts. L'enregistrement écrit d'abord le nouveau fichier à côté de l'ancien : un enregistrement raté ne laisse jamais un fichier vide ou à moitié écrit. Désinstaller Plume Notepad rend le Bloc-notes à Windows, ou le garde et explique comment faire.
+- **Plume Clean** : *Dossiers vides* supprime maintenant vraiment les dossiers cochés (il ne faisait rien avant), et jamais un dossier qui a reçu un fichier entre-temps. *Fichiers temporaires* refuse un dossier temporaire qui serait un disque ou votre propre dossier. Une copie de chaque groupe de doublons reste toujours, et une copie modifiée depuis la comparaison est gardée.
+- **Plume Calendar** : un calendrier abonné avec un caractère inhabituel dans une date ne ferme plus l'appli à chaque démarrage. Une liste de calendriers illisible est reconstruite à partir de vos événements au lieu d'être remplacée par une liste vide.
+- **Plume Passwords** : un champ 2FA importé avec des lettres accentuées ne ferme plus l'appli.
+- **Plume Viewer** : un mot de passe qui ressemble à un code (8 lettres et chiffres) fonctionne.
+- **Plume FEx** : annuler un collage ou une suppression ne peut plus toucher un fichier plus récent du même nom.
+- **Plume PDF** : diviser n'écrit jamais par-dessus un fichier du même nom.
+- **Plume Clipboard, Plume Boost** : un historique ou une liste d'annulation illisible est mis de côté, jamais écrasé.
+- **Plume Task** : une très longue entrée de démarrage ne cache plus celles qui la suivent.
+
+### En coulisses
+- **Deux petits relais sur le site** transmettent à Discord les rapports et les playlists partagées, pour qu'aucune adresse secrète ne se trouve dans les applis. Ils refusent tout ce qui n'est pas ce que les applis envoient, et les mentions et liens d'invitation dans ce que les gens écrivent sont rendus inoffensifs.
+
 ## 1.7.0 - 2026-12-06
 
 **Le verre dans toutes les applis, un accueil au premier lancement, et des mises à jour qui ne laissent rien traîner.** Un seul interrupteur dans Plume Suite donne à chaque appli Plume des panneaux de verre dépoli sur un fond doux à sa couleur. Un nouveau PC est accueilli par un écran pour choisir la langue et l'apparence. Et quand quelque chose ne va pas, Plume Suite prépare un rapport que vous lisez avant de le partager.

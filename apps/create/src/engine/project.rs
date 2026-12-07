@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 pub const EXT: &str = "plumecreate";
+/// The largest canvas side a project may ask for.
+pub const MAX_CANVAS: u32 = 16_000;
 
 #[derive(Serialize, Deserialize)]
 struct File {
@@ -78,6 +80,10 @@ pub fn from_str(s: &str) -> Result<Doc, String> {
     walk(&mut doc.layers, &images, &masks)?;
     if doc.w == 0 || doc.h == 0 {
         return Err("empty canvas".into());
+    }
+    // the largest canvas Create makes (its size fields stop at 16 000)
+    if doc.w > MAX_CANVAS || doc.h > MAX_CANVAS {
+        return Err("canvas too big".into());
     }
     // ids stay unique whatever the file says
     let max = doc.all().iter().map(|l| l.id).max().unwrap_or(0);
@@ -152,5 +158,18 @@ mod tests {
         save(&d, &p).unwrap();
         assert_eq!(load(&p).unwrap().layers.len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R1: a project asking for a canvas far bigger than Create can make is refused, not drawn.
+    #[test]
+    fn giant_canvas_is_refused() {
+        let s = to_string(&Doc::new(300, 200));
+        let mut f: serde_json::Value = serde_json::from_str(&s).unwrap();
+        f["doc"]["w"] = 100_000.into();
+        f["doc"]["h"] = 100_000.into();
+        assert!(from_str(&f.to_string()).is_err());
+        f["doc"]["w"] = 16_000.into();
+        f["doc"]["h"] = 9_000.into();
+        assert!(from_str(&f.to_string()).is_ok());
     }
 }

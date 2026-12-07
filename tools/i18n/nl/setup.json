@@ -6,5 +6,6 @@
  "4": "Plume Suite kon niet worden geïnstalleerd:\n{error}",
  "5": "Er is nog een Plume-bestand in gebruik. Sluit de Plume-apps en probeer het opnieuw.",
  "6": "Dit installatieprogramma is beschadigd. Download het opnieuw.",
- "7": "Plume Suite {version} is geïnstalleerd.\n\nGeopende apps gebruiken de nieuwe versie als je ze opnieuw start."
+ "7": "Plume Suite {version} is geïnstalleerd.\n\nGeopende apps gebruiken de nieuwe versie als je ze opnieuw start.",
+ "8": "Windows Kladblok wordt nog steeds vervangen door Plume Notepad: Windows gaf geen beheerderstoestemming om dit uit te zetten. Plume Notepad blijft geïnstalleerd, zodat Kladblok blijft werken.\n\nZo geef je Kladblok terug aan Windows: open Plume Notepad, zet “Plume Notepad openen in plaats van Windows Kladblok” uit in de instellingen en accepteer de vraag van Windows. Verwijder Plume Notepad daarna opnieuw."
 }

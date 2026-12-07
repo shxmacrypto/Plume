@@ -94,12 +94,10 @@ fn tidy(s: &str) -> String {
 
 /// "… feat. X", "… ft. X": without it.
 fn without_feat(s: &str) -> String {
-    let low = s.to_lowercase();
+    // (found on `s` itself: a lower-cased copy can be longer or shorter in bytes)
     let mut end = s.len();
     for cut in [" feat. ", " feat ", " ft. ", " ft ", " featuring "] {
-        if let Some(i) = low.find(cut)
-            && low.len() == s.len()
-        {
+        if let Some((i, _)) = crate::nocase::find(s, cut) {
             end = end.min(i);
         }
     }
@@ -483,6 +481,15 @@ fn artist_eq(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A title whose lower case has another length in bytes still loses its "feat." part (it was kept whole).
+    #[test]
+    fn without_feat_letters_that_change_length() {
+        assert_eq!(without_feat("İLKİNİŞ feat. Ezhel"), "İLKİNİŞ");
+        assert_eq!(without_feat("ȺȺȺ Ft. x"), "ȺȺȺ");
+        assert_eq!(without_feat("é\u{212A} featuring Zoë"), "é\u{212A}");
+        assert_eq!(without_feat("Plain feat. X"), "Plain");
+    }
 
     #[test]
     fn folding() {

@@ -134,20 +134,10 @@ impl Vault {
         std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
     }
 
-    /// Identifiants enregistrés pour un site (même domaine ou sous-domaine).
-    pub fn matches(&self, host: &str) -> Vec<&Value> {
-        self.items
-            .iter()
-            .filter(|i| {
-                let o = i["o"].as_str().unwrap_or("");
-                !o.is_empty() && (host == o || host.ends_with(&format!(".{o}")) || o.ends_with(&format!(".{host}")))
-            })
-            .collect()
-    }
-
-    /// Ajoute ou met à jour (même site + même identifiant). Renvoie true si quelque chose a changé.
+    /// Ajoute ou met à jour (même site, même schéma + même identifiant). Renvoie true si quelque chose a changé.
+    /// Un identifiant enregistré avant la 1.7.1 n'a pas de schéma : il compte comme https (crate::guard::login_scheme).
     pub fn upsert(&mut self, item: Value) -> bool {
-        let same = |i: &Value| i["o"] == item["o"] && i["u"] == item["u"];
+        let same = |i: &Value| i["o"] == item["o"] && i["u"] == item["u"] && crate::guard::login_scheme(i) == crate::guard::login_scheme(&item);
         match self.items.iter_mut().find(|i| same(i)) {
             Some(i) if i["p"] == item["p"] => false,
             Some(i) => {
@@ -191,9 +181,12 @@ mod tests {
         assert_eq!(v.unlock("mauvais mot de passe").unwrap_err(), "wrong");
         v.unlock("une phrase secrète").unwrap();
         assert_eq!(v.items.len(), 1);
-        assert_eq!(v.matches("www.github.com").len(), 1);
-        assert_eq!(v.matches("gist.github.com").len(), 1);
-        assert_eq!(v.matches("notgithub.com").len(), 0, "pas de faux positif");
+        assert_eq!(v.items.iter().filter(|x| crate::guard::login_fit(x, "https://www.github.com/login") == crate::guard::Fit::Exact).count(), 1);
+        assert_eq!(v.items.iter().filter(|x| crate::guard::login_fit(x, "http://github.com/login") != crate::guard::Fit::No).count(), 0);
+        // the same login saved on http is another login (never mixed with the https one)
+        assert!(v.upsert(json!({"o": "github.com", "s": "http", "u": "sam", "p": "autre", "t": 4})));
+        assert_eq!(v.items.len(), 2);
+        v.items.pop();
         assert_eq!(v.items[0]["p"], "nouveau");
         v.delete().unwrap();
         assert!(!p.exists());

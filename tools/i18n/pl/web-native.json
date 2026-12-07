@@ -1,8 +1,5 @@
 {
- "0": "Odinstalować Plume?\n\nTwoje ulubione, historia i hasła zostaną zachowane, chyba że w następnym kroku zdecydujesz się je usunąć.",
  "1": "Zamknij Plume, a potem ponownie uruchom odinstalowywanie.",
- "2": "Usunąć też dane Plume (ulubione, historię, hasła, rozszerzenia)?\n\nTego nie można cofnąć.",
- "3": "Plume został odinstalowany.",
  "4": "Lekka przeglądarka dla Windows",
  "5": "Dokument HTML Plume",
  "6": "Trwa pobieranie. Zostanie przerwane, jeśli zamkniesz Plume.\n\nZamknąć Plume mimo to?",
@@ -35,5 +32,10 @@
  "33": "Rozszerzenie nie ma pliku manifest.json",
  "34": "To nie jest plik rozszerzenia (czy rozszerzenie jest nadal dostępne?)",
  "35": "Plik rozszerzenia jest niekompletny",
- "36": "Pobrany plik nie zawiera ffmpeg.exe"
+ "36": "Pobrany plik nie zawiera ffmpeg.exe",
+ "37": "Odinstalować Plume Web?\n\nTwoje ulubione, historia i hasła zostaną zachowane, chyba że w następnym kroku zdecydujesz się je usunąć.",
+ "38": "Usunąć też dane Plume Web (ulubione, historię, zapisane w nim hasła, logowania do stron, rozszerzenia, ustawienia)?\n\nPozostałe aplikacje Plume zachowają swoje dane. Tego nie można cofnąć.",
+ "39": "Plume Web został odinstalowany.",
+ "40": "Plume: wypełnij swoje hasło na {site}",
+ "41": "Niezabezpieczona"
 }

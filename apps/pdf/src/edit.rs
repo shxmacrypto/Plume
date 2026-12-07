@@ -91,6 +91,20 @@ pub fn save(doc: &Document, path: &Path, password: Option<&str>) -> Res<()> {
     write_file(path, &bytes)
 }
 
+/// A file name in `folder` nobody uses: "name.pdf", else "name (2).pdf"… It is created (empty) at once, so two
+/// writes never pick the same one; the caller writes over it, or removes it on failure.
+pub fn reserve_file(folder: &Path, stem: &str) -> Res<std::path::PathBuf> {
+    for n in 1..1000 {
+        let p = folder.join(if n == 1 { format!("{stem}.pdf") } else { format!("{stem} ({n}).pdf") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(_) => return Ok(p),
+            Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(x) => return Err(e(x)),
+        }
+    }
+    Err(e("no free file name"))
+}
+
 pub fn write_file(path: &Path, bytes: &[u8]) -> Res<()> {
     let tmp = path.with_extension("pdf.plume-tmp");
     std::fs::write(&tmp, bytes).map_err(e)?;
@@ -1115,6 +1129,22 @@ pub fn with_outline(mut doc: Document) -> Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// P3: a split part never takes the name of a file already in the folder.
+    #[test]
+    fn split_parts_take_free_names() {
+        let dir = std::env::temp_dir().join(format!("plume-pdf-test-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Report (pages 1-2).pdf"), b"the user's own file").unwrap();
+        let a = reserve_file(&dir, "Report (pages 1-2)").unwrap();
+        assert_eq!(a, dir.join("Report (pages 1-2) (2).pdf"));
+        let b = reserve_file(&dir, "Report (pages 1-2)").unwrap();
+        assert_eq!(b, dir.join("Report (pages 1-2) (3).pdf"));
+        assert_eq!(reserve_file(&dir, "Other").unwrap(), dir.join("Other.pdf"));
+        assert_eq!(std::fs::read(dir.join("Report (pages 1-2).pdf")).unwrap(), b"the user's own file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn texts(doc: &Document) -> Vec<String> {
         let n = page_ids(doc).len() as u32;

@@ -244,6 +244,29 @@ pub fn running_installed() -> bool {
 
 const NO_WINDOW: u32 = 0x0800_0000;
 
+/// An installer (or an app's own registration) started by this hub is running. Two at once would write the same
+/// programs and the same `.new` files (an app's card while an update installs, F5 during an update, Repair).
+static INSTALLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The turn of one installer: the next can start once it is dropped (at the end of the thread that ran it).
+pub struct InstallerTurn(());
+
+impl Drop for InstallerTurn {
+    fn drop(&mut self) {
+        INSTALLER.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Takes the turn, or None while another installer runs.
+pub fn installer_turn() -> Option<InstallerTurn> {
+    use std::sync::atomic::Ordering::SeqCst;
+    INSTALLER.compare_exchange(false, true, SeqCst, SeqCst).ok().map(|_| InstallerTurn(()))
+}
+
+pub fn installer_running() -> bool {
+    INSTALLER.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Lance l'installeur gardé dans le dossier avec ces arguments et attend qu'il ait fini. Rend son code de sortie.
 pub fn run_setup(args: &[&str]) -> Result<i32, String> {
     let setup = setup();

@@ -68,6 +68,11 @@
    "fr": "Impossible d'enregistrer : {e}"
   },
   {
+   "id": 103,
+   "en": "Your list of open tabs couldn't be read. Unsaved texts were reopened.",
+   "fr": "La liste des onglets ouverts n'a pas pu être lue. Les textes non enregistrés ont été rouverts."
+  },
+  {
    "id": 13,
    "en": "Dark",
    "fr": "Sombre"

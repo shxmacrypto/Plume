@@ -181,6 +181,8 @@ pub enum Fail {
     /// The destination is inside a source, or a source inside the destination.
     Overlap,
     DestFull,
+    /// A link or junction in the backup folder, where only real folders should be.
+    Link(PathBuf),
     Io(String),
 }
 
@@ -550,8 +552,51 @@ fn write_meta(dir: &Path, m: &Meta) {
     }
 }
 
+/// What a snapshot says about itself. It sits at the destination, where someone else may have written it: it is
+/// only ever used for what is shown (dates, counts) and to pick among this PC's own folders (`origins`).
 pub fn read_meta(dir: &Path) -> Option<Meta> {
-    fs::read(dir.join(META)).ok().and_then(|b| serde_json::from_slice(&b).ok())
+    let mut f = fs::File::open(dir.join(META)).ok()?;
+    let mut b = Vec::new();
+    // ours are a few hundred bytes: a huge one is not read whole
+    (&mut f).take(1 << 20).read_to_end(&mut b).ok()?;
+    serde_json::from_slice(&b).ok()
+}
+
+/// A link or a junction (Windows: a name-surrogate reparse point). Plume Backup never makes any at the destination.
+fn is_link(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Refuses a link where a real folder (or nothing yet) should be.
+fn no_link(p: &Path) -> Result<(), Fail> {
+    if is_link(p) { Err(Fail::Link(p.to_path_buf())) } else { Ok(()) }
+}
+
+/// The first link or junction under `dir`, at any depth (links are not followed).
+fn find_link(dir: &Path) -> Option<PathBuf> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_symlink() {
+                return Some(e.path());
+            }
+            if ft.is_dir() {
+                stack.push(e.path());
+            }
+        }
+    }
+    None
+}
+
+/// Nothing a run writes into may be a link, nor hold one: it would carry the writes (and removals) out of the
+/// destination, onto this PC.
+fn no_link_under(dir: &Path) -> Result<(), Fail> {
+    no_link(dir)?;
+    match find_link(dir) {
+        Some(p) => Err(Fail::Link(p)),
+        None => Ok(()),
+    }
 }
 
 // ───────────────────────── safety checks ─────────────────────────
@@ -666,6 +711,9 @@ pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, p
     progress(&Progress::default());
     let scan = scan(plan, &keys, stop)?;
     let root = plan.root(dest);
+    for p in [dest.join(ROOT), root.clone(), root.join(VERSIONS), root.join(CURRENT), root.join(DELETED)] {
+        no_link(&p)?;
+    }
     fs::create_dir_all(&root).map_err(io_fail)?;
     let mut cx = Ctx {
         stop,
@@ -726,10 +774,23 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
     let vdir = root.join(VERSIONS);
     fs::create_dir_all(&vdir).map_err(io_fail)?;
     let prev = versions(root).pop().map(|(_, p)| p);
-    // an interrupted run: carry on in its folder
-    let partial = fs::read_dir(&vdir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_dir() && p.to_string_lossy().ends_with(PARTIAL));
+    // an interrupted run: carry on in its folder (a real folder only: a junction would lead the run elsewhere)
+    let mut partial = None;
+    for e in fs::read_dir(&vdir).into_iter().flatten().flatten() {
+        if !e.file_name().to_string_lossy().ends_with(PARTIAL) {
+            continue;
+        }
+        if e.file_type().is_ok_and(|t| t.is_symlink()) {
+            return Err(Fail::Link(e.path()));
+        }
+        if partial.is_none() && e.file_type().is_ok_and(|t| t.is_dir()) {
+            partial = Some(e.path());
+        }
+    }
     let work = match partial {
         Some(p) => {
+            // what is already there gets compared, replaced or removed: only through real folders
+            no_link_under(&p)?;
             cx.report.resumed = true;
             p
         }
@@ -857,6 +918,7 @@ fn link_or_copy(from: &Path, to: &Path, stop: &AtomicBool) -> Result<bool, Fail>
 
 fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail> {
     let cur = root.join(CURRENT);
+    no_link_under(&cur)?;
     fs::create_dir_all(&cur).map_err(io_fail)?;
     cx.report.resumed = read_meta(&cur).is_some_and(|m| !m.complete);
     write_meta(&cur, meta);
@@ -1006,7 +1068,7 @@ pub fn snapshots(root: &Path) -> Vec<Snapshot> {
         out.push(Snapshot { kind: Kind::Version, stamp: name, time, path, files });
     }
     let cur = root.join(CURRENT);
-    if cur.is_dir() {
+    if fs::symlink_metadata(&cur).is_ok_and(|m| m.is_dir()) {
         let (time, files) = time_of(&cur);
         out.push(Snapshot { kind: Kind::Mirror, stamp: CURRENT.into(), time, path: cur, files });
     }
@@ -1039,6 +1101,10 @@ pub fn list(dir: &Path) -> Vec<Entry> {
             if name == META || name.ends_with(PART) {
                 return None;
             }
+            // a link or a junction was not made by a backup: it is not offered (nor opened, nor restored)
+            if e.file_type().ok()?.is_symlink() {
+                return None;
+            }
             let md = e.metadata().ok()?;
             Some(Entry { name, dir: md.is_dir(), size: if md.is_dir() { 0 } else { md.len() }, modified: md.modified().map(unix).unwrap_or(0) })
         })
@@ -1049,8 +1115,8 @@ pub fn list(dir: &Path) -> Vec<Entry> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
-    /// Where it came from.
-    Original,
+    /// Where it came from: each folder of the snapshot and its place on this PC, as `origins` gives them.
+    Original(Vec<(String, PathBuf)>),
     /// Into this folder.
     Folder(PathBuf),
 }
@@ -1066,26 +1132,85 @@ pub struct Restored {
     pub errors: Vec<(String, String)>,
 }
 
-/// Where a path of a snapshot goes back to. `rel`: `<source key>\…`.
-pub fn restore_target(snap: &Path, rel: &Path, to: &Target) -> Option<PathBuf> {
-    match to {
-        Target::Folder(d) => Some(d.join(rel.file_name()?)),
-        Target::Original => {
-            let mut comps = rel.components();
-            let key = comps.next()?.as_os_str().to_string_lossy().into_owned();
-            let rest: PathBuf = comps.collect();
-            let meta = read_meta(snap)?;
-            let src = meta.sources.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, p)| p.clone())?;
-            Some(if rest.as_os_str().is_empty() { src } else { src.join(rest) })
+/// Names only (`Documents\sub\a.txt`): no drive, no root, no `..`. Paths inside a snapshot are made of the names
+/// the restore view listed; anything else is refused.
+fn plain(rel: &Path) -> bool {
+    !rel.as_os_str().is_empty() && rel.components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// A folder of this PC as text that compares: lower case, `\`, no trailing separator.
+fn folder_key(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
+    s.trim_end_matches('\\').to_string()
+}
+
+/// Each folder of a snapshot and where it goes back on this PC. Only the plan's own sources (`plan_sources`, from
+/// this PC's settings) can be a place: the snapshot's file, written at the destination, only says which of them a
+/// folder came from. A folder whose source is not one of them (the plan changed, or the file was edited by someone
+/// else, or names a share or a relative path) has no place here: it can only be restored to a folder the person
+/// picks. The place returned is the plan's own path, never the file's.
+pub fn origins(snap: &Path, plan_sources: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    let Some(meta) = read_meta(snap) else { return Vec::new() };
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for (key, from) in meta.sources {
+        if !plain(Path::new(&key)) || Path::new(&key).components().count() != 1 || out.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
+            continue;
+        }
+        if let Some(mine) = plan_sources.iter().find(|p| folder_key(p) == folder_key(&from)) {
+            out.push((key, mine.clone()));
         }
     }
+    out
+}
+
+/// Where a path of a snapshot (`<source key>\…`) goes back to, from `origins`: None if it has no place on this PC.
+pub fn place(origins: &[(String, PathBuf)], rel: &Path) -> Option<PathBuf> {
+    if !plain(rel) {
+        return None;
+    }
+    let mut comps = rel.components();
+    let key = comps.next()?.as_os_str().to_string_lossy().into_owned();
+    let rest: PathBuf = comps.collect();
+    let src = origins.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, p)| p.clone())?;
+    Some(if rest.as_os_str().is_empty() { src } else { src.join(rest) })
+}
+
+/// Where a path of a snapshot goes back to.
+pub fn restore_target(rel: &Path, to: &Target) -> Option<PathBuf> {
+    if !plain(rel) {
+        return None;
+    }
+    match to {
+        Target::Folder(d) => Some(d.join(rel.file_name()?)),
+        Target::Original(origins) => place(origins, rel),
+    }
+}
+
+/// Text from the destination as it is shown: the controls that reorder text (a name that reads "invoice.pdf" but is
+/// "…\u{202E}fdp.exe") and other control characters are shown as "�".
+pub fn shown(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}') { '\u{FFFD}' } else { c }
+        })
+        .collect()
 }
 
 /// Puts a file or a folder of a snapshot back. Nothing is overwritten: a different file already there is renamed
 /// first ("… (before restore <label>)"), an identical one is left alone.
 pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicBool) -> Result<Restored, Fail> {
+    if !plain(rel) {
+        return Err(Fail::Io("not in the backup".into()));
+    }
     let from = snap.join(rel);
-    let target = restore_target(snap, rel, to).ok_or(Fail::Io("unknown source".into()))?;
+    let target = restore_target(rel, to).ok_or(Fail::Io("unknown source".into()))?;
+    // what is read must be the backup's own: no link on the way from the snapshot to it
+    let mut on_the_way = snap.to_path_buf();
+    no_link(&on_the_way)?;
+    for c in rel.components() {
+        on_the_way.push(c);
+        no_link(&on_the_way)?;
+    }
     if !from.exists() {
         return Err(Fail::Io("not in the backup".into()));
     }
@@ -1459,16 +1584,17 @@ mod tests {
         let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
         let stop = AtomicBool::new(false);
         // one file
-        let r = restore(&snap, Path::new("Documents/a.txt"), &Target::Original, "v1", &stop).unwrap();
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop).unwrap();
         assert_eq!((r.files, r.kept), (1, 1));
         assert_eq!(read(&s.src.join("a.txt")), "alpha");
         assert_eq!(read(&s.src.join("a (before restore v1).txt")), "alpha changed");
         // a folder: the missing file comes back, the identical ones are left alone
-        let r = restore(&snap, Path::new("Documents/sub"), &Target::Original, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents/sub"), &here, "v1", &stop).unwrap();
         assert_eq!((r.files, r.same, r.kept), (1, 1, 0));
         assert_eq!(read(&s.src.join("sub/b.txt")), "bravo");
         // again: nothing to do
-        let r = restore(&snap, Path::new("Documents/a.txt"), &Target::Original, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop).unwrap();
         assert_eq!((r.files, r.same), (0, 1));
     }
 
@@ -1517,7 +1643,7 @@ mod tests {
         run(&plan, &dest, "v1", 1, &stop, &mut |_| {}).unwrap();
         let snap = plan.root(&dest).join(VERSIONS).join("v1");
         assert_eq!(read(&snap.join("Photos (2)/x.jpg")), "b");
-        assert_eq!(restore_target(&snap, Path::new("Photos (2)/x.jpg"), &Target::Original), Some(b.join("x.jpg")));
+        assert_eq!(restore_target(Path::new("Photos (2)/x.jpg"), &Target::Original(origins(&snap, &plan.sources))), Some(b.join("x.jpg")));
     }
 
     #[test]
@@ -1527,6 +1653,203 @@ mod tests {
         let r = go(&s, "m1", 1000);
         assert_eq!((r.copied, r.verified), (3, 3));
         assert!(r.errors.is_empty());
+    }
+
+    /// A junction (what a store prepared on another PC can hold): `link` → `target`. No admin rights needed.
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap().status.success();
+        assert!(ok, "mklink /J {}", link.display());
+        assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink(), "Rust sees a junction as a link");
+    }
+
+    /// Every file under `dir`, with its content (links not followed).
+    fn tree(dir: &Path) -> Vec<(PathBuf, String)> {
+        let mut v: Vec<(PathBuf, String)> = files_under(dir).into_iter().map(|(r, _)| (r.clone(), read(&dir.join(&r)))).collect();
+        v.sort();
+        v
+    }
+
+    /// B1: the snapshot's own `.plume-backup.json` sits in the store; whoever can write there must not choose where
+    /// "Restore to its place" writes on this PC.
+    #[test]
+    fn a_tampered_store_cannot_choose_where_a_restore_writes() {
+        let s = setup(Mode::Versions);
+        go(&s, "v1", 1000);
+        let pc = s._t.0.join("PC");
+        let startup = pc.join("Startup");
+        fs::create_dir_all(&startup).unwrap();
+        let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
+        // the stranger's version of the snapshot: Documents now "comes from" the Startup folder, with a program in it
+        let mut m = read_meta(&snap).unwrap();
+        m.sources = vec![("Documents".into(), startup.clone())];
+        write_meta(&snap, &m);
+        put(&snap.join("Documents/update.exe"), "MZ evil");
+        let stop = AtomicBool::new(false);
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        assert_eq!(here, Target::Original(vec![]), "Startup is not one of this plan's folders: Documents has no place here");
+        assert_eq!(restore_target(Path::new("Documents/update.exe"), &here), None);
+        assert!(restore(&snap, Path::new("Documents/update.exe"), &here, "v1", &stop).is_err());
+        assert!(restore(&snap, Path::new("Documents"), &here, "v1", &stop).is_err());
+        assert!(tree(&startup).is_empty(), "nothing may land in the folder the store names");
+        assert!(!s.src.join("update.exe").exists(), "nor anywhere else");
+
+        // a share or a relative folder named by the store is never used
+        for evil in [PathBuf::from(r"\\attacker\share\Documents"), PathBuf::from(r"Documents"), PathBuf::from(r"..\..\Startup")] {
+            m.sources = vec![("Documents".into(), evil.clone())];
+            write_meta(&snap, &m);
+            let here = Target::Original(origins(&snap, &s.plan.sources));
+            assert_eq!(restore_target(Path::new("Documents/a.txt"), &here), None, "{}", evil.display());
+            assert!(restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop).is_err());
+        }
+        // the plan's own folder, named by the store in another case: the place is the plan's path, as this PC spells it
+        m.sources = vec![("Documents".into(), PathBuf::from(s.src.to_string_lossy().to_uppercase()))];
+        write_meta(&snap, &m);
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        assert_eq!(restore_target(Path::new("Documents/a.txt"), &here), Some(s.src.join("a.txt")));
+        // keys that are not one plain name are ignored
+        m.sources = vec![("..".into(), s.src.clone()), (r"Documents\..\..".into(), s.src.clone()), ("C:".into(), s.src.clone())];
+        write_meta(&snap, &m);
+        assert_eq!(origins(&snap, &s.plan.sources), vec![]);
+        // a folder this plan no longer backs up has no "place" here: only "Restore to…" (a folder the person picks)
+        m.sources = vec![("Documents".into(), s.src.clone())];
+        write_meta(&snap, &m);
+        assert_eq!(origins(&snap, &[pc.join("Elsewhere")]), vec![]);
+        // a path that climbs out of the snapshot is refused whatever the target
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        let out = s._t.0.join("Chosen");
+        for bad in ["Documents/../../../../PC/Startup/x", "../v1/Documents/a.txt", r"C:\Windows", r"\\server\share", ""] {
+            assert!(restore(&snap, Path::new(bad), &Target::Folder(out.clone()), "v1", &stop).is_err(), "{bad}");
+            assert!(restore(&snap, Path::new(bad), &here, "v1", &stop).is_err(), "{bad}");
+        }
+        assert!(!out.exists());
+        assert!(tree(&startup).is_empty());
+        // names that reorder text are shown as they are
+        assert_eq!(shown("invoice\u{202E}fdp.exe"), "invoice\u{FFFD}fdp.exe");
+        assert_eq!(shown("Photos été 2026"), "Photos été 2026");
+    }
+
+    /// B1: what a stranger can plant inside a snapshot: a junction to a folder of this PC.
+    #[test]
+    fn a_junction_planted_in_a_snapshot_is_neither_read_nor_followed() {
+        let s = setup(Mode::Mirror);
+        go(&s, "m1", 1000);
+        let pc = s._t.0.join("PC");
+        put(&pc.join("Secret/key.txt"), "private");
+        let root = s.plan.root(&s.dest);
+        let cur = root.join(CURRENT);
+        junction(&cur.join("Documents/link"), &pc.join("Secret"));
+        let out = s._t.0.join("Chosen");
+        fs::create_dir_all(&out).unwrap();
+        let stop = AtomicBool::new(false);
+        // the link itself, picked by name
+        assert!(restore(&cur, Path::new("Documents/link"), &Target::Folder(out.clone()), "x", &stop).is_err());
+        assert!(tree(&out).is_empty(), "the PC's own folder is not copied out through the link");
+        // the folder that holds it: the link is skipped
+        let r = restore(&cur, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop).unwrap();
+        assert_eq!(r.files, 3);
+        assert!(!out.join("Documents/link").exists());
+        // the list shows it as a link, not as a folder to open
+        assert!(list(&cur.join("Documents")).iter().all(|e| e.name != "link"), "a link is not listed");
+        // a whole "current" that is a junction is not offered as a backup
+        fs::remove_dir(cur.join("Documents/link")).unwrap();
+        let moved = root.join("current-real");
+        fs::rename(&cur, &moved).unwrap();
+        junction(&cur, &pc.join("Secret"));
+        assert!(snapshots(&root).iter().all(|x| x.kind != Kind::Mirror));
+        assert!(restore(&cur, Path::new("key.txt"), &Target::Folder(out.clone()), "x", &stop).is_err());
+        assert_eq!(read(&pc.join("Secret/key.txt")), "private");
+    }
+
+    /// A store written by Plume Backup 1.7.0 (its `.plume-backup.json` as that version wrote it) restores as before.
+    #[test]
+    fn a_store_made_by_1_7_0_restores_as_before() {
+        let t = Tmp::new();
+        let docs = t.0.join("PC").join("Documents");
+        let photos = t.0.join("PC").join("Photos");
+        put(&docs.join("a.txt"), "alpha changed");
+        fs::create_dir_all(&photos).unwrap();
+        let snap = t.0.join("USB").join(ROOT).join("Docs").join(VERSIONS).join("2026-12-01 10-00-00");
+        put(&snap.join("Documents/a.txt"), "alpha");
+        put(&snap.join("Documents/sub/b.txt"), "bravo");
+        put(&snap.join("Photos/x.jpg"), "jpg");
+        // byte for byte what 1.7.0's `write_meta` produces (serde_json pretty, Windows paths)
+        let json = format!(
+            "{{\n  \"plan\": \"Docs\",\n  \"stamp\": \"2026-12-01 10-00-00\",\n  \"time\": 1764583200,\n  \"sources\": [\n    [\n      \"Documents\",\n      {}\n    ],\n    [\n      \"Photos\",\n      {}\n    ]\n  ],\n  \"files\": 3,\n  \"bytes\": 13,\n  \"complete\": true\n}}",
+            serde_json::to_string(&docs).unwrap(),
+            serde_json::to_string(&photos).unwrap()
+        );
+        fs::write(snap.join(META), json).unwrap();
+        let here = Target::Original(origins(&snap, &[docs.clone(), photos.clone()]));
+        let stop = AtomicBool::new(false);
+        let r = restore(&snap, Path::new("Documents"), &here, "v1", &stop).unwrap();
+        assert_eq!((r.files, r.kept, r.to.clone()), (2, 1, docs.clone()));
+        assert_eq!(read(&docs.join("a.txt")), "alpha");
+        assert_eq!(read(&docs.join("a (before restore v1).txt")), "alpha changed", "the file that was there is kept");
+        assert_eq!(read(&docs.join("sub/b.txt")), "bravo");
+        let r = restore(&snap, Path::new("Photos/x.jpg"), &here, "v1", &stop).unwrap();
+        assert_eq!((r.files, r.to), (1, photos.join("x.jpg")));
+        // the plan's folders typed another way (case, a trailing slash) are the same folders
+        let typed = PathBuf::from(docs.to_string_lossy().to_uppercase() + "\\");
+        let other_case = Target::Original(origins(&snap, std::slice::from_ref(&typed)));
+        assert_eq!(restore_target(Path::new("Documents/a.txt"), &other_case), Some(typed.join("a.txt")));
+        // the list of what can be restored and where it goes, for the restore view
+        let o = origins(&snap, &[docs.clone(), photos.clone()]);
+        assert_eq!(o, vec![("Documents".to_string(), docs.clone()), ("Photos".to_string(), photos.clone())]);
+        assert_eq!(place(&o, Path::new("Documents/sub/b.txt")), Some(docs.join("sub").join("b.txt")));
+        assert_eq!(place(&o, Path::new("Music/c.mp3")), None);
+    }
+
+    /// B2: a junction planted where a run writes (an interrupted run's folder, the mirror) is refused.
+    #[test]
+    fn a_run_never_writes_through_a_junction_in_the_store() {
+        // versions: an "interrupted run" that is a junction to a folder of this PC
+        let s = setup(Mode::Versions);
+        let victim = s._t.0.join("PC").join("Victim");
+        put(&victim.join("Documents/a.txt"), "the owner's other file");
+        fs::create_dir_all(victim.join("Documents/old")).unwrap();
+        let vd = s.plan.root(&s.dest).join(VERSIONS);
+        fs::create_dir_all(&vd).unwrap();
+        junction(&vd.join(format!("x{PARTIAL}")), &victim);
+        let before = tree(&victim);
+        let stop = AtomicBool::new(false);
+        let r = run(&s.plan, &s.dest, "v1", 1000, &stop, &mut |_| {});
+        assert!(matches!(r, Err(Fail::Link(_))), "{r:?}");
+        assert_eq!(tree(&victim), before, "nothing written, replaced or removed there");
+        assert!(victim.join("Documents/old").is_dir());
+
+        // mirror: "current" is a junction
+        let s = setup(Mode::Mirror);
+        let victim = s._t.0.join("PC").join("Victim");
+        put(&victim.join("Documents/a.txt"), "the owner's other file");
+        fs::create_dir_all(victim.join("Documents/old")).unwrap();
+        let root = s.plan.root(&s.dest);
+        fs::create_dir_all(&root).unwrap();
+        junction(&root.join(CURRENT), &victim);
+        let before = tree(&victim);
+        let r = run(&s.plan, &s.dest, "m1", 1000, &stop, &mut |_| {});
+        assert!(matches!(r, Err(Fail::Link(_))), "{r:?}");
+        assert_eq!(tree(&victim), before);
+        assert!(victim.join("Documents/old").is_dir(), "an empty folder there is not removed");
+
+        // mirror: a junction deeper in "current"
+        fs::remove_dir(root.join(CURRENT)).unwrap();
+        go(&s, "m1", 1000);
+        let deep = root.join(CURRENT).join("Documents").join("sub");
+        fs::remove_dir_all(&deep).unwrap();
+        junction(&deep, &victim);
+        let r = run(&s.plan, &s.dest, "m2", 2000, &stop, &mut |_| {});
+        assert!(matches!(r, Err(Fail::Link(_))), "{r:?}");
+        assert_eq!(tree(&victim), before);
+
+        // the plan's folder itself
+        let s = setup(Mode::Versions);
+        let victim = s._t.0.join("PC").join("Victim");
+        fs::create_dir_all(&victim).unwrap();
+        fs::create_dir_all(s.dest.join(ROOT)).unwrap();
+        junction(&s.plan.root(&s.dest), &victim);
+        let r = run(&s.plan, &s.dest, "v1", 1000, &stop, &mut |_| {});
+        assert!(matches!(r, Err(Fail::Link(_))), "{r:?}");
+        assert!(tree(&victim).is_empty());
     }
 
     #[test]

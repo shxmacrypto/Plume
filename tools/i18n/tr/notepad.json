@@ -101,5 +101,6 @@
 "99": "{n} karakter ({s} seçili)",
 "100": "{n} not",
 "101": "{n} değiştirme",
-"102": "{n} sonuç"
+"102": "{n} sonuç",
+"103": "Açık sekmelerin listesi okunamadı. Kaydedilmemiş metinler yeniden açıldı."
 }

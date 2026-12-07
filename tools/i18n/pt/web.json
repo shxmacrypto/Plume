@@ -1153,5 +1153,10 @@
 "1151": "O Plume agora é o seu navegador padrão",
 "1152": "Tornar o Plume seu navegador padrão?",
 "1153": "Os links do seu e-mail, chats e documentos vão abrir no Plume. O Windows abre as configurações dele: clique em “Definir padrão” e depois volte aqui.",
-"1154": "Abrir as Configurações do Windows"
+"1154": "Abrir as Configurações do Windows",
+"1155": "Adicionar <b>{n}</b> ao Plume?",
+"1156": "Ela poderá ler e alterar seus dados em todos os sites.",
+"1157": "Ela poderá ler e alterar seus dados em {s}.",
+"1158": "Ela não pede acesso a nenhum site.",
+"1159": "e mais {n}"
 }

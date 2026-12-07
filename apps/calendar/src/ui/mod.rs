@@ -988,9 +988,17 @@ impl App {
         let now = tz::now();
         let due: Vec<usize> =
             (0..self.store.cals.len()).filter(|&i| self.store.cals[i].url.is_some() && now - self.store.cals[i].refreshed >= REFRESH_EVERY).collect();
-        for i in due {
+        if due.is_empty() {
+            return;
+        }
+        for &i in &due {
             // a failed download waits the full hour too
             self.store.cals[i].refreshed = self.store.cals[i].refreshed.max(now - REFRESH_EVERY + 300).min(now);
+        }
+        // on disk before the download: if reading it ever stopped the program, the next start would not try
+        // again at once
+        self.store.save_list();
+        for i in due {
             self.refresh_cal(i, false, cx);
         }
     }

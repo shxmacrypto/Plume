@@ -1,8 +1,5 @@
 {
- "0": "Plume kaldırılsın mı?\n\nSonraki adımda silmeyi seçmezseniz sık kullanılanlarınız, geçmişiniz ve parolalarınız korunur.",
  "1": "Plume'u kapatın, sonra yeniden kaldırın.",
- "2": "Plume verileriniz de (sık kullanılanlar, geçmiş, parolalar, uzantılar) silinsin mi?\n\nBu geri alınamaz.",
- "3": "Plume kaldırıldı.",
  "4": "Windows için hafif tarayıcı",
  "5": "Plume HTML Belgesi",
  "6": "Bir indirme sürüyor. Plume'u kapatırsanız durur.\n\nPlume yine de kapatılsın mı?",
@@ -35,5 +32,10 @@
  "33": "Uzantıda manifest.json yok",
  "34": "Uzantı dosyası değil (uzantı hâlâ mevcut mu?)",
  "35": "Uzantı dosyası eksik",
- "36": "ffmpeg.exe indirilen dosyada yok"
+ "36": "ffmpeg.exe indirilen dosyada yok",
+ "37": "Plume Web kaldırılsın mı?\n\nSonraki adımda silmeyi seçmezseniz sık kullanılanlarınız, geçmişiniz ve parolalarınız korunur.",
+ "38": "Plume Web'in verileri de (sık kullanılanlar, geçmiş, kaydettiği parolalar, web sitesi oturumları, uzantılar, ayarlar) silinsin mi?\n\nDiğer Plume uygulamaları verilerini korur. Bu geri alınamaz.",
+ "39": "Plume Web kaldırıldı.",
+ "40": "Plume: {site} için parolanızı doldur",
+ "41": "Güvenli değil"
 }

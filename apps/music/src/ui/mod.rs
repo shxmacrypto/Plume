@@ -3,11 +3,14 @@
 //! animated background. Network, decoding and covers run on other threads and report here.
 
 pub mod anim;
+mod artist;
 mod clips;
+pub mod community;
 mod cross;
 pub mod draw;
 mod eq_view;
 pub mod foryou;
+pub mod homemix;
 pub mod jam;
 mod keep;
 mod liquid;
@@ -17,6 +20,7 @@ mod order;
 pub mod overlay;
 mod paint;
 mod player;
+mod queue;
 pub mod recap;
 mod recap_card;
 mod settings_view;
@@ -41,7 +45,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -70,7 +74,10 @@ pub enum View {
     Playlist(String),
     /// Album key (artist \1 album).
     Album(String),
+    /// An artist: its name, or "name \u{1} page id" (ui/artist.rs).
     Artist(String),
+    /// An album of YouTube Music, by its page id ("MPREb_…").
+    Release(String),
     Settings,
     /// A mix made for the person ("For you" on the Search page), by its id.
     Made(String),
@@ -90,6 +97,8 @@ pub enum CardKind {
     Playlist(String),
     Album(String),
     Artist(String),
+    /// An album of YouTube Music (its page id).
+    Release(String),
     /// A song's radio ("Made for you").
     Mix(String),
     Liked,
@@ -148,7 +157,6 @@ pub enum Hit {
     NowClose,
     NowTab(Panel),
     NowTitle,
-    NowArtist,
     /// The big cover (a click goes back).
     NowCover,
     NowBackground,
@@ -184,10 +192,17 @@ pub enum Hit {
     Action(&'static str),
     /// "For you": "refresh", "save" (a mix as a playlist), "switch" (its setting).
     ForYou(&'static str),
+    /// The share dialog's fields ("desc", "by").
+    Share(&'static str),
     /// The Recap: a period ("month", "year", "all"), "save", "show", "on"; its setting: "history", "erase".
     Recap(&'static str),
     FolderRemove(usize),
     Scrollbar,
+    /// An artist's name (a link): the name, and the song it is on (or its page id).
+    ArtistLink(String, String),
+    /// "Show all" of a long list of an artist's page.
+    More(&'static str),
+    ArtistRetry,
     /// Behind a dialog: clicks stop there.
     Nothing,
 }
@@ -202,6 +217,9 @@ pub enum Drag {
     Scrollbar(f32, f32),
     /// Songs of a playlist (their rows), and where the pointer is.
     Rows(Vec<usize>, Pt),
+    /// A song of the queue (its place when the drag began), where the pointer is, and the song's key (the queue may
+    /// change during the drag).
+    Queue(usize, Pt, String),
 }
 
 #[derive(Clone, Debug)]
@@ -214,7 +232,13 @@ pub enum MenuAct {
     Download(String),
     GoAlbum(String),
     GoArtist(String),
+    /// An artist of a song by several: its name and the song.
+    GoArtistNamed(String, String),
     Radio(String),
+    /// A song of the queue: to play next, out of the queue (its place when the menu opened, and its key: the queue
+    /// may change while the menu is open).
+    QueueNext(usize, String),
+    QueueRemove(usize, String),
     RemoveFrom(String, usize),
     ShowFile(String),
     CopyLink(String),
@@ -235,6 +259,8 @@ pub enum MenuAct {
     /// The host's: give the role, remove someone (a person's id).
     JamHost(String),
     JamKick(String),
+    /// "Share on Plume Music" (a playlist's id).
+    Share(String),
     Header,
 }
 
@@ -257,25 +283,35 @@ pub enum Modal {
     /// "Other lyrics…".
     Lyrics,
     Jam(jam::Ask),
+    /// "Share on Plume Music".
+    Share(community::ShareAsk),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImportStage {
     Link,
     Reading,
+    /// A long Spotify playlist's public page, read in a hidden page: `done` songs of `total`.
+    Scrolling {
+        done: usize,
+        total: usize,
+    },
     Matching {
         done: usize,
         total: usize,
         name: String,
     },
     /// `missing`: the songs not found ("Title — Artist"); `capped`: Spotify only showed the first 100; `again`: the
-    /// playlist was already here, and this many songs are new in it.
+    /// playlist was already here, and this many songs are new in it; `listed`: the songs the link gave, `declared`:
+    /// how many the service says the list has.
     Done {
         playlist: String,
         found: usize,
         missing: Vec<String>,
         capped: bool,
         again: Option<usize>,
+        listed: usize,
+        declared: Option<usize>,
     },
     Failed(String),
 }
@@ -428,12 +464,26 @@ pub struct App {
     pub view: View,
     pub back: Vec<View>,
     pub fwd: Vec<View>,
+    /// Where each page of `back` and `fwd` was scrolled.
+    pub back_y: Vec<f32>,
+    pub fwd_y: Vec<f32>,
+    /// Artists' pages and albums of YouTube Music (ui/artist.rs).
+    pub artists: artist::Artists,
+    /// The queue's list: scrolled, picked, dragged (ui/queue.rs).
+    pub qs: queue::QueueUi,
+    /// The item of the open menu chosen by the keyboard.
+    pub menu_sel: Option<usize>,
+    /// A song asked for from a search: its radio is on its way (the load, the song, what follows if it fails).
+    pub radio_wait: Option<(u64, String, Vec<String>)>,
     pub scroll: f32,
     pub scroll_to: f32,
     pub content_h: f32,
     pub view_h: f32,
     pub rows: Vec<String>,
     pub rows_for: Option<View>,
+    /// The page's songs: their total length and whether all are on this PC (when it was counted). Counted again when
+    /// the songs are, and every 2 s (a file can go): before, at every image, a look at the disk for each song.
+    pub rows_sum: Option<(Instant, f64, bool)>,
     pub cards: Vec<Card>,
     pub hits: Hits<Hit>,
     pub hover: Option<Hit>,
@@ -528,6 +578,10 @@ pub struct App {
     pub cover_check: bool,
     // pictures
     pub covers_pending: HashSet<String>,
+    /// Covers asked for that have no picture (or could not come) in this session: not asked again, nothing redrawn
+    /// for them (before, each answer repainted the window, whose paint asked again: a loop of 30 to 120 images a
+    /// second while such a song was on screen).
+    pub covers_none: HashSet<String>,
     pub palettes: HashMap<u64, Vec<Color>>,
     /// How much of each cover is near black (`art::palette`), by `art::key`.
     pub darks: HashMap<u64, f32>,
@@ -543,6 +597,8 @@ pub struct App {
     pub downloads: HashMap<String, Dl>,
     pub dl_running: usize,
     pub tools_busy: bool,
+    /// The import under way: set to stop it (its songs found so far are kept).
+    pub import_stop: Option<Arc<AtomicBool>>,
     /// yt-dlp is missing and comes by itself: when it is asked for again (None: not to be, a test).
     pub tools_auto: Option<Instant>,
     /// The song that waits for yt-dlp to arrive (its place in the queue).
@@ -588,6 +644,9 @@ pub struct App {
     pub thumb: Option<crate::taskbar::Thumb>,
     /// "For you": the genres learned, the rows and mixes made.
     pub foryou: foryou::ForYou,
+    /// The home's mixes made for the person, and the community playlists.
+    pub homemix: homemix::HomeMixes,
+    pub community: community::Community,
     /// The listening history and the Recap made from it.
     pub recap: recap::RecapState,
     // the Jam
@@ -618,6 +677,15 @@ impl App {
         let lib = Library::load();
         let set = Settings::load();
         crate::i18n::set(&set.lang);
+        // (the hidden browser's folders left by a Plume Music killed during an import: removed, out of the way)
+        std::thread::spawn(|| crate::import::sweep_page_readers(&crate::library::data_dir(), &crate::import::process_alive));
+        // (library.json held by another program: the session never writes over it, and says so)
+        let held = lib.frozen.then(|| {
+            (
+                tr("Your library could not be read (another program is using it). Changes will not be saved until Plume Music is restarted.").to_string(),
+                Instant::now(),
+            )
+        });
         let dark = match set.theme.as_str() {
             "dark" => true,
             "light" => false,
@@ -673,12 +741,19 @@ impl App {
             view: View::Home,
             back: Vec::new(),
             fwd: Vec::new(),
+            back_y: Vec::new(),
+            fwd_y: Vec::new(),
+            artists: Default::default(),
+            qs: Default::default(),
+            menu_sel: None,
+            radio_wait: None,
             scroll: 0.0,
             scroll_to: 0.0,
             content_h: 0.0,
             view_h: 0.0,
             rows: Vec::new(),
             rows_for: None,
+            rows_sum: None,
             cards: Vec::new(),
             hits: Hits::default(),
             hover: None,
@@ -718,7 +793,7 @@ impl App {
             menu: None,
             modal: None,
             modal_text: String::new(),
-            toast: None,
+            toast: held,
             lyrics: None,
             lyrics_loading: None,
             words_asked: None,
@@ -749,6 +824,7 @@ impl App {
             queue_dirty: false,
             cover_check: true,
             covers_pending: HashSet::new(),
+            covers_none: HashSet::new(),
             palettes: HashMap::new(),
             darks: HashMap::new(),
             drawn: Vec::new(),
@@ -763,6 +839,7 @@ impl App {
             downloads: HashMap::new(),
             dl_running: 0,
             tools_busy: false,
+            import_stop: None,
             tools_auto: None,
             tools_then: None,
             scanning: false,
@@ -791,6 +868,8 @@ impl App {
             stage: stage::Stage::new(),
             thumb: None,
             foryou: foryou::ForYou::new(),
+            homemix: homemix::HomeMixes::new(),
+            community: community::Community::new(),
             recap: recap::RecapState::new(),
             jam: None,
             jam_trouble: None,
@@ -810,6 +889,8 @@ impl App {
             app.panel = Some(Panel::Lyrics);
         }
         app.restore_queue();
+        app.homemix_load();
+        app.community_load();
         // the cache measures itself and makes room on its own thread; the settings page shows what it found
         let sender = app.win.sender();
         crate::cache::on_report(move || {
@@ -972,7 +1053,7 @@ impl App {
 
     /// Asks for a cover (downloaded or taken from the file); the window is repainted when it arrives.
     pub fn request_cover(&mut self, src: &str) {
-        if art::cached(src).is_some() || self.covers_pending.contains(src) {
+        if self.covers_pending.contains(src) || self.covers_none.contains(src) || art::cached(src).is_some() {
             return;
         }
         self.covers_pending.insert(src.to_string());
@@ -983,13 +1064,16 @@ impl App {
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.covers_pending.remove(&s);
-                    if ok {
-                        // (the current song's cover, or the next one's: ready before a crossfade shows it)
-                        let next = app.prepared.as_ref().and_then(|p| app.lib.tracks.get(&p.1)).and_then(art::source);
-                        let cur = app.current().and_then(art::source);
-                        if cur.as_deref() == Some(s.as_str()) || next.as_deref() == Some(s.as_str()) {
-                            app.prepare_art(&s);
-                        }
+                    if !ok {
+                        // the placeholder already on screen stays: nothing to redraw
+                        app.covers_none.insert(s);
+                        return;
+                    }
+                    // (the current song's cover, or the next one's: ready before a crossfade shows it)
+                    let next = app.prepared.as_ref().and_then(|p| app.lib.tracks.get(&p.1)).and_then(art::source);
+                    let cur = app.current().and_then(art::source);
+                    if cur.as_deref() == Some(s.as_str()) || next.as_deref() == Some(s.as_str()) {
+                        app.prepare_art(&s);
                     }
                     cx.repaint();
                 }
@@ -1006,7 +1090,9 @@ impl App {
             return;
         }
         self.back.push(std::mem::replace(&mut self.view, v));
+        self.back_y.push(self.scroll_to);
         self.fwd.clear();
+        self.fwd_y.clear();
         self.enter(cx);
     }
 
@@ -1014,6 +1100,9 @@ impl App {
         self.liquid_page();
         self.scroll = 0.0;
         self.scroll_to = 0.0;
+        // (a new page: its long lists shown short again)
+        self.artists.open.clear();
+        self.artists.stamp += 1;
         self.pick_none();
         self.rows_for = None;
         self.menu = None;
@@ -1026,15 +1115,24 @@ impl App {
 
     pub fn nav_back(&mut self, cx: &mut Cx) {
         if let Some(v) = self.back.pop() {
+            let y = self.back_y.pop().unwrap_or(0.0);
             self.fwd.push(std::mem::replace(&mut self.view, v));
+            self.fwd_y.push(self.scroll_to);
             self.enter(cx);
+            // back where the person was
+            self.scroll = y;
+            self.scroll_to = y;
         }
     }
 
     pub fn nav_forward(&mut self, cx: &mut Cx) {
         if let Some(v) = self.fwd.pop() {
+            let y = self.fwd_y.pop().unwrap_or(0.0);
             self.back.push(std::mem::replace(&mut self.view, v));
+            self.back_y.push(self.scroll_to);
             self.enter(cx);
+            self.scroll = y;
+            self.scroll_to = y;
         }
     }
 
@@ -1061,17 +1159,17 @@ impl App {
                 .find(|(ar, al, _)| format!("{}\u{1}{}", ar.split([',', '&']).next().unwrap_or("").trim().to_lowercase(), al.to_lowercase()) == *k)
                 .map(|a| a.2)
                 .unwrap_or_default(),
-            View::Artist(name) => {
-                let n = name.to_lowercase();
-                let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.artist.to_lowercase().contains(&n)).collect();
-                v.sort_by(|a, b| b.plays.cmp(&a.plays).then(a.title.cmp(&b.title)).then(a.key.cmp(&b.key)));
-                v.into_iter().map(|t| t.key.clone()).collect()
+            View::Artist(v) => {
+                let (a, b, c) = self.artist_rows(&v.clone());
+                a.into_iter().chain(b).chain(c).collect()
             }
+            View::Release(id) => self.release_keys(&id.clone()),
             View::Made(id) => self.made_keys(id),
             View::Recap => self.recap_keys(),
             _ => Vec::new(),
         };
         self.rows_for = Some(self.view.clone());
+        self.rows_sum = None;
     }
 
     // ───────────────────────── search ─────────────────────────
@@ -1109,9 +1207,21 @@ impl App {
         self.searching = true;
         self.search_error = None;
         let sender = self.win.sender();
+        // the suggestions are asked at the same time, not after the songs (they came one after the other)
+        let q2 = q.clone();
+        std::thread::spawn(move || {
+            let sug = yt::suggest(&q2);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h)
+                    && app.search_gen == g
+                {
+                    app.suggestions = sug;
+                    cx.repaint();
+                }
+            });
+        });
         std::thread::spawn(move || {
             let res = yt::search(&q);
-            let sug = yt::suggest(&q);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h)
                     && app.search_gen == g
@@ -1134,7 +1244,6 @@ impl App {
                         }
                         Err(e) => app.search_error = Some(e),
                     }
-                    app.suggestions = sug;
                     cx.repaint();
                 }
             });
@@ -1202,7 +1311,13 @@ impl App {
         self.edit_for = None;
         let sender = self.win.sender();
         let prefer = self.set.want_explicit();
+        // (Cancel stops it: no new song is looked for, those found so far are kept)
+        let stop = Arc::new(AtomicBool::new(false));
+        if let Some(old) = self.import_stop.replace(stop.clone()) {
+            old.store(true, Ordering::SeqCst);
+        }
         std::thread::spawn(move || {
+            let from_link = copied.is_empty();
             let found = if copied.is_empty() {
                 crate::import::read(&link)
             } else {
@@ -1213,13 +1328,16 @@ impl App {
                     cover: None,
                     tracks: copied.iter().map(|id| Track { key: format!("sp:{id}"), ..Default::default() }).collect(),
                     service: crate::import::Service::Spotify,
+                    declared: None,
                 })
             };
             let found = match found {
                 Ok(f) => f,
                 Err(e) => {
                     sender.send(move |h, cx| {
-                        if let Some(app) = with_app(h) {
+                        if let Some(app) = with_app(h)
+                            && matches!(app.modal, Some(Modal::Import { stage: ImportStage::Reading }))
+                        {
                             app.modal = Some(Modal::Import { stage: ImportStage::Failed(e) });
                             cx.repaint();
                         }
@@ -1227,12 +1345,61 @@ impl App {
                     return;
                 }
             };
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let mut found = found;
+            // a Spotify playlist longer than its links show: its public page, read as a visitor sees it
+            if found.service == crate::import::Service::Spotify
+                && from_link
+                && let Some(d) = found.declared.filter(|d| *d > found.tracks.len())
+            {
+                let first = found.tracks.len();
+                sender.send(move |h, cx| {
+                    if let Some(app) = with_app(h)
+                        && matches!(app.modal, Some(Modal::Import { stage: ImportStage::Reading }))
+                    {
+                        app.modal = Some(Modal::Import { stage: ImportStage::Scrolling { done: first, total: d } });
+                        cx.repaint();
+                    }
+                });
+                let out = crate::import::spotify_more(&link, &mut found, &stop, &mut |n, _| {
+                    sender.send(move |h, cx| {
+                        if let Some(app) = with_app(h)
+                            && let Some(Modal::Import { stage: ImportStage::Scrolling { done, .. } }) = &mut app.modal
+                        {
+                            *done = n.max(*done);
+                            cx.repaint();
+                        }
+                    });
+                });
+                let said = match &out {
+                    crate::webpage::Outcome::Rows { rows, ended } => format!("page rows {} ended {ended}", rows.len()),
+                    o => format!("{o:?}"),
+                };
+                sender.send(move |h, _| {
+                    if let Some(app) = with_app(h) {
+                        app.note(format!("import page reader: {said}"));
+                        if matches!(app.modal, Some(Modal::Import { stage: ImportStage::Scrolling { .. } })) {
+                            app.modal = Some(Modal::Import { stage: ImportStage::Reading });
+                        }
+                    }
+                });
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
+            }
             let total = found.tracks.len();
-            let capped = found.service == crate::import::Service::Spotify && total == 100 && found.tracks.iter().all(|t| !t.key.starts_with("sp:"));
+            let declared = found.declared;
+            // Spotify's link gave only part of the list: its own count says so (or, when its page no longer says it,
+            // exactly 100 songs, the embed page's limit)
+            let capped = found.service == crate::import::Service::Spotify && from_link && declared.map_or(total == 100, |d| d > total);
             let name = found.name.clone();
             let n2 = name.clone();
             sender.send(move |h, cx| {
-                if let Some(app) = with_app(h) {
+                if let Some(app) = with_app(h)
+                    && matches!(app.modal, Some(Modal::Import { stage: ImportStage::Reading }))
+                {
                     app.modal = Some(Modal::Import { stage: ImportStage::Matching { done: 0, total, name: n2 } });
                     cx.repaint();
                 }
@@ -1246,10 +1413,15 @@ impl App {
             let tracks = Arc::new(found.tracks);
             let workers: Vec<_> = (0..4)
                 .map(|_| {
-                    let (results, next, done, tracks, name, labels) =
-                        (results.clone(), next.clone(), done.clone(), tracks.clone(), name.clone(), labels.clone());
+                    let (results, next, done, tracks, name, labels, stop) =
+                        (results.clone(), next.clone(), done.clone(), tracks.clone(), name.clone(), labels.clone(), stop.clone());
                     std::thread::spawn(move || {
+                        // (YouTube Music says "too many requests": this thread waits and asks again)
+                        yt::be_patient();
                         loop {
+                            if stop.load(Ordering::SeqCst) {
+                                break;
+                            }
                             let i = next.fetch_add(1, Ordering::SeqCst);
                             if i >= tracks.len() {
                                 break;
@@ -1304,23 +1476,35 @@ impl App {
             let list = std::mem::take(&mut *results.lock().unwrap());
             let wanted: Vec<String> = std::mem::take(&mut *labels.lock().unwrap());
             let cover = found.cover.clone();
+            let stopped = stop.load(Ordering::SeqCst);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
+                    if app.import_stop.as_ref().is_some_and(|s| Arc::ptr_eq(s, &stop)) {
+                        app.import_stop = None;
+                    }
+                    let kept = list.iter().flatten().count();
+                    if stopped && kept == 0 {
+                        app.say(tr("Import stopped."), cx);
+                        return;
+                    }
                     // imported before: the same playlist is completed, in the person's order
                     let known =
                         app.lib.playlists.iter().find(|p| p.source.as_deref().is_some_and(|s| crate::import::same_source(s, &link))).map(|p| p.id.clone());
                     let id = known.clone().unwrap_or_else(|| app.lib.new_playlist(&name));
                     let mut keys = Vec::new();
                     let mut missing = Vec::new();
+                    let mut seen = std::collections::HashSet::new();
                     for (i, t) in list.into_iter().enumerate() {
                         match t {
                             Some(t) => {
                                 let k = app.lib.upsert(t);
-                                if !keys.contains(&k) {
+                                if seen.insert(k.clone()) {
                                     keys.push(k);
                                 }
                             }
-                            None => missing.push(wanted.get(i).cloned().unwrap_or_default()),
+                            // (stopped: the songs not reached are not "not found")
+                            None if !stopped => missing.push(wanted.get(i).cloned().unwrap_or_default()),
+                            None => {}
                         }
                     }
                     let mut again = None;
@@ -1348,8 +1532,20 @@ impl App {
                     }
                     app.rows_for = None;
                     app.lib.save();
-                    app.note(format!("imported {} {} missing {:?} again {:?}", name, keys.len(), missing, again));
-                    app.modal = Some(Modal::Import { stage: ImportStage::Done { playlist: id, found: keys.len(), missing, capped, again } });
+                    app.note(format!("imported {} {} missing {:?} again {:?} stopped {stopped}", name, keys.len(), missing, again));
+                    if stopped {
+                        // the dialog was closed: a word, and the playlist as far as it got
+                        app.say(crate::i18n::fill(tr("Import stopped: {n} songs kept in {name}."), &[&keys.len().to_string(), &name]), cx);
+                    } else if matches!(
+                        app.modal,
+                        None | Some(Modal::Import { stage: ImportStage::Matching { .. } | ImportStage::Reading | ImportStage::Scrolling { .. } })
+                    ) {
+                        app.modal = Some(Modal::Import {
+                            stage: ImportStage::Done { playlist: id, found: keys.len(), missing, capped, again, listed: total, declared },
+                        });
+                    } else {
+                        app.say(crate::i18n::fill(tr("Imported: {a} songs"), &[&keys.len().to_string()]), cx);
+                    }
                     cx.repaint();
                 }
             });
@@ -1753,6 +1949,7 @@ impl App {
     fn handle(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
+                self.artists.mouse = Some(p);
                 if self.staged() {
                     // the way out of the stage comes back with the pointer
                     self.stage.stirred = Instant::now();
@@ -1765,7 +1962,9 @@ impl App {
                     self.drag_to(d, p, cx);
                     return;
                 }
-                self.maybe_drag_rows(p, cx);
+                if !self.maybe_drag_queue(p, cx) {
+                    self.maybe_drag_rows(p, cx);
+                }
                 if self.drag.is_some() {
                     return;
                 }
@@ -1776,6 +1975,7 @@ impl App {
                 }
             }
             Event::MouseLeave => {
+                self.artists.mouse = None;
                 self.liquid_mouse(None);
                 self.hover = None;
                 cx.repaint();
@@ -1833,11 +2033,7 @@ impl App {
                 match h {
                     Some(Hit::Row(i) | Hit::RowMore(i) | Hit::RowPlay(i)) => self.row_menu(i, p, cx),
                     Some(Hit::NavPlaylist(id)) => self.playlist_menu(&id, p, cx),
-                    Some(Hit::QueueRow(i)) => {
-                        if let Some(k) = self.queue.get(i).cloned() {
-                            self.track_menu(&k, None, p, cx);
-                        }
-                    }
+                    Some(Hit::QueueRow(i)) => self.queue_menu(i, p, cx),
                     _ => {}
                 }
             }
@@ -1851,6 +2047,7 @@ impl App {
                     self.modal_text = text;
                     cx.repaint();
                 }
+                Some("share_desc" | "share_by") => self.share_typed(text, cx),
                 _ => {}
             },
             Event::EditKey { vk: 0x0D, .. } => match self.edit_for {
@@ -1874,6 +2071,7 @@ impl App {
             Event::Timer(JAM) => self.jam_pump(cx),
             Event::Timer(ANIM) => {
                 self.drag_scroll(cx);
+                self.queue_drag_scroll(cx);
                 cx.repaint();
             }
             Event::Timer(overlay::TIMER) => self.overlay_tick(cx),
@@ -1905,6 +2103,7 @@ impl App {
             Event::Active(false) => {
                 // a drag cannot end in another window
                 self.cancel_row_drag(cx);
+                self.cancel_queue_drag(cx);
                 cx.repaint();
             }
             Event::Resized | Event::Scale | Event::Active(true) => {
@@ -1957,6 +2156,8 @@ impl App {
         self.ahead_tick();
         self.words_tick();
         self.foryou_tick(cx);
+        self.homemix_tick();
+        self.community_tick();
         self.recap_tick();
         if changed {
             // (the animations repaint by themselves)
@@ -1996,9 +2197,15 @@ impl App {
     }
 
     pub fn close_modal(&mut self, cx: &mut Cx) {
+        // closing an import under way stops it
+        if matches!(self.modal, Some(Modal::Import { stage: ImportStage::Reading | ImportStage::Scrolling { .. } | ImportStage::Matching { .. } }))
+            && let Some(stop) = &self.import_stop
+        {
+            stop.store(true, Ordering::SeqCst);
+        }
         self.modal = None;
         self.others = None;
-        if self.edit_for == Some("modal") {
+        if matches!(self.edit_for, Some("modal" | "share_desc" | "share_by")) {
             self.edit_for = None;
             cx.after(|w| w.edit_hide());
         }
@@ -2006,7 +2213,29 @@ impl App {
     }
 
     fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx) {
+        // an open menu takes the arrows and Enter; the queue, once chosen, its own keys
+        if self.menu.is_some() && self.menu_key(vk, cx) {
+            cx.handled();
+            return;
+        }
+        if self.modal.is_none() && self.queue_key(vk, mods, cx) {
+            cx.handled();
+            return;
+        }
         match (vk, mods.ctrl, mods.shift) {
+            // Tab: the queue (when it is shown) or the page
+            (0x09, false, _) if self.modal.is_none() && self.queue_shown() && self.queue.len() > self.qpos + 1 => {
+                self.qs.sel = if self.qs.sel.is_some() { None } else { Some(self.qpos + 1) };
+                if self.qs.sel.is_some() {
+                    self.pick_none();
+                }
+                cx.handled();
+            }
+            // the menu key, Shift+F10: the menu of the song picked (or playing)
+            (0x5D, false, _) | (0x79, false, true) if self.modal.is_none() && self.menu.is_none() => {
+                self.menu_for_selection(cx);
+                cx.handled();
+            }
             (0x20, false, _) => self.toggle_play(cx),
             (0x27, true, _) | (0xB0, _, _) => self.skip(1, cx),
             (0x25, true, _) | (0xB1, _, _) => self.skip(-1, cx),
@@ -2057,7 +2286,7 @@ impl App {
                 }
             }
             (0x1B, _, _) => {
-                if self.cancel_row_drag(cx) {
+                if self.cancel_row_drag(cx) || self.cancel_queue_drag(cx) {
                 } else if self.menu.is_some() {
                     self.menu = None;
                 } else if self.modal.is_some() {
@@ -2066,6 +2295,8 @@ impl App {
                     self.toggle_stage();
                 } else if self.full.is_some() {
                     self.set_fullscreen(false);
+                } else if self.qs.sel.is_some() {
+                    self.qs.sel = None;
                 } else if self.now_open {
                     self.show_now(false);
                 } else if self.picked.len() > 1 {
@@ -2101,9 +2332,18 @@ impl App {
             cx.repaint();
             return;
         }
+        if self.share_wheel(p, dy) {
+            cx.repaint();
+            return;
+        }
         let shown = if self.now_open { self.now_panel } else { self.panel };
         if shown == Some(Panel::Jam) && self.modal.is_none() && self.jam_rect.contains(p) {
             self.jam_wheel(dy);
+            cx.repaint();
+            return;
+        }
+        if shown == Some(Panel::Queue) && self.modal.is_none() && self.qs.rect.contains(p) {
+            self.queue_wheel(dy);
             cx.repaint();
             return;
         }

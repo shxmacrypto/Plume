@@ -248,16 +248,59 @@ pub fn innertube_mobile(endpoint: &str, body: Value) -> Result<Value, String> {
     innertube_as(json!({ "clientName": "ANDROID_MUSIC", "clientVersion": "7.21.50", "hl": "en", "gl": "US" }), endpoint, body)
 }
 
+/// The same, as the visitor of an earlier answer (YouTube Music gives the rest of a long list only to it).
+pub fn innertube_visitor(endpoint: &str, body: Value, visitor: Option<&str>) -> Result<Value, String> {
+    let mut client = json!({ "clientName": "WEB_REMIX", "clientVersion": CLIENT_VERSION, "hl": "en", "gl": "US" });
+    if let Some(v) = visitor {
+        client["visitorData"] = json!(v);
+    }
+    innertube_as(client, endpoint, body)
+}
+
+thread_local! {
+    static PATIENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Until when the patient threads hold back (YouTube Music said "too many requests").
+static CALM_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// From now on this thread (an import's, which asks for hundreds of songs) waits and asks again when YouTube Music
+/// says "too many requests" or is busy, and holds back as long as the other patient threads (2, 4, 8, 16, 30 s).
+/// The person's own searches stay as they were: an answer at once, even a refusal.
+pub fn be_patient() {
+    PATIENT.with(|p| p.set(true));
+}
+
 fn innertube_as(client: Value, endpoint: &str, body: Value) -> Result<Value, String> {
     let mut b = body;
     b["context"] = json!({ "client": client });
     let url = format!("{}/youtubei/v1/{endpoint}?prettyPrint=false", api());
-    let (status, data) = net::request(
-        "POST",
-        &url,
-        &["Content-Type: application/json", "Origin: https://music.youtube.com", "Referer: https://music.youtube.com/"],
-        Some(b.to_string().as_bytes()),
-    )?;
+    let patient = PATIENT.with(|p| p.get());
+    let mut tries = 0;
+    let (status, data) = loop {
+        if patient {
+            let until = *CALM_UNTIL.lock().unwrap();
+            if let Some(w) = until.and_then(|u| u.checked_duration_since(Instant::now())) {
+                std::thread::sleep(w);
+            }
+        }
+        let (status, data) = net::request(
+            "POST",
+            &url,
+            &["Content-Type: application/json", "Origin: https://music.youtube.com", "Referer: https://music.youtube.com/"],
+            Some(b.to_string().as_bytes()),
+        )?;
+        if patient && matches!(status, 429 | 503) && tries < 5 {
+            let wait = Duration::from_secs([2, 4, 8, 16, 30][tries]);
+            tries += 1;
+            let mut c = CALM_UNTIL.lock().unwrap();
+            let until = Instant::now() + wait;
+            if c.is_none_or(|u| u < until) {
+                *c = Some(until);
+            }
+            continue;
+        }
+        break (status, data);
+    };
     if status != 200 {
         return Err(format!("YouTube Music: HTTP {status}"));
     }
@@ -338,6 +381,7 @@ fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> {
             let title = cols.first().map(|c| runs_text(&c["musicResponsiveListItemFlexColumnRenderer"]["text"])).unwrap_or_default();
             let runs = cols.get(1).and_then(|c| c["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"].as_array().cloned()).unwrap_or_default();
             let (mut artists, mut album, mut dur) = (Vec::new(), String::new(), 0.0);
+            let mut pages = Vec::new();
             for run in &runs {
                 let text = run["text"].as_str().unwrap_or("");
                 let kind = run
@@ -345,7 +389,11 @@ fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> {
                     .and_then(|k| k.as_str())
                     .unwrap_or("");
                 match kind {
-                    "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" => artists.push(text.to_string()),
+                    "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" => {
+                        artists.push(text.to_string());
+                        let id = run.pointer("/navigationEndpoint/browseEndpoint/browseId").and_then(|b| b.as_str()).unwrap_or("");
+                        pages.push((text.to_string(), id.to_string()));
+                    }
                     "MUSIC_PAGE_TYPE_ALBUM" => album = text.to_string(),
                     _ => {
                         if let Some(d) = parse_clock(text).filter(|_| text.contains(':')) {
@@ -363,6 +411,8 @@ fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> {
             let thumbs = r.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails").and_then(|t| t.as_array()).cloned().unwrap_or_default();
             let cover = thumbs.last().and_then(|t| t["url"].as_str()).map(|u| big_thumb(u, 544));
             let explicit = explicit_badge(r);
+            // (who is who: the artists' pages, for their links)
+            crate::artist::learn(&format!("yt:{id}"), pages);
             out.push((
                 Track {
                     key: format!("yt:{id}"),
@@ -417,7 +467,8 @@ pub fn bare_title(s: &str) -> String {
         }
     }
     for cut in [" feat. ", " ft. ", " featuring "] {
-        if let Some(i) = out.to_lowercase().find(cut) {
+        // (found on `out` itself: a lower-cased copy can be longer or shorter in bytes)
+        if let Some((i, _)) = crate::nocase::find(&out, cut) {
             out.truncate(i);
         }
     }
@@ -1475,13 +1526,18 @@ pub fn radio(id: &str) -> Result<Vec<Track>, String> {
         let Some(vid) = r["videoId"].as_str() else { continue };
         let runs = r["longBylineText"]["runs"].as_array().cloned().unwrap_or_default();
         let (mut artists, mut album) = (Vec::new(), String::new());
+        let mut pages = Vec::new();
         for run in &runs {
             let text = run["text"].as_str().unwrap_or("");
             match run
                 .pointer("/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType")
                 .and_then(|k| k.as_str())
             {
-                Some("MUSIC_PAGE_TYPE_ARTIST") => artists.push(text.to_string()),
+                Some("MUSIC_PAGE_TYPE_ARTIST") => {
+                    artists.push(text.to_string());
+                    let id = run.pointer("/navigationEndpoint/browseEndpoint/browseId").and_then(|b| b.as_str()).unwrap_or("");
+                    pages.push((text.to_string(), id.to_string()));
+                }
                 Some("MUSIC_PAGE_TYPE_ALBUM") => album = text.to_string(),
                 _ => {}
             }
@@ -1492,6 +1548,7 @@ pub fn radio(id: &str) -> Result<Vec<Track>, String> {
             artists.push(a.to_string());
         }
         let cover = r["thumbnail"]["thumbnails"].as_array().and_then(|t| t.last()).and_then(|t| t["url"].as_str()).map(|u| big_thumb(u, 544));
+        crate::artist::learn(&format!("yt:{vid}"), pages);
         out.push(Track {
             key: format!("yt:{vid}"),
             title: runs_text(&r["title"]),
@@ -2236,6 +2293,19 @@ mod tests {
         assert_eq!(bare_title("Bande organisée (feat. SCH, Kofs, JUL)"), "Bande organisée");
         assert_eq!(bare_title("Song [with X] (Remix)"), "Song (Remix)");
         assert_eq!(bare_title("Song feat. X"), "Song");
+    }
+
+    /// Letters whose lower case is longer or shorter in bytes before " feat. ": the cut stays on the title itself
+    /// (audit #1 family: the lower-cased copy's position was used to cut the title).
+    #[test]
+    fn bare_title_letters_that_change_length() {
+        assert_eq!(bare_title("ȺȺȺȺȺȺȺȺ feat. éé"), "ȺȺȺȺȺȺȺȺ");
+        assert_eq!(bare_title("é\u{212A} feat. Zoë"), "é\u{212A}");
+        assert_eq!(bare_title("İLKİNİŞ FEAT. Ezhel"), "İLKİNİŞ");
+        assert_eq!(bare_title("İİİé ft. x"), "İİİé");
+        for s in ["İ feat.", "ȺȺȺ featuring İİİ ft. \u{212A}", "\u{212A}\u{212A}\u{212A} ft. ", "ȺȺȺ, x"] {
+            let _ = bare_title(s);
+        }
     }
 
     fn t(key: &str, title: &str, artist: &str, album: &str, dur: f64, explicit: bool) -> Track {

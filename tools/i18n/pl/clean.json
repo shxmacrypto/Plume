@@ -131,5 +131,8 @@
 "129": "Rzeczy w folderze Pobrane, których dawno nie używano. Przejrzyj je przed zaznaczeniem.",
 "130": "Największe pliki z ostatniego skanowania. Nic nie jest zaznaczone: wybierz, czego już nie potrzebujesz.",
 "131": "Pliki o dokładnie tej samej zawartości w kilku miejscach. Wystarczy zachować jedną kopię.",
-"132": "Foldery bez zawartości, z ostatniego skanowania."
+"132": "Foldery bez zawartości, z ostatniego skanowania.",
+"133": "Folderów: {n}",
+"134": "1 folder",
+"135": "Puste foldery są usuwane od razu: nie ma w nich nic do odzyskania."
 }

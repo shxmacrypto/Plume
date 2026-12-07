@@ -101,5 +101,6 @@
 "99": "{n} caracteres ({s} seleccionados)",
 "100": "{n} notas",
 "101": "{n} reemplazos",
-"102": "{n} resultados"
+"102": "{n} resultados",
+"103": "No se pudo leer la lista de pestañas abiertas. Se volvieron a abrir los textos sin guardar."
 }

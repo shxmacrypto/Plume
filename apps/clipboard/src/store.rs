@@ -94,6 +94,36 @@ pub struct Store {
     pub items: Vec<Item>,
     pub snippets: Vec<Snippet>,
     pub next_id: u64,
+    /// The history on disk could not be read nor moved aside: it is not written over.
+    #[serde(skip)]
+    pub hold: bool,
+}
+
+/// Reads a file an antivirus or a sync program may hold for a moment: a few tries. NotFound at once.
+fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut tries = 0;
+    loop {
+        match std::fs::read(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Moves a file that could not be read out of the way (`history.dat.bad`, `history.dat.bad2`…). None if it
+/// could not be moved.
+fn keep_aside(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    for n in 1..100 {
+        let aside = path.with_file_name(if n == 1 { format!("{name}.bad") } else { format!("{name}.bad{n}") });
+        if !aside.exists() {
+            return std::fs::rename(path, &aside).ok().map(|_| aside);
+        }
+    }
+    None
 }
 
 /// FNV-1a: a hash that stays the same from one version of Plume to the next (it is saved).
@@ -403,10 +433,30 @@ impl Store {
 
     // ---- on disk ----
 
+    /// The saved history. A file that is there but cannot be read, opened by Windows (sealed for another account
+    /// or another PC) or understood is moved aside (`history.dat.bad`…), and the history starts empty in a new
+    /// file; if it cannot even be moved, nothing is saved this session (`hold`), so it is never written over.
     pub fn load_from(dir: &Path) -> Store {
-        let sealed = std::fs::read(dir.join("history.dat")).ok().and_then(|b| crypto::unprotect(&b));
-        let plain = || std::fs::read(dir.join("history.json")).ok();
-        let mut st: Store = sealed.or_else(plain).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut hold = false;
+        let mut found = None;
+        for (name, sealed) in [("history.dat", true), ("history.json", false)] {
+            let path = dir.join(name);
+            let bytes = match read_patiently(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => None,
+                Ok(b) if sealed => crypto::unprotect(&b),
+                Ok(b) => Some(b),
+            };
+            match bytes.and_then(|b| serde_json::from_slice::<Store>(&b).ok()) {
+                Some(st) => {
+                    found = Some(st);
+                    break;
+                }
+                None => hold |= keep_aside(&path).is_none(),
+            }
+        }
+        let mut st = found.unwrap_or_default();
+        st.hold = hold;
         // sensitive items: their text unsealed (another account cannot: they are dropped)
         st.items.retain_mut(|it| {
             if it.sealed.is_empty() {
@@ -436,10 +486,13 @@ impl Store {
             it.rtf = None;
             it.hash = 0;
         }
-        Some(Store { items, snippets: self.snippets.clone(), next_id: self.next_id })
+        Some(Store { items, snippets: self.snippets.clone(), next_id: self.next_id, hold: false })
     }
 
     pub fn save_to(&self, dir: &Path, encrypt: bool) -> bool {
+        if self.hold {
+            return false;
+        }
         let _ = std::fs::create_dir_all(dir);
         let Some(disk) = self.for_disk() else { return false };
         let Ok(json) = serde_json::to_vec(&disk) else { return false };
@@ -626,6 +679,35 @@ mod tests {
         assert_eq!(p.len(), 3);
         s.touch(a, 9999);
         assert_eq!(s.items[0].id, a);
+    }
+
+    /// X1/B1: a history Windows cannot open any more (password reset, profile moved to another PC) or a damaged
+    /// one is never written over: it is kept aside and the app starts a new, empty history beside it.
+    #[test]
+    fn unreadable_history_is_kept() {
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sealed_elsewhere = b"\x01\x00\x00\x00 sealed on another PC, pins and snippets inside".to_vec();
+        std::fs::write(dir.join("history.dat"), &sealed_elsewhere).unwrap();
+        let s = Store::load_from(&dir);
+        assert!(s.items.is_empty());
+        // the next capture saves: the old file must still be there, whole
+        let mut s = s;
+        s.add(Item::text("new copy", Kind::Text), 1);
+        assert!(s.save_to(&dir, true));
+        let kept: Vec<Vec<u8>> = std::fs::read_dir(&dir).unwrap().flatten().filter_map(|e| std::fs::read(e.path()).ok()).collect();
+        assert!(kept.contains(&sealed_elsewhere), "the unreadable history was written over");
+        assert_eq!(Store::load_from(&dir).items.len(), 1);
+        // a damaged plain history: same
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("history.json"), b"{\"items\": [{\"id\": 1, \"te").unwrap();
+        let mut s = Store::load_from(&dir);
+        s.add(Item::text("other", Kind::Text), 2);
+        assert!(s.save_to(&dir, false));
+        assert_eq!(std::fs::read(dir.join("history.json.bad")).unwrap(), b"{\"items\": [{\"id\": 1, \"te");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

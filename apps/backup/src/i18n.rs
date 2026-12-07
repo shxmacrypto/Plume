@@ -2,7 +2,6 @@
 //! (its setting, otherwise the suite's, otherwise Windows').
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 static FR: AtomicBool = AtomicBool::new(false);
 
@@ -22,20 +21,9 @@ pub fn french() -> bool {
 }
 
 fn system_french() -> bool {
-    if let Ok(l) = std::env::var("PLUME_SUITE_LANG") {
-        return l == "fr";
-    }
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-    for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        let cfg = std::fs::read_to_string(f).unwrap_or_default();
-        if cfg.contains(r#""lang":"fr""#) {
-            return true;
-        }
-        if cfg.contains(r#""lang":"en""#) {
-            return false;
-        }
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+    // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
+    // Web's only when Plume Suite has none)
+    plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
 /// `{}` holes filled in order.
@@ -245,6 +233,14 @@ pub fn tr(en: &'static str) -> &'static str {
         "This folder is empty." => "Ce dossier est vide.",
         "Restore to its place" => "Restaurer à sa place",
         "Restore to…" => "Restaurer vers…",
+        "Its place: {}" => "Sa place : {}",
+        "Not one of this plan's folders: only “Restore to…” can put it back." => "Pas un dossier de ce plan : seul « Restaurer vers… » peut le remettre.",
+        "This is not one of the plan's folders on this PC. Use “Restore to…” to choose where it goes." => {
+            "Ce n'est pas un des dossiers du plan sur ce PC. Utilisez « Restaurer vers… » pour choisir où il va."
+        }
+        "The backup folder holds a link that Plume Backup did not make: {}. Nothing was changed. Remove the link, then try again." => {
+            "Le dossier de sauvegarde contient un lien que Plume Backup n'a pas créé : {}. Rien n'a été modifié. Supprimez ce lien, puis réessayez."
+        }
         "Restoring…" => "Restauration…",
         "Choose a file or a folder." => "Choisissez un fichier ou un dossier.",
         "In the background" => "En arrière-plan",

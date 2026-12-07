@@ -277,7 +277,7 @@ impl App {
                 }
                 // a viewer that leaves the relay once linked is normal (it does not need it any more)
             }
-            FromRelay::Msg(from, msg) => {
+            FromRelay::Msg(from, source, msg) => {
                 self.note(format!("msg {from} {}", msg["t"].as_str().unwrap_or("?")));
                 // the accepted viewer left before the link (or never linked: a link takes a few seconds), this one takes
                 // its place
@@ -291,7 +291,7 @@ impl App {
                 let key = self.pw_key.clone();
                 let salt = self.store.pw_salt.clone();
                 let sec = Secrets { id: &self.store.id, code: &self.code, password: key.as_deref().map(|k| (salt.as_str(), k)) };
-                let actions = self.gate.on_message(&from, &msg, &sec);
+                let actions = self.gate.on_message(&from, &source, &msg, &sec);
                 self.apply(actions, cx);
             }
         }
@@ -359,6 +359,7 @@ impl App {
                     l.linked = true;
                     l.since = Instant::now();
                 }
+                self.signal(true);
                 cx.timer(TICK, Some(500));
             }
             SessionEvent::Ended(why) => {
@@ -370,12 +371,40 @@ impl App {
                     self.code = crypto::new_code();
                 }
                 self.gate.busy = false;
+                self.signal(false);
                 let s = self.s;
                 self.say(s.ended.to_string(), cx);
             }
         }
         self.update_keep();
         cx.repaint();
+    }
+
+    /// Someone is in control: the person at the PC must see it, even when Plume Viewer runs in the background (a
+    /// session with the permanent password starts without anyone at the PC saying yes). The window comes forward
+    /// with its red banner and Disconnect, its title and the icon's tip say who; with the password, Windows also
+    /// shows a notification. While the session lasts the window can be minimized, not hidden (see the timer).
+    fn signal(&mut self, on: bool) {
+        let hwnd = self.win.hwnd;
+        match self.live.as_ref().filter(|l| on && l.linked) {
+            Some(l) => {
+                let text = fill(self.s.controlled, &[("name", &l.name)]);
+                let tip = format!("Plume Viewer: {text}");
+                self.win.set_title(&format!("{text} \u{2013} Plume Viewer"));
+                sys::show(hwnd, true);
+                self.win.bring_to_front();
+                if l.mode == Mode::Password {
+                    sys::tray_balloon(hwnd, &tip, self.s.title, &text);
+                } else {
+                    sys::tray_add(hwnd, &tip);
+                }
+                self.note("signal on".into());
+            }
+            None => {
+                self.win.set_title("Plume Viewer");
+                sys::tray_add(hwnd, &self.tray_tip());
+            }
+        }
     }
 
     fn answer_ask(&mut self, allow: bool, cx: &mut Cx) {
@@ -469,7 +498,8 @@ impl App {
     }
 
     fn save_password(&mut self, cx: &mut Cx) {
-        let text = self.win.edit_text().unwrap_or_default();
+        // spaces before and after are dropped, as the viewer page drops them
+        let text = self.win.edit_text().unwrap_or_default().trim().to_string();
         let s = self.s;
         if text.chars().count() < 8 {
             self.say(s.too_short.into(), cx);
@@ -845,6 +875,11 @@ impl Handler for App {
                 }
                 if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4)) {
                     self.toast = None;
+                }
+                // someone in control: the window does not stay hidden
+                if self.live.as_ref().is_some_and(|l| l.linked) && !sys::visible(self.win.hwnd) {
+                    sys::show_quiet(self.win.hwnd);
+                    self.note("shown again".into());
                 }
                 let busy = self.toast.is_some()
                     || !self.asks.is_empty()

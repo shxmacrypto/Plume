@@ -188,9 +188,10 @@ pub struct App {
     pub last_use: Instant,
     /// The window auto-type types into, and its title.
     pub target: Option<(isize, String)>,
-    /// The last window in front that was not ours (for the Auto-type button).
-    pub last_other: Option<(isize, String)>,
-    /// The hotkey found several logins (or none): the list shows these, to choose from.
+    /// Test builds: the window the Auto-type button would type into, instead of the real last one in front.
+    #[cfg(feature = "test-hook")]
+    pub fake_other: Option<(isize, String)>,
+    /// The shortcut was pressed: the list shows the logins that fit (best first, or all), to choose from.
     pub pick: Option<(String, Vec<String>)>,
     pub pending_autotype: bool,
     pub hello_on: bool,
@@ -255,7 +256,8 @@ impl App {
             clip: None,
             last_use: Instant::now(),
             target: None,
-            last_other: None,
+            #[cfg(feature = "test-hook")]
+            fake_other: None,
             pick: None,
             pending_autotype: false,
             hello_on: settings::hello_path().is_file(),
@@ -740,25 +742,19 @@ impl App {
     fn autotype_match(&mut self, cx: &mut Cx) {
         let Some((_, title)) = self.target.clone() else { return };
         let es = &self.vault.data.entries;
-        let mut scored: Vec<(u32, bool, usize)> = es
+        let logins: Vec<(usize, &str, &str, bool)> = es
             .iter()
             .enumerate()
             .filter(|(_, e)| e.kind == Kind::Login && !(e.password.is_empty() && e.username.is_empty()))
-            .map(|(i, e)| (autotype::score(&title, &e.title, &e.url), e.favorite, i))
-            .filter(|s| s.0 > 0)
+            .map(|(i, e)| (i, e.title.as_str(), e.url.as_str(), e.favorite))
             .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
-        if scored.len() == 1 || (scored.len() > 1 && scored[0].0 > scored[1].0) {
-            let id = es[scored[0].2].id.clone();
-            self.note(format!("autotype match {}", es[scored[0].2].title));
-            self.autotype(&id, cx);
-            return;
-        }
-        // several, or none: the person chooses
-        let ids: Vec<String> = if scored.is_empty() {
+        // never typed straight away, even when one login fits best: the title is the page's word, not the
+        // address. The person picks (Enter: the best match, chosen already), and sees the window it goes to.
+        let found = autotype::rank(&title, &logins);
+        let ids: Vec<String> = if found.is_empty() {
             es.iter().filter(|e| e.kind == Kind::Login).map(|e| e.id.clone()).collect()
         } else {
-            scored.iter().map(|s| es[s.2].id.clone()).collect()
+            found.iter().map(|&i| es[i].id.clone()).collect()
         };
         self.note(format!("autotype pick among {}", ids.len()));
         self.view = View::All;
@@ -769,8 +765,23 @@ impl App {
         cx.repaint();
     }
 
+    /// Where the Auto-type button types when the shortcut did not choose a window: the last window in front that was
+    /// not ours, noted at the moment it came to the front.
+    pub fn other_window(&self) -> Option<(isize, String)> {
+        #[cfg(feature = "test-hook")]
+        if self.fake_other.is_some() {
+            return self.fake_other.clone();
+        }
+        autotype::last_other()
+    }
+
+    /// The window auto-type would type into now, and its title (shown before it types).
+    pub fn type_target(&self) -> Option<(isize, String)> {
+        self.target.clone().or_else(|| self.other_window())
+    }
+
     pub fn autotype(&mut self, id: &str, cx: &mut Cx) {
-        let target = self.target.take().or_else(|| self.last_other.clone());
+        let target = self.target.take().or_else(|| self.other_window());
         let Some((h, title)) = target else {
             self.say(tr("Click in the other window's field first, then press the shortcut."), cx);
             return;
@@ -799,6 +810,13 @@ impl App {
             });
         });
         cx.repaint();
+    }
+
+    /// The shortcut's list: types the login chosen in it.
+    fn type_picked(&mut self, cx: &mut Cx) {
+        if let Some(id) = self.sel.clone() {
+            self.autotype(&id, cx);
+        }
     }
 
     pub fn show_window(&self) {
@@ -1303,6 +1321,7 @@ impl App {
                 }
             }
             Screen::Unlock => self.unlock(cx),
+            Screen::Main if self.pick.is_some() => self.type_picked(cx),
             Screen::Main if self.form.is_some() => self.save_form(cx),
             Screen::Main => {
                 // Enter in the search: copy the first match's password
@@ -1349,11 +1368,6 @@ impl App {
             let mins = self.set.autolock_min;
             if mins > 0 && self.last_use.elapsed() >= Duration::from_secs(mins as u64 * 60) {
                 self.lock("idle", cx);
-            }
-            // the window in front, when it is not ours: where the Auto-type button types
-            let (h, title) = autotype::foreground();
-            if !h.is_invalid() && h != self.win.hwnd && autotype::process_of(h) != std::process::id() && !title.is_empty() {
-                self.last_other = Some((h.0 as isize, title));
             }
         }
         let busy = self.screen == Screen::Main || self.toast.is_some() || self.clip.is_some();
@@ -1499,6 +1513,21 @@ impl Handler for App {
                 match (vk, mods.ctrl) {
                     (0x1B, _) => self.escape(cx),
                     (0x0D, _) if self.modal.is_some() => self.modal_ok(cx),
+                    // the shortcut's list: Enter types the chosen login, the arrows choose
+                    (0x0D, _) if self.pick.is_some() && self.screen == Screen::Main => self.type_picked(cx),
+                    (0x26 | 0x28, _) if self.pick.is_some() && self.screen == Screen::Main => {
+                        let vis = self.visible();
+                        let at = vis.iter().position(|&i| self.sel.as_deref() == Some(self.vault.data.entries[i].id.as_str()));
+                        let next = match (at, vk) {
+                            (Some(k), 0x26) => k.saturating_sub(1),
+                            (Some(k), _) => (k + 1).min(vis.len().saturating_sub(1)),
+                            (None, _) => 0,
+                        };
+                        if let Some(&i) = vis.get(next) {
+                            let id = self.vault.data.entries[i].id.clone();
+                            self.select(Some(id));
+                        }
+                    }
                     (0x46, true) if self.screen == Screen::Main => {
                         self.edit_for = Some(F::Search);
                         self.form = None;

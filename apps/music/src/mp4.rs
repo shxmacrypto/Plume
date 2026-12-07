@@ -84,7 +84,8 @@ fn top_level(f: &mut File) -> Result<Vec<([u8; 4], u64, u64)>, String> {
             }
             s => s as u64,
         };
-        if size < 8 || at + size > len {
+        // (a size from the file: never added past u64, which would wrap and read the same boxes for ever)
+        if size < 8 || at.checked_add(size).is_none_or(|end| end > len) {
             return Err("mp4: bad box size".into());
         }
         out.push((kind, at, size));
@@ -414,6 +415,21 @@ pub fn defragment(src: &Path, dst: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 64-bit box size that would wrap around: refused, never a loop (audit #15).
+    #[test]
+    fn a_box_size_that_wraps_is_refused() {
+        let path = std::env::temp_dir().join(format!("plume-music-test-wrap-{}.mp4", std::process::id()));
+        let mut b = make(b"ftyp", b"isom\0\0\0\0");
+        b.extend_from_slice(&1u32.to_be_bytes());
+        b.extend_from_slice(b"free");
+        b.extend_from_slice(&(u64::MAX - b.len() as u64 + 9).to_be_bytes());
+        b.extend_from_slice(&[0u8; 32]);
+        std::fs::write(&path, &b).unwrap();
+        let r = top_level(&mut File::open(&path).unwrap());
+        let _ = std::fs::remove_file(&path);
+        assert!(r.is_err(), "{r:?}");
+    }
 
     fn full(kind: &[u8; 4], version: u8, flags: u32, body: &[u8]) -> Vec<u8> {
         let mut b = ((version as u32) << 24 | flags).to_be_bytes().to_vec();

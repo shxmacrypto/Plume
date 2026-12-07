@@ -131,5 +131,8 @@
 "129": "İndirilenler klasörünüzde uzun süredir dokunmadığınız şeyler. İşaretlemeden önce bakın.",
 "130": "Son taramanın en büyük dosyaları. Hiçbir şey işaretli değil: artık gerekmeyenleri seçin.",
 "131": "Birkaç yerde tam olarak aynı içeriğe sahip dosyalar. Bir kopya saklamak yeterli.",
-"132": "Son taramada bulunan, içi boş klasörler."
+"132": "Son taramada bulunan, içi boş klasörler.",
+"133": "{n} klasör",
+"134": "1 klasör",
+"135": "Boş klasörler doğrudan kaldırılır: içlerinde geri alınacak bir şey yoktur."
 }

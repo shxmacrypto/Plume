@@ -20,16 +20,23 @@ sees the screen and uses the mouse and the keyboard. Nothing to install on the p
 ## Security
 
 - The screen, mouse and keys travel **directly between the two devices**, encrypted (WebRTC: DTLS).
-- The relay only puts the devices in touch. It never sees the code or the password: the viewer proves it knows them
-  by signing its offer (HMAC-SHA-256 with a key derived from the code, or PBKDF2 from the password), and the PC signs
-  its answer. The signed offer and answer carry the encryption fingerprints, so nobody in between can take over.
+- The relay puts the devices in touch. The code and the password are not sent through it: the viewer proves it knows
+  them by signing its offer (HMAC-SHA-256 with a key derived from the code, or PBKDF2 from the password), and the PC
+  signs its answer. The signed offer and answer carry the encryption fingerprints, so nobody in between can take over.
+- **The relay is trusted**, though: it serves the viewer page, and the signed offer it carries is enough for whoever
+  runs it to search the one-time codes offline (they are short) or to try passwords from a list. Anyone can run their
+  own relay (see `relay/README.md`).
 - A one-time code needs **the person at the PC to accept** (60 seconds to answer), and changes after each session.
-- **Five wrong codes or passwords lock the PC for 5 minutes.** The relay also limits attempts per ID.
+- **Five wrong codes or passwords in a row from one address lock that address out for 5 minutes**, not the PC: the
+  owner still gets in from elsewhere. The relay also limits attempts per address and per ID.
 - The permanent password is never stored: only the key derived from it, sealed by Windows for this user (DPAPI).
-- While someone is connected, a red banner says who, with a **Disconnect** button. The icon near the clock shows that
-  the PC can be reached.
+- While someone is connected, the window comes forward (even when Plume Viewer ran in the background) with a red
+  banner that says who and a **Disconnect** button; it can be minimized, not hidden, until the session ends. Its title
+  and the tip of the icon near the clock say who; with the permanent password, Windows also shows a notification.
 
 Choose a long password: someone holding the relay could try to guess a weak one from a recorded connection.
+A password may look like a code (8 small letters and digits): the page tries it both ways. Spaces before and after
+are dropped.
 
 ## Limits of this version
 

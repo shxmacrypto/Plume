@@ -23,10 +23,10 @@ pub fn tr(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_es(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "¿Desinstalar Plume?\n\nTus favoritos, tu historial y tus contraseñas se conservan, salvo que elijas eliminarlos en el siguiente paso.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "¿Desinstalar Plume Web?\n\nTus favoritos, tu historial y tus contraseñas se conservan, salvo que elijas eliminarlos en el siguiente paso.",
         "Close Plume, then uninstall it again." => "Cierra Plume y vuelve a desinstalarlo.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "¿Eliminar también tus datos de Plume (favoritos, historial, contraseñas, extensiones)?\n\nNo se puede deshacer.",
-        "Plume has been uninstalled." => "Plume se ha desinstalado.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "¿Eliminar también los datos de Plume Web (favoritos, historial, sus contraseñas guardadas, sesiones iniciadas en sitios web, extensiones, configuración)?\n\nLas demás aplicaciones Plume conservan sus datos. No se puede deshacer.",
+        "Plume Web has been uninstalled." => "Plume Web se ha desinstalado.",
         "Light browser for Windows" => "Navegador ligero para Windows",
         "Plume HTML Document" => "Documento HTML de Plume",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Hay una descarga en curso. Se detendrá si cierras Plume.\n\n¿Cerrar Plume de todos modos?",
@@ -36,6 +36,8 @@ fn to_es(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume ya está actualizado",
         "this release has no installer" => "esta versión no tiene instalador",
         "Plume: fill in the password" => "Plume: rellenar la contraseña",
+        "Plume: fill in your password on {site}" => "Plume: rellenar tu contraseña en {site}",
+        "Not secure" => "No seguro",
         "Last session" => "Última sesión",
         "Stay focused" => "Mantén la concentración",
         "{site} is paused during your focus session." => "{site} está en pausa durante tu sesión de concentración.",
@@ -66,10 +68,10 @@ fn to_es(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_de(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume deinstallieren?\n\nIhre Favoriten, Ihr Verlauf und Ihre Passwörter bleiben erhalten, es sei denn, Sie löschen sie im nächsten Schritt.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume Web deinstallieren?\n\nIhre Favoriten, Ihr Verlauf und Ihre Passwörter bleiben erhalten, es sei denn, Sie löschen sie im nächsten Schritt.",
         "Close Plume, then uninstall it again." => "Schließen Sie Plume und starten Sie die Deinstallation dann erneut.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Auch Ihre Plume-Daten löschen (Favoriten, Verlauf, Passwörter, Erweiterungen)?\n\nDas kann nicht rückgängig gemacht werden.",
-        "Plume has been uninstalled." => "Plume wurde deinstalliert.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Auch die Daten von Plume Web löschen (Favoriten, Verlauf, seine gespeicherten Passwörter, Anmeldungen bei Websites, Erweiterungen, Einstellungen)?\n\nDie anderen Plume-Apps behalten ihre Daten. Das kann nicht rückgängig gemacht werden.",
+        "Plume Web has been uninstalled." => "Plume Web wurde deinstalliert.",
         "Light browser for Windows" => "Leichter Browser für Windows",
         "Plume HTML Document" => "Plume-HTML-Dokument",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Ein Download läuft. Er wird abgebrochen, wenn Sie Plume schließen.\n\nPlume trotzdem schließen?",
@@ -79,6 +81,8 @@ fn to_de(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume ist bereits aktuell",
         "this release has no installer" => "diese Version hat kein Installationsprogramm",
         "Plume: fill in the password" => "Plume: Passwort ausfüllen",
+        "Plume: fill in your password on {site}" => "Plume: Ihr Passwort auf {site} ausfüllen",
+        "Not secure" => "Nicht sicher",
         "Last session" => "Letzte Sitzung",
         "Stay focused" => "Konzentriert bleiben",
         "{site} is paused during your focus session." => "{site} ist während Ihrer Fokussitzung pausiert.",
@@ -109,10 +113,10 @@ fn to_de(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_it(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Disinstallare Plume?\n\nPreferiti, cronologia e password vengono conservati, a meno che tu non scelga di eliminarli nel passaggio successivo.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Disinstallare Plume Web?\n\nPreferiti, cronologia e password vengono conservati, a meno che tu non scelga di eliminarli nel passaggio successivo.",
         "Close Plume, then uninstall it again." => "Chiudi Plume, poi avvia di nuovo la disinstallazione.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Eliminare anche i tuoi dati di Plume (preferiti, cronologia, password, estensioni)?\n\nL'operazione non si può annullare.",
-        "Plume has been uninstalled." => "Plume è stato disinstallato.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Eliminare anche i dati di Plume Web (preferiti, cronologia, le sue password salvate, accessi ai siti, estensioni, impostazioni)?\n\nLe altre app Plume conservano i loro dati. L'operazione non si può annullare.",
+        "Plume Web has been uninstalled." => "Plume Web è stato disinstallato.",
         "Light browser for Windows" => "Browser leggero per Windows",
         "Plume HTML Document" => "Documento HTML di Plume",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "È in corso un download. Si interromperà se chiudi Plume.\n\nChiudere Plume comunque?",
@@ -122,6 +126,8 @@ fn to_it(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume è già aggiornato",
         "this release has no installer" => "questa versione non ha un programma di installazione",
         "Plume: fill in the password" => "Plume: compila la password",
+        "Plume: fill in your password on {site}" => "Plume: compila la tua password su {site}",
+        "Not secure" => "Non sicuro",
         "Last session" => "Ultima sessione",
         "Stay focused" => "Resta concentrato",
         "{site} is paused during your focus session." => "{site} è in pausa durante la tua sessione di concentrazione.",
@@ -152,10 +158,10 @@ fn to_it(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_pt(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Desinstalar o Plume?\n\nSeus favoritos, histórico e senhas são mantidos, a menos que você escolha excluí-los na próxima etapa.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Desinstalar o Plume Web?\n\nSeus favoritos, histórico e senhas são mantidos, a menos que você escolha excluí-los na próxima etapa.",
         "Close Plume, then uninstall it again." => "Feche o Plume e desinstale de novo.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Excluir também seus dados do Plume (favoritos, histórico, senhas, extensões)?\n\nIsso não pode ser desfeito.",
-        "Plume has been uninstalled." => "O Plume foi desinstalado.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Excluir também os dados do Plume Web (favoritos, histórico, as senhas salvas nele, logins em sites, extensões, configurações)?\n\nOs outros apps Plume mantêm os dados deles. Isso não pode ser desfeito.",
+        "Plume Web has been uninstalled." => "O Plume Web foi desinstalado.",
         "Light browser for Windows" => "Navegador leve para Windows",
         "Plume HTML Document" => "Documento HTML do Plume",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Um download está em andamento. Ele vai parar se você fechar o Plume.\n\nFechar o Plume mesmo assim?",
@@ -165,6 +171,8 @@ fn to_pt(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "O Plume já está atualizado",
         "this release has no installer" => "esta versão não tem instalador",
         "Plume: fill in the password" => "Plume: preencher a senha",
+        "Plume: fill in your password on {site}" => "Plume: preencher sua senha em {site}",
+        "Not secure" => "Não seguro",
         "Last session" => "Última sessão",
         "Stay focused" => "Mantenha o foco",
         "{site} is paused during your focus session." => "{site} está pausado durante sua sessão de foco.",
@@ -195,10 +203,10 @@ fn to_pt(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_nl(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume verwijderen?\n\nJe favorieten, geschiedenis en wachtwoorden blijven bewaard, tenzij je ervoor kiest ze in de volgende stap te verwijderen.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume Web verwijderen?\n\nJe favorieten, geschiedenis en wachtwoorden blijven bewaard, tenzij je ervoor kiest ze in de volgende stap te verwijderen.",
         "Close Plume, then uninstall it again." => "Sluit Plume en verwijder het dan opnieuw.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Ook je Plume-gegevens verwijderen (favorieten, geschiedenis, wachtwoorden, extensies)?\n\nDit kan niet ongedaan worden gemaakt.",
-        "Plume has been uninstalled." => "Plume is verwijderd.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Ook de gegevens van Plume Web verwijderen (favorieten, geschiedenis, de opgeslagen wachtwoorden ervan, aanmeldingen bij websites, extensies, instellingen)?\n\nDe andere Plume-apps houden hun gegevens. Dit kan niet ongedaan worden gemaakt.",
+        "Plume Web has been uninstalled." => "Plume Web is verwijderd.",
         "Light browser for Windows" => "Lichte browser voor Windows",
         "Plume HTML Document" => "Plume HTML-document",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Er loopt een download. Die stopt als je Plume sluit.\n\nPlume toch sluiten?",
@@ -208,6 +216,8 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume is al up-to-date",
         "this release has no installer" => "deze release heeft geen installatieprogramma",
         "Plume: fill in the password" => "Plume: wachtwoord invullen",
+        "Plume: fill in your password on {site}" => "Plume: je wachtwoord invullen op {site}",
+        "Not secure" => "Niet beveiligd",
         "Last session" => "Vorige sessie",
         "Stay focused" => "Blijf gefocust",
         "{site} is paused during your focus session." => "{site} is gepauzeerd tijdens je focussessie.",
@@ -238,10 +248,10 @@ fn to_nl(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_pl(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Odinstalować Plume?\n\nTwoje ulubione, historia i hasła zostaną zachowane, chyba że w następnym kroku zdecydujesz się je usunąć.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Odinstalować Plume Web?\n\nTwoje ulubione, historia i hasła zostaną zachowane, chyba że w następnym kroku zdecydujesz się je usunąć.",
         "Close Plume, then uninstall it again." => "Zamknij Plume, a potem ponownie uruchom odinstalowywanie.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Usunąć też dane Plume (ulubione, historię, hasła, rozszerzenia)?\n\nTego nie można cofnąć.",
-        "Plume has been uninstalled." => "Plume został odinstalowany.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Usunąć też dane Plume Web (ulubione, historię, zapisane w nim hasła, logowania do stron, rozszerzenia, ustawienia)?\n\nPozostałe aplikacje Plume zachowają swoje dane. Tego nie można cofnąć.",
+        "Plume Web has been uninstalled." => "Plume Web został odinstalowany.",
         "Light browser for Windows" => "Lekka przeglądarka dla Windows",
         "Plume HTML Document" => "Dokument HTML Plume",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Trwa pobieranie. Zostanie przerwane, jeśli zamkniesz Plume.\n\nZamknąć Plume mimo to?",
@@ -251,6 +261,8 @@ fn to_pl(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume jest już aktualny",
         "this release has no installer" => "to wydanie nie ma instalatora",
         "Plume: fill in the password" => "Plume: wypełnij hasło",
+        "Plume: fill in your password on {site}" => "Plume: wypełnij swoje hasło na {site}",
+        "Not secure" => "Niezabezpieczona",
         "Last session" => "Ostatnia sesja",
         "Stay focused" => "Skup się",
         "{site} is paused during your focus session." => "{site} jest wstrzymana podczas twojej sesji skupienia.",
@@ -281,10 +293,10 @@ fn to_pl(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_tr(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume kaldırılsın mı?\n\nSonraki adımda silmeyi seçmezseniz sık kullanılanlarınız, geçmişiniz ve parolalarınız korunur.",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume Web kaldırılsın mı?\n\nSonraki adımda silmeyi seçmezseniz sık kullanılanlarınız, geçmişiniz ve parolalarınız korunur.",
         "Close Plume, then uninstall it again." => "Plume'u kapatın, sonra yeniden kaldırın.",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Plume verileriniz de (sık kullanılanlar, geçmiş, parolalar, uzantılar) silinsin mi?\n\nBu geri alınamaz.",
-        "Plume has been uninstalled." => "Plume kaldırıldı.",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Plume Web'in verileri de (sık kullanılanlar, geçmiş, kaydettiği parolalar, web sitesi oturumları, uzantılar, ayarlar) silinsin mi?\n\nDiğer Plume uygulamaları verilerini korur. Bu geri alınamaz.",
+        "Plume Web has been uninstalled." => "Plume Web kaldırıldı.",
         "Light browser for Windows" => "Windows için hafif tarayıcı",
         "Plume HTML Document" => "Plume HTML Belgesi",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "Bir indirme sürüyor. Plume'u kapatırsanız durur.\n\nPlume yine de kapatılsın mı?",
@@ -294,6 +306,8 @@ fn to_tr(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume zaten güncel",
         "this release has no installer" => "bu sürümün yükleyicisi yok",
         "Plume: fill in the password" => "Plume: parolayı doldur",
+        "Plume: fill in your password on {site}" => "Plume: {site} için parolanızı doldur",
+        "Not secure" => "Güvenli değil",
         "Last session" => "Son oturum",
         "Stay focused" => "Odaklanın",
         "{site} is paused during your focus session." => "{site} odak oturumunuz boyunca duraklatıldı.",
@@ -324,10 +338,10 @@ fn to_tr(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_ja(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume をアンインストールしますか？\n\nお気に入り、履歴、パスワードは、次の手順で削除を選ばない限り保持されます。",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "Plume Web をアンインストールしますか？\n\nお気に入り、履歴、パスワードは、次の手順で削除を選ばない限り保持されます。",
         "Close Plume, then uninstall it again." => "Plume を閉じてから、もう一度アンインストールしてください。",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "Plume のデータ (お気に入り、履歴、パスワード、拡張機能) も削除しますか？\n\nこの操作は元に戻せません。",
-        "Plume has been uninstalled." => "Plume をアンインストールしました。",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "Plume Web のデータ (お気に入り、履歴、保存したパスワード、サイトへのサインイン、拡張機能、設定) も削除しますか？\n\nほかの Plume アプリのデータはそのまま残ります。この操作は元に戻せません。",
+        "Plume Web has been uninstalled." => "Plume Web をアンインストールしました。",
         "Light browser for Windows" => "Windows 用の軽量ブラウザー",
         "Plume HTML Document" => "Plume HTML ドキュメント",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "ダウンロードが進行中です。Plume を閉じると中止されます。\n\nPlume を閉じますか？",
@@ -337,6 +351,8 @@ fn to_ja(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume は最新です",
         "this release has no installer" => "このリリースにはインストーラーがありません",
         "Plume: fill in the password" => "Plume：パスワードを入力",
+        "Plume: fill in your password on {site}" => "Plume：{site} のパスワードを入力",
+        "Not secure" => "保護されていない通信",
         "Last session" => "前回のセッション",
         "Stay focused" => "集中しましょう",
         "{site} is paused during your focus session." => "集中セッション中は {site} を一時停止しています。",
@@ -368,10 +384,10 @@ fn to_ja(en: &str) -> Option<&'static str> {
 #[rustfmt::skip]
 fn to_zh(en: &str) -> Option<&'static str> {
     Some(match en {
-        "Uninstall Plume?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "卸载 Plume？\n\n你的收藏、历史记录和密码会保留，除非你在下一步中选择删除它们。",
+        "Uninstall Plume Web?\n\nYour favorites, history and passwords are kept unless you choose to delete them in the next step." => "卸载 Plume Web？\n\n你的收藏、历史记录和密码会保留，除非你在下一步中选择删除它们。",
         "Close Plume, then uninstall it again." => "请关闭 Plume，然后再次卸载。",
-        "Also delete your Plume data (favorites, history, passwords, extensions)?\n\nThis can't be undone." => "同时删除你的 Plume 数据（收藏、历史记录、密码、扩展）？\n\n此操作无法撤销。",
-        "Plume has been uninstalled." => "Plume 已卸载。",
+        "Also delete Plume Web's data (favorites, history, its saved passwords, website sign-ins, extensions, settings)?\n\nThe other Plume apps keep their data. This can't be undone." => "同时删除 Plume Web 的数据（收藏、历史记录、其中保存的密码、网站登录状态、扩展、设置）？\n\n其他 Plume 应用会保留各自的数据。此操作无法撤销。",
+        "Plume Web has been uninstalled." => "Plume Web 已卸载。",
         "Light browser for Windows" => "适用于 Windows 的轻量浏览器",
         "Plume HTML Document" => "Plume HTML 文档",
         "A download is in progress. It will stop if you close Plume.\n\nClose Plume anyway?" => "有一个下载正在进行。关闭 Plume 会使其停止。\n\n仍要关闭 Plume？",
@@ -381,6 +397,8 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "Plume is already up to date" => "Plume 已是最新版本",
         "this release has no installer" => "此版本没有安装程序",
         "Plume: fill in the password" => "Plume：填写密码",
+        "Plume: fill in your password on {site}" => "Plume：在 {site} 上填写你的密码",
+        "Not secure" => "不安全",
         "Last session" => "上次会话",
         "Stay focused" => "保持专注",
         "{site} is paused during your focus session." => "专注时段内，{site} 已暂停访问。",

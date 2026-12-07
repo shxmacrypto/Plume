@@ -192,6 +192,8 @@ pub struct App {
     pub default_busy: bool,
     pub session_saved: Option<Session>,
     pub last_title: String,
+    /// Said when the window is first shown (the tabs could not all be brought back as they were).
+    pub restore_note: Option<String>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -243,6 +245,7 @@ impl App {
             default_busy: false,
             session_saved: None,
             last_title: String::new(),
+            restore_note: None,
         };
         app.restore();
         if app.tabs.is_empty() {
@@ -291,7 +294,8 @@ impl App {
 
     fn restore(&mut self) {
         let dir = self.sh.borrow().dir.clone();
-        let session = Session::load(&dir);
+        let restored = store::open_session(&dir);
+        let session = restored.session.clone();
         let mut keep = Vec::new();
         for info in &session.tabs {
             let text = if info.unsaved {
@@ -299,7 +303,13 @@ impl App {
             } else {
                 info.path.as_ref().and_then(|p| read_file(p).ok()).map(|d| d.text)
             };
-            let Some(text) = text else { continue };
+            let Some(text) = text else {
+                // a backup there but unreadable right now: never swept on a guess
+                if info.unsaved && store::backup_path(&dir, info.id).exists() {
+                    keep.push(info.id);
+                }
+                continue;
+            };
             let mut doc = Doc::new(&text);
             if info.unsaved {
                 doc.mark_unsaved();
@@ -311,9 +321,30 @@ impl App {
             self.tabs.push(Tab { id: info.id, path: info.path.clone(), enc: info.enc, eol: info.eol, ed, number: info.number, backed: u64::MAX });
             self.next_id = self.next_id.max(info.id + 1);
         }
-        store::sweep_backups(&dir, &keep);
+        // the list of tabs was lost: every backup comes back as an unsaved tab
+        for &id in &restored.orphans {
+            self.next_id = self.next_id.max(id.saturating_add(1));
+            if keep.contains(&id) {
+                continue;
+            }
+            let Some(text) = store::read_backup(&dir, id) else { continue };
+            let mut doc = Doc::new(&text);
+            doc.mark_unsaved();
+            let ed = self.make_editor(doc);
+            let used: Vec<u32> = self.tabs.iter().filter(|t| t.path.is_none()).map(|t| t.number).collect();
+            let number = (1..).find(|n| !used.contains(n)).unwrap_or(1);
+            keep.push(id);
+            self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX });
+        }
+        if restored.lost {
+            let n = restored.orphans.len();
+            self.sh.borrow_mut().note(format!("session.json unreadable: kept aside, {n} backups reopened"));
+            self.restore_note = Some(tr("Your list of open tabs couldn't be read. Unsaved texts were reopened.").to_string());
+        }
+        store::end_restore(&dir, &keep, &restored);
         self.active = session.active.min(self.tabs.len().saturating_sub(1));
-        self.session_saved = Some(session);
+        // lost: the new list is written at the first save, beside the copy kept aside
+        self.session_saved = if restored.lost { None } else { Some(session) };
     }
 
     pub fn new_tab(&mut self) {
@@ -402,7 +433,7 @@ impl App {
             cx.repaint();
             return false;
         }
-        if let Err(e) = std::fs::write(&path, &bytes) {
+        if let Err(e) = store::save_file(&path, &bytes) {
             self.say(fill(tr("Couldn't save: {e}"), &[&e.to_string()]), cx);
             return false;
         }
@@ -1545,6 +1576,9 @@ impl Handler for App {
                 self.ed().focused = on && !self.field_focus;
                 if on {
                     cx.timer(BLINK, Some(530));
+                    if let Some(note) = self.restore_note.take() {
+                        self.say(note, cx);
+                    }
                 } else {
                     cx.timer(BLINK, None);
                     self.flush();

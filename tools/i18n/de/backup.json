@@ -134,5 +134,9 @@
 "132": "Für immer",
 "133": "Plume Backup öffnen",
 "134": "Jetzt alles sichern",
-"135": "Beenden"
+"135": "Beenden",
+"136": "Ursprünglicher Ort: {}",
+"137": "Keiner der Ordner dieses Plans: Nur „Wiederherstellen nach…“ kann es zurückholen.",
+"138": "Das ist keiner der Ordner des Plans auf diesem PC. Wählen Sie mit „Wiederherstellen nach…“, wohin es kommt.",
+"139": "Der Sicherungsordner enthält eine Verknüpfung, die nicht von Plume Backup stammt: {}. Es wurde nichts geändert. Entfernen Sie die Verknüpfung und versuchen Sie es dann erneut."
 }

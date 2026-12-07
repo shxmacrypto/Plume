@@ -131,5 +131,8 @@
 "129": "Elementi nella cartella Download che non apri da tempo. Guarda prima di spuntare.",
 "130": "I file più grandi dell'ultima analisi. Niente è spuntato: scegli ciò che non ti serve più.",
 "131": "File con lo stesso identico contenuto in più posti. Basta tenerne una copia.",
-"132": "Cartelle senza niente dentro, trovate nell'ultima analisi."
+"132": "Cartelle senza niente dentro, trovate nell'ultima analisi.",
+"133": "{n} cartelle",
+"134": "1 cartella",
+"135": "Le cartelle vuote vengono rimosse direttamente: non c'è niente dentro da recuperare."
 }

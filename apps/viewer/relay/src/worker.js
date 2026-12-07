@@ -2,15 +2,22 @@
 //
 // A PC running Plume Viewer keeps a WebSocket open on /ws/host?id=<its 9-digit ID>&token=<its secret>.
 // A viewer (phone, browser) opens /ws/join?id=<ID>. The room of that ID forwards their messages, nothing else:
-// the screen and the keyboard go directly from device to device (WebRTC, encrypted end to end), and the relay
-// never learns the password or the one-time code (the viewer proves it knows them to the PC, not to the relay).
+// the screen and the keyboard go directly from device to device (WebRTC, encrypted end to end). The code and the
+// password are not sent through it: the viewer proves it knows them by signing its offer. That is not secrecy from
+// the relay itself: whoever runs it serves the viewer page (it could change it to read what is typed), and from one
+// signed offer it could search all one-time codes offline (they are short), or try passwords from a list. The relay
+// is trusted; it is not a stranger in the middle.
 //
 // The first PC to claim an ID keeps it: the room remembers a hash of its token and refuses any other.
+// Each viewer's address (a whole /64 for IPv6, which one device can rotate through) goes to the PC with its
+// messages: the PC counts wrong codes per address, so a stranger who knows the ID locks out only themselves.
 
 import { DurableObject } from "cloudflare:workers";
+import { sourceOf } from "./source.js";
 
 const MAX = 64 * 1024; // a signalling message is small (an SDP is a few KB)
-const JOINS_PER_MINUTE = 20; // guesses against one ID are throttled here too, the PC also locks after failures
+const JOINS_PER_SOURCE = 10; // per address and minute: guesses are throttled here too, the PC also locks after failures
+const JOINS_PER_MINUTE = 120; // per ID and minute, all addresses together
 
 export default {
   async fetch(request, env) {
@@ -46,14 +53,17 @@ export class Room extends DurableObject {
       this.ctx.acceptWebSocket(server, ["host"]);
       return new Response(null, { status: 101, webSocket: client });
     }
-    // a viewer: throttled, then announced to the PC
+    // a viewer: throttled per address (and all together), then announced to the PC
     const now = Date.now();
-    const recent = ((await this.ctx.storage.get("joins")) || []).filter((t) => now - t < 60_000);
-    if (recent.length >= JOINS_PER_MINUTE) return new Response("too many attempts, wait a minute", { status: 429 });
-    recent.push(now);
+    const src = sourceOf(request.headers.get("CF-Connecting-IP") || "");
+    const recent = ((await this.ctx.storage.get("joins")) || []).filter((j) => now - (j.t ?? j) < 60_000).map((j) => (typeof j === "number" ? { t: j, s: "" } : j));
+    if (recent.length >= JOINS_PER_MINUTE || recent.filter((j) => j.s === src).length >= JOINS_PER_SOURCE) {
+      return new Response("too many attempts, wait a minute", { status: 429 });
+    }
+    recent.push({ t: now, s: src });
     await this.ctx.storage.put("joins", recent);
     const tag = "c-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
-    this.ctx.acceptWebSocket(server, ["viewer", tag]);
+    this.ctx.acceptWebSocket(server, ["viewer", tag, "src:" + src]);
     const host = this.ctx.getWebSockets("host")[0];
     if (host) {
       host.send(JSON.stringify({ t: "join", from: tag }));
@@ -84,12 +94,13 @@ export class Room extends DurableObject {
       return;
     }
     const from = tags.find((t) => t.startsWith("c-"));
+    const src = (tags.find((t) => t.startsWith("src:")) || "src:").slice(4);
     const host = this.ctx.getWebSockets("host")[0];
     if (!host) {
       ws.send(JSON.stringify({ t: "offline" }));
       return;
     }
-    host.send(JSON.stringify({ from, m: msg }));
+    host.send(JSON.stringify({ from, src, m: msg }));
   }
 
   async webSocketClose(ws, code) {

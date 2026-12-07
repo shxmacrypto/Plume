@@ -8,6 +8,7 @@
 //!   {"cmd":"type","text":"…"}               text in the open field
 //!   {"cmd":"key","vk":13}                   a key (to the open field for Enter, Esc and Tab)
 //!   {"cmd":"hotkey","title":"…"}            the auto-type shortcut, as if pressed in a window with this title
+//!   {"cmd":"other","title":"…"}             as if the last window in front (not ours) had this title (null: the real one)
 //!   {"cmd":"set","key":"autolock_min","value":5}   a setting
 //!   {"cmd":"import","path":"…"}             imports a CSV file
 //!   {"cmd":"select","i":0}                  selects the n-th row of the list
@@ -106,6 +107,10 @@ fn run(sender: &Sender, line: &str) -> String {
                     } else {
                         app.event(Event::Key { vk, mods, repeat: false }, cx);
                     }
+                    json!({ "ok": true })
+                }
+                "other" => {
+                    app.fake_other = cmd["title"].as_str().map(|t| (0, t.to_string()));
                     json!({ "ok": true })
                 }
                 "hotkey" => {
@@ -221,6 +226,8 @@ fn state(app: &mut App) -> Value {
         "edit_shown": app.edit_shown.map(|f| format!("{f:?}")),
         "masked": app.edit_for.map(|f| app.masked(f)),
         "pick": app.pick.as_ref().map(|(t, ids)| json!({ "title": t, "n": ids.len() })),
+        // where auto-type would type now (the shortcut's window, else the last one in front that was not ours)
+        "type_target": app.type_target().map(|(_, t)| t),
         "shown": app.shown.iter().collect::<Vec<_>>(),
         "generated_len": app.generated.chars().count(),
         "generated_strength": crate::generator::strength(&app.generated).0.0,

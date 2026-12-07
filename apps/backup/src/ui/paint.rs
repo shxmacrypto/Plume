@@ -3,7 +3,7 @@
 
 use super::{App, Browse, Field, Id, LANG_ROW, View, ZONES, Zone, lang_choices, lang_index, percent};
 use crate::{
-    engine::{Fail, Kind, Mode, Phase, Plan, Schedule},
+    engine::{self, Fail, Kind, Mode, Phase, Plan, Schedule},
     i18n::{self, fill, tr},
     sys::{self, Place},
 };
@@ -36,6 +36,27 @@ enum Style {
     Plain,
     Accent,
     Red,
+}
+
+/// `text` cut in its middle ("C:\Users\…\Documents\report.txt") until it fits `w`: the end of a path stays seen.
+fn fit_middle(c: &mut Canvas, text: &str, font: Font, w: f32) -> String {
+    if c.text_width(text, font) <= w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut head, mut tail) = (chars.len() / 3, chars.len() - chars.len() / 3);
+    loop {
+        let s: String = chars[..head].iter().chain(['…'].iter()).chain(chars[tail..].iter()).collect();
+        if c.text_width(&s, font) <= w || (head == 0 && tail == chars.len()) {
+            return s;
+        }
+        // the start goes first: the end names the file
+        if head > 0 {
+            head -= 1;
+        } else {
+            tail += 1;
+        }
+    }
 }
 
 fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSource> {
@@ -814,7 +835,8 @@ impl App {
         // crumbs: the date, then the folders
         let mut cx_ = rx + 42.0;
         let mut crumbs = vec![self.snap_title(self.snap)];
-        crumbs.extend(self.path.iter().cloned());
+        // names from the destination: shown as they are (no reordering controls)
+        crumbs.extend(self.path.iter().map(|n| engine::shown(n)));
         let count = crumbs.len();
         for (k, name) in crumbs.into_iter().enumerate() {
             let last = k + 1 == count;
@@ -842,7 +864,8 @@ impl App {
         c.text(tr("Size"), rect(rx + 40.0 + name_w, hy, size_w, 22.0), Font::Small, t.t3, Align::Right);
         c.text(tr("Modified"), rect(rx + 40.0 + name_w + size_w + 16.0, hy, date_w, 22.0), Font::Small, t.t3, Align::Left);
         c.hline(rx, hy + 24.0, rw, t.sep);
-        let bottom_h = 64.0;
+        // two lines (what, and where it goes) above the buttons
+        let bottom_h = 104.0;
         let ra = rect(right.x + 6.0, hy + 26.0, right.w - 12.0, right.bottom() - bottom_h - hy - 26.0);
         let now = crate::engine::now();
         let mut y = self.begin_zone(c, Zone::Rows, ra);
@@ -862,7 +885,7 @@ impl App {
                 }
                 let ink = if e.dir || on { self.accent_ink() } else { t.t2 };
                 c.icon(if e.dir { &icons::FOLDER } else { &icons::FILE }, rect(rx + 12.0, r.y + 12.0, 16.0, 16.0), ink);
-                c.text(&e.name, rect(rx + 40.0, r.y, name_w - 8.0, 40.0), Font::Body, t.t1, Align::Left);
+                c.text(&engine::shown(&e.name), rect(rx + 40.0, r.y, name_w - 8.0, 40.0), Font::Body, t.t1, Align::Left);
                 if !e.dir {
                     c.text(&i18n::size(e.size), rect(rx + 40.0 + name_w, r.y, size_w, 40.0), Font::Small, t.t2, Align::Right);
                 }
@@ -878,14 +901,26 @@ impl App {
         let (l1, l2) = (tr("Restore to its place"), tr("Restore to…"));
         let (w1, w2) = (Self::btn_w(c, l1, false), Self::btn_w(c, l2, false));
         let bx = right.right() - 16.0 - w2;
-        self.button(c, rect(bx, by + 15.0, w2, 34.0), l2, Style::Plain, Id::RestoreTo);
-        self.button(c, rect(bx - 10.0 - w1, by + 15.0, w1, 34.0), l1, Style::Accent, Id::RestoreHere);
-        let what = match (self.restoring, self.restore_rel()) {
-            (true, _) => tr("Restoring…").to_string(),
-            (_, Some(rel)) => rel.display().to_string(),
-            (_, None) => tr("Choose a file or a folder.").to_string(),
-        };
-        c.text(&what, rect(rx + 4.0, by + 15.0, bx - 10.0 - w1 - rx - 16.0, 34.0), Font::Small, t.t2, Align::Left);
+        let bty = by + 58.0;
+        self.button(c, rect(bx, bty, w2, 34.0), l2, Style::Plain, Id::RestoreTo);
+        let place = self.restore_place();
+        let style = if place.is_some() || self.restore_rel().is_none() { Style::Accent } else { Style::Plain };
+        self.button(c, rect(bx - 10.0 - w1, bty, w1, 34.0), l1, style, Id::RestoreHere);
+        let tw = rw - 8.0;
+        match (self.restoring, self.restore_rel()) {
+            (true, _) => c.text(tr("Restoring…"), rect(rx + 4.0, by + 10.0, tw, 20.0), Font::Small, t.t2, Align::Left),
+            (_, None) => c.text(tr("Choose a file or a folder."), rect(rx + 4.0, by + 10.0, tw, 20.0), Font::Small, t.t2, Align::Left),
+            // what, then where "Restore to its place" puts it: seen before the click, the end of the path always visible
+            (_, Some(rel)) => {
+                let what = fit_middle(c, &engine::shown(&rel.display().to_string()), Font::SmallBold, tw);
+                c.text(&what, rect(rx + 4.0, by + 10.0, tw, 20.0), Font::SmallBold, t.t1, Align::Left);
+                let (line, ink) = match &place {
+                    Some(p) => (fit_middle(c, &fill(tr("Its place: {}"), &[&engine::shown(&p.display().to_string())]), Font::Small, tw), t.t2),
+                    None => (tr("Not one of this plan's folders: only “Restore to…” can put it back.").to_string(), t.orange),
+                };
+                c.text(&line, rect(rx + 4.0, by + 30.0, tw, 20.0), Font::Small, ink, Align::Left);
+            }
+        }
     }
 
     // ───────────────────────── settings ─────────────────────────

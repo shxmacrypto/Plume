@@ -35,6 +35,11 @@ const ES_AUTOHSCROLL: u32 = 0x0080;
 const ES_MULTILINE: u32 = 0x0004;
 const ES_AUTOVSCROLL: u32 = 0x0040;
 const ES_WANTRETURN: u32 = 0x1000;
+const EM_GETRECT: u32 = 0x00B2;
+const EM_LINESCROLL: u32 = 0x00B6;
+const EM_GETLINECOUNT: u32 = 0x00BA;
+const EM_UNDO: u32 = 0x00C7;
+const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
 
 pub struct EditStyle {
     pub fg: Color,
@@ -128,6 +133,59 @@ unsafe fn paint_whole(h: HWND) {
     }
 }
 
+thread_local! {
+    /// `fit_scroll_bar` is running: showing or hiding the bar resizes the field, which comes back here.
+    static FITTING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The lines of text a multi-line field holds, and how many whole lines its text area shows.
+unsafe fn lines_and_room(h: HWND) -> (i32, i32) {
+    unsafe {
+        let lines = SendMessageW(h, EM_GETLINECOUNT, None, None).0 as i32;
+        let mut rc = RECT::default();
+        SendMessageW(h, EM_GETRECT, None, Some(LPARAM(&mut rc as *mut RECT as isize)));
+        // the height of a line: the field's font (the control's own lines are this tall)
+        let font = SendMessageW(h, WM_GETFONT, None, None);
+        let dc = GetDC(Some(h));
+        let prev = (font.0 != 0).then(|| SelectObject(dc, HFONT(font.0 as *mut _).into()));
+        let mut tm = TEXTMETRICW::default();
+        let _ = GetTextMetricsW(dc, &mut tm);
+        if let Some(prev) = prev {
+            SelectObject(dc, prev);
+        }
+        ReleaseDC(Some(h), dc);
+        (lines, (rc.bottom - rc.top) / tm.tmHeight.max(1))
+    }
+}
+
+/// Shows the vertical scroll bar of a multi-line field only when its text does not fit, hides it otherwise. It
+/// settles at once: showing the bar narrows the text (as many lines or more: still needed), hiding it widens it
+/// (as many lines or fewer: still not needed).
+unsafe fn fit_scroll_bar(h: HWND) {
+    if FITTING.with(|f| f.replace(true)) {
+        return;
+    }
+    unsafe {
+        for _ in 0..3 {
+            let (lines, room) = lines_and_room(h);
+            let needed = lines > room;
+            let shown = GetWindowLongW(h, GWL_STYLE) as u32 & WS_VSCROLL.0 != 0;
+            if needed == shown {
+                break;
+            }
+            let _ = windows::Win32::UI::Controls::ShowScrollBar(h, SB_VERT, needed);
+            // everything fits again: the first line goes back to the top
+            if !needed {
+                let first = SendMessageW(h, EM_GETFIRSTVISIBLELINE, None, None).0 as isize;
+                if first > 0 {
+                    SendMessageW(h, EM_LINESCROLL, Some(WPARAM(0)), Some(LPARAM(-first)));
+                }
+            }
+        }
+    }
+    FITTING.with(|f| f.set(false));
+}
+
 unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, multiline: usize) -> LRESULT {
     unsafe {
         if matches!(msg, WM_ERASEBKGND | WM_PAINT) && !GetPropW(h, GLASS_PROP).is_invalid() {
@@ -140,6 +198,26 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, i
         }
     }
     let r = unsafe { edit_proc_inner(h, msg, wp, lp, id, multiline) };
+    // a multi-line field shows its scroll bar only when its text is taller than it
+    const RESHAPE: [u32; 14] = [
+        WM_CHAR,
+        WM_KEYDOWN,
+        WM_PASTE,
+        WM_CUT,
+        WM_CLEAR,
+        WM_UNDO,
+        EM_UNDO,
+        WM_SETTEXT,
+        EM_REPLACESEL,
+        WM_SIZE,
+        WM_SETFONT,
+        WM_IME_COMPOSITION,
+        WM_IME_ENDCOMPOSITION,
+        WM_WINDOWPOSCHANGED,
+    ];
+    if multiline != 0 && RESHAPE.contains(&msg) {
+        unsafe { fit_scroll_bar(h) };
+    }
     const REDRAW: [u32; 20] = [
         WM_CHAR,
         WM_KEYDOWN,
@@ -241,6 +319,7 @@ impl Edit {
     pub fn create(parent: HWND, family: &str, multiline: bool) -> Option<Edit> {
         unsafe {
             let instance = GetModuleHandleW(None).ok()?;
+            // (a multi-line field starts with its scroll bar, which `fit_scroll_bar` hides while the text fits)
             let style = if multiline { WS_VSCROLL | WINDOW_STYLE(ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) } else { WINDOW_STYLE(ES_AUTOHSCROLL) };
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),

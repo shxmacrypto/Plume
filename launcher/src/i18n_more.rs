@@ -30,6 +30,7 @@ static ES: Strings = Strings {
     file_in_use: "Un archivo de Plume sigue en uso. Cierra las aplicaciones Plume y vuelve a intentarlo.",
     damaged: "Este instalador está dañado. Vuelve a descargarlo.",
     installed: "Plume Suite {version} está instalada.\n\nLas aplicaciones abiertas usarán la nueva versión la próxima vez que las inicies.",
+    notepad_still_on: "El Bloc de notas de Windows sigue reemplazado por Plume Notepad: Windows no dio el permiso de administrador para desactivarlo. Plume Notepad se queda instalado para que el Bloc de notas siga funcionando.\n\nPara devolver el Bloc de notas a Windows: abre Plume Notepad, desactiva «Abrir Plume Notepad en lugar del Bloc de notas de Windows» en su configuración y acepta el aviso de Windows. Después, vuelve a quitar Plume Notepad.",
 };
 
 #[rustfmt::skip]
@@ -42,6 +43,7 @@ static DE: Strings = Strings {
     file_in_use: "Eine Plume-Datei wird noch verwendet. Schließen Sie die Plume-Apps und versuchen Sie es dann erneut.",
     damaged: "Dieses Installationsprogramm ist beschädigt. Laden Sie es erneut herunter.",
     installed: "Plume Suite {version} ist installiert.\n\nGeöffnete Apps nutzen die neue Version beim nächsten Start.",
+    notepad_still_on: "Der Windows-Editor wird weiterhin durch Plume Notepad ersetzt: Windows hat die Administratorberechtigung zum Ausschalten nicht erteilt. Plume Notepad bleibt installiert, damit der Editor weiter funktioniert.\n\nSo geben Sie den Editor an Windows zurück: Öffnen Sie Plume Notepad, schalten Sie in den Einstellungen „Plume Notepad statt des Windows-Editors öffnen“ aus und bestätigen Sie die Abfrage von Windows. Entfernen Sie Plume Notepad dann erneut.",
 };
 
 #[rustfmt::skip]
@@ -54,6 +56,7 @@ static IT: Strings = Strings {
     file_in_use: "Un file di Plume è ancora in uso. Chiudi le app Plume, poi riprova.",
     damaged: "Questo programma di installazione è danneggiato. Scaricalo di nuovo.",
     installed: "Plume Suite {version} è installata.\n\nLe app aperte useranno la nuova versione al prossimo avvio.",
+    notepad_still_on: "Il Blocco note di Windows è ancora sostituito da Plume Notepad: Windows non ha concesso l'autorizzazione di amministratore per disattivarlo. Plume Notepad resta installato, così il Blocco note continua a funzionare.\n\nPer restituire il Blocco note a Windows: apri Plume Notepad, disattiva “Apri Plume Notepad al posto del Blocco note di Windows” nelle sue impostazioni e accetta la richiesta di Windows. Poi rimuovi di nuovo Plume Notepad.",
 };
 
 #[rustfmt::skip]
@@ -66,6 +69,7 @@ static PT: Strings = Strings {
     file_in_use: "Um arquivo do Plume ainda está em uso. Feche os apps Plume e tente de novo.",
     damaged: "Este instalador está danificado. Baixe-o novamente.",
     installed: "O Plume Suite {version} está instalado.\n\nOs apps abertos vão usar a nova versão na próxima vez que você os iniciar.",
+    notepad_still_on: "O Bloco de Notas do Windows continua substituído pelo Plume Notepad: o Windows não deu a permissão de administrador para desativá-lo. O Plume Notepad continua instalado, para que o Bloco de Notas continue funcionando.\n\nPara devolver o Bloco de Notas ao Windows: abra o Plume Notepad, desative “Abrir o Plume Notepad em vez do Bloco de Notas do Windows” nas configurações dele e aceite o pedido do Windows. Depois, remova o Plume Notepad de novo.",
 };
 
 #[rustfmt::skip]
@@ -78,6 +82,7 @@ static NL: Strings = Strings {
     file_in_use: "Er is nog een Plume-bestand in gebruik. Sluit de Plume-apps en probeer het opnieuw.",
     damaged: "Dit installatieprogramma is beschadigd. Download het opnieuw.",
     installed: "Plume Suite {version} is geïnstalleerd.\n\nGeopende apps gebruiken de nieuwe versie als je ze opnieuw start.",
+    notepad_still_on: "Windows Kladblok wordt nog steeds vervangen door Plume Notepad: Windows gaf geen beheerderstoestemming om dit uit te zetten. Plume Notepad blijft geïnstalleerd, zodat Kladblok blijft werken.\n\nZo geef je Kladblok terug aan Windows: open Plume Notepad, zet “Plume Notepad openen in plaats van Windows Kladblok” uit in de instellingen en accepteer de vraag van Windows. Verwijder Plume Notepad daarna opnieuw.",
 };
 
 #[rustfmt::skip]
@@ -90,6 +95,7 @@ static PL: Strings = Strings {
     file_in_use: "Plik Plume jest nadal używany. Zamknij aplikacje Plume i spróbuj ponownie.",
     damaged: "Ten instalator jest uszkodzony. Pobierz go ponownie.",
     installed: "Zainstalowano Plume Suite {version}.\n\nOtwarte aplikacje użyją nowej wersji przy następnym uruchomieniu.",
+    notepad_still_on: "Notatnik Windows jest nadal zastąpiony przez Plume Notepad: Windows nie udzielił uprawnień administratora, aby to wyłączyć. Plume Notepad pozostaje zainstalowany, żeby Notatnik dalej działał.\n\nAby oddać Notatnik systemowi Windows: otwórz Plume Notepad, wyłącz w jego ustawieniach „Otwieraj Plume Notepad zamiast Notatnika Windows” i zaakceptuj monit Windows. Potem ponownie usuń Plume Notepad.",
 };
 
 #[rustfmt::skip]
@@ -102,6 +108,7 @@ static TR: Strings = Strings {
     file_in_use: "Bir Plume dosyası hâlâ kullanılıyor. Plume uygulamalarını kapatın, sonra yeniden deneyin.",
     damaged: "Bu yükleyici bozuk. Yeniden indirin.",
     installed: "Plume Suite {version} yüklendi.\n\nAçık uygulamalar, bir sonraki başlatışınızda yeni sürümü kullanır.",
+    notepad_still_on: "Windows Not Defteri hâlâ Plume Notepad ile değiştirilmiş durumda: Windows bunu kapatmak için yönetici iznini vermedi. Not Defteri çalışmaya devam etsin diye Plume Notepad yüklü kalıyor.\n\nNot Defteri'ni Windows'a geri vermek için: Plume Notepad'i açın, ayarlarında “Windows Not Defteri yerine Plume Notepad'i aç” seçeneğini kapatın ve Windows'un sorusunu onaylayın. Ardından Plume Notepad'i yeniden kaldırın.",
 };
 
 #[rustfmt::skip]
@@ -114,6 +121,7 @@ static JA: Strings = Strings {
     file_in_use: "Plume のファイルがまだ使用中です。Plume アプリを閉じてから、もう一度お試しください。",
     damaged: "このインストーラーは破損しています。もう一度ダウンロードしてください。",
     installed: "Plume Suite {version} をインストールしました。\n\n開いているアプリは、次回起動時に新しいバージョンになります。",
+    notepad_still_on: "Windows メモ帳はまだ Plume Notepad に置き換えられたままです。オフにするための管理者の許可を Windows が与えませんでした。メモ帳が使えるように、Plume Notepad はインストールしたままにします。\n\nメモ帳を Windows に戻すには：Plume Notepad を開き、設定で「Windows メモ帳の代わりに Plume Notepad を開く」をオフにして、Windows の確認を承認してください。その後、もう一度 Plume Notepad を削除してください。",
 };
 
 #[rustfmt::skip]
@@ -126,4 +134,5 @@ static ZH: Strings = Strings {
     file_in_use: "某个 Plume 文件仍在使用中。请关闭 Plume 应用，然后重试。",
     damaged: "此安装程序已损坏。请重新下载。",
     installed: "Plume Suite {version} 已安装。\n\n已打开的应用会在下次启动时使用新版本。",
+    notepad_still_on: "Windows 记事本仍被 Plume Notepad 替代：Windows 没有给出关闭它所需的管理员权限。Plume Notepad 会保持安装，以便记事本继续可用。\n\n要把记事本还给 Windows：打开 Plume Notepad，在其设置中关闭“用 Plume Notepad 代替 Windows 记事本”，并接受 Windows 的提示。然后再次移除 Plume Notepad。",
 };

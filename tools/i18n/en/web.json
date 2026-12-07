@@ -3303,6 +3303,36 @@
    "fr": "Les extensions sont désactivées (mode Ultra-léger)."
   },
   {
+   "id": 1155,
+   "key": "info.extOk",
+   "en": "Add <b>{n}</b> to Plume?",
+   "fr": "Ajouter <b>{n}</b> à Plume ?"
+  },
+  {
+   "id": 1156,
+   "key": "info.extAll",
+   "en": "It will be able to read and change your data on all websites.",
+   "fr": "Elle pourra lire et modifier vos données sur tous les sites."
+  },
+  {
+   "id": 1157,
+   "key": "info.extSites",
+   "en": "It will be able to read and change your data on {s}.",
+   "fr": "Elle pourra lire et modifier vos données sur {s}."
+  },
+  {
+   "id": 1158,
+   "key": "info.extNone",
+   "en": "It does not ask for access to websites.",
+   "fr": "Elle ne demande accès à aucun site."
+  },
+  {
+   "id": 1159,
+   "key": "info.extMore",
+   "en": "and {n} more",
+   "fr": "et {n} autres"
+  },
+  {
    "id": 550,
    "key": "b.save",
    "en": "Save",

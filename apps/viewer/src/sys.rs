@@ -11,7 +11,7 @@ use windows::{
             },
         },
         UI::{
-            Shell::{NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
+            Shell::{NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
             WindowsAndMessaging::*,
         },
     },
@@ -48,6 +48,24 @@ pub fn tray_add(hwnd: HWND, tip: &str) {
         let d = data(hwnd, tip);
         if !Shell_NotifyIconW(NIM_ADD, &d).as_bool() {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+        }
+    }
+}
+
+/// A notification from the icon near the clock (Windows shows it even when the window is hidden).
+pub fn tray_balloon(hwnd: HWND, tip: &str, title: &str, text: &str) {
+    unsafe {
+        let mut d = data(hwnd, tip);
+        d.uFlags |= NIF_INFO;
+        d.dwInfoFlags = NIIF_WARNING;
+        for (i, u) in title.encode_utf16().take(d.szInfoTitle.len() - 1).enumerate() {
+            d.szInfoTitle[i] = u;
+        }
+        for (i, u) in text.encode_utf16().take(d.szInfo.len() - 1).enumerate() {
+            d.szInfo[i] = u;
+        }
+        if !Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() {
+            let _ = Shell_NotifyIconW(NIM_ADD, &d);
         }
     }
 }
@@ -90,7 +108,13 @@ pub fn show(hwnd: HWND, on: bool) {
     }
 }
 
-#[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
+/// Shown again without taking the focus (a session is on: the window may be minimized, never hidden).
+pub fn show_quiet(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+}
+
 pub fn visible(hwnd: HWND) -> bool {
     unsafe { IsWindowVisible(hwnd).as_bool() }
 }

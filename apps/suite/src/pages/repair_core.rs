@@ -473,24 +473,29 @@ pub fn previous_in(exe: &Path, record: &Path) -> Option<Previous> {
     Some(Previous { version, intact: plume_update::sha256_hex(&bytes) == sha })
 }
 
-/// An update to `new_tag` is about to run: the installer kept until now becomes the one of the version before (one
-/// version back only). Not when it is already of that version or newer (the same version installed again).
-/// Never stops an update: the caller ignores a failure.
-pub fn keep_previous(new_tag: &str) -> Result<bool, String> {
-    keep_previous_in(&apps::setup(), &previous_exe(), &previous_record(), new_tag)
+/// The update to `new_tag` has worked: `bytes`, the installer kept until it ran (read before), becomes the one of the
+/// version before (one version back only). Not when it is already of that version or newer (the same version
+/// installed again). Never stops an update: the caller ignores a failure.
+pub fn keep_previous(bytes: &[u8], new_tag: &str) -> Result<bool, String> {
+    keep_previous_bytes(bytes, &previous_exe(), &previous_record(), new_tag)
 }
 
+#[cfg(test)]
 pub fn keep_previous_in(setup: &Path, exe: &Path, record: &Path, new_tag: &str) -> Result<bool, String> {
     let Ok(bytes) = std::fs::read(setup) else { return Ok(false) };
-    let Some(version) = pe_version(&bytes) else { return Ok(false) };
+    keep_previous_bytes(&bytes, exe, record, new_tag)
+}
+
+fn keep_previous_bytes(bytes: &[u8], exe: &Path, record: &Path, new_tag: &str) -> Result<bool, String> {
+    let Some(version) = pe_version(bytes) else { return Ok(false) };
     if !plume_update::newer(new_tag, &version) {
         return Ok(false);
     }
     // the record goes first and comes back last: a half-written pair never looks valid
     let _ = std::fs::remove_file(record);
-    write_atomic(exe, &bytes)?;
+    write_atomic(exe, bytes)?;
     let _ = std::fs::create_dir_all(record.parent().unwrap_or(Path::new(".")));
-    let text = json!({ "version": version, "sha256": plume_update::sha256_hex(&bytes) }).to_string();
+    let text = json!({ "version": version, "sha256": plume_update::sha256_hex(bytes) }).to_string();
     std::fs::write(record, text).map_err(|e| e.to_string())?;
     Ok(true)
 }

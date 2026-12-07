@@ -1153,5 +1153,10 @@
 "1151": "Ora Plume è il tuo browser predefinito",
 "1152": "Rendere Plume il tuo browser predefinito?",
 "1153": "I link di e-mail, chat e documenti si apriranno in Plume. Windows apre le sue impostazioni: fai clic su “Imposta come predefinito”, poi torna qui.",
-"1154": "Apri le impostazioni di Windows"
+"1154": "Apri le impostazioni di Windows",
+"1155": "Aggiungere <b>{n}</b> a Plume?",
+"1156": "Potrà leggere e modificare i tuoi dati su tutti i siti.",
+"1157": "Potrà leggere e modificare i tuoi dati su {s}.",
+"1158": "Non chiede accesso a nessun sito.",
+"1159": "e altri {n}"
 }

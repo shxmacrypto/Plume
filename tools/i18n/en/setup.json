@@ -57,6 +57,13 @@
    "n": 0,
    "en": "Plume Suite {version} is installed.\n\nOpen apps will use the new version the next time you start them.",
    "fr": "Plume Suite {version} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement."
+  },
+  {
+   "id": 8,
+   "field": "notepad_still_on",
+   "n": 0,
+   "en": "Windows Notepad is still replaced by Plume Notepad: Windows did not give the administrator's permission to switch it off. Plume Notepad stays installed, so that Notepad keeps working.\n\nTo give Notepad back to Windows: open Plume Notepad, turn off \"Open Plume Notepad instead of Windows Notepad\" in its settings and accept Windows' prompt. Then remove Plume Notepad again.",
+   "fr": "Le Bloc-notes de Windows est toujours remplacé par Plume Notepad : Windows n'a pas donné l'autorisation d'administrateur pour l'arrêter. Plume Notepad reste installé, pour que le Bloc-notes continue de marcher.\n\nPour rendre le Bloc-notes à Windows : ouvrez Plume Notepad, désactivez « Ouvrir Plume Notepad à la place du Bloc-notes » dans ses réglages et acceptez la demande de Windows. Puis retirez de nouveau Plume Notepad."
   }
  ]
 }

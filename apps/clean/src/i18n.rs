@@ -2,7 +2,6 @@
 //! (Plume's choice, otherwise Windows').
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 static FR: AtomicBool = AtomicBool::new(false);
 
@@ -22,20 +21,9 @@ pub fn french() -> bool {
 }
 
 fn system_french() -> bool {
-    if let Ok(l) = std::env::var("PLUME_SUITE_LANG") {
-        return l == "fr";
-    }
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Plume");
-    for f in [base.join("Suite").join("settings.json"), base.join("plume.json")] {
-        let cfg = std::fs::read_to_string(f).unwrap_or_default();
-        if cfg.contains(r#""lang":"fr""#) {
-            return true;
-        }
-        if cfg.contains(r#""lang":"en""#) {
-            return false;
-        }
-    }
-    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+    // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
+    // Web's only when Plume Suite has none)
+    plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
 /// `{n}`-style holes filled in order.
@@ -80,6 +68,11 @@ pub fn ago(ft: u64, now: u64) -> String {
 /// "1 item", "12 items".
 pub fn items(n: u64) -> String {
     if n == 1 { tr("1 item").to_string() } else { fill(tr("{n} items"), &[&count(n)]) }
+}
+
+/// "1 folder", "12 folders".
+pub fn folders(n: u64) -> String {
+    if n == 1 { tr("1 folder").to_string() } else { fill(tr("{n} folders"), &[&count(n)]) }
 }
 
 pub fn tr(en: &'static str) -> &'static str {
@@ -200,6 +193,11 @@ pub fn tr(en: &'static str) -> &'static str {
         "{n} in use, left in place." => "{n} en cours d’utilisation, laissés en place.",
         "{n} items" => "{n} éléments",
         "1 item" => "1 élément",
+        "{n} folders" => "{n} dossiers",
+        "1 folder" => "1 dossier",
+        "Empty folders are removed directly: there is nothing in them to get back." => {
+            "Les dossiers vides sont supprimés directement : il n’y a rien dedans à récupérer."
+        }
         "{n} not touched: Plume Clean never removes them there." => "{n} non touchés : Plume Clean n’y supprime jamais rien.",
         "{size} can be freed safely. Nothing is ticked until you choose." => {
             "{size} peuvent être libérés sans risque. Rien n’est coché tant que vous ne choisissez pas."

@@ -101,5 +101,6 @@
 "99": "{n} tekens ({s} geselecteerd)",
 "100": "{n} kleefnotities",
 "101": "{n} vervangingen",
-"102": "{n} resultaten"
+"102": "{n} resultaten",
+"103": "De lijst met open tabbladen kon niet worden gelezen. Niet-opgeslagen teksten zijn opnieuw geopend."
 }

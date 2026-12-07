@@ -44,12 +44,8 @@ fn main() {
     let link = std::env::args().nth(1).filter(|a| a.len() > 7 && a.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("mailto:"))).unwrap_or_default();
     let store = Store::open();
     // ce qui désigne la fenêtre : le dossier de courrier (celui d'un essai n'est pas celui de l'utilisateur)
-    let mark = {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        store.dir.to_string_lossy().to_lowercase().hash(&mut h);
-        format!("PlumeMail-{:016x}", h.finish())
-    };
+    // (une empreinte qui ne change pas avec la version de Rust : une version plus ancienne déjà ouverte est retrouvée)
+    let mark = format!("PlumeMail-{:016x}", mail_core::store::stable_hash(&store.dir.to_string_lossy().to_lowercase()));
     if already_open(&mark, &link) {
         return;
     }

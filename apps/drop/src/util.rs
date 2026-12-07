@@ -42,11 +42,17 @@ pub fn same_secret(a: &str, b: &str) -> bool {
     std::hint::black_box(diff) == 0
 }
 
-/// A name a phone sends, made safe for Windows: no folders, no forbidden characters, no reserved names.
+/// Characters that change how a name is shown without being seen: right-to-left overrides and marks, invisible
+/// joiners, soft hyphen ("invoice\u{202E}fdp.exe" shows as "invoiceexe.pdf"). The same list as Plume Mail's.
+fn deceiving(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{00ad}' | '\u{061c}' | '\u{180e}')
+}
+
+/// A name a phone sends, made safe for Windows: no folders, no forbidden or deceiving characters, no reserved names.
 pub fn safe_name(raw: &str) -> String {
     // the last part only: a name like "../../x" or "C:\x" must not leave the folder
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
-    let mut s: String = base.chars().map(|c| if c < ' ' || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
+    let mut s: String = base.chars().filter(|c| !deceiving(*c)).map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
     // Windows drops trailing dots and spaces itself, which could change the name we checked
     while s.ends_with('.') || s.ends_with(' ') {
         s.pop();
@@ -71,16 +77,28 @@ pub fn safe_name(raw: &str) -> String {
     s
 }
 
-/// `name` in `dir`, or "name (2).ext", "name (3).ext"… if taken.
-pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    let first = dir.join(name);
-    if !first.exists() {
-        return first;
-    }
+/// Claims `name` in `dir`, or "name (2).ext" … "name (9999).ext" if taken: the first free one is created, empty, in a
+/// single step (only if nothing is there), so it is ours. An error when all are taken: nothing is ever replaced.
+pub fn claim_name(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     let p = Path::new(name);
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
     let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    (2..10_000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|c| !c.exists()).unwrap_or(first)
+    for candidate in std::iter::once(dir.join(name)).chain((2..10_000).map(|i| dir.join(format!("{stem} ({i}){ext}")))) {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(_) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+/// The bytes this user may still write on the disk of `dir` (None: Windows could not tell).
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::HSTRING};
+    let mut free = 0u64;
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir.as_os_str()), Some(&mut free), None, None).ok()? };
+    Some(free)
 }
 
 /// 1536 → "1.5 KB".
@@ -213,19 +231,26 @@ mod tests {
         let s = safe_name(&long);
         assert!(s.ends_with(".jpeg") && s.chars().count() <= 150);
         assert_eq!(safe_name("été 🌞.png"), "été 🌞.png");
+        // what hides an extension or a character is dropped; other controls become "_"
+        assert_eq!(safe_name("invoice\u{202E}fdp.exe"), "invoicefdp.exe");
+        assert_eq!(safe_name("a\u{200F}\u{2066}b\u{FEFF}\u{00AD}.txt"), "ab.txt");
+        assert_eq!(safe_name("a\u{7F}\u{85}b.txt"), "a__b.txt");
+        assert_eq!(safe_name("\u{202E}"), "file");
+        // joiners inside emoji stay
+        assert_eq!(safe_name("👩\u{200D}💻.png"), "👩\u{200D}💻.png");
     }
 
     #[test]
-    fn unique() {
+    fn claimed_names() {
         let dir = std::env::temp_dir().join(format!("plume-drop-test-{}", random_text(8)));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(unique_path(&dir, "a.txt"), dir.join("a.txt"));
-        std::fs::write(dir.join("a.txt"), b"1").unwrap();
-        assert_eq!(unique_path(&dir, "a.txt"), dir.join("a (2).txt"));
-        std::fs::write(dir.join("a (2).txt"), b"1").unwrap();
-        assert_eq!(unique_path(&dir, "a.txt"), dir.join("a (3).txt"));
+        assert_eq!(claim_name(&dir, "a.txt").unwrap(), dir.join("a.txt"));
+        assert_eq!(claim_name(&dir, "a.txt").unwrap(), dir.join("a (2).txt"));
+        assert_eq!(claim_name(&dir, "a.txt").unwrap(), dir.join("a (3).txt"));
         std::fs::write(dir.join("noext"), b"1").unwrap();
-        assert_eq!(unique_path(&dir, "noext"), dir.join("noext (2)"));
+        assert_eq!(claim_name(&dir, "noext").unwrap(), dir.join("noext (2)"));
+        assert_eq!(std::fs::read(dir.join("noext")).unwrap(), b"1");
+        assert!(free_space(&dir).is_some_and(|f| f > 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

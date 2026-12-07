@@ -149,26 +149,30 @@ fn main() {
     // the paths as this launch sees them (the running Plume Notepad has another current folder)
     let files: Vec<String> = a.files.iter().map(|f| std::path::absolute(f).map(|p| p.display().to_string()).unwrap_or_else(|_| f.clone())).collect();
     let testing = std::env::var_os("PLUME_NOTEPAD_TEST_PORT").is_some();
+    // the running Plume Notepad would not take the message (it runs as administrator: Windows drops messages
+    // sent up to it): this launch opens its own window, with its own tabs so the two never write over each other
+    let mut on_its_own = false;
     if !testing && let Some(w) = window::find(MARK) {
         let msg = if a.pad {
             "pad".to_string()
         } else if a.background {
             String::new()
         } else {
-            std::iter::once("open".to_string()).chain(files).collect::<Vec<_>>().join("\n")
+            std::iter::once("open".to_string()).chain(files.iter().cloned()).collect::<Vec<_>>().join("\n")
         };
-        if !msg.is_empty() {
-            w.send_text(&msg);
+        if msg.is_empty() || w.send_text(&msg) {
+            return;
         }
-        return;
+        on_its_own = true;
     }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = OleInitialize(None);
     }
     let gfx = Rc::new(Gfx::new().expect("Direct2D"));
-    let dir = store::dir();
-    let set = store::Settings::load(&dir);
+    let main_dir = store::dir();
+    let set = store::Settings::load(&main_dir);
+    let dir = if on_its_own { main_dir.join("second") } else { main_dir };
     i18n::set(&set.lang);
     let theme = model::theme_for(&set);
     let noactivate = std::env::var_os("PLUME_NOTEPAD_NOACTIVATE").is_some();

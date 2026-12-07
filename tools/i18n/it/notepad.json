@@ -101,5 +101,6 @@
 "99": "{n} caratteri ({s} selezionati)",
 "100": "{n} note",
 "101": "{n} sostituzioni",
-"102": "{n} risultati"
+"102": "{n} risultati",
+"103": "Impossibile leggere l'elenco delle schede aperte. I testi non salvati sono stati riaperti."
 }

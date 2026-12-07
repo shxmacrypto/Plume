@@ -59,7 +59,12 @@ pub fn fetch(src: &str) -> bool {
     let data = if let Some(path) = src.strip_prefix("file:") {
         embedded(Path::new(path)).or_else(|| folder_image(Path::new(path)))
     } else if src.starts_with("http") {
-        net::get(src).ok().filter(|d| d.len() > 100)
+        match net::get(src) {
+            Ok(d) => Some(d).filter(|d| d.len() > 100),
+            // the server answered "no such picture": remembered; no network (or it failed): asked again another time
+            Err(e) if e.starts_with("HTTP 4") => None,
+            Err(_) => return false,
+        }
     } else {
         None
     };
@@ -491,14 +496,14 @@ pub fn motion(t: &Track) -> Option<Motion> {
             }
         }
         let variant = best.map(|b| b.1).unwrap_or(src);
-        let out = Command::new(yt::ffmpeg())
-            .creation_flags(0x0800_0000)
-            .args(["-v", "error", "-y", "-t", "8", "-i", &variant, "-vf", "fps=15,scale=480:-2", "-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "-"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        (out.stdout.len() > 10_000).then_some(out.stdout)
+        if !motion_source_ok(&variant) {
+            return None;
+        }
+        let mut cmd = Command::new(yt::ffmpeg());
+        cmd.creation_flags(0x0800_0000).args(motion_args(&variant));
+        // (never more than 40 s: a site that stalls does not hold this thread)
+        let out = output_within(cmd, std::time::Duration::from_secs(40))?;
+        (out.len() > 10_000).then_some(out)
     })();
     match found {
         Some(d) => {
@@ -632,9 +637,100 @@ impl Gif {
 #[allow(dead_code)]
 const _G: GUID = GUID::zeroed();
 
+/// An address of a motion cover that FFmpeg may open: a web address (http or https) with a host, nothing else (no
+/// file, no "concat:" or other protocol of FFmpeg's, no space or control character).
+fn motion_source_ok(u: &str) -> bool {
+    let low = u.to_ascii_lowercase();
+    let rest = low.strip_prefix("https://").or_else(|| low.strip_prefix("http://"));
+    rest.is_some_and(|r| !r.is_empty() && !r.starts_with('/')) && !u.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// FFmpeg's arguments for the first 8 s of a motion cover, as small pictures: only web protocols may be opened (the
+/// playlist's own entries too), and a site silent for 15 s ends the read.
+fn motion_args(variant: &str) -> Vec<String> {
+    [
+        "-v",
+        "error",
+        "-y",
+        "-protocol_whitelist",
+        "http,https,tls,tcp,crypto,hls",
+        "-rw_timeout",
+        "15000000",
+        "-t",
+        "8",
+        "-i",
+        variant,
+        "-vf",
+        "fps=15,scale=480:-2",
+        "-q:v",
+        "4",
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "mjpeg",
+        "-",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Runs FFmpeg and gives what it wrote, or None when it takes longer than `limit` (it is stopped then).
+fn output_within(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut child = cmd.stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = out.read_to_end(&mut v);
+        v
+    });
+    let end = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < end => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return None;
+            }
+        }
+    }
+    reader.join().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a web address goes to FFmpeg, which may only open web protocols and gives up when the site stalls
+    /// (audit #13).
+    #[test]
+    fn what_ffmpeg_may_open_for_a_motion_cover() {
+        for ok in ["https://mvod.itunes.apple.com/itunes-assets/x/P1080.m3u8", "http://127.0.0.1:5000/m/x.m3u8", "HTTPS://a.example/x.m3u8"] {
+            assert!(motion_source_ok(ok), "{ok}");
+        }
+        for no in [
+            "file:///C:/Windows/win.ini",
+            "C:\\Windows\\win.ini",
+            "concat:a|b",
+            "-i",
+            "subfile,,start,0,end,0,,:x",
+            "https://a.example/x y",
+            "data:x",
+            "",
+            "https://",
+        ] {
+            assert!(!motion_source_ok(no), "{no}");
+        }
+        let a = motion_args("https://a.example/x.m3u8");
+        let at = |k: &str| a.iter().position(|x| x == k);
+        let i = at("-i").unwrap();
+        assert!(at("-protocol_whitelist").is_some_and(|w| w < i && a[w + 1] == "http,https,tls,tcp,crypto,hls"), "{a:?}");
+        assert!(at("-rw_timeout").is_some_and(|w| w < i), "{a:?}");
+    }
 
     #[test]
     fn jpeg_split() {

@@ -204,6 +204,22 @@ impl Places {
             None => Places::real(),
         }
     }
+    /// Folders the temp folder may never be, nor hold: the profile, the known folders, Windows and the program
+    /// folders (in the sandbox, the sandbox's own stand-ins).
+    pub fn guarded(&self) -> Vec<PathBuf> {
+        let mut v = vec![self.local.clone(), self.windows.clone(), self.program_data.clone(), self.downloads.clone()];
+        match &self.sandbox {
+            Some(sb) => v.push(sb.clone()),
+            None => {
+                v.extend(
+                    ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "PUBLIC", "OneDrive"].iter().filter_map(|k| env_path(k)),
+                );
+                v.extend(known_folders());
+            }
+        }
+        v.retain(|p| !p.as_os_str().is_empty());
+        v
+    }
     /// The stand-in for the Recycle Bin in the sandbox.
     pub fn fake_bin(&self) -> Option<PathBuf> {
         self.sandbox.as_ref().map(|d| d.join("RecycleBin"))
@@ -214,7 +230,13 @@ impl Places {
         let l = &self.local;
         let wer = |base: &Path| vec![base.join(r"Microsoft\Windows\WER\ReportArchive"), base.join(r"Microsoft\Windows\WER\ReportQueue")];
         match kind {
-            Kind::Temp => vec![self.temp.clone()],
+            Kind::Temp => {
+                if temp_folder_ok(&self.temp, &self.guarded()) {
+                    vec![self.temp.clone()]
+                } else {
+                    vec![]
+                }
+            }
             Kind::SystemTemp => vec![self.windows.join("Temp")],
             Kind::Browser(b) => browser_folders(l, b),
             Kind::CrashDumps => {
@@ -254,6 +276,78 @@ impl Places {
             _ => vec![],
         }
     }
+}
+
+/// The user's known folders (profile, Desktop, Documents…), as Windows reports them.
+fn known_folders() -> Vec<PathBuf> {
+    use windows::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{
+            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile,
+            FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Public, FOLDERID_RoamingAppData, FOLDERID_SkyDrive,
+            FOLDERID_UserProfiles, FOLDERID_Videos, FOLDERID_Windows, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+        },
+    };
+    let ids = [
+        FOLDERID_Profile,
+        FOLDERID_Desktop,
+        FOLDERID_Documents,
+        FOLDERID_Downloads,
+        FOLDERID_Pictures,
+        FOLDERID_Music,
+        FOLDERID_Videos,
+        FOLDERID_LocalAppData,
+        FOLDERID_RoamingAppData,
+        FOLDERID_ProgramData,
+        FOLDERID_Windows,
+        FOLDERID_ProgramFiles,
+        FOLDERID_ProgramFilesX86,
+        FOLDERID_Public,
+        FOLDERID_SkyDrive,
+        FOLDERID_UserProfiles,
+    ];
+    let mut v = Vec::new();
+    for id in ids {
+        unsafe {
+            if let Ok(p) = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None) {
+                let s = String::from_utf16_lossy(p.as_wide());
+                CoTaskMemFree(Some(p.0 as _));
+                if !s.is_empty() {
+                    v.push(PathBuf::from(s));
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Lowercase, `/` as `\`, no trailing `\`: for comparing paths the way Windows does.
+fn norm(p: &Path) -> String {
+    p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
+/// Whether `temp` (TMP/TEMP) is clearly a temporary folder whose whole content may go: not a drive or share root,
+/// not one of the `guarded` folders nor a folder holding one of them, and named "Temp"/"Tmp" (or a numbered
+/// per-session folder inside one, as Remote Desktop makes). Anything else offers nothing to delete.
+pub fn temp_folder_ok(temp: &Path, guarded: &[PathBuf]) -> bool {
+    use std::path::Component;
+    if !temp.is_absolute() || temp.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    let names: Vec<String> =
+        temp.components().filter_map(|c| if let Component::Normal(n) = c { Some(n.to_string_lossy().to_lowercase()) } else { None }).collect();
+    let is_temp = |n: &str| n == "temp" || n == "tmp";
+    let named = match names.as_slice() {
+        [] => false,
+        [.., last] if is_temp(last) => true,
+        [.., parent, last] => is_temp(parent) && !last.is_empty() && last.chars().all(|c| c.is_ascii_digit()),
+        _ => false,
+    };
+    if !named {
+        return false;
+    }
+    let t = norm(temp);
+    !guarded.iter().map(|g| norm(g)).any(|g| !g.is_empty() && (g == t || g.starts_with(&format!("{t}\\"))))
 }
 
 fn subdirs(p: &Path) -> Vec<PathBuf> {
@@ -654,6 +748,101 @@ pub fn remove(paths: &[(PathBuf, u64)], recycle: bool, places: &Places) -> Outco
     out
 }
 
+/// The ticked suggestions "Clean selected" works on: those whose content is picked one by one when at least one
+/// item is ticked, whatever its size (empty folders weigh 0 bytes), the others when they hold something.
+pub fn to_clean(sugg: &[Suggestion]) -> Vec<Suggestion> {
+    sugg.iter()
+        .filter(|s| s.selected && s.blocked.is_none())
+        .filter(|s| if s.kind.review() { s.items.iter().any(|i| i.selected) } else { s.selected_size() > 0 })
+        .cloned()
+        .collect()
+}
+
+/// How many items are ticked in a suggestion picked one by one (its whole count otherwise).
+pub fn ticked_count(s: &Suggestion) -> u64 {
+    if s.kind.review() { s.items.iter().filter(|i| i.selected).count() as u64 } else { s.count }
+}
+
+/// "Clean selected" has something to do (the Recycle Bin counts even when Windows reports it empty).
+pub fn ready(sugg: &[Suggestion]) -> bool {
+    !to_clean(sugg).is_empty() || sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin && s.blocked.is_none())
+}
+
+/// The cleanup of one ticked suggestion (what "Clean selected" runs, on a worker thread).
+pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome {
+    match s.kind {
+        Kind::RecycleBin => empty_bin(places),
+        Kind::EmptyFolders => remove_empty(&s.to_remove(), places),
+        Kind::Duplicates => remove(&duplicates_to_remove(&s.items), recycle, places),
+        _ => remove(&s.to_remove(), recycle, places),
+    }
+}
+
+/// The ticked copies of each duplicate group that are still as they were when compared (same size and date), minus
+/// one when no unticked copy of that group is still there unchanged: the last copy is never deleted, whatever was
+/// ticked (the oldest one stays). A copy changed since the comparison is not a duplicate any more: never deleted.
+pub fn duplicates_to_remove(items: &[Item]) -> Vec<(PathBuf, u64)> {
+    let same =
+        |i: &Item| std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_file() && m.len() == i.size && m.modified().map(filetime_of).ok() == Some(i.mtime));
+    let mut groups: Vec<u32> = items.iter().map(|i| i.group).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    let mut out = Vec::new();
+    for g in groups {
+        let copies: Vec<&Item> = items.iter().filter(|i| i.group == g).collect();
+        let mut ticked: Vec<&Item> = copies.iter().copied().filter(|i| i.selected && same(i)).collect();
+        let kept = copies.iter().any(|i| !i.selected && same(i));
+        if !kept && let Some(k) = ticked.iter().enumerate().min_by_key(|(k, i)| (i.mtime, *k)).map(|(k, _)| k) {
+            ticked.remove(k);
+        }
+        out.extend(ticked.iter().map(|i| (i.path.clone(), i.size)));
+    }
+    out
+}
+
+/// Every folder of `p`, parents before children, when nothing but folders lies anywhere inside (no file, no link,
+/// no junction); None otherwise.
+fn empty_tree(p: &Path) -> Option<Vec<PathBuf>> {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE: u32 = 0x400;
+    let mut dirs = vec![p.to_path_buf()];
+    let mut i = 0;
+    while let Some(d) = dirs.get(i).cloned() {
+        let m = std::fs::symlink_metadata(&d).ok()?;
+        if !m.is_dir() || m.file_attributes() & REPARSE != 0 {
+            return None;
+        }
+        for e in std::fs::read_dir(&d).ok()? {
+            dirs.push(e.ok()?.path());
+        }
+        i += 1;
+    }
+    Some(dirs)
+}
+
+/// Removes "empty folders": each is read again right now and skipped (counted as failed) unless it still holds
+/// nothing but empty folders; then removed bottom-up with RemoveDirectoryW, which refuses a folder that is not
+/// empty, so a file saved there meanwhile can never go with it.
+fn remove_empty(paths: &[(PathBuf, u64)], places: &Places) -> Outcome {
+    let mut out = Outcome::default();
+    for (p, _) in paths {
+        if !allowed(p, places) {
+            out.refused += 1;
+            continue;
+        }
+        if std::fs::symlink_metadata(p).is_err() {
+            continue;
+        }
+        let ok = empty_tree(p).is_some_and(|dirs| dirs.iter().rev().all(|d| std::fs::remove_dir(d).is_ok()));
+        if ok {
+            out.removed += 1;
+        } else {
+            out.failed += 1;
+        }
+    }
+    out
+}
+
 /// Empties the Recycle Bin (the sandbox's stand-in when testing: the real one is never touched there).
 pub fn empty_bin(places: &Places) -> Outcome {
     let (size, count) = bin_size(places);
@@ -802,6 +991,209 @@ mod tests {
         assert_eq!(out.refused, 1);
         assert!(outside.exists());
         let _ = std::fs::remove_file(outside);
+    }
+
+    /// C1: a temp folder that is a drive root, the profile, a known folder or anything not clearly a temp folder
+    /// offers nothing to delete.
+    #[test]
+    fn bad_temp_folder_offers_nothing() {
+        let t = TempDir::new("badtemp");
+        t.file(r"Documents\thesis.docx", 100);
+        t.file(r"LocalAppData\Temp\a.tmp", 10);
+        t.file(r"LocalAppData\keep.db", 10);
+        t.file(r"Work\notes.txt", 10);
+        let r = rules(90);
+        for bad in [t.0.clone(), t.0.join("LocalAppData"), t.0.join("Work"), t.0.join("Documents"), t.0.join("Downloads")] {
+            let mut places = Places::sandbox(&t.0);
+            places.temp = bad.clone();
+            let s = suggest(Kind::Temp, &places, None, &r);
+            assert_eq!(s.count, 0, "temp = {} must offer nothing", bad.display());
+            assert!(s.to_remove().is_empty());
+        }
+        let good = suggest(Kind::Temp, &Places::sandbox(&t.0), None, &r);
+        assert_eq!(good.count, 1);
+    }
+
+    #[test]
+    fn temp_folder_rule() {
+        let g: Vec<PathBuf> =
+            [r"C:\Users\a", r"C:\Users\a\Documents", r"C:\Users\a\AppData\Local", r"C:\Windows", r"D:\Data\Pictures"].iter().map(PathBuf::from).collect();
+        for ok in [r"C:\Users\a\AppData\Local\Temp", r"C:\Users\a\AppData\Local\Temp\2", r"D:\Temp", r"R:\TMP\", r"C:\Windows\Temp"] {
+            assert!(temp_folder_ok(Path::new(ok), &g), "{ok} is a temp folder");
+        }
+        for bad in [
+            r"D:\",
+            r"C:\",
+            r"\\server\share",
+            r"\\server\share\",
+            r"C:\Users\a",
+            r"c:\users\A\",
+            r"C:\Users\a\Documents",
+            r"C:\Users\a\AppData\Local",
+            r"C:\Users\a\AppData",
+            r"C:\Users",
+            r"C:\Windows",
+            r"D:\Data",
+            r"D:\Scratch",
+            r"D:\Temp\..\Data",
+            r"C:\Users\a\Documents\Temp\..",
+            r"D:\Temp\work",
+            "relative\\Temp",
+            "",
+        ] {
+            assert!(!temp_folder_ok(Path::new(bad), &g), "{bad} must be refused");
+        }
+        // a folder named Temp that holds a known folder is refused too
+        let inside: Vec<PathBuf> = vec![PathBuf::from(r"E:\Temp\Users\a")];
+        assert!(!temp_folder_ok(Path::new(r"E:\Temp"), &inside));
+        // the real places of this PC: the real temp folder passes, a drive root or the profile never does
+        let real = Places::real();
+        let guarded = real.guarded();
+        assert!(!temp_folder_ok(Path::new(r"C:\"), &guarded));
+        if let Some(local) = env_path("LOCALAPPDATA") {
+            assert!(temp_folder_ok(&local.join("Temp"), &guarded), "the usual temp folder still works");
+        }
+        if let Some(home) = env_path("USERPROFILE") {
+            assert!(!temp_folder_ok(&home, &guarded));
+            assert!(!temp_folder_ok(&home.join("Documents"), &guarded));
+        }
+    }
+
+    /// C2: an "empty folder" that got content after the scan is kept, with its content.
+    #[test]
+    fn empty_folder_that_got_content_is_kept() {
+        let t = TempDir::new("emptyagain");
+        std::fs::create_dir_all(t.0.join(r"Projects\empty\deeper")).unwrap();
+        std::fs::create_dir_all(t.0.join(r"Projects\stays_empty\inner")).unwrap();
+        t.file(r"Projects\notes.txt", 5);
+        let tree = scan::scan(&t.0, 4, &scan::Progress::default());
+        let places = Places::sandbox(&t.0);
+        let mut s = suggest(Kind::EmptyFolders, &places, Some(&tree), &rules(90));
+        assert_eq!(s.items.len(), 2);
+        for i in s.items.iter_mut() {
+            i.selected = true;
+        }
+        s.selected = true;
+        // (in 1.7.0 the window never got here: ticked empty folders weigh 0 bytes, and "Clean selected" skips every
+        // suggestion whose ticked size is 0)
+        assert_eq!(s.selected_size(), 0);
+        // after the scan, a file is saved deep inside one of them
+        let saved = t.file(r"Projects\empty\deeper\report.docx", 50);
+        let out = clean(&s, false, &places);
+        assert!(saved.is_file(), "a file saved there after the scan is never deleted");
+        assert!(!t.0.join(r"Projects\stays_empty").exists(), "the folder still empty goes");
+        assert_eq!((out.removed, out.failed), (1, 1));
+    }
+
+    /// Ticked empty folders (0 bytes) are cleaned: "Clean selected" takes them, the clean step removes the ones
+    /// still empty and keeps any that got content. Another kind that weighs 0 bytes still does nothing.
+    #[test]
+    fn ticked_empty_folders_are_cleaned() {
+        let t = TempDir::new("emptyticked");
+        std::fs::create_dir_all(t.0.join(r"Projects\old\deeper")).unwrap();
+        std::fs::create_dir_all(t.0.join(r"Projects\unused")).unwrap();
+        std::fs::create_dir_all(t.0.join(r"Projects\filled")).unwrap();
+        std::fs::create_dir_all(t.0.join(r"Projects\not_ticked")).unwrap();
+        t.file(r"Projects\notes.txt", 5);
+        let zero = t.file(r"LocalAppData\Temp\zero.tmp", 0);
+        let tree = scan::scan(&t.0, 4, &scan::Progress::default());
+        let places = Places::sandbox(&t.0);
+        let r = rules(90);
+        let mut empty = suggest(Kind::EmptyFolders, &places, Some(&tree), &r);
+        assert_eq!(empty.items.len(), 4);
+        for i in empty.items.iter_mut() {
+            i.selected = !i.path.ends_with("not_ticked");
+        }
+        empty.selected = true;
+        // a suggestion of another kind ticked, weighing 0 bytes
+        let mut temp = suggest(Kind::Temp, &places, None, &r);
+        assert_eq!((temp.size, temp.count), (0, 1));
+        temp.selected = true;
+        let sugg = vec![empty.clone(), temp];
+        assert!(ready(&sugg), "the Clean button works with only empty folders ticked");
+        let jobs = to_clean(&sugg);
+        assert_eq!(jobs.iter().map(|s| s.kind).collect::<Vec<_>>(), [Kind::EmptyFolders]);
+        // meanwhile a file is saved into one of them
+        let saved = t.file(r"Projects\filled\new.docx", 9);
+        let mut out = Outcome::default();
+        for s in &jobs {
+            out.add(&clean(s, true, &places));
+        }
+        assert_eq!((out.removed, out.failed), (2, 1));
+        assert!(!t.0.join(r"Projects\old").exists() && !t.0.join(r"Projects\unused").exists());
+        assert!(saved.is_file() && t.0.join(r"Projects\not_ticked").is_dir() && zero.is_file());
+        // nothing ticked inside: nothing to do
+        let mut none = empty;
+        for i in none.items.iter_mut() {
+            i.selected = false;
+        }
+        assert!(!ready(&[none.clone()]) && to_clean(&[none]).is_empty());
+    }
+
+    /// C3: whatever is ticked, the clean step itself keeps one copy of each duplicate group.
+    #[test]
+    fn last_copy_of_a_duplicate_group_is_kept() {
+        let t = TempDir::new("lastcopy");
+        let mk = |rel: &str, n: usize| {
+            let p = t.file(rel, n);
+            let m = std::fs::metadata(&p).unwrap();
+            (p, m.len(), filetime_of(m.modified().unwrap()))
+        };
+        let (a, b, c, d, e, f) =
+            (mk(r"A\photo.jpg", 100), mk(r"B\photo.jpg", 100), mk(r"C\x.bin", 70), mk(r"D\x.bin", 70), mk(r"E\y.bin", 30), mk(r"F\y.bin", 30));
+        let mut s = with_duplicates(&[vec![a.clone(), b.clone()], vec![c.clone(), d.clone()], vec![e.clone(), f.clone()]]);
+        let (a, b, c, d, e, f) = (a.0, b.0, c.0, d.0, e.0, f.0);
+        // "Tick all", then one copy of the second group unticked
+        for i in s.items.iter_mut() {
+            i.selected = true;
+        }
+        s.items.iter_mut().find(|i| i.path == d).unwrap().selected = false;
+        // the unticked copy of the third group was deleted elsewhere since: the ticked one is now the last one
+        s.items.iter_mut().find(|i| i.path == f).unwrap().selected = false;
+        std::fs::remove_file(&f).unwrap();
+        s.selected = true;
+        let places = Places::sandbox(&t.0);
+        let _ = clean(&s, false, &places);
+        assert!(a.is_file() || b.is_file(), "one copy of the first group stays");
+        assert!(!c.is_file() && d.is_file(), "a ticked copy with another left goes");
+        assert!(e.is_file(), "the only copy left is never deleted");
+    }
+
+    /// C4: a copy changed since the comparison is not a duplicate any more: neither deleted, nor counted as the copy
+    /// that stays.
+    #[test]
+    fn duplicates_changed_since_the_comparison_are_kept() {
+        let t = TempDir::new("changedcopy");
+        let info = |p: &Path| {
+            let m = std::fs::metadata(p).unwrap();
+            (m.len(), filetime_of(m.modified().unwrap()))
+        };
+        let mk = |rel: &str| {
+            let p = t.file(rel, 40);
+            let (size, mtime) = info(&p);
+            (p, size, mtime)
+        };
+        let (a, b, c, d) = (mk(r"A\doc.txt"), mk(r"B\doc.txt"), mk(r"C\pic.png"), mk(r"D\pic.png"));
+        // the scan records the very same size and date as the check reads (else no duplicate could ever go)
+        let tree = scan::scan(&t.0, 4, &scan::Progress::default());
+        let found = duplicate_candidates(&tree, 1);
+        assert_eq!(found.len(), 4);
+        for (p, size, mtime) in found {
+            assert_eq!((size, mtime), info(&p), "{}", p.display());
+        }
+        let mut s = with_duplicates(&[vec![a.clone(), b.clone()], vec![c.clone(), d.clone()]]);
+        for i in s.items.iter_mut() {
+            i.selected = i.path == b.0 || i.path == d.0;
+        }
+        s.selected = true;
+        // after the comparison: the ticked copy B becomes a working document, the kept copy C is edited
+        std::fs::write(&b.0, b"edited, now different").unwrap();
+        std::fs::write(&c.0, b"also edited").unwrap();
+        set_old(&c.0, 1);
+        let _ = clean(&s, false, &Places::sandbox(&t.0));
+        assert!(b.0.is_file(), "a ticked copy changed since is not deleted");
+        assert!(d.0.is_file(), "the kept copy changed: D is now the only copy of that content");
+        assert!(a.0.is_file() && c.0.is_file());
     }
 
     #[test]

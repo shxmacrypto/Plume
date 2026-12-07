@@ -227,7 +227,6 @@
 "225": "Microsoft bunu Windows 10 1803'te “iş istasyonları için” ekledi (GUID e9a42b02-d5df-448d-aa00-03f14749eb61). Bağımsız karşılaştırmalar, prize takılıyken neredeyse her ayarda Yüksek performansla aynı olduğunu ve FPS farkının %1-2 olduğunu gösteriyor.",
 "226": "Genel bakış › Uyanma gecikmesi, önce ve sonra ölçülür: tipik gecikme düşer (Dengeli plandaki dizüstülerde çoğu zaman yarıya).",
 "227": "Yüksek performans planı",
-"228": "İşlemci, prize takılı olsun olmasın tam hızda kalır.",
 "229": "Windows'un Yüksek performans planını etkin yapar: prize takılıyken işlemcinin minimum durumu %100'dür, bu yüzden güç tasarrufu için asla yavaşlamaz.",
 "230": "Ani işlere daha hızlı tepki (uygulama açma, oyunlarda yükleme) ve daha kısa uyanma gecikmeleri. FPS üzerindeki küçük etki Nihai Performans ile aynıdır.",
 "231": "Daha çok güç, ısı ve fan gürültüsü. Yeni AMD Ryzen işlemcilerde yonga seti sürücüsünün kendi Dengeli planı bu işlemcilere göre ayarlanmıştır; Yüksek performans orada boost payını azaltabilir.",
@@ -238,7 +237,6 @@
 "236": "Windows'un Dengeli planını etkin yapar. Yeni işlemciler (Intel Speed Shift, AMD CPPC) bu planda hızlarını milisaniyeler içinde yükseltir.",
 "237": "Daha düşük sıcaklık, daha sessiz fanlar ve çok daha uzun pil ömrü; yeni işlemcilerde oyunlarda neredeyse aynı hız.",
 "238": "Yüksek performansa göre biraz daha uzun uyanma gecikmeleri (bkz. Genel bakış › Uyanma gecikmesi).",
-"239": "Microsoft çoğu bilgisayar için Dengeli'yi önerir; Windows 11'deki Ayarlar › Güç modu kaydırıcısı bunun üzerinde çalışır.",
 "240": "Genel bakış › boştaki işlemci hızı temel hızının epey altına düşer; pil süresi Windows'un pil raporunda (powercfg /batteryreport).",
 "241": "Pilde daha yumuşak turbo",
 "242": "Pildeyken işlemci yalnızca değdiğinde boost yapar.",
@@ -521,5 +519,8 @@
 "519": "Ölçülebilir etkisi yok: sunulmuyor",
 "520": "Popüler “optimize edici” anahtarları ve Plume Boost'un bunları neden dışarıda bıraktığı. Yukarıdaki her ayarın belgelenmiş ve doğrulayabileceğiniz bir etkisi vardır.",
 "521": "İşlemci prize takılıyken tam hızda kalır.",
-"522": "Microsoft çoğu bilgisayar için Dengeli'yi önerir; Windows 11 Ayarlar'daki Güç modu seçimi bunun üzerinde çalışır."
+"522": "Microsoft çoğu bilgisayar için Dengeli'yi önerir; Windows 11 Ayarlar'daki Güç modu seçimi bunun üzerinde çalışır.",
+"523": "geri konmadı: Plume Boost bunu hiçbir zaman değiştirmez",
+"524": "Geri alma listesindeki {} kayıt dışarıda bırakıldı: Plume Boost hiçbir zaman böyle değişiklikler yapmaz.",
+"525": "Geri alma listesi okunamadı. {} olarak saklandı ve yenisi başlatıldı."
 }

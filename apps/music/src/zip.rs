@@ -34,7 +34,7 @@ fn extract(z: &[u8], to: impl Fn(&Path) -> Option<PathBuf>) -> Result<(), String
         }
         let (method, csize) = (u16le(z, p + 10), u32le(z, p + 20));
         let (nlen, elen, clen, local) = (u16le(z, p + 28), u16le(z, p + 30), u16le(z, p + 32), u32le(z, p + 42));
-        let name = String::from_utf8_lossy(&z[p + 46..p + 46 + nlen]).replace('\\', "/");
+        let name = String::from_utf8_lossy(z.get(p + 46..p + 46 + nlen).ok_or("zip: name")?).replace('\\', "/");
         p += 46 + nlen + elen + clen;
         let rel = Path::new(&name);
         if rel.components().any(|c| !matches!(c, Component::Normal(_))) || name.ends_with('/') {
@@ -57,4 +57,26 @@ fn extract(z: &[u8], to: impl Fn(&Path) -> Option<PathBuf>) -> Result<(), String
         fs::write(dest, bytes).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An archive cut short or damaged: an error, never a slice past its end (audit #15).
+    #[test]
+    fn a_damaged_archive_is_an_error() {
+        let mut z = vec![0u8; 46];
+        z[..4].copy_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
+        // a name of 500 bytes in an archive of 68
+        z[28..30].copy_from_slice(&500u16.to_le_bytes());
+        let mut eocd = vec![0u8; 22];
+        eocd[..4].copy_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+        eocd[10..12].copy_from_slice(&1u16.to_le_bytes());
+        z.extend_from_slice(&eocd);
+        let dir = std::env::temp_dir().join(format!("plume-music-test-zip-{}", std::process::id()));
+        let r = extract_all(&z, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(r.is_err(), "{r:?}");
+    }
 }

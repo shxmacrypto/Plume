@@ -227,7 +227,6 @@
  "225": "Microsoft voegde het toe in Windows 10 1803 \"voor werkstations\" (GUID e9a42b02-d5df-448d-aa00-03f14749eb61). Onafhankelijke vergelijkingen vinden het aan netstroom bij bijna elke instelling gelijk aan Hoge prestaties, met FPS-verschillen van 1-2 %.",
  "226": "Overzicht › Wekvertraging, gemeten voor en na: de typische vertraging daalt (vaak met de helft op laptops met Gebalanceerd).",
  "227": "Schema Hoge prestaties",
- "228": "De processor blijft op volle snelheid, aan netstroom of niet.",
  "229": "Maakt het schema Hoge prestaties van Windows actief: de minimale processorstatus is 100 % aan netstroom, dus hij vertraagt nooit om stroom te besparen.",
  "230": "Snellere reactie op plotseling werk (apps openen, laden in games) en kortere wekvertragingen. Hetzelfde kleine effect op FPS als Ultieme prestaties.",
  "231": "Meer stroomverbruik, warmte en ventilatorgeluid. Voor recente AMD Ryzen-processors is het eigen Gebalanceerd-schema van het chipsetstuurprogramma afgestemd; Hoge prestaties kan daar boostruimte kosten.",
@@ -238,7 +237,6 @@
  "236": "Maakt het schema Gebalanceerd van Windows actief. Moderne processors (Intel Speed Shift, AMD CPPC) verhogen in dit schema hun kloksnelheid binnen milliseconden.",
  "237": "Lagere temperatuur, stillere ventilatoren en een veel langere batterijduur, met bijna dezelfde snelheid in games op recente processors.",
  "238": "Iets langere wekvertragingen dan Hoge prestaties (zie Overzicht › Wekvertraging).",
- "239": "Microsoft raadt Gebalanceerd aan voor de meeste pc's; de schuifregelaar Instellingen › Energiemodus van Windows 11 werkt daarbovenop.",
  "240": "Overzicht › Kloksnelheid processor zakt in rust ruim onder de basiskloksnelheid; de batterijduur staat in het batterijrapport van Windows (powercfg /batteryreport).",
  "241": "Zachtere turbo op batterij",
  "242": "Op batterij boost de processor alleen als het de moeite waard is.",
@@ -521,5 +519,8 @@
  "519": "Geen meetbaar effect: niet aangeboden",
  "520": "Populaire \"optimizer\"-schakelaars, en waarom Plume Boost ze weglaat. Elke aanpassing hierboven heeft een beschreven effect dat je kunt controleren.",
  "521": "De processor blijft op volle snelheid aan netstroom.",
- "522": "Microsoft raadt Gebalanceerd aan voor de meeste pc's; de keuze Energiemodus in de Instellingen van Windows 11 werkt daarbovenop."
+ "522": "Microsoft raadt Gebalanceerd aan voor de meeste pc's; de keuze Energiemodus in de Instellingen van Windows 11 werkt daarbovenop.",
+ "523": "niet teruggezet: Plume Boost wijzigt dit nooit",
+ "524": "{} items van de lijst om ongedaan te maken zijn weggelaten: zulke wijzigingen maakt Plume Boost nooit.",
+ "525": "De lijst om ongedaan te maken kon niet worden gelezen. Hij is bewaard als {} en er is een nieuwe begonnen."
 }

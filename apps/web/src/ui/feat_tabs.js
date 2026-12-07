@@ -213,6 +213,8 @@ TS_OBS.observe($('ov'), { childList: true });
 /* ---------- #11 Coup d'œil : barre au-dessus de l'aperçu ---------- */
 const PEEK = { url: '' };
 window.peekOpen = (u) => { PEEK.url = u; POP.html = peekBar; mode = null; setMode('peek'); };
+// le document affiché dans l'aperçu a changé (redirection, lien suivi) : la barre dit où il est vraiment
+window.peekUrl = (u) => { PEEK.url = u; if (mode === 'peek') renderPanel(); };
 window.peekClosed = () => { PEEK.url = ''; if (mode === 'peek') setMode(null); };
 // clic sur la page derrière l'aperçu → il se ferme
 const featPageClicked0 = window.pageClicked;

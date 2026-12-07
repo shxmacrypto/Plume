@@ -6,11 +6,7 @@ use super::{
     repair_core::{self as core, BackError, Kept, LineState, RepairError, Report, Target},
     tr,
 };
-use crate::{
-    apps,
-    i18n::fill,
-    ui::{Hub, Upd},
-};
+use crate::{apps, i18n::fill, ui::Hub};
 use plume_ui::{Align, Canvas, Cx, Font, rect};
 use serde_json::{Value, json};
 use std::{
@@ -61,7 +57,7 @@ impl Repair {
 
     /// Something else is installing (an app's card, an update): the page waits for it.
     fn installer_busy(hub: &Hub) -> bool {
-        hub.busy.is_some() || matches!(hub.upd, Upd::Downloading(..) | Upd::Installing)
+        hub.installing()
     }
 
     /// Checks on a thread, quietly; the result comes back with `later`.
@@ -100,11 +96,13 @@ impl Repair {
         let mut keys: Vec<&'static str> = targets.iter().filter_map(|t| t.key()).collect();
         keys.dedup();
         let suite = keys.contains(&"suite");
+        let Some(turn) = apps::installer_turn() else { return };
         self.work = Some(Work::Repairing);
         self.note = None;
         let sender = hub.win.sender();
         std::thread::spawn(move || {
             let r = core::repair(&keys);
+            drop(turn);
             later::<Repair>(&sender, super::REPAIR, move |page, hub, _cx| {
                 page.work = None;
                 page.note = Some(match r {
@@ -125,12 +123,14 @@ impl Repair {
             hub.say(tr("Wait until the current installation is over.").to_string(), cx);
             return;
         }
+        let Some(turn) = apps::installer_turn() else { return };
         self.work = Some(Work::Downloading);
         self.progress = None;
         self.note = None;
         let sender = hub.win.sender();
         std::thread::spawn(move || {
             let r = core::download_setup(&mut |p| later::<Repair>(&sender, super::REPAIR, move |page, _, _| page.progress = Some(p)));
+            drop(turn);
             later::<Repair>(&sender, super::REPAIR, move |page, hub, _cx| {
                 page.work = None;
                 page.progress = None;
@@ -153,11 +153,13 @@ impl Repair {
             hub.say(tr("Wait until the current installation is over.").to_string(), cx);
             return;
         }
+        let Some(turn) = apps::installer_turn() else { return };
         self.work = Some(Work::GoingBack);
         self.note = None;
         let sender = hub.win.sender();
         std::thread::spawn(move || {
             let r = core::go_back();
+            drop(turn);
             later::<Repair>(&sender, super::REPAIR, move |page, hub, cx| {
                 page.work = None;
                 match r {
@@ -411,9 +413,12 @@ impl Page for Repair {
         }
         total += h2 + 14.0;
 
-        // ── Report a problem: a text to post on the Plume Discord (the dialog shows all of it; nothing is sent)
+        // ── Report a problem: a problem or a suggestion for the Plume Discord (the dialog shows all of it; it is sent only
+        //    when the person presses Send)
         let y3 = y + total;
-        let explain = tr("Prepares a text about this PC and your Plume apps, to post on the Plume Discord. You see all of it first; Plume sends nothing.");
+        let explain = tr(
+            "Prepares a report about this PC and your Plume apps, or a suggestion, for the Plume team's Discord. You see all of it first; it is sent only when you press Send.",
+        );
         let eh = c.text_height(explain, inner, Font::Small);
         let label = tr("Prepare a report");
         let bw = (c.text_width(label, Font::BodyBold) + 40.0).min(inner);

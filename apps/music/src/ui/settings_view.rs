@@ -471,7 +471,7 @@ impl App {
 
         // shortcuts
         y = self.group(c, x, y, w, tr("Keyboard shortcuts"));
-        let keys: [(&str, &str); 15] = [
+        let keys: [(&str, &str); 17] = [
             ("Space", tr("Play")),
             ("Ctrl + →  /  Ctrl + ←", tr("Next / Previous")),
             ("Shift + →  /  Shift + ←", "+10 s / -10 s"),
@@ -485,6 +485,8 @@ impl App {
             ("Ctrl + Z", tr("Undo the last move")),
             ("Ctrl + A", tr("Select all the songs")),
             ("Enter", tr("Play the selected song")),
+            ("Tab", tr("The queue: pick a song (then Alt + ↑ / ↓ to move it, Delete to remove it)")),
+            ("Shift + F10", tr("The menu of the selected song (Go to artist…)")),
             ("F11", tr("Full screen")),
             ("K", tr("Stage: the music video and the words alone")),
         ];

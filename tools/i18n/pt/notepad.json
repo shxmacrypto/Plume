@@ -101,5 +101,6 @@
 "99": "{n} caracteres ({s} selecionados)",
 "100": "{n} notas",
 "101": "{n} substituições",
-"102": "{n} resultados"
+"102": "{n} resultados",
+"103": "Não foi possível ler a lista de guias abertas. Os textos não salvos foram reabertos."
 }

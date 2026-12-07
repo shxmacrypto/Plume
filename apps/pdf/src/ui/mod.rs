@@ -1293,7 +1293,12 @@ impl App {
         let r = self.finished_doc().and_then(|d| edit::split(&d, &ranges)).and_then(|parts| {
             for (part, (a, b)) in parts.iter().zip(&ranges) {
                 let label = if a == b { format!("{}", a + 1) } else { format!("{}-{}", a + 1, b + 1) };
-                edit::save(part, &folder.join(format!("{base} ({} {label}).pdf", tr("pages"))), pw.as_deref())?;
+                // a free name: an earlier split or the user's own file of that name stays as it is
+                let path = edit::reserve_file(folder, &format!("{base} ({} {label})", tr("pages")))?;
+                if let Err(err) = edit::save(part, &path, pw.as_deref()) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(err);
+                }
             }
             Ok(parts.len())
         });

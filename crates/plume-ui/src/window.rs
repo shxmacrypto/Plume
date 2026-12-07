@@ -248,6 +248,9 @@ struct State {
     multi: Cell<bool>,
     font: &'static str,
     hook: RefCell<Option<Hook>>,
+    /// Tasks that arrived while the application was busy (a dialog opened inside its event): they run, in order, once
+    /// it is free again.
+    waiting: RefCell<std::collections::VecDeque<Task>>,
 }
 
 impl State {
@@ -346,6 +349,7 @@ impl Window {
             let mut h = st.handler.try_borrow_mut().ok()?;
             f(h.as_mut(), &mut cx)
         };
+        wake(self.hwnd, st);
         finish(self.hwnd, cx);
         Some(r)
     }
@@ -668,7 +672,32 @@ fn dispatch(hwnd: HWND, st: &State, ev: Event) -> bool {
         Ok(mut h) => h.event(ev, &mut cx),
         Err(_) => return false, // réentrance : l'application traite déjà un événement
     }
+    wake(hwnd, st);
     finish(hwnd, cx)
+}
+
+/// The application is free again: if tasks arrived meanwhile, one message (no task in it) has them run at the next
+/// turn of the message loop, the application's or a dialog's.
+fn wake(hwnd: HWND, st: &State) {
+    if st.waiting.try_borrow().is_ok_and(|q| !q.is_empty()) {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_APP_TASK, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Runs the waiting tasks, oldest first, as long as the application is free.
+fn run_waiting(hwnd: HWND) {
+    // (the state is looked up again after each task: the window may be gone)
+    while let Some(st) = state(hwnd) {
+        let mut cx = Cx::new(hwnd, scale_of(hwnd));
+        {
+            let Ok(mut h) = st.handler.try_borrow_mut() else { return };
+            let Some(task) = st.waiting.borrow_mut().pop_front() else { return };
+            task(h.as_mut(), &mut cx);
+        }
+        finish(hwnd, cx);
+    }
 }
 
 fn paint(hwnd: HWND, st: &State) {
@@ -699,6 +728,7 @@ fn paint(hwnd: HWND, st: &State) {
         paint_note(&format!("paint {drawn} {}", started.elapsed().as_micros()));
         cx.animate
     };
+    wake(hwnd, st);
     if animate {
         unsafe {
             // attend l'image suivante de l'écran : l'animation suit la fréquence d'affichage sans occuper le processeur
@@ -844,7 +874,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 dispatch(hwnd, st, Event::Resized);
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 // pendant un redimensionnement, dessiner tout de suite : la fenêtre suit la souris sans bandes vides
-                if wp.0 as u32 != SIZE_MINIMIZED {
+                // (state looked up again: the window may have been closed during what the event opened)
+                if wp.0 as u32 != SIZE_MINIMIZED
+                    && let Some(st) = state(hwnd)
+                {
                     paint(hwnd, st);
                 }
                 LRESULT(0)
@@ -927,7 +960,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let handled = dispatch(hwnd, st, Event::Key { vk: wp.0 as u16, mods: mods(), repeat: lp.0 & (1 << 30) != 0 });
                 if handled {
-                    st.mute_syschar.set(msg == WM_SYSKEYDOWN);
+                    // (state looked up again: the window may have been closed during a dialog the key opened)
+                    if let Some(st) = state(hwnd) {
+                        st.mute_syschar.set(msg == WM_SYSKEYDOWN);
+                    }
                     LRESULT(0)
                 } else {
                     DefWindowProcW(hwnd, msg, wp, lp)
@@ -990,18 +1026,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 dispatch(hwnd, st, Event::Devices);
                 LRESULT(1)
             }
+            // a task (or, without one, `wake`): it joins the waiting ones, which run now if the application is free;
+            // otherwise they wait for it, without the message being posted again (that would keep the thread busy)
             WM_APP_TASK => {
-                let task = Box::from_raw(lp.0 as *mut Task);
-                let mut cx = Cx::new(hwnd, scale_of(hwnd));
-                match st.handler.try_borrow_mut() {
-                    Ok(mut h) => (*task)(h.as_mut(), &mut cx),
-                    Err(_) => {
-                        // application occupée : la tâche repasse dans la file
-                        let _ = PostMessageW(Some(hwnd), WM_APP_TASK, WPARAM(0), LPARAM(Box::into_raw(task) as isize));
-                        return LRESULT(0);
-                    }
+                if lp.0 != 0 {
+                    st.waiting.borrow_mut().push_back(*Box::from_raw(lp.0 as *mut Task));
                 }
-                finish(hwnd, cx);
+                run_waiting(hwnd);
                 LRESULT(0)
             }
             WM_CLOSE => {
@@ -1011,8 +1042,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_NCDESTROY => {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                // tasks still waiting for the application: freed with the window they were for, even if its state stays
+                let waiting = st.waiting.try_borrow_mut().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+                drop(waiting);
                 // l'état n'est libéré que si personne ne s'en sert (sinon tant pis pour quelques octets)
                 if st.handler.try_borrow_mut().is_ok() && st.canvas.try_borrow_mut().is_ok() {
+                    // (tests: kept aside instead, to check that nothing touches it once the window is gone)
+                    #[cfg(test)]
+                    tests::FREED.with(|f| f.borrow_mut().push(st as *const State as usize));
+                    #[cfg(not(test))]
                     drop(Box::from_raw(st as *const State as *mut State));
                 }
                 if WINDOWS.with(|n| {
@@ -1108,6 +1146,7 @@ pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Ha
             multi: Cell::new(false),
             font: gfx.edit_font,
             hook: RefCell::new(None),
+            waiting: RefCell::new(Default::default()),
         });
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
         WINDOWS.with(|n| n.set(n.get() + 1));
@@ -1157,7 +1196,7 @@ pub fn find(id: &str) -> Option<Window> {
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
         unsafe {
             let search = &mut *(lp.0 as *mut Search);
-            if !GetPropW(hwnd, windows::core::PCWSTR(search.name.as_ptr())).is_invalid() {
+            if !GetPropW(hwnd, windows::core::PCWSTR(search.name.as_ptr())).is_invalid() && ours(hwnd) {
                 search.found = Some(hwnd);
                 return false.into();
             }
@@ -1171,6 +1210,39 @@ pub fn find(id: &str) -> Option<Window> {
     search.found.map(|hwnd| Window { hwnd })
 }
 
+/// A window of the kit in a program of this program's folder: another program's window carrying the same mark is
+/// not a Plume app (it would receive the command line). The folder, not the file: after an update, the program still
+/// running was renamed (*.old) next to the new one.
+fn ours(hwnd: HWND) -> bool {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
+    };
+    let mut class = [0u16; 16];
+    let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    if String::from_utf16_lossy(&class[..n.min(class.len())]) != "PlumeWindow" {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else { return false };
+    let mut buf = vec![0u16; 32_768];
+    let mut len = buf.len() as u32;
+    let named = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok();
+    unsafe {
+        let _ = CloseHandle(process);
+    }
+    let theirs = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+    named && std::env::current_exe().is_ok_and(|mine| same_folder(&theirs, &mine))
+}
+
+/// Two programs in the same folder (letter case and the form of the path aside).
+fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let key = |p: &std::path::Path| p.parent().map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.to_path_buf()).to_string_lossy().to_lowercase());
+    let a = key(a);
+    a.as_ref().is_some_and(|a| !a.is_empty()) && a == key(b)
+}
+
 /// Boucle de messages : rend la main quand la dernière fenêtre est fermée.
 pub fn run() {
     unsafe {
@@ -1179,5 +1251,296 @@ pub fn run() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+}
+
+/// Real windows of the kit, never shown, driven with the messages Windows would send. Nothing may panic inside the
+/// window procedure (that would abort the tests): what the handlers see is recorded and checked afterwards.
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::{
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::{Duration, Instant},
+    };
+
+    thread_local! {
+        /// The states of the windows destroyed on this thread: kept (not freed) by WM_NCDESTROY in tests.
+        pub(crate) static FREED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+        /// Timer messages handed out by `pump`.
+        static TIMERS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    type On = Box<dyn FnMut(&Event, &mut Cx)>;
+
+    /// An application that does what the test asks on each event, and counts its images.
+    struct Probe {
+        on: On,
+        closed: Rc<Cell<bool>>,
+        /// Images asked of the application after its window received `Close`.
+        late_paints: Rc<Cell<usize>>,
+    }
+
+    impl Handler for Probe {
+        fn paint(&mut self, _c: &mut Canvas, _cx: &mut PaintCx) {
+            if self.closed.get() {
+                self.late_paints.set(self.late_paints.get() + 1);
+            }
+        }
+        fn event(&mut self, ev: Event, cx: &mut Cx) {
+            if matches!(ev, Event::Close) {
+                self.closed.set(true);
+            }
+            (self.on)(&ev, cx);
+        }
+        fn area(&self, _p: Pt) -> Area {
+            Area::Client
+        }
+        fn as_any(&mut self) -> &mut dyn Any {
+            self
+        }
+    }
+
+    /// A window of the kit that is never shown: the class, procedure and state of `create`.
+    fn hidden(on: impl FnMut(&Event, &mut Cx) + 'static) -> (HWND, Rc<Cell<usize>>) {
+        let late_paints = Rc::new(Cell::new(0));
+        let probe = Probe { on: Box::new(on), closed: Rc::new(Cell::new(false)), late_paints: late_paints.clone() };
+        unsafe {
+            let instance = GetModuleHandleW(None).unwrap();
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(wndproc),
+                hInstance: instance.into(),
+                lpszClassName: w!("PlumeWindow"),
+                ..Default::default()
+            };
+            // (another test may have registered it already: the same class)
+            RegisterClassExW(&class);
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("PlumeWindow"),
+                w!("test"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                400,
+                300,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+            .unwrap();
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            let gfx = Rc::new(Gfx::new().unwrap());
+            let st = Box::new(State {
+                handler: RefCell::new(Box::new(probe)),
+                canvas: RefCell::new(Canvas::new(gfx.clone(), hwnd, 96)),
+                min: (100.0, 100.0),
+                tracking: Cell::new(false),
+                tracking_nc: Cell::new(false),
+                active: Cell::new(false),
+                high: Cell::new(0),
+                mute_syschar: Cell::new(false),
+                edit: OnceCell::new(),
+                edit_multi: OnceCell::new(),
+                multi: Cell::new(false),
+                font: gfx.edit_font,
+                hook: RefCell::new(None),
+                waiting: RefCell::new(Default::default()),
+            });
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
+            WINDOWS.with(|n| n.set(n.get() + 1));
+            (hwnd, late_paints)
+        }
+    }
+
+    /// A message loop like a Windows dialog's, for at most `ms` or until `stop`. Returns how many task messages it
+    /// handed to the window.
+    fn pump(ms: u64, mut stop: impl FnMut() -> bool) -> usize {
+        let end = Instant::now() + Duration::from_millis(ms);
+        let mut tasks = 0;
+        let mut msg = MSG::default();
+        while Instant::now() < end && !stop() {
+            unsafe {
+                if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    if msg.message == WM_APP_TASK {
+                        tasks += 1;
+                    }
+                    if msg.message == WM_TIMER {
+                        TIMERS.with(|t| t.set(t.get() + 1));
+                    }
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+        }
+        tasks
+    }
+
+    fn gone(hwnd: HWND) -> bool {
+        unsafe { !IsWindow(Some(hwnd)).as_bool() }
+    }
+
+    /// Finding 1: a task sent while the application is busy in a dialog of its own (its message loop runs inside the
+    /// event) waits without the thread spinning, then runs soon after, in order.
+    #[test]
+    fn a_busy_application_does_not_make_the_thread_spin() {
+        let ran = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let seen = Rc::new(Cell::new(usize::MAX));
+        let ran_during = Rc::new(Cell::new(usize::MAX));
+        let timers = Rc::new(Cell::new(0));
+        let (r, s, d, t) = (ran.clone(), seen.clone(), ran_during.clone(), timers.clone());
+        let (hwnd, _) = hidden(move |ev, cx| {
+            if let Event::Timer(1) = ev {
+                for i in 0..3 {
+                    let r = r.clone();
+                    cx.sender().send(move |_, _| r.lock().unwrap().push(i));
+                }
+                // the dialog: one second of its message loop (with a timer of 10 ms, as a dialog may have)
+                let before = TIMERS.with(Cell::get);
+                s.set(pump(1000, || false));
+                t.set(TIMERS.with(Cell::get) - before);
+                d.set(r.lock().unwrap().len());
+            }
+        });
+        unsafe {
+            SetTimer(Some(hwnd), 7, 10, None);
+            SendMessageW(hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0)));
+            let _ = KillTimer(Some(hwnd), 7);
+        }
+        // the dialog is closed: the tasks run at the next turn of the loop
+        pump(500, || ran.lock().unwrap().len() == 3);
+        let later = ran.clone();
+        assert!(Window { hwnd }.sender().send(move |_, _| later.lock().unwrap().push(3)));
+        pump(500, || ran.lock().unwrap().len() == 4);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert!(seen.get() <= 3, "{} task messages handled in one second of the dialog", seen.get());
+        // (Windows makes timer messages, like input, only when no posted message waits: a message posted again at
+        // once starves them)
+        assert!(timers.get() >= 10, "{} timer messages in one second of the dialog", timers.get());
+        assert_eq!(ran_during.get(), 0, "no task runs while the application is busy");
+        assert_eq!(*ran.lock().unwrap(), vec![0, 1, 2, 3], "every task, in order");
+    }
+
+    /// Finding 1: a task still waiting when the window goes is freed (not run: its window is gone).
+    #[test]
+    fn a_waiting_task_is_freed_with_its_window() {
+        struct Guard(Arc<AtomicUsize>);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let ran = Arc::new(AtomicUsize::new(0));
+        let (dr, rn) = (dropped.clone(), ran.clone());
+        let (hwnd, _) = hidden(move |ev, cx| {
+            if let Event::Timer(1) = ev {
+                let (guard, rn) = (Guard(dr.clone()), rn.clone());
+                cx.sender().send(move |_, _| {
+                    let _keep = &guard;
+                    rn.fetch_add(1, Ordering::SeqCst);
+                });
+                // a dialog: the task arrives while the application is busy, then the window is closed
+                pump(100, || false);
+                cx.window.close();
+                let hwnd = cx.window.hwnd;
+                pump(1000, || gone(hwnd));
+            }
+        });
+        unsafe { SendMessageW(hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0))) };
+        pump(200, || false);
+        assert!(gone(hwnd));
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "the window was gone before the application was free");
+        assert_eq!(dropped.load(Ordering::SeqCst), 1, "the task was freed");
+    }
+
+    /// Finding 2: a key that opens a dialog (after the event) during which the window is closed: nothing is written
+    /// into the window's state once it is gone.
+    #[test]
+    fn a_key_whose_dialog_outlives_the_window_writes_nothing_after() {
+        let (hwnd, _) = hidden(|ev, cx| {
+            if let Event::Key { vk: 0x4F, .. } = ev {
+                cx.handled();
+                cx.after(|w| {
+                    // the dialog's loop; the window is closed meanwhile (an update restarting the app)
+                    w.close();
+                    let hwnd = w.hwnd;
+                    pump(1000, || gone(hwnd));
+                });
+            }
+        });
+        let st = state(hwnd).unwrap() as *const State as usize;
+        // Alt+O: a handled WM_SYSKEYDOWN sets `mute_syschar`
+        unsafe { SendMessageW(hwnd, WM_SYSKEYDOWN, Some(WPARAM(0x4F)), Some(LPARAM(0))) };
+        assert!(gone(hwnd));
+        assert!(FREED.with(|f| f.borrow().contains(&st)), "the state was released");
+        let written = unsafe { (*(st as *const State)).mute_syschar.get() };
+        assert!(!written, "written into the state of a destroyed window");
+    }
+
+    /// Finding 2, the same for a resize whose event opens something during which the window is closed: no image is
+    /// asked of the application once its window is gone.
+    #[test]
+    fn a_resize_whose_dialog_outlives_the_window_paints_nothing_after() {
+        let armed = Rc::new(Cell::new(false));
+        let a = armed.clone();
+        let (hwnd, late_paints) = hidden(move |ev, cx| {
+            if matches!(ev, Event::Resized) && a.get() {
+                cx.after(|w| {
+                    w.close();
+                    let hwnd = w.hwnd;
+                    pump(1000, || gone(hwnd));
+                });
+            }
+        });
+        let size = LPARAM((300 << 16) | 400);
+        unsafe { SendMessageW(hwnd, WM_SIZE, Some(WPARAM(SIZE_RESTORED as usize)), Some(size)) };
+        armed.set(true);
+        unsafe { SendMessageW(hwnd, WM_SIZE, Some(WPARAM(SIZE_RESTORED as usize)), Some(size)) };
+        assert!(gone(hwnd));
+        assert_eq!(late_paints.get(), 0, "painted after the window was destroyed");
+    }
+
+    /// Finding 6: a window of another kind carrying the mark is not taken for the running app; the kit's is.
+    #[test]
+    fn only_a_plume_window_is_found() {
+        let name = format!("PlumeTestMark{}", std::process::id());
+        let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        unsafe {
+            let other = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+            let _ = SetPropW(other, windows::core::PCWSTR(wide.as_ptr()), Some(windows::Win32::Foundation::HANDLE(1 as _)));
+            let found_other = find(&name).map(|w| w.hwnd);
+            let (hwnd, _) = hidden(|_, _| {});
+            Window { hwnd }.mark(&name);
+            let found_kit = find(&name).map(|w| w.hwnd);
+            let _ = DestroyWindow(hwnd);
+            let _ = DestroyWindow(other);
+            assert_eq!(found_other, None, "another program's window was taken for the app");
+            assert_eq!(found_kit, Some(hwnd));
+        }
+    }
+
+    /// Finding 6: which program counts as a Plume app of this folder.
+    #[test]
+    fn a_program_of_this_folder() {
+        use std::path::Path;
+        assert!(same_folder(Path::new(r"C:\Plume Test\Programs\plume-notepad.exe"), Path::new(r"c:\plume test\programs\PLUME-NOTEPAD.EXE")));
+        // the copy still running after an update was renamed next to the new one
+        assert!(same_folder(Path::new(r"C:\Plume Test\Programs\plume-notepad.exe.old"), Path::new(r"C:\Plume Test\Programs\plume-notepad.exe")));
+        assert!(!same_folder(Path::new(r"C:\Users\someone\Downloads\plume-notepad.exe"), Path::new(r"C:\Plume Test\Programs\plume-notepad.exe")));
+        assert!(!same_folder(Path::new("plume-notepad.exe"), Path::new("plume-notepad.exe")));
+        // two forms of one existing folder
+        let tmp = std::env::temp_dir();
+        assert!(same_folder(&tmp.join(".").join("a.exe"), &tmp.join("b.exe")));
     }
 }

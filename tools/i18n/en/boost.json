@@ -948,6 +948,11 @@
    "fr": "masqué des options d'alimentation"
   },
   {
+   "id": 523,
+   "en": "not put back: Plume Boost never changes this",
+   "fr": "non remis : Plume Boost ne change jamais ceci"
+  },
+  {
    "id": 189,
    "en": "Energy performance preference",
    "fr": "Préférence performances / énergie"
@@ -2376,6 +2381,16 @@
    "id": 474,
    "en": "At sign-in",
    "fr": "À la connexion"
+  },
+  {
+   "id": 524,
+   "en": "{} entries of the undo list were left out: Plume Boost never makes such changes.",
+   "fr": "{} entrées de la liste d'annulation ont été écartées : Plume Boost ne fait jamais ces changements."
+  },
+  {
+   "id": 525,
+   "en": "The undo list could not be read. It was kept as {} and a new one was started.",
+   "fr": "La liste d'annulation n'a pas pu être lue. Elle a été gardée sous {} et une nouvelle a été commencée."
   },
   {
    "id": 475,

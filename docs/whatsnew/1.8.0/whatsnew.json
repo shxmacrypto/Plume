@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "version": "1.8.0",
+  "apps": [
+    "music"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Artist pages",
+        "fr": "Pages d'artiste"
+      },
+      "text": {
+        "en": "Click an artist's name anywhere to open their page: popular songs, every album and single, videos, similar artists, and your own songs by them.",
+        "fr": "Cliquez sur le nom d'un artiste partout pour ouvrir sa page : titres populaires, tous ses albums et singles, clips, artistes similaires, et vos propres titres de lui."
+      },
+      "picture": {
+        "dark": "artist-dark.jpg",
+        "light": "artist-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Mixes made for you",
+        "fr": "Des mixes faits pour vous"
+      },
+      "text": {
+        "en": "New mixes on the home every day, made on your PC from what you listen to: around your favourite artists, songs you play a lot, songs you had forgotten, and new ones close to your taste.",
+        "fr": "De nouveaux mixes sur l'accueil chaque jour, composés sur votre PC à partir de ce que vous écoutez : autour de vos artistes préférés, les titres que vous écoutez beaucoup, ceux que vous aviez oubliés, et des nouveautés proches de vos goûts."
+      },
+      "picture": {
+        "dark": "mixes-dark.jpg",
+        "light": "mixes-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Community playlists",
+        "fr": "Playlists de la communauté"
+      },
+      "text": {
+        "en": "Playlists chosen by the Plume team among the ones people share. To share yours, open its menu and choose Share on Plume Music: you see exactly what is sent.",
+        "fr": "Des playlists choisies par l'équipe Plume parmi celles que vous partagez. Pour partager la vôtre, ouvrez son menu et choisissez Partager sur Plume Music : vous voyez exactement ce qui part."
+      },
+      "picture": {
+        "dark": "community-dark.jpg",
+        "light": "community-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Whole Spotify playlists, and a queue you can reorder",
+        "fr": "Les playlists Spotify en entier, et une file d'attente à réorganiser"
+      },
+      "text": {
+        "en": "Spotify playlists of more than 100 songs now import whole. Drag a song in Next up to move it, and a song played from a search is followed by songs like it.",
+        "fr": "Les playlists Spotify de plus de 100 titres s'importent maintenant en entier. Faites glisser un titre dans À suivre pour le déplacer, et un titre lancé depuis une recherche est suivi de titres similaires."
+      },
+      "picture": {
+        "dark": "queue-dark.jpg",
+        "light": "queue-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Send a report or a suggestion",
+        "fr": "Envoyer un rapport ou une suggestion"
+      },
+      "text": {
+        "en": "Settings > Repair > Report a problem now has a Send button. It goes to the Plume team's Discord, only when you press Send, exactly as the window shows it.",
+        "fr": "Réglages > Réparer > Signaler un problème a maintenant un bouton Envoyer. Cela part au Discord de l'équipe Plume, seulement quand vous appuyez sur Envoyer, exactement comme la fenêtre l'affiche."
+      },
+      "picture": {
+        "dark": "report-dark.jpg",
+        "light": "report-light.jpg"
+      }
+    }
+  ]
+}

@@ -99,7 +99,6 @@ pub fn squishy(h: &Hit) -> bool {
             | Hit::NavPlaylist(_)
             | Hit::Row(_)
             | Hit::NowTitle
-            | Hit::NowArtist
             | Hit::NowCover
             | Hit::JamPerson(_)
             | Hit::LyricLine(_)

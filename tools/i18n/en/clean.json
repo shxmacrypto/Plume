@@ -513,6 +513,21 @@
    "fr": "1 élément"
   },
   {
+   "id": 133,
+   "en": "{n} folders",
+   "fr": "{n} dossiers"
+  },
+  {
+   "id": 134,
+   "en": "1 folder",
+   "fr": "1 dossier"
+  },
+  {
+   "id": 135,
+   "en": "Empty folders are removed directly: there is nothing in them to get back.",
+   "fr": "Les dossiers vides sont supprimés directement : il n’y a rien dedans à récupérer."
+  },
+  {
    "id": 102,
    "en": "{n} not touched: Plume Clean never removes them there.",
    "fr": "{n} non touchés : Plume Clean n’y supprime jamais rien."

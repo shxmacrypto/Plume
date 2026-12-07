@@ -298,16 +298,21 @@ fn only_progress(a: &Value, b: &Value) -> bool {
 /// changed since the last call for this folder; a change of the progress alone at most every [`PROGRESS_EVERY`] s.
 /// Returns true when the file was written or removed.
 pub fn publish(dir: &Path, lines: &[Line]) -> bool {
+    write_lines(dir, lines).unwrap_or(false)
+}
+
+/// [`publish`], telling "nothing to write" (`Ok(false)`) from a write that failed (`Err`).
+fn write_lines(dir: &Path, lines: &[Line]) -> Result<bool, ()> {
     let body = Value::Array(lines.iter().map(Line::to_json).collect());
     let file = path(dir);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let map = last.get_or_insert_with(HashMap::new);
     if let Some((before, at)) = map.get(&file) {
         if *before == body {
-            return false;
+            return Ok(false);
         }
         if only_progress(before, &body) && at.elapsed().as_secs() < PROGRESS_EVERY {
-            return false;
+            return Ok(false);
         }
     }
     let done = if lines.is_empty() {
@@ -319,14 +324,16 @@ pub fn publish(dir: &Path, lines: &[Line]) -> bool {
         let doc = json!({ "v": VERSION, "pid": std::process::id(), "written": now(), "lines": body });
         write_atomic(&file, doc.to_string().as_bytes())
     };
-    if done {
-        map.insert(file, (body, Instant::now()));
+    if !done {
+        return Err(());
     }
-    done
+    map.insert(file, (body, Instant::now()));
+    Ok(true)
 }
 
 /// [`publish`], but `make` is only asked for the lines when `key` changed since the last call for this folder: for
-/// a hook called often (each tick of a player) whose lines hold moments that move by a second at each call.
+/// a hook called often (each tick of a player) whose lines hold moments that move by a second at each call. A write
+/// that failed is tried again at the next call, even with the same key.
 pub fn publish_keyed(dir: &Path, key: &str, make: impl FnOnce() -> Vec<Line>) -> bool {
     {
         let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());
@@ -334,9 +341,12 @@ pub fn publish_keyed(dir: &Path, key: &str, make: impl FnOnce() -> Vec<Line>) ->
         if map.get(&path(dir)).is_some_and(|k| k == key) {
             return false;
         }
-        map.insert(path(dir), key.to_string());
     }
-    publish(dir, &make())
+    let written = write_lines(dir, &make());
+    if written.is_ok() {
+        KEYS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path(dir), key.to_string());
+    }
+    written.unwrap_or(false)
 }
 
 /// Writes a temporary file next to `file`, then puts it in its place: a reader sees the old file or the new one.
@@ -529,6 +539,24 @@ mod tests {
         assert_eq!(asked, 1);
         assert!(publish_keyed(&dir, "song-a paused", || vec![Line::new(Kind::MusicPaused).title("A").at(110)]));
         assert_eq!(read(&dir).unwrap().lines[0].kind, Kind::MusicPaused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keyed_tries_again_after_a_failed_write() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp("keyed-retry");
+        let playing = |song: &str| vec![Line::new(Kind::MusicPlaying).title(song).at(100)];
+        assert!(publish_keyed(&dir, "song-a", || playing("A")));
+        // another program holds the file open without letting it be replaced (an antivirus, a backup tool)
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(path(&dir)).unwrap();
+        assert!(!publish_keyed(&dir, "song-b", || playing("B")), "the file cannot be replaced while held");
+        drop(held);
+        // the next call with the same key writes what could not be written
+        assert!(publish_keyed(&dir, "song-b", || playing("B")));
+        assert_eq!(read(&dir).unwrap().lines[0].title, "B");
+        // and once written, the same key is not asked again
+        assert!(!publish_keyed(&dir, "song-b", || panic!("asked again for the same key")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

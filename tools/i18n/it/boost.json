@@ -227,7 +227,6 @@
 "225": "Microsoft l'ha aggiunta in Windows 10 1803 \"per le workstation\" (GUID e9a42b02-d5df-448d-aa00-03f14749eb61). I confronti indipendenti la trovano identica a Prestazioni elevate per quasi ogni impostazione con l'alimentazione collegata, con variazioni di FPS dell'1-2 %.",
 "226": "Panoramica › Ritardo di risveglio, misurato prima e dopo: il ritardo tipico scende (spesso della metà sui portatili in Bilanciato).",
 "227": "Combinazione Prestazioni elevate",
-"228": "Il processore resta alla massima velocità, collegato o no.",
 "229": "Attiva la combinazione Prestazioni elevate di Windows: lo stato minimo del processore è al 100 % con l'alimentazione collegata, quindi non rallenta mai per risparmiare energia.",
 "230": "Risposta più rapida al lavoro improvviso (aprire app, caricamenti nei giochi) e ritardi di risveglio più brevi. Lo stesso piccolo effetto sugli FPS di Prestazioni eccellenti.",
 "231": "Più consumo, calore e rumore delle ventole. Sui processori AMD Ryzen recenti la combinazione Bilanciato del driver del chipset è ottimizzata per loro; lì Prestazioni elevate può ridurre il margine di boost.",
@@ -238,7 +237,6 @@
 "236": "Attiva la combinazione Bilanciato di Windows. Con questa combinazione i processori moderni (Intel Speed Shift, AMD CPPC) alzano la frequenza in pochi millisecondi.",
 "237": "Temperatura più bassa, ventole più silenziose e batteria che dura molto di più, con quasi la stessa velocità nei giochi sui processori recenti.",
 "238": "Ritardi di risveglio leggermente più lunghi che con Prestazioni elevate (vedi Panoramica › Ritardo di risveglio).",
-"239": "Microsoft consiglia Bilanciato per la maggior parte dei PC; il cursore Impostazioni › Modalità risparmio energia di Windows 11 agisce sopra questa combinazione.",
 "240": "Panoramica › a riposo la frequenza del processore scende ben sotto la frequenza di base; la durata della batteria nel report sulla batteria di Windows (powercfg /batteryreport).",
 "241": "Turbo più moderato a batteria",
 "242": "A batteria, il processore va in boost solo quando ne vale la pena.",
@@ -521,5 +519,8 @@
 "519": "Nessun effetto misurabile: non proposti",
 "520": "Interruttori popolari degli \"ottimizzatori\", e perché Plume Boost li lascia fuori. Ogni ottimizzazione qui sopra ha un effetto documentato che puoi verificare.",
 "521": "Il processore resta alla massima velocità con l'alimentazione collegata.",
-"522": "Microsoft consiglia Bilanciato per la maggior parte dei PC; la scelta Modalità risparmio energia nelle Impostazioni di Windows 11 agisce sopra questa combinazione."
+"522": "Microsoft consiglia Bilanciato per la maggior parte dei PC; la scelta Modalità risparmio energia nelle Impostazioni di Windows 11 agisce sopra questa combinazione.",
+"523": "non ripristinato: Plume Boost non cambia mai questo",
+"524": "{} voci dell'elenco da annullare sono state escluse: Plume Boost non fa mai modifiche del genere.",
+"525": "Impossibile leggere l'elenco da annullare. È stato conservato come {} e ne è stato iniziato uno nuovo."
 }

@@ -2,6 +2,53 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.8.0 - 2026-12-07
+
+**Artist pages, mixes made for you, playlists from the community, and a report you send with one click.** Plume Music opens an artist's page from any name, builds new mixes for you every day and shows the playlists people share. Spotify playlists of any length now import whole. In Plume Suite, a problem or a suggestion goes straight to the Plume team.
+
+### Plume Music
+- **Artist pages**: click an artist's name anywhere (songs, queue, player, Now playing) to open their page: most played songs, every album and single, music videos, similar artists, and your own songs by them. It works offline too, with what your library holds.
+- **Mixes made for you**: the home has new mixes every day, made on your PC from what you listen to: around your favourite artists, songs you play a lot lately, songs you have not heard in a while, new songs close to your taste, and your favourite genres. They come after a few days of listening.
+- **Community playlists**: the home shows playlists chosen by the Plume team among the ones people share. To share one of yours, open its menu and choose *Share on Plume Music*: you see exactly what is sent before it goes (the songs' names, never a file path, nothing about your PC).
+- **Spotify playlists of more than 100 songs import whole**: Plume Music reads the playlist's public page as a visitor sees it, in a hidden page (a playlist of 1,589 songs was read in about 30 seconds). When it cannot, the import says how many songs it found out of how many.
+- **Songs like the one you searched**: a song played from a search is now followed by songs like it (the same artist and similar ones) instead of the other results. With *Autoplay* off, nothing changes.
+- **Reorder the queue**: drag a song in *Next up*, or use Alt + ↑/↓. A song's menu has *Play next* and *Remove from the queue*.
+- **Lighter and faster**: Plume Music no longer redraws itself all the time when a song without a cover is on screen. At rest the processor goes from about 74% of a core to under 1% (measured with a library of 2,300 songs), pages draw 2 to 4 times faster, and search results appear about 0.2 s sooner.
+- **Long imports**: an import can be cancelled and keeps the songs found so far. When a service asks to slow down, the import waits and goes on.
+
+### Plume Suite
+- **Send a report or a suggestion**: *Settings > Repair > Report a problem* now has a choice between a problem and a suggestion, a place for your own words, and a **Send** button. It goes to the Plume team's Discord, only when you press Send, and it is exactly what the window shows: no name, no file. Copy, Save as a file and Open Discord are still there.
+
+### Security
+Every app's code was read line by line looking for ways a file, a web page or another program could harm you. What was found is fixed in this version.
+- **Plume Web**: a web page can no longer control the browser's own interface. Saved passwords are offered only on the exact site they were saved for, never on an unencrypted (http) page, and are filled when you click the field or pick the account. Popup windows show their address and stay on screen. A page can no longer open or close tabs, write files or add to your reading list without your click. The address bar always shows the page really displayed. SmartScreen protection is back on. An extension shows its name and the sites it can access before it is added.
+- **Plume Passwords**: the auto-type shortcut now always lets you choose the login (Enter types the best match), because a web page can fake its window title. The Auto-type button says which window it will type into.
+- **Plume Backup**: *Restore to its place* only ever writes into this PC's own backed-up folders, and shows where before you click. A backup drive edited by someone else can no longer send files elsewhere, and links planted in a backup folder are refused.
+- **Plume Drop**: a phone you let in now gets its own secret key from the PC, needed on every request: knowing its name is no longer enough. After this update each phone is asked about once more. Received files carry Windows' "from the internet" mark and lose hidden right-to-left characters, a file never replaces another one, and strangers on the Wi-Fi can no longer take up the phones' connections.
+- **Plume Viewer**: wrong codes lock out the address they come from, not your PC. When someone connects, Plume Viewer always comes forward and says who, even when it runs in the background.
+- **Plume Boost**: the undo list and the snapshots can only put back settings that Plume Boost itself changes; anything else found in those files is refused and reported.
+- **Plume FEx**: *Open in terminal* on a folder whose name holds a `;` can no longer start another program. A download from a server never replaces a file of the same name, and carries Windows' "from the internet" mark.
+- **Plume Suite**: *Move to another PC* refuses damaged or crafted files, checks the free space first, and names the browser extensions a file carries before restoring. Plume Suite never runs two installations at once, and only installs a newer version.
+- **Plume Music**: the hidden page that reads a Spotify playlist can go nowhere else, download nothing, and is refused every permission. Names and words shared with the community lose hidden characters, and links in them cannot be clicked in the Plume team's Discord.
+- **Plume Cut, Plume Create, Plume PDF, Plume Media, Plume Calendar**: a file made to crash the app, fill the memory or reach a network share is now refused.
+
+### Fixes
+- **Plume Suite**: removing Plume Web now deletes only the browser's own data, never another Plume app's (Passwords, Music, Notepad…). The language chosen in a settings file written by hand (with spaces) is recognised, and *Windows' language* chosen in Plume Suite now wins over the language chosen in Plume Web, in every app.
+- **Every app**: an app could use a whole processor core, and stop responding, while a Windows file or folder window was open. Text fields show a scroll bar only when the text needs one.
+- **Plume Music**: an artist's name with certain letters (such as İ) no longer closes the app. *Play next* and *Remove from the queue* act on the song whose menu you opened, even when the queue moved in the meantime. A library that cannot be read is kept aside, never written over. The share window lists every song that will be sent.
+- **Plume Notepad**: unsaved texts are no longer lost when the list of open tabs cannot be read at start: they are reopened. Saving writes the new file beside the old one first, so a failed save never leaves an empty or half-written file. Uninstalling Plume Notepad gives Notepad back to Windows, or keeps it and says how.
+- **Plume Clean**: *Empty folders* now really removes the folders you ticked (it did nothing before), and never a folder that got a file in the meantime. *Temporary files* refuses a temporary folder that is a drive or your own folder. One copy of every group of duplicates always stays, and a copy changed since the comparison is kept.
+- **Plume Calendar**: a subscribed calendar with an unusual character in a date no longer closes the app at every start. A list of calendars that cannot be read is rebuilt from your events instead of being replaced by an empty one.
+- **Plume Passwords**: an imported 2FA field with accented letters no longer closes the app.
+- **Plume Viewer**: a password that looks like a code (8 letters and digits) now works.
+- **Plume FEx**: undoing a paste or a delete can no longer touch a newer file of the same name.
+- **Plume PDF**: splitting never writes over a file of the same name.
+- **Plume Clipboard, Plume Boost**: a history or an undo list that cannot be read is kept aside, never written over.
+- **Plume Task**: one very long startup entry no longer hides the ones after it.
+
+### Behind the scenes
+- **Two small relays on the website** pass reports and shared playlists on to Discord, so that no secret address ever sits inside the apps. They refuse anything that is not what the apps send, and mentions and invitation links in what people write are made harmless.
+
 ## 1.7.0 - 2026-12-06
 
 **Glass in every app, a welcome on first launch, and updates that clean up after themselves.** One switch in Plume Suite gives every Plume app panes of frosted glass over a soft background in its own colour. A new PC is greeted by one screen to choose the language and the look. And when something goes wrong, Plume Suite prepares a report that you read before you share it.

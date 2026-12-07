@@ -55,6 +55,20 @@ fn num(o: &Object) -> f32 {
     }
 }
 
+/// Character codes are at most two bytes: a width table never needs more entries than that.
+const MAX_WIDTHS: usize = 65_536;
+/// The most a font's encoding table (ToUnicode) may take once inflated: real ones are a few hundred KB.
+const MAX_ENCODING: usize = 8 << 20;
+
+/// Records a width, for codes that fit two bytes, until the table is full.
+fn put_width(widths: &mut HashMap<u32, f32>, code: Option<u32>, w: f32) {
+    if let Some(c) = code.filter(|c| *c <= 0xFFFF)
+        && (widths.len() < MAX_WIDTHS || widths.contains_key(&c))
+    {
+        widths.insert(c, w);
+    }
+}
+
 struct Font<'a> {
     enc: Option<Encoding<'a>>,
     two_bytes: bool,
@@ -102,15 +116,19 @@ fn font<'a>(doc: &'a Document, d: &'a Dictionary) -> Font<'a> {
                     let first = num(deref(doc, &w[i])) as u32;
                     match deref(doc, &w[i + 1]) {
                         Object::Array(list) => {
-                            for (k, v) in list.iter().enumerate() {
-                                widths.insert(first + k as u32, num(deref(doc, v)));
+                            for (k, v) in list.iter().enumerate().take(MAX_WIDTHS) {
+                                put_width(&mut widths, u32::try_from(k).ok().and_then(|k| first.checked_add(k)), num(deref(doc, v)));
                             }
                             i += 2;
                         }
                         last if i + 2 < w.len() => {
                             let v = num(deref(doc, &w[i + 2]));
-                            for c in first..=(num(last) as u32).min(first + 65_535) {
-                                widths.insert(c, v);
+                            // codes above two bytes never occur: the range stops at 0xFFFF
+                            for c in first..=(num(last) as u32).min(0xFFFF) {
+                                if widths.len() >= MAX_WIDTHS {
+                                    break;
+                                }
+                                put_width(&mut widths, Some(c), v);
                             }
                             i += 3;
                         }
@@ -121,14 +139,15 @@ fn font<'a>(doc: &'a Document, d: &'a Dictionary) -> Font<'a> {
         }
     } else if let Some(w) = d.get(b"Widths").ok().and_then(|w| deref(doc, w).as_array().ok()) {
         let first = d.get(b"FirstChar").map(|f| num(deref(doc, f)) as u32).unwrap_or(0);
-        for (k, v) in w.iter().enumerate() {
-            widths.insert(first + k as u32, num(deref(doc, v)));
+        for (k, v) in w.iter().enumerate().take(MAX_WIDTHS) {
+            put_width(&mut widths, u32::try_from(k).ok().and_then(|k| first.checked_add(k)), num(deref(doc, v)));
         }
     }
     let helvetica = widths.is_empty() && (base.contains("helvetica") || base.contains("arial"));
     // standard fonts drawn without a width table: Helvetica's own metrics (Arial shares them)
     let bold = base.contains("bold") || base.contains("black");
-    Font { enc: d.get_font_encoding(doc).ok(), two_bytes, widths, default, helvetica, bold }
+    // bounded: a ToUnicode stream that inflates past the limit leaves the standard letters
+    Font { enc: d.get_font_encoding_with_limit(doc, MAX_ENCODING).ok(), two_bytes, widths, default, helvetica, bold }
 }
 
 #[derive(Clone)]
@@ -387,6 +406,43 @@ mod tests {
         assert_eq!(s, 0);
         assert_eq!(t[0].chars[s..s + n].iter().collect::<String>(), "Hello");
         assert!(chars_in(&t[0], [0.0, 0.0, 10.0, 10.0]).is_none());
+    }
+
+    /// P1: a font's ToUnicode table that inflates far beyond any real one is not read whole (the text falls back to
+    /// the standard letters), and a /W table cannot ask for millions of widths.
+    #[test]
+    fn hostile_fonts_stay_bounded() {
+        use lopdf::{Stream, dictionary};
+        let mut doc = Document::with_version("1.7");
+        // a valid CMap padded with 40 MB of spaces, deflated twice (a few KB on disk)
+        let mut cmap = b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n1 beginbfchar\n<41> <0042>\nendbfchar\nendcmap\n".to_vec();
+        cmap.resize(cmap.len() + (40 << 20), b' ');
+        let mut s = Stream::new(dictionary! {}, cmap);
+        s.compress().unwrap();
+        let mut s2 = Stream::new(dictionary! {}, s.content.clone());
+        s2.compress().unwrap();
+        s2.dict.set("Filter", vec![Object::Name(b"FlateDecode".to_vec()), Object::Name(b"FlateDecode".to_vec())]);
+        assert!(s2.content.len() < 200_000, "{}", s2.content.len());
+        let tu = doc.add_object(s2);
+        let f = dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Bomb", "ToUnicode" => tu};
+        assert!(font(&doc, &f).enc.is_none(), "the 40 MB table was read");
+    }
+
+    #[test]
+    fn width_tables_stay_bounded() {
+        use lopdf::dictionary;
+        let doc = Document::with_version("1.7");
+        // /W: 100 ranges of 65 536 codes each, and codes near the top of u32
+        let mut w: Vec<Object> = Vec::new();
+        for k in 0..100i64 {
+            w.extend([Object::Integer(k * 65_536), Object::Integer(k * 65_536 + 65_535), Object::Integer(500)]);
+        }
+        w.extend([Object::Integer(u32::MAX as i64 - 1), Object::Array(vec![Object::Integer(1), Object::Integer(2), Object::Integer(3)])]);
+        let desc = dictionary! {"Type" => "Font", "Subtype" => "CIDFontType2", "W" => w};
+        let t0 = dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => "Many", "DescendantFonts" => vec![Object::Dictionary(desc)]};
+        let fw = font(&doc, &t0);
+        assert!(fw.widths.len() <= MAX_WIDTHS, "{} widths", fw.widths.len());
+        assert_eq!(fw.width(10, None), 500.0);
     }
 
     #[test]

@@ -473,6 +473,11 @@ pub fn rotate_file(path: &Path, turns: u32) -> Result<Rotated, String> {
         let out = jpeg_set_orientation(&data, o as u16).ok_or("EXIF")?;
         let tmp = path.with_extension("plume-tmp");
         std::fs::write(&tmp, out).map_err(|e| e.to_string())?;
+        // the new file must still open as a picture before it takes the original's place
+        if let Err(e) = decode(&tmp, 64) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
         std::fs::rename(&tmp, path).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             e.to_string()
@@ -590,6 +595,10 @@ pub fn jpeg_set_orientation(data: &[u8], o: u16) -> Option<Vec<u8>> {
         if data[2] == 0xFF && data[3] == 0xE0 && data.len() > 6 {
             at = 4 + u16::from_be_bytes([data[4], data[5]]) as usize;
         }
+        // the segment must end inside the file, on the next marker: a lying length is not spliced into
+        if data.get(at) != Some(&0xFF) {
+            return None;
+        }
         let mut seg = vec![0xFF, 0xE1, 0, 0];
         seg.extend_from_slice(b"Exif\0\0II*\0\x08\0\0\0\x01\0");
         seg.extend_from_slice(&[0x12, 0x01, 3, 0, 1, 0, 0, 0]);
@@ -615,7 +624,10 @@ pub fn jpeg_set_orientation(data: &[u8], o: u16) -> Option<Vec<u8>> {
         let e = ifd + 2 + k * 12;
         let tag = t.u16(e)?;
         if tag == 0x0112 {
-            // already there: just the value changes
+            // already there: just the value changes (the whole entry inside the EXIF block, or nothing)
+            if e + 12 > block.len() {
+                return None;
+            }
             let mut out = data.to_vec();
             let at = a + e;
             out[at + 2..at + 4].copy_from_slice(&w16(3));
@@ -715,6 +727,48 @@ mod tests {
         let (_, a, b) = jpeg_exif(&out).unwrap();
         assert_eq!(&out[a..b][26..31], b"Plume");
         assert!(out.ends_with(&[0xFF, 0xDA, 0, 2, 0xFF, 0xD9]));
+    }
+
+    /// M2: a JPEG whose segment lengths lie is refused (no rotation written), never cut past its end or patched
+    /// outside its EXIF block.
+    #[test]
+    fn lying_jpeg_lengths_are_refused() {
+        // APP0 says 16 KB, the file is 30 bytes
+        let mut d = bare_jpeg();
+        d[4..6].copy_from_slice(&0x4000u16.to_be_bytes());
+        assert_eq!(jpeg_set_orientation(&d, 6), None);
+        // APP0 length lands inside the file but not on a marker
+        let mut d = bare_jpeg();
+        d[4..6].copy_from_slice(&9u16.to_be_bytes());
+        assert_eq!(jpeg_set_orientation(&d, 6), None);
+        // an orientation entry cut by the end of its APP1 segment: the bytes after it are not touched
+        let mut tiffb = b"MM\0*\0\0\0\x08".to_vec();
+        tiffb.extend_from_slice(&[0, 1, 0x01, 0x12, 0, 3]);
+        let mut d = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        d.extend_from_slice(&((tiffb.len() + 8) as u16).to_be_bytes());
+        d.extend_from_slice(b"Exif\0\0");
+        d.extend_from_slice(&tiffb);
+        d.extend_from_slice(&[0xFF, 0xDA, 0, 2, 0xFF, 0xD9]);
+        assert_eq!(jpeg_set_orientation(&d, 6), None);
+    }
+
+    /// M2: turning a real JPEG still writes the orientation, and what replaces the file decodes.
+    #[test]
+    fn rotating_a_jpeg_keeps_a_good_file() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let dir = std::env::temp_dir().join(format!("plume-media-test-rot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.jpg");
+        let px = Px { w: 8, h: 4, data: vec![200; 8 * 4 * 4] };
+        assert!(save(&px, &p, Format::Jpeg));
+        assert_eq!(rotate_file(&p, 1), Ok(Rotated::Lossless));
+        assert_eq!(jpeg_orientation(&std::fs::read(&p).unwrap()), Some(6));
+        assert!(decode(&p, 64).is_ok());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
