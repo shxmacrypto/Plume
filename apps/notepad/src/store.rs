@@ -22,6 +22,24 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool {
     std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_ok()
 }
 
+/// What a file on disk was when a tab last read or wrote it: its size and modification time (in 100 ns steps
+/// since 1970). Another program writing the file changes one or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp {
+    pub len: u64,
+    pub time: u64,
+}
+
+/// The file's stamp now; None when it is not there (or not a file, or cannot be read).
+pub fn stamp(path: &Path) -> Option<Stamp> {
+    let m = std::fs::metadata(path).ok()?;
+    if !m.is_file() {
+        return None;
+    }
+    let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(Stamp { len: m.len(), time: u64::try_from(t.as_nanos() / 100).unwrap_or(u64::MAX) })
+}
+
 /// Writes a document the user saves.
 pub fn save_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     save_file_with(path, bytes, std::io::Write::write_all)
@@ -151,6 +169,10 @@ pub struct TabInfo {
     pub unsaved: bool,
     /// "Untitled 2".
     pub number: u32,
+    /// A UTF-16 file without a byte order mark (written back without one).
+    pub no_bom: bool,
+    /// The file as the tab last read or wrote it (to see that another program changed it since).
+    pub disk: Option<Stamp>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]

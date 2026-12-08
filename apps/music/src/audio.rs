@@ -511,6 +511,8 @@ pub enum Cmd {
     /// The equalizer's sliders (it glides to them).
     Eq(crate::eq::Params),
     Crossfade(f32),
+    /// Where the sound goes: an output's endpoint id ("Play on"), None: Windows' default output (and its changes).
+    Output(Option<String>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -530,6 +532,10 @@ pub struct Status {
     pub underruns: u64,
     /// A crossfade being heard (None: none).
     pub fade: Option<Fade>,
+    /// The output the sound goes to (its endpoint id; a pretended one in tests), and whether it is Windows' default
+    /// followed ("Like Windows").
+    pub output: Option<String>,
+    pub following: bool,
 }
 
 /// A crossfade as it is heard: the song going, the one coming, how far the mix is (0: only the first, 1: only the
@@ -554,6 +560,8 @@ pub enum Note {
     /// Enough of it is decoded to start at once (after a Load).
     Ready(u64),
     Failed(u64, String),
+    /// The output chosen in "Play on" is not there any more (its id): the sound went back to Windows' default output.
+    OutputLost(String),
 }
 
 pub struct Engine {
@@ -617,6 +625,10 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
     let mut mixing: Option<(u64, u64)> = None;
     let mut told: Option<u64> = None;
     let mut tail: Option<(u64, u64, u64, u64)> = None;
+    // "Play on": the output chosen (None: Windows' default), the one playing, when they were last compared
+    let mut want: Option<String> = None;
+    let mut opened: Option<String> = None;
+    let mut looked = Instant::now();
     loop {
         // commands
         loop {
@@ -684,6 +696,14 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                 Cmd::Volume(v) => volume = v.clamp(0.0, 1.0),
                 Cmd::Eq(p) => eq.set(p),
                 Cmd::Crossfade(s) => xfade = s.clamp(0.0, 12.0),
+                Cmd::Output(id) => {
+                    if id != want || out.is_none() {
+                        want = id;
+                        // opened again below, on the same way as after a lost device
+                        out = None;
+                        retry = Instant::now();
+                    }
+                }
             }
         }
         if let Some(c) = cur.as_mut() {
@@ -699,8 +719,22 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                 std::thread::sleep(Duration::from_millis(50));
                 continue;
             }
-            match Output::open().and_then(|o| o.start().map(|_| o)) {
-                Ok(o) => {
+            // the chosen output when it is there; otherwise Windows' default one (and the loss is told once)
+            let target = match crate::devices::choose(want.as_deref(), &crate::devices::is_active) {
+                crate::devices::Choice::Device(id) => Some(id),
+                crate::devices::Choice::Default { lost } => {
+                    if let Some(id) = lost {
+                        want = None;
+                        notes(Note::OutputLost(id));
+                    }
+                    None
+                }
+            };
+            match Output::open(crate::devices::real_id(target.as_deref()).as_deref()).and_then(|(o, id)| o.start().map(|_| (o, id))) {
+                Ok((o, real)) => {
+                    // (pretended outputs: the one asked, or the pretended default)
+                    opened = if crate::devices::pretended() { target.or_else(crate::devices::default_id) } else { Some(real) };
+                    looked = Instant::now();
                     if o.rate != rate {
                         // songs already decoding were resampled for the old rate: start them again where they are
                         rate = o.rate;
@@ -730,7 +764,17 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
         {
             next = Some(Source::start(spec, rate));
         }
-        let o = out.as_ref().unwrap();
+        // once a second: the chosen output still there, Windows' default still the one playing ("Like Windows")
+        if looked.elapsed() > Duration::from_secs(1) {
+            looked = Instant::now();
+            let want_active = want.as_deref().is_some_and(crate::devices::is_active);
+            let default_now = if want.is_none() { crate::devices::default_id() } else { None };
+            if crate::devices::must_reopen(want.as_deref(), opened.as_deref(), default_now.as_deref(), want_active) {
+                out = None;
+                continue;
+            }
+        }
+        let Some(o) = out.as_ref() else { continue };
         let mut ended: Vec<Note> = Vec::new();
         let mut level = 0.0f32;
         let mut buffering = false;
@@ -887,6 +931,8 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             s.rate = rate;
             s.level = s.level * 0.7 + level * 0.3;
             s.underruns = underruns;
+            s.output = opened.clone();
+            s.following = want.is_none();
             // the crossfade as heard: what Windows still holds was mixed earlier
             let xf = (xfade * rate as f32) as u64;
             let heard = |frames: u64| frames as f64 / rate as f64;

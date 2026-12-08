@@ -15,6 +15,7 @@
 //!   {"cmd":"toggle","name":"default"}  {"cmd":"button","name":"default_apps"}  {"cmd":"scroll","y":2}
 //!   {"cmd":"pad_new"}  {"cmd":"pads"}  {"cmd":"pad","id":1,"do":"type|key|open|delete|state|hits|click","hit":"Pin",…}
 //!   {"cmd":"tray_menu"}  {"cmd":"tray","id":1}  {"cmd":"show"}  {"cmd":"quit"}
+//!   {"cmd":"active"}                                  the window comes back to the front
 //!   {"cmd":"lang_menu"}  {"cmd":"lang","id":403}       the settings' language menu, and one of its lines chosen
 
 use crate::{
@@ -299,6 +300,11 @@ fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         }
         "repaint" => {
             cx.repaint();
+            json!({ "ok": true })
+        }
+        "active" => {
+            // the window comes back to the front (as Windows says it with WM_ACTIVATE)
+            app.event(Event::Active(true), cx);
             json!({ "ok": true })
         }
         "flush" => {

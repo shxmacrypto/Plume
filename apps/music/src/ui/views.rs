@@ -925,6 +925,7 @@ impl App {
                 }
                 self.menu = Some(Menu { x: p.x - 100.0, y: p.y - 10.0, items });
             }
+            Hit::Outputs => self.outputs_menu(p.x - 120.0, p.y - 10.0),
             Hit::MenuItem(i) => {
                 if let Some(m) = self.menu.take()
                     && let Some((_, a)) = m.items.get(i).cloned()
@@ -1332,6 +1333,7 @@ impl App {
                 self.sleep_end_of_song = false;
             }
             MenuAct::Share(id) => self.share_open(&id, cx),
+            a @ (MenuAct::Output(..) | MenuAct::BtConnect(..) | MenuAct::BtSettings | MenuAct::OtherDevices) => self.outputs_act(a, cx),
             MenuAct::Header => {}
         }
         cx.repaint();

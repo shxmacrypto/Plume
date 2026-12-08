@@ -99,6 +99,9 @@ pub enum Hit {
     Audio,
     Controls,
     Menu(usize),
+    /// A button of the rotation question, and the dimmed window behind it.
+    Ask(usize),
+    AskScrim,
     // settings
     Theme(&'static str),
     Lang(&'static str),
@@ -158,6 +161,38 @@ pub enum MenuAct {
     Cut(PathBuf),
     /// A language of the settings' list ("system" or a code of `plume_ui::lang::ALL`).
     Lang(&'static str),
+}
+
+/// The title and the text of the rotation question.
+pub fn rotate_question(a: &RotateAsk) -> (String, String) {
+    let mut lost = Vec::new();
+    if a.losses.depth {
+        lost.push(tr("its colour depth"));
+    }
+    if a.losses.profile {
+        lost.push(tr("its colour profile"));
+    }
+    if a.losses.metadata {
+        lost.push(tr("its metadata (date taken, camera, text)"));
+    }
+    let name = a.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let text = fill(
+        tr(
+            "Rotating rewrites {name}, and this format can't keep: {lost}. Rotate it in Plume Media only (the file stays as it is), or rewrite the file anyway?",
+        ),
+        &[&name, &lost.join(", ")],
+    );
+    (tr("Rotate the file itself?").to_string(), text)
+}
+
+/// The question asked when turning a picture would rewrite its file and lose something.
+#[derive(Clone, Debug)]
+pub struct RotateAsk {
+    pub path: PathBuf,
+    /// Quarter turns clockwise, not written yet.
+    pub turns: u32,
+    pub key: Option<u64>,
+    pub losses: image::Losses,
 }
 
 #[derive(Clone, Debug)]
@@ -440,6 +475,8 @@ pub struct App {
     pub decoding: HashSet<(PathBuf, bool)>,
     pub info: Option<InfoData>,
     pub menu: Option<Menu>,
+    /// "Rotate the file itself?" (see `ask_choose`).
+    pub ask: Option<RotateAsk>,
     pub toast: Option<(String, Instant)>,
     pub full: Option<Saved>,
     pub slideshow: Option<Instant>,
@@ -526,6 +563,7 @@ impl App {
             decoding: HashSet::new(),
             info: None,
             menu: None,
+            ask: None,
             toast: None,
             full: None,
             slideshow: None,
@@ -1097,30 +1135,76 @@ impl App {
         self.fit_photo();
         cx.repaint();
         // the file: in the background, one rotation at a time
-        let s = self.win.sender();
         let key = self.lib.iter().find(|i| i.path == path).map(|i| i.key());
+        self.rotate_in_file(path, t, key, false);
+    }
+
+    /// Turns the file in the background, one rotation at a time. `accept_loss`: the person said yes to what the
+    /// question listed.
+    fn rotate_in_file(&mut self, path: PathBuf, t: u32, key: Option<u64>, accept_loss: bool) {
+        let s = self.win.sender();
         std::thread::spawn(move || {
             com_mta();
             static ONE: Mutex<()> = Mutex::new(());
             let _one = ONE.lock();
-            let r = image::rotate_file(&path, t);
+            let r = image::rotate_file_with(&path, t, accept_loss);
             post(&s, move |app, cx| app.rotated(path, t, key, r, cx));
         });
+    }
+
+    /// The turn is kept by Plume Media (the file is not touched).
+    fn rotate_view_only(&mut self, path: &Path, t: u32) {
+        let k = library::norm(path);
+        let v = (self.store.rotation(path) + t) % 4;
+        if v == 0 {
+            self.store.rotations.remove(&k);
+        } else {
+            self.store.rotations.insert(k, v);
+        }
+        self.store.save();
+    }
+
+    /// The answer to "rotate the file itself?": 0 cancel, 1 in Plume Media only, 2 rewrite anyway.
+    pub fn ask_choose(&mut self, i: usize, cx: &mut Cx) {
+        let Some(a) = self.ask.take() else { return };
+        match i {
+            1 => {
+                self.rotate_view_only(&a.path, a.turns);
+                self.say(tr("Rotated in Plume Media only: the file was not changed."), cx);
+            }
+            2 => self.rotate_in_file(a.path, a.turns, a.key, true),
+            _ => {
+                // shown as it really is
+                let current = self.open.as_ref().is_some_and(|o| o.path() == a.path);
+                if current && let Some(ph) = self.open.as_mut().and_then(|o| o.photo.as_mut()) {
+                    ph.turns = (ph.turns + 4 - a.turns) % 4;
+                }
+                self.fit_photo();
+            }
+        }
+        cx.repaint();
     }
 
     fn rotated(&mut self, path: PathBuf, t: u32, key: Option<u64>, r: Result<image::Rotated, String>, cx: &mut Cx) {
         self.decoded.retain(|(p, _)| *p != path);
         match r {
             Ok(image::Rotated::ViewOnly) => {
-                let k = library::norm(&path);
-                let v = (self.store.rotation(&path) + t) % 4;
-                if v == 0 {
-                    self.store.rotations.remove(&k);
-                } else {
-                    self.store.rotations.insert(k, v);
-                }
-                self.store.save();
+                self.rotate_view_only(&path, t);
                 self.say(tr("Rotated in Plume Media only: this format can't be rewritten without loss."), cx);
+            }
+            Ok(image::Rotated::WouldLose(losses)) => {
+                self.note(format!("rotate would lose {losses:?}"));
+                // another turn asked while the question is open: one question for all of them
+                match &mut self.ask {
+                    Some(a) if a.path == path => {
+                        a.turns = (a.turns + t) % 4;
+                        a.losses.depth |= losses.depth;
+                        a.losses.profile |= losses.profile;
+                        a.losses.metadata |= losses.metadata;
+                    }
+                    _ => self.ask = Some(RotateAsk { path, turns: t, key, losses }),
+                }
+                self.menu = None;
             }
             Ok(how) => {
                 self.note(format!("rotated {how:?}"));
@@ -1674,6 +1758,8 @@ impl App {
                 let items = v.tracks.iter().map(|t| (t.label.clone(), v.track == Some(t.index), MenuAct::Audio(t.index))).collect();
                 self.open_menu(items, Hit::Audio);
             }
+            Hit::Ask(i) => self.ask_choose(i, cx),
+            Hit::AskScrim => {}
             Hit::Menu(i) => {
                 if let Some(m) = self.menu.take()
                     && let Some((_, _, a)) = m.items.get(i).cloned()
@@ -1879,6 +1965,9 @@ impl App {
             }
             Event::MouseDown { p, button: Button::Left, clicks, .. } => {
                 let h = self.hits.at(p).cloned();
+                if self.ask.is_some() && !matches!(h, Some(Hit::Ask(_))) {
+                    return;
+                }
                 if self.menu.is_some() && !matches!(h, Some(Hit::Menu(_))) {
                     self.menu = None;
                     cx.repaint();
@@ -2086,7 +2175,7 @@ impl App {
     }
 
     fn wheel(&mut self, p: Pt, dy: f32, mods: Mods, cx: &mut Cx) {
-        if self.menu.is_some() {
+        if self.menu.is_some() || self.ask.is_some() {
             return;
         }
         if let Some(o) = &self.open {
@@ -2118,6 +2207,16 @@ impl App {
         if self.menu.is_some() && vk == 0x1B {
             self.menu = None;
             cx.repaint();
+            cx.handled();
+            return;
+        }
+        // the rotation question: Esc cancels, Enter takes the safe answer (Plume Media only), other keys wait
+        if self.ask.is_some() {
+            match vk {
+                0x1B => self.ask_choose(0, cx),
+                0x0D => self.ask_choose(1, cx),
+                _ => {}
+            }
             cx.handled();
             return;
         }

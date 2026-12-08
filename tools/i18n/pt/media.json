@@ -145,5 +145,14 @@
  "143": "Russo",
  "144": "Árabe",
  "145": "Holandês",
- "146": "Desconhecido"
+ "146": "Desconhecido",
+ "147": "Girar o próprio arquivo?",
+ "148": "Girar regrava {name}, e este formato não consegue manter: {lost}. Girar só no Plume Media (o arquivo fica como está) ou regravar o arquivo mesmo assim?",
+ "149": "a profundidade de cor",
+ "150": "o perfil de cor",
+ "151": "os metadados (data da foto, câmera, texto)",
+ "152": "Cancelar",
+ "153": "Só no Plume Media",
+ "154": "Regravar mesmo assim",
+ "155": "Girada só no Plume Media: o arquivo não foi alterado."
 }

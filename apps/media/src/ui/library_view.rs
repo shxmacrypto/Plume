@@ -41,6 +41,7 @@ impl App {
         }
         self.paint_drag_ghost(c);
         self.paint_menu(c, cx.w, cx.h);
+        self.paint_ask(c, cx.w, cx.h);
         self.paint_toast(c, cx.w, cx.h);
         self.place_rename();
         if let Some(pal) = page_pal {
@@ -473,6 +474,34 @@ impl App {
             }
             c.text(label, rect(ir.x + 36.0, ir.y, ir.w - 44.0, ir.h), Font::Body, p.t1, Align::Left);
             self.hits.add(ir, hit);
+        }
+    }
+
+    /// "Rotate the file itself?": what the file would lose, and three answers.
+    fn paint_ask(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some(a) = self.ask.clone() else { return };
+        let p = self.pal.clone();
+        c.fill(rect(0.0, 0.0, w, h), Color::hex(0x000000).fade(if p.dark { 0.45 } else { 0.28 }));
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::AskScrim);
+        let (title, text) = super::rotate_question(&a);
+        let dw = 520.0f32.min(w - 48.0);
+        let th = draw::wrap_height(c, &text, dw - 48.0, 14.0, 400);
+        let dh = 24.0 + 28.0 + 12.0 + th + 24.0 + 36.0 + 24.0;
+        let r = rect((w - dw) / 2.0, (h - dh) / 2.0, dw, dh);
+        c.fill_round(r.offset(0.0, 4.0), 20.0, Color::hex(0x000000).fade(if p.dark { 0.35 } else { 0.12 }));
+        c.fill_round(r, 20.0, p.solid);
+        c.stroke_round(r, 20.0, p.ring, 1.0);
+        c.text(&title, rect(r.x + 24.0, r.y + 24.0, dw - 48.0, 28.0), Font::Large, p.t1, Align::Left);
+        draw::text_wrap(c, &text, rect(r.x + 24.0, r.y + 64.0, dw - 48.0, th), 14.0, 400, p.t2, Align::Left);
+        // shown from left to right: rewrite anyway, cancel, and the safe answer (primary) on the right
+        let buttons = [(2, tr("Rewrite anyway")), (0, tr("Cancel")), (1, tr("In Plume Media only"))];
+        let mut x = r.x + dw - 24.0;
+        let by = r.y + dh - 24.0 - 36.0;
+        for &(i, label) in buttons.iter().rev() {
+            let bw = (c.text_width(label, Font::BodyBold) + 36.0).max(88.0);
+            x -= bw;
+            self.pill(c, rect(x, by, bw, 36.0), label, i == 1, Hit::Ask(i));
+            x -= 8.0;
         }
     }
 

@@ -36,14 +36,32 @@ pub enum Val {
     Dword(u32),
     Sz(String),
     Bin(Vec<u8>),
+    /// Any other value exactly as Windows stores it: its type and its bytes (a REG_QWORD, a REG_MULTI_SZ, a
+    /// REG_EXPAND_SZ left unexpanded, a REG_DWORD of the wrong length…). Kept so Undo puts back what was there.
+    Raw {
+        ty: u32,
+        data: Vec<u8>,
+    },
 }
 
 impl Val {
     pub fn show(&self) -> String {
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ");
         match self {
             Val::Dword(d) => d.to_string(),
             Val::Sz(s) => format!("\"{s}\""),
-            Val::Bin(b) => b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" "),
+            Val::Bin(b) => hex(b),
+            Val::Raw { ty, data } => format!("hex({ty:x}): {}", hex(data)),
+        }
+    }
+
+    /// The value with exactly this type and these bytes: one of the plain types when writing that one back gives
+    /// the same type and bytes, [`Val::Raw`] otherwise.
+    pub fn exact(ty: u32, data: &[u8]) -> Val {
+        let raw = Raw { name: String::new(), ty, data: data.to_vec() };
+        match raw.to_val() {
+            Some(v) if Raw::from_val("", &v) == raw => v,
+            _ => Val::Raw { ty, data: data.to_vec() },
         }
     }
 }
@@ -116,6 +134,7 @@ impl Raw {
             Val::Dword(d) => (4, d.to_le_bytes().to_vec()),
             Val::Sz(s) => (1, s.encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()).collect()),
             Val::Bin(b) => (3, b.clone()),
+            Val::Raw { ty, data } => (*ty, data.clone()),
         };
         Raw { name: name.into(), ty, data }
     }
@@ -147,6 +166,9 @@ pub trait Backend: Send + Sync {
     fn has_battery(&self) -> bool;
 
     fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>;
+    /// A value exactly as stored (type and bytes, never expanded), for the undo log. Ok(None): it doesn't exist; an
+    /// error: it could not be read (then nothing is changed, since Undo would not know what to put back).
+    fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>;
     fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res;
     /// Removes a value (absent already counts as done).
     fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res;

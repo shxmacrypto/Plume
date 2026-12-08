@@ -198,6 +198,11 @@
    "fr": "FFmpeg n'a pas pu être installé"
   },
   {
+   "id": 167,
+   "en": "The downloaded file is not the expected one, so nothing was installed",
+   "fr": "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé"
+  },
+  {
    "id": 39,
    "en": "Install FFmpeg",
    "fr": "Installer FFmpeg"

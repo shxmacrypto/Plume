@@ -145,5 +145,14 @@
  "143": "Russisch",
  "144": "Arabisch",
  "145": "Nederlands",
- "146": "Onbekend"
+ "146": "Onbekend",
+ "147": "Het bestand zelf draaien?",
+ "148": "Draaien herschrijft {name}, en dit formaat kan dit niet bewaren: {lost}. Alleen in Plume Media draaien (het bestand blijft zoals het is) of het bestand toch herschrijven?",
+ "149": "de kleurdiepte",
+ "150": "het kleurprofiel",
+ "151": "de metadata (opnamedatum, camera, tekst)",
+ "152": "Annuleren",
+ "153": "Alleen in Plume Media",
+ "154": "Toch herschrijven",
+ "155": "Alleen in Plume Media gedraaid: het bestand is niet gewijzigd."
 }

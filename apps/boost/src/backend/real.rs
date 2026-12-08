@@ -9,7 +9,7 @@ use crate::gpu::{Card, Driver, StressProgress, StressResult, Telemetry, Tuning, 
 use std::sync::{Mutex, atomic::AtomicBool};
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HLOCAL, LocalFree, WIN32_ERROR},
+        Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HLOCAL, LocalFree, WIN32_ERROR},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         System::{
             Power::{
@@ -99,28 +99,84 @@ pub fn show_guid(g: &GUID) -> String {
 
 /// Reads a registry value; usable without administrator rights (also by the live view).
 pub fn read_value(hive: Hive, path: &str, name: &str) -> Option<Val> {
-    unsafe {
+    let (ty, buf) = unsafe {
         let (p, n) = (HSTRING::from(path), HSTRING::from(name));
         let mut ty = REG_VALUE_TYPE::default();
-        let mut size = 0u32;
-        if RegGetValueW(root(hive), &p, &n, RRF_RT_ANY, Some(&mut ty), None, Some(&mut size)) != ERROR_SUCCESS {
-            return None;
-        }
-        let mut buf = vec![0u8; size as usize + 2];
-        let mut size = buf.len() as u32;
-        if RegGetValueW(root(hive), &p, &n, RRF_RT_ANY, Some(&mut ty), Some(buf.as_mut_ptr() as *mut _), Some(&mut size)) != ERROR_SUCCESS {
-            return None;
-        }
-        buf.truncate(size as usize);
-        match ty {
-            REG_DWORD if buf.len() >= 4 => Some(Val::Dword(u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]))),
-            REG_SZ | REG_EXPAND_SZ => {
-                let w: Vec<u16> = buf.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&c| c != 0).collect();
-                Some(Val::Sz(String::from_utf16_lossy(&w)))
+        let mut got = None;
+        // a REG_EXPAND_SZ comes back expanded, which can be longer than the size first given: asked again then
+        for _ in 0..4 {
+            let mut size = 0u32;
+            if RegGetValueW(root(hive), &p, &n, RRF_RT_ANY, Some(&mut ty), None, Some(&mut size)) != ERROR_SUCCESS {
+                return None;
             }
-            REG_BINARY => Some(Val::Bin(buf)),
-            _ => None,
+            let mut buf = vec![0u8; size as usize + 2];
+            let mut size = buf.len() as u32;
+            match RegGetValueW(root(hive), &p, &n, RRF_RT_ANY, Some(&mut ty), Some(buf.as_mut_ptr() as *mut _), Some(&mut size)) {
+                ERROR_SUCCESS => {
+                    buf.truncate(size as usize);
+                    got = Some(buf);
+                    break;
+                }
+                ERROR_MORE_DATA => continue,
+                _ => return None,
+            }
         }
+        (ty, got?)
+    };
+    match ty {
+        REG_DWORD if buf.len() >= 4 => Some(Val::Dword(u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]))),
+        REG_SZ | REG_EXPAND_SZ => {
+            let w: Vec<u16> = buf.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&c| c != 0).collect();
+            Some(Val::Sz(String::from_utf16_lossy(&w)))
+        }
+        REG_BINARY => Some(Val::Bin(buf)),
+        _ => None,
+    }
+}
+
+/// Reads a registry value exactly as stored: its type and its bytes, a REG_EXPAND_SZ left unexpanded and a string
+/// left as it is (RegQueryValueExW changes nothing, where RegGetValueW would add a missing terminator). Ok(None): the
+/// value (or its key) doesn't exist; an error: it could not be read, which is not the same as "not there".
+pub fn read_raw(hive: Hive, path: &str, name: &str) -> Res<Option<Raw>> {
+    use windows::Win32::System::Registry::{KEY_QUERY_VALUE, RegOpenKeyExW, RegQueryValueExW};
+    unsafe {
+        let mut key = HKEY::default();
+        match RegOpenKeyExW(root(hive), &HSTRING::from(path), None, KEY_QUERY_VALUE, &mut key) {
+            ERROR_SUCCESS => {}
+            ERROR_FILE_NOT_FOUND => return Ok(None),
+            e => return win(e).map(|_| None),
+        }
+        let n = HSTRING::from(name);
+        let mut out = Err(Fail::Other("the value kept changing while it was read".into()));
+        // the value can grow between asking its size and reading it: asked again then
+        for _ in 0..4 {
+            let (mut ty, mut size) = (REG_VALUE_TYPE::default(), 0u32);
+            let r = RegQueryValueExW(key, &n, None, Some(&mut ty), None, Some(&mut size));
+            if r != ERROR_SUCCESS {
+                out = if r == ERROR_FILE_NOT_FOUND { Ok(None) } else { win(r).map(|_| None) };
+                break;
+            }
+            let mut data = vec![0u8; size as usize];
+            let mut size = data.len() as u32;
+            match RegQueryValueExW(key, &n, None, Some(&mut ty), Some(data.as_mut_ptr()), Some(&mut size)) {
+                ERROR_SUCCESS => {
+                    data.truncate(size as usize);
+                    out = Ok(Some(Raw { name: name.into(), ty: ty.0, data }));
+                    break;
+                }
+                ERROR_MORE_DATA => continue,
+                ERROR_FILE_NOT_FOUND => {
+                    out = Ok(None);
+                    break;
+                }
+                e => {
+                    out = win(e).map(|_| None);
+                    break;
+                }
+            }
+        }
+        let _ = RegCloseKey(key);
+        out
     }
 }
 
@@ -139,12 +195,16 @@ impl Backend for Real {
     fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val> {
         read_value(hive, path, name)
     }
+    fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>> {
+        read_raw(hive, path, name)
+    }
     fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res {
         may_write()?;
         let (ty, data): (REG_VALUE_TYPE, Vec<u8>) = match v {
             Val::Dword(d) => (REG_DWORD, d.to_le_bytes().to_vec()),
             Val::Sz(s) => (REG_SZ, s.encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()).collect()),
             Val::Bin(b) => (REG_BINARY, b.clone()),
+            Val::Raw { ty, data } => (REG_VALUE_TYPE(*ty), data.clone()),
         };
         unsafe {
             let mut key = HKEY::default();

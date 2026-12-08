@@ -12,7 +12,7 @@ use windows::{
         Foundation::CloseHandle,
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile},
-            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RegDeleteTreeW, RegSetKeyValueW},
+            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
             Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
         },
         UI::{
@@ -30,6 +30,55 @@ const NO_WINDOW: u32 = 0x0800_0000;
 
 fn local_appdata() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+/// Essais de l'installeur : PLUME_SETUP_SANDBOX, la même règle que PlumeSetup.exe (launcher) : rien au-delà des
+/// fichiers du bac à sable (pas de registre, pas de raccourci du vrai Bureau). Seulement dans un bac à sable, c'est-à-
+/// dire avec un LOCALAPPDATA qui n'est pas celui de cette personne : laissé dans son environnement, il ferait sauter
+/// le ménage d'une vraie désinstallation.
+pub fn sandbox() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| sandbox_for(std::env::var_os("PLUME_SETUP_SANDBOX").is_some(), &local_appdata(), real_local_appdata().as_deref()))
+}
+
+fn sandbox_for(asked: bool, local: &Path, real: Option<&Path>) -> bool {
+    asked && real.is_none_or(|real| !same_dir(real, local))
+}
+
+/// This user's own %LOCALAPPDATA%, as Windows keeps it (not the environment variable).
+fn real_local_appdata() -> Option<PathBuf> {
+    let mut buf = vec![0u16; 1024];
+    let mut bytes = (buf.len() * 2) as u32;
+    // REG_SZ or REG_EXPAND_SZ (%USERPROFILE%\AppData\Local), expanded by RegGetValueW
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"),
+            &HSTRING::from("Local AppData"),
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+            None,
+            Some(buf.as_mut_ptr() as _),
+            Some(&mut bytes),
+        )
+    }
+    .is_ok();
+    ok.then(|| PathBuf::from(String::from_utf16_lossy(&buf[..(bytes as usize / 2).min(buf.len())]).trim_end_matches('\0')))
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let key = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
+    key(a) == key(b)
+}
+
+/// Le nom du verrou « un Plume tourne » : dans un bac à sable, le sien (le vrai Plume Web de la personne, ouvert à
+/// côté, ne bloque pas la désinstallation de celui du bac à sable).
+fn mutex_name() -> String {
+    if !sandbox() {
+        return MUTEX.to_string();
+    }
+    let key = local_appdata().to_string_lossy().to_lowercase();
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    format!("{MUTEX}-{h:016x}")
 }
 
 /// Programme : %LOCALAPPDATA%\Programs\Plume (dossier standard des applications par utilisateur).
@@ -77,13 +126,13 @@ pub fn installed() -> bool {
 pub fn mark_running() {
     // la poignée reste ouverte jusqu'à la fermeture de Plume
     unsafe {
-        let _ = CreateMutexW(None, false, &HSTRING::from(MUTEX));
+        let _ = CreateMutexW(None, false, &HSTRING::from(mutex_name()));
     }
 }
 
 pub fn running() -> bool {
     unsafe {
-        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(MUTEX)) {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(mutex_name())) {
             Ok(h) => {
                 let _ = CloseHandle(h);
                 true
@@ -137,6 +186,10 @@ pub fn register(with_desktop: bool) -> bool {
     choose_lang(); // (the descriptions Windows shows in Default apps, written below)
     let (dir, exe) = (install_dir(), exe());
     let mut ok = shortcut(&start_menu().join(LNK), &exe).is_ok();
+    // bac à sable : le menu Démarrer suit APPDATA (celui du bac à sable) ; ni Bureau ni registre réels
+    if sandbox() {
+        return ok;
+    }
     // before 1.3.2 the shortcuts were named "Plume": the Start menu one goes, a desktop one is renamed (kept if it was there)
     let _ = std::fs::remove_file(start_menu().join(OLD_LNK));
     let old_desktop = desktop().map(|d| d.join(OLD_LNK)).filter(|p| p.is_file());
@@ -204,19 +257,24 @@ pub fn uninstall(quiet: bool) -> i32 {
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
         );
 
+    // bac à sable : ses fichiers seulement (son menu Démarrer suit APPDATA) ; le vrai Bureau et le vrai registre
+    // appartiennent au Plume Web installé de la personne
+    let sandbox = sandbox();
     for name in [LNK, OLD_LNK] {
         let _ = std::fs::remove_file(start_menu().join(name));
-        if let Some(d) = desktop() {
+        if let Some(d) = desktop().filter(|_| !sandbox) {
             let _ = std::fs::remove_file(d.join(name));
         }
     }
     let suite = in_suite();
-    if !suite {
+    if !suite && !sandbox {
         unsafe {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY));
         }
     }
-    crate::defbrowser::unregister();
+    if !sandbox {
+        crate::defbrowser::unregister();
+    }
     remove_own(&data_dir(), &install_dir(), wipe);
     // Un exe en cours d'exécution ne peut pas s'effacer : cmd le fera une fois Plume fermé. Avec Plume Suite, seuls
     // les fichiers du navigateur partent ; le dossier garde les autres applications.
@@ -326,6 +384,21 @@ pub fn cleanup() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_sandbox_switch_works_only_in_a_sandbox() {
+        let real = std::path::Path::new(r"C:\Users\x\AppData\Local");
+        assert!(super::sandbox_for(true, std::path::Path::new(r"C:\t\suite-test\local"), Some(real)));
+        // left set in a person's own environment: ignored, the real clean-up runs
+        assert!(!super::sandbox_for(true, std::path::Path::new(r"C:\Users\x\AppData\Local\"), Some(real)));
+        assert!(!super::sandbox_for(true, std::path::Path::new(r"c:\users\X\appdata\local"), Some(real)));
+        assert!(!super::sandbox_for(false, std::path::Path::new(r"C:\t\suite-test\local"), Some(real)));
+        // this user's folder as Windows keeps it is read, expanded
+        let mine = super::real_local_appdata().expect("User Shell Folders");
+        assert!(mine.is_absolute() && !mine.to_string_lossy().contains('%'), "{}", mine.display());
+        // this test process is not in a sandbox: the lock keeps the name every Plume Web looks for
+        assert!(!super::sandbox() && super::mutex_name() == super::MUTEX);
+    }
+
     #[test]
     fn folders() {
         assert!(super::install_dir().ends_with(r"Programs\Plume"));

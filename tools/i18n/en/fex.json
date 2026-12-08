@@ -1317,6 +1317,97 @@
    "n": 0,
    "en": "Clear filters",
    "fr": "Effacer les filtres"
+  },
+  {
+   "id": 188,
+   "field": "up_title",
+   "n": 0,
+   "en": "Already on the server",
+   "fr": "Déjà sur le serveur"
+  },
+  {
+   "id": 189,
+   "field": "up_one",
+   "n": 0,
+   "en": "{} is already in this folder of {}.",
+   "fr": "{} est déjà dans ce dossier de {}."
+  },
+  {
+   "id": 190,
+   "field": "up_many",
+   "n": 0,
+   "en": "Names already in this folder of {}: {}",
+   "fr": "Noms déjà dans ce dossier de {} : {}"
+  },
+  {
+   "id": 191,
+   "field": "up_text",
+   "n": 0,
+   "en": "A server has no recycle bin: a replaced file is gone for good.",
+   "fr": "Un serveur n'a pas de corbeille : un fichier remplacé est perdu."
+  },
+  {
+   "id": 192,
+   "field": "btn_replace",
+   "n": 0,
+   "en": "Replace",
+   "fr": "Remplacer"
+  },
+  {
+   "id": 193,
+   "field": "btn_keep_both",
+   "n": 0,
+   "en": "Keep both",
+   "fr": "Garder les deux"
+  },
+  {
+   "id": 194,
+   "field": "btn_skip",
+   "n": 0,
+   "en": "Skip",
+   "fr": "Ignorer"
+  },
+  {
+   "id": 195,
+   "field": "risky_title",
+   "n": 0,
+   "en": "Open a file that can run programs?",
+   "fr": "Ouvrir un fichier qui peut lancer du code ?"
+  },
+  {
+   "id": 196,
+   "field": "risky_from",
+   "n": 0,
+   "en": "{} from {}",
+   "fr": "{} venant de {}"
+  },
+  {
+   "id": 197,
+   "field": "risky_text",
+   "n": 0,
+   "en": "Open it only if you trust this server and this file.",
+   "fr": "À ouvrir seulement si ce serveur et ce fichier sont sûrs."
+  },
+  {
+   "id": 198,
+   "field": "too_big",
+   "n": 0,
+   "en": "Not enough free space: the archive needs {}, the drive has {} free.",
+   "fr": "Pas assez d'espace libre : l'archive a besoin de {}, le disque a {} de libre."
+  },
+  {
+   "id": 199,
+   "field": "grew",
+   "n": 0,
+   "en": "Extraction stopped: the archive holds more than it says.",
+   "fr": "Extraction arrêtée : l'archive contient plus qu'elle ne l'annonce."
+  },
+  {
+   "id": 200,
+   "field": "disk_full",
+   "n": 0,
+   "en": "Extraction stopped: the drive is running out of space.",
+   "fr": "Extraction arrêtée : le disque manque de place."
   }
  ]
 }

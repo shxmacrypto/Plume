@@ -104,6 +104,9 @@ pub struct Settings {
     pub foryou: bool,
     /// The listening history (history.tsv, on this PC only), for the Recap and "For you". Off: nothing is kept.
     pub history: bool,
+    /// "Play on": the output Plume Music plays to (Windows' endpoint id), "" for Windows' default output. Windows' own
+    /// default is never changed.
+    pub output: String,
     /// The person's own DeepL key, to translate lyrics with DeepL ("": MyMemory's free service, no key).
     pub deepl_key: String,
     /// settings.json was there but could not be read (another program held it): never written over this session.
@@ -136,6 +139,7 @@ impl Default for Settings {
             preset: "Flat".into(),
             eq_auto: true,
             volume: 0.8,
+            output: String::new(),
             autoplay: true,
             explicit: true,
             version: String::new(),

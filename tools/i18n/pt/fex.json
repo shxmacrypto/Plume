@@ -186,5 +186,18 @@
 "184": "De 100 MB a 1 GB",
 "185": "Maior que 1 GB",
 "186": "Data de criação",
-"187": "Limpar filtros"
+"187": "Limpar filtros",
+"188": "Já está no servidor",
+"189": "{} já está nesta pasta de {}.",
+"190": "Nomes que já estão nesta pasta de {}: {}",
+"191": "Um servidor não tem lixeira: um arquivo substituído se perde para sempre.",
+"192": "Substituir",
+"193": "Manter ambos",
+"194": "Ignorar",
+"195": "Abrir um arquivo que pode executar programas?",
+"196": "{} de {}",
+"197": "Abra-o só se você confiar neste servidor e neste arquivo.",
+"198": "Espaço livre insuficiente: o arquivo compactado precisa de {}, a unidade tem {} livres.",
+"199": "Extração interrompida: o arquivo compactado contém mais do que informa.",
+"200": "Extração interrompida: a unidade está ficando sem espaço."
 }

@@ -235,6 +235,11 @@ fn state(app: &mut App) -> Value {
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
         "clip_pending": app.clip.is_some(),
         "hello_on": app.hello_on,
+        "hello_ok": app.hello_ok,
+        // the settings rows' lines under their names: text, box drawn, height needed, the row, the control's left edge
+        "subs": app.subs_drawn.iter().map(|(s, r, need, row, ctl)| json!({
+            "text": s, "rect": [r.x, r.y, r.w, r.h], "need": need, "row": [row.x, row.y, row.w, row.h], "ctl_x": ctl,
+        })).collect::<Vec<_>>(),
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),
         "dark": app.t.dark,
         "page_h": app.page_h,

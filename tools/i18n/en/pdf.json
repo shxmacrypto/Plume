@@ -318,6 +318,21 @@
    "fr": "Mot de passe nécessaire"
   },
   {
+   "id": 113,
+   "en": "The protection can't be kept",
+   "fr": "La protection ne peut pas être gardée"
+  },
+  {
+   "id": 114,
+   "en": "“{name}” is protected (password, permissions), and Plume PDF can't write that protection again. Save a copy without any protection, or cancel?",
+   "fr": "« {name} » est protégé (mot de passe, autorisations), et Plume PDF ne peut pas réécrire cette protection. Enregistrer une copie sans aucune protection, ou annuler ?"
+  },
+  {
+   "id": 115,
+   "en": "Save without protection",
+   "fr": "Enregistrer sans protection"
+  },
+  {
    "id": 63,
    "en": "That password is not right. Try again.",
    "fr": "Ce mot de passe n'est pas le bon. Réessayez."

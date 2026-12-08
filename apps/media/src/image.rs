@@ -416,15 +416,43 @@ unsafe fn write_source(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &
     }
 }
 
+/// Bits a pixel takes in a WIC pixel format.
+fn bits_per_pixel(wic: &IWICImagingFactory, format: &GUID) -> Option<u32> {
+    unsafe {
+        let info: IWICPixelFormatInfo = windows::core::Interface::cast(&wic.CreateComponentInfo(format).ok()?).ok()?;
+        info.GetBitsPerPixel().ok()
+    }
+}
+
 /// How a rotation was kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rotated {
     /// In the file, without touching the picture (JPEG's EXIF orientation).
     Lossless,
-    /// The file was rewritten (PNG, BMP, TIFF: lossless formats).
+    /// The file was rewritten (PNG, BMP, TIFF: lossless formats), with its pixel format, colour profile,
+    /// resolution and metadata.
     Rewritten,
     /// Only in Plume Media (formats it cannot write).
     ViewOnly,
+    /// Nothing was written: rewriting the file would lose this (the person chooses; see `rotate_file_with`).
+    WouldLose(Losses),
+}
+
+/// What a file rewritten by a rotation could not keep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Losses {
+    /// Its pixel format (16 bits a channel, a palette…): the file format cannot write it back.
+    pub depth: bool,
+    /// Its colour profile.
+    pub profile: bool,
+    /// Its metadata (EXIF, XMP, text…).
+    pub metadata: bool,
+}
+
+impl Losses {
+    pub fn any(self) -> bool {
+        self.depth || self.profile || self.metadata
+    }
 }
 
 /// EXIF orientation ↔ (quarter turns clockwise, mirrored first).
@@ -455,7 +483,13 @@ pub fn orientation_from(turns: u32, mirrored: bool) -> u32 {
 
 /// Turns a picture by `turns` quarter turns clockwise, in the file when its format allows it without loss.
 /// The file keeps its modification date (the timeline does not move it).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn rotate_file(path: &Path, turns: u32) -> Result<Rotated, String> {
+    rotate_file_with(path, turns, false)
+}
+
+/// As `rotate_file`; `accept_loss`: the person agreed to lose what `Rotated::WouldLose` named.
+pub fn rotate_file_with(path: &Path, turns: u32, accept_loss: bool) -> Result<Rotated, String> {
     let turns = turns % 4;
     if turns == 0 {
         return Ok(Rotated::Lossless);
@@ -493,23 +527,21 @@ pub fn rotate_file(path: &Path, turns: u32) -> Result<Rotated, String> {
     };
     let wic = wic().ok_or("WIC")?;
     let tmp = path.with_extension("plume-tmp");
-    let done = (|| unsafe {
-        let dec = decoder(&wic, path).ok()?;
-        if dec.GetFrameCount().ok()? != 1 {
-            return None;
+    let done = unsafe { rewrite_turned(&wic, path, &tmp, turns, format, accept_loss) };
+    match done {
+        Turned::Written => {}
+        Turned::WouldLose(l) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Ok(Rotated::WouldLose(l));
         }
-        let frame = dec.GetFrame(0).ok()?;
-        let r = wic.CreateBitmapFlipRotator().ok()?;
-        let t = [WICBitmapTransformRotate0, WICBitmapTransformRotate90, WICBitmapTransformRotate180, WICBitmapTransformRotate270][turns as usize];
-        r.Initialize(&frame, t).ok()?;
-        // read fully before the file is replaced
-        let bmp = wic.CreateBitmapFromSource(&r, WICBitmapCacheOnLoad).ok()?;
-        drop(dec);
-        write_source(&wic, &bmp.into(), &tmp, format)
-    })();
-    if done.is_none() {
-        let _ = std::fs::remove_file(&tmp);
-        return Ok(Rotated::ViewOnly);
+        Turned::Failed => {
+            let _ = std::fs::remove_file(&tmp);
+            return Ok(Rotated::ViewOnly);
+        }
+        Turned::Bad(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
     }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -517,6 +549,272 @@ pub fn rotate_file(path: &Path, turns: u32) -> Result<Rotated, String> {
     })?;
     keep_date(path);
     Ok(Rotated::Rewritten)
+}
+
+/// How a turned PNG/BMP/TIFF was written.
+enum Turned {
+    Written,
+    /// Not written: this would be lost.
+    WouldLose(Losses),
+    /// Not a picture WIC can turn and write (several frames, no codec…): turned in Plume Media only.
+    Failed,
+    /// Written, but what was written is not the picture turned: the original stays.
+    Bad(String),
+}
+
+/// The colour profiles of a frame (ICC, or EXIF's colour space).
+unsafe fn color_contexts(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> Vec<IWICColorContext> {
+    unsafe {
+        let mut n = 0;
+        if frame.GetColorContexts(&mut [], &mut n).is_err() || n == 0 {
+            return Vec::new();
+        }
+        let mut cc: Vec<Option<IWICColorContext>> = (0..n.min(16)).map(|_| wic.CreateColorContext().ok()).collect();
+        if cc.iter().any(|c| c.is_none()) || frame.GetColorContexts(&mut cc, &mut n).is_err() {
+            return Vec::new();
+        }
+        cc.into_iter().flatten().take(n as usize).collect()
+    }
+}
+
+/// What a colour profile says, to compare two of them.
+unsafe fn profile_of(c: &IWICColorContext) -> (i32, Vec<u8>, u32) {
+    unsafe {
+        let kind = c.GetType().map_or(-1, |t| t.0);
+        let mut len = 0;
+        let _ = c.GetProfileBytes(&mut [], &mut len);
+        let mut b = vec![0u8; len.min(64 << 20) as usize];
+        if !b.is_empty() && c.GetProfileBytes(&mut b, &mut len).is_err() {
+            b.clear();
+        }
+        (kind, b, c.GetExifColorSpace().unwrap_or(0))
+    }
+}
+
+/// The kinds of metadata blocks of a frame (EXIF, XMP, tEXt, IFD…).
+unsafe fn block_kinds(frame: &IWICBitmapFrameDecode) -> (Option<IWICMetadataBlockReader>, Vec<GUID>) {
+    unsafe {
+        let Ok(r) = windows::core::Interface::cast::<IWICMetadataBlockReader>(frame) else { return (None, Vec::new()) };
+        let n = r.GetCount().unwrap_or(0);
+        let kinds = (0..n).filter_map(|i| r.GetReaderByIndex(i).ok()?.GetMetadataFormat().ok()).collect();
+        (Some(r), kinds)
+    }
+}
+
+/// TIFF's compression tag → the TIFF encoder's `TiffCompressionMethod` option (WICTiffCompressionOption).
+fn tiff_compression(tag: u32) -> Option<u8> {
+    Some(match tag {
+        1 => 1,
+        3 => 2,
+        4 => 3,
+        5 => 4,
+        32773 => 5,
+        8 | 32946 => 6,
+        _ => return None,
+    })
+}
+
+/// Sets one option of an encoder frame.
+unsafe fn set_option(props: &windows::Win32::System::Com::StructuredStorage::IPropertyBag2, name: &str, v: windows::Win32::System::Variant::VARIANT) {
+    use windows::Win32::System::Com::StructuredStorage::PROPBAG2;
+    let mut wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    let bag = PROPBAG2 { pstrName: windows::core::PWSTR(wide.as_mut_ptr()), ..Default::default() };
+    unsafe {
+        let _ = props.Write(1, &bag, &v);
+    }
+}
+
+/// The picture of `path` turned by `turns` quarter turns, written to `tmp` in the same format with what the
+/// original holds besides its pixels: the pixel format (16 bits a channel stays 16 bits, a palette stays a
+/// palette), the colour profiles, the resolution (its two values swapped by a quarter turn) and every metadata
+/// block (EXIF, XMP, IPTC, PNG text, TIFF tags), copied block by block (IWICMetadataBlockWriter::
+/// InitializeFromBlockReader). If the format cannot keep one of them, nothing is written unless `accept_loss`.
+/// Then the file written is decoded and compared with the picture turned (size, pixel format, every pixel,
+/// profiles, resolution, metadata kinds) before it may replace the original.
+unsafe fn rewrite_turned(wic: &IWICImagingFactory, path: &Path, tmp: &Path, turns: u32, format: Format, accept_loss: bool) -> Turned {
+    unsafe {
+        let Ok(dec) = decoder(wic, path) else { return Turned::Failed };
+        if dec.GetFrameCount().ok() != Some(1) {
+            return Turned::Failed;
+        }
+        let Ok(frame) = dec.GetFrame(0) else { return Turned::Failed };
+        let Ok(src_fmt) = frame.GetPixelFormat() else { return Turned::Failed };
+        let (mut dx, mut dy) = (0.0f64, 0.0f64);
+        let _ = frame.GetResolution(&mut dx, &mut dy);
+        if turns % 2 == 1 {
+            std::mem::swap(&mut dx, &mut dy);
+        }
+        let contexts = color_contexts(wic, &frame);
+        let (blocks, kinds) = block_kinds(&frame);
+        let palette = wic.CreatePalette().ok().filter(|p| frame.CopyPalette(p).is_ok());
+        let compression = if format == Format::Tiff {
+            frame.GetMetadataQueryReader().ok().and_then(|q| meta_u32(&q, "/ifd/{ushort=259}")).and_then(tiff_compression)
+        } else {
+            None
+        };
+        let Ok(r) = wic.CreateBitmapFlipRotator() else { return Turned::Failed };
+        let t = [WICBitmapTransformRotate0, WICBitmapTransformRotate90, WICBitmapTransformRotate180, WICBitmapTransformRotate270][turns as usize % 4];
+        if r.Initialize(&frame, t).is_err() {
+            return Turned::Failed;
+        }
+        // read fully before the file is replaced
+        let Ok(bmp) = wic.CreateBitmapFromSource(&r, WICBitmapCacheOnLoad) else { return Turned::Failed };
+        let (mut w, mut h) = (0, 0);
+        if bmp.GetSize(&mut w, &mut h).is_err() || w == 0 || h == 0 {
+            return Turned::Failed;
+        }
+
+        let mut loss = Losses::default();
+        let fmt = {
+            let Ok(stream) = wic.CreateStream() else { return Turned::Failed };
+            if stream.InitializeFromFilename(&HSTRING::from(tmp), windows::Win32::Foundation::GENERIC_WRITE.0).is_err() {
+                return Turned::Failed;
+            }
+            let Ok(enc) = wic.CreateEncoder(&format.container(), std::ptr::null()) else { return Turned::Failed };
+            if enc.Initialize(&stream, WICBitmapEncoderNoCache).is_err() {
+                return Turned::Failed;
+            }
+            let (mut f, mut props) = (None, None);
+            if enc.CreateNewFrame(&mut f, &mut props).is_err() {
+                return Turned::Failed;
+            }
+            let Some(f) = f else { return Turned::Failed };
+            if let Some(props) = &props {
+                if format == Format::Bmp {
+                    // BMP keeps an alpha channel only with this header
+                    set_option(props, "EnableV5Header32bppBGRA", true.into());
+                }
+                if let Some(c) = compression {
+                    set_option(props, "TiffCompressionMethod", c.into());
+                }
+            }
+            if f.Initialize(props.as_ref()).is_err() || f.SetSize(w, h).is_err() {
+                return Turned::Failed;
+            }
+            if dx > 0.0 && dy > 0.0 {
+                let _ = f.SetResolution(dx, dy);
+            }
+            let mut fmt = src_fmt;
+            if f.SetPixelFormat(&mut fmt).is_err() {
+                return Turned::Failed;
+            }
+            loss.depth = fmt != src_fmt;
+            if let Some(p) = &palette
+                && fmt == src_fmt
+                && f.SetPalette(p).is_err()
+            {
+                loss.depth = true;
+            }
+            if !contexts.is_empty() {
+                let list: Vec<Option<IWICColorContext>> = contexts.iter().cloned().map(Some).collect();
+                loss.profile = f.SetColorContexts(&list).is_err();
+            }
+            if let Some(b) = &blocks
+                && !kinds.is_empty()
+            {
+                loss.metadata = match windows::core::Interface::cast::<IWICMetadataBlockWriter>(&f) {
+                    Ok(wr) => wr.InitializeFromBlockReader(b).is_err(),
+                    Err(_) => true,
+                };
+            }
+            if loss.any() && !accept_loss {
+                return Turned::WouldLose(loss);
+            }
+            let src: IWICBitmapSource = if fmt == src_fmt {
+                bmp.clone().into()
+            } else {
+                let Ok(conv) = wic.CreateFormatConverter() else { return Turned::Failed };
+                if conv.Initialize(&bmp, &fmt, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).is_err() {
+                    return Turned::Failed;
+                }
+                conv.into()
+            };
+            if f.WriteSource(&src, std::ptr::null()).is_err() || f.Commit().is_err() || enc.Commit().is_err() {
+                return Turned::Failed;
+            }
+            fmt
+        };
+        drop(blocks);
+        drop(frame);
+        drop(dec);
+        // the file written, read back
+        let want: IWICBitmapSource = if fmt == src_fmt {
+            bmp.into()
+        } else {
+            match wic.CreateFormatConverter() {
+                Ok(conv) if conv.Initialize(&bmp, &fmt, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).is_ok() => conv.into(),
+                _ => return Turned::Bad("check".into()),
+            }
+        };
+        let profiles: Vec<_> = if loss.profile { Vec::new() } else { contexts.iter().map(|c| profile_of(c)).collect() };
+        let kinds = if loss.metadata { Vec::new() } else { kinds };
+        match check_written(wic, tmp, &want, fmt, (w, h), (dx, dy), &profiles, &kinds) {
+            Ok(()) => Turned::Written,
+            Err(e) => Turned::Bad(e),
+        }
+    }
+}
+
+/// The file at `tmp` holds exactly `want` (pixel for pixel, in `fmt`), with these profiles, this resolution and
+/// at least these kinds of metadata blocks.
+#[allow(clippy::too_many_arguments)]
+unsafe fn check_written(
+    wic: &IWICImagingFactory,
+    tmp: &Path,
+    want: &IWICBitmapSource,
+    fmt: GUID,
+    size: (u32, u32),
+    dpi: (f64, f64),
+    profiles: &[(i32, Vec<u8>, u32)],
+    kinds: &[GUID],
+) -> Result<(), String> {
+    unsafe {
+        let bad = |what: &str| Err(format!("the rotated file differs: {what}"));
+        let dec = decoder(wic, tmp)?;
+        if dec.GetFrameCount().ok() != Some(1) {
+            return bad("frames");
+        }
+        let f = dec.GetFrame(0).map_err(|e| e.message())?;
+        let (mut w, mut h) = (0, 0);
+        f.GetSize(&mut w, &mut h).map_err(|e| e.message())?;
+        if (w, h) != size {
+            return bad("size");
+        }
+        if f.GetPixelFormat().ok() != Some(fmt) {
+            return bad("pixel format");
+        }
+        let (mut dx, mut dy) = (0.0f64, 0.0f64);
+        let _ = f.GetResolution(&mut dx, &mut dy);
+        if dpi.0 > 0.0 && dpi.1 > 0.0 && ((dx - dpi.0).abs() > 0.05 || (dy - dpi.1).abs() > 0.05) {
+            return bad("resolution");
+        }
+        let got: Vec<_> = color_contexts(wic, &f).iter().map(|c| profile_of(c)).collect();
+        if got != profiles {
+            return bad("colour profile");
+        }
+        let (_, got) = block_kinds(&f);
+        if kinds.iter().any(|k| !got.contains(k)) {
+            return bad("metadata");
+        }
+        let bpp = bits_per_pixel(wic, &fmt).ok_or("pixel format")?;
+        let stride = (w as u64 * bpp as u64).div_ceil(8);
+        let band = (((8u64 << 20) / stride.max(1)).max(1)).min(h as u64) as u32;
+        let stride = u32::try_from(stride).map_err(|_| "too big")?;
+        let (mut a, mut b) = (vec![0u8; stride as usize * band as usize], vec![0u8; stride as usize * band as usize]);
+        let mut y = 0;
+        while y < h {
+            let n = band.min(h - y);
+            let rc = WICRect { X: 0, Y: y as i32, Width: w as i32, Height: n as i32 };
+            let len = stride as usize * n as usize;
+            want.CopyPixels(&rc, stride, &mut a[..len]).map_err(|e| e.message())?;
+            f.CopyPixels(&rc, stride, &mut b[..len]).map_err(|e| e.message())?;
+            if a[..len] != b[..len] {
+                return bad("pixels");
+            }
+            y += n;
+        }
+        Ok(())
+    }
 }
 
 /// Where the EXIF block (TIFF header onward) of a JPEG starts and ends, and where its APP1 segment starts.
@@ -768,6 +1066,297 @@ mod tests {
         assert_eq!(jpeg_orientation(&std::fs::read(&p).unwrap()), Some(6));
         assert!(decode(&p, 64).is_ok());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- M1: a PNG/TIFF turned keeps its depth, colour profile, resolution and metadata ----
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c = 0xFFFF_FFFFu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    }
+    /// zlib with "stored" blocks (no compression): enough for PNG.
+    fn zlib(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x78, 0x01];
+        let chunks: Vec<&[u8]> = if data.is_empty() { vec![&[]] } else { data.chunks(65535).collect() };
+        for (i, c) in chunks.iter().enumerate() {
+            out.push(u8::from(i + 1 == chunks.len()));
+            out.extend_from_slice(&(c.len() as u16).to_le_bytes());
+            out.extend_from_slice(&(!(c.len() as u16)).to_le_bytes());
+            out.extend_from_slice(c);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in data {
+            a = (a + x as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        out.extend_from_slice(&((b << 16) | a).to_be_bytes());
+        out
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        let mut c = kind.to_vec();
+        c.extend_from_slice(body);
+        out.extend_from_slice(&c);
+        out.extend_from_slice(&crc32(&c).to_be_bytes());
+    }
+    /// A small ICC profile (header only, no tags): what matters is that its bytes come back.
+    fn icc() -> Vec<u8> {
+        let mut p = vec![0u8; 132];
+        p[0..4].copy_from_slice(&132u32.to_be_bytes());
+        p[8] = 2;
+        p[12..16].copy_from_slice(b"mntr");
+        p[16..20].copy_from_slice(b"RGB ");
+        p[20..24].copy_from_slice(b"XYZ ");
+        p[36..40].copy_from_slice(b"acsp");
+        p[44..48].copy_from_slice(b"Plum");
+        p
+    }
+    /// 16-bit RGB, 3 x 2 pixels, all different.
+    fn samples16() -> Vec<u16> {
+        (0..18u16).map(|i| i * 3000 + 17).collect()
+    }
+    /// A 16-bit PNG with an ICC profile, two text chunks and a resolution of 300 x 150 dpi.
+    fn png16() -> Vec<u8> {
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&3u32.to_be_bytes());
+        ihdr.extend_from_slice(&2u32.to_be_bytes());
+        ihdr.extend_from_slice(&[16, 2, 0, 0, 0]);
+        chunk(&mut out, b"IHDR", &ihdr);
+        let mut iccp = b"Plume test\0\0".to_vec();
+        iccp.extend_from_slice(&zlib(&icc()));
+        chunk(&mut out, b"iCCP", &iccp);
+        let mut phys = Vec::new();
+        phys.extend_from_slice(&11811u32.to_be_bytes());
+        phys.extend_from_slice(&5906u32.to_be_bytes());
+        phys.push(1);
+        chunk(&mut out, b"pHYs", &phys);
+        chunk(&mut out, b"tEXt", b"Title\0Plume test picture");
+        chunk(&mut out, b"tEXt", b"Author\0Plume Media test");
+        let s = samples16();
+        let mut raw = Vec::new();
+        for row in s.chunks(9) {
+            raw.push(0);
+            for v in row {
+                raw.extend_from_slice(&v.to_be_bytes());
+            }
+        }
+        chunk(&mut out, b"IDAT", &zlib(&raw));
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+    /// A 16-bit RGB TIFF (little endian, uncompressed), 3 x 2, with 300 x 150 dpi, a Make, an ICC profile and an
+    /// EXIF directory with the date the picture was taken.
+    fn tiff16() -> Vec<u8> {
+        let p = icc();
+        let pixels: Vec<u8> = samples16().iter().flat_map(|v| v.to_le_bytes()).collect();
+        // layout: header 8, IFD at 8 (15 entries), then the values
+        let n = 15u16;
+        let ifd_end = 8 + 2 + n as u32 * 12 + 4;
+        let (bps, make, xres, yres, exif, iccat) = (ifd_end, ifd_end + 6, ifd_end + 12, ifd_end + 20, ifd_end + 28, ifd_end + 28 + 18);
+        let date_at = iccat + p.len() as u32;
+        let data_at = date_at + 20;
+        let mut d = b"II*\0".to_vec();
+        d.extend_from_slice(&8u32.to_le_bytes());
+        d.extend_from_slice(&n.to_le_bytes());
+        let mut e = |tag: u16, typ: u16, count: u32, val: u32| {
+            d.extend_from_slice(&tag.to_le_bytes());
+            d.extend_from_slice(&typ.to_le_bytes());
+            d.extend_from_slice(&count.to_le_bytes());
+            d.extend_from_slice(&val.to_le_bytes());
+        };
+        e(256, 3, 1, 3);
+        e(257, 3, 1, 2);
+        e(258, 3, 3, bps);
+        e(259, 3, 1, 1);
+        e(262, 3, 1, 2);
+        e(271, 2, 6, make);
+        e(273, 4, 1, data_at);
+        e(277, 3, 1, 3);
+        e(278, 3, 1, 2);
+        e(279, 4, 1, pixels.len() as u32);
+        e(282, 5, 1, xres);
+        e(283, 5, 1, yres);
+        e(296, 3, 1, 2);
+        e(34665, 4, 1, exif);
+        e(34675, 7, p.len() as u32, iccat);
+        d.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(d.len() as u32, bps);
+        for _ in 0..3 {
+            d.extend_from_slice(&16u16.to_le_bytes());
+        }
+        d.extend_from_slice(b"Plume\0");
+        d.extend_from_slice(&300u32.to_le_bytes());
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d.extend_from_slice(&150u32.to_le_bytes());
+        d.extend_from_slice(&1u32.to_le_bytes());
+        // EXIF directory: one entry, DateTimeOriginal
+        d.extend_from_slice(&1u16.to_le_bytes());
+        d.extend_from_slice(&36867u16.to_le_bytes());
+        d.extend_from_slice(&2u16.to_le_bytes());
+        d.extend_from_slice(&20u32.to_le_bytes());
+        d.extend_from_slice(&date_at.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(d.len() as u32, iccat);
+        d.extend_from_slice(&p);
+        d.extend_from_slice(b"2024:01:02 03:04:05\0");
+        d.extend_from_slice(&pixels);
+        d
+    }
+
+    /// What a picture file holds, read back through WIC.
+    #[derive(Debug, PartialEq)]
+    struct Snap {
+        size: (u32, u32),
+        format: GUID,
+        dpi: (i64, i64),
+        profiles: Vec<Vec<u8>>,
+        meta: Vec<(String, Option<String>)>,
+        pixels: Vec<u8>,
+    }
+
+    fn snap(path: &Path, queries: &[&str]) -> Snap {
+        unsafe {
+            let wic = wic().unwrap();
+            let dec = decoder(&wic, path).unwrap();
+            let f = dec.GetFrame(0).unwrap();
+            let (mut w, mut h) = (0, 0);
+            f.GetSize(&mut w, &mut h).unwrap();
+            let format = f.GetPixelFormat().unwrap();
+            let (mut dx, mut dy) = (0.0, 0.0);
+            f.GetResolution(&mut dx, &mut dy).unwrap();
+            let mut n = 0;
+            let _ = f.GetColorContexts(&mut [], &mut n);
+            let mut cc: Vec<Option<IWICColorContext>> = (0..n).map(|_| wic.CreateColorContext().ok()).collect();
+            if n > 0 {
+                f.GetColorContexts(&mut cc, &mut n).unwrap();
+            }
+            let profiles = cc
+                .iter()
+                .flatten()
+                .map(|c| {
+                    let mut len = 0;
+                    let _ = c.GetProfileBytes(&mut [], &mut len);
+                    let mut b = vec![0u8; len as usize];
+                    let _ = c.GetProfileBytes(&mut b, &mut len);
+                    b
+                })
+                .collect();
+            let q = f.GetMetadataQueryReader().ok();
+            let meta = queries
+                .iter()
+                .map(|name| {
+                    let v = q.as_ref().and_then(|q| {
+                        let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+                        let mut v = PROPVARIANT::default();
+                        q.GetMetadataByName(PCWSTR(wide.as_ptr()), &mut v).ok()?;
+                        windows::core::BSTR::try_from(&v).ok().map(|b| b.to_string())
+                    });
+                    (name.to_string(), v)
+                })
+                .collect();
+            let stride = (w * bits_per_pixel(&wic, &format).unwrap()).div_ceil(8);
+            let mut pixels = vec![0u8; (stride * h) as usize];
+            f.CopyPixels(std::ptr::null(), stride, &mut pixels).unwrap();
+            Snap { size: (w, h), format, dpi: ((dx * 10.0).round() as i64, (dy * 10.0).round() as i64), profiles, meta, pixels }
+        }
+    }
+
+    fn com() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+    }
+
+    fn turn_checks(name: &str, bytes: &[u8], queries: &[&str]) {
+        com();
+        let dir = std::env::temp_dir().join(format!("plume-media-m1-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        let before = snap(&p, queries);
+        assert!(before.meta.iter().all(|m| m.1.is_some()), "the test file itself: {:?}", before.meta);
+        assert_eq!(before.profiles, vec![icc()], "the test file itself");
+        assert_eq!(rotate_file(&p, 1), Ok(Rotated::Rewritten), "{name}");
+        let once = snap(&p, queries);
+        assert_eq!(once.size, (before.size.1, before.size.0), "{name}: size");
+        assert_eq!(once.format, before.format, "{name}: pixel format (bit depth)");
+        assert_eq!(once.dpi, (before.dpi.1, before.dpi.0), "{name}: resolution");
+        assert_eq!(once.profiles, before.profiles, "{name}: colour profile");
+        assert_eq!(once.meta, before.meta, "{name}: metadata");
+        // the pixels, turned: 16-bit RGB, 6 bytes a pixel; new (x, y) = (h - 1 - y, x)
+        let (w, h) = before.size;
+        let bpp = 6;
+        for y in 0..h {
+            for x in 0..w {
+                let (nx, ny) = (h - 1 - y, x);
+                let a = ((y * w + x) * bpp) as usize;
+                let b = ((ny * h + nx) * bpp) as usize;
+                assert_eq!(once.pixels[b..b + 6], before.pixels[a..a + 6], "{name}: pixel {x},{y}");
+            }
+        }
+        for _ in 0..3 {
+            assert_eq!(rotate_file(&p, 1), Ok(Rotated::Rewritten), "{name}");
+        }
+        assert_eq!(snap(&p, queries), before, "{name}: four turns bring the picture back as it was");
+        // nothing left beside it
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m1_png16_keeps_depth_profile_resolution_and_text() {
+        turn_checks("a.png", &png16(), &["/[0]tEXt/{str=Title}", "/[1]tEXt/{str=Author}"]);
+    }
+
+    #[test]
+    fn m1_tiff16_keeps_depth_profile_resolution_and_exif() {
+        turn_checks("a.tif", &tiff16(), &["/ifd/{ushort=271}", "/ifd/exif/{ushort=36867}"]);
+    }
+
+    /// M1: a format that cannot keep something is not rewritten without the person's word.
+    #[test]
+    fn m1_a_loss_is_asked_never_silent() {
+        com();
+        // a 32-bit floating point grey TIFF: WIC reads it, its TIFF encoder cannot write it
+        let n = 9u16;
+        let px: Vec<u8> = [0.0f32, 0.25, 0.5, 0.75, 1.0, 0.125].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let data_at = 8 + 2 + n as u32 * 12 + 4;
+        let mut d = b"II*\0".to_vec();
+        d.extend_from_slice(&8u32.to_le_bytes());
+        d.extend_from_slice(&n.to_le_bytes());
+        for (tag, typ, val) in
+            [(256u16, 3u16, 3u32), (257, 3, 2), (258, 3, 32), (259, 3, 1), (262, 3, 1), (273, 4, data_at), (277, 3, 1), (279, 4, 24), (339, 3, 3)]
+        {
+            d.extend_from_slice(&tag.to_le_bytes());
+            d.extend_from_slice(&typ.to_le_bytes());
+            d.extend_from_slice(&1u32.to_le_bytes());
+            d.extend_from_slice(&val.to_le_bytes());
+        }
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&px);
+        let dir = std::env::temp_dir().join(format!("plume-media-m1-loss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("f.tif");
+        std::fs::write(&p, &d).unwrap();
+        assert!(decode(&p, 64).is_ok(), "the test file itself");
+        let r = rotate_file(&p, 1).unwrap();
+        assert_eq!(r, Rotated::WouldLose(Losses { depth: true, profile: false, metadata: false }));
+        assert_eq!(std::fs::read(&p).unwrap(), d, "the file is untouched until the person says so");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // the person agreed: rewritten, and what was written decodes turned
+        assert_eq!(rotate_file_with(&p, 1, true).unwrap(), Rotated::Rewritten);
+        let s = snap(&p, &[]);
+        assert_eq!(s.size, (2, 3));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

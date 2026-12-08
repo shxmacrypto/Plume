@@ -145,5 +145,14 @@
 "143": "Rusça",
 "144": "Arapça",
 "145": "Felemenkçe",
-"146": "Bilinmiyor"
+"146": "Bilinmiyor",
+"147": "Dosyanın kendisi döndürülsün mü?",
+"148": "Döndürmek {name} dosyasını yeniden yazar ve bu biçim şunları koruyamaz: {lost}. Yalnızca Plume Media'da mı döndürülsün (dosya olduğu gibi kalır), yoksa dosya yine de yeniden mi yazılsın?",
+"149": "renk derinliği",
+"150": "renk profili",
+"151": "meta veriler (çekim tarihi, kamera, metin)",
+"152": "İptal",
+"153": "Yalnızca Plume Media'da",
+"154": "Yine de yeniden yaz",
+"155": "Yalnızca Plume Media'da döndürüldü: dosya değiştirilmedi."
 }

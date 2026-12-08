@@ -903,6 +903,18 @@ impl App {
             ),
             Modal::NoteText { .. } => (tr("Note").into(), tr("Ctrl+Enter to finish.").into(), tr("Done").into(), None, 120.0),
             Modal::TextBox { .. } => (tr("Text").into(), tr("Ctrl+Enter to finish.").into(), tr("Done").into(), None, 120.0),
+            Modal::Unprotected { .. } => (
+                tr("The protection can't be kept").into(),
+                fill(
+                    tr(
+                        "“{name}” is protected (password, permissions), and Plume PDF can't write that protection again. Save a copy without any protection, or cancel?",
+                    ),
+                    &[&name],
+                ),
+                tr("Save without protection").into(),
+                None,
+                0.0,
+            ),
             Modal::Signature { .. } => (
                 tr("Draw your signature").into(),
                 tr("It is kept on this computer only, ready to place on any page.").into(),

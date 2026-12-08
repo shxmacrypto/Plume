@@ -131,6 +131,17 @@ pub fn tr(en: &'static str) -> &'static str {
             "Pivotée dans Plume Media seulement : ce format ne peut pas être réécrit sans perte."
         }
         "Couldn't rotate the file." => "Impossible de pivoter le fichier.",
+        "Rotate the file itself?" => "Faire pivoter le fichier lui-même ?",
+        "Rotating rewrites {name}, and this format can't keep: {lost}. Rotate it in Plume Media only (the file stays as it is), or rewrite the file anyway?" => {
+            "Faire pivoter réécrit {name}, et ce format ne peut pas garder : {lost}. Le faire pivoter dans Plume Media seulement (le fichier reste tel quel), ou réécrire le fichier quand même ?"
+        }
+        "its colour depth" => "sa profondeur de couleur",
+        "its colour profile" => "son profil de couleur",
+        "its metadata (date taken, camera, text)" => "ses métadonnées (date de prise de vue, appareil, texte)",
+        "Cancel" => "Annuler",
+        "In Plume Media only" => "Dans Plume Media",
+        "Rewrite anyway" => "Réécrire quand même",
+        "Rotated in Plume Media only: the file was not changed." => "Pivotée dans Plume Media seulement : le fichier n'a pas changé.",
         "Added to favorites" => "Ajoutée aux favoris",
         "Removed from favorites" => "Retirée des favoris",
         "Resuming at {t}" => "Reprise à {t}",

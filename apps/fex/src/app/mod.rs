@@ -137,6 +137,9 @@ pub enum Id {
     SheetZip,
     Sheet7z,
     SheetRar,
+    /// Envoi vers un serveur dont des noms y sont déjà : « Remplacer », « Ignorer ».
+    SheetReplace,
+    SheetSkip,
     SheetCard,
     SheetDim,
     Row(usize),
@@ -1519,7 +1522,20 @@ impl App {
         if self.sheet.is_some() {
             if button == Button::Left {
                 let live = |id: &Id| {
-                    matches!(id, Id::SheetOk | Id::SheetCancel | Id::SheetReveal | Id::SheetZip | Id::Sheet7z | Id::SheetRar | Id::Min | Id::Max | Id::Close)
+                    matches!(
+                        id,
+                        Id::SheetOk
+                            | Id::SheetCancel
+                            | Id::SheetReveal
+                            | Id::SheetZip
+                            | Id::Sheet7z
+                            | Id::SheetRar
+                            | Id::SheetReplace
+                            | Id::SheetSkip
+                            | Id::Min
+                            | Id::Max
+                            | Id::Close
+                    )
                 };
                 self.pressed = self.hit(p).filter(live);
             }
@@ -1842,7 +1858,9 @@ impl App {
             Id::ScopeHere => self.set_scope(false),
             Id::ScopeAll => self.set_scope(true),
             Id::Filter => self.filter_menu(cx),
-            Id::SheetOk | Id::SheetCancel | Id::SheetReveal | Id::SheetZip | Id::Sheet7z | Id::SheetRar => self.sheet_click(id),
+            Id::SheetOk | Id::SheetCancel | Id::SheetReveal | Id::SheetZip | Id::Sheet7z | Id::SheetRar | Id::SheetReplace | Id::SheetSkip => {
+                self.sheet_click(id)
+            }
             Id::Nav(i) => self.nav_click(i),
             Id::NavAdd => self.new_category(vec![]),
             Id::PanelClose(id) => self.close_panel(id),

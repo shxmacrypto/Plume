@@ -1,6 +1,6 @@
 //! The sound card, through WASAPI in shared mode: float stereo at the rate Windows mixes at (so nothing is converted
-//! twice), driven by Windows' "buffer ready" event. A lost device (headphones unplugged, another default output) is
-//! reopened on the new default one.
+//! twice), driven by Windows' "buffer ready" event. A lost device (headphones unplugged) is reopened: on the output
+//! chosen in "Play on", or on Windows' default output (also when the default one changes: audio.rs watches it).
 
 use windows::{
     Win32::{
@@ -41,11 +41,20 @@ impl Drop for Output {
 }
 
 impl Output {
-    /// The default output, float stereo at its mixing rate. COM must be initialised on this thread.
-    pub fn open() -> windows::core::Result<Output> {
+    /// An output (its endpoint id; None: Windows' default one), float stereo at its mixing rate. Returns it and the
+    /// id of the endpoint opened. COM must be initialised on this thread.
+    pub fn open(id: Option<&str>) -> windows::core::Result<(Output, String)> {
         unsafe {
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let dev = match id {
+                Some(id) => en.GetDevice(&windows::core::HSTRING::from(id))?,
+                None => en.GetDefaultAudioEndpoint(eRender, eConsole)?,
+            };
+            let opened = dev.GetId().map(|p| {
+                let s = p.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(p.0 as *const _));
+                s
+            })?;
             let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
             let mix = client.GetMixFormat()?;
             let rate = (*mix).nSamplesPerSec;
@@ -77,7 +86,7 @@ impl Output {
             client.SetEventHandle(event)?;
             let size = client.GetBufferSize()?;
             let render: IAudioRenderClient = client.GetService()?;
-            Ok(Output { client, render, event, size, rate })
+            Ok((Output { client, render, event, size, rate }, opened))
         }
     }
 

@@ -102,5 +102,12 @@
 "100": "{n} notas",
 "101": "{n} substituições",
 "102": "{n} resultados",
-"103": "Não foi possível ler a lista de guias abertas. Os textos não salvos foram reabertos."
+"103": "Não foi possível ler a lista de guias abertas. Os textos não salvos foram reabertos.",
+"104": "Outro programa alterou {name} depois que você o abriu. Salvar o meu: seu texto substitui o arquivo. Recarregar: o texto do arquivo volta para cá, e o seu vai para uma nova guia.",
+"105": "Recarregar",
+"106": "Salvar o meu",
+"107": "O arquivo sumiu",
+"108": "O arquivo foi alterado",
+"109": "Seu texto foi mantido em uma nova guia: {name}",
+"110": "{name} foi excluído ou movido por outro programa. Salve para criá-lo de novo com seu texto."
 }

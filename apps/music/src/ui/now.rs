@@ -600,6 +600,22 @@ impl App {
             c.icon(if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 96.0, vy + 2.0, 16.0, 16.0), dim);
             self.hits.add(rect(mid - 102.0, vy - 4.0, 28.0, 28.0), Hit::Mute);
             self.slider(c, rect(mid - 70.0, vy, 140.0, 20.0), vol, Hit::Volume, white);
+            // "Play on", on the other side of the volume
+            let chosen = !self.st.following && self.st.output.is_some();
+            let dr = rect(mid + 74.0, vy - 4.0, 28.0, 28.0);
+            let hot = self.hovered(&Hit::Outputs);
+            c.icon(
+                &ic::DEVICES,
+                rect(dr.x + 6.0, dr.y + 6.0, 16.0, 16.0),
+                if chosen {
+                    self.pal.accent
+                } else if hot {
+                    white
+                } else {
+                    dim
+                },
+            );
+            self.hits.add(dr, Hit::Outputs);
         });
         // over the words it passes on its way; a music video playing behind: it fades away once out of the bar
         let gone = vid * if still { 1.0 } else { ramp(travel, 0.15, 0.75) };

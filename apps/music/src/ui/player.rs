@@ -464,12 +464,17 @@ impl App {
 
     /// News from the engine.
     pub fn on_note(&mut self, n: Note, cx: &mut Cx) {
+        // (the output, Jam or not)
+        if let Note::OutputLost(id) = n {
+            self.output_lost(id, cx);
+            return;
+        }
         if self.in_jam() {
             self.jam_note(n, cx);
             return;
         }
         match n {
-            Note::Ready(_) => return,
+            Note::Ready(_) | Note::OutputLost(_) => return,
             Note::Crossing(id) => {
                 // the prepared song begins under the end of this one: the picture and the words go over with it
                 if let Some((pid, key)) = self.prepared.clone()

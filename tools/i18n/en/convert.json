@@ -746,6 +746,11 @@
    "id": 148,
    "en": "FFmpeg stopped with an error",
    "fr": "FFmpeg s'est arrêté sur une erreur"
+  },
+  {
+   "id": 149,
+   "en": "The downloaded file is not the expected one, so nothing was installed",
+   "fr": "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé"
   }
  ]
 }

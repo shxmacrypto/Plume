@@ -169,6 +169,7 @@ fn to_es(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM necesita VP9 o AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows no puede leer esta imagen (puede que falte su códec)",
         "FFmpeg stopped with an error" => "FFmpeg se detuvo con un error",
+        "The downloaded file is not the expected one, so nothing was installed" => "El archivo descargado no es el esperado, así que no se instaló nada",
         _ => return None,
     })
 }
@@ -318,6 +319,7 @@ fn to_de(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM braucht VP9 oder AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows kann dieses Bild nicht lesen (vielleicht fehlt der Codec)",
         "FFmpeg stopped with an error" => "FFmpeg wurde mit einem Fehler beendet",
+        "The downloaded file is not the expected one, so nothing was installed" => "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert",
         _ => return None,
     })
 }
@@ -470,6 +472,7 @@ fn to_it(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM richiede VP9 o AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows non riesce a leggere questa immagine (forse manca il codec)",
         "FFmpeg stopped with an error" => "FFmpeg si è fermato con un errore",
+        "The downloaded file is not the expected one, so nothing was installed" => "Il file scaricato non è quello previsto, quindi non è stato installato nulla",
         _ => return None,
     })
 }
@@ -623,6 +626,7 @@ fn to_pt(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM precisa de VP9 ou AV1",
         "Windows cannot read this picture (its codec may be missing)" => "O Windows não consegue ler esta imagem (talvez falte o codec)",
         "FFmpeg stopped with an error" => "O FFmpeg parou com um erro",
+        "The downloaded file is not the expected one, so nothing was installed" => "O arquivo baixado não é o esperado, então nada foi instalado",
         _ => return None,
     })
 }
@@ -773,6 +777,7 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM vereist VP9 of AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows kan deze afbeelding niet lezen (de codec ontbreekt misschien)",
         "FFmpeg stopped with an error" => "FFmpeg is gestopt met een fout",
+        "The downloaded file is not the expected one, so nothing was installed" => "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
         _ => return None,
     })
 }
@@ -925,6 +930,7 @@ fn to_pl(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM wymaga VP9 lub AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows nie może odczytać tego obrazu (może brakować kodeka)",
         "FFmpeg stopped with an error" => "FFmpeg zatrzymał się z błędem",
+        "The downloaded file is not the expected one, so nothing was installed" => "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano",
         _ => return None,
     })
 }
@@ -1078,6 +1084,7 @@ fn to_tr(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM için VP9 veya AV1 gerekir",
         "Windows cannot read this picture (its codec may be missing)" => "Windows bu resmi okuyamıyor (codec'i eksik olabilir)",
         "FFmpeg stopped with an error" => "FFmpeg bir hatayla durdu",
+        "The downloaded file is not the expected one, so nothing was installed" => "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
         _ => return None,
     })
 }
@@ -1233,6 +1240,7 @@ fn to_ja(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM には VP9 または AV1 が必要です",
         "Windows cannot read this picture (its codec may be missing)" => "Windows でこの画像を読み込めません (コーデックがない可能性があります)",
         "FFmpeg stopped with an error" => "FFmpeg がエラーで停止しました",
+        "The downloaded file is not the expected one, so nothing was installed" => "ダウンロードしたファイルが想定と異なるため、何もインストールしませんでした",
         _ => return None,
     })
 }
@@ -1388,6 +1396,7 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "WebM 需要 VP9 或 AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows 无法读取这张图片（可能缺少编解码器）",
         "FFmpeg stopped with an error" => "FFmpeg 因错误而停止",
+        "The downloaded file is not the expected one, so nothing was installed" => "下载的文件不是预期的文件，因此未安装任何内容",
         _ => return None,
     })
 }

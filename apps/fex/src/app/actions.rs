@@ -809,6 +809,9 @@ impl App {
             (Err(Failure::NeedPassword), Some((archive, to_folder))) => self.ask_password(archive, to_folder, false),
             (Err(Failure::WrongPassword), Some((archive, to_folder))) => self.ask_password(archive, to_folder, true),
             (Err(Failure::NeedWinRar), _) => self.toast(self.s.need_winrar.to_string()),
+            (Err(Failure::TooBig { need, free }), _) => self.toast(self.s.fill(self.s.too_big, &[&self.s.size(need), &self.s.size(free)])),
+            (Err(Failure::Grew), _) => self.toast(self.s.grew.to_string()),
+            (Err(Failure::DiskFull), _) => self.toast(self.s.disk_full.to_string()),
             (Err(Failure::Message(message)), _) => self.toast(message),
             (Err(_), None) => self.toast(self.s.pw_wrong.to_string()),
         }

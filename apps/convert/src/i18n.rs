@@ -238,6 +238,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "WebM needs VP9 or AV1" => "Le WebM demande du VP9 ou de l'AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows ne sait pas lire cette image (son codec manque peut-être)",
         "FFmpeg stopped with an error" => "FFmpeg s'est arrêté sur une erreur",
+        "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
         _ => return None,
     })
 }
@@ -277,6 +278,10 @@ mod tests {
                     missing.push(s);
                 }
             }
+        }
+        // messages the window shows as they come from the worker or the download
+        if french_of(crate::tools::BAD_DOWNLOAD).is_none() {
+            missing.push(crate::tools::BAD_DOWNLOAD.to_string());
         }
         for p in crate::opts::Preset::ALL {
             for s in [p.name(), p.sub()] {

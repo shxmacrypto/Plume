@@ -308,6 +308,7 @@ fn state(app: &mut App) -> Value {
         "slideshow": app.slideshow.is_some(),
         "menu": app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>()),
         "toast": app.toast.as_ref().map(|t| t.0.clone()),
+        "ask": app.ask.as_ref().map(|a| { let (title, text) = crate::ui::rotate_question(a); json!({ "title": title, "text": text, "turns": a.turns }) }),
         "favorites": app.store.favorites.len(),
         "openwith": app.openwith,
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),

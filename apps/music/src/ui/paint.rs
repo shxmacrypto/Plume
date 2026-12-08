@@ -228,7 +228,8 @@ impl App {
         let want = match self.edit_for {
             Some("modal") => modal_field.map(|r| (r, self.modal_text.clone(), p.fill.over(p.solid))),
             Some(f @ ("share_desc" | "share_by")) => modal_field.map(|r| (r, self.share_text(f), p.fill.over(p.solid))),
-            Some("search") if !self.now_open && self.modal.is_none() => self.search_rect.map(|r| (r, self.query.clone(), p.t1.fade(0.08).over(p.bg))),
+            // (the very colour the focused search pill is filled with in `paint_top`: any other shows as a rectangle in it)
+            Some("search") if !self.now_open && self.modal.is_none() => self.search_rect.map(|r| (r, self.query.clone(), Self::search_fill(&p, true))),
             _ => None,
         };
         match want {
@@ -406,6 +407,12 @@ impl App {
     }
 
     /// Back, forward and the search box, over the top of the page.
+    /// The search pill's fill, opaque. One place for it: the field of Windows shown in the focused pill takes exactly
+    /// this colour as its background, so that no rectangle shows inside the pill.
+    fn search_fill(p: &super::Pal, focused: bool) -> Color {
+        p.t1.fade(if focused { 0.12 } else { 0.08 }).over(p.bg)
+    }
+
     fn paint_top(&mut self, c: &mut Canvas, page: Rect) {
         let p = self.pal.clone();
         let y = 14.0;
@@ -437,7 +444,7 @@ impl App {
         if glass && !focused {
             self.glass_pane(c, s, 18.0, Pane::Pill);
         } else {
-            c.fill_round(s, 18.0, if focused { p.t1.fade(0.12).over(p.bg) } else { p.t1.fade(0.08).over(p.bg) });
+            c.fill_round(s, 18.0, Self::search_fill(&p, focused));
         }
         if focused {
             c.stroke_round(s, 18.0, p.t1.fade(0.5), 1.5);
@@ -535,11 +542,11 @@ impl App {
         let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
         let accent = p.accent;
         self.slider(c, rect(mid - bw / 2.0, by, bw, 20.0), v, Hit::Seek, accent);
-        // right: lyrics, queue, volume, full screen
+        // right: lyrics, queue, "Play on", volume, full screen
         let mut x = r.right() - 20.0;
         x -= 32.0;
         self.icon_btn(c, &ic::EXPAND, rect(x, r.y + 30.0, 32.0, 32.0), Hit::NowOpen, p.t2);
-        // six buttons: closer when the window is not wide
+        // seven buttons: closer when the window is not wide
         let (step, vw) = if r.w < 1290.0 { (34.0, 86.0) } else { (38.0, 100.0) };
         x -= vw + 10.0;
         let vol = self.set.volume;
@@ -547,6 +554,9 @@ impl App {
         x -= step - 2.0;
         let vicon = if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME };
         self.icon_btn(c, vicon, rect(x, r.y + 30.0, 32.0, 32.0), Hit::Mute, p.t2);
+        x -= step;
+        // "Play on": lit while the sound goes to an output chosen here
+        self.icon_btn(c, &ic::DEVICES, rect(x, r.y + 30.0, 32.0, 32.0), Hit::Outputs, on(!self.st.following && self.st.output.is_some()));
         x -= step;
         let qon = self.panel == Some(Panel::Queue);
         self.icon_btn(c, &ic::QUEUE, rect(x, r.y + 30.0, 32.0, 32.0), Hit::QueueBtn, on(qon));
@@ -632,8 +642,11 @@ impl App {
     fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some(menu) = &self.menu else { return };
         let p = self.pal.clone();
-        let items: Vec<(String, bool)> = menu.items.iter().map(|(l, a)| (l.clone(), matches!(a, super::MenuAct::Header))).collect();
-        let mw = items.iter().map(|(l, _)| c.text_width(l, Font::Body)).fold(160.0f32, f32::max) + 44.0;
+        // (label, a heading, ticked: the output in use)
+        let items: Vec<(String, bool, bool)> =
+            menu.items.iter().map(|(l, a)| (l.clone(), matches!(a, super::MenuAct::Header), matches!(a, super::MenuAct::Output(_, true)))).collect();
+        let ticks = items.iter().any(|i| i.2);
+        let mw = items.iter().map(|(l, _, _)| c.text_width(l, Font::Body)).fold(160.0f32, f32::max) + 44.0 + if ticks { 24.0 } else { 0.0 };
         // a long menu in a small window: closer lines
         let rh = ((h - 28.0) / items.len().max(1) as f32).clamp(22.0, 36.0);
         let mh = items.len() as f32 * rh + 12.0;
@@ -659,9 +672,9 @@ impl App {
         self.menu_items(c, &items, x, y, mw, rh);
     }
 
-    fn menu_items(&mut self, c: &mut Canvas, items: &[(String, bool)], x: f32, y: f32, mw: f32, rh: f32) {
+    fn menu_items(&mut self, c: &mut Canvas, items: &[(String, bool, bool)], x: f32, y: f32, mw: f32, rh: f32) {
         let p = self.pal.clone();
-        for (i, (label, header)) in items.iter().enumerate() {
+        for (i, (label, header, ticked)) in items.iter().enumerate() {
             let row = rect(x + 6.0, y + 6.0 + i as f32 * rh, mw - 12.0, rh - 2.0);
             if *header {
                 c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::SmallBold, p.t3, Align::Left);
@@ -672,12 +685,19 @@ impl App {
                 c.fill_round(row, 8.0, p.t1.fade(0.08));
             }
             c.text(label, rect(row.x + 12.0, row.y, row.w - 20.0, row.h), Font::Body, p.t1, Align::Left);
+            if *ticked {
+                c.icon(&icons::CHECK, rect(row.right() - 26.0, row.y + (row.h - 16.0) / 2.0, 16.0, 16.0), p.accent);
+            }
             self.hits.add(row, hit);
         }
     }
 
     /// Dialogs. Returns where the text field goes.
     fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> {
+        #[cfg(feature = "test-hook")]
+        {
+            self.modal_texts = (Vec::new(), Rect::default());
+        }
         let modal = self.modal.clone()?;
         if matches!(modal, Modal::Lyrics) {
             self.paint_others(c, w, h);
@@ -721,17 +741,24 @@ impl App {
                             if missing.len() > 6 {
                                 t.push_str(&format!("\n  · … +{}", missing.len() - 6));
                             }
-                            // the link gave less than the list has: say how much
+                            // fewer songs read than the list has: say how many, plainly
                             let short = declared.filter(|d| d > listed);
                             if let Some(d) = short {
                                 t.push_str("\n\n");
                                 t.push_str(&fill(tr("This link gave {a} of the {b} songs of the playlist."), &[&listed.to_string(), &d.to_string()]));
                             }
+                            // a Spotify list not read whole (or whose size Spotify did not say): then how to get the rest
                             if *capped {
-                                t.push_str(if short.is_some() { " " } else { "\n\n" });
-                                t.push_str(tr("Spotify only shows the first 100 songs of a shared link."));
-                                t.push(' ');
-                                t.push_str(tr("For all of them: in Spotify, open the playlist, press Ctrl+A then Ctrl+C, then click Paste copied songs."));
+                                if short.is_some() {
+                                    t.push(' ');
+                                } else {
+                                    t.push_str("\n\n");
+                                    t.push_str(tr("Spotify did not say how many songs this playlist has: some may be missing."));
+                                    t.push(' ');
+                                }
+                                t.push_str(tr(
+                                    "To get the missing songs: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs.",
+                                ));
                             }
                             t
                         },
@@ -789,7 +816,7 @@ impl App {
         };
         let body_h = if body.is_empty() { 0.0 } else { c.text_height(&body, mw - 56.0, Font::Body) + 12.0 };
         let howto = matches!(&modal, Modal::Import { stage: ImportStage::Link });
-        let howto_h = if howto { 252.0 } else { 0.0 };
+        let howto_h = if howto { 5.0 * 38.0 + 8.0 } else { 0.0 };
         let mh = 76.0 + body_h + howto_h + if field { 56.0 } else { 0.0 } + 70.0;
         let b = rect((w - mw) / 2.0, (h - mh) / 2.0, mw, mh);
         if self.set.glass {
@@ -800,6 +827,12 @@ impl App {
             c.stroke_round(b, 20.0, p.ring, 1.0);
         }
         c.text(&title, rect(b.x + 28.0, b.y + 24.0, mw - 56.0, 28.0), Font::Large, p.t1, Align::Left);
+        #[cfg(feature = "test-hook")]
+        {
+            self.modal_texts.1 = b;
+        }
+        self.said(&title);
+        self.said(&body);
         let mut y = b.y + 66.0;
         if !body.is_empty() {
             c.text_block(&body, rect(b.x + 28.0, y, mw - 56.0, body_h), Font::Body, p.t2);
@@ -833,58 +866,56 @@ impl App {
             let bw = c.text_width(&ok, Font::BodyBold) + 40.0;
             x -= bw;
             self.pill(c, rect(x, by, bw, 36.0), &ok, true, Hit::ModalOk);
+            self.said(&ok);
             x -= 10.0;
         }
         let cw = c.text_width(&cancel, Font::BodyBold) + 36.0;
         x -= cw;
         self.pill(c, rect(x, by, cw, 36.0), &cancel, false, Hit::ModalCancel);
-        // songs copied in Spotify (all of a playlist, beyond the 100 of a shared link)
+        self.said(&cancel);
+        // songs copied in Spotify: the way to get what a link could not give (and to bring songs copied one by one)
         if let Modal::Import { stage: ImportStage::Link | ImportStage::Failed(_) | ImportStage::Done { capped: true, .. } } = &modal {
             let label = tr("Paste copied songs");
             let pw = c.text_width(label, Font::BodyBold) + 36.0;
             self.pill(c, rect(b.x + 28.0, by, pw, 36.0), label, false, Hit::Action("paste_songs"));
+            self.said(label);
         }
         field_rect
     }
 
-    /// In the import dialog: each service, and how to bring its playlists (Spotify: a link stops at 100 songs, a
-    /// copy of the songs has no limit).
+    /// Tests: a text the open dialog drew (`modal_texts`); nothing in a normal build.
+    fn said(&mut self, _text: &str) {
+        #[cfg(feature = "test-hook")]
+        if !_text.is_empty() {
+            self.modal_texts.0.push(_text.to_string());
+        }
+    }
+
+    /// In the import dialog: each service, and what its link gives (every song, Spotify's included: a long Spotify
+    /// list is read from its public page; when that page cannot be read, the result says so and how to get the rest).
     fn paint_howto(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
-        let badge = |c: &mut Canvas, x: f32, y: f32, text: &str, col: Color| -> f32 {
-            let bw = c.text_width(text, Font::SmallBold) + 18.0;
-            let r = rect(x, y, bw, 22.0);
-            c.fill_round(r, 11.0, col.fade(0.18));
-            c.text(text, r, Font::SmallBold, col, Align::Center);
-            bw
-        };
-        let green = Color::hex(0x1ed760);
-        type Badges = Vec<(String, Color)>;
-        let rows: [(&str, Color, Badges); 5] = [
-            ("Spotify", green, vec![(tr("Link: every song").to_string(), p.t2), (format!("{} ♾️", tr("Copy & paste: no limit")), green)]),
-            ("Apple Music", Color::hex(0xfa2d48), vec![(tr("Link: every song").to_string(), p.t2)]),
-            ("Deezer", Color::hex(0xa238ff), vec![(tr("Link: every song").to_string(), p.t2)]),
-            ("SoundCloud", Color::hex(0xff5500), vec![(tr("Link: every song").to_string(), p.t2)]),
-            ("YouTube Music", Color::hex(0xff0033), vec![(tr("Link: every song").to_string(), p.t2)]),
+        let every = tr("Link: every song");
+        let rows: [(&str, Color); 5] = [
+            ("Spotify", Color::hex(0x1ed760)),
+            ("Apple Music", Color::hex(0xfa2d48)),
+            ("Deezer", Color::hex(0xa238ff)),
+            ("SoundCloud", Color::hex(0xff5500)),
+            ("YouTube Music", Color::hex(0xff0033)),
         ];
         let mut y = y;
-        for (name, col, badges) in rows {
+        for (name, col) in rows {
             let r = rect(x, y, w, 36.0);
             c.fill_round(rect(r.x, r.y + 13.0, 10.0, 10.0), 5.0, col);
             c.text(name, rect(r.x + 20.0, r.y, 140.0, r.h), Font::BodyBold, p.t1, Align::Left);
-            let mut bx = r.x + 160.0;
-            for (label, bc) in badges {
-                bx += badge(c, bx, r.y + 7.0, &label, bc) + 8.0;
-            }
+            self.said(name);
+            let badge = rect(r.x + 160.0, r.y + 7.0, c.text_width(every, Font::SmallBold) + 18.0, 22.0);
+            c.fill_round(badge, 11.0, p.t2.fade(0.18));
+            c.text(every, badge, Font::SmallBold, p.t2, Align::Center);
+            self.said(every);
             y += 38.0;
         }
-        // the Spotify copy, step by step
-        let steps = tr("Spotify, every song: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs.");
-        let sh = c.text_height(steps, w - 24.0, Font::Small) + 16.0;
-        let box_ = rect(x, y + 4.0, w, sh);
-        c.fill_round(box_, 10.0, green.fade(0.1));
-        c.text_block(steps, rect(box_.x + 12.0, box_.y + 8.0, w - 24.0, sh - 16.0), Font::Small, p.t1);
-        y + sh + 14.0
+        y + 8.0
     }
 
     fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32) {

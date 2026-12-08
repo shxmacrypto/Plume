@@ -623,11 +623,6 @@
    "fr": "La file d'attente est vide."
   },
   {
-   "id": 84,
-   "en": "Paste a link to a playlist, an album or a song from Spotify, Apple Music, SoundCloud or YouTube.",
-   "fr": "Collez le lien d'une playlist, d'un album ou d'un titre de Spotify, Apple Music, SoundCloud ou YouTube."
-  },
-  {
    "id": 85,
    "en": "Reading the link…",
    "fr": "Lecture du lien…"
@@ -673,9 +668,64 @@
    "fr": "Coller les titres copiés"
   },
   {
-   "id": 91,
-   "en": "Copy & paste: no limit",
-   "fr": "Copier-coller : sans limite"
+   "id": 562,
+   "en": "Play on",
+   "fr": "Lire sur"
+  },
+  {
+   "id": 563,
+   "en": "Like Windows ({name})",
+   "fr": "Comme Windows ({name})"
+  },
+  {
+   "id": 564,
+   "en": "Like Windows",
+   "fr": "Comme Windows"
+  },
+  {
+   "id": 565,
+   "en": "Bluetooth, not connected",
+   "fr": "Bluetooth, non connectés"
+  },
+  {
+   "id": 566,
+   "en": "Could not connect {name}",
+   "fr": "Impossible de connecter {name}"
+  },
+  {
+   "id": 567,
+   "en": "Open Windows' Bluetooth settings",
+   "fr": "Ouvrir les paramètres Bluetooth de Windows"
+  },
+  {
+   "id": 568,
+   "en": "Connecting to {name}…",
+   "fr": "Connexion à {name}…"
+  },
+  {
+   "id": 569,
+   "en": "Connect {name}",
+   "fr": "Connecter {name}"
+  },
+  {
+   "id": 570,
+   "en": "Other devices… (Windows)",
+   "fr": "Autres appareils… (Windows)"
+  },
+  {
+   "id": 571,
+   "en": "The chosen output",
+   "fr": "La sortie choisie"
+  },
+  {
+   "id": 572,
+   "en": "{name} is not there any more: the sound is back on Windows' output.",
+   "fr": "{name} n'est plus là : le son repasse sur la sortie de Windows."
+  },
+  {
+   "id": 573,
+   "en": "Playing on {name}",
+   "fr": "Lecture sur {name}"
   },
   {
    "id": 92,
@@ -683,19 +733,9 @@
    "fr": "Lien : tous les titres"
   },
   {
-   "id": 93,
-   "en": "Spotify, every song: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs.",
-   "fr": "Spotify, tous les titres : ouvrez la playlist dans Spotify, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
-  },
-  {
    "id": 94,
    "en": "Paste a link to a playlist, an album or a song from Spotify, Apple Music, Deezer, SoundCloud or YouTube.",
    "fr": "Collez le lien d'une playlist, d'un album ou d'un titre de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
-  },
-  {
-   "id": 95,
-   "en": "A whole Spotify playlist: open it in Spotify, press Ctrl+A then Ctrl+C, then Paste copied songs.",
-   "fr": "Une playlist Spotify entière : ouvrez-la dans Spotify, faites Ctrl+A puis Ctrl+C, puis Coller les titres copiés."
   },
   {
    "id": 96,
@@ -703,9 +743,9 @@
    "fr": "Titres de Spotify"
   },
   {
-   "id": 97,
-   "en": "For all of them: in Spotify, open the playlist, press Ctrl+A then Ctrl+C, then click Paste copied songs.",
-   "fr": "Pour tous les avoir : dans Spotify, ouvrez la playlist, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
+   "id": 574,
+   "en": "To get the missing songs: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs.",
+   "fr": "Pour avoir les titres manquants : ouvrez la playlist dans Spotify, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
   },
   {
    "id": 98,
@@ -713,9 +753,9 @@
    "fr": "Aucun titre Spotify copié. Dans Spotify, ouvrez la playlist, faites Ctrl+A puis Ctrl+C, et réessayez."
   },
   {
-   "id": 99,
-   "en": "Spotify only shows the first 100 songs of a shared link.",
-   "fr": "Spotify ne montre que les 100 premiers titres d'un lien partagé."
+   "id": 575,
+   "en": "Spotify did not say how many songs this playlist has: some may be missing.",
+   "fr": "Spotify n'a pas dit combien de titres compte cette playlist : il en manque peut-être."
   },
   {
    "id": 100,
@@ -1036,6 +1076,16 @@
    "id": 163,
    "en": "Installed",
    "fr": "Installé"
+  },
+  {
+   "id": 576,
+   "en": "The downloaded file is not the expected one, so nothing was installed",
+   "fr": "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé"
+  },
+  {
+   "id": 577,
+   "en": "yt-dlp could not be checked, so nothing was installed. Try again later.",
+   "fr": "yt-dlp n'a pas pu être vérifié : rien n'a été installé. Réessayez plus tard."
   },
   {
    "id": 164,

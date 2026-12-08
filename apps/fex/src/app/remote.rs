@@ -110,6 +110,57 @@ fn download_targets(to: &std::path::Path, items: &[(String, bool)]) -> Vec<PathB
         .collect()
 }
 
+/// Ce que devient, dans un envoi, un nom qui est déjà dans le dossier du serveur.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clash {
+    Replace,
+    /// L'élément envoyé reçoit un nom libre (« notes (2).md »), comme un téléchargement.
+    KeepBoth,
+    Skip,
+}
+
+/// Où va chaque élément d'un envoi (nom, dossier ?) dans le dossier `dir` du serveur, sachant ce qui s'y trouve :
+/// `None` s'il est passé, sinon (le nom qu'il y aura, l'argument à donner à `put`). Un dossier gardé sous son nom
+/// part vers `dir` (sftp.exe le crée dedans, ou le complète) ; sous un autre nom, vers ce chemin neuf. On ne remplace
+/// jamais un dossier par un fichier ni l'inverse (il faudrait d'abord supprimer) : il reçoit alors un nom libre.
+/// Deux éléments d'un même envoi n'ont jamais le même nom.
+fn upload_plan(dir: &str, items: &[(String, bool)], there: &[Entry], clash: Clash) -> Vec<Option<(String, String)>> {
+    let mut used: Vec<String> = Vec::new();
+    items
+        .iter()
+        .map(|(name, is_dir)| {
+            let found = there.iter().find(|e| e.name == *name);
+            let twice = used.contains(name);
+            let keep = match (twice, found) {
+                (true, _) => false,
+                (false, None) => true,
+                (false, Some(e)) => match clash {
+                    Clash::Skip => return None,
+                    Clash::Replace => e.dir == *is_dir && !e.link,
+                    Clash::KeepBoth => false,
+                },
+            };
+            let final_name = if keep {
+                name.clone()
+            } else {
+                let (stem, ext) = match name.rfind('.') {
+                    Some(i) if !is_dir && i > 0 => (&name[..i], &name[i..]),
+                    _ => (name.as_str(), ""),
+                };
+                (2..).map(|n| format!("{stem} ({n}){ext}")).find(|n| !used.contains(n) && !there.iter().any(|e| e.name == *n)).unwrap_or_else(|| name.clone())
+            };
+            used.push(final_name.clone());
+            let to = if *is_dir && final_name == *name { dir.to_string() } else { sftp::join(dir, &final_name) };
+            Some((final_name, to))
+        })
+        .collect()
+}
+
+/// Les éléments d'un envoi : (nom, dossier ?).
+fn upload_items(files: &[PathBuf]) -> Vec<(String, bool)> {
+    files.iter().map(|f| (f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), f.is_dir())).collect()
+}
+
 impl Item {
     /// Un élément d'un dossier de serveur. Comme sur ces systèmes, un nom qui commence par un point est masqué.
     pub fn remote(e: &Entry) -> Item {
@@ -329,7 +380,29 @@ impl App {
         }
         let folder = std::env::temp_dir().join("PlumeFEx").join("sftp").join(windows_name(&server));
         let file = folder.join(windows_name(&it.name));
+        // un fichier qui lance du code (programme, script, raccourci, document à macros) : on demande d'abord
+        if shell::runs_code(&windows_name(&it.name), shell::windows_says_dangerous) {
+            let name = it.name.clone();
+            self.end_edit(true);
+            self.sheet = Some(Sheet { kind: SheetKind::Risky { server, name, remote: target, folder, file }, error: None, reveal: false });
+            return self.win.repaint();
+        }
         self.remote_download(server, vec![(target, false)], folder, Some(file));
+    }
+
+    /// La réponse « Ouvrir » à la question sur un fichier qui lance du code.
+    pub(super) fn remote_open_anyway(&mut self, server: String, remote: String, folder: PathBuf, file: PathBuf) {
+        self.remote_download(server, vec![(remote, false)], folder, Some(file));
+    }
+
+    /// Un travail de la fenêtre sur un serveur est fini : plus rien en cours, l'indicateur s'éteint.
+    fn remote_idle(&mut self) {
+        self.jobs = self.jobs.saturating_sub(1);
+        if self.jobs == 0 {
+            self.busy = None;
+            self.transfer = None;
+        }
+        self.win.repaint();
     }
 
     // ───────────────────────── transferts ─────────────────────────
@@ -380,13 +453,49 @@ impl App {
     }
 
     /// Envoie des fichiers et des dossiers de ce PC dans le dossier de serveur de l'onglet actif.
+    /// Rien ne part avant de savoir ce que le dossier du serveur contient déjà : un nom qui y est déjà fait poser
+    /// une question (remplacer, garder les deux, passer), car un serveur n'a pas de corbeille.
     pub(crate) fn remote_upload(&mut self, files: Vec<PathBuf>) {
         let Some((server, dir)) = self.remote_here() else { return };
         let files: Vec<PathBuf> = files.into_iter().filter(|f| f.exists()).collect();
         if files.is_empty() {
             return;
         }
-        let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+        self.remote_busy(String::new());
+        let (sender, at, link) = (self.win.sender(), dir.clone(), server.clone());
+        self.remote_job(&server, move |session| {
+            let there = session.map_err(str::to_string).and_then(|s| s.list(&at));
+            to_app(&sender, move |app, _| app.remote_upload_checked(link, dir, files, there));
+        });
+    }
+
+    /// Le dossier du serveur est lu : on envoie, ou on demande d'abord quoi faire des noms déjà là.
+    fn remote_upload_checked(&mut self, server: String, dir: String, files: Vec<PathBuf>, there: Result<Vec<Entry>, String>) {
+        self.remote_idle();
+        let there = match there {
+            Ok(there) => there,
+            Err(why) => return self.toast(why),
+        };
+        let clashes: Vec<String> = upload_items(&files).into_iter().map(|(n, _)| n).filter(|n| there.iter().any(|e| e.name == *n)).collect();
+        if clashes.is_empty() {
+            return self.remote_upload_go(server, dir, files, there, Clash::KeepBoth);
+        }
+        if self.sheet.is_some() {
+            self.close_sheet();
+        }
+        self.end_edit(true);
+        self.sheet = Some(Sheet { kind: SheetKind::Upload { server, dir, files, there, clashes }, error: None, reveal: false });
+        self.win.repaint();
+    }
+
+    /// Envoie, en suivant la réponse donnée pour les noms déjà sur le serveur.
+    pub(super) fn remote_upload_go(&mut self, server: String, dir: String, files: Vec<PathBuf>, there: Vec<Entry>, clash: Clash) {
+        let plan = upload_plan(&dir, &upload_items(&files), &there, clash);
+        let (files, targets): (Vec<PathBuf>, Vec<(String, String)>) = files.into_iter().zip(plan).filter_map(|(f, p)| p.map(|p| (f, p))).unzip();
+        if files.is_empty() {
+            return;
+        }
+        let names: Vec<String> = targets.iter().map(|(name, _)| name.clone()).collect();
         let what = match names.as_slice() {
             [one] => one.clone(),
             many => self.s.count(many.len() as u64, self.s.item),
@@ -399,17 +508,12 @@ impl App {
         transfer.running.store(true, Ordering::Relaxed);
         self.transfer = Some(transfer.clone());
         let sender = self.win.sender();
-        let (to, link) = (dir.clone(), server.clone());
+        let link = server.clone();
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| {
-                for (f, size) in files.iter().zip(&sizes) {
-                    let Some(name) = f.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
-                    // un dossier arrive dans le dossier du serveur sous son nom ; un fichier reçoit le sien
-                    if f.is_dir() {
-                        s.put(f, &to, true)?
-                    } else {
-                        s.put(f, &sftp::join(&to, &name), false)?
-                    }
+                for ((f, size), (_, to)) in files.iter().zip(&sizes).zip(&targets) {
+                    // un fichier reçoit son chemin ; un dossier part dans `dir` sous son nom, ou vers son nouveau nom
+                    s.put(f, to, f.is_dir())?;
                     transfer.done.fetch_add(*size, Ordering::Relaxed);
                     to_app(&sender, |_, cx| cx.repaint());
                 }
@@ -678,6 +782,45 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F3: what an upload does with the names already in the server folder, for each answer.
+    #[test]
+    fn upload_plan_follows_the_answer() {
+        let e = |name: &str, dir: bool, link: bool| Entry { name: name.into(), dir, link, size: 0, mtime: 0 };
+        let there = vec![e("notes.md", false, false), e("notes (2).md", false, false), e("Alpha", true, false), e("Gamma", true, false), e("ln", false, true)];
+        let items: Vec<(String, bool)> = [("notes.md", false), ("Alpha", true), ("fresh.txt", false), ("Gamma", false), ("ln", false), ("Beta", true)]
+            .iter()
+            .map(|(n, d)| (n.to_string(), *d))
+            .collect();
+        let plan = |clash| upload_plan("/srv", &items, &there, clash);
+        let s = |n: &str, to: &str| Some((n.to_string(), to.to_string()));
+        assert_eq!(
+            plan(Clash::Replace),
+            [
+                s("notes.md", "/srv/notes.md"),
+                s("Alpha", "/srv"),
+                s("fresh.txt", "/srv/fresh.txt"),
+                s("Gamma (2)", "/srv/Gamma (2)"),
+                s("ln (2)", "/srv/ln (2)"),
+                s("Beta", "/srv")
+            ]
+        );
+        assert_eq!(
+            plan(Clash::KeepBoth),
+            [
+                s("notes (3).md", "/srv/notes (3).md"),
+                s("Alpha (2)", "/srv/Alpha (2)"),
+                s("fresh.txt", "/srv/fresh.txt"),
+                s("Gamma (2)", "/srv/Gamma (2)"),
+                s("ln (2)", "/srv/ln (2)"),
+                s("Beta", "/srv")
+            ]
+        );
+        assert_eq!(plan(Clash::Skip), [None, None, s("fresh.txt", "/srv/fresh.txt"), None, None, s("Beta", "/srv")]);
+        // two items of one upload with the same name (from two local folders): the second never replaces the first
+        let twice = vec![("a.txt".to_string(), false), ("a.txt".to_string(), false)];
+        assert_eq!(upload_plan("/", &twice, &[], Clash::Replace), [s("a.txt", "/a.txt"), s("a (2).txt", "/a (2).txt")]);
+    }
 
     /// F2: a download never lands on a file or a folder that is already there (sftp.exe would overwrite or merge),
     /// and two items of one download never share a name.

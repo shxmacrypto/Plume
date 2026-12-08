@@ -102,5 +102,12 @@
 "100": "{n} kleefnotities",
 "101": "{n} vervangingen",
 "102": "{n} resultaten",
-"103": "De lijst met open tabbladen kon niet worden gelezen. Niet-opgeslagen teksten zijn opnieuw geopend."
+"103": "De lijst met open tabbladen kon niet worden gelezen. Niet-opgeslagen teksten zijn opnieuw geopend.",
+"104": "Een ander programma heeft {name} gewijzigd nadat je het opende. Mijn tekst opslaan: jouw tekst vervangt het bestand. Opnieuw laden: de tekst van het bestand komt hier terug en die van jou gaat naar een nieuw tabblad.",
+"105": "Opnieuw laden",
+"106": "Mijn tekst opslaan",
+"107": "Het bestand is weg",
+"108": "Het bestand is gewijzigd",
+"109": "Je tekst staat in een nieuw tabblad: {name}",
+"110": "{name} is door een ander programma verwijderd of verplaatst. Sla het op om het opnieuw te maken met je tekst."
 }

@@ -190,9 +190,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Lyrics from {s}" => "Paroles : {s}",
         "Nothing is playing" => "Rien en cours",
         "The queue is empty." => "La file d'attente est vide.",
-        "Paste a link to a playlist, an album or a song from Spotify, Apple Music, SoundCloud or YouTube." => {
-            "Collez le lien d'une playlist, d'un album ou d'un titre de Spotify, Apple Music, SoundCloud ou YouTube."
-        }
         "Reading the link…" => "Lecture du lien…",
         "Finding the songs on YouTube Music: {a} of {b}" => "Recherche des titres sur YouTube Music : {a} sur {b}",
         "Imported: {a} songs, {b} not found" => "Importée : {a} titres, {b} introuvables",
@@ -202,25 +199,33 @@ pub fn tr(en: &'static str) -> &'static str {
         "Reading the playlist's page: {a} of {b} songs" => "Lecture de la page de la playlist : {a} titres sur {b}",
         "Import stopped: {n} songs kept in {name}." => "Import arrêté : {n} titres gardés dans {name}.",
         "Paste copied songs" => "Coller les titres copiés",
-        "Copy & paste: no limit" => "Copier-coller : sans limite",
+        // "Play on" (ui/devices.rs)
+        "Play on" => "Lire sur",
+        "Like Windows ({name})" => "Comme Windows ({name})",
+        "Like Windows" => "Comme Windows",
+        "Bluetooth, not connected" => "Bluetooth, non connectés",
+        "Could not connect {name}" => "Impossible de connecter {name}",
+        "Open Windows' Bluetooth settings" => "Ouvrir les paramètres Bluetooth de Windows",
+        "Connecting to {name}…" => "Connexion à {name}…",
+        "Connect {name}" => "Connecter {name}",
+        "Other devices… (Windows)" => "Autres appareils… (Windows)",
+        "The chosen output" => "La sortie choisie",
+        "{name} is not there any more: the sound is back on Windows' output." => "{name} n'est plus là : le son repasse sur la sortie de Windows.",
+        "Playing on {name}" => "Lecture sur {name}",
         "Link: every song" => "Lien : tous les titres",
-        "Spotify, every song: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs." => {
-            "Spotify, tous les titres : ouvrez la playlist dans Spotify, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
-        }
         "Paste a link to a playlist, an album or a song from Spotify, Apple Music, Deezer, SoundCloud or YouTube." => {
             "Collez le lien d'une playlist, d'un album ou d'un titre de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
         }
-        "A whole Spotify playlist: open it in Spotify, press Ctrl+A then Ctrl+C, then Paste copied songs." => {
-            "Une playlist Spotify entière : ouvrez-la dans Spotify, faites Ctrl+A puis Ctrl+C, puis Coller les titres copiés."
-        }
         "Songs from Spotify" => "Titres de Spotify",
-        "For all of them: in Spotify, open the playlist, press Ctrl+A then Ctrl+C, then click Paste copied songs." => {
-            "Pour tous les avoir : dans Spotify, ouvrez la playlist, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
+        "To get the missing songs: open the playlist in Spotify, press Ctrl+A then Ctrl+C, then click Paste copied songs." => {
+            "Pour avoir les titres manquants : ouvrez la playlist dans Spotify, faites Ctrl+A puis Ctrl+C, puis cliquez sur Coller les titres copiés."
         }
         "No Spotify songs were copied. In Spotify, open the playlist, press Ctrl+A then Ctrl+C, and try again." => {
             "Aucun titre Spotify copié. Dans Spotify, ouvrez la playlist, faites Ctrl+A puis Ctrl+C, et réessayez."
         }
-        "Spotify only shows the first 100 songs of a shared link." => "Spotify ne montre que les 100 premiers titres d'un lien partagé.",
+        "Spotify did not say how many songs this playlist has: some may be missing." => {
+            "Spotify n'a pas dit combien de titres compte cette playlist : il en manque peut-être."
+        }
         "Cancel" => "Annuler",
         "Close" => "Fermer",
         "Done" => "Terminé",
@@ -288,6 +293,10 @@ pub fn tr(en: &'static str) -> &'static str {
         "Language" => "Langue",
         "Tools" => "Outils",
         "Installed" => "Installé",
+        "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => {
+            "yt-dlp n'a pas pu être vérifié : rien n'a été installé. Réessayez plus tard."
+        }
         "Not installed" => "Non installé",
         "Install FFmpeg" => "Installer FFmpeg",
         "Keyboard shortcuts" => "Raccourcis clavier",

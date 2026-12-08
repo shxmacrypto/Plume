@@ -186,5 +186,18 @@
  "184": "Od 100 MB do 1 GB",
  "185": "Więcej niż 1 GB",
  "186": "Data utworzenia",
- "187": "Wyczyść filtry"
+ "187": "Wyczyść filtry",
+ "188": "Już na serwerze",
+ "189": "{} jest już w tym folderze na {}.",
+ "190": "Nazwy, które już są w tym folderze na {}: {}",
+ "191": "Serwer nie ma kosza: zastąpiony plik przepada na zawsze.",
+ "192": "Zastąp",
+ "193": "Zachowaj oba",
+ "194": "Pomiń",
+ "195": "Otworzyć plik, który może uruchamiać programy?",
+ "196": "{} z {}",
+ "197": "Otwórz go tylko, jeśli ufasz temu serwerowi i temu plikowi.",
+ "198": "Za mało wolnego miejsca: archiwum potrzebuje {}, a na dysku jest wolne {}.",
+ "199": "Wyodrębnianie przerwane: archiwum zawiera więcej, niż podaje.",
+ "200": "Wyodrębnianie przerwane: na dysku kończy się miejsce."
 }

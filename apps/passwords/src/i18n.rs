@@ -121,7 +121,9 @@ fn fr(en: &str) -> Option<&'static str> {
         "Expires" => "Expire",
         "Export…" => "Exporter…",
         "FOLDERS" => "DOSSIERS",
-        "Face, fingerprint or PIN instead of the master password" => "Visage, empreinte ou code PIN à la place du mot de passe maître",
+        "Face, fingerprint or PIN instead of the master password. Less safe: a program running as you could open the vault without either." => {
+            "Visage, empreinte ou code PIN à la place du mot de passe maître. Moins sûr : un programme lancé sous votre compte pourrait ouvrir le coffre sans l'un ni l'autre."
+        }
         "Fair" => "Moyen",
         "Favorites" => "Favoris",
         "Folder" => "Dossier",

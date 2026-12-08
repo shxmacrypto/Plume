@@ -186,5 +186,18 @@
 "184": "100 MB tot 1 GB",
 "185": "Groter dan 1 GB",
 "186": "Aanmaakdatum",
-"187": "Filters wissen"
+"187": "Filters wissen",
+"188": "Al op de server",
+"189": "{} staat al in deze map van {}.",
+"190": "Namen die al in deze map van {} staan: {}",
+"191": "Een server heeft geen prullenbak: een vervangen bestand is voorgoed weg.",
+"192": "Vervangen",
+"193": "Beide behouden",
+"194": "Overslaan",
+"195": "Een bestand openen dat programma's kan uitvoeren?",
+"196": "{} van {}",
+"197": "Open het alleen als je deze server en dit bestand vertrouwt.",
+"198": "Niet genoeg vrije ruimte: het archief heeft {} nodig, het station heeft {} vrij.",
+"199": "Uitpakken gestopt: het archief bevat meer dan het aangeeft.",
+"200": "Uitpakken gestopt: het station raakt vol."
 }

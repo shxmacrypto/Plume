@@ -37,5 +37,7 @@
  "38": "Plume Web'in verileri de (sık kullanılanlar, geçmiş, kaydettiği parolalar, web sitesi oturumları, uzantılar, ayarlar) silinsin mi?\n\nDiğer Plume uygulamaları verilerini korur. Bu geri alınamaz.",
  "39": "Plume Web kaldırıldı.",
  "40": "Plume: {site} için parolanızı doldur",
- "41": "Güvenli değil"
+ "41": "Güvenli değil",
+ "42": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
+ "43": "yt-dlp doğrulanamadı, bu yüzden hiçbir şey yüklenmedi. Daha sonra yeniden deneyin."
 }

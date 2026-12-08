@@ -186,5 +186,18 @@
 "184": "Da 100 MB a 1 GB",
 "185": "Più di 1 GB",
 "186": "Data di creazione",
-"187": "Cancella filtri"
+"187": "Cancella filtri",
+"188": "Già sul server",
+"189": "{} è già in questa cartella di {}.",
+"190": "Nomi già presenti in questa cartella di {}: {}",
+"191": "Un server non ha un Cestino: un file sostituito è perso per sempre.",
+"192": "Sostituisci",
+"193": "Mantieni entrambi",
+"194": "Salta",
+"195": "Aprire un file che può avviare programmi?",
+"196": "{} da {}",
+"197": "Aprilo solo se ti fidi di questo server e di questo file.",
+"198": "Spazio libero insufficiente: l'archivio richiede {}, l'unità ha {} liberi.",
+"199": "Estrazione interrotta: l'archivio contiene più di quanto dichiara.",
+"200": "Estrazione interrotta: l'unità sta esaurendo lo spazio."
 }

@@ -24,7 +24,19 @@ use std::{
 const NO_WINDOW: u32 = 0x0800_0000;
 const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 const YTDLP_ZIP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip";
-const FFMPEG_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+// FFmpeg is pinned, the same in Plume Convert, Cut, Music and Web (they share the tools folder; a test in Plume
+// Convert's tools.rs compares the four): FFmpeg 9.1 "essentials" by gyan.dev, at the address of that version, and the
+// SHA-256 its publisher states for it. The bytes are checked in memory before anything is written or run. How to move
+// to a later version: see apps/convert/src/tools.rs.
+const FFMPEG_URL: &str = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
+const FFMPEG_SHA256: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
+/// Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found
+/// there without it is left in place and used).
+const FFMPEG_MARK: &str = "ffmpeg.pinned";
+/// The FFmpeg archive is not the pinned one (translated in i18n.rs).
+const BAD_DOWNLOAD: &str = "The downloaded file is not the expected one, so nothing was installed";
+/// yt-dlp is kept only when its release's SHA2-256SUMS was had and matches; otherwise this (translated in i18n.rs).
+const YTDLP_UNCHECKED: &str = "yt-dlp could not be checked, so nothing was installed. Try again later.";
 /// Filters "songs" and "videos" of YouTube Music's search.
 const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
 const VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D";
@@ -80,10 +92,51 @@ fn ytdlp_zip_url() -> Option<String> {
 
 /// The SHA-256 the release lists for yt-dlp_win.zip (a small file next to it): the 24 MB come only when it changed.
 fn ytdlp_zip_sum(zip_url: &str) -> Option<String> {
-    let (base, _) = zip_url.rsplit_once('/')?;
+    release_sum(zip_url, "yt-dlp_win.zip")
+}
+
+/// The SHA-256 that the SHA2-256SUMS file next to `url` (same release) lists for `file`.
+fn release_sum(url: &str, file: &str) -> Option<String> {
+    let (base, _) = url.rsplit_once('/')?;
     let sums = net::get_tool(&format!("{base}/SHA2-256SUMS")).ok()?;
     let sums = String::from_utf8_lossy(&sums);
-    sums.lines().find_map(|l| l.split_once("  ").filter(|(_, f)| f.trim() == "yt-dlp_win.zip").map(|(h, _)| h.trim().to_lowercase()))
+    sums.lines()
+        .find_map(|l| l.split_once("  ").filter(|(_, f)| f.trim() == file).map(|(h, _)| h.trim().to_lowercase()))
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The one-file yt-dlp.exe from `url`, kept only when the release's SHA2-256SUMS lists these very bytes.
+fn install_exe(url: &str, dir: &Path) -> Result<(), String> {
+    let unchecked = || crate::i18n::tr(YTDLP_UNCHECKED).to_string();
+    let want = release_sum(url, "yt-dlp.exe").ok_or_else(unchecked)?;
+    let data = net::get_tool(url)?;
+    if plume_update::sha256_hex(&data) != want {
+        return Err(unchecked());
+    }
+    let tmp = dir.join("yt-dlp.exe.part");
+    if let Err(e) = std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, dir.join("yt-dlp.exe"))) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+/// The pinned FFmpeg: checked in memory, then only the missing programs are taken out (an FFmpeg already there,
+/// even an older one, stays and is used).
+fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> {
+    let data = net::get_tool(url)?;
+    if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
+        return Err(crate::i18n::tr(BAD_DOWNLOAD).into());
+    }
+    let missing: Vec<&str> = ["ffmpeg.exe", "ffprobe.exe"].into_iter().filter(|n| !dir.join(n).is_file()).collect();
+    crate::zip::extract_only(&data, dir, &missing)?;
+    if !dir.join("ffmpeg.exe").is_file() {
+        return Err("ffmpeg.exe not found in the archive".into());
+    }
+    if missing.len() == 2 {
+        let _ = std::fs::write(dir.join(FFMPEG_MARK), sha256);
+    }
+    Ok(())
 }
 
 /// Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames,
@@ -97,10 +150,10 @@ fn install_folder(url: &str, sum: Option<&str>) -> Result<(), String> {
     let old = dir.with_extension("old");
     let _ = std::fs::remove_dir_all(&part);
     let unpacked = net::get_tool(url).and_then(|data| {
-        // what the release says the archive is, when it says so: a download cut short or altered is not unpacked
+        // only what the release lists: no list (it could not be had), or other bytes, and nothing is unpacked
         match sum {
-            Some(s) if plume_update::sha256_hex(&data) != s => Err("yt-dlp: the archive is not the one the release lists".into()),
-            _ => crate::zip::extract_all(&data, &part),
+            Some(s) if plume_update::sha256_hex(&data) == s => crate::zip::extract_all(&data, &part),
+            _ => Err(crate::i18n::tr(YTDLP_UNCHECKED).into()),
         }
     });
     // a run proves the build works here (and lets the antivirus scan it now, not at the first song)
@@ -150,20 +203,10 @@ pub fn install(with_ffmpeg: bool) -> Result<(), String> {
         }
     }
     if !have_ytdlp() {
-        let data = net::get_tool(&ytdlp_url())?;
-        if data.len() < 1_000_000 || &data[..2] != b"MZ" {
-            return Err("yt-dlp: unexpected download".into());
-        }
-        let tmp = dir.join("yt-dlp.exe.part");
-        std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, dir.join("yt-dlp.exe")).map_err(|e| e.to_string())?;
+        install_exe(&ytdlp_url(), &dir)?;
     }
     if with_ffmpeg && !have_ffmpeg() {
-        let data = net::get_tool(FFMPEG_URL)?;
-        crate::zip::extract_only(&data, &dir, &["ffmpeg.exe", "ffprobe.exe"])?;
-        if !have_ffmpeg() {
-            return Err("ffmpeg.exe not found in the archive".into());
-        }
+        install_ffmpeg(FFMPEG_URL, FFMPEG_SHA256, &dir)?;
     }
     Ok(())
 }
@@ -2639,5 +2682,155 @@ mod tests {
             };
             println!("{q}\t{}\t{:?}\t{:?}\t{:.0}s\t=> {shown}", t.key, t.title, t.artist, t.dur);
         }
+    }
+}
+
+/// The pinned FFmpeg and the checked yt-dlp (against a local server).
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    fn serve(files: Vec<(&'static str, Vec<u8>)>, requests: usize) -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let Ok((mut s, _)) = l.accept() else { return };
+                let mut req = Vec::new();
+                let mut b = [0u8; 1024];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut b) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => req.extend_from_slice(&b[..n]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&req);
+                let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
+                let (status, body) = match files.iter().find(|(p, _)| *p == path) {
+                    Some((_, b)) => ("200 OK", b.clone()),
+                    None => ("404 Not Found", b"no".to_vec()),
+                };
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(&body);
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    fn fresh(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("plume-music-pin-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn entries(d: &Path) -> Vec<String> {
+        std::fs::read_dir(d).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+    }
+
+    /// A ZIP with one stored file per name, written by hand.
+    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut z = Vec::new();
+        let mut locals = Vec::new();
+        for (name, data) in files {
+            let n = name.as_bytes();
+            locals.push(z.len());
+            z.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            z.extend_from_slice(&0u16.to_le_bytes());
+            z.extend_from_slice(n);
+            z.extend_from_slice(data);
+        }
+        let cd = z.len();
+        for ((name, data), local) in files.iter().zip(&locals) {
+            let n = name.as_bytes();
+            z.extend_from_slice(&[0x50, 0x4b, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            z.extend_from_slice(&[0; 12]);
+            z.extend_from_slice(&(*local as u32).to_le_bytes());
+            z.extend_from_slice(n);
+        }
+        let cd_len = z.len() - cd;
+        let count = (files.len() as u16).to_le_bytes();
+        z.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, count[0], count[1], count[0], count[1]]);
+        z.extend_from_slice(&(cd_len as u32).to_le_bytes());
+        z.extend_from_slice(&(cd as u32).to_le_bytes());
+        z.extend_from_slice(&[0, 0]);
+        z
+    }
+
+    #[test]
+    fn ffmpeg_is_checked_against_its_pin() {
+        let z = zip_of(&[("ffmpeg-9.9/bin/ffmpeg.exe", b"MZ fake ffmpeg"), ("ffmpeg-9.9/bin/ffprobe.exe", b"MZ fake ffprobe")]);
+        let sum = plume_update::sha256_hex(&z);
+        let d = fresh("ffmpeg-ok");
+        let base = serve(vec![("/f.zip", z.clone())], 1);
+        install_ffmpeg(&format!("{base}/f.zip"), &sum, &d).unwrap();
+        assert_eq!(std::fs::read(d.join("ffmpeg.exe")).unwrap(), b"MZ fake ffmpeg");
+        assert_eq!(std::fs::read_to_string(d.join(FFMPEG_MARK)).unwrap(), sum);
+        let d = fresh("ffmpeg-bad");
+        let base = serve(vec![("/f.zip", z)], 1);
+        let r = install_ffmpeg(&format!("{base}/f.zip"), &plume_update::sha256_hex(b"another archive"), &d);
+        assert_eq!(r, Err(BAD_DOWNLOAD.to_string()));
+        assert!(entries(&d).is_empty(), "left: {:?}", entries(&d));
+    }
+
+    /// The real yt-dlp downloads, once, by hand (about 40 MB from GitHub):
+    /// `cargo test -p plume-music real_ytdlp_downloads -- --ignored --nocapture`. Into throwaway folders under %TEMP%;
+    /// the programs are not run (the folder build's `--version` run of `install_folder` is left out); deleted at the end.
+    #[test]
+    #[ignore]
+    fn real_ytdlp_downloads() {
+        let t0 = std::time::Instant::now();
+        // the folder build: the release's SUMS, the zip, its hash, unpacked where `ytdlp_dir()` expects it
+        let sum = ytdlp_zip_sum(YTDLP_ZIP_URL);
+        println!("SUMS line for yt-dlp_win.zip: {sum:?}");
+        let zip = net::get_tool(YTDLP_ZIP_URL).unwrap();
+        let got = plume_update::sha256_hex(&zip);
+        let d = fresh("real-folder");
+        let folder = d.join("yt-dlp_win");
+        let matched = sum.as_deref() == Some(got.as_str());
+        if matched {
+            crate::zip::extract_all(&zip, &folder).unwrap();
+        }
+        let exe_in_folder = folder.join("yt-dlp.exe").is_file();
+        println!("folder build: {} bytes, SHA-256 {got}, matches: {matched}, yt-dlp_win/yt-dlp.exe there: {exe_in_folder}, {:?}", zip.len(), t0.elapsed());
+        let _ = std::fs::remove_dir_all(&d);
+        // the one-file exe, through the app's own function
+        let t1 = std::time::Instant::now();
+        let d = fresh("real-exe");
+        let r = install_exe(YTDLP_URL, &d);
+        let len = std::fs::metadata(d.join("yt-dlp.exe")).map(|m| m.len()).unwrap_or(0);
+        println!("one-file exe: {r:?}, yt-dlp.exe {len} bytes, {:?}", t1.elapsed());
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(matched && exe_in_folder);
+        assert_eq!(r, Ok(()));
+        assert!(len > 1_000_000);
+    }
+
+    #[test]
+    fn ytdlp_is_kept_only_when_its_release_lists_it() {
+        let exe = b"MZ fake yt-dlp".to_vec();
+        let sums = format!("{}  yt-dlp.exe\n", plume_update::sha256_hex(&exe));
+        let d = fresh("exe-ok");
+        let base = serve(vec![("/SHA2-256SUMS", sums.clone().into_bytes()), ("/yt-dlp.exe", exe.clone())], 2);
+        install_exe(&format!("{base}/yt-dlp.exe"), &d).unwrap();
+        assert_eq!(std::fs::read(d.join("yt-dlp.exe")).unwrap(), exe);
+        // no list: nothing (the old code kept any "MZ" file over 1 MB)
+        let d = fresh("exe-nosums");
+        let base = serve(vec![("/yt-dlp.exe", exe.clone())], 2);
+        assert_eq!(install_exe(&format!("{base}/yt-dlp.exe"), &d), Err(YTDLP_UNCHECKED.to_string()));
+        assert!(entries(&d).is_empty());
+        // other bytes than the listed ones: nothing
+        let d = fresh("exe-other");
+        let base = serve(vec![("/SHA2-256SUMS", sums.into_bytes()), ("/yt-dlp.exe", b"MZ something else".to_vec())], 2);
+        assert_eq!(install_exe(&format!("{base}/yt-dlp.exe"), &d), Err(YTDLP_UNCHECKED.to_string()));
+        assert!(entries(&d).is_empty());
     }
 }

@@ -97,6 +97,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         }
         "Downloading FFmpeg… {}%" => "Téléchargement de FFmpeg… {} %",
         "FFmpeg could not be installed" => "FFmpeg n'a pas pu être installé",
+        "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
         "Install FFmpeg" => "Installer FFmpeg",
         "Media" => "Médias",
         "Transitions" => "Transitions",
@@ -263,6 +264,7 @@ mod tests {
         // the refusals of the model and the notes of the export reach the screen through tr / tr_dyn
         for s in [
             crate::model::NO_ROOM,
+            crate::tools::BAD_DOWNLOAD,
             "Graphics card encoder failed: using the processor",
             "Unknown media",
             "Unknown track",

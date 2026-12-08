@@ -18,6 +18,8 @@
 //!   {"cmd":"split","ranges":"1-2,3","dir":"…"} {"cmd":"rotate","delta":90} {"cmd":"delete"} {"cmd":"select","pages":[1,2]}
 //!   {"cmd":"move","pages":[3],"to":0} {"cmd":"fill","name":"…","value":"…"|true} {"cmd":"set","key":"…","value":…}
 //!   {"cmd":"print"} {"cmd":"close_tab","i":0,"force":true}
+//!   {"cmd":"break_protection"}  the tab's protection becomes one that cannot be written again (to see the question)
+//!   {"cmd":"protection","path":"…","pw":"…"}  how a file on disk is protected
 
 use crate::{
     edit,
@@ -270,6 +272,26 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "ok": true, "pages": app.tab().map(|t| t.pages()) })
                 }
                 "save_as" => json!({ "ok": app.save_to(PathBuf::from(cmd["path"].as_str().unwrap_or("")), cx) }),
+                "break_protection" => {
+                    // a protection Plume PDF cannot write again (no real file gives one: lopdf only opens what it
+                    // can write back), to see the question it asks then
+                    let t = app.tab_mut().and_then(|t| t.doc.as_mut());
+                    let ok = t.is_some_and(|d| {
+                        d.encryption_state = Some(lopdf::EncryptionState::default());
+                        true
+                    });
+                    json!({ "ok": ok })
+                }
+                "protection" => {
+                    // the protection of a file on disk, opened with the password given
+                    let bytes = std::fs::read(cmd["path"].as_str().unwrap_or("")).unwrap_or_default();
+                    match edit::load(&bytes, cmd["pw"].as_str()) {
+                        Ok(d) => json!({ "opens": true, "state": d.encryption_state.as_ref().map(|s| json!({
+                            "version": s.version(), "revision": s.revision(), "permissions": s.permissions().bits(),
+                        })) }),
+                        Err(e) => json!({ "opens": false, "error": format!("{e:?}") }),
+                    }
+                }
                 "extract" => json!({ "ok": app.extract_to(&pages(&cmd["pages"]), PathBuf::from(cmd["path"].as_str().unwrap_or("")), cx) }),
                 "split" => {
                     let n = app.split_to(cmd["ranges"].as_str().unwrap_or(""), &PathBuf::from(cmd["dir"].as_str().unwrap_or("")), cx);

@@ -111,5 +111,8 @@
 "109": "PDF dosyalarını Plume PDF ile aç",
 "110": "Windows'un varsayılan uygulamalarından seçin.",
 "111": "Varsayılan uygulamalar…",
-"112": "Hiçbir şey bilgisayarınızdan çıkmaz."
+"112": "Hiçbir şey bilgisayarınızdan çıkmaz.",
+"113": "Koruma saklanamıyor",
+"114": "“{name}” korumalı (parola, izinler) ve Plume PDF bu korumayı yeniden yazamaz. Hiçbir koruma olmadan bir kopya mı kaydedilsin, yoksa iptal mi edilsin?",
+"115": "Korumasız kaydet"
 }

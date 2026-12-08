@@ -186,5 +186,18 @@
 "184": "100 MB bis 1 GB",
 "185": "Größer als 1 GB",
 "186": "Erstellungsdatum",
-"187": "Filter löschen"
+"187": "Filter löschen",
+"188": "Schon auf dem Server",
+"189": "{} ist bereits in diesem Ordner von {}.",
+"190": "Namen, die schon in diesem Ordner von {} sind: {}",
+"191": "Ein Server hat keinen Papierkorb: Eine ersetzte Datei ist endgültig weg.",
+"192": "Ersetzen",
+"193": "Beide behalten",
+"194": "Überspringen",
+"195": "Eine Datei öffnen, die Programme ausführen kann?",
+"196": "{} von {}",
+"197": "Öffnen Sie sie nur, wenn Sie diesem Server und dieser Datei vertrauen.",
+"198": "Nicht genug freier Speicher: Das Archiv braucht {}, das Laufwerk hat {} frei.",
+"199": "Extrahieren abgebrochen: Das Archiv enthält mehr, als es angibt.",
+"200": "Extrahieren abgebrochen: Auf dem Laufwerk wird der Platz knapp."
 }

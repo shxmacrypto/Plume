@@ -28,6 +28,41 @@
    "fr": "Tous les fichiers"
   },
   {
+   "id": 104,
+   "en": "Another program changed {name} after you opened it. Save mine: your text replaces the file. Reload: the file's text comes back here, and yours moves to a new tab.",
+   "fr": "Un autre programme a modifié {name} après son ouverture. Garder le mien : votre texte remplace le fichier. Recharger : le texte du fichier revient ici, et le vôtre passe dans un nouvel onglet."
+  },
+  {
+   "id": 105,
+   "en": "Reload",
+   "fr": "Recharger"
+  },
+  {
+   "id": 106,
+   "en": "Save mine",
+   "fr": "Garder le mien"
+  },
+  {
+   "id": 107,
+   "en": "The file is gone",
+   "fr": "Le fichier a disparu"
+  },
+  {
+   "id": 108,
+   "en": "The file was changed",
+   "fr": "Le fichier a été modifié"
+  },
+  {
+   "id": 109,
+   "en": "Your text is kept in a new tab: {name}",
+   "fr": "Votre texte est gardé dans un nouvel onglet : {name}"
+  },
+  {
+   "id": 110,
+   "en": "{name} was deleted or moved by another program. Save it to create it again with your text.",
+   "fr": "{name} a été supprimé ou déplacé par un autre programme. Enregistrez-le pour le recréer avec votre texte."
+  },
+  {
    "id": 5,
    "en": "Anywhere in Windows: Ctrl+Alt+N",
    "fr": "Partout dans Windows : Ctrl+Alt+N"

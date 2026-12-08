@@ -110,6 +110,11 @@ pub enum DialogKind {
     SaveChanges(u64),
     /// Some characters do not fit ANSI: save anyway, cancel, save as UTF-8. The flag: close the tab after.
     Ansi(u64, bool),
+    /// Another program changed the file since the tab read it: save mine, cancel, reload (mine goes to a new
+    /// tab). The flag: close the tab after saving.
+    Changed(u64, bool),
+    /// The file was deleted or moved since the tab read it: cancel, save (it is made again).
+    Gone(u64, bool),
     Goto,
 }
 
@@ -130,6 +135,12 @@ pub struct Tab {
     pub number: u32,
     /// The text version last written to the backup (u64::MAX: none written).
     pub backed: u64,
+    /// UTF-16 written with a byte order mark (a file without one is written back without one).
+    pub bom: bool,
+    /// The file mixed line endings: which line had which, written back as they were.
+    pub lines: Option<codec::LineMap>,
+    /// The file as this tab last read or wrote it; None: nothing known (a new file, a tab from an old session).
+    pub disk: Option<store::Stamp>,
 }
 
 impl Tab {
@@ -200,8 +211,8 @@ pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
 }
 
-/// Reads a file for a tab. Err: what went wrong, for the user.
-pub fn read_file(path: &Path) -> Result<codec::Decoded, String> {
+/// Reads a file for a tab, and what the file was when read. Err: what went wrong, for the user.
+pub fn read_file(path: &Path) -> Result<(codec::Decoded, Option<store::Stamp>), String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.is_dir() {
         return Err(tr("This is a folder").to_string());
@@ -209,8 +220,20 @@ pub fn read_file(path: &Path) -> Result<codec::Decoded, String> {
     if meta.len() > MAX_FILE {
         return Err(tr("The file is too big (more than 512 MB)").to_string());
     }
+    // taken before reading: a change while it is read makes the stamp older, so the next look asks (never the
+    // other way round)
+    let stamp = store::stamp(path);
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    Ok(codec::decode(&bytes))
+    Ok((codec::decode(&bytes), stamp))
+}
+
+/// What another program did to a tab's file since the tab read or wrote it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnDisk {
+    /// Nothing (or nothing known).
+    Same,
+    Changed,
+    Gone,
 }
 
 impl App {
@@ -298,11 +321,13 @@ impl App {
         let session = restored.session.clone();
         let mut keep = Vec::new();
         for info in &session.tabs {
-            let text = if info.unsaved {
-                store::read_backup(&dir, info.id).or_else(|| info.path.as_ref().and_then(|p| read_file(p).ok()).map(|d| d.text))
-            } else {
-                info.path.as_ref().and_then(|p| read_file(p).ok()).map(|d| d.text)
-            };
+            // the file as it is now: its text (a saved tab), its line endings and its stamp
+            let file = info.path.as_ref().and_then(|p| read_file(p).ok());
+            let (lines, now) = file.as_ref().map_or((None, None), |(d, s)| (d.lines.clone(), *s));
+            // a tab not saved yet keeps the stamp of the file it was compared with: a change made while Plume
+            // Notepad was closed is asked about at the next save (an old session has none: the file as it is now)
+            let disk = if info.unsaved { info.disk.or(now) } else { now };
+            let text = if info.unsaved { store::read_backup(&dir, info.id).or_else(|| file.map(|(d, _)| d.text)) } else { file.map(|(d, _)| d.text) };
             let Some(text) = text else {
                 // a backup there but unreadable right now: never swept on a guess
                 if info.unsaved && store::backup_path(&dir, info.id).exists() {
@@ -318,7 +343,18 @@ impl App {
             let mut ed = self.make_editor(doc);
             ed.top = info.top;
             keep.push(info.id);
-            self.tabs.push(Tab { id: info.id, path: info.path.clone(), enc: info.enc, eol: info.eol, ed, number: info.number, backed: u64::MAX });
+            self.tabs.push(Tab {
+                id: info.id,
+                path: info.path.clone(),
+                enc: info.enc,
+                eol: info.eol,
+                ed,
+                number: info.number,
+                backed: u64::MAX,
+                bom: !info.no_bom,
+                lines,
+                disk,
+            });
             self.next_id = self.next_id.max(info.id + 1);
         }
         // the list of tabs was lost: every backup comes back as an unsaved tab
@@ -334,7 +370,7 @@ impl App {
             let used: Vec<u32> = self.tabs.iter().filter(|t| t.path.is_none()).map(|t| t.number).collect();
             let number = (1..).find(|n| !used.contains(n)).unwrap_or(1);
             keep.push(id);
-            self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX });
+            self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None });
         }
         if restored.lost {
             let n = restored.orphans.len();
@@ -353,7 +389,7 @@ impl App {
         let ed = self.make_editor(Doc::default());
         let id = self.next_id;
         self.next_id += 1;
-        self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX });
+        self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None });
         self.active = self.tabs.len() - 1;
     }
 
@@ -366,16 +402,16 @@ impl App {
             cx.repaint();
             return true;
         }
-        let (doc, enc, eol) = if !path.exists() {
+        let (doc, enc, eol, bom, lines, disk) = if !path.exists() {
             self.say(fill(tr("{name} will be created when you save"), &[&path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()]), cx);
-            (Doc::default(), Encoding::Utf8, Eol::Crlf)
+            (Doc::default(), Encoding::Utf8, Eol::Crlf, true, None, None)
         } else {
             match read_file(&path) {
-                Ok(d) => {
+                Ok((d, stamp)) => {
                     if d.lossy {
                         self.say(fill(tr("Some bytes are not valid {enc}: they show as \u{FFFD}"), &[&d.enc.label()]), cx);
                     }
-                    (Doc::new(&d.text), d.enc, d.eol)
+                    (Doc::new(&d.text), d.enc, d.eol, d.bom, d.lines, stamp)
                 }
                 Err(e) => {
                     self.say(fill(tr("Couldn't open the file: {e}"), &[&e]), cx);
@@ -386,7 +422,7 @@ impl App {
         let ed = self.make_editor(doc);
         let id = self.next_id;
         self.next_id += 1;
-        let tab = Tab { id, path: Some(path), enc, eol, ed, number: 0, backed: u64::MAX };
+        let tab = Tab { id, path: Some(path), enc, eol, ed, number: 0, backed: u64::MAX, bom, lines, disk };
         if self.tabs.get(self.active).is_some_and(|t| t.pristine()) {
             self.tabs[self.active] = tab;
         } else {
@@ -421,7 +457,36 @@ impl App {
             self.save_as(i, then_close, cx);
             return false;
         };
-        let (bytes, lossy) = codec::encode(&tab.ed.doc.text(), tab.enc, tab.eol);
+        // another program changed or removed the file since this tab read it: never written over without asking
+        let on_disk = Self::on_disk(tab, &path);
+        if on_disk != OnDisk::Same {
+            let (id, name) = (tab.id, tab.name());
+            self.active = i;
+            self.dialog = Some(if on_disk == OnDisk::Changed {
+                Dialog {
+                    kind: DialogKind::Changed(id, then_close),
+                    title: tr("The file was changed").into(),
+                    text: fill(
+                        tr(
+                            "Another program changed {name} after you opened it. Save mine: your text replaces the file. Reload: the file's text comes back here, and yours moves to a new tab.",
+                        ),
+                        &[&name],
+                    ),
+                    buttons: vec![(tr("Save mine").into(), 2), (tr("Cancel").into(), 0), (tr("Reload").into(), 1)],
+                }
+            } else {
+                Dialog {
+                    kind: DialogKind::Gone(id, then_close),
+                    title: tr("The file is gone").into(),
+                    text: fill(tr("{name} was deleted or moved by another program. Save it to create it again with your text."), &[&name]),
+                    buttons: vec![(tr("Cancel").into(), 0), (tr("Save").into(), 1)],
+                }
+            });
+            self.sh.borrow_mut().note(format!("on disk: {on_disk:?} {}", path.display()));
+            cx.repaint();
+            return false;
+        }
+        let (bytes, lossy) = codec::encode_with(&tab.ed.doc.text(), tab.enc, tab.eol, tab.bom, tab.lines.as_ref());
         if lossy && !force_ansi {
             let id = tab.id;
             self.dialog = Some(Dialog {
@@ -440,6 +505,7 @@ impl App {
         let dir = self.sh.borrow().dir.clone();
         let tab = &mut self.tabs[i];
         tab.ed.doc.mark_saved();
+        tab.disk = store::stamp(&path);
         store::drop_backup(&dir, tab.id);
         tab.backed = u64::MAX;
         let note = format!("saved {} ({}, {})", path.display(), tab.enc.key(), tab.eol.key());
@@ -471,7 +537,85 @@ impl App {
     pub fn save_to(&mut self, i: usize, path: PathBuf, then_close: bool, cx: &mut Cx) -> bool {
         self.tabs[i].path = Some(path);
         self.tabs[i].number = 0;
+        // the place was just chosen (Windows asked before replacing a file there): nothing to compare with
+        self.tabs[i].disk = None;
         self.save_tab(i, false, then_close, cx)
+    }
+
+    /// What became of the tab's file since the tab read or wrote it.
+    fn on_disk(tab: &Tab, path: &Path) -> OnDisk {
+        let Some(was) = tab.disk else { return OnDisk::Same };
+        match store::stamp(path) {
+            Some(now) if now == was => OnDisk::Same,
+            Some(_) => OnDisk::Changed,
+            None if !path.exists() => OnDisk::Gone,
+            // there but its date cannot be read: the save itself will say what is wrong
+            None => OnDisk::Same,
+        }
+    }
+
+    /// The tab shows its file as it is on disk now. Its text before stays in the undo history (Ctrl+Z).
+    fn reload(&mut self, i: usize) -> Result<(), String> {
+        let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else { return Ok(()) };
+        let (d, stamp) = read_file(&path)?;
+        let t = &mut self.tabs[i];
+        if t.ed.doc.text() != d.text {
+            t.ed.doc.set_text(&d.text);
+        }
+        t.ed.doc.mark_saved();
+        t.enc = d.enc;
+        t.eol = d.eol;
+        t.bom = d.bom;
+        t.lines = d.lines;
+        t.disk = stamp;
+        t.ed.ensure_visible();
+        let note = format!("reloaded {}", path.display());
+        self.sh.borrow_mut().note(note);
+        Ok(())
+    }
+
+    /// "Reload" in the question about a changed file: the person's text goes to a new tab (not saved yet, kept
+    /// like any unsaved tab), then the file's tab is read again.
+    fn reload_keep_mine(&mut self, i: usize, cx: &mut Cx) {
+        let Some(t) = self.tabs.get(i) else { return };
+        let mut doc = Doc::new(&t.ed.doc.text());
+        doc.mark_unsaved();
+        doc.sel = Sel::at(doc.clamp(t.ed.doc.sel.caret));
+        let (enc, eol) = (t.enc, t.eol);
+        let used: Vec<u32> = self.tabs.iter().filter(|t| t.path.is_none()).map(|t| t.number).collect();
+        let number = (1..).find(|n| !used.contains(n)).unwrap_or(1);
+        let mut ed = self.make_editor(doc);
+        ed.top = self.tabs[i].ed.top;
+        let id = self.next_id;
+        self.next_id += 1;
+        let mine = Tab { id, path: None, enc, eol, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None };
+        let name = mine.name();
+        self.tabs.insert(i + 1, mine);
+        if let Err(e) = self.reload(i) {
+            self.say(fill(tr("Couldn't open the file: {e}"), &[&e]), cx);
+        } else {
+            self.active = i;
+            self.say(fill(tr("Your text is kept in a new tab: {name}"), &[&name]), cx);
+        }
+        self.touch(cx);
+    }
+
+    /// The window is back in front: a tab without changes whose file another program changed shows the new
+    /// text (as other editors do). A tab with changes is left alone: saving it asks first.
+    pub fn check_disk(&mut self, cx: &mut Cx) {
+        let mut any = false;
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            let Some(path) = t.path.clone() else { continue };
+            if t.dirty() || Self::on_disk(t, &path) != OnDisk::Changed {
+                continue;
+            }
+            // (a file being written right now may not read: tried again next time)
+            any |= self.reload(i).is_ok();
+        }
+        if any {
+            self.touch(cx);
+        }
     }
 
     pub fn close_tab(&mut self, i: usize, cx: &mut Cx) {
@@ -540,6 +684,8 @@ impl App {
                     top: t.ed.top,
                     unsaved: t.dirty() || t.path.is_none(),
                     number: t.number,
+                    no_bom: !t.bom,
+                    disk: t.disk,
                 })
                 .collect(),
             active: self.active,
@@ -568,6 +714,8 @@ impl App {
         let t = self.tab_mut();
         if t.enc != enc {
             t.enc = enc;
+            // UTF-16 chosen here is written with its byte order mark, as other programs expect
+            t.bom = true;
             // the file on disk is no longer what saving would write
             if t.path.is_some() {
                 t.ed.doc.mark_unsaved();
@@ -578,8 +726,10 @@ impl App {
 
     pub fn set_eol(&mut self, eol: Eol, cx: &mut Cx) {
         let t = self.tab_mut();
-        if t.eol != eol {
+        // one kind chosen for the whole file: the endings it mixed are no longer kept
+        if t.eol != eol || t.lines.is_some() {
             t.eol = eol;
+            t.lines = None;
             if t.path.is_some() {
                 t.ed.doc.mark_unsaved();
             }
@@ -590,14 +740,18 @@ impl App {
     /// Reads the file again as another encoding (when it was guessed wrong).
     pub fn reopen_as(&mut self, enc: Encoding, cx: &mut Cx) {
         let Some(path) = self.tab().path.clone() else { return };
+        let stamp = store::stamp(&path);
         match std::fs::read(&path) {
             Ok(bytes) => {
                 let d = codec::decode_as(&bytes, enc);
                 let t = self.tab_mut();
                 t.ed.doc.set_text(&d.text);
                 t.ed.doc.mark_saved();
-                t.enc = enc;
+                t.enc = d.enc;
                 t.eol = d.eol;
+                t.bom = d.bom;
+                t.lines = d.lines;
+                t.disk = stamp;
                 t.ed.ensure_visible();
                 self.touch(cx);
             }
@@ -890,6 +1044,30 @@ impl App {
                 }
                 _ => {}
             },
+            DialogKind::Changed(id, close) => match i {
+                // save mine: the file as it is now is the one written over (asked again if it changes once more)
+                0 => {
+                    if let Some(t) = tab(self, id) {
+                        let path = self.tabs[t].path.clone();
+                        self.tabs[t].disk = path.as_deref().and_then(store::stamp);
+                        self.save_tab(t, false, close, cx);
+                    }
+                }
+                2 => {
+                    if let Some(t) = tab(self, id) {
+                        self.reload_keep_mine(t, cx);
+                    }
+                }
+                _ => {}
+            },
+            DialogKind::Gone(id, close) => {
+                if i == 1
+                    && let Some(t) = tab(self, id)
+                {
+                    self.tabs[t].disk = None;
+                    self.save_tab(t, false, close, cx);
+                }
+            }
             DialogKind::Goto => {
                 if i == 1 {
                     self.dialog = Some(d);
@@ -1576,6 +1754,7 @@ impl Handler for App {
                 self.ed().focused = on && !self.field_focus;
                 if on {
                     cx.timer(BLINK, Some(530));
+                    self.check_disk(cx);
                     if let Some(note) = self.restore_note.take() {
                         self.say(note, cx);
                     }

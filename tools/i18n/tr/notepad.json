@@ -102,5 +102,12 @@
 "100": "{n} not",
 "101": "{n} değiştirme",
 "102": "{n} sonuç",
-"103": "Açık sekmelerin listesi okunamadı. Kaydedilmemiş metinler yeniden açıldı."
+"103": "Açık sekmelerin listesi okunamadı. Kaydedilmemiş metinler yeniden açıldı.",
+"104": "Başka bir program {name} dosyasını siz açtıktan sonra değiştirdi. Benimkini kaydet: metniniz dosyanın yerine geçer. Yeniden yükle: dosyanın metni buraya geri gelir, sizinki yeni bir sekmeye taşınır.",
+"105": "Yeniden yükle",
+"106": "Benimkini kaydet",
+"107": "Dosya artık yok",
+"108": "Dosya değiştirildi",
+"109": "Metniniz yeni bir sekmede tutuluyor: {name}",
+"110": "{name} başka bir program tarafından silindi veya taşındı. Metninizle yeniden oluşturmak için kaydedin."
 }

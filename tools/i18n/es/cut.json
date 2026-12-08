@@ -165,5 +165,6 @@
 "163": "No es un archivo de sonido",
 "164": "Esa pista no admite este tipo de clip",
 "165": "Una transición necesita un clip justo antes de este",
-"166": "Falló el codificador de la tarjeta gráfica: se usa el procesador"
+"166": "Falló el codificador de la tarjeta gráfica: se usa el procesador",
+"167": "El archivo descargado no es el esperado, así que no se instaló nada"
 }

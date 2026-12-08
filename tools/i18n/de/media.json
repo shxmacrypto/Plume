@@ -145,5 +145,14 @@
  "143": "Russisch",
  "144": "Arabisch",
  "145": "Niederländisch",
- "146": "Unbekannt"
+ "146": "Unbekannt",
+ "147": "Die Datei selbst drehen?",
+ "148": "Beim Drehen wird {name} neu geschrieben, und dieses Format kann Folgendes nicht behalten: {lost}. Nur in Plume Media drehen (die Datei bleibt, wie sie ist) oder die Datei trotzdem neu schreiben?",
+ "149": "die Farbtiefe",
+ "150": "das Farbprofil",
+ "151": "die Metadaten (Aufnahmedatum, Kamera, Text)",
+ "152": "Abbrechen",
+ "153": "Nur in Plume Media",
+ "154": "Trotzdem neu schreiben",
+ "155": "Nur in Plume Media gedreht: Die Datei wurde nicht geändert."
 }

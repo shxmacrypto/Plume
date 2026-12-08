@@ -1,6 +1,8 @@
 //! Unlocking with Windows Hello (face, fingerprint or PIN). When it is turned on, a copy of the vault's data key is
 //! kept sealed by Windows for this user account only (DPAPI) in hello.bin; Windows Hello must say "verified" before
-//! the app unseals it. The master password always keeps working.
+//! the app unseals it. The master password always keeps working. Hello is only this app's own check: Windows unseals
+//! hello.bin for any program running under this account, so such a program could open the vault without the master
+//! password or Hello (the setting says so).
 
 use std::path::Path;
 use windows::{
@@ -15,7 +17,8 @@ use windows::{
 use windows_future::IAsyncOperation;
 use zeroize::Zeroizing;
 
-/// Mixed into the seal: another program's DPAPI data cannot be passed off as ours, nor ours read without it.
+/// Mixed into the seal (DPAPI's "entropy"). It is written in this program, so it is no secret: it only keeps another
+/// program's DPAPI data from being taken for ours. It does not stop a program running as this user from unsealing ours.
 const ENTROPY: &[u8] = b"Plume Passwords hello key";
 
 pub fn protect(data: &[u8]) -> Option<Vec<u8>> {

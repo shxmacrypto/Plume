@@ -49,6 +49,71 @@ pub fn open(owner: HWND, path: &Path) -> bool {
     r.0 as usize > 32
 }
 
+/// Types que Windows ne range pas forcément parmi les dangereux mais qui lancent du code à l'ouverture : documents
+/// Office à macros, compléments Office, scripts, conteneurs qui font perdre la marque « venu d'Internet ».
+const RUNS_CODE: [&str; 40] = [
+    "docm",
+    "dotm",
+    "xlsm",
+    "xltm",
+    "xlam",
+    "xla",
+    "xll",
+    "pptm",
+    "potm",
+    "ppam",
+    "ppsm",
+    "sldm",
+    "ps1",
+    "psm1",
+    "psd1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "bat",
+    "cmd",
+    "com",
+    "exe",
+    "scr",
+    "pif",
+    "msi",
+    "msp",
+    "lnk",
+    "url",
+    "reg",
+    "jar",
+    "chm",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "appref-ms",
+];
+
+/// L'avis de Windows sur une extension (« .exe ») : `AssocIsDangerous`, la liste qu'il consulte lui-même avant de
+/// lancer un fichier venu d'ailleurs.
+pub fn windows_says_dangerous(ext: &str) -> bool {
+    let e: Vec<u16> = format!(".{ext}").encode_utf16().chain(Some(0)).collect();
+    unsafe { windows::Win32::UI::Shell::AssocIsDangerous(PCWSTR(e.as_ptr())).as_bool() }
+}
+
+/// Ouvrir ce fichier peut-il lancer du code (programme, script, raccourci, installeur, document à macros) ?
+/// `windows_says` : l'avis de Windows sur l'extension sans le point ; notre liste complète la sienne.
+pub fn runs_code(name: &str, windows_says: impl Fn(&str) -> bool) -> bool {
+    // Windows ignore les points et espaces de fin : « a.exe. » s'ouvre comme « a.exe »
+    let name = name.trim_end_matches(['.', ' ']);
+    let Some((stem, ext)) = name.rsplit_once('.') else { return false };
+    if stem.is_empty() && ext.is_empty() {
+        return false;
+    }
+    let ext = ext.to_ascii_lowercase();
+    !ext.is_empty() && (RUNS_CODE.contains(&ext.as_str()) || windows_says(&ext))
+}
+
 /// Ouvre une adresse web ou tout ce que Windows sait lancer d'après son nom (« https://… », « mailto:… »).
 pub fn open_text(owner: HWND, text: &str) -> bool {
     let t: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
@@ -94,6 +159,26 @@ pub fn link_target(lnk: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F4: which server files are opened only after a question. The decision itself, with a fake opinion of
+    /// Windows, then Windows' own opinion on this PC.
+    #[test]
+    fn files_that_run_code_are_asked_about() {
+        let never = |_: &str| false;
+        for name in ["setup.EXE", "invoice.pdf.lnk", "macro.docm", "Budget.xlsm", "run.ps1", "a.hta", "disk.iso", "evil.exe.", "x.JS "] {
+            assert!(runs_code(name, never), "{name}");
+        }
+        for name in ["notes.txt", "photo.png", "report.pdf", "README", ".bashrc", "archive.zip", "page.html", "doc.docx"] {
+            assert!(!runs_code(name, never), "{name}");
+        }
+        // what Windows calls dangerous counts too, even when our list does not have it
+        assert!(runs_code("thing.newkind", |e| e == "newkind"));
+        assert!(!runs_code("thing.other", |e| e == "newkind"));
+        // Windows' own list (AssocIsDangerous) on this PC
+        assert!(windows_says_dangerous("exe") && windows_says_dangerous("bat") && windows_says_dangerous("lnk"));
+        assert!(!windows_says_dangerous("txt") && !windows_says_dangerous("png"));
+        assert!(runs_code("tool.cpl", windows_says_dangerous) && !runs_code("photo.jpg", windows_says_dangerous));
+    }
 
     /// How Windows splits a command line into arguments (what wt.exe receives).
     fn argv(line: &str) -> Vec<String> {

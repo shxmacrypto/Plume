@@ -107,6 +107,9 @@ fn notify() {
 /// Windows passe le lien après --single-argument : tout le reste de la ligne de commande est l'adresse,
 /// jamais une option (un lien piégé ne peut pas y glisser --uninstall).
 pub fn register(exe: &Path) -> bool {
+    if crate::setup::sandbox() {
+        return true;
+    }
     let e = exe.display().to_string();
     let icon = format!("{e},0");
     let cap = format!(r"{CLIENT}\Capabilities");
@@ -139,6 +142,10 @@ pub fn register(exe: &Path) -> bool {
 
 /// Désinstallation : Plume disparaît des applications par défaut.
 pub fn unregister() {
+    // (the installer's test sandbox never touches the real registry: see setup::sandbox)
+    if crate::setup::sandbox() {
+        return;
+    }
     unsafe {
         for k in [CLASSES, CLIENT] {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(k));

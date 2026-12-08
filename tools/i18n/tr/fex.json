@@ -186,5 +186,18 @@
 "184": "100 MB - 1 GB",
 "185": "1 GB'tan büyük",
 "186": "Oluşturma tarihi",
-"187": "Filtreleri temizle"
+"187": "Filtreleri temizle",
+"188": "Sunucuda zaten var",
+"189": "{} zaten {} sunucusunun bu klasöründe.",
+"190": "{} sunucusunun bu klasöründe zaten olan adlar: {}",
+"191": "Sunucuda geri dönüşüm kutusu yoktur: değiştirilen dosya kalıcı olarak kaybolur.",
+"192": "Değiştir",
+"193": "İkisini de tut",
+"194": "Atla",
+"195": "Program çalıştırabilen bir dosya açılsın mı?",
+"196": "{} ({} sunucusundan)",
+"197": "Yalnızca bu sunucuya ve bu dosyaya güveniyorsanız açın.",
+"198": "Yeterli boş alan yok: arşiv için {} gerekiyor, sürücüde {} boş alan var.",
+"199": "Ayıklama durduruldu: arşiv belirttiğinden fazlasını içeriyor.",
+"200": "Ayıklama durduruldu: sürücüde yer kalmıyor."
 }

@@ -111,5 +111,8 @@
 "109": "Abrir archivos PDF con Plume PDF",
 "110": "Elígelo en las aplicaciones predeterminadas de Windows.",
 "111": "Aplicaciones predeterminadas…",
-"112": "Nada sale de tu equipo."
+"112": "Nada sale de tu equipo.",
+"113": "No se puede mantener la protección",
+"114": "«{name}» está protegido (contraseña, permisos) y Plume PDF no puede volver a aplicar esa protección. ¿Guardar una copia sin ninguna protección o cancelar?",
+"115": "Guardar sin protección"
 }

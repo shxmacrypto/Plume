@@ -37,5 +37,7 @@
  "38": "¿Eliminar también los datos de Plume Web (favoritos, historial, sus contraseñas guardadas, sesiones iniciadas en sitios web, extensiones, configuración)?\n\nLas demás aplicaciones Plume conservan sus datos. No se puede deshacer.",
  "39": "Plume Web se ha desinstalado.",
  "40": "Plume: rellenar tu contraseña en {site}",
- "41": "No seguro"
+ "41": "No seguro",
+ "42": "El archivo descargado no es el esperado, así que no se instaló nada",
+ "43": "No se pudo comprobar yt-dlp, así que no se instaló nada. Vuelve a intentarlo más tarde."
 }

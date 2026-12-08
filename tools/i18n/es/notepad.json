@@ -102,5 +102,12 @@
 "100": "{n} notas",
 "101": "{n} reemplazos",
 "102": "{n} resultados",
-"103": "No se pudo leer la lista de pestañas abiertas. Se volvieron a abrir los textos sin guardar."
+"103": "No se pudo leer la lista de pestañas abiertas. Se volvieron a abrir los textos sin guardar.",
+"104": "Otro programa cambió {name} después de que lo abrieras. Guardar el mío: tu texto reemplaza el archivo. Recargar: el texto del archivo vuelve aquí y el tuyo pasa a una pestaña nueva.",
+"105": "Recargar",
+"106": "Guardar el mío",
+"107": "El archivo ya no está",
+"108": "El archivo ha cambiado",
+"109": "Tu texto se conserva en una pestaña nueva: {name}",
+"110": "Otro programa eliminó o movió {name}. Guárdalo para volver a crearlo con tu texto."
 }

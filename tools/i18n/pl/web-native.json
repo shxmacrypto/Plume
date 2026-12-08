@@ -37,5 +37,7 @@
  "38": "Usunąć też dane Plume Web (ulubione, historię, zapisane w nim hasła, logowania do stron, rozszerzenia, ustawienia)?\n\nPozostałe aplikacje Plume zachowają swoje dane. Tego nie można cofnąć.",
  "39": "Plume Web został odinstalowany.",
  "40": "Plume: wypełnij swoje hasło na {site}",
- "41": "Niezabezpieczona"
+ "41": "Niezabezpieczona",
+ "42": "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano",
+ "43": "Nie udało się sprawdzić yt-dlp, więc niczego nie zainstalowano. Spróbuj ponownie później."
 }

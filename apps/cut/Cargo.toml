@@ -17,6 +17,8 @@ test-hook = ["plume-ui/test-hook"]
 [dependencies]
 plume-defaults = { path = "../../crates/plume-defaults" }
 plume-ui = { path = "../../crates/plume-ui" }
+# the SHA-256 of the pinned FFmpeg archive (the same check as Plume Convert)
+plume-update = { path = "../../crates/plume-update" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 miniz_oxide = "0.8"

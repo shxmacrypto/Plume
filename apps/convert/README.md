@@ -50,7 +50,9 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 ## What goes online
 
 Only the FFmpeg download, the first time a video or a sound is converted (or with "Download now" in the settings):
-`https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip` (about 100 MB), from which `ffmpeg.exe` and
+gyan.dev's FFmpeg 9.1 "essentials" build, pinned in `tools.rs` to
+`https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` (about 115 MB) and to
+its published SHA-256: the archive is checked in memory and refused (nothing written) when it differs. From it `ffmpeg.exe` and
 `ffprobe.exe` are taken into `%LOCALAPPDATA%\Plume\tools`. That folder is shared with Plume Web and Plume Music:
 what is already there is reused and never replaced. Files are never uploaded anywhere.
 

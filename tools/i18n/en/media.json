@@ -308,6 +308,51 @@
    "fr": "Impossible de pivoter le fichier."
   },
   {
+   "id": 147,
+   "en": "Rotate the file itself?",
+   "fr": "Faire pivoter le fichier lui-même ?"
+  },
+  {
+   "id": 148,
+   "en": "Rotating rewrites {name}, and this format can't keep: {lost}. Rotate it in Plume Media only (the file stays as it is), or rewrite the file anyway?",
+   "fr": "Faire pivoter réécrit {name}, et ce format ne peut pas garder : {lost}. Le faire pivoter dans Plume Media seulement (le fichier reste tel quel), ou réécrire le fichier quand même ?"
+  },
+  {
+   "id": 149,
+   "en": "its colour depth",
+   "fr": "sa profondeur de couleur"
+  },
+  {
+   "id": 150,
+   "en": "its colour profile",
+   "fr": "son profil de couleur"
+  },
+  {
+   "id": 151,
+   "en": "its metadata (date taken, camera, text)",
+   "fr": "ses métadonnées (date de prise de vue, appareil, texte)"
+  },
+  {
+   "id": 152,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 153,
+   "en": "In Plume Media only",
+   "fr": "Dans Plume Media"
+  },
+  {
+   "id": 154,
+   "en": "Rewrite anyway",
+   "fr": "Réécrire quand même"
+  },
+  {
+   "id": 155,
+   "en": "Rotated in Plume Media only: the file was not changed.",
+   "fr": "Pivotée dans Plume Media seulement : le fichier n'a pas changé."
+  },
+  {
    "id": 61,
    "en": "Added to favorites",
    "fr": "Ajoutée aux favoris"

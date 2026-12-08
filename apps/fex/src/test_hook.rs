@@ -188,6 +188,8 @@ fn state(app: &App) -> Value {
                 crate::app::sheet::SheetKind::Connect => "connect".to_string(),
                 crate::app::sheet::SheetKind::Secret { server, prompt, secret, .. } => format!("secret:{server}:{secret}:{prompt}"),
                 crate::app::sheet::SheetKind::Delete { names, .. } => format!("delete:{}", names.len()),
+                crate::app::sheet::SheetKind::Upload { clashes, .. } => format!("upload:{}", clashes.join("|")),
+                crate::app::sheet::SheetKind::Risky { server, name, .. } => format!("risky:{server}:{name}"),
             },
             "error": s.error,
             "reveal": s.reveal,
@@ -289,6 +291,12 @@ fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             let p = if cmd.get("leave").is_some() { None } else { point(app, cmd) };
             let path = app.drop_at(p);
             return json!({ "path": path.map(|p| p.display().to_string()), "highlight": app.drop_hl.map(|h| format!("{h:?}")) });
+        }
+        // des fichiers déposés sur la fenêtre, comme les apporte le glisser-déposer de Windows (vers un serveur)
+        "drop_files" => {
+            let paths: Vec<PathBuf> =
+                cmd.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(PathBuf::from).collect()).unwrap_or_default();
+            return json!({ "taken": app.remote_drop(Some(&paths)) });
         }
         "last_drag" => return crate::shell::dnd::LAST_DRAG.with(|d| json!(d.borrow().iter().map(|p| p.display().to_string()).collect::<Vec<_>>())),
         "menu_last" => return crate::shell::menu::test::TEST.with(|t| json!(t.borrow().last)),

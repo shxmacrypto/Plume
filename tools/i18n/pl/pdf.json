@@ -111,5 +111,8 @@
 "109": "Otwieraj pliki PDF w Plume PDF",
 "110": "Wybierz ją w aplikacjach domyślnych Windows.",
 "111": "Aplikacje domyślne…",
-"112": "Nic nie opuszcza twojego komputera."
+"112": "Nic nie opuszcza twojego komputera.",
+"113": "Nie można zachować ochrony",
+"114": "„{name}” jest chroniony (hasło, uprawnienia), a Plume PDF nie potrafi ponownie zapisać tej ochrony. Zapisać kopię bez żadnej ochrony czy anulować?",
+"115": "Zapisz bez ochrony"
 }

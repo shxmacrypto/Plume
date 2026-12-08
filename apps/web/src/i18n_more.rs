@@ -61,6 +61,8 @@ fn to_es(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "No es un archivo de extensión (¿sigue disponible la extensión?)",
         "The extension file is incomplete" => "El archivo de la extensión está incompleto",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe no está en la descarga",
+        "The downloaded file is not the expected one, so nothing was installed" => "El archivo descargado no es el esperado, así que no se instaló nada",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "No se pudo comprobar yt-dlp, así que no se instaló nada. Vuelve a intentarlo más tarde.",
         _ => return None,
     })
 }
@@ -106,6 +108,8 @@ fn to_de(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "Keine Erweiterungsdatei (ist die Erweiterung noch verfügbar?)",
         "The extension file is incomplete" => "Die Erweiterungsdatei ist unvollständig",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe ist nicht im Download enthalten",
+        "The downloaded file is not the expected one, so nothing was installed" => "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "yt-dlp konnte nicht überprüft werden, daher wurde nichts installiert. Versuchen Sie es später erneut.",
         _ => return None,
     })
 }
@@ -151,6 +155,8 @@ fn to_it(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "Non è un file di estensione (l'estensione è ancora disponibile?)",
         "The extension file is incomplete" => "Il file dell'estensione è incompleto",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe non è nel download",
+        "The downloaded file is not the expected one, so nothing was installed" => "Il file scaricato non è quello previsto, quindi non è stato installato nulla",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "Impossibile verificare yt-dlp, quindi non è stato installato nulla. Riprova più tardi.",
         _ => return None,
     })
 }
@@ -196,6 +202,8 @@ fn to_pt(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "Não é um arquivo de extensão (a extensão ainda está disponível?)",
         "The extension file is incomplete" => "O arquivo da extensão está incompleto",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe não está no download",
+        "The downloaded file is not the expected one, so nothing was installed" => "O arquivo baixado não é o esperado, então nada foi instalado",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "Não foi possível verificar o yt-dlp, então nada foi instalado. Tente de novo mais tarde.",
         _ => return None,
     })
 }
@@ -241,6 +249,8 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "Geen extensiebestand (is de extensie nog beschikbaar?)",
         "The extension file is incomplete" => "Het extensiebestand is onvolledig",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe zit niet in de download",
+        "The downloaded file is not the expected one, so nothing was installed" => "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "yt-dlp kon niet worden gecontroleerd, dus er is niets geïnstalleerd. Probeer het later opnieuw.",
         _ => return None,
     })
 }
@@ -286,6 +296,8 @@ fn to_pl(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "To nie jest plik rozszerzenia (czy rozszerzenie jest nadal dostępne?)",
         "The extension file is incomplete" => "Plik rozszerzenia jest niekompletny",
         "ffmpeg.exe is not in the download" => "Pobrany plik nie zawiera ffmpeg.exe",
+        "The downloaded file is not the expected one, so nothing was installed" => "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "Nie udało się sprawdzić yt-dlp, więc niczego nie zainstalowano. Spróbuj ponownie później.",
         _ => return None,
     })
 }
@@ -331,6 +343,8 @@ fn to_tr(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "Uzantı dosyası değil (uzantı hâlâ mevcut mu?)",
         "The extension file is incomplete" => "Uzantı dosyası eksik",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe indirilen dosyada yok",
+        "The downloaded file is not the expected one, so nothing was installed" => "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "yt-dlp doğrulanamadı, bu yüzden hiçbir şey yüklenmedi. Daha sonra yeniden deneyin.",
         _ => return None,
     })
 }
@@ -377,6 +391,8 @@ fn to_ja(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "拡張機能のファイルではありません (拡張機能はまだ公開されていますか？)",
         "The extension file is incomplete" => "拡張機能のファイルが不完全です",
         "ffmpeg.exe is not in the download" => "ダウンロードに ffmpeg.exe が含まれていません",
+        "The downloaded file is not the expected one, so nothing was installed" => "ダウンロードしたファイルが想定と異なるため、何もインストールしませんでした",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "yt-dlp を確認できなかったため、何もインストールしませんでした。しばらくしてからもう一度お試しください。",
         _ => return None,
     })
 }
@@ -423,6 +439,8 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "不是扩展文件（该扩展是否仍然可用？）",
         "The extension file is incomplete" => "扩展文件不完整",
         "ffmpeg.exe is not in the download" => "下载内容中没有 ffmpeg.exe",
+        "The downloaded file is not the expected one, so nothing was installed" => "下载的文件不是预期的文件，因此未安装任何内容",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => "无法验证 yt-dlp，因此未安装任何内容。请稍后重试。",
         _ => return None,
     })
 }

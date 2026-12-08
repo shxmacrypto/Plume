@@ -111,5 +111,8 @@
 "109": "PDF-Dateien mit Plume PDF öffnen",
 "110": "Wählen Sie es in den Standard-Apps von Windows.",
 "111": "Standard-Apps…",
-"112": "Nichts verlässt Ihren Computer."
+"112": "Nichts verlässt Ihren Computer.",
+"113": "Der Schutz kann nicht erhalten bleiben",
+"114": "„{name}“ ist geschützt (Passwort, Berechtigungen), und Plume PDF kann diesen Schutz nicht wieder anlegen. Eine Kopie ganz ohne Schutz speichern oder abbrechen?",
+"115": "Ohne Schutz speichern"
 }

@@ -227,14 +227,37 @@ pub enum Drag {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Modal {
-    Password { wrong: bool },
+    Password {
+        wrong: bool,
+    },
     ConfirmSave,
     ConfirmClose(usize),
     ConfirmQuit,
     Split,
-    NoteText { i: usize, new: bool },
-    TextBox { i: usize, new: bool },
-    Signature { strokes: Vec<Vec<(f32, f32)>>, pad: Rect },
+    NoteText {
+        i: usize,
+        new: bool,
+    },
+    TextBox {
+        i: usize,
+        new: bool,
+    },
+    Signature {
+        strokes: Vec<Vec<(f32, f32)>>,
+        pad: Rect,
+    },
+    /// The file's protection cannot be written again: save without it, or cancel (never a weaker one in silence).
+    Unprotected {
+        then: Pending,
+    },
+}
+
+/// A save waiting for the person's answer about the file's protection.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pending {
+    Save(PathBuf),
+    Extract(Vec<usize>, PathBuf),
+    Split(String, PathBuf),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -980,7 +1003,8 @@ impl App {
         let ver = self.new_gen();
         let Some(t) = self.tabs.get_mut(self.cur) else { return };
         let Some(doc) = t.doc.as_ref() else { return };
-        match edit::to_bytes(doc, None) {
+        // in memory only, for Windows' engine that shows the pages: the text as it is now, without protection
+        match edit::to_bytes_unprotected(doc) {
             Ok(b) => t.bytes = Arc::new(b),
             Err(e) => {
                 self.say(e, cx);
@@ -1098,6 +1122,23 @@ impl App {
 
     /// Saves the current tab to `path` (a copy, or the original after confirmation). The tab then shows that file.
     pub fn save_to(&mut self, path: PathBuf, cx: &mut Cx) -> bool {
+        self.save_to_with(path, false, cx)
+    }
+
+    /// The file's protection cannot be written again: the person is asked (save without it, or cancel).
+    fn protection_kept(&mut self, d: &Document, plain: bool, then: Pending, cx: &mut Cx) -> bool {
+        if plain {
+            return true;
+        }
+        let Some(why) = edit::protection_problem(d) else { return true };
+        self.note(format!("protection cannot be kept: {why}"));
+        self.modal = Some(Modal::Unprotected { then });
+        cx.repaint();
+        false
+    }
+
+    /// `plain`: the person chose to save without the file's protection.
+    pub fn save_to_with(&mut self, path: PathBuf, plain: bool, cx: &mut Cx) -> bool {
         let d = match self.finished_doc() {
             Ok(d) => d,
             Err(e) => {
@@ -1105,8 +1146,16 @@ impl App {
                 return false;
             }
         };
+        if !self.protection_kept(&d, plain, Pending::Save(path.clone()), cx) {
+            return false;
+        }
         let pw = self.tab().and_then(|t| t.password.clone());
-        match edit::save(&d, &path, pw.as_deref()) {
+        let mut d = d;
+        if plain {
+            // what is shown is what was written: no protection any more
+            d.encryption_state = None;
+        }
+        match edit::save_as(&d, &path, pw.as_deref(), plain) {
             Ok(()) => {
                 self.note(format!("saved {}", path.display()));
                 if let Some(t) = self.tab_mut() {
@@ -1243,9 +1292,18 @@ impl App {
 
     /// Writes the chosen pages to a new file.
     pub fn extract_to(&mut self, pages: &[usize], path: PathBuf, cx: &mut Cx) -> bool {
+        self.extract_to_with(pages, path, false, cx)
+    }
+
+    pub fn extract_to_with(&mut self, pages: &[usize], path: PathBuf, plain: bool, cx: &mut Cx) -> bool {
+        if let Ok(d) = self.finished_doc()
+            && !self.protection_kept(&d, plain, Pending::Extract(pages.to_vec(), path.clone()), cx)
+        {
+            return false;
+        }
         let r = self.finished_doc().and_then(|d| edit::extract(&d, pages)).and_then(|x| {
             let pw = self.tab().and_then(|t| t.password.clone());
-            edit::save(&x, &path, pw.as_deref())
+            edit::save_as(&x, &path, pw.as_deref(), plain)
         });
         match r {
             Ok(()) => {
@@ -1280,6 +1338,15 @@ impl App {
 
     /// Splits into files in `folder`, one per range ("1-3, 4-6").
     pub fn split_to(&mut self, ranges_text: &str, folder: &Path, cx: &mut Cx) -> usize {
+        self.split_to_with(ranges_text, folder, false, cx)
+    }
+
+    pub fn split_to_with(&mut self, ranges_text: &str, folder: &Path, plain: bool, cx: &mut Cx) -> usize {
+        if let Ok(d) = self.finished_doc()
+            && !self.protection_kept(&d, plain, Pending::Split(ranges_text.to_string(), folder.to_path_buf()), cx)
+        {
+            return 0;
+        }
         let n = self.tab().map(|t| t.pages()).unwrap_or(0);
         let ranges = match edit::parse_ranges(ranges_text, n) {
             Ok(r) => r,
@@ -1295,7 +1362,7 @@ impl App {
                 let label = if a == b { format!("{}", a + 1) } else { format!("{}-{}", a + 1, b + 1) };
                 // a free name: an earlier split or the user's own file of that name stays as it is
                 let path = edit::reserve_file(folder, &format!("{base} ({} {label})", tr("pages")))?;
-                if let Err(err) = edit::save(part, &path, pw.as_deref()) {
+                if let Err(err) = edit::save_as(part, &path, pw.as_deref(), plain) {
                     let _ = std::fs::remove_file(&path);
                     return Err(err);
                 }
@@ -1323,7 +1390,8 @@ impl App {
         let bytes = if t.annots.is_empty() && t.values.is_empty() {
             t.bytes.clone()
         } else {
-            match self.finished_doc().and_then(|d| edit::to_bytes(&d, None)) {
+            // (in memory only, for Windows' engine)
+            match self.finished_doc().and_then(|d| edit::to_bytes_unprotected(&d)) {
                 Ok(b) => Arc::new(b),
                 Err(_) => t.bytes.clone(),
             }
@@ -1596,6 +1664,20 @@ impl App {
                     t.dirty = true;
                 }
                 self.close_modal(cx);
+            }
+            Modal::Unprotected { then, .. } => {
+                self.modal = None;
+                match then {
+                    Pending::Save(p) => {
+                        self.save_to_with(p, true, cx);
+                    }
+                    Pending::Extract(pages, p) => {
+                        self.extract_to_with(&pages, p, true, cx);
+                    }
+                    Pending::Split(ranges, folder) => {
+                        self.split_to_with(&ranges, &folder, true, cx);
+                    }
+                }
             }
             Modal::Signature { strokes, pad } => {
                 let pts: Vec<Vec<(f32, f32)>> = strokes.iter().map(|s| s.iter().map(|p| (p.0 - pad.x, p.1 - pad.y)).collect()).collect();

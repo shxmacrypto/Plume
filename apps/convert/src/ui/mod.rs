@@ -562,6 +562,8 @@ impl App {
                             app.pump(cx);
                         }
                         Err(e) => {
+                            // (a known reason, e.g. tools::BAD_DOWNLOAD, in the window's language)
+                            let e = paint::tr_dyn(&e).to_string();
                             app.tools = Tools::Failed(e.clone());
                             for it in app.items.iter_mut().filter(|i| i.state == State::Waiting) {
                                 it.state = State::Failed(crate::i18n::colon(tr("FFmpeg could not be downloaded"), &e));

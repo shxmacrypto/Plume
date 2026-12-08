@@ -2,9 +2,12 @@
 //! ou à donner (extraire) ; l'adresse d'un serveur, son mot de passe, la confirmation d'une suppression.
 //! Tant qu'elle est ouverte, le reste de la fenêtre ne réagit pas.
 
-use super::{App, EditKind, Id, i18n::Strings, model::Location};
+use super::{App, EditKind, Id, i18n::Strings, model::Location, remote::Clash};
 use crate::{
-    shell::archive::{self, Format},
+    shell::{
+        archive::{self, Format},
+        sftp::Entry,
+    },
     ui::{Align, Canvas, Color, EditStyle, Font, Rect, Theme, m, rect},
 };
 use std::{path::PathBuf, sync::mpsc};
@@ -21,12 +24,17 @@ pub enum SheetKind {
     Secret { server: String, prompt: String, secret: bool, reply: mpsc::Sender<Option<String>> },
     /// Confirmer la suppression, pour de bon, de ces éléments (nom, dossier ?) du dossier `dir` d'un serveur.
     Delete { server: String, dir: String, names: Vec<(String, bool)> },
+    /// Des fichiers à envoyer dans le dossier `dir` d'un serveur, dont certains noms (`clashes`) y sont déjà
+    /// (`there` : ce que le dossier contenait). Rien n'est parti : remplacer, garder les deux, passer, annuler.
+    Upload { server: String, dir: String, files: Vec<PathBuf>, there: Vec<Entry>, clashes: Vec<String> },
+    /// Ouvrir un fichier d'un serveur qui peut lancer du code : il sera téléchargé (`remote` → `file`) puis ouvert.
+    Risky { server: String, name: String, remote: String, folder: PathBuf, file: PathBuf },
 }
 
 impl SheetKind {
     /// La boîte a-t-elle un champ où taper ?
     fn has_field(&self) -> bool {
-        !matches!(self, SheetKind::Delete { .. })
+        !matches!(self, SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. })
     }
 
     /// Ce qu'on y tape est-il un secret (masqué, avec le bouton « Afficher ») ?
@@ -55,6 +63,9 @@ pub struct SheetLay {
     pub reveal: Rect,
     pub ok: Rect,
     pub cancel: Rect,
+    /// « Remplacer » et « Ignorer », pour un envoi dont des noms sont déjà sur le serveur.
+    pub replace: Rect,
+    pub skip: Rect,
 }
 
 impl App {
@@ -63,7 +74,9 @@ impl App {
         let (w, h) = (self.lay.w, self.lay.status.bottom());
         let lock = matches!(sheet.kind, SheetKind::Lock { .. });
         let (typed, secret) = (sheet.kind.has_field(), sheet.kind.is_secret());
-        let cw = 420.0f32.min(w - 32.0).max(260.0);
+        let upload = matches!(sheet.kind, SheetKind::Upload { .. });
+        let wide = upload || matches!(sheet.kind, SheetKind::Risky { .. });
+        let cw = (if wide { 500.0f32 } else { 420.0 }).min(w - 32.0).max(260.0);
         let ch = match (lock, typed) {
             (true, _) => 280.0,
             (false, true) => 212.0,
@@ -84,9 +97,18 @@ impl App {
         let reveal = if secret { rect(field.right() - 82.0, field.y + 4.0, 78.0, 28.0) } else { Rect::default() };
         let text = rect(field.x + 12.0, field.y, (field.w - 12.0 - if secret { 88.0 } else { 12.0 }).max(20.0), field.h);
         let by = card.bottom() - 24.0 - 36.0;
+        if upload {
+            // quatre boutons : Annuler, Ignorer, Remplacer, Garder les deux (452 px à l'aise, moins si la fenêtre l'est)
+            let k = ((cw - 2.0 * pad) / 452.0).min(1.0);
+            let ok = rect(card.right() - pad - 128.0 * k, by, 128.0 * k, 36.0);
+            let replace = rect(ok.x - 10.0 * k - 108.0 * k, by, 108.0 * k, 36.0);
+            let skip = rect(replace.x - 10.0 * k - 92.0 * k, by, 92.0 * k, 36.0);
+            let cancel = rect(skip.x - 10.0 * k - 92.0 * k, by, 92.0 * k, 36.0);
+            return Some(SheetLay { card, zip, seven, rar, field, text, reveal, ok, cancel, replace, skip });
+        }
         let ok = rect(card.right() - pad - 112.0, by, 112.0, 36.0);
         let cancel = rect(ok.x - 12.0 - 100.0, by, 100.0, 36.0);
-        Some(SheetLay { card, zip, seven, rar, field, text, reveal, ok, cancel })
+        Some(SheetLay { card, zip, seven, rar, field, text, reveal, ok, cancel, replace: Rect::default(), skip: Rect::default() })
     }
 
     /// Demande le mot de passe d'une nouvelle archive pour ces éléments.
@@ -149,6 +171,13 @@ impl App {
         match id {
             Id::SheetCancel => return self.close_sheet(),
             Id::SheetOk => return self.sheet_ok(),
+            Id::SheetReplace | Id::SheetSkip => {
+                if let Some(Sheet { kind: SheetKind::Upload { server, dir, files, there, .. }, .. }) = self.sheet.take() {
+                    let clash = if id == Id::SheetReplace { Clash::Replace } else { Clash::Skip };
+                    self.remote_upload_go(server, dir, files, there, clash);
+                }
+                return self.win.repaint();
+            }
             Id::SheetReveal => {
                 if let Some(sheet) = self.sheet.as_mut() {
                     sheet.reveal = !sheet.reveal;
@@ -177,7 +206,7 @@ impl App {
         let text = if sheet.kind.has_field() { self.win.edit_text().unwrap_or_default() } else { String::new() };
         // un champ vide, une adresse qu'on ne comprend pas : la boîte reste ouverte et le dit
         let problem = match &sheet.kind {
-            SheetKind::Delete { .. } => None,
+            SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. } => None,
             SheetKind::Connect => server_address(&text).is_none().then_some(self.s.sftp_bad_address),
             _ => text.is_empty().then_some(self.s.pw_empty),
         };
@@ -202,6 +231,9 @@ impl App {
                 let _ = reply.send(Some(text));
             }
             SheetKind::Delete { server, dir, names } => self.remote_delete(server, dir, names),
+            // Entrée, ou le bouton principal : garder les deux, rien n'est perdu
+            SheetKind::Upload { server, dir, files, there, .. } => self.remote_upload_go(server, dir, files, there, Clash::KeepBoth),
+            SheetKind::Risky { server, remote, folder, file, .. } => self.remote_open_anyway(server, remote, folder, file),
         }
         self.win.repaint();
     }
@@ -238,6 +270,14 @@ impl App {
                 };
                 (s.sftp_delete_title.to_string(), what, s.delete)
             }
+            SheetKind::Upload { server, clashes, .. } => {
+                let what = match clashes.as_slice() {
+                    [one] => s.fill(s.up_one, &[one, server]),
+                    more => s.fill(s.up_many, &[server, &s.num(more.len() as u64)]),
+                };
+                (s.up_title.to_string(), what, s.btn_keep_both)
+            }
+            SheetKind::Risky { server, name, .. } => (s.risky_title.to_string(), s.fill(s.risky_from, &[name, server]), s.open),
         };
         let inner = l.card.w - 2.0 * pad;
         c.text(&title, rect(l.card.x + pad, l.card.y + 20.0, inner, 24.0), Font::Large, t.t1, Align::Left);
@@ -293,12 +333,23 @@ impl App {
             }
         } else {
             // pas de champ : une ligne dit ce qui va se passer
-            c.text(s.sftp_delete_text, rect(l.card.x + pad, l.card.y + 76.0, inner, 20.0), Font::Body, t.t2, Align::Left);
+            let line = match &sheet.kind {
+                SheetKind::Upload { .. } => s.up_text,
+                SheetKind::Risky { .. } => s.risky_text,
+                _ => s.sftp_delete_text,
+            };
+            c.text(line, rect(l.card.x + pad, l.card.y + 76.0, inner, 20.0), Font::Body, t.t2, Align::Left);
         }
 
         // le bouton d'une suppression est rouge : elle ne se rattrape pas
         let main = if matches!(sheet.kind, SheetKind::Delete { .. }) { t.red } else { t.accent };
-        for (id, r, label, primary) in [(Id::SheetCancel, l.cancel, s.btn_cancel, false), (Id::SheetOk, l.ok, action, true)] {
+        let mut buttons = vec![(Id::SheetCancel, l.cancel, s.btn_cancel, false)];
+        if matches!(sheet.kind, SheetKind::Upload { .. }) {
+            buttons.push((Id::SheetSkip, l.skip, s.btn_skip, false));
+            buttons.push((Id::SheetReplace, l.replace, s.btn_replace, false));
+        }
+        buttons.push((Id::SheetOk, l.ok, action, true));
+        for (id, r, label, primary) in buttons {
             let hot = self.hover == Some(id);
             let down = self.pressed == Some(id) && hot;
             let bg = match (primary, hot, down) {
@@ -310,7 +361,13 @@ impl App {
                 (false, false, _) => t.fill,
             };
             c.fill_round(r, r.h / 2.0, bg);
-            c.text(label, r, Font::BodyBold, if primary { Color::hex(0xffffff) } else { t.t1 }, Align::Center);
+            // « Remplacer » en rouge : ce qui est remplacé sur un serveur est perdu
+            let ink = match (primary, id) {
+                (true, _) => Color::hex(0xffffff),
+                (false, Id::SheetReplace) => t.red,
+                _ => t.t1,
+            };
+            c.text(label, r, Font::BodyBold, ink, Align::Center);
             self.hits.add(r, id);
         }
     }

@@ -4,10 +4,11 @@
 //!
 //! How many songs a link gives (seen on 2026-12-06): Spotify's embed page lists the first 100 songs of a playlist;
 //! its public page, drawn on Spotify's side for a program that is not a browser, says how many songs the list really
-//! has (and shows its first 30). The songs after the 100th are only fetched by Spotify's web player with a token of
-//! its own (made from a secret in its script): out of reach without an account or a key, so the import says
-//! "100 of 261" and how to copy the songs instead. Apple's page lists the first 100 and says the true count. Deezer's
-//! public API and yt-dlp give every song.
+//! has (and shows its first 30). The songs after the 100th are only fetched by Spotify's web player, so a longer list
+//! is read from its public page shown in a hidden page, as a visitor sees it (`spotify_more`, webpage.rs): every song.
+//! Only when that page cannot be read (no WebView2, the page changed, a wall) or stops early does the import say
+//! "100 of 261" and how to copy the rest. Apple's page lists the first 100 and says the true count. Deezer's public
+//! API and yt-dlp give every song.
 
 use crate::{library::Track, net, yt};
 use serde_json::Value;
@@ -110,8 +111,8 @@ pub fn same_source(a: &str, b: &str) -> bool {
     matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
 }
 
-/// The Spotify songs in a text: the links Spotify copies with Ctrl+A, Ctrl+C in a playlist (every song, not only the
-/// first 100 that a shared playlist link shows), or spotify:track: URIs. In order, without repeats.
+/// The Spotify songs in a text: the links Spotify copies with Ctrl+A, Ctrl+C in a playlist (every song: the way to
+/// get the songs a link could not give), or spotify:track: URIs. In order, without repeats.
 pub fn spotify_track_ids(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for marker in ["open.spotify.com/track/", "spotify:track:"] {
@@ -178,7 +179,7 @@ pub fn read(url: &str) -> Result<Found, String> {
 
 /// open.spotify.com/(intl-xx/)?(playlist|album|track)/<id> → the public embed page, which lists the first 100 songs;
 /// and the public page, which says how many there are (and lists the first ones: what is used when the embed page
-/// changed, and the whole of an album when it gives more than the embed page).
+/// changed, and the whole of an album when it gives more than the embed page). The songs after those: `spotify_more`.
 fn spotify(url: &str) -> Result<Found, String> {
     let path = url.split("open.spotify.com/").nth(1).ok_or("bad Spotify link")?;
     let parts: Vec<&str> = path.split(['/', '?', '#']).filter(|p| !p.is_empty() && !p.starts_with("intl-")).collect();
@@ -349,7 +350,6 @@ fn base64(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// A Spotify playlist (or album) whose links gave fewer songs than it has: its public page read in a hidden browser
 /// The folder of one page read (the hidden browser's profile), in the app's data folder.
 pub fn page_reader_dir(data: &Path) -> PathBuf {
     // the process and a counter: never the folder of another read of this app (a cancelled one still cleaning up)
@@ -399,6 +399,7 @@ pub fn sweep_page_readers(data: &Path, alive: &dyn Fn(u32) -> bool) {
     }
 }
 
+/// A Spotify playlist (or album) whose links gave fewer songs than it has: its public page read in a hidden browser
 /// page, as a visitor sees it (see webpage.rs), completes the list. What the links gave stays where the page does not
 /// say better; nothing is lost when the page cannot be read. `progress(read, total)`.
 pub fn spotify_more(url: &str, found: &mut Found, stop: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> crate::webpage::Outcome {

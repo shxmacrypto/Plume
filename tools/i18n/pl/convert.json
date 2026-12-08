@@ -147,5 +147,6 @@
 "145": "WebM wymaga dźwięku Opus",
 "146": "WebM wymaga VP9 lub AV1",
 "147": "Windows nie może odczytać tego obrazu (może brakować kodeka)",
-"148": "FFmpeg zatrzymał się z błędem"
+"148": "FFmpeg zatrzymał się z błędem",
+"149": "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano"
 }

@@ -85,20 +85,34 @@ impl App {
     /// card.
     fn rows_card(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, rows: Vec<Row>) -> f32 {
         let t = self.t.clone();
-        let hs: Vec<f32> = rows.iter().map(|r| if r.sub.is_empty() { 52.0 } else { 64.0 }).collect();
+        let (ix, iw) = (x + 20.0, w - 40.0);
+        // each row: its control's width, the room left for its words, and the height of the line under its name (a long
+        // one wraps: the row grows, never cut)
+        let sizes: Vec<(f32, f32, f32)> = rows
+            .iter()
+            .map(|r| {
+                let cw = self.ctl_w(c, &r.ctl);
+                let lw = (iw - cw - 20.0).max(iw * 0.35);
+                let sh = if r.sub.is_empty() { 0.0 } else { c.text_height(&r.sub, lw, Font::Small).max(20.0) };
+                (cw, lw, sh)
+            })
+            .collect();
+        let hs: Vec<f32> = rows.iter().zip(&sizes).map(|(r, s)| if r.sub.is_empty() { 52.0 } else { (44.0 + s.2).max(64.0) }).collect();
         let total: f32 = hs.iter().sum::<f32>() + 8.0;
         self.card(c, rect(x, y, w, total));
-        let (ix, iw) = (x + 20.0, w - 40.0);
         let mut ry = y + 4.0;
         let n = rows.len();
-        for (k, (r, h)) in rows.into_iter().zip(hs).enumerate() {
-            let cw = self.ctl_w(c, &r.ctl);
-            let lw = (iw - cw - 20.0).max(iw * 0.35);
+        for (k, ((r, h), (cw, lw, sh))) in rows.into_iter().zip(hs).zip(sizes).enumerate() {
             if r.sub.is_empty() {
                 c.text(&r.label, rect(ix, ry, lw, h), Font::Body, t.t1, Align::Left);
             } else {
                 c.text(&r.label, rect(ix, ry + 10.0, lw, 22.0), Font::Body, t.t1, Align::Left);
-                c.text(&r.sub, rect(ix, ry + 33.0, lw, 20.0), Font::Small, t.t3, Align::Left);
+                c.text_block(&r.sub, rect(ix, ry + 33.0, lw, sh), Font::Small, t.t3);
+                #[cfg(feature = "test-hook")]
+                {
+                    let need = c.text_height(&r.sub, lw, Font::Small);
+                    self.subs_drawn.push((r.sub.clone(), rect(ix, ry + 33.0, lw, sh), need, rect(ix, ry, iw, h), ix + iw - cw));
+                }
             }
             let line = rect(ix, ry, iw, h);
             match r.ctl {
@@ -340,7 +354,11 @@ impl App {
             })
             .collect();
         let clear: Vec<String> = CLEAR.iter().map(|s| if *s >= 60 { format!("{} min", s / 60) } else { format!("{s} s") }).collect();
-        let hello_sub = if self.hello_ok { tr("Face, fingerprint or PIN instead of the master password") } else { tr("Not set up on this PC") };
+        let hello_sub = if self.hello_ok {
+            tr("Face, fingerprint or PIN instead of the master password. Less safe: a program running as you could open the vault without either.")
+        } else {
+            tr("Not set up on this PC")
+        };
         let rows = vec![
             row(
                 tr("Lock after"),

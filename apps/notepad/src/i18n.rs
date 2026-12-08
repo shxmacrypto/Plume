@@ -59,6 +59,17 @@ fn french_of(en: &str) -> Option<&'static str> {
         "1 replacement" => "1 remplacement",
         "1 result" => "1 résultat",
         "All files" => "Tous les fichiers",
+        "Another program changed {name} after you opened it. Save mine: your text replaces the file. Reload: the file's text comes back here, and yours moves to a new tab." => {
+            "Un autre programme a modifié {name} après son ouverture. Garder le mien : votre texte remplace le fichier. Recharger : le texte du fichier revient ici, et le vôtre passe dans un nouvel onglet."
+        }
+        "Reload" => "Recharger",
+        "Save mine" => "Garder le mien",
+        "The file is gone" => "Le fichier a disparu",
+        "The file was changed" => "Le fichier a été modifié",
+        "Your text is kept in a new tab: {name}" => "Votre texte est gardé dans un nouvel onglet : {name}",
+        "{name} was deleted or moved by another program. Save it to create it again with your text." => {
+            "{name} a été supprimé ou déplacé par un autre programme. Enregistrez-le pour le recréer avec votre texte."
+        }
         "Anywhere in Windows: Ctrl+Alt+N" => "Partout dans Windows : Ctrl+Alt+N",
         "Appearance" => "Apparence",
         "Cancel" => "Annuler",

@@ -217,6 +217,8 @@ impl App {
     pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.t.clone();
         self.paints += 1;
+        #[cfg(feature = "test-hook")]
+        self.subs_drawn.clear();
         self.hits.clear();
         self.fields.clear();
         c.clear(t.bg);

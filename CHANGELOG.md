@@ -2,6 +2,27 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.8.1 - 2026-12-08
+
+**Play on another device, a clearer import, and the rest of the security review.** Plume Music can send its sound to any output of the PC and connect a paired Bluetooth speaker by itself. The points the review of 1.8.0 had left open are fixed.
+
+### Plume Music
+- **Play on**: a new button next to the volume lists every sound output Windows knows (speakers, headphones, a screen, Bluetooth). Choosing one moves Plume Music's sound there at once, without changing Windows' own setting, and the choice is remembered. A Bluetooth speaker or headset that is paired but not connected has *Connect*: once it is connected, the sound goes to it by itself. If the device goes away while a song plays, the sound comes back to Windows' output and Plume Music says so. A new device is still paired in Windows.
+- **Import**: the Spotify line now simply says *Link: every song*, like the other services. Copying the songs from Spotify is only suggested when an import comes back incomplete, with how many songs are missing.
+
+### Fixes
+- **Plume Music**: the search field no longer shows a grey rectangle inside it while you type.
+- **Plume Notepad**: when another program changed a file that is open, saving now asks: keep your text, or reload the file (your text then moves to a new tab; nothing is lost). A file you did not change is reloaded by itself. A file that mixes kinds of line endings keeps each of them when saved, and a file opened and saved without a change stays identical, byte for byte. Text that cannot be read in the PC's own encoding is now reported instead of being changed silently.
+- **Plume Media**: rotating a PNG, TIFF or BMP keeps its colour depth, its colour profile and its information (date taken, camera, resolution). When a format cannot keep something, Plume Media asks before rewriting the file, and can rotate the picture in the app only.
+- **Plume PDF**: saving a protected PDF keeps its protection exactly (same encryption, same permissions, same owner password). When it cannot be kept, Plume PDF asks before saving a copy without protection; it never writes a weaker one silently.
+- **Plume FEx**: sending files to a server now asks before replacing a file that is already there (replace, keep both, skip), because a server has no recycle bin. Opening a file that can run programs, straight from a server, asks first. An archive that needs more room than the drive has, or that holds more than it says, is refused and leaves nothing behind.
+- **Plume Boost**: undoing a change puts back the exact value that was there, whatever its kind.
+- **Plume Passwords**: *Unlock with Windows Hello* now says plainly that it is less safe than the master password: a program running under your account could open the vault.
+- **Plume Convert, Plume Cut, Plume Music, Plume Web**: FFmpeg is installed only when the downloaded file is exactly the expected one, and yt-dlp only when its own release confirms the file.
+
+### Behind the scenes
+- **Plume Web's own uninstaller** can now be tested without touching the real PC, and is: it leaves the other apps and their files alone.
+
 ## 1.8.0 - 2026-12-07
 
 **Artist pages, mixes made for you, playlists from the community, and a report you send with one click.** Plume Music opens an artist's page from any name, builds new mixes for you every day and shows the playlists people share. Spotify playlists of any length now import whole. In Plume Suite, a problem or a suggestion goes straight to the Plume team.

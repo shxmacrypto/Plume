@@ -381,12 +381,6 @@
    "field": "html"
   },
   {
-   "id": 89,
-   "en": "Spotify, Apple Music, Deezer, SoundCloud or YouTube: each song is found on YouTube Music. 100 songs in about 25 seconds.",
-   "fr": "Spotify, Apple Music, Deezer, SoundCloud ou YouTube : chaque titre est retrouvé sur YouTube Music. 100 titres en 25 secondes environ.",
-   "field": "html"
-  },
-  {
    "id": 90,
    "en": "<em>Alt+Space.</em><br>Type. It's open.",
    "fr": "<em>Alt+Espace.</em><br>Tapez. C'est ouvert.",
@@ -1899,12 +1893,6 @@
    "field": "html"
   },
   {
-   "id": 379,
-   "en": "Type sftp://you@server and browse it like a folder, with the progress of each transfer. It uses the OpenSSH client of Windows.",
-   "fr": "Tapez sftp://vous@serveur et parcourez-le comme un dossier, avec la progression de chaque transfert. Il utilise le client OpenSSH de Windows.",
-   "field": "html"
-  },
-  {
    "id": 380,
    "en": "Undo",
    "fr": "Annuler",
@@ -2187,21 +2175,9 @@
    "field": "html"
   },
   {
-   "id": 434,
-   "en": "Plume FEx does not do the encryption itself: it drives the OpenSSH client that ships with Windows, so your keys, your settings and your known servers work as usual. A password is asked in a Plume dialog and is never saved. Deleting on a server asks you first: there is no recycle bin there.",
-   "fr": "Plume FEx ne fait pas le chiffrement lui-même : il pilote le client OpenSSH fourni avec Windows, donc vos clés, vos réglages et vos serveurs connus fonctionnent comme d'habitude. Un mot de passe est demandé dans une fenêtre de Plume et n'est jamais enregistré. Supprimer sur un serveur demande confirmation : il n'y a pas de corbeille là-bas.",
-   "field": "html"
-  },
-  {
    "id": 435,
    "en": "Which archives can it open?",
    "fr": "Quelles archives peut-il ouvrir ?",
-   "field": "html"
-  },
-  {
-   "id": 436,
-   "en": "ZIP, 7z, RAR, tar, gz and the other formats that Windows' own tar reads. It creates ZIP and 7z files, with an AES-256 password if you want one. Creating a RAR needs WinRAR installed.",
-   "fr": "ZIP, 7z, RAR, tar, gz et les autres formats que lit le tar de Windows. Il crée des ZIP et des 7z, avec un mot de passe AES-256 si vous le voulez. Créer un RAR demande que WinRAR soit installé.",
    "field": "html"
   },
   {
@@ -4335,12 +4311,6 @@
    "field": "html"
   },
   {
-   "id": 817,
-   "en": "FFmpeg, the free tool that does the video and audio work, the first time you convert one (about 100 MB). It goes into the same tools folder as Plume Music and Plume Web.",
-   "fr": "FFmpeg, l'outil libre qui fait le travail vidéo et audio, la première fois que vous en convertissez une (environ 100 Mo). Il va dans le même dossier d'outils que Plume Music et Plume Web.",
-   "field": "html"
-  },
-  {
    "id": 818,
    "en": "How does it hit 10 MB exactly?",
    "fr": "Comment tombe-t-il pile sur 10 Mo ?",
@@ -4830,12 +4800,6 @@
    "id": 905,
    "en": "Run it: Plume Suite opens. Click Install next to Plume Cut. No admin rights needed, nothing else to download.",
    "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Cut. Sans droits administrateur, rien d'autre à télécharger.",
-   "field": "html"
-  },
-  {
-   "id": 906,
-   "en": "FFmpeg, the free tool that reads and writes the video, the first time it needs it, into the same tools folder as Plume Convert.",
-   "fr": "FFmpeg, l'outil libre qui lit et écrit la vidéo, la première fois qu'il en a besoin, dans le même dossier d'outils que Plume Convert.",
    "field": "html"
   },
   {
@@ -5655,12 +5619,6 @@
    "field": "html"
   },
   {
-   "id": 1050,
-   "en": "Only when you rotate one: a JPEG gets a new orientation tag (the picture is untouched), a PNG is rewritten.",
-   "fr": "Seulement quand vous en faites pivoter une : un JPEG reçoit une nouvelle indication d'orientation (l'image est intacte), un PNG est réécrit.",
-   "field": "html"
-  },
-  {
    "id": 1051,
    "en": "Which video formats?",
    "fr": "Quels formats vidéo ?",
@@ -5697,18 +5655,6 @@
    "field": "text"
   },
   {
-   "id": 1059,
-   "en": "100 songs in 25 s",
-   "fr": "100 titres en 25 s",
-   "field": "html"
-  },
-  {
-   "id": 1060,
-   "en": "a Spotify playlist, imported",
-   "fr": "une playlist Spotify, importée",
-   "field": "html"
-  },
-  {
    "id": 1061,
    "en": "from click to sound",
    "fr": "du clic au son",
@@ -5742,12 +5688,6 @@
    "id": 1067,
    "en": "accounts or ads",
    "fr": "compte ou pub",
-   "field": "html"
-  },
-  {
-   "id": 1068,
-   "en": "* On our tests, the songs of a 170-song Apple Music playlist and of a 100-song Spotify playlist were all found on YouTube Music, with no wrong match.",
-   "fr": "* Lors de nos essais, tous les titres d'une playlist Apple Music de 170 titres et d'une playlist Spotify de 100 titres ont été retrouvés sur YouTube Music, sans erreur.",
    "field": "html"
   },
   {
@@ -6021,12 +5961,6 @@
    "field": "html"
   },
   {
-   "id": 1124,
-   "en": "<b>No casting</b> to speakers or TVs yet.",
-   "fr": "<b>Pas encore de diffusion</b> vers des enceintes ou une TV.",
-   "field": "html"
-  },
-  {
    "id": 1125,
    "en": "Plume Music for Windows",
    "fr": "Plume Music pour Windows",
@@ -6042,12 +5976,6 @@
    "id": 1127,
    "en": "Where does the sound come from?",
    "fr": "D'où vient le son ?",
-   "field": "html"
-  },
-  {
-   "id": 1128,
-   "en": "Your files are played from your PC. For other songs, Plume Music finds them on YouTube Music and plays their audio, fetched with the open-source tool yt-dlp, downloaded the first time it's needed.",
-   "fr": "Vos fichiers sont lus depuis votre PC. Pour les autres titres, Plume Music les trouve sur YouTube Music et lit leur son, récupéré avec l'outil open source yt-dlp, téléchargé la première fois qu'il en a besoin.",
    "field": "html"
   },
   {
@@ -6204,12 +6132,6 @@
    "id": 1159,
    "en": "Every encoding",
    "fr": "Tous les encodages",
-   "field": "html"
-  },
-  {
-   "id": 1160,
-   "en": "UTF-8 with or without BOM, UTF-16, ANSI; Windows or Unix line ends, kept as they were.",
-   "fr": "UTF-8 avec ou sans BOM, UTF-16, ANSI ; fins de ligne Windows ou Unix, gardées telles quelles.",
    "field": "html"
   },
   {
@@ -6456,12 +6378,6 @@
    "id": 1204,
    "en": "Passwords or passphrases, with the length and characters you want.",
    "fr": "Mots de passe ou phrases de passe, avec la longueur et les caractères voulus.",
-   "field": "html"
-  },
-  {
-   "id": 1205,
-   "en": "Unlock with your face, fingerprint or PIN once the master password is set.",
-   "fr": "Déverrouillez avec votre visage, votre empreinte ou votre code PIN une fois le mot de passe principal choisi.",
    "field": "html"
   },
   {
@@ -6714,12 +6630,6 @@
    "id": 1250,
    "en": "Protected PDFs",
    "fr": "PDF protégés",
-   "field": "html"
-  },
-  {
-   "id": 1251,
-   "en": "Opens files with a password, and keeps them protected when saved.",
-   "fr": "Ouvre les fichiers à mot de passe, et les garde protégés à l'enregistrement.",
    "field": "html"
   },
   {
@@ -8253,12 +8163,6 @@
    "field": "text"
   },
   {
-   "id": 1614,
-   "en": "Plume Suite {v}: artist pages, mixes made for you, a report sent in one click",
-   "fr": "Plume Suite {v} : des pages d'artiste, des mix faits pour vous, un rapport envoyé en un clic",
-   "field": "html"
-  },
-  {
    "id": 1616,
    "en": "Artist pages",
    "fr": "Pages d'artiste",
@@ -8385,12 +8289,6 @@
    "field": "html"
   },
   {
-   "id": 1637,
-   "en": "Playlists, albums and songs. A playlist of any length imports whole: Plume Music reads its public page as a visitor sees it. When it cannot, the import says how many songs it found out of how many; then select the songs in Spotify (Ctrl+A, Ctrl+C) and click <b>Paste copied songs</b>.",
-   "fr": "Playlists, albums et titres. Une playlist de n'importe quelle longueur s'importe en entier : Plume Music lit sa page publique comme un visiteur la voit. Quand ce n'est pas possible, l'import dit combien de titres il a trouvés sur combien ; sélectionnez alors les titres dans Spotify (Ctrl+A, Ctrl+C) et cliquez sur <b>Coller les titres copiés</b>.",
-   "field": "html"
-  },
-  {
    "id": 1638,
    "en": "When the queue ends, similar songs keep playing. A song played from a search is followed by songs like it.",
    "fr": "Quand la file se termine, des titres proches prennent le relais. Un titre lancé depuis une recherche est suivi de titres similaires.",
@@ -8400,12 +8298,6 @@
    "id": 1639,
    "en": "Does a long Spotify playlist import whole?",
    "fr": "Une longue playlist Spotify s'importe-t-elle en entier ?",
-   "field": "html"
-  },
-  {
-   "id": 1640,
-   "en": "Yes. Plume Music reads the playlist's public page as a visitor sees it, in a hidden page, with no account: a playlist of 1,589 songs was read in about 30 seconds. When it cannot, the import says how many songs it found out of how many. Then select the songs in the Spotify app (Ctrl+A, Ctrl+C) and click <b>Paste copied songs</b>: Plume Music takes all of them.",
-   "fr": "Oui. Plume Music lit la page publique de la playlist comme un visiteur la voit, dans une page cachée, sans compte : une playlist de 1 589 titres a été lue en 30 secondes environ. Quand ce n'est pas possible, l'import dit combien de titres il a trouvés sur combien. Sélectionnez alors les titres dans l'appli Spotify (Ctrl+A, Ctrl+C), puis cliquez sur <b>Coller les titres copiés</b> : Plume Music les prend tous.",
    "field": "html"
   },
   {
@@ -8475,12 +8367,6 @@
    "field": "html"
   },
   {
-   "id": 1652,
-   "en": "Plume Music opens an artist's page from any name, makes new mixes for you every day and shows the playlists people share. Spotify playlists of any length import whole, and in Plume Suite a problem or a suggestion reaches the Plume team in one click. The installer weighs only {size}.",
-   "fr": "Plume Music ouvre la page d'un artiste depuis n'importe quel nom, compose de nouveaux mix chaque jour et montre les playlists que les gens partagent. Les playlists Spotify s'importent en entier, quelle que soit leur longueur, et dans Plume Suite un problème ou une suggestion part à l'équipe Plume en un clic. L'installeur ne pèse que {size}.",
-   "field": "html"
-  },
-  {
    "id": 1653,
    "en": "A security review",
    "fr": "Une revue de sécurité",
@@ -8502,12 +8388,6 @@
    "id": 1656,
    "en": "1.9 MB",
    "fr": "1,9 Mo",
-   "field": "html"
-  },
-  {
-   "id": 1657,
-   "en": "1.3 MB",
-   "fr": "1,3 Mo",
    "field": "html"
   },
   {
@@ -8559,12 +8439,6 @@
    "field": "html"
   },
   {
-   "id": 1666,
-   "en": "1.3&nbsp;MB",
-   "fr": "1,3&nbsp;Mo",
-   "field": "html"
-  },
-  {
    "id": 1667,
    "en": "Press the shortcut in a sign-in window: a short list of logins opens, the best match first, and Enter types it. You always choose, because a web page can fake its window title.",
    "fr": "Appuyez sur le raccourci dans une fenêtre de connexion : une courte liste d'identifiants s'ouvre, le meilleur en premier, et Entrée le saisit. Vous choisissez toujours, car une page web peut imiter le titre de sa fenêtre.",
@@ -8586,6 +8460,198 @@
    "id": 1670,
    "en": "Five wrong codes or passwords from one device shut it out for 5 minutes; your PC stays reachable.",
    "fr": "Cinq codes ou mots de passe faux venus d'un appareil le bloquent 5 minutes ; votre PC reste joignable.",
+   "field": "html"
+  },
+  {
+   "id": 1671,
+   "en": "Spotify, Apple Music, Deezer, SoundCloud or YouTube: each song is found on YouTube Music, about four a second, whatever the length of the playlist.",
+   "fr": "Spotify, Apple Music, Deezer, SoundCloud ou YouTube : chaque titre est retrouvé sur YouTube Music, environ quatre par seconde, quelle que soit la longueur de la playlist.",
+   "field": "html"
+  },
+  {
+   "id": 1672,
+   "en": "Any length",
+   "fr": "Toute longueur",
+   "field": "html"
+  },
+  {
+   "id": 1673,
+   "en": "a Spotify playlist, imported whole",
+   "fr": "une playlist Spotify, importée en entier",
+   "field": "html"
+  },
+  {
+   "id": 1674,
+   "en": "* On our tests, every song of a 170-song Apple Music playlist was found on YouTube Music, with no wrong match.",
+   "fr": "* Lors de nos essais, tous les titres d'une playlist Apple Music de 170 titres ont été retrouvés sur YouTube Music, sans erreur.",
+   "field": "html"
+  },
+  {
+   "id": 1675,
+   "en": "Plume Suite {v}: play on any speaker, artist pages, mixes made for you",
+   "fr": "Plume Suite {v} : écoutez sur n'importe quelle enceinte, des pages d'artiste, des mix faits pour vous",
+   "field": "html"
+  },
+  {
+   "id": 1676,
+   "en": "Plume Music now plays on any sound output of your PC, opens an artist's page from any name, makes new mixes for you every day and shows the playlists people share. Spotify playlists of any length import whole, and in Plume Suite a problem or a suggestion reaches the Plume team in one click. The installer weighs only {size}.",
+   "fr": "Plume Music joue maintenant sur n'importe quelle sortie son de votre PC, ouvre la page d'un artiste depuis n'importe quel nom, compose de nouveaux mix chaque jour et montre les playlists que les gens partagent. Les playlists Spotify s'importent en entier, quelle que soit leur longueur, et dans Plume Suite un problème ou une suggestion part à l'équipe Plume en un clic. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 1677,
+   "en": "The Play on list of Plume Music: the PC's sound outputs, and two paired Bluetooth devices to connect.",
+   "fr": "La liste Lire sur de Plume Music : les sorties son du PC, et deux appareils Bluetooth appairés à connecter.",
+   "field": "text"
+  },
+  {
+   "id": 1678,
+   "en": "Play on another device",
+   "fr": "Écouter sur un autre appareil",
+   "field": "html"
+  },
+  {
+   "id": 1679,
+   "en": "The <i>Play on</i> button next to the volume lists every sound output of the PC: speakers, headphones, a screen, Bluetooth. Plume Music moves its sound there at once, without changing Windows' own setting, and connects a paired Bluetooth speaker by itself.",
+   "fr": "Le bouton <i>Lire sur</i>, à côté du volume, liste toutes les sorties son du PC : enceintes, casque, écran, Bluetooth. Plume Music y envoie son son aussitôt, sans changer le réglage de Windows, et connecte de lui-même une enceinte Bluetooth appairée.",
+   "field": "html"
+  },
+  {
+   "id": 1680,
+   "en": "Plume Notepad asks when a file changed elsewhere",
+   "fr": "Plume Notepad demande quand un fichier a changé ailleurs",
+   "field": "html"
+  },
+  {
+   "id": 1681,
+   "en": "Saving a file another program changed asks first: keep your text, or reload the file and move yours to a new tab. Nothing is lost.",
+   "fr": "Enregistrer un fichier qu'un autre programme a modifié demande d'abord : garder votre texte, ou recharger le fichier et déplacer le vôtre dans un nouvel onglet. Rien n'est perdu.",
+   "field": "html"
+  },
+  {
+   "id": 1682,
+   "en": "Plume Notepad's The file was changed dialog: Save mine, Cancel, Reload.",
+   "fr": "La boîte Le fichier a été modifié de Plume Notepad : Enregistrer le mien, Annuler, Recharger.",
+   "field": "text"
+  },
+  {
+   "id": 1683,
+   "en": "Plume FEx asks before replacing a file on a server",
+   "fr": "Plume FEx demande avant de remplacer un fichier sur un serveur",
+   "field": "html"
+  },
+  {
+   "id": 1684,
+   "en": "A server has no recycle bin, so sending a file that is already there asks: replace, keep both or skip.",
+   "fr": "Un serveur n'a pas de corbeille : envoyer un fichier déjà présent demande donc de remplacer, garder les deux ou ignorer.",
+   "field": "html"
+  },
+  {
+   "id": 1685,
+   "en": "Plume FEx's Already on the server dialog: Cancel, Skip, Replace, Keep both.",
+   "fr": "La boîte Déjà sur le serveur de Plume FEx : Annuler, Ignorer, Remplacer, Garder les deux.",
+   "field": "text"
+  },
+  {
+   "id": 1686,
+   "en": "Type sftp://you@server and browse it like a folder, with the progress of each transfer. Sending a file that is already there asks first: replace, keep both or skip. It uses the OpenSSH client of Windows.",
+   "fr": "Tapez sftp://vous@serveur et parcourez-le comme un dossier, avec la progression de chaque transfert. Envoyer un fichier déjà présent demande d'abord : remplacer, garder les deux ou ignorer. Il utilise le client OpenSSH de Windows.",
+   "field": "html"
+  },
+  {
+   "id": 1687,
+   "en": "Plume FEx asking before replacing files already on a server: Cancel, Skip, Replace, Keep both.",
+   "fr": "Plume FEx demande avant de remplacer des fichiers déjà sur un serveur : Annuler, Ignorer, Remplacer, Garder les deux.",
+   "field": "text"
+  },
+  {
+   "id": 1688,
+   "en": "On a server, nothing is replaced without asking you.",
+   "fr": "Sur un serveur, rien n'est remplacé sans vous demander.",
+   "field": "html"
+  },
+  {
+   "id": 1690,
+   "en": "ZIP, 7z, RAR, tar, gz and the other formats that Windows' own tar reads. It creates ZIP and 7z files, with an AES-256 password if you want one. Creating a RAR needs WinRAR installed. An archive that needs more room than the drive has, or holds more than it says, is refused and leaves nothing behind.",
+   "fr": "ZIP, 7z, RAR, tar, gz et les autres formats que lit le tar de Windows. Il crée des ZIP et des 7z, avec un mot de passe AES-256 si vous le voulez. Créer un RAR demande que WinRAR soit installé. Une archive qui demande plus de place que le disque n'en a, ou qui contient plus qu'elle ne l'annonce, est refusée sans rien laisser.",
+   "field": "html"
+  },
+  {
+   "id": 1691,
+   "en": "FFmpeg, the free tool that does the video and audio work, the first time you convert one (about 100 MB), installed only when the downloaded file is exactly the expected one. It goes into the same tools folder as Plume Music and Plume Web.",
+   "fr": "FFmpeg, l'outil libre qui fait le travail vidéo et audio, la première fois que vous en convertissez une (environ 100 Mo), installé seulement quand le fichier téléchargé est exactement celui attendu. Il va dans le même dossier d'outils que Plume Music et Plume Web.",
+   "field": "html"
+  },
+  {
+   "id": 1692,
+   "en": "FFmpeg, the free tool that reads and writes the video, the first time it needs it, into the same tools folder as Plume Convert. It is installed only when the downloaded file is exactly the expected one.",
+   "fr": "FFmpeg, l'outil libre qui lit et écrit la vidéo, la première fois qu'il en a besoin, dans le même dossier d'outils que Plume Convert. Il n'est installé que si le fichier téléchargé est exactement celui attendu.",
+   "field": "html"
+  },
+  {
+   "id": 1693,
+   "en": "Only when you rotate one: a JPEG gets a new orientation tag (the picture is untouched); a PNG, TIFF or BMP is rewritten with its colour depth, colour profile and information kept. When a format cannot keep something, Plume Media asks first, and can rotate the picture in the app only.",
+   "fr": "Seulement quand vous en faites pivoter une : un JPEG reçoit une nouvelle indication d'orientation (l'image est intacte) ; un PNG, un TIFF ou un BMP est réécrit en gardant sa profondeur de couleur, son profil de couleur et ses informations. Quand un format ne peut pas tout garder, Plume Media demande d'abord, et peut faire pivoter l'image dans l'appli seulement.",
+   "field": "html"
+  },
+  {
+   "id": 1694,
+   "en": "Playlists, albums and songs. One link, every song, whatever the length: Plume Music reads the public page as a visitor sees it. Only if an import comes back incomplete does it say how many songs are missing and suggest copying them from Spotify.",
+   "fr": "Playlists, albums et titres. Un lien, tous les titres, quelle que soit la longueur : Plume Music lit la page publique comme un visiteur la voit. Seulement si un import revient incomplet, il dit combien de titres manquent et propose de les copier depuis Spotify.",
+   "field": "html"
+  },
+  {
+   "id": 1695,
+   "en": "<b>No casting over the network</b> to smart speakers or TVs yet: <i>Play on</i> uses the outputs your PC already has.",
+   "fr": "<b>Pas encore de diffusion par le réseau</b> vers des enceintes connectées ou une TV : <i>Lire sur</i> utilise les sorties que votre PC a déjà.",
+   "field": "html"
+  },
+  {
+   "id": 1696,
+   "en": "Your files are played from your PC. For other songs, Plume Music finds them on YouTube Music and plays their audio, fetched with the open-source tool yt-dlp, downloaded the first time it's needed and installed only when its own release confirms the file.",
+   "fr": "Vos fichiers sont lus depuis votre PC. Pour les autres titres, Plume Music les trouve sur YouTube Music et lit leur son, récupéré avec l'outil open source yt-dlp, téléchargé la première fois qu'il en a besoin et installé seulement quand sa propre version publiée confirme le fichier.",
+   "field": "html"
+  },
+  {
+   "id": 1697,
+   "en": "Yes. Plume Music reads the playlist's public page as a visitor sees it, in a hidden page, with no account: a playlist of 1,589 songs was read in about 30 seconds. If an import ever comes back incomplete, it says how many songs are missing and suggests copying them from the Spotify app (Ctrl+A, Ctrl+C, then <b>Paste copied songs</b>).",
+   "fr": "Oui. Plume Music lit la page publique de la playlist comme un visiteur la voit, dans une page cachée, sans compte : une playlist de 1 589 titres a été lue en 30 secondes environ. Si un import revient incomplet, il dit combien de titres manquent et propose de les copier depuis l'appli Spotify (Ctrl+A, Ctrl+C, puis <b>Coller les titres copiés</b>).",
+   "field": "html"
+  },
+  {
+   "id": 1698,
+   "en": "Changed elsewhere? It asks",
+   "fr": "Modifié ailleurs ? Il demande",
+   "field": "html"
+  },
+  {
+   "id": 1699,
+   "en": "When another program changed an open file, saving asks: keep your text, or reload the file and move yours to a new tab. Nothing is lost, and a file you did not touch reloads by itself.",
+   "fr": "Quand un autre programme a modifié un fichier ouvert, l'enregistrement demande : garder votre texte, ou recharger le fichier et déplacer le vôtre dans un nouvel onglet. Rien n'est perdu, et un fichier que vous n'avez pas touché se recharge tout seul.",
+   "field": "html"
+  },
+  {
+   "id": 1700,
+   "en": "UTF-8 with or without BOM, UTF-16, ANSI; Windows, Unix or mixed line ends, each kept as it was. Text that cannot be read in the PC's own encoding is reported, never changed silently.",
+   "fr": "UTF-8 avec ou sans BOM, UTF-16, ANSI ; fins de ligne Windows, Unix ou mélangées, chacune gardée telle quelle. Un texte illisible dans l'encodage du PC est signalé, jamais modifié en silence.",
+   "field": "html"
+  },
+  {
+   "id": 1701,
+   "en": "Unlock with your face, fingerprint or PIN once the master password is set. The app says plainly that it is less safe than the master password: a program running under your account could open the vault.",
+   "fr": "Déverrouillez avec votre visage, votre empreinte ou votre code PIN une fois le mot de passe principal choisi. L'appli dit clairement que c'est moins sûr que le mot de passe principal : un programme qui tourne sous votre compte pourrait ouvrir le coffre.",
+   "field": "html"
+  },
+  {
+   "id": 1702,
+   "en": "Opens files with a password, and keeps their protection exactly when saved. If it cannot, it asks before saving a copy without protection.",
+   "fr": "Ouvre les fichiers à mot de passe, et garde exactement leur protection à l'enregistrement. Sinon, il demande avant d'enregistrer une copie sans protection.",
+   "field": "html"
+  },
+  {
+   "id": 1703,
+   "en": "Plume FEx does not do the encryption itself: it drives the OpenSSH client that ships with Windows, so your keys, your settings and your known servers work as usual. A password is asked in a Plume dialog and is never saved. Deleting on a server, or replacing a file there, asks you first: there is no recycle bin there. Opening a file from a server asks first too when that file can run programs.",
+   "fr": "Plume FEx ne fait pas le chiffrement lui-même : il pilote le client OpenSSH fourni avec Windows, donc vos clés, vos réglages et vos serveurs connus fonctionnent comme d'habitude. Un mot de passe est demandé dans une fenêtre de Plume et n'est jamais enregistré. Supprimer sur un serveur, ou y remplacer un fichier, demande confirmation : il n'y a pas de corbeille là-bas. Ouvrir un fichier d'un serveur demande aussi d'abord quand ce fichier peut lancer des programmes.",
    "field": "html"
   }
  ]

@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "version": "1.8.1",
+  "apps": [
+    "music",
+    "notepad",
+    "fex"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Play on another device",
+        "fr": "Lire sur un autre appareil"
+      },
+      "text": {
+        "en": "A new button next to the volume lists every sound output of the PC. Choose one and the music moves there at once; a paired Bluetooth speaker can be connected from the list.",
+        "fr": "Un nouveau bouton à côté du volume liste toutes les sorties son du PC. Choisissez-en une et la musique y passe tout de suite ; une enceinte Bluetooth jumelée se connecte depuis la liste."
+      },
+      "picture": {
+        "dark": "playon-dark.jpg",
+        "light": "playon-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "A clearer import",
+        "fr": "Un import plus clair"
+      },
+      "text": {
+        "en": "The Spotify line now simply says Link: every song, like the other services. Copying the songs from Spotify is only suggested when an import comes back incomplete.",
+        "fr": "La ligne Spotify dit maintenant simplement Lien : tous les titres, comme les autres services. Copier les titres depuis Spotify n'est proposé que si un import revient incomplet."
+      },
+      "picture": {
+        "dark": "import-dark.jpg",
+        "light": "import-light.jpg"
+      }
+    },
+    {
+      "app": "notepad",
+      "title": {
+        "en": "When a file changed elsewhere",
+        "fr": "Quand un fichier a changé ailleurs"
+      },
+      "text": {
+        "en": "If another program changed an open file, saving now asks: keep your text, or reload the file. Your text then moves to a new tab: nothing is lost.",
+        "fr": "Si un autre programme a modifié un fichier ouvert, l'enregistrement demande : garder votre texte, ou recharger le fichier. Votre texte passe alors dans un nouvel onglet : rien n'est perdu."
+      },
+      "picture": {
+        "dark": "notepad-dark.jpg",
+        "light": "notepad-light.jpg"
+      }
+    },
+    {
+      "app": "fex",
+      "title": {
+        "en": "Asked before replacing on a server",
+        "fr": "Une question avant de remplacer sur un serveur"
+      },
+      "text": {
+        "en": "Sending files to a server now asks before replacing one that is already there: replace, keep both or skip. A server has no recycle bin.",
+        "fr": "Envoyer des fichiers vers un serveur demande maintenant avant de remplacer un fichier déjà présent : remplacer, garder les deux ou ignorer. Un serveur n'a pas de corbeille."
+      },
+      "picture": {
+        "dark": "fex-dark.jpg",
+        "light": "fex-light.jpg"
+      }
+    }
+  ]
+}

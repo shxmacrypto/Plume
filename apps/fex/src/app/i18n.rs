@@ -221,6 +221,25 @@ pub struct Strings {
     pub size_huge: &'static str,
     pub col_created: &'static str,
     pub clear_filters: &'static str,
+    /// (1.8.1) Envoi vers un serveur : des noms y sont déjà.
+    pub up_title: &'static str,
+    /// {} : le nom, {} : le serveur.
+    pub up_one: &'static str,
+    /// {} : le serveur, {} : combien de noms.
+    pub up_many: &'static str,
+    pub up_text: &'static str,
+    pub btn_replace: &'static str,
+    pub btn_keep_both: &'static str,
+    pub btn_skip: &'static str,
+    /// Ouvrir un fichier d'un serveur qui peut lancer des programmes.
+    pub risky_title: &'static str,
+    /// {} : le nom, {} : le serveur.
+    pub risky_from: &'static str,
+    pub risky_text: &'static str,
+    /// Extraction refusée : {} la place annoncée, {} la place libre.
+    pub too_big: &'static str,
+    pub grew: &'static str,
+    pub disk_full: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -402,6 +421,19 @@ pub static EN: Strings = Strings {
     size_huge: "Larger than 1 GB",
     col_created: "Date created",
     clear_filters: "Clear filters",
+    up_title: "Already on the server",
+    up_one: "{} is already in this folder of {}.",
+    up_many: "Names already in this folder of {}: {}",
+    up_text: "A server has no recycle bin: a replaced file is gone for good.",
+    btn_replace: "Replace",
+    btn_keep_both: "Keep both",
+    btn_skip: "Skip",
+    risky_title: "Open a file that can run programs?",
+    risky_from: "{} from {}",
+    risky_text: "Open it only if you trust this server and this file.",
+    too_big: "Not enough free space: the archive needs {}, the drive has {} free.",
+    grew: "Extraction stopped: the archive holds more than it says.",
+    disk_full: "Extraction stopped: the drive is running out of space.",
 };
 
 pub static FR: Strings = Strings {
@@ -583,6 +615,19 @@ pub static FR: Strings = Strings {
     size_huge: "Plus de 1 Go",
     col_created: "Date de création",
     clear_filters: "Effacer les filtres",
+    up_title: "Déjà sur le serveur",
+    up_one: "{} est déjà dans ce dossier de {}.",
+    up_many: "Noms déjà dans ce dossier de {} : {}",
+    up_text: "Un serveur n'a pas de corbeille : un fichier remplacé est perdu.",
+    btn_replace: "Remplacer",
+    btn_keep_both: "Garder les deux",
+    btn_skip: "Ignorer",
+    risky_title: "Ouvrir un fichier qui peut lancer du code ?",
+    risky_from: "{} venant de {}",
+    risky_text: "À ouvrir seulement si ce serveur et ce fichier sont sûrs.",
+    too_big: "Pas assez d'espace libre : l'archive a besoin de {}, le disque a {} de libre.",
+    grew: "Extraction arrêtée : l'archive contient plus qu'elle ne l'annonce.",
+    disk_full: "Extraction arrêtée : le disque manque de place.",
 };
 
 pub fn strings(lang: Lang) -> &'static Strings {

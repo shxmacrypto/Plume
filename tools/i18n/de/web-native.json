@@ -37,5 +37,7 @@
  "38": "Auch die Daten von Plume Web löschen (Favoriten, Verlauf, seine gespeicherten Passwörter, Anmeldungen bei Websites, Erweiterungen, Einstellungen)?\n\nDie anderen Plume-Apps behalten ihre Daten. Das kann nicht rückgängig gemacht werden.",
  "39": "Plume Web wurde deinstalliert.",
  "40": "Plume: Ihr Passwort auf {site} ausfüllen",
- "41": "Nicht sicher"
+ "41": "Nicht sicher",
+ "42": "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert",
+ "43": "yt-dlp konnte nicht überprüft werden, daher wurde nichts installiert. Versuchen Sie es später erneut."
 }

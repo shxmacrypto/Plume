@@ -2,6 +2,27 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.8.1 - 2026-12-08
+
+**Lire sur un autre appareil, un import plus clair, et la fin de la revue de sécurité.** Plume Music peut envoyer son son vers n'importe quelle sortie du PC et connecter lui-même une enceinte Bluetooth déjà jumelée. Les points que la revue de la 1.8.0 avait laissés ouverts sont corrigés.
+
+### Plume Music
+- **Lire sur** : un nouveau bouton à côté du volume liste toutes les sorties son que Windows connaît (haut-parleurs, casque, écran, Bluetooth). En choisir une y déplace tout de suite le son de Plume Music, sans changer le réglage de Windows, et le choix est retenu. Une enceinte ou un casque Bluetooth jumelé mais pas connecté a son bouton *Connecter* : une fois connecté, le son y passe tout seul. Si l'appareil disparaît pendant un titre, le son revient sur la sortie de Windows et Plume Music le dit. Un appareil neuf se jumelle toujours dans Windows.
+- **Import** : la ligne Spotify dit maintenant simplement *Lien : tous les titres*, comme les autres services. Copier les titres depuis Spotify n'est proposé que si un import revient incomplet, avec le nombre de titres manquants.
+
+### Corrections
+- **Plume Music** : le champ de recherche n'affiche plus de rectangle gris à l'intérieur pendant la saisie.
+- **Plume Notepad** : quand un autre programme a modifié un fichier ouvert, l'enregistrement demande : garder votre texte, ou recharger le fichier (votre texte passe alors dans un nouvel onglet ; rien n'est perdu). Un fichier que vous n'avez pas modifié est rechargé tout seul. Un fichier qui mélange plusieurs sortes de fins de ligne garde chacune à l'enregistrement, et un fichier ouvert puis enregistré sans changement reste identique, octet pour octet. Un texte illisible dans l'encodage du PC est maintenant signalé au lieu d'être modifié en silence.
+- **Plume Media** : faire pivoter un PNG, un TIFF ou un BMP garde sa profondeur de couleur, son profil de couleur et ses informations (date de prise de vue, appareil, résolution). Quand un format ne peut pas tout garder, Plume Media demande avant de réécrire le fichier, et peut faire pivoter l'image dans l'appli seulement.
+- **Plume PDF** : enregistrer un PDF protégé garde exactement sa protection (même chiffrement, mêmes permissions, même mot de passe propriétaire). Quand elle ne peut pas être gardée, Plume PDF demande avant d'enregistrer une copie sans protection ; il n'en écrit jamais une plus faible en silence.
+- **Plume FEx** : envoyer des fichiers vers un serveur demande maintenant avant de remplacer un fichier déjà présent (remplacer, garder les deux, ignorer), car un serveur n'a pas de corbeille. Ouvrir depuis un serveur un fichier qui peut lancer des programmes demande d'abord. Une archive qui a besoin de plus de place que le disque n'en a, ou qui contient plus qu'elle ne l'annonce, est refusée et ne laisse rien derrière elle.
+- **Plume Boost** : annuler un changement remet exactement la valeur qui était là, quelle que soit sa nature.
+- **Plume Passwords** : *Déverrouiller avec Windows Hello* dit maintenant clairement que c'est moins sûr que le mot de passe maître : un programme lancé sous votre compte pourrait ouvrir le coffre.
+- **Plume Convert, Plume Cut, Plume Music, Plume Web** : FFmpeg n'est installé que si le fichier téléchargé est exactement celui attendu, et yt-dlp seulement quand sa propre version confirme le fichier.
+
+### En coulisses
+- **Le désinstalleur de Plume Web** peut maintenant être testé sans toucher au vrai PC, et il l'est : il laisse les autres applis et leurs fichiers tranquilles.
+
 ## 1.8.0 - 2026-12-07
 
 **Des pages d'artiste, des mixes faits pour vous, les playlists de la communauté, et un rapport envoyé en un clic.** Plume Music ouvre la page d'un artiste depuis n'importe quel nom, compose de nouveaux mixes chaque jour et montre les playlists que les gens partagent. Les playlists Spotify s'importent en entier, quelle que soit leur longueur. Dans Plume Suite, un problème ou une suggestion part directement à l'équipe Plume.

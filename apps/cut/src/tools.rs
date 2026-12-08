@@ -1,6 +1,7 @@
 //! FFmpeg and ffprobe live in %LOCALAPPDATA%\Plume\tools, shared with Plume Convert, Plume Web and Plume Music.
 //! They are downloaded the first time Plume Cut needs them (the only thing it fetches from the internet), and what
-//! is already there is reused, never replaced. A copy of Plume Convert's `tools.rs` (ZIP reader + WinINet download).
+//! is already there is reused, never replaced. A copy of Plume Convert's `tools.rs` (ZIP reader + WinINet download,
+//! pinned FFmpeg checked against its SHA-256).
 
 use std::{
     fs,
@@ -11,7 +12,17 @@ use windows::{
     core::{HSTRING, PCWSTR},
 };
 
-const FFMPEG_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+// FFmpeg is pinned, the same in Plume Convert, Cut, Music and Web (they share the tools folder; a test in Plume
+// Convert's tools.rs compares the four): FFmpeg 9.1 "essentials" by gyan.dev, at the address of that version, and the
+// SHA-256 its publisher states for it. The bytes are checked in memory before anything is written or run. How to move
+// to a later version: see apps/convert/src/tools.rs.
+const FFMPEG_URL: &str = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
+const FFMPEG_SHA256: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
+/// Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found
+/// there without it is left in place and used).
+const FFMPEG_MARK: &str = "ffmpeg.pinned";
+/// Shown (translated in i18n.rs) when the downloaded archive is not the pinned one.
+pub const BAD_DOWNLOAD: &str = "The downloaded file is not the expected one, so nothing was installed";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PlumeCut";
 /// Largest download accepted.
 const MAX: usize = 400 * 1024 * 1024;
@@ -35,16 +46,31 @@ pub fn ready() -> bool {
 /// Downloads FFmpeg's archive and takes out what is missing (ffmpeg.exe, ffprobe.exe). Blocking: on a thread.
 /// `progress`: 0..1 while downloading.
 pub fn install(progress: &mut dyn FnMut(f32)) -> Result<(), String> {
-    if ready() {
+    install_from(FFMPEG_URL, FFMPEG_SHA256, &tools_dir(), progress)
+}
+
+fn ready_in(dir: &Path) -> bool {
+    dir.join("ffmpeg.exe").is_file() && dir.join("ffprobe.exe").is_file()
+}
+
+/// `install` with the address, the expected SHA-256 and the folder given (the tests use a local server).
+fn install_from(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+    if ready_in(dir) {
         return Ok(());
     }
-    let dir = tools_dir();
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let data = download(FFMPEG_URL, progress)?;
+    // (the archive stays in memory: a refused one never reaches the disk)
+    let data = download(url, progress)?;
+    if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
+        return Err(crate::i18n::tr(BAD_DOWNLOAD).into());
+    }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let missing: Vec<&str> = ["ffmpeg.exe", "ffprobe.exe"].into_iter().filter(|n| !dir.join(n).is_file()).collect();
-    extract_only(&data, &dir, &missing)?;
-    if !ready() {
+    extract_only(&data, dir, &missing)?;
+    if !ready_in(dir) {
         return Err("ffmpeg.exe not found in the archive".into());
+    }
+    if missing.len() == 2 {
+        let _ = fs::write(dir.join(FFMPEG_MARK), sha256);
     }
     Ok(())
 }
@@ -146,8 +172,11 @@ pub fn extract_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> 
             m => return Err(format!("zip: method {m}")),
         };
         let part = dir.join(format!("{f}.part"));
-        fs::write(&part, bytes).map_err(|e| e.to_string())?;
-        fs::rename(&part, &target).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::write(&part, bytes).and_then(|_| fs::rename(&part, &target)) {
+            // no half-written exe left behind
+            let _ = fs::remove_file(&part);
+            return Err(e.to_string());
+        }
     }
     Ok(())
 }
@@ -155,6 +184,87 @@ pub fn extract_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ZIP with stored files, written by hand.
+    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut z = Vec::new();
+        let mut locals = Vec::new();
+        for (name, data) in files {
+            let n = name.as_bytes();
+            locals.push(z.len());
+            z.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            z.extend_from_slice(&0u16.to_le_bytes());
+            z.extend_from_slice(n);
+            z.extend_from_slice(data);
+        }
+        let cd = z.len();
+        for ((name, data), local) in files.iter().zip(&locals) {
+            let n = name.as_bytes();
+            z.extend_from_slice(&[0x50, 0x4b, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            z.extend_from_slice(&[0; 12]);
+            z.extend_from_slice(&(*local as u32).to_le_bytes());
+            z.extend_from_slice(n);
+        }
+        let cd_len = z.len() - cd;
+        let count = (files.len() as u16).to_le_bytes();
+        z.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, count[0], count[1], count[0], count[1]]);
+        z.extend_from_slice(&(cd_len as u32).to_le_bytes());
+        z.extend_from_slice(&(cd as u32).to_le_bytes());
+        z.extend_from_slice(&[0, 0]);
+        z
+    }
+
+    /// A one-shot HTTP server on 127.0.0.1 that answers one GET with `body`.
+    fn serve_once(body: Vec<u8>) -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let mut req = Vec::new();
+                let mut b = [0u8; 1024];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut b) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => req.extend_from_slice(&b[..n]),
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(&body);
+            }
+        });
+        format!("http://127.0.0.1:{port}/ffmpeg-test-essentials_build.zip")
+    }
+
+    fn fake_ffmpeg_zip() -> Vec<u8> {
+        zip_of(&[("ffmpeg-9.9-essentials_build/bin/ffmpeg.exe", b"MZ fake ffmpeg"), ("ffmpeg-9.9-essentials_build/bin/ffprobe.exe", b"MZ fake ffprobe")])
+    }
+
+    /// The pinned FFmpeg: the right bytes are extracted (and the folder marked), other bytes are refused and
+    /// nothing is kept.
+    #[test]
+    fn ffmpeg_is_checked_against_its_pin() {
+        let z = fake_ffmpeg_zip();
+        let sum = plume_update::sha256_hex(&z);
+        let d = std::env::temp_dir().join(format!("plume-cut-pin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        install_from(&serve_once(z.clone()), &sum, &d, &mut |_| {}).unwrap();
+        assert_eq!(fs::read(d.join("ffmpeg.exe")).unwrap(), b"MZ fake ffmpeg");
+        assert_eq!(fs::read(d.join("ffprobe.exe")).unwrap(), b"MZ fake ffprobe");
+        assert_eq!(fs::read_to_string(d.join(FFMPEG_MARK)).unwrap(), sum);
+        fs::remove_dir_all(&d).unwrap();
+        let r = install_from(&serve_once(z), &plume_update::sha256_hex(b"another archive"), &d, &mut |_| {});
+        assert_eq!(r, Err(BAD_DOWNLOAD.to_string()));
+        assert!(!d.exists(), "nothing kept");
+        assert!(FFMPEG_URL.contains("/releases/download/") && !FFMPEG_URL.contains("latest"));
+    }
 
     /// A ZIP with one stored file, written by hand.
     fn zip_with(name: &str, data: &[u8]) -> Vec<u8> {

@@ -1,6 +1,7 @@
 //! Changes to a PDF, in pure Rust (lopdf): page order, rotation, deletion, extraction, merging and splitting,
 //! annotations written as real /Annot objects (with their own appearance, so every reader shows them), form
-//! filling, the outline, and saving (a protected file stays protected with the same password).
+//! filling, the outline, and saving (a protected file stays protected as it was: same algorithm, permissions and
+//! passwords).
 //!
 //! Positions on a page are given the way the window shows it: points from the top-left corner of the page as
 //! displayed, after its rotation ("view points"). [`PageGeom`] turns them into the PDF's own coordinates.
@@ -64,17 +65,63 @@ fn ensure_id(doc: &mut Document) {
     doc.trailer.set("ID", vec![s.clone(), s]);
 }
 
-/// The file's bytes. With a password, the file is protected with it (128-bit key).
+/// Why the protection the file was opened with cannot be written again (None: it can, or there is none).
+/// The file's own protection is written back as it was: the same algorithm and key, the same permissions and the
+/// same owner and user passwords (their values, as the file held them: an owner password nobody typed here stays
+/// the author's).
+pub fn protection_problem(doc: &Document) -> Option<String> {
+    let state = doc.encryption_state.as_ref()?;
+    // what it says must be a protection this code writes whole: a known version, its key, its two password values
+    let key = state.file_encryption_key().len();
+    let key_ok = match state.version() {
+        1 => key == 5,
+        2 => (5..=16).contains(&key),
+        4 => key == 16 || key == 5,
+        5 => key == 32,
+        _ => false,
+    };
+    let filters_ok = state.version() < 4 || {
+        let known = |f: &[u8]| f == b"Identity" || state.crypt_filters().contains_key(f);
+        known(state.default_stream_filter()) && known(state.default_string_filter())
+    };
+    if !key_ok || !filters_ok || state.owner_value().is_empty() || state.user_value().is_empty() {
+        return Some(format!("protection version {}, revision {} is not one Plume PDF can write", state.version(), state.revision()));
+    }
+    let mut probe = Document::with_version("1.7");
+    if let Ok(id) = doc.trailer.get(b"ID") {
+        probe.trailer.set("ID", id.clone());
+    }
+    probe.objects.insert((1, 0), Object::String(b"probe".to_vec(), StringFormat::Literal));
+    probe.max_id = 1;
+    probe.encrypt(state).err().map(e)
+}
+
+/// The file's bytes, protected as the file it comes from was (see `protection_problem`; an error rather than a
+/// weaker protection). A document that had none, given a password, is protected with it, everything allowed (there
+/// is no author's choice to keep), in AES-128 (security handler 4): Windows' PDF engine, which shows the pages
+/// here, does not open the AES-256 files lopdf writes (see the test `p2_a_new_protection_opens_here`), and a file
+/// Plume PDF cannot open again would be worse than no gain; still far stronger than the RC4 used before.
 pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> {
     let mut d = doc.clone();
     d.compress();
-    if let Some(pw) = password.filter(|p| !p.is_empty()) {
+    if let Some(state) = doc.encryption_state.clone() {
+        if let Some(why) = protection_problem(doc) {
+            return Err(format!("the file's protection could not be written again: {why}"));
+        }
+        d.encryption_state = None;
+        d.encrypt(&state).map_err(|x| format!("the file's protection could not be written again: {x}"))?;
+    } else if let Some(pw) = password.filter(|p| !p.is_empty()) {
+        use lopdf::encryption::crypt_filters::{Aes128CryptFilter, CryptFilter};
         ensure_id(&mut d);
-        let state = EncryptionState::try_from(EncryptionVersion::V2 {
+        let aes: std::sync::Arc<dyn CryptFilter> = std::sync::Arc::new(Aes128CryptFilter);
+        let state = EncryptionState::try_from(EncryptionVersion::V4 {
             document: &d,
+            encrypt_metadata: true,
+            crypt_filters: std::collections::BTreeMap::from([(b"StdCF".to_vec(), aes)]),
+            stream_filter: b"StdCF".to_vec(),
+            string_filter: b"StdCF".to_vec(),
             owner_password: pw,
             user_password: pw,
-            key_length: 128,
             permissions: Permissions::all(),
         })
         .map_err(e)?;
@@ -85,9 +132,23 @@ pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> {
     Ok(out)
 }
 
+/// The file's bytes without any protection (only when the person chose it: see `protection_problem`).
+pub fn to_bytes_unprotected(doc: &Document) -> Res<Vec<u8>> {
+    let mut d = doc.clone();
+    d.encryption_state = None;
+    to_bytes(&d, None)
+}
+
 /// Writes the file next to its place first, then puts it in place: a failure never leaves half a file.
+#[cfg_attr(not(any(test, feature = "test-hook")), allow(dead_code))]
 pub fn save(doc: &Document, path: &Path, password: Option<&str>) -> Res<()> {
     let bytes = to_bytes(doc, password)?;
+    write_file(path, &bytes)
+}
+
+/// As `save`, without protection (`plain`) when the person chose it.
+pub fn save_as(doc: &Document, path: &Path, password: Option<&str>, plain: bool) -> Res<()> {
+    let bytes = if plain { to_bytes_unprotected(doc)? } else { to_bytes(doc, password)? };
     write_file(path, &bytes)
 }
 
@@ -1364,6 +1425,129 @@ mod tests {
         // saved again with the password: still protected
         let again = to_bytes(&open, Some("hunter2")).unwrap();
         assert_eq!(load(&again, None).unwrap_err(), LoadError::Password);
+    }
+
+    // ---- P2: a protected file saved again keeps its protection as it was ----
+
+    /// "No printing, no copying": what an author restricting a file usually sets.
+    fn restricted() -> Permissions {
+        Permissions::all() - Permissions::PRINTABLE - Permissions::PRINTABLE_IN_HIGH_QUALITY - Permissions::COPYABLE
+    }
+
+    /// A one-page file protected as another program would: `kind` "rc4" (V2, 128-bit), "aes128" (V4) or "aes256"
+    /// (V5, revision 6), with its own owner password.
+    fn protected(kind: &str, user: &str, owner: &str, perms: Permissions) -> Vec<u8> {
+        use lopdf::encryption::crypt_filters::{Aes128CryptFilter, Aes256CryptFilter, CryptFilter};
+        use std::{collections::BTreeMap, sync::Arc};
+        let mut d = sample(&["secret page"]);
+        ensure_id(&mut d);
+        let key = [0x5Au8; 32];
+        let filters = |f: Arc<dyn CryptFilter>| BTreeMap::from([(b"StdCF".to_vec(), f)]);
+        let version = match kind {
+            "rc4" => EncryptionVersion::V2 { document: &d, owner_password: owner, user_password: user, key_length: 128, permissions: perms },
+            "aes128" => EncryptionVersion::V4 {
+                document: &d,
+                encrypt_metadata: true,
+                crypt_filters: filters(Arc::new(Aes128CryptFilter)),
+                stream_filter: b"StdCF".to_vec(),
+                string_filter: b"StdCF".to_vec(),
+                owner_password: owner,
+                user_password: user,
+                permissions: perms,
+            },
+            _ => EncryptionVersion::V5 {
+                encrypt_metadata: true,
+                crypt_filters: filters(Arc::new(Aes256CryptFilter)),
+                file_encryption_key: &key,
+                stream_filter: b"StdCF".to_vec(),
+                string_filter: b"StdCF".to_vec(),
+                owner_password: owner,
+                user_password: user,
+                permissions: perms,
+            },
+        };
+        let state = EncryptionState::try_from(version).unwrap();
+        d.encrypt(&state).unwrap();
+        let mut out = Vec::new();
+        d.save_to(&mut out).unwrap();
+        out
+    }
+
+    /// The protection a file was opened with.
+    fn protection(doc: &Document) -> (i64, i64, Option<usize>, Permissions, Vec<u8>) {
+        let s = doc.encryption_state.as_ref().expect("protected");
+        (s.version(), s.revision(), s.key_length(), s.permissions(), s.owner_value().to_vec())
+    }
+
+    #[test]
+    fn p2_saving_keeps_algorithm_permissions_and_owner_password() {
+        for (kind, version) in [("rc4", 2), ("aes128", 4), ("aes256", 5)] {
+            let bytes = protected(kind, "user", "owner-secret", restricted());
+            let open = load(&bytes, Some("user")).unwrap();
+            let was = protection(&open);
+            assert_eq!(was.0, version, "{kind}: the test file itself");
+            // an edit, then a save with the password the person typed
+            let mut edited = open.clone();
+            rotate_pages(&mut edited, &[0], 90).unwrap();
+            let again = to_bytes(&edited, Some("user")).unwrap();
+            assert_eq!(load(&again, None).unwrap_err(), LoadError::Password, "{kind}: still protected");
+            let back = load(&again, Some("user")).unwrap();
+            assert_eq!(texts(&back), ["secret page"], "{kind}");
+            let now = protection(&back);
+            assert_eq!((now.0, now.1, now.2), (was.0, was.1, was.2), "{kind}: same algorithm, never weaker");
+            assert_eq!(now.3, was.3, "{kind}: the author's permissions (no printing, no copying)");
+            assert!(!now.3.contains(Permissions::PRINTABLE), "{kind}");
+            assert_eq!(now.4, was.4, "{kind}: the owner password is the author's, not the user password");
+            assert!(load(&again, Some("owner-secret")).is_ok(), "{kind}: the owner password still opens it");
+        }
+    }
+
+    #[test]
+    fn p2_a_file_that_opens_without_a_password_keeps_its_restrictions() {
+        // empty user password: anyone opens it, only the author may print or copy
+        let bytes = protected("aes256", "", "owner-secret", restricted());
+        let open = load(&bytes, None).unwrap();
+        let was = protection(&open);
+        let again = to_bytes(&open, None).unwrap();
+        let back = load(&again, None).unwrap();
+        assert!(back.encryption_state.is_some(), "the restrictions are not dropped");
+        assert_eq!(protection(&back), was);
+    }
+
+    #[test]
+    fn p2_a_protection_that_cannot_be_written_again_is_never_weakened() {
+        let mut doc = sample(&["secret page"]);
+        assert_eq!(protection_problem(&doc), None);
+        // a protection lopdf cannot write (no version): said, and no file comes out weaker
+        doc.encryption_state = Some(EncryptionState::default());
+        assert!(protection_problem(&doc).is_some());
+        assert!(to_bytes(&doc, Some("pw")).is_err());
+        // only when the person chooses it: a copy without protection
+        let plain = to_bytes_unprotected(&doc).unwrap();
+        let back = load(&plain, None).unwrap();
+        assert!(back.encryption_state.is_none());
+        assert_eq!(texts(&back), ["secret page"]);
+        // a real protected file: nothing to say
+        let open = load(&protected("aes256", "user", "owner-secret", restricted()), Some("user")).unwrap();
+        assert_eq!(protection_problem(&open), None);
+    }
+
+    /// A file protected here (it had no protection) is AES-128, and Windows' engine, which shows the pages,
+    /// opens it with its password. (It does not open lopdf's AES-256: checked here too, so the day it does, this
+    /// test says AES-256 can be used.)
+    #[test]
+    fn p2_a_new_protection_opens_here() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let bytes = to_bytes(&sample(&["secret page"]), Some("hunter2")).unwrap();
+        let open = load(&bytes, Some("hunter2")).unwrap();
+        assert_eq!((protection(&open).0, protection(&open).1), (4, 4), "AES-128, never RC4");
+        assert!(open.encryption_state.as_ref().unwrap().crypt_filters().values().all(|f| f.method() == b"AESV2"));
+        assert!(crate::render::open(&bytes, Some("hunter2")).is_ok());
+        assert!(matches!(crate::render::open(&bytes, None), Err(crate::render::LoadFail::Password)));
+        let aes256 = protected("aes256", "user", "owner-secret", restricted());
+        assert!(crate::render::open(&aes256, Some("user")).is_err(), "Windows' engine opens AES-256 now: use it for new protections");
     }
 
     #[test]

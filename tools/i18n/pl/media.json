@@ -145,5 +145,14 @@
 "143": "Rosyjski",
 "144": "Arabski",
 "145": "Niderlandzki",
-"146": "Nieznany"
+"146": "Nieznany",
+"147": "Obrócić sam plik?",
+"148": "Obrót zapisze {name} od nowa, a ten format nie zachowa: {lost}. Obrócić tylko w Plume Media (plik zostanie bez zmian) czy mimo to zapisać plik od nowa?",
+"149": "głębi kolorów",
+"150": "profilu kolorów",
+"151": "metadanych (data zrobienia, aparat, tekst)",
+"152": "Anuluj",
+"153": "Tylko w Plume Media",
+"154": "Zapisz od nowa mimo to",
+"155": "Obrócono tylko w Plume Media: plik nie został zmieniony."
 }

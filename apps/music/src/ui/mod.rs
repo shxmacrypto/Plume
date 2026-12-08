@@ -7,6 +7,7 @@ mod artist;
 mod clips;
 pub mod community;
 mod cross;
+mod devices;
 pub mod draw;
 mod eq_view;
 pub mod foryou;
@@ -177,6 +178,8 @@ pub enum Hit {
     QueueRemove(usize),
     QueueClear,
     Timer,
+    /// "Play on": where the sound goes.
+    Outputs,
     // menus and dialogs
     MenuItem(usize),
     ModalOk,
@@ -261,6 +264,13 @@ pub enum MenuAct {
     JamKick(String),
     /// "Share on Plume Music" (a playlist's id).
     Share(String),
+    /// "Play on": an output (None: "Like Windows"), and whether it is the one in use (ticked).
+    Output(Option<String>, bool),
+    /// A paired Bluetooth audio device to connect (its endpoint id, its name).
+    BtConnect(String, String),
+    /// Windows' Bluetooth settings (after a connection that did not work), Windows' panel for other devices.
+    BtSettings,
+    OtherDevices,
     Header,
 }
 
@@ -301,7 +311,8 @@ pub enum ImportStage {
         total: usize,
         name: String,
     },
-    /// `missing`: the songs not found ("Title — Artist"); `capped`: Spotify only showed the first 100; `again`: the
+    /// `missing`: the songs not found ("Title — Artist"); `capped`: a Spotify link whose songs could not all be read
+    /// (the result then says how to copy the rest); `again`: the
     /// playlist was already here, and this many songs are new in it; `listed`: the songs the link gave, `declared`:
     /// how many the service says the list has.
     Done {
@@ -473,6 +484,8 @@ pub struct App {
     pub qs: queue::QueueUi,
     /// The item of the open menu chosen by the keyboard.
     pub menu_sel: Option<usize>,
+    /// "Play on" (ui/devices.rs).
+    pub outs: devices::Outputs,
     /// A song asked for from a search: its radio is on its way (the load, the song, what follows if it fails).
     pub radio_wait: Option<(u64, String, Vec<String>)>,
     pub scroll: f32,
@@ -663,6 +676,9 @@ pub struct App {
     /// The images drawn while the page scrolls (tests: seconds since the one before, seconds to draw it).
     #[cfg(feature = "test-hook")]
     pub scroll_frames: Vec<(f32, f32)>,
+    /// The texts the open dialog drew in its last image (tests: what the person reads), and its box.
+    #[cfg(feature = "test-hook")]
+    pub modal_texts: (Vec<String>, Rect),
     pub presence: Option<crate::jam::discord::Presence>,
     pub win_w: f32,
     pub log: Vec<String>,
@@ -702,6 +718,8 @@ impl App {
         engine.send(crate::audio::Cmd::Volume(set.volume));
         engine.send(crate::audio::Cmd::Eq(set.eq_cmd()));
         engine.send(crate::audio::Cmd::Crossfade(set.crossfade));
+        // the output chosen in "Play on", when it is there
+        engine.send(crate::audio::Cmd::Output(crate::devices::restore(&set.output, &crate::devices::is_active)));
         let wic = art::wic().expect("WIC");
         let hwnd = win.hwnd.0 as usize;
         let viz = Viz::start(engine.tap.clone(), move || unsafe {
@@ -746,6 +764,7 @@ impl App {
             artists: Default::default(),
             qs: Default::default(),
             menu_sel: None,
+            outs: Default::default(),
             radio_wait: None,
             scroll: 0.0,
             scroll_to: 0.0,
@@ -881,6 +900,8 @@ impl App {
             jam_copied: String::new(),
             #[cfg(feature = "test-hook")]
             scroll_frames: Vec::new(),
+            #[cfg(feature = "test-hook")]
+            modal_texts: (Vec::new(), Rect::default()),
             presence: None,
             win_w: 1240.0,
             log: Vec::new(),
@@ -1391,8 +1412,9 @@ impl App {
             }
             let total = found.tracks.len();
             let declared = found.declared;
-            // Spotify's link gave only part of the list: its own count says so (or, when its page no longer says it,
-            // exactly 100 songs, the embed page's limit)
+            // a Spotify list not read whole: fewer songs than its count, after the hidden page (it could not be read, or
+            // stopped early); or no count at all (then the hidden page was not tried) and exactly 100 songs, the most the
+            // embed page lists
             let capped = found.service == crate::import::Service::Spotify && from_link && declared.map_or(total == 100, |d| d > total);
             let name = found.name.clone();
             let n2 = name.clone();

@@ -117,6 +117,11 @@ fn fr(en: &str) -> Option<&'static str> {
         "Or drop PDF files on this window." => "Ou déposez des PDF sur cette fenêtre.",
         "Recent" => "Récents",
         "Password needed" => "Mot de passe nécessaire",
+        "The protection can't be kept" => "La protection ne peut pas être gardée",
+        "“{name}” is protected (password, permissions), and Plume PDF can't write that protection again. Save a copy without any protection, or cancel?" => {
+            "« {name} » est protégé (mot de passe, autorisations), et Plume PDF ne peut pas réécrire cette protection. Enregistrer une copie sans aucune protection, ou annuler ?"
+        }
+        "Save without protection" => "Enregistrer sans protection",
         "That password is not right. Try again." => "Ce mot de passe n'est pas le bon. Réessayez.",
         "“{name}” is protected. Enter its password to open it." => "« {name} » est protégé. Saisissez son mot de passe pour l'ouvrir.",
         "Open" => "Ouvrir",

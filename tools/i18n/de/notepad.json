@@ -102,5 +102,12 @@
 "100": "{n} Zettel",
 "101": "{n} Ersetzungen",
 "102": "{n} Ergebnisse",
-"103": "Die Liste Ihrer offenen Tabs konnte nicht gelesen werden. Nicht gespeicherte Texte wurden wieder geöffnet."
+"103": "Die Liste Ihrer offenen Tabs konnte nicht gelesen werden. Nicht gespeicherte Texte wurden wieder geöffnet.",
+"104": "Ein anderes Programm hat {name} geändert, nachdem Sie die Datei geöffnet haben. Meinen Text speichern: Ihr Text ersetzt die Datei. Neu laden: Der Text der Datei kommt hierher zurück, und Ihrer wandert in einen neuen Tab.",
+"105": "Neu laden",
+"106": "Meinen Text speichern",
+"107": "Die Datei ist weg",
+"108": "Die Datei wurde geändert",
+"109": "Ihr Text bleibt in einem neuen Tab erhalten: {name}",
+"110": "{name} wurde von einem anderen Programm gelöscht oder verschoben. Speichern Sie, um die Datei mit Ihrem Text neu zu erstellen."
 }

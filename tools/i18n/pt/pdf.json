@@ -111,5 +111,8 @@
 "109": "Abrir arquivos PDF com o Plume PDF",
 "110": "Escolha-o nos apps padrão do Windows.",
 "111": "Apps padrão…",
-"112": "Nada sai do seu computador."
+"112": "Nada sai do seu computador.",
+"113": "Não é possível manter a proteção",
+"114": "“{name}” está protegido (senha, permissões), e o Plume PDF não consegue regravar essa proteção. Salvar uma cópia sem nenhuma proteção ou cancelar?",
+"115": "Salvar sem proteção"
 }

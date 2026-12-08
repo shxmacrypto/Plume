@@ -12,6 +12,7 @@ mod audio;
 mod cache;
 mod clip;
 mod community;
+mod devices;
 mod eq;
 mod history;
 mod homemix;

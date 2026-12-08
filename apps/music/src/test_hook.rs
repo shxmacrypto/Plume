@@ -25,6 +25,8 @@
 //!   {"cmd":"homemix","shift":86400}   the home's mixes (the clock moved by a test)
 //!   {"cmd":"community","refresh":true}  the community playlists and the share dialog
 //!   {"cmd":"xf","log":true,"clear":true}   a crossfade on screen: the mix heard and drawn, events, each image's numbers
+//!   {"cmd":"outputs","set":"id|name|bt|on;…","default":"id","bt":"ok"}   "Play on": pretended outputs changed (a test
+//!                                          started with PLUME_MUSIC_FAKE_OUTPUTS), what the engine plays to
 //!   {"cmd":"ma"}                           artists' pages (fetches, lists), the queue's list (scroll, pick), the radio of a search
 
 use crate::ui::{App, View};
@@ -234,6 +236,7 @@ fn run(sender: &Sender, line: &str) -> String {
                 "jam" => crate::ui::jam::state(app),
                 // artists' pages, the queue's order, the radio after a search
                 "ma" => app.ma_state(),
+                "outputs" => outputs(app, &cmd),
                 "foryou" => crate::ui::foryou::state(app),
                 // the home's mixes ({"shift": seconds on the clock}, {"check": true}) and the community playlists
                 "homemix" => crate::ui::homemix::hook(app, &cmd),
@@ -436,6 +439,48 @@ fn run(sender: &Sender, line: &str) -> String {
 fn state(app: &mut App) -> Value {
     let cur = app.current().cloned();
     let modal = app.modal.as_ref().map(|m| format!("{m:?}"));
+    let mut v = state_main(app, cur, modal);
+    // what the dialog wrote in its last image, and its box
+    let b = app.modal_texts.1;
+    v["modal_texts"] = json!(app.modal_texts.0);
+    v["modal_box"] = json!([b.x, b.y, b.w, b.h]);
+    v["output"] = json!(app.st.output);
+    v["following"] = json!(app.st.following);
+    v
+}
+
+/// "Play on": pretended outputs changed (only when the test started with them), and where the sound goes.
+fn outputs(app: &mut App, cmd: &Value) -> Value {
+    use crate::devices::fake;
+    let asked = fake::with(|f| {
+        if let Some(s) = cmd["set"].as_str() {
+            f.outs = fake::parse(s);
+        }
+        if let Some(d) = cmd.get("default") {
+            f.default = d.as_str().map(String::from);
+        }
+        if let Some(b) = cmd["bt"].as_str() {
+            f.answer = b.to_string();
+        }
+        f.asked.clone()
+    });
+    let st = app.engine.status();
+    json!({
+        "pretended": asked.is_some(),
+        "asked": asked,
+        "list": crate::devices::list().iter().map(|o| json!({ "id": o.id, "name": o.name, "bt": o.bluetooth, "on": o.on })).collect::<Vec<_>>(),
+        "default": crate::devices::default_id(),
+        "engine": st.output,
+        "following": st.following,
+        "device_ok": st.device_ok,
+        "setting": app.set.output,
+        "connecting": app.outs.connecting,
+        "failed": app.outs.failed,
+        "opened": app.outs.opened,
+    })
+}
+
+fn state_main(app: &mut App, cur: Option<crate::library::Track>, modal: Option<String>) -> Value {
     json!({
         "view": format!("{:?}", app.view),
         "glass": app.set.glass,

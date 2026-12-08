@@ -101,6 +101,10 @@ fn french(en: &str) -> Option<&'static str> {
         "Not an extension file (is the extension still available?)" => "Pas un fichier d'extension (l'extension est-elle encore disponible ?)",
         "The extension file is incomplete" => "Le fichier de l'extension est incomplet",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe ne se trouve pas dans le téléchargement",
+        "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
+        "yt-dlp could not be checked, so nothing was installed. Try again later." => {
+            "yt-dlp n'a pas pu être vérifié : rien n'a été installé. Réessayez plus tard."
+        }
         _ => return None,
     })
 }

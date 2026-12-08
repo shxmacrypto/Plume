@@ -191,6 +191,10 @@ pub struct App {
     /// Test builds: the window the Auto-type button would type into, instead of the real last one in front.
     #[cfg(feature = "test-hook")]
     pub fake_other: Option<(isize, String)>,
+    /// Test builds: the settings rows' lines under their names as last drawn (text, box, height the text needs, the
+    /// row's box, the control's left edge).
+    #[cfg(feature = "test-hook")]
+    pub subs_drawn: Vec<(String, Rect, f32, Rect, f32)>,
     /// The shortcut was pressed: the list shows the logins that fit (best first, or all), to choose from.
     pub pick: Option<(String, Vec<String>)>,
     pub pending_autotype: bool,
@@ -258,6 +262,8 @@ impl App {
             target: None,
             #[cfg(feature = "test-hook")]
             fake_other: None,
+            #[cfg(feature = "test-hook")]
+            subs_drawn: Vec::new(),
             pick: None,
             pending_autotype: false,
             hello_on: settings::hello_path().is_file(),

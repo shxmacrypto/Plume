@@ -111,5 +111,8 @@
 "109": "PDF-bestanden openen met Plume PDF",
 "110": "Kies het bij de standaard-apps van Windows.",
 "111": "Standaard-apps…",
-"112": "Er verlaat niets je computer."
+"112": "Er verlaat niets je computer.",
+"113": "De beveiliging kan niet behouden blijven",
+"114": "“{name}” is beveiligd (wachtwoord, machtigingen) en Plume PDF kan die beveiliging niet opnieuw toepassen. Een kopie zonder beveiliging opslaan of annuleren?",
+"115": "Opslaan zonder beveiliging"
 }

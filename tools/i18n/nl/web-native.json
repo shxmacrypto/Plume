@@ -37,5 +37,7 @@
  "38": "Ook de gegevens van Plume Web verwijderen (favorieten, geschiedenis, de opgeslagen wachtwoorden ervan, aanmeldingen bij websites, extensies, instellingen)?\n\nDe andere Plume-apps houden hun gegevens. Dit kan niet ongedaan worden gemaakt.",
  "39": "Plume Web is verwijderd.",
  "40": "Plume: je wachtwoord invullen op {site}",
- "41": "Niet beveiligd"
+ "41": "Niet beveiligd",
+ "42": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
+ "43": "yt-dlp kon niet worden gecontroleerd, dus er is niets geïnstalleerd. Probeer het later opnieuw."
 }

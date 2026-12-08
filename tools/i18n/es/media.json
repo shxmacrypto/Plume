@@ -145,5 +145,14 @@
  "143": "Ruso",
  "144": "Árabe",
  "145": "Neerlandés",
- "146": "Desconocido"
+ "146": "Desconocido",
+ "147": "¿Girar el archivo en sí?",
+ "148": "Girar reescribe {name}, y este formato no puede conservar: {lost}. ¿Girarlo solo en Plume Media (el archivo queda como está) o reescribir el archivo de todos modos?",
+ "149": "su profundidad de color",
+ "150": "su perfil de color",
+ "151": "sus metadatos (fecha de captura, cámara, texto)",
+ "152": "Cancelar",
+ "153": "Solo en Plume Media",
+ "154": "Reescribir de todos modos",
+ "155": "Girada solo en Plume Media: el archivo no se ha modificado."
 }

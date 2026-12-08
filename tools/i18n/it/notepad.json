@@ -102,5 +102,12 @@
 "100": "{n} note",
 "101": "{n} sostituzioni",
 "102": "{n} risultati",
-"103": "Impossibile leggere l'elenco delle schede aperte. I testi non salvati sono stati riaperti."
+"103": "Impossibile leggere l'elenco delle schede aperte. I testi non salvati sono stati riaperti.",
+"104": "Un altro programma ha modificato {name} dopo che l'hai aperto. Salva il mio: il tuo testo sostituisce il file. Ricarica: il testo del file torna qui e il tuo passa in una nuova scheda.",
+"105": "Ricarica",
+"106": "Salva il mio",
+"107": "Il file non c'è più",
+"108": "Il file è stato modificato",
+"109": "Il tuo testo resta in una nuova scheda: {name}",
+"110": "{name} è stato eliminato o spostato da un altro programma. Salvalo per ricrearlo con il tuo testo."
 }

@@ -181,7 +181,7 @@ impl FakeGpu {
 pub struct State {
     pub admin: bool,
     pub battery: bool,
-    /// "HKCU\path\name" (path in lowercase) → value.
+    /// "HKCU\path\name" (path in lowercase) → value (any registry type: [`Val::Raw`] holds type and bytes).
     pub reg: BTreeMap<String, Val>,
     pub plans: Vec<Plan>,
     /// Hidden templates that can be copied (GUID → name).
@@ -360,7 +360,14 @@ impl Backend for Fake {
     }
 
     fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val> {
-        self.state.lock().unwrap().reg.get(&rkey(hive, path, name)).cloned()
+        // like the real `read_value`: the plain types only (a REG_EXPAND_SZ as a string), anything else unreadable
+        match self.state.lock().unwrap().reg.get(&rkey(hive, path, name))? {
+            Val::Raw { ty, data } => Raw { name: String::new(), ty: *ty, data: data.clone() }.to_val(),
+            v => Some(v.clone()),
+        }
+    }
+    fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>> {
+        Ok(self.state.lock().unwrap().reg.get(&rkey(hive, path, name)).map(|v| Raw::from_val(name, v)))
     }
     fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res {
         let k = rkey(hive, path, name);
@@ -493,8 +500,8 @@ impl Backend for Fake {
         (!out.is_empty()).then_some(out)
     }
     fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res {
-        let val = v.to_val().unwrap_or_else(|| Val::Bin(v.data.clone()));
-        self.reg_set(hive, path, &v.name, &val)
+        // kept with its own type and bytes, like Windows does
+        self.reg_set(hive, path, &v.name, &Val::exact(v.ty, &v.data))
     }
     fn power_export(&self, plan: &str, file: &Path) -> Res {
         let g = plan.to_lowercase();

@@ -186,5 +186,18 @@
 "184": "De 100 MB a 1 GB",
 "185": "Más de 1 GB",
 "186": "Fecha de creación",
-"187": "Borrar filtros"
+"187": "Borrar filtros",
+"188": "Ya está en el servidor",
+"189": "{} ya está en esta carpeta de {}.",
+"190": "Nombres que ya están en esta carpeta de {}: {}",
+"191": "Un servidor no tiene papelera de reciclaje: un archivo reemplazado se pierde para siempre.",
+"192": "Reemplazar",
+"193": "Conservar ambos",
+"194": "Omitir",
+"195": "¿Abrir un archivo que puede ejecutar programas?",
+"196": "{} de {}",
+"197": "Ábrelo solo si confías en este servidor y en este archivo.",
+"198": "No hay suficiente espacio libre: el archivo comprimido necesita {} y la unidad tiene {} libres.",
+"199": "Extracción detenida: el archivo comprimido contiene más de lo que indica.",
+"200": "Extracción detenida: la unidad se está quedando sin espacio."
 }

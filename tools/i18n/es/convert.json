@@ -147,5 +147,6 @@
 "145": "WebM necesita sonido Opus",
 "146": "WebM necesita VP9 o AV1",
 "147": "Windows no puede leer esta imagen (puede que falte su códec)",
-"148": "FFmpeg se detuvo con un error"
+"148": "FFmpeg se detuvo con un error",
+"149": "El archivo descargado no es el esperado, así que no se instaló nada"
 }

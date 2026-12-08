@@ -102,5 +102,12 @@
 "100": "Karteczki: {n}",
 "101": "Zamiany: {n}",
 "102": "Wyniki: {n}",
-"103": "Nie udało się odczytać listy otwartych kart. Niezapisane teksty zostały ponownie otwarte."
+"103": "Nie udało się odczytać listy otwartych kart. Niezapisane teksty zostały ponownie otwarte.",
+"104": "Inny program zmienił {name} po jego otwarciu. Zapisz mój: twój tekst zastąpi plik. Wczytaj ponownie: tekst pliku wróci tutaj, a twój trafi do nowej karty.",
+"105": "Wczytaj ponownie",
+"106": "Zapisz mój",
+"107": "Pliku już nie ma",
+"108": "Plik został zmieniony",
+"109": "Twój tekst zachowano w nowej karcie: {name}",
+"110": "{name} został usunięty lub przeniesiony przez inny program. Zapisz go, aby utworzyć go ponownie ze swoim tekstem."
 }

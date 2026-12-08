@@ -17,7 +17,8 @@ const DX_NAME: &str = "DirectXUserGlobalSettings";
 /// What a setting was before a change.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Before {
-    /// `old` None: the value didn't exist (undo deletes it).
+    /// `old` None: the value didn't exist (undo deletes it). A value of any other type is kept as [`Val::Raw`] (type
+    /// and bytes), so undo writes back exactly what was there.
     Reg {
         hive: Hive,
         path: String,
@@ -153,7 +154,8 @@ impl Before {
     pub fn trusted(&self) -> bool {
         let builtin = [guids::BALANCED, guids::HIGH, guids::POWER_SAVER, guids::ULTIMATE];
         match self {
-            Before::Reg { hive, path, name, .. } => managed_reg(*hive, path, name),
+            // a raw value only with a registry type Windows defines (REG_NONE 0 … REG_QWORD 11)
+            Before::Reg { hive, path, name, old } => managed_reg(*hive, path, name) && !matches!(old, Some(Val::Raw { ty, .. }) if *ty > 11),
             Before::DxFlag { name, old } => managed_dx(name) && old.as_deref().is_none_or(|v| !v.contains([';', '='])),
             Before::Plan { old, created } => {
                 is_guid(old) && created.as_deref().is_none_or(|c| is_guid(c) && !builtin.iter().any(|b| b.eq_ignore_ascii_case(c)))
@@ -358,6 +360,12 @@ impl Engine {
         }
     }
 
+    /// A registry value as the undo log keeps it: exactly its type and bytes (see [`Val::exact`]), None only when it
+    /// doesn't exist. An error when it can't be read: then nothing changes.
+    fn old_reg(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Val>> {
+        Ok(self.be.reg_get_raw(hive, path, name)?.map(|r| Val::exact(r.ty, &r.data)))
+    }
+
     /// The plan `src` is active (the GUID itself, or Plume Boost's copy of a hidden template, found by name).
     fn plan_is_active(&self, src: &str) -> bool {
         let Some(active) = self.be.active_plan() else { return false };
@@ -454,7 +462,7 @@ impl Engine {
         let be = self.be.clone();
         match *op {
             Op::Reg { hive, path, name, val, .. } => {
-                let old = be.reg_get(hive, path, name);
+                let old = self.old_reg(hive, path, name)?;
                 let new = val.val();
                 if old.as_ref() == Some(&new) {
                     return Ok(());
@@ -715,7 +723,7 @@ impl Engine {
 
     /// Sets (Some) or removes (None) a registry value, logged under `tweak` (the sign-in value of "gpu_signin").
     pub fn set_reg(&mut self, tweak: &str, hive: Hive, path: &str, name: &str, v: Option<Val>) -> Res {
-        let old = self.be.reg_get(hive, path, name);
+        let old = self.old_reg(hive, path, name)?;
         if old == v {
             return Ok(());
         }
@@ -1112,5 +1120,137 @@ mod tests {
         e.replace_log(snap_log);
         assert_eq!((e.log.entries.len(), e.refused.len()), (1, 6));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// UTF-16LE bytes of `s` (no terminator added).
+    fn utf16(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect()
+    }
+
+    /// O3: values of a type Plume Boost doesn't read as one of its own (REG_QWORD, REG_MULTI_SZ, REG_EXPAND_SZ, a
+    /// REG_DWORD of the wrong length) were logged as "did not exist", so Undo deleted them. Undo must put back the
+    /// same type and the same bytes; a value that really didn't exist is still deleted.
+    #[test]
+    fn undo_puts_back_the_exact_type_and_bytes() {
+        use crate::backend::fake::rkey;
+        let dir = std::env::temp_dir().join(format!("plume-boost-o3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let odd: Vec<(Hive, &str, &str, Val)> = vec![
+            // transparency_off
+            (
+                Hive::User,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "EnableTransparency",
+                Val::Raw { ty: 11, data: vec![1, 0, 0, 0, 0, 0, 0, 0] },
+            ),
+            // startup_delay_off
+            (
+                Hive::User,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+                "StartupDelayInMSec",
+                Val::Raw { ty: 7, data: utf16("10\0twenty\0\0") },
+            ),
+            // visual_fx
+            (Hive::User, r"Control Panel\Desktop\WindowMetrics", "MinAnimate", Val::Raw { ty: 2, data: utf16("%MINANIM%\0") }),
+            // hags: a REG_DWORD two bytes long
+            (Hive::Machine, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", Val::Raw { ty: 4, data: vec![1, 0] }),
+            // the sign-in value, as REG_EXPAND_SZ (what many Run values are)
+            (Hive::User, crate::backend::RUN_KEY, crate::backend::RUN_NAME, Val::Raw { ty: 2, data: utf16("%LOCALAPPDATA%\\x.exe\0") }),
+        ];
+        fake.poke(|s| {
+            s.reg.remove(&rkey(Hive::Machine, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"));
+            for (h, p, n, v) in &odd {
+                s.reg.insert(rkey(*h, p, n), v.clone());
+            }
+        });
+        let start = fake.snapshot().reg;
+        // gamedvr_off's HistoricalCaptureEnabled does not exist: it must be deleted again
+        let absent = rkey(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled");
+        assert!(!start.contains_key(&absent));
+        let ids = ["transparency_off", "startup_delay_off", "visual_fx", "hags", "gamedvr_off"];
+        {
+            let mut e = Engine::new(fake.clone(), Some(dir.clone()));
+            let r = e.apply(&ids);
+            assert!(r.failed.is_empty(), "{:?}", r.failed);
+            assert_eq!(r.applied.len(), ids.len(), "{:?}", r.applied);
+            e.set_reg("gpu_signin", Hive::User, crate::backend::RUN_KEY, crate::backend::RUN_NAME, Some(Val::Sz("x --apply-gpu-profile".into()))).unwrap();
+            assert!(fake.snapshot().reg.contains_key(&absent));
+        }
+        // through undo.json on disk (a restart in between), one tweak at a time
+        let mut e = Engine::new(fake.clone(), Some(dir.clone()));
+        assert!(e.refused.is_empty(), "{:?}", e.refused);
+        for id in ids.iter().chain(["gpu_signin"].iter()) {
+            assert!(e.undo(id).is_empty(), "{id} undone");
+        }
+        assert!(e.log.entries.is_empty());
+        let end = fake.snapshot().reg;
+        let wrong: Vec<String> = odd
+            .iter()
+            .filter(|(h, p, n, v)| end.get(&rkey(*h, p, n)) != Some(v))
+            .map(|(h, p, n, v)| format!("{}\\{p}\\{n}: was {v:?}, now {:?}", h.short(), end.get(&rkey(*h, p, n))))
+            .collect();
+        assert!(wrong.is_empty(), "same type and bytes back:\n{}", wrong.join("\n"));
+        assert!(!end.contains_key(&absent), "a value that did not exist is deleted again");
+        assert_eq!(end, start, "the whole registry is back as it was");
+
+        // the same with "Undo everything"
+        assert!(e.apply(&ids).failed.is_empty());
+        assert!(e.undo_all().is_empty());
+        assert_eq!(fake.snapshot().reg, start);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O3 keeps O1: a raw value is written back only to a setting Plume Boost manages, and only with a real
+    /// registry type.
+    #[test]
+    fn raw_values_follow_the_same_allow_list() {
+        let (e, fake) = engine(true);
+        let ifeo = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe";
+        let raw = Val::Raw { ty: 2, data: utf16("cmd.exe\0") };
+        assert!(e.restore(&Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: Some(raw) }).is_err());
+        let hags = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+        let weird = Before::Reg { hive: Hive::Machine, path: hags.into(), name: "HwSchMode".into(), old: Some(Val::Raw { ty: 0x1234, data: vec![1] }) };
+        assert!(!weird.trusted());
+        assert!(e.restore(&weird).is_err());
+        assert!(fake.snapshot().writes.is_empty(), "{:?}", fake.snapshot().writes);
+    }
+
+    /// An undo.json written by 1.8.0 (plain values, `null` for "did not exist") still loads and undoes as before.
+    #[test]
+    fn an_undo_log_from_1_8_0_still_undoes() {
+        let dir = std::env::temp_dir().join(format!("plume-boost-o3-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = r#"{
+  "entries": [
+    { "tweak": "transparency_off", "when": 1765000000,
+      "before": { "Reg": { "hive": "User", "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "name": "EnableTransparency", "old": { "Dword": 1 } } } },
+    { "tweak": "startup_delay_off", "when": 1765000001,
+      "before": { "Reg": { "hive": "User", "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize", "name": "StartupDelayInMSec", "old": null } } },
+    { "tweak": "visual_fx", "when": 1765000002,
+      "before": { "Reg": { "hive": "User", "path": "Control Panel\\Desktop\\WindowMetrics", "name": "MinAnimate", "old": { "Sz": "1" } } } }
+  ],
+  "restore_points": []
+}"#;
+        std::fs::write(dir.join("undo.json"), old).unwrap();
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        assert!(e_apply_plain(&fake, &["transparency_off", "startup_delay_off"]));
+        fake.poke(|s| {
+            s.reg.insert(crate::backend::fake::rkey(Hive::User, r"Control Panel\Desktop\WindowMetrics", "MinAnimate"), Val::Sz("0".into()));
+        });
+        let mut e = Engine::new(fake.clone(), Some(dir.clone()));
+        assert!(e.bad_log.is_none() && e.refused.is_empty());
+        assert_eq!(e.log.entries.len(), 3);
+        assert!(e.undo_all().is_empty());
+        assert_eq!(fake.reg_get(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency"), Some(Val::Dword(1)));
+        assert_eq!(fake.reg_get(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec"), None);
+        assert_eq!(fake.reg_get(Hive::User, r"Control Panel\Desktop\WindowMetrics", "MinAnimate"), Some(Val::Sz("1".into())));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Applies tweaks on the imaginary PC without keeping a log (to set up a PC "as 1.8.0 left it").
+    fn e_apply_plain(fake: &Arc<Fake>, ids: &[&str]) -> bool {
+        Engine::new(fake.clone(), None).apply(ids).failed.is_empty()
     }
 }

@@ -147,5 +147,6 @@
 "145": "WebM için Opus ses gerekir",
 "146": "WebM için VP9 veya AV1 gerekir",
 "147": "Windows bu resmi okuyamıyor (codec'i eksik olabilir)",
-"148": "FFmpeg bir hatayla durdu"
+"148": "FFmpeg bir hatayla durdu",
+"149": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi"
 }

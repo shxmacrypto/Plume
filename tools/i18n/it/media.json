@@ -145,5 +145,14 @@
 "143": "Russo",
 "144": "Arabo",
 "145": "Olandese",
-"146": "Sconosciuta"
+"146": "Sconosciuta",
+"147": "Ruotare il file stesso?",
+"148": "La rotazione riscrive {name}, e questo formato non può conservare: {lost}. Ruotarlo solo in Plume Media (il file resta com'è) o riscrivere comunque il file?",
+"149": "la profondità di colore",
+"150": "il profilo colore",
+"151": "i metadati (data di scatto, fotocamera, testo)",
+"152": "Annulla",
+"153": "Solo in Plume Media",
+"154": "Riscrivi comunque",
+"155": "Ruotata solo in Plume Media: il file non è stato modificato."
 }

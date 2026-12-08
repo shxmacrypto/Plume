@@ -147,5 +147,6 @@
 "145": "WebM braucht Opus-Ton",
 "146": "WebM braucht VP9 oder AV1",
 "147": "Windows kann dieses Bild nicht lesen (vielleicht fehlt der Codec)",
-"148": "FFmpeg wurde mit einem Fehler beendet"
+"148": "FFmpeg wurde mit einem Fehler beendet",
+"149": "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert"
 }

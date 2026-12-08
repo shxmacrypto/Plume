@@ -37,5 +37,7 @@
  "38": "Excluir também os dados do Plume Web (favoritos, histórico, as senhas salvas nele, logins em sites, extensões, configurações)?\n\nOs outros apps Plume mantêm os dados deles. Isso não pode ser desfeito.",
  "39": "O Plume Web foi desinstalado.",
  "40": "Plume: preencher sua senha em {site}",
- "41": "Não seguro"
+ "41": "Não seguro",
+ "42": "O arquivo baixado não é o esperado, então nada foi instalado",
+ "43": "Não foi possível verificar o yt-dlp, então nada foi instalado. Tente de novo mais tarde."
 }

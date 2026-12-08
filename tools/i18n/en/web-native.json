@@ -196,6 +196,16 @@
    "id": 36,
    "en": "ffmpeg.exe is not in the download",
    "fr": "ffmpeg.exe ne se trouve pas dans le téléchargement"
+  },
+  {
+   "id": 42,
+   "en": "The downloaded file is not the expected one, so nothing was installed",
+   "fr": "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé"
+  },
+  {
+   "id": 43,
+   "en": "yt-dlp could not be checked, so nothing was installed. Try again later.",
+   "fr": "yt-dlp n'a pas pu être vérifié : rien n'a été installé. Réessayez plus tard."
   }
  ]
 }
