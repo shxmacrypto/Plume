@@ -201,7 +201,7 @@ fn deliver(mut smtp: Smtp, from: &str, to: &[String], message: &[u8]) -> Result<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         io::{BufRead, BufReader},
@@ -210,7 +210,7 @@ mod tests {
     };
 
     /// Un serveur d'envoi de théâtre : il accepte tout (sauf le destinataire « nobody ») et rend ce qu'il a reçu.
-    fn stage(auth_line: &'static str) -> (u16, mpsc::Receiver<Vec<String>>) {
+    pub(crate) fn stage(auth_line: &'static str) -> (u16, mpsc::Receiver<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, rx) = mpsc::channel();

@@ -837,7 +837,7 @@ impl App {
             },
             Event::Close => {
                 let mut m = self.model.borrow_mut();
-                m.save();
+                m.save_and_wait();
                 m.save_settings();
                 let hwnd = self.win.hwnd;
                 crate::hotkey::unregister(hwnd);

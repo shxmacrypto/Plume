@@ -581,6 +581,11 @@
    "id": 112,
    "en": "Nothing leaves your computer.",
    "fr": "Rien ne quitte votre ordinateur."
+  },
+  {
+   "id": 116,
+   "en": "Other value…",
+   "fr": "Autre valeur…"
   }
  ]
 }

@@ -268,6 +268,21 @@
    "fr": "Le serveur de courrier a dit non : {}"
   },
   {
+   "id": 61,
+   "en": "Bcc",
+   "fr": "Cci"
+  },
+  {
+   "id": 62,
+   "en": "Check the “Cc” line: an address is badly written.",
+   "fr": "Vérifiez la ligne « Cc » : une adresse est mal écrite."
+  },
+  {
+   "id": 63,
+   "en": "Check the “Bcc” line: an address is badly written.",
+   "fr": "Vérifiez la ligne « Cci » : une adresse est mal écrite."
+  },
+  {
    "id": 53,
    "en": "Google refused this password. It must be an app password (16 letters), not the one you use to sign in to Gmail.",
    "fr": "Google a refusé ce mot de passe. Il faut un mot de passe d'application (16 lettres), pas celui de votre compte Gmail."

@@ -8,9 +8,9 @@ one Durable Object per Jam.
 src/worker.js   the routes, the limits per internet address, the safe headers
 src/jam.js      one Jam: people, queue, playing, the end
 src/limits.js   every limit, and the checks on what people send
-src/page.js     the page behind an invite link (no script; English, French)
+src/page.js     the page behind an invite link (no script; the eleven languages of the apps, from the browser's)
 public/         its style and pictures (og.png is the preview shown by Discord)
-test/           jam.test.mjs (starts and stops its own local Worker), dev.mjs
+test/           jam.test.mjs (starts and stops its own local Worker), page.test.mjs (the page, no network), dev.mjs
 ```
 
 The client is `apps/music/src/jam` (`proto.rs` the messages, `clock.rs`, `sync.rs` what the player must do, `link.rs`
@@ -32,7 +32,7 @@ the WebSocket, `session.rs` the two together, `discord.rs` Rich Presence).
 |---|---|
 | `GET /new` (WebSocket) | starts a Jam; its code is in `welcome` |
 | `GET /ws` (WebSocket), header `x-jam-code` | joins; 400 not a code, 404 no such Jam, 429 too many, 503 try again |
-| `GET /j/<code>` | the invite page: Open Graph tags, *Open in Plume Music* (`plume-music://jam/<code>`), download link; 404 when over |
+| `GET /j/<code>` | the invite page: Open Graph tags, *Open in Plume Music* (`plume-music://jam/<code>`), download link; 404 when over. Its language is the first of `Accept-Language` among en fr es de it pt nl pl tr ja zh (Chinese: simplified only), else English |
 | `GET /og.png`, `/icon.png`, `/jam.css`, `/health` | |
 
 A request with an `Origin` header (a web page) cannot open the WebSockets: 403. The code is 12 characters out of
@@ -112,12 +112,26 @@ Per connection, buckets: 40 messages then 8 a second for everything; 12 then 1.5
 playing; 6 then 0.5/s for the rest. Over 200 refused: closed. 64 KB per message. Per address and minute: 6 new Jams,
 40 joins, 60 pages.
 
+## Link rooms (Plume Music on a phone)
+
+`src/link.js`: `/link/pc` (a PC, headers `x-link-room`, `x-link-token`, `x-link-kind`) and `/link/phone?room=` (a page of
+the site, its `Origin` checked against `LINK_ORIGINS`, default `https://plumeweb.netlify.app`). One Durable Object
+`LinkRoom` per room, one PC and at most one phone; it only passes the first WebRTC messages between them. The Jam uses
+none of it. Protocol, limits and what a relay can and cannot do: `PlumeSite/tools/LINK-PROTOCOL.md`. Tests:
+`node test/link.test.mjs` (its own local Workers on 8771 and 8772, 50 checks).
+
+Protocol 1.1 adds sealed frames (text starting with `~`) for a phone and PC without a direct path: the relay passes
+them as they are, never reads them, within hard limits (16 KB a frame, 150 a second per connection, 300 MB per home
+room per UTC day, 256 KB per pairing room, 3 home rooms per PC address per day in the `LinkAddr` object). The numbers
+of Cloudflare's free plan they were set against are in LINK-PROTOCOL.md, section 8. Deploying it adds the `LinkRoom` and `LinkAddr` classes (migration
+`v2`) and the `LINK_LIMIT` rate limit; the Jam keeps working as before.
+
 ## Try it here
 
 ```
 npm install          # or nothing: the tests also find the wrangler of apps/viewer/relay
 npm run dev          # 127.0.0.1:8795
-npm test             # starts two local Workers, 154 checks, about a minute, stops them
+npm test             # the page (node --test), then two local Workers: 160 checks, about two minutes, stops them
 ```
 
 `JAM_*_MS` and `JAM_TEST` variables (src/limits.js, src/worker.js) shorten the times and let the tests play several

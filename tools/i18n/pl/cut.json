@@ -166,5 +166,18 @@
 "164": "Ta ścieżka nie przyjmuje tego rodzaju klipu",
 "165": "Przejście wymaga klipu tuż przed tym",
 "166": "Koder karty graficznej zawiódł: używany jest procesor",
-"167": "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano"
+"167": "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano",
+"168": "Nie można usunąć głównej ścieżki",
+"169": "Jest tylko jedna główna ścieżka",
+"170": "Dodaj ścieżkę",
+"171": "Ścieżka wideo",
+"172": "Ścieżka tekstu",
+"173": "Ścieżka dźwięku",
+"174": "Usuń tę ścieżkę",
+"175": "Usunąć tę ścieżkę?",
+"176": "Klipy na tej ścieżce: {}. Znikną razem z nią; Cofnij je przywróci.",
+"177": "Usuń",
+"178": "W tym pliku nie ma obrazu ani dźwięku",
+"179": "Długość tego pliku jest nieznana",
+"180": "To nie jest film, obraz ani dźwięk"
 }

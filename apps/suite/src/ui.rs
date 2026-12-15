@@ -10,7 +10,6 @@ use crate::{
     pages::{self, Page, tr},
     screen::Screen,
     startup,
-    state::State,
 };
 use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, m, rect};
 use std::{
@@ -105,6 +104,14 @@ pub enum Id {
     /// Below the pictures: the "What you missed" heading (brings it to the top) and its "All release notes" link.
     Missed,
     MissedMore,
+    /// The video, first slide of the screen (video_slide.rs): its play / pause button (also on the poster, at its end,
+    /// after a failed download), its seek bar, sound button, volume, large view, and the picture of the large view.
+    VideoPlay,
+    VideoSeek,
+    VideoMute,
+    VideoVolume,
+    VideoLarge,
+    VideoStage,
     /// The removal dialog: confirm, cancel, and the dimmed window behind it (clicks there do nothing).
     DialogOk,
     DialogCancel,
@@ -195,6 +202,11 @@ pub struct Hub {
     pub news: Option<News>,
     pub news_gen: u64,
     pub slide_rect: Rect,
+    /// The screen's video, from its first click until the screen closes; the volume and mute chosen for it (kept while
+    /// the window is open); the number of the last download started.
+    pub video: Option<crate::video_slide::VideoSlide>,
+    pub video_sound: (f64, bool),
+    pub video_number: u64,
     /// La version dont l'écran s'ouvrira dès que ses textes seront là.
     pub news_wanted: Option<String>,
     /// Une version a déjà été proposée par l'écran depuis l'ouverture de la fenêtre.
@@ -284,6 +296,8 @@ pub fn checks_updates() -> bool {
 
 impl Hub {
     pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme, s: &'static Strings, start: Start) -> Hub {
+        // read before startup::sync(): a start removed elsewhere before the first launch is not a sign of earlier use
+        let traces = crate::welcome::traces();
         let mut h = Hub {
             win,
             gfx,
@@ -312,10 +326,14 @@ impl Hub {
             news: None,
             news_gen: 0,
             slide_rect: rect(0.0, 0.0, 0.0, 0.0),
+            video: None,
+            video_sound: (1.0, false),
+            video_number: 0,
             news_wanted: None,
             offered: false,
             from_startup: false,
-            startup_on: !State::load().startup_off,
+            // (a start added or removed in Plume Task meanwhile counts)
+            startup_on: startup::sync(),
             can_startup: startup::can_register(),
             tab: Tab::Apps,
             sub: 0,
@@ -340,7 +358,7 @@ impl Hub {
             && !start.updated
             && !start.update_now
             && crate::welcome::allowed()
-            && crate::welcome::first_launch(&crate::welcome::traces(), plume_update::VERSION)
+            && crate::welcome::first_launch(&traces, plume_update::VERSION)
         {
             h.open_welcome();
         }
@@ -578,6 +596,9 @@ impl Hub {
                         Ok(0) => {}
                         // 1 : l'utilisateur a renoncé (désinstallation de Plume Web)
                         Ok(1) if !install => {}
+                        // 4 : l'appli est encore ouverte ; 6 : Plume Notepad remplace encore le Bloc-notes. L'installeur
+                        // vient de le dire dans son propre message : pas de second « erreur 4 » ici
+                        Ok(4 | 6) if !install => {}
                         Ok(code) => hub.say(fill(s.failed, &[("e", &code.to_string())]), cx),
                         Err(e) if e == "missing-setup" => hub.say(s.missing_setup.to_string(), cx),
                         Err(e) => hub.say(fill(s.failed, &[("e", &e)]), cx),
@@ -677,6 +698,9 @@ impl Hub {
             Id::Later | Id::Skip | Id::GotIt | Id::Back | Id::Prev | Id::Next | Id::Dot(_) | Id::FullNotes | Id::Missed | Id::MissedMore => {
                 self.screen_act(id, cx)
             }
+            Id::VideoPlay | Id::VideoMute | Id::VideoLarge | Id::VideoStage => self.video_act(id, cx),
+            // (dragged from the press: video_slide.rs)
+            Id::VideoSeek | Id::VideoVolume => {}
             Id::Site => {
                 self.win.open(SITE);
             }
@@ -973,7 +997,7 @@ impl Hub {
         let installed = self.installed[i];
         let name_w = c.text_width(app.name(), Font::Large).min(text_w);
         c.text(app.name(), rect(x, card.y + 16.0, text_w, 24.0), Font::Large, t.t1, Align::Left);
-        let broken = app.broken().filter(|_| app.available());
+        let broken = app.broken_why(s).filter(|_| app.available());
         let state = match (installed, app.available()) {
             (true, _) if broken.is_some() => None,
             (true, _) => Some((s.installed, t.green)),
@@ -1006,7 +1030,7 @@ impl Hub {
             // ce que fait l'application sur une ligne, puis ce qui ne marche pas
             Some(why) => {
                 c.text(&text, rect(desc.x, desc.y - 1.0, desc.w, 17.0), Font::Small, t.t2, Align::Left);
-                c.text(why[s.fr as usize], rect(desc.x, desc.y + 16.0, desc.w, 17.0), Font::Small, t.red, Align::Left);
+                c.text(why, rect(desc.x, desc.y + 16.0, desc.w, 17.0), Font::Small, t.red, Align::Left);
             }
             None => c.text_block(&text, desc, Font::Small, t.t2),
         }
@@ -1224,9 +1248,14 @@ impl Handler for Hub {
             return;
         }
         if self.screen.is_some() {
+            self.video_poll();
             self.paint_screen(c, cx);
             self.paint_head(c, cx);
             self.paint_toast(c, cx);
+            // a video playing: drawn again at the screen's pace (its frames)
+            if self.video_animating() {
+                cx.animate = true;
+            }
             return;
         }
         if self.tab != Tab::Apps {
@@ -1275,7 +1304,7 @@ impl Handler for Hub {
             let row = rect(x, y, cw, 56.0);
             c.fill_round(row, 18.0, t.card);
             c.stroke_round(row, 18.0, t.sep, 1.0);
-            self.switch(c, x + 20.0, y + 16.0, self.s.news_startup, Font::Body);
+            self.switch(c, x + 20.0, y + 16.0, self.s.news_startup, Font::Body, cw - 86.0);
             y += 56.0 + GAP;
         }
         y += 16.0;
@@ -1452,7 +1481,7 @@ impl Handler for Hub {
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Id::Min | Id::Max | Id::Close | Id::DialogDim | Id::Slide) | None => Cursor::Arrow,
+            Some(Id::Min | Id::Max | Id::Close | Id::DialogDim | Id::Slide | Id::VideoStage) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }

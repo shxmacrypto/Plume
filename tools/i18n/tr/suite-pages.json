@@ -323,5 +323,8 @@
  "323": "Yeniden göndermeden önce {s} sn bekleyin.",
  "324": "{v} sürümü henüz indirilmeye hazır değil. Birkaç dakika sonra yeniden deneyin",
  "325": "Bu diskte yeterli boş alan yok: geri yükleme için {size} gerekiyor. Hiçbir şey değiştirilmedi.",
- "326": "Plume Web'e tarayıcı uzantıları ({n}) ve ayarlarını (arama motoru, proxy, güvenli DNS) da yükler. Bir uzantı ziyaret ettiğiniz her web sitesini okuyabilir: Plume Web'i yalnızca kendi oluşturduğunuz bir dosyadan geri yükleyin."
+ "326": "Plume Web'e tarayıcı uzantıları ({n}) ve ayarlarını (arama motoru, proxy, güvenli DNS) da yükler. Bir uzantı ziyaret ettiğiniz her web sitesini okuyabilir: Plume Web'i yalnızca kendi oluşturduğunuz bir dosyadan geri yükleyin.",
+ "327": "Önce {apps} uygulamalarını kapatın: açıkken verileri kaydedilemez.",
+ "328": "Ayarları hariç: bunlar bu bilgisayarın Viewer kimliğinde kalır",
+ "329": "Oturum açtığınızda penceresini açar."
 }

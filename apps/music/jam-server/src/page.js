@@ -1,44 +1,207 @@
-// The page behind an invite link: no script at all, everything escaped, English or French.
+// The page behind an invite link: no script at all, everything escaped, in the language of the browser (eleven, like
+// the apps; English when none of them is asked for).
 
 const DOWNLOAD = "https://github.com/shxmacrypto/plume/releases/latest/download/PlumeSetup.exe";
 
-const EN = {
-  title: "Listen together on Plume Music",
-  head: "You are invited to a Jam",
-  sub: "Open it in Plume Music: the same songs, at the same moment, each on your own PC.",
-  now: "Playing now",
-  open: "Open in Plume Music",
-  none: "No Plume Music yet?",
-  get: "Download Plume for Windows",
-  how: "It is free. Install Plume Suite, then Plume Music in it, then come back to this link.",
-  over: "This Jam is over",
-  oversub: "The link is no longer valid. Ask your friend for a new one.",
-  desc: "Open this link to join the Jam: the same songs, at the same moment, each on your own PC.",
+/// The texts of the page. `colon`: what goes between "Playing now" and the song in the link's preview.
+export const TEXTS = {
+  en: {
+    title: "Listen together on Plume Music",
+    head: "You are invited to a Jam",
+    sub: "Open it in Plume Music: the same songs, at the same moment, each on your own PC.",
+    now: "Playing now",
+    open: "Open in Plume Music",
+    none: "No Plume Music yet?",
+    get: "Download Plume for Windows",
+    how: "It is free. Install Plume Suite, then Plume Music in it, then come back to this link.",
+    over: "This Jam is over",
+    oversub: "The link is no longer valid. Ask your friend for a new one.",
+    desc: "Open this link to join the Jam: the same songs, at the same moment, each on your own PC.",
+    colon: ": ",
+  },
+  fr: {
+    title: "Écouter ensemble sur Plume Music",
+    head: "Vous êtes invité à une Jam",
+    sub: "Ouvrez-la dans Plume Music : les mêmes chansons, au même moment, chacun sur son PC.",
+    now: "En ce moment",
+    open: "Ouvrir dans Plume Music",
+    none: "Pas encore Plume Music ?",
+    get: "Télécharger Plume pour Windows",
+    how: "C’est gratuit. Installez Plume Suite, puis Plume Music dedans, et revenez sur ce lien.",
+    over: "Cette Jam est terminée",
+    oversub: "Le lien n’est plus valable. Demandez-en un nouveau à votre ami.",
+    desc: "Ouvrez ce lien pour rejoindre la Jam : les mêmes chansons, au même moment, chacun sur son PC.",
+    colon: " : ",
+  },
+  es: {
+    title: "Escuchar juntos en Plume Music",
+    head: "Te han invitado a una Jam",
+    sub: "Ábrela en Plume Music: las mismas canciones, en el mismo momento, cada uno en su propio PC.",
+    now: "Sonando ahora",
+    open: "Abrir en Plume Music",
+    none: "¿Todavía no tienes Plume Music?",
+    get: "Descargar Plume para Windows",
+    how: "Es gratis. Instala Plume Suite, después Plume Music desde ella, y vuelve a este enlace.",
+    over: "Esta Jam ha terminado",
+    oversub: "El enlace ya no es válido. Pide uno nuevo a tu amigo.",
+    desc: "Abre este enlace para unirte a la Jam: las mismas canciones, en el mismo momento, cada uno en su propio PC.",
+    colon: ": ",
+  },
+  de: {
+    title: "Zusammen hören mit Plume Music",
+    head: "Sie sind zu einer Jam eingeladen",
+    sub: "Öffnen Sie sie in Plume Music: dieselben Songs im selben Moment, jeder auf seinem eigenen PC.",
+    now: "Läuft gerade",
+    open: "In Plume Music öffnen",
+    none: "Noch kein Plume Music?",
+    get: "Plume für Windows herunterladen",
+    how: "Es ist kostenlos. Installieren Sie Plume Suite, darin Plume Music, und öffnen Sie dann diesen Link erneut.",
+    over: "Diese Jam ist vorbei",
+    oversub: "Der Link ist nicht mehr gültig. Bitten Sie Ihren Freund um einen neuen.",
+    desc: "Öffnen Sie diesen Link, um der Jam beizutreten: dieselben Songs im selben Moment, jeder auf seinem eigenen PC.",
+    colon: ": ",
+  },
+  it: {
+    title: "Ascolta insieme su Plume Music",
+    head: "Hai ricevuto un invito a una Jam",
+    sub: "Aprila in Plume Music: gli stessi brani, nello stesso momento, ognuno sul proprio PC.",
+    now: "In riproduzione",
+    open: "Apri in Plume Music",
+    none: "Non hai ancora Plume Music?",
+    get: "Scarica Plume per Windows",
+    how: "È gratis. Installa Plume Suite, poi Plume Music al suo interno, quindi torna a questo link.",
+    over: "Questa Jam è finita",
+    oversub: "Il link non è più valido. Chiedine uno nuovo al tuo amico.",
+    desc: "Apri questo link per partecipare alla Jam: gli stessi brani, nello stesso momento, ognuno sul proprio PC.",
+    colon: ": ",
+  },
+  pt: {
+    title: "Ouvir juntos no Plume Music",
+    head: "Você recebeu um convite para uma Jam",
+    sub: "Abra no Plume Music: as mesmas músicas, no mesmo momento, cada um no seu próprio PC.",
+    now: "Tocando agora",
+    open: "Abrir no Plume Music",
+    none: "Ainda não tem o Plume Music?",
+    get: "Baixar o Plume para Windows",
+    how: "É gratuito. Instale o Plume Suite, depois o Plume Music nele, e volte a este link.",
+    over: "Esta Jam acabou",
+    oversub: "O link não é mais válido. Peça um novo ao seu amigo.",
+    desc: "Abra este link para entrar na Jam: as mesmas músicas, no mesmo momento, cada um no seu próprio PC.",
+    colon: ": ",
+  },
+  nl: {
+    title: "Samen luisteren met Plume Music",
+    head: "Je bent uitgenodigd voor een Jam",
+    sub: "Open hem in Plume Music: dezelfde nummers, op hetzelfde moment, ieder op zijn eigen pc.",
+    now: "Speelt nu",
+    open: "Openen in Plume Music",
+    none: "Nog geen Plume Music?",
+    get: "Plume voor Windows downloaden",
+    how: "Het is gratis. Installeer Plume Suite, daarin Plume Music, en kom dan terug naar deze link.",
+    over: "Deze Jam is voorbij",
+    oversub: "De link is niet meer geldig. Vraag je vriend om een nieuwe.",
+    desc: "Open deze link om mee te doen aan de Jam: dezelfde nummers, op hetzelfde moment, ieder op zijn eigen pc.",
+    colon: ": ",
+  },
+  pl: {
+    title: "Słuchajcie razem w Plume Music",
+    head: "Masz zaproszenie do Jam",
+    sub: "Otwórz go w Plume Music: te same utwory w tej samej chwili, każdy na swoim komputerze.",
+    now: "Teraz gra",
+    open: "Otwórz w Plume Music",
+    none: "Nie masz jeszcze Plume Music?",
+    get: "Pobierz Plume dla Windows",
+    how: "To nic nie kosztuje. Zainstaluj Plume Suite, a w nim Plume Music, i wróć do tego linku.",
+    over: "Ten Jam się skończył",
+    oversub: "Link nie jest już ważny. Poproś znajomego o nowy.",
+    desc: "Otwórz ten link, aby dołączyć do Jam: te same utwory w tej samej chwili, każdy na swoim komputerze.",
+    colon: ": ",
+  },
+  tr: {
+    title: "Plume Music'te birlikte dinleyin",
+    head: "Bir Jam'e davet edildiniz",
+    sub: "Plume Music'te açın: aynı şarkılar, aynı anda, herkes kendi bilgisayarında.",
+    now: "Şimdi çalıyor",
+    open: "Plume Music'te aç",
+    none: "Henüz Plume Music'iniz yok mu?",
+    get: "Windows için Plume'u indir",
+    how: "Ücretsizdir. Plume Suite'i, ardından onun içinden Plume Music'i yükleyin ve bu bağlantıya geri dönün.",
+    over: "Bu Jam bitti",
+    oversub: "Bağlantı artık geçerli değil. Arkadaşınızdan yenisini isteyin.",
+    desc: "Jam'e katılmak için bu bağlantıyı açın: aynı şarkılar, aynı anda, herkes kendi bilgisayarında.",
+    colon: ": ",
+  },
+  ja: {
+    title: "Plume Music で一緒に聴く",
+    head: "Jam に招待されています",
+    sub: "Plume Music で開いてください。同じ曲を同じタイミングで、それぞれの PC で聴けます。",
+    now: "再生中",
+    open: "Plume Music で開く",
+    none: "Plume Music をまだお持ちでないですか？",
+    get: "Windows 版 Plume をダウンロード",
+    how: "無料です。Plume Suite をインストールし、その中から Plume Music をインストールしてから、このリンクに戻ってください。",
+    over: "この Jam は終了しました",
+    oversub: "このリンクはもう無効です。友達に新しいリンクを頼んでください。",
+    desc: "このリンクを開いて Jam に参加しましょう。同じ曲を同じタイミングで、それぞれの PC で聴けます。",
+    colon: "：",
+  },
+  zh: {
+    title: "在 Plume Music 上一起听",
+    head: "你受邀加入一个 Jam",
+    sub: "在 Plume Music 中打开：同样的歌曲，同一时刻，各自在自己的电脑上播放。",
+    now: "正在播放",
+    open: "在 Plume Music 中打开",
+    none: "还没有 Plume Music？",
+    get: "下载 Windows 版 Plume",
+    how: "完全免费。先安装 Plume Suite，再从中安装 Plume Music，然后回到此链接。",
+    over: "此 Jam 已结束",
+    oversub: "该链接已失效。请向朋友要一个新链接。",
+    desc: "打开此链接加入 Jam：同样的歌曲，同一时刻，各自在自己的电脑上播放。",
+    colon: "：",
+  },
 };
 
-const FR = {
-  title: "Écouter ensemble sur Plume Music",
-  head: "Vous êtes invité à une Jam",
-  sub: "Ouvrez-la dans Plume Music : les mêmes chansons, au même moment, chacun sur son PC.",
-  now: "En ce moment",
-  open: "Ouvrir dans Plume Music",
-  none: "Pas encore Plume Music ?",
-  get: "Télécharger Plume pour Windows",
-  how: "C’est gratuit. Installez Plume Suite, puis Plume Music dedans, et revenez sur ce lien.",
-  over: "Cette Jam est terminée",
-  oversub: "Le lien n’est plus valable. Demandez-en un nouveau à votre ami.",
-  desc: "Ouvrez ce lien pour rejoindre la Jam : les mêmes chansons, au même moment, chacun sur son PC.",
-};
+export const LANGS = Object.keys(TEXTS);
+
+/// The language of the page from the browser's `Accept-Language`: the first one it prefers that is written here.
+/// Chinese is written in simplified characters only: like the apps, traditional Chinese goes to the next language.
+export function pick(header) {
+  if (typeof header !== "string") return "en";
+  const asked = [];
+  // (a real header is a few dozen characters: a long one is not read further)
+  for (const part of header.slice(0, 512).split(",").slice(0, 32)) {
+    const [tag, ...params] = part.trim().toLowerCase().replace(/_/g, "-").split(";");
+    let q = 1;
+    for (const p of params) {
+      // a weight that is not one (q=abc, q=1.5) leaves the language out
+      const m = /^\s*q\s*=(.*)$/.exec(p);
+      if (m) q = /^(0(\.\d{0,3})?|1(\.0{0,3})?)$/.test(m[1].trim()) ? Number(m[1]) : -1;
+    }
+    if (q > 0 && /^[a-z]{1,8}(-[a-z0-9]{1,8})*$/.test(tag)) asked.push({ tag, q, i: asked.length });
+  }
+  asked.sort((a, b) => b.q - a.q || a.i - b.i);
+  for (const { tag } of asked) {
+    const [lang, ...rest] = tag.split("-");
+    if (lang === "zh") {
+      if (rest.some((s) => ["hant", "tw", "hk", "mo"].includes(s))) continue;
+      return "zh";
+    }
+    if (Object.hasOwn(TEXTS, lang)) return lang;
+  }
+  return "en";
+}
 
 export function esc(s) {
   return String(s).replace(/[&<>"'`]/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/// `code`: null when there is no such Jam (any more). `song`: only when the host shows it on the link.
-export function invite({ code, song, origin, french }) {
-  const t = french ? FR : EN;
+/// `code`: null when there is no such Jam (any more). `song`: only when the host shows it on the link. `lang`: one of
+/// `LANGS` (anything else: English).
+export function invite({ code, song, origin, lang }) {
+  const l = typeof lang === "string" && Object.hasOwn(TEXTS, lang) ? lang : "en";
+  const t = TEXTS[l];
   const line = song ? `${song.title}${song.artist ? ` · ${song.artist}` : ""}` : "";
-  const desc = line ? `${t.now}: ${line}` : code ? t.desc : t.oversub;
+  const desc = line ? `${t.now}${t.colon}${line}` : code ? t.desc : t.oversub;
   const playing = song
     ? `<p class="song"><small>${t.now}</small><b>${esc(song.title)}</b>${song.artist ? `<span>${esc(song.artist)}</span>` : ""}</p>\n`
     : "";
@@ -52,7 +215,7 @@ ${playing}<a class="go" href="plume-music://jam/${code}" rel="noreferrer">${t.op
 <p class="sub">${t.oversub}</p>
 <a class="go alt" href="${DOWNLOAD}" rel="noreferrer">${t.get}</a>`;
   return `<!doctype html>
-<html lang="${french ? "fr" : "en"}">
+<html lang="${l === "zh" ? "zh-Hans" : l}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

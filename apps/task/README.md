@@ -22,7 +22,16 @@ words, and the way to stop it.
   scheduled tasks that run at sign-in (Windows' own, under `\Microsoft`, are left out). Each one has a switch.
   Turning one off works the way Windows does it: a `StartupApproved` value (or the task's Enabled flag); the entry
   stays and can be turned back on. Entries of all accounts need administrator rights; the message says so.
-- English and French, dark and light (follows Windows), refresh every ½ s, 1 s (default), 2 s, or paused.
+  **Add a Plume app** lists the Plume apps that are installed (their program is in Plume's folder,
+  `%LOCALAPPDATA%\Programs\Plume`) and do not start with Windows yet; choosing one makes it start at sign-in: a value
+  named after the app in the Run key of your account, written exactly as the app's own switch or Plume Suite writes it
+  (`"<exe>" --background` for Launcher, Passwords, Backup, Clipboard, Calendar, Viewer and Notepad, `--startup` for
+  Plume Suite, `"<exe>"` alone for the others, whose window opens). An entry Windows had turned off is turned on again.
+  A Plume app's own start can be removed with the bin of its line (Plume FEx's Win+E watcher only in Plume FEx);
+  uninstalling an app removes it too.
+- Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese,
+  Simplified Chinese): Plume's language (chosen in Plume Suite, otherwise Windows'), or any of them chosen in the
+  settings. Dark and light (follows Windows), refresh every ½ s, 1 s (default), 2 s, or paused.
 
 ## How it stays light
 
@@ -48,7 +57,8 @@ Nothing. Plume Task reads Windows and draws it; it sends nothing anywhere and ch
 - `src/sampler.rs` — the sampling thread: totals into rates, grouping, battery impact, new icons.
 - `src/model.rs` — plain data and logic: grouping, CPU % math, sorting, search, battery levels, the summary,
   formatting. Unit-tested.
-- `src/startup.rs` — startup entries: list, turn on or off.
+- `src/startup.rs` — startup entries: list, turn on or off; add or remove a Plume app's start (the table of who
+  writes what is `crates/plume-update/src/startup.rs`, shared with Plume Suite).
 - `src/ui/` — the window (`mod.rs` state and events, `paint.rs` frame and dialogs, `apps.rs`, `perf.rs`,
   `startup_view.rs`, `settings_view.rs`, `draw.rs` graphs and icons).
 - `src/i18n.rs`, `src/settings.rs`, `src/test_hook.rs` (test builds only).
@@ -70,7 +80,9 @@ The test build listens on `127.0.0.1:$PLUME_TASK_TEST_PORT` (one JSON command pe
 | `PLUME_TASK_DIR` | settings folder instead of `%LOCALAPPDATA%\Plume\Task` |
 | `PLUME_TASK_STARTUP_KEY` | Startup apps reads and changes only this key under `HKEY_CURRENT_USER` (`<key>\Run`, `<key>\StartupApproved\…`); scheduled tasks are left out |
 | `PLUME_TASK_STARTUP_DIR` | the Startup folder used with the key above |
+| `PLUME_TASK_PLUME_DIR` | "Add a Plume app" looks for installed Plume apps in this folder instead of Plume's install folder |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | `en`/`fr`, `dark`/`light` |
 
 Tests end only a dummy process they started themselves, chosen by its PID, and change startup entries only in a
-test key and folder. The unit test of `startup.rs` creates and deletes its own key under `HKCU\Software`.
+test key and folder. The unit tests of `startup.rs` create and delete their own keys under `HKCU\Software` (and
+folders of fake programs in `%TEMP%`).

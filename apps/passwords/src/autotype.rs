@@ -144,42 +144,59 @@ pub fn type_into(target: HWND, title: String, steps: Vec<Step>, done: impl FnOnc
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             std::thread::sleep(std::time::Duration::from_millis(120));
-            if GetForegroundWindow() != target {
-                done(false);
-                return;
-            }
         }
-        let mut sent_all = true;
-        for s in &steps {
-            let mut inputs: Vec<INPUT> = Vec::new();
-            match s {
-                Step::Text(t) => {
-                    for u in t.encode_utf16() {
-                        inputs.push(key(0, u, KEYEVENTF_UNICODE));
-                        inputs.push(key(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
-                    }
-                }
-                Step::Tab => {
-                    inputs.push(key(VK_TAB.0, 0, KEYBD_EVENT_FLAGS(0)));
-                    inputs.push(key(VK_TAB.0, 0, KEYEVENTF_KEYUP));
-                }
-                Step::Enter => {
-                    inputs.push(key(VK_RETURN.0, 0, KEYBD_EVENT_FLAGS(0)));
-                    inputs.push(key(VK_RETURN.0, 0, KEYEVENTF_KEYUP));
-                }
-            }
-            let n = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
-            sent_all &= n as usize == inputs.len();
-            // the inputs held the characters: overwrite them
-            for i in &mut inputs {
-                i.Anonymous.ki.wScan = 0;
-            }
-            // let the page react to Tab (focus moves to the next field)
-            std::thread::sleep(std::time::Duration::from_millis(60));
-        }
+        let sent_all = send_steps(
+            &steps,
+            || unsafe { GetForegroundWindow() } == target,
+            send_step,
+            || {
+                // let the page react to Tab (focus moves to the next field)
+                std::thread::sleep(std::time::Duration::from_millis(60))
+            },
+        );
         drop(steps);
         done(sent_all);
     });
+}
+
+/// Sends the steps one after the other (`send`, then `pause`), each only while the target is still in front
+/// (`in_front` asked again before every step): a window that comes to the front in between (a pop-up, a click
+/// elsewhere) never gets the password meant for the target. False: stopped, or not all of them were sent.
+fn send_steps(steps: &[Step], mut in_front: impl FnMut() -> bool, mut send: impl FnMut(&Step) -> bool, pause: impl Fn()) -> bool {
+    for s in steps {
+        if !in_front() || !send(s) {
+            return false;
+        }
+        pause();
+    }
+    true
+}
+
+/// One step as keys, to the window in front. False: Windows did not take all of them.
+fn send_step(s: &Step) -> bool {
+    let mut inputs: Vec<INPUT> = Vec::new();
+    match s {
+        Step::Text(t) => {
+            for u in t.encode_utf16() {
+                inputs.push(key(0, u, KEYEVENTF_UNICODE));
+                inputs.push(key(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+            }
+        }
+        Step::Tab => {
+            inputs.push(key(VK_TAB.0, 0, KEYBD_EVENT_FLAGS(0)));
+            inputs.push(key(VK_TAB.0, 0, KEYEVENTF_KEYUP));
+        }
+        Step::Enter => {
+            inputs.push(key(VK_RETURN.0, 0, KEYBD_EVENT_FLAGS(0)));
+            inputs.push(key(VK_RETURN.0, 0, KEYEVENTF_KEYUP));
+        }
+    }
+    let n = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    // the inputs held the characters: overwrite them
+    for i in &mut inputs {
+        i.Anonymous.ki.wScan = 0;
+    }
+    n as usize == inputs.len()
 }
 
 /// Words of a window title worth matching against entries ("Sign in – Example – Plume Web" → sign, example, plume…).
@@ -237,6 +254,45 @@ mod tests {
         assert!(score(t, "Shop", "https://shop.example.net") > score(t, "example.net", "https://example.net/login"));
         let steps = vec![Step::Text(Zeroizing::new("user".into())), Step::Tab, Step::Text(Zeroizing::new("secret!".into())), Step::Enter];
         assert_eq!(describe(&steps), "text:4 key:tab text:7 key:enter");
+    }
+
+    /// The window in front is checked before each step, not once: if another window comes to the front after the
+    /// user name (a pop-up, a click elsewhere), the password is not typed into it. Fake input only: nothing is sent.
+    #[test]
+    fn focus_lost_between_steps_stops_typing() {
+        let steps = vec![Step::Text(Zeroizing::new("user".into())), Step::Tab, Step::Text(Zeroizing::new("secret!".into())), Step::Enter];
+        // the target is in front for the first two checks (user name, Tab), then another window takes the front
+        for lost_after in 0..steps.len() {
+            let mut checks = 0;
+            let mut sent: Vec<String> = Vec::new();
+            let ok = send_steps(
+                &steps,
+                || {
+                    checks += 1;
+                    checks <= lost_after
+                },
+                |s| {
+                    sent.push(describe(std::slice::from_ref(s)));
+                    true
+                },
+                || {},
+            );
+            let want: Vec<String> = steps[..lost_after].iter().map(|s| describe(std::slice::from_ref(s))).collect();
+            assert_eq!(sent, want, "focus lost after {lost_after} step(s): steps sent to the other window");
+            assert!(!ok, "lost after {lost_after}: reported as typed");
+        }
+        // in front all along: everything goes, in order
+        let mut sent = Vec::new();
+        assert!(send_steps(
+            &steps,
+            || true,
+            |s| {
+                sent.push(describe(std::slice::from_ref(s)));
+                true
+            },
+            || {}
+        ));
+        assert_eq!(sent.join(" "), "text:4 key:tab text:7 key:enter");
     }
 
     /// P1: a window's title is written by the page it shows. A phishing page titled like the bank must not get the

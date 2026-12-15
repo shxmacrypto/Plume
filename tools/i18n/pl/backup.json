@@ -138,5 +138,16 @@
  "136": "Pierwotne miejsce: {}",
  "137": "To nie jest folder tego planu: przywrócić go może tylko „Przywróć do…”.",
  "138": "To nie jest folder planu na tym komputerze. Użyj „Przywróć do…”, aby wybrać, gdzie trafi.",
- "139": "Folder kopii zapasowej zawiera łącze, którego nie utworzył Plume Backup: {}. Nic nie zostało zmienione. Usuń to łącze i spróbuj ponownie."
+ "139": "Folder kopii zapasowej zawiera łącze, którego nie utworzył Plume Backup: {}. Nic nie zostało zmienione. Usuń to łącze i spróbuj ponownie.",
+ "140": "Lustro (przerwane: częściowo aktualne)",
+ "141": "Plan musi mieć nazwę.",
+ "142": "Foldery muszą być podane pełnymi ścieżkami.",
+ "143": "Brak planu o nazwie „{}”",
+ "144": "Ten plan jest wstrzymany w Plume Backup.",
+ "145": "Pliki: {}, skopiowane: {}, bez zmian: {}, błędy: {}",
+ "146": "Zapisano plan.",
+ "147": "Plan jest już aktualny.",
+ "148": "Plume Backup działa, ale nie odpowiedział.",
+ "149": "Plume Backup zamknął się przed odpowiedzią.",
+ "150": "Plume Backup nie skończył na czas."
 }

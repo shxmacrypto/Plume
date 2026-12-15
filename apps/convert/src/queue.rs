@@ -44,6 +44,8 @@ pub struct Spec {
 pub struct Ctl {
     cancel: AtomicBool,
     child: Mutex<Option<Child>>,
+    /// The job has returned (what it made on a cancel or a failure is already removed).
+    done: AtomicBool,
 }
 
 impl Ctl {
@@ -55,6 +57,22 @@ impl Ctl {
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
+    }
+    /// Said by the worker once `run` has returned.
+    pub fn set_done(&self) {
+        self.done.store(true, Ordering::SeqCst);
+    }
+    /// Waits, at most `limit`, for the job to be over (true when it is). The window waits for it when it closes:
+    /// otherwise the process ends before the half-written file is removed.
+    pub fn wait_done(&self, limit: std::time::Duration) -> bool {
+        let start = std::time::Instant::now();
+        while !self.done.load(Ordering::SeqCst) {
+            if start.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        true
     }
 }
 
@@ -90,11 +108,7 @@ pub fn run(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathB
         }
         Err(e) => {
             // only what this job created
-            if folder {
-                let _ = std::fs::remove_dir_all(&output);
-            } else {
-                let _ = std::fs::remove_file(&output);
-            }
+            remove_made(&output, folder);
             Err(e)
         }
     }
@@ -216,7 +230,7 @@ fn run_picture(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(P
             Ok((output, size))
         }
         Err(e) => {
-            let _ = std::fs::remove_file(&output);
+            remove_made(&output, false);
             Err(if ctl.cancelled() { CANCELLED.into() } else { e })
         }
     }
@@ -250,8 +264,22 @@ fn run_photo_gif(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<
             Ok((output, size))
         }
         Err(e) => {
-            let _ = std::fs::remove_file(&output);
+            remove_made(&output, false);
             Err(if ctl.cancelled() { CANCELLED.into() } else { e })
+        }
+    }
+}
+
+/// Removes what a job that failed or was cancelled had started to write. Another program can hold a file that was
+/// just written for a moment (an antivirus, the search indexer): a few tries, two seconds at most, so that a
+/// half-made file is not left looking like a result.
+fn remove_made(output: &Path, folder: bool) {
+    for _ in 0..20 {
+        let r = if folder { std::fs::remove_dir_all(output) } else { std::fs::remove_file(output) };
+        match r {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
         }
     }
 }
@@ -305,6 +333,41 @@ mod tests {
         clean_passlog(&log);
         assert!(!mine.exists() && other.exists());
         let _ = std::fs::remove_file(other);
+    }
+
+    #[test]
+    fn waits_for_the_job_to_be_over() {
+        let ctl = std::sync::Arc::new(Ctl::default());
+        assert!(!ctl.wait_done(std::time::Duration::from_millis(50)), "never said: gives up");
+        let c2 = ctl.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            c2.set_done();
+        });
+        assert!(ctl.wait_done(std::time::Duration::from_secs(5)));
+        t.join().unwrap();
+    }
+
+    /// A half-made file that another program holds for a moment (an antivirus) is still removed.
+    #[test]
+    fn a_file_held_for_a_moment_is_still_removed() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = std::env::temp_dir().join(format!("plume-convert-held-{}.mp4", std::process::id()));
+        std::fs::write(&f, b"half").unwrap();
+        // no sharing at all: it cannot be deleted while this handle is open
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        assert!(std::fs::remove_file(&f).is_err(), "held: one try is not enough");
+        remove_made(&f, false);
+        t.join().unwrap();
+        assert!(!f.exists(), "removed once it was let go");
+        // nothing there: no wait
+        let start = std::time::Instant::now();
+        remove_made(&f, false);
+        assert!(start.elapsed() < std::time::Duration::from_millis(50));
     }
 
     #[test]

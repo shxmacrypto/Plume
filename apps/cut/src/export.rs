@@ -86,6 +86,7 @@ pub fn run(p: &Project, spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> 
     let aspect = spec.aspect.unwrap_or(p.aspect);
     let (w, h) = render::out_size(aspect, spec.short);
     let out = reserve(&spec.dir, &p.name, "mp4").map_err(|e| e.to_string())?;
+    *ctl.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out.clone());
     let mut hw: Option<Hw> = if spec.hw { ffmpeg::hw_cached() } else { None };
     if let Some(h) = hw {
         report(Msg::Note(h.label().to_string()));
@@ -109,6 +110,13 @@ pub fn run(p: &Project, spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> 
             r => break r,
         }
     };
+    let mut writing = ctl.out.lock().unwrap_or_else(|e| e.into_inner());
+    if writing.is_none() {
+        // abandoned while the window closed: the file is already gone
+        return Err(ffmpeg::CANCELLED.into());
+    }
+    *writing = None;
+    drop(writing);
     match result {
         Ok(()) => {
             report(Msg::Progress(1.0));

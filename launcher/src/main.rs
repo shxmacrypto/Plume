@@ -260,25 +260,36 @@ fn write_file(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         return Ok(false);
     }
     let new = path.with_extension("new");
-    fs::write(&new, bytes)?;
-    let mut in_use = false;
+    // flushed to the disk before it takes the old one's place: after a power cut, never an empty or zeroed program;
+    // a write that fails partway (disk full) leaves no partial file in the folder
+    let written = fs::File::create(&new).and_then(|mut f| io::Write::write_all(&mut f, bytes).and_then(|_| f.sync_all()));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&new);
+        return Err(e);
+    }
+    let mut aside = None;
     if path.exists() {
-        let moved = (0..10).any(|n| {
+        aside = (0..10).find_map(|n| {
             let old = path.with_extension(if n == 0 { "old".into() } else { format!("old{n}") });
             let _ = fs::remove_file(&old);
-            if fs::rename(path, &old).is_ok() {
-                in_use = fs::remove_file(&old).is_err(); // impossible à effacer : il tourne encore
-                true
-            } else {
-                false
-            }
+            fs::rename(path, &old).is_ok().then_some(old)
         });
-        if !moved {
+        if aside.is_none() {
             let _ = fs::remove_file(&new);
             return Err(io::Error::new(io::ErrorKind::ResourceBusy, "file in use"));
         }
     }
-    fs::rename(&new, path).map(|_| in_use)
+    // the old one is only set aside until the new one is in place: if the new one cannot take its place (held by
+    // another program), the old one comes back, never a folder without the program
+    if let Err(e) = fs::rename(&new, path) {
+        if let Some(old) = &aside {
+            let _ = fs::rename(old, path);
+        }
+        let _ = fs::remove_file(&new);
+        return Err(io::Error::new(io::ErrorKind::ResourceBusy, e));
+    }
+    // impossible à effacer : il tourne encore
+    Ok(aside.is_some_and(|old| fs::remove_file(old).is_err()))
 }
 
 /// Lance un programme du dossier et attend sa fin. Rend son code de sortie (-1 s'il n'a pas pu démarrer).
@@ -456,10 +467,29 @@ fn shared_loader(app: App, dir: &Path) {
     }
 }
 
+/// The Run key of the person's account, and Windows' on/off marks of its values.
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// An app removed no longer starts with Windows: the value named after it in the Run key (written by its own switch,
+/// by Plume Suite or by Plume Task's "Add a Plume app": `crates/plume-update/src/startup.rs`) goes, when it starts
+/// that app's program; then Windows' on/off mark of it, once no such value is left. `run` and `approved`: the keys
+/// (tests give keys of their own).
+fn start_cleanup(run: &str, approved: &str, name: &str, exe: &str) {
+    if reg_text(run, name).is_some_and(|c| c.to_lowercase().contains(&exe.to_lowercase())) {
+        unsafe { RegDeleteKeyValueW(HKCU, wide(run).as_ptr(), wide(name).as_ptr()) };
+    }
+    if reg_text(run, name).is_none() {
+        unsafe { RegDeleteKeyValueW(HKCU, wide(approved).as_ptr(), wide(name).as_ptr()) };
+    }
+}
+
 /// What an app left in Windows, removed after its program (and even without it: [`uninstall`]). Plume FEx parti :
 /// les dossiers et Win+E reviennent à coup sûr à l'Explorateur de Windows ; de même, les photos, la musique, les PDF
 /// reviennent aux applications de Windows ; « Convertir avec Plume » quitte le menu du clic droit.
 fn cleanups(app: App) {
+    let exe = app.exe(Path::new(""));
+    start_cleanup(RUN, RUN_APPROVED, app.name(), &exe.to_string_lossy());
     if app.key() == "fex" {
         fex_cleanup();
     }
@@ -491,9 +521,9 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
         // the program is already gone (deleted, quarantined): what it had set up in Windows goes anyway
         if let App::One(_) = app {
             shared_loader(app, dir);
-            if !sandbox() {
-                cleanups(app);
-            }
+        }
+        if !sandbox() {
+            cleanups(app);
         }
         return 0;
     }
@@ -512,6 +542,7 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
             if code != 0 {
                 return code;
             }
+            cleanups(app);
         }
         App::One(i) => {
             // Plume FEx rend les dossiers à l'Explorateur ; celles qui tournent près de l'horloge quittent et ne
@@ -766,6 +797,96 @@ mod tests {
             .iter()
             .map(|(name, offset, size, crc)| Entry { name: Box::leak(name.clone().into_boxed_str()), offset: *offset, size: *size, crc: *crc })
             .collect()
+    }
+
+    /// The installer's apps are the suite's: same names and programs as the one table of who starts how (the
+    /// values Plume Suite, Plume Task and the apps write in the Run key, and the ones [`start_cleanup`] removes).
+    #[test]
+    fn the_apps_are_the_ones_of_the_start_table() {
+        let table = include_str!("../../crates/plume-update/src/startup.rs");
+        for app in apps() {
+            let exe = app.exe(Path::new(""));
+            let line = format!("s(\"{}\", \"{}\", \"{}\",", app.key(), app.name(), exe.display());
+            assert!(table.contains(&line), "{line}");
+        }
+        // (Plume Suite, plus each app)
+        assert_eq!(table.matches("\n    s(\"").count(), ONES.len() + 2);
+    }
+
+    /// After an app is removed, no value named after it is left in the Run key, for every app (its own start, or
+    /// one added in Plume Task, turned off or not); the person's other programs, and a value of that name that
+    /// starts something else, stay.
+    #[test]
+    fn a_removed_app_leaves_no_start_with_windows() {
+        let root = format!(r"Software\PlumeSetupUnitTestRun{}", std::process::id());
+        let (run, approved) = (format!(r"{root}\Run"), format!(r"{root}\Approved"));
+        let set = |key: &str, name: &str, data: &[u8], kind: u32| {
+            let k = wide(key);
+            let mut h = 0isize;
+            // RegCreateKeyExW + RegSetValueExW (only this test's key)
+            #[link(name = "advapi32", kind = "raw-dylib")]
+            unsafe extern "system" {
+                fn RegCreateKeyExW(k: isize, s: *const u16, r: u32, c: *const u16, o: u32, a: u32, sa: *const u8, out: *mut isize, d: *mut u32) -> i32;
+                fn RegSetValueExW(k: isize, n: *const u16, r: u32, t: u32, d: *const u8, l: u32) -> i32;
+            }
+            unsafe {
+                assert_eq!(RegCreateKeyExW(HKCU, k.as_ptr(), 0, std::ptr::null(), 0, 0x2, std::ptr::null(), &mut h, std::ptr::null_mut()), 0);
+                assert_eq!(RegSetValueExW(h, wide(name).as_ptr(), 0, kind, data.as_ptr(), data.len() as u32), 0);
+                RegCloseKey(h);
+            }
+        };
+        let sz = |s: &str| wide(s).iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>();
+        let dir = r"C:\Users\Ana\AppData\Local\Programs\Plume";
+        for (k, app) in apps().enumerate() {
+            let exe = app.exe(Path::new(dir)).display().to_string();
+            // its own `--background`, or the window added in Plume Task; every other one turned off in Windows
+            let cmd = if k % 2 == 0 { format!("\"{exe}\" --background") } else { format!("\"{exe}\"") };
+            set(&run, app.name(), &sz(&cmd), 1);
+            if k % 3 == 0 {
+                set(&approved, app.name(), &[3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8], 3);
+            }
+        }
+        set(&run, "Other program", &sz(r#""C:\Tools\other.exe""#), 1);
+        set(&run, "Plume Drop helper", &sz(r#""C:\Tools\plume-drop.exe""#), 1);
+        for app in apps() {
+            start_cleanup(&run, &approved, app.name(), &app.exe(Path::new("")).to_string_lossy());
+        }
+        let left = |key: &str, name: &str| {
+            reg_text(key, name).is_some() || {
+                let mut h = 0isize;
+                let opened = unsafe { RegOpenKeyExW(HKCU, wide(key).as_ptr(), 0, 0x20019, &mut h) } == 0;
+                #[link(name = "advapi32", kind = "raw-dylib")]
+                unsafe extern "system" {
+                    fn RegQueryValueExW(k: isize, n: *const u16, r: *mut u32, t: *mut u32, d: *mut u8, l: *mut u32) -> i32;
+                }
+                let found = opened
+                    && unsafe {
+                        RegQueryValueExW(h, wide(name).as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
+                    } == 0;
+                if opened {
+                    unsafe { RegCloseKey(h) };
+                }
+                found
+            }
+        };
+        let mut wrong = Vec::new();
+        for app in apps() {
+            if left(&run, app.name()) || left(&approved, app.name()) {
+                wrong.push(app.name());
+            }
+        }
+        let others = (reg_text(&run, "Other program"), reg_text(&run, "Plume Drop helper"));
+        // a value of an app's name that starts something else is the person's own: it stays
+        set(&run, "Plume Music", &sz(r#""C:\Tools\my-player.exe""#), 1);
+        start_cleanup(&run, &approved, "Plume Music", "plume-music.exe");
+        let kept = reg_text(&run, "Plume Music");
+        unsafe {
+            RegDeleteTreeW(HKCU, wide(&root).as_ptr());
+            RegDeleteKeyW(HKCU, wide(&root).as_ptr());
+        }
+        assert!(wrong.is_empty(), "left: {wrong:?}");
+        assert!(others.0.is_some() && others.1.is_some(), "{others:?}");
+        assert_eq!(kept.as_deref(), Some(r#""C:\Tools\my-player.exe""#));
     }
 
     #[test]
@@ -1030,5 +1151,69 @@ mod tests {
         assert_eq!(left, ["InterVariable.ttf"]);
         assert!(put(&dir, "nope.exe", &mut files).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The new file cannot take the place of the old one (another program, an antivirus, holds it without letting
+    /// it be renamed): the old program stays where it was, never a folder without it.
+    #[test]
+    fn a_new_file_that_cannot_be_moved_in_leaves_the_old_one_in_place() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = env::temp_dir().join(format!("plume-setup-held-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plume-fex.exe");
+        fs::write(&path, b"MZ old version").unwrap();
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, no FILE_SHARE_DELETE: it can be written, not renamed
+        let held = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(1 | 2).open(dir.join("plume-fex.new")).unwrap();
+        assert!(write_file(&path, b"MZ new version").is_err());
+        assert_eq!(fs::read(&path).ok().as_deref(), Some(&b"MZ old version"[..]), "the installed program must still be there");
+        drop(held);
+        // once let go, the update goes through and nothing is left aside
+        assert!(!write_file(&path, b"MZ new version").unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"MZ new version");
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["plume-fex.exe"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Writing the new file fails partway (a full disk; here another program locks a range of it): the error comes
+    /// back, the installed program is untouched, and no partial *.new is left in the programs folder.
+    #[test]
+    fn a_new_file_that_cannot_be_written_whole_leaves_nothing_behind() {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        #[link(name = "kernel32", kind = "raw-dylib")]
+        unsafe extern "system" {
+            fn LockFile(file: *mut std::ffi::c_void, offset_low: u32, offset_high: u32, len_low: u32, len_high: u32) -> i32;
+        }
+        let dir = env::temp_dir().join(format!("plume-setup-partial-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plume-fex.exe");
+        fs::write(&path, b"MZ old version").unwrap();
+        // shared for everything (it can be opened, written and deleted), but bytes 1000..2000 are locked: a write
+        // that reaches them fails
+        let held = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(1 | 2 | 4).open(dir.join("plume-fex.new")).unwrap();
+        assert_ne!(unsafe { LockFile(held.as_raw_handle(), 1000, 0, 1000, 0) }, 0);
+        let new: Vec<u8> = (0..5000u32).map(|i| i as u8).collect();
+        assert!(write_file(&path, &new).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"MZ old version", "the installed program must still be there");
+        drop(held);
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["plume-fex.exe"], "no partial new file left behind");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The new file is flushed to the disk before it takes the old one's place: after a power cut, the program is
+    /// the old one or the whole new one, never an empty or zeroed file. (A flush cannot be watched from a test: this
+    /// reads the code path of `write_file`.)
+    #[test]
+    fn the_new_file_reaches_the_disk_before_it_takes_the_old_ones_place() {
+        let src = include_str!("main.rs");
+        let start = src.find("\nfn write_file(").expect("write_file");
+        let body = &src[start..start + src[start..].find("\n}").expect("end of write_file")];
+        let flush = body.find(".sync_all()").expect("the new file is flushed with sync_all");
+        let swap = body.find("fs::rename(&new, path)").expect("the new file is renamed in");
+        assert!(flush < swap, "flushed before it is renamed in");
+        assert!(!body.contains("fs::write("), "fs::write does not flush");
     }
 }

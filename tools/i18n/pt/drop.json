@@ -75,5 +75,11 @@
 "73": "Nada ainda",
 "74": "Arquivos, textos e links que você envia ou recebe aparecem aqui.",
 "75": "Para onde vão os arquivos, o que acontece com textos e links, e o idioma.",
-"76": "Não há espaço livre suficiente neste PC para {} ({})"
+"76": "Não há espaço livre suficiente neste PC para {} ({})",
+"77": "{} oferecido aos seus celulares, como um único arquivo ZIP",
+"78": "{} está vazio: nada para enviar.",
+"79": "{} é grande demais para enviar como uma só pasta. Envie as pastas que estão dentro dele.",
+"80": "Alguns itens de {} ficaram de fora: links, ou arquivos que não podem ser lidos.",
+"81": "Não foi possível ler {}",
+"82": "Só {} arquivos podem ser oferecidos de uma vez. Ficaram de fora: {}. Envie a pasta deles."
 }

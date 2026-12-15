@@ -18,6 +18,7 @@
 //!   {"cmd":"export","res":1080,"aspect":"9:16","codec":"h264","hw":false}
 //!   {"cmd":"dialog","name":"export"|"help"|"settings"|null}  {"cmd":"tab","bin":"text"}  {"cmd":"prop_tab","i":1}
 //!   {"cmd":"setting","key":"theme","value":"light"}  {"cmd":"repaint"}  {"cmd":"zoom","fit":true}
+//!   {"cmd":"wheel","id":"TrackArea","dy":3}           the mouse wheel over an element (up: dy > 0)
 
 use crate::{
     model::{TextStyle, TransKind, Transition},
@@ -128,6 +129,14 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
             }
             app.event(Event::MouseUp { p: pt(p0.x + dx, p0.y + dy), button: Button::Left, mods }, cx);
             json!({ "ok": true, "from": [p0.x, p0.y] })
+        }
+        "wheel" => {
+            let want = cmd["id"].as_str().unwrap_or("TrackArea").to_string();
+            let Some(r) = app.hits.rect_of(|id| format!("{id:?}") == want) else { return json!({ "error": "no such target" }) };
+            let p = pt(r.x + r.w / 2.0, r.y + r.h / 2.0);
+            let (dx, dy) = (cmd["dx"].as_f64().unwrap_or(0.0) as f32, cmd["dy"].as_f64().unwrap_or(0.0) as f32);
+            app.event(Event::Wheel { p, dx, dy, mods: Mods::default() }, cx);
+            ok
         }
         "new" => json!({ "ok": app.new_project(cx), "file": app.file }),
         "open" => {

@@ -199,5 +199,22 @@
 "197": "Yalnızca bu sunucuya ve bu dosyaya güveniyorsanız açın.",
 "198": "Yeterli boş alan yok: arşiv için {} gerekiyor, sürücüde {} boş alan var.",
 "199": "Ayıklama durduruldu: arşiv belirttiğinden fazlasını içeriyor.",
-"200": "Ayıklama durduruldu: sürücüde yer kalmıyor."
+"200": "Ayıklama durduruldu: sürücüde yer kalmıyor.",
+"201": "Bu parola korumalı arşiv, Plume FEx'in henüz açamadığı bir sıkıştırma yöntemi kullanıyor.",
+"202": "Plume FEx bu tür parola korumalı arşivi henüz açamıyor.",
+"203": "Arşiv bozuk veya parola yanlış.",
+"204": "WinRAR bu arşivi ayıklayamadı (hata {}).",
+"205": "WinRAR arşivi oluşturamadı (hata {}).",
+"206": "Bu sunucuya güvenilsin mi?",
+"207": "{} ile ilk bağlantı.",
+"208": "Anahtar: {}",
+"209": "Güvenmeden önce bu anahtarı sunucuyu yöneten kişiyle doğrulayın.",
+"210": "Güven",
+"211": "Bu sunucunun anahtarı geçen seferden beri değişti, bu yüzden Plume FEx bağlanmadı. Sunucu yeniden kurulmadıysa araya biri girmiş olabilir.",
+"212": "Bağlanılmadı: sunucunun anahtarına güvenilmedi.",
+"213": "Sunucu oturum açmayı kabul etmedi.",
+"214": "Sunucuyla bağlantı kapandı.",
+"215": "Sunucu yanıt vermekte çok gecikti.",
+"216": "Bu adda buradan sunucuya gönderilemeyen bir karakter var (\" veya \\).",
+"217": "İç içe çok fazla klasör var."
 }

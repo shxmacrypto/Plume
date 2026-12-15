@@ -803,6 +803,56 @@
    "fr": "Pas de place ici"
   },
   {
+   "id": 168,
+   "en": "The main track cannot be removed",
+   "fr": "La piste principale ne peut pas être supprimée"
+  },
+  {
+   "id": 169,
+   "en": "There is only one main track",
+   "fr": "Il n'y a qu'une piste principale"
+  },
+  {
+   "id": 170,
+   "en": "Add a track",
+   "fr": "Ajouter une piste"
+  },
+  {
+   "id": 171,
+   "en": "Video track",
+   "fr": "Piste vidéo"
+  },
+  {
+   "id": 172,
+   "en": "Text track",
+   "fr": "Piste de texte"
+  },
+  {
+   "id": 173,
+   "en": "Sound track",
+   "fr": "Piste son"
+  },
+  {
+   "id": 174,
+   "en": "Remove this track",
+   "fr": "Supprimer cette piste"
+  },
+  {
+   "id": 175,
+   "en": "Remove this track?",
+   "fr": "Supprimer cette piste ?"
+  },
+  {
+   "id": 176,
+   "en": "Clips on this track: {}. They go with it; Undo brings them back.",
+   "fr": "Clips sur cette piste : {}. Ils partent avec elle ; Annuler les fait revenir."
+  },
+  {
+   "id": 177,
+   "en": "Remove",
+   "fr": "Supprimer"
+  },
+  {
    "id": 159,
    "en": "Unknown media",
    "fr": "Média inconnu"
@@ -841,6 +891,21 @@
    "id": 166,
    "en": "Graphics card encoder failed: using the processor",
    "fr": "L'encodeur de la carte graphique a échoué : le processeur prend le relais"
+  },
+  {
+   "id": 178,
+   "en": "No picture or sound in this file",
+   "fr": "Ni image ni son dans ce fichier"
+  },
+  {
+   "id": 179,
+   "en": "The length of this file is unknown",
+   "fr": "La durée de ce fichier est inconnue"
+  },
+  {
+   "id": 180,
+   "en": "Not a video, picture or sound",
+   "fr": "Ce n'est pas une vidéo, une image ou un son"
   }
  ]
 }

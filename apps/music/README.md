@@ -6,7 +6,8 @@
 
 Plume Music plays the music files on your PC and any song of YouTube Music, imports your playlists from Spotify,
 Apple Music, SoundCloud and YouTube by pasting their link, and shows the lyrics line by line as the song goes. It is a
-native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
+native Windows app (Rust, Direct2D, WASAPI): 7 MB, no account. Its own screens use no web view (a hidden one only
+reads the page of a long Spotify playlist during an import).
 
 - **Search** YouTube Music as you type (songs with their artist, album, length and cover), with suggestions, recent
   searches and your own library in the same results.
@@ -25,9 +26,17 @@ native Windows app (Rust, Direct2D, WASAPI): 5 MB, no web view, no account.
   artist and length (100 songs in about 25 seconds; when a song exists only as its music video, that is used). A shared
   Spotify link shows its first 100 songs only: for a whole playlist, select its songs in Spotify (Ctrl+A, Ctrl+C) and
   click *Paste copied songs* (150 songs in about 35 seconds).
+- **Your songs on your phone** (*Settings > Phone*, off by default): *Link a phone* shows a code to scan with the
+  phone's camera (it works once, within 5 minutes, and the PC asks you to confirm). The phone then opens Plume Music
+  in its browser (an early version, at plumeweb.netlify.app/musique), lists your songs and playlists and fetches the
+  ones it wants: the PC sends them straight to it, encrypted, or sealed through the relay when the two cannot reach
+  each other directly (away from home; about 60 songs a day). A song received once stays on the phone and plays with
+  the screen locked, with no network and with the PC off. The phone can only list and fetch: it cannot change
+  anything on the PC. *Keep serving my phone when I close Plume Music* leaves the app near the clock, silent.
 - **Play** without waiting: a YouTube song starts in about 3 seconds, and the next one is fetched while the current one
-  plays, so songs follow each other without a gap. Gapless playback, crossfade (up to 12 s), volume normalization
-  (ReplayGain), a 10-band equalizer with presets, shuffle, repeat, sleep timer.
+  plays, so songs follow each other without a gap. Gapless playback (switched off: 2 seconds of silence between
+  songs, as between the tracks of a CD; never with a crossfade, where the songs overlap), crossfade (up to 12 s),
+  volume normalization (ReplayGain), a 10-band equalizer with presets, shuffle, repeat, sleep timer.
 - **Autoplay**: when the queue ends, similar songs follow (YouTube Music's radio of the last song). Every song also
   has its own *Song radio*.
 - **Synced lyrics** (a .lrc file next to the song, the song's own tag, LRCLIB, YouTube Music's lyrics, the captions people
@@ -132,6 +141,12 @@ and MP3 downloads.
 
 - In a Jam only: the Jam server (`jam-server/`, a Cloudflare Worker): the name you typed, the queue and the position.
   It keeps nothing after the Jam and never stores names.
+- With *Settings > Phone* on only: the same server, in a link room of its own. It passes the first messages that let
+  your phone and your PC find each other (and Cloudflare's STUN server tells each its public address); the songs then
+  go directly between the two, encrypted. When there is no direct path, the songs pass through the server sealed with
+  a key only your phone and your PC hold: it sees the two addresses and how many bytes pass (300 MB a day at most for
+  a PC), never a title or a sound. Each linked phone has its own key, kept on the PC protected by Windows (DPAPI);
+  *Remove* forgets it.
 
 Lyrics in Latin letters are worked out on the PC: nothing goes online for them.
 

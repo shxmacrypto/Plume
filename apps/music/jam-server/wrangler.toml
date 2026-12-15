@@ -23,6 +23,20 @@ class_name = "Jam"
 tag = "v1"
 new_sqlite_classes = ["Jam"]
 
+# one object per link room (a phone and its own PC: link.js)
+[[durable_objects.bindings]]
+name = "LINKS"
+class_name = "LinkRoom"
+
+# one object per PC address: the home rooms that carried sealed frames today (link.js, protocol 1.1)
+[[durable_objects.bindings]]
+name = "LINK_ADDRS"
+class_name = "LinkAddr"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["LinkRoom", "LinkAddr"]
+
 # per internet address, counted in memory by Cloudflare and never written down by us
 [[ratelimits]]
 name = "NEW_LIMIT"
@@ -38,3 +52,8 @@ simple = { limit = 40, period = 60 }
 name = "PAGE_LIMIT"
 namespace_id = "7303"
 simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "LINK_LIMIT"
+namespace_id = "7304"
+simple = { limit = 30, period = 60 }

@@ -400,15 +400,22 @@ impl App {
         self.cards.clear();
         let mut y = y;
         draw::text(c, tr("Recap"), rect(x, y, w, 50.0), 34.0, 800, p.t1, Align::Left);
-        // the periods, at the right of the title
+        let title_w = draw::text_width(c, tr("Recap"), 34.0, 800);
+        self.lay("recap_title", tr("Recap"), rect(x, y, w, 50.0), title_w);
+        // the periods, at the right of the title; under it when the words of both do not fit side by side (measured)
+        let periods = [(Period::All, tr("All time")), (Period::Year, tr("This year")), (Period::Month, tr("This month"))];
+        let widths: Vec<f32> = periods.iter().map(|(_, label)| c.text_width(label, Font::BodyBold) + 30.0).collect();
+        let all_w = widths.iter().sum::<f32>() + 8.0 * (widths.len() - 1) as f32;
+        let below = x + title_w + 16.0 > x + w - all_w;
+        let py = if below { y + 56.0 } else { y + 8.0 };
         let mut bx = x + w;
-        for (per, label) in [(Period::All, tr("All time")), (Period::Year, tr("This year")), (Period::Month, tr("This month"))] {
-            let bw = c.text_width(label, Font::BodyBold) + 30.0;
+        for ((per, label), bw) in periods.into_iter().zip(widths) {
             bx -= bw;
-            self.pill(c, rect(bx, y + 8.0, bw, 34.0), label, self.recap.period == per, Hit::Recap(per.id()));
+            self.pill(c, rect(bx, py, bw, 34.0), label, self.recap.period == per, Hit::Recap(per.id()));
+            self.lay("recap_period", label, rect(bx, py, bw, 34.0), bw);
             bx -= 8.0;
         }
-        y += 72.0;
+        y += if below { 72.0 + 48.0 } else { 72.0 };
         if !self.set.history {
             let b = rect(x, y, w.min(720.0), 160.0);
             self.recap_tile(c, b);
@@ -524,15 +531,17 @@ impl App {
     /// The setting, under "Suggestions for you": the switch, the sentence saying where it stays, and Erase.
     pub fn history_setting(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
+        let text = tr("The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere.");
         let h = 92.0;
         let r = rect(x, y, w, h);
         c.text(tr("Listening history"), rect(x, y + 8.0, w * 0.6, 22.0), Font::Body, p.t1, Align::Left);
-        c.text_block(
-            tr("The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere."),
-            rect(x, y + 32.0, w - 90.0, 54.0),
-            Font::Small,
-            p.t3,
-        );
+        c.text_block(text, rect(x, y + 32.0, w - 90.0, 54.0), Font::Small, p.t3);
+        if cfg!(feature = "test-hook") {
+            // (tests: its height in this language, against its row)
+            let text_h = c.text_height(text, w - 90.0, Font::Small);
+            self.lay("setting_block", text, rect(x, y + 32.0, w - 90.0, 54.0), text_h);
+            self.lay("setting_row", "", r, h);
+        }
         let on = self.set.history;
         let sw = rect(r.right() - 48.0, r.y + (r.h - 26.0) / 2.0, 48.0, 26.0);
         c.fill_round(sw, 13.0, if on { p.accent } else { p.fill2 });

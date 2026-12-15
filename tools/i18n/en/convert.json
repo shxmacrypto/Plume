@@ -733,6 +733,36 @@
    "fr": "Le WebM demande un son en Opus"
   },
   {
+   "id": 150,
+   "en": "MOV cannot hold Opus sound",
+   "fr": "Le MOV ne peut pas contenir de son en Opus"
+  },
+  {
+   "id": 151,
+   "en": "network unavailable",
+   "fr": "réseau indisponible"
+  },
+  {
+   "id": 152,
+   "en": "cannot reach the download server",
+   "fr": "le serveur de téléchargement est injoignable"
+  },
+  {
+   "id": 153,
+   "en": "download too large",
+   "fr": "téléchargement trop gros"
+  },
+  {
+   "id": 154,
+   "en": "download cut short",
+   "fr": "téléchargement interrompu"
+  },
+  {
+   "id": 155,
+   "en": "ffmpeg.exe not found in the archive",
+   "fr": "ffmpeg.exe est absent de l'archive"
+  },
+  {
    "id": 146,
    "en": "WebM needs VP9 or AV1",
    "fr": "Le WebM demande du VP9 ou de l'AV1"

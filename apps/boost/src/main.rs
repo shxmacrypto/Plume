@@ -95,14 +95,19 @@ fn undo_all_headless(be: backend::Shared) -> i32 {
         return 0;
     }
     if e.undo_needs_admin() && !be.is_admin() && !be.is_test() {
-        return match run_elevated(None, "--undo-all", true) {
+        let code = match run_elevated(None, "--undo-all", true) {
             Some(code) => code as i32,
             None => 1,
         };
+        ui::flows::signin_headless(&be);
+        return code;
     }
     // a snapshot first, like Undo everything in the window (kept on this PC: no window to answer about Plume Backup)
     let _ = snapshot::take(&be, snapshot::Why::UndoAll, "--undo-all");
-    if e.undo_all().is_empty() { 0 } else { 1 }
+    let fails = e.undo_all();
+    // like the window: a profile no longer applied at sign-in is no longer shown as chosen
+    ui::flows::signin_headless(&be);
+    if fails.is_empty() { 0 } else { 1 }
 }
 
 fn main() {

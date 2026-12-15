@@ -333,6 +333,26 @@
    "fr": "Il s'est déjà fermé."
   },
   {
+   "id": 134,
+   "en": "Restart as administrator",
+   "fr": "Redémarrer en administrateur"
+  },
+  {
+   "id": 135,
+   "en": "Restart as administrator?",
+   "fr": "Redémarrer en administrateur ?"
+  },
+  {
+   "id": 136,
+   "en": "Only an administrator can change this one. Plume Task can open again with administrator rights; Windows asks you first.",
+   "fr": "Seul un administrateur peut modifier celle-ci. Plume Task peut se rouvrir avec les droits d'administrateur ; Windows vous le demande d'abord."
+  },
+  {
+   "id": 137,
+   "en": "Windows did not give administrator rights.",
+   "fr": "Windows n'a pas donné les droits d'administrateur."
+  },
+  {
    "id": 66,
    "en": "Cancel",
    "fr": "Annuler"
@@ -436,6 +456,21 @@
    "id": 86,
    "en": "Windows has been running for {}  ·  {} processes  ·  {} threads",
    "fr": "Windows tourne depuis {}  ·  {} processus  ·  {} threads"
+  },
+  {
+   "id": 138,
+   "en": "{} d {} h {} min",
+   "fr": "{} j {} h {} min"
+  },
+  {
+   "id": 139,
+   "en": "{} h {} min",
+   "fr": "{} h {} min"
+  },
+  {
+   "id": 140,
+   "en": "{} min {} s",
+   "fr": "{} min {} s"
   },
   {
    "id": 87,
@@ -601,6 +636,31 @@
    "id": 119,
    "en": "Windows refused: this one needs administrator rights.",
    "fr": "Windows a refusé : celle-ci demande les droits d'administrateur."
+  },
+  {
+   "id": 141,
+   "en": "Add a Plume app",
+   "fr": "Ajouter une application Plume"
+  },
+  {
+   "id": 142,
+   "en": "Choose an app: it will open by itself when you sign in to Windows.",
+   "fr": "Choisissez une application : elle s'ouvrira d'elle-même à votre connexion à Windows."
+  },
+  {
+   "id": 143,
+   "en": "Every Plume app you have installed already starts with Windows.",
+   "fr": "Toutes vos applications Plume installées démarrent déjà avec Windows."
+  },
+  {
+   "id": 144,
+   "en": "{} now starts with Windows.",
+   "fr": "{} démarre maintenant avec Windows."
+  },
+  {
+   "id": 145,
+   "en": "{} no longer starts with Windows.",
+   "fr": "{} ne démarre plus avec Windows."
   },
   {
    "id": 120,

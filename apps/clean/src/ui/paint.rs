@@ -369,33 +369,7 @@ impl App {
         c.fill(rect(0.0, 0.0, w, h), Color::hex(0).fade(if p.dark { 0.5 } else { 0.3 }));
         let (title, lines, ok) = match modal {
             Modal::Confirm => {
-                let mut lines = Vec::new();
-                for s in self.sugg.iter().filter(|s| s.selected && s.blocked.is_none()) {
-                    let n = crate::clean::ticked_count(s);
-                    let size = if s.kind == crate::clean::Kind::RecycleBin { s.size } else { s.selected_size() };
-                    lines.push(if s.kind == crate::clean::Kind::EmptyFolders {
-                        format!("•  {} — {}", tr(s.kind.title()), crate::i18n::folders(n))
-                    } else {
-                        format!("•  {} — {}, {}", tr(s.kind.title()), human(size), crate::i18n::items(n))
-                    });
-                }
-                lines.push(String::new());
-                if self.sugg.iter().any(|s| s.selected && s.kind == crate::clean::Kind::RecycleBin) {
-                    lines.push(tr("The Recycle Bin is emptied: what is in it is gone for good.").to_string());
-                }
-                if self.set.recycle
-                    && self.places.sandbox.is_none()
-                    && crate::clean::to_clean(&self.sugg).iter().any(|s| s.kind == crate::clean::Kind::EmptyFolders)
-                {
-                    lines.push(tr("Empty folders are removed directly: there is nothing in them to get back.").to_string());
-                }
-                lines.push(if self.places.sandbox.is_some() {
-                    tr("Test mode: files in the test folder are removed for good.").to_string()
-                } else if self.set.recycle {
-                    tr("Everything else goes to the Recycle Bin: you can still get it back.").to_string()
-                } else {
-                    tr("Files are removed for good (the Recycle Bin is off in the settings).").to_string()
-                });
+                let lines = crate::clean::confirm_lines(&self.sugg, self.set.recycle, self.places.sandbox.is_some());
                 (tr("Clean now?").to_string(), lines, tr("Clean"))
             }
             Modal::Elevate => (
@@ -409,14 +383,26 @@ impl App {
         };
         let mw = (w - 80.0).min(560.0);
         let line_h = 22.0;
-        let mh = 68.0 + lines.len() as f32 * line_h + 80.0;
+        let tw = mw - 48.0;
+        // a sentence wider than the dialog wraps instead of ending in "…" (what goes for good is said in full)
+        let rows: Vec<(f32, bool)> = lines
+            .iter()
+            .map(|l| if l.is_empty() || c.text_width(l, Font::Body) <= tw { (line_h, false) } else { (c.text_height(l, tw, Font::Body) + 4.0, true) })
+            .collect();
+        let mh = 68.0 + rows.iter().map(|r| r.0).sum::<f32>() + 80.0;
         let b = rect((w - mw) / 2.0, (h - mh) / 2.0, mw, mh);
         c.fill_round(b.offset(0.0, 10.0).inset(-2.0), 22.0, Color::hex(0).fade(if p.dark { 0.35 } else { 0.12 }));
         c.fill_round(b, 20.0, p.solid);
         c.stroke_round(b, 20.0, p.ring, 1.0);
         c.text(&title, rect(b.x + 24.0, b.y + 22.0, b.w - 48.0, 28.0), Font::Large, p.t1, Align::Left);
-        for (i, l) in lines.iter().enumerate() {
-            c.text(l, rect(b.x + 24.0, b.y + 64.0 + i as f32 * line_h, b.w - 48.0, line_h), Font::Body, p.t2, Align::Left);
+        let mut ly = b.y + 64.0;
+        for (l, &(lh, wrapped)) in lines.iter().zip(&rows) {
+            if wrapped {
+                c.text_block(l, rect(b.x + 24.0, ly + 2.0, tw, lh), Font::Body, p.t2);
+            } else {
+                c.text(l, rect(b.x + 24.0, ly, tw, line_h), Font::Body, p.t2, Align::Left);
+            }
+            ly += lh;
         }
         let by = b.bottom() - 58.0;
         let ow = c.text_width(ok, Font::BodyBold) + 36.0;

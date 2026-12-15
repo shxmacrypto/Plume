@@ -112,6 +112,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Empty folder" => "Dossier vide",
         "Empty the Recycle Bin to get the space back." => "Videz la Corbeille pour récupérer la place.",
         "Everything else goes to the Recycle Bin: you can still get it back." => "Tout le reste va dans la Corbeille : vous pouvez encore le récupérer.",
+        "What the Recycle Bin cannot take (too big for it, or on a drive without one, like a network folder) is deleted for good." => {
+            "Ce que la Corbeille ne peut pas prendre (trop gros pour elle, ou sur un lecteur qui n’en a pas, comme un dossier réseau) est supprimé définitivement."
+        }
         "Explorer" => "Explorateur",
         "Files are removed for good (the Recycle Bin is off in the settings)." => {
             "Les fichiers sont supprimés définitivement (la Corbeille est désactivée dans les réglages)."

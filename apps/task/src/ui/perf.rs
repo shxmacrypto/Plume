@@ -160,10 +160,10 @@ fn paint_card(c: &mut Canvas, p: &super::Pal, r: Rect, k: &Card) {
     }
 }
 
-/// 123456 → "123,456" (French: "123 456").
+/// 123456 → "123,456" (French: "123 456", German: "123.456").
 pub fn group_digits(n: u64) -> String {
     let s = n.to_string();
-    let sep = if crate::i18n::french() { '\u{202f}' } else { ',' };
+    let sep = crate::i18n::thousands();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
         if i > 0 && (s.len() - i).is_multiple_of(3) {
@@ -178,7 +178,36 @@ pub fn group_digits(n: u64) -> String {
 mod tests {
     #[test]
     fn digits() {
+        let _lang = crate::i18n::test_lang();
         assert_eq!(super::group_digits(1234567), "1,234,567");
         assert_eq!(super::group_digits(12), "12");
+    }
+
+    /// Thousands as each language groups them ("1,234,567" reads as one point two in German).
+    #[test]
+    fn digits_in_every_language() {
+        let _lang = crate::i18n::test_lang();
+        let mut wrong = Vec::new();
+        for (lang, want) in [
+            ("en", "1,234,567"),
+            ("fr", "1\u{202f}234\u{202f}567"),
+            ("de", "1.234.567"),
+            ("es", "1.234.567"),
+            ("it", "1.234.567"),
+            ("pt", "1.234.567"),
+            ("nl", "1.234.567"),
+            ("pl", "1\u{a0}234\u{a0}567"),
+            ("tr", "1.234.567"),
+            ("ja", "1,234,567"),
+            ("zh", "1,234,567"),
+        ] {
+            crate::i18n::set(lang);
+            let got = super::group_digits(1234567);
+            if got != want {
+                wrong.push(format!("{lang}: {got}"));
+            }
+        }
+        crate::i18n::set("en");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

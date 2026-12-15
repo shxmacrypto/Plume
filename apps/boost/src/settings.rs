@@ -58,7 +58,7 @@ pub struct Settings {
     pub monitor: bool,
     /// Applying the graphics profile at sign-in is paused (after a crash or a driver reset blamed on it).
     pub gpu_signin_blocked: bool,
-    /// Why it was paused, shown once on the Graphics page.
+    /// Why it was paused (a `gpu::Reason` code, translated when shown), shown on the Graphics page.
     pub gpu_notice: String,
     /// The user accepted Intel's overclocking waiver.
     pub intel_waiver: bool,

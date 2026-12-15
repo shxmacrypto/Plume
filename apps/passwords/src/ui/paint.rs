@@ -989,9 +989,24 @@ impl App {
             y += 28.0;
         }
         y += 10.0;
+        // a backup being opened: the button says so and waits
+        let opening = self.restoring && matches!(modal, Modal::Restore(_));
+        let ok = if opening { tr("Opening the backup…") } else { ok };
         let ow = c.text_width(ok, Font::BodyBold) + 44.0;
         let cw = c.text_width(tr("Cancel"), Font::BodyBold) + 40.0;
-        self.pill(c, rect(card.right() - 28.0 - ow, y, ow, 36.0), ok, if danger { 2 } else { 1 }, Hit::ModalOk);
+        self.pill(
+            c,
+            rect(card.right() - 28.0 - ow, y, ow, 36.0),
+            ok,
+            if opening {
+                0
+            } else if danger {
+                2
+            } else {
+                1
+            },
+            Hit::ModalOk,
+        );
         self.pill(c, rect(card.right() - 28.0 - ow - 10.0 - cw, y, cw, 36.0), tr("Cancel"), 0, Hit::ModalCancel);
     }
 

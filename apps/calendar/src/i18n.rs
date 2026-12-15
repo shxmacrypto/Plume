@@ -50,6 +50,24 @@ fn lang() -> plume_ui::lang::Lang {
     dates::lang(french())
 }
 
+/// Dates written with numbers only ("3/4"): the day first, except in Japanese and Chinese (the month first) and in
+/// English, where Windows' short date format decides (the United States write the month first).
+pub fn day_first() -> bool {
+    match lang() {
+        plume_ui::lang::Lang::En => day_first_for(plume_ui::lang::Lang::En, &crate::settings::short_date_format()),
+        l => day_first_for(l, ""),
+    }
+}
+
+fn day_first_for(l: plume_ui::lang::Lang, short_date: &str) -> bool {
+    use plume_ui::lang::Lang;
+    match l {
+        Lang::Ja | Lang::Zh => false,
+        Lang::En => matches!((short_date.find('d'), short_date.find('M')), (Some(d), Some(m)) if d < m),
+        _ => true,
+    }
+}
+
 /// "Nov" / "nov.".
 pub fn month_short(m: u32) -> String {
     dates::month_short(lang(), m).to_string()
@@ -293,6 +311,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Time format" => "Format de l'heure",
         "24-hour" => "24 heures",
         "12-hour" => "12 heures",
+        "First hour shown" => "Première heure affichée",
         "Week numbers" => "Numéros de semaine",
         "Show the week numbers in the month and the week." => "Afficher les numéros de semaine dans le mois et la semaine.",
         "Default reminder" => "Rappel par défaut",
@@ -361,6 +380,22 @@ mod tests {
         assert_eq!(reminder(86_400), "1 day before");
     }
 
+    /// "3/4" in the quick-add box and the date fields: the day first in every language but English (Windows' short
+    /// date decides: "M/d/yyyy" in the United States, "dd/MM/yyyy" in Britain), Japanese and Chinese (the month first).
+    #[test]
+    fn which_number_is_the_day() {
+        use plume_ui::lang::Lang;
+        assert!(!day_first_for(Lang::En, "M/d/yyyy"));
+        assert!(day_first_for(Lang::En, "dd/MM/yyyy"));
+        assert!(!day_first_for(Lang::En, "yyyy-MM-dd"));
+        assert!(!day_first_for(Lang::En, ""));
+        for l in [Lang::Fr, Lang::Es, Lang::De, Lang::It, Lang::Pt, Lang::Nl, Lang::Pl, Lang::Tr] {
+            assert!(day_first_for(l, "M/d/yyyy"), "{l:?}");
+        }
+        assert!(!day_first_for(Lang::Ja, "dd/MM/yyyy"));
+        assert!(!day_first_for(Lang::Zh, ""));
+    }
+
     /// Every `tr("…")` of the program has its French.
     #[test]
     fn all_translated() {
@@ -375,6 +410,9 @@ mod tests {
             include_str!("ui/editor.rs"),
             include_str!("ui/settings_view.rs"),
             include_str!("i18n.rs"),
+            include_str!("quickadd.rs"),
+            include_str!("sys.rs"),
+            include_str!("today.rs"),
         ];
         let mut missing = Vec::new();
         for src in sources {

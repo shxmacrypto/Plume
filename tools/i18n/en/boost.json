@@ -963,6 +963,11 @@
    "fr": "Parcage des cœurs : cœurs minimum"
   },
   {
+   "id": 526,
+   "en": "The power plan used before no longer exists: {} is active instead.",
+   "fr": "Le mode d'alimentation utilisé avant n'existe plus : {} est actif à la place."
+  },
+  {
    "id": 191,
    "en": "fan",
    "fr": "ventilateur"

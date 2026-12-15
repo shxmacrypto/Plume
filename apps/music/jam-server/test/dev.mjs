@@ -20,7 +20,9 @@ function wrangler() {
 /// `state`: the folder of a Worker stopped with `stop(true)`, to start it again where it was.
 export async function start(port, vars = {}, state = null) {
   const tmp = state || mkdtempSync(join(tmpdir(), "plume-jam-"));
-  const args = [wrangler(), "dev", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(port + 100), "--persist-to", join(tmp, "state"), "--show-interactive-dev-session=false", "--log-level", "warn"];
+  // (the inspector's port: 100 above, or `DEV_INSPECTOR_SHIFT` above when the tests must stay in a range of ports)
+  const shift = Number(process.env.DEV_INSPECTOR_SHIFT || 100);
+  const args = [wrangler(), "dev", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(port + shift), "--persist-to", join(tmp, "state"), "--show-interactive-dev-session=false", "--log-level", "warn"];
   for (const [k, v] of Object.entries(vars)) args.push("--var", `${k}:${v}`);
   const env = { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_LOG_PATH: join(tmp, "logs"), CI: "1" };
   const child = spawn(process.execPath, args, { cwd: here, env, stdio: ["ignore", "pipe", "pipe"] });

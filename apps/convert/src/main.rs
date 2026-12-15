@@ -4,6 +4,8 @@
 //   plume-convert.exe [files…]     the window, with the files in the queue
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(test)]
+mod e2e_tests;
 mod ffmpeg;
 mod i18n;
 #[rustfmt::skip]

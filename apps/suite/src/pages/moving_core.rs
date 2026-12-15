@@ -208,11 +208,13 @@ pub const TABLE: &[AppData] = &[
         scope: Scope::Folder,
         include: ALL_FILES,
         exclude: NONE,
-        // the PC's own ID and its token, and the permanent password's key sealed by DPAPI
+        // its settings file (viewer.json) also holds the PC's own ID and its token, and the permanent password's key
+        // sealed by DPAPI: it never travels, so its settings do not either (what is left is its line on the hub's
+        // Today page, today.json; files made since 1.6.0 carry it, so it stays allowed)
         locked: &["viewer.json"],
         tied: NONE,
         aside_all: false,
-        what: "Your settings",
+        what: "Not its settings: they stay with this PC's Viewer ID",
         not: "",
         locked_note: "This PC's Viewer ID and permanent password stay with it: the new PC gets its own ID, and you set a permanent password again.",
         always_note: "",
@@ -416,6 +418,23 @@ pub fn safe_rel(rel: &str) -> bool {
             && !DEVICES.contains(&stem.as_str())
             && !numbered
     })
+}
+
+/// A relative path as Windows' file system compares names: in its upper case, for every letter (É and é too, not
+/// only A to Z). Two paths with the same key are the same file.
+fn name_key(s: &str) -> Vec<u16> {
+    use windows::Win32::{
+        Foundation::LPARAM,
+        Globalization::{LCMAP_UPPERCASE, LCMapStringEx, LOCALE_NAME_INVARIANT},
+    };
+    let src: Vec<u16> = s.encode_utf16().collect();
+    if src.is_empty() || src.len() > 1 << 20 {
+        return src;
+    }
+    // without LCMAP_LINGUISTIC_CASING: the file system's rules, one unit for one
+    let mut up = vec![0u16; src.len()];
+    let n = unsafe { LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, &src, Some(&mut up), None, None, LPARAM(0)) };
+    if n as usize == src.len() { up } else { src }
 }
 
 /// Turns a checked relative path into a path under `base`.
@@ -836,7 +855,13 @@ fn write_pack(
             if cancel.load(Ordering::Relaxed) {
                 return Err(Error::Cancelled);
             }
-            let Ok(mut src) = fs::File::open(under(&folder, &f.rel)) else { continue }; // gone since the scan
+            // gone since the scan: not there any more. Any other failure (another program holds it) stops the save: a
+            // file that silently lacks some data would be found out only on the new PC.
+            let mut src = match fs::File::open(under(&folder, &f.rel)) {
+                Ok(src) => src,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(Error::Io(format!("{}, {}: {err}", e.name(), f.rel))),
+            };
             let off = out.pos;
             let mut sha = Sha256::new();
             let (size, stored, deflate);
@@ -845,8 +870,9 @@ fn write_pack(
                 src.read_to_end(&mut data)?;
                 sha.update(&data);
                 size = data.len() as u64;
-                let z = miniz_oxide::deflate::compress_to_vec(&data, 6);
-                deflate = z.len() + 64 < data.len();
+                // it may have grown since the scan: only what `Pack::open` accepts is deflated
+                let z = if size <= DEFLATE_MAX { miniz_oxide::deflate::compress_to_vec(&data, 6) } else { Vec::new() };
+                deflate = !z.is_empty() && z.len() + 64 < data.len();
                 let body = if deflate { &z } else { &data };
                 out.put(body)?;
                 stored = body.len() as u64;
@@ -1053,7 +1079,7 @@ impl Pack {
             if extras.iter().any(|x| !e.extras.iter().any(|y| y.id == x)) || dirs.iter().any(|d| !safe_rel(d) || e.class(&format!("{d}/x")) != Class::In) {
                 return Err(Error::Damaged);
             }
-            let mut files = Vec::new();
+            let (mut files, mut names) = (Vec::new(), std::collections::HashSet::new());
             for x in a["files"].as_array().ok_or(Error::Damaged)? {
                 let path = x["path"].as_str().unwrap_or("").to_string();
                 let (size, off, stored) = (x["size"].as_u64(), x["offset"].as_u64(), x["stored"].as_u64());
@@ -1072,7 +1098,7 @@ impl Pack {
                     || off.checked_add(stored).is_none_or(|end| end > m_off)
                     || (deflate && (size > DEFLATE_MAX || stored > DEFLATE_MAX))
                     || (!deflate && stored != size)
-                    || files.iter().any(|f: &PackFile| f.path.eq_ignore_ascii_case(&path))
+                    || !names.insert(name_key(&path))
                 {
                     return Err(Error::Damaged);
                 }
@@ -1152,6 +1178,9 @@ pub struct RecordApp {
     pub moved: Vec<String>,
     pub written: Vec<String>,
     pub dirs: Vec<String>,
+    /// Folders the restore created to put the files in (relative to the Plume folder, outermost first): an undo
+    /// removes those that are empty again.
+    pub made: Vec<String>,
 }
 
 impl Record {
@@ -1167,6 +1196,7 @@ impl Record {
                 moved: strs(&a["moved"]),
                 written: strs(&a["written"]),
                 dirs: strs(&a["dirs"]),
+                made: strs(&a["made"]),
             })
             .collect();
         Some(Record { stamp: v["stamp"].as_str().unwrap_or("").into(), apps, older: strs(&v["older"]) })
@@ -1177,8 +1207,11 @@ impl Record {
         if let Some(d) = p.parent() {
             fs::create_dir_all(d)?;
         }
-        let apps: Vec<Value> =
-            self.apps.iter().map(|a| json!({ "key": a.key, "aside": a.aside, "moved": a.moved, "written": a.written, "dirs": a.dirs })).collect();
+        let apps: Vec<Value> = self
+            .apps
+            .iter()
+            .map(|a| json!({ "key": a.key, "aside": a.aside, "moved": a.moved, "written": a.written, "dirs": a.dirs, "made": a.made }))
+            .collect();
         let tmp = p.with_extension("tmp");
         fs::write(&tmp, json!({ "stamp": self.stamp, "apps": apps, "older": self.older }).to_string())?;
         fs::rename(&tmp, &p)?;
@@ -1210,9 +1243,36 @@ pub struct Restored {
     pub kept: Vec<String>,
 }
 
-fn move_file(from: &Path, to: &Path, journal: &mut Vec<(PathBuf, PathBuf)>) -> Result<(), Error> {
+/// Creates the folder `d` and those above it that are missing; each folder created is added to `made` (outermost
+/// first), so that a restore that fails, or an undo, removes only folders it made.
+fn make_dirs(d: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
+    let mut missing = vec![];
+    let mut p = Some(d);
+    while let Some(q) = p.filter(|q| !q.as_os_str().is_empty() && !q.is_dir()) {
+        missing.push(q.to_path_buf());
+        p = q.parent();
+    }
+    let r = fs::create_dir_all(d);
+    made.extend(missing.into_iter().rev().filter(|q| q.is_dir()));
+    r
+}
+
+/// Removes the folders of `made` that are empty, deepest first (a folder that holds anything stays).
+fn remove_made(made: &[PathBuf]) {
+    for d in made.iter().rev() {
+        let _ = fs::remove_dir(d);
+    }
+}
+
+/// `p` relative to the Plume folder, `/` between folders (None: not under it).
+fn rel_to(root: &Path, p: &Path) -> Option<String> {
+    let parts: Option<Vec<&str>> = p.strip_prefix(root).ok()?.components().map(|c| c.as_os_str().to_str()).collect();
+    parts.filter(|v| !v.is_empty()).map(|v| v.join("/"))
+}
+
+fn move_file(from: &Path, to: &Path, journal: &mut Vec<(PathBuf, PathBuf)>, made: &mut Vec<PathBuf>) -> Result<(), Error> {
     if let Some(d) = to.parent() {
-        fs::create_dir_all(d)?;
+        make_dirs(d, made)?;
     }
     // never onto a file that is there (a kept copy above all): a restore only ever moves into empty places
     if fs::symlink_metadata(to).is_ok() {
@@ -1278,10 +1338,11 @@ fn unpack(pack: &Pack, chosen: &[usize], stage: &Path, cancel: &AtomicBool, prog
     Ok(())
 }
 
-/// Moves what would be replaced aside, and the unpacked files in. On any failure, every move is put back.
+/// Moves what would be replaced aside, and the unpacked files in. On any failure, every move is put back, and the
+/// folders made for them (kept folders, the new files' folders) go again when empty.
 fn swap(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &str) -> Result<Restored, Error> {
-    let mut journal = Vec::new();
-    let r = swap_all(pack, chosen, root, stage, stamp, &mut journal);
+    let (mut journal, mut made) = (Vec::new(), Vec::new());
+    let r = swap_all(pack, chosen, root, stage, stamp, &mut journal, &mut made);
     if r.is_err() {
         for (from, to) in journal.iter().rev() {
             if let Some(d) = from.parent() {
@@ -1289,11 +1350,20 @@ fn swap(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &str) -
             }
             let _ = fs::rename(to, from);
         }
+        remove_made(&made);
     }
     r
 }
 
-fn swap_all(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &str, journal: &mut Vec<(PathBuf, PathBuf)>) -> Result<Restored, Error> {
+fn swap_all(
+    pack: &Pack,
+    chosen: &[usize],
+    root: &Path,
+    stage: &Path,
+    stamp: &str,
+    journal: &mut Vec<(PathBuf, PathBuf)>,
+    made: &mut Vec<PathBuf>,
+) -> Result<Restored, Error> {
     let mut record = Record { stamp: stamp.to_string(), ..Default::default() };
     if let Some(old) = Record::load(root) {
         record.older = old.kept(root);
@@ -1306,6 +1376,7 @@ fn swap_all(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &st
         let aside = aside_name(e, stamp);
         let scan = e.scan(root);
         let mut ra = RecordApp { key: e.key.to_string(), ..Default::default() };
+        let brought: std::collections::HashSet<Vec<u16>> = a.files.iter().map(|p| name_key(&p.path)).collect();
         // what is there now and belongs to what is brought back (the whole folder for some apps)
         for f in &scan.files {
             let take = e.aside_all
@@ -1313,9 +1384,9 @@ fn swap_all(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &st
                 // an extra only when the file brings it (offline songs stay unless new ones come)
                 || matches!(f.class, Class::Extra(k) if a.extras.iter().any(|x| x == e.extras[k].id))
                 || (f.class == Class::Locked && any(e.tied, &f.rel))
-                || a.files.iter().any(|p| p.path.eq_ignore_ascii_case(&f.rel));
+                || brought.contains(&name_key(&f.rel));
             if take {
-                move_file(&under(&folder, &f.rel), &under(&root.join(&aside), &f.rel), journal)?;
+                move_file(&under(&folder, &f.rel), &under(&root.join(&aside), &f.rel), journal, made)?;
                 ra.moved.push(f.rel.clone());
             }
         }
@@ -1325,17 +1396,19 @@ fn swap_all(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &st
             while p.pop() && p.starts_with(&folder) && p != folder && fs::remove_dir(&p).is_ok() {}
         }
         let base = stage.join(e.key);
+        let first = made.len();
         for f in &a.files {
-            move_file(&under(&base, &f.path), &under(&folder, &f.path), journal)?;
+            move_file(&under(&base, &f.path), &under(&folder, &f.path), journal, made)?;
             ra.written.push(f.path.clone());
         }
         for d in &a.dirs {
             let p = under(&folder, d);
             if !p.is_dir() {
-                fs::create_dir_all(&p)?;
+                make_dirs(&p, made)?;
                 ra.dirs.push(d.clone());
             }
         }
+        ra.made = made[first..].iter().filter_map(|p| rel_to(root, p)).collect();
         if !ra.moved.is_empty() {
             ra.aside = aside.clone();
             done.kept.push(aside);
@@ -1353,28 +1426,37 @@ pub fn undo(root: &Path) -> Result<(), Error> {
     for a in &rec.apps {
         let Some(e) = entry(&a.key).map(|i| &TABLE[i]) else { continue };
         let folder = e.folder(root);
+        let kept = root.join(&a.aside);
+        let moved: std::collections::HashSet<Vec<u16>> = a.moved.iter().map(|m| name_key(m)).collect();
         for w in a.written.iter().filter(|w| safe_rel(w)) {
+            // a file the restore replaced whose kept copy is no longer kept was already put back (an undo stopped
+            // half-way and asked again) or cannot come back: what is there now is never deleted
+            let replaced = moved.contains(&name_key(w));
+            if replaced && !(aside_ok(&a.aside) && under(&kept, w).is_file()) {
+                continue;
+            }
             let _ = fs::remove_file(under(&folder, w));
         }
         for d in a.dirs.iter().filter(|d| safe_rel(d)) {
             let _ = fs::remove_dir(under(&folder, d));
         }
-        if !aside_ok(&a.aside) {
-            continue;
-        }
-        let kept = root.join(&a.aside);
-        for m in a.moved.iter().filter(|m| safe_rel(m)) {
-            let (from, to) = (under(&kept, m), under(&folder, m));
-            if !from.is_file() {
-                continue;
+        if aside_ok(&a.aside) {
+            for m in a.moved.iter().filter(|m| safe_rel(m)) {
+                let (from, to) = (under(&kept, m), under(&folder, m));
+                if !from.is_file() {
+                    continue;
+                }
+                if let Some(d) = to.parent() {
+                    fs::create_dir_all(d)?;
+                }
+                let _ = fs::remove_file(&to);
+                fs::rename(&from, &to)?;
             }
-            if let Some(d) = to.parent() {
-                fs::create_dir_all(d)?;
-            }
-            let _ = fs::remove_file(&to);
-            fs::rename(&from, &to)?;
+            let _ = fs::remove_dir_all(&kept);
         }
-        let _ = fs::remove_dir_all(&kept);
+        // the folders the restore made for what it brought, once empty again (only inside the app's own folder)
+        let made: Vec<PathBuf> = a.made.iter().filter(|m| safe_rel(m)).map(|m| under(root, m)).filter(|p| p.starts_with(&folder)).collect();
+        remove_made(&made);
     }
     // earlier kept folders stay (they can still be deleted from the page)
     let rest = Record { stamp: String::new(), apps: vec![], older: rec.older.clone() };
@@ -1902,6 +1984,79 @@ mod tests {
     }
 
     #[test]
+    fn an_undo_stopped_half_way_can_be_run_again_without_loss() {
+        let t = tmp("undo-again");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Music\library.json"), b"this PC's playlists");
+        put(&dst.join(r"Music\queue.json"), b"this PC's queue");
+        let music = pack.apps.iter().position(|a| TABLE[a.entry].key == "music").unwrap();
+        restore(&pack, &[music], &dst, "s1", &no(), &mut |_, _| {}).unwrap();
+        // something holds the place of queue.json: the undo puts library.json back, then stops
+        put(&dst.join(r"Music\queue.json\in the way"), b"x");
+        assert!(undo(&dst).is_err());
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).unwrap(), b"this PC's playlists");
+        // the person clears the way and asks again: what was already put back must stay
+        fs::remove_dir_all(dst.join(r"Music\queue.json")).unwrap();
+        undo(&dst).unwrap();
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).ok().as_deref(), Some(&b"this PC's playlists"[..]), "the person's own data was deleted");
+        assert_eq!(fs::read(dst.join(r"Music\queue.json")).unwrap(), b"this PC's queue");
+        assert!(!dst.join(r"Music\settings.json").exists() && Record::load(&dst).is_none());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_stops_the_save() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = tmp("held");
+        let src = t.0.join("src");
+        fill(&src);
+        // another program holds the file and lets nobody read it
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(src.join(r"Music\library.json")).unwrap();
+        let file = t.0.join("h.plumepack");
+        let r = save(&src, &[plan("music")], &file, None, &info(), &no(), &mut |_, _| {});
+        drop(held);
+        let kept = Pack::open(&file, None).ok().map(|p| p.apps[0].files.iter().any(|f| f.path == "library.json"));
+        assert!(matches!(r, Err(Error::Io(_))), "saved without library.json: {kept:?}");
+        assert!(!file.exists() && !part_of(&file).exists());
+        // a file that went away since the scan is simply not there
+        let gone = src.join(r"Music\lyrics\gone.lrc");
+        put(&gone, b"x");
+        let mut once = false;
+        save(&src, &[plan("music")], &file, None, &info(), &no(), &mut |_, _| {
+            if !once {
+                once = true;
+                fs::remove_file(&gone).unwrap();
+            }
+        })
+        .unwrap();
+        assert!(Pack::open(&file, None).unwrap().apps[0].files.iter().all(|f| f.path != "lyrics/gone.lrc"));
+    }
+
+    #[test]
+    fn a_file_that_grows_during_the_save_still_opens() {
+        let t = tmp("grow");
+        let src = t.0.join("src");
+        fill(&src);
+        let p = src.join(r"Music\lyrics\grows.json");
+        put(&p, b"small");
+        let big = vec![b'a'; (DEFLATE_MAX + 10) as usize];
+        let file = t.0.join("g.plumepack");
+        let mut once = false;
+        // the app writes the file again, bigger, between the scan and the read
+        save(&src, &[plan("music")], &file, None, &info(), &no(), &mut |_, _| {
+            if !once {
+                once = true;
+                fs::write(&p, &big).unwrap();
+            }
+        })
+        .unwrap();
+        let pack = Pack::open(&file, None).expect("the file it just wrote opens");
+        let dst = t.0.join("dst");
+        restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        assert!(fs::read(dst.join(r"Music\lyrics\grows.json")).unwrap() == big);
+    }
+
+    #[test]
     fn a_file_cannot_ask_for_absurd_work_or_space() {
         // Argon2id: at most four times what Plume itself asks
         let salt = [7u8; 16];
@@ -1938,6 +2093,116 @@ mod tests {
         let m = TABLE[entry("music").unwrap()].scan(&t.0);
         assert_eq!(m.size(Class::Extra(0)), 5000);
         assert!(!m.locked && m.size(Class::Out) == 300);
+    }
+
+    #[test]
+    fn a_failed_restore_leaves_no_empty_folder_behind() {
+        let t = tmp("failed-folders");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Music\library.json"), b"this PC's playlists");
+        put(&dst.join(r"Notepad\settings.json"), b"this PC's notepad");
+        // a copy kept by an earlier restore sits where Plume Notepad's would go: the restore stops at Plume Notepad
+        put(&dst.join(r"Notepad (before restore s)\settings.json"), b"kept earlier");
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        assert!(restore(&pack, &all, &dst, "s", &no(), &mut |_, _| {}).is_err());
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).unwrap(), b"this PC's playlists");
+        assert_eq!(fs::read(dst.join(r"Notepad\settings.json")).unwrap(), b"this PC's notepad");
+        // what was there before stays, what the restore made empty goes
+        assert_eq!(fs::read(dst.join(r"Notepad (before restore s)\settings.json")).unwrap(), b"kept earlier");
+        let left: Vec<String> = fs::read_dir(&dst).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert!(!dst.join("Music (before restore s)").exists(), "empty kept folder left: {left:?}");
+        let music: Vec<String> = fs::read_dir(dst.join("Music")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(music, ["library.json"], "empty folders left in Plume Music's folder");
+    }
+
+    #[test]
+    fn an_undo_leaves_no_empty_folder_the_restore_made() {
+        let t = tmp("undo-folders");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        // Plume Music's folder was there (empty) before: it stays; Plume Notepad's was not
+        fs::create_dir_all(dst.join("Music")).unwrap();
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        restore(&pack, &all, &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        assert!(dst.join(r"Music\lyrics\0001.lrc").is_file() && dst.join(r"Notepad\tabs").is_dir());
+        undo(&dst).unwrap();
+        assert!(dst.join("Music").is_dir(), "a folder that was there before was removed");
+        assert!(!dst.join(r"Music\lyrics").exists(), "empty folder left: Music\\lyrics");
+        assert!(!dst.join("Notepad").exists(), "empty folder left: Notepad");
+    }
+
+    #[test]
+    fn names_differing_only_by_accented_case_are_the_same_file() {
+        let t = tmp("accents");
+        let src = t.0.join("src");
+        fill(&src);
+        put(&src.join(r"Music\lyrics\été.lrc"), b"from the old PC");
+        let file = t.0.join("a.plumepack");
+        save(&src, &[plan("music")], &file, None, &info(), &no(), &mut |_, _| {}).unwrap();
+        let pack = Pack::open(&file, None).unwrap();
+        let dst = t.0.join("dst");
+        // this PC has the same file, written with a capital É (Windows sees one file)
+        put(&dst.join(r"Music\lyrics\Été.lrc"), b"this PC's lyrics");
+        put(&dst.join(r"Music\queue.json"), b"this PC's queue");
+        restore(&pack, &[0], &dst, "s1", &no(), &mut |_, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(r"Music\lyrics\été.lrc")).unwrap(), b"from the old PC");
+        // an undo stopped half-way (after putting Été.lrc back), then asked again: Été.lrc must stay
+        put(&dst.join(r"Music\queue.json\in the way"), b"x");
+        assert!(undo(&dst).is_err());
+        assert_eq!(fs::read(dst.join(r"Music\lyrics\Été.lrc")).unwrap(), b"this PC's lyrics");
+        fs::remove_dir_all(dst.join(r"Music\queue.json")).unwrap();
+        undo(&dst).unwrap();
+        assert_eq!(fs::read(dst.join(r"Music\lyrics\Été.lrc")).ok().as_deref(), Some(&b"this PC's lyrics"[..]), "the person's own data was deleted");
+        // a file listing the same name twice, once with É and once with é, is refused (they are one file on Windows)
+        remanifest(&file, |v| {
+            let files = v["apps"][0]["files"].as_array_mut().unwrap();
+            let k = files.iter().position(|f| f["path"] == "lyrics/été.lrc").unwrap();
+            let mut twice = files[k].clone();
+            twice["path"] = json!("lyrics/Été.lrc");
+            twice["offset"] = json!(files[k]["offset"].as_u64().unwrap() + files[k]["stored"].as_u64().unwrap());
+            twice["stored"] = json!(0);
+            twice["size"] = json!(0);
+            twice["method"] = json!("store");
+            twice["sha256"] = json!(hex(&Sha256::digest(b"")));
+            files.insert(k + 1, twice);
+        });
+        assert_eq!(Pack::open(&file, None).err(), Some(Error::Damaged));
+        let same = |a: &str, b: &str| name_key(a) == name_key(b);
+        assert!(same("lyrics/Été.lrc", "LYRICS/été.LRC") && !same("a/été", "a/ete") && same("Σ", "σ") && !same("a", "b"));
+    }
+
+    #[test]
+    fn name_keys_follow_windows() {
+        use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
+        let os_same = |a: &[u16], b: &[u16]| unsafe { CompareStringOrdinal(a, b, true) == CSTR_EQUAL };
+        // every character of the basic plane, against its lower case: equal keys exactly when Windows says one name
+        for u in (0u32..=0xffff).filter(|u| !(0xd800..0xe000).contains(u)) {
+            let c = char::from_u32(u).unwrap();
+            let mut l = c.to_lowercase();
+            let (Some(l), None) = (l.next(), l.next()) else { continue };
+            let (a, b) = (c.to_string(), l.to_string());
+            let (ua, ub): (Vec<u16>, Vec<u16>) = (a.encode_utf16().collect(), b.encode_utf16().collect());
+            assert_eq!(name_key(&a) == name_key(&b), os_same(&ua, &ub), "U+{u:04X}");
+            assert!(os_same(&ua, &name_key(&a)), "U+{u:04X}");
+        }
+    }
+
+    #[test]
+    fn plume_viewer_does_not_claim_its_settings_travel() {
+        let t = tmp("viewer");
+        // what Plume Viewer keeps: its ID, token, sealed key and settings (viewer.json), and its line for the hub's
+        // Today page
+        put(&t.0.join(r"Viewer\viewer.json"), br#"{"id":"123456789","token":"0123456789abcdef0123456789abcdef","pw_sealed":"00","autostart":true}"#);
+        put(&t.0.join(r"Viewer\today.json"), br#"{"pid":1,"lines":[]}"#);
+        let e = &TABLE[entry("viewer").unwrap()];
+        let s = e.scan(&t.0);
+        assert!(s.locked);
+        let taken: Vec<&str> = s.taken(&[]).map(|f| f.rel.as_str()).collect();
+        assert_eq!(taken, ["today.json"], "only the Today line can travel");
+        assert!(e.what.starts_with("Not its settings"), "the page says Plume Viewer's settings travel: {}", e.what);
+        // a file made by Plume 1.6 to 1.8.1, which carried Plume Viewer's today.json, still opens
+        assert!(Pack::open(&forge(&t.0, "1.8.1", "viewer", "today.json"), None).is_ok());
     }
 
     #[test]

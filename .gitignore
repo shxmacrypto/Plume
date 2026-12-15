@@ -5,6 +5,9 @@
 # Release binaries go to GitHub Releases, not to git
 /dist/
 
+# Videos of "what's new" are release assets (uploaded by release.ps1), never in git
+/docs/whatsnew/*/*.mp4
+
 # Temporary / editor files
 *.part
 *.tmp

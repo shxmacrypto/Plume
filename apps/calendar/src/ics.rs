@@ -1,12 +1,12 @@
 //! iCalendar files (.ics, RFC 5545): read and written by hand. Folded lines, escaped text, dates with and without a
-//! zone, all-day dates, durations, RRULE / EXDATE / RECURRENCE-ID, VALARM reminders, and VTIMEZONE blocks (used when
+//! zone, all-day dates, durations, RRULE / RDATE / EXDATE / RECURRENCE-ID, VALARM reminders, and VTIMEZONE blocks (used when
 //! Windows does not know the zone's name: its standard offset is kept).
 
 use crate::{
     date::{DAY, Date, Wall},
     model::Event,
-    recur::RRule,
-    tz::{Zone, parse_offset},
+    recur::{RRule, Until},
+    tz::{self, Zone, parse_offset},
 };
 use std::collections::HashMap;
 
@@ -249,9 +249,14 @@ fn parse_dt(value: &str, tzid: Option<&str>, value_type: Option<&str>, zones: &H
     Some((Zone::local().to_utc(wall), false, String::new()))
 }
 
-/// A list of dates (EXDATE can hold several).
-fn parse_dt_list(l: &Line, zones: &HashMap<String, Zone>) -> Vec<i64> {
-    l.value.split(',').filter_map(|v| parse_dt(v, l.param("TZID"), l.param("VALUE"), zones).map(|x| x.0)).collect()
+/// A list of dates (EXDATE and RDATE can hold several; an RDATE period "start/end" counts by its start).
+fn parse_dt_list(l: &Line, zones: &HashMap<String, Zone>) -> Vec<(i64, bool, String)> {
+    l.value.split(',').filter_map(|v| parse_dt(v.split('/').next().unwrap_or(v), l.param("TZID"), l.param("VALUE"), zones)).collect()
+}
+
+/// The date on the wall clock of `tzid` ("" = the PC's zone) at the instant `t`.
+fn wall_date(t: i64, tzid: &str) -> Date {
+    Zone::find(tzid).unwrap_or_else(Zone::local).to_wall(t).date
 }
 
 /// Colors written as "#rrggbb" (or the few CSS names calendars use).
@@ -285,6 +290,9 @@ struct Draft {
     start: Option<(i64, bool, String)>,
     end: Option<i64>,
     duration: Option<i64>,
+    /// EXDATE and RDATE values as written (instant, a date?, tzid): put in the series' form at the end.
+    exdates: Vec<(i64, bool, String)>,
+    rdates: Vec<(i64, bool, String)>,
     cancelled: bool,
     alarms: Vec<Alarm>,
 }
@@ -390,7 +398,8 @@ pub fn parse(text: &str) -> Parsed {
             "DTEND" => d.end = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones).map(|x| x.0),
             "DURATION" => d.duration = parse_duration(&l.value),
             "RRULE" => d.ev.rrule = RRule::parse(&l.value),
-            "EXDATE" => d.ev.exdates.extend(parse_dt_list(l, &zones)),
+            "EXDATE" => d.exdates.extend(parse_dt_list(l, &zones)),
+            "RDATE" => d.rdates.extend(parse_dt_list(l, &zones)),
             "RECURRENCE-ID" => d.ev.recurrence_id = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones).map(|x| x.0),
             "STATUS" => d.cancelled = l.value.trim().eq_ignore_ascii_case("CANCELLED"),
             "COLOR" | "X-PLUME-COLOR" => d.ev.color = color_of(&l.value).or(d.ev.color.take()),
@@ -441,6 +450,27 @@ fn finish(d: Draft) -> Option<Event> {
     };
     if all_day && ev.end <= ev.start {
         ev.end = ev.start + DAY;
+    }
+    // EXDATE / RDATE in the series' form, else they never match an occurrence: a date on a timed series names that
+    // day's occurrence (at the series' time), a time on an all-day series names its day (a UTC time there stands for
+    // the writer's midnight: the nearest one)
+    let zone = ev.zone();
+    let secs = zone.to_wall(start).secs;
+    let form = |(t, day, tzid): (i64, bool, String)| match (all_day, day) {
+        (false, true) => zone.to_utc(Wall { date: Date::from_days(t.div_euclid(DAY)), secs }),
+        (true, false) if tzid == "UTC" => (t + DAY / 2).div_euclid(DAY) * DAY,
+        (true, false) => wall_date(t, &tzid).days() * DAY,
+        _ => t,
+    };
+    ev.exdates.extend(d.exdates.into_iter().map(form));
+    ev.rdates = d.rdates.into_iter().map(form).collect();
+    // an all-day series ending on a UTC time (some programs write the last day's local midnight, 23:00 the day before
+    // east of UTC): its last day is the later of that time's day in UTC and on the PC's clock
+    if all_day
+        && let Some(r) = ev.rrule.as_mut()
+        && let Some(Until::Utc(u)) = r.until
+    {
+        r.until = Some(Until::Date(Date::from_days(u.div_euclid(DAY)).max(tz::date_at(&Zone::local(), u))));
     }
     if ev.uid.is_empty() {
         ev.uid = format!("{}-{}@plume", start, crate::model::hash(&ev.title));
@@ -510,14 +540,18 @@ pub fn write(name: &str, color: Option<&str>, events: &[Event]) -> String {
     }
     drop(put);
     s.push_str(&tz_blocks);
+    // a changed occurrence names the one it replaces the way its series writes its dates
+    let series: HashMap<&str, &Event> = events.iter().filter(|m| m.recurrence_id.is_none()).map(|m| (m.uid.as_str(), m)).collect();
     for ev in events {
-        s.push_str(&write_event(ev));
+        s.push_str(&write_event(ev, ev.recurrence_id.and_then(|_| series.get(ev.uid.as_str()).copied())));
     }
     s.push_str("END:VCALENDAR\r\n");
     s
 }
 
-pub fn write_event(ev: &Event) -> String {
+/// One event; `series`: for a changed occurrence, its series (RECURRENCE-ID takes the series' form: RFC 5545 wants
+/// the same value type as DTSTART, and an all-day date would no longer match a timed occurrence when read back).
+fn write_event(ev: &Event, series: Option<&Event>) -> String {
     let mut s = String::new();
     let mut put = |line: String| s.push_str(&fold(&line));
     put("BEGIN:VEVENT".into());
@@ -526,7 +560,7 @@ pub fn write_event(ev: &Event) -> String {
     put(dt_prop("DTSTART", ev.start, ev));
     put(dt_prop("DTEND", ev.end.max(ev.start), ev));
     if let Some(r) = ev.recurrence_id {
-        put(dt_prop("RECURRENCE-ID", r, ev));
+        put(dt_prop("RECURRENCE-ID", r, series.unwrap_or(ev)));
     }
     put(format!("SUMMARY:{}", escape(&ev.title)));
     if !ev.location.is_empty() {
@@ -540,6 +574,9 @@ pub fn write_event(ev: &Event) -> String {
     }
     if let Some(r) = &ev.rrule {
         put(format!("RRULE:{}", r.to_ics()));
+    }
+    for x in &ev.rdates {
+        put(dt_prop("RDATE", *x, ev));
     }
     for x in &ev.exdates {
         put(dt_prop("EXDATE", *x, ev));
@@ -646,6 +683,49 @@ END:VCALENDAR\r\n";
             assert_eq!(a.notes, b.notes);
             assert_eq!(a.location, b.location);
         }
+    }
+
+    /// N3: a changed occurrence names the one it replaces the way its series is written (RFC 5545: same value type
+    /// as DTSTART), even when it was made all-day or given hours; read back, it still replaces it.
+    #[test]
+    fn changed_occurrences_keep_the_form_of_their_series() {
+        let paris = Zone::find("Europe/Paris").unwrap();
+        let start = paris.to_utc(Wall::new(Date::new(2026, 11, 2), 18, 0, 0));
+        let yoga = Event {
+            uid: "s1".into(),
+            title: "Yoga".into(),
+            start,
+            end: start + 3600,
+            tzid: "Europe/Paris".into(),
+            rrule: RRule::parse("FREQ=WEEKLY"),
+            ..Default::default()
+        };
+        // the second Monday becomes a whole day
+        let rid = start + 7 * DAY;
+        let day = Date::new(2026, 11, 9).days() * DAY;
+        let whole =
+            Event { uid: "s1".into(), title: "Yoga day".into(), all_day: true, start: day, end: day + DAY, recurrence_id: Some(rid), ..Default::default() };
+        // an all-day series whose second Tuesday gets hours
+        let d0 = Date::new(2026, 11, 3).days() * DAY;
+        let bins =
+            Event { uid: "s2".into(), title: "Bins".into(), all_day: true, start: d0, end: d0 + DAY, rrule: RRule::parse("FREQ=WEEKLY"), ..Default::default() };
+        let t = paris.to_utc(Wall::new(Date::new(2026, 11, 10), 7, 0, 0));
+        let early = Event {
+            uid: "s2".into(),
+            title: "Bins early".into(),
+            start: t,
+            end: t + 1800,
+            tzid: "Europe/Paris".into(),
+            recurrence_id: Some(d0 + 7 * DAY),
+            ..Default::default()
+        };
+        let text = write("T", None, &[yoga, whole, bins, early]);
+        assert!(text.contains("RECURRENCE-ID;TZID=Europe/Paris:20261109T180000\r\n"), "{text}");
+        assert!(text.contains("RECURRENCE-ID;VALUE=DATE:20261110\r\n"), "{text}");
+        let back = parse(&text);
+        let rid_of = |uid: &str| back.events.iter().find(|e| e.uid == uid && e.recurrence_id.is_some()).and_then(|e| e.recurrence_id);
+        assert_eq!(rid_of("s1"), Some(rid));
+        assert_eq!(rid_of("s2"), Some(d0 + 7 * DAY));
     }
 
     #[test]

@@ -282,7 +282,9 @@ impl App {
             Modal::End { name, targets } => {
                 let ok = targets.iter().filter(|t| t.ok.is_ok()).count();
                 let blocked: Vec<Why> = targets.iter().filter_map(|t| t.ok.err()).collect();
-                let why = blocked.iter().find(|w| **w != Why::Gone).or(blocked.first()).copied();
+                // the reason something can be done about first: administrator rights
+                let why = blocked.iter().find(|w| **w == Why::Elevated).or(blocked.iter().find(|w| **w != Why::Gone)).or(blocked.first()).copied();
+                let restart = why == Some(Why::Elevated) && !self.admin;
                 let reason = why.map(|w| {
                     tr(match w {
                         Why::Elevated => "It runs as administrator. To end it, open Plume Task as administrator.",
@@ -317,7 +319,14 @@ impl App {
                 c.text(&title, rect(x + 54.0, y + 28.0, inner - 28.0, 30.0), Font::Large, p.t1, Align::Left);
                 c.text_block(&body, rect(x + 24.0, y + 70.0, inner, bh), Font::Body, p.t2);
                 let by = b.bottom() - 24.0 - 36.0;
-                if ok == 0 {
+                let label = tr("Restart as administrator");
+                if ok == 0 && restart {
+                    // what helps first: the restart, then Close
+                    let rw = self.pill_w(c, label, false);
+                    let cw = self.pill_w(c, tr("Close"), false);
+                    self.pill(c, rect(b.right() - 24.0 - rw, by, rw, 36.0), label, None, Some(p.accent), true, Hit::Elevate);
+                    self.pill(c, rect(b.right() - 24.0 - rw - 10.0 - cw, by, cw, 36.0), tr("Close"), None, None, true, Hit::ModalCancel);
+                } else if ok == 0 {
                     let cw = self.pill_w(c, tr("Close"), false);
                     self.pill(c, rect(b.right() - 24.0 - cw, by, cw, 36.0), tr("Close"), None, Some(p.accent), true, Hit::ModalCancel);
                 } else {
@@ -325,7 +334,67 @@ impl App {
                     let cw = self.pill_w(c, tr("Cancel"), false);
                     self.pill(c, rect(b.right() - 24.0 - ew, by, ew, 36.0), tr("End task"), None, Some(p.red), true, Hit::ModalOk);
                     self.pill(c, rect(b.right() - 24.0 - ew - 10.0 - cw, by, cw, 36.0), tr("Cancel"), None, None, true, Hit::ModalCancel);
+                    if restart {
+                        // the others too, with administrator rights: on the left, apart from the answer
+                        let rw = self.pill_w(c, label, false);
+                        self.pill(c, rect(x + 24.0, by, rw, 36.0), label, None, None, true, Hit::Elevate);
+                    }
                 }
+            }
+            Modal::Admin => {
+                let body = tr("Only an administrator can change this one. Plume Task can open again with administrator rights; Windows asks you first.");
+                let bh = c.text_height(body, inner, Font::Body);
+                let mh = 28.0 + 30.0 + 12.0 + bh + 28.0 + 36.0 + 24.0;
+                let y = ((h - mh) / 2.0).max(20.0);
+                let b = rect(x, y, mw, mh);
+                self.dialog_box(c, b);
+                c.icon(&ic::WARN, rect(x + 24.0, y + 32.0, 22.0, 22.0), p.orange);
+                c.text(tr("Restart as administrator?"), rect(x + 54.0, y + 28.0, inner - 28.0, 30.0), Font::Large, p.t1, Align::Left);
+                c.text_block(body, rect(x + 24.0, y + 70.0, inner, bh), Font::Body, p.t2);
+                let by = b.bottom() - 24.0 - 36.0;
+                let label = tr("Restart as administrator");
+                let rw = self.pill_w(c, label, false);
+                let cw = self.pill_w(c, tr("Cancel"), false);
+                self.pill(c, rect(b.right() - 24.0 - rw, by, rw, 36.0), label, None, Some(p.accent), true, Hit::ModalOk);
+                self.pill(c, rect(b.right() - 24.0 - rw - 10.0 - cw, by, cw, 36.0), tr("Cancel"), None, None, true, Hit::ModalCancel);
+            }
+            Modal::AddStart { apps } => {
+                // the installed Plume apps that do not start yet, three to a line; a sentence when there is none
+                let body = if apps.is_empty() {
+                    tr("Every Plume app you have installed already starts with Windows.")
+                } else {
+                    tr("Choose an app: it will open by itself when you sign in to Windows.")
+                };
+                let bh = c.text_height(body, inner, Font::Body);
+                let cols = 3usize;
+                let rows = apps.len().div_ceil(cols);
+                let grid_h = if rows == 0 { 0.0 } else { rows as f32 * 44.0 + 8.0 };
+                let mh = 28.0 + 30.0 + 12.0 + bh + 16.0 + grid_h + 12.0 + 36.0 + 24.0;
+                let y = ((h - mh) / 2.0).max(20.0);
+                let b = rect(x, y, mw, mh);
+                self.dialog_box(c, b);
+                c.icon(&ic::ROCKET, rect(x + 24.0, y + 32.0, 22.0, 22.0), p.accent);
+                c.text(tr("Add a Plume app"), rect(x + 54.0, y + 28.0, inner - 28.0, 30.0), Font::Large, p.t1, Align::Left);
+                c.text_block(body, rect(x + 24.0, y + 70.0, inner, bh), Font::Body, p.t2);
+                let gy = y + 70.0 + bh + 16.0;
+                let cw = (inner - (cols as f32 - 1.0) * 8.0) / cols as f32;
+                for (k, s) in apps.iter().enumerate() {
+                    let (col, row) = (k % cols, k / cols);
+                    let r = rect(x + 24.0 + col as f32 * (cw + 8.0), gy + row as f32 * 44.0, cw, 36.0);
+                    self.pill(c, r, s.name, Some(&icons::PLUS), None, true, Hit::StartPick(k));
+                }
+                let by = b.bottom() - 24.0 - 36.0;
+                let label = if apps.is_empty() { tr("Close") } else { tr("Cancel") };
+                let lw = self.pill_w(c, label, false);
+                self.pill(
+                    c,
+                    rect(b.right() - 24.0 - lw, by, lw, 36.0),
+                    label,
+                    None,
+                    if apps.is_empty() { Some(p.accent) } else { None },
+                    true,
+                    Hit::ModalCancel,
+                );
             }
             Modal::Details { title, fields, path } => {
                 let kw = 130.0;

@@ -75,5 +75,11 @@
 "73": "Henüz bir şey yok",
 "74": "Gönderdiğiniz veya aldığınız dosyalar, metinler ve bağlantılar burada görünür.",
 "75": "Dosyaların nereye gittiği, metin ve bağlantılara ne olduğu ve dil.",
-"76": "Bu bilgisayarda {} ({}) için yeterli boş alan yok"
+"76": "Bu bilgisayarda {} ({}) için yeterli boş alan yok",
+"77": "{} telefonlarınıza tek bir ZIP dosyası olarak sunuldu",
+"78": "{} boş: gönderilecek bir şey yok.",
+"79": "{} tek klasör olarak gönderilemeyecek kadar büyük. Bunun yerine içindeki klasörleri gönderin.",
+"80": "{} içindeki bazı öğeler dışarıda kaldı: bağlantılar veya okunamayan dosyalar.",
+"81": "{} okunamıyor",
+"82": "Bir seferde en çok {} dosya sunulabilir. Dışarıda kalanlar: {}. Bunun yerine klasörlerini gönderin."
 }

@@ -148,5 +148,11 @@
 "146": "WebM vereist VP9 of AV1",
 "147": "Windows kan deze afbeelding niet lezen (de codec ontbreekt misschien)",
 "148": "FFmpeg is gestopt met een fout",
-"149": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd"
+"149": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
+"150": "MOV kan geen Opus-geluid bevatten",
+"151": "netwerk niet beschikbaar",
+"152": "kan de downloadserver niet bereiken",
+"153": "download te groot",
+"154": "download afgebroken",
+"155": "ffmpeg.exe niet gevonden in het archief"
 }

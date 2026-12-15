@@ -286,8 +286,10 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
             let old = app.model.borrow().set.clone();
             let mut v = serde_json::to_value(&old).unwrap_or_default();
             v[cmd["key"].as_str().unwrap_or("")] = cmd["value"].clone();
-            match serde_json::from_value(v) {
-                Ok(new) => {
+            match serde_json::from_value::<crate::settings::Settings>(v) {
+                Ok(mut new) => {
+                    // (not in the file: kept as it was)
+                    new.hold = old.hold;
                     app.model.borrow_mut().set = new;
                     app.settings_changed(&old, cx);
                     json!({ "ok": true })

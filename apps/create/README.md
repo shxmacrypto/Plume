@@ -55,8 +55,12 @@ the colours used lately, a colour picker (hue, saturation, brightness, opacity, 
 **Files**
 - Project: `.plumecreate`, one JSON file holding the layers and their pictures (PNG inside, each picture once).
 - Export: PNG (keeps transparency), JPEG (quality; transparent parts become white), WebP (written without loss by
-  the pure-Rust image-webp encoder; a quality under 95 rounds the colours a little for a smaller file), at any size.
+  the pure-Rust image-webp encoder; a quality under 95 rounds the colours a little for a smaller file), up to
+  16 000 px a side (drawn in bands, so a big export does not need several times the picture in memory).
   An export never replaces a file: "name (2).png" and so on.
+- Pictures and projects dropped from Explorer onto the window; Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste layers
+  (inside the app) and pictures (with other apps, through the clipboard).
+- Closing the window, starting another document or opening one asks first when changes are not saved.
 - Undo and redo for everything (80 steps, old ones dropped past 1.5 GB of pictures).
 
 ## How it works
@@ -88,7 +92,6 @@ the colours used lately, a colour picker (hue, saturation, brightness, opacity, 
 
 ## Not there yet
 
-- Drag and drop from Explorer onto the window, pasting a picture from the clipboard.
 - Curves with points (levels are there), adjustment layers, layer effects on pictures and shapes (stroke, shadow),
   text on a path, more than one text style inside a text layer.
 - Painting on a mask with the brush and eraser (it is done with the Remove background tool's brush).

@@ -458,7 +458,7 @@ impl App {
         what.push_str(tr("Nothing else: no account, no file path, nothing about your PC."));
         // every song sent, one line each, in a list that scrolls
         let lines: Vec<String> = s.songs.iter().enumerate().map(|(i, x)| share_line(x, s.from_file_name.get(i).copied().unwrap_or(false))).collect();
-        let list_h = lines.len().min(LIST_ROWS) as f32 * LIST_ROW + 12.0;
+        let full_list = lines.len().min(LIST_ROWS) as f32 * LIST_ROW + 12.0;
         let status = match &a.stage {
             ShareStage::Ask => None,
             ShareStage::Sending => Some((tr("Sending…").to_string(), p.t2)),
@@ -468,7 +468,12 @@ impl App {
         let body_h = c.text_height(&what, iw, Font::Small) + 8.0;
         let status_h = status.as_ref().map_or(0.0, |(t, _)| c.text_height(t, iw, Font::BodyBold) + 14.0);
         let fields_h = if asking { 2.0 * 66.0 } else { 0.0 };
-        let mh = 72.0 + body_h + list_h + 10.0 + fields_h + status_h + 72.0;
+        // in a short window the list of songs (it scrolls) gives up rows, down to one, so that the dialog and its
+        // buttons stay on screen (before: 8 rows always; in a long language, or with a sentence after a failed send,
+        // Send and Cancel went below the window)
+        let rest = 72.0 + body_h + 10.0 + fields_h + status_h + 72.0;
+        let list_h = full_list.min((h - 20.0 - rest).max(LIST_ROW + 12.0));
+        let mh = rest + list_h;
         let b = rect((w - mw) / 2.0, ((h - mh) / 2.0).max(10.0), mw, mh);
         if self.set.glass {
             self.glass_copy(c, Pane::Menu);

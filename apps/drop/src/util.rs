@@ -60,8 +60,9 @@ pub fn safe_name(raw: &str) -> String {
     let s = s.trim_start().to_string();
     let mut s = if s.is_empty() { "file".to_string() } else { s };
     let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit());
+    // COM1 … COM9, COM¹ COM² COM³, the same for LPT
+    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| matches!(n, "¹" | "²" | "³") || (n.len() == 1 && n.as_bytes()[0].is_ascii_digit()));
+    let reserved = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str()) || numbered("COM") || numbered("LPT");
     if reserved {
         s.insert(0, '_');
     }
@@ -135,7 +136,9 @@ pub fn url_decode(s: &str) -> String {
         match b[i] {
             b'+' => out.push(b' '),
             b'%' if i + 2 < b.len() => {
-                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                // two hex digits, nothing else ("+1" would pass from_str_radix)
+                let digits = b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit();
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().filter(|_| digits).and_then(|h| u8::from_str_radix(h, 16).ok());
                 match hex {
                     Some(v) => {
                         out.push(v);
@@ -241,6 +244,30 @@ mod tests {
     }
 
     #[test]
+    fn device_names_beyond_digits_are_reserved_too() {
+        // Windows also keeps COM¹ COM² COM³ LPT¹ LPT² LPT³ and the console's CONIN$ CONOUT$ for devices
+        assert_eq!(safe_name("COM¹"), "_COM¹");
+        assert_eq!(safe_name("lpt³.txt"), "_lpt³.txt");
+        assert_eq!(safe_name("CONIN$"), "_CONIN$");
+        assert_eq!(safe_name("conout$.log"), "_conout$.log");
+        assert_eq!(safe_name("COM¹2.txt"), "COM¹2.txt");
+        assert_eq!(safe_name("CONOUT.txt"), "CONOUT.txt");
+    }
+
+    #[test]
+    fn a_name_from_a_phone_is_always_a_file_of_the_folder() {
+        let dir = std::env::temp_dir().join(format!("plume-drop-test-{}", random_text(8)));
+        std::fs::create_dir_all(&dir).unwrap();
+        for raw in ["COM¹", "LPT²", "CONIN$", "CONOUT$", "com9", "NUL"] {
+            let claimed = claim_name(&dir, &safe_name(raw));
+            let listed: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+            let name = claimed.as_ref().ok().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+            assert!(name.as_ref().is_some_and(|n| listed.contains(n)), "{raw}: {claimed:?}, folder: {listed:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn claimed_names() {
         let dir = std::env::temp_dir().join(format!("plume-drop-test-{}", random_text(8)));
         std::fs::create_dir_all(&dir).unwrap();
@@ -278,6 +305,14 @@ mod tests {
         assert_eq!(url_decode("100%"), "100%");
         assert_eq!(url_decode("%zz"), "%zz");
         assert_eq!(url_encode("été 1.jpg"), "%C3%A9t%C3%A9%201.jpg");
+    }
+
+    #[test]
+    fn only_two_hex_digits_make_an_escape() {
+        // the "%" stays, the "+" is a space as anywhere else
+        assert_eq!(url_decode("%+1a"), "% 1a");
+        assert_eq!(url_decode("%-1"), "%-1");
+        assert_eq!(url_decode("%41%4"), "A%4");
     }
 
     #[test]

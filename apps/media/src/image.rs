@@ -195,6 +195,9 @@ fn meta_u32(r: &IWICMetadataQueryReader, name: &str) -> Option<u32> {
     u32::try_from(&v).ok()
 }
 
+/// Largest canvas of an animated GIF, in pixels (256 MB).
+const GIF_MAX_PX: u64 = 64 << 20;
+
 /// The frames of an animated GIF, composed as they show (each frame only paints part of the picture).
 fn gif_frames(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, count: u32, max: u32) -> Result<Decoded, String> {
     unsafe {
@@ -204,6 +207,26 @@ fn gif_frames(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, count: u32, max
         let _ = first.GetSize(&mut fw, &mut fh);
         let w = meta.as_ref().and_then(|m| meta_u32(m, "/logscrdesc/Width")).filter(|v| *v > 0).unwrap_or(fw).max(1);
         let h = meta.as_ref().and_then(|m| meta_u32(m, "/logscrdesc/Height")).filter(|v| *v > 0).unwrap_or(fh).max(1);
+        // a damaged file can claim a picture of up to 65535 x 65535 (17 GB of canvas: failing to get it stops the
+        // app): past GIF_MAX_PX, the canvas is only what the frames cover, read from their headers
+        let (w, h) = if w as u64 * h as u64 <= GIF_MAX_PX {
+            (w, h)
+        } else {
+            let (mut uw, mut uh) = (1u32, 1u32);
+            for i in 0..count {
+                let Ok(f) = dec.GetFrame(i) else { break };
+                let fm = f.GetMetadataQueryReader().ok();
+                let get = |n: &str| fm.as_ref().and_then(|m| meta_u32(m, n)).unwrap_or(0);
+                let (mut a, mut b) = (0u32, 0u32);
+                let _ = f.GetSize(&mut a, &mut b);
+                uw = uw.max(get("/imgdesc/Left").saturating_add(a));
+                uh = uh.max(get("/imgdesc/Top").saturating_add(b));
+            }
+            (uw.min(w), uh.min(h))
+        };
+        if w as u64 * h as u64 > GIF_MAX_PX {
+            return Err("too big".into());
+        }
         let (cw, ch) = (w as usize, h as usize);
         let mut canvas = vec![0u8; cw * ch * 4];
         let mut frames = vec![];
@@ -218,6 +241,10 @@ fn gif_frames(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, count: u32, max
             let (left, top) = (get("/imgdesc/Left").unwrap_or(0) as usize, get("/imgdesc/Top").unwrap_or(0) as usize);
             let delay = get("/grctlext/Delay").unwrap_or(10);
             let disposal = get("/grctlext/Disposal").unwrap_or(0);
+            let (mut sw, mut sh) = (0u32, 0u32);
+            if frame.GetSize(&mut sw, &mut sh).is_err() || sw as u64 * sh as u64 > GIF_MAX_PX {
+                break;
+            }
             let saved = (disposal == 3).then(|| canvas.clone());
             let Some(px) = windows::core::Interface::cast::<IWICBitmapSource>(&frame).ok().and_then(|s| pixels(&s)) else { break };
             for y in 0..px.h as usize {
@@ -1358,6 +1385,64 @@ mod tests {
         let s = snap(&p, &[]);
         assert_eq!(s.size, (2, 3));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An animated GIF whose "logical screen" is `w` x `h`, with two black 2 x 2 frames at (1, 1).
+    fn gif(w: u16, h: u16) -> Vec<u8> {
+        let mut d = b"GIF89a".to_vec();
+        d.extend_from_slice(&w.to_le_bytes());
+        d.extend_from_slice(&h.to_le_bytes());
+        d.extend_from_slice(&[0x80, 0, 0, 0, 0, 0, 255, 255, 255]);
+        // 3-bit codes, a clear code before each pixel (the table never grows): clear, 0, ×4, end
+        let codes = [4u32, 0, 4, 0, 4, 0, 4, 0, 5];
+        let (mut bits, mut n, mut lzw) = (0u32, 0, vec![]);
+        for c in codes {
+            bits |= c << n;
+            n += 3;
+            while n >= 8 {
+                lzw.push(bits as u8);
+                bits >>= 8;
+                n -= 8;
+            }
+        }
+        if n > 0 {
+            lzw.push(bits as u8);
+        }
+        for _ in 0..2 {
+            d.extend_from_slice(&[0x21, 0xF9, 4, 0, 10, 0, 0, 0]);
+            d.extend_from_slice(&[0x2C, 1, 0, 1, 0, 2, 0, 2, 0, 0, 2, lzw.len() as u8]);
+            d.extend_from_slice(&lzw);
+            d.push(0);
+        }
+        d.push(0x3B);
+        d
+    }
+
+    /// A damaged GIF that claims an enormous picture around small frames: no canvas of that size is made (65535 x
+    /// 65535 would be 17 GB, and failing to get it stops the app), the frames show.
+    #[test]
+    fn gif_with_a_lying_size() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let dir = std::env::temp_dir().join(format!("plume-media-gif-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // a normal one first: the logical screen is kept when it is a sane size
+        let ok = dir.join("ok.gif");
+        std::fs::write(&ok, gif(40, 30)).unwrap();
+        let d = decode(&ok, 1920).expect("normal gif");
+        assert_eq!((d.frames.len(), d.full_w, d.full_h), (2, 40, 30));
+        // 12000 x 12000 (576 MB a canvas): the frames' own area is used
+        let big = dir.join("big.gif");
+        std::fs::write(&big, gif(12000, 12000)).unwrap();
+        let t = std::time::Instant::now();
+        let d = decode(&big, 1920);
+        let took = t.elapsed();
+        let _ = std::fs::remove_dir_all(&dir);
+        let d = d.expect("damaged gif");
+        assert_eq!((d.frames.len(), d.full_w, d.full_h), (2, 3, 3), "took {took:?}");
+        assert_eq!((d.frames[0].data[3], d.frames[0].data[(3 + 1) * 4 + 3]), (0, 255), "the frame is drawn at (1, 1)");
     }
 
     #[test]

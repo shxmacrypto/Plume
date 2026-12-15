@@ -231,7 +231,9 @@ impl Player {
             let stride = lock.GetStride().ok()?;
             let (mut size, mut ptr) = (0u32, std::ptr::null_mut());
             lock.GetDataPointer(&mut size, &mut ptr).ok()?;
-            if ptr.is_null() {
+            // the window copies h rows of `stride` bytes (the last one w × 4): the lock must hold them
+            let need = (stride as u64).checked_mul(self.h.saturating_sub(1) as u64)?.checked_add(self.w as u64 * 4)?;
+            if ptr.is_null() || stride < self.w.saturating_mul(4) || (size as u64) < need {
                 return None;
             }
             let data = std::slice::from_raw_parts(ptr, size as usize);
@@ -333,9 +335,50 @@ pub fn language_name(code: &str) -> String {
 /// Reads single frames of a video, scaled down (thumbnails, seek bar preview). Keep one open to read several.
 pub struct Frames {
     r: IMFSourceReader,
-    pub w: u32,
-    pub h: u32,
+    /// The shape of the first frames (each frame read carries its own size).
+    shape: Shape,
     pub duration: f64,
+}
+
+/// Where the picture lies in the frames a reader gives: `fw`×`fh` decoded (often padded to a multiple of 16),
+/// of which `w`×`h` from (`x`, `y`) are shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    fw: u32,
+    fh: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+/// The shape of a frame of `fw`×`fh` whose shown part is `area` (x, y, width, height) when the file says so.
+fn shape(fw: u32, fh: u32, area: Option<(i32, i32, i32, i32)>) -> Option<Shape> {
+    if fw == 0 || fh == 0 || fw as u64 * fh as u64 > FRAME_MAX_PX {
+        return None;
+    }
+    let inside = |(x, y, w, h): (i32, i32, i32, i32)| {
+        let (x, y, w, h) = (u32::try_from(x).ok()?, u32::try_from(y).ok()?, u32::try_from(w).ok()?, u32::try_from(h).ok()?);
+        (w > 0 && h > 0 && x.checked_add(w)? <= fw && y.checked_add(h)? <= fh).then_some(Shape { fw, fh, x, y, w, h })
+    };
+    Some(area.and_then(inside).unwrap_or(Shape { fw, fh, x: 0, y: 0, w: fw, h: fh }))
+}
+
+fn shape_of(t: &IMFMediaType) -> Option<Shape> {
+    unsafe {
+        let size = t.GetUINT64(&MF_MT_FRAME_SIZE).ok()?;
+        let area = [MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_GEOMETRIC_APERTURE].iter().find_map(|key| {
+            let mut a = [0u8; size_of::<MFVideoArea>()];
+            let mut n = 0u32;
+            t.GetBlob(key, &mut a, Some(&mut n)).ok()?;
+            if n as usize != a.len() {
+                return None;
+            }
+            let a: MFVideoArea = std::ptr::read_unaligned(a.as_ptr().cast());
+            Some((a.OffsetX.value as i32, a.OffsetY.value as i32, a.Area.cx, a.Area.cy))
+        });
+        shape((size >> 32) as u32, (size & 0xffff_ffff) as u32, area)
+    }
 }
 
 impl Frames {
@@ -350,14 +393,9 @@ impl Frames {
             t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).ok()?;
             t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;
             r.SetCurrentMediaType(first, None, &t).ok()?;
-            let cur = r.GetCurrentMediaType(first).ok()?;
-            let size = cur.GetUINT64(&MF_MT_FRAME_SIZE).ok()?;
-            let (w, h) = ((size >> 32) as u32, (size & 0xffff_ffff) as u32);
-            if w == 0 || h == 0 {
-                return None;
-            }
+            let shape = shape_of(&r.GetCurrentMediaType(first).ok()?)?;
             let duration = duration_of(&r);
-            Some(Frames { r, w, h, duration })
+            Some(Frames { r, shape, duration })
         }
     }
 
@@ -375,40 +413,69 @@ impl Frames {
                     return None;
                 }
                 let Some(sample) = sample else { continue };
+                // a stream can change size midway: each sample has the size of the type current when it came
+                let shape = self.r.GetCurrentMediaType(first).ok().and_then(|t| shape_of(&t)).unwrap_or(self.shape);
                 let buf = sample.ConvertToContiguousBuffer().ok()?;
-                let px = self.copy(&buf)?;
+                let px = copy(&buf, shape)?;
                 return Some(px.scaled_to(max));
             }
             None
         }
     }
+}
 
-    fn copy(&self, buf: &IMFMediaBuffer) -> Option<Px> {
-        let (w, h) = (self.w as usize, self.h as usize);
-        let mut data = vec![0u8; w * h * 4];
-        unsafe {
-            if let Ok(b2) = buf.cast::<IMF2DBuffer>() {
-                let (mut scan0, mut pitch) = (std::ptr::null_mut(), 0i32);
-                b2.Lock2D(&mut scan0, &mut pitch).ok()?;
-                for y in 0..h {
-                    let src = scan0.offset(y as isize * pitch as isize);
-                    std::ptr::copy_nonoverlapping(src, data.as_mut_ptr().add(y * w * 4), w * 4);
-                }
-                let _ = b2.Unlock2D();
+/// The largest frame read (8192 × 8192): past it the size is not believed.
+const FRAME_MAX_PX: u64 = 1 << 26;
+
+/// The shown part of an RGB32 frame out of a sample's buffer; None when the buffer does not hold that many pixels.
+fn copy(buf: &IMFMediaBuffer, s: Shape) -> Option<Px> {
+    let (x, y, w, h) = (s.x as isize, s.y as isize, s.w as usize, s.h as usize);
+    let mut data = unsafe {
+        if let Ok(b2) = buf.cast::<IMF2DBuffer2>() {
+            let (mut scan0, mut pitch, mut start, mut len) = (std::ptr::null_mut(), 0i32, std::ptr::null_mut(), 0u32);
+            b2.Lock2DSize(MF2DBuffer_LockFlags_Read, &mut scan0, &mut pitch, &mut start, &mut len).ok()?;
+            let out = if start.is_null() || (scan0 as usize) < (start as usize) {
+                None
             } else {
-                let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
-                buf.Lock(&mut p, None, Some(&mut len)).ok()?;
-                let n = (len as usize).min(data.len());
-                std::ptr::copy_nonoverlapping(p, data.as_mut_ptr(), n);
-                let _ = buf.Unlock();
-            }
+                let all = std::slice::from_raw_parts(start as *const u8, len as usize);
+                let pitch = pitch as isize;
+                let top = (scan0 as usize - start as usize) as isize + y * pitch + x * 4;
+                usize::try_from(top).ok().and_then(|top| rows(all, top, pitch, w, h))
+            };
+            let _ = b2.Unlock2D();
+            out
+        } else {
+            // no pitch to go by: a packed picture, top row first
+            let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
+            buf.Lock(&mut p, None, Some(&mut len)).ok()?;
+            let out = if p.is_null() {
+                None
+            } else {
+                let pitch = s.fw as isize * 4;
+                rows(std::slice::from_raw_parts(p as *const u8, len as usize), (y * pitch + x * 4) as usize, pitch, w, h)
+            };
+            let _ = buf.Unlock();
+            out
         }
-        // RGB32 leaves the fourth byte undefined: the picture is opaque
-        for px in data.as_chunks_mut::<4>().0 {
-            px[3] = 255;
-        }
-        Some(Px { w: self.w, h: self.h, data })
+    }?;
+    // RGB32 leaves the fourth byte undefined: the picture is opaque
+    for px in data.as_chunks_mut::<4>().0 {
+        px[3] = 255;
     }
+    Some(Px { w: s.w, h: s.h, data })
+}
+
+/// `h` rows of `w` four-byte pixels out of `buf`: the first row at `first`, each next one `pitch` bytes further
+/// (negative for a picture stored bottom-up). None when a row would fall outside `buf`.
+fn rows(buf: &[u8], first: usize, pitch: isize, w: usize, h: usize) -> Option<Vec<u8>> {
+    let row = w.checked_mul(4)?;
+    let mut data = Vec::with_capacity(row.checked_mul(h)?);
+    for y in 0..h {
+        let at = isize::try_from(first).ok()?.checked_add(pitch.checked_mul(y as isize)?)?;
+        let at = usize::try_from(at).ok()?;
+        data.extend_from_slice(buf.get(at..at.checked_add(row)?)?);
+    }
+    Some(data)
 }
 
 /// Length of a video in seconds (0 when unknown).
@@ -449,5 +516,56 @@ mod tests {
         assert!(px.w <= 320 && px.h > 0 && d > 1.0, "{} {} {d}", px.w, px.h);
         let tracks = audio_tracks(path);
         eprintln!("tracks: {tracks:?}");
+    }
+
+    #[test]
+    fn rows_stay_inside_the_buffer() {
+        // 2×2 pixels, rows padded to 12 bytes
+        let buf: Vec<u8> = (0..24).collect();
+        assert_eq!(rows(&buf, 0, 12, 2, 2).unwrap(), [&buf[0..8], &buf[12..20]].concat());
+        // bottom-up: the top row is stored last
+        assert_eq!(rows(&buf, 12, -12, 2, 2).unwrap(), [&buf[12..20], &buf[0..8]].concat());
+        // a frame bigger than the buffer, a row past its end or before its start
+        assert_eq!(rows(&buf, 0, 12, 4, 4), None);
+        assert_eq!(rows(&buf, 0, 12, 2, 3), None);
+        assert_eq!(rows(&buf, 0, -12, 2, 2), None);
+        assert_eq!(rows(&buf, 20, 12, 2, 1), None);
+        assert_eq!(rows(&buf, 0, isize::MAX, 2, 2), None);
+    }
+
+    #[test]
+    fn shown_part_of_a_frame() {
+        let s = |x, y, w, h| Shape { fw: 640, fh: 368, x, y, w, h };
+        assert_eq!(shape(640, 368, Some((0, 0, 640, 360))), Some(s(0, 0, 640, 360)));
+        assert_eq!(shape(640, 368, None), Some(s(0, 0, 640, 368)));
+        // an area that does not fit the frame is not believed
+        assert_eq!(shape(640, 368, Some((8, 0, 640, 360))), Some(s(0, 0, 640, 368)));
+        assert_eq!(shape(640, 368, Some((-1, 0, 10, 10))), Some(s(0, 0, 640, 368)));
+        assert_eq!(shape(640, 368, Some((0, 0, 0, 10))), Some(s(0, 0, 640, 368)));
+        assert_eq!(shape(0, 368, None), None);
+        assert_eq!(shape(65_535, 65_535, None), None);
+    }
+
+    /// With PLUME_MEDIA_TEST_RESIZE pointing at a folder holding shrink.ts (3 s at 640×360, then 3 s at 160×120)
+    /// and grow.ts (the same two parts the other way round): each frame comes out at its own size.
+    #[test]
+    fn frames_follow_a_size_change() {
+        let Ok(d) = std::env::var("PLUME_MEDIA_TEST_RESIZE") else { return };
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let big = (640, 360);
+        let small = (160, 120);
+        for (name, first, second) in [("shrink.ts", big, small), ("grow.ts", small, big)] {
+            let f = Frames::open(&Path::new(&d).join(name)).expect(name);
+            for (t, want) in [(1.0, first), (4.5, second), (0.5, first)] {
+                let px = f.at(t, 10_000).unwrap_or_else(|| panic!("{name} at {t}: no frame"));
+                assert_eq!((px.w, px.h), want, "{name} at {t}");
+                assert_eq!(px.data.len(), (px.w * px.h * 4) as usize, "{name} at {t}");
+                // testsrc / testsrc2 are colourful: a frame read with the wrong size is mostly black or smeared
+                let lit = px.data.as_chunks::<4>().0.iter().filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 60).count();
+                assert!(lit * 2 > (px.w * px.h) as usize, "{name} at {t}: mostly black ({lit} lit)");
+            }
+        }
     }
 }

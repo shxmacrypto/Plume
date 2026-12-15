@@ -39,6 +39,8 @@ pub struct Attachment {
 pub struct Parsed {
     pub summary: Summary,
     pub cc: String,
+    /// La copie cachée : seulement dans un message gardé pour soi (Brouillons, Envoyés).
+    pub bcc: String,
     pub reply_to: String,
     /// Le texte à lire. Un message en HTML y est rendu en texte : aucune image distante n'est chargée, aucun
     /// script n'est exécuté.
@@ -242,7 +244,7 @@ pub fn parse(raw: &[u8]) -> Parsed {
     let mut summary = summary_of(&m);
     summary.attachments = !attachments.is_empty();
     summary.size = raw.len() as u32;
-    Parsed { summary, cc: people(m.cc()), reply_to: people(m.reply_to()), text: text.trim_end().to_string(), from_html, cut, attachments }
+    Parsed { summary, cc: people(m.cc()), bcc: people(m.bcc()), reply_to: people(m.reply_to()), text: text.trim_end().to_string(), from_html, cut, attachments }
 }
 
 /// Le contenu d'une pièce jointe d'un message.
@@ -426,6 +428,16 @@ fn plain_part(text: &str) -> String {
 /// Le message tel qu'il part : en-têtes puis corps. `now` : l'instant de l'envoi (secondes depuis 1970) ; `unique` :
 /// de quoi rendre son identifiant unique.
 pub fn build(draft: &Draft, now: i64, unique: u64) -> Vec<u8> {
+    write(draft, now, unique, false)
+}
+
+/// Le même message, gardé pour soi (Brouillons, Envoyés) : la copie cachée y figure, pour s'en souvenir. Il ne
+/// part jamais vers les destinataires. Mêmes `now` et `unique` : même identifiant que celui qui est parti.
+pub fn build_kept(draft: &Draft, now: i64, unique: u64) -> Vec<u8> {
+    write(draft, now, unique, true)
+}
+
+fn write(draft: &Draft, now: i64, unique: u64, keep_bcc: bool) -> Vec<u8> {
     let from = one_line(&draft.from, 320);
     let domain = from.split_once('@').map_or("localhost", |(_, d)| d);
     let id = format!("{now:x}.{unique:016x}@{domain}");
@@ -436,7 +448,10 @@ pub fn build(draft: &Draft, now: i64, unique: u64) -> Vec<u8> {
     if !addresses(&draft.cc).is_empty() {
         head.push_str(&format!("Cc: {}\r\n", address_header(&draft.cc)));
     }
-    // les destinataires en copie cachée ne figurent nulle part dans le message
+    // les destinataires en copie cachée ne figurent nulle part dans le message qui part
+    if keep_bcc && !addresses_lenient(&draft.bcc).is_empty() {
+        head.push_str(&format!("Bcc: {}\r\n", address_header(&draft.bcc)));
+    }
     head.push_str(&format!("Subject: {}\r\nDate: {}\r\nMessage-ID: <{id}>\r\n", encoded(draft.subject.trim()), rfc5322_date(now)));
     let parent = message_id(&draft.in_reply_to);
     if !parent.is_empty() {
@@ -733,6 +748,30 @@ mod tests {
                 && simple.starts_with("From: sam@example.com\r\nTo: ann@example.com\r\nSubject: Hi\r\n"),
             "{simple}"
         );
+    }
+
+    /// La copie gardée pour soi (Brouillons, Envoyés) se souvient de la copie cachée ; celle qui part, jamais.
+    #[test]
+    fn the_kept_copy_remembers_bcc() {
+        let draft = Draft {
+            from: "sam@example.com".into(),
+            to: "ann@example.com".into(),
+            bcc: "Zoé Secret <zoe@example.com>, \"Bob\r\nX-Evil: 1\" <bob@example.com>".into(),
+            subject: "Hi".into(),
+            text: "Hello".into(),
+            ..Draft::default()
+        };
+        let (sent, kept) = (build(&draft, 7, 9), build_kept(&draft, 7, 9));
+        let kept_text = String::from_utf8(kept.clone()).unwrap();
+        assert!(!String::from_utf8(sent.clone()).unwrap().contains("zoe@") && kept_text.contains("\r\nBcc: "), "{kept_text}");
+        assert!(!kept_text.lines().any(|l| l.starts_with("X-Evil")), "{kept_text}");
+        // même message autrement : même identifiant, pour que la copie d'Envoyés soit bien celle qui est partie
+        assert_eq!(parse(&sent).summary.message_id, parse(&kept).summary.message_id);
+        assert_eq!(parse(&kept).bcc, "Zoé Secret <zoe@example.com>, Bob X-Evil: 1 <bob@example.com>");
+        assert_eq!(parse(&sent).bcc, "");
+        // sans copie cachée, les deux sont identiques
+        let plain = Draft { bcc: String::new(), ..draft };
+        assert_eq!(build(&plain, 7, 9), build_kept(&plain, 7, 9));
     }
 
     #[test]

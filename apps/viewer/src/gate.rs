@@ -18,6 +18,9 @@ use std::{
 
 pub const MAX_FAILURES: u32 = 5;
 pub const LOCK: Duration = Duration::from_secs(5 * 60);
+/// Viewers between hello and offer, in all and per address.
+const MAX_PENDING: usize = 8;
+const PER_SOURCE: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -119,6 +122,18 @@ impl Gate {
         self.strikes.values().map(|s| s.count).sum()
     }
 
+    /// Forgets the oldest viewer that said hello and was not finished (of one address, or of all); its tag.
+    fn drop_oldest(&mut self, source: Option<&str>) -> Option<String> {
+        let k = self
+            .pending
+            .iter()
+            .filter(|(_, p)| p.asked.is_none() && source.is_none_or(|s| p.source == s))
+            .min_by_key(|(_, p)| p.since)
+            .map(|(k, _)| k.clone())?;
+        self.pending.remove(&k);
+        Some(k)
+    }
+
     fn strike(&mut self, source: &str) -> bool {
         if self.strikes.len() > 10_000 {
             // never grows without end: the oldest counts go (a lock in force stays)
@@ -145,12 +160,21 @@ impl Gate {
                 if self.locked_out(source) {
                     return vec![refuse(from, "locked")];
                 }
-                if self.pending.len() >= 8 {
-                    return vec![refuse(from, "busy")];
-                }
                 let nv = m["nv"].as_str().unwrap_or("").to_string();
                 if nv.len() < 16 || nv.len() > 64 {
                     return vec![refuse(from, "wrong")];
+                }
+                // hellos left unfinished never shut the others out: one address keeps its latest ones only, and
+                // when the list is full the oldest goes (never one the person at the PC is being asked about)
+                let mut dropped = Vec::new();
+                if !source.is_empty() && self.pending.values().filter(|p| p.asked.is_none() && p.source == source).count() >= PER_SOURCE {
+                    dropped.extend(self.drop_oldest(Some(source)));
+                }
+                if self.pending.len() >= MAX_PENDING {
+                    match self.drop_oldest(None) {
+                        Some(k) => dropped.push(k),
+                        None => return vec![refuse(from, "busy")],
+                    }
                 }
                 let nh = crypto::hex(&crypto::random(16));
                 let mut modes = vec!["code"];
@@ -173,7 +197,9 @@ impl Gate {
                         since: Instant::now(),
                     },
                 );
-                vec![Action::Send { to: from.into(), m: json!({ "t": "challenge", "nh": nh, "salt": salt, "modes": modes }), close: false }]
+                let mut out = vec![Action::Send { to: from.into(), m: json!({ "t": "challenge", "nh": nh, "salt": salt, "modes": modes }), close: false }];
+                out.extend(dropped.iter().map(|k| refuse(k, "busy")));
+                out
             }
             Some("offer") => {
                 let Some((nh, nv, name, asked, source)) =
@@ -318,6 +344,45 @@ mod tests {
         // a second viewer is told the PC is busy
         let a = g.on_message("c-2", "", &json!({ "t": "hello", "nv": NV }), &sec);
         assert!(matches!(&a[0], Action::Send { m, close: true, .. } if m["why"] == "busy"));
+    }
+
+    /// A stranger who knows the ID says hello again and again and never sends an offer: the owner still gets in.
+    #[test]
+    fn unfinished_hellos_do_not_shut_the_owner_out() {
+        let key = crypto::password_key("hunter22", b"salt-salt-salt-1");
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: Some(("73616c74", &key)) };
+        let mut g = Gate::default();
+        for i in 0..10 {
+            assert!(hello_from(&mut g, &format!("c-s{i}"), "198.51.100.7", &sec).is_ok());
+        }
+        assert!(g.pending.len() <= PER_SOURCE, "one address keeps its latest hellos only: {}", g.pending.len());
+        // the same from four addresses: the list stays open
+        for a in 0..4 {
+            for i in 0..3 {
+                let _ = hello_from(&mut g, &format!("c-{a}-{i}"), &format!("198.51.100.{}", 10 + a), &sec);
+            }
+        }
+        assert_eq!(attempt(&mut g, "c-owner", "203.0.113.20", &key, "password", &sec), "start");
+        // a viewer whose hello was dropped is told so (it is not a wrong code)
+        let mut g = Gate::default();
+        hello_from(&mut g, "c-a", "198.51.100.7", &sec).unwrap();
+        hello_from(&mut g, "c-b", "198.51.100.7", &sec).unwrap();
+        let a = g.on_message("c-c", "198.51.100.7", &json!({ "t": "hello", "name": "x", "nv": NV }), &sec);
+        assert!(matches!(&a[0], Action::Send { m, .. } if m["t"] == "challenge"));
+        assert!(matches!(&a[1], Action::Send { to, m, close: true } if to == "c-a" && m["why"] == "busy"), "{a:?}");
+        assert_eq!(g.failures(), 0, "no strike for it");
+    }
+
+    /// A viewer waiting for the person at the PC is never dropped to make room.
+    #[test]
+    fn a_viewer_being_asked_about_stays() {
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: None };
+        let mut g = Gate::default();
+        assert_eq!(attempt(&mut g, "c-asked", "203.0.113.20", &crypto::code_key("123456789", "abcdefgh"), "code", &sec), "ask");
+        for i in 0..20 {
+            let _ = hello_from(&mut g, &format!("c-{i}"), &format!("198.51.100.{i}"), &sec);
+        }
+        assert!(matches!(&g.accept("c-asked")[0], Action::Start(_)));
     }
 
     #[test]

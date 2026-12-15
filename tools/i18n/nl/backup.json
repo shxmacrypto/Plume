@@ -138,5 +138,16 @@
 "136": "Eigen plek: {}",
 "137": "Geen map van dit plan: alleen “Terugzetten naar…” kan het terugzetten.",
 "138": "Dit is geen map van het plan op deze pc. Kies met “Terugzetten naar…” waar het heen gaat.",
-"139": "De back-upmap bevat een koppeling die Plume Backup niet heeft gemaakt: {}. Er is niets gewijzigd. Verwijder de koppeling en probeer het opnieuw."
+"139": "De back-upmap bevat een koppeling die Plume Backup niet heeft gemaakt: {}. Er is niets gewijzigd. Verwijder de koppeling en probeer het opnieuw.",
+"140": "Spiegel (onderbroken: deels bijgewerkt)",
+"141": "Het plan heeft een naam nodig.",
+"142": "De mappen moeten volledige paden zijn.",
+"143": "Geen plan met de naam “{}”",
+"144": "Dit plan is gepauzeerd in Plume Backup.",
+"145": "Bestanden: {}, gekopieerd: {}, ongewijzigd: {}, fouten: {}",
+"146": "Plan opgeslagen.",
+"147": "Plan is al bijgewerkt.",
+"148": "Plume Backup draait, maar heeft niet geantwoord.",
+"149": "Plume Backup is gesloten voordat het antwoordde.",
+"150": "Plume Backup is niet op tijd klaar."
 }

@@ -95,7 +95,15 @@ fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
     doc.dereference(o).map(|x| x.1).unwrap_or(o)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a font was read (tests count it).
+    static FONTS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn font<'a>(doc: &'a Document, d: &'a Dictionary) -> Font<'a> {
+    #[cfg(test)]
+    FONTS_READ.with(|n| n.set(n.get() + 1));
     let name = |k: &[u8]| d.get(k).and_then(Object::as_name).map(|n| String::from_utf8_lossy(n).to_lowercase()).unwrap_or_default();
     let base = name(b"BaseFont");
     let two_bytes = name(b"Subtype") == "type0";
@@ -162,10 +170,9 @@ struct Gs {
     size: f32,
 }
 
-/// The characters drawn on a page, in drawing order, each with its box.
-pub fn page_text(doc: &Document, page: ObjectId) -> PageText {
+/// The characters drawn on a page, in drawing order, each with its box. `fonts`: the page's fonts by name, already read.
+fn page_text(doc: &Document, page: ObjectId, fonts: &HashMap<&[u8], &Font>) -> PageText {
     let mut glyphs: Vec<(char, [f32; 4], f32)> = Vec::new();
-    let fonts: HashMap<Vec<u8>, Font> = doc.get_page_fonts(page).unwrap_or_default().into_iter().map(|(n, d)| (n, font(doc, d))).collect();
     let Ok(data) = doc.get_page_content_with_limit(page, 64 << 20) else { return PageText::default() };
     let Ok(content) = Content::decode(&data) else { return PageText::default() };
     let mut gs = Gs { ctm: ID, tc: 0.0, tw: 0.0, th: 1.0, tl: 0.0, rise: 0.0, font: None, size: 12.0 };
@@ -219,7 +226,7 @@ pub fn page_text(doc: &Document, page: ObjectId) -> PageText {
                     tlm = mul(&[1.0, 0.0, 0.0, 1.0, 0.0, -gs.tl], &tlm);
                     tm = tlm;
                 }
-                let Some(fo) = gs.font.as_ref().and_then(|n| fonts.get(n)) else { continue };
+                let Some(fo) = gs.font.as_deref().and_then(|n| fonts.get(n)) else { continue };
                 let items: Vec<&Object> = match op.operator.as_str() {
                     "TJ" => a.first().and_then(|x| x.as_array().ok()).map(|v| v.iter().collect()).unwrap_or_default(),
                     _ => a.last().into_iter().collect(),
@@ -358,9 +365,39 @@ pub fn chars_in(t: &PageText, area: [f32; 4]) -> Option<(usize, usize)> {
     Some((*inside.first()?, inside.last()? - inside.first()? + 1))
 }
 
-/// All pages' text.
+/// All pages' text. A font object shared by several pages (the usual case) is read once, not once per page, and let
+/// go after the last page that uses it.
 pub fn all(doc: &Document) -> Vec<PageText> {
-    crate::edit::page_ids(doc).into_iter().map(|p| page_text(doc, p)).collect()
+    // a font is known by the address of its dictionary in the document: one object, one address
+    let key = |d: &Dictionary| std::ptr::from_ref(d);
+    // each page with its fonts by name
+    let pages: Vec<_> = crate::edit::page_ids(doc).into_iter().map(|p| (p, doc.get_page_fonts(p).unwrap_or_default())).collect();
+    let mut uses: HashMap<*const Dictionary, usize> = HashMap::new();
+    for (_, fonts) in &pages {
+        for d in fonts.values() {
+            *uses.entry(key(d)).or_default() += 1;
+        }
+    }
+    let mut read: HashMap<*const Dictionary, Font> = HashMap::new();
+    let mut out = Vec::with_capacity(pages.len());
+    for (page, fonts) in &pages {
+        for d in fonts.values() {
+            read.entry(key(d)).or_insert_with(|| font(doc, d));
+        }
+        {
+            let named: HashMap<&[u8], &Font> = fonts.iter().filter_map(|(n, d)| Some((n.as_slice(), read.get(&key(d))?))).collect();
+            out.push(page_text(doc, *page, &named));
+        }
+        for d in fonts.values() {
+            if let Some(n) = uses.get_mut(&key(d)) {
+                *n -= 1;
+                if *n == 0 {
+                    read.remove(&key(d));
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -443,6 +480,138 @@ mod tests {
         let fw = font(&doc, &t0);
         assert!(fw.widths.len() <= MAX_WIDTHS, "{} widths", fw.widths.len());
         assert_eq!(fw.width(10, None), 500.0);
+    }
+
+    /// `pages` pages that all share two fonts: a two-byte font with a large /W table (single widths, a long list
+    /// and a range up to the last code) and a ToUnicode table of a few thousand entries, and Helvetica with /Widths.
+    /// Saved and read back, as a file is.
+    fn shared_fonts_doc(pages: usize) -> Document {
+        use lopdf::{Stream, StringFormat, content::Operation, dictionary};
+        let mut doc = Document::with_version("1.7");
+        let pages_id = doc.new_object_id();
+        let mut cmap = String::from(
+            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Shared def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0020> <007E> <0020>\nendbfrange\n",
+        );
+        // codes 0x0100.. → CJK letters from U+4E00, in blocks of 100 as the specification asks
+        for block in 0..30u32 {
+            cmap.push_str("100 beginbfchar\n");
+            for k in 0..100u32 {
+                let c = 0x0100 + block * 100 + k;
+                cmap.push_str(&format!("<{c:04X}> <{:04X}>\n", 0x4E00 + block * 100 + k));
+            }
+            cmap.push_str("endbfchar\n");
+        }
+        cmap.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+        let tu = doc.add_object(Stream::new(dictionary! {}, cmap.into_bytes()));
+        let mut w: Vec<Object> = Vec::new();
+        for c in 0x20..0x7Fi64 {
+            w.extend([Object::Integer(c), Object::Array(vec![Object::Integer(400 + c)])]);
+        }
+        w.extend([Object::Integer(0x0100), Object::Array((0..3000i64).map(|k| Object::Integer(900 + k % 100)).collect())]);
+        w.extend([Object::Integer(0x0C00), Object::Integer(0xFFFF), Object::Integer(1000)]);
+        let desc = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "SharedSans", "DW" => 1000, "W" => w,
+            "CIDSystemInfo" => dictionary! { "Registry" => Object::string_literal("Adobe"), "Ordering" => Object::string_literal("Identity"), "Supplement" => 0 },
+        });
+        let f1 = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "SharedSans", "Encoding" => "Identity-H",
+            "DescendantFonts" => vec![Object::Reference(desc)], "ToUnicode" => tu,
+        });
+        let widths: Vec<Object> = (32..127u8).map(|c| Object::Integer(helv_width(c as char) as i64)).collect();
+        let f2 = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding",
+            "FirstChar" => 32, "LastChar" => 126, "Widths" => widths,
+        });
+        let resources = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => f1, "F2" => f2 } });
+        let two = |s: &str, page: usize| -> Vec<u8> {
+            let mut out = Vec::new();
+            for (k, ch) in s.chars().enumerate() {
+                out.extend_from_slice(&(ch as u16).to_be_bytes());
+                // a letter of the CJK part after each word
+                if ch == ' ' {
+                    out.extend_from_slice(&(0x0100 + ((page * 7 + k) % 3000) as u16).to_be_bytes());
+                }
+            }
+            out
+        };
+        let mut kids = Vec::new();
+        for p in 0..pages {
+            let mut ops =
+                vec![Operation::new("BT", vec![]), Operation::new("Tf", vec!["F1".into(), 11.into()]), Operation::new("Td", vec![50.into(), 790.into()])];
+            for line in 0..40 {
+                if line > 0 {
+                    ops.push(Operation::new("Td", vec![0.into(), (-18).into()]));
+                }
+                let s = format!("Page {} line {} of the shared font test", p + 1, line + 1);
+                ops.push(Operation::new("Tj", vec![Object::String(two(&s, p + line), StringFormat::Hexadecimal)]));
+            }
+            ops.push(Operation::new("Tf", vec!["F2".into(), 9.into()]));
+            ops.push(Operation::new("Td", vec![0.into(), (-24).into()]));
+            ops.push(Operation::new("Tj", vec![Object::string_literal(format!("Footer of page {}", p + 1))]));
+            ops.push(Operation::new("ET", vec![]));
+            let content = doc.add_object(Stream::new(dictionary! {}, Content { operations: ops }.encode().unwrap()));
+            kids.push(Object::Reference(doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "Contents" => content })));
+        }
+        let n = kids.len() as i64;
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => kids, "Count" => n, "Resources" => resources,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            }),
+        );
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        Document::load_mem(&to_bytes(&doc, None).unwrap()).unwrap()
+    }
+
+    /// A fingerprint of every character and every box (their exact bits), page after page.
+    fn digest(pages: &[PageText]) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut eat = |bytes: &[u8]| {
+            for b in bytes {
+                h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        for t in pages {
+            for (c, b) in t.chars.iter().zip(&t.boxes) {
+                eat(&u32::from(*c).to_le_bytes());
+                for v in b {
+                    eat(&v.to_bits().to_le_bytes());
+                }
+            }
+            eat(b"|page|");
+        }
+        h
+    }
+
+    /// G: a font shared by every page is read once per document, not once per page (its /W table walked and its
+    /// ToUnicode table parsed again for each of 500 pages). Prints the time and a fingerprint of the text found,
+    /// which must stay the same.
+    #[test]
+    fn a_font_shared_by_every_page_is_read_once() {
+        let doc = shared_fonts_doc(500);
+        FONTS_READ.with(|n| n.set(0));
+        let t0 = std::time::Instant::now();
+        let texts = all(&doc);
+        let ms = t0.elapsed().as_millis();
+        let read = FONTS_READ.with(std::cell::Cell::get);
+        let chars: usize = texts.iter().map(|t| t.chars.len()).sum();
+        println!("500 pages: {ms} ms, fonts read {read}, characters {chars}, fingerprint {:016x}", digest(&texts));
+        assert_eq!(texts.len(), 500);
+        // the CJK letters drawn after each word come out too; without them, the words of the page
+        let latin: String = texts[499].string().chars().filter(|c| *c < '\u{4E00}').collect();
+        assert!(latin.starts_with("Page 500 line 1 of the shared font test\n"), "{}", latin.lines().next().unwrap_or(""));
+        assert!(texts[0].string().chars().any(|c| ('\u{4E00}'..'\u{5A00}').contains(&c)));
+        assert!(texts[0].string().ends_with("Footer of page 1"));
+        // the other documents of the tests: their fingerprints too
+        for (name, d) in
+            [("sample", sample(&["Hello World\nsecond line here", "nothing"])), ("report", crate::samples::report()), ("form", crate::samples::form())]
+        {
+            let d = Document::load_mem(&to_bytes(&d, None).unwrap()).unwrap();
+            println!("{name}: fingerprint {:016x}", digest(&all(&d)));
+        }
+        assert_eq!(read, 2, "two fonts in the whole document, read {read} times");
     }
 
     #[test]

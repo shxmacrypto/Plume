@@ -59,5 +59,8 @@
  "57": "A Infomaniak recusou esta senha. Use a que foi criada para este dispositivo, não a da sua conta Infomaniak.",
  "58": "{} recusou a entrada. Verifique a senha, e se os apps de e-mail (IMAP) estão permitidos nas configurações dele.",
  "59": " Se a sua empresa usa o Microsoft 365, as caixas de correio dela ainda não são compatíveis.",
- "60": " Este servidor exige uma senha de app."
+ "60": " Este servidor exige uma senha de app.",
+ "61": "Cco",
+ "62": "Verifique a linha “Cc”: um endereço está escrito errado.",
+ "63": "Verifique a linha “Cco”: um endereço está escrito errado."
 }

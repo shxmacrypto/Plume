@@ -240,6 +240,29 @@ pub struct Strings {
     pub too_big: &'static str,
     pub grew: &'static str,
     pub disk_full: &'static str,
+    /// (14 décembre 2026) Archive protégée que l'on ne sait pas ouvrir : compressée d'une façon inconnue, ou d'un genre inconnu.
+    pub locked_method: &'static str,
+    pub locked_kind: &'static str,
+    pub damaged_or_wrong: &'static str,
+    /// {} : le code d'erreur de WinRAR.
+    pub winrar_failed: &'static str,
+    pub winrar_create_failed: &'static str,
+    /// Premier contact avec un serveur : sa clé, à vérifier avant de lui faire confiance.
+    pub hostkey_title: &'static str,
+    /// {} : le serveur.
+    pub hostkey_first: &'static str,
+    /// {} : le type de la clé (RSA, ED25519…) ; son empreinte suit, seule sur sa ligne.
+    pub hostkey_key: &'static str,
+    pub hostkey_text: &'static str,
+    pub btn_trust: &'static str,
+    /// Ce que `ssh` dit, en mots de Plume.
+    pub sftp_key_changed: &'static str,
+    pub sftp_untrusted: &'static str,
+    pub sftp_denied: &'static str,
+    pub sftp_closed: &'static str,
+    pub sftp_slow: &'static str,
+    pub sftp_bad_name: &'static str,
+    pub sftp_too_deep: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -434,6 +457,23 @@ pub static EN: Strings = Strings {
     too_big: "Not enough free space: the archive needs {}, the drive has {} free.",
     grew: "Extraction stopped: the archive holds more than it says.",
     disk_full: "Extraction stopped: the drive is running out of space.",
+    locked_method: "This password-protected archive uses a compression method that Plume FEx can't unpack yet.",
+    locked_kind: "Plume FEx can't open this kind of password-protected archive yet.",
+    damaged_or_wrong: "The archive is damaged, or the password is wrong.",
+    winrar_failed: "WinRAR could not extract this archive (error {}).",
+    winrar_create_failed: "WinRAR could not create the archive (error {}).",
+    hostkey_title: "Trust this server?",
+    hostkey_first: "First connection to {}.",
+    hostkey_key: "Key: {}",
+    hostkey_text: "Check this key with whoever runs the server before you trust it.",
+    btn_trust: "Trust",
+    sftp_key_changed: "This server's key has changed since last time, so Plume FEx did not connect. If the server was not reinstalled, someone may be in the way.",
+    sftp_untrusted: "Not connected: the server's key was not trusted.",
+    sftp_denied: "The server did not accept the sign-in.",
+    sftp_closed: "The connection to the server is closed.",
+    sftp_slow: "The server took too long to answer.",
+    sftp_bad_name: "This name has a character that cannot be sent to the server from here (\" or \\).",
+    sftp_too_deep: "Too many folders inside one another.",
 };
 
 pub static FR: Strings = Strings {
@@ -628,6 +668,23 @@ pub static FR: Strings = Strings {
     too_big: "Pas assez d'espace libre : l'archive a besoin de {}, le disque a {} de libre.",
     grew: "Extraction arrêtée : l'archive contient plus qu'elle ne l'annonce.",
     disk_full: "Extraction arrêtée : le disque manque de place.",
+    locked_method: "Cette archive protégée utilise une méthode de compression que Plume FEx ne sait pas encore décompresser.",
+    locked_kind: "Plume FEx ne sait pas encore ouvrir ce genre d'archive protégée par mot de passe.",
+    damaged_or_wrong: "L'archive est abîmée, ou le mot de passe est faux.",
+    winrar_failed: "WinRAR n'a pas pu extraire cette archive (erreur {}).",
+    winrar_create_failed: "WinRAR n'a pas pu créer l'archive (erreur {}).",
+    hostkey_title: "Faire confiance à ce serveur ?",
+    hostkey_first: "Première connexion à {}.",
+    hostkey_key: "Clé : {}",
+    hostkey_text: "Vérifiez cette clé auprès de qui gère le serveur avant de lui faire confiance.",
+    btn_trust: "Faire confiance",
+    sftp_key_changed: "La clé de ce serveur a changé depuis la dernière fois : Plume FEx ne s'est pas connecté. Si le serveur n'a pas été réinstallé, quelqu'un s'est peut-être interposé.",
+    sftp_untrusted: "Pas de connexion : la clé du serveur n'a pas été acceptée.",
+    sftp_denied: "Le serveur n'a pas accepté l'identification.",
+    sftp_closed: "La connexion au serveur est fermée.",
+    sftp_slow: "Le serveur a mis trop de temps à répondre.",
+    sftp_bad_name: "Ce nom contient un caractère qui ne peut pas être envoyé au serveur d'ici (\" ou \\).",
+    sftp_too_deep: "Trop de dossiers les uns dans les autres.",
 };
 
 pub fn strings(lang: Lang) -> &'static Strings {

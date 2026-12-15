@@ -20,6 +20,25 @@ pub fn french() -> bool {
     FR.load(Ordering::Relaxed)
 }
 
+/// "1,5" rather than "1.5": French and most of Plume's other languages (not Japanese and Chinese).
+pub fn decimal_comma() -> bool {
+    use plume_ui::lang::Lang;
+    french() || plume_ui::lang::more().is_some_and(|l| !matches!(l, Lang::Ja | Lang::Zh))
+}
+
+/// What groups the thousands: "1,234,567", "1 234 567", "1.234.567".
+pub fn thousands() -> char {
+    use plume_ui::lang::Lang;
+    if french() {
+        return '\u{202f}';
+    }
+    match plume_ui::lang::more() {
+        None | Some(Lang::Ja | Lang::Zh) => ',',
+        Some(Lang::Pl) => '\u{a0}',
+        Some(_) => '.',
+    }
+}
+
 fn system_french() -> bool {
     // (the same choice as the rest of Plume: Plume Suite's setting decides, "Windows' language" included; Plume
     // Web's only when Plume Suite has none)
@@ -49,7 +68,12 @@ pub fn tr(en: &'static str) -> &'static str {
     if !french() {
         return en;
     }
-    match en {
+    fr(en).unwrap_or(en)
+}
+
+/// The French of a text of the app; None: not in the table (`tools/i18n` reads its English and French from here).
+fn fr(en: &str) -> Option<&'static str> {
+    Some(match en {
         "Apps" => "Applications",
         "Performance" => "Performances",
         "Startup apps" => "Démarrage",
@@ -126,6 +150,13 @@ pub fn tr(en: &'static str) -> &'static str {
             "C'est un service de Windows. Les services s'arrêtent depuis l'application Services de Windows."
         }
         "It has already closed." => "Il s'est déjà fermé.",
+        // restarting as administrator
+        "Restart as administrator" => "Redémarrer en administrateur",
+        "Restart as administrator?" => "Redémarrer en administrateur ?",
+        "Only an administrator can change this one. Plume Task can open again with administrator rights; Windows asks you first." => {
+            "Seul un administrateur peut modifier celle-ci. Plume Task peut se rouvrir avec les droits d'administrateur ; Windows vous le demande d'abord."
+        }
+        "Windows did not give administrator rights." => "Windows n'a pas donné les droits d'administrateur.",
         "Cancel" => "Annuler",
         "Close" => "Fermer",
         "{} was ended." => "{} a été arrêté.",
@@ -149,6 +180,10 @@ pub fn tr(en: &'static str) -> &'static str {
         "State" => "État",
         // performance
         "Windows has been running for {}  ·  {} processes  ·  {} threads" => "Windows tourne depuis {}  ·  {} processus  ·  {} threads",
+        // how long Windows has been running: days, hours, minutes, seconds
+        "{} d {} h {} min" => "{} j {} h {} min",
+        "{} h {} min" => "{} h {} min",
+        "{} min {} s" => "{} min {} s",
         "Logical processors" => "Processeurs logiques",
         "Up time" => "Temps de fonctionnement",
         "{} of {} in use" => "{} sur {} utilisés",
@@ -185,6 +220,14 @@ pub fn tr(en: &'static str) -> &'static str {
         "Scheduled task at sign-in" => "Tâche planifiée à la connexion",
         "This entry can't be changed here." => "Cette entrée ne peut pas être modifiée ici.",
         "Windows refused: this one needs administrator rights." => "Windows a refusé : celle-ci demande les droits d'administrateur.",
+        // "Add a Plume app" (startup.rs, ui/startup_view.rs, ui/paint.rs)
+        "Add a Plume app" => "Ajouter une application Plume",
+        "Choose an app: it will open by itself when you sign in to Windows." => {
+            "Choisissez une application : elle s'ouvrira d'elle-même à votre connexion à Windows."
+        }
+        "Every Plume app you have installed already starts with Windows." => "Toutes vos applications Plume installées démarrent déjà avec Windows.",
+        "{} now starts with Windows." => "{} démarre maintenant avec Windows.",
+        "{} no longer starts with Windows." => "{} ne démarre plus avec Windows.",
         // settings
         "Language" => "Langue",
         "Theme" => "Thème",
@@ -204,8 +247,24 @@ pub fn tr(en: &'static str) -> &'static str {
             "Plume Task lui-même utilise {} du processeur (moyenne de la dernière minute)."
         }
         "Everything stays on this PC: Plume Task sends nothing online." => "Tout reste sur ce PC : Plume Task n'envoie rien en ligne.",
-        _ => en,
-    }
+        _ => return None,
+    })
+}
+
+/// Tests that read or change the language take this first: the language is one for the whole program, and tests run
+/// side by side. It starts them in English.
+#[cfg(test)]
+pub fn test_lang() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    set("en");
+    guard
+}
+
+/// A text the app shows is in the French table (and so reaches `tools/i18n` and every other language).
+#[cfg(test)]
+pub fn has_french(en: &str) -> bool {
+    fr(en).is_some()
 }
 
 #[cfg(test)]

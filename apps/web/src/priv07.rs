@@ -540,7 +540,7 @@ impl App {
     /// Mode « avant chaque remplissage » : Windows Hello confirme la présence avant de remplir. true = remplissage différé.
     /// Le remplissage reste lié au document qui l'a demandé (`url`, `nav`) : si l'onglet a changé de document pendant
     /// la confirmation, rien n'est rempli. Le message de Windows Hello nomme le site.
-    pub fn hello_gate(&mut self, i: usize, item: &Value, url: &str, nav: u64) -> bool {
+    pub fn hello_gate(&mut self, i: usize, item: &Value, url: &str, nav: u64, frame: Option<crate::frames::FrameAt>) -> bool {
         if self.cfg["hello"] != true || self.cfg["helloEach"] != "each" || !self.hello_ready() {
             return false;
         }
@@ -556,7 +556,7 @@ impl App {
                     && app.focus_tab(id)
                     && let Some(i) = app.idx(id)
                 {
-                    app.fill_now(i, &item, &url, nav);
+                    app.fill_now(i, &item, &url, nav, frame);
                 }
             })));
         });

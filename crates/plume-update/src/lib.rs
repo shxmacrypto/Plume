@@ -2,6 +2,7 @@
 //! et la vérification de son empreinte SHA-256. Toutes les applications de la suite s'en servent : un seul
 //! installeur met tout à jour.
 
+pub mod startup;
 pub mod whatsnew;
 
 /// Dépôt GitHub de la suite (le même que `REPO` dans le navigateur, réécrit par release.ps1).
@@ -270,6 +271,8 @@ fn expected_sha(a: &Asset) -> Result<String, String> {
 
 /// Télécharge l'installeur dans `dir` et vérifie son empreinte. `progress` reçoit 0..=100.
 pub fn download(a: &Asset, tag: &str, dir: &Path, progress: &mut dyn FnMut(u32)) -> Result<PathBuf, String> {
+    // the file's name comes from the release's tag: a plain version number, never a path (checked before downloading)
+    let v = whatsnew::clean_version(tag).ok_or("the release has no valid version number")?;
     let want = expected_sha(a)?;
     let (mut shown, mut at) = (u32::MAX, Instant::now());
     let size = a.size.max(1);
@@ -292,7 +295,7 @@ pub fn download(a: &Asset, tag: &str, dir: &Path, progress: &mut dyn FnMut(u32))
         return Err("the download is damaged (SHA-256 mismatch)".into());
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("PlumeSetup-{}.exe", tag.trim_start_matches('v')));
+    let file = dir.join(format!("PlumeSetup-{v}.exe"));
     std::fs::write(&file, &body).map_err(|e| e.to_string())?;
     Ok(file)
 }
@@ -880,6 +883,39 @@ mod tests {
         let bad = Asset { digest: format!("sha256:{}", "0".repeat(64)), ..a };
         assert!(download(&bad, &r.tag, &dir, &mut |_| {}).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The installer's file name comes from the release's tag: only a version number gives one. A tag with a path in
+    /// it (or nothing) is refused before anything is downloaded, and nothing is written outside the updates folder.
+    #[test]
+    fn a_tag_that_is_not_a_version_never_names_the_file() {
+        let _one = one_at_a_time();
+        let srv = TcpListener::bind("127.0.0.1:48610").unwrap();
+        let url = "http://127.0.0.1:48610/PlumeSetup.exe".to_string();
+        let body = payload();
+        let a = Asset { url, size: body.len() as u64, digest: format!("sha256:{}", sha256_hex(&body)), sha_url: String::new() };
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h = hits.clone();
+        std::thread::spawn(move || {
+            for s in srv.incoming().flatten() {
+                h.fetch_add(1, Ordering::SeqCst);
+                let mut s = s;
+                let _ = s.read(&mut [0u8; 4096]);
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(&body);
+            }
+        });
+        let base = std::env::temp_dir().join(format!("plume-upd-tag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("updates");
+        for tag in ["v1.0/../../escaped", r"v1.0\..\..\escaped", r"..\..\escaped", "v1.0.0 ", ""] {
+            assert!(download(&a, tag, &dir, &mut |_| {}).is_err(), "{tag:?} is not a version");
+        }
+        assert!(!base.join("escaped.exe").exists(), "written outside the updates folder");
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "nothing downloaded for a tag that is not a version");
+        // a real version still downloads, under its plain number
+        assert_eq!(download(&a, "v9.9.9", &dir, &mut |_| {}).unwrap(), dir.join("PlumeSetup-9.9.9.exe"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

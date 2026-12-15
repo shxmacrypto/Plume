@@ -367,8 +367,12 @@ pub fn size(b: u64) -> String {
     } else {
         format!("{v:.2}")
     };
-    let n = if crate::i18n::french() { n.replace('.', ",") } else { n };
-    format!("{n} {}", if crate::i18n::french() { U[i].replace('B', "o") } else { U[i].to_string() })
+    format!("{} {}", decimal(n), if crate::i18n::french() { U[i].replace('B', "o") } else { U[i].to_string() })
+}
+
+/// A number written with a point, with the decimal mark of the language in use.
+fn decimal(n: String) -> String {
+    if crate::i18n::decimal_comma() { n.replace('.', ",") } else { n }
 }
 
 /// Bytes per second → "1.2 MB/s" ("0 MB/s" when idle, like a quiet column should read).
@@ -376,8 +380,7 @@ pub fn rate(bps: f64) -> String {
     if bps < 0.05 * 1_048_576.0 {
         let mb = bps / 1_048_576.0;
         let s = if mb < 0.05 { "0".to_string() } else { format!("{mb:.1}") };
-        let s = if crate::i18n::french() { s.replace('.', ",") } else { s };
-        return format!("{s} {}", if crate::i18n::french() { "Mo/s" } else { "MB/s" });
+        return format!("{} {}", decimal(s), if crate::i18n::french() { "Mo/s" } else { "MB/s" });
     }
     format!("{}/s", size(bps as u64))
 }
@@ -393,8 +396,7 @@ pub fn bits(bps: f64) -> String {
         (b / 1e3, "Kbps")
     };
     let n = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
-    let n = if crate::i18n::french() { n.replace('.', ",") } else { n };
-    format!("{n} {}", if crate::i18n::french() { u.replace("bps", "bit/s") } else { u.to_string() })
+    format!("{} {}", decimal(n), if crate::i18n::french() { u.replace("bps", "bit/s") } else { u.to_string() })
 }
 
 /// 0.04 → "0 %", 7.46 → "7.5 %", 42.4 → "42 %".
@@ -406,20 +408,55 @@ pub fn percent(v: f32) -> String {
     } else {
         format!("{v:.0}")
     };
-    let s = if crate::i18n::french() { s.replace('.', ",") } else { s };
-    format!("{s} %")
+    format!("{} %", decimal(s))
 }
 
-/// 93784 s → "1 d 2 h 3 min".
+/// Bytes received and sent since the last reading, from the counters of each network adapter: (adapter, received,
+/// sent) then and now. Adapter by adapter: one that comes up (Wi-Fi after sleep) brings everything it counted since
+/// Windows started, and one that goes away would hide what the others did, if the totals were compared.
+pub fn net_delta(before: &[(u64, u64, u64)], now: &[(u64, u64, u64)]) -> (u64, u64) {
+    let (mut rx, mut tx) = (0u64, 0u64);
+    for (id, r, t) in now {
+        if let Some((_, r0, t0)) = before.iter().find(|b| b.0 == *id) {
+            rx = rx.saturating_add(r.saturating_sub(*r0));
+            tx = tx.saturating_add(t.saturating_sub(*t0));
+        }
+    }
+    (rx, tx)
+}
+
+/// The order to end a program's processes in, each before the processes it started: a parent still running would
+/// start a helper again the moment it ends. (PID, parent PID, start time) → (PID, start time); otherwise the order
+/// given is kept.
+pub fn parents_first(procs: &[(u32, u32, i64)]) -> Vec<(u32, i64)> {
+    // its parent in the list: started before it (a later one only got the PID again)
+    let parent = |i: usize| procs.iter().position(|q| q.0 == procs[i].1 && q.0 != procs[i].0 && q.2 <= procs[i].2);
+    let depth = |i: usize| {
+        let (mut d, mut at) = (0, i);
+        while let Some(p) = parent(at) {
+            d += 1;
+            at = p;
+            if d > procs.len() {
+                break;
+            }
+        }
+        d
+    };
+    let mut order: Vec<(usize, usize)> = (0..procs.len()).map(|i| (depth(i), i)).collect();
+    order.sort_by_key(|o| o.0);
+    order.into_iter().map(|(_, i)| (procs[i].0, procs[i].2)).collect()
+}
+
+/// 93784 s → "1 d 2 h 3 min" (each form is a text of the app, in every language).
 pub fn uptime(s: u64) -> String {
     let (d, h, m) = (s / 86_400, s / 3600 % 24, s / 60 % 60);
-    let (dl, hl, ml) = if crate::i18n::french() { ("j", "h", "min") } else { ("d", "h", "min") };
+    let n = |v: u64| v.to_string();
     if d > 0 {
-        format!("{d} {dl} {h} {hl} {m} {ml}")
+        fill(tr("{} d {} h {} min"), &[&n(d), &n(h), &n(m)])
     } else if h > 0 {
-        format!("{h} {hl} {m} {ml}")
+        fill(tr("{} h {} min"), &[&n(h), &n(m)])
     } else {
-        format!("{m} {ml} {} s", s % 60)
+        fill(tr("{} min {} s"), &[&n(m), &n(s % 60)])
     }
 }
 
@@ -500,6 +537,7 @@ mod tests {
 
     #[test]
     fn summary_names_the_culprit() {
+        let _lang = crate::i18n::test_lang();
         let groups = group(vec![p(1, 0, "game.exe", Some("g"), 70.0, 4 << 30), p(2, 0, "note.exe", Some("n"), 2.0, 1 << 20)], &mut |_| None);
         let mut sys = Sys { cpu: 85.0, mem_used: 50, mem_total: 100, ..Default::default() };
         let s = summary(&sys, &groups);
@@ -518,6 +556,7 @@ mod tests {
 
     #[test]
     fn formatting() {
+        let _lang = crate::i18n::test_lang();
         assert_eq!(size(512), "512 B");
         assert_eq!(size(1536), "1.50 KB");
         assert_eq!(size(250 * 1024 * 1024), "250 MB");
@@ -535,5 +574,75 @@ mod tests {
         assert_eq!(pretty_name("chrome.exe"), "Chrome");
         assert_eq!(pretty_name("Registry"), "Registry");
         assert_eq!(pretty_name("MsMpEng.exe"), "Microsoft Defender Antivirus");
+    }
+
+    /// The time since Windows started, in words of the language in use: each form is a text of the app (so the
+    /// languages of `tools/i18n` get it too), not "d" or "j" picked between English and French.
+    #[test]
+    fn uptime_in_every_language() {
+        let _lang = crate::i18n::test_lang();
+        for form in ["{} d {} h {} min", "{} h {} min", "{} min {} s"] {
+            assert!(crate::i18n::has_french(form), "{form} is not a text of the app");
+        }
+        assert_eq!((uptime(93_784), uptime(7_500), uptime(125)), ("1 d 2 h 3 min".into(), "2 h 5 min".into(), "2 min 5 s".into()));
+        crate::i18n::set("fr");
+        assert_eq!(uptime(93_784), "1 j 2 h 3 min");
+        crate::i18n::set("en");
+    }
+
+    /// Numbers in the languages that write a decimal comma (and group thousands with a dot or a space).
+    #[test]
+    fn numbers_in_every_language() {
+        let _lang = crate::i18n::test_lang();
+        let cases = [
+            ("en", "1.50 KB", "78.1 KB/s", "10.0 Mbps", "7.5 %"),
+            ("fr", "1,50 Ko", "78,1 Ko/s", "10,0 Mbit/s", "7,5 %"),
+            ("de", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("es", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("it", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("pt", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("nl", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("pl", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("tr", "1,50 KB", "78,1 KB/s", "10,0 Mbps", "7,5 %"),
+            ("ja", "1.50 KB", "78.1 KB/s", "10.0 Mbps", "7.5 %"),
+            ("zh", "1.50 KB", "78.1 KB/s", "10.0 Mbps", "7.5 %"),
+        ];
+        let mut wrong = Vec::new();
+        for (lang, kb, kbs, mbps, pct) in cases {
+            crate::i18n::set(lang);
+            let got = (size(1536), rate(80_000.0), bits(1_250_000.0), percent(7.46));
+            if got != (kb.to_string(), kbs.to_string(), mbps.to_string(), pct.to_string()) {
+                wrong.push(format!("{lang}: {got:?}"));
+            }
+        }
+        crate::i18n::set("en");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// A program's processes are ended each before the ones it started: a main process still running would start a
+    /// helper again the moment it ends.
+    #[test]
+    fn parents_are_ended_first() {
+        // (PID, parent PID, start time), in the list's order: a helper, the main process, a helper's helper, a helper
+        let procs = [(20, 10, 200), (10, 1, 100), (30, 20, 300), (40, 10, 150)];
+        assert_eq!(parents_first(&procs), vec![(10, 100), (20, 200), (40, 150), (30, 300)]);
+        // a "parent" that started after its child is not its parent (Windows gave the PID again): both keep their place
+        assert_eq!(parents_first(&[(5, 9, 100), (9, 1, 500)]), vec![(5, 100), (9, 500)]);
+        // a process given as its own parent, and two that would be each other's: no endless walk
+        assert_eq!(parents_first(&[(7, 7, 10), (8, 9, 10), (9, 8, 10)]).len(), 3);
+    }
+
+    /// The network: only what each adapter received and sent since the last reading.
+    #[test]
+    fn network_counts_only_what_moved() {
+        let wifi = (1u64, 1_000u64, 500u64);
+        assert_eq!(net_delta(&[wifi], &[(1, 1_600, 700)]), (600, 200));
+        // an adapter that comes back (Wi-Fi after sleep) brings everything it counted since Windows started:
+        // that was not received in the last second
+        assert_eq!(net_delta(&[wifi], &[(1, 1_600, 700), (2, 9_000_000_000, 3_000_000_000)]), (600, 200));
+        // an adapter that leaves does not hide what the others did
+        assert_eq!(net_delta(&[wifi, (2, 50, 50)], &[(2, 150, 80)]), (100, 30));
+        // a counter that starts again from zero (its driver restarted): nothing, not a wrap-around
+        assert_eq!(net_delta(&[wifi, (2, 50, 50)], &[(1, 10, 10), (2, 60, 60)]), (10, 10));
     }
 }

@@ -134,5 +134,6 @@
 "132": "Son taramada bulunan, içi boş klasörler.",
 "133": "{n} klasör",
 "134": "1 klasör",
-"135": "Boş klasörler doğrudan kaldırılır: içlerinde geri alınacak bir şey yoktur."
+"135": "Boş klasörler doğrudan kaldırılır: içlerinde geri alınacak bir şey yoktur.",
+"136": "Geri Dönüşüm Kutusu'nun alamadığı şeyler (ona göre fazla büyük olanlar veya ağ klasörü gibi geri dönüşüm kutusu olmayan bir sürücüdekiler) kalıcı olarak silinir."
 }

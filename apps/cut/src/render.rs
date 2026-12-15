@@ -190,6 +190,28 @@ fn anim_alpha(st: &TextStyle, a: f64, b: f64) -> Option<String> {
     }
 }
 
+/// 0 → 1 across a window of frames (start, length), at the frame shown at `t`: the ramp of `Project::layers`.
+fn ramp_expr((a, len): (i64, i64), fps: f64) -> String {
+    format!("max(0,min(1,(t*{}{:+}+0.5)/{}))", n(fps), -a, len.max(1))
+}
+
+/// A text's opacity at `t`: its own animation (`anim_alpha`) times the transition into or out of it (`span`), as the
+/// preview draws it (`Layer::alpha` × (1 − `Layer::black`)).
+fn text_alpha(st: &TextStyle, span: &Span, a: f64, b: f64, fps: f64) -> Option<String> {
+    let mut terms: Vec<String> = anim_alpha(st, a, b).into_iter().collect();
+    if let Some(w) = span.alpha_in {
+        terms.push(ramp_expr(w, fps));
+    }
+    let black: Vec<String> =
+        [span.black_in.map(|w| format!("(1-{})", ramp_expr(w, fps))), span.black_out.map(|w| ramp_expr(w, fps))].into_iter().flatten().collect();
+    match black.as_slice() {
+        [x] => terms.push(format!("(1-{x})")),
+        [x, y] => terms.push(format!("(1-max({x},{y}))")),
+        _ => {}
+    }
+    (!terms.is_empty()).then(|| terms.join("*"))
+}
+
 /// How far a text moves while it comes in or goes out (parts of the frame).
 pub const RISE: f64 = 0.04;
 pub const SLIDE: f64 = 0.08;
@@ -297,6 +319,8 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                         continue;
                     }
                     let (a, b) = (c.start as f64 / fps, c.end() as f64 / fps);
+                    // on screen over its span: a crossfade's handles included, as `Project::layers` shows it
+                    let span = p.span(t, i);
                     let tname = format!("t{k}.txt");
                     texts.push((tname.clone(), st.text.replace("\r\n", "\n")));
                     let file = font_file(&st.font, st.bold);
@@ -312,8 +336,9 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                     let l = st.anim_len.max(0.05);
                     let mx = motion_expr(st.anim_in, st.anim_out, Anim::Slide, SLIDE * fw, a, b, l);
                     let my = motion_expr(st.anim_in, st.anim_out, Anim::Rise, RISE * fh, a, b, l);
+                    // the text as written ("%" and "\" are not FFmpeg's to read), each line centred like the preview's
                     let mut f = format!(
-                        "drawtext=fontfile={fname}:textfile={tname}:fontsize={}:fontcolor={}:line_spacing={}:x='(w-text_w)/2+{}{mx}':y='(h-text_h)/2+{}{my}'",
+                        "drawtext=fontfile={fname}:textfile={tname}:expansion=none:text_align=C:fontsize={}:fontcolor={}:line_spacing={}:x='(w-text_w)/2+{}{mx}':y='(h-text_h)/2+{}{my}'",
                         n(size.round()),
                         hex_color(&st.color),
                         n((size * 0.15).round()),
@@ -328,8 +353,8 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                             n((size * 0.3).round())
                         ));
                     }
-                    f.push_str(&format!(":enable='between(t,{},{})'", n(a), n(b - 0.5 / fps)));
-                    if let Some(al) = anim_alpha(st, a, b) {
+                    f.push_str(&format!(":enable='between(t,{},{})'", n(span.from as f64 / fps), n((span.to as f64 - 0.5) / fps)));
+                    if let Some(al) = text_alpha(st, &span, a, b, fps) {
                         f.push_str(&format!(":alpha='{al}'"));
                     }
                     graph.push(format!("[{cur}]{f}[d{k}]"));
@@ -522,6 +547,33 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
     Plan { args, graph: graph.join(";\n"), texts, fonts, duration: total }
 }
 
+/// What the preview plays from `from` (a frame of the timeline) to the end, `w` × `h`: frames or sound. When a
+/// transition, a sound fade or a text's animation is under way at `from`, it starts where that began (cut at `from`,
+/// it would be lost or begin again) and drops what comes before `from`.
+pub fn plan_play(p: &Project, from: i64, w: u32, h: u32, target: &Target) -> Plan {
+    let fps = p.fps();
+    let frames = |secs: f64| (secs.max(0.0) * fps).ceil() as i64;
+    let mut start = from;
+    for c in p.tracks.iter().flat_map(|t| &t.clips) {
+        let tl = c.trans.map_or(0, |x| x.len.max(0));
+        let anim = c.text.as_ref().filter(|st| st.anim_in != Anim::None).map_or(0, |st| frames(st.anim_len.max(0.05)));
+        let (a, b) = (c.start - tl, c.start + tl.max(frames(c.fade_in)).max(anim));
+        if a < from && from < b {
+            start = start.min(a.max(0));
+        }
+    }
+    let mut plan = plan(&p.sub_range(start, p.duration()), w, h, target);
+    if start < from {
+        let skip = (from - start) as f64 / fps;
+        plan.duration = (plan.duration - skip).max(0.0);
+        if let Some(i) = plan.args.iter().rposition(|a| a == "-t") {
+            plan.args[i + 1] = n(plan.duration);
+            plan.args.splice(i..i, ["-ss".to_string(), n(skip)]);
+        }
+    }
+    plan
+}
+
 /// The video encoder: the PC's hardware one, or x264 / x265.
 pub fn venc(a: &mut Vec<String>, codec: Codec, hw: Option<Hw>) {
     let push = |a: &mut Vec<String>, items: &[&str]| a.extend(items.iter().map(|x| x.to_string()));
@@ -703,6 +755,35 @@ mod tests {
         assert!(!plan(&r, 640, 360, &Target::Frames).args.join(" ").contains("100.bin"));
     }
 
+    /// K2: the export and the preview follow tracks added and removed by hand: a picture on a new track is laid over
+    /// the main one, a sound on a new track is heard, the clips of a removed track are gone and the length follows.
+    #[test]
+    fn export_follows_tracks_added_and_removed() {
+        let mut p = sample();
+        p.append(100).unwrap();
+        let ov = p.add_track(TrackKind::Overlay).unwrap();
+        p.add_media(101, ov, 270).unwrap();
+        let snd = p.add_track(TrackKind::Audio).unwrap();
+        p.add_media(102, snd, 0).unwrap();
+        let p = with_paths(p);
+        let full = plan(&p, 640, 360, &file(Codec::H264, None));
+        let j = full.args.join(" ");
+        assert!(j.contains(r"101.bin") && j.contains(r"102.bin"), "{j}");
+        assert_eq!(full.graph.matches("overlay=").count(), 2, "{}", full.graph);
+        assert!((full.duration - 20.0).abs() < 1e-9);
+        // the preview's frames read the same layers
+        assert_eq!(p.layers(280).len(), 2);
+        let mut q = p.clone();
+        q.remove_track(q.tracks.iter().position(|t| t.clips.iter().any(|c| c.media == Some(102))).unwrap()).unwrap();
+        q.remove_track(ov).unwrap();
+        let less = plan(&q, 640, 360, &file(Codec::H264, None));
+        let j = less.args.join(" ");
+        assert!(!j.contains(r"101.bin") && !j.contains(r"102.bin"), "{j}");
+        assert_eq!(less.graph.matches("overlay=").count(), 1, "{}", less.graph);
+        assert!((less.duration - 10.0).abs() < 1e-9);
+        assert_eq!(q.layers(280).len(), 1);
+    }
+
     #[test]
     fn dip_on_main_track_goes_through_black() {
         let mut p = sample();
@@ -713,6 +794,173 @@ mod tests {
         assert!(g.contains("fade=t=out:st=2.5:d=0.5[v1]") || g.contains("fade=t=out:st=2.5:d=0.5"), "{g}");
         assert!(g.contains("fade=t=in:st=3:d=0.5"), "{g}");
         assert!(!g.contains("alpha=1"));
+    }
+
+    /// FFmpeg itself, when the tests are given a copy of it (PLUME_TOOLS_DIR): the tests that run it say so and
+    /// pass without it.
+    fn ffmpeg_here() -> bool {
+        let here = std::env::var_os("PLUME_TOOLS_DIR").is_some() && crate::tools::ready();
+        if !here {
+            eprintln!("FFmpeg not given (PLUME_TOOLS_DIR): this part is not run");
+        }
+        here
+    }
+
+    /// Runs a plan in a folder of its own: what it writes on its standard output.
+    fn run(plan: &Plan) -> Result<Vec<u8>, String> {
+        let dir = crate::export::prepare(plan, "test").map_err(|e| e.to_string())?;
+        let out = crate::ffmpeg::command(&crate::tools::ffmpeg())
+            .args(&plan.args)
+            .current_dir(&dir)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output();
+        let _ = std::fs::remove_dir_all(&dir);
+        let out = out.map_err(|e| e.to_string())?;
+        if out.status.success() { Ok(out.stdout) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
+    }
+
+    /// The BGRA frames of a `Target::Frames` run, `w` × `h`.
+    fn frames(plan: &Plan, w: u32, h: u32) -> Vec<Vec<u8>> {
+        let out = run(plan).unwrap_or_else(|e| panic!("FFmpeg: {e}\n{}", plan.graph));
+        out.chunks_exact((w * h * 4) as usize).map(<[u8]>::to_vec).collect()
+    }
+
+    /// The brightest blue value in the rows `y0..y1` of a BGRA frame `w` wide (white texts on black).
+    fn brightest(f: &[u8], w: u32, y0: u32, y1: u32) -> u8 {
+        f[(y0 * w * 4) as usize..(y1 * w * 4) as usize].iter().step_by(4).copied().max().unwrap_or(0)
+    }
+
+    /// A media file made by FFmpeg's test sources in `dir`.
+    fn make(dir: &std::path::Path, name: &str, args: &[&str]) -> PathBuf {
+        let path = dir.join(name);
+        let ok = crate::ffmpeg::command(&crate::tools::ffmpeg())
+            .args(["-hide_banner", "-v", "error", "-y"])
+            .args(args)
+            .arg(&path)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "FFmpeg made {name}");
+        path
+    }
+
+    /// C: a text is drawn as written ("%" and "\" included: FFmpeg's own `%{…}` expansion is off), its lines centred
+    /// one by one as the preview draws them.
+    #[test]
+    fn texts_are_drawn_as_written() {
+        let mut p = Project::default();
+        let written = "50% off \\ C:\\new and more\nshort";
+        let st = TextStyle { text: written.into(), anim_in: Anim::None, anim_out: Anim::None, size: 0.1, ..TextStyle::default() };
+        p.add_text(0, st);
+        let (w, h) = (320, 180);
+        let plan = plan(&p, w, h, &Target::Frames);
+        assert!(plan.graph.contains(":expansion=none"), "{}", plan.graph);
+        assert!(plan.graph.contains(":text_align=C"), "{}", plan.graph);
+        assert_eq!(plan.texts[0].1, written);
+        if !ffmpeg_here() {
+            return;
+        }
+        let all = frames(&plan, w, h);
+        assert_eq!(all.len(), 90);
+        let f = &all[45];
+        // the rows holding text, in two lines; the second line's middle is the frame's middle
+        let lit: Vec<u32> = (0..h).filter(|y| brightest(f, w, *y, y + 1) > 128).collect();
+        assert!(!lit.is_empty(), "nothing drawn");
+        let gap = lit.windows(2).position(|p| p[1] > p[0] + 1).expect("two lines");
+        let second = &lit[gap + 1..];
+        let xs: Vec<u32> = second.iter().flat_map(|y| (0..w).filter(move |x| f[((y * w + x) * 4) as usize] > 128)).collect();
+        let mid = (xs.iter().min().unwrap() + xs.iter().max().unwrap()) as f64 / 2.0;
+        assert!((mid - w as f64 / 2.0).abs() < 4.0, "the short line is centred: its middle at {mid}");
+    }
+
+    /// E: a transition into a text (crossfade, dip) is in the export as the preview shows it (`Project::layers`).
+    #[test]
+    fn text_transitions_are_exported() {
+        let mut p = Project::default();
+        let plain = TextStyle { text: "AAAA".into(), anim_in: Anim::None, anim_out: Anim::None, size: 0.2, ..TextStyle::default() };
+        let a = p.add_text(0, plain.clone());
+        let b = p.add_text(90, TextStyle { text: "BBBB".into(), ..plain });
+        assert_eq!(p.find(a).unwrap().0, p.find(b).unwrap().0, "one text track");
+        p.clip_mut(a).unwrap().y = -0.25;
+        p.clip_mut(b).unwrap().y = 0.25;
+        let (w, h) = (320, 180);
+        for (kind, at) in [(TransKind::Crossfade, [82, 85, 95, 99, 105]), (TransKind::Dip, [82, 88, 92, 98, 105])] {
+            p.set_transition(b, Some(Transition { kind, len: 20 })).unwrap();
+            let plan = plan(&p, w, h, &Target::Frames);
+            if kind == TransKind::Crossfade {
+                // on from its handle, fading in with the transition
+                assert!(plan.graph.contains("between(t,2.666667,"), "{}", plan.graph);
+                assert!(plan.graph.contains("(t*30-80+0.5)/20"), "{}", plan.graph);
+            }
+            if !ffmpeg_here() {
+                return;
+            }
+            let all = frames(&plan, w, h);
+            for f in at {
+                let seen = |id| p.layers(f).iter().find(|l| l.clip == id).map_or(0.0, |l| l.alpha * (1.0 - l.black));
+                let (top, bottom) = (brightest(&all[f as usize], w, 0, h / 2), brightest(&all[f as usize], w, h / 2, h));
+                for (id, got) in [(a, top), (b, bottom)] {
+                    let want = seen(id);
+                    assert!((got as f64 / 255.0 - want).abs() < 0.06, "{kind:?} frame {f}: clip {id} {got} drawn, {want:.3} in the preview");
+                }
+            }
+        }
+    }
+
+    /// F: what plays from a frame is the export from that frame, also inside a sound fade, a transition or a
+    /// text's animation that began before it.
+    #[test]
+    fn playing_from_a_frame_is_the_export_from_there() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("plume-cut-play-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let red = make(&dir, "red.png", &["-f", "lavfi", "-i", "color=c=red:s=320x180", "-frames:v", "1"]);
+        let blue = make(&dir, "blue.png", &["-f", "lavfi", "-i", "testsrc2=s=320x180", "-frames:v", "1"]);
+        let tone = make(&dir, "tone.wav", &["-f", "lavfi", "-i", "sine=f=440:d=4:sample_rate=48000", "-ac", "2"]);
+        let mut p = Project::default();
+        let pic = |id, path: &PathBuf| Media { id, kind: MediaKind::Image, width: 320, height: 180, path: path.clone(), ..Media::default() };
+        p.media.push(pic(1, &red));
+        p.media.push(pic(2, &blue));
+        p.media.push(Media { id: 3, kind: MediaKind::Audio, duration: 4.0, has_audio: true, path: tone, ..Media::default() });
+        p.next_id = 10;
+        let main = p.first_track(TrackKind::Video).unwrap();
+        let sound = p.first_track(TrackKind::Audio).unwrap();
+        let a = p.add_media(1, main, 0).unwrap();
+        p.trim_end(a, 60);
+        let b = p.add_media(2, main, 60).unwrap();
+        p.trim_end(b, 120);
+        // a crossfade over 50..70, a text fading in over 40..70, a sound fading in over 30..90
+        p.set_transition(b, Some(Transition { kind: TransKind::Crossfade, len: 20 })).unwrap();
+        let t = p.add_text(40, TextStyle { text: "Hi".into(), anim_in: Anim::Fade, anim_out: Anim::None, anim_len: 1.0, ..TextStyle::default() });
+        p.clip_mut(t).unwrap().y = -0.3;
+        let s = p.add_media(3, sound, 30).unwrap();
+        p.trim_end(s, 120);
+        p.clip_mut(s).unwrap().fade_in = 2.0;
+        let (w, h) = (160, 90);
+        let all = frames(&plan(&p, w, h, &Target::Frames), w, h);
+        let sound_all = run(&plan(&p, 16, 16, &Target::Sound)).unwrap();
+        let fps = 30;
+        // 100: after every fade, the text cut there (its fade-in must not begin again)
+        for from in [65i64, 75, 100] {
+            let play = frames(&plan_play(&p, from, w, h, &Target::Frames), w, h);
+            assert_eq!(play.len() as i64, all.len() as i64 - from, "frames from {from}");
+            for k in [0usize, 1, 5] {
+                let (x, y) = (&all[from as usize + k], &play[k]);
+                let diff = x.iter().zip(y).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(diff <= 3, "playing from {from}: frame {} differs from the export by {diff}", from as usize + k);
+            }
+            // the sound: 48 kHz stereo 16-bit, a tenth of a second from there
+            let at = (from as usize * 48_000 / fps) * 4;
+            let played = run(&plan_play(&p, from, 16, 16, &Target::Sound)).unwrap();
+            let n = 4_800 * 4;
+            let sample = |d: &[u8], i: usize| i16::from_le_bytes([d[i], d[i + 1]]) as i32;
+            let diff = (0..n).step_by(2).map(|i| (sample(&sound_all, at + i) - sample(&played, i)).abs()).max().unwrap();
+            assert!(diff <= 64, "playing from {from}: the sound differs from the export by {diff}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

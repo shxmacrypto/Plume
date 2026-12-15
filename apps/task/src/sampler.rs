@@ -106,7 +106,7 @@ struct Sampler {
     last_wall: i64,
     sys_times: (u64, u64, u64),
     own_busy: i64,
-    net: (u64, u64),
+    net: Vec<(u64, u64, u64)>,
     prev: HashMap<(u32, i64), Prev>,
     paths: HashMap<(u32, i64), Option<String>>,
     names: HashMap<String, Option<(String, String)>>,
@@ -137,7 +137,7 @@ impl Sampler {
             last_wall: 0,
             sys_times: sys::system_times(),
             own_busy: 0,
-            net: sys::net_bytes(),
+            net: sys::net_counters(),
             prev: HashMap::new(),
             paths: HashMap::new(),
             names: HashMap::new(),
@@ -167,10 +167,11 @@ impl Sampler {
         let m = sys::memory();
         (out.mem_used, out.mem_total, out.commit, out.commit_limit, out.cached) = (m.used, m.total, m.commit, m.commit_limit, m.cached);
         out.uptime_s = sys::uptime_s();
-        let net = sys::net_bytes();
+        let net = sys::net_counters();
         if dt > 0.0 {
-            out.net_in = net.0.saturating_sub(self.net.0) as f64 / dt;
-            out.net_out = net.1.saturating_sub(self.net.1) as f64 / dt;
+            let (rx, tx) = model::net_delta(&self.net, &net);
+            out.net_in = rx as f64 / dt;
+            out.net_out = tx as f64 / dt;
         }
         self.net = net;
         if let Some(q) = &self.disk_q {

@@ -430,6 +430,13 @@
    "fr": "En panne"
   },
   {
+   "id": 83,
+   "field": "broken_viewer",
+   "n": 0,
+   "en": "Connecting from some phones does not work yet.",
+   "fr": "La connexion depuis certains téléphones ne marche pas encore."
+  },
+  {
    "id": 61,
    "field": "whats_new",
    "n": 0,
@@ -575,6 +582,69 @@
    "n": 0,
    "en": "All release notes",
    "fr": "Toutes les notes de version"
+  },
+  {
+   "id": 84,
+   "field": "video_title",
+   "n": 0,
+   "en": "What's new, in a video",
+   "fr": "Les nouveautés en vidéo"
+  },
+  {
+   "id": 85,
+   "field": "video_text",
+   "n": 0,
+   "en": "A short video of this update. It is downloaded only when you play it.",
+   "fr": "Une courte vidéo de cette mise à jour. Elle n'est téléchargée que si vous la lancez."
+  },
+  {
+   "id": 86,
+   "field": "video_play",
+   "n": 0,
+   "en": "Play the video",
+   "fr": "Lire la vidéo"
+  },
+  {
+   "id": 87,
+   "field": "video_downloading",
+   "n": 0,
+   "en": "Downloading the video… {p} %",
+   "fr": "Téléchargement de la vidéo… {p} %"
+  },
+  {
+   "id": 88,
+   "field": "video_downloading_mb",
+   "n": 0,
+   "en": "Downloading the video… {n} MB",
+   "fr": "Téléchargement de la vidéo… {n} Mo"
+  },
+  {
+   "id": 89,
+   "field": "video_opening",
+   "n": 0,
+   "en": "Opening the video…",
+   "fr": "Ouverture de la vidéo…"
+  },
+  {
+   "id": 90,
+   "field": "video_failed",
+   "n": 0,
+   "en": "The video could not be downloaded. Click to try again.",
+   "fr": "La vidéo n'a pas pu être téléchargée. Cliquez pour réessayer."
+  },
+  {
+   "id": 91,
+   "field": "video_broken",
+   "n": 0,
+   "en": "This video can't be played.",
+   "fr": "Cette vidéo ne peut pas être lue."
+  },
+  {
+   "id": 92,
+   "field": "video_replay",
+   "n": 0,
+   "en": "Watch again",
+   "fr": "Revoir"
   },
   {
    "id": 82,

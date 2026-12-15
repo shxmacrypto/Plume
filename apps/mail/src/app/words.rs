@@ -287,6 +287,25 @@ pub fn trouble(s: &Strings, t: &Trouble, kind: Kind) -> String {
     }
 }
 
+/// Le nom du champ de la copie cachée, dans la boîte « Nouveau message ».
+pub fn bcc(s: &Strings) -> &'static str {
+    // (`pair(fr, …)` as written here is how tools/i18n finds the texts: see PAIRS in common.py)
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Bcc", "Cci")
+}
+
+/// Une adresse mal écrite dans la copie (Cc).
+pub fn cc_bad(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Check the “Cc” line: an address is badly written.", "Vérifiez la ligne « Cc » : une adresse est mal écrite.")
+}
+
+/// Une adresse mal écrite dans la copie cachée.
+pub fn bcc_bad(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Check the “Bcc” line: an address is badly written.", "Vérifiez la ligne « Cci » : une adresse est mal écrite.")
+}
+
 /// Un mot de passe refusé : l'explication du fournisseur, plutôt que les mots de son serveur.
 fn refused(s: &Strings, words: &str, kind: Kind) -> String {
     let fr = s.lang == Lang::Fr;

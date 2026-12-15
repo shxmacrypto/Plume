@@ -148,5 +148,11 @@
 "146": "WebM richiede VP9 o AV1",
 "147": "Windows non riesce a leggere questa immagine (forse manca il codec)",
 "148": "FFmpeg si è fermato con un errore",
-"149": "Il file scaricato non è quello previsto, quindi non è stato installato nulla"
+"149": "Il file scaricato non è quello previsto, quindi non è stato installato nulla",
+"150": "MOV non può contenere audio Opus",
+"151": "rete non disponibile",
+"152": "impossibile raggiungere il server di download",
+"153": "download troppo grande",
+"154": "download interrotto",
+"155": "ffmpeg.exe non trovato nell'archivio"
 }

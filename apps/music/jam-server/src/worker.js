@@ -3,13 +3,16 @@
 //   GET /new       WebSocket: starts a Jam (its code is in the first answer)
 //   GET /ws        WebSocket: joins the Jam of the header `x-jam-code` (never in the address, which may be logged)
 //   GET /j/<code>  the page behind an invite link
+//   /link/...      Plume Music on a phone, fed by its own PC (link.js)
 //
 // Nothing is logged here: no console, no analytics, observability off.
 
 import { CODE, newCode } from "./limits.js";
-import { invite } from "./page.js";
+import { invite, pick } from "./page.js";
+import { linkRoute } from "./link.js";
 
 export { Jam } from "./jam.js";
+export { LinkAddr, LinkRoom } from "./link.js";
 
 const SAFE = {
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -60,13 +63,15 @@ export default {
     const path = url.pathname;
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "GET only");
     if (path === "/new" || path === "/ws") return socket(request, env, path);
+    // a phone and its own PC (link.js): their own routes, limits and origin rules
+    if (path.startsWith("/link/")) return linkRoute(request, env, path);
     if (path === "/health") return plain(200, "ok");
     if (path.startsWith("/j/")) {
       if (!(await allowed(env.PAGE_LIMIT, request, env))) return plain(429, "too many, wait a minute");
       const code = path.slice(3);
       const info = CODE.test(code) ? await room(env, code).info() : null;
-      const french = /^fr\b/i.test(request.headers.get("Accept-Language") || "");
-      const html = invite({ code: info ? code : null, song: info?.song || null, origin: url.origin, french });
+      const lang = pick(request.headers.get("Accept-Language"));
+      const html = invite({ code: info ? code : null, song: info?.song || null, origin: url.origin, lang });
       return new Response(request.method === "HEAD" ? null : html, {
         status: info ? 200 : 404,
         headers: { ...SAFE, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", Vary: "Accept-Language" },

@@ -188,6 +188,7 @@ mod tests {
 
     #[test]
     fn every_language_is_offered() {
+        let _lang = crate::i18n::test_lang();
         let list = lang_choices();
         assert_eq!(list.len(), ALL.len() + 1);
         assert_eq!(list[0].0, "system");

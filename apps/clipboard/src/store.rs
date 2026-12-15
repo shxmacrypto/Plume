@@ -100,7 +100,7 @@ pub struct Store {
 }
 
 /// Reads a file an antivirus or a sync program may hold for a moment: a few tries. NotFound at once.
-fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
+pub fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut tries = 0;
     loop {
         match std::fs::read(path) {
@@ -167,26 +167,26 @@ impl Item {
         Item { kind: Kind::Image, w, h, bytes, hash: pixels_hash, count: 1, ..Default::default() }
     }
 
-    fn haystack(&self) -> String {
-        let mut s = match (self.kind, self.secret) {
+    /// What is searched instead of the text, for the items that show something else.
+    fn label(&self) -> Option<String> {
+        Some(match (self.kind, self.secret) {
             // a sensitive item is found by its kind, never by what it hides
             (_, Some(Secret::Password)) => "password mot de passe".to_string(),
             (_, Some(Secret::Ip)) => "ip address adresse".to_string(),
             (_, Some(Secret::Key)) => "key token clé".to_string(),
             (Kind::Image, None) => format!("image picture {}x{} {}×{}", self.w, self.h, self.w, self.h),
-            _ => self.text.clone(),
-        };
-        s.push('\n');
-        s.push_str(&self.app);
-        s.to_lowercase()
+            _ => return None,
+        })
     }
 
+    /// `words`: lowercase, without spaces (as `words` makes them). Each one is in the text or the app's name.
     pub fn matches(&self, words: &[String]) -> bool {
         if words.is_empty() {
             return true;
         }
-        let hay = self.haystack();
-        words.iter().all(|w| hay.contains(w.as_str()))
+        let label = self.label();
+        let text = label.as_deref().unwrap_or(&self.text);
+        words.iter().all(|w| contains_lower(text, w) || contains_lower(&self.app, w))
     }
 
     fn fits(&self, f: Filter) -> bool {
@@ -210,15 +210,120 @@ impl Item {
 
     /// The same line, even for a sensitive item (shown while it is revealed).
     pub fn preview_real(&self, max: usize) -> String {
+        // only the start is read: a copy can be megabytes long, and the panel draws this at each paint
         let s = match self.kind {
-            Kind::Files => {
-                self.files.iter().map(|f| Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(f.clone())).collect::<Vec<_>>().join(", ")
-            }
+            Kind::Files => join_start(self.files.iter().map(|f| Path::new(f).file_name().map_or(f.as_str().into(), |n| n.to_string_lossy())), ", ", max + 1),
             Kind::Image => format!("{} × {}", self.w, self.h),
-            _ => self.text.split_whitespace().collect::<Vec<_>>().join(" "),
+            _ => fold_start(&self.text, max + 1),
         };
         if s.chars().count() > max { s.chars().take(max).collect::<String>() + "…" } else { s }
     }
+}
+
+/// The text with its spaces and lines folded into single spaces, up to `limit` characters (what follows is not
+/// even looked at).
+fn fold_start(text: &str, limit: usize) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            space = n > 0;
+            continue;
+        }
+        for c in if space { Some(' ') } else { None }.into_iter().chain(Some(c)) {
+            if n == limit {
+                return out;
+            }
+            out.push(c);
+            n += 1;
+        }
+        space = false;
+    }
+    out
+}
+
+/// Whether `text`, in lowercase, holds `needle` (already lowercase). The search runs at each key typed through the
+/// whole history, and a copy can be megabytes long: the text is lowercased a slice at a time, and the reading
+/// stops at the first match, instead of a lowercase copy of every text at each key.
+fn contains_lower(text: &str, needle: &str) -> bool {
+    // slices of 4 KB growing to 64 KB: a word near the start is found at once
+    let mut slice = 4096;
+    if needle.is_empty() {
+        return true;
+    }
+    if text.len() <= slice {
+        return text.to_lowercase().contains(needle);
+    }
+    let mut buf = String::new();
+    // the end of the slice before, for a match across the cut
+    let mut tail = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut cut = rest.len().min(slice);
+        slice = (slice * 2).min(64 * 1024);
+        if cut < rest.len() {
+            while !rest.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            // just after a space when there is one near the cut: a letter's lowercase (Σ) can depend on its word
+            let mut from = cut.saturating_sub(256);
+            while !rest.is_char_boundary(from) {
+                from -= 1;
+            }
+            if let Some((i, c)) = rest[from..cut].char_indices().rev().find(|(_, c)| c.is_whitespace()) {
+                cut = from + i + c.len_utf8();
+            }
+        }
+        let (part, next) = rest.split_at(cut);
+        let low = if part.is_ascii() {
+            buf.clear();
+            buf.push_str(part);
+            buf.make_ascii_lowercase();
+            &buf
+        } else {
+            buf = part.to_lowercase();
+            &buf
+        };
+        if !tail.is_empty() {
+            let mut head = needle.len().min(low.len());
+            while !low.is_char_boundary(head) {
+                head += 1;
+            }
+            tail.push_str(&low[..head]);
+            if tail.contains(needle) {
+                return true;
+            }
+        }
+        if low.contains(needle) {
+            return true;
+        }
+        let mut keep = low.len().saturating_sub(needle.len());
+        while !low.is_char_boundary(keep) {
+            keep -= 1;
+        }
+        tail.clear();
+        tail.push_str(&low[keep..]);
+        rest = next;
+    }
+    false
+}
+
+/// The parts joined by `sep`, up to `limit` characters (what follows is not even looked at).
+fn join_start<S: AsRef<str>>(parts: impl Iterator<Item = S>, sep: &str, limit: usize) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for (i, part) in parts.enumerate() {
+        let sep = if i == 0 { "" } else { sep };
+        for c in sep.chars().chain(part.as_ref().chars()) {
+            if n == limit {
+                return out;
+            }
+            out.push(c);
+            n += 1;
+        }
+    }
+    out
 }
 
 impl Snippet {
@@ -455,8 +560,12 @@ impl Store {
                 None => hold |= keep_aside(&path).is_none(),
             }
         }
+        let read = found.is_some();
         let mut st = found.unwrap_or_default();
         st.hold = hold;
+        // the pictures already in images\ keep their numbers: those of a history set aside or held would otherwise
+        // be written over by the new history's, or deleted with them
+        st.next_id = st.next_id.max(last_image_id(dir));
         // sensitive items: their text unsealed (another account cannot: they are dropped)
         st.items.retain_mut(|it| {
             if it.sealed.is_empty() {
@@ -472,6 +581,11 @@ impl Store {
                 None => false,
             }
         });
+        // pictures left by a crash (written at the copy, the history saved a moment later): deleted, but only when
+        // the history was read and no other one is kept (set aside or held), whose pictures they may be
+        if read && !hold && !set_aside(dir) {
+            clean_images(dir, &st);
+        }
         st
     }
 
@@ -489,13 +603,19 @@ impl Store {
         Some(Store { items, snippets: self.snippets.clone(), next_id: self.next_id, hold: false })
     }
 
+    /// The same save as the saver's, done at once (tests).
+    #[cfg(test)]
     pub fn save_to(&self, dir: &Path, encrypt: bool) -> bool {
         if self.hold {
             return false;
         }
+        self.for_disk().is_some_and(|disk| disk.write_to(dir, encrypt))
+    }
+
+    /// Writes this history (already as `for_disk` makes it), sealed or not.
+    fn write_to(&self, dir: &Path, encrypt: bool) -> bool {
         let _ = std::fs::create_dir_all(dir);
-        let Some(disk) = self.for_disk() else { return false };
-        let Ok(json) = serde_json::to_vec(&disk) else { return false };
+        let Ok(json) = serde_json::to_vec(self) else { return false };
         let (name, other, bytes) = if encrypt {
             let Some(b) = crypto::protect(&json) else { return false };
             ("history.dat", "history.json", b)
@@ -511,10 +631,142 @@ impl Store {
     }
 }
 
+/// Writes the history on a thread of its own: a large history (copies of megabytes, thousands of them) is turned
+/// into JSON, sealed and written without the window waiting. The window only takes a copy of it. Saves are
+/// written in the order they were asked; one asked while another is being written replaces any that still waits
+/// (only the newest matters). `flush` waits until the last one is on disk (at quit).
+pub struct Saver {
+    shared: Option<std::sync::Arc<(std::sync::Mutex<SaverState>, std::sync::Condvar)>>,
+    /// Without a thread (Windows refused one): the saves are written at once.
+    failed_here: std::cell::Cell<bool>,
+}
+
+#[derive(Default)]
+struct SaverState {
+    /// The next save: the history as it goes on disk, its folder, sealed or not.
+    next: Option<(Store, PathBuf, bool)>,
+    writing: bool,
+    /// The last write failed (the next save writes again, changed or not).
+    failed: bool,
+}
+
+type Shared = (std::sync::Mutex<SaverState>, std::sync::Condvar);
+
+fn lock(s: &Shared) -> std::sync::MutexGuard<'_, SaverState> {
+    s.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Saver {
+    pub fn start() -> Saver {
+        let shared = std::sync::Arc::new((std::sync::Mutex::new(SaverState::default()), std::sync::Condvar::new()));
+        let s = shared.clone();
+        let thread = std::thread::Builder::new().name("history saver".into()).spawn(move || {
+            loop {
+                let (disk, dir, encrypt) = {
+                    let mut st = lock(&s);
+                    loop {
+                        if let Some(job) = st.next.take() {
+                            st.writing = true;
+                            break job;
+                        }
+                        st = s.1.wait(st).unwrap_or_else(|e| e.into_inner());
+                    }
+                };
+                let ok = disk.write_to(&dir, encrypt);
+                drop(disk);
+                let mut st = lock(&s);
+                st.writing = false;
+                st.failed = !ok;
+                s.1.notify_all();
+            }
+        });
+        Saver { shared: thread.ok().map(|_| shared), failed_here: std::cell::Cell::new(false) }
+    }
+
+    /// Asks for the history to be saved. False if it cannot be (held, or its sensitive items could not be sealed).
+    pub fn save(&self, store: &Store, dir: &Path, encrypt: bool) -> bool {
+        if store.hold {
+            return false;
+        }
+        let Some(disk) = store.for_disk() else { return false };
+        let Some(s) = &self.shared else {
+            let ok = disk.write_to(dir, encrypt);
+            self.failed_here.set(!ok);
+            return ok;
+        };
+        lock(s).next = Some((disk, dir.to_path_buf(), encrypt));
+        s.1.notify_all();
+        true
+    }
+
+    /// The last write failed.
+    pub fn failed(&self) -> bool {
+        self.shared.as_ref().map_or(self.failed_here.get(), |s| lock(s).failed)
+    }
+
+    /// Waits until every save asked is written. Returns whether the last one was.
+    pub fn flush(&self) -> bool {
+        let Some(s) = &self.shared else { return !self.failed_here.get() };
+        let mut st = lock(s);
+        while st.next.is_some() || st.writing {
+            st = s.1.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        !st.failed
+    }
+}
+
 /// A picture's files: the full one and its thumbnail, PNG (`.png`) or PNG sealed by DPAPI (`.dat`).
 pub fn image_file(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> PathBuf {
     let ext = if encrypt { "dat" } else { "png" };
     dir.join("images").join(if thumb { format!("{id}-t.{ext}") } else { format!("{id}.{ext}") })
+}
+
+/// A history set aside because it could not be read (`history.dat.bad`, `history.json.bad2`…) is in the folder.
+fn set_aside(dir: &Path) -> bool {
+    let Ok(list) = std::fs::read_dir(dir) else { return true };
+    list.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        name.starts_with("history.") && name.contains(".bad")
+    })
+}
+
+/// The number of a picture file of `images\` (`12.png`, `12-t.dat`…), None for any other file.
+fn image_id(name: &str) -> Option<u64> {
+    let (stem, ext) = name.split_once('.')?;
+    if ext != "png" && ext != "dat" {
+        return None;
+    }
+    let digits = stem.strip_suffix("-t").unwrap_or(stem);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// Deletes the picture files of `images\` that no item of the history refers to.
+fn clean_images(dir: &Path, st: &Store) {
+    let Ok(list) = std::fs::read_dir(dir.join("images")) else { return };
+    let ids: std::collections::HashSet<u64> = st.items.iter().map(|i| i.id).collect();
+    for e in list.flatten() {
+        if image_id(&e.file_name().to_string_lossy()).is_some_and(|id| !ids.contains(&id)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// The highest number of a picture file in `images\` (`12.png`, `12-t.dat`…), 0 if none.
+fn last_image_id(dir: &Path) -> u64 {
+    let Ok(list) = std::fs::read_dir(dir.join("images")) else { return 0 };
+    list.flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let stem = name.split('.').next()?;
+            stem.strip_suffix("-t").unwrap_or(stem).parse::<u64>().ok()
+        })
+        // (a stray file with an absurd number would leave no number free)
+        .filter(|n| *n < 1 << 48)
+        .max()
+        .unwrap_or(0)
 }
 
 pub fn write_image(dir: &Path, id: u64, thumb: bool, png: &[u8], encrypt: bool) -> bool {
@@ -710,6 +962,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A history set aside (damaged) or held (could not even be moved) keeps its pictures: the new history's
+    /// pictures never take the numbers of the files already in `images\` (they would be written over, or deleted
+    /// when the new history drops its oldest items).
+    #[test]
+    fn kept_history_keeps_its_pictures() {
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-pics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // the old history's pictures #1 and #2, and the history itself damaged
+        for id in [1u64, 2] {
+            assert!(write_image(&dir, id, false, format!("old picture {id}").as_bytes(), false));
+            assert!(write_image(&dir, id, true, format!("old thumb {id}").as_bytes(), false));
+        }
+        std::fs::write(dir.join("history.json"), b"{\"items\": [{\"id\": 2, \"kind\": \"ima").unwrap();
+        let mut s = Store::load_from(&dir);
+        assert!(s.items.is_empty());
+        for n in 0..3u64 {
+            let (id, fresh) = s.add(Item::image(10, 10, 100 + n, 9), 10 + n);
+            assert!(fresh);
+            assert!(id > 2, "the new picture took the number {id} of a picture already on disk");
+            assert!(write_image(&dir, id, false, b"new", false));
+        }
+        // the new history drops everything: only its own pictures go
+        for it in s.prune(0, 0, u64::MAX, 100) {
+            delete_image(&dir, it.id);
+        }
+        for id in [1u64, 2] {
+            assert_eq!(read_image(&dir, id, false).unwrap(), format!("old picture {id}").as_bytes());
+            assert_eq!(read_image(&dir, id, true).unwrap(), format!("old thumb {id}").as_bytes());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn saved_plain_and_sealed() {
         let dir = std::env::temp_dir().join(format!("plume-clipboard-test-{}", std::process::id()));
@@ -809,6 +1094,164 @@ mod tests {
         assert!(s.reclassify(|_| None));
         assert_eq!(s.items[0].secret, None);
         assert!(!s.reclassify(|_| None));
+    }
+
+    /// A very large copy (texts are kept up to 4 MB, file lists up to 16 MB) is shown in the panel by its first
+    /// words: each paint must not go through all of it.
+    #[test]
+    fn large_items_preview_reads_only_their_start() {
+        let big = Item::text(&"word ".repeat(800_000), Kind::Text);
+        let files = Item::files((0..200_000).map(|n| format!(r"C:\Users\me\Pictures\photo {n}.jpg")).collect());
+        let start = std::time::Instant::now();
+        for _ in 0..40 {
+            assert_eq!(big.preview(20), "word word word word …");
+            assert_eq!(files.preview(30), "photo 0.jpg, photo 1.jpg, phot…");
+        }
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_millis(400), "40 previews of two large items took {took:?}");
+        // short ones as before
+        assert_eq!(Item::text("  a \n b\tc  ", Kind::Text).preview(10), "a b c");
+        assert_eq!(Item::text("abcdef", Kind::Text).preview(6), "abcdef");
+        assert_eq!(Item::text("abcdefg", Kind::Text).preview(6), "abcdef…");
+        assert_eq!(Item::files(vec![r"C:\a\x.txt".into(), "y".into()]).preview(50), "x.txt, y");
+    }
+
+    /// The search runs at each key typed, through the whole history: it must not make a lowercase copy of every
+    /// large item (texts are kept up to 4 MB), and it stops reading an item once its words are found.
+    #[test]
+    fn search_of_large_items_reads_only_what_it_needs() {
+        let mut s = Store::default();
+        for n in 0..30u64 {
+            s.add(Item::text(&format!("Plume note {n} {}", "Word ".repeat(400_000)), Kind::Text), n);
+        }
+        let start = std::time::Instant::now();
+        // ten keys typed
+        for _ in 0..5 {
+            assert_eq!(s.search("plume", Filter::All).len(), 30);
+            assert_eq!(s.panel("PLUME Note").len(), 30);
+        }
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_millis(100), "ten searches through 30 copies of 2 MB took {took:?}");
+    }
+
+    /// The same search, on what it finds: any case, accents, a word cut between two slices of a large text, the
+    /// app it was copied from, and nothing found inside what a sensitive item hides.
+    #[test]
+    fn search_finds_words_in_any_case() {
+        let mut s = Store::default();
+        let far = format!("{}École NEEDLE", "a".repeat(64 * 1024 - 3));
+        s.add(Item { app: "WinWord.exe".into(), ..Item::text(&far, Kind::Text) }, 1);
+        s.add(Item::text("ΟΔΟΣ Σοφία straße", Kind::Text), 2);
+        s.add(Item::text("plain words", Kind::Text), 3);
+        assert_eq!(s.search("needle", Filter::All).len(), 1);
+        assert_eq!(s.search("école needle", Filter::All).len(), 1);
+        assert_eq!(s.search("winword", Filter::All).len(), 1);
+        assert_eq!(s.search("ecole", Filter::All).len(), 0);
+        assert_eq!(s.search("needles", Filter::All).len(), 0);
+        assert_eq!(s.search("οδος σοφία STRASSE", Filter::All).len(), 0);
+        assert_eq!(s.search("οδος σοφία STRAßE", Filter::All).len(), 1);
+        assert_eq!(s.search("words plain", Filter::All).len(), 1);
+        // around the cuts between slices (4 KB, then 8, 16, 32 and 64 KB)
+        for cut in [4096usize, 12_288, 61_440, 126_976].into_iter().flat_map(|c| [c - 4, c - 2, c, c + 1]) {
+            let t = format!("{}MiddleWord tail", "b".repeat(cut));
+            assert!(Item::text(&t, Kind::Text).matches(&words("middleword")), "a word at {cut} was not found");
+            let t = format!("{}é MiddleWord tail", "b c ".repeat(cut / 4));
+            assert!(Item::text(&t, Kind::Text).matches(&words("MIDDLEWORD TAIL é")), "a word near {cut} was not found");
+        }
+    }
+
+    /// Pictures that no history refers to (left by a crash between a copy and the save that follows it) are
+    /// deleted when the history is read; never while a history set aside or held may still own some.
+    #[test]
+    fn pictures_no_history_refers_to_are_cleaned() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-orphans-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        let mut s = Store::default();
+        let (kept, _) = s.add(Item::image(10, 10, 7, 3), 1);
+        assert!(write_image(&dir, kept, false, b"kept", true));
+        assert!(write_image(&dir, kept, true, b"kept thumb", true));
+        assert!(s.save_to(&dir, false));
+        let orphans = |dir: &Path| {
+            assert!(write_image(dir, 50, false, b"orphan", false));
+            assert!(write_image(dir, 50, true, b"orphan thumb", false));
+            assert!(write_image(dir, 51, false, b"orphan sealed", true));
+        };
+        orphans(&dir);
+        std::fs::write(dir.join("images").join("notes.txt"), b"not a picture").unwrap();
+        let back = Store::load_from(&dir);
+        assert_eq!(back.items.len(), 1);
+        assert_eq!(read_image(&dir, kept, false).unwrap(), b"kept");
+        assert_eq!(read_image(&dir, kept, true).unwrap(), b"kept thumb");
+        assert!(read_image(&dir, 50, false).is_none() && read_image(&dir, 50, true).is_none(), "picture #50 belongs to no item");
+        assert!(read_image(&dir, 51, false).is_none(), "picture #51 belongs to no item");
+        assert!(dir.join("images").join("notes.txt").exists(), "a file that is not a picture of Plume is left alone");
+        // a history set aside: its pictures stay as long as it is there
+        orphans(&dir);
+        std::fs::write(dir.join("history.dat.bad"), b"sealed elsewhere").unwrap();
+        Store::load_from(&dir);
+        assert!(read_image(&dir, 50, false).is_some() && read_image(&dir, 51, false).is_some());
+        std::fs::remove_file(dir.join("history.dat.bad")).unwrap();
+        // a history held (it could be neither read nor moved): nothing is deleted
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("history.json")).unwrap();
+        assert!(Store::load_from(&dir).hold);
+        drop(lock);
+        assert!(read_image(&dir, 50, false).is_some() && read_image(&dir, 51, false).is_some());
+        // no history at all (never saved, or deleted by hand): nothing is deleted either
+        std::fs::remove_file(dir.join("history.json")).unwrap();
+        Store::load_from(&dir);
+        assert!(read_image(&dir, kept, false).is_some() && read_image(&dir, 50, false).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+        // only Plume's own picture names count
+        assert_eq!(image_id("12.png"), Some(12));
+        assert_eq!(image_id("12-t.dat"), Some(12));
+        for other in ["12.png.tmp", "12.jpg", "-t.png", "a12.png", "12-t-t.png", "+12.png", "desktop.ini"] {
+            assert_eq!(image_id(other), None, "{other}");
+        }
+    }
+
+    /// The history is written on the saver's thread: the caller (the window) only takes a copy of it. Saves land in
+    /// the order they were asked, the newest one last, and `flush` waits for it.
+    #[test]
+    fn saver_writes_on_its_own_thread_in_order() {
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-saver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Store::default();
+        for n in 0..20u64 {
+            s.add(Item::text(&format!("copy {n} {}", "sample words ".repeat(160_000)), Kind::Text), n);
+        }
+        let saver = Saver::start();
+        let t = std::time::Instant::now();
+        assert!(saver.save(&s, &dir, true));
+        let handed = t.elapsed();
+        // more changes while it writes: only the newest matters, and it comes last
+        for n in 0..5u64 {
+            s.add(Item::text(&format!("small {n}"), Kind::Text), 100 + n);
+            assert!(saver.save(&s, &dir, n % 2 == 0));
+        }
+        assert!(saver.flush());
+        assert!(!saver.failed());
+        let back = Store::load_from(&dir);
+        assert_eq!(back.items.len(), 25);
+        assert_eq!(back.items[0].text, "small 4");
+        assert!(dir.join("history.dat").exists() && !dir.join("history.json").exists(), "the last save asked was sealed");
+        // what the window waited for, against the whole save done on the window's thread as before
+        let t = std::time::Instant::now();
+        assert!(s.save_to(&dir, true));
+        let whole = t.elapsed();
+        assert!(handed * 3 < whole, "handing the save over took {handed:?}, the whole save {whole:?}");
+        // a write that fails is told, and a held history is not written at all
+        let file = dir.join("not a folder");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(saver.save(&s, &file, false));
+        assert!(!saver.flush());
+        assert!(saver.failed());
+        assert!(saver.save(&s, &dir, false));
+        assert!(saver.flush() && !saver.failed());
+        s.hold = true;
+        assert!(!saver.save(&s, &dir, true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 # Plume Media
 
 Photos and videos in one light native app: an instant photo viewer, a library of your pictures, and a video player.
-Rust, Direct2D and Windows' own codecs (WIC for pictures, Media Foundation for videos). English and French.
+Rust, Direct2D and Windows' own codecs (WIC for pictures, Media Foundation for videos). Eleven languages: English, French,
+Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese and Chinese.
 
 ## What it does
 
@@ -49,7 +50,9 @@ Nothing. No account, no telemetry, no update check from this app.
 ## Data
 
 `%LOCALAPPDATA%\Plume\Media`: `settings.json`, `library.tsv` (the list), `store.json` (favorites, where each video
-stopped, view-only rotations), `thumbs\` (thumbnail cache).
+stopped, view-only rotations), `thumbs\` (thumbnail cache). A damaged `store.json` is kept as `store.json.bad`
+(then `.bad1`…) and one held by another program is never written over. The 500 videos stopped last keep their
+point; a video deleted or moved from a drive of the PC loses it at the next start.
 
 ## Environment variables
 

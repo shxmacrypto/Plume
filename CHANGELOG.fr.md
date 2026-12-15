@@ -2,6 +2,225 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 1.9.0 - 2026-12-15
+
+**Plus de 150 corrections dans les 21 applications, et vos applications Plume peuvent démarrer avec Windows.** Plume Task peut ouvrir toute application Plume installée à l'ouverture de session. Plume Mail gagne le champ Cci, Plume FEx réordonne ses onglets et vérifie la clé d'un serveur avant de lui faire confiance, Plume Drop envoie des dossiers entiers, Plume Notepad imprime, et l'écran des mises à jour peut montrer une vidéo. Une première version de Plume Music pour téléphone est aussi là, encore en chantier.
+
+### Plume Task
+- **Ajouter une application Plume** : sur la page Démarrage, choisissez n'importe quelle application Plume installée et elle s'ouvre d'elle-même quand vous vous connectez à Windows ; la page *Démarrage et raccourcis* de Plume Suite le montre aussi. Le démarrage d'une application Plume peut aussi y être retiré, et il part quand l'application est désinstallée.
+- **Redémarrer en administrateur** : pour terminer un programme lancé en administrateur, ou changer une entrée de démarrage de tous les comptes, Plume Task peut se rouvrir avec les droits d'administrateur (Windows vous le demande d'abord) et vous ramener là où vous étiez.
+- *Fin de tâche* termine les processus d'un programme dans le bon ordre : un processus d'aide ne revient plus à l'instant où il est terminé.
+- Une entrée de démarrage dont le chemin contient un İ turc ne ferme plus la page Démarrage.
+- Le graphique du réseau ne fait plus de bond quand une carte réseau revient (le Wi-Fi après une mise en veille).
+- La sélection reste à l'écran quand vous la déplacez au clavier.
+- Le temps depuis le démarrage de Windows et les nombres s'écrivent comme dans votre langue.
+
+### Plume Music
+- **Toutes les playlists depuis le menu d'un titre** : le menu liste autant de playlists que la fenêtre peut en montrer, et *Autres playlists…* affiche les suivantes. Seules les 8 premières y étaient : une playlist plus récente ne pouvait jamais recevoir un titre depuis un menu.
+- **La barre latérale défile** : chacune de ses playlists est accessible, même dans une petite fenêtre.
+- **Le minuteur de mise en veille à toutes les tailles de fenêtre** : quand la barre du lecteur n'a pas la place pour son bouton (moins de 1000 px de large), il se trouve à la fin du menu *Lire sur*.
+- **Les grandes bibliothèques vont beaucoup plus vite** : Accueil, Albums et Artistes se dessinent 8 à 60 fois plus vite avec des milliers de titres.
+- **La lecture sans blanc désactivée** laisse maintenant 2 secondes de silence entre les titres, comme entre les pistes d'un CD (jamais avec un fondu enchaîné, ni dans une Jam). Avant, la désactiver ne changeait rien.
+- L'aléatoire lit toute la playlist : les titres placés avant celui que vous aviez choisi étaient sautés. Couper l'aléatoire remet l'ordre, garde les titres ajoutés entre-temps, et fonctionne aussi après un redémarrage.
+- Le bouton Pause d'un casque et du panneau multimédia de Windows ne lance plus un titre qui était en pause.
+- Désactiver *Notifications* retire tout de suite Plume Music du panneau multimédia de Windows.
+- Un titre dont le fichier a disparu est sauté avec *Fichier introuvable*, au lieu d'arrêter la musique.
+- Certains fichiers MP3 affichaient une mauvaise durée : elle est maintenant juste.
+- Un artiste dont le nom contient une virgule (*Tyler, The Creator*) garde son nom entier dans Artistes, le Récap et les mix, et sa page trouve ses titres.
+- Un fond en GIF animé avec une image bizarre fermait Plume Music à chaque lancement : il s'anime maintenant.
+- L'historique d'écoute n'est plus effacé quand un autre programme tenait son fichier au démarrage.
+- Remettre l'autre version des titres (explicite ou non) fonctionne maintenant après une modification de la playlist ; Plume Music disait les avoir remis alors que ce n'était pas le cas.
+- Les titres d'un disque débranché, ou d'un partage réseau absent, ne sont plus retirés de la bibliothèque.
+- Les fichiers de paroles dont les temps sont écrits autrement (`[01:02:03]`, ou avec les heures) sont lus.
+- Importer la page d'une chaîne YouTube n'ajoute que ses vidéos, et non plus ses playlists et ses chaînes sous forme de titres impossibles à lire.
+- Des paroles choisies pendant que la recherche tourne encore sont gardées.
+- Une Jam dont la connexion tombe juste à son lancement se reconnecte toute seule.
+- Discord : votre statut n'est renvoyé que quand quelque chose change (il partait toutes les 4 secondes pendant un titre), et ses boutons sont dans votre langue.
+- Ctrl+N et Ctrl+I par-dessus une fenêtre ouverte ne reprennent plus le texte de la précédente (un lien pouvait devenir le nom d'une playlist).
+- Dans En cours, les boutons Paroles, File d'attente et Scène ne glissent plus sous les boutons de la fenêtre quand elle est étroite, et les boutons sous les paroles restent dans leur panneau.
+- Les langues aux mots longs tiennent : *Vider la file*, le titre du Récap, la fenêtre de partage et les Paramètres dans une petite fenêtre.
+- Associer un téléphone fonctionne même quand le téléphone scanne le code à l'instant où il apparaît.
+
+### Plume Suite
+- **L'écran de mise à jour peut montrer une vidéo** : une version peut arriver avec une courte vidéo, montrée en premier. Elle n'est téléchargée depuis la version sur GitHub que quand vous appuyez sur *Lire la vidéo*.
+- **Changer de PC** : un fichier illisible arrête maintenant l'enregistrement, avec son nom, au lieu d'être laissé de côté sans un mot.
+- **Changer de PC** : enregistrer vous demande de fermer les applis dont les données sont ouvertes, comme le fait la restauration, au lieu d'afficher une erreur de Windows.
+- **Changer de PC** : une annulation arrêtée à mi-chemin peut être relancée sans perdre de fichier, et deux noms qui ne diffèrent que par une majuscule accentuée (É et é) désignent le même fichier : une seconde annulation ne le supprime plus.
+- **Changer de PC** : un fichier qui a grossi pendant l'enregistrement ne rend plus tout le fichier enregistré impossible à ouvrir.
+- **Changer de PC** : une restauration ratée, ou une annulation, ne laisse plus de dossier vide derrière elle, et la ligne de Plume Viewer dit la vérité : ses réglages restent avec l'identifiant Viewer de ce PC.
+- **Mises à jour** : quand un antivirus tenait la nouvelle version d'un programme pendant une mise à jour, le programme pouvait disparaître : l'ancien revient maintenant à sa place.
+- **Mises à jour** : le nouveau programme est entièrement écrit sur le disque avant de remplacer l'ancien, et un fichier à moitié écrit est supprimé quand le disque est plein.
+- **Mises à jour** : une version dont le nom contenait un chemin de dossier pouvait faire écrire l'installeur en dehors du dossier des mises à jour de Plume : un tel nom est maintenant refusé avant tout téléchargement.
+- La raison affichée sur la carte « En panne » de Plume Viewer est dans votre langue.
+- Un retrait que vous refusez n'affiche plus un second message d'erreur.
+- Sur la page Aujourd'hui, un long titre n'est plus coupé au milieu d'une lettre accentuée ou d'un emoji.
+- Sur un écran de mise à jour étroit, le lien *Notes de version complètes* ne recouvre plus l'interrupteur à côté.
+
+### Plume Web
+- **Les mots de passe enregistrés dans les cadres de connexion intégrés à une page** : Plume Web les propose et les enregistre pour le site du cadre lui-même. Il n'en remplit jamais un sans que vous choisissiez l'identifiant, et jamais dans une fenêtre privée.
+- Dans une fenêtre privée, un aperçu utilisait le profil normal et envoyait ses cookies, et ouvrir un aperçu en onglet ou rouvrir un onglet fermé créait des onglets normaux, inscrits dans l'historique : tout cela reste privé désormais.
+- Le titre d'un onglet privé ne remplace plus un titre de votre historique, et les téléchargements faits dans une fenêtre privée ne sont plus listés dans les fenêtres normales.
+- Créer un coffre à mots de passe quand il en existe déjà un (verrouillé) ne le remplace plus par un coffre vide : Plume Web vous demande de le déverrouiller.
+- Les liens à l'intérieur d'un cadre s'ouvrent de nouveau au clic du milieu, avec Ctrl+clic ou Maj+clic.
+
+### Plume Mail
+- **Cci** : une ligne Cci à côté de Cc. Ses destinataires reçoivent le message sans que les autres les voient, et vos copies dans Brouillons et Envoyés la gardent.
+- Une adresse mal écrite dans Cci arrête maintenant l'envoi avec un message, au lieu d'être retirée sans un mot. Une mauvaise adresse dans Cc est signalée dans Cc, et non plus dans À.
+
+### Plume FEx
+- **Réorganiser les onglets** : faites glisser un onglet, ou appuyez sur Ctrl+Maj+Page précédente ou Page suivante.
+- **La clé d'un serveur, vérifiée d'abord** : la première connexion à un serveur affiche sa clé et ne se fait que si vous choisissez *Faire confiance*. Un serveur dont la clé a changé est refusé, avec un avertissement. Avant, un nouveau serveur était accepté sans un mot.
+- **Télécharger en faisant glisser** : faites glisser des éléments d'un serveur sur un dossier de ce PC dans la fenêtre (un autre onglet, la barre latérale, un mini panneau) et ils y sont téléchargés.
+- Un clic droit sur 30 000 dossiers sélectionnés prenait plus de 3 minutes : moins de 2 secondes maintenant. Au-delà de 1 000 éléments, le menu contient les commandes de Windows et celles de Plume FEx, pas celles que d'autres programmes ajoutent.
+- *Supprimer* depuis le menu du clic droit s'annule avec Ctrl+Z, comme la touche Suppr.
+- Extraire dans un dossier qui contient un lien (une jonction) n'écrit plus à travers lui dans un autre endroit.
+- Une archive protégée ou abîmée dit ce qui ne va pas : une méthode de compression pas encore prise en charge, une archive abîmée ou un mauvais mot de passe, ou l'erreur de WinRAR.
+- Dans les résultats de recherche, un dossier et un fichier du même nom ne sont plus confondus par le menu du clic droit.
+- Les messages des serveurs sont dans votre langue, et les longs messages d'erreur passent à la ligne au lieu d'être coupés.
+
+### Plume Viewer
+- Quelqu'un qui connaît l'ID de votre PC ne peut plus vous empêcher d'entrer en lançant des connexions qu'il ne termine pas.
+
+### Plume Drop
+- **Envoyer un dossier** : déposez un dossier sur la fenêtre et il arrive sur le téléphone en un seul fichier ZIP, avec ses dossiers dedans. Les liens et les fichiers illisibles sont laissés de côté, et la fenêtre le dit. Un dossier de plus de 10 000 éléments, ou de plus de 64 niveaux, est refusé avec une explication.
+- **La page du téléphone parle sa langue** quand c'est l'une des onze de Plume, l'anglais sinon.
+- Plus de 60 fichiers déposés d'un coup : les 60 premiers sont proposés et la fenêtre dit combien ont été laissés de côté. Elle disait qu'ils étaient tous proposés.
+- Quand le PC est occupé, la page du téléphone le dit et réessaie toute seule.
+- Quelqu'un qui a le code ne peut plus inonder le PC de demandes de connexion.
+- Un fichier reçu avec un nom que Windows réserve (comme `COM¹` ou `CONIN$`) est enregistré sous un nom sûr.
+- Un fichier du dossier nommé comme un transfert en cours n'est plus effacé, et ce qu'un transfert coupé par un plantage a laissé est supprimé au démarrage, une fois vieux d'un jour.
+
+### Plume Launcher
+- **La calculatrice dans toutes les langues** : `20% von 150`, `5 kilómetros en millas`, `2 ore in minuti`, `150の20%` sont compris quelle que soit la langue du lanceur, chiffres pleine chasse compris.
+- **Les paramètres de Windows avec vos mots** : les pages de paramètres se trouvent avec les mots de tous les jours des onze langues (`fondo de pantalla`, `Hintergrundbild`, `壁紙`).
+- Un mot tapé en entier passe maintenant avant un nom de page qu'il ne fait que commencer : *update* donne d'abord Windows Update.
+- Un long collage de parenthèses fermait le lanceur, et certaines sommes imbriquées le figeaient : ni l'un ni l'autre n'arrive plus.
+
+### Plume Passwords
+- La saisie automatique vérifie la fenêtre au premier plan avant chaque étape : si une autre fenêtre passe devant, la saisie s'arrête, et un mot de passe ne peut plus partir dans une fenêtre qui a pris le focus.
+- Verrouiller le coffre efface tout de suite un mot de passe que vous aviez copié.
+- La mémoire que l'appli rend est d'abord effacée : aucune copie de vos secrets ne traîne après un enregistrement, une ouverture ou un import.
+- Import : les champs personnalisés et les adresses en plus de Bitwarden vont dans les notes, les identifiants qui n'ont qu'une note sont gardés, et le message dit combien de lignes ont été laissées de côté.
+- Une sauvegarde aux réglages faits pour occuper le PC indéfiniment est refusée tout de suite, et ouvrir une sauvegarde ne fige plus la fenêtre.
+- Une sauvegarde faite par un Plume Passwords plus récent restaure ce que cette version connaît et compte le reste. Un coffre fait par une version plus récente n'est pas ouvert, pour ne rien y perdre.
+- Le coffre est entièrement écrit sur le disque avant de remplacer l'ancien, et un fichier à côté d'une sauvegarde dont le nom finit par `.tmp` est laissé tranquille.
+
+### Plume Media
+- Quitter une vidéo avant qu'elle soit chargée effaçait l'endroit où vous l'aviez arrêtée : il est gardé.
+- C sur une vidéo sans sous-titres ne coupe plus les sous-titres des vidéos suivantes.
+- Les fichiers `.srt` mal rangés, et les sous-titres en Windows-1252 ou en UTF-16, sont lus.
+- Une vidéo ne montre que ses propres sous-titres, plus ceux d'un nom plus long qui commence comme le sien (`Film.partie2.srt` pour `Film.mp4`).
+- Une vidéo dont l'image change de taille pendant la lecture s'affiche maintenant correctement.
+- Un GIF qui annonce une taille énorme ne ferme plus Plume Media.
+- Une liste de favoris et de reprises abîmée est mise de côté, et une liste qu'un autre programme tient n'est jamais écrasée : vos favoris restent.
+- Les 500 dernières vidéos arrêtées gardent leur point de reprise, et une vidéo supprimée des disques du PC perd le sien au démarrage suivant.
+
+### Plume Clean
+- Si un dossier était remplacé par un lien (une jonction) entre l'analyse et le nettoyage, des fichiers situés ailleurs pouvaient être supprimés à travers lui : chaque fichier et chaque dossier est maintenant revérifié juste avant de partir, et reste si son chemin mène ailleurs. La dernière copie d'un doublon reste aussi.
+- Un dossier temporaire qui est un lien vers un autre dossier (Téléchargements, par exemple) n'est plus proposé comme fichiers temporaires, et une analyse lancée à l'intérieur d'un dossier protégé (AppData, Windows, un dossier `.git`) protège aussi son contenu.
+- La confirmation dit que ce que la Corbeille ne peut pas prendre (trop gros pour elle, ou sur un disque qui n'en a pas, comme un dossier réseau) est supprimé définitivement.
+- Un gros fichier réécrit depuis l'analyse est gardé.
+- Un nom qui finit par un point ou une espace ne peut plus faire supprimer à Plume Clean le fichier d'à côté.
+
+### Plume Backup
+- Un fichier dont le nom finissait comme les fichiers temporaires de Plume Backup (`.plume-part`) était ignoré, puis supprimé de la sauvegarde : il est maintenant enregistré comme les autres, et une restauration ne détruit plus un fichier de ce nom sur le PC.
+- Une restauration n'écrit jamais dans la sauvegarde, et remet les dossiers vides.
+- Les noms jusqu'à la longueur maximale de Windows (255 caractères) sont sauvegardés et restaurés.
+- Une sauvegarde interrompue puis reprise ne garde que ce que les sources contiennent encore, et termine le dossier des fichiers supprimés une seule fois au lieu d'en faire deux.
+- Un miroir dont la dernière sauvegarde a été interrompue est montré comme mis à jour en partie.
+- Les fichiers et dossiers cachés restent cachés dans la sauvegarde et reviennent cachés.
+- Quand Plume Boost sauvegarde vos réglages, les messages de Plume Backup sont dans votre langue et le résumé compte chaque fichier une seule fois.
+
+### Plume Clipboard
+- Coller un élément masqué (un mot de passe, une clé) le tient à l'écart de l'historique du presse-papiers de Windows (Win+V) et du presse-papiers dans le cloud.
+- Les grosses copies ne figent plus la fenêtre (40 copies de 2 Mo la bloquaient plusieurs secondes) : l'historique s'enregistre dans son propre fil, et la recherche reste rapide.
+- Après la mise de côté d'un historique illisible, les nouvelles images n'écrasent plus et ne suppriment plus les siennes. Les images auxquelles rien ne renvoie sont nettoyées au démarrage.
+- Des réglages illisibles, ou tenus par un autre programme, sont mis de côté, jamais remplacés par les valeurs par défaut.
+
+### Plume PDF
+- **Plus de champs de formulaire** : les boutons radio, les listes déroulantes (avec *Autre valeur…* quand la liste accepte une valeur à vous) et les zones de liste (plusieurs choix quand c'est permis) se remplissent. Les champs en lecture seule restent tels quels.
+- Les pages supprimées ou extraites ne laissent plus rien dans le fichier enregistré : leur contenu, les valeurs remplies, les notes et les signets partent aussi. Ils restaient cachés à l'intérieur.
+- Un mot de passe tapé dans un champ mot de passe d'un formulaire n'est plus écrit dans le fichier enregistré.
+- Fusionner deux exemplaires du même formulaire garde les réponses de chacun séparées.
+- Un fichier dont les signets ou les champs bouclent sur eux-mêmes ne fige plus Plume PDF.
+- Le texte d'un long PDF, pour la recherche et la sélection, est lu plusieurs fois plus vite.
+
+### Plume Calendar
+- **L'ajout rapide dans toutes les langues** : « Zahnarzt am Freitag um 15 Uhr », « Cumpleaños de Ana 20 de noviembre », « 明日12:30に田中さんとランチ » : les mots des onze langues sont compris, quelle que soit la langue de l'interface. Le japonais et le chinois n'ont pas besoin d'espaces.
+- **Cliquer sur un rappel** : un rappel affiché en notification Windows ouvre le jour de l'événement quand vous cliquez dessus.
+- **Première heure affichée** (Paramètres) : l'heure à laquelle s'ouvrent les vues semaine et jour.
+- **Les dates en plus** : les événements récurrents venus d'autres agendas qui ont des dates ajoutées à leur série (RDATE) sont lus, affichés, déplacés et réécrits.
+- Déplacer un événement récurrent avec *Tous les événements* déplace avec lui ses occurrences modifiées et sa date de fin, et un événement d'une journée entière se déplace maintenant dans tous les fuseaux horaires.
+- Les occurrences modifiées exportées gardent la forme de leur série : les autres agendas les placent au bon endroit.
+- Les dates sautées et les dates de fin d'une journée entière écrites sous d'autres formes par d'autres applis sont bien lues.
+- De nombreux événements récurrents commencés il y a longtemps avec un nombre de fois fixé ne figent plus l'affichage, et un abonnement dont le serveur répond goutte à goutte s'arrête au bout de deux minutes.
+- Un gros agenda s'importe beaucoup plus vite (50 000 événements : 1,5 s au lieu de 36).
+
+### Plume Convert
+- Un `%` dans le nom d'un fichier ou d'un dossier ne casse plus les exports en images et les GIF faits à partir de photos.
+- *Avancé* : le MOV avec un son en Opus, qui échouait toujours, est refusé avant de commencer.
+- Les erreurs et les remarques d'une conversion sont dans votre langue.
+- Fermer la fenêtre pendant une conversion ne laisse plus de fichier à moitié fait, même quand un autre programme le tient un instant.
+
+### Plume Notepad
+- **Imprimer** (Ctrl+P, ou *Imprimer…* dans le menu …) : la fenêtre d'impression de Windows (imprimante, copies, certaines pages ou la sélection), puis des pages avec des marges, les longues lignes renvoyées à la ligne, le nom du fichier en haut et le numéro de page en bas. Le chinois, le japonais, le coréen et les emoji s'impriment aussi. *Imprimer* dans le menu de l'Explorateur sur un fichier texte imprime avec Plume Notepad quand il remplace le Bloc-notes ou ouvre vos fichiers texte.
+- Un fichier de pense-bêtes illisible n'efface plus vos pense-bêtes : il est mis de côté.
+- Un onglet rouvert au démarrage garde l'encodage et les fins de ligne de son fichier, même quand le fichier a été réécrit pendant que Plume Notepad était fermé.
+- *Rouvrir en* un autre encodage garde vos modifications non enregistrées dans un nouvel onglet, et refuse les fichiers de plus de 512 Mo comme l'ouverture.
+- Un onglet non enregistré dont un autre programme tenait la sauvegarde au démarrage est gardé pour le démarrage suivant.
+- Enregistrer par-dessus un fichier lu avec des octets invalides dans son encodage demande d'abord : une fois enregistrés, ils sont perdus pour de bon. Un fichier rechargé après une modification sur le disque le signale aussi.
+- Vos onglets, pense-bêtes, réglages et sauvegardes sont entièrement écrits sur le disque avant de remplacer les anciens fichiers.
+
+### Plume Cut
+- **Ajouter et supprimer des pistes** : *Ajouter une piste* dans les outils de la timeline, ou un clic sur le nom d'une piste, ajoute une piste vidéo, de texte ou son. Le même clic supprime une piste, après une question quand elle contient des clips ; la piste principale reste toujours. Annuler couvre les deux.
+- **Le son des clips vidéo** : un clip vidéo avec du son montre son onde sonore sur la timeline.
+- Fermer pendant un export ne laisse plus de vidéo à moitié faite.
+- Ouvrir le projet déjà ouvert, juste après une modification, ne perd plus cette modification.
+- Un texte avec `%` ou `\` ne casse plus l'export, et un texte de plusieurs lignes est centré dans l'export comme dans l'aperçu.
+- Les transitions des textes sont exportées, et lire depuis l'intérieur d'un fondu, d'une transition ou d'une animation de texte montre ce que donne l'export.
+- Une image que FFmpeg ne peut pas fournir (une vidéo plus courte que son son) n'est plus redemandée sans fin.
+- Un fichier importé après une annulation n'affiche plus les images du précédent.
+- Changer le nombre d'images par seconde laisse la tête de lecture où elle était.
+- Les messages de Plume Cut sont dans votre langue.
+
+### Plume Create
+- **Déposer depuis l'Explorateur** : des images et des projets Plume Create se déposent sur la fenêtre.
+- **Copier et coller** : Ctrl+C, Ctrl+X et Ctrl+V copient, coupent et collent des calques, et des images depuis et vers les autres applis.
+- **Le travail non enregistré** : fermer la fenêtre, commencer un autre document ou en ouvrir un demande d'abord : *Enregistrer*, *Ne pas enregistrer* ou *Annuler*.
+- « nan » tapé dans une valeur ne casse plus le projet, et les projets déjà enregistrés ainsi s'ouvrent de nouveau, les valeurs vides remises par défaut (un message dit lesquelles).
+- Les exports vont jusqu'à 16 000 px de côté et se dessinent par bandes : un grand export demande beaucoup moins de mémoire (environ 120 Mo de plus pour 8000 × 8000).
+- La netteté et le flou ne changent plus au bord de la vue, d'une bande d'export ou d'un groupe.
+- Les pixels pâles et transparents gardent leur couleur quand une image est ouverte ou exportée.
+
+### Plume Boost
+- L'avis de connexion du réglage de la carte graphique suit la langue.
+- Annuler supprime toutes les copies d'un mode d'alimentation faites par Plume Boost, et le mode Performances élevées caché apparaît comme actif quand il l'est.
+- Après une annulation, la page Graphiques ne dit plus que vos réglages s'appliquent à l'ouverture de session.
+- *Tout annuler* après un changement qui n'a pas pu être annulé ne laisse plus d'entrée périmée.
+- Quand le mode d'alimentation utilisé avant a été supprimé depuis, l'annulation active Utilisation normale et le dit.
+- Le réglage DirectX revient exactement comme il était, et les clés de registre qu'un changement a créées sont supprimées quand elles sont vides.
+- L'annulation en ligne de commande efface aussi le profil d'ouverture de session.
+
+### Plume Music : associer un téléphone (première version)
+- **Téléphone** (Paramètres > Téléphone) : *Associer un téléphone* affiche un code à scanner avec l'appareil photo du téléphone. Le code ne sert qu'une fois, dans les 5 minutes, et le PC vous demande de confirmer le téléphone. Ensuite, le téléphone liste vos titres et vos playlists et demande ceux qu'il veut ; le PC les lui envoie directement, chiffrés. Le téléphone peut seulement lister et récupérer vos titres : il ne peut rien changer sur le PC. Chaque téléphone associé est listé avec sa date et peut être retiré. Désactivé par défaut.
+- **Hors de chez vous** : quand le téléphone et le PC ne peuvent pas se joindre directement (données mobiles, Wi-Fi d'une salle de sport ou d'un café), les titres passent par le relais de Plume, scellés de façon que le relais ne puisse pas les lire. La page dit quel chemin est utilisé, *Direct* ou *Par le relais*. Le relais transporte environ 60 titres par jour pour un PC ; une connexion directe n'a pas de limite.
+- **Continuer à servir mon téléphone quand je ferme Plume Music** : avec ce réglage, fermer la fenêtre laisse Plume Music près de l'horloge, en silence, pour que le téléphone puisse encore récupérer des titres. Le PC doit être allumé et éveillé : Plume Music le dit quand le PC est réglé pour se mettre en veille.
+- Un titre que le téléphone ne peut pas lire tel quel est converti avant d'être envoyé (il faut FFmpeg ; Plume Music dit quand il manque).
+
+### Plume Music pour téléphone (première version)
+- **Dans le navigateur du téléphone**, sur plumeweb.netlify.app/musique : rien à installer, pas de compte. Votre bibliothèque, vos titres aimés, vos playlists, la file d'attente, les paroles qui suivent le titre, les pages d'artiste et d'album, les playlists de la communauté et votre récap. En français et en anglais.
+- **Garder sur ce téléphone** : chaque playlist, chaque album et chaque titre a une commande qui le fait venir de votre PC et le garde. Les titres gardés se lisent partout, écran verrouillé, avec les boutons de l'écran verrouillé et la pochette. Les listes gardées se mettent à jour toutes seules, en Wi-Fi seulement sauf si vous autorisez les données mobiles, dans la place que vous choisissez (1 à 10 Go, ou sans limite).
+- **Les titres du téléphone lui-même** : des fichiers audio choisis sur le téléphone (MP3, M4A, FLAC, Ogg, WAV) s'ajoutent à la bibliothèque et se lisent de la même façon.
+- **Recherche** : les titres trouvés par la recherche se lisent dans le lecteur de YouTube, à l'écran. Un téléphone arrête ce lecteur quand son écran se verrouille ; la page le dit là où elle les lit, et *Garder sur ce téléphone* est le moyen de l'éviter.
+- **Privé** : la bibliothèque, les écoutes et les titres restent sur le téléphone. *Exporter* donne un fichier pour les emporter sur un autre téléphone.
+
+### En coulisses
+- Le lien entre le téléphone et le PC est testé de bout en bout à chaque version : l'association, un téléphone refusé, un titre envoyé directement et par le relais, une connexion coupée au milieu, et les limites.
+
+### Toutes les applis
+- Dans les zones de texte de plusieurs lignes, Ctrl+Retour arrière n'efface plus la fin de la ligne du dessus.
+- Chaque nouveau texte de cette version existe dans les onze langues.
+
 ## 1.8.1 - 2026-12-08
 
 **Lire sur un autre appareil, un import plus clair, et la fin de la revue de sécurité.** Plume Music peut envoyer son son vers n'importe quelle sortie du PC et connecter lui-même une enceinte Bluetooth déjà jumelée. Les points que la revue de la 1.8.0 avait laissés ouverts sont corrigés.

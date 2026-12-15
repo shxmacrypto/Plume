@@ -115,6 +115,9 @@ pub enum DialogKind {
     Changed(u64, bool),
     /// The file was deleted or moved since the tab read it: cancel, save (it is made again).
     Gone(u64, bool),
+    /// The file had bytes not valid in its encoding when read (shown as U+FFFD): save anyway, cancel. The flag:
+    /// close the tab after saving.
+    Lossy(u64, bool),
     Goto,
 }
 
@@ -141,6 +144,9 @@ pub struct Tab {
     pub lines: Option<codec::LineMap>,
     /// The file as this tab last read or wrote it; None: nothing known (a new file, a tab from an old session).
     pub disk: Option<store::Stamp>,
+    /// The file had bytes not valid in its encoding when this tab read it: writing the text over it loses them,
+    /// so saving asks first.
+    pub lossy: bool,
 }
 
 impl Tab {
@@ -205,6 +211,9 @@ pub struct App {
     pub last_title: String,
     /// Said when the window is first shown (the tabs could not all be brought back as they were).
     pub restore_note: Option<String>,
+    /// Unsaved tabs whose backup could not be read at start (held by another program): kept in the session as
+    /// they were, so they come back at the next start; their backups are never swept nor written over.
+    pub held: Vec<TabInfo>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -213,6 +222,12 @@ pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
 
 /// Reads a file for a tab, and what the file was when read. Err: what went wrong, for the user.
 pub fn read_file(path: &Path) -> Result<(codec::Decoded, Option<store::Stamp>), String> {
+    let (bytes, stamp) = read_bytes(path)?;
+    Ok((codec::decode(&bytes), stamp))
+}
+
+/// The bytes of a file for a tab (never more than MAX_FILE), and what the file was when read.
+fn read_bytes(path: &Path) -> Result<(Vec<u8>, Option<store::Stamp>), String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.is_dir() {
         return Err(tr("This is a folder").to_string());
@@ -224,7 +239,12 @@ pub fn read_file(path: &Path) -> Result<(codec::Decoded, Option<store::Stamp>), 
     // other way round)
     let stamp = store::stamp(path);
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    Ok((codec::decode(&bytes), stamp))
+    Ok((bytes, stamp))
+}
+
+/// Said when a file is read with bytes not valid in its encoding.
+fn lossy_note(enc: Encoding) -> String {
+    fill(tr("Some bytes are not valid {enc}: they show as \u{FFFD}"), &[&enc.label()])
 }
 
 /// What another program did to a tab's file since the tab read or wrote it.
@@ -269,6 +289,7 @@ impl App {
             session_saved: None,
             last_title: String::new(),
             restore_note: None,
+            held: Vec::new(),
         };
         app.restore();
         if app.tabs.is_empty() {
@@ -322,19 +343,41 @@ impl App {
         let mut keep = Vec::new();
         for info in &session.tabs {
             // the file as it is now: its text (a saved tab), its line endings and its stamp
-            let file = info.path.as_ref().and_then(|p| read_file(p).ok());
+            let mut file = info.path.as_ref().and_then(|p| read_file(p).ok());
+            // a saved tab is its file: read the way the tab read it ("Reopen as") while the file is still as it was
+            // then, else as it is found now (another program may have rewritten it while Plume Notepad was closed)
+            if !info.unsaved
+                && let (Some(p), Some((d, now))) = (&info.path, &mut file)
+                && d.enc != info.enc
+                && now.is_some()
+                && *now == info.disk
+                && let Ok(bytes) = std::fs::read(p)
+            {
+                *d = codec::decode_as(&bytes, info.enc);
+            }
+            // and saved as it is: its encoding and line endings, not the ones the session remembered
+            let (enc, eol, bom) = match &file {
+                Some((d, _)) if !info.unsaved => (d.enc, d.eol, d.bom),
+                _ => (info.enc, info.eol, !info.no_bom),
+            };
+            // the file has bytes not valid in the encoding the tab saves in: saving asks first, as after an open
+            let lossy = file.as_ref().is_some_and(|(d, _)| d.lossy && d.enc == enc);
             let (lines, now) = file.as_ref().map_or((None, None), |(d, s)| (d.lines.clone(), *s));
             // a tab not saved yet keeps the stamp of the file it was compared with: a change made while Plume
             // Notepad was closed is asked about at the next save (an old session has none: the file as it is now)
             let disk = if info.unsaved { info.disk.or(now) } else { now };
-            let text = if info.unsaved { store::read_backup(&dir, info.id).or_else(|| file.map(|(d, _)| d.text)) } else { file.map(|(d, _)| d.text) };
-            let Some(text) = text else {
-                // a backup there but unreadable right now: never swept on a guess
-                if info.unsaved && store::backup_path(&dir, info.id).exists() {
-                    keep.push(info.id);
-                }
+            let backup = if info.unsaved { store::read_backup(&dir, info.id) } else { None };
+            if info.unsaved && backup.is_none() && store::backup_path(&dir, info.id).exists() {
+                // a backup there but unreadable right now: never swept, never replaced by the file's text, its id
+                // never given to another tab; the tab stays listed and comes back at the next start
+                keep.push(info.id);
+                self.held.push(info.clone());
+                self.next_id = self.next_id.max(info.id.saturating_add(1));
+                self.sh.borrow_mut().note(format!("backup {} held by another program: kept for the next start", info.id));
                 continue;
-            };
+            }
+            let text = if info.unsaved { backup.or_else(|| file.map(|(d, _)| d.text)) } else { file.map(|(d, _)| d.text) };
+            let Some(text) = text else { continue };
             let mut doc = Doc::new(&text);
             if info.unsaved {
                 doc.mark_unsaved();
@@ -343,18 +386,7 @@ impl App {
             let mut ed = self.make_editor(doc);
             ed.top = info.top;
             keep.push(info.id);
-            self.tabs.push(Tab {
-                id: info.id,
-                path: info.path.clone(),
-                enc: info.enc,
-                eol: info.eol,
-                ed,
-                number: info.number,
-                backed: u64::MAX,
-                bom: !info.no_bom,
-                lines,
-                disk,
-            });
+            self.tabs.push(Tab { id: info.id, path: info.path.clone(), enc, eol, ed, number: info.number, backed: u64::MAX, bom, lines, disk, lossy });
             self.next_id = self.next_id.max(info.id + 1);
         }
         // the list of tabs was lost: every backup comes back as an unsaved tab
@@ -370,7 +402,19 @@ impl App {
             let used: Vec<u32> = self.tabs.iter().filter(|t| t.path.is_none()).map(|t| t.number).collect();
             let number = (1..).find(|n| !used.contains(n)).unwrap_or(1);
             keep.push(id);
-            self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None });
+            self.tabs.push(Tab {
+                id,
+                path: None,
+                enc: Encoding::Utf8,
+                eol: Eol::Crlf,
+                ed,
+                number,
+                backed: u64::MAX,
+                bom: true,
+                lines: None,
+                disk: None,
+                lossy: false,
+            });
         }
         if restored.lost {
             let n = restored.orphans.len();
@@ -389,7 +433,19 @@ impl App {
         let ed = self.make_editor(Doc::default());
         let id = self.next_id;
         self.next_id += 1;
-        self.tabs.push(Tab { id, path: None, enc: Encoding::Utf8, eol: Eol::Crlf, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None });
+        self.tabs.push(Tab {
+            id,
+            path: None,
+            enc: Encoding::Utf8,
+            eol: Eol::Crlf,
+            ed,
+            number,
+            backed: u64::MAX,
+            bom: true,
+            lines: None,
+            disk: None,
+            lossy: false,
+        });
         self.active = self.tabs.len() - 1;
     }
 
@@ -402,16 +458,16 @@ impl App {
             cx.repaint();
             return true;
         }
-        let (doc, enc, eol, bom, lines, disk) = if !path.exists() {
+        let (doc, enc, eol, bom, lines, disk, lossy) = if !path.exists() {
             self.say(fill(tr("{name} will be created when you save"), &[&path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()]), cx);
-            (Doc::default(), Encoding::Utf8, Eol::Crlf, true, None, None)
+            (Doc::default(), Encoding::Utf8, Eol::Crlf, true, None, None, false)
         } else {
             match read_file(&path) {
                 Ok((d, stamp)) => {
                     if d.lossy {
-                        self.say(fill(tr("Some bytes are not valid {enc}: they show as \u{FFFD}"), &[&d.enc.label()]), cx);
+                        self.say(lossy_note(d.enc), cx);
                     }
-                    (Doc::new(&d.text), d.enc, d.eol, d.bom, d.lines, stamp)
+                    (Doc::new(&d.text), d.enc, d.eol, d.bom, d.lines, stamp, d.lossy)
                 }
                 Err(e) => {
                     self.say(fill(tr("Couldn't open the file: {e}"), &[&e]), cx);
@@ -422,7 +478,7 @@ impl App {
         let ed = self.make_editor(doc);
         let id = self.next_id;
         self.next_id += 1;
-        let tab = Tab { id, path: Some(path), enc, eol, ed, number: 0, backed: u64::MAX, bom, lines, disk };
+        let tab = Tab { id, path: Some(path), enc, eol, ed, number: 0, backed: u64::MAX, bom, lines, disk, lossy };
         if self.tabs.get(self.active).is_some_and(|t| t.pristine()) {
             self.tabs[self.active] = tab;
         } else {
@@ -498,6 +554,20 @@ impl App {
             cx.repaint();
             return false;
         }
+        // the file had bytes not valid in its encoding (shown as U+FFFD, or a lone last byte of UTF-16): written
+        // over, they are gone for good, so asked first as above (an ANSI file already asked: "?" in their place)
+        if tab.lossy && !force_ansi {
+            let (id, enc) = (tab.id, tab.enc);
+            self.active = i;
+            self.dialog = Some(Dialog {
+                kind: DialogKind::Lossy(id, then_close),
+                title: tr("Some bytes would be lost").into(),
+                text: format!("{} {}", lossy_note(enc), tr("Saving loses them for good. Save anyway?")),
+                buttons: vec![(tr("Save anyway").into(), 2), (tr("Cancel").into(), 1)],
+            });
+            cx.repaint();
+            return false;
+        }
         if let Err(e) = store::save_file(&path, &bytes) {
             self.say(fill(tr("Couldn't save: {e}"), &[&e.to_string()]), cx);
             return false;
@@ -506,6 +576,8 @@ impl App {
         let tab = &mut self.tabs[i];
         tab.ed.doc.mark_saved();
         tab.disk = store::stamp(&path);
+        // the file now holds exactly what the text gives
+        tab.lossy = false;
         store::drop_backup(&dir, tab.id);
         tab.backed = u64::MAX;
         let note = format!("saved {} ({}, {})", path.display(), tab.enc.key(), tab.eol.key());
@@ -535,6 +607,10 @@ impl App {
 
     /// Save as: the tab takes the new path and is written there.
     pub fn save_to(&mut self, i: usize, path: PathBuf, then_close: bool, cx: &mut Cx) -> bool {
+        // another file: the one read (with its bytes not valid) stays as it is, nothing is lost by saving
+        if !self.tabs[i].path.as_deref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())) {
+            self.tabs[i].lossy = false;
+        }
         self.tabs[i].path = Some(path);
         self.tabs[i].number = 0;
         // the place was just chosen (Windows asked before replacing a file there): nothing to compare with
@@ -555,8 +631,9 @@ impl App {
     }
 
     /// The tab shows its file as it is on disk now. Its text before stays in the undo history (Ctrl+Z).
-    fn reload(&mut self, i: usize) -> Result<(), String> {
-        let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else { return Ok(()) };
+    /// Ok(true): the file has bytes not valid in its encoding (shown as U+FFFD).
+    fn reload(&mut self, i: usize) -> Result<bool, String> {
+        let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else { return Ok(false) };
         let (d, stamp) = read_file(&path)?;
         let t = &mut self.tabs[i];
         if t.ed.doc.text() != d.text {
@@ -568,16 +645,30 @@ impl App {
         t.bom = d.bom;
         t.lines = d.lines;
         t.disk = stamp;
+        t.lossy = d.lossy;
         t.ed.ensure_visible();
         let note = format!("reloaded {}", path.display());
         self.sh.borrow_mut().note(note);
-        Ok(())
+        Ok(d.lossy)
     }
 
     /// "Reload" in the question about a changed file: the person's text goes to a new tab (not saved yet, kept
     /// like any unsaved tab), then the file's tab is read again.
     fn reload_keep_mine(&mut self, i: usize, cx: &mut Cx) {
-        let Some(t) = self.tabs.get(i) else { return };
+        let Some(name) = self.keep_mine(i) else { return };
+        if let Err(e) = self.reload(i) {
+            self.say(fill(tr("Couldn't open the file: {e}"), &[&e]), cx);
+        } else {
+            self.active = i;
+            self.say(fill(tr("Your text is kept in a new tab: {name}"), &[&name]), cx);
+        }
+        self.touch(cx);
+    }
+
+    /// The text of tab `i` copied to a new tab just after it (not saved yet, kept like any unsaved tab), before
+    /// tab `i` is read again from its file. The new tab's name.
+    fn keep_mine(&mut self, i: usize) -> Option<String> {
+        let t = self.tabs.get(i)?;
         let mut doc = Doc::new(&t.ed.doc.text());
         doc.mark_unsaved();
         doc.sel = Sel::at(doc.clamp(t.ed.doc.sel.caret));
@@ -588,22 +679,17 @@ impl App {
         ed.top = self.tabs[i].ed.top;
         let id = self.next_id;
         self.next_id += 1;
-        let mine = Tab { id, path: None, enc, eol, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None };
+        let mine = Tab { id, path: None, enc, eol, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None, lossy: false };
         let name = mine.name();
         self.tabs.insert(i + 1, mine);
-        if let Err(e) = self.reload(i) {
-            self.say(fill(tr("Couldn't open the file: {e}"), &[&e]), cx);
-        } else {
-            self.active = i;
-            self.say(fill(tr("Your text is kept in a new tab: {name}"), &[&name]), cx);
-        }
-        self.touch(cx);
+        Some(name)
     }
 
     /// The window is back in front: a tab without changes whose file another program changed shows the new
     /// text (as other editors do). A tab with changes is left alone: saving it asks first.
     pub fn check_disk(&mut self, cx: &mut Cx) {
         let mut any = false;
+        let mut warn = None;
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
             let Some(path) = t.path.clone() else { continue };
@@ -611,7 +697,16 @@ impl App {
                 continue;
             }
             // (a file being written right now may not read: tried again next time)
-            any |= self.reload(i).is_ok();
+            if let Ok(lossy) = self.reload(i) {
+                any = true;
+                // said as when the file is opened
+                if lossy {
+                    warn = Some(self.tabs[i].enc);
+                }
+            }
+        }
+        if let Some(enc) = warn {
+            self.say(lossy_note(enc), cx);
         }
         if any {
             self.touch(cx);
@@ -687,6 +782,7 @@ impl App {
                     no_bom: !t.bom,
                     disk: t.disk,
                 })
+                .chain(self.held.iter().cloned())
                 .collect(),
             active: self.active,
         };
@@ -740,11 +836,17 @@ impl App {
     /// Reads the file again as another encoding (when it was guessed wrong).
     pub fn reopen_as(&mut self, enc: Encoding, cx: &mut Cx) {
         let Some(path) = self.tab().path.clone() else { return };
-        let stamp = store::stamp(&path);
-        match std::fs::read(&path) {
-            Ok(bytes) => {
+        // (no bigger than a file opened: it may have grown since)
+        match read_bytes(&path) {
+            Ok((bytes, stamp)) => {
                 let d = codec::decode_as(&bytes, enc);
-                let t = self.tab_mut();
+                // changes not saved are not dropped with the text read again: they go to a new tab
+                let i = self.active.min(self.tabs.len() - 1);
+                let kept = if self.tabs[i].dirty() { self.keep_mine(i) } else { None };
+                if let Some(name) = kept {
+                    self.say(fill(tr("Your text is kept in a new tab: {name}"), &[&name]), cx);
+                }
+                let t = &mut self.tabs[i];
                 t.ed.doc.set_text(&d.text);
                 t.ed.doc.mark_saved();
                 t.enc = d.enc;
@@ -752,10 +854,11 @@ impl App {
                 t.bom = d.bom;
                 t.lines = d.lines;
                 t.disk = stamp;
+                t.lossy = d.lossy;
                 t.ed.ensure_visible();
                 self.touch(cx);
             }
-            Err(e) => self.say(fill(tr("Couldn't open the file: {e}"), &[&e.to_string()]), cx),
+            Err(e) => self.say(fill(tr("Couldn't open the file: {e}"), &[&e]), cx),
         }
     }
 
@@ -1068,6 +1171,15 @@ impl App {
                     self.save_tab(t, false, close, cx);
                 }
             }
+            // save anyway: the bytes not valid are let go (not asked again for this reading of the file)
+            DialogKind::Lossy(id, close) => {
+                if i == 0
+                    && let Some(t) = tab(self, id)
+                {
+                    self.tabs[t].lossy = false;
+                    self.save_tab(t, false, close, cx);
+                }
+            }
             DialogKind::Goto => {
                 if i == 1 {
                     self.dialog = Some(d);
@@ -1163,6 +1275,7 @@ impl App {
         let items = vec![
             sys::item(1, format!("{}\tCtrl+Shift+S", tr("Save as…"))),
             sys::item(2, tr("Save all")),
+            sys::item(13, format!("{}\tCtrl+P", tr("Print…"))),
             sys::sep(),
             sys::item(3, format!("{}\tCtrl+G", tr("Go to line…"))),
             sys::item(4, format!("{}\tF5", tr("Insert time and date"))),
@@ -1211,9 +1324,72 @@ impl App {
             10 => self.set_zoom(1.0, cx),
             11 => self.new_pad(cx),
             12 => self.open_settings(true, cx),
+            13 => self.print(cx),
             _ => {}
         }
         cx.repaint();
+    }
+
+    /// Ctrl+P: Windows' print dialog, then the tab (or its selection) printed in the background.
+    pub fn print(&mut self, cx: &mut Cx) {
+        let id = self.tab().id;
+        let has_selection = !self.tab().ed.doc.sel.is_empty();
+        #[cfg(not(feature = "test-hook"))]
+        cx.after(move |w| {
+            let Some(choice) = crate::print::ask(w.hwnd, has_selection) else { return };
+            w.with(|h, cx| match with_app(h) {
+                Some(a) => a.print_with(id, choice, cx),
+                None => crate::print::discard(choice),
+            });
+        });
+        // a test build has no dialog: the whole tab, to the test printer's file
+        #[cfg(feature = "test-hook")]
+        {
+            let _ = has_selection;
+            match crate::print::test_choice(false, Vec::new()) {
+                Ok(choice) => self.print_with(id, choice, cx),
+                Err(p) => self.printed(Err(p), cx),
+            }
+        }
+    }
+
+    /// Prints the tab `id` (or its selection) as the dialog said, in the background; a toast tells how it went.
+    pub fn print_with(&mut self, id: u64, choice: crate::print::Choice, cx: &mut Cx) {
+        let Some(t) = self.tabs.iter().find(|t| t.id == id) else {
+            crate::print::discard(choice);
+            return;
+        };
+        let text = if choice.selection && !t.ed.doc.sel.is_empty() { t.ed.doc.selected() } else { t.ed.doc.text() };
+        let family = {
+            let s = self.sh.borrow();
+            model::print_font(&s.gfx, &s.set)
+        };
+        let job = crate::print::Job { title: t.name(), text, family };
+        let note = format!("print {} (selection {}, pages {:?}, font {})", job.title, choice.selection, choice.ranges, job.family);
+        self.sh.borrow_mut().note(note);
+        let sender = cx.sender();
+        crate::print::spawn(choice, job, move |r| {
+            sender.send(move |h, cx| {
+                if let Some(a) = with_app(h) {
+                    a.printed(r, cx);
+                }
+            });
+        });
+    }
+
+    /// How a print job went.
+    fn printed(&mut self, r: Result<usize, crate::print::Problem>, cx: &mut Cx) {
+        match r {
+            Ok(n) => {
+                self.sh.borrow_mut().note(format!("printed {n} pages"));
+                self.say(fill(tr("Pages sent to the printer: {n}"), &[&n.to_string()]), cx);
+            }
+            Err(crate::print::Problem::Cancelled) => self.sh.borrow_mut().note("print cancelled"),
+            Err(p) => {
+                self.sh.borrow_mut().note(format!("print failed: {p:?}"));
+                self.say(crate::print::message(&p), cx);
+            }
+        }
     }
 
     /// F5: the time and date, like Windows Notepad.
@@ -1397,6 +1573,7 @@ impl App {
                 let i = self.active;
                 self.close_tab(i, cx);
             }
+            0x50 if ctrl => self.print(cx),
             0x46 if ctrl => self.open_find(false, cx),
             0x48 if ctrl => self.open_find(true, cx),
             0x47 if ctrl => self.open_goto(cx),

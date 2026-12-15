@@ -320,7 +320,8 @@ pub fn plan(input: &Input) -> Plan {
         used.extend(members.iter().cloned());
         let mut mine: Vec<&Song> = k.songs.iter().filter(|s| s.artist == *lead && s.track.yt.is_some()).collect();
         mine.sort_by(|a, b| b.love().total_cmp(&a.love()).then(a.id.cmp(&b.id)));
-        let display = k.songs.iter().find(|s| s.artist == *lead).map(|s| s.track.artist.split([',', '&']).next().unwrap_or("").trim().to_string());
+        // (shown whole, as the artist pages cut it: "Tyler, The Creator", not "Tyler")
+        let display = k.songs.iter().find(|s| s.artist == *lead).and_then(|s| first_artist(&s.track)).filter(|d| key_of(d) == *lead);
         groups.push(Group { lead: display.unwrap_or_else(|| lead.clone()), members, seed: mine.first().and_then(|s| s.track.yt.clone()) });
     }
     let mut seeds: Vec<String> = groups.iter().filter_map(|g| g.seed.clone()).collect();
@@ -397,14 +398,23 @@ pub fn overlap(a: &[Track], b: &[Track]) -> f32 {
     common as f32 / b.len().max(1) as f32
 }
 
+/// The first artist of a song's credit, as written and whole ("Tyler, The Creator"), as the artist pages cut it.
+fn first_artist(t: &Track) -> Option<String> {
+    crate::artist::names(&t.artist, &t.key).into_iter().next().map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
+/// What an artist counts as here (`taste::artist_of`: lower case, up to a comma or "&"); a mix's id is made of it.
+fn key_of(name: &str) -> String {
+    name.split([',', '&']).next().unwrap_or("").trim().to_lowercase()
+}
+
 /// The artists a mix holds the most of (as written), at most `n`.
 fn main_artists(tracks: &[Track], n: usize) -> Vec<String> {
     let mut count: Vec<(String, usize, usize)> = Vec::new();
     for (i, t) in tracks.iter().enumerate() {
-        let name = t.artist.split([',', '&']).next().unwrap_or("").trim().to_string();
-        if name.is_empty() {
+        let Some(name) = first_artist(t) else {
             continue;
-        }
+        };
         match count.iter_mut().find(|c| c.0.to_lowercase() == name.to_lowercase()) {
             Some(c) => c.1 += 1,
             None => count.push((name, 1, i)),
@@ -451,7 +461,8 @@ pub fn build(input: &Input, plan: &Plan, found: &HashMap<String, Vec<Track>>, se
 
     // around an artist: their songs, the group's, then a few new ones from the radio
     for g in &plan.groups {
-        let lead = g.lead.to_lowercase();
+        // (the lead is shown whole; its songs and the mix's id go by what it counts as: "tyler")
+        let lead = key_of(&g.lead);
         let lead_songs = by_love(k.songs.iter().filter(usable).filter(|s| s.artist == lead).collect());
         let mut artists = HashMap::new();
         let mut taken = HashSet::new();
@@ -700,6 +711,33 @@ mod tests {
         // offline: no "New to you", the others still made from the library
         let off = build(&input, &plan, &HashMap::new(), 7);
         assert!(off.iter().all(|m| m.id != "home:new") && off.len() >= 3);
+    }
+
+    /// An artist whose own name holds a comma ("Tyler, The Creator", as YouTube Music names them) gets "Around" their
+    /// whole name, and the line under a mix names them whole (both said "Tyler"); the mix still holds their songs.
+    #[test]
+    fn an_around_mix_names_an_artist_whose_name_holds_a_comma() {
+        let mut input = person();
+        let renamed = |a: &str| if a == "Kid Marmalade" { "Kettle, The Paper".to_string() } else { a.to_string() };
+        for t in input.tracks.values_mut() {
+            t.artist = renamed(&t.artist);
+            if t.artist == "Kettle, The Paper" {
+                crate::artist::learn(&t.key, vec![("Kettle, The Paper".into(), "UCkettlepaper".into())]);
+            }
+        }
+        for l in input.listens.iter_mut() {
+            l.4 = renamed(&l.4);
+        }
+        let plan = plan(&input);
+        let g = plan.groups.iter().find(|g| g.lead.starts_with("Kettle")).expect("a group around them");
+        assert_eq!(g.lead, "Kettle, The Paper");
+        let found: HashMap<String, Vec<Track>> = plan.seeds.iter().map(|s| (s.clone(), radio(s))).collect();
+        let mixes = build(&input, &plan, &found, 7);
+        let m = mixes.iter().find(|m| m.kind == Kind::Around("Kettle, The Paper".into())).expect("their mix");
+        assert!(m.tracks.iter().filter(|t| t.artist == "Kettle, The Paper").count() >= 3, "{:?}", m.tracks);
+        assert!(m.artists.contains(&"Kettle, The Paper".to_string()) && !m.artists.iter().any(|a| a == "Kettle"), "{:?}", m.artists);
+        // (its id stays what it was: a mix saved as a playlist today is still found)
+        assert_eq!(m.id, "home:a:kettle");
     }
 
     #[test]

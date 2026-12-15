@@ -132,6 +132,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Keeps what you copy from the moment Windows starts." => "Garde ce que vous copiez dès le démarrage de Windows.",
         "Shows reminders even when its window is closed." => "Montre les rappels même quand sa fenêtre est fermée.",
         "Opens your sticky pads when you sign in." => "Ouvre vos notes autocollantes à l'ouverture de session.",
+        "Opens its window when you sign in." => "Ouvre sa fenêtre à l'ouverture de session.",
         "Turned on" => "Activé",
         "Turned off" => "Désactivé",
         "Keyboard shortcuts that work everywhere" => "Raccourcis clavier qui marchent partout",
@@ -243,6 +244,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Close {apps} first: their data cannot be replaced while they are open." => {
             "Fermez d'abord {apps} : leurs données ne peuvent pas être remplacées tant qu'elles sont ouvertes."
         }
+        "Close {apps} first: their data cannot be saved while they are open." => {
+            "Fermez d'abord {apps} : leurs données ne peuvent pas être enregistrées tant qu'elles sont ouvertes."
+        }
         "Waiting for them to close… it goes on by itself." => "En attente de leur fermeture… la suite se fait toute seule.",
         "Wait for them to close" => "Attendre leur fermeture",
         "Restore" => "Restaurer",
@@ -274,6 +278,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Pinned folders, recent places, saved servers and settings" => "Dossiers épinglés, emplacements récents, serveurs enregistrés et réglages",
         "Your accounts (without their passwords), signatures and settings" => "Vos comptes (sans leurs mots de passe), signatures et réglages",
         "Your settings" => "Vos réglages",
+        "Not its settings: they stay with this PC's Viewer ID" => "Pas ses réglages : ils restent avec l'identifiant Viewer de ce PC",
         "Your playlists, likes, play history, kept lyrics and settings" => "Vos playlists, j'aime, historique d'écoute, paroles gardées et réglages",
         "What you pick most, and settings" => "Ce que vous choisissez le plus, et les réglages",
         "Your vault, copied as it is (still locked by its master password), and settings" => {

@@ -5955,12 +5955,6 @@
    "field": "html"
   },
   {
-   "id": 1123,
-   "en": "<b>No account sync.</b> Your likes and playlists stay on this PC.",
-   "fr": "<b>Pas de synchronisation de compte.</b> Vos titres aimés et playlists restent sur ce PC.",
-   "field": "html"
-  },
-  {
    "id": 1125,
    "en": "Plume Music for Windows",
    "fr": "Plume Music pour Windows",
@@ -7353,12 +7347,6 @@
    "field": "text"
   },
   {
-   "id": 1406,
-   "en": "1.5 MB",
-   "fr": "1,5 Mo",
-   "field": "html"
-  },
-  {
    "id": 1407,
    "en": "1.2 MB",
    "fr": "1,2 Mo",
@@ -7551,15 +7539,9 @@
    "field": "html"
   },
   {
-   "id": 1473,
-   "en": "Open a photo to crop, straighten, adjust and give it a look, or start a story, a post or a thumbnail from a template. Layers, text effects and a one-click background remover, in an app that weighs 1.2 MB.",
-   "fr": "Ouvrez une photo pour la recadrer, la redresser, la régler et lui donner un look, ou partez d'un modèle de story, de post ou de miniature. Calques, effets de texte et détourage en un clic, dans une appli de 1 Mo.",
-   "field": "html"
-  },
-  {
    "id": 1474,
    "en": "2.0&nbsp;MB",
-   "fr": "2,0 Mo",
+   "fr": "2,0&nbsp;Mo",
    "field": "html"
   },
   {
@@ -8211,69 +8193,15 @@
    "field": "html"
   },
   {
-   "id": 1624,
-   "en": "Send a report or a suggestion",
-   "fr": "Envoyer un rapport ou une suggestion",
-   "field": "html"
-  },
-  {
-   "id": 1625,
-   "en": "Settings › Repair › Report a problem: choose a problem or a suggestion, add your own words, press Send. It goes to the Plume team's Discord only when you press Send, and it is exactly what the window shows: no name, no file.",
-   "fr": "Réglages › Réparer › Signaler un problème : choisissez un problème ou une suggestion, ajoutez vos mots, appuyez sur Envoyer. Cela part au Discord de l'équipe Plume seulement quand vous appuyez sur Envoyer, et c'est exactement ce que la fenêtre affiche : ni nom, ni fichier.",
-   "field": "html"
-  },
-  {
    "id": 1626,
    "en": "And also",
    "fr": "Et aussi",
    "field": "html"
   },
   {
-   "id": 1627,
-   "en": "Spotify playlists import whole",
-   "fr": "Les playlists Spotify s'importent en entier",
-   "field": "html"
-  },
-  {
-   "id": 1628,
-   "en": "Of any length: Plume Music reads the playlist's public page as a visitor sees it, with no account. A playlist of 1,589 songs was read in about 30 seconds.",
-   "fr": "Quelle que soit leur longueur : Plume Music lit la page publique de la playlist comme un visiteur la voit, sans compte. Une playlist de 1 589 titres a été lue en 30 secondes environ.",
-   "field": "html"
-  },
-  {
-   "id": 1629,
-   "en": "Songs like the one you searched",
-   "fr": "Des titres proches de celui que vous cherchiez",
-   "field": "html"
-  },
-  {
-   "id": 1630,
-   "en": "A song played from a search is followed by songs like it: the same artist and similar ones. With <i>Autoplay</i> off, nothing changes.",
-   "fr": "Un titre lancé depuis une recherche est suivi de titres similaires : même artiste et artistes proches. Avec la <i>Lecture automatique</i> désactivée, rien ne change.",
-   "field": "html"
-  },
-  {
-   "id": 1631,
-   "en": "Lighter and faster",
-   "fr": "Plus léger et plus rapide",
-   "field": "html"
-  },
-  {
-   "id": 1632,
-   "en": "With a song without a cover on screen, Plume Music at rest went from about 74% of a processor core to under 1%. Pages draw 2 to 4 times faster.",
-   "fr": "Avec un titre sans pochette à l'écran, Plume Music au repos est passé d'environ 74 % d'un cœur du processeur à moins de 1 %. Les pages se dessinent 2 à 4 fois plus vite.",
-   "field": "html"
-  },
-  {
    "id": 1633,
    "en": "The update check, and the pictures of what's new when a version is out, unless you switch that off. Repair downloads your version's installer only if the copy on your PC is damaged. Report a problem sends a report or a suggestion to the Plume team's Discord, through a small relay on this site, only when you press Send: exactly what the window shows.",
    "fr": "La vérification de mise à jour, et les images des nouveautés quand une version sort, sauf si vous le désactivez. Réparer ne télécharge l'installeur de votre version que si la copie de votre PC est abîmée. Signaler un problème envoie un rapport ou une suggestion au Discord de l'équipe Plume, par un petit relais sur ce site, seulement quand vous appuyez sur Envoyer : exactement ce que la fenêtre affiche.",
-   "field": "html"
-  },
-  {
-   "id": 1634,
-   "en": "YouTube Music and YouTube (songs, music videos, artist pages), LRCLIB for lyrics, the playlists you import, and yt-dlp from GitHub; Apple's search for the genre of your songs and the Discord app on your PC, unless you switch them off, and for animated covers when they are on; MyMemory or DeepL when you click Translate; the Jam server while you're in one; the list of community playlists, from this site. A playlist of yours goes to the Plume team only when you choose Share on Plume Music. Your history, Recap and mixes stay on your PC.",
-   "fr": "YouTube Music et YouTube (titres, clips, pages d'artiste), LRCLIB pour les paroles, les playlists que vous importez, et yt-dlp depuis GitHub ; la recherche d'Apple pour le genre de vos titres et l'appli Discord de votre PC, sauf si vous les désactivez, et pour les pochettes animées quand elles sont activées ; MyMemory ou DeepL quand vous cliquez sur Traduire ; le serveur des Jams pendant une Jam ; la liste des playlists de la communauté, depuis ce site. Une de vos playlists ne part à l'équipe Plume que si vous choisissez Partager sur Plume Music. Votre historique, votre récap et vos mix restent sur votre PC.",
    "field": "html"
   },
   {
@@ -8301,42 +8229,6 @@
    "field": "html"
   },
   {
-   "id": 1641,
-   "en": "YouTube Music (search, artist pages and sound), YouTube for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
-   "fr": "YouTube Music (recherche, pages d'artiste et son), YouTube pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Paramètres › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
-   "field": "html"
-  },
-  {
-   "id": 1642,
-   "en": "An artist's page in Plume Music.",
-   "fr": "La page d'un artiste dans Plume Music.",
-   "field": "text"
-  },
-  {
-   "id": 1643,
-   "en": "Mixes made for you on the home of Plume Music.",
-   "fr": "Des mix faits pour vous sur l'accueil de Plume Music.",
-   "field": "text"
-  },
-  {
-   "id": 1644,
-   "en": "Community playlists on the home of Plume Music.",
-   "fr": "Les playlists de la communauté sur l'accueil de Plume Music.",
-   "field": "text"
-  },
-  {
-   "id": 1645,
-   "en": "The queue of Plume Music.",
-   "fr": "La file d'attente de Plume Music.",
-   "field": "text"
-  },
-  {
-   "id": 1646,
-   "en": "The Report a problem window of Plume Suite, with its Send button.",
-   "fr": "La fenêtre Signaler un problème de Plume Suite, avec son bouton Envoyer.",
-   "field": "text"
-  },
-  {
    "id": 1647,
    "en": "A clean, calm interface, built for Windows.",
    "fr": "Une interface épurée et calme, pensée pour Windows.",
@@ -8361,30 +8253,6 @@
    "field": "html"
   },
   {
-   "id": 1651,
-   "en": "38&nbsp;MB",
-   "fr": "38 Mo",
-   "field": "html"
-  },
-  {
-   "id": 1653,
-   "en": "A security review",
-   "fr": "Une revue de sécurité",
-   "field": "html"
-  },
-  {
-   "id": 1654,
-   "en": "Every app's code was read for ways a file, a web page or another program could harm you. What was found is fixed in this version.",
-   "fr": "Le code de chaque appli a été relu pour trouver ce qu'un fichier, une page web ou un autre programme pourrait faire contre vous. Ce qui a été trouvé est corrigé dans cette version.",
-   "field": "html"
-  },
-  {
-   "id": 1655,
-   "en": "5.3 MB",
-   "fr": "5,3 Mo",
-   "field": "html"
-  },
-  {
    "id": 1656,
    "en": "1.9 MB",
    "fr": "1,9 Mo",
@@ -8397,27 +8265,9 @@
    "field": "html"
   },
   {
-   "id": 1659,
-   "en": "One file: PlumeSetup.exe (10.6&nbsp;MB).",
-   "fr": "Un seul fichier : PlumeSetup.exe (10,6 Mo).",
-   "field": "html"
-  },
-  {
    "id": 1660,
    "en": "Each phone you let in gets its own key from the PC, needed on every request; 30 wrong codes lock an address out. File names are cleaned.",
    "fr": "Chaque téléphone accepté reçoit sa propre clé du PC, exigée à chaque demande ; 30 codes faux bloquent une adresse. Les noms de fichiers sont nettoyés.",
-   "field": "html"
-  },
-  {
-   "id": 1661,
-   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 5.3&nbsp;MB.",
-   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 5,3&nbsp;Mo.",
-   "field": "html"
-  },
-  {
-   "id": 1662,
-   "en": "5.3&nbsp;MB",
-   "fr": "5,3&nbsp;Mo",
    "field": "html"
   },
   {
@@ -8487,24 +8337,6 @@
    "field": "html"
   },
   {
-   "id": 1675,
-   "en": "Plume Suite {v}: play on any speaker, artist pages, mixes made for you",
-   "fr": "Plume Suite {v} : écoutez sur n'importe quelle enceinte, des pages d'artiste, des mix faits pour vous",
-   "field": "html"
-  },
-  {
-   "id": 1676,
-   "en": "Plume Music now plays on any sound output of your PC, opens an artist's page from any name, makes new mixes for you every day and shows the playlists people share. Spotify playlists of any length import whole, and in Plume Suite a problem or a suggestion reaches the Plume team in one click. The installer weighs only {size}.",
-   "fr": "Plume Music joue maintenant sur n'importe quelle sortie son de votre PC, ouvre la page d'un artiste depuis n'importe quel nom, compose de nouveaux mix chaque jour et montre les playlists que les gens partagent. Les playlists Spotify s'importent en entier, quelle que soit leur longueur, et dans Plume Suite un problème ou une suggestion part à l'équipe Plume en un clic. L'installeur ne pèse que {size}.",
-   "field": "html"
-  },
-  {
-   "id": 1677,
-   "en": "The Play on list of Plume Music: the PC's sound outputs, and two paired Bluetooth devices to connect.",
-   "fr": "La liste Lire sur de Plume Music : les sorties son du PC, et deux appareils Bluetooth appairés à connecter.",
-   "field": "text"
-  },
-  {
    "id": 1678,
    "en": "Play on another device",
    "fr": "Écouter sur un autre appareil",
@@ -8515,42 +8347,6 @@
    "en": "The <i>Play on</i> button next to the volume lists every sound output of the PC: speakers, headphones, a screen, Bluetooth. Plume Music moves its sound there at once, without changing Windows' own setting, and connects a paired Bluetooth speaker by itself.",
    "fr": "Le bouton <i>Lire sur</i>, à côté du volume, liste toutes les sorties son du PC : enceintes, casque, écran, Bluetooth. Plume Music y envoie son son aussitôt, sans changer le réglage de Windows, et connecte de lui-même une enceinte Bluetooth appairée.",
    "field": "html"
-  },
-  {
-   "id": 1680,
-   "en": "Plume Notepad asks when a file changed elsewhere",
-   "fr": "Plume Notepad demande quand un fichier a changé ailleurs",
-   "field": "html"
-  },
-  {
-   "id": 1681,
-   "en": "Saving a file another program changed asks first: keep your text, or reload the file and move yours to a new tab. Nothing is lost.",
-   "fr": "Enregistrer un fichier qu'un autre programme a modifié demande d'abord : garder votre texte, ou recharger le fichier et déplacer le vôtre dans un nouvel onglet. Rien n'est perdu.",
-   "field": "html"
-  },
-  {
-   "id": 1682,
-   "en": "Plume Notepad's The file was changed dialog: Save mine, Cancel, Reload.",
-   "fr": "La boîte Le fichier a été modifié de Plume Notepad : Enregistrer le mien, Annuler, Recharger.",
-   "field": "text"
-  },
-  {
-   "id": 1683,
-   "en": "Plume FEx asks before replacing a file on a server",
-   "fr": "Plume FEx demande avant de remplacer un fichier sur un serveur",
-   "field": "html"
-  },
-  {
-   "id": 1684,
-   "en": "A server has no recycle bin, so sending a file that is already there asks: replace, keep both or skip.",
-   "fr": "Un serveur n'a pas de corbeille : envoyer un fichier déjà présent demande donc de remplacer, garder les deux ou ignorer.",
-   "field": "html"
-  },
-  {
-   "id": 1685,
-   "en": "Plume FEx's Already on the server dialog: Cancel, Skip, Replace, Keep both.",
-   "fr": "La boîte Déjà sur le serveur de Plume FEx : Annuler, Ignorer, Remplacer, Garder les deux.",
-   "field": "text"
   },
   {
    "id": 1686,
@@ -8652,6 +8448,204 @@
    "id": 1703,
    "en": "Plume FEx does not do the encryption itself: it drives the OpenSSH client that ships with Windows, so your keys, your settings and your known servers work as usual. A password is asked in a Plume dialog and is never saved. Deleting on a server, or replacing a file there, asks you first: there is no recycle bin there. Opening a file from a server asks first too when that file can run programs.",
    "fr": "Plume FEx ne fait pas le chiffrement lui-même : il pilote le client OpenSSH fourni avec Windows, donc vos clés, vos réglages et vos serveurs connus fonctionnent comme d'habitude. Un mot de passe est demandé dans une fenêtre de Plume et n'est jamais enregistré. Supprimer sur un serveur, ou y remplacer un fichier, demande confirmation : il n'y a pas de corbeille là-bas. Ouvrir un fichier d'un serveur demande aussi d'abord quand ce fichier peut lancer des programmes.",
+   "field": "html"
+  },
+  {
+   "id": 1720,
+   "en": "YouTube Music and YouTube (songs, music videos, artist pages), LRCLIB for lyrics, the playlists you import, and yt-dlp from GitHub; Apple's search for the genre of your songs and the Discord app on your PC, unless you switch them off, and for animated covers when they are on; MyMemory or DeepL when you click Translate; the Jam server while you're in one; the list of community playlists, from this site. A playlist of yours goes to the Plume team only when you choose Share on Plume Music. With Settings › Phone on, songs go to your linked phone, directly or through Plume's relay, sealed. Your history, Recap and mixes stay on your PC.",
+   "fr": "YouTube Music et YouTube (titres, clips, pages d'artiste), LRCLIB pour les paroles, les playlists que vous importez, et yt-dlp depuis GitHub ; la recherche d'Apple pour le genre de vos titres et l'appli Discord de votre PC, sauf si vous les désactivez, et pour les pochettes animées quand elles sont activées ; MyMemory ou DeepL quand vous cliquez sur Traduire ; le serveur des Jams pendant une Jam ; la liste des playlists de la communauté, depuis ce site. Une de vos playlists ne part à l'équipe Plume que si vous choisissez Partager sur Plume Music. Avec Paramètres › Téléphone activé, les titres vont à votre téléphone associé, directement ou par le relais de Plume, scellés. Votre historique, votre récap et vos mix restent sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 1729,
+   "en": "<b>No account sync.</b> Your likes and playlists stay on this PC; a linked phone keeps only the copies it fetched.",
+   "fr": "<b>Pas de synchronisation de compte.</b> Vos titres aimés et playlists restent sur ce PC ; un téléphone associé ne garde que les copies qu'il a récupérées.",
+   "field": "html"
+  },
+  {
+   "id": 1730,
+   "en": "YouTube Music (search, artist pages and sound), YouTube for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. With <i>Settings › Phone</i> on, the songs a linked phone asks for go to it directly or, away from home, through Plume's relay, sealed so that it cannot read them. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
+   "fr": "YouTube Music (recherche, pages d'artiste et son), YouTube pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Paramètres › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Avec <i>Paramètres › Téléphone</i> activé, les titres qu'un téléphone associé demande lui sont envoyés directement ou, hors de chez vous, par le relais de Plume, scellés pour qu'il ne puisse pas les lire. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
+   "field": "html"
+  },
+  {
+   "id": 1738,
+   "en": "7.4 MB",
+   "fr": "7,4 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1740,
+   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 7.4&nbsp;MB.",
+   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 7,4&nbsp;Mo.",
+   "field": "html"
+  },
+  {
+   "id": 1741,
+   "en": "7.4&nbsp;MB",
+   "fr": "7,4&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 1742,
+   "en": "Plume Suite {v}: your apps start with Windows, and more than 150 fixes",
+   "fr": "Plume Suite {v} : vos applis démarrent avec Windows, et plus de 150 corrections",
+   "field": "html"
+  },
+  {
+   "id": 1743,
+   "en": "41&nbsp;MB",
+   "fr": "41 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1744,
+   "en": "Plume Task can start any Plume app with Windows, Plume Mail gets Bcc, Plume FEx reorders its tabs and checks a server's key, Plume Drop sends whole folders and Plume Notepad prints. Every app was gone through again: more than 150 fixes. The installer weighs only {size}.",
+   "fr": "Plume Task peut démarrer n'importe quelle application Plume avec Windows, Plume Mail gagne le champ Cci, Plume FEx réordonne ses onglets et vérifie la clé d'un serveur, Plume Drop envoie des dossiers entiers et Plume Notepad imprime. Chaque application a été revue : plus de 150 corrections. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 1745,
+   "en": "Plume Task's Add a Plume app window: every installed Plume app, ready to start with Windows.",
+   "fr": "La fenêtre Ajouter une application Plume de Plume Task : chaque application Plume installée, prête à démarrer avec Windows.",
+   "field": "text"
+  },
+  {
+   "id": 1746,
+   "en": "Your Plume apps start with Windows",
+   "fr": "Vos applications Plume démarrent avec Windows",
+   "field": "html"
+  },
+  {
+   "id": 1747,
+   "en": "In Plume Task, Startup apps › Add a Plume app: pick any Plume app you installed and it opens by itself when you sign in. Plume Suite's Startup and shortcuts page shows it too.",
+   "fr": "Dans Plume Task, Démarrage › Ajouter une application Plume : l'application choisie s'ouvre toute seule à l'ouverture de session. La page Démarrage et raccourcis de Plume Suite l'affiche aussi.",
+   "field": "html"
+  },
+  {
+   "id": 1748,
+   "en": "Bcc in Plume Mail",
+   "fr": "Le champ Cci dans Plume Mail",
+   "field": "html"
+  },
+  {
+   "id": 1749,
+   "en": "A Bcc line beside Cc: the people in it get the message without the others seeing them, and your copies in Drafts and Sent keep it.",
+   "fr": "Une ligne Cci à côté de Cc : les personnes qui y sont reçoivent le message sans que les autres les voient, et vos copies dans Brouillons et Envoyés la gardent.",
+   "field": "html"
+  },
+  {
+   "id": 1750,
+   "en": "Tabs you can reorder, servers you can trust",
+   "fr": "Des onglets à réordonner, des serveurs vérifiés",
+   "field": "html"
+  },
+  {
+   "id": 1751,
+   "en": "Drag a tab, or press Ctrl+Shift+Page Up or Page Down. The first connection to a server shows its key and goes on only if you choose Trust.",
+   "fr": "Faites glisser un onglet, ou appuyez sur Ctrl+Maj+Page précédente ou suivante. La première connexion à un serveur montre sa clé et ne continue que si vous choisissez Faire confiance.",
+   "field": "html"
+  },
+  {
+   "id": 1752,
+   "en": "Plume Drop sends whole folders",
+   "fr": "Plume Drop envoie des dossiers entiers",
+   "field": "html"
+  },
+  {
+   "id": 1753,
+   "en": "Drop a folder on the window and it reaches the phone as one ZIP file, with its folders inside. The phone page speaks the phone's language.",
+   "fr": "Déposez un dossier sur la fenêtre et il arrive sur le téléphone en un seul fichier ZIP, avec ses dossiers dedans. La page du téléphone parle la langue du téléphone.",
+   "field": "html"
+  },
+  {
+   "id": 1754,
+   "en": "Plume Notepad prints",
+   "fr": "Plume Notepad imprime",
+   "field": "html"
+  },
+  {
+   "id": 1755,
+   "en": "Ctrl+P: pages with margins, long lines wrapped, the file's name at the top and the page number at the bottom.",
+   "fr": "Ctrl+P : des pages avec des marges, les longues lignes coupées, le nom du fichier en haut et le numéro de page en bas.",
+   "field": "html"
+  },
+  {
+   "id": 1756,
+   "en": "The calculator speaks your language",
+   "fr": "La calculatrice parle votre langue",
+   "field": "html"
+  },
+  {
+   "id": 1757,
+   "en": "Plume Launcher understands sums and conversions written in any of the eleven languages, and finds Windows settings by everyday words.",
+   "fr": "Plume Launcher comprend les calculs et les conversions écrits dans les onze langues, et trouve les réglages de Windows par des mots de tous les jours.",
+   "field": "html"
+  },
+  {
+   "id": 1758,
+   "en": "More than 150 fixes",
+   "fr": "Plus de 150 corrections",
+   "field": "html"
+  },
+  {
+   "id": 1759,
+   "en": "Every app was gone through again: private windows of Plume Web stay private, updates survive an antivirus, Plume Clean never leaves its folders, and much more in the release notes.",
+   "fr": "Chaque application a été revue : les fenêtres privées de Plume Web restent privées, les mises à jour résistent à un antivirus, Plume Clean ne sort jamais de ses dossiers, et bien plus dans les notes de version.",
+   "field": "html"
+  },
+  {
+   "id": 1760,
+   "en": "A video on the update screen",
+   "fr": "Une vidéo sur l'écran des mises à jour",
+   "field": "html"
+  },
+  {
+   "id": 1761,
+   "en": "A future version can come with a short video of what is new. It is downloaded only when you press Play the video.",
+   "fr": "Une prochaine version pourra venir avec une courte vidéo de ses nouveautés. Elle n'est téléchargée que si vous appuyez sur Lire la vidéo.",
+   "field": "html"
+  },
+  {
+   "id": 1762,
+   "en": "2.1 MB",
+   "fr": "2,1 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1763,
+   "en": "1.6 MB",
+   "fr": "1,6 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1764,
+   "en": "1.3 MB",
+   "fr": "1,3 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1765,
+   "en": "2.1&nbsp;MB",
+   "fr": "2,1 Mo",
+   "field": "html"
+  },
+  {
+   "id": 1766,
+   "en": "One file: PlumeSetup.exe (11.1&nbsp;MB).",
+   "fr": "Un seul fichier : PlumeSetup.exe (11,1 Mo).",
+   "field": "html"
+  },
+  {
+   "id": 1767,
+   "en": "Open a photo to crop, straighten, adjust and give it a look, or start a story, a post or a thumbnail from a template. Layers, text effects and a one-click background remover, in an app that weighs 1.3 MB.",
+   "fr": "Ouvrez une photo pour la recadrer, la redresser, la régler et lui donner un look, ou partez d'un modèle de story, de post ou de miniature. Calques, effets de texte et détourage en un clic, dans une appli de 1 Mo.",
+   "field": "html"
+  },
+  {
+   "id": 1768,
+   "en": "1.3&nbsp;MB",
+   "fr": "1,3&nbsp;Mo",
    "field": "html"
   }
  ]

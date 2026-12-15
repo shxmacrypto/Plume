@@ -134,5 +134,6 @@
 "132": "Carpetas sin nada dentro, del último análisis.",
 "133": "{n} carpetas",
 "134": "1 carpeta",
-"135": "Las carpetas vacías se eliminan directamente: no hay nada dentro que recuperar."
+"135": "Las carpetas vacías se eliminan directamente: no hay nada dentro que recuperar.",
+"136": "Lo que la papelera de reciclaje no puede aceptar (demasiado grande para ella, o en una unidad sin papelera, como una carpeta de red) se elimina definitivamente."
 }

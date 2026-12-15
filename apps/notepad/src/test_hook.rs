@@ -6,7 +6,7 @@
 //!   {"cmd":"type","text":"…"}                        typed in the text (or in the field being typed in)
 //!   {"cmd":"key","vk":13,"ctrl":true,"shift":false}  a key
 //!   {"cmd":"open","path":"…"}  {"cmd":"new_tab"}  {"cmd":"tab","i":1}  {"cmd":"close_tab","i":0}
-//!   {"cmd":"save"}  {"cmd":"save_as","path":"…","enc":"utf16le","eol":"lf"}  {"cmd":"reopen","enc":"ansi"}
+//!   {"cmd":"save"}  {"cmd":"save_as","path":"…","enc":"utf16le","eol":"lf"}  {"cmd":"reopen","enc":"ansi","no_text":false}
 //!   {"cmd":"set_enc","enc":"utf8bom"}  {"cmd":"set_eol","eol":"crlf"}
 //!   {"cmd":"find","text":"…","case":false,"word":false,"regex":false,"replace":true}  {"cmd":"with","text":"…"}
 //!   {"cmd":"find_next","back":false}  {"cmd":"replace_one"}  {"cmd":"replace_all"}  {"cmd":"goto","line":"12"}
@@ -17,6 +17,8 @@
 //!   {"cmd":"tray_menu"}  {"cmd":"tray","id":1}  {"cmd":"show"}  {"cmd":"quit"}
 //!   {"cmd":"active"}                                  the window comes back to the front
 //!   {"cmd":"lang_menu"}  {"cmd":"lang","id":403}       the settings' language menu, and one of its lines chosen
+//!   {"cmd":"print","selection":false,"pages":[[2,3]]}  printed as the dialog would say, into PLUME_NOTEPAD_PRINT_FILE
+//!                                                      (see print.rs; the outcome comes in "log" and the toast)
 
 use crate::{
     codec::{Encoding, Eol},
@@ -184,7 +186,13 @@ fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         "reopen" => {
             let e = Encoding::from_key(&s("enc")).unwrap_or_default();
             app.reopen_as(e, cx);
-            json!({ "ok": true, "text": app.tab().ed.doc.text() })
+            // "no_text": the text is not sent back (a test of a huge file only wants its size)
+            let chars = app.tab().ed.doc.chars();
+            if cmd["no_text"].as_bool().unwrap_or(false) {
+                json!({ "ok": true, "chars": chars })
+            } else {
+                json!({ "ok": true, "chars": chars, "text": app.tab().ed.doc.text() })
+            }
         }
         "find" => {
             app.find.q.case = cmd["case"].as_bool().unwrap_or(false);
@@ -310,6 +318,19 @@ fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         "flush" => {
             app.flush();
             json!({ "ok": true })
+        }
+        "print" => {
+            // what the print dialog would say: the selection only, some pages ([[2, 3], [5, 5]])
+            let ranges: Vec<(u32, u32)> =
+                cmd["pages"].as_array().map(|l| l.iter().filter_map(|r| Some((r[0].as_u64()? as u32, r[1].as_u64()? as u32))).collect()).unwrap_or_default();
+            match crate::print::test_choice(cmd["selection"].as_bool().unwrap_or(false), ranges) {
+                Ok(choice) => {
+                    let id = app.tab().id;
+                    app.print_with(id, choice, cx);
+                    json!({ "ok": true })
+                }
+                Err(p) => json!({ "ok": false, "error": format!("{p:?}") }),
+            }
         }
         "quit" => {
             if let Some(sh) = shared() {

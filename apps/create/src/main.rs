@@ -3,6 +3,7 @@
 //   plume-create.exe [file]   the window; a photo opens to edit, a .plumecreate project opens as it was saved
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clip;
 mod engine;
 mod i18n;
 #[rustfmt::skip]
@@ -14,14 +15,19 @@ mod text;
 mod ui;
 mod wic;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{Gfx, Pt, window};
 use std::{path::PathBuf, rc::Rc};
 use windows::Win32::{
+    Foundation::{LRESULT, POINT},
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
         Ole::OleInitialize,
     },
-    UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP},
+        WindowsAndMessaging::{WM_CLOSE, WM_DROPFILES},
+    },
 };
 
 const MARK: &str = "PlumeCreateWindow";
@@ -31,6 +37,24 @@ pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-create-256.p
 /// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
     plume_ui::look::dark("system")
+}
+
+/// The paths of files dropped on the window, and where they fell (pixels of the window's client area).
+fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) {
+    unsafe {
+        let mut at = POINT::default();
+        let _ = DragQueryPoint(drop, &mut at);
+        let n = DragQueryFileW(drop, u32::MAX, None);
+        let list = (0..n)
+            .filter_map(|i| {
+                let mut name = vec![0u16; DragQueryFileW(drop, i, None) as usize + 1];
+                let len = (DragQueryFileW(drop, i, Some(&mut name)) as usize).min(name.len());
+                (len > 0).then(|| PathBuf::from(String::from_utf16_lossy(&name[..len])))
+            })
+            .collect();
+        DragFinish(drop);
+        (list, at)
+    }
 }
 
 fn main() {
@@ -70,6 +94,27 @@ fn main() {
     };
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, set))).expect("window");
     win.mark(MARK);
+    // pictures and projects dragged from File Explorer: put in where they fall
+    unsafe { DragAcceptFiles(win.hwnd, true) };
+    let sender = win.sender();
+    win.set_hook(Some(Rc::new(move |msg, wp, _lp| {
+        // closing with changes not saved: the window stays and asks first
+        if msg == WM_CLOSE {
+            let keep = win.with(|h, cx| ui::with_app(h).is_some_and(|app| app.ask_close(cx))).unwrap_or(false);
+            return keep.then_some(LRESULT(0));
+        }
+        if msg != WM_DROPFILES {
+            return None;
+        }
+        let (files, at) = dropped(HDROP(wp.0 as _));
+        sender.send(move |h, cx| {
+            if let Some(app) = ui::with_app(h) {
+                let s = cx.scale;
+                app.dropped(files, Some(Pt { x: at.x as f32 / s, y: at.y as f32 / s }), cx);
+            }
+        });
+        Some(LRESULT(0))
+    })));
     if let Some(f) = file {
         win.with(|h, cx| {
             if let Some(app) = ui::with_app(h) {

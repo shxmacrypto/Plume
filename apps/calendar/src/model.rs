@@ -3,13 +3,16 @@
 //! and are read-only. Occurrences of repeating events are computed only for the range on screen.
 
 use crate::{
-    date::{DAY, Date},
+    date::{DAY, Date, Wall},
     ics,
-    recur::RRule,
+    recur::{RRule, Until},
     tz::{self, Zone},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet, hash_map::Entry},
+    path::PathBuf,
+};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Event {
@@ -28,6 +31,8 @@ pub struct Event {
     pub rrule: Option<RRule>,
     /// Occurrences removed from the series (their start instants).
     pub exdates: Vec<i64>,
+    /// Occurrences added to the series (RDATE: their start instants, in the same form as `start`).
+    pub rdates: Vec<i64>,
     /// For a changed occurrence of a series: the start it replaces (same UID as the series).
     pub recurrence_id: Option<i64>,
     /// Reminders, in seconds before the start (negative: after).
@@ -42,6 +47,11 @@ impl Event {
             return Zone::Utc;
         }
         Zone::find(&self.tzid).unwrap_or_else(Zone::local)
+    }
+
+    /// A series: a rule, or dates added to the start (RDATE).
+    pub fn repeats(&self) -> bool {
+        self.rrule.is_some() || !self.rdates.is_empty()
     }
 }
 
@@ -380,10 +390,18 @@ impl Store {
     pub fn merge(&mut self, i: usize, evs: Vec<Event>) -> usize {
         let n = evs.len();
         let list = &mut self.events[i];
+        // one look-up per event (an import of 50 000 events must not search the whole list each time)
+        let mut at: HashMap<(String, Option<i64>), usize> = HashMap::with_capacity(list.len() + n);
+        for (k, x) in list.iter().enumerate() {
+            at.entry((x.uid.clone(), x.recurrence_id)).or_insert(k);
+        }
         for e in evs {
-            match list.iter().position(|x| x.uid == e.uid && x.recurrence_id == e.recurrence_id) {
-                Some(k) => list[k] = e,
-                None => list.push(e),
+            match at.entry((e.uid.clone(), e.recurrence_id)) {
+                Entry::Occupied(k) => list[*k.get()] = e,
+                Entry::Vacant(v) => {
+                    v.insert(list.len());
+                    list.push(e);
+                }
             }
         }
         self.save_cal(i);
@@ -405,6 +423,8 @@ impl Store {
         // floating range for all-day dates
         let f_from = tz::date_at(&local, from).days() * DAY;
         let f_to = (tz::date_at(&local, to - 1).days() + 1) * DAY;
+        // periods the series may walk in all (a few hundred milliseconds at most; real calendars use far less)
+        let mut budget: u32 = 1_000_000;
         for (ci, cal) in self.cals.iter().enumerate() {
             if !cal.visible {
                 continue;
@@ -423,24 +443,31 @@ impl Store {
                     }
                 };
                 let (a, b) = if e.all_day { (f_from, f_to) } else { (from, to) };
-                match &e.rrule {
-                    Some(r) if e.recurrence_id.is_none() => {
-                        let zone = e.zone();
-                        let start = zone.to_wall(e.start);
-                        for s in r.expand(start, &zone, dur, a, b, 2_000) {
-                            if e.exdates.contains(&s) || overridden.contains(&(e.uid.as_str(), s)) {
-                                continue;
-                            }
-                            let (ls, le) = to_local(s);
-                            out.push(Occ { cal: ci, ev: ei, start: ls, end: le, all_day: e.all_day, rid: Some(s) });
+                let touches = |s: i64| s < b && (s + dur.max(1)) > a;
+                if e.recurrence_id.is_none() && e.repeats() {
+                    let mut starts = match &e.rrule {
+                        Some(r) => {
+                            let zone = e.zone();
+                            r.expand_within(zone.to_wall(e.start), &zone, dur, (a, b), 2_000, &mut budget)
                         }
+                        // dates alone (RDATE): the start is the first occurrence
+                        None => [e.start].into_iter().filter(|&s| touches(s)).collect(),
+                    };
+                    if !e.rdates.is_empty() {
+                        starts.extend(e.rdates.iter().copied().filter(|&s| touches(s)));
+                        starts.sort_unstable();
+                        starts.dedup();
                     }
-                    _ => {
-                        if e.start < b && (e.start + dur.max(1)) > a {
-                            let (ls, le) = to_local(e.start);
-                            out.push(Occ { cal: ci, ev: ei, start: ls, end: le, all_day: e.all_day, rid: e.recurrence_id });
+                    for s in starts {
+                        if e.exdates.contains(&s) || overridden.contains(&(e.uid.as_str(), s)) {
+                            continue;
                         }
+                        let (ls, le) = to_local(s);
+                        out.push(Occ { cal: ci, ev: ei, start: ls, end: le, all_day: e.all_day, rid: Some(s) });
                     }
+                } else if touches(e.start) {
+                    let (ls, le) = to_local(e.start);
+                    out.push(Occ { cal: ci, ev: ei, start: ls, end: le, all_day: e.all_day, rid: e.recurrence_id });
                 }
             }
         }
@@ -478,7 +505,7 @@ impl Store {
     /// Removes an event; a series goes with its changed occurrences.
     pub fn delete_event(&mut self, cal: usize, ev: usize) {
         let e = self.events[cal].remove(ev);
-        if e.recurrence_id.is_none() && e.rrule.is_some() {
+        if e.recurrence_id.is_none() && e.repeats() {
             self.events[cal].retain(|x| x.uid != e.uid);
         }
         self.save_cal(cal);
@@ -491,6 +518,7 @@ impl Store {
         new.uid = master.uid.clone();
         new.rrule = None;
         new.exdates.clear();
+        new.rdates.clear();
         new.recurrence_id = Some(rid);
         new.stamp = tz::now();
         let list = &mut self.events[cal];
@@ -502,24 +530,94 @@ impl Store {
         self.touch();
     }
 
-    /// Moves a whole series by `delta` seconds (its exceptions follow).
+    /// Moves a whole series by `delta` seconds: its exceptions, its end (UNTIL) and its changed occurrences follow.
     pub fn shift_series(&mut self, cal: usize, ev: usize, delta: i64) {
         let e = &mut self.events[cal][ev];
+        let zone = e.zone();
+        let (w0, w1) = (zone.to_wall(e.start), zone.to_wall(e.start + delta));
         e.start += delta;
         e.end += delta;
-        for x in &mut e.exdates {
+        for x in e.exdates.iter_mut().chain(e.rdates.iter_mut()) {
             *x += delta;
         }
+        // the last occurrence moves too: the end it was written against moves with it
+        if let Some(r) = e.rrule.as_mut() {
+            r.until = r.until.map(|u| match u {
+                Until::Utc(t) => Until::Utc(t + delta),
+                Until::Local(w) => Until::Local(Wall::from_naive(w.naive() + w1.naive() - w0.naive())),
+                Until::Date(d) => Until::Date(d.add_days(w1.date.days() - w0.date.days())),
+            });
+        }
         e.stamp = tz::now();
+        let uid = e.uid.clone();
+        self.shift_overrides(cal, &uid, delta);
         self.save_cal(cal);
         self.touch();
+    }
+
+    /// "All events" of a series saved from the editor: `ev` was built for the occurrence that started at `occ_start`
+    /// (store terms); the series moves by as much and takes its new details.
+    pub fn save_series(&mut self, cal: usize, master: usize, mut ev: Event, occ_start: i64) {
+        let m = self.events[cal][master].clone();
+        let delta = ev.start - occ_start;
+        let dur = ev.end - ev.start;
+        ev.uid = m.uid.clone();
+        ev.start = m.start + delta;
+        ev.end = ev.start + dur;
+        ev.exdates = m.exdates.iter().map(|x| x + delta).collect();
+        // the editor knows nothing of RDATE: the added dates stay, unless the series stops repeating by its rule
+        ev.rdates = if m.rrule.is_some() && ev.rrule.is_none() { Vec::new() } else { m.rdates.iter().map(|x| x + delta).collect() };
+        ev.recurrence_id = None;
+        // made all-day or timed, or given another rule: the changed occurrences that no longer name one of its
+        // occurrences go (as the big calendar services do), instead of staying as events that replace nothing
+        let reformed = ev.all_day != m.all_day || ev.rrule != m.rrule;
+        if !ev.repeats() || ev.all_day != m.all_day {
+            // no more repeating, or dates where there were times (or the other way round): none can match
+            self.events[cal].retain(|e| e.uid != m.uid || e.recurrence_id.is_none());
+        } else {
+            // they move with the series and keep replacing their occurrence
+            self.shift_overrides(cal, &m.uid, delta);
+        }
+        let master = self.events[cal].iter().position(|e| e.uid == m.uid && e.recurrence_id.is_none()).unwrap_or(0);
+        self.events[cal][master] = ev;
+        if reformed {
+            self.drop_unmatched_overrides(cal, &m.uid);
+        }
+        self.save_cal(cal);
+        self.touch();
+    }
+
+    /// Keeps only the changed occurrences of series `uid` that still name one of its occurrences.
+    fn drop_unmatched_overrides(&mut self, cal: usize, uid: &str) {
+        let Some(m) = self.events[cal].iter().find(|e| e.uid == uid && e.recurrence_id.is_none()).cloned() else { return };
+        let zone = m.zone();
+        let start = zone.to_wall(m.start);
+        let mut budget: u32 = 1_000_000;
+        self.events[cal].retain(|x| {
+            let Some(rid) = x.recurrence_id.filter(|_| x.uid == uid) else { return true };
+            if rid == m.start || m.rdates.contains(&rid) {
+                return true;
+            }
+            let Some(r) = &m.rrule else { return false };
+            // an occurrence starting exactly at `rid`; kept when the walk ran out of budget (cannot tell)
+            !r.expand_within(start, &zone, 0, (rid, rid + 1), 1, &mut budget).is_empty() || budget == 0
+        });
+    }
+
+    /// The changed occurrences of series `uid` move by `delta` with it, and keep naming the occurrence they replace
+    /// (else the original would show again next to them).
+    pub fn shift_overrides(&mut self, cal: usize, uid: &str, delta: i64) {
+        for x in self.events[cal].iter_mut().filter(|x| x.uid == uid && x.recurrence_id.is_some()) {
+            x.recurrence_id = x.recurrence_id.map(|r| r + delta);
+            x.start += delta;
+            x.end += delta;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::date::Wall;
 
     fn ev(title: &str, start: Wall, mins: i64, rule: Option<&str>) -> Event {
         let z = Zone::find("Europe/Paris").unwrap();
@@ -583,6 +681,296 @@ mod tests {
         // deleting the series removes the moved occurrence too
         s.delete_event(0, 0);
         assert!(s.events[0].is_empty());
+    }
+
+    /// N1: moving a whole series moves its changed occurrences with it; no slot shows twice.
+    #[test]
+    fn moving_a_series_moves_its_changed_occurrences() {
+        let paris = Zone::find("Europe/Paris").unwrap();
+        let mut s = store_with(vec![ev("Yoga", Wall::new(Date::new(2026, 11, 2), 18, 0, 0), 60, Some("FREQ=WEEKLY"))]);
+        let from = Date::new(2026, 11, 1).days() * DAY;
+        let to = Date::new(2026, 12, 1).days() * DAY;
+        let occ = s.occurrences(from, to);
+        assert_eq!(occ.len(), 5);
+        // the third one gets another room (same time)
+        let third = occ[2].clone();
+        let renamed = Event { title: "Yoga (room 2)".into(), start: third.start, end: third.end, ..s.events[0][0].clone() };
+        s.change_occurrence(0, 0, third.rid.unwrap(), renamed);
+        assert_eq!(s.occurrences(from, to).len(), 5);
+        // every Monday one hour later
+        s.shift_series(0, 0, 3600);
+        let occ = s.occurrences(from, to);
+        let shown: Vec<(String, u32)> = occ.iter().map(|o| (s.event(o).title.clone(), paris.to_wall(o.start).hour())).collect();
+        assert_eq!(occ.len(), 5, "{shown:?}");
+        assert!(shown.iter().all(|(_, h)| *h == 19), "{shown:?}");
+        assert_eq!(shown.iter().filter(|(t, _)| t == "Yoga (room 2)").count(), 1, "{shown:?}");
+        assert_eq!(occ.iter().filter(|o| o.start == third.start + 3600).count(), 1, "{shown:?}");
+    }
+
+    /// N2: a series that ends (UNTIL) keeps its last occurrence when it is moved later.
+    #[test]
+    fn moving_a_series_keeps_its_last_occurrence() {
+        let from = Date::new(2026, 10, 1).days() * DAY;
+        let to = Date::new(2027, 1, 1).days() * DAY;
+        // the way Google writes it: the last start, in UTC (Monday 23 November, 18:00 in Paris)
+        let mut s = store_with(vec![ev("Course", Wall::new(Date::new(2026, 11, 2), 18, 0, 0), 60, Some("FREQ=WEEKLY;UNTIL=20261123T170000Z"))]);
+        assert_eq!(s.occurrences(from, to).len(), 4);
+        s.shift_series(0, 0, 3600);
+        assert_eq!(s.occurrences(from, to).len(), 4, "one hour later");
+        s.shift_series(0, 0, 2 * DAY);
+        assert_eq!(s.occurrences(from, to).len(), 4, "two days later");
+        // a wall-clock end: daily at 18:00 until Thursday 5 November 18:00
+        let mut s = store_with(vec![ev("Daily", Wall::new(Date::new(2026, 11, 2), 18, 0, 0), 30, Some("FREQ=DAILY;UNTIL=20261105T180000"))]);
+        assert_eq!(s.occurrences(from, to).len(), 4);
+        s.shift_series(0, 0, 1800);
+        assert_eq!(s.occurrences(from, to).len(), 4, "half an hour later");
+        // an all-day series ending on a date, moved one day later
+        let day = Date::new(2026, 11, 2).days() * DAY;
+        let bins = Event {
+            uid: "b".into(),
+            title: "Bins".into(),
+            all_day: true,
+            start: day,
+            end: day + DAY,
+            rrule: RRule::parse("FREQ=WEEKLY;UNTIL=20261123"),
+            ..Default::default()
+        };
+        let mut s = store_with(vec![bins]);
+        assert_eq!(s.occurrences(from, to).len(), 4);
+        s.shift_series(0, 0, DAY);
+        assert_eq!(s.occurrences(from, to).len(), 4, "one day later");
+    }
+
+    /// N4: a calendar full of rules counted from centuries ago (a hostile or broken subscription) cannot freeze
+    /// the window: the view, the reminders and the tray all compute occurrences on the window's thread.
+    #[test]
+    fn counted_rules_from_long_ago_cannot_freeze_the_view() {
+        let start = Date::new(1700, 1, 1).days() * DAY + 9 * 3600;
+        let evs = (0..300)
+            .map(|i| Event {
+                uid: format!("h{i}"),
+                title: "x".into(),
+                start,
+                end: start + 3600,
+                tzid: "UTC".into(),
+                rrule: RRule::parse("FREQ=DAILY;COUNT=4000000"),
+                ..Default::default()
+            })
+            .collect();
+        let s = store_with(evs);
+        let from = Date::new(2026, 11, 1).days() * DAY;
+        let t0 = std::time::Instant::now();
+        let _ = s.occurrences(from, from + 42 * DAY);
+        let took = t0.elapsed();
+        assert!(took < std::time::Duration::from_secs(3), "one view took {took:?}");
+    }
+
+    fn paris() -> Zone {
+        Zone::find("Europe/Paris").unwrap()
+    }
+
+    /// A calendar file made of these VEVENT blocks (each one: its lines).
+    fn cal_text(events: &[&[&str]]) -> String {
+        let mut s = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n");
+        for lines in events {
+            s += "BEGIN:VEVENT\r\n";
+            for l in *lines {
+                s += l;
+                s += "\r\n";
+            }
+            s += "END:VEVENT\r\n";
+        }
+        s + "END:VCALENDAR\r\n"
+    }
+
+    /// What shows from one date to another, on the clock of the PC's zone (set by the test): "title mm/dd hh".
+    fn shown(s: &Store, from: Date, to: Date) -> Vec<String> {
+        let local = Zone::local();
+        let mut occ = s.occurrences(tz::day_start(&local, from), tz::day_start(&local, to));
+        occ.sort_by_key(|o| o.start);
+        occ.iter()
+            .map(|o| {
+                let w = local.to_wall(o.start);
+                format!("{} {:02}/{:02} {:02}h", s.event(o).title, w.date.m, w.date.d, w.hour())
+            })
+            .collect()
+    }
+
+    /// W2a: an EXDATE written as a date (VALUE=DATE) on a timed series removes that day's occurrence; a timed EXDATE
+    /// on an all-day series removes that day (other programs write both forms).
+    #[test]
+    fn exdates_in_the_other_form_still_remove_their_occurrence() {
+        tz::set_local_for_test(paris());
+        let text = cal_text(&[
+            &[
+                "UID:w1",
+                "SUMMARY:Yoga",
+                "DTSTART;TZID=Europe/Paris:20261102T180000",
+                "DTEND;TZID=Europe/Paris:20261102T190000",
+                "RRULE:FREQ=WEEKLY;COUNT=5",
+                "EXDATE;VALUE=DATE:20261109,20261123",
+            ],
+            &[
+                "UID:b1",
+                "SUMMARY:Bins",
+                "DTSTART;VALUE=DATE:20261103",
+                "RRULE:FREQ=WEEKLY;COUNT=4",
+                "EXDATE;TZID=Europe/Paris:20261110T000000",
+                // Paris midnight of the 17th, in UTC
+                "EXDATE:20261116T230000Z",
+            ],
+        ]);
+        let want = ["Yoga 11/02 18h", "Bins 11/03 00h", "Yoga 11/16 18h", "Bins 11/24 00h", "Yoga 11/30 18h"];
+        let s = store_with(ics::parse(&text).events);
+        assert_eq!(shown(&s, Date::new(2026, 11, 1), Date::new(2026, 12, 15)), want);
+        // written back and read again: the same
+        let again = store_with(ics::parse(&ics::write("T", None, &s.events[0])).events);
+        assert_eq!(shown(&again, Date::new(2026, 11, 1), Date::new(2026, 12, 15)), want);
+    }
+
+    /// W2b: an all-day series whose end (UNTIL) is written as a UTC time keeps its last day east of UTC (some programs
+    /// write Paris midnight as 23:00 the day before), and gains no day anywhere.
+    #[test]
+    fn all_day_series_ending_on_a_utc_time_keep_their_last_day() {
+        let weekly = |until: &str| {
+            let rule = format!("RRULE:FREQ=WEEKLY;UNTIL={until}");
+            cal_text(&[&["UID:d1", "SUMMARY:Bins", "DTSTART;VALUE=DATE:20261102", &rule]])
+        };
+        let days = |text: String| shown(&store_with(ics::parse(&text).events), Date::new(2026, 11, 1), Date::new(2026, 12, 31));
+        let four = ["Bins 11/02 00h", "Bins 11/09 00h", "Bins 11/16 00h", "Bins 11/23 00h"];
+        tz::set_local_for_test(paris());
+        assert_eq!(days(weekly("20261122T230000Z")), four, "Paris midnight in UTC");
+        assert_eq!(days(weekly("20261123T225959Z")), four, "the end of the day in Paris");
+        assert_eq!(days(weekly("20261123T000000Z")), four, "UTC midnight");
+        let daily = cal_text(&[&["UID:d2", "SUMMARY:Pills", "DTSTART;VALUE=DATE:20261120", "RRULE:FREQ=DAILY;UNTIL=20261122T230000Z"]]);
+        assert_eq!(days(daily), ["Pills 11/20 00h", "Pills 11/21 00h", "Pills 11/22 00h", "Pills 11/23 00h"]);
+        // west of UTC
+        tz::set_local_for_test(Zone::find("America/New_York").unwrap());
+        assert_eq!(days(weekly("20261123T050000Z")), four, "New York midnight in UTC");
+        assert_eq!(days(weekly("20261123T000000Z")), four, "UTC midnight");
+        assert_eq!(days(weekly("20261124T045959Z")), four, "the end of the day in New York");
+    }
+
+    /// W2c: RDATE adds occurrences (dates, times, periods; with or without a rule); EXDATE and changed occurrences
+    /// apply to them; they survive saving, moving the series and deleting it.
+    #[test]
+    fn rdates_add_occurrences() {
+        tz::set_local_for_test(paris());
+        let text = cal_text(&[
+            &[
+                "UID:r1",
+                "SUMMARY:Choir",
+                "DTSTART;TZID=Europe/Paris:20261102T180000",
+                "DTEND;TZID=Europe/Paris:20261102T190000",
+                "RRULE:FREQ=WEEKLY;COUNT=2",
+                "RDATE;TZID=Europe/Paris:20261105T180000,20261120T090000",
+                "RDATE;VALUE=DATE:20261125",
+                "RDATE;VALUE=PERIOD:20261127T170000Z/PT2H",
+                "RDATE;TZID=Europe/Paris:20261109T180000",
+                "EXDATE;TZID=Europe/Paris:20261120T090000",
+            ],
+            &[
+                "UID:r1",
+                "SUMMARY:Choir (hall)",
+                "RECURRENCE-ID;TZID=Europe/Paris:20261105T180000",
+                "DTSTART;TZID=Europe/Paris:20261105T200000",
+                "DTEND;TZID=Europe/Paris:20261105T210000",
+            ],
+            &["UID:r2", "SUMMARY:Market", "DTSTART;VALUE=DATE:20261201", "RDATE;VALUE=DATE:20261208,20261215"],
+            &["UID:r2", "SUMMARY:Market (square)", "RECURRENCE-ID;VALUE=DATE:20261208", "DTSTART;VALUE=DATE:20261208"],
+        ]);
+        let (from, to) = (Date::new(2026, 11, 1), Date::new(2027, 1, 1));
+        let want = [
+            "Choir 11/02 18h",
+            "Choir (hall) 11/05 20h",
+            "Choir 11/09 18h",
+            "Choir 11/25 18h",
+            "Choir 11/27 18h",
+            "Market 12/01 00h",
+            "Market (square) 12/08 00h",
+            "Market 12/15 00h",
+        ];
+        let mut s = store_with(ics::parse(&text).events);
+        assert_eq!(shown(&s, from, to), want);
+        let again = store_with(ics::parse(&ics::write("T", None, &s.events[0])).events);
+        assert_eq!(shown(&again, from, to), want, "written back and read again");
+        // the series without a rule goes with its changed occurrence
+        let market = s.events[0].iter().position(|e| e.uid == "r2" && e.recurrence_id.is_none()).unwrap();
+        s.delete_event(0, market);
+        assert!(s.events[0].iter().all(|e| e.uid != "r2"));
+        // "all events" one hour later, from the editor (which knows nothing of RDATE)
+        let m = s.events[0].iter().find(|e| e.uid == "r1" && e.recurrence_id.is_none()).unwrap().clone();
+        let edited = Event {
+            uid: new_uid(),
+            start: m.start + 3600,
+            end: m.end + 3600,
+            tzid: m.tzid.clone(),
+            rrule: m.rrule.clone(),
+            title: m.title.clone(),
+            ..Default::default()
+        };
+        let mi = s.events[0].iter().position(|e| e.uid == "r1" && e.recurrence_id.is_none()).unwrap();
+        s.save_series(0, mi, edited, m.start);
+        assert_eq!(shown(&s, from, to), ["Choir 11/02 19h", "Choir (hall) 11/05 21h", "Choir 11/09 19h", "Choir 11/25 19h", "Choir 11/27 19h"]);
+    }
+
+    /// W2d: importing a big file merges at once (by UID and occurrence), not one search per event.
+    #[test]
+    fn a_big_import_is_merged_at_once() {
+        let mut s = store_with(Vec::new());
+        // nothing written: only the merge is timed
+        s.held.push("t".into());
+        let evs: Vec<Event> = (0..50_000i64)
+            .map(|i| Event { uid: format!("import-{i:06}@example"), title: format!("E{i}"), start: i * 3600, end: i * 3600 + 60, ..Default::default() })
+            .collect();
+        let t0 = std::time::Instant::now();
+        assert_eq!(s.merge(0, evs.clone()), 50_000);
+        // the same file again (changed titles) replaces, in place
+        let again: Vec<Event> = evs.into_iter().map(|e| Event { title: format!("{} bis", e.title), ..e }).collect();
+        assert_eq!(s.merge(0, again), 50_000);
+        let took = t0.elapsed();
+        assert_eq!(s.events[0].len(), 50_000);
+        assert_eq!(s.events[0][123].title, "E123 bis");
+        // inside one file, the last copy wins
+        let dup = |t: &str| Event { uid: "same".into(), title: t.into(), ..Default::default() };
+        s.merge(0, vec![dup("first"), dup("second")]);
+        assert_eq!(s.events[0].len(), 50_001);
+        assert_eq!(s.events[0][50_000].title, "second");
+        assert!(took < std::time::Duration::from_millis(1500), "two merges of 50 000 events took {took:?}");
+    }
+
+    /// W2e: "all events" saved as all-day (or timed), or with another rule, drops the changed occurrences that no
+    /// longer name one of the series' occurrences (as the big calendar services do); the same rule moved keeps them.
+    #[test]
+    fn a_series_given_another_form_drops_the_changes_that_no_longer_match() {
+        tz::set_local_for_test(paris());
+        let (from, to) = (Date::new(2026, 11, 1), Date::new(2026, 12, 1));
+        let base = || {
+            let mut s = store_with(vec![ev("Yoga", Wall::new(Date::new(2026, 11, 2), 18, 0, 0), 60, Some("FREQ=WEEKLY"))]);
+            let occ = s.occurrences(tz::day_start(&paris(), from), tz::day_start(&paris(), to));
+            for (k, name) in [(1, "Yoga (room 2)"), (2, "Yoga (room 3)")] {
+                let o = occ[k].clone();
+                let changed = Event { title: name.into(), start: o.start, end: o.end, ..s.events[0][0].clone() };
+                s.change_occurrence(0, 0, o.rid.unwrap(), changed);
+            }
+            let m = s.events[0][0].clone();
+            (s, m)
+        };
+        // every other week: the 9th is no longer one of them, the 16th still is
+        let (mut s, m) = base();
+        s.save_series(0, 0, Event { rrule: RRule::parse("FREQ=WEEKLY;INTERVAL=2"), ..m.clone() }, m.start);
+        assert_eq!(shown(&s, from, to), ["Yoga 11/02 18h", "Yoga (room 3) 11/16 18h", "Yoga 11/30 18h"]);
+        assert_eq!(s.events[0].len(), 2);
+        // all-day: no changed hour names a day any more
+        let (mut s, m) = base();
+        let day = Date::new(2026, 11, 2).days() * DAY;
+        s.save_series(0, 0, Event { all_day: true, tzid: String::new(), start: day, end: day + DAY, ..m.clone() }, m.start);
+        assert_eq!(shown(&s, from, to), ["Yoga 11/02 00h", "Yoga 11/09 00h", "Yoga 11/16 00h", "Yoga 11/23 00h", "Yoga 11/30 00h"]);
+        assert_eq!(s.events[0].len(), 1);
+        // the same rule one hour later: the changes move with it
+        let (mut s, m) = base();
+        s.save_series(0, 0, Event { start: m.start + 3600, end: m.end + 3600, ..m.clone() }, m.start);
+        assert_eq!(shown(&s, from, to), ["Yoga 11/02 19h", "Yoga (room 2) 11/09 19h", "Yoga (room 3) 11/16 19h", "Yoga 11/23 19h", "Yoga 11/30 19h"]);
     }
 
     #[test]

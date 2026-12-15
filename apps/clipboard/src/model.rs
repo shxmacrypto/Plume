@@ -44,6 +44,8 @@ pub struct Model {
     pub set: Settings,
     pub theme: Theme,
     pub dirty: bool,
+    /// Writes the history on its own thread.
+    pub saver: store::Saver,
     /// Grows at each change of the history: the windows rebuild their lists.
     pub version: u64,
     /// The clipboard's sequence number after Plume's own last write (that change is not a new copy).
@@ -70,6 +72,7 @@ impl Model {
         let theme = theme_for(&set);
         Model {
             dirty: !removed.is_empty(),
+            saver: store::Saver::start(),
             dir,
             store,
             set,
@@ -109,10 +112,17 @@ impl Model {
         }
     }
 
+    /// Saves the history if it changed (or if the last write failed), on the saver's thread.
     pub fn save(&mut self) {
-        if self.dirty && self.store.save_to(&self.dir, self.set.encrypt) {
+        if (self.dirty || self.saver.failed()) && self.saver.save(&self.store, &self.dir, self.set.encrypt) {
             self.dirty = false;
         }
+    }
+
+    /// At quit, or when Windows ends the session: saved, and waited for until it is on disk.
+    pub fn save_and_wait(&mut self) {
+        self.save();
+        self.saver.flush();
     }
 
     pub fn save_settings(&self) {
@@ -238,13 +248,15 @@ impl Model {
         self.changed();
     }
 
-    fn write(&mut self, put: &Put, what: &str) -> bool {
+    /// `private`: marked so that Windows' clipboard history and cloud clipboard do not keep it (a sensitive item).
+    fn write(&mut self, put: &Put, what: &str, private: bool) -> bool {
         // tests: the user's clipboard stays theirs, the write is only written down
-        if input::log_fake(&format!("clipboard <- {what}")) {
-            self.note(format!("clipboard <- {what}"));
+        let line = format!("clipboard <- {what}{}", if private { " (kept out of clipboard history)" } else { "" });
+        if input::log_fake(&line) {
+            self.note(line);
             return true;
         }
-        match clip::write(self.main_hwnd(), put) {
+        match clip::write_ex(self.main_hwnd(), put, private) {
             Some(seq) => {
                 self.own_seq = seq;
                 true
@@ -301,12 +313,13 @@ impl Model {
                 None => false,
             };
         }
-        self.write(&put, &what)
+        // a sensitive item pasted again does not go into Windows' own clipboard history (Win+V) or the cloud
+        self.write(&put, &what, it.secret.is_some())
     }
 
     pub fn put_snippet(&mut self, id: u64) -> bool {
         let Some(s) = self.store.snippet(id).cloned() else { return false };
-        self.write(&Put::Text { text: &s.text, html: None, rtf: None }, &format!("snippet {}", s.trigger))
+        self.write(&Put::Text { text: &s.text, html: None, rtf: None }, &format!("snippet {}", s.trigger), false)
     }
 
     /// The encryption setting changed: the history and its pictures are written again the new way.

@@ -26,7 +26,8 @@ no registry placebo: only numbers Windows and the drivers can measure.
   the **snapshots** (date, why, what they hold) with **Restore this snapshot** and **Open**; the restore points.
 - **Settings.** Language, theme, System Restore point before applying, **Keep a copy of each snapshot with Plume
   Backup** (on by default).
-- English and French, dark and light, the Plume look, accent = the cyan of the icon (#22d3ee dark / #0891b2 light).
+- Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese,
+  Chinese; by default the language of Plume Suite, else of Windows), dark and light, the Plume look, accent = the cyan of the icon (#22d3ee dark / #0891b2 light).
 
 ## Snapshots and Plume Backup
 

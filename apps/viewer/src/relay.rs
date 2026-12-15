@@ -131,7 +131,11 @@ fn session(mut ws: Ws, rx: &Receiver<String>, on: &impl Fn(FromRelay)) -> Result
                 let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
                 match v["t"].as_str() {
                     Some("pong") => {}
-                    Some("join") => on(FromRelay::Join(v["from"].as_str().unwrap_or("").into())),
+                    Some("join") => {
+                        // the relay's ICE servers, when it has a TURN key (none: our own STUN server)
+                        crate::rtc::use_ice(&v["ice"]);
+                        on(FromRelay::Join(v["from"].as_str().unwrap_or("").into()))
+                    }
                     Some("gone") => on(FromRelay::Gone(v["from"].as_str().unwrap_or("").into())),
                     _ => {
                         if let Some(from) = v["from"].as_str() {

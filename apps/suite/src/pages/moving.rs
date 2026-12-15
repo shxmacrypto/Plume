@@ -55,8 +55,16 @@ enum Job {
     Opening,
     Restoring,
     Undoing,
-    /// Waiting for apps to close before a restore (true) or an undo (false).
-    Waiting(bool),
+    /// Waiting for apps to close before going on.
+    Waiting(Then),
+}
+
+/// What waits for the apps it touches to be closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Then {
+    Save,
+    Restore,
+    Undo,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,9 +106,11 @@ pub struct Moving {
     /// The last word of the restoring side, and what to tell per app.
     restore_note: Option<(bool, String)>,
     restore_lines: Vec<String>,
-    /// Apps that must be closed first.
+    /// Apps that must be closed first, and what waits for them.
     blocked: Vec<App>,
-    blocked_undo: bool,
+    blocked_for: Then,
+    /// The save that waits for its apps to close: what to save, where, and its password.
+    save_next: Option<(Vec<Plan>, PathBuf, Option<String>)>,
     record: Option<(Record, Vec<String>, u64)>,
     field: Option<Field>,
     field_rects: [Option<Rect>; 2],
@@ -127,7 +137,8 @@ impl Default for Moving {
             restore_note: None,
             restore_lines: vec![],
             blocked: vec![],
-            blocked_undo: false,
+            blocked_for: Then::Restore,
+            save_next: None,
             record: None,
             field: None,
             field_rects: [None, None],
@@ -224,6 +235,11 @@ impl Moving {
         self.job != Job::Idle
     }
 
+    /// A save waits for apps to close (its choices stay as they are until it runs or is cancelled).
+    fn save_held(&self) -> bool {
+        self.blocked_for == Then::Save && !self.blocked.is_empty()
+    }
+
     /// Reads again what each app keeps (on a thread), and what the last restore left.
     fn rescan(&mut self, hub: &mut Hub) {
         let root = core::root();
@@ -303,7 +319,7 @@ impl Moving {
     fn save(&mut self, hub: &mut Hub, cx: &mut Cx) {
         let Some(rows) = &self.rows else { return };
         let plans: Vec<Plan> = rows.iter().filter(|r| self.pick[r.entry]).map(|r| Plan { entry: r.entry, extras: self.extras[r.entry].clone() }).collect();
-        if plans.is_empty() || self.busy() {
+        if plans.is_empty() || self.busy() || self.save_held() {
             return;
         }
         let password = if self.protect {
@@ -324,6 +340,12 @@ impl Moving {
         };
         self.hide_field(hub);
         self.save_note = None;
+        // an open app may be writing its files (or hold them): it is closed first, as for a restore
+        self.save_next = Some((plans, dest, password));
+        self.go(Then::Save, hub, cx);
+    }
+
+    fn run_save(&mut self, plans: Vec<Plan>, dest: PathBuf, password: Option<String>, hub: &mut Hub, cx: &mut Cx) {
         let (cancel, done, total) = self.start(Job::Saving, cx);
         let sender = hub.win.sender();
         let info = core::Info {
@@ -425,25 +447,44 @@ impl Moving {
         self.record.iter().flat_map(|(r, ..)| r.apps.iter()).filter_map(|a| core::entry(&a.key).and_then(|e| TABLE[e].app)).collect()
     }
 
-    /// Restore (or undo) now if the apps it touches are closed; otherwise say which.
-    fn go(&mut self, undo: bool, hub: &mut Hub, cx: &mut Cx) {
-        let apps = if undo { self.record_apps() } else { self.chosen_apps() };
-        let open = core::open_apps(&apps);
+    /// The apps a save, a restore or an undo touches.
+    fn apps_for(&self, then: Then) -> Vec<App> {
+        match then {
+            Then::Save => self.save_next.iter().flat_map(|(plans, ..)| plans).filter_map(|p| TABLE[p.entry].app).collect(),
+            Then::Restore => self.chosen_apps(),
+            Then::Undo => self.record_apps(),
+        }
+    }
+
+    /// Save, restore or undo now if the apps it touches are closed; otherwise say which.
+    fn go(&mut self, then: Then, hub: &mut Hub, cx: &mut Cx) {
+        if then != Then::Save {
+            self.save_next = None;
+        }
+        let open = core::open_apps(&self.apps_for(then));
         if !open.is_empty() {
             self.blocked = open;
-            self.blocked_undo = undo;
+            self.blocked_for = then;
             cx.repaint();
             return;
         }
         self.blocked.clear();
-        if undo { self.undo(hub, cx) } else { self.restore(hub, cx) }
+        match then {
+            Then::Save => {
+                if let Some((plans, dest, password)) = self.save_next.take() {
+                    self.run_save(plans, dest, password, hub, cx);
+                }
+            }
+            Then::Restore => self.restore(hub, cx),
+            Then::Undo => self.undo(hub, cx),
+        }
     }
 
     /// Waits on a thread for the blocking apps to close, then goes on.
     fn wait(&mut self, hub: &mut Hub, cx: &mut Cx) {
-        let undo = self.blocked_undo;
-        let apps = if undo { self.record_apps() } else { self.chosen_apps() };
-        let (cancel, ..) = self.start(Job::Waiting(undo), cx);
+        let then = self.blocked_for;
+        let apps = self.apps_for(then);
+        let (cancel, ..) = self.start(Job::Waiting(then), cx);
         let sender = hub.win.sender();
         std::thread::spawn(move || {
             loop {
@@ -458,9 +499,9 @@ impl Moving {
                 std::thread::sleep(Duration::from_millis(700));
             }
             later::<Moving>(&sender, MOVING, move |p, hub, cx| {
-                if p.job == Job::Waiting(undo) {
+                if p.job == Job::Waiting(then) {
                     p.job = Job::Idle;
-                    p.go(undo, hub, cx);
+                    p.go(then, hub, cx);
                 }
             });
         });
@@ -589,6 +630,21 @@ impl Moving {
         76.0
     }
 
+    /// Which apps to close first (`why` names them as {apps}), then Wait and Cancel, or the wait itself.
+    fn paint_blocked(&mut self, hub: &mut Hub, c: &mut Canvas, ix: f32, y: f32, iw: f32, why: &str) -> f32 {
+        let t = hub.theme.clone();
+        let mut cy = y;
+        let s = fill(why, &[("apps", &names(&self.blocked))]);
+        cy += Self::para(c, &s, ix, cy, iw, Font::Body, t.orange) + 10.0;
+        if matches!(self.job, Job::Waiting(_)) {
+            cy += Self::para(c, tr("Waiting for them to close… it goes on by itself."), ix, cy, iw, Font::Small, t.t2) + 10.0;
+            cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Cancel"), false, Some(STOP_WAIT))]);
+        } else {
+            cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Wait for them to close"), true, Some(WAIT)), (tr("Cancel"), false, Some(STOP_WAIT))]);
+        }
+        cy - y
+    }
+
     /// A row of buttons (label, primary, place or None when it cannot be clicked); wraps when narrow.
     fn buttons(hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32, list: &[(&str, bool, Option<u16>)]) -> f32 {
         let (mut bx, mut by) = (x, y);
@@ -653,7 +709,7 @@ impl Moving {
             self.rows = Some(rows);
             return cy + 20.0 + 20.0 - y;
         }
-        let idle = !self.busy();
+        let idle = !self.busy() && !self.save_held();
         for row in &rows {
             let e = &TABLE[row.entry];
             let on = self.pick[row.entry];
@@ -734,6 +790,8 @@ impl Moving {
         }
         if self.job == Job::Saving {
             cy += self.progress(hub, c, ix, cy, iw, tr("Saving…"));
+        } else if self.save_held() {
+            cy += self.paint_blocked(hub, c, ix, cy, iw, tr("Close {apps} first: their data cannot be saved while they are open."));
         } else {
             let can = idle && self.total() > 0 && self.pick.iter().any(|p| *p);
             cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Save to a file…"), true, can.then_some(SAVE))]);
@@ -830,7 +888,7 @@ impl Moving {
             } else if self.job == Job::Undoing {
                 c.text(tr("Undoing…"), rect(ix, cy, iw, 20.0), Font::Body, t.t2, Align::Left);
                 cy += 24.0;
-            } else if matches!(self.job, Job::Waiting(true)) || (!self.blocked.is_empty() && self.blocked_undo) {
+            } else if self.job == Job::Waiting(Then::Undo) || (!self.blocked.is_empty() && self.blocked_for == Then::Undo) {
                 cy += self.paint_go(hub, c, ix, cy, iw, true);
             } else {
                 cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Restore from a file…"), true, idle.then_some(PICK_FILE))]);
@@ -849,21 +907,12 @@ impl Moving {
 
     /// Restore (or the wait for apps to close, or its progress).
     fn paint_go(&mut self, hub: &mut Hub, c: &mut Canvas, ix: f32, mut cy: f32, iw: f32, any: bool) -> f32 {
-        let t = hub.theme.clone();
         let y = cy;
         if self.job == Job::Restoring {
             return self.progress(hub, c, ix, cy, iw, tr("Restoring…"));
         }
-        if !self.blocked.is_empty() {
-            let s = fill(tr("Close {apps} first: their data cannot be replaced while they are open."), &[("apps", &names(&self.blocked))]);
-            cy += Self::para(c, &s, ix, cy, iw, Font::Body, t.orange) + 10.0;
-            if matches!(self.job, Job::Waiting(_)) {
-                cy += Self::para(c, tr("Waiting for them to close… it goes on by itself."), ix, cy, iw, Font::Small, t.t2) + 10.0;
-                cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Cancel"), false, Some(STOP_WAIT))]);
-            } else {
-                cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Wait for them to close"), true, Some(WAIT)), (tr("Cancel"), false, Some(STOP_WAIT))]);
-            }
-            return cy - y;
+        if !self.blocked.is_empty() && self.blocked_for != Then::Save {
+            return self.paint_blocked(hub, c, ix, cy, iw, tr("Close {apps} first: their data cannot be replaced while they are open."));
         }
         let idle = !self.busy();
         cy += Self::buttons(hub, c, ix, cy, iw, &[(tr("Restore"), true, (idle && any).then_some(RESTORE)), (tr("Close"), false, idle.then_some(CLOSE_FILE))]);
@@ -958,7 +1007,7 @@ impl Page for Moving {
         match n {
             SAVE => self.save(hub, cx),
             CANCEL => self.cancel.store(true, Ordering::Relaxed),
-            PROTECT if !self.busy() => {
+            PROTECT if !self.busy() && !self.save_held() => {
                 self.protect = !self.protect;
                 if !self.protect {
                     self.save_pw.clear();
@@ -981,13 +1030,15 @@ impl Page for Moving {
                     self.open(p, hub, cx);
                 }
             }
-            RESTORE if !self.busy() => self.go(false, hub, cx),
+            RESTORE if !self.busy() => self.go(Then::Restore, hub, cx),
             CLOSE_FILE if !self.busy() => {
                 self.hide_field(hub);
                 self.pending = None;
                 self.opened = None;
                 self.open_pw.clear();
-                self.blocked.clear();
+                if self.blocked_for != Then::Save {
+                    self.blocked.clear();
+                }
             }
             WAIT if !self.busy() && !self.blocked.is_empty() => self.wait(hub, cx),
             STOP_WAIT => {
@@ -996,6 +1047,7 @@ impl Page for Moving {
                     self.job = Job::Idle;
                 }
                 self.blocked.clear();
+                self.save_next = None;
             }
             UNDO if !self.busy() => {
                 let text = format!(
@@ -1005,18 +1057,18 @@ impl Page for Moving {
                 );
                 hub.ask(text, tr("Undo"), false, UNDO_OK);
             }
-            UNDO_OK if !self.busy() && self.record.as_ref().is_some_and(|(r, ..)| !r.apps.is_empty()) => self.go(true, hub, cx),
+            UNDO_OK if !self.busy() && self.record.as_ref().is_some_and(|(r, ..)| !r.apps.is_empty()) => self.go(Then::Undo, hub, cx),
             FORGET if !self.busy() => {
                 let text = format!("{}\n\n{}", tr("Delete the kept copy?"), tr("The last restore can no longer be undone. This cannot be undone."));
                 hub.ask(text, tr("Delete"), true, FORGET_OK);
             }
             FORGET_OK if !self.busy() => self.forget(hub, cx),
-            n if (ROW..EXTRA).contains(&n) && !self.busy() => {
+            n if (ROW..EXTRA).contains(&n) && !self.busy() && !self.save_held() => {
                 if let Some(p) = self.pick.get_mut((n - ROW) as usize) {
                     *p = !*p;
                 }
             }
-            n if (EXTRA..PACK_ROW).contains(&n) && !self.busy() => {
+            n if (EXTRA..PACK_ROW).contains(&n) && !self.busy() && !self.save_held() => {
                 let (e, k) = (((n - EXTRA) / 4) as usize, ((n - EXTRA) % 4) as usize);
                 if let Some(x) = self.extras.get_mut(e).and_then(|v| v.get_mut(k)) {
                     *x = !*x;
@@ -1108,6 +1160,11 @@ impl Page for Moving {
                 })).collect::<Vec<_>>(),
             })),
             "blocked": self.blocked.iter().map(|a| a.key()).collect::<Vec<_>>(),
+            "blocked_for": (!self.blocked.is_empty()).then_some(match self.blocked_for {
+                Then::Save => "save",
+                Then::Restore => "restore",
+                Then::Undo => "undo",
+            }),
             "restore_note": self.restore_note.as_ref().map(|(ok, s)| json!({ "ok": ok, "text": s })),
             "restore_lines": self.restore_lines,
             "record": self.record.as_ref().map(|(r, kept, bytes)| json!({ "stamp": r.stamp, "apps": r.apps.iter().map(|a| &a.key).collect::<Vec<_>>(),

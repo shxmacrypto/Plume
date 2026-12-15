@@ -181,6 +181,39 @@ impl App {
         }
     }
 
+    /// Le dossier de ce PC qui recevrait des éléments d'un serveur lâchés au point `p` (pas le serveur lui-même, ni
+    /// une catégorie) : la zone à mettre en évidence et le dossier.
+    fn download_target_at(&self, p: Pt) -> Option<(Id, PathBuf)> {
+        match self.target_at(p, &[])? {
+            (id, Target::Dir(d)) => Some((id, d)),
+            _ => None,
+        }
+    }
+
+    /// La souris bouge pendant le glisser d'éléments d'un serveur. Hors de la fenêtre, rien ne les reçoit : Windows
+    /// ne sait pas tirer des fichiers qui ne sont pas encore sur ce PC.
+    pub(super) fn download_move(&mut self, p: Pt, cx: &mut Cx) {
+        let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < self.lay.w && p.y < self.lay.status.bottom();
+        let found = if inside { self.download_target_at(p) } else { None };
+        self.drop_hl = found.as_ref().map(|f| f.0);
+        if let Drag::Download { target, .. } = &mut self.drag {
+            *target = found.map(|f| f.1);
+        }
+        cx.repaint();
+    }
+
+    /// Le bouton est relâché : les éléments du serveur sont téléchargés dans le dossier visé.
+    pub(super) fn download_drop(&mut self, p: Pt, server: String, items: Vec<(String, bool)>) {
+        self.drop_hl = None;
+        let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < self.lay.w && p.y < self.lay.status.bottom();
+        if !inside || items.is_empty() {
+            return;
+        }
+        if let Some((_, dir)) = self.download_target_at(p) {
+            self.remote_download(server, items, dir, None);
+        }
+    }
+
     /// Déplace ou copie des éléments dans un dossier ; ce qui a été fait se défait avec Ctrl+Z.
     pub(super) fn transfer(&mut self, paths: Vec<PathBuf>, dir: PathBuf, copy: bool) {
         let paths: Vec<PathBuf> = paths.into_iter().filter(|p| p.parent() != Some(dir.as_path()) && !dir.starts_with(p)).collect();
@@ -228,6 +261,10 @@ impl App {
                 Some(Target::Remote) => (s.fill(s.copy_to, &[&self.title_of(&self.tab().loc)]), true),
                 None => (s.count(paths.len() as u64, s.item), false),
             },
+            Drag::Download { items, target, .. } => match target {
+                Some(d) => (s.fill(s.copy_to, &[&self.label_of(d)]), true),
+                None => (s.count(items.len() as u64, s.item), false),
+            },
             Drag::NavMove { row, .. } => (self.nav_label(*row), true),
             _ => return,
         };
@@ -238,7 +275,7 @@ impl App {
         let r = rect(self.mouse.x + 16.0, self.mouse.y + 14.0, tw + 40.0, 28.0);
         c.fill_round(r, 14.0, t.solid2);
         c.stroke_round(r, 14.0, t.ring, 1.0);
-        let ic = if matches!(self.drag, Drag::Files { .. }) { &icons::FILE } else { &icons::FOLDER };
+        let ic = if matches!(self.drag, Drag::Files { .. } | Drag::Download { .. }) { &icons::FILE } else { &icons::FOLDER };
         c.icon(ic, rect(r.x + 11.0, r.y + 7.0, 14.0, 14.0), if active { t.accent } else { t.t3 });
         c.text(&text, rect(r.x + 30.0, r.y, tw + 4.0, r.h), Font::Small, if active { t.t1 } else { t.t2 }, Align::Left);
     }

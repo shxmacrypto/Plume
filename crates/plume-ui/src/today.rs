@@ -256,11 +256,35 @@ pub struct Today {
 
 /// One line of text, without control characters, at most `max` characters.
 fn clean(s: &str, max: usize) -> String {
-    let mut out: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(max + 1).collect();
-    if out.chars().count() > max {
-        out = out.chars().take(max - 1).collect::<String>() + "…";
+    let mut out: Vec<char> = s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(max + 1).collect();
+    if out.len() > max {
+        // the cut goes before the whole letter or emoji it would split: a sign that goes on the one before it
+        // (accent, skin tone, emoji variant), a join (U+200D), or the second letter of a flag
+        let mut keep = max.saturating_sub(1);
+        while keep > 0 {
+            let (last, next) = (out[keep - 1], out[keep]);
+            let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+            let split_flag = flag(last) && flag(next) && out[..keep].iter().rev().take_while(|&&c| flag(c)).count() % 2 == 1;
+            if !(goes_on_previous(next) || last == '\u{200D}' || split_flag) {
+                break;
+            }
+            keep -= 1;
+        }
+        out.truncate(keep);
+        if max > 0 {
+            out.push('…');
+        }
     }
-    out.trim().to_string()
+    out.into_iter().collect::<String>().trim().to_string()
+}
+
+/// A character drawn with the one before it: combining accents (also the Japanese voicing marks), variation
+/// selectors, skin tones, the keycap and tag signs of emojis.
+fn goes_on_previous(c: char) -> bool {
+    matches!(c,
+        '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}'
+        | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{3099}'..='\u{309A}' | '\u{200D}'
+        | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// Now, in Unix seconds.
@@ -582,6 +606,15 @@ mod tests {
         let t = parse(&format!("\u{feff}{{\"v\":1,\"lines\":[{{\"kind\":\"drop.received\",\"title\":\"{long}\"}}]}}")).unwrap();
         assert_eq!(t.lines[0].title.chars().count(), MAX_TEXT);
         assert!(t.lines[0].title.ends_with('…'));
+        // the cut never leaves half a letter or half an emoji before the "…": an accent written as a sign of its
+        // own stays with its letter, a family emoji (joined by U+200D) and a flag (two letters) go whole
+        let cut = |tail: &str, at: usize| clean(&("a".repeat(at) + tail + &"z".repeat(200)), MAX_TEXT);
+        assert_eq!(cut("e\u{301}", MAX_TEXT - 2), "a".repeat(MAX_TEXT - 2) + "…", "the accent stays with its e");
+        assert_eq!(cut("👨\u{200d}👩\u{200d}👧", MAX_TEXT - 3), "a".repeat(MAX_TEXT - 3) + "…", "the family goes whole");
+        assert_eq!(cut("🇫🇷", MAX_TEXT - 2), "a".repeat(MAX_TEXT - 2) + "…", "the flag goes whole");
+        assert_eq!(cut("🇫🇷🇫🇷", MAX_TEXT - 3), "a".repeat(MAX_TEXT - 3) + "🇫🇷…", "a whole flag stays");
+        assert_eq!(cut("👍\u{1f3fd}", MAX_TEXT - 2), "a".repeat(MAX_TEXT - 2) + "…", "a skin tone stays with its hand");
+        assert_eq!(clean("ab", 0), "", "no room at all: nothing, and no crash");
         // a huge file is not read
         let dir = temp("huge");
         std::fs::create_dir_all(&dir).unwrap();

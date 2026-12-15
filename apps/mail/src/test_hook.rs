@@ -132,7 +132,7 @@ fn state(app: &App) -> Value {
                 "oauth": match &f.oauth { OAuth::Idle => "idle", OAuth::Waiting { .. } => "waiting", OAuth::Ready(_) => "ready" },
                 "oauth_url": match &f.oauth { OAuth::Waiting { url, .. } => Some(url.clone()), _ => None },
             }),
-            Sheet::Compose(f) => json!({ "kind": "compose", "account": f.account, "fields": f.fields, "active": f.active, "error": f.error, "sending": f.sending, "saving": f.saving, "draft": f.draft.as_ref().map(|d| d.1), "files": f.files.iter().map(|(n, d)| json!([n, d.len()])).collect::<Vec<_>>(), "in_reply_to": f.in_reply_to }),
+            Sheet::Compose(f) => json!({ "kind": "compose", "account": f.account, "fields": f.fields[..4], "bcc": f.fields[4], "active": f.active, "error": f.error, "sending": f.sending, "saving": f.saving, "draft": f.draft.as_ref().map(|d| d.1), "files": f.files.iter().map(|(n, d)| json!([n, d.len()])).collect::<Vec<_>>(), "in_reply_to": f.in_reply_to }),
             Sheet::Signature { account, text } => json!({ "kind": "signature", "account": account, "text": text }),
             Sheet::Confirm { title, text, action, .. } => json!({ "kind": "confirm", "title": title, "text": text, "action": action }),
         }),

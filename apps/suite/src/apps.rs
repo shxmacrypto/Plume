@@ -5,6 +5,7 @@
 //! dossier de Plume Web depuis toujours). Les fichiers eux-mêmes sont écrits par PlumeSetup.exe, dont une copie reste
 //! dans ce dossier : Plume Suite s'en sert pour installer une application sans rien télécharger.
 
+use crate::i18n::Strings;
 use std::{
     fs,
     os::windows::process::CommandExt,
@@ -106,10 +107,13 @@ pub fn mail_ready() -> bool {
     option_env!("PLUME_WITH_MAIL") != Some("0")
 }
 
-/// Ce qui ne marche pas encore, et pourquoi (anglais, français) : la carte porte la pastille « Broken » / « En panne »
-/// et cette ligne. L'application reste installable, ouvrable et retirable. Réparée, sa ligne s'enlève d'ici.
-pub const BROKEN: &[(App, [&str; 2])] =
-    &[(App::Viewer, ["Connecting from some phones does not work yet.", "La connexion depuis certains téléphones ne marche pas encore."])];
+/// Ce qui ne marche pas encore, et pourquoi (un texte de [`Strings`], donc dans chaque langue) : la carte porte la
+/// pastille « Broken » / « En panne » et cette ligne. L'application reste installable, ouvrable et retirable.
+/// Réparée, sa ligne s'enlève d'ici.
+pub const BROKEN: &[(App, Why)] = &[(App::Viewer, |s| s.broken_viewer)];
+
+/// Le texte de [`Strings`] qui dit ce qui ne marche pas.
+pub type Why = fn(&Strings) -> &'static str;
 
 impl App {
     /// L'application peut être installée par cette version (sinon : « Bientôt »).
@@ -117,8 +121,12 @@ impl App {
         self != App::Mail || mail_ready()
     }
     /// Ce qui ne marche pas encore dans l'application ([`BROKEN`]).
-    pub fn broken(self) -> Option<&'static [&'static str; 2]> {
-        BROKEN.iter().find(|(a, _)| *a == self).map(|(_, why)| why)
+    pub fn broken(self) -> Option<Why> {
+        BROKEN.iter().find(|(a, _)| *a == self).map(|(_, why)| *why)
+    }
+    /// La ligne montrée sous la carte, dans la langue de `s`.
+    pub fn broken_why(self, s: &Strings) -> Option<&'static str> {
+        self.broken().map(|why| why(s))
     }
 }
 
@@ -531,7 +539,7 @@ mod tests {
         assert_eq!(App::Mail.available(), option_env!("PLUME_WITH_MAIL") != Some("0"));
         assert!(SHOWN.iter().position(|&i| i == App::Mail as usize).unwrap() < 8);
         for (app, why) in BROKEN {
-            assert!(why.iter().all(|w| !w.is_empty()) && app.broken().is_some());
+            assert!([false, true].iter().all(|&fr| !why(crate::i18n::strings(fr)).is_empty()) && app.broken().is_some());
         }
         assert!(App::Fex.broken().is_none());
         assert!(App::Fex.defaults().is_none() && App::Web.defaults().is_none());

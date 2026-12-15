@@ -23,6 +23,8 @@ mod state;
 #[cfg(feature = "test-hook")]
 mod test_hook;
 mod ui;
+mod video;
+mod video_slide;
 mod welcome;
 
 use plume_ui::{Gfx, Theme, window};

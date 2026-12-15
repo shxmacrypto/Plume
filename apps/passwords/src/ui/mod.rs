@@ -198,6 +198,8 @@ pub struct App {
     /// The shortcut was pressed: the list shows the logins that fit (best first, or all), to choose from.
     pub pick: Option<(String, Vec<String>)>,
     pub pending_autotype: bool,
+    /// A backup is being opened (the "Restore from a backup" box waits for it).
+    pub restoring: bool,
     pub hello_on: bool,
     pub hello_ok: bool,
     pub autostart: bool,
@@ -266,6 +268,7 @@ impl App {
             subs_drawn: Vec::new(),
             pick: None,
             pending_autotype: false,
+            restoring: false,
             hello_on: settings::hello_path().is_file(),
             hello_ok: false,
             autostart: sys::autostart(),
@@ -653,6 +656,10 @@ impl App {
                 self.edit_for = Some(F::Master);
                 self.edit_shown = None;
             }
+            Err(vault::Error::Newer) => {
+                self.error = tr("This vault needs a newer Plume Passwords.").into();
+                self.note("unlock error newer");
+            }
             Err(vault::Error::Io(e)) if e == "hello" => {
                 self.error = tr("Windows Hello did not confirm. Use your master password.").into();
                 self.edit_for = Some(F::Master);
@@ -670,6 +677,8 @@ impl App {
             return;
         }
         self.vault.lock();
+        // a copied password does not stay on the clipboard of a locked vault until its timer runs out
+        self.clear_clipboard();
         self.screen = Screen::Unlock;
         if let Some(mut f) = self.form.take() {
             f.e.wipe();
@@ -991,13 +1000,18 @@ impl App {
         }
         self.note(format!("imported {added}, {dup} already there, {} skipped", imp.skipped));
         self.changed(cx);
-        self.say(
+        let text = if imp.skipped > 0 {
+            fill(
+                tr("Imported: {n}. Already in the vault: {d}. Left out (no password or notes): {s}. Delete the CSV file: it holds your passwords in clear."),
+                &[&added.to_string(), &dup.to_string(), &imp.skipped.to_string()],
+            )
+        } else {
             fill(
                 tr("Imported: {n}. Already in the vault: {d}. Delete the CSV file: it holds your passwords in clear."),
                 &[&added.to_string(), &dup.to_string()],
-            ),
-            cx,
-        );
+            )
+        };
+        self.say(text, cx);
     }
 
     pub fn export_backup(&mut self, path: &std::path::Path, cx: &mut Cx) {
@@ -1011,16 +1025,55 @@ impl App {
         }
     }
 
+    /// Opens the backup off the interface thread (Argon2 takes a moment), as unlocking does.
     fn restore(&mut self, path: PathBuf, cx: &mut Cx) {
-        match Vault::read_other(&path, &self.modal_a) {
-            Ok(data) => {
+        if self.restoring {
+            return;
+        }
+        self.restoring = true;
+        self.modal_error.clear();
+        let pw = self.modal_a.clone();
+        let sender = self.win.sender();
+        std::thread::spawn(move || {
+            let r = Vault::read_other(&path, &pw);
+            drop(pw);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.restored(path, r, cx);
+                }
+            });
+        });
+        cx.repaint();
+    }
+
+    /// `r`: the backup's items, and how many it holds that a later version made (left out: this one does not know them).
+    fn restored(&mut self, path: PathBuf, r: Result<(vault::Data, usize), vault::Error>, cx: &mut Cx) {
+        self.restoring = false;
+        // locked, or the box closed, while the backup was opening: nothing goes into the vault
+        if !self.vault.unlocked() || self.modal != Some(Modal::Restore(path)) {
+            if let Ok((mut data, _)) = r {
+                data.wipe();
+            }
+            cx.repaint();
+            return;
+        }
+        match r {
+            Ok((data, left_out)) => {
                 let n = self.vault.data.merge(data);
                 self.modal = None;
                 self.modal_a.zeroize();
                 self.edit_for = None;
                 self.note(format!("restored {n}"));
                 self.changed(cx);
-                self.say(fill(tr("Restored from the backup: {n}."), &[&n.to_string()]), cx);
+                if left_out > 0 {
+                    self.note(format!("left out {left_out}"));
+                    self.say(
+                        fill(tr("Restored from the backup: {n}. Left out, made by a newer Plume Passwords: {k}."), &[&n.to_string(), &left_out.to_string()]),
+                        cx,
+                    );
+                } else {
+                    self.say(fill(tr("Restored from the backup: {n}."), &[&n.to_string()]), cx);
+                }
             }
             Err(vault::Error::Wrong) => self.modal_error = tr("Wrong password for this backup.").into(),
             Err(_) => self.modal_error = tr("This file is not a Plume Passwords backup.").into(),

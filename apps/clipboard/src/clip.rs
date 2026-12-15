@@ -319,11 +319,7 @@ fn bytes_z(s: &str) -> Vec<u8> {
 }
 
 /// Puts an item on the clipboard. Returns the clipboard's new sequence number (to recognize this change).
-pub fn write(hwnd: HWND, put: &Put) -> Option<u32> {
-    write_ex(hwnd, put, false)
-}
-
-/// `private`: marked so that clipboard histories (Windows' own, Plume's) leave it alone (tests).
+/// `private`: marked so that clipboard histories (Windows' own, Plume's) leave it alone (a sensitive item; tests).
 pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> Option<u32> {
     let f = formats();
     unsafe {

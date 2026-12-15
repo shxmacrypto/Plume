@@ -8,6 +8,7 @@
 //! - "Open with" and Default apps: a ProgID and the app's capabilities under HKCU\Software\Classes.
 //! - the pads at sign-in: a value in HKCU\...\Run.
 
+use crate::print::To;
 use windows::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR},
@@ -257,7 +258,13 @@ pub fn ifeo_plan(on: bool, now: &IfeoNow, cmd: &str) -> Vec<Op> {
 
 /// The rest of the command line Windows gives when it starts Plume Notepad instead of notepad.exe:
 /// `<notepad.exe path> [notepad options] [file]`. Returns the file, if any (it may be unquoted, with spaces).
+#[cfg(test)]
 pub fn ifeo_file(rest: &str) -> Option<String> {
+    ifeo_args(rest).0
+}
+
+/// As `ifeo_file`, and the printing Windows Notepad's switches ask for (`/p`, `/pt`).
+pub fn ifeo_args(rest: &str) -> (Option<String>, Option<To>) {
     let rest = rest.trim_start();
     // the path of notepad.exe (quoted or not)
     let after = if let Some(r) = rest.strip_prefix('"') {
@@ -265,25 +272,42 @@ pub fn ifeo_file(rest: &str) -> Option<String> {
     } else {
         rest.split_once(char::is_whitespace).map_or("", |(_, b)| b)
     };
-    let mut s = after.trim();
-    // notepad's own switches: /A /W (encoding), /P (print), /PT printer driver port, /.SETUP
+    notepad_args(after)
+}
+
+/// The next word of a command line, in quotes or not, and what follows it.
+fn word(s: &str) -> (Option<String>, &str) {
+    let s = s.trim_start();
+    let (w, rest) = if let Some(r) = s.strip_prefix('"') { r.split_once('"').unwrap_or((r, "")) } else { s.split_once(char::is_whitespace).unwrap_or((s, "")) };
+    ((!w.is_empty()).then(|| w.to_string()), rest)
+}
+
+/// Windows Notepad's arguments: `[/A | /W] [/P] [file]`, or `/PT <file> <printer> <driver> <port>` ("Print to").
+/// Returns the file (unquoted, it may hold spaces) and the printing asked for: `/p` the default printer, `/pt` the
+/// printer named.
+pub fn notepad_args(s: &str) -> (Option<String>, Option<To>) {
+    let mut s = s.trim();
+    let mut print = None;
     loop {
         let lower = s.to_ascii_lowercase();
-        if let Some(r) = ["/a ", "/w ", "/p ", "/.setup"].iter().find_map(|sw| lower.starts_with(sw).then(|| &s[sw.len()..])) {
-            s = r.trim_start();
-        } else if lower.starts_with("/pt ") {
-            // the file is followed by the printer: keep only the file
-            s = s[4..].trim_start();
-            if let Some(r) = s.strip_prefix('"') {
-                return r.split_once('"').map(|(f, _)| f.to_string()).filter(|f| !f.is_empty());
+        let switch = |sw: &str| lower == sw || (lower.starts_with(sw) && lower[sw.len()..].starts_with(char::is_whitespace));
+        if switch("/pt") {
+            // the file, then the printer (the driver and the port after it are not needed)
+            let (file, rest) = word(&s[3..]);
+            let (printer, _) = word(rest);
+            return (file, Some(printer.map_or(To::Default, To::Printer)));
+        }
+        if let Some(sw) = ["/a", "/w", "/p", "/.setup"].into_iter().find(|sw| switch(sw)) {
+            if sw == "/p" {
+                print = Some(To::Default);
             }
-            return s.split_whitespace().next().map(str::to_string);
+            s = s[sw.len()..].trim_start();
         } else {
             break;
         }
     }
     let s = s.trim().trim_matches('"').trim();
-    (!s.is_empty()).then(|| s.to_string())
+    ((!s.is_empty()).then(|| s.to_string()), print)
 }
 
 // ---- Open with, Default apps ----
@@ -309,6 +333,9 @@ pub fn assoc_plan(on: bool, exe: &str) -> Vec<Op> {
         set(&progid, "", "Text document"),
         set(&format!(r"{progid}\DefaultIcon"), "", &format!("\"{exe}\",0")),
         set(&format!(r"{progid}\shell\open\command"), "", &open),
+        // "Print" and "Print to" in Explorer, with Windows Notepad's switches
+        set(&format!(r"{progid}\shell\print\command"), "", &format!("\"{exe}\" /p \"%1\"")),
+        set(&format!(r"{progid}\shell\printto\command"), "", &format!("\"{exe}\" /pt \"%1\" \"%2\" \"%3\" \"%4\"")),
         set(&app, "FriendlyAppName", APP_NAME),
         set(&format!(r"{app}\shell\open\command"), "", &open),
         set(CAPS, "ApplicationName", APP_NAME),
@@ -433,6 +460,35 @@ mod tests {
         assert_eq!(ifeo_file(r#"notepad /A file.txt"#).as_deref(), Some("file.txt"));
         assert_eq!(ifeo_file(r#"notepad /p "x y.txt""#).as_deref(), Some("x y.txt"));
         assert_eq!(ifeo_file(r#"notepad /pt "x y.txt" printer driver port"#).as_deref(), Some("x y.txt"));
+    }
+
+    #[test]
+    fn print_switches_from_windows() {
+        let file = |f: &str| Some(f.to_string());
+        let printer = |p: &str| Some(To::Printer(p.into()));
+        // Explorer's "Print" on a .txt: `notepad.exe /p <file>`, the file unquoted
+        assert_eq!(ifeo_args(r#"C:\Windows\System32\NOTEPAD.EXE /p C:\Users\me\my notes.txt"#), (file(r"C:\Users\me\my notes.txt"), Some(To::Default)));
+        // "Print to": `/pt "<file>" "<printer>" "<driver>" "<port>"`
+        let pt = r#""C:\Windows\system32\notepad.exe" /pt "D:\a b\c.log" "Office Printer" "HP Universal" "IP_10.0.0.5""#;
+        assert_eq!(ifeo_args(pt), (file(r"D:\a b\c.log"), printer("Office Printer")));
+        assert_eq!(ifeo_args(r#"notepad /PT x.txt Printer"#), (file("x.txt"), printer("Printer")));
+        // no printer named: the default one
+        assert_eq!(ifeo_args(r#"notepad /pt "x.txt""#), (file("x.txt"), Some(To::Default)));
+        // the encoding switches before /p, any case
+        assert_eq!(ifeo_args(r#"notepad /A /P file.txt"#), (file("file.txt"), Some(To::Default)));
+        // a plain file is opened, not printed; "/p" alone has nothing to print
+        assert_eq!(ifeo_args(r#"notepad C:\p\file.txt"#), (file(r"C:\p\file.txt"), None));
+        assert_eq!(ifeo_args(r#"notepad /p"#), (None, Some(To::Default)));
+        // a file whose name starts like a switch is still a file
+        assert_eq!(ifeo_args(r#"notepad /photos.txt"#), (file("/photos.txt"), None));
+        // Plume Notepad's own "Print" and "Print to" (it is the default app for text files)
+        assert_eq!(notepad_args(r#"/p "C:\x y.txt""#), (file(r"C:\x y.txt"), Some(To::Default)));
+        let pt = r#"/pt "C:\x y.txt" "Microsoft Print to PDF" "winspool" "PORTPROMPT:""#;
+        assert_eq!(notepad_args(pt), (file(r"C:\x y.txt"), printer("Microsoft Print to PDF")));
+        let plan = assoc_plan(true, EXE);
+        assert!(plan.contains(&set(r"Software\Classes\PlumeNotepad.txt\shell\print\command", "", &format!("\"{EXE}\" /p \"%1\""))), "{plan:?}");
+        let printto = format!("\"{EXE}\" /pt \"%1\" \"%2\" \"%3\" \"%4\"");
+        assert!(plan.contains(&set(r"Software\Classes\PlumeNotepad.txt\shell\printto\command", "", &printto)), "{plan:?}");
     }
 
     #[test]

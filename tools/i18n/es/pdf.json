@@ -114,5 +114,6 @@
 "112": "Nada sale de tu equipo.",
 "113": "No se puede mantener la protección",
 "114": "«{name}» está protegido (contraseña, permisos) y Plume PDF no puede volver a aplicar esa protección. ¿Guardar una copia sin ninguna protección o cancelar?",
-"115": "Guardar sin protección"
+"115": "Guardar sin protección",
+"116": "Otro valor…"
 }

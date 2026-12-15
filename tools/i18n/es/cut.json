@@ -166,5 +166,18 @@
 "164": "Esa pista no admite este tipo de clip",
 "165": "Una transición necesita un clip justo antes de este",
 "166": "Falló el codificador de la tarjeta gráfica: se usa el procesador",
-"167": "El archivo descargado no es el esperado, así que no se instaló nada"
+"167": "El archivo descargado no es el esperado, así que no se instaló nada",
+"168": "La pista principal no se puede eliminar",
+"169": "Solo hay una pista principal",
+"170": "Añadir una pista",
+"171": "Pista de vídeo",
+"172": "Pista de texto",
+"173": "Pista de sonido",
+"174": "Eliminar esta pista",
+"175": "¿Eliminar esta pista?",
+"176": "Clips en esta pista: {}. Se van con ella; Deshacer los recupera.",
+"177": "Eliminar",
+"178": "Este archivo no tiene imagen ni sonido",
+"179": "Se desconoce la duración de este archivo",
+"180": "No es un vídeo, una imagen ni un sonido"
 }

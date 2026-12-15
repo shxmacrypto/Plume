@@ -182,7 +182,7 @@ pub enum Modal {
     },
     /// The crash guard put the previous settings back.
     GpuReverted {
-        reason: String,
+        reason: crate::gpu::Reason,
     },
     /// Intel's overclocking waiver, before an Arc card is changed.
     Waiver,
@@ -728,12 +728,13 @@ impl App {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
             let pr = prot.map(|(be, why, detail, backup)| flows::protect(&be, why, &detail, backup));
-            let fails: Vec<Fail> = {
+            let (fails, notices): (Vec<Fail>, Vec<String>) = {
                 let mut e = engine.lock().unwrap();
-                match &id {
+                let fails = match &id {
                     Some(t) => e.undo(t),
                     None => e.undo_all().into_iter().map(|f| f.1).collect(),
-                }
+                };
+                (fails, std::mem::take(&mut e.notices))
             };
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -743,13 +744,18 @@ impl App {
                     }
                     crate::gpu::Guard::clear();
                     app.refresh();
+                    app.sync_signin();
                     app.draft = None;
                     app.reload_gpu();
-                    let msg = match (&id, fails.len()) {
+                    let mut msg = match (&id, fails.len()) {
                         (_, n) if n > 0 => fill(tr("{} changes could not be put back: {}"), &[&n.to_string(), &fails[0].text()]),
                         (None, _) => tr("Everything Plume Boost changed is back as it was.").to_string(),
                         (Some(t), _) => fill(tr("{} is back as it was."), &[&changed_title(t)]),
                     };
+                    // what was put back differently (the plan used before no longer exists)
+                    for n in &notices {
+                        msg = format!("{msg} {n}");
+                    }
                     app.say(msg, cx);
                 }
             });

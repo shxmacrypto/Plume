@@ -474,7 +474,7 @@ impl Worker {
             return Err(Trouble::NoDrafts);
         };
         let unique = std::collections::hash_map::RandomState::new().build_hasher().finish();
-        let raw = message::build(draft, now(), unique);
+        let raw = message::build_kept(draft, now(), unique);
         let uid = self.ask(|imap| imap.append_draft(&drafts.raw, &raw))?;
         if let Some((folder, old)) = replace {
             let _ = self.drop_message(folder, *old);
@@ -605,12 +605,14 @@ impl Worker {
 
     fn send(&mut self, draft: &Draft) -> Done {
         self.working(Work::Sending);
-        let to: Vec<String> = [&draft.to, &draft.cc, &draft.bcc].into_iter().flat_map(|field| message::addresses(field)).collect();
-        if to.is_empty() || message::addresses(&draft.to).is_empty() {
+        // une adresse mal écrite dans un champ (une copie cachée surtout) ne doit pas être oubliée sans rien dire
+        let fields = [&draft.to, &draft.cc, &draft.bcc];
+        if message::addresses(&draft.to).is_empty() || fields.iter().any(|f| !f.trim().is_empty() && message::addresses(f).is_empty()) {
             return Err(Trouble::Recipients);
         }
-        let unique = std::collections::hash_map::RandomState::new().build_hasher().finish();
-        let raw = message::build(draft, now(), unique);
+        let to: Vec<String> = fields.into_iter().flat_map(|field| message::addresses(field)).collect();
+        let (unique, at) = (std::collections::hash_map::RandomState::new().build_hasher().finish(), now());
+        let raw = message::build(draft, at, unique);
         let (secret, bearer) = match self.keys.secret()? {
             Secret::Password(p) => (p, false),
             Secret::Bearer(t) => (t, true),
@@ -629,7 +631,8 @@ impl Worker {
             && let Some(sent) = self.store.folders(&a.id).into_iter().find(|f| f.role == Role::Sent)
             && let Ok(imap) = self.imap()
         {
-            let _ = imap.append(&sent.raw, &raw);
+            // la copie gardée se souvient de la copie cachée
+            let _ = imap.append(&sent.raw, &message::build_kept(draft, at, unique));
         }
         Ok(())
     }
@@ -723,6 +726,55 @@ mod tests {
         assert_eq!(store.listing("a1", "INBOX").messages.len(), 1);
         assert_eq!(store.body("a1", "INBOX", 4).as_deref(), Some(body.as_bytes()));
         assert_eq!(store.folders("a1").len(), 2);
+        drop(engine);
+        std::thread::sleep(Duration::from_millis(150));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// La copie cachée : ses destinataires reçoivent le message (RCPT TO), mais n'apparaissent nulle part dans ce
+    /// qui part ; une adresse mal écrite dans n'importe quel champ arrête l'envoi au lieu d'être oubliée.
+    #[test]
+    fn bcc_reaches_its_people_and_stays_hidden() {
+        let dir = std::env::temp_dir().join(format!("plume-mail-bcc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone());
+        let mut account = Account::guess("Sam", "sam@example.com");
+        let (port, seen) = crate::smtp::tests::stage("AUTH PLAIN LOGIN");
+        (account.id, account.user, account.smtp_host, account.smtp_port, account.smtp_security) =
+            ("a1".into(), "sam".into(), "127.0.0.1".into(), port, Security::Plain);
+        store.set_password("a1", "sam", "pw");
+        let (tx, rx) = mpsc::channel();
+        let engine = Engine::start(account, store.clone(), false, move |news| {
+            let _ = tx.send(news);
+        });
+        let next = || loop {
+            match rx.recv_timeout(Duration::from_secs(10)).expect("news") {
+                News::Sent { result, .. } => return result,
+                _ => continue,
+            }
+        };
+        let draft = |bcc: &str, cc: &str| Draft {
+            from: "sam@example.com".into(),
+            to: "ann@example.com".into(),
+            cc: cc.into(),
+            bcc: bcc.into(),
+            subject: "Hi".into(),
+            text: "Hello".into(),
+            ..Draft::default()
+        };
+        // mal écrites : rien ne part (le serveur de théâtre n'est pas appelé)
+        for (bcc, cc) in [("oops", ""), ("secret@example.com, oops", ""), ("", "carl@example.com, oops")] {
+            engine.send(Command::Send { draft: Box::new(draft(bcc, cc)), drop_draft: None });
+            assert_eq!(next(), Err(Trouble::Recipients), "{bcc} / {cc}");
+        }
+        engine.send(Command::Send { draft: Box::new(draft("secret@example.com; Hidden Person <hidden@example.org>", "carl@example.com")), drop_draft: None });
+        assert_eq!(next(), Ok(()));
+        let seen = seen.recv_timeout(Duration::from_secs(10)).expect("the fake server saw the message");
+        let rcpt: Vec<&str> = seen.iter().filter(|l| l.starts_with("RCPT TO:")).map(String::as_str).collect();
+        assert_eq!(rcpt, ["RCPT TO:<ann@example.com>", "RCPT TO:<carl@example.com>", "RCPT TO:<secret@example.com>", "RCPT TO:<hidden@example.org>"]);
+        let data = seen.iter().skip_while(|l| *l != "DATA").cloned().collect::<Vec<_>>().join("\n");
+        assert!(data.contains("To: ann@example.com") && data.contains("Cc: carl@example.com"), "{data}");
+        assert!(!data.contains("secret@") && !data.contains("hidden@") && !data.contains("Hidden") && !data.to_lowercase().contains("bcc"), "{data}");
         drop(engine);
         std::thread::sleep(Duration::from_millis(150));
         let _ = std::fs::remove_dir_all(&dir);

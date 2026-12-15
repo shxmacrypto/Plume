@@ -176,6 +176,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Choisissez-le dans les applications par défaut de Windows.",
         "Default apps…" => "Applications par défaut…",
         "Nothing leaves your computer." => "Rien ne quitte votre ordinateur.",
+        "Other value…" => "Autre valeur…",
         _ => return None,
     })
 }

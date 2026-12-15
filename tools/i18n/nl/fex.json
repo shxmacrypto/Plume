@@ -199,5 +199,22 @@
 "197": "Open het alleen als je deze server en dit bestand vertrouwt.",
 "198": "Niet genoeg vrije ruimte: het archief heeft {} nodig, het station heeft {} vrij.",
 "199": "Uitpakken gestopt: het archief bevat meer dan het aangeeft.",
-"200": "Uitpakken gestopt: het station raakt vol."
+"200": "Uitpakken gestopt: het station raakt vol.",
+"201": "Dit archief met wachtwoord gebruikt een compressiemethode die Plume FEx nog niet kan uitpakken.",
+"202": "Plume FEx kan dit soort archief met wachtwoord nog niet openen.",
+"203": "Het archief is beschadigd, of het wachtwoord is onjuist.",
+"204": "WinRAR kon dit archief niet uitpakken (fout {}).",
+"205": "WinRAR kon het archief niet maken (fout {}).",
+"206": "Deze server vertrouwen?",
+"207": "Eerste verbinding met {}.",
+"208": "Sleutel: {}",
+"209": "Controleer deze sleutel bij de beheerder van de server voor je hem vertrouwt.",
+"210": "Vertrouwen",
+"211": "De sleutel van deze server is veranderd sinds de vorige keer, dus Plume FEx heeft geen verbinding gemaakt. Als de server niet opnieuw is geïnstalleerd, zit er misschien iemand tussen.",
+"212": "Niet verbonden: de sleutel van de server is niet vertrouwd.",
+"213": "De server heeft het aanmelden niet geaccepteerd.",
+"214": "De verbinding met de server is gesloten.",
+"215": "De server deed er te lang over om te antwoorden.",
+"216": "Deze naam bevat een teken dat van hieruit niet naar de server kan worden gestuurd (\" of \\).",
+"217": "Te veel mappen in elkaar."
 }

@@ -6,6 +6,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod edit;
+#[cfg(test)]
+mod fuzz_tests;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;

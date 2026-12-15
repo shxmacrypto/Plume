@@ -3,7 +3,7 @@
 use super::{App, Hit, draw, draw::ic};
 use crate::{
     i18n::{fill, tr},
-    model, sampler,
+    model, sampler, startup,
 };
 use plume_ui::{Align, Canvas, Color, Font, Rect, icons, m, rect};
 
@@ -15,9 +15,12 @@ impl App {
         let top = self.page_title(c, page, tr("Startup apps"), tr("Programs that open by themselves when you sign in. Turning one off keeps it installed."));
         let x = page.x + 24.0;
         let w = page.w - 48.0;
-        // the refresh button, on the title's line
+        // the refresh button, and "Add a Plume app" before it, on the title's line
         let rw = self.pill_w(c, tr("Refresh"), true);
         self.pill(c, rect(x + w - rw, m::TITLE_H + 2.0, rw, 32.0), tr("Refresh"), Some(&icons::RELOAD), None, !self.startup_busy, Hit::StartRefresh);
+        let aw = self.pill_w(c, tr("Add a Plume app"), true);
+        let ready = self.startup.is_some();
+        self.pill(c, rect(x + w - rw - 10.0 - aw, m::TITLE_H + 2.0, aw, 32.0), tr("Add a Plume app"), Some(&icons::PLUS), Some(p.accent), ready, Hit::StartAdd);
         let area = rect(page.x, top, page.w, page.h - top);
         self.view_h = area.h;
         let Some(list) = self.startup.clone() else {
@@ -73,7 +76,9 @@ impl App {
                     _ => c.icon(&ic::WINDOW, ir.inset(3.0), p.t2),
                 }
                 let tx = ir.right() + 16.0;
-                let tw = r.right() - tx - 180.0;
+                // a Plume app's own start can also be removed: a bin before its switch
+                let removable = startup::removable(e);
+                let tw = r.right() - tx - if removable { 220.0 } else { 180.0 };
                 c.text(&e.name, rect(tx, r.y + 5.0, tw, 20.0), Font::BodyBold, if e.enabled { p.t1 } else { p.t2 }, Align::Left);
                 let mut sub = String::new();
                 if !e.publisher.is_empty() {
@@ -95,7 +100,14 @@ impl App {
                 switch(c, &p, sw, e.enabled);
                 let state = if e.enabled { tr("On") } else { tr("Off") };
                 c.text(state, rect(sw.x - 112.0, r.y, 100.0, r.h), Font::Small, p.t3, Align::Right);
-                self.hits.add(rect(r.x, r.y, sw.x - 120.0 - r.x, r.h), row_hit);
+                let row_end = if removable {
+                    let br = rect(sw.x - 120.0 - 36.0, r.y + (r.h - 32.0) / 2.0, 32.0, 32.0);
+                    self.icon_btn(c, &icons::TRASH, br, Hit::StartRemove(i), p.t2);
+                    br.x - 4.0
+                } else {
+                    sw.x - 120.0
+                };
+                self.hits.add(rect(r.x, r.y, row_end - r.x, r.h), row_hit);
                 self.hits.add(rect(sw.x - 8.0, r.y, sw.w + 16.0, r.h), hit);
             }
             y += ROW;

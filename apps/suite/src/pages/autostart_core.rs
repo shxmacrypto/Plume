@@ -10,7 +10,12 @@
 //! - Plume FEx: a value "Plume FEx Win+E" (`--hotkey`, the watcher that gives Win+E to Plume FEx) written by FEx
 //!   while it opens folders. Shown, not switched: only FEx can change it safely (it also changes what opens folders).
 //! - Plume Suite itself: the value "Plume Suite" (`--startup`), with its choice kept in its state (`startup::set`).
-//! - Web, Mail, Music, Drop, Media, Task, Clean, PDF, Convert, Cut, Create, Boost: nothing starts with Windows.
+//! - Web, Mail, Music, Drop, Media, Task, Clean, PDF, Convert, Cut, Create, Boost (and Plume FEx's window): no start
+//!   of their own, but Plume Task's "Add a Plume app" can give them one: the value named after the app, `"<exe>"`, so
+//!   that its window opens at sign-in. While such a value exists the page shows it, and its switch removes or writes
+//!   it again the same way ([`starts_window`], [`set_window`]).
+//!
+//! Who writes what is one table for the suite: `plume_update::startup::STARTERS` (Plume Task reads it too).
 //!
 //! Tests (PLUME_SUITE_TEST_KEY) read and write under `Software\PlumeSuiteTest\Run`, never the real Run key.
 
@@ -371,9 +376,51 @@ fn sandbox() -> bool {
     std::env::var_os("PLUME_SETUP_SANDBOX").is_some()
 }
 
-/// The command the app itself writes for its start with Windows.
+/// Who starts how: the suite's one table (`plume_update::startup`).
+pub fn starter(app: App) -> &'static plume_update::startup::Starter {
+    // (a test compares the two tables: every app is in it)
+    plume_update::startup::by_name(app.name()).unwrap_or(&plume_update::startup::STARTERS[0])
+}
+
+/// The command the app itself writes for its start with Windows (Plume Task writes the same).
 pub fn run_command(app: App) -> String {
-    format!("\"{}\" --background", app.exe().display())
+    starter(app).command(&apps::install_dir())
+}
+
+/// The app's start with Windows opens its window (a value named after it, with no argument): the apps with no
+/// start of their own, and Plume FEx's window (not its Win+E watcher).
+pub fn opens_window(app: App) -> bool {
+    starter(app).arg.is_none()
+}
+
+/// The app's window opens at sign-in now (a start added from Plume Task, or switched on here).
+pub fn starts_window(app: App) -> bool {
+    opens_window(app) && run_has(app.name())
+}
+
+/// Writes or removes that start, exactly as Plume Task does. False: not possible.
+pub fn set_window(app: App, on: bool) -> bool {
+    if !opens_window(app) || sandbox() {
+        return false;
+    }
+    write_run(app.name(), on.then(|| run_command(app)).as_deref())
+}
+
+/// Writes a value of the Run key (None: removes it). True when the key now says so.
+fn write_run(value: &str, command: Option<&str>) -> bool {
+    match command {
+        Some(c) => apps::reg_sz(run_key(), value, c),
+        None => {
+            unsafe {
+                use windows::{
+                    Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW},
+                    core::HSTRING,
+                };
+                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(value));
+            }
+            !run_has(value)
+        }
+    }
 }
 
 /// The app starts with Windows now.
@@ -391,18 +438,7 @@ pub fn set_start(app: App, on: bool) -> bool {
     if sandbox() {
         return false;
     }
-    if on {
-        apps::reg_sz(run_key(), value, &run_command(app))
-    } else {
-        unsafe {
-            use windows::{
-                Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW},
-                core::HSTRING,
-            };
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(value));
-        }
-        !run_has(value)
-    }
+    write_run(value, on.then(|| run_command(app)).as_deref())
 }
 
 #[cfg(test)]
@@ -452,6 +488,26 @@ mod tests {
         assert!(data_folder(App::Pdf).ends_with(r"Plume\PDF"));
         assert!(data_folder(App::Web).ends_with("Plume"));
         assert!(run_command(App::Backup).ends_with(r#"Programs\Plume\plume-backup.exe" --background"#), "{}", run_command(App::Backup));
+    }
+
+    /// The hub and Plume Task write the same thing: one table, the same names and programs as the hub's own.
+    #[test]
+    fn one_table_with_plume_task() {
+        use plume_update::startup::{STARTERS, by_key};
+        assert_eq!(STARTERS.len(), COUNT + 1);
+        assert_eq!(STARTERS[0].name, "Plume Suite");
+        for app in ALL {
+            let s = starter(app);
+            assert_eq!((s.key, s.name, s.exe), (app.key(), app.name(), app.exe_name()), "{}", app.name());
+            // the apps with a start of their own keep it, byte for byte; the others open their window
+            match entry(app).start {
+                Some(Start::Run(_)) => assert_eq!(s.arg, Some("--background"), "{}", app.name()),
+                _ => assert!(s.arg.is_none() && opens_window(app), "{}", app.name()),
+            }
+        }
+        assert_eq!(by_key("suite").unwrap().command(&apps::install_dir()), format!("\"{}\" --startup", apps::suite_exe().display()));
+        assert_eq!(run_command(App::Music), format!("\"{}\"", App::Music.exe().display()));
+        assert!(!opens_window(App::Clipboard) && opens_window(App::Fex) && opens_window(App::Task));
     }
 
     #[test]

@@ -267,7 +267,7 @@ pub struct App {
     pub serials: u64,
     pub tries: u64,
     /// Ce qui est gardé sur ce PC du message en cours d'écriture.
-    pub kept: Option<([String; 4], usize, bool)>,
+    pub kept: Option<([String; 5], usize, bool)>,
     /// Essais automatiques : les adresses qui se seraient ouvertes dans le navigateur.
     #[cfg(feature = "test-hook")]
     pub opened: Vec<String>,

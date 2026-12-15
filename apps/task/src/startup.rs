@@ -2,18 +2,25 @@
 //! run at logon. Turning one off works the way Windows' own settings do: a "StartupApproved" value next to it (the
 //! entry itself stays), or the task's Enabled flag.
 //!
+//! Plume apps that are installed can be added here (their value in the Run key of the person's account, named after the
+//! app, written exactly as the app or Plume Suite writes it: `plume_update::startup`), and a Plume app's own value can
+//! be removed again.
+//!
 //! Tests point Plume Task at a test registry key (PLUME_TASK_STARTUP_KEY, under HKEY_CURRENT_USER) and a temporary
-//! folder (PLUME_TASK_STARTUP_DIR): then only those are read and changed, and scheduled tasks are left out.
+//! folder (PLUME_TASK_STARTUP_DIR): then only those are read and changed, and scheduled tasks are left out. Which Plume
+//! apps are installed is read in Plume's install folder, or in PLUME_TASK_PLUME_DIR (tests: a folder of fake programs).
 
 use crate::i18n::tr;
+use plume_update::startup::{self as plume, Starter};
 use windows::{
     Win32::{
-        Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, VARIANT_FALSE, VARIANT_TRUE},
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, VARIANT_FALSE, VARIANT_TRUE},
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
             Registry::{
-                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY, REG_VALUE_TYPE, RRF_RT_REG_EXPAND_SZ,
-                RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY, REG_SZ, REG_VALUE_TYPE,
+                RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+                RegQueryValueExW, RegSetValueExW,
             },
             TaskScheduler::{IExecAction, ITaskFolder, ITaskService, TASK_ACTION_EXEC, TASK_TRIGGER_LOGON, TaskScheduler},
             Variant::{VARIANT, VT_I4},
@@ -63,6 +70,8 @@ pub struct Entry {
 pub struct Source {
     test_key: Option<String>,
     test_dir: Option<std::path::PathBuf>,
+    /// Plume's install folder: the Plume apps whose program is there can be added.
+    plume_dir: std::path::PathBuf,
 }
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -190,8 +199,8 @@ pub fn exe_of(command: &str) -> Option<String> {
     if let Some(rest) = c.strip_prefix('"') {
         return rest.find('"').map(|e| rest[..e].to_string());
     }
-    let lower = c.to_lowercase();
-    if let Some(i) = lower.find(".exe") {
+    // ".exe" in any case, found in the text itself: a lower-case copy can be longer or shorter in bytes ("İ")
+    if let Some(i) = c.as_bytes().windows(4).position(|w| w.eq_ignore_ascii_case(b".exe")) {
         return Some(c[..i + 4].to_string());
     }
     c.split_whitespace().next().map(str::to_string)
@@ -202,6 +211,7 @@ impl Source {
         Source {
             test_key: std::env::var("PLUME_TASK_STARTUP_KEY").ok().filter(|s| !s.is_empty()),
             test_dir: std::env::var_os("PLUME_TASK_STARTUP_DIR").map(Into::into),
+            plume_dir: std::env::var_os("PLUME_TASK_PLUME_DIR").filter(|d| !d.is_empty()).map(Into::into).unwrap_or_else(plume::install_dir),
         }
     }
 
@@ -283,31 +293,103 @@ impl Source {
         out
     }
 
-    /// Turns an entry on or off. Err: a short reason for the user.
-    pub fn set_enabled(&self, e: &Entry, on: bool) -> Result<(), String> {
+    /// Turns an entry on or off.
+    pub fn set_enabled(&self, e: &Entry, on: bool) -> Result<(), Refused> {
         let (aroot, akey) = match e.kind {
             Kind::Task => return set_task(&e.id, on),
             Kind::RunUser | Kind::RunMachine | Kind::RunMachine32 => self.run_place(e.kind).map(|(_, _, r, k)| (r, k)),
             Kind::FolderUser | Kind::FolderCommon => self.folder_place(e.kind).map(|(_, r, k)| (r, k)),
         }
-        .ok_or_else(|| tr("This entry can't be changed here.").to_string())?;
+        .ok_or(Refused::NotHere)?;
         let ft = (crate::sys::now_100ns()) as u64;
-        let v = approved_value(on, ft);
-        let p = w(&akey);
-        let mut k = HKEY::default();
-        let st = unsafe {
-            RegCreateKeyExW(aroot, PCWSTR(p.as_ptr()), None, PCWSTR::null(), Default::default(), KEY_SET_VALUE | KEY_WOW64_64KEY, None, &mut k, None)
-        };
-        if st != ERROR_SUCCESS {
-            return Err(tr("Windows refused: this one needs administrator rights.").to_string());
+        set_value(aroot, &akey, &e.id, REG_BINARY, &approved_value(on, ft))
+    }
+
+    /// The Plume apps that are installed and do not start with Windows now (no value of theirs in the Run key of
+    /// the person's account, or one that is turned off), in the order of Plume Suite.
+    pub fn addable(&self) -> Vec<&'static Starter> {
+        let Some((root, key, aroot, akey)) = self.run_place(Kind::RunUser) else { return Vec::new() };
+        let names: Vec<String> = values(root, &key).into_iter().map(|v| v.0).collect();
+        plume::STARTERS
+            .iter()
+            .filter(|s| s.installed(&self.plume_dir))
+            .filter(|s| !names.iter().find(|n| n.eq_ignore_ascii_case(s.name)).is_some_and(|n| approved_on(read_binary(aroot, &akey, n).as_deref())))
+            .collect()
+    }
+
+    /// Makes a Plume app start with Windows: its value in the Run key of the person's account, the very one the app
+    /// (or Plume Suite) writes; turned on again if Windows' settings had turned it off.
+    pub fn add(&self, s: &Starter) -> Result<(), Refused> {
+        let (root, key, aroot, akey) = self.run_place(Kind::RunUser).ok_or(Refused::NotHere)?;
+        if !s.installed(&self.plume_dir) {
+            return Err(Refused::NotHere);
         }
-        let k = Key(k);
-        let n = w(&e.id);
-        let st = unsafe { RegSetValueExW(k.0, PCWSTR(n.as_ptr()), None, REG_BINARY, Some(&v)) };
-        if st != ERROR_SUCCESS {
-            return Err(tr("Windows refused: this one needs administrator rights.").to_string());
+        let data: Vec<u8> = w(&s.command(&self.plume_dir)).iter().flat_map(|c| c.to_le_bytes()).collect();
+        set_value(root, &key, s.name, REG_SZ, &data)?;
+        if !approved_on(read_binary(aroot, &akey, s.name).as_deref()) {
+            set_value(aroot, &akey, s.name, REG_BINARY, &approved_value(true, 0))?;
         }
         Ok(())
+    }
+
+    /// Removes a Plume app's own start (its value, and Windows' on/off mark of it). Other programs' entries are
+    /// only turned on and off here.
+    pub fn remove(&self, e: &Entry) -> Result<(), Refused> {
+        if !removable(e) {
+            return Err(Refused::NotHere);
+        }
+        let (root, key, aroot, akey) = self.run_place(Kind::RunUser).ok_or(Refused::NotHere)?;
+        let st = unsafe { RegDeleteKeyValueW(root, &HSTRING::from(key.as_str()), &HSTRING::from(e.id.as_str())) };
+        if st != ERROR_SUCCESS && st != ERROR_FILE_NOT_FOUND {
+            return Err(Refused::Rights);
+        }
+        unsafe {
+            let _ = RegDeleteKeyValueW(aroot, &HSTRING::from(akey.as_str()), &HSTRING::from(e.id.as_str()));
+        }
+        Ok(())
+    }
+}
+
+/// A Plume app's own start: a value named after a Plume app in the Run key of the person's account. (Plume FEx's
+/// Win+E watcher is not one: only Plume FEx changes it.)
+pub fn removable(e: &Entry) -> bool {
+    e.kind == Kind::RunUser && plume::by_name(&e.id).is_some()
+}
+
+/// Writes a value, the key made if needed.
+fn set_value(root: HKEY, path: &str, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<(), Refused> {
+    let p = w(path);
+    let mut k = HKEY::default();
+    let st =
+        unsafe { RegCreateKeyExW(root, PCWSTR(p.as_ptr()), None, PCWSTR::null(), Default::default(), KEY_SET_VALUE | KEY_WOW64_64KEY, None, &mut k, None) };
+    if st != ERROR_SUCCESS {
+        return Err(Refused::Rights);
+    }
+    let k = Key(k);
+    let n = w(name);
+    let st = unsafe { RegSetValueExW(k.0, PCWSTR(n.as_ptr()), None, kind, Some(data)) };
+    if st != ERROR_SUCCESS {
+        return Err(Refused::Rights);
+    }
+    Ok(())
+}
+
+/// Why an entry could not be turned on or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Windows refused: it needs administrator rights.
+    Rights,
+    /// Not an entry this page can change.
+    NotHere,
+}
+
+impl Refused {
+    /// A short reason for the person.
+    pub fn text(self) -> &'static str {
+        tr(match self {
+            Refused::Rights => "Windows refused: this one needs administrator rights.",
+            Refused::NotHere => "This entry can't be changed here.",
+        })
     }
 }
 
@@ -401,18 +483,14 @@ fn walk(folder: &ITaskFolder, out: &mut Vec<Entry>, depth: u32) {
     }
 }
 
-fn set_task(path: &str, on: bool) -> Result<(), String> {
-    let refused = || tr("Windows refused: this one needs administrator rights.").to_string();
-    let s = service().ok_or_else(refused)?;
+fn set_task(path: &str, on: bool) -> Result<(), Refused> {
+    let s = service().ok_or(Refused::Rights)?;
     unsafe {
-        let root = s.GetFolder(&BSTR::from("\\")).map_err(|_| refused())?;
-        let t = root.GetTask(&BSTR::from(path)).map_err(|_| refused())?;
-        t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE }).map_err(|_| refused())
+        let root = s.GetFolder(&BSTR::from("\\")).map_err(|_| Refused::Rights)?;
+        let t = root.GetTask(&BSTR::from(path)).map_err(|_| Refused::Rights)?;
+        t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE }).map_err(|_| Refused::Rights)
     }
 }
-
-#[allow(dead_code)]
-const _H: Option<HSTRING> = None;
 
 #[cfg(test)]
 mod tests {
@@ -424,6 +502,16 @@ mod tests {
         assert_eq!(exe_of(r"C:\Tools\x.EXE /background").as_deref(), Some(r"C:\Tools\x.EXE"));
         assert_eq!(exe_of("rundll32 thing").as_deref(), Some("rundll32"));
         assert!(expand("%NO_SUCH_VAR_PT%\\a").starts_with("%NO_SUCH_VAR_PT%"));
+    }
+
+    /// A Run value is written by any program: a letter whose lower case is longer or shorter in bytes ("İ", 2 bytes,
+    /// is "i̇", 3 bytes; the Kelvin sign, 3 bytes, is "k", 1 byte) must neither cut the path wrong nor end the app.
+    #[test]
+    fn commands_with_letters_that_change_size_in_lower_case() {
+        assert_eq!(exe_of(r"C:\Users\İsmail\AppData\Local\app.exe").as_deref(), Some(r"C:\Users\İsmail\AppData\Local\app.exe"));
+        assert_eq!(exe_of(r"C:\Users\İsmail\app.exe --min").as_deref(), Some(r"C:\Users\İsmail\app.exe"));
+        assert_eq!(exe_of("C:\\\u{212a}\\été.EXE -x").as_deref(), Some("C:\\\u{212a}\\été.EXE"));
+        assert_eq!(exe_of("C:\\Ⱥ\\x.exe").as_deref(), Some("C:\\Ⱥ\\x.exe"));
     }
 
     #[test]
@@ -452,7 +540,7 @@ mod tests {
             RegSetValueExW(k, PCWSTR(n.as_ptr()), None, windows::Win32::System::Registry::REG_SZ, Some(&data)).ok().unwrap();
             let _ = RegCloseKey(k);
         }
-        let src = Source { test_key: Some(key.clone()), test_dir: None };
+        let src = Source { test_key: Some(key.clone()), test_dir: None, plume_dir: std::env::temp_dir().join("plume-task-no-such-dir") };
         let list = src.list();
         assert_eq!(list.len(), 1);
         assert!(list[0].enabled && list[0].exe.as_deref() == Some(r"C:\Nowhere\dummy.exe"));
@@ -464,6 +552,141 @@ mod tests {
         unsafe {
             let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(kp.as_ptr()));
         }
+    }
+
+    /// A test key and a fake install folder of this test only (removed when dropped).
+    struct Sandbox {
+        key: String,
+        dir: std::path::PathBuf,
+    }
+
+    impl Sandbox {
+        fn new(tag: &str, installed: &[&str]) -> Sandbox {
+            let key = format!(r"Software\PlumeTaskUnitTest{tag}{}", std::process::id());
+            let dir = std::env::temp_dir().join(format!("plume-task-unit-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            for exe in installed {
+                std::fs::write(dir.join(exe), b"MZ").unwrap();
+            }
+            Sandbox { key, dir }
+        }
+        fn source(&self) -> Source {
+            Source { test_key: Some(self.key.clone()), test_dir: None, plume_dir: self.dir.clone() }
+        }
+        fn run_value(&self, name: &str) -> Option<String> {
+            reg_string(HKEY_CURRENT_USER, &format!(r"{}\Run", self.key), name)
+        }
+        fn set_run(&self, name: &str, cmd: &str) {
+            let data: Vec<u8> = w(cmd).iter().flat_map(|c| c.to_le_bytes()).collect();
+            set_value(HKEY_CURRENT_USER, &format!(r"{}\Run", self.key), name, windows::Win32::System::Registry::REG_SZ, &data).unwrap();
+        }
+        fn approved(&self, name: &str) -> Option<Vec<u8>> {
+            read_binary(HKEY_CURRENT_USER, &format!(r"{}\StartupApproved\Run", self.key), name)
+        }
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            let kp = w(&self.key);
+            unsafe {
+                let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(kp.as_ptr()));
+            }
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn names(v: &[&Starter]) -> Vec<&'static str> {
+        v.iter().map(|s| s.key).collect()
+    }
+
+    /// Only Plume apps whose program is in the install folder are offered; those that already start are not.
+    #[test]
+    fn only_installed_plume_apps_that_do_not_start_yet_are_offered() {
+        let sb = Sandbox::new("Offer", &["plume-music.exe", "plume-backup.exe", "plume-suite.exe", "plume-task.exe"]);
+        let src = sb.source();
+        assert_eq!(names(&src.addable()), ["suite", "music", "task", "backup"]);
+        // Plume Backup already starts (its own switch wrote it), Plume Task's value is turned off in Windows
+        sb.set_run("Plume Backup", r#""C:\x\plume-backup.exe" --background"#);
+        sb.set_run("Plume Task", r#""C:\x\plume-task.exe""#);
+        let task = src.list().into_iter().find(|e| e.id == "Plume Task").unwrap();
+        src.set_enabled(&task, false).unwrap();
+        assert_eq!(names(&src.addable()), ["suite", "music", "task"]);
+        // nothing installed: nothing to offer
+        let none = Sandbox::new("OfferNone", &[]);
+        assert!(none.source().addable().is_empty());
+    }
+
+    /// Adding writes the value the app (or Plume Suite) writes itself, byte for byte, and only in the account's key.
+    #[test]
+    fn adding_writes_what_the_app_itself_writes() {
+        let all: Vec<&str> = plume::STARTERS.iter().map(|s| s.exe).collect();
+        let sb = Sandbox::new("Add", &all);
+        let src = sb.source();
+        let d = sb.dir.display().to_string();
+        for key in ["music", "backup", "suite", "fex", "notepad", "task"] {
+            src.add(plume::by_key(key).unwrap()).unwrap();
+        }
+        assert_eq!(sb.run_value("Plume Music"), Some(format!(r#""{d}\plume-music.exe""#)));
+        assert_eq!(sb.run_value("Plume Backup"), Some(format!(r#""{d}\plume-backup.exe" --background"#)));
+        assert_eq!(sb.run_value("Plume Notepad"), Some(format!(r#""{d}\plume-notepad.exe" --background"#)));
+        assert_eq!(sb.run_value("Plume Suite"), Some(format!(r#""{d}\plume-suite.exe" --startup"#)));
+        // Plume FEx's window, not its Win+E watcher
+        assert_eq!(sb.run_value("Plume FEx"), Some(format!(r#""{d}\plume-fex.exe""#)));
+        assert_eq!(sb.run_value(plume::FEX_WATCHER), None);
+        let list = src.list();
+        assert_eq!(list.len(), 6);
+        assert!(list.iter().all(|e| e.enabled && e.kind == Kind::RunUser), "{list:?}");
+        assert!(!names(&src.addable()).iter().any(|k| ["music", "backup", "suite", "fex", "notepad", "task"].contains(k)));
+        // an app that is not installed is refused
+        let sb2 = Sandbox::new("AddMissing", &[]);
+        assert_eq!(sb2.source().add(plume::by_key("music").unwrap()), Err(Refused::NotHere));
+        assert_eq!(sb2.run_value("Plume Music"), None);
+    }
+
+    /// An entry Windows' settings had turned off is turned on again by adding it.
+    #[test]
+    fn adding_turns_a_turned_off_entry_on_again() {
+        let sb = Sandbox::new("AddOff", &["plume-music.exe"]);
+        let src = sb.source();
+        sb.set_run("Plume Music", r#""C:\Old\plume-music.exe""#);
+        let e = src.list().into_iter().next().unwrap();
+        src.set_enabled(&e, false).unwrap();
+        assert!(!approved_on(sb.approved("Plume Music").as_deref()));
+        assert_eq!(names(&src.addable()), ["music"]);
+        src.add(plume::by_key("music").unwrap()).unwrap();
+        assert!(approved_on(sb.approved("Plume Music").as_deref()));
+        assert!(src.list()[0].enabled);
+        assert_eq!(sb.run_value("Plume Music"), Some(format!(r#""{}\plume-music.exe""#, sb.dir.display())));
+        assert!(src.addable().is_empty());
+    }
+
+    /// A Plume app's own start can be removed (value and on/off mark); other programs and FEx's watcher cannot.
+    #[test]
+    fn only_a_plume_apps_own_start_is_removed() {
+        let sb = Sandbox::new("Remove", &["plume-music.exe"]);
+        let src = sb.source();
+        sb.set_run("Plume Music", r#""C:\x\plume-music.exe""#);
+        sb.set_run("Other program", r#""C:\x\other.exe""#);
+        sb.set_run(plume::FEX_WATCHER, r#""C:\x\plume-fex.exe" --hotkey"#);
+        let list = src.list();
+        let get = |id: &str| list.iter().find(|e| e.id == id).unwrap().clone();
+        assert!(removable(&get("Plume Music")) && !removable(&get("Other program")) && !removable(&get(plume::FEX_WATCHER)));
+        assert_eq!(src.remove(&get("Other program")), Err(Refused::NotHere));
+        assert_eq!(src.remove(&get(plume::FEX_WATCHER)), Err(Refused::NotHere));
+        src.set_enabled(&get("Plume Music"), false).unwrap();
+        src.remove(&get("Plume Music")).unwrap();
+        assert_eq!(sb.run_value("Plume Music"), None);
+        assert_eq!(sb.approved("Plume Music"), None);
+        let left: Vec<String> = src.list().into_iter().map(|e| e.id).collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert_eq!(names(&src.addable()), ["music"]);
+        // removed twice (another window did it first): fine
+        assert_eq!(src.remove(&get("Plume Music")), Ok(()));
+        // a Plume app's value in the machine's key is not the account's own: not removed here
+        let mut m = get("Plume Music");
+        m.kind = Kind::RunMachine;
+        assert!(!removable(&m));
     }
 
     /// T1: a Run value longer than the read buffer neither hides the entries after it nor is left out itself.
@@ -483,7 +706,7 @@ mod tests {
             }
             let _ = RegCloseKey(k);
         }
-        let src = Source { test_key: Some(key.clone()), test_dir: None };
+        let src = Source { test_key: Some(key.clone()), test_dir: None, plume_dir: std::env::temp_dir().join("plume-task-no-such-dir") };
         let mut names: Vec<(String, usize)> = src.list().into_iter().map(|e| (e.name, e.command.len())).collect();
         let kp = w(&key);
         unsafe {

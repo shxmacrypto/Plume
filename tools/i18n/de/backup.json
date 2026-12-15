@@ -138,5 +138,16 @@
 "136": "Ursprünglicher Ort: {}",
 "137": "Keiner der Ordner dieses Plans: Nur „Wiederherstellen nach…“ kann es zurückholen.",
 "138": "Das ist keiner der Ordner des Plans auf diesem PC. Wählen Sie mit „Wiederherstellen nach…“, wohin es kommt.",
-"139": "Der Sicherungsordner enthält eine Verknüpfung, die nicht von Plume Backup stammt: {}. Es wurde nichts geändert. Entfernen Sie die Verknüpfung und versuchen Sie es dann erneut."
+"139": "Der Sicherungsordner enthält eine Verknüpfung, die nicht von Plume Backup stammt: {}. Es wurde nichts geändert. Entfernen Sie die Verknüpfung und versuchen Sie es dann erneut.",
+"140": "Spiegel (unterbrochen: teilweise aktualisiert)",
+"141": "Der Plan braucht einen Namen.",
+"142": "Die Ordner müssen vollständige Pfade sein.",
+"143": "Kein Plan mit dem Namen „{}“",
+"144": "Dieser Plan ist in Plume Backup pausiert.",
+"145": "Dateien: {}, kopiert: {}, unverändert: {}, Fehler: {}",
+"146": "Plan gespeichert.",
+"147": "Plan ist bereits aktuell.",
+"148": "Plume Backup läuft, hat aber nicht geantwortet.",
+"149": "Plume Backup wurde vor der Antwort geschlossen.",
+"150": "Plume Backup ist nicht rechtzeitig fertig geworden."
 }

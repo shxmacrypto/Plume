@@ -44,6 +44,9 @@ pub struct History {
     path: PathBuf,
     keep: usize,
     max_bytes: u64,
+    /// history.tsv was there but could not be read (another program held it): this session only adds its lines at
+    /// the end, it never writes the file again from what it has in memory (that would drop every song before it).
+    frozen: bool,
 }
 
 fn clean(s: &str) -> String {
@@ -79,7 +82,23 @@ impl History {
     /// without its end (written when the PC stopped). Too long: cut back to the last `keep` songs, for good.
     pub fn load_from(path: &Path, keep: usize, max_bytes: u64) -> History {
         let mut h = History { path: path.to_path_buf(), keep, max_bytes, ..Default::default() };
-        let text = fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        // (a file held by another program a moment, a backup or an antivirus: a few tries, as for the library)
+        let mut tries = 0;
+        let bytes = loop {
+            match fs::read(path) {
+                Ok(b) => break b,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break Vec::new(),
+                Err(_) if tries < 4 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                }
+                Err(_) => {
+                    h.frozen = true;
+                    return h;
+                }
+            }
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         let mut lines: Vec<&str> = text.split('\n').collect();
         // after the last '\n' there is "" (a whole file) or a line cut in the middle
         lines.pop();
@@ -150,7 +169,7 @@ impl History {
         }
         self.push(at, heard, &key, &title, &artist);
         let size = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
-        if size > self.max_bytes || self.plays.len() > self.keep + self.keep / 10 {
+        if !self.frozen && (size > self.max_bytes || self.plays.len() > self.keep + self.keep / 10) {
             self.trim();
             self.rewrite();
             return;
@@ -164,6 +183,8 @@ impl History {
         self.songs.clear();
         self.index.clear();
         let _ = fs::remove_file(&self.path);
+        // (nothing left to keep: the file is this session's again)
+        self.frozen = false;
     }
 
     pub fn song(&self, p: &Play) -> &Song {
@@ -315,6 +336,29 @@ mod tests {
         let text = fs::read_to_string(&f).unwrap();
         assert_eq!(text.lines().count(), 50);
         assert!(text.ends_with(&format!("{}\t1\tyt:q\t{}\tY\n", T + 999, "x".repeat(150))));
+    }
+
+    /// A history another program held when it was read (a backup, an antivirus) is never replaced by the few songs of
+    /// this session, even when the file is past its size and would be written again.
+    #[test]
+    fn a_history_held_by_another_program_is_not_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("held");
+        let f = d.join("history.tsv");
+        let old: String = (0..40u64).map(|i| line(T + i * 60, 100, &format!("yt:old{i}"), "Old Song", "Band")).collect();
+        fs::write(&f, &old).unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        // (a small bound: the next song would write the whole file again)
+        let mut h = History::load_from(&f, 50, 1_000);
+        drop(held);
+        assert!(h.plays.is_empty(), "nothing could be read");
+        h.add(T + 9_000, 120, "yt:new", "New Song", "Band");
+        let text = fs::read_to_string(&f).unwrap();
+        assert!(text.starts_with(&old), "the 40 songs heard before are still there: {} lines", text.lines().count());
+        assert!(text.ends_with(&line(T + 9_000, 120, "yt:new", "New Song", "Band")), "and the new one follows them");
+        // erased on purpose: gone, even then
+        h.erase();
+        assert!(!f.exists());
     }
 
     /// 50,000 songs: read in well under a second, about 4 MB.

@@ -4,7 +4,7 @@ use crate::model::data_dir;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use windows::{
-    Win32::Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_STIMEFORMAT},
+    Win32::Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_SSHORTDATE, LOCALE_STIMEFORMAT},
     core::PCWSTR,
 };
 
@@ -53,6 +53,11 @@ fn locale_info(kind: u32) -> String {
     let mut buf = [0u16; 128];
     let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buf)) };
     String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())])
+}
+
+/// Windows' short date format ("M/d/yyyy", "dd/MM/yyyy"): which number of "3/4" is the day.
+pub fn short_date_format() -> String {
+    locale_info(LOCALE_SSHORTDATE)
 }
 
 impl Settings {

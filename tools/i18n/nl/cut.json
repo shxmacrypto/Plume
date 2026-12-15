@@ -166,5 +166,18 @@
 "164": "Dat spoor accepteert dit soort clip niet",
 "165": "Een overgang heeft een clip direct hiervoor nodig",
 "166": "Encoder van videokaart mislukt: de processor neemt het over",
-"167": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd"
+"167": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
+"168": "Het hoofdspoor kan niet worden verwijderd",
+"169": "Er is maar één hoofdspoor",
+"170": "Spoor toevoegen",
+"171": "Videospoor",
+"172": "Tekstspoor",
+"173": "Geluidsspoor",
+"174": "Dit spoor verwijderen",
+"175": "Dit spoor verwijderen?",
+"176": "Clips op dit spoor: {}. Ze gaan mee; Ongedaan maken haalt ze terug.",
+"177": "Verwijderen",
+"178": "Geen beeld of geluid in dit bestand",
+"179": "De lengte van dit bestand is onbekend",
+"180": "Geen video, afbeelding of geluid"
 }

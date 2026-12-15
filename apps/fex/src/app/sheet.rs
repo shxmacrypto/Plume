@@ -29,12 +29,15 @@ pub enum SheetKind {
     Upload { server: String, dir: String, files: Vec<PathBuf>, there: Vec<Entry>, clashes: Vec<String> },
     /// Ouvrir un fichier d'un serveur qui peut lancer du code : il sera téléchargé (`remote` → `file`) puis ouvert.
     Risky { server: String, name: String, remote: String, folder: PathBuf, file: PathBuf },
+    /// Première connexion à un serveur : sa clé (type, empreinte) est montrée ; « Faire confiance » répond oui à
+    /// `ssh` par `reply`, qui la retient ; fermer la boîte, c'est refuser (rien n'est retenu, pas de connexion).
+    HostKey { server: String, key_type: String, fingerprint: String, reply: mpsc::Sender<Option<String>> },
 }
 
 impl SheetKind {
     /// La boîte a-t-elle un champ où taper ?
     fn has_field(&self) -> bool {
-        !matches!(self, SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. })
+        !matches!(self, SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. } | SheetKind::HostKey { .. })
     }
 
     /// Ce qu'on y tape est-il un secret (masqué, avec le bouton « Afficher ») ?
@@ -75,11 +78,13 @@ impl App {
         let lock = matches!(sheet.kind, SheetKind::Lock { .. });
         let (typed, secret) = (sheet.kind.has_field(), sheet.kind.is_secret());
         let upload = matches!(sheet.kind, SheetKind::Upload { .. });
-        let wide = upload || matches!(sheet.kind, SheetKind::Risky { .. });
+        let wide = upload || matches!(sheet.kind, SheetKind::Risky { .. } | SheetKind::HostKey { .. });
         let cw = (if wide { 500.0f32 } else { 420.0 }).min(w - 32.0).max(260.0);
         let ch = match (lock, typed) {
             (true, _) => 280.0,
             (false, true) => 212.0,
+            // la clé d'un serveur : deux lignes de texte
+            (false, false) if matches!(sheet.kind, SheetKind::HostKey { .. }) => 230.0,
             (false, false) => 180.0,
         };
         let card = rect(((w - cw) / 2.0).round(), (((h - ch) * 0.36).round()).max(m::TITLE_H + 8.0), cw, ch);
@@ -206,7 +211,7 @@ impl App {
         let text = if sheet.kind.has_field() { self.win.edit_text().unwrap_or_default() } else { String::new() };
         // un champ vide, une adresse qu'on ne comprend pas : la boîte reste ouverte et le dit
         let problem = match &sheet.kind {
-            SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. } => None,
+            SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. } | SheetKind::HostKey { .. } => None,
             SheetKind::Connect => server_address(&text).is_none().then_some(self.s.sftp_bad_address),
             _ => text.is_empty().then_some(self.s.pw_empty),
         };
@@ -234,6 +239,9 @@ impl App {
             // Entrée, ou le bouton principal : garder les deux, rien n'est perdu
             SheetKind::Upload { server, dir, files, there, .. } => self.remote_upload_go(server, dir, files, there, Clash::KeepBoth),
             SheetKind::Risky { server, remote, folder, file, .. } => self.remote_open_anyway(server, remote, folder, file),
+            SheetKind::HostKey { reply, .. } => {
+                let _ = reply.send(Some("yes".to_string()));
+            }
         }
         self.win.repaint();
     }
@@ -278,6 +286,7 @@ impl App {
                 (s.up_title.to_string(), what, s.btn_keep_both)
             }
             SheetKind::Risky { server, name, .. } => (s.risky_title.to_string(), s.fill(s.risky_from, &[name, server]), s.open),
+            SheetKind::HostKey { server, .. } => (s.hostkey_title.to_string(), s.fill(s.hostkey_first, &[server]), s.btn_trust),
         };
         let inner = l.card.w - 2.0 * pad;
         c.text(&title, rect(l.card.x + pad, l.card.y + 20.0, inner, 24.0), Font::Large, t.t1, Align::Left);
@@ -336,9 +345,20 @@ impl App {
             let line = match &sheet.kind {
                 SheetKind::Upload { .. } => s.up_text,
                 SheetKind::Risky { .. } => s.risky_text,
+                SheetKind::HostKey { .. } => s.hostkey_text,
                 _ => s.sftp_delete_text,
             };
-            c.text(line, rect(l.card.x + pad, l.card.y + 76.0, inner, 20.0), Font::Body, t.t2, Align::Left);
+            let mut y = l.card.y + 76.0;
+            // la clé du serveur, à comparer avec celle que donne qui le gère
+            if let SheetKind::HostKey { key_type, fingerprint, .. } = &sheet.kind {
+                c.text(&s.fill(s.hostkey_key, &[key_type]), rect(l.card.x + pad, y, inner, 20.0), Font::Body, t.t2, Align::Left);
+                y += 22.0;
+                // l'empreinte se compare caractère par caractère : seule sur sa ligne, jamais coupée (plus petite au besoin)
+                let font = [Font::BodyBold, Font::SmallBold, Font::Small].into_iter().find(|f| c.text_width(fingerprint, *f) <= inner).unwrap_or(Font::Small);
+                c.text(fingerprint, rect(l.card.x + pad, y, inner, 20.0), font, t.t1, Align::Left);
+                y += 28.0;
+            }
+            c.text(line, rect(l.card.x + pad, y, inner, 20.0), Font::Body, t.t2, Align::Left);
         }
 
         // le bouton d'une suppression est rouge : elle ne se rattrape pas

@@ -323,5 +323,8 @@
  "323": "Wacht {s} s voordat je opnieuw verstuurt.",
  "324": "versie {v} is nog niet klaar om te downloaden. Probeer het over een paar minuten opnieuw",
  "325": "Niet genoeg vrije ruimte op deze schijf: terugzetten heeft {size} nodig. Er is niets gewijzigd.",
- "326": "Installeert ook browserextensies in Plume Web ({n}) en de instellingen ervan (zoekmachine, proxy, beveiligde DNS). Een extensie kan elke website lezen die je bezoekt: zet Plume Web alleen terug vanuit een bestand dat je zelf hebt gemaakt."
+ "326": "Installeert ook browserextensies in Plume Web ({n}) en de instellingen ervan (zoekmachine, proxy, beveiligde DNS). Een extensie kan elke website lezen die je bezoekt: zet Plume Web alleen terug vanuit een bestand dat je zelf hebt gemaakt.",
+ "327": "Sluit eerst {apps}: hun gegevens kunnen niet worden opgeslagen zolang ze open zijn.",
+ "328": "Niet de instellingen: die blijven bij de Viewer-ID van deze pc",
+ "329": "Opent zijn venster als je je aanmeldt."
 }

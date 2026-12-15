@@ -1,7 +1,8 @@
 # Plume Backup
 
 Automatic backups of your folders to a USB drive, another disk or folder, or a network share (`\\PC\Backups`).
-A light native Windows app of the Plume Suite, in English and French.
+A light native Windows app of the Plume Suite, in eleven languages (English, French, Spanish, German, Italian,
+Portuguese, Dutch, Polish, Turkish, Japanese and Chinese).
 
 ## What it does
 
@@ -16,13 +17,21 @@ A light native Windows app of the Plume Suite, in English and French.
   - *Mirror*: one copy (`current\…`) kept identical to the folders.
 - **Incremental.** A file is compared by size and modified time; when only the time differs, a SHA-256 of both copies
   decides (pure Rust, `sha2`).
-- **Resumes.** Files are written under a temporary name (`*.plume-part`) and renamed once complete. An interrupted
-  versions run stays in `versions\<date>.partial` and the next run carries on from it.
+- **Resumes.** Files are written in the plan's own `temp` folder at the destination and renamed into place once
+  complete (a restore writes next to the file, under a name no file has). Only the files of that folder are ever
+  taken for leftovers of an interrupted run, so the files you back up may have any name. An interrupted versions run
+  stays in `versions\<date>.partial`, never listed as a version, and the next run carries on from it (keeping only the
+  files and folders the sources still hold, and finishing the same `deleted` folder). A mirror whose last run was
+  interrupted is shown as partly updated in the restore view.
+- **Hidden files and folders** stay hidden in the backup and come back hidden. The read-only mark is not kept: a
+  read-only copy is a file Windows refuses to replace or delete, so the earlier versions of Plume Backup could no
+  longer update or tidy those copies.
 - **Leaves out** patterns you choose (`*.iso, node_modules, Videos/Raw`) and, unless you turn it off, temporary files
   (`*.tmp`, Office `~$` files, `Thumbs.db`, unfinished downloads…). Links and junctions are not followed.
 - **Optional check**: each copied file is read back and compared with the original.
 - **Restore view**: pick a plan, a date (versions, the mirror, and the files removed from the sources), browse, then
-  restore a file or a folder to its place or to another folder.
+  restore a file or a folder to its place or to another folder, with its dates and its empty folders. Names up to
+  Windows' longest (255 characters) are backed up and restored.
 - **In the background**: an icon near the clock (open, back up all now, quit); closing the window keeps it running
   (a setting). Start with Windows is a setting (`--background` in the Run key of the current user).
 - **Notifications** on success and on failure (the icon's silent balloon, a toast on Windows 10 and 11).
@@ -34,6 +43,7 @@ At the destination:
     versions\<date>\<source>\…      versions mode
     current\<source>\…              mirror mode
     deleted\<date>\<source>\…       files that disappeared from the sources
+    temp\                           the files a run is writing (removed once the run is over)
 ```
 
 Each copy holds a small `.plume-backup.json` (date, which source each folder came from), so the backups can be opened
@@ -82,7 +92,8 @@ keeps its snapshots this way, plan "Plume Boost settings"):
   of versions chosen in Plume Backup. Running it twice changes nothing. The source must exist; the destination folder
   is created when missing — after checking it isn't inside the source (the usual safety rules apply).
 - `--run-plan` backs up that one plan now and waits: exit code 0 when it worked (a summary on stdout), 1 with the
-  reason on stderr (unknown or paused plan, destination missing, …), 2 for incomplete arguments.
+  reason on stderr (unknown or paused plan, destination missing, …), 2 for incomplete arguments. The summary and the
+  reasons are in Plume Backup's language (they come from the same tables as the window), since Plume Boost shows them.
 - When a Plume Backup window is running, the request is handed to it (it owns plans.json and saves it after every
   change); this process waits for its answer (`<data>\cli\<id>.json`), up to 20 s for a plan and 30 minutes for a run
   (a run may be queued behind another). Otherwise the work is done in this process and plans.json is written the usual
@@ -99,11 +110,15 @@ cargo test -p plume-backup
 
 The engine's tests (`src/engine.rs`) run on fresh folders in the system's temp folder: first and incremental runs,
 the hash when only the date differs, versions and hard links, mirror and the `deleted` folder, retention by number and
-by age, expiry of removed files, resume after an interruption, no half-written file left under its real name,
-excludes and temporary files, a missing source, refused plans, restore to its place and elsewhere, browsing, two
-sources with the same name, verification. Also the schedules (`ui/mod.rs`), dates and drives (`sys.rs`), texts,
+by age, expiry of removed files, resume after an interruption (files and folders gone from the sources meanwhile left
+out, the `deleted` folder of the interrupted run finished rather than made twice), an interrupted mirror shown as
+such, no half-written file left under its real name, files whose own name ends in `.plume-part`, names of 250
+characters, hidden files and folders, excludes and temporary files, a missing source, refused plans, restore to its
+place and elsewhere (empty folders included, the backup left exactly as it was), browsing, two
+sources with the same name, verification. Also the schedules and the pace of the progress sent to the window (`ui/mod.rs`), dates and drives (`sys.rs`), texts,
 and the command line (`cli.rs`: options, messages to the window, a plan created once and left alone the second time,
-the user's destination and schedule kept, the safety rules, a run recorded, a paused plan refused).
+the user's destination and schedule kept, the safety rules, a run recorded, a paused plan refused, every message
+through the translation tables).
 
 A `--features test-hook` build can be driven through a JSON socket on 127.0.0.1 (see `src/test_hook.rs`). Variables:
 

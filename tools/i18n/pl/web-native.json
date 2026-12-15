@@ -39,5 +39,6 @@
  "40": "Plume: wypełnij swoje hasło na {site}",
  "41": "Niezabezpieczona",
  "42": "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano",
- "43": "Nie udało się sprawdzić yt-dlp, więc niczego nie zainstalowano. Spróbuj ponownie później."
+ "43": "Nie udało się sprawdzić yt-dlp, więc niczego nie zainstalowano. Spróbuj ponownie później.",
+ "44": "Sejf haseł już istnieje: odblokuj go jego hasłem głównym."
 }

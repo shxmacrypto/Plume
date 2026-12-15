@@ -132,5 +132,17 @@
 "130": "Apps los van achtergrondprocessen",
 "131": "Programma's met een venster komen eerst, in hun eigen sectie.",
 "132": "Plume Task zelf gebruikt {} van de processor (gemiddelde van de laatste minuut).",
-"133": "Alles blijft op deze pc: Plume Task stuurt niets online."
+"133": "Alles blijft op deze pc: Plume Task stuurt niets online.",
+"134": "Opnieuw starten als beheerder",
+"135": "Opnieuw starten als beheerder?",
+"136": "Alleen een beheerder kan dit wijzigen. Plume Task kan opnieuw openen met beheerdersrechten; Windows vraagt het je eerst.",
+"137": "Windows heeft geen beheerdersrechten gegeven.",
+"138": "{} d {} u {} min",
+"139": "{} u {} min",
+"140": "{} min {} s",
+"141": "Plume-app toevoegen",
+"142": "Kies een app: die opent vanzelf als je je aanmeldt bij Windows.",
+"143": "Al je geïnstalleerde Plume-apps starten al met Windows.",
+"144": "{} start nu met Windows.",
+"145": "{} start niet meer met Windows."
 }

@@ -32,6 +32,8 @@ pub enum Error {
     Wrong,
     /// Not a vault, or damaged.
     Corrupt,
+    /// Written by a later version: it holds kinds of items this one does not know (saving would drop them).
+    Newer,
     Io(String),
 }
 
@@ -40,6 +42,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Wrong => write!(f, "wrong password"),
             Error::Corrupt => write!(f, "not a vault, or damaged"),
+            Error::Newer => write!(f, "made by a newer version"),
             Error::Io(e) => write!(f, "{e}"),
         }
     }
@@ -233,8 +236,7 @@ impl Header {
 
     fn data_key(&self, pw: &str) -> Result<Zeroizing<[u8; 32]>, Error> {
         let kdf = self.kdf();
-        // a damaged or hostile file must not make us allocate gigabytes
-        if !(8..=1024 * 1024).contains(&kdf.0) || !(1..=64).contains(&kdf.1) || !(1..=16).contains(&kdf.2) {
+        if !kdf_allowed(kdf) {
             return Err(Error::Corrupt);
         }
         let kek = derive(pw, &self.bytes[16..32], kdf)?;
@@ -243,6 +245,14 @@ impl Header {
         key.copy_from_slice(&dk);
         Ok(key)
     }
+}
+
+/// Whether the Argon2 settings a file asks for (memory KiB, passes, lanes) may be run: a damaged or hostile file
+/// must not make us allocate gigabytes or work for a minute. Every file Plume ever wrote asks 64 MiB, 3 passes,
+/// 1 lane; this allows up to 256 MiB, 10 passes and four times that work in all (about a second and a half).
+fn kdf_allowed(kdf: (u32, u32, u32)) -> bool {
+    let (mem, passes, lanes) = kdf;
+    (8..=256 * 1024).contains(&mem) && (1..=10).contains(&passes) && (1..=16).contains(&lanes) && mem as u64 * passes as u64 <= 4 * 64 * 1024 * 3
 }
 
 /// The vault file and, once unlocked, its key and its entries.
@@ -279,7 +289,7 @@ impl Vault {
         let file = std::fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
         let header = Header::parse(&file)?;
         let key = header.data_key(pw)?;
-        self.data = decrypt(&file, &key)?;
+        self.data = decrypt_all(&file, &key)?;
         self.key = Some(key);
         self.header = Some(header);
         Ok(())
@@ -290,7 +300,7 @@ impl Vault {
         let file = std::fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
         let header = Header::parse(&file)?;
         let key = Zeroizing::new(*key);
-        self.data = decrypt(&file, &key)?;
+        self.data = decrypt_all(&file, &key)?;
         self.key = Some(key);
         self.header = Some(header);
         Ok(())
@@ -338,13 +348,12 @@ impl Vault {
         self.save()
     }
 
-    /// Reads another vault file (a backup) with its password.
-    pub fn read_other(path: &Path, pw: &str) -> Result<Data, Error> {
-        let mut v = Vault::new(path.to_path_buf());
-        v.unlock(pw)?;
-        let data = std::mem::take(&mut v.data);
-        v.lock();
-        Ok(data)
+    /// Reads another vault file (a backup) with its password: its items, and how many were left out because a later
+    /// version made them and this one does not know their kind.
+    pub fn read_other(path: &Path, pw: &str) -> Result<(Data, usize), Error> {
+        let file = std::fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
+        let key = Header::parse(&file)?.data_key(pw)?;
+        decrypt(&file, &key)
     }
 }
 
@@ -354,17 +363,63 @@ impl Drop for Vault {
     }
 }
 
-fn decrypt(file: &[u8], key: &[u8; 32]) -> Result<Data, Error> {
+/// The items of a file, and how many of them are of a kind this version does not know (left out: a later version
+/// made them).
+fn decrypt(file: &[u8], key: &[u8; 32]) -> Result<(Data, usize), Error> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Raw {
+        entries: Vec<serde_json::Value>,
+        folders: Vec<String>,
+    }
     let plain = open(key, &file[HEAD..HEAD + 12], &file[..HEAD], &file[HEAD + 12..]).ok_or(Error::Wrong)?;
-    serde_json::from_slice(&plain).map_err(|_| Error::Corrupt)
+    let raw: Raw = serde_json::from_slice(&plain).map_err(|_| Error::Corrupt)?;
+    let mut data = Data { entries: Vec::with_capacity(raw.entries.len()), folders: raw.folders };
+    let mut left_out = 0;
+    for v in raw.entries {
+        let unknown_kind = v.get("kind").and_then(|k| k.as_str()).is_some_and(|k| serde_json::from_value::<Kind>(k.into()).is_err());
+        if unknown_kind {
+            left_out += 1;
+            continue;
+        }
+        match serde_json::from_value(v) {
+            Ok(e) => data.entries.push(e),
+            Err(_) => {
+                data.wipe();
+                return Err(Error::Corrupt);
+            }
+        }
+    }
+    Ok((data, left_out))
+}
+
+/// The items of the vault itself: all of them, or none (an item left out would be gone at the next save).
+fn decrypt_all(file: &[u8], key: &[u8; 32]) -> Result<Data, Error> {
+    match decrypt(file, key)? {
+        (data, 0) => Ok(data),
+        (mut data, _) => {
+            data.wipe();
+            Err(Error::Newer)
+        }
+    }
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| Error::Io(e.to_string()))?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| Error::Io(e.to_string()))?;
+    // "backup.ppw.tmp", never "backup.tmp": that one may be a file of the person's, next to a backup they save
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        // on the disk before it replaces the vault: a power cut right after must not leave an empty vault
+        f.sync_all()
+    };
+    write().map_err(|e| Error::Io(e.to_string()))?;
     std::fs::rename(&tmp, path).map_err(|e| Error::Io(e.to_string()))
 }
 
@@ -444,6 +499,93 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// A backup's header says how hard Argon2 works. Every file Plume ever wrote asks 64 MiB, 3 passes, 1 lane; one
+    /// asking 1 GiB and 64 passes froze the window for a minute (or ended the app when the memory was not there).
+    #[test]
+    fn hostile_kdf_settings_are_refused() {
+        const MIB: u32 = 1024;
+        for ok in [KDF, (64 * MIB, 3, 1), (1024, 1, 1), (256 * MIB, 3, 1), (128 * MIB, 6, 4)] {
+            assert!(kdf_allowed(ok), "{ok:?} refused");
+        }
+        for bad in [
+            (1024 * MIB, 64, 1),
+            (1024 * MIB, 1, 1),
+            (512 * MIB, 3, 1),
+            (64 * MIB, 64, 1),
+            (64 * MIB, 13, 1),
+            (256 * MIB, 10, 1),
+            (64 * MIB, 3, 17),
+            (4, 1, 1),
+            (64 * MIB, 0, 1),
+        ] {
+            assert!(!kdf_allowed(bad), "{bad:?} allowed");
+        }
+    }
+
+    /// The same, the whole way: a file asking 1 GiB and 64 passes is refused at once, Argon2 never runs.
+    #[test]
+    fn hostile_backup_is_refused_at_once() {
+        let path = temp("hostile");
+        let mut v = Vault::new(path.clone());
+        v.create("test master").unwrap();
+        v.lock();
+        let mut bad = std::fs::read(&path).unwrap();
+        bad[4..8].copy_from_slice(&(1024u32 * 1024).to_le_bytes());
+        bad[8..12].copy_from_slice(&64u32.to_le_bytes());
+        std::fs::write(&path, &bad).unwrap();
+        let t = std::time::Instant::now();
+        let r = Vault::read_other(&path, "test master").map(|_| ());
+        let took = t.elapsed();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(r, Err(Error::Corrupt));
+        assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    }
+
+    /// A file sealed like the vault but holding this JSON (what a later version may write).
+    fn write_json(path: &Path, pw: &str, json: &str) {
+        let mut v = Vault::new(path.to_path_buf());
+        v.create(pw).unwrap();
+        let (key, header) = (v.key.clone().unwrap(), v.header.as_ref().unwrap().bytes);
+        let nonce = random(12);
+        let ct = seal(&key, &nonce, &header, json.as_bytes());
+        std::fs::write(path, [header.as_slice(), &nonce, &ct].concat()).unwrap();
+    }
+
+    /// A backup made by a later version, holding a kind of item this version does not know: the items it knows are
+    /// restored and the others counted, instead of "not a Plume Passwords backup".
+    #[test]
+    fn backup_from_a_newer_version() {
+        let path = temp("newer");
+        let json = r#"{"entries":[{"id":"a1","kind":"login","title":"Mail","password":"pw-1","future_field":7},
+            {"id":"b2","kind":"passkey","title":"Future thing","password":"pw-2"},
+            {"id":"c3","kind":"note","title":"Wifi","notes":"on the router"}],"folders":["Work"]}"#;
+        write_json(&path, "test master", json);
+        let r = Vault::read_other(&path, "test master").map(|(d, left)| (d.entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>(), d.folders, left));
+        // as the vault itself, it is not opened: saving would drop the item this version does not know
+        let mut v = Vault::new(path.clone());
+        let unlocked = v.unlock("test master");
+        let (still_wrong, damaged) = (Vault::read_other(&path, "not it").err(), {
+            write_json(&path, "test master", r#"{"entries":[{"id":"x","kind":"login","title":7}]}"#);
+            Vault::read_other(&path, "test master").err()
+        });
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(r, Ok((vec!["Mail".to_string(), "Wifi".to_string()], vec!["Work".to_string()], 1)));
+        assert_eq!((unlocked, v.unlocked(), v.data.entries.len()), (Err(Error::Newer), false, 0));
+        // a wrong password and a damaged item still say so
+        assert_eq!((still_wrong, damaged), (Some(Error::Wrong), Some(Error::Corrupt)));
+    }
+
+    /// For the window's test script (`cargo test -- --ignored write_newer_backup`): writes to PLUME_PW_NEWER_OUT a
+    /// backup made "by a later version" (master password "newer master 3333"): one login, one unknown item.
+    #[test]
+    #[ignore]
+    fn write_newer_backup() {
+        let path = PathBuf::from(std::env::var_os("PLUME_PW_NEWER_OUT").expect("PLUME_PW_NEWER_OUT"));
+        let json = r#"{"entries":[{"id":"n1","kind":"login","title":"Forum","username":"me","password":"pw-n"},
+            {"id":"n2","kind":"passkey","title":"Future thing"}],"folders":[]}"#;
+        write_json(&path, "newer master 3333", json);
+    }
+
     #[test]
     fn merge_keeps_newer() {
         let mut a = Data::default();
@@ -461,6 +603,51 @@ mod tests {
         assert_eq!(a.entries.len(), 2);
         assert_eq!(a.entries[0].title, "one, newer");
         assert_eq!(a.folders, vec!["Work".to_string()]);
+    }
+
+    /// A backup saved as "backup.ppw" must not take the place of the person's own "backup.tmp" next to it.
+    #[test]
+    fn writing_leaves_other_files_alone() {
+        let path = temp("other");
+        let dir = path.parent().unwrap().to_path_buf();
+        let theirs = dir.join("backup.tmp");
+        std::fs::write(&theirs, b"the person's own file").unwrap();
+        write_atomic(&dir.join("backup.ppw"), b"sealed bytes").unwrap();
+        let kept = std::fs::read(&theirs).ok();
+        let written = std::fs::read(dir.join("backup.ppw")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(written, b"sealed bytes");
+        assert_eq!(kept.as_deref(), Some(&b"the person's own file"[..]), "backup.tmp is gone");
+    }
+
+    /// Saving and opening the vault must not leave a secret in memory given back to Windows (where another read of
+    /// this process's memory, a crash dump or the page file would find it). The quote makes the JSON escape it.
+    #[test]
+    fn no_secret_left_in_freed_memory() {
+        const MARK: &str = "Qx7-leak-marker-vault";
+        let path = temp("leak");
+        let mut v = Vault::new(path.clone());
+        v.create("test master").unwrap();
+        for i in 0..40 {
+            let mut e = Entry::new(Kind::Login);
+            e.title = format!("Site {i}");
+            e.password = format!("{MARK}\"{i}");
+            e.notes = format!("line one\n{MARK} {i}\nline three");
+            v.data.entries.push(e);
+        }
+        let (r, saved) = crate::alloc::freed_with(MARK, || v.save());
+        r.unwrap();
+        v.lock();
+        let (r, opened) = crate::alloc::freed_with(MARK, || {
+            let mut w = Vault::new(path.clone());
+            let r = w.unlock("test master");
+            let n = w.data.entries.len();
+            drop(w);
+            r.map(|_| n)
+        });
+        assert_eq!(r, Ok(40));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!((saved, opened), (0, 0), "freed blocks still holding a secret (saving, opening)");
     }
 
     #[test]

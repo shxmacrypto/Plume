@@ -2,6 +2,225 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 1.9.0 - 2026-12-15
+
+**More than 150 fixes across the 21 apps, and your Plume apps can start with Windows.** Plume Task can open any Plume app you installed when you sign in. Plume Mail gets Bcc, Plume FEx reorders its tabs and checks a server's key before trusting it, Plume Drop sends whole folders, Plume Notepad prints, and the update screen can show a video. An early version of Plume Music for phones is in too, still being worked on.
+
+### Plume Task
+- **Add a Plume app**: on the Startup apps page, choose any Plume app you have installed and it opens by itself when you sign in to Windows; Plume Suite's *Startup and shortcuts* page shows it too. A Plume app's start can also be removed there, and it goes when the app is uninstalled.
+- **Restart as administrator**: to end a program that runs as administrator, or change a startup entry of all accounts, Plume Task can open again with administrator rights (Windows asks you first) and bring you back where you were.
+- *End task* ends a program's processes in the right order, so a helper no longer comes back the moment it is ended.
+- A startup entry whose path holds a Turkish İ no longer closes the Startup page.
+- The network graph no longer jumps when an adapter comes back (Wi-Fi after sleep).
+- The selection stays on screen when you move it with the keyboard.
+- The time since Windows started and the numbers are written the way your language writes them.
+
+### Plume Music
+- **Every playlist from a song's menu**: the menu lists as many playlists as the window has room for, and *More playlists…* shows the others. Only the first 8 were there, so a newer playlist could never get a song from a menu.
+- **The sidebar scrolls**: every playlist in it can be reached, even in a small window.
+- **Sleep timer at every window size**: when the player bar has no room for its button (under 1000 px wide), it is at the end of the *Play on* menu.
+- **Big libraries are much faster**: Home, Albums and Artists draw 8 to 60 times faster with thousands of songs.
+- **Gapless playback switched off** now leaves 2 seconds of silence between songs, as between the tracks of a CD (never with a crossfade, nor in a Jam). Before, switching it off changed nothing.
+- Shuffle plays the whole playlist: the songs placed before the one you picked were skipped. Turning shuffle off puts the order back, keeps the songs added meanwhile, and also works after a restart.
+- The Pause button of headphones and of Windows' media overlay no longer starts a song that was paused.
+- Switching off *Notifications* takes Plume Music out of Windows' media overlay at once.
+- A song whose file is gone is skipped with *File not found*, instead of stopping the music.
+- Some MP3 files showed a wrong length: it is now right.
+- An artist whose name holds a comma (*Tyler, The Creator*) keeps its whole name in Artists, the Recap and the mixes, and its page finds its songs.
+- An animated GIF background with an odd frame closed Plume Music at every launch: it now plays.
+- The listening history is no longer erased when another program held its file at start.
+- Putting back the other version of songs (explicit or clean) now works after the playlist changed; it said the songs were put back when they were not.
+- Songs on a drive that is unplugged, or on a network share that is away, are no longer removed from the library.
+- Lyrics files whose times are written another way (`[01:02:03]`, or with hours) are read.
+- Importing a YouTube channel's page adds only its videos, no longer playlists and channels as songs that cannot play.
+- Lyrics you pick while the search is still running are kept.
+- A Jam whose connection drops right at its start joins again by itself.
+- Discord: your status is sent again only when something changes (it was sent every 4 seconds while a song played), and its buttons are in your language.
+- Ctrl+N and Ctrl+I over an open window no longer keep the text of the one before (a link could become a playlist's name).
+- Now playing's Lyrics, Queue and Stage buttons no longer slip under the window's buttons in a narrow window, and the buttons under the lyrics stay inside their panel.
+- Long languages fit: *Clear queue*, the Recap's title, the share window and Settings in a small window.
+- Linking a phone works even when the phone scans the code the instant it appears.
+
+### Plume Suite
+- **The update screen can show a video**: a version can come with a short video, shown first. It is downloaded from the release on GitHub only when you press *Play the video*.
+- **Move to another PC**: a file that cannot be read now stops the save, with its name, instead of being left out without a word.
+- **Move to another PC**: saving asks you to close the apps whose data is open, as restoring does, instead of showing a Windows error.
+- **Move to another PC**: an undo stopped halfway can be run again without losing a file, and two names that differ only by an accented capital (É and é) are the same file: a second undo no longer deletes it.
+- **Move to another PC**: a file that grew during the save no longer makes the whole saved file impossible to open.
+- **Move to another PC**: a failed restore, or an undo, leaves no empty folder behind, and the Plume Viewer line says the truth: its settings stay with this PC's Viewer ID.
+- **Updates**: when an antivirus held the new version of a program during an update, the program could be left missing: the old one now comes back.
+- **Updates**: the new program is fully written to the disk before it replaces the old one, and a half-written file is removed when the disk is full.
+- **Updates**: a release whose name held a folder path could make the update write the installer outside Plume's updates folder: such a name is now refused before anything is downloaded.
+- The reason given on Plume Viewer's *Broken* card is in your language.
+- A removal you refuse no longer shows a second error message.
+- On the Today page, a long title is no longer cut in the middle of an accented letter or an emoji.
+- On a narrow update screen, the *Full release notes* link no longer covers the switch beside it.
+
+### Plume Web
+- **Saved passwords in sign-in boxes inside a frame** (a sign-in form embedded in a page): Plume Web offers and saves them for the frame's own site. It never fills one without you picking the login, and never in a private window.
+- In a private window, a peek used the normal profile and sent its cookies, and opening a peek as a tab or reopening a closed tab made normal tabs, recorded in the history: all of them stay private now.
+- A private tab's title no longer replaces a title in your history, and downloads made in a private window are no longer listed in normal windows.
+- Creating a password vault when one already exists (locked) no longer replaces it with an empty one: Plume Web asks you to unlock it.
+- Links inside a frame open again on a middle click, Ctrl+click or Shift+click.
+
+### Plume Mail
+- **Bcc**: a Bcc line beside Cc. The people in it get the message without the others seeing them, and your copies in Drafts and Sent keep it.
+- A badly written address in Bcc now stops the sending with a message, instead of being dropped without a word. A bad address in Cc is said to be in Cc, no longer in To.
+
+### Plume FEx
+- **Reorder tabs**: drag a tab, or press Ctrl+Shift+Page Up or Page Down.
+- **A server's key, checked first**: the first connection to a server shows its key and connects only if you choose *Trust*. A server whose key has changed is refused, with a warning. Before, a new server was trusted without a word.
+- **Download by dragging**: drag items of a server onto a folder of this PC in the window (another tab, the sidebar, a mini panel) and they are downloaded there.
+- A right-click on 30,000 selected folders took more than 3 minutes: now under 2 seconds. Past 1,000 items, the menu holds Windows' own commands and Plume FEx's, not those other programs add.
+- *Delete* from the right-click menu can be undone with Ctrl+Z, like the Delete key.
+- Extracting into a folder that holds a link (a junction) no longer writes through it into another place.
+- A protected or damaged archive says what is wrong: a compression method not supported yet, a damaged archive or a wrong password, or WinRAR's error.
+- In search results, a folder and a file with the same name are no longer mixed up by the right-click menu.
+- Server messages are in your language, and long error messages wrap instead of being cut.
+
+### Plume Viewer
+- Someone who knows your PC's ID can no longer keep you out by starting connections and leaving them unfinished.
+
+### Plume Drop
+- **Send a folder**: drop a folder on the window and it reaches the phone as one ZIP file, with its folders inside. Links and files that cannot be read are left out, and the window says so. A folder of more than 10,000 items, or more than 64 levels deep, is refused with a word.
+- **The phone page speaks the phone's language** when it is one of Plume's eleven, English otherwise.
+- More than 60 files dropped at once: the first 60 are offered and the window says how many were left out. It said they were all offered.
+- When the PC is busy, the phone page says so and tries again by itself.
+- Someone who has the code can no longer fill the PC with requests to connect.
+- A file received with a name Windows reserves (such as `COM¹` or `CONIN$`) is saved under a safe name.
+- A file of the folder named like a transfer in progress is no longer erased, and what a transfer cut by a crash left behind is removed at start, once a day old.
+
+### Plume Launcher
+- **The calculator in every language**: `20% von 150`, `5 kilómetros en millas`, `2 ore in minuti`, `150の20%` are understood whatever the launcher's language, full-width digits too.
+- **Windows settings in your own words**: the settings pages are found by everyday words of the eleven languages (`fondo de pantalla`, `Hintergrundbild`, `壁紙`).
+- A word typed in full now comes before a page name it only begins: *update* gives Windows Update first.
+- A long paste of brackets closed the launcher, and some sums inside sums froze it: neither happens now.
+
+### Plume Passwords
+- Auto-type checks the window in front before each step: if another window comes forward, typing stops, so a password can no longer go into a window that took the focus.
+- Locking the vault clears a password you copied at once.
+- Memory the app gives back is wiped first, so no copy of your secrets stays behind after saving, opening or importing.
+- Import: Bitwarden's custom fields and extra addresses go to the notes, logins with only a note are kept, and the message says how many rows were left out.
+- A backup with settings made to keep the PC busy for ever is refused at once, and opening a backup no longer freezes the window.
+- A backup made by a newer Plume Passwords restores what this version knows and counts the rest. A vault made by a newer version is not opened, so nothing in it is lost.
+- The vault is fully written to the disk before it replaces the old one, and a file beside a backup whose name ends in `.tmp` is left alone.
+
+### Plume Media
+- Leaving a video before it had loaded erased the point where you had stopped it: it is kept.
+- C on a video without subtitles no longer turns subtitles off for the next videos.
+- Untidy `.srt` files, and subtitles in Windows-1252 or UTF-16, are read.
+- A video shows only its own subtitles, no longer those of a longer name that starts like it (`Movie.part2.srt` for `Movie.mp4`).
+- A video whose picture changes size while it plays is now shown right.
+- A GIF that announces a huge size no longer closes Plume Media.
+- A damaged list of favorites and resume points is kept aside, and one another program holds is never written over: your favorites stay.
+- The 500 videos stopped last keep their place, and a video deleted from the PC's drives loses it at the next start.
+
+### Plume Clean
+- If a folder was swapped for a link (a junction) between the scan and the cleanup, files elsewhere could be deleted through it: every file and folder is now checked again just before it goes, and stays if its path leads somewhere else. The last copy of a duplicate stays too.
+- A temporary folder that is a link to another folder (Downloads, for example) is no longer offered as temporary files, and a scan started inside a protected folder (AppData, Windows, a `.git` folder) protects its content too.
+- The confirmation says that what the Recycle Bin cannot take (too big for it, or on a drive without one, like a network folder) is deleted for good.
+- A large file written again since the scan is kept.
+- A name ending in a dot or a space can no longer make Plume Clean remove the file next to it.
+
+### Plume Backup
+- A file whose name ended like Plume Backup's temporary files (`.plume-part`) was skipped, then deleted from the backup: it is now saved like any other, and a restore no longer destroys a file of that name on the PC.
+- A restore never writes into the backup, and brings back empty folders.
+- Names up to Windows' longest (255 characters) are backed up and restored.
+- A run that was interrupted and then resumed keeps only what the sources still hold, and finishes the folder of removed files once instead of making two.
+- A mirror whose last run was interrupted is shown as partly updated.
+- Hidden files and folders stay hidden in the backup and come back hidden.
+- When Plume Boost backs up your settings, Plume Backup's messages are in your language and the summary counts each file once.
+
+### Plume Clipboard
+- Pasting a hidden item (a password, a key) keeps it out of Windows' own clipboard history (Win+V) and cloud clipboard.
+- Big copies no longer freeze the window (40 copies of 2 MB froze it for seconds): the history is saved on its own thread, and search stays quick.
+- After a history that could not be read was set aside, new pictures no longer overwrite or delete its pictures. Pictures nothing refers to are cleaned at start.
+- Settings that cannot be read, or that another program holds, are kept aside, never replaced by the defaults.
+
+### Plume PDF
+- **More form fields**: radio buttons, drop-down lists (with *Other value…* where the list allows one of your own) and list boxes (several choices where allowed) can be filled. Read-only fields stay as they are.
+- Deleted or extracted pages leave nothing in the saved file: their content, filled values, notes and bookmarks are gone too. They stayed hidden inside it.
+- A password typed in a form's password field is no longer written into the saved file.
+- Merging two copies of the same form keeps each copy's answers apart.
+- A file whose bookmarks or fields loop on themselves no longer freezes Plume PDF.
+- The text of a long PDF, for search and selection, is read several times faster.
+
+### Plume Calendar
+- **Quick add in every language**: "Zahnarzt am Freitag um 15 Uhr", "Cumpleaños de Ana 20 de noviembre", "明日12:30に田中さんとランチ": the words of the eleven languages are understood, whatever the interface language. Japanese and Chinese need no spaces.
+- **Click a reminder**: a reminder shown as a Windows notification opens the event's day when you click it.
+- **First hour shown** (Settings): the hour where the week and day views open.
+- **Extra dates**: repeating events from other calendar apps that have dates added to their series (RDATE) are read, shown, moved and written back.
+- Moving a repeating event with *All events* moves its changed occurrences and its end date with it, and an all-day one now moves in every time zone.
+- Exported changed occurrences keep the form of their series, so other calendar apps put them in the right place.
+- Skipped dates and all-day end dates written in other forms by other apps are read right.
+- Many repeating events started long ago with a set number of times no longer freeze the view, and a subscription whose server answers drop by drop stops after two minutes.
+- A large calendar imports much faster (50,000 events: 1.5 s instead of 36).
+
+### Plume Convert
+- A `%` in a file or folder name no longer breaks exports to pictures and GIFs made from photos.
+- *Advanced*: MOV with Opus sound, which always failed, is refused before it starts.
+- The errors and notes of a conversion are in your language.
+- Closing the window during a conversion no longer leaves a half-made file, even when another program holds it for a moment.
+
+### Plume Notepad
+- **Print** (Ctrl+P, or *Print…* in the … menu): Windows' print dialog (printer, copies, some pages or the selection), then pages with margins, long lines wrapped, the file's name at the top and the page number at the bottom. Chinese, Japanese, Korean and emoji print too. *Print* in Explorer's menu of a text file prints with Plume Notepad when it replaces Notepad or opens your text files.
+- A sticky pads file that cannot be read no longer wipes your sticky pads: it is kept aside.
+- A tab restored at start keeps its file's own encoding and line endings, even when the file was rewritten while Plume Notepad was closed.
+- *Reopen as* another encoding keeps your unsaved changes in a new tab, and refuses files over 512 MB like opening does.
+- An unsaved tab whose backup another program held at start is kept for the next start.
+- Saving over a file read with bytes that are not valid in its encoding asks first: saved, they are gone for good. A file reloaded after a change on disk says so too.
+- Your tabs, sticky pads, settings and backups are fully written to the disk before they replace the old files.
+
+### Plume Cut
+- **Add and remove tracks**: *Add a track* in the timeline's tools, or a click on a track's name, adds a video, text or sound track. The same click removes a track, after a question when it holds clips; the main track always stays. Undo covers both.
+- **The sound of video clips**: a video clip with sound shows its sound wave on the timeline.
+- Closing during an export no longer leaves a half-made video.
+- Opening the project that is already open, right after a change, no longer loses that change.
+- A text with `%` or `\` no longer breaks the export, and a text of several lines is centred in the export as in the preview.
+- Text transitions are exported, and playing from inside a fade, a transition or a text animation shows what the export gives.
+- A frame FFmpeg cannot give (a video shorter than its sound) is no longer asked for again and again.
+- A file imported after an undo no longer shows the pictures of the one before.
+- Changing the frame rate keeps the playhead where it was.
+- Plume Cut's messages are in your language.
+
+### Plume Create
+- **Drop from Explorer**: pictures and Plume Create projects can be dropped on the window.
+- **Copy and paste**: Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste layers, and pictures to and from other apps.
+- **Unsaved work**: closing the window, starting another document or opening one asks first: *Save*, *Don't save* or *Cancel*.
+- "nan" typed in a value no longer breaks the project, and projects already saved that way open again, the empty values set back to their default (a message says which).
+- Exports go up to 16,000 px a side and are drawn in bands: a large export needs far less memory (about 120 MB more for 8000 × 8000).
+- Sharpen and blur no longer change at the edges of the view, of an export band or of a group.
+- Faint, see-through pixels keep their colour when a picture is opened or exported.
+
+### Plume Boost
+- The sign-in notice of graphics card tuning follows the language.
+- Undo deletes every copy of a power plan Plume Boost made, and the hidden High performance plan shows as On when it is active.
+- After an undo, the Graphics page no longer says your settings are applied at sign-in.
+- *Undo everything* after a change that could not be undone leaves no stale entry behind.
+- When the power plan used before was deleted since, undo makes Balanced active and says so.
+- The DirectX setting comes back exactly as it was, and the registry keys a change created are removed when empty.
+- Undo from the command line also clears the sign-in profile.
+
+### Plume Music: link a phone (early version)
+- **Phone** (Settings > Phone): *Link a phone* shows a code to scan with the phone's camera. The code works once, within 5 minutes, and the PC asks you to confirm the phone. From then on the phone lists your songs and playlists and asks for the ones it wants; the PC sends them straight to it, encrypted. The phone can only list and fetch your songs: it cannot change anything on the PC. Every linked phone is listed with its date and can be removed. Off by default.
+- **Away from home**: when the phone and the PC cannot reach each other directly (mobile data, the Wi-Fi of a gym or a cafe), the songs pass through Plume's relay, sealed so that the relay cannot read them. The page says which way is used, *Direct* or *Through the relay*. The relay carries about 60 songs a day for a PC; a direct connection has no limit.
+- **Keep serving my phone when I close Plume Music**: with this setting, closing the window leaves Plume Music near the clock, silent, so the phone can still fetch songs. The PC must be on and awake: Plume Music says so when the PC is set to go to sleep.
+- A song the phone cannot play as it is gets converted before it is sent (this needs FFmpeg; Plume Music says when it is missing).
+
+### Plume Music for phones (early version)
+- **In the phone's browser**, at plumeweb.netlify.app/musique: nothing to install, no account. Your library, liked songs, playlists, queue, lyrics that follow the song, artist and album pages, the community's playlists and your recap. English and French.
+- **Keep on this phone**: every playlist, album and song has one control that brings it from your PC and keeps it. Kept songs play anywhere, screen locked, with the lock screen's buttons and the cover. Kept lists stay up to date by themselves, on Wi-Fi only unless you allow mobile data, within the room you choose (1 to 10 GB, or no limit).
+- **Songs from the phone itself**: audio files chosen on the phone (MP3, M4A, FLAC, Ogg, WAV) are added to the library and play the same way.
+- **Search**: songs found through search play in YouTube's player, on screen. A phone stops that player when its screen locks; the page says so where it plays them, and *Keep on this phone* is the way around it.
+- **Private**: the library, the listens and the songs stay on the phone. *Export* gives one file to move them to another phone.
+
+### Behind the scenes
+- The link between the phone and the PC is tested from end to end at each release: pairing, a refused phone, a song brought directly and through the relay, a connection cut in the middle, and the limits.
+
+### All apps
+- In text boxes of several lines, Ctrl+Backspace no longer erases the end of the line above.
+- Every new text of this version is in the eleven languages.
+
 ## 1.8.1 - 2026-12-08
 
 **Play on another device, a clearer import, and the rest of the security review.** Plume Music can send its sound to any output of the PC and connect a paired Bluetooth speaker by itself. The points the review of 1.8.0 had left open are fixed.

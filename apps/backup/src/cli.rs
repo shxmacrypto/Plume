@@ -15,7 +15,7 @@
 
 use crate::{
     engine::{self, Fail, Mode, Plan, Report, Schedule},
-    i18n::french,
+    i18n::{fill, tr},
     settings::{Last, Store, fail_code},
     sys,
 };
@@ -48,10 +48,6 @@ pub struct Answer {
     pub message: String,
 }
 
-fn tf(en: &'static str, fr: &'static str) -> &'static str {
-    if french() { fr } else { en }
-}
-
 /// Reads `--ensure-plan` / `--run-plan` and their values. `Err`: those options, but incomplete (exit code 2).
 pub fn parse(args: &[String]) -> Option<Result<Cli, String>> {
     let pos = |flag: &str| args.iter().position(|a| a.eq_ignore_ascii_case(flag));
@@ -78,22 +74,9 @@ pub fn parse(args: &[String]) -> Option<Result<Cli, String>> {
     None
 }
 
+/// The same words as in the window, so every language has them.
 pub fn fail_text(f: &Fail) -> String {
-    match f {
-        Fail::Overlap => tf("The backup can't be inside the folder it backs up.", "La sauvegarde ne peut pas être dans le dossier qu'elle sauvegarde.").into(),
-        Fail::SourceMissing(p) => format!("{} {}", tf("The folder to back up is missing:", "Le dossier à sauvegarder est absent :"), p.display()),
-        Fail::DestMissing => tf("The destination is not available.", "La destination n'est pas disponible.").into(),
-        Fail::DestFull => tf("The destination is full.", "La destination est pleine.").into(),
-        Fail::NoSources => tf("No folder to back up.", "Aucun dossier à sauvegarder.").into(),
-        Fail::NoDest => tf("No destination.", "Aucune destination.").into(),
-        Fail::Stopped => tf("Stopped.", "Arrêtée.").into(),
-        Fail::Link(p) => format!(
-            "{} {}",
-            tf("The backup folder holds a link that Plume Backup did not make:", "Le dossier de sauvegarde contient un lien que Plume Backup n'a pas créé :"),
-            p.display()
-        ),
-        Fail::Io(e) => e.clone(),
-    }
+    crate::ui::App::fail_text(f)
 }
 
 fn find<'a>(store: &'a Store, name: &str) -> Option<&'a Plan> {
@@ -105,10 +88,10 @@ fn find<'a>(store: &'a Store, name: &str) -> Option<&'a Plan> {
 pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool), String> {
     let name = a.name.trim();
     if name.is_empty() {
-        return Err(tf("The plan needs a name.", "Le plan doit avoir un nom.").into());
+        return Err(tr("The plan needs a name.").into());
     }
     if !a.source.is_absolute() || !a.dest.is_absolute() {
-        return Err(tf("The folders must be full paths.", "Les dossiers doivent être des chemins complets.").into());
+        return Err(tr("The folders must be full paths.").into());
     }
     if !a.source.is_dir() {
         return Err(fail_text(&Fail::SourceMissing(a.source.clone())));
@@ -160,10 +143,10 @@ pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool),
 /// The plan a `--run-plan` names, ready to run: its id and copy. Paused plans are refused (the user paused them).
 pub fn runnable(store: &Store, name: &str) -> Result<Plan, String> {
     let Some(plan) = find(store, name) else {
-        return Err(format!("{} \"{name}\"", tf("No plan named", "Aucun plan nommé")));
+        return Err(fill(tr("No plan named “{}”"), &[name]));
     };
     if plan.paused {
-        return Err(tf("This plan is paused in Plume Backup.", "Ce plan est en pause dans Plume Backup.").into());
+        return Err(tr("This plan is paused in Plume Backup.").into());
     }
     Ok(plan.clone())
 }
@@ -189,11 +172,14 @@ pub fn record(store: &mut Store, id: u64, now: u64, result: &Result<Report, Fail
 }
 
 pub fn report_text(r: &Report) -> String {
-    if french() {
-        format!("{} fichiers, {} copiés, {} inchangés, {} erreurs", r.files, r.copied, r.linked + r.unchanged, r.errors.len())
-    } else {
-        format!("{} files, {} copied, {} unchanged, {} errors", r.files, r.copied, r.linked + r.unchanged, r.errors.len())
-    }
+    // (`unchanged` already counts the files shared with the previous version: `linked` is a part of it)
+    let n = [r.files, r.copied, r.unchanged, r.errors.len() as u64].map(|n| n.to_string());
+    fill(tr("Files: {}, copied: {}, unchanged: {}, errors: {}"), &[&n[0], &n[1], &n[2], &n[3]])
+}
+
+/// What `--ensure-plan` answers when it worked.
+pub fn ensure_text(changed: bool) -> String {
+    if changed { tr("Plan saved.") } else { tr("Plan already up to date.") }.into()
 }
 
 // ───────────────────────── the window's side ─────────────────────────
@@ -270,7 +256,7 @@ fn here(cli: &Cli) -> Result<String, String> {
             if changed {
                 store.save();
             }
-            Ok(if changed { tf("Plan saved.", "Plan enregistré.") } else { tf("Plan already up to date.", "Plan déjà à jour.") }.into())
+            Ok(ensure_text(changed))
         }
         Cli::Run(name) => {
             let plan = runnable(&Store::load(), name)?;
@@ -292,7 +278,7 @@ fn handed(cli: &Cli, w: &plume_ui::Window) -> Result<String, String> {
     let file = answer_file(&nonce);
     let _ = std::fs::remove_file(&file);
     if !w.send_text(&message(cli, &nonce)) {
-        return Err(tf("Plume Backup is running but did not answer.", "Plume Backup tourne mais n'a pas répondu.").into());
+        return Err(tr("Plume Backup is running but did not answer.").into());
     }
     // a backup can be queued behind another one: wait as long as the window is there (30 minutes at most)
     let limit = if matches!(cli, Cli::Ensure(_)) { Duration::from_secs(20) } else { Duration::from_secs(30 * 60) };
@@ -303,11 +289,11 @@ fn handed(cli: &Cli, w: &plume_ui::Window) -> Result<String, String> {
             return if a.ok { Ok(a.message) } else { Err(a.message) };
         }
         if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(w.hwnd)) }.as_bool() {
-            return Err(tf("Plume Backup closed before answering.", "Plume Backup s'est fermé avant de répondre.").into());
+            return Err(tr("Plume Backup closed before answering.").into());
         }
         std::thread::sleep(Duration::from_millis(150));
     }
-    Err(tf("Plume Backup did not finish in time.", "Plume Backup n'a pas fini à temps.").into())
+    Err(tr("Plume Backup did not finish in time.").into())
 }
 
 pub fn new_id() -> u64 {
@@ -353,6 +339,43 @@ mod tests {
         assert!(parse(&args(&["--run-plan"])).unwrap().is_err());
         assert!(parse(&args(&["--ensure-plan", "X", "--source", "a", "--dest", "b", "--keep", "many"])).unwrap().is_err());
         assert!(parse(&args(&["--run"])).is_none());
+    }
+
+    /// The messages other Plume apps show (Plume Boost) speak every language: each one goes through `tr` and has its
+    /// arm in the French table of i18n.rs, which is where tools/i18n finds the texts to translate.
+    #[test]
+    fn every_message_goes_through_the_app_tables() {
+        let code = include_str!("cli.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains("tf("), "an English/French pair that the other languages never see");
+        assert!(!code.contains("french()"), "a text written for English and French only");
+        let table = include_str!("i18n.rs");
+        let mut n = 0;
+        for rest in code.split("tr(\"").skip(1) {
+            let en = &rest[..rest.find('"').unwrap()];
+            assert!(table.contains(&format!("\"{en}\" =>")), "not in the table: {en}");
+            n += 1;
+        }
+        assert!(n >= 9, "{n} texts");
+    }
+
+    /// The summary Plume Boost shows: a file shared with the previous version is counted once as unchanged.
+    #[test]
+    fn the_summary_counts_each_file_once() {
+        let d = tmp("summary");
+        let src = d.join("Snapshots");
+        for i in 0..3 {
+            std::fs::create_dir_all(src.join(format!("s{i}"))).unwrap();
+            std::fs::write(src.join(format!("s{i}")).join("registry.reg"), format!("snapshot {i}")).unwrap();
+        }
+        let mut store = Store::default();
+        ensure(&mut store, &Ensure { name: "P".into(), source: src, dest: d.join("Backups"), keep: None }, 1).unwrap();
+        let plan = runnable(&store, "P").unwrap();
+        let now = engine::now();
+        run_once(&plan, now).unwrap();
+        let r = run_once(&plan, now + 1).unwrap();
+        let numbers: Vec<u64> = report_text(&r).split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
+        assert_eq!(numbers, vec![3, 0, 3, 0], "files, copied, unchanged, errors: {}", report_text(&r));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

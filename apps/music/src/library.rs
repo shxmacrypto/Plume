@@ -328,11 +328,12 @@ impl Library {
             .collect()
     }
 
-    /// Artists and how many songs each has.
+    /// Artists and how many songs each has (a song counts for its first artist). The names are cut as the artist page
+    /// cuts them (`artist::names`): "Tyler, The Creator" stays one artist, the page of the name finds its songs.
     pub fn artists(&self) -> Vec<(String, usize)> {
         let mut map: HashMap<String, (String, usize)> = HashMap::new();
         for t in self.songs() {
-            let name = t.artist.split([',', '&']).next().unwrap_or("").trim().to_string();
+            let name = crate::artist::names(&t.artist, &t.key).into_iter().next().unwrap_or_default().trim().to_string();
             if name.is_empty() {
                 continue;
             }
@@ -428,10 +429,27 @@ impl Library {
         let all = std::mem::take(&mut self.swaps);
         let n = all.len();
         for s in all.into_iter().rev() {
-            for (pid, i) in &s.places {
-                if let Some(k) = self.playlists.iter_mut().find(|p| p.id == *pid).and_then(|p| p.tracks.get_mut(*i))
-                    && *k == s.new
-                {
+            // per playlist, as many places as were changed: where it was put when it is still there, else another place
+            // of the new version in that playlist (the person moved songs, added or removed some since)
+            let mut ids: Vec<&String> = Vec::new();
+            for (pid, _) in &s.places {
+                if !ids.contains(&pid) {
+                    ids.push(pid);
+                }
+            }
+            for pid in ids {
+                let Some(p) = self.playlists.iter_mut().find(|p| p.id == *pid) else { continue };
+                let at: Vec<usize> = s.places.iter().filter(|(x, _)| x == pid).map(|(_, i)| *i).collect();
+                let mut left = at.len();
+                for i in at {
+                    if let Some(k) = p.tracks.get_mut(i)
+                        && *k == s.new
+                    {
+                        *k = s.old.clone();
+                        left -= 1;
+                    }
+                }
+                for k in p.tracks.iter_mut().filter(|k| **k == s.new).take(left) {
                     *k = s.old.clone();
                 }
             }
@@ -449,11 +467,19 @@ impl Library {
         n
     }
 
-    /// Files that disappeared: the song stays (with its YouTube source if it has one) but loses its file.
+    /// Files that disappeared: the song stays (with its YouTube source if it has one) but loses its file. A file whose
+    /// music folder, or whose drive or network share, is not there now (a USB drive unplugged) is away, not gone: its
+    /// song stays as it is, plays and dates with it, and plays again once the drive is back.
     pub fn forget_missing(&mut self) {
+        let missing: Vec<&PathBuf> = self.folders.iter().filter(|f| !f.is_dir()).collect();
+        let mut roots: HashMap<PathBuf, bool> = HashMap::new();
+        let mut away = |p: &Path| {
+            let root: PathBuf = p.components().take_while(|c| matches!(c, std::path::Component::Prefix(_) | std::path::Component::RootDir)).collect();
+            missing.iter().any(|f| p.starts_with(f)) || (!root.as_os_str().is_empty() && !*roots.entry(root).or_insert_with_key(|r| r.exists()))
+        };
         let mut gone = Vec::new();
         for t in self.tracks.values_mut() {
-            if t.path.as_ref().is_some_and(|p| !p.is_file()) {
+            if t.path.as_ref().is_some_and(|p| !p.is_file() && !away(p)) {
                 t.path = None;
                 if !t.playable() && !t.liked {
                     gone.push(t.key.clone());
@@ -696,6 +722,84 @@ mod tests {
         assert_eq!(l.playlist(&id).unwrap().tracks, before_tracks);
         assert!(l.tracks["yt:clean"].liked && !l.tracks["yt:dirty"].liked && l.tracks["yt:dirty"].plays == 0);
         assert!(l.swaps.is_empty());
+    }
+
+    /// An artist whose own name holds a comma or an "&" ("Tyler, The Creator", "Earth, Wind & Fire") is one artist in
+    /// the library's Artists, under that whole name: the name its artist page looks for (a card "Tyler" led to a page
+    /// without its songs).
+    #[test]
+    fn an_artist_whose_name_holds_a_comma() {
+        crate::artist::learn("yt:libpk000001", vec![("Paper, The Kettle".into(), "UCpk".into()), ("Lou Gravel".into(), "UClg".into())]);
+        crate::artist::learn("yt:libpk000002", vec![("Paper, The Kettle".into(), "UCpk".into())]);
+        let mut l = Library::default();
+        for (k, artist) in [
+            ("yt:libpk000001", "Paper, The Kettle, Lou Gravel"),
+            ("yt:libpk000002", "Paper, The Kettle"),
+            ("f:C:\\m\\x.mp3", "Mina Volt & Dee Ombre"),
+            ("f:C:\\m\\y.mp3", "Mina Volt"),
+        ] {
+            l.upsert(Track { key: k.into(), title: "Hum".into(), artist: artist.into(), liked: true, ..Default::default() });
+        }
+        assert_eq!(l.artists(), [("Mina Volt".to_string(), 2), ("Paper, The Kettle".to_string(), 2)]);
+        // the same name the artist page asks for
+        assert_eq!(crate::artist::names("Paper, The Kettle, Lou Gravel", "yt:libpk000001")[0], "Paper, The Kettle");
+    }
+
+    /// A music folder that is not there at launch (a USB drive unplugged, a network share away) is away, not emptied:
+    /// its songs stay with their plays, dates and file (the scan at every launch used to forget them, and they came back
+    /// later as new songs, never played). A file gone from a folder that is there is forgotten, as before.
+    #[test]
+    fn songs_of_a_folder_that_is_away_are_kept() {
+        let d = scratch("away");
+        let here = d.join("here");
+        std::fs::create_dir_all(&here).unwrap();
+        let away = d.join("unplugged");
+        // a drive letter that is not on this PC
+        let no_drive = (b'D'..=b'Z').rev().map(|c| PathBuf::from(format!("{}:\\", c as char))).find(|p| !p.exists()).expect("a free drive letter");
+        let mut l = Library { folders: vec![here.clone(), away.clone(), no_drive.join("Music")], ..Default::default() };
+        let song = |p: PathBuf| Track { key: format!("f:{}", p.display()), title: "Hum".into(), path: Some(p), added: 100, plays: 7, ..Default::default() };
+        for p in [away.join("Band").join("a.mp3"), no_drive.join("Music").join("b.mp3"), no_drive.join("Elsewhere").join("c.mp3"), here.join("gone.mp3")] {
+            l.upsert(song(p));
+        }
+        l.forget_missing();
+        assert_eq!(l.tracks.len(), 3, "{:?}", l.tracks.keys().collect::<Vec<_>>());
+        assert!(!l.tracks.contains_key(&format!("f:{}", here.join("gone.mp3").display())), "gone from a folder that is there: forgotten");
+        for t in l.tracks.values() {
+            assert!(t.path.is_some() && t.plays == 7 && t.added == 100, "{t:?}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Songs replaced by their other version are put back even when the playlist changed since (a song moved, one added
+    /// above it, one removed): "Songs put back" must be true.
+    #[test]
+    fn versions_are_put_back_after_the_playlist_changed() {
+        let mut l = Library::default();
+        for k in ["yt:a", "yt:b", "yt:clean", "yt:c", "yt:d"] {
+            l.upsert(Track { key: k.into(), title: k.into(), added: 100, ..Default::default() });
+        }
+        let id = l.new_playlist("Mix");
+        l.playlist_mut(&id).unwrap().tracks = vec!["yt:a".into(), "yt:clean".into(), "yt:b".into(), "yt:clean".into()];
+        let other = l.new_playlist("Other");
+        l.playlist_mut(&other).unwrap().tracks = vec!["yt:c".into(), "yt:clean".into()];
+        assert!(l.swap("yt:clean", Track { key: "yt:dirty".into(), title: "Dirty".into(), explicit: true, ..Default::default() }));
+        // days later: the first one moved to the top, a song added above the other; in "Other", the song before removed
+        l.playlist_mut(&id).unwrap().tracks = vec!["yt:dirty".into(), "yt:d".into(), "yt:a".into(), "yt:b".into(), "yt:dirty".into()];
+        l.playlist_mut(&other).unwrap().tracks = vec!["yt:dirty".into()];
+        assert_eq!(l.undo_swaps(), 1);
+        assert_eq!(l.playlist(&id).unwrap().tracks, ["yt:clean", "yt:d", "yt:a", "yt:b", "yt:clean"]);
+        assert_eq!(l.playlist(&other).unwrap().tracks, ["yt:clean"]);
+        // a place the person emptied since (the song removed from the playlist) stays empty
+        let mut l2 = Library::default();
+        for k in ["yt:a", "yt:clean"] {
+            l2.upsert(Track { key: k.into(), title: k.into(), ..Default::default() });
+        }
+        let p = l2.new_playlist("P");
+        l2.playlist_mut(&p).unwrap().tracks = vec!["yt:clean".into(), "yt:a".into()];
+        assert!(l2.swap("yt:clean", Track { key: "yt:dirty".into(), title: "Dirty".into(), ..Default::default() }));
+        l2.playlist_mut(&p).unwrap().tracks = vec!["yt:a".into()];
+        l2.undo_swaps();
+        assert_eq!(l2.playlist(&p).unwrap().tracks, ["yt:a"]);
     }
 
     #[test]

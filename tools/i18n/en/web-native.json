@@ -73,6 +73,11 @@
    "fr": "Plume : remplir votre mot de passe sur {site}"
   },
   {
+   "id": 44,
+   "en": "A password vault already exists: unlock it with its master password.",
+   "fr": "Un coffre à mots de passe existe déjà : déverrouillez-le avec son mot de passe maître."
+  },
+  {
    "id": 41,
    "en": "Not secure",
    "fr": "Non sécurisé"

@@ -112,6 +112,29 @@ impl Measure {
         m
     }
 
+    /// Widths measured on another device (a printer): `w` gives the width of a character in its units. Every
+    /// character of `text` is measured once here, so that `wrap` cuts the rows as that device will draw them.
+    pub fn with_widths(text: &str, w: impl Fn(char) -> f32) -> Measure {
+        let mut m = Measure::fixed(w('M'));
+        for i in 32..127u8 {
+            m.ascii[i as usize] = w(i as char);
+        }
+        let space = m.ascii[32];
+        for i in (0..32).chain(127..128) {
+            m.ascii[i] = w(shown(char::from(i as u8))).max(space);
+        }
+        m.tab_w = space * TAB;
+        {
+            let mut others = m.others.borrow_mut();
+            for c in text.chars() {
+                if !c.is_ascii() && !others.contains_key(&c) {
+                    others.insert(c, w(shown(c)));
+                }
+            }
+        }
+        m
+    }
+
     /// (width, height) of a short text in this font.
     fn measure_str(&self, s: &str) -> (f32, f32) {
         let (Some(dw), Some(f)) = (&self.dw, &self.format) else { return (self.size * 0.6 * s.chars().count() as f32, self.line_h) };

@@ -22,6 +22,7 @@ mod i18n_more;
 mod layout;
 mod model;
 mod pads;
+mod print;
 mod registry;
 mod search;
 mod store;
@@ -100,19 +101,58 @@ fn unregister() {
     }
 }
 
+/// `/p` and `/pt`: the files printed without a window, as Windows Notepad does. The exit code: 0 printed, 1 not
+/// (what went wrong is said in a message box; a test build writes it on the error output instead).
+fn print_files(files: &[String], to: &print::To) -> i32 {
+    unsafe {
+        let _ = OleInitialize(None);
+    }
+    let set = store::Settings::load(&store::dir());
+    i18n::set(&set.lang);
+    let family = Gfx::new().map_or_else(|_| "Consolas".to_string(), |g| model::print_font(&g, &set));
+    let mut code = 0;
+    for f in files {
+        match print::print_file(std::path::Path::new(f), to, &family) {
+            Ok(n) => eprintln!("printed {n} pages of {f}"),
+            Err(p) => {
+                code = 1;
+                eprintln!("not printed: {f}: {p:?}");
+                if p != print::Problem::Cancelled && cfg!(not(feature = "test-hook")) {
+                    let text = windows::core::HSTRING::from(print::message(&p));
+                    unsafe {
+                        MessageBoxW(None, &text, w!("Plume Notepad"), MB_OK | MB_ICONWARNING);
+                    }
+                }
+            }
+        }
+    }
+    code
+}
+
 /// What the command line asks for.
 #[derive(Debug, Default, PartialEq)]
 struct Args {
     files: Vec<String>,
     background: bool,
     pad: bool,
+    /// `/p` or `/pt` (Windows Notepad's switches, "Print" in Explorer): the file printed, no window.
+    print: Option<print::To>,
 }
 
 fn parse_args(raw: &str, args: &[String]) -> Args {
     let mut a = Args::default();
     let lower = raw.to_ascii_lowercase();
     if let Some(i) = lower.find("--ifeo") {
-        a.files.extend(registry::ifeo_file(&raw[i + 6..]));
+        let (file, print) = registry::ifeo_args(&raw[i + 6..]);
+        a.files.extend(file);
+        a.print = print;
+        return a;
+    }
+    // Windows Notepad's print switches given to Plume Notepad itself ("Print" on a file it is the default app of)
+    if args.first().is_some_and(|s| s.eq_ignore_ascii_case("/p") || s.eq_ignore_ascii_case("/pt")) {
+        let (file, print) = registry::notepad_args(raw);
+        a.files.extend(file);
+        a.print = print;
         return a;
     }
     for s in args {
@@ -148,6 +188,11 @@ fn main() {
     let a = parse_args(&sys::raw_args(), &args);
     // the paths as this launch sees them (the running Plume Notepad has another current folder)
     let files: Vec<String> = a.files.iter().map(|f| std::path::absolute(f).map(|p| p.display().to_string()).unwrap_or_else(|_| f.clone())).collect();
+    if let Some(to) = &a.print
+        && !files.is_empty()
+    {
+        std::process::exit(print_files(&files, to));
+    }
     let testing = std::env::var_os("PLUME_NOTEPAD_TEST_PORT").is_some();
     // the running Plume Notepad would not take the message (it runs as administrator: Windows drops messages
     // sent up to it): this launch opens its own window, with its own tabs so the two never write over each other
@@ -335,6 +380,8 @@ fn main() {
     test_hook::start(win, sh.clone());
     window::run();
     sys::tray_remove(hwnd);
+    // a print job still being written is not cut off
+    print::wait(std::time::Duration::from_secs(120));
     // the graphics objects are not dropped one by one after the loop: quitting at once
     std::process::exit(0);
 }
@@ -346,12 +393,31 @@ mod tests {
     #[test]
     fn command_lines() {
         let a = parse_args(r#""C:\a\plume-notepad.exe" x"#, &["x.txt".into(), "--background".into()]);
-        assert_eq!(a, Args { files: vec!["x.txt".into()], background: true, pad: false });
+        assert_eq!(a, Args { files: vec!["x.txt".into()], background: true, pad: false, print: None });
         // started by Windows in place of notepad.exe
         let a = parse_args(r#" --ifeo C:\Windows\System32\notepad.exe C:\notes\my list.txt"#, &[]);
         assert_eq!(a.files, vec![r"C:\notes\my list.txt".to_string()]);
         let a = parse_args(r#" --IFEO "C:\Windows\notepad.exe""#, &[]);
         assert!(a.files.is_empty());
         assert!(parse_args("", &["--pad".into()]).pad);
+    }
+
+    /// Explorer's "Print" on a .txt runs `notepad.exe /p <file>` (and "Print to" `/pt <file> <printer> …`): with the
+    /// replacement on, Windows starts Plume Notepad with that command line. It must print, not just open the file.
+    #[test]
+    fn print_switches_are_not_dropped() {
+        let print = parse_args(r#" --ifeo C:\Windows\System32\NOTEPAD.EXE /p C:\notes\my list.txt"#, &[]);
+        let open = parse_args(r#" --ifeo C:\Windows\System32\NOTEPAD.EXE C:\notes\my list.txt"#, &[]);
+        assert_ne!(print, open, "/p must print the file, not open it");
+        let print_to = parse_args(r#" --ifeo C:\Windows\System32\notepad.exe /pt "C:\notes\my list.txt" "Office Printer" "drv" "port""#, &[]);
+        assert_ne!(print_to, open, "/pt must print the file, not open it");
+        assert_eq!((print.files.as_slice(), print.print), (&[r"C:\notes\my list.txt".to_string()][..], Some(print::To::Default)));
+        assert_eq!(print_to.print, Some(print::To::Printer("Office Printer".into())));
+        assert_eq!(open.print, None);
+        // Plume Notepad's own "Print" verb (it is the default app for text files)
+        let own = parse_args(r#" /p "C:\notes\my list.txt""#, &["/p".into(), r"C:\notes\my list.txt".into()]);
+        assert_eq!((own.files, own.print), (vec![r"C:\notes\my list.txt".to_string()], Some(print::To::Default)));
+        let own = parse_args(r#" /PT "C:\a.txt" "Microsoft Print to PDF" "winspool" "PORTPROMPT:""#, &["/PT".into()]);
+        assert_eq!(own.print, Some(print::To::Printer("Microsoft Print to PDF".into())));
     }
 }

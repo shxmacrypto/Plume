@@ -81,5 +81,15 @@
  "79": "Y una actualización anterior.",
  "80": "Y {n} actualizaciones anteriores.",
  "81": "Todas las notas de la versión",
- "82": "Idioma de Windows"
+ "82": "Idioma de Windows",
+ "83": "La conexión desde algunos teléfonos aún no funciona.",
+ "84": "Las novedades, en vídeo",
+ "85": "Un vídeo corto de esta actualización. Solo se descarga cuando lo reproduces.",
+ "86": "Ver el vídeo",
+ "87": "Descargando el vídeo… {p} %",
+ "88": "Descargando el vídeo… {n} MB",
+ "89": "Abriendo el vídeo…",
+ "90": "No se pudo descargar el vídeo. Haz clic para volver a intentarlo.",
+ "91": "Este vídeo no se puede reproducir.",
+ "92": "Ver de nuevo"
 }

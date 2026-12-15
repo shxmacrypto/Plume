@@ -91,6 +91,28 @@ fn write(on: bool) {
     }
 }
 
+/// The registry is the truth: the value written from elsewhere (Plume Task's "Add a Plume app") is the person's
+/// choice to start, and a value Plume Suite wrote that is gone (removed in Plume Task) the choice not to.
+fn reconcile(present: bool, s: &mut State) {
+    if present {
+        s.startup_off = false;
+        s.startup_written = true;
+    } else if s.startup_written {
+        s.startup_off = true;
+        s.startup_written = false;
+    }
+}
+
+/// Brings the kept choice in line with the Run key (installed suite or tests only), and says whether Plume Suite
+/// starts with Windows.
+pub fn sync() -> bool {
+    if sandbox() || !can_register() {
+        return !State::load().startup_off;
+    }
+    let present = present();
+    !State::change(|s| reconcile(present, s)).startup_off
+}
+
 /// Le choix de la personne (interrupteur de Plume Suite).
 pub fn set(on: bool) {
     State::change(|s| {
@@ -265,7 +287,8 @@ impl Wait {
 
 /// `plume-suite.exe --startup` : ce qu'il y a à montrer, ou pourquoi il n'y a rien.
 pub fn run(dark: bool) -> Result<Found, Quiet> {
-    if State::load().startup_off {
+    // started by a value written from elsewhere (Plume Task): that is the person's choice now
+    if !sync() {
         return Err(Quiet::SwitchedOff);
     }
     if !crate::ui::checks_updates() {
@@ -348,6 +371,25 @@ mod tests {
         assert!(covers(screen, screen));
         assert!(!covers(RECT { left: -8, top: -8, right: 1928, bottom: 1040 }, screen)); // agrandie
         assert!(!covers(RECT { left: 100, top: 100, right: 900, bottom: 700 }, screen));
+    }
+
+    /// A start added in Plume Task after it was switched off here turns it on; removed there, off.
+    #[test]
+    fn the_run_key_is_the_truth() {
+        let off = State { startup_off: true, startup_written: false, seen: "1.9.0".into(), ..State::default() };
+        let mut s = off.clone();
+        reconcile(true, &mut s);
+        assert!(!s.startup_off && s.startup_written && s.seen == "1.9.0");
+        // written by Plume Suite, then removed elsewhere: off, and it stays off at the next update (`registered`)
+        let mut s = State { startup_written: true, ..State::default() };
+        reconcile(false, &mut s);
+        assert!(s.startup_off && !s.startup_written);
+        // never written (a development build, a first run): nothing decided here
+        for st in [State::default(), off] {
+            let mut s = st.clone();
+            reconcile(false, &mut s);
+            assert_eq!(s, st);
+        }
     }
 
     #[test]

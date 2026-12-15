@@ -22,6 +22,7 @@ mod i18n_more;
 mod import;
 mod jam;
 mod library;
+mod link;
 mod lyrics;
 mod mp4;
 mod net;
@@ -105,7 +106,12 @@ fn main() {
     // the buttons under the window's preview in the taskbar: given when the taskbar says its button is there,
     // redrawn with Windows' colors, and their clicks
     let (created, sender) = (taskbar::created_msg(), win.sender());
-    win.set_hook(Some(Rc::new(move |msg, wp, _lp| {
+    // (Settings > Phone: the close button may leave Plume Music near the clock, ui/phone_tray.rs)
+    let (tray_sender, hwnd_v) = (win.sender(), win.hwnd.0 as isize);
+    win.set_hook(Some(Rc::new(move |msg, wp, lp| {
+        if let Some(r) = ui::phone_tray::hook(windows::Win32::Foundation::HWND(hwnd_v as _), msg, lp, &tray_sender) {
+            return Some(r);
+        }
         if msg == created || msg == WM_SETTINGCHANGE || msg == WM_DPICHANGED {
             sender.send(move |h, _| {
                 if let Some(t) = ui::with_app(h).and_then(|app| app.thumb.as_mut()) {

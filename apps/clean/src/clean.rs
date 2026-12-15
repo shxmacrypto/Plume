@@ -1,7 +1,8 @@
 //! Cleanup suggestions and the cleanup itself.
 //!
 //! Each suggestion says what it is in plain words, how much space it holds, and is never ticked by default. Files go
-//! to the Recycle Bin (IFileOperation with FOF_ALLOWUNDO) unless the user turned that off. Places that belong to
+//! to the Recycle Bin (IFileOperation with FOF_ALLOWUNDO) unless the user turned that off; what the Recycle Bin cannot
+//! take (too big for it, a drive without one) Windows deletes for good, and the confirmation says so. Places that belong to
 //! Windows need administrator rights: the app says so and offers to restart elevated, it never asks silently.
 //!
 //! Sandbox: with PLUME_CLEAN_SANDBOX=<folder>, every place below lives inside that folder, the real Recycle Bin is
@@ -220,6 +221,17 @@ impl Places {
         v.retain(|p| !p.as_os_str().is_empty());
         v
     }
+    /// Folders whose content is never offered from a scan, whatever folder the scan started at: Windows, the program
+    /// folders, ProgramData, AppData (in the sandbox, the sandbox's own stand-ins).
+    pub fn system(&self) -> Vec<PathBuf> {
+        let mut v = vec![self.windows.clone(), self.program_data.clone(), self.local.clone()];
+        if self.sandbox.is_none() {
+            v.extend(["APPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| env_path(k)));
+            v.extend(env_path("USERPROFILE").map(|h| h.join("AppData")));
+        }
+        v.retain(|p| !p.as_os_str().is_empty());
+        v
+    }
     /// The stand-in for the Recycle Bin in the sandbox.
     pub fn fake_bin(&self) -> Option<PathBuf> {
         self.sandbox.as_ref().map(|d| d.join("RecycleBin"))
@@ -231,11 +243,13 @@ impl Places {
         let wer = |base: &Path| vec![base.join(r"Microsoft\Windows\WER\ReportArchive"), base.join(r"Microsoft\Windows\WER\ReportQueue")];
         match kind {
             Kind::Temp => {
-                if temp_folder_ok(&self.temp, &self.guarded()) {
-                    vec![self.temp.clone()]
-                } else {
-                    vec![]
-                }
+                let guarded = self.guarded();
+                // the folder the path really leads to passes the same rule: a Temp that is a junction to Documents
+                // is not a temporary folder
+                let real = std::fs::canonicalize(&self.temp).ok().map(|p| plain_path(&p));
+                let real_guarded: Vec<PathBuf> = guarded.iter().filter_map(|g| std::fs::canonicalize(g).ok()).map(|p| plain_path(&p)).collect();
+                let all_guarded: Vec<PathBuf> = guarded.iter().cloned().chain(real_guarded).collect();
+                if temp_folder_ok(&self.temp, &guarded) && real.is_some_and(|r| temp_folder_ok(&r, &all_guarded)) { vec![self.temp.clone()] } else { vec![] }
             }
             Kind::SystemTemp => vec![self.windows.join("Temp")],
             Kind::Browser(b) => browser_folders(l, b),
@@ -326,6 +340,38 @@ fn norm(p: &Path) -> String {
     p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
 }
 
+/// A path as `canonicalize` gives it (`\\?\C:\…`, `\\?\UNC\server\…`) written the usual way.
+fn plain_path(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+/// Which file or folder a path names right now: its volume and file index, the last part of the path not followed
+/// when it is a link or a junction (those have an index of their own). Recorded when an item is listed and compared
+/// again just before it is removed: a folder on the way swapped for a junction since leads to another file, so to
+/// another id, and nothing is removed.
+pub type FileId = (u32, u64);
+
+pub fn file_id(path: &Path) -> Option<FileId> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let f = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(7)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    crate::dupes::identity(&f)
+}
+
 /// Whether `temp` (TMP/TEMP) is clearly a temporary folder whose whole content may go: not a drive or share root,
 /// not one of the `guarded` folders nor a folder holding one of them, and named "Temp"/"Tmp" (or a numbered
 /// per-session folder inside one, as Remote Desktop makes). Anything else offers nothing to delete.
@@ -388,7 +434,12 @@ pub struct Item {
     pub selected: bool,
     /// Duplicates: the group, and whether this is the copy kept by "keep the oldest".
     pub group: u32,
+    /// The file it was when listed ([`file_id`]); removed only if the path still names that one.
+    pub id: Option<FileId>,
 }
+
+/// What a cleanup removes: the path, its size when listed, the file it was then.
+pub type Target = (PathBuf, u64, Option<FileId>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Blocked {
@@ -420,11 +471,11 @@ impl Suggestion {
         }
         if self.kind.review() { self.items.iter().filter(|i| i.selected).map(|i| i.size).sum() } else { self.size }
     }
-    pub fn to_remove(&self) -> Vec<(PathBuf, u64)> {
+    pub fn to_remove(&self) -> Vec<Target> {
         if self.kind == Kind::RecycleBin {
             return vec![];
         }
-        self.items.iter().filter(|i| !self.kind.review() || i.selected).map(|i| (i.path.clone(), i.size)).collect()
+        self.items.iter().filter(|i| !self.kind.review() || i.selected).map(|i| (i.path.clone(), i.size, i.id)).collect()
     }
 }
 
@@ -471,7 +522,8 @@ fn contents(folders: &[PathBuf]) -> Vec<Item> {
             let dir = meta.is_dir();
             let (size, _) = if dir { scan::size_of(&path) } else { (meta.len(), 1) };
             let mtime = meta.modified().map(filetime_of).unwrap_or(0);
-            v.push(Item { path, size, mtime, dir, selected: true, group: 0 });
+            let id = file_id(&path);
+            v.push(Item { path, size, mtime, dir, selected: true, group: 0, id });
         }
     }
     v
@@ -541,8 +593,8 @@ pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) 
     let mut items = match kind {
         Kind::RecycleBin => vec![],
         Kind::OldDownloads => old_downloads(&places.downloads, rules.old_days, rules.now),
-        Kind::Large => tree.map(|t| large_files(t, rules.large_bytes)).unwrap_or_default(),
-        Kind::EmptyFolders => tree.map(empty_folders).unwrap_or_default(),
+        Kind::Large => tree.map(|t| large_files(t, rules.large_bytes, places)).unwrap_or_default(),
+        Kind::EmptyFolders => tree.map(|t| empty_folders(t, places)).unwrap_or_default(),
         Kind::Duplicates => vec![],
         _ => {
             let mut v = contents(&places.folders(kind));
@@ -550,7 +602,8 @@ pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) 
                 let meta = std::fs::metadata(&f).ok();
                 let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
                 let mtime = meta.and_then(|m| m.modified().ok()).map(filetime_of).unwrap_or(0);
-                v.push(Item { path: f, size, mtime, dir: false, selected: true, group: 0 });
+                let id = file_id(&f);
+                v.push(Item { path: f, size, mtime, dir: false, selected: true, group: 0, id });
             }
             v
         }
@@ -582,7 +635,7 @@ pub fn with_duplicates(groups: &[crate::dupes::Group]) -> Suggestion {
     let mut items = Vec::new();
     for (g, group) in groups.iter().enumerate() {
         for (path, size, mtime) in group {
-            items.push(Item { path: path.clone(), size: *size, mtime: *mtime, dir: false, selected: false, group: g as u32 });
+            items.push(Item { path: path.clone(), size: *size, mtime: *mtime, dir: false, selected: false, group: g as u32, id: file_id(path) });
         }
     }
     // what could be freed: all copies but one
@@ -620,28 +673,47 @@ pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> {
             (meta.len(), meta.modified().map(filetime_of).unwrap_or(0))
         };
         if newest > 0 && newest < limit {
-            v.push(Item { path, size, mtime: newest, dir, selected: false, group: 0 });
+            let id = file_id(&path);
+            v.push(Item { path, size, mtime: newest, dir, selected: false, group: 0, id });
         }
     }
     v
 }
 
-pub fn large_files(tree: &Tree, min: u64) -> Vec<Item> {
+/// Whether a scan started at `root` lies inside a folder the app never offers from (Windows, the program folders,
+/// ProgramData, AppData, a folder whose name starts with a dot): then nothing of it is offered, since [`protected`]
+/// only sees the part of a path below the scanned folder.
+pub fn root_protected(root: &Path, places: &Places) -> bool {
+    let r = norm(root);
+    let dotted = root.components().any(|c| matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().starts_with('.')));
+    dotted || places.system().iter().map(|g| norm(g)).any(|g| !g.is_empty() && (r == g || r.starts_with(&format!("{g}\\"))))
+}
+
+pub fn large_files(tree: &Tree, min: u64, places: &Places) -> Vec<Item> {
+    if root_protected(&tree.root, places) {
+        return vec![];
+    }
     let mut v: Vec<Item> = tree
         .files_at_least(min)
         .into_iter()
         .filter(|&i| tree.node(i).flags & (scan::SYSTEM | scan::LINK | scan::CLOUD) == 0)
         .map(|i| (i, tree.path(i)))
         .filter(|(_, p)| !protected(p, &tree.root))
-        .map(|(i, path)| Item { path, size: tree.node(i).size, mtime: tree.node(i).mtime, dir: false, selected: false, group: 0 })
+        .map(|(i, path)| Item { path, size: tree.node(i).size, mtime: tree.node(i).mtime, dir: false, selected: false, group: 0, id: None })
         .collect();
     v.sort_by_key(|i| std::cmp::Reverse(i.size));
     v.truncate(500);
+    for i in v.iter_mut() {
+        i.id = file_id(&i.path);
+    }
     v
 }
 
 /// Files of the scan worth comparing for duplicates (path, size, mtime).
-pub fn duplicate_candidates(tree: &Tree, min: u64) -> Vec<(PathBuf, u64, u64)> {
+pub fn duplicate_candidates(tree: &Tree, min: u64, places: &Places) -> Vec<(PathBuf, u64, u64)> {
+    if root_protected(&tree.root, places) {
+        return vec![];
+    }
     tree.files_at_least(min.max(1))
         .into_iter()
         .filter(|&i| tree.node(i).flags & (scan::SYSTEM | scan::LINK | scan::CLOUD) == 0)
@@ -650,11 +722,17 @@ pub fn duplicate_candidates(tree: &Tree, min: u64) -> Vec<(PathBuf, u64, u64)> {
         .collect()
 }
 
-pub fn empty_folders(tree: &Tree) -> Vec<Item> {
+pub fn empty_folders(tree: &Tree, places: &Places) -> Vec<Item> {
+    if root_protected(&tree.root, places) {
+        return vec![];
+    }
     tree.empty_dirs(|i| protected(&tree.path(i), &tree.root))
         .into_iter()
         .map(|i| (i, tree.path(i)))
-        .map(|(i, path)| Item { path, size: 0, mtime: tree.node(i).mtime, dir: true, selected: false, group: 0 })
+        .map(|(i, path)| {
+            let id = file_id(&path);
+            Item { path, size: 0, mtime: tree.node(i).mtime, dir: true, selected: false, group: 0, id }
+        })
         .collect()
 }
 
@@ -693,9 +771,32 @@ pub fn allowed(path: &Path, places: &Places) -> bool {
     !never.iter().any(|n| !n.as_os_str().is_empty() && same(path, n))
 }
 
-/// Removes `paths` (path, size known before), to the Recycle Bin when `recycle`. Runs IFileOperation on the calling
-/// thread (initializes COM there). In the sandbox, never to the Recycle Bin.
-pub fn remove(paths: &[(PathBuf, u64)], recycle: bool, places: &Places) -> Outcome {
+/// Whether Windows reads `path` as written. A name ending in a dot or a space (made with a `\\?\` path), a device
+/// name (`nul`…) or a `..` is rewritten on the way (`big.bin.` becomes `big.bin`): such a path can name another file
+/// than the one listed, a neighbour, so nothing is removed through it. Nor through a name that is not valid Unicode
+/// (the removal passes the path as text).
+fn named_exactly(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::GetFullPathNameW;
+    if path.to_str().is_none() {
+        return false;
+    }
+    let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buf = vec![0u16; w.len() + 8];
+    let n = unsafe { GetFullPathNameW(windows::core::PCWSTR(w.as_ptr()), Some(&mut buf), None) } as usize;
+    n > 0 && n < buf.len() && buf[..n] == w[..w.len() - 1]
+}
+
+/// Whether `path` still names the file or folder `id` it was when listed (see [`file_id`]). Not known: no.
+fn still(path: &Path, id: Option<FileId>) -> bool {
+    id.is_some() && file_id(path) == id
+}
+
+/// Removes `paths` (path, size and file known before), to the Recycle Bin when `recycle`. A path that names another
+/// file than when it was listed (a folder on the way swapped for a junction…) is left alone and counted as failed.
+/// Links and junctions are removed themselves, never what they lead to. Runs IFileOperation on the calling thread
+/// (initializes COM there). In the sandbox, never to the Recycle Bin.
+pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome {
     use windows::Win32::{
         System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx},
         UI::Shell::{
@@ -705,11 +806,15 @@ pub fn remove(paths: &[(PathBuf, u64)], recycle: bool, places: &Places) -> Outco
     let recycle = recycle && places.sandbox.is_none();
     let mut out = Outcome::default();
     let mut todo = Vec::new();
-    for (p, size) in paths {
-        if allowed(p, places) && std::fs::symlink_metadata(p).is_ok() {
-            todo.push((p.clone(), *size));
-        } else if !allowed(p, places) {
+    for (p, size, id) in paths {
+        if !allowed(p, places) || !named_exactly(p) {
             out.refused += 1;
+        } else if std::fs::symlink_metadata(p).is_err() {
+            // already gone
+        } else if !still(p, *id) {
+            out.failed += 1;
+        } else {
+            todo.push((p.clone(), *size));
         }
     }
     if todo.is_empty() {
@@ -768,22 +873,75 @@ pub fn ready(sugg: &[Suggestion]) -> bool {
     !to_clean(sugg).is_empty() || sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin && s.blocked.is_none())
 }
 
+/// The lines of the "Clean now?" confirmation: what each ticked suggestion removes, then where it goes.
+pub fn confirm_lines(sugg: &[Suggestion], recycle: bool, sandbox: bool) -> Vec<String> {
+    use crate::i18n::tr;
+    let mut lines = Vec::new();
+    for s in sugg.iter().filter(|s| s.selected && s.blocked.is_none()) {
+        let n = ticked_count(s);
+        let size = if s.kind == Kind::RecycleBin { s.size } else { s.selected_size() };
+        lines.push(if s.kind == Kind::EmptyFolders {
+            format!("•  {} — {}", tr(s.kind.title()), crate::i18n::folders(n))
+        } else {
+            format!("•  {} — {}, {}", tr(s.kind.title()), human(size), crate::i18n::items(n))
+        });
+    }
+    lines.push(String::new());
+    if sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin) {
+        lines.push(tr("The Recycle Bin is emptied: what is in it is gone for good.").to_string());
+    }
+    if recycle && !sandbox && to_clean(sugg).iter().any(|s| s.kind == Kind::EmptyFolders) {
+        lines.push(tr("Empty folders are removed directly: there is nothing in them to get back.").to_string());
+    }
+    lines.push(if sandbox {
+        tr("Test mode: files in the test folder are removed for good.").to_string()
+    } else if recycle {
+        tr("Everything else goes to the Recycle Bin: you can still get it back.").to_string()
+    } else {
+        tr("Files are removed for good (the Recycle Bin is off in the settings).").to_string()
+    });
+    // Windows deletes for good, without asking, what its Recycle Bin cannot take (see `remove`): said before
+    if recycle && !sandbox {
+        lines.push(tr("What the Recycle Bin cannot take (too big for it, or on a drive without one, like a network folder) is deleted for good.").to_string());
+    }
+    lines
+}
+
 /// The cleanup of one ticked suggestion (what "Clean selected" runs, on a worker thread).
 pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome {
     match s.kind {
         Kind::RecycleBin => empty_bin(places),
         Kind::EmptyFolders => remove_empty(&s.to_remove(), places),
         Kind::Duplicates => remove(&duplicates_to_remove(&s.items), recycle, places),
+        Kind::Large => {
+            // a file written again in place since the scan keeps its id: its size and date tell; it stays (what
+            // `remove` refuses or finds gone goes on to it)
+            let (keep, changed): (Vec<Target>, Vec<Target>) = s
+                .to_remove()
+                .into_iter()
+                .partition(|(p, ..)| !named_exactly(p) || std::fs::symlink_metadata(p).is_err() || s.items.iter().any(|i| &i.path == p && unchanged(i)));
+            let mut out = remove(&keep, recycle, places);
+            out.failed += changed.len() as u64;
+            out
+        }
         _ => remove(&s.to_remove(), recycle, places),
     }
+}
+
+/// Whether a file listed from the scan is still as it was then: a file, same size, same date.
+fn unchanged(i: &Item) -> bool {
+    std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_file() && m.len() == i.size && m.modified().map(filetime_of).ok() == Some(i.mtime))
 }
 
 /// The ticked copies of each duplicate group that are still as they were when compared (same size and date), minus
 /// one when no unticked copy of that group is still there unchanged: the last copy is never deleted, whatever was
 /// ticked (the oldest one stays). A copy changed since the comparison is not a duplicate any more: never deleted.
-pub fn duplicates_to_remove(items: &[Item]) -> Vec<(PathBuf, u64)> {
-    let same =
-        |i: &Item| std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_file() && m.len() == i.size && m.modified().map(filetime_of).ok() == Some(i.mtime));
+pub fn duplicates_to_remove(items: &[Item]) -> Vec<Target> {
+    // the same file still (a folder swapped for a junction to another copy's folder leads to that copy: not this one)
+    let same = |i: &Item| {
+        std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_file() && m.len() == i.size && m.modified().map(filetime_of).ok() == Some(i.mtime))
+            && still(&i.path, i.id)
+    };
     let mut groups: Vec<u32> = items.iter().map(|i| i.group).collect();
     groups.sort_unstable();
     groups.dedup();
@@ -795,7 +953,7 @@ pub fn duplicates_to_remove(items: &[Item]) -> Vec<(PathBuf, u64)> {
         if !kept && let Some(k) = ticked.iter().enumerate().min_by_key(|(k, i)| (i.mtime, *k)).map(|(k, _)| k) {
             ticked.remove(k);
         }
-        out.extend(ticked.iter().map(|i| (i.path.clone(), i.size)));
+        out.extend(ticked.iter().map(|i| (i.path.clone(), i.size, i.id)));
     }
     out
 }
@@ -823,17 +981,17 @@ fn empty_tree(p: &Path) -> Option<Vec<PathBuf>> {
 /// Removes "empty folders": each is read again right now and skipped (counted as failed) unless it still holds
 /// nothing but empty folders; then removed bottom-up with RemoveDirectoryW, which refuses a folder that is not
 /// empty, so a file saved there meanwhile can never go with it.
-fn remove_empty(paths: &[(PathBuf, u64)], places: &Places) -> Outcome {
+fn remove_empty(paths: &[Target], places: &Places) -> Outcome {
     let mut out = Outcome::default();
-    for (p, _) in paths {
-        if !allowed(p, places) {
+    for (p, _, id) in paths {
+        if !allowed(p, places) || !named_exactly(p) {
             out.refused += 1;
             continue;
         }
         if std::fs::symlink_metadata(p).is_err() {
             continue;
         }
-        let ok = empty_tree(p).is_some_and(|dirs| dirs.iter().rev().all(|d| std::fs::remove_dir(d).is_ok()));
+        let ok = still(p, *id) && empty_tree(p).is_some_and(|dirs| dirs.iter().rev().all(|d| std::fs::remove_dir(d).is_ok()));
         if ok {
             out.removed += 1;
         } else {
@@ -847,7 +1005,7 @@ fn remove_empty(paths: &[(PathBuf, u64)], places: &Places) -> Outcome {
 pub fn empty_bin(places: &Places) -> Outcome {
     let (size, count) = bin_size(places);
     if let Some(fake) = places.fake_bin() {
-        let items: Vec<(PathBuf, u64)> = contents(&[fake]).into_iter().map(|i| (i.path, i.size)).collect();
+        let items: Vec<Target> = contents(&[fake]).into_iter().map(|i| (i.path, i.size, i.id)).collect();
         return remove(&items, false, places);
     }
     use windows::Win32::UI::Shell::{SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW};
@@ -987,7 +1145,7 @@ mod tests {
         // nothing outside the sandbox, even if asked
         let outside = std::env::temp_dir().join(format!("plume-clean-outside-{}", std::process::id()));
         std::fs::write(&outside, b"keep").unwrap();
-        let out = remove(&[(outside.clone(), 4)], false, &places);
+        let out = remove(&[(outside.clone(), 4, file_id(&outside))], false, &places);
         assert_eq!(out.refused, 1);
         assert!(outside.exists());
         let _ = std::fs::remove_file(outside);
@@ -1176,7 +1334,7 @@ mod tests {
         let (a, b, c, d) = (mk(r"A\doc.txt"), mk(r"B\doc.txt"), mk(r"C\pic.png"), mk(r"D\pic.png"));
         // the scan records the very same size and date as the check reads (else no duplicate could ever go)
         let tree = scan::scan(&t.0, 4, &scan::Progress::default());
-        let found = duplicate_candidates(&tree, 1);
+        let found = duplicate_candidates(&tree, 1, &Places::sandbox(&t.0));
         assert_eq!(found.len(), 4);
         for (p, size, mtime) in found {
             assert_eq!((size, mtime), info(&p), "{}", p.display());
@@ -1219,6 +1377,307 @@ mod tests {
         assert_eq!(d.items.iter().map(|i| i.selected).collect::<Vec<_>>(), [false, true, true]);
         d.selected = true;
         assert_eq!(d.selected_size(), 20);
+    }
+
+    /// A junction `link` to `target` (mklink /J needs no administrator rights).
+    fn junction(link: &Path, target: &Path) {
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let ok = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "junction {} -> {}", link.display(), target.display());
+    }
+
+    /// Folders outside the sandbox, holding files that must survive every cleanup of the sandbox.
+    fn outside(tag: &str) -> TempDir {
+        let o = TempDir::new(&format!("{tag}-outside"));
+        o.file("keep.txt", 11);
+        o.file(r"deep\keep2.txt", 12);
+        o.file("a.tmp", 13);
+        o
+    }
+
+    fn outside_intact(o: &TempDir) {
+        for f in ["keep.txt", r"deep\keep2.txt", "a.tmp"] {
+            assert!(o.0.join(f).is_file(), "{} outside the cleanup place was deleted", o.0.join(f).display());
+        }
+    }
+
+    /// Links and junctions inside a cleanup place: the link goes, never what it points to (IFileOperation does not
+    /// follow them, checked here so it stays true): a junction in Temp, one inside a folder of Temp, a folder of Temp
+    /// swapped for a junction after the measure, an old junction in Downloads.
+    #[test]
+    fn links_inside_places_are_removed_not_followed() {
+        let r = rules(90);
+        // right inside Temp
+        let t = TempDir::new("link1");
+        let o = outside("link1");
+        let places = Places::sandbox(&t.0);
+        t.file(r"LocalAppData\Temp\a.tmp", 10);
+        junction(&places.temp.join("link"), &o.0);
+        let mut s = suggest(Kind::Temp, &places, None, &r);
+        s.selected = true;
+        let _ = clean(&s, false, &places);
+        assert!(std::fs::symlink_metadata(places.temp.join("link")).is_err(), "the junction itself goes");
+        outside_intact(&o);
+        // inside a folder of Temp
+        let t = TempDir::new("link2");
+        let o = outside("link2");
+        let places = Places::sandbox(&t.0);
+        t.file(r"LocalAppData\Temp\sub\b.tmp", 10);
+        junction(&places.temp.join(r"sub\link"), &o.0);
+        let mut s = suggest(Kind::Temp, &places, None, &r);
+        s.selected = true;
+        let _ = clean(&s, false, &places);
+        assert!(!places.temp.join("sub").exists());
+        outside_intact(&o);
+        // a folder of Temp swapped for a junction after the measure
+        let t = TempDir::new("link3");
+        let o = outside("link3");
+        let places = Places::sandbox(&t.0);
+        t.file(r"LocalAppData\Temp\sub\b.tmp", 10);
+        let mut s = suggest(Kind::Temp, &places, None, &r);
+        std::fs::remove_dir_all(places.temp.join("sub")).unwrap();
+        junction(&places.temp.join("sub"), &o.0);
+        s.selected = true;
+        let _ = clean(&s, false, &places);
+        outside_intact(&o);
+        // an old junction in Downloads, ticked
+        let t = TempDir::new("link4");
+        let o = outside("link4");
+        let places = Places::sandbox(&t.0);
+        junction(&places.downloads.join("Projects"), &o.0);
+        let later = Rules { now: now_filetime() + 400 * 86_400 * 10_000_000, ..rules(90) };
+        let mut s = suggest(Kind::OldDownloads, &places, None, &later);
+        assert_eq!(s.items.len(), 1);
+        s.items[0].selected = true;
+        s.selected = true;
+        let _ = clean(&s, false, &places);
+        outside_intact(&o);
+    }
+
+    /// A cleanup place swapped for a junction between the measure and the cleanup (here Temp itself, pointing to a
+    /// folder holding files of the same names): the paths listed now lead outside, and nothing there is deleted.
+    #[test]
+    fn place_swapped_for_a_junction_deletes_nothing_outside() {
+        let t = TempDir::new("swap-place");
+        let o = outside("swap-place");
+        let places = Places::sandbox(&t.0);
+        t.file(r"LocalAppData\Temp\a.tmp", 10);
+        t.file(r"LocalAppData\Temp\deep\keep2.txt", 10);
+        let mut s = suggest(Kind::Temp, &places, None, &rules(90));
+        assert_eq!(s.count, 2);
+        std::fs::remove_dir_all(&places.temp).unwrap();
+        junction(&places.temp, &o.0);
+        s.selected = true;
+        let out = clean(&s, false, &places);
+        outside_intact(&o);
+        assert_eq!((out.removed, out.failed), (0, 2), "both listed entries are left alone");
+    }
+
+    /// A scanned folder swapped for a junction between the scan and the cleanup of a large file in it: the file of
+    /// the same name the junction leads to is not deleted.
+    #[test]
+    fn scanned_folder_swapped_for_a_junction_deletes_nothing_outside() {
+        let t = TempDir::new("swap-scan");
+        let o = outside("swap-scan");
+        let other = o.file(r"proj\big.bin", 5000);
+        t.file(r"Videos\proj\big.bin", 5000);
+        std::fs::create_dir_all(t.0.join(r"Videos\proj\empty")).unwrap();
+        std::fs::create_dir_all(o.0.join(r"proj\empty")).unwrap();
+        let tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let places = Places::sandbox(&t.0);
+        let mut large = suggest(Kind::Large, &places, Some(&tree), &rules(90));
+        let mut empty = suggest(Kind::EmptyFolders, &places, Some(&tree), &rules(90));
+        assert_eq!((large.items.len(), empty.items.len()), (1, 1));
+        std::fs::remove_dir_all(t.0.join("Videos")).unwrap();
+        junction(&t.0.join("Videos"), &o.0);
+        for s in [&mut large, &mut empty] {
+            s.items[0].selected = true;
+            s.selected = true;
+        }
+        let out = clean(&large, false, &places);
+        let _ = clean(&empty, false, &places);
+        assert!(other.is_file(), "a file outside the scan was deleted through the junction");
+        assert!(o.0.join(r"proj\empty").is_dir(), "a folder outside the scan was deleted through the junction");
+        assert_eq!((out.removed, out.failed), (0, 1));
+    }
+
+    /// Two copies in two folders; the folder of the ticked copy is swapped for a junction to the folder of the kept
+    /// copy (same name, same size, same date): deleting the ticked path would delete the kept copy, the last one.
+    #[test]
+    fn duplicate_folder_swapped_for_a_junction_keeps_the_last_copy() {
+        let t = TempDir::new("swap-dup");
+        let a = t.file(r"A\photo.jpg", 3000);
+        let b = t.file(r"B\photo.jpg", 3000);
+        // copies keep the date of the original
+        let when = SystemTime::now() - std::time::Duration::from_secs(86_400);
+        for p in [&a, &b] {
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(when).unwrap();
+        }
+        let tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let places = Places::sandbox(&t.0);
+        let groups = crate::dupes::find(duplicate_candidates(&tree, 1, &places), 2, &crate::dupes::Progress::default());
+        assert_eq!(groups.len(), 1);
+        let mut s = with_duplicates(&groups);
+        for i in s.items.iter_mut() {
+            i.selected = i.path == b;
+        }
+        s.selected = true;
+        std::fs::remove_dir_all(t.0.join("B")).unwrap();
+        junction(&t.0.join("B"), &t.0.join("A"));
+        let _ = clean(&s, false, &places);
+        assert!(a.is_file(), "the last copy was deleted through the junction");
+    }
+
+    /// A temp folder that is a junction to a folder the app guards (here Downloads) offers nothing: its content is
+    /// not temporary files. A temp folder that is a junction to another folder named Temp still works.
+    #[test]
+    fn temp_folder_that_is_a_junction_to_a_guarded_folder_offers_nothing() {
+        let t = TempDir::new("temp-junction");
+        let places = Places::sandbox(&t.0);
+        t.file(r"Downloads\contract.pdf", 100);
+        junction(&places.temp, &places.downloads);
+        let s = suggest(Kind::Temp, &places, None, &rules(90));
+        assert_eq!(s.count, 0, "Downloads offered as temporary files: {:?}", s.items);
+        let o = TempDir::new("temp-junction-ramdisk");
+        o.file(r"Temp\x.tmp", 10);
+        std::fs::remove_dir(&places.temp).unwrap();
+        junction(&places.temp, &o.0.join("Temp"));
+        assert_eq!(suggest(Kind::Temp, &places, None, &rules(90)).count, 1);
+    }
+
+    /// A scan of a folder the app never touches (its own AppData stand-in, a folder whose name starts with a dot),
+    /// started at that folder itself: nothing in it is offered as a large file, a duplicate or an empty folder.
+    #[test]
+    fn scan_started_inside_a_protected_folder_offers_nothing() {
+        let t = TempDir::new("scan-inside");
+        let places = Places::sandbox(&t.0);
+        for root in [t.0.join(r"LocalAppData\SomeApp"), t.0.join(r"Windows\System32"), t.0.join(r"code\.git")] {
+            let rel = root.strip_prefix(&t.0).unwrap().to_string_lossy().to_string();
+            t.file(&format!(r"{rel}\big.bin"), 5000);
+            t.file(&format!(r"{rel}\copy\big.bin"), 5000);
+            std::fs::create_dir_all(root.join("empty")).unwrap();
+            let tree = scan::scan(&root, 2, &scan::Progress::default());
+            assert_eq!(suggest(Kind::Large, &places, Some(&tree), &rules(90)).count, 0, "{rel}: large files offered");
+            assert_eq!(suggest(Kind::EmptyFolders, &places, Some(&tree), &rules(90)).count, 0, "{rel}: empty folders offered");
+            assert!(duplicate_candidates(&tree, 1, &places).is_empty(), "{rel}: duplicates offered");
+        }
+        // the same files in an ordinary folder are offered
+        t.file(r"Videos\big.bin", 5000);
+        let tree = scan::scan(&t.0.join("Videos"), 2, &scan::Progress::default());
+        assert_eq!(suggest(Kind::Large, &places, Some(&tree), &rules(90)).count, 1);
+    }
+
+    /// "To the Recycle Bin" is not a promise Windows keeps for everything: what the Recycle Bin cannot take (bigger
+    /// than its size on that drive, or on a drive without one, like a network folder) is deleted for good, without a
+    /// word, with the flags the removal uses (FOF_NO_UI answers "Yes to all"; checked on \\localhost\C$, notes of the
+    /// second pass, w2_a_repro.out). The confirmation says so before, whenever the Recycle Bin is on.
+    #[test]
+    fn confirmation_says_what_the_recycle_bin_cannot_take() {
+        let warn = crate::i18n::tr("What the Recycle Bin cannot take (too big for it, or on a drive without one, like a network folder) is deleted for good.");
+        let t = TempDir::new("confirm-bin");
+        t.file(r"LocalAppData\Temp\a.tmp", 10);
+        let mut s = suggest(Kind::Temp, &Places::sandbox(&t.0), None, &rules(90));
+        s.selected = true;
+        let sugg = [s];
+        assert!(confirm_lines(&sugg, true, false).iter().any(|l| l == warn), "Recycle Bin on: {:?}", confirm_lines(&sugg, true, false));
+        assert!(!confirm_lines(&sugg, false, false).iter().any(|l| l == warn), "Recycle Bin off: everything is already said to go for good");
+        assert!(!confirm_lines(&sugg, true, true).iter().any(|l| l == warn), "test mode never uses the Recycle Bin");
+    }
+
+    /// A large file written again in place after the scan (same file, so the same id: a new recording over the old
+    /// one, a disk image rebuilt) is not the file the person ticked: it stays. One that grew, one rewritten to the very
+    /// same size with a new date, and one left as it was (that one goes).
+    #[test]
+    fn large_file_rewritten_since_the_scan_is_kept() {
+        use std::io::Write as _;
+        let t = TempDir::new("large-rewritten");
+        let grown = t.file(r"Videos\grown.mkv", 5000);
+        let same_size = t.file(r"Videos\same_size.vhdx", 6000);
+        let untouched = t.file(r"Videos\untouched.iso", 7000);
+        for p in [&grown, &same_size, &untouched] {
+            set_old(p, 30);
+        }
+        let tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let places = Places::sandbox(&t.0);
+        let mut s = suggest(Kind::Large, &places, Some(&tree), &rules(90));
+        assert_eq!(s.items.len(), 3);
+        for i in s.items.iter_mut() {
+            i.selected = true;
+        }
+        s.selected = true;
+        let id = file_id(&grown);
+        std::fs::OpenOptions::new().append(true).open(&grown).unwrap().write_all(&[b'y'; 3000]).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&same_size).unwrap().write_all(&[b'z'; 6000]).unwrap();
+        assert_eq!(file_id(&grown), id, "written in place: still the same file");
+        assert_eq!(std::fs::metadata(&same_size).unwrap().len(), 6000);
+        let out = clean(&s, false, &places);
+        assert!(grown.is_file(), "a large file that grew since the scan was deleted");
+        assert!(same_size.is_file(), "a large file rewritten since the scan was deleted");
+        assert!(!untouched.exists(), "the file left as it was goes");
+        assert_eq!((out.removed, out.failed, out.freed), (1, 2, 7000));
+    }
+
+    /// Names ending in a dot or a space can be made (with `\\?\` paths) but not named the usual way: Windows drops
+    /// the dot or the space, so `big.bin.` names its neighbour `big.bin`. Ticking the odd one must never remove the
+    /// neighbour: what cannot be named exactly is not touched. Large files, an old download, an empty folder.
+    #[test]
+    fn names_ending_in_a_dot_or_a_space_never_remove_their_neighbour() {
+        let t = TempDir::new("odd-names");
+        let verbatim = |p: &Path| PathBuf::from(format!(r"\\?\{}", p.display()));
+        let big = t.file(r"Videos\big.bin", 5000);
+        let big_dot = t.0.join(r"Videos\big.bin.");
+        std::fs::write(verbatim(&big_dot), vec![b'd'; 5000]).unwrap();
+        let movie = t.file(r"Videos\movie.mkv", 6000);
+        let movie_space = t.0.join(r"Videos\movie.mkv ");
+        std::fs::write(verbatim(&movie_space), vec![b's'; 6000]).unwrap();
+        t.file(r"Projects\notes.txt", 10);
+        std::fs::create_dir_all(t.0.join(r"Projects\empty")).unwrap();
+        std::fs::create_dir_all(verbatim(&t.0.join(r"Projects\empty."))).unwrap();
+        let tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let places = Places::sandbox(&t.0);
+        let r = rules(90);
+        let mut large = suggest(Kind::Large, &places, Some(&tree), &r);
+        let mut empty = suggest(Kind::EmptyFolders, &places, Some(&tree), &r);
+        assert_eq!(large.items.len(), 4, "{:?}", large.items);
+        assert_eq!(empty.items.len(), 2, "{:?}", empty.items);
+        for i in large.items.iter_mut() {
+            i.selected = i.path == big_dot || i.path == movie_space;
+        }
+        for i in empty.items.iter_mut() {
+            i.selected = i.path.ends_with("empty.");
+        }
+        large.selected = true;
+        empty.selected = true;
+        let out_large = clean(&large, false, &places);
+        let out_empty = clean(&empty, false, &places);
+        assert!(big.is_file() && movie.is_file(), "the neighbour of an odd name was deleted");
+        assert!(t.0.join(r"Projects\empty").is_dir(), "the neighbour of an odd folder name was removed");
+        assert!(std::fs::symlink_metadata(verbatim(&big_dot)).is_ok() && std::fs::symlink_metadata(verbatim(&movie_space)).is_ok());
+        assert_eq!((out_large.removed, out_large.refused), (0, 2));
+        assert_eq!((out_empty.removed, out_empty.refused), (0, 1));
+        // an old download with a name ending in a space, next to one of the same name
+        let later = Rules { now: now_filetime() + 400 * 86_400 * 10_000_000, ..rules(90) };
+        let setup = t.file(r"Downloads\setup.exe", 10);
+        std::fs::write(verbatim(&t.0.join(r"Downloads\setup.exe ")), b"other").unwrap();
+        let mut old = suggest(Kind::OldDownloads, &places, None, &later);
+        for i in old.items.iter_mut() {
+            i.selected = i.path.to_string_lossy().ends_with(' ');
+        }
+        old.selected = true;
+        let out_old = clean(&old, false, &places);
+        assert!(setup.is_file(), "the neighbour of an old download with an odd name was deleted");
+        assert_eq!((out_old.removed, out_old.refused), (0, 1));
+        // the odd names themselves go away with the test folder
+        for p in [big_dot, movie_space, t.0.join(r"Downloads\setup.exe ")] {
+            let _ = std::fs::remove_file(verbatim(&p));
+        }
+        let _ = std::fs::remove_dir(verbatim(&t.0.join(r"Projects\empty.")));
     }
 
     struct PathsOnly;

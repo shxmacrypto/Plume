@@ -117,12 +117,15 @@ impl App {
     pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let p = self.pal.clone();
         self.hits.clear();
+        #[cfg(feature = "test-hook")]
+        self.laid.clear();
         c.clear(p.bg);
         if self.set.glass {
             self.liquid_frame();
         }
         let (w, h) = (cx.w, cx.h);
         self.win_w = w;
+        self.win_h = h;
         // smooth scrolling
         let k = if self.reduced() { 1.0 } else { 0.28 };
         self.scroll += (self.scroll_to - self.scroll) * k;
@@ -301,6 +304,23 @@ impl App {
         let tb = if small { rect(r.x + 22.0, 58.0, 32.0, 28.0) } else { rect(r.right() - 44.0, 19.0, 28.0, 28.0) };
         self.icon_btn(c, &icons::SIDEBAR, tb, Hit::SidebarToggle, p.t3);
         let mut y = if small { 96.0 } else { 70.0 };
+        // all below the name, Settings aside, scrolls under the wheel (mod.rs `wheel`): every playlist can be reached,
+        // however many, the smallest window included (before, the playlists past the room could not be)
+        let top = y;
+        let bottom = r.bottom() - 52.0;
+        let room = rect(r.x, top, r.w, (bottom - top).max(0.0));
+        let content = 8.0 * 40.0 + if small { 36.0 } else { 30.0 + 32.0 } + 22.0 + self.lib.playlists.len() as f32 * 54.0;
+        self.side_room = room;
+        self.side_max = (content - room.h).max(0.0);
+        self.side_scroll = self.side_scroll.clamp(0.0, self.side_max);
+        // what shows of a row (only that answers clicks: not the name above, nor Settings below)
+        let part = |row: Rect| {
+            let (t, b) = (row.y.max(top), row.bottom().min(bottom));
+            (b > t).then(|| rect(row.x, t, row.w, b - t))
+        };
+        let whole = |b: Rect| b.y >= top - 0.5 && b.bottom() <= bottom + 0.5;
+        c.clip(room);
+        y -= self.side_scroll;
         let navs: [(&Icon, &str, View); 8] = [
             (&icons::HOME, tr("Home"), View::Home),
             (&icons::SEARCH, tr("Search"), View::Search),
@@ -334,31 +354,28 @@ impl App {
             if !small {
                 c.text(label, rect(row.x + 44.0, row.y, row.w - 50.0, row.h), if active { Font::BodyBold } else { Font::Body }, ink, Align::Left);
             }
-            self.hits.add(row, hit);
+            if let Some(shown) = part(row) {
+                self.hits.add(shown, hit);
+            }
             y += 40.0;
         }
         // playlists
         y += 10.0;
         c.hline(r.x + 18.0, y, r.w - 36.0, p.line);
         y += 12.0;
-        // a very low window (the smallest one, a big interface size): Settings, at the bottom, would sit on this
-        // heading, so the heading gives way
-        let fits = y + if small { 30.0 } else { 27.0 } <= r.bottom() - 48.0;
         if !small {
-            if fits {
+            if whole(rect(r.x, y - 1.0, r.w, 28.0)) {
                 c.text(tr("Playlists"), rect(r.x + 22.0, y, r.w - 110.0, 26.0), Font::SmallBold, p.t3, Align::Left);
                 self.icon_btn(c, &ic::IMPORT, rect(r.right() - 74.0, y - 1.0, 28.0, 28.0), Hit::ImportOpen, p.t2);
                 self.icon_btn(c, &icons::PLUS, rect(r.right() - 42.0, y - 1.0, 28.0, 28.0), Hit::NewPlaylist, p.t2);
             }
             y += 32.0;
         } else {
-            if fits {
+            if whole(rect(r.x, y, r.w, 30.0)) {
                 self.icon_btn(c, &icons::PLUS, rect(r.x + 22.0, y, 32.0, 30.0), Hit::NewPlaylist, p.t2);
             }
             y += 36.0;
         }
-        let bottom = r.bottom() - 52.0;
-        c.clip(rect(r.x, y, r.w, (bottom - y).max(0.0)));
         let lists: Vec<(String, String, usize, Option<String>)> = self
             .lib
             .playlists
@@ -371,6 +388,10 @@ impl App {
         for (id, name, n, cover) in lists {
             if y > bottom {
                 break;
+            }
+            if y + 52.0 < top {
+                y += 54.0;
+                continue;
             }
             let row = rect(r.x + 10.0, y, r.w - 20.0, 52.0);
             let hit = Hit::NavPlaylist(id.clone());
@@ -387,7 +408,9 @@ impl App {
                 let sub = if n == 1 { tr("1 song").to_string() } else { fill(tr("{n} songs"), &[&n.to_string()]) };
                 c.text(&format!("{} · {}", tr("Playlist"), sub), rect(row.x + 56.0, row.y + 26.0, row.w - 62.0, 18.0), Font::Small, p.t3, Align::Left);
             }
-            self.hits.add(row, hit);
+            if let Some(shown) = part(row) {
+                self.hits.add(shown, hit);
+            }
             y += 54.0;
         }
         c.unclip();
@@ -535,8 +558,14 @@ impl App {
             c.fill_round(rect(mid + 94.5, cy + 34.0, 3.0, 3.0), 1.5, p.accent);
         }
         let bw = if r.w < 1000.0 { (r.w * 0.3).max(240.0) } else { (r.w * 0.38).clamp(260.0, 620.0) };
-        let by = r.y + 56.0;
+        // the seek bar leaves room for the buttons at its right, the sleep timer included (before, the timer was
+        // left out below 1,440 px wide: the default window had none), but stays 200 wide at the least
+        let (step, vw) = if r.w < 1290.0 { (34.0, 86.0) } else { (38.0, 100.0) };
         let (pos, dur) = self.shown_position();
+        let label = c.text_width(&clock(dur), Font::Small) + 12.0;
+        let timer_x = r.right() - 60.0 - vw - 6.0 * step;
+        let bw = bw.min(2.0 * (timer_x - mid - label)).max(200.0);
+        let by = r.y + 56.0;
         c.text(&clock(pos), rect(mid - bw / 2.0 - 52.0, by, 44.0, 20.0), Font::Small, p.t3, Align::Right);
         c.text(&clock(dur), rect(mid + bw / 2.0 + 8.0, by, 44.0, 20.0), Font::Small, p.t3, Align::Left);
         let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
@@ -546,8 +575,7 @@ impl App {
         let mut x = r.right() - 20.0;
         x -= 32.0;
         self.icon_btn(c, &ic::EXPAND, rect(x, r.y + 30.0, 32.0, 32.0), Hit::NowOpen, p.t2);
-        // seven buttons: closer when the window is not wide
-        let (step, vw) = if r.w < 1290.0 { (34.0, 86.0) } else { (38.0, 100.0) };
+        // seven buttons: closer when the window is not wide (step and vw above)
         x -= vw + 10.0;
         let vol = self.set.volume;
         self.slider(c, rect(x, r.y + 36.0, vw, 20.0), vol, Hit::Volume, accent);
@@ -572,7 +600,8 @@ impl App {
         }
         x -= step;
         let timer_on = self.sleep_at.is_some() || self.sleep_end_of_song;
-        if x > mid + bw / 2.0 + 60.0 {
+        // (not on the time at the right of the seek bar, nor on Repeat)
+        if x > mid + bw / 2.0 + label - 0.5 && x > mid + 116.0 {
             self.icon_btn(c, &ic::TIMER, rect(x, r.y + 30.0, 32.0, 32.0), Hit::Timer, on(timer_on));
         }
     }
@@ -881,6 +910,12 @@ impl App {
             self.said(label);
         }
         field_rect
+    }
+
+    /// Tests: a text laid out, its box and its measured width (or height) (`laid`); nothing in a normal build.
+    pub(super) fn lay(&mut self, _what: &'static str, _text: &str, _b: Rect, _measured: f32) {
+        #[cfg(feature = "test-hook")]
+        self.laid.push((_what, _text.to_string(), _b, _measured));
     }
 
     /// Tests: a text the open dialog drew (`modal_texts`); nothing in a normal build.

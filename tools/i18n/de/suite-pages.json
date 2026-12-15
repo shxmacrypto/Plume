@@ -323,5 +323,8 @@
  "323": "Warten Sie {s} s, bevor Sie erneut senden.",
  "324": "Version {v} ist noch nicht zum Herunterladen bereit. Versuchen Sie es in ein paar Minuten erneut",
  "325": "Nicht genug freier Speicher auf diesem Laufwerk: Die Wiederherstellung braucht {size}. Es wurde nichts geändert.",
- "326": "Installiert auch Browsererweiterungen in Plume Web ({n}) und seine Einstellungen (Suchmaschine, Proxy, sicheres DNS). Eine Erweiterung kann jede Website lesen, die Sie besuchen: Stellen Sie Plume Web nur aus einer Datei wieder her, die Sie selbst erstellt haben."
+ "326": "Installiert auch Browsererweiterungen in Plume Web ({n}) und seine Einstellungen (Suchmaschine, Proxy, sicheres DNS). Eine Erweiterung kann jede Website lesen, die Sie besuchen: Stellen Sie Plume Web nur aus einer Datei wieder her, die Sie selbst erstellt haben.",
+ "327": "Schließen Sie zuerst {apps}: Ihre Daten können nicht gespeichert werden, solange sie geöffnet sind.",
+ "328": "Nicht seine Einstellungen: Sie bleiben bei der Viewer-ID dieses PCs",
+ "329": "Öffnet ihr Fenster bei der Anmeldung."
 }

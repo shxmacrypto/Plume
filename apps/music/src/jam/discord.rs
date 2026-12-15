@@ -38,7 +38,8 @@ pub struct Activity {
     pub times: Option<(u64, u64)>,
     /// The https link of the Jam, for the button.
     pub join: Option<String>,
-    pub french: bool,
+    /// The buttons' words, in the app's language ("Join the Jam", "Listen on Plume Music"; empty: English).
+    pub labels: (String, String),
 }
 
 pub struct Presence {
@@ -54,11 +55,17 @@ impl Presence {
     /// Call only when the person switched it on. None: this build has no application ID. Dropping it takes the
     /// activity away.
     pub fn start() -> Option<Presence> {
-        // (a window driven by a test script never shows anything on the person's own Discord)
+        let id = APP_ID.filter(|i| good_id(i))?;
+        // (a window driven by a test script never shows anything on the person's own Discord; a test build can talk
+        // to a pretended one, on a pipe of the test's)
         if std::env::var_os("PLUME_MUSIC_TEST_PORT").is_some() {
+            #[cfg(feature = "test-hook")]
+            if let Ok(pipe) = std::env::var("PLUME_MUSIC_DISCORD_PIPE") {
+                return Presence::start_on(id, &pipe);
+            }
             return None;
         }
-        Some(Presence::spawn(APP_ID.filter(|i| good_id(i))?.to_string(), PIPE.to_string()))
+        Some(Presence::spawn(id.to_string(), PIPE.to_string()))
     }
 
     /// The same on another pipe, for the tests: never the person's own Discord.
@@ -90,6 +97,17 @@ fn field(s: &str) -> String {
     if s.chars().count() < 2 { format!("{s} \u{2800}") } else { s }
 }
 
+/// A button's words: Discord takes 32 characters at most (a longer translation is cut), English when there are none.
+fn label(s: &str, english: &str) -> String {
+    let s = super::proto::clean(s, 32);
+    if s.is_empty() { english.to_string() } else { s }
+}
+
+/// The Jam's link as Discord can open it: https (in a test build, also the test's own server on this PC).
+fn web_link(u: &str) -> bool {
+    u.starts_with("https://") || (cfg!(feature = "test-hook") && u.starts_with("http://127.0.0.1:"))
+}
+
 fn activity(a: &Activity) -> Value {
     // (Discord takes an https address of at most 256 characters as a picture)
     let assets = match a.cover.as_deref().filter(|u| u.starts_with("https://") && u.len() <= 256 && !u.contains(char::is_whitespace)) {
@@ -110,10 +128,10 @@ fn activity(a: &Activity) -> Value {
     }
     // (Discord shows two buttons at most, to the others: not to the person themself)
     let mut buttons = Vec::new();
-    if let Some(u) = a.join.as_deref().filter(|u| super::parse_link(u).is_some() && u.starts_with("https://")) {
-        buttons.push(json!({ "label": if a.french { "Rejoindre la Jam" } else { "Join the Jam" }, "url": u }));
+    if let Some(u) = a.join.as_deref().filter(|u| super::parse_link(u).is_some() && web_link(u)) {
+        buttons.push(json!({ "label": label(&a.labels.0, "Join the Jam"), "url": u }));
     }
-    buttons.push(json!({ "label": if a.french { "Écouter sur Plume Music" } else { "Listen on Plume Music" }, "url": PAGE }));
+    buttons.push(json!({ "label": label(&a.labels.1, "Listen on Plume Music"), "url": PAGE }));
     v["buttons"] = buttons.into();
     v
 }
@@ -166,6 +184,22 @@ fn connect(id: &str, pipe: &str) -> Option<File> {
     None
 }
 
+/// Discord already shows this: everything the same, the song's start and end within 2 seconds. (The window says what
+/// plays four times a second, its times counted in whole seconds from the song's place: they move by one second back
+/// and forth. Told again each time, Discord got a change every 4 seconds of every song, its whole allowance.)
+fn same(a: &Option<Activity>, b: &Option<Activity>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let near = match (a.times, b.times) {
+                (Some(x), Some(y)) => x.0.abs_diff(y.0) <= 2 && x.1.abs_diff(y.1) <= 2,
+                (x, y) => x == y,
+            };
+            near && Activity { times: None, ..a.clone() } == Activity { times: None, ..b.clone() }
+        }
+        (a, b) => a == b,
+    }
+}
+
 fn run(id: &str, pipe: &str, rx: &Receiver<Option<Activity>>) {
     let mut link: Option<File> = None;
     let mut shown: Option<Activity> = None;
@@ -173,7 +207,7 @@ fn run(id: &str, pipe: &str, rx: &Receiver<Option<Activity>>) {
     let mut next = Instant::now();
     let mut nonce = 0u64;
     loop {
-        let idle = if want == shown { Duration::from_secs(3600) } else { next.saturating_duration_since(Instant::now()) };
+        let idle = if same(&want, &shown) { Duration::from_secs(3600) } else { next.saturating_duration_since(Instant::now()) };
         match rx.recv_timeout(idle) {
             Ok(a) => {
                 want = a;
@@ -183,7 +217,7 @@ fn run(id: &str, pipe: &str, rx: &Receiver<Option<Activity>>) {
             // switched off, or Plume Music closes: Discord takes the activity away when the pipe closes
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        if want == shown || Instant::now() < next {
+        if same(&want, &shown) || Instant::now() < next {
             continue;
         }
         if link.is_none() {
@@ -264,7 +298,7 @@ mod tests {
             cover: Some("https://lh3.googleusercontent.com/abc=w544-h544".into()),
             times: Some((10, 20)),
             join: Some(link.clone()),
-            french: false,
+            labels: ("Join the Jam".into(), "Listen on Plume Music".into()),
         };
         let v = activity(&a);
         assert_eq!(
@@ -288,9 +322,43 @@ mod tests {
         assert!(v.get("timestamps").is_none() && v.get("state").is_none());
         let v = activity(&Activity { title: "Song".into(), join: Some("plume-music://jam/abcdefgh2345".into()), ..Default::default() });
         assert_eq!(v["buttons"].as_array().map(Vec::len), Some(1), "an https link only");
-        let v = activity(&Activity { title: "Song".into(), french: true, ..Default::default() });
+        let v = activity(&Activity { title: "Song".into(), labels: ("Rejoindre la Jam".into(), "Écouter sur Plume Music".into()), ..Default::default() });
         let label = v["buttons"][0]["label"].as_str().unwrap();
         assert!(label == "Écouter sur Plume Music" && label.chars().count() <= 32, "Discord takes 32 characters");
+    }
+
+    /// A second more or less in the song's times is not news for Discord; a seek, another song, a pause are.
+    #[test]
+    fn a_second_more_or_less_is_not_news() {
+        let a = Activity { title: "Song".into(), times: Some((1000, 1200)), ..Default::default() };
+        let with = |times| Some(Activity { times, ..a.clone() });
+        assert!(same(&Some(a.clone()), &with(Some((1001, 1199)))));
+        assert!(same(&Some(a.clone()), &with(Some((998, 1202)))));
+        assert!(!same(&Some(a.clone()), &with(Some((1010, 1210)))), "a seek");
+        assert!(!same(&Some(a.clone()), &with(None)), "no times any more");
+        assert!(!same(&Some(a.clone()), &Some(Activity { title: "Other".into(), ..a.clone() })), "another song");
+        assert!(!same(&Some(a.clone()), &Some(Activity { join: Some("https://x/j/abcdefgh2345".into()), ..a.clone() })), "a Jam to join");
+        assert!(!same(&Some(a.clone()), &None) && !same(&None, &Some(a.clone())) && same(&None, &None), "a pause");
+    }
+
+    /// The buttons speak the app's language (Discord shows them to the person's friends), within Discord's 32
+    /// characters; no words: English.
+    #[test]
+    fn the_buttons_in_the_apps_language() {
+        let link = format!("{}/j/abcdefgh2345", super::super::SERVER);
+        let a = |labels: (&str, &str)| {
+            activity(&Activity { title: "Song".into(), join: Some(link.clone()), labels: (labels.0.into(), labels.1.into()), ..Default::default() })
+        };
+        let words = |v: &Value| v["buttons"].as_array().unwrap().iter().map(|b| b["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(words(&a(("Der Jam beitreten", "Auf Plume Music anhören"))), ["Der Jam beitreten", "Auf Plume Music anhören"]);
+        assert_eq!(words(&a(("Jam に参加", "Plume Music で聴く"))), ["Jam に参加", "Plume Music で聴く"]);
+        assert_eq!(words(&a(("", " \u{202e} "))), ["Join the Jam", "Listen on Plume Music"]);
+        let long = a(("Une phrase bien trop longue pour un bouton de Discord", "x\ny"));
+        assert_eq!(words(&long), ["Une phrase bien trop longue pour", "x y"]);
+        assert!(words(&long).iter().all(|l| l.chars().count() <= 32));
+        // a link of this PC is a button only in a test build (and only to the test's own server)
+        let local = activity(&Activity { title: "Song".into(), join: Some("http://127.0.0.1:9/j/abcdefgh2345".into()), ..Default::default() });
+        assert_eq!(local["buttons"].as_array().map(Vec::len), Some(1));
     }
 
     /// The real Discord on this PC, the way the app opens it (says hello, shows nothing):

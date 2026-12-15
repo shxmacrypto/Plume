@@ -137,6 +137,18 @@ pub fn tr(en: &'static str) -> &'static str {
         "Nothing yet" => "Rien pour l'instant",
         "Files, text and links you send or receive show up here." => "Les fichiers, textes et liens envoyés ou reçus apparaissent ici.",
         "Where files go, what happens to text and links, and the language." => "Où vont les fichiers, ce que deviennent les textes et les liens, et la langue.",
+        "{} offered to your phones, as one ZIP file" => "{} proposé à vos téléphones, en un seul fichier ZIP",
+        "{} is empty: nothing to send." => "{} est vide : rien à envoyer.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => {
+            "{} est trop grand pour être envoyé en un seul dossier. Envoyez plutôt les dossiers qu'il contient."
+        }
+        "Some items in {} are left out: links, or files that can't be read." => {
+            "Certains éléments de {} sont laissés de côté : des liens, ou des fichiers illisibles."
+        }
+        "Can't read {}" => "Impossible de lire {}",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => {
+            "{} fichiers au plus à la fois. Laissés de côté : {}. Envoyez plutôt leur dossier."
+        }
         _ => en,
     }
 }
@@ -157,6 +169,20 @@ mod tests {
         set("fr");
         assert_eq!(tr("Allow"), "Autoriser");
         assert_eq!(tr("not translated"), "not translated");
+        // what is said about a folder sent from the PC
+        for en in [
+            "{} offered to your phones, as one ZIP file",
+            "{} is empty: nothing to send.",
+            "{} is too big to send as one folder. Send the folders inside it instead.",
+            "Some items in {} are left out: links, or files that can't be read.",
+            "Can't read {}",
+            "Only {} files can be offered at once. Left out: {}. Send their folder instead.",
+        ] {
+            assert!(tr(en) != en && tr(en).contains("{}"), "{en}");
+        }
+        // the holes in the same order in French
+        let left = "Only {} files can be offered at once. Left out: {}. Send their folder instead.";
+        assert!(fill(tr(left), &["60", "10"]).starts_with("60 fichiers au plus") && fill(tr(left), &["60", "10"]).contains("côté : 10."));
         set("en");
         assert_eq!(tr("Allow"), "Allow");
     }

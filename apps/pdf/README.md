@@ -25,10 +25,14 @@ file; Save (Ctrl+S) on the original asks first ("Replace the original file?", wi
 - Annotations written as real PDF annotation objects (`/Annot`, each with its own appearance stream, so every
   reader shows them): highlight (snaps to the text under the drag), sticky note, freehand ink, text box and a
   **signature** (drawn once in a pad, kept on this computer, then placed with a click, moved and resized).
-- Form filling: AcroForm text fields and checkboxes (values and appearances written, `NeedAppearances` set).
+- Form filling: AcroForm text fields, checkboxes, radio buttons, drop-down lists (with a value of one's own where
+  the list allows it) and list boxes (several options where allowed; long lists scroll with the wheel). Values
+  and appearances are written the way the PDF specification says (`/V`, `/AS`, `/I`, `NeedAppearances` set).
+  Read-only fields and hidden boxes are left as they are.
 - Undo (Ctrl+Z) for annotations, form values and page changes. Delete removes the selected annotation or pages.
 
-**Settings**: theme (system, dark, light), language (English, French), zoom when a file opens, dark pages,
+**Settings**: theme (system, dark, light), language (the one chosen in Plume Suite or Windows', or any of Plume's
+eleven languages, each under its own name), zoom when a file opens, dark pages,
 reopen files where they were left, the signature, and a button that opens Windows' default apps page (Plume PDF
 never changes file associations itself).
 
@@ -71,7 +75,7 @@ Only pure-Rust crates (lopdf without its default features: no chrono, no rayon).
 | `PLUME_PDF_TEST_PORT` | port of the JSON test socket on 127.0.0.1 (also allows a second window) |
 | `PLUME_PDF_DIR` | data folder instead of `%LOCALAPPDATA%\Plume\PDF` |
 | `PLUME_PDF_NOACTIVATE` | the window opens without taking the focus |
-| `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | `en`/`fr`, `dark`/`light` |
+| `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | a language code (`en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `tr`, `ja`, `zh`), `dark`/`light` |
 | `PLUME_TEST_FILES`, `PLUME_TEST_SAVE`, `PLUME_TEST_FOLDER` | answers of the open / save / folder dialogs (plume-ui) |
 
 The socket's commands are listed at the top of `src/test_hook.rs` (`make_samples` writes test PDFs: a report with

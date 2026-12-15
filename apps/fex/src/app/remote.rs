@@ -264,7 +264,7 @@ impl App {
                             break;
                         }
                     }
-                    "The connection to the server is closed.".to_string()
+                    sftp::CLOSED.to_string()
                 }
                 Err(why) => why,
             };
@@ -281,12 +281,36 @@ impl App {
     }
 
     /// `ssh` pose une question pendant la connexion : la boîte de dialogue la montre, la réponse part par `reply`.
+    /// Un serveur jamais vu : sa clé est montrée, et rien n'est retenu sans « Faire confiance ».
     fn ask_secret(&mut self, server: String, q: Question, reply: mpsc::Sender<Option<String>>) {
         self.end_edit(true);
+        if let Some((key_type, fingerprint)) = sftp::host_key_question(&q.text) {
+            self.sheet = Some(Sheet { kind: SheetKind::HostKey { server, key_type, fingerprint, reply }, error: None, reveal: false });
+            self.win.repaint();
+            self.win.bring_to_front();
+            return;
+        }
         let error = q.again.then(|| self.s.pw_wrong.to_string());
         self.sheet = Some(Sheet { kind: SheetKind::Secret { server, prompt: q.text.trim().to_string(), secret: q.secret, reply }, error, reveal: !q.secret });
         self.open_sheet_field();
         self.win.bring_to_front();
+    }
+
+    /// Ce que dit `sftp.exe` (ou ce module), avec les mots de Plume quand on les a : la clé changée d'un serveur, une
+    /// clé refusée, un accès refusé, une connexion perdue.
+    pub(super) fn sftp_text(&self, why: &str) -> String {
+        let s = self.s;
+        let text = match why {
+            sftp::KEY_CHANGED => s.sftp_key_changed,
+            sftp::CLOSED => s.sftp_closed,
+            sftp::SLOW => s.sftp_slow,
+            sftp::BAD_NAME => s.sftp_bad_name,
+            sftp::TOO_DEEP => s.sftp_too_deep,
+            w if w.starts_with("Host key verification failed") => s.sftp_untrusted,
+            w if w.starts_with("Permission denied") => s.sftp_denied,
+            other => return other.to_string(),
+        };
+        text.to_string()
     }
 
     /// Se détache d'un serveur : sa session se ferme.
@@ -342,7 +366,7 @@ impl App {
                 sort_items(&mut items, opts.sort, opts.asc);
                 Ok(Listing { items, sig: 0, unchanged: false })
             }
-            Err(why) => Err(LoadError::Other(why)),
+            Err(why) => Err(LoadError::Other(self.sftp_text(&why))),
         };
         self.on_loaded(Loaded { tab, generation, result, took_ms, silent: false }, cx);
     }
@@ -414,7 +438,7 @@ impl App {
     }
 
     /// Télécharge des éléments du serveur (chemin, dossier ?) dans un dossier de ce PC.
-    fn remote_download(&mut self, server: String, items: Vec<(String, bool)>, to: PathBuf, open: Option<PathBuf>) {
+    pub(super) fn remote_download(&mut self, server: String, items: Vec<(String, bool)>, to: PathBuf, open: Option<PathBuf>) {
         let what = match items.as_slice() {
             [(one, _)] => one.rsplit('/').next().unwrap_or_default().to_string(),
             many => self.s.count(many.len() as u64, self.s.item),
@@ -474,7 +498,7 @@ impl App {
         self.remote_idle();
         let there = match there {
             Ok(there) => there,
-            Err(why) => return self.toast(why),
+            Err(why) => return self.toast(self.sftp_text(&why)),
         };
         let clashes: Vec<String> = upload_items(&files).into_iter().map(|(n, _)| n).filter(|n| there.iter().any(|e| e.name == *n)).collect();
         if clashes.is_empty() {
@@ -584,7 +608,7 @@ impl App {
             }
         }
         match (result, done) {
-            (Err(why), _) => self.toast(why),
+            (Err(why), _) => self.toast(self.sftp_text(&why)),
             (Ok(()), Done::Downloaded { open: Some(file), .. }) => {
                 let hwnd = self.win.hwnd;
                 cx.after(move |_| {

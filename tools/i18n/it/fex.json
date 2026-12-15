@@ -199,5 +199,22 @@
 "197": "Aprilo solo se ti fidi di questo server e di questo file.",
 "198": "Spazio libero insufficiente: l'archivio richiede {}, l'unità ha {} liberi.",
 "199": "Estrazione interrotta: l'archivio contiene più di quanto dichiara.",
-"200": "Estrazione interrotta: l'unità sta esaurendo lo spazio."
+"200": "Estrazione interrotta: l'unità sta esaurendo lo spazio.",
+"201": "Questo archivio protetto da password usa un metodo di compressione che Plume FEx non sa ancora estrarre.",
+"202": "Plume FEx non sa ancora aprire questo tipo di archivio protetto da password.",
+"203": "L'archivio è danneggiato, oppure la password è sbagliata.",
+"204": "WinRAR non è riuscito a estrarre questo archivio (errore {}).",
+"205": "WinRAR non è riuscito a creare l'archivio (errore {}).",
+"206": "Fidarsi di questo server?",
+"207": "Prima connessione a {}.",
+"208": "Chiave: {}",
+"209": "Verifica questa chiave con chi gestisce il server prima di fidarti.",
+"210": "Fidati",
+"211": "La chiave di questo server è cambiata dall'ultima volta, quindi Plume FEx non si è connesso. Se il server non è stato reinstallato, qualcuno potrebbe essersi messo in mezzo.",
+"212": "Non connesso: la chiave del server non è stata accettata.",
+"213": "Il server non ha accettato l'accesso.",
+"214": "La connessione al server è chiusa.",
+"215": "Il server ha impiegato troppo tempo a rispondere.",
+"216": "Questo nome contiene un carattere che da qui non si può inviare al server (\" o \\).",
+"217": "Troppe cartelle una dentro l'altra."
 }

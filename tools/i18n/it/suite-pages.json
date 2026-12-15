@@ -323,5 +323,8 @@
  "323": "Attendi {s} s prima di inviare di nuovo.",
  "324": "la versione {v} non è ancora pronta per il download. Riprova tra qualche minuto",
  "325": "Spazio libero insufficiente su questo disco: il ripristino richiede {size}. Non è stato cambiato nulla.",
- "326": "Installa anche estensioni del browser in Plume Web ({n}) e le sue impostazioni (motore di ricerca, proxy, DNS sicuro). Un'estensione può leggere ogni sito che visiti: ripristina Plume Web solo da un file creato da te."
+ "326": "Installa anche estensioni del browser in Plume Web ({n}) e le sue impostazioni (motore di ricerca, proxy, DNS sicuro). Un'estensione può leggere ogni sito che visiti: ripristina Plume Web solo da un file creato da te.",
+ "327": "Prima chiudi {apps}: i loro dati non possono essere salvati mentre sono aperte.",
+ "328": "Non le sue impostazioni: restano con l'ID Viewer di questo PC",
+ "329": "Apre la sua finestra quando accedi."
 }

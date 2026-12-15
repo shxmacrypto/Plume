@@ -132,5 +132,17 @@
  "130": "Aplikacje oddzielnie od procesów w tle",
  "131": "Programy z oknem są pierwsze, we własnej sekcji.",
  "132": "Sam Plume Task używa {} procesora (średnia z ostatniej minuty).",
- "133": "Wszystko zostaje na tym komputerze: Plume Task nic nie wysyła do sieci."
+ "133": "Wszystko zostaje na tym komputerze: Plume Task nic nie wysyła do sieci.",
+ "134": "Uruchom ponownie jako administrator",
+ "135": "Uruchomić ponownie jako administrator?",
+ "136": "Tylko administrator może to zmienić. Plume Task może otworzyć się ponownie z uprawnieniami administratora; Windows najpierw cię zapyta.",
+ "137": "Windows nie przyznał uprawnień administratora.",
+ "138": "{} d {} h {} min",
+ "139": "{} h {} min",
+ "140": "{} min {} s",
+ "141": "Dodaj aplikację Plume",
+ "142": "Wybierz aplikację: otworzy się sama po zalogowaniu do Windows.",
+ "143": "Wszystkie zainstalowane aplikacje Plume już uruchamiają się z Windows.",
+ "144": "{} uruchamia się teraz z Windows.",
+ "145": "{} nie uruchamia się już z Windows."
 }

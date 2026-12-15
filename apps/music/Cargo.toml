@@ -32,6 +32,14 @@ windows-core = "0.61"
 webview2-com = "0.38"
 windows-numerics = "0.2"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "native-tls"] }
+# Phone link (src/link): WebRTC data channel to the person's own phone, its QR code, the proofs. The same crates and
+# versions as Plume Viewer (already in the workspace)
+str0m = { version = "0.25.0", default-features = false, features = ["wincrypto"] }
+qrcode = { version = "0.14.1", default-features = false }
+sha2 = "0.10.9"
+hmac = "0.12.1"
+# the relay path (link/seal.rs): the AES-GCM Plume Passwords uses
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -61,6 +69,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Memory",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
+    "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Time",

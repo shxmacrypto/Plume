@@ -16,6 +16,7 @@ mod test_hook;
 mod today;
 mod ui;
 mod util;
+mod zip;
 
 use plume_ui::{Color, Gfx, Theme, window};
 use std::rc::Rc;

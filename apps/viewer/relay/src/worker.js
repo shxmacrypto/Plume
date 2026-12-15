@@ -14,6 +14,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { sourceOf } from "./source.js";
+import { iceServers } from "./ice.js";
 
 const MAX = 64 * 1024; // a signalling message is small (an SDP is a few KB)
 const JOINS_PER_SOURCE = 10; // per address and minute: guesses are throttled here too, the PC also locks after failures
@@ -63,10 +64,13 @@ export class Room extends DurableObject {
     recent.push({ t: now, s: src });
     await this.ctx.storage.put("joins", recent);
     const tag = "c-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+    // TURN servers for both devices, when a key is configured (ice.js); none are made for a PC that is not here
+    const ice = this.ctx.getWebSockets("host").length ? await iceServers(this.env) : null;
     this.ctx.acceptWebSocket(server, ["viewer", tag, "src:" + src]);
     const host = this.ctx.getWebSockets("host")[0];
     if (host) {
-      host.send(JSON.stringify({ t: "join", from: tag }));
+      if (ice) server.send(JSON.stringify({ t: "ice", iceServers: ice }));
+      host.send(JSON.stringify(ice ? { t: "join", from: tag, ice } : { t: "join", from: tag }));
     } else {
       server.send(JSON.stringify({ t: "offline" }));
       server.close(4004, "offline");

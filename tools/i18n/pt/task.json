@@ -132,5 +132,17 @@
 "130": "Apps separados dos processos em segundo plano",
 "131": "Programas com janela vêm primeiro, em uma seção própria.",
 "132": "O próprio Plume Task usa {} do processador (média do último minuto).",
-"133": "Tudo fica neste PC: o Plume Task não envia nada pela internet."
+"133": "Tudo fica neste PC: o Plume Task não envia nada pela internet.",
+"134": "Reiniciar como administrador",
+"135": "Reiniciar como administrador?",
+"136": "Só um administrador pode alterar este. O Plume Task pode abrir de novo com direitos de administrador; o Windows pergunta antes.",
+"137": "O Windows não deu direitos de administrador.",
+"138": "{} d {} h {} min",
+"139": "{} h {} min",
+"140": "{} min {} s",
+"141": "Adicionar um app Plume",
+"142": "Escolha um app: ele vai abrir sozinho quando você entrar no Windows.",
+"143": "Todos os apps Plume instalados já iniciam com o Windows.",
+"144": "{} agora inicia com o Windows.",
+"145": "{} não inicia mais com o Windows."
 }

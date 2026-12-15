@@ -166,5 +166,18 @@
 "164": "Bu parça bu tür klibi almaz",
 "165": "Geçiş için bunun hemen önünde bir klip gerekir",
 "166": "Ekran kartı kodlayıcısı başarısız oldu: işlemci kullanılıyor",
-"167": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi"
+"167": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
+"168": "Ana parça kaldırılamaz",
+"169": "Yalnızca bir ana parça var",
+"170": "Parça ekle",
+"171": "Video parçası",
+"172": "Metin parçası",
+"173": "Ses parçası",
+"174": "Bu parçayı kaldır",
+"175": "Bu parça kaldırılsın mı?",
+"176": "Bu parçadaki klipler: {}. Onlar da gider; Geri al onları geri getirir.",
+"177": "Kaldır",
+"178": "Bu dosyada görüntü veya ses yok",
+"179": "Bu dosyanın uzunluğu bilinmiyor",
+"180": "Video, resim veya ses değil"
 }

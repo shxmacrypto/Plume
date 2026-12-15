@@ -179,7 +179,7 @@ impl App {
     pub(super) fn open_lang_menu(&mut self) {
         let at = self.hits.rect_of(|h| *h == Hit::Btn("lang_menu")).unwrap_or_default();
         let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), code)).collect();
-        self.menu = Some(super::Menu { x: at.x, y: at.bottom() + 4.0, items, more: false, langs: true });
+        self.menu = Some(super::Menu { x: at.x, y: at.bottom() + 4.0, items, more: false, langs: true, field: None, top: 0 });
     }
 }
 

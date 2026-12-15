@@ -15,11 +15,27 @@ pub fn dir() -> PathBuf {
 
 /// Writes a file whole or not at all (a temporary file renamed over it).
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool {
+    write_atomic_with(path, bytes, std::fs::File::sync_all)
+}
+
+/// `flush` sends the temporary file's bytes to the disk (tests watch it, or make it fail). Only once they are
+/// there does it take the old file's place: a power cut right after the rename finds the new text, not an empty
+/// file whose bytes were still waiting in the cache.
+fn write_atomic_with(path: &Path, bytes: &[u8], flush: impl FnOnce(&std::fs::File) -> std::io::Result<()>) -> bool {
+    use std::io::Write;
     if let Some(p) = path.parent() {
         let _ = std::fs::create_dir_all(p);
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_ok()
+    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        flush(&f)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    std::fs::rename(&tmp, path).is_ok()
 }
 
 /// What a file on disk was when a tab last read or wrote it: its size and modification time (in 100 ns steps
@@ -322,16 +338,37 @@ impl Pad {
 pub struct Pads {
     pub list: Vec<Pad>,
     pub next_id: u64,
+    /// pads.json is there but could not be read, and could not be moved aside yet: never written over.
+    #[serde(skip)]
+    pub held: bool,
 }
 
 impl Pads {
+    /// The pads. A pads.json that is there but cannot be read (after a few tries) or understood is kept aside
+    /// (`pads.json.bad`), as session.json is: the next save does not write over the pads in it.
     pub fn load(dir: &Path) -> Pads {
-        let mut p: Pads = load(&dir.join("pads.json"));
+        let path = dir.join("pads.json");
+        let mut p: Pads = match read_patiently(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Pads::default(),
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| Pads { held: true, ..Default::default() }),
+            Err(_) => Pads { held: true, ..Default::default() },
+        };
+        if p.held && keep_aside(&path).is_some() {
+            p.held = false;
+        }
         p.next_id = p.next_id.max(p.list.iter().map(|p| p.id + 1).max().unwrap_or(1));
         p
     }
-    pub fn save(&self, dir: &Path) -> bool {
-        save(&dir.join("pads.json"), self)
+    pub fn save(&mut self, dir: &Path) -> bool {
+        let path = dir.join("pads.json");
+        if self.held {
+            // the file that could not be read: moved aside first (once it is free), never written over
+            if path.exists() && keep_aside(&path).is_none() {
+                return false;
+            }
+            self.held = false;
+        }
+        save(&path, self)
     }
     pub fn get_mut(&mut self, id: u64) -> Option<&mut Pad> {
         self.list.iter_mut().find(|p| p.id == id)
@@ -349,6 +386,33 @@ mod tests {
         let d = std::env::temp_dir().join(format!("plume-notepad-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    /// A power cut just after the rename must not find an empty session.json (or pads, settings, backup): the new
+    /// bytes reach the disk while they are still in the temporary file, before it takes the old file's place.
+    #[test]
+    fn write_atomic_flushes_before_the_rename() {
+        let d = tmp("flush");
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("session.json");
+        std::fs::write(&p, b"old").unwrap();
+        let seen = std::cell::RefCell::new(None);
+        let ok = write_atomic_with(&p, b"new whole text", |f: &std::fs::File| {
+            // when it is flushed: the temporary file holds every byte, the real one is still the old one
+            *seen.borrow_mut() = Some((f.metadata()?.len(), std::fs::read(&p)?));
+            Ok(())
+        });
+        assert!(ok);
+        assert_eq!(seen.into_inner(), Some((14, b"old".to_vec())));
+        assert_eq!(std::fs::read(&p).unwrap(), b"new whole text");
+        // the flush fails (the disk went away): the old file stays as it was, no temporary file is left
+        assert!(!write_atomic_with(&p, b"lost", |_| Err(std::io::Error::other("flush failed"))));
+        assert_eq!(std::fs::read(&p).unwrap(), b"new whole text");
+        assert!(!p.with_extension("tmp").exists());
+        // the real one
+        assert!(write_atomic(&p, b"{}"));
+        assert_eq!(std::fs::read(&p).unwrap(), b"{}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -476,6 +540,57 @@ mod tests {
         let p = Pads::load(&d);
         assert_eq!(p.next_id, 8);
         assert_eq!(p.list[0].title(), "Groceries");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A pads.json that cannot be read or understood must not cost the pads in it: the next save (at quit, or a
+    /// new pad) never writes over it.
+    #[test]
+    fn unreadable_pads_are_not_written_over() {
+        // cut short (a crash while it was written by another program, a disk error)
+        let d = tmp("badpads");
+        std::fs::create_dir_all(&d).unwrap();
+        let broken = b"{\"list\": [{\"id\": 1, \"text\": \"Call the plumber\"}, {\"id\": 2, \"te";
+        std::fs::write(d.join("pads.json"), broken).unwrap();
+        let mut p = Pads::load(&d);
+        assert!(p.list.is_empty());
+        p.list.push(Pad { id: p.next_id, text: "new pad".into(), ..Default::default() });
+        assert!(p.save(&d));
+        let aside = d.join("pads.json.bad");
+        assert_eq!(std::fs::read(&aside).ok().as_deref(), Some(&broken[..]), "the pads that could not be read were written over");
+        assert_eq!(Pads::load(&d).list.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+
+        // held for a moment by another program (an antivirus or a sync program at sign-in): read once it is free
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("heldpads");
+        let mut keep = Pads::default();
+        keep.list.push(Pad { id: 4, text: "Dentist on Friday".into(), open: true, ..Default::default() });
+        assert!(keep.save(&d));
+        let h = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("pads.json")).unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(h);
+        });
+        let mut p = Pads::load(&d);
+        free.join().unwrap();
+        assert_eq!(p.list.len(), 1, "pads held for a moment were read as none");
+        assert!(p.save(&d));
+        assert_eq!(Pads::load(&d).list[0].text, "Dentist on Friday");
+
+        // held all along: nothing is read, and nothing is written over once it is free
+        let h = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("pads.json")).unwrap();
+        let mut p = Pads::load(&d);
+        drop(h);
+        assert!(p.list.is_empty());
+        let _ = p.save(&d);
+        let all: Vec<Pad> = std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| serde_json::from_slice::<Pads>(&std::fs::read(e.path()).ok()?).ok())
+            .flat_map(|p| p.list)
+            .collect();
+        assert!(all.iter().any(|p| p.text == "Dentist on Friday"), "the pads were written over: {all:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

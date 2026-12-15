@@ -356,6 +356,42 @@ pub enum Reason {
 }
 
 impl Reason {
+    const ALL: [Reason; 2] = [Reason::DriverReset, Reason::UncleanRestart];
+
+    /// What settings.json keeps (`gpu_notice`): the reason, not its text, so it is shown in the language of the moment.
+    pub fn code(self) -> &'static str {
+        match self {
+            Reason::DriverReset => "driver_reset",
+            Reason::UncleanRestart => "unclean_restart",
+        }
+    }
+
+    /// The text of a stored `gpu_notice`. A file of an older version holds the sentence itself (English or French):
+    /// known sentences are translated too, anything else is shown as it is.
+    pub fn notice_text(stored: &str) -> String {
+        let old = |r: Reason| {
+            let (en, fr) = r.pair();
+            stored == en || stored == fr
+        };
+        match Reason::ALL.into_iter().find(|r| r.code() == stored || old(*r)) {
+            Some(r) => r.text().to_string(),
+            None => stored.to_string(),
+        }
+    }
+
+    fn pair(self) -> (&'static str, &'static str) {
+        match self {
+            Reason::DriverReset => (
+                "The graphics driver stopped responding and was reset by Windows shortly after the change.",
+                "Le pilote graphique a cessé de répondre et Windows l'a réinitialisé peu après le changement.",
+            ),
+            Reason::UncleanRestart => (
+                "The PC restarted without shutting down properly shortly after the change.",
+                "Le PC a redémarré sans s'arrêter correctement peu après le changement.",
+            ),
+        }
+    }
+
     pub fn text(self) -> &'static str {
         use crate::i18n::tf;
         match self {
@@ -504,6 +540,24 @@ mod tests {
         // restarted after the change: clean shutdown after the change = fine, otherwise a crash
         assert_eq!(g.verdict(10_300, 10_200, 10_150, 0), Verdict::Stable);
         assert_eq!(g.verdict(10_300, 10_200, 4_000, 0), Verdict::Revert(Reason::UncleanRestart));
+    }
+
+    #[test]
+    fn the_sign_in_notice_follows_the_language() {
+        crate::i18n::set("en");
+        // what the crash guard stores (flows.rs check_guard / guard_headless) while the app speaks English
+        let stored = Reason::DriverReset.code().to_string();
+        // a settings.json of an older version, written in English, and one with a sentence nobody knows
+        let older = "The PC restarted without shutting down properly shortly after the change.";
+        crate::i18n::set("fr");
+        // what the Graphics page shows after a change to French (gpu_view.rs)
+        let shown = Reason::notice_text(&stored);
+        let (shown_older, other) = (Reason::notice_text(older), Reason::notice_text("something else"));
+        crate::i18n::set("en");
+        assert_eq!(shown, "Le pilote graphique a cessé de répondre et Windows l'a réinitialisé peu après le changement.");
+        assert_eq!(shown_older, "Le PC a redémarré sans s'arrêter correctement peu après le changement.");
+        assert_eq!(other, "something else");
+        assert_eq!(Reason::notice_text(&stored), "The graphics driver stopped responding and was reset by Windows shortly after the change.");
     }
 
     #[test]

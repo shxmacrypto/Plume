@@ -39,5 +39,6 @@
  "40": "Plume: Ihr Passwort auf {site} ausfüllen",
  "41": "Nicht sicher",
  "42": "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert",
- "43": "yt-dlp konnte nicht überprüft werden, daher wurde nichts installiert. Versuchen Sie es später erneut."
+ "43": "yt-dlp konnte nicht überprüft werden, daher wurde nichts installiert. Versuchen Sie es später erneut.",
+ "44": "Es gibt bereits einen Passwort-Tresor: Entsperren Sie ihn mit seinem Master-Passwort."
 }

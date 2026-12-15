@@ -132,5 +132,17 @@
 "130": "Apps getrennt von Hintergrundprozessen",
 "131": "Programme mit Fenster kommen zuerst, in einem eigenen Abschnitt.",
 "132": "Plume Task selbst belegt {} des Prozessors (Durchschnitt der letzten Minute).",
-"133": "Alles bleibt auf diesem PC: Plume Task sendet nichts ins Internet."
+"133": "Alles bleibt auf diesem PC: Plume Task sendet nichts ins Internet.",
+"134": "Als Administrator neu starten",
+"135": "Als Administrator neu starten?",
+"136": "Nur ein Administrator kann diese Einstellung ändern. Plume Task kann sich mit Administratorrechten neu öffnen; Windows fragt Sie vorher.",
+"137": "Windows hat keine Administratorrechte erteilt.",
+"138": "{} T. {} Std. {} Min.",
+"139": "{} Std. {} Min.",
+"140": "{} Min. {} Sek.",
+"141": "Plume-App hinzufügen",
+"142": "Wählen Sie eine App: Sie öffnet sich bei der Anmeldung von selbst.",
+"143": "Alle installierten Plume-Apps starten schon mit Windows.",
+"144": "{} startet jetzt mit Windows.",
+"145": "{} startet nicht mehr mit Windows."
 }

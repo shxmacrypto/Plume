@@ -24,10 +24,17 @@ pub enum Before {
         path: String,
         name: String,
         old: Option<Val>,
+        /// The highest registry key the change had to create (`path` or a key above it), removed again by undo
+        /// when it is empty. None: the key was there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        made: Option<String>,
     },
     DxFlag {
         name: String,
         old: Option<String>,
+        /// The whole DirectX settings value before the change, put back exactly when undo brings its names back.
+        #[serde(default)]
+        whole: Whole,
     },
     /// The plan that was active; `created`: a plan Plume Boost made (deleted again on undo).
     Plan {
@@ -56,6 +63,46 @@ pub enum Before {
     },
 }
 
+/// The DirectX settings value (DirectXUserGlobalSettings) as a whole, before a change of one of its names.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Whole {
+    /// Not known (a log written before Plume Boost kept it).
+    #[default]
+    Unknown,
+    /// The value did not exist; `made`: the highest key the change had to create (see [`Before::Reg`]).
+    Absent { made: Option<String> },
+    /// The value exactly as it was: its type and bytes (an empty string, another type…).
+    Was(Val),
+}
+
+/// The `name=value` pairs of a DirectX settings string, in order (spaces and empty pairs left out).
+fn dx_pairs(s: &str) -> Vec<&str> {
+    s.split(';').map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+/// The DirectX settings string a stored value holds, read like [`Engine::dx_string`] reads it ("" when it isn't a
+/// string).
+fn dx_text(v: &Val) -> String {
+    match crate::backend::Raw::from_val("", v).to_val() {
+        Some(Val::Sz(s)) => s,
+        _ => String::new(),
+    }
+}
+
+/// `made` is `path` itself or a key above it.
+fn key_at_or_above(made: &str, path: &str) -> bool {
+    !made.is_empty()
+        && path.len() >= made.len()
+        && path.is_char_boundary(made.len())
+        && path[..made.len()].eq_ignore_ascii_case(made)
+        && (path.len() == made.len() || path.as_bytes()[made.len()] == b'\\')
+}
+
+/// The key above `path` ("a\b" → "a").
+fn parent_key(path: &str) -> Option<&str> {
+    path.rsplit_once('\\').map(|(p, _)| p)
+}
+
 impl Before {
     /// Two entries about the same setting have the same key.
     pub fn key(&self) -> String {
@@ -76,8 +123,10 @@ impl Before {
     pub fn describe(&self) -> String {
         let none = crate::i18n::tr("(not set)");
         match self {
-            Before::Reg { hive, path, name, old } => format!("{}\\{}\\{} ← {}", hive.short(), path, name, old.as_ref().map(Val::show).unwrap_or(none.into())),
-            Before::DxFlag { name, old } => format!("DirectX {name} ← {}", old.clone().unwrap_or(none.into())),
+            Before::Reg { hive, path, name, old, .. } => {
+                format!("{}\\{}\\{} ← {}", hive.short(), path, name, old.as_ref().map(Val::show).unwrap_or(none.into()))
+            }
+            Before::DxFlag { name, old, .. } => format!("DirectX {name} ← {}", old.clone().unwrap_or(none.into())),
             Before::Plan { old, .. } => format!("{} ← {old}", crate::i18n::tr("Power plan")),
             Before::Power { setting, ac, old, .. } => {
                 format!("{} ({}) ← {old}", setting_name(setting), if *ac { crate::i18n::tr("plugged in") } else { crate::i18n::tr("on battery") })
@@ -155,8 +204,21 @@ impl Before {
         let builtin = [guids::BALANCED, guids::HIGH, guids::POWER_SAVER, guids::ULTIMATE];
         match self {
             // a raw value only with a registry type Windows defines (REG_NONE 0 … REG_QWORD 11)
-            Before::Reg { hive, path, name, old } => managed_reg(*hive, path, name) && !matches!(old, Some(Val::Raw { ty, .. }) if *ty > 11),
-            Before::DxFlag { name, old } => managed_dx(name) && old.as_deref().is_none_or(|v| !v.contains([';', '='])),
+            // a key to remove only at or above the value's own key
+            Before::Reg { hive, path, name, old, made } => {
+                managed_reg(*hive, path, name)
+                    && !matches!(old, Some(Val::Raw { ty, .. }) if *ty > 11)
+                    && made.as_deref().is_none_or(|m| key_at_or_above(m, path))
+            }
+            Before::DxFlag { name, old, whole } => {
+                managed_dx(name)
+                    && old.as_deref().is_none_or(|v| !v.contains([';', '=']))
+                    && match whole {
+                        Whole::Unknown => true,
+                        Whole::Absent { made } => made.as_deref().is_none_or(|m| key_at_or_above(m, DX_PATH)),
+                        Whole::Was(v) => !matches!(v, Val::Raw { ty, .. } if *ty > 11),
+                    }
+            }
             Before::Plan { old, created } => {
                 is_guid(old) && created.as_deref().is_none_or(|c| is_guid(c) && !builtin.iter().any(|b| b.eq_ignore_ascii_case(c)))
             }
@@ -284,6 +346,8 @@ pub struct Engine {
     pub bad_log: Option<PathBuf>,
     /// undo.json is unreadable and could not be kept aside: it is never written, so nothing can change.
     locked: bool,
+    /// What an undo did differently from the log and the person should know (taken by the window after an undo).
+    pub notices: Vec<String>,
 }
 
 /// The error when an Intel card is changed before its waiver was accepted.
@@ -331,7 +395,7 @@ impl Engine {
             // kept as found, for whoever wants to see what was there
             let _ = std::fs::copy(f, f.with_file_name("undo.refused.json"));
         }
-        Engine { be, log, file, waiver_ok: false, refused, bad_log, locked }
+        Engine { be, log, file, waiver_ok: false, refused, bad_log, locked, notices: Vec::new() }
     }
 
     /// Writes the log (to a temporary file, then in place). An error when it could not be written: callers that are
@@ -366,14 +430,44 @@ impl Engine {
         Ok(self.be.reg_get_raw(hive, path, name)?.map(|r| Val::exact(r.ty, &r.data)))
     }
 
+    /// The highest key of `path` that doesn't exist (writing a value there creates it and the keys below), None
+    /// when `path` exists. An error when that can't be known: then nothing changes.
+    fn missing_key(&self, hive: Hive, path: &str) -> Res<Option<String>> {
+        let mut at = 0;
+        loop {
+            let end = path[at..].find('\\').map_or(path.len(), |i| at + i);
+            if !self.be.reg_key_exists(hive, &path[..end])? {
+                return Ok(Some(path[..end].to_string()));
+            }
+            if end == path.len() {
+                return Ok(None);
+            }
+            at = end + 1;
+        }
+    }
+
+    /// After a value that didn't exist was deleted again: the keys the change made (`made`, the highest), from
+    /// `path` up, each one only while it is empty.
+    fn remove_made_keys(&self, hive: Hive, path: &str, made: &str) -> Res {
+        let mut p = path;
+        while self.be.reg_del_key_if_empty(hive, p)? && p.len() > made.len() {
+            let Some(up) = parent_key(p) else { break };
+            p = up;
+        }
+        Ok(())
+    }
+
     /// The plan `src` is active (the GUID itself, or Plume Boost's copy of a hidden template, found by name).
     fn plan_is_active(&self, src: &str) -> bool {
         let Some(active) = self.be.active_plan() else { return false };
         if active == src {
             return true;
         }
+        // a built-in plan that is in the list is the only one that counts; a hidden one (High performance on many
+        // laptops) is used through Plume Boost's copy, found by name like find_plan does
         let builtin = [guids::BALANCED, guids::HIGH, guids::POWER_SAVER].contains(&src);
-        !builtin && self.be.plan_name(src).is_some_and(|n| self.be.plan_name(&active).as_deref() == Some(n.as_str()))
+        let listed = builtin && self.be.plans().iter().any(|p| p.guid == src);
+        !listed && self.be.plan_name(src).is_some_and(|n| self.be.plan_name(&active).as_deref() == Some(n.as_str()))
     }
 
     /// An existing plan that is `src` or a copy of it.
@@ -467,7 +561,8 @@ impl Engine {
                 if old.as_ref() == Some(&new) {
                     return Ok(());
                 }
-                self.change_logged(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old }, |be| be.reg_set(hive, path, name, &new))?;
+                let made = if old.is_none() { self.missing_key(hive, path)? } else { None };
+                self.change_logged(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old, made }, |be| be.reg_set(hive, path, name, &new))?;
             }
             Op::DxFlag { name, val } => {
                 let cur = self.dx_string();
@@ -475,8 +570,12 @@ impl Engine {
                 if old.as_deref() == Some(val) {
                     return Ok(());
                 }
+                let whole = match self.old_reg(Hive::User, DX_PATH, DX_NAME)? {
+                    Some(v) => Whole::Was(v),
+                    None => Whole::Absent { made: self.missing_key(Hive::User, DX_PATH)? },
+                };
                 let new = Val::Sz(dx_put(&cur, name, Some(val)));
-                self.change_logged(tweak, Before::DxFlag { name: name.into(), old }, |be| be.reg_set(Hive::User, DX_PATH, DX_NAME, &new))?;
+                self.change_logged(tweak, Before::DxFlag { name: name.into(), old, whole }, |be| be.reg_set(Hive::User, DX_PATH, DX_NAME, &new))?;
             }
             Op::Plan(src) => {
                 if self.plan_is_active(src) {
@@ -579,30 +678,64 @@ impl Engine {
         r
     }
 
-    fn restore(&self, b: &Before) -> Res {
+    /// Puts one entry back. Ok(Some(text)): done, but not exactly as the log said (the person is told).
+    fn restore(&self, b: &Before) -> Res<Option<String>> {
         let be = &self.be;
         if !b.trusted() {
             return Err(Fail::Other(format!("{}: {}", b.describe(), refused_text())));
         }
-        match b {
-            Before::Reg { hive, path, name, old } => match old {
+        let mut said = None;
+        let r = match b {
+            Before::Reg { hive, path, name, old, made } => match old {
                 Some(v) => be.reg_set(*hive, path, name, v),
-                None => be.reg_del(*hive, path, name),
+                None => be.reg_del(*hive, path, name).and_then(|_| match made {
+                    Some(m) => self.remove_made_keys(*hive, path, m),
+                    None => Ok(()),
+                }),
             },
-            Before::DxFlag { name, old } => {
+            Before::DxFlag { name, old, whole } => {
                 let s = dx_put(&self.dx_string(), name, old.as_deref());
-                if s.is_empty() { be.reg_del(Hive::User, DX_PATH, DX_NAME) } else { be.reg_set(Hive::User, DX_PATH, DX_NAME, &Val::Sz(s)) }
+                match whole {
+                    // the names are back as they were before this change: the value exactly as it was then (an empty
+                    // string, another type, no value and no key at all)
+                    Whole::Absent { made } if s.is_empty() => be.reg_del(Hive::User, DX_PATH, DX_NAME).and_then(|_| match made {
+                        Some(m) => self.remove_made_keys(Hive::User, DX_PATH, m),
+                        None => Ok(()),
+                    }),
+                    Whole::Was(v) if dx_pairs(&s) == dx_pairs(&dx_text(v)) => be.reg_set(Hive::User, DX_PATH, DX_NAME, v),
+                    _ if s.is_empty() => be.reg_del(Hive::User, DX_PATH, DX_NAME),
+                    _ => be.reg_set(Hive::User, DX_PATH, DX_NAME, &Val::Sz(s)),
+                }
             }
             Before::Plan { old, created } => {
-                be.set_active_plan(old)?;
-                if let Some(c) = created {
-                    be.delete_plan(c)?;
+                if let Err(e) = be.set_active_plan(old) {
+                    // the plan used before was deleted since: Balanced (or another plan that is there) instead
+                    let plans = be.plans();
+                    if plans.iter().any(|p| p.guid.eq_ignore_ascii_case(old)) {
+                        return Err(e);
+                    }
+                    let instead = plans
+                        .iter()
+                        .find(|p| p.guid == guids::BALANCED)
+                        .or_else(|| plans.iter().find(|p| created.as_deref().is_none_or(|c| !p.guid.eq_ignore_ascii_case(c))))
+                        .ok_or(e)?;
+                    be.set_active_plan(&instead.guid)?;
+                    said = Some(crate::i18n::fill(
+                        crate::i18n::tf(
+                            "The power plan used before no longer exists: {} is active instead.",
+                            "Le mode d'alimentation utilisé avant n'existe plus : {} est actif à la place.",
+                        ),
+                        &[&instead.name],
+                    ));
                 }
-                Ok(())
+                match created {
+                    Some(c) => be.delete_plan(c),
+                    None => Ok(()),
+                }
             }
             Before::Power { plan, setting, ac, old } => {
                 if !be.plans().iter().any(|p| &p.guid == plan) {
-                    return Ok(()); // the plan is gone (deleted with its copy): nothing left to restore
+                    return Ok(None); // the plan is gone (deleted with its copy): nothing left to restore
                 }
                 be.power_set(plan, guids::SUB_PROCESSOR, setting, *ac, *old)
             }
@@ -613,7 +746,40 @@ impl Engine {
                 be.gpu_set(card, &c.caps.clamp(old))
             }
             Before::Attrib { setting, old } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *old),
+        };
+        r.map(|_| said)
+    }
+
+    /// Takes entry `i` out of the log. The DirectX value as it was before Plume Boost's first change of it is kept by
+    /// the oldest DirectX entry: when that one goes, the next one keeps it.
+    fn take_entry(&mut self, i: usize) {
+        let e = self.log.entries.remove(i);
+        if let Before::DxFlag { whole, .. } = e.before
+            && whole != Whole::Unknown
+            && !self.log.entries[..i].iter().any(|x| matches!(x.before, Before::DxFlag { .. }))
+            && let Some(Before::DxFlag { whole: w, .. }) = self.log.entries[i..].iter_mut().map(|x| &mut x.before).find(|b| matches!(b, Before::DxFlag { .. }))
+        {
+            *w = whole;
         }
+    }
+
+    /// Entry `j` could not be put back, then an older entry of the same setting (`older`) was: the setting is as it
+    /// was before Plume Boost, so entry `j` has nothing left to undo, except a plan copy it made: deleted now (it is
+    /// no longer the active plan). If that fails, entry `j` stays for it, and the error is returned.
+    fn settle(&mut self, j: usize, older: &Before) -> Res {
+        if let (Before::Plan { created: Some(c2), .. }, Before::Plan { created: c1, .. }) = (&self.log.entries[j].before, older)
+            && c1.as_ref() != Some(c2)
+            && self.be.plans().iter().any(|p| &p.guid == c2)
+        {
+            let c2 = c2.clone();
+            if let Err(e) = self.be.delete_plan(&c2) {
+                if let Some(active) = self.be.active_plan() {
+                    self.log.entries[j].before = Before::Plan { old: active, created: Some(c2) };
+                }
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 
     /// Undoes one tweak (or "cpu"). Entries that fail stay in the log.
@@ -629,18 +795,30 @@ impl Engine {
             // a later change of the same setting: it inherits the older value instead
             if let Some(j) = (i + 1..self.log.entries.len()).find(|&j| self.log.entries[j].before.key() == key) {
                 let older = self.log.entries[i].before.clone();
+                // both changes made a copy of a plan: the later entry can delete only one, so this one's copy (no
+                // longer the active plan) goes now; if it can't, the entry stays like any other that failed
+                if let (Before::Plan { created: Some(c1), .. }, Before::Plan { created: Some(c2), .. }) = (&older, &self.log.entries[j].before)
+                    && c1 != c2
+                    && older.trusted()
+                    && self.be.plans().iter().any(|p| &p.guid == c1)
+                    && let Err(e) = self.be.delete_plan(c1)
+                {
+                    fails.push(e);
+                    continue;
+                }
                 let later = &mut self.log.entries[j].before;
                 *later = match (older, later.clone()) {
                     (Before::Plan { old, created: c1 }, Before::Plan { created: c2, .. }) => Before::Plan { old, created: c2.or(c1) },
                     (o, _) => o,
                 };
-                self.log.entries.remove(i);
+                self.take_entry(i);
                 continue;
             }
             let b = self.log.entries[i].before.clone();
             match self.restore(&b) {
-                Ok(()) => {
-                    self.log.entries.remove(i);
+                Ok(said) => {
+                    self.notices.extend(said);
+                    self.take_entry(i);
                 }
                 Err(e) => fails.push(e),
             }
@@ -651,16 +829,45 @@ impl Engine {
 
     /// Undoes every change, newest first. Returns what could not be put back (those entries stay in the log).
     pub fn undo_all(&mut self) -> Vec<(String, Fail)> {
-        let mut fails = Vec::new();
-        let mut i = self.log.entries.len();
-        while i > 0 {
-            i -= 1;
+        let n = self.log.entries.len();
+        let mut done = vec![false; n];
+        // (entry, why), newest first
+        let mut failed: Vec<(usize, Fail)> = Vec::new();
+        for i in (0..n).rev() {
             let b = self.log.entries[i].before.clone();
             match self.restore(&b) {
-                Ok(()) => {
-                    self.log.entries.remove(i);
+                Ok(said) => {
+                    done[i] = true;
+                    self.notices.extend(said);
+                    // a newer change of this setting could not be put back, this older one was: the setting is as it
+                    // was before Plume Boost, and the newer entry must not write its in-between value back later
+                    let key = b.key();
+                    let mut k = 0;
+                    while k < failed.len() {
+                        let j = failed[k].0;
+                        if self.log.entries[j].before.key() != key {
+                            k += 1;
+                            continue;
+                        }
+                        match self.settle(j, &b) {
+                            Ok(()) => {
+                                done[j] = true;
+                                failed.remove(k);
+                            }
+                            Err(e) => {
+                                failed[k].1 = e;
+                                k += 1;
+                            }
+                        }
+                    }
                 }
-                Err(e) => fails.push((self.log.entries[i].tweak.clone(), e)),
+                Err(e) => failed.push((i, e)),
+            }
+        }
+        let fails = failed.into_iter().map(|(i, e)| (self.log.entries[i].tweak.clone(), e)).collect();
+        for i in (0..n).rev() {
+            if done[i] {
+                self.take_entry(i);
             }
         }
         let _ = self.save();
@@ -727,7 +934,8 @@ impl Engine {
         if old == v {
             return Ok(());
         }
-        self.change_logged(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old }, |be| match &v {
+        let made = if old.is_none() { self.missing_key(hive, path)? } else { None };
+        self.change_logged(tweak, Before::Reg { hive, path: path.into(), name: name.into(), old, made }, |be| match &v {
             Some(v) => be.reg_set(hive, path, name, v),
             None => be.reg_del(hive, path, name),
         })?;
@@ -898,6 +1106,43 @@ mod tests {
         e.undo_all();
         let s = fake.snapshot();
         assert_eq!((s.active.as_str(), s.plans.len()), (guids::BALANCED, 2), "back to the original plan, copy deleted");
+    }
+
+    /// A laptop where High performance is hidden (a template): both plan tweaks make a copy. Undoing the first one
+    /// alone, then everything, must leave no copy behind.
+    #[test]
+    fn two_plan_copies_are_both_deleted() {
+        let mut state = State { admin: true, ..State::default() };
+        state.plans.retain(|p| p.guid != guids::HIGH);
+        state.templates.insert(guids::HIGH.into(), "High performance".into());
+        let fake = Arc::new(Fake::memory(state));
+        let mut e = Engine::new(fake.clone(), None);
+        assert_eq!(e.apply(&["plan_high"]).applied, vec!["plan_high"]);
+        assert_eq!(e.apply(&["plan_ultimate"]).applied, vec!["plan_ultimate"]);
+        assert_eq!(fake.snapshot().plans.len(), 3, "two copies made");
+        assert!(e.undo("plan_high").is_empty());
+        assert!(fake.snapshot().plans.iter().any(|p| p.guid == fake.snapshot().active && p.name == "Ultimate Performance"), "still on Ultimate");
+        assert!(e.undo_all().is_empty());
+        let s = fake.snapshot();
+        assert_eq!(s.active, guids::BALANCED);
+        assert_eq!(s.plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Balanced"], "no copy left behind");
+    }
+
+    /// Same laptop: once the copy of the hidden High performance plan is active, the tweak shows as on.
+    #[test]
+    fn a_copy_of_a_hidden_built_in_plan_counts_as_on() {
+        let mut state = State { admin: true, ..State::default() };
+        state.plans.retain(|p| p.guid != guids::HIGH);
+        state.templates.insert(guids::HIGH.into(), "High performance".into());
+        let fake = Arc::new(Fake::memory(state));
+        let mut e = Engine::new(fake.clone(), None);
+        let t = by_id("plan_high").unwrap();
+        assert_eq!(e.status(t), Status::Off);
+        assert_eq!(e.apply(&["plan_high"]).applied, vec!["plan_high"]);
+        assert_eq!(e.status(t), Status::On, "the copy is the active plan");
+        assert_eq!(e.status(by_id("plan_balanced").unwrap()), Status::Off);
+        assert!(e.undo_all().is_empty());
+        assert_eq!(e.status(t), Status::Off);
     }
 
     #[test]
@@ -1083,16 +1328,17 @@ mod tests {
         let mut log: UndoLog = serde_json::from_slice(&std::fs::read(dir.join("undo.json")).unwrap()).unwrap();
         let ifeo = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe";
         let evil = [
-            Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: Some(Val::Sz("cmd.exe".into())) },
+            Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: Some(Val::Sz("cmd.exe".into())), made: None },
             Before::Reg {
                 hive: Hive::Machine,
                 path: r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers".into(),
                 name: "Evil".into(),
                 old: Some(Val::Dword(1)),
+                made: None,
             },
             Before::Service { name: "WSearch\\..\\Spooler".into(), old: 2 },
             Before::Service { name: "SysMain".into(), old: 0 },
-            Before::DxFlag { name: "SwapEffectUpgradeEnable".into(), old: Some("1;Injected=1".into()) },
+            Before::DxFlag { name: "SwapEffectUpgradeEnable".into(), old: Some("1;Injected=1".into()), whole: Whole::Unknown },
         ];
         for b in evil {
             log.entries.push(Entry { tweak: "hags".into(), when: 1, before: b });
@@ -1112,7 +1358,7 @@ mod tests {
         assert_eq!(e.refused.len(), 5, "{:?}", e.refused);
         assert!(fails.is_empty(), "{fails:?}");
         assert!(dir.join("undo.refused.json").is_file());
-        assert!(e.restore(&Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: None }).is_err());
+        assert!(e.restore(&Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: None, made: None }).is_err());
         // a snapshot's log is vetted the same way
         let mut snap_log = UndoLog::default();
         snap_log.entries.push(Entry { tweak: "x".into(), when: 1, before: Before::Service { name: "Spooler".into(), old: 4 } });
@@ -1208,9 +1454,10 @@ mod tests {
         let (e, fake) = engine(true);
         let ifeo = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe";
         let raw = Val::Raw { ty: 2, data: utf16("cmd.exe\0") };
-        assert!(e.restore(&Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: Some(raw) }).is_err());
+        assert!(e.restore(&Before::Reg { hive: Hive::Machine, path: ifeo.into(), name: "Debugger".into(), old: Some(raw), made: None }).is_err());
         let hags = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
-        let weird = Before::Reg { hive: Hive::Machine, path: hags.into(), name: "HwSchMode".into(), old: Some(Val::Raw { ty: 0x1234, data: vec![1] }) };
+        let weird =
+            Before::Reg { hive: Hive::Machine, path: hags.into(), name: "HwSchMode".into(), old: Some(Val::Raw { ty: 0x1234, data: vec![1] }), made: None };
         assert!(!weird.trusted());
         assert!(e.restore(&weird).is_err());
         assert!(fake.snapshot().writes.is_empty(), "{:?}", fake.snapshot().writes);
@@ -1252,5 +1499,154 @@ mod tests {
     /// Applies tweaks on the imaginary PC without keeping a log (to set up a PC "as 1.8.0 left it").
     fn e_apply_plain(fake: &Arc<Fake>, ids: &[&str]) -> bool {
         Engine::new(fake.clone(), None).apply(ids).failed.is_empty()
+    }
+
+    /// W2a: "Undo everything" where a newer change of a setting can't be put back but an older one can: the setting
+    /// ends at its original value, and nothing is left in the log that would later write the in-between value back.
+    #[test]
+    fn undo_all_leaves_no_stale_newer_entry() {
+        let (mut e, fake) = engine(true);
+        let (p, n) = (r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency");
+        e.set_reg("a", Hive::User, p, n, Some(Val::Dword(0))).unwrap();
+        e.set_reg("b", Hive::User, p, n, Some(Val::Dword(7))).unwrap();
+        assert_eq!(e.log.entries.len(), 2);
+        // Windows refuses the in-between value once
+        fake.poke(|s| s.fail.push("enabletransparency = 0".into()));
+        e.undo_all();
+        fake.poke(|s| s.fail.clear());
+        assert_eq!(fake.reg_get(Hive::User, p, n), Some(Val::Dword(1)), "the older entry put the original back");
+        assert!(e.log.entries.is_empty(), "nothing left to undo: {:?}", e.log.entries);
+        e.undo_all();
+        assert_eq!(fake.reg_get(Hive::User, p, n), Some(Val::Dword(1)), "a later Undo everything changes nothing");
+
+        // the same with two plan copies (a laptop where High performance is hidden): the newer copy goes too
+        let mut state = State { admin: true, ..State::default() };
+        state.plans.retain(|p| p.guid != guids::HIGH);
+        state.templates.insert(guids::HIGH.into(), "High performance".into());
+        let fake = Arc::new(Fake::memory(state));
+        let mut e = Engine::new(fake.clone(), None);
+        assert_eq!(e.apply(&["plan_high"]).applied, vec!["plan_high"]);
+        assert_eq!(e.apply(&["plan_ultimate"]).applied, vec!["plan_ultimate"]);
+        let high = fake.snapshot().plans.iter().find(|p| p.name == "High performance").map(|p| p.guid.clone()).unwrap();
+        fake.poke(|s| s.fail.push(format!("plan active {high}")));
+        e.undo_all();
+        fake.poke(|s| s.fail.clear());
+        let s = fake.snapshot();
+        assert_eq!(s.active, guids::BALANCED);
+        assert!(e.log.entries.is_empty(), "nothing left to undo: {:?}", e.log.entries);
+        assert_eq!(s.plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Balanced"], "no copy left behind");
+    }
+
+    /// W2b: the plan that was active before Plume Boost was deleted since: Undo makes Balanced active instead (and
+    /// says so), and Plume Boost's copy is deleted.
+    #[test]
+    fn undo_falls_back_to_balanced_when_the_old_plan_is_gone() {
+        const MINE: &str = "11111111-2222-4333-8444-555555555555";
+        for all in [true, false] {
+            let (mut e, fake) = engine(true);
+            fake.poke(|s| {
+                s.plans.push(crate::backend::Plan { guid: MINE.into(), name: "My plan".into() });
+                s.active = MINE.into();
+            });
+            assert_eq!(e.apply(&["plan_ultimate"]).applied, vec!["plan_ultimate"]);
+            // the person deletes their own plan
+            fake.poke(|s| s.plans.retain(|p| p.guid != MINE));
+            let failed = if all { e.undo_all().len() } else { e.undo("plan_ultimate").len() };
+            let s = fake.snapshot();
+            assert_eq!(failed, 0, "undo succeeds (all: {all})");
+            assert_eq!(s.active, guids::BALANCED);
+            assert_eq!(s.plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Balanced", "High performance"], "the copy is deleted");
+            assert!(e.log.entries.is_empty());
+            assert_eq!(e.notices, vec!["The power plan used before no longer exists: Balanced is active instead.".to_string()], "and it says so");
+        }
+        // the plan is still there but Windows refuses it: that is a failure, not a reason to pick another plan
+        let (mut e, fake) = engine(true);
+        assert_eq!(e.apply(&["plan_ultimate"]).applied, vec!["plan_ultimate"]);
+        fake.poke(|s| s.fail.push(format!("plan active {}", guids::BALANCED)));
+        assert_eq!(e.undo_all().len(), 1);
+        assert!(e.notices.is_empty() && e.log.entries.len() == 1);
+        let s = fake.snapshot();
+        assert!(s.plans.iter().any(|p| p.guid == s.active && p.name == "Ultimate Performance"), "no other plan picked");
+    }
+
+    /// W2c: the DirectX settings value comes back exactly as it was: an empty string stays an empty string, a value
+    /// of another type gets its type and bytes back, one that didn't exist is deleted again.
+    #[test]
+    fn the_directx_value_comes_back_exactly() {
+        use crate::backend::fake::rkey;
+        let k = rkey(Hive::User, DX_PATH, DX_NAME);
+        let cases = [
+            Some(Val::Sz(String::new())),
+            Some(Val::Raw { ty: 2, data: utf16("AutoHDREnable=1;\0") }),
+            Some(Val::Sz("AutoHDREnable=1".into())),
+            Some(Val::Dword(3)),
+            Some(Val::Bin(vec![1, 2, 3])),
+            None,
+        ];
+        for v in &cases {
+            for order in ["all", "first-first", "last-first"] {
+                let (mut e, fake) = engine(true);
+                fake.poke(|s| match v {
+                    Some(v) => {
+                        s.reg.insert(k.clone(), v.clone());
+                    }
+                    None => {
+                        s.reg.remove(&k);
+                    }
+                });
+                let r = e.apply(&["windowed_opt", "vrr"]);
+                assert_eq!((r.applied.len(), r.failed.len()), (2, 0), "{v:?}");
+                let fails = match order {
+                    "all" => e.undo_all().len(),
+                    "first-first" => e.undo("windowed_opt").len() + e.undo("vrr").len(),
+                    _ => e.undo("vrr").len() + e.undo("windowed_opt").len(),
+                };
+                assert_eq!(fails, 0);
+                assert_eq!(fake.snapshot().reg.get(&k), v.as_ref(), "was {v:?}, undone {order}");
+            }
+        }
+        // the whole value is written back only with a type Windows defines, like any other raw value
+        let weird = Before::DxFlag { name: "VRROptimizeEnable".into(), old: None, whole: Whole::Was(Val::Raw { ty: 0x1234, data: vec![1] }) };
+        assert!(!weird.trusted());
+    }
+
+    /// W2d: registry keys that applying had to create are removed again by undo when they are empty; a key that
+    /// existed, or that holds something else by then, stays.
+    #[test]
+    fn keys_that_apply_made_are_removed_by_undo() {
+        use crate::backend::fake::{kkey, rkey};
+        let serialize = kkey(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize");
+        let (dx, dx_user) = (kkey(Hive::User, r"Software\Microsoft\DirectX"), kkey(Hive::User, DX_PATH));
+        let ids = ["startup_delay_off", "windowed_opt", "vrr"];
+        for order in ["all", "one by one"] {
+            let (mut e, fake) = engine(true);
+            // no DirectX key at all on this PC: applying makes two levels of keys
+            fake.poke(|s| {
+                s.reg.remove(&rkey(Hive::User, DX_PATH, DX_NAME));
+                s.keys.retain(|k| !k.starts_with(&dx));
+            });
+            let start = fake.snapshot().keys;
+            assert!(!start.contains(&serialize) && !start.contains(&dx));
+            assert!(e.apply(&ids).failed.is_empty());
+            let now = fake.snapshot().keys;
+            assert!(now.contains(&serialize) && now.contains(&dx) && now.contains(&dx_user), "made by apply");
+            let fails = if order == "all" { e.undo_all().len() } else { ids.iter().map(|id| e.undo(id).len()).sum() };
+            assert_eq!(fails, 0);
+            assert_eq!(fake.snapshot().keys, start, "undone {order}: the keys apply made are gone, the others are there");
+        }
+        // something else wrote into the key meanwhile: it stays
+        let (mut e, fake) = engine(true);
+        assert!(e.apply(&["startup_delay_off"]).failed.is_empty());
+        fake.reg_set(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "Other", &Val::Dword(1)).unwrap();
+        assert!(e.undo_all().is_empty());
+        assert!(fake.snapshot().keys.contains(&serialize), "a key holding another value stays");
+        // undo.json can be edited by any program: a key to remove is only ever the value's own key or one above it
+        let path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
+        let entry = |made: &str| Before::Reg { hive: Hive::User, path: path.into(), name: "StartupDelayInMSec".into(), old: None, made: Some(made.into()) };
+        assert!(entry(r"Software\Microsoft\Windows\CurrentVersion\Explorer").trusted());
+        assert!(entry(path).trusted());
+        for bad in [r"Software\Microsoft\Windows\CurrentVersion\Run", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serial", r"Software\Policies", ""] {
+            assert!(!entry(bad).trusted(), "{bad}");
+        }
     }
 }

@@ -109,5 +109,13 @@
 "107": "Pliku już nie ma",
 "108": "Plik został zmieniony",
 "109": "Twój tekst zachowano w nowej karcie: {name}",
-"110": "{name} został usunięty lub przeniesiony przez inny program. Zapisz go, aby utworzyć go ponownie ze swoim tekstem."
+"110": "{name} został usunięty lub przeniesiony przez inny program. Zapisz go, aby utworzyć go ponownie ze swoim tekstem.",
+"111": "Nie udało się wydrukować: {e}",
+"112": "Żadna drukarka nie jest ustawiona jako domyślna",
+"113": "Strony wysłane do drukarki: {n}",
+"114": "Drukuj…",
+"115": "Drukowanie zostało zatrzymane",
+"116": "Nie można użyć drukarki {name}",
+"117": "Zapisanie usunie je na zawsze. Zapisać mimo to?",
+"118": "Część bajtów zostałaby utracona"
 }

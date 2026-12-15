@@ -40,7 +40,11 @@ impl Vault {
     }
 
     /// Crée un coffre vide (ou ré-chiffre le contenu actuel) avec un nouveau mot de passe maître.
+    /// Jamais par-dessus un coffre verrouillé : son contenu n'est pas connu ici, il serait remplacé par un coffre vide.
     pub fn create(&mut self, pw: &str) -> Result<(), String> {
+        if self.key.is_none() && self.exists() {
+            return Err("exists".into());
+        }
         if pw.chars().count() < 8 {
             return Err("short".into());
         }
@@ -190,5 +194,32 @@ mod tests {
         assert_eq!(v.items[0]["p"], "nouveau");
         v.delete().unwrap();
         assert!(!p.exists());
+    }
+
+    /// A "create" that arrives while a vault exists on disk but is locked (a second window still showing the
+    /// "Create a vault" form, a vault brought back by the hub's Moving page while Plume runs) must not replace that
+    /// vault with an empty one: its passwords would be gone for good.
+    #[test]
+    fn create_never_overwrites_a_locked_vault() {
+        let p = std::env::temp_dir().join(format!("plume-vault-overwrite-test-{}.bin", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let mut v = Vault::new(p.clone());
+        v.create("first master password").unwrap();
+        v.upsert(json!({"o": "bank.example", "s": "https", "u": "alice", "p": "keep-me", "t": 1}));
+        v.save().unwrap();
+        // the same file seen by a fresh Vault (another window's state, or after a restart): locked
+        let mut other = Vault::new(p.clone());
+        assert!(other.exists() && !other.unlocked());
+        assert!(other.create("second master password").is_err(), "an existing locked vault is not replaced");
+        let mut check = Vault::new(p.clone());
+        check.unlock("first master password").expect("the first password still opens the vault");
+        assert_eq!(check.items.len(), 1);
+        assert_eq!(check.items[0]["p"], "keep-me");
+        // unlocked: a new master password re-encrypts the same logins (this stays allowed)
+        check.create("second master password").unwrap();
+        check.lock();
+        check.unlock("second master password").unwrap();
+        assert_eq!(check.items[0]["p"], "keep-me");
+        let _ = std::fs::remove_file(&p);
     }
 }

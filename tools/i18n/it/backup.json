@@ -138,5 +138,16 @@
 "136": "La sua posizione: {}",
 "137": "Non è una delle cartelle di questo piano: solo “Ripristina in…” può rimetterlo.",
 "138": "Non è una delle cartelle del piano su questo PC. Usa “Ripristina in…” per scegliere dove va.",
-"139": "La cartella di backup contiene un collegamento che Plume Backup non ha creato: {}. Non è stato cambiato nulla. Rimuovi il collegamento, poi riprova."
+"139": "La cartella di backup contiene un collegamento che Plume Backup non ha creato: {}. Non è stato cambiato nulla. Rimuovi il collegamento, poi riprova.",
+"140": "Mirror (interrotto: aggiornato in parte)",
+"141": "Il piano deve avere un nome.",
+"142": "Le cartelle devono essere percorsi completi.",
+"143": "Nessun piano chiamato “{}”",
+"144": "Questo piano è in pausa in Plume Backup.",
+"145": "File: {}, copiati: {}, invariati: {}, errori: {}",
+"146": "Piano salvato.",
+"147": "Piano già aggiornato.",
+"148": "Plume Backup è in esecuzione ma non ha risposto.",
+"149": "Plume Backup si è chiuso prima di rispondere.",
+"150": "Plume Backup non ha finito in tempo."
 }

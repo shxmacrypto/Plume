@@ -337,6 +337,12 @@ pub enum Act {
     SwapColours,
     ToTop,
     ToBottom,
+    Copy,
+    Paste,
+    /// Unsaved changes: save them, then go on.
+    SaveAndGo,
+    /// Unsaved changes: leave them, go on.
+    Discard,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -427,6 +433,18 @@ pub enum Dialog {
     Canvas { w: u32, h: u32 },
     Shortcuts,
     Settings,
+    Unsaved(Then),
+}
+
+/// What was asked for when the document had changes not saved: done once the question is answered
+/// (`Dialog::Unsaved`: save them, leave them, or stay).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Then {
+    Close,
+    Home,
+    Open,
+    /// Files dropped or opened from File Explorer (a project among them).
+    Files(Vec<PathBuf>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -475,6 +493,17 @@ pub enum Drag {
 
 /// Small previews of the looks: for the document version and the layer they were made for.
 pub type LookPreviews = (u64, Id, Vec<(Look, ID2D1Bitmap)>);
+
+/// What Plume Create itself last put on the clipboard, kept so that pasting it back in gives layers that can still be
+/// changed (text stays text), as long as the clipboard has not changed since.
+pub struct OwnClip {
+    /// The clipboard's change counter right after the copy.
+    pub seq: u32,
+    /// The layers copied (none when the whole picture or a selected part of it was copied).
+    pub layers: Vec<Layer>,
+    /// Where the copied picture's top left corner was in the document.
+    pub origin: (f32, f32),
+}
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
@@ -554,6 +583,9 @@ pub struct App {
     /// Clone: from the brush to its source, in the document.
     pub clone_offset: Option<(f32, f32)>,
     pub font_formats: HashMap<String, windows::Win32::Graphics::DirectWrite::IDWriteTextFormat>,
+    pub own_clip: Option<OwnClip>,
+    /// The window may close: what it held is saved, or the user chose to leave it.
+    pub closing: bool,
 }
 
 impl App {
@@ -622,6 +654,8 @@ impl App {
             drag_origin: pt(0.0, 0.0),
             clone_offset: None,
             font_formats: HashMap::new(),
+            own_clip: None,
+            closing: false,
             set,
         }
     }
@@ -747,9 +781,20 @@ impl App {
         let ext = wic::ext(p);
         if ext == project::EXT {
             match project::load(p) {
-                Ok(doc) => {
+                Ok((doc, mended)) => {
                     let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                     self.start(doc, name, Some(p.to_path_buf()));
+                    if mended > 0 {
+                        // an older project with empty numbers: they took their default, the rest is as saved
+                        self.dirty = true;
+                        self.say(
+                            fill(
+                                tr("Opened. Values that could not be read were set back to their default: {a}. Nothing else was lost."),
+                                &[&mended.to_string()],
+                            ),
+                            cx,
+                        );
+                    }
                     self.set.add_recent(p.to_path_buf());
                     self.set.save();
                     cx.repaint();
@@ -763,17 +808,8 @@ impl App {
         } else {
             match wic::open(p) {
                 Ok(img) => {
-                    let (w, h) = (img.w, img.h);
-                    let mut doc = Doc::new(w, h);
-                    let id = doc.id();
                     let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                    doc.layers.push(Layer::new(
-                        id,
-                        name.clone(),
-                        Xf::new(w as f32 / 2.0, h as f32 / 2.0, w as f32, h as f32),
-                        Kind::Image(ImageL { px: Arc::new(img), key: 0 }),
-                    ));
-                    self.start(doc, name, None);
+                    self.start_picture(img, name);
                     self.set.add_recent(p.to_path_buf());
                     self.set.save();
                     cx.repaint();
@@ -788,27 +824,252 @@ impl App {
         }
     }
 
+    /// A new document the size of a picture, the picture as its one layer.
+    pub fn start_picture(&mut self, img: Img, name: String) {
+        let (w, h) = (img.w, img.h);
+        let mut doc = Doc::new(w, h);
+        let id = doc.id();
+        doc.layers.push(Layer::new(
+            id,
+            name.clone(),
+            Xf::new(w as f32 / 2.0, h as f32 / 2.0, w as f32, h as f32),
+            Kind::Image(ImageL { px: Arc::new(img), key: 0 }),
+        ));
+        self.start(doc, name, None);
+    }
+
     /// Puts a photo as a new layer, fitted in the canvas.
     pub fn place_path(&mut self, p: &Path, cx: &mut Cx) -> bool {
-        match wic::open(p) {
-            Ok(img) => {
-                let (dw, dh) = (self.doc.w as f32, self.doc.h as f32);
-                let k = (dw * 0.8 / img.w as f32).min(dh * 0.8 / img.h as f32).min(1.0);
+        self.place_paths(&[p], None, cx) > 0
+    }
+
+    /// Puts photos in as new layers (one undo step), each fitted in the canvas and centred on `at` (a point of the
+    /// document) or on the canvas. Returns how many went in; a picture that cannot be opened is said.
+    pub fn place_paths(&mut self, paths: &[&Path], at: Option<(f32, f32)>, cx: &mut Cx) -> usize {
+        let mut pictures = vec![];
+        for p in paths {
+            match wic::open(p) {
+                Ok(img) => pictures.push((p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), img)),
+                Err(e) => {
+                    let msg = if e == "no codec" { tr("Windows has no codec for this format").to_string() } else { e };
+                    self.say(fill(tr("Could not open this picture: {a}"), &[&msg]), cx);
+                }
+            }
+        }
+        self.place_images(pictures, at, true, cx)
+    }
+
+    /// Puts pictures in as new layers (one undo step), centred on `at` (a point of the document) or on the canvas;
+    /// `fit`: brought down to fit in the canvas (else at their own size). Returns how many went in.
+    pub fn place_images(&mut self, pictures: Vec<(String, Img)>, at: Option<(f32, f32)>, fit: bool, cx: &mut Cx) -> usize {
+        if pictures.is_empty() {
+            return 0;
+        }
+        let (dw, dh) = (self.doc.w as f32, self.doc.h as f32);
+        let (cx0, cy0) = at.unwrap_or((dw / 2.0, dh / 2.0));
+        // several at once: each a little lower and to the right of the one before
+        let step = (dw.min(dh) / 40.0).round();
+        let mut ids = vec![];
+        let n = pictures.len();
+        self.change("place", |d| {
+            for (i, (name, img)) in pictures.into_iter().enumerate() {
+                let k = if fit { (dw * 0.8 / img.w as f32).min(dh * 0.8 / img.h as f32).min(1.0) } else { 1.0 };
                 let (w, h) = (img.w as f32 * k, img.h as f32 * k);
-                let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                let mut nid = 0;
-                self.change("place", |d| {
-                    nid = d.id();
-                    d.layers.push(Layer::new(nid, name, Xf::new(dw / 2.0, dh / 2.0, w, h), Kind::Image(ImageL { px: Arc::new(img), key: 0 })));
-                });
-                self.sel = vec![nid];
-                cx.repaint();
+                let id = d.id();
+                let off = i as f32 * step;
+                d.layers.push(Layer::new(id, name, Xf::new(cx0 + off, cy0 + off, w, h), Kind::Image(ImageL { px: Arc::new(img), key: 0 })));
+                ids.push(id);
+            }
+        });
+        self.sel = ids;
+        cx.repaint();
+        n
+    }
+
+    // ----- the clipboard -----
+
+    /// The selected layers (a selected group takes its children), in their order, shown even if hidden.
+    fn picked_layers(&self) -> Vec<Layer> {
+        let inside_picked = |id: Id| {
+            let mut g = self.doc.group_of(id);
+            while let Some(gid) = g {
+                if self.sel.contains(&gid) {
+                    return true;
+                }
+                g = self.doc.group_of(gid);
+            }
+            false
+        };
+        self.doc
+            .all()
+            .into_iter()
+            .filter(|l| self.sel.contains(&l.id) && !inside_picked(l.id))
+            .map(|l| {
+                let mut c = l.clone();
+                c.visible = true;
+                c
+            })
+            .collect()
+    }
+
+    /// Copy (Ctrl+C): a picture of the selected layers as they look on their own, else of the whole document;
+    /// within the selection when there is one, else within the layers' bounds; never beyond the canvas.
+    pub fn copy(&mut self, cx: &mut Cx) -> bool {
+        self.end_field();
+        let picked = self.picked_layers();
+        let (w, h) = (self.doc.w as f32, self.doc.h as f32);
+        let bounds = match &self.selection {
+            Some(s) => Some(s.bounds()),
+            None if picked.is_empty() => Some((0.0, 0.0, w, h)),
+            None => picked.iter().filter_map(|l| l.bounds()).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))),
+        };
+        let r = bounds.map_or(IRect::default(), |(x0, y0, x1, y1)| IRect::covering(x0.max(0.0), y0.max(0.0), x1.min(w), y1.min(h)));
+        if r.is_empty() {
+            self.say(tr("Nothing to copy"), cx);
+            return false;
+        }
+        let d =
+            Doc { w: self.doc.w, h: self.doc.h, layers: if picked.is_empty() { self.doc.layers.clone() } else { picked.clone() }, next_id: self.doc.next_id };
+        let mut buf = self.renderer.render(&d, 1.0, r);
+        if let Some(s) = &self.selection {
+            let rw = r.w as usize;
+            for (i, p) in buf.px.iter_mut().enumerate() {
+                let k = s.at((r.x + (i % rw) as i32) as f32 + 0.5, (r.y + (i / rw) as i32) as f32 + 0.5);
+                *p = [p[0] * k, p[1] * k, p[2] * k, p[3] * k];
+            }
+        }
+        let mut img = buf.to_img();
+        let mut origin = (r.x as f32, r.y as f32);
+        if self.selection.is_none() && !picked.is_empty() {
+            // layers: their own pixels, without an empty border
+            let Some((x0, y0, x1, y1)) = img.opaque_bounds() else {
+                self.say(tr("Nothing to copy"), cx);
+                return false;
+            };
+            img = img.crop(x0, y0, x1 - x0, y1 - y0);
+            origin = (origin.0 + x0 as f32, origin.1 + y0 as f32);
+        }
+        match crate::clip::copy(self.win.hwnd, &img) {
+            Some(seq) => {
+                let layers = if self.selection.is_none() { picked } else { vec![] };
+                self.own_clip = Some(OwnClip { seq, layers, origin });
+                self.note(format!("copied {}x{}", img.w, img.h));
                 true
             }
-            Err(e) => {
-                self.say(fill(tr("Could not open this picture: {a}"), &[&e]), cx);
+            None => {
+                self.say(tr("Could not use the clipboard"), cx);
                 false
             }
+        }
+    }
+
+    /// Cut (Ctrl+X): copy, then what Delete does.
+    pub fn cut(&mut self, cx: &mut Cx) {
+        if self.copy(cx) {
+            self.act(Act::Delete, cx);
+        }
+    }
+
+    /// Paste (Ctrl+V): layers copied in Plume Create come back as they were (a little aside when the originals are
+    /// still in place); a picture goes in as a new layer (on the start page: a new document); files copied in File
+    /// Explorer go in as if dropped.
+    pub fn paste(&mut self, cx: &mut Cx) {
+        self.end_field();
+        cx.repaint();
+        let own = self.own_clip.as_ref().filter(|o| o.seq == crate::clip::sequence());
+        if self.editing
+            && let Some(o) = own
+            && !o.layers.is_empty()
+        {
+            let copied = o.layers.clone();
+            self.paste_layers(copied);
+            return;
+        }
+        let origin = own.map(|o| o.origin);
+        let Some(got) = crate::clip::paste(self.win.hwnd, wic::MAX_SIDE) else {
+            self.say(tr("Could not use the clipboard"), cx);
+            return;
+        };
+        match got {
+            crate::clip::Pasted::Picture(img) => {
+                if !self.editing {
+                    self.start_picture(img, tr("Pasted picture").to_string());
+                    return;
+                }
+                let name = tr("Pasted picture").to_string();
+                // a part copied here goes back where it was (if that is on this canvas), anything else in the middle
+                let back = origin
+                    .map(|(x, y)| (x + img.w as f32 / 2.0, y + img.h as f32 / 2.0))
+                    .filter(|(x, y)| (0.0..=self.doc.w as f32).contains(x) && (0.0..=self.doc.h as f32).contains(y));
+                let fit = back.is_none();
+                self.place_images(vec![(name, img)], back, fit, cx);
+            }
+            crate::clip::Pasted::Files(list) => self.dropped(list, None, cx),
+            crate::clip::Pasted::Nothing => self.say(tr("The clipboard holds no picture"), cx),
+        }
+    }
+
+    /// Copies of layers on top (one undo step), selected; a little aside when the originals are still there at the
+    /// same place.
+    fn paste_layers(&mut self, copied: Vec<Layer>) {
+        let doc = &self.doc;
+        let still = copied.iter().all(|l| doc.find(l.id).is_some_and(|o| o.bounds() == l.bounds()));
+        let off = if still { (self.doc.w.min(self.doc.h) as f32 / 40.0).round() } else { 0.0 };
+        let mut ids = vec![];
+        self.change("paste", |d| {
+            for mut l in copied {
+                ops::renumber(&mut l, d);
+                l.translate(off, off);
+                ids.push(l.id);
+                d.layers.push(l);
+            }
+        });
+        self.sel = ids;
+    }
+
+    /// Files dropped from File Explorer (`at`: where they fell in the window). A project opens; pictures open as a
+    /// new document on the start page, and go in as layers in the editor, centred where they fell on the canvas.
+    pub fn dropped(&mut self, files: Vec<PathBuf>, at: Option<Pt>, cx: &mut Cx) {
+        self.note(format!("dropped {} file(s)", files.len()));
+        cx.repaint();
+        // a dialog waits for an answer: it keeps the window to itself
+        if self.dialog.is_some() {
+            return;
+        }
+        if self.popup.is_some() {
+            self.close_popup();
+        }
+        let project = files.iter().find(|p| wic::ext(p) == project::EXT);
+        let pictures: Vec<&Path> = files.iter().filter(|p| wic::is_picture(p)).map(PathBuf::as_path).collect();
+        if project.is_none() && pictures.is_empty() {
+            self.say(tr("Drop pictures or a Plume Create project here"), cx);
+            return;
+        }
+        let mut rest = &pictures[..];
+        let mut place_at = None;
+        if let Some(p) = project {
+            // the project takes the place of the document: changes not saved are asked about first
+            if self.ask_unsaved(Then::Files(files.clone())) {
+                return;
+            }
+            if !self.open_path(p, cx) {
+                return;
+            }
+        } else if !self.editing {
+            // the first picture that opens is the document, the others go in it
+            let Some(k) = pictures.iter().position(|p| self.open_path(p, cx)) else { return };
+            rest = &pictures[k + 1..];
+        } else if let Some(p) = at
+            && self.stage().contains(p)
+        {
+            let (x, y) = self.to_doc(p);
+            if (0.0..=self.doc.w as f32).contains(&x) && (0.0..=self.doc.h as f32).contains(&y) {
+                place_at = Some((x, y));
+            }
+        }
+        if !rest.is_empty() {
+            self.end_field();
+            self.place_paths(rest, place_at, cx);
         }
     }
 
@@ -840,6 +1101,44 @@ impl App {
         }
     }
 
+    /// Before what would leave the document (closing, the start page, opening another): when it has changes not
+    /// saved, the question is asked and true returned; `then` is done once it is answered.
+    pub fn ask_unsaved(&mut self, then: Then) -> bool {
+        if !(self.editing && self.dirty) || self.closing {
+            return false;
+        }
+        self.end_field();
+        self.popup = None;
+        self.dialog = Some(Dialog::Unsaved(then));
+        true
+    }
+
+    /// The window is about to close (WM_CLOSE): with changes not saved, it stays and asks first (true).
+    pub fn ask_close(&mut self, cx: &mut Cx) -> bool {
+        let asked = self.ask_unsaved(Then::Close);
+        if asked {
+            // (a window closed from the taskbar may be minimized: the question must be seen)
+            if std::env::var_os("PLUME_CREATE_NOACTIVATE").is_none() {
+                self.win.bring_to_front();
+            }
+            cx.repaint();
+        }
+        asked
+    }
+
+    /// What was asked for before the question about unsaved changes.
+    fn go_on(&mut self, then: Then, cx: &mut Cx) {
+        match then {
+            Then::Close => {
+                self.closing = true;
+                self.win.close();
+            }
+            Then::Home => self.act(Act::Home, cx),
+            Then::Open => self.act(Act::Open, cx),
+            Then::Files(files) => self.dropped(files, None, cx),
+        }
+    }
+
     pub fn export_dialog(&mut self) {
         self.end_field();
         self.dialog = Some(Dialog::Export { format: self.set.export_format, w: self.doc.w, h: self.doc.h, quality: self.set.export_quality });
@@ -847,16 +1146,19 @@ impl App {
 
     /// Draws the document at `w` × `h` and writes it (never over a file). Returns where it went.
     pub fn export_to(&mut self, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> {
+        let (w, _) = project::export_size(self.doc.w, self.doc.h, w, false);
         let k = w as f32 / self.doc.w as f32;
-        let t = Instant::now();
-        let img = self.renderer.image(&self.doc, k);
-        self.note(format!("export render {}x{} in {} ms", img.w, img.h, t.elapsed().as_millis()));
         let path = if wic::ext(path) == format.ext() || (format == Format::Jpeg && wic::ext(path) == "jpeg") {
             path.to_path_buf()
         } else {
             path.with_extension(format.ext())
         };
-        wic::export(&img, &path, format, quality)
+        let t = Instant::now();
+        // drawn in bands that go to the encoder one after the other: the whole picture is never held
+        let (ow, oh) = Renderer::size(&self.doc, k);
+        let r = wic::export_bands(ow, oh, self.renderer.bands(&self.doc, k), &path, format, quality);
+        self.note(format!("export {ow}x{oh} in {} ms", t.elapsed().as_millis()));
+        r
     }
 
     pub fn export_now(&mut self, cx: &mut Cx) {
@@ -976,6 +1278,9 @@ impl App {
         cx.repaint();
         match a {
             Act::Home => {
+                if self.ask_unsaved(Then::Home) {
+                    return;
+                }
                 self.end_field();
                 self.editing = false;
                 self.popup = None;
@@ -983,6 +1288,9 @@ impl App {
                 self.win.set_title("Plume Create");
             }
             Act::Open => {
+                if self.ask_unsaved(Then::Open) {
+                    return;
+                }
                 let files = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Open a photo or a project"));
                 if let Some(f) = files.first() {
                     self.open_path(f, cx);
@@ -1208,6 +1516,26 @@ impl App {
                 self.dialog = None;
             }
             Act::SwapColours => std::mem::swap(&mut self.colour, &mut self.colour2),
+            Act::Copy => {
+                if self.copy(cx) {
+                    self.say(tr("Copied"), cx);
+                }
+            }
+            Act::Paste => self.paste(cx),
+            Act::SaveAndGo => {
+                let Some(Dialog::Unsaved(then)) = self.dialog.clone() else { return };
+                self.save(false, cx);
+                // saved (not cancelled, no error): on with what was asked
+                if !self.dirty {
+                    self.dialog = None;
+                    self.go_on(then, cx);
+                }
+            }
+            Act::Discard => {
+                let Some(Dialog::Unsaved(then)) = self.dialog.take() else { return };
+                self.dirty = false;
+                self.go_on(then, cx);
+            }
             Act::ToTop | Act::ToBottom => {
                 let Some(id) = self.sel.first().copied() else { return };
                 let top = a == Act::ToTop;

@@ -172,6 +172,12 @@ pub trait Backend: Send + Sync {
     fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res;
     /// Removes a value (absent already counts as done).
     fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res;
+    /// The key exists. When that can't be known it counts as existing (so it is never taken for one Plume Boost
+    /// made).
+    fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>;
+    /// Deletes the key when it holds no value and no key. True when it is gone (or wasn't there), false when it
+    /// holds something and stays.
+    fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>;
 
     /// The plans the user can choose.
     fn plans(&self) -> Vec<Plan>;

@@ -75,5 +75,11 @@
 "73": "Noch nichts",
 "74": "Dateien, Texte und Links, die Sie senden oder empfangen, erscheinen hier.",
 "75": "Wohin Dateien gehen, was mit Texten und Links passiert, und die Sprache.",
-"76": "Nicht genug freier Speicher auf diesem PC für {} ({})"
+"76": "Nicht genug freier Speicher auf diesem PC für {} ({})",
+"77": "{} an Ihre Handys angeboten, als eine ZIP-Datei",
+"78": "{} ist leer: Es gibt nichts zu senden.",
+"79": "{} ist zu groß, um als ein Ordner gesendet zu werden. Senden Sie stattdessen die Ordner darin.",
+"80": "Einige Elemente in {} werden ausgelassen: Verknüpfungen oder Dateien, die sich nicht lesen lassen.",
+"81": "{} kann nicht gelesen werden",
+"82": "Es lassen sich höchstens {} Dateien auf einmal anbieten. Ausgelassen: {}. Senden Sie stattdessen ihren Ordner."
 }

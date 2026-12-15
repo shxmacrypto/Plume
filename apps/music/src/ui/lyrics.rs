@@ -877,6 +877,11 @@ impl App {
         }
         for (text, act) in buttons {
             let bw = c.text_width(text, Font::Small) + 22.0;
+            // a narrow panel in a long language: what does not fit stays in the "…" menu (translate, Latin letters)
+            // rather than going out of the panel
+            if right - bw < x.min(r.x + 12.0) && act != "later" && act != "earlier" {
+                continue;
+            }
             right -= bw;
             let on = act == "latin" && self.set.lyrics_latin;
             self.glass_small(c, rect(right, r.bottom() - 36.0, bw, 28.0), text, Hit::Lyrics(act), big, on);

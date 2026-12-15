@@ -323,5 +323,8 @@
  "323": "Espera {s} s antes de volver a enviar.",
  "324": "la versión {v} aún no está lista para descargar. Vuelve a intentarlo en unos minutos",
  "325": "No hay suficiente espacio libre en este disco: la restauración necesita {size}. No se cambió nada.",
- "326": "También instala extensiones de navegador en Plume Web ({n}) y su configuración (buscador, proxy, DNS seguro). Una extensión puede leer todas las webs que visitas: restaura Plume Web solo desde un archivo que hayas creado tú."
+ "326": "También instala extensiones de navegador en Plume Web ({n}) y su configuración (buscador, proxy, DNS seguro). Una extensión puede leer todas las webs que visitas: restaura Plume Web solo desde un archivo que hayas creado tú.",
+ "327": "Cierra primero {apps}: sus datos no se pueden guardar mientras estén abiertas.",
+ "328": "Ni su configuración: se queda con el ID de Viewer de este PC",
+ "329": "Abre su ventana al iniciar sesión."
 }

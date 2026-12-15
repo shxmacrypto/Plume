@@ -479,7 +479,9 @@ impl App {
             // (with them, the way to the stage: the video and the words alone)
             let stage_w = c.text_width(tr("Stage"), Font::BodyBold) + 52.0;
             let wide: f32 = tabs.iter().map(|t| c.text_width(t.1, Font::BodyBold) + 38.0).sum::<f32>() + stage_w + 8.0;
-            let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x);
+            // (over a narrow panel, in a long language, they come out to the left rather than under the window's
+            // buttons; never on the buttons on the left either)
+            let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x).min(w - 156.0 - wide).max(146.0);
             for (tab, label) in tabs {
                 let tw = c.text_width(label, Font::BodyBold) + 30.0;
                 let r = rect(x, 14.0, tw, 34.0);
@@ -656,10 +658,16 @@ impl App {
         }
         c.clip(r);
         let mut y = r.y + 4.0;
-        c.text(tr("Now playing"), rect(r.x + 20.0, y, r.w - 120.0, 24.0), Font::SmallBold, dim, Align::Left);
+        // "Clear queue" as wide as its words in this language (before: 96 px, a long one was cut), the title in what is
+        // left at its left
+        let cw = if self.in_jam() { 0.0 } else { (c.text_width(tr("Clear queue"), Font::Small) + 8.0).max(96.0).min(r.w * 0.5) };
+        let title = rect(r.x + 20.0, y, (r.w - 34.0 - cw - 12.0).max(0.0), 24.0);
+        c.text(tr("Now playing"), title, Font::SmallBold, dim, Align::Left);
+        self.lay("queue_title", tr("Now playing"), title, c.text_width(tr("Now playing"), Font::SmallBold));
         if !self.in_jam() {
-            let clear = rect(r.right() - 110.0, y - 2.0, 96.0, 26.0);
+            let clear = rect(r.right() - 14.0 - cw, y - 2.0, cw, 26.0);
             c.text(tr("Clear queue"), clear, Font::Small, if self.hovered(&Hit::QueueClear) { ink } else { dim }, Align::Right);
+            self.lay("clear_queue", tr("Clear queue"), clear, c.text_width(tr("Clear queue"), Font::Small));
             self.hits.add(clear, Hit::QueueClear);
         }
         y += 30.0;

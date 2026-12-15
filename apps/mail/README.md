@@ -35,7 +35,7 @@ written until both accept.
 | New mail | Arrives by itself within seconds on servers that support it (IMAP IDLE); others are checked every three minutes and with F5 |
 | Conversations | Messages that answer each other share one line with a count; choosing it opens the older ones under it |
 | Reading | Wrapped text, HTML turned into text, attachments saved where you want, links listed with the server they really lead to |
-| Writing | New message, reply, reply to all, forward (attachments included), attachments (25 MB in all), the sender among your accounts, a signature per account, address suggestions from the people already in your mail, a copy in the Sent folder |
+| Writing | New message, reply, reply to all, forward (attachments included), Cc and Bcc (hidden from the recipients, kept in your Drafts and Sent copies), attachments (25 MB in all), the sender among your accounts, a signature per account, address suggestions from the people already in your mail, a copy in the Sent folder |
 | Drafts | A message you close before sending is kept in the server's Drafts folder; *Edit the draft* reopens it, sending removes it. Closing the window keeps it on this PC, and the next launch brings it back |
 | Actions | Read or unread, flag, delete (to the Trash, then for good after a confirmation) |
 | Search | Subject and people as you type, then the text of the messages: those kept on this PC, and the server (which also finds older ones) |
@@ -45,7 +45,7 @@ written until both accept.
 
 - No Microsoft accounts yet (see above), and no *Sign in with Google*: Google only gives it to apps after a paid
   security audit.
-- No calendar, no filters, no Bcc field, no notifications while the window is closed (close it and it stops).
+- No calendar, no filters, no notifications while the window is closed (close it and it stops).
 - HTML messages lose their layout and images, on purpose: nothing is downloaded or run.
 - Old messages in Asian encodings other than UTF-8 may not be readable.
 - Messages kept on this PC are ordinary files of your Windows account: they are not encrypted by Plume Mail.
@@ -92,7 +92,7 @@ At the first launch Plume Mail asks for an account: your name, your address, you
 | Ctrl+R, Ctrl+Shift+R, Ctrl+L | reply, reply to all, forward |
 | Ctrl+Enter | send |
 | Tab, Shift+Tab | next and previous field of a dialog |
-| Up, Down, Enter (in To or Cc) | choose a suggested address |
+| Up, Down, Enter (in To, Cc or Bcc) | choose a suggested address |
 | Esc (writing a message) | close it; it is kept in Drafts |
 | Delete | delete |
 | Ctrl+U, Ctrl+D | mark unread or read, flag |

@@ -522,5 +522,6 @@
 "522": "Microsoft zaleca plan Zrównoważony dla większości komputerów; wybór Tryb zasilania w Ustawieniach Windows 11 działa na jego podstawie.",
 "523": "nie przywrócono: Plume Boost nigdy tego nie zmienia",
 "524": "Pominięto wpisy z listy cofania ({}): Plume Boost nigdy nie wprowadza takich zmian.",
-"525": "Nie udało się odczytać listy cofania. Zachowano ją jako {} i rozpoczęto nową."
+"525": "Nie udało się odczytać listy cofania. Zachowano ją jako {} i rozpoczęto nową.",
+"526": "Poprzednio używany plan zasilania już nie istnieje: zamiast niego aktywny jest {}."
 }

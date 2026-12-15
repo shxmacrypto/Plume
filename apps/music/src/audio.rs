@@ -342,6 +342,9 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     if let Some(n) = track.codec_params.n_frames {
         sh.inner.lock().unwrap().duration = Some(n as f64 / in_rate as f64);
     }
+    // a stream that does not say its length at its start (an MP3 without its Xing tag): read off the whole file once
+    // it is all there
+    let mut unknown = streaming && track.codec_params.n_frames.is_none();
     let mut rs = resampler(in_rate, rate);
     let mut pending: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
     let mut sbuf: Option<SampleBuffer<f32>> = None;
@@ -398,6 +401,14 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                 if let Some(r) = rs.as_mut() {
                     r.reset();
                 }
+            }
+        }
+        if unknown && spec.growth.as_ref().is_some_and(|g| g.done.load(Ordering::Acquire)) {
+            unknown = false;
+            if let Ok((_, _, whole)) = open(spec, sh)
+                && let Some(n) = whole.codec_params.n_frames
+            {
+                sh.inner.lock().unwrap().duration = Some(n as f64 / whole.codec_params.sample_rate.unwrap_or(in_rate) as f64);
             }
         }
         let packet = match format.next_packet() {
@@ -511,6 +522,9 @@ pub enum Cmd {
     /// The equalizer's sliders (it glides to them).
     Eq(crate::eq::Params),
     Crossfade(f32),
+    /// Silence between two songs that follow each other (seconds; 0: gapless, the next song starts on the very next
+    /// sample). A crossfade wins over it: songs that cross-fade overlap, nothing is added between them.
+    Gap(f32),
     /// Where the sound goes: an output's endpoint id ("Play on"), None: Windows' default output (and its changes).
     Output(Option<String>),
 }
@@ -611,6 +625,10 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
     let mut eq = Eq::new(48_000);
     let mut lim = Limiter::new(48_000);
     let mut xfade = 0.0f32;
+    // gapless off: the silence put between two songs (seconds), and the frames of it still to be heard before the
+    // current song (it just took over)
+    let mut gap = 0.0f32;
+    let mut hold = 0u64;
     let mut mix: Vec<f32> = Vec::new();
     let mut rate = 48_000u32;
     let mut last_status = Instant::now();
@@ -648,6 +666,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     next_spec = None;
                     playing = play;
                     start = None;
+                    hold = 0;
                     gain = 0.0;
                     failed_reported = None;
                     ready_reported = None;
@@ -677,6 +696,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                         c.frac = 0.0;
                         start = Some(at);
                         playing = true;
+                        hold = 0;
                         gain = 0.0;
                     }
                 }
@@ -691,11 +711,20 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                             (mixing, told, next) = (None, None, None);
                         }
                     }
+                    // (a seek during the pause before a song: into the song at once)
+                    hold = 0;
                     tail = None;
                 }
                 Cmd::Volume(v) => volume = v.clamp(0.0, 1.0),
                 Cmd::Eq(p) => eq.set(p),
                 Cmd::Crossfade(s) => xfade = s.clamp(0.0, 12.0),
+                Cmd::Gap(s) => {
+                    gap = s.clamp(0.0, 10.0);
+                    // (gapless again during a pause: the song now)
+                    if gap == 0.0 {
+                        hold = 0;
+                    }
+                }
                 Cmd::Output(id) => {
                     if id != want || out.is_none() {
                         want = id;
@@ -737,6 +766,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     looked = Instant::now();
                     if o.rate != rate {
                         // songs already decoding were resampled for the old rate: start them again where they are
+                        hold = hold * o.rate as u64 / rate.max(1) as u64;
                         rate = o.rate;
                         cur = cur.take().map(|c| {
                             let mut s = c.spec.clone();
@@ -808,6 +838,17 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     start = None;
                 }
             }
+            // gapless off: the pause before the song that just took over (it does not run out while paused)
+            if from == 0 && hold > 0 && cur.is_some() {
+                if playing {
+                    from = (hold as usize).min(n);
+                    hold -= from as u64;
+                } else {
+                    from = n;
+                }
+            }
+            // (no pause between songs that cross-fade: they overlap)
+            let pausing = gap > 0.0 && (xfade * rate as f32) as u64 == 0;
             if let Some(c) = cur.as_mut() {
                 if from > 0 {
                     if from < n && c.take(&mut mix[from * 2..], n - from, 1.0) < n - from {
@@ -836,8 +877,8 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                         let got = c.take(&mut mix, n, 1.0);
                         if got < n {
                             if c.over() {
-                                // gapless: the next song goes on in the same block
-                                if let Some(nx) = next.as_mut().filter(|nx| nx.ready()) {
+                                // gapless: the next song goes on in the same block (else after its pause, below)
+                                if !pausing && let Some(nx) = next.as_mut().filter(|nx| nx.ready()) {
                                     let rest = &mut mix[got * 2..];
                                     nx.take(rest, n - got, 1.0);
                                 }
@@ -894,6 +935,10 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                         Some((a, b)) if old == Some(a) && b == nx.id => Some((a, b, nx.pos, (xfade * rate as f32) as u64)),
                         _ => None,
                     };
+                    // gapless off: silence first (the song is told now, it is heard after it)
+                    if pausing && tail.is_none() && nx.pos == 0 {
+                        hold = (gap as f64 * rate as f64) as u64;
+                    }
                     ended.push(Note::Started(nx.id));
                     cur = Some(nx);
                     next_spec = None;

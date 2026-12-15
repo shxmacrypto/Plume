@@ -11,6 +11,7 @@
 //!   {"cmd":"other","title":"…"}             as if the last window in front (not ours) had this title (null: the real one)
 //!   {"cmd":"set","key":"autolock_min","value":5}   a setting
 //!   {"cmd":"import","path":"…"}             imports a CSV file
+//!   {"cmd":"restore","path":"…"}            opens the "Restore from a backup" box for this file (as the file picker would)
 //!   {"cmd":"select","i":0}                  selects the n-th row of the list
 //!   {"cmd":"scroll","y":200}                scrolls the page
 //!   {"cmd":"lock"}  {"cmd":"quit"}
@@ -135,6 +136,11 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.import_csv(&p, cx);
                     json!({ "ok": true })
                 }
+                "restore" => {
+                    let p = std::path::PathBuf::from(cmd["path"].as_str().unwrap_or(""));
+                    app.open_modal(crate::ui::Modal::Restore(p), cx);
+                    json!({ "ok": true })
+                }
                 "select" => {
                     let vis = app.visible();
                     match vis.get(cmd["i"].as_u64().unwrap_or(0) as usize) {
@@ -222,6 +228,7 @@ fn state(app: &mut App) -> Value {
             "password_len": f.e.password.chars().count(), "has_totp": !f.e.totp.is_empty() })),
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "modal_error": app.modal_error,
+        "restoring": app.restoring,
         "edit_for": app.edit_for.map(|f| format!("{f:?}")),
         "edit_shown": app.edit_shown.map(|f| format!("{f:?}")),
         "masked": app.edit_for.map(|f| app.masked(f)),

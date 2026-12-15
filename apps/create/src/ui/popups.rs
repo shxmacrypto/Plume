@@ -358,6 +358,7 @@ impl App {
             Dialog::Custom { .. } | Dialog::Canvas { .. } => (400.0, 236.0),
             Dialog::Shortcuts => (640.0, 560.0f32.min(h - 80.0)),
             Dialog::Settings => (420.0, 260.0),
+            Dialog::Unsaved(_) => (460.0, 200.0),
         };
         let r = rect((w - dw) / 2.0, ((h - dh) / 2.0).max(plume_ui::m::TITLE_H + 8.0), dw, dh);
         c.fill_round(r.offset(0.0, 8.0), 20.0, Color::hex(0x000000).fade(0.25));
@@ -443,7 +444,7 @@ impl App {
             Dialog::Shortcuts => {
                 c.text(tr("Keyboard shortcuts"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
                 y += 40.0;
-                let list: [(&str, &str); 30] = [
+                let list: [(&str, &str); 31] = [
                     ("V", "Move and transform"),
                     ("M / L", "Select / Lasso"),
                     ("C", "Crop and straighten"),
@@ -464,6 +465,7 @@ impl App {
                     ("Ctrl+O", "Open"),
                     ("Ctrl+E", "Export"),
                     ("Ctrl+J", "Duplicate"),
+                    ("Ctrl+C / X / V", "Copy / cut / paste"),
                     ("Ctrl+G", "Group (Shift: ungroup)"),
                     ("Ctrl+[ ]", "Layer down / up"),
                     ("Ctrl+A / D", "Select all / none"),
@@ -489,6 +491,21 @@ impl App {
                 }
                 let pr = rect(r.right() - 24.0 - 104.0, r.bottom() - 24.0 - 36.0, 104.0, 36.0);
                 self.pill(c, pr, tr("Close"), true, Hit::Act(Act::CloseDialog));
+            }
+            Dialog::Unsaved(_) => {
+                c.text(tr("Save the changes?"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
+                y += 40.0;
+                let note = crate::i18n::fill(tr("{a} has changes that are not saved yet."), &[&self.name]);
+                c.text_block(&note, rect(x, y, iw, 0.0), Font::Body, p.t2);
+                // the three answers, as wide as their words: save (first choice), leave them, stay
+                let by = r.bottom() - 24.0 - 36.0;
+                let bw = |c: &mut Canvas, s: &str| (c.text_width(s, Font::BodyBold) + 32.0).max(104.0);
+                let (sw, dw2, cw) = (bw(c, tr("Save")), bw(c, tr("Don't save")), bw(c, tr("Cancel")));
+                let save = rect(r.right() - 24.0 - sw, by, sw, 36.0);
+                let discard = rect(save.x - 8.0 - dw2, by, dw2, 36.0);
+                self.pill(c, save, tr("Save"), true, Hit::Act(Act::SaveAndGo));
+                self.pill(c, discard, tr("Don't save"), false, Hit::Act(Act::Discard));
+                self.pill(c, rect((discard.x - 8.0 - cw).max(x), by, cw, 36.0), tr("Cancel"), false, Hit::Act(Act::CloseDialog));
             }
             Dialog::Settings => {
                 c.text(tr("Settings"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);

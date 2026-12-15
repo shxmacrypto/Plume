@@ -68,12 +68,28 @@ impl App {
 
     /// A row: label (and a line under it) on the left; returns the row's rect for the control on the right.
     pub(super) fn row(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, label: &str, sub: &str) -> Rect {
-        let p = self.pal.clone();
         let h = if sub.is_empty() { 48.0 } else { 62.0 };
-        let r = rect(x, y, w, h);
-        c.text(label, rect(x, y + if sub.is_empty() { 0.0 } else { 8.0 }, w * 0.55, if sub.is_empty() { h } else { 22.0 }), Font::Body, p.t1, Align::Left);
+        self.row_in(c, rect(x, y, w, h), label, sub, (w * 0.55, w * 0.6), false)
+    }
+
+    /// A row in `r`: its label and its line in these widths, the label at the top when `on_top` (else alone, in the
+    /// middle of the row).
+    fn row_in(&mut self, c: &mut Canvas, r: Rect, label: &str, sub: &str, widths: (f32, f32), on_top: bool) -> Rect {
+        let p = self.pal.clone();
+        let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+        let lb = if sub.is_empty() && !on_top { rect(x, y, widths.0, h) } else { rect(x, y + 8.0, widths.0, 22.0) };
+        c.text(label, lb, Font::Body, p.t1, Align::Left);
+        if cfg!(feature = "test-hook") {
+            let m = c.text_width(label, Font::Body);
+            self.lay("row_label", label, lb, m);
+        }
         if !sub.is_empty() {
-            c.text(sub, rect(x, y + 32.0, w * 0.6, 20.0), Font::Small, p.t3, Align::Left);
+            let sb = rect(x, y + 32.0, widths.1, 20.0);
+            c.text(sub, sb, Font::Small, p.t3, Align::Left);
+            if cfg!(feature = "test-hook") {
+                let m = c.text_width(sub, Font::Small);
+                self.lay("row_sub", sub, sb, m);
+            }
         }
         c.hline(x, y + h, w, p.line);
         r
@@ -88,6 +104,31 @@ impl App {
         self.hits.add(r, Hit::Toggle(name));
     }
 
+    /// A row with choices at its right: beside its label and its line when they fit there (measured, in this
+    /// language), else the label and the line on the whole width and the choices on a line of their own under them
+    /// (before: long labels and lines ran under the choices). Returns the row.
+    #[allow(clippy::too_many_arguments)]
+    fn choice_row(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, label: &str, sub: &str, labels: &[&str], cur: usize, name: &'static str) -> Rect {
+        // (the choices' round begins 4 px before them; 16 px between it and the words)
+        let room = w - Self::choices_width(c, labels) - 4.0 - 16.0;
+        let words = c.text_width(label, Font::Body).max(if sub.is_empty() { 0.0 } else { c.text_width(sub, Font::Small) });
+        if words <= room {
+            let h = if sub.is_empty() { 48.0 } else { 62.0 };
+            let r = self.row_in(c, rect(x, y, w, h), label, sub, (room, room), false);
+            self.choices(c, r, labels, cur, name);
+            return r;
+        }
+        let top = if sub.is_empty() { 30.0 } else { 54.0 };
+        let r = self.row_in(c, rect(x, y, w, top + 48.0), label, sub, (w, w), true);
+        self.choices(c, rect(x, y + top, w, 44.0), labels, cur, name);
+        r
+    }
+
+    /// How wide a row of choices is.
+    fn choices_width(c: &mut Canvas, labels: &[&str]) -> f32 {
+        labels.iter().map(|l| c.text_width(l, Font::Small) + 26.0).sum::<f32>() + 8.0
+    }
+
     /// Segmented choice on the right of a row.
     fn choices(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], cur: usize, name: &'static str) {
         let p = self.pal.clone();
@@ -96,6 +137,7 @@ impl App {
         let mut x = r.right() - total;
         let bg = rect(x - 4.0, r.y + (r.h - 34.0) / 2.0, total, 34.0);
         c.fill_round(bg, 17.0, p.fill);
+        self.lay("choices", name, bg, total);
         for (i, (l, w)) in labels.iter().zip(widths).enumerate() {
             let b = rect(x, bg.y + 3.0, w, 28.0);
             let hit = Hit::Choice(name, i);
@@ -120,9 +162,8 @@ impl App {
 
         // appearance
         y = self.group(c, x, y, w, tr("Appearance"));
-        let r = self.row(c, x, y, w, tr("Theme"), "");
         let cur = ["system", "dark", "light"].iter().position(|t| *t == self.set.theme).unwrap_or(0);
-        self.choices(c, r, &[tr("System"), tr("Dark"), tr("Light")], cur, "theme");
+        let r = self.choice_row(c, x, y, w, tr("Theme"), "", &[tr("System"), tr("Dark"), tr("Light")], cur, "theme");
         y += r.h + 1.0;
         let r = self.row(c, x, y, w, tr("Accent color"), "");
         let accents = ["cover", "rose", "teal", "blue", "green", "orange", "violet"];
@@ -155,32 +196,37 @@ impl App {
         self.toggle(c, r, on, "glass");
         y += r.h + 1.0;
         if self.set.glass {
-            let r = self.row(c, x, y, w, tr("Glass intensity"), "");
             let cur = self.set.glass_strength.min(1) as usize;
-            self.choices(c, r, &[tr("Subtle"), tr("Strong")], cur, "glass_strength");
+            let r = self.choice_row(c, x, y, w, tr("Glass intensity"), "", &[tr("Subtle"), tr("Strong")], cur, "glass_strength");
             y += r.h + 1.0;
         }
-        let r = self.row(c, x, y, w, tr("Now playing background"), "");
         let bgs = backgrounds();
         let cur = bgs.iter().position(|b| b.0 == self.set.background).unwrap_or(0);
         let labels: Vec<&str> = bgs.iter().map(|b| b.1).collect();
-        self.choices(c, r, &labels[..4], cur, "background");
+        let r = self.choice_row(c, x, y, w, tr("Now playing background"), "", &labels[..4], cur, "background");
         y += r.h + 1.0;
         let r = self.row(c, x, y, w, tr("Music video"), tr("The official clip of the song, muted and in time with it. Without one: the cover."));
         let on = self.set.background == "video";
         self.toggle(c, r, on, "video");
         y += r.h + 1.0;
-        let r = self.row(c, x, y, w, tr("Music video quality (can use more performance)"), "");
         let cur_q = CLIP_QUALITY.iter().position(|q| *q == self.set.clip_quality).unwrap_or(3);
-        self.choices(c, r, &[tr("Auto"), "360p", "480p", "720p", "1080p"], cur_q, "clip_quality");
+        let r = self.choice_row(
+            c,
+            x,
+            y,
+            w,
+            tr("Music video quality (can use more performance)"),
+            "",
+            &[tr("Auto"), "360p", "480p", "720p", "1080p"],
+            cur_q,
+            "clip_quality",
+        );
         y += r.h + 1.0;
         let sub = if self.reduced() { tr("Still while animations are reduced.") } else { tr("Draws the sound that plays, in the colors of the cover.") };
-        let r = self.row(c, x, y, w, tr("Follows the music"), sub);
-        self.choices(c, r, &labels[5..10], cur.wrapping_sub(5), "background_viz");
+        let r = self.choice_row(c, x, y, w, tr("Follows the music"), sub, &labels[5..10], cur.wrapping_sub(5), "background_viz");
         y += r.h + 1.0;
         // the soft ones, on a line of their own
-        let r = self.row(c, x, y, w, "", "");
-        self.choices(c, r, &labels[10..], cur.wrapping_sub(10), "background_soft");
+        let r = self.choice_row(c, x, y, w, "", "", &labels[10..], cur.wrapping_sub(10), "background_soft");
         y += r.h + 1.0;
         let accent = p.accent;
         for (name, label, v) in [("viz_sensitivity", tr("Sensitivity"), self.set.viz_sensitivity), ("viz_smoothing", tr("Softness"), self.set.viz_smoothing)] {
@@ -209,13 +255,11 @@ impl App {
         y += r.h + 1.0;
         // the stage: how hard a heavy bass shakes its letters
         let sub = if self.reduced() { tr("Off while animations are reduced.") } else { tr("On the stage, when the bass is heavy.") };
-        let r = self.row(c, x, y, w, tr("Letters shake on the bass"), sub);
         let cur = self.set.stage_shake.min(3) as usize;
-        self.choices(c, r, &[tr("Off"), tr("Soft"), tr("Normal"), tr("Strong")], cur, "stage_shake");
+        let r = self.choice_row(c, x, y, w, tr("Letters shake on the bass"), sub, &[tr("Off"), tr("Soft"), tr("Normal"), tr("Strong")], cur, "stage_shake");
         y += r.h + 1.0;
-        let r = self.row(c, x, y, w, tr("Lyrics size"), "");
         let cur = self.set.lyrics_size as usize;
-        self.choices(c, r, &[tr("Small"), tr("Medium"), tr("Large")], cur, "lyrics_size");
+        let r = self.choice_row(c, x, y, w, tr("Lyrics size"), "", &[tr("Small"), tr("Medium"), tr("Large")], cur, "lyrics_size");
         y += r.h + 28.0;
 
         // the lyrics over games
@@ -226,11 +270,9 @@ impl App {
         y += r.h + 1.0;
         let labels = super::overlay::theme_labels();
         let cur = super::overlay::THEMES.iter().position(|t| t.0 == self.set.overlay_theme).unwrap_or(0);
-        let r = self.row(c, x, y, w, tr("Theme"), "");
-        self.choices(c, r, &labels[..3], cur, "overlay_theme");
+        let r = self.choice_row(c, x, y, w, tr("Theme"), "", &labels[..3], cur, "overlay_theme");
         y += r.h + 1.0;
-        let r = self.row(c, x, y, w, "", "");
-        self.choices(c, r, &labels[3..], cur.wrapping_sub(3), "overlay_theme2");
+        let r = self.choice_row(c, x, y, w, "", "", &labels[3..], cur.wrapping_sub(3), "overlay_theme2");
         y += r.h + 1.0;
         let r = self.row(c, x, y, w, tr("Color of the line sung"), "");
         let colors = super::overlay::COLORS;
@@ -257,9 +299,8 @@ impl App {
         }
         c.text(tr("From the cover"), rect(r.x + w * 0.3, r.y, 200.0, r.h), Font::Small, p.t3, Align::Left);
         y += r.h + 1.0;
-        let r = self.row(c, x, y, w, tr("Size of the words"), "");
         let cur = self.set.overlay_size as usize;
-        self.choices(c, r, &[tr("Small"), tr("Medium"), tr("Large")], cur, "overlay_size");
+        let r = self.choice_row(c, x, y, w, tr("Size of the words"), "", &[tr("Small"), tr("Medium"), tr("Large")], cur, "overlay_size");
         y += r.h + 1.0;
         let v = self.set.overlay_bg;
         let r = self.row(c, x, y, w, tr("Dark behind the words"), tr("0 %: only the words over the game."));
@@ -285,7 +326,7 @@ impl App {
         self.slider(c, rect(r.right() - 210.0, r.y + 14.0, 210.0, 20.0), v, Hit::Slider("crossfade"), accent);
         y += r.h + 1.0;
         for (name, label, sub) in [
-            ("gapless", tr("Gapless playback"), ""),
+            ("gapless", tr("Gapless playback"), tr("Off: 2 seconds of silence between songs (not with a crossfade).")),
             ("normalize", tr("Normalize volume"), tr("Uses the songs' ReplayGain when they have one.")),
             ("autoplay", tr("Autoplay"), tr("When the queue ends, keep playing similar songs.")),
             ("explicit", tr("Allow explicit songs"), ""),
@@ -305,9 +346,18 @@ impl App {
         y = self.foryou_setting(c, x, y, w);
         y = self.history_setting(c, x, y, w);
         // explicit or clean
-        let r = self.row(c, x, y, w, tr("Version to prefer"), tr("Searches and imports pick this version when both exist."));
         let cur = ["", "explicit", "clean"].iter().position(|v| *v == self.set.version).unwrap_or(0);
-        self.choices(c, r, &[tr("No preference"), tr("Explicit"), tr("Clean")], cur, "version");
+        let r = self.choice_row(
+            c,
+            x,
+            y,
+            w,
+            tr("Version to prefer"),
+            tr("Searches and imports pick this version when both exist."),
+            &[tr("No preference"), tr("Explicit"), tr("Clean")],
+            cur,
+            "version",
+        );
         y += r.h + 1.0;
         let status = match &self.versions {
             Some(v) => fill(tr("Checking {a} of {b}…"), &[&v.done.to_string(), &v.total.to_string()]),
@@ -332,9 +382,18 @@ impl App {
 
         // downloads and storage
         y = self.group(c, x, y, w, tr("Downloads and storage"));
-        let r = self.row(c, x, y, w, tr("Format"), tr("Only download music you have the right to keep."));
         let cur = if self.set.format == "mp3" { 1 } else { 0 };
-        self.choices(c, r, &[tr("M4A (original, no loss)"), tr("MP3 320 kbps (FFmpeg)")], cur, "format");
+        let r = self.choice_row(
+            c,
+            x,
+            y,
+            w,
+            tr("Format"),
+            tr("Only download music you have the right to keep."),
+            &[tr("M4A (original, no loss)"), tr("MP3 320 kbps (FFmpeg)")],
+            cur,
+            "format",
+        );
         y += r.h + 1.0;
         let folder = self.set.download_dir.display().to_string();
         let r = self.row(c, x, y, w, tr("Download folder"), &folder);
@@ -369,23 +428,50 @@ impl App {
             Some(r) => fill(tr("{size} for {n} songs. Your downloads are never deleted."), &[&cache::size_text(r.bytes), &r.songs.to_string()]),
             None => tr("Measuring…").to_string(),
         };
-        let r = self.row(c, x, y, w, tr("Room for streamed songs"), &used);
         // a size set before these choices: the closest one is shown
         let mb = self.set.cache_mb;
         let cur = if mb == 0 { 5 } else { (0..5).min_by_key(|i| CACHE_SIZES[*i].abs_diff(mb)).unwrap_or(2) };
         let sizes = if crate::i18n::french() { ["500 Mo", "1 Go", "2 Go", "5 Go", "10 Go"] } else { ["500 MB", "1 GB", "2 GB", "5 GB", "10 GB"] };
-        self.choices(c, r, &[sizes[0], sizes[1], sizes[2], sizes[3], sizes[4], tr("Unlimited")], cur, "cache_mb");
+        let r = self.choice_row(
+            c,
+            x,
+            y,
+            w,
+            tr("Room for streamed songs"),
+            &used,
+            &[sizes[0], sizes[1], sizes[2], sizes[3], sizes[4], tr("Unlimited")],
+            cur,
+            "cache_mb",
+        );
         y += r.h + 1.0;
-        let r = self.row(c, x, y, w, tr("Songs heard once"), tr("Deleted a few songs later. Current, next and previous stay."));
         let cur = DROP_AFTER.iter().position(|d| *d == self.set.cache_drop_after).unwrap_or(0);
         let (three, ten) = (fill(tr("After {n} songs"), &["3"]), fill(tr("After {n} songs"), &["10"]));
-        self.choices(c, r, &[tr("Keep"), tr("Right away"), three.as_str(), ten.as_str()], cur, "cache_drop");
+        let r = self.choice_row(
+            c,
+            x,
+            y,
+            w,
+            tr("Songs heard once"),
+            tr("Deleted a few songs later. Current, next and previous stay."),
+            &[tr("Keep"), tr("Right away"), three.as_str(), ten.as_str()],
+            cur,
+            "cache_drop",
+        );
         y += r.h + 1.0;
-        let r = self.row(c, x, y, w, tr("Often played from"), tr("From this many plays (or liked), a song stays while there is room."));
         let cur = KEEP_PLAYS.iter().position(|d| *d == self.set.cache_keep_plays).unwrap_or(1);
         let labels: Vec<String> = KEEP_PLAYS.iter().map(|n| fill(tr("{n} plays"), &[&n.to_string()])).collect();
         let labels: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
-        self.choices(c, r, &labels, cur, "cache_keep");
+        let r = self.choice_row(
+            c,
+            x,
+            y,
+            w,
+            tr("Often played from"),
+            tr("From this many plays (or liked), a song stays while there is room."),
+            &labels,
+            cur,
+            "cache_keep",
+        );
         y += r.h + 1.0;
         let freed = match cache::report() {
             Some(r) if self.cache_cleared => fill(tr("{size} freed"), &[&cache::size_text(r.freed)]),
@@ -435,6 +521,9 @@ impl App {
             y += r.h + 1.0;
         }
         y += 28.0;
+
+        // the phone (ui/phone.rs)
+        y = self.paint_phone(c, x, y, w);
 
         // translating lyrics: what goes where, said next to the key
         y = self.group(c, x, y, w, tr("Lyrics translation"));
@@ -521,6 +610,9 @@ impl App {
     }
 
     pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx) {
+        if self.phone_act(&hit, cx) {
+            return;
+        }
         match hit {
             Hit::Toggle(name) => {
                 let s = &mut self.set;
@@ -535,8 +627,12 @@ impl App {
                     "explicit" => s.explicit = !s.explicit,
                     "notify" => {
                         s.notify = !s.notify;
-                        if s.notify && self.smtc.is_none() {
+                        if !s.notify {
+                            // out of Windows' media overlay now, not at the next launch
+                            self.smtc = None;
+                        } else if self.smtc.is_none() {
                             self.smtc = crate::smtc::Smtc::new(&self.win);
+                            self.update_smtc();
                         }
                     }
                     "eq_on" => s.eq_on = !s.eq_on,
@@ -558,6 +654,9 @@ impl App {
                 }
                 if name == "discord" {
                     self.update_presence();
+                }
+                if name == "gapless" {
+                    self.send_gap();
                 }
                 self.settings_changed(cx);
             }

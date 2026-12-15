@@ -4,9 +4,14 @@
 //! Tout ce qui vient d'Internet est traité comme hostile : textes nettoyés, coupés et dessinés tels quels ; images PNG
 //! ou JPEG seulement, dimensions lues dans l'en-tête avant tout décodage, décodées une première fois hors de la fenêtre
 //! par le décodeur attendu de Windows. Rien d'ici ne touche à ce que la mise à jour télécharge et vérifie.
+//!
+//! The optional video of a version (the first slide) follows the same rule: its name is checked like a picture's, it
+//! is downloaded only when the person plays it (an asset of the release, see plume-update), at most
+//! `whatsnew::VIDEO_MAX`, into a file whose MP4 frame is checked before Windows' Media Foundation ever reads it (video.rs);
+//! nothing in it is run. A missing or damaged video leaves its poster and one sentence.
 
 use crate::apps::{self, ALL, App};
-use plume_update::whatsnew::{self as remote, MANIFEST, MANIFEST_MAX, PICTURE_MAX, TOTAL_MAX, clean_version, picture_name};
+use plume_update::whatsnew::{self as remote, MANIFEST, MANIFEST_MAX, PICTURE_MAX, TOTAL_MAX, VideoFail, clean_version, picture_name, video_name};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -54,6 +59,30 @@ pub struct Item {
 pub struct Manifest {
     pub apps: Vec<App>,
     pub items: Vec<Item>,
+    /// The video shown first, when the version has one.
+    pub video: Option<Video>,
+}
+
+/// A version's video: its file (an asset of the release), its title and sentence (English, French; empty: the
+/// screen's own), its poster (dark, light).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Video {
+    pub file: String,
+    pub title: [String; 2],
+    pub text: [String; 2],
+    dark: Option<String>,
+    light: Option<String>,
+}
+
+/// Why the video cannot be shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoError {
+    /// It did not arrive (no network, missing, cut on the way, too slow): trying again may work.
+    Download,
+    /// What arrived is not a video this screen plays (not an MP4, damaged, too large): trying again would not help.
+    Refused,
+    /// The person left before the end.
+    Cancelled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +117,8 @@ pub enum Part {
     Notes(String),
     Missed(Missed),
     Picture(usize, Picture),
+    /// The video's poster.
+    Poster(Picture),
     End,
 }
 
@@ -97,6 +128,8 @@ pub struct News {
     pub manifest: Option<Manifest>,
     pub notes: Option<String>,
     pub pictures: Vec<Option<Picture>>,
+    /// The poster of the video (shown until it plays).
+    pub poster: Option<Picture>,
     pub missed: Option<Missed>,
     /// Tout est arrivé (ou n'arrivera pas).
     pub done: bool,
@@ -104,25 +137,32 @@ pub struct News {
 
 impl News {
     pub fn new(version: &str) -> News {
-        News { version: version.into(), manifest: None, notes: None, pictures: vec![], missed: None, done: false }
+        News { version: version.into(), manifest: None, notes: None, pictures: vec![], poster: None, missed: None, done: false }
     }
 
     pub fn add(&mut self, part: Part) {
         match part {
             Part::Manifest(m) => {
                 self.pictures = vec![None; m.items.len()];
+                self.poster = None;
                 self.manifest = Some(m);
             }
             Part::Notes(n) => self.notes = Some(n),
             Part::Missed(m) => self.missed = Some(m),
             Part::Picture(i, p) if i < self.pictures.len() => self.pictures[i] = Some(p),
             Part::Picture(..) => {}
+            Part::Poster(p) => self.poster = self.video().is_some().then_some(p),
             Part::End => self.done = true,
         }
     }
 
     pub fn items(&self) -> &[Item] {
         self.manifest.as_ref().map_or(&[], |m| &m.items)
+    }
+
+    /// The video of the version, when it has one.
+    pub fn video(&self) -> Option<&Video> {
+        self.manifest.as_ref()?.video.as_ref()
     }
 
     pub fn has_content(&self) -> bool {
@@ -211,12 +251,31 @@ fn parse(bytes: &[u8], version: &str) -> Result<Manifest, String> {
             apps.push(a);
         }
     }
-    Ok(Manifest { apps, items })
+    // (a key that the suites already released do not read: they show the same items, schema 1 stays)
+    Ok(Manifest { apps, items, video: parse_video(&v["video"]) })
+}
+
+/// `"video": {"file": "x.mp4", "poster": {"dark": …, "light": …} or "x.jpg", "title": …, "text": …}`. A name that is
+/// not a plain .mp4 of the release: no video (the items stay). A poster from elsewhere: no poster.
+fn parse_video(v: &Value) -> Option<Video> {
+    let file = v["file"].as_str().filter(|f| video_name(f))?.to_string();
+    let name = |v: &Value| v.as_str().filter(|n| picture_name(n)).map(String::from);
+    let p = &v["poster"];
+    let (dark, light) = if p.is_string() { (name(p), None) } else { (name(&p["dark"]), name(&p["light"])) };
+    Some(Video { file, title: both(&v["title"], MAX_TITLE), text: both(&v["text"], MAX_TEXT), dark, light })
 }
 
 impl Item {
     /// L'image du thème, sinon celle de l'autre.
     fn picture(&self, dark: bool) -> Option<&str> {
+        let (a, b) = if dark { (&self.dark, &self.light) } else { (&self.light, &self.dark) };
+        a.as_deref().or(b.as_deref())
+    }
+}
+
+impl Video {
+    /// The poster of the theme, else the other one.
+    pub fn poster(&self, dark: bool) -> Option<&str> {
         let (a, b) = if dark { (&self.dark, &self.light) } else { (&self.light, &self.dark) };
         a.as_deref().or(b.as_deref())
     }
@@ -404,6 +463,176 @@ impl Picture {
     }
 }
 
+// ───────────────────────── la vidéo ─────────────────────────
+
+/// The brands (in the file type box) of the MP4 files Windows plays.
+const BRANDS: [&[u8; 4]; 13] = [b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"mmp4", b"MSNV", b"dash"];
+/// Boxes at the top of a file: a handful in a plain MP4, two per fragment in a fragmented one.
+const MAX_BOXES: usize = 4096;
+
+/// Checks the frame of an MP4 file without decoding anything: a file type box first, with a brand Windows plays, then
+/// boxes that follow one another up to the exact end of the file, with the index (`moov`) and the media data (`mdat`)
+/// among them. A file cut on its way, a web page, a picture or a program does not pass. `read_at` fills a buffer from
+/// a place of the file (false: it cannot).
+fn mp4_check(len: u64, read_at: &mut dyn FnMut(u64, &mut [u8]) -> bool) -> Result<(), &'static str> {
+    let be32 = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as u64;
+    let mut head = [0u8; 8];
+    if len < 16 || !read_at(0, &mut head) {
+        return Err("too short");
+    }
+    let size = be32(&head);
+    if &head[4..] != b"ftyp" {
+        return Err("not an MP4 file");
+    }
+    if !(16..=4096).contains(&size) || size > len {
+        return Err("a strange file type box");
+    }
+    let mut ftyp = vec![0u8; size as usize];
+    if !read_at(0, &mut ftyp) {
+        return Err("unreadable");
+    }
+    // the main brand, then the compatible ones
+    let known = |b: &[u8]| BRANDS.iter().any(|k| &k[..] == b);
+    if !known(&ftyp[8..12]) && !ftyp[16..].as_chunks::<4>().0.iter().any(|b| known(b)) {
+        return Err("not an MP4 brand");
+    }
+    let (mut pos, mut moov, mut mdat) = (0u64, false, false);
+    for _ in 0..MAX_BOXES {
+        if pos == len {
+            return if moov && mdat { Ok(()) } else { Err("no index or no media data") };
+        }
+        let left = len - pos;
+        if left < 8 {
+            return Err("cut");
+        }
+        let mut h = [0u8; 16];
+        let n = if left >= 16 { 16 } else { 8 };
+        if !read_at(pos, &mut h[..n]) {
+            return Err("unreadable");
+        }
+        let name = &h[4..8];
+        if !name.iter().all(|c| (0x20..=0x7e).contains(c)) {
+            return Err("not a box");
+        }
+        let (size, head_len) = match be32(&h) {
+            // up to the end of the file
+            0 => (left, 8),
+            // a 64-bit size
+            1 if n == 16 => (u64::from_be_bytes([h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]]), 16),
+            1 => return Err("cut"),
+            s => (s, 8),
+        };
+        if size < head_len {
+            return Err("a box smaller than its head");
+        }
+        if size > left {
+            return Err("cut");
+        }
+        moov |= name == b"moov";
+        mdat |= name == b"mdat";
+        pos += size;
+    }
+    Err("too many boxes")
+}
+
+#[cfg(test)]
+fn mp4_bytes(b: &[u8]) -> Result<(), &'static str> {
+    mp4_check(b.len() as u64, &mut |at, buf| {
+        let start = at as usize;
+        b.get(start..start + buf.len()).map(|s| buf.copy_from_slice(s)).is_some()
+    })
+}
+
+/// The MP4 check of a file on the disk, which must also be at most `max` bytes.
+pub fn mp4_file(path: &Path, max: u64) -> Result<(), &'static str> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(|_| "unreadable")?;
+    let len = f.metadata().map_err(|_| "unreadable")?.len();
+    if len > max {
+        return Err("too large");
+    }
+    mp4_check(len, &mut |at, buf| f.seek(SeekFrom::Start(at)).is_ok() && f.read_exact(buf).is_ok())
+}
+
+/// The name of the kept video in its version's folder (« v- » : a name like con.mp4 never becomes a Windows device).
+fn video_file(name: &str) -> String {
+    format!("v-{name}")
+}
+
+/// The video kept in `dir`, if it is still whole and allowed; a damaged one is removed.
+fn kept_video(dir: &Path, name: &str, max: u64) -> Option<PathBuf> {
+    let f = dir.join(video_file(name));
+    if !f.is_file() {
+        return None;
+    }
+    if mp4_file(&f, max).is_ok() {
+        return Some(f);
+    }
+    let _ = std::fs::remove_file(&f);
+    None
+}
+
+/// The video of `version` on this PC: the kept one, else downloaded from the release (at most `max` bytes) into the
+/// version's folder, then checked. `progress` gets the bytes so far and the size announced; it stops the download by
+/// answering false. To call away from the window's thread.
+pub fn fetch_video(version: &str, name: &str, max: u64, progress: &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<PathBuf, VideoError> {
+    fetch_video_in(&folder(), version, name, max, |to, progress| remote::video(version, name, max, to, progress), progress)
+}
+
+/// One video download at a time: one given up (its screen closed) may still wait for its server for a few seconds,
+/// and when it goes it removes its file, whose name is the same as the next download's.
+static FETCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// [`fetch_video`] in the folder `root`, `download` filling a file as `remote::video` does (and removing it when it
+/// fails).
+fn fetch_video_in(
+    root: &Path,
+    version: &str,
+    name: &str,
+    max: u64,
+    download: impl FnOnce(&Path, &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<u64, VideoFail>,
+    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+) -> Result<PathBuf, VideoError> {
+    if clean_version(version).as_deref() != Some(version) || !video_name(name) {
+        return Err(VideoError::Refused);
+    }
+    let _one = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
+    // (given up while it waited for the one before)
+    if !progress(0, None) {
+        return Err(VideoError::Cancelled);
+    }
+    let dir = root.join(version);
+    if let Some(f) = kept_video(&dir, name, max) {
+        return Ok(f);
+    }
+    std::fs::create_dir_all(&dir).map_err(|_| VideoError::Download)?;
+    let part = dir.join(format!("{}.part", video_file(name)));
+    match download(&part, progress) {
+        Ok(_) => {}
+        Err(VideoFail::TooLarge) => return Err(VideoError::Refused),
+        Err(VideoFail::Cancelled) => return Err(VideoError::Cancelled),
+        Err(VideoFail::Other(_)) => return Err(VideoError::Download),
+    }
+    if mp4_file(&part, max).is_err() {
+        let _ = std::fs::remove_file(&part);
+        return Err(VideoError::Refused);
+    }
+    let file = dir.join(video_file(name));
+    let _ = std::fs::remove_file(&file);
+    if std::fs::rename(&part, &file).is_err() {
+        let _ = std::fs::remove_file(&part);
+        return Err(VideoError::Download);
+    }
+    Ok(file)
+}
+
+/// A video that Media Foundation could not play: removed, so that it is not kept for nothing.
+pub fn forget_video(path: &Path) {
+    if path.starts_with(folder()) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 // ───────────────────────── le chargement ─────────────────────────
 
 /// Le dossier des nouveautés gardées : un sous-dossier par version.
@@ -468,14 +697,16 @@ fn load_from(dir: &Path, version: &str, since: Option<&str>, dark: bool, on: &mu
         return;
     };
     let wanted: Vec<Option<String>> = manifest.items.iter().map(|i| i.picture(dark).map(String::from)).collect();
+    // the video's poster first: the video is the first slide (the video itself waits for the person's click)
+    let poster = manifest.video.as_ref().and_then(|v| v.poster(dark)).map(String::from);
     on(Part::Manifest(manifest));
     // les textes des versions sautées, petits : avant les images, pour que l'écran ne bouge plus ensuite
     if let Some(since) = since {
         load_missed(version, since, on);
     }
     let mut total = 0usize;
-    for (i, name) in wanted.into_iter().enumerate() {
-        let Some(name) = name else { continue };
+    let all = poster.map(|p| (None, p)).into_iter().chain(wanted.into_iter().enumerate().filter_map(|(i, n)| n.map(|n| (Some(i), n))));
+    for (i, name) in all {
         if Instant::now() > end || total >= TOTAL_MAX {
             return;
         }
@@ -490,7 +721,10 @@ fn load_from(dir: &Path, version: &str, since: Option<&str>, dark: bool, on: &mu
             Some(p)
         });
         if let Some(p) = picture {
-            on(Part::Picture(i, p));
+            on(match i {
+                Some(i) => Part::Picture(i, p),
+                None => Part::Poster(p),
+            });
         }
     }
 }
@@ -498,6 +732,7 @@ fn load_from(dir: &Path, version: &str, since: Option<&str>, dark: bool, on: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plume_update::whatsnew::VIDEO_MAX;
 
     const SAMPLE: &str = r#"{"schema":1,"version":"1.3.0","apps":["music","web","music","nope",7],
         "items":[{"app":"music","title":{"en":"Jam","fr":"Jam FR"},"text":{"en":"Listen together."},"picture":{"dark":"jam-dark.png","light":"jam-light.png"}},
@@ -538,6 +773,24 @@ mod tests {
                     assert!((p.w as f32 / p.h as f32 - 16.0 / 9.0).abs() < 0.01, "{name} : {}x{}", p.w, p.h);
                 }
                 assert!(it.picture(true).is_some() || raw["items"][i]["picture"].is_null());
+            }
+            // the video: its name accepted, its texts, its posters at 16:9, and the file itself when it is here (it
+            // is uploaded with the release, never committed)
+            let Some(v) = &m.video else {
+                assert!(raw["video"].is_null(), "{version}: the video was refused");
+                continue;
+            };
+            assert!(v.title.iter().chain(&v.text).all(|t| !t.ends_with('…')), "{v:?}");
+            assert!(raw["video"]["title"].is_null() || v.title.iter().all(|t| !t.is_empty()), "{v:?}");
+            assert!(raw["video"]["text"].is_null() || v.text[0] != v.text[1], "pas de français : {v:?}");
+            assert!(raw["video"]["poster"].is_null() || v.poster(true).is_some(), "{version}: the poster was refused");
+            for name in [&v.dark, &v.light].into_iter().flatten() {
+                let p = check_picture(std::fs::read(e.path().join(name)).unwrap()).unwrap_or_else(|| panic!("{name} refusée"));
+                assert!((p.w as f32 / p.h as f32 - 16.0 / 9.0).abs() < 0.01, "{name} : {}x{}", p.w, p.h);
+            }
+            let local = e.path().join(&v.file);
+            if local.exists() {
+                assert_eq!(mp4_file(&local, VIDEO_MAX), Ok(()), "{}", local.display());
             }
         }
     }
@@ -661,6 +914,301 @@ mod tests {
             b[k] ^= 0x5a;
             let _ = check_picture(b);
         }
+    }
+
+    // ───────────────────────── the video ─────────────────────────
+
+    const VIDEO: &str = r#"{"schema":1,"version":"1.10.0","apps":["web"],
+        "video":{"file":"whatsnew-1-10-0.mp4","poster":{"dark":"video-dark.jpg","light":"video-light.jpg"},
+                 "title":{"en":"See it move","fr":"Voyez-le bouger"},"text":{"en":"Two minutes.","fr":"Deux minutes."}},
+        "items":[{"app":"web","title":{"en":"Tabs","fr":"Onglets"},"text":"Text.","picture":"tabs.jpg"}]}"#;
+
+    #[test]
+    fn video_manifest() {
+        let m = parse(VIDEO.as_bytes(), "1.10.0").unwrap();
+        let v = m.video.as_ref().unwrap();
+        assert_eq!(v.file, "whatsnew-1-10-0.mp4");
+        assert_eq!(v.title, ["See it move", "Voyez-le bouger"]);
+        assert_eq!(v.text, ["Two minutes.", "Deux minutes."]);
+        assert_eq!((v.poster(true), v.poster(false)), (Some("video-dark.jpg"), Some("video-light.jpg")));
+        assert_eq!((m.items.len(), m.apps.clone()), (1, vec![App::Web]));
+        // the title, the sentence and the poster may be left out (one poster for both themes, or none)
+        let short = r#"{"schema":1,"version":"1.10.0","video":{"file":"a.mp4","poster":"p.png"},"items":[{"title":"x"}]}"#;
+        let v = parse(short.as_bytes(), "1.10.0").unwrap().video.unwrap();
+        let none = [String::new(), String::new()];
+        assert_eq!((&v.title, &v.text, v.poster(true), v.poster(false)), (&none, &none, Some("p.png"), Some("p.png")));
+        let bare = r#"{"schema":1,"version":"1.10.0","video":{"file":"a.mp4"},"items":[{"title":"x"}]}"#;
+        assert_eq!(parse(bare.as_bytes(), "1.10.0").unwrap().video.unwrap().poster(true), None);
+        // a manifest without a video: none, and nothing else changes
+        assert_eq!(parse(SAMPLE.as_bytes(), "1.3.0").unwrap().video, None);
+    }
+
+    #[test]
+    fn hostile_videos() {
+        let with = |video: &str| {
+            parse(format!(r#"{{"schema":1,"version":"1.10.0","video":{video},"items":[{{"title":"x","picture":"x.png"}}]}}"#).as_bytes(), "1.10.0")
+        };
+        // not a plain .mp4 name of this release: no video, the items as before
+        for bad in [
+            r#""a.mp4""#,
+            "7",
+            "null",
+            "[]",
+            "{}",
+            r#"{"file":7}"#,
+            r#"{"file":"https://evil.example/a.mp4"}"#,
+            r#"{"file":"//evil.example/a.mp4"}"#,
+            r#"{"file":"../a.mp4"}"#,
+            r#"{"file":"a/b.mp4"}"#,
+            r#"{"file":"a\\b.mp4"}"#,
+            r#"{"file":"a.MP4"}"#,
+            r#"{"file":"a.mov"}"#,
+            r#"{"file":"a.mp4.exe"}"#,
+            r#"{"file":"a.exe"}"#,
+            r#"{"file":"a.mp4?x=1"}"#,
+            r#"{"file":"con:.mp4"}"#,
+        ] {
+            let m = with(bad).unwrap();
+            assert_eq!(m.video, None, "{bad}");
+            assert_eq!((m.items.len(), m.items[0].picture(true)), (1, Some("x.png")), "{bad}");
+        }
+        // a poster from elsewhere is ignored, the video stays
+        let v = with(r#"{"file":"a.mp4","poster":{"dark":"https://evil.example/p.png","light":"../p.png"}}"#).unwrap().video.unwrap();
+        assert_eq!((v.file.as_str(), v.poster(true), v.poster(false)), ("a.mp4", None, None));
+        let v = with(r#"{"file":"a.mp4","poster":"a.mp4"}"#).unwrap().video.unwrap();
+        assert_eq!(v.poster(true), None, "a video is not a poster");
+        // texts cleaned and cut like the others
+        // (a right-to-left override and a NUL, written by serde_json: no such character in this source)
+        let text = serde_json::to_string(&format!("{}b{}c", char::from_u32(0x202e).unwrap(), char::from_u32(0).unwrap())).unwrap();
+        let v = with(&format!(r#"{{"file":"a.mp4","title":"{}","text":{text}}}"#, "t ".repeat(300))).unwrap().video.unwrap();
+        assert!(v.title[0].chars().count() <= MAX_TITLE && v.title[0].ends_with('…'), "{:?}", v.title);
+        assert_eq!(v.text, ["b c", "b c"]);
+        // a video alone is not enough: Plume Suite 1.8.1 and older, which do not know videos, would show nothing
+        assert!(parse(br#"{"schema":1,"version":"1.10.0","video":{"file":"a.mp4"},"items":[]}"#, "1.10.0").is_err());
+    }
+
+    /// How Plume Suite 1.8.1 (and every version before this one) reads a manifest: `parse` as released in v1.8.1
+    /// (git show v1.8.1:apps/suite/src/news.rs), unchanged but for what it gives back. Its helpers (`both`, `app`,
+    /// `clean_text`, `picture_name`) are the same today.
+    fn parse_181(bytes: &[u8], version: &str) -> Result<(Vec<App>, Vec<Item>), String> {
+        if bytes.len() > MANIFEST_MAX {
+            return Err("manifest too large".into());
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| "not UTF-8")?;
+        let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+        if v["schema"].as_u64() != Some(1) {
+            return Err("unknown schema".into());
+        }
+        if v["version"].as_str() != Some(version) {
+            return Err("another version's manifest".into());
+        }
+        let name = |v: &Value| v.as_str().filter(|n| picture_name(n)).map(String::from);
+        let mut items = vec![];
+        for it in v["items"].as_array().into_iter().flatten().take(MAX_ITEMS) {
+            let title = both(&it["title"], MAX_TITLE);
+            if title[0].is_empty() {
+                continue;
+            }
+            let p = &it["picture"];
+            let (dark, light) = if p.is_string() { (name(p), None) } else { (name(&p["dark"]), name(&p["light"])) };
+            items.push(Item { app: app(&it["app"]), title, text: both(&it["text"], MAX_TEXT), dark, light });
+        }
+        if items.is_empty() {
+            return Err("nothing in it".into());
+        }
+        let mut list: Vec<App> = v["apps"].as_array().into_iter().flatten().take(64).filter_map(app).collect();
+        if list.is_empty() {
+            list = items.iter().filter_map(|i| i.app).collect();
+        }
+        let mut apps = vec![];
+        for a in list {
+            if !apps.contains(&a) {
+                apps.push(a);
+            }
+        }
+        Ok((apps, items))
+    }
+
+    /// A manifest with a video stays schema 1: the suites already released show exactly the same items and pictures
+    /// (they never ask for the poster or the video), and this one shows the video first.
+    #[test]
+    fn released_suites_ignore_the_video() {
+        let without: Value = {
+            let mut v: Value = serde_json::from_str(VIDEO).unwrap();
+            v.as_object_mut().unwrap().remove("video");
+            v
+        };
+        let without = serde_json::to_vec(&without).unwrap();
+        let old = parse_181(VIDEO.as_bytes(), "1.10.0").expect("1.8.1 refused a manifest with a video");
+        assert_eq!(old, parse_181(&without, "1.10.0").unwrap());
+        let new = parse(VIDEO.as_bytes(), "1.10.0").unwrap();
+        assert_eq!(old, (new.apps.clone(), new.items.clone()));
+        assert!(new.video.is_some());
+        // and a manifest without a video reads the same in both
+        let m = parse(SAMPLE.as_bytes(), "1.3.0").unwrap();
+        assert_eq!(parse_181(SAMPLE.as_bytes(), "1.3.0").unwrap(), (m.apps, m.items));
+        // the published manifests too
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/whatsnew");
+        for e in std::fs::read_dir(root).unwrap().flatten().filter(|e| e.path().is_dir()) {
+            let version = e.file_name().to_string_lossy().into_owned();
+            let bytes = std::fs::read(e.path().join(MANIFEST)).unwrap();
+            let m = parse(&bytes, &version).unwrap();
+            assert_eq!(parse_181(&bytes, &version).unwrap(), (m.apps, m.items), "{version}");
+        }
+    }
+
+    /// An ISO media file box: its size, its name, its body.
+    fn bx(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut b = ((8 + body.len()) as u32).to_be_bytes().to_vec();
+        b.extend(name);
+        b.extend(body);
+        b
+    }
+
+    fn ftyp(brands: &[&[u8; 4]]) -> Vec<u8> {
+        let mut body = brands[0].to_vec();
+        body.extend([0, 0, 2, 0]);
+        for b in brands {
+            body.extend(*b);
+        }
+        bx(b"ftyp", &body)
+    }
+
+    /// What FFmpeg writes: the file type, the index (moved to the front), the media data.
+    fn good_mp4() -> Vec<u8> {
+        [ftyp(&[b"isom", b"isom", b"iso2", b"avc1", b"mp41"]), bx(b"moov", &[0; 40]), bx(b"mdat", &[1; 500])].concat()
+    }
+
+    #[test]
+    fn mp4_structure() {
+        let good = good_mp4();
+        assert_eq!(mp4_bytes(&good), Ok(()));
+        // the media data before the index (as cameras write it), other boxes, a 64-bit size, a box up to the end
+        let (f, moov, mdat) = (ftyp(&[b"mp42", b"mp42", b"isom"]), bx(b"moov", &[0; 40]), bx(b"mdat", &[1; 500]));
+        assert_eq!(mp4_bytes(&[f.clone(), bx(b"free", &[]), mdat.clone(), moov.clone(), bx(b"uuid", &[3; 20])].concat()), Ok(()));
+        let mut wide = vec![0, 0, 0, 1];
+        wide.extend(b"mdat");
+        wide.extend((16u64 + 300).to_be_bytes());
+        wide.extend([5; 300]);
+        assert_eq!(mp4_bytes(&[f.clone(), moov.clone(), wide.clone()].concat()), Ok(()));
+        let mut to_end = vec![0, 0, 0, 0];
+        to_end.extend(b"mdat");
+        to_end.extend([6; 100]);
+        assert_eq!(mp4_bytes(&[f.clone(), moov.clone(), to_end.clone()].concat()), Ok(()));
+        let mut beyond = vec![0, 0, 0, 1];
+        beyond.extend(b"mdat");
+        beyond.extend(u64::MAX.to_be_bytes());
+        let mut small = vec![0, 0, 0, 4];
+        small.extend(b"free");
+        let many: Vec<u8> = std::iter::repeat_n(bx(b"free", &[]), 20_000).flatten().collect();
+        let refused: Vec<(&str, Vec<u8>)> = vec![
+            ("nothing", vec![]),
+            ("a web page", b"<html><body>404: Not Found</body></html>".to_vec()),
+            ("a program", [b"MZ\x90\0".as_slice(), &[0; 300]].concat()),
+            ("a picture", [b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 300]].concat()),
+            ("the file type not first", [moov.clone(), f.clone(), mdat.clone()].concat()),
+            ("a QuickTime movie", [ftyp(&[b"qt  ", b"qt  "]), moov.clone(), mdat.clone()].concat()),
+            ("cut in the middle", good[..good.len() / 2].to_vec()),
+            ("cut by one byte", good[..good.len() - 1].to_vec()),
+            ("bytes after the end", [good.clone(), vec![0, 0, 0]].concat()),
+            ("no index", [f.clone(), mdat.clone()].concat()),
+            ("no media data", [f.clone(), moov.clone()].concat()),
+            ("a box smaller than its head", [f.clone(), small, moov.clone(), mdat.clone()].concat()),
+            ("a 64-bit size past the end", [f.clone(), moov.clone(), beyond].concat()),
+            ("a name that is not text", [f.clone(), bx(&[0, 1, 2, 3], &[]), moov.clone(), mdat.clone()].concat()),
+            ("too many boxes", [f.clone(), moov.clone(), many, mdat.clone()].concat()),
+            ("a file type box far too large", [bx(b"ftyp", &[b'i'; 9000]), moov.clone(), mdat.clone()].concat()),
+        ];
+        for (what, b) in refused {
+            assert!(mp4_bytes(&b).is_err(), "{what}");
+        }
+        // random damage never panics
+        for i in 0..400 {
+            let mut b = good.clone();
+            let k = (i * 7919) % b.len();
+            b[k] ^= 0xa5;
+            let _ = mp4_bytes(&b);
+        }
+        // a real video made by FFmpeg, when one is given (PLUME_SUITE_TEST_VIDEO)
+        if let Ok(p) = std::env::var("PLUME_SUITE_TEST_VIDEO") {
+            assert_eq!(mp4_file(Path::new(&p), VIDEO_MAX), Ok(()), "{p}");
+        }
+    }
+
+    /// A kept video is used only if it is still whole; a damaged or too large one is removed.
+    #[test]
+    fn kept_videos() {
+        let dir = std::env::temp_dir().join(format!("plume-news-video-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(video_file("good.mp4")), good_mp4()).unwrap();
+        assert_eq!(kept_video(&dir, "good.mp4", VIDEO_MAX), Some(dir.join("v-good.mp4")));
+        assert_eq!(kept_video(&dir, "good.mp4", 100), None, "larger than the limit");
+        std::fs::write(dir.join(video_file("bad.mp4")), &good_mp4()[..300]).unwrap();
+        assert_eq!(kept_video(&dir, "bad.mp4", VIDEO_MAX), None);
+        assert!(!dir.join("v-bad.mp4").exists(), "a damaged video stays on the disk");
+        assert_eq!(kept_video(&dir, "none.mp4", VIDEO_MAX), None);
+        assert_eq!(video_file("con.mp4"), "v-con.mp4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two downloads of the same video: the first given up while its server still keeps it waiting (the screen was
+    /// closed), the second started meanwhile (the screen opened again, Play clicked). The first one, when it finally
+    /// goes, must not take the second one's file away: the video plays.
+    #[test]
+    fn a_video_given_up_spares_the_next_one() {
+        use std::sync::mpsc::channel;
+        let root = std::env::temp_dir().join(format!("plume-news-video-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (started_tx, started) = channel::<()>();
+        let (wrote_tx, wrote) = channel::<()>();
+        let (gone_tx, gone) = channel::<()>();
+        let first = std::thread::spawn({
+            let root = root.clone();
+            move || {
+                let r = fetch_video_in(
+                    &root,
+                    "1.10.0",
+                    "a.mp4",
+                    VIDEO_MAX,
+                    |to, _| {
+                        // a few bytes, then the server keeps it waiting; the person leaves and comes back
+                        std::fs::write(to, &good_mp4()[..100]).unwrap();
+                        started_tx.send(()).unwrap();
+                        let _ = wrote.recv_timeout(Duration::from_secs(2));
+                        // the server answers at last: the download given up goes, with its file (as plume-update does)
+                        let _ = std::fs::remove_file(to);
+                        Err(VideoFail::Cancelled)
+                    },
+                    &mut |_, _| true,
+                );
+                let _ = gone_tx.send(());
+                r
+            }
+        });
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = fetch_video_in(
+            &root,
+            "1.10.0",
+            "a.mp4",
+            VIDEO_MAX,
+            |to, _| {
+                std::fs::write(to, good_mp4()).unwrap();
+                let _ = wrote_tx.send(());
+                let _ = gone.recv_timeout(Duration::from_secs(2));
+                Ok(good_mp4().len() as u64)
+            },
+            &mut |_, _| true,
+        );
+        assert_eq!(first.join().unwrap(), Err(VideoError::Cancelled));
+        let kept = root.join("1.10.0").join("v-a.mp4");
+        assert_eq!(second, Ok(kept.clone()), "the second download lost its file");
+        assert_eq!(std::fs::read(&kept).unwrap(), good_mp4());
+        assert_eq!(std::fs::read_dir(root.join("1.10.0")).unwrap().count(), 1, "a .part file stayed");
+        // given up while it waited for the one before: nothing is asked for
+        std::fs::remove_file(&kept).unwrap();
+        let r = fetch_video_in(&root, "1.10.0", "a.mp4", VIDEO_MAX, |_, _| panic!("downloaded after all"), &mut |_, _| false);
+        assert_eq!(r, Err(VideoError::Cancelled));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

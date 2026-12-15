@@ -1408,6 +1408,125 @@
    "n": 0,
    "en": "Extraction stopped: the drive is running out of space.",
    "fr": "Extraction arrêtée : le disque manque de place."
+  },
+  {
+   "id": 201,
+   "field": "locked_method",
+   "n": 0,
+   "en": "This password-protected archive uses a compression method that Plume FEx can't unpack yet.",
+   "fr": "Cette archive protégée utilise une méthode de compression que Plume FEx ne sait pas encore décompresser."
+  },
+  {
+   "id": 202,
+   "field": "locked_kind",
+   "n": 0,
+   "en": "Plume FEx can't open this kind of password-protected archive yet.",
+   "fr": "Plume FEx ne sait pas encore ouvrir ce genre d'archive protégée par mot de passe."
+  },
+  {
+   "id": 203,
+   "field": "damaged_or_wrong",
+   "n": 0,
+   "en": "The archive is damaged, or the password is wrong.",
+   "fr": "L'archive est abîmée, ou le mot de passe est faux."
+  },
+  {
+   "id": 204,
+   "field": "winrar_failed",
+   "n": 0,
+   "en": "WinRAR could not extract this archive (error {}).",
+   "fr": "WinRAR n'a pas pu extraire cette archive (erreur {})."
+  },
+  {
+   "id": 205,
+   "field": "winrar_create_failed",
+   "n": 0,
+   "en": "WinRAR could not create the archive (error {}).",
+   "fr": "WinRAR n'a pas pu créer l'archive (erreur {})."
+  },
+  {
+   "id": 206,
+   "field": "hostkey_title",
+   "n": 0,
+   "en": "Trust this server?",
+   "fr": "Faire confiance à ce serveur ?"
+  },
+  {
+   "id": 207,
+   "field": "hostkey_first",
+   "n": 0,
+   "en": "First connection to {}.",
+   "fr": "Première connexion à {}."
+  },
+  {
+   "id": 208,
+   "field": "hostkey_key",
+   "n": 0,
+   "en": "Key: {}",
+   "fr": "Clé : {}"
+  },
+  {
+   "id": 209,
+   "field": "hostkey_text",
+   "n": 0,
+   "en": "Check this key with whoever runs the server before you trust it.",
+   "fr": "Vérifiez cette clé auprès de qui gère le serveur avant de lui faire confiance."
+  },
+  {
+   "id": 210,
+   "field": "btn_trust",
+   "n": 0,
+   "en": "Trust",
+   "fr": "Faire confiance"
+  },
+  {
+   "id": 211,
+   "field": "sftp_key_changed",
+   "n": 0,
+   "en": "This server's key has changed since last time, so Plume FEx did not connect. If the server was not reinstalled, someone may be in the way.",
+   "fr": "La clé de ce serveur a changé depuis la dernière fois : Plume FEx ne s'est pas connecté. Si le serveur n'a pas été réinstallé, quelqu'un s'est peut-être interposé."
+  },
+  {
+   "id": 212,
+   "field": "sftp_untrusted",
+   "n": 0,
+   "en": "Not connected: the server's key was not trusted.",
+   "fr": "Pas de connexion : la clé du serveur n'a pas été acceptée."
+  },
+  {
+   "id": 213,
+   "field": "sftp_denied",
+   "n": 0,
+   "en": "The server did not accept the sign-in.",
+   "fr": "Le serveur n'a pas accepté l'identification."
+  },
+  {
+   "id": 214,
+   "field": "sftp_closed",
+   "n": 0,
+   "en": "The connection to the server is closed.",
+   "fr": "La connexion au serveur est fermée."
+  },
+  {
+   "id": 215,
+   "field": "sftp_slow",
+   "n": 0,
+   "en": "The server took too long to answer.",
+   "fr": "Le serveur a mis trop de temps à répondre."
+  },
+  {
+   "id": 216,
+   "field": "sftp_bad_name",
+   "n": 0,
+   "en": "This name has a character that cannot be sent to the server from here (\" or \\).",
+   "fr": "Ce nom contient un caractère qui ne peut pas être envoyé au serveur d'ici (\" ou \\)."
+  },
+  {
+   "id": 217,
+   "field": "sftp_too_deep",
+   "n": 0,
+   "en": "Too many folders inside one another.",
+   "fr": "Trop de dossiers les uns dans les autres."
   }
  ]
 }

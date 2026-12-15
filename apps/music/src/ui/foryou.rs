@@ -503,15 +503,19 @@ impl App {
     /// The switch in the settings, with what it sends out.
     pub fn foryou_setting(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
+        let text = tr(
+            "Songs and mixes chosen from the genres of your playlists, on the Search page. The titles and artists of the songs of your playlists go to Apple's search to learn their genre, and YouTube Music gives the songs.",
+        );
         let h = 92.0;
         let r = rect(x, y, w, h);
         c.text(tr("Suggestions for you"), rect(x, y + 8.0, w * 0.6, 22.0), Font::Body, p.t1, Align::Left);
-        c.text_block(
-            tr("Songs and mixes chosen from the genres of your playlists, on the Search page. The titles and artists of the songs of your playlists go to Apple's search to learn their genre, and YouTube Music gives the songs."),
-            rect(x, y + 32.0, w - 90.0, 54.0),
-            Font::Small,
-            p.t3,
-        );
+        c.text_block(text, rect(x, y + 32.0, w - 90.0, 54.0), Font::Small, p.t3);
+        if cfg!(feature = "test-hook") {
+            // (tests: its height in this language, against its row)
+            let text_h = c.text_height(text, w - 90.0, Font::Small);
+            self.lay("setting_block", text, rect(x, y + 32.0, w - 90.0, 54.0), text_h);
+            self.lay("setting_row", "", r, h);
+        }
         let on = self.set.foryou;
         let sw = rect(r.right() - 48.0, r.y + (r.h - 26.0) / 2.0, 48.0, 26.0);
         c.fill_round(sw, 13.0, if on { p.accent } else { p.fill2 });

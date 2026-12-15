@@ -27,6 +27,12 @@
 //!   {"cmd":"report","words":"..."}        puts these words in its text field (as if typed; then `act`, if any)
 //!   {"cmd":"stale"}                       the apps still running the version before (stale.rs): list, line, last restart
 //!   {"cmd":"stale","act":"check"}         reads the list again ("restart": "Restart them" without needing a paint)
+//!   {"cmd":"press","id":"VideoSeek","fx":0.5}  a press and release at that part of an element's width (seek bar,
+//!                                         volume); "hold": true keeps it pressed, then "move" to another part
+//!   {"cmd":"move","id":"VideoSeek","fx":0.8}   the pointer to that part of an element (a drag, while it is held)
+//!   {"cmd":"release"}                     lets go of the button
+//!   {"cmd":"window","show":"min"}         minimizes the window without activating anything ("restore", "hide", "show")
+//!   {"cmd":"video"}                       the video of the what's new screen (also in "state")
 
 use crate::ui::{Hub, Tab, Upd};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -203,6 +209,44 @@ fn run(sender: &Sender, line: &str) -> String {
                     cx.after(|w| w.close());
                     json!({ "ok": true })
                 }
+                "press" | "move" => {
+                    let want = cmd["id"].as_str().unwrap_or("");
+                    let fx = cmd["fx"].as_f64().unwrap_or(0.5).clamp(0.0, 1.0) as f32;
+                    match hub.hits.rect_of(|id| format!("{id:?}") == want) {
+                        Some(r) => {
+                            let (p, mods) = (pt(r.x + r.w * fx, r.y + r.h / 2.0), Mods::default());
+                            hub.event(Event::MouseMove { p, mods }, cx);
+                            if cmd["cmd"] == "press" {
+                                hub.event(Event::MouseDown { p, button: Button::Left, clicks: 1, mods }, cx);
+                                if !cmd["hold"].as_bool().unwrap_or(false) {
+                                    hub.event(Event::MouseUp { p, button: Button::Left, mods }, cx);
+                                }
+                            }
+                            video(hub)
+                        }
+                        None => json!({ "error": "no such target" }),
+                    }
+                }
+                "release" => {
+                    hub.event(Event::MouseUp { p: pt(0.0, 0.0), button: Button::Left, mods: Mods::default() }, cx);
+                    video(hub)
+                }
+                "window" => {
+                    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNA, SW_SHOWNOACTIVATE, ShowWindow};
+                    // never SW_MINIMIZE: it would activate another window, maybe the one the person is using
+                    let how = match cmd["show"].as_str().unwrap_or("") {
+                        "min" => SW_SHOWMINNOACTIVE,
+                        "restore" => SW_SHOWNOACTIVATE,
+                        "hide" => SW_HIDE,
+                        _ => SW_SHOWNA,
+                    };
+                    let hwnd = hub.win.hwnd;
+                    cx.after(move |_| unsafe {
+                        let _ = ShowWindow(hwnd, how);
+                    });
+                    json!({ "ok": true })
+                }
+                "video" => video(hub),
                 "hits" => json!(hub.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
                 "click" => {
                     let want = cmd["id"].as_str().unwrap_or("");
@@ -291,7 +335,49 @@ fn state(hub: &Hub) -> Value {
     v["welcome"] = Value::from(hub.welcome.is_some());
     v["report"] = Value::from(hub.report.is_some());
     v["stale"] = stale(hub);
+    v["video"] = video(hub);
+    if let Some(n) = &hub.news {
+        v["news"]["video"] = n.video().map_or(Value::Null, |m| json!({ "file": m.file, "title": m.title, "text": m.text }));
+        v["news"]["poster"] = n.poster.as_ref().map_or(Value::Null, |p| json!([p.w, p.h]));
+    }
     v
+}
+
+/// The video of the what's new screen: where it is (poster, downloading, opening, playing, paused, ended,
+/// failed-download, failed-refused), what its slide says, its time, its sound (as chosen, and as the engine plays it:
+/// silent in tests), its view, and the frames drawn so far.
+fn video(hub: &Hub) -> Value {
+    use crate::video_slide::Stage;
+    let Some(v) = &hub.video else {
+        return json!({ "stage": "poster", "on_slide": hub.on_video_slide(), "message": hub.has_video().then(|| hub.video_message()).flatten(),
+                       "muted": hub.video_sound.1, "volume": hub.video_sound.0, "large": false, "frames": 0, "position": null });
+    };
+    let p = v.player.as_ref();
+    let stage = match v.stage {
+        Stage::Poster => "poster",
+        Stage::Downloading(..) => "downloading",
+        Stage::Opening => "opening",
+        Stage::Ready if p.is_some_and(|p| p.ended()) => "ended",
+        Stage::Ready if p.is_some_and(|p| p.paused()) => "paused",
+        Stage::Ready => "playing",
+        Stage::Failed(crate::news::VideoError::Refused) => "failed-refused",
+        Stage::Failed(_) => "failed-download",
+    };
+    let (got, total) = match v.stage {
+        Stage::Downloading(g, t) => (Some(g), t),
+        _ => (None, None),
+    };
+    json!({
+        "stage": stage,
+        "on_slide": hub.on_video_slide(),
+        "message": hub.video_message(),
+        "got": got, "total": total,
+        "position": p.map(|p| p.position()), "duration": p.map(|p| p.duration()),
+        "size": p.map(|p| p.size()).map(|(w, h)| [w, h]),
+        "muted": hub.video_sound.1, "volume": hub.video_sound.0,
+        "engine_volume": p.map(|p| p.sound().0), "engine_muted": p.map(|p| p.sound().1),
+        "large": v.large, "frames": v.frames, "controls": v.controls(),
+    })
 }
 
 /// The apps still running the version before: each process, the words of the line, the last restart.

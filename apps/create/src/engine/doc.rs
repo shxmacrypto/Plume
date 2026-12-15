@@ -290,10 +290,6 @@ impl Adjust {
         let tone = Adjust { look: Look::None, look_amount: 1.0, ..*self } == Adjust::default();
         tone && (self.look == Look::None || self.look_amount <= 0.0)
     }
-    /// Only tone and colour (no blur, sharpen or vignette): each pixel on its own.
-    pub fn needs_neighbours(&self) -> bool {
-        self.blur > 0.0 || self.sharpen > 0.0
-    }
 }
 
 /// A layer mask: white shows the layer, black hides it. Stretched over the layer's box.

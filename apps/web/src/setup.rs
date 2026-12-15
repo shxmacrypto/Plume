@@ -45,6 +45,30 @@ fn sandbox_for(asked: bool, local: &Path, real: Option<&Path>) -> bool {
     asked && real.is_none_or(|real| !same_dir(real, local))
 }
 
+/// Tests of downloads: in that same sandbox only, the files go to `<its LOCALAPPDATA>\Downloads`, never to the
+/// person's real Downloads folder (WebView2's default, which nothing outside Plume can change). No path is read from
+/// outside: the folder is derived from the sandbox, and a Plume started normally never has one.
+pub fn sandbox_downloads() -> Option<PathBuf> {
+    sandbox().then(|| local_appdata().join("Downloads"))
+}
+
+/// `name` in `dir`, or `name (2)`, `name (3)`… if it is taken (as Edge does): a download never replaces a file.
+pub fn free_file(dir: &Path, name: &str) -> PathBuf {
+    let name = Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "download".into());
+    let p = Path::new(&name);
+    let (stem, ext) = (p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), p.extension().map(|e| e.to_string_lossy().into_owned()));
+    let mut f = dir.join(&name);
+    let mut n = 2;
+    while f.exists() && n < 10_000 {
+        f = dir.join(match &ext {
+            Some(e) => format!("{stem} ({n}).{e}"),
+            None => format!("{stem} ({n})"),
+        });
+        n += 1;
+    }
+    f
+}
+
 /// This user's own %LOCALAPPDATA%, as Windows keeps it (not the environment variable).
 fn real_local_appdata() -> Option<PathBuf> {
     let mut buf = vec![0u16; 1024];
@@ -397,6 +421,27 @@ mod tests {
         assert!(mine.is_absolute() && !mine.to_string_lossy().contains('%'), "{}", mine.display());
         // this test process is not in a sandbox: the lock keeps the name every Plume Web looks for
         assert!(!super::sandbox() && super::mutex_name() == super::MUTEX);
+    }
+
+    #[test]
+    fn downloads_go_to_the_sandbox_only_in_a_sandbox() {
+        // this test process is not in a sandbox: WebView2's own folder (the person's Downloads) is left alone
+        assert_eq!(super::sandbox_downloads(), None);
+        let d = std::env::temp_dir().join(format!("plume-free-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        assert_eq!(super::free_file(&d, "a.txt"), d.join("a.txt"));
+        fs::write(d.join("a.txt"), b"x").unwrap();
+        fs::write(d.join("a (2).txt"), b"x").unwrap();
+        assert_eq!(super::free_file(&d, "a.txt"), d.join("a (3).txt"));
+        fs::write(d.join("noext"), b"x").unwrap();
+        assert_eq!(super::free_file(&d, "noext"), d.join("noext (2)"));
+        // only a name is kept: a path given by WebView2 (its folder, or "..") never leaves `dir`
+        assert_eq!(super::free_file(&d, r"C:\Users\x\Downloads\b.zip"), d.join("b.zip"));
+        assert_eq!(super::free_file(&d, r"..\..\c.txt"), d.join("c.txt"));
+        assert_eq!(super::free_file(&d, ".."), d.join("download"));
+        assert_eq!(super::free_file(&d, ""), d.join("download"));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

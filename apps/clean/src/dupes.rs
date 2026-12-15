@@ -25,7 +25,7 @@ pub struct Progress {
 }
 
 /// The real file behind a name (volume and file index), to see hard links.
-fn identity(f: &File) -> Option<(u32, u64)> {
+pub fn identity(f: &File) -> Option<(u32, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::{
         Foundation::HANDLE,

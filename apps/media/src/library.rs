@@ -257,28 +257,139 @@ pub struct Store {
     pub favorites: HashSet<String>,
     /// Where each video stopped, in seconds.
     pub resume: HashMap<String, f64>,
+    /// The videos of `resume`, the one stopped last at the end: past [`RESUME_MAX`] the oldest are forgotten.
+    resume_order: Vec<String>,
     /// Quarter turns of pictures that cannot be turned in their file.
     pub rotations: HashMap<String, u32>,
+    /// The file is there but could not be read: it is not written over until it can be.
+    #[serde(skip)]
+    held: bool,
 }
 
 pub fn norm(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
+/// The most videos whose stopping point is kept.
+pub const RESUME_MAX: usize = 500;
+
+/// A file that is not there, on a fixed drive of this PC that is.
+fn gone(p: &Path) -> bool {
+    const DRIVE_FIXED: u32 = 3;
+    let Some(std::path::Component::Prefix(pre)) = p.components().next() else { return false };
+    let (std::path::Prefix::Disk(l) | std::path::Prefix::VerbatimDisk(l)) = pre.kind() else { return false };
+    let root = windows::core::HSTRING::from(format!("{}:\\", l as char));
+    let fixed = unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&root) } == DRIVE_FIXED;
+    fixed && std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The store file as found on disk.
+enum Disk {
+    Missing,
+    Read(Store),
+    /// Not valid JSON (cut short, written over by something else).
+    Damaged,
+    /// There but not readable now (another program holds it, no rights).
+    Held,
+}
+
+fn read_disk(f: &Path) -> Disk {
+    match std::fs::read(f) {
+        Ok(b) => serde_json::from_slice(&b).map_or(Disk::Damaged, Disk::Read),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Disk::Missing,
+        Err(_) => Disk::Held,
+    }
+}
+
+/// Moves a damaged store to the first free name of "store.json.bad", "store.json.bad1"…; false when it stayed.
+fn keep_aside(f: &Path) -> bool {
+    let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    (0..100)
+        .map(|i| f.with_file_name(if i == 0 { format!("{name}.bad") } else { format!("{name}.bad{i}") }))
+        .find(|to| !to.exists())
+        .is_some_and(|to| std::fs::rename(f, to).is_ok())
+}
+
 impl Store {
     fn file() -> PathBuf {
         data_dir().join("store.json")
     }
+    /// The store kept from last time. A file held by another program is waited for a moment; one that stays
+    /// unreadable is never written over (see [`Store::save`]); a damaged one is kept aside as "store.json.bad".
     pub fn load() -> Store {
-        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let f = Self::file();
+        for _ in 0..10 {
+            match read_disk(&f) {
+                Disk::Read(mut s) => {
+                    s.forget_gone();
+                    s.bound_resume();
+                    return s;
+                }
+                Disk::Missing => return Store::default(),
+                Disk::Damaged => return Store { held: !keep_aside(&f), ..Store::default() },
+                Disk::Held => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+        Store { held: true, ..Store::default() }
     }
-    pub fn save(&self) {
+    /// Writes the store. When the file could not be read at start, it is read now and what it held is kept; while
+    /// it still cannot be read, nothing is written.
+    pub fn save(&mut self) {
+        let f = Self::file();
+        if self.held {
+            match read_disk(&f) {
+                Disk::Read(disk) => self.take_missing(disk),
+                Disk::Missing => {}
+                Disk::Damaged if keep_aside(&f) => {}
+                Disk::Damaged | Disk::Held => return,
+            }
+            self.held = false;
+        }
         let _ = std::fs::create_dir_all(data_dir());
         let tmp = Self::file().with_extension("tmp");
         if let Ok(b) = serde_json::to_vec(self)
             && std::fs::write(&tmp, b).is_ok()
         {
-            let _ = std::fs::rename(&tmp, Self::file());
+            let _ = std::fs::rename(&tmp, &f);
+        }
+    }
+    /// Adds what the file held that this session never saw (it could not be read at start).
+    fn take_missing(&mut self, disk: Store) {
+        self.favorites.extend(disk.favorites);
+        for (k, v) in disk.resume {
+            self.resume.entry(k).or_insert(v);
+        }
+        // the file's points are older than this session's
+        let mut order: Vec<String> = disk.resume_order.into_iter().filter(|k| !self.resume_order.contains(k)).collect();
+        order.append(&mut self.resume_order);
+        self.resume_order = order;
+        self.bound_resume();
+        for (k, v) in disk.rotations {
+            self.rotations.entry(k).or_insert(v);
+        }
+    }
+    /// Keeps at most [`RESUME_MAX`] points: those from before the order was kept go first, then the oldest.
+    fn bound_resume(&mut self) {
+        self.resume_order.retain(|k| self.resume.contains_key(k));
+        let mut over = self.resume.len().saturating_sub(RESUME_MAX);
+        if over == 0 {
+            return;
+        }
+        let ordered: HashSet<&String> = self.resume_order.iter().collect();
+        let unordered: Vec<String> = self.resume.keys().filter(|k| !ordered.contains(k)).take(over).cloned().collect();
+        over -= unordered.len();
+        let oldest: Vec<String> = self.resume_order.drain(..over).collect();
+        for k in unordered.iter().chain(&oldest) {
+            self.resume.remove(k);
+        }
+    }
+    /// Forgets the points of videos deleted or moved: files missing from a drive of this PC that is there. Other
+    /// drives are left alone (a USB disk unplugged, a network share out of reach: their videos may come back).
+    fn forget_gone(&mut self) {
+        let gone: HashSet<String> = self.resume.keys().filter(|k| gone(Path::new(k))).cloned().collect();
+        if !gone.is_empty() {
+            self.resume.retain(|k, _| !gone.contains(k));
+            self.resume_order.retain(|k| !gone.contains(k));
         }
     }
     pub fn is_favorite(&self, p: &Path) -> bool {
@@ -299,8 +410,11 @@ impl Store {
     /// Remembers where a video stopped; forgets it near the start or the end.
     pub fn set_resume(&mut self, p: &Path, pos: f64, dur: f64) {
         let k = norm(p);
+        self.resume_order.retain(|o| *o != k);
         if pos > 10.0 && dur > 60.0 && pos < dur - 15.0 {
-            self.resume.insert(k, pos);
+            self.resume.insert(k.clone(), pos);
+            self.resume_order.push(k);
+            self.bound_resume();
         } else {
             self.resume.remove(&k);
         }
@@ -363,6 +477,152 @@ mod tests {
         assert_eq!(s.resume_at(p), None);
         assert!(s.toggle_favorite(Path::new("C:/A.jpg")));
         assert!(s.is_favorite(Path::new("c:/a.jpg")));
+    }
+
+    /// The store tests share one data folder (PLUME_MEDIA_DIR, set once to a temp folder, never the real one).
+    static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn store_dir() -> PathBuf {
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let d = std::env::temp_dir().join(format!("plume-media-store-{}", std::process::id()));
+            // SAFETY: set once, before any store test reads it; it only ever points away from the real profile
+            unsafe { std::env::set_var("PLUME_MEDIA_DIR", &d) };
+            d
+        })
+        .clone()
+    }
+
+    /// A fresh data folder; the store file's path.
+    fn fresh_store() -> PathBuf {
+        let d = store_dir();
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(data_dir(), d);
+        d.join("store.json")
+    }
+
+    /// The file opened with no sharing at all (as a backup tool or an antivirus can hold it).
+    fn hold(p: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap()
+    }
+
+    /// A store as written by the app (its video on a share out of reach: its point is kept all the same).
+    const GOOD: &str = r#"{"favorites":["c:/p/a.jpg","c:/p/b.jpg"],"resume":{"\\\\nas\\v\\film.mp4":125.0},"rotations":{"c:/p/c.heic":1}}"#;
+
+    #[test]
+    fn a_damaged_store_is_kept_aside() {
+        let _l = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = fresh_store();
+        // cut short (a disk full, a crash of another program): unreadable as it is, precious all the same
+        let damaged = &GOOD[..60];
+        std::fs::write(&f, damaged).unwrap();
+        let mut s = Store::load();
+        assert!(s.favorites.is_empty());
+        s.toggle_favorite(Path::new("C:/p/new.jpg"));
+        s.save();
+        let kept: Vec<String> = std::fs::read_dir(store_dir())
+            .unwrap()
+            .flatten()
+            .filter(|e| std::fs::read(e.path()).is_ok_and(|b| b == damaged.as_bytes()))
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(kept, ["store.json.bad"], "the damaged file is kept aside, under a name of its own");
+        assert!(Store::load().is_favorite(Path::new("C:/p/new.jpg")), "and the new store is written");
+        // a second damaged file does not replace the first one kept
+        std::fs::write(&f, "{oops").unwrap();
+        Store::load().save();
+        assert_eq!(std::fs::read(store_dir().join("store.json.bad")).unwrap(), damaged.as_bytes());
+        assert_eq!(std::fs::read(store_dir().join("store.json.bad1")).unwrap(), b"{oops");
+    }
+
+    #[test]
+    fn a_store_held_for_a_moment_is_read() {
+        let _l = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = fresh_store();
+        std::fs::write(&f, GOOD).unwrap();
+        let held = hold(&f);
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let s = Store::load();
+        t.join().unwrap();
+        assert_eq!(s.favorites.len(), 2, "read once the other program let go of it");
+        assert_eq!(s.resume_at(Path::new(r"\\nas\v\film.mp4")), Some(125.0));
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_is_never_written_over() {
+        let _l = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = fresh_store();
+        std::fs::write(&f, GOOD).unwrap();
+        let held = hold(&f);
+        let mut s = Store::load();
+        s.toggle_favorite(Path::new("C:/p/new.jpg"));
+        s.save();
+        drop(held);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), GOOD, "still held when saving: left alone");
+        s.toggle_favorite(Path::new("C:/p/new.jpg"));
+        // the session goes on: a favorite, a video stopped halfway
+        s.toggle_favorite(Path::new("C:/p/new.jpg"));
+        s.set_resume(Path::new(r"\\nas\v\other.mp4"), 300.0, 900.0);
+        s.save();
+        let back = Store::load();
+        for p in ["C:/p/a.jpg", "C:/p/b.jpg", "C:/p/new.jpg"] {
+            assert!(back.is_favorite(Path::new(p)), "{p}: {:?}", back.favorites);
+        }
+        assert_eq!(back.resume_at(Path::new(r"\\nas\v\film.mp4")), Some(125.0));
+        assert_eq!(back.resume_at(Path::new(r"\\nas\v\other.mp4")), Some(300.0));
+        assert_eq!(back.rotation(Path::new("C:/p/c.heic")), 1);
+    }
+
+    /// Points are not kept for ever: past a number of videos the oldest go.
+    #[test]
+    fn resume_points_are_bounded() {
+        let mut s = Store::default();
+        let v = |i: usize| PathBuf::from(format!("C:/v/{i}.mp4"));
+        for i in 0..2000 {
+            s.set_resume(&v(i), 100.0, 1000.0);
+        }
+        // the first one watched again: it becomes recent
+        s.set_resume(&v(0), 200.0, 1000.0);
+        s.set_resume(&v(2000), 100.0, 1000.0);
+        assert!(s.resume.len() <= 500, "{} points kept", s.resume.len());
+        assert_eq!(s.resume_at(&v(0)), Some(200.0));
+        assert_eq!(s.resume_at(&v(2000)), Some(100.0));
+        assert_eq!(s.resume_at(&v(1999)), Some(100.0));
+        assert_eq!(s.resume_at(&v(1)), None);
+        // a store written before the order was kept: those points go first, the newer ones stay
+        let mut old: Store =
+            serde_json::from_str(&format!("{{\"resume\":{{{}}}}}", (0..500).map(|i| format!("\"c:/old/{i}.mp4\":50.0")).collect::<Vec<_>>().join(",")))
+                .unwrap();
+        old.set_resume(Path::new("C:/new/a.mp4"), 100.0, 1000.0);
+        assert_eq!(old.resume.len(), 500);
+        assert_eq!(old.resume_at(Path::new("C:/new/a.mp4")), Some(100.0));
+    }
+
+    /// The point of a video deleted or moved is forgotten at the next start; one on a drive that is not there now
+    /// (a USB disk unplugged) is kept for when it comes back.
+    #[test]
+    fn resume_points_of_gone_videos_are_forgotten() {
+        let _l = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = fresh_store();
+        let (here, gone) = (store_dir().join("here.mp4"), store_dir().join("gone.mp4"));
+        std::fs::write(&here, b"x").unwrap();
+        let drives = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
+        let absent = (b'D'..=b'Z').find(|l| drives & (1 << (l - b'A')) == 0).map(|l| format!("{}:\\films\\a.mp4", l as char)).unwrap();
+        let mut s = Store::default();
+        for p in [here.clone(), gone.clone(), PathBuf::from(&absent)] {
+            s.set_resume(&p, 100.0, 1000.0);
+        }
+        s.save();
+        assert!(f.exists());
+        let back = Store::load();
+        assert_eq!(back.resume_at(&here), Some(100.0));
+        assert_eq!(back.resume_at(&gone), None);
+        assert_eq!(back.resume_at(Path::new(&absent)), Some(100.0), "{absent}");
     }
 
     #[test]

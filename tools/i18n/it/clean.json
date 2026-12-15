@@ -134,5 +134,6 @@
 "132": "Cartelle senza niente dentro, trovate nell'ultima analisi.",
 "133": "{n} cartelle",
 "134": "1 cartella",
-"135": "Le cartelle vuote vengono rimosse direttamente: non c'è niente dentro da recuperare."
+"135": "Le cartelle vuote vengono rimosse direttamente: non c'è niente dentro da recuperare.",
+"136": "Ciò che il Cestino non può accogliere (troppo grande, o su un'unità che non ne ha uno, come una cartella di rete) viene eliminato definitivamente."
 }

@@ -232,7 +232,6 @@ impl Zone {
 
     /// The PC's zone (PLUME_CALENDAR_TZ, a Windows or IANA name, replaces it for tests).
     pub fn local() -> Zone {
-        thread_local! { static LOCAL: std::cell::RefCell<Option<Zone>> = const { std::cell::RefCell::new(None) }; }
         LOCAL.with(|l| {
             l.borrow_mut()
                 .get_or_insert_with(|| {
@@ -354,6 +353,14 @@ impl Zone {
             }
         }
     }
+}
+
+thread_local! { static LOCAL: std::cell::RefCell<Option<Zone>> = const { std::cell::RefCell::new(None) }; }
+
+/// Unit tests: the PC's zone for the calling thread only (east or west of UTC, whatever the test PC's zone).
+#[cfg(test)]
+pub fn set_local_for_test(z: Zone) {
+    LOCAL.with(|l| *l.borrow_mut() = Some(z));
 }
 
 /// Seconds since 1970, UTC.

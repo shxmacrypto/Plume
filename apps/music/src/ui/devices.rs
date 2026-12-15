@@ -65,6 +65,10 @@ impl App {
             items.push((label, MenuAct::BtConnect(o.id.clone(), o.name.clone())));
         }
         items.push((tr("Other devices… (Windows)").into(), MenuAct::OtherDevices));
+        // the sleep timer, when its button is not drawn (a narrow window, "Now playing"): its only way in then
+        if self.hits.rect_of(|h| *h == super::Hit::Timer).is_none() {
+            items.extend(self.sleep_items());
+        }
         self.menu = Some(Menu { x, y, items });
         self.menu_sel = None;
     }

@@ -139,6 +139,7 @@ fn to_es(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Elígelo en las aplicaciones predeterminadas de Windows.",
         "Default apps…" => "Aplicaciones predeterminadas…",
         "Nothing leaves your computer." => "Nada sale de tu equipo.",
+        "Other value…" => "Otro valor…",
         _ => return None,
     })
 }
@@ -260,6 +261,7 @@ fn to_de(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Wählen Sie es in den Standard-Apps von Windows.",
         "Default apps…" => "Standard-Apps…",
         "Nothing leaves your computer." => "Nichts verlässt Ihren Computer.",
+        "Other value…" => "Anderer Wert…",
         _ => return None,
     })
 }
@@ -383,6 +385,7 @@ fn to_it(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Sceglila nelle app predefinite di Windows.",
         "Default apps…" => "App predefinite…",
         "Nothing leaves your computer." => "Niente lascia il tuo computer.",
+        "Other value…" => "Altro valore…",
         _ => return None,
     })
 }
@@ -506,6 +509,7 @@ fn to_pt(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Escolha-o nos apps padrão do Windows.",
         "Default apps…" => "Apps padrão…",
         "Nothing leaves your computer." => "Nada sai do seu computador.",
+        "Other value…" => "Outro valor…",
         _ => return None,
     })
 }
@@ -628,6 +632,7 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Kies het bij de standaard-apps van Windows.",
         "Default apps…" => "Standaard-apps…",
         "Nothing leaves your computer." => "Er verlaat niets je computer.",
+        "Other value…" => "Andere waarde…",
         _ => return None,
     })
 }
@@ -751,6 +756,7 @@ fn to_pl(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Wybierz ją w aplikacjach domyślnych Windows.",
         "Default apps…" => "Aplikacje domyślne…",
         "Nothing leaves your computer." => "Nic nie opuszcza twojego komputera.",
+        "Other value…" => "Inna wartość…",
         _ => return None,
     })
 }
@@ -874,6 +880,7 @@ fn to_tr(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Windows'un varsayılan uygulamalarından seçin.",
         "Default apps…" => "Varsayılan uygulamalar…",
         "Nothing leaves your computer." => "Hiçbir şey bilgisayarınızdan çıkmaz.",
+        "Other value…" => "Başka değer…",
         _ => return None,
     })
 }
@@ -997,6 +1004,7 @@ fn to_ja(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "Windows の既定のアプリで選んでください。",
         "Default apps…" => "既定のアプリ…",
         "Nothing leaves your computer." => "このコンピューターの外には何も送られません。",
+        "Other value…" => "その他の値…",
         _ => return None,
     })
 }
@@ -1120,6 +1128,7 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "Choose it in Windows' default apps." => "在 Windows 的默认应用中选择它。",
         "Default apps…" => "默认应用…",
         "Nothing leaves your computer." => "不会有任何内容离开你的电脑。",
+        "Other value…" => "其他值…",
         _ => return None,
     })
 }

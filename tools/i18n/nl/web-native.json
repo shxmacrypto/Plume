@@ -39,5 +39,6 @@
  "40": "Plume: je wachtwoord invullen op {site}",
  "41": "Niet beveiligd",
  "42": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
- "43": "yt-dlp kon niet worden gecontroleerd, dus er is niets geïnstalleerd. Probeer het later opnieuw."
+ "43": "yt-dlp kon niet worden gecontroleerd, dus er is niets geïnstalleerd. Probeer het later opnieuw.",
+ "44": "Er bestaat al een wachtwoordkluis: ontgrendel die met het hoofdwachtwoord."
 }

@@ -220,10 +220,9 @@ impl Editor {
         if g != f {
             return;
         }
-        let fr = i18n::french();
         let dur = self.end.naive() - self.start.naive();
         match f {
-            Field::StartDate | Field::EndDate | Field::Until => match quickadd::parse_date(&text, today, fr) {
+            Field::StartDate | Field::EndDate | Field::Until => match quickadd::parse_date(&text, today, i18n::day_first()) {
                 Some(d) => {
                     self.error = None;
                     match f {
@@ -412,6 +411,7 @@ impl Editor {
             tzid: if self.all_day { String::new() } else { z.tzid() },
             rrule: self.rule(),
             exdates: Vec::new(),
+            rdates: Vec::new(),
             recurrence_id: None,
             alarms,
             stamp: tz::now(),

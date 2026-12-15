@@ -18,7 +18,7 @@ use super::{Backend, Fail, Hive, Plan, Raw, Res, Val, guids};
 use crate::gpu::{Caps, Card, CurveCaps, Fan, Knob, Range, StressProgress, StressResult, Telemetry, Tuning, Vendor};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
         Mutex,
@@ -201,6 +201,11 @@ pub struct State {
     pub boot: u64,
     pub clean_shutdown: u64,
     pub resets: Vec<u64>,
+    /// The registry keys that exist ("HKCU\path", path in lowercase). Writing a value makes its key and every key
+    /// above it; deleting a value leaves its key, like in Windows.
+    pub keys: BTreeSet<String>,
+    /// Tests: a change whose description (see `writes`) contains one of these fails, as when Windows refuses it.
+    pub fail: Vec<String>,
 }
 
 impl Default for State {
@@ -223,6 +228,8 @@ impl Default for State {
             boot: now.saturating_sub(3600),
             clean_shutdown: now.saturating_sub(3700),
             resets: Vec::new(),
+            keys: BTreeSet::new(),
+            fail: Vec::new(),
         };
         s.templates.insert(guids::ULTIMATE.into(), "Ultimate Performance".into());
         s.templates.insert(guids::POWER_SAVER.into(), "Power saver".into());
@@ -256,12 +263,47 @@ impl Default for State {
         s.reg.insert(rkey(Hive::User, r"Control Panel\Desktop", "WallPaper"), Val::Sz(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".into()));
         s.reg.insert(rkey(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects", "VisualFXSetting"), Val::Dword(0));
         s.reg.insert(rkey(Hive::User, r"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings"), Val::Sz("AutoHDREnable=1;".into()));
+        // the keys of these values, and keys every Windows 11 has even when they hold none of the values above
+        // (Explorer\Serialize is the usual one that doesn't exist)
+        let mut keys: Vec<String> = s.reg.keys().filter_map(|k| k.rsplit_once('\\').map(|(p, _)| p.to_string())).collect();
+        keys.extend(
+            [
+                (Hive::User, super::RUN_KEY),
+                (Hive::User, r"Control Panel\Desktop\WindowMetrics"),
+                (Hive::User, r"Software\Microsoft\GameBar"),
+                (Hive::User, r"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications"),
+                (Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Search"),
+                (Hive::Machine, r"SOFTWARE\Microsoft\Windows\Dwm"),
+            ]
+            .iter()
+            .map(|(h, p)| kkey(*h, p)),
+        );
+        for k in keys {
+            add_key(&mut s.keys, &k);
+        }
         s
     }
 }
 
 pub fn rkey(hive: Hive, path: &str, name: &str) -> String {
     format!("{}\\{}\\{}", hive.short(), path.to_lowercase(), name.to_lowercase())
+}
+
+/// A registry key as the imaginary PC names it: "HKCU\path" (path in lowercase).
+pub fn kkey(hive: Hive, path: &str) -> String {
+    format!("{}\\{}", hive.short(), path.to_lowercase())
+}
+
+/// The key `k` ("HKCU\a\b") and every key above it ("HKCU\a"), as Windows makes them for a value.
+fn add_key(keys: &mut BTreeSet<String>, k: &str) {
+    let mut at = 0;
+    while let Some(i) = k[at..].find('\\').map(|i| at + i) {
+        if at > 0 {
+            keys.insert(k[..i].to_string());
+        }
+        at = i + 1;
+    }
+    keys.insert(k.to_string());
 }
 
 fn pkey(plan: &str, setting: &str, ac: bool) -> String {
@@ -336,6 +378,9 @@ impl Fake {
             if needs_admin && !s.admin {
                 return Err(Fail::NeedsAdmin);
             }
+            if s.fail.iter().any(|x| what.contains(x.as_str())) {
+                return Err(Fail::Other(format!("imaginary failure: {what}")));
+            }
             f(&mut s)?;
             s.writes.push(what);
         }
@@ -373,7 +418,9 @@ impl Backend for Fake {
         let k = rkey(hive, path, name);
         let what = format!("set {k} = {}", v.show());
         let v = v.clone();
+        let key = kkey(hive, path);
         self.change(hive == Hive::Machine, what, move |s| {
+            add_key(&mut s.keys, &key);
             s.reg.insert(k, v);
             Ok(())
         })
@@ -384,6 +431,30 @@ impl Backend for Fake {
             s.reg.remove(&k);
             Ok(())
         })
+    }
+    fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool> {
+        let k = kkey(hive, path);
+        let below = format!("{k}\\");
+        let s = self.state.lock().unwrap();
+        Ok(s.keys.contains(&k) || s.keys.iter().chain(s.reg.keys()).any(|x| x.starts_with(&below)))
+    }
+    fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool> {
+        let k = kkey(hive, path);
+        let below = format!("{k}\\");
+        {
+            let s = self.state.lock().unwrap();
+            if s.keys.iter().chain(s.reg.keys()).any(|x| x.starts_with(&below)) {
+                return Ok(false);
+            }
+            if !s.keys.contains(&k) {
+                return Ok(true);
+            }
+        }
+        self.change(hive == Hive::Machine, format!("delete key {k}"), move |s| {
+            s.keys.remove(&k);
+            Ok(())
+        })?;
+        Ok(true)
     }
 
     fn plans(&self) -> Vec<Plan> {

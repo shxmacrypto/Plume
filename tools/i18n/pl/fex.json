@@ -199,5 +199,22 @@
  "197": "Otwórz go tylko, jeśli ufasz temu serwerowi i temu plikowi.",
  "198": "Za mało wolnego miejsca: archiwum potrzebuje {}, a na dysku jest wolne {}.",
  "199": "Wyodrębnianie przerwane: archiwum zawiera więcej, niż podaje.",
- "200": "Wyodrębnianie przerwane: na dysku kończy się miejsce."
+ "200": "Wyodrębnianie przerwane: na dysku kończy się miejsce.",
+ "201": "To archiwum chronione hasłem używa metody kompresji, której Plume FEx jeszcze nie umie rozpakować.",
+ "202": "Plume FEx nie umie jeszcze otworzyć tego rodzaju archiwum chronionego hasłem.",
+ "203": "Archiwum jest uszkodzone albo hasło jest błędne.",
+ "204": "WinRAR nie mógł wyodrębnić tego archiwum (błąd {}).",
+ "205": "WinRAR nie mógł utworzyć archiwum (błąd {}).",
+ "206": "Ufać temu serwerowi?",
+ "207": "Pierwsze połączenie z {}.",
+ "208": "Klucz: {}",
+ "209": "Zanim zaufasz, sprawdź ten klucz u osoby zarządzającej serwerem.",
+ "210": "Ufaj",
+ "211": "Klucz tego serwera zmienił się od ostatniego razu, więc Plume FEx się nie połączył. Jeśli serwera nie zainstalowano ponownie, ktoś może się podszywać.",
+ "212": "Nie połączono: klucz serwera nie został zaakceptowany.",
+ "213": "Serwer nie przyjął logowania.",
+ "214": "Połączenie z serwerem jest zamknięte.",
+ "215": "Serwer zbyt długo nie odpowiadał.",
+ "216": "Ta nazwa zawiera znak, którego nie można stąd wysłać do serwera (\" lub \\).",
+ "217": "Zbyt wiele folderów jeden w drugim."
 }

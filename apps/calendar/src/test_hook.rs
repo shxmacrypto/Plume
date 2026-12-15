@@ -13,6 +13,8 @@
 //!   {"cmd":"import","path":"C:\\…\\x.ics"}            imports a file
 //!   {"cmd":"subscribe","url":"https://…"}             subscribes (the download runs in the background)
 //!   {"cmd":"now","t":"2026-11-12T12:20"}              moves the clock (local time), then {"cmd":"tick"} checks reminders
+//!   {"cmd":"notify","title":"Dentist"}                a reminder of that event shown as a Windows notification (in
+//!                                                     tests only remembered: a click on it is WM_TRAY + NIN_BALLOONUSERCLICK)
 //!   {"cmd":"set","key":"theme","value":"light"}       a setting
 //!   {"cmd":"scroll","y":400}                          the hour grid's scroll
 //!   {"cmd":"quit"}                                    really quits
@@ -21,6 +23,7 @@ use crate::{
     date::{DAY, Date, Wall},
     model::{Event, new_uid},
     recur::RRule,
+    reminders::Due,
     tz,
     ui::{App, Drag, View},
 };
@@ -262,6 +265,32 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             cx.repaint();
             ok
         }
+        "notify" => {
+            let title = cmd["title"].as_str().unwrap_or("");
+            let now = app.now();
+            let Some(o) = app.store.occurrences(now - 60 * DAY, now + 400 * DAY).into_iter().find(|o| app.store.event(o).title == title) else {
+                return json!({ "error": "no such event" });
+            };
+            let e = app.store.event(&o).clone();
+            let before = e.alarms.first().copied().unwrap_or(0);
+            let color = app.store.color(&o);
+            let d = Due {
+                cal: o.cal,
+                ev: o.ev,
+                uid: e.uid,
+                title: e.title,
+                location: e.location,
+                start: o.start,
+                end: o.end,
+                all_day: o.all_day,
+                before,
+                at: o.start - before,
+                color,
+            };
+            app.notify_toast(d);
+            cx.repaint();
+            ok
+        }
         "tick" => {
             app.check_reminders(cx);
             cx.repaint();
@@ -311,7 +340,7 @@ fn state(app: &mut App) -> Value {
         .enumerate()
         .map(|(i, o)| {
             let e = app.store.event(o);
-            json!({ "i": i, "title": e.title, "start": fmt(o.start), "end": fmt(o.end), "all_day": o.all_day, "cal": app.store.cals[o.cal].name, "series": e.rrule.is_some() || e.recurrence_id.is_some(), "location": e.location })
+            json!({ "i": i, "title": e.title, "start": fmt(o.start), "end": fmt(o.end), "all_day": o.all_day, "cal": app.store.cals[o.cal].name, "series": e.repeats() || e.recurrence_id.is_some(), "location": e.location })
         })
         .collect();
     let (a, b) = app.range();

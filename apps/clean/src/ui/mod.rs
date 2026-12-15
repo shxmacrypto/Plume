@@ -488,7 +488,8 @@ impl App {
                 s.selected = old.selected && s.blocked.is_none() && s.count > 0;
                 if s.kind.review() {
                     for it in s.items.iter_mut() {
-                        it.selected = old.items.iter().any(|o| o.path == it.path && o.selected);
+                        // the tick stays only on the very file ticked (a path that now leads elsewhere is not it)
+                        it.selected = old.items.iter().any(|o| o.path == it.path && o.id == it.id && o.selected);
                     }
                 }
             }
@@ -510,10 +511,13 @@ impl App {
         self.dup_progress = Some(prog.clone());
         let min = self.set.dup_mb * 1_000_000;
         let sender = cx.sender();
+        let places = self.places.clone();
         std::thread::spawn(move || {
-            let files = clean::duplicate_candidates(&tree, min);
+            let files = clean::duplicate_candidates(&tree, min, &places);
             let groups = dupes::find(files, 4, &prog);
             let cancelled = prog.cancel.load(Ordering::Relaxed);
+            // each copy's file id read here, off the window's thread
+            let s = clean::with_duplicates(&groups);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.dup_progress = None;
@@ -521,7 +525,6 @@ impl App {
                         app.dups = Dups::NotYet;
                     } else {
                         app.dups = Dups::Done;
-                        let s = clean::with_duplicates(&groups);
                         app.note(format!("duplicates: {} groups", groups.len()));
                         match app.sugg.iter_mut().find(|x| x.kind == Kind::Duplicates) {
                             Some(x) => *x = s,

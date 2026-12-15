@@ -486,6 +486,8 @@ impl App {
             top.push((super::side::OPEN_MINI, s.open_mini.to_string()));
         }
         let at = self.win.to_screen(p);
+        // « Supprimer » vers la Corbeille : Ctrl+Z pourra le reprendre, comme dans la liste
+        let since = super::undo::filetime_now().saturating_sub(2 * 10_000_000);
         cx.after(move |win| {
             let picked = shell::menu::shell_menu(win, &paths, at, extended, &top);
             with_app(win, |app, _| match picked {
@@ -494,7 +496,13 @@ impl App {
                         app.open_panel(dir.clone(), p);
                     }
                 }
-                Picked::Done(_) => {
+                Picked::Done(verb) => {
+                    if verb == "delete" && !extended {
+                        let gone: Vec<std::path::PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
+                        if !gone.is_empty() {
+                            app.remember(super::undo::Undo::Recycled { paths: gone, since });
+                        }
+                    }
                     app.check_now();
                     app.refresh_panels();
                 }

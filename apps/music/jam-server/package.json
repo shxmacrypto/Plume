@@ -5,7 +5,7 @@
   "description": "Plume Music Jam: keeps the Plume Music of several people on the same song at the same moment (Cloudflare Worker).",
   "scripts": {
     "dev": "wrangler dev --ip 127.0.0.1 --port 8795",
-    "test": "node test/jam.test.mjs",
+    "test": "node --test test/page.test.mjs && node test/jam.test.mjs",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

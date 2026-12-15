@@ -11,6 +11,9 @@ downloaded once if missing).
 - **Editor:** media bin (Media / Text / Transitions) on the left, preview in the middle, the selected clip's
   properties on the right, the timeline below.
 - **Timeline:** Main, Overlay, Text, Sound and Music tracks (more text and music tracks are added when needed).
+  Tracks by hand: "Add a track" in the timeline's tools, or a click on a track's name, adds a video, text or sound
+  track; that click also removes the track (at once when it is empty, after a question when it holds clips; never
+  the Main track). Undo and redo cover both.
   Drag media from the bin or from Explorer, move clips (also between tracks of the same kind), trim both edges,
   split at the playhead (S), delete, delete and close the gap (Shift+Delete; with nothing selected, Delete closes
   the gap under the playhead), snapping to clip edges and the playhead (N), zoom (+/−, Ctrl+wheel, slider), scrub

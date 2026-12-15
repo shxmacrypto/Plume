@@ -386,6 +386,36 @@
    "id": 75,
    "en": "Where files go, what happens to text and links, and the language.",
    "fr": "Où vont les fichiers, ce que deviennent les textes et les liens, et la langue."
+  },
+  {
+   "id": 77,
+   "en": "{} offered to your phones, as one ZIP file",
+   "fr": "{} proposé à vos téléphones, en un seul fichier ZIP"
+  },
+  {
+   "id": 78,
+   "en": "{} is empty: nothing to send.",
+   "fr": "{} est vide : rien à envoyer."
+  },
+  {
+   "id": 79,
+   "en": "{} is too big to send as one folder. Send the folders inside it instead.",
+   "fr": "{} est trop grand pour être envoyé en un seul dossier. Envoyez plutôt les dossiers qu'il contient."
+  },
+  {
+   "id": 80,
+   "en": "Some items in {} are left out: links, or files that can't be read.",
+   "fr": "Certains éléments de {} sont laissés de côté : des liens, ou des fichiers illisibles."
+  },
+  {
+   "id": 81,
+   "en": "Can't read {}",
+   "fr": "Impossible de lire {}"
+  },
+  {
+   "id": 82,
+   "en": "Only {} files can be offered at once. Left out: {}. Send their folder instead.",
+   "fr": "{} fichiers au plus à la fois. Laissés de côté : {}. Envoyez plutôt leur dossier."
   }
  ]
 }

@@ -205,8 +205,7 @@ impl App {
             }
         }
         // des dossiers : ils peuvent aller dans une catégorie de la barre latérale
-        let all_dirs = paths.iter().all(|p| tab.row_of(&leaf(p)).is_some_and(|r| tab.item(r).is_dir() && tab.item(r).drive.is_none()));
-        if all_dirs && !matches!(tab.loc, Location::ThisPc) {
+        if tab.selection_all_folders() && !matches!(tab.loc, Location::ThisPc) {
             top.push((cmd::ADD_TO_CATEGORY, s.add_to_category_dots.to_string()));
         }
         if matches!(tab.loc, Location::Search { .. }) && paths.len() == 1 {
@@ -222,6 +221,8 @@ impl App {
         }
         top.push((cmd::COPY_PATH, s.copy_path.to_string()));
         let cats = self.categories_menu();
+        // « Supprimer » du menu de l'Explorateur : comme la touche Suppr (voir verb), Ctrl+Z doit pouvoir le reprendre
+        let since = super::undo::filetime_now().saturating_sub(2 * 10_000_000);
         cx.after(move |win| {
             let picked = menu::shell_menu(win, &paths, at, extended, &top);
             // « Ajouter à une catégorie… » : la liste des catégories s'ouvre au même endroit
@@ -250,7 +251,16 @@ impl App {
                 Picked::Own(cmd::COPY_PATH) => app.copy_paths(&paths),
                 Picked::Own(cmd::OPEN_LOCATION) => app.open_location(&first),
                 Picked::Rename => app.start_rename(),
-                Picked::Done(_) => app.check_now(),
+                Picked::Done(verb) => {
+                    // vers la Corbeille (le menu étendu, Maj+clic droit, supprime pour de bon)
+                    if verb == "delete" && !extended {
+                        let gone: Vec<PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
+                        if !gone.is_empty() {
+                            app.remember(Undo::Recycled { paths: gone, since });
+                        }
+                    }
+                    app.check_now();
+                }
                 _ => {}
             });
         });
@@ -812,6 +822,11 @@ impl App {
             (Err(Failure::TooBig { need, free }), _) => self.toast(self.s.fill(self.s.too_big, &[&self.s.size(need), &self.s.size(free)])),
             (Err(Failure::Grew), _) => self.toast(self.s.grew.to_string()),
             (Err(Failure::DiskFull), _) => self.toast(self.s.disk_full.to_string()),
+            (Err(Failure::LockedMethod), _) => self.toast(self.s.locked_method.to_string()),
+            (Err(Failure::Locked), _) => self.toast(self.s.locked_kind.to_string()),
+            (Err(Failure::DamagedOrWrong), _) => self.toast(self.s.damaged_or_wrong.to_string()),
+            (Err(Failure::WinRar(code)), _) => self.toast(self.s.fill(self.s.winrar_failed, &[&code.to_string()])),
+            (Err(Failure::RarCreate(code)), _) => self.toast(self.s.fill(self.s.winrar_create_failed, &[&code.to_string()])),
             (Err(Failure::Message(message)), _) => self.toast(message),
             (Err(_), None) => self.toast(self.s.pw_wrong.to_string()),
         }
@@ -866,7 +881,7 @@ impl App {
         let Some((dir, names, out)) = Self::archive_plan(&paths, ext) else { return };
         let label = self.s.fill(self.s.compressing, &[&out]);
         let d = dir.clone();
-        self.job(label, dir, None, move || archive::compress_locked(&d.join(&out), &d, &names, &password, format).map(|_| out).map_err(Failure::Message));
+        self.job(label, dir, None, move || archive::compress_locked(&d.join(&out), &d, &names, &password, format).map(|_| out));
     }
 
     // ───────────────────────── renommer ─────────────────────────

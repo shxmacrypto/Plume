@@ -75,5 +75,11 @@
 "73": "Na razie nic",
 "74": "Tutaj pojawią się wysłane i odebrane pliki, teksty i linki.",
 "75": "Gdzie trafiają pliki, co dzieje się z tekstami i linkami oraz język.",
-"76": "Za mało wolnego miejsca na tym komputerze na {} ({})"
+"76": "Za mało wolnego miejsca na tym komputerze na {} ({})",
+"77": "{} zaoferowano twoim telefonom jako jeden plik ZIP",
+"78": "{} jest pusty: nie ma czego wysłać.",
+"79": "{} jest za duży, by wysłać go jako jeden folder. Wyślij zamiast tego foldery, które zawiera.",
+"80": "Niektóre elementy z {} pominięto: linki lub pliki, których nie da się odczytać.",
+"81": "Nie można odczytać {}",
+"82": "Najwięcej plików naraz: {}. Pominięto: {}. Wyślij zamiast tego ich folder."
 }

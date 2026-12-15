@@ -9,6 +9,8 @@ use windows::{
 pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /// Largest answer accepted (a busy calendar is a few MB).
 const MAX: usize = 24 * 1024 * 1024;
+/// Longest time an answer may take to arrive (each wait for data also stops after 15 s without any).
+const TOTAL: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 3 } else { 120 });
 
 struct H(*mut core::ffi::c_void);
 impl Drop for H {
@@ -73,9 +75,20 @@ pub fn request(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>) -
         let (mut status, mut len) = (0u32, 4u32);
         let _ = HttpQueryInfoW(req.0, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut status as *mut u32 as _), &mut len, None);
         let (mut out, mut buf) = (Vec::new(), vec![0u8; 32 * 1024]);
+        // an answer that trickles in would hold this download (and every later refresh of the calendar) for good:
+        // read only what has arrived, and stop at the deadline
+        let deadline = std::time::Instant::now() + TOTAL;
         loop {
+            if std::time::Instant::now() > deadline {
+                return Err("answer too slow".into());
+            }
+            let mut ready = 0u32;
+            InternetQueryDataAvailable(req.0, Some(&mut ready), 0, None).map_err(|e| e.message().to_string())?;
+            if ready == 0 {
+                break;
+            }
             let mut n = 0u32;
-            InternetReadFile(req.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut n).map_err(|e| e.message().to_string())?;
+            InternetReadFile(req.0, buf.as_mut_ptr() as _, ready.min(buf.len() as u32), &mut n).map_err(|e| e.message().to_string())?;
             if n == 0 {
                 break;
             }
@@ -97,4 +110,59 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
 
 pub fn get_text(url: &str) -> Result<String, String> {
     get(url).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Read, Write},
+        time::{Duration, Instant},
+    };
+
+    /// N5: an answer that trickles in (a byte every half second, for minutes) ends at the deadline instead of
+    /// holding the download, and with it every later refresh of that calendar, until the program is closed.
+    #[test]
+    fn a_trickling_answer_ends_at_the_deadline() {
+        let l = std::net::TcpListener::bind("127.0.0.1:47431").unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\n");
+                for _ in 0..600 {
+                    if s.write_all(b"X").is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let t0 = Instant::now();
+        std::thread::spawn(move || {
+            let _ = tx.send(super::get("http://127.0.0.1:47431/club.ics"));
+        });
+        let r = rx.recv_timeout(Duration::from_secs(40));
+        assert!(matches!(&r, Ok(Err(e)) if e == "answer too slow"), "after {:?}: {r:?}", t0.elapsed());
+    }
+
+    /// A whole answer (in several pieces, larger than one read) still comes back byte for byte.
+    #[test]
+    fn a_whole_answer_is_read() {
+        let l = std::net::TcpListener::bind("127.0.0.1:47432").unwrap();
+        let body: Vec<u8> = (0..300_000u32).map(|i| b"BEGIN:VCALENDAR\r\n"[(i % 17) as usize]).collect();
+        let sent = body.clone();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", sent.len()).as_bytes());
+                for part in sent.chunks(70_000) {
+                    let _ = s.write_all(part);
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        });
+        assert_eq!(super::get("http://127.0.0.1:47432/club.ics").map(|b| b == body), Ok(true));
+    }
 }

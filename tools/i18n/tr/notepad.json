@@ -109,5 +109,13 @@
 "107": "Dosya artık yok",
 "108": "Dosya değiştirildi",
 "109": "Metniniz yeni bir sekmede tutuluyor: {name}",
-"110": "{name} başka bir program tarafından silindi veya taşındı. Metninizle yeniden oluşturmak için kaydedin."
+"110": "{name} başka bir program tarafından silindi veya taşındı. Metninizle yeniden oluşturmak için kaydedin.",
+"111": "Yazdırılamadı: {e}",
+"112": "Varsayılan olarak ayarlı yazıcı yok",
+"113": "Yazıcıya gönderilen sayfa: {n}",
+"114": "Yazdır…",
+"115": "Yazdırma durduruldu",
+"116": "{name} yazıcısı kullanılamıyor",
+"117": "Kaydetmek onları kalıcı olarak kaybettirir. Yine de kaydedilsin mi?",
+"118": "Bazı baytlar kaybolacak"
 }

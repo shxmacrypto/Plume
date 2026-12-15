@@ -8,13 +8,16 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 # the test build: cargo build --profile fast -p plume-fex --features test-hook
 EXE = os.environ.get("FEX_EXE") or os.path.join(ROOT, "target", "fast", "plume-fex.exe")
 CAP = os.path.join(HERE, "capture.ps1")
-# fixtures, throwaway profiles and screenshots
-OUT = os.path.join(ROOT, "target", "fex-ui")
+# fixtures, throwaway profiles and screenshots (FEX_OUT: somewhere else, for example a temp folder)
+OUT = os.environ.get("FEX_OUT") or os.path.join(ROOT, "target", "fex-ui")
 os.makedirs(OUT, exist_ok=True)
+# FEX_PORT_SHIFT: added to every test port (47800-47899), when several runs share this PC
+PORT_SHIFT = int(os.environ.get("FEX_PORT_SHIFT") or 0)
 
 
 class Fex:
     def __init__(self, *args, port=47811, profile="prof-test", fresh=True, env=None, index="", by_name=True):
+        port += PORT_SHIFT
         # index: folders to index instead of the whole disk ("" = no index: the search box only filters the folder)
         prof = os.path.join(OUT, profile)
         if fresh and os.path.isdir(prof):

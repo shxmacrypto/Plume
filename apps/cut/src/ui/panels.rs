@@ -53,6 +53,7 @@ impl App {
             self.paint_dialog(c, d, w, h);
         }
         self.paint_lang_menu(c, w, h);
+        self.paint_track_menu(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit(&fields);
     }
@@ -262,6 +263,55 @@ impl App {
             self.lang_scroll = top + LANG_ROW - h;
         }
         cx.repaint();
+    }
+
+    /// The menu of tracks, under what opened it (over it when there is no room below): add a video, text or sound
+    /// track; opened on a track's name, remove that track too (the main track says it stays). Over everything: a
+    /// click outside it closes it.
+    fn paint_track_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some((on, at)) = self.track_menu else { return };
+        let p = self.pal.clone();
+        let track = on.and_then(|id| self.project.tracks.iter().position(|t| t.id == id));
+        let adds = [(TrackKind::Overlay, tr("Video track")), (TrackKind::Text, tr("Text track")), (TrackKind::Audio, tr("Sound track"))];
+        let (head, row) = (28.0, 34.0);
+        let bh = 12.0 + head + adds.len() as f32 * row + if track.is_some() { 9.0 + row } else { 0.0 };
+        let bw = 230.0f32.min(w - 16.0);
+        let y = if at.bottom() + 6.0 + bh <= h - 8.0 { at.bottom() + 6.0 } else { at.y - 6.0 - bh };
+        let r = rect(at.x.min(w - 8.0 - bw).max(8.0), y.min(h - 8.0 - bh).max(TOP_H + 8.0), bw, bh);
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::Action("track_menu_shut"));
+        c.fill_round(r.offset(0.0, 6.0).inset(-2.0), 16.0, Color::hexa(0x000000, if p.dark { 0.35 } else { 0.12 }));
+        c.fill_round(r, 14.0, p.solid2);
+        c.stroke_round(r, 14.0, p.ring, 1.0);
+        self.hits.add(r, Hit::DialogCard);
+        let inner = r.inset_xy(6.0, 6.0);
+        draw::text(c, tr("Add a track"), rect(inner.x + 12.0, inner.y, inner.w - 24.0, head), 12.0, 600, p.t3, Align::Left);
+        let mut ly = inner.y + head;
+        for (kind, label) in adds {
+            let line = rect(inner.x, ly, inner.w, row);
+            let hit = Hit::TrackAdd(kind);
+            if self.hovered(&hit) {
+                c.fill_round(line, 9.0, p.hover);
+            }
+            c.fill_round(rect(line.x + 12.0, line.y + (row - 16.0) / 2.0, 4.0, 16.0), 2.0, self.kind_color(kind));
+            draw::text(c, label, rect(line.x + 26.0, line.y, line.w - 34.0, row), 13.0, 400, p.t1, Align::Left);
+            self.hits.add(line, hit);
+            ly += row;
+        }
+        let Some(t) = track else { return };
+        c.fill(rect(inner.x + 8.0, ly + 4.0, inner.w - 16.0, 1.0), p.line);
+        ly += 9.0;
+        let line = rect(inner.x, ly, inner.w, row);
+        if self.project.is_main(t) {
+            draw::text(c, tr(model::MAIN_STAYS), rect(line.x + 12.0, line.y, line.w - 20.0, row), 12.0, 400, p.t3, Align::Left);
+            return;
+        }
+        let hit = Hit::TrackRemove(self.project.tracks[t].id);
+        if self.hovered(&hit) {
+            c.fill_round(line, 9.0, p.red.fade(0.12));
+        }
+        c.icon(&icons::TRASH, rect(line.x + 10.0, line.y + (row - 16.0) / 2.0, 16.0, 16.0), p.red);
+        draw::text(c, tr("Remove this track"), rect(line.x + 34.0, line.y, line.w - 42.0, row), 13.0, 400, p.red, Align::Left);
+        self.hits.add(line, hit);
     }
 
     pub fn switch(&mut self, c: &mut Canvas, x: f32, y: f32, on: bool, hit: Hit) {
@@ -779,6 +829,7 @@ impl App {
             Dialog::Export => (560.0, 470.0),
             Dialog::Help => (680.0, 520.0),
             Dialog::Settings => (520.0, 420.0),
+            Dialog::RemoveTrack(_) => (460.0, 200.0),
         };
         let r = rect(((w - cw) / 2.0).round(), ((h - ch) / 2.0).round(), cw, ch);
         c.fill_round(r, 20.0, p.solid);
@@ -789,7 +840,19 @@ impl App {
             Dialog::Export => self.paint_export(c, inner),
             Dialog::Help => self.paint_help(c, inner),
             Dialog::Settings => self.paint_settings(c, inner),
+            Dialog::RemoveTrack(id) => self.paint_remove_track(c, inner, id),
         }
+    }
+
+    /// "Remove this track?" for a track holding clips: they go with it (Undo brings them back).
+    fn paint_remove_track(&mut self, c: &mut Canvas, r: Rect, id: model::Id) {
+        let p = self.pal.clone();
+        let n = self.project.tracks.iter().find(|t| t.id == id).map_or(0, |t| t.clips.len());
+        draw::text(c, tr("Remove this track?"), rect(r.x, r.y, r.w, 26.0), 17.0, 600, p.t1, Align::Left);
+        let body = fill(tr("Clips on this track: {}. They go with it; Undo brings them back."), &[&n.to_string()]);
+        draw::text_wrap(c, &body, rect(r.x, r.y + 40.0, r.w, 44.0), 13.0, 400, p.t2, Align::Left);
+        self.pill(c, rect(r.right() - 120.0, r.bottom() - 36.0, 120.0, 36.0), tr("Remove"), true, Hit::Action("track_remove"), true);
+        self.pill(c, rect(r.right() - 252.0, r.bottom() - 36.0, 120.0, 36.0), tr("Cancel"), false, Hit::Action("dialog_close"), true);
     }
 
     fn row_label(&self, c: &mut Canvas, y: f32, x: f32, w: f32, label: &str) {
@@ -830,7 +893,15 @@ impl App {
                 return;
             }
             ExportState::Failed(e) => {
-                draw::text_wrap(c, &format!("{}: {e}", tr("The export failed")), rect(r.x, y, r.w, 60.0), 13.0, 400, p.red, Align::Left);
+                draw::text_wrap(
+                    c,
+                    &format!("{}: {}", tr("The export failed"), crate::i18n::tr_dyn(&e)),
+                    rect(r.x, y, r.w, 60.0),
+                    13.0,
+                    400,
+                    p.red,
+                    Align::Left,
+                );
                 y += 64.0;
             }
             ExportState::Idle => {}

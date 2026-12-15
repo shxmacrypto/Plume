@@ -16,6 +16,7 @@ use crate::{
     http::{self, Request},
     settings::{Kind, read_json, write_json},
     util::{claim_name, free_space, human_size, is_image, mime, now, random_text, safe_name, same_secret, url_encode},
+    zip,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -44,6 +45,10 @@ const POLL_WAIT: Duration = Duration::from_secs(20);
 pub const CONNECTED_FOR: Duration = Duration::from_secs(45);
 /// A phone waiting for an answer that has gone away for this long is forgotten.
 const PENDING_FOR: Duration = Duration::from_secs(90);
+/// Devices waiting for the PC's answer: at most this many in all, and this many per address. Anyone with the code
+/// could otherwise ask with a new id again and again, each ask bringing the window to the front.
+const ASKS_MAX: usize = 16;
+const ASKS_PER_ADDRESS: usize = 4;
 /// Connections that have not shown the code yet: at most this many in all, and this many per address. A new one
 /// always gets in: the oldest of the same address (or of the busiest one) is closed to make room.
 const WAITING_MAX: usize = 64;
@@ -63,7 +68,12 @@ const MAX_FAILS: u32 = 30;
 const FAIL_WINDOW: Duration = Duration::from_secs(600);
 const CHUNK: usize = 64 * 1024;
 const TEXT_MAX: u64 = 1024 * 1024;
-const OFFERS_MAX: usize = 60;
+/// Offers the phones see at most: the newest ones (an older one gives way to a new one), and at most this many files
+/// of one drop (the first ones; the window says the rest are left out).
+pub const OFFERS_MAX: usize = 60;
+/// A transfer's file left in the inbox by a crash is removed at start once it is this old. A transfer in progress
+/// keeps its file open, and then no one can remove it (see `receive`): the age is a second guard.
+const STALE_PART: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevState {
@@ -139,6 +149,8 @@ pub struct Offer {
     pub path: Option<PathBuf>,
     pub size: u64,
     pub at: u64,
+    /// A folder, sent as one ZIP made while it is sent (`path` is the folder, `name` "Holiday.zip").
+    pub folder: bool,
 }
 
 /// What the window hears from the server (from its threads).
@@ -326,6 +338,20 @@ impl Inner {
         (state, ask)
     }
 
+    /// The hello of device `id` would ask the PC, and too many devices (in all, or from its address) already wait for
+    /// an answer: it is told to come back later.
+    fn too_many_asks(&self, id: &str, ip: Option<IpAddr>, retry: bool) -> bool {
+        let would_ask = match self.devices.get(id) {
+            Some(d) => retry && matches!(d.state, DevState::Refused | DevState::Revoked),
+            None => !self.known.iter().any(|k| k.id == id),
+        };
+        if !would_ask {
+            return false;
+        }
+        let waiting: Vec<&Device> = self.devices.values().filter(|d| d.state == DevState::Pending && d.seen.elapsed() < PENDING_FOR).collect();
+        waiting.len() >= ASKS_MAX || waiting.iter().filter(|d| d.ip == ip).count() >= ASKS_PER_ADDRESS
+    }
+
     /// Any other request from device `id`: its state, if it said hello before (or was let in on an earlier launch).
     /// Never asks the PC.
     fn seen(&mut self, id: &str, ip: Option<IpAddr>) -> Option<DevState> {
@@ -482,6 +508,7 @@ impl Inner {
 
 impl Hub {
     pub fn new(token: String, folder: PathBuf, known_file: PathBuf, notify: impl Fn(HubEvent) + Send + Sync + 'static) -> Arc<Hub> {
+        clean_parts(&folder);
         let mut known: Vec<Known> = read_json(&known_file);
         // a device let in by a version before keys proved itself with its id alone: it is asked about again
         let before = known.len();
@@ -658,19 +685,23 @@ impl Hub {
         changed
     }
 
-    /// Offers files to the phones; returns (offer id, name, size) for each file that exists.
+    /// Offers files to the phones: the first OFFERS_MAX of `paths` that are files (the rest are left out, the caller
+    /// says so). Returns the offers made.
     pub fn offer_files(&self, paths: &[PathBuf]) -> Vec<Offer> {
         let mut out = Vec::new();
         {
             let mut i = self.lock();
             for p in paths {
+                if out.len() == OFFERS_MAX {
+                    break;
+                }
                 let Ok(meta) = std::fs::metadata(p) else { continue };
                 if !meta.is_file() {
                     continue;
                 }
                 i.next += 1;
                 let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
-                let o = Offer { id: i.next, kind: Kind::File, name, path: Some(p.clone()), size: meta.len(), at: now() };
+                let o = Offer { id: i.next, kind: Kind::File, name, path: Some(p.clone()), size: meta.len(), at: now(), folder: false };
                 i.offers.push(o.clone());
                 out.push(o);
             }
@@ -682,12 +713,14 @@ impl Hub {
         out
     }
 
-    pub fn offer_text(&self, text: &str) -> Offer {
+    /// Offers a folder to the phones, as one ZIP (`walked`: the folder as it was read, for its name and size; each
+    /// download reads it again).
+    pub fn offer_folder(&self, path: &Path, walked: &zip::Tree) -> Offer {
         let o = {
             let mut i = self.lock();
             i.next += 1;
-            let kind = if crate::util::is_link(text) { Kind::Link } else { Kind::Text };
-            let o = Offer { id: i.next, kind, name: text.trim().to_string(), path: None, size: text.len() as u64, at: now() };
+            let o =
+                Offer { id: i.next, kind: Kind::File, name: walked.zip_name(), path: Some(path.to_path_buf()), size: walked.len(), at: now(), folder: true };
             i.offers.push(o.clone());
             let extra = i.offers.len().saturating_sub(OFFERS_MAX);
             i.offers.drain(..extra);
@@ -696,6 +729,27 @@ impl Hub {
         };
         self.changed();
         o
+    }
+
+    pub fn offer_text(&self, text: &str) -> Offer {
+        let o = {
+            let mut i = self.lock();
+            i.next += 1;
+            let kind = if crate::util::is_link(text) { Kind::Link } else { Kind::Text };
+            let o = Offer { id: i.next, kind, name: text.trim().to_string(), path: None, size: text.len() as u64, at: now(), folder: false };
+            i.offers.push(o.clone());
+            let extra = i.offers.len().saturating_sub(OFFERS_MAX);
+            i.offers.drain(..extra);
+            i.bump();
+            o
+        };
+        self.changed();
+        o
+    }
+
+    /// What the phones are offered now (older offers give way to new ones past OFFERS_MAX).
+    pub fn offer_ids(&self) -> Vec<u64> {
+        self.lock().offers.iter().map(|o| o.id).collect()
     }
 
     /// No longer offered.
@@ -863,7 +917,12 @@ impl Hub {
         let v: serde_json::Value = http::read_body(body, req, 4096).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let name = v["name"].as_str();
         let retry = v["retry"].as_bool().unwrap_or(false);
-        let (state, ask) = self.lock().touch(device, name, ip, retry);
+        let touched = {
+            let mut i = self.lock();
+            if i.too_many_asks(device, ip, retry) { None } else { Some(i.touch(device, name, ip, retry)) }
+        };
+        // the page shows "busy" and says hello again a little later
+        let Some((state, ask)) = touched else { return http::json(w, 429, &json!({ "status": "busy" })) };
         self.after_touch(device, ask);
         if !ask {
             (self.notify)(HubEvent::Devices);
@@ -967,9 +1026,18 @@ impl Hub {
         let name = name.to_string();
         let id = self.next_id();
         (self.notify)(HubEvent::Incoming { id, name: name.clone(), size: len, device: device.to_string() });
-        let tmp = folder.join(format!(".plumedrop-{id}.part"));
+        // a name of its own, created only if free: a file already there (ids start again at each launch) is never
+        // written over, nor removed when this transfer fails. Open, it can be read but not removed by anyone else
+        // (no FILE_SHARE_DELETE): the cleaning at start of another Plume Drop never takes it.
+        let tmp = folder.join(format!(".plumedrop-{id}-{}.part", random_text(8)));
+        let created = {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+            File::options().read(true).write(true).create_new(true).share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0).open(&tmp)
+        };
+        let ours = created.is_ok();
         let result = (|| -> io::Result<u64> {
-            let mut file = BufWriter::with_capacity(256 * 1024, File::create(&tmp)?);
+            let mut file = BufWriter::with_capacity(256 * 1024, created?);
             let mut buf = vec![0u8; CHUNK];
             let mut done = 0u64;
             let mut last = Instant::now();
@@ -1019,7 +1087,9 @@ impl Hub {
                 }
             }
             _ => {
-                let _ = std::fs::remove_file(&tmp);
+                if ours {
+                    let _ = std::fs::remove_file(&tmp);
+                }
                 (self.notify)(HubEvent::Failed { id });
                 // the phone may be gone already: the answer is best effort
                 http::json(w, 400, &json!({ "status": "cut" }))
@@ -1041,14 +1111,15 @@ impl Hub {
 
     fn download(&self, w: &mut impl Write, id: u64, device: &str, preview: bool) -> io::Result<()> {
         let offer = self.lock().offers.iter().find(|o| o.id == id).cloned();
-        let Some(Offer { name, path: Some(file_path), .. }) = offer else { return http::json(w, 404, &json!({ "status": "gone" })) };
+        let Some(Offer { name, path: Some(file_path), folder, .. }) = offer else { return http::json(w, 404, &json!({ "status": "gone" })) };
+        if folder {
+            return self.download_folder(w, id, device, &name, &file_path);
+        }
         let Ok(mut file) = File::open(&file_path) else { return http::json(w, 404, &json!({ "status": "gone" })) };
         let len = file.metadata().map(|m| m.len()).unwrap_or(0);
         // a preview of a picture is not a save
         let inline = preview && is_image(&name);
-        let ascii: String = name.chars().map(|c| if c.is_ascii() && c != '"' && c != '\\' && !c.is_ascii_control() { c } else { '_' }).collect();
-        let disposition = format!("{}; filename=\"{ascii}\"; filename*=UTF-8''{}", if inline { "inline" } else { "attachment" }, url_encode(&name));
-        http::write_head(w, 200, mime(&name), len, &[("Content-Disposition", disposition)])?;
+        http::write_head(w, 200, mime(&name), len, &[("Content-Disposition", disposition(&name, inline))])?;
         if !inline {
             (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: false });
         }
@@ -1068,6 +1139,53 @@ impl Hub {
         }
         Ok(())
     }
+
+    /// A folder, as one ZIP made while it is sent: the folder as it is now, its exact size announced first. A file
+    /// that cannot be read any more, or changed on the way, cuts the transfer short: the phone sees it failed.
+    fn download_folder(&self, w: &mut impl Write, id: u64, device: &str, name: &str, dir: &Path) -> io::Result<()> {
+        let Ok(tree) = zip::walk(dir) else { return http::json(w, 404, &json!({ "status": "gone" })) };
+        let len = tree.len();
+        http::write_head(w, 200, "application/zip", len, &[("Content-Disposition", disposition(name, false))])?;
+        (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: false });
+        let sent = tree.write(w)?;
+        w.flush()?;
+        if sent == len {
+            (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: true });
+        }
+        Ok(())
+    }
+}
+
+/// Exactly the name `receive` gives a transfer's file: ".plumedrop-<id>-<8 letters or digits>.part".
+fn is_part_name(name: &str) -> bool {
+    let Some((id, tail)) = name.strip_prefix(".plumedrop-").and_then(|r| r.strip_suffix(".part")).and_then(|r| r.split_once('-')) else {
+        return false;
+    };
+    (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) && tail.len() == 8 && tail.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// At start: transfers' files a crash left in the inbox are removed. Only files (not links, not folders) of exactly
+/// that name, unchanged for STALE_PART; one still open in a transfer cannot be removed anyway.
+fn clean_parts(folder: &Path) {
+    let Ok(list) = std::fs::read_dir(folder) else { return };
+    for e in list.flatten() {
+        if !e.file_name().to_str().is_some_and(is_part_name) {
+            continue;
+        }
+        let path = e.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let old = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= STALE_PART);
+        if meta.is_file() && old {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// How a download is named for the phone's browser: plain letters for old ones, the exact name in UTF-8 for the
+/// others; a picture's preview is shown, not saved.
+fn disposition(name: &str, inline: bool) -> String {
+    let ascii: String = name.chars().map(|c| if c.is_ascii() && c != '"' && c != '\\' && !c.is_ascii_control() { c } else { '_' }).collect();
+    format!("{}; filename=\"{ascii}\"; filename*=UTF-8''{}", if inline { "inline" } else { "attachment" }, url_encode(name))
 }
 
 #[cfg(test)]

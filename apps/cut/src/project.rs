@@ -234,4 +234,34 @@ mod tests {
         assert!(p.next_id > 5);
         assert!(from_json("nope", Path::new("x")).is_err());
     }
+
+    /// K2: a project saved before tracks could be added or removed opens as it was; tracks added and removed in it
+    /// are saved and come back the same, with ids that never clash.
+    #[test]
+    fn tracks_of_before_and_tracks_by_hand_are_kept() {
+        use crate::model::TrackKind;
+        let old = r#"{"version":1,"name":"Old","fps":30,"aspect":[16,9],"media":[],"next_id":7,"duck":false,"tracks":[
+            {"id":1,"kind":"text","muted":false,"hidden":false,"clips":[]},
+            {"id":2,"kind":"overlay","muted":false,"hidden":false,"clips":[]},
+            {"id":3,"kind":"video","muted":false,"hidden":false,"clips":[]},
+            {"id":4,"kind":"audio","muted":false,"hidden":false,"clips":[]},
+            {"id":5,"kind":"music","muted":true,"hidden":false,"clips":[{"id":6,"start":0,"len":30}]}]}"#;
+        let root = std::env::temp_dir().join(format!("plume-cut-tracks-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let file = root.join("Old.plumecut");
+        let mut p = from_json(old, &file).unwrap();
+        let kinds: Vec<TrackKind> = p.tracks.iter().map(|t| t.kind).collect();
+        assert_eq!(kinds, [TrackKind::Text, TrackKind::Overlay, TrackKind::Video, TrackKind::Audio, TrackKind::Music]);
+        assert_eq!((p.tracks[4].id, p.tracks[4].muted, p.clip(6).map(|c| c.len)), (5, true, Some(30)));
+        let t = p.add_track(TrackKind::Overlay).unwrap();
+        assert!(p.tracks[t].id > 6);
+        p.remove_track(p.first_track(TrackKind::Text).unwrap()).unwrap();
+        save(&p, &file).unwrap();
+        let back = load(&file).unwrap();
+        assert_eq!(back.tracks, p.tracks);
+        let mut back = back;
+        let u = back.add_track(TrackKind::Audio).unwrap();
+        assert!(back.tracks.iter().filter(|x| x.id == back.tracks[u].id).count() == 1);
+        let _ = fs::remove_dir_all(&root);
+    }
 }

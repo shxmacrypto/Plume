@@ -43,6 +43,8 @@ pub enum Dialog {
     Export,
     Help,
     Settings,
+    /// "Remove this track?" for a track holding clips (its id).
+    RemoveTrack(Id),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +142,10 @@ pub enum Hit {
     TrackArea,
     TrackMute(usize),
     TrackHide(usize),
+    /// Opens the menu of tracks: from the tools (None) or from a track's name (its id).
+    TrackMenu(Option<Id>),
+    TrackAdd(TrackKind),
+    TrackRemove(Id),
     Clip(Id),
     TrimL(Id),
     TrimR(Id),
@@ -306,6 +312,10 @@ pub struct App {
     /// The Language row and the open list, as last drawn.
     pub lang_at: Rect,
     pub lang_box: Rect,
+    /// The menu of tracks, when open: the track it was opened on (None: from the tools) and what it opened under.
+    pub track_menu: Option<(Option<Id>, Rect)>,
+    /// The height of the timeline's rows as last drawn (to bring a new track into sight).
+    pub tl_rows_h: f32,
 }
 
 /// The choices of the Language setting: Like Windows, then every language of Plume under its own name (code, label).
@@ -354,9 +364,7 @@ impl App {
                     match frame {
                         Some(f) if app.cache.pending.contains(&key) => app.cache.put(key, f),
                         Some(_) => {}
-                        None => {
-                            app.cache.pending.remove(&key);
-                        }
+                        None => app.cache.failed(key),
                     }
                     cx.repaint();
                 }
@@ -423,6 +431,8 @@ impl App {
             lang_scroll: 0.0,
             lang_at: Rect::default(),
             lang_box: Rect::default(),
+            track_menu: None,
+            tl_rows_h: 0.0,
             set,
         };
         app.win.timer(TICK, Some(250));
@@ -499,9 +509,10 @@ impl App {
     }
 
     pub fn open_project(&mut self, file: &Path, cx: &mut Cx) {
+        // the open project's last edits first: it may be the file opened now
+        self.save_now();
         match project::load(file) {
             Ok(p) => {
-                self.save_now();
                 self.reset_view();
                 let missing = p.media.iter().filter(|m| m.missing).count();
                 self.project = p;
@@ -668,6 +679,52 @@ impl App {
         cx.repaint();
     }
 
+    // ───────────────────────── tracks by hand ─────────────────────────
+
+    /// A new empty track of `kind` (from the menu of tracks), brought into sight.
+    pub fn add_track(&mut self, kind: TrackKind, cx: &mut Cx) {
+        self.track_menu = None;
+        match self.edit(|p| p.add_track(kind)) {
+            Ok(t) => self.reveal_track(t),
+            Err(e) => self.say(tr(e), cx),
+        }
+        cx.repaint();
+    }
+
+    /// "Remove this track": an empty track goes at once, one holding clips asks first. Never the main track.
+    pub fn ask_remove_track(&mut self, id: Id, cx: &mut Cx) {
+        self.track_menu = None;
+        let Some(t) = self.project.tracks.iter().position(|x| x.id == id) else { return };
+        if self.project.is_main(t) {
+            self.say(tr(model::MAIN_STAYS), cx);
+        } else if self.project.tracks[t].clips.is_empty() {
+            self.remove_track(id, cx);
+        } else {
+            self.dialog = Some(Dialog::RemoveTrack(id));
+        }
+        cx.repaint();
+    }
+
+    /// Removes a track and its clips (one step of undo).
+    pub fn remove_track(&mut self, id: Id, cx: &mut Cx) {
+        let Some(t) = self.project.tracks.iter().position(|x| x.id == id) else { return };
+        if let Err(e) = self.edit(|p| p.remove_track(t)) {
+            self.say(tr(e), cx);
+        }
+        cx.repaint();
+    }
+
+    /// Scrolls the timeline's rows so that track `t` is in sight.
+    fn reveal_track(&mut self, t: usize) {
+        let top: f32 = self.project.tracks.iter().take(t).map(|x| timeline::row_h(x.kind) + 6.0).sum();
+        let bottom = top + self.project.tracks.get(t).map_or(0.0, |x| timeline::row_h(x.kind));
+        if top < self.tl_vscroll {
+            self.tl_vscroll = top;
+        } else if bottom > self.tl_vscroll + self.tl_rows_h && self.tl_rows_h > 0.0 {
+            self.tl_vscroll = bottom - self.tl_rows_h;
+        }
+    }
+
     // ───────────────────────── media ─────────────────────────
 
     /// Probes files on a thread; they join the bin (and the timeline, with `append`). A project file opens.
@@ -736,7 +793,9 @@ impl App {
                     self.load_assets(&m, cx);
                     added.push(id);
                 }
-                Err(e) => failed.push(format!("{}: {e}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
+                Err(e) => {
+                    failed.push(format!("{}: {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), crate::i18n::tr_dyn(&e)))
+                }
             }
         }
         if append {
@@ -1028,18 +1087,9 @@ impl App {
 
     /// Asks for the frames the preview needs now that are not there yet.
     pub fn request_frames(&mut self, wanted: Vec<(Key, PathBuf)>) {
-        let missing: Vec<crate::preview::Request> = wanted
-            .into_iter()
-            .filter(|(k, _)| self.cache.get(k).is_none() && !self.cache.pending.contains(k))
-            .map(|(key, path)| crate::preview::Request { key, path })
-            .collect();
+        let missing = self.cache.ask_for(wanted);
         if missing.is_empty() {
             return;
-        }
-        // older requests are dropped by the grabber: forget them
-        self.cache.pending.clear();
-        for r in &missing {
-            self.cache.pending.insert(r.key);
         }
         if let Some(g) = &self.grabber {
             g.want(missing);
@@ -1197,7 +1247,10 @@ impl App {
             }
             Event::Close => {
                 self.stop_play();
-                self.cancel_export();
+                // no half-made video left behind
+                if let Some(c) = &self.export_ctl {
+                    c.abandon(std::time::Duration::from_secs(3));
+                }
                 self.save_now();
                 self.set.save();
                 self.grabber = None;
@@ -1221,6 +1274,12 @@ impl App {
         if self.lang_menu.is_some() {
             self.lang_key(vk, cx);
             cx.handled();
+            return;
+        }
+        // any key closes the menu of tracks; Esc does only that
+        if self.track_menu.take().is_some() && vk == 0x1B {
+            cx.handled();
+            cx.repaint();
             return;
         }
         if let Some(d) = self.dialog {
@@ -1325,6 +1384,8 @@ impl App {
         if self.dialog.is_some() {
             return;
         }
+        // the menu of tracks stays with what it opened on: scrolling closes it
+        self.track_menu = None;
         if self.tl_rect.contains(p) {
             if mods.ctrl {
                 self.zoom_by(if dy > 0.0 { 1.2 } else { 1.0 / 1.2 }, Some(p.x));

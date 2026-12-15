@@ -44,6 +44,8 @@ pub struct Strings {
     pub continue_: &'static str,
     pub default_opened: &'static str,
     pub broken: &'static str,
+    /// Under Plume Viewer's card while it is in `apps::BROKEN`: what does not work yet.
+    pub broken_viewer: &'static str,
     pub whats_new: &'static str,
     pub news_new: &'static str,
     pub news_new_sub: &'static str,
@@ -65,6 +67,17 @@ pub struct Strings {
     pub news_missed_one: &'static str,
     pub news_missed_more: &'static str,
     pub news_missed_all: &'static str,
+    /// The video of the what's new screen (its first slide): its title and sentence when the version gives none, its
+    /// button, the download, and what the slide says when it cannot be shown.
+    pub video_title: &'static str,
+    pub video_text: &'static str,
+    pub video_play: &'static str,
+    pub video_downloading: &'static str,
+    pub video_downloading_mb: &'static str,
+    pub video_opening: &'static str,
+    pub video_failed: &'static str,
+    pub video_broken: &'static str,
+    pub video_replay: &'static str,
     /// Dans la liste des langues : suivre celle de Windows.
     pub lang_auto: &'static str,
 }
@@ -134,6 +147,7 @@ const EN: Strings = Strings {
     continue_: "Continue",
     default_opened: "Windows Settings is open: click Set default to finish.",
     broken: "Broken",
+    broken_viewer: "Connecting from some phones does not work yet.",
     whats_new: "What's new",
     news_new: "Plume Suite {v} is here",
     news_new_sub: "You have {v}. One update brings all your Plume apps up to date.",
@@ -155,6 +169,15 @@ const EN: Strings = Strings {
     news_missed_one: "And one older update.",
     news_missed_more: "And {n} older updates.",
     news_missed_all: "All release notes",
+    video_title: "What's new, in a video",
+    video_text: "A short video of this update. It is downloaded only when you play it.",
+    video_play: "Play the video",
+    video_downloading: "Downloading the video… {p} %",
+    video_downloading_mb: "Downloading the video… {n} MB",
+    video_opening: "Opening the video…",
+    video_failed: "The video could not be downloaded. Click to try again.",
+    video_broken: "This video can't be played.",
+    video_replay: "Watch again",
     lang_auto: "Windows' language",
 };
 
@@ -223,6 +246,7 @@ const FR: Strings = Strings {
     continue_: "Continuer",
     default_opened: "Les Paramètres de Windows sont ouverts : cliquez sur Définir par défaut pour terminer.",
     broken: "En panne",
+    broken_viewer: "La connexion depuis certains téléphones ne marche pas encore.",
     whats_new: "Nouveautés",
     news_new: "Plume Suite {v} est là",
     news_new_sub: "Vous avez la {v}. Une seule mise à jour met à jour toutes vos applis Plume.",
@@ -244,6 +268,15 @@ const FR: Strings = Strings {
     news_missed_one: "Et une mise à jour plus ancienne.",
     news_missed_more: "Et {n} mises à jour plus anciennes.",
     news_missed_all: "Toutes les notes de version",
+    video_title: "Les nouveautés en vidéo",
+    video_text: "Une courte vidéo de cette mise à jour. Elle n'est téléchargée que si vous la lancez.",
+    video_play: "Lire la vidéo",
+    video_downloading: "Téléchargement de la vidéo… {p} %",
+    video_downloading_mb: "Téléchargement de la vidéo… {n} Mo",
+    video_opening: "Ouverture de la vidéo…",
+    video_failed: "La vidéo n'a pas pu être téléchargée. Cliquez pour réessayer.",
+    video_broken: "Cette vidéo ne peut pas être lue.",
+    video_replay: "Revoir",
     lang_auto: "Langue de Windows",
 };
 
@@ -269,4 +302,26 @@ pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String {
         out = out.replace(&format!("{{{k}}}"), v);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apps::{ALL, App};
+
+    /// La raison montrée sous une appli en panne vient de la table de la langue, comme tout autre texte : une table
+    /// traduite (ici le français, avec `fr: false` comme les tables générées de l'espagnol, l'allemand…) la donne.
+    #[test]
+    fn broken_reason_follows_the_language() {
+        let other = Strings { fr: false, ..FR };
+        for app in ALL {
+            if let Some(en) = app.broken_why(&EN) {
+                let shown = app.broken_why(&other).unwrap();
+                assert!(!en.is_empty() && !shown.is_empty(), "{}", app.key());
+                assert_ne!(shown, en, "{}: the reason stays in English in another language", app.key());
+                assert_eq!(Some(shown), app.broken_why(&FR), "{}", app.key());
+            }
+        }
+        assert!(App::Viewer.broken_why(&EN).is_some());
+    }
 }

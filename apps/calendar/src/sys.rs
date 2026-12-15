@@ -20,6 +20,8 @@ use windows::{
 
 /// The message the icon sends to the window.
 pub const WM_TRAY: u32 = WM_APP + 61;
+/// In `WM_TRAY`'s lParam: the Windows notification was clicked.
+pub const BALLOON_CLICK: u32 = windows::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 pub const MENU_OPEN: u32 = 1;
 pub const MENU_QUIT: u32 = 2;
 
@@ -63,18 +65,18 @@ pub fn tray_remove(hwnd: HWND) {
     }
 }
 
-/// A Windows notification from the icon near the clock (the icon is added if needed).
-pub fn notify(hwnd: HWND, title: &str, text: &str) {
+/// A Windows notification from the icon near the clock (the icon is added if needed: then true, and it must be
+/// removed when Plume Calendar quits). A click on it comes back as `WM_TRAY` with `NIN_BALLOONUSERCLICK`.
+pub fn notify(hwnd: HWND, title: &str, text: &str) -> bool {
     unsafe {
         let mut d = data(hwnd, "Plume Calendar");
-        if !Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() {
-            let _ = Shell_NotifyIconW(NIM_ADD, &d);
-        }
+        let added = !Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() && Shell_NotifyIconW(NIM_ADD, &d).as_bool();
         d.uFlags = NIF_INFO;
         d.dwInfoFlags = NIIF_USER;
         copy(&mut d.szInfoTitle, title);
         copy(&mut d.szInfo, text);
         let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+        added
     }
 }
 
@@ -97,14 +99,27 @@ pub fn tray_menu(hwnd: HWND, open: &str, quit: &str) -> u32 {
     }
 }
 
+/// Shows (in front) or hides the window. Tests (PLUME_CALENDAR_NOACTIVATE): shown without taking the focus.
 pub fn show(hwnd: HWND, on: bool) {
+    let quiet = std::env::var_os("PLUME_CALENDAR_NOACTIVATE").is_some();
     unsafe {
-        let _ = ShowWindow(hwnd, if on { SW_SHOW } else { SW_HIDE });
+        let _ = ShowWindow(
+            hwnd,
+            if !on {
+                SW_HIDE
+            } else if quiet {
+                SW_SHOWNOACTIVATE
+            } else {
+                SW_SHOW
+            },
+        );
         if on {
             if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = ShowWindow(hwnd, if quiet { SW_SHOWNOACTIVATE } else { SW_RESTORE });
             }
-            let _ = SetForegroundWindow(hwnd);
+            if !quiet {
+                let _ = SetForegroundWindow(hwnd);
+            }
         }
     }
 }

@@ -148,5 +148,11 @@
 "146": "WebM için VP9 veya AV1 gerekir",
 "147": "Windows bu resmi okuyamıyor (codec'i eksik olabilir)",
 "148": "FFmpeg bir hatayla durdu",
-"149": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi"
+"149": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
+"150": "MOV, Opus sesi taşıyamaz",
+"151": "ağ kullanılamıyor",
+"152": "indirme sunucusuna ulaşılamıyor",
+"153": "indirme çok büyük",
+"154": "indirme yarıda kesildi",
+"155": "arşivde ffmpeg.exe bulunamadı"
 }

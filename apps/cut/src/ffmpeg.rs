@@ -265,6 +265,8 @@ pub fn hw_known() -> Option<Option<Hw>> {
 pub struct Ctl {
     cancel: AtomicBool,
     child: Mutex<Option<Child>>,
+    /// The file an export is writing, until it is complete.
+    pub out: Mutex<Option<std::path::PathBuf>>,
 }
 
 pub const CANCELLED: &str = "cancelled";
@@ -278,6 +280,17 @@ impl Ctl {
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
+    }
+    /// Stops the run and deletes the file it was writing, now (the window is closing: the export's own thread may
+    /// not live long enough to do it). Waits up to `wait` for FFmpeg to let go of the file.
+    pub fn abandon(&self, wait: std::time::Duration) {
+        self.cancel();
+        let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(path) = out.take() else { return };
+        let until = std::time::Instant::now() + wait;
+        while path.exists() && std::fs::remove_file(&path).is_err() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
     }
 }
 

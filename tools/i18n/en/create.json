@@ -1148,6 +1148,76 @@
    "fr": "Windows n'a pas de codec pour ce format"
   },
   {
+   "id": 265,
+   "en": "Drop pictures or a Plume Create project here",
+   "fr": "Déposez ici des images ou un projet Plume Create"
+  },
+  {
+   "id": 266,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 267,
+   "en": "Paste",
+   "fr": "Coller"
+  },
+  {
+   "id": 268,
+   "en": "Copy / cut / paste",
+   "fr": "Copier / couper / coller"
+  },
+  {
+   "id": 269,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 270,
+   "en": "Nothing to copy",
+   "fr": "Rien à copier"
+  },
+  {
+   "id": 271,
+   "en": "Could not use the clipboard",
+   "fr": "Le presse-papiers n'est pas disponible"
+  },
+  {
+   "id": 272,
+   "en": "The clipboard holds no picture",
+   "fr": "Le presse-papiers ne contient pas d'image"
+  },
+  {
+   "id": 273,
+   "en": "Pasted picture",
+   "fr": "Image collée"
+  },
+  {
+   "id": 274,
+   "en": "Save the changes?",
+   "fr": "Enregistrer les modifications ?"
+  },
+  {
+   "id": 275,
+   "en": "{a} has changes that are not saved yet.",
+   "fr": "{a} contient des modifications pas encore enregistrées."
+  },
+  {
+   "id": 276,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 277,
+   "en": "Don't save",
+   "fr": "Ne pas enregistrer"
+  },
+  {
+   "id": 278,
+   "en": "Opened. Values that could not be read were set back to their default: {a}. Nothing else was lost.",
+   "fr": "Ouvert. Valeurs illisibles remises par défaut : {a}. Rien d'autre n'a été perdu."
+  },
+  {
    "id": 229,
    "en": "Circle",
    "fr": "Cercle"

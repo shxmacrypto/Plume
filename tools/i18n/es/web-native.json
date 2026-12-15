@@ -39,5 +39,6 @@
  "40": "Plume: rellenar tu contraseña en {site}",
  "41": "No seguro",
  "42": "El archivo descargado no es el esperado, así que no se instaló nada",
- "43": "No se pudo comprobar yt-dlp, así que no se instaló nada. Vuelve a intentarlo más tarde."
+ "43": "No se pudo comprobar yt-dlp, así que no se instaló nada. Vuelve a intentarlo más tarde.",
+ "44": "Ya existe una caja fuerte de contraseñas: desbloquéala con su contraseña maestra."
 }

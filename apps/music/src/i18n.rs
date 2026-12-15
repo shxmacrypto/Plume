@@ -51,6 +51,58 @@ pub fn tr(en: &'static str) -> &'static str {
     }
     match en {
         "Home" => "Accueil",
+        // Settings > Phone: the link with the person's own phone (ui/phone.rs)
+        "Phone" => "Téléphone",
+        "Your music on your phone" => "Votre musique sur votre téléphone",
+        "Off by default. Works while Plume Music is open on this PC." => "Désactivé par défaut. Fonctionne tant que Plume Music est ouvert sur ce PC.",
+        "Status" => "État",
+        "Starting…" => "Démarrage…",
+        "Waiting for your phone" => "En attente de votre téléphone",
+        "Connected: {name}" => "Connecté : {name}",
+        "Cannot reach the relay. Trying again…" => "Impossible de joindre le relais. Nouvel essai…",
+        "The relay does not offer this yet." => "Le relais ne propose pas encore ceci.",
+        "Your phone and this PC could not reach each other directly. Try with both on the same Wi-Fi." => {
+            "Votre téléphone et ce PC n'ont pas pu se joindre directement. Essayez avec les deux sur le même Wi-Fi."
+        }
+        "Link a phone" => "Associer un téléphone",
+        "Shows a code to scan with your phone's camera." => "Affiche un code à scanner avec l'appareil photo de votre téléphone.",
+        "Scan this code with your phone's camera. It works once, within 5 minutes." => {
+            "Scannez ce code avec l'appareil photo de votre téléphone. Il ne sert qu'une fois, dans les 5 minutes."
+        }
+        "Time left: {m}:{s}" => "Temps restant : {m}:{s}",
+        "Link this phone? {name}" => "Associer ce téléphone ? {name}",
+        "Only if it is your phone, the one that just scanned the code." => "Seulement si c'est votre téléphone, celui qui vient de scanner le code.",
+        "Link" => "Associer",
+        "No" => "Non",
+        "Linked: {date}" => "Associé : {date}",
+        "A phone asks to be linked" => "Un téléphone demande à être associé",
+        "Phone linked: {name}" => "Téléphone associé : {name}",
+        "Phone connected: {name}" => "Téléphone connecté : {name}",
+        "FFmpeg is not installed: songs your phone cannot play as they are will not be sent." => {
+            "FFmpeg n'est pas installé : les titres que votre téléphone ne peut pas lire tels quels ne lui seront pas envoyés."
+        }
+        "Your phone asks, and this PC sends it the song straight, encrypted; a song received once plays on the phone even with the PC off and the screen locked." => {
+            "Votre téléphone demande, et ce PC lui envoie le titre directement, chiffré ; un titre reçu une fois se lit sur le téléphone même PC éteint et écran verrouillé."
+        }
+        "Direct" => "Direct",
+        "Through the relay" => "Par le relais",
+        "The relay's daily limit for your phone is reached. A direct connection still works." => {
+            "La limite quotidienne du relais pour votre téléphone est atteinte. Une connexion directe fonctionne toujours."
+        }
+        "Keep serving my phone when I close Plume Music" => "Continuer à servir mon téléphone quand je ferme Plume Music",
+        "Plume Music then waits near the clock, silent. The PC must be on, not asleep, with Plume Music started." => {
+            "Plume Music attend alors près de l'horloge, en silence. Le PC doit être allumé, pas en veille, avec Plume Music lancé."
+        }
+        "This PC goes to sleep after {n} minutes: your phone cannot reach it then." => {
+            "Ce PC se met en veille après {n} minutes : votre téléphone ne peut plus le joindre ensuite."
+        }
+        "Plume Music: serving your phone" => "Plume Music : au service de votre téléphone",
+        "Open Plume Music" => "Ouvrir Plume Music",
+        "Stop serving my phone" => "Arrêter de servir mon téléphone",
+        "Quit" => "Quitter",
+        "The phone can only list and fetch your songs: it cannot change anything on this PC." => {
+            "Le téléphone peut seulement lister et récupérer vos titres : il ne peut rien changer sur ce PC."
+        }
         // "For you" (ui/foryou.rs)
         "For you" => "Pour vous",
         "Your mixes" => "Vos mix",
@@ -170,6 +222,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Play next" => "Lire ensuite",
         "Add to queue" => "Ajouter à la file",
         "Add to playlist" => "Ajouter à une playlist",
+        "More playlists…" => "Autres playlists…",
         "Remove from playlist" => "Retirer de la playlist",
         "Go to album" => "Voir l'album",
         "Go to artist" => "Voir l'artiste",
@@ -267,6 +320,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Crossfade" => "Fondu enchaîné",
         "Off" => "Désactivé",
         "Gapless playback" => "Lecture sans blanc",
+        "Off: 2 seconds of silence between songs (not with a crossfade)." => "Désactivé : 2 secondes de silence entre les titres (pas avec un fondu enchaîné).",
+        "File not found: {s}" => "Fichier introuvable : {s}",
         "Normalize volume" => "Normaliser le volume",
         "Uses the songs' ReplayGain when they have one." => "Utilise le ReplayGain des titres quand ils en ont un.",
         "Autoplay" => "Lecture automatique",
@@ -490,6 +545,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "On your Discord profile: the song, its artist and its cover, and a button to join while you are in a Jam." => {
             "Sur votre profil Discord : le titre, l'artiste et la pochette, et un bouton pour rejoindre pendant une Jam."
         }
+        // the two buttons on the Discord profile (32 characters at most)
+        "Join the Jam" => "Rejoindre la Jam",
+        "Listen on Plume Music" => "Écouter sur Plume Music",
         "Version to prefer" => "Version à privilégier",
         "Searches and imports pick this version when both exist." => "Recherches et imports choisissent cette version quand les deux existent.",
         "No preference" => "Sans préférence",

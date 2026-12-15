@@ -71,6 +71,7 @@ fn french(en: &str) -> Option<&'static str> {
         // passwords, sessions
         "Plume: fill in the password" => "Plume : remplir le mot de passe",
         "Plume: fill in your password on {site}" => "Plume : remplir votre mot de passe sur {site}",
+        "A password vault already exists: unlock it with its master password." => "Un coffre à mots de passe existe déjà : déverrouillez-le avec son mot de passe maître.",
         // the read-only address line of popup windows (main.rs)
         "Not secure" => "Non sécurisé",
         "Last session" => "Dernière session",

@@ -39,5 +39,6 @@
  "40": "Plume: compila la tua password su {site}",
  "41": "Non sicuro",
  "42": "Il file scaricato non è quello previsto, quindi non è stato installato nulla",
- "43": "Impossibile verificare yt-dlp, quindi non è stato installato nulla. Riprova più tardi."
+ "43": "Impossibile verificare yt-dlp, quindi non è stato installato nulla. Riprova più tardi.",
+ "44": "Esiste già una cassaforte per le password: sbloccala con la sua password principale."
 }

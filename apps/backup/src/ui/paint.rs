@@ -812,11 +812,18 @@ impl App {
                 );
                 let kind = match s.kind {
                     Kind::Version => tr("Version"),
+                    Kind::Mirror if !s.complete => tr("Mirror (interrupted: partly updated)"),
                     Kind::Mirror => tr("Mirror (latest)"),
                     Kind::Deleted => tr("Removed from the sources"),
                 };
                 let sub = if s.files > 0 { format!("{kind} · {}", i18n::files(s.files)) } else { kind.to_string() };
-                c.text(&sub, rect(r.x + 12.0, r.y + 25.0, r.w - 24.0, 18.0), Font::Small, if s.kind == Kind::Deleted { t.orange } else { t.t3 }, Align::Left);
+                c.text(
+                    &sub,
+                    rect(r.x + 12.0, r.y + 25.0, r.w - 24.0, 18.0),
+                    Font::Small,
+                    if s.kind == Kind::Deleted || !s.complete { t.orange } else { t.t3 },
+                    Align::Left,
+                );
                 self.hit(r, id);
                 y += 50.0;
             }

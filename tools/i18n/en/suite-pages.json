@@ -508,6 +508,11 @@
    "fr": "Ouvre vos notes autocollantes à l'ouverture de session."
   },
   {
+   "id": 329,
+   "en": "Opens its window when you sign in.",
+   "fr": "Ouvre sa fenêtre à l'ouverture de session."
+  },
+  {
    "id": 98,
    "en": "Turned on",
    "fr": "Activé"
@@ -933,6 +938,11 @@
    "fr": "Fermez d'abord {apps} : leurs données ne peuvent pas être remplacées tant qu'elles sont ouvertes."
   },
   {
+   "id": 327,
+   "en": "Close {apps} first: their data cannot be saved while they are open.",
+   "fr": "Fermez d'abord {apps} : leurs données ne peuvent pas être enregistrées tant qu'elles sont ouvertes."
+  },
+  {
    "id": 180,
    "en": "Waiting for them to close… it goes on by itself.",
    "fr": "En attente de leur fermeture… la suite se fait toute seule."
@@ -1031,6 +1041,11 @@
    "id": 199,
    "en": "Your settings",
    "fr": "Vos réglages"
+  },
+  {
+   "id": 328,
+   "en": "Not its settings: they stay with this PC's Viewer ID",
+   "fr": "Pas ses réglages : ils restent avec l'identifiant Viewer de ce PC"
   },
   {
    "id": 200,

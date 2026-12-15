@@ -199,5 +199,22 @@
 "197": "Öffnen Sie sie nur, wenn Sie diesem Server und dieser Datei vertrauen.",
 "198": "Nicht genug freier Speicher: Das Archiv braucht {}, das Laufwerk hat {} frei.",
 "199": "Extrahieren abgebrochen: Das Archiv enthält mehr, als es angibt.",
-"200": "Extrahieren abgebrochen: Auf dem Laufwerk wird der Platz knapp."
+"200": "Extrahieren abgebrochen: Auf dem Laufwerk wird der Platz knapp.",
+"201": "Dieses passwortgeschützte Archiv nutzt eine Komprimierung, die Plume FEx noch nicht entpacken kann.",
+"202": "Plume FEx kann diese Art von passwortgeschütztem Archiv noch nicht öffnen.",
+"203": "Das Archiv ist beschädigt, oder das Passwort ist falsch.",
+"204": "WinRAR konnte dieses Archiv nicht entpacken (Fehler {}).",
+"205": "WinRAR konnte das Archiv nicht erstellen (Fehler {}).",
+"206": "Diesem Server vertrauen?",
+"207": "Erste Verbindung mit {}.",
+"208": "Schlüssel: {}",
+"209": "Prüfen Sie diesen Schlüssel beim Betreiber des Servers, bevor Sie ihm vertrauen.",
+"210": "Vertrauen",
+"211": "Der Schlüssel dieses Servers hat sich seit dem letzten Mal geändert, daher hat Plume FEx keine Verbindung hergestellt. Wenn der Server nicht neu installiert wurde, könnte sich jemand dazwischengeschaltet haben.",
+"212": "Nicht verbunden: Dem Schlüssel des Servers wurde nicht vertraut.",
+"213": "Der Server hat die Anmeldung nicht angenommen.",
+"214": "Die Verbindung zum Server ist geschlossen.",
+"215": "Der Server hat zu lange nicht geantwortet.",
+"216": "Dieser Name enthält ein Zeichen, das von hier nicht an den Server gesendet werden kann (\" oder \\).",
+"217": "Zu viele Ordner ineinander."
 }

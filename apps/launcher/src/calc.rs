@@ -11,7 +11,9 @@ pub struct Answer {
 
 /// Tries the text as a calculation. None: it is not one (a plain word, a lone number, a syntax error).
 pub fn eval(input: &str) -> Option<Answer> {
-    let s = input.trim();
+    // full-width digits and signs (Japanese and Chinese keyboards): "１０＋５" is "10+5"
+    let s: String = input.chars().map(|c| if ('\u{ff01}'..='\u{ff5e}').contains(&c) { char::from_u32(c as u32 - 0xfee0).unwrap_or(c) } else { c }).collect();
+    let s = s.trim();
     let forced = s.starts_with('=');
     let s = s.trim_start_matches('=').trim();
     if s.is_empty() {
@@ -29,12 +31,198 @@ pub fn eval(input: &str) -> Option<Answer> {
     if !forced && toks.len() == 1 {
         return None;
     }
-    let mut p = Parser { toks: &toks, at: 0 };
+    let mut p = Parser::new(&toks);
     let v = p.expr()?;
     if p.at != toks.len() || !v.is_finite() {
         return None;
     }
     Some(Answer { value: format_num(v), detail: format!("{s} =") })
+}
+
+// ───────────────────────── the words of every language ─────────────────────────
+// The calculator understands all of them whatever the interface's language: a French speaker may type in English.
+// Compared without accents nor case (`plain`): "raiz" is "raíz", "Kilometrow" is "kilometrów".
+
+/// "of" after a percentage: "20% of 150" (en), de/des (fr), de (es, pt), von (de), di (it), van (nl), z (pl); the
+/// Japanese and Chinese order is the other way round ("150の20%"), which a product does not mind. Turkish: see `lex`.
+const OF: &[&str] = &["of", "de", "des", "von", "vom", "di", "del", "della", "dei", "da", "do", "das", "dos", "van", "z", "ze", "の", "的"];
+
+/// Square root: en, fr, es, de, it, pt, nl, pl, tr, ja, zh.
+const SQRT: &[&str] = &["sqrt", "racine", "raíz", "wurzel", "radice", "raiz", "wortel", "pierwiastek", "karekök", "ルート", "平方根", "根号"];
+
+/// Rounding: en, fr, es, de, it, pt, nl, pl, tr, ja, zh.
+const ROUND: &[&str] = &[
+    "round",
+    "arrondi",
+    "arrondir",
+    "redondear",
+    "redondea",
+    "runden",
+    "arrotonda",
+    "arrotondare",
+    "arredondar",
+    "arredonda",
+    "afronden",
+    "zaokrąglij",
+    "yuvarla",
+    "四捨五入",
+    "四舍五入",
+];
+
+/// Between a quantity and the unit it is converted to, spaces around: en, fr ("en", "vers"), es/it ("a"), es ("en"),
+/// de ("in", "nach"), pt ("em", "para"), nl ("in", "naar"), pl ("na", "w"), tr ("kaç": "5 km kaç mil").
+const INTO: &[&str] = &[" in ", " to ", " into ", " -> ", " → ", " = ", " en ", " vers ", " a ", " nach ", " em ", " para ", " naar ", " na ", " w ", " kaç "];
+
+/// The same in Japanese and Chinese, written without spaces ("5キロメートルをマイルに", "5公里是多少英里"); longer first.
+const INTO_CJK: &[&str] = &[
+    "等于多少",
+    "等於多少",
+    "是多少",
+    "换算成",
+    "换算为",
+    "換算成",
+    "转换成",
+    "转换为",
+    "轉換成",
+    "转成",
+    "转为",
+    "等于",
+    "等於",
+    "转",
+    "轉",
+    "到",
+    "を",
+    "は何",
+    "は",
+];
+
+/// Around the target unit in Japanese and Chinese: "…を マイル に", "…は 何 分", "…是 多少 英里".
+const BEFORE_UNIT: &[&str] = &["何", "多少"];
+const AFTER_UNIT: &[&str] = &["に変換して", "に変換", "にして", "に", "へ", "ですか", "?"];
+
+/// Unit names in the suite's languages (es, de, it, pt, nl, pl, tr, ja, zh; English and French are in `UNITS`),
+/// by the first name of their unit in `UNITS`.
+const UNIT_WORDS: &[(&str, &[&str])] = &[
+    ("mm", &["milímetro", "milímetros", "millimeter", "millimetro", "millimetri", "milimetr", "milimetry", "milimetrów", "milimetre", "ミリメートル", "毫米"]),
+    (
+        "cm",
+        &[
+            "centímetro",
+            "centímetros",
+            "zentimeter",
+            "centimetro",
+            "centimetri",
+            "centymetr",
+            "centymetry",
+            "centymetrów",
+            "santimetre",
+            "santim",
+            "センチメートル",
+            "センチ",
+            "厘米",
+            "公分",
+        ],
+    ),
+    ("m", &["metro", "metros", "metri", "metr", "metry", "metrów", "metre", "メートル", "米", "公尺"]),
+    (
+        "km",
+        &[
+            "kilómetro",
+            "kilómetros",
+            "chilometro",
+            "chilometri",
+            "quilômetro",
+            "quilômetros",
+            "quilómetro",
+            "quilómetros",
+            "kilometr",
+            "kilometry",
+            "kilometrów",
+            "kilometre",
+            "キロメートル",
+            "公里",
+            "千米",
+        ],
+    ),
+    ("in", &["pulgada", "pulgadas", "zoll", "pollice", "pollici", "polegada", "polegadas", "duim", "cal", "cale", "cali", "inç", "インチ", "英寸"]),
+    ("ft", &["pie", "pies", "fuß", "fuss", "piede", "piedi", "pé", "pés", "voet", "stopa", "stopy", "stóp", "fit", "フィート", "英尺"]),
+    ("yd", &["yarda", "yardas", "iarda", "iarde", "jarda", "jardas", "jard", "jardy", "ヤード", "码"]),
+    ("mi", &["milla", "millas", "meile", "meilen", "miglio", "miglia", "milha", "milhas", "mijl", "mijlen", "mila", "mile", "mil", "マイル", "英里"]),
+    ("mg", &["miligramo", "miligramos", "milligramm", "milligrammo", "milligrammi", "miligrama", "miligramas", "miligram", "miligramy", "ミリグラム", "毫克"]),
+    ("g", &["gramo", "gramos", "gramm", "grammo", "grammi", "grama", "gramas", "gram", "gramy", "gramów", "グラム", "克"]),
+    (
+        "kg",
+        &[
+            "kilogramo",
+            "kilogramos",
+            "kilogramm",
+            "chilogrammo",
+            "chilogrammi",
+            "chilo",
+            "chili",
+            "quilograma",
+            "quilogramas",
+            "quilo",
+            "quilos",
+            "kilogrammen",
+            "kilogramy",
+            "kilogramów",
+            "キログラム",
+            "公斤",
+            "千克",
+        ],
+    ),
+    ("t", &["tonelada", "toneladas", "tonnellata", "tonnellate", "tona", "tony", "ton", "トン", "吨"]),
+    ("oz", &["onza", "onzas", "unze", "unzen", "oncia", "onça", "onças", "uncja", "uncje", "uncji", "オンス", "盎司"]),
+    ("lb", &["libra", "libras", "pfund", "libbra", "libbre", "pond", "ponden", "funt", "funty", "funtów", "libre", "ポンド", "磅"]),
+    ("ml", &["mililitro", "mililitros", "milliliter", "millilitro", "millilitri", "mililitr", "mililitry", "mililitrów", "mililitre", "ミリリットル", "毫升"]),
+    ("l", &["litro", "litros", "litri", "litr", "litry", "litrów", "litre", "リットル", "升", "公升"]),
+    ("gal", &["galón", "galones", "gallone", "gallonen", "galloni", "galão", "galões", "galon", "galony", "ガロン", "加仑"]),
+    ("b", &["bayt", "バイト", "字节"]),
+    ("s", &["segundo", "segundos", "sekunde", "sekunden", "secondo", "secondi", "seconden", "sekunda", "sekundy", "sekund", "saniye", "秒"]),
+    ("min", &["minuto", "minutos", "minuten", "minuti", "minuut", "minuta", "minuty", "minut", "dakika", "分", "分間", "分钟", "分鐘"]),
+    ("h", &["hora", "horas", "stunde", "stunden", "std", "ora", "ore", "uur", "godzina", "godziny", "godzin", "saat", "時間", "小时", "小時"]),
+    ("d", &["día", "días", "tag", "tage", "tagen", "giorno", "giorni", "dia", "dias", "dag", "dagen", "dzień", "dni", "gün", "日", "天"]),
+    ("wk", &["semana", "semanas", "woche", "wochen", "settimana", "settimane", "weken", "tydzień", "tygodnie", "tygodni", "hafta", "週", "週間", "周", "星期"]),
+    ("yr", &["año", "años", "jahr", "jahre", "jahren", "anno", "anni", "ano", "anos", "jaar", "jaren", "rok", "lata", "lat", "yıl", "年"]),
+    ("ha", &["hectárea", "hectáreas", "hektar", "hektare", "ettaro", "ettari", "hektary", "ヘクタール", "公顷", "公頃"]),
+];
+
+/// Temperatures: Celsius, Fahrenheit, Kelvin, in the languages that do not write them as in English.
+const TEMP_WORDS: [&[&str]; 3] = [
+    &["c", "°c", "celsius", "degc", "degrés", "centígrado", "centígrados", "centigradi", "santigrat", "摂氏", "摄氏", "摄氏度", "攝氏", "攝氏度", "℃"],
+    &["f", "°f", "fahrenheit", "degf", "fahrenhayt", "華氏", "华氏", "华氏度", "華氏度", "℉"],
+    &["k", "kelvin", "kelvins", "ケルビン", "开尔文"],
+];
+
+/// A word as it is compared: lower case, without accents.
+fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ą' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' | 'ę' => out.push('e'),
+            'í' | 'ì' | 'î' | 'ï' | 'ı' => out.push('i'),
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => out.push('o'),
+            'ú' | 'ù' | 'û' | 'ü' => out.push('u'),
+            'ç' | 'ć' => out.push('c'),
+            'ñ' | 'ń' => out.push('n'),
+            'ł' => out.push('l'),
+            'ś' | 'ş' => out.push('s'),
+            'ź' | 'ż' => out.push('z'),
+            'ğ' => out.push('g'),
+            'ß' => out.push_str("ss"),
+            '\u{307}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Is `w` one of `words` (compared plain)?
+fn is_word(w: &str, words: &[&str]) -> bool {
+    let w = plain(w);
+    words.iter().any(|x| plain(x) == w)
 }
 
 // ───────────────────────── numbers ─────────────────────────
@@ -106,6 +294,21 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
             out.push(Tok::Num(t.parse().ok()?));
             continue;
         }
+        // Turkish suffixes after a number: "150'nin %20'si" is 20% of 150 ("'nin": of, "'si": nothing)
+        if matches!(c, '\'' | '’') && matches!(out.last(), Some(Tok::Num(_) | Tok::Op(')'))) && cs.get(i + 1).is_some_and(|n| n.is_alphabetic()) {
+            let mut w = String::new();
+            i += 1;
+            while i < cs.len() && cs[i].is_alphabetic() {
+                w.extend(cs[i].to_lowercase());
+                i += 1;
+            }
+            match plain(&w).as_str() {
+                "nin" | "in" | "nun" | "un" => out.push(Tok::Word("of".into())),
+                "si" | "su" | "i" | "u" => {}
+                _ => return None,
+            }
+            continue;
+        }
         // "2 x 3": an x alone between two numbers is a product
         if matches!(c, 'x' | 'X') && matches!(out.last(), Some(Tok::Num(_)) | Some(Tok::Op(')'))) && !cs.get(i + 1).is_some_and(|n| n.is_alphabetic()) {
             out.push(Tok::Op('*'));
@@ -119,7 +322,9 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
                 continue;
             }
             let mut t = String::new();
-            while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == 'π' || cs[i] == '°') {
+            // a digit goes on a Latin word ("log2"), not on a Japanese or Chinese one ("150の20%")
+            let latin = c.is_ascii_alphabetic();
+            while i < cs.len() && ((cs[i].is_alphanumeric() && (latin || !cs[i].is_ascii_digit())) || cs[i] == 'π' || cs[i] == '°') {
                 t.extend(cs[i].to_lowercase());
                 i += 1;
             }
@@ -153,12 +358,34 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
 
 // ───────────────────────── expressions ─────────────────────────
 
+/// How deep parentheses, signs and functions may nest (about a hundred parentheses): a pasted wall of "((((" must not
+/// overflow the stack.
+const MAX_DEPTH: usize = 200;
+
 struct Parser<'a> {
     toks: &'a [Tok],
     at: usize,
+    depth: usize,
+    /// What `primary` read from each place already: "80 + 15%" reads a term twice, and without this "1+(1+(1+(…"
+    /// would take twice as long for each "+".
+    memo: std::collections::HashMap<usize, Option<(usize, f64)>>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn new(toks: &'a [Tok]) -> Self {
+        Parser { toks, at: 0, depth: 0, memo: Default::default() }
+    }
+
+    /// Runs `f` one level deeper; None past `MAX_DEPTH`.
+    fn deeper(&mut self, f: fn(&mut Self) -> Option<f64>) -> Option<f64> {
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let v = f(self);
+        self.depth -= 1;
+        v
+    }
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.at)
     }
@@ -183,6 +410,16 @@ impl Parser<'_> {
     /// Is a percentage next, with nothing after it but the end, a closing parenthesis or + −?
     fn percent_term(&mut self) -> Option<Option<f64>> {
         let save = self.at;
+        // the percent sign before the number, in Turkish: "80 + %15"
+        if self.eat_op('%') {
+            if let Some(v) = self.primary()
+                && matches!(self.peek(), None | Some(Tok::Op(')' | '+' | '-')))
+            {
+                return Some(Some(v));
+            }
+            self.at = save;
+            return Some(None);
+        }
         let Some(v) = self.primary() else {
             self.at = save;
             return Some(None);
@@ -230,12 +467,11 @@ impl Parser<'_> {
                     return None;
                 }
                 v = v.rem_euclid(d);
-            } else if self.eat_word(&["of", "de", "des"]) {
+            } else if matches!(self.peek(), Some(Tok::Word(w)) if is_word(w, OF)) {
                 // "20% of 150": the percentage already made 20 into 0.2
+                self.at += 1;
                 v *= self.unary()?;
-            } else if matches!(self.peek(), Some(Tok::Op('(')) | Some(Tok::Word(_)))
-                && !matches!(self.peek(), Some(Tok::Word(w)) if matches!(w.as_str(), "of" | "de" | "des" | "mod"))
-            {
+            } else if matches!(self.peek(), Some(Tok::Op('(')) | Some(Tok::Word(_))) && !matches!(self.peek(), Some(Tok::Word(w)) if w == "mod") {
                 // implicit product: 2(3+4), 2pi
                 v *= self.unary()?;
             } else {
@@ -245,6 +481,10 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Option<f64> {
+        self.deeper(Self::unary_here)
+    }
+
+    fn unary_here(&mut self) -> Option<f64> {
         if self.eat_op('-') {
             return Some(-self.unary()?);
         }
@@ -282,10 +522,27 @@ impl Parser<'_> {
     }
 
     fn primary(&mut self) -> Option<f64> {
+        let start = self.at;
+        if let Some(read) = self.memo.get(&start).copied() {
+            let (end, v) = read?;
+            self.at = end;
+            return Some(v);
+        }
+        let v = self.deeper(Self::primary_here);
+        self.memo.insert(start, v.map(|v| (self.at, v)));
+        v
+    }
+
+    fn primary_here(&mut self) -> Option<f64> {
         match self.peek()?.clone() {
             Tok::Num(n) => {
                 self.at += 1;
                 Some(n)
+            }
+            // "%20" is 20% in Turkish
+            Tok::Op('%') if matches!(self.toks.get(self.at + 1), Some(Tok::Num(_) | Tok::Op('('))) => {
+                self.at += 1;
+                Some(self.primary()? / 100.0)
             }
             Tok::Op('(') => {
                 self.at += 1;
@@ -305,10 +562,10 @@ impl Parser<'_> {
                     _ => {}
                 }
                 let f: fn(f64) -> f64 = match w.as_str() {
-                    "sqrt" | "racine" => f64::sqrt,
+                    w if is_word(w, SQRT) => f64::sqrt,
                     "cbrt" => f64::cbrt,
                     "abs" => f64::abs,
-                    "round" | "arrondi" => f64::round,
+                    w if is_word(w, ROUND) => f64::round,
                     "floor" => f64::floor,
                     "ceil" => f64::ceil,
                     "ln" => f64::ln,
@@ -406,15 +663,27 @@ const UNITS: &[(&[&str], Dim, f64)] = &[
 
 /// The unit of a name; for temperatures, the base is the Kelvin and `Temp` units are recognized apart.
 fn unit(name: &str) -> Option<(Dim, f64, &'static str)> {
-    let n = name.trim().to_lowercase();
-    let n = n.trim_end_matches('.');
-    match n {
-        "c" | "°c" | "celsius" | "degc" | "degrés" | "degres" => return Some((Dim::Temp, 0.0, "°C")),
-        "f" | "°f" | "fahrenheit" | "degf" => return Some((Dim::Temp, 1.0, "°F")),
-        "k" | "kelvin" | "kelvins" => return Some((Dim::Temp, 2.0, "K")),
-        _ => {}
+    let mut n = name.trim();
+    // "…は何分", "…是多少英里", "…をマイルに", "in mi?"
+    for w in BEFORE_UNIT {
+        n = n.strip_prefix(w).unwrap_or(n).trim_start();
     }
-    UNITS.iter().find(|(names, _, _)| names.contains(&n)).map(|(names, d, f)| (*d, *f, names[0]))
+    for w in AFTER_UNIT {
+        n = n.strip_suffix(w).unwrap_or(n).trim_end();
+    }
+    let n = plain(n.trim_end_matches('.'));
+    if n.is_empty() {
+        return None;
+    }
+    if let Some(i) = TEMP_WORDS.iter().position(|names| names.iter().any(|x| plain(x) == n)) {
+        return Some((Dim::Temp, i as f64, ["°C", "°F", "K"][i]));
+    }
+    let names_of = |first: &str| UNITS.iter().find(|(names, _, _)| names[0] == first);
+    UNITS
+        .iter()
+        .find(|(names, _, _)| names.iter().any(|x| plain(x) == n))
+        .or_else(|| UNIT_WORDS.iter().find(|(_, words)| words.iter().any(|x| plain(x) == n)).and_then(|(first, _)| names_of(first)))
+        .map(|(names, d, f)| (*d, *f, names[0]))
 }
 
 fn to_kelvin(v: f64, which: f64) -> f64 {
@@ -436,7 +705,7 @@ fn from_kelvin(k: f64, which: f64) -> f64 {
 /// "5 km in mi", "70f to c", "3 ft 2 in cm" (not the last), "100 kmh en mph".
 fn convert(s: &str) -> Option<Answer> {
     let low = s.to_lowercase();
-    [" in ", " to ", " en ", " -> ", " → ", " = ", " into ", " vers "].iter().find_map(|sep| low.rsplit_once(sep).and_then(|(l, r)| convert_parts(l, r)))
+    INTO.iter().chain(INTO_CJK).find_map(|sep| low.rsplit_once(sep).and_then(|(l, r)| convert_parts(l, r)))
 }
 
 /// Short name of a unit as it is shown ("MB", "KiB", "km").
@@ -463,7 +732,7 @@ fn convert_parts(left: &str, right: &str) -> Option<Answer> {
     }
     let v = {
         let toks = lex(num)?;
-        let mut p = Parser { toks: &toks, at: 0 };
+        let mut p = Parser::new(&toks);
         let v = p.expr()?;
         (p.at == toks.len()).then_some(v)?
     };
@@ -551,6 +820,155 @@ mod tests {
         assert_eq!(v("2*3 m in cm"), "600 cm");
         assert_eq!(v("5 km in kg"), "none");
         assert_eq!(v("3 litres en ml"), "3000 ml");
+    }
+
+    // Every language of the suite: the percentage's "of", a conversion with the unit names and the word between them,
+    // a function name. The answers are the same whatever the interface's language.
+
+    #[test]
+    fn lang_en() {
+        assert_eq!(v("20% of 150"), "30");
+        assert_eq!(v("5 kilometers to miles"), "3.10685596119 mi");
+        assert_eq!(v("3 hours into minutes"), "180 min");
+        assert_eq!(v("5 km in mi?"), "3.10685596119 mi");
+        assert_eq!(v("round(2.6)"), "3");
+    }
+
+    #[test]
+    fn lang_fr() {
+        assert_eq!(v("20 % des 150"), "30");
+        assert_eq!(v("2 heures en minutes"), "120 min");
+        assert_eq!(v("10 kilos en livres"), "22.0462262185 lb");
+        assert_eq!(v("racine(16)"), "4");
+        assert_eq!(v("arrondi(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_es() {
+        assert_eq!(v("20% de 150"), "30");
+        assert_eq!(v("5 kilómetros en millas"), "3.10685596119 mi");
+        assert_eq!(v("2 horas a minutos"), "120 min");
+        assert_eq!(v("10 kilogramos a libras"), "22.0462262185 lb");
+        assert_eq!(v("3 litros en mililitros"), "3000 ml");
+        assert_eq!(v("raíz(16)"), "4");
+        assert_eq!(v("raiz(16)"), "4");
+        assert_eq!(v("redondear(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_de() {
+        assert_eq!(v("20% von 150"), "30");
+        assert_eq!(v("5 Kilometer in Meilen"), "3.10685596119 mi");
+        assert_eq!(v("2 Stunden in Minuten"), "120 min");
+        assert_eq!(v("10 Kilogramm nach Pfund"), "22.0462262185 lb");
+        assert_eq!(v("5 Zoll in Zentimeter"), "12.7 cm");
+        assert_eq!(v("Wurzel(16)"), "4");
+        assert_eq!(v("runden(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_it() {
+        assert_eq!(v("20% di 150"), "30");
+        assert_eq!(v("5 chilometri in miglia"), "3.10685596119 mi");
+        assert_eq!(v("2 ore in minuti"), "120 min");
+        assert_eq!(v("3 litri a millilitri"), "3000 ml");
+        assert_eq!(v("radice(16)"), "4");
+        assert_eq!(v("arrotonda(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_pt() {
+        assert_eq!(v("20% de 150"), "30");
+        assert_eq!(v("5 quilômetros em milhas"), "3.10685596119 mi");
+        assert_eq!(v("2 horas para minutos"), "120 min");
+        assert_eq!(v("10 quilogramas em libras"), "22.0462262185 lb");
+        assert_eq!(v("raiz(16)"), "4");
+        assert_eq!(v("arredondar(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_nl() {
+        assert_eq!(v("20% van 150"), "30");
+        assert_eq!(v("5 kilometer naar mijl"), "3.10685596119 mi");
+        assert_eq!(v("2 uur in minuten"), "120 min");
+        assert_eq!(v("5 duim in centimeter"), "12.7 cm");
+        assert_eq!(v("wortel(16)"), "4");
+        assert_eq!(v("afronden(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_pl() {
+        assert_eq!(v("20% z 150"), "30");
+        assert_eq!(v("5 kilometrów na mile"), "3.10685596119 mi");
+        assert_eq!(v("2 godziny na minuty"), "120 min");
+        assert_eq!(v("3 litry na mililitry"), "3000 ml");
+        assert_eq!(v("pierwiastek(16)"), "4");
+        assert_eq!(v("zaokrąglij(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_tr() {
+        assert_eq!(v("150'nin %20'si"), "30");
+        assert_eq!(v("%20 x 150"), "30");
+        assert_eq!(v("80 + %15"), "92");
+        assert_eq!(v("5 km kaç mil"), "3.10685596119 mi");
+        assert_eq!(v("2 saat kaç dakika"), "120 min");
+        assert_eq!(v("100 santigrat kaç fahrenhayt"), "212 °F");
+        assert_eq!(v("karekök(16)"), "4");
+        assert_eq!(v("yuvarla(2,6)"), "3");
+    }
+
+    #[test]
+    fn lang_ja() {
+        assert_eq!(v("150の20%"), "30");
+        assert_eq!(v("１０＋５"), "15");
+        assert_eq!(v("5キロメートルをマイルに"), "3.10685596119 mi");
+        assert_eq!(v("2時間は何分"), "120 min");
+        assert_eq!(v("10キログラムをポンド"), "22.0462262185 lb");
+        assert_eq!(v("平方根(16)"), "4");
+        assert_eq!(v("四捨五入(2.6)"), "3");
+    }
+
+    #[test]
+    fn lang_zh() {
+        assert_eq!(v("150的20%"), "30");
+        assert_eq!(v("5公里是多少英里"), "3.10685596119 mi");
+        assert_eq!(v("2小时等于多少分钟"), "120 min");
+        assert_eq!(v("10公斤换算成磅"), "22.0462262185 lb");
+        assert_eq!(v("100摄氏度转华氏度"), "212 °F");
+        assert_eq!(v("平方根(16)"), "4");
+        assert_eq!(v("四舍五入(2.6)"), "3");
+    }
+
+    #[test]
+    fn other_languages_do_not_make_noise() {
+        // the new words do not turn names and plain words into calculations
+        assert_eq!(v("7 zip"), "none");
+        assert_eq!(v("2 a 3"), "none");
+        assert_eq!(v("5 km na"), "none");
+        assert_eq!(v("photo de 2024"), "none");
+        assert_eq!(v("の"), "none");
+        assert_eq!(v("5'in"), "none");
+    }
+
+    #[test]
+    fn a_long_paste_does_not_crash() {
+        // each parenthesis or sign is one level of the parser: a pasted wall of them must not overflow the stack
+        assert_eq!(v(&"(".repeat(200_000)), "none");
+        assert_eq!(v(&format!("{}1", "-".repeat(200_000))), "none");
+        // ordinary nesting still works
+        assert_eq!(v(&format!("{}2{}*3", "(".repeat(40), ")".repeat(40))), "6");
+        assert_eq!(v(&format!("{}2", "-".repeat(40))), "2");
+    }
+
+    #[test]
+    fn nested_sums_take_no_time() {
+        // "1+(1+(1+(…": each "+" first tries "a percentage follows" and then reads the same group again
+        let n = 24;
+        let s = format!("{}1{}", "1+(".repeat(n), ")".repeat(n));
+        let t = std::time::Instant::now();
+        assert_eq!(v(&s), (n + 1).to_string());
+        assert!(t.elapsed() < std::time::Duration::from_millis(500), "{:?}", t.elapsed());
     }
 
     #[test]

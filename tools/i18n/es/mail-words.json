@@ -59,5 +59,8 @@
  "57": "Infomaniak rechazó esta contraseña. Usa la que se creó para este dispositivo, no la de tu cuenta de Infomaniak.",
  "58": "{} rechazó el inicio de sesión. Comprueba la contraseña y que las aplicaciones de correo (IMAP) estén permitidas en su configuración.",
  "59": " Si tu empresa usa Microsoft 365, sus buzones aún no son compatibles.",
- "60": " Este servidor pide una contraseña de aplicación."
+ "60": " Este servidor pide una contraseña de aplicación.",
+ "61": "CCO",
+ "62": "Revisa la línea «CC»: una dirección está mal escrita.",
+ "63": "Revisa la línea «CCO»: una dirección está mal escrita."
 }

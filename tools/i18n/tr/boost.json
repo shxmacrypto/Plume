@@ -522,5 +522,6 @@
 "522": "Microsoft çoğu bilgisayar için Dengeli'yi önerir; Windows 11 Ayarlar'daki Güç modu seçimi bunun üzerinde çalışır.",
 "523": "geri konmadı: Plume Boost bunu hiçbir zaman değiştirmez",
 "524": "Geri alma listesindeki {} kayıt dışarıda bırakıldı: Plume Boost hiçbir zaman böyle değişiklikler yapmaz.",
-"525": "Geri alma listesi okunamadı. {} olarak saklandı ve yenisi başlatıldı."
+"525": "Geri alma listesi okunamadı. {} olarak saklandı ve yenisi başlatıldı.",
+"526": "Önceden kullanılan güç planı artık yok: onun yerine {} etkin."
 }

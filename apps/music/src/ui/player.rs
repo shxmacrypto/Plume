@@ -12,6 +12,10 @@ use crate::{
 use plume_ui::Cx;
 use serde_json::json;
 
+/// Gapless playback switched off: the silence between two songs (seconds), as between the tracks of a CD. Not with a
+/// crossfade (the songs then overlap).
+pub const PAUSE: f32 = 2.0;
+
 impl App {
     /// Plays `keys` from `start` (the page's songs, an album, a playlist…).
     pub fn play_list(&mut self, keys: Vec<String>, start: usize, context: String, cx: &mut Cx) {
@@ -22,15 +26,17 @@ impl App {
             self.jam_play_list(&keys, start, cx);
             return;
         }
-        let first = keys.get(start).cloned().unwrap_or_else(|| keys[0].clone());
         self.queue = keys;
         self.qpos = start.min(self.queue.len() - 1);
         self.unshuffled = None;
         self.context = context;
         self.queue_from = None;
         if self.set.shuffle {
-            self.shuffle_rest(true);
-            self.qpos = self.queue.iter().position(|k| *k == first).unwrap_or(0);
+            // the song asked for first, then every other one mixed after it (none left before it, never heard)
+            self.unshuffled = Some(self.queue.clone());
+            self.queue.swap(0, self.qpos);
+            self.qpos = 0;
+            self.shuffle_rest(false);
         }
         self.play_at(self.qpos, cx);
     }
@@ -94,16 +100,19 @@ impl App {
         self.set.shuffle = !self.set.shuffle;
         let cur = self.queue.get(self.qpos).cloned();
         if self.set.shuffle {
+            // (the order to go back to: the queue as it is now, before the current song is moved to the front)
+            self.unshuffled = Some(self.queue.clone());
             // the current song stays first, the rest is mixed
-            if let Some(c) = &cur {
+            if cur.is_some() {
                 let i = self.qpos;
                 self.queue.swap(0, i);
                 self.qpos = 0;
-                let _ = c;
             }
             self.shuffle_rest(false);
         } else if let Some(orig) = self.unshuffled.take() {
-            self.queue = orig;
+            // the order before, without the songs taken out meanwhile; those queued meanwhile (by hand, by autoplay)
+            // stay, after the others
+            self.queue = crate::order::in_order_of(&self.queue, &orig);
             self.qpos = cur.and_then(|c| self.queue.iter().position(|k| *k == c)).unwrap_or(0);
         }
         self.set.save();
@@ -131,6 +140,16 @@ impl App {
         let Some(key) = self.queue.get(i).cloned() else { return };
         self.qpos = i;
         let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
+        if !t.playable() {
+            // a file that is not there any more (a drive unplugged, a file moved) and nothing to stream it from: said,
+            // and the next song that can play (never yt-dlp asked for, never one call per missing song)
+            self.say(fill(tr("File not found: {s}"), &[&t.title]), cx);
+            let next = (i + 1..self.queue.len()).find(|j| self.lib.tracks.get(&self.queue[*j]).is_some_and(|t| t.playable()));
+            if let Some(j) = next {
+                self.play_at(j, cx);
+            }
+            return;
+        }
         self.load_gen += 1;
         let g = self.load_gen;
         // (a crossfade on screen stops here: the song asked for comes at once, its words and video if they were ready)
@@ -203,10 +222,19 @@ impl App {
         if self.set.normalize { t.gain.unwrap_or(0.0).clamp(-12.0, 6.0) } else { 0.0 }
     }
 
+    /// Gapless playback (Settings), as the engine must play it: no silence between two songs, or `PAUSE` seconds of it.
+    /// Sent at each song and when the switch changes.
+    pub fn send_gap(&self) {
+        // (in a Jam everyone hears the same thing at the same moment: no silence added on one side only)
+        self.engine.send(Cmd::Gap(if self.set.gapless || self.in_jam() { 0.0 } else { PAUSE }));
+    }
+
     pub(super) fn after_start(&mut self, cx: &mut Cx) {
         if let Some((_, k)) = self.cur.clone() {
             self.lib.played(&k);
         }
+        // (before the next song is prepared: it follows with or without a pause)
+        self.send_gap();
         self.prepare_next();
         self.cache_started();
         self.clip_update();
@@ -652,7 +680,9 @@ impl App {
     }
 
     pub fn seek_by(&mut self, d: f64) {
-        let t = (self.st.pos + d).clamp(0.0, (self.st.dur - 1.0).max(0.0));
+        // (a song still streaming may not say its length yet: the library's, as the seek bar shows it)
+        let dur = if self.st.dur > 0.0 { self.st.dur } else { self.current().map_or(0.0, |t| t.dur) };
+        let t = if dur > 0.0 { (self.st.pos + d).clamp(0.0, (dur - 1.0).max(0.0)) } else { (self.st.pos + d).max(0.0) };
         self.seek_to(t);
     }
 
@@ -724,7 +754,10 @@ impl App {
         // a Jam's queue is not this person's: theirs is kept
         let v = match self.jam_saved() {
             Some(v) => v,
-            None => json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "from": self.queue_from, "at": self.st.pos }),
+            // (shuffled: the order before too, for Shuffle switched off after a restart)
+            None => {
+                json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "from": self.queue_from, "at": self.st.pos, "unshuffled": self.unshuffled })
+            }
         };
         let _ = std::fs::create_dir_all(data_dir());
         let _ = std::fs::write(data_dir().join("queue.json"), v.to_string());
@@ -733,10 +766,11 @@ impl App {
     pub fn restore_queue(&mut self) {
         let Ok(b) = std::fs::read(data_dir().join("queue.json")) else { return };
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) else { return };
-        self.queue = v["queue"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|k| self.lib.tracks.contains_key(k)).collect())
-            .unwrap_or_default();
+        let keys = |v: &serde_json::Value| -> Option<Vec<String>> {
+            v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|k| self.lib.tracks.contains_key(k)).collect())
+        };
+        self.queue = keys(&v["queue"]).unwrap_or_default();
+        self.unshuffled = keys(&v["unshuffled"]).filter(|_| self.set.shuffle);
         self.qpos = (v["pos"].as_u64().unwrap_or(0) as usize).min(self.queue.len().saturating_sub(1));
         self.context = v["context"].as_str().unwrap_or("").to_string();
         self.queue_from = v["from"].as_str().map(String::from);

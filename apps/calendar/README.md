@@ -1,6 +1,7 @@
 # Plume Calendar
 
-A clean calendar that works offline, native on Windows (Rust, Direct2D through `plume-ui`), in English and French.
+A clean calendar that works offline, native on Windows (Rust, Direct2D through `plume-ui`), in eleven languages
+(English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Chinese).
 
 ## What it does
 
@@ -13,16 +14,21 @@ A clean calendar that works offline, native on Windows (Rust, Direct2D through `
   grid (or a double click, or the New event button), moved and resized by dragging (week and day), moved to other
   days by dragging (month, all-day row). A click shows the details; a double click opens the card.
 - **Quick add** (title bar): "Lunch with Max tomorrow 12:30", "Dentiste jeudi à 14h", "Réunion lundi prochain de
-  10h à 11h30", "Holiday 24/12 all day", "Concert Nov 20 8:30pm @ Le Zénith". English and French words are both
-  understood, whatever the interface language (see `src/quickadd.rs` for the rules).
+  10h à 11h30", "Holiday 24/12 all day", "Concert Nov 20 8:30pm @ Le Zénith", "Zahnarzt am Freitag um 15 Uhr",
+  "Cumpleaños de Ana 20 de noviembre", "Spotkanie w przyszły poniedziałek od 10 do 11:30", "明日12:30に田中さんと
+  ランチ", "下周一10点到11点半开会". The words of all eleven languages are understood whatever the interface language
+  (today, tomorrow, the day after, tonight, weekdays, "next", months, "all day", "in 2 weeks", the words around hours);
+  short words that are ordinary words of another language ("mon", the Portuguese "segunda", the Dutch "van") only in
+  their own interface language. Japanese and Chinese need no spaces. A date written with numbers only ("3/4") has the
+  day first, except in Japanese, Chinese and English (there Windows' date format decides). See `src/quickadd.rs`.
 - **Repeating events**: the RRULE subset calendars use — DAILY, WEEKLY with BYDAY, MONTHLY by day of the month or by
-  weekday (2nd Tuesday, last Friday), YEARLY, INTERVAL, COUNT, UNTIL, BYMONTH, BYSETPOS, WKST, EXDATE, changed
-  occurrences (RECURRENCE-ID). Occurrences are computed only for the range on screen, on the wall clock of the
+  weekday (2nd Tuesday, last Friday), YEARLY, INTERVAL, COUNT, UNTIL, BYMONTH, BYSETPOS, WKST, EXDATE, RDATE (extra
+  dates, with or without a rule), changed occurrences (RECURRENCE-ID). Occurrences are computed only for the range on screen, on the wall clock of the
   event's zone (a 9:00 meeting stays at 9:00 across daylight saving changes). Changing, moving or deleting an
   occurrence asks "this event / all events".
 - **Reminders**: per event (default for new events in Settings). Shown in the window when it is in front, else as a
   Plume popup in the corner of the screen (above the others, without taking the keyboard) or a Windows
-  notification (Settings). Snooze 5 minutes, open the event's day. When the window is closed, Plume Calendar stays
+  notification (Settings; a click on it opens the event's day). Snooze 5 minutes, open the event's day. When the window is closed, Plume Calendar stays
   near the clock (icon menu: Open, Quit); "Start with Windows" starts it in the background. A reminder that fell due
   less than 15 minutes before Plume Calendar started is still shown.
 - **Calendars**: several local calendars (show / hide, colors, rename, export .ics, delete), **subscriptions** to
@@ -35,8 +41,8 @@ A clean calendar that works offline, native on Windows (Rust, Direct2D through `
   offset. Exported files carry a VTIMEZONE built from Windows' rules.
 - **Accounts later**: `model::Provider` is what an account provider (Google, Outlook) will implement; today only
   `IcsUrl` does.
-- **Settings**: language, theme, first day of the week, 12 / 24-hour clock, week numbers, default reminder, reminder
-  style, keep running near the clock, start with Windows.
+- **Settings**: language, theme, first day of the week, 12 / 24-hour clock, first hour shown (where the week and day
+  views open), week numbers, default reminder, reminder style, keep running near the clock, start with Windows.
 
 ## What goes online
 
@@ -65,7 +71,7 @@ were last checked).
 | `src/recur.rs` | RRULE parsing, writing and expansion (unit tests for each case, DST) |
 | `src/ics.rs` | .ics reading and writing (folding, escaping, TZID, VALARM, VTIMEZONE) |
 | `src/model.rs` | calendars, events, occurrences, the store, `Provider` |
-| `src/quickadd.rs` | the quick-add rules (English and French) |
+| `src/quickadd.rs` | the quick-add rules (the words of the eleven languages; Japanese and Chinese cut around dates and times) |
 | `src/reminders.rs` | which reminders are due |
 | `src/popup.rs` | the reminder popup window |
 | `src/sys.rs` | icon near the clock, Windows notifications, start with Windows |
@@ -80,7 +86,7 @@ were last checked).
     cargo build --profile fast -p plume-calendar --features test-hook
 
 The test build is driven through a JSON socket on 127.0.0.1 (commands listed at the top of `src/test_hook.rs`:
-state, hits, click, drag, type, key, go, add, quick, import, subscribe, now, tick, set, quit). Environment:
+state, hits, click, drag, type, key, go, add, quick, import, subscribe, now, notify, tick, set, quit). Environment:
 
 | Variable | Effect |
 |---|---|

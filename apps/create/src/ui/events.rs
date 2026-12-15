@@ -25,6 +25,12 @@ const VK_OEM_2: u16 = 0xBF; // / ?
 const VK_OEM_7: u16 = 0xDE; // '
 const VK_OEM_1: u16 = 0xBA; // ;
 
+/// A number typed in a field ("12,5", "40 %", "15°", "1080 px"). Only a real number: "nan" or "inf" would get into
+/// the document, and a project holding one could not be opened again.
+pub fn typed_number(text: &str) -> Option<f32> {
+    text.trim().replace(',', ".").trim_end_matches(['%', '°', ' ', 'p', 'x']).parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
 impl App {
     pub fn handle(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
@@ -119,6 +125,8 @@ impl App {
                 if p.is_file() {
                     if self.editing && crate::wic::is_picture(&p) {
                         self.place_path(&p, cx);
+                    } else if crate::wic::ext(&p) == crate::engine::project::EXT && self.ask_unsaved(super::Then::Files(vec![p.clone()])) {
+                        // (opened once the question about the changes not saved is answered)
                     } else {
                         self.open_path(&p, cx);
                     }
@@ -435,6 +443,7 @@ impl App {
                 match self.dialog {
                     Some(Dialog::Export { .. }) => self.act(Act::ExportNow, cx),
                     Some(Dialog::Custom { .. } | Dialog::Canvas { .. }) => self.act(Act::StartCustom, cx),
+                    Some(Dialog::Unsaved(_)) => self.act(Act::SaveAndGo, cx),
                     _ => self.dialog = None,
                 }
             }
@@ -450,6 +459,9 @@ impl App {
                 ('O', _) => self.act(Act::Open, cx),
                 ('N', _) => self.act(Act::Home, cx),
                 ('E', _) if self.editing => self.act(Act::Export, cx),
+                ('C', false) if self.editing => self.act(Act::Copy, cx),
+                ('X', false) if self.editing => self.cut(cx),
+                ('V', false) => self.act(Act::Paste, cx),
                 ('J', _) if self.editing => self.act(Act::Duplicate, cx),
                 ('G', false) if self.editing => self.act(Act::Group, cx),
                 ('G', true) if self.editing => self.act(Act::Ungroup, cx),
@@ -550,6 +562,10 @@ impl App {
             items.push((tr("New design or photo…").into(), false, Act::Home));
         }
         items.push((tr("Open…").into(), false, Act::Open));
+        if self.editing {
+            items.push((tr("Copy").into(), false, Act::Copy));
+        }
+        items.push((tr("Paste").into(), false, Act::Paste));
         if self.editing {
             items.push((tr("Save project").into(), false, Act::Save));
             items.push((tr("Save project as…").into(), false, Act::SaveAs));
@@ -742,7 +758,7 @@ impl App {
     fn field_enter(&mut self, cx: &mut Cx) {
         let Some(f) = self.field.clone() else { return };
         let text = self.win.edit_text().unwrap_or_default();
-        let num = text.trim().replace(',', ".").trim_end_matches(['%', '°', ' ', 'p', 'x']).parse::<f32>().ok();
+        let num = typed_number(&text);
         match f {
             Field::Value(sl) => {
                 if let Some(v) = num {
@@ -755,18 +771,13 @@ impl App {
             Field::CustomW | Field::CustomH | Field::ExportW | Field::ExportH | Field::CanvasW | Field::CanvasH => {
                 if let Some(v) = num {
                     let v = (v.round() as u32).clamp(1, 16000);
-                    let (dw, dh) = (self.doc.w as f32, self.doc.h as f32);
+                    let (dw, dh) = (self.doc.w, self.doc.h);
                     match (&mut self.dialog, &f) {
                         (Some(Dialog::Custom { w, .. } | Dialog::Canvas { w, .. }), Field::CustomW | Field::CanvasW) => *w = v,
                         (Some(Dialog::Custom { h, .. } | Dialog::Canvas { h, .. }), Field::CustomH | Field::CanvasH) => *h = v,
-                        // export keeps the proportions
-                        (Some(Dialog::Export { w, h, .. }), Field::ExportW) => {
-                            *w = v;
-                            *h = ((v as f32 * dh / dw).round() as u32).max(1);
-                        }
-                        (Some(Dialog::Export { w, h, .. }), Field::ExportH) => {
-                            *h = v;
-                            *w = ((v as f32 * dw / dh).round() as u32).max(1);
+                        // export keeps the proportions, within the largest canvas
+                        (Some(Dialog::Export { w, h, .. }), Field::ExportW | Field::ExportH) => {
+                            (*w, *h) = crate::engine::project::export_size(dw, dh, v, f == Field::ExportH);
                         }
                         _ => {}
                     }
@@ -823,5 +834,21 @@ impl App {
             self.refit_text(id);
         }
         self.close_popup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_number;
+
+    #[test]
+    fn typed_numbers_are_real_numbers() {
+        assert_eq!(typed_number("12,5"), Some(12.5));
+        assert_eq!(typed_number(" 40 % "), Some(40.0));
+        assert_eq!(typed_number("-15°"), Some(-15.0));
+        assert_eq!(typed_number("1080 px"), Some(1080.0));
+        for bad in ["nan", "NaN", "inf", "-inf", "infinity", " nan % ", "", "abc", "1e40"] {
+            assert_eq!(typed_number(bad), None, "{bad}");
+        }
     }
 }

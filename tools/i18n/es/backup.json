@@ -138,5 +138,16 @@
 "136": "Su sitio: {}",
 "137": "No es una de las carpetas de este plan: solo «Restaurar en…» puede devolverlo.",
 "138": "No es una de las carpetas del plan en este PC. Usa «Restaurar en…» para elegir dónde va.",
-"139": "La carpeta de la copia de seguridad contiene un enlace que Plume Backup no creó: {}. No se cambió nada. Elimina el enlace y vuelve a intentarlo."
+"139": "La carpeta de la copia de seguridad contiene un enlace que Plume Backup no creó: {}. No se cambió nada. Elimina el enlace y vuelve a intentarlo.",
+"140": "Espejo (interrumpido: actualizado en parte)",
+"141": "El plan necesita un nombre.",
+"142": "Las carpetas deben ser rutas completas.",
+"143": "No hay ningún plan llamado «{}»",
+"144": "Este plan está en pausa en Plume Backup.",
+"145": "Archivos: {}, copiados: {}, sin cambios: {}, errores: {}",
+"146": "Plan guardado.",
+"147": "El plan ya está al día.",
+"148": "Plume Backup está abierto pero no ha respondido.",
+"149": "Plume Backup se cerró antes de responder.",
+"150": "Plume Backup no terminó a tiempo."
 }

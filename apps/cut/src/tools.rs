@@ -251,6 +251,8 @@ mod tests {
     /// nothing is kept.
     #[test]
     fn ffmpeg_is_checked_against_its_pin() {
+        // (the refusal is read in English: no other test changes the language meanwhile)
+        let _one = crate::i18n::LANG.lock().unwrap_or_else(|e| e.into_inner());
         let z = fake_ffmpeg_zip();
         let sum = plume_update::sha256_hex(&z);
         let d = std::env::temp_dir().join(format!("plume-cut-pin-{}", std::process::id()));

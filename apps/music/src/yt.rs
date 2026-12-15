@@ -1332,6 +1332,16 @@ fn read_map(s: &str, id: &str) -> Option<Option<ClipMap>> {
     map.filter(|m| !m.is_empty()).map(Some)
 }
 
+/// The clip a ".clip.sync" line is about, and how far ahead of the song it plays, when that is the same all along
+/// (within a quarter second). None for a clip found not to follow the song, one whose scenes move the song in it, or a
+/// line of an older version.
+pub fn placed_clip(s: &str) -> Option<(String, f64)> {
+    let id = s.split_whitespace().nth(1).filter(|id| crate::community::yt_id_ok(id))?;
+    let map = read_map(s, id)??;
+    let first = map.first()?.1;
+    map.iter().all(|(_, o)| (o - first).abs() <= 0.25).then(|| (id.to_string(), first))
+}
+
 fn known_sync(t: &Track, id: &str) -> Option<Option<ClipMap>> {
     read_map(&std::fs::read_to_string(cache_dir().join(format!("{}.clip.sync", clip_name(t, id)))).ok()?, id)
 }
@@ -2222,6 +2232,11 @@ pub fn list(url: &str) -> Result<(String, Vec<Track>), String> {
         return Err(err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp error").replace("ERROR: ", "").chars().take(200).collect());
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    Ok(list_entries(&v, soundcloud))
+}
+
+/// The songs of what yt-dlp listed (-J): its title, and its entries (or itself when it is one song).
+fn list_entries(v: &Value, soundcloud: bool) -> (String, Vec<Track>) {
     let name = v["title"].as_str().unwrap_or("Playlist").to_string();
     // one song (not a set): itself
     let entries = match v["entries"].as_array() {
@@ -2240,7 +2255,8 @@ pub fn list(url: &str) -> Result<(String, Vec<Track>), String> {
                 continue;
             }
             tracks.push(Track { key: format!("sc:{page}"), title, artist, dur, url: Some(page), cover: thumb, ..Default::default() });
-        } else if let Some(id) = e["id"].as_str() {
+        } else if let Some(id) = e["id"].as_str().filter(|id| crate::community::yt_id_ok(id)) {
+            // (only videos: a channel's page lists playlists and channels too, which are not songs)
             let artist = artist.trim_end_matches(" - Topic").to_string();
             tracks.push(Track {
                 key: format!("yt:{id}"),
@@ -2253,7 +2269,7 @@ pub fn list(url: &str) -> Result<(String, Vec<Track>), String> {
             });
         }
     }
-    Ok((name, tracks))
+    (name, tracks)
 }
 
 #[cfg(test)]
@@ -2274,6 +2290,31 @@ mod tests {
     }
 
     use super::*;
+
+    /// What yt-dlp lists for a YouTube link becomes songs only when an entry is a video: a channel's "Playlists" tab, a
+    /// page of channels, lists its playlists and channels, which are not songs to play.
+    #[test]
+    fn a_youtube_listing_keeps_only_videos() {
+        let v = serde_json::json!({ "title": "Invented Channel - Playlists", "entries": [
+            { "id": "PLabcdefghijklmnopqrstuvwxyz012345", "title": "Road Songs", "ie_key": "YoutubeTab", "url": "https://www.youtube.com/playlist?list=PLabcdefghijklmnopqrstuvwxyz012345" },
+            { "id": "UCabcdefghijklmnopqrstuv", "title": "Invented Band", "ie_key": "YoutubeTab" },
+            { "id": "abcDEF12-_x", "title": "Paper Kettle", "channel": "The Tin Boats - Topic", "duration": 201 },
+            { "id": "--help", "title": "Not a video" },
+            { "title": "No id" },
+        ] });
+        let (name, tracks) = list_entries(&v, false);
+        assert_eq!(name, "Invented Channel - Playlists");
+        assert_eq!(tracks.len(), 1, "{tracks:?}");
+        let t = &tracks[0];
+        assert_eq!((t.key.as_str(), t.title.as_str(), t.artist.as_str(), t.dur), ("yt:abcDEF12-_x", "Paper Kettle", "The Tin Boats", 201.0));
+        // one video alone (not a list): itself
+        let (_, one) = list_entries(&serde_json::json!({ "id": "abcDEF12-_y", "title": "Solo", "uploader": "Lou Gravel" }), false);
+        assert_eq!(one.len(), 1);
+        // SoundCloud: its pages, as they were
+        let sc = serde_json::json!({ "title": "Set", "entries": [{ "title": "Tide", "webpage_url": "https://soundcloud.com/a/tide", "uploader": "A" }, { "title": "x" }] });
+        let (_, s) = list_entries(&sc, true);
+        assert_eq!(s.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(), ["sc:https://soundcloud.com/a/tide"]);
+    }
 
     #[test]
     fn clocks_and_thumbs() {
@@ -2612,6 +2653,10 @@ mod tests {
         assert_eq!(read_map(&write_map("abc", None), "xyz"), None);
         assert_eq!(read_map("abc 6.062", "abc"), None);
         assert_eq!(read_map("abc none", "abc"), None);
+        // what the word times read of it: the clip and its one offset
+        assert_eq!(placed_clip(&write_map("abcDEF12-_x", Some(&vec![(0.0, 6.098)]))), Some(("abcDEF12-_x".to_string(), 6.098)));
+        assert_eq!(placed_clip(&write_map("abcDEF12-_x", Some(&vec![(0.0, 6.098), (183.5, 7.224)]))), None, "the song moves in the clip");
+        assert_eq!(placed_clip(&write_map("abcDEF12-_x", None)), None);
     }
 
     #[test]

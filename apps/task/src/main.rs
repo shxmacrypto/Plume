@@ -1,7 +1,10 @@
 // Plume Task — see what uses your processor, memory, disk, graphics and battery, in plain words, and stop it.
 // Programs grouped by executable, live graphs, the programs that start with Windows. Nothing goes online.
 //
-//   plume-task.exe       the window (a second launch brings the open one forward)
+//   plume-task.exe                         the window (a second launch brings the open one forward)
+//   plume-task.exe --end g:<pid>:<start>   the window, on the End dialog of that process's program (p: the process);
+//                                          what "Restart as administrator" asks for
+//   plume-task.exe --page startup          the window, on that page (apps, perf, startup, settings)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod i18n;
@@ -63,6 +66,14 @@ fn main() {
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark))).expect("window");
     win.mark(MARK);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(start) = ui::Start::parse(&args) {
+        win.with(|h, cx| {
+            if let Some(app) = ui::with_app(h) {
+                app.start(start, cx);
+            }
+        });
+    }
     #[cfg(feature = "test-hook")]
     test_hook::start(win);
     window::run();

@@ -166,5 +166,18 @@
 "164": "Essa faixa não aceita este tipo de clipe",
 "165": "Uma transição precisa de um clipe logo antes deste",
 "166": "O codificador da placa de vídeo falhou: usando o processador",
-"167": "O arquivo baixado não é o esperado, então nada foi instalado"
+"167": "O arquivo baixado não é o esperado, então nada foi instalado",
+"168": "A faixa principal não pode ser removida",
+"169": "Só existe uma faixa principal",
+"170": "Adicionar uma faixa",
+"171": "Faixa de vídeo",
+"172": "Faixa de texto",
+"173": "Faixa de som",
+"174": "Remover esta faixa",
+"175": "Remover esta faixa?",
+"176": "Clipes nesta faixa: {}. Eles vão junto; Desfazer os traz de volta.",
+"177": "Remover",
+"178": "Nenhuma imagem ou som neste arquivo",
+"179": "A duração deste arquivo é desconhecida",
+"180": "Não é um vídeo, imagem ou som"
 }

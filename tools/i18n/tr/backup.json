@@ -138,5 +138,16 @@
 "136": "Yeri: {}",
 "137": "Bu planın klasörlerinden biri değil: yalnızca “Şuraya geri yükle…” geri getirebilir.",
 "138": "Bu, bu bilgisayardaki plan klasörlerinden biri değil. Nereye gideceğini seçmek için “Şuraya geri yükle…” kullanın.",
-"139": "Yedekleme klasöründe Plume Backup'ın oluşturmadığı bir bağlantı var: {}. Hiçbir şey değiştirilmedi. Bağlantıyı kaldırın, sonra yeniden deneyin."
+"139": "Yedekleme klasöründe Plume Backup'ın oluşturmadığı bir bağlantı var: {}. Hiçbir şey değiştirilmedi. Bağlantıyı kaldırın, sonra yeniden deneyin.",
+"140": "Ayna (yarıda kaldı: kısmen güncel)",
+"141": "Planın bir adı olmalı.",
+"142": "Klasörler tam yol olmalı.",
+"143": "“{}” adında plan yok",
+"144": "Bu plan Plume Backup'ta duraklatıldı.",
+"145": "Dosya: {}, kopyalanan: {}, değişmeyen: {}, hata: {}",
+"146": "Plan kaydedildi.",
+"147": "Plan zaten güncel.",
+"148": "Plume Backup çalışıyor ama yanıt vermedi.",
+"149": "Plume Backup yanıt vermeden kapandı.",
+"150": "Plume Backup zamanında bitiremedi."
 }

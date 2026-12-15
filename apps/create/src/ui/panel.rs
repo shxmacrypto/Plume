@@ -366,10 +366,9 @@ impl App {
             }
             Sg::ExportSize => {
                 let k = [0.5, 1.0, 2.0][i.min(2)];
-                let (dw, dh) = (self.doc.w as f32, self.doc.h as f32);
+                let (dw, dh) = (self.doc.w, self.doc.h);
                 if let Some(super::Dialog::Export { w, h, .. }) = &mut self.dialog {
-                    *w = (dw * k).round() as u32;
-                    *h = (dh * k).round() as u32;
+                    (*w, *h) = crate::engine::project::export_size(dw, dh, (dw as f32 * k).round() as u32, false);
                 }
             }
             Sg::CropRatio => {

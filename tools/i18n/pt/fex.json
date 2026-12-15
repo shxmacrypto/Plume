@@ -199,5 +199,22 @@
 "197": "Abra-o só se você confiar neste servidor e neste arquivo.",
 "198": "Espaço livre insuficiente: o arquivo compactado precisa de {}, a unidade tem {} livres.",
 "199": "Extração interrompida: o arquivo compactado contém mais do que informa.",
-"200": "Extração interrompida: a unidade está ficando sem espaço."
+"200": "Extração interrompida: a unidade está ficando sem espaço.",
+"201": "Este arquivo compactado protegido por senha usa um método de compressão que o Plume FEx ainda não sabe extrair.",
+"202": "O Plume FEx ainda não abre este tipo de arquivo compactado protegido por senha.",
+"203": "O arquivo compactado está danificado, ou a senha está errada.",
+"204": "O WinRAR não conseguiu extrair este arquivo compactado (erro {}).",
+"205": "O WinRAR não conseguiu criar o arquivo compactado (erro {}).",
+"206": "Confiar neste servidor?",
+"207": "Primeira conexão com {}.",
+"208": "Chave: {}",
+"209": "Confira esta chave com quem cuida do servidor antes de confiar nele.",
+"210": "Confiar",
+"211": "A chave deste servidor mudou desde a última vez, então o Plume FEx não se conectou. Se o servidor não foi reinstalado, alguém pode estar no meio do caminho.",
+"212": "Não conectado: a chave do servidor não foi aceita.",
+"213": "O servidor não aceitou o login.",
+"214": "A conexão com o servidor está fechada.",
+"215": "O servidor demorou demais para responder.",
+"216": "Este nome tem um caractere que não pode ser enviado ao servidor daqui (\" ou \\).",
+"217": "Pastas demais umas dentro das outras."
 }

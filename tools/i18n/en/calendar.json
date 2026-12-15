@@ -638,6 +638,11 @@
    "fr": "12 heures"
   },
   {
+   "id": 168,
+   "en": "First hour shown",
+   "fr": "Première heure affichée"
+  },
+  {
    "id": 127,
    "en": "Week numbers",
    "fr": "Numéros de semaine"

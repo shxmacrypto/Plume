@@ -522,5 +522,6 @@
  "522": "Microsoft empfiehlt „Ausbalanciert“ für die meisten PCs; die Auswahl Energiemodus in den Einstellungen von Windows 11 setzt darauf auf.",
  "523": "nicht zurückgesetzt: Plume Boost ändert dies nie",
  "524": "{} Einträge der Rückgängig-Liste wurden ausgelassen: Solche Änderungen macht Plume Boost nie.",
- "525": "Die Rückgängig-Liste konnte nicht gelesen werden. Sie wurde als {} aufbewahrt, und eine neue wurde begonnen."
+ "525": "Die Rückgängig-Liste konnte nicht gelesen werden. Sie wurde als {} aufbewahrt, und eine neue wurde begonnen.",
+ "526": "Der vorher verwendete Energiesparplan existiert nicht mehr: Stattdessen ist {} aktiv."
 }

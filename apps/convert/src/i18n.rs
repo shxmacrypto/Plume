@@ -59,6 +59,10 @@ pub fn tr(en: &'static str) -> &'static str {
 
 /// A message made at run time (by the worker): its French when it is a known one. "Pass 2 of 2" is built here.
 pub fn tr_known(en: &str) -> Option<&'static str> {
+    // the nine other languages first, as `tr` does
+    if let Some(t) = crate::i18n_more::tr(en) {
+        return Some(t);
+    }
     if !french() {
         return None;
     }
@@ -235,6 +239,13 @@ fn french_of(en: &str) -> Option<&'static str> {
         "This needs a video" => "Il faut une vidéo",
         "Too long to fit in that size" => "Trop long pour tenir dans cette taille",
         "WebM needs Opus sound" => "Le WebM demande un son en Opus",
+        "MOV cannot hold Opus sound" => "Le MOV ne peut pas contenir de son en Opus",
+        // why the FFmpeg download failed (after "FFmpeg could not be downloaded: ")
+        "network unavailable" => "réseau indisponible",
+        "cannot reach the download server" => "le serveur de téléchargement est injoignable",
+        "download too large" => "téléchargement trop gros",
+        "download cut short" => "téléchargement interrompu",
+        "ffmpeg.exe not found in the archive" => "ffmpeg.exe est absent de l'archive",
         "WebM needs VP9 or AV1" => "Le WebM demande du VP9 ou de l'AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows ne sait pas lire cette image (son codec manque peut-être)",
         "FFmpeg stopped with an error" => "FFmpeg s'est arrêté sur une erreur",
@@ -251,6 +262,44 @@ mod tests {
     fn holes() {
         assert_eq!(fill("Convert {n} files", &["3"]), "Convert 3 files");
         assert_eq!(fill("{a} and {b}", &["x"]), "x and ");
+    }
+
+    #[test]
+    fn worker_messages_in_every_language() {
+        // what the worker reports (errors, notes) is shown through tr_known: in the language in use, not only French
+        set("es");
+        let es = tr_known("This needs a video");
+        set("de");
+        let de = tr_known("FFmpeg stopped with an error");
+        set("fr");
+        let fr = tr_known("This needs a video");
+        set("en");
+        let en = tr_known("This needs a video");
+        assert_eq!(es, Some("Esto necesita un vídeo"));
+        assert_eq!(de, Some("FFmpeg wurde mit einem Fehler beendet"));
+        assert_eq!(fr, Some("Il faut une vidéo"));
+        assert_eq!(en, None);
+    }
+
+    #[test]
+    fn worker_messages_have_their_french() {
+        // every fixed message the worker or the download can end with (they reach the window through tr_known)
+        let mut missing = Vec::new();
+        for src in [include_str!("ffmpeg.rs"), include_str!("queue.rs"), include_str!("tools.rs")] {
+            for line in src.lines().filter(|l| !l.trim_start().starts_with("//") && !l.contains("assert")) {
+                let mut rest = line;
+                while let Some(i) = rest.find("Err(\"").or_else(|| rest.find("Note(\"")) {
+                    rest = &rest[i..];
+                    rest = &rest[rest.find('"').unwrap_or(0) + 1..];
+                    let s = &rest[..rest.find('"').unwrap_or(0)];
+                    // (the ZIP reader's and the test's own words are not shown as such)
+                    if !s.starts_with("zip:") && s != "no" && s != "Pictures are not converted by FFmpeg" && french_of(s).is_none() {
+                        missing.push(s.to_string());
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "no French for {missing:?}");
     }
 
     #[test]

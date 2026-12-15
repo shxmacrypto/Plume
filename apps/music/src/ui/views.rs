@@ -25,6 +25,19 @@ fn greeting() -> &'static str {
     }
 }
 
+/// The library's albums and artists as Home, Albums and Artists show them, kept until the library changes. Each
+/// image used to make them again: a look at the disk for every song, and on Artists every song for every artist (a
+/// big library drew a page in a quarter of a second).
+#[derive(Default)]
+pub struct Shelf {
+    /// What they were made from (`lib_stamp`); None: not made yet.
+    stamp: Option<super::LibStamp>,
+    /// (artist, album, its songs, cover), the most recently added first.
+    albums: Vec<(String, String, Vec<String>, Option<String>)>,
+    /// (artist, how many songs, picture).
+    artists: Vec<(String, usize, Option<String>)>,
+}
+
 impl App {
     /// The songs of the page, in order (what Play plays).
     pub fn page_keys(&mut self) -> Vec<String> {
@@ -245,15 +258,63 @@ impl App {
         })
     }
 
+    /// The albums and artists of the library, made again only when the page is opened or the library changed.
+    fn shelf(&mut self) {
+        let fresh = self.rows_for.as_ref() != Some(&self.view);
+        // (these pages have no rows of their own: this marks the page as up to date, as for the others)
+        self.refresh_rows();
+        let stamp = self.lib_stamp();
+        if !fresh && self.shelf.stamp == Some(stamp) {
+            return;
+        }
+        self.shelf.stamp = Some(stamp);
+        let albums: Vec<(String, String, Vec<String>, Option<String>)> = self
+            .lib
+            .albums()
+            .into_iter()
+            .map(|(ar, al, keys)| {
+                let cover = keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source);
+                (ar, al, keys, cover)
+            })
+            .collect();
+        // an artist's picture: the cover of the first song (by its key) whose artists start with that name, found in
+        // the songs sorted by artists (each artist used to go through every song)
+        let mut lines: Vec<(String, &str)> = self.lib.tracks.values().map(|t| (t.artist.to_lowercase(), t.key.as_str())).collect();
+        lines.sort_unstable();
+        let artists = self
+            .lib
+            .artists()
+            .into_iter()
+            .map(|(name, n)| {
+                let lower = name.to_lowercase();
+                let from = lines.partition_point(|(a, _)| a.as_str() < lower.as_str());
+                let first = lines[from..].iter().take_while(|(a, _)| a.starts_with(&lower)).map(|(_, k)| *k).min();
+                (name, n, first.and_then(|k| self.lib.tracks.get(k)).and_then(art::source))
+            })
+            .collect();
+        self.shelf.albums = albums;
+        self.shelf.artists = artists;
+    }
+
+    fn album_card((ar, al, _, cover): &(String, String, Vec<String>, Option<String>)) -> Card {
+        Card {
+            kind: CardKind::Album(format!("{}\u{1}{}", ar.split([',', '&']).next().unwrap_or("").trim().to_lowercase(), al.to_lowercase())),
+            title: al.clone(),
+            sub: ar.clone(),
+            cover: cover.clone(),
+        }
+    }
+
     fn paint_home(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 {
         let p = self.pal.clone();
         self.cards.clear();
+        self.shelf();
         let mut y = y;
         draw::text(c, greeting(), rect(x, y, w, 44.0), 32.0, 800, p.t1, Align::Left);
         y += 60.0;
         // quick tiles: liked songs and the playlists
         let mut tiles: Vec<Card> = Vec::new();
-        if !self.lib.liked().is_empty() {
+        if self.lib.tracks.values().any(|t| t.liked) {
             tiles.push(Card { kind: CardKind::Liked, title: tr("Liked songs").into(), sub: String::new(), cover: None });
         }
         let ids: Vec<String> = self.lib.playlists.iter().map(|pl| pl.id.clone()).collect();
@@ -348,18 +409,7 @@ impl App {
             y = self.cards_grid(c, x, y, w, page, mixes, false, false);
         }
         // recently added albums
-        let albums: Vec<Card> = self
-            .lib
-            .albums()
-            .into_iter()
-            .take(12)
-            .map(|(ar, al, keys)| Card {
-                kind: CardKind::Album(format!("{}\u{1}{}", ar.split([',', '&']).next().unwrap_or("").trim().to_lowercase(), al.to_lowercase())),
-                title: al,
-                sub: ar,
-                cover: keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source),
-            })
-            .collect();
+        let albums: Vec<Card> = self.shelf.albums.iter().take(12).map(Self::album_card).collect();
         if !albums.is_empty() {
             y = self.section(c, x, y, w, tr("Recently added"));
             y = self.cards_grid(c, x, y, w, page, albums, false, false);
@@ -449,17 +499,8 @@ impl App {
         let p = self.pal.clone();
         self.cards.clear();
         draw::text(c, tr("Albums"), rect(x, y, w, 50.0), 34.0, 800, p.t1, Align::Left);
-        let cards: Vec<Card> = self
-            .lib
-            .albums()
-            .into_iter()
-            .map(|(ar, al, keys)| Card {
-                kind: CardKind::Album(format!("{}\u{1}{}", ar.split([',', '&']).next().unwrap_or("").trim().to_lowercase(), al.to_lowercase())),
-                title: al,
-                sub: ar,
-                cover: keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source),
-            })
-            .collect();
+        self.shelf();
+        let cards: Vec<Card> = self.shelf.albums.iter().map(Self::album_card).collect();
         if cards.is_empty() {
             c.text(tr("No results"), rect(x, y + 70.0, w, 24.0), Font::Body, p.t3, Align::Left);
             return y + 120.0 + self.scroll;
@@ -471,19 +512,16 @@ impl App {
         let p = self.pal.clone();
         self.cards.clear();
         draw::text(c, tr("Artists"), rect(x, y, w, 50.0), 34.0, 800, p.t1, Align::Left);
-        let list = self.lib.artists();
-        let cards: Vec<Card> = list
-            .into_iter()
-            .map(|(name, n)| {
-                let lower = name.to_lowercase();
-                let cover =
-                    self.lib.tracks.values().filter(|t| t.artist.to_lowercase().starts_with(&lower)).min_by(|a, b| a.key.cmp(&b.key)).and_then(art::source);
-                Card {
-                    kind: CardKind::Artist(name.clone()),
-                    title: name,
-                    sub: if n == 1 { tr("1 song").into() } else { fill(tr("{n} songs"), &[&n.to_string()]) },
-                    cover,
-                }
+        self.shelf();
+        let cards: Vec<Card> = self
+            .shelf
+            .artists
+            .iter()
+            .map(|(name, n, cover)| Card {
+                kind: CardKind::Artist(name.clone()),
+                title: name.clone(),
+                sub: if *n == 1 { tr("1 song").into() } else { fill(tr("{n} songs"), &[&n.to_string()]) },
+                cover: cover.clone(),
             })
             .collect();
         if cards.is_empty() {
@@ -540,11 +578,11 @@ impl App {
         let ty = if kind.is_empty() && !matches!(self.view, View::Liked) { y } else { y + 74.0 };
         draw::text(c, &title, rect(hx, ty, hw, size * 1.4), size, 800, p.t1, Align::Left);
         let (total, all_local) = match self.rows_sum {
-            Some((at, total, local)) if at.elapsed() < std::time::Duration::from_secs(2) => (total, local),
-            _ => {
+            Some(sum) => sum,
+            None => {
                 let total: f64 = keys.iter().filter_map(|k| self.lib.tracks.get(k)).map(|t| t.dur).sum();
                 let local = keys.iter().all(|k| self.lib.tracks.get(k).is_some_and(|t| t.local()));
-                self.rows_sum = Some((std::time::Instant::now(), total, local));
+                self.rows_sum = Some((total, local));
                 (total, local)
             }
         };
@@ -915,14 +953,7 @@ impl App {
                 self.prepare_next();
             }
             Hit::Timer => {
-                let mut items: Vec<(String, MenuAct)> = vec![(tr("Sleep timer").into(), MenuAct::Header)];
-                for m in [15, 30, 45, 60, 90] {
-                    items.push((fill(tr("Stop in {n} min"), &[&m.to_string()]), MenuAct::Sleep(m)));
-                }
-                items.push((tr("End of song").into(), MenuAct::SleepEnd));
-                if self.sleep_at.is_some() || self.sleep_end_of_song {
-                    items.push((tr("Off").into(), MenuAct::SleepOff));
-                }
+                let items = self.sleep_items();
                 self.menu = Some(Menu { x: p.x - 100.0, y: p.y - 10.0, items });
             }
             Hit::Outputs => self.outputs_menu(p.x - 120.0, p.y - 10.0),
@@ -1171,12 +1202,45 @@ impl App {
         }
         items.push((tr("Add to playlist").into(), MenuAct::Header));
         items.push(("+ ".to_string() + tr("New playlist"), MenuAct::NewPlaylistWith(k.clone())));
-        for pl in self.lib.playlists.iter().take(8) {
-            items.push((format!("   {}", pl.name), MenuAct::AddTo(k.clone(), pl.id.clone())));
-        }
+        // as many playlists as the window holds, then the others a menu further (before: the first 8 only, the newer
+        // ones could never get a song from here)
+        let fit = Self::menu_room(self.win_h).saturating_sub(items.len());
+        self.more_playlists(&mut items, &k, 0, fit, p);
         self.menu = Some(Menu { x: p.x, y: p.y, items });
         self.menu_sel = None;
         cx.repaint();
+    }
+
+    /// The sleep timer's lines: its own button's menu, and the end of "Play on" when the bar has no room for the button.
+    pub(super) fn sleep_items(&self) -> Vec<(String, MenuAct)> {
+        let mut items: Vec<(String, MenuAct)> = vec![(tr("Sleep timer").into(), MenuAct::Header)];
+        for m in [15, 30, 45, 60, 90] {
+            items.push((fill(tr("Stop in {n} min"), &[&m.to_string()]), MenuAct::Sleep(m)));
+        }
+        items.push((tr("End of song").into(), MenuAct::SleepEnd));
+        if self.sleep_at.is_some() || self.sleep_end_of_song {
+            items.push((tr("Off").into(), MenuAct::SleepOff));
+        }
+        items
+    }
+
+    /// How many lines a menu can have in a window this high (paint_menu: lines of 22 px at the least).
+    fn menu_room(h: f32) -> usize {
+        (((h - 28.0) / 22.0).floor() as usize).max(6)
+    }
+
+    /// The playlists from `from` on that fit in `fit` lines, as "add to" lines; a last "More playlists" line when
+    /// some are left.
+    fn more_playlists(&self, items: &mut Vec<(String, MenuAct)>, k: &str, from: usize, fit: usize, p: Pt) {
+        let all = self.lib.playlists.len();
+        let from = from.min(all);
+        let end = if all - from <= fit { all } else { from + fit.saturating_sub(1).max(1) };
+        for pl in &self.lib.playlists[from..end.min(all)] {
+            items.push((format!("   {}", pl.name), MenuAct::AddTo(k.to_string(), pl.id.clone())));
+        }
+        if end < all {
+            items.push((format!("   {}", tr("More playlists…")), MenuAct::MorePlaylists(k.to_string(), end, p.x, p.y)));
+        }
     }
 
     pub fn playlist_menu(&mut self, id: &str, p: Pt, cx: &mut Cx) {
@@ -1218,6 +1282,14 @@ impl App {
                 self.say(tr("Added to the queue"), cx);
             }
             MenuAct::AddTo(k, id) => self.add_to_playlist(&k, &id, cx),
+            MenuAct::MorePlaylists(k, from, x, y) => {
+                let mut items = vec![(tr("Add to playlist").to_string(), MenuAct::Header)];
+                let fit = Self::menu_room(self.win_h) - 1;
+                self.more_playlists(&mut items, &k, from, fit, Pt { x, y });
+                self.menu = Some(Menu { x, y, items });
+                self.menu_sel = None;
+                cx.repaint();
+            }
             MenuAct::NewPlaylistWith(k) => {
                 self.modal = Some(Modal::NewPlaylist { with: Some(k) });
                 self.modal_text = fill(tr("My playlist #{n}"), &[&(self.lib.playlists.len() + 1).to_string()]);

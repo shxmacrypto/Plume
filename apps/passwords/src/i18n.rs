@@ -134,6 +134,9 @@ fn fr(en: &str) -> Option<&'static str> {
         "Imported: {n}. Already in the vault: {d}. Delete the CSV file: it holds your passwords in clear." => {
             "Importés : {n}. Déjà dans le coffre : {d}. Supprimez le fichier CSV : il contient vos mots de passe en clair."
         }
+        "Imported: {n}. Already in the vault: {d}. Left out (no password or notes): {s}. Delete the CSV file: it holds your passwords in clear." => {
+            "Importés : {n}. Déjà dans le coffre : {d}. Laissés de côté (sans mot de passe ni notes) : {s}. Supprimez le fichier CSV : il contient vos mots de passe en clair."
+        }
         "Import…" => "Importer…",
         "It cannot be brought back." => "Impossible de le récupérer ensuite.",
         "It cannot be recovered if you forget it" => "Impossible de le récupérer si vous l'oubliez",
@@ -174,6 +177,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Nothing is sent anywhere: the vault stays on this PC." => "Rien n'est envoyé nulle part : le coffre reste sur ce PC.",
         "Nothing matches your search." => "Aucun résultat.",
         "Open Plume Passwords" => "Ouvrir Plume Passwords",
+        "Opening the backup…" => "Ouverture de la sauvegarde…",
         "Or press {key} in the other window." => "Ou appuyez sur {key} dans l'autre fenêtre.",
         "Enter types the chosen login." => "Entrée saisit l'identifiant choisi.",
         "Types into “{w}”." => "Saisit dans « {w} ».",
@@ -266,6 +270,10 @@ fn fr(en: &str) -> Option<&'static str> {
         "space" => "espace",
         "{n} bits of randomness" => "{n} bits d'aléatoire",
         "Restored from the backup: {n}." => "Restaurés depuis la sauvegarde : {n}.",
+        "Restored from the backup: {n}. Left out, made by a newer Plume Passwords: {k}." => {
+            "Restaurés depuis la sauvegarde : {n}. Laissés de côté, créés par un Plume Passwords plus récent : {k}."
+        }
+        "This vault needs a newer Plume Passwords." => "Ce coffre demande un Plume Passwords plus récent.",
         "{n} s" => "{n} s",
         _ => return None,
     })

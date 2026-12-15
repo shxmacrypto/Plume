@@ -215,6 +215,24 @@ pub enum Drag {
         target: Option<transfer::Target>,
         copy: bool,
     },
+    /// Des éléments d'un serveur (chemin sur le serveur, dossier ?) glissés dans la fenêtre vers un dossier de ce
+    /// PC, qui les recevrait par un téléchargement.
+    Download {
+        server: String,
+        items: Vec<(String, bool)>,
+        target: Option<PathBuf>,
+    },
+    /// Bouton enfoncé sur l'onglet `id`, attrapé à `grab` de son bord gauche : il changera de place si la souris bouge.
+    TabWait {
+        start: Pt,
+        id: u64,
+        grab: f32,
+    },
+    /// L'onglet `id` est tiré vers sa nouvelle place ; les autres s'écartent à mesure.
+    TabMove {
+        id: u64,
+        grab: f32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -378,6 +396,8 @@ pub struct App {
     /// Défilement de la barre latérale, et hauteur de son contenu.
     pub nav_scroll: f32,
     pub nav_h: f32,
+    /// Largeur des onglets à la dernière image (pour savoir où va un onglet tiré).
+    tab_w: f32,
 }
 
 /// L'ordre des résultats de recherche pour la colonne de tri choisie.
@@ -445,6 +465,7 @@ impl App {
             gone: vec![],
             nav_scroll: 0.0,
             nav_h: 0.0,
+            tab_w: 0.0,
             set,
         };
         app.reload_places();
@@ -1086,6 +1107,39 @@ impl App {
         }
     }
 
+    /// Met l'onglet `from` à la place `to` (les autres glissent d'une place) ; l'onglet actif reste le même.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        let n = self.tabs.len();
+        if from >= n || n < 2 {
+            return;
+        }
+        let to = to.min(n - 1);
+        if to == from {
+            return;
+        }
+        let active = self.tabs[self.cur].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.cur = self.tabs.iter().position(|t| t.id == active).unwrap_or(0);
+        // les numéros d'onglets ont changé : ce qui était survolé ne l'est plus forcément
+        self.hover = None;
+        self.win.repaint();
+    }
+
+    /// Un onglet tiré : sa place suit le pointeur (`x`), d'après la largeur des onglets à l'écran.
+    fn tab_drag_to(&mut self, id: u64, grab: f32, x: f32) {
+        let Some(from) = self.tabs.iter().position(|t| t.id == id) else {
+            self.drag = Drag::None;
+            return;
+        };
+        let step = if self.tab_w > 0.0 { self.tab_w } else { m::TAB_W } + 4.0;
+        // la place dont le milieu est le plus proche du milieu de l'onglet tiré
+        let middle = x - grab + (step - 4.0) / 2.0 - PAD;
+        let slot = (middle / step).floor().clamp(0.0, (self.tabs.len() - 1) as f32) as usize;
+        self.move_tab(from, slot);
+        self.win.repaint();
+    }
+
     // ───────────────────────── liste : défilement, clavier ─────────────────────────
 
     /// Fait défiler la liste juste assez pour montrer la ligne `row`.
@@ -1573,7 +1627,14 @@ impl App {
                 match id {
                     Some(Id::Nav(i)) => self.nav_down(i, p),
                     Some(Id::Search) => self.start_search_edit(),
-                    Some(Id::Tab(i)) => self.activate_tab(i),
+                    Some(Id::Tab(i)) => {
+                        self.activate_tab(i);
+                        // tiré, l'onglet changera de place
+                        if let Some(tab) = self.tabs.get(i) {
+                            let left = self.hits.rect_of(|h| *h == Id::Tab(i)).map_or(p.x, |r| r.x);
+                            self.drag = Drag::TabWait { start: p, id: tab.id, grab: p.x - left };
+                        }
+                    }
                     Some(Id::Row(r)) => self.row_down(r, p, clicks, mods, cx),
                     Some(Id::List) => {
                         if !mods.ctrl && !mods.shift {
@@ -1680,6 +1741,21 @@ impl App {
         match &self.drag {
             Drag::None => self.set_hover(p, cx),
             Drag::Files { .. } => self.files_move(p, mods, cx),
+            Drag::Download { .. } => self.download_move(p, cx),
+            Drag::TabWait { start, id, grab } => {
+                if (start.x - p.x).abs() > 4.0 {
+                    let (id, grab) = (*id, *grab);
+                    self.pressed = None;
+                    self.drag = Drag::TabMove { id, grab };
+                    self.tab_drag_to(id, grab, p.x);
+                    cx.repaint();
+                }
+            }
+            Drag::TabMove { id, grab } => {
+                let (id, grab) = (*id, *grab);
+                self.tab_drag_to(id, grab, p.x);
+                cx.repaint();
+            }
             Drag::NavWait { start, row } => {
                 if far(*start) {
                     let row = *row;
@@ -1756,7 +1832,10 @@ impl App {
                     self.collapse_on_up = None;
                     self.pressed = None;
                     self.start_item_drag(row);
-                    self.files_move(p, mods, cx);
+                    match self.drag {
+                        Drag::Download { .. } => self.download_move(p, cx),
+                        _ => self.files_move(p, mods, cx),
+                    }
                 }
             }
         }
@@ -1799,6 +1878,7 @@ impl App {
             Drag::Lasso { .. } => cx.timer(TIMER_LASSO, None),
             Drag::NavSplit | Drag::Col { .. } => self.set.save(),
             Drag::Files { paths, .. } => self.files_drop(p, mods, paths),
+            Drag::Download { server, items, .. } => self.download_drop(p, server, items),
             // un clic sur un élément déjà sélectionné parmi d'autres : il reste seul sélectionné
             Drag::PanelItem { id, row, .. } if !mods.ctrl && !mods.shift => {
                 if let Some(pn) = self.panel_mut(id) {
@@ -1921,6 +2001,19 @@ impl App {
         if tab.stale || row >= tab.rows() {
             return;
         }
+        // d'un serveur : vers un dossier de ce PC, par un téléchargement
+        if let Location::Remote { server, path } = &tab.loc {
+            if path.is_empty() {
+                return;
+            }
+            let rows = if tab.item(row).sel { tab.selected_rows() } else { vec![row] };
+            let items = rows.iter().map(|&r| tab.item(r)).map(|it| (crate::shell::sftp::join(path, &it.name), it.is_dir())).collect();
+            let server = server.clone();
+            self.panel_close_on_up = false;
+            self.pressed = None;
+            self.drag = Drag::Download { server, items, target: None };
+            return;
+        }
         let paths: Vec<PathBuf> = if tab.item(row).sel { tab.selected_paths() } else { tab.path_of(row).into_iter().collect() };
         self.start_files_drag(paths);
     }
@@ -1973,6 +2066,9 @@ impl App {
                 let n = self.tabs.len();
                 self.activate_tab(if shift { (self.cur + n - 1) % n } else { (self.cur + 1) % n });
             }
+            // Ctrl+Maj+Page précédente / suivante : l'onglet actif change de place (comme dans les navigateurs)
+            K_PRIOR if ctrl && shift && !alt => self.move_tab(self.cur, self.cur.saturating_sub(1)),
+            K_NEXT if ctrl && shift && !alt => self.move_tab(self.cur, self.cur + 1),
             v if ctrl && !shift && (letter('1')..=letter('9')).contains(&v) => {
                 let n = (v - letter('1')) as usize;
                 self.activate_tab(if n == 8 { self.tabs.len() - 1 } else { n });

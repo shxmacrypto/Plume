@@ -152,6 +152,7 @@ fn main() {
     let hwnd_v = hwnd.0 as isize;
     let s_open = i18n::tr("Open");
     let s_quit = i18n::tr("Quit");
+    let sender = win.sender();
     win.set_hook(Some(Rc::new(move |msg, _wp, lp| {
         let hwnd = HWND(hwnd_v as _);
         match msg {
@@ -162,6 +163,14 @@ fn main() {
             sys::WM_TRAY => {
                 match lp.0 as u32 {
                     WM_LBUTTONUP | WM_LBUTTONDBLCLK => sys::show(hwnd, true),
+                    // a reminder shown as a Windows notification was clicked: its day (once this message is over)
+                    sys::BALLOON_CLICK => {
+                        sender.send(|h, cx| {
+                            if let Some(app) = ui::with_app(h) {
+                                app.toast_clicked(cx);
+                            }
+                        });
+                    }
                     WM_RBUTTONUP | WM_CONTEXTMENU => match sys::tray_menu(hwnd, s_open, s_quit) {
                         sys::MENU_OPEN => sys::show(hwnd, true),
                         sys::MENU_QUIT => {

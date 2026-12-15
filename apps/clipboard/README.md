@@ -17,7 +17,8 @@ forever, snippets you type often, and a small panel that pastes them into any ap
 - **Snippets**: named texts with a trigger like `;sig`. Type the trigger in the panel and Enter pastes the snippet.
 - **The window**: the whole history with filters (all, text, links, pictures, files, pinned) and a search, the
   snippet editor, and the settings (shortcut, how many items and how long, largest picture, pictures and files on or
-  off, encryption, pause, ignored apps, paste after picking, start with Windows, theme, language).
+  off, encryption, pause, ignored apps, paste after picking, start with Windows, theme, language: the one chosen in
+  Plume Suite or Windows', or any of Plume's eleven languages, each under its own name).
 - **Limits**: items kept (100 to 5000), days kept (1 day to always), largest picture (2 to 50 MB). Copying the same
   thing again moves it to the top instead of adding it twice. Pins never count and never expire.
 - Closing the window keeps it running with its icon near the clock (Open, Open the panel, Pause, Quit).
@@ -30,7 +31,8 @@ forever, snippets you type often, and a small panel that pastes them into any ap
   file name), an **IP address** (IPv4 or IPv6, alone or with a port), or a **key** (API keys and tokens with a
   well-known prefix such as `sk-`, `ghp_`, `xoxb-`, `AKIA`, JWTs, private-key blocks).
 - It shows as `••••••••••` with its kind, in the window and in the panel. The eye button shows it while it is held,
-  or for 5 seconds after a click. The search never looks at what it hides. Pasting it pastes the real value.
+  or for 5 seconds after a click. The search never looks at what it hides. Pasting it pastes the real value,
+  marked so that Windows' own clipboard history (Win+V) and cloud clipboard do not keep it.
 - It is always sealed on disk with DPAPI (even when the history is not encrypted), without its formatting, kept only
   a short time (1 hour by default, 5 minutes to 1 day), pinned only after a question, and never made into a snippet.
 - Settings: each kind on or off, the keep time, "Never keep sensitive items" (skipped like private content), and
@@ -49,6 +51,12 @@ forever, snippets you type often, and a small panel that pastes them into any ap
 
 - Everything stays in `%LOCALAPPDATA%\Plume\Clipboard`: `history.dat` (sealed by Windows for your account with DPAPI,
   the default) or `history.json`, `images\` (the pictures, sealed the same way), and `settings.json`.
+- The history is written a moment after each change on a thread of its own (the window never waits for it, however
+  large the history), and once more at quit, waited for. Pictures that no history refers to (left by a crash between
+  a copy and its save) are deleted at start, unless a history set aside because it could not be read
+  (`history.dat.bad`…) is still in the folder.
+- A history or a `settings.json` that cannot be read is moved aside (`.bad`), never written over; if another program
+  holds it so that it cannot even be moved, nothing is saved over it until the next start.
 - **Nothing goes online.** Plume Clipboard opens no network connection.
 
 ## Running it
@@ -85,7 +93,7 @@ environment keeps the user's clipboard, keyboard and settings out of it:
 | `PLUME_CLIPBOARD_RUN_KEY` | the registry key for "start with Windows" (test builds) |
 | `PLUME_CLIPBOARD_NOACTIVATE` | windows and panel show without taking the keyboard |
 | `PLUME_CLIPBOARD_LISTEN=0` | the clipboard is not watched (the user's copies stay out of the test) |
-| `PLUME_SUITE_THEME`, `PLUME_SUITE_LANG` | theme and language |
+| `PLUME_SUITE_THEME`, `PLUME_SUITE_LANG` | theme (`dark`, `light`) and language (`en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `tr`, `ja`, `zh`) when the settings say "System" |
 
 The socket's `roundtrip` command is the one moment a test touches the real clipboard: it saves every format on it,
 writes an item (marked private, so Windows' own clipboard history skips it), reads it back, and puts everything

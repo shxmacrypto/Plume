@@ -4,7 +4,10 @@
 //! so the file gets smaller). An export never replaces a file: "name (2).png" and so on.
 
 use crate::engine::img::Img;
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Borrow,
+    path::{Path, PathBuf},
+};
 use windows::{
     Win32::{
         Foundation::GENERIC_READ,
@@ -91,12 +94,12 @@ pub fn open(path: &Path) -> Result<Img, String> {
             src = r.into();
         }
         let conv = wic.CreateFormatConverter().map_err(|e| e.message())?;
-        conv.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).map_err(|e| e.message())?;
+        conv.Initialize(&src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).map_err(|e| e.message())?;
         let (mut cw, mut ch) = (0, 0);
         conv.GetSize(&mut cw, &mut ch).map_err(|e| e.message())?;
         let mut data = vec![0u8; cw as usize * ch as usize * 4];
         conv.CopyPixels(std::ptr::null(), cw * 4, &mut data).map_err(|e| e.message())?;
-        Ok(Img::from_bgra_premul(cw, ch, &data))
+        Ok(Img::from_bgra(cw, ch, &data))
     }
 }
 
@@ -118,12 +121,12 @@ pub fn decode_bytes(bytes: &[u8], max: u32) -> Option<Img> {
             src = s.into();
         }
         let conv = wic.CreateFormatConverter().ok()?;
-        conv.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
+        conv.Initialize(&src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
         let (mut cw, mut ch) = (0, 0);
         conv.GetSize(&mut cw, &mut ch).ok()?;
         let mut data = vec![0u8; cw as usize * ch as usize * 4];
         conv.CopyPixels(std::ptr::null(), cw * 4, &mut data).ok()?;
-        Some(Img::from_bgra_premul(cw, ch, &data))
+        Some(Img::from_bgra(cw, ch, &data))
     }
 }
 
@@ -164,12 +167,20 @@ pub fn unique(path: &Path) -> PathBuf {
 }
 
 /// Writes the picture (never over an existing file). `quality` 1 to 100 (JPEG, WebP). Returns the path written.
+#[cfg(test)]
 pub fn export(img: &Img, path: &Path, format: Format, quality: u32) -> Result<PathBuf, String> {
+    export_bands(img.w, img.h, std::iter::once(img), path, format, quality)
+}
+
+/// Writes a picture `w` × `h` handed over in bands of rows, top first, each `w` wide (never over an existing file).
+/// PNG and JPEG go to the encoder band by band, so a big export never holds the whole picture; WebP's encoder takes
+/// it whole. `quality` 1 to 100 (JPEG, WebP). Returns the path written.
+pub fn export_bands<B: Borrow<Img>>(w: u32, h: u32, bands: impl IntoIterator<Item = B>, path: &Path, format: Format, quality: u32) -> Result<PathBuf, String> {
     let path = unique(path);
     let tmp = path.with_extension("plume-tmp");
     let r = match format {
-        Format::Webp => write_webp(img, &tmp, quality),
-        _ => write_wic(img, &tmp, format, quality),
+        Format::Webp => whole(w, h, bands).and_then(|img| write_webp(&img, &tmp, quality)),
+        _ => write_wic(w, h, bands, &tmp, format, quality),
     };
     if let Err(e) = r {
         let _ = std::fs::remove_file(&tmp);
@@ -182,6 +193,24 @@ pub fn export(img: &Img, path: &Path, format: Format, quality: u32) -> Result<Pa
         e.to_string()
     })?;
     Ok(path)
+}
+
+/// The bands put together.
+fn whole<B: Borrow<Img>>(w: u32, h: u32, bands: impl IntoIterator<Item = B>) -> Result<Img, String> {
+    let mut img = Img::new(w, h);
+    let mut at = 0;
+    for b in bands {
+        let b = b.borrow();
+        if b.w != w || at + b.data.len() > img.data.len() {
+            return Err("band size".into());
+        }
+        img.data[at..at + b.data.len()].copy_from_slice(&b.data);
+        at += b.data.len();
+    }
+    if at != img.data.len() {
+        return Err("rows missing".into());
+    }
+    Ok(img)
 }
 
 fn write_webp(img: &Img, path: &Path, quality: u32) -> Result<(), String> {
@@ -210,22 +239,10 @@ fn write_webp(img: &Img, path: &Path, quality: u32) -> Result<(), String> {
     }
 }
 
-fn write_wic(img: &Img, path: &Path, format: Format, quality: u32) -> Result<(), String> {
+fn write_wic<B: Borrow<Img>>(w: u32, h: u32, bands: impl IntoIterator<Item = B>, path: &Path, format: Format, quality: u32) -> Result<(), String> {
     let wic = wic()?;
     let jpeg = format == Format::Jpeg;
-    // JPEG has no transparency: on white
-    let mut bgra = img.to_bgra_premul();
-    if jpeg {
-        for p in bgra.as_chunks_mut::<4>().0.iter_mut() {
-            let a = p[3] as u32;
-            for c in &mut p[..3] {
-                *c = (*c as u32 + (255 - a)).min(255) as u8;
-            }
-            p[3] = 255;
-        }
-    }
     unsafe {
-        let bmp = wic.CreateBitmapFromMemory(img.w, img.h, &GUID_WICPixelFormat32bppPBGRA, img.w * 4, &bgra).map_err(|e| e.message())?;
         let stream = wic.CreateStream().map_err(|e| e.message())?;
         stream.InitializeFromFilename(&HSTRING::from(path), windows::Win32::Foundation::GENERIC_WRITE.0).map_err(|e| e.message())?;
         let container: GUID = if jpeg { GUID_ContainerFormatJpeg } else { GUID_ContainerFormatPng };
@@ -242,12 +259,41 @@ fn write_wic(img: &Img, path: &Path, format: Format, quality: u32) -> Result<(),
             let _ = bag.Write(1, &opt, &v);
         }
         frame.Initialize(bag.as_ref()).map_err(|e| e.message())?;
-        frame.SetSize(img.w, img.h).map_err(|e| e.message())?;
-        let mut fmt = if jpeg { GUID_WICPixelFormat24bppBGR } else { GUID_WICPixelFormat32bppBGRA };
+        frame.SetSize(w, h).map_err(|e| e.message())?;
+        // the encoders' own formats (PNG and JPEG take these as they are): the rows go in as they are drawn
+        let want = if jpeg { GUID_WICPixelFormat24bppBGR } else { GUID_WICPixelFormat32bppBGRA };
+        let mut fmt = want;
         frame.SetPixelFormat(&mut fmt).map_err(|e| e.message())?;
-        let conv = wic.CreateFormatConverter().map_err(|e| e.message())?;
-        conv.Initialize(&bmp, &fmt, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).map_err(|e| e.message())?;
-        frame.WriteSource(&conv, std::ptr::null()).map_err(|e| e.message())?;
+        if fmt != want {
+            return Err("pixel format".into());
+        }
+        let mut rows = 0;
+        for b in bands {
+            let b = b.borrow();
+            if b.w != w || rows + b.h > h {
+                return Err("band size".into());
+            }
+            // straight pixels: the colour of faint pixels is not rounded away; JPEG has no transparency: on white
+            let px: Vec<u8> = if jpeg {
+                b.data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| {
+                        let a = p[3] as u32;
+                        let on_white = |c: u8| ((c as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
+                        [on_white(p[2]), on_white(p[1]), on_white(p[0])]
+                    })
+                    .collect()
+            } else {
+                b.to_bgra()
+            };
+            frame.WritePixels(b.h, w * if jpeg { 3 } else { 4 }, &px).map_err(|e| e.message())?;
+            rows += b.h;
+        }
+        if rows != h {
+            return Err("rows missing".into());
+        }
         frame.Commit().map_err(|e| e.message())?;
         enc.Commit().map_err(|e| e.message())?;
     }
@@ -295,6 +341,71 @@ mod tests {
         assert_eq!(open(&p).unwrap().get(3, 3)[3], 0);
         let p = export(&clear, &dir.join("clear.jpg"), Format::Jpeg, 100).unwrap();
         assert!(open(&p).unwrap().get(3, 3)[0] > 250);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// W2b: a picture handed to the encoder in bands of rows is the picture written whole, in every format; bands
+    /// that do not make the picture are refused and leave no file.
+    #[test]
+    fn a_picture_written_in_bands_is_the_whole_picture() {
+        com();
+        let dir = std::env::temp_dir().join(format!("plume-create-wic-bands-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (37u32, 50u32);
+        let mut img = Img::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                img.set(x, y, [(x * 7) as u8, (y * 5) as u8, ((x + y) * 3) as u8, if y % 9 == 0 { 255 } else { 40 + (y * 4) as u8 }]);
+            }
+        }
+        let bands: Vec<Img> = (0..h).step_by(7).map(|y| img.crop(0, y, w, 7.min(h - y))).collect();
+        assert_eq!(bands.len(), 8);
+        for f in [Format::Png, Format::Jpeg, Format::Webp] {
+            let whole = open(&export(&img, &dir.join(format!("whole.{}", f.ext())), f, 100).unwrap()).unwrap();
+            let p = export_bands(w, h, &bands, &dir.join(format!("bands.{}", f.ext())), f, 100).unwrap();
+            let parts = open(&p).unwrap();
+            assert_eq!((parts.w, parts.h), (w, h), "{f:?}");
+            assert!(parts.data == whole.data, "{f:?}: the bands differ from the whole");
+            if f == Format::Png {
+                assert!(parts.data == img.data, "png: not the pixels given");
+            }
+            // bands too narrow, or too few rows: refused, nothing left behind
+            let narrow = [img.crop(0, 0, w - 1, h)];
+            assert!(export_bands(w, h, &narrow, &dir.join(format!("narrow.{}", f.ext())), f, 100).is_err(), "{f:?}");
+            assert!(export_bands(w, h, &bands[..7], &dir.join(format!("short.{}", f.ext())), f, 100).is_err(), "{f:?}");
+        }
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        left.sort();
+        assert_eq!(left, ["bands.jpg", "bands.png", "bands.webp", "whole.jpg", "whole.png", "whole.webp"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A5: the colour of a faint pixel survives an export and an opening (it went through 8-bit premultiplied
+    /// pixels: at alpha 3, red 200 came back as 170); JPEG puts it on white in proportion.
+    #[test]
+    fn faint_pixels_keep_their_colour() {
+        com();
+        let dir = std::env::temp_dir().join(format!("plume-create-wic-faint-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut img = Img::filled(4, 2, [200, 100, 50, 3]);
+        img.set(1, 0, [10, 240, 130, 20]);
+        img.set(2, 0, [255, 255, 255, 1]);
+        img.set(3, 0, [90, 60, 30, 255]);
+        let p = export(&img, &dir.join("faint.png"), Format::Png, 100).unwrap();
+        let back = open(&p).unwrap();
+        for (x, y) in [(0, 0), (1, 0), (2, 0), (3, 0), (0, 1)] {
+            assert_eq!(back.get(x, y), img.get(x, y), "png {x},{y}");
+        }
+        // the logo and the clipboard decode the same way
+        let bytes = std::fs::read(&p).unwrap();
+        assert_eq!(decode_bytes(&bytes, 64).unwrap().data, img.data);
+        let p = export(&Img::filled(16, 16, [10, 240, 130, 20]), &dir.join("faint.jpg"), Format::Jpeg, 100).unwrap();
+        let j = open(&p).unwrap().get(8, 8);
+        // 20/255 of (10, 240, 130) over white: about (236, 254, 245)
+        let want = [236i32, 254, 245];
+        assert!(j.iter().zip(want).all(|(a, b)| (*a as i32 - b).abs() <= 4), "jpeg {j:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

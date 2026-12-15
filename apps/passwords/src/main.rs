@@ -6,6 +6,7 @@
 //   plume-passwords.exe --unregister    no more start with Windows, and the running Plume Passwords quits (uninstall)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alloc;
 mod autotype;
 mod clip;
 mod csv;

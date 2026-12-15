@@ -16,6 +16,8 @@ os.makedirs(OUT, exist_ok=True)
 
 class Mail:
     def __init__(self, port=47841, profile="prof-mail", fresh=True, env=None):
+        # MAIL_PORT_SHIFT moves every test port (several test runs on one PC)
+        port += int(os.environ.get("MAIL_PORT_SHIFT") or 0)
         prof = os.path.join(OUT, profile)
         if fresh and os.path.isdir(prof):
             shutil.rmtree(prof, ignore_errors=True)

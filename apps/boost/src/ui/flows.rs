@@ -235,6 +235,7 @@ impl App {
                             cx.timer(KEEP_TIMER, Some(250));
                         }
                         Ok(Done::Restored { changed, fails }) => {
+                            app.sync_signin();
                             let msg = if fails.is_empty() {
                                 fill(tf("Snapshot restored: {} settings put back.", "Instantané restauré : {} réglages remis."), &[&changed.to_string()])
                             } else {
@@ -533,12 +534,12 @@ impl App {
                 let r = revert_guard(&self.be, &g);
                 Guard::clear();
                 self.set.gpu_signin_blocked = true;
-                self.set.gpu_notice = reason.text().to_string();
+                self.set.gpu_notice = reason.code().to_string();
                 self.set.save();
                 self.note(format!("guard: reverted {} ({reason:?}): {r:?}", g.card));
                 self.draft = None;
                 self.reload_gpu();
-                self.modal = Some(Modal::GpuReverted { reason: reason.text().to_string() });
+                self.modal = Some(Modal::GpuReverted { reason });
                 cx.repaint();
             }
         }
@@ -608,6 +609,18 @@ impl App {
             }
             Ok(()) => self.say(tf("No longer applied at sign-in.", "N'est plus appliqué à la connexion."), cx),
             Err(f) => self.say(f.text(), cx),
+        }
+    }
+
+    /// After an undo or a restored snapshot: when the Run value is gone, no profile is applied at sign-in any more,
+    /// so none is shown as chosen.
+    pub fn sync_signin(&mut self) {
+        if self.profiles.signin.is_some() && self.be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_none() {
+            let mut ps = Profiles::load();
+            ps.signin = None;
+            ps.save();
+            self.profiles = ps;
+            self.note("signin: Run value gone, cleared".to_string());
         }
     }
 
@@ -716,10 +729,20 @@ pub fn guard_headless(be: &Shared) -> Option<crate::gpu::Reason> {
             Guard::clear();
             let mut s = crate::settings::Settings::load();
             s.gpu_signin_blocked = true;
-            s.gpu_notice = r.text().to_string();
+            s.gpu_notice = r.code().to_string();
             s.save();
             Some(r)
         }
+    }
+}
+
+/// For the headless `--undo-all`: when the Run value is gone, no profile is kept as chosen for sign-in (what
+/// [`App::sync_signin`] does in the window).
+pub fn signin_headless(be: &Shared) {
+    let mut ps = Profiles::load();
+    if ps.signin.is_some() && be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_none() {
+        ps.signin = None;
+        ps.save();
     }
 }
 

@@ -125,13 +125,22 @@ impl AccountForm {
 pub const KEPT: &str = "unsent";
 /// Pièces jointes d'un message au plus : au-delà, la plupart des serveurs le refusent.
 const FILES_MOST: u64 = 25 * 1024 * 1024;
+/// Les champs de la boîte « Nouveau message » dans l'ordre de Tab : À, Cc, Cci, objet, texte.
+const COMPOSE_ORDER: [usize; 5] = [0, 1, 4, 2, 3];
+/// La place du nom « Cci » devant son champ.
+const BCC_LABEL: f32 = 44.0;
+
+/// Le champ d'adresses où vont les adresses proposées : celui que l'on remplit (À, Cc ou Cci).
+fn address_field(active: usize) -> usize {
+    if active == 4 { 4 } else { active.min(1) }
+}
 
 pub struct ComposeForm {
     pub account: usize,
-    /// À, Cc, objet, texte.
-    pub fields: [String; 4],
+    /// À, Cc, objet, texte, Cci (la copie cachée, à côté de Cc).
+    pub fields: [String; 5],
     /// Ce que contenait la boîte à l'ouverture (ou au dernier brouillon gardé) : y a-t-il du neuf à garder ?
-    pub initial: [String; 4],
+    pub initial: [String; 5],
     pub initial_files: usize,
     /// Le brouillon gardé sur le serveur que ce message remplacera : (dossier, numéro).
     pub draft: Option<(String, u32)>,
@@ -310,7 +319,8 @@ impl App {
         }
         let account = self.cur.as_ref().map_or(0, |c| c.0);
         let mut form = ComposeForm::empty(account);
-        form.fields = [m.to, m.cc, m.subject, format!("{}{}", m.body, self.signature_block(account))];
+        // la copie cachée d'un lien n'est jamais reprise : quelqu'un d'autre l'aurait choisie à votre place
+        form.fields = [m.to, m.cc, m.subject, format!("{}{}", m.body, self.signature_block(account)), String::new()];
         // ce que le lien apporte ne compte pas comme écrit par la personne : fermer tout de suite ne garde rien
         form.initial = form.fields.clone();
         form.active = if form.fields[0].is_empty() { 0 } else { 3 };
@@ -385,7 +395,12 @@ impl App {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let list = |k: &str| v[k].as_array().map(|a| a.iter().map(text).collect::<Vec<_>>()).unwrap_or_default();
         let Some(account) = self.boxes.iter().position(|mb| Some(mb.account.id.as_str()) == v["account"].as_str()) else { return };
-        let Ok(fields) = <[String; 4]>::try_from(list("fields")) else { return };
+        // un message gardé par une version d'avant la copie cachée n'a que quatre champs
+        let mut fields = list("fields");
+        if fields.len() == 4 {
+            fields.push(String::new());
+        }
+        let Ok(fields) = <[String; 5]>::try_from(fields) else { return };
         let mut form = ComposeForm::empty(account);
         form.fields = fields;
         form.in_reply_to = text(&v["in_reply_to"]);
@@ -521,7 +536,7 @@ impl App {
         let raw = self.boxes.get(account).and_then(|mb| self.store.body(&mb.account.id, &folder, uid));
         let files: Vec<(String, Vec<u8>)> =
             msg.attachments.iter().filter_map(|a| Some((a.name.clone(), message::attachment(raw.as_deref()?, a.index)?))).collect();
-        let fields = [sum.to.clone(), msg.cc.clone(), sum.subject.clone(), msg.text.clone()];
+        let fields = [sum.to.clone(), msg.cc.clone(), sum.subject.clone(), msg.text.clone(), msg.bcc.clone()];
         let form = ComposeForm {
             initial: fields.clone(),
             initial_files: files.len(),
@@ -566,13 +581,13 @@ impl App {
             return;
         }
         let Some(mb) = self.boxes.get(f.account) else { return };
-        let [to, cc, subject, text] = f.fields.clone();
+        let [to, cc, subject, text, bcc] = f.fields.clone();
         let draft = Draft {
             from_name: mb.account.name.clone(),
             from: mb.account.email.clone(),
             to,
             cc,
-            bcc: String::new(),
+            bcc,
             subject,
             text,
             in_reply_to: f.in_reply_to.clone(),
@@ -633,7 +648,7 @@ impl App {
         self.suggest.clear();
         self.suggest_at = 0;
         let Some(Sheet::Compose(f)) = self.sheet.as_ref() else { return };
-        if i > 1 {
+        if !matches!(i, 0 | 1 | 4) {
             return;
         }
         let text = &f.fields[i];
@@ -655,7 +670,7 @@ impl App {
     fn accept_suggestion(&mut self, k: usize) {
         let Some(c) = self.suggest.get(k).cloned() else { return };
         let Some(Sheet::Compose(f)) = self.sheet.as_mut() else { return };
-        let i = f.active.min(1);
+        let i = address_field(f.active);
         let text = &f.fields[i];
         let cut = text.rfind([',', ';']).map_or(0, |p| p + 1);
         let before = text[..cut].trim_end();
@@ -728,11 +743,17 @@ impl App {
                 let card = rect(((w - cw) / 2.0).round(), (m::TITLE_H + ((h - m::TITLE_H - ch) / 2.0)).round().max(m::TITLE_H + 4.0), cw, ch);
                 let label = 74.0;
                 let mut fields: Vec<Rect> = (0..3).map(|i| rect(card.x + pad + label, card.y + 58.0 + i as f32 * 40.0, cw - 2.0 * pad - label, 32.0)).collect();
+                // Cc et Cci se partagent leur ligne : Cc à gauche, Cci (son nom devant) à droite
+                let cc = fields[1];
+                let half = ((cc.w - 12.0 - BCC_LABEL) / 2.0).floor();
+                fields[1].w = half;
+                let bcc = rect(cc.x + half + 12.0 + BCC_LABEL, cc.y, cc.w - half - 12.0 - BCC_LABEL, cc.h);
                 let by = card.bottom() - 24.0 - 36.0;
                 let top = card.y + 58.0 + 3.0 * 40.0 + 6.0;
                 // sous le texte : les fichiers joints et ce qui ne va pas, s'il y en a
                 let below = if f.files.is_empty() { 0.0 } else { 32.0 } + if f.error.is_some() { 38.0 } else { 0.0 } + 12.0;
                 fields.push(rect(card.x + pad, top, cw - 2.0 * pad, (by - below - top).max(40.0)));
+                fields.push(bcc);
                 let ok = rect(card.right() - pad - 120.0, by, 120.0, 36.0);
                 SheetLay {
                     card,
@@ -894,18 +915,20 @@ impl App {
             }
             return self.win.repaint();
         }
-        let (count, active) = match self.sheet.as_ref() {
-            Some(Sheet::Account(f)) => (5, f.active),
-            Some(Sheet::Compose(f)) => (4, f.active),
-            Some(Sheet::Signature { .. }) => (1, 0),
+        // l'ordre des champs à l'écran : celui de la boîte « Nouveau message » n'est pas celui de leurs numéros
+        let (order, active): (&[usize], usize) = match self.sheet.as_ref() {
+            Some(Sheet::Account(f)) => (&[0, 1, 2, 3, 4], f.active),
+            Some(Sheet::Compose(f)) => (&COMPOSE_ORDER, f.active),
+            Some(Sheet::Signature { .. }) => (&[0], 0),
             _ => return,
         };
+        let (count, at) = (order.len(), order.iter().position(|&i| i == active).unwrap_or(0));
         match vk {
             K_ESCAPE => self.close_sheet(),
-            K_TAB => self.open_field(if mods.shift { (active + count - 1) % count } else { (active + 1) % count }, None),
+            K_TAB => self.open_field(order[if mods.shift { (at + count - 1) % count } else { (at + 1) % count }], None),
             // Ctrl+Entrée valide de partout ; Entrée passe au champ suivant, et valide sur le dernier
-            K_RETURN if mods.ctrl || active + 1 == count || self.enter_is_enough(active) => self.sheet_ok(cx),
-            K_RETURN => self.open_field(active + 1, None),
+            K_RETURN if mods.ctrl || at + 1 == count || self.enter_is_enough(active) => self.sheet_ok(cx),
+            K_RETURN => self.open_field(order[at + 1], None),
             _ => {}
         }
     }
@@ -1262,9 +1285,15 @@ impl App {
                 if f.sending || f.saving {
                     return;
                 }
-                let [to, cc, subject, text] = f.fields.clone();
-                if message::addresses(&to).is_empty() || (!cc.trim().is_empty() && message::addresses(&cc).is_empty()) {
+                let [to, cc, subject, text, bcc] = f.fields.clone();
+                if message::addresses(&to).is_empty() {
                     return self.sheet_error(s.recipients_bad);
+                }
+                if !cc.trim().is_empty() && message::addresses(&cc).is_empty() {
+                    return self.sheet_error(words::cc_bad(s));
+                }
+                if !bcc.trim().is_empty() && message::addresses(&bcc).is_empty() {
+                    return self.sheet_error(words::bcc_bad(s));
                 }
                 let Some(mb) = self.boxes.get(f.account) else { return };
                 let draft = Draft {
@@ -1272,7 +1301,7 @@ impl App {
                     from: mb.account.email.clone(),
                     to,
                     cc,
-                    bcc: String::new(),
+                    bcc,
                     subject,
                     text,
                     in_reply_to: f.in_reply_to.clone(),
@@ -1550,6 +1579,9 @@ impl App {
                     c.text(label, rect(l.card.x + pad, l.fields[i].y, 70.0, l.fields[i].h), Font::Small, t.t3, Align::Left);
                     field(c, &mut self.hits, i, l.fields[i], &f.fields[i], false);
                 }
+                let bcc = l.fields[4];
+                c.text(words::bcc(s), rect(bcc.x - BCC_LABEL, bcc.y, BCC_LABEL - 4.0, bcc.h), Font::Small, t.t3, Align::Left);
+                field(c, &mut self.hits, 4, bcc, &f.fields[4], false);
                 // le texte : sur plusieurs lignes quand le champ de saisie n'y est pas
                 let body = l.fields[3];
                 c.fill_round(body, m::FIELD_R, t.fill);
@@ -1622,9 +1654,9 @@ impl App {
         // les adresses proposées, sous le champ que l'on remplit
         if let Some(Sheet::Compose(f)) = self.sheet.as_ref()
             && !self.suggest.is_empty()
-            && active.is_some_and(|i| i <= 1)
+            && active.is_some_and(|i| matches!(i, 0 | 1 | 4))
         {
-            let field = l.fields[f.active.min(1)];
+            let field = l.fields[address_field(f.active)];
             let row_h = 34.0;
             let list = rect(field.x, field.bottom() + 4.0, field.w, self.suggest.len() as f32 * row_h + 8.0);
             c.fill_round(list, 10.0, t.solid2);

@@ -461,7 +461,7 @@ impl App {
                 )
             }
             Modal::GpuReverted { reason } => {
-                lines.push(Line::Text(reason.clone(), p.t1));
+                lines.push(Line::Text(reason.text().into(), p.t1));
                 lines.push(Line::Text(
                     tf(
                         "Plume Boost put the graphics card back on the settings it had before, and paused applying a profile at sign-in. Change the settings on the Graphics card page, then choose a profile for sign-in again.",

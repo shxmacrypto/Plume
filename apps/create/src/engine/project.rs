@@ -2,16 +2,28 @@
 //! A picture used by several layers (or several undo steps) is stored once.
 
 use super::{
-    doc::{Doc, Kind, Layer},
+    doc::{Adjust, Doc, Kind, Layer, ShapeL, TextL},
     img::{Gray, Img},
     png,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 pub const EXT: &str = "plumecreate";
 /// The largest canvas side a project may ask for.
 pub const MAX_CANVAS: u32 = 16_000;
+
+/// The export size of a `dw` × `dh` document from a width `v` (a height when `by_height`): in its proportions and at
+/// most [`MAX_CANVAS`] on each side.
+pub fn export_size(dw: u32, dh: u32, v: u32, by_height: bool) -> (u32, u32) {
+    let (dw, dh) = (dw.max(1) as f64, dh.max(1) as f64);
+    let (side, other) = if by_height { (dh, dw) } else { (dw, dh) };
+    let most = (MAX_CANVAS as f64 * side / other).round().clamp(1.0, MAX_CANVAS as f64) as u32;
+    let a = v.clamp(1, most);
+    let b = (a as f64 * other / side).round().clamp(1.0, MAX_CANVAS as f64) as u32;
+    if by_height { (b, a) } else { (a, b) }
+}
 
 #[derive(Serialize, Deserialize)]
 struct File {
@@ -54,8 +66,95 @@ pub fn to_string(doc: &Doc) -> String {
     serde_json::to_string(&File { app: "plume-create".into(), version: 1, doc, images, masks }).unwrap_or_default()
 }
 
+/// Projects saved before 1.9.0 may hold empty numbers (`null`): "nan" typed in a value field got into the document,
+/// and JSON has no "not a number". Each one takes the value its field has by default (canvas centre for a place,
+/// the canvas size for a box); the count is returned. Nothing else of the document is touched.
+fn mend(doc: &mut Value) -> usize {
+    fn fill(o: &mut Value, defaults: &Value, n: &mut usize) {
+        let (Some(o), Some(d)) = (o.as_object_mut(), defaults.as_object()) else { return };
+        for (k, v) in o.iter_mut() {
+            // (a None option is a null too: only fields whose default is a number are mended)
+            if v.is_null()
+                && let Some(dv) = d.get(k).filter(|dv| dv.is_number())
+            {
+                *v = dv.clone();
+                *n += 1;
+            }
+        }
+    }
+    fn at(v: &mut Value, i: usize, default: f64, n: &mut usize) {
+        if let Some(x) = v.get_mut(i).filter(|x| x.is_null()) {
+            *x = default.into();
+            *n += 1;
+        }
+    }
+    fn layer(l: &mut Value, xf: &Value, d: &[Value; 3], n: &mut usize) {
+        if l.get("opacity").is_some_and(Value::is_null) {
+            l["opacity"] = 1.0.into();
+            *n += 1;
+        }
+        if let Some(x) = l.get_mut("xf") {
+            fill(x, xf, n);
+        }
+        if let Some(a) = l.get_mut("adj") {
+            fill(a, &d[0], n);
+        }
+        let Some(kind) = l.get_mut("kind").and_then(Value::as_object_mut) else { return };
+        if let Some(t) = kind.get_mut("Text") {
+            fill(t, &d[1], n);
+            // outline and shadow: what the app gives them when they are switched on, for letters of that size
+            let size = t.get("size").and_then(Value::as_f64).unwrap_or(64.0);
+            if let Some(o) = t.get_mut("outline") {
+                at(o, 1, (size / 16.0).max(1.0).round(), n);
+            }
+            if let Some(s) = t.get_mut("shadow") {
+                at(s, 1, 0.0, n);
+                at(s, 2, (size / 14.0).round().max(2.0), n);
+                at(s, 3, (size / 8.0).round().max(2.0), n);
+            }
+        }
+        if let Some(s) = kind.get_mut("Shape") {
+            fill(s, &d[2], n);
+            if let Some(g) = s.get_mut("fill").and_then(|f| f.get_mut("Linear")) {
+                at(g, 2, 90.0, n);
+            }
+        }
+        if let Some(c) = kind.get_mut("Group").and_then(Value::as_array_mut) {
+            for l in c {
+                layer(l, xf, d, n);
+            }
+        }
+    }
+    let (w, h) = (doc["w"].as_f64().unwrap_or(0.0), doc["h"].as_f64().unwrap_or(0.0));
+    let xf = json!({ "cx": w / 2.0, "cy": h / 2.0, "w": w, "h": h, "rot": 0.0 });
+    let defaults = [json!(Adjust::default()), json!(TextL::default()), json!(ShapeL::default())];
+    let mut n = 0;
+    if let Some(v) = doc.get_mut("layers").and_then(Value::as_array_mut) {
+        for l in v {
+            layer(l, &xf, &defaults, &mut n);
+        }
+    }
+    n
+}
+
+#[cfg(test)]
 pub fn from_str(s: &str) -> Result<Doc, String> {
-    let f: File = serde_json::from_str(s).map_err(|e| e.to_string())?;
+    read(s).map(|(doc, _)| doc)
+}
+
+/// The document of a project, and how many empty numbers of an older project took their default ([`mend`]).
+pub fn read(s: &str) -> Result<(Doc, usize), String> {
+    let (f, mended) = match serde_json::from_str::<File>(s) {
+        Ok(f) => (f, 0),
+        Err(e) => {
+            let mut v: Value = serde_json::from_str(s).map_err(|_| e.to_string())?;
+            let n = v.get_mut("doc").map_or(0, mend);
+            if n == 0 {
+                return Err(e.to_string());
+            }
+            (serde_json::from_value::<File>(v).map_err(|e| e.to_string())?, n)
+        }
+    };
     if f.app != "plume-create" {
         return Err("not a Plume Create project".into());
     }
@@ -88,7 +187,7 @@ pub fn from_str(s: &str) -> Result<Doc, String> {
     // ids stay unique whatever the file says
     let max = doc.all().iter().map(|l| l.id).max().unwrap_or(0);
     doc.next_id = doc.next_id.max(max + 1);
-    Ok(doc)
+    Ok((doc, mended))
 }
 
 /// Writes through a temporary file: a failure leaves the old project as it was.
@@ -101,14 +200,28 @@ pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
     })
 }
 
-pub fn load(path: &Path) -> Result<Doc, String> {
-    from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+/// The document, and how many empty numbers of an older project took their default.
+pub fn load(path: &Path) -> Result<(Doc, usize), String> {
+    read(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::doc::{Adjust, Blend, ImageL, Look, Mask, ShapeL, TextL, Xf};
+    use crate::engine::doc::{Adjust, Blend, ImageL, Look, Mask, Paint, Rgba, ShapeL, TextL, Xf};
+
+    /// A3: an export is never asked past the largest canvas, and keeps the proportions.
+    #[test]
+    fn export_sizes_stay_within_the_largest_canvas() {
+        assert_eq!(export_size(1080, 1350, 2160, false), (2160, 2700));
+        assert_eq!(export_size(12000, 9000, 24000, false), (16000, 12000));
+        assert_eq!(export_size(1000, 16000, 16000, false), (1000, 16000));
+        assert_eq!(export_size(1000, 16000, 16000, true), (1000, 16000));
+        assert_eq!(export_size(9000, 2000, 18000, false), (16000, 3556));
+        assert_eq!(export_size(9000, 2000, 18000, true), (16000, 3556));
+        assert_eq!(export_size(100, 100, 0, false), (1, 1));
+        assert_eq!(export_size(16000, 1, 10, false), (10, 1));
+    }
 
     #[test]
     fn save_and_load_keep_everything() {
@@ -156,8 +269,64 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("a.plumecreate");
         save(&d, &p).unwrap();
-        assert_eq!(load(&p).unwrap().layers.len(), 3);
+        assert_eq!(load(&p).unwrap().0.layers.len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// W2a: projects saved before 1.9.0 hold an empty number (`null`) where "nan" was typed in a value field. They open,
+    /// each empty number taking the value its field has by default, and everything else as it was saved.
+    #[test]
+    fn empty_numbers_of_old_projects_take_their_default() {
+        let mut d = Doc::new(400, 300);
+        let id = d.id();
+        let mut a = Layer::new(id, "photo", Xf::new(50.0, 60.0, 60.0, 40.0), Kind::Image(ImageL { px: Arc::new(Img::filled(6, 4, [1, 2, 3, 255])), key: 0 }));
+        a.adj = Adjust { exposure: 0.3, gamma: 1.4, ..Adjust::default() };
+        a.blend = Blend::Screen;
+        a.opacity = 0.5;
+        let id = d.id();
+        let words =
+            TextL { text: "Hé là".into(), size: 40.0, outline: Some((Rgba::BLACK, 6.0)), shadow: Some((Rgba::BLACK, 1.0, 2.0, 3.0)), ..TextL::default() };
+        let t = Layer::new(id, "title", Xf::new(100.0, 160.0, 200.0, 50.0), Kind::Text(words));
+        let id = d.id();
+        let fill = Some(Paint::Linear(Rgba::BLACK, Rgba::WHITE, 30.0));
+        let s = Layer::new(id, "box", Xf::new(10.0, 20.0, 30.0, 40.0), Kind::Shape(ShapeL { fill, stroke_w: 5.0, radius: 7.0, ..ShapeL::default() }));
+        let id = d.id();
+        let g = Layer::new(id, "group", Xf::new(0.0, 0.0, 0.0, 0.0), Kind::Group(vec![t, s]));
+        d.layers = vec![a, g];
+        let mut f: serde_json::Value = serde_json::from_str(&to_string(&d)).unwrap();
+        let n = serde_json::Value::Null;
+        let photo = &mut f["doc"]["layers"][0];
+        photo["opacity"] = n.clone();
+        photo["adj"]["gamma"] = n.clone();
+        photo["xf"]["rot"] = n.clone();
+        let group = &mut f["doc"]["layers"][1]["kind"]["Group"];
+        group[0]["xf"]["cx"] = n.clone();
+        group[0]["xf"]["cy"] = n.clone();
+        group[0]["kind"]["Text"]["spacing"] = n.clone();
+        group[0]["kind"]["Text"]["outline"][1] = n.clone();
+        group[0]["kind"]["Text"]["shadow"][2] = n.clone();
+        group[0]["kind"]["Text"]["shadow"][3] = n.clone();
+        group[1]["kind"]["Shape"]["stroke_w"] = n.clone();
+        group[1]["kind"]["Shape"]["fill"]["Linear"][2] = n.clone();
+        let (back, mended) = read(&f.to_string()).expect("an old project with empty numbers opens");
+        assert_eq!(mended, 11);
+        let photo = &back.layers[0];
+        assert_eq!((photo.opacity, photo.adj.gamma, photo.xf.rot), (1.0, 1.0, 0.0));
+        assert_eq!((photo.adj.exposure, photo.blend, photo.xf.cx, photo.xf.w), (0.3, Blend::Screen, 50.0, 60.0));
+        let (t, s) = (&back.layers[1].children()[0], &back.layers[1].children()[1]);
+        assert_eq!((t.xf.cx, t.xf.cy, t.xf.w, t.xf.h), (200.0, 150.0, 200.0, 50.0));
+        let Kind::Text(t) = &t.kind else { panic!() };
+        assert_eq!((t.text.as_str(), t.size, t.spacing), ("Hé là", 40.0, 0.0));
+        // outline and shadow: what the app gives them when they are switched on, for letters of that size
+        assert_eq!(t.outline, Some((Rgba::BLACK, 3.0)));
+        assert_eq!(t.shadow, Some((Rgba::BLACK, 1.0, 3.0, 5.0)));
+        let Kind::Shape(s) = &s.kind else { panic!() };
+        assert_eq!((s.stroke_w, s.radius), (8.0, 7.0));
+        assert_eq!(s.fill, Some(Paint::Linear(Rgba::BLACK, Rgba::WHITE, 90.0)));
+        // a project damaged some other way is still refused
+        let mut bad = f.clone();
+        bad["doc"]["layers"][0]["name"] = n.clone();
+        assert!(from_str(&bad.to_string()).is_err());
     }
 
     /// R1: a project asking for a canvas far bigger than Create can make is refused, not drawn.

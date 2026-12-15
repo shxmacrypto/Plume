@@ -89,6 +89,43 @@ fn wz(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
+/// An offset of the application's text (UTF-16 units) in the text the control holds: a multi-line field writes
+/// each bare "\n" as "\r\n", one unit more. An offset inside a character (between the two halves of an emoji)
+/// goes to the start of that character; past the end, to the end.
+fn shown_offset(text: &str, multiline: bool, off: usize) -> usize {
+    let (mut units, mut out, mut prev) = (0, 0, None);
+    for c in text.chars() {
+        let n = c.len_utf16();
+        if units + n > off {
+            break;
+        }
+        units += n;
+        out += n + usize::from(multiline && c == '\n' && prev != Some('\r'));
+        prev = Some(c);
+    }
+    out
+}
+
+/// Where Ctrl+Backspace starts erasing, the caret being at `at` (UTF-16 units): the word before it, with the
+/// separators that follow that word. A line break right before the caret goes alone ("\r\n" whole), and the
+/// erasing never goes back over one: the line above stays as it is.
+fn word_start(text: &[u16], at: usize) -> usize {
+    let text = &text[..at.min(text.len())];
+    let is_sep = |c: u16| c == b' ' as u16 || c == b'\\' as u16 || c == b'/' as u16 || c == b'.' as u16;
+    let is_nl = |c: u16| c == b'\n' as u16 || c == b'\r' as u16;
+    let mut i = text.len();
+    if i > 0 && is_nl(text[i - 1]) {
+        return if text[i - 1] == b'\n' as u16 && i > 1 && text[i - 2] == b'\r' as u16 { i - 2 } else { i - 1 };
+    }
+    while i > 0 && is_sep(text[i - 1]) {
+        i -= 1;
+    }
+    while i > 0 && !is_sep(text[i - 1]) && !is_nl(text[i - 1]) {
+        i -= 1;
+    }
+    i
+}
+
 /// The field on shared glass (its background is the glass under it, its letters drawn without a box): it is drawn
 /// whole again after anything that changes its text, selection or scroll, so no old letter stays.
 const GLASS_PROP: PCWSTR = w!("PlumeGlassEdit");
@@ -285,15 +322,7 @@ unsafe fn edit_proc_inner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize,
                     if a == b {
                         let mut buf = vec![0u16; GetWindowTextLengthW(h) as usize + 1];
                         let n = GetWindowTextW(h, &mut buf) as usize;
-                        let text = &buf[..n.min(a as usize)];
-                        let is_sep = |c: u16| c == b' ' as u16 || c == b'\\' as u16 || c == b'/' as u16 || c == b'.' as u16;
-                        let mut i = text.len();
-                        while i > 0 && is_sep(text[i - 1]) {
-                            i -= 1;
-                        }
-                        while i > 0 && !is_sep(text[i - 1]) {
-                            i -= 1;
-                        }
+                        let i = word_start(&buf[..n], a as usize);
                         SendMessageW(h, EM_SETSEL, Some(WPARAM(i)), Some(LPARAM(a as isize)));
                     }
                     SendMessageW(h, EM_REPLACESEL, Some(WPARAM(1)), Some(LPARAM(w!("").as_ptr() as isize)));
@@ -528,14 +557,14 @@ impl Edit {
             self.quiet.set(true);
             // un texte de plusieurs lignes s'écrit avec les fins de ligne de Windows
             let shown = if self.multiline { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text.to_string() };
-            let text = shown.as_str();
-            let _ = SetWindowTextW(self.hwnd, PCWSTR(wz(text).as_ptr()));
+            let _ = SetWindowTextW(self.hwnd, PCWSTR(wz(&shown).as_ptr()));
             let ph = wz(&st.placeholder);
             SendMessageW(self.hwnd, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(ph.as_ptr() as isize)));
             SendMessageW(self.hwnd, EM_SETPASSWORDCHAR, Some(WPARAM(if st.password { 0x25CF } else { 0 })), Some(LPARAM(0)));
             self.quiet.set(false);
-            let end = text.encode_utf16().count();
-            let (a, b) = st.select.unwrap_or((end, end));
+            let end = shown.encode_utf16().count();
+            // (the selection is given in the application's text: its place in the text written above)
+            let (a, b) = st.select.map_or((end, end), |(a, b)| (shown_offset(text, self.multiline, a), shown_offset(text, self.multiline, b)));
             SendMessageW(self.hwnd, EM_SETSEL, Some(WPARAM(a.min(end))), Some(LPARAM(b.min(end) as isize)));
             let _ = ShowWindow(self.hwnd, SW_SHOW);
             let _ = InvalidateRect(Some(self.hwnd), None, true);
@@ -616,6 +645,105 @@ impl Drop for Edit {
             if !self.brush.get().is_invalid() {
                 let _ = DeleteObject(self.brush.get().into());
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn u(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    /// The selection asked for (here: the whole text, as the apps do) is the same text in the control, whose
+    /// multi-line text has "\r\n" line ends: before, its last characters stayed out of it, one per line break.
+    #[test]
+    fn a_selection_covers_the_same_text_once_line_ends_are_windows_ones() {
+        let text = "first line\nsecond\nthird";
+        let shown = text.replace('\n', "\r\n");
+        let all = text.encode_utf16().count();
+        assert_eq!(shown_offset(text, true, all), shown.encode_utf16().count(), "select all reaches the end");
+        // the start of "second" in the app's text is the start of "second" in the control
+        let at = text.find("second").unwrap();
+        assert_eq!(shown_offset(text, true, at), shown.find("second").unwrap());
+        // "\r\n" already written that way, and one-line fields, keep their offsets
+        assert_eq!(shown_offset("a\r\nb", true, 4), 4);
+        assert_eq!(shown_offset("a\nb", false, 3), 3);
+    }
+
+    /// An offset in the middle of an emoji (between its two UTF-16 halves) goes to its start, never between them;
+    /// an offset past the end, to the end.
+    #[test]
+    fn a_selection_never_cuts_an_emoji_in_two() {
+        let text = "ok 😀 e\u{301}";
+        assert_eq!(shown_offset(text, false, 4), 3, "inside the emoji: before it");
+        assert_eq!(shown_offset(text, false, 5), 5, "right after it");
+        assert_eq!(shown_offset(text, true, 99), text.encode_utf16().count());
+        assert_eq!(shown_offset("", true, 3), 0);
+    }
+
+    /// Ctrl+Backspace erases the word before the caret, and never the end of the line above.
+    #[test]
+    fn ctrl_backspace_stays_on_its_line() {
+        let t = u("Hello Sam\r\nThanks");
+        assert_eq!(word_start(&t, t.len()), 11, "only \"Thanks\" goes");
+        let t = u("Hello Sam\r\n");
+        assert_eq!(word_start(&t, t.len()), 9, "at the start of a line: the line break alone");
+        let t = u("Hello Sam\r\n   ");
+        assert_eq!(word_start(&t, t.len()), 11, "spaces at the start of a line: only them");
+        let t = u("C:\\Users\\Sam");
+        assert_eq!(word_start(&t, t.len()), 9, "one-line fields: as before");
+        let t = u("one two  ");
+        assert_eq!(word_start(&t, t.len()), 4);
+        assert_eq!(word_start(&t, 99), 4, "a caret past the end is the end");
+        assert_eq!(word_start(&[], 0), 0);
+        let t = u("mot 😀😀");
+        assert_eq!(word_start(&t, t.len()), 4, "emojis go whole");
+    }
+
+    /// The same two things in a real Windows field (on a window that is never shown): "select all" of a text of
+    /// several lines selects all of it, and Ctrl+Backspace leaves the line above alone.
+    #[test]
+    fn in_a_real_field() {
+        unsafe {
+            let parent = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 300, 200, None, None, None, None).unwrap();
+            let e = Edit::create(parent, "Segoe UI", true).unwrap();
+            let text = "Hello Sam\nThanks\nbye 😀";
+            let st = EditStyle {
+                fg: Color::hex(0),
+                bg: Color::hex(0xffffff),
+                size: 13.0,
+                select: Some((0, text.encode_utf16().count())),
+                placeholder: String::new(),
+                password: false,
+                multiline: true,
+            };
+            e.show(Rect { x: 0.0, y: 0.0, w: 280.0, h: 180.0 }, 1.0, text, &st);
+            let (mut a, mut b) = (0u32, 0u32);
+            SendMessageW(e.hwnd, EM_GETSEL, Some(WPARAM(&mut a as *mut u32 as usize)), Some(LPARAM(&mut b as *mut u32 as isize)));
+            let len = GetWindowTextLengthW(e.hwnd) as u32;
+            // Ctrl+Backspace with the caret before `what` (in the field's own text, "\r\n" line ends)
+            let erase_before = |what: &str| {
+                let held = e.text().replace('\n', "\r\n");
+                let at = held[..held.find(what).unwrap_or(held.len())].encode_utf16().count();
+                SendMessageW(e.hwnd, EM_SETSEL, Some(WPARAM(at)), Some(LPARAM(at as isize)));
+                SendMessageW(e.hwnd, WM_CHAR, Some(WPARAM(0x7F)), Some(LPARAM(0)));
+                e.text()
+            };
+            // at the end of "Thanks": that word only
+            let after_word = erase_before("\r\nbye");
+            // at the start of "bye": the line break only
+            let after_break = erase_before("bye");
+            // at the very end: the emoji, whole
+            let after_emoji = erase_before("\u{0}");
+            let _ = DestroyWindow(parent);
+            drop(e);
+            assert_eq!((a, b), (0, len), "the whole text is selected");
+            assert_eq!(after_word, "Hello Sam\n\nbye 😀");
+            assert_eq!(after_break, "Hello Sam\nbye 😀");
+            assert_eq!(after_emoji, "Hello Sam\nbye ");
         }
     }
 }

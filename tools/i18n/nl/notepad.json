@@ -109,5 +109,13 @@
 "107": "Het bestand is weg",
 "108": "Het bestand is gewijzigd",
 "109": "Je tekst staat in een nieuw tabblad: {name}",
-"110": "{name} is door een ander programma verwijderd of verplaatst. Sla het op om het opnieuw te maken met je tekst."
+"110": "{name} is door een ander programma verwijderd of verplaatst. Sla het op om het opnieuw te maken met je tekst.",
+"111": "Kan niet afdrukken: {e}",
+"112": "Er is geen standaardprinter ingesteld",
+"113": "Pagina's naar de printer gestuurd: {n}",
+"114": "Afdrukken…",
+"115": "Het afdrukken is gestopt",
+"116": "De printer {name} kan niet worden gebruikt",
+"117": "Bij opslaan gaan ze voorgoed verloren. Toch opslaan?",
+"118": "Sommige bytes zouden verloren gaan"
 }

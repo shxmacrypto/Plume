@@ -263,5 +263,19 @@
  "261": "Ponto",
  "262": "Seu nome ou marca",
  "263": "Slogan",
- "264": "O que você faz, em uma linha."
+ "264": "O que você faz, em uma linha.",
+ "265": "Solte aqui imagens ou um projeto do Plume Create",
+ "266": "Copiar",
+ "267": "Colar",
+ "268": "Copiar / recortar / colar",
+ "269": "Copiado",
+ "270": "Nada para copiar",
+ "271": "Não foi possível usar a área de transferência",
+ "272": "A área de transferência não tem imagem",
+ "273": "Imagem colada",
+ "274": "Salvar as alterações?",
+ "275": "{a} tem alterações que ainda não foram salvas.",
+ "276": "Salvar",
+ "277": "Não salvar",
+ "278": "Aberto. Valores que não puderam ser lidos voltaram ao padrão: {a}. Nada mais foi perdido."
 }

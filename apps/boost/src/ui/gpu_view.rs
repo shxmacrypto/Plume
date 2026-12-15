@@ -450,7 +450,7 @@ impl App {
             c.fill_round(b, 12.0, p.orange.fade(0.14));
             c.icon(&ic::WARN, rect(b.x + 12.0, b.y + 14.0, 18.0, 18.0), p.orange);
             c.text(
-                &fill(tf("Paused at sign-in: {}", "Suspendu à la connexion : {}"), &[&self.set.gpu_notice]),
+                &fill(tf("Paused at sign-in: {}", "Suspendu à la connexion : {}"), &[&crate::gpu::Reason::notice_text(&self.set.gpu_notice)]),
                 rect(b.x + 40.0, b.y, b.w - 50.0, b.h),
                 Font::Small,
                 p.t1,

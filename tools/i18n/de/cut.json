@@ -166,5 +166,18 @@
 "164": "Diese Spur nimmt diese Clipart nicht an",
 "165": "Ein Übergang braucht einen Clip direkt vor diesem",
 "166": "Encoder der Grafikkarte fehlgeschlagen: Der Prozessor übernimmt",
-"167": "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert"
+"167": "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert",
+"168": "Die Hauptspur kann nicht entfernt werden",
+"169": "Es gibt nur eine Hauptspur",
+"170": "Spur hinzufügen",
+"171": "Videospur",
+"172": "Textspur",
+"173": "Tonspur",
+"174": "Diese Spur entfernen",
+"175": "Diese Spur entfernen?",
+"176": "Clips auf dieser Spur: {}. Sie werden mit entfernt; Rückgängig holt sie zurück.",
+"177": "Entfernen",
+"178": "Weder Bild noch Ton in dieser Datei",
+"179": "Die Länge dieser Datei ist unbekannt",
+"180": "Kein Video, kein Bild und kein Ton"
 }

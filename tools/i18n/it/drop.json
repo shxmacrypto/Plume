@@ -75,5 +75,11 @@
 "73": "Ancora niente",
 "74": "File, testi e link che invii o ricevi compaiono qui.",
 "75": "Dove vanno i file, cosa succede a testi e link, e la lingua.",
-"76": "Spazio libero insufficiente su questo PC per {} ({})"
+"76": "Spazio libero insufficiente su questo PC per {} ({})",
+"77": "{} offerto ai tuoi telefoni, come un unico file ZIP",
+"78": "{} è vuota: niente da inviare.",
+"79": "{} è troppo grande da inviare come una sola cartella. Invia invece le cartelle che contiene.",
+"80": "Alcuni elementi di {} sono esclusi: link o file illeggibili.",
+"81": "Impossibile leggere {}",
+"82": "Si possono offrire al massimo {} file alla volta. Esclusi: {}. Invia invece la loro cartella."
 }

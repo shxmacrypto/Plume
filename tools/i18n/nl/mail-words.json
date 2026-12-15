@@ -59,5 +59,8 @@
  "57": "Infomaniak heeft dit wachtwoord geweigerd. Gebruik het wachtwoord dat voor dit apparaat is gemaakt, niet dat van je Infomaniak-account.",
  "58": "{} heeft het aanmelden geweigerd. Controleer het wachtwoord, en of mail-apps (IMAP) zijn toegestaan in de instellingen.",
  "59": " Als je bedrijf Microsoft 365 gebruikt, worden de mailboxen daarvan nog niet ondersteund.",
- "60": " Deze server wil een app-wachtwoord."
+ "60": " Deze server wil een app-wachtwoord.",
+ "61": "Bcc",
+ "62": "Controleer de regel “Cc”: een adres is verkeerd geschreven.",
+ "63": "Controleer de regel “Bcc”: een adres is verkeerd geschreven."
 }

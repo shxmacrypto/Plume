@@ -15,6 +15,20 @@ const RULER_H: f32 = 26.0;
 const ZOOM_MIN: f32 = 0.02;
 const ZOOM_MAX: f32 = 40.0;
 
+/// Where a clip at `cr` on a track of `kind` draws the outline of its media's sound: the band, the height of its
+/// middle line and how far a full peak reaches from it. None: no sound to show.
+pub fn wave_band(kind: TrackKind, m: &model::Media, cr: Rect) -> Option<(Rect, f32, f32)> {
+    if !m.has_audio {
+        return None;
+    }
+    if kind.sound() || !m.visual() {
+        return Some((cr, cr.y + cr.h * 0.6, cr.h * 0.35));
+    }
+    // a picture's clip: a strip at the bottom, under its filmstrip
+    let h = (cr.h * 0.3).clamp(8.0, 18.0).min(cr.h - 18.0).max(0.0);
+    (h > 0.0).then(|| (rect(cr.x, cr.bottom() - h, cr.w, h), cr.bottom() - h / 2.0, h * 0.42))
+}
+
 pub fn row_h(k: TrackKind) -> f32 {
     match k {
         TrackKind::Video => 60.0,
@@ -77,6 +91,13 @@ impl App {
             c.fill_round(rect(x, ty, 34.0, 34.0), 17.0, p.accent.fade(0.16));
         }
         self.icon_btn(c, &ic::MAGNET, rect(x, ty, 34.0, 34.0), Hit::Tool("snap"), if snap_on { p.accent } else { p.t2 }, true);
+        x += 38.0;
+        c.vline(x + 4.0, ty + 8.0, 18.0, p.line);
+        x += 12.0;
+        // the menu of tracks: add a video, text or sound track
+        let add = tr("Add a track");
+        let aw = draw::text_width(c, add, 13.0, 600) + 44.0;
+        self.pill_icon(c, rect(x, ty, aw, 34.0), &icons::PLUS, add, false, Hit::TrackMenu(None));
         // zoom on the right
         let mut zx = inner.right() - 34.0;
         self.icon_btn(c, &ic::FIT, rect(zx, ty, 34.0, 34.0), Hit::Tool("fit"), p.t2, true);
@@ -99,6 +120,7 @@ impl App {
         let ruler = rect(lanes_x, area.y, lanes_w, RULER_H);
         let rows_area = rect(area.x, area.y + RULER_H + 4.0, area.w, area.h - RULER_H - 4.0);
         let total_h: f32 = self.project.tracks.iter().map(|t| row_h(t.kind) + 6.0).sum();
+        self.tl_rows_h = rows_area.h;
         self.tl_vscroll = self.tl_vscroll.clamp(0.0, (total_h - rows_area.h).max(0.0));
         self.paint_ruler(c, ruler);
         self.hits.add(rows_area, Hit::TrackArea);
@@ -115,6 +137,16 @@ impl App {
             c.fill_round(head, 10.0, p.fill.fade(0.6));
             let kc = self.kind_color(tr.kind);
             c.fill_round(rect(head.x + 8.0, head.y + (h - 20.0) / 2.0, 4.0, 20.0), 2.0, kc);
+            // its name opens the menu of tracks (add one, remove this one)
+            let name = rect(head.x + 4.0, head.y + 4.0, head.w - 68.0, h - 8.0);
+            let menu = Hit::TrackMenu(Some(tr.id));
+            if self.hovered(&menu) || self.track_menu.is_some_and(|m| m.0 == Some(tr.id)) {
+                c.fill_round(name, 8.0, p.hover);
+            }
+            let seen = name.intersect(&rows_area);
+            if !seen.is_empty() {
+                self.hits.add(seen, menu);
+            }
             draw::text(c, track_label(tr.kind), rect(head.x + 18.0, head.y, head.w - 80.0, h), 12.0, 600, p.t2, Align::Left);
             let mut bx = head.right() - 30.0;
             if tr.kind != TrackKind::Text {
@@ -137,7 +169,7 @@ impl App {
                     continue;
                 }
                 let cr = rect(x0 + 1.0, y + 3.0, (x1 - x0 - 2.0).max(3.0), h - 6.0);
-                self.paint_clip(c, cr, clip, tr.kind, tr.muted || tr.hidden);
+                self.paint_clip(c, cr, clip, tr.kind, tr.muted || tr.hidden, tr.muted);
                 self.hits.add(cr, Hit::Clip(clip.id));
                 if cr.w > 18.0 {
                     self.hits.add(rect(cr.x - 2.0, cr.y, 8.0, cr.h), Hit::TrimL(clip.id));
@@ -222,7 +254,8 @@ impl App {
         self.hits.add(r, Hit::Ruler);
     }
 
-    fn paint_clip(&mut self, c: &mut Canvas, cr: Rect, clip: &model::Clip, kind: TrackKind, off: bool) {
+    /// `off`: its track hidden or silent; `muted`: its sound off.
+    fn paint_clip(&mut self, c: &mut Canvas, cr: Rect, clip: &model::Clip, kind: TrackKind, off: bool, muted: bool) {
         let p = self.pal.clone();
         let kc = self.kind_color(kind);
         let selected = self.selected.contains(&clip.id);
@@ -259,21 +292,26 @@ impl App {
                     x += tw;
                 }
             }
-            // sound outline
-            if (kind.sound() || !m.visual())
-                && m.has_audio
+            // sound outline (a picture's clip: on a dark strip under its filmstrip, in the colour of sounds)
+            if let Some((band, mid, amp)) = wave_band(kind, m, cr)
                 && let Some(wave) = self.waves.get(&m.id).cloned()
                 && !wave.is_empty()
             {
-                let mid = cr.y + cr.h * 0.6;
-                let amp = cr.h * 0.35 * clip.volume.min(2.0) as f32;
+                let ink = if kind.sound() {
+                    kc
+                } else {
+                    c.fill(band, Color::hexa(0x000000, 0.5));
+                    self.kind_color(TrackKind::Audio)
+                };
+                let amp = amp * clip.volume.min(2.0) as f32;
+                let room = (mid - band.y).min(band.bottom() - mid);
                 let mut x = cr.x.max(self.tl_rect.x);
                 while x < cr.right().min(self.tl_rect.right()) {
                     let src = clip.src_at(self.frame_at(x), fps);
                     let i = (src * 20.0).floor() as usize;
                     let v = wave.get(i).copied().unwrap_or(0.0);
-                    let hh = (v * amp).max(0.5);
-                    c.fill(rect(x, mid - hh, 1.5, hh * 2.0), kc.fade(if off { 0.4 } else { 0.9 }));
+                    let hh = (v * amp).clamp(0.5, room.max(0.5));
+                    c.fill(rect(x, mid - hh, 1.5, hh * 2.0), ink.fade(if off || muted { 0.4 } else { 0.9 }));
                     x += 3.0;
                 }
             }
@@ -727,6 +765,13 @@ impl App {
                 "lang_open" => self.lang_open(true),
                 "lang_shut" => self.lang_open(false),
                 "export_cancel" => self.cancel_export(),
+                "track_menu_shut" => self.track_menu = None,
+                "track_remove" => {
+                    if let Some(Dialog::RemoveTrack(id)) = self.dialog {
+                        self.dialog = None;
+                        self.remove_track(id, cx);
+                    }
+                }
                 "export_close" | "dialog_close" => {
                     if !matches!(self.export, ExportState::Running { .. }) {
                         self.export = ExportState::Idle;
@@ -769,6 +814,12 @@ impl App {
                     }
                 });
             }
+            Hit::TrackMenu(t) => {
+                let at = self.hits.rect_of(|x| *x == Hit::TrackMenu(t)).unwrap_or_default();
+                self.track_menu = Some((t, at));
+            }
+            Hit::TrackAdd(kind) => self.add_track(kind, cx),
+            Hit::TrackRemove(id) => self.ask_remove_track(id, cx),
             Hit::TrackHide(t) => {
                 self.edit(|p| {
                     if let Some(tr) = p.tracks.get_mut(t) {
@@ -786,5 +837,38 @@ impl App {
             _ => {}
         }
         cx.repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Media;
+
+    /// K1: a clip of a video that has sound shows the outline of its sound too, under its filmstrip, on the main
+    /// track and on an overlay; sound clips keep the whole clip; nothing without sound.
+    #[test]
+    fn video_clips_with_sound_show_their_sound() {
+        let cr = rect(100.0, 10.0, 300.0, 54.0);
+        let video = Media { kind: MediaKind::Video, has_audio: true, width: 1920, height: 1080, duration: 5.0, ..Media::default() };
+        for kind in [TrackKind::Video, TrackKind::Overlay] {
+            let (band, mid, amp) = wave_band(kind, &video, cr).expect("a video with sound shows its sound");
+            // inside the clip, under its name band, in its lower part
+            assert!(band.x >= cr.x && band.right() <= cr.right() + 0.01 && band.bottom() <= cr.bottom() + 0.01, "{band:?}");
+            assert!(band.y >= cr.y + 18.0 && band.y > cr.y + cr.h / 2.0, "{band:?}");
+            assert!(mid - amp >= band.y - 0.01 && mid + amp <= band.bottom() + 0.01, "{band:?} {mid} {amp}");
+        }
+        // a silent video, a picture: nothing
+        let silent = Media { has_audio: false, ..video.clone() };
+        assert!(wave_band(TrackKind::Video, &silent, cr).is_none());
+        let pic = Media { kind: MediaKind::Image, has_audio: false, ..Media::default() };
+        assert!(wave_band(TrackKind::Overlay, &pic, cr).is_none());
+        // a sound on a sound track: the whole clip, as before
+        let song = Media { kind: MediaKind::Audio, has_audio: true, duration: 20.0, ..Media::default() };
+        for kind in [TrackKind::Audio, TrackKind::Music] {
+            let (band, mid, amp) = wave_band(kind, &song, cr).unwrap();
+            assert_eq!(band, cr);
+            assert!((mid - (cr.y + cr.h * 0.6)).abs() < 1e-4 && (amp - cr.h * 0.35).abs() < 1e-4);
+        }
     }
 }

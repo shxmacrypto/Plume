@@ -8,6 +8,181 @@
    "fr": "Accueil"
   },
   {
+   "id": 578,
+   "en": "Phone",
+   "fr": "Téléphone"
+  },
+  {
+   "id": 579,
+   "en": "Your music on your phone",
+   "fr": "Votre musique sur votre téléphone"
+  },
+  {
+   "id": 580,
+   "en": "Off by default. Works while Plume Music is open on this PC.",
+   "fr": "Désactivé par défaut. Fonctionne tant que Plume Music est ouvert sur ce PC."
+  },
+  {
+   "id": 581,
+   "en": "Status",
+   "fr": "État"
+  },
+  {
+   "id": 582,
+   "en": "Starting…",
+   "fr": "Démarrage…"
+  },
+  {
+   "id": 583,
+   "en": "Waiting for your phone",
+   "fr": "En attente de votre téléphone"
+  },
+  {
+   "id": 584,
+   "en": "Connected: {name}",
+   "fr": "Connecté : {name}"
+  },
+  {
+   "id": 585,
+   "en": "Cannot reach the relay. Trying again…",
+   "fr": "Impossible de joindre le relais. Nouvel essai…"
+  },
+  {
+   "id": 586,
+   "en": "The relay does not offer this yet.",
+   "fr": "Le relais ne propose pas encore ceci."
+  },
+  {
+   "id": 587,
+   "en": "Your phone and this PC could not reach each other directly. Try with both on the same Wi-Fi.",
+   "fr": "Votre téléphone et ce PC n'ont pas pu se joindre directement. Essayez avec les deux sur le même Wi-Fi."
+  },
+  {
+   "id": 588,
+   "en": "Link a phone",
+   "fr": "Associer un téléphone"
+  },
+  {
+   "id": 589,
+   "en": "Shows a code to scan with your phone's camera.",
+   "fr": "Affiche un code à scanner avec l'appareil photo de votre téléphone."
+  },
+  {
+   "id": 590,
+   "en": "Scan this code with your phone's camera. It works once, within 5 minutes.",
+   "fr": "Scannez ce code avec l'appareil photo de votre téléphone. Il ne sert qu'une fois, dans les 5 minutes."
+  },
+  {
+   "id": 591,
+   "en": "Time left: {m}:{s}",
+   "fr": "Temps restant : {m}:{s}"
+  },
+  {
+   "id": 592,
+   "en": "Link this phone? {name}",
+   "fr": "Associer ce téléphone ? {name}"
+  },
+  {
+   "id": 593,
+   "en": "Only if it is your phone, the one that just scanned the code.",
+   "fr": "Seulement si c'est votre téléphone, celui qui vient de scanner le code."
+  },
+  {
+   "id": 594,
+   "en": "Link",
+   "fr": "Associer"
+  },
+  {
+   "id": 595,
+   "en": "No",
+   "fr": "Non"
+  },
+  {
+   "id": 596,
+   "en": "Linked: {date}",
+   "fr": "Associé : {date}"
+  },
+  {
+   "id": 597,
+   "en": "A phone asks to be linked",
+   "fr": "Un téléphone demande à être associé"
+  },
+  {
+   "id": 598,
+   "en": "Phone linked: {name}",
+   "fr": "Téléphone associé : {name}"
+  },
+  {
+   "id": 599,
+   "en": "Phone connected: {name}",
+   "fr": "Téléphone connecté : {name}"
+  },
+  {
+   "id": 600,
+   "en": "FFmpeg is not installed: songs your phone cannot play as they are will not be sent.",
+   "fr": "FFmpeg n'est pas installé : les titres que votre téléphone ne peut pas lire tels quels ne lui seront pas envoyés."
+  },
+  {
+   "id": 601,
+   "en": "Your phone asks, and this PC sends it the song straight, encrypted; a song received once plays on the phone even with the PC off and the screen locked.",
+   "fr": "Votre téléphone demande, et ce PC lui envoie le titre directement, chiffré ; un titre reçu une fois se lit sur le téléphone même PC éteint et écran verrouillé."
+  },
+  {
+   "id": 602,
+   "en": "Direct",
+   "fr": "Direct"
+  },
+  {
+   "id": 603,
+   "en": "Through the relay",
+   "fr": "Par le relais"
+  },
+  {
+   "id": 604,
+   "en": "The relay's daily limit for your phone is reached. A direct connection still works.",
+   "fr": "La limite quotidienne du relais pour votre téléphone est atteinte. Une connexion directe fonctionne toujours."
+  },
+  {
+   "id": 605,
+   "en": "Keep serving my phone when I close Plume Music",
+   "fr": "Continuer à servir mon téléphone quand je ferme Plume Music"
+  },
+  {
+   "id": 606,
+   "en": "Plume Music then waits near the clock, silent. The PC must be on, not asleep, with Plume Music started.",
+   "fr": "Plume Music attend alors près de l'horloge, en silence. Le PC doit être allumé, pas en veille, avec Plume Music lancé."
+  },
+  {
+   "id": 607,
+   "en": "This PC goes to sleep after {n} minutes: your phone cannot reach it then.",
+   "fr": "Ce PC se met en veille après {n} minutes : votre téléphone ne peut plus le joindre ensuite."
+  },
+  {
+   "id": 608,
+   "en": "Plume Music: serving your phone",
+   "fr": "Plume Music : au service de votre téléphone"
+  },
+  {
+   "id": 609,
+   "en": "Open Plume Music",
+   "fr": "Ouvrir Plume Music"
+  },
+  {
+   "id": 610,
+   "en": "Stop serving my phone",
+   "fr": "Arrêter de servir mon téléphone"
+  },
+  {
+   "id": 611,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 612,
+   "en": "The phone can only list and fetch your songs: it cannot change anything on this PC.",
+   "fr": "Le téléphone peut seulement lister et récupérer vos titres : il ne peut rien changer sur ce PC."
+  },
+  {
    "id": 1,
    "en": "For you",
    "fr": "Pour vous"
@@ -523,6 +698,11 @@
    "fr": "Ajouter à une playlist"
   },
   {
+   "id": 613,
+   "en": "More playlists…",
+   "fr": "Autres playlists…"
+  },
+  {
    "id": 64,
    "en": "Remove from playlist",
    "fr": "Retirer de la playlist"
@@ -946,6 +1126,16 @@
    "id": 137,
    "en": "Gapless playback",
    "fr": "Lecture sans blanc"
+  },
+  {
+   "id": 614,
+   "en": "Off: 2 seconds of silence between songs (not with a crossfade).",
+   "fr": "Désactivé : 2 secondes de silence entre les titres (pas avec un fondu enchaîné)."
+  },
+  {
+   "id": 615,
+   "en": "File not found: {s}",
+   "fr": "Fichier introuvable : {s}"
   },
   {
    "id": 138,
@@ -1936,6 +2126,16 @@
    "id": 333,
    "en": "On your Discord profile: the song, its artist and its cover, and a button to join while you are in a Jam.",
    "fr": "Sur votre profil Discord : le titre, l'artiste et la pochette, et un bouton pour rejoindre pendant une Jam."
+  },
+  {
+   "id": 616,
+   "en": "Join the Jam",
+   "fr": "Rejoindre la Jam"
+  },
+  {
+   "id": 617,
+   "en": "Listen on Plume Music",
+   "fr": "Écouter sur Plume Music"
   },
   {
    "id": 334,

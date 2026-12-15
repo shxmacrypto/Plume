@@ -295,7 +295,16 @@ impl RRule {
     /// Start instants of the occurrences that touch [from, to): an occurrence lasting `dur` seconds and starting
     /// at s is kept when s < to and s + dur > from (or s >= from for an instant). `start` is the first occurrence on
     /// the wall clock of `zone` (all-day events: Zone::Utc on floating midnights). At most `max` instants.
+    #[cfg(test)]
     pub fn expand(&self, start: Wall, zone: &Zone, dur: i64, from: i64, to: i64, max: usize) -> Vec<i64> {
+        let mut unlimited = u32::MAX;
+        self.expand_within(start, zone, dur, (from, to), max, &mut unlimited)
+    }
+
+    /// [`expand`](Self::expand), walking at most `budget` periods (what is walked is taken from it). A view shares
+    /// one budget between all its series: rules counted (COUNT) from centuries ago are walked from their start, and
+    /// a calendar full of them must not freeze the window.
+    pub fn expand_within(&self, start: Wall, zone: &Zone, dur: i64, (from, to): (i64, i64), max: usize, budget: &mut u32) -> Vec<i64> {
         let mut out = Vec::new();
         let keep = |s: i64| s < to && (s + dur.max(1) > from);
         let first = zone.to_utc(start);
@@ -318,9 +327,10 @@ impl RRule {
         let mut guard = 0;
         loop {
             guard += 1;
-            if guard > 200_000 || out.len() >= max {
+            if guard > 200_000 || out.len() >= max || *budget == 0 {
                 break;
             }
+            *budget -= 1;
             let days = self.period(start.date, k);
             k += 1;
             if days.is_empty() {

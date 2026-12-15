@@ -118,9 +118,10 @@ impl Recap {
     }
 }
 
-/// The first artist of an "A, B & C" credit, as written, and the same lowered (what counts as one artist).
-pub fn main_artist(artist: &str) -> (String, String) {
-    let name = artist.split([',', '&']).next().unwrap_or("").trim().to_string();
+/// The first artist of an "A, B & C" credit of the song `key`, as written, and the same lowered (what counts as one
+/// artist). Cut as the artist pages cut it (`artist::names`): "Tyler, The Creator" is one artist, not "Tyler".
+pub fn main_artist(artist: &str, key: &str) -> (String, String) {
+    let name = crate::artist::names(artist, key).into_iter().next().unwrap_or_default().trim().to_string();
     let low = name.to_lowercase();
     (name, low)
 }
@@ -133,6 +134,8 @@ pub fn compute(h: &History, from: u64, to: u64, off: &dyn Fn(u64) -> i64, genre:
     let mut artists: HashMap<String, (String, usize, u64)> = HashMap::new();
     let mut genres: HashMap<String, u64> = HashMap::new();
     let mut known: HashMap<u32, Option<String>> = HashMap::new();
+    // each song's main artist, worked out once per song
+    let mut lead: HashMap<u32, (String, String)> = HashMap::new();
     let (mut by_day, mut by_hour) = ([0u64; 7], [0u64; 24]);
     let mut days: HashSet<i64> = HashSet::new();
     for p in h.plays.iter().filter(|p| p.at >= from && p.at < to) {
@@ -145,7 +148,7 @@ pub fn compute(h: &History, from: u64, to: u64, off: &dyn Fn(u64) -> i64, genre:
         let e = songs.entry(p.song).or_default();
         e.0 += 1;
         e.1 += p.heard as u64;
-        let (name, low) = main_artist(&s.artist);
+        let (name, low) = lead.entry(p.song).or_insert_with(|| main_artist(&s.artist, &s.key)).clone();
         if !low.is_empty() {
             let a = artists.entry(low).or_insert_with(|| (name, 0, 0));
             a.1 += 1;
@@ -179,11 +182,7 @@ pub fn compute(h: &History, from: u64, to: u64, off: &dyn Fn(u64) -> i64, genre:
         .into_iter()
         .take(TOP)
         .map(|(low, (name, plays, secs))| {
-            let song = top
-                .iter()
-                .find(|(i, ..)| main_artist(&h.songs[*i as usize].artist).1 == low)
-                .map(|(i, ..)| h.songs[*i as usize].key.clone())
-                .unwrap_or_default();
+            let song = top.iter().find(|(i, ..)| lead.get(i).is_some_and(|l| l.1 == low)).map(|(i, ..)| h.songs[*i as usize].key.clone()).unwrap_or_default();
             TopArtist { name, plays, secs, song }
         })
         .collect();
@@ -251,7 +250,7 @@ mod tests {
 
     fn genre(s: &Song) -> Option<String> {
         Some(
-            match main_artist(&s.artist).0.as_str() {
+            match main_artist(&s.artist, &s.key).0.as_str() {
                 "Kid Marmalade" | "Lou Gravel" => "hiphop",
                 "Mina Volt" => "pop",
                 "Nobody Knows" => "",
@@ -308,6 +307,24 @@ mod tests {
         let all = compute(&h, 0, u64::MAX, &paris, &genre);
         assert_eq!(all.listens, 8);
         assert_eq!(all.top_artists[2], TopArtist { name: "Mina Volt".into(), plays: 2, secs: 320, song: "yt:old".into() });
+    }
+
+    /// An artist whose name holds a comma ("Tyler, The Creator") is counted and shown under that whole name, as
+    /// YouTube Music names them, not as its first word ("Tyler").
+    #[test]
+    fn an_artist_whose_name_holds_a_comma() {
+        crate::artist::learn("yt:recpk00001", vec![("Paper, The Kettle".into(), "UCpk".into()), ("Lou Gravel".into(), "UClg".into())]);
+        crate::artist::learn("yt:recpk00002", vec![("Paper, The Kettle".into(), "UCpk".into())]);
+        let h = history(&[
+            (day(2026, 12, 1, 10, 0), 200, "yt:recpk00001", "Hum", "Paper, The Kettle, Lou Gravel"),
+            (day(2026, 12, 1, 10, 5), 200, "yt:recpk00002", "Whistle", "Paper, The Kettle"),
+            (day(2026, 12, 1, 10, 9), 200, "yt:recpk00003", "Other", "Paper"),
+        ]);
+        let r = compute(&h, 0, u64::MAX, &paris, &genre);
+        let names: Vec<(&str, usize)> = r.top_artists.iter().map(|a| (a.name.as_str(), a.plays)).collect();
+        assert_eq!(names, [("Paper, The Kettle", 2), ("Paper", 1)]);
+        assert_eq!(r.artists, 2);
+        assert_eq!(r.top_artists[0].song, "yt:recpk00001");
     }
 
     #[test]

@@ -878,10 +878,13 @@ impl App {
             && let Some(v) = o.video.take()
             && let Some(p) = &v.player
         {
-            let (pos, dur) = (p.position(), p.duration());
-            let path = o.seq[o.pos].clone();
-            self.store.set_resume(&path, pos, dur);
-            self.store.save();
+            // a video left before it loaded, or one that cannot play, has no position: what was remembered stays
+            if v.loaded && v.error.is_none() {
+                let (pos, dur) = (p.position(), p.duration());
+                let path = o.seq[o.pos].clone();
+                self.store.set_resume(&path, pos, dur);
+                self.store.save();
+            }
             p.pause();
         }
         self.info = None;
@@ -2261,8 +2264,9 @@ impl App {
                 DOWN => self.set_volume(self.set.volume - 0.05, cx),
                 0x4D => self.toggle_mute(cx),
                 0x43 => {
-                    let next = self.video().map(|v| match v.sub {
-                        None if !v.subs.is_empty() => Some(0),
+                    // (a video without subtitle files changes nothing: the setting stays for the next videos)
+                    let next = self.video().filter(|v| !v.subs.is_empty()).map(|v| match v.sub {
+                        None => Some(0),
                         Some(i) if i + 1 < v.subs.len() => Some(i + 1),
                         _ => None,
                     });

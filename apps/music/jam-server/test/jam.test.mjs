@@ -140,9 +140,10 @@ ok(!CODE.test("abcdefgh234") && !CODE.test("abcdefgh2345x") && !CODE.test("ABCDE
 
 // ───────────────────────── the Worker, with its real times ─────────────────────────
 
+const PORT = Number(process.env.JAM_TEST_PORT || 8795);
 const VARS = { JAM_TEST: 1, JAM_QUORUM_MS: 900, JAM_SLOW_MS: 2500, JAM_SKIP_MS: 500 };
-let A = await start(8795, VARS);
-const B = await start(8796, { JAM_TEST: 1, JAM_HARD_MS: 6000, JAM_EMPTY_MS: 1500, JAM_GRACE_MS: 1000, JAM_HELLO_MS: 800, JAM_TAIL_MS: 300, JAM_DEAD_MS: 60000, JAM_GIVEUP_MS: 1500, JAM_QUORUM_MS: 300, JAM_SLOW_MS: 700, JAM_SKIP_MS: 300 });
+let A = await start(PORT, VARS);
+const B = await start(PORT + 1, { JAM_TEST: 1, JAM_HARD_MS: 6000, JAM_EMPTY_MS: 1500, JAM_GRACE_MS: 1000, JAM_HELLO_MS: 800, JAM_TAIL_MS: 300, JAM_DEAD_MS: 60000, JAM_GIVEUP_MS: 1500, JAM_QUORUM_MS: 300, JAM_SLOW_MS: 700, JAM_SKIP_MS: 300 });
 console.log(`Worker pids ${A.pid} ${B.pid}`);
 
 async function tests() {
@@ -189,6 +190,14 @@ async function tests() {
   ok(html.includes(`href="plume-music://jam/${a.jam}"`) && html.includes("PlumeSetup.exe") && /og:title" content="Listen together on Plume Music"/.test(html) && html.includes(`${base}/og.png`), "invite page content");
   ok(!/<script/i.test(html) && !/style=/.test(html) && !html.includes("Ana"), "no script, no inline style, no names");
   ok(/Rejoindre|invité/.test(await (await fetch(`${base}/j/${a.jam}`, { headers: { "Accept-Language": "fr-CA,fr;q=0.9" } })).text()), "French page");
+  // the other languages of the apps, from the browser's list
+  for (const [al, lang, head] of [["de-DE,de;q=0.9,en;q=0.8", "de", "Sie sind zu einer Jam eingeladen"], ["ko-KR,ja;q=0.8", "ja", "Jam に招待されています"], ["zh-CN", "zh-Hans", "你受邀加入一个 Jam"], ["zh-TW,zh-HK;q=0.9", "en", "You are invited to a Jam"], ["pl;q=0.5,tr;q=0.9", "tr", "Bir Jam'e davet edildiniz"]]) {
+    const r = await fetch(`${base}/j/${a.jam}`, { headers: { "Accept-Language": al } });
+    const t = await r.text();
+    ok(r.status === 200 && t.includes(`<html lang="${lang}">`) && t.includes(`<h1>${head}</h1>`) && /accept-language/i.test(r.headers.get("vary") || ""), "page in " + lang + " for " + al);
+  }
+  const overEs = await fetch(base + "/j/abcdefgh2345", { headers: { "Accept-Language": "es-MX" } });
+  ok(overEs.status === 404 && (await overEs.text()).includes("<h1>Esta Jam ha terminado</h1>"), "the page of a Jam that is over, in Spanish");
   ok((await (await fetch(`${base}/j/${a.jam}`, { method: "HEAD" })).text()) === "", "HEAD");
 
   // ── clock
@@ -533,7 +542,7 @@ async function tests() {
   const before = A.log();
   const state = A.stop(true);
   await Promise.all([z.closed, zc.closed]);
-  A = await start(8795, VARS, state);
+  A = await start(PORT, VARS, state);
   const zb = await P.open(base, "/ws", { "x-jam-code": z.jam });
   const zz = zb.up ? await zb.hello("Zoe", { resume: { id: z.me, key: z.key } }) : null;
   ok(zz && zz.you === z.me && zz.host === z.me && zz.queue.length === 2 && zz.play.phase === "paused", "after a restart of the server, back in the same Jam", zz);

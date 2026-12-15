@@ -5,7 +5,7 @@
 mod paint;
 
 use crate::{
-    engine::{self, Entry, Fail, Mode, Plan, Progress, Report, Schedule, Snapshot, Target},
+    engine::{self, Entry, Fail, Mode, Phase, Plan, Progress, Report, Schedule, Snapshot, Target},
     i18n::{self, fill, tr},
     settings::{Last, PlanState, Settings, Store, fail_code},
     sys,
@@ -425,9 +425,10 @@ impl App {
                         None => Err(Fail::DestMissing),
                         Some(dest) => {
                             let mut last = Instant::now() - Duration::from_secs(1);
+                            let mut end_shown = None;
                             let s2 = sender;
                             engine::run(&plan, &dest, &sys::stamp(now), now, &stop, &mut |p| {
-                                if last.elapsed() >= Duration::from_millis(120) || p.done == p.total {
+                                if forward(p, last.elapsed(), &mut end_shown) {
                                     last = Instant::now();
                                     let p = p.clone();
                                     s2.send(move |h, cx| {
@@ -525,7 +526,7 @@ impl App {
                             self.store.save();
                         }
                         self.note(format!("cli ensure {} changed={changed}", e.name));
-                        Answer { ok: true, message: if changed { "saved".into() } else { "up to date".into() } }
+                        Answer { ok: true, message: crate::cli::ensure_text(changed) }
                     }
                     Err(m) => Answer { ok: false, message: m },
                 };
@@ -1143,6 +1144,20 @@ pub fn percent(p: &Progress) -> u32 {
     ((a as f64 / b.max(1) as f64) * 100.0).round().clamp(0.0, 100.0) as u32
 }
 
+/// Whether a report of a run goes to the window: one per 120 ms, and the end of each step, once (after the last
+/// copy the files removed from the sources are kept, one report each, all of them "at the end": those wait their
+/// turn like the others instead of filling the window's queue).
+fn forward(p: &Progress, since_last: Duration, end_shown: &mut Option<Phase>) -> bool {
+    let end = p.done == p.total && *end_shown != Some(p.phase);
+    if since_last < Duration::from_millis(120) && !end {
+        return false;
+    }
+    if p.done == p.total {
+        *end_shown = Some(p.phase);
+    }
+    true
+}
+
 impl Handler for App {
     fn paint(&mut self, c: &mut plume_ui::Canvas, cx: &mut plume_ui::PaintCx) {
         self.paint_all(c, cx);
@@ -1302,6 +1317,25 @@ impl Handler for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_gets_each_end_once_and_the_rest_at_its_pace() {
+        let mut end = None;
+        let at = |phase, done, total| Progress { phase, done, total, ..Default::default() };
+        let soon = Duration::from_millis(10);
+        // the start, then copies: one every 120 ms, the last one always
+        assert!(forward(&at(Phase::Scanning, 0, 0), soon, &mut end));
+        assert!(!forward(&at(Phase::Copying, 1, 3), soon, &mut end));
+        assert!(forward(&at(Phase::Copying, 2, 3), Duration::from_millis(130), &mut end));
+        assert!(forward(&at(Phase::Copying, 3, 3), soon, &mut end));
+        // the files removed from the sources, kept one by one after the last copy: at the same pace
+        for _ in 0..1000 {
+            assert!(!forward(&at(Phase::Copying, 3, 3), soon, &mut end));
+        }
+        assert!(forward(&at(Phase::Copying, 3, 3), Duration::from_millis(130), &mut end));
+        // then the tidying up, shown at once
+        assert!(forward(&at(Phase::Cleaning, 3, 3), soon, &mut end));
+    }
 
     #[test]
     fn every_language_is_offered() {

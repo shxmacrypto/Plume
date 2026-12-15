@@ -39,5 +39,6 @@
  "40": "Plume: {site} için parolanızı doldur",
  "41": "Güvenli değil",
  "42": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
- "43": "yt-dlp doğrulanamadı, bu yüzden hiçbir şey yüklenmedi. Daha sonra yeniden deneyin."
+ "43": "yt-dlp doğrulanamadı, bu yüzden hiçbir şey yüklenmedi. Daha sonra yeniden deneyin.",
+ "44": "Bir parola kasası zaten var: ana parolasıyla kilidini açın."
 }

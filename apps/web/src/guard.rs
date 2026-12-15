@@ -251,6 +251,22 @@ pub fn ext_hosts(m: &Value) -> (bool, Vec<String>) {
     (all, hosts)
 }
 
+/// A download started in a private window (`"priv": true` in its entry) is listed only in private windows.
+pub fn dl_shown(d: &Value, private_win: bool) -> bool {
+    private_win || d["priv"] != true
+}
+
+/// "Clear" in a window empties only what that window lists: running downloads stay, and so does what a normal window
+/// does not show (a private window's downloads).
+pub fn dl_kept_on_clear(d: &Value, private_win: bool) -> bool {
+    d["state"] == "run" || !dl_shown(d, private_win)
+}
+
+/// No private window left: a private window's finished downloads leave the list (a running one leaves it at its end).
+pub fn dl_kept_without_private(d: &Value) -> bool {
+    d["priv"] != true || d["state"] == "run"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,5 +438,28 @@ mod tests {
         assert!(all);
         let (all, h) = ext_hosts(&json!({"permissions": ["storage"]}));
         assert!(!all && h.is_empty());
+    }
+
+    /// A file downloaded in a private window never shows in a normal window's Downloads panel, "Clear" in a normal
+    /// window does not empty a private window's list, and once no private window is left its finished downloads go.
+    #[test]
+    fn private_downloads_stay_in_private_windows() {
+        let list = [
+            json!({"id": 1, "name": "normal.txt", "state": "done"}),
+            json!({"id": 2, "name": "private-done.txt", "state": "done", "priv": true}),
+            json!({"id": 3, "name": "private-run.txt", "state": "run", "priv": true}),
+            json!({"id": 4, "name": "normal-run.txt", "state": "run"}),
+        ];
+        let names = |keep: &dyn Fn(&Value) -> bool| list.iter().filter(|d| keep(d)).map(|d| d["id"].as_u64().unwrap()).collect::<Vec<_>>();
+        // listed
+        assert_eq!(names(&|d| dl_shown(d, false)), [1, 4], "a normal window lists only normal downloads");
+        assert_eq!(names(&|d| dl_shown(d, true)), [1, 2, 3, 4], "a private window lists everything");
+        // "Clear"
+        assert_eq!(names(&|d| dl_kept_on_clear(d, false)), [2, 3, 4], "clear in a normal window keeps the private list");
+        assert_eq!(names(&|d| dl_kept_on_clear(d, true)), [3, 4], "clear in a private window keeps what runs");
+        // the last private window is closed
+        assert_eq!(names(&dl_kept_without_private), [1, 3, 4], "finished private downloads leave, running ones stay");
+        // an entry with no mark (every download before this change, and a normal one) is a normal download
+        assert!(dl_shown(&json!({"id": 5, "state": "done", "priv": false}), false));
     }
 }

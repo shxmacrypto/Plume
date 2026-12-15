@@ -100,9 +100,26 @@ const NO_WINDOW: u32 = 0x0800_0000;
 /// De quoi pousser dehors un bloc de sortie de 4 Ko : `help` écrit environ 2 Ko.
 const FILLER: &str = "help\nhelp\nhelp\n";
 const SENTINEL: &str = "sftp> version";
-const CLOSED: &str = "The connection to the server is closed.";
+/// Les messages de ce module ; la fenêtre les remplace par les siens, dans sa langue (voir `remote`).
+pub const CLOSED: &str = "The connection to the server is closed.";
+pub const SLOW: &str = "The server took too long to answer.";
+pub const TOO_DEEP: &str = "Too many folders inside one another.";
+/// `ssh` a refusé le serveur : sa clé n'est plus celle qu'il avait la dernière fois.
+pub const KEY_CHANGED: &str = "The key of this server has changed since last time.";
 const QUICK: Duration = Duration::from_secs(90);
 const LONG: Duration = Duration::from_secs(24 * 3600);
+
+/// La question de `ssh` devant un serveur jamais vu : (type de la clé, empreinte), par exemple
+/// (« ED25519 », « SHA256:… »). None : c'est une autre question.
+pub fn host_key_question(text: &str) -> Option<(String, String)> {
+    if !text.contains("authenticity of host") {
+        return None;
+    }
+    let line = text.lines().find(|l| l.contains(" key fingerprint is "))?;
+    let (kind, rest) = line.split_once(" key fingerprint is ")?;
+    let fingerprint = rest.trim().trim_end_matches('.');
+    (!kind.trim().is_empty() && !fingerprint.is_empty()).then(|| (kind.trim().to_string(), fingerprint.to_string()))
+}
 
 /// Le client SFTP de Windows (None : la fonction facultative « Client OpenSSH » n'est pas installée).
 pub fn client() -> Option<PathBuf> {
@@ -222,8 +239,14 @@ impl Session {
             // sans console, `ssh` pose ses questions par le programme que désigne SSH_ASKPASS : nous
             cmd.env("SSH_ASKPASS", me).env("SSH_ASKPASS_REQUIRE", "force").env("DISPLAY", "plume").env(ASKPASS_ENV, &asker.name);
         }
-        // un serveur jamais vu est retenu ; un serveur connu dont la clé a changé est refusé
-        cmd.args(["-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30"]);
+        // un serveur jamais vu : `ssh` demande s'il faut lui faire confiance (la fenêtre montre sa clé), et ne le
+        // retient qu'après un oui ; un serveur connu dont la clé a changé est refusé
+        cmd.args(["-o", "StrictHostKeyChecking=ask", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30"]);
+        // essais : ni la configuration ni les serveurs connus de l'utilisateur, un fichier à part à la place
+        #[cfg(any(test, feature = "test-hook"))]
+        if let Ok(known) = std::env::var("PLUME_FEX_SSH_KNOWN_HOSTS") {
+            cmd.args(["-F", "none", "-o"]).arg(format!("UserKnownHostsFile=\"{known}\""));
+        }
         cmd.args(["-P", &server.port.to_string(), "--", &format!("{}@{}", server.user, server.host)]);
         Session::start(cmd, asker)
     }
@@ -256,6 +279,11 @@ impl Session {
     fn last_words(&mut self) -> String {
         std::thread::sleep(Duration::from_millis(60));
         let said: Vec<String> = self.err.try_iter().filter(|l| !l.trim().is_empty()).collect();
+        // la clé du serveur a changé : `ssh` finit sur « Host key verification failed. », comme quand on refuse de
+        // faire confiance à un serveur nouveau ; ce qu'il a écrit avant fait la différence
+        if said.iter().any(|l| l.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") || l.contains("has changed and you have requested strict checking")) {
+            return KEY_CHANGED.to_string();
+        }
         // la dernière ligne est souvent « Connection closed » : la précédente dit pourquoi
         let useful = said.iter().rev().find(|l| !l.starts_with("Connection closed") && !l.starts_with("Couldn't read packet")).or(said.last());
         useful.map_or(CLOSED.to_string(), |l| l.trim().to_string())
@@ -281,7 +309,7 @@ impl Session {
                         return Err(self.last_words());
                     }
                     if started.elapsed() > patience {
-                        return Err("The server took too long to answer.".into());
+                        return Err(SLOW.into());
                     }
                     // un bloc de sortie plus gros que prévu : encore un peu de texte pour le pousser
                     if started.elapsed() > Duration::from_secs(3 * (nudges as u64 + 1)) && nudges < 8 {
@@ -343,7 +371,7 @@ impl Session {
             return self.act(&format!("rm {quoted}"), QUICK);
         }
         if depth > 64 {
-            return Err("Too many folders inside one another.".into());
+            return Err(TOO_DEEP.into());
         }
         // `sftp.exe` ne sait retirer qu'un dossier vide : on le vide d'abord (un lien est retiré, jamais suivi)
         for e in self.list(path)? {
@@ -579,6 +607,21 @@ mod tests {
         assert_eq!(quote("/a b/c[1] é.txt").as_deref(), Some("\"/a b/c[1] é.txt\""));
         assert_eq!((quote("a\"b"), quote("a\\b"), quote("a\nb"), quote("")), (None, None, None, None));
         assert_eq!((join("/", "a"), join("/a/", "b c"), join("/a", "b")), ("/a".to_string(), "/a/b c".to_string(), "/a/b".to_string()));
+    }
+
+    /// The question Windows' ssh.exe asks (through SSH_ASKPASS) for a server never seen, word for word as captured
+    /// from it on 2026-12-14 (OpenSSH_for_Windows_9.5p2, a test server on 127.0.0.1).
+    #[test]
+    fn the_host_key_question_is_recognised() {
+        let asked = "The authenticity of host '[127.0.0.1]:48150 ([127.0.0.1]:48150)' can't be established.\nRSA key fingerprint is SHA256:qzy80P0UeN3PP4OgKBI1TbM7pSZmIVqvwNkHi3gU02Q.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
+        assert_eq!(host_key_question(asked), Some(("RSA".to_string(), "SHA256:qzy80P0UeN3PP4OgKBI1TbM7pSZmIVqvwNkHi3gU02Q".to_string())));
+        let ed = "The authenticity of host 'example.org (93.184.215.14)' can't be established.\r\nED25519 key fingerprint is SHA256:abc+/def.\r\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
+        assert_eq!(host_key_question(ed), Some(("ED25519".to_string(), "SHA256:abc+/def".to_string())));
+        for other in
+            ["sam@host's password: ", "Enter passphrase for key 'C:\\Users\\sam/.ssh/id_ed25519': ", "", "The authenticity of host 'x' can't be established."]
+        {
+            assert_eq!(host_key_question(other), None, "{other}");
+        }
     }
 
     #[test]

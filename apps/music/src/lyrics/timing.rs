@@ -104,13 +104,10 @@ fn candidates(t: &Track) -> Vec<(String, Option<f64>)> {
     // the music video the app already placed in time
     if let Some(name) = yt::cache_name(t)
         && let Ok(s) = std::fs::read_to_string(yt::cache_dir().join(format!("{name}.clip.sync")))
+        && let Some((id, o)) = placed(&s)
+        && !out.iter().any(|c| c.0 == id)
     {
-        let mut p = s.split_whitespace();
-        if let (Some(id), Some(o)) = (p.next(), p.next().and_then(|o| o.parse::<f64>().ok()))
-            && !out.iter().any(|c| c.0 == id)
-        {
-            out.push((id.to_string(), Some(o)));
-        }
+        out.push((id, Some(o)));
     }
     // uploads found by name (placed by their sound later)
     let q = format!("{} {}", t.artist.split(',').next().unwrap_or("").trim(), t.title.trim());
@@ -127,6 +124,12 @@ fn candidates(t: &Track) -> Vec<(String, Option<f64>)> {
         }
     }
     out
+}
+
+/// The music video the app placed in time (its ".clip.sync" file, read as yt.rs writes it): its id and how far ahead
+/// of the song it plays.
+fn placed(s: &str) -> Option<(String, f64)> {
+    yt::placed_clip(s)
 }
 
 /// The upload heard, and the words' times.
@@ -241,5 +244,21 @@ mod tests {
         // a line without times stays to the spread
         assert!(rebuild(&l, &[vec![], times[1].clone()]).unwrap()[0].is_empty());
         assert_ne!(lines_hash(&l), lines_hash(&parse("[00:01.10]Paper lanterns\n[00:04.00]over the harbour")));
+    }
+
+    /// The music video the app already placed in time is the first upload listened to: its ".clip.sync" file, as
+    /// yt.rs writes it ("c2 <clip id> <song time>:<offset> …"), gives its id and offset.
+    #[test]
+    fn the_music_video_placed_in_time_is_heard() {
+        assert_eq!(placed("c2 abcDEF12-_x 0.00:1.2500"), Some(("abcDEF12-_x".to_string(), 1.25)));
+        // the same offset all along, in pieces
+        assert_eq!(placed("c2 abcDEF12-_x 0.00:1.2500 80.00:1.2700"), Some(("abcDEF12-_x".to_string(), 1.25)));
+        // a clip whose scenes cut the song (the offset changes): no one offset for all the words
+        assert_eq!(placed("c2 abcDEF12-_x 0.00:1.2500 60.00:9.0000"), None);
+        // a clip found not to follow the song, a file of an older version, rubbish: none
+        assert_eq!(placed("c2 abcDEF12-_x none"), None);
+        assert_eq!(placed("abcDEF12-_x 1.25"), None);
+        assert_eq!(placed("c2 ../../x 0.00:1.0"), None);
+        assert_eq!(placed(""), None);
     }
 }

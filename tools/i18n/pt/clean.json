@@ -134,5 +134,6 @@
 "132": "Pastas sem nada dentro, da última análise.",
 "133": "{n} pastas",
 "134": "1 pasta",
-"135": "As pastas vazias são removidas diretamente: não há nada nelas para recuperar."
+"135": "As pastas vazias são removidas diretamente: não há nada nelas para recuperar.",
+"136": "O que a Lixeira não consegue receber (grande demais para ela, ou em uma unidade sem Lixeira, como uma pasta de rede) é excluído definitivamente."
 }

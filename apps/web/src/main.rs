@@ -9,6 +9,7 @@ mod defbrowser;
 mod devtools;
 mod ext;
 mod feats07;
+mod frames;
 mod guard;
 mod hello;
 mod i18n;
@@ -171,6 +172,8 @@ enum Who {
 pub(crate) enum Ev {
     Ui(u32, String),
     Page(u32, String, String),
+    /// Message d'un cadre (iframe) de l'onglet : (onglet, document du cadre, adresse donnée par WebView2, message)
+    FramePage(u32, frames::FrameAt, String, String),
     Title(u32, String),
     Url(u32, String),
     Loading(u32, bool),
@@ -557,6 +560,9 @@ fn main() {
 
     let dir = std::env::var("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Plume")).unwrap_or_else(|_| std::env::temp_dir().join("Plume"));
     let _ = std::fs::create_dir_all(&dir);
+    if let Some(d) = setup::sandbox_downloads() {
+        let _ = std::fs::create_dir_all(d);
+    }
     let file = dir.join("plume.json");
     let saved: Value = std::fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()).unwrap_or(json!({}));
     let mut cfg = defaults();
@@ -986,6 +992,8 @@ impl App {
             self.dl_keep.push((to, id, v));
         }
         drop(o); // libère l'interface puis la fenêtre
+        // dernière fenêtre InPrivate fermée : ses téléchargements terminés ne restent pas dans la liste
+        self.dl_forget_private();
         self.gc_groups();
         self.relayout();
         self.push();
@@ -1748,6 +1756,12 @@ impl App {
     }
 
     fn new_tab(&mut self, url: Option<String>, fg: bool, private: bool) {
+        // une fenêtre InPrivate n'a que des onglets InPrivate, quel que soit le chemin qui ouvre l'onglet (rouvrir un
+        // onglet fermé, « ouvrir en onglet » d'un coup d'œil, archive, lire plus tard…). Sauf la page d'une extension
+        // (options, panneau ouvert en onglet) : les extensions vivent dans le profil normal, pas dans le profil InPrivate,
+        // et l'historique ne garde que les pages http(s).
+        let ext_page = url.as_deref().is_some_and(|u| u.starts_with("chrome-extension://"));
+        let private = private || (self.private_win && !ext_page);
         let id = self.next();
         // jamais au milieu des onglets épinglés
         let pins = self.tabs.iter().filter(|t| t.pinned).count();
@@ -1755,7 +1769,13 @@ impl App {
         let mut t = Tab::new(id, url.clone().unwrap_or_default(), String::new(), String::new());
         t.private = private;
         t.opener = std::mem::take(&mut self.next_opener);
-        t.cont = if private { 0 } else { self.cont_for(url.as_deref()) };
+        // InPrivate : jamais de conteneur, et le conteneur demandé pour cet onglet ne passe pas au suivant
+        t.cont = if private {
+            self.open_cont = None;
+            0
+        } else {
+            self.cont_for(url.as_deref())
+        };
         // un onglet ouvert depuis un groupe reste dans le groupe
         let page = url.as_deref().is_some_and(internal);
         t.group = self.tabs.get(self.active).map_or(0, |a| if url.is_some() && !page { a.group } else { 0 });
@@ -2203,7 +2223,7 @@ impl App {
             "info": t.info, "priv": t.private, "blocked": t.blocked, "speaking": t.speaking, "host": host,
             "abSite": !adblock::allowed(&host), "darkSite": self.dark_on(&host),
             "vault": {"exists": self.vault.exists(), "unlocked": self.vault.unlocked(), "n": self.vault.items.len(), "hello": self.hello_ready()},
-            "dl": self.downloads.iter().filter(|d| d["state"] == "run").count(), "dlAny": !self.downloads.is_empty(),
+            "dl": self.dl_visible().filter(|d| d["state"] == "run").count(), "dlAny": self.dl_visible().next().is_some(),
             "exts": exts, "extOn": self.ext_on, "restart": self.needs_restart(), "adlist": adblock::count(),
             "dev": self.dev.height() > 0.0, "lang": self.lang(), "hub": hub_look(), "version": VERSION, "repo": REPO, "installed": setup::installed(), "isDefault": self.is_default, "batt": self.batt,
             "spaces": self.spaces_json(), "space": self.x.space, "notesLocked": self.notes.is_none(),
@@ -2221,7 +2241,23 @@ impl App {
     }
 
     fn push_downloads(&self) {
-        self.js(&format!("D({})", Value::Array(self.downloads.clone())));
+        self.js(&format!("D({})", Value::Array(self.dl_visible().cloned().collect())));
+    }
+
+    /// Les téléchargements que cette fenêtre montre : ceux d'une fenêtre InPrivate ne sont listés que dans une
+    /// fenêtre InPrivate (comme dans Chrome).
+    fn dl_visible(&self) -> impl Iterator<Item = &Value> {
+        let private = self.private_win;
+        self.downloads.iter().filter(move |d| guard::dl_shown(d, private))
+    }
+
+    /// Plus aucune fenêtre InPrivate : ses téléchargements terminés quittent la liste (un téléchargement encore en
+    /// cours la quitte à sa fin). Le fichier enregistré reste sur le disque, là où la personne l'a mis.
+    fn dl_forget_private(&mut self) {
+        if self.private_win || self.others.iter().any(|w| w.private_win) {
+            return;
+        }
+        self.downloads.retain(guard::dl_kept_without_private);
     }
 
     /// « Enregistrer sous » avant un téléchargement (réglage dlAsk) : dossier et nom au choix, ou annulation.
@@ -2815,35 +2851,54 @@ impl App {
 
     /// Remplit l'identifiant choisi dans la page de l'onglet `i`, et seulement dans le document qui l'a demandé :
     /// même origine (schéma, hôte, port) et même document (`nav`). Windows Hello d'abord si demandé.
-    fn fill(&mut self, i: usize, item: &Value) {
-        let (url, nav) = (self.tabs[i].url.clone(), self.tabs[i].nav);
+    /// `frame` : un cadre de la page qui a demandé, avec l'adresse de son document (frames.rs).
+    fn fill(&mut self, i: usize, item: &Value, frame: Option<(frames::FrameAt, &str)>) {
+        let nav = self.tabs[i].nav;
+        let url = frame.map_or_else(|| self.tabs[i].url.clone(), |f| f.1.to_string());
+        let at = frame.map(|f| f.0);
         if guard::login_fit(item, &url) == guard::Fit::No {
             return;
         }
-        if self.hello_gate(i, item, &url, nav) {
+        if self.hello_gate(i, item, &url, nav, at) {
             return; // Windows Hello d'abord (#24)
         }
-        self.fill_now(i, item, &url, nav);
+        self.fill_now(i, item, &url, nav, at);
     }
 
-    pub fn fill_now(&mut self, i: usize, item: &Value, url: &str, nav: u64) {
+    pub fn fill_now(&mut self, i: usize, item: &Value, url: &str, nav: u64, frame: Option<frames::FrameAt>) {
         let t = &self.tabs[i];
         let origin = site07::origin(url).unwrap_or_default();
         // l'onglet a changé de document ou de site depuis la demande (fenêtre renvoyée ailleurs par la page qui
         // l'a ouverte, redirection…) : rien n'est rempli
-        if t.nav != nav || site07::origin(&t.url).unwrap_or_default() != origin || origin.is_empty() {
+        if t.nav != nav || origin.is_empty() {
             return;
         }
-        self.pw_used = Instant::now();
         // la page vérifie elle-même son origine juste avant de remplir (le document a pu changer entre-temps)
-        self.eval_tab(i, &format!("window.__plume&&__plume.fill({},{},{})", item["u"], item["p"], json!(origin)));
+        let js = format!("window.__plume&&__plume.fill({},{},{})", item["u"], item["p"], json!(origin));
+        match frame {
+            // un cadre : seulement s'il montre encore le document qui a demandé, et dans ce cadre seulement
+            Some(at) => {
+                if at.alive_in(t.id) {
+                    self.pw_used = Instant::now();
+                    at.run(t.id, &js);
+                }
+            }
+            None => {
+                if site07::origin(&t.url).unwrap_or_default() != origin {
+                    return;
+                }
+                self.pw_used = Instant::now();
+                self.eval_tab(i, &js);
+            }
+        }
     }
 
     /// Une page demande des identifiants (champ de connexion sélectionné). `trusted` : la personne vient de cliquer
     /// ou de taper dans la page. Ne sont proposés que les identifiants de cette origine (remplis tout de suite s'il
     /// n'y en a qu'un et que la personne agit), et ceux d'un autre hôte du même site (proposés dans la barre,
     /// la personne choisit). Jamais ceux d'un site https sur une page http.
-    fn pw_request(&mut self, i: usize, url: &str, trusted: bool) {
+    /// `frame` : la demande vient d'un cadre de la page (frames.rs) ; `url` est alors l'adresse de son document.
+    fn pw_request(&mut self, i: usize, url: &str, trusted: bool, frame: Option<frames::FrameAt>) {
         if !self.vault.exists() {
             return;
         }
@@ -2863,7 +2918,7 @@ impl App {
                 if self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "choose") {
                     self.tabs[i].info = None;
                 }
-                return self.fill(i, &item);
+                return self.fill(i, &item, frame.map(|f| (f, url)));
             }
             let ids: Vec<usize> = exact.iter().chain(offer.iter()).copied().collect();
             if ids.is_empty() {
@@ -2878,13 +2933,22 @@ impl App {
                     if exact.contains(k) { u } else { format!("{u} · {}", str_of(&x["o"])) }
                 })
                 .collect();
-            self.tabs[i].info = Some(json!({"k": "choose", "host": host, "list": list, "ids": ids, "url": url, "nav": self.tabs[i].nav}));
+            let mut bar = json!({"k": "choose", "host": host, "list": list, "ids": ids, "url": url, "nav": self.tabs[i].nav});
+            if let Some(f) = frame {
+                bar["frame"] = f.json();
+            }
+            self.tabs[i].info = Some(bar);
         } else if self
             .pw_hosts
             .iter()
             .any(|h| *h == host || popups::site(h.split(':').next().unwrap_or("")) == popups::site(host.split(':').next().unwrap_or("")))
         {
-            self.tabs[i].info = Some(json!({"k": "unlock", "host": host}));
+            let mut bar = json!({"k": "unlock", "host": host});
+            if let Some(f) = frame {
+                bar["frame"] = f.json();
+                bar["url"] = json!(url);
+            }
+            self.tabs[i].info = Some(bar);
         }
         if i == self.active {
             self.push();
@@ -2916,10 +2980,21 @@ impl App {
         }
         self.sync_pw_hosts();
         if matches!(kind.as_deref(), Some("unlock" | "save")) {
-            self.tabs[i].info = None;
-            let url = self.tabs[i].url.clone();
-            // la personne vient de déverrouiller pour ce site : comme un clic dans le champ
-            self.pw_request(i, &url, kind.as_deref() == Some("unlock"));
+            let bar = self.tabs[i].info.take().unwrap_or_default();
+            let unlock = kind.as_deref() == Some("unlock");
+            // la personne vient de déverrouiller pour ce site : comme un clic dans le champ (d'un cadre : s'il montre
+            // toujours le document qui a demandé)
+            match frames::FrameAt::of(&bar["frame"]) {
+                Some(at) => {
+                    if at.alive_in(self.tabs[i].id) {
+                        self.pw_request(i, &str_of(&bar["url"]), unlock, Some(at));
+                    }
+                }
+                None => {
+                    let url = self.tabs[i].url.clone();
+                    self.pw_request(i, &url, unlock, None);
+                }
+            }
         }
     }
 
@@ -3129,6 +3204,7 @@ impl App {
         let ok = match &ev {
             Ev::Ui(w, _) | Ev::Active(w, _) | Ev::Cmd(Who::Win(w), _) | Ev::PopupSize(w, ..) | Ev::Remote(w, _) | Ev::Open(w, ..) => self.focus_win(*w),
             Ev::Page(id, ..)
+            | Ev::FramePage(id, ..)
             | Ev::Title(id, _)
             | Ev::Url(id, _)
             | Ev::Loading(id, _)
@@ -3221,6 +3297,7 @@ impl App {
                 }
             }
             Ev::Page(id, uri, body) => self.on_page(id, &uri, &body),
+            Ev::FramePage(id, at, uri, body) => self.on_frame(id, at, &uri, &body),
             Ev::Cmd(Who::Tab(id), Cmd::PageFocus) => {
                 if self.x.split.is_some_and(|sp| sp.a == id || sp.b == id)
                     && self.tabs.get(self.active).is_some_and(|t| t.id != id)
@@ -3259,7 +3336,9 @@ impl App {
             Ev::Blocked(id, h) => self.count_blocked(id, h),
             Ev::Title(id, t) => {
                 if let Some(i) = self.idx(id) {
-                    if let Some(h) = self.history.first_mut()
+                    // un onglet InPrivate ne change rien à l'historique (même adresse que la dernière visite normale)
+                    if !self.tabs[i].private
+                        && let Some(h) = self.history.first_mut()
                         && h["u"] == self.tabs[i].url
                     {
                         h["t"] = json!(t);
@@ -3375,12 +3454,19 @@ impl App {
                     }
                     // une mise à jour d'un téléchargement retiré de la liste n'en recrée pas un sans nom
                     None if v.get("name").is_some() => {
-                        self.downloads.insert(0, v.clone());
+                        let mut d = v.clone();
+                        // lancé depuis un onglet InPrivate : listé seulement dans les fenêtres InPrivate (dl_visible)
+                        let tab = v["tab"].as_u64().and_then(|t| self.idx(t as u32));
+                        if tab.map_or(self.private_win, |i| self.tabs[i].private) {
+                            d["priv"] = json!(true);
+                        }
+                        self.downloads.insert(0, d);
                         started = true;
                     }
                     None => return,
                 }
                 if matches!(v["state"].as_str(), Some("done" | "fail")) {
+                    self.dl_forget_private();
                     // pages d'onglets fermés gardées pour ce téléchargement : libérées une fois tout terminé
                     let alive: Vec<u32> = self.dl_keep.iter().map(|k| k.1).filter(|t| self.dl_running(*t)).collect();
                     self.dl_keep.retain(|k| alive.contains(&k.1));
@@ -3516,30 +3602,61 @@ impl App {
         }
     }
 
+    /// Messages des cadres de la page (frames.rs) : leurs propres mots de passe seulement, pour l'origine de leur
+    /// document (donnée par WebView2). Plume ne peut pas lire, comme pour la page, si la personne vient d'agir dans CE
+    /// cadre : rien n'y est rempli sans qu'elle choisisse le compte dans la barre.
+    fn on_frame(&mut self, id: u32, at: frames::FrameAt, uri: &str, body: &str) {
+        let Some(i) = self.idx(id) else { return };
+        let v: Value = serde_json::from_str(body).unwrap_or_default();
+        let web = uri.starts_with("https://") || uri.starts_with("http://");
+        if !web || self.tabs[i].private || !frames::accepted(&v) || !self.rate.allow(id.wrapping_add(1 << 30), 30, Duration::from_secs(10)) {
+            return;
+        }
+        if v["c"] == "pw-get" {
+            self.pw_request(i, uri, false, Some(at));
+        } else if self.pw_offer_save(i, uri, &v, Some(at)) && i == self.active {
+            self.push();
+        }
+    }
+
+    /// Identifiants tapés dans la page (ou dans un de ses cadres) : gardés dans l'onglet, la barre propose de les
+    /// enregistrer pour l'hôte de ce document. `false` : rien à proposer.
+    fn pw_offer_save(&mut self, i: usize, uri: &str, v: &Value, frame: Option<frames::FrameAt>) -> bool {
+        let host = import::host_of(uri);
+        let (u, p) = (str_of(&v["u"]), str_of(&v["p"]));
+        if p.is_empty() || p.len() > 512 || u.len() > 512 || strs(&self.cfg["never"]).contains(&host) {
+            return false;
+        }
+        let scheme = if uri.starts_with("https://") { "https" } else { "http" };
+        let mut upd = false;
+        if self.vault.unlocked() {
+            let same = self.vault.items.iter().find(|x| guard::login_fit(x, uri) == guard::Fit::Exact && x["u"] == u.as_str());
+            match same {
+                Some(x) if x["p"] == p.as_str() => return false,
+                Some(_) => upd = true,
+                None => {}
+            }
+        }
+        // gardé dans l'onglet : « Enregistrer » sur la barre de cet onglet enregistre ces identifiants-là
+        self.tabs[i].pend_pw = Some(json!({"o": host, "s": scheme, "u": u, "p": p, "t": now_ms()}));
+        let mut bar = json!({"k": "save", "host": host, "u": u, "upd": upd});
+        if let Some(f) = frame {
+            bar["frame"] = f.json();
+            bar["url"] = json!(uri);
+        }
+        self.tabs[i].info = Some(bar);
+        true
+    }
+
     /// `trusted` : la personne vient d'agir dans cette page (voir with_gesture).
     fn on_page_cmd(&mut self, i: usize, uri: &str, v: &Value, trusted: bool) {
-        let host = import::host_of(uri);
         let web = uri.starts_with("https://") || uri.starts_with("http://");
         match v["c"].as_str().unwrap_or("") {
-            "pw-get" if web && !self.tabs[i].private => self.pw_request(i, uri, trusted),
+            "pw-get" if web && !self.tabs[i].private => self.pw_request(i, uri, trusted, None),
             "pw-save" if web && !self.tabs[i].private => {
-                let (u, p) = (str_of(&v["u"]), str_of(&v["p"]));
-                if p.is_empty() || p.len() > 512 || u.len() > 512 || strs(&self.cfg["never"]).contains(&host) {
+                if !self.pw_offer_save(i, uri, v, None) {
                     return;
                 }
-                let scheme = if uri.starts_with("https://") { "https" } else { "http" };
-                let mut upd = false;
-                if self.vault.unlocked() {
-                    let same = self.vault.items.iter().find(|x| guard::login_fit(x, uri) == guard::Fit::Exact && x["u"] == u.as_str());
-                    match same {
-                        Some(x) if x["p"] == p.as_str() => return,
-                        Some(_) => upd = true,
-                        None => {}
-                    }
-                }
-                // gardé dans l'onglet : « Enregistrer » sur la barre de cet onglet enregistre ces identifiants-là
-                self.tabs[i].pend_pw = Some(json!({"o": host, "s": scheme, "u": u, "p": p, "t": now_ms()}));
-                self.tabs[i].info = Some(json!({"k": "save", "host": host, "u": u, "upd": upd}));
             }
             // réglages du mode lecture (boutons A−, A+, Thème) : une taille et un thème, rien d'autre
             "reader-pref" => {
@@ -4019,9 +4136,21 @@ impl App {
                         let pick = info["ids"].get(k).and_then(|x| x.as_u64()).and_then(|x| self.vault.items.get(x as usize)).cloned();
                         if let Some(x) = pick
                             && info["nav"].as_u64() == Some(self.tabs[i].nav)
-                            && self.tabs[i].url == str_of(&info["url"])
                         {
-                            self.fill(i, &x);
+                            let url = str_of(&info["url"]);
+                            match frames::FrameAt::of(&info["frame"]) {
+                                // demandé par un cadre : dans ce cadre, s'il montre toujours le même document
+                                Some(at) => {
+                                    if at.alive_in(self.tabs[i].id) {
+                                        self.fill(i, &x, Some((at, &url)));
+                                    }
+                                }
+                                None => {
+                                    if self.tabs[i].url == url {
+                                        self.fill(i, &x, None);
+                                    }
+                                }
+                            }
                         }
                     }
                     "store" => self.install_ext(&str_of(&info["id"])),
@@ -4047,9 +4176,14 @@ impl App {
             }
             // --- coffre ---
             "vault-create" => {
-                let _ = std::fs::remove_file(self.vault.hello_path()); // nouvelle clé : l'ancienne protection Hello ne vaut plus
-                self.cfg["hello"] = json!(false);
                 let r = self.vault.create(&s("pw"));
+                if r.is_ok() {
+                    let _ = std::fs::remove_file(self.vault.hello_path()); // nouvelle clé : l'ancienne protection Hello ne vaut plus
+                    self.cfg["hello"] = json!(false);
+                }
+                // un coffre existe déjà (créé dans une autre fenêtre) : le formulaire laisse place au déverrouillage
+                let r =
+                    r.map_err(|e| if e == "exists" { i18n::tr("A password vault already exists: unlock it with its master password.").to_string() } else { e });
                 self.js(&format!("vaultRes({})", json!({"ok": r.is_ok(), "err": r.err()})));
                 if self.vault.unlocked() {
                     self.after_unlock();
@@ -4268,7 +4402,9 @@ impl App {
                 }
             }
             "dl-clear" => {
-                self.downloads.retain(|d| d["state"] == "run");
+                // ce que cette fenêtre montre seulement (une fenêtre normale ne vide pas la liste d'une fenêtre InPrivate)
+                let p = self.private_win;
+                self.downloads.retain(|d| guard::dl_kept_on_clear(d, p));
                 self.push_downloads();
                 self.push();
             }
@@ -4552,6 +4688,7 @@ unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<(
         let core = v.webview();
         hook_accel(&v.controller(), proxy, Who::Tab(id))?;
         let _ = site07::hook_site(&core, id, proxy);
+        let _ = frames::hook(&core, id, proxy);
         let pf = proxy.clone();
         let mut tok0 = 0i64;
         v.controller().add_GotFocus(
@@ -4749,7 +4886,13 @@ unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<(
                     let op = a.DownloadOperation()?;
                     let mut path = PWSTR::null();
                     a.ResultFilePath(&mut path)?;
-                    let path = webview2_com::take_pwstr(path);
+                    let mut path = webview2_com::take_pwstr(path);
+                    // bac à sable de test (setup::sandbox_downloads) : jamais le vrai dossier Téléchargements
+                    if let Some(dir) = setup::sandbox_downloads() {
+                        let f = setup::free_file(&dir, &path);
+                        a.SetResultFilePath(&HSTRING::from(f.as_path()))?;
+                        path = f.to_string_lossy().into_owned();
+                    }
                     let mut uri = PWSTR::null();
                     op.Uri(&mut uri)?;
                     let mut total = 0i64;

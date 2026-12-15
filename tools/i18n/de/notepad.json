@@ -109,5 +109,13 @@
 "107": "Die Datei ist weg",
 "108": "Die Datei wurde geändert",
 "109": "Ihr Text bleibt in einem neuen Tab erhalten: {name}",
-"110": "{name} wurde von einem anderen Programm gelöscht oder verschoben. Speichern Sie, um die Datei mit Ihrem Text neu zu erstellen."
+"110": "{name} wurde von einem anderen Programm gelöscht oder verschoben. Speichern Sie, um die Datei mit Ihrem Text neu zu erstellen.",
+"111": "Drucken nicht möglich: {e}",
+"112": "Kein Drucker ist als Standard festgelegt",
+"113": "An den Drucker gesendete Seiten: {n}",
+"114": "Drucken…",
+"115": "Das Drucken wurde abgebrochen",
+"116": "Der Drucker {name} kann nicht verwendet werden",
+"117": "Beim Speichern gehen sie endgültig verloren. Trotzdem speichern?",
+"118": "Einige Bytes würden verloren gehen"
 }

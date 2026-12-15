@@ -190,6 +190,7 @@ fn state(app: &App) -> Value {
                 crate::app::sheet::SheetKind::Delete { names, .. } => format!("delete:{}", names.len()),
                 crate::app::sheet::SheetKind::Upload { clashes, .. } => format!("upload:{}", clashes.join("|")),
                 crate::app::sheet::SheetKind::Risky { server, name, .. } => format!("risky:{server}:{name}"),
+                crate::app::sheet::SheetKind::HostKey { server, key_type, fingerprint, .. } => format!("hostkey:{server}:{key_type}:{fingerprint}"),
             },
             "error": s.error,
             "reveal": s.reveal,
@@ -205,6 +206,7 @@ fn state(app: &App) -> Value {
         "can_forward": !tab.fwd.is_empty(),
         "hover": app.hover.map(|h| format!("{h:?}")),
         "drag": format!("{:?}", app.drag).split([' ', '{', '(']).next().unwrap_or("").to_string(),
+        "drop_hl": app.drop_hl.map(|h| format!("{h:?}")),
         "dark": app.theme.dark,
         "lang": app.s.lang.code(),
         // the language of the interface, among all of Plume's (`lang` above: its English or French base)

@@ -11,8 +11,15 @@
 //!   {"cmd":"select_pid","pid":1234}         selects a process (its program expanded) — tests end only their own dummy
 //!   {"cmd":"set","key":"interval","value":500}   a setting
 //!   {"cmd":"scroll","y":300}                the page's scroll
+//!   {"cmd":"pretend_blocked","pid":1234,"why":"elevated"}   the End dialog treats that process as out of reach
+//!                                           (elevated, system, service, gone): nothing is asked of Windows
+//!   {"cmd":"pretend_refuse","on":true}      turning a startup entry on or off is refused for lack of rights
+//! "Restart as administrator" never asks Windows in a test build: see `sys::run_as_admin` (PLUME_TASK_TEST_UAC).
 
-use crate::ui::{App, Page, Row, Sel};
+use crate::{
+    sys::Why,
+    ui::{App, Page, Row, Sel},
+};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
@@ -129,6 +136,27 @@ fn run(sender: &Sender, line: &str) -> String {
                     cx.repaint();
                     json!({ "ok": true })
                 }
+                "pretend_blocked" => {
+                    let pid = cmd["pid"].as_u64().unwrap_or(0) as u32;
+                    let why = match cmd["why"].as_str().unwrap_or("") {
+                        "elevated" => Some(Why::Elevated),
+                        "system" => Some(Why::System),
+                        "service" => Some(Why::Service),
+                        "gone" => Some(Why::Gone),
+                        _ => None,
+                    };
+                    match why {
+                        Some(w) => {
+                            app.pretend.insert(pid, w);
+                            json!({ "ok": true })
+                        }
+                        None => json!({ "error": "why: elevated, system, service or gone" }),
+                    }
+                }
+                "pretend_refuse" => {
+                    app.pretend_refuse = cmd["on"].as_bool().unwrap_or(true);
+                    json!({ "ok": true })
+                }
                 _ => json!({ "error": "unknown command" }),
             },
             None => json!({ "error": "no app" }),
@@ -180,7 +208,12 @@ fn state(app: &mut App) -> Value {
         },
         "own_cpu_avg": app.own_cpu_avg(),
         "hist_len": app.hist.cpu.len(),
-        "startup": app.startup.as_ref().map(|l| l.iter().map(|e| json!({ "name": e.name, "id": e.id, "kind": format!("{:?}", e.kind), "enabled": e.enabled, "exe": e.exe })).collect::<Vec<_>>()),
+        "startup": app.startup.as_ref().map(|l| l.iter().map(|e| json!({ "name": e.name, "id": e.id, "kind": format!("{:?}", e.kind), "enabled": e.enabled, "exe": e.exe, "command": e.command, "removable": crate::startup::removable(e) })).collect::<Vec<_>>()),
+        // the sheet of "Add a Plume app": the names it offers (empty: every installed one already starts)
+        "add_sheet": match &app.modal {
+            Some(crate::ui::Modal::AddStart { apps }) => Some(apps.iter().map(|s| s.name).collect::<Vec<_>>()),
+            _ => None,
+        },
         "startup_test": app.startup_src.is_test(),
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "menu": app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>()),
@@ -195,5 +228,8 @@ fn state(app: &mut App) -> Value {
         "log": app.log,
         "hwnd": app.win.hwnd.0 as isize,
         "uptime_ms": app.started.elapsed().as_millis() as u64,
+        // runs as administrator; a new launch would find this window (and hand itself over to it)
+        "admin": app.admin,
+        "marked": plume_ui::window::find(crate::MARK).is_some_and(|w| w.hwnd == app.win.hwnd),
     })
 }

@@ -105,8 +105,11 @@ struct Memo {
     dirty: bool,
     #[serde(skip)]
     loaded: bool,
+    /// The known names (lower case) that hold a separator ("tyler, the creator"): the only ones `split` keeps whole,
+    /// by what they start with up to that separator (`head`: "tyler"). `split` looks only at the names starting like
+    /// the line where it cuts: it runs for every song of the library's Artists at each repaint.
     #[serde(skip)]
-    known: HashSet<String>,
+    known: HashMap<String, HashSet<String>>,
     #[serde(skip)]
     pages: HashMap<String, ArtistPage>,
     #[serde(skip)]
@@ -114,6 +117,24 @@ struct Memo {
 }
 
 static MEMO: LazyLock<Mutex<Memo>> = LazyLock::new(Default::default);
+
+impl Memo {
+    /// A name now known (lower case).
+    fn know(&mut self, name: String) {
+        if name.len() > 1 && SEPS.iter().any(|s| name.contains(*s)) {
+            self.known.entry(head(&name)).or_default().insert(name);
+        }
+    }
+}
+
+/// A text in lower case up to its first separator (", ", " & ", " feat. "…): "Tyler, The Creator, Kali" → "tyler".
+fn head(s: &str) -> String {
+    // (lowered letter by letter, as `nocase` compares)
+    // (a Greek sigma at the end of a word has its own small letter: the same one both ways, or the names would not meet)
+    let low: String = s.chars().flat_map(char::to_lowercase).map(|c| if c == 'ς' { 'σ' } else { c }).collect();
+    let cut = SEPS.iter().filter_map(|sep| low.find(sep.to_lowercase().as_str())).min().unwrap_or(low.len());
+    low[..cut].to_string()
+}
 
 fn memo() -> MutexGuard<'static, Memo> {
     let m = MEMO.lock().unwrap_or_else(|e| e.into_inner());
@@ -136,7 +157,9 @@ fn memo() -> MutexGuard<'static, Memo> {
             }
         }
         let names: Vec<String> = m.bylines.values().flatten().map(|(n, _)| n.to_lowercase()).collect();
-        m.known.extend(names);
+        for n in names {
+            m.know(n);
+        }
     }
     m
 }
@@ -177,16 +200,18 @@ fn save_in(dir: &std::path::Path) {
     let _ = std::fs::create_dir_all(dir);
     if let Ok(b) = serde_json::to_vec(&copy) {
         let tmp = dir.join("memo.tmp");
+        // (another thread must be able to take the lock now, the way the window does: it waits for it, so other
+        // tests holding the lock a moment do not count, and a lock held here until after the write never lets it in)
         #[cfg(test)]
-        LOCKED_WHILE_WRITING.store(
-            (0..50).all(|_| {
-                MEMO.try_lock().is_err() && {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                    true
-                }
-            }),
-            std::sync::atomic::Ordering::SeqCst,
-        );
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _taken = MEMO.lock();
+                let _ = tx.send(());
+            });
+            let free = rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
+            LOCKED_WHILE_WRITING.store(!free, std::sync::atomic::Ordering::SeqCst);
+        }
         if std::fs::write(&tmp, b).is_ok() {
             let _ = std::fs::rename(tmp, dir.join("memo.json"));
         }
@@ -207,8 +232,7 @@ pub fn learn(key: &str, who: Vec<(String, String)>) {
     }
     let mut m = memo();
     for (n, _) in &who {
-        let l = n.to_lowercase();
-        m.known.insert(l);
+        m.know(n.to_lowercase());
     }
     if m.bylines.get(key) != Some(&who) {
         m.bylines.insert(key.to_string(), who);
@@ -282,12 +306,13 @@ pub fn split(line: &str, key: &str) -> Vec<(usize, usize)> {
             i += 1;
             continue;
         }
-        // a known name as a whole, the longest one that ends where a name can end
+        // a known name as a whole, the longest one that ends where a name can end (only names that hold a separator
+        // matter, the others are found by cutting; a name that starts here starts like the text here)
         let whole = m
             .known
-            .iter()
-            // (only names that hold a separator matter: the others are found by cutting)
-            .filter(|k| k.len() > 1 && SEPS.iter().any(|s| k.contains(*s)))
+            .get(&head(rest))
+            .into_iter()
+            .flatten()
             .filter_map(|k| nocase::starts_with(rest, k))
             .filter(|&len| {
                 let end = &rest[len..];
@@ -672,7 +697,7 @@ pub fn cached(id: &str) -> Option<(ArtistPage, bool)> {
     }
     let p: ArtistPage = std::fs::read(page_file(id)).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
     for t in p.top.iter().chain(&p.videos) {
-        m.known.insert(t.artist.to_lowercase());
+        m.know(t.artist.to_lowercase());
     }
     m.pages.insert(id.to_string(), p.clone());
     let fresh = now().saturating_sub(p.at) < FRESH;
@@ -688,7 +713,7 @@ fn keep(p: &ArtistPage) {
         }
     }
     let mut m = memo();
-    m.known.insert(p.name.to_lowercase());
+    m.know(p.name.to_lowercase());
     m.pages.insert(p.id.clone(), p.clone());
 }
 

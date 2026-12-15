@@ -1,6 +1,7 @@
 //! L'écran des nouveautés : « Plume Suite 1.3.0 is here », une grande image par nouveauté avec son titre et sa phrase,
 //! les applications concernées, et mettre à jour, remettre à demain ou ignorer. Le même, une fois la mise à jour faite :
 //! « You now have 1.3.0 ». Il prend la place de la liste dans la fenêtre de Plume Suite.
+//! When the version has a video, it is the first slide (video_slide.rs).
 
 use crate::{
     apps::{ALL, App},
@@ -73,7 +74,7 @@ fn pause() -> Duration {
 }
 
 /// Dessine dans un rectangle à coins arrondis.
-fn rounded(c: &mut Canvas, q: Rect, radius: f32, body: impl FnOnce(&mut Canvas)) {
+pub(crate) fn rounded(c: &mut Canvas, q: Rect, radius: f32, body: impl FnOnce(&mut Canvas)) {
     let rt = c.target();
     let rf = D2D_RECT_F { left: q.x, top: q.y, right: q.right(), bottom: q.bottom() };
     let geo = unsafe { c.gfx.d2d.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: rf, radiusX: radius, radiusY: radius }) };
@@ -115,6 +116,8 @@ impl Hub {
         if self.news.as_ref().is_some_and(|n| n.version == version && (!n.done || n.has_content())) {
             return;
         }
+        // (the video belonged to the news before)
+        self.video_stop();
         self.news = Some(News::new(version));
         self.news_gen += 1;
         // avant que l'écran ne note cette version comme vue
@@ -186,6 +189,7 @@ impl Hub {
             None => Upd::UpToDate,
         };
         self.news_gen += 1;
+        self.video_stop();
         self.news = Some(found.news);
         self.set_screen(&v);
     }
@@ -193,6 +197,9 @@ impl Hub {
     fn set_screen(&mut self, version: &str) {
         if version == plume_update::VERSION {
             State::change(|s| s.seen = version.into());
+        }
+        if self.video.as_ref().is_some_and(|v| v.version != version) {
+            self.video_stop();
         }
         let now = Instant::now();
         self.screen = Some(Screen {
@@ -240,6 +247,8 @@ impl Hub {
         self.screen = None;
         self.hover = None;
         self.from_startup = false;
+        // the video stops with its screen (and its download, if any)
+        self.video_stop();
         cx.timer(NEWS_TIMER, None);
         cx.repaint();
     }
@@ -313,12 +322,13 @@ impl Hub {
 
     // ───────────────────────── avancer ─────────────────────────
 
+    /// The slides: the video first (when the version has one), then one per new thing.
     fn count(&self) -> usize {
-        self.news.as_ref().map_or(0, |n| n.items().len())
+        self.news.as_ref().map_or(0, |n| n.items().len() + n.video().is_some() as usize)
     }
 
     /// La personne a touché à l'écran : plus d'avance automatique.
-    fn touched(&mut self) {
+    pub(crate) fn touched(&mut self) {
         if let Some(s) = &mut self.screen {
             s.auto = false;
         }
@@ -350,6 +360,10 @@ impl Hub {
 
     /// `done` : la part du chemin déjà faite par le doigt (0 à 1).
     fn slide_to(&mut self, k: usize, dir: f32, done: f32) {
+        // leaving the video's slide pauses it
+        if k != 0 && self.on_video_slide() {
+            self.video_pause();
+        }
         if let Some(s) = &mut self.screen {
             // reprendre là où le doigt a laissé l'image : l'inverse de la courbe du glissement
             let t = 1.0 - (1.0 - done.clamp(0.0, 0.95)).powf(1.0 / 3.0);
@@ -364,6 +378,8 @@ impl Hub {
         let n = self.count();
         let hovered = matches!(self.hover, Some(Id::Slide | Id::Prev | Id::Next | Id::Dot(_)));
         let small = self.win.is_minimized();
+        // never away from a video that downloads, opens or plays
+        let video = self.on_video_slide() && self.video_busy();
         let Some(s) = &mut self.screen else { return };
         if !s.auto || n < 2 {
             if !s.auto {
@@ -371,7 +387,7 @@ impl Hub {
             }
             return;
         }
-        if hovered || small {
+        if hovered || small || video {
             s.shown = Instant::now();
             return;
         }
@@ -389,6 +405,15 @@ impl Hub {
 
     /// Les événements que l'écran prend pour lui. Faux : la fenêtre les traite comme d'habitude.
     pub fn screen_event(&mut self, ev: &Event, cx: &mut Cx) -> bool {
+        // the video's own: its drags, its timer, its keys
+        if self.video_mouse(ev, cx) {
+            return true;
+        }
+        if let Event::Key { vk, .. } = *ev
+            && self.video_key(vk, cx)
+        {
+            return true;
+        }
         let n = self.count();
         let width = self.slide_rect.w.max(1.0);
         match *ev {
@@ -414,6 +439,9 @@ impl Hub {
                     let (d, idx) = (if dx < 0.0 { 1 } else { -1 }, self.screen.as_ref().map_or(0, |s| s.idx));
                     let k = (idx as i32 + d).rem_euclid(n.max(1) as i32) as usize;
                     self.slide_to(k, d as f32, dx.abs() / width);
+                } else if dx.abs() < 6.0 && self.on_video_slide() {
+                    // a click on the video (not a drag): play, pause
+                    self.video_toggle(cx);
                 }
                 cx.repaint();
             }
@@ -492,18 +520,18 @@ impl Hub {
     // ───────────────────────── dessin ─────────────────────────
 
     /// Une cible de l'écran, pour la part qui s'en voit (la page défile sous l'en-tête et le bas).
-    fn hit(&mut self, r: Rect, id: Id) {
+    pub(crate) fn hit(&mut self, r: Rect, id: Id) {
         let r = r.intersect(&self.view);
         if !r.is_empty() {
             self.hits.add(r, id);
         }
     }
 
-    /// Un interrupteur et son texte. Rend la largeur prise.
-    pub fn switch(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, font: Font) -> f32 {
+    /// Un interrupteur et son texte, d'au plus `room` de large (au-delà, il finit par « … »). Rend la largeur prise.
+    pub fn switch(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, font: Font, room: f32) -> f32 {
         let t = self.theme.clone();
         let on = self.startup_on;
-        let lw = c.text_width(label, font);
+        let lw = c.text_width(label, font).min(room.max(40.0));
         let hot = self.hover == Some(Id::Startup);
         let pill = rect(x, y + 2.0, 36.0, 20.0);
         let base = if on { t.accent } else { t.solid2.mix(t.t1, 0.18) };
@@ -514,9 +542,14 @@ impl Hub {
         46.0 + lw
     }
 
-    /// L'image (ou le logo) de la nouveauté `k`.
+    /// L'image (ou le logo) de la diapositive `k` : la vidéo d'abord, quand la version en a une, puis une par nouveauté.
     fn paint_slide(&mut self, c: &mut Canvas, k: usize, q: Rect) {
         let t = self.theme.clone();
+        let k = match (self.has_video(), k) {
+            (true, 0) => return self.paint_video_picture(c, q),
+            (true, k) => k - 1,
+            (false, k) => k,
+        };
         let Some(news) = &self.news else { return };
         let Some(item) = news.items().get(k) else { return };
         let logo = item.app.map_or(SUITE_LOGO, |a| a as usize);
@@ -532,12 +565,28 @@ impl Hub {
         self.logo(c, logo, q.centered(side, side));
     }
 
+    /// Each slide's logo, title and sentence: the video first (the screen's own words when the version gives none),
+    /// then the new things.
+    fn slides(&self, lang: usize) -> Vec<(usize, String, String)> {
+        let Some(news) = &self.news else { return vec![] };
+        let mut out = vec![];
+        if let Some(v) = news.video() {
+            let pick = |t: &[String; 2], own: &str| if t[lang].is_empty() { own.to_string() } else { t[lang].clone() };
+            out.push((SUITE_LOGO, pick(&v.title, self.s.video_title), pick(&v.text, self.s.video_text)));
+        }
+        out.extend(news.items().iter().map(|i| (i.app.map_or(SUITE_LOGO, |a| a as usize), i.title[lang].clone(), i.text[lang].clone())));
+        out
+    }
+
     /// Les images, les flèches, le titre, la phrase et les points.
     fn paint_items(&mut self, c: &mut Canvas, cx: &mut PaintCx, area: Rect) {
         let t = self.theme.clone();
         let lang = self.s.fr as usize;
-        let items = self.news.as_ref().map(|n| n.items().to_vec()).unwrap_or_default();
+        let items = self.slides(lang);
         let n = items.len();
+        if n == 0 {
+            return;
+        }
         let Some(s) = &mut self.screen else { return };
         s.idx = s.idx.min(n - 1);
         let (idx, from, drag) = (s.idx, s.from, s.drag);
@@ -547,7 +596,7 @@ impl Hub {
         let mut pw = full;
         let mut text_h = 0.0f32;
         for _ in 0..2 {
-            text_h = items.iter().map(|i| c.text_height(&i.text[lang], pw - 58.0, Font::Body)).fold(18.0, f32::max).min(76.0);
+            text_h = items.iter().map(|i| c.text_height(&i.2, pw - 58.0, Font::Body)).fold(18.0, f32::max).min(76.0);
             let room = (area.h - 16.0 - 26.0 - text_h - 10.0 - DOTS_H).max(90.0);
             pw = full.min(room * 16.0 / 9.0);
         }
@@ -584,6 +633,10 @@ impl Hub {
         });
         c.stroke_round(frame, 16.0, t.ring, 1.0);
         self.hit(frame, Id::Slide);
+        // over the video at rest: its button, progress, sentence or controls (their hits above the slide's)
+        if a.is_none() && idx == 0 && self.has_video() {
+            self.paint_video_overlay(c, frame);
+        }
         if n > 1 {
             for (id, left) in [(Id::Prev, true), (Id::Next, false)] {
                 let x = match (left, gutter > 0.0) {
@@ -602,14 +655,14 @@ impl Hub {
             }
         }
         // le titre et la phrase, sous le bord gauche de l'image
-        let item = &items[idx];
+        let (logo, title, text) = &items[idx];
         let y = frame.bottom() + 16.0;
-        self.logo(c, item.app.map_or(SUITE_LOGO, |a| a as usize), rect(frame.x, y + 2.0, 42.0, 42.0));
+        self.logo(c, *logo, rect(frame.x, y + 2.0, 42.0, 42.0));
         let (tx, tw) = (frame.x + 56.0, frame.w - 58.0);
-        c.text(&item.title[lang], rect(tx, y, tw, 24.0), Font::Large, t.t1, Align::Left);
+        c.text(title, rect(tx, y, tw, 24.0), Font::Large, t.t1, Align::Left);
         let body = rect(tx, y + 26.0, tw, text_h + 2.0);
         c.clip(body);
-        c.text_block(&item.text[lang], body, Font::Body, t.t2);
+        c.text_block(text, body, Font::Body, t.t2);
         c.unclip();
         // les points : celui de l'image montrée s'allonge
         if n > 1 {
@@ -842,7 +895,9 @@ impl Hub {
         let (ly, ry) = if two { (y + 14.0, y + 52.0) } else { (y + (h - 24.0) / 2.0, y + (h - 36.0) / 2.0) };
         let mut x = PAD;
         if self.can_startup {
-            x += self.switch(c, x, ly, s.news_startup, Font::Small) + 24.0;
+            // in a narrow window its text gives way to the link (German, French at the smallest size)
+            let room = cx.w - PAD - link_w - 24.0 - x - 46.0;
+            x += self.switch(c, x, ly, s.news_startup, Font::Small, room) + 24.0;
         }
         // en anglais comme en français, le lien passe à droite s'il n'a pas la place de suivre
         if x + link_w > cx.w - 10.0 {
@@ -879,6 +934,10 @@ impl Hub {
         let s = self.s;
         self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
         let Some(version) = self.screen.as_ref().map(|s| s.version.clone()) else { return };
+        // the video in its large view: it alone, under the title bar
+        if self.video.as_ref().is_some_and(|v| v.large) {
+            return self.paint_video_large(c, cx);
+        }
         let new = self.screen_is_new();
         // un halo discret de l'accent derrière l'en-tête
         c.gradient_v(rect(0.0, m::TITLE_H, cx.w, 220.0), t.accent.fade(if t.dark { 0.13 } else { 0.10 }).over(t.bg), t.bg);

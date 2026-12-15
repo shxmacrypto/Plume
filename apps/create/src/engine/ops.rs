@@ -111,18 +111,20 @@ pub fn ungroup(doc: &mut Doc, id: Id) -> Vec<Id> {
     ids
 }
 
+/// Gives a layer (and the layers inside it) new ids of the document.
+pub fn renumber(l: &mut Layer, doc: &mut Doc) {
+    l.id = doc.id();
+    if let Kind::Group(c) = &mut l.kind {
+        for x in c {
+            renumber(x, doc);
+        }
+    }
+}
+
 /// A copy of a layer (new ids), just above it. Returns the copy's id.
 pub fn duplicate(doc: &mut Doc, id: Id, offset: f32) -> Option<Id> {
     let (parent, i) = doc.parent_of(id)?;
     let mut copy = doc.find(id)?.clone();
-    fn renumber(l: &mut Layer, doc: &mut Doc) {
-        l.id = doc.id();
-        if let Kind::Group(c) = &mut l.kind {
-            for x in c {
-                renumber(x, doc);
-            }
-        }
-    }
     renumber(&mut copy, doc);
     copy.translate(offset, offset);
     let nid = copy.id;

@@ -1,4 +1,5 @@
-//! The backup engine: files only, no window and no Windows API, so every rule here is covered by the tests below.
+//! The backup engine: files only, no window (of the Windows API, only the call that hides or shows a folder), so
+//! every rule here is covered by the tests below.
 //!
 //! At the destination, each plan has its own folder:
 //!
@@ -9,6 +10,7 @@
 //!     versions\2026-11-11 15-30-00.partial\     a run that was interrupted: the next run carries on from it
 //!     current\<source>\…                        the copy kept identical to the sources (mirror mode)
 //!     deleted\2026-11-11 15-30-00\<source>\…    files that disappeared from the sources, kept before any cleanup
+//!     temp\                                     the files a run is writing (empty, and removed, after a run)
 //! ```
 //!
 //! The rules that make it safe: the sources are only ever read; a source folder that is missing stops the run
@@ -37,6 +39,14 @@ const PARTIAL: &str = ".partial";
 const VERSIONS: &str = "versions";
 const CURRENT: &str = "current";
 const DELETED: &str = "deleted";
+/// The plan's folder for the files a run is writing (renamed into place once complete). Only the files of this
+/// folder are ever taken for leftovers of a run cut short: a file of the sources may have any name, `*.plume-part`
+/// included, and is backed up like any other.
+const SCRATCH: &str = "temp";
+/// FILE_ATTRIBUTE_HIDDEN: kept on the copies and given back by a restore.
+const HIDDEN: u32 = 0x2;
+/// The longest name of one file or folder that Windows accepts (UTF-16 units).
+const NAME_MAX: usize = 255;
 
 /// Temporary files skipped when "Skip temporary files" is on.
 pub const TEMP: &[&str] = &[
@@ -239,6 +249,10 @@ pub struct Meta {
     pub files: u64,
     pub bytes: u64,
     pub complete: bool,
+    /// A versions run not finished yet: the folder of `deleted` it fills, so that the run that carries on fills that
+    /// same folder. (Absent from finished snapshots, which read exactly as before.)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub deleted: String,
 }
 
 pub fn unix(t: SystemTime) -> u64 {
@@ -314,7 +328,7 @@ impl Excludes {
     }
     /// `rel`: the path inside the source, with `/`.
     fn hit(&self, name: &str, rel: &str) -> bool {
-        name.ends_with(PART) || name == META || self.names.iter().any(|p| glob(p, name)) || self.paths.iter().any(|p| glob(p, rel))
+        name == META || self.names.iter().any(|p| glob(p, name)) || self.paths.iter().any(|p| glob(p, rel))
     }
 }
 
@@ -327,12 +341,15 @@ struct Item {
     src: PathBuf,
     size: u64,
     mtime: SystemTime,
+    hidden: bool,
 }
 
 #[derive(Default)]
 struct Scan {
     files: Vec<Item>,
     dirs: Vec<PathBuf>,
+    /// The hidden ones among `dirs` (lower case, `/`); a source's own folder is never in it.
+    hidden_dirs: HashSet<String>,
     /// Folders that could not be read (lower case, `/`): what they held is kept as it was.
     unreadable: Vec<String>,
     errors: Vec<(String, String)>,
@@ -387,11 +404,16 @@ fn scan(plan: &Plan, keys: &[String], stop: &AtomicBool) -> Result<Scan, Fail> {
                 }
                 let r = rel.join(&name);
                 if ft.is_dir() {
+                    if entry.metadata().is_ok_and(|m| hidden(&m)) {
+                        out.hidden_dirs.insert(norm(&r));
+                    }
                     out.dirs.push(r.clone());
                     stack.push((entry.path(), r, inner_rel));
                 } else if ft.is_file() {
                     match entry.metadata() {
-                        Ok(md) => out.files.push(Item { rel: r, src: entry.path(), size: md.len(), mtime: md.modified().unwrap_or(UNIX_EPOCH) }),
+                        Ok(md) => {
+                            out.files.push(Item { rel: r, src: entry.path(), size: md.len(), mtime: md.modified().unwrap_or(UNIX_EPOCH), hidden: hidden(&md) })
+                        }
                         Err(e) => out.errors.push((entry.path().display().to_string(), e.to_string())),
                     }
                 }
@@ -402,7 +424,23 @@ fn scan(plan: &Plan, keys: &[String], stop: &AtomicBool) -> Result<Scan, Fail> {
     Ok(out)
 }
 
-/// Files under a snapshot folder: (path inside it, size).
+/// Folders under a snapshot folder, at any depth (links are not followed): paths inside it.
+fn dirs_under(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), PathBuf::new())];
+    while let Some((dir, rel)) = stack.pop() {
+        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) {
+                let r = rel.join(e.file_name());
+                out.push(r.clone());
+                stack.push((e.path(), r));
+            }
+        }
+    }
+    out
+}
+
+/// Files under a snapshot folder: (path inside it, size). Only reads: a restore reads the backup through it.
 fn files_under(root: &Path) -> Vec<(PathBuf, u64)> {
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), PathBuf::new())];
@@ -417,10 +455,6 @@ fn files_under(root: &Path) -> Vec<(PathBuf, u64)> {
             if ft.is_dir() {
                 stack.push((e.path(), rel.join(&name)));
             } else if ft.is_file() {
-                if name.to_string_lossy().ends_with(PART) {
-                    let _ = fs::remove_file(e.path());
-                    continue;
-                }
                 out.push((rel.join(&name), e.metadata().map(|m| m.len()).unwrap_or(0)));
             }
         }
@@ -429,6 +463,32 @@ fn files_under(root: &Path) -> Vec<(PathBuf, u64)> {
 }
 
 // ───────────────────────── files ─────────────────────────
+
+fn hidden(md: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    md.file_attributes() & HIDDEN != 0
+}
+
+/// Hides or shows a folder made by a run or a restore (a file gets its attribute when it is created).
+fn set_hidden(dir: &Path, on: bool) {
+    use std::os::windows::fs::MetadataExt;
+    use windows::{
+        Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW},
+        core::HSTRING,
+    };
+    // (a link is not a folder here: it is never changed)
+    let Ok(md) = fs::symlink_metadata(dir) else { return };
+    if !md.is_dir() || hidden(&md) == on {
+        return;
+    }
+    // the attributes SetFileAttributesW takes: read-only, hidden, system, archive, temporary, offline, not indexed
+    let keep = md.file_attributes() & 0x3127;
+    let a = if on { keep | HIDDEN } else { keep & !HIDDEN };
+    // (0x80: FILE_ATTRIBUTE_NORMAL, for none)
+    unsafe {
+        let _ = SetFileAttributesW(&HSTRING::from(dir), FILE_FLAGS_AND_ATTRIBUTES(if a == 0 { 0x80 } else { a }));
+    }
+}
 
 /// SHA-256 of a file.
 pub fn hash_file(p: &Path, stop: &AtomicBool) -> io::Result<[u8; 32]> {
@@ -456,9 +516,10 @@ enum Same {
 }
 
 /// Is the copy `dst` the same as the source? Size and date; when only the date differs, the content decides.
-fn same(src: &Path, size: u64, mtime: SystemTime, dst: &Path, stop: &AtomicBool) -> Same {
+/// `hide`: whether the copy must be hidden too (None: the attribute does not count).
+fn same(src: &Path, size: u64, mtime: SystemTime, hide: Option<bool>, dst: &Path, stop: &AtomicBool) -> Same {
     let Ok(md) = fs::metadata(dst) else { return Same::No };
-    if !md.is_file() || md.len() != size {
+    if !md.is_file() || md.len() != size || hide.is_some_and(|h| hidden(&md) != h) {
         return Same::No;
     }
     if md.modified().ok() == Some(mtime) {
@@ -470,20 +531,52 @@ fn same(src: &Path, size: u64, mtime: SystemTime, dst: &Path, stop: &AtomicBool)
     }
 }
 
-fn part_of(dst: &Path) -> PathBuf {
-    let mut name = dst.file_name().unwrap_or_default().to_os_string();
-    name.push(PART);
-    dst.with_file_name(name)
+/// A temporary name next to `dst`; `n` > 0 when the plain one is taken.
+fn part_of(dst: &Path, n: u32) -> PathBuf {
+    let name = dst.file_name().unwrap_or_default();
+    let mut part = name.to_os_string();
+    part.push(PART);
+    if n > 0 || part.to_string_lossy().encode_utf16().count() > NAME_MAX {
+        // taken, or a long name: a short name of its own
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in name.as_encoded_bytes() {
+            h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        part = format!("~{h:016x}-{n}{PART}").into();
+    }
+    dst.with_file_name(part)
 }
 
-/// Copies `src` to `dst` through a temporary name, with the source's date. Returns the bytes and the content's hash.
-fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, stop: &AtomicBool) -> Result<(u64, [u8; 32]), CopyErr> {
+/// A new temporary file for `dst`, under a name no file has: in `tmp`, the run's own folder at the destination, or
+/// (None, a restore) next to `dst`. A file that is there already, whatever its name, is never opened.
+fn new_part(dst: &Path, tmp: Option<&Path>, hide: bool) -> io::Result<(PathBuf, fs::File)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut o = fs::File::options();
+    o.write(true).create_new(true);
+    if hide {
+        o.attributes(HIDDEN);
+    }
+    let mut n = 0u32;
+    loop {
+        let p = match tmp {
+            Some(d) => d.join(format!("{n}{PART}")),
+            None => part_of(dst, n),
+        };
+        match o.open(&p) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 10_000 => n += 1,
+            r => return r.map(|f| (p, f)),
+        }
+    }
+}
+
+/// Copies `src` to `dst` through a temporary file (see `new_part`), with the source's date, hidden or not. Returns
+/// the bytes and the content's hash.
+fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp: Option<&Path>, stop: &AtomicBool) -> Result<(u64, [u8; 32]), CopyErr> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).map_err(CopyErr::Dest)?;
     }
-    let part = part_of(dst);
     let mut from = fs::File::open(src).map_err(CopyErr::Source)?;
-    let mut to = fs::File::create(&part).map_err(CopyErr::Dest)?;
+    let (part, mut to) = new_part(dst, tmp, hide).map_err(CopyErr::Dest)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut total = 0u64;
@@ -538,7 +631,18 @@ fn aside_name(p: &Path, label: &str) -> PathBuf {
     let mut n = 1;
     loop {
         let extra = if n == 1 { String::new() } else { format!(" {n}") };
-        let cand = p.with_file_name(format!("{stem} ({label}{extra}){ext}"));
+        let tail = format!(" ({label}{extra}){ext}");
+        // a long name is shortened so that the new one still fits
+        let mut room = NAME_MAX.saturating_sub(tail.encode_utf16().count());
+        let stem: String = stem
+            .chars()
+            .take_while(|c| {
+                let ok = c.len_utf16() <= room;
+                room = room.saturating_sub(c.len_utf16());
+                ok
+            })
+            .collect();
+        let cand = p.with_file_name(format!("{stem}{tail}"));
         if !cand.exists() {
             return cand;
         }
@@ -643,6 +747,8 @@ pub fn check(plan: &Plan, dest: &Path) -> Result<(), Fail> {
 
 struct Ctx<'a> {
     stop: &'a AtomicBool,
+    /// The plan's folder for the files being written (`SCRATCH`).
+    tmp: PathBuf,
     verify: bool,
     report: Report,
     progress: Progress,
@@ -655,7 +761,7 @@ impl Ctx<'_> {
 
     /// Copies a source file; a source that cannot be read is noted and skipped (false). Fatal problems stop the run.
     fn copy(&mut self, it: &Item, dst: &Path) -> Result<bool, Fail> {
-        match copy_file(&it.src, dst, Some(it.mtime), self.stop) {
+        match copy_file(&it.src, dst, Some(it.mtime), it.hidden, Some(&self.tmp), self.stop) {
             Ok((n, hash)) => {
                 self.report.copied += 1;
                 self.report.bytes += n;
@@ -711,12 +817,21 @@ pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, p
     progress(&Progress::default());
     let scan = scan(plan, &keys, stop)?;
     let root = plan.root(dest);
-    for p in [dest.join(ROOT), root.clone(), root.join(VERSIONS), root.join(CURRENT), root.join(DELETED)] {
+    let tmp = root.join(SCRATCH);
+    for p in [dest.join(ROOT), root.clone(), root.join(VERSIONS), root.join(CURRENT), root.join(DELETED), tmp.clone()] {
         no_link(&p)?;
     }
     fs::create_dir_all(&root).map_err(io_fail)?;
+    fs::create_dir_all(&tmp).map_err(io_fail)?;
+    // what a run cut short (power cut, closed by force) was writing: the files of this folder, and only them
+    for e in fs::read_dir(&tmp).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
     let mut cx = Ctx {
         stop,
+        tmp: tmp.clone(),
         verify: plan.verify,
         report: Report { stamp: stamp.to_string(), files: scan.files.len() as u64, errors: scan.errors.clone(), ..Default::default() },
         progress: Progress {
@@ -734,11 +849,15 @@ pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, p
         files: scan.files.len() as u64,
         bytes: cx.progress.bytes_total,
         complete: false,
+        deleted: String::new(),
     };
-    match plan.mode {
-        Mode::Versions => run_versions(&root, &scan, &meta, &mut cx, progress)?,
-        Mode::Mirror => run_mirror(&root, &scan, &meta, &mut cx, progress)?,
-    }
+    let done = match plan.mode {
+        Mode::Versions => run_versions(&root, &scan, &meta, &mut cx, progress),
+        Mode::Mirror => run_mirror(&root, &scan, &meta, &mut cx, progress),
+    };
+    // empty again (each temporary file is renamed into place or removed): the folder goes until the next run
+    let _ = fs::remove_dir(&tmp);
+    done?;
     cx.progress.phase = Phase::Cleaning;
     progress(&cx.progress);
     cx.report.pruned = prune(plan, &root, now);
@@ -787,19 +906,32 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             partial = Some(e.path());
         }
     }
-    let work = match partial {
+    let (work, mut ddir_name) = match partial {
         Some(p) => {
             // what is already there gets compared, replaced or removed: only through real folders
             no_link_under(&p)?;
             cx.report.resumed = true;
-            p
+            // the folder of removed files the interrupted run had begun to fill, if it had
+            let d = read_meta(&p).map(|m| m.deleted).unwrap_or_default();
+            (p, d)
         }
-        None => free_name(&vdir, &format!("{}{PARTIAL}", meta.stamp)),
+        None => (free_name(&vdir, &format!("{}{PARTIAL}", meta.stamp)), String::new()),
     };
+    // (one plain name, a real folder of this plan's "deleted", nothing else)
+    if !ddir_name.is_empty() {
+        let d = root.join(DELETED).join(&ddir_name);
+        if plain(Path::new(&ddir_name)) && Path::new(&ddir_name).components().count() == 1 && fs::symlink_metadata(&d).is_ok_and(|m| m.is_dir()) {
+            no_link_under(&d)?;
+        } else {
+            ddir_name.clear();
+        }
+    }
+    let mut wmeta = Meta { deleted: ddir_name.clone(), ..meta.clone() };
     fs::create_dir_all(&work).map_err(io_fail)?;
-    write_meta(&work, meta);
+    write_meta(&work, &wmeta);
     for d in &scan.dirs {
         let _ = fs::create_dir_all(work.join(d));
+        set_hidden(&work.join(d), scan.hidden_dirs.contains(&norm(d)));
     }
     let mut seen: HashSet<String> = HashSet::with_capacity(scan.files.len());
     for it in &scan.files {
@@ -810,7 +942,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
         let dst = work.join(&it.rel);
         // already done by the interrupted run
         if cx.report.resumed {
-            match same(&it.src, it.size, it.mtime, &dst, cx.stop) {
+            match same(&it.src, it.size, it.mtime, Some(it.hidden), &dst, cx.stop) {
                 Same::Yes | Same::YesButDate => {
                     cx.report.unchanged += 1;
                     cx.tick(it, progress);
@@ -825,7 +957,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
         }
         let old = prev.as_ref().map(|p| p.join(&it.rel));
         let unchanged = match &old {
-            Some(o) => match same(&it.src, it.size, it.mtime, o, cx.stop) {
+            Some(o) => match same(&it.src, it.size, it.mtime, Some(it.hidden), o, cx.stop) {
                 Same::Yes => true,
                 Same::YesButDate => {
                     // same content: the shared copy takes the source's date (it is the same content in every version)
@@ -842,7 +974,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             return Err(Fail::Stopped);
         }
         if unchanged && let Some(o) = &old {
-            if link_or_copy(o, &dst, cx.stop)? {
+            if link_or_copy(o, &dst, &cx.tmp, cx.stop)? {
                 cx.report.unchanged += 1;
                 cx.report.linked += 1;
             } else {
@@ -853,14 +985,33 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             if let Some(o) = &old
                 && o.is_file()
             {
-                let _ = link_or_copy(o, &dst, cx.stop);
+                let _ = link_or_copy(o, &dst, &cx.tmp, cx.stop);
             }
         }
         cx.tick(it, progress);
     }
+    // a resumed run: what the interrupted one wrote for files that have left the sources since then goes away
+    if cx.report.resumed {
+        for (rel, _) in files_under(&work) {
+            let n = norm(&rel);
+            if !seen.contains(&n) && !under(&n, &scan.unreadable) {
+                let _ = fs::remove_file(work.join(&rel));
+            }
+        }
+        // and the folders that have left the sources (only empty ones can go: what an unreadable folder holds stays)
+        let dirs: HashSet<String> = scan.dirs.iter().map(|d| norm(d)).collect();
+        let mut all = dirs_under(&work);
+        all.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+        for d in all {
+            let n = norm(&d);
+            if !dirs.contains(&n) && !under(&n, &scan.unreadable) {
+                let _ = fs::remove_dir(work.join(&d));
+            }
+        }
+    }
     // what disappeared from the sources since the previous version
+    let mut removed = Vec::new();
     if let Some(prev) = &prev {
-        let mut removed = Vec::new();
         for (rel, _) in files_under(prev) {
             let n = norm(&rel);
             if seen.contains(&n) {
@@ -868,23 +1019,37 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             }
             if under(&n, &scan.unreadable) {
                 // a folder that could not be read: its last copy carries on
-                let _ = link_or_copy(&prev.join(&rel), &work.join(&rel), cx.stop);
+                let _ = link_or_copy(&prev.join(&rel), &work.join(&rel), &cx.tmp, cx.stop);
                 continue;
             }
             removed.push(rel);
         }
-        if !removed.is_empty() {
-            let ddir = free_name(&root.join(DELETED), &meta.stamp);
-            for rel in &removed {
-                if cx.stopped() {
-                    return Err(Fail::Stopped);
-                }
-                if link_or_copy(&prev.join(rel), &ddir.join(rel), cx.stop)? {
-                    cx.report.removed += 1;
-                }
+    }
+    if let Some(prev) = &prev
+        && (!removed.is_empty() || !ddir_name.is_empty())
+    {
+        let ddir = if ddir_name.is_empty() {
+            let d = free_name(&root.join(DELETED), &meta.stamp);
+            // said before the first file goes in: the run that carries on after an interruption fills this same folder
+            wmeta.deleted = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            write_meta(&work, &wmeta);
+            d
+        } else {
+            root.join(DELETED).join(&ddir_name)
+        };
+        fs::create_dir_all(&ddir).map_err(io_fail)?;
+        write_meta(&ddir, &Meta { files: removed.len() as u64, ..meta.clone() });
+        for rel in &removed {
+            if cx.stopped() {
+                return Err(Fail::Stopped);
             }
-            write_meta(&ddir, &Meta { complete: true, files: removed.len() as u64, ..meta.clone() });
+            if link_or_copy(&prev.join(rel), &ddir.join(rel), &cx.tmp, cx.stop)? {
+                cx.report.removed += 1;
+            }
+            cx.progress.current = prev.join(rel).display().to_string();
+            progress(&cx.progress);
         }
+        write_meta(&ddir, &Meta { complete: true, files: files_under(&ddir).len() as u64, ..meta.clone() });
     }
     write_meta(&work, &Meta { complete: true, ..meta.clone() });
     let fin = free_name(&vdir, &meta.stamp);
@@ -897,7 +1062,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
 
 /// A file shared with an older version: a hard link when the drive allows it, otherwise a copy. False if neither
 /// worked (the caller copies from the source instead).
-fn link_or_copy(from: &Path, to: &Path, stop: &AtomicBool) -> Result<bool, Fail> {
+fn link_or_copy(from: &Path, to: &Path, tmp: &Path, stop: &AtomicBool) -> Result<bool, Fail> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(io_fail)?;
     }
@@ -907,8 +1072,9 @@ fn link_or_copy(from: &Path, to: &Path, stop: &AtomicBool) -> Result<bool, Fail>
     if fs::hard_link(from, to).is_ok() {
         return Ok(true);
     }
-    let mtime = fs::metadata(from).and_then(|m| m.modified()).ok();
-    match copy_file(from, to, mtime, stop) {
+    let md = fs::metadata(from).ok();
+    let mtime = md.as_ref().and_then(|m| m.modified().ok());
+    match copy_file(from, to, mtime, md.as_ref().is_some_and(hidden), Some(tmp), stop) {
         Ok(_) => Ok(true),
         Err(CopyErr::Stopped) => Err(Fail::Stopped),
         Err(CopyErr::Dest(e)) if is_full(&e) => Err(Fail::DestFull),
@@ -931,7 +1097,7 @@ fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mu
         }
         seen.insert(norm(&it.rel));
         let dst = cur.join(&it.rel);
-        match same(&it.src, it.size, it.mtime, &dst, cx.stop) {
+        match same(&it.src, it.size, it.mtime, Some(it.hidden), &dst, cx.stop) {
             Same::Yes => cx.report.unchanged += 1,
             Same::YesButDate => {
                 if let Ok(f) = fs::File::options().write(true).open(&dst) {
@@ -988,6 +1154,10 @@ fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mu
         if !dirs.contains(&n) && !under(&n, &scan.unreadable) && !scan.unreadable.contains(&n) {
             let _ = fs::remove_dir(cur.join(&d));
         }
+    }
+    // the folders there are hidden or shown as the sources' are
+    for d in &scan.dirs {
+        set_hidden(&cur.join(d), scan.hidden_dirs.contains(&norm(d)));
     }
     if let Some(d) = &deleted {
         write_meta(d, &Meta { complete: true, files: removed, ..meta.clone() });
@@ -1052,30 +1222,34 @@ pub struct Snapshot {
     pub time: u64,
     pub path: PathBuf,
     pub files: u64,
+    /// False for a mirror whose last run was interrupted: partly updated.
+    pub complete: bool,
 }
 
 /// What can be restored from a plan's folder, newest first.
 pub fn snapshots(root: &Path) -> Vec<Snapshot> {
     let mut out = Vec::new();
-    let time_of = |p: &Path| -> (u64, u64) {
+    let time_of = |p: &Path| -> (u64, u64, bool) {
         match read_meta(p) {
-            Some(m) => (m.time, m.files),
-            None => (fs::metadata(p).and_then(|m| m.modified()).map(unix).unwrap_or(0), 0),
+            Some(m) => (m.time, m.files, m.complete),
+            None => (fs::metadata(p).and_then(|m| m.modified()).map(unix).unwrap_or(0), 0, true),
         }
     };
     for (name, path) in versions(root) {
-        let (time, files) = time_of(&path);
-        out.push(Snapshot { kind: Kind::Version, stamp: name, time, path, files });
+        let (time, files, _) = time_of(&path);
+        // (only a finished run is renamed from .partial to its date)
+        out.push(Snapshot { kind: Kind::Version, stamp: name, time, path, files, complete: true });
     }
     let cur = root.join(CURRENT);
     if fs::symlink_metadata(&cur).is_ok_and(|m| m.is_dir()) {
-        let (time, files) = time_of(&cur);
-        out.push(Snapshot { kind: Kind::Mirror, stamp: CURRENT.into(), time, path: cur, files });
+        let (time, files, complete) = time_of(&cur);
+        out.push(Snapshot { kind: Kind::Mirror, stamp: CURRENT.into(), time, path: cur, files, complete });
     }
     for e in fs::read_dir(root.join(DELETED)).into_iter().flatten().flatten() {
         if e.file_type().is_ok_and(|t| t.is_dir()) {
-            let (time, files) = time_of(&e.path());
-            out.push(Snapshot { kind: Kind::Deleted, stamp: e.file_name().to_string_lossy().into_owned(), time, path: e.path(), files });
+            // (whole files moved aside: what an interrupted run put there is complete in itself)
+            let (time, files, _) = time_of(&e.path());
+            out.push(Snapshot { kind: Kind::Deleted, stamp: e.file_name().to_string_lossy().into_owned(), time, path: e.path(), files, complete: true });
         }
     }
     out.sort_by(|a, b| b.time.cmp(&a.time).then(b.stamp.cmp(&a.stamp)));
@@ -1098,7 +1272,7 @@ pub fn list(dir: &Path) -> Vec<Entry> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name == META || name.ends_with(PART) {
+            if name == META {
                 return None;
             }
             // a link or a junction was not made by a backup: it is not offered (nor opened, nor restored)
@@ -1217,7 +1391,17 @@ pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicB
     let mut out = Restored { to: target.clone(), ..Default::default() };
     let list: Vec<(PathBuf, u64)> = if from.is_dir() { files_under(&from) } else { vec![(PathBuf::new(), 0)] };
     if from.is_dir() {
-        let _ = fs::create_dir_all(&target);
+        // the folders come back too, the empty ones included; a folder made here is hidden when the saved one is
+        // (parents first: `dirs_under` gives a folder before what it holds)
+        for d in std::iter::once(PathBuf::new()).chain(dirs_under(&from)) {
+            let (saved, t) = if d.as_os_str().is_empty() { (from.clone(), target.clone()) } else { (from.join(&d), target.join(&d)) };
+            if !t.exists() {
+                let _ = fs::create_dir_all(&t);
+                if fs::symlink_metadata(&saved).is_ok_and(|m| hidden(&m)) {
+                    set_hidden(&t, true);
+                }
+            }
+        }
     }
     let aside = format!("before restore {label}");
     for (r, _) in list {
@@ -1234,7 +1418,7 @@ pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicB
         };
         let mtime = md.modified().ok();
         if dst.exists() {
-            match same(&src, md.len(), mtime.unwrap_or(UNIX_EPOCH), &dst, stop) {
+            match same(&src, md.len(), mtime.unwrap_or(UNIX_EPOCH), None, &dst, stop) {
                 Same::Yes | Same::YesButDate => {
                     out.same += 1;
                     continue;
@@ -1248,7 +1432,7 @@ pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicB
                 }
             }
         }
-        match copy_file(&src, &dst, mtime, stop) {
+        match copy_file(&src, &dst, mtime, hidden(&md), None, stop) {
             Ok(_) => out.files += 1,
             Err(CopyErr::Stopped) => return Err(Fail::Stopped),
             Err(CopyErr::Source(e) | CopyErr::Dest(e)) => out.errors.push((dst.display().to_string(), e.to_string())),
@@ -1850,6 +2034,358 @@ mod tests {
         let r = run(&s.plan, &s.dest, "v1", 1000, &stop, &mut |_| {});
         assert!(matches!(r, Err(Fail::Link(_))), "{r:?}");
         assert!(tree(&victim).is_empty());
+    }
+
+    #[test]
+    fn a_long_name_is_backed_up_and_restored() {
+        let s = setup(Mode::Versions);
+        // 250 characters: Windows allows 255 in one name
+        let long = format!("{}.txt", "n".repeat(246));
+        put(&s.src.join("sub").join(&long), "long");
+        let r = go(&s, "v1", 1000);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.copied, 4);
+        let saved = vdir(&s, "v1").join("sub").join(&long);
+        assert_eq!(read(&saved), "long");
+        let t = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+        assert_eq!(t(&saved), t(&s.src.join("sub").join(&long)), "with its date");
+        // back to its place, where a different file of that name now is: that one is kept aside, under a name that fits
+        put(&s.src.join("sub").join(&long), "changed");
+        let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        let stop = AtomicBool::new(false);
+        let r = restore(&snap, &Path::new("Documents/sub").join(&long), &here, "2026-01-01 10-00-00", &stop).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!((r.files, r.kept), (1, 1));
+        assert_eq!(read(&s.src.join("sub").join(&long)), "long");
+        assert_eq!(t(&s.src.join("sub").join(&long)), t(&saved), "the restored file has the saved date");
+        let aside: Vec<String> = fs::read_dir(s.src.join("sub"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("before restore"))
+            .collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+        assert!(aside[0].ends_with(").txt") && aside[0].encode_utf16().count() <= 255, "{}", aside[0]);
+        assert_eq!(read(&s.src.join("sub").join(&aside[0])), "changed");
+        // and in a mirror
+        let mut plan = s.plan.clone();
+        plan.mode = Mode::Mirror;
+        let stop = AtomicBool::new(false);
+        let r = run(&plan, &s.dest, "m1", 2000, &stop, &mut |_| {}).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(read(&plan.root(&s.dest).join(CURRENT).join("Documents/sub").join(&long)), "long");
+    }
+
+    #[test]
+    fn a_resumed_run_holds_only_what_the_sources_hold() {
+        let s = setup(Mode::Versions);
+        for i in 0..20 {
+            put(&s.src.join(format!("many/f{i:02}.txt")), &format!("file {i}"));
+        }
+        let stop = AtomicBool::new(false);
+        let mut seen = 0;
+        let r = run(&s.plan, &s.dest, "v1", 1000, &stop, &mut |p| {
+            if p.phase == Phase::Copying && p.done > 0 {
+                seen += 1;
+                if seen == 10 {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            }
+        });
+        assert_eq!(r, Err(Fail::Stopped));
+        let partial = s.plan.root(&s.dest).join(VERSIONS).join(format!("v1{PARTIAL}")).join("Documents");
+        assert!(partial.join("a.txt").is_file() && partial.join("many/f00.txt").is_file(), "copied before the stop");
+        // between the stop and the next run, files leave the sources
+        fs::remove_file(s.src.join("a.txt")).unwrap();
+        fs::remove_file(s.src.join("many/f00.txt")).unwrap();
+        let r = go(&s, "v2", 2000);
+        assert!(r.resumed);
+        let v2 = vdir(&s, "v2");
+        assert!(!v2.join("a.txt").exists(), "a file that is no longer in the sources is not in the version");
+        assert!(!v2.join("many/f00.txt").exists());
+        assert_eq!(files_under(&v2).len() as u64, r.files, "the version holds exactly the files of the sources");
+        assert_eq!(read_meta(v2.parent().unwrap()).map(|m| m.files), Some(r.files));
+    }
+
+    #[test]
+    fn a_restored_folder_has_its_empty_folders() {
+        let s = setup(Mode::Versions);
+        fs::create_dir_all(s.src.join("sub/empty too")).unwrap();
+        go(&s, "v1", 1000);
+        let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
+        assert!(snap.join("Documents/sub/empty too").is_dir(), "saved");
+        let other = s.dest.with_file_name("Restored");
+        let stop = AtomicBool::new(false);
+        let r = restore(&snap, Path::new("Documents"), &Target::Folder(other.clone()), "x", &stop).unwrap();
+        assert_eq!(r.files, 3);
+        assert!(other.join("Documents/empty").is_dir(), "an empty folder comes back");
+        assert!(other.join("Documents/sub/empty too").is_dir());
+        // to its place too
+        fs::remove_dir_all(s.src.join("empty")).unwrap();
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        restore(&snap, Path::new("Documents"), &here, "x", &stop).unwrap();
+        assert!(s.src.join("empty").is_dir());
+    }
+
+    #[test]
+    fn an_interrupted_mirror_never_passes_for_a_finished_one() {
+        let s = setup(Mode::Mirror);
+        go(&s, "m1", 1000);
+        let root = s.plan.root(&s.dest);
+        let mirror = || snapshots(&root).into_iter().find(|x| x.kind == Kind::Mirror).unwrap();
+        assert!(mirror().complete);
+        put(&s.src.join("a.txt"), "alpha 2");
+        put(&s.src.join("sub/b.txt"), "bravo 2");
+        let stop = AtomicBool::new(false);
+        let r = run(&s.plan, &s.dest, "m2", 2000, &stop, &mut |p| {
+            if p.phase == Phase::Copying && p.done > 0 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(r, Err(Fail::Stopped));
+        assert!(!mirror().complete, "half updated: shown as unfinished");
+        // versions: an interrupted run is never listed
+        go(&s, "m3", 3000);
+        assert!(mirror().complete);
+        assert!(snapshots(&root).iter().all(|x| x.complete));
+    }
+
+    /// Every entry under `dir`, with the content of the files, read without changing anything (links not followed).
+    fn raw(dir: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        let mut out = Vec::new();
+        let mut stack = vec![(dir.to_path_buf(), PathBuf::new())];
+        while let Some((d, rel)) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let r = rel.join(e.file_name());
+                let ft = e.file_type().unwrap();
+                if ft.is_dir() && !ft.is_symlink() {
+                    out.push((r.clone(), None));
+                    stack.push((e.path(), r));
+                } else {
+                    out.push((r, Some(fs::read(e.path()).unwrap())));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    fn is_hidden_now(p: &Path) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        fs::symlink_metadata(p).unwrap_or_else(|_| panic!("missing {}", p.display())).file_attributes() & 0x2 != 0
+    }
+
+    fn hide(p: &Path, on: bool) {
+        use std::os::windows::fs::MetadataExt;
+        use windows::{
+            Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW},
+            core::HSTRING,
+        };
+        let a = fs::symlink_metadata(p).unwrap().file_attributes() & !0x10;
+        let a = if on { a | 0x2 } else { a & !0x2 };
+        unsafe { SetFileAttributesW(&HSTRING::from(p), FILE_FLAGS_AND_ATTRIBUTES(if a == 0 { 0x80 } else { a })).unwrap() };
+    }
+
+    /// W2-a: a file of the sources whose own name ends like a temporary file is a file like any other: backed up,
+    /// kept, shown, and never taken for a temporary file (nor overwritten by one) at the destination or on this PC.
+    #[test]
+    fn a_file_named_like_a_temporary_file_is_backed_up_kept_and_shown() {
+        let odd = format!("notes{PART}");
+        // the name Plume Backup 1.8.1 gave to b.txt's own temporary file
+        let twin = format!("sub/b.txt{PART}");
+        for mode in [Mode::Versions, Mode::Mirror] {
+            let s = setup(mode);
+            put(&s.src.join(&odd), "mine");
+            put(&s.src.join(&twin), "also mine");
+            let root = s.plan.root(&s.dest);
+            let base = |st: &str| match mode {
+                Mode::Versions => vdir(&s, st),
+                Mode::Mirror => root.join(CURRENT).join("Documents"),
+            };
+            let r = go(&s, "r1", 1000);
+            assert_eq!((r.files, r.copied), (5, 5), "{mode:?}");
+            assert_eq!(read(&base("r1").join(&odd)), "mine");
+            assert_eq!(read(&base("r1").join(&twin)), "also mine");
+            assert!(list(&base("r1")).iter().any(|e| e.name == odd), "shown in the restore view");
+            // b.txt changes: writing its new copy must not touch its twin
+            put(&s.src.join("sub/b.txt"), "bravo 2");
+            // what a run cut short by a power cut left being written: only that is removed, at the next run
+            put(&root.join(SCRATCH).join(format!("0{PART}")), "half");
+            let r = go(&s, "r2", 2000);
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            assert_eq!(r.removed, 0, "{mode:?}");
+            assert_eq!(read(&base("r2").join(&odd)), "mine", "{mode:?}");
+            assert_eq!(read(&base("r2").join(&twin)), "also mine", "{mode:?}");
+            assert_eq!(read(&base("r2").join("sub/b.txt")), "bravo 2");
+            if mode == Mode::Versions {
+                assert_eq!(read(&base("r1").join(&odd)), "mine", "the older version keeps it");
+            }
+            assert!(!root.join(DELETED).exists(), "{mode:?}: nothing was removed from the sources");
+            let left: Vec<String> = fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            assert!(left.iter().all(|n| [VERSIONS, CURRENT].contains(&n.as_str())), "nothing else left in the plan's folder: {left:?}");
+            // back to its place: the twin that is there on this PC stays as it is
+            put(&s.src.join("sub/b.txt"), "bravo 3");
+            let snap = match mode {
+                Mode::Versions => root.join(VERSIONS).join("r2"),
+                Mode::Mirror => root.join(CURRENT),
+            };
+            let here = Target::Original(origins(&snap, &s.plan.sources));
+            let stop = AtomicBool::new(false);
+            let r = restore(&snap, Path::new("Documents/sub/b.txt"), &here, "r2", &stop).unwrap();
+            assert_eq!((r.files, r.kept), (1, 1));
+            assert_eq!(read(&s.src.join("sub/b.txt")), "bravo 2");
+            assert_eq!(read(&s.src.join(&twin)), "also mine", "{mode:?}: a file of this PC is never used as a temporary file");
+        }
+    }
+
+    /// W2-b: a restore only reads the backup.
+    #[test]
+    fn a_restore_never_writes_to_the_backup() {
+        let s = setup(Mode::Mirror);
+        go(&s, "m1", 1000);
+        let snap = s.plan.root(&s.dest).join(CURRENT);
+        // what an older Plume Backup may have left there, or a file of the PC that has such a name
+        put(&snap.join(format!("Documents/sub/x{PART}")), "kept");
+        let before = raw(&snap);
+        let out = s._t.0.join("Restored");
+        let stop = AtomicBool::new(false);
+        restore(&snap, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop).unwrap();
+        restore(&snap, Path::new("Documents/sub"), &Target::Original(origins(&snap, &s.plan.sources)), "x", &stop).unwrap();
+        assert_eq!(raw(&snap), before, "the backup is exactly as it was");
+        assert_eq!(read(&out.join(format!("Documents/sub/x{PART}"))), "kept", "and what it holds comes back");
+    }
+
+    /// W2-c: a run stopped while it keeps the files removed from the sources finishes that same folder the next time.
+    #[test]
+    fn removed_files_are_kept_once_even_when_that_step_was_interrupted() {
+        let s = setup(Mode::Versions);
+        for i in 0..10 {
+            put(&s.src.join(format!("old/f{i}.txt")), &format!("old {i}"));
+        }
+        go(&s, "v1", 1000);
+        fs::remove_dir_all(s.src.join("old")).unwrap();
+        let stop = AtomicBool::new(false);
+        let mut after = 0;
+        let r = run(&s.plan, &s.dest, "v2", 2000, &stop, &mut |p| {
+            // every file is done: the removed ones are being kept; stopped in the middle of that
+            if p.phase == Phase::Copying && p.total > 0 && p.done == p.total {
+                after += 1;
+                if after == 4 {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            }
+        });
+        assert_eq!(r, Err(Fail::Stopped));
+        let del = s.plan.root(&s.dest).join(DELETED);
+        let so_far = files_under(&del.join("v2")).len();
+        assert!(so_far > 0 && so_far < 10, "stopped in the middle ({so_far})");
+        let r = go(&s, "v3", 3000);
+        assert!(r.resumed);
+        assert_eq!(r.removed, 10);
+        let folders: Vec<PathBuf> = fs::read_dir(&del).unwrap().flatten().map(|e| e.path()).collect();
+        assert_eq!(folders.len(), 1, "one folder for the removed files: {folders:?}");
+        assert_eq!(files_under(&folders[0]).len(), 10);
+        for i in 0..10 {
+            assert_eq!(read(&folders[0].join(format!("Documents/old/f{i}.txt"))), format!("old {i}"));
+        }
+        let m = read_meta(&folders[0]).expect("the folder says what it is");
+        assert!(m.complete);
+        assert_eq!(m.files, 10);
+        assert_eq!(snapshots(&s.plan.root(&s.dest)).iter().filter(|x| x.kind == Kind::Deleted).count(), 1);
+        // the finished version's file reads exactly as the older Plume Backup wrote it
+        let json = fs::read_to_string(s.plan.root(&s.dest).join(VERSIONS).join("v3").join(META)).unwrap();
+        assert!(!json.contains("\"deleted\""), "{json}");
+    }
+
+    /// W2-d: a resumed run keeps no folder that has left the sources since the interruption.
+    #[test]
+    fn a_resumed_run_drops_the_folders_gone_from_the_sources() {
+        let s = setup(Mode::Versions);
+        put(&s.src.join("gone/inner/x.txt"), "x");
+        fs::create_dir_all(s.src.join("gone/empty")).unwrap();
+        for i in 0..20 {
+            put(&s.src.join(format!("many/f{i:02}.txt")), &format!("file {i}"));
+        }
+        let stop = AtomicBool::new(false);
+        let mut seen = 0;
+        let r = run(&s.plan, &s.dest, "v1", 1000, &stop, &mut |p| {
+            if p.phase == Phase::Copying && p.done > 0 {
+                seen += 1;
+                if seen == 10 {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            }
+        });
+        assert_eq!(r, Err(Fail::Stopped));
+        let partial = s.plan.root(&s.dest).join(VERSIONS).join(format!("v1{PARTIAL}")).join("Documents");
+        assert!(partial.join("gone/empty").is_dir() && partial.join("gone/inner").is_dir(), "made before the stop");
+        fs::remove_dir_all(s.src.join("gone")).unwrap();
+        let r = go(&s, "v2", 2000);
+        assert!(r.resumed);
+        let v2 = vdir(&s, "v2");
+        assert!(!v2.join("gone").exists(), "a folder no longer in the sources is not in the version");
+        let mut dirs: Vec<String> = dirs_under(&v2).iter().map(|d| norm(d)).collect();
+        dirs.sort();
+        assert_eq!(dirs, vec!["empty", "many", "sub", "sub/deep"], "the folders of the sources, the empty one included");
+    }
+
+    /// W2-e: a hidden file or folder is saved hidden and comes back hidden.
+    #[test]
+    fn hidden_files_and_folders_stay_hidden() {
+        for mode in [Mode::Versions, Mode::Mirror] {
+            let s = setup(mode);
+            put(&s.src.join("secret.txt"), "s");
+            hide(&s.src.join("secret.txt"), true);
+            put(&s.src.join(".cache/c.bin"), "c");
+            hide(&s.src.join(".cache"), true);
+            let root = s.plan.root(&s.dest);
+            let base = |st: &str| match mode {
+                Mode::Versions => vdir(&s, st),
+                Mode::Mirror => root.join(CURRENT).join("Documents"),
+            };
+            go(&s, "r1", 1000);
+            assert!(is_hidden_now(&base("r1").join("secret.txt")), "{mode:?}: saved hidden");
+            assert!(is_hidden_now(&base("r1").join(".cache")), "{mode:?}: a hidden folder too");
+            assert!(!is_hidden_now(&base("r1").join("a.txt")) && !is_hidden_now(&base("r1").join("sub")));
+            assert!(!is_hidden_now(&base("r1")), "the source's own folder is never hidden");
+            // hidden or shown since, same content: the next backup follows
+            hide(&s.src.join("a.txt"), true);
+            hide(&s.src.join("secret.txt"), false);
+            hide(&s.src.join(".cache"), false);
+            let r = go(&s, "r2", 2000);
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            assert!(is_hidden_now(&base("r2").join("a.txt")), "{mode:?}");
+            assert!(!is_hidden_now(&base("r2").join("secret.txt")), "{mode:?}");
+            assert!(!is_hidden_now(&base("r2").join(".cache")), "{mode:?}");
+            if mode == Mode::Versions {
+                assert!(!is_hidden_now(&base("r1").join("a.txt")) && is_hidden_now(&base("r1").join("secret.txt")), "the older version as it was");
+            }
+            // a hidden file that changes is replaced in the mirror
+            put(&s.src.join("a.txt"), "alpha 2");
+            let r = go(&s, "r3", 3000);
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            assert_eq!(read(&base("r3").join("a.txt")), "alpha 2");
+            assert!(is_hidden_now(&base("r3").join("a.txt")));
+            // back from the backup, elsewhere and to its place
+            let snap = match mode {
+                Mode::Versions => root.join(VERSIONS).join("r1"),
+                Mode::Mirror => root.join(CURRENT),
+            };
+            hide(&snap.join("Documents/.cache"), true);
+            let out = s._t.0.join("Restored");
+            let stop = AtomicBool::new(false);
+            restore(&snap, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop).unwrap();
+            let back = out.join("Documents");
+            assert_eq!(is_hidden_now(&back.join("a.txt")), mode == Mode::Mirror, "{mode:?}");
+            assert_eq!(is_hidden_now(&back.join("secret.txt")), mode == Mode::Versions, "{mode:?}");
+            assert!(is_hidden_now(&back.join(".cache")), "{mode:?}: a folder the restore makes is hidden like the saved one");
+            assert!(!is_hidden_now(&back.join("sub")));
+            fs::remove_file(s.src.join("secret.txt")).unwrap();
+            restore(&snap, Path::new("Documents/secret.txt"), &Target::Original(origins(&snap, &s.plan.sources)), "x", &stop).unwrap();
+            assert_eq!(is_hidden_now(&s.src.join("secret.txt")), mode == Mode::Versions, "{mode:?}");
+            fs::remove_dir_all(&out).unwrap();
+        }
     }
 
     #[test]

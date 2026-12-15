@@ -1,7 +1,8 @@
 # Plume Passwords
 
 A password vault for Windows: logins, 2FA codes, secure notes and cards, in one encrypted file on this PC.
-A light native app of Plume Suite (Rust, Direct2D), in English and French.
+A light native app of Plume Suite (Rust, Direct2D), in eleven languages: English, French, Spanish, German, Italian,
+Portuguese, Dutch, Polish, Turkish, Japanese and Chinese (Plume Suite's language, or one chosen in Settings).
 
 ## What it does
 
@@ -20,12 +21,14 @@ A light native app of Plume Suite (Rust, Direct2D), in English and French.
 - **Auto-type**: press Ctrl+Alt+A (or Ctrl+Shift+L, Ctrl+Alt+P) in a sign-in window: the login that fits its title
   is typed there (user name, Tab, password, and Enter if you want). Several fit, or none: Plume Passwords shows the
   list, you choose, and it types. The Auto-type button of a login does the same for the window you used last.
+  The window is checked before each step: if another one comes to the front, typing stops.
 - **Locks itself** after a few minutes without use (1 min to 1 h, or never), when Windows locks, and from the icon
   near the clock.
 - **Windows Hello**: unlock with face, fingerprint or PIN instead of the master password.
 - **Import** the CSV files of Chrome, Edge, Brave, Opera, Firefox, Bitwarden and Plume Web (columns found by name;
-  logins already in the vault are skipped). **Export** an encrypted backup; **restore** one (it adds what is
-  missing, newer versions win).
+  logins already in the vault are skipped; Bitwarden's custom fields and extra addresses go to the notes; the message
+  says how many rows were left out). **Export** an encrypted backup; **restore** one (it adds what is missing, newer
+  versions win; items of a kind only a newer Plume Passwords knows are left out and counted).
 - Keeps running near the clock when its window is closed (so auto-type keeps working), and can start with Windows.
 
 ```
@@ -43,10 +46,17 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
   new salt and a new data key, and the vault is sealed again.
 - **File**: `PPW1` | Argon2 parameters | salt | key nonce | sealed data key | data nonce | sealed JSON. The first 92
   bytes are authenticated with both seals: a changed parameter, a flipped byte or a cut file is refused, never
-  read with weaker settings. A damaged file cannot make the app allocate unbounded memory.
-- **Writes** go to a temporary file first, which then replaces the vault in one step.
-- **In memory**: keys and decrypted text are wiped when the vault locks or the app quits (`zeroize`); the native
-  text field is emptied when it closes. Secrets are never written to logs.
+  read with weaker settings. A damaged or hostile file cannot make the app work for long or allocate much: Argon2
+  settings above 256 MiB, 10 passes or four times the usual work are refused (backups are opened off the window's
+  thread, as the vault is).
+- **A vault made by a newer version** that holds kinds of items this one does not know is not opened (saving would
+  drop them): the lock screen says a newer Plume Passwords is needed.
+- **Writes** go to a temporary file first (`vault.ppw.tmp`), flushed to the disk, which then replaces the vault in
+  one step.
+- **In memory**: keys and decrypted text are wiped when the vault locks or the app quits (`zeroize`); every block of
+  memory the app gives back to Windows is wiped first (`src/alloc.rs`), so the short-lived copies made while saving,
+  opening or importing do not stay behind; the native text field is emptied when it closes. Secrets are never
+  written to logs.
 - **Windows Hello**: when turned on (Hello must confirm it), a copy of the data key is sealed by Windows for this
   user account only (DPAPI, with an app-specific entropy) in `hello.bin`; unlocking asks Windows Hello
   (`UserConsentVerifier`) before that copy is unsealed. Note the limit: DPAPI protects against other accounts and
@@ -65,6 +75,7 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
 | File | What |
 | --- | --- |
 | `src/vault.rs` | entries, file format, Argon2id + AES-256-GCM, merge of backups |
+| `src/alloc.rs` | the memory allocator: every freed block is wiped first |
 | `src/totp.rs` | base32, `otpauth://` addresses, RFC 6238 codes |
 | `src/qr.rs` | picture decoding (Windows Imaging Component) + QR reading (`rqrr`) |
 | `src/generator.rs` | password and passphrase generator, word list, strength meter |
@@ -75,6 +86,7 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
 | `src/sys.rs` | icon near the clock, start with Windows, global shortcut, Windows lock notice |
 | `src/ui/` | the window: lock screen, list, details, form, generator, report, settings |
 | `src/i18n.rs` | French texts |
+| `src/i18n_more.rs` | the nine other languages (generated from `tools/i18n/<language>/passwords.json`: do not edit) |
 | `src/test_hook.rs` | test socket (feature `test-hook` only) |
 
 ## Tests
@@ -86,7 +98,11 @@ cargo test -p plume-passwords
 Vault round trip, wrong password, tampered or cut files, change of master password, data-key unlock, backup
 merge; TOTP against the RFC 6238 test vectors (SHA-1, SHA-256, SHA-512) and `otpauth://` parsing; a QR code read
 from a picture file; CSV files of Chrome/Edge, Firefox and Bitwarden; the generator's options and the word list;
-the strength meter; DPAPI round trip; auto-type matching; every interface text has its French.
+the strength meter; DPAPI round trip; auto-type matching; every interface text has its French; no secret left in
+freed memory after saving, opening or reading a CSV file (a test allocator looks into every freed block); a backup
+saved next to a file of the same name ending in `.tmp` leaves that file alone; hostile Argon2 settings refused at
+once; a backup from a newer version (known items kept, the others counted); Bitwarden logins with several
+addresses; auto-type stops when another window comes to the front between two steps (fake input).
 
 The real clipboard is tested only when asked (it saves your clipboard and puts it back exactly):
 

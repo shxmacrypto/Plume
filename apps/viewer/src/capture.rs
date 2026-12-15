@@ -7,17 +7,20 @@
 //!   frame end  [2][u32 frame][u16 width][u16 height][i16 cursor x][i16 cursor y][u8 cursor visible]
 //!   cursor     [3][i16 x][i16 y][u8 visible]
 //!   goodbye    [4]  (the PC ends the session; sent by the session, see rtc.rs)
+//!   screens    [5][u8 shown][u8 count]  (at the start and at each change: the viewer offers "Next screen" when
+//!              count > 1, and asks for it with {"t":"screen"} on the input channel)
 
 use std::{
     sync::{
         Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError},
     },
     time::{Duration, Instant},
 };
 use windows::{
     Win32::{
-        Foundation::{HMODULE, POINT, RECT},
+        Foundation::{HMODULE, LPARAM, POINT, RECT},
         Graphics::{
             Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
             Direct3D11::*,
@@ -83,9 +86,49 @@ struct Dxgi {
     rect: RECT,
 }
 
+/// A screen of this PC: its place on the Windows desktop, and its monitor (to find its Desktop Duplication).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    pub rect: RECT,
+    monitor: HMONITOR,
+    primary: bool,
+}
+
+/// The screens of this PC: the main one first, then from left to right.
+pub fn screens() -> Vec<Screen> {
+    unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> windows::core::BOOL {
+        // SAFETY: `lp` is the list below, alive during EnumDisplayMonitors
+        let list = unsafe { &mut *(lp.0 as *mut Vec<Screen>) };
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if unsafe { GetMonitorInfoW(m, &mut mi) }.as_bool() {
+            list.push(Screen { rect: mi.rcMonitor, monitor: m, primary: mi.dwFlags & 1 != 0 }); // 1: MONITORINFOF_PRIMARY
+        }
+        windows::core::BOOL(1)
+    }
+    let mut list: Vec<Screen> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut list as *mut Vec<Screen> as isize));
+    }
+    in_order(list)
+}
+
+fn in_order(mut list: Vec<Screen>) -> Vec<Screen> {
+    list.sort_by_key(|s| (!s.primary, s.rect.left, s.rect.top));
+    list
+}
+
+/// The screen shown for a choice of the viewer (`pick` counts its "Next screen"): its rank, among `count`.
+fn shown(pick: usize, count: usize) -> usize {
+    if count == 0 { 0 } else { pick % count }
+}
+
+fn screens_msg(shown: usize, count: usize) -> Vec<u8> {
+    vec![5, shown.min(255) as u8, count.min(255) as u8]
+}
+
 impl Dxgi {
-    /// The duplication of the main screen (the one at 0,0), on the graphics card that drives it.
-    fn new() -> Option<Dxgi> {
+    /// The duplication of a screen (`None`: the main one, at 0,0), on the graphics card that drives it.
+    fn new(want: Option<HMONITOR>) -> Option<Dxgi> {
         unsafe {
             let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
             let mut a = 0;
@@ -96,7 +139,8 @@ impl Dxgi {
                     o += 1;
                     let desc = output.GetDesc().ok()?;
                     let r = desc.DesktopCoordinates;
-                    if !(r.left <= 0 && r.top <= 0 && r.right > 0 && r.bottom > 0) {
+                    let main = r.left <= 0 && r.top <= 0 && r.right > 0 && r.bottom > 0;
+                    if !want.map_or(main, |m| desc.Monitor == m) {
                         continue;
                     }
                     let mut dev = None;
@@ -181,10 +225,13 @@ impl Dxgi {
     }
 }
 
-/// The main screen through GDI (slower, but works everywhere).
-fn gdi_grab(buf: &mut Vec<u8>) -> Option<(usize, usize)> {
+/// A screen through GDI (slower, but works everywhere); `None`: the main one.
+fn gdi_grab(buf: &mut Vec<u8>, rect: Option<RECT>) -> Option<(usize, usize)> {
     unsafe {
-        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let (x, y, w, h) = match rect {
+            Some(r) => (r.left, r.top, r.right - r.left, r.bottom - r.top),
+            None => (0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)),
+        };
         if w <= 0 || h <= 0 {
             return None;
         }
@@ -206,7 +253,7 @@ fn gdi_grab(buf: &mut Vec<u8>) -> Option<(usize, usize)> {
         let ok = match CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
             Ok(bmp) => {
                 let old = SelectObject(mem, bmp.into());
-                let ok = BitBlt(mem, 0, 0, w, h, Some(screen), 0, 0, SRCCOPY | CAPTUREBLT).is_ok();
+                let ok = BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY | CAPTUREBLT).is_ok();
                 if ok {
                     let n = (w * h * 4) as usize;
                     buf.resize(n, 0);
@@ -376,12 +423,15 @@ fn frame_end(frame: u32, w: usize, h: usize, c: (i16, i16, bool)) -> Vec<u8> {
 }
 
 /// The capture loop of a session: runs until the session drops `want`.
-pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>) {
+/// `pick`: how many times the viewer asked for the next screen (0: the main one).
+pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>, pick: Arc<AtomicUsize>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let Some(jpeg) = Jpeg::new() else { return };
-    let mut dxgi = Dxgi::new();
+    let mut dxgi: Option<Dxgi> = None;
+    let mut picked = usize::MAX;
+    let mut screen: Option<Screen> = None;
     let mut raw = Vec::new();
     let mut prev: Vec<u8> = Vec::new();
     let mut bgr = Vec::with_capacity(TILE * TILE * 3 + TILE * 4);
@@ -401,6 +451,23 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>)
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
+            }
+        }
+        // the screen the viewer chose (at the start: the main one); the viewer hears which one, among how many
+        let p = pick.load(Ordering::SeqCst);
+        if p != picked {
+            picked = p;
+            let list = screens();
+            let i = shown(p, list.len());
+            screen = list.get(i).copied();
+            dxgi = Dxgi::new(screen.map(|s| s.monitor));
+            retry_dxgi = Instant::now();
+            full = true;
+            // nothing of the screen before is reused (not even its size)
+            prev.clear();
+            raw.clear();
+            if out.send(Frame { msgs: vec![screens_msg(i, list.len())], counted: false }).is_err() {
+                return;
             }
         }
         let g = *geom.lock().unwrap();
@@ -425,7 +492,7 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>)
         }
         // a new image
         if dxgi.is_none() && retry_dxgi.elapsed() > Duration::from_secs(3) {
-            dxgi = Dxgi::new();
+            dxgi = Dxgi::new(screen.map(|s| s.monitor));
             retry_dxgi = Instant::now();
             full = true;
         }
@@ -450,7 +517,7 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>)
                     std::thread::sleep(Duration::from_millis(66) - since);
                 }
                 last_gdi = Instant::now();
-                match gdi_grab(&mut raw) {
+                match gdi_grab(&mut raw, screen.map(|s| s.rect)) {
                     Some((w, h)) => (w, h, true),
                     None => {
                         std::thread::sleep(Duration::from_millis(200));
@@ -489,7 +556,7 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>)
         stats::add(&stats::GRAB_US, grab_start.elapsed().as_micros() as u64);
         // very large screens are sent at half size
         let img = if scale == 2 { halve(&raw, w, h) } else { std::mem::take(&mut raw) };
-        let origin = dxgi.as_ref().map(|d| (d.rect.left, d.rect.top)).unwrap_or((0, 0));
+        let origin = dxgi.as_ref().map(|d| (d.rect.left, d.rect.top)).unwrap_or_else(|| screen.map_or((0, 0), |s| (s.rect.left, s.rect.top)));
         let g = Geom { left: origin.0, top: origin.1, scale: scale as i32, w: iw as i32, h: ih as i32 };
         *geom.lock().unwrap() = g;
         let tiles = changed_tiles(&img, &prev, iw, ih, full);
@@ -556,6 +623,82 @@ mod tests {
         assert_eq!(u32::from_le_bytes(m[1..5].try_into().unwrap()), 7);
         assert_eq!(&m[13..15], &[0xff, 0xd8]); // JPEG start
         assert!(m.len() <= MAX_MSG);
+    }
+
+    fn fake(left: i32, top: i32, w: i32, h: i32, primary: bool) -> Screen {
+        Screen { rect: RECT { left, top, right: left + w, bottom: top + h }, monitor: HMONITOR::default(), primary }
+    }
+
+    #[test]
+    fn screens_main_first_then_left_to_right() {
+        let list = in_order(vec![fake(1920, 0, 1280, 1024, false), fake(0, 0, 1920, 1080, true), fake(-1920, 0, 1920, 1080, false)]);
+        assert_eq!(list.iter().map(|s| s.rect.left).collect::<Vec<_>>(), vec![0, -1920, 1920]);
+        // "Next screen" goes round
+        assert_eq!((0..5).map(|p| shown(p, 3)).collect::<Vec<_>>(), vec![0, 1, 2, 0, 1]);
+        assert_eq!(shown(7, 0), 0);
+        assert_eq!(screens_msg(1, 3), vec![5, 1, 3]);
+    }
+
+    /// The real screens of this PC: the capture starts on the main one and moves to the next when asked.
+    #[test]
+    fn capture_follows_the_chosen_screen() {
+        unsafe {
+            // as the app (main.rs): screen places in real pixels
+            let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        let list = screens();
+        assert!(!list.is_empty(), "no screen found");
+        assert!(list[0].primary, "the main screen comes first");
+        let (want_tx, want_rx) = std::sync::mpsc::channel();
+        let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel(2);
+        let geom = Arc::new(Mutex::new(Geom::default()));
+        let pick = Arc::new(AtomicUsize::new(0));
+        let (g, p) = (geom.clone(), pick.clone());
+        let t = std::thread::spawn(move || run(want_rx, frame_tx, g, p));
+        // until a whole frame: the screens message seen before it, and the frame's size
+        let next = |want_screens: u8| {
+            want_tx.send(true).unwrap();
+            let mut said = None;
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                let f = frame_rx.recv_timeout(Duration::from_secs(10)).expect("a frame");
+                for m in &f.msgs {
+                    if m[0] == 5 {
+                        said = Some((m[1], m[2]));
+                    }
+                }
+                if f.counted {
+                    let end = f.msgs.last().unwrap();
+                    let (w, h) = (u16::from_le_bytes([end[5], end[6]]) as i32, u16::from_le_bytes([end[7], end[8]]) as i32);
+                    assert_eq!(said.map(|s| s.0), Some(want_screens), "screens message before the frame");
+                    return (said.unwrap(), w, h, *geom.lock().unwrap());
+                }
+            }
+            panic!("no frame");
+        };
+        let size = |s: &Screen| {
+            let (w, h) = (s.rect.right - s.rect.left, s.rect.bottom - s.rect.top);
+            if w > 2560 { (w / 2, h / 2) } else { (w, h) }
+        };
+        let ((shown0, count), w, h, g) = next(0);
+        assert_eq!((shown0, count as usize), (0, list.len()));
+        assert_eq!((w, h), size(&list[0]), "the main screen");
+        assert_eq!((g.left, g.top), (list[0].rect.left, list[0].rect.top));
+        eprintln!("screens: {}", list.len());
+        if list.len() > 1 {
+            pick.fetch_add(1, Ordering::SeqCst);
+            let ((shown1, _), w, h, g) = next(1);
+            assert_eq!(shown1, 1);
+            assert_eq!((w, h), size(&list[1]), "the second screen");
+            assert_eq!((g.left, g.top), (list[1].rect.left, list[1].rect.top), "the mouse lands on the second screen");
+            // and round again to the main one
+            pick.fetch_add(list.len() - 1, Ordering::SeqCst);
+            let ((shown2, _), w, h, _) = next(0);
+            assert_eq!((shown2, (w, h)), (0, size(&list[0])));
+        }
+        drop(want_tx);
+        drop(frame_rx);
+        t.join().unwrap();
     }
 
     #[test]

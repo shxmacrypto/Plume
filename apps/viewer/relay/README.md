@@ -38,6 +38,23 @@ between code and password and how addresses are counted (no relay needed).
 The free plan is enough: the relay only carries a few small messages per connection, and the Durable Objects use
 SQLite storage, which the free plan includes.
 
+## TURN, for strict networks (optional)
+
+Without anything more, the two devices find each other with STUN: that fails when the phone is on a network that
+hides it behind a shared address (many mobile networks, some company Wi-Fi). A TURN server carries the link for them.
+The relay is ready for Cloudflare's: create a TURN key in the Cloudflare dashboard (*Realtime*, *TURN*), then
+
+```
+npx wrangler secret put TURN_KEY_API_TOKEN     # the key's API token (kept secret by Cloudflare)
+```
+
+and add its ID to `wrangler.toml` (`[vars]` then `TURN_KEY_ID = "<the key ID>"`) before `npx wrangler deploy`. From
+then on, each viewer that joins a PC gets short-lived TURN credentials (`{t:"ice", iceServers}`, before the PC's
+challenge) and the PC gets the same list with the join (`{t:"join", from, ice}`; it uses its STUN server). The page
+uses them for its WebRTC link; one side on TURN is enough. If the TURN service does not answer within 3 seconds, the
+join goes on with STUN alone, as without a key. TURN traffic beyond the free allowance is billed by Cloudflare.
+`TURN_API` (a variable) changes the service's address: the tests point it at a fake one on 127.0.0.1.
+
 ## What stays private
 
 - Nothing secret is in this folder: no account ID, no key. `wrangler login` keeps its sign-in in your Windows profile,
@@ -52,8 +69,14 @@ SQLite storage, which the free plan includes.
 
 ```
 npm run dev                      # the relay and the page on http://127.0.0.1:8787
-node test/relay.test.mjs         # 17 checks: page, IDs, forwarding, refusals, disconnections
+node test/relay.test.mjs         # 19 checks: page, IDs, forwarding, refusals, disconnections
 ```
+
+Without a relay (Node alone): `node test/choose.test.mjs` (code or password, addresses), `node test/words.test.mjs`
+(the page's eleven languages), `node test/page.test.mjs` (the page in a stand-in browser: language, ICE servers,
+Next screen), `node test/ice.test.mjs` (TURN credentials from a fake service), `node test/docs.test.mjs` (this file's
+limits = the code's). `node test/turn.test.mjs <relay>` checks a relay started with a fake TURN service (see its first
+lines).
 
 A test build of Plume Viewer (`cargo build --profile fast -p plume-viewer --features test-hook`) talks to this local
 relay when `PLUME_VIEWER_RELAY=http://127.0.0.1:8787` is set.
@@ -61,8 +84,10 @@ relay when `PLUME_VIEWER_RELAY=http://127.0.0.1:8787` is set.
 ## Protocol
 
 PC → relay: `{to, m, close?}` sends `m` to one viewer (and closes it); `{"t":"ping"}` gets `{"t":"pong"}`.
-Relay → PC: `{t:"join", from}`, `{from, m}` (a viewer's message), `{t:"gone", from}`.
-Relay → viewer: what the PC sent, or `{t:"offline"}` when no PC holds that ID.
+Relay → PC: `{t:"join", from, ice?}`, `{from, src, m}` (a viewer's message), `{t:"gone", from}`.
+Relay → viewer: `{t:"ice", iceServers}` first when it has a TURN key, then what the PC sent, or `{t:"offline"}` when no
+PC holds that ID.
 
 The first PC to claim an ID keeps it: the room stores a hash of its token and refuses any other (403). Joins are
-limited to 20 a minute per ID, and the PC itself locks for 5 minutes after 5 wrong codes or passwords.
+limited to 10 a minute per address and 120 a minute per ID (all addresses together: a low limit per ID would let a
+stranger block its owner), and the PC itself locks an address out for 5 minutes after 5 wrong codes or passwords.

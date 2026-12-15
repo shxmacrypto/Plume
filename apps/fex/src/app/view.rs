@@ -354,7 +354,16 @@ impl App {
                 c.icon(icon, rect(list.x + (list.w - 20.0) / 2.0, y + 4.0, 20.0, 20.0), t.t3);
                 y += 32.0;
             }
-            c.text(msg, rect(list.x + 24.0, y, (list.w - 48.0).max(0.0), 24.0), Font::Body, t.t3, Align::Center);
+            let room = (list.w - 48.0).max(0.0);
+            if c.text_width(msg, Font::Body) <= room {
+                c.text(msg, rect(list.x + 24.0, y, room, 24.0), Font::Body, t.t3, Align::Center);
+            } else {
+                // un message long (une erreur, un avertissement) se lit en entier, sur plusieurs lignes
+                let w = room.min(560.0);
+                c.clip(list);
+                c.text_block(msg, rect(list.x + (list.w - w) / 2.0, y + 3.0, w, 0.0), Font::Body, t.t3);
+                c.unclip();
+            }
         }
 
         // ── barre de défilement, par-dessus la liste
@@ -679,8 +688,20 @@ impl App {
         let tw = ((avail - (n as f32 - 1.0) * 4.0) / n as f32).clamp(m::TAB_MIN_W, m::TAB_W);
         let ty = (m::TITLE_H - m::TAB_H) / 2.0;
         let titles: Vec<String> = self.tabs.iter().map(|tab| self.title_of(&tab.loc)).collect();
-        let mut x = PAD;
-        for (i, title) in titles.iter().enumerate() {
+        self.tab_w = tw;
+        // un onglet tiré suit le pointeur, par-dessus les autres (dessiné en dernier), sans sortir de la rangée
+        let dragged = match &self.drag {
+            Drag::TabMove { id, grab } => self.tabs.iter().position(|t| t.id == *id).map(|i| (i, *grab)),
+            _ => None,
+        };
+        let last_x = PAD + (n as f32 - 1.0) * (tw + 4.0);
+        let order: Vec<usize> = (0..n).filter(|&i| dragged.is_none_or(|d| d.0 != i)).chain(dragged.map(|d| d.0)).collect();
+        for i in order {
+            let title = &titles[i];
+            let x = match dragged {
+                Some((d, grab)) if d == i => (self.mouse.x - grab).clamp(PAD, last_x.max(PAD)),
+                _ => PAD + i as f32 * (tw + 4.0),
+            };
             let r = rect(x, ty, tw, m::TAB_H);
             let active = i == self.cur;
             let hot = matches!(self.hover, Some(Id::Tab(j) | Id::TabClose(j)) if j == i);
@@ -719,9 +740,8 @@ impl App {
                 c.icon(&icons::CLOSE, cr.centered(9.0, 9.0), if close_hot { t.t1 } else { t.t3 });
                 self.hits.add(cr, Id::TabClose(i));
             }
-            x += tw + 4.0;
         }
-        let nb = rect(x + 2.0, ty, m::NB_H, m::NB_H);
+        let nb = rect(PAD + n as f32 * (tw + 4.0) + 2.0, ty, m::NB_H, m::NB_H);
         if self.hover == Some(Id::NewTab) {
             c.fill_round(nb, m::NB_R, if self.pressed == Some(Id::NewTab) { t.fill2 } else { t.hover });
         }

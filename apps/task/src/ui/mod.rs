@@ -79,10 +79,18 @@ pub enum Hit {
     ModalOk,
     ModalCancel,
     ModalAlt,
+    /// "Restart as administrator" in the End dialog.
+    Elevate,
     Toast,
     StartToggle(usize),
     StartRow(usize),
     StartRefresh,
+    /// "Add a Plume app": the sheet of the installed Plume apps that do not start with Windows yet.
+    StartAdd,
+    /// A Plume app of that sheet (its place in the sheet's list).
+    StartPick(usize),
+    /// Removes a Plume app's own start (its place in the Startup list).
+    StartRemove(usize),
     Choice(&'static str, usize),
     Toggle(&'static str),
     Scrollbar,
@@ -125,14 +133,68 @@ pub struct Menu {
 #[derive(Clone, Debug)]
 pub struct Target {
     pub pid: u32,
+    pub ppid: u32,
     pub create: i64,
     pub ok: Result<(), Why>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Modal {
-    End { name: String, targets: Vec<Target> },
-    Details { title: String, fields: Vec<(String, String)>, path: Option<String> },
+    End {
+        name: String,
+        targets: Vec<Target>,
+    },
+    Details {
+        title: String,
+        fields: Vec<(String, String)>,
+        path: Option<String>,
+    },
+    /// A startup entry Windows refused to change: restart Plume Task as administrator?
+    Admin,
+    /// "Add a Plume app": the installed Plume apps that do not start with Windows yet (empty: every one does).
+    AddStart {
+        apps: Vec<&'static plume_update::startup::Starter>,
+    },
+}
+
+/// What a launch asks for (Plume Task restarted as administrator says where it was).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Start {
+    /// `--end g:<pid>:<start time>` (the whole program of that process) or `--end p:…` (that process): its End
+    /// dialog.
+    End { group: bool, pid: u32, create: i64 },
+    /// `--page startup` (apps, perf, startup, settings).
+    Page(Page),
+}
+
+impl Start {
+    pub fn parse(args: &[String]) -> Option<Start> {
+        let mut it = args.iter();
+        while let Some(a) = it.next() {
+            match a.as_str() {
+                "--end" => {
+                    let mut v = it.next()?.split(':');
+                    let group = match v.next()? {
+                        "g" => true,
+                        "p" => false,
+                        _ => return None,
+                    };
+                    return Some(Start::End { group, pid: v.next()?.parse().ok()?, create: v.next()?.parse().ok()? });
+                }
+                "--page" => return Some(Start::Page(Page::from_key(it.next()?))),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The arguments that ask for this.
+    pub fn args(self) -> String {
+        match self {
+            Start::End { group, pid, create } => format!("--end {}:{pid}:{create}", if group { "g" } else { "p" }),
+            Start::Page(p) => format!("--page {}", p.key()),
+        }
+    }
 }
 
 /// The colours of the window: plume-ui's theme (the same as every Plume app) with Plume Task's accent, the purple
@@ -243,6 +305,8 @@ pub struct App {
     pub took_us: u64,
     pub startup: Option<Vec<Entry>>,
     pub startup_busy: bool,
+    /// The list changed while it was being read: read it again once done.
+    pub startup_again: bool,
     pub startup_src: Arc<startup::Source>,
     pub hits: Hits<Hit>,
     pub hover: Option<Hit>,
@@ -261,6 +325,16 @@ pub struct App {
     pub log: Vec<String>,
     #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
     pub started: Instant,
+    /// Plume Task runs with administrator rights (then restarting as administrator is never offered).
+    pub admin: bool,
+    /// The End dialog to open once the list is read (`--end`, after a restart as administrator).
+    pub pending_end: Option<Start>,
+    /// Tests: processes the End dialog treats as out of reach for this reason.
+    #[cfg(feature = "test-hook")]
+    pub pretend: HashMap<u32, Why>,
+    /// Tests: turning a startup entry on or off is refused for lack of rights, without touching it.
+    #[cfg(feature = "test-hook")]
+    pub pretend_refuse: bool,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -305,6 +379,7 @@ impl App {
             took_us: 0,
             startup: None,
             startup_busy: false,
+            startup_again: false,
             startup_src: Arc::new(startup::Source::from_env()),
             hits: Hits::default(),
             hover: None,
@@ -322,8 +397,74 @@ impl App {
             search_rect: None,
             log: Vec::new(),
             started: Instant::now(),
+            admin: sys::elevated(),
+            pending_end: None,
+            #[cfg(feature = "test-hook")]
+            pretend: HashMap::new(),
+            #[cfg(feature = "test-hook")]
+            pretend_refuse: false,
             set,
         }
+    }
+
+    /// What the launch asked for: a page, or the End dialog of a program once the list is read.
+    pub fn start(&mut self, s: Start, cx: &mut Cx) {
+        match s {
+            Start::Page(p) => self.go(p, cx),
+            Start::End { .. } => {
+                self.go(Page::Apps, cx);
+                self.pending_end = Some(s);
+            }
+        }
+    }
+
+    /// The End dialog asked for at launch, once the list is read: the same program (or process) selected and its
+    /// dialog open; a word when it has closed meanwhile.
+    fn open_pending_end(&mut self, cx: &mut Cx) {
+        let Some(Start::End { group, pid, create }) = self.pending_end.take() else { return };
+        let Some(gi) = self.groups.iter().position(|g| g.procs.iter().any(|p| p.pid == pid && p.create == create)) else {
+            self.say(tr("It has already closed."), cx);
+            return;
+        };
+        let key = self.groups[gi].key.clone();
+        if group {
+            self.sel = Some(Sel::Group(key));
+        } else {
+            if self.groups[gi].procs.len() > 1 {
+                self.expanded.insert(key);
+                self.rebuild();
+            }
+            self.sel = Some(Sel::Proc(pid, create));
+        }
+        self.show_sel();
+        self.open_end(cx);
+    }
+
+    /// Restarts Plume Task with administrator rights (Windows asks first), to come back to `s`. This window closes
+    /// when Windows starts the new one; it stays, and says so, when the person or Windows said no.
+    pub fn elevate(&mut self, s: Start, cx: &mut Cx) {
+        self.modal = None;
+        let args = s.args();
+        self.note(format!("elevate: {args}"));
+        // while Windows asks, the new window must not find this one and hand itself over to it
+        sys::unmark(self.win.hwnd, crate::MARK);
+        if sys::run_as_admin(self.win.hwnd, &args) {
+            self.set.save();
+            self.win.close();
+        } else {
+            self.win.mark(crate::MARK);
+            self.say(tr("Windows did not give administrator rights."), cx);
+        }
+        cx.repaint();
+    }
+
+    /// "Restart as administrator" from the End dialog: back to the same program, or the same process.
+    fn elevate_for_end(&mut self, cx: &mut Cx) {
+        let Some(Modal::End { targets, .. }) = &self.modal else { return };
+        let Some(t) = targets.iter().find(|t| t.ok == Err(Why::Elevated)).or(targets.first()) else { return };
+        let (pid, create) = (t.pid, t.create);
+        let group = !matches!(self.sel, Some(Sel::Proc(..)));
+        self.elevate(Start::End { group, pid, create }, cx);
     }
 
     pub fn note(&mut self, s: impl Into<String>) {
@@ -409,6 +550,9 @@ impl App {
             avg_sys.gpu = avg(&self.hist.gpu, 5);
             self.summary = Some(model::summary(&avg_sys, &self.groups));
             self.rebuild();
+            if self.pending_end.is_some() {
+                self.open_pending_end(cx);
+            }
         }
         cx.repaint();
     }
@@ -491,12 +635,31 @@ impl App {
             self.rebuild();
         }
         self.sel = Some(Sel::Group(key.to_string()));
+        self.show_sel();
+    }
+
+    /// Brings the selected row into view, in the middle of the list when it was out of sight.
+    pub fn show_sel(&mut self) {
         if let Some(i) = self.sel_row() {
             let y = i as f32 * ROW_H;
             let s = self.scroll.get(&Page::Apps).copied().unwrap_or(0.0);
             let vh = self.view_h.max(ROW_H);
             if y < s || y + ROW_H > s + vh {
                 self.scroll.insert(Page::Apps, (y - vh / 2.0).max(0.0));
+            }
+        }
+    }
+
+    /// Keeps the selected row in sight after a move with the arrow keys: the list scrolls just as far as needed.
+    fn follow_sel(&mut self) {
+        if let Some(i) = self.sel_row() {
+            let y = i as f32 * ROW_H;
+            let s = self.scroll.get(&Page::Apps).copied().unwrap_or(0.0);
+            let vh = self.view_h.max(ROW_H);
+            if y < s {
+                self.scroll.insert(Page::Apps, y);
+            } else if y + ROW_H > s + vh {
+                self.scroll.insert(Page::Apps, y + ROW_H - vh);
             }
         }
     }
@@ -512,10 +675,14 @@ impl App {
             Some(pi) => format!("{} ({})", g.procs[pi].name, g.procs[pi].pid),
             None => g.name.clone(),
         };
-        let targets = procs
-            .iter()
-            .map(|p| Target { pid: p.pid, create: p.create, ok: if p.pid == sys::own_pid() { Err(Why::System) } else { sys::can_end(p.pid, p.session) } })
-            .collect();
+        let reach = |p: &model::Proc| {
+            #[cfg(feature = "test-hook")]
+            if let Some(w) = self.pretend.get(&p.pid) {
+                return Err(*w);
+            }
+            if p.pid == sys::own_pid() { Err(Why::System) } else { sys::can_end(p.pid, p.session) }
+        };
+        let targets = procs.iter().map(|p| Target { pid: p.pid, ppid: p.ppid, create: p.create, ok: reach(p) }).collect();
         self.modal = Some(Modal::End { name, targets });
         self.menu = None;
         cx.repaint();
@@ -583,7 +750,9 @@ impl App {
     /// Ends what the dialog lists (only those Windows allows), on another thread.
     pub fn confirm_end(&mut self, cx: &mut Cx) {
         let Some(Modal::End { name, targets }) = self.modal.take() else { return };
-        let list: Vec<(u32, i64)> = targets.iter().filter(|t| t.ok.is_ok()).map(|t| (t.pid, t.create)).collect();
+        // each process before the ones it started, so that none is started again by a parent still running
+        let ok: Vec<(u32, u32, i64)> = targets.iter().filter(|t| t.ok.is_ok()).map(|t| (t.pid, t.ppid, t.create)).collect();
+        let list = model::parents_first(&ok);
         if list.is_empty() {
             cx.repaint();
             return;
@@ -613,6 +782,7 @@ impl App {
 
     pub fn load_startup(&mut self, cx: &mut Cx) {
         if self.startup_busy {
+            self.startup_again = true;
             return;
         }
         self.startup_busy = true;
@@ -633,6 +803,9 @@ impl App {
                     for (k, px) in icons {
                         app.icons.entry(k).or_insert(px);
                     }
+                    if std::mem::take(&mut app.startup_again) {
+                        app.load_startup(cx);
+                    }
                     cx.repaint();
                 }
             });
@@ -644,11 +817,15 @@ impl App {
         let Some(e) = self.startup.as_ref().and_then(|l| l.get(i)).cloned() else { return };
         let src = self.startup_src.clone();
         let sender = cx.sender();
+        #[cfg(feature = "test-hook")]
+        let refuse = self.pretend_refuse;
+        #[cfg(not(feature = "test-hook"))]
+        let refuse = false;
         std::thread::spawn(move || {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
-            let r = src.set_enabled(&e, !e.enabled);
+            let r = if refuse { Err(startup::Refused::Rights) } else { src.set_enabled(&e, !e.enabled) };
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     match r {
@@ -659,11 +836,57 @@ impl App {
                             }
                             cx.repaint();
                         }
-                        Err(m) => app.say(m, cx),
+                        // administrator rights would do: offer to restart with them
+                        Err(startup::Refused::Rights) if !app.admin && app.modal.is_none() => {
+                            app.note(format!("startup refused: {}", e.id));
+                            app.modal = Some(Modal::Admin);
+                            cx.repaint();
+                        }
+                        Err(m) => app.say(m.text(), cx),
                     }
                 }
             });
         });
+    }
+
+    /// "Add a Plume app": the sheet of the installed Plume apps that do not start with Windows yet.
+    pub fn open_add_start(&mut self, cx: &mut Cx) {
+        let apps = self.startup_src.addable();
+        self.note(format!("addable: {}", apps.iter().map(|s| s.key).collect::<Vec<_>>().join(" ")));
+        self.modal = Some(Modal::AddStart { apps });
+        self.menu = None;
+        cx.repaint();
+    }
+
+    /// A Plume app of the sheet starts with Windows from now on; the list shows it.
+    fn add_start(&mut self, i: usize, cx: &mut Cx) {
+        let Some(Modal::AddStart { apps }) = &self.modal else { return };
+        let Some(s) = apps.get(i).copied() else { return };
+        self.modal = None;
+        match self.startup_src.add(s) {
+            Ok(()) => {
+                self.note(format!("startup added: {}", s.name));
+                self.say(fill(tr("{} now starts with Windows."), &[s.name]), cx);
+                self.load_startup(cx);
+            }
+            Err(m) => self.say(m.text(), cx),
+        }
+    }
+
+    /// Removes a Plume app's own start (only those: `startup::removable`).
+    fn remove_start(&mut self, i: usize, cx: &mut Cx) {
+        let Some(e) = self.startup.as_ref().and_then(|l| l.get(i)).cloned() else { return };
+        match self.startup_src.remove(&e) {
+            Ok(()) => {
+                self.note(format!("startup removed: {}", e.id));
+                if let Some(l) = self.startup.as_mut() {
+                    l.retain(|x| !(x.id == e.id && x.kind == e.kind));
+                }
+                self.say(fill(tr("{} no longer starts with Windows."), &[&e.id]), cx);
+                self.load_startup(cx);
+            }
+            Err(m) => self.say(m.text(), cx),
+        }
     }
 
     pub fn startup_details(&mut self, i: usize, cx: &mut Cx) {
@@ -950,9 +1173,11 @@ impl App {
             }
             Hit::ModalOk => match &self.modal {
                 Some(Modal::End { .. }) => self.confirm_end(cx),
+                Some(Modal::Admin) => self.elevate(Start::Page(Page::Startup), cx),
                 _ => self.modal = None,
             },
             Hit::ModalCancel => self.modal = None,
+            Hit::Elevate => self.elevate_for_end(cx),
             Hit::ModalAlt => {
                 if let Some(Modal::Details { path: Some(p), .. }) = &self.modal {
                     let p = p.clone();
@@ -967,6 +1192,9 @@ impl App {
                 self.startup = None;
                 self.load_startup(cx);
             }
+            Hit::StartAdd => self.open_add_start(cx),
+            Hit::StartPick(i) => self.add_start(i, cx),
+            Hit::StartRemove(i) => self.remove_start(i, cx),
             Hit::Choice(..) | Hit::Toggle(_) => self.settings_act(hit, cx),
             Hit::Scrollbar | Hit::Inert => {}
         }
@@ -1011,9 +1239,8 @@ impl App {
                     (Some(c), _) => (c + 1).min(rows.len() - 1),
                 };
                 self.sel = self.row_sel(self.rows[rows[next]]);
-                if let Some(Sel::Group(k)) = self.sel.clone() {
-                    self.reveal(&k);
-                }
+                // program or process: the selection stays in sight
+                self.follow_sel();
             }
             (0x25 | 0x27, false) if self.page == Page::Apps => {
                 if let Some((gi, None)) = self.selected() {
@@ -1028,5 +1255,28 @@ impl App {
         }
         cx.handled();
         cx.repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What "Restart as administrator" asks the new window for, read back the same.
+    #[test]
+    fn launch_arguments() {
+        let parse = |line: &str| Start::parse(&line.split_whitespace().map(String::from).collect::<Vec<_>>());
+        for s in
+            [Start::End { group: true, pid: 4321, create: 134_000_000_000_000_000 }, Start::End { group: false, pid: 8, create: 1 }, Start::Page(Page::Startup)]
+        {
+            assert_eq!(parse(&s.args()), Some(s), "{}", s.args());
+        }
+        assert_eq!(parse(""), None);
+        assert_eq!(parse("--end x:1:2"), None);
+        assert_eq!(parse("--end g:1"), None);
+        assert_eq!(parse("--end g:abc:2"), None);
+        assert_eq!(parse("--end"), None);
+        assert_eq!(parse("--page"), None);
+        assert_eq!(parse("--page nowhere"), Some(Start::Page(Page::Apps)));
     }
 }

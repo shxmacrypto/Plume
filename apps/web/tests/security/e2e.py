@@ -22,7 +22,7 @@ EXE = os.path.abspath(sys.argv[1])
 LABEL = sys.argv[2] if len(sys.argv) > 2 else "run"
 ONLY = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
 CDP, P1, P2, P3 = 49000, 49001, 49002, 49003
-GUARD = r"C:\Users\samue\.claude\plume-notify\fg.ps1"
+GUARD = os.path.join(os.path.expanduser("~"), ".claude", "plume-notify", "fg.ps1")  # optional: stops the run while a game is in front
 ROOT = os.path.join(os.environ["TEMP"], "plume-sec-e2e", LABEL)
 OUT = open(os.path.join(os.environ["TEMP"], "plume-sec-e2e-%s.txt" % LABEL), "w", encoding="utf-8")
 user32 = ctypes.windll.user32
@@ -40,7 +40,7 @@ def check(name, ok, detail=""):
     log(("PASS" if ok else "FAIL"), name, "--", detail)
 
 
-if subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", GUARD], capture_output=True).returncode == 1:
+if os.path.exists(GUARD) and subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", GUARD], capture_output=True).returncode == 1:
     raise SystemExit("a game is running: no window")
 
 # ---------------------------------------------------------------- test pages
@@ -994,7 +994,9 @@ try:
         idle = (ctypes.windll.kernel32.GetTickCount() - lii.dwTime) / 1000.0
         log("idle seconds:", idle)
         if idle < 120:
-            check("1 real drop test run", False, "skipped: the person used the PC %.0f s ago" % idle)
+            # (not a failure: the real mouse is only used when nobody has touched the PC for a while)
+            print("SKIP 1 real drop with the mouse: the person used the PC %.0f s ago" % idle, flush=True)
+            log("SKIP real drop: the person used the PC %.0f s ago" % idle)
         else:
             open_tab("/draglink?t=rd", 3)
             main = [h for h in windows_of(proc.pid) if rect(h)[2] - rect(h)[0] > 400][0]

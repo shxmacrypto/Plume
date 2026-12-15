@@ -1,4 +1,6 @@
-// Plume — script injecté dans chaque page (cadre principal uniquement).
+// Plume — script injecté dans chaque page, et aussi dans chacun de ses cadres (iframes) : sous Windows, wry ajoute
+// ses scripts à tous les cadres, même demandés pour le cadre principal seul. D'un cadre, Plume n'écoute que les mots
+// de passe (pw-get, pw-save : frames.rs), pour l'origine de ce cadre ; tout autre message d'un cadre est ignoré.
 // Mots de passe (détection / remplissage), mode lecture, mode sombre forcé, lecture à voix haute,
 // masquage visuel des emplacements publicitaires. Tout est inactif tant qu'on ne s'en sert pas.
 (() => {
@@ -556,7 +558,7 @@
       let lp = 0, fired = false;
       const click = (e) => {
         const a = linkOf(e);
-        if (!a || e.button !== 0) return;
+        if (!a || e.button !== 0 || !isTop) return; // in a frame: the engine opens the link (see bgOpen)
         const m = cfg().peek, auto = !!cfg().peekSite && ext(a) && !e.ctrlKey && !e.shiftKey && !e.altKey;
         const want = fired || (m === 'shift' && e.shiftKey) || (m === 'alt' && e.altKey) || auto;
         fired = false;
@@ -598,8 +600,10 @@
     } catch {}
   }
   // Ctrl+clic ou clic molette sur un lien : onglet en arrière-plan (comme Chrome), sauf si le site gère le clic lui-même
+  // (this script also runs in the page's frames, whose messages never reach Plume: there the engine opens the link)
+  const isTop = window.top === window;
   const bgOpen = (e) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || !isTop) return;
     const mid = e.type === 'auxclick' && e.button === 1, ctrl = e.type === 'click' && e.button === 0 && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
     if (!mid && !ctrl) return;
     const a = e.target.closest && e.target.closest('a[href]');

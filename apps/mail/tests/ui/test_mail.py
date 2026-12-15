@@ -177,7 +177,8 @@ try:
     x.edit("not an address"); x.click("SheetOk")
     check("a badly written recipient is refused before anything is sent", "To" in (x.state()["sheet"]["error"] or "") and len(server.sent) == 1, x.state()["sheet"])
     x.edit("Sam <sam@example.test>")
-    x.editkey(VK["TAB"]); x.editkey(VK["TAB"])
+    # To, Cc, Bcc (field 4, beside Cc), then Subject
+    x.editkey(VK["TAB"]); x.editkey(VK["TAB"]); x.editkey(VK["TAB"])
     s = x.state()
     check("Tab moves from field to field", s["edit"] == "Field(2)", s["edit"])
     x.edit("Été à Montréal")

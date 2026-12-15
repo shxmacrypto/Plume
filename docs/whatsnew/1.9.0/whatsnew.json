@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "version": "1.9.0",
+  "apps": [
+    "task",
+    "notepad",
+    "mail",
+    "fex",
+    "drop"
+  ],
+  "items": [
+    {
+      "app": "task",
+      "title": {
+        "en": "Your Plume apps start with Windows",
+        "fr": "Vos applications Plume démarrent avec Windows"
+      },
+      "text": {
+        "en": "In Plume Task, Startup apps > Add a Plume app: pick any Plume app you installed and it opens by itself when you sign in. Plume Suite's Startup and shortcuts page shows it too, and it can be removed from either.",
+        "fr": "Dans Plume Task, Démarrage > Ajouter une application Plume : l'application choisie s'ouvre toute seule à l'ouverture de session. La page Démarrage et raccourcis de Plume Suite l'affiche aussi, et on peut l'y retirer."
+      },
+      "picture": {
+        "dark": "task-startup.jpg",
+        "light": "task-startup.jpg"
+      }
+    },
+    {
+      "app": "notepad",
+      "title": {
+        "en": "Plume Notepad prints",
+        "fr": "Plume Notepad imprime"
+      },
+      "text": {
+        "en": "Ctrl+P opens Windows' print dialog, then prints pages with margins, long lines wrapped, the file's name at the top and the page number at the bottom.",
+        "fr": "Ctrl+P ouvre la fenêtre d'impression de Windows, puis imprime des pages avec des marges, les longues lignes coupées, le nom du fichier en haut et le numéro de page en bas."
+      }
+    },
+    {
+      "app": "mail",
+      "title": {
+        "en": "Bcc in Plume Mail",
+        "fr": "Le champ Cci dans Plume Mail"
+      },
+      "text": {
+        "en": "A Bcc line beside Cc: the people in it get the message without the others seeing them, and your copies in Drafts and Sent keep it.",
+        "fr": "Une ligne Cci à côté de Cc : les personnes qui y sont reçoivent le message sans que les autres les voient, et vos copies dans Brouillons et Envoyés la gardent."
+      }
+    },
+    {
+      "app": "fex",
+      "title": {
+        "en": "Tabs you can reorder, servers you can trust",
+        "fr": "Des onglets à réordonner, des serveurs vérifiés"
+      },
+      "text": {
+        "en": "Drag a tab to move it, or press Ctrl+Shift+Page Up or Page Down. The first connection to a server shows its key and goes on only if you choose Trust.",
+        "fr": "Faites glisser un onglet pour le déplacer, ou appuyez sur Ctrl+Maj+Page précédente ou Page suivante. La première connexion à un serveur montre sa clé et ne continue que si vous choisissez Faire confiance."
+      }
+    },
+    {
+      "app": "drop",
+      "title": {
+        "en": "Send a whole folder",
+        "fr": "Envoyer un dossier entier"
+      },
+      "text": {
+        "en": "Drop a folder on Plume Drop's window and it reaches the phone as one ZIP file, with its folders inside. The phone page now speaks the phone's language.",
+        "fr": "Déposez un dossier sur la fenêtre de Plume Drop et il arrive sur le téléphone en un seul fichier ZIP, avec ses dossiers dedans. La page du téléphone parle maintenant la langue du téléphone."
+      }
+    }
+  ]
+}

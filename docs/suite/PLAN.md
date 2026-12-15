@@ -42,7 +42,7 @@ read, it walks the drive again in the background.
 apps/web/             Plume Web (plume.exe), the browser
 apps/suite/           Plume Suite (plume-suite.exe): installs, opens, updates and removes the apps
 apps/fex/             Plume FEx (plume-fex.exe)
-apps/mail/            Plume Mail (plume-mail.exe), held back from the installer until its Microsoft sign-in
+apps/mail/            Plume Mail (plume-mail.exe), in the installer since 1.3.0 (`PLUME_WITH_MAIL=0` leaves it out)
 crates/plume-ui/      the native interface kit (Win32, Direct2D, DirectWrite)
 crates/fex-core/      FEx without interface        crates/mail-core/  Mail without interface
 crates/plume-update/  update check and download, shared by every app
@@ -266,8 +266,10 @@ Plume Mail:
       sign-in (blocked by Google's audit).*
 - [x] **8. Suite**: Plume Suite (install, open, update, remove the apps), one installer holding every app, one
       update for all, website with a page per app, release notes. Released as **1.0.0** with Plume Web and
-      Plume FEx; **Plume Mail is held back** (`PLUME_WITH_MAIL=1` adds it to the installer and to Plume Suite)
-      until its Microsoft application ID exists. After 1.0.0 the browser moved to `apps/web` like the other apps.
+      Plume FEx. Plume Mail was held back at first and joined the installer and Plume Suite in **1.3.0**
+      (`PLUME_WITH_MAIL=0` leaves it out); signing in to a Microsoft account still waits for Plume Mail's own
+      Microsoft application ID (`PLUME_MAIL_MS_CLIENT_ID` at build time). After 1.0.0 the browser moved to
+      `apps/web` like the other apps.
 
 ## Third-party code
 

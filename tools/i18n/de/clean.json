@@ -134,5 +134,6 @@
 "132": "Ordner ohne Inhalt, aus dem letzten Scan.",
 "133": "{n} Ordner",
 "134": "1 Ordner",
-"135": "Leere Ordner werden direkt entfernt: Darin gibt es nichts zurückzuholen."
+"135": "Leere Ordner werden direkt entfernt: Darin gibt es nichts zurückzuholen.",
+"136": "Was der Papierkorb nicht aufnehmen kann (zu groß dafür, oder auf einem Laufwerk ohne Papierkorb, wie ein Netzwerkordner), wird endgültig gelöscht."
 }

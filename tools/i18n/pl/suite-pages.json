@@ -323,5 +323,8 @@
  "323": "Odczekaj {s} s przed ponownym wysłaniem.",
  "324": "wersja {v} nie jest jeszcze gotowa do pobrania. Spróbuj ponownie za kilka minut",
  "325": "Za mało wolnego miejsca na tym dysku: przywracanie wymaga {size}. Nic nie zostało zmienione.",
- "326": "Instaluje też rozszerzenia przeglądarki w Plume Web ({n}) i jego ustawienia (wyszukiwarka, proxy, bezpieczny DNS). Rozszerzenie może czytać każdą odwiedzaną stronę: przywracaj Plume Web tylko z pliku utworzonego przez siebie."
+ "326": "Instaluje też rozszerzenia przeglądarki w Plume Web ({n}) i jego ustawienia (wyszukiwarka, proxy, bezpieczny DNS). Rozszerzenie może czytać każdą odwiedzaną stronę: przywracaj Plume Web tylko z pliku utworzonego przez siebie.",
+ "327": "Najpierw zamknij {apps}: ich danych nie da się zapisać, gdy są otwarte.",
+ "328": "Bez ustawień: zostają z identyfikatorem Viewer tego komputera",
+ "329": "Otwiera swoje okno po zalogowaniu."
 }

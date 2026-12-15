@@ -10,38 +10,14 @@
  */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const FR = (navigator.language || '').toLowerCase().startsWith('fr');
-const T = {
-  sub: ['See and control a PC from this device.', 'Voir et contrôler un PC depuis cet appareil.'],
-  id: ['PC ID', 'ID du PC'],
-  secret: ['Code or password', 'Code ou mot de passe'],
-  connect: ['Connect', 'Se connecter'],
-  fine: ['The screen travels encrypted, straight between the two devices. The person at the PC accepts each connection, unless you use its permanent password.',
-    'L\'écran voyage chiffré, directement entre les deux appareils. La personne devant le PC accepte chaque connexion, sauf avec son mot de passe permanent.'],
-  connecting: ['Connecting to {id}…', 'Connexion à {id}…'],
-  offline: ['This PC is not reachable: Plume Viewer is not open on it, or it has no internet.', 'Ce PC est injoignable : Plume Viewer n\'y est pas ouvert, ou il n\'a pas internet.'],
-  wait: ['Waiting for the person at the PC to accept…', 'En attente de l\'accord de la personne devant le PC…'],
-  wrong: ['Wrong code or password.', 'Code ou mot de passe incorrect.'],
-  denied: ['The person at the PC refused the connection.', 'La personne devant le PC a refusé la connexion.'],
-  busy: ['This PC is already controlled by someone else.', 'Ce PC est déjà contrôlé par quelqu\'un d\'autre.'],
-  locked: ['Too many wrong attempts: try again in a few minutes.', 'Trop d\'essais incorrects : réessayez dans quelques minutes.'],
-  noPassword: ['This PC has no permanent password: use its one-time code.', 'Ce PC n\'a pas de mot de passe permanent : utilisez son code à usage unique.'],
-  badId: ['An ID has 9 digits.', 'Un ID compte 9 chiffres.'],
-  linking: ['Linking the two devices…', 'Liaison des deux appareils…'],
-  noLink: ['The two devices could not reach each other directly (a strict network). Try on the same Wi-Fi.', 'Les deux appareils n\'ont pas pu se joindre directement (réseau strict). Essayez sur le même Wi-Fi.'],
-  ended: ['The session ended.', 'La session est terminée.'],
-  forged: ['The answer was not signed by this PC: connection stopped.', 'La réponse n\'était pas signée par ce PC : connexion arrêtée.'],
-  relay: ['The relay cannot be reached.', 'Le relais est injoignable.'],
-  asleep: ['The connection stopped while this page was in the background (the phone went to sleep or left the browser). Keep this page open, then try again.',
-    'La connexion s\'est arrêtée pendant que cette page était en arrière-plan (le téléphone s\'est mis en veille ou a quitté le navigateur). Gardez cette page ouverte, puis réessayez.'],
-  offer: ['This PC could not read the connection request of this browser.', 'Ce PC n\'a pas pu lire la demande de connexion de ce navigateur.'],
-  t_kbd: ['Keyboard', 'Clavier'], t_win: ['Windows key', 'Touche Windows'], t_rclick: ['Next tap is a right-click', 'Le prochain appui est un clic droit'],
-  t_fs: ['Full screen', 'Plein écran'], t_quit: ['Disconnect', 'Se déconnecter'],
-};
-const t = (k, v = {}) => T[k][FR ? 1 : 0].replace(/\{(\w+)\}/g, (_, n) => v[n] ?? '');
-document.documentElement.lang = FR ? 'fr' : 'en';
+// the texts, in the browser's language (words.js: the eleven languages of Plume)
+const LANG = pickLang(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+const T = WORDS.en;
+const t = (k, v = {}) => textOf(LANG, k, v);
+document.documentElement.lang = LANG;
 document.querySelectorAll('[data-i]').forEach((e) => (e.textContent = t(e.dataset.i)));
-document.querySelectorAll('[data-i-title]').forEach((e) => (e.title = e.ariaLabel = t(e.dataset.iTitle)));
+document.querySelectorAll('[data-i-title]').forEach((e) => e.setAttribute('aria-label', (e.title = t(e.dataset.iTitle))));
+document.querySelectorAll('[data-i-aria]').forEach((e) => e.setAttribute('aria-label', t(e.dataset.iAria)));
 
 /* ---------- small crypto helpers (WebCrypto) ---------- */
 const enc = new TextEncoder();
@@ -136,6 +112,12 @@ function fail(text) {
 async function onSignal(m) {
   if (!S) return;
   if (m.t === 'offline') return (S.lastErr = t('offline'), fail(t('offline')));
+  // the relay's TURN servers (when it has a key): they reach the PC from networks where STUN alone fails
+  if (m.t === 'ice') {
+    const list = Array.isArray(m.iceServers) ? m.iceServers.filter((s) => s && s.urls) : [];
+    if (list.length) S.ice = list;
+    return;
+  }
   if (m.t === 'challenge') {
     S.nh = m.nh; S.salt = m.salt; S.modes = m.modes || ['code'];
     // a secret shaped like a code may also be the password: both are signed in the same offer (choose.js)
@@ -160,7 +142,7 @@ async function onSignal(m) {
 }
 
 async function offer() {
-  const pc = new RTCPeerConnection(PC_CONFIG);
+  const pc = new RTCPeerConnection(S.ice ? { iceServers: S.ice } : PC_CONFIG);
   S.pc = pc;
   S.screen = pc.createDataChannel('screen', { ordered: true });
   S.input = pc.createDataChannel('input', { ordered: true });
@@ -178,7 +160,7 @@ async function offer() {
   // the whole offer at once (with our addresses): the PC answers with all of its own
   await new Promise((done) => {
     if (pc.iceGatheringState === 'complete') return done();
-    const tm = setTimeout(done, 2500);
+    const tm = setTimeout(done, S.ice ? 4000 : 2500); // a TURN address takes a little longer to get
     pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(tm); done(); } };
   });
   const sdp = pc.localDescription.sdp;
@@ -232,6 +214,14 @@ function onScreen(buf) {
       draw();
       if (S && S.input && S.input.readyState === 'open') S.input.send(JSON.stringify({ t: 'ack', f: frame }));
     });
+  } else if (kind === 5) {
+    // the PC's screens: which one is shown, among how many ("Next screen" only when there are several)
+    const shown = d.getUint8(1), count = d.getUint8(2);
+    const b = $('screens');
+    b.hidden = count < 2;
+    (b.querySelector('b') || b).textContent = (shown + 1) + '/' + count;
+    if (remote.shown !== undefined && remote.shown !== shown) { camera.zoom = 1; camera.x = 0; camera.y = 0; }
+    remote.shown = shown;
   } else if (kind === 4) {
     fail(t('ended')); // the PC ended the session
   } else if (kind === 3) {
@@ -418,6 +408,7 @@ $('bar').addEventListener('click', (e) => {
   const a = b.dataset.a;
   if (a === 'kbd') { kbd.focus(); kbd.click(); }
   if (a === 'win') send({ t: 'combo', k: 'win' });
+  if (a === 'screen') send({ t: 'screen' });
   if (a === 'esc') { send({ t: 'kd', c: 'Escape', k: 'Escape' }); send({ t: 'ku', c: 'Escape', k: 'Escape' }); }
   if (a === 'rclick') { rightNext = !rightNext; b.classList.toggle('on', rightNext); }
   if (a === 'fs') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); }

@@ -299,11 +299,27 @@ pub fn weight(p: &str) -> f64 {
     p.chars().filter(|c| c.is_alphanumeric()).count() as f64 + 1.5
 }
 
+/// "01:02.50" (minutes, seconds); also "01:02:50" (the hundredths after a colon, as some programs write them) and
+/// "00:01:02.50" (hours first, the seconds with their dot).
 fn parse_time(tag: &str) -> Option<f64> {
-    let (m, s) = tag.split_once(':')?;
-    let m: f64 = m.trim().parse().ok()?;
-    let s: f64 = s.trim().replace(',', ".").parse().ok()?;
-    Some(m * 60.0 + s)
+    let parts: Vec<&str> = tag.split(':').map(str::trim).collect();
+    let num = |s: &str| s.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0);
+    match parts.as_slice() {
+        [m, s] => {
+            let m: f64 = m.parse().ok()?;
+            let s: f64 = s.replace(',', ".").parse().ok()?;
+            Some(m * 60.0 + s)
+        }
+        [h, m, s] if s.contains(['.', ',']) => {
+            let (h, m, s) = (num(h)?, num(m)?, num(s)?);
+            (m < 60.0 && s < 60.0).then_some(h * 3600.0 + m * 60.0 + s)
+        }
+        [m, s, f] if !s.contains(['.', ',']) && !f.is_empty() && f.len() <= 3 && f.bytes().all(|b| b.is_ascii_digit()) => {
+            let (m, s) = (num(m)?, num(s)?);
+            (s < 60.0).then(|| m * 60.0 + s + num(&format!("0.{f}")).unwrap_or(0.0))
+        }
+        _ => None,
+    }
 }
 
 /// LRC text from timed lines.
@@ -340,8 +356,22 @@ struct Record {
     next: u64,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test's own folder for the records (never the person's).
+    static TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+fn lyrics_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(d) = TEST_DIR.with(|d| d.borrow().clone()) {
+        return d;
+    }
+    data_dir().join("lyrics")
+}
+
 fn record_file(key: &str) -> PathBuf {
-    data_dir().join("lyrics").join(format!("{:016x}.json", crate::yt::fnv(key)))
+    lyrics_dir().join(format!("{:016x}.json", crate::yt::fnv(key)))
 }
 
 impl Record {
@@ -387,7 +417,7 @@ fn wait(tries: u32) -> u64 {
 
 /// How versions before 1.3 kept them: by artist and title, "[none]" for good when nothing was found.
 fn old_file(t: &Track) -> PathBuf {
-    data_dir().join("lyrics").join(format!("{:016x}.lrc", crate::yt::fnv(&format!("{}\u{1}{}", t.artist.to_lowercase(), t.title.to_lowercase()))))
+    lyrics_dir().join(format!("{:016x}.lrc", crate::yt::fnv(&format!("{}\u{1}{}", t.artist.to_lowercase(), t.title.to_lowercase()))))
 }
 
 /// The lyrics of a song (blocking: files and network). `again`: search now, even if nothing was found recently.
@@ -422,8 +452,7 @@ fn search_online(t: &Track, mut rec: Record) -> Answer {
             rec.tries += 1;
             // timed lyrics stay; for the others, timed ones may come
             rec.next = if parse(&rec.text).synced { u64::MAX } else { now() + wait(rec.tries + 1) };
-            rec.save();
-            rec.answer()
+            store(rec).answer()
         }
         None if s.error => {
             // not a miss: asked again at the next play
@@ -443,10 +472,21 @@ fn search_online(t: &Track, mut rec: Record) -> Answer {
             rec.instrumental = s.instrumental;
             rec.tries += 1;
             rec.next = now() + wait(rec.tries);
-            rec.save();
-            rec.answer()
+            store(rec).answer()
         }
     }
+}
+
+/// Keeps what a search found, unless the person chose meanwhile (a search takes seconds: lyrics imported or chosen,
+/// "No lyrics", during it win); the timing they set meanwhile stays. What is kept is returned.
+fn store(mut rec: Record) -> Record {
+    let now_kept = Record::load_or_new(&rec.key);
+    if !now_kept.pick.is_empty() {
+        return now_kept;
+    }
+    rec.shift = now_kept.shift;
+    rec.save();
+    rec
 }
 
 struct Search {
@@ -595,6 +635,27 @@ mod tests {
         assert!(!usable("♪\n♪\n") && usable("the kettle hums\nthe lamp agrees"));
     }
 
+    /// Some programs write the hundredths after a colon ("[01:02:50]"), and a few put the hours first
+    /// ("[00:01:02.50]"): those files are timed lyrics too, not lines to drop.
+    #[test]
+    fn lrc_times_written_with_a_colon() {
+        let l = parse("[ti:Paper Kettle]\n[00:12:50]the kettle hums\n[00:15:05]the lamp agrees\n[01:02:00]good night");
+        assert!(l.synced, "{l:?}");
+        assert_eq!(l.lines, vec![(12.5, "the kettle hums".into()), (15.05, "the lamp agrees".into()), (62.0, "good night".into())]);
+        // hours first, with the hundredths after a dot
+        let l = parse("[00:01:02.50]one\n[01:00:00.00]two");
+        assert_eq!(l.lines, vec![(62.5, "one".into()), (3600.0, "two".into())]);
+        // word tags written the same way
+        let l = parse("[00:10:00]<00:10:00>Paper <00:10:50>lanterns <00:11:20>");
+        assert_eq!(l.words[0].iter().map(|w| (w.start, w.end)).collect::<Vec<_>>(), vec![(10.0, 10.5), (10.5, 11.2)]);
+        // such a file is accepted when the person gives it
+        assert!(usable("[00:01:00]the kettle hums\n[00:03:00]the lamp agrees"));
+        // what is not a time stays out
+        assert_eq!(parse_time("1:2:3:4"), None);
+        assert_eq!(parse_time("ab:cd"), None);
+        assert_eq!(parse_time("00:61:00"), None);
+    }
+
     #[test]
     fn shifting() {
         let mut l = parse("[00:10.00]One\n[00:20.00]Two");
@@ -647,6 +708,48 @@ mod tests {
         // and the person's shift
         l.shift = 1.0;
         assert_eq!(l.word_at(0, 9.0).map(|x| x.0), Some(0));
+    }
+
+    /// A search takes seconds (LRCLIB, YouTube Music, the captions): what the person does meanwhile for that song (an
+    /// imported .lrc, "No lyrics", the timing moved) is not undone when the search ends and keeps what it found.
+    #[test]
+    fn a_choice_made_during_a_search_is_kept() {
+        let d = std::env::temp_dir().join(format!("plume-music-test-lyrics-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        TEST_DIR.with(|x| *x.borrow_mut() = Some(d.clone()));
+        let t = Track { key: "yt:race0000001".into(), title: "Paper Kettle".into(), artist: "The Tin Boats".into(), ..Default::default() };
+        let found = |mut r: Record| {
+            r.text = "[00:01.00]the kettle hums\n[00:03.00]the lamp agrees".into();
+            r.source = "LRCLIB".into();
+            r.tries += 1;
+            r.next = u64::MAX;
+            r
+        };
+        // "No lyrics" while the search runs
+        let searching = Record::load_or_new(&t.key);
+        hide(&t);
+        let a = store(found(searching)).answer();
+        assert_eq!((a.lyrics.is_none(), a.why), (true, Why::Hidden));
+        assert_eq!(Record::load(&t.key).unwrap().pick, "none");
+        // a .lrc imported while the search runs
+        automatic(&t);
+        let searching = Record::load_or_new(&t.key);
+        let lrc = d.join("mine.lrc");
+        std::fs::write(&lrc, "[00:02.00]my own first line\n[00:04.00]and my own second line").unwrap();
+        import(&t, &lrc).unwrap();
+        let a = store(found(searching)).answer();
+        assert_eq!(a.lyrics.map(|l| l.lines[0].1.clone()).as_deref(), Some("my own first line"));
+        assert_eq!(Record::load(&t.key).unwrap().source, "mine.lrc");
+        // the timing moved while the search runs: kept with what was found
+        automatic(&t);
+        let searching = Record::load_or_new(&t.key);
+        set_shift(&t, 0.75);
+        let a = store(found(searching)).answer();
+        assert_eq!(a.lyrics.map(|l| l.shift), Some(0.75));
+        let kept = Record::load(&t.key).unwrap();
+        assert_eq!((kept.shift, kept.source.as_str()), (0.75, "LRCLIB"));
+        TEST_DIR.with(|x| *x.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

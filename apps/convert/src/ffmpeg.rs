@@ -6,7 +6,7 @@ use crate::opts::{Opts, Preset};
 use serde_json::Value;
 use std::{
     os::windows::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::OnceLock,
 };
@@ -431,6 +431,12 @@ fn out(a: &mut Vec<String>, p: &Path) {
     a.push(p.to_string_lossy().into_owned());
 }
 
+/// `dir\name` for FFmpeg's numbered pictures (`name` holds the `%04d`): a `%` of the folder itself is doubled, else
+/// FFmpeg takes it for a placeholder ("100% sure (frames)").
+fn numbered(dir: &Path, name: &str) -> PathBuf {
+    PathBuf::from(dir.to_string_lossy().replace('%', "%%")).join(name)
+}
+
 // ───────────────────────── photos → GIF ─────────────────────────
 
 /// How long a photo stays in a GIF, in hundredths of a second (the unit GIF delays are counted in).
@@ -442,7 +448,7 @@ pub fn gif_delay_cs(secs: f64) -> u32 {
 /// frame gets its own palette: photos differ too much to share 256 colours. One photo makes a still GIF.
 pub fn photo_gif_args(frames: &Path, count: usize, secs: f64, looped: bool, output: &Path) -> Vec<String> {
     let cs = gif_delay_cs(secs);
-    let mut a = head(&frames.join("frame_%04d.png"));
+    let mut a = head(&numbered(frames, "frame_%04d.png"));
     let at = a.len() - 2;
     a.splice(at..at, [s("-framerate"), format!("100/{cs}"), s("-start_number"), s("1")]);
     let graph = "[0:v]split[a][b];[a]palettegen=max_colors=256:stats_mode=single[p];[b][p]paletteuse=new=1:dither=sierra2_4a[gif]";
@@ -618,7 +624,7 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             if jpeg {
                 push(&mut a, &["-q:v", "2"]);
             }
-            let pattern = c.output.join(if jpeg { "frame_%05d.jpg" } else { "frame_%05d.png" });
+            let pattern = numbered(c.output, if jpeg { "frame_%05d.jpg" } else { "frame_%05d.png" });
             out(&mut a, &pattern);
             one(a, dur)
         }
@@ -699,6 +705,10 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             }
             if webm && info.has_audio && !matches!(o.acodec.as_str(), "opus" | "none") {
                 return Err("WebM needs Opus sound".into());
+            }
+            // (FFmpeg: "opus only supported in MP4")
+            if out_e == "mov" && info.has_audio && o.acodec == "opus" {
+                return Err("MOV cannot hold Opus sound".into());
             }
             maps(&mut a, info);
             if info.has_video && o.vcodec != "copy" {
@@ -1063,6 +1073,25 @@ mod tests {
         assert!(has(a, "-c:v copy") && has(a, "-an") && !has(a, "scale"));
         assert!(uses_hw(Preset::Custom, &Opts::default(), &video()) && !uses_hw(Preset::Custom, &vp9, &video()));
         assert!(!uses_hw(Preset::Discord, &Opts::default(), &video()));
+    }
+
+    #[test]
+    fn percent_in_folder_names() {
+        // FFmpeg reads `%` in a numbered-picture path as a placeholder: the folder's own `%` must be doubled
+        let a = &joined(&run(Preset::Frames, &Opts::default(), &video(), None, "100% sure (frames)").unwrap())[0];
+        assert!(a.ends_with(r"C:\out\100%% sure (frames)\frame_%05d.png"), "{a}");
+        let a = photo_gif_args(Path::new(r"C:\tmp\50%off"), 2, 1.0, true, Path::new(r"C:\out\50% (converted).gif")).join(" ");
+        assert!(has(&a, r"-i C:\tmp\50%%off\frame_%04d.png") && a.ends_with(r"C:\out\50% (converted).gif"), "{a}");
+    }
+
+    #[test]
+    fn mov_cannot_hold_opus() {
+        let o = Opts { container: "mov".into(), vcodec: "h264".into(), acodec: "opus".into(), ..Opts::default() };
+        assert_eq!(run(Preset::Custom, &o, &video(), None, "x.mov").err().as_deref(), Some("MOV cannot hold Opus sound"));
+        // no sound in the file, or no sound asked for: fine
+        assert!(run(Preset::Custom, &o, &Info { has_audio: false, ..video() }, None, "x.mov").is_ok());
+        assert!(run(Preset::Custom, &Opts { acodec: "aac".into(), ..o.clone() }, &video(), None, "x.mov").is_ok());
+        assert!(run(Preset::Custom, &Opts { container: "mp4".into(), ..o }, &video(), None, "x.mp4").is_ok());
     }
 
     #[test]

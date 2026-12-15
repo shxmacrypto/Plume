@@ -14,7 +14,7 @@ use windows::{
         UI::{
             Shell::{
                 CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, ILFindLastID, IShellFolder,
-                SHBindToParent, SHParseDisplayName,
+                SHBindToObject, SHBindToParent, SHParseDisplayName,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuStringW, HMENU, InsertMenuW, MF_BYPOSITION, MF_CHECKED, MF_GRAYED,
@@ -29,8 +29,18 @@ use windows::{
 /// Numéros réservés aux commandes du shell dans un menu contextuel ; les nôtres sont au-dessus.
 const SHELL_FIRST: u32 = 1;
 const SHELL_LAST: u32 = 0x6FFF;
+const CMF_DEFAULTONLY: u32 = 0x1;
 const CMF_CANRENAME: u32 = 0x10;
 const CMF_EXTENDEDVERBS: u32 = 0x100;
+/// Au-delà de ce nombre d'éléments, le menu ne demande que les commandes de Windows lui-même (Couper, Copier,
+/// Supprimer, Propriétés…) : les extensions des autres programmes lisent chacune toute la liste, et pour 30 000
+/// éléments le menu mettait plus de 40 secondes à se construire, fenêtre figée.
+const BIG: usize = 1000;
+
+/// Les drapeaux de QueryContextMenu pour `count` éléments.
+fn query_flags(count: usize, flags: u32) -> u32 {
+    if count > BIG { flags | CMF_DEFAULTONLY } else { flags }
+}
 const CMIC_MASK_UNICODE: u32 = 0x4000;
 const CMIC_MASK_SHIFT_DOWN: u32 = 0x1000_0000;
 const CMIC_MASK_PTINVOKE: u32 = 0x2000_0000;
@@ -225,6 +235,32 @@ impl Drop for Pidls {
 /// Objet d'interface du shell (menu contextuel, données à glisser, cible de dépôt) pour des éléments d'un même dossier.
 pub(super) unsafe fn ui_object<T: Interface>(hwnd: HWND, paths: &[PathBuf]) -> Option<T> {
     unsafe {
+        // Le cas courant, tous dans un même dossier : ce dossier est ouvert une fois et chaque nom y est cherché.
+        // Un chemin complet, lui, est lu depuis le Bureau à chaque fois (quelques millisecondes par élément :
+        // plus de deux minutes pour 30 000).
+        let parent = paths.first().and_then(|p| p.parent()).filter(|d| paths.iter().all(|p| p.parent() == Some(*d)));
+        let names: Option<Vec<Vec<u16>>> = paths.iter().map(|p| p.file_name().map(|n| wide(std::path::Path::new(n)))).collect();
+        if let (Some(dir), Some(names)) = (parent, names) {
+            let fast = (|| -> Option<T> {
+                let name = wide(dir);
+                let mut pidl = std::ptr::null_mut();
+                SHParseDisplayName(PCWSTR(name.as_ptr()), None::<&IBindCtx>, &mut pidl, 0, None).ok()?;
+                let dir_pidl = Pidls(vec![pidl]);
+                let folder: IShellFolder = SHBindToObject(None::<&IShellFolder>, dir_pidl.0[0], None::<&IBindCtx>).ok()?;
+                let mut kids = Pidls(Vec::with_capacity(names.len()));
+                for name in &names {
+                    let mut pidl = std::ptr::null_mut();
+                    folder.ParseDisplayName(HWND::default(), None::<&IBindCtx>, PCWSTR(name.as_ptr()), None, &mut pidl, std::ptr::null_mut()).ok()?;
+                    kids.0.push(pidl);
+                }
+                let children: Vec<*const ITEMIDLIST> = kids.0.iter().map(|&p| p as *const ITEMIDLIST).collect();
+                folder.GetUIObjectOf(hwnd, &children, None).ok()
+            })();
+            // ce que ce chemin rapide ne sait pas nommer passe par le chemin complet ci-dessous, comme avant
+            if fast.is_some() {
+                return fast;
+            }
+        }
         let mut abs = Pidls(Vec::with_capacity(paths.len()));
         for p in paths {
             let name = wide(p);
@@ -256,7 +292,7 @@ pub fn shell_menu(win: &Window, paths: &[PathBuf], at: (i32, i32), extended: boo
     unsafe {
         let Some(cm) = ui_object::<IContextMenu>(win.hwnd, paths) else { return Picked::Nothing };
         let Ok(h) = CreatePopupMenu() else { return Picked::Nothing };
-        let flags = CMF_CANRENAME | if extended { CMF_EXTENDEDVERBS } else { 0 };
+        let flags = query_flags(paths.len(), CMF_CANRENAME | if extended { CMF_EXTENDEDVERBS } else { 0 });
         if cm.QueryContextMenu(h, 0, SHELL_FIRST, SHELL_LAST, flags).is_err() {
             let _ = DestroyMenu(h);
             return Picked::Nothing;
@@ -337,7 +373,7 @@ pub fn invoke(win: &Window, paths: &[PathBuf], verb: &str, shift: bool) -> bool 
         let Some(cm) = ui_object::<IContextMenu>(win.hwnd, paths) else { return false };
         let Ok(h) = CreatePopupMenu() else { return false };
         // le menu doit avoir été rempli une fois pour que les commandes soient prêtes
-        let _ = cm.QueryContextMenu(h, 0, SHELL_FIRST, SHELL_LAST, if shift { CMF_EXTENDEDVERBS } else { 0 });
+        let _ = cm.QueryContextMenu(h, 0, SHELL_FIRST, SHELL_LAST, query_flags(paths.len(), if shift { CMF_EXTENDEDVERBS } else { 0 }));
         let (ansi, wide_verb) = (CString::new(verb).unwrap_or_default(), wz(verb));
         let info = CMINVOKECOMMANDINFOEX {
             cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,

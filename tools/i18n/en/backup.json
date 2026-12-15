@@ -518,6 +518,11 @@
    "fr": "Miroir (la plus récente)"
   },
   {
+   "id": 140,
+   "en": "Mirror (interrupted: partly updated)",
+   "fr": "Miroir (interrompu : en partie à jour)"
+  },
+  {
    "id": 103,
    "en": "Removed from the sources",
    "fr": "Retirés des sources"
@@ -701,6 +706,56 @@
    "id": 135,
    "en": "Quit",
    "fr": "Quitter"
+  },
+  {
+   "id": 141,
+   "en": "The plan needs a name.",
+   "fr": "Le plan doit avoir un nom."
+  },
+  {
+   "id": 142,
+   "en": "The folders must be full paths.",
+   "fr": "Les dossiers doivent être des chemins complets."
+  },
+  {
+   "id": 143,
+   "en": "No plan named “{}”",
+   "fr": "Aucun plan nommé « {} »"
+  },
+  {
+   "id": 144,
+   "en": "This plan is paused in Plume Backup.",
+   "fr": "Ce plan est en pause dans Plume Backup."
+  },
+  {
+   "id": 145,
+   "en": "Files: {}, copied: {}, unchanged: {}, errors: {}",
+   "fr": "Fichiers : {}, copiés : {}, inchangés : {}, erreurs : {}"
+  },
+  {
+   "id": 146,
+   "en": "Plan saved.",
+   "fr": "Plan enregistré."
+  },
+  {
+   "id": 147,
+   "en": "Plan already up to date.",
+   "fr": "Plan déjà à jour."
+  },
+  {
+   "id": 148,
+   "en": "Plume Backup is running but did not answer.",
+   "fr": "Plume Backup tourne mais n'a pas répondu."
+  },
+  {
+   "id": 149,
+   "en": "Plume Backup closed before answering.",
+   "fr": "Plume Backup s'est fermé avant de répondre."
+  },
+  {
+   "id": 150,
+   "en": "Plume Backup did not finish in time.",
+   "fr": "Plume Backup n'a pas fini à temps."
   }
  ]
 }

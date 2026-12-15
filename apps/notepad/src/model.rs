@@ -79,6 +79,12 @@ pub fn mono_font(gfx: &Gfx) -> &'static str {
     "Consolas"
 }
 
+/// The editor's font as GDI names it, for printing: the fixed-width one, or the interface's (Inter, loaded for
+/// this process by plume-ui, else Segoe UI).
+pub fn print_font(gfx: &Gfx, set: &Settings) -> String {
+    if set.font == "sans" { gfx.edit_font.to_string() } else { mono_font(gfx).to_string() }
+}
+
 pub struct Shared {
     pub dir: PathBuf,
     pub gfx: Rc<Gfx>,

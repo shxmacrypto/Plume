@@ -109,5 +109,13 @@
 "107": "O arquivo sumiu",
 "108": "O arquivo foi alterado",
 "109": "Seu texto foi mantido em uma nova guia: {name}",
-"110": "{name} foi excluído ou movido por outro programa. Salve para criá-lo de novo com seu texto."
+"110": "{name} foi excluído ou movido por outro programa. Salve para criá-lo de novo com seu texto.",
+"111": "Não foi possível imprimir: {e}",
+"112": "Nenhuma impressora está definida como padrão",
+"113": "Páginas enviadas à impressora: {n}",
+"114": "Imprimir…",
+"115": "A impressão foi interrompida",
+"116": "A impressora {name} não pode ser usada",
+"117": "Salvar faz com que eles se percam de vez. Salvar assim mesmo?",
+"118": "Alguns bytes seriam perdidos"
 }

@@ -132,5 +132,17 @@
 "130": "App separate dai processi in background",
 "131": "I programmi con una finestra vengono prima, in una sezione a parte.",
 "132": "Plume Task stesso usa {} del processore (media dell'ultimo minuto).",
-"133": "Tutto resta su questo PC: Plume Task non invia niente online."
+"133": "Tutto resta su questo PC: Plume Task non invia niente online.",
+"134": "Riavvia come amministratore",
+"135": "Riavviare come amministratore?",
+"136": "Solo un amministratore può modificare questa voce. Plume Task può riaprirsi con i diritti di amministratore; Windows te lo chiede prima.",
+"137": "Windows non ha concesso i diritti di amministratore.",
+"138": "{} g {} h {} min",
+"139": "{} h {} min",
+"140": "{} min {} s",
+"141": "Aggiungi un'app Plume",
+"142": "Scegli un'app: si aprirà da sola quando accedi a Windows.",
+"143": "Tutte le app Plume installate si avviano già con Windows.",
+"144": "Ora {} si avvia con Windows.",
+"145": "{} non si avvia più con Windows."
 }

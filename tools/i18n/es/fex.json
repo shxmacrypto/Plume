@@ -199,5 +199,22 @@
 "197": "Ábrelo solo si confías en este servidor y en este archivo.",
 "198": "No hay suficiente espacio libre: el archivo comprimido necesita {} y la unidad tiene {} libres.",
 "199": "Extracción detenida: el archivo comprimido contiene más de lo que indica.",
-"200": "Extracción detenida: la unidad se está quedando sin espacio."
+"200": "Extracción detenida: la unidad se está quedando sin espacio.",
+"201": "Este archivo comprimido protegido usa un método de compresión que Plume FEx aún no sabe descomprimir.",
+"202": "Plume FEx aún no puede abrir este tipo de archivo comprimido protegido con contraseña.",
+"203": "El archivo comprimido está dañado o la contraseña es incorrecta.",
+"204": "WinRAR no pudo extraer este archivo comprimido (error {}).",
+"205": "WinRAR no pudo crear el archivo comprimido (error {}).",
+"206": "¿Confiar en este servidor?",
+"207": "Primera conexión a {}.",
+"208": "Clave: {}",
+"209": "Comprueba esta clave con quien gestiona el servidor antes de confiar.",
+"210": "Confiar",
+"211": "La clave de este servidor ha cambiado desde la última vez, así que Plume FEx no se conectó. Si el servidor no se reinstaló, puede que alguien se haya interpuesto.",
+"212": "Sin conexión: no se aceptó la clave del servidor.",
+"213": "El servidor no aceptó el inicio de sesión.",
+"214": "La conexión con el servidor está cerrada.",
+"215": "El servidor tardó demasiado en responder.",
+"216": "Este nombre tiene un carácter que no se puede enviar al servidor desde aquí (\" o \\).",
+"217": "Demasiadas carpetas unas dentro de otras."
 }

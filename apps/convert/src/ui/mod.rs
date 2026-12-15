@@ -486,6 +486,7 @@ impl App {
                 });
             };
             let r = queue::run(&spec, &ctl, &mut report);
+            ctl.set_done();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.finished(id, r, cx);
@@ -757,6 +758,8 @@ impl App {
                 self.set.save();
                 if let Some((_, ctl)) = &self.running {
                     ctl.cancel();
+                    // the job removes its half-written file before the process ends (else it looks like a result)
+                    ctl.wait_done(Duration::from_secs(10));
                 }
             }
             Event::SystemTheme => {

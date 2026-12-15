@@ -2,7 +2,11 @@
 //! waits, until the Jam is over or it is asked to stop. The code goes in a header, never in the address, and nothing
 //! is logged.
 
-use super::{Code, Epoch, proto::Why, sync::Out};
+use super::{
+    Code, Epoch,
+    proto::{Server, Why},
+    sync::Out,
+};
 use serde_json::json;
 use std::{
     io::ErrorKind,
@@ -146,7 +150,7 @@ fn run(server: &str, code: &Mutex<Option<Code>>, epoch: Epoch, rx: Receiver<ToLi
                 ever = true;
                 on(FromLink::Up);
                 let opened = Instant::now();
-                match session(*ws, &rx, epoch, &on) {
+                match session(*ws, &rx, epoch, code, &on) {
                     End::Stopped => return,
                     End::Over => return,
                     End::Broken => {}
@@ -195,7 +199,7 @@ enum End {
     Broken,
 }
 
-fn session(mut ws: Ws, rx: &Receiver<ToLink>, epoch: Epoch, on: &impl Fn(FromLink)) -> End {
+fn session(mut ws: Ws, rx: &Receiver<ToLink>, epoch: Epoch, code: &Mutex<Option<Code>>, on: &impl Fn(FromLink)) -> End {
     set_timeout(&ws, Duration::from_millis(TURN));
     let mut sent = Instant::now();
     let mut heard = Instant::now();
@@ -230,6 +234,14 @@ fn session(mut ws: Ws, rx: &Receiver<ToLink>, epoch: Epoch, on: &impl Fn(FromLin
                 let now = epoch.now();
                 heard = Instant::now();
                 if t.as_str() != "p" {
+                    // a new Jam: its code is known here at once, so that a cut before the window reads this message
+                    // comes back to the same Jam
+                    if let Ok(mut c) = code.lock()
+                        && c.is_none()
+                        && let Some(Server::Welcome(Some(k), ..)) = super::proto::parse(t.as_str())
+                    {
+                        *c = Some(k);
+                    }
                     on(FromLink::Text(t.as_str().to_string(), now));
                 }
             }
@@ -266,6 +278,49 @@ mod tests {
         });
         link.send(Out::Text("lost".into()));
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        drop(link);
+    }
+
+    /// A Jam just started, and the line is cut before the window has read its first message: the link knows the Jam's
+    /// code from that message all the same, and comes back to it (never "unreachable", never another Jam).
+    #[test]
+    #[allow(clippy::result_large_err)] // (tungstenite's own callback type, for the fake server)
+    fn a_new_jam_cut_at_once_is_joined_again() {
+        use std::net::TcpListener;
+        use tungstenite::handshake::server::{Request, Response};
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (seen_tx, seen_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for (i, s) in l.incoming().take(2).enumerate() {
+                let Ok(s) = s else { return };
+                let tx = seen_tx.clone();
+                let asked = |req: &Request, resp: Response| {
+                    let code = req.headers().get("x-jam-code").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    let _ = tx.send((req.uri().path().to_string(), code));
+                    Ok(resp)
+                };
+                let Ok(mut ws) = tungstenite::accept_hdr(s, asked) else { return };
+                if i == 0 {
+                    let welcome = r#"{"t":"welcome","v":1,"code":"abcdefgh2345","you":"p1","key":"00ff","now":1,"end":2,"host":"p1","rules":{},
+                        "people":[],"queue":[],"qv":0,"play":{"cur":null,"phase":"stopped","pos":0,"at":0,"rev":0}}"#;
+                    let _ = ws.send(Message::text(welcome));
+                    // then the line is cut (no closing handshake)
+                } else {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
+        });
+        let (tx, rx) = mpsc::channel();
+        // (nobody calls `set_code`: the window has not read the welcome yet)
+        let link = start(&format!("http://127.0.0.1:{port}"), None, Epoch::start(), move |m| {
+            let _ = tx.send(format!("{m:?}"));
+        });
+        assert_eq!(seen_rx.recv_timeout(Duration::from_secs(5)).ok(), Some(("/new".to_string(), String::new())));
+        let again = seen_rx.recv_timeout(Duration::from_secs(5)).ok();
+        let told: Vec<String> = rx.try_iter().collect();
+        assert_eq!(again, Some(("/ws".to_string(), "abcdefgh2345".to_string())), "joined again by its code; the link said {told:?}");
+        assert!(!told.iter().any(|m| m.starts_with("Over")), "{told:?}");
         drop(link);
     }
 }

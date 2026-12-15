@@ -13,7 +13,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     time::{Duration, Instant},
@@ -44,9 +44,57 @@ fn local_ip() -> Option<IpAddr> {
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
-/// The public address of `sock` as the internet sees it (STUN binding request).
+/// The STUN servers the relay handed out with the last join (when it has a TURN key): tried before `STUN`.
+static GIVEN_STUN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The STUN servers (`host:port`) of an ICE server list as the relay hands it out
+/// (`[{urls: ["stun:host:port", "turn:…"], username, credential}]`). TURN entries are for the viewer: one side on
+/// TURN is enough, the PC's own checks reach the TURN server's fixed public address.
+pub fn stun_of(ice: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for s in ice.as_array().into_iter().flatten() {
+        let urls: Vec<&Value> = match &s["urls"] {
+            Value::Array(a) => a.iter().collect(),
+            v => vec![v],
+        };
+        for u in urls.into_iter().filter_map(Value::as_str) {
+            if let Some(rest) = u.strip_prefix("stun:") {
+                let hp = rest.split('?').next().unwrap_or("");
+                let hp = if hp.contains(':') { hp.to_string() } else { format!("{hp}:3478") };
+                if hp.len() > 3 && !hp.starts_with(':') && !out.contains(&hp) {
+                    out.push(hp);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Remembers the STUN servers of the relay's list (the join of a viewer); an empty list keeps the built-in one only.
+pub fn use_ice(ice: &Value) {
+    let list = stun_of(ice);
+    if let Ok(mut g) = GIVEN_STUN.lock() {
+        *g = list;
+    }
+}
+
+/// The public address of `sock` as the internet sees it: the relay's STUN server first (if it gave one), then ours.
 pub fn public_addr(sock: &UdpSocket) -> Option<SocketAddr> {
-    let server = STUN.to_socket_addrs().ok()?.find(|a| a.is_ipv4())?;
+    stun_servers().iter().find_map(|s| public_addr_via(sock, s))
+}
+
+/// The STUN servers asked, in order: the relay's first one, then ours.
+fn stun_servers() -> Vec<String> {
+    let mut servers: Vec<String> = GIVEN_STUN.lock().map(|g| g.iter().take(1).cloned().collect()).unwrap_or_default();
+    if !servers.iter().any(|s| s == STUN) {
+        servers.push(STUN.to_string());
+    }
+    servers
+}
+
+/// The public address of `sock` as `server` (`host:port`) sees it (STUN binding request).
+fn public_addr_via(sock: &UdpSocket, server: &str) -> Option<SocketAddr> {
+    let server = server.to_socket_addrs().ok()?.find(|a| a.is_ipv4())?;
     let tid = crate::crypto::random(12);
     let mut req = vec![0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42];
     req.extend_from_slice(&tid);
@@ -136,6 +184,8 @@ struct Link<'a> {
     host: SocketAddr,
     stop: &'a AtomicBool,
     geom: Arc<Mutex<Geom>>,
+    /// The viewer's "Next screen" taps (the capture shows screen `pick % count`).
+    pick: Arc<AtomicUsize>,
     injector: Injector,
     screen: Option<ChannelId>,
     input: Option<ChannelId>,
@@ -183,6 +233,9 @@ impl Link<'_> {
                 match m["t"].as_str() {
                     Some("ack") => self.acked = (self.acked + 1).min(self.sent),
                     Some("bye") => self.stop.store(true, Ordering::SeqCst),
+                    Some("screen") => {
+                        self.pick.fetch_add(1, Ordering::SeqCst);
+                    }
                     Some("full") => {
                         if let Some((want, _)) = &self.capture
                             && want.send(true).is_ok()
@@ -296,6 +349,7 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
         host,
         stop,
         geom: Arc::new(Mutex::new(Geom::default())),
+        pick: Arc::new(AtomicUsize::new(0)),
         injector: Injector::new(),
         screen: None,
         input: None,
@@ -327,8 +381,8 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
             linked = true;
             let (want_tx, want_rx) = mpsc::channel();
             let (frame_tx, frame_rx) = mpsc::sync_channel(2);
-            let g = l.geom.clone();
-            std::thread::Builder::new().name("capture".into()).spawn(move || capture::run(want_rx, frame_tx, g)).map_err(|e| e.to_string())?;
+            let (g, pick) = (l.geom.clone(), l.pick.clone());
+            std::thread::Builder::new().name("capture".into()).spawn(move || capture::run(want_rx, frame_tx, g, pick)).map_err(|e| e.to_string())?;
             let _ = want_tx.send(true);
             l.asked = 1;
             l.capture = Some((want_tx, frame_rx));
@@ -407,9 +461,69 @@ a=fingerprint:sha-256 6B:8B:5D:EA:59:04:20:23:29:C8:87:1C:CD:87:32:BE:DD:8C:66:A
             ("srflx raddr 0", "a=candidate:2 1 udp 1677729535 203.0.113.5 51234 typ srflx raddr 0.0.0.0 rport 0 generation 0 network-cost 999\r\n"),
             ("ipv6 host", "a=candidate:3 1 udp 2122262783 2001:db8::1 51235 typ host generation 0 network-cost 999\r\n"),
             ("tcp host", "a=candidate:4 1 tcp 1518283007 192.168.1.20 9 typ host tcptype active generation 0 network-cost 999\r\n"),
+            // a phone on TURN (the relay handed it TURN servers): its relayed address
+            ("turn relay", "a=candidate:5 1 udp 41885439 198.51.100.7 61000 typ relay raddr 203.0.113.5 rport 51234 generation 0 network-cost 999\r\n"),
         ];
         for (name, c) in cases {
             assert_eq!(try_offer(c), Ok(()), "{name}");
         }
+    }
+}
+
+/// The ICE servers the relay hands out: the PC asks its STUN server (a fake one on 127.0.0.1 here).
+#[cfg(test)]
+mod ice {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn stun_servers_are_read_from_the_relays_list() {
+        let ice = json!([
+            { "urls": ["stun:stun.example.test:3478", "turn:turn.example.test:3478?transport=udp", "turns:turn.example.test:443"], "username": "u", "credential": "c" },
+            { "urls": "stun:other.example.test" },
+            { "urls": ["stun:stun.example.test:3478"] },
+            { "urls": 5 },
+            "junk"
+        ]);
+        assert_eq!(stun_of(&ice), vec!["stun.example.test:3478".to_string(), "other.example.test:3478".to_string()]);
+        assert!(stun_of(&Value::Null).is_empty());
+        assert!(stun_of(&json!({ "urls": "stun:x.test:1" })).is_empty(), "a list, not one object");
+        assert!(stun_of(&json!([{ "urls": ["stun::3478", "stun:"] }])).is_empty(), "no host");
+    }
+
+    #[test]
+    fn the_relays_stun_server_is_asked_first_then_ours() {
+        use_ice(&json!([{ "urls": ["stun:127.0.0.1:48921", "stun:second.test:3478", "turn:t.test:3478"] }]));
+        assert_eq!(stun_servers(), vec!["127.0.0.1:48921".to_string(), STUN.to_string()]);
+        use_ice(&json!([{ "urls": ["stun:stun.cloudflare.com:3478"] }]));
+        assert_eq!(stun_servers(), vec![STUN.to_string()], "ours given again: asked once");
+        use_ice(&Value::Null);
+        assert_eq!(stun_servers(), vec![STUN.to_string()], "a join without servers: ours only");
+    }
+
+    #[test]
+    fn public_address_from_a_given_stun_server() {
+        // the fake STUN server says the PC is seen as 203.0.113.7:4242
+        let server = UdpSocket::bind("127.0.0.1:48920").unwrap();
+        let t = std::thread::spawn(move || {
+            let mut buf = [0u8; 600];
+            let (n, from) = server.recv_from(&mut buf).unwrap();
+            assert!(n >= 20 && buf[0..2] == [0x00, 0x01], "a binding request");
+            let mut r = vec![0x01, 0x01, 0x00, 12];
+            r.extend_from_slice(&buf[4..20]); // magic cookie and transaction ID
+            let port = 4242u16 ^ 0x2112;
+            let ip = [203u8 ^ 0x21, 0x12, 113 ^ 0xA4, 7 ^ 0x42]; // 203.0.113.7 xor the cookie (0 ^ 0x12 = 0x12)
+            r.extend_from_slice(&[0x00, 0x20, 0x00, 0x08, 0x00, 0x01]);
+            r.extend_from_slice(&port.to_be_bytes());
+            r.extend_from_slice(&ip);
+            server.send_to(&r, from).unwrap();
+        });
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        assert_eq!(public_addr_via(&sock, "127.0.0.1:48920"), Some("203.0.113.7:4242".parse().unwrap()));
+        t.join().unwrap();
+        // nobody there: no address, quickly
+        let start = Instant::now();
+        assert_eq!(public_addr_via(&sock, "127.0.0.1:48922"), None);
+        assert!(start.elapsed() < Duration::from_secs(3));
     }
 }

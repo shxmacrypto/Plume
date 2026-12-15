@@ -40,11 +40,13 @@ are dropped.
 
 ## Limits of this version
 
-- The **main screen** is shared (on several screens, the one with the taskbar).
+- The **main screen** is shown first. On a PC with several screens the viewer's bar gets a **Next screen** button
+  (it shows which one, as "1/2"): each tap moves to the next screen, and back to the first after the last.
 - Windows does not let a program control windows run **as administrator** (UAC prompts, some installers): they are
   visible but do not take clicks, unless Plume Viewer itself runs as administrator.
 - Some networks (mobile data with shared addresses, strict company networks) block direct links between devices.
-  A TURN relay (Cloudflare offers one) is the next step for those.
+  The relay can hand out TURN servers for those once it has a TURN key (see relay/README.md); without a key,
+  the devices use STUN alone and such networks still fail.
 
 ## Layout
 
@@ -63,8 +65,8 @@ relay/           the Cloudflare Worker and the viewer page (see relay/README.md)
 ## Tests
 
 ```
-cargo test -p plume-viewer                                      # 12 unit tests
-cd relay && npm run dev  &&  node test/relay.test.mjs            # 17 relay checks
+cargo test -p plume-viewer                                      # 23 unit tests (one captures the real screens)
+cd relay && npm run dev  &&  node test/relay.test.mjs            # 19 relay checks (more in relay/README.md)
 cargo build --profile fast -p plume-viewer --features test-hook  # build driven by a test socket
 ```
 

@@ -109,5 +109,13 @@
 "107": "Il file non c'è più",
 "108": "Il file è stato modificato",
 "109": "Il tuo testo resta in una nuova scheda: {name}",
-"110": "{name} è stato eliminato o spostato da un altro programma. Salvalo per ricrearlo con il tuo testo."
+"110": "{name} è stato eliminato o spostato da un altro programma. Salvalo per ricrearlo con il tuo testo.",
+"111": "Impossibile stampare: {e}",
+"112": "Nessuna stampante è impostata come predefinita",
+"113": "Pagine inviate alla stampante: {n}",
+"114": "Stampa…",
+"115": "La stampa è stata interrotta",
+"116": "Impossibile usare la stampante {name}",
+"117": "Salvando andranno persi per sempre. Salvare comunque?",
+"118": "Alcuni byte andrebbero persi"
 }

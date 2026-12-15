@@ -7,15 +7,18 @@ focus and without sound, builds a 3-clip edit with a text, a crossfade and music
 16:9 and checks both files with ffprobe (length, size, streams). Screenshots (PrintWindow) go to --shots.
 Everything runs at below-normal priority; only the window this script started is closed.
 """
-import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time
+import ctypes, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
+from ctypes import wintypes
 
 EXE = os.path.abspath(sys.argv[1])
 SHOTS = os.path.abspath(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
-TOOLS = os.path.join(os.environ["LOCALAPPDATA"], "Plume", "tools")
+# FFmpeg: PLUME_TOOLS_DIR when set (a copy for the tests), else the suite's tools folder (only read)
+TOOLS = os.environ.get("PLUME_TOOLS_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "Plume", "tools")
 FFMPEG, FFPROBE = os.path.join(TOOLS, "ffmpeg.exe"), os.path.join(TOOLS, "ffprobe.exe")
-PW = r"C:\Users\samue\AppData\Local\Temp\claude\8c6ed95050c7d508\4b8160d6-36a1-411b-8d0b-39b327acfea0\scratchpad\p\pw.ps1"
 LOW = 0x00004000 | 0x08000000  # BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW
 PORT = 47613
+user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
 ok = fail = 0
 
@@ -74,13 +77,32 @@ class Hook:
         raise SystemExit("timed out: " + what)
 
 
-def shot(proc, name):
+def shot(h, name):
+    """The window as drawn (PrintWindow, no focus taken), as a PNG in --shots (needs Pillow)."""
     if not SHOTS:
         return
+    from PIL import Image
     os.makedirs(SHOTS, exist_ok=True)
     time.sleep(0.6)
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PW, str(proc.pid), os.path.join(SHOTS, name + ".png")],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    hw = wintypes.HWND(h.state()["hwnd"])
+    r = wintypes.RECT()
+    user32.GetWindowRect(hw, ctypes.byref(r))
+    w, hh = r.right - r.left, r.bottom - r.top
+    user32.GetWindowDC.restype = wintypes.HDC
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+    dc = user32.GetWindowDC(hw)
+    m = gdi32.CreateCompatibleDC(wintypes.HDC(dc))
+    b = gdi32.CreateCompatibleBitmap(wintypes.HDC(dc), w, hh)
+    gdi32.SelectObject(wintypes.HDC(m), wintypes.HBITMAP(b))
+    user32.PrintWindow(hw, wintypes.HDC(m), 2)
+    bi = struct.pack("IiiHHIIiiII", 40, w, -hh, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * hh * 4)
+    gdi32.GetDIBits(wintypes.HDC(m), wintypes.HBITMAP(b), 0, hh, buf, bi, 0)
+    gdi32.DeleteObject(wintypes.HBITMAP(b))
+    gdi32.DeleteDC(wintypes.HDC(m))
+    user32.ReleaseDC(hw, wintypes.HDC(dc))
+    Image.frombuffer("RGB", (w, hh), buf.raw, "raw", "BGRX", 0, 1).save(os.path.join(SHOTS, name + ".png"))
 
 
 def probe(path):
@@ -96,13 +118,15 @@ def main():
     print("media in", root)
     a, b, ph, mu = make_media(media)
     env = dict(os.environ, PLUME_CUT_TEST_PORT=str(PORT), PLUME_CUT_DIR=os.path.join(root, "data"), PLUME_CUT_PROJECTS=os.path.join(root, "projects"),
-               PLUME_CUT_OUT=os.path.join(root, "out"), PLUME_CUT_MUTE="1", PLUME_CUT_NOACTIVATE="1", PLUME_SUITE_LANG="en", PLUME_SUITE_THEME="dark")
+               PLUME_CUT_OUT=os.path.join(root, "out"), PLUME_CUT_MUTE="1", PLUME_CUT_NOACTIVATE="1", PLUME_SUITE_LANG="en", PLUME_SUITE_THEME="dark",
+               # nothing of the real profile is read or written (FFmpeg itself comes from TOOLS)
+               PLUME_TOOLS_DIR=TOOLS, LOCALAPPDATA=os.path.join(root, "local"), APPDATA=os.path.join(root, "roaming"))
     proc = subprocess.Popen([EXE], env=env, creationflags=0x00004000)
     try:
         h = Hook()
         st = h.wait(lambda s: s["screen"] == "start", 20, "start screen")
         check(st["tools"] == "Ready", "FFmpeg found")
-        shot(proc, "01-start-empty")
+        shot(h, "01-start-empty")
 
         # ── a project with three clips, in order ──
         h(cmd="new")
@@ -169,18 +193,18 @@ def main():
         h(cmd="select", ids=[text_id])
         h(cmd="zoom", fit=True)
         h.wait(lambda s: s["frames_pending"] == 0, 30, "preview frames")
-        shot(proc, "02-editor-text-selected")
+        shot(h, "02-editor-text-selected")
         h(cmd="select", ids=[ids[2]])
         h(cmd="seek", frame=dur - 30)
         time.sleep(0.5)
         h.wait(lambda s: s["frames_pending"] == 0, 30, "preview frames")
-        shot(proc, "03-editor-picture-handles")
+        shot(h, "03-editor-picture-handles")
         h(cmd="select", ids=[ids[1]])
         h(cmd="prop_tab", i=1)
-        shot(proc, "04-colour-tab")
+        shot(h, "04-colour-tab")
         h(cmd="select", ids=[])
         h(cmd="tab", bin="text")
-        shot(proc, "05-text-presets-project")
+        shot(h, "05-text-presets-project")
         h(cmd="tab", bin="media")
 
         # saved project reloads the same
@@ -198,7 +222,7 @@ def main():
         time.sleep(2.0)
         st = h.state()
         check(st["playhead"] > 10, "playhead moved while playing: %d" % st["playhead"])
-        shot(proc, "06-playing")
+        shot(h, "06-playing")
         h(cmd="stop")
 
         # ── exports ──
@@ -206,14 +230,14 @@ def main():
         for aspect, res, w, hh, codec, hw in (("9:16", 720, 720, 1280, "h264", False), ("16:9", 720, 1280, 720, "h264", False), ("1:1", 720, 720, 720, "hevc", True)):
             h(cmd="dialog", name="export")
             if aspect == "9:16":
-                shot(proc, "07-export-dialog")
+                shot(h, "07-export-dialog")
             h(cmd="export", res=res, aspect=aspect, codec=codec, hw=hw)
             st = h.wait(lambda s: s["export"]["state"] != "running", 300, "export " + aspect)
             check(st["export"]["state"] == "done", "export %s finished (%s)" % (aspect, st["export"]))
             if st["export"]["state"] != "done":
                 continue
             if aspect == "9:16":
-                shot(proc, "08-export-done")
+                shot(h, "08-export-done")
             path = st["export"]["path"]
             outs.append(path)
             info = probe(path)
@@ -236,21 +260,21 @@ def main():
 
         # help sheet, settings, light and French
         h(cmd="dialog", name="help")
-        shot(proc, "09-help")
+        shot(h, "09-help")
         h(cmd="dialog", name=None)
         h(cmd="setting", key="theme", value="light")
         h(cmd="setting", key="lang", value="fr")
         h(cmd="select", ids=[text_id])
         h(cmd="seek", frame=40)
         time.sleep(0.4)
-        shot(proc, "10-light-french")
+        shot(h, "10-light-french")
         h(cmd="dialog", name="settings")
-        shot(proc, "11-settings-fr")
+        shot(h, "11-settings-fr")
         h(cmd="dialog", name=None)
         h(cmd="setting", key="theme", value="dark")
         h(cmd="setting", key="lang", value="en")
         h(cmd="home")
-        shot(proc, "12-start-recent")
+        shot(h, "12-start-recent")
         st = h.state()
         check(st["screen"] == "start", "back to the start screen")
         # --add: a new project with these clips (what Plume Media sends)
@@ -307,7 +331,7 @@ def main():
         h(cmd="drag", id="Handle(Rotate)", dx=80, dy=40)
         c = next(c for c in clips_of(h.state()) if c["id"] == ca["id"])
         check(abs(c["rotation"]) > 5, "the round handle turns it: %.1f°" % c["rotation"])
-        shot(proc, "13-mouse-edits")
+        shot(h, "13-mouse-edits")
         # a media of the bin dragged onto the timeline lands where it is dropped
         time.sleep(0.3)
         h(cmd="zoom", zoom=2.0)
@@ -322,6 +346,46 @@ def main():
         h(cmd="drag", id="Media(%d)" % mid, dx=target_x - (tile[0] + tile[2] / 2), dy=(row[1] + 100) - (tile[1] + tile[3] / 2), steps=10)
         n = len(clips_of(h.state()))
         check(n == 3, "a media dropped on the timeline makes a clip (%d clips)" % n)
+
+        # ── tracks added and removed by hand (the menu of the tools and of each track's name) ──
+        def tracks_now():
+            return h.state()["project"]["tracks"]
+
+        def press(name):
+            time.sleep(0.4)
+            return h(cmd="click", id=name).get("ok") is True
+
+        n0 = len(tracks_now())
+        check(press("TrackMenu(None)") and press("TrackAdd(Text)"), "Add a track, then Text track")
+        t = tracks_now()
+        check(len(t) == n0 + 1 and t[0]["kind"] == "text" and not t[0]["clips"], "a new empty text track on top")
+        press("TrackMenu(Some(%d))" % t[0]["id"])
+        press("TrackRemove(%d)" % t[0]["id"])
+        st = h.state()
+        check(len(st["project"]["tracks"]) == n0 and st["dialog"] is None, "an empty track is removed at once")
+        h(cmd="undo")
+        check([x["id"] for x in tracks_now()] == [x["id"] for x in t], "undo brings it back")
+        h(cmd="redo")
+        t = tracks_now()
+        main_t = next(x for x in t if x["kind"] == "video")
+        press("TrackMenu(Some(%d))" % main_t["id"])
+        time.sleep(0.4)
+        check(not any(x["id"].startswith("TrackRemove") for x in h(cmd="hits")), "the main track cannot be removed")
+        h(cmd="key", vk=0x1B)
+        # a clip moved up onto the overlay track: removing that track asks first, then takes the clip with it
+        ov = next(x for x in t if x["kind"] == "overlay")
+        moved = clips_of(h.state())[0]["id"]
+        check(h(cmd="move", ids=[moved], delta=0, shift=t.index(ov) - t.index(main_t)).get("ok"), "a clip moved onto the overlay track")
+        press("TrackMenu(Some(%d))" % ov["id"])
+        press("TrackRemove(%d)" % ov["id"])
+        check(h.state()["dialog"] == "RemoveTrack(%d)" % ov["id"], "a track holding clips asks before it goes")
+        shot(h, "14-remove-track")
+        press('Action("track_remove")')
+        st = h.state()
+        check(st["dialog"] is None and ov["id"] not in [x["id"] for x in st["project"]["tracks"]]
+              and all(c["id"] != moved for x in st["project"]["tracks"] for c in x["clips"]), "Remove takes the track and its clip")
+        h(cmd="undo")
+        check(any(c["id"] == moved for x in tracks_now() if x["id"] == ov["id"] for c in x["clips"]), "undo brings both back")
     finally:
         try:
             hwnd = h.state()["hwnd"]

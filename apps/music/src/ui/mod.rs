@@ -20,6 +20,8 @@ mod now;
 mod order;
 pub mod overlay;
 mod paint;
+pub mod phone;
+pub mod phone_tray;
 mod player;
 mod queue;
 pub mod recap;
@@ -230,6 +232,8 @@ pub enum MenuAct {
     PlayNext(String),
     AddQueue(String),
     AddTo(String, String),
+    /// The song's menu again, with the playlists from this one on, where it was opened (too many for one menu).
+    MorePlaylists(String, usize, f32, f32),
     NewPlaylistWith(String),
     Like(String),
     Download(String),
@@ -444,6 +448,9 @@ pub struct Snap {
     pub size: (f32, f32),
 }
 
+/// `App::lib_stamp`: songs, playlists, what the playlists hold (in order), liked songs.
+pub(crate) type LibStamp = (usize, usize, u64, usize);
+
 pub struct App {
     pub win: Window,
     /// Kept alive with the window (Direct2D and DirectWrite factories).
@@ -494,9 +501,14 @@ pub struct App {
     pub view_h: f32,
     pub rows: Vec<String>,
     pub rows_for: Option<View>,
-    /// The page's songs: their total length and whether all are on this PC (when it was counted). Counted again when
-    /// the songs are, and every 2 s (a file can go): before, at every image, a look at the disk for each song.
-    pub rows_sum: Option<(Instant, f64, bool)>,
+    /// The library's `lib_stamp` when the rows were made: they are made again when it changes (before, at every image
+    /// while a change was not saved yet, up to 5 s after each song started: a look at the disk for each song).
+    rows_stamp: LibStamp,
+    /// The page's songs: their total length and whether all are on this PC. Counted again when the songs are (before,
+    /// every 2 s: a look at the disk for each song, a stop of a big library's page).
+    pub rows_sum: Option<(f64, bool)>,
+    /// The albums and artists of the library as the pages show them (views.rs).
+    shelf: views::Shelf,
     pub cards: Vec<Card>,
     pub hits: Hits<Hit>,
     pub hover: Option<Hit>,
@@ -668,8 +680,14 @@ pub struct App {
     /// Why a song just asked was not added (told instead of "Added").
     pub jam_said: Option<&'static str>,
     pub jam_scroll: f32,
+    /// Settings > Phone: the link with the person's own phone (ui/phone.rs, crate::link).
+    pub phone: phone::PhoneUi,
     pub jam_h: f32,
     pub jam_rect: Rect,
+    /// The sidebar below its name (pages, playlists): where it is drawn, how far it is scrolled, how far it can be (paint.rs).
+    pub side_room: Rect,
+    pub side_scroll: f32,
+    pub side_max: f32,
     /// What a test copied (it never touches the clipboard).
     #[cfg(feature = "test-hook")]
     pub jam_copied: String,
@@ -679,8 +697,13 @@ pub struct App {
     /// The texts the open dialog drew in its last image (tests: what the person reads), and its box.
     #[cfg(feature = "test-hook")]
     pub modal_texts: (Vec<String>, Rect),
+    /// Texts laid out in the last image, for the tests of long languages: (what, the text, its box, its measured
+    /// width, or height for a block).
+    #[cfg(feature = "test-hook")]
+    pub laid: Vec<(&'static str, String, Rect, f32)>,
     pub presence: Option<crate::jam::discord::Presence>,
     pub win_w: f32,
+    pub win_h: f32,
     pub log: Vec<String>,
 }
 
@@ -772,7 +795,9 @@ impl App {
             view_h: 0.0,
             rows: Vec::new(),
             rows_for: None,
+            rows_stamp: LibStamp::default(),
             rows_sum: None,
+            shelf: Default::default(),
             cards: Vec::new(),
             hits: Hits::default(),
             hover: None,
@@ -894,16 +919,23 @@ impl App {
             jam_trouble: None,
             jam_said: None,
             jam_scroll: 0.0,
+            phone: Default::default(),
             jam_h: 0.0,
             jam_rect: Rect::default(),
+            side_room: Rect::default(),
+            side_scroll: 0.0,
+            side_max: 0.0,
             #[cfg(feature = "test-hook")]
             jam_copied: String::new(),
             #[cfg(feature = "test-hook")]
             scroll_frames: Vec::new(),
             #[cfg(feature = "test-hook")]
             modal_texts: (Vec::new(), Rect::default()),
+            #[cfg(feature = "test-hook")]
+            laid: Vec::new(),
             presence: None,
             win_w: 1240.0,
+            win_h: 760.0,
             log: Vec::new(),
         };
         if app.set.show_lyrics_panel {
@@ -1157,11 +1189,28 @@ impl App {
         }
     }
 
+    /// A cheap sign that the library's lists changed (nothing read from the disk): its songs, playlists, the songs
+    /// in them and the likes. Changes it does not see set `rows_for` to None themselves, and the library's save does.
+    pub(super) fn lib_stamp(&self) -> LibStamp {
+        // (the playlists' songs in their order, not only how many: a song swapped for another version or moved is
+        // seen at once, not at the next save)
+        let mut listed: u64 = 0xcbf2_9ce4_8422_2325;
+        for p in &self.lib.playlists {
+            for b in p.id.bytes().chain([0xff]).chain(p.tracks.iter().flat_map(|k| k.bytes().chain([0xfe]))) {
+                listed = (listed ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        let liked = self.lib.tracks.values().filter(|t| t.liked).count();
+        (self.lib.tracks.len(), self.lib.playlists.len(), listed, liked)
+    }
+
     /// The songs of the current page (kept until the library changes).
     pub fn refresh_rows(&mut self) {
-        if self.rows_for.as_ref() == Some(&self.view) && !self.lib.dirty {
+        let stamp = self.lib_stamp();
+        if self.rows_for.as_ref() == Some(&self.view) && self.rows_stamp == stamp {
             return;
         }
+        self.rows_stamp = stamp;
         self.rows = match &self.view {
             View::Songs => self.lib.songs().into_iter().map(|t| t.key.clone()).collect(),
             View::Liked => self.lib.liked(),
@@ -2160,6 +2209,7 @@ impl App {
 
     fn tick(&mut self, cx: &mut Cx) {
         self.check_hidden();
+        self.phone_tick();
         if !self.overlay_tried {
             self.overlay_tried = true;
             self.overlay_init();
@@ -2291,11 +2341,17 @@ impl App {
                 self.toggle_shuffle(cx);
             }
             (0x52, true, _) => self.cycle_repeat(cx),
-            (0x49, true, _) => self.open_import(None, cx), // Ctrl+I
+            // (the field shown again with this dialog's text: one already open kept its own, which OK then took)
+            (0x49, true, _) => {
+                // Ctrl+I
+                self.open_import(None, cx);
+                self.edit_shown = None;
+            }
             (0x4E, true, _) => {
                 self.modal = Some(Modal::NewPlaylist { with: None });
                 self.modal_text = crate::i18n::fill(tr("My playlist #{n}"), &[&(self.lib.playlists.len() + 1).to_string()]);
                 self.edit_for = Some("modal");
+                self.edit_shown = None;
             }
             (0x7A, _, _) => {
                 // F11: "Now playing" in full screen, and back to the window (still on "Now playing")
@@ -2355,6 +2411,12 @@ impl App {
             return;
         }
         if self.share_wheel(p, dy) {
+            cx.repaint();
+            return;
+        }
+        // over the sidebar, when it holds more than it shows: the sidebar (paint.rs `paint_sidebar`)
+        if self.modal.is_none() && !self.now_open && self.side_max > 0.0 && self.side_room.contains(p) {
+            self.side_scroll = (self.side_scroll - dy * 54.0).clamp(0.0, self.side_max);
             cx.repaint();
             return;
         }

@@ -47,6 +47,7 @@ Starting it again while it runs opens the folder in a new tab of the same window
 | Ctrl+L, Alt+D, F4 | edit the address (a folder, or `sftp://user@host`) |
 | Ctrl+F, Ctrl+E, F3 | search |
 | Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+1..9 | new tab, close tab, switch tab |
+| Ctrl+Shift+Page Up, Ctrl+Shift+Page Down | move the tab left, right (or drag it) |
 | F2, Delete, Shift+Delete | rename, recycle, delete for good |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+C | copy, cut, paste, copy as path |
 | Ctrl+Shift+N | new folder |
@@ -71,7 +72,10 @@ The search syntax, the measurements and the design notes are in [docs/suite/PLAN
 `…` > *Connect to a server*, or type `sftp://user@host` in the address bar. Plume FEx drives the `sftp.exe` of
 Windows (Settings > System > Optional features > OpenSSH Client, installed by default), so your SSH keys, your
 `~/.ssh/config` and your known hosts work as usual. Passwords are asked in a Plume dialog and are not saved.
-On a server, Delete asks first: there is no recycle bin there.
+A server never seen before shows its key (type and fingerprint) first, and is trusted only if you accept it; a
+server whose key has changed is refused, with a warning. On a server, Delete asks first: there is no recycle bin
+there. Items of a server dragged onto a folder of this PC inside the window (another tab, the side bar, a mini
+panel) are downloaded there; they cannot be dragged out of the window.
 
 ## Tests
 

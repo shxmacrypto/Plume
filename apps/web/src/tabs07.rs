@@ -356,8 +356,15 @@ impl App {
     pub fn open_peek(&mut self, url: &str) {
         self.close_peek();
         let (wid, p1, p2) = (self.wid, self.proxy.clone(), self.proxy.clone());
-        let built = WebViewBuilder::new()
-            .with_environment(self.env.clone())
+        // même profil que l'onglet qui l'ouvre : InPrivate dans une fenêtre InPrivate (jamais les cookies, le cache
+        // ni l'historique du profil normal), son conteneur sinon
+        let (private, cont) = self.tabs.get(self.active).map_or((false, 0), |t| (t.private, t.cont));
+        let private = private || self.private_win;
+        let mut b = WebViewBuilder::new().with_environment(self.env.clone()).with_incognito(private);
+        if cont > 0 && !private {
+            b = b.with_profile_name(format!("plume-c{cont}"));
+        }
+        let built = b
             .with_url(url)
             .with_bounds(self.peek_rect())
             .with_devtools(true)
@@ -681,6 +688,9 @@ impl App {
                 let u = self.x.peek_url.clone();
                 self.close_peek();
                 if !u.is_empty() {
+                    // le profil du coup d'œil : InPrivate (new_tab dans une fenêtre InPrivate) ou le conteneur de l'onglet
+                    let cont = self.tabs.get(self.active).map_or(0, |t| t.cont);
+                    self.open_cont = (cont > 0).then_some(cont);
                     self.new_tab(Some(u), true, false);
                 }
             }

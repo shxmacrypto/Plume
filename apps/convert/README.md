@@ -29,10 +29,12 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 - **Output**: next to the original, or in a chosen folder, named `name (converted).ext`. Nothing is ever
   overwritten: the name is taken by creating the file first, and `(converted 2)`, `(converted 3)`… follow. A
   cancelled or failed job removes only what it created.
-- Metadata kept (or stripped, in the settings). Photos are turned upright from their EXIF orientation.
+- Videos and sounds: metadata kept (or stripped, in the settings). Pictures are written without their metadata
+  (EXIF, GPS), turned upright from their EXIF orientation.
 - **Explorer menu** (optional, in the settings): "Convert with Plume" on a right-click, for the current user only
   (HKCU\Software\Classes\\*\shell\PlumeConvert).
-- English and French; dark or light (follows Windows by default).
+- Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese,
+  Chinese), chosen in the settings or following Plume Suite / Windows; dark or light (follows Windows by default).
 
 ## How it works
 
@@ -71,6 +73,10 @@ Unit tests cover the arguments of every preset (with and without the graphics ca
 photo-to-GIF arguments (still, slideshow, loop or once, delays), the size-target math, ffprobe parsing (rotation,
 covers in songs), output naming that never overwrites, name order, progress parsing (two passes), the ZIP reader, WIC
 round trips (JPEG on white, ICO sizes, GIF frames of one size on black), and that every string shown has its French.
+
+With `PLUME_TOOLS_DIR` naming a folder that holds a copy of `ffmpeg.exe` and `ffprobe.exe`, the `e2e_tests` also run
+every preset for real: each result is opened again and checked, the source stays byte for byte the same, a failure or
+a cancel in the middle leaves nothing behind (`cargo test -p plume-convert e2e -- --test-threads=1`).
 
 The window is driven by a test build:
 

@@ -5,7 +5,7 @@ use super::{
     adjust::{Prepared, vignette},
     blend,
     doc::{Doc, Kind, Layer, TextL},
-    img::{Buf, IRect, Img, P4, blur, par_rows},
+    img::{Buf, IRect, Img, P4, blur, blur_reach, par_rows},
     shape,
     textfx::{self, Glyphs},
 };
@@ -15,6 +15,9 @@ use std::{
     hash::{Hash, Hasher},
     sync::{Arc, Weak},
 };
+
+/// The pixels of one band of an export (at least one row): a few times 16 bytes each while it is drawn.
+const BAND_PX: usize = 4 << 20;
 
 /// Draws text as coverage: `width` (pixels) is where lines wrap; the letters are `t.size * scale` pixels.
 pub trait TextRaster {
@@ -52,6 +55,24 @@ impl Local {
         }
         o
     }
+}
+
+/// The softening that sharpening takes away, at `s` output pixels per document pixel.
+fn sharpen_radius(s: f32) -> f32 {
+    (1.6 * s).clamp(0.8, 3.0)
+}
+
+/// How far (output pixels) a layer's own blur and sharpening carry its pixels.
+fn own_spread(l: &Layer, s: f32) -> i32 {
+    let blur_px = if l.adj.blur > 0.0 { blur_reach(l.adj.blur * 40.0 * s) } else { 0 };
+    let sharp = if l.adj.sharpen > 0.0 { blur_reach(sharpen_radius(s)) } else { 0 };
+    blur_px + sharp
+}
+
+/// How far (output pixels) a layer's drawing reaches past its bounds: its own blur and sharpening, and in a group,
+/// its layers' as well.
+fn spread(l: &Layer, s: f32) -> i32 {
+    own_spread(l, s) + l.children().iter().filter(|c| c.visible).map(|c| spread(c, s)).max().unwrap_or(0)
 }
 
 /// Text that draws nothing (tests of other parts, and a fallback).
@@ -170,10 +191,43 @@ impl Renderer {
         out
     }
 
-    /// The whole document at `scale`, straight RGBA (export).
+    /// The size of the document drawn at `scale`.
+    pub fn size(doc: &Doc, scale: f32) -> (u32, u32) {
+        (((doc.w as f32 * scale).round() as u32).max(1), ((doc.h as f32 * scale).round() as u32).max(1))
+    }
+
+    /// The whole document at `scale`, straight RGBA. Drawn in bands of rows, so that it never holds the whole
+    /// picture in floating point (16 bytes a pixel per buffer).
+    #[cfg(test)]
     pub fn image(&self, doc: &Doc, scale: f32) -> Img {
-        let (w, h) = (((doc.w as f32 * scale).round() as i32).max(1), ((doc.h as f32 * scale).round() as i32).max(1));
-        self.render(doc, scale, IRect::new(0, 0, w, h)).to_img()
+        self.image_in_bands(doc, scale, BAND_PX)
+    }
+
+    /// [`Renderer::image`], `band_px` pixels at most a band (at least one row).
+    #[cfg(test)]
+    fn image_in_bands(&self, doc: &Doc, scale: f32, band_px: usize) -> Img {
+        let (w, h) = Self::size(doc, scale);
+        let mut img = Img::new(w, h);
+        let mut at = 0;
+        for part in self.bands_of(doc, scale, band_px) {
+            img.data[at..at + part.data.len()].copy_from_slice(&part.data);
+            at += part.data.len();
+        }
+        img
+    }
+
+    /// The whole document at `scale` (its [`Renderer::size`]) in bands of rows, top first, straight RGBA, each band
+    /// drawn when it is asked for: an export hands them to the encoder one after the other and never holds the
+    /// whole picture.
+    pub fn bands<'a>(&'a self, doc: &'a Doc, scale: f32) -> impl Iterator<Item = Img> + 'a {
+        self.bands_of(doc, scale, BAND_PX)
+    }
+
+    /// [`Renderer::bands`], `band_px` pixels at most a band (at least one row).
+    fn bands_of<'a>(&'a self, doc: &'a Doc, scale: f32, band_px: usize) -> impl Iterator<Item = Img> + 'a {
+        let (w, h) = Self::size(doc, scale);
+        let rows = (band_px / w as usize).clamp(1, h as usize) as u32;
+        (0..h).step_by(rows as usize).map(move |y| self.render(doc, scale, IRect::new(0, y as i32, w as i32, rows.min(h - y) as i32)).to_img())
     }
 
     /// One layer drawn alone (thumbnails, previews of looks).
@@ -189,9 +243,11 @@ impl Renderer {
         }
         let Some(b) = l.bounds() else { return };
         let blur_px = l.adj.blur * 40.0 * s;
-        let margin = if l.adj.needs_neighbours() { (blur_px * 1.6 + 3.0).ceil() as i32 } else { 0 };
-        let bb = IRect::covering(b.0 * s, b.1 * s, b.2 * s, b.3 * s).grow(margin);
-        let area = bb.intersect(&out.r.grow(margin));
+        // what the layer draws reaches past its bounds by its blur (a group: and its layers'); the part drawn takes
+        // the pixels its own blur and sharpening read from around it
+        let own = own_spread(l, s);
+        let bb = IRect::covering(b.0 * s, b.1 * s, b.2 * s, b.3 * s).grow(spread(l, s));
+        let area = bb.intersect(&out.r.grow(own));
         if area.is_empty() || bb.intersect(&out.r).is_empty() {
             return;
         }
@@ -210,7 +266,7 @@ impl Renderer {
         }
         if l.adj.sharpen > 0.0 {
             let mut soft = buf.px.clone();
-            blur(&mut soft, w, h, (1.6 * s).clamp(0.8, 3.0));
+            blur(&mut soft, w, h, sharpen_radius(s));
             let k = l.adj.sharpen * 1.8;
             for (p, q) in buf.px.iter_mut().zip(&soft) {
                 for c in 0..3 {
@@ -435,6 +491,87 @@ mod tests {
         let mut d2 = Doc::new(10, 10);
         d2.layers.push(image_layer(1, big, 0.0, 0.0, 10.0, 10.0));
         assert_eq!(r().image(&d2, 1.0).get(5, 5), [10, 200, 30, 255]);
+    }
+
+    fn same(a: &Buf, b: &Buf, r: IRect, what: &str) {
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let (p, q) = (a.at(x, y), b.at(x, y));
+                assert!(p.iter().zip(q).all(|(u, v)| (u - v).abs() < 1e-3), "{what}: {x},{y} {p:?} {q:?}");
+            }
+        }
+    }
+
+    /// A4: a part drawn alone (the screen at a zoom, an export drawn in bands) has the pixels of the whole, also
+    /// where a sharpened picture is drawn bigger than its pixels.
+    #[test]
+    fn parts_match_the_whole_when_sharpened() {
+        let mut img = Img::new(40, 40);
+        let mut seed = 3u32;
+        for y in 0..40 {
+            for x in 0..40 {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                img.set(x, y, [(seed >> 16) as u8, (seed >> 8) as u8, (x * 6) as u8, 255]);
+            }
+        }
+        let mut d = Doc::new(40, 40);
+        let mut l = image_layer(1, img, 0.0, 0.0, 40.0, 40.0);
+        l.adj = Adjust { sharpen: 1.0, ..Adjust::default() };
+        d.layers.push(l);
+        for s in [1.0, 2.0, 3.0] {
+            let n = (40.0 * s) as i32;
+            let whole = r().render(&d, s, IRect::new(0, 0, n, n));
+            let band = IRect::new(0, n / 3, n, n / 4);
+            same(&whole, &r().render(&d, s, band), band, &format!("sharpen at {s}x"));
+        }
+    }
+
+    /// A4: a blurred layer inside a group keeps its soft edge (the group used to cut it at the layer's box).
+    #[test]
+    fn blur_inside_a_group_is_not_cut() {
+        let mut sq = rect_layer(1, 20.0, 20.0, 20.0, 20.0, Rgba::WHITE);
+        sq.adj = Adjust { blur: 0.1, ..Adjust::default() };
+        let mut alone = Doc::new(60, 60);
+        alone.layers.push(sq.clone());
+        let mut grouped = Doc::new(60, 60);
+        grouped.layers.push(Layer::new(2, "g", Xf::new(0.0, 0.0, 0.0, 0.0), Kind::Group(vec![sq])));
+        let all = IRect::new(0, 0, 60, 60);
+        let (a, g) = (r().render(&alone, 1.0, all), r().render(&grouped, 1.0, all));
+        assert!(a.at(16, 30)[3] > 0.05, "the halo reaches past the box: {:?}", a.at(16, 30));
+        same(&a, &g, all, "grouped");
+        // and drawn in parts, too
+        let part = IRect::new(10, 25, 12, 10);
+        same(&g, &r().render(&grouped, 1.0, part), part, "grouped part");
+    }
+
+    /// A3: an export drawn in bands of rows is the picture drawn whole (blur, sharpening, vignette, a group).
+    #[test]
+    fn an_export_in_bands_is_the_whole_picture() {
+        let mut img = Img::new(30, 30);
+        for y in 0..30 {
+            for x in 0..30 {
+                img.set(x, y, [(x * 8) as u8, (y * 8) as u8, ((x ^ y) * 9) as u8, 255]);
+            }
+        }
+        let mut d = Doc::new(60, 45);
+        d.layers.push(rect_layer(1, 0.0, 0.0, 60.0, 45.0, Rgba::WHITE));
+        let mut pic = image_layer(2, img, 5.0, 4.0, 30.0, 30.0);
+        pic.adj = Adjust { sharpen: 0.8, vignette: 0.6, ..Adjust::default() };
+        d.layers.push(pic);
+        let mut soft = rect_layer(3, 30.0, 20.0, 20.0, 15.0, Rgba::BLACK);
+        soft.adj = Adjust { blur: 0.08, ..Adjust::default() };
+        d.layers.push(Layer::new(4, "g", Xf::new(0.0, 0.0, 0.0, 0.0), Kind::Group(vec![soft])));
+        // (bands of one row at 1x only: at 2.5x they take a minute in a debug build)
+        for (s, bands) in [(1.0, [1, 7 * 60, 1 << 30]), (2.5, [3 * 150, 1000, 1 << 30])] {
+            let whole = r().render(&d, s, IRect::new(0, 0, (60.0 * s) as i32, (45.0 * s).round() as i32)).to_img();
+            for band in bands {
+                let parts = r().image_in_bands(&d, s, band);
+                assert_eq!((parts.w, parts.h), (whole.w, whole.h));
+                let worst = parts.data.iter().zip(&whole.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+                assert!(worst <= 1, "scale {s}, bands of {band} px: off by {worst}");
+            }
+        }
+        assert_eq!(r().image(&d, 2.0).data, r().image_in_bands(&d, 2.0, 1 << 30).data);
     }
 
     #[test]

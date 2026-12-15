@@ -103,6 +103,36 @@
    "fr": "Impossible d'enregistrer : {e}"
   },
   {
+   "id": 111,
+   "en": "Couldn't print: {e}",
+   "fr": "Impossible d'imprimer : {e}"
+  },
+  {
+   "id": 112,
+   "en": "No printer is set as the default",
+   "fr": "Aucune imprimante n'est définie par défaut"
+  },
+  {
+   "id": 113,
+   "en": "Pages sent to the printer: {n}",
+   "fr": "Pages envoyées à l'imprimante : {n}"
+  },
+  {
+   "id": 114,
+   "en": "Print…",
+   "fr": "Imprimer…"
+  },
+  {
+   "id": 115,
+   "en": "Printing was stopped",
+   "fr": "L'impression a été arrêtée"
+  },
+  {
+   "id": 116,
+   "en": "The printer {name} can't be used",
+   "fr": "L'imprimante {name} ne peut pas être utilisée"
+  },
+  {
    "id": 103,
    "en": "Your list of open tabs couldn't be read. Unsaved texts were reopened.",
    "fr": "La liste des onglets ouverts n'a pas pu être lue. Les textes non enregistrés ont été rouverts."
@@ -373,6 +403,11 @@
    "fr": "Enregistrer les modifications de {name} ?"
   },
   {
+   "id": 117,
+   "en": "Saving loses them for good. Save anyway?",
+   "fr": "Ils seront perdus pour de bon à l'enregistrement. Enregistrer quand même ?"
+  },
+  {
    "id": 66,
    "en": "Settings",
    "fr": "Réglages"
@@ -391,6 +426,11 @@
    "id": 69,
    "en": "Some bytes are not valid {enc}: they show as �",
    "fr": "Certains octets ne sont pas du {enc} valide : ils s'affichent en �"
+  },
+  {
+   "id": 118,
+   "en": "Some bytes would be lost",
+   "fr": "Des octets seraient perdus"
   },
   {
    "id": 70,

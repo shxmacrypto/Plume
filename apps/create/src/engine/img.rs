@@ -44,7 +44,35 @@ impl Img {
         let i = self.idx(x, y);
         self.data[i..i + 4].copy_from_slice(&c);
     }
-    /// From Windows' BGRA premultiplied pixels (WIC).
+    /// The smallest box holding every pixel that is not fully transparent: x0, y0, x1, y1 (x1, y1 past the end).
+    pub fn opaque_bounds(&self) -> Option<(u32, u32, u32, u32)> {
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for y in 0..self.h {
+            for x in 0..self.w {
+                if self.data[self.idx(x, y) + 3] != 0 {
+                    x0 = x0.min(x);
+                    y0 = y0.min(y);
+                    x1 = x1.max(x + 1);
+                    y1 = y1.max(y + 1);
+                }
+            }
+        }
+        (x1 > x0).then_some((x0, y0, x1, y1))
+    }
+    /// A part of the picture (clamped to it).
+    pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Img {
+        let (x, y) = (x.min(self.w), y.min(self.h));
+        let (w, h) = (w.min(self.w - x), h.min(self.h - y));
+        let mut out = Img::new(w, h);
+        for row in 0..h {
+            let s = self.idx(x, y + row);
+            let d = out.idx(0, row);
+            out.data[d..d + w as usize * 4].copy_from_slice(&self.data[s..s + w as usize * 4]);
+        }
+        out
+    }
+    /// From Windows' BGRA premultiplied pixels (the app reads straight pixels now; kept for its test).
+    #[cfg(test)]
     pub fn from_bgra_premul(w: u32, h: u32, src: &[u8]) -> Img {
         let mut data = vec![0u8; w as usize * h as usize * 4];
         for (d, s) in data.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0.iter()) {
@@ -59,6 +87,18 @@ impl Img {
             d[3] = a;
         }
         Img { w, h, data }
+    }
+    /// From Windows' BGRA straight pixels (WIC): the colour of faint pixels is kept whole.
+    pub fn from_bgra(w: u32, h: u32, src: &[u8]) -> Img {
+        let mut data = vec![0u8; w as usize * h as usize * 4];
+        for (d, s) in data.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0.iter()) {
+            *d = [s[2], s[1], s[0], s[3]];
+        }
+        Img { w, h, data }
+    }
+    /// Windows' BGRA straight pixels (WIC).
+    pub fn to_bgra(&self) -> Vec<u8> {
+        self.data.as_chunks::<4>().0.iter().flat_map(|s| [s[2], s[1], s[0], s[3]]).collect()
     }
     /// Windows' BGRA premultiplied pixels (Direct2D, WIC).
     pub fn to_bgra_premul(&self) -> Vec<u8> {
@@ -329,13 +369,23 @@ pub fn blur<const N: usize>(px: &mut [[f32; N]], w: usize, h: usize, radius: f32
     if radius < 0.3 || w == 0 || h == 0 {
         return;
     }
-    // three passes whose combined spread matches the gaussian's sigma = radius / 2
-    let sigma = radius / 2.0;
-    let r = ((12.0 * sigma * sigma / 3.0 + 1.0).sqrt() / 2.0).max(0.5);
+    let r = box_radius(radius);
     for _ in 0..3 {
         box_h(px, w, h, r);
         box_v(px, w, h, r);
     }
+}
+
+/// The radius of each of the three box passes: their combined spread matches the gaussian's sigma = radius / 2.
+fn box_radius(radius: f32) -> f32 {
+    let sigma = radius / 2.0;
+    ((12.0 * sigma * sigma / 3.0 + 1.0).sqrt() / 2.0).max(0.5)
+}
+
+/// How far (pixels) [`blur`] with this radius carries a pixel: each of the three passes reaches its whole radius
+/// plus one (the fractional part blends in the next pixel).
+pub fn blur_reach(radius: f32) -> i32 {
+    if radius < 0.3 { 0 } else { 3 * (box_radius(radius).floor() as i32 + 1) }
 }
 
 fn box_line<const N: usize>(line: &[[f32; N]], out: &mut [[f32; N]], r: f32) {
@@ -432,6 +482,34 @@ mod tests {
         let total: f32 = px.iter().map(|p| p[0]).sum();
         assert!((total - 1.0).abs() < 0.02, "{total}");
         assert!(px[20 * w + 20][0] < 0.2 && px[20 * w + 24][0] > 0.0);
+        // the reach says how far it went: nothing beyond, something at the edge of it
+        for radius in [0.8f32, 2.0, 6.0, 9.0] {
+            let mut px = vec![[0.0f32; 1]; w * h];
+            px[20 * w + 20] = [1.0];
+            blur(&mut px, w, h, radius);
+            let k = blur_reach(radius) as usize;
+            assert!(k < 19 && px[20 * w + 20 + k][0] > 0.0, "{radius}");
+            // (the running sums may leave a rounding crumb, never more)
+            assert!(px[20 * w + 20 + k + 1][0].abs() < 1e-6, "{radius}");
+        }
+        assert_eq!(blur_reach(0.1), 0);
+    }
+
+    #[test]
+    fn crop_to_what_shows() {
+        let mut img = Img::new(10, 8);
+        assert_eq!(img.opaque_bounds(), None);
+        img.set(2, 3, [1, 2, 3, 4]);
+        img.set(6, 5, [9, 9, 9, 255]);
+        assert_eq!(img.opaque_bounds(), Some((2, 3, 7, 6)));
+        let c = img.crop(2, 3, 5, 3);
+        assert_eq!((c.w, c.h), (5, 3));
+        assert_eq!(c.get(0, 0), [1, 2, 3, 4]);
+        assert_eq!(c.get(4, 2), [9, 9, 9, 255]);
+        // asked beyond the picture: what there is
+        let edge = img.crop(8, 6, 10, 10);
+        assert_eq!((edge.w, edge.h), (2, 2));
+        assert_eq!(img.crop(10, 8, 3, 3).data.len(), 0);
     }
 
     #[test]

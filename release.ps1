@@ -82,6 +82,38 @@ if (Test-Path (Join-Path $PSScriptRoot $siteCfg)) {
     & (Join-Path $PSScriptRoot "tools\site-notes.ps1") -DryRun:$DryRun
 }
 
+# Video of "what's new" (optional): docs\whatsnew\<version>\whatsnew.json may name one in video.file.
+# It is a file of the GitHub release (step 5), never in git (.gitignore): check it before committing.
+$video = $null
+$wnJson = "docs\whatsnew\$Version\whatsnew.json"
+if (Test-Path (Join-Path $PSScriptRoot $wnJson)) {
+    try { $wn = (Read-Text $wnJson) | ConvertFrom-Json }
+    catch { Write-Host "$wnJson is not valid JSON: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+    if ($wn.video -and $wn.video.file) {
+        $videoFile = "$($wn.video.file)"
+        $videoMax = 134217728   # 128 MiB, as the app refuses above
+        if ($videoFile -cnotmatch '^[a-z0-9_-]{1,60}\.mp4\z') {
+            Write-Host "Video name '$videoFile' in $wnJson is not allowed: small letters, digits, - and _ (60 at most), then .mp4." -ForegroundColor Red; exit 1
+        }
+        $video = "docs\whatsnew\$Version\$videoFile"
+        $videoPath = Join-Path $PSScriptRoot $video
+        if (-not (Test-Path $videoPath -PathType Leaf)) {
+            Write-Host "The video named in whatsnew.json is missing: put $videoFile in docs\whatsnew\$Version\ (next to whatsnew.json), then run this again." -ForegroundColor Red; exit 1
+        }
+        $videoBytes = (Get-Item $videoPath).Length
+        if ($videoBytes -gt $videoMax) {
+            Write-Host "The video $video is $videoBytes bytes: more than 128 MB ($videoMax bytes), the app would refuse it. Export it smaller, then run this again." -ForegroundColor Red; exit 1
+        }
+        if ($isGit) {
+            cmd /c "git ls-files --error-unmatch -- `"docs/whatsnew/$Version/$videoFile`" >nul 2>nul"
+            if (-not $LASTEXITCODE) {
+                Write-Host "The video $video is in git: it must not be (git rm --cached `"$video`", check .gitignore), then run this again." -ForegroundColor Red; exit 1
+            }
+        }
+        Write-Host "Video of what's new: $video ($videoBytes bytes), uploaded to the release in step 5." -ForegroundColor Green
+    }
+}
+
 Step "4/5 Commit, tag, push"
 if (-not $isGit) {
     Write-Host "Not a git repository yet: skipped. (git init; git remote add origin https://github.com/$repo.git)" -ForegroundColor Yellow
@@ -99,6 +131,7 @@ if (-not $isGit) {
 
 Step "5/5 Publish on GitHub Releases"
 $assets = "dist\PlumeSetup.exe", "dist\PlumeSetup.exe.sha256"
+if ($video) { $assets += $video }   # uploaded under its file name, which is video.file
 if ($DryRun) {
     Write-Host "(skipped) gh release create $tag $($assets -join ' ') --title 'Plume Suite $Version'"
 } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
@@ -127,4 +160,8 @@ if ($DryRun) {
     Start-Process $url
     Start-Process explorer.exe (Join-Path $PSScriptRoot "dist")
     Write-Host "GitHub CLI (gh) not installed: the release page is open - drag PlumeSetup.exe and PlumeSetup.exe.sha256 from the dist folder, then click 'Publish release'." -ForegroundColor Yellow
+    if ($video) {
+        Start-Process explorer.exe (Split-Path $videoPath)
+        Write-Host "Also drag the video $videoFile from docs\whatsnew\$Version\ (folder open) into the same page, before 'Publish release': keep its name." -ForegroundColor Yellow
+    }
 }

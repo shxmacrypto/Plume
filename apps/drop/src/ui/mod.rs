@@ -4,11 +4,11 @@
 mod paint;
 
 use crate::{
-    hub::{DevState, DeviceView, Hub, HubEvent},
+    hub::{self, DevState, DeviceView, Hub, HubEvent},
     i18n::{self, fill, tr},
     net,
     settings::{self, Dir, Entry, Kind, Settings, State},
-    util,
+    util, zip,
 };
 use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, dialogs, m};
 use std::{
@@ -131,6 +131,11 @@ pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
 /// Opens the file's folder, the file selected (in Plume FEx when it opens folders).
 fn show_in_folder(p: &Path) {
     plume_ui::folder::show(p);
+}
+
+/// A path as the person knows it: its last part ("Holiday", "photo.jpg"), or the whole path for a drive.
+fn shown_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_string_lossy().to_string())
 }
 
 /// The address the server listens on: every network (phones), or only this PC in tests.
@@ -320,9 +325,98 @@ impl App {
         cx.repaint();
     }
 
-    /// Offers files to the phones (picked, dropped on the window, or given on the command line).
+    /// Offers files and folders to the phones (picked, dropped on the window, copied in Explorer, or given on the
+    /// command line). A folder is read on a thread of its own (it may be large), then offered as one ZIP.
     pub fn share(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) {
-        let offers = self.hub.offer_files(&paths);
+        let (mut files, mut folders, mut missing) = (Vec::new(), Vec::new(), None);
+        for p in paths {
+            match std::fs::metadata(&p) {
+                Ok(m) if m.is_dir() => folders.push(p),
+                Ok(_) => files.push(p),
+                Err(_) => missing = missing.or(Some(p)),
+            }
+        }
+        if !folders.is_empty() {
+            let sender = self.win.sender();
+            std::thread::spawn(move || {
+                let walked: Vec<(PathBuf, Result<zip::Tree, zip::Refusal>)> = folders
+                    .into_iter()
+                    .map(|p| {
+                        let tree = zip::walk(&p);
+                        (p, tree)
+                    })
+                    .collect();
+                sender.send(move |h, cx| {
+                    if let Some(app) = with_app(h) {
+                        app.share_folders(walked, cx);
+                    }
+                });
+            });
+        }
+        self.share_files(&files, cx);
+        if let Some(p) = missing {
+            self.note("missing".into());
+            self.say(fill(tr("Can't read {}"), &[&shown_name(&p)]), cx);
+        }
+    }
+
+    /// Folders read: each one offered as one ZIP, or the person is told why not.
+    pub fn share_folders(&mut self, walked: Vec<(PathBuf, Result<zip::Tree, zip::Refusal>)>, cx: &mut Cx) {
+        // a problem is said rather than "offered"
+        let (mut problem, mut offered) = (None, None);
+        for (path, result) in walked {
+            let shown = shown_name(&path);
+            match result {
+                Ok(tree) => {
+                    let o = self.hub.offer_folder(&path, &tree);
+                    self.note(format!("shared folder {} {} {}", o.name, tree.files, tree.left_out));
+                    self.history.insert(
+                        0,
+                        Entry {
+                            id: o.id,
+                            dir: Dir::Out,
+                            kind: Kind::File,
+                            name: o.name,
+                            path: o.path,
+                            size: o.size,
+                            done: 0,
+                            state: State::Shared,
+                            device: String::new(),
+                            at: util::now(),
+                            saves: 0,
+                        },
+                    );
+                    if tree.left_out > 0 {
+                        problem = problem.or(Some(fill(tr("Some items in {} are left out: links, or files that can't be read."), &[&shown])));
+                    }
+                    offered = Some(shown);
+                }
+                Err(why) => {
+                    self.note(format!("folder refused {why:?}"));
+                    let text = match why {
+                        zip::Refusal::Empty => tr("{} is empty: nothing to send."),
+                        zip::Refusal::TooBig => tr("{} is too big to send as one folder. Send the folders inside it instead."),
+                        zip::Refusal::Unreadable => tr("Can't read {}"),
+                    };
+                    problem = problem.or(Some(fill(text, &[&shown])));
+                }
+            }
+        }
+        if offered.is_some() {
+            self.view = View::Home;
+            self.scroll = 0.0;
+            self.pushed_out();
+            self.save_history();
+        }
+        match (problem, offered) {
+            (Some(text), _) => self.say(text, cx),
+            (None, Some(name)) => self.say(fill(tr("{} offered to your phones, as one ZIP file"), &[&name]), cx),
+            (None, None) => {}
+        }
+    }
+
+    fn share_files(&mut self, paths: &[PathBuf], cx: &mut Cx) {
+        let offers = self.hub.offer_files(paths);
         if offers.is_empty() {
             return;
         }
@@ -348,8 +442,25 @@ impl App {
         self.note(format!("shared {n}"));
         self.view = View::Home;
         self.scroll = 0.0;
-        self.say(fill(tr("{} file(s) offered to your phones"), &[&n.to_string()]), cx);
+        let left = paths.len().saturating_sub(n);
+        if n == hub::OFFERS_MAX && left > 0 {
+            let text = tr("Only {} files can be offered at once. Left out: {}. Send their folder instead.");
+            self.say(fill(text, &[&n.to_string(), &left.to_string()]), cx);
+        } else {
+            self.say(fill(tr("{} file(s) offered to your phones"), &[&n.to_string()]), cx);
+        }
+        self.pushed_out();
         self.save_history();
+    }
+
+    /// Offers that gave way to newer ones (the phones see the newest `hub::OFFERS_MAX`) are no longer said offered.
+    fn pushed_out(&mut self) {
+        let live = self.hub.offer_ids();
+        for e in &mut self.history {
+            if e.dir == Dir::Out && e.state == State::Shared && !live.contains(&e.id) {
+                e.state = State::Done;
+            }
+        }
     }
 
     pub fn share_text(&mut self, text: &str, cx: &mut Cx) {
@@ -375,6 +486,7 @@ impl App {
         );
         self.note("shared text".into());
         self.say(tr("Offered to your phones").into(), cx);
+        self.pushed_out();
         self.save_history();
     }
 

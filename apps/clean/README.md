@@ -6,8 +6,8 @@
 
 Plume Clean shows your drives with their used and free space, scans a drive or a folder in a few seconds, draws a
 map of what takes the space, and suggests what can go, each suggestion explained in plain words. Nothing is ticked
-for you, and what you remove goes to the Recycle Bin. It is a native Windows app (Rust, Direct2D): no web view, no
-account, nothing online.
+for you, and what you remove goes to the Recycle Bin (except what it cannot take: see *Good to know*). It is a
+native Windows app (Rust, Direct2D): no web view, no account, nothing online.
 
 - **Drives**: every fixed and USB drive, with a bar of its used and free space.
 - **Scan** a drive or one folder. Several threads read the folders at once with Plume FEx's fast listing (one call
@@ -23,8 +23,9 @@ account, nothing online.
   Update leftovers need administrator rights: the card says so and *Restart as administrator* asks Windows first.
 - **Duplicates**: same size first, then the same first 64 KB, then the same SHA-256 of the whole file. Hard links of
   one file are not counted as duplicates. *Tick all copies but the oldest* keeps one of each.
-- **Settings**: theme (system, dark, light), language (English, French), Recycle Bin on or off, how old an old
-  download is, from which size a file is large and duplicates are looked for.
+- **Settings**: theme (system, dark, light), language (the one chosen in Plume Suite, or any of Plume's eleven
+  languages, each by its own name, from a menu), Recycle Bin on or off, how old an old download is, from which size
+  a file is large and duplicates are looked for.
 
 ## What it never touches
 
@@ -32,6 +33,11 @@ account, nothing online.
 - Never a drive root, the Windows folder, Program Files, ProgramData, AppData, the user folder itself, or anything
   inside a folder whose name starts with a dot (`.git`…): these are never offered as large files, duplicates or empty
   folders, and the removal itself refuses drive roots and those top folders.
+  This holds for a scan started inside one of them too.
+- Links and junctions are removed themselves, never what they lead to. Each file and folder is checked again just
+  before it goes: if its path now leads to another one (a folder on the way swapped for a junction), it stays.
+- A large file written again since the scan (another size or date) stays. So does anything whose name Windows cannot
+  use as it is (a name ending in a dot or a space): through it, another file could go.
 - Files in use are left in place (the result says how many).
 - Browser caches only: history, passwords, cookies and sign-ins stay.
 
@@ -45,6 +51,9 @@ Nothing. Scans are kept in memory only. The settings stay in `%LOCALAPPDATA%\Plu
   `C:\Windows\WinSxS`) is counted once per name, so the scan of a system drive can add up to a bit more than what
   the drive bar says; folders the app cannot read are marked.
 - Removing to the Recycle Bin frees the space only once the Recycle Bin is emptied (the app says so).
+- What the Recycle Bin cannot take (a file bigger than the Recycle Bin's size on its drive, or anything on a drive
+  without one, like a network folder) Windows deletes for good, without asking: the confirmation says so before
+  every cleanup with the Recycle Bin on.
 
 ## Layout
 
@@ -64,8 +73,10 @@ cargo build --profile fast -p plume-clean --features test-hook
 ```
 
 The unit tests cover the scan's sizes and file counts, the treemap layout, duplicates (content, hard links), the
-suggestion rules (old downloads, protected folders, empty folders, blocked browsers and administrator rights) and a
-whole cleanup, always in a temporary folder.
+suggestion rules (old downloads, protected folders, empty folders, blocked browsers and administrator rights), a
+whole cleanup, junctions (inside the places, and folders swapped for junctions after the measure), large files
+written again since the scan, and names Windows cannot use as they are (ending in a dot or a space), always in a
+temporary folder.
 
 The test build answers JSON commands on 127.0.0.1 when `PLUME_CLEAN_TEST_PORT` is set (`state`, `hits`, `click`,
 `dclick`, `rclick`, `key`, `scan`, `go`, `set`). Other variables:

@@ -49,8 +49,11 @@ pub fn tr(en: &'static str) -> &'static str {
     if french() { french_of(en).unwrap_or(en) } else { en }
 }
 
-/// A message made elsewhere (in English), translated when it is known.
+/// A message made elsewhere (in English), translated when it is known (in every language, like `tr`).
 pub fn tr_dyn(s: &str) -> &str {
+    if let Some(t) = crate::i18n_more::tr(s) {
+        return t;
+    }
     if french() { french_of(s).unwrap_or(s) } else { s }
 }
 
@@ -220,6 +223,16 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Drag media here, or click + on a clip of the bin" => "Glissez des médias ici, ou cliquez sur + d'un média de la bibliothèque",
         "Save exports in" => "Enregistrer les exports dans",
         "No room there" => "Pas de place ici",
+        "The main track cannot be removed" => "La piste principale ne peut pas être supprimée",
+        "There is only one main track" => "Il n'y a qu'une piste principale",
+        "Add a track" => "Ajouter une piste",
+        "Video track" => "Piste vidéo",
+        "Text track" => "Piste de texte",
+        "Sound track" => "Piste son",
+        "Remove this track" => "Supprimer cette piste",
+        "Remove this track?" => "Supprimer cette piste ?",
+        "Clips on this track: {}. They go with it; Undo brings them back." => "Clips sur cette piste : {}. Ils partent avec elle ; Annuler les fait revenir.",
+        "Remove" => "Supprimer",
         "Unknown media" => "Média inconnu",
         "Unknown track" => "Piste inconnue",
         "That track does not take this kind of file" => "Cette piste ne prend pas ce type de fichier",
@@ -228,13 +241,37 @@ fn french_of(en: &str) -> Option<&'static str> {
         "That track does not take this kind of clip" => "Cette piste ne prend pas ce type de clip",
         "A transition needs a clip right before this one" => "Une transition a besoin d'un clip juste avant celui-ci",
         "Graphics card encoder failed: using the processor" => "L'encodeur de la carte graphique a échoué : le processeur prend le relais",
+        "No picture or sound in this file" => "Ni image ni son dans ce fichier",
+        "The length of this file is unknown" => "La durée de ce fichier est inconnue",
+        "Not a video, picture or sound" => "Ce n'est pas une vidéo, une image ou un son",
         _ => return None,
     })
 }
 
+/// The tests that change the language (a setting of the whole process) or read a text through it, one at a time.
+#[cfg(test)]
+pub static LANG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// K: a message made elsewhere (the export's notes) is shown in the language in use, not only in French.
+    #[test]
+    fn messages_from_elsewhere_are_translated() {
+        let _one = LANG.lock().unwrap_or_else(|e| e.into_inner());
+        let note = "Graphics card encoder failed: using the processor";
+        set("de");
+        let (de, want) = (tr_dyn(note), crate::i18n_more::tr(note));
+        set("fr");
+        let fr = tr_dyn(note);
+        set("en");
+        let en = tr_dyn(note);
+        assert_eq!(fr, "L'encodeur de la carte graphique a échoué : le processeur prend le relais");
+        assert_eq!(Some(de), want);
+        assert_ne!(de, note, "shown in English in German");
+        assert_eq!(en, note);
+    }
 
     #[test]
     fn every_text_has_its_french() {
@@ -273,6 +310,12 @@ mod tests {
             "That is not a sound file",
             "That track does not take this kind of clip",
             "A transition needs a clip right before this one",
+            crate::model::MAIN_STAYS,
+            crate::model::ONE_MAIN,
+            // what FFmpeg's reading of a file can refuse (shown when an import fails)
+            "No picture or sound in this file",
+            "The length of this file is unknown",
+            "Not a video, picture or sound",
         ] {
             if french_of(s).is_none() {
                 missing.push(s.to_string());

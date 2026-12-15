@@ -263,5 +263,19 @@
  "261": "Punkt",
  "262": "Ihr Name oder Ihre Marke",
  "263": "Slogan",
- "264": "Was Sie tun, in einer kurzen Zeile."
+ "264": "Was Sie tun, in einer kurzen Zeile.",
+ "265": "Bilder oder ein Plume-Create-Projekt hier ablegen",
+ "266": "Kopieren",
+ "267": "Einfügen",
+ "268": "Kopieren / ausschneiden / einfügen",
+ "269": "Kopiert",
+ "270": "Nichts zu kopieren",
+ "271": "Die Zwischenablage ist nicht verfügbar",
+ "272": "Die Zwischenablage enthält kein Bild",
+ "273": "Eingefügtes Bild",
+ "274": "Änderungen speichern?",
+ "275": "{a} enthält Änderungen, die noch nicht gespeichert sind.",
+ "276": "Speichern",
+ "277": "Nicht speichern",
+ "278": "Geöffnet. Unlesbare Werte wurden auf den Standard zurückgesetzt: {a}. Sonst ging nichts verloren."
 }

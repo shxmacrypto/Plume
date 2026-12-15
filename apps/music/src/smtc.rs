@@ -1,8 +1,8 @@
 //! Windows' media controls: the song in the volume overlay and on the lock screen, with its cover, and the
 //! keyboard's media keys (play/pause, next, previous) even when Plume Music is in the background.
 
-use crate::ui::with_app;
-use plume_ui::Window;
+use crate::ui::{App, with_app};
+use plume_ui::{Cx, Window};
 use std::path::Path;
 use windows::{
     Foundation::TypedEventHandler,
@@ -17,7 +17,31 @@ use windows::{
 
 pub struct Smtc {
     c: SystemMediaTransportControls,
+    /// The handler of its buttons (taken off when it goes).
+    token: i64,
     last: (String, bool, Option<std::path::PathBuf>),
+}
+
+/// A button of Windows' media controls (its overlay, the lock screen, headphones, the media keys): Play only plays and
+/// Pause only pauses, whatever was shown last (headphones taken off send Pause: never a start; put back on, Play:
+/// never a stop). Windows itself turns the play/pause key into Play or Pause from the state it was told.
+pub fn pressed(app: &mut App, b: SystemMediaTransportControlsButton, cx: &mut Cx) {
+    match b {
+        // (a song on its way from the network: it starts by itself)
+        SystemMediaTransportControlsButton::Play if !app.st.playing && app.loading.is_none() => app.toggle_play(cx),
+        SystemMediaTransportControlsButton::Pause if app.st.playing => app.toggle_play(cx),
+        SystemMediaTransportControlsButton::Next => app.skip(1, cx),
+        SystemMediaTransportControlsButton::Previous => app.skip(-1, cx),
+        _ => {}
+    }
+}
+
+impl Drop for Smtc {
+    /// Notifications switched off: the song leaves Windows' media overlay at once, and its buttons stop coming.
+    fn drop(&mut self) {
+        let _ = self.c.RemoveButtonPressed(self.token);
+        let _ = self.c.SetIsEnabled(false);
+    }
 }
 
 impl Smtc {
@@ -36,20 +60,21 @@ impl Smtc {
                     let b = a.Button()?;
                     sender.send(move |h, cx| {
                         if let Some(app) = with_app(h) {
-                            match b {
-                                SystemMediaTransportControlsButton::Play | SystemMediaTransportControlsButton::Pause => app.toggle_play(cx),
-                                SystemMediaTransportControlsButton::Next => app.skip(1, cx),
-                                SystemMediaTransportControlsButton::Previous => app.skip(-1, cx),
-                                _ => {}
-                            }
+                            pressed(app, b, cx);
                         }
                     });
                 }
                 Ok(())
             });
-            let _ = c.ButtonPressed(&handler);
-            Some(Smtc { c, last: (String::new(), false, None) })
+            let token = c.ButtonPressed(&handler).unwrap_or_default();
+            Some(Smtc { c, token, last: (String::new(), false, None) })
         }
+    }
+
+    /// Windows shows the song (for the tests).
+    #[cfg(feature = "test-hook")]
+    pub fn enabled(&self) -> bool {
+        self.c.IsEnabled().unwrap_or(false)
     }
 
     pub fn update(&mut self, title: &str, artist: &str, album: &str, playing: bool, cover: Option<&Path>) {

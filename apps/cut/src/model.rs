@@ -297,6 +297,8 @@ impl Default for Project {
 /// Why an edit was refused (shown to the user).
 pub type Refused = &'static str;
 pub const NO_ROOM: Refused = "No room there";
+pub const MAIN_STAYS: Refused = "The main track cannot be removed";
+pub const ONE_MAIN: Refused = "There is only one main track";
 
 /// Where a clip of a visual track can be seen, transitions included.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -431,10 +433,18 @@ impl Project {
         }
     }
 
+    /// The home track of a media; a new one when there is none (every sound track removed by hand).
+    pub fn home_or_new(&mut self, kind: MediaKind) -> Result<usize, Refused> {
+        match self.home_track(kind) {
+            Some(t) => Ok(t),
+            None => self.add_track(if kind == MediaKind::Audio { TrackKind::Audio } else { TrackKind::Video }),
+        }
+    }
+
     /// At the end of its home track.
     pub fn append(&mut self, media: Id) -> Result<Id, Refused> {
         let kind = self.media(media).ok_or("Unknown media")?.kind;
-        let track = self.home_track(kind).ok_or("No track for it")?;
+        let track = self.home_or_new(kind)?;
         let at = self.tracks[track].end();
         self.add_media(media, track, at)
     }
@@ -445,6 +455,42 @@ impl Project {
         let i = index.min(self.tracks.len());
         self.tracks.insert(i, Track { id, kind, ..Track::default() });
         i
+    }
+
+    /// The main track: the first video track, the pictures everything else sits on. It is never removed.
+    pub fn is_main(&self, track: usize) -> bool {
+        self.first_track(TrackKind::Video) == Some(track)
+    }
+
+    /// An empty track of `kind` added by hand, where its kind belongs (top to bottom: texts, pictures, the main
+    /// track, sounds, music): a text track on top, a picture track over the other pictures, a sound track under the
+    /// other sounds. Returns its index.
+    pub fn add_track(&mut self, kind: TrackKind) -> Result<usize, Refused> {
+        let last = |k: TrackKind| self.tracks.iter().rposition(|t| t.kind == k);
+        let at = match kind {
+            TrackKind::Video if self.first_track(TrackKind::Video).is_some() => return Err(ONE_MAIN),
+            TrackKind::Video => self.tracks.iter().position(|t| t.kind.sound()).unwrap_or(self.tracks.len()),
+            TrackKind::Text => 0,
+            TrackKind::Overlay => self
+                .tracks
+                .iter()
+                .position(|t| matches!(t.kind, TrackKind::Overlay | TrackKind::Video))
+                .unwrap_or_else(|| last(TrackKind::Text).map_or(0, |i| i + 1)),
+            TrackKind::Audio => last(TrackKind::Audio).map(|i| i + 1).or_else(|| self.first_track(TrackKind::Music)).unwrap_or(self.tracks.len()),
+            TrackKind::Music => self.tracks.len(),
+        };
+        Ok(self.insert_track(at, kind))
+    }
+
+    /// Removes a track with its clips (never the main one). Returns how many clips went with it.
+    pub fn remove_track(&mut self, track: usize) -> Result<usize, Refused> {
+        if track >= self.tracks.len() {
+            return Err("Unknown track");
+        }
+        if self.is_main(track) {
+            return Err(MAIN_STAYS);
+        }
+        Ok(self.tracks.remove(track).clips.len())
     }
 
     /// A text clip at `at`: on a text track with room, or on a new one above the others.
@@ -787,6 +833,10 @@ impl Project {
                     c.start = from;
                     c.trans = None;
                     c.fade_in = 0.0;
+                    // a text already on screen does not come in again
+                    if let Some(st) = &mut c.text {
+                        st.anim_in = Anim::None;
+                    }
                 }
                 if c.end() > to {
                     c.len = to - c.start;
@@ -855,7 +905,10 @@ impl History {
     pub fn undo(&mut self, now: &mut Project) -> bool {
         match self.past.pop() {
             Some(p) => {
+                let next = now.next_id;
                 self.future.push(std::mem::replace(now, p));
+                // an id once given stays given (the window keeps pictures by media id)
+                now.next_id = now.next_id.max(next);
                 true
             }
             None => false,
@@ -864,7 +917,9 @@ impl History {
     pub fn redo(&mut self, now: &mut Project) -> bool {
         match self.future.pop() {
             Some(p) => {
+                let next = now.next_id;
                 self.past.push(std::mem::replace(now, p));
+                now.next_id = now.next_id.max(next);
                 true
             }
             None => false,
@@ -1049,6 +1104,24 @@ pub mod tests {
         assert!(!h.can_redo());
     }
 
+    /// G: an id given before an undo is never given again (the window keeps thumbnails and frames by media id: a new
+    /// file under an old id would show the old file's pictures).
+    #[test]
+    fn undone_ids_are_never_given_again() {
+        let mut p = sample();
+        let mut h = History::default();
+        h.push(&p);
+        let id = p.new_id();
+        p.media.push(Media { id, kind: MediaKind::Image, ..Media::default() });
+        assert!(h.undo(&mut p));
+        assert!(p.media(id).is_none());
+        let next = p.new_id();
+        assert!(next > id, "id {id} given again after an undo");
+        // and after a redo of an older state
+        assert!(h.redo(&mut p));
+        assert!(p.new_id() > next);
+    }
+
     #[test]
     fn speed_changes_length() {
         let mut p = sample();
@@ -1125,6 +1198,108 @@ pub mod tests {
         assert_eq!((p.clip(a).unwrap().len, p.clip(b).unwrap().start, p.clip(b).unwrap().len), (600, 600, 180));
         p.set_fps(25);
         assert_eq!((p.clip(a).unwrap().len, p.clip(b).unwrap().start), (250, 250));
+    }
+
+    fn kinds(p: &Project) -> Vec<TrackKind> {
+        p.tracks.iter().map(|t| t.kind).collect()
+    }
+
+    /// K2: tracks added by hand go where their kind belongs, empty, with an id never given before.
+    #[test]
+    fn tracks_added_by_hand() {
+        use TrackKind::*;
+        let mut p = sample();
+        assert_eq!(kinds(&p), [Text, Overlay, Video, Audio, Music]);
+        // pictures: over the other pictures, under the texts
+        let t = p.add_track(Overlay).unwrap();
+        assert_eq!((t, kinds(&p)), (1, vec![Text, Overlay, Overlay, Video, Audio, Music]));
+        assert!(p.tracks[t].clips.is_empty() && p.tracks[t].id >= 200);
+        // texts: on top
+        assert_eq!(p.add_track(Text), Ok(0));
+        // sounds: under the other sounds, over the music
+        let s = p.add_track(Audio).unwrap();
+        assert_eq!((s, kinds(&p)), (6, vec![Text, Text, Overlay, Overlay, Video, Audio, Audio, Music]));
+        assert_eq!(p.add_track(Music), Ok(8));
+        // there is one main track
+        assert!(p.add_track(Video).is_err());
+        assert_eq!(p.tracks.iter().filter(|t| t.kind == Video).count(), 1);
+        let mut ids: Vec<Id> = p.tracks.iter().map(|t| t.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), p.tracks.len(), "two tracks with one id");
+        // a picture of the main track can be moved up onto the new track
+        let a = p.add_media(101, 4, 0).unwrap();
+        p.move_clips(&[a], 0, -2).unwrap();
+        assert_eq!(p.find(a).unwrap().0, 2);
+        // with no sound track left, a new one takes them; with no picture track but the main one, a new one goes over it
+        let mut q = sample();
+        q.tracks.retain(|t| !t.kind.sound() && t.kind != Overlay);
+        assert_eq!(q.add_track(Audio), Ok(2));
+        assert_eq!(q.add_track(Overlay), Ok(1));
+        assert_eq!(kinds(&q), [Text, Overlay, Video, Audio]);
+        let mut r = Project { tracks: Vec::new(), ..sample() };
+        assert_eq!(r.add_track(Overlay), Ok(0));
+        assert_eq!(r.add_track(Text), Ok(0));
+        assert_eq!(r.add_track(Audio), Ok(2));
+    }
+
+    /// K2: a track is removed with its clips (the main one never); the edit's length follows.
+    #[test]
+    fn tracks_removed_by_hand() {
+        let mut p = sample();
+        let main = main(&p);
+        let a = p.append(100).unwrap();
+        let ov = p.first_track(TrackKind::Overlay).unwrap();
+        let b = p.add_media(101, ov, 300).unwrap();
+        assert_eq!(p.duration(), 390);
+        assert!(p.is_main(main) && !p.is_main(ov));
+        assert_eq!(p.remove_track(main), Err(MAIN_STAYS));
+        assert_eq!(p.remove_track(99), Err("Unknown track"));
+        assert_eq!(p.remove_track(ov), Ok(1));
+        assert!(p.clip(b).is_none() && p.clip(a).is_some());
+        assert_eq!(p.duration(), 300);
+        assert_eq!(p.first_track(TrackKind::Overlay), None);
+        // an empty one goes with nothing else
+        let text = p.first_track(TrackKind::Text).unwrap();
+        assert_eq!(p.remove_track(text), Ok(0));
+        // every track but the main one can go; the main one stays
+        while let Some(t) = (0..p.tracks.len()).find(|t| !p.is_main(*t)) {
+            p.remove_track(t).unwrap();
+        }
+        assert_eq!(p.tracks.len(), 1);
+        assert_eq!(p.remove_track(0), Err(MAIN_STAYS));
+        // a sound added with no sound track left makes one for itself
+        let s = p.append(102).unwrap();
+        assert_eq!(p.track_of(s).unwrap().kind, TrackKind::Audio);
+        assert_eq!(p.add_text(0, TextStyle::default()), p.tracks[0].clips[0].id);
+    }
+
+    /// K2: undo and redo bring a removed track back with its clips, and take an added one away.
+    #[test]
+    fn tracks_undo_redo() {
+        let mut p = sample();
+        let mut h = History::default();
+        let ov = p.first_track(TrackKind::Overlay).unwrap();
+        let b = p.add_media(101, ov, 0).unwrap();
+        let before = p.clone();
+        h.push(&p);
+        p.remove_track(ov).unwrap();
+        assert!(h.undo(&mut p));
+        assert_eq!(p.tracks, before.tracks);
+        assert!(p.clip(b).is_some());
+        assert!(h.redo(&mut p));
+        assert!(p.clip(b).is_none());
+        h.push(&p);
+        let n = p.tracks.len();
+        let t = p.add_track(TrackKind::Text).unwrap();
+        let id = p.tracks[t].id;
+        assert!(h.undo(&mut p));
+        assert_eq!(p.tracks.len(), n);
+        assert!(h.redo(&mut p));
+        assert_eq!(p.tracks[t].id, id);
+        // an undone track's id is not given again
+        assert!(h.undo(&mut p));
+        assert!(p.add_track(TrackKind::Text).is_ok_and(|t| p.tracks[t].id > id));
     }
 
     #[test]

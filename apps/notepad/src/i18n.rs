@@ -78,6 +78,12 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Couldn't change it" => "Impossible de le changer",
         "Couldn't open the file: {e}" => "Impossible d'ouvrir le fichier : {e}",
         "Couldn't save: {e}" => "Impossible d'enregistrer : {e}",
+        "Couldn't print: {e}" => "Impossible d'imprimer : {e}",
+        "No printer is set as the default" => "Aucune imprimante n'est définie par défaut",
+        "Pages sent to the printer: {n}" => "Pages envoyées à l'imprimante : {n}",
+        "Print…" => "Imprimer…",
+        "Printing was stopped" => "L'impression a été arrêtée",
+        "The printer {name} can't be used" => "L'imprimante {name} ne peut pas être utilisée",
         "Your list of open tabs couldn't be read. Unsaved texts were reopened." => {
             "La liste des onglets ouverts n'a pas pu être lue. Les textes non enregistrés ont été rouverts."
         }
@@ -136,10 +142,12 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Save as {enc}" => "Enregistrer en {enc}",
         "Save as…" => "Enregistrer sous…",
         "Save changes to {name}?" => "Enregistrer les modifications de {name} ?",
+        "Saving loses them for good. Save anyway?" => "Ils seront perdus pour de bon à l'enregistrement. Enregistrer quand même ?",
         "Settings" => "Réglages",
         "Show all" => "Tout afficher",
         "Show all pads" => "Afficher tous les pads",
         "Some bytes are not valid {enc}: they show as \u{FFFD}" => "Certains octets ne sont pas du {enc} valide : ils s'affichent en \u{FFFD}",
+        "Some bytes would be lost" => "Des octets seraient perdus",
         "Some characters can't be saved in ANSI" => "Certains caractères n'existent pas en ANSI",
         "Status bar" => "Barre d'état",
         "Sticky pad" => "Pad",

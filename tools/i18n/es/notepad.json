@@ -109,5 +109,13 @@
 "107": "El archivo ya no está",
 "108": "El archivo ha cambiado",
 "109": "Tu texto se conserva en una pestaña nueva: {name}",
-"110": "Otro programa eliminó o movió {name}. Guárdalo para volver a crearlo con tu texto."
+"110": "Otro programa eliminó o movió {name}. Guárdalo para volver a crearlo con tu texto.",
+"111": "No se pudo imprimir: {e}",
+"112": "No hay ninguna impresora predeterminada",
+"113": "Páginas enviadas a la impresora: {n}",
+"114": "Imprimir…",
+"115": "Se detuvo la impresión",
+"116": "No se puede usar la impresora {name}",
+"117": "Al guardar se perderán para siempre. ¿Guardar de todos modos?",
+"118": "Se perderían algunos bytes"
 }

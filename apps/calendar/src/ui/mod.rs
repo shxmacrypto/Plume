@@ -353,6 +353,8 @@ pub struct App {
     pub keep: Rc<Cell<bool>>,
     pub quitting: bool,
     pub popup: Option<Window>,
+    /// The reminder last shown as a Windows notification: a click on it opens its day.
+    pub toast_due: Option<Due>,
     pub undo: Option<(usize, Vec<Event>)>,
     pub tray: bool,
     /// Tests: the window never takes the keyboard (the native field would bring it to the front).
@@ -431,6 +433,7 @@ impl App {
             keep,
             quitting: false,
             popup: None,
+            toast_due: None,
             undo: None,
             tray: false,
             no_focus: std::env::var_os("PLUME_CALENDAR_NOACTIVATE").is_some(),
@@ -693,7 +696,7 @@ impl App {
                 self.say(fill(tr("Event added: {}"), &[&title]), false, cx);
             }
             Some(r) => {
-                let series = self.store.events[r.cal][r.ev].rrule.is_some() || self.store.events[r.cal][r.ev].recurrence_id.is_some();
+                let series = self.store.events[r.cal][r.ev].repeats() || self.store.events[r.cal][r.ev].recurrence_id.is_some();
                 if series && r.rid.is_some() {
                     self.scope = Some(Scope { occ: r, act: ScopeAct::Save(Box::new(ev)), delete: false });
                     self.edit_for = None;
@@ -747,7 +750,10 @@ impl App {
             }
             ScopeAct::Move { start, end } => {
                 if all {
-                    self.store.shift_series(r.cal, master, start - occ_start);
+                    // in the store's terms, like `occ_start`: an all-day series moves by whole days (the new day's
+                    // local midnight is not a floating date)
+                    let (s0, _) = self.to_store(start, end, r.all_day);
+                    self.store.shift_series(r.cal, master, s0 - occ_start);
                 } else {
                     let base = self.store.events[r.cal][r.ev].clone();
                     let (s0, e0) = self.to_store(start, end, base.all_day);
@@ -756,26 +762,10 @@ impl App {
                 self.note(format!("moved ({})", if all { "all" } else { "one" }));
             }
             ScopeAct::Save(ev) => {
-                let mut ev = *ev;
                 if all {
-                    let m = self.store.events[r.cal][master].clone();
-                    let delta = ev.start - occ_start;
-                    let dur = ev.end - ev.start;
-                    ev.uid = m.uid.clone();
-                    ev.start = m.start + delta;
-                    ev.end = ev.start + dur;
-                    ev.exdates = m.exdates.iter().map(|x| x + delta).collect();
-                    ev.recurrence_id = None;
-                    if ev.rrule.is_none() {
-                        // no more repeating: the changed occurrences go
-                        self.store.events[r.cal].retain(|e| e.uid != m.uid || e.recurrence_id.is_none());
-                    }
-                    let master = self.store.events[r.cal].iter().position(|e| e.uid == m.uid && e.recurrence_id.is_none()).unwrap_or(0);
-                    self.store.events[r.cal][master] = ev;
-                    self.store.save_cal(r.cal);
-                    self.store.touch();
+                    self.store.save_series(r.cal, master, *ev, occ_start);
                 } else {
-                    self.store.change_occurrence(r.cal, master, rid, ev);
+                    self.store.change_occurrence(r.cal, master, rid, *ev);
                 }
                 self.editor = None;
                 self.note(format!("saved ({})", if all { "all" } else { "one" }));
@@ -808,7 +798,7 @@ impl App {
             return;
         }
         let e = &self.store.events[r.cal][r.ev];
-        if (e.rrule.is_some() || e.recurrence_id.is_some()) && r.rid.is_some() {
+        if (e.repeats() || e.recurrence_id.is_some()) && r.rid.is_some() {
             self.scope = Some(Scope { occ: r, act: ScopeAct::Delete, delete: true });
         } else {
             self.undo = Some((r.cal, self.store.events[r.cal].clone()));
@@ -835,7 +825,7 @@ impl App {
             return;
         }
         let e = self.store.event(&o).clone();
-        if o.rid.is_some() && (e.rrule.is_some() || e.recurrence_id.is_some()) {
+        if o.rid.is_some() && (e.repeats() || e.recurrence_id.is_some()) {
             if e.recurrence_id.is_some() {
                 // already a single changed occurrence: it just moves
                 let (s0, e0) = self.to_store(start, end, e.all_day);
@@ -870,7 +860,7 @@ impl App {
             return false;
         };
         let base = self.today();
-        let q = quickadd::parse(text, base, i18n::french());
+        let q = quickadd::parse(text, base, i18n::day_first());
         let z = self.zone();
         let (start, end, all_day) = match (q.start, q.end) {
             (Some(s), e) => {
@@ -1152,9 +1142,7 @@ impl App {
             return;
         }
         if self.set.reminder_style == "toast" {
-            let when = popup::when(&d, self.now(), self.h24());
-            let text = if d.location.is_empty() { when } else { format!("{when} · {}", d.location) };
-            sys::notify(self.win.hwnd, &d.title, &text);
+            self.notify_toast(d);
             return;
         }
         let main = self.win;
@@ -1185,6 +1173,28 @@ impl App {
                 });
             }
         }
+    }
+
+    /// A reminder as a Windows notification (tests: only remembered and logged). A click on it comes back to
+    /// `toast_clicked`.
+    pub fn notify_toast(&mut self, d: Due) {
+        let when = popup::when(&d, self.now(), self.h24());
+        let text = if d.location.is_empty() { when } else { format!("{when} · {}", d.location) };
+        self.note(format!("notification: {}", d.title));
+        // (an icon added for the notification is removed when Plume Calendar quits)
+        if !self.quiet && sys::notify(self.win.hwnd, &d.title, &text) {
+            self.tray = true;
+        }
+        self.toast_due = Some(d);
+    }
+
+    /// The Windows notification of a reminder was clicked: the window, on that reminder's day.
+    pub fn toast_clicked(&mut self, cx: &mut Cx) {
+        match self.toast_due.take() {
+            Some(d) => self.open_due(&d),
+            None => sys::show(self.win.hwnd, true),
+        }
+        cx.repaint();
     }
 
     /// From a reminder: again in five minutes.
@@ -1454,6 +1464,10 @@ impl App {
             }
             "first_day" => self.set.first_day = v.into(),
             "clock" => self.set.clock = v.into(),
+            "day_start" => {
+                self.set.day_start = v.parse::<u32>().unwrap_or(7).min(23);
+                self.scroll_to_hour(self.set.day_start as f32);
+            }
             "default_reminder" => self.set.default_reminder = v.parse().unwrap_or(-1),
             "week_numbers" => self.set.week_numbers = v == "on",
             "reminder_style" => self.set.reminder_style = v.into(),

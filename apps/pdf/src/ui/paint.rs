@@ -6,7 +6,7 @@ use super::{
     draw::{self, ic},
 };
 use crate::{
-    edit::{FieldValue, Kind},
+    edit::{self, Field, FieldKind, FieldValue, Kind},
     i18n::{fill, tr},
     render::Job,
     text,
@@ -543,35 +543,63 @@ impl App {
             }
         }
         let Some(t) = self.tab() else { return };
-        // form fields
-        let fields: Vec<(usize, Rect, bool, Option<FieldValue>)> = t
+        // form fields (a read-only one, or a box not shown, offers nothing)
+        let fields: Vec<(usize, Rect, Field, Option<FieldValue>)> = t
             .fields
             .iter()
             .enumerate()
-            .filter(|(_, f)| f.page == i)
-            .map(|(j, f)| (j, to(g.view_rect(f.rect)), f.check, t.values.get(&f.id).cloned()))
+            .filter(|(_, f)| f.page == i && !f.locked())
+            .map(|(j, f)| (j, to(g.view_rect(f.rect)), f.clone(), t.values.get(&f.id).cloned()))
             .collect();
-        for (j, fr, check, pending) in fields {
+        for (j, fr, f, pending) in fields {
             let hit = Hit::Field(j);
             let editing = self.edit_for == Some(EditFor::Field(j));
             c.fill(fr, Color::hexa(0x3b82f6, if self.hovered(&hit) || editing { 0.16 } else { 0.08 }));
             c.stroke_round(fr, 1.0, Color::hexa(0x3b82f6, 0.55), 1.0);
+            let black = Color::hex(0x000000);
             match pending {
                 Some(FieldValue::Text(s)) if !editing => {
+                    let s = if f.password() { "*".repeat(s.chars().count()) } else { s };
                     c.fill(fr.inset(1.0), Color::hex(0xffffff));
                     let size = (fr.h * 0.62).clamp(6.0, 14.0 * k);
-                    draw::text_wrap(
-                        c,
-                        &s,
-                        rect(fr.x + 2.0 * k, fr.y + (fr.h - size * 1.2) / 2.0, fr.w, fr.h),
-                        Some("Arial"),
-                        size,
-                        400,
-                        Color::hex(0x000000),
-                        Align::Left,
-                    );
+                    draw::text_wrap(c, &s, rect(fr.x + 2.0 * k, fr.y + (fr.h - size * 1.2) / 2.0, fr.w, fr.h), Some("Arial"), size, 400, black, Align::Left);
                 }
-                Some(FieldValue::Check(on)) if check => {
+                Some(FieldValue::Radio(chosen)) if f.kind == FieldKind::Radio => {
+                    c.fill(fr.inset(1.0), Color::hex(0xffffff));
+                    if chosen.as_deref() == Some(f.state.as_slice()) {
+                        let d = fr.w.min(fr.h) * 0.5;
+                        c.fill_round(fr.centered(d, d), d / 2.0, black);
+                    }
+                }
+                Some(FieldValue::Choice(chosen)) if f.kind == FieldKind::Combo => {
+                    c.fill(fr.inset(1.0), Color::hex(0xffffff));
+                    let s = chosen.first().and_then(|&o| f.options.get(o)).map(|o| o.1.clone()).unwrap_or_default();
+                    let size = (fr.h * 0.62).clamp(6.0, 14.0 * k);
+                    draw::text_wrap(c, &s, rect(fr.x + 2.0 * k, fr.y + (fr.h - size * 1.2) / 2.0, fr.w, fr.h), Some("Arial"), size, 400, black, Align::Left);
+                }
+                Some(FieldValue::Choice(chosen)) if f.kind == FieldKind::List => {
+                    // the rows as they will be written in the file (`edit::list_look`)
+                    c.fill(fr.inset(1.0), Color::hex(0xffffff));
+                    let (size, row, rows) = edit::list_rows(f.rect[3] - f.rect[1]);
+                    let top = edit::list_top(f.options.len(), &chosen, f.top, rows);
+                    for (r, (o, opt)) in f.options.iter().enumerate().skip(top).take(rows).enumerate() {
+                        let rr = rect(fr.x + k, fr.y + (1.0 + r as f32 * row) * k, fr.w - 2.0 * k, row * k);
+                        if chosen.contains(&o) {
+                            c.fill(rr, Color { r: 0.6, g: 0.75, b: 0.85, a: 1.0 });
+                        }
+                        draw::text_wrap(
+                            c,
+                            &opt.1,
+                            rect(rr.x + k, rr.y + (row - size * 1.2) / 2.0 * k, rr.w - k, rr.h),
+                            Some("Arial"),
+                            size * k,
+                            400,
+                            black,
+                            Align::Left,
+                        );
+                    }
+                }
+                Some(FieldValue::Check(on)) if f.kind == FieldKind::Check => {
                     c.fill(fr.inset(1.0), Color::hex(0xffffff));
                     if on {
                         let s = fr.w.min(fr.h);
@@ -833,25 +861,46 @@ impl App {
     fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let p = self.pal.clone();
         let Some(menu) = &self.menu else { return };
-        let items = menu.items.clone();
-        let menu_langs = menu.langs;
-        let mw = items.iter().map(|(l, _)| c.text_width(l, Font::Body)).fold(160.0, f32::max) + if menu_langs { 58.0 } else { 36.0 };
-        let mh = items.len() as f32 * 38.0 + 12.0;
-        let x = menu.x.clamp(6.0, (w - mw - 6.0).max(6.0));
-        let y = menu.y.clamp(TITLE_H, (h - mh - 6.0).max(TITLE_H));
+        let (items, menu_langs, field, menu_x, menu_y, menu_top) = (menu.items.clone(), menu.langs, menu.field, menu.x, menu.y, menu.top);
+        // the options of a form field: the chosen ones are checked
+        let chosen: Option<Vec<usize>> = field.map(|f| match self.field_value(f) {
+            Some(FieldValue::Choice(v)) => v,
+            _ => Vec::new(),
+        });
+        let checks = menu_langs || chosen.is_some();
+        let mw = items.iter().map(|(l, _)| c.text_width(l, Font::Body)).fold(160.0, f32::max) + if checks { 58.0 } else { 36.0 };
+        // as many rows as the window holds; the wheel shows the others
+        let fit = (((h - TITLE_H - 18.0) / 38.0).floor().max(1.0) as usize).min(items.len());
+        let top = menu_top.min(items.len() - fit);
+        if let Some(m) = self.menu.as_mut() {
+            m.top = top;
+        }
+        let mh = fit as f32 * 38.0 + 12.0;
+        let x = menu_x.clamp(6.0, (w - mw - 6.0).max(6.0));
+        let y = menu_y.clamp(TITLE_H, (h - mh - 6.0).max(TITLE_H));
         let r = rect(x, y, mw, mh);
         draw::shadow(c, r, 16.0, if p.dark { 2.5 } else { 1.2 });
         c.fill_round(r, 16.0, p.card.over(p.chrome));
         c.stroke_round(r, 16.0, p.line, 1.0);
-        for (i, (label, _)) in items.iter().enumerate() {
-            let row = rect(r.x + 6.0, r.y + 6.0 + i as f32 * 38.0, r.w - 12.0, 38.0);
+        if fit < items.len() {
+            // where the rows shown are among all of them
+            let track = mh - 24.0;
+            let th = (track * fit as f32 / items.len() as f32).max(16.0);
+            let ty = r.y + 12.0 + (track - th) * top as f32 / (items.len() - fit) as f32;
+            c.fill_round(rect(r.right() - 7.0, ty, 3.0, th), 1.5, p.t3.fade(0.5));
+        }
+        for (i, (label, id)) in items.iter().enumerate().skip(top).take(fit) {
+            let row = rect(r.x + 6.0, r.y + 6.0 + (i - top) as f32 * 38.0, r.w - 12.0, 38.0);
             let hit = Hit::Menu(i);
             if self.hovered(&hit) {
                 c.fill_round(row, 10.0, p.hover);
             }
-            if menu_langs {
-                // the language in use is checked
-                let on = items[i].1 == super::settings_view::lang_code(&self.set.lang);
+            if checks {
+                // the language in use, the options chosen are checked
+                let on = match &chosen {
+                    Some(v) => v.contains(&i),
+                    None => *id == super::settings_view::lang_code(&self.set.lang),
+                };
                 if on {
                     c.icon(&icons::CHECK, rect(row.x + 10.0, row.y + 12.0, 14.0, 14.0), p.accent);
                 }
@@ -1018,11 +1067,16 @@ impl App {
                     let s = self.view_rect_screen(f.page, v);
                     self.view.contains(plume_ui::pt(s.x + 1.0, s.y + 1.0)).then_some(s)
                 });
+                let f = t.and_then(|t| t.fields.get(i));
                 let text = match self.field_value(i) {
                     Some(FieldValue::Text(s)) => s,
+                    // a drop-down list one types in starts from the option chosen
+                    Some(FieldValue::Choice(v)) => v.first().and_then(|&o| f.and_then(|f| f.options.get(o))).map(|o| o.1.clone()).unwrap_or_default(),
                     _ => String::new(),
                 };
-                fr.map(|r| (r.inset(1.0), text, Color::hex(0xffffff), false, false, (r.h * 0.6).clamp(9.0, 13.0 * k.max(1.0))))
+                let multiline = f.is_some_and(Field::multiline);
+                let secret = f.is_some_and(Field::password);
+                fr.map(|r| (r.inset(1.0), text, Color::hex(0xffffff), secret, multiline, (r.h * 0.6).clamp(9.0, 13.0 * k.max(1.0))))
             }
             _ => None,
         };

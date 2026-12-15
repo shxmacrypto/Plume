@@ -145,6 +145,11 @@ pub fn set(p: &mut Project, id: Id, prop: Prop, v: f64) {
 }
 
 /// The tabs a clip shows.
+/// The frame showing the same moment at another frame rate (as `Project::set_fps` moves the clips).
+pub fn frame_at_rate(frame: i64, old: u32, new: u32) -> i64 {
+    (frame as f64 * new.max(1) as f64 / old.max(1) as f64).round() as i64
+}
+
 pub fn tabs_of(p: &Project, c: &Clip) -> Vec<Tab> {
     if c.text.is_some() {
         return vec![Tab::Text, Tab::Style, Tab::Motion];
@@ -523,9 +528,9 @@ impl App {
             }
             "fps" => {
                 let f = RATES[i.min(RATES.len() - 1)];
+                let old = self.project.fps;
                 self.edit(|p| p.set_fps(f));
-                let fps = f as i64;
-                self.playhead = self.playhead.min(self.project.duration()).max(0) / fps * fps;
+                self.playhead = frame_at_rate(self.playhead, old, f).min(self.project.duration()).max(0);
                 self.fit_zoom();
             }
             "res" => {
@@ -616,5 +621,20 @@ impl App {
                 _ => {}
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// J: changing the frame rate keeps the playhead on the same moment (not on a whole second).
+    #[test]
+    fn the_playhead_keeps_its_time_when_the_rate_changes() {
+        assert_eq!(frame_at_rate(45, 30, 60), 90);
+        assert_eq!(frame_at_rate(45, 30, 25), 38);
+        assert_eq!(frame_at_rate(90, 30, 24), 72);
+        assert_eq!(frame_at_rate(0, 30, 60), 0);
+        assert_eq!(frame_at_rate(7, 0, 30), 210, "a rate of 0 read from a damaged file counts as 1");
     }
 }

@@ -14,6 +14,9 @@ STARTTLS, the remembered certificate of a program of this PC, a server that turn
 attachments and messages that deceive, one window, `mailto:`, a message that survives the window closing, and the
 password in Windows' real Credential Manager under a test name (`Plume Mail test ...`, removed at the end).
 
+`test_bcc.py` checks the Bcc line: Tab order, a badly written address refused, the hidden people receiving the
+message without appearing in it, and the copies in Sent and Drafts remembering them.
+
 `test_oauth.py` does *Sign in with Microsoft* from end to end against a fake sign-in page: PKCE, the browser
 coming back to Plume Mail, the token exchange and renewal, then reading and sending with the token (XOAUTH2).
 

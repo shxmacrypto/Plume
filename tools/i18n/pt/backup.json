@@ -138,5 +138,16 @@
 "136": "Lugar original: {}",
 "137": "Não é uma das pastas deste plano: só “Restaurar em…” pode trazê-lo de volta.",
 "138": "Esta não é uma das pastas do plano neste PC. Use “Restaurar em…” para escolher onde colocar.",
-"139": "A pasta de backup contém um link que o Plume Backup não criou: {}. Nada foi alterado. Remova o link e tente de novo."
+"139": "A pasta de backup contém um link que o Plume Backup não criou: {}. Nada foi alterado. Remova o link e tente de novo.",
+"140": "Espelho (interrompido: atualizado em parte)",
+"141": "O plano precisa de um nome.",
+"142": "As pastas precisam ser caminhos completos.",
+"143": "Nenhum plano chamado “{}”",
+"144": "Este plano está pausado no Plume Backup.",
+"145": "Arquivos: {}, copiados: {}, sem alteração: {}, erros: {}",
+"146": "Plano salvo.",
+"147": "O plano já está atualizado.",
+"148": "O Plume Backup está aberto, mas não respondeu.",
+"149": "O Plume Backup fechou antes de responder.",
+"150": "O Plume Backup não terminou a tempo."
 }

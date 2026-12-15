@@ -166,5 +166,18 @@
 "164": "Quella traccia non accetta questo tipo di clip",
 "165": "Una transizione richiede una clip subito prima di questa",
 "166": "Codificatore della scheda video non riuscito: uso il processore",
-"167": "Il file scaricato non è quello previsto, quindi non è stato installato nulla"
+"167": "Il file scaricato non è quello previsto, quindi non è stato installato nulla",
+"168": "La traccia principale non si può rimuovere",
+"169": "C'è una sola traccia principale",
+"170": "Aggiungi una traccia",
+"171": "Traccia video",
+"172": "Traccia di testo",
+"173": "Traccia audio",
+"174": "Rimuovi questa traccia",
+"175": "Rimuovere questa traccia?",
+"176": "Clip su questa traccia: {}. Spariscono con lei; Annulla le riporta.",
+"177": "Rimuovi",
+"178": "Né immagine né audio in questo file",
+"179": "La durata di questo file è sconosciuta",
+"180": "Non è un video, un'immagine o un audio"
 }

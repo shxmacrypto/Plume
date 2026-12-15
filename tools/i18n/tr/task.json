@@ -132,5 +132,17 @@
 "130": "Uygulamalar arka plan işlemlerinden ayrı",
 "131": "Penceresi olan programlar kendi bölümlerinde önce gelir.",
 "132": "Plume Task'ın kendisi işlemcinin {} kadarını kullanıyor (son dakikanın ortalaması).",
-"133": "Her şey bu bilgisayarda kalır: Plume Task çevrimiçi hiçbir şey göndermez."
+"133": "Her şey bu bilgisayarda kalır: Plume Task çevrimiçi hiçbir şey göndermez.",
+"134": "Yönetici olarak yeniden başlat",
+"135": "Yönetici olarak yeniden başlatılsın mı?",
+"136": "Bunu yalnızca bir yönetici değiştirebilir. Plume Task yönetici haklarıyla yeniden açılabilir; Windows önce size sorar.",
+"137": "Windows yönetici hakları vermedi.",
+"138": "{} gün {} sa {} dk",
+"139": "{} sa {} dk",
+"140": "{} dk {} sn",
+"141": "Plume uygulaması ekle",
+"142": "Bir uygulama seçin: Windows'ta oturum açtığınızda kendiliğinden açılır.",
+"143": "Yüklü tüm Plume uygulamalarınız zaten Windows ile başlıyor.",
+"144": "{} artık Windows ile başlıyor.",
+"145": "{} artık Windows ile başlamıyor."
 }

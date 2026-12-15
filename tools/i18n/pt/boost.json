@@ -522,5 +522,6 @@
  "522": "A Microsoft recomenda o Equilibrado para a maioria dos PCs; a opção Modo de energia nas Configurações do Windows 11 funciona por cima dele.",
  "523": "não restaurado: o Plume Boost nunca altera isto",
  "524": "{} entradas da lista de desfazer foram deixadas de fora: o Plume Boost nunca faz essas alterações.",
- "525": "Não foi possível ler a lista de desfazer. Ela foi guardada como {} e uma nova foi iniciada."
+ "525": "Não foi possível ler a lista de desfazer. Ela foi guardada como {} e uma nova foi iniciada.",
+ "526": "O plano de energia usado antes não existe mais: {} está ativo no lugar dele."
 }

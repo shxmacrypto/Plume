@@ -202,7 +202,7 @@ fn main() {
             WM_ENDSESSION if wp.0 != 0 => {
                 if let Ok(mut m) = m.try_borrow_mut() {
                     m.dirty = true;
-                    m.save();
+                    m.save_and_wait();
                 }
                 None
             }

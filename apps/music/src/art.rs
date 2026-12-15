@@ -586,10 +586,12 @@ impl Gif {
                 self.prev_rect = None;
             }
             // "restore to background" of the frame before
+            // (only the part of it on the canvas: a frame may say it lies partly or wholly outside the picture)
             if let Some((x, y, w, h, 2)) = self.prev_rect {
-                for row in y..(y + h).min(self.h) {
-                    let a = ((row * self.w + x) * 4) as usize;
-                    let b = ((row * self.w + (x + w).min(self.w)) * 4) as usize;
+                let (x0, x1) = (x.min(self.w), x.saturating_add(w).min(self.w));
+                for row in y..y.saturating_add(h).min(self.h) {
+                    let a = ((row * self.w + x0) * 4) as usize;
+                    let b = ((row * self.w + x1) * 4) as usize;
                     self.canvas[a..b].fill(0);
                 }
             }
@@ -605,24 +607,21 @@ impl Gif {
             conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
             let (mut fw, mut fh) = (0, 0);
             conv.GetSize(&mut fw, &mut fh).ok()?;
-            let mut buf = vec![0u8; (fw * fh * 4) as usize];
-            conv.CopyPixels(std::ptr::null(), fw * 4, &mut buf).ok()?;
-            for row in 0..fh {
-                let cy = fy + row;
-                if cy >= self.h {
-                    break;
-                }
-                for col in 0..fw {
-                    let cx = fx + col;
-                    if cx >= self.w {
-                        break;
+            // only the part of the frame on the canvas is read (a frame may say it is far bigger than the picture)
+            let (vw, vh) = (fw.min(self.w.saturating_sub(fx)), fh.min(self.h.saturating_sub(fy)));
+            if vw > 0 && vh > 0 {
+                let mut buf = vec![0u8; (vw * vh * 4) as usize];
+                let part = WICRect { X: 0, Y: 0, Width: vw as i32, Height: vh as i32 };
+                conv.CopyPixels(&part, vw * 4, &mut buf).ok()?;
+                for row in 0..vh {
+                    for col in 0..vw {
+                        let s = ((row * vw + col) * 4) as usize;
+                        if buf[s + 3] == 0 {
+                            continue; // transparent: what was there stays
+                        }
+                        let d = (((fy + row) * self.w + fx + col) * 4) as usize;
+                        self.canvas[d..d + 4].copy_from_slice(&buf[s..s + 4]);
                     }
-                    let s = ((row * fw + col) * 4) as usize;
-                    if buf[s + 3] == 0 {
-                        continue; // transparent: what was there stays
-                    }
-                    let d = ((cy * self.w + cx) * 4) as usize;
-                    self.canvas[d..d + 4].copy_from_slice(&buf[s..s + 4]);
                 }
             }
             self.prev_rect = Some((fx, fy, fw, fh, disposal));
@@ -792,6 +791,116 @@ mod tests {
         let shown: Vec<Color> = pal.iter().map(|c| lively(*c)).collect();
         assert!(shown.iter().all(|c| !(c.r > 0.8 && c.b < 0.6)), "never rose: {shown:?}");
         assert!(lively(Color { r: 0.75, g: 0.75, b: 0.76, a: 1.0 }).r > 0.8, "grey stays silver");
+    }
+
+    /// A GIF of `screen` (width, height) whose frames are (left, top, width, height, disposal), every pixel of color 1.
+    fn gif_bytes(screen: (u16, u16), frames: &[(u16, u16, u16, u16, u8)]) -> Vec<u8> {
+        let mut b = b"GIF89a".to_vec();
+        b.extend(screen.0.to_le_bytes());
+        b.extend(screen.1.to_le_bytes());
+        // a global table of two colors: black, red
+        b.extend([0x80, 0, 0, 0, 0, 0, 255, 0, 0]);
+        for &(left, top, w, h, disposal) in frames {
+            // graphic control: the disposal, 10 hundredths
+            b.extend([0x21, 0xF9, 4, disposal << 2, 10, 0, 0, 0]);
+            b.push(0x2C);
+            for v in [left, top, w, h] {
+                b.extend(v.to_le_bytes());
+            }
+            b.push(0);
+            // LZW of 2-bit colors, 3-bit codes: "clear" before each pixel keeps the table from growing
+            let codes: Vec<u16> = (0..w as usize * h as usize).flat_map(|_| [4u16, 1]).chain([5]).collect();
+            let (mut data, mut acc, mut bits) = (Vec::new(), 0u32, 0);
+            for c in codes {
+                acc |= (c as u32) << bits;
+                bits += 3;
+                while bits >= 8 {
+                    data.push(acc as u8);
+                    acc >>= 8;
+                    bits -= 8;
+                }
+            }
+            if bits > 0 {
+                data.push(acc as u8);
+            }
+            b.push(2);
+            for chunk in data.chunks(255) {
+                b.push(chunk.len() as u8);
+                b.extend(chunk);
+            }
+            b.push(0);
+        }
+        b.push(0x3B);
+        b
+    }
+
+    /// A GIF whose frame sits right of its picture (a damaged or oddly made file chosen as the background) is shown, it
+    /// never stops the app: clearing that frame ("restore to background") used to cut the canvas backwards.
+    #[test]
+    fn a_gif_frame_outside_its_picture_does_not_crash() {
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let wic = wic().expect("WIC");
+        let d = std::env::temp_dir().join(format!("plume-music-test-gif-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        // a 4 x 4 picture; its first frame 6 pixels from the left edge, cleared after it is shown; then a normal frame
+        let path = d.join("outside.gif");
+        std::fs::write(&path, gif_bytes((4, 4), &[(6, 0, 2, 2, 2), (0, 0, 2, 2, 0)])).unwrap();
+        let mut g = Gif::open(&wic, &path).expect("the GIF opens");
+        assert_eq!((g.w, g.h, g.count), (4, 4, 2));
+        // its frames go round, twice; the one on the picture is drawn where it says (red, 2 x 2 at the top left)
+        let px = |g: &Gif, x: usize, y: usize| g.canvas[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].to_vec();
+        for _ in 0..2 {
+            assert!(g.advance(&wic).is_some());
+            assert_eq!(g.index, 1);
+            assert_eq!((px(&g, 0, 0), px(&g, 1, 1), px(&g, 2, 0), px(&g, 0, 2)), (vec![0, 0, 255, 255], vec![0, 0, 255, 255], vec![0; 4], vec![0; 4]));
+            assert!(g.advance(&wic).is_some());
+            assert_eq!(g.index, 0);
+            assert!(g.canvas.iter().all(|b| *b == 0), "the frame outside the picture draws nothing");
+        }
+        // a frame cleared at the right edge, and one far below: the same
+        let path = d.join("edges.gif");
+        std::fs::write(&path, gif_bytes((4, 4), &[(4, 1, 3, 3, 2), (1, 9, 2, 2, 2), (0, 0, 4, 4, 0)])).unwrap();
+        let mut g = Gif::open(&wic, &path).expect("the GIF opens");
+        for _ in 0..6 {
+            assert!(g.advance(&wic).is_some());
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A frame that says it is huge (16000 x 16000) on a small picture, with almost no data: only what shows on the
+    /// canvas is read. The whole frame was read at each of its turns (a gigabyte asked for, about a second on the
+    /// window's thread each time; more than the PC has free and the app stops).
+    #[test]
+    fn a_gif_frame_far_bigger_than_its_picture_is_read_only_where_it_shows() {
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let wic = wic().expect("WIC");
+        let d = std::env::temp_dir().join(format!("plume-music-test-gif-big-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let mut b = gif_bytes((4, 4), &[(0, 0, 2, 2, 0)]);
+        // the same file with a second frame of 16000 x 16000 whose data stops at once (clear, end)
+        b.pop();
+        b.extend([0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0]);
+        b.extend(16000u16.to_le_bytes());
+        b.extend(16000u16.to_le_bytes());
+        b.extend([0, 2, 1, 0x2C, 0, 0x3B]);
+        let path = d.join("huge.gif");
+        std::fs::write(&path, b).unwrap();
+        let mut g = Gif::open(&wic, &path).expect("the GIF opens");
+        let t0 = std::time::Instant::now();
+        // the huge frame comes twice
+        for k in 0..4 {
+            assert!(g.advance(&wic).is_some(), "frame {k}");
+        }
+        let took = t0.elapsed();
+        eprintln!("4 frames, 2 of them 16000 x 16000: {took:?}");
+        assert!(took < std::time::Duration::from_millis(800), "{took:?}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -9,7 +9,7 @@ mod paint;
 mod settings_view;
 
 use crate::{
-    edit::{self, Annot, Field, FieldValue, Kind, OutlineItem, PageGeom},
+    edit::{self, Annot, Field, FieldKind, FieldValue, Kind, OutlineItem, PageGeom},
     i18n::{fill, tr},
     render::{Job, LoadFail, Pixels, Renderer, Reply},
     settings::{Memory, Settings, Signature},
@@ -277,6 +277,11 @@ pub struct Menu {
     /// The settings' list of languages: the ids are language codes ("system" or a code of `plume_ui::lang::ALL`),
     /// the current one is checked.
     pub langs: bool,
+    /// The options of form field `field` (a drop-down list or a list box): the ids are unused, the items are the
+    /// options in order (then "Other value…" for a list one may type in), the chosen ones are checked.
+    pub field: Option<usize>,
+    /// The first item shown, when they do not all fit (the wheel scrolls them).
+    pub top: usize,
 }
 
 /// Colors of Plume PDF: plume-ui's theme (the Plume look), with the accent of the app's icon. Only the paper of
@@ -1014,6 +1019,10 @@ impl App {
         let old = t.ver;
         t.ver = ver;
         t.render_pw = None;
+        // the fields are read again below: options shown for one of them would no longer match
+        if self.menu.as_ref().is_some_and(|m| m.field.is_some()) {
+            self.menu = None;
+        }
         t.geoms = edit::geometries(doc);
         t.outline = edit::outline(doc);
         t.fields = edit::fields(doc);
@@ -1710,7 +1719,8 @@ impl App {
 
     pub fn set_field(&mut self, i: usize, v: FieldValue, cx: &mut Cx) {
         let Some(t) = self.tabs.get_mut(self.cur) else { return };
-        let Some(f) = t.fields.get(i) else { return };
+        // a read-only field keeps the value its author gave it
+        let Some(f) = t.fields.get(i).filter(|f| !f.locked()) else { return };
         let id = f.id;
         let snap = Undo::Fields(t.values.clone());
         t.undo.push(snap);
@@ -1723,7 +1733,69 @@ impl App {
     pub fn field_value(&self, i: usize) -> Option<FieldValue> {
         let t = self.tab()?;
         let f = t.fields.get(i)?;
-        Some(t.values.get(&f.id).cloned().unwrap_or(if f.check { FieldValue::Check(f.on) } else { FieldValue::Text(f.value.clone()) }))
+        t.values.get(&f.id).cloned().or_else(|| edit::current(&t.fields, i))
+    }
+
+    /// A click on form field `i`: a checkbox turns, a radio button is chosen, a text field opens for typing, a
+    /// drop-down list or a list box shows its options.
+    pub fn click_field(&mut self, i: usize, cx: &mut Cx) {
+        let Some(f) = self.tab().and_then(|t| t.fields.get(i)).filter(|f| !f.locked()).cloned() else { return };
+        let Some(cur) = self.field_value(i) else { return };
+        match (f.kind, cur) {
+            (FieldKind::Check, FieldValue::Check(on)) => self.set_field(i, FieldValue::Check(!on), cx),
+            (FieldKind::Radio, cur) => {
+                if let Some(v) = edit::radio_click(&f, &cur) {
+                    self.set_field(i, v, cx);
+                }
+            }
+            (FieldKind::Combo | FieldKind::List, _) => self.open_choice_menu(i, cx),
+            _ => {
+                self.edit_for = Some(EditFor::Field(i));
+                self.edit_shown = None;
+            }
+        }
+    }
+
+    /// The options of a drop-down list or a list box, under it.
+    fn open_choice_menu(&mut self, i: usize, cx: &mut Cx) {
+        let Some(f) = self.tab().and_then(|t| t.fields.get(i)).cloned() else { return };
+        let r = self.view_rect_screen(f.page, self.tab().map(|t| t.geom(f.page)).unwrap_or_default().view_rect(f.rect));
+        let mut items: Vec<(String, &'static str)> = f.options.iter().map(|o| (if o.1.is_empty() { o.0.clone() } else { o.1.clone() }, "")).collect();
+        if f.typed() {
+            items.push((tr("Other value…").to_string(), ""));
+        }
+        if items.is_empty() {
+            return;
+        }
+        // the first option chosen is in view
+        let top = match self.field_value(i) {
+            Some(FieldValue::Choice(v)) => v.first().copied().unwrap_or(0),
+            _ => 0,
+        };
+        self.menu = Some(Menu { x: r.x, y: r.bottom() + 2.0, items, more: false, langs: false, field: Some(i), top });
+        cx.repaint();
+    }
+
+    /// Item `k` of the options shown for field `i`.
+    fn pick_choice(&mut self, i: usize, k: usize, menu: Menu, cx: &mut Cx) {
+        let Some(f) = self.tab().and_then(|t| t.fields.get(i)).cloned() else { return };
+        if k >= f.options.len() {
+            // "Other value…": typed in the field itself
+            if f.typed() {
+                self.edit_for = Some(EditFor::Field(i));
+                self.edit_shown = None;
+            }
+            return;
+        }
+        let cur = self.field_value(i).unwrap_or(FieldValue::Choice(Vec::new()));
+        let v = edit::choice_pick(&f, &cur, k);
+        if v != cur {
+            self.set_field(i, v, cx);
+        }
+        // several may be chosen: the list stays open for the next one
+        if f.multi() {
+            self.menu = Some(menu);
+        }
     }
 
     // ───────────────────────── search ─────────────────────────
@@ -1828,20 +1900,15 @@ impl App {
                 self.edit_for = Some(EditFor::Search);
                 self.edit_shown = None;
             }
-            Hit::Field(i) => match self.field_value(i) {
-                Some(FieldValue::Check(on)) => self.set_field(i, FieldValue::Check(!on), cx),
-                Some(FieldValue::Text(_)) => {
-                    self.edit_for = Some(EditFor::Field(i));
-                    self.edit_shown = None;
-                }
-                None => {}
-            },
+            Hit::Field(i) => self.click_field(i, cx),
             Hit::Menu(i) => {
                 if let Some(m) = self.menu.take()
-                    && let Some((_, id)) = m.items.get(i)
+                    && let Some(&(_, id)) = m.items.get(i)
                 {
-                    if m.langs {
-                        self.set.lang = (*id).into();
+                    if let Some(field) = m.field {
+                        self.pick_choice(field, i, m, cx);
+                    } else if m.langs {
+                        self.set.lang = id.into();
                         self.settings_changed(cx);
                     } else {
                         self.button(id, p, cx);
@@ -1950,7 +2017,7 @@ impl App {
                 if self.tab().is_none() {
                     items = vec![(tr("Merge PDFs…").into(), "merge"), (tr("New signature…").into(), "new_signature")];
                 }
-                self.menu = Some(Menu { x: p.x - 200.0, y: TITLE_H + BAR_H - 4.0, items, more: true, langs: false });
+                self.menu = Some(Menu { x: p.x - 200.0, y: TITLE_H + BAR_H - 4.0, items, more: true, langs: false, field: None, top: 0 });
             }
             "merge" => self.ask_merge(cx),
             "split" => {
@@ -2265,7 +2332,7 @@ impl App {
             ],
             _ => return,
         };
-        self.menu = Some(Menu { x: p.x, y: p.y, items, more: false, langs: false });
+        self.menu = Some(Menu { x: p.x, y: p.y, items, more: false, langs: false, field: None, top: 0 });
         cx.repaint();
     }
 
@@ -2331,6 +2398,13 @@ impl App {
 
     fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx) {
         if self.modal.is_some() {
+            return;
+        }
+        // a long list of options scrolls (`paint_menu` keeps it within its items)
+        if let Some(m) = self.menu.as_mut() {
+            let step = (dy.abs() * 3.0).round().max(1.0) as usize;
+            m.top = if dy > 0.0 { m.top.saturating_sub(step) } else { m.top + step };
+            cx.repaint();
             return;
         }
         if self.settings_open {

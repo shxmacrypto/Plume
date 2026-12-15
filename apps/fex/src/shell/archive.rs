@@ -64,6 +64,15 @@ pub enum Failure {
     Grew,
     /// La place libre allait manquer : extraction arrêtée, rien n'est gardé.
     DiskFull,
+    /// L'archive est protégée et compressée d'une façon que ce programme ne sait pas défaire.
+    LockedMethod,
+    /// L'archive est protégée, dans un genre que ce programme ne sait pas ouvrir.
+    Locked,
+    /// UnRAR : somme de contrôle fausse (archive abîmée, ou mauvais mot de passe d'un RAR d'ancien format).
+    DamagedOrWrong,
+    /// UnRAR a échoué avec ce code ; Rar a échoué à créer l'archive avec ce code.
+    WinRar(i32),
+    RarCreate(i32),
     Message(String),
 }
 
@@ -364,11 +373,17 @@ fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -
     let mut zip = match open() {
         Ok(z) => z,
         // une archive que cette bibliothèque ne comprend pas : bsdtar dira ce qu'il en est
-        Err(_) => return tar_extract(archive, dest, cap),
+        Err(_) => return tar_extract(archive, dest, cap).map_err(locked_by_tar),
     };
     let encrypted = (0..zip.len()).any(|i| zip.by_index_raw(i).is_ok_and(|f| f.encrypted()));
     if !encrypted {
         return tar_extract(archive, dest, cap);
+    }
+    // protégée, elle s'extrait ici, entrée par entrée : une méthode de compression que cette bibliothèque ne connaît
+    // pas se dit tout de suite, plutôt qu'après avoir demandé le mot de passe pour rien
+    let known = |m: CompressionMethod| matches!(m, CompressionMethod::Stored | CompressionMethod::Deflated);
+    if (0..zip.len()).any(|i| zip.by_index_raw(i).is_ok_and(|f| !known(f.compression()))) {
+        return Err(Failure::LockedMethod);
     }
     let Some(password) = password else { return Err(Failure::NeedPassword) };
     // ce qui peut encore être écrit, toutes entrées comprises
@@ -422,7 +437,7 @@ fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) ->
         // un mot de passe a été donné et l'en-tête ne se lit pas : sans mot de passe, il en demanderait un ?
         Err(_) if password.is_some() && matches!(open(Password::empty()), Err(E::PasswordRequired)) => return Err(Failure::WrongPassword),
         // une archive que cette bibliothèque ne comprend pas : bsdtar dira ce qu'il en est
-        Err(_) => return tar_extract(archive, dest, cap),
+        Err(_) => return tar_extract(archive, dest, cap).map_err(locked_by_tar),
     };
     if !encrypted {
         return tar_extract(archive, dest, cap);
@@ -439,10 +454,17 @@ fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) ->
     if hit.get() {
         return Err(cap.over(cap.limit().saturating_add(1)));
     }
-    match r {
-        Ok(()) => Ok(()),
-        Err(E::MaybeBadPassword(_) | E::ChecksumVerificationFailed | E::PasswordRequired) => Err(Failure::WrongPassword),
-        Err(e) => Err(Failure::Message(e.to_string())),
+    r.map_err(seven_failure)
+}
+
+/// Ce que devient une erreur de la bibliothèque 7z pendant l'extraction d'une archive protégée.
+fn seven_failure(e: sevenz_rust2::Error) -> Failure {
+    use sevenz_rust2::Error as E;
+    match e {
+        E::MaybeBadPassword(_) | E::ChecksumVerificationFailed | E::PasswordRequired => Failure::WrongPassword,
+        // une méthode de compression que cette bibliothèque ne connaît pas (ou qu'elle n'a pas ici)
+        E::UnsupportedCompressionMethod(_) | E::ExternalUnsupported => Failure::LockedMethod,
+        e => Failure::Message(e.to_string()),
     }
 }
 
@@ -451,9 +473,7 @@ fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) ->
 fn extract_rar(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> {
     let Some(password) = password else {
         return match tar_extract(archive, dest, cap) {
-            Err(Failure::Message(msg)) if msg.to_lowercase().contains("ncrypt") => {
-                Err(if winrar().is_some() { Failure::NeedPassword } else { Failure::NeedWinRar })
-            }
+            Err(Failure::Message(msg)) if says_locked(&msg) => Err(if winrar().is_some() { Failure::NeedPassword } else { Failure::NeedWinRar }),
             other => other,
         };
     };
@@ -472,9 +492,33 @@ fn extract_rar(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -
         (11, _) | (12, _) => Err(Failure::WrongPassword),
         // 3 : somme de contrôle fausse. Archive abîmée, ou mauvais mot de passe sur un RAR d'ancien format :
         // on ne peut pas trancher, et redemander sans fin le mot de passe d'une archive abîmée n'aiderait personne
-        (3, _) => Err(Failure::Message("The archive is damaged, or the password is wrong.".to_string())),
-        (code, _) => Err(Failure::Message(format!("WinRAR could not extract this archive (error {code})."))),
+        (3, _) => Err(Failure::DamagedOrWrong),
+        (code, _) => Err(Failure::WinRar(code)),
     }
+}
+
+/// Ce que tar.exe a répondu dit-il que l'archive est protégée par un mot de passe ?
+fn says_locked(msg: &str) -> bool {
+    let low = msg.to_lowercase();
+    low.contains("ncrypt") || low.contains("passphrase")
+}
+
+/// Un échec de tar.exe qui vient d'une protection qu'il ne sait pas ouvrir devient `Locked` (un texte traduit, plutôt
+/// que sa phrase en anglais).
+fn locked_by_tar(f: Failure) -> Failure {
+    match f {
+        Failure::Message(msg) if says_locked(&msg) => Failure::Locked,
+        other => other,
+    }
+}
+
+/// Vide un dossier d'extraction neuf (ce qu'une tentative manquée y a laissé), avant une autre tentative.
+fn empty_dir(dest: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(dest)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() { std::fs::remove_dir_all(entry.path())? } else { std::fs::remove_file(entry.path())? }
+    }
+    Ok(())
 }
 
 fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room) -> Result<(), Failure> {
@@ -489,17 +533,15 @@ fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room) 
         Kind::Zip => extract_zip(archive, dest, password, &cap),
         Kind::Rar => extract_rar(archive, dest, password, &cap),
         Kind::SevenZ => extract_7z(archive, dest, password, &cap),
-        Kind::Other => tar_extract(archive, dest, &cap).map_err(|f| match f {
-            Failure::Message(msg) => {
-                let low = msg.to_lowercase();
-                if low.contains("ncrypt") || low.contains("passphrase") {
-                    Failure::Message("This kind of password-protected archive is not supported yet.".to_string())
-                } else {
-                    Failure::Message(msg)
-                }
+        Kind::Other => match tar_extract(archive, dest, &cap).map_err(locked_by_tar) {
+            // protégée, sans la signature d'un ZIP au début : un ZIP derrière d'autres données (une archive
+            // auto-extractible renommée en .zip) s'ouvre comme un ZIP
+            Err(Failure::Locked) if File::open(archive).is_ok_and(|f| ZipArchive::new(BufReader::new(f)).is_ok()) => {
+                empty_dir(dest)?;
+                extract_zip(archive, dest, password, &cap)
             }
             other => other,
-        }),
+        },
     }
 }
 
@@ -519,15 +561,18 @@ fn extract_new_in(archive: &Path, dest: &Path, password: Option<&str>, room: Roo
     r
 }
 
-/// Range le contenu de `from` dans `to` sans rien écraser : ce qui existe déjà reste tel quel.
+/// Range le contenu de `from` dans `to` sans rien écraser : ce qui existe déjà reste tel quel. Un lien ou une
+/// jonction déjà là compte comme un nom pris : on n'y entre jamais (il mènerait hors du dossier choisi).
 fn merge(from: &Path, to: &Path) -> io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
-        if !target.exists() {
-            std::fs::rename(entry.path(), &target)?;
-        } else if target.is_dir() && entry.file_type()?.is_dir() {
-            merge(&entry.path(), &target)?;
+        match std::fs::symlink_metadata(&target) {
+            // rien de ce nom, pas même un lien cassé : l'élément y va
+            Err(_) => std::fs::rename(entry.path(), &target)?,
+            // un vrai dossier des deux côtés (`is_dir` est faux pour un lien ou une jonction) : leurs contenus se mêlent
+            Ok(m) if m.is_dir() && entry.file_type()?.is_dir() => merge(&entry.path(), &target)?,
+            Ok(_) => {}
         }
     }
     Ok(())
@@ -643,8 +688,8 @@ fn seven_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Res
     sz.finish().map_err(|e| e.to_string())?.flush().map_err(|e| e.to_string())
 }
 
-fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Result<(), String> {
-    let Some((rar, _)) = winrar() else { return Err("WinRAR is not installed.".to_string()) };
+fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Result<(), Failure> {
+    let Some((rar, _)) = winrar() else { return Err(Failure::NeedWinRar) };
     let mut cmd = Command::new(rar);
     // a : ajouter (un dossier vient avec tout son contenu) ; -hp : contenu et noms de fichiers chiffrés.
     // Pas de -r : il ferait aussi chercher chaque nom de fichier dans tous les sous-dossiers.
@@ -660,16 +705,16 @@ fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Resul
     }
     match run(&mut cmd, password.is_ascii().then_some(password)) {
         Ok((0, _)) => Ok(()),
-        Ok((code, _)) => Err(format!("WinRAR could not create the archive (error {code}).")),
-        Err(e) => Err(e.to_string()),
+        Ok((code, _)) => Err(Failure::RarCreate(code)),
+        Err(e) => Err(e.into()),
     }
 }
 
 /// Compresse les éléments `names` du dossier `dir` dans `out`, protégé par `password`.
-pub fn compress_locked(out: &Path, dir: &Path, names: &[String], password: &str, format: Format) -> Result<(), String> {
+pub fn compress_locked(out: &Path, dir: &Path, names: &[String], password: &str, format: Format) -> Result<(), Failure> {
     let r = match format {
-        Format::Zip => zip_locked(out, dir, names, password),
-        Format::SevenZ => seven_locked(out, dir, names, password),
+        Format::Zip => zip_locked(out, dir, names, password).map_err(Failure::Message),
+        Format::SevenZ => seven_locked(out, dir, names, password).map_err(Failure::Message),
         Format::Rar => rar_locked(out, dir, names, password),
     };
     if r.is_err() {
@@ -932,6 +977,245 @@ mod tests {
         assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope")), Err(Failure::WrongPassword));
         extract_new(&archive, &dir.join("a"), Some("pw")).unwrap();
         assert_eq!(std::fs::read(dir.join("a").join("Dossier").join("été.txt")).unwrap(), b"bonjour");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A ZIP of `Dossier\plain.txt` written by Windows' own tar.exe (bsdtar), protected with `encryption`
+    /// (`zipcrypt`: the old ZIP protection, `aes256`) and compressed with `method` (deflate, bzip2, lzma, xz, zstd).
+    fn bsdtar_zip(dir: &Path, name: &str, encryption: &str, method: &str) -> PathBuf {
+        let out = dir.join(name);
+        let mut cmd = Command::new(tar().unwrap());
+        cmd.args(["--format", "zip", "--options"]).arg(format!("zip:encryption={encryption},zip:compression={method}"));
+        cmd.args(["--passphrase", "pw", "-cf"]).arg(&out).arg("-C").arg(dir.join("Dossier")).arg("plain.txt");
+        let (code, err) = run(&mut cmd, None).unwrap();
+        assert_eq!(code, 0, "{err}");
+        out
+    }
+
+    /// Night item 3: what a password-protected archive gets, kind by kind. A ZIP (old protection or AES, as other
+    /// programs write it) asks for its password and opens with it; a protected ZIP whose compression this program
+    /// cannot unpack says so at once (no password asked for nothing); a protected ZIP behind other data (a
+    /// self-extracting archive renamed .zip) is still a ZIP. And what tar.exe says of the protected archives it
+    /// cannot open (RAR without WinRAR, a 7z it does not know) is recognised word for word.
+    #[test]
+    fn every_kind_of_locked_archive_gets_the_right_answer() {
+        let dir = scratch("kinds");
+        std::fs::write(dir.join("Dossier").join("plain.txt"), b"bonjour").unwrap();
+        let out = dir.join("o");
+        for enc in ["zipcrypt", "aes256"] {
+            let z = bsdtar_zip(&dir, &format!("{enc}.zip"), enc, "deflate");
+            assert_eq!(extract_new(&z, &out, None), Err(Failure::NeedPassword), "{enc}");
+            assert_eq!(extract_new(&z, &out, Some("nope")), Err(Failure::WrongPassword), "{enc}");
+            extract_new(&z, &out, Some("pw")).unwrap();
+            assert_eq!(std::fs::read(out.join("plain.txt")).unwrap(), b"bonjour", "{enc}");
+            std::fs::remove_dir_all(&out).unwrap();
+        }
+        for method in ["bzip2", "lzma", "xz", "zstd"] {
+            let z = bsdtar_zip(&dir, &format!("aes-{method}.zip"), "aes256", method);
+            assert_eq!(extract_new(&z, &out, None), Err(Failure::LockedMethod), "{method}");
+            assert_eq!(extract_new(&z, &out, Some("pw")), Err(Failure::LockedMethod), "{method}");
+            assert!(!out.exists(), "{method}: nothing left behind");
+        }
+        let z = bsdtar_zip(&dir, "inner.zip", "aes256", "deflate");
+        let mut raw = b"MZ".to_vec();
+        raw.extend(std::iter::repeat_n(0x90u8, 4000));
+        raw.extend(std::fs::read(&z).unwrap());
+        let sfx = dir.join("sfx.zip");
+        std::fs::write(&sfx, raw).unwrap();
+        assert_eq!(extract_new(&sfx, &out, None), Err(Failure::NeedPassword));
+        extract_new(&sfx, &out, Some("pw")).unwrap();
+        assert_eq!(std::fs::read(out.join("plain.txt")).unwrap(), b"bonjour");
+        std::fs::remove_dir_all(&out).unwrap();
+        // a protected ZIP that this library cannot read (its table of contents is cut off): tar.exe says it is
+        // protected, and that becomes the (translated) answer, not tar.exe's own English sentence
+        let raw = std::fs::read(&z).unwrap();
+        let cut = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        let broken = dir.join("broken.zip");
+        std::fs::write(&broken, &raw[..cut]).unwrap();
+        assert_eq!(extract_new(&broken, &out, None), Err(Failure::Locked));
+        assert!(!out.exists());
+        // a protected 7z behind a self-extractor (names hidden): not a ZIP, a kind that cannot be opened here
+        let seven = dir.join("locked.7z");
+        compress_locked(&seven, &dir.join("Dossier"), &["plain.txt".to_string()], "pw", Format::SevenZ).unwrap();
+        let mut raw = b"MZ".to_vec();
+        raw.resize(0x30000, 0);
+        raw.extend(std::fs::read(&seven).unwrap());
+        let sfx7 = dir.join("sfx7.7z");
+        std::fs::write(&sfx7, raw).unwrap();
+        assert_eq!(extract_new(&sfx7, &out, None), Err(Failure::Locked));
+        assert!(!out.exists());
+        // the 7z library's errors, once the password is given
+        assert_eq!(seven_failure(sevenz_rust2::Error::UnsupportedCompressionMethod("ZSTD".into())), Failure::LockedMethod);
+        assert_eq!(seven_failure(sevenz_rust2::Error::ChecksumVerificationFailed), Failure::WrongPassword);
+        for said in [
+            "src/a.txt: Reading encrypted data is not currently supported: Illegal byte sequence",
+            "Encryption is not supported",
+            "Couldn't read passphrase: No such file or directory",
+            "Passphrase required for this entry",
+            "The archive header is encrypted, but currently not supported",
+        ] {
+            assert!(says_locked(said), "{said}");
+        }
+        for said in ["Unrecognized archive format", "Truncated input file (needed 512 bytes, only 0 available)", "Damaged tar archive"] {
+            assert!(!says_locked(said), "{said}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Extract here" never writes through a junction (or a link) already in the folder: the files would land in
+    /// the folder it leads to, outside the one chosen.
+    #[test]
+    fn extract_here_never_goes_through_a_junction() {
+        let dir = scratch("junction");
+        let archive = dir.join("a.zip");
+        compress(&archive, &dir, &["Dossier".to_string()]).unwrap();
+        let (here, elsewhere) = (dir.join("here"), dir.join("elsewhere"));
+        std::fs::create_dir(&here).unwrap();
+        std::fs::create_dir(&elsewhere).unwrap();
+        // mklink /J needs no administrator rights
+        let made = Command::new("cmd").arg("/c").arg("mklink").arg("/J").arg(here.join("Dossier")).arg(&elsewhere).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stdout));
+        extract_here(&archive, &here, None).unwrap();
+        assert!(list(&elsewhere).is_empty(), "written through the junction: {:?}", list(&elsewhere));
+        assert_eq!(list(&here), ["Dossier"]);
+        std::fs::remove_dir(here.join("Dossier")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One entry of a tar archive (ustar), written by hand so that it can hold what no honest tool writes.
+    fn tar_entry(out: &mut Vec<u8>, name: &str, kind: u8, link: &str, data: &[u8]) {
+        let mut h = [0u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[100..107].copy_from_slice(b"0000644");
+        h[108..115].copy_from_slice(b"0000000");
+        h[116..123].copy_from_slice(b"0000000");
+        h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        h[136..147].copy_from_slice(b"14720000000");
+        h[156] = kind;
+        h[157..157 + link.len()].copy_from_slice(link.as_bytes());
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        h[148..156].copy_from_slice(b"        ");
+        let sum: u32 = h.iter().map(|&b| b as u32).sum();
+        h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        out.extend_from_slice(&h);
+        out.extend_from_slice(data);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+
+    /// Archives made to write outside the folder they are extracted to: `..`, absolute paths, a hard link to a file
+    /// outside then that name written again, a link to a folder outside then a file through it; as a tar (tar.exe)
+    /// and as ZIP files (tar.exe, and this program's own reader for a protected one). Nothing lands outside, nothing
+    /// outside changes, whether extracted to a new folder or "here".
+    #[test]
+    fn nothing_escapes_the_folder_it_is_extracted_to() {
+        let dir = scratch("escape");
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, b"precious").unwrap();
+        let outside = dir.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        let abs = |p: &Path| p.display().to_string().replace('\\', "/");
+        let mut t = Vec::new();
+        tar_entry(&mut t, "../escape1.txt", b'0', "", b"x");
+        tar_entry(&mut t, "../../escape2.txt", b'0', "", b"x");
+        tar_entry(&mut t, &abs(&dir.join("escape3.txt")), b'0', "", b"x");
+        tar_entry(&mut t, "hard.txt", b'1', &abs(&victim), b"");
+        tar_entry(&mut t, "hard.txt", b'0', "", b"pwned");
+        tar_entry(&mut t, "hard2.txt", b'1', "../victim.txt", b"");
+        tar_entry(&mut t, "hard2.txt", b'0', "", b"pwned");
+        tar_entry(&mut t, "link", b'2', &abs(&outside), b"");
+        tar_entry(&mut t, "link/through.txt", b'0', "", b"x");
+        tar_entry(&mut t, "fine.txt", b'0', "", b"ok");
+        t.extend_from_slice(&[0u8; 1024]);
+        let tar_file = dir.join("evil.tar");
+        std::fs::write(&tar_file, &t).unwrap();
+        let zip_file = |name: &str, pw: Option<&str>| {
+            let out = dir.join(name);
+            let mut zip = ZipWriter::new(BufWriter::new(File::create(&out).unwrap()));
+            for entry in ["../escape1.txt", "../../escape2.txt", "fine.txt"] {
+                let mut o = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+                if let Some(pw) = pw {
+                    o = o.with_aes_encryption(AesMode::Aes256, pw);
+                }
+                zip.start_file(entry, o).unwrap();
+                zip.write_all(b"x").unwrap();
+            }
+            zip.finish().unwrap().flush().unwrap();
+            out
+        };
+        let plain = zip_file("evil.zip", None);
+        let locked = zip_file("evil-locked.zip", Some("pw"));
+        let untouched = |what: &str| {
+            for name in ["escape1.txt", "escape2.txt", "escape3.txt"] {
+                assert!(!dir.join(name).exists() && !dir.parent().unwrap().join(name).exists(), "{what}: {name} escaped");
+            }
+            assert_eq!(std::fs::read(&victim).unwrap(), b"precious", "{what}: the file outside was changed");
+            assert!(list(&outside).is_empty(), "{what}: written through a link");
+        };
+        for (archive, pw) in [(&tar_file, None), (&plain, None), (&locked, Some("pw"))] {
+            let what = archive.file_name().unwrap().to_string_lossy().into_owned();
+            let to = dir.join("new");
+            let _ = extract_new(archive, &to, pw);
+            untouched(&format!("{what}, new folder"));
+            let _ = std::fs::remove_dir_all(&to);
+            let here = dir.join("here").join("deeper");
+            std::fs::create_dir_all(&here).unwrap();
+            let _ = extract_here(archive, &here, pw);
+            untouched(&format!("{what}, here"));
+            assert!(!dir.join("here").join("escape1.txt").exists(), "{what}: here, escaped one level");
+            let _ = std::fs::remove_dir_all(dir.join("here"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Damaged archives (cut short, bytes changed) are read by this program itself for ZIP and 7z (their table of
+    /// contents always, their content when protected): whatever the damage, an error comes back, never a crash
+    /// (the release build stops the whole program on a panic).
+    #[test]
+    fn damaged_archives_never_crash() {
+        let dir = scratch("damaged");
+        let names = ["Dossier".to_string(), "-odd name.txt".to_string()];
+        let mut samples = vec![];
+        for (name, pw) in [("plain.zip", None), ("locked.zip", Some("pw")), ("plain.7z", None), ("locked.7z", Some("pw"))] {
+            let out = dir.join(name);
+            match pw {
+                Some(pw) => compress_locked(&out, &dir, &names, pw, if name.ends_with("zip") { Format::Zip } else { Format::SevenZ }).unwrap(),
+                None => compress(&out, &dir, &names).unwrap(),
+            }
+            samples.push((std::fs::read(&out).unwrap(), pw));
+        }
+        // a small deterministic generator: the same damage at each run
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let bad = dir.join("bad.zip");
+        let bad7 = dir.join("bad.7z");
+        let mut tried = 0;
+        for (raw, pw) in &samples {
+            for k in 0..40 {
+                let mut b = raw.clone();
+                if k % 4 == 0 {
+                    b.truncate((next() as usize) % b.len());
+                } else {
+                    for _ in 0..1 + k % 5 {
+                        let at = (next() as usize) % b.len();
+                        b[at] = next() as u8;
+                    }
+                }
+                let file = if raw.starts_with(b"PK") { &bad } else { &bad7 };
+                std::fs::write(file, &b).unwrap();
+                let out = dir.join("out");
+                let _ = extract_new(file, &out, None);
+                let _ = extract_new(file, &out, *pw);
+                let _ = std::fs::remove_dir_all(&out);
+                tried += 1;
+            }
+        }
+        assert_eq!(tried, 160);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -2,6 +2,7 @@
 //! build, and only when PLUME_MUSIC_TEST_PORT is set. One JSON command per line on 127.0.0.1, one answer per line.
 //!   {"cmd":"state"}                        the window's state
 //!   {"cmd":"hits"}                         clickable elements and their rectangles
+//!   {"cmd":"laid"}                         texts laid out in the last image, their boxes and measured sizes
 //!   {"cmd":"click","id":"Nav(Songs)"}      a click on an element (its name as `hits` gives it)
 //!   {"cmd":"rclick","id":"Row(0)"}         a right click
 //!   {"cmd":"type","text":"…"}              text in the open field (search, dialog)
@@ -17,6 +18,7 @@
 //!   {"cmd":"now_at","p":0.5}               holds "Now playing" in the middle of its opening
 //!   {"cmd":"frames"}                       the images of the last movement
 //!   {"cmd":"jam"}                          the Jam, and how far the sound is from where it should be
+//!   {"cmd":"phone","do":"pair"}            Settings > Phone (ui/phone.rs): on, off, pair, close, yes, no, remove
 //!   {"cmd":"open","text":"…"}              what the command line or a link gives
 //!   {"cmd":"others"}                       the lyrics to choose from (never their words)
 //!   {"cmd":"wheel","x":1,"y":1,"dy":-3}    the mouse wheel (the page scrolls smoothly)
@@ -28,6 +30,7 @@
 //!   {"cmd":"outputs","set":"id|name|bt|on;…","default":"id","bt":"ok"}   "Play on": pretended outputs changed (a test
 //!                                          started with PLUME_MUSIC_FAKE_OUTPUTS), what the engine plays to
 //!   {"cmd":"ma"}                           artists' pages (fetches, lists), the queue's list (scroll, pick), the radio of a search
+//!   {"cmd":"media","button":"pause"}       a button of Windows' media controls (play, pause, next, previous)
 
 use crate::ui::{App, View};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -234,6 +237,7 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "id": id })
                 }
                 "jam" => crate::ui::jam::state(app),
+                "phone" => crate::ui::phone::hook(app, &cmd, cx),
                 // artists' pages, the queue's order, the radio after a search
                 "ma" => app.ma_state(),
                 "outputs" => outputs(app, &cmd),
@@ -270,6 +274,8 @@ fn run(sender: &Sender, line: &str) -> String {
                     "list": o.list.iter().map(|f| json!({ "source": f.source, "title": f.title, "artist": f.artist, "dur": f.dur, "synced": f.synced, "fit": format!("{:?}", f.fit) })).collect::<Vec<_>>(),
                 }))),
                 "menu" => json!(app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>())),
+                // the texts laid out in the last image (long languages): what, text, box, measured width (or height)
+                "laid" => json!(app.laid.iter().map(|(w, t, r, m)| json!({ "what": w, "text": t, "box": [r.x, r.y, r.w, r.h], "m": m })).collect::<Vec<_>>()),
                 "search" => {
                     app.query = cmd["q"].as_str().unwrap_or("").to_string();
                     app.go(View::Search, cx);
@@ -412,6 +418,25 @@ fn run(sender: &Sender, line: &str) -> String {
                     }
                     v
                 }
+                // a button of Windows' media controls, as its ButtonPressed event gives it: {"button": "play"}
+                // (play, pause, next, previous); never a real key press
+                "media" => {
+                    use windows::Media::SystemMediaTransportControlsButton as B;
+                    let b = match cmd["button"].as_str().unwrap_or("") {
+                        "play" => Some(B::Play),
+                        "pause" => Some(B::Pause),
+                        "next" => Some(B::Next),
+                        "previous" => Some(B::Previous),
+                        _ => None,
+                    };
+                    match b {
+                        Some(b) => {
+                            crate::smtc::pressed(app, b, cx);
+                            json!({ "ok": true, "playing": app.st.playing })
+                        }
+                        None => json!({ "error": "no such button" }),
+                    }
+                }
                 // the queue changed by something else while a menu stays open (a Jam's op, the radio): {"remove": i}
                 // takes the song at place i out, {"add": key} puts a song at the end
                 "queue_change" => {
@@ -446,6 +471,8 @@ fn state(app: &mut App) -> Value {
     v["modal_box"] = json!([b.x, b.y, b.w, b.h]);
     v["output"] = json!(app.st.output);
     v["following"] = json!(app.st.following);
+    // the song in Windows' media overlay (Settings > Notifications)
+    v["smtc"] = json!(app.smtc.as_ref().is_some_and(|s| s.enabled()));
     v
 }
 

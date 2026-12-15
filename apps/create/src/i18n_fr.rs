@@ -256,6 +256,22 @@ fn fr(en: &'static str) -> &'static str {
         "Select a photo or painting layer first" => "Choisissez d'abord une photo ou un calque de peinture",
         "Layers in different groups cannot be grouped" => "Des calques de groupes différents ne peuvent pas être groupés",
         "Windows has no codec for this format" => "Windows n'a pas de codec pour ce format",
+        "Drop pictures or a Plume Create project here" => "Déposez ici des images ou un projet Plume Create",
+        "Copy" => "Copier",
+        "Paste" => "Coller",
+        "Copy / cut / paste" => "Copier / couper / coller",
+        "Copied" => "Copié",
+        "Nothing to copy" => "Rien à copier",
+        "Could not use the clipboard" => "Le presse-papiers n'est pas disponible",
+        "The clipboard holds no picture" => "Le presse-papiers ne contient pas d'image",
+        "Pasted picture" => "Image collée",
+        "Save the changes?" => "Enregistrer les modifications ?",
+        "{a} has changes that are not saved yet." => "{a} contient des modifications pas encore enregistrées.",
+        "Save" => "Enregistrer",
+        "Don't save" => "Ne pas enregistrer",
+        "Opened. Values that could not be read were set back to their default: {a}. Nothing else was lost." => {
+            "Ouvert. Valeurs illisibles remises par défaut : {a}. Rien d'autre n'a été perdu."
+        }
         _ => en,
     }
 }

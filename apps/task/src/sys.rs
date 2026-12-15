@@ -215,13 +215,14 @@ pub fn memory() -> Mem {
     }
 }
 
-/// Bytes received and sent by the network adapters that are up (loopback and virtual filters left out).
-pub fn net_bytes() -> (u64, u64) {
+/// The network adapters that are up (loopback and virtual filters left out), each with the bytes it received and
+/// sent since Windows started: (adapter, received, sent). See [`crate::model::net_delta`].
+pub fn net_counters() -> Vec<(u64, u64, u64)> {
     let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
     if unsafe { GetIfTable2(&mut table) }.is_err() || table.is_null() {
-        return (0, 0);
+        return Vec::new();
     }
-    let (mut rx, mut tx) = (0u64, 0u64);
+    let mut out = Vec::new();
     unsafe {
         let t = &*table;
         let rows = std::slice::from_raw_parts(t.Table.as_ptr(), t.NumEntries as usize);
@@ -231,12 +232,11 @@ pub fn net_bytes() -> (u64, u64) {
             if r.Type == 24 || !hardware || r.OperStatus != IF_OPER_STATUS(IfOperStatusUp.0) {
                 continue;
             }
-            rx += r.InOctets;
-            tx += r.OutOctets;
+            out.push((r.InterfaceLuid.Value, r.InOctets, r.OutOctets));
         }
         FreeMibTable(table as *const c_void);
     }
-    (rx, tx)
+    out
 }
 
 /// Processes that own a visible window on the taskbar (apps, as opposed to background processes).
@@ -420,21 +420,67 @@ pub fn can_end(pid: u32, session: u32) -> Result<(), Why> {
     if open(pid, PROCESS_TERMINATE).is_some() {
         return Ok(());
     }
-    let Some(h) = open(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
-        return Err(if session == 0 { Why::Service } else { Why::System });
-    };
-    let mut token = HANDLE::default();
-    if unsafe { OpenProcessToken(h.0, TOKEN_QUERY, &mut token) }.is_ok() {
-        let token = Handle(token);
-        let mut e = TOKEN_ELEVATION::default();
-        let mut n = 0u32;
-        let ok =
-            unsafe { GetTokenInformation(token.0, TokenElevation, Some(&mut e as *mut _ as *mut c_void), size_of::<TOKEN_ELEVATION>() as u32, &mut n) }.is_ok();
-        if ok && e.TokenIsElevated != 0 {
-            return Err(if session == 0 { Why::Service } else { Why::Elevated });
-        }
+    let target_elevated = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).and_then(|h| token_elevated(h.0)).unwrap_or(false);
+    Err(why_blocked(session, target_elevated, elevated()))
+}
+
+/// Why a process Windows doesn't let Plume Task end is out of reach: a service (session 0), a program that runs as
+/// administrator while Plume Task doesn't (restarting Plume Task as administrator helps), or else part of Windows
+/// (Plume Task as administrator still can't: restarting would not help).
+pub fn why_blocked(session: u32, target_elevated: bool, self_elevated: bool) -> Why {
+    if session == 0 {
+        Why::Service
+    } else if target_elevated && !self_elevated {
+        Why::Elevated
+    } else {
+        Why::System
     }
-    Err(if session == 0 { Why::Service } else { Why::System })
+}
+
+/// Whether a process runs with administrator rights (None: its token can't be read).
+fn token_elevated(process: HANDLE) -> Option<bool> {
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) }.ok()?;
+    let token = Handle(token);
+    let mut e = TOKEN_ELEVATION::default();
+    let mut n = 0u32;
+    unsafe { GetTokenInformation(token.0, TokenElevation, Some(&mut e as *mut _ as *mut c_void), size_of::<TOKEN_ELEVATION>() as u32, &mut n) }.ok()?;
+    Some(e.TokenIsElevated != 0)
+}
+
+/// Plume Task itself runs with administrator rights.
+pub fn elevated() -> bool {
+    token_elevated(unsafe { windows::Win32::System::Threading::GetCurrentProcess() }).unwrap_or(false)
+}
+
+/// Starts Plume Task again with administrator rights and `args`: Windows asks the person first. False when they say
+/// no or it fails. A test build never asks: it writes the request into its data folder (`elevate.txt`, with whether
+/// a new launch would find this window to hand itself over to) and answers what PLUME_TASK_TEST_UAC says ("yes").
+#[cfg(not(feature = "test-hook"))]
+pub fn run_as_admin(hwnd: HWND, args: &str) -> bool {
+    use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let (exe, args) = (HSTRING::from(exe.as_os_str()), HSTRING::from(args));
+    unsafe { ShellExecuteW(Some(hwnd), windows::core::w!("runas"), &exe, &args, None, SW_SHOWNORMAL).0 as usize > 32 }
+}
+
+#[cfg(feature = "test-hook")]
+pub fn run_as_admin(_hwnd: HWND, args: &str) -> bool {
+    let yes = std::env::var("PLUME_TASK_TEST_UAC").is_ok_and(|v| v == "yes");
+    let found = plume_ui::window::find(crate::MARK).is_some();
+    let text = format!("args={args}\nold_window_found={found}\nanswer={}\n", if yes { "yes" } else { "no" });
+    let dir = crate::settings::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("elevate.txt"), text);
+    yes
+}
+
+/// Takes a window's mark (`plume_ui::Window::mark`) off, so that a new launch doesn't find it.
+pub fn unmark(hwnd: HWND, id: &str) {
+    let name = HSTRING::from(id);
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::RemovePropW(hwnd, &name);
+    }
 }
 
 /// Ends a process (only after the user confirmed). Waits up to a second for it to be gone.
@@ -502,5 +548,17 @@ mod tests {
         assert_eq!(can_end(4, 0), Err(Why::System));
         assert!(memory().total > 0);
         assert!(!local_time(me.create).is_empty());
+        assert!(!net_counters().iter().any(|n| n.0 == 0), "each adapter has its own number");
+    }
+
+    /// "Restart as administrator" is offered only where it helps: never to a Plume Task that already runs as
+    /// administrator (it would restart for nothing, again and again), never for a service.
+    #[test]
+    fn why_a_process_is_out_of_reach() {
+        assert_eq!(why_blocked(1, true, false), Why::Elevated);
+        assert_eq!(why_blocked(1, true, true), Why::System);
+        assert_eq!(why_blocked(1, false, false), Why::System);
+        assert_eq!(why_blocked(0, true, false), Why::Service);
+        assert_eq!(why_blocked(0, false, true), Why::Service);
     }
 }

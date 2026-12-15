@@ -148,6 +148,11 @@
    "fr": "Tout le reste va dans la Corbeille : vous pouvez encore le récupérer."
   },
   {
+   "id": 136,
+   "en": "What the Recycle Bin cannot take (too big for it, or on a drive without one, like a network folder) is deleted for good.",
+   "fr": "Ce que la Corbeille ne peut pas prendre (trop gros pour elle, ou sur un lecteur qui n’en a pas, comme un dossier réseau) est supprimé définitivement."
+  },
+  {
    "id": 29,
    "en": "Explorer",
    "fr": "Explorateur"

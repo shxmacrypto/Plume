@@ -221,6 +221,44 @@ impl Backend for Real {
             r => r,
         }
     }
+    fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool> {
+        use windows::Win32::System::Registry::{KEY_QUERY_VALUE, RegOpenKeyExW};
+        unsafe {
+            let mut key = HKEY::default();
+            match RegOpenKeyExW(root(hive), &HSTRING::from(path), None, KEY_QUERY_VALUE, &mut key) {
+                ERROR_SUCCESS => {
+                    let _ = RegCloseKey(key);
+                    Ok(true)
+                }
+                ERROR_FILE_NOT_FOUND => Ok(false),
+                // there but not readable (access denied…): it exists
+                _ => Ok(true),
+            }
+        }
+    }
+    fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool> {
+        use windows::Win32::System::Registry::{KEY_QUERY_VALUE, RegDeleteKeyW, RegOpenKeyExW, RegQueryInfoKeyW};
+        may_write()?;
+        unsafe {
+            let mut key = HKEY::default();
+            match RegOpenKeyExW(root(hive), &HSTRING::from(path), None, KEY_QUERY_VALUE, &mut key) {
+                ERROR_SUCCESS => {}
+                ERROR_FILE_NOT_FOUND => return Ok(true),
+                e => return win(e).map(|_| false),
+            }
+            let (mut subkeys, mut values) = (0u32, 0u32);
+            let r = RegQueryInfoKeyW(key, None, None, None, Some(&mut subkeys), None, None, Some(&mut values), None, None, None, None);
+            let _ = RegCloseKey(key);
+            win(r)?;
+            if subkeys > 0 || values > 0 {
+                return Ok(false);
+            }
+            match win(RegDeleteKeyW(root(hive), &HSTRING::from(path))) {
+                Ok(()) | Err(Fail::Missing) => Ok(true),
+                Err(e) => Err(e),
+            }
+        }
+    }
 
     fn plans(&self) -> Vec<Plan> {
         let mut out = Vec::new();

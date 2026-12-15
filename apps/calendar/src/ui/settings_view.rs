@@ -2,7 +2,7 @@
 
 use super::{App, Id, lang_choices, lang_index};
 use crate::{
-    i18n::{fill, tr},
+    i18n::{self, fill, tr},
     tz::Zone,
 };
 use plume_ui::{Align, Canvas, Font, Rect, icons, rect};
@@ -65,8 +65,8 @@ impl App {
         let rh = 54.0;
         let set = self.set.clone();
         // general
-        let card = self.section(c, x, y, w, tr("General"), rh * 5.0);
-        let rows: Vec<Rect> = (0..5).map(|k| rect(card.x, card.y + k as f32 * rh, card.w, rh)).collect();
+        let card = self.section(c, x, y, w, tr("General"), rh * 6.0);
+        let rows: Vec<Rect> = (0..6).map(|k| rect(card.x, card.y + k as f32 * rh, card.w, rh)).collect();
         for r in rows.iter().skip(1) {
             c.hline(r.x + 18.0, r.y, r.w - 36.0, t.sep);
         }
@@ -84,8 +84,15 @@ impl App {
         );
         self.row_label(c, rows[3], tr("Time format"), None);
         self.seg_right(c, rows[3], "clock", &[("auto", tr("Automatic")), ("24", tr("24-hour")), ("12", tr("12-hour"))], &set.clock);
-        self.row_label(c, rows[4], tr("Week numbers"), Some(tr("Show the week numbers in the month and the week.")));
-        self.switch_right(c, rows[4], "week_numbers", set.week_numbers);
+        // where the hour grid of the week and the day opens
+        self.row_label(c, rows[4], tr("First hour shown"), None);
+        let h24 = self.h24();
+        let hours: Vec<(&'static str, String)> =
+            [("0", 0), ("6", 6), ("7", 7), ("8", 8), ("9", 9)].iter().map(|&(v, h)| (v, i18n::time(h * 3600, h24))).collect();
+        let opts: Vec<(&'static str, &str)> = hours.iter().map(|(v, l)| (*v, l.as_str())).collect();
+        self.seg_right(c, rows[4], "day_start", &opts, &set.day_start.to_string());
+        self.row_label(c, rows[5], tr("Week numbers"), Some(tr("Show the week numbers in the month and the week.")));
+        self.switch_right(c, rows[5], "week_numbers", set.week_numbers);
         y = card.bottom() + 24.0;
         // reminders
         let card = self.section(c, x, y, w, tr("Reminders"), rh * 4.0);

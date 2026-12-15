@@ -100,6 +100,12 @@ fn to_es(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Aún no hay nada",
         "Files, text and links you send or receive show up here." => "Aquí aparecen los archivos, textos y enlaces que envías o recibes.",
         "Where files go, what happens to text and links, and the language." => "Dónde van los archivos, qué pasa con los textos y enlaces, y el idioma.",
+        "{} offered to your phones, as one ZIP file" => "{} ofrecido a tus teléfonos, en un solo archivo ZIP",
+        "{} is empty: nothing to send." => "{} está vacío: nada que enviar.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} es demasiado grande para enviarlo como una sola carpeta. Envía mejor las carpetas que contiene.",
+        "Some items in {} are left out: links, or files that can't be read." => "Algunos elementos de {} se quedan fuera: enlaces o archivos que no se pueden leer.",
+        "Can't read {}" => "No se puede leer {}",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Solo se pueden ofrecer {} archivos a la vez. Se quedan fuera: {}. Envía mejor su carpeta.",
         _ => return None,
     })
 }
@@ -183,6 +189,12 @@ fn to_de(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Noch nichts",
         "Files, text and links you send or receive show up here." => "Dateien, Texte und Links, die Sie senden oder empfangen, erscheinen hier.",
         "Where files go, what happens to text and links, and the language." => "Wohin Dateien gehen, was mit Texten und Links passiert, und die Sprache.",
+        "{} offered to your phones, as one ZIP file" => "{} an Ihre Handys angeboten, als eine ZIP-Datei",
+        "{} is empty: nothing to send." => "{} ist leer: Es gibt nichts zu senden.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} ist zu groß, um als ein Ordner gesendet zu werden. Senden Sie stattdessen die Ordner darin.",
+        "Some items in {} are left out: links, or files that can't be read." => "Einige Elemente in {} werden ausgelassen: Verknüpfungen oder Dateien, die sich nicht lesen lassen.",
+        "Can't read {}" => "{} kann nicht gelesen werden",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Es lassen sich höchstens {} Dateien auf einmal anbieten. Ausgelassen: {}. Senden Sie stattdessen ihren Ordner.",
         _ => return None,
     })
 }
@@ -267,6 +279,12 @@ fn to_it(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Ancora niente",
         "Files, text and links you send or receive show up here." => "File, testi e link che invii o ricevi compaiono qui.",
         "Where files go, what happens to text and links, and the language." => "Dove vanno i file, cosa succede a testi e link, e la lingua.",
+        "{} offered to your phones, as one ZIP file" => "{} offerto ai tuoi telefoni, come un unico file ZIP",
+        "{} is empty: nothing to send." => "{} è vuota: niente da inviare.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} è troppo grande da inviare come una sola cartella. Invia invece le cartelle che contiene.",
+        "Some items in {} are left out: links, or files that can't be read." => "Alcuni elementi di {} sono esclusi: link o file illeggibili.",
+        "Can't read {}" => "Impossibile leggere {}",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Si possono offrire al massimo {} file alla volta. Esclusi: {}. Invia invece la loro cartella.",
         _ => return None,
     })
 }
@@ -351,6 +369,12 @@ fn to_pt(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Nada ainda",
         "Files, text and links you send or receive show up here." => "Arquivos, textos e links que você envia ou recebe aparecem aqui.",
         "Where files go, what happens to text and links, and the language." => "Para onde vão os arquivos, o que acontece com textos e links, e o idioma.",
+        "{} offered to your phones, as one ZIP file" => "{} oferecido aos seus celulares, como um único arquivo ZIP",
+        "{} is empty: nothing to send." => "{} está vazio: nada para enviar.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} é grande demais para enviar como uma só pasta. Envie as pastas que estão dentro dele.",
+        "Some items in {} are left out: links, or files that can't be read." => "Alguns itens de {} ficaram de fora: links, ou arquivos que não podem ser lidos.",
+        "Can't read {}" => "Não foi possível ler {}",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Só {} arquivos podem ser oferecidos de uma vez. Ficaram de fora: {}. Envie a pasta deles.",
         _ => return None,
     })
 }
@@ -435,6 +459,12 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Nog niets",
         "Files, text and links you send or receive show up here." => "Bestanden, tekst en links die je stuurt of ontvangt, verschijnen hier.",
         "Where files go, what happens to text and links, and the language." => "Waar bestanden heen gaan, wat er met tekst en links gebeurt, en de taal.",
+        "{} offered to your phones, as one ZIP file" => "{} aangeboden aan je telefoons, als één ZIP-bestand",
+        "{} is empty: nothing to send." => "{} is leeg: niets om te versturen.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} is te groot om als één map te versturen. Verstuur in plaats daarvan de mappen erin.",
+        "Some items in {} are left out: links, or files that can't be read." => "Sommige items in {} zijn weggelaten: snelkoppelingen, of bestanden die niet te lezen zijn.",
+        "Can't read {}" => "Kan {} niet lezen",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Maximaal {} bestanden tegelijk. Weggelaten: {}. Verstuur in plaats daarvan hun map.",
         _ => return None,
     })
 }
@@ -519,6 +549,12 @@ fn to_pl(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Na razie nic",
         "Files, text and links you send or receive show up here." => "Tutaj pojawią się wysłane i odebrane pliki, teksty i linki.",
         "Where files go, what happens to text and links, and the language." => "Gdzie trafiają pliki, co dzieje się z tekstami i linkami oraz język.",
+        "{} offered to your phones, as one ZIP file" => "{} zaoferowano twoim telefonom jako jeden plik ZIP",
+        "{} is empty: nothing to send." => "{} jest pusty: nie ma czego wysłać.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} jest za duży, by wysłać go jako jeden folder. Wyślij zamiast tego foldery, które zawiera.",
+        "Some items in {} are left out: links, or files that can't be read." => "Niektóre elementy z {} pominięto: linki lub pliki, których nie da się odczytać.",
+        "Can't read {}" => "Nie można odczytać {}",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Najwięcej plików naraz: {}. Pominięto: {}. Wyślij zamiast tego ich folder.",
         _ => return None,
     })
 }
@@ -603,6 +639,12 @@ fn to_tr(en: &str) -> Option<&'static str> {
         "Nothing yet" => "Henüz bir şey yok",
         "Files, text and links you send or receive show up here." => "Gönderdiğiniz veya aldığınız dosyalar, metinler ve bağlantılar burada görünür.",
         "Where files go, what happens to text and links, and the language." => "Dosyaların nereye gittiği, metin ve bağlantılara ne olduğu ve dil.",
+        "{} offered to your phones, as one ZIP file" => "{} telefonlarınıza tek bir ZIP dosyası olarak sunuldu",
+        "{} is empty: nothing to send." => "{} boş: gönderilecek bir şey yok.",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} tek klasör olarak gönderilemeyecek kadar büyük. Bunun yerine içindeki klasörleri gönderin.",
+        "Some items in {} are left out: links, or files that can't be read." => "{} içindeki bazı öğeler dışarıda kaldı: bağlantılar veya okunamayan dosyalar.",
+        "Can't read {}" => "{} okunamıyor",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "Bir seferde en çok {} dosya sunulabilir. Dışarıda kalanlar: {}. Bunun yerine klasörlerini gönderin.",
         _ => return None,
     })
 }
@@ -687,6 +729,12 @@ fn to_ja(en: &str) -> Option<&'static str> {
         "Nothing yet" => "まだ何もありません",
         "Files, text and links you send or receive show up here." => "送受信したファイル、テキスト、リンクがここに表示されます。",
         "Where files go, what happens to text and links, and the language." => "ファイルの保存先、テキストとリンクの扱い、言語。",
+        "{} offered to your phones, as one ZIP file" => "{} を 1 つの ZIP ファイルとしてスマートフォンに提供しました",
+        "{} is empty: nothing to send." => "{} は空です：送るものがありません。",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} は大きすぎて 1 つのフォルダーとして送れません。中のフォルダーを個別に送ってください。",
+        "Some items in {} are left out: links, or files that can't be read." => "{} の一部の項目は除外されました：リンクや読み取れないファイルです。",
+        "Can't read {}" => "{} を読み取れません",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "一度に提供できるファイルは {} 個までです。除外：{}。代わりにフォルダーごと送ってください。",
         _ => return None,
     })
 }
@@ -771,6 +819,12 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "Nothing yet" => "暂无内容",
         "Files, text and links you send or receive show up here." => "你发送或接收的文件、文本和链接会显示在这里。",
         "Where files go, what happens to text and links, and the language." => "文件保存位置、文本和链接的处理方式，以及语言。",
+        "{} offered to your phones, as one ZIP file" => "{} 已作为一个 ZIP 文件提供给你的手机",
+        "{} is empty: nothing to send." => "{} 是空的：没有可发送的内容。",
+        "{} is too big to send as one folder. Send the folders inside it instead." => "{} 太大，无法作为一个文件夹发送。请改为发送其中的文件夹。",
+        "Some items in {} are left out: links, or files that can't be read." => "{} 中的部分项目被略过：链接或无法读取的文件。",
+        "Can't read {}" => "无法读取 {}",
+        "Only {} files can be offered at once. Left out: {}. Send their folder instead." => "一次最多只能提供 {} 个文件。被略过的有：{}。请改为发送它们所在的文件夹。",
         _ => return None,
     })
 }

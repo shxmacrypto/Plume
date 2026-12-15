@@ -320,16 +320,24 @@ fn run(sender: &Sender, line: &str) -> String {
                 "fill" => {
                     let name = cmd["name"].as_str().unwrap_or("");
                     let i = app.tab().and_then(|t| t.fields.iter().position(|f| f.name == name));
-                    match i {
-                        Some(i) => {
-                            let v = match &cmd["value"] {
-                                Value::Bool(b) => edit::FieldValue::Check(*b),
-                                v => edit::FieldValue::Text(v.as_str().unwrap_or("").to_string()),
+                    let field = i.and_then(|i| app.tab().and_then(|t| t.fields.get(i)).cloned());
+                    match (i, field) {
+                        (Some(i), Some(f)) => {
+                            // a radio button: the state's name ("Off": none); a list: the options' texts
+                            let option = |s: &str| f.options.iter().position(|o| o.1 == s || o.0 == s);
+                            let v = match (&cmd["value"], f.kind) {
+                                (Value::Bool(b), _) => edit::FieldValue::Check(*b),
+                                (Value::String(s), edit::FieldKind::Radio) => edit::FieldValue::Radio((s != "Off").then(|| s.as_bytes().to_vec())),
+                                (Value::String(s), edit::FieldKind::Combo | edit::FieldKind::List) if option(s).is_some() => {
+                                    edit::FieldValue::Choice(option(s).into_iter().collect())
+                                }
+                                (Value::Array(a), _) => edit::FieldValue::Choice(a.iter().filter_map(|s| s.as_str().and_then(option)).collect()),
+                                (v, _) => edit::FieldValue::Text(v.as_str().unwrap_or("").to_string()),
                             };
                             app.set_field(i, v, cx);
-                            json!({ "ok": true })
+                            json!({ "ok": true, "pending": app.tab().map(|t| t.values.len()) })
                         }
-                        None => json!({ "error": "no such field" }),
+                        _ => json!({ "error": "no such field" }),
                     }
                 }
                 "set" => {
@@ -399,7 +407,11 @@ fn state(app: &mut App) -> Value {
                 "texts_ready": t.texts_ready,
                 "chars": t.texts.iter().map(|x| x.chars.len()).sum::<usize>(),
                 "outline": t.outline.iter().map(|o| json!({ "title": o.title, "page": o.page, "level": o.level })).collect::<Vec<_>>(),
-                "fields": t.fields.iter().map(|f| json!({ "name": f.name, "check": f.check, "value": f.value, "on": f.on })).collect::<Vec<_>>(),
+                "fields": t.fields.iter().map(|f| json!({
+                    "name": f.name, "kind": format!("{:?}", f.kind), "check": f.kind == edit::FieldKind::Check, "value": f.value, "on": f.on,
+                    "state": String::from_utf8_lossy(&f.state), "options": f.options.iter().map(|o| &o.1).collect::<Vec<_>>(), "chosen": f.chosen,
+                    "locked": f.locked(), "pending": t.values.get(&f.id).map(|v| format!("{v:?}")),
+                })).collect::<Vec<_>>(),
                 "pending_values": t.values.len(),
                 "annots": t.annots.iter().map(|a| json!({ "kind": format!("{:?}", a.kind), "page": a.page, "rect": a.rect, "text": a.text })).collect::<Vec<_>>(),
                 "file_annots": t.doc.as_ref().map(edit::read_annots).unwrap_or_default(),

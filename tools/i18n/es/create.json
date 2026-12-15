@@ -263,5 +263,19 @@
  "261": "Punto",
  "262": "Tu nombre o marca",
  "263": "Eslogan",
- "264": "Lo que haces, en una línea corta."
+ "264": "Lo que haces, en una línea corta.",
+ "265": "Suelta aquí imágenes o un proyecto de Plume Create",
+ "266": "Copiar",
+ "267": "Pegar",
+ "268": "Copiar / cortar / pegar",
+ "269": "Copiado",
+ "270": "Nada que copiar",
+ "271": "No se pudo usar el portapapeles",
+ "272": "El portapapeles no contiene ninguna imagen",
+ "273": "Imagen pegada",
+ "274": "¿Guardar los cambios?",
+ "275": "{a} tiene cambios que aún no se han guardado.",
+ "276": "Guardar",
+ "277": "No guardar",
+ "278": "Abierto. Los valores que no se pudieron leer volvieron a su valor predeterminado: {a}. No se perdió nada más."
 }

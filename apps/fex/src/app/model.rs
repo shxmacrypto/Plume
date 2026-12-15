@@ -475,6 +475,14 @@ impl Tab {
         self.selected_rows().into_iter().filter_map(|r| self.path_of(r)).collect()
     }
 
+    /// La sélection n'a que des dossiers (pas de lecteur) : ils peuvent aller dans une catégorie.
+    /// Jugé sur les lignes elles-mêmes, pas en cherchant leur nom : dans des résultats de recherche, un dossier et un
+    /// fichier peuvent porter le même nom à deux endroits.
+    pub fn selection_all_folders(&self) -> bool {
+        let rows = self.selected_rows();
+        !rows.is_empty() && rows.iter().all(|&r| self.item(r).is_dir() && self.item(r).drive.is_none())
+    }
+
     /// Recalcule les lignes affichées d'après le filtre (recherche dans le dossier ouvert).
     pub fn apply_filter(&mut self) {
         // la même forme que la recherche dans l'index : ni la casse ni les accents ne comptent
@@ -604,6 +612,38 @@ mod tests {
         assert_eq!(parse_address(r"%FEX_TEST_DIR%\y", None), Some(PathBuf::from(r"C:\Temp\x\y")));
         assert_eq!(parse_address(r"C:\100%\a", None), Some(PathBuf::from(r"C:\100%\a")));
         assert_eq!(expand_env("%NOPE_NOT_SET%x"), "%NOPE_NOT_SET%x");
+    }
+
+    /// "Add to category…" is offered when the selected ROWS are folders: in search results a folder and a file may
+    /// share a name in two places, and a big selection is checked in one pass.
+    #[test]
+    fn selection_of_folders_is_judged_by_its_own_rows() {
+        let mut t = Tab::new(1, Location::Search { query: "x".into(), from: None });
+        let mut folder = item("x", true, 0);
+        folder.folder = Some(PathBuf::from(r"C:\A").into());
+        let mut file = item("x", false, 5);
+        file.folder = Some(PathBuf::from(r"C:\B").into());
+        t.items = vec![folder, file];
+        t.select_only(1);
+        assert!(!t.selection_all_folders(), "the file C:\\B\\x taken for the folder C:\\A\\x");
+        t.items.swap(0, 1);
+        t.select_only(1);
+        assert!(t.selection_all_folders(), "the folder C:\\A\\x taken for the file C:\\B\\x");
+        t.select_all();
+        assert!(!t.selection_all_folders());
+    }
+
+    #[test]
+    fn a_big_selection_of_folders_is_checked_in_one_pass() {
+        let mut big = Tab::new(2, Location::Path(PathBuf::from(r"C:\Many")));
+        big.items = (0..30_000).map(|i| item(&format!("f{i:05}"), true, 0)).collect();
+        big.select_all();
+        let start = std::time::Instant::now();
+        assert!(big.selection_all_folders());
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_millis(500), "30,000 folders checked in {took:?}");
+        big.items[29_999].attrs = 0x20;
+        assert!(!big.selection_all_folders());
     }
 
     #[test]

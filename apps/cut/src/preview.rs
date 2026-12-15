@@ -110,6 +110,8 @@ pub struct Cache {
     pub pending: std::collections::HashSet<Key>,
     /// The last frame each media showed, drawn while the exact one is on its way.
     pub last: HashMap<Id, Arc<Frame>>,
+    /// Frames FFmpeg could not give: not asked again until the cache is cleared.
+    failed: std::collections::HashSet<Key>,
 }
 
 impl Cache {
@@ -136,6 +138,31 @@ impl Cache {
         self.order.clear();
         self.pending.clear();
         self.last.clear();
+        self.failed.clear();
+    }
+    /// Of the frames the preview wants now, those to ask FFmpeg for; they are pending from now on (the grabber
+    /// drops what was still waiting, so the older pending ones are forgotten). Empty: nothing new to ask.
+    pub fn ask_for(&mut self, wanted: Vec<(Key, PathBuf)>) -> Vec<Request> {
+        let missing: Vec<Request> = wanted
+            .into_iter()
+            .filter(|(k, _)| self.get(k).is_none() && !self.pending.contains(k) && !self.failed.contains(k))
+            .map(|(key, path)| Request { key, path })
+            .collect();
+        if !missing.is_empty() {
+            self.pending.clear();
+            for r in &missing {
+                self.pending.insert(r.key);
+            }
+        }
+        missing
+    }
+    /// FFmpeg gave no picture for this frame.
+    pub fn failed(&mut self, k: Key) {
+        self.pending.remove(&k);
+        if self.failed.len() >= 10_000 {
+            self.failed.clear();
+        }
+        self.failed.insert(k);
     }
 }
 
@@ -184,8 +211,7 @@ impl Player {
         if from >= end {
             return None;
         }
-        let sub = p.sub_range(from, end);
-        let plan = render::plan(&sub, w, h, &Target::Frames);
+        let plan = render::plan_play(p, from, w, h, &Target::Frames);
         let dir = export::prepare(&plan, "play").ok()?;
         let mut child = spawn(&plan.args, &dir)?;
         let mut out = child.stdout.take()?;
@@ -204,7 +230,7 @@ impl Player {
         let sound = if muted {
             None
         } else {
-            let plan = render::plan(&sub, 16, 16, &Target::Sound);
+            let plan = render::plan_play(p, from, 16, 16, &Target::Sound);
             export::prepare(&plan, "sound").ok().and_then(|d| {
                 dirs.push(d.clone());
                 Sound::start(&plan.args, &d)
@@ -402,6 +428,27 @@ mod tests {
         // brighter
         assert!(adjust(&f, 0.2, 1.0, 1.0).data[1] > 128);
         assert_eq!(adjust(&f, 0.0, 1.0, 1.0).data[3], 255);
+    }
+
+    /// I: a frame FFmpeg could not give (after the last picture of a video whose sound lasts longer) is not asked
+    /// again at every repaint; the others still are, once.
+    #[test]
+    fn a_frame_that_cannot_be_read_is_not_asked_again() {
+        let mut c = Cache::default();
+        let path = PathBuf::from(r"C:\m\clip.mp4");
+        let (k, other) = (Key { media: 1, ms: 4000, w: 640, h: 360 }, Key { media: 1, ms: 1000, w: 640, h: 360 });
+        assert_eq!(c.ask_for(vec![(k, path.clone())]).len(), 1);
+        // asked again while on its way: no
+        assert!(c.ask_for(vec![(k, path.clone())]).is_empty());
+        c.failed(k);
+        assert!(c.ask_for(vec![(k, path.clone())]).is_empty(), "the missing frame is asked again");
+        // another frame is asked, and kept once it is back
+        assert_eq!(c.ask_for(vec![(k, path.clone()), (other, path.clone())]).len(), 1);
+        c.put(other, Frame { w: 640, h: 360, data: vec![0; 640 * 360 * 4] });
+        assert!(c.ask_for(vec![(other, path.clone())]).is_empty());
+        // a new project (or frame) forgets the failures
+        c.clear();
+        assert_eq!(c.ask_for(vec![(k, path)]).len(), 1);
     }
 
     #[test]
