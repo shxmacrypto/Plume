@@ -810,9 +810,52 @@ impl Imap {
         }
         let set = uid_set(uids);
         self.command(&format!("UID STORE {set} +FLAGS.SILENT (\\Deleted)"))?;
-        // « UID EXPUNGE » ne retire que ceux-là ; sans lui, tous ceux que le dossier marque supprimés partent
-        let expunge = if self.can("UIDPLUS") { format!("UID EXPUNGE {set}") } else { "EXPUNGE".to_string() };
-        self.command(&expunge).map(|_| ())
+        // « UID EXPUNGE » ne retire que ceux-là
+        if self.can("UIDPLUS") {
+            return self.command(&format!("UID EXPUNGE {set}")).map(|_| ());
+        }
+        // sans lui, « EXPUNGE » retirerait aussi les messages qu'un autre programme a seulement marqués supprimés : leur
+        // marque est ôtée le temps du ménage, puis remise. Une coupure au milieu laisse au pire un message sans sa marque
+        // (il reste lisible, rien n'est perdu), jamais un message d'un autre retiré pour de bon.
+        let others: Vec<u32> = self.search_uids("UID SEARCH DELETED")?.into_iter().filter(|u| !uids.contains(u)).collect();
+        if !others.is_empty() {
+            self.command(&format!("UID STORE {} -FLAGS.SILENT (\\Deleted)", uid_set(&others)))?;
+        }
+        self.command("EXPUNGE")?;
+        if !others.is_empty() {
+            self.command(&format!("UID STORE {} +FLAGS.SILENT (\\Deleted)", uid_set(&others)))?;
+        }
+        Ok(())
+    }
+
+    /// Les numéros que donne une recherche (« * SEARCH 4 2 »), triés.
+    fn search_uids(&mut self, command: &str) -> Result<Vec<u32>> {
+        let data = self.command(command)?;
+        let mut uids: Vec<u32> = data
+            .iter()
+            .filter(|r| r.first().and_then(Tok::atom).is_some_and(|a| a.eq_ignore_ascii_case("SEARCH")))
+            .flat_map(|r| r[1..].iter().filter_map(Tok::number))
+            .collect();
+        uids.sort_unstable();
+        uids.dedup();
+        Ok(uids)
+    }
+
+    /// Les messages du dossier ouvert dont l'en-tête « Message-ID » est celui-là (un brouillon que le serveur n'a pas
+    /// numéroté en le déposant).
+    pub fn find_message_id(&mut self, id: &str) -> Result<Vec<u32>> {
+        let mut parts = vec![Part::Text("UID SEARCH HEADER MESSAGE-ID ".into())];
+        let wanted = format!("<{id}>");
+        Imap::arg(&mut parts, &wanted);
+        let data = self.send(&parts)?;
+        let mut uids: Vec<u32> = data
+            .iter()
+            .filter(|r| r.first().and_then(Tok::atom).is_some_and(|a| a.eq_ignore_ascii_case("SEARCH")))
+            .flat_map(|r| r[1..].iter().filter_map(Tok::number))
+            .collect();
+        uids.sort_unstable();
+        uids.dedup();
+        Ok(uids)
     }
 
     /// Dépose un message dans un dossier (la copie d'un message envoyé, par exemple), déjà lu.
@@ -947,33 +990,44 @@ pub(crate) mod tests {
     /// Un serveur de théâtre : pour chaque commande reçue (qui doit contenir le texte attendu), il récite sa réplique.
     /// « {tag} » y est remplacé par l'étiquette de la commande. Renvoie le port où il écoute.
     pub(crate) fn stage(greeting: &'static str, script: Vec<(&'static str, String)>) -> u16 {
+        stages(greeting, vec![script])
+    }
+
+    /// The same for several connections, one after the other; the server hangs up at the end of each script.
+    pub(crate) fn stages(greeting: &'static str, scripts: Vec<Vec<(&'static str, String)>>) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut writer = stream;
-            writer.write_all(greeting.as_bytes()).unwrap();
-            for (expected, reply) in script {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap() == 0 {
-                    return;
-                }
-                assert!(line.contains(expected), "expected {expected:?}, got {line:?}");
-                let tag = line.split(' ').next().unwrap_or("").to_string();
-                // des octets annoncés : on dit « + », on les lit, puis la suite de la ligne (qui peut en annoncer d'autres)
-                let mut tail = line.clone();
-                while let Some(n) = tail.trim_end().strip_suffix('}').and_then(|l| l.rsplit_once('{')).and_then(|(_, n)| n.parse::<usize>().ok()) {
-                    writer.write_all(b"+ go ahead\r\n").unwrap();
-                    let mut bytes = vec![0u8; n];
-                    reader.read_exact(&mut bytes).unwrap();
-                    tail.clear();
-                    reader.read_line(&mut tail).unwrap();
-                }
-                writer.write_all(reply.replace("{tag}", &tag).as_bytes()).unwrap();
+            for script in scripts {
+                let (stream, _) = listener.accept().unwrap();
+                recite(stream, greeting, script);
             }
         });
         port
+    }
+
+    fn recite(stream: std::net::TcpStream, greeting: &str, script: Vec<(&'static str, String)>) {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        writer.write_all(greeting.as_bytes()).unwrap();
+        for (expected, reply) in script {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap() == 0 {
+                return;
+            }
+            assert!(line.contains(expected), "expected {expected:?}, got {line:?}");
+            let tag = line.split(' ').next().unwrap_or("").to_string();
+            // des octets annoncés : on dit « + », on les lit, puis la suite de la ligne (qui peut en annoncer d'autres)
+            let mut tail = line.clone();
+            while let Some(n) = tail.trim_end().strip_suffix('}').and_then(|l| l.rsplit_once('{')).and_then(|(_, n)| n.parse::<usize>().ok()) {
+                writer.write_all(b"+ go ahead\r\n").unwrap();
+                let mut bytes = vec![0u8; n];
+                reader.read_exact(&mut bytes).unwrap();
+                tail.clear();
+                reader.read_line(&mut tail).unwrap();
+            }
+            writer.write_all(reply.replace("{tag}", &tag).as_bytes()).unwrap();
+        }
     }
 
     #[test]
@@ -989,6 +1043,33 @@ pub(crate) mod tests {
         assert_eq!(quoted("a\"b\\c").as_deref(), Some("\"a\\\"b\\\\c\""));
         assert_eq!(quoted("Envoyés"), None);
         assert_eq!(quoted("a\r\nb"), None);
+    }
+
+    /// Without UIDPLUS, removing a message never removes for good the ones another program only marked deleted; a draft
+    /// the server did not number is found again by its Message-ID.
+    #[test]
+    fn others_deleted_messages_stay_without_uidplus() {
+        let ok = || "{tag} OK\r\n".to_string();
+        let port = stage(
+            "* OK ready\r\n",
+            vec![
+                ("CAPABILITY", "* CAPABILITY IMAP4rev1\r\n{tag} OK\r\n".into()),
+                ("LOGIN", ok()),
+                ("CAPABILITY", "* CAPABILITY IMAP4rev1\r\n{tag} OK\r\n".into()),
+                ("SELECT \"INBOX\"", "* 3 EXISTS\r\n{tag} OK\r\n".into()),
+                ("UID STORE 8 +FLAGS.SILENT (\\Deleted)", ok()),
+                ("UID SEARCH DELETED", "* SEARCH 5 8\r\n{tag} OK\r\n".into()),
+                ("UID STORE 5 -FLAGS.SILENT (\\Deleted)", ok()),
+                ("EXPUNGE", "* 3 EXPUNGE\r\n{tag} OK\r\n".into()),
+                ("UID STORE 5 +FLAGS.SILENT (\\Deleted)", ok()),
+                ("UID SEARCH HEADER MESSAGE-ID \"<m9@example.com>\"", "* SEARCH 12\r\n{tag} OK\r\n".into()),
+            ],
+        );
+        let mut imap = Imap::connect(&Endpoint::new("127.0.0.1", port, Security::Plain)).unwrap();
+        imap.login("sam", "pw").unwrap();
+        imap.select("INBOX").unwrap();
+        imap.remove(&[8]).unwrap();
+        assert_eq!(imap.find_message_id("m9@example.com").unwrap(), [12]);
     }
 
     #[test]

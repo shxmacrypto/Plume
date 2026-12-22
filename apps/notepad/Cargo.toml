@@ -1,6 +1,6 @@
 [package]
 name = "plume-notepad"
-version.workspace = true
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Notepad: a fast plain-text editor with tabs, and sticky pads that stay on top."
@@ -21,6 +21,7 @@ plume-update = { path = "../../crates/plume-update" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+unicode-segmentation = "1"  # what is read as one character (accents, joined emoji)
 windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
@@ -39,8 +40,10 @@ windows = { version = "0.61", features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Registry",
+    "Win32_System_Shutdown",
     "Win32_System_SystemInformation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Xps",
     "Win32_System_Threading",

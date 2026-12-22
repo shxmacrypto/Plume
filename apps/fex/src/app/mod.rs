@@ -4,10 +4,13 @@
 mod actions;
 pub mod format;
 pub mod i18n;
+pub mod jobs;
 #[rustfmt::skip]
 mod i18n_more;
 pub mod load;
+mod mark;
 pub mod model;
+pub mod names;
 pub mod panel;
 pub mod preview;
 pub mod remote;
@@ -26,7 +29,7 @@ use crate::{
         icons::Icons,
         places::{Drive, Place},
     },
-    ui::{Area, Button, Canvas, Color, Cursor, Cx, EditStyle, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window, m},
+    ui::{Area, Button, Canvas, Color, Cursor, Cx, EditStyle, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window},
 };
 use fex_core::{
     SortKey,
@@ -48,6 +51,19 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+/// Les mesures de l'interface : celles du kit, avec la barre de titre commune à toutes les apps de Plume.
+pub mod m {
+    pub use plume_ui::m::{FIELD_H, HEADER_H, TAB_H, TAB_MIN_W, TAB_R, TAB_W};
+    pub const TITLE_H: f32 = plume_ui::parts::TITLE_H;
+    /// Barre d'outils : navigation, adresse, recherche.
+    pub const BAR_H: f32 = 46.0;
+    /// Ses boutons ronds.
+    pub const NB_W: f32 = 32.0;
+    pub const NB_H: f32 = 32.0;
+    pub const NAV_ROW_H: f32 = 30.0;
+    pub const STATUS_H: f32 = 32.0;
+}
 
 /// Hauteur d'une ligne de la liste, et marge au-dessus de la première.
 pub const ROW_H: f32 = 28.0;
@@ -90,6 +106,8 @@ pub enum Col {
     /// « Ce PC » : taille du lecteur et espace libre.
     Total,
     Free,
+    /// « Ce PC » : la part occupée, en barre.
+    Used,
     /// Résultats de recherche : dossier de l'élément.
     Folder,
 }
@@ -110,6 +128,8 @@ pub enum Id {
     Up,
     Refresh,
     More,
+    /// Le bouton du volet d'aperçu.
+    PaneBtn,
     /// Le bouton « Affichage » : la taille des icônes, ou les détails.
     ViewMenu,
     Crumb(usize),
@@ -140,8 +160,32 @@ pub enum Id {
     /// Envoi vers un serveur dont des noms y sont déjà : « Remplacer », « Ignorer ».
     SheetReplace,
     SheetSkip,
+    /// « Annuler », dans la barre d'état : arrête le travail en cours.
+    StopWork,
     SheetCard,
     SheetDim,
+    /// Un champ de la boîte (renommer plusieurs éléments en a jusqu'à trois), et la façon de renommer.
+    SheetField(u8),
+    BatchWay(u8),
+    /// Une liste vide : ce qu'on y propose.
+    EmptyNew,
+    EmptyPaste,
+    EmptyAll,
+    EmptyClear,
+    EmptyRetry,
+    /// Le volet d'aperçu : ouvrir, copier le chemin, voir en grand.
+    PaneOpen,
+    PaneCopy,
+    PaneQuick,
+    /// Le coup d'œil (Espace) : le fond, la carte, ses boutons.
+    QuickDim,
+    QuickCard,
+    QuickClose,
+    QuickOpen,
+    QuickPrev,
+    QuickNext,
+    Toast,
+    ToastUndo,
     Row(usize),
     /// Zone vide de la liste.
     List,
@@ -246,6 +290,8 @@ pub enum EditKind {
     },
     /// Mot de passe d'une archive, dans la boîte de dialogue.
     Password,
+    /// Un champ de la boîte « Renommer » plusieurs éléments.
+    Names(u8),
     /// Nom d'une catégorie de la barre latérale.
     Category(usize),
 }
@@ -358,6 +404,12 @@ pub struct App {
     last_frame: Instant,
     icon_tx: mpsc::Sender<IconJob>,
     pub toast: Option<(String, Instant)>,
+    /// Le message porte « Annuler » : il parle de la dernière opération.
+    pub toast_undo: bool,
+    /// Le coup d'œil est ouvert (Espace) : l'élément qui a le clavier, en grand.
+    pub quick: bool,
+    /// Tab vient de quitter le champ d'une boîte : le clavier ne lui est pas rendu.
+    tabbed: bool,
     /// Bord droit du nom de chaque ligne affichée, à partir de `first_row`.
     name_right: Vec<f32>,
     first_row: usize,
@@ -370,11 +422,8 @@ pub struct App {
     pub drop_hl: Option<Id>,
     /// L'index de tous les disques, pour la recherche instantanée.
     pub ix: Arc<search::SearchIndex>,
-    /// Travail de fond en cours (extraction, compression) : son libellé et son début ; et combien sont en cours.
-    pub busy: Option<(String, Instant)>,
-    /// Transfert en cours avec un serveur : son avancement.
-    pub transfer: Option<std::sync::Arc<remote::Transfer>>,
-    jobs: usize,
+    /// Les travaux de fond en cours (extraction, compression, transferts) et les questions qu'ils posent.
+    pub jobs: jobs::Jobs,
     /// Boîte de dialogue ouverte (mot de passe d'une archive).
     pub sheet: Option<sheet::Sheet>,
     /// Réglages du bandeau de recherche ; ils valent pour tous les onglets, le temps de la session.
@@ -418,7 +467,6 @@ impl App {
             update: None,
             preview: preview::Preview::new(gfx.clone()),
             undo: Vec::new(),
-            transfer: None,
             thumbs: Default::default(),
             win,
             theme,
@@ -444,6 +492,9 @@ impl App {
             last_frame: Instant::now(),
             icon_tx: load::icon_worker(win.sender()),
             toast: None,
+            toast_undo: false,
+            quick: false,
+            tabbed: false,
             name_right: vec![],
             first_row: 0,
             crumbs: vec![],
@@ -451,8 +502,7 @@ impl App {
             keyboard: false,
             drop_hl: None,
             ix: search::start(win.sender(), set.dir.clone()),
-            busy: None,
-            jobs: 0,
+            jobs: Default::default(),
             sheet: None,
             search_opts: Options::default(),
             search_date: 0,
@@ -583,6 +633,7 @@ impl App {
     /// Minuteur : le dossier affiché est relu de temps en temps, d'autant moins souvent qu'il est long à lire.
     /// Aucun handle n'est gardé sur le dossier : on peut le renommer, le supprimer ou éjecter le lecteur.
     fn poll(&mut self) {
+        self.next_question();
         if !self.ix.is_ready() && !self.ix.sleeping() {
             // l'avancement de l'indexation s'affiche dans la barre d'état
             self.win.repaint();
@@ -660,6 +711,7 @@ impl App {
 
     fn go(&mut self, loc: Location, restore: Option<Restore>, push: bool) {
         self.end_edit(false);
+        self.quick = false;
         let i = self.cur;
         let tab = &mut self.tabs[i];
         // revenir dans un dossier parent : le dossier qu'on quitte y reste sélectionné (comme dans l'Explorateur)
@@ -888,6 +940,7 @@ impl App {
                     }
                 }
                 tab.items = items;
+                tab.sizes_changed();
                 tab.load = Load::Ready;
                 tab.apply_filter();
                 tab.focus = restore.focus.as_deref().and_then(|n| tab.row_of(n));
@@ -956,6 +1009,9 @@ impl App {
             }
         }
         if changed {
+            t.sizes_changed();
+            // (la sélection a maintenant une taille, si elle ne tenait qu'à celle d'un dossier)
+            t.recount();
             // triés par taille, les dossiers prennent leur place
             if t.sort == SortKey::Size {
                 t.resort();
@@ -974,6 +1030,7 @@ impl App {
             for t in &mut self.tabs {
                 let had = t.items.iter().any(|it| it.sized);
                 t.items.iter_mut().filter(|it| it.sized).for_each(|it| (it.size, it.sized) = (0, false));
+                t.sizes_changed();
                 if had && t.sort == SortKey::Size {
                     t.resort();
                 }
@@ -1197,7 +1254,7 @@ impl App {
 
     /// Saisie dans la liste : saute au premier fichier dont le nom commence par ce qui vient d'être tapé.
     fn type_ahead(&mut self, ch: char) {
-        if self.sheet.is_some() {
+        if self.sheet.is_some() || self.quick {
             return;
         }
         let tab = self.tab_mut();
@@ -1293,6 +1350,7 @@ impl App {
     /// Message bref au bas de la fenêtre.
     pub fn toast(&mut self, text: String) {
         self.toast = Some((text, Instant::now()));
+        self.toast_undo = false;
         self.win.timer(TIMER_TOAST, Some(4500));
         self.win.repaint();
     }
@@ -1352,7 +1410,7 @@ impl App {
         let Some(kind) = self.edit.take() else { return };
         let text = self.win.edit_text().unwrap_or_default();
         self.win.edit_hide();
-        if kind == EditKind::Password {
+        if matches!(kind, EditKind::Password | EditKind::Names(_)) {
             // le champ du mot de passe ne va pas sans sa boîte de dialogue
             self.sheet = None;
         }
@@ -1444,9 +1502,11 @@ impl App {
         let Some(kind) = self.edit.clone() else { return };
         let text = self.win.edit_text().unwrap_or_default();
         match (kind, vk) {
-            (EditKind::Password, K_RETURN) => self.sheet_ok(),
-            (EditKind::Password, K_ESCAPE) => self.end_edit(false),
-            (EditKind::Password, _) => {}
+            // Tab : au contrôle suivant de la boîte (le kit s'en charge), sans que le champ reprenne le clavier
+            (EditKind::Password | EditKind::Names(_), K_TAB) => self.tabbed = true,
+            (EditKind::Password | EditKind::Names(_), K_RETURN) => self.sheet_ok(),
+            (EditKind::Password | EditKind::Names(_), K_ESCAPE) => self.end_edit(false),
+            (EditKind::Password | EditKind::Names(_), _) => {}
             (EditKind::Address, K_RETURN) => {
                 self.end_edit(false);
                 self.commit_address(&text, cx);
@@ -1573,23 +1633,25 @@ impl App {
         self.mouse = p;
         self.keyboard = false;
         // boîte de dialogue ouverte : seuls ses boutons, et ceux de la fenêtre, réagissent
-        if self.sheet.is_some() {
+        self.tabbed = false;
+        if self.sheet.is_some() || self.quick {
             if button == Button::Left {
-                let live = |id: &Id| {
-                    matches!(
-                        id,
-                        Id::SheetOk
-                            | Id::SheetCancel
-                            | Id::SheetReveal
-                            | Id::SheetZip
-                            | Id::Sheet7z
-                            | Id::SheetRar
-                            | Id::SheetReplace
-                            | Id::SheetSkip
-                            | Id::Min
-                            | Id::Max
-                            | Id::Close
-                    )
+                // (la barre de titre reste libre, ses onglets non)
+                let quick = self.sheet.is_none();
+                let live = |id: &Id| match id {
+                    Id::Min | Id::Max | Id::Close => true,
+                    Id::QuickDim | Id::QuickClose | Id::QuickOpen | Id::QuickPrev | Id::QuickNext => quick,
+                    Id::SheetOk
+                    | Id::SheetCancel
+                    | Id::SheetReveal
+                    | Id::SheetZip
+                    | Id::Sheet7z
+                    | Id::SheetRar
+                    | Id::SheetReplace
+                    | Id::SheetSkip
+                    | Id::SheetField(_)
+                    | Id::BatchWay(_) => true,
+                    _ => false,
                 };
                 self.pressed = self.hit(p).filter(live);
             }
@@ -1927,7 +1989,32 @@ impl App {
             Id::Up => self.up(),
             Id::Refresh => self.refresh(),
             Id::More => self.more_menu(cx),
+            Id::PaneBtn => self.toggle_preview(),
             Id::ViewMenu => self.view_menu(cx),
+            Id::EmptyNew => self.new_folder(),
+            Id::EmptyPaste => self.paste(),
+            Id::EmptyAll => self.set_scope(true),
+            Id::EmptyClear => self.command(actions::cmd::CLEAR_FILTERS, cx),
+            Id::EmptyRetry => self.refresh(),
+            Id::PaneOpen => self.open_selection(false, cx),
+            Id::PaneCopy => {
+                let paths = self.tab().selected_paths();
+                self.copy_paths(&paths);
+            }
+            Id::PaneQuick => self.open_quick(),
+            Id::QuickDim | Id::QuickClose => self.quick = false,
+            Id::QuickOpen => {
+                self.quick = false;
+                self.open_selection(false, cx);
+            }
+            Id::QuickPrev => self.move_focus(K_LEFT, Mods::default()),
+            Id::QuickNext => self.move_focus(K_RIGHT, Mods::default()),
+            Id::StopWork => self.stop_shown(),
+            Id::Toast => self.toast = None,
+            Id::ToastUndo => {
+                self.toast = None;
+                self.undo_last();
+            }
             Id::Crumb(i) => {
                 if let Some(loc) = self.crumbs.get(i).cloned() {
                     if loc == self.tab().loc { self.start_address_edit() } else { self.navigate(loc) }
@@ -1938,9 +2025,16 @@ impl App {
             Id::ScopeHere => self.set_scope(false),
             Id::ScopeAll => self.set_scope(true),
             Id::Filter => self.filter_menu(cx),
-            Id::SheetOk | Id::SheetCancel | Id::SheetReveal | Id::SheetZip | Id::Sheet7z | Id::SheetRar | Id::SheetReplace | Id::SheetSkip => {
-                self.sheet_click(id)
-            }
+            Id::SheetOk
+            | Id::SheetCancel
+            | Id::SheetReveal
+            | Id::SheetZip
+            | Id::Sheet7z
+            | Id::SheetRar
+            | Id::SheetReplace
+            | Id::SheetSkip
+            | Id::SheetField(_)
+            | Id::BatchWay(_) => self.sheet_click(id),
             Id::Nav(i) => self.nav_click(i),
             Id::NavAdd => self.new_category(vec![]),
             Id::PanelClose(id) => self.close_panel(id),
@@ -1968,6 +2062,9 @@ impl App {
 
     fn wheel(&mut self, p: Pt, dy: f32, ctrl: bool, cx: &mut Cx) {
         if self.sheet.is_some() {
+            return self.sheet_wheel(dy);
+        }
+        if self.quick {
             return;
         }
         if let Some(id) = self.panel_at(p) {
@@ -2021,7 +2118,7 @@ impl App {
     /// Un glisser-déposer survole le point `p` : renvoie le dossier qui recevrait les fichiers, et le met en
     /// évidence. `None` : le glisser est fini ou sorti de la fenêtre.
     pub fn drop_at(&mut self, p: Option<Pt>) -> Option<PathBuf> {
-        let p = p.filter(|_| self.sheet.is_none());
+        let p = p.filter(|_| self.sheet.is_none() && !self.quick);
         // seuls les dossiers reçoivent ce qui vient d'ailleurs (pas les catégories)
         let (hl, path) = match p.and_then(|p| self.target_at(p, &[])) {
             Some((hl, transfer::Target::Dir(d))) => (Some(hl), Some(d)),
@@ -2039,6 +2136,20 @@ impl App {
     /// Renvoie vrai si la touche a été comprise.
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool {
         let Mods { ctrl, shift, alt } = mods;
+        // le coup d'œil : les flèches passent d'un élément à l'autre, Espace ou Échap le ferme
+        if self.quick && self.sheet.is_none() {
+            match vk {
+                K_SPACE | K_ESCAPE => self.quick = false,
+                K_RETURN => {
+                    self.quick = false;
+                    self.open_selection(false, cx);
+                }
+                K_UP | K_DOWN | K_LEFT | K_RIGHT | K_HOME | K_END | K_PRIOR | K_NEXT if !ctrl && !alt => self.move_focus(vk, Mods::default()),
+                _ => return false,
+            }
+            cx.repaint();
+            return true;
+        }
         // boîte de dialogue ouverte : Entrée valide, Échap annule, le reste attend
         if self.sheet.is_some() {
             match vk {
@@ -2098,6 +2209,8 @@ impl App {
                     self.tab_mut().toggle(f);
                 }
             }
+            // (dans un nom qu'on est en train de taper, l'espace est une lettre)
+            K_SPACE if !shift && !alt && (self.tab().typed.is_empty() || self.tab().typed_at.elapsed() > Duration::from_millis(1000)) => self.open_quick(),
             _ => return self.key_more(vk, mods, cx),
         }
         cx.repaint();
@@ -2110,6 +2223,7 @@ impl App {
             t.cancel.store(true, Ordering::Relaxed);
         }
         shell::dnd::revoke(self.win);
+        self.finish_jobs();
         self.set.win = self.win.placement();
         self.set.save();
     }
@@ -2126,6 +2240,9 @@ impl Handler for App {
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, mods } => self.mouse_move(p, mods, cx),
+            // la session de Windows se ferme : rien d'à moitié fait ne reste derrière
+            Event::EndSession => self.finish_jobs(),
+            Event::TaskbarCreated => {}
             Event::MouseDown { p, button, clicks, mods } => self.mouse_down(p, button, clicks, mods, cx),
             Event::MouseUp { p, button, mods } => self.mouse_up(p, button, mods, cx),
             Event::MouseLeave => {
@@ -2163,7 +2280,7 @@ impl Handler for App {
                 // de nouveaux onglets, et la fenêtre passe devant
                 let mut any = false;
                 for line in text.lines().filter(|l| !l.trim().is_empty()) {
-                    if let Some(p) = parse_address(line, None) {
+                    if let Some(p) = model::parse_given(line, None) {
                         any |= self.open_path_tab(&p, true);
                     }
                 }
@@ -2217,6 +2334,9 @@ impl Handler for App {
             Event::EditChanged(text) => {
                 if self.edit == Some(EditKind::Search) {
                     self.set_filter(text);
+                } else if let Some(EditKind::Names(k)) = self.edit {
+                    self.batch_text(k, text);
+                    cx.repaint();
                 } else if self.edit == Some(EditKind::Password)
                     && let Some(sheet) = self.sheet.as_mut()
                     && sheet.error.take().is_some()
@@ -2227,7 +2347,9 @@ impl Handler for App {
             }
             Event::EditKey { vk, mods } => self.edit_key(vk, mods, cx),
             Event::EditBlur => {
-                if self.sheet.is_some() {
+                if self.sheet.is_some() && self.tabbed {
+                    // (Tab l'a quitté : le clavier est sur un bouton de la boîte)
+                } else if self.sheet.is_some() {
                     // un clic sur un bouton de la boîte de dialogue : le clavier revient au mot de passe
                     self.win.edit_focus();
                 } else {
@@ -2243,7 +2365,7 @@ impl Handler for App {
         match self.hits.at(p) {
             // annoncé comme tel à Windows, le bouton « agrandir » montre les dispositions d'ancrage de Windows 11
             Some(Id::Max) => Area::MaxButton,
-            Some(Id::Tab(_) | Id::TabClose(_) | Id::NewTab | Id::Min | Id::Close | Id::Update) => Area::Control,
+            Some(Id::Tab(_) | Id::TabClose(_) | Id::NewTab | Id::Min | Id::Close | Id::Update | Id::QuickClose) => Area::Control,
             _ if p.y < m::TITLE_H => Area::Caption,
             _ => Area::Client,
         }

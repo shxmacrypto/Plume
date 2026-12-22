@@ -1,27 +1,33 @@
 //! The window of Plume Calendar: its state, what clicks, drags and keys do. Drawing is in `paint` (the frame, the
-//! sidebar, the overlays), `views` (month, week, day, agenda), `editor` (the event card) and `settings_view`.
+//! sidebar, the overlays), `views` (month, week, day, agenda), `editor` (the event card), `search` and `settings_view`.
 
 mod editor;
 mod paint;
+mod search;
 mod settings_view;
 mod views;
 
 pub use editor::Editor;
-pub use paint::{LOGO, png};
+pub use paint::{CLOCK, LOGO, png};
 
 use crate::{
     date::{DAY, Date, Wall},
     i18n::{self, fill, tr},
     ics,
-    model::{Event, Occ, Store, new_uid, provider_for},
+    model::{Event, Occ, Store, Undo, hash, new_uid, provider_for},
     popup, quickadd,
     reminders::{self, Due},
     settings::Settings,
     sys,
     tz::{self, Zone},
 };
-use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, EditStyle, Event as UiEvent, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window, dialogs, m};
-use std::{any::Any, cell::Cell, rc::Rc, time::Instant};
+use plume_ui::{
+    Area, Button, Canvas, Color, Cursor, Cx, EditStyle, Event as UiEvent, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window, dialogs,
+    icons::{self, Icon},
+    parts::TITLE_H,
+    pt,
+};
+use std::{any::Any, cell::Cell, collections::HashMap, rc::Rc, time::Instant};
 
 /// Timers: the clock (reminders, the now line, subscriptions), the toast.
 pub const TICK: usize = 1;
@@ -71,6 +77,7 @@ pub enum Field {
     Count,
     Until,
     Dialog,
+    Search,
 }
 
 /// Everything that can be clicked.
@@ -84,7 +91,12 @@ pub enum Id {
     Next,
     Tab(View),
     Settings,
+    /// Opens the search; a line of what it found.
+    Search,
+    SearchRow(usize),
     NewEvent,
+    /// The same button in the empty agenda: two controls of one image never share a name (screen readers).
+    NewEventHere,
     Field(Field),
     MiniPrev,
     MiniNext,
@@ -95,8 +107,9 @@ pub enum Id {
     CalAdd,
     /// A day cell of the month grid (day number).
     Cell(i64),
-    /// "N more" in a month cell.
+    /// "N more" in a month cell; in the all-day row (shows them all, or not).
     More(i64),
+    AllDayMore,
     /// A day's head in the week view (goes to the day).
     DayHead(i64),
     /// The all-day row of a day.
@@ -108,6 +121,7 @@ pub enum Id {
     Resize(usize),
     AgendaRow(usize),
     PeekEdit,
+    PeekCopy,
     PeekDelete,
     PeekClose,
     /// Editor buttons.
@@ -124,6 +138,7 @@ pub enum Id {
     EdCancel,
     EdDelete,
     ScopeThis,
+    ScopeNext,
     ScopeAll,
     ScopeCancel,
     DlgOk,
@@ -135,7 +150,8 @@ pub enum Id {
     /// The Language setting: opens the menu of languages.
     LangMenu,
     Undo,
-    AlertSnooze(usize),
+    /// A reminder shown in the window, and in how many minutes it comes back.
+    AlertSnooze(usize, u32),
     AlertDismiss(usize),
     AlertOpen(usize),
     /// A setting's choice: (key, value).
@@ -144,12 +160,23 @@ pub enum Id {
     OpenData,
     /// Behind a modal (clicking it closes light overlays).
     Scrim,
+    /// The background of something that floats.
     Scroll,
+    /// A scroll bar: 0 the hours, 1 the agenda, 2 the settings, 3 the calendars, 4 what the search found.
+    Bar(u8),
+    /// The event the quick-add box has understood: add it.
+    QuickAdd,
+    /// The next event, in the sidebar: shows its day.
+    NextEvent,
 }
 
 /// An occurrence remembered across recomputations.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OccRef {
+    /// The event: its calendar, its UID, the occurrence of a series it replaces; and where that is now (`App::settle`).
+    pub cal_id: String,
+    pub uid: String,
+    pub changed: Option<i64>,
     pub cal: usize,
     pub ev: usize,
     pub rid: Option<i64>,
@@ -159,8 +186,35 @@ pub struct OccRef {
 }
 
 impl OccRef {
-    pub fn of(o: &Occ) -> OccRef {
-        OccRef { cal: o.cal, ev: o.ev, rid: o.rid, start: o.start, end: o.end, all_day: o.all_day }
+    pub fn of(s: &Store, o: &Occ) -> OccRef {
+        let e = s.event(o);
+        OccRef {
+            cal_id: s.cals[o.cal].id.clone(),
+            uid: e.uid.clone(),
+            changed: e.recurrence_id,
+            cal: o.cal,
+            ev: o.ev,
+            rid: o.rid,
+            start: o.start,
+            end: o.end,
+            all_day: o.all_day,
+        }
+    }
+
+    /// Is this occurrence on screen that one?
+    pub fn is(&self, o: &Occ) -> bool {
+        (self.cal, self.ev, self.rid, self.start) == (o.cal, o.ev, o.rid, o.start)
+    }
+
+    /// Finds its event again after a change of the calendars. False: it is gone.
+    fn follow(&mut self, s: &Store) -> bool {
+        match s.find(&self.cal_id, &self.uid, self.changed, (self.cal, self.ev)) {
+            Some((c, e)) => {
+                (self.cal, self.ev) = (c, e);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -213,6 +267,7 @@ pub struct Geo {
     pub month: Rect,
     pub cell_w: f32,
     pub cell_h: f32,
+    pub weeks: usize,
     pub month_first: Option<Date>,
     pub agenda: Rect,
 }
@@ -245,15 +300,39 @@ pub enum MenuAct {
     Remove(usize),
     /// A language of the Language setting ("system" or a code of `plume_ui::lang::ALL`).
     Lang(&'static str),
+    /// An event: change it, make another like it, delete it.
+    EditOcc(OccRef),
+    CopyOcc(OccRef),
+    DeleteOcc(OccRef),
+    /// In the event card: its calendar, one of its reminders (seconds before; None: no reminder at all).
+    EdCal(usize),
+    EdReminder(Option<i64>),
+}
+
+impl MenuAct {
+    fn icon(&self) -> Option<&'static Icon> {
+        Some(match self {
+            MenuAct::NewCalendar => &paint::CALENDAR,
+            MenuAct::Subscribe => &paint::LINK,
+            MenuAct::Import => &icons::FILE,
+            MenuAct::Rename(_) | MenuAct::EditOcc(_) => &icons::PENCIL,
+            MenuAct::Export(_) => &icons::FOLDER,
+            MenuAct::Refresh(_) => &icons::RELOAD,
+            MenuAct::Remove(_) | MenuAct::DeleteOcc(_) => &icons::TRASH,
+            MenuAct::CopyOcc(_) => &icons::COPY,
+            MenuAct::Lang(_) | MenuAct::EdCal(_) | MenuAct::EdReminder(_) => return None,
+        })
+    }
+    fn danger(&self) -> bool {
+        matches!(self, MenuAct::Remove(_) | MenuAct::DeleteOcc(_))
+    }
 }
 
 pub struct Menu {
     pub items: Vec<(String, MenuAct)>,
     pub at: Pt,
-    /// The calendar whose colors are offered.
-    pub colors_for: Option<usize>,
-    /// The item ticked (the current choice of a setting).
-    pub checked: Option<usize>,
+    /// The items ticked (the current choice of a setting, the reminders of an event).
+    pub checked: Vec<usize>,
     /// The item under the mouse or the arrow keys.
     pub hi: Option<usize>,
 }
@@ -269,14 +348,27 @@ pub fn lang_index(code: &str) -> usize {
     plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
 }
 
-/// The width of a menu.
-pub const MENU_W: f32 = 236.0;
-
-/// What waits for "this event / all events".
+/// What waits for "this event / this one and the following / all events".
 pub enum ScopeAct {
-    Save(Box<Event>),
-    Move { start: i64, end: i64 },
+    /// `keep_days`: the days it repeats on were not chosen anew.
+    Save {
+        ev: Box<Event>,
+        cal: usize,
+        keep_days: bool,
+    },
+    Move {
+        start: i64,
+        end: i64,
+    },
     Delete,
+}
+
+/// The occurrences of a series that a change is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Span {
+    This,
+    Following,
+    All,
 }
 
 pub struct Scope {
@@ -287,6 +379,8 @@ pub struct Scope {
 
 pub enum ConfirmAct {
     RemoveCalendar(usize),
+    /// Something could not be written on the disk: quit all the same.
+    QuitUnsaved,
 }
 
 pub struct Confirm {
@@ -317,17 +411,35 @@ pub struct App {
     pub pressed: Option<Id>,
     pub occs: Vec<Occ>,
     occ_key: (i64, i64, u64),
+    /// The occurrences of `occs` by name (calendar, UID, start in the series), to know them again in the next list.
+    occ_names: Vec<u64>,
+    /// The version of the calendars that what is open was last looked up in (`settle`).
+    settled: u64,
+    pub search: Option<search::Search>,
     pub scroll: f32,
     pub scroll_to: Option<f32>,
     pub agenda_scroll: f32,
     pub agenda_h: f32,
     pub settings_scroll: f32,
+    /// The calendars of the sidebar: where they are, how far they are scrolled.
+    pub side: Rect,
+    pub side_scroll: f32,
+    /// The scroll bar being dragged: (which, its area, the height of what scrolls); and where each one is.
+    pub drag_bar: Option<(u8, Rect, f32)>,
+    pub bars: [(Rect, f32); 5],
+    /// All the all-day events of the week are shown.
+    pub allday_open: bool,
+    /// Where the quick-add box is; the next event, found once a minute: ((minute, version), it).
+    pub quick_rect: Rect,
+    pub next: ((i64, u64), Option<Occ>),
     pub geo: Geo,
     pub drag: Drag,
     pub pointer: Pt,
     pub peek: Option<Peek>,
     pub editor: Option<Editor>,
     pub dialog: Option<Dialog>,
+    /// The color of the calendar being edited in the dialog, before it was changed there: Cancel puts it back.
+    pub dialog_color: Option<(usize, String)>,
     pub menu: Option<Menu>,
     pub scope: Option<Scope>,
     pub confirm: Option<Confirm>,
@@ -355,7 +467,10 @@ pub struct App {
     pub popup: Option<Window>,
     /// The reminder last shown as a Windows notification: a click on it opens its day.
     pub toast_due: Option<Due>,
-    pub undo: Option<(usize, Vec<Event>)>,
+    /// What the last change did (calendars named by id): Undo puts back only that.
+    pub undo: Option<Undo>,
+    /// Something is not on the disk: said to the person; read by the window hook before it closes for good.
+    pub trouble: Rc<Cell<bool>>,
     pub tray: bool,
     /// Tests: the window never takes the keyboard (the native field would bring it to the front).
     pub no_focus: bool,
@@ -386,7 +501,10 @@ impl App {
         let t = theme_for(&set);
         let now = tz::now();
         let today = tz::date_at(&Zone::local(), now);
-        let last = reminders::load_last().map(|l| l.max(now - 15 * 60)).unwrap_or(now).min(now);
+        let (last, mut snoozed) = reminders::load_last();
+        let last = last.map(|l| l.max(now - 15 * 60)).unwrap_or(now).min(now);
+        // (put off before a long absence: too late to be useful)
+        snoozed.retain(|d| d.at > now - DAY);
         let view = View::from_key(&set.view);
         let mut app = App {
             win,
@@ -403,23 +521,34 @@ impl App {
             pressed: None,
             occs: Vec::new(),
             occ_key: (0, 0, u64::MAX),
+            occ_names: Vec::new(),
+            settled: u64::MAX,
+            search: None,
             scroll: 0.0,
             scroll_to: None,
             agenda_scroll: 0.0,
             agenda_h: 0.0,
             settings_scroll: 0.0,
+            side: Rect::default(),
+            side_scroll: 0.0,
+            drag_bar: None,
+            bars: Default::default(),
+            allday_open: false,
+            quick_rect: Rect::default(),
+            next: ((0, u64::MAX), None),
             geo: Geo::default(),
             drag: Drag::None,
             pointer: Pt::default(),
             peek: None,
             editor: None,
             dialog: None,
+            dialog_color: None,
             menu: None,
             scope: None,
             confirm: None,
             toast: None,
             alerts: Vec::new(),
-            snoozed: Vec::new(),
+            snoozed,
             last_check: last,
             now_override: None,
             quick: String::new(),
@@ -435,6 +564,7 @@ impl App {
             popup: None,
             toast_due: None,
             undo: None,
+            trouble: Rc::new(Cell::new(false)),
             tray: false,
             no_focus: std::env::var_os("PLUME_CALENDAR_NOACTIVATE").is_some(),
             set,
@@ -485,13 +615,18 @@ impl App {
         self.scroll_to = Some(h * views::HOUR_H);
     }
 
+    /// The weeks the month needs (4 to 6): each one gets the most room.
+    pub fn weeks_shown(&self) -> usize {
+        weeks_of(self.anchor, self.set.week_start())
+    }
+
     /// First and last+1 day the view covers.
     pub fn range(&self) -> (Date, Date) {
         let ws = self.set.week_start();
         match self.view {
             View::Month => {
                 let first = self.anchor.first_of_month().week_start(ws);
-                (first, first.add_days(42))
+                (first, first.add_days(7 * self.weeks_shown() as i64))
             }
             View::Week => {
                 let first = self.anchor.week_start(ws);
@@ -502,8 +637,68 @@ impl App {
         }
     }
 
+    /// The calendars changed (a download, an import, a reminder's window): what is open finds its event again, or
+    /// closes when it is gone. A card being filled stays: it then makes a new event.
+    fn settle(&mut self) {
+        if self.settled == self.store.version {
+            return;
+        }
+        self.settled = self.store.version;
+        let s = &self.store;
+        if self.peek.as_mut().is_some_and(|p| !p.occ.follow(s)) {
+            self.peek = None;
+        }
+        let gone = self.menu.as_mut().is_some_and(|m| {
+            m.items.iter_mut().any(|(_, a)| match a {
+                MenuAct::EditOcc(r) | MenuAct::CopyOcc(r) | MenuAct::DeleteOcc(r) => !r.follow(s),
+                _ => false,
+            })
+        });
+        if gone {
+            self.menu = None;
+        }
+        if self.scope.as_mut().is_some_and(|x| !x.occ.follow(s)) {
+            self.scope = None;
+        }
+        if let Some(e) = self.editor.as_mut()
+            && e.target.as_mut().is_some_and(|r| !r.follow(s))
+        {
+            e.target = None;
+        }
+        self.search_again();
+    }
+
+    /// The same occurrences in the new list: what is pressed, dragged, under the pointer and drawn means the same ones.
+    fn follow_occs(&mut self, before: &[u64]) {
+        let now: HashMap<u64, usize> = self.occ_names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        let to = |i: usize| before.get(i).and_then(|n| now.get(n)).copied();
+        self.drag = match std::mem::replace(&mut self.drag, Drag::None) {
+            Drag::Press { occ, p0, at0 } => to(occ).map_or(Drag::None, |occ| Drag::Press { occ, p0, at0 }),
+            Drag::Move { occ, grab, start } => to(occ).map_or(Drag::None, |occ| Drag::Move { occ, grab, start }),
+            Drag::MoveDays { occ, grab, day } => to(occ).map_or(Drag::None, |occ| Drag::MoveDays { occ, grab, day }),
+            Drag::Resize { occ, end } => to(occ).map_or(Drag::None, |occ| Drag::Resize { occ, end }),
+            d => d,
+        };
+        let id = |x: Id| match x {
+            Id::Occ(i) => to(i).map(Id::Occ),
+            Id::Resize(i) => to(i).map(Id::Resize),
+            Id::AgendaRow(i) => to(i).map(Id::AgendaRow),
+            x => Some(x),
+        };
+        self.pressed = self.pressed.take().and_then(id);
+        self.hover = self.hover.take().and_then(id);
+        let mut hits = Hits::default();
+        for (r, x) in self.hits.iter() {
+            if let Some(x) = id(x.clone()) {
+                hits.add(*r, x);
+            }
+        }
+        self.hits = hits;
+    }
+
     /// Recomputes the occurrences on screen when the range or the data changed.
     pub fn refresh_occs(&mut self) {
+        self.settle();
         let (a, b) = self.range();
         let z = self.zone();
         let (from, to) = (tz::day_start(&z, a), tz::day_start(&z, b));
@@ -511,6 +706,12 @@ impl App {
         if key != self.occ_key {
             self.occs = self.store.occurrences(from, to);
             self.occ_key = key;
+            let names = self.occs.iter().map(|o| {
+                let (e, c) = (self.store.event(o), &self.store.cals[o.cal]);
+                hash(&format!("{}\n{}\n{:?}", c.id, e.uid, o.rid))
+            });
+            let before = std::mem::replace(&mut self.occ_names, names.collect());
+            self.follow_occs(&before);
         }
     }
 
@@ -568,6 +769,7 @@ impl App {
         match f {
             Field::Quick => self.quick.clone(),
             Field::Dialog => self.dialog.as_ref().map(|d| d.text.clone()).unwrap_or_default(),
+            Field::Search => self.search.as_ref().map(|s| s.text.clone()).unwrap_or_default(),
             _ => self.editor.as_ref().map(|e| e.text_of(f, self.h24())).unwrap_or_default(),
         }
     }
@@ -575,6 +777,12 @@ impl App {
     fn field_changed(&mut self, text: String) {
         match self.edit_for {
             Some(Field::Quick) => self.quick = text,
+            Some(Field::Search) => {
+                if let Some(s) = self.search.as_mut() {
+                    s.text = text;
+                }
+                self.search_again();
+            }
             Some(Field::Dialog) => {
                 if let Some(d) = self.dialog.as_mut() {
                     d.text = text;
@@ -612,13 +820,14 @@ impl App {
                     let style = EditStyle {
                         fg: self.t.t1,
                         bg: paint::field_bg(&self.t, f),
-                        size: 13.0,
+                        size: if f == Field::Title { 15.0 } else { 13.0 },
                         select: Some((0, text.encode_utf16().count())),
                         placeholder: match f {
                             Field::Quick => tr("Add an event: “Lunch with Max tomorrow 12:30”").into(),
                             Field::Title => tr("Title").into(),
                             Field::Location => tr("Location").into(),
                             Field::Notes => tr("Notes").into(),
+                            Field::Search => tr("Title, place or notes").into(),
                             Field::Dialog => match self.dialog.as_ref().map(|d| d.kind) {
                                 Some(DlgKind::Subscribe) => "https://… .ics".into(),
                                 _ => tr("Calendar name").into(),
@@ -626,7 +835,7 @@ impl App {
                             _ => String::new(),
                         },
                         password: false,
-                        multiline: false,
+                        multiline: f == Field::Notes,
                     };
                     self.win.edit_show(r, &text, &style);
                     self.win.edit_focus();
@@ -674,37 +883,81 @@ impl App {
         cx.repaint();
     }
 
+    /// The editor for a new event like this occurrence.
+    pub fn copy_occ(&mut self, r: OccRef, cx: &mut Cx) {
+        let own = (!self.store.cals[r.cal].read_only()).then_some(r.cal);
+        let Some(cal) = own.or(self.store.default_cal()) else {
+            self.say(tr("No calendar you can write to"), false, cx);
+            return;
+        };
+        let ev = self.store.events[r.cal][r.ev].clone();
+        self.close_overlays();
+        self.editor = Some(Editor::copy_of(&ev, &r, cal));
+        // the date is what changes most often
+        self.edit_for = None;
+        self.open_field(Field::StartDate, cx);
+        cx.repaint();
+    }
+
+    /// What was done to calendars since the picture `before` can be undone; says so.
+    fn done(&mut self, before: Vec<(String, Vec<Event>)>, text: impl Into<String>, cx: &mut Cx) {
+        let c = self.store.changes_since(before);
+        if c.cals.is_empty() {
+            return;
+        }
+        self.undo = Some(Undo::Change(c));
+        self.say(text, true, cx);
+    }
+
+    pub fn undo_last(&mut self) {
+        let back = match self.undo.take() {
+            Some(Undo::Delete(r)) => self.store.restore(r),
+            Some(Undo::Change(c)) => self.store.undo_change(c),
+            None => return,
+        };
+        if back {
+            self.note("undo");
+        }
+        self.toast = None;
+    }
+
     /// The event the editor builds is saved (asking "this one or all" for a series).
     pub fn save_editor(&mut self, cx: &mut Cx) {
         self.commit_field();
         let Some(ed) = self.editor.as_mut() else { return };
-        if let Some(err) = ed.error.clone() {
+        // (said once: the card shows the value it kept, and Save again takes it)
+        if let Some(err) = ed.error.take() {
             self.say(err, false, cx);
             return;
         }
         let ev = ed.build(&self.store);
+        let keep_days = ed.days_kept();
         match ed.target.clone() {
             None => {
                 let cal = ed.cal;
                 let title = ev.title.clone();
                 let date = tz::date_at(&self.zone(), if ev.all_day { tz::day_start(&self.zone(), tz::floating_date(ev.start)) } else { ev.start });
+                let before = self.store.picture(&[cal]);
                 self.store.merge(cal, vec![ev]);
                 self.note(format!("added: {title}"));
                 self.editor = None;
                 self.edit_for = None;
                 self.selected = date;
-                self.say(fill(tr("Event added: {}"), &[&title]), false, cx);
+                self.done(before, fill(tr("Event added: {}"), &[&title]), cx);
             }
             Some(r) => {
                 let series = self.store.events[r.cal][r.ev].repeats() || self.store.events[r.cal][r.ev].recurrence_id.is_some();
                 if series && r.rid.is_some() {
-                    self.scope = Some(Scope { occ: r, act: ScopeAct::Save(Box::new(ev)), delete: false });
+                    let act = ScopeAct::Save { ev: Box::new(ev), cal: ed.cal, keep_days };
+                    self.scope = Some(Scope { occ: r, act, delete: false });
                     self.edit_for = None;
                 } else {
                     let cal = ed.cal;
+                    let before = self.store.picture(&[r.cal, cal]);
                     self.replace_event(&r, ev, cal);
                     self.editor = None;
                     self.edit_for = None;
+                    self.done(before, tr("Event saved"), cx);
                 }
             }
         }
@@ -716,10 +969,17 @@ impl App {
         let old = self.store.events[r.cal][r.ev].clone();
         ev.uid = old.uid.clone();
         ev.recurrence_id = old.recurrence_id;
+        // the lines of its file that the card does not show stay
+        ev.extra = old.extra.clone();
         ev.exdates = if ev.rrule.is_some() { old.exdates.clone() } else { Vec::new() };
+        // the same moments, written in the zone it was written in
+        if ev.all_day == old.all_day && ev.rrule.is_none() {
+            ev.tzid = old.tzid.clone();
+        }
         if cal != r.cal && !self.store.cals[cal].read_only() {
-            self.store.delete_event(r.cal, r.ev);
+            // there first: a cut in between leaves it twice, never nowhere
             self.store.merge(cal, vec![ev]);
+            self.store.delete_event(r.cal, r.ev);
         } else {
             self.store.events[r.cal][r.ev] = ev;
             self.store.save_cal(r.cal);
@@ -728,50 +988,95 @@ impl App {
         self.note(format!("saved: {}", old.title));
     }
 
-    /// "This event" or "all events" was chosen.
-    pub fn apply_scope(&mut self, all: bool, cx: &mut Cx) {
+    /// "This event", "this and the following" or "all events" was chosen.
+    pub fn apply_scope(&mut self, mut span: Span, cx: &mut Cx) {
         let Some(s) = self.scope.take() else { return };
         let r = s.occ;
         let rid = r.rid.unwrap_or(r.start);
+        let to = match &s.act {
+            ScopeAct::Save { cal, .. } if !self.store.cals[*cal].read_only() => *cal,
+            _ => r.cal,
+        };
+        let before = self.store.picture(&[r.cal, to]);
         // the series' own event
         let uid = self.store.events[r.cal][r.ev].uid.clone();
-        let master = self.store.events[r.cal].iter().position(|e| e.uid == uid && e.recurrence_id.is_none()).unwrap_or(r.ev);
+        let mut master = self.store.events[r.cal].iter().position(|e| e.uid == uid && e.recurrence_id.is_none()).unwrap_or(r.ev);
+        let count = self.store.events[r.cal][master].rrule.as_ref().and_then(|x| x.count);
+        if span == Span::Following {
+            // (nothing before this one: the following ones are all of them)
+            match self.store.split_series(r.cal, master, rid) {
+                Some(new) => master = new,
+                None => span = Span::All,
+            }
+        }
+        let one = span == Span::This;
+        let how = match span {
+            Span::This => "one",
+            Span::Following => "following",
+            Span::All => "all",
+        };
         let occ_start = self.store_start_of(&r);
-        match s.act {
+        let what = match s.act {
             ScopeAct::Delete => {
-                self.undo = Some((r.cal, self.store.events[r.cal].clone()));
-                if all {
-                    self.store.delete_event(r.cal, master);
-                } else {
-                    self.store.skip_occurrence(r.cal, r.ev, rid);
+                let gone = if one { self.store.skip_occurrence(r.cal, r.ev, rid) } else { self.store.delete_event(r.cal, master) };
+                self.note(format!("deleted ({how})"));
+                if span != Span::Following {
+                    self.undo = Some(Undo::Delete(gone));
+                    self.say(tr("Event deleted"), true, cx);
+                    self.peek = None;
+                    return cx.repaint();
                 }
-                self.note(format!("deleted ({})", if all { "all" } else { "one" }));
-                self.say(tr("Event deleted"), true, cx);
+                tr("Event deleted")
             }
             ScopeAct::Move { start, end } => {
-                if all {
-                    // in the store's terms, like `occ_start`: an all-day series moves by whole days (the new day's
-                    // local midnight is not a floating date)
-                    let (s0, _) = self.to_store(start, end, r.all_day);
-                    self.store.shift_series(r.cal, master, s0 - occ_start);
-                } else {
+                let (s0, e0) = self.to_store(start, end, r.all_day);
+                if one {
                     let base = self.store.events[r.cal][r.ev].clone();
-                    let (s0, e0) = self.to_store(start, end, base.all_day);
                     self.store.change_occurrence(r.cal, master, rid, Event { start: s0, end: e0, ..base });
+                } else {
+                    // on the wall clock: the days it repeats on follow, an hour stays that hour all year
+                    let z = self.zone();
+                    let wall = |t: i64| if r.all_day { t } else { z.to_wall(t).naive() };
+                    let was_end = if r.all_day { tz::date_at(&z, r.end - 1).days() * DAY + DAY } else { r.end };
+                    let longer = (e0 - s0) - (was_end - occ_start);
+                    // (a night that a clock change makes longer is not a longer event)
+                    let same = wall(e0) - wall(s0) == wall(was_end) - wall(occ_start);
+                    self.store.shift_series(r.cal, master, wall(s0) - wall(occ_start), if same { 0 } else { longer });
                 }
-                self.note(format!("moved ({})", if all { "all" } else { "one" }));
+                self.note(format!("moved ({how})"));
+                tr("Event moved")
             }
-            ScopeAct::Save(ev) => {
-                if all {
-                    self.store.save_series(r.cal, master, *ev, occ_start);
+            ScopeAct::Save { mut ev, keep_days, .. } => {
+                if !one {
+                    // (the number of times on the card is that of the whole series)
+                    let left = self.store.events[r.cal][master].rrule.as_ref().and_then(|x| x.count);
+                    if let Some(rule) = ev.rrule.as_mut()
+                        && rule.count.is_some()
+                        && rule.count == count
+                    {
+                        rule.count = left;
+                    }
+                    self.store.save_series(r.cal, master, *ev, occ_start, keep_days);
+                    if to != r.cal {
+                        self.store.send_to(r.cal, master, to);
+                    }
+                } else if to != r.cal {
+                    // into another calendar: an event of its own there, one occurrence less here
+                    let base = &self.store.events[r.cal][r.ev];
+                    ev.extra = base.extra.iter().filter(|l| !ics::names_a_rule(l)).cloned().collect();
+                    (ev.uid, ev.rrule) = (new_uid(), None);
+                    self.store.merge(to, vec![*ev]);
+                    self.store.skip_occurrence(r.cal, r.ev, rid);
                 } else {
                     self.store.change_occurrence(r.cal, master, rid, *ev);
                 }
                 self.editor = None;
-                self.note(format!("saved ({})", if all { "all" } else { "one" }));
+                self.note(format!("saved ({how})"));
+                tr("Event saved")
             }
-        }
+        };
         self.peek = None;
+        self.done(before, what, cx);
         cx.repaint();
     }
 
@@ -801,9 +1106,8 @@ impl App {
         if (e.repeats() || e.recurrence_id.is_some()) && r.rid.is_some() {
             self.scope = Some(Scope { occ: r, act: ScopeAct::Delete, delete: true });
         } else {
-            self.undo = Some((r.cal, self.store.events[r.cal].clone()));
             let title = e.title.clone();
-            self.store.delete_event(r.cal, r.ev);
+            self.undo = Some(Undo::Delete(self.store.delete_event(r.cal, r.ev)));
             self.note(format!("deleted: {title}"));
             self.say(tr("Event deleted"), true, cx);
         }
@@ -819,12 +1123,13 @@ impl App {
         if o.start == start && o.end == end {
             return;
         }
-        let r = OccRef::of(&o);
+        let r = OccRef::of(&self.store, &o);
         if self.store.cals[o.cal].read_only() {
             self.say(tr("This calendar is read-only"), false, cx);
             return;
         }
         let e = self.store.event(&o).clone();
+        let before = self.store.picture(&[o.cal]);
         if o.rid.is_some() && (e.repeats() || e.recurrence_id.is_some()) {
             if e.recurrence_id.is_some() {
                 // already a single changed occurrence: it just moves
@@ -833,6 +1138,7 @@ impl App {
                 self.store.events[o.cal][o.ev].end = e0;
                 self.store.save_cal(o.cal);
                 self.store.touch();
+                self.done(before, tr("Event moved"), cx);
             } else {
                 self.scope = Some(Scope { occ: r, act: ScopeAct::Move { start, end }, delete: false });
             }
@@ -845,22 +1151,18 @@ impl App {
             self.store.save_cal(o.cal);
             self.store.touch();
             self.note(format!("moved: {}", e.title));
+            self.done(before, tr("Event moved"), cx);
         }
         cx.repaint();
     }
 
-    /// The quick-add box: Enter.
-    pub fn quick_add(&mut self, text: &str, cx: &mut Cx) -> bool {
+    /// The event a sentence of the quick-add box describes, and the hour it starts at. None: nothing to add.
+    pub fn understood(&self, text: &str) -> Option<(Event, quickadd::Quick)> {
         let text = text.trim();
         if text.is_empty() {
-            return false;
+            return None;
         }
-        let Some(cal) = self.store.default_cal() else {
-            self.say(tr("No calendar you can write to"), false, cx);
-            return false;
-        };
-        let base = self.today();
-        let q = quickadd::parse(text, base, i18n::day_first());
+        let q = quickadd::parse(text, self.today(), i18n::day_first());
         let z = self.zone();
         let (start, end, all_day) = match (q.start, q.end) {
             (Some(s), e) => {
@@ -871,19 +1173,29 @@ impl App {
             }
             _ => (q.date.days() * DAY, q.date.days() * DAY + DAY, true),
         };
-        let title = if q.title.is_empty() { tr("Untitled").to_string() } else { q.title.clone() };
         let ev = Event {
-            uid: new_uid(),
-            title: title.clone(),
+            title: if q.title.is_empty() { tr("Untitled").to_string() } else { q.title.clone() },
             location: q.location.clone(),
             all_day,
             start,
             end,
             tzid: if all_day { String::new() } else { z.tzid() },
             alarms: if self.set.default_reminder >= 0 && !all_day { vec![self.set.default_reminder * 60] } else { vec![] },
-            stamp: tz::now(),
             ..Default::default()
         };
+        Some((ev, q))
+    }
+
+    /// The quick-add box: Enter.
+    pub fn quick_add(&mut self, text: &str, cx: &mut Cx) -> bool {
+        let Some((ev, q)) = self.understood(text) else { return false };
+        let Some(cal) = self.store.default_cal() else {
+            self.say(tr("No calendar you can write to"), false, cx);
+            return false;
+        };
+        let ev = Event { uid: new_uid(), stamp: tz::now(), ..ev };
+        let title = ev.title.clone();
+        let before = self.store.picture(&[cal]);
         self.store.merge(cal, vec![ev]);
         self.note(format!("quick: {title} on {}", q.date.iso()));
         // show it
@@ -898,7 +1210,7 @@ impl App {
         {
             self.scroll_to_hour((s as f32 / 3600.0 - 1.0).max(0.0));
         }
-        self.say(fill(tr("Event added: {}"), &[&title]), false, cx);
+        self.done(before, fill(tr("Event added: {}"), &[&title]), cx);
         true
     }
 
@@ -945,7 +1257,8 @@ impl App {
                 let c = &mut self.store.cals[i];
                 c.refreshed = tz::now();
                 c.error = None;
-                if first {
+                // (the first one that succeeds, even an hour after the address was given)
+                if std::mem::take(&mut c.fresh) {
                     if let Some(name) = p.name.clone() {
                         c.name = name;
                     }
@@ -982,7 +1295,7 @@ impl App {
             return;
         }
         for &i in &due {
-            // a failed download waits the full hour too
+            // a download that fails is tried again five minutes later; a success waits the full hour
             self.store.cals[i].refreshed = self.store.cals[i].refreshed.max(now - REFRESH_EVERY + 300).min(now);
         }
         // on disk before the download: if reading it ever stopped the program, the next start would not try
@@ -1070,6 +1383,7 @@ impl App {
             MenuAct::Import => self.pick_import(cx),
             MenuAct::Rename(i) => {
                 let name = self.store.cals.get(i).map(|c| c.name.clone()).unwrap_or_default();
+                self.dialog_color = self.store.cals.get(i).map(|c| (i, c.color.clone()));
                 self.dialog = Some(Dialog { kind: DlgKind::Rename(i), text: name, error: None });
                 self.edit_for = None;
                 self.open_field(Field::Dialog, cx);
@@ -1077,6 +1391,23 @@ impl App {
             MenuAct::Export(i) => self.export_cal(i, cx),
             MenuAct::Refresh(i) => self.refresh_cal(i, false, cx),
             MenuAct::Lang(code) => self.change_setting("lang", code, cx),
+            MenuAct::EditOcc(r) => self.edit_occ(r, cx),
+            MenuAct::CopyOcc(r) => self.copy_occ(r, cx),
+            MenuAct::DeleteOcc(r) => self.delete_occ(r, cx),
+            MenuAct::EdCal(i) => {
+                if let Some(e) = self.editor.as_mut() {
+                    e.cal = i;
+                }
+            }
+            MenuAct::EdReminder(r) => {
+                if let Some(e) = self.editor.as_mut() {
+                    e.toggle_reminder(r);
+                }
+                // several can be chosen: the list stays open
+                if r.is_some() {
+                    self.editor_menu(&Id::EdReminder);
+                }
+            }
             MenuAct::Remove(i) => {
                 let text = if self.store.cals[i].read_only() { tr("Unsubscribe from this calendar?") } else { tr("Delete this calendar and its events?") };
                 self.confirm = Some(Confirm { text: format!("{}\n{}", self.store.cals[i].name, text), act: ConfirmAct::RemoveCalendar(i) });
@@ -1085,7 +1416,29 @@ impl App {
         cx.repaint();
     }
 
+    /// Gives a calendar this color.
+    fn paint_calendar(&mut self, i: usize, color: &str) {
+        if let Some(c) = self.store.cals.get_mut(i)
+            && c.color != color
+        {
+            c.color = color.into();
+            self.store.save_list();
+            self.store.save_cal(i);
+            self.store.touch();
+        }
+    }
+
+    /// Closes the dialog without its changes.
+    fn dialog_cancel(&mut self) {
+        self.dialog = None;
+        self.edit_for = None;
+        if let Some((i, color)) = self.dialog_color.take() {
+            self.paint_calendar(i, &color);
+        }
+    }
+
     fn dialog_ok(&mut self, cx: &mut Cx) {
+        self.dialog_color = None;
         let Some(d) = self.dialog.take() else { return };
         let text = self.win.edit_text().unwrap_or(d.text.clone());
         self.edit_for = None;
@@ -1102,6 +1455,7 @@ impl App {
                     && !text.trim().is_empty()
                 {
                     c.name = text.trim().to_string();
+                    c.fresh = false;
                     self.store.save_list();
                     self.store.save_cal(i);
                 }
@@ -1116,6 +1470,10 @@ impl App {
         let now = self.now();
         crate::today::publish(&self.store, now);
         if now <= self.last_check {
+            // the PC's clock was set back: reminders go on from there, not after the time it had reached
+            if now < self.last_check - 60 {
+                self.last_check = now;
+            }
             return;
         }
         let mut due = reminders::due(&self.store, self.last_check, now);
@@ -1123,12 +1481,43 @@ impl App {
         self.snoozed = later;
         due.extend(ready);
         self.last_check = now;
-        if self.now_override.is_none() {
-            reminders::save_last(now);
-        }
+        self.save_reminders();
         for d in due {
             self.deliver(d, cx);
         }
+    }
+
+    fn save_reminders(&self) {
+        if self.now_override.is_none() {
+            reminders::save_last(self.last_check, &self.snoozed);
+        }
+    }
+
+    /// What could not be written is tried again; the person is told once, and once more when it is done.
+    fn look_after(&mut self, retry: bool, cx: &mut Cx) {
+        if retry && self.store.trouble() {
+            self.store.retry();
+        }
+        let now = self.store.trouble();
+        if now != self.trouble.replace(now) {
+            self.note(if now { "not saved" } else { "saved again" });
+            if !now {
+                self.say(tr("Everything is saved again"), false, cx);
+            }
+            cx.repaint();
+        }
+    }
+
+    /// Asked to quit while something is not on the disk: a last try, then the person decides.
+    pub fn quit_unsaved(&mut self, cx: &mut Cx) {
+        self.look_after(true, cx);
+        if !self.trouble.get() {
+            return cx.after(|w| w.close());
+        }
+        sys::show(self.win.hwnd, true);
+        let text = format!("{}\n{}", tr("Not saved"), tr("The last changes could not be written on the disk. Quit and lose them?"));
+        self.confirm = Some(Confirm { text, act: ConfirmAct::QuitUnsaved });
+        cx.repaint();
     }
 
     fn deliver(&mut self, d: Due, cx: &mut Cx) {
@@ -1197,11 +1586,22 @@ impl App {
         cx.repaint();
     }
 
-    /// From a reminder: again in five minutes.
-    pub fn snooze(&mut self, mut d: Due) {
-        d.at = self.now() + 300;
+    /// From a reminder: again in so many minutes.
+    pub fn snooze(&mut self, mut d: Due, mins: u32) {
+        d.at = self.now() + mins as i64 * 60;
         self.note(format!("snoozed: {}", d.title));
         self.snoozed.push(d);
+        self.save_reminders();
+    }
+
+    /// Shows an occurrence: its day, at its hour, and what it is.
+    fn show_occ(&mut self, o: &Occ) {
+        let z = self.zone();
+        let v = if matches!(self.view, View::Month | View::Agenda) { self.view } else { View::Day };
+        self.go(v, tz::date_at(&z, o.start));
+        self.scroll_to_hour((z.to_wall(o.start).secs as f32 / 3600.0 - 1.0).max(0.0));
+        let at = self.hits.rect_of(|h| *h == Id::NextEvent).unwrap_or_default();
+        self.peek = Some(Peek { occ: OccRef::of(&self.store, o), at });
     }
 
     /// From a reminder: show its day.
@@ -1236,12 +1636,16 @@ impl App {
             }
             Id::Settings => {
                 self.settings_open = !self.settings_open;
+                // (Windows' own list of startup apps may have changed it meanwhile)
+                self.autostart = sys::autostart();
                 self.close_overlays();
                 if self.edit_for == Some(Field::Quick) {
                     self.edit_for = None;
                 }
             }
-            Id::NewEvent => {
+            Id::Search => self.open_search(cx),
+            Id::SearchRow(k) => self.search_pick(k, cx),
+            Id::NewEvent | Id::NewEventHere => {
                 let d = self.selected;
                 let now = z.to_wall(self.now());
                 let h = if d == now.date { (now.hour() + 1).min(23) } else { 9 };
@@ -1264,12 +1668,12 @@ impl App {
             }
             Id::CalMore(i) => {
                 let c = &self.store.cals[i];
-                let mut items = vec![(tr("Rename").to_string(), MenuAct::Rename(i)), (tr("Export .ics").to_string(), MenuAct::Export(i))];
+                let mut items = vec![(tr("Edit").to_string(), MenuAct::Rename(i)), (tr("Export .ics").to_string(), MenuAct::Export(i))];
                 if c.read_only() {
                     items.push((tr("Refresh").to_string(), MenuAct::Refresh(i)));
                 }
                 items.push((tr("Remove").to_string(), MenuAct::Remove(i)));
-                self.menu = Some(Menu { items, at: self.pointer, colors_for: Some(i), checked: None, hi: None });
+                self.menu = Some(Menu { items, at: self.pointer, checked: Vec::new(), hi: None });
             }
             Id::CalAdd => {
                 self.menu = Some(Menu {
@@ -1279,17 +1683,15 @@ impl App {
                         (tr("Import .ics").to_string(), MenuAct::Import),
                     ],
                     at: self.pointer,
-                    colors_for: None,
-                    checked: None,
+                    checked: Vec::new(),
                     hi: None,
                 })
             }
             Id::LangMenu => {
-                // under the row's button, right-aligned with it (the menu is MENU_W wide)
                 let b = self.hits.rect_of(|h| *h == Id::LangMenu).unwrap_or_default();
                 let cur = lang_index(&self.set.lang);
                 let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), MenuAct::Lang(code))).collect();
-                self.menu = Some(Menu { items, at: Pt { x: b.right() - MENU_W, y: b.bottom() + 6.0 }, colors_for: None, checked: Some(cur), hi: Some(cur) });
+                self.menu = Some(Menu { items, at: pt(b.x, b.bottom() + 6.0), checked: vec![cur], hi: Some(cur) });
             }
             Id::MenuItem(k) => {
                 if let Some(m) = self.menu.take()
@@ -1299,13 +1701,8 @@ impl App {
                 }
             }
             Id::MenuColor(k) => {
-                if let Some(i) = self.menu.as_ref().and_then(|m| m.colors_for)
-                    && let Some(c) = self.store.cals.get_mut(i)
-                {
-                    c.color = crate::model::PALETTE[k % crate::model::PALETTE.len()].into();
-                    self.store.save_list();
-                    self.store.save_cal(i);
-                    self.store.touch();
+                if let Some(DlgKind::Rename(i)) = self.dialog.as_ref().map(|d| d.kind) {
+                    self.paint_calendar(i, crate::model::PALETTE[k % crate::model::PALETTE.len()]);
                 }
             }
             Id::Cell(n) => {
@@ -1317,10 +1714,23 @@ impl App {
                     self.peek = None;
                 }
             }
+            Id::AllDayMore => self.allday_open = !self.allday_open,
+            Id::QuickAdd => {
+                let text = self.quick.clone();
+                if self.quick_add(&text, cx) {
+                    self.quick.clear();
+                    self.win.edit_set_text("");
+                }
+            }
+            Id::NextEvent => {
+                if let Some(o) = self.next_event() {
+                    self.show_occ(&o);
+                }
+            }
             Id::More(n) | Id::DayHead(n) => self.go(View::Day, Date::from_days(n)),
             Id::Occ(i) | Id::AgendaRow(i) => {
                 let Some(o) = self.occs.get(i) else { return };
-                let r = OccRef::of(o);
+                let r = OccRef::of(&self.store, o);
                 if clicks >= 2 {
                     self.edit_occ(r, cx);
                 } else {
@@ -1330,11 +1740,19 @@ impl App {
             }
             Id::PeekClose | Id::Scrim => {
                 self.peek = None;
-                self.menu = None;
+                // (beside the menu of the event card: only the menu closes)
+                if self.menu.take().is_none() && self.search.is_some() {
+                    self.close_search();
+                }
             }
             Id::PeekEdit => {
                 if let Some(p) = self.peek.take() {
                     self.edit_occ(p.occ, cx);
+                }
+            }
+            Id::PeekCopy => {
+                if let Some(p) = self.peek.take() {
+                    self.copy_occ(p.occ, cx);
                 }
             }
             Id::PeekDelete => {
@@ -1352,19 +1770,11 @@ impl App {
                     self.delete_occ(r, cx);
                 }
             }
-            Id::EdCal => {
-                let n = self.store.cals.len();
-                if let Some(e) = self.editor.as_mut() {
-                    for k in 1..=n {
-                        let c = (e.cal + k) % n;
-                        if !self.store.cals[c].read_only() {
-                            e.cal = c;
-                            break;
-                        }
-                    }
-                }
+            id @ (Id::EdCal | Id::EdReminder) => {
+                self.commit_field();
+                self.editor_menu(&id);
             }
-            id @ (Id::EdAllDay | Id::EdFreq(_) | Id::EdDay(_) | Id::EdMonthBy(_) | Id::EdEnds(_) | Id::EdReminder | Id::EdColor(_) | Id::EdStep(..)) => {
+            id @ (Id::EdAllDay | Id::EdFreq(_) | Id::EdDay(_) | Id::EdMonthBy(_) | Id::EdEnds(_) | Id::EdColor(_) | Id::EdStep(..)) => {
                 self.commit_field();
                 if let Some(e) = self.editor.as_mut() {
                     e.click(&id);
@@ -1379,16 +1789,14 @@ impl App {
                     self.edit_shown = None;
                 }
             }
-            Id::ScopeThis => self.apply_scope(false, cx),
-            Id::ScopeAll => self.apply_scope(true, cx),
+            Id::ScopeThis => self.apply_scope(Span::This, cx),
+            Id::ScopeNext => self.apply_scope(Span::Following, cx),
+            Id::ScopeAll => self.apply_scope(Span::All, cx),
             Id::ScopeCancel => {
                 self.scope = None;
             }
             Id::DlgOk => self.dialog_ok(cx),
-            Id::DlgCancel => {
-                self.dialog = None;
-                self.edit_for = None;
-            }
+            Id::DlgCancel => self.dialog_cancel(),
             Id::ConfirmOk => {
                 if let Some(c) = self.confirm.take() {
                     match c.act {
@@ -1400,23 +1808,21 @@ impl App {
                             }
                             self.peek = None;
                         }
+                        ConfirmAct::QuitUnsaved => {
+                            self.trouble.set(false);
+                            self.quitting = true;
+                            self.update_keep();
+                            return cx.after(|w| w.close());
+                        }
                     }
                 }
             }
             Id::ConfirmCancel => self.confirm = None,
-            Id::Undo => {
-                if let Some((cal, evs)) = self.undo.take()
-                    && cal < self.store.events.len()
-                {
-                    self.store.replace(cal, evs);
-                    self.note("undo");
-                }
-                self.toast = None;
-            }
-            Id::AlertSnooze(i) => {
+            Id::Undo => self.undo_last(),
+            Id::AlertSnooze(i, mins) => {
                 if i < self.alerts.len() {
                     let d = self.alerts.remove(i);
-                    self.snooze(d);
+                    self.snooze(d, mins);
                 }
             }
             Id::AlertDismiss(i) => {
@@ -1445,7 +1851,7 @@ impl App {
                 self.selected = Date::from_days(n);
                 self.peek = None;
             }
-            Id::Resize(_) | Id::Scroll => {}
+            Id::Resize(_) | Id::Scroll | Id::Bar(_) => {}
         }
         cx.repaint();
     }
@@ -1516,7 +1922,7 @@ impl App {
             && g.month.contains(p)
         {
             let col = ((p.x - g.month.x) / g.cell_w).floor().clamp(0.0, 6.0) as i64;
-            let row = ((p.y - g.month.y) / g.cell_h).floor().clamp(0.0, 5.0) as i64;
+            let row = ((p.y - g.month.y) / g.cell_h).floor().clamp(0.0, g.weeks.max(1) as f32 - 1.0) as i64;
             return Some(first.add_days(row * 7 + col));
         }
         if !g.days.is_empty() && g.col_w > 0.0 {
@@ -1529,12 +1935,22 @@ impl App {
     fn mouse_down(&mut self, p: Pt, clicks: u8, cx: &mut Cx) {
         let id = self.hits.at(p).cloned();
         self.pressed = id.clone();
+        if let Some(Id::Bar(k)) = id {
+            let (area, content) = self.bars.get(k as usize).copied().unwrap_or_default();
+            self.drag_bar = Some((k, area, content));
+            cx.capture(true);
+            self.pull(p.y);
+            return cx.repaint();
+        }
         // clicking elsewhere closes the open text field (its value is kept)
         if let Some(f) = self.edit_for
             && !matches!(&id, Some(Id::Field(g)) if *g == f)
         {
             if f == Field::Quick {
-                self.edit_for = None;
+                // (its own button adds what is typed)
+                if id != Some(Id::QuickAdd) {
+                    self.edit_for = None;
+                }
             } else {
                 self.commit_field();
             }
@@ -1571,8 +1987,31 @@ impl App {
         cx.repaint();
     }
 
+    /// The scroll bar being dragged follows the pointer: its middle comes at the height `y`.
+    fn pull(&mut self, y: f32) {
+        let Some((k, area, content)) = self.drag_bar else { return };
+        let max = (content - area.h).max(0.0);
+        let thumb = (area.h * area.h / content.max(1.0)).max(36.0);
+        let v = ((y - area.y - thumb / 2.0) / (area.h - thumb).max(1.0)).clamp(0.0, 1.0) * max;
+        match k {
+            0 => self.scroll = v,
+            1 => self.agenda_scroll = v,
+            2 => self.settings_scroll = v,
+            4 => {
+                if let Some(s) = self.search.as_mut() {
+                    s.scroll = v;
+                }
+            }
+            _ => self.side_scroll = v,
+        }
+    }
+
     fn mouse_move(&mut self, p: Pt, cx: &mut Cx) {
         self.pointer = p;
+        if self.drag_bar.is_some() {
+            self.pull(p.y);
+            return cx.repaint();
+        }
         match self.drag.clone() {
             Drag::None => {
                 let h = self.hits.at(p).cloned();
@@ -1639,6 +2078,10 @@ impl App {
 
     fn mouse_up(&mut self, p: Pt, cx: &mut Cx) {
         cx.capture(false);
+        if self.drag_bar.take().is_some() {
+            self.pressed = None;
+            return cx.repaint();
+        }
         let drag = std::mem::replace(&mut self.drag, Drag::None);
         let up = self.hits.at(p).cloned();
         let pressed = self.pressed.take();
@@ -1692,6 +2135,18 @@ impl App {
     }
 
     fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx) {
+        if self.editor.is_some() || self.dialog.is_some() || self.scope.is_some() || self.confirm.is_some() {
+            return;
+        }
+        if let Some(s) = self.search.as_mut() {
+            // (held within what there is when it is drawn)
+            s.scroll = (s.scroll - dy * 72.0).max(0.0);
+            return cx.repaint();
+        }
+        if self.side.contains(p) {
+            self.side_scroll = (self.side_scroll - dy * 60.0).max(0.0);
+            return cx.repaint();
+        }
         if self.settings_open {
             // the menu of languages would stay behind while its row scrolls away
             self.menu = None;
@@ -1715,10 +2170,10 @@ impl App {
     }
 
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
-        let modal = self.editor.is_some() || self.dialog.is_some() || self.scope.is_some() || self.confirm.is_some();
+        let modal = self.modal();
+        let plain = !mods.ctrl && !mods.alt;
         // an open menu: the arrows move in it, Enter chooses (Esc closes it, below)
-        if !modal
-            && let Some(m) = self.menu.as_mut()
+        if let Some(m) = self.menu.as_mut()
             && matches!(vk, 0x26 | 0x28 | 0x24 | 0x23 | 0x0D)
         {
             let last = m.items.len().saturating_sub(1);
@@ -1739,13 +2194,16 @@ impl App {
         }
         match vk {
             0x1B => {
-                if self.scope.is_some() {
+                if self.menu.is_some() {
+                    self.menu = None;
+                } else if self.scope.is_some() {
                     self.scope = None;
                 } else if self.confirm.is_some() {
                     self.confirm = None;
                 } else if self.dialog.is_some() {
-                    self.dialog = None;
-                    self.edit_for = None;
+                    self.dialog_cancel();
+                } else if self.search.is_some() {
+                    self.close_search();
                 } else if self.editor.is_some() {
                     self.editor = None;
                     self.edit_for = None;
@@ -1756,8 +2214,14 @@ impl App {
                 }
             }
             _ if modal => {
-                if vk == 0x0D && self.editor.is_some() && mods.ctrl {
+                // (Tab, and the arrows in a row of choices: the kit's)
+                if vk == 0x0D && self.editor.is_some() {
                     self.save_editor(cx);
+                } else if vk == 0x0D && self.dialog.is_some() {
+                    self.dialog_ok(cx);
+                } else if self.search.is_some() && self.search_key(vk, cx) {
+                    cx.handled();
+                    cx.repaint();
                 }
                 return;
             }
@@ -1780,12 +2244,17 @@ impl App {
                     _ => self.scroll = (self.scroll + if down { 48.0 } else { -48.0 }).clamp(0.0, (24.0 * self.geo.hour_h - self.geo.grid.h).max(0.0)),
                 }
             }
-            0x54 => self.act(Id::Today, 1, cx),
-            0x4D => self.act(Id::Tab(View::Month), 1, cx),
-            0x57 => self.act(Id::Tab(View::Week), 1, cx),
-            0x44 => self.act(Id::Tab(View::Day), 1, cx),
-            0x41 => self.act(Id::Tab(View::Agenda), 1, cx),
-            0x4E => self.act(Id::NewEvent, 1, cx),
+            0x44 if mods.ctrl => {
+                if let Some(p) = self.peek.take() {
+                    self.copy_occ(p.occ, cx);
+                }
+            }
+            0x54 if plain => self.act(Id::Today, 1, cx),
+            0x4D if plain => self.act(Id::Tab(View::Month), 1, cx),
+            0x57 if plain => self.act(Id::Tab(View::Week), 1, cx),
+            0x44 if plain => self.act(Id::Tab(View::Day), 1, cx),
+            0x41 if plain => self.act(Id::Tab(View::Agenda), 1, cx),
+            0x4E if plain => self.act(Id::NewEvent, 1, cx),
             0x2E => {
                 if let Some(p) = self.peek.take() {
                     self.delete_occ(p.occ, cx);
@@ -1796,7 +2265,9 @@ impl App {
                     self.edit_occ(p.occ, cx);
                 }
             }
-            0x51 | 0x46 if mods.ctrl || vk == 0x51 => self.open_field(Field::Quick, cx),
+            0x5A if mods.ctrl => self.undo_last(),
+            0x46 if mods.ctrl => self.open_search(cx),
+            0x51 if plain => self.open_field(Field::Quick, cx),
             0xBC if mods.ctrl => self.act(Id::Settings, 1, cx),
             _ => return,
         }
@@ -1817,11 +2288,11 @@ impl App {
                 self.quick.clear();
                 self.close_field(cx);
             }
-            (Some(Field::Dialog), 0x0D) => self.dialog_ok(cx),
-            (Some(Field::Dialog), 0x1B) => {
-                self.dialog = None;
-                self.edit_for = None;
+            (Some(Field::Search), _) => {
+                self.search_key(vk, cx);
             }
+            (Some(Field::Dialog), 0x0D) => self.dialog_ok(cx),
+            (Some(Field::Dialog), 0x1B) => self.dialog_cancel(),
             (Some(_), 0x0D) if self.editor.is_some() => {
                 if mods.ctrl {
                     self.save_editor(cx);
@@ -1838,10 +2309,11 @@ impl App {
                 }
             }
             (Some(_), 0x09) if self.editor.is_some() => {
+                // after the last field, before the first: the other controls of the card (the kit takes Tab)
                 self.commit_field();
-                let next = self.editor.as_ref().and_then(|e| e.next_field(self.edit_for));
-                self.edit_for = None;
+                let next = self.editor.as_ref().and_then(|e| if mods.shift { e.field_before(self.edit_for) } else { e.next_field(self.edit_for) });
                 if let Some(f) = next {
+                    self.edit_for = None;
                     self.open_field(f, cx);
                 }
             }
@@ -1851,14 +2323,19 @@ impl App {
         cx.repaint();
     }
 
-    /// Text given on the command line or by another launch: .ics files to import, or "open".
+    /// Text given on the command line or by another launch: .ics files to import, or "open". An address to subscribe
+    /// to is only offered in the Subscribe dialog: a subscription makes this PC contact it every hour, the person
+    /// says yes first.
     pub fn open_args(&mut self, line: &str, cx: &mut Cx) {
         for arg in crate::split_args(line) {
-            let p = std::path::PathBuf::from(&arg);
-            if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics")) && p.is_file() {
-                self.import_file(&p, cx);
-            } else if arg.starts_with("webcal://") || (arg.starts_with("http") && arg.ends_with(".ics")) {
-                self.subscribe(&arg, cx);
+            match arg_action(&arg) {
+                ArgAction::Import(p) => self.import_file(&p, cx),
+                ArgAction::AskSubscribe(url) => {
+                    self.dialog = Some(Dialog { kind: DlgKind::Subscribe, text: url, error: None });
+                    self.edit_for = None;
+                    self.open_field(Field::Dialog, cx);
+                }
+                ArgAction::Nothing => {}
             }
         }
     }
@@ -1867,10 +2344,20 @@ impl App {
         "Plume Calendar".into()
     }
 
+    /// A dialog, a card or the search is open over the views.
+    pub fn modal(&self) -> bool {
+        self.editor.is_some() || self.dialog.is_some() || self.scope.is_some() || self.confirm.is_some() || self.search.is_some()
+    }
+
+    /// Everything on the disk, at once.
+    fn save_now(&mut self) {
+        self.store.retry();
+        self.save_reminders();
+        self.set.save();
+    }
+
     pub fn shutdown(&mut self) {
-        if self.now_override.is_none() {
-            reminders::save_last(self.last_check);
-        }
+        self.save_now();
         if self.tray {
             sys::tray_remove(self.win.hwnd);
         }
@@ -1880,13 +2367,36 @@ impl App {
     }
 }
 
-impl Handler for App {
-    fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
-        self.paint_all(c, cx);
-        self.sync_edit();
-    }
+/// The weeks of a grid that starts with the week of the 1st and ends with that of the last day.
+pub fn weeks_of(month: Date, week_start: u32) -> usize {
+    let first = month.first_of_month();
+    let last = first.add_months(1).add_days(-1);
+    ((last.days() - first.week_start(week_start).days()) / 7 + 1) as usize
+}
 
-    fn event(&mut self, ev: UiEvent, cx: &mut Cx) {
+/// What an argument of the command line or of another launch asks for.
+#[derive(Debug, PartialEq)]
+pub enum ArgAction {
+    /// An .ics file: imported (the person opened it).
+    Import(std::path::PathBuf),
+    /// A calendar address: the Subscribe dialog, filled in.
+    AskSubscribe(String),
+    Nothing,
+}
+
+pub fn arg_action(arg: &str) -> ArgAction {
+    let p = std::path::PathBuf::from(arg);
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics")) && p.is_file() {
+        ArgAction::Import(p)
+    } else if arg.starts_with("webcal://") || (arg.starts_with("http") && arg.ends_with(".ics")) {
+        ArgAction::AskSubscribe(arg.to_string())
+    } else {
+        ArgAction::Nothing
+    }
+}
+
+impl App {
+    fn on_event(&mut self, ev: UiEvent, cx: &mut Cx) {
         match ev {
             UiEvent::MouseMove { p, .. } => self.mouse_move(p, cx),
             UiEvent::MouseLeave => {
@@ -1912,7 +2422,20 @@ impl Handler for App {
                 self.pointer = p;
                 match self.hits.at(p).cloned() {
                     Some(Id::CalToggle(i) | Id::CalMore(i)) => self.act(Id::CalMore(i), 1, cx),
-                    Some(Id::Occ(i) | Id::AgendaRow(i)) => self.act(Id::Occ(i), 1, cx),
+                    Some(Id::Occ(i) | Id::AgendaRow(i) | Id::Resize(i)) => {
+                        // what can be done with an event, without opening it
+                        if let Some(o) = self.occs.get(i) {
+                            let (r, own) = (OccRef::of(&self.store, o), !self.store.cals[o.cal].read_only());
+                            let mut items = vec![(tr("Duplicate").to_string(), MenuAct::CopyOcc(r.clone()))];
+                            if own {
+                                items.insert(0, (tr("Edit").to_string(), MenuAct::EditOcc(r.clone())));
+                                items.push((tr("Delete").to_string(), MenuAct::DeleteOcc(r)));
+                            }
+                            self.peek = None;
+                            self.menu = Some(Menu { items, at: p, checked: Vec::new(), hi: None });
+                        }
+                        cx.repaint();
+                    }
                     _ => {}
                 }
             }
@@ -1963,6 +2486,8 @@ impl Handler for App {
                 cx.repaint();
             }
             UiEvent::Close => self.shutdown(),
+            UiEvent::EndSession => self.save_now(),
+            UiEvent::TaskbarCreated if self.tray => sys::tray_add(self.win.hwnd, &self.tray_tip()),
             UiEvent::SystemTheme => {
                 if self.set.theme == "system" {
                     let t = theme_for(&self.set);
@@ -1978,13 +2503,30 @@ impl Handler for App {
             _ => {}
         }
     }
+}
+
+impl Handler for App {
+    fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
+        self.paint_all(c, cx);
+        self.sync_edit();
+    }
+
+    fn event(&mut self, ev: UiEvent, cx: &mut Cx) {
+        // what the pointer and the keys act on are the events of now, not those of the last image
+        self.refresh_occs();
+        let tick = matches!(ev, UiEvent::Timer(TICK));
+        self.on_event(ev, cx);
+        self.look_after(tick, cx);
+    }
 
     fn area(&self, p: Pt) -> Area {
         match self.hits.at(p) {
             Some(Id::Max) => Area::MaxButton,
             Some(Id::Min | Id::Close) => Area::Control,
-            Some(_) if p.y < m::TITLE_H => Area::Control,
-            _ if p.y < m::TITLE_H => Area::Caption,
+            // (over the veil of a dialog too, the window can be moved)
+            Some(Id::Scrim) if p.y < TITLE_H => Area::Caption,
+            Some(_) => Area::Client,
+            _ if p.y < TITLE_H => Area::Caption,
             _ => Area::Client,
         }
     }
@@ -1992,7 +2534,9 @@ impl Handler for App {
     fn cursor(&self, p: Pt) -> Cursor {
         match (&self.drag, self.hits.at(p)) {
             (Drag::Resize { .. }, _) | (_, Some(Id::Resize(_))) => Cursor::SizeNS,
-            (_, Some(Id::Min | Id::Max | Id::Close | Id::Grid(_) | Id::Cell(_) | Id::AllDay(_) | Id::Scrim | Id::Scroll)) | (_, None) => Cursor::Arrow,
+            (_, Some(Id::Min | Id::Max | Id::Close | Id::Grid(_) | Id::Cell(_) | Id::AllDay(_) | Id::Scrim | Id::Scroll | Id::Bar(_))) | (_, None) => {
+                Cursor::Arrow
+            }
             (_, Some(Id::Field(_))) => Cursor::Arrow,
             _ => Cursor::Hand,
         }
@@ -2006,6 +2550,44 @@ impl Handler for App {
 #[cfg(test)]
 mod lang_tests {
     use super::*;
+
+    /// An address from another program is never subscribed to without the person: it is only offered.
+    #[test]
+    fn addresses_from_outside_are_only_offered() {
+        assert_eq!(arg_action("webcal://example.com/club.ics"), ArgAction::AskSubscribe("webcal://example.com/club.ics".into()));
+        assert_eq!(arg_action("https://example.com/c.ics"), ArgAction::AskSubscribe("https://example.com/c.ics".into()));
+        assert_eq!(arg_action("--background"), ArgAction::Nothing);
+        let f = std::env::temp_dir().join(format!("plume-calendar-arg-{}.ics", std::process::id()));
+        std::fs::write(&f, "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n").unwrap();
+        assert_eq!(arg_action(&f.display().to_string()), ArgAction::Import(f.clone()));
+        let _ = std::fs::remove_file(&f);
+    }
+
+    /// An open card or its details follow their event when the calendars change under them, and never act on another.
+    #[test]
+    fn what_is_open_follows_its_event() {
+        let one = |uid: &str| Event { uid: uid.into(), start: 0, end: 60, ..Default::default() };
+        let dir = std::env::temp_dir().join(format!("plume-calendar-test-follow-{}", std::process::id()));
+        let mut s = Store { dir: Some(dir.clone()), ..Default::default() };
+        let c = s.add_calendar("A", Some("https://example.com/x.ics".into()));
+        s.replace(c, vec![one("a"), one("b")]);
+        let mut r = OccRef::of(&s, &Occ { cal: c, ev: 1, start: 0, end: 60, all_day: false, rid: None });
+        // the download has one more event before it, then no longer has it
+        s.replace(c, vec![one("z"), one("a"), one("b")]);
+        assert!(r.follow(&s) && r.ev == 2);
+        s.replace(c, vec![one("z"), one("a")]);
+        assert!(!r.follow(&s));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_month_has_the_weeks_it_needs() {
+        let w = |y, m, ws| weeks_of(Date::new(y, m, 15), ws);
+        // February 2027 starts on a Monday; November 2026 on a Sunday; August 2026 on a Saturday
+        assert_eq!((w(2027, 2, 0), w(2027, 2, 6)), (4, 5));
+        assert_eq!((w(2026, 11, 6), w(2026, 11, 0)), (5, 6));
+        assert_eq!((w(2026, 8, 6), w(2026, 12, 6)), (6, 5));
+    }
 
     #[test]
     fn every_language_is_offered() {

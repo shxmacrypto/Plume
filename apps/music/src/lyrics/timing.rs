@@ -88,9 +88,8 @@ pub fn find(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> {
         },
         None => Kept { key: t.key.clone(), lines: lines_hash(l), tried: now(), ..Default::default() },
     };
-    let _ = path.parent().map(std::fs::create_dir_all);
     if let Ok(b) = serde_json::to_vec(&k) {
-        let _ = std::fs::write(&path, b);
+        let _ = crate::library::write_atomic(&path, &b);
     }
     found.map(|f| f.1)
 }
@@ -188,7 +187,7 @@ fn ytdlp() -> Command {
 /// The words YouTube heard in a video (its automatic captions in the language it heard), or None.
 fn captions(id: &str) -> Option<Vec<heard::Heard>> {
     let v = yt::video_info(id).ok()?;
-    let lang = v["automatic_captions"].as_object()?.keys().find(|k| k.ends_with("-orig"))?.clone();
+    let lang = v["automatic_captions"].as_object()?.keys().find(|k| k.ends_with("-orig") && yt::lang_code_ok(k))?.clone();
     let dir = data_dir().join("captions");
     std::fs::create_dir_all(&dir).ok()?;
     let name = format!("auto-{}", crate::library::safe_name(id));

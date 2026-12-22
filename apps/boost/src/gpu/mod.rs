@@ -327,7 +327,7 @@ impl Profiles {
 /// How long after a change a crash, an unexpected restart or a driver reset is blamed on it.
 pub const GUARD_SECS: u64 = 10 * 60;
 
-/// Written when a card's settings change, removed once they have run for GUARD_SECS without trouble.
+/// Written before a card's settings change, removed once they have run for GUARD_SECS without trouble.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Guard {
@@ -337,6 +337,30 @@ pub struct Guard {
     pub previous: Tuning,
     /// Windows' start time then (seconds since 1970): another one means the PC restarted.
     pub boot: u64,
+    /// The other cards changed since, and what they had before.
+    pub also: BTreeMap<String, Tuning>,
+    /// The number of that start of Windows, and how long it had been on: unlike `boot`, they don't move when
+    /// someone sets the clock (0: not known, in a file of an older version).
+    pub boot_id: u32,
+    pub uptime: u64,
+    /// "Keep these settings?" has not been answered yet: they are not kept if Plume Boost is gone.
+    pub asking: bool,
+}
+
+/// What the guard looks at.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sight {
+    pub now: u64,
+    /// Windows' start: its time, its number, and how long ago (see [`Guard`]).
+    pub boot: u64,
+    pub boot_id: u32,
+    pub uptime: u64,
+    /// When Windows last shut down properly.
+    pub clean_shutdown: u64,
+    /// The last sign of life before this start (0: not known).
+    pub last_alive: u64,
+    /// Driver resets in the minutes after the change.
+    pub resets: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -353,22 +377,35 @@ pub enum Verdict {
 pub enum Reason {
     DriverReset,
     UncleanRestart,
+    /// Plume Boost stopped before "Keep these settings?" was answered.
+    NotKept,
 }
 
+/// The profile chosen for sign-in was refused by Windows for want of administrator rights (kept like a `Reason` code).
+pub const NOTICE_ADMIN: &str = "needs_admin";
+
 impl Reason {
-    const ALL: [Reason; 2] = [Reason::DriverReset, Reason::UncleanRestart];
+    const ALL: [Reason; 3] = [Reason::DriverReset, Reason::UncleanRestart, Reason::NotKept];
 
     /// What settings.json keeps (`gpu_notice`): the reason, not its text, so it is shown in the language of the moment.
     pub fn code(self) -> &'static str {
         match self {
             Reason::DriverReset => "driver_reset",
             Reason::UncleanRestart => "unclean_restart",
+            Reason::NotKept => "not_kept",
         }
     }
 
     /// The text of a stored `gpu_notice`. A file of an older version holds the sentence itself (English or French):
     /// known sentences are translated too, anything else is shown as it is.
     pub fn notice_text(stored: &str) -> String {
+        if stored == NOTICE_ADMIN {
+            return crate::i18n::tf(
+                "Windows asks for administrator rights for one of its settings, and nothing is asked at sign-in. Load the profile without its power limit, save it and choose that one.",
+                "Windows demande les droits d'administrateur pour l'un de ses réglages, et rien n'est demandé à la connexion. Chargez le profil sans sa limite de puissance, enregistrez-le et choisissez celui-là.",
+            )
+            .into();
+        }
         let old = |r: Reason| {
             let (en, fr) = r.pair();
             stored == en || stored == fr
@@ -389,6 +426,10 @@ impl Reason {
                 "The PC restarted without shutting down properly shortly after the change.",
                 "Le PC a redémarré sans s'arrêter correctement peu après le changement.",
             ),
+            Reason::NotKept => (
+                "Plume Boost stopped before you said to keep the new settings.",
+                "Plume Boost s'est arrêté avant que vous n'ayez dit de garder les nouveaux réglages.",
+            ),
         }
     }
 
@@ -403,6 +444,10 @@ impl Reason {
                 "The PC restarted without shutting down properly shortly after the change.",
                 "Le PC a redémarré sans s'arrêter correctement peu après le changement.",
             ),
+            Reason::NotKept => tf(
+                "Plume Boost stopped before you said to keep the new settings.",
+                "Plume Boost s'est arrêté avant que vous n'ayez dit de garder les nouveaux réglages.",
+            ),
         }
     }
 }
@@ -414,24 +459,37 @@ impl Guard {
     pub fn load() -> Option<Guard> {
         std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok())
     }
-    pub fn save(&self) {
-        crate::settings::save_json(&Self::file(), self);
+    /// False when it could not be written: then no card may be changed.
+    #[must_use]
+    pub fn save(&self) -> bool {
+        crate::settings::save_json(&Self::file(), self)
+    }
+    /// Each card it watches, and what it had before.
+    pub fn cards(&self) -> impl Iterator<Item = (&String, &Tuning)> {
+        std::iter::once((&self.card, &self.previous)).chain(self.also.iter().filter(|(c, _)| **c != self.card))
     }
     pub fn clear() {
         let _ = std::fs::remove_file(Self::file());
     }
 
-    /// What to do with this guard now. `boot`: Windows' start time; `clean_shutdown`: when Windows last shut down
-    /// properly; `resets`: driver resets since the change.
-    pub fn verdict(&self, now: u64, boot: u64, clean_shutdown: u64, resets: u32) -> Verdict {
-        if resets > 0 {
+    /// What to do with this guard now. Only trouble in the GUARD_SECS after the change is blamed on it.
+    pub fn verdict(&self, s: &Sight) -> Verdict {
+        if s.resets > 0 {
             return Verdict::Revert(Reason::DriverReset);
         }
-        // a start of Windows since the change (a minute of tolerance: the boot time is computed)
-        if boot > self.boot + 60 {
-            return if clean_shutdown >= self.changed_at { Verdict::Stable } else { Verdict::Revert(Reason::UncleanRestart) };
+        // a start of Windows since the change (by its time only when its number isn't known: a minute of tolerance)
+        let restarted = if self.boot_id != 0 && s.boot_id != 0 { s.boot_id != self.boot_id } else { s.uptime < self.uptime || s.boot > self.boot + 60 };
+        if restarted {
+            if s.clean_shutdown < self.changed_at && (s.last_alive == 0 || s.last_alive <= self.changed_at + GUARD_SECS) {
+                return Verdict::Revert(Reason::UncleanRestart);
+            }
+        } else {
+            let since = if self.uptime != 0 && s.uptime >= self.uptime { s.uptime - self.uptime } else { s.now.saturating_sub(self.changed_at) };
+            if since < GUARD_SECS && !self.asking {
+                return Verdict::Wait;
+            }
         }
-        if now >= self.changed_at + GUARD_SECS { Verdict::Stable } else { Verdict::Wait }
+        if self.asking { Verdict::Revert(Reason::NotKept) } else { Verdict::Stable }
     }
 }
 
@@ -533,13 +591,46 @@ mod tests {
 
     #[test]
     fn the_guard_blames_only_trouble_after_the_change() {
-        let g = Guard { card: "c".into(), changed_at: 10_000, previous: Tuning::default(), boot: 5_000 };
-        assert_eq!(g.verdict(10_100, 5_000, 4_000, 0), Verdict::Wait, "same boot, minutes not over");
-        assert_eq!(g.verdict(10_000 + GUARD_SECS, 5_000, 4_000, 0), Verdict::Stable);
-        assert_eq!(g.verdict(10_100, 5_000, 4_000, 1), Verdict::Revert(Reason::DriverReset));
+        let g = Guard { card: "c".into(), changed_at: 10_000, boot: 5_000, ..Default::default() };
+        let at = |now, boot, clean_shutdown, resets| g.verdict(&Sight { now, boot, clean_shutdown, resets, ..Default::default() });
+        assert_eq!(at(10_100, 5_000, 4_000, 0), Verdict::Wait, "same boot, minutes not over");
+        assert_eq!(at(10_000 + GUARD_SECS, 5_000, 4_000, 0), Verdict::Stable);
+        assert_eq!(at(10_100, 5_000, 4_000, 1), Verdict::Revert(Reason::DriverReset));
         // restarted after the change: clean shutdown after the change = fine, otherwise a crash
-        assert_eq!(g.verdict(10_300, 10_200, 10_150, 0), Verdict::Stable);
-        assert_eq!(g.verdict(10_300, 10_200, 4_000, 0), Verdict::Revert(Reason::UncleanRestart));
+        assert_eq!(at(10_300, 10_200, 10_150, 0), Verdict::Stable);
+        assert_eq!(at(10_300, 10_200, 4_000, 0), Verdict::Revert(Reason::UncleanRestart));
+    }
+
+    /// The PC lost power hours after the change: nothing says the change did it. Within its minutes: it is blamed,
+    /// even when the PC was started again the next day.
+    #[test]
+    fn a_crash_hours_later_is_not_blamed() {
+        let g = Guard { card: "c".into(), changed_at: 10_000, boot: 5_000, boot_id: 3, uptime: 5_000, ..Default::default() };
+        let next_day = Sight { now: 100_000, boot: 99_000, boot_id: 4, uptime: 1_000, clean_shutdown: 4_000, ..Default::default() };
+        assert_eq!(g.verdict(&Sight { last_alive: 10_000 + 3 * 3600, ..next_day }), Verdict::Stable);
+        assert_eq!(g.verdict(&Sight { last_alive: 10_120, ..next_day }), Verdict::Revert(Reason::UncleanRestart));
+        assert_eq!(g.verdict(&Sight { last_alive: 0, ..next_day }), Verdict::Revert(Reason::UncleanRestart), "not known: careful");
+    }
+
+    /// The clock set an hour ahead, or back, during the guard's minutes: neither a restart nor the end of the minutes.
+    #[test]
+    fn a_clock_that_jumps_is_not_a_crash() {
+        let g = Guard { card: "c".into(), changed_at: 10_000, boot: 5_000, boot_id: 3, uptime: 5_000, ..Default::default() };
+        for jump in [-3_600i64, 3_600] {
+            let t = |v: u64| (v as i64 + jump) as u64;
+            let s = Sight { now: t(10_060), boot: t(5_000), boot_id: 3, uptime: 5_060, clean_shutdown: 4_000, ..Default::default() };
+            assert_eq!(g.verdict(&s), Verdict::Wait, "{jump}");
+            assert_eq!(g.verdict(&Sight { uptime: 5_000 + GUARD_SECS, ..s }), Verdict::Stable, "{jump}");
+        }
+    }
+
+    /// Plume Boost was ended while "Keep these settings?" was on screen.
+    #[test]
+    fn unanswered_settings_are_not_kept() {
+        let g = Guard { card: "c".into(), changed_at: 10_000, boot: 5_000, asking: true, ..Default::default() };
+        let s = Sight { now: 10_005, boot: 5_000, ..Default::default() };
+        assert_eq!(g.verdict(&s), Verdict::Revert(Reason::NotKept));
+        assert_eq!(Guard { asking: false, ..g }.verdict(&s), Verdict::Wait);
     }
 
     #[test]

@@ -40,5 +40,11 @@
  "41": "Nicht sicher",
  "42": "Die heruntergeladene Datei ist nicht die erwartete, daher wurde nichts installiert",
  "43": "yt-dlp konnte nicht überprüft werden, daher wurde nichts installiert. Versuchen Sie es später erneut.",
- "44": "Es gibt bereits einen Passwort-Tresor: Entsperren Sie ihn mit seinem Master-Passwort."
+ "44": "Es gibt bereits einen Passwort-Tresor: Entsperren Sie ihn mit seinem Master-Passwort.",
+ "45": "Nach „{q}“ suchen",
+ "46": "Plume Web braucht Microsoft Edge WebView2, um Webseiten anzuzeigen, und es fehlt auf diesem PC. Installieren Sie „WebView2 Runtime“ von der Microsoft-Website und versuchen Sie es erneut.",
+ "47": "Plume Web konnte die Engine, die Webseiten anzeigt (Microsoft Edge WebView2), nicht starten. Ihre Tabs und Favoriten sind sicher.\n\nVielleicht wird sie gerade von Windows aktualisiert, oder ein anderes Programm verwendet die Daten von Plume Web. Falls das wieder vorkommt, starten Sie den PC neu.",
+ "48": "Die Engine, die Webseiten anzeigt (Microsoft Edge WebView2), wird immer wieder beendet. Ihre Tabs und Favoriten sind sicher.\n\nErneut versuchen oder Plume Web schließen?",
+ "49": "Plume Web kann seine Datendatei (plume.json) nicht lesen: Ein anderes Programm verwendet sie.\n\nErneut versuchen oder ohne Ihre Tabs, Favoriten und Einstellungen fortfahren? Sie bleiben in der Datei, und nichts, was Sie diesmal ändern, wird behalten.",
+ "50": "In dieser Datei sind keine Favoriten"
 }

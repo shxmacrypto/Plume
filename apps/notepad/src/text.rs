@@ -4,6 +4,7 @@
 //! a byte offset in that line, always on a character boundary.
 
 use std::time::{Duration, Instant};
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos {
@@ -152,11 +153,17 @@ impl Doc {
     }
 
     pub fn slice(&self, a: Pos, b: Pos) -> String {
-        let (a, b) = (a.min(b), a.max(b));
+        let mut out = String::new();
+        self.push_slice(&mut out, a.min(b), a.max(b));
+        out
+    }
+
+    /// The text from `a` to `b` (in this order), added at the end of `out`.
+    fn push_slice(&self, out: &mut String, a: Pos, b: Pos) {
         if a.line == b.line {
-            return self.lines[a.line][a.col..b.col].to_string();
+            out.push_str(&self.lines[a.line][a.col..b.col]);
+            return;
         }
-        let mut out = String::with_capacity(self.lines[a.line].len() - a.col + b.col + 1);
         out.push_str(&self.lines[a.line][a.col..]);
         for l in &self.lines[a.line + 1..b.line] {
             out.push('\n');
@@ -164,7 +171,6 @@ impl Doc {
         }
         out.push('\n');
         out.push_str(&self.lines[b.line][..b.col]);
-        out
     }
 
     pub fn selected(&self) -> String {
@@ -310,17 +316,41 @@ impl Doc {
 
     /// Several replacements in one undo step (replace all). `list` is sorted and does not overlap; the selection
     /// becomes `after`.
+    ///
+    /// Each line touched is built once, whatever the number of replacements in it (a file of one long line would
+    /// else be copied whole for each of them); beyond `MANY` lines, the whole span is built once, as each change that
+    /// adds or removes lines moves all those after it.
     pub fn replace_many(&mut self, list: &[(Pos, Pos, String)], after: Option<Sel>) -> usize {
+        const MANY: usize = 200;
         if list.is_empty() {
             return 0;
         }
         let before = self.sel;
-        let mut changes = Vec::with_capacity(list.len());
+        // the replacements that share a line go together: `list[from..to]`
+        let mut groups: Vec<(usize, usize)> = Vec::new();
+        for (i, (a, _, _)) in list.iter().enumerate() {
+            match groups.last_mut() {
+                Some(g) if list[g.1 - 1].1.line == a.line => g.1 = i + 1,
+                _ => groups.push((i, i + 1)),
+            }
+        }
+        if groups.len() > MANY {
+            groups = vec![(0, list.len())];
+        }
+        let mut changes = Vec::with_capacity(groups.len());
         // from the end, so that the positions before stay valid
-        for (a, b, text) in list.iter().rev() {
-            let removed = self.slice(*a, *b);
-            self.raw_replace(*a, *b, text);
-            changes.push(Change { start: *a, removed, inserted: text.clone() });
+        for &(from, to) in groups.iter().rev() {
+            let (start, end) = (list[from].0, list[to - 1].1);
+            let mut inserted = String::new();
+            let mut at = start;
+            for (a, b, text) in &list[from..to] {
+                self.push_slice(&mut inserted, at, *a);
+                inserted.push_str(text);
+                at = *b;
+            }
+            let removed = self.slice(start, end);
+            self.raw_replace(start, end, &inserted);
+            changes.push(Change { start, removed, inserted });
         }
         self.sel = after.map(|s| Sel { anchor: self.clamp(s.anchor), caret: self.clamp(s.caret) }).unwrap_or(Sel::at(self.clamp(self.sel.caret)));
         self.seal = true;
@@ -391,11 +421,13 @@ impl Doc {
 
     // ---- moving ----
 
+    /// The position before: what is read as one character goes in one step (a letter and its accents, a joined emoji).
     pub fn prev(&self, p: Pos) -> Pos {
         if p.col > 0 {
             let s = &self.lines[p.line][..p.col];
-            let c = s.chars().next_back().map_or(1, char::len_utf8);
-            pos(p.line, p.col - c)
+            // (plain ASCII: nothing joins it to what is before)
+            let n = if s.as_bytes()[p.col - 1] < 0x80 { 1 } else { s.graphemes(true).next_back().map_or(1, str::len) };
+            pos(p.line, p.col - n)
         } else if p.line > 0 {
             pos(p.line - 1, self.lines[p.line - 1].len())
         } else {
@@ -406,12 +438,39 @@ impl Doc {
     pub fn next(&self, p: Pos) -> Pos {
         let s = &self.lines[p.line];
         if p.col < s.len() {
-            let c = s[p.col..].chars().next().map_or(1, char::len_utf8);
-            pos(p.line, p.col + c)
+            let b = s.as_bytes();
+            let plain = b[p.col] < 0x80 && b.get(p.col + 1).is_none_or(|&c| c < 0x80);
+            let n = if plain { 1 } else { s[p.col..].graphemes(true).next().map_or(1, str::len) };
+            pos(p.line, p.col + n)
         } else if p.line + 1 < self.lines.len() {
             pos(p.line + 1, 0)
         } else {
             p
+        }
+    }
+
+    /// `p`, or the start of the character it falls in the middle of (between two parts of a joined emoji).
+    pub fn snap(&self, p: Pos) -> Pos {
+        let p = self.clamp(p);
+        let s = self.line(p.line);
+        if s.as_bytes().get(p.col).is_none_or(|&c| c < 0x80) || GraphemeCursor::new(p.col, s.len(), true).is_boundary(s, 0) != Ok(false) {
+            return p;
+        }
+        self.prev(self.next(p))
+    }
+
+    /// Where Backspace deletes from: a joined emoji goes whole, an accent (or a vowel sign) typed after its letter goes
+    /// alone.
+    fn erase_from(&self, p: Pos) -> Pos {
+        let a = self.prev(p);
+        if a.line != p.line {
+            return a;
+        }
+        let s = &self.lines[p.line][a.col..p.col];
+        let emoji = |c: char| matches!(c as u32, 0x200D | 0x20E3 | 0xFE0F | 0x1F000..=0x1FFFF);
+        match s.chars().next_back() {
+            Some(c) if !s.chars().any(emoji) => pos(p.line, p.col - c.len_utf8()),
+            _ => a,
         }
     }
 
@@ -530,7 +589,7 @@ impl Doc {
             return;
         }
         let c = self.sel.caret;
-        let a = if word { self.word_left(c) } else { self.prev(c) };
+        let a = if word { self.word_left(c) } else { self.erase_from(c) };
         if word {
             self.seal = true;
         }
@@ -575,11 +634,45 @@ impl Doc {
             }
         }
         let after = Sel { anchor: pos(a.line, 0), caret: pos(last, usize::MAX) };
-        self.replace_many(&list, None);
-        self.sel = Sel { anchor: self.clamp(after.anchor), caret: self.clamp(after.caret) };
+        // (nothing to indent: no step of the history changes)
+        if self.replace_many(&list, None) > 0 {
+            self.settle(after);
+        } else {
+            self.sel = Sel { anchor: self.clamp(after.anchor), caret: self.clamp(after.caret) };
+        }
+    }
+
+    /// The selection after the change just made: `redo` comes back to it.
+    pub fn settle(&mut self, sel: Sel) {
+        self.sel = Sel { anchor: self.clamp(sel.anchor), caret: self.clamp(sel.caret) };
         if let Some(top) = self.undo.last_mut() {
             top.after = self.sel;
         }
+    }
+
+    /// Moves the selected lines one line up or down (one undo step). False at the first or last line.
+    pub fn move_lines(&mut self, down: bool) -> bool {
+        let sel = self.sel;
+        let (a, b) = (sel.start(), sel.end());
+        let last = if b.col == 0 && b.line > a.line { b.line - 1 } else { b.line };
+        if if down { last + 1 >= self.line_count() } else { a.line == 0 } {
+            return false;
+        }
+        // the line passed over goes to the other side of the block
+        let block: Vec<String> = (a.line..=last).map(|l| self.line(l).to_string()).collect();
+        let (from, to) = if down { (a.line, last + 1) } else { (a.line - 1, last) };
+        let other = self.line(if down { to } else { from }).to_string();
+        let text = if down { format!("{other}\n{}", block.join("\n")) } else { format!("{}\n{other}", block.join("\n")) };
+        self.seal();
+        self.replace_many(&[(pos(from, 0), pos(to, self.line(to).len()), text)], None);
+        let shift = |p: Pos| pos(if down { p.line + 1 } else { p.line - 1 }, p.col);
+        self.settle(Sel { anchor: shift(sel.anchor), caret: shift(sel.caret) });
+        true
+    }
+
+    /// How many words. `limit`: a text of more characters is not counted (None).
+    pub fn words(&self, limit: usize) -> Option<usize> {
+        (self.chars() <= limit).then(|| (0..self.line_count()).map(|l| self.line(l).split_whitespace().count()).sum())
     }
 }
 
@@ -589,6 +682,38 @@ mod tests {
 
     fn doc(s: &str) -> Doc {
         Doc::new(s)
+    }
+
+    #[test]
+    fn lines_move() {
+        let mut d = doc("one\ntwo\nthree\nfour");
+        d.sel = Sel { anchor: pos(1, 1), caret: pos(2, 2) };
+        assert!(d.move_lines(true));
+        assert_eq!(d.text(), "one\nfour\ntwo\nthree");
+        assert_eq!(d.sel, Sel { anchor: pos(2, 1), caret: pos(3, 2) });
+        assert!(!d.move_lines(true), "already last");
+        assert!(d.move_lines(false) && d.move_lines(false));
+        assert_eq!(d.text(), "two\nthree\none\nfour");
+        assert!(!d.move_lines(false), "already first");
+        // one undo step each, the selection too
+        d.undo();
+        assert_eq!(d.text(), "one\ntwo\nthree\nfour");
+        d.undo();
+        d.undo();
+        assert_eq!((d.text().as_str(), d.sel), ("one\ntwo\nthree\nfour", Sel { anchor: pos(1, 1), caret: pos(2, 2) }));
+        // a line selected to the start of the next one: that next one stays
+        let mut d = doc("a\nb\nc");
+        d.sel = Sel { anchor: pos(0, 0), caret: pos(1, 0) };
+        d.move_lines(true);
+        assert_eq!(d.text(), "b\na\nc");
+        assert!(!doc("alone").move_lines(true));
+    }
+
+    #[test]
+    fn words_counted() {
+        assert_eq!(doc("").words(100), Some(0));
+        assert_eq!(doc("  one, two\n\n\tthree\u{a0}four  ").words(100), Some(4));
+        assert_eq!(doc("too long").words(3), None);
     }
 
     #[test]
@@ -671,6 +796,68 @@ mod tests {
         d.delete_back(false);
         assert_eq!(d.text(), "éx");
         assert_eq!(d.clamp(pos(0, 1)), pos(0, 0));
+    }
+
+    /// What is read as one character goes in one step: accents typed apart, Arabic vowel signs, joined emoji, flags.
+    #[test]
+    fn moves_by_whole_characters() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let flag = "\u{1F1EB}\u{1F1F7}";
+        for one in ["e\u{301}", family, flag, "\u{1F44D}\u{1F3FD}", "\u{628}\u{64E}", "1\u{FE0F}\u{20E3}"] {
+            let text = format!("a{one}b");
+            let d = doc(&text);
+            let end = pos(0, 1 + one.len());
+            assert_eq!(d.next(pos(0, 1)), end, "{one:?}");
+            assert_eq!(d.prev(end), pos(0, 1), "{one:?}");
+            for i in 2..end.col {
+                assert_eq!(d.snap(pos(0, i)), pos(0, 1), "{one:?} {i}");
+            }
+            assert_eq!((d.snap(pos(0, 1)), d.snap(end)), (pos(0, 1), end));
+        }
+        // two flags in a row are two
+        let d = doc(&flag.repeat(2));
+        assert_eq!(d.prev(d.end()), pos(0, flag.len()));
+        // Delete takes the whole character; Backspace too for an emoji, but only the accent of a letter
+        let mut d = doc(&format!("{family}e\u{301}"));
+        d.sel = Sel::at(d.end());
+        d.delete_back(false);
+        assert_eq!(d.text(), format!("{family}e"));
+        d.delete_back(false);
+        d.delete_back(false);
+        assert_eq!(d.text(), "");
+        let mut d = doc(&format!("{family}x"));
+        d.sel = Sel::at(pos(0, 0));
+        d.delete_fwd(false);
+        assert_eq!(d.text(), "x");
+    }
+
+    /// 50,000 replacements in one line of 2 MB: each used to copy the whole line.
+    #[test]
+    fn many_replacements_in_one_long_line_are_quick() {
+        let piece = "x".repeat(39);
+        let text = format!("{piece},").repeat(50_000);
+        let mut d = doc(&text);
+        let list: Vec<_> = (0..50_000).map(|i| (pos(0, i * 40 + 39), pos(0, i * 40 + 40), "; ".to_string())).collect();
+        let t = Instant::now();
+        assert_eq!(d.replace_many(&list, None), 50_000);
+        assert_eq!(d.text(), format!("{piece}; ").repeat(50_000));
+        assert_eq!(d.chars(), 41 * 50_000);
+        d.undo();
+        assert_eq!(d.text(), text);
+        d.redo();
+        assert_eq!(d.line(0).len(), 41 * 50_000);
+        // and a line cut in 50,000, then joined again
+        d.undo();
+        let list: Vec<_> = list.into_iter().map(|(a, b, _)| (a, b, "\n".to_string())).collect();
+        d.replace_many(&list, None);
+        assert_eq!((d.line_count(), d.line(49_999)), (50_001, piece.as_str()));
+        let list: Vec<_> = (0..50_000).map(|i| (pos(i, 39), pos(i + 1, 0), ",".to_string())).collect();
+        d.replace_many(&list, None);
+        assert_eq!(d.text(), text);
+        d.undo();
+        d.undo();
+        assert_eq!(d.text(), text);
+        assert!(t.elapsed().as_secs_f32() < 20.0, "{:?}", t.elapsed());
     }
 
     #[test]

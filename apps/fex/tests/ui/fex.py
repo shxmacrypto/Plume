@@ -6,10 +6,10 @@ import json, os, shutil, socket, subprocess, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 # the test build: cargo build --profile fast -p plume-fex --features test-hook
-EXE = os.environ.get("FEX_EXE") or os.path.join(ROOT, "target", "fast", "plume-fex.exe")
+EXE = os.path.abspath(os.environ.get("FEX_EXE") or os.path.join(ROOT, "target", "fast", "plume-fex.exe"))
 CAP = os.path.join(HERE, "capture.ps1")
 # fixtures, throwaway profiles and screenshots (FEX_OUT: somewhere else, for example a temp folder)
-OUT = os.environ.get("FEX_OUT") or os.path.join(ROOT, "target", "fex-ui")
+OUT = os.path.abspath(os.environ.get("FEX_OUT") or os.path.join(ROOT, "target", "fex-ui"))
 os.makedirs(OUT, exist_ok=True)
 # FEX_PORT_SHIFT: added to every test port (47800-47899), when several runs share this PC
 PORT_SHIFT = int(os.environ.get("FEX_PORT_SHIFT") or 0)
@@ -30,14 +30,17 @@ class Fex:
         e.update({"PLUME_FEX_NOACTIVATE": "1", "PLUME_FEX_TEST_PORT": str(port), "PLUME_FEX_PROFILE": prof, "PLUME_FEX_INDEX_ROOTS": index})
         e.update(env or {})
         self.p = subprocess.Popen([EXE, *args], env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = time.time() + 10
+        # (a program just built can be held for a while by the antivirus at its first start)
+        deadline = time.time() + 30
         while True:
             try:
                 self.s = socket.create_connection(("127.0.0.1", port), timeout=20)
                 break
             except OSError:
                 if time.time() > deadline or self.p.poll() is not None:
-                    raise RuntimeError("Plume FEx did not start (exit code %s)" % self.p.poll())
+                    code = self.p.poll()
+                    self.p.kill()  # this TEST instance only
+                    raise RuntimeError("Plume FEx did not start (exit code %s)" % code)
                 time.sleep(0.05)
         self.f = self.s.makefile("rw", encoding="utf-8", newline="\n")
 

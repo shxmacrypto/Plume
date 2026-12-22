@@ -35,7 +35,7 @@ use windows::{
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
             Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
-            WindowsAndMessaging::WM_DROPFILES,
+            WindowsAndMessaging::{WM_CLOSE, WM_DROPFILES},
         },
     },
     core::w,
@@ -50,24 +50,32 @@ pub fn system_dark() -> bool {
     plume_ui::look::dark("system")
 }
 
-/// The paths of files dropped on the window.
-fn dropped(drop: HDROP) -> Vec<PathBuf> {
+/// The paths of a list of files as Windows gives it (dropped on the window, or copied in Explorer).
+fn names_in(drop: HDROP) -> Vec<PathBuf> {
     unsafe {
-        let n = DragQueryFileW(drop, u32::MAX, None);
-        let list = (0..n)
+        (0..DragQueryFileW(drop, u32::MAX, None))
             .map(|i| {
                 let mut name = vec![0u16; DragQueryFileW(drop, i, None) as usize + 1];
                 let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
                 PathBuf::from(String::from_utf16_lossy(&name[..len]))
             })
-            .collect();
-        DragFinish(drop);
-        list
+            .collect()
     }
+}
+
+/// The paths of files dropped on the window.
+fn dropped(drop: HDROP) -> Vec<PathBuf> {
+    let list = names_in(drop);
+    unsafe { DragFinish(drop) };
+    list
 }
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    // --install-tools: FFmpeg, without a window (run by Plume Suite after it installed the app)
+    if let Some(code) = tools::command(&raw) {
+        std::process::exit(code);
+    }
     let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
     let testing = std::env::var_os("PLUME_CONVERT_TEST_PORT").is_some();
     if !testing {
@@ -110,6 +118,15 @@ fn main() {
     unsafe { DragAcceptFiles(win.hwnd, true) };
     let sender = win.sender();
     win.set_hook(Some(Rc::new(move |msg, wp, _lp| {
+        // closing while files are converted: the window stays and asks first
+        if msg == WM_CLOSE {
+            let stay = win.with(|h, cx| ui::with_app(h).is_some_and(|app| app.ask_close(cx))).unwrap_or(false);
+            if stay && std::env::var_os("PLUME_CONVERT_NOACTIVATE").is_none() {
+                // (asked from the taskbar, perhaps: the question has to be seen)
+                win.bring_to_front();
+            }
+            return stay.then_some(LRESULT(0));
+        }
         if msg != WM_DROPFILES {
             return None;
         }

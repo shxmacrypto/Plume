@@ -2,7 +2,7 @@
 //! applied, and applied on a test root in tests:
 //!
 //! - replacing Windows Notepad: a `Debugger` value under Image File Execution Options\notepad.exe (HKLM, needs
-//!   the administrator's consent). Windows then starts Plume Notepad with the path of notepad.exe and its
+//!   the administrator's consent), naming the protected copy (see `protect`). Windows then starts Plume Notepad with the path of notepad.exe and its
 //!   arguments after ours. Windows 11 keeps filters in subkeys there (the Store Notepad): the ones for
 //!   notepad.exe get the same value.
 //! - "Open with" and Default apps: a ProgID and the app's capabilities under HKCU\Software\Classes.
@@ -226,8 +226,36 @@ pub fn read_ifeo(root: &Root) -> IfeoNow {
 }
 
 /// Is Plume Notepad the one Windows starts for notepad.exe?
+#[cfg_attr(not(any(test, feature = "test-hook")), allow(dead_code))]
 pub fn ifeo_on(now: &IfeoNow) -> bool {
     now.debugger.as_deref().is_some_and(is_ours)
+}
+
+/// The program a Debugger value starts: its first word, without its quotes.
+pub fn debugger_exe(v: &str) -> String {
+    let v = v.trim_start();
+    match v.strip_prefix('"') {
+        Some(r) => r.split('"').next().unwrap_or("").to_string(),
+        None => v.split_whitespace().next().unwrap_or("").to_string(),
+    }
+}
+
+/// What Windows starts in place of notepad.exe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    Off,
+    /// Plume Notepad's protected copy (`protected`).
+    On,
+    /// A Plume Notepad from another folder (one the person can change: versions 1.9.0 and before wrote that).
+    Unprotected,
+}
+
+pub fn replacement(now: &IfeoNow, protected: Option<&std::path::Path>) -> Replacement {
+    match now.debugger.as_deref().filter(|v| is_ours(v)) {
+        None => Replacement::Off,
+        Some(v) if protected.is_some_and(|p| crate::protect::same_path(std::path::Path::new(&debugger_exe(v)), p)) => Replacement::On,
+        Some(_) => Replacement::Unprotected,
+    }
 }
 
 /// The operations that turn the redirection on (with Plume Notepad's command) or off. Turning off removes only
@@ -357,17 +385,24 @@ pub fn assoc_on(root: &Root) -> bool {
 
 // ---- pads at sign-in ----
 
-pub fn run_plan(on: bool, exe: &str) -> Vec<Op> {
-    if on { vec![set(RUN, RUN_VALUE, &format!("\"{exe}\" --background"))] } else { vec![Op::Delete { key: RUN.into(), name: RUN_VALUE.into() }] }
+/// The Run key of the person (in a test's own key for a test).
+fn run_key(root: &Root) -> String {
+    if root.prefix.is_empty() { RUN.into() } else { format!("{}\\{RUN}", root.prefix) }
 }
 
+pub fn set_run(root: &Root, on: bool, exe: &str) -> bool {
+    plume_ui::startup::set(&run_key(root), RUN_VALUE, on.then(|| format!("\"{exe}\" --background")).as_deref())
+}
+
+/// Does Windows really start it (its own list of startup apps can say no)?
 pub fn run_on(root: &Root) -> bool {
-    get(root, RUN, RUN_VALUE).is_some()
+    plume_ui::startup::on(&run_key(root), RUN_VALUE)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Registry::REG_BINARY;
 
     /// A fresh test root under HKCU, removed at the end.
     struct TestRoot(Root);
@@ -432,6 +467,22 @@ mod tests {
         assert_eq!(get(root, &format!(r"{IFEO}\0"), "Debugger"), None);
     }
 
+    /// A Debugger written by 1.9.0 and before names the person's own folder: seen as "not protected", to repair.
+    #[test]
+    fn an_older_replacement_is_told_apart() {
+        let protected = std::path::Path::new(r"C:\Program Files\Plume\Notepad\plume-notepad.exe");
+        let now = |d: Option<&str>| IfeoNow { exists: true, debugger: d.map(str::to_string), filters: vec![] };
+        assert_eq!(replacement(&now(None), Some(protected)), Replacement::Off);
+        assert_eq!(replacement(&now(Some(r#""C:\Tools\other.exe" -z"#)), Some(protected)), Replacement::Off);
+        assert_eq!(replacement(&now(Some(&debugger_cmd(EXE))), Some(protected)), Replacement::Unprotected);
+        let ours = debugger_cmd(r"C:\PROGRAM FILES\Plume\Notepad\plume-notepad.exe");
+        assert_eq!(replacement(&now(Some(&ours)), Some(protected)), Replacement::On);
+        // no protected folder known (a test build without one): never "on"
+        assert_eq!(replacement(&now(Some(&ours)), None), Replacement::Unprotected);
+        assert_eq!(debugger_exe(r#""C:\a b\plume-notepad.exe" --ifeo"#), r"C:\a b\plume-notepad.exe");
+        assert_eq!(debugger_exe(r"C:\x\plume-notepad.exe --ifeo"), r"C:\x\plume-notepad.exe");
+    }
+
     #[test]
     fn someone_elses_debugger_is_not_removed() {
         let t = TestRoot::new("ifeo3");
@@ -491,15 +542,28 @@ mod tests {
         assert!(plan.contains(&set(r"Software\Classes\PlumeNotepad.txt\shell\printto\command", "", &printto)), "{plan:?}");
     }
 
+    fn turn_off_in_windows(run: &str) {
+        let mut key = HKEY::default();
+        unsafe {
+            let path = HSTRING::from(format!("{run}Approved"));
+            assert!(RegCreateKeyExW(HKEY_CURRENT_USER, &path, None, None, REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None) == ERROR_SUCCESS);
+            assert!(RegSetValueExW(key, &HSTRING::from(RUN_VALUE), None, REG_BINARY, Some(&[3u8; 12])) == ERROR_SUCCESS);
+            let _ = RegCloseKey(key);
+        }
+    }
+
     #[test]
     fn run_key_and_associations() {
         let t = TestRoot::new("user");
         let root = &t.0;
         assert!(!run_on(root));
-        apply(root, &run_plan(true, EXE)).unwrap();
+        assert!(set_run(root, true, EXE) && run_on(root));
         assert_eq!(get(root, RUN, RUN_VALUE), Some(format!("\"{EXE}\" --background")));
-        apply(root, &run_plan(false, EXE)).unwrap();
+        // turned off in Windows' own list: the switch says so, and turning it on again works
+        turn_off_in_windows(&run_key(root));
         assert!(!run_on(root));
+        assert!(set_run(root, true, EXE) && run_on(root));
+        assert!(set_run(root, false, EXE) && !run_on(root));
         // something else already in .txt stays
         apply(root, &[set(r"Software\Classes\.txt", "", "txtfile")]).unwrap();
         apply(root, &assoc_plan(true, EXE)).unwrap();

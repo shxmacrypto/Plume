@@ -1,6 +1,6 @@
 //! The event card: title, times or all day, repetition, place, notes, calendar, reminder, color.
 
-use super::{App, Field, Id, OccRef};
+use super::{App, Field, Id, Menu, MenuAct, OccRef};
 use crate::{
     date::{DAY, Date, Wall},
     i18n::{self, fill, tr},
@@ -9,10 +9,14 @@ use crate::{
     recur::{Freq, RRule, Until},
     tz::{self, Zone},
 };
-use plume_ui::{Align, Canvas, Font, PaintCx, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Font, PaintCx, icons,
+    parts::{self, BTN_H, FIELD_H, Tone, readable},
+    pt, rect,
+};
 
-/// Reminder choices, in seconds before (-1: none).
-const REMINDERS: [i64; 10] = [-1, 0, 300, 600, 900, 1800, 3600, 7200, 86_400, 2 * 86_400];
+/// Reminder choices, in seconds before; an event can have several.
+pub const REMINDERS: [i64; 10] = [0, 300, 600, 900, 1800, 3600, 7200, 86_400, 2 * 86_400, 7 * 86_400];
 
 pub struct Editor {
     /// The occurrence being changed (None: a new event).
@@ -26,8 +30,8 @@ pub struct Editor {
     pub end: Wall,
     pub cal: usize,
     pub color: Option<String>,
-    pub reminder: i64,
-    pub other_alarms: Vec<i64>,
+    /// Seconds before the start (negative: after it), the longest before first.
+    pub reminders: Vec<i64>,
     /// 0 none, 1 daily, 2 weekly, 3 monthly, 4 yearly.
     pub freq: u8,
     pub interval: u32,
@@ -42,6 +46,20 @@ pub struct Editor {
     pub error: Option<String>,
     /// The original rule, to keep what this card does not show (BYMONTH, BYSETPOS…).
     keep_rule: Option<RRule>,
+    /// The start, the whole day or not, and the end of the repetition, as the card was opened.
+    was: (Wall, bool, Date),
+    /// The person chose the days it repeats on, or the date it ends: they no longer follow the start.
+    days_touched: bool,
+    until_touched: bool,
+}
+
+fn freq_key(f: Freq) -> u8 {
+    match f {
+        Freq::Daily => 1,
+        Freq::Weekly => 2,
+        Freq::Monthly => 3,
+        Freq::Yearly => 4,
+    }
 }
 
 /// "second Tuesday": the weekday's rank in its month (-1: the last).
@@ -123,8 +141,7 @@ impl Editor {
             end: if all_day { Wall { date: end.date, secs: 10 * 3600 } } else { end },
             cal,
             color: None,
-            reminder: if all_day { -1 } else { reminder },
-            other_alarms: Vec::new(),
+            reminders: if all_day || reminder < 0 { Vec::new() } else { vec![reminder] },
             freq: 0,
             interval: 1,
             days: vec![start.date.weekday()],
@@ -135,6 +152,9 @@ impl Editor {
             buf: None,
             error: None,
             keep_rule: None,
+            was: (start, all_day, start.date),
+            days_touched: false,
+            until_touched: false,
         }
     }
 
@@ -155,15 +175,9 @@ impl Editor {
         e.color = ev.color.clone();
         e.start = start;
         e.end = end;
-        e.reminder = ev.alarms.first().copied().unwrap_or(-1);
-        e.other_alarms = ev.alarms.iter().skip(1).copied().collect();
+        e.reminders = ev.alarms.clone();
         if let Some(rule) = rule {
-            e.freq = match rule.freq {
-                Freq::Daily => 1,
-                Freq::Weekly => 2,
-                Freq::Monthly => 3,
-                Freq::Yearly => 4,
-            };
+            e.freq = freq_key(rule.freq);
             e.interval = rule.interval.max(1);
             if rule.freq == Freq::Weekly && !rule.by_day.is_empty() {
                 e.days = rule.by_day.iter().map(|(_, d)| *d).collect();
@@ -181,7 +195,48 @@ impl Editor {
             }
             e.keep_rule = Some(rule);
         }
+        e.was = (start, r.all_day, e.until);
         e
+    }
+
+    /// The start changes; the days it repeats on and the date it ends follow, unless the person chose them.
+    fn set_start(&mut self, w: Wall) {
+        let by = w.date.days() - self.start.date.days();
+        self.start = w;
+        if by == 0 {
+            return;
+        }
+        if !self.days_touched {
+            for d in &mut self.days {
+                *d = (*d as i64 + by).rem_euclid(7) as u32;
+            }
+            self.days.sort_unstable();
+        }
+        if !self.until_touched {
+            self.until = self.until.add_days(by);
+        }
+    }
+
+    /// The days of the repetition are still those the event came with: they follow its start (`RRule::moved`).
+    pub fn days_kept(&self) -> bool {
+        !self.days_touched && self.freq != 0 && self.keep_rule.as_ref().is_some_and(|k| freq_key(k.freq) == self.freq)
+    }
+
+    /// Adds a reminder, or takes it away; None takes them all away.
+    pub fn toggle_reminder(&mut self, r: Option<i64>) {
+        match r {
+            None => self.reminders.clear(),
+            Some(r) if self.reminders.contains(&r) => self.reminders.retain(|x| *x != r),
+            Some(r) => {
+                self.reminders.push(r);
+                self.reminders.sort_unstable_by_key(|x| -x);
+            }
+        }
+    }
+
+    /// A new event like this occurrence: same name, times, place, notes, calendar, color and reminders. It does not repeat.
+    pub fn copy_of(ev: &Event, r: &OccRef, cal: usize) -> Editor {
+        Editor { target: None, cal, ..Editor::from_event(ev, r, None) }
     }
 
     pub fn text_of(&self, f: Field, h24: bool) -> String {
@@ -201,7 +256,7 @@ impl Editor {
             Field::Interval => self.interval.to_string(),
             Field::Count => self.count.to_string(),
             Field::Until => self.until.iso(),
-            Field::Quick | Field::Dialog => String::new(),
+            Field::Quick | Field::Dialog | Field::Search => String::new(),
         }
     }
 
@@ -210,7 +265,10 @@ impl Editor {
             Field::Title => self.title = text,
             Field::Location => self.location = text,
             Field::Notes => self.notes = text,
-            _ => self.buf = Some((f, text)),
+            _ => {
+                self.buf = Some((f, text));
+                self.error = None;
+            }
         }
     }
 
@@ -227,14 +285,17 @@ impl Editor {
                     self.error = None;
                     match f {
                         Field::StartDate => {
-                            self.start.date = d;
+                            self.set_start(Wall { date: d, ..self.start });
                             self.end = Wall::from_naive(self.start.naive() + dur);
                         }
                         Field::EndDate => {
                             self.end.date = d;
                             self.fix_end();
                         }
-                        _ => self.until = d.max(self.start.date),
+                        _ => {
+                            self.until_touched |= d != self.until;
+                            self.until = d.max(self.start.date);
+                        }
                     }
                 }
                 None => self.error = Some(tr("Not a date").into()),
@@ -272,15 +333,24 @@ impl Editor {
         }
     }
 
-    /// The field after `f` (Enter, Tab).
-    pub fn next_field(&self, f: Option<Field>) -> Option<Field> {
-        let order: Vec<Field> = if self.all_day {
-            vec![Field::Title, Field::StartDate, Field::EndDate, Field::Location, Field::Notes]
+    /// The fields one types in, in their order on the card.
+    fn fields(&self) -> &'static [Field] {
+        if self.all_day {
+            &[Field::Title, Field::StartDate, Field::EndDate, Field::Location, Field::Notes]
         } else {
-            vec![Field::Title, Field::StartDate, Field::StartTime, Field::EndDate, Field::EndTime, Field::Location, Field::Notes]
-        };
-        let i = order.iter().position(|x| Some(*x) == f)?;
-        order.get(i + 1).copied()
+            &[Field::Title, Field::StartDate, Field::StartTime, Field::EndDate, Field::EndTime, Field::Location, Field::Notes]
+        }
+    }
+
+    /// The field after `f` (Enter, Tab), and the one before it (Shift+Tab).
+    pub fn next_field(&self, f: Option<Field>) -> Option<Field> {
+        let i = self.fields().iter().position(|x| Some(*x) == f)?;
+        self.fields().get(i + 1).copied()
+    }
+
+    pub fn field_before(&self, f: Option<Field>) -> Option<Field> {
+        let i = self.fields().iter().position(|x| Some(*x) == f)?;
+        self.fields().get(i.checked_sub(1)?).copied()
     }
 
     pub fn click(&mut self, id: &Id) {
@@ -301,6 +371,7 @@ impl Editor {
                 }
             }
             Id::EdDay(d) => {
+                self.days_touched = true;
                 if self.days.contains(d) {
                     if self.days.len() > 1 {
                         self.days.retain(|x| x != d);
@@ -310,24 +381,24 @@ impl Editor {
                     self.days.sort();
                 }
             }
-            Id::EdMonthBy(b) => self.month_by_weekday = *b,
-            Id::EdEnds(k) => self.ends = *k,
-            Id::EdReminder => {
-                let i = REMINDERS.iter().position(|r| *r == self.reminder).map(|i| i + 1).unwrap_or(0);
-                self.reminder = REMINDERS[i % REMINDERS.len()];
+            Id::EdMonthBy(b) => {
+                self.days_touched |= self.month_by_weekday != *b;
+                self.month_by_weekday = *b;
             }
+            Id::EdEnds(k) => self.ends = *k,
             Id::EdColor(c) => self.color = c.map(|k| PALETTE[k % PALETTE.len()].to_string()),
             Id::EdStep(f, dir) => {
                 self.buf = None;
+                self.error = None;
                 let dir = *dir as i64;
                 let dur = self.end.naive() - self.start.naive();
                 match f {
                     Field::StartDate => {
-                        self.start.date = self.start.date.add_days(dir);
+                        self.set_start(Wall { date: self.start.date.add_days(dir), ..self.start });
                         self.end = Wall::from_naive(self.start.naive() + dur);
                     }
                     Field::StartTime => {
-                        self.start = Wall::from_naive(self.start.naive() + dir * 900);
+                        self.set_start(Wall::from_naive(self.start.naive() + dir * 900));
                         self.end = Wall::from_naive(self.start.naive() + dur);
                     }
                     Field::EndDate => {
@@ -340,7 +411,10 @@ impl Editor {
                     }
                     Field::Interval => self.interval = (self.interval as i64 + dir).clamp(1, 999) as u32,
                     Field::Count => self.count = (self.count as i64 + dir).clamp(1, 9_999) as u32,
-                    Field::Until => self.until = self.until.add_days(dir).max(self.start.date),
+                    Field::Until => {
+                        self.until_touched = true;
+                        self.until = self.until.add_days(dir).max(self.start.date);
+                    }
                     _ => {}
                 }
             }
@@ -356,12 +430,16 @@ impl Editor {
             4 => Freq::Yearly,
             _ => return None,
         };
+        let kept = self.days_kept();
         let mut r = match &self.keep_rule {
+            Some(k) if kept => RRule { count: None, until: None, ..k.moved(self.was.0.date, self.start.date) },
             Some(k) if k.freq == freq => RRule { count: None, until: None, ..k.clone() },
             _ => RRule::new(freq),
         };
         r.interval = self.interval.max(1);
         match freq {
+            // (what the file said, whatever this card can show of it)
+            _ if kept => {}
             Freq::Weekly => {
                 r.by_day = self.days.iter().map(|d| (0, *d)).collect();
                 if r.by_day == [(0, self.start.date.weekday())] {
@@ -369,17 +447,18 @@ impl Editor {
                 }
             }
             Freq::Monthly => {
-                if self.month_by_weekday {
-                    r.by_day = vec![(rank_in_month(self.start.date), self.start.date.weekday())];
-                    r.by_month_day.clear();
-                } else if r.by_day.iter().any(|(k, _)| *k != 0) {
-                    r.by_day.clear();
-                }
+                r.by_month_day.clear();
+                r.by_set_pos.clear();
+                r.by_day = if self.month_by_weekday { vec![(rank_in_month(self.start.date), self.start.date.weekday())] } else { Vec::new() };
             }
             _ => {}
         }
         match self.ends {
             1 => r.count = Some(self.count.max(1)),
+            // nothing changed of what it depends on: the very end the file gave
+            2 if (self.start, self.all_day, self.until) == self.was && self.keep_rule.as_ref().is_some_and(|k| k.until.is_some()) => {
+                r.until = self.keep_rule.as_ref().and_then(|k| k.until);
+            }
             2 => r.until = Some(if self.all_day { Until::Date(self.until) } else { Until::Utc(Zone::local().to_utc(Wall { date: self.until, secs: 86_399 })) }),
             _ => {}
         }
@@ -394,11 +473,6 @@ impl Editor {
             let s = z.to_utc(self.start);
             (s, z.to_utc(self.end).max(s))
         };
-        let mut alarms: Vec<i64> = Vec::new();
-        if self.reminder >= 0 {
-            alarms.push(self.reminder);
-        }
-        alarms.extend(self.other_alarms.iter().copied().filter(|a| *a != self.reminder));
         Event {
             uid: new_uid(),
             title: if self.title.trim().is_empty() { tr("Untitled").to_string() } else { self.title.trim().to_string() },
@@ -413,162 +487,197 @@ impl Editor {
             exdates: Vec::new(),
             rdates: Vec::new(),
             recurrence_id: None,
-            alarms,
+            alarms: self.reminders.clone(),
             stamp: tz::now(),
+            extra: Vec::new(),
         }
     }
 }
 
 impl App {
+    /// The calendars an event can go to, or the reminders it can have: the menu under its drop-down.
+    pub(super) fn editor_menu(&mut self, id: &Id) {
+        let Some(e) = self.editor.as_ref() else { return };
+        let at = self.hits.rect_of(|h| h == id).unwrap_or_default();
+        let items: Vec<(String, MenuAct)> = if *id == Id::EdCal {
+            self.store.cals.iter().enumerate().filter(|(_, c)| !c.read_only()).map(|(i, c)| (c.name.clone(), MenuAct::EdCal(i))).collect()
+        } else {
+            // several can be ticked; those of a file that are not in the list are there too
+            let mut all: Vec<i64> = REMINDERS.iter().chain(&e.reminders).copied().collect();
+            all.sort_unstable();
+            all.dedup();
+            let none = (tr("None").to_string(), MenuAct::EdReminder(None));
+            std::iter::once(none).chain(all.into_iter().map(|r| (i18n::reminder(r), MenuAct::EdReminder(Some(r))))).collect()
+        };
+        let ticked = |a: &MenuAct| match a {
+            MenuAct::EdCal(i) => *i == e.cal,
+            MenuAct::EdReminder(Some(r)) => e.reminders.contains(r),
+            MenuAct::EdReminder(None) => e.reminders.is_empty(),
+            _ => false,
+        };
+        let checked: Vec<usize> = items.iter().enumerate().filter(|(_, (_, a))| ticked(a)).map(|(k, _)| k).collect();
+        let hi = checked.first().copied();
+        self.menu = Some(Menu { items, at: pt(at.x, at.bottom() + 6.0), checked, hi });
+    }
+
     /// The editor card.
     pub(super) fn paint_editor(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let Some(e) = self.editor.as_ref() else { return };
         let t = self.t.clone();
         let h24 = self.h24();
-        let w = (cx.w - 40.0).min(600.0);
         let new = e.target.is_none();
-        let rows_extra = match e.freq {
-            0 => 0.0,
-            2 | 3 => 88.0,
-            _ => 44.0,
-        };
-        let h = 516.0 + rows_extra;
-        let top = (plume_ui::m::TITLE_H + 12.0).max((cx.h - h) / 2.0);
-        let card = rect((cx.w - w) / 2.0, top, w, h);
-        self.paint_scrim(c, cx, false);
-        self.card(c, card);
-        let x = card.x + 24.0;
-        let iw = w - 48.0;
-        let mut y = card.y + 18.0;
-        c.text(if new { tr("New event") } else { tr("Edit event") }, rect(x, y, iw - 40.0, 26.0), Font::Large, t.t1, Align::Left);
-        self.icon_btn(c, rect(card.right() - 48.0, y - 2.0, 30.0, 30.0), &plume_ui::icons::CLOSE, Id::EdCancel);
-        y += 40.0;
-        // title
-        let e = self.editor.as_ref().expect("editor");
         let (title, loc, notes) = (e.title.clone(), e.location.clone(), e.notes.clone());
-        self.field_box(c, rect(x, y, iw, 38.0), Field::Title, &title, tr("Title"), Font::Title);
-        y += 50.0;
-        // when
-        let e = self.editor.as_ref().expect("editor");
-        let all_day = e.all_day;
-        let (sd, st, ed, et) = (e.start.date, e.start.secs, e.end.date, e.end.secs);
-        self.toggle_row(c, rect(x, y, 170.0, 32.0), tr("All day"), all_day, Id::EdAllDay);
-        y += 42.0;
-        let label_w = 58.0;
-        let date_w = 150.0;
-        let time_w = 96.0;
-        for (k, (date, secs, df, tf)) in [(sd, st, Field::StartDate, Field::StartTime), (ed, et, Field::EndDate, Field::EndTime)].into_iter().enumerate() {
-            let yy = y + k as f32 * 40.0;
-            c.text(if k == 0 { tr("Starts") } else { tr("Ends") }, rect(x, yy, label_w, 32.0), Font::Body, t.t3, Align::Left);
-            let mut xx = x + label_w;
-            self.field_box(c, rect(xx, yy, date_w, 32.0), df, &format!("{} {}", i18n::day_short(date.weekday()), i18n::short_date(date)), "", Font::Body);
-            xx += date_w + 4.0;
-            self.stepper(c, xx, yy, df);
-            xx += 60.0;
-            if !all_day {
-                self.field_box(c, rect(xx, yy, time_w, 32.0), tf, &i18n::time(secs, h24), "", Font::Body);
-                xx += time_w + 4.0;
-                self.stepper(c, xx, yy, tf);
-            }
-        }
-        y += 84.0;
-        // repeat
-        let e = self.editor.as_ref().expect("editor");
-        let (freq, days, by_wd, ends, interval, count, until) = (e.freq, e.days.clone(), e.month_by_weekday, e.ends, e.interval, e.count, e.until);
-        c.text(tr("Repeat"), rect(x, y, label_w + 40.0, 32.0), Font::Body, t.t3, Align::Left);
-        let opts: Vec<(String, Id, bool)> = [tr("None"), tr("Day"), tr("Week"), tr("Month"), tr("Year")]
-            .iter()
-            .enumerate()
-            .map(|(k, l)| (l.to_string(), Id::EdFreq(k as u8), freq == k as u8))
-            .collect();
-        let _ = self.seg(c, x + 98.0, y, 32.0, &opts);
+        let (all_day, start, end, freq) = (e.all_day, e.start, e.end, e.freq);
+        const ROW: f32 = 42.0;
+        let extra = match freq {
+            0 => 0.0,
+            2 | 3 => 2.0 * ROW,
+            _ => ROW,
+        };
+        let h = 62.0 + 52.0 + 2.0 * ROW + 6.0 + ROW + extra + 6.0 + ROW + 72.0 + ROW + 40.0 + 16.0 + BTN_H + 24.0;
+        let card = self.sheet(c, cx, 600.0, h);
+        let (x, iw) = (card.x + 24.0, card.w - 48.0);
+        // the names of the lines on the left, as wide as the longest in this language; what they hold on the right
+        let names = [tr("Starts"), tr("Ends"), tr("Repeat"), tr("Location"), tr("Notes"), tr("Calendar"), tr("Color")];
+        let lw = names.iter().map(|n| c.text_width(n, Font::Body).ceil() + 18.0).fold(92.0, f32::max).min(140.0);
+        let (vx, vw) = (x + lw, iw - lw);
+        let label = |c: &mut Canvas, y: f32, words: &str| c.text(words, rect(x, y, lw - 8.0, FIELD_H), Font::Body, t.t2, Align::Left);
+        // what it is, and whether it lasts the whole day
+        let mut y = card.y + 18.0;
+        c.text(if new { tr("New event") } else { tr("Edit event") }, rect(x, y, iw * 0.5, 32.0), Font::Large, t.t1, Align::Left);
+        let sw = rect(card.right() - 24.0 - parts::TOGGLE_W, y, parts::TOGGLE_W, 32.0);
+        let words = tr("All day");
+        let tw = c.text_width(words, Font::Body).ceil() + 2.0;
+        c.text(words, rect(sw.x - 10.0 - tw, y, tw, 32.0), Font::Body, t.t1, Align::Left);
+        c.toggle(sw, words, self.st(&Id::EdAllDay).on(all_day), &Id::EdAllDay);
+        self.hits.add(rect(sw.x - 12.0 - tw, y, tw + 12.0 + sw.w, 32.0), Id::EdAllDay);
         y += 44.0;
+        self.field_box(c, rect(x, y, iw, 40.0), Field::Title, &title, tr("Title"), Font::Title);
+        y += 52.0;
+        // when: the dates and the hours, each in its column
+        for (w, df, tf, words) in [(start, Field::StartDate, Field::StartTime, tr("Starts")), (end, Field::EndDate, Field::EndTime, tr("Ends"))] {
+            label(c, y, words);
+            let day = format!("{} {}", i18n::day_short(w.date.weekday()), i18n::short_date(w.date));
+            let day = if w.date.y == self.today().y { day } else { format!("{day} {}", w.date.y) };
+            self.field_box(c, rect(vx, y, 166.0, FIELD_H), df, &day, "", Font::Body);
+            self.stepper(c, vx + 170.0, y, df);
+            if !all_day {
+                self.field_box(c, rect(vx + 238.0, y, 96.0, FIELD_H), tf, &i18n::time(w.secs, h24), "", Font::Body);
+                self.stepper(c, vx + 338.0, y, tf);
+            }
+            y += ROW;
+        }
+        y += 6.0;
+        label(c, y, tr("Repeat"));
+        let names = [tr("None"), tr("Day"), tr("Week"), tr("Month"), tr("Year")];
+        let cw = c.choices_w(&names).min(vw);
+        self.choices_in(c, rect(vx, y + 1.0, cw, BTN_H), &names, (0..5).map(Id::EdFreq).collect(), freq as usize);
+        y += ROW;
+        y = self.paint_repeat(c, vx, y, vw, ROW);
+        y += 6.0;
+        label(c, y, tr("Location"));
+        self.field_box(c, rect(vx, y, vw, FIELD_H), Field::Location, &loc, tr("Location"), Font::Body);
+        y += ROW;
+        label(c, y, tr("Notes"));
+        self.field_box(c, rect(vx, y, vw, 64.0), Field::Notes, &notes, tr("Notes"), Font::Body);
+        y += 72.0;
+        // whose, and when it is recalled
+        let Some(e) = self.editor.as_ref() else { return };
+        let (cal, own, error) = (e.cal, e.color.clone(), e.error.clone());
+        let words = match e.reminders.as_slice() {
+            [] => tr("None").to_string(),
+            [one] => i18n::reminder(*one),
+            [first, rest @ ..] => format!("{} +{}", i18n::reminder(*first), rest.len()),
+        };
+        let (cal_name, cal_col) = self.store.cals.get(cal).map(|c| (c.name.clone(), super::color(&c.color))).unwrap_or((String::new(), t.accent));
+        label(c, y, tr("Calendar"));
+        let half = (vw - 12.0) / 2.0;
+        let d = rect(vx, y + 1.0, c.drop_w(&cal_name).max(150.0).min(half), BTN_H);
+        c.drop(d, tr("Calendar"), &cal_name, self.st(&Id::EdCal), &Id::EdCal);
+        self.hits.add(d, Id::EdCal);
+        let rw = tr("Reminder");
+        let dw = c.drop_w(&words).min(half);
+        let d = rect(vx + vw - dw, y + 1.0, dw, BTN_H);
+        let lw = c.text_width(rw, Font::Body).ceil() + 10.0;
+        c.text(rw, rect(d.x - lw, y, lw, FIELD_H), Font::Body, t.t2, Align::Left);
+        c.drop(d, rw, &words, self.st(&Id::EdReminder), &Id::EdReminder);
+        self.hits.add(d, Id::EdReminder);
+        y += ROW;
+        // the calendar's own color first, then the others
+        label(c, y - 3.0, tr("Color"));
+        let mut list: Vec<(Color, Id, bool)> = vec![(cal_col, Id::EdColor(None), own.is_none())];
+        list.extend(PALETTE.iter().enumerate().map(|(k, p)| (super::color(p), Id::EdColor(Some(k)), own.as_deref() == Some(*p))));
+        self.swatches(c, vx + 3.0, y + 2.0, &list);
+        // the buttons
+        let by = card.bottom() - 24.0 - BTN_H;
+        let start = self.foot(c, card, vec![(Btn::new(tr("Cancel")), Id::EdCancel), (Btn::new(tr("Save")).primary(), Id::EdSave)]);
+        let mut left = x;
+        if !new {
+            let b = Btn::new(tr("Delete")).icon(&icons::TRASH).tone(Tone::Ghost);
+            let w = c.btn_w(&b);
+            self.button(c, rect(x - 8.0, by, w, BTN_H), &b, Id::EdDelete);
+            left += w;
+        }
+        if let Some(err) = error {
+            let ink = readable(t.red, if t.dark { Color::hex(0x2a2a2d) } else { Color::hex(0xfbfbfd) });
+            c.text(&err, rect(left, by, (start - left - 12.0).max(0.0), BTN_H), Font::Small, ink, Align::Left);
+        }
+    }
+
+    /// How an event repeats: on which days, how often, until when. Returns the y after it.
+    fn paint_repeat(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32, row: f32) -> f32 {
+        let Some(e) = self.editor.as_ref() else { return y };
+        let (freq, days, by_wd, ends, interval, count, until, sd) =
+            (e.freq, e.days.clone(), e.month_by_weekday, e.ends, e.interval, e.count, e.until, e.start.date);
+        let t = self.t.clone();
+        if freq == 0 {
+            return y;
+        }
         if freq == 2 {
+            // the days of the week: round, side by side
             let ws = self.set.week_start();
-            let mut xx = x + 98.0;
+            let step = ((w + 6.0) / 7.0).min(56.0);
             for k in 0..7 {
                 let d = (ws + k) % 7;
-                let label = i18n::day_short(d);
-                let r = rect(xx, y, 44.0, 30.0);
-                self.chip(c, r, &label, days.contains(&d), Id::EdDay(d));
-                xx += 48.0;
+                let id = Id::EdDay(d);
+                let b = Btn::new("").named(i18n::day(d));
+                let r = rect(x + k as f32 * step, y + 1.0, step - 6.0, BTN_H);
+                c.btn(r, &b, self.st(&id).on(days.contains(&d)), &id);
+                let on = days.contains(&d);
+                let ink = if on { readable(t.accent, if t.dark { Color::hex(0x2a2a2d) } else { Color::hex(0xfbfbfd) }) } else { t.t1 };
+                c.secret(|c| c.text(&i18n::day_short(d), r, if on { Font::SmallBold } else { Font::Small }, ink, Align::Center));
+                self.hits.add(r, id);
             }
-            y += 44.0;
+            y += row;
         } else if freq == 3 {
             let a = fill(tr("on day {}"), &[&sd.d.to_string()]);
             let b = fill(tr("on the {}"), &[&format!("{} {}", ordinal(rank_in_month(sd)), i18n::day(sd.weekday()))]);
-            let wa = c.text_width(&a, Font::Body) + 28.0;
-            let wb = c.text_width(&b, Font::Body) + 28.0;
-            self.chip(c, rect(x + 98.0, y, wa, 30.0), &a, !by_wd, Id::EdMonthBy(false));
-            self.chip(c, rect(x + 98.0 + wa + 8.0, y, wb, 30.0), &b, by_wd, Id::EdMonthBy(true));
-            y += 44.0;
+            let names = [a.as_str(), b.as_str()];
+            let cw = c.choices_w(&names).min(w);
+            self.choices_in(c, rect(x, y + 1.0, cw, BTN_H), &names, vec![Id::EdMonthBy(false), Id::EdMonthBy(true)], by_wd as usize);
+            y += row;
         }
-        if freq != 0 {
-            c.text(tr("Every"), rect(x + 98.0, y, 80.0, 32.0), Font::Body, t.t3, Align::Left);
-            let ew = c.text_width(tr("Every"), Font::Body) + 10.0;
-            self.field_box(c, rect(x + 98.0 + ew, y, 54.0, 32.0), Field::Interval, &interval.to_string(), "", Font::Body);
-            let mut xx = x + 98.0 + ew + 70.0;
-            let ends_opts: Vec<(String, Id, bool)> = vec![
-                (tr("Never").to_string(), Id::EdEnds(0), ends == 0),
-                (tr("After").to_string(), Id::EdEnds(1), ends == 1),
-                (tr("Until").to_string(), Id::EdEnds(2), ends == 2),
-            ];
-            xx += self.seg(c, xx, y, 32.0, &ends_opts) + 8.0;
-            match ends {
-                1 => {
-                    self.field_box(c, rect(xx, y, 64.0, 32.0), Field::Count, &count.to_string(), "", Font::Body);
-                    c.text(tr("times"), rect(xx + 70.0, y, 60.0, 32.0), Font::Body, t.t3, Align::Left);
-                }
-                2 => self.field_box(c, rect(xx, y, (card.right() - 24.0 - xx).max(90.0), 32.0), Field::Until, &i18n::short_date(until), "", Font::Body),
-                _ => {}
+        let every = tr("Every");
+        let ew = c.text_width(every, Font::Body).ceil() + 10.0;
+        c.text(every, rect(x, y, ew, FIELD_H), Font::Body, t.t2, Align::Left);
+        self.field_box(c, rect(x + ew, y, 48.0, FIELD_H), Field::Interval, &interval.to_string(), "", Font::Body);
+        let mut xx = x + ew + 62.0;
+        let names = [tr("Never"), tr("After"), tr("Until")];
+        // (long words in some languages: the choices share what is left once the field beside them has its place)
+        let keep = if ends == 0 { 0.0 } else { 104.0 };
+        let cw = c.choices_w(&names).min(x + w - xx - keep);
+        self.choices_in(c, rect(xx, y + 1.0, cw, BTN_H), &names, (0..3).map(Id::EdEnds).collect(), ends as usize);
+        xx += cw + 8.0;
+        let left = x + w - xx;
+        match ends {
+            1 => {
+                self.field_box(c, rect(xx, y, 52.0, FIELD_H), Field::Count, &count.to_string(), "", Font::Body);
+                c.text(tr("times"), rect(xx + 58.0, y, left - 58.0, FIELD_H), Font::Body, t.t2, Align::Left);
             }
-            y += 44.0;
+            2 => self.field_box(c, rect(xx, y, left.min(130.0), FIELD_H), Field::Until, &i18n::short_date(until), "", Font::Body),
+            _ => {}
         }
-        // place, notes
-        self.field_box(c, rect(x, y, iw, 32.0), Field::Location, &loc, tr("Location"), Font::Body);
-        y += 42.0;
-        self.field_box(c, rect(x, y, iw, 32.0), Field::Notes, &notes, tr("Notes"), Font::Body);
-        y += 46.0;
-        // calendar, reminder
-        let e = self.editor.as_ref().expect("editor");
-        let (cal, rem, col) = (e.cal, e.reminder, e.color.clone());
-        let cal_name = self.store.cals.get(cal).map(|c| c.name.clone()).unwrap_or_default();
-        let cal_col = self.store.cals.get(cal).map(|c| super::color(&c.color)).unwrap_or(t.accent);
-        let half = (iw - 12.0) / 2.0;
-        self.pick(c, rect(x, y, half, 34.0), tr("Calendar"), &cal_name, Some(cal_col), Id::EdCal);
-        let rem_text = if rem < 0 { tr("None").to_string() } else { i18n::reminder(rem) };
-        self.pick(c, rect(x + half + 12.0, y, half, 34.0), tr("Reminder"), &rem_text, None, Id::EdReminder);
-        y += 46.0;
-        // color
-        c.text(tr("Color"), rect(x, y, 70.0, 26.0), Font::Body, t.t3, Align::Left);
-        let mut xx = x + 98.0;
-        let r0 = rect(xx, y + 1.0, 24.0, 24.0);
-        c.fill_round(r0, 12.0, cal_col);
-        if col.is_none() {
-            c.stroke_round(r0.inset(-3.0), 15.0, t.t1, 2.0);
-        }
-        self.hits.add(r0, Id::EdColor(None));
-        xx += 34.0;
-        for (k, p) in PALETTE.iter().enumerate() {
-            let r = rect(xx, y + 1.0, 24.0, 24.0);
-            c.fill_round(r, 12.0, super::color(p));
-            if col.as_deref() == Some(*p) {
-                c.stroke_round(r.inset(-3.0), 15.0, t.t1, 2.0);
-            }
-            self.hits.add(r, Id::EdColor(Some(k)));
-            xx += 32.0;
-        }
-        // footer
-        let by = card.bottom() - 56.0;
-        if let Some(err) = self.editor.as_ref().and_then(|e| e.error.clone()) {
-            c.text(&err, rect(x, by - 24.0, iw, 20.0), Font::Small, t.red, Align::Left);
-        }
-        if !new {
-            self.btn(c, rect(x, by, 110.0, 36.0), tr("Delete"), 2, Id::EdDelete);
-        }
-        let sw = 120.0;
-        self.btn(c, rect(card.right() - 24.0 - sw, by, sw, 36.0), tr("Save"), 1, Id::EdSave);
-        self.btn(c, rect(card.right() - 24.0 - 2.0 * sw - 10.0, by, sw, 36.0), tr("Cancel"), 0, Id::EdCancel);
+        y + row
     }
 }
 
@@ -603,6 +712,121 @@ mod tests {
         e.set_text(Field::StartDate, "nope".into());
         e.commit(Field::StartDate, Date::new(2026, 11, 11));
         assert!(e.error.is_some());
+    }
+
+    /// "Duplicate": the same event, new, that does not repeat.
+    #[test]
+    fn a_copy_is_a_new_event() {
+        crate::tz::set_local_for_test(Zone::find("Europe/Paris").unwrap());
+        let ev = Event {
+            uid: "a".into(),
+            title: "Lunch".into(),
+            location: "Bakery".into(),
+            notes: "Table for four\nby the window".into(),
+            color: Some("#22c55e".into()),
+            start: 1_794_312_000,
+            end: 1_794_315_600,
+            rrule: RRule::parse("FREQ=WEEKLY"),
+            alarms: vec![600, 3600],
+            ..Default::default()
+        };
+        let r = OccRef { cal: 1, rid: Some(ev.start), start: ev.start + 7 * DAY, end: ev.end + 7 * DAY, ..OccRef::default() };
+        let e = Editor::copy_of(&ev, &r, 2);
+        assert!(e.target.is_none() && e.rule().is_none() && e.cal == 2);
+        let new = e.build(&Store::default());
+        assert_ne!(new.uid, ev.uid);
+        assert_eq!((new.start, new.end, new.alarms.clone()), (r.start, r.end, ev.alarms.clone()));
+        assert_eq!((new.title, new.location, new.notes, new.color), (ev.title, ev.location, ev.notes, ev.color));
+    }
+
+    fn card(rule: &str, start: Wall) -> Editor {
+        let z = Zone::local();
+        let (s, e) = (z.to_utc(start), z.to_utc(start) + 3600);
+        let ev = Event { uid: "a".into(), title: "x".into(), start: s, end: e, tzid: z.tzid(), rrule: RRule::parse(rule), ..Default::default() };
+        let r = OccRef { rid: Some(s), start: s, end: e, ..OccRef::default() };
+        Editor::from_event(&ev, &r, ev.rrule.clone())
+    }
+
+    /// Opening the card of a series and saving it without touching its repetition leaves its rule as it was, even
+    /// what the card cannot show.
+    #[test]
+    fn the_card_gives_back_the_rule_it_was_given() {
+        crate::tz::set_local_for_test(Zone::find("Europe/Paris").unwrap());
+        let start = Wall::new(Date::new(2026, 11, 10), 18, 0, 0); // the second Tuesday
+        for rule in [
+            "FREQ=DAILY;INTERVAL=3",
+            "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=WEEKLY",
+            "FREQ=WEEKLY;BYDAY=TU",
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,FR;WKST=SU",
+            "FREQ=WEEKLY;UNTIL=20261201T170000Z",
+            "FREQ=WEEKLY;UNTIL=20261201T180000",
+            "FREQ=MONTHLY;COUNT=4",
+            "FREQ=MONTHLY;BYMONTHDAY=10,25",
+            "FREQ=MONTHLY;BYMONTHDAY=-1",
+            "FREQ=MONTHLY;BYDAY=2TU",
+            "FREQ=MONTHLY;BYDAY=2TU,4TU",
+            "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+            "FREQ=YEARLY;BYMONTH=11;BYDAY=2TU",
+            "FREQ=YEARLY;UNTIL=20301110",
+        ] {
+            let mut e = card(rule, start);
+            assert_eq!(e.rule(), RRule::parse(rule), "{rule}");
+            // another title, a look at the lists: still the same
+            e.set_text(Field::Title, "y".into());
+            e.click(&Id::EdFreq(e.freq));
+            e.click(&Id::EdMonthBy(e.month_by_weekday));
+            assert_eq!(e.rule(), RRule::parse(rule), "{rule}");
+        }
+    }
+
+    /// The days of a repetition follow the start of the event, until the person chooses them.
+    #[test]
+    fn the_days_follow_the_start() {
+        crate::tz::set_local_for_test(Zone::find("Europe/Paris").unwrap());
+        let start = Wall::new(Date::new(2026, 11, 10), 18, 0, 0);
+        let today = Date::new(2026, 11, 1);
+        let to = |e: &mut Editor, d: &str| {
+            e.set_text(Field::StartDate, d.into());
+            e.commit(Field::StartDate, today);
+        };
+        // a new event: every week, then its date changed to a Thursday
+        let mut e = Editor::new_event(0, start, Wall::new(start.date, 19, 0, 0), false, 600);
+        e.click(&Id::EdFreq(2));
+        to(&mut e, "2026-11-12");
+        assert_eq!((e.days.clone(), e.rule().unwrap().to_ics().as_str()), (vec![3], "FREQ=WEEKLY"));
+        // an existing one: its days, and its last date, go with it
+        let mut e = card("FREQ=WEEKLY;BYDAY=TU,FR;UNTIL=20261201", start);
+        to(&mut e, "2026-11-11");
+        assert_eq!(e.rule().unwrap().by_day, vec![(0, 2), (0, 5)]);
+        assert_eq!((e.days.clone(), e.until), (vec![2, 5], Date::new(2026, 12, 2)));
+        // chosen by the person: they stay
+        let mut e = card("FREQ=WEEKLY;BYDAY=TU,FR", start);
+        e.click(&Id::EdDay(4));
+        to(&mut e, "2026-11-11");
+        assert_eq!(e.rule().unwrap().by_day, vec![(0, 1)]);
+        let mut e = card("FREQ=MONTHLY;BYDAY=2TU", start);
+        to(&mut e, "2026-11-18");
+        assert_eq!(e.rule().unwrap().to_ics(), "FREQ=MONTHLY;BYDAY=3WE");
+    }
+
+    /// An event has as many reminders as wanted; those of a file, after the start too, stay.
+    #[test]
+    fn several_reminders() {
+        crate::tz::set_local_for_test(Zone::find("Europe/Paris").unwrap());
+        let mut e = card("FREQ=WEEKLY", Wall::new(Date::new(2026, 11, 10), 18, 0, 0));
+        assert!(e.build(&Store::default()).alarms.is_empty());
+        for r in [600, 86_400, 0] {
+            e.toggle_reminder(Some(r));
+        }
+        assert_eq!(e.build(&Store::default()).alarms, [86_400, 600, 0]);
+        e.toggle_reminder(Some(600));
+        assert_eq!(e.reminders, [86_400, 0]);
+        e.toggle_reminder(None);
+        assert!(e.reminders.is_empty());
+        let ev = Event { start: 1_794_312_000, end: 1_794_315_600, alarms: vec![-300, 600], ..Default::default() };
+        let r = OccRef { start: ev.start, end: ev.end, ..OccRef::default() };
+        assert_eq!(Editor::from_event(&ev, &r, None).build(&Store::default()).alarms, [-300, 600]);
     }
 
     #[test]

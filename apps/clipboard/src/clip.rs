@@ -195,8 +195,8 @@ unsafe fn dword(fmt: u32) -> Option<u32> {
     Some(if b.len() >= 4 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { 0 })
 }
 
-/// The exe name of the program behind a window ("notepad.exe"), lowercase.
-pub fn exe_of(hwnd: HWND) -> String {
+/// The path of the program behind a window ("" if Windows does not say).
+fn path_of(hwnd: HWND) -> String {
     if hwnd.0.is_null() {
         return String::new();
     }
@@ -214,39 +214,44 @@ pub fn exe_of(hwnd: HWND) -> String {
         if !ok {
             return String::new();
         }
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase()
+        String::from_utf16_lossy(&buf[..len as usize])
     }
 }
 
-/// The program that put the current content on the clipboard.
-pub fn owner_app() -> String {
-    unsafe { GetClipboardOwner() }.map(exe_of).unwrap_or_default()
+/// The program that put something on the clipboard: its file name in lower case, and where it is ("" if Windows does
+/// not say).
+pub fn owner_app() -> (String, String) {
+    let path = unsafe { GetClipboardOwner() }.map(path_of).unwrap_or_default();
+    (path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase(), path)
 }
 
 pub fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
-/// Reads what was copied. `images`, `files`: whether they are kept; `max_image`: largest picture, in bytes.
-pub fn read(hwnd: HWND, images: bool, files: bool, max_image: usize) -> Read {
-    read_any(hwnd, images, files, max_image, true)
+/// The largest picture read: the pixels of the largest one decoded, and its header. (What the "Largest picture"
+/// setting limits is the PNG made of it, which is far smaller.)
+const MAX_RAW_IMAGE: usize = crate::image::MAX_PIXELS as usize * 4 + 4096;
+
+/// Reads what was copied. `images`, `files`: whether they are kept.
+pub fn read(hwnd: HWND, images: bool, files: bool) -> Read {
+    read_any(hwnd, images, files, true)
 }
 
 /// `private`: whether private content is refused (always, except to check a test's own write).
-pub fn read_any(hwnd: HWND, images: bool, files: bool, max_image: usize, private: bool) -> Read {
+pub fn read_any(hwnd: HWND, images: bool, files: bool, private: bool) -> Read {
     let f = formats();
     unsafe {
         if OpenClipboard(Some(hwnd)).is_err() {
             return Read::Busy;
         }
-        let r = read_open(f, images, files, max_image, private);
+        let r = read_open(f, images, files, private);
         let _ = CloseClipboard();
         r
     }
 }
 
-unsafe fn read_open(f: &Formats, images: bool, files: bool, max_image: usize, private: bool) -> Read {
+unsafe fn read_open(f: &Formats, images: bool, files: bool, private: bool) -> Read {
     unsafe {
         if private && is_private(has(f.exclude), dword(f.include), dword(f.upload), has(f.viewer_ignore)) {
             return Read::Skip("private");
@@ -273,8 +278,7 @@ unsafe fn read_open(f: &Formats, images: bool, files: bool, max_image: usize, pr
                 if !images {
                     return Read::Skip("pictures are not kept");
                 }
-                // a DIB is about four times its PNG: a generous bound before encoding
-                return match bytes(fmt, if png { max_image } else { max_image.saturating_mul(6) }) {
+                return match bytes(fmt, MAX_RAW_IMAGE) {
                     Some(data) => Read::Got(Captured::Image { data, png }),
                     None => Read::Skip("picture too large"),
                 };
@@ -282,6 +286,12 @@ unsafe fn read_open(f: &Formats, images: bool, files: bool, max_image: usize, pr
         }
         Read::Skip("nothing kept")
     }
+}
+
+/// The formats that keep a copy out of clipboard histories (Windows' Win+V, the cloud clipboard, and other
+/// programs that watch the clipboard), each written with the value 0.
+pub fn private_marks(f: &Formats) -> [u32; 3] {
+    [f.exclude, f.include, f.upload]
 }
 
 /// What to put on the clipboard.
@@ -355,8 +365,9 @@ pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> Option<u32> {
             }
         };
         if private {
-            set(f.include, &0u32.to_le_bytes());
-            set(f.upload, &0u32.to_le_bytes());
+            for fmt in private_marks(f) {
+                set(fmt, &0u32.to_le_bytes());
+            }
         }
         let _ = CloseClipboard();
         ok.then(sequence)
@@ -481,6 +492,27 @@ mod tests {
         assert_eq!(utf16_text(&b), "héllo 👋");
         assert_eq!(utf8_text(b"Version:0.9\0junk").as_deref(), Some("Version:0.9"));
         assert!(utf8_text(&[0xff, 0xfe]).is_none());
+    }
+
+    /// A sensitive item put back is marked for every kind of clipboard watcher, not only Windows' own history: each
+    /// mark alone already makes it private to a reader like ours.
+    #[test]
+    fn private_writes_carry_every_mark() {
+        let f = formats();
+        let marks = private_marks(f);
+        assert!(marks.contains(&f.exclude), "other clipboard programs would keep it");
+        assert!(marks.contains(&f.include) && marks.contains(&f.upload));
+        for m in marks {
+            let has = |x: u32| m == x;
+            assert!(is_private(has(f.exclude), has(f.include).then_some(0), has(f.upload).then_some(0), false));
+        }
+    }
+
+    /// A screenshot of three 4K screens is read whatever the "Largest picture" setting says: its PNG decides.
+    #[test]
+    fn large_screenshots_are_read() {
+        const { assert!(MAX_RAW_IMAGE > 3 * 3840 * 2160 * 4 + 124) };
+        const { assert!(MAX_RAW_IMAGE > 7680 * 4320 * 4 + 124) };
     }
 
     #[test]

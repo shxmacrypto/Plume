@@ -23,11 +23,12 @@ use crate::{
         templates,
     },
     i18n::{fill, tr},
+    recovery::{self, Keeper},
     settings::Settings,
     text::DwText,
     wic::{self, Format},
 };
-use plume_ui::{Area, Canvas, Color, Cursor, Cx, Event, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, m, pt, rect};
+use plume_ui::{Area, Canvas, Color, Cursor, Cx, Event, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, parts::TITLE_H, pt, rect};
 use std::{
     any::Any,
     collections::HashMap,
@@ -46,28 +47,28 @@ pub const OPTS_H: f32 = 48.0;
 pub const STATUS_H: f32 = 34.0;
 pub const RULER: f32 = 20.0;
 
+/// The timer of the copy kept of a document with changes not saved (`recovery`), every minute.
+pub const KEEP_TIMER: usize = 1;
+const KEEP_EVERY: u32 = 60_000;
+
 /// Colours of the window, from plume-ui's theme with the app's accent.
 #[derive(Clone)]
 pub struct Pal {
+    /// What the shared controls draw with.
+    pub skin: Theme,
     pub dark: bool,
     pub bg: Color,
     pub side: Color,
-    pub card: Color,
     pub line: Color,
     pub t1: Color,
     pub t2: Color,
     pub t3: Color,
     pub t4: Color,
     pub fill: Color,
-    pub fill2: Color,
     pub hover: Color,
     pub solid: Color,
-    pub solid2: Color,
-    pub ring: Color,
     pub accent: Color,
-    pub on_accent: Color,
     pub ink: Color,
-    pub close_hover: Color,
     /// Around the canvas.
     pub stage: Color,
 }
@@ -81,23 +82,19 @@ impl Pal {
             dark,
             bg: t.bg,
             side: t.bg2,
-            card: t.card,
             line: t.sep,
             t1: t.t1,
             t2: t.t2,
             t3: t.t3,
             t4: t.t4,
             fill: t.fill,
-            fill2: t.fill2,
             hover: t.hover,
             solid: t.solid,
-            solid2: t.solid2,
-            ring: t.ring,
             accent,
-            on_accent: Color::hex(0xffffff),
-            ink: accent,
-            close_hover: t.close_hover,
+            // (the accent as an icon or a word)
+            ink: plume_ui::parts::readable(accent, if dark { Color::hex(0x26262a) } else { Color::hex(0xf2f2f7) }),
             stage: if dark { t.bg2.mix(Color::hex(0x000000), 0.25) } else { t.bg2 },
+            skin: t,
         }
     }
 }
@@ -284,6 +281,15 @@ pub enum Field {
     ExportH,
     CanvasW,
     CanvasH,
+    /// The place and size of what is selected: 0 left, 1 top, 2 width, 3 height.
+    Geo(u8),
+}
+
+impl Field {
+    /// A number, taken when the field is left.
+    pub fn number(&self) -> bool {
+        !matches!(self, Field::LayerText(_) | Field::LayerName(_) | Field::Hex | Field::FontSearch)
+    }
 }
 
 /// Commands from buttons, menus and keys.
@@ -343,6 +349,11 @@ pub enum Act {
     SaveAndGo,
     /// Unsaved changes: leave them, go on.
     Discard,
+    /// The copy found at the start: opened, or deleted.
+    CopyOpen,
+    CopyDelete,
+    /// The colour picker takes its next colour from the canvas.
+    Pipette,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -355,6 +366,8 @@ pub enum Hit {
     Preset(usize),
     Template(usize),
     Recent(usize),
+    /// A copy of a design that was not saved.
+    Kept(usize),
     Tool(Tool),
     Slider(Sl),
     Swatch(Ct),
@@ -428,12 +441,25 @@ pub enum Popup {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
-    Export { format: Format, w: u32, h: u32, quality: u32 },
-    Custom { w: u32, h: u32 },
-    Canvas { w: u32, h: u32 },
+    Export {
+        format: Format,
+        w: u32,
+        h: u32,
+        quality: u32,
+    },
+    Custom {
+        w: u32,
+        h: u32,
+    },
+    Canvas {
+        w: u32,
+        h: u32,
+    },
     Shortcuts,
     Settings,
     Unsaved(Then),
+    /// A design was not saved when Plume Create last stopped: its copy is offered (which of `App::kept`).
+    Recover(usize),
 }
 
 /// What was asked for when the document had changes not saved: done once the question is answered
@@ -572,7 +598,13 @@ pub struct App {
     pub thumbs: HashMap<Id, (u64, ID2D1Bitmap)>,
     pub looks: Option<LookPreviews>,
     pub tpl_bitmaps: Vec<Option<ID2D1Bitmap>>,
-    pub logo: Option<ID2D1Bitmap>,
+    /// Photos lately opened, small (None: being read, or unreadable), and their bitmaps.
+    pub recent_pics: HashMap<PathBuf, Option<Img>>,
+    pub recent_bmps: HashMap<PathBuf, ID2D1Bitmap>,
+    pub home_scroll: f32,
+    pub home_max: f32,
+    /// The colour picker waits for a click on the canvas.
+    pub pipette: bool,
     pub rt_id: usize,
     pub ants: f32,
     pub log: Vec<String>,
@@ -586,16 +618,22 @@ pub struct App {
     pub own_clip: Option<OwnClip>,
     /// The window may close: what it held is saved, or the user chose to leave it.
     pub closing: bool,
+    /// `dirty` when the drag in progress began (Esc puts it back with the document).
+    pub drag_dirty: bool,
+    /// The copy of the document while its changes are not saved.
+    pub keeper: Keeper,
+    /// The copies found at the start, not yet opened nor deleted.
+    pub kept: Vec<recovery::Copy>,
+    /// The exports going on, away from the window.
+    pub exports: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl App {
     pub fn new(win: Window, set: Settings) -> App {
         let pal = Pal::new(theme_dark(&set));
-        let text: Box<dyn crate::engine::render::TextRaster> = match DwText::new() {
-            Some(t) => Box::new(t),
-            None => Box::new(crate::engine::render::NoText),
-        };
         let fonts = DwText::new().map(|t| t.families()).unwrap_or_default();
+        win.timer(KEEP_TIMER, Some(KEEP_EVERY));
+        let kept = recovery::list(&recovery::dir());
         App {
             win,
             pal,
@@ -627,13 +665,13 @@ impl App {
             clone_src: None,
             view: View { zoom: 0.5, ox: 0.0, oy: 0.0 },
             fit_on_next: true,
-            renderer: Renderer::new(text),
+            renderer: Renderer::new(text_raster()),
             frame: None,
             drag: None,
             crop: None,
             guides: ops::Snap::default(),
             popup: None,
-            dialog: None,
+            dialog: (!kept.is_empty()).then_some(Dialog::Recover(0)),
             field: None,
             field_before: None,
             tab: Tab::Layer,
@@ -645,7 +683,11 @@ impl App {
             thumbs: HashMap::new(),
             looks: None,
             tpl_bitmaps: vec![],
-            logo: None,
+            recent_pics: HashMap::new(),
+            recent_bmps: HashMap::new(),
+            home_scroll: 0.0,
+            home_max: 0.0,
+            pipette: false,
             rt_id: 0,
             ants: 0.0,
             log: vec![],
@@ -656,6 +698,10 @@ impl App {
             font_formats: HashMap::new(),
             own_clip: None,
             closing: false,
+            drag_dirty: false,
+            keeper: Keeper::default(),
+            kept,
+            exports: vec![],
             set,
         }
     }
@@ -686,17 +732,20 @@ impl App {
         self.dirty = true;
     }
 
-    /// Changes the document as one undo step.
+    /// Changes the document as one undo step (none when nothing changed: a layer already in place, a locked one…).
     pub fn change(&mut self, label: &str, f: impl FnOnce(&mut Doc)) {
         let before = self.doc.clone();
         f(&mut self.doc);
-        self.hist.push(before, label);
-        self.touch();
+        self.commit(before, label);
         self.clean_sel();
     }
 
-    /// Keeps a copy of the document before a change made in several moves (a drag, typing): see `commit`.
+    /// Keeps the document as it was before a change made in several moves (a drag, typing), as one undo step; none
+    /// when it is the same as before.
     pub fn commit(&mut self, before: Doc, label: &str) {
+        if (self.doc.w, self.doc.h) == (before.w, before.h) && self.doc.layers == before.layers {
+            return;
+        }
         self.hist.push(before, label);
         self.touch();
     }
@@ -734,6 +783,7 @@ impl App {
 
     /// Opens a document in the editor.
     pub fn start(&mut self, doc: Doc, name: String, path: Option<PathBuf>) {
+        self.keeper.forget();
         self.doc = doc;
         self.name = name;
         self.path = path;
@@ -1092,6 +1142,7 @@ impl App {
                 self.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 self.path = Some(path.clone());
                 self.dirty = false;
+                self.keeper.forget();
                 self.set.add_recent(path);
                 self.set.save();
                 self.win.set_title(&format!("{} — Plume Create", self.name));
@@ -1126,8 +1177,53 @@ impl App {
         asked
     }
 
+    /// Windows is about to stop the app (WM_QUERYENDSESSION: signing out, restarting, an update): with changes not
+    /// saved, a copy is written at once and the question asked; true: Windows waits for the answer.
+    pub fn ask_end_session(&mut self, cx: &mut Cx) -> bool {
+        if !self.ask_close(cx) {
+            return false;
+        }
+        self.keeper.keep(&self.doc, self.ver, &self.name, self.path.as_deref());
+        let why = fill(tr("{a} has changes that are not saved yet."), &[&self.name]);
+        unsafe {
+            let _ = windows::Win32::System::Shutdown::ShutdownBlockReasonCreate(self.win.hwnd, &windows::core::HSTRING::from(why));
+        }
+        true
+    }
+
+    /// The question is answered: nothing holds Windows back any more.
+    fn unblock(&self) {
+        unsafe {
+            let _ = windows::Win32::System::Shutdown::ShutdownBlockReasonDestroy(self.win.hwnd);
+        }
+    }
+
+    /// The minute has passed: a copy of the document if it has changes not saved. In the middle of a gesture, or with
+    /// the copy before still being written, tried again soon.
+    pub fn keep_copy(&mut self) {
+        let done = !(self.editing && self.dirty) || self.drag.is_none() && self.keeper.keep(&self.doc, self.ver, &self.name, self.path.as_deref());
+        self.win.timer(KEEP_TIMER, Some(if done { KEEP_EVERY } else { 3000 }));
+    }
+
+    /// Opens the copy `i` of a design that was not saved: it comes back as it was, still to be saved.
+    fn open_copy(&mut self, i: usize, cx: &mut Cx) {
+        let Some(copy) = self.kept.get(i).cloned() else { return };
+        match project::load(&copy.file) {
+            Ok((doc, _)) => {
+                self.kept.remove(i);
+                self.dialog = None;
+                let name = if copy.note.name.is_empty() { tr("Untitled").to_string() } else { copy.note.name.clone() };
+                self.start(doc, name, copy.home());
+                self.dirty = true;
+                self.keeper.adopt(copy.file, self.ver);
+            }
+            Err(e) => self.say(fill(tr("Could not open this project: {a}"), &[&e]), cx),
+        }
+    }
+
     /// What was asked for before the question about unsaved changes.
     fn go_on(&mut self, then: Then, cx: &mut Cx) {
+        self.unblock();
         match then {
             Then::Close => {
                 self.closing = true;
@@ -1144,21 +1240,10 @@ impl App {
         self.dialog = Some(Dialog::Export { format: self.set.export_format, w: self.doc.w, h: self.doc.h, quality: self.set.export_quality });
     }
 
-    /// Draws the document at `w` × `h` and writes it (never over a file). Returns where it went.
+    /// Draws the document and writes it now, on this thread (tests).
+    #[cfg(feature = "test-hook")]
     pub fn export_to(&mut self, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> {
-        let (w, _) = project::export_size(self.doc.w, self.doc.h, w, false);
-        let k = w as f32 / self.doc.w as f32;
-        let path = if wic::ext(path) == format.ext() || (format == Format::Jpeg && wic::ext(path) == "jpeg") {
-            path.to_path_buf()
-        } else {
-            path.with_extension(format.ext())
-        };
-        let t = Instant::now();
-        // drawn in bands that go to the encoder one after the other: the whole picture is never held
-        let (ow, oh) = Renderer::size(&self.doc, k);
-        let r = wic::export_bands(ow, oh, self.renderer.bands(&self.doc, k), &path, format, quality);
-        self.note(format!("export {ow}x{oh} in {} ms", t.elapsed().as_millis()));
-        r
+        write_picture(&self.renderer, &self.doc, path, format, w, quality)
     }
 
     pub fn export_now(&mut self, cx: &mut Cx) {
@@ -1178,19 +1263,38 @@ impl App {
             return;
         };
         self.dialog = None;
-        match self.export_to(&path, format, w, quality) {
-            Ok(p) => {
-                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                self.say(fill(tr("Exported: {a}"), &[&name]), cx);
+        // away from the window: a large picture takes seconds, and one can go on working on the design
+        self.say(tr("Exporting…"), cx);
+        let doc = self.doc.clone();
+        let s = self.win.sender();
+        self.exports.retain(|j| !j.is_finished());
+        self.exports.push(std::thread::spawn(move || {
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
-            Err(e) => self.say(fill(tr("Could not export: {a}"), &[&e]), cx),
-        }
+            // the PC does not fall asleep meanwhile
+            let _awake = plume_ui::awake::pc("Plume Create");
+            let t = Instant::now();
+            let r = write_picture(&Renderer::new(text_raster()), &doc, &path, format, w, quality);
+            s.send(move |h, cx| {
+                let Some(app) = with_app(h) else { return };
+                app.note(format!("export in {} ms", t.elapsed().as_millis()));
+                match r {
+                    Ok(p) => {
+                        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        app.say(fill(tr("Exported: {a}"), &[&name]), cx);
+                    }
+                    Err(e) => app.say(fill(tr("Could not export: {a}"), &[&e]), cx),
+                }
+            });
+        }));
     }
 
     // ----- layers -----
 
-    /// The image layer painting goes to: the selected one, else a new transparent layer the size of the canvas.
-    pub fn paint_layer(&mut self) -> Id {
+    /// The image layer painting goes to: the selected one, else a new transparent layer the size of the canvas
+    /// (`step`: as an undo step of its own; else part of the change that follows, a stroke).
+    pub fn paint_layer(&mut self, step: bool) -> Id {
         if let Some(l) = self.primary()
             && matches!(l.kind, Kind::Image(_))
             && !l.locked
@@ -1200,8 +1304,8 @@ impl App {
         let (w, h) = (self.doc.w, self.doc.h);
         let mut nid = 0;
         let above = self.sel.first().copied();
-        self.change("new paint layer", |d| {
-            nid = d.id();
+        let add = |d: &mut Doc| {
+            let nid = d.id();
             let l = Layer::new(
                 nid,
                 tr("Painting"),
@@ -1209,7 +1313,14 @@ impl App {
                 Kind::Image(ImageL { px: Arc::new(Img::new(w, h)), key: 0 }),
             );
             insert_above(d, above, l);
-        });
+            nid
+        };
+        if step {
+            self.change("new paint layer", |d| nid = add(d));
+        } else {
+            nid = add(&mut self.doc);
+            self.ver += 1;
+        }
         self.sel = vec![nid];
         nid
     }
@@ -1277,11 +1388,13 @@ impl App {
         self.note(format!("act {a:?}"));
         cx.repaint();
         match a {
+            Act::Pipette => self.pipette = !self.pipette,
             Act::Home => {
                 if self.ask_unsaved(Then::Home) {
                     return;
                 }
                 self.end_field();
+                self.keeper.forget();
                 self.editing = false;
                 self.popup = None;
                 self.dialog = None;
@@ -1356,14 +1469,14 @@ impl App {
                 if ids.is_empty() {
                     return;
                 }
-                let mut gid = None;
-                self.change("group", |d| gid = ops::group(d, &ids, tr("Group")));
-                match gid {
-                    Some(g) => self.sel = vec![g],
-                    None => {
-                        let _ = self.hist.undo(&mut self.doc);
-                        self.say(tr("Layers in different groups cannot be grouped"), cx);
+                // tried on a copy: refused, nothing changes (no undo step, not marked changed)
+                let mut d = self.doc.clone();
+                match ops::group(&mut d, &ids, tr("Group")) {
+                    Some(g) => {
+                        self.change("group", |doc| *doc = d);
+                        self.sel = vec![g];
                     }
+                    None => self.say(tr("Layers in different groups cannot be grouped"), cx),
                 }
             }
             Act::Ungroup => {
@@ -1513,7 +1626,9 @@ impl App {
             },
             Act::CloseDialog => {
                 self.end_field();
-                self.dialog = None;
+                if matches!(self.dialog.take(), Some(Dialog::Unsaved(_))) {
+                    self.unblock();
+                }
             }
             Act::SwapColours => std::mem::swap(&mut self.colour, &mut self.colour2),
             Act::Copy => {
@@ -1534,7 +1649,20 @@ impl App {
             Act::Discard => {
                 let Some(Dialog::Unsaved(then)) = self.dialog.take() else { return };
                 self.dirty = false;
+                self.keeper.forget();
                 self.go_on(then, cx);
+            }
+            Act::CopyOpen => {
+                if let Some(Dialog::Recover(i)) = self.dialog {
+                    self.open_copy(i, cx);
+                }
+            }
+            Act::CopyDelete => {
+                if let Some(Dialog::Recover(i)) = self.dialog.take_if(|d| matches!(d, Dialog::Recover(_)))
+                    && i < self.kept.len()
+                {
+                    self.kept.remove(i).delete();
+                }
             }
             Act::ToTop | Act::ToBottom => {
                 let Some(id) = self.sel.first().copied() else { return };
@@ -1579,6 +1707,11 @@ impl App {
         let t = Instant::now();
         let mask = crate::engine::cutout::remove_background(&img, self.cut_tol);
         self.note(format!("cutout {}x{} in {} ms", img.w, img.h, t.elapsed().as_millis()));
+        // everything looks like the background: hiding the whole photo would not be an answer
+        if mask.data.iter().all(|v| *v < 8) {
+            self.say(tr("Nothing stands out from the background: the photo is unchanged. Try a lower tolerance."), cx);
+            return;
+        }
         self.change("remove background", |d| {
             if let Some(l) = d.find_mut(id) {
                 l.mask = Some(crate::engine::doc::Mask { px: Arc::new(mask), key: 0, on: true });
@@ -1590,7 +1723,8 @@ impl App {
 
     fn fill_selection(&mut self, fill_it: bool, cx: &mut Cx) {
         let Some(sel) = self.selection.clone() else { return };
-        let id = if fill_it { self.paint_layer() } else { self.primary().filter(|l| matches!(l.kind, Kind::Image(_))).map(|l| l.id).unwrap_or(0) };
+        // (a locked photo keeps its pixels)
+        let id = if fill_it { self.paint_layer(true) } else { self.primary().filter(|l| matches!(l.kind, Kind::Image(_)) && !l.locked).map_or(0, |l| l.id) };
         let Some(l) = self.doc.find(id) else {
             self.say(tr("Select a photo layer first"), cx);
             return;
@@ -1664,7 +1798,7 @@ impl App {
     /// The canvas area of the window (between the bars and panels).
     pub fn stage(&self) -> Rect {
         let (w, h) = self.size;
-        let top = m::TITLE_H + OPTS_H;
+        let top = TITLE_H + OPTS_H;
         let mut r = rect(RAIL_W, top, (w - RAIL_W - PANEL_W).max(10.0), (h - top - STATUS_H).max(10.0));
         if self.set.rulers {
             r.x += RULER;
@@ -1717,6 +1851,11 @@ impl App {
 
     pub fn open_field(&mut self, f: Field, cx: &mut Cx) {
         self.end_field();
+        // the words of a text are typed at the top of the Layer tab: shown first, whatever was scrolled there
+        if matches!(f, Field::LayerText(_)) && self.hits.rect_of(|h| *h == Hit::Field(f.clone())).is_none() {
+            self.tab = Tab::Layer;
+            self.panel_scroll = 0.0;
+        }
         self.field = Some(f);
         self.field_before = None;
         cx.repaint();
@@ -1748,9 +1887,11 @@ impl Handler for App {
             self.thumbs.clear();
             self.looks = None;
             self.tpl_bitmaps.clear();
-            self.logo = None;
+            self.recent_bmps.clear();
         }
+        c.skin(&self.pal.skin.clone());
         c.clear(self.pal.bg);
+        self.paint_caption(c, cx);
         if self.editing {
             if self.fit_on_next {
                 self.fit_on_next = false;
@@ -1763,7 +1904,6 @@ impl Handler for App {
         self.paint_dialog(c, cx);
         self.paint_popup(c, cx);
         self.paint_toast(c, cx);
-        self.paint_caption(c, cx.w, cx.maximized);
         if self.selection.is_some() || self.drag.as_ref().is_some_and(|d| matches!(d, Drag::Marquee { .. } | Drag::Lasso { .. })) {
             cx.animate = true;
             self.ants = (self.ants + 0.4) % 8.0;
@@ -1776,7 +1916,7 @@ impl Handler for App {
     }
 
     fn area(&self, p: Pt) -> Area {
-        if p.y >= m::TITLE_H || self.dialog.is_some() {
+        if p.y >= TITLE_H || self.dialog.is_some() {
             return Area::Client;
         }
         match self.hits.at(p) {
@@ -1799,6 +1939,28 @@ impl Handler for App {
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+/// What draws the texts of a document.
+fn text_raster() -> Box<dyn crate::engine::render::TextRaster> {
+    match DwText::new() {
+        Some(t) => Box::new(t),
+        None => Box::new(crate::engine::render::NoText),
+    }
+}
+
+/// Draws a document `w` pixels wide and writes it (never over a file). Returns where it went.
+fn write_picture(renderer: &Renderer, doc: &Doc, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> {
+    let (w, _) = project::export_size(doc.w, doc.h, w, false);
+    let k = w as f32 / doc.w as f32;
+    let path = if wic::ext(path) == format.ext() || (format == Format::Jpeg && wic::ext(path) == "jpeg") {
+        path.to_path_buf()
+    } else {
+        path.with_extension(format.ext())
+    };
+    // drawn in bands that go to the encoder one after the other: the whole picture is never held
+    let (ow, oh) = Renderer::size(doc, k);
+    wic::export_bands(ow, oh, renderer.bands(doc, k), &path, format, quality)
 }
 
 /// Puts a new layer just above another (in the same list), or on top.

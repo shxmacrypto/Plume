@@ -12,23 +12,20 @@ words, and the way to stop it.
 - Sort by any column (click the header again to reverse), search by name, executable, publisher or PID.
 - **End task** asks first. When Windows doesn't allow it, the dialog says why: the program runs as administrator,
   it is part of Windows, or it is a Windows service.
+- **Run new task** (Ctrl+N): a program, a folder, a document or an address, as administrator if you ask. End task on the
+  Explorer that draws the desktop and the taskbar restarts it, so the desktop always comes back.
+- **Not responding**: a program whose window no longer answers says so in the list and at the top of the page.
+- The hosts of Windows' services are named by the services they run.
 - **Details**: path, command line (when Windows lets it be read), PIDs, start time, threads, handles.
   **Open file location** opens Explorer on the executable.
 - **What's slowing my PC**: a card at the top names the busiest part of the PC (memory almost full, processor or
   disk or graphics card busy) and the program responsible, from the average of the last five seconds.
-- **Performance**: live graphs of the last minute for the processor, memory, disk (active time, read and write),
-  network (receive and send) and graphics card, drawn with Direct2D; time since Windows started.
+- **Performance**: live graphs for the processor, memory, disks (active time, read and write,
+  one per disk, with its free space), network (receive and send) and graphics card, drawn with Direct2D; time since Windows started.
 - **Startup apps**: the Run keys of the registry (your account and all accounts), the two Startup folders, and the
   scheduled tasks that run at sign-in (Windows' own, under `\Microsoft`, are left out). Each one has a switch.
   Turning one off works the way Windows does it: a `StartupApproved` value (or the task's Enabled flag); the entry
   stays and can be turned back on. Entries of all accounts need administrator rights; the message says so.
-  **Add a Plume app** lists the Plume apps that are installed (their program is in Plume's folder,
-  `%LOCALAPPDATA%\Programs\Plume`) and do not start with Windows yet; choosing one makes it start at sign-in: a value
-  named after the app in the Run key of your account, written exactly as the app's own switch or Plume Suite writes it
-  (`"<exe>" --background` for Launcher, Passwords, Backup, Clipboard, Calendar, Viewer and Notepad, `--startup` for
-  Plume Suite, `"<exe>"` alone for the others, whose window opens). An entry Windows had turned off is turned on again.
-  A Plume app's own start can be removed with the bin of its line (Plume FEx's Win+E watcher only in Plume FEx);
-  uninstalling an app removes it too.
 - Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese,
   Simplified Chinese): Plume's language (chosen in Plume Suite, otherwise Windows'), or any of them chosen in the
   settings. Dark and light (follows Windows), refresh every ½ s, 1 s (default), 2 s, or paused.
@@ -37,7 +34,7 @@ words, and the way to stop it.
 
 One `NtQuerySystemInformation` call per refresh gives every process with its times, memory and I/O counters; the
 path, description and icon of a program are read once and kept. Graphics come from the "GPU Engine" counters and
-the disks from "PhysicalDisk(_Total)" (PDH), the network from `GetIfTable2`. All of it runs on one sampling thread;
+the disks from "PhysicalDisk(*)" (PDH), the network from `GetIfTable2`. All of it runs on one sampling thread;
 the window only sorts and draws, once per refresh. While the window is minimized, only the few numbers of the whole
 PC are read (the graphs keep going). Measured: see the report below.
 
@@ -57,8 +54,8 @@ Nothing. Plume Task reads Windows and draws it; it sends nothing anywhere and ch
 - `src/sampler.rs` — the sampling thread: totals into rates, grouping, battery impact, new icons.
 - `src/model.rs` — plain data and logic: grouping, CPU % math, sorting, search, battery levels, the summary,
   formatting. Unit-tested.
-- `src/startup.rs` — startup entries: list, turn on or off; add or remove a Plume app's start (the table of who
-  writes what is `crates/plume-update/src/startup.rs`, shared with Plume Suite).
+- `src/shell.rs` — Run new task, the restart of Explorer. `src/services.rs` — the services each host runs.
+- `src/startup.rs` — startup entries: list, turn on or off.
 - `src/ui/` — the window (`mod.rs` state and events, `paint.rs` frame and dialogs, `apps.rs`, `perf.rs`,
   `startup_view.rs`, `settings_view.rs`, `draw.rs` graphs and icons).
 - `src/i18n.rs`, `src/settings.rs`, `src/test_hook.rs` (test builds only).
@@ -71,7 +68,7 @@ cargo build --profile fast -p plume-task --features test-hook
 ```
 
 The test build listens on `127.0.0.1:$PLUME_TASK_TEST_PORT` (one JSON command per line: `state`, `hits`, `click`,
-`dclick`, `rclick`, `type`, `key`, `go`, `select_pid`, `set`, `scroll`). Environment variables for tests:
+`dclick`, `rclick`, `type`, `key`, `go`, `select_pid`, `set`, `scroll`, `repaint`, `pretend_blocked`, `pretend_refuse`). Environment variables for tests:
 
 | Variable | Use |
 | --- | --- |
@@ -80,9 +77,7 @@ The test build listens on `127.0.0.1:$PLUME_TASK_TEST_PORT` (one JSON command pe
 | `PLUME_TASK_DIR` | settings folder instead of `%LOCALAPPDATA%\Plume\Task` |
 | `PLUME_TASK_STARTUP_KEY` | Startup apps reads and changes only this key under `HKEY_CURRENT_USER` (`<key>\Run`, `<key>\StartupApproved\…`); scheduled tasks are left out |
 | `PLUME_TASK_STARTUP_DIR` | the Startup folder used with the key above |
-| `PLUME_TASK_PLUME_DIR` | "Add a Plume app" looks for installed Plume apps in this folder instead of Plume's install folder |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | `en`/`fr`, `dark`/`light` |
 
 Tests end only a dummy process they started themselves, chosen by its PID, and change startup entries only in a
-test key and folder. The unit tests of `startup.rs` create and delete their own keys under `HKCU\Software` (and
-folders of fake programs in `%TEMP%`).
+test key and folder. The unit test of `startup.rs` creates and deletes its own key under `HKCU\Software`.

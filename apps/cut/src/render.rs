@@ -1,14 +1,17 @@
 //! The edit as one FFmpeg run: each clip becomes an input (seeked to what it uses), its own chain of filters
 //! (speed, crop, size, colour, opacity, rotation, transitions) and is laid over a black frame at its place; texts
-//! are drawn with `drawtext`; sounds are delayed to their place, faded, mixed, and the music lowered under the
+//! are laid over it as pictures (`title.rs` draws them); sounds are delayed to their place, faded, mixed, and the music lowered under the
 //! voices when asked. The same plan, smaller and without encoding, plays in the preview.
 //!
-//! The filter graph is written to a file and FFmpeg runs in a folder of its own, where the texts and fonts are
-//! copied under plain names: nothing in the graph needs escaping.
+//! The filter graph is written to a file and FFmpeg runs in a folder of its own, where the texts are drawn under
+//! plain names: nothing in the graph needs escaping. Its inputs are on the command line, which Windows limits: a long
+//! edit is played and exported a part at a time (`parts`, `play_to`).
 
 use crate::{
     ffmpeg::Hw,
-    model::{Anim, Clip, MediaKind, Project, Span, TextStyle, TrackKind},
+    model::{Anim, Clip, MediaKind, Motion, Project, Span, TextStyle, TrackKind},
+    source,
+    title::Title,
 };
 use std::path::PathBuf;
 
@@ -35,6 +38,8 @@ impl Codec {
 pub enum Target {
     /// An MP4 file.
     File { path: PathBuf, codec: Codec, hw: Option<Hw> },
+    /// The same without its sound: a part of a long export.
+    Part { path: PathBuf, codec: Codec, hw: Option<Hw> },
     /// Raw BGRA frames on the standard output (the preview).
     Frames,
     /// Raw 48 kHz stereo 16-bit sound on the standard output (the preview).
@@ -46,10 +51,8 @@ pub struct Plan {
     /// FFmpeg's arguments; the graph is in `graph.txt` next to it (see `files`).
     pub args: Vec<String>,
     pub graph: String,
-    /// Files to put in the run's folder: name and contents (texts).
-    pub texts: Vec<(String, String)>,
-    /// Fonts to copy there: name and source.
-    pub fonts: Vec<(String, PathBuf)>,
+    /// Texts to draw in the run's folder.
+    pub titles: Vec<Title>,
     /// Seconds of output.
     pub duration: f64,
 }
@@ -100,23 +103,6 @@ pub fn crop_of(c: &Clip) -> [f64; 4] {
     [l, t, r, b]
 }
 
-/// The font file of a family (Windows' fonts), bold when asked and there is one.
-pub fn font_file(family: &str, bold: bool) -> PathBuf {
-    let dir = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("Fonts");
-    let (regular, heavy) = match family {
-        "Arial" => ("arial.ttf", "arialbd.ttf"),
-        "Georgia" => ("georgia.ttf", "georgiab.ttf"),
-        "Impact" => ("impact.ttf", "impact.ttf"),
-        "Consolas" => ("consola.ttf", "consolab.ttf"),
-        "Comic Sans MS" => ("comic.ttf", "comicbd.ttf"),
-        "Times New Roman" => ("times.ttf", "timesbd.ttf"),
-        "Verdana" => ("verdana.ttf", "verdanab.ttf"),
-        _ => ("segoeui.ttf", "segoeuib.ttf"),
-    };
-    let want = dir.join(if bold { heavy } else { regular });
-    if want.is_file() { want } else { dir.join(regular) }
-}
-
 pub const FONTS: [&str; 8] = ["Segoe UI", "Arial", "Georgia", "Impact", "Consolas", "Comic Sans MS", "Times New Roman", "Verdana"];
 
 /// "1.5" / "2" / "0.033333": short, exact enough, never with a comma.
@@ -124,12 +110,6 @@ pub fn n(v: f64) -> String {
     let t = format!("{v:.6}");
     let t = t.trim_end_matches('0').trim_end_matches('.');
     if t == "-0" { "0".into() } else { t.to_string() }
-}
-
-/// "#ff8800" → "0xff8800" (FFmpeg's colours), anything else white.
-pub fn hex_color(s: &str) -> String {
-    let h = s.trim().trim_start_matches('#');
-    if h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()) { format!("0x{}", h.to_ascii_lowercase()) } else { "0xffffff".into() }
 }
 
 /// `atempo` only takes 0.5..2: longer changes are chained.
@@ -174,42 +154,27 @@ fn sound_on(p: &Project, track: usize) -> bool {
     !p.tracks[track].muted
 }
 
-fn anim_alpha(st: &TextStyle, a: f64, b: f64) -> Option<String> {
-    let l = n(st.anim_len.max(0.05));
-    let mut terms = Vec::new();
+/// Fades of a text happen this many seconds later in its own chain: `fade` takes no time before 0, and one may begin there.
+const LATER: f64 = 60.0;
+
+/// The fades of a text (its own animations, times the transition into or out of it: `span`), as the preview draws them
+/// (`text_motion`, `Layer::alpha` × (1 − `Layer::black`)). The ramps of the transitions are those of `Project::layers`,
+/// half a frame ahead.
+fn text_fades(st: &TextStyle, span: &Span, a: f64, b: f64, fps: f64) -> Vec<String> {
+    let l = st.anim_len.max(0.05);
+    let fade = |dir: &str, from: f64, len: f64| format!("fade=t={dir}:st={}:d={}:alpha=1", n(LATER + from), n(len));
+    let ramp = |dir: &str, (at, len): (i64, i64)| fade(dir, (at as f64 - 0.5) / fps, len.max(1) as f64 / fps);
+    let mut out = Vec::new();
     if st.anim_in != Anim::None {
-        terms.push(format!("(t-{})/{l}", n(a)));
+        out.push(fade("in", a, l));
     }
     if st.anim_out != Anim::None {
-        terms.push(format!("({}-t)/{l}", n(b)));
+        out.push(fade("out", b - l, l));
     }
-    match terms.len() {
-        0 => None,
-        1 => Some(format!("max(0,min(1,{}))", terms[0])),
-        _ => Some(format!("max(0,min(1,min({},{})))", terms[0], terms[1])),
-    }
-}
-
-/// 0 → 1 across a window of frames (start, length), at the frame shown at `t`: the ramp of `Project::layers`.
-fn ramp_expr((a, len): (i64, i64), fps: f64) -> String {
-    format!("max(0,min(1,(t*{}{:+}+0.5)/{}))", n(fps), -a, len.max(1))
-}
-
-/// A text's opacity at `t`: its own animation (`anim_alpha`) times the transition into or out of it (`span`), as the
-/// preview draws it (`Layer::alpha` × (1 − `Layer::black`)).
-fn text_alpha(st: &TextStyle, span: &Span, a: f64, b: f64, fps: f64) -> Option<String> {
-    let mut terms: Vec<String> = anim_alpha(st, a, b).into_iter().collect();
-    if let Some(w) = span.alpha_in {
-        terms.push(ramp_expr(w, fps));
-    }
-    let black: Vec<String> =
-        [span.black_in.map(|w| format!("(1-{})", ramp_expr(w, fps))), span.black_out.map(|w| ramp_expr(w, fps))].into_iter().flatten().collect();
-    match black.as_slice() {
-        [x] => terms.push(format!("(1-{x})")),
-        [x, y] => terms.push(format!("(1-max({x},{y}))")),
-        _ => {}
-    }
-    (!terms.is_empty()).then(|| terms.join("*"))
+    out.extend(span.alpha_in.map(|w| ramp("in", w)));
+    out.extend(span.black_in.map(|w| ramp("in", w)));
+    out.extend(span.black_out.map(|w| ramp("out", w)));
+    out
 }
 
 /// How far a text moves while it comes in or goes out (parts of the frame).
@@ -217,7 +182,7 @@ pub const RISE: f64 = 0.04;
 pub const SLIDE: f64 = 0.08;
 
 /// The offset of an animated text at `t` seconds (`a`..`b` its time on screen): (dx, dy) as parts of the frame,
-/// and its opacity. The preview and `drawtext` follow the same curves.
+/// and its opacity. The preview and the export (`text_fades`, `motion_expr`) follow the same curves.
 pub fn text_motion(st: &TextStyle, t: f64, a: f64, b: f64) -> (f64, f64, f64) {
     let l = st.anim_len.max(0.05);
     let kin = ((t - a) / l).clamp(0.0, 1.0);
@@ -225,25 +190,25 @@ pub fn text_motion(st: &TextStyle, t: f64, a: f64, b: f64) -> (f64, f64, f64) {
     let (mut dx, mut dy, mut alpha) = (0.0, 0.0, 1.0f64);
     match st.anim_in {
         Anim::None => {}
-        Anim::Fade => alpha = alpha.min(kin),
+        Anim::Fade => alpha *= kin,
         Anim::Rise => {
-            alpha = alpha.min(kin);
+            alpha *= kin;
             dy += RISE * (1.0 - kin);
         }
         Anim::Slide => {
-            alpha = alpha.min(kin);
+            alpha *= kin;
             dx -= SLIDE * (1.0 - kin);
         }
     }
     match st.anim_out {
         Anim::None => {}
-        Anim::Fade => alpha = alpha.min(kout),
+        Anim::Fade => alpha *= kout,
         Anim::Rise => {
-            alpha = alpha.min(kout);
+            alpha *= kout;
             dy -= RISE * (1.0 - kout);
         }
         Anim::Slide => {
-            alpha = alpha.min(kout);
+            alpha *= kout;
             dx += SLIDE * (1.0 - kout);
         }
     }
@@ -261,6 +226,40 @@ fn motion_expr(anim_in: Anim, anim_out: Anim, slide: Anim, amount: f64, a: f64, 
     e
 }
 
+/// Moves a chain by `secs`, onto whole frames: `setpts` drops what follows the point, and 1.333333 s of 30 frames a
+/// second is 39.99999 frames. A clip one frame early left its last one black, right before the next.
+fn moved(secs: f64) -> String {
+    format!("setpts=round(PTS{}/TB)", Num(secs))
+}
+
+/// The time from which something is laid over the film from `from` seconds on: half a frame before, for its first frame
+/// to be there however the numbers are rounded.
+fn since(from: f64, fps: f64) -> String {
+    n((from - 0.5 / fps).max(0.0))
+}
+
+/// One picture shown for `frames` frames, from 0.
+fn still(frames: i64, fps: &str) -> String {
+    format!("loop=loop=-1:size=1:start=0,setpts=round(N/({fps}*TB)),trim=end_frame={}", frames.max(1))
+}
+
+/// The slow movement of a picture (`Motion::path`) over `window`, for a chain whose first frame is `first`.
+fn motion_filter(m: Motion, (a, b): (i64, i64), first: i64) -> String {
+    let k = format!("clip((on-1{:+})/{},0,1)", first - a, (b - a - 1).max(1));
+    let [x, y, size] = m.path().map(|(a, b)| format!("({}{:+}*{k})", n(a), Num(b)));
+    let (r, d) = (format!("({x}+{size})"), format!("({y}+{size})"));
+    format!("perspective=x0='W*{x}':y0='H*{y}':x1='W*{r}':y1='H*{y}':x2='W*{x}':y2='H*{d}':x3='W*{r}':y3='H*{d}':interpolation=cubic:eval=frame")
+}
+
+/// A number written with its sign (`{:+}`), as `n` writes it.
+struct Num(f64);
+
+impl std::fmt::Display for Num {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}{}", if self.0 < 0.0 { "-" } else { "+" }, n(self.0.abs()))
+    }
+}
+
 /// The plan of a whole project (or of `sub_range` of it) for `w` × `h` at the project's frame rate.
 pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
     let fps = p.fps();
@@ -269,12 +268,11 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
     let total = total_frames as f64 / fps;
     let (fw, fh) = (w as f64, h as f64);
     let want_video = !matches!(target, Target::Sound);
-    let want_sound = !matches!(target, Target::Frames);
+    let want_sound = !matches!(target, Target::Frames | Target::Part { .. });
 
     let mut inputs: Vec<Input> = Vec::new();
     let mut graph: Vec<String> = Vec::new();
-    let mut texts: Vec<(String, String)> = Vec::new();
-    let mut fonts: Vec<(String, PathBuf)> = Vec::new();
+    let mut titles: Vec<Title> = Vec::new();
     // (clip id) → its input and window, so the sound of a video clip reads the same input
     let mut uses: Vec<(u64, Use)> = Vec::new();
 
@@ -287,9 +285,10 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
         let span = p.span(t, i);
         let at = span.from as f64 / fps;
         let len = (span.to - span.from) as f64 / fps;
-        let path = m.path.to_string_lossy().into_owned();
+        let path = source::input(&m.path).to_string_lossy().into_owned();
         if m.kind == MediaKind::Image {
-            inputs.push(Input { args: vec![s("-loop"), s("1"), s("-framerate"), fps_s.clone(), s("-t"), n(len + 0.5), s("-i"), path] });
+            // read once: the graph repeats it
+            inputs.push(Input { args: vec![s("-framerate"), fps_s.clone(), s("-i"), path] });
             return Some(Use { input: inputs.len() - 1, span, at, len, missing: 0.0 });
         }
         let pre = (c.start - span.from) as f64 / fps * c.speed;
@@ -321,67 +320,61 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                     let (a, b) = (c.start as f64 / fps, c.end() as f64 / fps);
                     // on screen over its span: a crossfade's handles included, as `Project::layers` shows it
                     let span = p.span(t, i);
-                    let tname = format!("t{k}.txt");
-                    texts.push((tname.clone(), st.text.replace("\r\n", "\n")));
-                    let file = font_file(&st.font, st.bold);
-                    let fname = match fonts.iter().find(|(_, f)| *f == file) {
-                        Some((nm, _)) => nm.clone(),
-                        None => {
-                            let nm = format!("f{}.ttf", fonts.len());
-                            fonts.push((nm.clone(), file));
-                            nm
-                        }
-                    };
-                    let size = (st.size * fh).max(4.0);
+                    let name = format!("t{k}.png");
+                    inputs.push(Input { args: vec![s("-framerate"), fps_s.clone(), s("-i"), name.clone()] });
+                    titles.push(Title { name, style: st.clone(), frame: (w, h) });
                     let l = st.anim_len.max(0.05);
                     let mx = motion_expr(st.anim_in, st.anim_out, Anim::Slide, SLIDE * fw, a, b, l);
                     let my = motion_expr(st.anim_in, st.anim_out, Anim::Rise, RISE * fh, a, b, l);
-                    // the text as written ("%" and "\" are not FFmpeg's to read), each line centred like the preview's
-                    let mut f = format!(
-                        "drawtext=fontfile={fname}:textfile={tname}:expansion=none:text_align=C:fontsize={}:fontcolor={}:line_spacing={}:x='(w-text_w)/2+{}{mx}':y='(h-text_h)/2+{}{my}'",
-                        n(size.round()),
-                        hex_color(&st.color),
-                        n((size * 0.15).round()),
-                        n((c.x * fw).round()),
-                        n((c.y * fh).round()),
-                    );
-                    if st.bg_opacity > 0.01 {
-                        f.push_str(&format!(
-                            ":box=1:boxcolor={}@{}:boxborderw={}",
-                            hex_color(&st.bg),
-                            n(st.bg_opacity.clamp(0.0, 1.0)),
-                            n((size * 0.3).round())
-                        ));
-                    }
-                    f.push_str(&format!(":enable='between(t,{},{})'", n(span.from as f64 / fps), n((span.to as f64 - 0.5) / fps)));
-                    if let Some(al) = text_alpha(st, &span, a, b, fps) {
-                        f.push_str(&format!(":alpha='{al}'"));
-                    }
-                    graph.push(format!("[{cur}]{f}[d{k}]"));
-                    cur = format!("d{k}");
+                    let from = span.from as f64 / fps;
+                    let mut f = vec![s("format=rgba"), still(span.to - span.from, &fps_s), moved(LATER + from)];
+                    f.extend(text_fades(st, &span, a, b, fps));
+                    f.push(moved(-LATER));
+                    graph.push(format!("[{}:v]{}[v{k}]", inputs.len() - 1, f.join(",")));
+                    graph.push(format!(
+                        "[{cur}][v{k}]overlay=x='{}-overlay_w/2{mx}':y='{}-overlay_h/2{my}':eof_action=pass:enable='between(t,{},{})'[o{k}]",
+                        n(fw / 2.0 + (c.x * fw).round()),
+                        n(fh / 2.0 + (c.y * fh).round()),
+                        since(from, fps),
+                        n((span.to as f64 - 0.5) / fps)
+                    ));
+                    cur = format!("o{k}");
                     continue;
                 }
                 let Some(m) = p.media_of(c).cloned() else { continue };
                 let Some(u) = use_of(p, t, i, &mut inputs) else { continue };
                 let frames = u.span.to - u.span.from;
                 let mut f: Vec<String> = Vec::new();
-                if m.kind == MediaKind::Image {
-                    f.push(s("setpts=PTS-STARTPTS"));
-                } else {
+                let picture = m.kind == MediaKind::Image;
+                if !picture {
                     f.push(format!("setpts=(PTS-STARTPTS)/{}", n(c.speed)));
+                    f.push(format!("fps={fps_s}"));
+                    if u.missing > 0.0 {
+                        f.push(format!("tpad=start_duration={}:start_mode=clone", n(u.missing)));
+                    }
+                    f.push(s("tpad=stop_mode=clone:stop_duration=2"));
+                    f.push(format!("trim=end_frame={frames}"));
                 }
-                f.push(format!("fps={fps_s}"));
-                if u.missing > 0.0 {
-                    f.push(format!("tpad=start_duration={}:start_mode=clone", n(u.missing)));
-                }
-                f.push(s("tpad=stop_mode=clone:stop_duration=2"));
-                f.push(format!("trim=end_frame={frames}"));
-                let pl = place(c, m.width as f64, m.height as f64, fw, fh);
+                let (mw, mh) = m.size();
+                let pl = place(c, mw as f64, mh as f64, fw, fh);
                 let [l, tp, r, b] = crop_of(c);
                 if l + tp + r + b > 1e-4 {
                     f.push(format!("crop=w=iw*{}:h=ih*{}:x=iw*{}:y=ih*{}", n(1.0 - l - r), n(1.0 - tp - b), n(l), n(tp)));
                 }
-                f.push(format!("scale={}:{}:flags=bicubic", (pl.w.round() as i64).max(2), (pl.h.round() as i64).max(2)));
+                let moves = picture && c.motion != Motion::None;
+                let hdr = if picture { None } else { source::hdr(&m.path) };
+                // (even sides for the filters that work on half-size colours)
+                let even = |v: f64| ((v / 2.0).round() as i64 * 2).max(2);
+                let (pw, ph) = if moves || hdr.is_some() { (even(pl.w), even(pl.h)) } else { ((pl.w.round() as i64).max(2), (pl.h.round() as i64).max(2)) };
+                if moves {
+                    // a part of it fills its place: more pixels than its place has, for that part to stay sharp
+                    f.push(format!("scale={}:{}:flags=bicubic", even(pw as f64 * 1.25), even(ph as f64 * 1.25)));
+                } else {
+                    f.push(format!("scale={pw}:{ph}:flags=bicubic"));
+                }
+                if let Some(h) = hdr {
+                    f.push(h.filter());
+                }
                 if c.has_color() {
                     f.push(format!(
                         "eq=brightness={}:contrast={}:saturation={}",
@@ -389,6 +382,12 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                         n(c.contrast.clamp(0.0, 2.0)),
                         n(c.saturation.clamp(0.0, 3.0))
                     ));
+                }
+                if moves {
+                    f.push(s("format=yuva444p"));
+                    f.push(still(frames, &fps_s));
+                    f.push(motion_filter(c.motion, p.motion_window(t, i), u.span.from));
+                    f.push(format!("scale={pw}:{ph}:flags=bicubic"));
                 }
                 f.push(s("format=rgba"));
                 if c.opacity < 0.999 {
@@ -398,7 +397,10 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                     let a = n(c.rotation.to_radians());
                     f.push(format!("rotate={a}:c=none:ow=rotw({a}):oh=roth({a})"));
                 }
-                f.push(format!("setpts=PTS-STARTPTS+{}/TB", n(u.at)));
+                if picture && !moves {
+                    f.push(still(frames, &fps_s));
+                }
+                f.push(moved(u.at));
                 let sec = |fr: i64| n(fr as f64 / fps);
                 if let Some((a, len)) = u.span.alpha_in {
                     f.push(format!("fade=t=in:st={}:d={}:alpha=1", sec(a), sec(len)));
@@ -417,7 +419,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                     "[{cur}][v{k}]overlay=x={}-overlay_w/2:y={}-overlay_h/2:eof_action=pass:enable='between(t,{},{})'[o{k}]",
                     n(pl.cx),
                     n(pl.cy),
-                    n(u.at),
+                    since(u.at, fps),
                     n(to - 0.5 / fps)
                 ));
                 cur = format!("o{k}");
@@ -522,7 +524,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
 
     // ── the command line ──
     let mut args = vec![s("-hide_banner"), s("-nostdin"), s("-v"), s("error")];
-    if matches!(target, Target::File { .. }) {
+    if matches!(target, Target::File { .. } | Target::Part { .. }) {
         args.extend([s("-y"), s("-progress"), s("pipe:1"), s("-nostats")]);
     }
     for i in &inputs {
@@ -537,6 +539,12 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
             args.extend([s("-r"), fps_s.clone(), s("-t"), n(total), s("-movflags"), s("+faststart")]);
             args.push(path.to_string_lossy().into_owned());
         }
+        Target::Part { path, codec, hw } => {
+            args.extend([s("-map"), s("[vout]")]);
+            venc(&mut args, *codec, *hw);
+            args.extend([s("-r"), fps_s.clone(), s("-t"), n(total)]);
+            args.push(path.to_string_lossy().into_owned());
+        }
         Target::Frames => {
             args.extend([s("-map"), s("[vout]"), s("-t"), n(total), s("-f"), s("rawvideo"), s("-pix_fmt"), s("bgra"), s("pipe:1")]);
         }
@@ -544,34 +552,74 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
             args.extend([s("-map"), s("[aout]"), s("-t"), n(total), s("-f"), s("s16le"), s("-ar"), s("48000"), s("-ac"), s("2"), s("pipe:1")]);
         }
     }
-    Plan { args, graph: graph.join(";\n"), texts, fonts, duration: total }
+    Plan { args, graph: graph.join(";\n"), titles, duration: total }
 }
 
-/// What the preview plays from `from` (a frame of the timeline) to the end, `w` × `h`: frames or sound. When a
-/// transition, a sound fade or a text's animation is under way at `from`, it starts where that began (cut at `from`,
-/// it would be lost or begin again) and drops what comes before `from`.
-pub fn plan_play(p: &Project, from: i64, w: u32, h: u32, target: &Target) -> Plan {
+/// The frames from `from` to `to` of the edit, `w` × `h`, exactly as they are in the whole of it. When a transition, a
+/// sound fade or a text's animation is under way at either end, more is made (cut there, it would be lost or begin
+/// again) and what is too much is dropped.
+pub fn plan_range(p: &Project, from: i64, to: i64, w: u32, h: u32, target: &Target) -> Plan {
     let fps = p.fps();
     let frames = |secs: f64| (secs.max(0.0) * fps).ceil() as i64;
-    let mut start = from;
-    for c in p.tracks.iter().flat_map(|t| &t.clips) {
-        let tl = c.trans.map_or(0, |x| x.len.max(0));
-        let anim = c.text.as_ref().filter(|st| st.anim_in != Anim::None).map_or(0, |st| frames(st.anim_len.max(0.05)));
-        let (a, b) = (c.start - tl, c.start + tl.max(frames(c.fade_in)).max(anim));
+    let (mut start, mut end) = (from, to);
+    let mut keep = |a: i64, b: i64| {
         if a < from && from < b {
             start = start.min(a.max(0));
         }
+        if a < to && to < b {
+            end = end.max(b.min(p.duration()));
+        }
+    };
+    for c in p.tracks.iter().flat_map(|t| &t.clips) {
+        let tl = c.trans.map_or(0, |x| x.len.max(0));
+        let anim =
+            |out: bool| c.text.as_ref().filter(|st| if out { st.anim_out } else { st.anim_in } != Anim::None).map_or(0, |st| frames(st.anim_len.max(0.05)));
+        keep(c.start - tl, c.start + tl.max(frames(c.fade_in)).max(anim(false)));
+        keep(c.end() - frames(c.fade_out).max(anim(true)), c.end());
     }
-    let mut plan = plan(&p.sub_range(start, p.duration()), w, h, target);
-    if start < from {
-        let skip = (from - start) as f64 / fps;
-        plan.duration = (plan.duration - skip).max(0.0);
-        if let Some(i) = plan.args.iter().rposition(|a| a == "-t") {
-            plan.args[i + 1] = n(plan.duration);
-            plan.args.splice(i..i, ["-ss".to_string(), n(skip)]);
+    if p.duck && *target == Target::Sound {
+        // the music is already lowered when voices are heard: what lowers it listens a moment before
+        start = start.min((from - 2 * p.fps as i64).max(0));
+    }
+    let mut plan = plan(&p.sub_range(start, end), w, h, target);
+    let secs = |f: i64| f as f64 / fps;
+    plan.duration = secs((to - from).max(1)).min(plan.duration - secs(from - start)).max(0.0);
+    if let Some(i) = plan.args.iter().rposition(|a| a == "-t") {
+        plan.args[i + 1] = n(plan.duration);
+        if start < from {
+            plan.args.splice(i..i, [s("-ss"), n(secs(from - start))]);
         }
     }
     plan
+}
+
+/// What the preview plays from `from` (a frame of the timeline) to `play_to`: frames or sound.
+pub fn plan_play(p: &Project, from: i64, w: u32, h: u32, target: &Target) -> Plan {
+    plan_range(p, from, play_to(p, from), w, h, target)
+}
+
+/// The clips one run of FFmpeg takes. More, and its command line may be longer than Windows allows (32 767 characters)
+/// and hundreds of files are open at once.
+const CLIPS: usize = 48;
+
+/// Where playing from `from` stops: the end, or where too many clips would have begun (it goes on from there).
+pub fn play_to(p: &Project, from: i64) -> i64 {
+    let mut starts: Vec<i64> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.end() > from).map(|c| c.start.max(from)).collect();
+    starts.sort_unstable();
+    // (those already there cannot be left for later)
+    starts.into_iter().skip(CLIPS).find(|s| *s > from).unwrap_or_else(|| p.duration())
+}
+
+/// The parts a long edit is exported in, one after the other: from, to. One when it fits in one run.
+pub fn parts(p: &Project) -> Vec<(i64, i64)> {
+    let mut out = Vec::new();
+    let (mut at, end) = (0, p.duration());
+    while at < end {
+        let to = play_to(p, at).clamp(at + 1, end);
+        out.push((at, to));
+        at = to;
+    }
+    out
 }
 
 /// The video encoder: the PC's hardware one, or x264 / x265.
@@ -643,6 +691,7 @@ mod tests {
 
     #[test]
     fn numbers_and_tempo() {
+        assert_eq!((format!("{:+}", Num(0.18)), format!("{:+}", Num(-0.09)), format!("{:+}", Num(0.0))), ("+0.18".into(), "-0.09".into(), "+0".into()));
         assert_eq!(n(1.0), "1");
         assert_eq!(n(2.5), "2.5");
         assert_eq!(n(1.0 / 30.0), "0.033333");
@@ -651,8 +700,6 @@ mod tests {
         assert_eq!(atempo(4.0), vec!["atempo=2", "atempo=2"]);
         assert_eq!(atempo(0.25), vec!["atempo=0.5", "atempo=0.5"]);
         assert_eq!(atempo(3.0), vec!["atempo=2", "atempo=1.5"]);
-        assert_eq!(hex_color("#FF8800"), "0xff8800");
-        assert_eq!(hex_color("red"), "0xffffff");
     }
 
     #[test]
@@ -683,7 +730,8 @@ mod tests {
         let joined = plan.args.join(" ");
         assert!(joined.contains(r"-ss 2 -t 5.833333 -i C:\m\100.bin"), "{joined}");
         assert!(joined.contains(r"-ss 0 -t 10.5 -i C:\m\100.bin"), "{joined}");
-        assert!(joined.contains(r"-loop 1 -framerate 30 -t 3.5 -i C:\m\101.bin"), "{joined}");
+        assert!(joined.contains(r"-framerate 30 -i C:\m\101.bin"), "{joined}");
+        assert!(g.contains("loop=loop=-1:size=1:start=0,setpts=round(N/(30*TB)),trim=end_frame=90"), "{g}");
         assert!(joined.contains(r"-i C:\m\102.bin"));
         assert!(joined.ends_with(r"-r 30 -t 13 -movflags +faststart C:\out\a.mp4"), "{joined}");
         assert!(joined.contains("-c:v libx264") && joined.contains("-c:a aac"));
@@ -695,18 +743,20 @@ mod tests {
         assert!(g.contains("eq=brightness=0.1:contrast=1:saturation=1"));
         assert!(g.contains("colorchannelmixer=aa=0.5"));
         assert!(g.contains("rotate=1.570796:c=none:ow=rotw(1.570796):oh=roth(1.570796)"));
-        assert!(g.contains("setpts=PTS-STARTPTS+4.666667/TB,fade=t=in:st=4.666667:d=0.666667:alpha=1"), "{g}");
+        assert!(g.contains("setpts=round(PTS+4.666667/TB),fade=t=in:st=4.666667:d=0.666667:alpha=1"), "{g}");
         // the 16:9 clip fits the width of the 9:16 frame
         assert!(g.contains("scale=1080:608"));
         assert!(g.contains("overlay=x=540-overlay_w/2:y=960-overlay_h/2:eof_action=pass"));
-        // the text: from its file, risen in, box, at its time; written to the run's folder
-        assert!(g.contains("drawtext=fontfile=f0.ttf:textfile="), "{g}");
-        assert!(g.contains(":box=1:boxcolor=0x000000@0.5"));
-        assert!(g.contains("enable='between(t,1,3.983333)'"), "{g}");
-        assert!(g.contains("y='(h-text_h)/2+576+76.8*(1-min(1,max(0,(t-1)/0.4)))"), "{g}");
-        assert_eq!(plan.texts.len(), 1);
-        assert_eq!(plan.texts[0].1, "Hello, world: 100%");
-        assert!(plan.fonts[0].1.to_string_lossy().to_lowercase().ends_with("segoeuib.ttf"));
+        // the text: a picture drawn in the run's folder, faded and risen in, at its time
+        assert!(joined.contains("-framerate 30 -i t4.png"), "{joined}");
+        assert!(
+            g.contains("trim=end_frame=90,setpts=round(PTS+61/TB),fade=t=in:st=61:d=0.4:alpha=1,fade=t=out:st=63.6:d=0.4:alpha=1,setpts=round(PTS-60/TB)"),
+            "{g}"
+        );
+        assert!(g.contains("y='1536-overlay_h/2+76.8*(1-min(1,max(0,(t-1)/0.4)))'"), "{g}");
+        assert!(g.contains("enable='between(t,0.983333,3.983333)'"), "{g}");
+        assert_eq!(plan.titles.len(), 1);
+        assert_eq!((plan.titles[0].style.text.as_str(), plan.titles[0].frame), ("Hello, world: 100%", (1080, 1920)));
         // sounds: a and b fade across the cut, the music is lowered under them
         assert!(g.contains("atempo=2"));
         assert!(g.contains("afade=t=out:st=4.666667:d=0.666667"), "{g}");
@@ -854,9 +904,7 @@ mod tests {
         p.add_text(0, st);
         let (w, h) = (320, 180);
         let plan = plan(&p, w, h, &Target::Frames);
-        assert!(plan.graph.contains(":expansion=none"), "{}", plan.graph);
-        assert!(plan.graph.contains(":text_align=C"), "{}", plan.graph);
-        assert_eq!(plan.texts[0].1, written);
+        assert_eq!(plan.titles[0].style.text, written);
         if !ffmpeg_here() {
             return;
         }
@@ -889,8 +937,8 @@ mod tests {
             let plan = plan(&p, w, h, &Target::Frames);
             if kind == TransKind::Crossfade {
                 // on from its handle, fading in with the transition
-                assert!(plan.graph.contains("between(t,2.666667,"), "{}", plan.graph);
-                assert!(plan.graph.contains("(t*30-80+0.5)/20"), "{}", plan.graph);
+                assert!(plan.graph.contains("between(t,2.65,"), "{}", plan.graph);
+                assert!(plan.graph.contains("fade=t=in:st=62.65:d=0.666667:alpha=1"), "{}", plan.graph);
             }
             if !ffmpeg_here() {
                 return;
@@ -959,6 +1007,276 @@ mod tests {
             let sample = |d: &[u8], i: usize| i16::from_le_bytes([d[i], d[i + 1]]) as i32;
             let diff = (0..n).step_by(2).map(|i| (sample(&sound_all, at + i) - sample(&played, i)).abs()).max().unwrap();
             assert!(diff <= 64, "playing from {from}: the sound differs from the export by {diff}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder of its own for a test's files.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("plume-cut-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The colour (red, green, blue) at a point of a BGRA frame `w` wide.
+    fn at(f: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * w + x) * 4) as usize;
+        [f[i + 2], f[i + 1], f[i]]
+    }
+
+    fn near(got: [u8; 3], want: [u8; 3], by: u8) -> bool {
+        got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= by)
+    }
+
+    /// A project with one picture of `file` on its main track, as the window imports it.
+    fn one(file: &std::path::Path) -> (Project, u64) {
+        let mut p = Project::default();
+        let m = Media { id: 50, ..crate::ffmpeg::probe(file).unwrap() };
+        p.media.push(m);
+        p.next_id = 60;
+        let c = p.append(50).unwrap();
+        (p, c)
+    }
+
+    /// K3, K4: an AVIF picture, and a photo that says it was taken upright (EXIF orientation 6), are exported: whole, in
+    /// their proportions, the right way up.
+    #[test]
+    fn modern_and_turned_photos_are_exported_upright_and_whole() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("photos");
+        // red on the left, blue on the right, 400 × 300
+        let two = "color=c=red:s=200x300[a];color=c=blue:s=200x300[b];[a][b]hstack";
+        let jpg = make(&dir, "a.jpg", &["-filter_complex", two, "-frames:v", "1", "-q:v", "2"]);
+        let avif = make(&dir, "a.avif", &["-filter_complex", two, "-frames:v", "1"]);
+        // EXIF: one entry, orientation 6 (turn it a quarter clockwise to see it upright)
+        let raw = std::fs::read(&jpg).unwrap();
+        let exif: &[u8] = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let turned = dir.join("turned.jpg");
+        std::fs::write(&turned, [&raw[..2], exif, &raw[2..]].concat()).unwrap();
+        let (w, h) = (320, 180);
+        for (file, size, left, right) in [(&jpg, (400, 300), [254, 0, 0], [0, 0, 254]), (&avif, (400, 300), [254, 0, 0], [0, 0, 254])] {
+            let (p, _) = one(file);
+            assert_eq!(p.media[0].size(), size, "{}", file.display());
+            let all = frames(&plan(&p, w, h, &Target::Frames), w, h);
+            assert_eq!(all.len(), 90, "{}", file.display());
+            // 240 wide in the middle: black, red, blue, black
+            let f = &all[60];
+            assert!(near(at(f, w, 20, 90), [0; 3], 3) && near(at(f, w, 300, 90), [0; 3], 3));
+            assert!(
+                near(at(f, w, 60, 90), left, 12) && near(at(f, w, 250, 90), right, 12),
+                "{}: {:?} {:?}",
+                file.display(),
+                at(f, w, 60, 90),
+                at(f, w, 250, 90)
+            );
+        }
+        // turned: 300 × 400, red on top, blue below; 135 wide in the frame
+        let (p, _) = one(&turned);
+        assert_eq!(p.media[0].size(), (300, 400));
+        let f = &frames(&plan(&p, w, h, &Target::Frames), w, h)[60];
+        assert!(near(at(f, w, 160, 40), [254, 0, 0], 12) && near(at(f, w, 160, 140), [0, 0, 254], 12), "{:?} {:?}", at(f, w, 160, 40), at(f, w, 160, 140));
+        assert!(near(at(f, w, 85, 90), [0; 3], 3) && near(at(f, w, 235, 90), [0; 3], 3), "not stretched");
+        assert!(at(f, w, 97, 40)[0] > 200 && at(f, w, 222, 40)[0] > 200, "whole");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// K2: a text is exported as the preview draws it: emoji in their colours, other scripts, on its box.
+    #[test]
+    fn texts_keep_their_emoji_and_scripts() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let mut p = Project::default();
+        let plain = TextStyle { anim_in: Anim::None, anim_out: Anim::None, size: 0.3, ..TextStyle::default() };
+        let id = p.add_text(0, TextStyle { text: "\u{2764}\u{fe0f}\u{1f34e}".into(), ..plain.clone() });
+        let (w, h) = (640, 360);
+        let count = |f: &[u8], pick: fn([u8; 3]) -> bool| (0..w * h).filter(|i| pick(at(f, w, i % w, i / w))).count();
+        let red = |c: [u8; 3]| c[0] > 180 && c[1] < 90 && c[2] < 110;
+        let f = &frames(&plan(&p, w, h, &Target::Frames), w, h)[10];
+        assert!(count(f, red) > 500, "a red heart and a red apple: {} red pixels", count(f, red));
+        // Japanese and Arabic have letters (Segoe UI alone has no Japanese), white on a blue box
+        for text in ["日本語", "مرحبا"] {
+            p.clip_mut(id).unwrap().text = Some(TextStyle { text: text.into(), bg: "#0000ff".into(), bg_opacity: 1.0, ..plain.clone() });
+            let f = &frames(&plan(&p, w, h, &Target::Frames), w, h)[10];
+            let (white, blue) = (count(f, |c| c.iter().all(|v| *v > 200)), count(f, |c| c[2] > 200 && c[0] < 40 && c[1] < 40));
+            assert!(white > 800 && blue > 5000, "{text}: {white} white, {blue} blue");
+        }
+    }
+
+    /// V2: an HDR film is exported in ordinary colours: what is as bright as white paper is bright, not grey.
+    #[test]
+    fn hdr_films_are_not_washed_out() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("hdr");
+        // white paper (203 cd/m²): 58 % of the scale of PQ, three quarters of HLG's; read as it is written, a grey of 150
+        for (transfer, level) in [("smpte2084", 581), ("arib-std-b67", 721)] {
+            let src = format!("color=c=black:s=320x180:r=30:d=0.5,format=yuv420p10le,geq=lum={level}:cb=512:cr=512");
+            let x265 = format!("log-level=error:colorprim=bt2020:transfer={transfer}:colormatrix=bt2020nc");
+            let film =
+                make(&dir, &format!("{transfer}.mp4"), &["-f", "lavfi", "-i", &src, "-c:v", "libx265", "-x265-params", &x265, "-pix_fmt", "yuv420p10le"]);
+            let (p, _) = one(&film);
+            assert!(crate::source::hdr(&film).is_some(), "{transfer} is found");
+            let f = &frames(&plan(&p, 320, 180, &Target::Frames), 320, 180)[5];
+            let [r, g, b] = at(f, 320, 160, 90);
+            assert!(r.abs_diff(g) < 4 && g.abs_diff(b) < 4, "{transfer}: still grey: {r} {g} {b}");
+            assert!(r > 185, "{transfer}: white paper is {r}");
+            // the paused preview shows the same
+            let grabbed = crate::ffmpeg::grab(&film, 0.1, 320, 180).unwrap();
+            assert!(near(at(&grabbed.data, 320, 160, 90), [r, g, b], 4), "{:?}", at(&grabbed.data, 320, 160, 90));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The slow movement of a photo: what is seen at each moment is what the preview shows (`Project::motion_at`), also
+    /// when playing begins in the middle.
+    #[test]
+    fn photos_move_as_the_preview_shows() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("motion");
+        // red, then blue from the middle on
+        let pic = make(&dir, "a.png", &["-filter_complex", "color=c=red:s=640x720[a];color=c=blue:s=640x720[b];[a][b]hstack", "-frames:v", "1"]);
+        let (mut p, id) = one(&pic);
+        let (w, h) = (640, 360);
+        // where red ends in the middle row
+        let edge = |f: &[u8]| (0..w).filter(|x| at(f, w, *x, h / 2)[0] > 128).count() as f64;
+        for m in [Motion::Right, Motion::Left, Motion::In] {
+            p.clip_mut(id).unwrap().motion = m;
+            let all = frames(&plan(&p, w, h, &Target::Frames), w, h);
+            assert_eq!(all.len(), 90);
+            for k in [0usize, 20, 45, 89] {
+                let [x, _, size] = p.motion_at(id, k as i64);
+                let want = ((0.5 - x) / size * w as f64).round();
+                assert!((edge(&all[k]) - want).abs() <= 1.5, "{m:?} at {k}: {} drawn, {want} in the preview", edge(&all[k]));
+                assert!(at(&all[k], w, 0, 0)[0] > 200 && at(&all[k], w, w - 1, h - 1)[2] > 200, "{m:?} at {k}: it fills the frame");
+            }
+            let play = frames(&plan_play(&p, 50, w, h, &Target::Frames), w, h);
+            assert_eq!(play.len(), 40);
+            assert!((edge(&play[0]) - edge(&all[50])).abs() <= 1.0 && (edge(&play[39]) - edge(&all[89])).abs() <= 1.0, "{m:?}: played from the middle");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// K5: a film of hundreds of clips is made in parts, each with a command line Windows takes.
+    #[test]
+    fn hundreds_of_clips_make_short_command_lines() {
+        let mut p = sample();
+        let long = format!(r"C:\Users\someone\Videos\{}\clip.mp4", "a folder with a long name ".repeat(4));
+        p.media[0].path = PathBuf::from(&long);
+        for _ in 0..400 {
+            let c = p.append(100).unwrap();
+            let start = p.clip(c).unwrap().start;
+            p.trim_end(c, start + 40);
+        }
+        // captions over them, at other times
+        for i in 0..300 {
+            let t = p.add_text(i * 50 + 7, TextStyle::default());
+            p.trim_end(t, i * 50 + 47);
+        }
+        let list = parts(&p);
+        assert_eq!((list[0].0, list.last().unwrap().1), (0, p.duration()));
+        assert!(list.windows(2).all(|w| w[0].1 == w[1].0) && list.iter().all(|(a, b)| a < b));
+        for (from, to) in &list {
+            for target in [Target::Part { path: PathBuf::from("0.mp4"), codec: Codec::H264, hw: None }, Target::Sound] {
+                let plan = plan_range(&p, *from, *to, 1920, 1080, &target);
+                let len: usize = plan.args.iter().map(|a| a.encode_utf16().count() + 3).sum();
+                assert!(len < 32_000, "{len} characters from {from} to {to}");
+                assert!((plan.duration - (to - from) as f64 / 30.0).abs() < 1e-6);
+            }
+        }
+        // playing: the same
+        let j: usize = plan_play(&p, 5_000, 640, 360, &Target::Frames).args.iter().map(|a| a.len() + 3).sum();
+        assert!(j < 32_000 && play_to(&p, 5_000) < p.duration() && play_to(&p, 15_900) == p.duration());
+        // a short edit is made at once, as before
+        let mut q = sample();
+        q.append(100).unwrap();
+        assert_eq!(parts(&q).len(), 1);
+    }
+
+    /// K5: a film made in parts is the same as one made at once: each of its frames, their number, and its sound from
+    /// one end to the other.
+    #[test]
+    fn a_film_made_in_parts_is_whole() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("parts");
+        // the light of its two halves says which frame it is (15 levels apart); a steady note
+        let film = make(
+            &dir,
+            "a.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=160x90:r=30:d=7,geq=lum='if(lt(X,80),30+15*mod(N,14),30+13*floor(N/14))':cb=128:cr=128",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:r=48000:d=7",
+                "-c:v",
+                "libx264",
+                "-g",
+                "1",
+                "-crf",
+                "4",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+            ],
+        );
+        let mut p = Project::default();
+        let m = p.new_id();
+        p.media.push(Media { id: m, ..crate::ffmpeg::probe(&film).unwrap() });
+        for i in 0..110i64 {
+            let c = p.append(m).unwrap();
+            let c = p.clip_mut(c).unwrap();
+            c.start = i * 4;
+            c.len = 4;
+            c.src_in = ((i * 37) % 200) as f64 / 30.0;
+        }
+        assert!(parts(&p).len() >= 3, "{:?}", parts(&p));
+        let spec = crate::export::Spec { short: 90, aspect: None, codec: Codec::H264, hw: false, dir: dir.clone() };
+        let mut last = 0.0;
+        let (out, _) = crate::export::run(&p, &spec, &crate::ffmpeg::Ctl::default(), &mut |m| {
+            if let crate::export::Msg::Progress(f) = m {
+                assert!(f >= last - 1e-9, "the progress never goes back: {last} then {f}");
+                last = f;
+            }
+        })
+        .unwrap();
+        let decode = |args: &[&str]| {
+            let o = crate::ffmpeg::command(&crate::tools::ffmpeg()).args(["-v", "error", "-i"]).arg(&out).args(args).arg("-").output().unwrap();
+            assert!(o.status.success() && o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
+            o.stdout
+        };
+        let (w, h) = out_size([16, 9], 90);
+        let gray = decode(&["-map", "0:v", "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo"]);
+        let n = (w * h) as usize;
+        assert_eq!(gray.len() / n, 440, "as many frames as the edit");
+        for (k, f) in gray.chunks_exact(n).enumerate() {
+            let (i, j) = (k as i64 / 4, k as i64 % 4);
+            let frame = (i * 37) % 200 + j;
+            let full = |luma: i64| ((luma - 16) as f64 * 255.0 / 219.0).min(255.0);
+            let want = [full(30 + 15 * (frame % 14)), full(30 + 13 * (frame / 14))];
+            let row = n / 2;
+            let got = [f[row + w as usize / 4] as f64, f[row + w as usize * 3 / 4] as f64];
+            assert!((got[0] - want[0]).abs() < 6.0 && (got[1] - want[1]).abs() < 6.0, "frame {k}: {got:?}, not {want:?}");
+        }
+        let pcm = decode(&["-map", "0:a", "-ac", "1", "-ar", "48000", "-f", "s16le"]);
+        let secs = pcm.len() as f64 / 96_000.0;
+        assert!((secs - 440.0 / 30.0).abs() < 0.03, "{secs} s of sound");
+        // the note is never missing, at the joints neither
+        for (k, b) in pcm.as_chunks::<960>().0.iter().enumerate().skip(2).take((secs * 100.0) as usize - 6) {
+            let top = b.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s).unsigned_abs()).max().unwrap();
+            assert!(top > 1500, "silent at {} s", k as f64 / 100.0);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

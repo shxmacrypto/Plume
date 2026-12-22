@@ -33,9 +33,18 @@ use std::{
 pub const ROOT: &str = "Plume Backup";
 /// What a snapshot knows about itself (hidden from the restore view).
 pub const META: &str = ".plume-backup.json";
+/// In the plan's folder at the destination: which PC it belongs to (`Owner`).
+pub const OWNER: &str = ".plume-backup-owner.json";
 /// A file being written: renamed to its real name once complete.
 const PART: &str = ".plume-part";
 const PARTIAL: &str = ".partial";
+/// A version (or a folder of removed files) being removed: renamed first, so that one half removed never passes for a
+/// whole one. The next run finishes the work.
+const GOING: &str = ".deleting";
+/// The versions that making room never touches (`Plan::make_room`).
+pub const KEPT: usize = 3;
+/// In the plan's folder: held (no sharing) while a run works there, whoever started it.
+const LOCK: &str = ".plume-backup.lock";
 const VERSIONS: &str = "versions";
 const CURRENT: &str = "current";
 const DELETED: &str = "deleted";
@@ -107,6 +116,9 @@ pub struct Plan {
     pub keep_days: u32,
     /// Days the files removed from the sources are kept (0: forever).
     pub deleted_days: u32,
+    /// Versions mode, when the destination is full: the oldest versions go, one at a time, until the files fit
+    /// (`KEPT` always stay). Off unless the person asked for it.
+    pub make_room: bool,
     /// Patterns to leave out: `*.iso`, `node_modules`, `Downloads/Big/*`.
     pub excludes: Vec<String>,
     pub skip_temp: bool,
@@ -130,6 +142,7 @@ impl Default for Plan {
             keep_versions: 30,
             keep_days: 0,
             deleted_days: 90,
+            make_room: false,
             excludes: Vec::new(),
             skip_temp: true,
             verify: false,
@@ -153,12 +166,30 @@ pub fn safe_name(s: &str) -> String {
     if out.is_empty() { "Backup".into() } else { out }
 }
 
-/// The folder name of each source inside a snapshot: the source's own name, numbered when two share it.
-pub fn source_keys(sources: &[PathBuf]) -> Vec<String> {
+/// The folder name of each source inside a snapshot: the one it had in the last run (`known`: `Meta::sources`), so that
+/// taking a source out of the plan never moves another one into its folder; otherwise the source's own name, numbered
+/// when two share it.
+pub fn source_keys(sources: &[PathBuf], known: &[(String, PathBuf)]) -> Vec<String> {
     let mut used: Vec<String> = Vec::new();
-    sources
+    let had: Vec<Option<String>> = sources
         .iter()
         .map(|p| {
+            // (the names come from a file at the destination: only plain ones, each once)
+            let (key, _) = known.iter().find(|(k, from)| folder_key(from) == folder_key(p) && *k == safe_name(k) && k != META)?;
+            if used.iter().any(|u| u.eq_ignore_ascii_case(key)) {
+                return None;
+            }
+            used.push(key.clone());
+            Some(key.clone())
+        })
+        .collect();
+    sources
+        .iter()
+        .zip(had)
+        .map(|(p, had)| {
+            if let Some(key) = had {
+                return key;
+            }
             let base = match p.file_name() {
                 Some(n) => safe_name(&n.to_string_lossy()),
                 // a whole drive: "C"
@@ -193,6 +224,8 @@ pub enum Fail {
     DestFull,
     /// A link or junction in the backup folder, where only real folders should be.
     Link(PathBuf),
+    /// The plan's folder at the destination belongs to another PC (two PCs, one drive, the same plan name).
+    OtherPc,
     Io(String),
 }
 
@@ -230,6 +263,8 @@ pub struct Report {
     pub verified: u64,
     /// Old versions removed by the retention rules.
     pub pruned: u64,
+    /// Versions the rules still kept, removed because the destination was full (`Plan::make_room`).
+    pub room: u64,
     /// The run carried on from an interrupted one.
     pub resumed: bool,
     /// Files that could not be backed up: (path, reason).
@@ -253,6 +288,12 @@ pub struct Meta {
     /// same folder. (Absent from finished snapshots, which read exactly as before.)
     #[serde(skip_serializing_if = "String::is_empty")]
     pub deleted: String,
+    /// What the run changed: files written, files gone from the sources. Absent when it is not known (a version made
+    /// before 2.0, a run that carried on from an interrupted one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u64>,
 }
 
 pub fn unix(t: SystemTime) -> u64 {
@@ -508,6 +549,9 @@ pub fn hash_file(p: &Path, stop: &AtomicBool) -> io::Result<[u8; 32]> {
     Ok(h.finalize().into())
 }
 
+/// How far a drive that is not NTFS may put a date (FAT32: two seconds; exFAT: ten milliseconds).
+const COARSE: std::time::Duration = std::time::Duration::from_secs(2);
+
 enum Same {
     Yes,
     No,
@@ -516,13 +560,14 @@ enum Same {
 }
 
 /// Is the copy `dst` the same as the source? Size and date; when only the date differs, the content decides.
-/// `hide`: whether the copy must be hidden too (None: the attribute does not count).
-fn same(src: &Path, size: u64, mtime: SystemTime, hide: Option<bool>, dst: &Path, stop: &AtomicBool) -> Same {
+/// `hide`: whether the copy must be hidden too (None: the attribute does not count). `coarse`: the drive of the copy
+/// rounds the dates (`sys::coarse_dates`), two seconds apart is the same date.
+fn same(src: &Path, size: u64, mtime: SystemTime, hide: Option<bool>, dst: &Path, coarse: bool, stop: &AtomicBool) -> Same {
     let Ok(md) = fs::metadata(dst) else { return Same::No };
     if !md.is_file() || md.len() != size || hide.is_some_and(|h| hidden(&md) != h) {
         return Same::No;
     }
-    if md.modified().ok() == Some(mtime) {
+    if md.modified().is_ok_and(|t| t == mtime || coarse && t.duration_since(mtime).unwrap_or_else(|e| e.duration()) <= COARSE) {
         return Same::Yes;
     }
     match (hash_file(src, stop), hash_file(dst, stop)) {
@@ -572,6 +617,38 @@ fn new_part(dst: &Path, tmp: Option<&Path>, hide: bool) -> io::Result<(PathBuf, 
 /// Copies `src` to `dst` through a temporary file (see `new_part`), with the source's date, hidden or not. Returns
 /// the bytes and the content's hash.
 fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp: Option<&Path>, stop: &AtomicBool) -> Result<(u64, [u8; 32]), CopyErr> {
+    copy_telling(src, dst, mtime, hide, tmp, stop, &mut |_| {})
+}
+
+/// The same, saying the bytes written so far (a film takes minutes: the window shows it move).
+fn copy_telling(
+    src: &Path,
+    dst: &Path,
+    mtime: Option<SystemTime>,
+    hide: bool,
+    tmp: Option<&Path>,
+    stop: &AtomicBool,
+    said: &mut dyn FnMut(u64),
+) -> Result<(u64, [u8; 32]), CopyErr> {
+    let (part, total, hash) = write_part(src, dst, mtime, hide, tmp, stop, said)?;
+    fs::rename(&part, dst).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        CopyErr::Dest(e)
+    })?;
+    Ok((total, hash))
+}
+
+/// The first half of a copy: the whole content, on the disk, under a temporary name. Returns that name, the bytes and
+/// the content's hash. `dst` is not touched.
+fn write_part(
+    src: &Path,
+    dst: &Path,
+    mtime: Option<SystemTime>,
+    hide: bool,
+    tmp: Option<&Path>,
+    stop: &AtomicBool,
+    said: &mut dyn FnMut(u64),
+) -> Result<(PathBuf, u64, [u8; 32]), CopyErr> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).map_err(CopyErr::Dest)?;
     }
@@ -579,7 +656,7 @@ fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp:
     let (part, mut to) = new_part(dst, tmp, hide).map_err(CopyErr::Dest)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
-    let mut total = 0u64;
+    let (mut total, mut settled) = (0u64, 0u64);
     let result = (|| {
         loop {
             if stop.load(Ordering::Relaxed) {
@@ -590,13 +667,25 @@ fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp:
                 break;
             }
             h.update(&buf[..n]);
+            #[cfg(test)]
+            tests::disk_full().map_err(CopyErr::Dest)?;
             to.write_all(&buf[..n]).map_err(CopyErr::Dest)?;
             total += n as u64;
+            // written for real as it goes: otherwise a film is "copied" in seconds, then the end waits for the disk,
+            // with a bar that no longer moves and a Stop that does nothing
+            if total - settled >= SETTLE {
+                to.sync_data().map_err(CopyErr::Dest)?;
+                settled = total;
+            }
+            said(total);
         }
         to.flush().map_err(CopyErr::Dest)?;
         if let Some(t) = mtime {
             let _ = to.set_modified(t);
         }
+        // on the disk before it takes its real name: after a power cut or a drive pulled out, a file under its real
+        // name is whole (a copy left with its size and date but not its content would pass for unchanged forever)
+        to.sync_all().map_err(CopyErr::Dest)?;
         Ok(())
     })();
     drop(to);
@@ -609,11 +698,7 @@ fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp:
         let _ = fs::remove_file(&part);
         return Err(CopyErr::Dest(io::Error::new(io::ErrorKind::AlreadyExists, "a folder has this name")));
     }
-    fs::rename(&part, dst).map_err(|e| {
-        let _ = fs::remove_file(&part);
-        CopyErr::Dest(e)
-    })?;
-    Ok((total, h.finalize().into()))
+    Ok((part, total, h.finalize().into()))
 }
 
 enum CopyErr {
@@ -703,6 +788,91 @@ fn no_link_under(dir: &Path) -> Result<(), Fail> {
     }
 }
 
+// ───────────────────────── which PC a plan folder belongs to ─────────────────────────
+
+/// The PC a plan folder belongs to, written in it at its first run.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Owner {
+    pub machine: String,
+}
+
+/// This PC: Windows' machine id (`MachineGuid`), or its name when that cannot be read.
+pub fn machine() -> String {
+    use windows::{
+        Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY, RegGetValueW},
+        core::w,
+    };
+    let mut buf = [0u16; 128];
+    let mut size = (buf.len() * 2) as u32;
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SOFTWARE\Microsoft\Cryptography"),
+            w!("MachineGuid"),
+            RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        )
+    }
+    .is_ok();
+    let id = String::from_utf16_lossy(&buf[..(size as usize / 2).min(buf.len())]).trim_end_matches('\0').trim().to_string();
+    if ok && !id.is_empty() { id } else { std::env::var("COMPUTERNAME").unwrap_or_default() }
+}
+
+/// The PC written in a plan folder (None: none written, as in folders made by 1.9.0 and before).
+pub fn owner_of(root: &Path) -> Option<String> {
+    let mut b = Vec::new();
+    fs::File::open(root.join(OWNER)).ok()?.take(64 << 10).read_to_end(&mut b).ok()?;
+    let o: Owner = serde_json::from_slice(&b).ok()?;
+    (!o.machine.is_empty()).then_some(o.machine)
+}
+
+/// Did a plan with these sources make this folder (one without an owner, from before)? Its snapshots say where they
+/// came from: one of these sources among them, or no snapshot at all.
+fn made_here(root: &Path, sources: &[PathBuf]) -> bool {
+    let mut dirs: Vec<PathBuf> = fs::read_dir(root.join(VERSIONS)).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    dirs.push(root.join(CURRENT));
+    dirs.extend(fs::read_dir(root.join(DELETED)).into_iter().flatten().flatten().map(|e| e.path()));
+    let metas: Vec<Meta> = dirs.iter().filter_map(|d| read_meta(d)).collect();
+    metas.is_empty() || metas.iter().any(|m| m.sources.iter().any(|(_, from)| sources.iter().any(|s| folder_key(s) == folder_key(from))))
+}
+
+/// May the plan with these sources, on the PC `me`, use this plan folder? Yes when it is new, this PC's, or an old
+/// one (no owner written) that its snapshots show this plan made.
+pub fn usable(root: &Path, sources: &[PathBuf], me: &str) -> bool {
+    match owner_of(root) {
+        Some(m) => m.eq_ignore_ascii_case(me),
+        None => made_here(root, sources),
+    }
+}
+
+/// A folder name at the destination for a new plan: `base`, or `base (2)`… when this PC's plans use it (`taken`) or
+/// the folder there belongs to another PC. A destination not there now is not looked at.
+pub fn free_folder(dest: &Path, base: &str, sources: &[PathBuf], me: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut folder = base.to_string();
+    let mut n = 2;
+    while taken(&folder) || !usable(&dest.join(ROOT).join(&folder), sources, me) {
+        folder = format!("{base} ({n})");
+        n += 1;
+    }
+    folder
+}
+
+/// The folder the plan must use at `dest` now: None when its own folder is fine; otherwise (that folder is another
+/// PC's: a second PC on the same drive, or this PC's id changed with a new Windows) a folder of its own, where the run
+/// starts as a first backup. The other folder is left as it is, and stays in Restore. `others`: this PC's other plans'
+/// folders.
+pub fn own_folder(plan: &Plan, dest: &Path, me: &str, others: &[String]) -> Option<String> {
+    if usable(&plan.root(dest), &plan.sources, me) {
+        return None;
+    }
+    let base = safe_name(&plan.name);
+    let current = plan.root(dest);
+    Some(free_folder(dest, &base, &plan.sources, me, |f| dest.join(ROOT).join(f) == current || others.iter().any(|o| o.eq_ignore_ascii_case(f))))
+}
+
 // ───────────────────────── safety checks ─────────────────────────
 
 fn parts(p: &Path) -> Vec<String> {
@@ -745,8 +915,18 @@ pub fn check(plan: &Plan, dest: &Path) -> Result<(), Fail> {
 
 // ───────────────────────── a run ─────────────────────────
 
+/// A file bigger than this says how far its copy is.
+const BIG: u64 = 4 << 20;
+/// How much of a file may wait in Windows' memory while it is copied.
+const SETTLE: u64 = 64 << 20;
+
 struct Ctx<'a> {
+    plan: &'a Plan,
+    root: &'a Path,
+    now: u64,
     stop: &'a AtomicBool,
+    /// The destination rounds the dates of files.
+    coarse: bool,
     /// The plan's folder for the files being written (`SCRATCH`).
     tmp: PathBuf,
     verify: bool,
@@ -759,9 +939,58 @@ impl Ctx<'_> {
         self.stop.load(Ordering::Relaxed)
     }
 
+    /// The destination is full: removes what the plan's rules no longer keep, otherwise, when the plan allows it, its
+    /// oldest version. True: something went, the file is worth another try.
+    fn make_room(&mut self, progress: &mut dyn FnMut(&Progress)) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        progress(&Progress { phase: Phase::Cleaning, ..self.progress.clone() });
+        let n = prune(self.plan, self.root, self.now, None);
+        self.report.pruned += n;
+        if n > 0 {
+            return true;
+        }
+        let v = versions(self.root);
+        if self.plan.mode != Mode::Versions || !self.plan.make_room || v.len() <= KEPT || !remove_snapshot(&v[0].1) {
+            return false;
+        }
+        self.report.room += 1;
+        true
+    }
+
+    /// `link_or_copy`, making room when the destination is full.
+    fn link(&mut self, from: &Path, to: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> {
+        loop {
+            match link_or_copy(from, to, &self.tmp, self.stop) {
+                Err(Fail::DestFull) if self.make_room(progress) => {}
+                r => return r,
+            }
+        }
+    }
+
+    /// `copy_once`, making room when the destination is full.
+    fn copy(&mut self, it: &Item, dst: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> {
+        loop {
+            match self.copy_once(it, dst, progress) {
+                Err(Fail::DestFull) if self.make_room(progress) => {}
+                r => return r,
+            }
+        }
+    }
+
     /// Copies a source file; a source that cannot be read is noted and skipped (false). Fatal problems stop the run.
-    fn copy(&mut self, it: &Item, dst: &Path) -> Result<bool, Fail> {
-        match copy_file(&it.src, dst, Some(it.mtime), it.hidden, Some(&self.tmp), self.stop) {
+    fn copy_once(&mut self, it: &Item, dst: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> {
+        let mut now = Progress { current: it.src.display().to_string(), ..self.progress.clone() };
+        let before = now.bytes_done;
+        // (small files are counted when they are done: `tick`)
+        let mut said = |n: u64| {
+            if it.size > BIG {
+                now.bytes_done = before + n.min(it.size);
+                progress(&now);
+            }
+        };
+        match copy_telling(&it.src, dst, Some(it.mtime), it.hidden, Some(&self.tmp), self.stop, &mut said) {
             Ok((n, hash)) => {
                 self.report.copied += 1;
                 self.report.bytes += n;
@@ -812,16 +1041,33 @@ impl Ctx<'_> {
 /// Runs a plan once. `dest`: where the destination is now (the drive's letter may have changed); `stamp`: the name
 /// of this run ("2026-11-11 14-30-05", local time); `now`: unix time.
 pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Report, Fail> {
+    run_as(plan, dest, stamp, now, &machine(), stop, progress)
+}
+
+/// `run`, on the PC `me`.
+pub fn run_as(plan: &Plan, dest: &Path, stamp: &str, now: u64, me: &str, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Report, Fail> {
     check(plan, dest)?;
-    let keys = source_keys(&plan.sources);
+    let root = plan.root(dest);
+    let keys = source_keys(&plan.sources, &last_sources(&root, plan.mode));
     progress(&Progress::default());
     let scan = scan(plan, &keys, stop)?;
-    let root = plan.root(dest);
     let tmp = root.join(SCRATCH);
     for p in [dest.join(ROOT), root.clone(), root.join(VERSIONS), root.join(CURRENT), root.join(DELETED), tmp.clone()] {
         no_link(&p)?;
     }
+    // another PC's plan folder (one drive for two PCs, the same plan name): never touched
+    if !usable(&root, &plan.sources, me) {
+        return Err(Fail::OtherPc);
+    }
     fs::create_dir_all(&root).map_err(io_fail)?;
+    // one run at a time in this folder (the window, another app through the command line): the others wait
+    let _lock = lock(&root, stop)?;
+    if owner_of(&root).is_none()
+        && let Ok(b) = serde_json::to_vec_pretty(&Owner { machine: me.to_string() })
+    {
+        let _ = fs::write(root.join(OWNER), b);
+    }
+    finish_removals(&root);
     fs::create_dir_all(&tmp).map_err(io_fail)?;
     // what a run cut short (power cut, closed by force) was writing: the files of this folder, and only them
     for e in fs::read_dir(&tmp).into_iter().flatten().flatten() {
@@ -830,7 +1076,11 @@ pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, p
         }
     }
     let mut cx = Ctx {
+        plan,
+        root: &root,
+        now,
         stop,
+        coarse: crate::sys::coarse_dates(dest),
         tmp: tmp.clone(),
         verify: plan.verify,
         report: Report { stamp: stamp.to_string(), files: scan.files.len() as u64, errors: scan.errors.clone(), ..Default::default() },
@@ -849,7 +1099,7 @@ pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, p
         files: scan.files.len() as u64,
         bytes: cx.progress.bytes_total,
         complete: false,
-        deleted: String::new(),
+        ..Default::default()
     };
     let done = match plan.mode {
         Mode::Versions => run_versions(&root, &scan, &meta, &mut cx, progress),
@@ -860,11 +1110,48 @@ pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, p
     done?;
     cx.progress.phase = Phase::Cleaning;
     progress(&cx.progress);
-    cx.report.pruned = prune(plan, &root, now);
+    // (by its name: the clock of the PC may have gone back since the version before)
+    let made = root.join(VERSIONS).join(&cx.report.stamp);
+    cx.report.pruned += prune(plan, &root, now, Some(&made));
     Ok(cx.report)
 }
 
-/// Complete versions, oldest first: (folder name, path).
+/// Takes the plan folder for a run: the lock file, opened without sharing, until the run ends. Waits while another
+/// run holds it.
+fn lock(root: &Path, stop: &AtomicBool) -> Result<fs::File, Fail> {
+    use std::os::windows::fs::OpenOptionsExt;
+    loop {
+        match fs::File::options().read(true).write(true).create(true).truncate(false).share_mode(0).open(root.join(LOCK)) {
+            Ok(f) => return Ok(f),
+            // 32: ERROR_SHARING_VIOLATION, another run holds it
+            Err(e) if e.raw_os_error() == Some(32) => {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(Fail::Stopped);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            Err(e) => return Err(io_fail(e)),
+        }
+    }
+}
+
+/// The folder of each source in the last run, finished or not (`source_keys`).
+fn last_sources(root: &Path, mode: Mode) -> Vec<(String, PathBuf)> {
+    let vdir = root.join(VERSIONS);
+    let partial = fs::read_dir(&vdir).into_iter().flatten().flatten().find(|e| e.file_name().to_string_lossy().ends_with(PARTIAL)).map(|e| e.path());
+    let newest = versions(root).pop().map(|v| v.1);
+    let current = Some(root.join(CURRENT));
+    let order = if mode == Mode::Versions { [partial, newest, current] } else { [current, partial, newest] };
+    order.into_iter().flatten().find_map(|p| read_meta(&p)).map(|m| m.sources).unwrap_or_default()
+}
+
+/// When a snapshot was made (one that does not say it: when its folder last changed).
+fn made_at(p: &Path) -> u64 {
+    read_meta(p).map(|m| m.time).unwrap_or_else(|| fs::metadata(p).and_then(|m| m.modified()).map(unix).unwrap_or(0))
+}
+
+/// Complete versions, oldest first: (folder name, path). By the moment they were made: the names are in local time,
+/// which goes back at the end of the summer and in a plane flying west.
 fn versions(root: &Path) -> Vec<(String, PathBuf)> {
     let mut v: Vec<(String, PathBuf)> = fs::read_dir(root.join(VERSIONS))
         .into_iter()
@@ -872,10 +1159,33 @@ fn versions(root: &Path) -> Vec<(String, PathBuf)> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-        .filter(|(n, _)| !n.ends_with(PARTIAL))
+        .filter(|(n, _)| !n.ends_with(PARTIAL) && !n.ends_with(GOING))
         .collect();
-    v.sort();
+    v.sort_by_cached_key(|(n, p)| (made_at(p), n.clone()));
     v
+}
+
+/// Removes a version, or a folder of removed files: renamed first (`GOING`). False: it is still there, whole (a file
+/// of it is open).
+fn remove_snapshot(path: &Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return false };
+    let going = free_name(dir, &format!("{}{GOING}", name.to_string_lossy()));
+    if fs::rename(path, &going).is_err() {
+        return false;
+    }
+    let _ = fs::remove_dir_all(&going);
+    true
+}
+
+/// Ends the removals that were cut short.
+fn finish_removals(root: &Path) {
+    for dir in [root.join(VERSIONS), root.join(DELETED)] {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().ends_with(GOING) && e.file_type().is_ok_and(|t| t.is_dir()) {
+                let _ = fs::remove_dir_all(e.path());
+            }
+        }
+    }
 }
 
 /// A folder name not taken yet in `dir`.
@@ -930,6 +1240,10 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
     fs::create_dir_all(&work).map_err(io_fail)?;
     write_meta(&work, &wmeta);
     for d in &scan.dirs {
+        // (a resumed run: a file it wrote where the sources now have a folder is its own, it goes)
+        if fs::symlink_metadata(work.join(d)).is_ok_and(|m| m.is_file()) {
+            let _ = fs::remove_file(work.join(d));
+        }
         let _ = fs::create_dir_all(work.join(d));
         set_hidden(&work.join(d), scan.hidden_dirs.contains(&norm(d)));
     }
@@ -942,7 +1256,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
         let dst = work.join(&it.rel);
         // already done by the interrupted run
         if cx.report.resumed {
-            match same(&it.src, it.size, it.mtime, Some(it.hidden), &dst, cx.stop) {
+            match same(&it.src, it.size, it.mtime, Some(it.hidden), &dst, cx.coarse, cx.stop) {
                 Same::Yes | Same::YesButDate => {
                     cx.report.unchanged += 1;
                     cx.tick(it, progress);
@@ -957,7 +1271,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
         }
         let old = prev.as_ref().map(|p| p.join(&it.rel));
         let unchanged = match &old {
-            Some(o) => match same(&it.src, it.size, it.mtime, Some(it.hidden), o, cx.stop) {
+            Some(o) => match same(&it.src, it.size, it.mtime, Some(it.hidden), o, cx.coarse, cx.stop) {
                 Same::Yes => true,
                 Same::YesButDate => {
                     // same content: the shared copy takes the source's date (it is the same content in every version)
@@ -974,18 +1288,18 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             return Err(Fail::Stopped);
         }
         if unchanged && let Some(o) = &old {
-            if link_or_copy(o, &dst, &cx.tmp, cx.stop)? {
+            if cx.link(o, &dst, progress)? {
                 cx.report.unchanged += 1;
                 cx.report.linked += 1;
             } else {
-                cx.copy(it, &dst)?;
+                cx.copy(it, &dst, progress)?;
             }
-        } else if !cx.copy(it, &dst)? {
+        } else if !cx.copy(it, &dst, progress)? {
             // not readable now: the previous copy, if any, stays in this version
             if let Some(o) = &old
                 && o.is_file()
             {
-                let _ = link_or_copy(o, &dst, &cx.tmp, cx.stop);
+                let _ = cx.link(o, &dst, progress);
             }
         }
         cx.tick(it, progress);
@@ -1019,7 +1333,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             }
             if under(&n, &scan.unreadable) {
                 // a folder that could not be read: its last copy carries on
-                let _ = link_or_copy(&prev.join(&rel), &work.join(&rel), &cx.tmp, cx.stop);
+                let _ = cx.link(&prev.join(&rel), &work.join(&rel), progress);
                 continue;
             }
             removed.push(rel);
@@ -1043,7 +1357,7 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
             if cx.stopped() {
                 return Err(Fail::Stopped);
             }
-            if link_or_copy(&prev.join(rel), &ddir.join(rel), &cx.tmp, cx.stop)? {
+            if cx.link(&prev.join(rel), &ddir.join(rel), progress)? {
                 cx.report.removed += 1;
             }
             cx.progress.current = prev.join(rel).display().to_string();
@@ -1051,7 +1365,9 @@ fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &
         }
         write_meta(&ddir, &Meta { complete: true, files: files_under(&ddir).len() as u64, ..meta.clone() });
     }
-    write_meta(&work, &Meta { complete: true, ..meta.clone() });
+    // (a run that carried on counts only its own part: the restore page then compares the two versions itself)
+    let known = |n: u64| (!cx.report.resumed).then_some(n);
+    write_meta(&work, &Meta { complete: true, changed: known(cx.report.copied), removed: known(cx.report.removed), ..meta.clone() });
     let fin = free_name(&vdir, &meta.stamp);
     fs::rename(&work, &fin).map_err(io_fail)?;
     if let Some(n) = fin.file_name() {
@@ -1091,13 +1407,23 @@ fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mu
     let mut seen: HashSet<String> = HashSet::with_capacity(scan.files.len());
     let mut deleted: Option<PathBuf> = None;
     let mut removed = 0u64;
+    // a file where the sources now have a folder: it goes to "deleted" first, so the folder can be made
+    for d in &scan.dirs {
+        let at = cur.join(d);
+        if fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
+            let del = deleted.get_or_insert_with(|| free_name(&root.join(DELETED), &meta.stamp)).clone();
+            if move_aside(&at, &del.join(d)) {
+                removed += 1;
+            }
+        }
+    }
     for it in &scan.files {
         if cx.stopped() {
             return Err(Fail::Stopped);
         }
         seen.insert(norm(&it.rel));
         let dst = cur.join(&it.rel);
-        match same(&it.src, it.size, it.mtime, Some(it.hidden), &dst, cx.stop) {
+        match same(&it.src, it.size, it.mtime, Some(it.hidden), &dst, cx.coarse, cx.stop) {
             Same::Yes => cx.report.unchanged += 1,
             Same::YesButDate => {
                 if let Ok(f) = fs::File::options().write(true).open(&dst) {
@@ -1116,7 +1442,7 @@ fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mu
                         removed += files_under(&d.join(&it.rel)).len() as u64;
                     }
                 }
-                cx.copy(it, &dst)?;
+                cx.copy(it, &dst, progress)?;
             }
         }
         cx.tick(it, progress);
@@ -1175,21 +1501,21 @@ fn move_aside(from: &Path, to: &Path) -> bool {
 }
 
 /// Applies the retention rules; returns how many folders were removed. Only folders inside the plan's own folder at
-/// the destination are ever removed, and the newest version always stays.
-fn prune(plan: &Plan, root: &Path, now: u64) -> u64 {
+/// the destination are ever removed, and the newest version always stays, as does the one just `made`.
+fn prune(plan: &Plan, root: &Path, now: u64, made: Option<&Path>) -> u64 {
     let mut n = 0;
     if plan.mode == Mode::Versions {
         let v = versions(root);
         let count = v.len();
         for (i, (name, path)) in v.iter().enumerate() {
-            if i + 1 == count {
-                break;
+            if i + 1 == count || made == Some(path.as_path()) {
+                continue;
             }
             let newer = count - i - 1;
             let time = read_meta(path).map(|m| m.time).unwrap_or(now);
             let too_many = plan.keep_versions > 0 && newer >= plan.keep_versions as usize;
             let too_old = plan.keep_days > 0 && now.saturating_sub(time) > plan.keep_days as u64 * 86_400;
-            if (too_many || too_old) && path.starts_with(root.join(VERSIONS)) && !name.is_empty() && fs::remove_dir_all(path).is_ok() {
+            if (too_many || too_old) && path.starts_with(root.join(VERSIONS)) && !name.is_empty() && remove_snapshot(path) {
                 n += 1;
             }
         }
@@ -1198,7 +1524,7 @@ fn prune(plan: &Plan, root: &Path, now: u64) -> u64 {
         for e in fs::read_dir(root.join(DELETED)).into_iter().flatten().flatten() {
             let p = e.path();
             let time = read_meta(&p).map(|m| m.time).unwrap_or(now);
-            if p.is_dir() && now.saturating_sub(time) > plan.deleted_days as u64 * 86_400 && fs::remove_dir_all(&p).is_ok() {
+            if p.is_dir() && now.saturating_sub(time) > plan.deleted_days as u64 * 86_400 && remove_snapshot(&p) {
                 n += 1;
             }
         }
@@ -1224,6 +1550,9 @@ pub struct Snapshot {
     pub files: u64,
     /// False for a mirror whose last run was interrupted: partly updated.
     pub complete: bool,
+    /// Files written and files gone since the version before, when the version says so.
+    pub changed: Option<u64>,
+    pub removed: Option<u64>,
 }
 
 /// What can be restored from a plan's folder, newest first.
@@ -1235,21 +1564,32 @@ pub fn snapshots(root: &Path) -> Vec<Snapshot> {
             None => (fs::metadata(p).and_then(|m| m.modified()).map(unix).unwrap_or(0), 0, true),
         }
     };
+    let none = (None, None);
     for (name, path) in versions(root) {
         let (time, files, _) = time_of(&path);
+        let (changed, removed) = read_meta(&path).map_or(none, |m| (m.changed, m.removed));
         // (only a finished run is renamed from .partial to its date)
-        out.push(Snapshot { kind: Kind::Version, stamp: name, time, path, files, complete: true });
+        out.push(Snapshot { kind: Kind::Version, stamp: name, time, path, files, complete: true, changed, removed });
     }
     let cur = root.join(CURRENT);
     if fs::symlink_metadata(&cur).is_ok_and(|m| m.is_dir()) {
         let (time, files, complete) = time_of(&cur);
-        out.push(Snapshot { kind: Kind::Mirror, stamp: CURRENT.into(), time, path: cur, files, complete });
+        out.push(Snapshot { kind: Kind::Mirror, stamp: CURRENT.into(), time, path: cur, files, complete, changed: None, removed: None });
     }
     for e in fs::read_dir(root.join(DELETED)).into_iter().flatten().flatten() {
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
+        if e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().ends_with(GOING) {
             // (whole files moved aside: what an interrupted run put there is complete in itself)
             let (time, files, _) = time_of(&e.path());
-            out.push(Snapshot { kind: Kind::Deleted, stamp: e.file_name().to_string_lossy().into_owned(), time, path: e.path(), files, complete: true });
+            out.push(Snapshot {
+                kind: Kind::Deleted,
+                stamp: e.file_name().to_string_lossy().into_owned(),
+                time,
+                path: e.path(),
+                files,
+                complete: true,
+                changed: None,
+                removed: None,
+            });
         }
     }
     out.sort_by(|a, b| b.time.cmp(&a.time).then(b.stamp.cmp(&a.stamp)));
@@ -1287,6 +1627,171 @@ pub fn list(dir: &Path) -> Vec<Entry> {
     out
 }
 
+/// What the plan's folder at the destination holds, read quickly (one list, one small file).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub versions: u64,
+    /// Files and bytes of the newest copy.
+    pub files: u64,
+    pub bytes: u64,
+}
+
+pub fn held(root: &Path) -> Held {
+    let v = versions(root);
+    let newest = v.last().map(|(_, p)| p.clone()).unwrap_or_else(|| root.join(CURRENT));
+    let m = read_meta(&newest).unwrap_or_default();
+    Held { versions: v.len() as u64, files: m.files, bytes: m.bytes }
+}
+
+/// What became of a file between two versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    New,
+    Changed,
+    Removed,
+}
+
+/// A file found in the backups: its path inside `snap`, the snapshot that holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub rel: PathBuf,
+    pub size: u64,
+    pub modified: u64,
+    pub change: Option<Change>,
+    pub snap: PathBuf,
+}
+
+/// Every file of a snapshot with its size and date (links are not followed). None when stopped.
+fn tree(root: &Path, stop: &AtomicBool) -> Option<Vec<(PathBuf, u64, u64)>> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), PathBuf::new())];
+    while let Some((dir, rel)) = stack.pop() {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_symlink() || (rel.as_os_str().is_empty() && name == META) {
+                continue;
+            }
+            if ft.is_dir() {
+                stack.push((e.path(), rel.join(&name)));
+            } else if let Ok(m) = e.metadata() {
+                out.push((rel.join(&name), m.len(), m.modified().map(unix).unwrap_or(0)));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The files that differ between a version and the one before it (`prev`; none: everything is new), by path. A file
+/// that did not change is shared by the two versions: same size, same date. None when stopped.
+pub fn changes(snap: &Path, prev: Option<&Path>, stop: &AtomicBool) -> Option<Vec<Found>> {
+    let mut before: std::collections::HashMap<String, (PathBuf, u64, u64)> = std::collections::HashMap::new();
+    if let Some(p) = prev {
+        before.extend(tree(p, stop)?.into_iter().map(|(rel, size, at)| (norm(&rel), (rel, size, at))));
+    }
+    let mut out = Vec::new();
+    for (rel, size, modified) in tree(snap, stop)? {
+        let change = match before.remove(&norm(&rel)) {
+            // (a FAT drive keeps dates to two seconds)
+            Some((_, s, at)) if s == size && at.abs_diff(modified) <= 2 => continue,
+            Some(_) => Change::Changed,
+            None => Change::New,
+        };
+        out.push(Found { rel, size, modified, change: Some(change), snap: snap.to_path_buf() });
+    }
+    // what is gone is still in the version before
+    if let Some(p) = prev {
+        out.extend(before.into_values().map(|(rel, size, modified)| Found { rel, size, modified, change: Some(Change::Removed), snap: p.to_path_buf() }));
+    }
+    out.sort_by_cached_key(|f| norm(&f.rel));
+    Some(out)
+}
+
+/// Looks for files by name in all that is kept: the newest copy, and the files gone from the sources since. That is
+/// every name the backups know without reading every version (they share their files); the other contents of a file
+/// come from `history`. `snaps`: as `snapshots` gives them, newest first. None when stopped.
+pub fn find(query: &str, snaps: &[Snapshot], limit: usize, stop: &AtomicBool) -> Option<Vec<Found>> {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
+    if words.is_empty() {
+        return Some(Vec::new());
+    }
+    let newest = snaps.iter().find(|s| s.kind != Kind::Deleted);
+    let gone = snaps.iter().filter(|s| s.kind == Kind::Deleted);
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for s in newest.into_iter().chain(gone) {
+        for (rel, size, modified) in tree(&s.path, stop)? {
+            let name = rel.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if words.iter().all(|w| name.contains(w.as_str())) && seen.insert(norm(&rel)) {
+                let change = (s.kind == Kind::Deleted).then_some(Change::Removed);
+                out.push(Found { rel, size, modified, change, snap: s.path.clone() });
+            }
+        }
+    }
+    // the names that start with what was typed first
+    out.sort_by_cached_key(|f| {
+        let name = f.rel.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        (!name.starts_with(words[0].as_str()), name, norm(&f.rel))
+    });
+    out.truncate(limit);
+    Some(out)
+}
+
+/// The plan that backs up a file or a folder of this PC (its place in the list): the one whose folder is the nearest.
+pub fn plan_of(plans: &[Plan], path: &Path) -> Option<usize> {
+    let p = parts(path);
+    let depth = |plan: &Plan| plan.sources.iter().map(|s| parts(s)).filter(|s| inside(&p, s)).map(|s| s.len()).max();
+    plans.iter().enumerate().filter_map(|(i, plan)| Some((depth(plan)?, std::cmp::Reverse(i)))).max().map(|(_, i)| i.0)
+}
+
+/// Where a file or a folder of this PC is in the backups: the newest snapshot that holds it (its place in `snaps`) and
+/// its path there. `sources`: the plan's folders.
+pub fn locate(snaps: &[Snapshot], sources: &[PathBuf], path: &Path) -> Option<(usize, PathBuf)> {
+    let p = parts(path);
+    // (the files removed from the sources are looked at last)
+    let mut order: Vec<usize> = (0..snaps.len()).collect();
+    order.sort_by_key(|&i| (snaps[i].kind == Kind::Deleted, i));
+    order.into_iter().find_map(|i| {
+        origins(&snaps[i].path, sources).into_iter().filter(|(_, from)| inside(&p, &parts(from))).find_map(|(key, from)| {
+            let below = path.components().count().checked_sub(from.components().count())?;
+            let rel: PathBuf = std::iter::once(PathBuf::from(key))
+                .chain(path.components().rev().take(below).collect::<Vec<_>>().into_iter().rev().map(|c| c.as_os_str().into()))
+                .collect();
+            (plain(&rel) && fs::symlink_metadata(snaps[i].path.join(&rel)).is_ok_and(|m| !m.file_type().is_symlink())).then_some((i, rel))
+        })
+    })
+}
+
+/// The different contents kept of one file, newest first: (its place in `snaps`, size, date). Each is given by the
+/// newest snapshot that holds it.
+pub fn history(snaps: &[Snapshot], rel: &Path) -> Vec<(usize, u64, u64)> {
+    if !plain(rel) {
+        return Vec::new();
+    }
+    let mut out: Vec<(usize, u64, u64)> = Vec::new();
+    for (i, s) in snaps.iter().enumerate() {
+        let Ok(m) = fs::symlink_metadata(s.path.join(rel)) else { continue };
+        // (a link on the way was not made by a backup: nothing is read through it)
+        let mut way = s.path.clone();
+        let linked = rel.components().any(|c| {
+            way.push(c);
+            is_link(&way)
+        });
+        if !m.is_file() || linked {
+            continue;
+        }
+        let (size, at) = (m.len(), m.modified().map(unix).unwrap_or(0));
+        if !out.iter().any(|o| o.1 == size && o.2.abs_diff(at) <= 2) {
+            out.push((i, size, at));
+        }
+    }
+    out.sort_by_key(|o| std::cmp::Reverse(o.2));
+    out
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     /// Where it came from: each folder of the snapshot and its place on this PC, as `origins` gives them.
@@ -1302,6 +1807,8 @@ pub struct Restored {
     pub same: u64,
     /// Different files that were there: kept under another name, next to it.
     pub kept: u64,
+    /// Asked to stop: what was put back stays.
+    pub stopped: bool,
     pub to: PathBuf,
     pub errors: Vec<(String, String)>,
 }
@@ -1370,9 +1877,27 @@ pub fn shown(s: &str) -> String {
         .collect()
 }
 
+/// Gives a file written under a temporary name its real one. A file that has that name is kept first, under another
+/// (`aside`). If anything fails the name still holds what it held. True: a file was kept.
+fn put_in_place(part: &Path, dst: &Path, aside: &str) -> io::Result<bool> {
+    let kept = dst.exists().then(|| aside_name(dst, aside));
+    let r = match &kept {
+        Some(k) => fs::rename(dst, k).map_err(|_| io::Error::other("could not keep the file that is there")).and_then(|_| {
+            fs::rename(part, dst).inspect_err(|_| {
+                let _ = fs::rename(k, dst);
+            })
+        }),
+        None => fs::rename(part, dst),
+    };
+    if r.is_err() {
+        let _ = fs::remove_file(part);
+    }
+    r.map(|_| kept.is_some())
+}
+
 /// Puts a file or a folder of a snapshot back. Nothing is overwritten: a different file already there is renamed
-/// first ("… (before restore <label>)"), an identical one is left alone.
-pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicBool) -> Result<Restored, Fail> {
+/// ("… (before restore <label>)") once the one to restore is whole on the disk, an identical one is left alone.
+pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Restored, Fail> {
     if !plain(rel) {
         return Err(Fail::Io("not in the backup".into()));
     }
@@ -1389,7 +1914,9 @@ pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicB
         return Err(Fail::Io("not in the backup".into()));
     }
     let mut out = Restored { to: target.clone(), ..Default::default() };
-    let list: Vec<(PathBuf, u64)> = if from.is_dir() { files_under(&from) } else { vec![(PathBuf::new(), 0)] };
+    let list: Vec<(PathBuf, u64)> = if from.is_dir() { files_under(&from) } else { vec![(PathBuf::new(), fs::metadata(&from).map(|m| m.len()).unwrap_or(0))] };
+    let mut prog = Progress { phase: Phase::Copying, total: list.len() as u64, bytes_total: list.iter().map(|f| f.1).sum(), ..Default::default() };
+    progress(&prog);
     if from.is_dir() {
         // the folders come back too, the empty ones included; a folder made here is hidden when the saved one is
         // (parents first: `dirs_under` gives a folder before what it holds)
@@ -1404,9 +1931,15 @@ pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicB
         }
     }
     let aside = format!("before restore {label}");
-    for (r, _) in list {
+    let (mut files_seen, mut bytes_seen) = (0u64, 0u64);
+    for (r, size) in list {
+        // (what came before this file is done, however it went)
+        (prog.done, prog.bytes_done) = (files_seen, bytes_seen);
+        files_seen += 1;
+        bytes_seen += size;
         if stop.load(Ordering::Relaxed) {
-            return Err(Fail::Stopped);
+            out.stopped = true;
+            break;
         }
         let (src, dst) = if r.as_os_str().is_empty() { (from.clone(), target.clone()) } else { (from.join(&r), target.join(&r)) };
         let md = match fs::metadata(&src) {
@@ -1417,24 +1950,36 @@ pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicB
             }
         };
         let mtime = md.modified().ok();
+        prog.current = dst.display().to_string();
+        progress(&prog);
         if dst.exists() {
-            match same(&src, md.len(), mtime.unwrap_or(UNIX_EPOCH), None, &dst, stop) {
+            match same(&src, md.len(), mtime.unwrap_or(UNIX_EPOCH), None, &dst, false, stop) {
                 Same::Yes | Same::YesButDate => {
                     out.same += 1;
                     continue;
                 }
-                Same::No => {
-                    if dst.is_dir() || fs::rename(&dst, aside_name(&dst, &aside)).is_err() {
-                        out.errors.push((dst.display().to_string(), "could not keep the file that is there".into()));
-                        continue;
-                    }
-                    out.kept += 1;
+                Same::No if dst.is_dir() => {
+                    out.errors.push((dst.display().to_string(), "could not keep the file that is there".into()));
+                    continue;
                 }
+                Same::No => {}
             }
         }
-        match copy_file(&src, &dst, mtime, hidden(&md), None, stop) {
-            Ok(_) => out.files += 1,
-            Err(CopyErr::Stopped) => return Err(Fail::Stopped),
+        let mut said = |n: u64| {
+            prog.bytes_done = bytes_seen - size + n.min(size);
+            progress(&prog);
+        };
+        let done =
+            write_part(&src, &dst, mtime, hidden(&md), None, stop, &mut said).and_then(|(part, _, _)| put_in_place(&part, &dst, &aside).map_err(CopyErr::Dest));
+        match done {
+            Ok(kept) => {
+                out.files += 1;
+                out.kept += kept as u64;
+            }
+            Err(CopyErr::Stopped) => {
+                out.stopped = true;
+                break;
+            }
             Err(CopyErr::Source(e) | CopyErr::Dest(e)) => out.errors.push((dst.display().to_string(), e.to_string())),
         }
     }
@@ -1447,6 +1992,241 @@ mod tests {
     use std::{sync::atomic::AtomicUsize, time::Duration};
 
     static N: AtomicUsize = AtomicUsize::new(0);
+
+    thread_local! {
+        /// The next writes of this test that find the disk full.
+        static FULL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Called before each write of a copy.
+    pub(super) fn disk_full() -> io::Result<()> {
+        FULL.with(|f| match f.get() {
+            0 => Ok(()),
+            n => {
+                f.set(n - 1);
+                Err(io::Error::from_raw_os_error(112))
+            }
+        })
+    }
+
+    /// Names of the versions kept, oldest first.
+    fn kept(s: &Setup) -> Vec<String> {
+        versions(&s.plan.root(&s.dest)).into_iter().map(|v| v.0).collect()
+    }
+
+    /// Five versions, each with its own `a.txt`, then a sixth content waiting for its backup.
+    fn five() -> Setup {
+        let s = setup(Mode::Versions);
+        for i in 1..=5 {
+            put(&s.src.join("a.txt"), &format!("alpha {i}"));
+            go(&s, &format!("v{i}"), 1000 * i);
+        }
+        put(&s.src.join("a.txt"), "alpha 6");
+        s
+    }
+
+    #[test]
+    fn a_full_disk_frees_what_the_plan_no_longer_keeps_and_carries_on() {
+        let mut s = five();
+        s.plan.keep_versions = 2;
+        FULL.set(1);
+        let r = go(&s, "v6", 6000);
+        assert_eq!((r.pruned, r.room, r.errors.len()), (4, 0, 0));
+        assert_eq!(kept(&s), vec!["v5", "v6"]);
+        assert_eq!(read(&vdir(&s, "v6").join("a.txt")), "alpha 6");
+        assert_eq!(read(&vdir(&s, "v5").join("a.txt")), "alpha 5");
+        assert_eq!(read(&vdir(&s, "v6").join("sub/deep/c.txt")), "charlie", "shared files survive");
+    }
+
+    #[test]
+    fn a_full_disk_never_costs_a_version_the_plan_keeps_unless_asked() {
+        let mut s = five();
+        let stop = AtomicBool::new(false);
+        FULL.set(u32::MAX);
+        assert_eq!(run(&s.plan, &s.dest, "v6", 6000, &stop, &mut |_| {}), Err(Fail::DestFull));
+        assert_eq!(kept(&s), vec!["v1", "v2", "v3", "v4", "v5"]);
+        let root = s.plan.root(&s.dest);
+        assert!(!files_under(&root).iter().any(|(f, _)| f.to_string_lossy().ends_with(PART)), "no half-written file stays");
+        // asked: the oldest go, one at a time, no more than needed; the interrupted run is carried on
+        s.plan.make_room = true;
+        FULL.set(2);
+        let r = go(&s, "v6", 6000);
+        assert_eq!((r.room, r.pruned), (2, 0));
+        assert_eq!(kept(&s), vec!["v3", "v4", "v5", "v6"]);
+        assert_eq!(read(&vdir(&s, "v6").join("a.txt")), "alpha 6");
+        // never the last three, however full the disk is
+        put(&s.src.join("a.txt"), "alpha 7");
+        FULL.set(u32::MAX);
+        assert_eq!(run(&s.plan, &s.dest, "v7", 7000, &stop, &mut |_| {}), Err(Fail::DestFull));
+        assert_eq!(kept(&s), vec!["v4", "v5", "v6"]);
+        assert_eq!(read(&vdir(&s, "v4").join("a.txt")), "alpha 4");
+        FULL.set(0);
+    }
+
+    #[test]
+    fn a_drive_that_rounds_the_dates_is_not_read_again() {
+        let t = Tmp::new();
+        let (a, b) = (t.0.join("a.bin"), t.0.join("b.bin"));
+        put(&a, "same size 1");
+        put(&b, "same size 2");
+        let at = UNIX_EPOCH + Duration::from_millis(1_700_000_001_300);
+        fs::File::options().write(true).open(&a).unwrap().set_modified(at).unwrap();
+        set_time(&b, 1_700_000_002);
+        // (stopped: a file that would be read answers No)
+        let stop = AtomicBool::new(true);
+        assert!(matches!(same(&a, 11, at, None, &b, true, &stop), Same::Yes));
+        assert!(matches!(same(&a, 11, at, None, &b, false, &stop), Same::No));
+        set_time(&b, 1_700_000_005);
+        assert!(matches!(same(&a, 11, at, None, &b, true, &stop), Same::No), "four seconds: another date");
+        // Windows' own drive is NTFS: its dates are exact
+        assert!(!crate::sys::coarse_dates(Path::new(&format!("{}\\", std::env::var("SystemDrive").unwrap_or("C:".into())))));
+    }
+
+    #[test]
+    fn the_newest_version_is_the_last_one_made_whatever_its_name() {
+        let mut s = setup(Mode::Versions);
+        go(&s, "2026-10-25 02-50-00", 1000);
+        put(&s.src.join("a.txt"), "alpha 2");
+        // the clocks went back: an earlier name, a later moment
+        go(&s, "2026-10-25 02-10-00", 2000);
+        assert_eq!(kept(&s), vec!["2026-10-25 02-50-00", "2026-10-25 02-10-00"]);
+        assert_eq!(held(&s.plan.root(&s.dest)).versions, 2);
+        s.plan.keep_versions = 1;
+        // nothing changed since the newest: everything is shared with it
+        let r = go(&s, "2026-10-25 02-20-00", 3000);
+        assert_eq!((r.copied, r.linked), (0, 3));
+        assert_eq!(kept(&s), vec!["2026-10-25 02-20-00"]);
+        // a PC whose clock is wrong: the version just made stays
+        put(&s.src.join("a.txt"), "alpha 3");
+        go(&s, "2001-01-01 00-00-00", 5);
+        assert!(kept(&s).contains(&"2001-01-01 00-00-00".to_string()));
+        assert_eq!(read(&vdir(&s, "2001-01-01 00-00-00").join("a.txt")), "alpha 3");
+    }
+
+    #[test]
+    fn taking_a_source_out_never_moves_another_into_its_folder() {
+        for mode in [Mode::Mirror, Mode::Versions] {
+            let t = Tmp::new();
+            let (a, b, c) = (t.0.join("one").join("Photos"), t.0.join("two").join("Photos"), t.0.join("three").join("Photos"));
+            put(&a.join("x.jpg"), "a");
+            put(&b.join("y.jpg"), "b");
+            put(&c.join("z.jpg"), "c");
+            let dest = t.0.join("dest");
+            fs::create_dir_all(&dest).unwrap();
+            let mut plan = Plan { name: "P".into(), sources: vec![a, b.clone()], dest: dest.clone(), mode, ..Default::default() };
+            let stop = AtomicBool::new(false);
+            run(&plan, &dest, "r1", 1000, &stop, &mut |_| {}).unwrap();
+            plan.sources = vec![b.clone()];
+            let r = run(&plan, &dest, "r2", 2000, &stop, &mut |_| {}).unwrap();
+            assert_eq!((r.copied, r.unchanged, r.removed), (0, 1, 1), "{mode:?}: only the source taken out goes to the removed files");
+            let snap = if mode == Mode::Mirror { plan.root(&dest).join(CURRENT) } else { plan.root(&dest).join(VERSIONS).join("r2") };
+            assert_eq!(read(&snap.join("Photos (2)/y.jpg")), "b");
+            assert_eq!(read(&plan.root(&dest).join(DELETED).join("r2").join("Photos/x.jpg")), "a");
+            // a new source of the same name takes the free one
+            plan.sources = vec![c, b];
+            run(&plan, &dest, "r3", 3000, &stop, &mut |_| {}).unwrap();
+            let snap = if mode == Mode::Mirror { snap } else { plan.root(&dest).join(VERSIONS).join("r3") };
+            assert_eq!((read(&snap.join("Photos (2)/y.jpg")), read(&snap.join("Photos/z.jpg"))), ("b".into(), "c".into()));
+        }
+        // names written by someone else at the destination are not followed
+        let p = PathBuf::from(r"C:\Photos");
+        for bad in ["..", r"..\..\x", r"C:\Windows", "a/b", "", META] {
+            assert_eq!(source_keys(std::slice::from_ref(&p), &[(bad.into(), p.clone())]), vec!["Photos"], "{bad}");
+        }
+        assert_eq!(
+            source_keys(&[p.clone(), PathBuf::from(r"D:\Photos")], &[("X".into(), p.clone()), ("X".into(), PathBuf::from(r"D:\Photos"))]),
+            vec!["X", "Photos"]
+        );
+    }
+
+    #[test]
+    fn a_file_of_the_pc_is_found_in_the_backups() {
+        let s = five();
+        fs::remove_file(s.src.join("sub/b.txt")).unwrap();
+        go(&s, "v6", 6000);
+        let snaps = snapshots(&s.plan.root(&s.dest));
+        let at = |rel: &str| locate(&snaps, &s.plan.sources, &s.src.join(rel)).map(|(i, r)| (snaps[i].stamp.clone(), norm(&r)));
+        assert_eq!(at("a.txt"), Some(("v6".into(), "documents/a.txt".into())));
+        assert_eq!(at("sub/b.txt"), Some(("v5".into(), "documents/sub/b.txt".into())), "gone since: the newest version that has it");
+        assert_eq!(at("sub"), Some(("v6".into(), "documents/sub".into())));
+        assert_eq!(at("nowhere.txt"), None);
+        assert_eq!(locate(&snaps, &s.plan.sources, &s.src), Some((0, PathBuf::from("Documents"))));
+        assert_eq!(locate(&snaps, &s.plan.sources, &s.dest), None);
+        // the plan whose folder is the nearest
+        let inner = Plan { sources: vec![s.src.join("SUB")], ..Default::default() };
+        let plans = [s.plan.clone(), inner];
+        assert_eq!((plan_of(&plans, &s.src.join("sub/x.txt")), plan_of(&plans, &s.src.join("a.txt")), plan_of(&plans, &s.dest)), (Some(1), Some(0), None));
+    }
+
+    #[test]
+    fn a_removal_cut_short_never_passes_for_a_version() {
+        let mut s = five();
+        let root = s.plan.root(&s.dest);
+        // cut short: renamed, some of its files gone
+        fs::rename(root.join(VERSIONS).join("v1"), root.join(VERSIONS).join(format!("v1{GOING}"))).unwrap();
+        fs::create_dir_all(root.join(DELETED).join(format!("d1{GOING}"))).unwrap();
+        assert_eq!(kept(&s), vec!["v2", "v3", "v4", "v5"]);
+        assert_eq!(snapshots(&root).len(), 4);
+        go(&s, "v6", 6000);
+        assert!(!root.join(VERSIONS).join(format!("v1{GOING}")).exists() && !root.join(DELETED).join(format!("d1{GOING}")).exists());
+        // a version of which a file is open stays whole
+        use std::os::windows::fs::OpenOptionsExt;
+        let open = fs::File::options().read(true).share_mode(1).open(vdir(&s, "v2").join("a.txt")).unwrap();
+        s.plan.keep_versions = 1;
+        assert_eq!(prune(&s.plan, &root, 7000, None), 3);
+        assert_eq!(kept(&s), vec!["v2", "v6"]);
+        assert_eq!(read(&vdir(&s, "v2").join("sub/b.txt")), "bravo");
+        drop(open);
+        assert_eq!(prune(&s.plan, &root, 7000, None), 1);
+    }
+
+    #[test]
+    fn a_restore_that_fails_leaves_the_file_in_place() {
+        let s = setup(Mode::Versions);
+        go(&s, "v1", 1000);
+        put(&s.src.join("a.txt"), "alpha now");
+        let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
+        let here = Target::Original(origins(&snap, &s.plan.sources));
+        let stop = AtomicBool::new(false);
+        let names = |d: &Path| list(d).into_iter().map(|e| e.name).collect::<Vec<_>>();
+        let before = names(&s.src);
+        FULL.set(1);
+        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop, &mut |_| {}).unwrap();
+        assert_eq!((r.files, r.kept, r.errors.len()), (0, 0, 1));
+        assert_eq!(read(&s.src.join("a.txt")), "alpha now");
+        assert_eq!(names(&s.src), before, "nothing is left behind");
+        // the file in place is held by a program: it stays, nothing half done
+        use std::os::windows::fs::OpenOptionsExt;
+        let open = fs::File::options().read(true).share_mode(1).open(s.src.join("a.txt")).unwrap();
+        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop, &mut |_| {}).unwrap();
+        assert_eq!((r.files, r.kept, r.errors.len()), (0, 0, 1));
+        drop(open);
+        assert_eq!((read(&s.src.join("a.txt")), names(&s.src)), ("alpha now".into(), before));
+    }
+
+    #[test]
+    fn a_restore_says_how_far_it_is_and_stops_when_asked() {
+        let s = setup(Mode::Versions);
+        for i in 0..10 {
+            put(&s.src.join(format!("many/f{i}.txt")), "0123456789");
+        }
+        go(&s, "v1", 1000);
+        let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
+        let out = s.dest.with_file_name("Restored");
+        let stop = AtomicBool::new(false);
+        let mut last = Progress::default();
+        let r = restore(&snap, Path::new("Documents/many"), &Target::Folder(out.clone()), "v1", &stop, &mut |p| {
+            assert!(p.bytes_done >= last.bytes_done && p.bytes_done <= p.bytes_total);
+            last = p.clone();
+            if p.done == 4 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert_eq!((last.total, last.bytes_total), (10, 100));
+        assert!(r.stopped && r.files == 4, "{r:?}");
+        assert_eq!(files_under(&out).len(), 4, "whole files only");
+    }
 
     /// A fresh folder in the system's temp folder (removed at the end of the test).
     struct Tmp(PathBuf);
@@ -1502,6 +2282,82 @@ mod tests {
 
     fn vdir(s: &Setup, stamp: &str) -> PathBuf {
         s.plan.root(&s.dest).join(VERSIONS).join(stamp).join("Documents")
+    }
+
+    /// The cost of putting each copy on the disk before it takes its name: `cargo test -p plume-backup --profile fast
+    /// many_small_files -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn many_small_files() {
+        let s = setup(Mode::Versions);
+        for i in 0..3000 {
+            put(&s.src.join(format!("many/{}/f{i}.txt", i % 30)), "a small file");
+        }
+        let t0 = std::time::Instant::now();
+        let r = go(&s, "2026-01-01 10-00-00", 1000);
+        eprintln!("{} files copied in {:.2} s", r.copied, t0.elapsed().as_secs_f64());
+    }
+
+    #[test]
+    fn a_file_that_became_a_folder_is_backed_up_in_the_same_run() {
+        let s = setup(Mode::Mirror);
+        go(&s, "m1", 1000);
+        fs::remove_file(s.src.join("a.txt")).unwrap();
+        put(&s.src.join("a.txt/inner.txt"), "inside");
+        let r = go(&s, "m2", 2000);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let cur = s.plan.root(&s.dest).join(CURRENT).join("Documents");
+        assert_eq!(read(&cur.join("a.txt/inner.txt")), "inside");
+        assert_eq!(read(&s.plan.root(&s.dest).join(DELETED).join("m2").join("Documents").join("a.txt")), "alpha");
+    }
+
+    #[test]
+    fn a_plan_folder_belongs_to_one_pc() {
+        let s = setup(Mode::Mirror);
+        let stop = AtomicBool::new(false);
+        run_as(&s.plan, &s.dest, "m1", 1000, "pc-a", &stop, &mut |_| {}).unwrap();
+        let root = s.plan.root(&s.dest);
+        assert_eq!(owner_of(&root).as_deref(), Some("pc-a"));
+        // the same plan name on another PC: refused, nothing touched
+        let other = Plan { sources: vec![s.dest.parent().unwrap().join("Other")], ..s.plan.clone() };
+        fs::create_dir_all(&other.sources[0]).unwrap();
+        assert_eq!(run_as(&other, &s.dest, "m2", 2000, "pc-b", &stop, &mut |_| {}), Err(Fail::OtherPc));
+        assert_eq!(read(&root.join(CURRENT).join("Documents").join("a.txt")), "alpha");
+        // a new plan there gets its own folder; a plan whose folder turns out to be another PC's takes one by itself
+        assert_eq!(free_folder(&s.dest, "Docs", &other.sources, "pc-b", |_| false), "Docs (2)");
+        assert_eq!(own_folder(&other, &s.dest, "pc-b", &[]).as_deref(), Some("Docs (2)"));
+        assert_eq!(own_folder(&other, &s.dest, "pc-b", &["Docs (2)".into()]).as_deref(), Some("Docs (3)"));
+        assert_eq!(own_folder(&s.plan, &s.dest, "pc-a", &[]), None);
+        let moved = Plan { folder: own_folder(&other, &s.dest, "pc-b", &[]).unwrap(), ..other.clone() };
+        assert!(run_as(&moved, &s.dest, "m2", 2000, "pc-b", &stop, &mut |_| {}).is_ok(), "a first backup in its own folder");
+        assert_eq!(owner_of(&moved.root(&s.dest)).as_deref(), Some("pc-b"));
+        fs::remove_dir_all(moved.root(&s.dest)).unwrap();
+        assert_eq!(free_folder(&s.dest, "Docs", &s.plan.sources, "pc-a", |_| false), "Docs");
+        // a folder made before owners were written (1.9.0): adopted by the plan whose sources it holds, quietly
+        fs::remove_file(root.join(OWNER)).unwrap();
+        assert_eq!(run_as(&other, &s.dest, "m2", 2000, "pc-b", &stop, &mut |_| {}), Err(Fail::OtherPc));
+        assert!(run_as(&s.plan, &s.dest, "m3", 3000, "pc-a", &stop, &mut |_| {}).is_ok());
+        assert_eq!(owner_of(&root).as_deref(), Some("pc-a"));
+    }
+
+    #[test]
+    fn one_run_at_a_time_in_a_plan_folder() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let s = setup(Mode::Versions);
+        let root = s.plan.root(&s.dest);
+        fs::create_dir_all(&root).unwrap();
+        // another run (another process) holds the folder
+        let held = fs::File::options().read(true).write(true).create(true).truncate(false).share_mode(0).open(root.join(LOCK)).unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let (plan, dest, st) = (s.plan.clone(), s.dest.clone(), stop.clone());
+        let waiting = std::thread::spawn(move || run(&plan, &dest, "v1", 1000, &st, &mut |_| {}));
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(!root.join(VERSIONS).exists(), "it waits, writing nothing");
+        drop(held);
+        let r = waiting.join().unwrap();
+        assert!(r.is_ok(), "{r:?}");
+        assert!(vdir(&s, "v1").join("a.txt").exists());
+        let _ = stop;
     }
 
     #[test]
@@ -1627,7 +2483,7 @@ mod tests {
         assert_eq!(names, vec!["v5"]);
         // the newest version stays even when it is old
         go(&s, "v6", 1000 + 21 * day);
-        let r = prune(&s.plan, &s.plan.root(&s.dest), 1000 + 400 * day);
+        let r = prune(&s.plan, &s.plan.root(&s.dest), 1000 + 400 * day, None);
         assert_eq!(r, 1);
         assert_eq!(versions(&s.plan.root(&s.dest)).len(), 1);
     }
@@ -1769,16 +2625,16 @@ mod tests {
         let stop = AtomicBool::new(false);
         // one file
         let here = Target::Original(origins(&snap, &s.plan.sources));
-        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop, &mut |_| {}).unwrap();
         assert_eq!((r.files, r.kept), (1, 1));
         assert_eq!(read(&s.src.join("a.txt")), "alpha");
         assert_eq!(read(&s.src.join("a (before restore v1).txt")), "alpha changed");
         // a folder: the missing file comes back, the identical ones are left alone
-        let r = restore(&snap, Path::new("Documents/sub"), &here, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents/sub"), &here, "v1", &stop, &mut |_| {}).unwrap();
         assert_eq!((r.files, r.same, r.kept), (1, 1, 0));
         assert_eq!(read(&s.src.join("sub/b.txt")), "bravo");
         // again: nothing to do
-        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop, &mut |_| {}).unwrap();
         assert_eq!((r.files, r.same), (0, 1));
     }
 
@@ -1789,13 +2645,96 @@ mod tests {
         let other = s.dest.with_file_name("Restored");
         let snap = s.plan.root(&s.dest).join(CURRENT);
         let stop = AtomicBool::new(false);
-        let r = restore(&snap, Path::new("Documents/sub"), &Target::Folder(other.clone()), "x", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents/sub"), &Target::Folder(other.clone()), "x", &stop, &mut |_| {}).unwrap();
         assert_eq!(r.files, 2);
         assert_eq!(r.to, other.join("sub"));
         assert_eq!(read(&other.join("sub/deep/c.txt")), "charlie");
-        let r = restore(&snap, Path::new("Documents"), &Target::Folder(other.clone()), "x", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents"), &Target::Folder(other.clone()), "x", &stop, &mut |_| {}).unwrap();
         assert_eq!(r.files, 3);
         assert_eq!(read(&other.join("Documents/a.txt")), "alpha");
+    }
+
+    /// A big file moves the progress while it is copied, and is counted once.
+    #[test]
+    fn a_big_file_says_how_far_it_is() {
+        let t = Tmp::new();
+        let (src, dest) = (t.0.join("Films"), t.0.join("usb"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(src.join("film.mp4"), vec![7u8; 6 << 20]).unwrap();
+        put(&src.join("small.txt"), "small");
+        let plan = Plan { id: 1, name: "P".into(), folder: "P".into(), sources: vec![src], dest: dest.clone(), ..Default::default() };
+        let mut seen: Vec<(u64, u64, u64)> = Vec::new();
+        let stop = AtomicBool::new(false);
+        run_as(&plan, &dest, "2026-01-01 10-00-00", 1000, "me", &stop, &mut |p| seen.push((p.done, p.bytes_done, p.bytes_total))).unwrap();
+        let total = (6 << 20) + 5;
+        assert!(seen.iter().any(|p| p.1 > 1 << 20 && p.1 < 6 << 20), "in the middle of the film: {seen:?}");
+        assert!(seen.windows(2).all(|w| w[0].1 <= w[1].1), "never backwards: {seen:?}");
+        assert_eq!(*seen.last().unwrap(), (2, total, total));
+    }
+
+    /// 2.0: a version says what it changed; the restore page lists it, finds a file by its name in all that is kept,
+    /// and gives the different contents of one file.
+    #[test]
+    fn what_changed_and_where_a_file_is() {
+        let t = Tmp::new();
+        let (src, dest) = (t.0.join("Docs"), t.0.join("usb"));
+        fs::create_dir_all(&dest).unwrap();
+        put(&src.join("report.txt"), "one");
+        put(&src.join("sub/notes.txt"), "notes");
+        put(&src.join("old report.txt"), "leaves");
+        let plan = Plan { id: 1, name: "P".into(), folder: "P".into(), sources: vec![src.clone()], dest: dest.clone(), ..Default::default() };
+        let stop = AtomicBool::new(false);
+        let go = |stamp: &str, now: u64| run_as(&plan, &dest, stamp, now, "me", &stop, &mut |_| {}).unwrap();
+        go("2026-01-01 10-00-00", 1000);
+        put(&src.join("report.txt"), "two, longer");
+        put(&src.join("sub/new.txt"), "new");
+        fs::remove_file(src.join("old report.txt")).unwrap();
+        go("2026-01-02 10-00-00", 2000);
+        go("2026-01-03 10-00-00", 3000);
+        let snaps = snapshots(&plan.root(&dest));
+        let versions: Vec<&Snapshot> = snaps.iter().filter(|s| s.kind == Kind::Version).collect();
+        let counts: Vec<_> = versions.iter().map(|s| (s.changed, s.removed)).collect();
+        assert_eq!(counts, [(Some(0), Some(0)), (Some(2), Some(1)), (Some(3), Some(0))]);
+        assert_eq!(held(&plan.root(&dest)), Held { versions: 3, files: 3, bytes: 11 + 3 + 5 });
+        // the list of the second version, against the first
+        let list = changes(&versions[1].path, Some(&versions[2].path), &stop).unwrap();
+        let seen: Vec<(String, Change)> = list.iter().map(|f| (f.rel.display().to_string(), f.change.unwrap())).collect();
+        let want = [(r"Docs\old report.txt", Change::Removed), (r"Docs\report.txt", Change::Changed), (r"Docs\sub\new.txt", Change::New)];
+        assert_eq!(seen, want.map(|(p, c)| (p.to_string(), c)));
+        assert_eq!(list[0].snap, versions[2].path, "a removed file is found where it still is");
+        assert!(changes(&versions[0].path, Some(&versions[1].path), &stop).unwrap().is_empty());
+        assert_eq!(changes(&versions[2].path, None, &stop).unwrap().len(), 3);
+        // by name: the newest copy, and what left the sources
+        let hits = find("REPORT", &snaps, 100, &stop).unwrap();
+        let names: Vec<(String, bool)> = hits.iter().map(|f| (f.rel.display().to_string(), f.change.is_some())).collect();
+        assert_eq!(names, [(r"Docs\report.txt".to_string(), false), (r"Docs\old report.txt".to_string(), true)]);
+        assert!(hits[1].snap.join(&hits[1].rel).is_file());
+        assert_eq!(find("report old", &snaps, 100, &stop).unwrap().len(), 1);
+        assert_eq!(find("report", &snaps, 1, &stop).unwrap().len(), 1);
+        assert!(find("  ", &snaps, 100, &stop).unwrap().is_empty());
+        // two contents of the same file, each from the newest version that has it
+        let h = history(&snaps, Path::new(r"Docs\report.txt"));
+        assert_eq!(h.len(), 2);
+        assert_eq!((snaps[h[0].0].stamp.as_str(), h[0].1), ("2026-01-03 10-00-00", 11));
+        assert_eq!((snaps[h[1].0].stamp.as_str(), h[1].1), ("2026-01-01 10-00-00", 3));
+        assert!(history(&snaps, Path::new(r"..\x")).is_empty());
+        // stopped: nothing is said
+        stop.store(true, Ordering::Relaxed);
+        assert!(find("report", &snaps, 100, &stop).is_none() && changes(&versions[1].path, None, &stop).is_none());
+    }
+
+    /// A version made before 2.0 has no such counts, and still reads.
+    #[test]
+    fn an_older_version_has_no_counts() {
+        let t = Tmp::new();
+        let v = t.0.join("versions").join("2025-01-01 10-00-00");
+        put(&v.join("Docs/a.txt"), "a");
+        put(&v.join(META), r#"{"plan":"P","stamp":"2025-01-01 10-00-00","time":5,"sources":[["Docs","C:\\\\Docs"]],"files":1,"bytes":1,"complete":true}"#);
+        let s = snapshots(&t.0);
+        assert_eq!((s.len(), s[0].files, s[0].changed, s[0].removed), (1, 1, None, None));
+        // and the counts are not written when they are not known
+        assert!(!serde_json::to_string(&Meta::default()).unwrap().contains("changed"));
     }
 
     #[test]
@@ -1818,8 +2757,8 @@ mod tests {
         let b = t.0.join("two").join("Photos");
         put(&a.join("x.jpg"), "a");
         put(&b.join("x.jpg"), "b");
-        assert_eq!(source_keys(&[a.clone(), b.clone()]), vec!["Photos", "Photos (2)"]);
-        assert_eq!(source_keys(&[PathBuf::from(r"D:\")]), vec!["D"]);
+        assert_eq!(source_keys(&[a.clone(), b.clone()], &[]), vec!["Photos", "Photos (2)"]);
+        assert_eq!(source_keys(&[PathBuf::from(r"D:\")], &[]), vec!["D"]);
         let dest = t.0.join("dest");
         fs::create_dir_all(&dest).unwrap();
         let plan = Plan { name: "P".into(), sources: vec![a, b.clone()], dest: dest.clone(), ..Default::default() };
@@ -1872,8 +2811,8 @@ mod tests {
         let here = Target::Original(origins(&snap, &s.plan.sources));
         assert_eq!(here, Target::Original(vec![]), "Startup is not one of this plan's folders: Documents has no place here");
         assert_eq!(restore_target(Path::new("Documents/update.exe"), &here), None);
-        assert!(restore(&snap, Path::new("Documents/update.exe"), &here, "v1", &stop).is_err());
-        assert!(restore(&snap, Path::new("Documents"), &here, "v1", &stop).is_err());
+        assert!(restore(&snap, Path::new("Documents/update.exe"), &here, "v1", &stop, &mut |_| {}).is_err());
+        assert!(restore(&snap, Path::new("Documents"), &here, "v1", &stop, &mut |_| {}).is_err());
         assert!(tree(&startup).is_empty(), "nothing may land in the folder the store names");
         assert!(!s.src.join("update.exe").exists(), "nor anywhere else");
 
@@ -1883,7 +2822,7 @@ mod tests {
             write_meta(&snap, &m);
             let here = Target::Original(origins(&snap, &s.plan.sources));
             assert_eq!(restore_target(Path::new("Documents/a.txt"), &here), None, "{}", evil.display());
-            assert!(restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop).is_err());
+            assert!(restore(&snap, Path::new("Documents/a.txt"), &here, "v1", &stop, &mut |_| {}).is_err());
         }
         // the plan's own folder, named by the store in another case: the place is the plan's path, as this PC spells it
         m.sources = vec![("Documents".into(), PathBuf::from(s.src.to_string_lossy().to_uppercase()))];
@@ -1902,8 +2841,8 @@ mod tests {
         let here = Target::Original(origins(&snap, &s.plan.sources));
         let out = s._t.0.join("Chosen");
         for bad in ["Documents/../../../../PC/Startup/x", "../v1/Documents/a.txt", r"C:\Windows", r"\\server\share", ""] {
-            assert!(restore(&snap, Path::new(bad), &Target::Folder(out.clone()), "v1", &stop).is_err(), "{bad}");
-            assert!(restore(&snap, Path::new(bad), &here, "v1", &stop).is_err(), "{bad}");
+            assert!(restore(&snap, Path::new(bad), &Target::Folder(out.clone()), "v1", &stop, &mut |_| {}).is_err(), "{bad}");
+            assert!(restore(&snap, Path::new(bad), &here, "v1", &stop, &mut |_| {}).is_err(), "{bad}");
         }
         assert!(!out.exists());
         assert!(tree(&startup).is_empty());
@@ -1926,10 +2865,10 @@ mod tests {
         fs::create_dir_all(&out).unwrap();
         let stop = AtomicBool::new(false);
         // the link itself, picked by name
-        assert!(restore(&cur, Path::new("Documents/link"), &Target::Folder(out.clone()), "x", &stop).is_err());
+        assert!(restore(&cur, Path::new("Documents/link"), &Target::Folder(out.clone()), "x", &stop, &mut |_| {}).is_err());
         assert!(tree(&out).is_empty(), "the PC's own folder is not copied out through the link");
         // the folder that holds it: the link is skipped
-        let r = restore(&cur, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop).unwrap();
+        let r = restore(&cur, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop, &mut |_| {}).unwrap();
         assert_eq!(r.files, 3);
         assert!(!out.join("Documents/link").exists());
         // the list shows it as a link, not as a folder to open
@@ -1940,7 +2879,7 @@ mod tests {
         fs::rename(&cur, &moved).unwrap();
         junction(&cur, &pc.join("Secret"));
         assert!(snapshots(&root).iter().all(|x| x.kind != Kind::Mirror));
-        assert!(restore(&cur, Path::new("key.txt"), &Target::Folder(out.clone()), "x", &stop).is_err());
+        assert!(restore(&cur, Path::new("key.txt"), &Target::Folder(out.clone()), "x", &stop, &mut |_| {}).is_err());
         assert_eq!(read(&pc.join("Secret/key.txt")), "private");
     }
 
@@ -1965,12 +2904,12 @@ mod tests {
         fs::write(snap.join(META), json).unwrap();
         let here = Target::Original(origins(&snap, &[docs.clone(), photos.clone()]));
         let stop = AtomicBool::new(false);
-        let r = restore(&snap, Path::new("Documents"), &here, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents"), &here, "v1", &stop, &mut |_| {}).unwrap();
         assert_eq!((r.files, r.kept, r.to.clone()), (2, 1, docs.clone()));
         assert_eq!(read(&docs.join("a.txt")), "alpha");
         assert_eq!(read(&docs.join("a (before restore v1).txt")), "alpha changed", "the file that was there is kept");
         assert_eq!(read(&docs.join("sub/b.txt")), "bravo");
-        let r = restore(&snap, Path::new("Photos/x.jpg"), &here, "v1", &stop).unwrap();
+        let r = restore(&snap, Path::new("Photos/x.jpg"), &here, "v1", &stop, &mut |_| {}).unwrap();
         assert_eq!((r.files, r.to), (1, photos.join("x.jpg")));
         // the plan's folders typed another way (case, a trailing slash) are the same folders
         let typed = PathBuf::from(docs.to_string_lossy().to_uppercase() + "\\");
@@ -2054,7 +2993,7 @@ mod tests {
         let snap = s.plan.root(&s.dest).join(VERSIONS).join("v1");
         let here = Target::Original(origins(&snap, &s.plan.sources));
         let stop = AtomicBool::new(false);
-        let r = restore(&snap, &Path::new("Documents/sub").join(&long), &here, "2026-01-01 10-00-00", &stop).unwrap();
+        let r = restore(&snap, &Path::new("Documents/sub").join(&long), &here, "2026-01-01 10-00-00", &stop, &mut |_| {}).unwrap();
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!((r.files, r.kept), (1, 1));
         assert_eq!(read(&s.src.join("sub").join(&long)), "long");
@@ -2117,14 +3056,14 @@ mod tests {
         assert!(snap.join("Documents/sub/empty too").is_dir(), "saved");
         let other = s.dest.with_file_name("Restored");
         let stop = AtomicBool::new(false);
-        let r = restore(&snap, Path::new("Documents"), &Target::Folder(other.clone()), "x", &stop).unwrap();
+        let r = restore(&snap, Path::new("Documents"), &Target::Folder(other.clone()), "x", &stop, &mut |_| {}).unwrap();
         assert_eq!(r.files, 3);
         assert!(other.join("Documents/empty").is_dir(), "an empty folder comes back");
         assert!(other.join("Documents/sub/empty too").is_dir());
         // to its place too
         fs::remove_dir_all(s.src.join("empty")).unwrap();
         let here = Target::Original(origins(&snap, &s.plan.sources));
-        restore(&snap, Path::new("Documents"), &here, "x", &stop).unwrap();
+        restore(&snap, Path::new("Documents"), &here, "x", &stop, &mut |_| {}).unwrap();
         assert!(s.src.join("empty").is_dir());
     }
 
@@ -2223,7 +3162,7 @@ mod tests {
             }
             assert!(!root.join(DELETED).exists(), "{mode:?}: nothing was removed from the sources");
             let left: Vec<String> = fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-            assert!(left.iter().all(|n| [VERSIONS, CURRENT].contains(&n.as_str())), "nothing else left in the plan's folder: {left:?}");
+            assert!(left.iter().all(|n| [VERSIONS, CURRENT, OWNER, LOCK].contains(&n.as_str())), "nothing else left in the plan's folder: {left:?}");
             // back to its place: the twin that is there on this PC stays as it is
             put(&s.src.join("sub/b.txt"), "bravo 3");
             let snap = match mode {
@@ -2232,7 +3171,7 @@ mod tests {
             };
             let here = Target::Original(origins(&snap, &s.plan.sources));
             let stop = AtomicBool::new(false);
-            let r = restore(&snap, Path::new("Documents/sub/b.txt"), &here, "r2", &stop).unwrap();
+            let r = restore(&snap, Path::new("Documents/sub/b.txt"), &here, "r2", &stop, &mut |_| {}).unwrap();
             assert_eq!((r.files, r.kept), (1, 1));
             assert_eq!(read(&s.src.join("sub/b.txt")), "bravo 2");
             assert_eq!(read(&s.src.join(&twin)), "also mine", "{mode:?}: a file of this PC is never used as a temporary file");
@@ -2250,8 +3189,8 @@ mod tests {
         let before = raw(&snap);
         let out = s._t.0.join("Restored");
         let stop = AtomicBool::new(false);
-        restore(&snap, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop).unwrap();
-        restore(&snap, Path::new("Documents/sub"), &Target::Original(origins(&snap, &s.plan.sources)), "x", &stop).unwrap();
+        restore(&snap, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop, &mut |_| {}).unwrap();
+        restore(&snap, Path::new("Documents/sub"), &Target::Original(origins(&snap, &s.plan.sources)), "x", &stop, &mut |_| {}).unwrap();
         assert_eq!(raw(&snap), before, "the backup is exactly as it was");
         assert_eq!(read(&out.join(format!("Documents/sub/x{PART}"))), "kept", "and what it holds comes back");
     }
@@ -2375,14 +3314,14 @@ mod tests {
             hide(&snap.join("Documents/.cache"), true);
             let out = s._t.0.join("Restored");
             let stop = AtomicBool::new(false);
-            restore(&snap, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop).unwrap();
+            restore(&snap, Path::new("Documents"), &Target::Folder(out.clone()), "x", &stop, &mut |_| {}).unwrap();
             let back = out.join("Documents");
             assert_eq!(is_hidden_now(&back.join("a.txt")), mode == Mode::Mirror, "{mode:?}");
             assert_eq!(is_hidden_now(&back.join("secret.txt")), mode == Mode::Versions, "{mode:?}");
             assert!(is_hidden_now(&back.join(".cache")), "{mode:?}: a folder the restore makes is hidden like the saved one");
             assert!(!is_hidden_now(&back.join("sub")));
             fs::remove_file(s.src.join("secret.txt")).unwrap();
-            restore(&snap, Path::new("Documents/secret.txt"), &Target::Original(origins(&snap, &s.plan.sources)), "x", &stop).unwrap();
+            restore(&snap, Path::new("Documents/secret.txt"), &Target::Original(origins(&snap, &s.plan.sources)), "x", &stop, &mut |_| {}).unwrap();
             assert_eq!(is_hidden_now(&s.src.join("secret.txt")), mode == Mode::Versions, "{mode:?}");
             fs::remove_dir_all(&out).unwrap();
         }

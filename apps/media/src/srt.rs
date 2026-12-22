@@ -1,4 +1,4 @@
-//! Subtitles from an .srt file next to the video ("Movie.srt", "Movie.en.srt", "Movie.fr.srt"…).
+//! Subtitles from an .srt or .vtt file next to the video ("Movie.srt", "Movie.en.srt", "Movie.fr.vtt"…).
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ fn time(s: &str) -> Option<f64> {
     Some(h * 3600.0 + m * 60.0 + sec + frac)
 }
 
-/// Removes <i>, <b>, <font …> and {\an8}-style marks.
+/// Removes <i>, <b>, <font …> and {\an8}-style marks; "&amp;", "&lt;"… (WebVTT) become their characters.
 fn clean(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth = 0i32;
@@ -39,7 +39,14 @@ fn clean(s: &str) -> String {
             _ => {}
         }
     }
-    out.trim().to_string()
+    let mut out = out.trim().to_string();
+    if out.contains('&') {
+        // ("&amp;" last: "&amp;lt;" is the text "&lt;")
+        for (mark, c) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", "\u{a0}"), ("&lrm;", "\u{200e}"), ("&rlm;", "\u{200f}"), ("&amp;", "&")] {
+            out = out.replace(mark, c);
+        }
+    }
+    out
 }
 
 /// "00:00:01,000 --> 00:00:02,500 X1:0" → (1.0, 2.5).
@@ -104,7 +111,7 @@ fn text_of(bytes: Vec<u8>) -> String {
     }
 }
 
-/// Reads an .srt file.
+/// Reads an .srt or .vtt file.
 pub fn load(path: &Path) -> Vec<Cue> {
     let Ok(bytes) = std::fs::read(path) else { return vec![] };
     parse(&text_of(bytes))
@@ -133,7 +140,7 @@ pub fn find(video: &Path) -> Vec<PathBuf> {
         .into_iter()
         .filter(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            name.ends_with(".srt") && name.starts_with(&mine) && !others.iter().any(|o| name.starts_with(o))
+            (name.ends_with(".srt") || name.ends_with(".vtt")) && name.starts_with(&mine) && !others.iter().any(|o| name.starts_with(o))
         })
         .collect();
     out.sort();
@@ -179,6 +186,15 @@ mod tests {
         assert_eq!(c.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["The answer is\n42", "Yes"], "{c:?}");
     }
 
+    /// WebVTT: a heading, notes, styles, names for the cues, times without hours, settings after them.
+    #[test]
+    fn parses_vtt() {
+        let s = "WEBVTT - film\nKind: captions\n\nNOTE\nmade by hand\n\nSTYLE\n::cue { color: red }\n\nintro\n00:01.000 --> 00:02.500 align:start position:10%\n<v Ann>Fish &amp; chips\n&lt;loud&gt;\n\n01:00:03.000 --> 01:00:04.000\nEnd &amp;lt;\n";
+        let c = parse(s);
+        assert_eq!(c.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["Fish & chips\n<loud>", "End &lt;"], "{c:?}");
+        assert_eq!((c[0].start, c[0].end, c[1].start), (1.0, 2.5, 3603.0));
+    }
+
     /// Older files written in Windows-1252, and files saved as UTF-16 ("Unicode" in old Notepad).
     #[test]
     fn reads_older_encodings() {
@@ -213,6 +229,7 @@ mod tests {
             "Movie.part2.mkv",
             "Movie.srt",
             "Movie.fr.srt",
+            "Movie.de.vtt",
             "Movie.part2.srt",
             "Movie.part2.en.srt",
             "Movie 2.srt",
@@ -225,7 +242,7 @@ mod tests {
         let names = |v: &str| find(&dir.join(v)).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect::<Vec<_>>();
         let (movie, part2, clip) = (names("Movie.mp4"), names("Movie.part2.mkv"), names("Clip.mp4"));
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(movie, ["Movie.fr.srt", "Movie.srt"]);
+        assert_eq!(movie, ["Movie.de.vtt", "Movie.fr.srt", "Movie.srt"]);
         assert_eq!(part2, ["Movie.part2.en.srt", "Movie.part2.srt"]);
         // with no other video of that name, a suffix is a version of the same video's subtitles
         assert_eq!(clip, ["Clip.director.srt"]);

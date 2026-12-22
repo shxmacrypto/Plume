@@ -3,6 +3,46 @@
  "kind": "tr",
  "items": [
   {
+   "id": 316,
+   "en": "Not saved",
+   "fr": "Non enregistré"
+  },
+  {
+   "id": 317,
+   "en": "Exporting…",
+   "fr": "Exportation…"
+  },
+  {
+   "id": 318,
+   "en": "Nothing stands out from the background: the photo is unchanged. Try a lower tolerance.",
+   "fr": "Rien ne se détache du fond : la photo est inchangée. Essayez une tolérance plus basse."
+  },
+  {
+   "id": 319,
+   "en": "Get your design back?",
+   "fr": "Récupérer votre création ?"
+  },
+  {
+   "id": 320,
+   "en": "Plume Create stopped before “{a}” was saved. Here is the copy it kept, as it was then.",
+   "fr": "Plume Create s'est arrêté avant l'enregistrement de « {a} ». Voici la copie qu'il a gardée, telle qu'elle était alors."
+  },
+  {
+   "id": 321,
+   "en": "Delete the copy",
+   "fr": "Supprimer la copie"
+  },
+  {
+   "id": 322,
+   "en": "Later",
+   "fr": "Plus tard"
+  },
+  {
+   "id": 323,
+   "en": "Open the copy",
+   "fr": "Ouvrir la copie"
+  },
+  {
    "id": 0,
    "en": "What will you create?",
    "fr": "Que voulez-vous créer ?"
@@ -1066,6 +1106,191 @@
    "id": 212,
    "en": "Apply / cancel",
    "fr": "Appliquer / annuler"
+  },
+  {
+   "id": 279,
+   "en": "Lasso",
+   "fr": "Lasso"
+  },
+  {
+   "id": 280,
+   "en": "Zoom in",
+   "fr": "Zoom avant"
+  },
+  {
+   "id": 281,
+   "en": "Zoom out",
+   "fr": "Zoom arrière"
+  },
+  {
+   "id": 282,
+   "en": "Fit",
+   "fr": "Ajuster"
+  },
+  {
+   "id": 283,
+   "en": "Grid",
+   "fr": "Grille"
+  },
+  {
+   "id": 284,
+   "en": "Rulers",
+   "fr": "Règles"
+  },
+  {
+   "id": 285,
+   "en": "Snapping",
+   "fr": "Magnétisme"
+  },
+  {
+   "id": 286,
+   "en": "Align left",
+   "fr": "Aligner à gauche"
+  },
+  {
+   "id": 287,
+   "en": "Align right",
+   "fr": "Aligner à droite"
+  },
+  {
+   "id": 288,
+   "en": "Align top",
+   "fr": "Aligner en haut"
+  },
+  {
+   "id": 289,
+   "en": "Align bottom",
+   "fr": "Aligner en bas"
+  },
+  {
+   "id": 290,
+   "en": "Centre across",
+   "fr": "Centrer en largeur"
+  },
+  {
+   "id": 291,
+   "en": "Centre down",
+   "fr": "Centrer en hauteur"
+  },
+  {
+   "id": 292,
+   "en": "Space out across",
+   "fr": "Répartir en largeur"
+  },
+  {
+   "id": 293,
+   "en": "Space out down",
+   "fr": "Répartir en hauteur"
+  },
+  {
+   "id": 294,
+   "en": "Flip left to right",
+   "fr": "Retourner de gauche à droite"
+  },
+  {
+   "id": 295,
+   "en": "Flip upside down",
+   "fr": "Retourner de haut en bas"
+  },
+  {
+   "id": 296,
+   "en": "Bring to front",
+   "fr": "Mettre au premier plan"
+  },
+  {
+   "id": 297,
+   "en": "Send to back",
+   "fr": "Mettre à l'arrière-plan"
+  },
+  {
+   "id": 298,
+   "en": "Italic",
+   "fr": "Italique"
+  },
+  {
+   "id": 299,
+   "en": "Add a text",
+   "fr": "Ajouter un texte"
+  },
+  {
+   "id": 300,
+   "en": "Add a shape",
+   "fr": "Ajouter une forme"
+  },
+  {
+   "id": 301,
+   "en": "Show",
+   "fr": "Afficher"
+  },
+  {
+   "id": 302,
+   "en": "Hide",
+   "fr": "Masquer"
+  },
+  {
+   "id": 303,
+   "en": "Lock",
+   "fr": "Verrouiller"
+  },
+  {
+   "id": 304,
+   "en": "Unlock",
+   "fr": "Déverrouiller"
+  },
+  {
+   "id": 305,
+   "en": "Open the group",
+   "fr": "Déplier le groupe"
+  },
+  {
+   "id": 306,
+   "en": "Close the group",
+   "fr": "Replier le groupe"
+  },
+  {
+   "id": 307,
+   "en": "No layer selected",
+   "fr": "Aucun calque choisi"
+  },
+  {
+   "id": 308,
+   "en": "Left",
+   "fr": "Gauche"
+  },
+  {
+   "id": 309,
+   "en": "Top",
+   "fr": "Haut"
+  },
+  {
+   "id": 310,
+   "en": "Width",
+   "fr": "Largeur"
+  },
+  {
+   "id": 311,
+   "en": "Height",
+   "fr": "Hauteur"
+  },
+  {
+   "id": 312,
+   "en": "W",
+   "fr": "L"
+  },
+  {
+   "id": 313,
+   "en": "H",
+   "fr": "H"
+  },
+  {
+   "id": 314,
+   "en": "Format",
+   "fr": "Format"
+  },
+  {
+   "id": 315,
+   "en": "Take a colour from the canvas",
+   "fr": "Prendre une couleur du canevas"
   },
   {
    "id": 213,

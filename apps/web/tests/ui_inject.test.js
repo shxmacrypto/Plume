@@ -83,6 +83,11 @@ const DRIVER = `<script>
   step('tab note', () => { setMode(null); FX.act.note({}, 1); NOTE({ id: 1, u: U2, text: P }); });
   step('site css editor', () => { setMode(null); ccRes({ h: P, css: P, js: P }); });
   step('spaces menu', () => { setMode(null); FX.click['space-menu'](); });
+  const blank = () => { const s = state(); s.tabs.push(tab(9, '', '')); s.a = 9; s.cfg = Object.assign({}, cfg, { widgets: ['freq', 'todo'], freqHide: [P], name: P }); setMode(null); U(s); };
+  step('tile menu and edit', () => { blank(); FX.click['tl-menu'](document.querySelector('.tile[data-bi="0"] .tm')); tileEdit(0); tileEdit(1); });
+  step('favorite and frequent site removed: message with Undo', () => { blank(); todoRes([{ t: P, d: 0 }]); tileDel(0); HOME.freq = [{ u: U1, t: P }]; freqHide(0); starDone({ u: U1, t: P, at: 0 }); });
+  step('star bubble', () => { setMode(null); U(state()); favBubble(); });
+  step('settings: search, hidden sites', () => { blank(); SET.sec = 'look'; setMode('set'); SET.find = P; renderSettings(); SET.find = 'hidden'; renderSettings(); SET.find = ''; });
   step('devtools', () => {
     devOpen(true);
     DT.ev('Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: P }, { type: 'object', description: P, className: P, objectId: P, preview: { properties: [{ name: P, type: 'string', value: P }] } }] });
@@ -113,15 +118,15 @@ test('page titles, addresses and names never become markup in the interface', { 
     const html = uiHtml().replace('<body>', '<body>' + PRELUDE).replace(/<\/body><\/html>$/, DRIVER + '</body></html>');
     const file = path.join(dir, 'ui.html');
     fs.writeFileSync(file, html);
-    const r = spawnSync(EDGE, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    const r = spawnSync(EDGE, ['--headless=new', '--edge-skip-compat-layer-relaunch', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
       '--mute-audio', `--user-data-dir=${path.join(dir, 'profile')}`, '--virtual-time-budget=8000', '--dump-dom',
-      'file:///' + file.replace(/\\/g, '/')], { encoding: 'utf8', timeout: 90000, windowsHide: true });
+      'file:///' + file.replace(/\\/g, '/')], { encoding: 'utf8', timeout: 90000, windowsHide: true, maxBuffer: 64 << 20 });
     const m = /<pre id="__res"[^>]*>([^<]*)<\/pre>/.exec(r.stdout || '');
     assert.ok(m, 'driver result in the dumped document; stderr: ' + String(r.stderr).slice(-600));
     const res = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
     console.log(JSON.stringify(res));
     assert.deepEqual(res.errors, [], 'every panel rendered');
-    assert.equal(res.steps.length, 31);
+    assert.equal(res.steps.length, 35);
     for (const [name, n] of res.steps) assert.equal(n, 0, `${name}: ${n} element(s) or attribute(s) came from page data`);
     assert.equal(res.final, 0);
     assert.equal(res.xss, 0, 'no script from page data ran');

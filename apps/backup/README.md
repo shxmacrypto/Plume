@@ -28,10 +28,13 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese).
   longer update or tidy those copies.
 - **Leaves out** patterns you choose (`*.iso, node_modules, Videos/Raw`) and, unless you turn it off, temporary files
   (`*.tmp`, Office `~$` files, `Thumbs.db`, unfinished downloads…). Links and junctions are not followed.
+- **Makes room** when the destination is full, if you ask for it: the oldest versions go one at a time, never the last
+  three. Off by default.
 - **Optional check**: each copied file is read back and compared with the original.
 - **Restore view**: pick a plan, a date (versions, the mirror, and the files removed from the sources), browse, then
   restore a file or a folder to its place or to another folder, with its dates and its empty folders. Names up to
-  Windows' longest (255 characters) are backed up and restored.
+  Windows' longest (255 characters) are backed up and restored. Progress and Stop. *Previous versions* in Plume FEx
+  opens it on a file or folder.
 - **In the background**: an icon near the clock (open, back up all now, quit); closing the window keeps it running
   (a setting). Start with Windows is a setting (`--background` in the Run key of the current user).
 - **Notifications** on success and on failure (the icon's silent balloon, a toast on Windows 10 and 11).
@@ -57,10 +60,10 @@ with any file explorer, and restored to their place even after the plan is gone.
 - A file removed from a source goes to `deleted\<date>` at the destination **before** any cleanup of the mirror; a
   mirror file is never simply erased.
 - Only folders inside the plan's own folder at the destination are ever removed (old versions, by the retention
-  rules; old `deleted` folders, after the days chosen, 90 by default, or never).
+  rules or, when you asked for it, to make room; old `deleted` folders, after the days chosen, 90 by default, or never).
 - A plan whose destination is inside one of its sources, or a source inside the backups, is refused.
 - Restoring never overwrites: a different file already in place is first renamed
-  `name (before restore <date>).ext`; an identical one is left alone.
+  `name (before restore <date>).ext`, once the restored one is complete; an identical one is left alone.
 - Deleting a plan leaves its backups on the destination.
 
 ## What goes online

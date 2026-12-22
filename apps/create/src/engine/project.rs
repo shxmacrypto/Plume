@@ -190,11 +190,25 @@ pub fn read(s: &str) -> Result<(Doc, usize), String> {
     Ok((doc, mended))
 }
 
-/// Writes through a temporary file: a failure leaves the old project as it was.
+/// A new empty file beside `path`, for writing it whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp",
+/// made with `create_new`, so a file already there (whatever its name) is never written over.
+pub fn temp_beside(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for n in 0..100 {
+        let t = path.with_file_name(format!("~{name}.{}-{n}.plume-tmp", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
+            Ok(_) => return Ok(t),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("no free name"))
+}
+
+/// Writes through a temporary file: a failure leaves the old project as it was, and nothing behind.
 pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
-    let tmp = path.with_extension("plumecreate-tmp");
-    std::fs::write(&tmp, to_string(doc)).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| {
+    let tmp = temp_beside(path).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, to_string(doc)).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
     })
@@ -327,6 +341,34 @@ mod tests {
         let mut bad = f.clone();
         bad["doc"]["layers"][0]["name"] = n.clone();
         assert!(from_str(&bad.to_string()).is_err());
+    }
+
+    /// T5: saving goes through a temporary file of its own name: files beside the project are never touched, and a
+    /// save that fails leaves the project as it was, with nothing left behind.
+    #[test]
+    fn saving_touches_no_other_file_and_a_failure_keeps_the_old_project() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("plume-create-save-tmp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.plumecreate");
+        let mine = [dir.join("a.plumecreate-tmp"), dir.join(format!("~a.plumecreate.{}-0.plume-tmp", std::process::id()))];
+        for f in &mine {
+            std::fs::write(f, b"someone's file").unwrap();
+        }
+        save(&Doc::new(10, 10), &p).unwrap();
+        for f in &mine {
+            assert_eq!(std::fs::read(f).unwrap(), b"someone's file");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        // the project held open by another program (no sharing): the save fails, the old one stays whole
+        let old = std::fs::read(&p).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+        assert!(save(&Doc::new(20, 20), &p).is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&p).unwrap(), old);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// R1: a project asking for a canvas far bigger than Create can make is refused, not drawn.

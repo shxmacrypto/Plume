@@ -132,7 +132,7 @@ fn state(app: &App) -> Value {
                 "oauth": match &f.oauth { OAuth::Idle => "idle", OAuth::Waiting { .. } => "waiting", OAuth::Ready(_) => "ready" },
                 "oauth_url": match &f.oauth { OAuth::Waiting { url, .. } => Some(url.clone()), _ => None },
             }),
-            Sheet::Compose(f) => json!({ "kind": "compose", "account": f.account, "fields": f.fields[..4], "bcc": f.fields[4], "active": f.active, "error": f.error, "sending": f.sending, "saving": f.saving, "draft": f.draft.as_ref().map(|d| d.1), "files": f.files.iter().map(|(n, d)| json!([n, d.len()])).collect::<Vec<_>>(), "in_reply_to": f.in_reply_to }),
+            Sheet::Compose(f) => json!({ "kind": "compose", "account": f.account, "fields": f.fields[..4], "bcc": f.fields[4], "active": f.active, "error": f.error, "doubt": f.doubt, "sending": f.sending, "saving": f.saving, "draft": f.draft.as_ref().map(|d| d.1), "files": f.files.iter().map(|(n, d)| json!([n, d.len()])).collect::<Vec<_>>(), "in_reply_to": f.in_reply_to }),
             Sheet::Signature { account, text } => json!({ "kind": "signature", "account": account, "text": text }),
             Sheet::Confirm { title, text, action, .. } => json!({ "kind": "confirm", "title": title, "text": text, "action": action }),
         }),
@@ -141,8 +141,25 @@ fn state(app: &App) -> Value {
         "found": app.found.as_ref().map(|(t, uids)| json!({ "text": t, "uids": uids })),
         "threads": app.set.threads,
         "signature": app.boxes.iter().map(|mb| mb.account.signature.clone()).collect::<Vec<_>>(),
-        "menu": app.menu.as_ref().map(|m| m.items.iter().map(|(label, _)| label.clone()).collect::<Vec<_>>()),
+        "menu": app.menu.as_ref().map(|m| m.items.iter().filter(|i| i.action.is_some()).map(|i| i.label.clone()).collect::<Vec<_>>()),
         "opened": app.opened,
+        "page": format!("{:?}", app.page),
+        // les messages envoyés pas encore partis : (leur objet, encore annulable)
+        "outgoing": app.outgoing.iter().map(|o| json!([o.form.fields[2], o.waiting])).collect::<Vec<_>>(),
+        "undo_send": app.set.undo_send,
+        "picked": app.picked.iter().collect::<Vec<_>>(),
+        "older": app.older,
+        "extras": app.extras.len(),
+        // messages taken out of a folder: (their numbers, the server was asked)
+        "leaving": app.leaves.iter().map(|l| json!([l.uids, l.asked])).collect::<Vec<_>>(),
+        "undoable": app.undoable().map(|l| l.text.clone()),
+        "told": app.told,
+        "served": app.served,
+        "icon": app.icon,
+        "shown_window": crate::sys::visible(app.win.hwnd),
+        "no_accounts": app.no_accounts,
+        "previews": app.cur.as_ref().and_then(|(b, raw)| app.previews.get(&(app.boxes.get(*b)?.account.id.clone(), raw.clone()))).map(|p| p.iter().map(|(uid, v)| (uid.to_string(), json!(v.1))).collect::<serde_json::Map<_, _>>()),
+        "quotes": app.reading.as_ref().map(|r| r.quotes.iter().map(|q| json!([q.from, q.to, q.open])).collect::<Vec<_>>()),
         "toast": app.toast.as_ref().map(|t| t.0.clone()),
         "hover": app.hover.map(|h| format!("{h:?}")),
         "dark": app.theme.dark,
@@ -170,6 +187,10 @@ fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             let Some(p) = point(app, cmd) else { return json!({ "error": "no such target" }) };
             let m = mods(cmd);
             match text("type").as_str() {
+                "right" => {
+                    app.event(Event::MouseMove { p, mods: m }, cx);
+                    app.event(Event::MouseDown { p, button: Button::Right, clicks: 1, mods: m }, cx);
+                }
                 "move" => app.event(Event::MouseMove { p, mods: m }, cx),
                 "wheel" => {
                     let dy = cmd.get("dy").and_then(Value::as_f64).unwrap_or(-1.0) as f32;
@@ -196,12 +217,26 @@ fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             let i = cmd.get("i").and_then(Value::as_u64).unwrap_or(0) as usize;
             app.sheet_click(Id::Field(i), cx);
         }
+        // la page affichée (« mail », « settings »), sans rien fermer
+        "page" => app.page = if text("page") == "settings" { crate::app::Page::Settings } else { crate::app::Page::Mail },
         "size" => {
             let n = |k: &str| cmd.get(k).and_then(Value::as_f64).unwrap_or(0.0) as i32;
             return json!({ "ok": resize(app.win.hwnd, n("w"), n("h")) });
         }
         "update" => app.update = Some(text("text")),
-        "close" => cx.after(|w| w.close()),
+        // (`served`: the starts taken over before the window was asked to close)
+        "close" => {
+            cx.after(|w| w.close());
+            return json!({ "ok": true, "served": app.served });
+        }
+        // the notification was clicked; "Quit" in the menu of the icon
+        "notice" => app.open_notice(),
+        "quit" => {
+            app.quitting = true;
+            cx.after(|w| w.close());
+        }
+        "active" => app.event(Event::Active(cmd.get("on").and_then(Value::as_bool).unwrap_or(false)), cx),
+        "end_session" => app.event(Event::EndSession, cx),
         _ => return json!({ "error": format!("unknown command: {name}") }),
     }
     cx.repaint();

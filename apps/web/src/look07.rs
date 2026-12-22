@@ -89,7 +89,7 @@ fn daily_image(lang: &str) -> std::result::Result<Value, String> {
     std::fs::write(dir.join("ntp-daily.jpg"), &img).map_err(|e| e.to_string())?;
     let link = im["copyrightlink"].as_str().filter(|l| l.starts_with("https://")).unwrap_or("");
     let meta = json!({"date": today(), "credit": im["copyright"], "link": link});
-    let _ = std::fs::write(dir.join("ntp-daily.json"), meta.to_string());
+    store::write(&dir.join("ntp-daily.json"), meta.to_string().as_bytes());
     Ok(meta)
 }
 

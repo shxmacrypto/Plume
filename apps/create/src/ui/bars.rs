@@ -1,172 +1,159 @@
 //! The bars around the canvas: title bar, the current tool's options, the tool rail, the status bar, rulers;
 //! and the toast.
 
-use super::{Act, App, CropState, Ct, Hit, OPTS_H, PANEL_W, RAIL_W, RULER, STATUS_H, SelMode, Sg, Sl, Tg, Tool, draw, icons};
+use super::{Act, App, CropState, Ct, Field, Hit, OPTS_H, PANEL_W, RAIL_W, RULER, STATUS_H, SelMode, Sg, Sl, Tg, Tool, draw, icons};
 use crate::{
-    engine::doc::ShapeKind,
+    engine::{doc::ShapeKind, ops::AlignTo},
     i18n::{fill, tr},
 };
-use plume_ui::{Align, Canvas, Color, Font, PaintCx, Rect, icons as ui_icons, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Font, PaintCx, Rect, Role, icons as ui_icons,
+    icons::Icon,
+    parts::{BTN_H, CAPTION_W, TITLE_H},
+    rect,
+};
 
 impl App {
-    pub fn paint_caption(&mut self, c: &mut Canvas, w: f32, maximized: bool) {
+    pub fn paint_caption(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let p = self.pal.clone();
-        let bar = rect(0.0, 0.0, w, m::TITLE_H);
-        self.hits.add(bar, Hit::Bar);
-        // logo and name
-        self.paint_logo(c, rect(16.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0));
-        let ink = if self.active { p.t1 } else { p.t3 };
-        c.text("Plume Create", rect(44.0, 0.0, 140.0, m::TITLE_H), Font::BodyBold, ink, Align::Left);
-        let mut x = 44.0 + c.text_width("Plume Create", Font::BodyBold) + 10.0;
+        let w = cx.w;
+        self.hits.add(rect(0.0, 0.0, w, TITLE_H), Hit::Bar);
+        let wic = c.gfx.wic.clone();
+        let nw = c.text_width("Plume Create", Font::BodyBold).ceil();
+        c.app_name(18.0, nw + 34.0, "Plume Create", cx.active, 7, || draw::png(&wic, crate::LOGO));
+        let y = (TITLE_H - BTN_H) / 2.0;
+        let round = |x: f32| rect(x, y, BTN_H, BTN_H);
+        let mut x = w - 3.0 * CAPTION_W - 10.0;
         if self.editing {
+            let lx = 48.0 + nw + 14.0;
+            self.icon_btn(c, &ui_icons::HOME, round(lx), tr("New design or photo…"), Hit::Act(Act::Home), false);
             let name = if self.dirty { format!("{} •", self.name) } else { self.name.clone() };
-            c.text(&name, rect(x, 0.0, 260.0, m::TITLE_H), Font::Body, p.t3, Align::Left);
-            x += 270.0;
-            let _ = x;
+            c.text(&name, rect(lx + 40.0, 0.0, (w / 2.0 - 50.0 - lx - 40.0).max(60.0), TITLE_H), Font::Body, p.t2, Align::Left);
+            // the undo pair, centred
+            let pair = [
+                (&icons::UNDO, format!("{} (Ctrl+Z)", tr("Undo")), Act::Undo, self.hist.can_undo(), w / 2.0 - 35.0),
+                (&icons::REDO, format!("{} (Ctrl+Y)", tr("Redo")), Act::Redo, self.hist.can_redo(), w / 2.0 + 3.0),
+            ];
+            for (icon, name, act, can, bx) in pair {
+                let hit = Hit::Act(act);
+                c.btn(round(bx), &Btn::round(icon, &name), self.st(&hit).off(!can), &hit);
+                if can {
+                    self.hits.add(round(bx), hit);
+                }
+            }
+            let b = Btn::new(tr("Export")).icon(&icons::EXPORT).primary();
+            let bw = c.btn_w(&b);
+            x -= bw;
+            self.button(c, rect(x, y, bw, BTN_H), &b, Hit::Act(Act::Export));
+            x -= 8.0;
         }
-        let x0 = w - 3.0 * m::CAPTION_W;
-        if self.editing {
-            // export, menu, undo, redo
-            // as wide as its label needs (icon 16, gap 8, 14 on each side), never narrower than in English
-            let ew = (c.text_width(tr("Export"), Font::BodyBold) + 16.0 + 8.0 + 28.0).max(104.0);
-            let ex = rect(x0 - 12.0 - ew, 6.0, ew, 30.0);
-            self.pill_icon(c, ex, &icons::EXPORT, tr("Export"), true, Hit::Act(Act::Export));
-            let mut bx = ex.x - 8.0 - 32.0;
-            self.icon_btn(c, &ui_icons::MORE, rect(bx, 5.0, 32.0, 32.0), Hit::AppMenu, false);
-            bx -= 40.0;
-            if self.hist.can_redo() {
-                self.icon_btn(c, &icons::REDO, rect(bx, 5.0, 32.0, 32.0), Hit::Act(Act::Redo), false);
-            } else {
-                c.icon(&icons::REDO, rect(bx + 7.0, 12.0, 18.0, 18.0), p.t4);
-            }
-            bx -= 34.0;
-            if self.hist.can_undo() {
-                self.icon_btn(c, &icons::UNDO, rect(bx, 5.0, 32.0, 32.0), Hit::Act(Act::Undo), false);
-            } else {
-                c.icon(&icons::UNDO, rect(bx + 7.0, 12.0, 18.0, 18.0), p.t4);
-            }
-            bx -= 40.0;
-            self.icon_btn(c, &ui_icons::HOME, rect(bx, 5.0, 32.0, 32.0), Hit::Act(Act::Home), false);
-        } else {
-            self.icon_btn(c, &ui_icons::MORE, rect(x0 - 12.0 - 32.0, 5.0, 32.0, 32.0), Hit::AppMenu, false);
-        }
-        let glyphs = [(Hit::Min, '\u{E921}'), (Hit::Max, if maximized { '\u{E923}' } else { '\u{E922}' }), (Hit::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(x0 + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hover.as_ref() == Some(&id);
-            if hot {
-                c.fill(r, if id == Hit::Close { p.close_hover } else { p.hover });
-            }
-            let ink = if id == Hit::Close && hot {
-                Color::hex(0xffffff)
-            } else if self.active {
-                p.t1
-            } else {
-                p.t3
-            };
-            c.glyph(glyph, r, ink);
+        x -= BTN_H;
+        self.icon_btn(c, &ui_icons::MORE, round(x), plume_ui::parts::word(plume_ui::parts::Word::More), Hit::AppMenu, false);
+        let ids = [Hit::Min, Hit::Max, Hit::Close];
+        let hot = ids.iter().position(|h| self.hovered(h));
+        for (r, id) in c.window_buttons(w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
-        }
-    }
-
-    fn paint_logo(&mut self, c: &mut Canvas, r: Rect) {
-        if self.logo.is_none() {
-            let px = crate::wic::decode_bytes(crate::LOGO, (r.w * c.scale()).ceil() as u32);
-            let rt = c.target();
-            self.logo = px.and_then(|px| draw::bitmap(&rt, px.w, px.h, &px.to_bgra_premul()));
-        }
-        if let Some(b) = self.logo.clone() {
-            draw::bitmap_at(c, &b, r, 1.0, true, None);
         }
     }
 
     pub fn paint_rail(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let p = self.pal.clone();
-        let r = rect(0.0, m::TITLE_H, RAIL_W, cx.h - m::TITLE_H);
+        let r = rect(0.0, TITLE_H, RAIL_W, cx.h - TITLE_H);
         c.fill(r, p.side);
         c.vline(RAIL_W, r.y, r.h, p.line);
         self.hits.add(r, Hit::Rail);
-        let mut y = r.y + 12.0;
-        let gap = ((r.h - 12.0 - 70.0) / Tool::ALL.len() as f32).clamp(32.0, 44.0);
+        // a line between the families of tools: place, paint, add, remove, look around
+        let lines = [Tool::Crop, Tool::Picker, Tool::Shape, Tool::Cutout];
+        let mut y = r.y + 10.0;
+        let gap = ((r.h - 10.0 - 104.0 - 4.0 * 7.0) / Tool::ALL.len() as f32).clamp(30.0, 40.0);
         for t in Tool::ALL {
-            let b = rect(10.0, y, 40.0, gap - 4.0);
-            self.icon_btn(c, t.icon(), b, Hit::Tool(t), self.tool == t);
+            let s = gap - 4.0;
+            let name = format!("{} ({})", tr(t.label()), t.key());
+            self.icon_btn(c, t.icon(), rect((RAIL_W - s) / 2.0, y, s, s), &name, Hit::Tool(t), self.tool == t);
             y += gap;
+            if lines.contains(&t) {
+                c.hline(16.0, y + 1.0, RAIL_W - 32.0, p.line);
+                y += 7.0;
+            }
         }
-        // the two colours
+        // the two colours, and the arrow that swaps them
+        let y = (cx.h - 88.0).max(y + 6.0);
         let (fg, bg) = (self.colour, self.colour2);
-        let y = (cx.h - 64.0).max(y + 4.0);
-        let back = rect(24.0, y + 16.0, 26.0, 26.0);
-        let f2 = bg.f();
-        c.fill_round(back, 7.0, Color { r: f2[0], g: f2[1], b: f2[2], a: 1.0 });
-        c.stroke_round(back, 7.0, p.t4, 1.0);
-        self.hits.add(back, Hit::Act(Act::SwapColours));
-        self.swatch(c, rect(10.0, y, 28.0, 28.0), fg, Ct::Brush);
+        let back = rect(26.0, y + 18.0, 24.0, 24.0);
+        draw::colour(c, back, bg);
+        c.stroke_round(back, 8.0, p.t3.fade(0.55), 1.0);
+        self.swatch(c, rect(9.0, y, 32.0, 32.0), tr("Colour"), fg, Ct::Brush);
+        let name = format!("{} (X)", tr("Swap the two colours"));
+        self.icon_btn(c, &icons::SWAP, rect((RAIL_W - 26.0) / 2.0, y + 48.0, 26.0, 26.0), &name, Hit::Act(Act::SwapColours), false);
     }
 
     pub fn paint_options(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let p = self.pal.clone();
-        let r = rect(RAIL_W, m::TITLE_H, cx.w - RAIL_W - PANEL_W, OPTS_H);
+        let r = rect(RAIL_W, TITLE_H, cx.w - RAIL_W - PANEL_W, OPTS_H);
         c.fill(r, p.bg);
         c.hline(r.x, r.bottom() - 1.0, r.w, p.line);
         self.hits.add(r, Hit::Bar);
+        c.clip(r);
         let mut x = r.x + 16.0;
-        let y = r.y + 8.0;
-        let title = format!("{} ({})", tr(self.tool.label()), self.tool.key());
-        // the tool's name whole (some languages need more than 200 px), up to 30 % of the bar
-        let title_w = c.text_width(&title, Font::BodyBold).min(200.0f32.max(r.w * 0.3));
-        c.text(&title, rect(x, r.y, title_w + 2.0, r.h), Font::BodyBold, p.t1, Align::Left);
-        x += title_w + 20.0;
-        let room = r.right() - x - 16.0;
-        let small = |c: &mut Canvas, x: f32, label: &str| -> f32 {
-            c.text(label, rect(x, r.y, 120.0, r.h), Font::Body, p.t2, Align::Left);
-            c.text_width(label, Font::Body) + 8.0
-        };
-        let mut clone_hint = None;
+        let y = r.y + (r.h - BTN_H) / 2.0;
+        let mid = r.y + r.h / 2.0;
+        // the tool's name and its key
+        let name = tr(self.tool.label());
+        let nw = c.text_width(name, Font::BodyBold).ceil().min(200.0f32.max(r.w * 0.28)) + 2.0;
+        c.text(name, rect(x, r.y, nw, r.h), Font::BodyBold, p.t1, Align::Left);
+        x += nw + 8.0;
+        let key = rect(x, mid - 10.0, 20.0, 20.0);
+        c.fill_round(key, 6.0, p.fill);
+        c.text(self.tool.key(), key, Font::SmallBold, p.t2, Align::Center);
+        x += 32.0;
+        c.vline(x, mid - 9.0, 18.0, p.line);
+        x += 14.0;
+        let right = r.right() - 14.0;
+        let mut hint: Option<&str> = None;
         match self.tool {
             Tool::Brush | Tool::Eraser | Tool::Clone | Tool::Cutout => {
                 if self.tool == Tool::Clone {
                     let items = [tr("Clone"), tr("Heal")];
-                    let segw = self.segmented_need(c, &items).max(160.0);
-                    self.segmented(c, rect(x, y, segw, 32.0), &items, self.heal as usize, Sg::CloneMode);
-                    x += segw + 12.0;
+                    let w = c.choices_w(&items);
+                    self.segmented(c, rect(x, y, w, BTN_H), &items, self.heal as usize, Sg::CloneMode);
+                    x += w + 14.0;
+                    hint =
+                        Some(if self.clone_src.is_some() { tr("Paint to copy. Alt+click picks another source.") } else { tr("Alt+click where to copy from.") });
                 }
                 if self.tool == Tool::Cutout {
-                    self.pill_icon(c, rect(x, y, 196.0, 32.0), &icons::WAND, tr("Remove background"), true, Hit::Act(Act::RemoveBg));
-                    x += 206.0;
+                    let b = Btn::new(tr("Remove background")).icon(&icons::WAND).primary();
+                    let w = c.btn_w(&b);
+                    self.button(c, rect(x, y, w, BTN_H), &b, Hit::Act(Act::RemoveBg));
+                    x += w + 10.0;
                     let items = [tr("Erase"), tr("Restore")];
-                    let segw = self.segmented_need(c, &items).max(170.0);
-                    self.segmented(c, rect(x, y, segw, 32.0), &items, self.cut_restore as usize, Sg::CutMode);
-                    x += segw + 12.0;
+                    let w = c.choices_w(&items);
+                    self.segmented(c, rect(x, y, w, BTN_H), &items, self.cut_restore as usize, Sg::CutMode);
+                    x += w + 14.0;
                 }
-                let mut sw = ((room - (x - r.x - 16.0)) / 3.0).clamp(110.0, 170.0);
-                if self.tool == Tool::Clone {
-                    // the hint at the end of the bar, if the three sliders can make room for it without overlapping
-                    let hint =
-                        if self.clone_src.is_some() { tr("Paint to copy. Alt+click picks another source.") } else { tr("Alt+click where to copy from.") };
-                    let hw = c.text_width(hint, Font::Body);
-                    // (what is left of the bar, less the hint and its gap, less the two gaps between sliders)
-                    let narrow = ((r.right() - 16.0 - x - hw - 24.0 - 28.0) / 3.0).min(170.0);
-                    if narrow >= 90.0 {
-                        sw = narrow;
-                        clone_hint = Some((hint, hw));
-                    }
+                if self.tool == Tool::Brush {
+                    self.swatch(c, rect(x, mid - 13.0, 36.0, 26.0), tr("Colour"), self.colour, Ct::Brush);
+                    x += 50.0;
                 }
-                self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Size"), Sl::BrushSize);
-                x += sw + 14.0;
-                self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Hardness"), Sl::BrushHard);
-                x += sw + 14.0;
-                if self.tool != Tool::Cutout {
-                    self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Opacity"), Sl::BrushOpacity);
-                } else {
-                    self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Tolerance"), Sl::CutoutTol);
+                let last = if self.tool == Tool::Cutout { (tr("Tolerance"), Sl::CutoutTol) } else { (tr("Opacity"), Sl::BrushOpacity) };
+                let list = [(tr("Size"), Sl::BrushSize), (tr("Hardness"), Sl::BrushHard), last];
+                // the three share what is left
+                let bare: f32 = list.iter().map(|(l, _)| self.mini_w(c, l, 0.0) + 16.0).sum();
+                let words = right - x - bare >= 3.0 * 44.0;
+                let bare = if words { bare } else { 3.0 * (self.mini_w(c, "", 0.0) + 12.0) };
+                let track = ((right - x - bare) / 3.0).clamp(36.0, 110.0);
+                for (label, sl) in list {
+                    let w = self.mini_w(c, if words { label } else { "" }, track);
+                    self.mini_slider(c, (x, mid, w), label, words, sl);
+                    x += w + if words { 16.0 } else { 12.0 };
                 }
             }
             Tool::Fill => {
-                let sw = 180.0;
-                self.mini_slider(c, rect(x, r.y + 2.0, sw, r.h - 4.0), tr("Tolerance"), Sl::FillTol);
-                x += sw + 16.0;
-                bar_hint(c, tr("Click a photo layer to fill an area, a shape or a text to recolour it."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
+                self.swatch(c, rect(x, mid - 13.0, 36.0, 26.0), tr("Colour"), self.colour, Ct::Brush);
+                x += 50.0;
+                let w = self.mini_w(c, tr("Tolerance"), 120.0);
+                self.mini_slider(c, (x, mid, w), tr("Tolerance"), true, Sl::FillTol);
+                x += w + 18.0;
+                hint = Some(tr("Click a photo layer to fill an area, a shape or a text to recolour it."));
             }
             Tool::Select => {
                 let si = match self.sel_mode {
@@ -174,8 +161,9 @@ impl App {
                     SelMode::Ellipse => 1,
                     SelMode::Lasso => 2,
                 };
-                self.segmented_icons(c, rect(x, y, 120.0, 32.0), &[&icons::MARQUEE, &icons::MARQUEE_OVAL, &icons::LASSO], si, Sg::SelMode);
-                x += 132.0;
+                let items = [(&icons::MARQUEE, tr("Rectangle")), (&icons::MARQUEE_OVAL, tr("Ellipse")), (&icons::LASSO, tr("Lasso"))];
+                self.segmented_icons(c, rect(x, y, 126.0, BTN_H), &items, si, Sg::SelMode);
+                x += 138.0;
                 if self.selection.is_some() {
                     let acts: [(&str, Act); 7] = [
                         (tr("Deselect"), Act::Deselect),
@@ -187,94 +175,106 @@ impl App {
                         (tr("Crop"), Act::CropToSel),
                     ];
                     for (label, a) in acts {
-                        let bw = c.text_width(label, Font::BodyBold) + 26.0;
-                        if x + bw > r.right() - 8.0 {
+                        let bw = c.text_width(label, Font::BodyBold).ceil() + 24.0;
+                        if x + bw > right + 6.0 {
                             break;
                         }
-                        self.pill(c, rect(x, y, bw, 32.0), label, false, Hit::Act(a));
+                        self.pill(c, rect(x, y, bw, BTN_H), label, false, Hit::Act(a));
                         x += bw + 6.0;
                     }
                 } else {
-                    bar_hint(c, tr("Drag on the canvas to select. Shift: square or circle."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
+                    hint = Some(tr("Drag on the canvas to select. Shift: square or circle."));
                 }
             }
             Tool::Crop => {
                 let crop = self.crop.unwrap_or(CropState { cx: 0.0, cy: 0.0, w: 0.0, h: 0.0, angle: 0.0, ratio: 0 });
                 let items = [tr("Free"), tr("Original"), "1:1", "4:5", "9:16", "16:9"];
                 // the two buttons first (as wide as their words), then the ratios and the slider in what is left
-                let bw = |c: &mut Canvas, s: &str| (c.text_width(s, Font::BodyBold) + 26.0).max(96.0);
-                let (aw, cw) = (bw(c, tr("Apply")), bw(c, tr("Cancel")));
-                let ok = rect(r.right() - 16.0 - aw, y, aw, 32.0);
-                let cancel = rect(ok.x - 8.0 - cw, y, cw, 32.0);
-                let segw = 380.0f32.min(room * 0.5).min(cancel.x - 14.0 - 174.0 - x);
-                self.segmented(c, rect(x, y, segw, 32.0), &items, crop.ratio, Sg::CropRatio);
-                x += segw + 14.0;
-                self.mini_slider(c, rect(x, r.y + 2.0, 160.0, r.h - 4.0), tr("Straighten"), Sl::Straighten);
-                self.pill(c, ok, tr("Apply"), true, Hit::Act(Act::CropApply));
-                self.pill(c, cancel, tr("Cancel"), false, Hit::Act(Act::CropCancel));
+                let list = [(Btn::new(tr("Cancel")), Hit::Act(Act::CropCancel)), (Btn::new(tr("Apply")).primary(), Hit::Act(Act::CropApply))];
+                let bx = self.buttons_right(c, right + 4.0, y, &list);
+                let mut sw = self.mini_w(c, tr("Straighten"), 0.0);
+                let words = bx - 26.0 - x - c.choices_w(&items) - sw >= 60.0;
+                if !words {
+                    sw = self.mini_w(c, "", 0.0);
+                }
+                let w = c.choices_w(&items).min(bx - 26.0 - x - sw - 50.0);
+                self.segmented(c, rect(x, y, w, BTN_H), &items, crop.ratio, Sg::CropRatio);
+                x += w + 14.0;
+                self.mini_slider(c, (x, mid, (bx - 12.0 - x).min(sw + 150.0)), tr("Straighten"), words, Sl::Straighten);
             }
             Tool::Shape => {
-                let si = match self.new_shape {
-                    ShapeKind::Rect => 0,
-                    ShapeKind::Ellipse => 1,
-                    ShapeKind::Line => 2,
-                    ShapeKind::Arrow => 3,
-                };
-                self.segmented_icons(c, rect(x, y, 160.0, 32.0), &[&icons::SH_RECT, &icons::SH_ELLIPSE, &icons::SH_LINE, &icons::SH_ARROW], si, Sg::NewShape);
-                x += 172.0;
-                x += small(c, x, tr("Colour"));
-                self.swatch(c, rect(x, y + 2.0, 40.0, 28.0), self.colour, Ct::Brush);
-                x += 54.0;
-                bar_hint(c, tr("Drag on the canvas. Shift keeps proportions."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
+                let si = shape_index(self.new_shape);
+                self.segmented_icons(c, rect(x, y, 166.0, BTN_H), &shape_names(), si, Sg::NewShape);
+                x += 178.0;
+                self.swatch(c, rect(x, mid - 13.0, 36.0, 26.0), tr("Colour"), self.colour, Ct::Brush);
+                x += 52.0;
+                hint = Some(tr("Drag on the canvas. Shift keeps proportions."));
             }
             Tool::Text => {
-                x += small(c, x, tr("Colour"));
-                self.swatch(c, rect(x, y + 2.0, 40.0, 28.0), self.colour, Ct::Brush);
-                x += 54.0;
-                bar_hint(c, tr("Click on the canvas to add text, on a text to change it."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
+                self.swatch(c, rect(x, mid - 13.0, 36.0, 26.0), tr("Colour"), self.colour, Ct::Brush);
+                x += 52.0;
+                hint = Some(tr("Click on the canvas to add text, on a text to change it."));
             }
             Tool::Picker => {
-                x += small(c, x, tr("Colour"));
-                self.swatch(c, rect(x, y + 2.0, 40.0, 28.0), self.colour, Ct::Brush);
-                x += 54.0;
-                c.text(&self.colour.to_hex(), rect(x, r.y, 90.0, r.h), Font::BodyBold, p.t1, Align::Left);
-                x += 96.0;
-                bar_hint(c, tr("Click on the canvas to take its colour."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
+                self.swatch(c, rect(x, mid - 13.0, 36.0, 26.0), tr("Colour"), self.colour, Ct::Brush);
+                x += 46.0;
+                c.text(&self.colour.to_hex(), rect(x, r.y, 80.0, r.h), Font::BodyBold, p.t1, Align::Left);
+                x += 88.0;
+                hint = Some(tr("Click on the canvas to take its colour."));
             }
-            Tool::Move => {
-                let n = self.sel.len();
-                let msg = if n == 0 {
-                    tr("Click a layer to select it, Shift+click to add. Drag to move; handles scale and turn.").to_string()
-                } else {
-                    fill(tr("{a} selected · arrows nudge, Shift+arrows by 10"), &[&n.to_string()])
-                };
-                bar_hint(c, &msg, rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
-            }
+            Tool::Move => match self.sel_frame() {
+                None => hint = Some(tr("Click a layer to select it, Shift+click to add. Drag to move; handles scale and turn.")),
+                Some(_) => self.paint_place(c, x, y, right),
+            },
             Tool::Hand => {
-                bar_hint(c, tr("Drag to move around. Space does the same with any tool."), rect(x, r.y, r.right() - x - 8.0, r.h), p.t3);
+                for (label, a) in [(tr("Fit"), Act::Fit), ("100 %", Act::Actual)] {
+                    let b = Btn::new(label);
+                    let w = c.btn_w(&b);
+                    self.button(c, rect(x, y, w, BTN_H), &b, Hit::Act(a));
+                    x += w + 6.0;
+                }
+                x += 10.0;
+                hint = Some(tr("Drag to move around. Space does the same with any tool."));
             }
         }
-        if let Some((hint, hw)) = clone_hint {
-            let hx = r.right() - 16.0 - hw;
-            c.text(hint, rect(hx, r.y, hw + 8.0, r.h), Font::Body, p.t3, Align::Left);
+        if let Some(h) = hint.filter(|_| right - x > 120.0) {
+            bar_hint(c, h, rect(x, r.y, right - x, r.h), p.t3);
         }
+        c.unclip();
     }
 
-    /// A compact slider for the options bar: label and value over a thin track.
-    pub fn mini_slider(&mut self, c: &mut Canvas, r: Rect, label: &str, sl: Sl) {
+    /// The Move tool on something selected: where it is, how large, and how to line it up.
+    fn paint_place(&mut self, c: &mut Canvas, mut x: f32, y: f32, right: f32) {
         let p = self.pal.clone();
-        let (v, lo, hi) = self.slider_get(sl);
-        // the label takes what the value leaves (a narrow slider keeps "Hardness" whole next to "70 %")
-        let value = self.slider_text(sl, v);
-        let vw = c.text_width(&value, Font::Small);
-        c.text(label, rect(r.x, r.y + 4.0, (r.w - vw - 8.0).max(r.w - 60.0), 18.0), Font::Small, p.t2, Align::Left);
-        c.text(&value, rect(r.right() - 64.0, r.y + 4.0, 64.0, 18.0), Font::Small, p.t1, Align::Right);
-        let ty = r.y + 30.0;
-        let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
-        c.fill_round(rect(r.x, ty - 2.0, r.w, 4.0), 2.0, p.fill2);
-        c.fill_round(rect(r.x, ty - 2.0, r.w * t, 4.0), 2.0, p.accent);
-        draw::circle(c, r.x + r.w * t, ty, 6.5, Some(Color::hex(0xffffff)), Some((Color::hex(0x000000).fade(0.18), 1.0)));
-        self.hits.add(rect(r.x - 6.0, ty - 10.0, r.w + 12.0, 20.0), Hit::Slider(sl));
+        let keys: [&str; 4] = ["X", "Y", tr("W"), tr("H")];
+        for (i, k) in keys.into_iter().enumerate() {
+            let Some(v) = self.geo_get(i as u8) else { continue };
+            let f = Field::Geo(i as u8);
+            let hit = Hit::Field(f.clone());
+            let q = rect(x, y + 3.0, 76.0, BTN_H - 6.0);
+            let editing = self.field == Some(f);
+            c.field(q, [tr("Left"), tr("Top"), tr("Width"), tr("Height")][i], editing, self.st(&hit), &hit);
+            c.text(k, rect(q.x + 8.0, q.y, 14.0, q.h), Font::Small, p.t3, Align::Left);
+            if !editing {
+                c.text(&format!("{}", v.round()), rect(q.x + 24.0, q.y, q.w - 30.0, q.h), Font::SmallBold, p.t1, Align::Left);
+            }
+            self.hits.add(q, hit);
+            x += 82.0;
+        }
+        x += 6.0;
+        c.vline(x, y + 7.0, 18.0, p.line);
+        x += 10.0;
+        let n = if self.sel.len() > 2 { 8 } else { 6 };
+        for (icon, name, a) in align_items().into_iter().take(n) {
+            if x + BTN_H > right + 4.0 {
+                break;
+            }
+            self.icon_btn(c, icon, rect(x, y, BTN_H, BTN_H), name, Hit::Act(a), false);
+            x += BTN_H + 1.0;
+        }
+        if x + 60.0 < right && self.sel.len() > 1 {
+            c.text(&fill(tr("{a} layers"), &[&self.sel.len().to_string()]), rect(x + 10.0, y, right - x - 10.0, BTN_H), Font::Small, p.t3, Align::Left);
+        }
     }
 
     pub fn paint_status(&mut self, c: &mut Canvas, cx: &PaintCx) {
@@ -283,37 +283,43 @@ impl App {
         c.fill(r, p.bg);
         c.hline(r.x, r.y, r.w, p.line);
         self.hits.add(r, Hit::Bar);
-        let y = r.y + 3.0;
-        let size = fill(tr("{a} × {b} px"), &[&self.doc.w.to_string(), &self.doc.h.to_string()]);
-        c.text(&size, rect(r.x + 16.0, r.y, 160.0, r.h), Font::Small, p.t3, Align::Left);
-        // zoom
-        let mut x = r.x + 16.0 + c.text_width(&size, Font::Small) + 20.0;
-        self.icon_btn(c, &icons::MINUS, rect(x, y, 28.0, 28.0), Hit::Act(Act::ZoomOut), false);
-        x += 30.0;
+        const S: f32 = 26.0;
+        let y = r.y + (r.h - S) / 2.0;
+        // zoom on the left, what the canvas shows, then the size and the pointer's place
+        let mut x = r.x + 10.0;
+        self.icon_btn(c, &icons::MINUS, rect(x, y, S, S), &format!("{} (Ctrl+−)", tr("Zoom out")), Hit::Act(Act::ZoomOut), false);
+        x += S;
         let z = format!("{} %", (self.view.zoom * 100.0).round());
-        let zr = rect(x, y, 58.0, 28.0);
-        if self.hovered(&Hit::Act(Act::Actual)) {
-            c.fill_round(zr, 8.0, p.hover);
+        let zr = rect(x, y, 56.0, S);
+        let hit = Hit::Act(Act::Actual);
+        c.text(&z, zr, Font::SmallBold, if self.hovered(&hit) { p.t1 } else { p.t2 }, Align::Center);
+        c.note_tip(zr, Role::Button, "100 % (Ctrl+1)", self.st(&hit), &hit);
+        self.hits.add(zr, hit);
+        x += 56.0;
+        self.icon_btn(c, &ui_icons::PLUS, rect(x, y, S, S), &format!("{} (Ctrl+=)", tr("Zoom in")), Hit::Act(Act::ZoomIn), false);
+        x += S + 4.0;
+        self.icon_btn(c, &icons::FIT, rect(x, y, S, S), &format!("{} (Ctrl+0)", tr("Fit")), Hit::Act(Act::Fit), false);
+        x += S + 8.0;
+        c.vline(x, y + 4.0, 18.0, p.line);
+        x += 8.0;
+        let toggles: [(&Icon, &str, Tg, bool); 3] = [
+            (&icons::GRID, tr("Grid"), Tg::Grid, self.set.grid),
+            (&icons::RULER, tr("Rulers"), Tg::Rulers, self.set.rulers),
+            (&icons::MAGNET, tr("Snapping"), Tg::Snap, self.set.snap),
+        ];
+        for ((icon, name, tg, on), key) in toggles.into_iter().zip(["Ctrl+'", "Ctrl+R", "Ctrl+;"]) {
+            self.icon_btn(c, icon, rect(x, y, S, S), &format!("{name} ({key})"), Hit::Toggle(tg), on);
+            x += S + 4.0;
         }
-        c.text(&z, zr, Font::SmallBold, p.t1, Align::Center);
-        self.hits.add(zr, Hit::Act(Act::Actual));
-        x += 60.0;
-        self.icon_btn(c, &ui_icons::PLUS, rect(x, y, 28.0, 28.0), Hit::Act(Act::ZoomIn), false);
-        x += 32.0;
-        self.icon_btn(c, &icons::FIT, rect(x, y, 28.0, 28.0), Hit::Act(Act::Fit), false);
-        x += 40.0;
-        self.icon_btn(c, &icons::GRID, rect(x, y, 28.0, 28.0), Hit::Toggle(Tg::Grid), self.set.grid);
-        x += 32.0;
-        self.icon_btn(c, &icons::RULER, rect(x, y, 28.0, 28.0), Hit::Toggle(Tg::Rulers), self.set.rulers);
-        x += 32.0;
-        self.icon_btn(c, &icons::MAGNET, rect(x, y, 28.0, 28.0), Hit::Toggle(Tg::Snap), self.set.snap);
-        x += 40.0;
-        // the pointer's place in the document
+        x += 10.0;
+        let size = fill(tr("{a} × {b} px"), &[&self.doc.w.to_string(), &self.doc.h.to_string()]);
+        c.text(&size, rect(x, r.y, 160.0, r.h), Font::Small, p.t3, Align::Left);
+        x += c.text_width(&size, Font::Small).ceil() + 16.0;
         if self.stage().contains(self.mouse) {
             let (dx, dy) = self.to_doc(self.mouse);
             c.text(&format!("{}, {}", dx.floor(), dy.floor()), rect(x, r.y, 100.0, r.h), Font::Small, p.t3, Align::Left);
         }
-        self.icon_btn(c, &icons::KEYBOARD, rect(r.right() - 40.0, y, 28.0, 28.0), Hit::Act(Act::Shortcuts), false);
+        self.icon_btn(c, &icons::KEYBOARD, rect(r.right() - S - 10.0, y, S, S), &format!("{} (F1)", tr("Keyboard shortcuts")), Hit::Act(Act::Shortcuts), false);
     }
 
     pub fn paint_rulers(&mut self, c: &mut Canvas) {
@@ -377,17 +383,35 @@ impl App {
             return;
         }
         cx.animate = true;
-        let p = self.pal.clone();
-        let tw = (c.text_width(&text, Font::Body) + 40.0).min(cx.w - 48.0);
-        let bottom = if self.editing { STATUS_H + 24.0 } else { 40.0 };
-        let left = if self.editing { RAIL_W } else { 0.0 };
-        let right = if self.editing { PANEL_W } else { 0.0 };
-        let mid = left + (cx.w - left - right) / 2.0;
-        let r = rect(mid - tw / 2.0, cx.h - bottom - 38.0, tw, 38.0);
-        c.fill_round(r, 19.0, p.solid2);
-        c.stroke_round(r, 19.0, p.ring, 1.0);
-        c.text(&text, r.inset_xy(16.0, 0.0), Font::Body, p.t1, Align::Center);
+        c.toast(cx.w, cx.h - if self.editing { STATUS_H } else { 0.0 }, None, &text, &"toast");
     }
+}
+
+pub fn shape_index(k: ShapeKind) -> usize {
+    match k {
+        ShapeKind::Rect => 0,
+        ShapeKind::Ellipse => 1,
+        ShapeKind::Line => 2,
+        ShapeKind::Arrow => 3,
+    }
+}
+
+pub fn shape_names() -> [(&'static Icon, &'static str); 4] {
+    [(&icons::SH_RECT, tr("Rectangle")), (&icons::SH_ELLIPSE, tr("Ellipse")), (&icons::SH_LINE, tr("Line")), (&icons::SH_ARROW, tr("Arrow"))]
+}
+
+/// The buttons that line layers up; the last two need three layers.
+pub fn align_items() -> [(&'static Icon, &'static str, Act); 8] {
+    [
+        (&icons::AL_LEFT, tr("Align left"), Act::Align(AlignTo::Left)),
+        (&icons::AL_HCENTER, tr("Centre across"), Act::Align(AlignTo::HCenter)),
+        (&icons::AL_RIGHT, tr("Align right"), Act::Align(AlignTo::Right)),
+        (&icons::AL_TOP, tr("Align top"), Act::Align(AlignTo::Top)),
+        (&icons::AL_VCENTER, tr("Centre down"), Act::Align(AlignTo::VCenter)),
+        (&icons::AL_BOTTOM, tr("Align bottom"), Act::Align(AlignTo::Bottom)),
+        (&icons::DIST_H, tr("Space out across"), Act::Distribute(true)),
+        (&icons::DIST_V, tr("Space out down"), Act::Distribute(false)),
+    ]
 }
 
 /// A hint in the options bar: on one line when it fits, else on two (the bar is tall enough for two lines of text),

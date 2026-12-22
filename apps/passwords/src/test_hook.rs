@@ -14,6 +14,9 @@
 //!   {"cmd":"restore","path":"…"}            opens the "Restore from a backup" box for this file (as the file picker would)
 //!   {"cmd":"select","i":0}                  selects the n-th row of the list
 //!   {"cmd":"scroll","y":200}                scrolls the page
+//!   {"cmd":"clipboard_now"}                 the time to clear a copied password has come
+//!   {"cmd":"hide"}                          as if the window's close button had hidden it
+//!   {"cmd":"end_session"}                   as if Windows were closing
 //!   {"cmd":"lock"}  {"cmd":"quit"}
 
 use crate::ui::{App, F};
@@ -122,8 +125,10 @@ fn run(sender: &Sender, line: &str) -> String {
                     let k = cmd["key"].as_str().unwrap_or("");
                     let mut s = serde_json::to_value(&app.set).unwrap_or_default();
                     s[k] = cmd["value"].clone();
-                    match serde_json::from_value(s) {
-                        Ok(new) => {
+                    match serde_json::from_value::<crate::settings::Settings>(s) {
+                        Ok(mut new) => {
+                            // (not in the file: kept as it was)
+                            new.hold = app.set.hold;
                             app.set = new;
                             app.settings_changed(cx);
                             json!({ "ok": true })
@@ -156,6 +161,20 @@ fn run(sender: &Sender, line: &str) -> String {
                 "scroll" => {
                     app.page_scroll = cmd["y"].as_f64().unwrap_or(0.0) as f32;
                     cx.repaint();
+                    json!({ "ok": true })
+                }
+                "clipboard_now" => {
+                    if let Some(c) = &mut app.clip {
+                        c.1 = std::time::Instant::now();
+                    }
+                    json!({ "ok": true })
+                }
+                "hide" => {
+                    app.hidden(cx);
+                    json!({ "ok": true })
+                }
+                "end_session" => {
+                    app.event(Event::EndSession, cx);
                     json!({ "ok": true })
                 }
                 "lock" => {
@@ -205,7 +224,7 @@ fn state(app: &mut App) -> Value {
         .map(|e| {
             json!({
                 "id": e.id, "kind": format!("{:?}", e.kind), "title": e.title, "folder": e.folder, "favorite": e.favorite,
-                "has_password": !e.password.is_empty(), "has_totp": !e.totp.is_empty(), "tags": e.tags.len(),
+                "history": e.history.len(), "has_password": !e.password.is_empty(), "has_totp": !e.totp.is_empty(), "tags": e.tags.len(),
             })
         })
         .collect();
@@ -218,6 +237,14 @@ fn state(app: &mut App) -> Value {
         "entries": entries,
         "visible": app.visible().len(),
         "folders": app.folders(),
+        "bin": app.vault.data.bin.iter().map(|e| json!({ "id": e.id, "title": e.title })).collect::<Vec<_>>(),
+        "copies": app.copies.iter().map(|(_, when, n)| json!([when, n])).collect::<Vec<_>>(),
+        "offer_copy": app.offer_copy,
+        "unsaved": app.vault.unsaved(),
+        "rescued": app.vault.rescued(),
+        "hotkey_used": crate::settings::HOTKEYS[app.hotkey_used].0,
+        "pending_autotype": app.pending_autotype,
+        "query": app.query,
         "selected": sel.as_ref().map(|e| json!({
             "id": e.id,
             "title": e.title,
@@ -229,6 +256,8 @@ fn state(app: &mut App) -> Value {
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "modal_error": app.modal_error,
         "restoring": app.restoring,
+        "changing": app.changing,
+        "locks": app.locks,
         "edit_for": app.edit_for.map(|f| format!("{f:?}")),
         "edit_shown": app.edit_shown.map(|f| format!("{f:?}")),
         "masked": app.edit_for.map(|f| app.masked(f)),

@@ -31,6 +31,15 @@ fn rig_in(dir: PathBuf) -> Rig {
     Rig { hub, port, dir, events }
 }
 
+/// Until the PC takes a file in (a PC that compiles something else at the same time is slow).
+fn wait_incoming(r: &Rig) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while count(r, "Incoming") == 0 {
+        assert!(Instant::now() < end, "the upload never began");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn rig(tag: &str) -> Rig {
     rig_in(std::env::temp_dir().join(format!("plume-drop-wire-{tag}-{}", random_text(8))))
 }
@@ -201,14 +210,15 @@ fn idle_connections_do_not_lock_out_the_phone() {
     )
     .unwrap();
     up.write_all(&data[..100_000]).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
+    wait_incoming(&r);
     // someone without the code opens 48 connections and sends nothing
     let idle: Vec<TcpStream> = (0..48).map(|_| connect(r.port)).collect();
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
     let a = call(r.port, "GET", "/api/poll?since=0", Some((&id, &key)), b"");
     assert_eq!((a.status, a.json()["status"].as_str()), (200, Some("allowed")), "{}", a.body);
-    assert!(started.elapsed() < Duration::from_secs(3));
+    // (an idle connection is closed after 10 s: the phone does not wait for that)
+    assert!(started.elapsed() < Duration::from_secs(8));
     // and 100 more: the transfer in progress goes on
     let more: Vec<TcpStream> = (0..100).map(|_| connect(r.port)).collect();
     up.write_all(&data[100_000..]).unwrap();
@@ -287,7 +297,7 @@ fn strangers_make_room_for_a_new_connection() {
     }
     assert!(alive(&phone));
     // once the phone showed the code, it leaves the strangers' share for good
-    let c = Conn { id: phone_conn, ip: Some(ip(50)), proven: Cell::new(false) };
+    let c = Conn { id: phone_conn, ip: Some(ip(50)), proven: Cell::new(false), stream: None };
     assert!(hub.prove(&c));
     {
         let d = hub.doors();
@@ -546,4 +556,305 @@ fn a_transfer_in_progress_is_never_removed_even_when_its_file_looks_old() {
     let mut want = vec![b'a'; 40];
     want.extend([b'b'; 60]);
     assert_eq!(std::fs::read(inbox.join("late.jpg")).unwrap(), want);
+}
+
+/// A received file is written whole to the disk before it takes its name (read from the code: a flush cannot be
+/// watched from a test).
+#[test]
+fn a_received_file_reaches_the_disk_before_it_takes_its_name() {
+    let src = include_str!("hub.rs");
+    let body = &src[src.find("    fn receive(").unwrap()..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    let sync = body.find(".sync_all()").expect("the file is flushed with sync_all");
+    assert!(sync < body.find("claim_name(").unwrap() && sync < body.find("rename(tmp").unwrap());
+}
+
+/// A phone's file named like a transfer of this app is saved under another name: the cleaning at start never takes it.
+#[test]
+fn a_file_named_like_a_transfer_is_saved_under_another_name() {
+    let r = rig("partname");
+    let (id, key) = approved_phone(&r);
+    let a = upload(r.port, &id, &key, ".plumedrop-5-ABCDEFGH.part", b"mine");
+    assert_eq!((a.status, a.json()["name"].as_str()), (200, Some("_.plumedrop-5-ABCDEFGH.part")), "{}", a.body);
+    let saved = r.dir.join("in").join("_.plumedrop-5-ABCDEFGH.part");
+    let f = File::options().write(true).open(&saved).unwrap();
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(48 * 3600)).unwrap();
+    drop(f);
+    clean_parts(&r.dir.join("in"));
+    assert_eq!(std::fs::read(&saved).unwrap(), b"mine");
+}
+
+/// Disconnect: the key stops working at once, uploads and downloads in progress with it stop, its Save links die;
+/// the same phone can ask again and, let in, gets a new key.
+#[test]
+fn disconnect_cancels_the_key_and_what_it_was_doing() {
+    let r = rig("revoke");
+    let (id, key) = approved_phone(&r);
+    // a download in progress
+    let big = r.dir.join("big.bin");
+    let size = 48 * 1024 * 1024;
+    std::fs::write(&big, vec![7u8; size]).unwrap();
+    let offer = r.hub.offer_files(std::slice::from_ref(&big)).remove(0);
+    let mut down = connect(r.port);
+    write!(down, "GET /api/file/{} HTTP/1.1\r\nHost: x\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n", offer.id).unwrap();
+    let mut first = vec![0u8; 64 * 1024];
+    down.read_exact(&mut first).unwrap();
+    // an upload in progress
+    let mut up = connect(r.port);
+    write!(up, "POST /api/upload?name=up.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 50000000\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n").unwrap();
+    up.write_all(&vec![1u8; 1 << 20]).unwrap();
+    wait_incoming(&r);
+    r.hub.revoke(&id);
+    std::thread::sleep(Duration::from_millis(300));
+    // the upload stops: nothing is saved
+    for _ in 0..20 {
+        if up.write_all(&vec![1u8; 1 << 20]).is_err() {
+            break;
+        }
+    }
+    let a = read_answer(&mut up);
+    assert!(a.status == 0 || a.json()["status"] == "cut", "{} {}", a.status, a.body);
+    let saved: Vec<_> = std::fs::read_dir(r.dir.join("in")).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(saved.is_empty(), "{saved:?}");
+    // the download stops short
+    let mut rest = Vec::new();
+    let _ = down.read_to_end(&mut rest);
+    assert!(first.len() + rest.len() < size, "the whole file went through");
+    // the old key no longer opens anything; the page only hears it was disconnected
+    let a = upload(r.port, &id, &key, "x.txt", b"x");
+    assert_eq!(a.status, 403, "{}", a.body);
+    let a = call(r.port, "GET", "/api/poll?since=0", Some((&id, &key)), b"");
+    assert_eq!((a.status, a.json()["status"].as_str()), (200, Some("revoked")), "{}", a.body);
+    assert!(a.json()["offers"].as_array().is_none_or(|o| o.is_empty()));
+    // asked again (the page dropped its key), let in: a new key, and the old one is refused
+    r.hub.lock().devices.get_mut(&id).unwrap().asked -= Duration::from_secs(5);
+    let a = call(r.port, "POST", "/api/hello", Some((&id, "")), br#"{"name":"Pixel 8","retry":true}"#);
+    assert_eq!((a.status, a.json()["status"].as_str()), (200, Some("pending")), "{}", a.body);
+    assert!(r.hub.answer(&id, true));
+    let a = call(r.port, "GET", "/api/poll?since=0", Some((&id, "")), b"");
+    let new = a.json()["key"].as_str().unwrap_or("").to_string();
+    assert!(new.len() == KEY_LEN && new != key, "{}", a.body);
+    assert_eq!(upload(r.port, &id, &key, "x.txt", b"x").status, 403);
+    assert_eq!(upload(r.port, &id, &new, "x.txt", b"x").status, 200);
+}
+
+/// Sends `data` as the bytes from `at` on of the sending `up`, `cut` bytes of it only (then the phone vanishes).
+fn send_part(r: &Rig, who: (&str, &str), name: &str, up: &str, at: usize, data: &[u8], cut: Option<usize>) -> Answer {
+    let (id, key) = who;
+    let rest = &data[at..];
+    let mut s = connect(r.port);
+    write!(
+        s,
+        "POST /api/upload?name={name}&up={up}&at={at}&size={} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n",
+        data.len(),
+        rest.len()
+    )
+    .unwrap();
+    s.write_all(&rest[..cut.unwrap_or(rest.len())]).unwrap();
+    if cut.is_some() {
+        let _ = s.shutdown(Shutdown::Write);
+    }
+    read_answer(&mut s)
+}
+
+/// Where the PC says the sending `up` stopped.
+fn stopped_at(r: &Rig, (id, key): (&str, &str), up: &str) -> serde_json::Value {
+    call(r.port, "GET", &format!("/api/upload?up={up}"), Some((id, key)), b"").json()
+}
+
+fn inbox(r: &Rig) -> Vec<String> {
+    let mut l: Vec<String> =
+        std::fs::read_dir(r.dir.join("in")).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+    l.sort();
+    l
+}
+
+fn count(r: &Rig, what: &str) -> usize {
+    r.events.lock().unwrap().iter().filter(|e| e.starts_with(what)).count()
+}
+
+const UP: &str = "0123456789abcdef0123456789abcdef";
+
+#[test]
+fn an_upload_cut_half_way_goes_on_from_there() {
+    let r = rig("resume");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let data: Vec<u8> = (0..900_000u32).map(|n| (n % 251) as u8).collect();
+    assert_eq!(stopped_at(&r, who, UP), json!({ "status": "from", "at": 0 }));
+    let a = send_part(&r, who, "film.mp4", UP, 0, &data, Some(400_000));
+    assert_eq!((a.status, a.json()["status"].as_str()), (400, Some("cut")), "{}", a.body);
+    assert_eq!(stopped_at(&r, who, UP)["at"], 400_000);
+    assert_eq!((count(&r, "Incoming"), count(&r, "Waiting"), count(&r, "Failed")), (1, 1, 0));
+    // nothing under the file's own name yet, and nobody can remove what came
+    let left = inbox(&r);
+    assert!(left.len() == 1 && is_part_name(&left[0]), "{left:?}");
+    assert!(std::fs::remove_file(r.dir.join("in").join(&left[0])).is_err());
+    // the phone is wrong about where it stopped: told, nothing written
+    let a = send_part(&r, who, "film.mp4", UP, 300_000, &data, None);
+    assert_eq!((a.status, a.json()["at"].as_u64()), (409, Some(400_000)), "{}", a.body);
+    // cut a second time, then to the end
+    send_part(&r, who, "film.mp4", UP, 400_000, &data, Some(100_000));
+    assert_eq!(stopped_at(&r, who, UP)["at"], 500_000);
+    let a = send_part(&r, who, "film.mp4", UP, 500_000, &data, None);
+    assert_eq!((a.status, a.json()["name"].as_str()), (200, Some("film.mp4")), "{}", a.body);
+    assert_eq!(std::fs::read(r.dir.join("in").join("film.mp4")).unwrap(), data);
+    assert_eq!(inbox(&r), ["film.mp4"]);
+    // one line in the window from beginning to end
+    assert_eq!((count(&r, "Incoming"), count(&r, "Received"), count(&r, "Failed")), (1, 1, 0));
+    // the answer got lost: the phone asks and learns it is done; sent again, it is not saved twice
+    assert_eq!(stopped_at(&r, who, UP), json!({ "status": "ok", "name": "film.mp4" }));
+    assert_eq!(send_part(&r, who, "film.mp4", UP, 0, &data, None).status, 200);
+    assert_eq!(inbox(&r), ["film.mp4"]);
+    assert_eq!(r.hub.lock().incoming, 0);
+}
+
+/// The phone changes network: the PC still waits on the old connection when the phone comes back by a new one.
+#[test]
+fn a_phone_that_comes_back_does_not_wait_for_its_old_connection() {
+    let r = rig("takeover");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let data = vec![5u8; 300_000];
+    let mut old = connect(r.port);
+    write!(old, "POST /api/upload?name=a.bin&up={UP}&at=0&size=300000 HTTP/1.1\r\nContent-Length: 300000\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n").unwrap();
+    old.write_all(&data[..100_000]).unwrap();
+    wait_incoming(&r);
+    std::thread::sleep(Duration::from_millis(400));
+    // (the old connection still reads: where it stopped is known only once it is closed. Left alone, it waits 60 s)
+    let at = stopped_at(&r, who, UP)["at"].as_u64().unwrap() as usize;
+    assert!(at > 0 && at <= 100_000, "{at}");
+    assert_eq!(send_part(&r, who, "a.bin", UP, at, &data, None).status, 200);
+    assert_eq!(std::fs::read(r.dir.join("in").join("a.bin")).unwrap(), data);
+}
+
+#[test]
+fn what_waits_for_a_phone_is_its_own_and_goes_when_it_is_cancelled_or_forgotten() {
+    let r = rig("halves");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let data = vec![9u8; 50_000];
+    let start = |up: &str| assert_eq!(send_part(&r, who, "a.bin", up, 0, &data, Some(20_000)).status, 400);
+    start(UP);
+    // another phone let in: that sending is not its own
+    let (id2, key2) = approved_phone(&r);
+    let other = (id2.as_str(), key2.as_str());
+    assert_eq!(stopped_at(&r, other, UP)["at"], 0);
+    assert_eq!(send_part(&r, other, "a.bin", UP, 20_000, &data, None).status, 409);
+    assert_eq!(call(r.port, "POST", &format!("/api/upload/cancel?up={UP}"), Some(other), b"").status, 200);
+    assert_eq!(stopped_at(&r, who, UP)["at"], 20_000);
+    // cancelled on the phone
+    assert_eq!(call(r.port, "POST", &format!("/api/upload/cancel?up={UP}"), Some(who), b"").status, 200);
+    assert_eq!((stopped_at(&r, who, UP)["at"].as_u64(), inbox(&r).len(), count(&r, "Failed")), (Some(0), 0, 1));
+    // its phone never came back
+    start(UP);
+    r.hub.prune();
+    assert_eq!(inbox(&r).len(), 1);
+    r.hub.lock().halves[0].since -= HALF_FOR;
+    r.hub.prune();
+    assert_eq!((inbox(&r).len(), count(&r, "Failed")), (0, 2));
+    // a phone cannot leave beginnings without end
+    for n in 0..HALVES_PER_DEVICE + 3 {
+        start(&format!("{n:032}"));
+    }
+    assert_eq!(inbox(&r).len(), HALVES_PER_DEVICE);
+    assert_eq!(stopped_at(&r, who, &format!("{:032}", 0))["at"], 0, "the oldest gave way");
+    // disconnected at the PC, or the window closed
+    r.hub.revoke(&id);
+    assert_eq!(inbox(&r).len(), 0);
+    assert_eq!(send_part(&r, other, "b.bin", UP, 0, &data, Some(10)).status, 400);
+    assert_eq!(inbox(&r).len(), 1);
+    r.hub.close();
+    assert_eq!(inbox(&r).len(), 0);
+}
+
+#[test]
+fn the_pc_says_when_its_folder_cannot_be_opened() {
+    let r = rig("nofolder");
+    let (id, key) = approved_phone(&r);
+    // a file where the folder should be: like a folder on a drive that is gone
+    std::fs::write(r.dir.join("in"), b"").unwrap();
+    let a = upload(r.port, &id, &key, "photo.jpg", b"x");
+    assert_eq!((a.status, a.json()["status"].as_str()), (500, Some("folder")), "{}", a.body);
+    assert_eq!(r.events.lock().unwrap().last().map(String::as_str), Some(r#"NoFolder { name: "photo.jpg" }"#));
+    assert_eq!(r.hub.lock().incoming, 0);
+}
+
+/// One request, its head and its body.
+fn get(r: &Rig, path: &str, headers: &str) -> (String, Vec<u8>) {
+    let mut s = connect(r.port);
+    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n{headers}\r\n").as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    let _ = s.read_to_end(&mut raw);
+    let at = raw.windows(4).position(|w| w == b"\r\n\r\n").map_or(raw.len(), |p| p + 4);
+    (String::from_utf8_lossy(&raw[..at]).to_string(), raw[at..].to_vec())
+}
+
+#[test]
+fn a_save_cut_half_way_goes_on_from_there() {
+    let r = rig("range");
+    let (id, key) = approved_phone(&r);
+    let file = r.dir.join("film.mp4");
+    let data: Vec<u8> = (0..200_000u32).map(|n| (n % 253) as u8).collect();
+    std::fs::write(&file, &data).unwrap();
+    r.hub.offer_files(std::slice::from_ref(&file));
+    let a = call(r.port, "GET", "/api/poll?since=0", Some((&id, &key)), b"");
+    let ticket = a.json()["offers"][0]["ticket"].as_str().unwrap().to_string();
+    let link = format!("/api/dl/{ticket}");
+    // the save starts, and breaks after a while
+    let mut s = connect(r.port);
+    s.write_all(format!("GET {link} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).unwrap();
+    let mut first = vec![0u8; 5000];
+    s.read_exact(&mut first).unwrap();
+    drop(s);
+    let head = String::from_utf8_lossy(&first).to_string();
+    assert!(head.starts_with("HTTP/1.1 200") && head.contains("Accept-Ranges: bytes\r\n"), "{}", &head[..200]);
+    let tag = head.split("ETag: ").nth(1).and_then(|t| t.split("\r\n").next()).unwrap().to_string();
+    // the browser asks the same link for the rest
+    let (head, rest) = get(&r, &link, &format!("Range: bytes=4000-\r\nIf-Range: {tag}\r\n"));
+    assert!(head.starts_with("HTTP/1.1 206") && head.contains("Content-Range: bytes 4000-199999/200000\r\n"), "{head}");
+    assert_eq!(rest, data[4000..]);
+    let (head, piece) = get(&r, &link, "Range: bytes=10-19\r\n");
+    assert!(head.starts_with("HTTP/1.1 206"), "{head}");
+    assert_eq!(piece, data[10..20]);
+    assert!(get(&r, &link, "Range: bytes=200000-\r\n").0.starts_with("HTTP/1.1 416"));
+    // it stays a link for one save: not from the beginning again
+    for h in ["", "Range: bytes=0-\r\n", "Range: bytes=-5\r\n"] {
+        assert!(get(&r, &link, h).0.starts_with("HTTP/1.1 404"), "{h}");
+    }
+    // nor from another address
+    r.hub.lock().tickets.get_mut(&ticket).unwrap().used = Some(Some("192.168.1.77".parse().unwrap()));
+    assert!(get(&r, &link, "Range: bytes=4000-\r\n").0.starts_with("HTTP/1.1 404"));
+    r.hub.lock().tickets.get_mut(&ticket).unwrap().used = Some(Some("127.0.0.1".parse().unwrap()));
+    // said saved once, however many pieces
+    get(&r, &link, "Range: bytes=9000-\r\n");
+    let done = r.events.lock().unwrap().iter().filter(|e| e.starts_with("Saved") && e.contains("done: true")).count();
+    assert_eq!(done, 1);
+    // the file changed on the PC meanwhile: the whole new one, never two halves of different files
+    std::fs::write(&file, b"another film").unwrap();
+    let (head, all) = get(&r, &link, &format!("Range: bytes=4-\r\nIf-Range: {tag}\r\n"));
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(all, b"another film");
+    // disconnected: the link is dead for the rest too
+    r.hub.revoke(&id);
+    assert!(get(&r, &link, "Range: bytes=4-\r\n").0.starts_with("HTTP/1.1 404"));
+}
+
+/// The PC does not fall asleep under a transfer, and may again once it is over. (Other tests of this program transfer
+/// files at the same time: only "held during" can be seen here.)
+#[test]
+fn the_pc_stays_awake_during_a_transfer() {
+    let r = rig("awake");
+    let (id, key) = approved_phone(&r);
+    let mut s = connect(r.port);
+    write!(s, "POST /api/upload?name=a.bin HTTP/1.1\r\nContent-Length: 100\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n")
+        .unwrap();
+    s.write_all(&[1u8; 50]).unwrap();
+    let held = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        plume_ui::awake::held().0 > 0
+    });
+    assert!(held);
+    s.write_all(&[1u8; 50]).unwrap();
+    assert_eq!(read_answer(&mut s).status, 200);
 }

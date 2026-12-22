@@ -19,7 +19,7 @@ Object.assign(TXT.fr, {
   'b.make': 'Créer', 'sp.main': 'Principal', 'sp.new': 'Nouvel espace', 'sp.edit': "Modifier l'espace", 'sp.name': 'Nom', 'sp.del': 'Supprimer cet espace', 'sp.delNote': 'Ses onglets rejoignent Principal.',
   'sp.title': 'Espaces', 'sp.moveTo': 'Déplacer vers « {s} »', 'sp.color': 'Couleur', 'sp.icon': 'Icône', 'sp.cont': 'Ouvrir les nouveaux onglets dans le conteneur', 'sp.noCont': 'Aucun conteneur',
   'ar.title': 'Archive', 'ar.lead': 'Onglets fermés après {d} sans visite. Ouvrez-en un pour le retrouver.', 'ar.empty': "Rien dans l'archive.",
-  'ar.clear': "Vider l'archive", 'ar.open': 'Ouvrir', 'ar.never': 'Les onglets inactifs ne sont pas fermés automatiquement (Paramètres › Onglets).',
+  'ar.clear': "Vider l'archive", 'ar.open': 'Ouvrir', 'ar.never': 'Les onglets inactifs ne sont pas fermés automatiquement (Réglages › Onglets).',
   'spl.with': 'Ouvrir en écran partagé', 'spl.close': "Fermer l'écran partagé", 'spl.swap': 'Inverser les côtés', 'spl.hint': 'Glisser pour redimensionner · double-clic pour inverser',
   'ts.title': 'Rechercher un onglet', 'ts.ph': "Chercher dans les onglets ouverts, fermés récemment et l'archive", 'ts.open': 'Onglets ouverts', 'ts.closed': 'Fermés récemment', 'ts.archive': 'Archive',
   'ts.none': 'Aucun onglet ne correspond.', 'ts.other': 'Autre fenêtre', 'ts.space': 'Espace : {s}',
@@ -61,12 +61,17 @@ FX.bar.push(() => {
   const s = spCur();
   b.style.setProperty('--gc', GC[(s && s.color) || 'blue']);
   b.innerHTML = spIcon(s) + `<span>${esc(spName(s))}</span>`;
-  b.title = t('sp.title');
+  b.title = t('sp.title'); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-label', `${t('sp.title')} : ${spName(s)}`);
 });
 const spaceMenu = () => `<h3 class="ph3">${t('sp.title')}</h3>`
-  + spList().map((s, i) => `<button class="row" data-f="space-go" data-sp="${s.id}" style="--gc:${GC[s.color || 'blue']}"><span class="spdot">${spIcon(s)}</span><span class="tt">${esc(spName(s))}</span>${s.id === (S.space || 0) ? `<span class="chk">${I.check}</span>` : `<span class="kb">${i < 9 ? 'Ctrl+Alt+' + (i + 1) : ''}</span>`}</button>`).join('')
-  + '<div class="hr"></div>' + `<button class="row" data-f="space-new"><span class="tt">+ ${t('sp.new')}</span></button><button class="row" data-f="space-edit" data-sp="${S.space || 0}"><span class="tt">${t('sp.edit')}</span></button>`;
-FX.click['space-menu'] = () => openPop(spaceMenu);
+  + spList().map((s, i) => `<button class="row" role="menuitem" data-f="space-go" data-sp="${s.id}" style="--gc:${GC[s.color || 'blue']}"><span class="spdot">${spIcon(s)}</span><span class="tt">${esc(spName(s))}</span>${s.id === (S.space || 0) ? `<span class="chk">${I.check}</span>` : `<span class="kb">${i < 9 ? 'Ctrl+Alt+' + (i + 1) : ''}</span>`}</button>`).join('')
+  + '<div class="hr"></div>' + `<button class="row" role="menuitem" data-f="space-new"><span class="tt">+ ${t('sp.new')}</span></button><button class="row" role="menuitem" data-f="space-edit" data-sp="${S.space || 0}"><span class="tt">${t('sp.edit')}</span></button>`;
+// sous son bouton (en haut, ou en bas de la liste d'onglets)
+const spaceAt = () => {
+  const r = $('spaceBtn').getBoundingClientRect(), o = $('ov').getBoundingClientRect(), side = r.top > o.top;
+  return side ? `left:6px;bottom:6px;width:290px` : `left:${Math.max(6, r.left - o.left)}px;top:6px;width:290px`;
+};
+FX.click['space-menu'] = () => (mode === 'pop' && POP.html === spaceMenu ? setMode(null) : openPop(spaceMenu, { at: spaceAt, cls: 'menu', role: 'menu', label: t('sp.title') }));
 FX.click['space-go'] = (el) => { setMode(null); send('space', { sp: +el.dataset.sp }); };
 const SPE = { sp: null };
 function spaceForm() {
@@ -74,8 +79,8 @@ function spaceForm() {
   const conts = (C().contList || []);
   return `<h3>${t(isNew ? 'sp.new' : 'sp.edit')}</h3>`
     + `<div class="form" style="margin-top:12px"><label class="sr" for="spn">${t('sp.name')}</label><input class="inp" id="spn" maxlength="30" placeholder="${esc(t('sp.name'))}" value="${esc(s.name || '')}">`
-    + `<div class="ghd" style="padding:6px 0 0">${t('sp.color')}</div><div class="sw2" role="radiogroup">${Object.keys(GC).map((k) => `<button style="--c:${GC[k]}" role="radio" aria-label="${k}" aria-checked="${(s.color || 'blue') === k}" data-f="sp-col" data-v="${k}"></button>`).join('')}</div>`
-    + `<div class="ghd" style="padding:6px 0 0">${t('sp.icon')}</div><div class="spicons">${Object.keys(SP_ICONS).map((k) => `<button class="icb${(s.icon || 'home') === k ? ' on' : ''}" data-f="sp-ic" data-v="${k}" aria-label="${k}">${svg(SP_ICONS[k])}</button>`).join('')}</div>`
+    + `<div class="ghd" style="padding:6px 0 0">${t('sp.color')}</div><div class="sw2" role="radiogroup" aria-label="${esc(t('sp.color'))}">${Object.keys(GC).map((k) => `<button style="--c:${GC[k]}" role="radio" aria-label="${esc(t('c.' + k))}" title="${esc(t('c.' + k))}" aria-checked="${(s.color || 'blue') === k}" data-f="sp-col" data-v="${k}"></button>`).join('')}</div>`
+    + `<div class="ghd" style="padding:6px 0 0">${t('sp.icon')}</div><div class="spicons" role="radiogroup" aria-label="${esc(t('sp.icon'))}">${Object.keys(SP_ICONS).map((k, n) => `<button class="icb${(s.icon || 'home') === k ? ' on' : ''}" role="radio" aria-checked="${(s.icon || 'home') === k}" data-f="sp-ic" data-v="${k}" aria-label="${esc(t('sp.icon'))} ${n + 1}">${svg(SP_ICONS[k])}</button>`).join('')}</div>`
     + (on('containers') && conts.length ? `<div class="ghd" style="padding:6px 0 0">${t('sp.cont')}</div><select class="sel2" id="spc"><option value="">${t('sp.noCont')}</option>${conts.map((c) => `<option value="${c.id}" ${s.cont === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : '')
     + `</div><div class="acts" style="margin-top:16px">${!isNew && s.id !== 0 ? `<button class="pill red" data-f="sp-del" title="${esc(t('sp.delNote'))}">${t('sp.del')}</button><span style="flex:1"></span>` : ''}<button class="pill" data-m="close-ov">${t('b.cancel')}</button><button class="pill pri" data-f="sp-save">${t(isNew ? 'b.make' : 'b.save')}</button></div>`;
 }
@@ -100,7 +105,7 @@ FX.pages.archive = {
   search: 1,
   title: () => t('ar.title'),
   open: () => send('archive-get'),
-  actions: () => ARCH_L && ARCH_L.length ? `<button class="pill red" data-f="ar-clear">${t('ar.clear')}</button>` : '',
+  actions: () => ARCH_L && ARCH_L.length ? `<button class="pill red" data-f="ar-clear">${t(confirmClear ? 'p.clearConfirm' : 'ar.clear')}</button>` : '',
   body: (f) => {
     if (!ARCH_L) return `<div class="empty">…</div>`;
     const lead = on('autoClose') ? `<p class="lead">${t('ar.lead', { d: t('k.autoCloseAfter.' + (C().autoCloseAfter || '7d')) })}</p>` : `<p class="lead">${t('ar.never')}</p>`;
@@ -111,7 +116,7 @@ FX.pages.archive = {
 };
 FX.click['ar-open'] = (el) => { send('archive-open', { i: +el.dataset.i }); setMode(null); };
 FX.click['ar-del'] = (el) => send('archive-del', { i: +el.dataset.i });
-FX.click['ar-clear'] = () => { if (confirm(t('ar.clear') + ' ?')) send('archive-clear'); };
+FX.click['ar-clear'] = () => { if (!confirmClear) { confirmClear = true; return renderPage(); } confirmClear = false; send('archive-clear'); };
 
 /* ---------- #9 Écran partagé ---------- */
 FX.ctx.push((x) => {
@@ -169,7 +174,7 @@ window.openTabSearch = () => {
   openModal(tabSearchHtml);
   setTimeout(() => { const i = $('tsq'); if (i) { i.focus(); i.oninput = () => { TS.q = i.value; TS.sel = 0; renderTS(); }; i.onkeydown = tsKey; } }, 30);
 };
-function tabSearchHtml() { return `<input class="inp tsq" id="tsq" placeholder="${esc(t('ts.ph'))}" aria-label="${esc(t('ts.title'))}" autocomplete="off" spellcheck="false"><div id="tsres" class="tsres" role="listbox"></div>`; }
+function tabSearchHtml() { return `<input class="inp tsq" id="tsq" placeholder="${esc(t('ts.ph'))}" aria-label="${esc(t('ts.title'))}" role="combobox" aria-expanded="true" aria-controls="tsres" autocomplete="off" spellcheck="false"><div id="tsres" class="tsres" role="listbox" aria-label="${esc(t('ts.title'))}"></div>`; }
 function tsResults() {
   const d = TS.data || { tabs: (S.tabs || []).map((x) => ({ id: x.id, t: x.t, u: x.u, f: x.f, here: true })), closed: [], archive: [] };
   const q = TS.q.trim(), out = [];
@@ -189,10 +194,11 @@ function renderTS() {
     for (const x of g.rows) {
       const k = TS.items.length; TS.items.push({ kind: g.kind, x });
       const sp = g.kind === 'open' && !x.here ? (x.w !== undefined && (S.tabs || []).every((y) => y.id !== x.id) && spList().every((s) => s.id !== x.sp) ? t('ts.other') : t('ts.space', { s: spName(spList().find((s) => s.id === x.sp)) })) : '';
-      html += `<button class="row${k === TS.sel ? ' sel' : ''}" role="option" data-f="ts-go" data-k="${k}">${icon(x.u, x.f)}<span class="tt">${esc(x.t || host(x.u))}</span><span class="sub">${esc(sp || host(x.u))}</span></button>`;
+      html += `<button class="row${k === TS.sel ? ' sel' : ''}" role="option" id="ts-${k}" tabindex="-1" aria-selected="${k === TS.sel}" data-f="ts-go" data-k="${k}">${icon(x.u, x.f)}<span class="tt">${esc(x.t || host(x.u))}</span><span class="sub">${esc(sp || host(x.u))}</span></button>`;
     }
   }
   el.innerHTML = html || `<div class="empty">${t('ts.none')}</div>`;
+  $('tsq').setAttribute('aria-activedescendant', TS.items.length ? 'ts-' + TS.sel : '');
 }
 function tsKey(e) {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = TS.items.length; if (!n) return; TS.sel = (TS.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; renderTS(); document.querySelector('#tsres .row.sel')?.scrollIntoView({ block: 'nearest' }); }
@@ -291,5 +297,6 @@ FX.click['nt-unlock'] = () => openUnlock();
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'ntx') return;
   clearTimeout(NOTE_S.tm);
-  NOTE_S.tm = setTimeout(() => { send('note-set', { id: NOTE_S.id, u: NOTE_S.u, text: e.target.value }); const s2 = $('ntst'); if (s2) s2.textContent = t('nt.saved'); }, 400);
+  const { id, u } = NOTE_S, text = e.target.value; // (another note can open before it is sent)
+  NOTE_S.tm = setTimeout(() => { send('note-set', { id, u, text }); const s2 = $('ntst'); if (s2) s2.textContent = t('nt.saved'); }, 400);
 });

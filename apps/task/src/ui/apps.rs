@@ -10,7 +10,11 @@ use crate::{
     model::{self, Col},
     sampler,
 };
-use plume_ui::{Align, Canvas, Color, Font, Rect, icons, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Font, Rect, Role, icons,
+    parts::{self, PAGE_PAD},
+    rect,
+};
 
 /// Widths of the number columns.
 fn col_w(col: Col) -> f32 {
@@ -27,15 +31,17 @@ fn col_w(col: Col) -> f32 {
 impl App {
     pub fn paint_apps(&mut self, c: &mut Canvas, page: Rect) {
         let p = self.pal.clone();
-        let x = page.x + 24.0;
-        let w = page.w - 48.0;
+        let x = page.x + PAGE_PAD;
+        let w = page.w - 2.0 * PAGE_PAD;
         let mut y = self.page_title(c, page, tr("Apps"), "");
+        let run = Btn::new(tr("Run new task")).icon(&icons::PLUS);
+        let rw = c.btn_w(&run);
+        self.button(c, rect(x + w - rw, parts::TITLE_H, rw, parts::BTN_H), &run, false, Hit::RunTask);
 
         // what's slowing my PC
         if let Some(s) = self.summary.clone() {
             let card = rect(x, y, w, 80.0);
-            c.fill_round(card, 18.0, p.card);
-            c.stroke_round(card, 18.0, p.line, 1.0);
+            c.card(card);
             let tone = match s.level {
                 0 => p.green,
                 1 => p.orange,
@@ -46,26 +52,23 @@ impl App {
             c.icon(if s.level == 0 { &ic::OK } else { &ic::WARN }, badge.centered(20.0, 20.0), tone);
             let tx = badge.right() + 16.0;
             let show = s.key.is_some() && s.level > 0;
-            let bw = if show { self.pill_w(c, tr("Show"), false) } else { 0.0 };
+            let bw = if show { c.btn_w(&Btn::new(tr("Show"))) } else { 0.0 };
             let tw = card.right() - tx - bw - 40.0;
             c.text(&s.title, rect(tx, card.y + 16.0, tw, 24.0), Font::Title, p.t1, Align::Left);
             c.text(&s.detail, rect(tx, card.y + 42.0, tw, 20.0), Font::Body, p.t2, Align::Left);
             if show {
-                self.pill(c, rect(card.right() - 20.0 - bw, card.y + 22.0, bw, 36.0), tr("Show"), None, None, true, Hit::SummaryShow);
+                self.button(c, rect(card.right() - 20.0 - bw, card.y + 22.0, bw, 36.0), &Btn::new(tr("Show")), false, Hit::SummaryShow);
             }
             y += 80.0 + 14.0;
         }
 
         // the search and the buttons
-        let bar_h = 36.0;
+        let bar_h = parts::FIELD_H;
         let sw = (w * 0.42).clamp(220.0, 380.0);
         let s = rect(x, y, sw, bar_h);
         let focused = self.edit_for == Some("search");
-        c.fill_round(s, 18.0, if focused { p.fill2 } else { p.fill });
-        if focused {
-            c.stroke_round(s, 18.0, p.accent.fade(0.7), 1.5);
-        }
-        c.icon(&icons::SEARCH, rect(s.x + 12.0, s.y + 10.0, 16.0, 16.0), p.t2);
+        c.field(s, tr("Search a program, a process or a PID"), focused, self.st(&Hit::SearchBox), &Hit::SearchBox);
+        c.icon(&icons::SEARCH, rect(s.x + 12.0, s.y + (s.h - 16.0) / 2.0, 16.0, 16.0), p.t2);
         if !focused {
             let (text, ink) = if self.query.is_empty() { (tr("Search a program, a process or a PID").to_string(), p.t3) } else { (self.query.clone(), p.t1) };
             c.text(&text, rect(s.x + 36.0, s.y, s.w - 70.0, s.h), Font::Body, ink, Align::Left);
@@ -73,14 +76,14 @@ impl App {
         self.search_rect = Some(s);
         self.hits.add(s, Hit::SearchBox);
         if !self.query.is_empty() {
-            self.icon_btn(c, &icons::CLOSE, rect(s.right() - 32.0, s.y + 4.0, 28.0, 28.0), Hit::SearchClear, p.t2);
+            self.button(c, rect(s.right() - 31.0, s.y + 3.0, 28.0, 28.0), &Btn::round(&icons::CLOSE, parts::word(parts::Word::Clear)), false, Hit::SearchClear);
         }
         let has_sel = self.selected().is_some();
-        let ew = self.pill_w(c, tr("End task"), true);
-        let dw = self.pill_w(c, tr("Details"), true);
+        let ew = c.btn_w(&Btn::new(tr("End task")).icon(&ic::END));
+        let dw = c.btn_w(&Btn::new(tr("Details")).icon(&ic::INFO));
         let er = rect(x + w - ew, y, ew, bar_h);
-        self.pill(c, er, tr("End task"), Some(&ic::END), Some(p.accent), has_sel, Hit::EndTask);
-        self.pill(c, rect(er.x - 12.0 - dw, y, dw, bar_h), tr("Details"), Some(&ic::INFO), None, has_sel, Hit::Details);
+        self.button(c, er, &Btn::new(tr("End task")).icon(&ic::END).primary(), !has_sel, Hit::EndTask);
+        self.button(c, rect(er.x - 12.0 - dw, y, dw, bar_h), &Btn::new(tr("Details")).icon(&ic::INFO), !has_sel, Hit::Details);
         // how many, next to the search
         let count = fill(tr("{} programs, {} processes"), &[&self.groups.len().to_string(), &self.sys.procs.to_string()]);
         let cx0 = s.right() + 16.0;
@@ -100,6 +103,7 @@ impl App {
                 c.fill_round(*r, 10.0, p.hover);
             }
             let sorted = self.set.sort == *col;
+            c.note(*r, Role::Button, col.label(), self.st(&hit).on(sorted), &hit);
             let align = if *col == Col::Name { Align::Left } else { Align::Right };
             let inner = r.inset_xy(10.0, 0.0);
             let total = match col {
@@ -150,10 +154,12 @@ impl App {
         let first = (scroll / ROW_H) as usize;
         let last = (((scroll + area_h) / ROW_H).ceil() as usize + 1).min(self.rows.len());
         let sel_row = self.sel_row();
+        // where Tab stops: the selected row when it shows, else the first program shown
+        let stop = sel_row.filter(|i| (first..last).contains(i)).or_else(|| (first..last).find(|&i| !matches!(self.rows[i], Row::Section(..))));
         for i in first..last {
             let ry = list.y + i as f32 * ROW_H - scroll;
             let row = rect(x - 4.0, ry, w + 8.0, ROW_H - 4.0);
-            self.paint_row(c, i, row, &cols, sel_row == Some(i));
+            self.paint_row(c, i, row, &cols, (sel_row == Some(i), stop == Some(i)));
         }
         c.unclip();
         if self.rows.is_empty() {
@@ -185,7 +191,7 @@ impl App {
             .collect()
     }
 
-    fn paint_row(&mut self, c: &mut Canvas, i: usize, row: Rect, cols: &[(Col, Rect)], selected: bool) {
+    fn paint_row(&mut self, c: &mut Canvas, i: usize, row: Rect, cols: &[(Col, Rect)], (selected, stop): (bool, bool)) {
         let p = self.pal.clone();
         let r = self.rows[i];
         if let Row::Section(label, n) = r {
@@ -196,31 +202,30 @@ impl App {
             return;
         }
         let hit = Hit::Row(i);
-        if selected {
-            c.fill_round(row, 10.0, p.accent.fade(0.16));
-        } else if self.hovered(&hit) || matches!(&self.hover, Some(Hit::Chevron(j)) if *j == i) {
-            c.fill_round(row, 10.0, p.hover);
-        }
-        self.hits.add(row, hit);
         let (gi, pi) = match r {
             Row::Group(gi) => (gi, None),
             Row::Proc(gi, pi) => (gi, Some(pi)),
             Row::Section(..) => return,
         };
         let total = self.sys.mem_total.max(1);
-        let (name, sub, cpu, mem, disk, gpu, impact, path) = {
+        let (name, sub, cpu, mem, disk, gpu, impact, path, hung) = {
             let g = &self.groups[gi];
             match pi {
                 None => {
                     let n = g.procs.len();
-                    (g.name.clone(), if n > 1 { format!("({n})") } else { String::new() }, g.cpu, g.mem, g.disk(), g.gpu, g.impact, g.path.clone())
+                    (g.name.clone(), if n > 1 { format!("({n})") } else { String::new() }, g.cpu, g.mem, g.disk(), g.gpu, g.impact, g.path.clone(), g.hung)
                 }
                 Some(pi) => {
                     let q = &g.procs[pi];
-                    (q.name.clone(), format!("PID {}", q.pid), q.cpu, q.mem, q.read + q.write, q.gpu, model::impact_score(q.cpu, q.gpu, q.read + q.write), None)
+                    let disk = q.read + q.write;
+                    (model::proc_label(q), format!("PID {}", q.pid), q.cpu, q.mem, disk, q.gpu, model::impact_score(q.cpu, q.gpu, disk), None, q.hung)
                 }
             }
         };
+        let mut st = self.st(&hit).on(selected);
+        st.hot |= matches!(&self.hover, Some(Hit::Chevron(j)) if *j == i);
+        c.list_row(row, &name, st, stop, &hit);
+        self.hits.add(row, hit);
         // the name: chevron, icon, name, count
         let nr = cols[0].1;
         let mut tx = row.x + 10.0;
@@ -253,16 +258,19 @@ impl App {
         } else {
             tx += 56.0;
         }
-        let name_w = nr.right() - tx - 12.0;
+        let mut name_w = nr.right() - tx - 12.0;
+        // a program that is stuck: said at the end of the name's column, which gives way
+        if hung {
+            let word = tr("Not responding");
+            let ww = c.text_width(word, Font::SmallBold) + 20.0;
+            let tag = rect(nr.right() - 8.0 - ww, row.y + (row.h - 22.0) / 2.0, ww, 22.0);
+            c.fill_round(tag, 11.0, p.red.fade(0.16));
+            c.text(word, tag, Font::SmallBold, p.red, Align::Center);
+            name_w = tag.x - tx - 8.0;
+        }
         let font = if pi.is_none() { Font::Body } else { Font::Small };
         let nw = c.text_width(&name, font).min(name_w);
-        let ink = if selected {
-            p.accent
-        } else if pi.is_none() {
-            p.t1
-        } else {
-            p.t2
-        };
+        let ink = if selected || pi.is_none() { p.t1 } else { p.t2 };
         c.text(&name, rect(tx, row.y, name_w, row.h), font, ink, Align::Left);
         if !sub.is_empty() && nw + 40.0 < name_w {
             c.text(&sub, rect(tx + nw + 6.0, row.y, name_w - nw - 6.0, row.h), Font::Small, p.t3, Align::Left);

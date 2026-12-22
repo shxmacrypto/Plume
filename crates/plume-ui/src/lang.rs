@@ -132,9 +132,31 @@ pub fn more() -> Option<Lang> {
     Some(current()).filter(|l| !matches!(l, Lang::En | Lang::Fr))
 }
 
+/// A size written in English ("3.4 MB", "820 KB", "12 B") as `l` writes it: "3,4 Mo" in French, "3,4 MB" where the
+/// decimal mark is a comma.
+pub fn size(l: Lang, english: &str) -> String {
+    match l {
+        Lang::En | Lang::Ja | Lang::Zh => english.to_string(),
+        Lang::Fr => {
+            let s = english.replace('.', ",");
+            s.strip_suffix('B').map(|n| format!("{n}o")).unwrap_or(s)
+        }
+        _ => english.replace('.', ","),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_as_each_language_writes_them() {
+        assert_eq!(size(Lang::En, "3.4 MB"), "3.4 MB");
+        assert_eq!(size(Lang::Fr, "3.4 MB"), "3,4 Mo");
+        assert_eq!(size(Lang::Fr, "12 B"), "12 o");
+        assert_eq!(size(Lang::De, "2.50 GB"), "2,50 GB");
+        assert_eq!(size(Lang::Ja, "2.50 GB"), "2.50 GB");
+    }
 
     #[test]
     fn codes_and_names() {

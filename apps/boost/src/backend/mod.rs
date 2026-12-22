@@ -185,8 +185,8 @@ pub trait Backend: Send + Sync {
     fn set_active_plan(&self, guid: &str) -> Res;
     /// The name of a plan or of a hidden template (None: unknown on this PC).
     fn plan_name(&self, guid: &str) -> Option<String>;
-    /// Copies a plan or a hidden template into a new plan; returns the new plan's GUID.
-    fn duplicate_plan(&self, source: &str) -> Res<String>;
+    /// Copies a plan or a hidden template into a new plan whose GUID is `to`.
+    fn duplicate_plan(&self, source: &str, to: &str) -> Res;
     fn delete_plan(&self, guid: &str) -> Res;
     /// A processor setting of a plan, plugged in (`ac`) or on battery.
     fn power_get(&self, plan: &str, sub: &str, setting: &str, ac: bool) -> Option<u32>;
@@ -236,14 +236,25 @@ pub trait Backend: Send + Sync {
     /// A stability test: a Direct3D 11 compute load for `secs`, checked for wrong results and driver resets.
     fn gpu_stress(&self, card: &str, secs: f64, stop: &std::sync::atomic::AtomicBool, progress: crate::gpu::StressProgress) -> crate::gpu::StressResult;
 
+    // ── what could be faster (slower.rs) ─────────────────────────────────────────────────────────────────────────
+
+    /// The rates of the screens and of the memory, now and at best (reads only).
+    fn rates(&self) -> crate::slower::Rates;
+
     // ── what the crash guard looks at ────────────────────────────────────────────────────────────────────────────
 
     /// When Windows started (seconds since 1970).
     fn boot_time(&self) -> u64;
     /// When Windows last shut down properly (seconds since 1970).
     fn clean_shutdown_time(&self) -> u64;
-    /// Graphics driver resets (TDR, "Display driver stopped responding and has recovered") since `since`.
-    fn driver_resets_since(&self, since: u64) -> u32;
+    /// The number Windows gives to its start (another one: the PC restarted, whatever its clock says). 0: unknown.
+    fn boot_id(&self) -> u32;
+    /// Seconds since Windows started: a clock nobody can set.
+    fn uptime(&self) -> u64;
+    /// The last sign of life before `before`: when the last event of Windows' System log was written. 0: unknown.
+    fn last_alive(&self, before: u64) -> u64;
+    /// Graphics driver resets (TDR, "Display driver stopped responding and has recovered") in this time.
+    fn driver_resets(&self, from: u64, to: u64) -> u32;
 
     /// Test builds: things that happen to the imaginary PC ("reset": a driver reset now; "crash": Windows started
     /// again without a clean shutdown; "restart": a clean restart). The real PC answers false.

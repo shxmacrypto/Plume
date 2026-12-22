@@ -136,12 +136,24 @@ pub fn open_target(path: &Path) -> Option<(PathBuf, Option<String>)> {
 }
 
 pub fn parse_address(text: &str, base: Option<&Path>) -> Option<PathBuf> {
+    parse_path(text, base, true)
+}
+
+/// Un chemin reçu d'un autre programme (ligne de commande, « Ouvrir dans Plume FEx », autre lancement) : pris tel
+/// quel, un dossier qui s'appelle « %TEMP% » ou « ~ » est ce dossier-là.
+pub fn parse_given(text: &str, base: Option<&Path>) -> Option<PathBuf> {
+    parse_path(text, base, false)
+}
+
+/// `expand` : variables d'environnement et « ~ », ce que la personne tape dans la barre d'adresse.
+fn parse_path(text: &str, base: Option<&Path>, expand: bool) -> Option<PathBuf> {
     let t = text.trim().trim_matches('"').trim();
     if t.is_empty() {
         return None;
     }
-    let mut t = expand_env(t);
-    if let Some(rest) = t.strip_prefix('~')
+    let mut t = if expand { expand_env(t) } else { t.to_string() };
+    if expand
+        && let Some(rest) = t.strip_prefix('~')
         && (rest.is_empty() || rest.starts_with(['\\', '/']))
         && let Ok(home) = std::env::var("USERPROFILE")
     {
@@ -323,6 +335,8 @@ pub struct Tab {
     pub search_sort: (SortKey, bool),
     /// Version de l'index quand les résultats affichés ont été calculés.
     pub index_version: u64,
+    /// La plus grande taille du dossier (barres de la colonne Taille), calculée quand il faut.
+    biggest: Cell<Option<u64>>,
 }
 
 impl Tab {
@@ -357,7 +371,24 @@ impl Tab {
             total: 0,
             search_sort: (SortKey::Name, true),
             index_version: 0,
+            biggest: Cell::new(None),
         }
+    }
+
+    /// La taille du plus gros élément, quand l'index a mesuré les dossiers (sinon 0).
+    pub fn biggest(&self) -> u64 {
+        self.biggest.get().unwrap_or_else(|| {
+            // (sans dossier mesuré, rien à comparer d'un coup d'œil : pas de barres)
+            let any = self.items.iter().any(|it| it.is_dir() && it.sized);
+            let v = if any { self.items.iter().map(|it| it.size).max().unwrap_or(0) } else { 0 };
+            self.biggest.set(Some(v));
+            v
+        })
+    }
+
+    /// Les éléments ou leurs tailles ont changé.
+    pub fn sizes_changed(&self) {
+        self.biggest.set(None);
     }
 
     /// Nombre de lignes affichées.
@@ -400,7 +431,8 @@ impl Tab {
         for it in self.items.iter().filter(|it| it.sel) {
             n += 1;
             size += it.size;
-            dirs |= it.is_dir();
+            // (un dossier dont l'index connaît la taille compte comme un fichier)
+            dirs |= it.is_dir() && !it.sized;
         }
         self.sel_count = n;
         self.sel_size = size;
@@ -611,6 +643,9 @@ mod tests {
         unsafe { std::env::set_var("FEX_TEST_DIR", r"C:\Temp\x") };
         assert_eq!(parse_address(r"%FEX_TEST_DIR%\y", None), Some(PathBuf::from(r"C:\Temp\x\y")));
         assert_eq!(parse_address(r"C:\100%\a", None), Some(PathBuf::from(r"C:\100%\a")));
+        // given by another program (command line, the right-click entry): taken as it is written
+        assert_eq!(parse_given(r"C:\x\%FEX_TEST_DIR%", None), Some(PathBuf::from(r"C:\x\%FEX_TEST_DIR%")));
+        assert_eq!(parse_given("~", Some(Path::new(r"C:\d"))), Some(PathBuf::from(r"C:\d\~")));
         assert_eq!(expand_env("%NOPE_NOT_SET%x"), "%NOPE_NOT_SET%x");
     }
 

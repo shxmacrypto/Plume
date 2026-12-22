@@ -148,11 +148,26 @@ try:
         time.sleep(0.1)
     check("a download shows its progress (bytes received out of the size)", seen_progress is not None, seen_progress)
     end = time.time() + 180
-    while time.time() < end and (x.state()["busy"] or os.path.getsize(os.path.join(local, "downloads", "big.bin")) != BIG):
+    while time.time() < end and x.state()["busy"]:
         time.sleep(0.3)
+    check("it has its name and its whole size", os.path.isfile(os.path.join(local, "downloads", "big.bin")) and os.path.getsize(os.path.join(local, "downloads", "big.bin")) == BIG, os.listdir(os.path.join(local, "downloads")))
     st = x.state()
     check("once done, the progress goes away", st.get("transfer") is None and not st["busy"], st.get("transfer"))
     os.remove(os.path.join(local, "downloads", "big.bin"))
+    # stopped, then the connection lost half way: nothing cut short stays; the next one works
+    before = sorted(os.listdir(os.path.join(local, "downloads")))
+    for how in ("Cancel", "a lost connection"):
+        menu(row("big.bin"), "Download to…")
+        x.wait(lambda s: s["transfer"] and 0 < s["transfer"]["done"] < BIG, timeout=60, what="a download under way")
+        if how == "Cancel":
+            x.click("StopWork")
+        else:  # the sftp.exe that this instance started
+            subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"ParentProcessId=%d and Name='sftp.exe'\" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" % x.p.pid], stdin=subprocess.DEVNULL, capture_output=True)
+        s = x.wait(lambda s: not s["busy"], timeout=30, what="ended")
+        time.sleep(0.5)
+        check("a download ended by %s leaves nothing" % how, sorted(os.listdir(os.path.join(local, "downloads"))) == before, (os.listdir(os.path.join(local, "downloads")), s["toast"]))
+        x.key(0x74)  # F5
+        ready(lambda s: "big.bin" in s["visible"], "connected again")
     x.click("Up"); ready(lambda s: s["loc"] == URL, "back up")
     # delete: asks first, because a server has no recycle bin
     x.click(row("a2.txt")); x.click(row("Folder up"), ctrl=True)

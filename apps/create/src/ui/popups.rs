@@ -1,13 +1,17 @@
 //! Lists and cards over the window: the app menu, blend modes, fonts, the colour picker, and the dialogs
 //! (export, new size, canvas size, shortcuts, settings).
 
-use super::{Act, App, Ct, Dialog, Field, Hit, Popup, Sg, Sl, draw, lang_choices, lang_index};
+use super::{Act, App, Ct, Dialog, Field, Hit, Popup, Sg, Sl, draw, icons, lang_choices, lang_index};
 use crate::{
     engine::{doc::Rgba, templates::PALETTES},
     i18n::tr,
     wic::Format,
 };
-use plume_ui::{Align, Canvas, Color, Font, PaintCx, Rect, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Font, PaintCx, Rect, Role, St, Tone,
+    parts::{BTN_H, FIELD_H, MenuItem, TITLE_H},
+    pt, rect,
+};
 use windows::{
     Win32::Graphics::{
         Direct2D::{Common::D2D1_COLOR_F, D2D1_DRAW_TEXT_OPTIONS},
@@ -114,12 +118,20 @@ impl App {
         self.colour_set(t, c);
     }
 
-    fn popup_card(&mut self, c: &mut Canvas, r: Rect) {
-        let p = self.pal.clone();
-        c.fill_round(r.offset(0.0, 6.0), 16.0, Color::hex(0x000000).fade(if p.dark { 0.35 } else { 0.12 }));
-        c.fill_round(r, 16.0, p.solid);
-        c.stroke_round(r, 16.0, p.ring, 1.0);
+    /// The frame of a list or of the colour picker over the window; what is under it is out of reach.
+    fn popup_card(&mut self, c: &mut Canvas, r: Rect) -> Rect {
+        let r = c.popover(r, &"popup");
         self.hits.add(r, Hit::Popup);
+        r
+    }
+
+    /// The entries of a menu, as hits.
+    fn menu_hits(&mut self, c: &mut Canvas, at: plume_ui::Pt, cx: &PaintCx, items: &[MenuItem]) {
+        let ids: Vec<Hit> = (0..items.len()).map(Hit::MenuItem).collect();
+        let hot = ids.iter().position(|h| self.hovered(h));
+        for (r, id) in c.menu(at, (cx.w, cx.h), items, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
+        }
     }
 
     pub fn paint_popup(&mut self, c: &mut Canvas, cx: &PaintCx) {
@@ -128,70 +140,56 @@ impl App {
         let (w, h) = (cx.w, cx.h);
         match popup {
             Popup::Menu(menu) => {
-                const ROW: f32 = 36.0;
-                let mw = menu.items.iter().map(|(l, _, _)| c.text_width(l, Font::Body)).fold(0.0f32, f32::max).max(160.0) + 56.0;
-                let mh = menu.items.len() as f32 * ROW + 12.0;
-                let x = (menu.anchor.right() - mw).clamp(12.0, w - mw - 12.0);
-                let y = (menu.anchor.bottom() + 4.0).min(h - mh - 12.0);
-                let r = rect(x, y, mw, mh);
-                self.popup_card(c, r);
-                for (i, (label, on, _)) in menu.items.iter().enumerate() {
-                    let ir = rect(r.x + 6.0, r.y + 6.0 + i as f32 * ROW, r.w - 12.0, ROW);
-                    let hit = Hit::MenuItem(i);
-                    if self.hover.as_ref() == Some(&hit) {
-                        c.fill_round(ir, 10.0, p.hover);
-                    }
-                    if *on {
-                        c.icon(&plume_ui::icons::CHECK, rect(ir.x + 10.0, ir.y + 11.0, 14.0, 14.0), p.ink);
-                    }
-                    c.text(label, rect(ir.x + 32.0, ir.y, ir.w - 40.0, ir.h), Font::Body, p.t1, Align::Left);
-                    self.hits.add(ir, hit);
-                }
+                let items: Vec<MenuItem> = menu
+                    .items
+                    .iter()
+                    .map(|(label, on, act)| {
+                        let (icon, keys): (Option<&plume_ui::icons::Icon>, &str) = match act {
+                            Act::Home => (Some(&plume_ui::icons::HOME), "Ctrl+N"),
+                            Act::Open => (Some(&plume_ui::icons::FOLDER), "Ctrl+O"),
+                            Act::Copy => (Some(&plume_ui::icons::COPY), "Ctrl+C"),
+                            Act::Paste => (Some(&plume_ui::icons::CLIP), "Ctrl+V"),
+                            Act::Save => (Some(&icons::LAYERS), "Ctrl+S"),
+                            Act::SaveAs => (None, "Ctrl+Shift+S"),
+                            Act::Export => (Some(&icons::EXPORT), "Ctrl+E"),
+                            Act::Place => (Some(&icons::IMAGE), ""),
+                            Act::CanvasSize => (Some(&icons::CROP), ""),
+                            Act::Shortcuts => (Some(&icons::KEYBOARD), "F1"),
+                            Act::Settings => (Some(&plume_ui::icons::GEAR), ""),
+                            _ => (None, ""),
+                        };
+                        MenuItem { icon, keys, ticked: *on, ..MenuItem::new(label) }
+                    })
+                    .collect();
+                let (mw, _) = c.menu_size(&items);
+                self.menu_hits(c, pt(menu.anchor.right() - mw, menu.anchor.bottom() + 4.0), cx, &items);
             }
             Popup::Blend(anchor) => {
-                const ROW: f32 = 30.0;
-                let modes = Self::blend_menu_items();
                 let cur = self.primary().map(|l| l.blend);
-                let mh = modes.len() as f32 * ROW + 12.0;
-                let mw = anchor.w.max(200.0);
-                let x = (anchor.x).clamp(12.0, w - mw - 12.0);
-                let y = if anchor.bottom() + 4.0 + mh < h - 12.0 { anchor.bottom() + 4.0 } else { (h - mh - 12.0).max(plume_ui::m::TITLE_H + 4.0) };
-                let r = rect(x, y, mw, mh);
-                self.popup_card(c, r);
-                for (i, b) in modes.iter().enumerate() {
-                    let ir = rect(r.x + 6.0, r.y + 6.0 + i as f32 * ROW, r.w - 12.0, ROW);
-                    let hit = Hit::MenuItem(i);
-                    if self.hover.as_ref() == Some(&hit) {
-                        c.fill_round(ir, 9.0, p.hover);
-                    }
-                    if cur == Some(*b) {
-                        c.icon(&plume_ui::icons::CHECK, rect(ir.x + 10.0, ir.y + 8.0, 14.0, 14.0), p.ink);
-                    }
-                    c.text(tr(b.label()), rect(ir.x + 32.0, ir.y, ir.w - 40.0, ir.h), Font::Body, p.t1, Align::Left);
-                    self.hits.add(ir, hit);
-                }
+                let items: Vec<MenuItem> =
+                    Self::blend_menu_items().iter().map(|b| MenuItem { ticked: cur == Some(*b), ..MenuItem::new(tr(b.label())) }).collect();
+                self.menu_hits(c, pt(anchor.x, anchor.bottom() + 4.0), cx, &items);
             }
             Popup::Fonts { anchor, scroll, .. } => {
-                let mw = anchor.w.max(260.0);
+                let mw = anchor.w.max(280.0);
                 let mh = 440.0f32.min(h - 80.0);
                 let x = anchor.x.clamp(12.0, w - mw - 12.0);
-                let y = if anchor.bottom() + 4.0 + mh < h - 12.0 { anchor.bottom() + 4.0 } else { (anchor.y - mh - 4.0).max(52.0) };
+                let y = if anchor.bottom() + 4.0 + mh < h - 12.0 { anchor.bottom() + 4.0 } else { (h - mh - 12.0).max(52.0) };
                 let r = rect(x, y, mw, mh);
-                self.popup_card(c, r);
-                let search = rect(r.x + 10.0, r.y + 10.0, r.w - 20.0, 34.0);
+                let r = self.popup_card(c, r);
+                let search = rect(r.x + 10.0, r.y + 10.0, r.w - 20.0, FIELD_H);
+                let hit = Hit::Field(Field::FontSearch);
                 let editing = self.field == Some(Field::FontSearch);
-                c.fill_round(search, 10.0, p.fill.over(p.solid));
+                c.field(search, tr("Search fonts"), editing, self.st(&hit), &hit);
                 if !editing {
                     c.icon(&plume_ui::icons::SEARCH, rect(search.x + 10.0, search.y + 9.0, 16.0, 16.0), p.t3);
                     c.text(tr("Search fonts"), rect(search.x + 32.0, search.y, search.w - 40.0, search.h), Font::Body, p.t3, Align::Left);
-                } else {
-                    c.stroke_round(search, 10.0, p.accent, 1.5);
                 }
-                self.hits.add(search, Hit::Field(Field::FontSearch));
-                let list = rect(r.x + 6.0, search.bottom() + 6.0, r.w - 12.0, r.bottom() - search.bottom() - 12.0);
+                self.hits.add(search, hit);
+                let list = rect(r.x + 6.0, search.bottom() + 8.0, r.w - 12.0, r.bottom() - search.bottom() - 14.0);
                 let fonts = self.font_list();
-                let max = (fonts.len() as f32 * FONT_ROW - list.h).max(0.0);
-                let scroll = scroll.min(max);
+                let content = fonts.len() as f32 * FONT_ROW;
+                let scroll = scroll.min((content - list.h).max(0.0));
                 if let Some(Popup::Fonts { scroll: s, .. }) = &mut self.popup {
                     *s = scroll;
                 }
@@ -200,109 +198,105 @@ impl App {
                 let first = (scroll / FONT_ROW).floor() as usize;
                 let n = (list.h / FONT_ROW).ceil() as usize + 1;
                 for (i, name) in fonts.iter().enumerate().skip(first).take(n) {
-                    let ir = rect(list.x, list.y + i as f32 * FONT_ROW - scroll, list.w, FONT_ROW);
+                    let ir = rect(list.x, list.y + i as f32 * FONT_ROW - scroll, list.w - 8.0, FONT_ROW);
                     let hit = Hit::FontItem(i);
-                    if self.hover.as_ref() == Some(&hit) {
-                        c.fill_round(ir, 9.0, p.hover);
-                    }
-                    if cur.as_deref() == Some(name.as_str()) {
+                    let on = cur.as_deref() == Some(name.as_str());
+                    c.row(ir, name, self.st(&hit).on(on), &hit);
+                    if on {
                         c.icon(&plume_ui::icons::CHECK, rect(ir.x + 8.0, ir.y + 9.0, 14.0, 14.0), p.ink);
                     }
                     self.font_text(c, name, rect(ir.x + 30.0, ir.y, ir.w - 36.0, ir.h), p.t1);
-                    self.hits.add(ir, hit);
+                    self.hits.add(ir.intersect(&list), hit);
                 }
                 c.unclip();
+                c.scroll_bar(list, content, scroll, St::default(), &"fonts");
                 if fonts.is_empty() {
-                    c.text(tr("No font matches"), list, Font::Body, p.t3, Align::Center);
+                    c.text(tr("No font matches"), rect(list.x, list.y, list.w, 60.0), Font::Body, p.t3, Align::Center);
                 }
             }
-            Popup::Colour { target, anchor, h: hue, s, v, a } => {
-                let mw = 268.0;
+            Popup::Colour { anchor, h: hue, s, v, a, .. } => {
+                let recent: Vec<Rgba> = self.set.colours.iter().filter_map(|h| Rgba::parse(h)).take(12).collect();
+                let mw = 276.0;
+                let rh = if recent.is_empty() { 0.0 } else { 22.0 + 26.0 * recent.len().div_ceil(6) as f32 + 4.0 };
+                let mh = 16.0 + 156.0 + 2.0 * 28.0 + 50.0 + rh + PALETTES.len() as f32 * 24.0 + 10.0;
+                let mh = mh.min(h - 64.0);
                 let x = if anchor.x - mw - 12.0 > 12.0 { anchor.x - mw - 12.0 } else { (anchor.right() + 12.0).min(w - mw - 12.0) };
-                let mh = 448.0;
                 let y = (anchor.y - 20.0).clamp(52.0, (h - mh - 12.0).max(52.0));
                 let r = rect(x, y, mw, mh);
-                self.popup_card(c, r);
+                let r = self.popup_card(c, r);
                 let inner = r.inset(16.0);
-                // saturation and value
-                let sv = rect(inner.x, inner.y, inner.w, 150.0);
+                let dark = Color::hex(0x000000);
+                // saturation across, value down
+                let sv = rect(inner.x, inner.y, inner.w, 156.0);
                 let base = hsv_to_rgb(hue, 1.0, 1.0);
-                c.fill_round(sv, 8.0, Color { r: base[0], g: base[1], b: base[2], a: 1.0 });
-                self.gradient_h(c, sv, Color::hex(0xffffff), Color::hex(0xffffff).fade(0.0));
-                c.gradient_v(sv, Color::hex(0x000000).fade(0.0), Color::hex(0x000000));
-                c.stroke_round(sv, 8.0, p.line, 1.0);
-                draw::circle(c, sv.x + s * sv.w, sv.y + (1.0 - v) * sv.h, 7.0, None, Some((Color::hex(0xffffff), 2.0)));
-                draw::circle(c, sv.x + s * sv.w, sv.y + (1.0 - v) * sv.h, 8.5, None, Some((Color::hex(0x000000).fade(0.4), 1.0)));
+                draw::shade(c, sv, 11.0, (48, 32), |u, t| {
+                    let f = |b: f32| (1.0 + (b - 1.0) * u) * (1.0 - t);
+                    [f(base[0]), f(base[1]), f(base[2])]
+                });
+                c.stroke_round(sv, 11.0, p.line, 1.0);
+                let (mx, my) = ((sv.x + s * sv.w).clamp(sv.x + 6.0, sv.right() - 6.0), (sv.y + (1.0 - v) * sv.h).clamp(sv.y + 6.0, sv.bottom() - 6.0));
+                draw::circle(c, mx, my, 8.0, Some(col(to_rgba(hue, s, v, 1.0))), Some((Color::hex(0xffffff), 2.5)));
+                draw::circle(c, mx, my, 9.5, None, Some((dark.fade(0.35), 1.0)));
                 self.hits.add(sv, Hit::PickSv);
-                // hue
+                // hue, then opacity
                 let hb = rect(inner.x, sv.bottom() + 14.0, inner.w, 14.0);
-                let n = 36;
-                for k in 0..n {
-                    let c0 = hsv_to_rgb(k as f32 / n as f32, 1.0, 1.0);
-                    c.fill(rect(hb.x + hb.w * k as f32 / n as f32, hb.y, hb.w / n as f32 + 0.6, hb.h), Color { r: c0[0], g: c0[1], b: c0[2], a: 1.0 });
-                }
-                c.stroke_round(hb, 3.0, p.line, 1.0);
-                draw::circle(c, hb.x + hue * hb.w, hb.y + hb.h / 2.0, 8.0, Some(Color::hex(0xffffff)), Some((Color::hex(0x000000).fade(0.3), 1.0)));
-                self.hits.add(hb.inset_xy(0.0, -4.0), Hit::PickHue);
-                // opacity
+                draw::shade(c, hb, 7.0, (96, 1), |u, _| hsv_to_rgb(u, 1.0, 1.0));
+                let knob = |c: &mut Canvas, r: Rect, t: f32, fill: Color| {
+                    let x = (r.x + t * r.w).clamp(r.x + 7.0, r.right() - 7.0);
+                    draw::circle(c, x, r.y + 7.0, 8.5, Some(fill), Some((Color::hex(0xffffff), 3.0)));
+                    draw::circle(c, x, r.y + 7.0, 10.0, None, Some((dark.fade(0.3), 1.0)));
+                };
+                knob(c, hb, hue, Color { r: base[0], g: base[1], b: base[2], a: 1.0 });
+                self.hits.add(hb.inset_xy(0.0, -5.0), Hit::PickHue);
                 let ab = rect(inner.x, hb.bottom() + 14.0, inner.w, 14.0);
-                draw::checker(c, ab, 7.0, false);
-                let cur = to_rgba(hue, s, v, 1.0);
-                self.gradient_h(c, ab, col(cur).fade(0.0), col(cur));
-                c.stroke_round(ab, 3.0, p.line, 1.0);
-                draw::circle(c, ab.x + a * ab.w, ab.y + ab.h / 2.0, 8.0, Some(Color::hex(0xffffff)), Some((Color::hex(0x000000).fade(0.3), 1.0)));
-                self.hits.add(ab.inset_xy(0.0, -4.0), Hit::PickAlpha);
-                // hex
-                let hy = ab.bottom() + 14.0;
+                let full = to_rgba(hue, s, v, 1.0).f();
+                draw::shade(c, ab, 7.0, (122, 7), |u, t| {
+                    let square = ((u * 17.4) as i32 + (t * 2.0) as i32) % 2 == 0;
+                    let under = if square { 0.98 } else { 0.78 };
+                    [0, 1, 2].map(|k| under + (full[k] - under) * u)
+                });
+                knob(c, ab, a, col(to_rgba(hue, s, v, 1.0)));
+                self.hits.add(ab.inset_xy(0.0, -5.0), Hit::PickAlpha);
+                // the colour, its code, its opacity, and the pipette
+                let hy = ab.bottom() + 16.0;
                 let now = to_rgba(hue, s, v, a);
-                c.fill_round(rect(inner.x, hy, 34.0, 34.0), 9.0, col(now));
-                c.stroke_round(rect(inner.x, hy, 34.0, 34.0), 9.0, p.line, 1.0);
-                let hexr = rect(inner.x + 42.0, hy, inner.w - 42.0 - 64.0, 34.0);
-                let editing = self.field == Some(Field::Hex);
-                c.fill_round(hexr, 10.0, p.fill.over(p.solid));
-                if editing {
-                    c.stroke_round(hexr, 10.0, p.accent, 1.5);
-                } else {
-                    c.text(&now.to_hex(), hexr.inset_xy(10.0, 0.0), Font::Body, p.t1, Align::Left);
+                draw::colour(c, rect(inner.x, hy, FIELD_H, FIELD_H), now);
+                c.stroke_round(rect(inner.x, hy, FIELD_H, FIELD_H), 8.0, p.t3.fade(0.5), 1.0);
+                let hexr = rect(inner.x + 42.0, hy, 100.0, FIELD_H);
+                self.field_box(c, hexr, tr("Colour"), &now.to_hex(), Field::Hex);
+                c.text(&format!("{} %", (a * 100.0).round()), rect(hexr.right() + 4.0, hy, 52.0, FIELD_H), Font::Small, p.t2, Align::Center);
+                if self.editing {
+                    let q = rect(inner.right() - FIELD_H, hy, FIELD_H, FIELD_H);
+                    let hit = Hit::Act(Act::Pipette);
+                    c.btn(q, &Btn::round(&icons::PICKER, tr("Take a colour from the canvas")).tone(Tone::Plain), self.st(&hit).on(self.pipette), &hit);
+                    self.hits.add(q, hit);
                 }
-                self.hits.add(hexr, Hit::Field(Field::Hex));
-                c.text(&format!("{} %", (a * 100.0).round()), rect(hexr.right(), hy, 64.0, 34.0), Font::Body, p.t2, Align::Right);
-                // palettes and the colours used lately
-                let mut py = hy + 48.0;
+                // the colours used lately, then palettes
+                let mut py = hy + FIELD_H + 16.0;
                 let sw = (inner.w - 5.0 * 6.0) / 6.0;
-                let recent: Vec<Rgba> = self.set.colours.iter().filter_map(|h| Rgba::parse(h)).take(6).collect();
+                let tile = |app: &mut App, c: &mut Canvas, q: Rect, rc: Rgba, at: (usize, usize)| {
+                    draw::colour(c, q, rc);
+                    let hit = Hit::PaletteColour(rc);
+                    c.stroke_round(q, 8.0, if app.hovered(&hit) { p.t1 } else { p.t3.fade(0.35) }, 1.0);
+                    c.note(q, Role::Button, &rc.to_hex(), app.st(&hit), &("palette", at));
+                    app.hits.add(q, hit);
+                };
                 if !recent.is_empty() {
-                    c.text(tr("Recent"), rect(inner.x, py, inner.w, 18.0), Font::Small, p.t3, Align::Left);
-                    py += 20.0;
+                    c.text(tr("Recent"), rect(inner.x, py - 4.0, inner.w, 18.0), Font::Small, p.t3, Align::Left);
+                    py += 18.0;
                     for (i, rc) in recent.iter().enumerate() {
-                        let q = rect(inner.x + i as f32 * (sw + 6.0), py, sw, 20.0);
-                        c.fill_round(q, 6.0, col(*rc));
-                        c.stroke_round(q, 6.0, p.line, 1.0);
-                        self.hits.add(q, Hit::PaletteColour(*rc));
+                        tile(self, c, rect(inner.x + (i % 6) as f32 * (sw + 6.0), py + (i / 6) as f32 * 26.0, sw, 20.0), *rc, (100, i));
                     }
-                    py += 28.0;
+                    py += 26.0 * recent.len().div_ceil(6) as f32 + 8.0;
                 }
-                let rows = ((r.bottom() - 12.0 - py) / 22.0).floor().max(0.0) as usize;
-                for (_, pal) in PALETTES.iter().take(rows) {
+                let rows = ((r.bottom() - 10.0 - py) / 24.0).floor().max(0.0) as usize;
+                for (k, (_, pal)) in PALETTES.iter().take(rows).enumerate() {
                     for (i, hex) in pal.iter().enumerate() {
-                        let q = rect(inner.x + i as f32 * (sw + 6.0), py, sw, 16.0);
-                        let rc = Rgba::hex(*hex);
-                        c.fill_round(q, 5.0, col(rc));
-                        c.stroke_round(q, 5.0, p.line, 1.0);
-                        self.hits.add(q, Hit::PaletteColour(rc));
+                        tile(self, c, rect(inner.x + i as f32 * (sw + 6.0), py, sw, 18.0), Rgba::hex(*hex), (k, i));
                     }
-                    py += 22.0;
+                    py += 24.0;
                 }
-                let _ = target;
             }
-        }
-    }
-
-    fn gradient_h(&mut self, c: &mut Canvas, r: Rect, a: Color, b: Color) {
-        let n = 32;
-        for k in 0..n {
-            let t = (k as f32 + 0.5) / n as f32;
-            c.fill(rect(r.x + r.w * k as f32 / n as f32, r.y, r.w / n as f32 + 0.6, r.h), a.mix(b, t));
         }
     }
 
@@ -351,99 +345,90 @@ impl App {
         let Some(d) = self.dialog.clone() else { return };
         let p = self.pal.clone();
         let (w, h) = (cx.w, cx.h);
-        c.fill(rect(0.0, 0.0, w, h), Color::hex(0x000000).fade(if p.dark { 0.5 } else { 0.32 }));
-        self.hits.add(rect(0.0, plume_ui::m::TITLE_H, w, h), Hit::Scrim);
         let (dw, dh) = match &d {
-            Dialog::Export { format, .. } => (440.0, if *format == Format::Png { 330.0 } else { 400.0 }),
-            Dialog::Custom { .. } | Dialog::Canvas { .. } => (400.0, 236.0),
-            Dialog::Shortcuts => (640.0, 560.0f32.min(h - 80.0)),
-            Dialog::Settings => (420.0, 260.0),
-            Dialog::Unsaved(_) => (460.0, 200.0),
+            Dialog::Export { format, .. } => (480.0, if *format == Format::Png { 282.0 } else { 346.0 }),
+            Dialog::Custom { .. } | Dialog::Canvas { .. } => (420.0, 206.0),
+            Dialog::Shortcuts => (720.0, 600.0f32.min(h - 60.0)),
+            Dialog::Settings => (520.0, 248.0),
+            Dialog::Unsaved(_) => (480.0, 176.0),
+            Dialog::Recover(_) => (540.0, 216.0),
         };
-        let r = rect((w - dw) / 2.0, ((h - dh) / 2.0).max(plume_ui::m::TITLE_H + 8.0), dw, dh);
-        c.fill_round(r.offset(0.0, 8.0), 20.0, Color::hex(0x000000).fade(0.25));
-        c.fill_round(r, 20.0, p.solid);
-        c.stroke_round(r, 20.0, p.ring, 1.0);
+        let key = std::mem::discriminant(&d);
+        let r = c.sheet(w, h, dw, dh, &key);
+        self.hits.add(rect(0.0, TITLE_H, w, h), Hit::Scrim);
         self.hits.add(r, Hit::Dialog);
         let x = r.x + 24.0;
         let iw = r.w - 48.0;
         let mut y = r.y + 22.0;
-        let buttons = |app: &mut App, c: &mut Canvas, primary: &str, act: Act| {
-            let by = r.bottom() - 24.0 - 36.0;
-            let pr = rect(r.right() - 24.0 - 128.0, by, 128.0, 36.0);
-            app.pill(c, pr, primary, true, Hit::Act(act));
-            app.pill(c, rect(pr.x - 8.0 - 104.0, by, 104.0, 36.0), tr("Cancel"), false, Hit::Act(Act::CloseDialog));
+        let title = match &d {
+            Dialog::Export { .. } => tr("Export"),
+            Dialog::Custom { .. } => tr("Custom size"),
+            Dialog::Canvas { .. } => tr("Canvas size"),
+            Dialog::Shortcuts => tr("Keyboard shortcuts"),
+            Dialog::Unsaved(_) => tr("Save the changes?"),
+            Dialog::Recover(_) => tr("Get your design back?"),
+            Dialog::Settings => tr("Settings"),
         };
+        c.text(title, rect(x, y, iw, 26.0), Font::Large, p.t1, Align::Left);
+        y += 38.0;
+        let by = r.bottom() - 22.0 - BTN_H;
+        let right = r.right() - 24.0;
+        let cancel = || (Btn::new(tr("Cancel")), Hit::Act(Act::CloseDialog));
         match d {
             Dialog::Export { format, w: ew, h: eh, .. } => {
-                c.text(tr("Export"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
-                y += 40.0;
+                const ROW: f32 = 52.0;
+                let lossy = format != Format::Png;
+                let card = c.rows_card(x, y, iw, if lossy { 3 } else { 2 }, ROW);
+                let labels = ["PNG", "JPEG", "WebP"];
                 let fi = match format {
                     Format::Png => 0,
                     Format::Jpeg => 1,
                     Format::Webp => 2,
                 };
-                self.segmented(c, rect(x, y, iw, 34.0), &["PNG", "JPEG", "WebP"], fi, Sg::Format);
-                y += 48.0;
-                c.text(tr("Size in pixels"), rect(x, y, iw, 20.0), Font::Body, p.t2, Align::Left);
-                y += 26.0;
-                let fw = (iw - 30.0) / 2.0;
-                let we = self.field == Some(Field::ExportW);
-                let he = self.field == Some(Field::ExportH);
-                let (ews, ehs) = (ew.to_string(), eh.to_string());
-                self.field_box(c, rect(x, y, fw, 34.0), if we { "" } else { &ews }, Field::ExportW);
-                c.text("×", rect(x + fw, y, 30.0, 34.0), Font::Body, p.t3, Align::Center);
-                self.field_box(c, rect(x + fw + 30.0, y, fw, 34.0), if he { "" } else { &ehs }, Field::ExportH);
-                y += 44.0;
-                let si = if ew * 2 == self.doc.w {
-                    0
-                } else if ew == self.doc.w {
-                    1
-                } else if ew == self.doc.w * 2 {
-                    2
-                } else {
-                    3
-                };
-                self.segmented(c, rect(x, y, iw, 32.0), &["50 %", "100 %", "200 %"], si, Sg::ExportSize);
-                y += 46.0;
-                if format != Format::Png {
-                    y += self.slider(c, x, y, iw, tr("Quality"), Sl::ExportQuality);
-                    let note = if format == Format::Webp {
-                        tr("WebP is written without loss; a lower quality rounds the colours a little for a smaller file.")
-                    } else {
-                        tr("JPEG has no transparency: see-through parts become white.")
-                    };
-                    // on two lines when it is too long for one (French, and the WebP note in English too)
-                    if c.text_width(note, Font::Small) <= iw {
-                        c.text(note, rect(x, y - 4.0, iw, 18.0), Font::Small, p.t3, Align::Left);
-                    } else {
-                        c.text_block(note, rect(x, y - 3.0, iw, 0.0), Font::Small, p.t3);
-                    }
-                } else {
-                    c.text(tr("PNG keeps transparency."), rect(x, y - 6.0, iw, 18.0), Font::Small, p.t3, Align::Left);
+                let cw = c.choices_w(&labels);
+                let q = c.setting(card, 0, ROW, tr("Format"), "", cw);
+                self.segmented(c, q.centered(cw, BTN_H), &labels, fi, Sg::Format);
+                // the size: one of the usual ones, or typed
+                let sizes = ["50 %", "100 %", "200 %"];
+                let sw = c.choices_w(&sizes);
+                c.setting(card, 1, ROW, tr("Size"), "", sw + 144.0);
+                let fy = card.y + ROW + (ROW - 30.0) / 2.0;
+                let si = [1, 2, 4].iter().position(|k| ew * 2 == self.doc.w * k).unwrap_or(usize::MAX);
+                self.segmented(c, rect(card.right() - 18.0 - sw, card.y + ROW + (ROW - BTN_H) / 2.0, sw, BTN_H), &sizes, si, Sg::ExportSize);
+                let fx = card.right() - 18.0 - sw - 10.0;
+                self.field_box(c, rect(fx - 134.0, fy, 58.0, 30.0), tr("Width"), &ew.to_string(), Field::ExportW);
+                c.text("×", rect(fx - 76.0, fy, 18.0, 30.0), Font::Body, p.t3, Align::Center);
+                self.field_box(c, rect(fx - 58.0, fy, 58.0, 30.0), tr("Height"), &eh.to_string(), Field::ExportH);
+                if lossy {
+                    let q = c.setting(card, 2, ROW, tr("Quality"), "", 0.0);
+                    self.mini_slider(c, (card.x + card.w * 0.42, q.y + ROW / 2.0, card.w * 0.58 - 18.0), tr("Quality"), false, Sl::ExportQuality);
                 }
-                buttons(self, c, tr("Export…"), Act::ExportNow);
+                let note = match format {
+                    Format::Png => tr("PNG keeps transparency."),
+                    Format::Webp => tr("WebP is written without loss; a lower quality rounds the colours a little for a smaller file."),
+                    Format::Jpeg => tr("JPEG has no transparency: see-through parts become white."),
+                };
+                c.text_block(note, rect(x + 2.0, card.bottom() + 12.0, iw - 4.0, 0.0), Font::Small, p.t3);
+                self.buttons_right(c, right, by, &[cancel(), (Btn::new(tr("Export…")).icon(&icons::EXPORT).primary(), Hit::Act(Act::ExportNow))]);
             }
             Dialog::Custom { w: cw, h: ch } | Dialog::Canvas { w: cw, h: ch } => {
                 let custom = matches!(self.dialog, Some(Dialog::Custom { .. }));
-                c.text(if custom { tr("Custom size") } else { tr("Canvas size") }, rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
-                y += 36.0;
                 let note = if custom { tr("Width and height in pixels.") } else { tr("Layers stay centred; nothing is scaled.") };
-                c.text(note, rect(x, y, iw, 20.0), Font::Body, p.t3, Align::Left);
-                y += 34.0;
+                c.text(note, rect(x, y - 8.0, iw, 20.0), Font::Body, p.t3, Align::Left);
+                y += 26.0;
                 let fw = (iw - 30.0) / 2.0;
                 let (fwid, fhei) = if custom { (Field::CustomW, Field::CustomH) } else { (Field::CanvasW, Field::CanvasH) };
-                let we = self.field.as_ref() == Some(&fwid);
-                let he = self.field.as_ref() == Some(&fhei);
-                let (cws, chs) = (cw.to_string(), ch.to_string());
-                self.field_box(c, rect(x, y, fw, 34.0), if we { "" } else { &cws }, fwid);
-                c.text("×", rect(x + fw, y, 30.0, 34.0), Font::Body, p.t3, Align::Center);
-                self.field_box(c, rect(x + fw + 30.0, y, fw, 34.0), if he { "" } else { &chs }, fhei);
-                buttons(self, c, if custom { tr("Create") } else { tr("Apply") }, Act::StartCustom);
+                self.field_box(c, rect(x, y, fw, FIELD_H), tr("Width"), &cw.to_string(), fwid);
+                c.text("×", rect(x + fw, y, 30.0, FIELD_H), Font::Body, p.t3, Align::Center);
+                self.field_box(c, rect(x + fw + 30.0, y, fw, FIELD_H), tr("Height"), &ch.to_string(), fhei);
+                self.buttons_right(
+                    c,
+                    right,
+                    by,
+                    &[cancel(), (Btn::new(if custom { tr("Create") } else { tr("Apply") }).primary(), Hit::Act(Act::StartCustom))],
+                );
             }
             Dialog::Shortcuts => {
-                c.text(tr("Keyboard shortcuts"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
-                y += 40.0;
                 let list: [(&str, &str); 31] = [
                     ("V", "Move and transform"),
                     ("M / L", "Select / Lasso"),
@@ -477,57 +462,64 @@ impl App {
                     ("Ctrl+' / ;", "Grid / snapping"),
                     ("Enter / Esc", "Apply / cancel"),
                 ];
-                let colw = (iw - 20.0) / 2.0;
+                let colw = (iw - 24.0) / 2.0;
                 let rows = list.len().div_ceil(2);
-                let rh = ((r.bottom() - 24.0 - 52.0 - y) / rows as f32).min(26.0);
+                let rh = ((by - 10.0 - y) / rows as f32).min(30.0);
                 for (i, (k, what)) in list.iter().enumerate() {
-                    let cx0 = x + (i / rows) as f32 * (colw + 20.0);
+                    let cx0 = x + (i / rows) as f32 * (colw + 24.0);
                     let cy0 = y + (i % rows) as f32 * rh;
-                    let kw = c.text_width(k, Font::SmallBold) + 14.0;
+                    let kw = c.text_width(k, Font::SmallBold).ceil() + 16.0;
                     let kr = rect(cx0, cy0 + 2.0, kw, rh - 4.0);
-                    c.fill_round(kr, 6.0, p.fill);
+                    c.fill_round(kr, 7.0, p.fill);
                     c.text(k, kr, Font::SmallBold, p.t1, Align::Center);
-                    c.text(tr(what), rect(cx0 + kw + 10.0, cy0, colw - kw - 10.0, rh), Font::Body, p.t2, Align::Left);
+                    let tx = cx0 + kw.max(98.0) + 10.0;
+                    c.text(tr(what), rect(tx, cy0, cx0 + colw - tx, rh), Font::Small, p.t2, Align::Left);
                 }
-                let pr = rect(r.right() - 24.0 - 104.0, r.bottom() - 24.0 - 36.0, 104.0, 36.0);
-                self.pill(c, pr, tr("Close"), true, Hit::Act(Act::CloseDialog));
+                self.buttons_right(c, right, by, &[(Btn::new(tr("Close")).primary(), Hit::Act(Act::CloseDialog))]);
             }
             Dialog::Unsaved(_) => {
-                c.text(tr("Save the changes?"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
-                y += 40.0;
                 let note = crate::i18n::fill(tr("{a} has changes that are not saved yet."), &[&self.name]);
                 c.text_block(&note, rect(x, y, iw, 0.0), Font::Body, p.t2);
-                // the three answers, as wide as their words: save (first choice), leave them, stay
-                let by = r.bottom() - 24.0 - 36.0;
-                let bw = |c: &mut Canvas, s: &str| (c.text_width(s, Font::BodyBold) + 32.0).max(104.0);
-                let (sw, dw2, cw) = (bw(c, tr("Save")), bw(c, tr("Don't save")), bw(c, tr("Cancel")));
-                let save = rect(r.right() - 24.0 - sw, by, sw, 36.0);
-                let discard = rect(save.x - 8.0 - dw2, by, dw2, 36.0);
-                self.pill(c, save, tr("Save"), true, Hit::Act(Act::SaveAndGo));
-                self.pill(c, discard, tr("Don't save"), false, Hit::Act(Act::Discard));
-                self.pill(c, rect((discard.x - 8.0 - cw).max(x), by, cw, 36.0), tr("Cancel"), false, Hit::Act(Act::CloseDialog));
+                // the three answers: stay, leave them, save (first choice)
+                let list = [cancel(), (Btn::new(tr("Don't save")), Hit::Act(Act::Discard)), (Btn::new(tr("Save")).primary(), Hit::Act(Act::SaveAndGo))];
+                self.buttons_right(c, right, by, &list);
+            }
+            Dialog::Recover(i) => {
+                let Some(copy) = self.kept.get(i) else { return };
+                let name = if copy.note.name.is_empty() { tr("Untitled") } else { &copy.note.name };
+                let note = crate::i18n::fill(tr("Plume Create stopped before “{a}” was saved. Here is the copy it kept, as it was then."), &[name]);
+                let when = super::home::when(&copy.note.at);
+                let th = c.text_height(&note, iw, Font::Body);
+                c.text_block(&note, rect(x, y, iw, th), Font::Body, p.t2);
+                c.text(&when, rect(x, y + th + 8.0, iw, 20.0), Font::BodyBold, p.t1, Align::Left);
+                let list = [
+                    (Btn::new(tr("Delete the copy")).tone(plume_ui::parts::Tone::Danger), Hit::Act(Act::CopyDelete)),
+                    (Btn::new(tr("Later")), Hit::Act(Act::CloseDialog)),
+                    (Btn::new(tr("Open the copy")).primary(), Hit::Act(Act::CopyOpen)),
+                ];
+                self.buttons_right(c, right, by, &list);
             }
             Dialog::Settings => {
-                c.text(tr("Settings"), rect(x, y, iw, 24.0), Font::Large, p.t1, Align::Left);
-                y += 44.0;
-                c.text(tr("Theme"), rect(x, y, 110.0, 32.0), Font::Body, p.t2, Align::Left);
+                const ROW: f32 = 56.0;
+                let card = c.rows_card(x, y, iw, 2, ROW);
+                // the language in use by its own name; a click opens the menu of all of them
+                let name = lang_choices()[lang_index(&self.set.lang)].1;
+                let lw = c.drop_w(name);
+                let q = c.setting(card, 0, ROW, tr("Language"), "", lw).centered(lw, BTN_H);
+                let open = matches!(&self.popup, Some(Popup::Menu(m)) if m.items.iter().any(|i| matches!(i.2, Act::Lang(_))));
+                c.drop(q, tr("Language"), name, self.st(&Hit::LangMenu).on(open), &Hit::LangMenu);
+                self.hits.add(q, Hit::LangMenu);
                 let ti = match self.set.theme.as_str() {
                     "dark" => 1,
                     "light" => 2,
                     _ => 0,
                 };
-                self.segmented(c, rect(x + 110.0, y, iw - 110.0, 32.0), &[tr("System"), tr("Dark"), tr("Light")], ti, Sg::Theme);
-                y += 46.0;
-                c.text(tr("Language"), rect(x, y, 110.0, 32.0), Font::Body, p.t2, Align::Left);
-                // the language in use by its own name; a click opens the menu of all of them
-                let lr = rect(x + 110.0, y, iw - 110.0, 32.0);
-                let open = matches!(&self.popup, Some(Popup::Menu(m)) if m.items.iter().any(|i| matches!(i.2, Act::Lang(_))));
-                c.fill_round(lr, 10.0, if open || self.hovered(&Hit::LangMenu) { p.fill2 } else { p.fill });
-                c.text(lang_choices()[lang_index(&self.set.lang)].1, lr.inset_xy(12.0, 0.0), Font::Body, p.t1, Align::Left);
-                c.icon(&plume_ui::icons::CHEVRON_DOWN, rect(lr.right() - 26.0, lr.y + 8.0, 16.0, 16.0), p.t3);
-                self.hits.add(lr, Hit::LangMenu);
-                let pr = rect(r.right() - 24.0 - 104.0, r.bottom() - 24.0 - 36.0, 104.0, 36.0);
-                self.pill(c, pr, tr("Close"), true, Hit::Act(Act::CloseDialog));
+                let labels = [tr("System"), tr("Dark"), tr("Light")];
+                let tw = c.choices_w(&labels);
+                let q = c.setting(card, 1, ROW, tr("Theme"), "", tw);
+                self.segmented(c, q.centered(tw, BTN_H), &labels, ti, Sg::Theme);
+                c.text(&format!("Plume Create {}", env!("CARGO_PKG_VERSION")), rect(x + 2.0, by, 220.0, BTN_H), Font::Small, p.t3, Align::Left);
+                self.buttons_right(c, right, by, &[(Btn::new(tr("Close")).primary(), Hit::Act(Act::CloseDialog))]);
             }
         }
     }

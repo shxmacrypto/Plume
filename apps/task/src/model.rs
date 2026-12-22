@@ -29,6 +29,10 @@ pub struct Proc {
     pub gpu: f32,
     /// Has a visible window.
     pub windowed: bool,
+    /// One of its windows doesn't respond.
+    pub hung: bool,
+    /// The Windows services it runs.
+    pub services: Vec<String>,
 }
 
 /// A program: every process of the same executable.
@@ -46,7 +50,9 @@ pub struct Group {
     pub write: f64,
     pub gpu: f32,
     pub windowed: bool,
-    /// Battery impact score, smoothed over the last half-minute (see [`impact_score`]).
+    /// One of its windows doesn't respond.
+    pub hung: bool,
+    /// Battery impact score, smoothed over about twenty seconds (see [`impact_score`]).
     pub impact: f32,
 }
 
@@ -58,6 +64,36 @@ impl Group {
     pub fn main(&self) -> Option<&Proc> {
         self.procs.iter().filter(|p| !self.procs.iter().any(|q| q.pid == p.ppid && q.pid != p.pid)).min_by_key(|p| p.create).or_else(|| self.procs.first())
     }
+}
+
+/// A disk of the PC.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Disk {
+    /// Its drives ("C: D:"), or its number.
+    pub name: String,
+    pub read: f64,
+    pub write: f64,
+    /// Share of the time it was busy, 0..100.
+    pub active: f32,
+    /// Free and total bytes of its drives (0, 0: not known).
+    pub free: u64,
+    pub total: u64,
+}
+
+/// The disks from Windows' counters, each a list of (instance, value): bytes read per second, written, and the share of the
+/// time each was idle. "_Total" is left out: for the time busy it is an average, where a full disk hides behind an idle one.
+pub fn disks(read: &[(String, f64)], write: &[(String, f64)], idle: &[(String, f64)]) -> Vec<Disk> {
+    let of = |list: &[(String, f64)], n: &str| list.iter().find(|x| x.0 == n).map_or(0.0, |x| x.1.max(0.0));
+    idle.iter()
+        .filter(|(n, _)| n != "_Total")
+        .map(|(n, idle)| Disk {
+            name: crate::pdh::disk_name(n).to_string(),
+            read: of(read, n),
+            write: of(write, n),
+            active: (100.0 - idle).clamp(0.0, 100.0) as f32,
+            ..Default::default()
+        })
+        .collect()
 }
 
 /// The whole PC.
@@ -73,8 +109,9 @@ pub struct Sys {
     pub cached: u64,
     pub disk_read: f64,
     pub disk_write: f64,
-    /// Share of the time the disks were busy, 0..100.
+    /// Share of the time the busiest disk was busy, 0..100.
     pub disk_active: f32,
+    pub disks: Vec<Disk>,
     pub net_in: f64,
     pub net_out: f64,
     pub gpu: f32,
@@ -154,6 +191,7 @@ pub fn group(procs: Vec<Proc>, describe: &mut dyn FnMut(&str) -> Option<(String,
         g.write += p.write;
         g.gpu = (g.gpu + p.gpu).min(100.0);
         g.windowed |= p.windowed;
+        g.hung |= p.hung;
         g.procs.push(p);
     }
     for g in &mut groups {
@@ -263,7 +301,16 @@ pub fn matches(g: &Group, q: &str) -> bool {
     g.name.to_lowercase().contains(&q)
         || g.key.contains(&q)
         || g.publisher.to_lowercase().contains(&q)
-        || g.procs.iter().any(|p| p.name.to_lowercase().contains(&q) || p.pid.to_string() == q)
+        || g.procs.iter().any(|p| p.name.to_lowercase().contains(&q) || p.pid.to_string() == q || p.services.iter().any(|s| s.to_lowercase().contains(&q)))
+}
+
+/// What a process is called in the list: a host of Windows services by the services in it ("Windows Update, 2 more").
+pub fn proc_label(p: &Proc) -> String {
+    match p.services.as_slice() {
+        [] => p.name.clone(),
+        [one] => one.clone(),
+        [first, rest @ ..] => fill(tr("{} and {} more"), &[first, &rest.len().to_string()]),
+    }
 }
 
 /// The "what's slowing my PC" card.
@@ -287,6 +334,15 @@ enum Res {
 
 /// Averages of the last seconds (`sys`) and the programs: one sentence on what slows the PC, and who.
 pub fn summary(sys: &Sys, groups: &[Group]) -> Summary {
+    // a program that is stuck says more than any number
+    if let Some(g) = groups.iter().find(|g| g.hung) {
+        return Summary {
+            level: 1,
+            title: fill(tr("{} is not responding"), &[&g.name]),
+            detail: tr("It may be busy: give it a moment. If it doesn't come back, end it; what isn't saved in it is lost.").to_string(),
+            key: Some(g.key.clone()),
+        };
+    }
     let pct = |v: f32| format!("{} %", v.round() as i64);
     let checks = [
         (Res::Mem, sys.mem_pct(), 80.0, 90.0),
@@ -524,6 +580,35 @@ mod tests {
         sort_groups(&mut groups, Col::Name, false);
         assert_eq!(groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
         assert!(matches(&groups[2], "C.E") && matches(&groups[2], "4") && !matches(&groups[2], "zzz"));
+    }
+
+    /// One disk working flat out beside an idle one: the disk is busy, not "50 %".
+    #[test]
+    fn the_busiest_disk_counts() {
+        let v = |a: f64, b: f64, t: f64| vec![("0 C:".to_string(), a), ("1 D: E:".to_string(), b), ("_Total".to_string(), t)];
+        let d = disks(&v(1.0, 2.0, 3.0), &v(0.0, 5.0, 5.0), &v(99.5, -0.2, 49.6));
+        assert_eq!(d.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["C:", "D: E:"]);
+        assert_eq!((d[1].read, d[1].write, d[1].active), (2.0, 5.0, 100.0));
+        assert_eq!(d.iter().map(|d| d.active).fold(0.0, f32::max), 100.0);
+        assert!(disks(&[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn services_and_stuck_programs() {
+        let _lang = crate::i18n::test_lang();
+        let mut host = p(8, 1, "svchost.exe", Some("s"), 0.0, 1);
+        assert_eq!(proc_label(&host), "svchost.exe");
+        host.services = vec!["Windows Update".into()];
+        assert_eq!(proc_label(&host), "Windows Update");
+        host.services.extend(["Themes".into(), "Time".into()]);
+        assert_eq!(proc_label(&host), "Windows Update and 2 more");
+        let mut stuck = p(9, 1, "note.exe", Some("n"), 0.0, 1);
+        stuck.hung = true;
+        let groups = group(vec![host, stuck, p(10, 1, "note.exe", Some("n"), 0.0, 1)], &mut |_| None);
+        assert!(matches(&groups[0], "themes") && !matches(&groups[1], "themes"));
+        assert!(!groups[0].hung && groups[1].hung);
+        let s = summary(&Sys::default(), &groups);
+        assert_eq!((s.level, s.title.as_str(), s.key.as_deref()), (1, "Note is not responding", Some("n")));
     }
 
     #[test]

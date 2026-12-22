@@ -101,6 +101,21 @@ fn temp_copy(src: &Path, tag: &str) -> Option<PathBuf> {
     Some(dst)
 }
 
+/// At start: the copies a stopped import left behind go (only those made before this program started).
+pub fn sweep() {
+    sweep_in(&env::temp_dir(), std::time::SystemTime::now());
+}
+
+fn sweep_in(dir: &Path, start: std::time::SystemTime) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let mine = e.file_name().to_string_lossy().starts_with("plume-import-");
+        // (`created`: a copied file keeps the date of the original as its date of change)
+        if mine && e.metadata().and_then(|m| m.created()).is_ok_and(|t| t < start) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 fn cleanup(p: &Path) {
     for ext in ["", "-wal", "-journal", "-shm"] {
         let _ = fs::remove_file(format!("{}{ext}", p.display()));
@@ -133,19 +148,20 @@ fn chromium(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mu
     if bm {
         if let Ok(s) = fs::read_to_string(p.join("Bookmarks")) {
             let v: Value = serde_json::from_str(&s).map_err(|_| crate::i18n::tr("Can't read the favorites"))?;
-            fn walk(v: &Value, b: &mut Vec<Value>) {
+            // `d`: the folder it is in, with the ones above it (« Work / Mail »)
+            fn walk(v: &Value, d: &str, b: &mut Vec<Value>) {
                 if v["type"] == "url" {
                     let u = v["url"].as_str().unwrap_or("");
                     if http(u) {
-                        b.push(json!({"u": u, "t": v["name"], "f": ""}));
+                        b.push(crate::bookfile::entry(u, v["name"].as_str().unwrap_or(""), d));
                     }
                 }
                 for c in v["children"].as_array().into_iter().flatten() {
-                    walk(c, b);
+                    if c["type"] == "folder" { walk(c, &crate::bookfile::under(d, c["name"].as_str().unwrap_or("")), b) } else { walk(c, d, b) }
                 }
             }
             for root in ["bookmark_bar", "other", "synced"] {
-                walk(&v["roots"][root], b);
+                walk(&v["roots"][root], "", b);
             }
         }
         // Favicons des favoris : lus dans la base « Favicons » du navigateur (image ≤ 64 px la plus grande)
@@ -207,11 +223,13 @@ fn firefox(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mut
         if bm {
             for r in sqlite::query(
                 &tmp,
-                "SELECT p.url, IFNULL(b.title, p.title) FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id \
+                // (the folder above; those right under the root are Firefox's own: toolbar, menu, other)
+                "SELECT p.url, IFNULL(b.title, p.title), CASE WHEN f.parent > 1 THEN IFNULL(f.title, '') ELSE '' END \
+                 FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id LEFT JOIN moz_bookmarks f ON f.id = b.parent \
                  WHERE b.type = 1 ORDER BY b.position",
             )? {
                 if http(&r[0]) {
-                    b.push(json!({"u": r[0], "t": r[1], "f": ""}));
+                    b.push(crate::bookfile::entry(&r[0], &r[1], &r[2]));
                 }
             }
         }
@@ -291,6 +309,26 @@ mod tests {
         let r = super::parse_csv(ff);
         assert_eq!(r[0]["o"], "discord.com");
         assert_eq!(super::host_of("https://user@www.Example.com:8080/a"), "example.com:8080");
+    }
+
+    #[test]
+    fn copies_left_behind_are_swept() {
+        use std::{
+            fs,
+            time::{Duration, SystemTime},
+        };
+        let dir = std::env::temp_dir().join(format!("plume-sweep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for n in ["plume-import-c0-12", "plume-import-c0-12-wal", "other.tmp"] {
+            fs::write(dir.join(n), "x").unwrap();
+        }
+        let left = || fs::read_dir(&dir).unwrap().count();
+        super::sweep_in(&dir, SystemTime::now() - Duration::from_secs(60));
+        assert_eq!(left(), 3, "an import that runs now keeps its copies");
+        super::sweep_in(&dir, SystemTime::now() + Duration::from_secs(60));
+        assert_eq!(left(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

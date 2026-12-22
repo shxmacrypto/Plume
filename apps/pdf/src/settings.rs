@@ -44,17 +44,49 @@ pub struct Settings {
     /// Reopen each file where it was left.
     pub remember_page: bool,
     pub sidebar: bool,
+    /// Printing: a page lying the other way than the paper is turned to fill it.
+    pub turn_pages: bool,
+    /// The tools as they were left: the colours (places in `ui::HL_COLORS` and `ui::INK_COLORS`), the pen's width and
+    /// the size of a text box, in points.
+    pub hl_color: usize,
+    /// The marker highlights (0), underlines (1) or strikes out (2): places in `edit::Kind::MARKS`.
+    pub mark: usize,
+    pub ink_color: usize,
+    pub ink_width: f32,
+    pub text_size: f32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), lang: "system".into(), zoom: "width".into(), dark_pages: false, remember_page: true, sidebar: true }
+        Settings {
+            theme: "system".into(),
+            lang: "system".into(),
+            zoom: "width".into(),
+            dark_pages: false,
+            remember_page: true,
+            sidebar: true,
+            turn_pages: true,
+            hl_color: 0,
+            mark: 0,
+            ink_color: 0,
+            ink_width: 2.0,
+            text_size: 12.0,
+        }
     }
 }
 
 impl Settings {
     pub fn load() -> Settings {
-        load("settings.json")
+        load::<Settings>("settings.json").checked()
+    }
+    /// What a file written by hand (or by another version) holds, kept within what the tools offer.
+    fn checked(mut self) -> Settings {
+        self.hl_color = self.hl_color.min(3);
+        self.mark = self.mark.min(2);
+        self.ink_color = self.ink_color.min(3);
+        self.ink_width = if self.ink_width.is_finite() { self.ink_width.clamp(0.5, 12.0) } else { 2.0 };
+        self.text_size = if self.text_size.is_finite() { self.text_size.clamp(6.0, 72.0) } else { 12.0 };
+        self
     }
     pub fn save(&self) {
         store("settings.json", self);
@@ -124,6 +156,15 @@ impl Signature {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_of_older_versions_open() {
+        let s: Settings = serde_json::from_str(r#"{"theme":"dark","zoom":"page","sidebar":false}"#).unwrap();
+        assert!(s.turn_pages);
+        assert_eq!((s.theme.as_str(), s.sidebar, s.ink_width, s.text_size, s.hl_color), ("dark", false, 2.0, 12.0, 0));
+        let s = Settings { hl_color: 99, ink_color: 7, ink_width: 900.0, text_size: f32::NAN, ..Settings::default() }.checked();
+        assert_eq!((s.hl_color, s.ink_color, s.ink_width, s.text_size), (3, 3, 12.0, 12.0));
+    }
 
     #[test]
     fn signature_is_cropped_to_its_drawing() {

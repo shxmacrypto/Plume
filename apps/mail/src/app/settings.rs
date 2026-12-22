@@ -6,6 +6,11 @@ use plume_ui::{Color, window::Placement};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+/// Le délai pour annuler un envoi, sans réglage.
+const UNDO_SEND: u32 = 5;
+/// The same for messages deleted, archived or moved.
+const UNDO_MOVE: u32 = 6;
+
 #[derive(Clone, Debug)]
 pub struct Settings {
     /// Le dossier de Plume Mail (celui de la boîte gardée).
@@ -21,6 +26,16 @@ pub struct Settings {
     pub win: Option<Placement>,
     /// Les messages d'une même conversation sont regroupés dans la liste.
     pub threads: bool,
+    /// Combien de secondes un message envoyé attend sur ce PC, le temps de l'annuler (0 : il part tout de suite).
+    pub undo_send: u32,
+    /// How many seconds a deleted, archived or moved message can come back (0: the server is told at once). No row for it
+    /// in the settings.
+    pub undo_move: u32,
+    /// A Windows notification when mail comes in; it names the sender and the subject.
+    pub notices: bool,
+    pub notice_names: bool,
+    /// Closing the window leaves Plume Mail near the clock, receiving mail.
+    pub tray: bool,
 }
 
 /// Sombre ou non sans réglage propre : le choix de Plume Suite (Apparence), sinon du navigateur, sinon de Windows.
@@ -35,7 +50,21 @@ fn read_json(path: &Path) -> Option<Value> {
 impl Settings {
     /// `dir` : le dossier de Plume Mail ; `test` : dossier d'essai, où rien n'est repris du navigateur Plume.
     pub fn load(dir: PathBuf, test: bool) -> Settings {
-        let mut s = Settings { dir, lang: "auto".into(), theme: "system".into(), accent: None, own_lang: false, own_theme: false, win: None, threads: true };
+        let mut s = Settings {
+            dir,
+            lang: "auto".into(),
+            theme: "system".into(),
+            accent: None,
+            own_lang: false,
+            own_theme: false,
+            win: None,
+            threads: true,
+            undo_send: UNDO_SEND,
+            undo_move: UNDO_MOVE,
+            notices: true,
+            notice_names: true,
+            tray: false,
+        };
         if !test
             && let Some(base) = std::env::var_os("LOCALAPPDATA")
             && let Some(plume) = read_json(&Path::new(&base).join("Plume").join("plume.json"))
@@ -50,6 +79,10 @@ impl Settings {
             s.own_lang = v.get("lang").is_some();
             s.own_theme = v.get("theme").is_some();
             s.threads = v.get("threads").and_then(Value::as_bool).unwrap_or(true);
+            s.undo_send = v.get("undo_send").and_then(Value::as_u64).map_or(UNDO_SEND, |d| d.min(60) as u32);
+            s.undo_move = v.get("undo_move").and_then(Value::as_u64).map_or(UNDO_MOVE, |d| d.min(60) as u32);
+            let flag = |k: &str, or: bool| v.get(k).and_then(Value::as_bool).unwrap_or(or);
+            (s.notices, s.notice_names, s.tray) = (flag("notices", true), flag("notice_names", true), flag("tray", false));
             if let Some(w) = v.get("win") {
                 let i = |k: &str| w.get(k).and_then(Value::as_i64).map(|x| x as i32);
                 if let (Some(x), Some(y), Some(ww), Some(h)) = (i("x"), i("y"), i("w"), i("h")) {
@@ -107,6 +140,17 @@ impl Settings {
         }
         if !self.threads {
             v["threads"] = json!(false);
+        }
+        if self.undo_send != UNDO_SEND {
+            v["undo_send"] = json!(self.undo_send);
+        }
+        if self.undo_move != UNDO_MOVE {
+            v["undo_move"] = json!(self.undo_move);
+        }
+        for (key, now, usual) in [("notices", self.notices, true), ("notice_names", self.notice_names, true), ("tray", self.tray, false)] {
+            if now != usual {
+                v[key] = json!(now);
+            }
         }
         if let Some(w) = self.win {
             v["win"] = json!({ "x": w.x, "y": w.y, "w": w.w, "h": w.h, "max": w.maximized });

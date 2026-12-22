@@ -365,6 +365,41 @@ pub fn chars_in(t: &PageText, area: [f32; 4]) -> Option<(usize, usize)> {
     Some((*inside.first()?, inside.last()? - inside.first()? + 1))
 }
 
+/// Where a press at `p` puts the selection's end: before character `i` (0 to the number of characters). `boxes`: the
+/// characters' boxes as shown (x, y, w, h, downwards; no width: not drawn). None when nothing is drawn.
+pub fn caret(boxes: impl Iterator<Item = [f32; 4]>, p: (f32, f32)) -> Option<usize> {
+    let away = |v: f32, a: f32, len: f32| (a - v).max(v - a - len).max(0.0);
+    let mut best: Option<(f32, usize)> = None;
+    for (i, b) in boxes.enumerate() {
+        if b[2] <= 0.0 {
+            continue;
+        }
+        // the right line first, then the nearest character on it
+        let far = away(p.1, b[1], b[3]) * 8.0 + away(p.0, b[0], b[2]);
+        if best.is_none_or(|(f, _)| far < f) {
+            best = Some((far, if p.0 < b[0] + b[2] / 2.0 { i } else { i + 1 }));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// The word around position `i` of `chars`, as (first, count); the character itself when it is not part of a word.
+pub fn word_at(chars: &[char], i: usize) -> (usize, usize) {
+    if chars.is_empty() {
+        return (0, 0);
+    }
+    let i = i.min(chars.len() - 1);
+    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '\'' | '’');
+    // (a press on the second half of the last letter is after it)
+    let i = if !part(chars[i]) && i > 0 && part(chars[i - 1]) { i - 1 } else { i };
+    if !part(chars[i]) {
+        return (i, 1);
+    }
+    let a = (0..i).rev().take_while(|&k| part(chars[k])).last().unwrap_or(i);
+    let b = (i..chars.len()).take_while(|&k| part(chars[k])).last().unwrap_or(i);
+    (a, b - a + 1)
+}
+
 /// All pages' text. A font object shared by several pages (the usual case) is read once, not once per page, and let
 /// go after the last page that uses it.
 pub fn all(doc: &Document) -> Vec<PageText> {
@@ -408,6 +443,25 @@ mod tests {
     fn texts() -> Vec<PageText> {
         let doc = lopdf::Document::load_mem(&to_bytes(&sample(&["Hello World\nsecond line here", "nothing", "WORLD again, world"]), None).unwrap()).unwrap();
         all(&doc)
+    }
+
+    #[test]
+    fn where_a_press_falls_in_the_text() {
+        // "ab" on a line, a line break (not drawn), "cd" on the next
+        let b = [[10.0, 10.0, 10.0, 12.0], [20.0, 10.0, 10.0, 12.0], [0.0; 4], [10.0, 30.0, 10.0, 12.0], [20.0, 30.0, 10.0, 12.0]];
+        let at = |x: f32, y: f32| caret(b.iter().copied(), (x, y));
+        assert_eq!((at(12.0, 15.0), at(18.0, 15.0), at(22.0, 15.0), at(28.0, 15.0)), (Some(0), Some(1), Some(1), Some(2)));
+        // far to the right of a line: its end, not the other line's; above and below everything: the nearest line
+        assert_eq!((at(300.0, 14.0), at(300.0, 36.0), at(11.0, -50.0), at(29.0, 500.0)), (Some(2), Some(5), Some(0), Some(5)));
+        assert_eq!(caret([[0.0; 4]].into_iter(), (1.0, 1.0)), None);
+    }
+
+    #[test]
+    fn the_word_around_a_press() {
+        let c: Vec<char> = "the captain's log, 12".chars().collect();
+        assert_eq!(word_at(&c, 6), (4, 9));
+        assert_eq!((word_at(&c, 0), word_at(&c, 3), word_at(&c, 20), word_at(&c, 99)), ((0, 3), (0, 3), (19, 2), (19, 2)));
+        assert_eq!((word_at(&c, 18), word_at(&[], 3)), ((18, 1), (0, 0)));
     }
 
     #[test]

@@ -59,6 +59,47 @@ pub fn tr_dyn(s: &str) -> &str {
 
 fn french_of(en: &str) -> Option<&'static str> {
     Some(match en {
+        "Where is {a} now?" => "Où est {a} maintenant ?",
+        "This file is not of the same kind: a video replaces a video, a picture a picture, a sound a sound." => {
+            "Ce fichier n'est pas du même genre : une vidéo remplace une vidéo, une image une image, un son un son."
+        }
+        "Every file of this project is there again" => "Tous les fichiers de ce projet sont de nouveau là",
+        "Could not read the captions: {a}" => "Lecture des sous-titres impossible : {a}",
+        "There are no captions in this file" => "Il n'y a pas de sous-titres dans ce fichier",
+        "Captions added: {}" => "Sous-titres ajoutés : {}",
+        "Import captions (.srt)" => "Importer des sous-titres (.srt)",
+        "There is no text on the timeline" => "Il n'y a pas de texte sur la timeline",
+        "Save the texts as captions (.srt)" => "Enregistrer les textes comme sous-titres (.srt)",
+        "voice" => "voix",
+        "No microphone answers. Look at Windows' Settings, Privacy, Microphone." => {
+            "Aucun micro ne répond. Regardez dans les Réglages de Windows : Confidentialité, Microphone."
+        }
+        "The recording stopped: the microphone no longer answers, or the disk is full." => {
+            "L'enregistrement s'est arrêté : le micro ne répond plus, ou le disque est plein."
+        }
+        "Open…" => "Ouvrir…",
+        "Export the texts as captions (.srt)" => "Exporter les textes en sous-titres (.srt)",
+        "Find…" => "Trouver…",
+        "Captions made elsewhere (.srt) come in as texts; those of the timeline can be saved the same way." => {
+            "Des sous-titres faits ailleurs (.srt) arrivent comme des textes ; ceux de la timeline s'enregistrent de la même façon."
+        }
+        "A video is being exported" => "Une vidéo est en cours d'exportation",
+        "Closing now stops it: the video would not be made." => "Fermer maintenant l'arrête : la vidéo ne serait pas faite.",
+        "Stop and close" => "Arrêter et fermer",
+        "Keep exporting" => "Continuer l'exportation",
+        "Record a voice (again: stop)" => "Enregistrer une voix (encore : arrêter)",
+        "Movement" => "Mouvement",
+        "Still" => "Fixe",
+        "Closer" => "Plus près",
+        "Farther" => "Plus loin",
+        "Left" => "Gauche",
+        "Right" => "Droite",
+        "Up" => "Haut",
+        "Down" => "Bas",
+        "The view moves slowly over the photo while it is shown." => "La vue se déplace lentement sur la photo pendant qu'elle est montrée.",
+        "Stop recording" => "Arrêter l'enregistrement",
+        "Record a voice at the playhead" => "Enregistrer une voix à la tête de lecture",
+        "Windows cannot read this picture (its codec may be missing)" => "Windows ne sait pas lire cette image (son codec manque peut-être)",
         "Project" => "Projet",
         "Cannot create the project" => "Impossible de créer le projet",
         "{} file(s) of this project cannot be found" => "{} fichier(s) de ce projet sont introuvables",
@@ -74,6 +115,11 @@ fn french_of(en: &str) -> Option<&'static str> {
         "None found: the processor encodes" => "Aucune trouvée : le processeur encode",
         "Looking…" => "Recherche…",
         "Saved" => "Enregistré",
+        "Could not save: {a}" => "Enregistrement impossible : {a}",
+        "Save the changes?" => "Enregistrer les modifications ?",
+        "{a} has changes that are not saved yet." => "{a} contient des modifications pas encore enregistrées.",
+        "Don't save" => "Ne pas enregistrer",
+        "Save project as…" => "Enregistrer le projet sous…",
         "Your text" => "Votre texte",
         "Snapping on" => "Magnétisme activé",
         "Snapping off" => "Magnétisme désactivé",
@@ -100,6 +146,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         }
         "Downloading FFmpeg… {}%" => "Téléchargement de FFmpeg… {} %",
         "FFmpeg could not be installed" => "FFmpeg n'a pas pu être installé",
+        "FFmpeg is on its way: another Plume app is downloading it." => "FFmpeg arrive : une autre application Plume le télécharge.",
         "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
         "Install FFmpeg" => "Installer FFmpeg",
         "Media" => "Médias",
@@ -233,6 +280,21 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Remove this track?" => "Supprimer cette piste ?",
         "Clips on this track: {}. They go with it; Undo brings them back." => "Clips sur cette piste : {}. Ils partent avec elle ; Annuler les fait revenir.",
         "Remove" => "Supprimer",
+        "Add to the timeline" => "Ajouter à la timeline",
+        "One frame back" => "Une image en arrière",
+        "One frame on" => "Une image en avant",
+        "Cut out" => "Couper",
+        "Copy" => "Copier",
+        "Paste" => "Coller",
+        "Duplicate" => "Dupliquer",
+        "Copy, cut the selected clips" => "Copier, couper les clips sélectionnés",
+        "Paste at the playhead" => "Coller à la tête de lecture",
+        "About {a}" => "Environ {a}",
+        "About {a}, made in about {b}" => "Environ {a}, prêt en {b} environ",
+        "Sound on" => "Remettre le son",
+        "Sound off" => "Couper le son",
+        "Show the pictures" => "Afficher les images",
+        "Hide the pictures" => "Masquer les images",
         "Unknown media" => "Média inconnu",
         "Unknown track" => "Piste inconnue",
         "That track does not take this kind of file" => "Cette piste ne prend pas ce type de fichier",
@@ -316,6 +378,7 @@ mod tests {
             "No picture or sound in this file",
             "The length of this file is unknown",
             "Not a video, picture or sound",
+            "Windows cannot read this picture (its codec may be missing)",
         ] {
             if french_of(s).is_none() {
                 missing.push(s.to_string());

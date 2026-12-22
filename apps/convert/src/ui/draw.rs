@@ -1,113 +1,6 @@
-//! Text in any size and weight (titles), and Plume Convert's own icons. The text helpers are the same as Plume
-//! Music's.
+//! Plume Convert's own icons.
 
-use plume_ui::{Align, Canvas, Color, Rect, icons::Icon, icons::Part};
-use std::{cell::RefCell, collections::HashMap};
-use windows::{
-    Win32::Graphics::{
-        Direct2D::{Common::D2D_RECT_F, Common::D2D1_COLOR_F, D2D1_DRAW_TEXT_OPTIONS},
-        DirectWrite::{
-            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
-            DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteInlineObject,
-            IDWriteTextFormat,
-        },
-    },
-    core::HSTRING,
-};
-use windows_numerics::Vector2;
-
-fn col(c: Color) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }
-}
-fn rf(q: Rect) -> D2D_RECT_F {
-    D2D_RECT_F { left: q.x, top: q.y, right: q.x + q.w, bottom: q.y + q.h }
-}
-
-thread_local! {
-    static FORMATS: RefCell<HashMap<(u32, u32, u8, bool), IDWriteTextFormat>> = RefCell::new(HashMap::new());
-}
-
-fn format(c: &Canvas, size: f32, weight: u32, align: Align, wrap: bool) -> Option<IDWriteTextFormat> {
-    let key = ((size * 4.0) as u32, weight, align as u8, wrap);
-    if let Some(f) = FORMATS.with(|m| m.borrow().get(&key).cloned()) {
-        return Some(f);
-    }
-    let f = unsafe {
-        let f = c
-            .gfx
-            .dw
-            .CreateTextFormat(
-                &HSTRING::from(c.gfx.ui_font),
-                c.gfx.ui_fonts.as_ref(),
-                DWRITE_FONT_WEIGHT(weight as i32),
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size,
-                &HSTRING::from("en-us"),
-            )
-            .ok()?;
-        let _ = f.SetTextAlignment(match align {
-            Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
-            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-            Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
-        });
-        if wrap {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        } else {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let sign: Option<IDWriteInlineObject> = c.gfx.dw.CreateEllipsisTrimmingSign(&f).ok();
-            let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
-        }
-        f
-    };
-    FORMATS.with(|m| m.borrow_mut().insert(key, f.clone()));
-    Some(f)
-}
-
-/// One line of text in any size and weight (400 regular, 600 semibold, 700 bold), ending in "…".
-pub fn text(c: &mut Canvas, s: &str, q: Rect, size: f32, weight: u32, color: Color, align: Align) {
-    if s.is_empty() || q.w <= 0.0 || color.a <= 0.0 {
-        return;
-    }
-    let Some(f) = format(c, size, weight, align, false) else { return };
-    let rt = c.target();
-    let w: Vec<u16> = s.encode_utf16().collect();
-    unsafe {
-        let Ok(b) = rt.CreateSolidColorBrush(&col(color), None) else { return };
-        rt.DrawText(&w, &f, &rf(q), &b, D2D1_DRAW_TEXT_OPTIONS(2 | 4), DWRITE_MEASURING_MODE_NATURAL);
-    }
-}
-
-/// Text cut into lines at the words, from the top of `q`. Returns its height.
-pub fn text_wrap(c: &mut Canvas, s: &str, q: Rect, size: f32, weight: u32, color: Color, align: Align) -> f32 {
-    let Some(f) = format(c, size, weight, align, true) else { return size * 1.3 };
-    let w: Vec<u16> = s.encode_utf16().collect();
-    unsafe {
-        let Ok(layout) = c.gfx.dw.CreateTextLayout(&w, &f, q.w.max(1.0), 10_000.0) else { return size * 1.3 };
-        let mut m = DWRITE_TEXT_METRICS::default();
-        let h = if layout.GetMetrics(&mut m).is_ok() { m.height } else { size * 1.3 };
-        if color.a > 0.0 {
-            let rt = c.target();
-            if let Ok(b) = rt.CreateSolidColorBrush(&col(color), None) {
-                rt.DrawTextLayout(Vector2 { X: q.x, Y: q.y }, &layout, &b, D2D1_DRAW_TEXT_OPTIONS(4));
-            }
-        }
-        h
-    }
-}
-
-pub fn text_width(c: &mut Canvas, s: &str, size: f32, weight: u32) -> f32 {
-    let Some(f) = format(c, size, weight, Align::Left, true) else { return 0.0 };
-    let w: Vec<u16> = s.encode_utf16().collect();
-    unsafe {
-        let Ok(layout) = c.gfx.dw.CreateTextLayout(&w, &f, 100_000.0, 1000.0) else { return 0.0 };
-        let mut m = DWRITE_TEXT_METRICS::default();
-        if layout.GetMetrics(&mut m).is_ok() { m.widthIncludingTrailingWhitespace } else { 0.0 }
-    }
-}
+use plume_ui::icons::{Icon, Part};
 
 /// Plume Convert's icons (16 × 16, round strokes like Plume's).
 pub mod ic {
@@ -135,6 +28,5 @@ pub mod ic {
         DROP = [P("M8 2.5v7.5M5 7l3 3 3-3M2.5 10.5v2a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-2")];
         CONVERT = [P("M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13")];
         VIDEO = [R(1.5, 3.5, 9.5, 9.0, 2.0), P("m11 7 3.5-2v6L11 9")];
-        OPEN = [P("M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z")];
     }
 }

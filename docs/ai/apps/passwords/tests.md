@@ -1,0 +1,47 @@
+# passwords: tests
+
+Read this when you run or add tests.
+
+## Run
+
+```
+cargo test -p plume-passwords
+PLUME_PASSWORDS_CLIPBOARD_TEST=1 cargo test -p plume-passwords clip::     # touches the real clipboard, restores it
+cargo build --profile fast -p plume-passwords --features test-hook        # build a scriptable window
+```
+
+Unit tests use `vault::KDF = (1024, 1, 1)` and temp folders named `plume-passwords-test-<pid>-<name>`.
+
+## Unit tests by subject
+
+| File | Tests | Proves |
+|---|---|---|
+| `src/vault.rs` | `round_trip_and_wrong_password` | nothing readable on disk, wrong password, `check`, data-key unlock, change of password invalidates old password and old key |
+| | `tampering_is_refused` | flipped parameter byte, flipped data byte, cut file; "hello" file is `Corrupt` |
+| | `hostile_kdf_settings_are_refused`, `hostile_backup_is_refused_at_once` | `kdf_allowed` bounds; refusal under 1 s |
+| | `backup_from_a_newer_version` | unknown kinds counted in backups; vault refused with `Newer`; wrong password and bad item still reported |
+| | `write_newer_backup` (ignored) | writes a fixture to `PLUME_PW_NEWER_OUT` for UI scripts |
+| | `creating_never_replaces_a_vault`, `new_key_made_apart` | `create_new` refuses an existing file; the new key is made apart |
+| | `a_failed_change_of_master_password_changes_nothing`, `what_could_not_be_saved_is_not_lost`, `damaged_is_not_wrong` | a disk that refuses: the old password stays, unsaved changes survive a lock and a restart |
+| | `going_back_to_a_copy`, `bin_and_earlier_passwords` | automatic copies, also after a change of password; bin, 30 days, history |
+| | `merge_keeps_newer`, `writing_leaves_other_files_alone`, `no_secret_left_in_freed_memory`, `random_below_is_in_range` | |
+| `src/copies.rs` | `one_a_day_and_the_last_ten`, `only_our_names` | when a copy is made, which are kept, a damaged vault put aside |
+| `src/alloc.rs` | `the_check_sees_a_marker_and_giving_back_wipes_it` | the leak check works |
+| `src/totp.rs` | `rfc6238_vectors`, `base32_and_uri`, `any_text_is_refused_or_read_never_a_crash` | RFC vectors, parsing, no panic on multibyte text |
+| `src/csv.rs` | `chrome_edge_plume`, `firefox`, `bitwarden`, `bitwarden_fields_and_note_only_logins_are_kept`, `bitwarden_several_addresses`, `no_password_left_in_freed_memory`, `not_a_password_file`, `nothing_of_the_file_is_lost_as_already_there`, `other_password_managers` | import rules |
+| `src/generator.rs` | `word_list`, `passwords_follow_the_options`, `passphrases`, `strength_meter` | |
+| `src/autotype.rs` | `matching_and_describing`, `focus_lost_between_steps_stops_typing`, `a_title_alone_never_types_by_itself`, `nothing_chosen_when_nothing_fits`, `a_login_that_does_not_fit_is_not_chosen` | |
+| `src/settings.rs` | `damaged_settings_are_kept_aside`, `a_shortcut_that_writes_a_letter_is_not_taken` | an unreadable file is moved aside, never written over; AltGr |
+| `src/qr.rs` | `reads_a_qr_code_from_a_picture_file` | QR rendered with `qrcode`, saved as BMP, read through WIC |
+| `src/hello.rs` | `dpapi_round_trip` | DPAPI seal, tamper, enable/key/disable (real DPAPI, no Hello prompt) |
+| `src/clip.rs` | `a_refused_copy_says_so`; `copy_marks_and_clears` | opt-in, see above |
+| `src/i18n.rs` | `holes`, `every_text_has_its_french` | |
+| `src/ui/views.rs` | `every_language_is_offered` | |
+
+## UI scripts
+
+The test socket ([interfaces](interfaces.md)) drives a test-hook build. Typical environment: `PLUME_PASSWORDS_DIR` (temp), `PLUME_PASSWORDS_TEST_PORT`, `PLUME_PASSWORDS_NOACTIVATE`, `PLUME_PASSWORDS_FAKE_INPUT`, `PLUME_PASSWORDS_FAKE_CLIPBOARD`, `PLUME_PASSWORDS_FAKE_HELLO`, `PLUME_PASSWORDS_RUN_KEY`, plus plume-ui's `PLUME_TEST_FILES`/`PLUME_TEST_SAVE` for the file dialogs. Not established: no UI script for this app is in the repository.
+
+## Not covered
+
+Real Windows Hello prompts, real `SendInput` into another app, the global shortcut (never registered in test runs), the tray menu, session-lock notices, elevated target windows.

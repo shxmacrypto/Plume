@@ -9,7 +9,11 @@ use crate::{
     romanize,
     translate::{self, Outcome},
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Pt, Rect, icons, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Cx, Font, Pt, Rect, St, icons,
+    parts::{BTN_H, BTN_SMALL_H},
+    rect,
+};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -293,7 +297,7 @@ impl App {
         });
     }
 
-    fn reload_lyrics(&mut self, again: bool) {
+    pub(super) fn reload_lyrics(&mut self, again: bool) {
         if let Some(t) = self.current().cloned() {
             self.lyrics = None;
             self.lyrics_loading = None;
@@ -536,12 +540,14 @@ impl App {
     }
 
     pub fn choose_lyrics(&mut self, i: usize, cx: &mut Cx) {
-        let Some(t) = self.current().cloned() else { return };
-        let Some(f) = self.others.as_ref().filter(|o| o.key == t.key).and_then(|o| o.list.get(i)).cloned() else { return };
+        // (the song the list was asked for: another one may play by now)
+        let Some((t, f)) = self.others.as_ref().and_then(|o| Some((self.lib.tracks.get(&o.key)?.clone(), o.list.get(i)?.clone()))) else { return };
         lyrics::choose(&t, &f);
         self.others = None;
         self.close_modal(cx);
-        self.reload_lyrics(false);
+        if self.current().is_some_and(|c| c.key == t.key) {
+            self.reload_lyrics(false);
+        }
         self.say(fill(tr("Lyrics from {s}"), &[&f.source]), cx);
     }
 
@@ -550,6 +556,31 @@ impl App {
         let max = self.lyr_layout.as_ref().map(|l| (l.total - self.lyr_rect.h * 0.5).max(0.0)).unwrap_or(0.0);
         self.lyric_y = (self.lyric_y - dy * 90.0).clamp(0.0, max);
         self.lyr_manual = Some(Instant::now());
+    }
+
+    /// The keys on a line of the lyrics (Tab goes there): up and down, the line before and after; Enter plays from it.
+    pub fn lyrics_key(&mut self, vk: u16, cx: &mut Cx) -> bool {
+        let Some(at) = self.lyr_sel else { return false };
+        let Some(l) = self.lyrics.as_ref().and_then(|(_, a)| a.lyrics.as_ref()) else { return false };
+        let to = match vk {
+            0x0D => {
+                self.act(Hit::LyricLine(at), Pt { x: 0.0, y: 0.0 }, cx);
+                return true;
+            }
+            0x28 => (at + 1..l.lines.len()).find(|i| !l.lines[*i].1.is_empty()),
+            0x26 => (0..at).rev().find(|i| !l.lines[*i].1.is_empty()),
+            _ => return false,
+        };
+        if let Some(i) = to {
+            self.lyr_sel = Some(i);
+            // (in view, and not carried away by the song for a while)
+            self.lyr_manual = Some(Instant::now());
+            if let Some(top) = self.lyr_layout.as_ref().and_then(|y| y.ys.get(i)) {
+                self.lyric_y = (top - self.lyr_rect.h * 0.33).max(0.0);
+            }
+        }
+        cx.repaint();
+        true
     }
 
     // ───────────────────────── on screen ─────────────────────────
@@ -734,9 +765,9 @@ impl App {
             c.text(text, rect(r.x + 20.0, r.y + 20.0, r.w - 40.0, 30.0), Font::Body, if big { white.fade(0.8) } else { p.t2 }, Align::Left);
             let mut y = r.y + 64.0;
             for (label, act) in [(tr("Search again"), "again"), (tr("Other lyrics…"), "others"), (tr("Import a .lrc file…"), "import")] {
-                let bw = (c.text_width(label, Font::BodyBold) + 36.0).min(r.w - 40.0);
-                self.glass(c, rect(r.x + 20.0, y, bw, 36.0), label, Hit::Lyrics(act), big);
-                y += 46.0;
+                let bw = c.btn_w(&Btn::new(label)).min(r.w - 40.0);
+                self.pill(c, rect(r.x + 20.0, y, bw, BTN_H), label, false, Hit::Lyrics(act));
+                y += BTN_H + 8.0;
             }
             return;
         };
@@ -744,7 +775,8 @@ impl App {
         let foot = if big { 48.0 } else { 78.0 };
         let body = rect(r.x, r.y, r.w, r.h - foot);
         self.lyr_rect = body;
-        let size = [if big { 26.0 } else { 18.0 }, if big { 32.0 } else { 21.0 }, if big { 40.0 } else { 25.0 }][self.set.lyrics_size.min(2) as usize];
+        // (the side panel is narrow: smaller there, so that most lines hold on one row)
+        let size = [if big { 26.0 } else { 16.0 }, if big { 32.0 } else { 18.5 }, if big { 40.0 } else { 23.0 }][self.set.lyrics_size.min(2) as usize];
         let x = r.x + 20.0;
         let w = r.w - 40.0;
         let gap = size * 0.55;
@@ -795,6 +827,9 @@ impl App {
             self.lyric_y += (target - self.lyric_y) * k;
         }
         self.lyr_at = Instant::now();
+        let in_view = |i: usize| lay.ys.get(i).is_some_and(|y| *y >= self.lyric_y - 10.0 && *y < self.lyric_y + body.h - size * 2.0);
+        let sung = |i: &usize| in_view(*i) && l.lines.get(*i).is_some_and(|x| !x.1.is_empty());
+        let stop = self.lyr_sel.filter(sung).or(current.filter(sung)).or_else(|| (0..l.lines.len()).find(|i| sung(i)));
         // (with the glass: the line sung glows through it)
         let glow = if big { self.cover_colors()[0].mix(white, 0.5) } else { p.accent };
         c.clip(body);
@@ -844,7 +879,14 @@ impl App {
                 draw::text_wrap(c, sub, rect(x, ly + sub_at[1], w, lh - sub_at[1]), sub_size, 500, sub_col, Align::Left, true);
             }
             if l.synced {
-                self.hits.add(rect(x, ly, w, lh - gap * 0.5).intersect(&body), Hit::LyricLine(i));
+                let hit = Hit::LyricLine(i);
+                let row = rect(x, ly, w, lh - gap * 0.5).intersect(&body);
+                // (a line pressed plays from there; Tab stops once: on the line picked with the arrows, the one sung, or
+                // the first one shown)
+                if !line.is_empty() && self.words_for.is_none() && !row.is_empty() {
+                    c.list_row(row.inset_xy(-8.0, -2.0), line, self.st(&hit), stop == Some(i), &hit);
+                }
+                self.hits.add(row, hit);
             }
         }
         c.unclip();
@@ -864,7 +906,7 @@ impl App {
             label.push_str(&fill(if l.shift > 0.0 { tr("{n} s earlier") } else { tr("{n} s later") }, &[&s]));
         }
         let more = rect(r.right() - 48.0, r.bottom() - 38.0, 32.0, 32.0);
-        self.icon_btn(c, &icons::MORE, more, Hit::LyricsMore, soft);
+        self.icon_btn(c, &icons::MORE, more, Hit::LyricsMore, false);
         let mut right = more.x - 6.0;
         let translate = if self.translation_on() { tr("Original") } else { tr("Translate") };
         let mut buttons = vec![(translate, "translate")];
@@ -876,7 +918,7 @@ impl App {
             buttons.splice(0..0, [(tr("Later"), "later"), (tr("Earlier"), "earlier")]);
         }
         for (text, act) in buttons {
-            let bw = c.text_width(text, Font::Small) + 22.0;
+            let bw = c.btn_w(&Btn::new(text)) - 8.0;
             // a narrow panel in a long language: what does not fit stays in the "…" menu (translate, Latin letters)
             // rather than going out of the panel
             if right - bw < x.min(r.x + 12.0) && act != "later" && act != "earlier" {
@@ -884,7 +926,8 @@ impl App {
             }
             right -= bw;
             let on = act == "latin" && self.set.lyrics_latin;
-            self.glass_small(c, rect(right, r.bottom() - 36.0, bw, 28.0), text, Hit::Lyrics(act), big, on);
+            c.btn(rect(right, r.bottom() - 36.0, bw, BTN_SMALL_H), &Btn::new(text), self.st(&Hit::Lyrics(act)).on(on), &Hit::Lyrics(act));
+            self.hits.add(rect(right, r.bottom() - 36.0, bw, BTN_SMALL_H), Hit::Lyrics(act));
             right -= 6.0;
         }
         let line = if big { rect(x, r.bottom() - 38.0, (right - x - 8.0).max(0.0), 32.0) } else { rect(x, r.bottom() - 72.0, w, 24.0) };
@@ -899,47 +942,13 @@ impl App {
         }
     }
 
-    /// A quiet button, on the page or over the background of "Now playing".
-    fn glass(&mut self, c: &mut Canvas, r: Rect, label: &str, hit: Hit, big: bool) {
-        let ink = if big { Color::hex(0xffffff) } else { self.pal.t1 };
-        let hot = self.hovered(&hit);
-        c.fill_round(r, r.h / 2.0, ink.fade(if hot { 0.2 } else { 0.1 }));
-        c.text(label, r, Font::BodyBold, ink, Align::Center);
-        self.hits.add(r, hit);
-    }
-
-    /// (`on`: a button that stays pressed, filled more.)
-    fn glass_small(&mut self, c: &mut Canvas, r: Rect, label: &str, hit: Hit, big: bool, on: bool) {
-        let ink = if big { Color::hex(0xffffff) } else { self.pal.t1 };
-        let hot = self.hovered(&hit);
-        c.fill_round(
-            r,
-            r.h / 2.0,
-            ink.fade(if on {
-                0.28
-            } else if hot {
-                0.2
-            } else {
-                0.09
-            }),
-        );
-        if on {
-            c.stroke_round(r, r.h / 2.0, ink.fade(0.45), 1.0);
-        }
-        c.text(label, r, Font::Small, ink.fade(0.9), Align::Center);
-        self.hits.add(r, hit);
-    }
-
     /// "Other lyrics…": what was found, to choose from.
     pub fn paint_others(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let p = self.pal.clone();
-        c.fill(rect(0.0, 0.0, w, h), Color::hex(0).fade(if p.dark { 0.5 } else { 0.28 }));
+        let veil = c.veil(w, h, &"dialog");
         self.hits.add(rect(0.0, 0.0, w, h), Hit::Nothing);
         let (mw, mh) = ((w - 80.0).min(740.0), (h - 80.0).min(620.0));
-        let b = rect((w - mw) / 2.0, (h - mh) / 2.0, mw, mh);
-        c.fill_round(b, 20.0, p.solid);
-        c.stroke_round(b, 20.0, p.ring, 1.0);
-        self.hits.add(b, Hit::Nothing);
+        let b = self.dialog(c, w, h, mw, mh, veil);
         c.text(tr("Other lyrics"), rect(b.x + 28.0, b.y + 22.0, mw - 56.0, 30.0), Font::Large, p.t1, Align::Left);
         let song = self.current().cloned().unwrap_or_default();
         let sub = format!("{} — {}  ·  {}", song.title, song.artist, clock(song.dur));
@@ -962,13 +971,10 @@ impl App {
                 continue;
             }
             let hit = Hit::LyricsPick(i);
-            let hot = self.hovered(&hit);
-            c.fill_round(row, 12.0, p.t1.fade(if hot { 0.1 } else { 0.045 }));
+            c.card_pick(row, &format!("{} — {}, {}", f.title, f.artist, f.source), self.st(&hit), &hit);
             let tag = |c: &mut Canvas, right: f32, text: &str, col: Color| -> f32 {
-                let tw = c.text_width(text, Font::SmallBold) + 18.0;
-                let r = rect(right - tw, row.y + 10.0, tw, 22.0);
-                c.fill_round(r, 11.0, col.fade(0.16));
-                c.text(text, r, Font::SmallBold, col, Align::Center);
+                let tw = c.text_width(text, Font::SmallBold).ceil() + 16.0;
+                c.badge(right - tw, row.y + 21.0, text, col);
                 right - tw - 6.0
             };
             let mut right = row.right() - 12.0;
@@ -977,7 +983,7 @@ impl App {
             if f.dur > 0.0 {
                 let d = f.dur - song.dur;
                 let text = if song.dur > 0.0 && d.abs() >= 1.0 { format!("{} ({:+.0} s)", clock(f.dur), d) } else { clock(f.dur) };
-                right = tag(c, right, &text, if f.same() { p.t2 } else { Color::hex(0xf59e0b) });
+                right = tag(c, right, &text, if f.same() { p.t2 } else { p.skin.orange });
             }
             c.text(
                 &format!("{} — {}", f.title, f.artist),
@@ -996,20 +1002,18 @@ impl App {
             c.text(tr("Nothing else was found."), rect(area.x + 14.0, y, area.w, 34.0), Font::Body, p.t3, Align::Left);
         }
         c.unclip();
-        if max > 0.0 {
-            let th = (area.h * area.h / total).max(30.0);
-            c.fill_round(rect(b.right() - 11.0, area.y + (area.h - th) * scroll / max, 4.0, th), 2.0, p.t1.fade(0.25));
-        }
-        let by = b.bottom() - 56.0;
+        // (the wheel moves it)
+        c.scroll_bar(rect(area.x, area.y, area.w + 12.0, area.h), total, scroll, St::default(), &"others bar");
+        let by = b.bottom() - 24.0 - BTN_H;
         let mut x = b.x + 24.0;
         for (label, act) in [(tr("Import a .lrc file…"), "import"), (tr("No lyrics"), "hide"), (tr("Automatic"), "auto")] {
-            let bw = c.text_width(label, Font::BodyBold) + 32.0;
-            self.pill(c, rect(x, by, bw, 36.0), label, false, Hit::Lyrics(act));
+            let bw = c.btn_w(&Btn::new(label));
+            self.pill(c, rect(x, by, bw, BTN_H), label, false, Hit::Lyrics(act));
             x += bw + 8.0;
         }
         let label = tr("Close");
-        let bw = c.text_width(label, Font::BodyBold) + 40.0;
-        self.pill(c, rect(b.right() - 24.0 - bw, by, bw, 36.0), label, true, Hit::ModalCancel);
+        let bw = c.btn_w(&Btn::new(label));
+        self.pill(c, rect(b.right() - 24.0 - bw, by, bw, BTN_H), label, true, Hit::ModalCancel);
     }
 
     pub fn scroll_others(&mut self, dy: f32) {

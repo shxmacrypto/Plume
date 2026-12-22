@@ -1,7 +1,9 @@
 //! Archives : extraire (zip, 7z, rar, tar, gz, xz, zst, cab, iso…), compresser en zip, protéger par mot de passe.
 //!
-//! - Sans mot de passe, le travail est fait par `tar.exe`, livré avec Windows depuis Windows 10 1803 (c'est bsdtar,
-//!   de libarchive) : rien à installer, rien à embarquer.
+//! - Sans mot de passe, l'extraction est faite par `tar.exe`, livré avec Windows depuis Windows 10 1803 (c'est bsdtar,
+//!   de libarchive) : rien à installer, rien à embarquer. Il ne lit que les noms de la page de codes du PC : un ZIP ou
+//!   un 7z dont un nom sort de l'ASCII est lu ici même.
+//! - Les ZIP se créent ici même.
 //! - Les ZIP et 7z protégés (AES-256) sont lus et écrits ici même : le mot de passe ne passe par aucune ligne de
 //!   commande.
 //! - Les RAR protégés passent par WinRAR s'il est installé (`Rar.exe`, `UnRAR.exe`) : le format RAR appartient à
@@ -10,16 +12,23 @@
 //! Une extraction ne sort jamais du dossier choisi (chemins « .. » refusés), et un échec ne laisse rien derrière lui.
 //! Elle ne commence que si ce que l'archive annonce tient sur le disque (avec une marge), et s'arrête si elle écrit
 //! plus que l'annonce ou que la place libre (bombes de décompression).
+//!
+//! Tout se fait sous un nom provisoire, dans le même dossier ; le résultat ne prend son nom qu'une fois complet.
 
+use super::{
+    ops::{self, Clash},
+    work::Work,
+};
 use std::cell::Cell;
 use std::{
+    collections::HashMap,
     fs::File,
     io::{self, BufReader, BufWriter, Read, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use windows::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
@@ -73,11 +82,17 @@ pub enum Failure {
     /// UnRAR a échoué avec ce code ; Rar a échoué à créer l'archive avec ce code.
     WinRar(i32),
     RarCreate(i32),
+    /// Arrêté par la personne : rien n'est gardé.
+    Stopped,
     Message(String),
 }
 
 impl From<io::Error> for Failure {
     fn from(e: io::Error) -> Self {
+        // 112 : le disque est plein ; 39 : de même, à l'écriture
+        if matches!(e.raw_os_error(), Some(112 | 39)) {
+            return Failure::DiskFull;
+        }
         Failure::Message(e.to_string())
     }
 }
@@ -119,18 +134,86 @@ pub fn winrar() -> Option<(PathBuf, PathBuf)> {
     })
 }
 
-/// Lance un outil sans fenêtre et renvoie son code de sortie et ce qu'il a écrit sur sa sortie d'erreur.
-/// `input` est écrit sur son entrée standard (un mot de passe).
-fn run(cmd: &mut Command, input: Option<&str>) -> io::Result<(i32, String)> {
-    cmd.creation_flags(CREATE_NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::piped());
-    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
+/// Ce qu'un outil lit sur son entrée standard.
+enum Input<'a> {
+    Nothing,
+    /// Un mot de passe.
+    Text(&'a str),
+    File(File),
+}
+
+/// Ce qu'un outil a laissé : son code de sortie, ce qu'il a écrit (si demandé) et ce qu'il a dit sur sa sortie d'erreur.
+struct Said {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+/// Lance un outil sans fenêtre et attend qu'il finisse. `look` est appelé de temps en temps : une erreur de sa part, ou
+/// la demande d'arrêt de `work`, arrête l'outil.
+fn run(cmd: &mut Command, input: Input, keep_out: bool, work: &Work, mut look: impl FnMut() -> Result<(), Failure>) -> Result<Said, Failure> {
+    cmd.creation_flags(CREATE_NO_WINDOW).stdout(if keep_out { Stdio::piped() } else { Stdio::null() }).stderr(Stdio::piped());
+    let mut text = None;
+    cmd.stdin(match input {
+        Input::Nothing => Stdio::null(),
+        Input::Text(t) => {
+            text = Some(t);
+            Stdio::piped()
+        }
+        Input::File(f) => f.into(),
+    });
     let mut child = cmd.spawn()?;
-    if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+    if let (Some(text), Some(mut stdin)) = (text, child.stdin.take()) {
         let _ = stdin.write_all(text.as_bytes());
         let _ = stdin.write_all(b"\n");
     }
-    let out = child.wait_with_output()?;
-    Ok((out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stderr).into_owned()))
+    // ses deux sorties sont lues à côté, pour qu'il ne reste jamais bloqué dessus
+    fn reader(from: Option<impl Read + Send + 'static>) -> Option<std::thread::JoinHandle<String>> {
+        let mut from = from?;
+        Some(std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = from.read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).into_owned()
+        }))
+    }
+    let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
+    let mut wait = Duration::from_millis(10);
+    let code = loop {
+        if let Some(status) = child.try_wait()? {
+            break status.code().unwrap_or(-1);
+        }
+        let t0 = Instant::now();
+        let going = if work.stopping() { Err(Failure::Stopped) } else { look() };
+        if let Err(why) = going {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(why);
+        }
+        // regarder un grand dossier prend du temps : quatre fois ce temps au moins entre deux regards
+        std::thread::sleep(wait.max(t0.elapsed() * 4));
+        wait = (wait * 2).min(Duration::from_millis(100));
+    };
+    look()?;
+    let text = |h: Option<std::thread::JoinHandle<String>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
+    Ok(Said { code, out: text(out), err: text(err) })
+}
+
+/// Un nom que `tar.exe` lit bien sur tous les PC : il prend les autres dans la page de codes de Windows.
+fn plain(text: &std::ffi::OsStr) -> bool {
+    text.to_str().is_some_and(str::is_ascii)
+}
+
+/// `tar.exe` sur cette archive, et ce qu'il lira : une archive au nom qu'il lirait mal lui est donnée ouverte.
+fn tar_on(archive: &Path, action: &str) -> Result<(Command, Input<'static>), Failure> {
+    let mut cmd = Command::new(tar().map_err(Failure::Message)?);
+    cmd.arg(action);
+    Ok(if plain(archive.as_os_str()) {
+        cmd.arg(archive);
+        (cmd, Input::Nothing)
+    } else {
+        cmd.arg("-");
+        (cmd, Input::File(File::open(archive)?))
+    })
 }
 
 /// Dernière ligne utile de ce que tar.exe a répondu (« Unrecognized archive format »…).
@@ -140,10 +223,14 @@ fn tar_message(stderr: &str) -> String {
 }
 
 fn tar_extract(archive: &Path, dest: &Path, cap: &Cap) -> Result<(), Failure> {
-    let mut cmd = Command::new(tar().map_err(Failure::Message)?);
-    cmd.arg("-xf").arg(archive).arg("-C").arg(dest);
-    let (code, stderr) = run_watched(&mut cmd, None, dest, cap)?;
-    if code == 0 { Ok(()) } else { Err(Failure::Message(tar_message(&stderr))) }
+    let (mut cmd, input) = tar_on(archive, "-xf")?;
+    if plain(dest.as_os_str()) {
+        cmd.arg("-C").arg(dest);
+    } else {
+        cmd.current_dir(dest);
+    }
+    let said = run_watched(&mut cmd, input, dest, cap)?;
+    if said.code == 0 { Ok(()) } else { Err(Failure::Message(tar_message(&said.err))) }
 }
 
 // ───────────────────────── place ─────────────────────────
@@ -173,12 +260,13 @@ fn room_for(dir: &Path) -> Room {
 }
 
 /// La borne d'une extraction : l'annonce de l'archive (avec un peu de jeu) et la place utilisable.
-struct Cap {
+struct Cap<'a> {
     announced: Option<u64>,
     usable: u64,
+    work: &'a Work,
 }
 
-impl Cap {
+impl Cap<'_> {
     fn limit(&self) -> u64 {
         match self.announced {
             // un peu de jeu : liens durs comptés deux fois, arrondis des listes
@@ -196,58 +284,45 @@ impl Cap {
     }
 }
 
-/// Octets des fichiers d'un dossier, sous-dossiers compris (les liens ne sont pas suivis).
+/// Octets des fichiers d'un dossier, sous-dossiers compris (les liens ne sont pas suivis). La taille d'un fichier encore
+/// ouvert n'est pas à jour dans la liste de son dossier : celle du dernier créé, en cours d'écriture, est demandée au
+/// fichier lui-même.
 fn dir_size(p: &Path) -> u64 {
-    match std::fs::read_dir(p) {
-        Ok(rd) => rd
-            .flatten()
-            .map(|e| match e.file_type() {
-                Ok(t) if t.is_dir() => dir_size(&e.path()),
-                Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
-                _ => 0,
-            })
-            .fold(0u64, u64::saturating_add),
-        Err(_) => 0,
+    fn add(p: &Path, last: &mut Option<(SystemTime, PathBuf, u64)>) -> u64 {
+        let mut sum = 0u64;
+        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => sum = sum.saturating_add(add(&e.path(), last)),
+                Ok(t) if t.is_file() => {
+                    let Ok(m) = e.metadata() else { continue };
+                    let made = m.created().unwrap_or(SystemTime::UNIX_EPOCH);
+                    if last.as_ref().is_none_or(|l| made >= l.0) {
+                        *last = Some((made, e.path(), m.len()));
+                    }
+                    sum = sum.saturating_add(m.len());
+                }
+                _ => {}
+            }
+        }
+        sum
+    }
+    let mut last = None;
+    let sum = add(p, &mut last);
+    match last {
+        Some((_, file, listed)) => sum - listed.min(sum) + std::fs::symlink_metadata(&file).map_or(listed, |m| m.len()),
+        None => sum,
     }
 }
 
 /// Lance un outil d'extraction comme `run`, en surveillant ce qu'il écrit dans `dest` : au-delà de la borne, il est
 /// arrêté.
-fn run_watched(cmd: &mut Command, input: Option<&str>, dest: &Path, cap: &Cap) -> Result<(i32, String), Failure> {
-    cmd.creation_flags(CREATE_NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::piped());
-    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
-    let mut child = cmd.spawn()?;
-    if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
-        let _ = stdin.write_all(text.as_bytes());
-        let _ = stdin.write_all(b"\n");
-    }
-    // la sortie d'erreur est lue à côté, pour que l'outil ne reste jamais bloqué dessus
-    let reader = child.stderr.take().map(|mut e| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = e.read_to_end(&mut buf);
-            String::from_utf8_lossy(&buf).into_owned()
-        })
-    });
+fn run_watched(cmd: &mut Command, input: Input, dest: &Path, cap: &Cap) -> Result<Said, Failure> {
     let limit = cap.limit();
-    let code = loop {
-        if let Some(status) = child.try_wait()? {
-            break status.code().unwrap_or(-1);
-        }
+    run(cmd, input, false, cap.work, || {
         let written = dir_size(dest);
-        if written > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(cap.over(written));
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let stderr = reader.and_then(|r| r.join().ok()).unwrap_or_default();
-    let written = dir_size(dest);
-    if written > limit {
-        return Err(cap.over(written));
-    }
-    Ok((code, stderr))
+        cap.work.done.store(written, Ordering::Relaxed);
+        if written > limit { Err(cap.over(written)) } else { Ok(()) }
+    })
 }
 
 /// Un lecteur qui refuse d'aller au-delà de `left` octets en tout (pour les extractions faites ici même).
@@ -255,16 +330,38 @@ struct Capped<'a, R> {
     inner: R,
     left: &'a Cell<u64>,
     hit: &'a Cell<bool>,
+    work: &'a Work,
 }
 
 impl<R: Read> Read for Capped<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.work.stopping() {
+            return Err(io::Error::other("stopped"));
+        }
         let n = self.inner.read(buf)?;
+        self.work.add(n as u64);
         if n as u64 > self.left.get() {
             self.hit.set(true);
             return Err(io::Error::other("the archive holds more than it says"));
         }
         self.left.set(self.left.get() - n as u64);
+        Ok(n)
+    }
+}
+
+/// Un lecteur qui compte ce qui passe, et s'arrête quand on le demande (ce qu'on met dans une archive).
+struct Counted<'a, R> {
+    inner: R,
+    work: &'a Work,
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.work.stopping() {
+            return Err(io::Error::other("stopped"));
+        }
+        let n = self.inner.read(buf)?;
+        self.work.add(n as u64);
         Ok(n)
     }
 }
@@ -285,7 +382,7 @@ fn listing_total(text: &str) -> Option<u64> {
 }
 
 /// Ce que l'archive annonce qu'elle écrira, d'après son sommaire (ZIP, 7z) ou la liste de tar.exe.
-fn announced(archive: &Path, password: Option<&str>) -> Option<u64> {
+fn announced(archive: &Path, password: Option<&str>, work: &Work) -> Option<u64> {
     match kind(archive) {
         Kind::Zip => {
             if let Ok(mut zip) = File::open(archive).map(BufReader::new).map_err(|_| ()).and_then(|f| ZipArchive::new(f).map_err(|_| ())) {
@@ -301,13 +398,9 @@ fn announced(archive: &Path, password: Option<&str>) -> Option<u64> {
         }
         _ => {}
     }
-    let mut cmd = Command::new(tar().ok()?);
-    cmd.arg("-tvf").arg(archive).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).stderr(Stdio::null());
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    listing_total(&String::from_utf8_lossy(&out.stdout))
+    let (mut cmd, input) = tar_on(archive, "-tvf").ok()?;
+    let said = run(&mut cmd, input, true, work, || Ok(())).ok()?;
+    if said.code == 0 { listing_total(&said.out) } else { None }
 }
 
 // ───────────────────────── dates ─────────────────────────
@@ -365,7 +458,72 @@ fn kind(archive: &Path) -> Kind {
     }
 }
 
-/// ZIP : sans chiffrement, bsdtar s'en charge (il connaît plus de méthodes de compression) ; chiffré, on le lit ici.
+/// Où va chaque élément d'une archive lue ici : toujours dans le dossier d'extraction, sous un nom que Windows accepte.
+/// Deux éléments dont les noms se confondraient (« Lisez » et « lisez », permis ailleurs) sont gardés tous les deux.
+#[derive(Default)]
+struct Names {
+    taken: HashMap<String, String>,
+}
+
+impl Names {
+    /// Le chemin d'un élément, depuis le dossier d'extraction ; `None` s'il n'a pas de nom. Une lettre de lecteur ou une
+    /// barre au début s'en vont, « .. » ne remonte jamais plus haut que le dossier.
+    fn place(&mut self, name: &str, dir: bool) -> Option<PathBuf> {
+        let mut parts: Vec<String> = vec![];
+        for (i, part) in name.split(['/', '\\']).enumerate() {
+            match part {
+                "" | "." => {}
+                ".." => drop(parts.pop()),
+                p if i == 0 && p.len() == 2 && p.ends_with(':') => {}
+                p => parts.push(ops::windows_name(p)),
+            }
+        }
+        let last = parts.pop()?;
+        let folder: PathBuf = parts.iter().collect();
+        if dir {
+            return Some(folder.join(last));
+        }
+        let mut n = 1;
+        loop {
+            let path = folder.join(ops::numbered(&last, n, false));
+            // (le même élément écrit deux fois : le dernier compte, comme partout)
+            match self.taken.entry(path.to_string_lossy().to_lowercase()) {
+                std::collections::hash_map::Entry::Occupied(e) if e.get() != name => n += 1,
+                e => {
+                    e.or_insert_with(|| name.to_string());
+                    return Some(path);
+                }
+            }
+        }
+    }
+}
+
+/// Le nom d'une entrée de ZIP : en UTF-8, ou sinon dans la page de codes DOS du PC, celle des ZIP faits par Windows.
+fn zip_name(raw: &[u8]) -> String {
+    use windows::Win32::Globalization::{CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+    if let Ok(text) = std::str::from_utf8(raw) {
+        return text.to_string();
+    }
+    let mut wide = vec![0u16; raw.len()];
+    let n = unsafe { MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), raw, Some(&mut wide)) };
+    String::from_utf16_lossy(&wide[..n.max(0) as usize])
+}
+
+/// Une archive sans mot de passe lue ici, qui n'a pas pu l'être jusqu'au bout : `tar.exe` essaie à son tour (il connaît
+/// plus de méthodes) et dit ce qu'il en est. Un arrêt, un disque plein, une archive qui ment ne se retentent pas.
+fn or_tar(tried: Result<(), Failure>, archive: &Path, dest: &Path, cap: &Cap) -> Result<(), Failure> {
+    match tried {
+        Err(Failure::Message(_) | Failure::WrongPassword | Failure::LockedMethod) => {
+            empty_dir(dest)?;
+            cap.work.done.store(0, Ordering::Relaxed);
+            tar_extract(archive, dest, cap)
+        }
+        other => other,
+    }
+}
+
+/// ZIP : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge (il connaît plus de méthodes de compression) ;
+/// sinon, on le lit ici.
 fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> {
     let open = || -> Result<ZipArchive<BufReader<File>>, Failure> {
         ZipArchive::new(BufReader::new(File::open(archive)?)).map_err(|e| Failure::Message(e.to_string()))
@@ -376,26 +534,40 @@ fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -
         Err(_) => return tar_extract(archive, dest, cap).map_err(locked_by_tar),
     };
     let encrypted = (0..zip.len()).any(|i| zip.by_index_raw(i).is_ok_and(|f| f.encrypted()));
+    let known = |m: CompressionMethod| matches!(m, CompressionMethod::Stored | CompressionMethod::Deflated);
     if !encrypted {
-        return tar_extract(archive, dest, cap);
+        let simple = (0..zip.len()).all(|i| zip.by_index_raw(i).is_ok_and(|f| f.name_raw().is_ascii()));
+        let readable = (0..zip.len()).all(|i| zip.by_index_raw(i).is_ok_and(|f| known(f.compression())));
+        return if simple || !readable { tar_extract(archive, dest, cap) } else { or_tar(unzip(&mut zip, dest, None, cap), archive, dest, cap) };
     }
     // protégée, elle s'extrait ici, entrée par entrée : une méthode de compression que cette bibliothèque ne connaît
     // pas se dit tout de suite, plutôt qu'après avoir demandé le mot de passe pour rien
-    let known = |m: CompressionMethod| matches!(m, CompressionMethod::Stored | CompressionMethod::Deflated);
     if (0..zip.len()).any(|i| zip.by_index_raw(i).is_ok_and(|f| !known(f.compression()))) {
         return Err(Failure::LockedMethod);
     }
     let Some(password) = password else { return Err(Failure::NeedPassword) };
+    unzip(&mut zip, dest, Some(password), cap)
+}
+
+/// Écrit dans `dest` chaque entrée d'un ZIP.
+fn unzip(zip: &mut ZipArchive<BufReader<File>>, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> {
     // ce qui peut encore être écrit, toutes entrées comprises
     let (left, hit) = (Cell::new(cap.limit()), Cell::new(false));
+    let mut names = Names::default();
     for i in 0..zip.len() {
-        let mut entry = match zip.by_index_decrypt(i, password.as_bytes()) {
+        if cap.work.stopping() {
+            return Err(Failure::Stopped);
+        }
+        let entry = match password {
+            Some(p) => zip.by_index_decrypt(i, p.as_bytes()),
+            None => zip.by_index(i),
+        };
+        let mut entry = match entry {
             Ok(f) => f,
             Err(ZipError::InvalidPassword) => return Err(Failure::WrongPassword),
             Err(e) => return Err(Failure::Message(e.to_string())),
         };
-        // `enclosed_name` refuse les chemins absolus et ceux qui remontent par « .. »
-        let Some(rel) = entry.enclosed_name() else { continue };
+        let Some(rel) = names.place(&zip_name(entry.name_raw()), entry.is_dir()) else { continue };
         let out = dest.join(rel);
         if entry.is_dir() {
             std::fs::create_dir_all(&out)?;
@@ -406,9 +578,12 @@ fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -
         }
         let mut file = File::create(&out)?;
         // le contenu est vérifié à la fin de la lecture : une erreur ici, c'est le plus souvent un mauvais mot de passe
-        let copied = io::copy(&mut Capped { inner: &mut entry, left: &left, hit: &hit }, &mut file);
+        let copied = io::copy(&mut Capped { inner: &mut entry, left: &left, hit: &hit, work: cap.work }, &mut file);
         if hit.get() {
             return Err(cap.over(cap.limit().saturating_add(1)));
+        }
+        if copied.is_err() && cap.work.stopping() {
+            return Err(Failure::Stopped);
         }
         if let Err(e) = copied {
             let text = e.to_string().to_lowercase();
@@ -425,13 +600,13 @@ fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -
     Ok(())
 }
 
-/// 7z : sans chiffrement, bsdtar s'en charge ; chiffré (contenu, ou noms aussi), on le lit ici.
+/// 7z : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge ; sinon, on le lit ici.
 fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> {
     use sevenz_rust2::{ArchiveReader, Error as E, Password};
     let open = |pw: Password| -> Result<ArchiveReader<BufReader<File>>, E> { ArchiveReader::new(BufReader::new(File::open(archive)?), pw) };
     let pw = password.map(Password::from).unwrap_or_else(Password::empty);
-    let encrypted = match open(pw.clone()) {
-        Ok(r) => (0..r.archive().files.len()).any(|i| r.archive().is_file_encrypted(i)),
+    let (encrypted, simple) = match open(pw.clone()) {
+        Ok(r) => ((0..r.archive().files.len()).any(|i| r.archive().is_file_encrypted(i)), r.archive().files.iter().all(|f| f.name().is_ascii())),
         // les noms eux-mêmes sont chiffrés
         Err(E::PasswordRequired) => return Err(if password.is_some() { Failure::WrongPassword } else { Failure::NeedPassword }),
         // un mot de passe a été donné et l'en-tête ne se lit pas : sans mot de passe, il en demanderait un ?
@@ -440,19 +615,28 @@ fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) ->
         Err(_) => return tar_extract(archive, dest, cap).map_err(locked_by_tar),
     };
     if !encrypted {
-        return tar_extract(archive, dest, cap);
+        return if simple { tar_extract(archive, dest, cap) } else { or_tar(un7z(archive, dest, Password::empty(), cap), archive, dest, cap) };
     }
     if password.is_none() {
         return Err(Failure::NeedPassword);
     }
-    // les chemins qui sortiraient du dossier (« .. », absolus) sont refusés par la bibliothèque
+    un7z(archive, dest, pw, cap)
+}
+
+/// Écrit dans `dest` chaque entrée d'un 7z.
+fn un7z(archive: &Path, dest: &Path, pw: sevenz_rust2::Password, cap: &Cap) -> Result<(), Failure> {
+    let mut sz = sevenz_rust2::ArchiveReader::new(BufReader::new(File::open(archive)?), pw).map_err(seven_failure)?;
     let (left, hit) = (Cell::new(cap.limit()), Cell::new(false));
-    let file = File::open(archive)?;
-    let r = sevenz_rust2::decompress_with_extract_fn_and_password(BufReader::new(file), dest, pw, |entry, reader, path| {
-        sevenz_rust2::default_entry_extract_fn(entry, &mut Capped { inner: reader, left: &left, hit: &hit }, path)
+    let mut names = Names::default();
+    let r = sz.for_each_entries(|entry, reader| {
+        let Some(rel) = names.place(entry.name(), entry.is_directory()) else { return Ok(true) };
+        sevenz_rust2::default_entry_extract_fn(entry, &mut Capped { inner: reader, left: &left, hit: &hit, work: cap.work }, &dest.join(rel))
     });
     if hit.get() {
         return Err(cap.over(cap.limit().saturating_add(1)));
+    }
+    if r.is_err() && cap.work.stopping() {
+        return Err(Failure::Stopped);
     }
     r.map_err(seven_failure)
 }
@@ -486,14 +670,14 @@ fn extract_rar(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -
         cmd.arg(format!("-p{password}"));
     }
     cmd.arg(archive).arg(target);
-    match run_watched(&mut cmd, password.is_ascii().then_some(password), dest, cap)? {
-        (0, _) => Ok(()),
+    match run_watched(&mut cmd, if password.is_ascii() { Input::Text(password) } else { Input::Nothing }, dest, cap)?.code {
+        0 => Ok(()),
         // 11 : mot de passe incorrect ; 12 : UnRAR l'a redemandé sur son entrée standard, où il n'y avait plus rien
-        (11, _) | (12, _) => Err(Failure::WrongPassword),
+        11 | 12 => Err(Failure::WrongPassword),
         // 3 : somme de contrôle fausse. Archive abîmée, ou mauvais mot de passe sur un RAR d'ancien format :
         // on ne peut pas trancher, et redemander sans fin le mot de passe d'une archive abîmée n'aiderait personne
-        (3, _) => Err(Failure::DamagedOrWrong),
-        (code, _) => Err(Failure::WinRar(code)),
+        3 => Err(Failure::DamagedOrWrong),
+        code => Err(Failure::WinRar(code)),
     }
 }
 
@@ -521,9 +705,14 @@ fn empty_dir(dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room) -> Result<(), Failure> {
+fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<(), Failure> {
     // d'abord, ce que l'archive dit qu'elle écrira : si ça ne tient pas, on ne commence pas
-    let cap = Cap { announced: announced(archive, password), usable: room.usable() };
+    let cap = Cap { announced: announced(archive, password, work), usable: room.usable(), work };
+    if work.stopping() {
+        return Err(Failure::Stopped);
+    }
+    work.total.store(cap.announced.unwrap_or(0), Ordering::Relaxed);
+    work.done.store(0, Ordering::Relaxed);
     if let Some(need) = cap.announced
         && need > cap.usable
     {
@@ -545,151 +734,291 @@ fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room) 
     }
 }
 
-/// Extrait `archive` dans un dossier neuf, `dest`, qui ne doit pas exister. En cas d'échec il est retiré.
-pub fn extract_new(archive: &Path, dest: &Path, password: Option<&str>) -> Result<(), Failure> {
-    extract_new_in(archive, dest, password, room_for(dest))
+/// Le dossier provisoire d'une extraction, dans le dossier où elle ira ; il disparaît avec cette valeur.
+struct Draft(PathBuf);
+
+/// Début du nom d'un dossier provisoire ; le numéro du programme qui l'a fait vient après.
+const DRAFT: &str = ".plume-extract-";
+
+impl Draft {
+    fn new(dir: &Path) -> io::Result<Draft> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let at = dir.join(format!("{DRAFT}{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir(&at)?;
+        Ok(Draft(at))
+    }
+}
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        // (un fichier encore ouvert par un antivirus : quelques essais)
+        for _ in 0..10 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// Les dossiers provisoires de `dir` laissés par un Plume FEx qui n'est plus là (panne, courant coupé).
+pub fn abandoned(dir: &Path) -> Vec<PathBuf> {
+    let left = |name: &str| {
+        let (pid, n) = name.strip_prefix(DRAFT)?.split_once('-')?;
+        n.parse::<u32>().ok()?;
+        (!super::running(pid.parse().ok()?)).then_some(())
+    };
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && left(&e.file_name().to_string_lossy()).is_some()).map(|e| e.path()).collect()
+}
+
+/// Extrait `archive` dans un dossier neuf, `dest`, qui ne doit pas exister et n'apparaît qu'une fois complet.
+pub fn extract_new(archive: &Path, dest: &Path, password: Option<&str>, work: &Work) -> Result<(), Failure> {
+    extract_new_in(archive, dest, password, room_for(dest), work)
 }
 
 /// `extract_new` avec une place libre donnée (les essais en donnent une toute petite).
-fn extract_new_in(archive: &Path, dest: &Path, password: Option<&str>, room: Room) -> Result<(), Failure> {
-    std::fs::create_dir(dest)?;
-    let r = extract_any(archive, dest, password, room);
-    if r.is_err() {
-        // ce dossier vient d'être créé ici : tout ce qu'il contient vient de l'extraction manquée
-        let _ = std::fs::remove_dir_all(dest);
-    }
-    r
+fn extract_new_in(archive: &Path, dest: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<(), Failure> {
+    let draft = drafted(archive, dest.parent().unwrap_or(dest), password, room, work)?;
+    Ok(ops::move_new(&draft.0, dest)?)
 }
 
-/// Range le contenu de `from` dans `to` sans rien écraser : ce qui existe déjà reste tel quel. Un lien ou une
-/// jonction déjà là compte comme un nom pris : on n'y entre jamais (il mènerait hors du dossier choisi).
-fn merge(from: &Path, to: &Path) -> io::Result<()> {
+/// Extrait `archive` dans un dossier provisoire de `dir`. Une archive venue d'Internet le dit à tout ce qui en sort,
+/// avant que rien ne soit à sa place.
+fn drafted(archive: &Path, dir: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<Draft, Failure> {
+    let draft = Draft::new(dir)?;
+    extract_any(archive, &draft.0, password, room, work)?;
+    if let Some(mark) = ops::internet_mark(archive) {
+        ops::mark_with(&draft.0, &mark);
+    }
+    if work.stopping() { Err(Failure::Stopped) } else { Ok(draft) }
+}
+
+/// Un élément à mettre là où ce nom est déjà pris ? (deux vrais dossiers ne se gênent pas : leurs contenus se mêlent)
+/// Un lien ou une jonction déjà là compte comme un nom pris : on n'y entre jamais (il mènerait hors du dossier choisi).
+fn taken(from: &std::fs::DirEntry, target: &Path) -> io::Result<Taken> {
+    Ok(match std::fs::symlink_metadata(target) {
+        // rien de ce nom, pas même un lien cassé
+        Err(_) => Taken::No,
+        Ok(m) if m.is_dir() && from.file_type()?.is_dir() => Taken::Folders,
+        Ok(m) => Taken::Yes { file: m.is_file() && from.file_type()?.is_file() },
+    })
+}
+
+enum Taken {
+    No,
+    Folders,
+    /// `file` : un vrai fichier des deux côtés, l'un peut remplacer l'autre.
+    Yes {
+        file: bool,
+    },
+}
+
+/// Les chemins (depuis `to`) déjà pris de ce qui est dans `from` ; vrai pour un fichier qui en remplacerait un autre.
+fn clashes(from: &Path, to: &Path, rel: &str, out: &mut Vec<(String, bool)>) -> io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        let target = to.join(entry.file_name());
-        match std::fs::symlink_metadata(&target) {
-            // rien de ce nom, pas même un lien cassé : l'élément y va
-            Err(_) => std::fs::rename(entry.path(), &target)?,
-            // un vrai dossier des deux côtés (`is_dir` est faux pour un lien ou une jonction) : leurs contenus se mêlent
-            Ok(m) if m.is_dir() && entry.file_type()?.is_dir() => merge(&entry.path(), &target)?,
-            Ok(_) => {}
+        let name = entry.file_name();
+        let (target, path) = (to.join(&name), format!("{rel}{}", name.to_string_lossy()));
+        match taken(&entry, &target)? {
+            Taken::No => {}
+            Taken::Folders => clashes(&entry.path(), &target, &format!("{path}\\"), out)?,
+            Taken::Yes { file } => out.push((path, file)),
         }
     }
     Ok(())
 }
 
-/// Extrait `archive` directement dans le dossier `dir`, sans écraser ce qui s'y trouve. L'extraction se fait
-/// d'abord dans un dossier provisoire : si elle échoue (mauvais mot de passe, archive abîmée), rien n'est ajouté.
-pub fn extract_here(archive: &Path, dir: &Path, password: Option<&str>) -> Result<(), Failure> {
-    extract_here_in(archive, dir, password, room_for(dir))
+/// Range le contenu de `from` dans `to`, en suivant la réponse donnée pour les noms déjà pris. Un élément qui ne peut
+/// pas être placé n'arrête pas les autres : la première erreur est rendue à la fin. Seuls les fichiers `asked`, sur
+/// lesquels la question a porté, peuvent être remplacés (il a pu en arriver d'autres pendant qu'elle attendait).
+fn merge(from: &Path, to: &Path, clash: Clash, asked: &[PathBuf]) -> Result<(), Failure> {
+    let mut failed = Ok(());
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (source, name) = (entry.path(), entry.file_name());
+        let target = to.join(&name);
+        let one = || -> Result<(), Failure> {
+            match taken(&entry, &target)? {
+                Taken::No => Ok(ops::move_new(&source, &target)?),
+                Taken::Folders => merge(&source, &target, clash, asked),
+                Taken::Yes { .. } if clash == Clash::Skip => Ok(()),
+                Taken::Yes { file: true } if clash == Clash::Replace && asked.contains(&target) => Ok(std::fs::rename(&source, &target)?),
+                Taken::Yes { .. } => {
+                    let free = ops::free_beside(to, &name.to_string_lossy(), entry.file_type()?.is_dir());
+                    Ok(ops::move_new(&source, &to.join(free))?)
+                }
+            }
+        };
+        if let Err(why) = one() {
+            failed = failed.and(Err(match why {
+                Failure::Message(m) if !m.contains(": ") => Failure::Message(format!("{}: {m}", name.to_string_lossy())),
+                other => other,
+            }));
+        }
+    }
+    failed
 }
 
-fn extract_here_in(archive: &Path, dir: &Path, password: Option<&str>, room: Room) -> Result<(), Failure> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let tmp = dir.join(format!(".plume-extract-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    std::fs::create_dir(&tmp)?;
-    let r = extract_any(archive, &tmp, password, room).and_then(|_| merge(&tmp, dir).map_err(Failure::from));
-    let _ = std::fs::remove_dir_all(&tmp);
-    r
+/// Extrait `archive` directement dans le dossier `dir`. L'extraction se fait d'abord dans un dossier provisoire : si
+/// elle échoue (mauvais mot de passe, archive abîmée), rien n'est ajouté. Des noms déjà pris : `ask` dit quoi en faire,
+/// et rien n'est ajouté s'il renonce. Les fichiers remplacés passent par la Corbeille, là où il y en a une.
+pub fn extract_here(archive: &Path, dir: &Path, password: Option<&str>, work: &Work, ask: impl FnOnce(Vec<String>) -> Option<Clash>) -> Result<(), Failure> {
+    extract_here_in(archive, dir, password, room_for(dir), work, ask)
+}
+
+fn extract_here_in(
+    archive: &Path,
+    dir: &Path,
+    password: Option<&str>,
+    room: Room,
+    work: &Work,
+    ask: impl FnOnce(Vec<String>) -> Option<Clash>,
+) -> Result<(), Failure> {
+    let draft = drafted(archive, dir, password, room, work)?;
+    let mut names = vec![];
+    clashes(&draft.0, dir, "", &mut names)?;
+    let (mut clash, mut old) = (Clash::KeepBoth, vec![]);
+    if !names.is_empty() {
+        clash = ask(names.iter().map(|(n, _)| n.clone()).collect()).ok_or(Failure::Stopped)?;
+        if clash == Clash::Replace {
+            old = names.iter().filter(|(_, file)| *file).map(|(n, _)| dir.join(n)).collect();
+            super::undo::quietly_to_bin(&old);
+        }
+    }
+    merge(&draft.0, dir, clash, &old)
 }
 
 // ───────────────────────── compresser ─────────────────────────
 
-/// Compresse les éléments `names` du dossier `dir` dans `out`, sans mot de passe ; le format suit l'extension
-/// (.zip, .7z, .tar.gz).
-pub fn compress(out: &Path, dir: &Path, names: &[String]) -> Result<(), String> {
-    let mut cmd = Command::new(tar()?);
-    cmd.arg("-a").arg("-cf").arg(out).arg("-C").arg(dir).arg("--");
-    for n in names {
-        // « @fichier » et « -x » auraient un sens particulier pour l'outil
-        if n.starts_with('@') || n.starts_with('-') {
-            cmd.arg(format!(".\\{n}"))
-        } else {
-            cmd.arg(n)
-        };
+/// Octets d'un fichier, ou de tout ce que contient un dossier.
+pub fn size_of(p: &Path) -> u64 {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(p).map(|r| r.flatten().map(|e| size_of(&e.path())).sum()).unwrap_or(0),
+        Ok(m) => m.len(),
+        Err(_) => 0,
     }
-    let r = match run(&mut cmd, None) {
-        Ok((0, _)) => Ok(()),
-        Ok((_, stderr)) => Err(tar_message(&stderr)),
-        Err(e) => Err(e.to_string()),
-    };
-    if r.is_err() {
-        let _ = std::fs::remove_file(out);
-    }
-    r
 }
 
-/// Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un ZIP chiffré. `rel` : son chemin dans l'archive.
-fn zip_add(zip: &mut ZipWriter<BufWriter<File>>, path: &Path, rel: &str, password: &str) -> Result<(), String> {
-    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+/// Fait une archive sous un nom provisoire, et ne lui donne le sien (libre) qu'une fois complète.
+fn made(out: &Path, dir: &Path, names: &[String], work: &Work, make: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
+    work.total.store(names.iter().map(|n| size_of(&dir.join(n))).sum(), Ordering::Relaxed);
+    let draft = ops::part_name(out);
+    let r = make(&draft).and_then(|_| if work.stopping() { Err(Failure::Stopped) } else { Ok(ops::move_new(&draft, out)?) });
+    if r.is_err() {
+        let _ = std::fs::remove_file(&draft);
+    }
+    r.map_err(|e| if work.stopping() { Failure::Stopped } else { e })
+}
+
+/// Compresse les éléments `names` du dossier `dir` dans le ZIP `out`, sans mot de passe.
+pub fn compress(out: &Path, dir: &Path, names: &[String], work: &Work) -> Result<(), Failure> {
+    made(out, dir, names, work, |draft| zip_make(draft, dir, names, None, work))
+}
+
+/// Une erreur sur un fichier : elle dit lequel.
+fn about(path: &Path, e: io::Error) -> Failure {
+    match Failure::from(e) {
+        Failure::Message(m) => Failure::Message(format!("{}: {m}", path.display())),
+        other => other,
+    }
+}
+
+fn zip_error(e: ZipError) -> Failure {
+    match e {
+        ZipError::Io(e) => e.into(),
+        e => Failure::Message(e.to_string()),
+    }
+}
+
+/// Les éléments d'un dossier, dans l'ordre de leurs noms.
+fn children(path: &Path) -> Result<Vec<std::fs::DirEntry>, Failure> {
+    let mut v: Vec<_> = std::fs::read_dir(path).and_then(Iterator::collect).map_err(|e: io::Error| about(path, e))?;
+    v.sort_by_key(|c: &std::fs::DirEntry| c.file_name());
+    Ok(v)
+}
+
+/// Un lien (ou une jonction) qui mène à un dossier : il devient un dossier vide, on ne le suit pas (il pourrait mener
+/// n'importe où, voire tourner en rond).
+fn folder_link(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_type().is_symlink() && meta.file_attributes() & 0x10 != 0
+}
+
+/// Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un ZIP. `rel` : son chemin dans l'archive.
+fn zip_add(zip: &mut ZipWriter<BufWriter<File>>, path: &Path, rel: &str, password: Option<&str>, work: &Work) -> Result<(), Failure> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| about(path, e))?;
     let mut options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     if let Some(t) = meta.modified().ok().and_then(zip_time) {
         options = options.last_modified_time(t);
     }
-    if meta.is_dir() {
-        zip.add_directory(format!("{rel}/"), options).map_err(|e| e.to_string())?;
-        // on ne suit pas les liens et les jonctions : ils pourraient mener n'importe où, voire tourner en rond
-        if meta.file_type().is_symlink() {
-            return Ok(());
-        }
-        let mut children: Vec<_> = std::fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?.filter_map(Result::ok).collect();
-        children.sort_by_key(|c| c.file_name());
-        for child in children {
-            zip_add(zip, &child.path(), &format!("{rel}/{}", child.file_name().to_string_lossy()), password)?;
+    let link = folder_link(&meta);
+    if meta.is_dir() || link {
+        zip.add_directory(format!("{rel}/"), options).map_err(zip_error)?;
+        for child in if link { vec![] } else { children(path)? } {
+            zip_add(zip, &child.path(), &format!("{rel}/{}", child.file_name().to_string_lossy()), password, work)?;
         }
         return Ok(());
     }
-    let options = options.large_file(meta.len() >= u32::MAX as u64).with_aes_encryption(AesMode::Aes256, password);
-    zip.start_file(rel, options).map_err(|e| e.to_string())?;
-    let mut file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    io::copy(&mut file, zip).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = File::open(path).map_err(|e| about(path, e))?;
+    let options = options.large_file(file.metadata().map_or(meta.len(), |m| m.len()) >= u32::MAX as u64);
+    match password {
+        Some(p) => zip.start_file(rel, options.with_aes_encryption(AesMode::Aes256, p)),
+        None => zip.start_file(rel, options),
+    }
+    .map_err(zip_error)?;
+    io::copy(&mut Counted { inner: file, work }, zip).map_err(|e| about(path, e))?;
     Ok(())
 }
 
-fn zip_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Result<(), String> {
-    let mut zip = ZipWriter::new(BufWriter::new(File::create(out).map_err(|e| e.to_string())?));
+fn zip_make(out: &Path, dir: &Path, names: &[String], password: Option<&str>, work: &Work) -> Result<(), Failure> {
+    let mut zip = ZipWriter::new(BufWriter::with_capacity(1 << 18, File::create_new(out)?));
     for n in names {
-        zip_add(&mut zip, &dir.join(n), n, password)?;
+        zip_add(&mut zip, &dir.join(n), n, password, work)?;
     }
-    zip.finish().map_err(|e| e.to_string())?.flush().map_err(|e| e.to_string())
+    Ok(zip.finish().map_err(zip_error)?.flush()?)
+}
+
+fn seven_error(e: sevenz_rust2::Error) -> Failure {
+    match e {
+        sevenz_rust2::Error::Io(e, _) => e.into(),
+        e => Failure::Message(e.to_string()),
+    }
 }
 
 /// Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un 7z chiffré. `rel` : son chemin dans l'archive.
-fn seven_add<W: Write + io::Seek>(sz: &mut sevenz_rust2::ArchiveWriter<W>, path: &Path, rel: &str) -> Result<(), String> {
+fn seven_add<W: Write + io::Seek>(sz: &mut sevenz_rust2::ArchiveWriter<W>, path: &Path, rel: &str, work: &Work) -> Result<(), Failure> {
     use sevenz_rust2::ArchiveEntry;
-    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if meta.is_dir() {
-        sz.push_archive_entry::<File>(ArchiveEntry::from_path(path, rel.to_string()), None).map_err(|e| e.to_string())?;
-        // on ne suit pas les liens et les jonctions : ils pourraient mener n'importe où, voire tourner en rond
-        if meta.file_type().is_symlink() {
-            return Ok(());
-        }
-        let mut children: Vec<_> = std::fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?.filter_map(Result::ok).collect();
-        children.sort_by_key(|c| c.file_name());
-        for child in children {
-            seven_add(sz, &child.path(), &format!("{rel}/{}", child.file_name().to_string_lossy()))?;
+    let meta = std::fs::symlink_metadata(path).map_err(|e| about(path, e))?;
+    let link = folder_link(&meta);
+    if meta.is_dir() || link {
+        sz.push_archive_entry::<File>(ArchiveEntry::from_path(path, rel.to_string()), None).map_err(seven_error)?;
+        for child in if link { vec![] } else { children(path)? } {
+            seven_add(sz, &child.path(), &format!("{rel}/{}", child.file_name().to_string_lossy()), work)?;
         }
         return Ok(());
     }
-    let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    sz.push_archive_entry(ArchiveEntry::from_path(path, rel.to_string()), Some(BufReader::new(file))).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = Counted { inner: BufReader::new(File::open(path).map_err(|e| about(path, e))?), work };
+    sz.push_archive_entry(ArchiveEntry::from_path(path, rel.to_string()), Some(file)).map_err(seven_error)?;
     Ok(())
 }
 
 /// 7z chiffré en AES-256, compressé en LZMA2 ; les noms des fichiers sont chiffrés aussi.
-fn seven_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Result<(), String> {
+fn seven_locked(out: &Path, dir: &Path, names: &[String], password: &str, work: &Work) -> Result<(), Failure> {
     use sevenz_rust2::{ArchiveWriter, EncoderMethod, Password, encoder_options::AesEncoderOptions};
-    let mut sz = ArchiveWriter::new(BufWriter::new(File::create(out).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
+    let mut sz = ArchiveWriter::new(BufWriter::new(File::create_new(out)?)).map_err(seven_error)?;
     sz.set_content_methods(vec![AesEncoderOptions::new(Password::from(password)).into(), EncoderMethod::LZMA2.into()]);
     sz.set_encrypt_header(true);
     for n in names {
-        seven_add(&mut sz, &dir.join(n), n)?;
+        seven_add(&mut sz, &dir.join(n), n, work)?;
     }
-    sz.finish().map_err(|e| e.to_string())?.flush().map_err(|e| e.to_string())
+    Ok(sz.finish()?.flush()?)
 }
 
-fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Result<(), Failure> {
+fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str, work: &Work) -> Result<(), Failure> {
     let Some((rar, _)) = winrar() else { return Err(Failure::NeedWinRar) };
+    // (Rar.exe ne dit pas où il en est)
+    work.total.store(0, Ordering::Relaxed);
     let mut cmd = Command::new(rar);
     // a : ajouter (un dossier vient avec tout son contenu) ; -hp : contenu et noms de fichiers chiffrés.
     // Pas de -r : il ferait aussi chercher chaque nom de fichier dans tous les sous-dossiers.
@@ -703,24 +1032,19 @@ fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str) -> Resul
             cmd.arg(n)
         };
     }
-    match run(&mut cmd, password.is_ascii().then_some(password)) {
-        Ok((0, _)) => Ok(()),
-        Ok((code, _)) => Err(Failure::RarCreate(code)),
-        Err(e) => Err(e.into()),
+    match run(&mut cmd, if password.is_ascii() { Input::Text(password) } else { Input::Nothing }, false, work, || Ok(()))?.code {
+        0 => Ok(()),
+        code => Err(Failure::RarCreate(code)),
     }
 }
 
 /// Compresse les éléments `names` du dossier `dir` dans `out`, protégé par `password`.
-pub fn compress_locked(out: &Path, dir: &Path, names: &[String], password: &str, format: Format) -> Result<(), Failure> {
-    let r = match format {
-        Format::Zip => zip_locked(out, dir, names, password).map_err(Failure::Message),
-        Format::SevenZ => seven_locked(out, dir, names, password).map_err(Failure::Message),
-        Format::Rar => rar_locked(out, dir, names, password),
-    };
-    if r.is_err() {
-        let _ = std::fs::remove_file(out);
-    }
-    r
+pub fn compress_locked(out: &Path, dir: &Path, names: &[String], password: &str, format: Format, work: &Work) -> Result<(), Failure> {
+    made(out, dir, names, work, |draft| match format {
+        Format::Zip => zip_make(draft, dir, names, Some(password), work),
+        Format::SevenZ => seven_locked(draft, dir, names, password, work),
+        Format::Rar => rar_locked(draft, dir, names, password, work),
+    })
 }
 
 #[cfg(test)]
@@ -734,6 +1058,25 @@ mod tests {
         std::fs::write(dir.join("Dossier").join("été.txt"), b"bonjour").unwrap();
         std::fs::write(dir.join("-odd name.txt"), b"x").unwrap();
         dir
+    }
+
+    /// "Skip", to the question on the names already taken.
+    fn skip(_: Vec<String>) -> Option<Clash> {
+        Some(Clash::Skip)
+    }
+
+    /// A tool run to its end: its code and what it said.
+    fn tool(cmd: &mut Command) -> (i32, String) {
+        let said = run(cmd, Input::Nothing, false, &Work::default(), || Ok(())).unwrap();
+        (said.code, said.err)
+    }
+
+    /// An archive of another kind than ZIP (plain 7z, .tar.gz), by Windows' own tar.exe.
+    fn tar_make(out: &Path, dir: &Path, names: &[String]) {
+        let mut cmd = Command::new(tar().unwrap());
+        cmd.arg("-a").arg("-cf").arg(out).arg("-C").arg(dir).arg("--").args(names);
+        let (code, err) = tool(&mut cmd);
+        assert_eq!(code, 0, "{err}");
     }
 
     fn list(dir: &Path) -> Vec<String> {
@@ -781,17 +1124,17 @@ mod tests {
         let dir = scratch("lies");
         let plain = zeros_zip(&dir, "plain.zip", 8 << 20, None);
         lie_about_size(&plain, 1000);
-        let r = extract_new(&plain, &dir.join("out-plain"), None);
+        let r = extract_new(&plain, &dir.join("out-plain"), None, &Work::default());
         assert!(r.is_err(), "the plain ZIP was extracted in full: {r:?}");
         assert!(!dir.join("out-plain").exists());
         let locked = zeros_zip(&dir, "locked.zip", 8 << 20, Some("pw"));
         lie_about_size(&locked, 1000);
-        let r = extract_new(&locked, &dir.join("out-locked"), Some("pw"));
+        let r = extract_new(&locked, &dir.join("out-locked"), Some("pw"), &Work::default());
         assert!(r.is_err(), "the AES ZIP was extracted in full: {r:?}");
         assert!(!dir.join("out-locked").exists());
         let here = dir.join("here");
         std::fs::create_dir(&here).unwrap();
-        assert!(extract_here(&locked, &here, Some("pw")).is_err());
+        assert!(extract_here(&locked, &here, Some("pw"), &Work::default(), skip).is_err());
         assert!(list(&here).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -810,32 +1153,50 @@ mod tests {
         let plain = zeros_zip(&dir, "plain.zip", size as usize, None);
         let locked = zeros_zip(&dir, "locked.zip", size as usize, Some("pw"));
         let seven = dir.join("locked.7z");
-        compress_locked(&seven, &dir.join("src"), &names, "pw", Format::SevenZ).unwrap();
+        compress_locked(&seven, &dir.join("src"), &names, "pw", Format::SevenZ, &Work::default()).unwrap();
         let tgz = dir.join("zeros.tar.gz");
-        compress(&tgz, &dir.join("src"), &names).unwrap();
+        tar_make(&tgz, &dir.join("src"), &names);
         for (archive, pw) in [(&plain, None), (&locked, Some("pw")), (&seven, Some("pw")), (&tgz, None)] {
             assert!(std::fs::metadata(archive).unwrap().len() < 1 << 20, "{archive:?} is small");
             let out = dir.join("out");
-            assert_eq!(extract_new_in(archive, &out, pw, tiny), Err(Failure::TooBig { need: size, free: tiny.free }), "{archive:?}");
+            assert_eq!(extract_new_in(archive, &out, pw, tiny, &Work::default()), Err(Failure::TooBig { need: size, free: tiny.free }), "{archive:?}");
             assert!(!out.exists(), "{archive:?}: nothing left behind");
             let here = dir.join("here");
             std::fs::create_dir(&here).unwrap();
-            assert!(matches!(extract_here_in(archive, &here, pw, tiny), Err(Failure::TooBig { .. })), "{archive:?}");
+            assert!(matches!(extract_here_in(archive, &here, pw, tiny, &Work::default(), skip), Err(Failure::TooBig { .. })), "{archive:?}");
             assert!(list(&here).is_empty(), "{archive:?}: nothing added in place");
             std::fs::remove_dir(&here).unwrap();
             // with room, it extracts as before
-            extract_new_in(archive, &out, pw, roomy).unwrap();
+            extract_new_in(archive, &out, pw, roomy, &Work::default()).unwrap();
             assert_eq!(std::fs::metadata(out.join("zeros.bin")).unwrap().len(), size, "{archive:?}");
             std::fs::remove_dir_all(&out).unwrap();
         }
         // an archive that lies about its size and would fit: stopped once it writes more than it said
         lie_about_size(&locked, 1000);
-        assert_eq!(extract_new_in(&locked, &dir.join("out"), Some("pw"), roomy), Err(Failure::Grew));
+        assert_eq!(extract_new_in(&locked, &dir.join("out"), Some("pw"), roomy, &Work::default()), Err(Failure::Grew));
         assert!(!dir.join("out").exists());
         // the free space is the bound when the archive's own size is not known (the lie is past the free space)
-        let cap = Cap { announced: None, usable: 1 << 20 };
+        let work = Work::default();
+        let cap = Cap { announced: None, usable: 1 << 20, work: &work };
         assert_eq!(cap.over(2 << 20), Failure::DiskFull);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Un fichier en cours d'écriture compte pour ce qu'il a déjà, pas pour ce que la liste du dossier en dit.
+    #[test]
+    fn a_file_being_written_counts() {
+        let dir = scratch("growing");
+        std::fs::create_dir(dir.join("in")).unwrap();
+        std::fs::write(dir.join("first.bin"), [1u8; 1000]).unwrap();
+        let before = dir_size(&dir);
+        std::thread::sleep(Duration::from_millis(30));
+        let mut f = File::create(dir.join("in").join("big.bin")).unwrap();
+        for k in 1..4u64 {
+            f.write_all(&[2u8; 50_000]).unwrap();
+            assert_eq!(dir_size(&dir), before + k * 50_000);
+        }
+        drop(f);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -868,22 +1229,26 @@ mod tests {
         let names = ["Dossier".to_string(), "-odd name.txt".to_string()];
         for ext in ["zip", "7z", "tar.gz"] {
             let archive = dir.join(format!("out.{ext}"));
-            compress(&archive, &dir, &names).unwrap();
+            if ext == "zip" {
+                compress(&archive, &dir, &names, &Work::default()).unwrap()
+            } else {
+                tar_make(&archive, &dir, &names)
+            }
             let dest = dir.join(format!("extracted-{ext}"));
-            extract_new(&archive, &dest, None).unwrap();
+            extract_new(&archive, &dest, None, &Work::default()).unwrap();
             assert_eq!(std::fs::read(dest.join("Dossier").join("été.txt")).unwrap(), b"bonjour", "{ext}");
             assert!(dest.join("-odd name.txt").is_file(), "{ext}");
         }
         // un fichier qui n'est pas une archive : une erreur lisible, et pas de dossier laissé derrière
         std::fs::write(dir.join("fake.zip"), b"not a zip at all").unwrap();
-        assert!(matches!(extract_new(&dir.join("fake.zip"), &dir.join("nope"), None), Err(Failure::Message(_))));
+        assert!(matches!(extract_new(&dir.join("fake.zip"), &dir.join("nope"), None, &Work::default()), Err(Failure::Message(_))));
         assert!(!dir.join("nope").exists());
         // extraire sur place sans écraser : le fichier déjà là garde son contenu, le reste arrive
         let here = dir.join("here");
         std::fs::create_dir_all(here.join("Dossier")).unwrap();
         std::fs::write(here.join("-odd name.txt"), b"mine").unwrap();
         std::fs::write(here.join("Dossier").join("autre.txt"), b"keep").unwrap();
-        extract_here(&dir.join("out.zip"), &here, None).unwrap();
+        extract_here(&dir.join("out.zip"), &here, None, &Work::default(), skip).unwrap();
         assert_eq!(std::fs::read(here.join("-odd name.txt")).unwrap(), b"mine");
         assert_eq!(std::fs::read(here.join("Dossier").join("été.txt")).unwrap(), b"bonjour");
         assert_eq!(list(&here), ["-odd name.txt", "Dossier"]);
@@ -896,15 +1261,15 @@ mod tests {
         let dir = scratch("locked");
         let names = ["Dossier".to_string(), "-odd name.txt".to_string()];
         let archive = dir.join("secret.zip");
-        compress_locked(&archive, &dir, &names, "s3cret é", Format::Zip).unwrap();
+        compress_locked(&archive, &dir, &names, "s3cret é", Format::Zip, &Work::default()).unwrap();
         // le contenu n'est pas lisible dans le fichier
         let raw = std::fs::read(&archive).unwrap();
         assert!(!raw.windows(7).any(|w| w == b"bonjour"));
         // sans mot de passe, avec le mauvais, avec le bon
-        assert_eq!(extract_new(&archive, &dir.join("a"), None), Err(Failure::NeedPassword));
-        assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope")), Err(Failure::WrongPassword));
+        assert_eq!(extract_new(&archive, &dir.join("a"), None, &Work::default()), Err(Failure::NeedPassword));
+        assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope"), &Work::default()), Err(Failure::WrongPassword));
         assert!(!dir.join("a").exists());
-        extract_new(&archive, &dir.join("a"), Some("s3cret é")).unwrap();
+        extract_new(&archive, &dir.join("a"), Some("s3cret é"), &Work::default()).unwrap();
         assert_eq!(std::fs::read(dir.join("a").join("Dossier").join("été.txt")).unwrap(), b"bonjour");
         assert!(dir.join("a").join("Dossier").join("Vide").is_dir());
         assert_eq!(list(&dir.join("a")), ["-odd name.txt", "Dossier"]);
@@ -918,12 +1283,12 @@ mod tests {
         // un mauvais mot de passe sur place n'ajoute rien au dossier
         let here = dir.join("here");
         std::fs::create_dir(&here).unwrap();
-        assert_eq!(extract_here(&archive, &here, Some("wrong")), Err(Failure::WrongPassword));
+        assert_eq!(extract_here(&archive, &here, Some("wrong"), &Work::default(), skip), Err(Failure::WrongPassword));
         assert!(list(&here).is_empty());
-        extract_here(&archive, &here, Some("s3cret é")).unwrap();
+        extract_here(&archive, &here, Some("s3cret é"), &Work::default(), skip).unwrap();
         assert_eq!(list(&here), ["-odd name.txt", "Dossier"]);
         // Windows (bsdtar) ouvre aussi ce ZIP avec le mot de passe : il est au format standard
-        let (code, _) = run(Command::new(tar().unwrap()).arg("-tf").arg(&archive), None).unwrap();
+        let (code, _) = tool(Command::new(tar().unwrap()).arg("-tf").arg(&archive));
         assert_eq!(code, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -933,31 +1298,31 @@ mod tests {
         let dir = scratch("7z");
         let names = ["Dossier".to_string(), "-odd name.txt".to_string()];
         let archive = dir.join("secret.7z");
-        compress_locked(&archive, &dir, &names, "s3cret é", Format::SevenZ).unwrap();
+        compress_locked(&archive, &dir, &names, "s3cret é", Format::SevenZ, &Work::default()).unwrap();
         // ni le contenu ni les noms ne sont lisibles
         let raw = std::fs::read(&archive).unwrap();
         assert!(!raw.windows(7).any(|w| w == b"bonjour"));
         let utf16: Vec<u8> = "Dossier".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert!(!raw.windows(utf16.len()).any(|w| w == utf16.as_slice()));
         // sans mot de passe, avec le mauvais, avec le bon
-        assert_eq!(extract_new(&archive, &dir.join("a"), None), Err(Failure::NeedPassword));
-        assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope")), Err(Failure::WrongPassword));
+        assert_eq!(extract_new(&archive, &dir.join("a"), None, &Work::default()), Err(Failure::NeedPassword));
+        assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope"), &Work::default()), Err(Failure::WrongPassword));
         assert!(!dir.join("a").exists());
-        extract_new(&archive, &dir.join("a"), Some("s3cret é")).unwrap();
+        extract_new(&archive, &dir.join("a"), Some("s3cret é"), &Work::default()).unwrap();
         assert_eq!(std::fs::read(dir.join("a").join("Dossier").join("été.txt")).unwrap(), b"bonjour");
         assert!(dir.join("a").join("Dossier").join("Vide").is_dir());
         assert_eq!(list(&dir.join("a")), ["-odd name.txt", "Dossier"]);
         // un mauvais mot de passe sur place n'ajoute rien au dossier
         let here = dir.join("here");
         std::fs::create_dir(&here).unwrap();
-        assert_eq!(extract_here(&archive, &here, Some("wrong")), Err(Failure::WrongPassword));
+        assert_eq!(extract_here(&archive, &here, Some("wrong"), &Work::default(), skip), Err(Failure::WrongPassword));
         assert!(list(&here).is_empty());
-        extract_here(&archive, &here, Some("s3cret é")).unwrap();
+        extract_here(&archive, &here, Some("s3cret é"), &Work::default(), skip).unwrap();
         assert_eq!(list(&here), ["-odd name.txt", "Dossier"]);
         // un 7z sans mot de passe (fait par Windows) s'extrait toujours sans rien demander
         let plain = dir.join("plain.7z");
-        compress(&plain, &dir, &names).unwrap();
-        extract_new(&plain, &dir.join("b"), None).unwrap();
+        tar_make(&plain, &dir, &names);
+        extract_new(&plain, &dir.join("b"), None, &Work::default()).unwrap();
         assert_eq!(std::fs::read(dir.join("b").join("Dossier").join("été.txt")).unwrap(), b"bonjour");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -971,11 +1336,11 @@ mod tests {
         let mut sz = ArchiveWriter::new(BufWriter::new(File::create(&archive).unwrap())).unwrap();
         sz.set_content_methods(vec![AesEncoderOptions::new(Password::from("pw")).into(), EncoderMethod::LZMA2.into()]);
         sz.set_encrypt_header(false);
-        seven_add(&mut sz, &dir.join("Dossier"), "Dossier").unwrap();
+        seven_add(&mut sz, &dir.join("Dossier"), "Dossier", &Work::default()).unwrap();
         sz.finish().unwrap().flush().unwrap();
-        assert_eq!(extract_new(&archive, &dir.join("a"), None), Err(Failure::NeedPassword));
-        assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope")), Err(Failure::WrongPassword));
-        extract_new(&archive, &dir.join("a"), Some("pw")).unwrap();
+        assert_eq!(extract_new(&archive, &dir.join("a"), None, &Work::default()), Err(Failure::NeedPassword));
+        assert_eq!(extract_new(&archive, &dir.join("a"), Some("nope"), &Work::default()), Err(Failure::WrongPassword));
+        extract_new(&archive, &dir.join("a"), Some("pw"), &Work::default()).unwrap();
         assert_eq!(std::fs::read(dir.join("a").join("Dossier").join("été.txt")).unwrap(), b"bonjour");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -987,7 +1352,7 @@ mod tests {
         let mut cmd = Command::new(tar().unwrap());
         cmd.args(["--format", "zip", "--options"]).arg(format!("zip:encryption={encryption},zip:compression={method}"));
         cmd.args(["--passphrase", "pw", "-cf"]).arg(&out).arg("-C").arg(dir.join("Dossier")).arg("plain.txt");
-        let (code, err) = run(&mut cmd, None).unwrap();
+        let (code, err) = tool(&mut cmd);
         assert_eq!(code, 0, "{err}");
         out
     }
@@ -1004,16 +1369,16 @@ mod tests {
         let out = dir.join("o");
         for enc in ["zipcrypt", "aes256"] {
             let z = bsdtar_zip(&dir, &format!("{enc}.zip"), enc, "deflate");
-            assert_eq!(extract_new(&z, &out, None), Err(Failure::NeedPassword), "{enc}");
-            assert_eq!(extract_new(&z, &out, Some("nope")), Err(Failure::WrongPassword), "{enc}");
-            extract_new(&z, &out, Some("pw")).unwrap();
+            assert_eq!(extract_new(&z, &out, None, &Work::default()), Err(Failure::NeedPassword), "{enc}");
+            assert_eq!(extract_new(&z, &out, Some("nope"), &Work::default()), Err(Failure::WrongPassword), "{enc}");
+            extract_new(&z, &out, Some("pw"), &Work::default()).unwrap();
             assert_eq!(std::fs::read(out.join("plain.txt")).unwrap(), b"bonjour", "{enc}");
             std::fs::remove_dir_all(&out).unwrap();
         }
         for method in ["bzip2", "lzma", "xz", "zstd"] {
             let z = bsdtar_zip(&dir, &format!("aes-{method}.zip"), "aes256", method);
-            assert_eq!(extract_new(&z, &out, None), Err(Failure::LockedMethod), "{method}");
-            assert_eq!(extract_new(&z, &out, Some("pw")), Err(Failure::LockedMethod), "{method}");
+            assert_eq!(extract_new(&z, &out, None, &Work::default()), Err(Failure::LockedMethod), "{method}");
+            assert_eq!(extract_new(&z, &out, Some("pw"), &Work::default()), Err(Failure::LockedMethod), "{method}");
             assert!(!out.exists(), "{method}: nothing left behind");
         }
         let z = bsdtar_zip(&dir, "inner.zip", "aes256", "deflate");
@@ -1022,8 +1387,8 @@ mod tests {
         raw.extend(std::fs::read(&z).unwrap());
         let sfx = dir.join("sfx.zip");
         std::fs::write(&sfx, raw).unwrap();
-        assert_eq!(extract_new(&sfx, &out, None), Err(Failure::NeedPassword));
-        extract_new(&sfx, &out, Some("pw")).unwrap();
+        assert_eq!(extract_new(&sfx, &out, None, &Work::default()), Err(Failure::NeedPassword));
+        extract_new(&sfx, &out, Some("pw"), &Work::default()).unwrap();
         assert_eq!(std::fs::read(out.join("plain.txt")).unwrap(), b"bonjour");
         std::fs::remove_dir_all(&out).unwrap();
         // a protected ZIP that this library cannot read (its table of contents is cut off): tar.exe says it is
@@ -1032,17 +1397,17 @@ mod tests {
         let cut = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
         let broken = dir.join("broken.zip");
         std::fs::write(&broken, &raw[..cut]).unwrap();
-        assert_eq!(extract_new(&broken, &out, None), Err(Failure::Locked));
+        assert_eq!(extract_new(&broken, &out, None, &Work::default()), Err(Failure::Locked));
         assert!(!out.exists());
         // a protected 7z behind a self-extractor (names hidden): not a ZIP, a kind that cannot be opened here
         let seven = dir.join("locked.7z");
-        compress_locked(&seven, &dir.join("Dossier"), &["plain.txt".to_string()], "pw", Format::SevenZ).unwrap();
+        compress_locked(&seven, &dir.join("Dossier"), &["plain.txt".to_string()], "pw", Format::SevenZ, &Work::default()).unwrap();
         let mut raw = b"MZ".to_vec();
         raw.resize(0x30000, 0);
         raw.extend(std::fs::read(&seven).unwrap());
         let sfx7 = dir.join("sfx7.7z");
         std::fs::write(&sfx7, raw).unwrap();
-        assert_eq!(extract_new(&sfx7, &out, None), Err(Failure::Locked));
+        assert_eq!(extract_new(&sfx7, &out, None, &Work::default()), Err(Failure::Locked));
         assert!(!out.exists());
         // the 7z library's errors, once the password is given
         assert_eq!(seven_failure(sevenz_rust2::Error::UnsupportedCompressionMethod("ZSTD".into())), Failure::LockedMethod);
@@ -1068,14 +1433,14 @@ mod tests {
     fn extract_here_never_goes_through_a_junction() {
         let dir = scratch("junction");
         let archive = dir.join("a.zip");
-        compress(&archive, &dir, &["Dossier".to_string()]).unwrap();
+        compress(&archive, &dir, &["Dossier".to_string()], &Work::default()).unwrap();
         let (here, elsewhere) = (dir.join("here"), dir.join("elsewhere"));
         std::fs::create_dir(&here).unwrap();
         std::fs::create_dir(&elsewhere).unwrap();
         // mklink /J needs no administrator rights
         let made = Command::new("cmd").arg("/c").arg("mklink").arg("/J").arg(here.join("Dossier")).arg(&elsewhere).output().unwrap();
         assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stdout));
-        extract_here(&archive, &here, None).unwrap();
+        extract_here(&archive, &here, None, &Work::default(), skip).unwrap();
         assert!(list(&elsewhere).is_empty(), "written through the junction: {:?}", list(&elsewhere));
         assert_eq!(list(&here), ["Dossier"]);
         std::fs::remove_dir(here.join("Dossier")).unwrap();
@@ -1155,12 +1520,12 @@ mod tests {
         for (archive, pw) in [(&tar_file, None), (&plain, None), (&locked, Some("pw"))] {
             let what = archive.file_name().unwrap().to_string_lossy().into_owned();
             let to = dir.join("new");
-            let _ = extract_new(archive, &to, pw);
+            let _ = extract_new(archive, &to, pw, &Work::default());
             untouched(&format!("{what}, new folder"));
             let _ = std::fs::remove_dir_all(&to);
             let here = dir.join("here").join("deeper");
             std::fs::create_dir_all(&here).unwrap();
-            let _ = extract_here(archive, &here, pw);
+            let _ = extract_here(archive, &here, pw, &Work::default(), skip);
             untouched(&format!("{what}, here"));
             assert!(!dir.join("here").join("escape1.txt").exists(), "{what}: here, escaped one level");
             let _ = std::fs::remove_dir_all(dir.join("here"));
@@ -1179,8 +1544,10 @@ mod tests {
         for (name, pw) in [("plain.zip", None), ("locked.zip", Some("pw")), ("plain.7z", None), ("locked.7z", Some("pw"))] {
             let out = dir.join(name);
             match pw {
-                Some(pw) => compress_locked(&out, &dir, &names, pw, if name.ends_with("zip") { Format::Zip } else { Format::SevenZ }).unwrap(),
-                None => compress(&out, &dir, &names).unwrap(),
+                Some(pw) => {
+                    compress_locked(&out, &dir, &names, pw, if name.ends_with("zip") { Format::Zip } else { Format::SevenZ }, &Work::default()).unwrap()
+                }
+                None => tar_make(&out, &dir, &names),
             }
             samples.push((std::fs::read(&out).unwrap(), pw));
         }
@@ -1209,13 +1576,301 @@ mod tests {
                 let file = if raw.starts_with(b"PK") { &bad } else { &bad7 };
                 std::fs::write(file, &b).unwrap();
                 let out = dir.join("out");
-                let _ = extract_new(file, &out, None);
-                let _ = extract_new(file, &out, *pw);
+                let _ = extract_new(file, &out, None, &Work::default());
+                let _ = extract_new(file, &out, *pw, &Work::default());
                 let _ = std::fs::remove_dir_all(&out);
                 tried += 1;
             }
         }
         assert_eq!(tried, 160);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn bits(dir: &Path, size: usize) -> PathBuf {
+        // bytes that do not shrink: a small deterministic generator
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        let file = dir.join("big.bin");
+        let data: Vec<u8> = (0..size / 8)
+            .flat_map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x.to_le_bytes()
+            })
+            .collect();
+        std::fs::write(&file, data).unwrap();
+        file
+    }
+
+    /// What came from the Internet says so once extracted, with the date it had; what did not says nothing.
+    #[test]
+    fn the_mark_of_a_downloaded_archive_goes_to_what_comes_out_of_it() {
+        let dir = scratch("mark");
+        let names = ["Dossier".to_string(), "-odd name.txt".to_string()];
+        let mark = b"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/a.zip\r\n";
+        let (zip, locked, seven) = (dir.join("a.zip"), dir.join("b.zip"), dir.join("c.7z"));
+        compress(&zip, &dir, &names, &Work::default()).unwrap();
+        compress_locked(&locked, &dir, &names, "pw", Format::Zip, &Work::default()).unwrap();
+        tar_make(&seven, &dir, &names);
+        for (k, (archive, pw)) in [(&zip, None), (&locked, Some("pw")), (&seven, None)].into_iter().enumerate() {
+            for from_internet in [false, true] {
+                if from_internet {
+                    ops::mark_with(archive, mark);
+                }
+                let (new, here) = (dir.join(format!("new{k}{from_internet}")), dir.join(format!("here{k}{from_internet}")));
+                std::fs::create_dir(&here).unwrap();
+                extract_new(archive, &new, pw, &Work::default()).unwrap();
+                extract_here(archive, &here, pw, &Work::default(), skip).unwrap();
+                for out in [&new, &here] {
+                    for f in ["Dossier/été.txt", "-odd name.txt"] {
+                        let got = ops::internet_mark(&out.join(f));
+                        assert_eq!(got.as_deref(), from_internet.then_some(&mark[..]), "{f} of {archive:?}");
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Names outside the PC's code page: of the folder, of the archive, of what it holds. Each kind of archive, with and
+    /// without a password.
+    #[test]
+    fn names_in_any_script_go_in_and_come_out() {
+        let dir = scratch("scripts").join("日本 📁 папка");
+        let inner = dir.join("写真 Łódź").join("空");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(dir.join("写真 Łódź").join("ğ 猫.txt"), "にゃ").unwrap();
+        std::fs::write(dir.join("plain.txt"), b"x").unwrap();
+        let names = ["写真 Łódź".to_string(), "plain.txt".to_string()];
+        let work = Work::default();
+        compress(&dir.join("アーカイブ.zip"), &dir, &names, &work).unwrap();
+        compress_locked(&dir.join("鍵.zip"), &dir, &names, "pw", Format::Zip, &work).unwrap();
+        compress_locked(&dir.join("鍵.7z"), &dir, &names, "pw", Format::SevenZ, &work).unwrap();
+        // a 7z without a password with such names, as 7-Zip makes them
+        let mut sz = sevenz_rust2::ArchiveWriter::new(BufWriter::new(File::create(dir.join("開.7z")).unwrap())).unwrap();
+        for n in &names {
+            seven_add(&mut sz, &dir.join(n), n, &work).unwrap();
+        }
+        sz.finish().unwrap().flush().unwrap();
+        for (k, (a, pw)) in [("アーカイブ.zip", None), ("鍵.zip", Some("pw")), ("鍵.7z", Some("pw")), ("開.7z", None)].into_iter().enumerate() {
+            let out = dir.join(format!("出 {k}"));
+            extract_new(&dir.join(a), &out, pw, &work).unwrap_or_else(|e| panic!("{a}: {e:?}"));
+            assert_eq!(std::fs::read_to_string(out.join("写真 Łódź").join("ğ 猫.txt")).unwrap(), "にゃ", "{a}");
+            assert!(out.join("写真 Łódź").join("空").is_dir() && out.join("plain.txt").is_file(), "{a}");
+        }
+        // the kinds only tar.exe knows, from and to such a folder
+        std::fs::create_dir(dir.parent().unwrap().join("ascii")).unwrap();
+        std::fs::write(dir.parent().unwrap().join("ascii").join("p.txt"), b"y").unwrap();
+        let tgz = dir.parent().unwrap().join("t.tar.gz");
+        tar_make(&tgz, dir.parent().unwrap(), &["ascii".to_string()]);
+        std::fs::rename(&tgz, dir.join("圧縮.tar.gz")).unwrap();
+        extract_new(&dir.join("圧縮.tar.gz"), &dir.join("出 t"), None, &work).unwrap();
+        assert_eq!(std::fs::read(dir.join("出 t").join("ascii").join("p.txt")).unwrap(), b"y");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// Names that another system allows and Windows does not, or that Windows takes for the same one.
+    #[test]
+    fn every_entry_gets_a_name_windows_accepts() {
+        let mut names = Names::default();
+        let mut at = |n: &str| names.place(n, false).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(at("a/b.txt").as_deref(), Some(r"a\b.txt"));
+        assert_eq!(at("../../up.txt").as_deref(), Some("up.txt"));
+        assert_eq!(at("/abs/x.txt").as_deref(), Some(r"abs\x.txt"));
+        assert_eq!(at(r"C:\Windows\y.txt").as_deref(), Some(r"Windows\y.txt"));
+        assert_eq!(at("what?/a:b.txt").as_deref(), Some(r"what_\a_b.txt"));
+        assert_eq!(at("README").as_deref(), Some("README"));
+        assert_eq!(at("readme").as_deref(), Some("readme (2)"));
+        assert_eq!(at("README").as_deref(), Some("README"), "the same entry again");
+        assert_eq!(at("..").as_deref(), None);
+        // an old ZIP of this PC: its code page of DOS (0x82 is é in both Western ones)
+        assert_eq!(zip_name("日本.txt".as_bytes()), "日本.txt");
+        assert!(!zip_name(&[b'a', 0x82, b'.', b't']).contains('\u{FFFD}'));
+    }
+
+    /// "Extract here" on names already taken: the question tells them, and each answer does what it says.
+    #[test]
+    fn names_already_taken_are_asked_about() {
+        let dir = scratch("clash");
+        std::fs::create_dir(dir.join("Both")).unwrap();
+        std::fs::write(dir.join("Both").join("in.txt"), b"new").unwrap();
+        let names = ["Dossier".to_string(), "-odd name.txt".to_string(), "Both".to_string()];
+        let zip = dir.join("a.zip");
+        compress(&zip, &dir, &names, &Work::default()).unwrap();
+        let here = dir.join("here");
+        let fresh = || {
+            let _ = std::fs::remove_dir_all(&here);
+            std::fs::create_dir_all(here.join("Dossier")).unwrap();
+            std::fs::write(here.join("Dossier").join("ÉTÉ.txt"), b"mine").unwrap();
+            // a file where the archive has a folder
+            std::fs::write(here.join("Both"), b"mine too").unwrap();
+        };
+        let asked = Cell::new(vec![]);
+        let answer = |clash: Option<Clash>| {
+            fresh();
+            let r = extract_here(&zip, &here, None, &Work::default(), |names| {
+                asked.set(names);
+                clash
+            });
+            let mut told = asked.take();
+            told.sort();
+            assert_eq!(told, ["Both", r"Dossier\été.txt"]);
+            assert!(!list(&here).iter().any(|n| n.starts_with(DRAFT)));
+            r
+        };
+        let read = |p: &str| std::fs::read_to_string(here.join(p)).unwrap();
+        // no answer: nothing is added
+        assert_eq!(answer(None), Err(Failure::Stopped));
+        assert_eq!((list(&here), list(&here.join("Dossier"))), (vec!["Both".into(), "Dossier".into()], vec!["ÉTÉ.txt".into()]));
+        answer(Some(Clash::Skip)).unwrap();
+        assert_eq!(
+            (read("Dossier/été.txt"), read("Both"), list(&here)),
+            ("mine".into(), "mine too".into(), vec!["-odd name.txt".into(), "Both".into(), "Dossier".into()])
+        );
+        answer(Some(Clash::KeepBoth)).unwrap();
+        assert_eq!(
+            (read("Dossier/été.txt"), read("Dossier/été (2).txt"), read("Both"), read("Both (2)/in.txt")),
+            ("mine".into(), "bonjour".into(), "mine too".into(), "new".into())
+        );
+        // a folder never replaces a file: it is kept beside
+        answer(Some(Clash::Replace)).unwrap();
+        assert_eq!((read("Dossier/été.txt"), read("Both"), read("Both (2)/in.txt")), ("bonjour".into(), "mine too".into(), "new".into()));
+        // a file that comes while the question waits was not asked about: it stays
+        let r = extract_here(&zip, &here, None, &Work::default(), |_| {
+            std::fs::write(here.join("-odd name.txt"), b"just now").unwrap();
+            std::fs::remove_file(here.join("Both")).unwrap();
+            Some(Clash::Replace)
+        });
+        assert!(r.is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One file that cannot be replaced (open in another program) does not cost the others, and is told by its name.
+    #[test]
+    fn a_locked_file_does_not_stop_the_others() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("held");
+        let zip = dir.join("a.zip");
+        compress(&zip, &dir, &["-odd name.txt".to_string(), "Dossier".to_string()], &Work::default()).unwrap();
+        let here = dir.join("here");
+        std::fs::create_dir(&here).unwrap();
+        std::fs::write(here.join("-odd name.txt"), b"mine").unwrap();
+        let held = File::options().read(true).share_mode(1).open(here.join("-odd name.txt")).unwrap();
+        let r = extract_here(&zip, &here, None, &Work::default(), |_| Some(Clash::Replace));
+        assert!(matches!(&r, Err(Failure::Message(m)) if m.starts_with("-odd name.txt: ")), "{r:?}");
+        drop(held);
+        assert_eq!(std::fs::read(here.join("-odd name.txt")).unwrap(), b"mine");
+        assert_eq!(std::fs::read(here.join("Dossier").join("été.txt")).unwrap(), b"bonjour");
+        // and a file in use while compressing: no archive at all rather than one without it
+        let held = File::options().read(true).write(true).share_mode(0).open(dir.join("-odd name.txt")).unwrap();
+        let out = dir.join("b.zip");
+        let r = compress(&out, &dir, &["Dossier".to_string(), "-odd name.txt".to_string()], &Work::default());
+        assert!(matches!(&r, Err(Failure::Message(m)) if m.contains("-odd name.txt")), "{r:?}");
+        drop(held);
+        assert!(!out.exists() && !list(&dir).iter().any(|n| n.ends_with(".part")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Cancel, half way, in every direction: nothing stays, neither under the final name nor under a temporary one.
+    #[test]
+    fn a_job_stopped_half_way_leaves_nothing() {
+        let dir = scratch("stop");
+        let src = dir.join("src");
+        std::fs::create_dir(&src).unwrap();
+        bits(&src, 8 << 20);
+        let names = ["big.bin".to_string()];
+        let (zip, seven) = (dir.join("a.zip"), dir.join("l.7z"));
+        compress(&zip, &src, &names, &Work::default()).unwrap();
+        compress_locked(&seven, &src, &names, "pw", Format::SevenZ, &Work::default()).unwrap();
+        let locked = dir.join("l.zip");
+        compress_locked(&locked, &src, &names, "pw", Format::Zip, &Work::default()).unwrap();
+        let before = list(&dir);
+        // stopped as soon as something has gone through
+        let stopped = |job: &(dyn Fn(&Work) -> Result<(), Failure> + Sync)| {
+            let work = Work::default();
+            let r = std::thread::scope(|s| {
+                let t = s.spawn(|| job(&work));
+                while work.done.load(Ordering::Relaxed) == 0 && !t.is_finished() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                work.stop.store(true, Ordering::Relaxed);
+                t.join().unwrap()
+            });
+            assert_eq!(r, Err(Failure::Stopped));
+            let (done, total) = (work.done.load(Ordering::Relaxed), work.total.load(Ordering::Relaxed));
+            assert!(done > 0 && done <= total, "{done} of {total}");
+            assert_eq!(list(&dir), before);
+        };
+        let out = dir.join("out");
+        stopped(&|w| compress(&dir.join("new.zip"), &src, &names, w));
+        stopped(&|w| compress_locked(&dir.join("new.zip"), &src, &names, "pw", Format::Zip, w));
+        stopped(&|w| compress_locked(&dir.join("new.7z"), &src, &names, "pw", Format::SevenZ, w));
+        stopped(&|w| extract_new(&locked, &out, Some("pw"), w));
+        stopped(&|w| extract_new(&seven, &out, Some("pw"), w));
+        stopped(&|w| extract_here(&locked, &dir, Some("pw"), w, skip));
+        // tar.exe is ended too (it may have finished between two looks: then the draft is thrown away)
+        let work = Work::default();
+        work.stop.store(true, Ordering::Relaxed);
+        assert_eq!(extract_new(&zip, &out, None, &work), Err(Failure::Stopped));
+        assert_eq!(list(&dir), before);
+        // left alone, it goes to its end, and the progress with it
+        let work = Work::default();
+        compress(&dir.join("new.zip"), &src, &names, &work).unwrap();
+        assert_eq!((work.done.load(Ordering::Relaxed), work.total.load(Ordering::Relaxed)), (8 << 20, 8 << 20));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The drive fills up while the archive is written: the job says so, and leaves nothing.
+    #[test]
+    fn a_full_drive_while_compressing_leaves_nothing() {
+        let dir = scratch("full");
+        let out = dir.join("a.zip");
+        let r = made(&out, &dir, &["Dossier".to_string()], &Work::default(), |draft| {
+            std::fs::write(draft, b"half").unwrap();
+            Err(io::Error::from_raw_os_error(112).into())
+        });
+        assert_eq!(r, Err(Failure::DiskFull));
+        assert_eq!(list(&dir), ["-odd name.txt", "Dossier"]);
+        // a file took the name meanwhile: it is not written over
+        let r = made(&out, &dir, &["Dossier".to_string()], &Work::default(), |draft| {
+            std::fs::write(draft, b"whole").unwrap();
+            std::fs::write(&out, b"mine").unwrap();
+            Ok(())
+        });
+        assert!(r.is_err());
+        assert_eq!((std::fs::read(&out).unwrap(), list(&dir)), (b"mine".to_vec(), vec!["-odd name.txt".into(), "Dossier".into(), "a.zip".into()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Links in a folder to compress: one to a folder is not followed (it may turn in circles), and stops nothing.
+    #[test]
+    fn a_junction_does_not_stop_a_compression() {
+        let dir = scratch("loop");
+        let made = Command::new("cmd").arg("/c").arg("mklink").arg("/J").arg(dir.join("Dossier").join("loop")).arg(&dir).output().unwrap();
+        assert!(made.status.success());
+        for (k, pw) in [None, Some("pw")].into_iter().enumerate() {
+            let (zip, out) = (dir.join(format!("{k}.zip")), dir.join(format!("out{k}")));
+            zip_make(&zip, &dir, &["Dossier".to_string()], pw, &Work::default()).unwrap();
+            extract_new(&zip, &out, pw, &Work::default()).unwrap();
+            assert!(list(&out.join("Dossier").join("loop")).is_empty());
+        }
+        std::fs::remove_dir(dir.join("Dossier").join("loop")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Temporary folders left by a program that is no longer there are found; the ones in use, and a folder that only
+    /// looks like one, are not.
+    #[test]
+    fn only_abandoned_drafts_are_cleaned() {
+        let dir = scratch("left");
+        let mut gone = Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        gone.wait().unwrap();
+        let dead = format!("{DRAFT}{}-0", gone.id());
+        drop(gone);
+        for n in [dead.as_str(), &format!("{DRAFT}{}-7", std::process::id()), ".plume-extract-mine", ".plume-extract-12-x"] {
+            std::fs::create_dir(dir.join(n)).unwrap();
+        }
+        assert_eq!(abandoned(&dir), [dir.join(&dead)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1228,15 +1883,15 @@ mod tests {
         let names = ["Dossier".to_string(), "-odd name.txt".to_string()];
         for (k, password) in ["s3cret pass", "mot de passe été €"].into_iter().enumerate() {
             let archive = dir.join(format!("secret{k}.rar"));
-            compress_locked(&archive, &dir, &names, password, Format::Rar).unwrap();
+            compress_locked(&archive, &dir, &names, password, Format::Rar, &Work::default()).unwrap();
             // ni le contenu ni les noms ne sont lisibles
             let raw = std::fs::read(&archive).unwrap();
             assert!(!raw.windows(7).any(|w| w == b"bonjour") && !raw.windows(7).any(|w| w == b"Dossier"));
             let out = dir.join(format!("out{k}"));
-            assert_eq!(extract_new(&archive, &out, None), Err(Failure::NeedPassword), "{password}");
-            assert_eq!(extract_new(&archive, &out, Some("nope")), Err(Failure::WrongPassword), "{password}");
+            assert_eq!(extract_new(&archive, &out, None, &Work::default()), Err(Failure::NeedPassword), "{password}");
+            assert_eq!(extract_new(&archive, &out, Some("nope"), &Work::default()), Err(Failure::WrongPassword), "{password}");
             assert!(!out.exists());
-            extract_new(&archive, &out, Some(password)).unwrap();
+            extract_new(&archive, &out, Some(password), &Work::default()).unwrap();
             assert_eq!(std::fs::read(out.join("Dossier").join("été.txt")).unwrap(), b"bonjour", "{password}");
             assert_eq!(list(&out), ["-odd name.txt", "Dossier"]);
         }

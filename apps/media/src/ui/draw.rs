@@ -8,8 +8,9 @@ use windows::{
     Win32::Graphics::{
         Direct2D::{
             Common::{D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT},
-            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS,
-            D2D1_ELLIPSE, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, ID2D1Bitmap, ID2D1DeviceContext, ID2D1RenderTarget,
+            D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES, D2D1_BRUSH_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS, D2D1_ELLIPSE,
+            D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT, ID2D1Bitmap, ID2D1DeviceContext, ID2D1RenderTarget,
         },
         DirectWrite::{
             DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
@@ -17,6 +18,10 @@ use windows::{
             DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteInlineObject, IDWriteTextFormat,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+        Imaging::{
+            GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
+            WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+        },
     },
     core::{HSTRING, Interface},
 };
@@ -152,16 +157,42 @@ pub fn picture(c: &mut Canvas, bmp: &ID2D1Bitmap, dest: Rect, src: Option<Rect>,
     }
 }
 
-/// A picture covering a square (or any) tile: the middle of the picture, cropped to the tile's proportions.
-pub fn cover(c: &mut Canvas, bmp: &ID2D1Bitmap, dest: Rect, turns: u32) {
+/// A picture covering a tile: its middle, cropped to the tile's proportions, with rounded corners.
+pub fn cover(c: &mut Canvas, bmp: &ID2D1Bitmap, dest: Rect, turns: u32, radius: f32, opacity: f32) {
     let s = unsafe { bmp.GetPixelSize() };
-    let (bw, bh) = (s.width as f32, s.height as f32);
+    let (bw, bh) = (s.width.max(1) as f32, s.height.max(1) as f32);
     // proportions as shown (turned a quarter, the picture is seen sideways)
     let (dw, dh) = if turns % 2 == 1 { (dest.h, dest.w) } else { (dest.w, dest.h) };
-    let k = (bw / dw).min(bh / dh);
-    let (sw, sh) = (dw * k, dh * k);
-    let src = Rect { x: (bw - sw) / 2.0, y: (bh - sh) / 2.0, w: sw, h: sh };
-    picture(c, bmp, dest, Some(src), turns, 1.0, true);
+    let k = (dw / bw).max(dh / bh);
+    // the bitmap's middle on the tile's, turned and scaled
+    let (cx, cy) = (dest.x + dest.w / 2.0, dest.y + dest.h / 2.0);
+    let (sin, cos) = ((turns % 4) as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+    let (sin, cos) = (sin.round() * k, cos.round() * k);
+    let at = Matrix3x2 { M11: cos, M12: sin, M21: -sin, M22: cos, M31: cx - bw / 2.0 * cos + bh / 2.0 * sin, M32: cy - bw / 2.0 * sin - bh / 2.0 * cos };
+    let look = D2D1_BRUSH_PROPERTIES { opacity, transform: at };
+    let round = D2D1_ROUNDED_RECT { rect: rf(dest), radiusX: radius, radiusY: radius };
+    let rt = c.target();
+    unsafe {
+        // shrinking: the high quality filter avoids the shimmer of thin lines
+        if let Ok(dc) = rt.cast::<ID2D1DeviceContext>() {
+            let how = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            };
+            if let Ok(b) = dc.CreateBitmapBrush(bmp, Some(&how), Some(&look)) {
+                return dc.FillRoundedRectangle(&round, &b);
+            }
+        }
+        let how = D2D1_BITMAP_BRUSH_PROPERTIES {
+            extendModeX: D2D1_EXTEND_MODE_CLAMP,
+            extendModeY: D2D1_EXTEND_MODE_CLAMP,
+            interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+        };
+        if let Ok(b) = rt.CreateBitmapBrush(bmp, Some(&how), Some(&look)) {
+            rt.FillRoundedRectangle(&round, &b);
+        }
+    }
 }
 
 pub fn circle(c: &mut Canvas, cx: f32, cy: f32, r: f32, color: Color) {
@@ -256,6 +287,21 @@ pub fn text_width(c: &mut Canvas, s: &str, size: f32, weight: u32) -> f32 {
     }
 }
 
+/// The app's logo as a picture source, scaled well.
+pub fn png(wic: &IWICImagingFactory, bytes: &[u8]) -> Option<IWICBitmapSource> {
+    unsafe {
+        let stream = wic.CreateStream().ok()?;
+        stream.InitializeFromMemory(bytes).ok()?;
+        let dec = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frame = dec.GetFrame(0).ok()?;
+        let conv = wic.CreateFormatConverter().ok()?;
+        conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        let small = wic.CreateBitmapScaler().ok()?;
+        small.Initialize(&conv, 64, 64, WICBitmapInterpolationModeFant).ok()?;
+        small.cast().ok()
+    }
+}
+
 /// Plume Media's icons (16 × 16, rounded strokes like plume-ui's).
 pub mod ic {
     use plume_ui::icons::{Icon, Part::*};
@@ -280,5 +326,13 @@ pub mod ic {
     icon!(SLIDES, R(1.5, 3.0, 13.0, 10.0, 2.5), P("M6.6 6.1v3.8L9.9 8z"));
     icon!(CC, R(1.5, 3.0, 13.0, 10.0, 2.5), P("M7.1 6.7a1.7 1.7 0 1 0 0 2.6M11.3 6.7a1.7 1.7 0 1 0 0 2.6"));
     icon!(AUDIO, P("M2.5 11V8.6a5.5 5.5 0 0 1 11 0V11"), R(2.0, 9.4, 3.0, 4.2, 1.2), R(11.0, 9.4, 3.0, 4.2, 1.2));
+    icon!(STRIP, R(1.5, 2.5, 13.0, 7.0, 1.8), P("M2 13h2.6M6.7 13h2.6M11.4 13H14"));
+    icon!(
+        CAMERA,
+        P("M5.4 4.2 6.4 2.8h3.2l1 1.4h1.9a1.5 1.5 0 0 1 1.5 1.5v5.8a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5V5.7a1.5 1.5 0 0 1 1.5-1.5z"),
+        C(8.0, 8.4, 2.5)
+    );
+    icon!(CALENDAR, R(2.0, 3.2, 12.0, 10.8, 2.2), P("M2.2 6.6h11.6M5.2 1.9v2.4M10.8 1.9v2.4"));
+    icon!(PLACE, P("M8 14.2s4.6-4.1 4.6-7.6a4.6 4.6 0 0 0-9.2 0C3.4 10.1 8 14.2 8 14.2z"), C(8.0, 6.6, 1.7));
     icon!(EMPTY, R(2.0, 3.0, 12.0, 10.0, 2.5), P("M2.6 11.2 5.8 8l2.8 2.8 1.8-1.8 3 3"), C(10.6, 6.2, 1.1));
 }

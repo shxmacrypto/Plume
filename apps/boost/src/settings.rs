@@ -22,17 +22,14 @@ pub fn data_dir() -> PathBuf {
     DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("plume-boost"))
 }
 
-/// Writes a JSON file through a temporary file renamed over the old one (never half-written).
-pub fn save_json<T: Serialize>(file: &std::path::Path, v: &T) {
+/// Writes a JSON file through a temporary file renamed over the old one (never half-written). False when it could not
+/// be written.
+pub fn save_json<T: Serialize>(file: &std::path::Path, v: &T) -> bool {
     if let Some(d) = file.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     let tmp = file.with_extension("tmp");
-    if let Ok(b) = serde_json::to_vec_pretty(v)
-        && std::fs::write(&tmp, b).is_ok()
-    {
-        let _ = std::fs::rename(&tmp, file);
-    }
+    serde_json::to_vec_pretty(v).is_ok_and(|b| std::fs::write(&tmp, b).is_ok()) && std::fs::rename(&tmp, file).is_ok()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -42,12 +39,14 @@ pub struct Settings {
     pub theme: String,
     /// "system", or the code of a language of Plume ("en", "fr", "de"…; see `plume_ui::lang::ALL`).
     pub lang: String,
-    /// "overview", "tweaks", "cpu", "changes", "settings".
+    /// "overview", "tweaks", "cpu", "gpu", "changes", "settings".
     pub page: String,
     /// "gaming", "balanced", "battery", or "" when the ticks were changed by hand.
     pub profile: String,
     /// The ticked tweaks (kept across a restart as administrator).
     pub ticked: Vec<String>,
+    /// The tweaks switched off again, waiting for Apply (kept across that restart too).
+    pub offs: Vec<String>,
     /// Offer a System Restore point before applying (the switch of the Apply dialog starts on).
     pub restore_point: bool,
     /// Keep a copy of each snapshot with Plume Backup.
@@ -72,6 +71,7 @@ impl Default for Settings {
             page: "overview".into(),
             profile: String::new(),
             ticked: Vec::new(),
+            offs: Vec::new(),
             restore_point: true,
             backup: true,
             gpu_card: String::new(),
@@ -91,13 +91,7 @@ impl Settings {
         std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all(data_dir());
-        let tmp = Self::file().with_extension("tmp");
-        if let Ok(b) = serde_json::to_vec_pretty(self)
-            && std::fs::write(&tmp, b).is_ok()
-        {
-            let _ = std::fs::rename(&tmp, Self::file());
-        }
+        save_json(&Self::file(), self);
     }
 }
 

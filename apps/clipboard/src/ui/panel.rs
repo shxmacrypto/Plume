@@ -1,33 +1,46 @@
 //! The panel: a small window over everything, opened by the shortcut near the text cursor (or the mouse). Typing
-//! searches, the arrows choose, Enter pastes into the window that was in front, Shift+Enter pastes the text
-//! without its formatting, Del removes, 1 to 9 paste at once, Esc closes. A snippet's trigger (";sig") finds it.
+//! searches, the arrows choose (left and right: the kind), Enter pastes into the window that was in front, Shift+Enter
+//! pastes the text without its formatting, Del removes, 1 to 9 paste at once (with Ctrl while searching), Esc closes.
+//! Ctrl+Space (or Ctrl+click) marks several lines, which Enter pastes together. Ctrl+T reads the text of a picture.
+//! Ctrl+E pastes a text changed (upper case, on one line, a link without its trackers): a small menu asks which.
+//! A snippet's trigger (";sig") finds it. On the right, the chosen item whole: the picture, the text, the files.
 
 use super::{Reveal, draw, draw::ic, paint, thumb_key};
 use crate::{
-    i18n::tr,
-    image, input,
+    i18n::{fill, tr},
+    input,
     model::Model,
-    store::{self, Entry, Kind, MASK},
+    store::{self, Entry, Filter, Kind, MASK},
+    transform::{self, Change},
 };
-use plume_ui::{Align, Area, Button, Canvas, Cursor, Cx, Event, Font, Handler, Hits, Mods, PaintCx, Pt, Window, icons, rect};
+use plume_ui::{
+    Align, Area, Btn, Button, Canvas, Cursor, Cx, Event, Font, Handler, Hits, Mods, PaintCx, Pt, Rect, Role, St, Theme, Window, icons,
+    parts::{self, MenuItem},
+    rect,
+};
 use std::{any::Any, cell::RefCell, collections::HashSet, rc::Rc};
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+    UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
     UI::WindowsAndMessaging::{
-        GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-        SetForegroundWindow, SetWindowPos, ShowWindow,
+        GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE,
+        SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, ShowWindow,
     },
 };
 
-pub const PANEL_W: f32 = 400.0;
-pub const PANEL_H: f32 = 480.0;
+pub const PANEL_W: f32 = 680.0;
+pub const PANEL_H: f32 = 470.0;
+/// The list's width; the chosen item is on the right of it.
+const LIST_W: f32 = 372.0;
 const BLINK: usize = 10;
 const PASTE: usize = 11;
 const REVEAL: usize = 12;
-const ROW_H: f32 = 52.0;
-const LIST_Y: f32 = 68.0;
-const FOOT_H: f32 = 34.0;
+const ROW_H: f32 = 48.0;
+const LIST_Y: f32 = 106.0;
+const FOOT_H: f32 = 40.0;
+/// The kinds, in the order of the choices at the top.
+const KINDS: [Filter; 6] = [Filter::All, Filter::Text, Filter::Links, Filter::Images, Filter::Files, Filter::Pinned];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PHit {
@@ -36,6 +49,19 @@ pub enum PHit {
     /// The eye of a sensitive line.
     Reveal(usize),
     Search,
+    /// One of `KINDS`.
+    Kind(usize),
+    Undo,
+    Scrollbar,
+    /// One line of the menu of Ctrl+E.
+    Change(usize),
+}
+
+/// The menu of Ctrl+E: the item, what can be done to its text, the line chosen.
+pub struct Changes {
+    pub id: u64,
+    pub list: Vec<Change>,
+    pub sel: usize,
 }
 
 pub struct Panel {
@@ -45,7 +71,9 @@ pub struct Panel {
     pub sel: usize,
     pub scroll: f32,
     pub list: Vec<Entry>,
-    list_from: (u64, String),
+    list_from: (u64, String, usize),
+    /// The kind shown (its place in `KINDS`).
+    pub kind: usize,
     pub hits: Hits<PHit>,
     pub hover: Option<PHit>,
     pressed: Option<PHit>,
@@ -57,9 +85,18 @@ pub struct Panel {
     pub reveal: Reveal,
     /// A short message in the footer instead of the keys (until the next key).
     pub notice: Option<&'static str>,
+    /// The lines to be pasted together, in the order they were marked.
+    pub marks: Vec<Entry>,
+    pub changes: Option<Changes>,
+    /// Ctrl+Space also says a space: it is not typed.
+    skip_space: bool,
     /// What the last pick did (for the test socket).
     pub last: Option<String>,
     drawn: HashSet<u64>,
+    /// The scroll bar is dragged: where in its thumb.
+    drag: Option<f32>,
+    /// Where the mouse was when the panel opened, until it moves.
+    rest: Option<(i32, i32)>,
     /// Tests: the panel shows without taking the keyboard from the user's window.
     noactivate: bool,
 }
@@ -82,6 +119,11 @@ pub fn anchor() -> (isize, (i32, i32)) {
     }
 }
 
+fn cursor() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.is_ok().then_some((p.x, p.y))
+}
+
 /// Where the panel goes: below the point, inside the screen's work area (above the point if there is no room).
 pub fn place(at: (i32, i32), size: (i32, i32), work: RECT) -> (i32, i32) {
     let (pw, ph) = size;
@@ -102,7 +144,8 @@ impl Panel {
             sel: 0,
             scroll: 0.0,
             list: Vec::new(),
-            list_from: (0, "\u{1}".into()),
+            list_from: (0, "\u{1}".into(), 0),
+            kind: 0,
             hits: Hits::default(),
             hover: None,
             pressed: None,
@@ -112,47 +155,87 @@ impl Panel {
             pending: None,
             reveal: Reveal::default(),
             notice: None,
+            marks: Vec::new(),
+            changes: None,
+            skip_space: false,
             last: None,
             drawn: HashSet::new(),
+            drag: None,
+            rest: None,
             noactivate: std::env::var_os("PLUME_CLIPBOARD_NOACTIVATE").is_some(),
         }
     }
 
     pub fn refresh(&mut self) {
         let m = self.model.borrow();
-        let key = (m.version, self.query.clone());
+        let key = (m.version, self.query.clone(), self.kind);
         if key != self.list_from {
             self.list = m.store.panel(&self.query);
+            let kind = KINDS[self.kind];
+            if kind != Filter::All {
+                // (a snippet is a text)
+                self.list.retain(|e| match e {
+                    Entry::Snippet(_) => kind == Filter::Text,
+                    Entry::Item(id) => m.store.get(*id).is_some_and(|i| i.fits(kind)),
+                });
+            }
+            self.marks.retain(|e| match e {
+                Entry::Snippet(id) => m.store.snippet(*id).is_some(),
+                Entry::Item(id) => m.store.get(*id).is_some(),
+            });
             self.list_from = key;
         }
         self.sel = self.sel.min(self.list.len().saturating_sub(1));
     }
 
     pub fn open(&mut self, target: isize, at: Option<(i32, i32)>, cx: &mut Cx) {
+        // the shortcut again while it is open: it closes, and the window it was opened over has the keyboard again
+        if self.open && target == self.win.hwnd.0 as isize {
+            self.hide(cx);
+            if self.target != 0 && !self.noactivate {
+                let _ = unsafe { SetForegroundWindow(HWND(self.target as _)) };
+            }
+            return;
+        }
         // opened from Plume Clipboard's own window or icon: a pick only goes back on the clipboard
         let main = self.model.borrow().main_hwnd().0 as isize;
         let own = target == main || target == self.win.hwnd.0 as isize;
         self.target = if own { 0 } else { target };
         self.query.clear();
+        self.kind = 0;
+        self.notice = None;
+        self.marks.clear();
+        self.changes = None;
         self.sel = 0;
         self.scroll = 0.0;
         self.open = true;
         self.caret_on = true;
         self.refresh();
-        let s = self.win.scale();
-        let size = ((PANEL_W * s) as i32, (PANEL_H * s) as i32);
         let at = at.unwrap_or_else(|| anchor().1);
         unsafe {
             let mon = MonitorFromPoint(POINT { x: at.0, y: at.1 }, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             let work = if GetMonitorInfoW(mon, &mut mi).as_bool() { mi.rcWork } else { RECT { left: 0, top: 0, right: 1920, bottom: 1080 } };
+            // (its size there: this screen can have another scale than the one it was last on)
+            let (mut dpi, mut dpi_y) = (0, 0);
+            let s = match GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) {
+                Ok(()) => dpi as f32 / 96.0 * plume_ui::window::zoom(),
+                Err(_) => self.win.scale(),
+            };
+            let size = ((PANEL_W * s) as i32, (PANEL_H * s) as i32);
             let (x, y) = place(at, size, work);
             let flags = if self.noactivate { SWP_SHOWWINDOW | SWP_NOACTIVATE } else { SWP_SHOWWINDOW };
             let _ = SetWindowPos(self.win.hwnd, Some(HWND_TOPMOST), x, y, size.0, size.1, flags);
+            // (when the scale changes on the way, Windows gives it another size: said again)
+            let mut now = RECT::default();
+            if GetWindowRect(self.win.hwnd, &mut now).is_ok() && (now.left, now.top, now.right - now.left, now.bottom - now.top) != (x, y, size.0, size.1) {
+                let _ = SetWindowPos(self.win.hwnd, Some(HWND_TOPMOST), x, y, size.0, size.1, flags);
+            }
             if !self.noactivate {
                 let _ = SetForegroundWindow(self.win.hwnd);
             }
         }
+        self.rest = cursor();
         self.model.borrow_mut().note("panel opened");
         cx.timer(BLINK, Some(530));
         cx.repaint();
@@ -163,6 +246,7 @@ impl Panel {
             return;
         }
         self.open = false;
+        self.changes = None;
         self.reveal = Reveal::default();
         self.notice = None;
         unsafe {
@@ -180,12 +264,120 @@ impl Panel {
             Entry::Item(id) => (m.put(id, plain), format!("item #{id}{}", if plain { " plain" } else { "" })),
             Entry::Snippet(id) => (m.put_snippet(id), format!("snippet #{id}")),
         };
-        let paste = m.set.paste;
-        m.note(format!("picked {what}"));
         drop(m);
+        self.paste(ok, what, cx);
+    }
+
+    /// Pastes the marked lines, one under the other.
+    fn pick_marks(&mut self, cx: &mut Cx) {
+        let marks = self.marks.clone();
+        let ok = self.model.borrow_mut().put_together(&marks);
+        self.paste(ok, format!("{} together", marks.len()), cx);
+    }
+
+    /// Marks the line `i` to be pasted with others, or no longer.
+    fn mark(&mut self, i: usize) {
+        let Some(e) = self.list.get(i).copied() else { return };
+        if let Some(at) = self.marks.iter().position(|m| *m == e) {
+            self.marks.remove(at);
+        } else if matches!(e, Entry::Item(id) if self.model.borrow().store.get(id).is_some_and(|i| i.kind == Kind::Image)) {
+            self.notice = Some(tr("Pictures are pasted one at a time"));
+        } else {
+            self.marks.push(e);
+        }
+    }
+
+    /// Opens the menu of what can be done to the chosen text before it is pasted.
+    fn ask_change(&mut self) {
+        let Some(Entry::Item(id)) = self.list.get(self.sel).copied() else { return };
+        let list = match self.model.borrow().store.get(id) {
+            // (a password or a key is pasted as it is, or not at all)
+            Some(it) if matches!(it.kind, Kind::Text | Kind::Link) && it.secret.is_none() => transform::changes(&it.text, plume_ui::lang::current()),
+            _ => Vec::new(),
+        };
+        if list.is_empty() {
+            self.notice = Some(tr("Nothing to change in it"));
+        } else {
+            self.changes = Some(Changes { id, list, sel: 0 });
+            // (a mouse at rest under the menu chooses nothing in it)
+            self.rest = cursor();
+        }
+    }
+
+    fn pick_change(&mut self, k: usize, cx: &mut Cx) {
+        let Some(ch) = self.changes.take() else { return };
+        let Some(change) = ch.list.get(k).copied() else { return };
+        let ok = self.model.borrow_mut().put_changed(ch.id, change);
+        self.paste(ok, format!("item #{} {change:?}", ch.id), cx);
+    }
+
+    /// A key while that menu is open: the arrows and Enter are its own, any other key closes it.
+    fn change_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(ch) = &mut self.changes else { return };
+        let n = ch.list.len();
+        match vk {
+            0x26 => ch.sel = (ch.sel + n - 1) % n,
+            0x28 => ch.sel = (ch.sel + 1) % n,
+            0x0D => {
+                let k = ch.sel;
+                self.pick_change(k, cx);
+            }
+            // (the key, not the sign: a French keyboard writes "&" on its 1)
+            0x31..=0x39 | 0x61..=0x69 => {
+                let k = (vk & 0xf) as usize - 1;
+                if k < n {
+                    self.pick_change(k, cx);
+                }
+            }
+            _ => self.changes = None,
+        }
+        if let Some(ch) = &self.changes {
+            plume_ui::access::say(self.win.hwnd, ch.list[ch.sel].label());
+        }
+        cx.handled();
+        cx.repaint();
+    }
+
+    /// Reads the text of the picture chosen.
+    fn read_sel(&mut self) {
+        if let Some(Entry::Item(id)) = self.list.get(self.sel).copied()
+            && self.model.borrow_mut().read_picture(id)
+        {
+            self.notice = Some(tr("Reading the text…"));
+        }
+    }
+
+    /// What reading a picture gave: said here if the panel is open. `new`: the text, the line then chosen.
+    pub fn text_read(&mut self, words: &'static str, new: Option<u64>, cx: &mut Cx) -> bool {
+        if !self.open {
+            return false;
+        }
+        if let Some(id) = new {
+            self.query.clear();
+            self.kind = 0;
+            self.typed();
+            self.sel = self.list.iter().position(|e| *e == Entry::Item(id)).unwrap_or(0);
+            self.show_sel();
+        }
+        self.notice = Some(words);
+        plume_ui::access::say(self.win.hwnd, words);
+        cx.repaint();
+        true
+    }
+
+    /// What was picked is on the clipboard (`ok`): the panel closes, and it is pasted.
+    fn paste(&mut self, ok: bool, what: String, cx: &mut Cx) {
+        if !ok {
+            // (another program holds the clipboard, or the picture's file is gone)
+            self.notice = Some(tr("Could not copy"));
+            cx.repaint();
+            return;
+        }
+        let paste = self.model.borrow().set.paste;
+        self.model.borrow_mut().note(format!("picked {what}"));
         self.last = Some(what.clone());
         self.hide(cx);
-        if ok && paste && self.target != 0 {
+        if paste && self.target != 0 {
             let target = HWND(self.target as _);
             if input::fake().is_some() {
                 input::paste(target, &what);
@@ -203,7 +395,32 @@ impl Panel {
     fn remove(&mut self, i: usize) {
         if let Some(Entry::Item(id)) = self.list.get(i).copied() {
             self.model.borrow_mut().remove(id);
+            self.notice = Some(tr("Deleted"));
             self.refresh();
+        }
+    }
+
+    /// Brings back what was just deleted, and goes to it.
+    fn undo(&mut self) {
+        let back = self.model.borrow_mut().undo_remove();
+        if let Some(id) = back {
+            self.notice = None;
+            self.refresh();
+            self.sel = self.list.iter().position(|e| *e == Entry::Item(id)).unwrap_or(self.sel);
+            self.show_sel();
+        }
+    }
+
+    /// Opens a link, or the folder of copied files.
+    fn open_sel(&mut self, cx: &mut Cx) {
+        if let Some(Entry::Item(id)) = self.list.get(self.sel).copied()
+            && self.model.borrow().store.get(id).is_some_and(|i| i.can_open())
+        {
+            if self.model.borrow().open_item(id) {
+                self.hide(cx);
+            } else {
+                self.notice = Some(tr("Could not open it"));
+            }
         }
     }
 
@@ -233,6 +450,11 @@ impl Panel {
         }
     }
 
+    fn set_kind(&mut self, k: usize) {
+        self.kind = k;
+        self.typed();
+    }
+
     fn typed(&mut self) {
         self.notice = None;
         self.sel = 0;
@@ -242,9 +464,45 @@ impl Panel {
     }
 
     pub fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
+        // (a key held alone is not an answer to the message)
+        if matches!(vk, 0x10..=0x12) {
+            return;
+        }
+        // (AltGr writes: it is no shortcut, whichever way it is told)
+        let ctrl = mods.ctrl && !mods.alt;
         self.notice = None;
+        self.skip_space = false;
+        if self.changes.is_some() {
+            return self.change_key(vk, cx);
+        }
         let n = self.list.len();
         match vk {
+            // Ctrl+1 to Ctrl+9: that line, whatever is typed
+            0x31..=0x39 if ctrl => return self.pick(vk as usize - 0x31, mods.shift, cx),
+            0x25 => self.set_kind((self.kind + KINDS.len() - 1) % KINDS.len()),
+            0x27 => self.set_kind((self.kind + 1) % KINDS.len()),
+            0x5A if ctrl => self.undo(),
+            0x0D if ctrl => self.open_sel(cx),
+            // Ctrl+Space: with others
+            0x20 if ctrl => {
+                self.skip_space = true;
+                let before = self.marks.len();
+                self.mark(self.sel);
+                if self.marks.len() > before {
+                    self.sel = (self.sel + 1).min(n.saturating_sub(1));
+                }
+            }
+            0x54 if ctrl => self.read_sel(),
+            0x45 if ctrl => {
+                self.ask_change();
+                if let Some(ch) = &self.changes {
+                    plume_ui::access::say(self.win.hwnd, ch.list[0].label());
+                    cx.handled();
+                    cx.repaint();
+                    return;
+                }
+            }
+            0x1B if !self.marks.is_empty() => self.marks.clear(),
             0x1B => self.hide(cx),
             0x26 => self.sel = self.sel.saturating_sub(1),
             0x28 => self.sel = (self.sel + 1).min(n.saturating_sub(1)),
@@ -252,10 +510,11 @@ impl Panel {
             0x22 => self.sel = (self.sel + 7).min(n.saturating_sub(1)),
             0x24 => self.sel = 0,
             0x23 => self.sel = n.saturating_sub(1),
+            0x0D if !self.marks.is_empty() => self.pick_marks(cx),
             0x0D => self.pick(self.sel, mods.shift, cx),
             0x2E => self.remove(self.sel),
             0x08 => {
-                if mods.ctrl {
+                if ctrl {
                     self.query.clear();
                 } else {
                     self.query.pop();
@@ -263,15 +522,30 @@ impl Panel {
                 self.typed();
             }
             // Ctrl+P: pin or unpin
-            0x50 if mods.ctrl => self.toggle_pin(self.sel),
+            0x50 if ctrl => self.toggle_pin(self.sel),
             _ => return,
         }
         self.show_sel();
+        // (the keyboard is on the panel itself: a screen reader hears the line chosen)
+        if self.open && self.sel < self.list.len() {
+            let words = self.name_of(self.sel);
+            plume_ui::access::say(self.win.hwnd, &words);
+        }
         cx.handled();
         cx.repaint();
     }
 
     pub fn char(&mut self, ch: char, cx: &mut Cx) {
+        if std::mem::take(&mut self.skip_space) && ch == ' ' {
+            return;
+        }
+        if let Some(menu) = &self.changes {
+            // its lines are numbered too
+            if let Some(d) = ch.to_digit(10).filter(|d| (1..=menu.list.len() as u32).contains(d)) {
+                self.pick_change(d as usize - 1, cx);
+            }
+            return;
+        }
         // 1 to 9 with nothing typed: that line at once
         if self.query.is_empty()
             && let Some(d) = ch.to_digit(10).filter(|d| *d >= 1)
@@ -279,9 +553,36 @@ impl Panel {
             self.pick(d as usize - 1, false, cx);
             return;
         }
+        if ch.is_control() {
+            return;
+        }
         self.query.push(ch);
         self.typed();
         cx.repaint();
+    }
+
+    /// The person moved the mouse since the panel opened (Windows also says "moved" when a window appears under it).
+    fn moved(&mut self) -> bool {
+        if self.rest.is_some() && self.rest == cursor() {
+            return false;
+        }
+        self.rest = None;
+        true
+    }
+
+    fn st(&self, h: &PHit) -> St {
+        St::of(h, self.hover.as_ref(), self.pressed.as_ref())
+    }
+
+    /// What a line says first.
+    fn name_of(&self, i: usize) -> String {
+        let m = self.model.borrow();
+        match self.list.get(i) {
+            Some(Entry::Snippet(id)) => m.store.snippet(*id).map(|s| s.name.clone()),
+            Some(Entry::Item(id)) => m.store.get(*id).map(|it| paint::words(it, store::now(), 0, false).0),
+            None => None,
+        }
+        .unwrap_or_default()
     }
 
     fn paint_all(&mut self, c: &mut Canvas, cx: &PaintCx) {
@@ -289,130 +590,127 @@ impl Panel {
         let model = self.model.clone();
         let m = model.borrow();
         let t = m.theme.clone();
+        c.skin(&t);
         let (w, h) = (cx.w, cx.h);
         self.hits.clear();
         c.clear(t.bg);
         c.stroke_round(rect(0.5, 0.5, w - 1.0, h - 1.0), 8.0, t.ring, 1.0);
         // the search
-        let sr = rect(16.0, 16.0, w - 32.0, 40.0);
-        c.fill_round(sr, sr.h / 2.0, t.fill);
-        c.icon(&icons::SEARCH, rect(sr.x + 14.0, sr.y + 12.0, 16.0, 16.0), t.t3);
-        let tx = sr.x + 40.0;
+        let sr = rect(14.0, 14.0, w - 28.0, 38.0);
+        c.field(sr, tr("Search, or type a snippet's ;trigger"), true, St::default(), &PHit::Search);
+        c.icon(&icons::SEARCH, rect(sr.x + 13.0, sr.y + 11.0, 16.0, 16.0), t.t3);
+        let tx = sr.x + 39.0;
+        let room = sr.w - 52.0;
+        let mut at = tx;
         if self.query.is_empty() {
-            c.text(tr("Search, or type a snippet's ;trigger"), rect(tx, sr.y, sr.w - 52.0, sr.h), Font::Body, t.t3, Align::Left);
+            c.text(tr("Search, or type a snippet's ;trigger"), rect(tx + 4.0, sr.y, room, sr.h), Font::Body, t.t3, Align::Left);
         } else {
-            draw::text(c, &self.query, rect(tx, sr.y, sr.w - 52.0, sr.h), 14.0, 400, t.t1, Align::Left);
+            // (the end of what is typed stays in sight)
+            let qw = c.text_width(&self.query, Font::Title).ceil() + 1.0;
+            c.clip(rect(tx, sr.y, room, sr.h));
+            c.text(&self.query, rect(tx - (qw - room + 4.0).max(0.0), sr.y, qw + 2.0, sr.h), Font::Title, t.t1, Align::Left);
+            c.unclip();
+            at = tx + qw.min(room - 4.0);
         }
         if self.caret_on && self.open {
-            let qw = if self.query.is_empty() { 0.0 } else { draw_width(c, &self.query) };
-            c.fill(rect((tx + qw + 1.0).min(sr.right() - 16.0), sr.y + 11.0, 1.5, 18.0), t.accent);
+            c.fill(rect(at + 1.0, sr.y + 10.0, 1.5, 18.0), t.accent);
         }
         self.hits.add(sr, PHit::Search);
-        // the lines
-        let area = rect(0.0, LIST_Y, w, h - LIST_Y - FOOT_H);
-        let max = (self.list.len() as f32 * ROW_H - area.h).max(0.0);
-        self.scroll = self.scroll.clamp(0.0, max);
-        c.clip(area);
-        if self.list.is_empty() {
-            let msg = if self.query.is_empty() { tr("Nothing copied yet") } else { tr("Nothing found") };
-            c.text(msg, rect(0.0, area.y + 40.0, w, 24.0), Font::Body, t.t3, Align::Center);
+        // the kinds
+        let labels = [tr("All"), tr("Text"), tr("Links"), tr("Pictures"), tr("Files"), tr("Pinned")];
+        let ids: Vec<PHit> = (0..labels.len()).map(PHit::Kind).collect();
+        let hot = ids.iter().position(|h| self.hover.as_ref() == Some(h));
+        let kw = c.choices_w(&labels).min(w - 28.0);
+        for (r, id) in c.choices(rect(14.0, 62.0, kw, parts::BTN_H), &labels, self.kind, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
         }
+        // the lines
+        let area = rect(0.0, LIST_Y, LIST_W, h - LIST_Y - FOOT_H);
+        let content = self.list.len() as f32 * ROW_H;
+        self.scroll = self.scroll.clamp(0.0, (content - area.h).max(0.0));
         let now = store::now();
         let secs = m.set.secret_secs();
+        if self.list.is_empty() {
+            let (msg, icon) =
+                if self.query.is_empty() && self.kind == 0 { (tr("Nothing copied yet"), &ic::BOARD) } else { (tr("Nothing found"), &icons::SEARCH) };
+            c.empty(rect(0.0, LIST_Y, w, area.h), icon, msg, "");
+        } else {
+            c.vline(LIST_W, LIST_Y, area.h, t.sep);
+        }
+        c.clip(area);
         let first = (self.scroll / ROW_H) as usize;
         let last = (((self.scroll + area.h) / ROW_H).ceil() as usize).min(self.list.len());
         let list = self.list.clone();
         for (i, e) in list.iter().enumerate().take(last).skip(first) {
-            let r = rect(12.0, area.y + i as f32 * ROW_H - self.scroll, w - 24.0, ROW_H - 4.0);
+            let r = rect(8.0, area.y + i as f32 * ROW_H - self.scroll, LIST_W - 16.0, ROW_H - 2.0);
             let hit = PHit::Row(i);
             let on = i == self.sel;
-            // the chosen line: the accent at 16 %, its icon in the accent
-            let icon_ink = if on { draw::accent_ink(&t) } else { t.t2 };
-            if on {
-                c.fill_round(r, 10.0, draw::selection(&t));
-            } else if self.hover == Some(hit.clone()) {
-                c.fill_round(r, 10.0, t.hover);
+            let name = match e {
+                Entry::Snippet(id) => m.store.snippet(*id).map(|s| s.name.clone()),
+                Entry::Item(id) => m.store.get(*id).map(|it| paint::words(it, now, secs, false).0),
+            };
+            c.list_row(r, &name.unwrap_or_default(), self.st(&hit).on(on), on, &hit);
+            self.hits.add(r.intersect(&area), hit);
+            if let Some(k) = self.marks.iter().position(|m| m == e) {
+                // marked: its place in what will be pasted
+                let b = rect(r.x + 4.0, r.y + (r.h - 20.0) / 2.0, 20.0, 20.0);
+                c.fill_round(b, 10.0, t.accent);
+                c.text(&(k + 1).to_string(), b, Font::SmallBold, parts::ink_on(t.accent), Align::Center);
+            } else if i < 9 {
+                c.text(&(i + 1).to_string(), rect(r.x + 6.0, r.y, 16.0, r.h), Font::SmallBold, if on { t.t1 } else { t.t3 }, Align::Center);
             }
-            self.hits.add(r, hit);
-            if i < 9 {
-                let b = rect(r.x + 8.0, r.y + (r.h - 20.0) / 2.0, 20.0, 20.0);
-                c.fill_round(b, 6.0, t.fill);
-                c.text(&(i + 1).to_string(), b, Font::SmallBold, t.t2, Align::Center);
-            }
-            let tile = rect(r.x + 36.0, r.y + (r.h - 34.0) / 2.0, 34.0, 34.0);
-            let tx = tile.right() + 12.0;
-            let tw = r.right() - tx - 40.0;
+            let tile = rect(r.x + 28.0, r.y + (r.h - 34.0) / 2.0, 34.0, 34.0);
+            let tx = tile.right() + 10.0;
+            let mut right = r.right() - 10.0;
             match e {
                 Entry::Snippet(id) => {
                     let Some(s) = m.store.snippet(*id) else { continue };
                     c.fill_round(tile, 9.0, t.fill);
-                    c.icon(&ic::SNIPPET, tile.centered(16.0, 16.0), icon_ink);
-                    let nw = c.text_width(&s.name, Font::BodyBold).min(tw * 0.6);
-                    c.text(&s.name, rect(tx, r.y + 7.0, nw + 2.0, 20.0), Font::BodyBold, t.t1, Align::Left);
-                    c.text(&s.trigger, rect(tx + nw + 8.0, r.y + 7.0, tw - nw - 8.0, 20.0), Font::SmallBold, draw::accent_ink(&t), Align::Left);
-                    let preview = s.text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    c.text(&preview, rect(tx, r.y + 27.0, tw, 18.0), Font::Small, t.t3, Align::Left);
+                    c.icon(&ic::SNIPPET, tile.centered(16.0, 16.0), t.t2);
+                    let nw = c.text_width(&s.name, Font::BodyBold).ceil().min((right - tx) * 0.6) + 2.0;
+                    c.text(&s.name, rect(tx, r.y + 4.0, nw, 20.0), Font::BodyBold, t.t1, Align::Left);
+                    c.text(&s.trigger, rect(tx + nw + 8.0, r.y + 4.0, right - tx - nw - 8.0, 20.0), Font::SmallBold, draw::accent_ink(&t), Align::Left);
+                    let preview = s.text.split_whitespace().take(40).collect::<Vec<_>>().join(" ");
+                    c.text(&preview, rect(tx, r.y + 23.0, right - tx, 18.0), Font::Small, t.t3, Align::Left);
                 }
                 Entry::Item(id) => {
                     let Some(it) = m.store.get(*id) else { continue };
-                    if it.kind == Kind::Image {
-                        c.fill_round(tile, 8.0, t.fill);
-                        let (iw, ih) = image::fit(it.w, it.h, 34);
-                        let dir = m.dir.clone();
-                        let item = *id;
-                        c.image(thumb_key(item), tile.centered(iw as f32, ih as f32), 1.0, || {
-                            store::read_image(&dir, item, true).and_then(|p| image::drawable(&p))
-                        });
-                        self.drawn.insert(item);
-                    } else {
-                        c.fill_round(tile, 9.0, t.fill);
-                        c.icon(it.secret.map_or(paint::kind_icon(it.kind), paint::secret_icon), tile.centered(16.0, 16.0), icon_ink);
-                    }
-                    let pr = rect(r.right() - 34.0, r.y + (r.h - 28.0) / 2.0, 28.0, 28.0);
-                    if let Some(sec) = it.secret {
-                        // sensitive: its kind and dots; the eye shows it while held (or a moment after a click)
-                        let shown = self.reveal.shown(it.id);
-                        let label = paint::secret_label(sec);
-                        let lw = c.text_width(label, Font::BodyBold).min(tw * 0.5);
-                        c.text(label, rect(tx, r.y + 7.0, lw + 2.0, 20.0), Font::BodyBold, t.t1, Align::Left);
-                        let (value, ink) = if shown { (it.preview_real(120), t.t1) } else { (MASK.to_string(), t.t2) };
-                        c.text(&value, rect(tx + lw + 10.0, r.y + 7.0, tw - lw - 10.0, 20.0), Font::Body, ink, Align::Left);
-                        c.text(&paint::meta(it, now, secs), rect(tx, r.y + 27.0, tw, 18.0), Font::Small, t.t3, Align::Left);
-                        let rhit = PHit::Reveal(i);
-                        if self.hover == Some(rhit.clone()) || shown {
-                            c.fill_round(pr, 14.0, t.hover);
-                        }
-                        let (icon, eye) = if shown { (&ic::EYE_OFF, draw::accent_ink(&t)) } else { (&ic::EYE, t.t2) };
-                        c.icon(icon, pr.centered(15.0, 15.0), eye);
-                        self.hits.add(pr, rhit);
-                        continue;
-                    }
-                    let (title, ink) = match it.kind {
-                        Kind::Image => (format!("{} · {} × {}", tr("Picture"), it.w, it.h), t.t1),
-                        Kind::Link => (it.preview(160), draw::accent_ink(&t)),
-                        _ => (it.preview(160), t.t1),
-                    };
-                    c.text(&title, rect(tx, r.y + 7.0, tw, 20.0), Font::Body, ink, Align::Left);
-                    c.text(&paint::meta(it, now, secs), rect(tx, r.y + 27.0, tw, 18.0), Font::Small, t.t3, Align::Left);
-                    let phit = PHit::Pin(i);
+                    paint::tile(c, &t, it, tile, &m.dir);
+                    self.drawn.insert(*id);
                     if it.pin.is_some() {
-                        c.icon_fill(&icons::PIN, pr.centered(14.0, 14.0), draw::accent_ink(&t));
-                        self.hits.add(pr, phit);
-                    } else if self.hover.as_ref().is_some_and(|h| *h == PHit::Row(i) || *h == phit) {
-                        if self.hover == Some(phit.clone()) {
-                            c.fill_round(pr, 14.0, t.hover);
-                        }
-                        c.icon(&icons::PIN, pr.centered(14.0, 14.0), t.t2);
-                        self.hits.add(pr, phit);
+                        c.icon(&icons::PIN, rect(right - 14.0, r.y + (r.h - 14.0) / 2.0, 14.0, 14.0), draw::accent_ink(&t));
+                        right -= 22.0;
                     }
+                    let (title, sub) = paint::words(it, now, secs, false);
+                    let ink = if it.kind == Kind::Link && it.secret.is_none() { draw::accent_ink(&t) } else { t.t1 };
+                    c.text(&title, rect(tx, r.y + 4.0, right - tx, 20.0), Font::BodyBold, ink, Align::Left);
+                    // a text that is only one line: where it comes from says more than its length
+                    let o = m.origin(&it.app);
+                    let from = if o.name.is_empty() { paint::when(it, now) } else { format!("{}  ·  {}", o.name, paint::when(it, now)) };
+                    let sub = if it.secret.is_some() || it.kind == Kind::Image { sub } else { from };
+                    c.text(&sub, rect(tx, r.y + 23.0, right - tx, 18.0), Font::Small, t.t3, Align::Left);
                 }
             }
         }
         c.unclip();
-        // what the keys do
-        c.hline(0.0, h - FOOT_H, w, t.sep);
-        let foot = self.notice.unwrap_or(tr("Enter paste · Shift+Enter plain text · Del remove · Esc close"));
-        c.text(foot, rect(10.0, h - FOOT_H, w - 20.0, FOOT_H), Font::Small, if self.notice.is_some() { t.orange } else { t.t3 }, Align::Center);
+        let mut st = self.st(&PHit::Scrollbar);
+        st.down |= self.drag.is_some();
+        if let Some(r) = c.scroll_bar(area, content, self.scroll, st, &PHit::Scrollbar) {
+            self.hits.add(r, PHit::Scrollbar);
+        }
+        if let Some(e) = list.get(self.sel) {
+            self.paint_whole(c, &t, *e, rect(LIST_W, LIST_Y, w - LIST_W, area.h), &m, now);
+        }
+        self.paint_foot(c, &t, w, h, &m);
+        if let Some(ch) = &self.changes {
+            let nums: Vec<String> = (1..=ch.list.len()).map(|n| n.to_string()).collect();
+            let items: Vec<MenuItem> = ch.list.iter().zip(&nums).map(|(l, n)| MenuItem { keys: n, ..MenuItem::new(l.label()) }).collect();
+            let ids: Vec<PHit> = (0..items.len()).map(PHit::Change).collect();
+            let y = (area.y + (self.sel + 1) as f32 * ROW_H - self.scroll).clamp(area.y, area.bottom());
+            for (r, id) in c.menu(Pt { x: 62.0, y }, (w, h), &items, Some(ch.sel), &ids).into_iter().zip(ids) {
+                self.hits.add(r, id);
+            }
+        }
         drop(m);
         // thumbnails of removed items
         let m = model.borrow();
@@ -424,11 +722,152 @@ impl Panel {
             keep
         });
     }
-}
 
-fn draw_width(c: &mut Canvas, s: &str) -> f32 {
-    // the query is drawn at 14 px: Body (13 px) measured and scaled
-    c.text_width(s, Font::Body) * 14.0 / 13.0
+    /// The chosen item, whole, and what is known of it.
+    fn paint_whole(&mut self, c: &mut Canvas, t: &Theme, e: Entry, r: Rect, m: &Model, now: u64) {
+        let q = rect(r.x + 16.0, r.y + 2.0, r.w - 30.0, r.h - 12.0);
+        let body = rect(q.x, q.y, q.w, q.h - 52.0);
+        c.card(body);
+        let inner = body.inset(12.0);
+        // (a long text is cut where the card ends: only its start is laid out)
+        let block = |c: &mut Canvas, s: &str, ink| {
+            let s: String = s.chars().take(2400).collect::<String>().replace('\t', "    ");
+            c.clip(inner);
+            c.text_block(s.trim_matches(['\n', '\r']), rect(inner.x, inner.y, inner.w, 4000.0), Font::Body, ink);
+            c.unclip();
+        };
+        let y = body.bottom() + 8.0;
+        let Entry::Item(id) = e else {
+            if let Entry::Snippet(id) = e
+                && let Some(s) = m.store.snippet(id)
+            {
+                block(c, &s.text, t.t1);
+                c.text(&s.name, rect(q.x, y, q.w, 20.0), Font::SmallBold, t.t1, Align::Left);
+                c.text(&s.trigger, rect(q.x, y + 20.0, q.w, 20.0), Font::Small, t.t2, Align::Left);
+            }
+            return;
+        };
+        let Some(it) = m.store.get(id) else { return };
+        let mut right = q.right();
+        if let Some(sec) = it.secret {
+            // sensitive: its kind and dots; the eye shows it while held (or a moment after a click)
+            let shown = self.reveal.shown(id);
+            let k = inner.centered(40.0, 40.0).offset(0.0, -46.0);
+            c.icon(paint::secret_icon(sec), k.centered(28.0, 28.0), t.t2);
+            c.text(paint::secret_label(sec), rect(inner.x, k.bottom() + 2.0, inner.w, 22.0), Font::Title, t.t1, Align::Center);
+            let value = if shown { it.preview_real(120) } else { MASK.to_string() };
+            c.secret(|c| c.text(&value, rect(inner.x, k.bottom() + 26.0, inner.w, 22.0), Font::Body, if shown { t.t1 } else { t.t2 }, Align::Center));
+            let hit = PHit::Reveal(self.sel);
+            let b = rect(inner.x + (inner.w - 32.0) / 2.0, k.bottom() + 54.0, 32.0, 32.0);
+            c.btn(b, &Btn::round(if shown { &ic::EYE_OFF } else { &ic::EYE }, tr("Hold to show it")), self.st(&hit).on(shown), &hit);
+            self.hits.add(b, hit);
+        } else {
+            match it.kind {
+                Kind::Image => {
+                    paint::picture(c, it, inner, &m.dir);
+                    c.note(inner, Role::Text, tr("Picture"), St::default(), &("whole", id));
+                }
+                Kind::Files => {
+                    let list: Vec<&str> = it.files.iter().take(40).map(String::as_str).collect();
+                    block(c, &list.join("\n"), t.t1);
+                }
+                _ => block(c, &it.text, t.t1),
+            }
+        }
+        // its pin, on the right of what is known of it
+        let hit = PHit::Pin(self.sel);
+        let b = rect(right - 32.0, y + 4.0, 32.0, 32.0);
+        let on = it.pin.is_some();
+        c.btn(b, &Btn::round(&icons::PIN, if on { tr("Unpin") } else { tr("Pin") }), self.st(&hit).on(on), &hit);
+        self.hits.add(b, hit);
+        right -= 40.0;
+        let o = m.origin(&it.app);
+        let mut x = q.x;
+        if !o.name.is_empty() {
+            x += draw::origin(c, &o, rect(x, y, right - x, 20.0), t.t1) + 8.0;
+        }
+        c.text(&paint::when(it, now), rect(x, y, (right - x).max(0.0), 20.0), Font::Small, t.t3, Align::Left);
+        c.text(&paint::facts(it, now, m.set.secret_secs()), rect(q.x, y + 20.0, right - q.x, 20.0), Font::Small, t.t2, Align::Left);
+    }
+
+    /// What the keys do, or a short message.
+    fn paint_foot(&mut self, c: &mut Canvas, t: &Theme, w: f32, h: f32, m: &Model) {
+        let fy = h - FOOT_H;
+        let cy = fy + FOOT_H / 2.0;
+        c.hline(0.0, fy, w, t.sep);
+        if let Some(words) = self.notice {
+            let tw = c.text_width(words, Font::BodyBold).ceil() + 2.0;
+            c.text(words, rect(16.0, fy, tw, FOOT_H), Font::BodyBold, t.t1, Align::Left);
+            if m.can_undo() && words == tr("Deleted") {
+                let hit = PHit::Undo;
+                let b = Btn::new(tr("Undo"));
+                let r = rect(16.0 + tw + 12.0, cy - 14.0, c.btn_w(&b), parts::BTN_SMALL_H);
+                c.btn(r, &b, self.st(&hit), &hit);
+                self.hits.add(r, hit);
+                draw::cap(c, t, r.right() + 12.0, cy, "Ctrl+Z", "");
+            }
+            return;
+        }
+        let it = match self.list.get(self.sel) {
+            Some(Entry::Item(id)) => m.store.get(*id),
+            _ => None,
+        };
+        let mut x = 14.0;
+        let mut keys: Vec<(&str, &str)> = vec![];
+        if !self.marks.is_empty() {
+            let words = fill(tr("{n} chosen"), &[&self.marks.len().to_string()]);
+            let tw = c.text_width(&words, Font::BodyBold).ceil() + 2.0;
+            c.text(&words, rect(16.0, fy, tw, FOOT_H), Font::BodyBold, t.t1, Align::Left);
+            x = 16.0 + tw + 16.0;
+            keys.push(("\u{21b5}", if m.set.paste { tr("Paste together") } else { tr("Copy together") }));
+            keys.push((tr("Ctrl+Space"), tr("Choose")));
+            keys.push((tr("Esc"), tr("Choose none")));
+        } else if !self.list.is_empty() {
+            keys.push(("\u{21b5}", if m.set.paste { tr("Paste") } else { tr("Copy") }));
+            if it.is_some_and(|i| i.html.is_some() || i.rtf.is_some() || i.kind == Kind::Files) {
+                keys.push(("Shift+\u{21b5}", tr("Plain text")));
+            }
+            if let Some(i) = it.filter(|i| i.can_open()) {
+                keys.push(("Ctrl+\u{21b5}", if i.kind == Kind::Link { tr("Open the link") } else { tr("Show in its folder") }));
+            }
+            if it.is_some_and(|i| i.kind == Kind::Image) {
+                keys.push(("Ctrl+T", tr("Copy its text")));
+            } else {
+                keys.push((tr("Ctrl+Space"), tr("Choose several")));
+                if it.is_some_and(|i| matches!(i.kind, Kind::Text | Kind::Link) && i.secret.is_none()) {
+                    keys.push(("Ctrl+E", tr("Paste changed")));
+                }
+            }
+        }
+        if self.marks.is_empty() {
+            keys.push(("\u{2190} \u{2192}", tr("Kind")));
+        }
+        if !self.list.is_empty() && self.marks.is_empty() {
+            keys.push((if self.query.is_empty() { "1-9" } else { "Ctrl+1-9" }, tr("Paste that line")));
+            if it.is_some() {
+                keys.push((tr("Del"), tr("Delete")));
+            }
+        }
+        for (k, label) in keys {
+            if x + draw::cap_w(c, k, label) > w - 10.0 {
+                break;
+            }
+            x = draw::cap(c, t, x, cy, k, label);
+        }
+    }
+
+    /// The scroll bar's thumb: its top and its height.
+    fn thumb(&self) -> (f32, f32) {
+        let (v, content) = (self.view_h(), self.list.len() as f32 * ROW_H);
+        let h = (v * v / content.max(1.0)).max(36.0);
+        (LIST_Y + (v - h) * self.scroll / (content - v).max(1.0), h)
+    }
+
+    fn drag_to(&mut self, y: f32) {
+        let (v, content) = (self.view_h(), self.list.len() as f32 * ROW_H);
+        let h = self.thumb().1;
+        self.scroll = ((y - LIST_Y - self.drag.unwrap_or(0.0)) / (v - h).max(1.0)).clamp(0.0, 1.0) * (content - v).max(0.0);
+    }
 }
 
 impl Handler for Panel {
@@ -438,10 +877,24 @@ impl Handler for Panel {
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
+            Event::MouseMove { p, .. } if self.drag.is_some() => {
+                self.drag_to(p.y);
+                cx.repaint();
+            }
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
                 if h != self.hover {
-                    if let Some(PHit::Row(i)) = h {
+                    // (not when the panel opens under a mouse at rest: the first line stays chosen)
+                    if self.changes.is_some() {
+                        if let Some(PHit::Change(i)) = h
+                            && self.moved()
+                            && let Some(ch) = &mut self.changes
+                        {
+                            ch.sel = i;
+                        }
+                    } else if let Some(PHit::Row(i)) = h
+                        && self.moved()
+                    {
                         self.sel = i;
                     }
                     self.hover = h;
@@ -454,10 +907,23 @@ impl Handler for Panel {
             }
             Event::MouseDown { p, button: Button::Left, .. } => {
                 self.pressed = self.hits.at(p).cloned();
+                if self.changes.is_some() && !matches!(self.pressed, Some(PHit::Change(_))) {
+                    // (a click beside the menu only closes it)
+                    self.changes = None;
+                    self.pressed = None;
+                    cx.repaint();
+                }
                 if let Some(PHit::Reveal(i)) = self.pressed
                     && let Some(Entry::Item(id)) = self.list.get(i).copied()
                 {
                     self.reveal.press(id);
+                    cx.repaint();
+                }
+                if self.pressed == Some(PHit::Scrollbar) {
+                    let (y, h) = self.thumb();
+                    self.drag = Some(if (y..y + h).contains(&p.y) { p.y - y } else { h / 2.0 });
+                    self.drag_to(p.y);
+                    cx.capture(true);
                     cx.repaint();
                 }
             }
@@ -465,19 +931,32 @@ impl Handler for Panel {
                 if self.reveal.held() && self.reveal.release() {
                     cx.timer(REVEAL, Some(200));
                 }
+                if self.drag.take().is_some() {
+                    cx.capture(false);
+                }
                 let up = self.hits.at(p).cloned();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
                 {
                     match a {
+                        // with Ctrl, or once others are marked: with them
+                        PHit::Row(i) if mods.ctrl || !self.marks.is_empty() => {
+                            self.notice = None;
+                            self.sel = i;
+                            self.mark(i);
+                        }
                         PHit::Row(i) => self.pick(i, mods.shift, cx),
                         PHit::Pin(i) => self.toggle_pin(i),
-                        PHit::Reveal(_) | PHit::Search => {}
+                        PHit::Kind(k) => self.set_kind(k),
+                        PHit::Undo => self.undo(),
+                        PHit::Change(k) => self.pick_change(k, cx),
+                        PHit::Reveal(_) | PHit::Search | PHit::Scrollbar => {}
                     }
                 }
                 cx.repaint();
             }
             Event::MouseDown { p, button: Button::Right, .. } => {
+                self.changes = None;
                 if let Some(PHit::Row(i)) = self.hits.at(p).cloned() {
                     self.toggle_pin(i);
                     cx.repaint();
@@ -503,7 +982,13 @@ impl Handler for Panel {
             Event::Timer(PASTE) => {
                 cx.timer(PASTE, None);
                 if let Some(what) = self.pending.take() {
-                    input::paste(HWND(self.target as _), &what);
+                    // only into the window the panel was opened over: if another one came in front meanwhile, the
+                    // item stays on the clipboard and nothing is pasted
+                    if unsafe { GetForegroundWindow() }.0 as isize == self.target {
+                        input::paste(HWND(self.target as _), &what);
+                    } else {
+                        self.model.borrow_mut().note(format!("paste skipped: another window in front ({what})"));
+                    }
                 }
             }
             Event::Resized | Event::Scale | Event::SystemTheme => cx.repaint(),
@@ -518,8 +1003,8 @@ impl Handler for Panel {
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(PHit::Row(_) | PHit::Pin(_) | PHit::Reveal(_)) => Cursor::Hand,
-            _ => Cursor::Arrow,
+            Some(PHit::Search | PHit::Scrollbar) | None => Cursor::Arrow,
+            Some(_) => Cursor::Hand,
         }
     }
 

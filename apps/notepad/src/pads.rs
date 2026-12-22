@@ -8,9 +8,12 @@ use crate::{
     store::Pad,
     sys,
     text::Doc,
-    ui::draw::{self, ic},
+    ui::draw::ic,
 };
-use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, icons, rect, window};
+use plume_ui::{
+    Align, Area, Btn, Button, Canvas, Color, Cursor, Cx, Event, Font, Handler, Hits, PaintCx, Pt, Rect, Role, St, Theme, Tone, Window, icons, parts, rect,
+    window,
+};
 use std::{any::Any, cell::RefCell, rc::Rc};
 
 pub const BAR_H: f32 = 34.0;
@@ -114,6 +117,7 @@ impl PadView {
             line: Color::TRANSPARENT,
             sel: t.accent.fade(if t.dark { 0.4 } else { 0.3 }),
             caret: ink,
+            wrong: Color::TRANSPARENT,
             found: Color::TRANSPARENT,
             found_cur: Color::TRANSPARENT,
             bar: ink.fade(0.18),
@@ -122,11 +126,12 @@ impl PadView {
         (k, bar, Color::hex(BAR_INK), t)
     }
 
-    fn btn(&mut self, c: &mut Canvas, icon: &plume_ui::icons::Icon, r: Rect, hit: PadHit, ink: Color, on: bool) {
-        if self.hover == Some(hit) || on {
-            c.fill_round(r, r.h / 2.0, ink.fade(if self.pressed == Some(hit) { 0.18 } else { 0.1 }));
-        }
-        c.icon(icon, r.centered(16.0, 16.0), if on { ink } else { ink.fade(0.72) });
+    fn st(&self, hit: PadHit) -> St {
+        St::of(&hit, self.hover.as_ref(), self.pressed.as_ref())
+    }
+
+    fn btn(&mut self, c: &mut Canvas, icon: &plume_ui::icons::Icon, r: Rect, hit: PadHit, name: &str, on: bool) {
+        c.btn(r, &Btn::round(icon, name), self.st(hit).on(on), &hit);
         self.hits.add(r, hit);
     }
 
@@ -206,6 +211,34 @@ impl PadView {
         });
     }
 
+    /// Cut, copy, paste: the menu of a right click in the text.
+    fn text_menu(&mut self, p: Pt, cx: &mut Cx) {
+        let at = self.win.to_screen(p);
+        let none = self.ed.doc.sel.is_empty();
+        let entry =
+            |id: u16, name: &'static str, key: &str, off: bool| sys::Item { disabled: off, ..sys::item(id as u32, format!("{}\tCtrl+{key}", tr(name))) };
+        // (the commands are the keys' own)
+        let items = vec![
+            entry(0x58, "Cut", "X", none),
+            entry(0x43, "Copy", "C", none),
+            entry(0x56, "Paste", "V", false),
+            sys::sep(),
+            entry(0x41, "Select all", "A", false),
+        ];
+        cx.after(move |w| {
+            let vk = sys::popup(w.hwnd, &items, Some(at), false) as u16;
+            w.with(|h, cx| {
+                if let Some(p) = with_pad(h)
+                    && vk != 0
+                {
+                    p.ed.key(vk, plume_ui::Mods { ctrl: true, shift: false, alt: false }, p.win);
+                    p.sync();
+                    cx.repaint();
+                }
+            });
+        });
+    }
+
     fn ask_delete(&mut self, cx: &mut Cx) {
         if self.ed.doc.is_empty() {
             self.act(PadHit::Delete, cx);
@@ -237,6 +270,18 @@ impl PadView {
 impl Handler for PadView {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let (k, bar, ink, t) = self.colors();
+        // the kit's controls in the ink of the pad's paper
+        c.skin(&Theme {
+            dark: false,
+            t1: ink,
+            t2: ink.fade(0.78),
+            t3: ink.fade(0.6),
+            t4: ink.fade(0.4),
+            fill: ink.fade(0.1),
+            fill2: ink.fade(0.18),
+            accent: ink,
+            ..t.clone()
+        });
         self.hits.clear();
         let (w, h) = (cx.w, cx.h);
         c.clear(k.bg);
@@ -254,42 +299,42 @@ impl Handler for PadView {
                 let r = rect(x, y + 3.0, 22.0, 22.0);
                 c.fill_round(r, 11.0, Color::hex(*bar_rgb).mix(Color::hex(0xffffff), 0.15));
                 c.stroke_round(r, 11.0, ink.fade(if i == cur || self.hover == Some(PadHit::Color(i)) { 0.7 } else { 0.18 }), if i == cur { 2.0 } else { 1.0 });
+                c.note(r.inset(-3.0), Role::Button, &format!("{} {}", tr("Color"), i + 1), self.st(PadHit::Color(i)).on(i == cur), &PadHit::Color(i));
                 self.hits.add(r.inset(-3.0), PadHit::Color(i));
                 x += 30.0;
             }
-            self.btn(c, &icons::CLOSE, rect(w - 34.0, y, 28.0, 28.0), PadHit::Palette, ink, false);
+            self.btn(c, &icons::CLOSE, rect(w - 34.0, y, 28.0, 28.0), PadHit::Palette, parts::word(parts::Word::Close), false);
         } else {
-            self.btn(c, &icons::PLUS, rect(6.0, y, 28.0, 28.0), PadHit::New, ink, false);
+            self.btn(c, &icons::PLUS, rect(6.0, y, 28.0, 28.0), PadHit::New, &format!("{} (Ctrl+N)", tr("New pad")), false);
             let on_top = self.pad().is_some_and(|p| p.on_top);
             let mut x = w - 34.0;
-            self.btn(c, &icons::CLOSE, rect(x, y, 28.0, 28.0), PadHit::Close, ink, false);
+            self.btn(c, &icons::CLOSE, rect(x, y, 28.0, 28.0), PadHit::Close, &format!("{} (Ctrl+W)", parts::word(parts::Word::Close)), false);
             x -= 30.0;
-            self.btn(c, &icons::MORE, rect(x, y, 28.0, 28.0), PadHit::More, ink, false);
+            self.btn(c, &icons::MORE, rect(x, y, 28.0, 28.0), PadHit::More, tr("More"), false);
             x -= 30.0;
-            self.btn(c, &icons::PIN, rect(x, y, 28.0, 28.0), PadHit::Pin, ink, on_top);
+            self.btn(c, &icons::PIN, rect(x, y, 28.0, 28.0), PadHit::Pin, tr("Keep on top"), on_top);
             x -= 30.0;
-            self.btn(c, &ic::PALETTE, rect(x, y, 28.0, 28.0), PadHit::Palette, ink, false);
+            self.btn(c, &ic::PALETTE, rect(x, y, 28.0, 28.0), PadHit::Palette, tr("Color"), false);
         }
         if self.ed.doc.is_empty() && !self.confirm_delete {
             c.text(tr("Write something…"), rect(14.0 + 2.0, BAR_H + 8.0, w - 28.0, self.ed.m.line_h), Font::Body, k.text.fade(0.45), Align::Left);
         }
         if self.confirm_delete {
-            c.fill(rect(0.0, BAR_H, w, h - BAR_H), Color::hexa(0x000000, 0.25));
-            let cw = (w - 24.0).min(260.0);
-            let card = rect((w - cw) / 2.0, BAR_H + ((h - BAR_H) - 118.0) / 2.0, cw, 118.0);
-            c.fill_round(card, 16.0, t.solid);
-            c.stroke_round(card, 16.0, t.ring, 1.0);
-            c.text(tr("Delete this pad?"), rect(card.x + 18.0, card.y + 14.0, cw - 36.0, 24.0), Font::Title, t.t1, Align::Left);
-            let del = tr("Delete");
-            let keep = tr("Cancel");
-            let dw = draw::pill_w(c, del);
-            let kw = draw::pill_w(c, keep);
-            let by = card.bottom() - 18.0 - 34.0;
-            let dr = rect(card.right() - 18.0 - dw, by, dw, 34.0);
-            let kr = rect(dr.x - 8.0 - kw, by, kw, 34.0);
-            draw::pill(c, &t, kr, keep, 0, self.hover == Some(PadHit::KeepIt), false, Font::BodyBold);
-            draw::pill(c, &t, dr, del, 2, self.hover == Some(PadHit::Delete), false, Font::BodyBold);
-            self.hits.add(rect(0.0, BAR_H, w, h - BAR_H), PadHit::Text);
+            c.skin(&t);
+            let k = c.veil(w, h, &"delete");
+            let cw = (w - 16.0).min(280.0);
+            let (keep, del) = (Btn::new(tr("Cancel")), Btn::new(tr("Delete")).tone(Tone::Danger));
+            let (kw, dw) = (c.btn_w(&keep), c.btn_w(&del));
+            // (a narrow pad: the two share its width)
+            let fit = ((cw - 36.0) / (kw + dw + 8.0)).min(1.0);
+            let card = c.sheet_at(rect((w - cw) / 2.0, ((h - 112.0) / 2.0).max(4.0), cw, 112.0), k);
+            c.text(tr("Delete this pad?"), rect(card.x + 18.0, card.y + 16.0, cw - 36.0, 24.0), Font::Title, t.t1, Align::Left);
+            let by = card.bottom() - 18.0 - parts::BTN_H;
+            let dr = rect(card.right() - 18.0 - dw * fit, by, dw * fit, parts::BTN_H);
+            let kr = rect(dr.x - (8.0 + kw) * fit, by, kw * fit, parts::BTN_H);
+            c.btn(kr, &keep, self.st(PadHit::KeepIt), &PadHit::KeepIt);
+            c.btn(dr, &del, self.st(PadHit::Delete), &PadHit::Delete);
+            self.hits.add(rect(0.0, 0.0, w, h), PadHit::Text);
             self.hits.add(kr, PadHit::KeepIt);
             self.hits.add(dr, PadHit::Delete);
         }
@@ -316,6 +361,15 @@ impl Handler for PadView {
                 cx.repaint();
             }
             Event::MouseDown { p, button, clicks, mods } => {
+                if button == Button::Right && self.hits.at(p) == Some(&PadHit::Text) && !self.confirm_delete {
+                    let (at, sel) = (self.ed.hit(p), self.ed.doc.sel);
+                    if sel.is_empty() || at < sel.start() || at > sel.end() {
+                        self.ed.doc.sel = crate::text::Sel::at(at);
+                        self.ed.doc.seal();
+                    }
+                    self.text_menu(p, cx);
+                    return cx.repaint();
+                }
                 if button != Button::Left {
                     return;
                 }
@@ -353,6 +407,10 @@ impl Handler for PadView {
             Event::Key { vk, mods, .. } => {
                 let ctrl = mods.ctrl && !mods.alt;
                 if self.confirm_delete {
+                    // (Tab goes from one answer to the other)
+                    if vk == 0x09 {
+                        return;
+                    }
                     match vk {
                         0x1B => self.confirm_delete = false,
                         0x0D => self.act(PadHit::Delete, cx),
@@ -417,11 +475,15 @@ impl Handler for PadView {
                 self.sync();
                 let rect = sys::window_rect(self.win.hwnd);
                 let mut s = self.sh.borrow_mut();
+                let quitting = s.quitting;
                 if let Some(p) = s.pads.get_mut(self.id) {
                     p.rect = rect;
+                    // (Alt+F4 closes a pad as its button does; when all is quitting, it comes back next time)
+                    p.open &= quitting;
                 }
                 s.pad_wins.remove(&self.id);
                 s.pads_dirty = true;
+                s.arm_save();
             }
             _ => {}
         }
@@ -456,6 +518,28 @@ fn place_new(sh: &Shared, scale: f32) -> (i32, i32, i32, i32) {
     let n = sh.pads.list.iter().filter(|p| p.open).count() as i32;
     let step = (28.0 * scale) as i32;
     (wx + ww - w - (24.0 * scale) as i32 - (n % 8) * step, wy + (24.0 * scale) as i32 + (n % 8) * step, w, h)
+}
+
+/// Where a pad goes back: where it was if its bar can still be seen and dragged there; else (a screen unplugged, a
+/// lower resolution) inside the nearest screen, no larger than it.
+fn fit(r: (i32, i32, i32, i32), bar: f32, screens: &[(i32, i32, i32, i32)]) -> (i32, i32, i32, i32) {
+    let (x, y, w, h) = r;
+    let seen = |s: &(i32, i32, i32, i32)| {
+        let across = (x + w).min(s.0 + s.2) - x.max(s.0);
+        let down = (y + bar as i32).min(s.1 + s.3) - y.max(s.1);
+        across >= 60 && down >= (bar * 0.6) as i32
+    };
+    if screens.is_empty() || screens.iter().any(seen) {
+        return r;
+    }
+    let away = |s: &&(i32, i32, i32, i32)| {
+        let (cx, cy) = ((x + w / 2) as i64, (y + h / 2) as i64);
+        let (dx, dy) = (cx - cx.clamp(s.0 as i64, (s.0 + s.2) as i64), cy - cy.clamp(s.1 as i64, (s.1 + s.3) as i64));
+        dx * dx + dy * dy
+    };
+    let s = screens.iter().min_by_key(away).expect("not empty");
+    let (w, h) = (w.min(s.2), h.min(s.3));
+    (x.clamp(s.0, s.0 + s.2 - w), y.clamp(s.1, s.1 + s.3 - h), w, h)
 }
 
 /// Makes a pad and shows it. Returns its id.
@@ -503,17 +587,21 @@ pub fn open_pad(sh: &Rc<RefCell<Shared>>, id: u64, activate: bool) {
     let Ok(win) = window::create(&gfx, o, move |w| Box::new(PadView::new(w, id, s2))) else { return };
     sys::make_pad_window(win.hwnd);
     let (x, y, w, h) = pad.rect;
-    if w > 50 && h > 50 {
-        sys::place(win.hwnd, pad.rect);
+    let r = if w > 50 && h > 50 {
+        fit((x, y, w, h), BAR_H * win.scale(), &sys::work_areas())
     } else {
         let scale = win.scale();
-        let r = place_new(&sh.borrow(), scale);
-        sys::place(win.hwnd, r);
-    }
-    let _ = (x, y);
+        place_new(&sh.borrow(), scale)
+    };
+    // (on a screen of another scale Windows changes the size as the window arrives there: set again, now that it is)
+    sys::place(win.hwnd, r);
+    sys::place(win.hwnd, r);
     sys::set_on_top(win.hwnd, pad.on_top);
     sys::accept_files(win.hwnd);
     sys::show(win.hwnd, true, activate);
+    if sys::window_rect(win.hwnd) != r {
+        sys::place(win.hwnd, r);
+    }
     {
         let mut s = sh.borrow_mut();
         s.pad_wins.insert(id, win);
@@ -620,6 +708,7 @@ pub fn reopen(sh: &Rc<RefCell<Shared>>) {
 pub fn close_all_windows(sh: &Rc<RefCell<Shared>>) {
     let wins: Vec<Window> = sh.borrow().pad_wins.values().copied().collect();
     let open: Vec<u64> = sh.borrow().pad_wins.keys().copied().collect();
+    sh.borrow_mut().quitting = true;
     flush(sh);
     for w in wins {
         w.close();
@@ -635,8 +724,8 @@ pub fn close_all_windows(sh: &Rc<RefCell<Shared>>) {
     s.pads.save(&dir);
 }
 
-/// Writes pads.json if something changed (places read from the windows).
-pub fn flush(sh: &Rc<RefCell<Shared>>) {
+/// Writes pads.json if something changed (places read from the windows). False: a pad's text could not be written.
+pub fn flush(sh: &Rc<RefCell<Shared>>) -> bool {
     let wins: Vec<(u64, Window)> = sh.borrow().pad_wins.iter().map(|(k, v)| (*k, *v)).collect();
     for (id, w) in &wins {
         let text = w.with(|h, _| with_pad(h).map(|p| p.ed.doc.text())).flatten();
@@ -660,10 +749,9 @@ pub fn flush(sh: &Rc<RefCell<Shared>>) {
     let mut s = sh.borrow_mut();
     if s.pads_dirty {
         let dir = s.dir.clone();
-        if s.pads.save(&dir) {
-            s.pads_dirty = false;
-        }
+        s.pads_dirty = !s.pads.save(&dir);
     }
+    !s.pads_dirty
 }
 
 /// The theme or the language changed.
@@ -695,7 +783,7 @@ pub fn refresh_tray(sh: &Rc<RefCell<Shared>>) {
 
 /// The menu of the icon near the clock.
 pub fn tray_items(sh: &Shared) -> Vec<sys::Item> {
-    let mut items = vec![sys::item(1, format!("{}\tCtrl+Alt+N", tr("New pad"))), sys::sep()];
+    let mut items = vec![sys::item(1, format!("{}\t{}", tr("New pad"), sys::hotkey_name())), sys::sep()];
     for (i, p) in sh.pads.list.iter().enumerate().take(20) {
         let title = p.title();
         let mut it = sys::item(100 + i as u32, if title.is_empty() { tr("(empty pad)").to_string() } else { title });
@@ -739,4 +827,29 @@ pub fn tray_command(sh: &Rc<RefCell<Shared>>, cmd: u32) {
         _ => {}
     }
     flush(sh);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// NOTE-8: a pad left on a screen that is no longer there was open and nowhere to be seen.
+    #[test]
+    fn a_pad_comes_back_where_it_can_be_seen() {
+        let one = (0, 0, 1920, 1040);
+        let two = (1920, -200, 2560, 1400);
+        let at = |r, s: &[_]| fit(r, 34.0, s);
+        // still there: not moved, even partly outside
+        for r in [(100, 100, 290, 270), (-200, 500, 290, 270), (1800, 900, 290, 270), (2500, -150, 580, 540)] {
+            assert_eq!(at(r, &[one, two]), r);
+        }
+        // the second screen is gone
+        assert_eq!(at((2500, 300, 290, 270), &[one]), (1630, 300, 290, 270));
+        assert_eq!(at((-1500, -900, 290, 270), &[one]), (0, 0, 290, 270));
+        // its bar above the screen: it could not be dragged
+        assert_eq!(at((100, -100, 290, 270), &[one]), (100, 0, 290, 270));
+        // larger than the screen left
+        assert_eq!(at((5000, 0, 3000, 2000), &[one]), one);
+        assert_eq!(at((5000, 0, 290, 270), &[]), (5000, 0, 290, 270));
+    }
 }

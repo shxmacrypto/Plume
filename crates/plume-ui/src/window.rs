@@ -6,10 +6,12 @@
 //! [`Cx::after`], une fois l'application relâchée : Windows peut alors redessiner la fenêtre pendant ce temps.
 
 use super::{
+    access,
     canvas::Canvas,
     edit::{Edit, EditStyle, WM_APP_EDIT_BLUR, WM_APP_EDIT_KEY},
     geom::{Color, Pt, Rect, pt},
     gfx::Gfx,
+    parts::Role,
 };
 use std::{
     any::Any,
@@ -20,7 +22,7 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmFlush, DwmSetWindowAttribute},
+            Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DwmFlush, DwmSetWindowAttribute},
             Gdi::{CreateSolidBrush, HDC, InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect},
         },
         System::LibraryLoader::GetModuleHandleW,
@@ -28,8 +30,9 @@ use windows::{
             Controls::WM_MOUSELEAVE,
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             Input::KeyboardAndMouse::{
-                GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_MENU,
-                VK_SHIFT,
+                GetFocus, GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW, ReleaseCapture, SetCapture, SetFocus,
+                TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, ToUnicodeEx, TrackMouseEvent, VIRTUAL_KEY, VK_APPS, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F10,
+                VK_LCONTROL, VK_LEFT, VK_LSHIFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_RMENU, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
             },
             WindowsAndMessaging::*,
         },
@@ -42,6 +45,8 @@ const WM_APP_TASK: u32 = WM_APP + 1;
 /// Marque des textes échangés entre deux lancements du programme (WM_COPYDATA).
 const COPY_TEXT: usize = 0x504C_464D;
 
+/// The keys held with a key or a click. AltGr, which Windows says is Ctrl+Alt, is never `ctrl`: it is `alt` alone. The
+/// same for Ctrl+Alt with a key that writes a character that way on the keyboard in use ("ą" on a Polish one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
     pub ctrl: bool,
@@ -115,6 +120,11 @@ pub enum Event {
     EditBlur,
     /// La fenêtre va se fermer.
     Close,
+    /// The Windows session is ending (sign out, restart, shut down), or Plume Suite is about to replace the program:
+    /// write now what is not on the disk yet. Windows ends the program when the event returns, or a few seconds later.
+    EndSession,
+    /// The taskbar was made again (Explorer restarted): the icons near the clock are gone, each app adds its own back.
+    TaskbarCreated,
 }
 
 /// Ce que le pointeur survole, pour Windows.
@@ -135,6 +145,15 @@ pub enum Cursor {
     Hand,
     SizeWE,
     SizeNS,
+    /// Over text that can be selected.
+    Text,
+    /// Aiming at a point (choosing an area, drawing).
+    Cross,
+    /// Over something that can be moved in every direction.
+    SizeAll,
+    /// Corners: top left and bottom right, top right and bottom left.
+    SizeNWSE,
+    SizeNESW,
 }
 
 pub struct PaintCx {
@@ -251,6 +270,16 @@ struct State {
     /// Tasks that arrived while the application was busy (a dialog opened inside its event): they run, in order, once
     /// it is free again.
     waiting: RefCell<std::collections::VecDeque<Task>>,
+    /// The control the keyboard is on (its key), shown by a ring: since Tab was pressed, until the mouse is.
+    ring: Cell<Option<u64>>,
+    /// It is on a row of a list that has its own keys: where that list is.
+    ring_list: Cell<Option<Rect>>,
+    /// The control under the pointer that has a tooltip, whether it is shown, and when the last one was.
+    tip: Cell<Option<u64>>,
+    tip_shown: Cell<bool>,
+    tip_last: Cell<Option<std::time::Instant>>,
+    /// Images in a row that did not reach the screen (no drawing surface, or lost while drawing).
+    missed: Cell<u32>,
 }
 
 impl State {
@@ -315,9 +344,51 @@ fn min_px(hwnd: HWND, min: (f32, f32)) -> (i32, i32) {
     (w, h)
 }
 
+fn held(vk: u16) -> bool {
+    (unsafe { GetKeyState(vk as i32) }) < 0
+}
+
+/// AltGr is held (Windows adds a left Ctrl to the right Alt on the keyboards that have one).
+fn altgr() -> bool {
+    held(VK_RMENU.0) && held(VK_CONTROL.0)
+}
+
 fn mods() -> Mods {
-    let down = |vk: u16| unsafe { GetKeyState(vk as i32) } < 0;
-    Mods { ctrl: down(VK_CONTROL.0), shift: down(VK_SHIFT.0), alt: down(VK_MENU.0) }
+    Mods { ctrl: held(VK_CONTROL.0) && !altgr(), shift: held(VK_SHIFT.0), alt: held(VK_MENU.0) }
+}
+
+/// [`Mods`] for the key `vk`: AltGr, or Ctrl+Alt used in its place, writes a character, it is not a shortcut.
+pub fn mods_for(vk: u16) -> Mods {
+    let m = mods();
+    let typing = m.ctrl && m.alt && writes(vk, m.shift, unsafe { GetKeyboardLayout(0) }).is_some();
+    Mods { ctrl: m.ctrl && !typing, ..m }
+}
+
+/// The character that Ctrl+Alt (AltGr) with the key `vk` writes on the keyboard `layout`, if any; a dead key counts.
+fn writes(vk: u16, shift: bool, layout: HKL) -> Option<char> {
+    let mut keys = [0u8; 256];
+    for k in [VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU] {
+        keys[k.0 as usize] = 0x80;
+    }
+    if shift {
+        keys[VK_SHIFT.0 as usize] = 0x80;
+        keys[VK_LSHIFT.0 as usize] = 0x80;
+    }
+    let mut out = [0u16; 8];
+    // (4: what the person is typing, a dead key for example, is left as it is)
+    let n = unsafe { ToUnicodeEx(vk as u32, MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_VSC, Some(layout)), &keys, &mut out, 4, Some(layout)) };
+    let n = n.unsigned_abs() as usize;
+    char::decode_utf16(out[..n.min(out.len())].iter().copied()).next()?.ok().filter(|c| !c.is_control())
+}
+
+/// A global shortcut Ctrl+Alt+`vk` would take this character away from every program: AltGr writes it on one of the
+/// keyboards installed in Windows (Ctrl+Alt+A and "ą" on a Polish one). `None`: the shortcut is free to use.
+pub fn altgr_character(vk: u16, shift: bool) -> Option<char> {
+    unsafe {
+        let mut all = vec![HKL::default(); GetKeyboardLayoutList(None).max(0) as usize];
+        let n = GetKeyboardLayoutList(Some(&mut all)).max(0) as usize;
+        all.iter().take(n).find_map(|&l| writes(vk, shift, l))
+    }
 }
 
 /// Position du pointeur (coordonnées client en pixels dans LPARAM) en DIP.
@@ -360,6 +431,11 @@ impl Window {
         }
     }
 
+    /// The control the keyboard is on ([`super::parts::key_of`] its id), while its ring shows: which of two lists the
+    /// arrows are for, for example.
+    pub fn ring(&self) -> Option<u64> {
+        state(self.hwnd).and_then(|s| s.ring.get())
+    }
     pub fn is_maximized(&self) -> bool {
         unsafe { IsZoomed(self.hwnd) }.as_bool()
     }
@@ -568,8 +644,14 @@ impl Window {
         };
         let data: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
         unsafe {
-            if OpenClipboard(Some(self.hwnd)).is_err() {
-                return false;
+            // (another program, a clipboard history for example, may be reading it at this very moment)
+            let mut tries = 0;
+            while OpenClipboard(Some(self.hwnd)).is_err() {
+                tries += 1;
+                if tries == 6 {
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
             }
             let _ = EmptyClipboard();
             let mut ok = false;
@@ -704,16 +786,26 @@ fn paint(hwnd: HWND, st: &State) {
     unsafe {
         let _ = ValidateRect(Some(hwnd), None);
     }
-    let animate = {
+    let (animate, shown) = {
         let (Ok(mut h), Ok(mut c)) = (st.handler.try_borrow_mut(), st.canvas.try_borrow_mut()) else { return };
+        // (no surface for now: the window stays, with its last image, and the app is not asked to draw)
+        if !c.ready() {
+            missed(hwnd, st);
+            return;
+        }
         let (w, hgt) = c.size();
         let mut cx = PaintCx { w, h: hgt, active: st.active.get(), maximized: unsafe { IsZoomed(hwnd) }.as_bool(), animate: false };
         #[cfg(feature = "test-hook")]
         let started = std::time::Instant::now();
         c.begin();
+        c.parts.reading = access::on();
         // (Glass chosen in Plume Suite: the soft background first, the app's surfaces become panes over it)
         c.shared_begin();
         h.paint(&mut c, &mut cx);
+        over_the_app(st, &mut c, &cx);
+        c.parts.end();
+        cx.animate |= c.parts.moving;
+        access::publish(hwnd, &c.parts.nodes, c.parts.floor, st.ring.get(), c.scale());
         // (shared glass: a text field of Windows takes the colour of the glass drawn under it)
         if let Some(e) = st.edit()
             && let Some(px) = e.rect_px()
@@ -723,11 +815,16 @@ fn paint(hwnd: HWND, st: &State) {
         }
         #[cfg(feature = "test-hook")]
         let drawn = started.elapsed().as_micros();
-        c.end();
+        let shown = c.end();
         #[cfg(feature = "test-hook")]
         paint_note(&format!("paint {drawn} {}", started.elapsed().as_micros()));
-        cx.animate
+        (cx.animate, shown)
     };
+    if shown {
+        st.missed.set(0)
+    } else {
+        missed(hwnd, st)
+    }
     wake(hwnd, st);
     if animate {
         unsafe {
@@ -736,6 +833,224 @@ fn paint(hwnd: HWND, st: &State) {
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
     }
+}
+
+const RETRY_TIMER: usize = usize::MAX - 8;
+
+/// This image did not reach the screen: another one is asked for, a little later (the graphics card is coming back),
+/// for as long as it takes.
+fn missed(hwnd: HWND, st: &State) {
+    let n = st.missed.get().saturating_add(1);
+    st.missed.set(n);
+    unsafe {
+        SetTimer(Some(hwnd), RETRY_TIMER, if n == 1 { 30 } else { 250 }, None);
+    }
+}
+
+// ───────────────────────── the keyboard on the controls, tooltips ─────────────────────────
+
+const TIP_TIMER: usize = usize::MAX - 7;
+
+/// What the window draws over the app: the ring of the keyboard, the tooltip.
+fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) {
+    let find = |c: &Canvas, key: Option<u64>| {
+        let floor = c.parts.floor;
+        key.and_then(|k| c.parts.nodes.iter().skip(floor).find(|n| n.key == k).cloned())
+    };
+    if st.ring.get().is_some() {
+        // (in a list with its own keys, the ring follows its current row; two lists in one window: the one it is in)
+        let place = |n: &super::parts::Node| n.clip.unwrap_or_default();
+        let on = find(c, st.ring.get());
+        if on.as_ref().is_none_or(|n| n.list == Some(false))
+            && let Some(at) = on.as_ref().map(place).or(st.ring_list.get())
+            && let Some(n) = c.parts.nodes.iter().skip(c.parts.floor).find(|n| n.list == Some(true) && place(n) == at)
+        {
+            st.ring.set(Some(n.key));
+        }
+        st.ring_list.set(find(c, st.ring.get()).filter(|n| n.list.is_some()).as_ref().map(place));
+        match find(c, st.ring.get()) {
+            Some(n) if cx.active || cfg!(feature = "test-hook") => c.focus_ring(&n),
+            Some(_) => {}
+            // (the control is gone: another page, a dialog closed)
+            None => st.ring.set(None),
+        }
+    }
+    if st.tip_shown.get() {
+        match find(c, st.tip.get()) {
+            Some(n) => c.tooltip(&n, cx.w, cx.h),
+            None => st.tip_shown.set(false),
+        }
+    }
+}
+
+/// The pointer is at `p` (None: it left, or a key or button was pressed): the tooltip of what it is over comes after a
+/// moment, at once when another one has just been read.
+fn tip_under(hwnd: HWND, st: &State, p: Option<Pt>) {
+    let key = p.and_then(|p| {
+        let c = st.canvas.try_borrow().ok()?;
+        let over = |n: &&super::parts::Node| n.rect.contains(p) && n.clip.is_none_or(|q| q.contains(p));
+        let n = c.parts.nodes.iter().skip(c.parts.floor).rev().filter(|n| n.tip || n.focusable()).find(over)?;
+        n.tip.then_some(n.key)
+    });
+    if key == st.tip.get() {
+        return;
+    }
+    st.tip.set(key);
+    let now = std::time::Instant::now();
+    unsafe {
+        let _ = KillTimer(Some(hwnd), TIP_TIMER);
+        if st.tip_shown.replace(false) {
+            st.tip_last.set(Some(now));
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+        if key.is_some() {
+            let soon = st.tip_last.get().is_some_and(|t| now - t < std::time::Duration::from_millis(400));
+            SetTimer(Some(hwnd), TIP_TIMER, if soon { 80 } else { 550 }, None);
+        }
+    }
+}
+
+/// The controls of the last image, and the first one that counts (those before are behind a dialog).
+fn controls(st: &State) -> (Vec<super::parts::Node>, usize) {
+    st.canvas.try_borrow().map(|c| (c.parts.nodes.clone(), c.parts.floor)).unwrap_or_default()
+}
+
+/// Puts the ring on a control, and scrolls until it is seen.
+fn ring_on(hwnd: HWND, st: &State, key: u64) {
+    st.ring.set(Some(key));
+    unsafe {
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+    let mut before = f32::NAN;
+    for _ in 0..60 {
+        let Some(st) = state(hwnd) else { return };
+        let (nodes, _) = controls(st);
+        let Some((r, clip)) = nodes.iter().find(|n| n.key == key).and_then(|n| Some((n.rect, n.clip?))) else { return };
+        let up = r.y < clip.y + 2.0;
+        if (!up && r.bottom() <= clip.bottom() - 2.0) || r.y == before || r.h > clip.h {
+            return;
+        }
+        before = r.y;
+        let p = pt(clip.x + clip.w / 2.0, clip.y + clip.h / 2.0);
+        dispatch(hwnd, st, Event::Wheel { p, dx: 0.0, dy: if up { 1.0 } else { -1.0 }, mods: Mods::default() });
+        if let Some(st) = state(hwnd) {
+            paint(hwnd, st);
+        }
+    }
+}
+
+/// Tab: the next control (the one before with Shift). False when the image has none.
+fn tab(hwnd: HWND, st: &State, back: bool) -> bool {
+    let (nodes, floor) = controls(st);
+    match super::parts::next_focus(&nodes, floor, st.ring.get(), back) {
+        Some(key) => {
+            ring_on(hwnd, st, key);
+            // (a text field opens at once: one types straight away; its own frame lights up, no ring is needed)
+            if nodes.iter().any(|n| n.key == key && n.role == Role::Field) {
+                press(hwnd, key);
+                if let Some(st) = state(hwnd)
+                    && st.edit().is_some_and(|e| e.visible())
+                {
+                    st.ring.set(None);
+                }
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+/// Tab in a text field: the keyboard goes back to the window, on the control after the field (`px`: where it is).
+fn leave_field(hwnd: HWND, st: &State, px: (u32, u32, u32, u32), back: bool) {
+    let s = scale_of(hwnd);
+    let p = pt((px.0 as f32 + px.2 as f32 / 2.0) / s, (px.1 as f32 + px.3 as f32 / 2.0) / s);
+    let (nodes, _) = controls(st);
+    st.ring.set(nodes.iter().rev().find(|n| n.focusable() && n.rect.contains(p)).map(|n| n.key));
+    unsafe {
+        let _ = SetFocus(Some(hwnd));
+    }
+    if let Some(st) = state(hwnd) {
+        tab(hwnd, st, back);
+    }
+}
+
+/// A key while the ring is shown: Enter and Space press its control, the arrows change a choice or a slider, the menu
+/// key opens its menu. False: the key is for the app.
+fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods) -> bool {
+    let Some(key) = st.ring.get() else { return false };
+    let (nodes, floor) = controls(st);
+    let Some(n) = nodes.iter().skip(floor).find(|n| n.key == key) else { return false };
+    let arrow = match VIRTUAL_KEY(vk) {
+        VK_LEFT | VK_UP => Some(true),
+        VK_RIGHT | VK_DOWN => Some(false),
+        _ => None,
+    };
+    if m.ctrl || m.alt || (n.list.is_some() && vk != VK_ESCAPE.0) {
+        return false;
+    }
+    match (VIRTUAL_KEY(vk), n.role, arrow) {
+        (VK_RETURN | VK_SPACE, ..) if !m.shift => press(hwnd, key),
+        (_, Role::Choice, Some(back)) => {
+            if let Some(k) = super::parts::next_choice(&nodes, key, back) {
+                st.ring.set(Some(k));
+                press(hwnd, k);
+            }
+        }
+        (_, Role::Slider, Some(_)) => {
+            let step = if m.shift { 0.1 } else { 0.02 };
+            // (up and right: more, whichever way the slider goes)
+            let more = matches!(VIRTUAL_KEY(vk), VK_UP | VK_RIGHT);
+            let v = (n.part + if more { step } else { -step }).clamp(0.0, 1.0);
+            let r = n.rect;
+            let at = if r.h > r.w { pt(r.x + r.w / 2.0, r.bottom() - r.h * v) } else { pt(r.x + r.w * v, r.y + r.h / 2.0) };
+            click(hwnd, at, Button::Left);
+        }
+        (VK_APPS, ..) => click(hwnd, n.at, Button::Right),
+        (VK_F10, ..) if m.shift => click(hwnd, n.at, Button::Right),
+        (VK_ESCAPE, ..) => {
+            // (the ring goes away, and the app has the key: it may close a dialog)
+            st.ring.set(None);
+            unsafe {
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            return false;
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Presses the control `key`, as a click in its middle would.
+fn press(hwnd: HWND, key: u64) {
+    let Some(st) = state(hwnd) else { return };
+    let (nodes, floor) = controls(st);
+    if let Some(n) = nodes.iter().skip(floor).find(|n| n.key == key && n.focusable()) {
+        click(hwnd, n.at, Button::Left);
+    }
+}
+
+/// A click at `p` without the mouse; then the pointer is said to be where it really is.
+fn click(hwnd: HWND, p: Pt, button: Button) {
+    let none = Mods::default();
+    for ev in [Event::MouseMove { p, mods: none }, Event::MouseDown { p, button, clicks: 1, mods: none }, Event::MouseUp { p, button, mods: none }] {
+        // (the state is looked up each time: the click may close the window)
+        let Some(st) = state(hwnd) else { return };
+        dispatch(hwnd, st, ev);
+    }
+    unsafe {
+        let _ = ReleaseCapture();
+    }
+    let Some(st) = state(hwnd) else { return };
+    let mut q = POINT::default();
+    let mut rc = RECT::default();
+    let inside = unsafe {
+        let _ = GetCursorPos(&mut q);
+        let _ = ScreenToClient(hwnd, &mut q);
+        let _ = GetClientRect(hwnd, &mut rc);
+        st.tracking.get() && q.x >= 0 && q.y >= 0 && q.x < rc.right && q.y < rc.bottom
+    };
+    let s = scale_of(hwnd);
+    dispatch(hwnd, st, if inside { Event::MouseMove { p: pt(q.x as f32 / s, q.y as f32 / s), mods: none } } else { Event::MouseLeave });
 }
 
 /// Test builds only: one line per event of drawing in the file named by PLUME_PAINT_LOG ("paint <µs> <µs>" for each
@@ -781,7 +1096,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 _ => DefWindowProcW(hwnd, msg, wp, lp),
             },
             WM_APP_EDIT_KEY => {
-                dispatch(hwnd, st, Event::EditKey { vk: wp.0 as u16, mods: mods() });
+                let m = mods_for(wp.0 as u16);
+                let was = st.edit().filter(|_| wp.0 == VK_TAB.0 as usize && !m.ctrl).and_then(|e| e.rect_px());
+                let handled = dispatch(hwnd, st, Event::EditKey { vk: wp.0 as u16, mods: m });
+                // (Tab that the app did nothing with: the field is still there, at the same place)
+                if !handled
+                    && was.is_some()
+                    && let Some(st) = state(hwnd)
+                    && st.edit().and_then(|e| e.rect_px()) == was
+                {
+                    leave_field(hwnd, st, was.unwrap_or_default(), m.shift);
+                }
                 LRESULT(0)
             }
             WM_APP_EDIT_BLUR => {
@@ -911,10 +1236,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = TrackMouseEvent(&mut t);
                 }
                 dispatch(hwnd, st, Event::MouseMove { p: client_pt(hwnd, lp), mods: mods() });
+                if let Some(st) = state(hwnd) {
+                    tip_under(hwnd, st, Some(client_pt(hwnd, lp)));
+                }
                 LRESULT(0)
             }
             WM_MOUSELEAVE => {
                 st.tracking.set(false);
+                tip_under(hwnd, st, None);
                 dispatch(hwnd, st, Event::MouseLeave);
                 LRESULT(0)
             }
@@ -934,6 +1263,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if button == Button::Left {
                     SetCapture(hwnd);
                 }
+                // (the mouse takes over from the keyboard)
+                st.ring.set(None);
+                tip_under(hwnd, st, None);
                 dispatch(hwnd, st, Event::MouseDown { p: client_pt(hwnd, lp), button, clicks, mods: mods() });
                 LRESULT(matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONDBLCLK) as isize)
             }
@@ -954,11 +1286,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 let d = ((wp.0 >> 16) & 0xffff) as i16 as f32 / WHEEL_DELTA as f32;
                 let (dx, dy) = if msg == WM_MOUSEHWHEEL { (d, 0.0) } else { (0.0, d) };
+                tip_under(hwnd, st, None);
                 dispatch(hwnd, st, Event::Wheel { p: screen_pt(hwnd, lp), dx, dy, mods: mods() });
                 LRESULT(0)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                let handled = dispatch(hwnd, st, Event::Key { vk: wp.0 as u16, mods: mods(), repeat: lp.0 & (1 << 30) != 0 });
+                let (vk, m) = (wp.0 as u16, mods_for(wp.0 as u16));
+                tip_under(hwnd, st, None);
+                // the control the ring is on answers first; Tab, last: the app may have its own use for it
+                let handled = ring_key(hwnd, st, vk, m)
+                    || dispatch(hwnd, st, Event::Key { vk, mods: m, repeat: lp.0 & (1 << 30) != 0 })
+                    || (vk == VK_TAB.0 && !m.ctrl && !m.alt && state(hwnd).is_some_and(|st| tab(hwnd, st, m.shift)));
                 if handled {
                     // (state looked up again: the window may have been closed during a dialog the key opened)
                     if let Some(st) = state(hwnd) {
@@ -998,17 +1336,48 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     Cursor::Hand => IDC_HAND,
                     Cursor::SizeWE => IDC_SIZEWE,
                     Cursor::SizeNS => IDC_SIZENS,
+                    Cursor::Text => IDC_IBEAM,
+                    Cursor::Cross => IDC_CROSS,
+                    Cursor::SizeAll => IDC_SIZEALL,
+                    Cursor::SizeNWSE => IDC_SIZENWSE,
+                    Cursor::SizeNESW => IDC_SIZENESW,
                 };
                 if let Ok(h) = LoadCursorW(None, id) {
                     SetCursor(Some(h));
                 }
                 LRESULT(1)
             }
+            WM_TIMER if wp.0 == TIP_TIMER => {
+                let _ = KillTimer(Some(hwnd), TIP_TIMER);
+                st.tip_shown.set(st.tip.get().is_some());
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                LRESULT(0)
+            }
+            WM_TIMER if wp.0 == RETRY_TIMER => {
+                let _ = KillTimer(Some(hwnd), RETRY_TIMER);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                LRESULT(0)
+            }
+            WM_GETOBJECT => match access::object(hwnd, wp, lp, || paint(hwnd, st)) {
+                Some(r) => r,
+                None => DefWindowProcW(hwnd, msg, wp, lp),
+            },
+            access::WM_PRESS => {
+                press(hwnd, wp.0 as u64);
+                LRESULT(0)
+            }
+            access::WM_FOCUS => {
+                ring_on(hwnd, st, wp.0 as u64);
+                LRESULT(0)
+            }
             WM_TIMER => {
                 dispatch(hwnd, st, Event::Timer(wp.0));
                 LRESULT(0)
             }
             WM_SETTINGCHANGE => {
+                if let Ok(mut c) = st.canvas.try_borrow_mut() {
+                    c.parts.motion = super::parts::motion_wanted();
+                }
                 dispatch(hwnd, st, Event::SystemTheme);
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
@@ -1035,12 +1404,25 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 run_waiting(hwnd);
                 LRESULT(0)
             }
+            // (WM_QUERYENDSESSION, just before, is answered "yes" by Windows itself: an app that must ask first, for a
+            // document that cannot be kept otherwise, answers it in its hook)
+            WM_ENDSESSION => {
+                if wp.0 != 0 {
+                    dispatch(hwnd, st, Event::EndSession);
+                }
+                LRESULT(0)
+            }
+            m if m == taskbar_created() => {
+                dispatch(hwnd, st, Event::TaskbarCreated);
+                LRESULT(0)
+            }
             WM_CLOSE => {
                 dispatch(hwnd, st, Event::Close);
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)
             }
             WM_NCDESTROY => {
+                access::forget(hwnd);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 // tasks still waiting for the application: freed with the window they were for, even if its state stays
                 let waiting = st.waiting.try_borrow_mut().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
@@ -1065,6 +1447,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
+}
+
+/// The message Explorer sends to every window when it makes the taskbar (if Windows gave no number, one that is never sent).
+fn taskbar_created() -> u32 {
+    static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| match unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) } {
+        0 => u32::MAX,
+        id => id,
+    })
 }
 
 /// Position d'une fenêtre : rectangle restauré (coordonnées de l'espace de travail, en pixels) et état agrandi.
@@ -1093,63 +1484,11 @@ pub struct Options {
 
 /// Crée une fenêtre. `make` construit l'application, qui reçoit la poignée de sa fenêtre.
 pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> {
+    // WS_CLIPCHILDREN : le dessin de la fenêtre ne passe pas sur le champ de saisie
+    let place = (CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT);
+    let win = make_window(gfx, &o.title, (WINDOW_EX_STYLE(0), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN), place, o.min, o.background, make)?;
+    let hwnd = win.hwnd;
     unsafe {
-        let instance = GetModuleHandleW(None)?;
-        thread_local! { static CLASS: Cell<bool> = const { Cell::new(false) }; }
-        if !CLASS.with(|c| c.replace(true)) {
-            let class = WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                style: CS_DBLCLKS,
-                lpfnWndProc: Some(wndproc),
-                hInstance: instance.into(),
-                hIcon: LoadIconW(Some(instance.into()), windows::core::PCWSTR(1 as _)).unwrap_or_default(),
-                hCursor: LoadCursorW(None, IDC_ARROW)?,
-                hbrBackground: CreateSolidBrush(windows::Win32::Foundation::COLORREF(o.background.colorref())),
-                lpszClassName: w!("PlumeWindow"),
-                ..Default::default()
-            };
-            RegisterClassExW(&class);
-        }
-        let title: Vec<u16> = o.title.encode_utf16().chain(Some(0)).collect();
-        let hwnd = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("PlumeWindow"),
-            windows::core::PCWSTR(title.as_ptr()),
-            // WS_CLIPCHILDREN : le dessin de la fenêtre ne passe pas sur le champ de saisie
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        )?;
-        let win = Window { hwnd };
-        let dpi = GetDpiForWindow(hwnd);
-        let st = Box::new(State {
-            handler: RefCell::new(make(win)),
-            canvas: RefCell::new({
-                let mut c = Canvas::new(gfx.clone(), hwnd, dpi);
-                c.set_dpi_f(dpi as f32 * zoom());
-                c
-            }),
-            min: o.min,
-            tracking: Cell::new(false),
-            tracking_nc: Cell::new(false),
-            active: Cell::new(false),
-            high: Cell::new(0),
-            mute_syschar: Cell::new(false),
-            edit: OnceCell::new(),
-            edit_multi: OnceCell::new(),
-            multi: Cell::new(false),
-            font: gfx.edit_font,
-            hook: RefCell::new(None),
-            waiting: RefCell::new(Default::default()),
-        });
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
-        WINDOWS.with(|n| n.set(n.get() + 1));
         win.set_dark(o.dark);
         // taille demandée (jamais plus grande que l'écran, même agrandie par la taille choisie), et cadre recalculé
         // maintenant que la fenêtre a son état
@@ -1183,6 +1522,107 @@ pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Ha
         }
         let _ = ShowWindow(hwnd, show);
         let _ = UpdateWindow(hwnd);
+        Ok(win)
+    }
+}
+
+/// A window without a frame that belongs over the others: a panel, a preview, a picture kept on the screen.
+pub struct Popup {
+    pub title: String,
+    /// Where it goes, in pixels of the desktop: (x, y, width, height). Its scale is that of the screen it is on.
+    pub at: (i32, i32, i32, i32),
+    pub topmost: bool,
+    /// False: showing it or clicking in it leaves the keyboard to the window that has it.
+    pub activate: bool,
+    pub dark: bool,
+    pub background: Color,
+    /// Rounded corners of Windows 11 (not for what covers a whole screen).
+    pub round: bool,
+}
+
+/// Creates a [`Popup`], hidden: the app shows it (ShowWindow, SetWindowPos) once it has something to show. It is not in
+/// the taskbar, and Windows does not animate it.
+pub fn create_popup(gfx: &Rc<Gfx>, o: Popup, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> {
+    let mut ex = WS_EX_TOOLWINDOW;
+    if o.topmost {
+        ex |= WS_EX_TOPMOST;
+    }
+    if !o.activate {
+        ex |= WS_EX_NOACTIVATE;
+    }
+    let win = make_window(gfx, &o.title, (ex, WS_POPUP | WS_CLIPCHILDREN), o.at, (1.0, 1.0), o.background, make)?;
+    unsafe {
+        // (2: rounded, 1: square)
+        let corners: i32 = if o.round { 2 } else { 1 };
+        let _ = DwmSetWindowAttribute(win.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const i32 as _, 4);
+        let off: i32 = 1;
+        let _ = DwmSetWindowAttribute(win.hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const i32 as _, 4);
+    }
+    win.set_dark(o.dark);
+    Ok(win)
+}
+
+/// The window itself, hidden, with its state.
+fn make_window(
+    gfx: &Rc<Gfx>,
+    title: &str,
+    (ex, style): (WINDOW_EX_STYLE, WINDOW_STYLE),
+    (x, y, w, h): (i32, i32, i32, i32),
+    min: (f32, f32),
+    background: Color,
+    make: impl FnOnce(Window) -> Box<dyn Handler>,
+) -> Result<Window> {
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        thread_local! { static CLASS: Cell<bool> = const { Cell::new(false) }; }
+        if !CLASS.with(|c| c.replace(true)) {
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(wndproc),
+                hInstance: instance.into(),
+                hIcon: LoadIconW(Some(instance.into()), windows::core::PCWSTR(1 as _)).unwrap_or_default(),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                hbrBackground: CreateSolidBrush(windows::Win32::Foundation::COLORREF(background.colorref())),
+                lpszClassName: w!("PlumeWindow"),
+                ..Default::default()
+            };
+            RegisterClassExW(&class);
+        }
+        let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        let hwnd = CreateWindowExW(ex, w!("PlumeWindow"), windows::core::PCWSTR(title.as_ptr()), style, x, y, w, h, None, None, Some(instance.into()), None)?;
+        let win = Window { hwnd };
+        let dpi = GetDpiForWindow(hwnd);
+        let st = Box::new(State {
+            handler: RefCell::new(make(win)),
+            canvas: RefCell::new({
+                let mut c = Canvas::new(gfx.clone(), hwnd, dpi);
+                c.set_dpi_f(dpi as f32 * zoom());
+                c
+            }),
+            min,
+            tracking: Cell::new(false),
+            tracking_nc: Cell::new(false),
+            active: Cell::new(false),
+            high: Cell::new(0),
+            mute_syschar: Cell::new(false),
+            edit: OnceCell::new(),
+            edit_multi: OnceCell::new(),
+            multi: Cell::new(false),
+            font: gfx.edit_font,
+            hook: RefCell::new(None),
+            waiting: RefCell::new(Default::default()),
+            ring: Cell::new(None),
+            ring_list: Cell::new(None),
+            tip: Cell::new(None),
+            tip_shown: Cell::new(false),
+            tip_last: Cell::new(None),
+            missed: Cell::new(0),
+        });
+        // (a program run as administrator hears it too)
+        let _ = ChangeWindowMessageFilterEx(hwnd, taskbar_created(), MSGFLT_ALLOW, None);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
+        WINDOWS.with(|n| n.set(n.get() + 1));
         Ok(win)
     }
 }
@@ -1352,6 +1792,12 @@ pub(crate) mod tests {
                 font: gfx.edit_font,
                 hook: RefCell::new(None),
                 waiting: RefCell::new(Default::default()),
+                ring: Cell::new(None),
+                ring_list: Cell::new(None),
+                tip: Cell::new(None),
+                tip_shown: Cell::new(false),
+                tip_last: Cell::new(None),
+                missed: Cell::new(0),
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
             WINDOWS.with(|n| n.set(n.get() + 1));
@@ -1509,6 +1955,143 @@ pub(crate) mod tests {
         unsafe { SendMessageW(hwnd, WM_SIZE, Some(WPARAM(SIZE_RESTORED as usize)), Some(size)) };
         assert!(gone(hwnd));
         assert_eq!(late_paints.get(), 0, "painted after the window was destroyed");
+    }
+
+    /// Sets the keys this thread believes are held (what `GetKeyState` answers), for the time of `f`.
+    fn holding<R>(keys: &[VIRTUAL_KEY], f: impl FnOnce() -> R) -> R {
+        use windows::Win32::UI::Input::KeyboardAndMouse::SetKeyboardState;
+        let mut all = [0u8; 256];
+        for k in keys {
+            all[k.0 as usize] = 0x80;
+        }
+        unsafe {
+            let _ = SetKeyboardState(&all);
+        }
+        let r = f();
+        unsafe {
+            let _ = SetKeyboardState(&[0u8; 256]);
+        }
+        r
+    }
+    const ALTGR: [VIRTUAL_KEY; 4] = [VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU];
+
+    fn field(hwnd: HWND, text: &str, multiline: bool) -> HWND {
+        let white = Color::hex(0xffffff);
+        let style = EditStyle { fg: Color::hex(0), bg: white, size: 13.0, select: None, placeholder: String::new(), password: false, multiline };
+        Window { hwnd }.edit_show(crate::rect(0.0, 0.0, 200.0, 100.0), text, &style);
+        state(hwnd).unwrap().edit().unwrap().hwnd
+    }
+
+    /// AltGr+A is how "ą" is typed on a Polish keyboard: it is not Ctrl+A, which selects everything.
+    #[test]
+    fn altgr_types_and_is_no_shortcut() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let s = seen.clone();
+        let (hwnd, _) = hidden(move |ev, _| {
+            if let Event::Key { mods, .. } = ev {
+                s.borrow_mut().push(*mods);
+            }
+        });
+        let e = field(hwnd, "zaj", false);
+        holding(&ALTGR, || unsafe {
+            SendMessageW(e, WM_KEYDOWN, Some(WPARAM(0x41)), Some(LPARAM(1)));
+            SendMessageW(e, WM_CHAR, Some(WPARAM(0x105)), Some(LPARAM(1)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x41)), Some(LPARAM(1)));
+        });
+        let typed = state(hwnd).unwrap().edit().unwrap().text();
+        // the real Ctrl+A still selects everything
+        holding(&[VK_CONTROL, VK_LCONTROL], || unsafe {
+            SendMessageW(e, WM_KEYDOWN, Some(WPARAM(0x41)), Some(LPARAM(1)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x41)), Some(LPARAM(1)));
+        });
+        unsafe { SendMessageW(e, WM_CHAR, Some(WPARAM(0x78)), Some(LPARAM(1))) };
+        let replaced = state(hwnd).unwrap().edit().unwrap().text();
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!(typed, "zają");
+        assert_eq!(replaced, "x");
+        assert_eq!(*seen.borrow(), [Mods { alt: true, ..Default::default() }, Mods { ctrl: true, ..Default::default() }]);
+    }
+
+    /// What AltGr writes is asked of the keyboards installed on this PC (none is added for the test).
+    #[test]
+    fn what_altgr_writes() {
+        let mut all = [HKL::default(); 32];
+        let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) } as usize;
+        for l in &all[..n] {
+            match (l.0 as usize >> 16) & 0xffff {
+                // US: no AltGr; French: # { [ | on the digits; Polish (programmers)
+                0x0409 => assert_eq!(writes(0x41, false, *l), None),
+                0x040c => assert_eq!((writes(0x33, false, *l), writes(0x41, false, *l)), (Some('#'), None)),
+                0x0415 => assert_eq!(writes(0x41, false, *l), Some('ą')),
+                _ => {}
+            }
+        }
+        // a function key writes nothing anywhere
+        assert_eq!(altgr_character(0x78, false), None);
+    }
+
+    /// A text longer than the 32,767 characters a Windows field allows by itself can still be typed in.
+    #[test]
+    fn a_long_text_can_be_typed_in() {
+        let (hwnd, _) = hidden(|_, _| {});
+        let long = "word ".repeat(8_000);
+        let lengths = [true, false].map(|multiline| {
+            let e = field(hwnd, &long, multiline);
+            unsafe { SendMessageW(e, WM_CHAR, Some(WPARAM(0x61)), Some(LPARAM(1))) };
+            state(hwnd).unwrap().edit().unwrap().text().len()
+        });
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!(lengths, [40_001, 40_001]);
+    }
+
+    /// Windows refuses the drawing surface for a while (the graphics driver is being reset): the window stays, and is
+    /// drawn once the surface can be made.
+    #[test]
+    fn a_refused_surface_is_tried_again() {
+        use crate::canvas::REFUSE;
+        let (hwnd, _) = hidden(|_, _| {});
+        // (alone on its thread, but the switch is for every window of the tests: the others only draw a little later)
+        REFUSE.store(3, Ordering::Relaxed);
+        unsafe { SendMessageW(hwnd, WM_PAINT, None, None) };
+        let st = state(hwnd).unwrap();
+        let missed = st.missed.get();
+        let armed = unsafe { KillTimer(Some(hwnd), RETRY_TIMER) }.is_ok();
+        // (a window that is not shown is given no WM_PAINT: the test sends it)
+        for _ in 0..20 {
+            unsafe { SendMessageW(hwnd, WM_PAINT, None, None) };
+        }
+        let after = st.missed.get();
+        let drawn = st.canvas.borrow_mut().ready();
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert!(missed > 0 && armed, "another image was not asked for");
+        assert!(after == 0 && drawn, "never drawn again");
+    }
+
+    /// The end of the session and a new taskbar reach the application; a cancelled sign out does not.
+    #[test]
+    fn the_end_of_the_session_and_a_new_taskbar_are_told() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let s = seen.clone();
+        let (hwnd, _) = hidden(move |ev, _| match ev {
+            Event::EndSession => s.borrow_mut().push("end"),
+            Event::TaskbarCreated => s.borrow_mut().push("taskbar"),
+            _ => {}
+        });
+        let agreed = unsafe { SendMessageW(hwnd, WM_QUERYENDSESSION, None, None) };
+        unsafe {
+            SendMessageW(hwnd, WM_ENDSESSION, Some(WPARAM(0)), None);
+            SendMessageW(hwnd, taskbar_created(), None, None);
+            SendMessageW(hwnd, WM_ENDSESSION, Some(WPARAM(1)), None);
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!(agreed.0, 1);
+        assert_eq!(*seen.borrow(), ["taskbar", "end"]);
     }
 
     /// Finding 6: a window of another kind carrying the mark is not taken for the running app; the kit's is.

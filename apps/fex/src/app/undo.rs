@@ -14,6 +14,8 @@ pub enum Undo {
         old_name: String,
     },
     NewFolder(PathBuf),
+    /// Plusieurs éléments renommés d'un coup : où ils sont, leur ancien nom.
+    Names(Vec<(PathBuf, String)>),
     /// Un collage : (d'où venait l'élément, où il a été collé). `moved` : couper-coller (il a quitté sa place).
     Pasted {
         moved: bool,
@@ -31,10 +33,24 @@ const KEEP: usize = 50;
 
 impl App {
     pub(super) fn remember(&mut self, u: Undo) {
+        // ce qui part à la Corbeille se dit, avec de quoi revenir en arrière
+        let binned = match &u {
+            Undo::Recycled { paths, .. } => Some(self.s.count(paths.len() as u64, self.s.item)),
+            _ => None,
+        };
         self.undo.push(u);
         if self.undo.len() > KEEP {
             self.undo.remove(0);
         }
+        if let Some(n) = binned {
+            self.toast_undo(self.s.fill(self.s.binned, &[&n]));
+        }
+    }
+
+    /// Un message sur la dernière opération, avec « Annuler ».
+    pub(super) fn toast_undo(&mut self, text: String) {
+        self.toast(text);
+        self.toast_undo = true;
     }
 
     /// Défait la dernière opération.
@@ -48,6 +64,7 @@ impl App {
             let owner = HWND(hwnd as _);
             let ok = match u {
                 Undo::Rename { now, old_name } => now.exists() && ops::rename(owner, &now, &old_name),
+                Undo::Names(items) => super::names::run(&items).is_ok(),
                 // seulement s'il est encore vide : rien de ce qu'on y a mis depuis ne disparaît
                 Undo::NewFolder(dir) => std::fs::remove_dir(&dir).is_ok(),
                 Undo::Pasted { moved: false, items } => {

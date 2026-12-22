@@ -1,0 +1,65 @@
+# fex: the index service and instant search
+
+Read this when you change how Plume FEx builds, keeps, saves, sleeps or queries the index of all drives (`src/app/search.rs`). The index data structure, journal reader and query language are in the fex-core docs: [index](../../crates/fex-core/internals-index.md), [journal](../../crates/fex-core/internals-usn.md), [syntax](../../crates/fex-core/internals-query-syntax.md).
+
+## Constants (`src/app/search.rs`)
+
+| Name | Value | Meaning |
+|---|---|---|
+| `LIMIT` | 10,000 | rows shown in a result list (the total is always counted) |
+| `WATCH_EVERY` | 1.5 s | journal read interval |
+| `SYNC_BATCH` | 256 | folders re-listed per write lock |
+| `IDLE` | 90 s | without a search for this long, the index leaves memory |
+| `SAVE_EVERY` | 900 s | minimum interval between two saves when the index changed |
+| extra drives check | 10 s (`PLUME_FEX_EXTRA_CHECK_MS`) | look for USB keys, cards, network drives |
+| extra drives full re-read | 15 min (`PLUME_FEX_EXTRA_EVERY_MS`) | re-walk each such drive |
+| threads | available parallelism clamped 2..12 (build), 1..16 (search) | |
+
+## Shared object `SearchIndex`
+
+`index: RwLock<Index>`, `ready`, `progress` (`Progress`, shown in the status bar while building), `cancel`, `version` (incremented on every change: displayed results may be stale), `service` (join handle), `used` (last time a search needed it), `asleep`, `wanted`. Methods: `is_ready`, `sleeping`, `touch` (marks use; if asleep, sets `wanted`), `shutdown`.
+
+## Which drives
+
+`roots`: every letter of `GetLogicalDrives` whose `GetDriveTypeW` is 3 (fixed). `PLUME_FEX_INDEX_ROOTS` replaces them by a `;`-separated list of folders (tests); empty → no index at all (the service returns at once, search stays a folder filter).
+
+`extra_roots`: drive types 2 (removable) and 4 (remote) that answer `is_dir`. Replaced by `PLUME_FEX_EXTRA_ROOTS`; none when only `PLUME_FEX_INDEX_ROOTS` is set. They have no followed journal: added with `Index::add_root` when they appear, re-walked with `index::walk` every 15 min, dropped with `Index::drop_root` when they disappear (`follow_extras`). Extras found in a loaded index are adopted by name (`adopt_extras`).
+
+## Service loop (`service`)
+
+1. No fixed root → return. Thread priority `THREAD_PRIORITY_BELOW_NORMAL`.
+2. `Plan`: file `<data dir>\index.bin`, roots, their volumes (`volume_of`: `X:\`), names, threads.
+3. `open`:
+   - Load `index.bin`. Accepted only if its saved volume names equal the current fixed roots, in order, and deleted items are less than 1/5 of the items. Then publish it at once (`publish` → `App::on_index_ready`), and catch each volume up from its saved journal position (`catch_up`). A volume with no position, or `usn::Read::Lost`, makes the index "not current".
+   - Not current (or no file): note each volume's journal position, `index::build` all roots, `compute_rank`, publish, catch up from the noted positions (what changed during the walk), save.
+4. Main loop, every 100 ms, until cancel:
+   - asleep: if `wanted`, run `open` again (about half a second from the saved file), re-adopt extras, wake up;
+   - every 10 s: `follow_extras`;
+   - every 1.5 s: `catch_up` each volume that has a position. `Ok(None)` (journal recreated) drops that volume's position: it is not followed until the next `open`;
+   - save when changed and `SAVE_EVERY` elapsed;
+   - unused for `IDLE` (or `PLUME_FEX_INDEX_IDLE_MS`): `ready = false`, `asleep = true`, replace the index by an empty one (memory freed).
+5. On exit: save if changed, awake, and the last save is older than 120 s.
+
+`catch_up(volume, from)`: `usn::read` collects parent ids; keeps those known in `dir_ids` and not deleted; then loops in batches of `SYNC_BATCH`: paths read under a read lock, folders listed with no lock, `Index::deny` + `Index::sync_dirs` under a write lock; new folders are appended as fresh. Increments `version` if anything changed.
+
+`save`: writes volumes as `(root, journal or 0, next or -1)`, creates the folder, `Index::save` under a read lock. Errors ignored (the journal catches up next time).
+
+## A search (`App::set_filter` → `run_search` → `search::spawn`)
+
+- Typing in the search field calls `set_filter`. Empty text in a search tab → `leave_search` (back to the folder, popping the history step added on entry). Non-empty and the index ready and not a server tab → the tab becomes `Location::Search { query, from }` (history step pushed, sort reset to name ascending) and `run_search`. Index not ready, or server tab → plain filter of the loaded folder (`Tab::apply_filter`: every space-separated word must be contained in the name, case- and accent-insensitive through `fex_core::query::plain`).
+- When the index becomes ready, a filter already typed becomes a real search (`on_index_ready`).
+- `search::Request`: query + the date and size filter texts (`search_extra`), scope = `from` unless `search_everywhere`, `Order` from the sort column, `descending`, a fresh cancel flag, `search_opts`.
+- `spawn`: `wake` (touch and wait for `ready`, up to 120 s, polling every 15 ms), read lock, `find` (parse with `Clock::system`; a scope folder unknown to the index gives no result rather than the whole PC), `Index::search` with `LIMIT`, then rows: items whose parent is `NO_PARENT` (drive roots) are dropped; each row keeps its folder as a shared `Arc<Path>`; attributes rebuilt from flags (hidden, system; `0x20` for files); `ctime` 0. Cancelled → no answer. Result → `on_search` (stale generations dropped; a pending `restore` re-selects names).
+- Sorting a result list re-runs the search (`search_sort`), so the order covers all results, not only the 10,000 shown. Name and folder start ascending; date and size start descending.
+
+## Folder sizes (setting `folder_sizes`)
+
+`search::folder_sizes(dir, wake)`: optionally wakes the index; returns `Index::folder_sizes` of the folder found with `Index::find` as `(name, bytes)`. The UI fills `Item::size` and sets `sized`; when sorted by size, folders are then mixed with files (`sort_items` turns off folders-first once any item is `sized`). Re-asked when the index version changes, without waking it.
+
+## Export (`search::export`)
+
+All results (no limit) in the current order, to a CSV chosen with a Save dialog (default name `Plume FEx.csv`): UTF-8 with BOM, header `Name,Path,Size,Date Modified`, CRLF lines, every name and folder quoted with doubled quotes, size empty for folders, date from `format::iso` (local time, `YYYY-MM-DD HH:MM:SS`). A toast gives the number of rows.
+
+## Index file location
+
+`<data dir>\index.bin` with `index.tmp` during a save (see [data.md](data.md)). Format: [fex-core data.md](../../crates/fex-core/data.md).

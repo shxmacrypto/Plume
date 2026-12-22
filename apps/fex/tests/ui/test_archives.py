@@ -37,6 +37,9 @@ try:
     with open(os.path.join(d, "readme.txt"), "w") as f:
         f.write("mine")
     rclick("Photos 2026.zip", "Extract here")
+    s = x.wait(lambda s: s["sheet"] is not None, timeout=15, what="the question on the name taken")
+    check("a name already taken is asked about", s["sheet"]["kind"] == "taken:readme.txt", s["sheet"])
+    x.click("SheetSkip")
     s = x.wait(lambda s: "summer" in s["visible"] and s["busy"] is None, timeout=15, what="extracted here")
     check("extract here does not overwrite existing files", open(os.path.join(d, "readme.txt")).read() == "mine" and os.path.isfile(os.path.join(d, "summer", "beach.txt")))
     # a file that is not an archive

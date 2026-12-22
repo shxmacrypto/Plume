@@ -10,7 +10,8 @@ use windows::{
         Foundation::HWND,
         System::Com::{CLSCTX_ALL, CoCreateInstance, IBindCtx},
         UI::Shell::{
-            FOF_ALLOWUNDO, FOFX_SHOWELEVATIONPROMPT, FileOperation, IFileOperation, IFileOperationProgressSink, IShellItem, SHCreateItemFromParsingName,
+            FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOFX_SHOWELEVATIONPROMPT, FileOperation, IFileOperation, IFileOperationProgressSink,
+            IShellItem, SHCreateItemFromParsingName,
         },
     },
     core::PCWSTR,
@@ -23,10 +24,14 @@ fn item(p: &Path) -> windows::core::Result<IShellItem> {
 
 /// Une opération du shell : `fill` y ajoute ses éléments. Faux si elle a échoué ou a été abandonnée.
 fn run(owner: HWND, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<()>) -> bool {
+    run_with(owner, FOF_ALLOWUNDO | FOFX_SHOWELEVATIONPROMPT, fill)
+}
+
+fn run_with(owner: HWND, flags: FILEOPERATION_FLAGS, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<()>) -> bool {
     unsafe {
         let go = || -> windows::core::Result<bool> {
             let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            op.SetOperationFlags(FOF_ALLOWUNDO | FOFX_SHOWELEVATIONPROMPT)?;
+            op.SetOperationFlags(flags)?;
             op.SetOwnerWindow(owner)?;
             fill(&op)?;
             op.PerformOperations()?;
@@ -39,6 +44,54 @@ fn run(owner: HWND, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<
 /// Envoie des éléments à la Corbeille.
 pub fn recycle(owner: HWND, paths: &[PathBuf]) -> bool {
     run(owner, |op| unsafe {
+        for p in paths {
+            op.DeleteItem(&item(p)?, None::<&IFileOperationProgressSink>)?;
+        }
+        Ok(())
+    })
+}
+
+/// Envoie des fichiers à la Corbeille sans rien demander ni montrer, depuis un fil de travail. Ceux qu'elle ne peut pas
+/// prendre (clé USB, réseau) restent où ils sont.
+pub fn quietly_to_bin(paths: &[PathBuf]) {
+    use windows::Win32::{
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        UI::Shell::{FOF_NOERRORUI, FOF_SILENT, FOFX_RECYCLEONDELETE},
+    };
+    // (unit tests never touch the real Recycle Bin)
+    if cfg!(test) || paths.is_empty() {
+        return;
+    }
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let flags = FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+    let send = |paths: &[PathBuf]| {
+        run_with(HWND::default(), flags, |op| unsafe {
+            for p in paths {
+                op.DeleteItem(&item(p)?, &plume_ui::recycle_bin::only().0)?;
+            }
+            Ok(())
+        })
+    };
+    // un seul refus arrête toute l'opération : ceux qui restent partent alors un par un
+    if !send(paths) {
+        for p in paths.iter().filter(|p| p.exists()) {
+            send(std::slice::from_ref(p));
+        }
+    }
+    if com {
+        unsafe { CoUninitialize() };
+    }
+}
+
+/// Supprime des éléments de plusieurs dossiers (ce que le menu du shell ne sait pas faire en une fois) : vers la
+/// Corbeille, ou pour de bon (`permanent`, Maj+Suppr), avec les questions de Windows.
+pub fn delete(owner: HWND, paths: &[PathBuf], permanent: bool) -> bool {
+    if !permanent {
+        return recycle(owner, paths);
+    }
+    // (unit tests: no question, they run without anyone to answer)
+    let ask = if cfg!(test) { FOF_NOCONFIRMATION } else { FILEOPERATION_FLAGS(0) };
+    run_with(owner, FOFX_SHOWELEVATIONPROMPT | ask, |op| unsafe {
         for p in paths {
             op.DeleteItem(&item(p)?, None::<&IFileOperationProgressSink>)?;
         }

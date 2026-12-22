@@ -12,6 +12,9 @@
 //!   was written more than two minutes after the kept installer is not damage: someone put another build there on
 //!   purpose (a development build, a test). It shows as "replaced by another build", calmly, and "Repair everything"
 //!   leaves it alone. A broken file (cut, zeroed) or one that changed without being rewritten is "different".
+//! - Since 2.0.0 each app has its own version and can be updated alone, from the kept installer: an app whose
+//!   program is whole and older than the one the installer carries (version information, `--list`) is not damage
+//!   either. It shows as "update available", calmly, and "Repair everything" leaves it to the Apps tab.
 //! - Files of the folder that the installer does not carry (old leftovers, `.old` files, anything else) are never
 //!   reported. Nothing is checked while an install, an update or a repair runs.
 //! - The Windows parts (the entry in Settings › Apps, the Start menu shortcuts) are not checked in the installer's
@@ -48,6 +51,8 @@ pub struct Carried {
     pub size: u64,
     /// None: this file is damaged inside the installer.
     pub sha256: Option<String>,
+    /// A program's own version (installers of 2.0.0 and later say it).
+    pub version: Option<String>,
 }
 
 /// What `PlumeSetup.exe --list` says.
@@ -64,7 +69,14 @@ impl Listing {
         let files = v["files"]
             .as_array()?
             .iter()
-            .map(|f| Some(Carried { name: f["name"].as_str()?.to_string(), size: f["size"].as_u64()?, sha256: f["sha256"].as_str().map(str::to_lowercase) }))
+            .map(|f| {
+                Some(Carried {
+                    name: f["name"].as_str()?.to_string(),
+                    size: f["size"].as_u64()?,
+                    sha256: f["sha256"].as_str().map(str::to_lowercase),
+                    version: f["version"].as_str().filter(|v| plume_update::catalog::plain_version(v)).map(String::from),
+                })
+            })
             .collect::<Option<Vec<_>>>()?;
         let intact = v["intact"].as_bool()? && files.iter().all(|f| f.sha256.is_some());
         Some(Listing { version: v["version"].as_str()?.to_string(), intact, files })
@@ -77,12 +89,10 @@ impl Listing {
 
 /// The version in a program's version information (VS_FIXEDFILEINFO: signature 0xFEEF04BD, structure version
 /// 1.0, then the file version), read without running it.
+/// Looked for in its resources (a program whose code looks for the same signature carries it earlier too:
+/// `plume_update::exe_version`).
 pub fn pe_version(bytes: &[u8]) -> Option<String> {
-    let sig = [0xBD, 0x04, 0xEF, 0xFE, 0x00, 0x00, 0x01, 0x00];
-    let at = bytes.windows(sig.len()).position(|w| w == sig)?;
-    let word = |o: usize| bytes.get(at + o..at + o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let (ms, ls) = (word(8)?, word(12)?);
-    Some(format!("{}.{}.{}", ms >> 16, ms & 0xffff, ls >> 16))
+    plume_update::exe_version(bytes)
 }
 
 /// A whole Windows program: "MZ", the PE signature where the header says, and every section inside the file. A cut
@@ -116,6 +126,9 @@ pub fn whole_program(b: &[u8]) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FileState {
     Ok,
+    /// A whole program of an older version than the one carried: that app's update is waiting (2.0.0: apps are
+    /// updated one by one), not damage.
+    Older,
     /// Another whole build of the program, put there after the install: not damage.
     Replaced,
     Different,
@@ -130,6 +143,10 @@ pub fn classify(expected: &Carried, bytes: Option<&[u8]>, later: bool) -> FileSt
         return FileState::Ok;
     }
     let program = [".exe", ".dll"].iter().any(|e| expected.name.to_lowercase().ends_with(e));
+    let older = || matches!((pe_version(b), &expected.version), (Some(have), Some(carried)) if plume_update::newer(carried, &have));
+    if program && whole_program(b) && expected.sha256.is_some() && older() {
+        return FileState::Older;
+    }
     if program && later && whole_program(b) { FileState::Replaced } else { FileState::Different }
 }
 
@@ -206,6 +223,8 @@ impl Target {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LineState {
     Ok,
+    /// An older version of the app than the kept installer's: its update is waiting.
+    Older(String),
     Replaced(String),
     Different(String),
     Missing(String),
@@ -223,6 +242,7 @@ impl LineState {
     pub fn kind(&self) -> &'static str {
         match self {
             LineState::Ok => "ok",
+            LineState::Older(_) => "older",
             LineState::Replaced(_) => "replaced",
             LineState::Different(_) => "different",
             LineState::Missing(_) => "missing",
@@ -232,7 +252,7 @@ impl LineState {
     }
     pub fn file(&self) -> Option<&str> {
         match self {
-            LineState::Replaced(f) | LineState::Different(f) | LineState::Missing(f) => Some(f),
+            LineState::Older(f) | LineState::Replaced(f) | LineState::Different(f) | LineState::Missing(f) => Some(f),
             _ => None,
         }
     }
@@ -241,6 +261,7 @@ impl LineState {
         match files.iter().max_by_key(|f| f.1) {
             None => LineState::Unknown,
             Some((_, FileState::Ok)) => LineState::Ok,
+            Some((f, FileState::Older)) => LineState::Older(f.clone()),
             Some((f, FileState::Replaced)) => LineState::Replaced(f.clone()),
             Some((f, FileState::Different)) => LineState::Different(f.clone()),
             Some((f, FileState::Missing)) => LineState::Missing(f.clone()),
@@ -335,7 +356,7 @@ pub fn check() -> Report {
     // the installed Plume Suite and the kept installer of another version: every file would differ
     if let Kept::Ok(v) = &kept
         && apps::running_installed()
-        && v != plume_update::VERSION
+        && v != plume_update::SUITE_VERSION
     {
         kept = Kept::OtherVersion(v.clone());
         listing = None;
@@ -365,7 +386,9 @@ fn entry_state() -> LineState {
     let what = "Settings › Apps".to_string();
     match (apps::reg_text(&key, "DisplayVersion"), apps::reg_text(&key, "UninstallString")) {
         (None, _) | (_, None) => LineState::Missing(what),
-        (Some(v), Some(u)) if v == plume_update::VERSION && u.to_lowercase().contains(&apps::setup().display().to_string().to_lowercase()) => LineState::Ok,
+        (Some(v), Some(u)) if v == plume_update::SUITE_VERSION && u.to_lowercase().contains(&apps::setup().display().to_string().to_lowercase()) => {
+            LineState::Ok
+        }
         _ => LineState::Different(what),
     }
 }
@@ -409,7 +432,7 @@ pub fn repair(what: &[&str]) -> Result<(), RepairError> {
     let mut args = vec!["--repair"];
     args.extend_from_slice(what);
     match apps::run_setup(&args) {
-        Ok(0) => Ok(()),
+        Ok(0 | plume_update::EXIT_REGISTRATION) => Ok(()),
         Ok(5) => Err(RepairError::Setup),
         Ok(code) => Err(RepairError::Failed(code.to_string())),
         Err(e) if e == "missing-setup" => Err(RepairError::Setup),
@@ -424,7 +447,7 @@ fn list_version(setup: &Path) -> Option<String> {
 /// Downloads the installer of this version again (the published one, checked with its published SHA-256, as an
 /// update is) and keeps it in place of the missing or damaged copy.
 pub fn download_setup(progress: &mut dyn FnMut(u32)) -> Result<(), String> {
-    let v = plume_update::VERSION;
+    let v = plume_update::SUITE_VERSION;
     let asset = plume_update::release_asset(v).ok_or("no version")?;
     let file = plume_update::download(&asset, &format!("v{v}"), &apps::data_dir().join("updates"), progress)?;
     let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
@@ -435,14 +458,10 @@ pub fn download_setup(progress: &mut dyn FnMut(u32)) -> Result<(), String> {
     write_atomic(&apps::setup(), &bytes)
 }
 
+/// Whole or not at all: written next to it, flushed to the disk, then put in its place.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("download");
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    plume_update::place::write_file(path, bytes).map(|_| ()).map_err(|e| e.to_string())
 }
 
 // ───────────────────────── the version before ─────────────────────────
@@ -542,7 +561,7 @@ pub fn go_back() -> Result<String, BackError> {
     r.map_err(BackError::Failed)?;
     let _ = std::fs::remove_file(previous_record());
     let _ = std::fs::remove_file(previous_exe());
-    let from = plume_update::VERSION;
+    let from = plume_update::SUITE_VERSION;
     State::change(|s| mark_gone_back(s, from));
     Ok(version)
 }
@@ -577,7 +596,7 @@ mod tests {
     }
 
     fn carried(name: &str, bytes: &[u8]) -> Carried {
-        Carried { name: name.into(), size: bytes.len() as u64, sha256: Some(plume_update::sha256_hex(bytes)) }
+        Carried { name: name.into(), size: bytes.len() as u64, sha256: Some(plume_update::sha256_hex(bytes)), version: pe_version(bytes) }
     }
 
     #[test]
@@ -631,6 +650,45 @@ mod tests {
         // a damaged installer (no hash) never says OK
         let unknown = Carried { sha256: None, ..c.clone() };
         assert_eq!(classify(&unknown, Some(&good), false), FileState::Different);
+    }
+
+    /// 2.0.0: apps are updated one by one, so the kept installer can carry a newer version of an app than the one
+    /// installed. That is an update waiting, not damage; a damaged or newer program still is what it was.
+    #[test]
+    fn an_app_older_than_the_kept_installer_is_an_update_not_damage() {
+        let carried_one = program((1, 10, 0), 0x22);
+        let c = carried("plume.exe", &carried_one);
+        assert_eq!(c.version.as_deref(), Some("1.10.0"));
+        let old = program((1, 9, 0), 0x44);
+        assert_eq!(classify(&c, Some(&old), false), FileState::Older);
+        assert_eq!(classify(&c, Some(&old), true), FileState::Older);
+        // cut or zeroed: damage, whatever its version said
+        assert_eq!(classify(&c, Some(&old[..0x500]), false), FileState::Different);
+        // the same version but other bytes: damage (or another build put there later)
+        let same_version = program((1, 10, 0), 0x55);
+        assert_eq!(classify(&c, Some(&same_version), false), FileState::Different);
+        assert_eq!(classify(&c, Some(&same_version), true), FileState::Replaced);
+        // newer than the installer's (a development build): as before
+        let newer = program((1, 11, 0), 0x66);
+        assert_eq!(classify(&c, Some(&newer), false), FileState::Different);
+        // an installer that does not say its programs' versions (before 2.0.0): as before
+        let silent = Carried { version: None, ..c.clone() };
+        assert_eq!(classify(&silent, Some(&old), false), FileState::Different);
+        // a damaged installer never says anything is fine
+        let damaged = Carried { sha256: None, ..c.clone() };
+        assert_eq!(classify(&damaged, Some(&old), false), FileState::Different);
+        // the line: not a problem, and Repair everything leaves it alone
+        let l = LineState::of(&[("plume.exe".into(), FileState::Older), ("WebView2Loader.dll".into(), FileState::Ok)]);
+        assert_eq!(l, LineState::Older("plume.exe".into()));
+        assert!(!l.problem());
+        assert_eq!(l.kind(), "older");
+        // a missing file still wins over it
+        assert!(LineState::of(&[("plume.exe".into(), FileState::Older), ("WebView2Loader.dll".into(), FileState::Missing)]).problem());
+        // the listing says each program's version; anything but a plain version is ignored
+        let text = r#"{"version":"2.0.0","intact":true,"files":[{"name":"plume.exe","size":3,"sha256":"ab","version":"1.10.0"},{"name":"plume-fex.exe","size":3,"sha256":"ab","version":"<b>"},{"name":"a.ttf","size":3,"sha256":"ab"}]}"#;
+        let l = Listing::parse(text).unwrap();
+        assert_eq!(l.get("plume.exe").unwrap().version.as_deref(), Some("1.10.0"));
+        assert_eq!((l.get("plume-fex.exe").unwrap().version.clone(), l.get("a.ttf").unwrap().version.clone()), (None, None));
     }
 
     #[test]

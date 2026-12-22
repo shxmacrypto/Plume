@@ -4,6 +4,7 @@
 //   plume-backup.exe                 the window
 //   plume-backup.exe --background    no window, only the icon near the clock (start with Windows)
 //   plume-backup.exe --run           backs up every plan now (the running Plume Backup does it if there is one)
+//   plume-backup.exe --versions "<path>"   the backups of that file or folder ("Previous versions" of Plume FEx)
 //   plume-backup.exe --unregister    no more start with Windows, and the running Plume Backup quits (uninstall)
 //   plume-backup.exe --ensure-plan "<name>" --source "<dir>" --dest "<dir>" [--keep <n>]
 //                                    creates or updates a plan without a window (other Plume apps, see cli.rs)
@@ -24,16 +25,19 @@ mod ui;
 
 use plume_ui::{Gfx, window};
 use std::{cell::Cell, rc::Rc};
-use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    System::{
-        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-        Ole::OleInitialize,
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+            Ole::OleInitialize,
+        },
+        UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+            WindowsAndMessaging::{PostMessageW, RegisterWindowMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
+        },
     },
-    UI::{
-        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
-    },
+    core::w,
 };
 
 /// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
@@ -55,6 +59,7 @@ fn main() {
     let args: Vec<String> = raw.iter().map(|a| a.to_lowercase()).collect();
     let has = |a: &str| args.iter().any(|x| x == a);
     let background = has("--background");
+    let versions = raw.iter().position(|a| a.eq_ignore_ascii_case("--versions")).and_then(|i| raw.get(i + 1)).cloned();
     if has("--unregister") {
         sys::set_autostart(false);
         if let Some(w) = window::find(mark) {
@@ -73,6 +78,8 @@ fn main() {
     if !test && let Some(w) = window::find(mark) {
         if has("--run") {
             w.send_text("run");
+        } else if let Some(p) = &versions {
+            w.send_text(&format!("versions {p}"));
         } else if !background {
             w.send_text("open");
         }
@@ -110,6 +117,9 @@ fn main() {
     win.with(|h, cx| {
         if let Some(app) = ui::with_app(h) {
             app.start();
+            if let Some(p) = versions {
+                app.show_versions(p.into(), cx);
+            }
             if has("--run") {
                 let ids: Vec<u64> = app.store.plans.iter().filter(|p| !p.paused).map(|p| p.id).collect();
                 for id in ids {
@@ -123,6 +133,8 @@ fn main() {
     let quitting = Rc::new(Cell::new(false));
     let q = quitting.clone();
     let hwnd_v = hwnd.0 as isize;
+    // Explorer was started again: its new taskbar has none of the icons
+    let taskbar = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     win.set_hook(Some(Rc::new(move |msg, _wp, lp| {
         let hwnd = HWND(hwnd_v as _);
         let quit = |q: &Cell<bool>| {
@@ -160,6 +172,11 @@ fn main() {
                     _ => {}
                 }
                 Some(LRESULT(0))
+            }
+            m if m == taskbar && taskbar != 0 => {
+                let tip = window::Window { hwnd }.with(|h, _| ui::with_app(h).map(|a| a.tray_text())).flatten().unwrap_or_default();
+                sys::tray_add(hwnd, &tip);
+                None
             }
             _ => None,
         }

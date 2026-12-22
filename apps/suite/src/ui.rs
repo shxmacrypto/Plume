@@ -1,7 +1,6 @@
-//! La fenêtre de Plume Suite : une carte par application (installer, ouvrir, retirer), sur deux colonnes quand la
-//! place le permet et qui défilent sous la barre de titre, et les mises à jour de toute la suite (l'écran des nouveautés,
-//! qui prend la place de la liste, est dans screen.rs). Les opérations longues (installeur, téléchargement) tournent sur
-//! un autre fil ; la fenêtre reste vivante.
+//! Plume Suite's window: its state, its events, and the long work (installer, downloads), which runs on other threads
+//! while the window stays alive. What is drawn is elsewhere: the frame (sidebar, dialogs, messages) in frame.rs, the
+//! Apps page in list.rs, the pages in pages/, the what's new screen, which takes the whole window, in screen.rs.
 
 use crate::{
     apps::{self, ALL, App, COUNT},
@@ -10,8 +9,13 @@ use crate::{
     pages::{self, Page, tr},
     screen::Screen,
     startup,
+    tools::Fetch,
 };
-use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, m, rect};
+use plume_ui::{
+    Area, Button, Canvas, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window,
+    parts::{self, PAGE_PAD, TITLE_H},
+    pt, rect,
+};
 use std::{
     any::Any,
     rc::Rc,
@@ -49,24 +53,20 @@ const LOGOS: [&[u8]; COUNT + 1] = [
     include_bytes!("../../../assets/brand/plume-cut-256.png"),
     include_bytes!("../../../assets/brand/plume-create-256.png"),
     include_bytes!("../../../assets/brand/plume-boost-256.png"),
+    include_bytes!("../../../assets/brand/plume-snap-256.png"),
     include_bytes!("../../../assets/brand/plume-suite-256.png"),
 ];
 /// Le logo de Plume Suite (dans la barre de titre).
 pub const SUITE_LOGO: usize = COUNT;
-/// Hauteur d'une carte d'application, et l'espace entre deux cartes.
-const CARD_H: f32 = 132.0;
-const GAP: f32 = 14.0;
-/// Hauteur du pied de fenêtre (version, liens).
-const FOOT_H: f32 = 44.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
-    /// The tabs in the title bar (Apps, Today, Settings), the pages of Settings, and a place of the page that shows
-    /// (the page's own number for it).
+    /// The sidebar: Apps, Today (2: Settings, on its last page), the pages of Settings; and a place of the page that
+    /// shows (the page's own number for it).
     Tab(usize),
     Sub(usize),
     Page(u16),
-    /// The language: its link in the footer, a line of its list (0: Windows' language, then `plume_ui::lang::ALL`),
+    /// The language: its link at the foot of the sidebar, a line of its list (0: Windows' language, then `plume_ui::lang::ALL`),
     /// and the rest of the window while the list is open.
     Language,
     Lang(usize),
@@ -74,17 +74,32 @@ pub enum Id {
     Min,
     Max,
     Close,
+    /// The scroll bar; the foot of the narrow sidebar (its menu).
+    Scroll,
+    Foot,
+    /// The search field of the Apps page and its cross.
+    Find,
+    FindClear,
+    /// Install an app, or (it waits for its turn) no longer; then all of them.
     Install(usize),
+    InstallAll,
+    /// "Try again" / "Download": the tools an installed app needs (tools.rs).
+    Tools(usize),
     Open(usize),
     Remove(usize),
     /// "Set as default": the app registers its file types, then Windows' Default apps page opens.
     SetDefault(usize),
-    /// The three dots of an installed app's card, a line of its menu, and the rest of the window while it is open
-    /// (card_menu.rs).
+    /// The three dots of an installed app's tile, a line of its menu (Set as default, Update and Remove keep their own
+    /// names there), and the rest of the window while it is open (card_menu.rs).
     More(usize),
     MenuLine(usize),
     MenuDim,
     Update,
+    /// Update every app the kept installer has a newer version of (no download).
+    UpdateKept,
+    /// The result of the last update (outcome.rs): the kept installer writes what is left, or the line goes.
+    Finish,
+    OutcomeClose,
     Check,
     Site,
     Notes,
@@ -128,6 +143,8 @@ pub enum Id {
     ReportClose,
     /// "Restart them": the apps still running the version before (stale.rs).
     Stale,
+    /// The Update of an app's card: that app alone (versions.rs).
+    AppUpdate(usize),
 }
 
 /// Où en sont les mises à jour de la suite.
@@ -164,12 +181,12 @@ pub struct Ask {
 
 pub struct Hub {
     pub win: Window,
-    gfx: Rc<Gfx>,
+    pub gfx: Rc<Gfx>,
     pub theme: Theme,
     pub s: &'static Strings,
     pub hits: Hits<Id>,
     pub hover: Option<Id>,
-    pressed: Option<Id>,
+    pub pressed: Option<Id>,
     pub installed: [bool; COUNT],
     /// Application en cours d'installation (vrai) ou de retrait (faux).
     pub busy: Option<(usize, bool)>,
@@ -183,11 +200,32 @@ pub struct Hub {
     /// La partie de la fenêtre où la liste défile (entre la barre de titre et le pied).
     pub view: Rect,
     /// Le haut et le bas de chaque carte dans la liste (sans le défilement), pour la montrer (`reveal`).
-    cards: [(f32, f32); COUNT],
+    pub cards: [(f32, f32); COUNT],
+    /// What is drawn now is inside the scrolled part: only what shows of it can be pressed.
+    pub scrolled: bool,
+    /// The scroll bar is held.
+    pub drag_scroll: Option<()>,
+    /// The search of the Apps page (list.rs): what is typed, whether the field has (or will have) the keyboard, whether
+    /// Windows' field is there, and where it goes.
+    pub query: String,
+    pub finding: bool,
+    pub find_shown: bool,
+    pub find_rect: Option<Rect>,
+    /// The apps to install once the one under way is over, in order; and those installed since the page showed: they
+    /// stay where Install was pressed.
+    pub queue: Vec<usize>,
+    pub fresh: [bool; COUNT],
+    /// The apps to update from the kept installer once the one under way is over.
+    pub updates: Vec<usize>,
+    /// The next image is wanted at once (see `paint`).
+    pub again: bool,
     /// The application whose removal is being confirmed (dialog open).
     pub confirm: Option<usize>,
     /// The list of languages is open; and the language chosen here (None: Windows' language).
     pub lang_open: bool,
+    pub lang_at: Pt,
+    /// The menu of the narrow sidebar's foot is open.
+    pub foot_open: bool,
     pub lang_choice: Option<plume_ui::lang::Lang>,
     /// What Windows opens the app's file types with (None: the app is not installed, or opens no files).
     pub defaults: [Option<plume_defaults::State>; COUNT],
@@ -227,6 +265,8 @@ pub struct Hub {
     /// (card_menu.rs); the last data folder opened from it (tests: only noted).
     pub menu: Option<usize>,
     pub menu_anchor: Rect,
+    /// Opened by a right click: there rather than under the button.
+    pub menu_at: Option<Pt>,
     pub menu_lines_now: Vec<crate::card_menu::Line>,
     pub opened: Option<String>,
     /// The first-launch screen, while it shows (welcome.rs).
@@ -237,6 +277,14 @@ pub struct Hub {
     pub report_log: Vec<serde_json::Value>,
     /// The Plume apps still running the version before an update (stale.rs).
     pub stale: crate::stale::Status,
+    /// The tools (FFmpeg, yt-dlp) of each app installed here, while they are fetched or when they could not be
+    /// (tools.rs).
+    pub fetches: [Option<Fetch>; COUNT],
+    /// Each app's own version: installed, in the kept installer, in the latest release (versions.rs).
+    pub versions: crate::versions::State,
+    /// What the last installation did (outcome.rs), and the kept installer finishing it now.
+    pub outcome: Option<crate::outcome::Outcome>,
+    pub finishing: bool,
 }
 
 /// Comment la fenêtre a été ouverte.
@@ -250,8 +298,9 @@ pub struct Start {
     pub found: Option<startup::Found>,
 }
 
-/// Décode un PNG intégré au programme en image prête pour Direct2D.
-fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSource> {
+/// A logo of [`LOGOS`], ready for Direct2D.
+pub fn png(wic: &IWICImagingFactory, k: usize) -> Option<IWICBitmapSource> {
+    let bytes = LOGOS[k];
     unsafe {
         let stream = wic.CreateStream().ok()?;
         stream.InitializeFromMemory(bytes).ok()?;
@@ -267,7 +316,7 @@ fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSourc
 /// the API gives must be the version offered and newer than this one (minutes after a release, the API can still
 /// name the version before; a "latest" moved back must never take the suite down). `before` is the kept installer
 /// read before anything ran: it becomes the one of the version before (`keep`) only once the update has worked.
-fn run_update(
+pub fn run_update(
     offered: &str,
     latest: impl FnOnce() -> Result<plume_update::Release, String>,
     download: impl FnOnce(&plume_update::Release) -> Result<std::path::PathBuf, String>,
@@ -277,7 +326,7 @@ fn run_update(
 ) -> Result<(), String> {
     let rel = latest()?;
     let same = !plume_update::newer(&rel.tag, offered) && !plume_update::newer(offered, &rel.tag);
-    if !same || !plume_update::newer(&rel.tag, plume_update::VERSION) {
+    if !same || !plume_update::newer(&rel.tag, plume_update::SUITE_VERSION) {
         return Err(fill(tr("version {v} is not ready to download yet. Try again in a few minutes"), &[("v", offered.trim_start_matches('v'))]));
     }
     let file = download(&rel)?;
@@ -315,8 +364,20 @@ impl Hub {
             content_h: 0.0,
             view: rect(0.0, 0.0, 0.0, 0.0),
             cards: [(0.0, 0.0); COUNT],
+            scrolled: false,
+            drag_scroll: None,
+            query: String::new(),
+            finding: false,
+            find_shown: false,
+            find_rect: None,
+            queue: Vec::new(),
+            fresh: [false; COUNT],
+            updates: Vec::new(),
+            again: false,
             confirm: None,
             lang_open: false,
+            lang_at: pt(0.0, 0.0),
+            foot_open: false,
             lang_choice: std::fs::read_to_string(crate::apps::data_dir().join("settings.json")).ok().and_then(|c| plume_ui::lang::chosen_in(&c)),
             defaults: [None; COUNT],
             explain: None,
@@ -332,7 +393,7 @@ impl Hub {
             news_wanted: None,
             offered: false,
             from_startup: false,
-            // (a start added or removed in Plume Task meanwhile counts)
+            // (a start added or removed elsewhere meanwhile counts)
             startup_on: startup::sync(),
             can_startup: startup::can_register(),
             tab: Tab::Apps,
@@ -342,14 +403,22 @@ impl Hub {
             asking: None,
             menu: None,
             menu_anchor: rect(0.0, 0.0, 0.0, 0.0),
+            menu_at: None,
             menu_lines_now: Vec::new(),
             opened: None,
             welcome: None,
             report: None,
             report_log: Vec::new(),
             stale: Default::default(),
+            fetches: Default::default(),
+            versions: Default::default(),
+            outcome: None,
+            finishing: false,
         };
         h.refresh();
+        h.outcome_open();
+        // tools fetched after an install, not finished last time (the window was closed meanwhile)
+        h.resume_tools();
         // the apps an update left on their old program (also right after an update: `--updated`)
         h.stale_check();
         // the first launch on this PC: the welcome screen first (never at Windows start-up, after an update, or when
@@ -358,7 +427,7 @@ impl Hub {
             && !start.updated
             && !start.update_now
             && crate::welcome::allowed()
-            && crate::welcome::first_launch(&traces, plume_update::VERSION)
+            && crate::welcome::first_launch(&traces, plume_update::SUITE_VERSION)
         {
             h.open_welcome();
         }
@@ -383,6 +452,7 @@ impl Hub {
             self.installed[i] = app.installed();
             self.defaults[i] = app.defaults().filter(|_| self.installed[i]).map(|spec| plume_defaults::state(spec, &root));
         }
+        self.versions_refresh();
     }
 
     /// The app claims its file types (`--register-defaults`), then Windows' Default apps page opens on it: only
@@ -423,9 +493,13 @@ impl Hub {
         });
     }
 
-    /// Fait défiler la liste pour que la carte de l'application `i` soit entièrement visible.
+    /// Scrolls the page until the app `i` shows (at the top when the card up there speaks of it).
     #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
     pub fn reveal(&mut self, i: usize) {
+        if self.fetches[i].is_some() && !self.fresh[i] {
+            self.scroll = 0.0;
+            return;
+        }
         let (top, bottom) = self.cards[i];
         let h = self.view.h;
         if top - 16.0 < self.scroll {
@@ -438,6 +512,14 @@ impl Hub {
 
     pub fn clamp_scroll(&mut self) {
         self.scroll = self.scroll.clamp(0.0, (self.content_h - self.view.h).max(0.0));
+    }
+
+    /// The scroll bar held at the height `y`.
+    fn scroll_to(&mut self, y: f32, cx: &mut Cx) {
+        let part = ((y - self.view.y) / self.view.h.max(1.0)).clamp(0.0, 1.0);
+        self.scroll = part * (self.content_h - self.view.h).max(0.0);
+        self.clamp_scroll();
+        cx.repaint();
     }
 
     pub fn say(&mut self, text: String, cx: &mut Cx) {
@@ -466,18 +548,22 @@ impl Hub {
         let sender = self.win.sender();
         std::thread::spawn(move || {
             let found = plume_update::latest_tag().map(|(tag, _)| tag);
+            // what a newer release brings to each app (its apps.json; None: it has none)
+            let release =
+                found.as_ref().ok().filter(|t| plume_update::newer(t, plume_update::SUITE_VERSION)).map(|t| (t.clone(), crate::versions::fetch_release(t)));
             sender.send(move |h, cx| {
                 if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
+                    hub.versions.release = release;
                     hub.upd = match found {
-                        Ok(tag) if plume_update::newer(&tag, plume_update::VERSION) => Upd::Available(tag),
+                        Ok(tag) if plume_update::newer(&tag, plume_update::SUITE_VERSION) => Upd::Available(tag),
                         Ok(_) => Upd::UpToDate,
                         Err(_) => Upd::Offline,
                     };
                     if let Upd::Available(tag) = hub.upd.clone() {
                         hub.offer(&tag);
                     }
-                    if hub.update_when_found && matches!(hub.upd, Upd::Available(_)) {
-                        hub.update_when_found = false;
+                    // (asked once: nothing found now is not an answer for an update found another day)
+                    if std::mem::take(&mut hub.update_when_found) && matches!(hub.upd, Upd::Available(_)) {
                         hub.update();
                     }
                     cx.repaint();
@@ -499,6 +585,11 @@ impl Hub {
     }
 
     pub fn update(&mut self) {
+        self.update_apps(Vec::new())
+    }
+
+    /// The update to the version found, for Plume Suite and the apps `keys` (none: every installed app).
+    pub fn update_apps(&mut self, keys: Vec<&'static str>) {
         let tag = match &self.upd {
             Upd::Available(t) => t.clone(),
             _ => return,
@@ -529,7 +620,7 @@ impl Hub {
                 },
                 |file| {
                     show(Upd::Installing);
-                    plume_update::install(file)
+                    crate::outcome::after(|| plume_update::install_apps(file, &keys))
                 },
                 std::fs::read(apps::setup()).ok(),
                 |before, new_tag| {
@@ -551,6 +642,9 @@ impl Hub {
                 Err(e) => sender.send(move |h, cx| {
                     if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
                         hub.upd = Upd::Failed(e);
+                        // (the line above says it: not twice)
+                        hub.outcome = None;
+                        hub.versions.updating = None;
                         cx.repaint();
                     }
                 }),
@@ -558,21 +652,15 @@ impl Hub {
         });
     }
 
-    /// Relance la nouvelle version une fois cette fenêtre fermée.
-    fn restart(&mut self, cx: &mut Cx) {
-        use std::os::windows::process::CommandExt;
-        let exe = apps::suite_exe();
-        let _ = std::process::Command::new("cmd")
-            .raw_arg(format!("/c ping -n 2 127.0.0.1 >nul & start \"\" \"{}\" --updated", exe.display()))
-            .current_dir(apps::install_dir())
-            .creation_flags(0x0800_0000)
-            .spawn();
+    /// Relance la nouvelle version une fois cette fenêtre fermée (`apps::relaunch`, à la fin de `main`).
+    pub fn restart(&mut self, cx: &mut Cx) {
+        apps::relaunch_after_close(&["--updated"]);
         cx.after(|w| w.close());
     }
 
     // ───────────────────────── applications ─────────────────────────
 
-    fn run(&mut self, i: usize, install: bool, cx: &mut Cx) {
+    pub fn run(&mut self, i: usize, install: bool, cx: &mut Cx) {
         // one installer at a time: not during an update or a repair either
         if self.installing() {
             return;
@@ -583,13 +671,28 @@ impl Hub {
         let key = ALL[i].key();
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let r = apps::run_setup(&[if install { "--install" } else { "--uninstall" }, key]);
+            // (3: installed, without its shortcut or its entry in Windows' settings)
+            let r = apps::run_setup(&[if install { "--install" } else { "--uninstall" }, key])
+                .map(|c| if install && c == plume_update::EXIT_REGISTRATION { 0 } else { c });
             drop(turn);
             sender.send(move |h, cx| {
                 if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
                     hub.busy = None;
                     hub.refresh();
+                    // the tools it needs (FFmpeg, yt-dlp) come right after, while it can already be opened; a removed
+                    // app's card forgets them (the tools folder stays: other apps share it)
+                    if matches!(r, Ok(0)) {
+                        if install {
+                            hub.fresh[i] = hub.tab == Tab::Apps;
+                            hub.fetch_tools(i, false, cx);
+                        } else if !hub.installed[i] {
+                            hub.fresh[i] = false;
+                            hub.fetches[i] = None;
+                            crate::tools::set_pending(ALL[i], false);
+                        }
+                    }
                     let s = hub.s;
+                    let ok = matches!(r, Ok(0));
                     match r {
                         // Plume FEx ouvre maintenant les dossiers : on le dit, avec le moyen de revenir en arrière
                         Ok(0) if install && ALL[i] == apps::App::Fex => hub.say(s.fex_default.to_string(), cx),
@@ -603,18 +706,150 @@ impl Hub {
                         Err(e) if e == "missing-setup" => hub.say(s.missing_setup.to_string(), cx),
                         Err(e) => hub.say(fill(s.failed, &[("e", &e)]), cx),
                     }
+                    if install {
+                        hub.next_install(ok, cx);
+                    }
                     cx.repaint();
                 }
             });
         });
     }
 
-    fn act(&mut self, id: Id, cx: &mut Cx) {
+    /// The percent of another card's download of the same tool, while this card waits for it (Music then Cut).
+    pub fn borrowed_percent(&self, i: usize) -> Option<u32> {
+        let Some(Fetch::Getting { tool, percent: None, .. }) = &self.fetches[i] else { return None };
+        self.fetches.iter().enumerate().find_map(|(k, f)| match f {
+            Some(Fetch::Getting { tool: t, percent: Some(p), waiting: false }) if k != i && t == tool => Some(*p),
+            _ => None,
+        })
+    }
+
+    /// The tools (FFmpeg, yt-dlp) the app needs, fetched by its own `--install-tools` on another thread: first what
+    /// is missing, then (not on a metered connection unless `clicked`) the download, shown on its card.
+    pub fn fetch_tools(&mut self, i: usize, clicked: bool, cx: &mut Cx) {
+        let app = ALL[i];
+        if !crate::tools::has_tools(app) || !app.installed() || self.fetches[i].as_ref().is_some_and(|f| f.running()) {
+            return;
+        }
+        self.fetches[i] = Some(Fetch::Checking);
+        crate::tools::set_pending(app, true);
+        cx.repaint();
+        let sender = self.win.sender();
+        let show = move |f: Option<Fetch>, done: Option<bool>| {
+            sender.send(move |h, cx| {
+                if let Some(hub) = h.as_any().downcast_mut::<Hub>() {
+                    hub.fetches[i] = f;
+                    match done {
+                        Some(true) => {
+                            crate::tools::set_pending(app, false);
+                            hub.say(fill(tr("{app} is ready: everything it needs is installed."), &[("app", app.name())]), cx);
+                        }
+                        Some(false) => crate::tools::set_pending(app, false),
+                        None => {}
+                    }
+                    cx.repaint();
+                }
+            });
+        };
+        std::thread::spawn(move || {
+            use crate::tools::why_of;
+            use plume_update::tools::Line;
+            let missing = match crate::tools::missing(app) {
+                // everything is there already (another app fetched it): nothing to say; or the app cannot tell (its
+                // command did not answer): it fetches its tools itself when it needs them, as before
+                Ok(m) if m.is_empty() => return show(None, Some(false)),
+                Ok(m) => m,
+                Err(_) => return show(None, Some(false)),
+            };
+            let names: Vec<String> = missing.iter().map(|(t, _)| t.clone()).collect();
+            if !clicked && startup::metered() {
+                let mb = missing.iter().map(|(_, mb)| mb).sum();
+                return show(Some(Fetch::Metered { tools: names, mb }), None);
+            }
+            show(Some(Fetch::Getting { tool: names[0].clone(), percent: None, waiting: false }), None);
+            let mut failed: Vec<String> = Vec::new();
+            let code = crate::tools::fetch(app, &mut |line| match line {
+                Line::Get { tool, percent } => show(Some(Fetch::Getting { tool, percent: Some(percent), waiting: false }), None),
+                Line::Wait(tool) => show(Some(Fetch::Getting { tool, percent: None, waiting: true }), None),
+                Line::Fail { tool, .. } => failed.push(tool),
+                _ => {}
+            });
+            if code == plume_update::tools::EXIT_DONE {
+                show(None, Some(true));
+            } else {
+                let tools = if failed.is_empty() { names } else { failed };
+                show(Some(Fetch::Failed { tools, why: why_of(code) }), None);
+            }
+        });
+    }
+
+    /// At the opening of the window: the apps whose tools were asked for here and did not all come (the window was
+    /// closed during the download). Their card says so, with "Try again".
+    fn resume_tools(&mut self) {
+        for app in crate::tools::pending() {
+            let i = app as usize;
+            if !app.installed() {
+                crate::tools::set_pending(app, false);
+                continue;
+            }
+            self.fetches[i] = Some(Fetch::Checking);
+            let sender = self.win.sender();
+            std::thread::spawn(move || {
+                let r = crate::tools::missing(app);
+                sender.send(move |h, cx| {
+                    if let Some(hub) = h.as_any().downcast_mut::<Hub>()
+                        && hub.fetches[i] == Some(Fetch::Checking)
+                    {
+                        hub.fetches[i] = match r {
+                            Ok(m) if !m.is_empty() => {
+                                Some(Fetch::Failed { tools: m.into_iter().map(|(t, _)| t).collect(), why: crate::tools::Why::Unfinished })
+                            }
+                            _ => {
+                                crate::tools::set_pending(app, false);
+                                None
+                            }
+                        };
+                        cx.repaint();
+                    }
+                });
+            });
+        }
+    }
+
+    /// Something is over the page: a menu, a dialog. The page's own keys and its text field wait.
+    pub fn covered(&self) -> bool {
+        self.dialog() || self.report.is_some() || self.menu.is_some() || self.lang_open || self.foot_open
+    }
+
+    fn dialog(&self) -> bool {
+        self.confirm.is_some() || self.explain.is_some() || self.asking.is_some()
+    }
+
+    pub fn act(&mut self, id: Id, cx: &mut Cx) {
+        if self.foot_open && id != Id::Foot {
+            self.foot_open = false;
+        }
+        // a line of an app's menu closes it
+        if matches!(id, Id::SetDefault(_) | Id::Remove(_) | Id::AppUpdate(_)) {
+            self.menu = None;
+        }
         match id {
+            Id::Scroll => {}
+            Id::Foot => self.foot_open = !self.foot_open,
+            Id::Find => self.find_start(None),
+            Id::FindClear => {
+                self.find_clear();
+                self.win.edit_set_text("");
+            }
             Id::Min => cx.after(|w| w.minimize()),
             Id::Max => cx.after(|w| w.toggle_maximize()),
             Id::Close => cx.after(|w| w.close()),
-            Id::Install(i) => self.run(i, true, cx),
+            Id::Install(i) => self.ask_install(i, cx),
+            Id::InstallAll => self.install_all(cx),
+            Id::UpdateKept => self.update_kept(cx),
+            Id::Finish => self.outcome_finish(cx),
+            Id::OutcomeClose => self.outcome_close(),
+            Id::Tools(i) => self.fetch_tools(i, true, cx),
             Id::Open(i) => {
                 if !apps::open(ALL[i]) {
                     let s = self.s;
@@ -636,7 +871,10 @@ impl Hub {
                     self.explain = Some(i);
                 }
             }
-            Id::More(i) => self.toggle_menu(i),
+            Id::More(i) => {
+                self.toggle_menu(i);
+                self.menu_at = None;
+            }
             Id::MenuLine(k) => self.menu_act(k, cx),
             Id::MenuDim => self.menu = None,
             Id::Tab(i) => self.show_tab([Tab::Apps, Tab::Today, Tab::Settings][i.min(2)], self.sub, cx),
@@ -646,6 +884,7 @@ impl Hub {
                 self.report_act(id, cx)
             }
             Id::Stale => self.stale_restart(cx),
+            Id::AppUpdate(i) => self.update_app(i, cx),
             Id::Page(n) if self.welcome.is_some() => self.welcome_act(n, cx),
             Id::Page(n) => {
                 if let Some(k) = self.page_now() {
@@ -670,7 +909,12 @@ impl Hub {
                 self.asking = None;
             }
             Id::DialogDim | Id::Slide => {}
-            Id::Language => self.lang_open = !self.lang_open,
+            Id::Language => {
+                // the list opens above the link of the sidebar, or beside the menu of the narrow one
+                let r = self.hits.rect_of(|id| *id == Id::Language).unwrap_or_default();
+                self.lang_at = pt(r.x - 10.0, r.y - 6.0);
+                self.lang_open = !self.lang_open;
+            }
             Id::LangDim => self.lang_open = false,
             Id::Lang(i) => {
                 // kept for every Plume app (they read it when they open), and this window speaks it at once
@@ -744,8 +988,15 @@ impl Hub {
         self.tab = tab;
         self.sub = sub;
         self.lang_open = false;
+        self.foot_open = false;
         self.menu = None;
         self.hover = None;
+        // the apps installed since take their place among the others; the search is over
+        self.fresh = [false; COUNT];
+        if tab != Tab::Apps {
+            self.query.clear();
+            self.finding = false;
+        }
         if let Some(k) = self.page_now() {
             self.with_page(k, cx, |page, hub, cx| page.shown(hub, cx));
         }
@@ -754,24 +1005,15 @@ impl Hub {
 
     /// A clickable place of the page that shows (only the part of the page that is in view).
     pub fn page_hit(&mut self, r: Rect, n: u16) {
-        if r.bottom() > self.view.y && r.y < self.view.bottom() {
+        let r = r.intersect(&self.view);
+        if !r.is_empty() {
             self.hits.add(r, Id::Page(n));
         }
     }
 
-    /// The pointer is on the place `n` of the page; and it is held down there.
-    pub fn hot(&self, n: u16) -> bool {
-        self.hover == Some(Id::Page(n))
-    }
-
-    pub fn down(&self, n: u16) -> bool {
-        self.hot(n) && self.pressed == Some(Id::Page(n))
-    }
-
-    /// The rounded panel every block of a page sits on.
-    pub fn card(&self, c: &mut Canvas, r: Rect) {
-        c.fill_round(r, 18.0, self.theme.card);
-        c.stroke_round(r, 18.0, self.theme.sep, 1.0);
+    /// How the place `n` of the page is now, for the kit.
+    pub fn page_st(&self, n: u16) -> parts::St {
+        self.st(&Id::Page(n))
     }
 
     /// A button of the page (`n` None: shown, not clickable).
@@ -779,18 +1021,29 @@ impl Hub {
         self.button(c, r, label, primary, n.map(Id::Page));
     }
 
+    /// A few choices side by side in `r`, at the places `ns` of the page.
+    pub fn page_choices(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], chosen: usize, ns: &[u16]) {
+        let ids: Vec<Id> = ns.iter().map(|n| Id::Page(*n)).collect();
+        let hot = ids.iter().position(|id| self.hover == Some(*id));
+        for (q, n) in c.choices(r, labels, chosen, hot, &ids).into_iter().zip(ns) {
+            self.page_hit(q, *n);
+        }
+    }
+
+    /// A switch alone, in the middle of `r`; `name`: what it switches.
+    pub fn page_switch(&mut self, c: &mut Canvas, r: Rect, name: &str, on: bool, n: u16) {
+        c.toggle(r, name, self.page_st(n).on(on), &Id::Page(n));
+        self.page_hit(r, n);
+    }
+
     /// A switch and its text, clickable as the place `n` of the page. Returns the width taken (height: 24).
     pub fn toggle(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, on: bool, n: u16) -> f32 {
         let t = self.theme.clone();
-        let lw = c.text_width(label, Font::Body);
-        let hot = self.hot(n);
-        let pill = rect(x, y + 2.0, 36.0, 20.0);
-        let base = if on { t.accent } else { t.solid2.mix(t.t1, 0.18) };
-        c.fill_round(pill, 10.0, if hot { base.mix(Color::hex(0xffffff), 0.1) } else { base });
-        c.fill_round(rect(if on { pill.right() - 18.0 } else { pill.x + 2.0 }, pill.y + 2.0, 16.0, 16.0), 8.0, Color::hex(0xffffff));
-        c.text(label, rect(x + 46.0, y, lw + 4.0, 24.0), Font::Body, if hot { t.t1 } else { t.t2 }, Align::Left);
-        self.page_hit(rect(x, y, 46.0 + lw, 24.0), n);
-        46.0 + lw
+        let lw = c.text_width(label, Font::Body).ceil();
+        c.toggle(rect(x, y, parts::TOGGLE_W, 24.0), label, self.page_st(n).on(on), &Id::Page(n));
+        c.secret(|c| c.text(label, rect(x + 52.0, y, lw + 4.0, 24.0), Font::Body, t.t1, plume_ui::Align::Left));
+        self.page_hit(rect(x, y, 52.0 + lw, 24.0), n);
+        52.0 + lw
     }
 
     /// Opens a dialog over the window: `text` is a title, an empty line, then the explanation; OK (red when
@@ -799,452 +1052,53 @@ impl Hub {
         self.asking = Some(Ask { text, ok: ok.to_string(), danger, n });
     }
 
-    /// The tab's title, the pages of Settings, then the page itself, scrolling between the title bar and the foot.
-    fn paint_tab(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let t = self.theme.clone();
-        self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H - FOOT_H).max(0.0));
+    /// Today or a page of Settings: its title and the line that explains it, then the page itself, which scrolls.
+    fn paint_tab(&mut self, c: &mut Canvas, area: Rect) {
+        let (x, cw) = (area.x + PAGE_PAD, (area.w - 2.0 * PAGE_PAD).clamp(200.0, 860.0));
+        let title = match (self.tab, self.sub) {
+            (Tab::Settings, 0) => tr("Appearance"),
+            (Tab::Settings, 1) => tr("Startup and shortcuts"),
+            (Tab::Settings, 2) => tr("Move to another PC"),
+            (Tab::Settings, _) => tr("Repair"),
+            _ => tr("Today"),
+        };
+        let k = self.page_now();
+        let sub = k.and_then(|k| self.pages[k].as_ref()).map_or("", |p| p.intro());
+        let top = c.page_title(x, TITLE_H, cw, title, sub);
+        self.view = rect(area.x, top, area.w, (area.h - top).max(0.0));
         self.clamp_scroll();
-        let top = m::TITLE_H - self.scroll;
-        let cw = (cx.w - 64.0).clamp(300.0, 1100.0);
-        let x = (cx.w - cw) / 2.0;
+        self.scrolled = true;
         c.clip(self.view);
-        let mut y = top + 30.0;
-        let title = if self.tab == Tab::Today { tr("Today") } else { tr("Settings") };
-        c.text(title, rect(x, y, cw, 34.0), Font::Hero, t.t1, Align::Left);
-        y += 52.0;
-        if self.tab == Tab::Settings {
-            // the pages of Settings: chips, on more lines when the window is narrow
-            let (mut px, mut py) = (x, y);
-            for (i, name) in [tr("Appearance"), tr("Startup and shortcuts"), tr("Move to another PC"), tr("Repair")].into_iter().enumerate() {
-                let pw = c.text_width(name, Font::BodyBold) + 28.0;
-                if px + pw > x + cw && px > x {
-                    px = x;
-                    py += 40.0;
-                }
-                let r = rect(px, py, pw, 32.0);
-                let (on, hot) = (i == self.sub, self.hover == Some(Id::Sub(i)));
-                c.fill_round(
-                    r,
-                    16.0,
-                    if on {
-                        t.accent
-                    } else if hot {
-                        t.fill2
-                    } else {
-                        t.fill
-                    },
-                );
-                c.text(name, r, Font::BodyBold, if on { Color::hex(0xffffff) } else { t.t1 }, Align::Center);
-                if r.y >= self.view.y && r.bottom() <= self.view.bottom() {
-                    self.hits.add(r, Id::Sub(i));
-                }
-                px += pw + 8.0;
-            }
-            y = py + 32.0 + 22.0;
-        }
-        if let Some(k) = self.page_now()
+        let y0 = top - self.scroll;
+        let mut y = y0;
+        if let Some(k) = k
             && let Some(mut page) = self.pages[k].take()
         {
             y += page.paint(self, c, x, y, cw);
             self.pages[k] = Some(page);
         }
-        y += 30.0;
         c.unclip();
-        self.content_h = y - top;
-        self.paint_scrollbar(c, cx);
-    }
-
-    /// The scroll bar, when everything does not fit.
-    pub fn paint_scrollbar(&self, c: &mut Canvas, cx: &PaintCx) {
-        if self.content_h > self.view.h + 1.0 {
-            let track = self.view.inset_xy(0.0, 6.0);
-            let h = (track.h * self.view.h / self.content_h).max(36.0);
-            let at = track.y + (track.h - h) * self.scroll / (self.content_h - self.view.h);
-            c.fill_round(rect(cx.w - 9.0, at, 5.0, h), 2.5, self.theme.t3.fade(0.45));
-        }
-    }
-
-    // ───────────────────────── dessin ─────────────────────────
-
-    pub fn button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, id: Option<Id>) {
-        let t = &self.theme;
-        let hot = id.is_some() && self.hover == id;
-        let down = hot && self.pressed == id;
-        let fill = match (primary, id.is_some()) {
-            (true, true) if down => t.accent.mix(Color::hex(0), 0.18),
-            (true, true) if hot => t.accent.mix(Color::hex(0xffffff), 0.1),
-            (true, true) => t.accent,
-            (_, false) => t.fill,
-            (false, true) if hot => t.fill2,
-            (false, true) => t.fill,
-        };
-        c.fill_round(r, r.h / 2.0, fill);
-        let ink = match (primary, id.is_some()) {
-            (true, true) => Color::hex(0xffffff),
-            (_, false) => t.t3,
-            (false, true) => t.t1,
-        };
-        c.text(label, r, Font::BodyBold, ink, Align::Center);
-        if let Some(id) = id {
-            let scrolled = matches!(id, Id::Install(_) | Id::Open(_) | Id::Remove(_) | Id::SetDefault(_) | Id::Update | Id::WhatsNew | Id::Page(_) | Id::Stale);
-            if !scrolled || (r.y >= self.view.y && r.bottom() <= self.view.bottom()) {
-                self.hits.add(r, id);
-            }
-        }
-    }
-
-    pub fn logo(&mut self, c: &mut Canvas, k: usize, r: Rect) {
-        let wic = self.gfx.wic.clone();
-        c.image(100 + k as u64, r, 1.0, || png(&wic, LOGOS[k]));
-    }
-
-    fn paint_head(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let t = self.theme.clone();
-        let w = cx.w;
-        c.gradient_v(rect(0.0, 0.0, w, m::TITLE_H), t.hdr1, t.hdr2);
-        self.logo(c, SUITE_LOGO, rect(14.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0));
-        let cap_x = w - 3.0 * m::CAPTION_W;
-        // the tabs, after the title (which gives way to them in a narrow window); not over the what's new screen
-        let names = [tr("Apps"), tr("Today"), tr("Settings")];
-        let widths = names.map(|n| c.text_width(n, Font::BodyBold) + 26.0);
-        let tabs_w = widths.iter().sum::<f32>() + 8.0;
-        let title_w = c.text_width(self.s.title, Font::BodyBold);
-        let tabs = self.screen.is_none() && self.welcome.is_none();
-        let titled = !tabs || 40.0 + title_w + 22.0 + tabs_w <= cap_x - 12.0;
-        if titled {
-            c.text(self.s.title, rect(40.0, 0.0, title_w + 8.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
-        }
-        let mut tx = if titled { 40.0 + title_w + 22.0 } else { 40.0 };
-        for (i, name) in names.into_iter().enumerate().filter(|_| tabs) {
-            let r = rect(tx, (m::TITLE_H - 28.0) / 2.0, widths[i], 28.0);
-            if r.right() > cap_x - 8.0 {
-                break;
-            }
-            let (on, hot) = (self.tab as usize == i, self.hover == Some(Id::Tab(i)));
-            if on || hot {
-                c.fill_round(r, 14.0, if on { t.fill2 } else { t.hover });
-            }
-            c.text(name, r, Font::BodyBold, if on && cx.active { t.t1 } else { t.t2 }, Align::Center);
-            self.hits.add(r, Id::Tab(i));
-            tx += widths[i] + 4.0;
-        }
-        let glyphs = [(Id::Min, '\u{E921}'), (Id::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Id::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hover == Some(id) || self.pressed == Some(id);
-            if hot {
-                c.fill(r, if id == Id::Close { t.close_hover } else { t.hover });
-            }
-            let ink = match (id == Id::Close && hot, cx.active) {
-                (true, _) => Color::hex(0xffffff),
-                (false, true) => t.t1,
-                (false, false) => t.t3,
-            };
-            c.glyph(glyph, r, ink);
-            self.hits.add(r, id);
-        }
-    }
-
-    /// La carte des mises à jour, quand il y a quelque chose à dire. Rend sa hauteur (0 : rien).
-    fn paint_update(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
-        let t = self.theme.clone();
-        let s = self.s;
-        let (title, sub, button): (String, String, Option<(&str, Id)>) = match &self.upd {
-            Upd::Available(v) => (fill(s.available, &[("v", v.trim_start_matches('v'))]), s.available_sub.into(), Some((s.update_all, Id::Update))),
-            Upd::Downloading(v, p) => (fill(s.downloading, &[("v", v.trim_start_matches('v')), ("p", &p.to_string())]), s.available_sub.into(), None),
-            Upd::Installing => (s.updating.into(), s.available_sub.into(), None),
-            Upd::Done => (fill(s.up_to_date, &[("v", plume_update::VERSION)]), s.updated.into(), None),
-            Upd::Failed(e) => (fill(s.update_failed, &[("e", e)]), String::new(), Some((s.retry, Id::Update))),
-            _ => return 0.0,
-        };
-        let card = rect(x, y, cw, 76.0);
-        c.fill_round(card, 16.0, t.accent.fade(if t.dark { 0.16 } else { 0.1 }));
-        c.stroke_round(card, 16.0, t.accent.fade(0.45), 1.0);
-        // les nouveautés de la version, à côté du bouton (pas dans une fenêtre étroite : le lien du pied de fenêtre y mène)
-        let more = matches!(self.upd, Upd::Available(_)) && cw >= 640.0;
-        let more_w = if more { c.text_width(s.whats_new, Font::BodyBold) + 40.0 + 10.0 } else { 0.0 };
-        let text_w = cw - 40.0 - if button.is_some() { 190.0 + more_w } else { 0.0 };
-        c.text(&title, rect(x + 20.0, y + 14.0, text_w, 22.0), Font::Title, t.t1, Align::Left);
-        c.text(&sub, rect(x + 20.0, y + 40.0, text_w, 20.0), Font::Small, t.t2, Align::Left);
-        if let Some((label, id)) = button {
-            let bw = c.text_width(label, Font::BodyBold) + 40.0;
-            // (not while an app's card or Repair runs the installer)
-            let id = (!self.installing()).then_some(id);
-            self.button(c, rect(card.right() - 20.0 - bw, y + 21.0, bw, 34.0), label, true, id);
-            if more {
-                self.button(c, rect(card.right() - 20.0 - bw - more_w, y + 21.0, more_w - 10.0, 34.0), s.whats_new, false, Some(Id::WhatsNew));
-            }
-        }
-        if let Upd::Downloading(_, p) = self.upd {
-            let bar = rect(x + 20.0, card.bottom() - 10.0, cw - 40.0, 4.0);
-            c.fill_round(bar, 2.0, t.fill);
-            c.fill_round(rect(bar.x, bar.y, bar.w * p as f32 / 100.0, bar.h), 2.0, t.accent);
-        }
-        card.h + 18.0
-    }
-
-    fn paint_app(&mut self, c: &mut Canvas, i: usize, card: Rect) {
-        let t = self.theme.clone();
-        let s = self.s;
-        let app = ALL[i];
-        let hot = matches!(self.hover, Some(Id::Install(k) | Id::Open(k) | Id::Remove(k) | Id::SetDefault(k) | Id::More(k)) if k == i);
-        c.fill_round(card, 18.0, if hot { t.card.mix(t.t1, 0.03) } else { t.card });
-        c.stroke_round(card, 18.0, t.sep, 1.0);
-        self.logo(c, i, rect(card.x + 20.0, card.y + 20.0, 56.0, 56.0));
-        let x = card.x + 96.0;
-        let text_w = (card.right() - 20.0 - x).max(60.0);
-        // le nom et l'état
-        let installed = self.installed[i];
-        let name_w = c.text_width(app.name(), Font::Large).min(text_w);
-        c.text(app.name(), rect(x, card.y + 16.0, text_w, 24.0), Font::Large, t.t1, Align::Left);
-        let broken = app.broken_why(s).filter(|_| app.available());
-        let state = match (installed, app.available()) {
-            (true, _) if broken.is_some() => None,
-            (true, _) => Some((s.installed, t.green)),
-            (false, true) => Some((s.not_installed, t.t3)),
-            (false, false) => Some((s.coming_soon, t.accent)),
-        };
-        // en panne : la pastille rouge, à la place de « Installed », et avant l'installation à côté de « Not installed »
-        let pills = [broken.map(|_| (s.broken, t.red)), state];
-        let mut px = x + name_w + 12.0;
-        for (label, ink) in pills.into_iter().flatten() {
-            let pw = c.text_width(label, Font::SmallBold) + 18.0;
-            if px + pw <= x + text_w {
-                let pill = rect(px, card.y + 18.0, pw, 20.0);
-                c.fill_round(pill, 10.0, ink.fade(0.16));
-                c.text(label, pill, Font::SmallBold, ink, Align::Center);
-                px += pw + 6.0;
-            }
-        }
-        // ce que fait l'application, sur deux lignes au plus
-        let desc = rect(x, card.y + 44.0, text_w, 38.0);
-        c.clip(desc);
-        // une application qui en demande une autre le dit tant qu'elle n'est pas installée
-        let needs: Vec<&str> = app.needs().iter().filter(|n| !self.installed[**n as usize]).map(|n| n.name()).collect();
-        let text = if installed || needs.is_empty() {
-            s.desc[i].to_string()
-        } else {
-            format!("{} {}", s.desc[i], fill(s.installs_too, &[("apps", &needs.join(", "))]))
-        };
-        match broken {
-            // ce que fait l'application sur une ligne, puis ce qui ne marche pas
-            Some(why) => {
-                c.text(&text, rect(desc.x, desc.y - 1.0, desc.w, 17.0), Font::Small, t.t2, Align::Left);
-                c.text(why, rect(desc.x, desc.y + 16.0, desc.w, 17.0), Font::Small, t.red, Align::Left);
-            }
-            None => c.text_block(&text, desc, Font::Small, t.t2),
-        }
-        c.unclip();
-        // en bas à droite, les boutons
-        let mut right = card.right() - 20.0;
-        let by = card.bottom() - 20.0 - 32.0;
-        match self.busy {
-            Some((k, install)) if k == i => {
-                let label = if install { s.installing } else { s.removing };
-                let bw = c.text_width(label, Font::BodyBold) + 40.0;
-                self.button(c, rect(right - bw, by, bw, 32.0), label, true, None);
-            }
-            // pas encore dans cette version : ni bouton ni installation
-            _ if !installed && !app.available() => {}
-            _ => {
-                // an app installing or being removed, an update, a repair: no other installer can start
-                let others_busy = self.installing();
-                let (label, id) = if installed { (s.open, Id::Open(i)) } else { (s.install, Id::Install(i)) };
-                let bw = (c.text_width(label, Font::BodyBold) + 40.0).max(96.0);
-                let enabled = !(others_busy && !installed);
-                self.button(c, rect(right - bw, by, bw, 32.0), label, true, enabled.then_some(id));
-                right -= bw;
-                if installed {
-                    let rw = c.text_width(s.remove, Font::BodyBold) + 32.0;
-                    self.button(c, rect(right - 10.0 - rw, by, rw, 32.0), s.remove, false, (!others_busy).then_some(Id::Remove(i)));
-                    right -= 10.0 + rw;
-                    // the three dots of its menu (desktop, start with Windows, data folder), left of Remove
-                    self.paint_more(c, i, rect(right - 10.0 - 32.0, by, 32.0, 32.0));
-                    right -= 10.0 + 32.0;
-                }
-                // bottom left, under the logo: Windows opens its files with it, or the way to ask for it
-                if let Some(state) = self.defaults[i] {
-                    let left = card.x + 20.0;
-                    if state == plume_defaults::State::Default {
-                        let pw = c.text_width(s.is_default, Font::BodyBold) + 32.0;
-                        if left + pw + 10.0 <= right {
-                            let pill = rect(left, by, pw, 32.0);
-                            c.fill_round(pill, 16.0, t.green.fade(0.16));
-                            c.text(s.is_default, pill, Font::BodyBold, t.green, Align::Center);
-                        }
-                    } else {
-                        let opening = self.defaulting == Some(i);
-                        let label = if opening { s.opening } else { s.set_default };
-                        let pw = c.text_width(label, Font::BodyBold) + 32.0;
-                        if left + pw + 10.0 <= right {
-                            let id = (!opening && self.defaulting.is_none() && !others_busy).then_some(Id::SetDefault(i));
-                            self.button(c, rect(left, by, pw, 32.0), label, false, id);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn paint_footer(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let t = self.theme.clone();
-        let s = self.s;
-        let y = cx.h - FOOT_H;
-        c.fill(rect(0.0, y, cx.w, FOOT_H), t.bg);
-        c.hline(0.0, y, cx.w, t.sep);
-        let v = plume_update::VERSION;
-        let status = match &self.upd {
-            Upd::Dev => fill(s.dev_build, &[("v", v)]),
-            Upd::Checking => s.checking.to_string(),
-            Upd::Offline => fill(s.offline, &[("v", v)]),
-            Upd::UpToDate => fill(s.up_to_date, &[("v", v)]),
-            _ => format!("Plume Suite {v}"),
-        };
-        let sw = c.text_width(&status, Font::Small);
-        c.text(&status, rect(24.0, y, sw + 4.0, 44.0), Font::Small, t.t3, Align::Left);
-        let mut taken = 24.0 + sw + 16.0;
-        if matches!(self.upd, Upd::UpToDate | Upd::Offline) {
-            let lw = c.text_width(s.check_now, Font::SmallBold) + 4.0;
-            let r = rect(24.0 + sw + 14.0, y + 12.0, lw, 20.0);
-            c.text(s.check_now, r, Font::SmallBold, if self.hover == Some(Id::Check) { t.t1 } else { t.accent }, Align::Left);
-            self.hits.add(r, Id::Check);
-            taken = r.right() + 16.0;
-        }
-        // from the right; the number says which link gives way first when room is missing (a narrow window, a long
-        // sentence on the left): the website, then the notes, then what's new. The language is the last to go: it
-        // is chosen nowhere else in this window.
-        let links = [(s.whats_new, Id::WhatsNew, 2), (s.notes, Id::Notes, 1), (s.website, Id::Site, 0), (plume_ui::lang::current().name(), Id::Language, 3)];
-        let widths = links.map(|l| c.text_width(l.0, Font::Small) + 4.0);
-        let mut keep = [true; 4];
-        for giving in 0..4 {
-            let n = keep.iter().filter(|k| **k).count();
-            let need: f32 = widths.iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| *w).sum::<f32>() + 18.0 * n.saturating_sub(1) as f32;
-            if need <= cx.w - 24.0 - taken {
-                break;
-            }
-            if let Some(k) = links.iter().position(|l| l.2 == giving) {
-                keep[k] = false;
-            }
-        }
-        let mut x = cx.w - 24.0;
-        for (k, (label, id, _)) in links.into_iter().enumerate() {
-            if !keep[k] {
-                continue;
-            }
-            let lw = widths[k];
-            x -= lw;
-            let r = rect(x, y + 12.0, lw, 20.0);
-            c.text(label, r, Font::Small, if self.hover == Some(id) { t.t1 } else { t.t3 }, Align::Left);
-            self.hits.add(r, id);
-            x -= 18.0;
-        }
-    }
-
-    /// The list of languages, above the footer on the right: Windows' language, then each language by its own name.
-    fn paint_languages(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        if !self.lang_open {
-            return;
-        }
-        let t = self.theme.clone();
-        let all = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
-        self.hits.add(all, Id::LangDim);
-        let names: Vec<&str> = std::iter::once(self.s.lang_auto).chain(plume_ui::lang::ALL.iter().map(|l| l.2)).collect();
-        // (a low window: the lines get closer rather than leave it)
-        let room = cx.h - FOOT_H - m::TITLE_H - 28.0;
-        let line = (room / names.len() as f32).clamp(22.0, 32.0);
-        let (w, h) = (220.0, line * names.len() as f32 + 12.0);
-        let card = rect((cx.w - 24.0 - w).max(8.0), (cx.h - FOOT_H - 8.0 - h).max(m::TITLE_H + 4.0), w, h);
-        c.fill_round(card, 14.0, t.solid);
-        c.stroke_round(card, 14.0, t.ring, 1.0);
-        self.hits.add(card, Id::DialogDim);
-        let chosen = self.lang_choice.map_or(0, |l| l as usize + 1);
-        for (i, name) in names.iter().enumerate() {
-            let r = rect(card.x + 6.0, card.y + 6.0 + i as f32 * line, w - 12.0, line);
-            if self.hover == Some(Id::Lang(i)) {
-                c.fill_round(r, 8.0, t.fill2);
-            }
-            let (font, ink) = if i == chosen { (Font::BodyBold, t.accent) } else { (Font::Body, t.t1) };
-            c.text(name, r.inset_xy(12.0, 0.0), font, ink, Align::Left);
-            self.hits.add(r, Id::Lang(i));
-        }
-    }
-
-    /// Removing an application, or what Windows will ask before "Set as default": a centred card over the dimmed
-    /// window, Cancel then Remove (red) or Continue (accent) on the right.
-    fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let s = self.s;
-        let (text, ok_label, danger) = match (&self.asking, self.confirm, self.explain) {
-            (Some(a), ..) => (a.text.clone(), a.ok.clone(), a.danger),
-            (None, Some(i), _) => {
-                let users: Vec<&str> = ALL[i].needed_by().iter().map(|a| a.name()).collect();
-                let text = if users.is_empty() {
-                    fill(s.confirm_remove, &[("app", ALL[i].name())])
-                } else {
-                    fill(s.confirm_remove_needed, &[("app", ALL[i].name()), ("users", &users.join(", "))])
-                };
-                (text, s.remove.to_string(), true)
-            }
-            (None, None, Some(i)) => (fill(s.default_explain, &[("app", ALL[i].name())]), s.continue_.to_string(), false),
-            _ => return,
-        };
-        let ok_label = ok_label.as_str();
-        let t = self.theme.clone();
-        let dim = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
-        c.fill(dim, Color::hexa(0x000000, if t.dark { 0.5 } else { 0.28 }));
-        self.hits.add(dim, Id::DialogDim);
-        let (title, body) = text.split_once("\n\n").unwrap_or((text.as_str(), ""));
-        let w = (cx.w - 48.0).min(if danger { 440.0 } else { 480.0 });
-        let body_h = c.text_height(body, w - 48.0, Font::Body);
-        let h = 24.0 + 24.0 + 8.0 + body_h + 24.0 + 36.0 + 24.0;
-        let card = rect(((cx.w - w) / 2.0).round(), ((cx.h - h) * 0.42).round().max(m::TITLE_H + 16.0), w, h);
-        c.fill_round(card, 20.0, t.solid);
-        c.stroke_round(card, 20.0, t.ring, 1.0);
-        self.hits.add(card, Id::DialogDim);
-        c.text(title, rect(card.x + 24.0, card.y + 24.0, w - 48.0, 24.0), Font::Large, t.t1, Align::Left);
-        c.text_block(body, rect(card.x + 24.0, card.y + 56.0, w - 48.0, body_h), Font::Body, t.t2);
-        let by = card.bottom() - 24.0 - 36.0;
-        let ow = c.text_width(ok_label, Font::BodyBold) + 40.0;
-        let ok = rect(card.right() - 24.0 - ow, by, ow, 36.0);
-        let hot = self.hover == Some(Id::DialogOk);
-        let down = hot && self.pressed == Some(Id::DialogOk);
-        let base = if danger { t.red } else { t.accent };
-        let fill_ok = if down {
-            base.mix(Color::hex(0), 0.18)
-        } else if hot {
-            base.mix(Color::hex(0xffffff), 0.1)
-        } else {
-            base
-        };
-        c.fill_round(ok, 18.0, fill_ok);
-        c.text(ok_label, ok, Font::BodyBold, Color::hex(0xffffff), Align::Center);
-        self.hits.add(ok, Id::DialogOk);
-        let cw = c.text_width(s.cancel, Font::BodyBold) + 40.0;
-        let cancel = rect(ok.x - 12.0 - cw, by, cw, 36.0);
-        c.fill_round(cancel, 18.0, if self.hover == Some(Id::DialogCancel) { t.fill2 } else { t.fill });
-        c.text(s.cancel, cancel, Font::BodyBold, t.t1, Align::Center);
-        self.hits.add(cancel, Id::DialogCancel);
-    }
-
-    fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let Some((text, _)) = &self.toast else { return };
-        let t = &self.theme;
-        let tw = (c.text_width(text, Font::Body) + 40.0).min(cx.w - 40.0);
-        let r = rect((cx.w - tw) / 2.0, cx.h - 100.0, tw, 38.0);
-        c.fill_round(r, 19.0, t.solid2);
-        c.stroke_round(r, 19.0, t.ring, 1.0);
-        c.text(text, r.inset_xy(16.0, 0.0), Font::Body, t.t1, Align::Center);
+        self.scrolled = false;
+        self.content_h = y + 28.0 - y0;
+        self.paint_scrollbar(c);
     }
 }
 
 impl Handler for Hub {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.theme.clone();
+        c.skin(&t);
         self.hits.clear();
+        self.scrolled = false;
         c.clear(t.bg);
+        if self.screen.is_some() || self.welcome.is_some() {
+            self.place_find();
+        }
         if self.welcome.is_some() {
             self.paint_welcome(c, cx);
             self.paint_head(c, cx);
             self.paint_toast(c, cx);
+            cx.animate |= std::mem::take(&mut self.again);
             return;
         }
         if self.screen.is_some() {
@@ -1258,68 +1112,25 @@ impl Handler for Hub {
             }
             return;
         }
-        if self.tab != Tab::Apps {
-            self.paint_tab(c, cx);
-            self.paint_footer(c, cx);
-            self.paint_languages(c, cx);
-            self.paint_head(c, cx);
-            self.paint_toast(c, cx);
-            self.paint_confirm(c, cx);
-            self.paint_report(c, cx);
-            if self.report.is_some() {
-                self.paint_toast(c, cx);
-            }
-            return;
+        let side = Hub::side_w(cx.w);
+        let area = rect(side, 0.0, cx.w - side, cx.h);
+        if self.tab == Tab::Apps {
+            self.paint_list(c, cx, area);
+        } else {
+            self.paint_tab(c, area);
         }
-        // la liste défile entre la barre de titre et le pied
-        self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H - FOOT_H).max(0.0));
-        self.clamp_scroll();
-        let top = m::TITLE_H - self.scroll;
-        let cw = (cx.w - 64.0).clamp(300.0, 1100.0);
-        let x = (cx.w - cw) / 2.0;
-        c.clip(self.view);
-        let mut y = top + 30.0;
-        c.text(self.s.welcome, rect(x, y, cw, 34.0), Font::Hero, t.t1, Align::Left);
-        y += 40.0;
-        let sub = if self.installed.iter().any(|&b| b) { self.s.sub_some } else { self.s.sub_none };
-        c.text(sub, rect(x, y, cw, 20.0), Font::Body, t.t3, Align::Left);
-        y += 40.0;
-        y += self.paint_update(c, x, y, cw);
-        y += self.paint_stale(c, x, y, cw);
-        // deux colonnes dès que chaque carte garde une largeur confortable
-        let cols = if cw >= 760.0 { 2 } else { 1 };
-        let card_w = (cw - GAP * (cols - 1) as f32) / cols as f32;
-        for (n, i) in apps::SHOWN.into_iter().enumerate() {
-            let (col, row) = (n % cols, n / cols);
-            let card = rect(x + col as f32 * (card_w + GAP), y + row as f32 * (CARD_H + GAP), card_w, CARD_H);
-            self.cards[i] = (card.y - top, card.bottom() - top);
-            if card.bottom() >= self.view.y && card.y <= self.view.bottom() {
-                self.paint_app(c, i, card);
-            }
-        }
-        let rows = COUNT.div_ceil(cols);
-        y += rows as f32 * (CARD_H + GAP);
-        // au bout de la liste, l'interrupteur du démarrage de Windows
-        if self.can_startup {
-            let row = rect(x, y, cw, 56.0);
-            c.fill_round(row, 18.0, t.card);
-            c.stroke_round(row, 18.0, t.sep, 1.0);
-            self.switch(c, x + 20.0, y + 16.0, self.s.news_startup, Font::Body, cw - 86.0);
-            y += 56.0 + GAP;
-        }
-        y += 16.0;
-        c.unclip();
-        self.content_h = y - top;
-        self.paint_scrollbar(c, cx);
-        self.paint_footer(c, cx);
-        self.paint_languages(c, cx);
+        self.paint_side(c, cx);
+        self.paint_caption(c, cx);
         self.paint_menu(c, cx);
-        self.paint_head(c, cx);
-        self.paint_toast(c, cx);
+        self.paint_foot_menu(c, cx);
+        self.paint_languages(c, cx);
         self.paint_confirm(c, cx);
         self.paint_report(c, cx);
-        if self.report.is_some() {
-            self.paint_toast(c, cx);
+        self.paint_toast(c, cx);
+        self.place_find();
+        // a card drawn with the height of the image before: once more, at its right height
+        if std::mem::take(&mut self.again) {
+            cx.animate = true;
         }
     }
 
@@ -1355,19 +1166,19 @@ impl Handler for Hub {
                 _ => {}
             }
         }
-        // the page that shows sees every event first (not under a dialog or the list of languages)
-        if self.asking.is_none()
-            && self.confirm.is_none()
-            && self.explain.is_none()
-            && !self.lang_open
-            && self.report.is_none()
+        if self.screen.is_none() && self.welcome.is_none() && self.find_event(&ev, cx) {
+            return;
+        }
+        // the page that shows sees every event first (not under a menu or a dialog)
+        if !self.covered()
             && let Some(k) = self.page_now()
             && self.with_page(k, cx, |page, hub, cx| page.event(&ev, hub, cx)) == Some(true)
         {
             return;
         }
-        let dialog = self.confirm.is_some() || self.explain.is_some() || self.asking.is_some();
+        let dialog = self.dialog();
         match ev {
+            Event::MouseMove { p, .. } if self.drag_scroll.is_some() => self.scroll_to(p.y, cx),
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).copied();
                 if h != self.hover {
@@ -1381,11 +1192,28 @@ impl Handler for Hub {
             }
             Event::MouseDown { p, button: Button::Left, .. } => {
                 self.pressed = self.hits.at(p).copied();
+                if self.pressed == Some(Id::Scroll) {
+                    self.drag_scroll = Some(());
+                    self.scroll_to(p.y, cx);
+                }
                 cx.capture(true);
                 cx.repaint();
             }
+            // the right button on an installed app: its menu, there
+            Event::MouseUp { p, button: Button::Right, .. } => {
+                if let Some(Id::Open(i) | Id::More(i) | Id::AppUpdate(i)) = self.hits.at(p).copied()
+                    && self.installed[i]
+                    && !self.covered()
+                {
+                    self.menu = None;
+                    self.toggle_menu(i);
+                    self.menu_at = Some(p);
+                    cx.repaint();
+                }
+            }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                self.drag_scroll = None;
                 let up = self.hits.at(p).copied();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
@@ -1394,8 +1222,9 @@ impl Handler for Hub {
                 }
                 cx.repaint();
             }
-            Event::Key { vk: 0x1B, .. } if self.lang_open => {
+            Event::Key { vk: 0x1B, .. } if self.lang_open || self.foot_open => {
                 self.lang_open = false;
+                self.foot_open = false;
                 cx.repaint();
             }
             Event::Key { vk: 0x1B, .. } if self.menu.is_some() && !dialog => {
@@ -1412,6 +1241,8 @@ impl Handler for Hub {
             Event::Wheel { dy, .. } => {
                 // the card menu would stay behind its button
                 self.menu = None;
+                self.lang_open = false;
+                self.foot_open = false;
                 self.scroll -= dy * 72.0;
                 self.clamp_scroll();
                 // ce qui est sous la souris a changé
@@ -1437,6 +1268,7 @@ impl Handler for Hub {
                 cx.repaint();
             }
             Event::Active(true) => {
+                self.fresh = [false; COUNT];
                 self.refresh();
                 self.stale_check();
                 if let Some(k) = self.page_now() {
@@ -1473,15 +1305,18 @@ impl Handler for Hub {
     fn area(&self, p: Pt) -> Area {
         match self.hits.at(p) {
             Some(Id::Max) => Area::MaxButton,
-            Some(Id::Min | Id::Close | Id::Tab(_)) => Area::Control,
-            _ if p.y < m::TITLE_H => Area::Caption,
+            Some(Id::Min | Id::Close) => Area::Control,
+            // (a dialog covers the title bar too: it still moves the window)
+            Some(Id::DialogDim) | None if p.y < TITLE_H => Area::Caption,
             _ => Area::Client,
         }
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Id::Min | Id::Max | Id::Close | Id::DialogDim | Id::Slide | Id::VideoStage) | None => Cursor::Arrow,
+            Some(Id::Min | Id::Max | Id::Close | Id::Scroll | Id::DialogDim | Id::MenuDim | Id::LangDim | Id::Slide | Id::VideoStage | Id::Find) | None => {
+                Cursor::Arrow
+            }
             Some(_) => Cursor::Hand,
         }
     }
@@ -1494,7 +1329,7 @@ impl Handler for Hub {
 #[cfg(test)]
 mod tests {
     use super::run_update;
-    use plume_update::{Release, VERSION};
+    use plume_update::{Release, SUITE_VERSION as VERSION};
     use std::{cell::RefCell, path::PathBuf};
 
     fn release(tag: &str) -> Release {

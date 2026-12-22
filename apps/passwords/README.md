@@ -18,15 +18,20 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese (Plume Suite's language
   secrets are marked so Windows keeps them out of the clipboard history and the cloud clipboard
   (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0,
   `CanUploadToCloudClipboard` = 0).
-- **Auto-type**: press Ctrl+Alt+A (or Ctrl+Shift+L, Ctrl+Alt+P) in a sign-in window: the login that fits its title
-  is typed there (user name, Tab, password, and Enter if you want). Several fit, or none: Plume Passwords shows the
-  list, you choose, and it types. The Auto-type button of a login does the same for the window you used last.
+- **Auto-type**: press Ctrl+Alt+A (or Ctrl+Shift+L, Ctrl+Alt+P) in a sign-in window: Plume Passwords shows the
+  logins that fit its title, the best one chosen already, and Enter types it there (user name, Tab, password, and
+  Enter if you want). A web page can copy a site's title, so it never types without your choice; when none fits, all
+  logins are listed and none is chosen. The Auto-type button of a login does the same for the window you used last.
   The window is checked before each step: if another one comes to the front, typing stops.
 - **Locks itself** after a few minutes without use (1 min to 1 h, or never), when Windows locks, and from the icon
   near the clock.
 - **Windows Hello**: unlock with face, fingerprint or PIN instead of the master password.
-- **Import** the CSV files of Chrome, Edge, Brave, Opera, Firefox, Bitwarden and Plume Web (columns found by name;
-  logins already in the vault are skipped; Bitwarden's custom fields and extra addresses go to the notes; the message
+- **Automatic copies**: on the first change of a day, the vault as it was is kept, encrypted (the last 10). Settings go back to
+  one of them, and the lock screen offers the newest when the vault's file is damaged or gone.
+- **Bin**: a deleted item stays 30 days and can be put back. The last 10 passwords of a login are kept with it.
+- **Never a silent failure**: a change that cannot be saved (full disk) is said, kept, and tried again until it is written.
+- **Import** the CSV files of Chrome, Edge, Brave, Opera, Firefox, Bitwarden, KeePass, KeePassXC, LastPass, 1Password, Dashlane, Proton Pass, NordPass and Plume Web (columns found by name;
+  logins already in the vault are not added twice, but take the 2FA key or notes only the file has; Bitwarden's custom fields and extra addresses go to the notes; the message
   says how many rows were left out). **Export** an encrypted backup; **restore** one (it adds what is missing, newer
   versions win; items of a kind only a newer Plume Passwords knows are left out and counted).
 - Keeps running near the clock when its window is closed (so auto-type keeps working), and can start with Windows.
@@ -43,9 +48,10 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
   file, so they can be raised later.
 - **Two keys**: a random 256-bit data key encrypts the entries (AES-256-GCM, a new 96-bit nonce at each save). The
   key derived from the master password encrypts the data key (AES-256-GCM). Changing the master password makes a
-  new salt and a new data key, and the vault is sealed again.
-- **File**: `PPW1` | Argon2 parameters | salt | key nonce | sealed data key | data nonce | sealed JSON. The first 92
-  bytes are authenticated with both seals: a changed parameter, a flipped byte or a cut file is refused, never
+  new salt and a new data key, and the vault and its automatic copies are sealed again; if it cannot be saved, the
+  master password stays the one it was.
+- **File**: `PPW1` | Argon2 parameters | salt | key nonce | sealed data key | data nonce | sealed JSON. The first 32
+  bytes (magic, parameters, salt) are authenticated with the key's seal and the first 92 with the entries' seal: a changed parameter, a flipped byte or a cut file is refused, never
   read with weaker settings. A damaged or hostile file cannot make the app work for long or allocate much: Argon2
   settings above 256 MiB, 10 passes or four times the usual work are refused (backups are opened off the window's
   thread, as the vault is).
@@ -68,13 +74,14 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
 ## Files
 
 `%LOCALAPPDATA%\Plume\Passwords\`: `vault.ppw` (the vault), `hello.bin` (only with Windows Hello on),
-`settings.json` (nothing secret: lock delay, shortcut, generator options, theme, language).
+`copies\` (the last 10 automatic copies, sealed like the vault), `settings.json` (nothing secret: lock delay, shortcut, generator options, theme, language).
 
 ## Code
 
 | File | What |
 | --- | --- |
 | `src/vault.rs` | entries, file format, Argon2id + AES-256-GCM, merge of backups |
+| `src/copies.rs` | the automatic copies |
 | `src/alloc.rs` | the memory allocator: every freed block is wiped first |
 | `src/totp.rs` | base32, `otpauth://` addresses, RFC 6238 codes |
 | `src/qr.rs` | picture decoding (Windows Imaging Component) + QR reading (`rqrr`) |

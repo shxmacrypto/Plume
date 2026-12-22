@@ -187,7 +187,7 @@ window.expDone = (r) => toast(r.ok ? 'exp-ok' : 'exp-err', { p: r.path });
 FX.pal.push(['pdf', '', () => send('export', { fmt: 'pdf' }), () => on('export') && web()], ['md', '', () => send('export', { fmt: 'md' }), () => on('export') && web()]);
 
 /* ---------- #38 Lire plus tard (plume://reading-list) ---------- */
-FX.menu.push((x, w) => (on('readLater') && w ? row('rl-save', t('rl.save')) : ''));
+FX.menuTop.push((x, w) => (on('readLater') && w ? row('rl-save', t('rl.save')) : ''));
 FX.act['rl-save'] = () => send('rl-save');
 const RL = { l: null };
 window.rlRes = (l) => { RL.l = l; if (mode === 'pg' && PG.name === 'reading-list') renderPage(); };

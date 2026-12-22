@@ -3,7 +3,7 @@
 //! conflicts between them and with the keys Windows keeps for itself; and switching a start with Windows.
 //!
 //! How each app does it (read from its code):
-//! - Launcher, Clipboard, Passwords, Backup, Calendar, Viewer, Notepad: a value named after the app in
+//! - Launcher, Clipboard, Passwords, Backup, Calendar, Viewer, Notepad, Snap: a value named after the app in
 //!   HKCU\Software\Microsoft\Windows\CurrentVersion\Run, `"<exe>" --background`. That value IS the app's setting:
 //!   each one reads it back from the registry when it shows its switch (none keeps a copy in its settings file), so
 //!   writing the same value here is exactly what the app's own switch does.
@@ -11,11 +11,11 @@
 //!   while it opens folders. Shown, not switched: only FEx can change it safely (it also changes what opens folders).
 //! - Plume Suite itself: the value "Plume Suite" (`--startup`), with its choice kept in its state (`startup::set`).
 //! - Web, Mail, Music, Drop, Media, Task, Clean, PDF, Convert, Cut, Create, Boost (and Plume FEx's window): no start
-//!   of their own, but Plume Task's "Add a Plume app" can give them one: the value named after the app, `"<exe>"`, so
-//!   that its window opens at sign-in. While such a value exists the page shows it, and its switch removes or writes
-//!   it again the same way ([`starts_window`], [`set_window`]).
+//!   of their own, but the page gives each one a switch that makes it start: the value named after the app,
+//!   `"<exe>"`, so that its window opens at sign-in ([`starts_window`], [`set_window`]). It is the very value Plume
+//!   Task's "Add a Plume app" wrote until 1.9.0 (that button left Plume Task in 2.0.0, for this page).
 //!
-//! Who writes what is one table for the suite: `plume_update::startup::STARTERS` (Plume Task reads it too).
+//! Who writes what is one table for the suite: `plume_update::startup::STARTERS`.
 //!
 //! Tests (PLUME_SUITE_TEST_KEY) read and write under `Software\PlumeSuiteTest\Run`, never the real Run key.
 
@@ -140,6 +140,17 @@ pub const TABLE: [Entry; COUNT] = [
     e(App::Cut, "Cut"),
     e(App::Create, "Create"),
     e(App::Boost, "Boost"),
+    Entry {
+        start: Some(Start::Run("Plume Snap")),
+        start_what: "Waits near the clock for its shortcut.",
+        shortcuts: &[Shortcut {
+            what: "Captures an area of the screen",
+            source: Source::Text { key: "key_area", default: "Win+Alt+S" },
+            replaces_windows: false,
+        }],
+        settings_arg: Some("--settings"),
+        ..e(App::Snap, "Snap")
+    },
 ];
 
 pub fn entry(app: App) -> &'static Entry {
@@ -382,7 +393,7 @@ pub fn starter(app: App) -> &'static plume_update::startup::Starter {
     plume_update::startup::by_name(app.name()).unwrap_or(&plume_update::startup::STARTERS[0])
 }
 
-/// The command the app itself writes for its start with Windows (Plume Task writes the same).
+/// The command the app itself writes for its start with Windows (Plume Task wrote the same in 1.9.0).
 pub fn run_command(app: App) -> String {
     starter(app).command(&apps::install_dir())
 }
@@ -393,12 +404,13 @@ pub fn opens_window(app: App) -> bool {
     starter(app).arg.is_none()
 }
 
-/// The app's window opens at sign-in now (a start added from Plume Task, or switched on here).
+/// The app's window opens at sign-in now (switched on here, or added from Plume Task in 1.9.0; Windows' off mark
+/// counts).
 pub fn starts_window(app: App) -> bool {
-    opens_window(app) && run_has(app.name())
+    opens_window(app) && crate::startup::start_on(app.name())
 }
 
-/// Writes or removes that start, exactly as Plume Task does. False: not possible.
+/// Writes or removes that start, exactly as Plume Task did in 1.9.0. False: not possible.
 pub fn set_window(app: App, on: bool) -> bool {
     if !opens_window(app) || sandbox() {
         return false;
@@ -406,27 +418,15 @@ pub fn set_window(app: App, on: bool) -> bool {
     write_run(app.name(), on.then(|| run_command(app)).as_deref())
 }
 
-/// Writes a value of the Run key (None: removes it). True when the key now says so.
+/// Writes a value of the Run key (None: removes it), Windows' off mark of it gone. True when the keys now say so.
 fn write_run(value: &str, command: Option<&str>) -> bool {
-    match command {
-        Some(c) => apps::reg_sz(run_key(), value, c),
-        None => {
-            unsafe {
-                use windows::{
-                    Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW},
-                    core::HSTRING,
-                };
-                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(value));
-            }
-            !run_has(value)
-        }
-    }
+    crate::startup::set_start_value(value, command)
 }
 
-/// The app starts with Windows now.
+/// The app starts with Windows now (a start turned off in Windows' settings or Task Manager does not).
 pub fn starts(app: App) -> bool {
     match entry(app).start {
-        Some(Start::Run(v) | Start::Own(v)) => run_has(v),
+        Some(Start::Run(v) | Start::Own(v)) => crate::startup::start_on(v),
         None => false,
     }
 }
@@ -482,7 +482,7 @@ mod tests {
             assert!(Keys::parse(k).is_some(), "{k}");
         }
         let run: Vec<&str> = ALL.iter().filter(|a| switchable(**a)).map(|a| a.key()).collect();
-        assert_eq!(run, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad"]);
+        assert_eq!(run, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap"]);
         assert!(!switchable(App::Fex) && entry(App::Fex).start.is_some());
         assert!(data_folder(App::Clipboard).ends_with(r"Plume\Clipboard"));
         assert!(data_folder(App::Pdf).ends_with(r"Plume\PDF"));
@@ -490,7 +490,7 @@ mod tests {
         assert!(run_command(App::Backup).ends_with(r#"Programs\Plume\plume-backup.exe" --background"#), "{}", run_command(App::Backup));
     }
 
-    /// The hub and Plume Task write the same thing: one table, the same names and programs as the hub's own.
+    /// The hub writes what Plume Task wrote in 1.9.0: one table, the same names and programs as the hub's own.
     #[test]
     fn one_table_with_plume_task() {
         use plume_update::startup::{STARTERS, by_key};

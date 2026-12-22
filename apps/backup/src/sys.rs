@@ -5,13 +5,10 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use windows::{
     Win32::{
         Foundation::{FILETIME, HWND, LPARAM, POINT, SYSTEMTIME, WPARAM},
-        Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW},
+        Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, GetVolumePathNameW},
         System::{
             Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode},
             LibraryLoader::GetModuleHandleW,
-            Registry::{
-                HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW, RegSetValueExW,
-            },
             Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
         },
         UI::{
@@ -148,34 +145,17 @@ fn run_key() -> String {
     if let Ok(k) = std::env::var("PLUME_BACKUP_RUN_KEY") {
         return k;
     }
-    r"Software\Microsoft\Windows\CurrentVersion\Run".to_string()
+    plume_ui::startup::RUN.to_string()
 }
 const RUN_VALUE: &str = "Plume Backup";
 
 pub fn autostart() -> bool {
-    let mut size = 0u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(RUN_VALUE), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok() }
+    plume_ui::startup::on(&run_key(), RUN_VALUE)
 }
 
 pub fn set_autostart(on: bool) -> bool {
-    unsafe {
-        if !on {
-            let r = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(RUN_VALUE));
-            return r.is_ok() || !autostart();
-        }
-        let Ok(exe) = std::env::current_exe() else { return false };
-        let cmd = format!("\"{}\" --background", exe.display());
-        let mut key = HKEY::default();
-        // opens the key, or creates it (a test key may not exist yet)
-        if RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), None, None, Default::default(), KEY_SET_VALUE, None, &mut key, None).is_err() {
-            return false;
-        }
-        let wide: Vec<u16> = cmd.encode_utf16().chain(Some(0)).collect();
-        let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
-        let ok = RegSetValueExW(key, &HSTRING::from(RUN_VALUE), None, REG_SZ, Some(bytes)).is_ok();
-        let _ = RegCloseKey(key);
-        ok
-    }
+    let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --background", exe.display()));
+    (!on || command.is_some()) && plume_ui::startup::set(&run_key(), RUN_VALUE, command.as_deref())
 }
 
 // ───────────────────────── local time ─────────────────────────
@@ -303,6 +283,28 @@ pub fn resolve(dest: &Path, serial: Option<u32>) -> Option<PathBuf> {
         return None;
     }
     dest.is_dir().then(|| dest.to_path_buf())
+}
+
+/// Does the drive of `p` round the dates of its files (exFAT, FAT32)? False when Windows does not say.
+pub fn coarse_dates(p: &Path) -> bool {
+    let (mut root, mut fs) = ([0u16; 512], [0u16; 32]);
+    unsafe {
+        if GetVolumePathNameW(&HSTRING::from(p), &mut root).is_err() {
+            return false;
+        }
+        if GetVolumeInformationW(PCWSTR(root.as_ptr()), None, None, None, None, Some(&mut fs)).is_err() {
+            return false;
+        }
+    }
+    let len = fs.iter().position(|&c| c == 0).unwrap_or(fs.len());
+    String::from_utf16_lossy(&fs[..len]).to_ascii_uppercase().contains("FAT")
+}
+
+/// Free and total bytes of the drive or share that holds `p`.
+pub fn space(p: &Path) -> Option<(u64, u64)> {
+    let (mut free, mut total) = (0u64, 0u64);
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(p), Some(&mut free), Some(&mut total), None) }.ok()?;
+    (total > 0).then_some((free, total))
 }
 
 #[cfg(test)]

@@ -48,6 +48,19 @@ fn deceiving(c: char) -> bool {
     matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{00ad}' | '\u{061c}' | '\u{180e}')
 }
 
+/// The endings Windows runs, or that start something else (the same list as Plume Mail's).
+#[rustfmt::skip]
+const RUNS: [&str; 47] = [
+    "exe", "com", "scr", "pif", "bat", "cmd", "msi", "msp", "msix", "appx", "appinstaller", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta",
+    "cpl", "dll", "sys", "reg", "inf", "lnk", "url", "scf", "jar", "chm", "hlp", "iso", "img", "vhd", "vhdx", "one", "xll", "docm", "xlsm", "pptm", "dotm",
+    "xlam", "settingcontent-ms", "application", "gadget", "library-ms", "search-ms",
+];
+
+/// Opening this file may start a program.
+pub fn can_run(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| RUNS.contains(&e.to_string_lossy().trim().to_ascii_lowercase().as_str()))
+}
+
 /// A name a phone sends, made safe for Windows: no folders, no forbidden or deceiving characters, no reserved names.
 pub fn safe_name(raw: &str) -> String {
     // the last part only: a name like "../../x" or "C:\x" must not leave the folder
@@ -118,6 +131,11 @@ pub fn human_size(n: u64) -> String {
     } else {
         format!("{v:.0} {}", UNITS[u])
     }
+}
+
+/// The same in the language of this PC's window: "1,5 Ko" in French. (The phone's page has its own language.)
+pub fn size_words(n: u64) -> String {
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &human_size(n))
 }
 
 /// The text is one web address (a link to open, not a text to copy).

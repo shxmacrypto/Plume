@@ -188,6 +188,8 @@ fn state(app: &mut App) -> Value {
         "measuring": app.measuring,
         "dups": format!("{:?}", app.dups),
         "cleaning": app.cleaning,
+        "binning": app.binning,
+        "awake": plume_ui::awake::held().0,
         "sandbox": app.places.sandbox.as_ref().map(|s| s.to_string_lossy().to_string()),
         "elevated": app.elevated,
         "suggestions": sugg,

@@ -117,7 +117,7 @@ impl Kind {
     }
     pub fn explain(self) -> &'static str {
         match self {
-            Kind::Temp => "Files apps left behind while they worked. Apps make new ones when they need them; files still in use are skipped.",
+            Kind::Temp => "Files apps left behind while they worked. Those in use, or changed in the last 24 hours, stay.",
             Kind::SystemTemp => "The same for Windows itself and its services.",
             Kind::RecycleBin => "Files you already deleted. Emptying it removes them for good.",
             Kind::Browser(_) => {
@@ -529,6 +529,31 @@ fn contents(folders: &[PathBuf]) -> Vec<Item> {
     v
 }
 
+/// What the temp folders hold that nothing touched for a day: an installer at work, a document opened from a mail or an
+/// unpacked archive may need the rest (their files are not always open).
+fn old_temp(folders: &[PathBuf], now: u64) -> Vec<Item> {
+    const DAY: u64 = 86_400 * 10_000_000;
+    let mut v = Vec::new();
+    for e in folders.iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten() {
+        let path = e.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let (size, newest) = temp_measure(&path, &meta);
+        if newest < now.saturating_sub(DAY) {
+            let id = file_id(&path);
+            v.push(Item { path, size, mtime: newest, dir: meta.is_dir(), selected: true, group: 0, id });
+        }
+    }
+    v
+}
+
+/// The size of a thing in a temp folder, and the last time something happened to it: written, or put there (what comes
+/// out of an archive keeps the date it had in it).
+fn temp_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
+    let (size, newest) = download_measure(path, meta);
+    let own = [meta.modified(), meta.created()].into_iter().flatten().map(filetime_of).max().unwrap_or(0);
+    (size, newest.max(own))
+}
+
 /// Names of the programs running now (lowercase). In the sandbox, PLUME_CLEAN_SANDBOX_RUNNING (comma list) can
 /// stand for it.
 pub fn running() -> Vec<String> {
@@ -596,6 +621,7 @@ pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) 
         Kind::Large => tree.map(|t| large_files(t, rules.large_bytes, places)).unwrap_or_default(),
         Kind::EmptyFolders => tree.map(|t| empty_folders(t, places)).unwrap_or_default(),
         Kind::Duplicates => vec![],
+        Kind::Temp | Kind::SystemTemp => old_temp(&places.folders(kind), rules.now),
         _ => {
             let mut v = contents(&places.folders(kind));
             for f in places.files(kind) {
@@ -664,20 +690,30 @@ pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> {
             continue;
         }
         let dir = meta.is_dir();
-        let (size, newest) = if dir {
-            let tree = scan::scan(&path, 2, &scan::Progress::default());
-            // the newest file inside tells (an unpacked folder gets today's date itself); an empty one: its own date
-            let inside = tree.node(0).mtime;
-            (tree.node(0).size, if inside > 0 { inside } else { meta.modified().map(filetime_of).unwrap_or(0) })
-        } else {
-            (meta.len(), meta.modified().map(filetime_of).unwrap_or(0))
-        };
+        let (size, newest) = download_measure(&path, &meta);
         if newest > 0 && newest < limit {
             let id = file_id(&path);
             v.push(Item { path, size, mtime: newest, dir, selected: false, group: 0, id });
         }
     }
     v
+}
+
+/// The size of a thing in Downloads and its newest date: a file's own; for a folder, the newest file inside (an
+/// unpacked folder gets today's date itself), or its own date when it holds no file.
+fn download_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
+    if meta.is_dir() {
+        let tree = scan::scan(path, 2, &scan::Progress::default());
+        let inside = tree.node(0).mtime;
+        (tree.node(0).size, if inside > 0 { inside } else { meta.modified().map(filetime_of).unwrap_or(0) })
+    } else {
+        (meta.len(), meta.modified().map(filetime_of).unwrap_or(0))
+    }
+}
+
+/// Whether an old download is still as it was when listed: same size, same newest date (nothing saved in it since).
+fn download_unchanged(i: &Item) -> bool {
+    std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_dir() == i.dir && download_measure(&i.path, &m) == (i.size, i.mtime))
 }
 
 /// Whether a scan started at `root` lies inside a folder the app never offers from (Windows, the program folders,
@@ -797,12 +833,6 @@ fn still(path: &Path, id: Option<FileId>) -> bool {
 /// Links and junctions are removed themselves, never what they lead to. Runs IFileOperation on the calling thread
 /// (initializes COM there). In the sandbox, never to the Recycle Bin.
 pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome {
-    use windows::Win32::{
-        System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx},
-        UI::Shell::{
-            FOF_ALLOWUNDO, FOF_NO_UI, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
-        },
-    };
     let recycle = recycle && places.sandbox.is_none();
     let mut out = Outcome::default();
     let mut todo = Vec::new();
@@ -814,32 +844,25 @@ pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome {
         } else if !still(p, *id) {
             out.failed += 1;
         } else {
-            todo.push((p.clone(), *size));
+            todo.push((p.clone(), *size, *id));
         }
     }
     if todo.is_empty() {
         return out;
     }
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        if let Ok(op) = CoCreateInstance::<_, IFileOperation>(&FileOperation, None, CLSCTX_ALL) {
-            let mut flags = FOF_NO_UI.0;
-            if recycle {
-                flags |= FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0;
+    let all: Vec<&Path> = todo.iter().map(|(p, ..)| p.as_path()).collect();
+    if !recycle {
+        delete(&all, false, false);
+    } else if !delete(&all, true, true) {
+        // One of them cannot go to the Recycle Bin, and Windows would then delete them all for good: nothing has left,
+        // so each goes by itself, and only what the bin cannot take is deleted for good (the question asked says so).
+        for (p, _, id) in &todo {
+            if still(p, *id) {
+                delete(&[p.as_path()], true, false);
             }
-            // keep going past a file in use
-            flags &= !FOFX_EARLYFAILURE.0;
-            let _ = op.SetOperationFlags(windows::Win32::UI::Shell::FILEOPERATION_FLAGS(flags));
-            for (p, _) in &todo {
-                let w: Vec<u16> = p.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
-                if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(w.as_ptr()), None) {
-                    let _ = op.DeleteItem(&item, None);
-                }
-            }
-            let _ = op.PerformOperations();
         }
     }
-    for (p, size) in &todo {
+    for (p, size, _) in &todo {
         if std::fs::symlink_metadata(p).is_err() {
             out.freed += size;
             out.removed += 1;
@@ -851,6 +874,38 @@ pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome {
         }
     }
     out
+}
+
+/// One operation of Windows on `paths`, to the Recycle Bin when `recycle`. With `only_bin`, false (and nothing has
+/// left) when one of them cannot go there.
+fn delete(paths: &[&Path], recycle: bool, only_bin: bool) -> bool {
+    use windows::Win32::{
+        System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx},
+        UI::Shell::{
+            FOF_ALLOWUNDO, FOF_NO_UI, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
+        },
+    };
+    let (sink, refused) = plume_ui::recycle_bin::only();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if let Ok(op) = CoCreateInstance::<_, IFileOperation>(&FileOperation, None, CLSCTX_ALL) {
+            let mut flags = FOF_NO_UI.0;
+            if recycle {
+                flags |= FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0;
+            }
+            // keep going past a file in use
+            flags &= !FOFX_EARLYFAILURE.0;
+            let _ = op.SetOperationFlags(windows::Win32::UI::Shell::FILEOPERATION_FLAGS(flags));
+            for p in paths {
+                let w: Vec<u16> = p.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+                if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(w.as_ptr()), None) {
+                    let _ = if only_bin { op.DeleteItem(&item, &sink) } else { op.DeleteItem(&item, None) };
+                }
+            }
+            let _ = op.PerformOperations();
+        }
+    }
+    !refused.get()
 }
 
 /// The ticked suggestions "Clean selected" works on: those whose content is picked one by one when at least one
@@ -924,8 +979,117 @@ pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome {
             out.failed += changed.len() as u64;
             out
         }
+        Kind::OldDownloads => {
+            // read again just before: something saved in it since (another size, a newer date) keeps it
+            let (keep, changed): (Vec<Target>, Vec<Target>) = s.to_remove().into_iter().partition(|(p, ..)| {
+                !named_exactly(p) || std::fs::symlink_metadata(p).is_err() || s.items.iter().any(|i| &i.path == p && download_unchanged(i))
+            });
+            let mut out = remove(&keep, recycle, places);
+            out.failed += changed.len() as u64;
+            out
+        }
+        Kind::Temp | Kind::SystemTemp => {
+            // measured again just before: what something wrote in since stays
+            let same = |i: &&Item| std::fs::symlink_metadata(&i.path).map_or(true, |m| temp_measure(&i.path, &m) == (i.size, i.mtime));
+            let (keep, changed): (Vec<&Item>, Vec<&Item>) = s.items.iter().partition(same);
+            let keep: Vec<Target> = keep.into_iter().map(|i| (i.path.clone(), i.size, i.id)).collect();
+            let mut out = remove(&keep, recycle, places);
+            out.failed += changed.len() as u64;
+            out
+        }
         _ => remove(&s.to_remove(), recycle, places),
     }
+}
+
+/// What became of a file or folder the user chose in the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binned {
+    /// In the Recycle Bin (removed for good in the sandbox).
+    Done,
+    /// The Recycle Bin cannot take it (too big, a drive without one): nothing was touched.
+    NoBin,
+    /// In use, or Windows said no: it is still there, whole or not.
+    Stays,
+    /// Another file has its name now, or it is gone.
+    Changed,
+    /// One of those the app never removes.
+    Never,
+}
+
+/// Whether the map may offer to remove `path`: not Windows nor the programs, whatever they hold, not the user's own
+/// folders (Documents, Downloads, AppData…), not a folder that holds one of all those.
+pub fn removable(path: &Path, places: &Places) -> bool {
+    const AT_THE_ROOT: [&str; 12] = [
+        "windows",
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "$recycle.bin",
+        "system volume information",
+        "recovery",
+        "boot",
+        "efi",
+        "$windows.~bt",
+        "$windows.~ws",
+        "$winreagent",
+    ];
+    if !allowed(path, places) || !named_exactly(path) {
+        return false;
+    }
+    let p = norm(path);
+    let holds = |a: &str, b: &str| !a.is_empty() && (a == b || b.starts_with(&format!("{a}\\")));
+    let mut own = places.guarded();
+    let mut system = vec![places.windows.clone(), places.program_data.clone()];
+    if places.sandbox.is_none() {
+        system.extend(["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| env_path(k)));
+        let home = env_path("USERPROFILE").unwrap_or_default();
+        own.extend([home.join("AppData"), home.join(r"AppData\LocalLow")]);
+        // the other users of the PC
+        if home.parent().is_some_and(|users| path.parent().is_some_and(|d| norm(d) == norm(users))) {
+            return false;
+        }
+        let first = path.components().find_map(|c| if let std::path::Component::Normal(n) = c { Some(n.to_string_lossy().to_lowercase()) } else { None });
+        if first.is_some_and(|f| AT_THE_ROOT.contains(&f.as_str())) {
+            return false;
+        }
+    }
+    !own.iter().any(|g| holds(&p, &norm(g))) && !system.iter().any(|g| holds(&norm(g), &p))
+}
+
+/// Moves one file or folder of the map to the Recycle Bin, or leaves it as it is: never deleted for good. `id` is the
+/// file it was when the question was asked.
+pub fn to_bin(path: &Path, id: Option<FileId>, places: &Places) -> Binned {
+    if !removable(path, places) {
+        return Binned::Never;
+    }
+    if !still(path, id) {
+        return Binned::Changed;
+    }
+    let recycle = places.sandbox.is_none();
+    if !delete(&[path], recycle, recycle) {
+        return Binned::NoBin;
+    }
+    if std::fs::symlink_metadata(path).is_err() { Binned::Done } else { Binned::Stays }
+}
+
+/// Whether `path` is in a folder OneDrive keeps the same on the user's other devices.
+pub fn synced(path: &Path) -> bool {
+    let p = norm(path);
+    ["OneDrive", "OneDriveCommercial", "OneDriveConsumer"]
+        .iter()
+        .filter_map(|k| env_path(k))
+        .map(|d| norm(&d))
+        .any(|d| !d.is_empty() && p.starts_with(&format!("{d}\\")))
+}
+
+/// Whether `path` is in the folder where programs keep their settings and their data.
+pub fn programs_data(path: &Path, places: &Places) -> bool {
+    let p = norm(path);
+    let mut dirs = vec![places.local.clone()];
+    if places.sandbox.is_none() {
+        dirs.extend(env_path("USERPROFILE").map(|h| h.join("AppData")));
+    }
+    dirs.iter().any(|d| !d.as_os_str().is_empty() && p.starts_with(&format!("{}\\", norm(d))))
 }
 
 /// Whether a file listed from the scan is still as it was then: a file, same size, same date.
@@ -1043,13 +1207,135 @@ mod tests {
     use crate::scan::tests::TempDir;
 
     fn rules(old_days: u32) -> Rules {
-        Rules { old_days, large_bytes: 1000, running: vec![], elevated: false, now: now_filetime() }
+        // (two days from now: what a test has just made in a temp folder is old enough to go)
+        Rules { old_days, large_bytes: 1000, running: vec![], elevated: false, now: now_filetime() + 2 * 86_400 * 10_000_000 }
     }
 
     fn set_old(p: &Path, days: u64) {
         let t = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
         let f = std::fs::File::options().write(true).open(p).unwrap();
         f.set_modified(t).unwrap();
+    }
+
+    /// By hand only (it uses the real Recycle Bin): PLUME_CLEAN_BIN_TEST holds two folders of a test, "with a bin;without".
+    #[test]
+    #[ignore]
+    fn one_file_without_a_bin_does_not_cost_the_others() {
+        let v = std::env::var("PLUME_CLEAN_BIN_TEST").unwrap();
+        let (with, without) = v.split_once(';').unwrap();
+        let make = |d: &str, n: &str| {
+            let p = Path::new(d).join(n);
+            std::fs::write(&p, b"plume test").unwrap();
+            p
+        };
+        let (a, b, c) = (make(with, "plume-clean-a.txt"), make(without, "plume-clean-b.txt"), make(with, "plume-clean-c.txt"));
+        assert!(!delete(&[&a, &b, &c], true, true));
+        assert!(a.exists() && b.exists() && c.exists(), "nothing leaves when one cannot go to the bin");
+        assert!(delete(&[&a, &c], true, true));
+        assert!(!a.exists() && !c.exists());
+        std::fs::remove_file(b).unwrap();
+    }
+
+    /// What was touched in the last 24 hours stays in the temp folder: by its date, by the newest file of a folder, by
+    /// the day it was put there; and so does what something wrote in since the measure.
+    #[test]
+    fn a_temporary_file_of_today_stays() {
+        let t = TempDir::new("temp-today");
+        let places = Places::sandbox(&t.0);
+        let days = |n: u64| Rules { now: now_filetime() + n * 86_400 * 10_000_000, ..rules(90) };
+        let old = t.file(r"LocalAppData\Temp\old.tmp", 10);
+        t.file(r"LocalAppData\Temp\unpacked\setup.dll", 20);
+        // its own date is old: it was put there today all the same
+        set_old(&old, 400);
+        assert_eq!(suggest(Kind::Temp, &places, None, &days(0)).count, 0);
+        assert_eq!(suggest(Kind::Temp, &places, None, &days(2)).count, 2);
+        // a file written today deep in a folder keeps the whole folder
+        let deep = t.file(r"LocalAppData\Temp\job\a\b.tmp", 30);
+        let in_three_days = SystemTime::now() + std::time::Duration::from_secs(3 * 86_400);
+        std::fs::File::options().write(true).open(&deep).unwrap().set_modified(in_three_days).unwrap();
+        let mut s = suggest(Kind::Temp, &places, None, &days(2));
+        assert_eq!(s.count, 2);
+        // written in since the measure
+        t.file(r"LocalAppData\Temp\unpacked\late.dll", 5);
+        s.selected = true;
+        let out = clean(&s, true, &places);
+        assert_eq!((out.removed, out.failed), (1, 1));
+        assert!(!old.exists() && places.temp.join(r"unpacked\setup.dll").is_file() && deep.is_file());
+    }
+
+    /// Paths longer than 260 characters are listed, and go like the others.
+    #[test]
+    fn long_paths_go_too() {
+        let t = TempDir::new("long");
+        let places = Places::sandbox(&t.0);
+        let deep = places.temp.join("d").join("x".repeat(120)).join("y".repeat(120)).join("z".repeat(60));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("a.tmp"), [0u8; 100]).unwrap();
+        let mut s = suggest(Kind::Temp, &places, None, &rules(90));
+        assert_eq!((s.count, s.size), (1, 100));
+        s.selected = true;
+        let out = clean(&s, true, &places);
+        assert_eq!((out.removed, out.failed, out.freed), (1, 0, 100));
+        // and one chosen by its own long path
+        std::fs::create_dir_all(&deep).unwrap();
+        let file = deep.join("b.tmp");
+        std::fs::write(&file, [0u8; 100]).unwrap();
+        assert_eq!(remove(&[(file.clone(), 100, file_id(&file))], false, &places).removed, 1);
+        assert_eq!(to_bin(&places.temp.join("d"), file_id(&places.temp.join("d")), &places), Binned::Done);
+    }
+
+    /// What the map never offers to remove, on this very PC (nothing is touched: only the answer is read).
+    #[test]
+    fn the_map_never_removes_windows_programs_or_the_folders_of_the_user() {
+        let real = Places::real();
+        let home = env_path("USERPROFILE").unwrap();
+        for never in [
+            PathBuf::from(r"C:\"),
+            real.windows.clone(),
+            real.windows.join(r"System32\drivers\etc\hosts"),
+            env_path("ProgramFiles").unwrap().join("Some app"),
+            real.program_data.join("Some app"),
+            home.parent().unwrap().to_path_buf(),
+            home.clone(),
+            home.parent().unwrap().join("Someone else"),
+            home.join("AppData"),
+            home.join(r"AppData\Roaming"),
+            real.local.clone(),
+            real.downloads.clone(),
+            PathBuf::from(r"D:\Windows\explorer.exe"),
+            PathBuf::from(r"D:\System Volume Information"),
+            PathBuf::from(r"D:\folder.\a.txt"),
+        ] {
+            assert!(!removable(&never, &real), "{}", never.display());
+        }
+        for d in known_folders() {
+            assert!(!removable(&d, &real), "{}", d.display());
+        }
+        for yes in [real.downloads.join("old.iso"), home.join(r"Videos\Holiday\a.mp4"), real.local.join(r"Game\cache"), PathBuf::from(r"D:\Games\Old")] {
+            assert!(removable(&yes, &real), "{}", yes.display());
+        }
+    }
+
+    #[test]
+    fn one_thing_of_the_map_goes_and_only_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = TempDir::new("to-bin");
+        let places = Places::sandbox(&t.0);
+        let (a, b) = (t.file(r"Films\a.mp4", 10), t.file(r"Films\b.mp4", 10));
+        let id = file_id(&a);
+        // another file took its name since the question
+        std::fs::rename(&a, t.0.join("elsewhere.mp4")).unwrap();
+        std::fs::write(&a, b"new").unwrap();
+        assert_eq!(to_bin(&a, id, &places), Binned::Changed);
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        // open in a program
+        let held = std::fs::File::options().read(true).share_mode(1).open(&a).unwrap();
+        assert_eq!(to_bin(&a, file_id(&a), &places), Binned::Stays);
+        drop(held);
+        assert_eq!(to_bin(&a, file_id(&a), &places), Binned::Done);
+        assert!(!a.exists() && b.exists());
+        // outside the test folder
+        assert_eq!(to_bin(&std::env::temp_dir(), file_id(&std::env::temp_dir()), &places), Binned::Never);
     }
 
     #[test]
@@ -1621,6 +1907,34 @@ mod tests {
         assert!(same_size.is_file(), "a large file rewritten since the scan was deleted");
         assert!(!untouched.exists(), "the file left as it was goes");
         assert_eq!((out.removed, out.failed, out.freed), (1, 2, 7000));
+    }
+
+    /// An old download ticked, then something saved in it (or it grew) before the cleanup: it stays.
+    #[test]
+    fn old_download_changed_since_it_was_listed_is_kept() {
+        let t = TempDir::new("olddl-changed");
+        let places = Places::sandbox(&t.0);
+        let a = t.file(r"Downloads\project\a.txt", 30);
+        let b = t.file(r"Downloads\setup.exe", 2000);
+        let c = t.file(r"Downloads\left\c.txt", 40);
+        for p in [&a, &b, &c] {
+            set_old(p, 200);
+        }
+        let mut s = suggest(Kind::OldDownloads, &places, None, &rules(90));
+        assert_eq!(s.items.len(), 3);
+        for i in s.items.iter_mut() {
+            i.selected = true;
+        }
+        s.selected = true;
+        // saved since: a new file in the folder, and the file itself written again with an old date
+        std::fs::write(t.0.join(r"Downloads\project\new-notes.txt"), b"today").unwrap();
+        std::fs::write(&b, vec![1u8; 2500]).unwrap();
+        set_old(&b, 200);
+        let out = clean(&s, false, &places);
+        assert!(t.0.join(r"Downloads\project\new-notes.txt").is_file(), "a file saved since in an old folder was deleted");
+        assert!(b.is_file(), "an old download written again since was deleted");
+        assert!(!c.exists(), "the folder left as it was goes");
+        assert_eq!((out.removed, out.failed), (1, 2));
     }
 
     /// Names ending in a dot or a space can be made (with `\\?\` paths) but not named the usual way: Windows drops

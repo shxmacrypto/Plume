@@ -344,6 +344,22 @@ pub const TABLE: &[AppData] = &[
         extras: &[],
     },
     AppData {
+        key: "snap",
+        app: Some(App::Snap),
+        dir: "Snap",
+        scope: Scope::Folder,
+        include: &["settings.json"],
+        exclude: NONE,
+        locked: NONE,
+        tied: NONE,
+        aside_all: false,
+        what: "Your settings, shortcuts included",
+        not: "Not your captures: the saved ones are in your Pictures folder, the others stay on this PC",
+        locked_note: "",
+        always_note: "",
+        extras: &[],
+    },
+    AppData {
         key: "suite",
         app: None,
         dir: "Suite",
@@ -602,6 +618,8 @@ pub enum Error {
     WrongPassword,
     /// The disk has not enough free space for what the restore unpacks (these many bytes).
     NoRoom(u64),
+    /// These apps were opened meanwhile: nothing was replaced.
+    Open(Vec<App>),
 }
 
 impl From<io::Error> for Error {
@@ -616,6 +634,9 @@ pub const EXT: &str = "plumepack";
 const MAGIC: &[u8; 9] = b"PLUMEPACK";
 const END: &[u8; 8] = b"PLUMEEND";
 pub const FORMAT: u8 = 1;
+/// The format in the manifest of a file with a part of the apps' files: a Plume from before 2.0.0, which would set the
+/// whole of each app aside for it, says that a newer Plume made it.
+const PART: u8 = 2;
 const HEAD_PLAIN: usize = 12;
 const HEAD_SEALED: usize = HEAD_PLAIN + 12 + 16 + 7;
 const TRAILER: u64 = 8 + 8 + 32 + 8;
@@ -624,6 +645,13 @@ const PIECE: u64 = 64 * 1024;
 const TAG: u64 = 16;
 /// Files up to this size are tried with deflate (in memory); bigger ones are stored as they are, read in blocks.
 const DEFLATE_MAX: u64 = 8 << 20;
+/// The largest manifest: about a million files (an entry is 150 to 300 bytes), far above a Plume folder with every
+/// message of a large mailbox kept. A save that would need more stops, so every file written can be opened. (Files
+/// made before this limit was checked on saving were refused above it on opening already.)
+#[cfg(not(test))]
+const MANIFEST_MAX: u64 = 256 << 20;
+#[cfg(test)]
+const MANIFEST_MAX: u64 = 64 << 10;
 const BLOCK: usize = 1 << 20;
 
 /// Argon2id (memory KiB, passes, lanes): Plume Passwords' setting. Tests use a light one.
@@ -767,6 +795,9 @@ pub struct Info {
     pub pc: String,
     pub date: String,
     pub created: u64,
+    /// Not whole apps, only some of their files (the weekly copy of the settings, weekly.rs): putting it back
+    /// replaces these files and leaves the rest of each app where it is.
+    pub part: bool,
 }
 
 /// One app to save, and the extras chosen for it.
@@ -906,9 +937,13 @@ fn write_pack(
         apps.push(json!({ "key": e.key, "dir": e.dir, "extras": extras, "left": scan.locked, "dirs": scan.dirs, "files": files }));
     }
     let manifest = json!({
-        "format": FORMAT, "plume": plume_update::VERSION, "date": info.date, "created": info.created, "pc": info.pc, "apps": apps,
+        "format": if info.part { PART } else { FORMAT }, "plume": plume_update::SUITE_VERSION, "date": info.date, "created": info.created, "pc": info.pc,
+        "part": info.part, "apps": apps,
     })
     .to_string();
+    if manifest.len() as u64 > MANIFEST_MAX {
+        return Err(Error::Io(format!("too many files for one Plume file ({} bytes of list)", manifest.len())));
+    }
     let m_off = out.pos;
     out.put(manifest.as_bytes())?;
     let mut trailer = Vec::with_capacity(TRAILER as usize);
@@ -960,6 +995,8 @@ pub struct Pack {
     pub date: String,
     pub created: u64,
     pub pc: String,
+    /// See [`Info::part`].
+    pub part: bool,
     pub apps: Vec<PackApp>,
     pub sealed: bool,
     key: Option<Zeroizing<[u8; 32]>>,
@@ -1030,8 +1067,19 @@ impl Pack {
             (true, None) => return Err(Error::NeedPassword),
             (true, Some(pw)) => Some(derive(pw, &salt, kdf)?),
         };
-        let mut pack =
-            Pack { path: path.to_path_buf(), plume: String::new(), date: String::new(), created: 0, pc: String::new(), apps: vec![], sealed, key, nonce, head };
+        let mut pack = Pack {
+            path: path.to_path_buf(),
+            plume: String::new(),
+            date: String::new(),
+            created: 0,
+            pc: String::new(),
+            part: false,
+            apps: vec![],
+            sealed,
+            key,
+            nonce,
+            head,
+        };
         let mut r = pack.reader()?;
         if r.logical < TRAILER {
             return Err(Error::Damaged);
@@ -1045,17 +1093,24 @@ impl Pack {
         }
         let u = |i: usize| u64::from_le_bytes(t[i..i + 8].try_into().unwrap_or_default());
         let (m_off, m_len) = (u(0), u(8));
-        if &t[48..] != END || m_off.checked_add(m_len).and_then(|e| e.checked_add(TRAILER)) != Some(r.logical) || m_len > 256 << 20 {
+        if &t[48..] != END || m_off.checked_add(m_len).and_then(|e| e.checked_add(TRAILER)) != Some(r.logical) || m_len > MANIFEST_MAX {
             return Err(Error::Damaged);
         }
-        let mut m = vec![0u8; m_len as usize];
-        r.read_at(m_off, &mut m)?;
+        // read block by block: what is held grows only with what was really read (and, sealed, opened)
+        let mut m = Vec::new();
+        let mut block = vec![0u8; (m_len as usize).min(BLOCK)];
+        while (m.len() as u64) < m_len {
+            let n = ((m_len - m.len() as u64) as usize).min(BLOCK);
+            r.read_at(m_off + m.len() as u64, &mut block[..n])?;
+            m.extend_from_slice(&block[..n]);
+        }
         if Sha256::digest(&m).as_slice() != &t[16..48] {
             return Err(Error::Damaged);
         }
         let v: Value = serde_json::from_slice(&m).map_err(|_| Error::Damaged)?;
         pack.plume = v["plume"].as_str().unwrap_or("").to_string();
-        if v["format"].as_u64().unwrap_or(0) > FORMAT as u64 || plume_update::newer(&pack.plume, plume_update::VERSION) {
+        pack.part = v["part"].as_bool().unwrap_or(false);
+        if v["format"].as_u64().unwrap_or(0) > PART as u64 || plume_update::newer(&pack.plume, plume_update::SUITE_VERSION) {
             return Err(Error::Newer);
         }
         pack.date = v["date"].as_str().unwrap_or("").to_string();
@@ -1301,7 +1356,23 @@ fn fits(need: u64, free: Option<u64>) -> bool {
 
 /// Puts the apps `chosen` (places in `pack.apps`) back into the Plume folder `root`. `stamp` names the kept folders.
 /// The apps must be closed. `progress(done, total)` in bytes.
+#[cfg(test)]
 pub fn restore(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str, cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<Restored, Error> {
+    restore_closed(pack, chosen, root, stamp, cancel, &|| Vec::new(), progress)
+}
+
+/// [`restore`], asking `open_now` which of the apps concerned are open right before the first file is moved (after
+/// the unpacking, which can take minutes): an app opened meanwhile would keep its old data in memory and write it
+/// over what comes back, so nothing is replaced and its name comes back in [`Error::Open`].
+pub fn restore_closed(
+    pack: &Pack,
+    chosen: &[usize],
+    root: &Path,
+    stamp: &str,
+    cancel: &AtomicBool,
+    open_now: &dyn Fn() -> Vec<App>,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Restored, Error> {
     // everything is unpacked next to the apps' folders first: the disk must hold it
     let need: u64 = chosen.iter().filter_map(|&i| pack.apps.get(i)).map(|a| a.size()).sum();
     let _ = fs::create_dir_all(root);
@@ -1310,8 +1381,16 @@ pub fn restore(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str, cancel: 
     }
     let stage = root.join(STAGE);
     let _ = fs::remove_dir_all(&stage);
-    let r = unpack(pack, chosen, &stage, cancel, progress)
-        .and_then(|_| if cancel.load(Ordering::Relaxed) { Err(Error::Cancelled) } else { swap(pack, chosen, root, &stage, stamp) });
+    let r = unpack(pack, chosen, &stage, cancel, progress).and_then(|_| {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let open = open_now();
+        if !open.is_empty() {
+            return Err(Error::Open(open));
+        }
+        swap(pack, chosen, root, &stage, stamp)
+    });
     let _ = fs::remove_dir_all(&stage);
     r
 }
@@ -1379,12 +1458,16 @@ fn swap_all(
         let brought: std::collections::HashSet<Vec<u16>> = a.files.iter().map(|p| name_key(&p.path)).collect();
         // what is there now and belongs to what is brought back (the whole folder for some apps)
         for f in &scan.files {
-            let take = e.aside_all
+            let take = if pack.part {
+                brought.contains(&name_key(&f.rel))
+            } else {
+                e.aside_all
                 || f.class == Class::In
                 // an extra only when the file brings it (offline songs stay unless new ones come)
                 || matches!(f.class, Class::Extra(k) if a.extras.iter().any(|x| x == e.extras[k].id))
                 || (f.class == Class::Locked && any(e.tied, &f.rel))
-                || brought.contains(&name_key(&f.rel));
+                || brought.contains(&name_key(&f.rel))
+            };
             if take {
                 move_file(&under(&folder, &f.rel), &under(&root.join(&aside), &f.rel), journal, made)?;
                 ra.moved.push(f.rel.clone());
@@ -1587,7 +1670,7 @@ mod tests {
         Plan { entry: e, extras: vec![false; TABLE[e].extras.len()] }
     }
     fn info() -> Info {
-        Info { pc: "TEST-PC".into(), date: "2026-12-05 10:00".into(), created: 1 }
+        Info { pc: "TEST-PC".into(), date: "2026-12-05 10:00".into(), created: 1, part: false }
     }
     fn no() -> AtomicBool {
         AtomicBool::new(false)
@@ -1708,7 +1791,7 @@ mod tests {
             }
             let pack = Pack::open(&file, pw).unwrap();
             assert_eq!(pack.pc, "TEST-PC");
-            assert_eq!(pack.plume, plume_update::VERSION);
+            assert_eq!(pack.plume, plume_update::SUITE_VERSION);
             let keys: Vec<&str> = pack.apps.iter().map(|a| TABLE[a.entry].key).collect();
             assert!(keys.contains(&"music") && keys.contains(&"web") && keys.contains(&"suite"));
             assert!(saved.bytes > big.len() as u64);
@@ -2114,6 +2197,49 @@ mod tests {
         assert!(!dst.join("Music (before restore s)").exists(), "empty kept folder left: {left:?}");
         let music: Vec<String> = fs::read_dir(dst.join("Music")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
         assert_eq!(music, ["library.json"], "empty folders left in Plume Music's folder");
+    }
+
+    /// A save whose list of files would be larger than a manifest may be stops, and leaves no file: every file
+    /// written can be opened again.
+    #[test]
+    fn a_save_too_large_to_open_again_is_refused() {
+        let t = tmp("manifest-cap");
+        let src = t.0.join("src");
+        for i in 0..900 {
+            put(&src.join(format!(r"Notepad\tabs\a-rather-long-name-for-a-tab-number-{i:04}.txt")), b"x");
+        }
+        let dest = t.0.join("big.plumepack");
+        let r = save(&src, &[plan("notepad")], &dest, None, &info(), &no(), &mut |_, _| {});
+        assert!(matches!(r, Err(Error::Io(ref e)) if e.contains("too many files")), "{r:?}");
+        assert!(!dest.exists() && !part_of(&dest).exists());
+        // a smaller one is written and opens
+        let few = t.0.join("few");
+        put(&few.join(r"Notepad\tabs\one.txt"), b"x");
+        save(&few, &[plan("notepad")], &dest, None, &info(), &no(), &mut |_, _| {}).unwrap();
+        assert_eq!(Pack::open(&dest, None).unwrap().apps[0].files.len(), 1);
+    }
+
+    /// An app opened while the file was unpacked: nothing is replaced, the app is named, and once it is closed the
+    /// same restore goes through.
+    #[test]
+    fn an_app_opened_during_the_unpacking_stops_the_restore_before_anything_moves() {
+        let t = tmp("opened-meanwhile");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Music\library.json"), b"this PC's playlists");
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        let asked = std::cell::Cell::new(0);
+        let opened = || {
+            asked.set(asked.get() + 1);
+            vec![App::Music]
+        };
+        let r = restore_closed(&pack, &all, &dst, "s", &no(), &opened, &mut |_, _| {});
+        assert_eq!(r.err(), Some(Error::Open(vec![App::Music])));
+        assert_eq!(asked.get(), 1);
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).unwrap(), b"this PC's playlists");
+        assert!(!dst.join("Music (before restore s)").exists() && !dst.join(STAGE).exists() && Record::load(&dst).is_none());
+        restore_closed(&pack, &all, &dst, "s", &no(), &|| Vec::new(), &mut |_, _| {}).unwrap();
+        assert!(dst.join(r"Music\lyrics\0001.lrc").is_file());
     }
 
     #[test]

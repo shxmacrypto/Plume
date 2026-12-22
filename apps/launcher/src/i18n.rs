@@ -63,9 +63,6 @@ fn fr(en: &'static str) -> &'static str {
         "Copy" => "Copier",
         "Dark" => "Sombre",
         "Desktop, Documents, Downloads, Pictures, Music, Videos, OneDrive" => "Bureau, Documents, Téléchargements, Images, Musique, Vidéos, OneDrive",
-        "Enter to copy the result" => "Entrée pour copier le résultat",
-        "Enter to open, Ctrl+Enter to open its folder" => "Entrée pour ouvrir, Ctrl+Entrée pour ouvrir son dossier",
-        "Enter to search the web" => "Entrée pour chercher sur le web",
         "File index" => "Index des fichiers",
         "File" => "Fichier",
         "Files and folders" => "Fichiers et dossiers",
@@ -80,7 +77,7 @@ fn fr(en: &'static str) -> &'static str {
         "Open Plume Launcher" => "Ouvrir Plume Launcher",
         "Open" => "Ouvrir",
         "Opens the search box from anywhere" => "Ouvre la recherche depuis n'importe où",
-        "Plume Launcher settings" => "Paramètres de Plume Launcher",
+        "Plume Launcher settings" => "Réglages de Plume Launcher",
         "Press keys…" => "Appuyez…",
         "Press the new shortcut, or Esc to cancel" => "Appuyez sur le nouveau raccourci, ou Échap pour annuler",
         "Quit" => "Quitter",
@@ -93,7 +90,7 @@ fn fr(en: &'static str) -> &'static str {
         "Search the web for \u{201c}{q}\u{201d}" => "Rechercher \u{ab}\u{a0}{q}\u{a0}\u{bb} sur le web",
         "Search" => "Rechercher",
         "Setting" => "Paramètre",
-        "Settings" => "Paramètres",
+        "Settings" => "Réglages",
         "Shortcut" => "Raccourci",
         "Start menu and Store apps" => "Menu Démarrer et applications du Store",
         "Start with Windows" => "Lancer avec Windows",
@@ -101,7 +98,6 @@ fn fr(en: &'static str) -> &'static str {
         "System" => "Système",
         "Theme" => "Thème",
         "Type to search apps, files and settings, or to calculate" => "Tapez pour chercher applications, fichiers et paramètres, ou pour calculer",
-        "Up and down to move, Enter to open" => "Haut et bas pour choisir, Entrée pour ouvrir",
         "Web search" => "Recherche web",
         "Web" => "Web",
         "When nothing else matches, search the web" => "Quand rien d'autre ne correspond, chercher sur le web",
@@ -112,6 +108,46 @@ fn fr(en: &'static str) -> &'static str {
         "updated {n} min ago" => "mis à jour il y a {n} min",
         "{n} items" => "{n} éléments",
         "{n} results remembered, to put your picks first" => "{n} résultats retenus, pour mettre vos choix en premier",
+        "Actions" => "Actions",
+        "Best match" => "Meilleur résultat",
+        "Open its folder" => "Ouvrir son dossier",
+        "Run as administrator" => "Exécuter en tant qu'administrateur",
+        "Open with…" => "Ouvrir avec…",
+        "Copy its path" => "Copier son chemin",
+        "Copy the whole calculation" => "Copier le calcul entier",
+        "Remove from recent items" => "Retirer des éléments récents",
+        "Cancel" => "Annuler",
+        "Close the window" => "Fermer la fenêtre",
+        "Command" => "Commande",
+        "Commands" => "Commandes",
+        "Empty the Recycle Bin" => "Vider la corbeille",
+        "Enter brings the window forward" => "Entrée met la fenêtre devant",
+        "Hibernate" => "Mettre en veille prolongée",
+        "It is no longer there" => "Il n'est plus là",
+        "Lock" => "Verrouiller",
+        "Lock, sleep, restart, empty the Recycle Bin…" => "Verrouiller, mettre en veille, redémarrer, vider la corbeille…",
+        "Not copied: another program is using the clipboard" => "Pas copié : une autre application utilise le presse-papiers",
+        "Off: their names are not read nor kept" => "Désactivé : leurs noms ne sont ni lus ni gardés",
+        "Open windows" => "Fenêtres ouvertes",
+        "Restart" => "Redémarrer",
+        "Restart now" => "Redémarrer maintenant",
+        "Run" => "Lancer",
+        "Shut down" => "Éteindre",
+        "Shut down now" => "Éteindre maintenant",
+        "Sign out" => "Se déconnecter",
+        "Sign out now" => "Se déconnecter maintenant",
+        "Sleep" => "Mettre en veille",
+        "Switch to it" => "Aller à la fenêtre",
+        "These keys write “{c}” on your keyboard: try others." => "Ces touches écrivent « {c} » sur votre clavier : essayez-en d'autres.",
+        "This window is closed" => "Cette fenêtre est fermée",
+        "Turn off the screen" => "Éteindre l'écran",
+        "Window" => "Fenêtre",
+        "Windows refused" => "Windows a refusé",
+        "Search with {name}" => "Rechercher avec {name}",
+        "Open {q}" => "Ouvrir {q}",
+        "Pin to the top" => "Épingler en haut",
+        "Pinned" => "Épinglés",
+        "Unpin" => "Désépingler",
         _ => en,
     }
 }
@@ -129,7 +165,14 @@ mod tests {
     #[test]
     fn every_string_is_translated() {
         // the English strings of the interface, as written in the code
-        let sources = [include_str!("ui.rs"), include_str!("settings_ui.rs"), include_str!("main.rs")];
+        let sources = [
+            include_str!("ui.rs"),
+            include_str!("settings_ui.rs"),
+            include_str!("main.rs"),
+            include_str!("actions.rs"),
+            include_str!("typed.rs"),
+            include_str!("commands.rs"),
+        ];
         let mut missing = vec![];
         for src in sources {
             let mut rest = src;
@@ -140,7 +183,7 @@ mod tests {
                 // the one string written with escapes
                 let s = raw.replace("\\u{201c}", "\u{201c}").replace("\\u{201d}", "\u{201d}");
                 let s: &'static str = Box::leak(s.into_boxed_str());
-                if fr(s) == s && !matches!(s, "Web") {
+                if fr(s) == s && !matches!(s, "Web" | "Actions") {
                     missing.push(s.to_string());
                 }
             }

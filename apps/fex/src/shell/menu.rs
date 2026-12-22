@@ -13,8 +13,8 @@ use windows::{
         },
         UI::{
             Shell::{
-                CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, ILFindLastID, IShellFolder,
-                SHBindToObject, SHBindToParent, SHParseDisplayName,
+                BHID_DataObject, CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, ILFindLastID,
+                IShellFolder, IShellItemArray, SHBindToObject, SHBindToParent, SHCreateShellItemArrayFromIDLists, SHParseDisplayName,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuStringW, HMENU, InsertMenuW, MF_BYPOSITION, MF_CHECKED, MF_GRAYED,
@@ -232,13 +232,21 @@ impl Drop for Pidls {
     }
 }
 
-/// Objet d'interface du shell (menu contextuel, données à glisser, cible de dépôt) pour des éléments d'un même dossier.
+/// Les éléments sont-ils dans plusieurs dossiers ? (sans tenir compte de la casse ni d'une barre finale)
+pub fn mixed(paths: &[PathBuf]) -> bool {
+    let key = |p: &PathBuf| p.parent().map(|d| d.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase());
+    let first = paths.first().map(key);
+    paths.iter().any(|p| Some(key(p)) != first)
+}
+
+/// Objet d'interface du shell (menu contextuel, données à glisser, cible de dépôt) pour des éléments d'un même dossier ;
+/// pour des éléments de plusieurs dossiers, seulement les données (`IDataObject`), sinon None.
 pub(super) unsafe fn ui_object<T: Interface>(hwnd: HWND, paths: &[PathBuf]) -> Option<T> {
     unsafe {
         // Le cas courant, tous dans un même dossier : ce dossier est ouvert une fois et chaque nom y est cherché.
         // Un chemin complet, lui, est lu depuis le Bureau à chaque fois (quelques millisecondes par élément :
         // plus de deux minutes pour 30 000).
-        let parent = paths.first().and_then(|p| p.parent()).filter(|d| paths.iter().all(|p| p.parent() == Some(*d)));
+        let parent = paths.first().and_then(|p| p.parent()).filter(|_| !mixed(paths));
         let names: Option<Vec<Vec<u16>>> = paths.iter().map(|p| p.file_name().map(|n| wide(std::path::Path::new(n)))).collect();
         if let (Some(dir), Some(names)) = (parent, names) {
             let fast = (|| -> Option<T> {
@@ -268,6 +276,13 @@ pub(super) unsafe fn ui_object<T: Interface>(hwnd: HWND, paths: &[PathBuf]) -> O
             SHParseDisplayName(PCWSTR(name.as_ptr()), None::<&IBindCtx>, &mut pidl, 0, None).ok()?;
             abs.0.push(pidl);
         }
+        // Des éléments de plusieurs dossiers ne se désignent pas par leur seul nom dans l'un d'eux (ce serait un
+        // autre fichier) : Windows sait en faire des données à glisser ou à copier, pas un menu contextuel.
+        if mixed(paths) {
+            let ids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|&p| p as *const ITEMIDLIST).collect();
+            let items: IShellItemArray = SHCreateShellItemArrayFromIDLists(&ids).ok()?;
+            return items.BindToHandler(None::<&IBindCtx>, &BHID_DataObject).ok();
+        }
         let folder: IShellFolder = SHBindToParent(*abs.0.first()?, None).ok()?;
         let children: Vec<*const ITEMIDLIST> = abs.0.iter().map(|&p| ILFindLastID(p) as *const ITEMIDLIST).collect();
         folder.GetUIObjectOf(hwnd, &children, None).ok()
@@ -290,6 +305,14 @@ pub enum Picked {
 /// `top` : nos entrées, placées en tête (numéros au-dessus de 0x7000). Bloque : à appeler depuis `Cx::after`.
 pub fn shell_menu(win: &Window, paths: &[PathBuf], at: (i32, i32), extended: bool, top: &[(u32, String)]) -> Picked {
     unsafe {
+        // plusieurs dossiers : Windows n'a pas de menu pour eux ; nos entrées seules (l'appelant y met Supprimer...)
+        if mixed(paths) {
+            let mut m = Menu::new();
+            for (id, label) in top {
+                m.item(*id, label);
+            }
+            return m.show(win, at, false).map_or(Picked::Nothing, Picked::Own);
+        }
         let Some(cm) = ui_object::<IContextMenu>(win.hwnd, paths) else { return Picked::Nothing };
         let Ok(h) = CreatePopupMenu() else { return Picked::Nothing };
         let flags = query_flags(paths.len(), CMF_CANRENAME | if extended { CMF_EXTENDEDVERBS } else { 0 });
@@ -329,7 +352,7 @@ pub fn shell_menu(win: &Window, paths: &[PathBuf], at: (i32, i32), extended: boo
             _ => None,
         })));
         let cmd = track(win, h, at, 0);
-        win.set_hook(None);
+        crate::app::jobs::watch_close(*win);
         let picked = if cmd == 0 {
             Picked::Nothing
         } else if !(SHELL_FIRST..=SHELL_LAST).contains(&cmd) {
@@ -369,6 +392,9 @@ pub fn shell_menu(win: &Window, paths: &[PathBuf], at: (i32, i32), extended: boo
 /// « copy », « cut », « delete », « properties », « paste » (sur un dossier : coller dedans)…
 /// Peut ouvrir des boîtes de dialogue : à appeler depuis `Cx::after`.
 pub fn invoke(win: &Window, paths: &[PathBuf], verb: &str, shift: bool) -> bool {
+    if mixed(paths) {
+        return invoke_mixed(win.hwnd, paths, verb, shift);
+    }
     unsafe {
         let Some(cm) = ui_object::<IContextMenu>(win.hwnd, paths) else { return false };
         let Ok(h) = CreatePopupMenu() else { return false };
@@ -390,6 +416,50 @@ pub fn invoke(win: &Window, paths: &[PathBuf], verb: &str, shift: bool) -> bool 
     }
 }
 
+/// `invoke` pour des éléments de plusieurs dossiers, que le menu du shell ne sait pas désigner : supprimer par une
+/// opération de fichiers, copier ou couper par leurs données mises dans le presse-papiers, propriétés de l'ensemble.
+fn invoke_mixed(hwnd: HWND, paths: &[PathBuf], verb: &str, shift: bool) -> bool {
+    use windows::Win32::{
+        System::{
+            Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL},
+            DataExchange::RegisterClipboardFormatW,
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+            Ole::{OleFlushClipboard, OleSetClipboard},
+        },
+        UI::Shell::SHMultiFileProperties,
+    };
+    unsafe {
+        match verb {
+            "delete" => super::undo::delete(hwnd, paths, shift),
+            "copy" | "cut" => {
+                let Some(data) = ui_object::<IDataObject>(hwnd, paths) else { return false };
+                // « Preferred DropEffect » : 1 copier, 2 couper (ce que lit le collage de l'Explorateur et le nôtre)
+                let format = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+                if let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, 4) {
+                    let p = GlobalLock(mem) as *mut u32;
+                    if !p.is_null() {
+                        *p = if verb == "cut" { 2 } else { 1 };
+                        let _ = GlobalUnlock(mem);
+                    }
+                    let f = FORMATETC {
+                        cfFormat: format as u16,
+                        ptd: std::ptr::null_mut(),
+                        dwAspect: DVASPECT_CONTENT.0,
+                        lindex: -1,
+                        tymed: TYMED_HGLOBAL.0 as u32,
+                    };
+                    let medium =
+                        STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: mem }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+                    let _ = data.SetData(&f, &medium, true);
+                }
+                OleSetClipboard(&data).is_ok() && OleFlushClipboard().is_ok()
+            }
+            "properties" => ui_object::<IDataObject>(hwnd, paths).is_some_and(|d| SHMultiFileProperties(&d, 0).is_ok()),
+            _ => false,
+        }
+    }
+}
+
 /// Les textes du menu contextuel du shell pour `paths`, sans l'afficher (essais).
 #[cfg(feature = "test-hook")]
 pub fn shell_menu_labels(win: &Window, paths: &[PathBuf]) -> Vec<String> {
@@ -401,5 +471,74 @@ pub fn shell_menu_labels(win: &Window, paths: &[PathBuf]) -> Vec<String> {
         entries(h, "", &mut all, 2);
         let _ = DestroyMenu(h);
         all.into_iter().map(|(_, t)| t).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
+    use windows::Win32::System::Ole::{CF_HDROP, ReleaseStgMedium};
+    use windows::Win32::UI::Shell::HDROP;
+
+    fn hdrop(d: &IDataObject) -> Vec<PathBuf> {
+        let f = FORMATETC { cfFormat: CF_HDROP.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        unsafe {
+            let Ok(mut m) = d.GetData(&f) else { return vec![] };
+            let v = crate::shell::ops::dropped_files(HDROP(m.u.hGlobal.0));
+            ReleaseStgMedium(&mut m);
+            v
+        }
+    }
+
+    /// Items of two folders that hold the same names: the data names exactly those items, never their namesakes of the
+    /// first folder; and no shell menu pretends to cover them (it would act on the first folder's files).
+    #[test]
+    fn items_of_several_folders_are_never_taken_for_their_namesakes() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let root = std::env::temp_dir().join(format!("fex-mixed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["A", "B"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+            for f in ["x.txt", "y.txt"] {
+                std::fs::write(root.join(d).join(f), d).unwrap();
+            }
+        }
+        let paths = vec![root.join("A").join("y.txt"), root.join("B").join("x.txt")];
+        assert!(mixed(&paths));
+        let data: IDataObject = unsafe { ui_object(HWND::default(), &paths) }.expect("data of several folders");
+        assert_eq!(hdrop(&data), paths);
+        assert!(unsafe { ui_object::<IContextMenu>(HWND::default(), &paths) }.is_none());
+        // one folder, written with another case and a final separator: still one folder, the fast way
+        let same = vec![root.join("A").join("x.txt"), PathBuf::from(root.join("a").display().to_string() + "\\").join("y.txt")];
+        assert!(!mixed(&same));
+        let data: IDataObject = unsafe { ui_object(HWND::default(), &same) }.unwrap();
+        assert_eq!(hdrop(&data).len(), 2);
+        assert!(unsafe { ui_object::<IContextMenu>(HWND::default(), &same) }.is_some());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Deleting items of several folders (a selection of search results) removes those, and only those.
+    #[test]
+    fn deleting_items_of_several_folders_removes_exactly_them() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let root = std::env::temp_dir().join(format!("fex-mixed-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["A", "B"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+            for f in ["x.txt", "y.txt"] {
+                std::fs::write(root.join(d).join(f), d).unwrap();
+            }
+        }
+        let gone = vec![root.join("A").join("y.txt"), root.join("B").join("x.txt")];
+        // for good (no Recycle Bin in a test); the confirmation is skipped by the absence of a window
+        assert!(invoke_mixed(HWND::default(), &gone, "delete", true));
+        assert!(!gone[0].exists() && !gone[1].exists());
+        assert!(root.join("A").join("x.txt").exists() && root.join("B").join("y.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

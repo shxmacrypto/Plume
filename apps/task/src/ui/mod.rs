@@ -26,7 +26,7 @@ use std::{
     time::Instant,
 };
 
-pub const SIDEBAR_W: f32 = 224.0;
+pub const SIDEBAR_W: f32 = plume_ui::parts::SIDEBAR_W;
 pub const ROW_H: f32 = 40.0;
 /// Seconds of history in the graphs.
 pub const HIST: usize = 60;
@@ -72,6 +72,11 @@ pub enum Hit {
     Resume,
     EndTask,
     Details,
+    /// "Run new task" and what is in its dialog.
+    RunTask,
+    RunField,
+    RunBrowse,
+    RunAdmin,
     Header(Col),
     Row(usize),
     Chevron(usize),
@@ -85,12 +90,6 @@ pub enum Hit {
     StartToggle(usize),
     StartRow(usize),
     StartRefresh,
-    /// "Add a Plume app": the sheet of the installed Plume apps that do not start with Windows yet.
-    StartAdd,
-    /// A Plume app of that sheet (its place in the sheet's list).
-    StartPick(usize),
-    /// Removes a Plume app's own start (its place in the Startup list).
-    StartRemove(usize),
     Choice(&'static str, usize),
     Toggle(&'static str),
     Scrollbar,
@@ -144,6 +143,12 @@ pub enum Modal {
         name: String,
         targets: Vec<Target>,
     },
+    /// End task on the Explorer that draws the taskbar and the desktop: it is restarted (its processes: PID, start).
+    Explorer(Vec<(u32, i64)>),
+    /// "Run new task": with administrator rights or not (the text is `App::run_text`).
+    Run {
+        admin: bool,
+    },
     Details {
         title: String,
         fields: Vec<(String, String)>,
@@ -151,10 +156,6 @@ pub enum Modal {
     },
     /// A startup entry Windows refused to change: restart Plume Task as administrator?
     Admin,
-    /// "Add a Plume app": the installed Plume apps that do not start with Windows yet (empty: every one does).
-    AddStart {
-        apps: Vec<&'static plume_update::startup::Starter>,
-    },
 }
 
 /// What a launch asks for (Plume Task restarted as administrator says where it was).
@@ -201,18 +202,14 @@ impl Start {
 /// of its icon. Only the graphs add hues of their own (one per part of the PC), never greys.
 #[derive(Clone, Debug)]
 pub struct Pal {
+    /// The same colours for the kit's controls (`plume_ui::parts`).
+    pub skin: plume_ui::Theme,
     pub bg: Color,
-    /// The sidebar.
-    pub side: Color,
     pub card: Color,
-    /// Dialogs, menus (opaque).
-    pub solid: Color,
-    pub solid2: Color,
     pub fill: Color,
     pub fill2: Color,
     pub hover: Color,
     pub line: Color,
-    pub ring: Color,
     pub t1: Color,
     pub t2: Color,
     pub t3: Color,
@@ -221,7 +218,6 @@ pub struct Pal {
     pub red: Color,
     pub orange: Color,
     pub green: Color,
-    pub close_hover: Color,
     pub blue: Color,
     pub teal: Color,
 }
@@ -234,16 +230,13 @@ impl Pal {
         let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT))));
         let base = if dark { plume_ui::Theme::dark() } else { plume_ui::Theme::light() };
         Pal {
+            skin: t.clone(),
             bg: t.bg,
-            side: t.bg2,
             card: t.card,
-            solid: t.solid,
-            solid2: t.solid2,
             fill: t.fill,
             fill2: t.fill2,
             hover: t.hover,
             line: t.sep,
-            ring: t.ring,
             t1: t.t1,
             t2: t.t2,
             t3: t.t3,
@@ -252,7 +245,6 @@ impl Pal {
             red: t.red,
             orange: t.orange,
             green: t.green,
-            close_hover: t.close_hover,
             // graph hues: Plume's blue, and a teal for memory
             blue: base.accent,
             teal: if dark { Color::hex(0x40c8e0) } else { Color::hex(0x0e8fa8) },
@@ -270,6 +262,8 @@ pub struct Hist {
     pub net_out: VecDeque<f32>,
     pub gpu: VecDeque<f32>,
     pub own: VecDeque<f32>,
+    /// Each disk by its name.
+    pub disks: HashMap<String, VecDeque<f32>>,
 }
 
 fn push(q: &mut VecDeque<f32>, v: f32) {
@@ -300,13 +294,13 @@ pub struct App {
     pub query: String,
     pub summary: Option<Summary>,
     pub hist: Hist,
+    /// Milliseconds between two points of the graphs.
+    pub hist_ms: u32,
     pub icons: HashMap<u64, (u32, u32, Vec<u8>)>,
     pub samples: u64,
     pub took_us: u64,
     pub startup: Option<Vec<Entry>>,
     pub startup_busy: bool,
-    /// The list changed while it was being read: read it again once done.
-    pub startup_again: bool,
     pub startup_src: Arc<startup::Source>,
     pub hits: Hits<Hit>,
     pub hover: Option<Hit>,
@@ -322,6 +316,9 @@ pub struct App {
     pub edit_for: Option<&'static str>,
     pub edit_shown: Option<&'static str>,
     pub search_rect: Option<plume_ui::Rect>,
+    /// What is typed in "Run new task", kept for the next time, and where its field is.
+    pub run_text: String,
+    pub run_rect: Option<plume_ui::Rect>,
     pub log: Vec<String>,
     #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
     pub started: Instant,
@@ -374,12 +371,12 @@ impl App {
             query: String::new(),
             summary: None,
             hist: Hist::default(),
+            hist_ms: if set.interval == 0 { 1000 } else { set.interval },
             icons: HashMap::new(),
             samples: 0,
             took_us: 0,
             startup: None,
             startup_busy: false,
-            startup_again: false,
             startup_src: Arc::new(startup::Source::from_env()),
             hits: Hits::default(),
             hover: None,
@@ -395,6 +392,8 @@ impl App {
             edit_for: None,
             edit_shown: None,
             search_rect: None,
+            run_text: String::new(),
+            run_rect: None,
             log: Vec::new(),
             started: Instant::now(),
             admin: sys::elevated(),
@@ -496,7 +495,12 @@ impl App {
         self.set.save();
         crate::i18n::set(&self.set.lang);
         self.set_theme();
-        self.ctl.interval.store(self.set.interval, Ordering::Relaxed);
+        let was = self.ctl.interval.swap(self.set.interval, Ordering::Relaxed);
+        // points taken at another pace, or before a pause, would be read as if they were not
+        if self.set.interval != 0 && (was == 0 || self.set.interval != self.hist_ms) {
+            self.hist = Hist { own: std::mem::take(&mut self.hist.own), ..Default::default() };
+            self.hist_ms = self.set.interval;
+        }
         self.ctl.wake();
         self.rebuild();
         cx.repaint();
@@ -531,6 +535,10 @@ impl App {
         push(&mut self.hist.cpu, sys.cpu);
         push(&mut self.hist.mem, sys.mem_pct());
         push(&mut self.hist.disk, sys.disk_active);
+        self.hist.disks.retain(|n, _| sys.disks.iter().any(|d| d.name == *n));
+        for d in &sys.disks {
+            push(self.hist.disks.entry(d.name.clone()).or_default(), d.active);
+        }
         push(&mut self.hist.net_in, sys.net_in as f32);
         push(&mut self.hist.net_out, sys.net_out as f32);
         push(&mut self.hist.gpu, sys.gpu);
@@ -671,8 +679,17 @@ impl App {
             Some(pi) => vec![&g.procs[pi]],
             None => g.procs.iter().collect(),
         };
+        if let Some(desktop) = self.desktop_pid().filter(|d| procs.iter().any(|p| p.pid == *d)) {
+            // the one that draws the desktop first, then the other folder windows
+            let mut list: Vec<(u32, i64)> = procs.iter().map(|p| (p.pid, p.create)).collect();
+            list.sort_by_key(|p| p.0 != desktop);
+            self.modal = Some(Modal::Explorer(list));
+            self.menu = None;
+            cx.repaint();
+            return;
+        }
         let name = match pi {
-            Some(pi) => format!("{} ({})", g.procs[pi].name, g.procs[pi].pid),
+            Some(pi) => format!("{} ({})", model::proc_label(&g.procs[pi]), g.procs[pi].pid),
             None => g.name.clone(),
         };
         let reach = |p: &model::Proc| {
@@ -688,6 +705,91 @@ impl App {
         cx.repaint();
     }
 
+    fn desktop_pid(&self) -> Option<u32> {
+        crate::shell::desktop_pid()
+    }
+
+    /// Whether this row is (or holds) the Explorer that draws the taskbar and the desktop.
+    fn is_desktop(&self, r: Row) -> bool {
+        let Some(d) = self.desktop_pid() else { return false };
+        match r {
+            Row::Section(..) => false,
+            Row::Group(gi) => self.groups[gi].procs.iter().any(|p| p.pid == d),
+            Row::Proc(gi, pi) => self.groups[gi].procs[pi].pid == d,
+        }
+    }
+
+    /// Restarts Windows Explorer, on another thread.
+    fn restart_explorer(&mut self, cx: &mut Cx) {
+        let Some(Modal::Explorer(list)) = self.modal.take() else { return };
+        self.note(format!("restart explorer: {:?}", list.iter().map(|t| t.0).collect::<Vec<_>>()));
+        let (sender, ctl) = (cx.sender(), self.ctl.clone());
+        std::thread::spawn(move || {
+            let back = crate::shell::restart_explorer(&list);
+            ctl.wake();
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    let t = if back {
+                        "Windows Explorer has restarted."
+                    } else {
+                        "The desktop has not come back. Run explorer.exe from \u{201c}Run new task\u{201d}."
+                    };
+                    app.say(tr(t), cx);
+                }
+            });
+        });
+        cx.repaint();
+    }
+
+    /// "Run new task".
+    pub fn open_run(&mut self, cx: &mut Cx) {
+        self.menu = None;
+        self.modal = Some(Modal::Run { admin: false });
+        self.edit_for = Some("run");
+        self.edit_shown = None;
+        cx.repaint();
+    }
+
+    /// Starts what is typed in "Run new task". The dialog stays when nothing could be started, to correct the text.
+    fn run_task(&mut self, cx: &mut Cx) {
+        let Some(Modal::Run { admin }) = self.modal else { return };
+        let line = startup::expand(self.run_text.trim());
+        let Some(task) = crate::shell::parse(&line, &|p| p.exists()) else { return };
+        self.note(format!("run: {task:?} admin={admin}"));
+        let (sender, ctl) = (cx.sender(), self.ctl.clone());
+        std::thread::spawn(move || {
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            }
+            let r = crate::shell::run(&task, admin);
+            ctl.wake();
+            sender.send(move |h, cx| {
+                let Some(app) = with_app(h) else { return };
+                use crate::shell::NotRun;
+                match r {
+                    Ok(()) => {
+                        app.note("run: started");
+                        if matches!(app.modal, Some(Modal::Run { .. })) {
+                            app.close_modal();
+                        }
+                    }
+                    Err(NotRun::NotFound) => app.say(fill(tr("Windows can't find \u{201c}{}\u{201d}. Check the name."), &[&task.file]), cx),
+                    Err(NotRun::Refused) => app.say(fill(tr("Windows could not open \u{201c}{}\u{201d}."), &[&task.file]), cx),
+                    Err(NotRun::Cancelled) => app.say(tr("Windows did not give administrator rights."), cx),
+                }
+                cx.repaint();
+            });
+        });
+    }
+
+    /// Closes the dialog in front, and its text field.
+    fn close_modal(&mut self) {
+        self.modal = None;
+        if self.edit_for == Some("run") {
+            self.edit_for = None;
+        }
+    }
+
     pub fn open_details(&mut self, cx: &mut Cx) {
         let Some((gi, pi)) = self.selected() else { return };
         let g = &self.groups[gi];
@@ -698,6 +800,9 @@ impl App {
                 let p = &g.procs[pi];
                 f.push((tr("Program").into(), g.name.clone()));
                 f.push((tr("Process").into(), p.name.clone()));
+                if !p.services.is_empty() {
+                    f.push((tr("Services").into(), p.services.join(", ")));
+                }
                 f.push((tr("PID").into(), p.pid.to_string()));
                 f.push((tr("Parent PID").into(), p.ppid.to_string()));
                 f.push((tr("Started").into(), sys::local_time(p.create)));
@@ -782,7 +887,6 @@ impl App {
 
     pub fn load_startup(&mut self, cx: &mut Cx) {
         if self.startup_busy {
-            self.startup_again = true;
             return;
         }
         self.startup_busy = true;
@@ -802,9 +906,6 @@ impl App {
                     app.startup = Some(list);
                     for (k, px) in icons {
                         app.icons.entry(k).or_insert(px);
-                    }
-                    if std::mem::take(&mut app.startup_again) {
-                        app.load_startup(cx);
                     }
                     cx.repaint();
                 }
@@ -849,46 +950,6 @@ impl App {
         });
     }
 
-    /// "Add a Plume app": the sheet of the installed Plume apps that do not start with Windows yet.
-    pub fn open_add_start(&mut self, cx: &mut Cx) {
-        let apps = self.startup_src.addable();
-        self.note(format!("addable: {}", apps.iter().map(|s| s.key).collect::<Vec<_>>().join(" ")));
-        self.modal = Some(Modal::AddStart { apps });
-        self.menu = None;
-        cx.repaint();
-    }
-
-    /// A Plume app of the sheet starts with Windows from now on; the list shows it.
-    fn add_start(&mut self, i: usize, cx: &mut Cx) {
-        let Some(Modal::AddStart { apps }) = &self.modal else { return };
-        let Some(s) = apps.get(i).copied() else { return };
-        self.modal = None;
-        match self.startup_src.add(s) {
-            Ok(()) => {
-                self.note(format!("startup added: {}", s.name));
-                self.say(fill(tr("{} now starts with Windows."), &[s.name]), cx);
-                self.load_startup(cx);
-            }
-            Err(m) => self.say(m.text(), cx),
-        }
-    }
-
-    /// Removes a Plume app's own start (only those: `startup::removable`).
-    fn remove_start(&mut self, i: usize, cx: &mut Cx) {
-        let Some(e) = self.startup.as_ref().and_then(|l| l.get(i)).cloned() else { return };
-        match self.startup_src.remove(&e) {
-            Ok(()) => {
-                self.note(format!("startup removed: {}", e.id));
-                if let Some(l) = self.startup.as_mut() {
-                    l.retain(|x| !(x.id == e.id && x.kind == e.kind));
-                }
-                self.say(fill(tr("{} no longer starts with Windows."), &[&e.id]), cx);
-                self.load_startup(cx);
-            }
-            Err(m) => self.say(m.text(), cx),
-        }
-    }
-
     pub fn startup_details(&mut self, i: usize, cx: &mut Cx) {
         let Some(e) = self.startup.as_ref().and_then(|l| l.get(i)).cloned() else { return };
         let mut f: Vec<(String, String)> = vec![(tr("Program").into(), e.name.clone())];
@@ -929,7 +990,7 @@ impl Handler for App {
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Hit::Min | Hit::Max | Hit::Close | Hit::SearchBox | Hit::Row(_) | Hit::Inert) | None => Cursor::Arrow,
+            Some(Hit::Min | Hit::Max | Hit::Close | Hit::SearchBox | Hit::RunField | Hit::Row(_) | Hit::Inert) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -1014,7 +1075,13 @@ impl App {
                     self.scroll.insert(Page::Apps, 0.0);
                     self.rebuild();
                     cx.repaint();
+                } else if self.edit_for == Some("run") {
+                    self.run_text = text;
+                    cx.repaint();
                 }
+            }
+            Event::EditKey { vk: vk @ (0x0D | 0x1B), .. } if self.edit_for == Some("run") => {
+                self.act(if vk == 0x0D { Hit::ModalOk } else { Hit::ModalCancel }, Pt::default(), cx);
             }
             Event::EditKey { vk: 0x1B, .. } => {
                 self.query.clear();
@@ -1045,9 +1112,7 @@ impl App {
                 }
                 cx.repaint();
             }
-            Event::Close => {
-                self.set.save();
-            }
+            Event::Close | Event::EndSession => self.set.save(),
             Event::SystemTheme => {
                 if self.set.theme == "system" {
                     self.set_theme();
@@ -1089,11 +1154,9 @@ impl App {
 
     fn row_menu(&mut self, i: usize, p: Pt, cx: &mut Cx) {
         let Some(&r) = self.rows.get(i) else { return };
-        let mut items = vec![
-            (tr("End task").to_string(), MenuAct::End),
-            (tr("Open file location").to_string(), MenuAct::Location),
-            (tr("Details").to_string(), MenuAct::Details),
-        ];
+        let end = if self.is_desktop(r) { tr("Restart") } else { tr("End task") };
+        let mut items =
+            vec![(end.to_string(), MenuAct::End), (tr("Open file location").to_string(), MenuAct::Location), (tr("Details").to_string(), MenuAct::Details)];
         if let Row::Group(gi) = r
             && self.groups[gi].procs.len() > 1
         {
@@ -1149,6 +1212,23 @@ impl App {
                 self.rebuild();
             }
             Hit::EndTask => self.open_end(cx),
+            Hit::RunTask => self.open_run(cx),
+            Hit::RunField => {
+                self.edit_for = Some("run");
+                self.edit_shown = None;
+            }
+            Hit::RunBrowse => {
+                if let Some(p) = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Run new task")).first() {
+                    self.run_text = format!("\"{}\"", p.display());
+                    self.edit_for = Some("run");
+                    self.edit_shown = None;
+                }
+            }
+            Hit::RunAdmin => {
+                if let Some(Modal::Run { admin }) = &mut self.modal {
+                    *admin = !*admin;
+                }
+            }
             Hit::Details => self.open_details(cx),
             Hit::Header(col) => {
                 if self.set.sort == col {
@@ -1174,9 +1254,11 @@ impl App {
             Hit::ModalOk => match &self.modal {
                 Some(Modal::End { .. }) => self.confirm_end(cx),
                 Some(Modal::Admin) => self.elevate(Start::Page(Page::Startup), cx),
-                _ => self.modal = None,
+                Some(Modal::Explorer(_)) => self.restart_explorer(cx),
+                Some(Modal::Run { .. }) => self.run_task(cx),
+                _ => self.close_modal(),
             },
-            Hit::ModalCancel => self.modal = None,
+            Hit::ModalCancel => self.close_modal(),
             Hit::Elevate => self.elevate_for_end(cx),
             Hit::ModalAlt => {
                 if let Some(Modal::Details { path: Some(p), .. }) = &self.modal {
@@ -1192,9 +1274,6 @@ impl App {
                 self.startup = None;
                 self.load_startup(cx);
             }
-            Hit::StartAdd => self.open_add_start(cx),
-            Hit::StartPick(i) => self.add_start(i, cx),
-            Hit::StartRemove(i) => self.remove_start(i, cx),
             Hit::Choice(..) | Hit::Toggle(_) => self.settings_act(hit, cx),
             Hit::Scrollbar | Hit::Inert => {}
         }
@@ -1204,7 +1283,7 @@ impl App {
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
         if self.modal.is_some() {
             match vk {
-                0x1B => self.modal = None,
+                0x1B => self.close_modal(),
                 0x0D => self.act(Hit::ModalOk, Pt::default(), cx),
                 _ => return,
             }
@@ -1223,6 +1302,8 @@ impl App {
                 self.go(Page::Apps, cx);
                 self.act(Hit::SearchBox, Pt::default(), cx);
             }
+            // Ctrl+N: run new task
+            (0x4E, true) => self.open_run(cx),
             // Ctrl+1..4: pages
             (0x31..=0x34, true) => self.go([Page::Apps, Page::Perf, Page::Startup, Page::Settings][(vk - 0x31) as usize], cx),
             (0x2E, false) if self.page == Page::Apps => self.open_end(cx),

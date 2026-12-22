@@ -201,6 +201,14 @@ pub fn trouble(s: &Strings, t: &Trouble, kind: Kind) -> String {
             pair(fr, "The connection to {} was cut. Try again in a moment.", "La connexion à {} a été coupée. Réessayez dans un moment."),
             &[h],
         ),
+        Trouble::MaybeSent(h) => s.fill(
+            pair(
+                fr,
+                "The connection to {} was cut at the very end: this message may have been sent. Look in Sent before sending it again.",
+                "La connexion à {} a été coupée tout à la fin : ce message est peut-être parti. Regardez dans Envoyés avant de le renvoyer.",
+            ),
+            &[h],
+        ),
         Trouble::Certificate(h, why) => match why {
             CertWhy::Expired => s.fill(
                 pair(
@@ -306,6 +314,203 @@ pub fn bcc_bad(s: &Strings) -> &'static str {
     pair(fr, "Check the “Bcc” line: an address is badly written.", "Vérifiez la ligne « Cci » : une adresse est mal écrite.")
 }
 
+/// « Annuler » un envoi qui n'est pas encore parti.
+pub fn undo(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Undo", "Annuler")
+}
+
+/// Le texte cité d'un message : le montrer, le cacher.
+pub fn show_quote(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Show quoted text", "Afficher le texte cité")
+}
+
+pub fn hide_quote(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Hide quoted text", "Masquer le texte cité")
+}
+
+/// Comment un message écrit en page web est affiché, en deux mots.
+pub fn as_text(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Shown as plain text", "Affiché en texte")
+}
+
+/// Ranger un message dans les archives.
+pub fn archive(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Archive", "Archiver")
+}
+
+/// Déplacer un message dans un autre dossier.
+pub fn move_to(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Move to…", "Déplacer vers…")
+}
+
+pub fn moved(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Moved to {}.", "Déplacé vers {}.")
+}
+
+/// Les titres et les lignes de la page des réglages.
+pub fn accounts(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Accounts", "Comptes")
+}
+
+pub fn appearance(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Appearance", "Apparence")
+}
+
+pub fn messages(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Messages", "Messages")
+}
+
+pub fn undo_send(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Time to undo a send", "Délai pour annuler un envoi")
+}
+
+pub fn undo_send_sub(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "The message waits on this PC, then leaves.", "Le message attend sur ce PC, puis il part.")
+}
+
+pub fn no_delay(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "None", "Aucun")
+}
+
+/// Changer les serveurs d'un compte, remplis d'après son adresse.
+pub fn change(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Change", "Modifier")
+}
+
+/// L'adresse qui écrit.
+pub fn from(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "From", "De")
+}
+
+/// A file could not be written on this PC.
+pub fn not_saved(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(
+        fr,
+        "Not saved on this PC: the disk is full, or the file is held by another program. Trying again…",
+        "Pas enregistré sur ce PC : le disque est plein, ou le fichier est pris par un autre programme. Nouvel essai…",
+    )
+}
+
+/// Closing the window while the message being written cannot be kept.
+pub fn lost_if_closed(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(
+        fr,
+        "This message cannot be kept on this PC. Save it as a draft, or close again to lose it.",
+        "Ce message ne peut pas être gardé sur ce PC. Gardez-le comme brouillon, ou fermez encore pour le perdre.",
+    )
+}
+
+/// The message has left, its copy has not been kept (the reason follows).
+pub fn no_copy(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Sent, but its copy is not in Sent.", "Envoyé, mais sa copie n'est pas dans Envoyés.")
+}
+
+/// The accounts file is held or damaged: nothing is written over it.
+pub fn accounts_unread(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(
+        fr,
+        "Your accounts cannot be read right now. They are still on this PC: Plume Mail keeps trying.",
+        "Vos comptes ne peuvent pas être lus pour l'instant. Ils sont toujours sur ce PC : Plume Mail réessaie.",
+    )
+}
+
+/// The clipboard of Windows did not take the text.
+pub fn not_copied(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "The text could not be copied. Try again.", "Le texte n'a pas pu être copié. Réessayez.")
+}
+
+/// Several messages, removed for good.
+pub fn delete_many(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "This cannot be undone: they leave the server.", "Sans retour possible : ils quittent le serveur.")
+}
+
+/// The button under the last message of the list.
+pub fn older(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Show older messages", "Afficher des messages plus anciens")
+}
+
+/// What several chosen messages are for.
+pub fn picked_hint(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Delete, archive, move or mark them all at once.", "Supprimez-les, archivez-les, déplacez-les ou marquez-les tous à la fois.")
+}
+
+/// A notification that does not say who wrote.
+pub fn new_message(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "New message", "Nouveau message")
+}
+
+/// A notification for several messages.
+pub fn new_messages(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "{} new messages", "{} nouveaux messages")
+}
+
+/// The settings of notifications.
+pub fn new_mail(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "New mail", "Nouveau courrier")
+}
+
+pub fn notices(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Tell me when mail comes in", "M'avertir de l'arrivée du courrier")
+}
+
+pub fn notices_sub(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "With a Windows notification, when Plume Mail is not in front.", "Par une notification Windows, quand Plume Mail n'est pas devant.")
+}
+
+pub fn notice_names(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Show the sender and the subject", "Afficher l'expéditeur et l'objet")
+}
+
+pub fn keep_running(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Keep running when the window is closed", "Rester ouvert quand la fenêtre est fermée")
+}
+
+pub fn keep_running_sub(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Plume Mail stays near the clock and goes on receiving mail.", "Plume Mail reste près de l'horloge et reçoit toujours le courrier.")
+}
+
+/// The menu of the icon near the clock.
+pub fn open(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Open Plume Mail", "Ouvrir Plume Mail")
+}
+
+pub fn quit(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Quit", "Quitter")
+}
+
 /// Un mot de passe refusé : l'explication du fournisseur, plutôt que les mots de son serveur.
 fn refused(s: &Strings, words: &str, kind: Kind) -> String {
     let fr = s.lang == Lang::Fr;
@@ -395,6 +600,7 @@ mod tests {
             Trouble::Unreachable("h".into()),
             Trouble::TimedOut("h".into()),
             Trouble::Dropped("h".into()),
+            Trouble::MaybeSent("h".into()),
             Trouble::Certificate("h".into(), CertWhy::Untrusted),
             Trouble::Certificate("h".into(), CertWhy::Expired),
             Trouble::Certificate("h".into(), CertWhy::WrongName),

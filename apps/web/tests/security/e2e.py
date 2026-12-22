@@ -204,6 +204,9 @@ cfg = {"onboarded": True, "lang": "en", "theme": "dark", "defAsk": False, "resto
        # the opener pages must keep running in the background (Plume suspends background tabs otherwise)
        "sleepWl": True, "sleepList": ["127.0.0.1:%d" % P1]}
 open(os.path.join(data, "plume.json"), "w", encoding="utf-8").write(json.dumps({"cfg": cfg}))
+# uBlock Origin Lite (src/ubol.rs) counts as already decided here: otherwise any build would download it from GitHub
+os.makedirs(os.path.join(data, "extensions"), exist_ok=True)
+open(os.path.join(data, "extensions", "ubol.json"), "w", encoding="utf-8").write('{"done": true, "auto": false}')
 open(os.path.join(data, "custom.json"), "w", encoding="utf-8").write(json.dumps({"secret-css.example": {"css": "body{}", "js": "1", "on": True}}))
 # plume-test.example and its subdomains are this test's own site (127.0.0.1); every other name resolves to nothing
 rules = "MAP plume-test.example 127.0.0.1, MAP *.plume-test.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1"
@@ -217,6 +220,13 @@ proc = subprocess.Popen([os.path.join(app, "plume.exe")], env=env, startupinfo=s
 log("plume pid", proc.pid, "exe", EXE)
 
 
+def loop_window(h):
+    """The event loop's own hidden window (0 x 0, yet 'visible'): closed, Plume would never end."""
+    c = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(h, c, 64)
+    return c.value == "Tao Thread Event Target"
+
+
 def windows_of(pid, visible=True):
     found = []
 
@@ -224,7 +234,7 @@ def windows_of(pid, visible=True):
     def each(h, _):
         p = wintypes.DWORD()
         user32.GetWindowThreadProcessId(h, ctypes.byref(p))
-        if p.value == pid and (not visible or user32.IsWindowVisible(h)):
+        if p.value == pid and (not visible or user32.IsWindowVisible(h)) and not loop_window(h):
             found.append(h)
         return True
 
@@ -281,8 +291,19 @@ def work_areas():
 ui = None
 
 
+CDB = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+
+
 def U(js):
-    return ui.eval(js)
+    try:
+        return ui.eval(js)
+    except Exception as e:
+        # seen once (2026-12-21, after the popup checks), never explained: keep what every thread was doing
+        log("SILENT interface:", js[:80], repr(e))
+        if os.path.exists(CDB):
+            with open(os.path.join(ROOT, "stacks.txt"), "w") as f:
+                subprocess.run([CDB, "-pv", "-p", str(proc.pid), "-c", "~*k 60;qd"], stdout=f, stderr=f, timeout=90)
+        raise
 
 
 def tabs():

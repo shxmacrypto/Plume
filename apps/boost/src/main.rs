@@ -7,7 +7,10 @@
 //                                asks Windows for administrator rights first when a change needs them
 //   plume-boost.exe --apply-gpu-profile   applies the graphics profile chosen for sign-in (the Run value), unless the
 //                                crash guard blames the last change for a crash or a driver reset
+//   --user <SID>                 added to --elevated and --undo-all by the copy that asks for administrator rights: the
+//                                account to work for, when Windows gives the rights of another account
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(feature = "test-hook", recursion_limit = "256")]
 
 mod backend;
 mod backup_link;
@@ -19,6 +22,7 @@ mod i18n_more;
 mod live;
 mod regfile;
 mod settings;
+mod slower;
 mod snapshot;
 #[cfg(feature = "test-hook")]
 mod test_hook;
@@ -60,6 +64,7 @@ pub fn run_elevated(owner: Option<HWND>, args: &str, wait: bool) -> Option<u32> 
         return None;
     }
     let exe = std::env::current_exe().ok()?;
+    let args = elevated_args(args, backend::real::own_sid().as_deref());
     let (file, params) = (HSTRING::from(exe.as_os_str()), HSTRING::from(args));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -87,11 +92,25 @@ pub fn run_elevated(owner: Option<HWND>, args: &str, wait: bool) -> Option<u32> 
     }
 }
 
+/// The arguments of the copy started as administrator: `args`, and the account it works for (this one), so that the
+/// rights of another account (its password typed in the UAC prompt) still change this account's settings.
+fn elevated_args(args: &str, sid: Option<&str>) -> String {
+    match sid {
+        Some(sid) => format!("{args} --user {sid}"),
+        None => args.to_string(),
+    }
+}
+
+/// The value of `--user`, when given.
+fn user_arg(args: &[String]) -> Option<&str> {
+    args.iter().position(|a| a == "--user").map(|i| args.get(i + 1).map_or("", String::as_str))
+}
+
 /// `--undo-all`: 0 when everything was put back (or nothing had been changed), 1 otherwise.
 fn undo_all_headless(be: backend::Shared) -> i32 {
     let mut e = engine::Engine::new(be.clone(), Some(settings::data_dir()));
-    gpu::Guard::clear();
     if e.log.entries.is_empty() {
+        gpu::Guard::clear();
         return 0;
     }
     if e.undo_needs_admin() && !be.is_admin() && !be.is_test() {
@@ -105,6 +124,10 @@ fn undo_all_headless(be: backend::Shared) -> i32 {
     // a snapshot first, like Undo everything in the window (kept on this PC: no window to answer about Plume Backup)
     let _ = snapshot::take(&be, snapshot::Why::UndoAll, "--undo-all");
     let fails = e.undo_all();
+    // (a card that could not be put back stays watched)
+    if !e.log.entries.iter().any(|x| x.tweak == "gpu") {
+        gpu::Guard::clear();
+    }
     // like the window: a profile no longer applied at sign-in is no longer shown as chosen
     ui::flows::signin_headless(&be);
     if fails.is_empty() { 0 } else { 1 }
@@ -113,7 +136,26 @@ fn undo_all_headless(be: backend::Shared) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (be, fake_dir) = backend::choose();
-    settings::init_dir(fake_dir);
+    let headless = args.iter().any(|a| a == "--undo-all" || a == "--apply-gpu-profile");
+    // started as administrator for an account: its registry and its data folder (another account's rights were given)
+    let other = match (&fake_dir, user_arg(&args)) {
+        (None, Some(sid)) => backend::real::adopt_user(sid),
+        _ => Ok(None),
+    };
+    let Ok(other) = other else {
+        // that account's settings can't be reached: nothing is changed, and it is not reported as done
+        if !headless {
+            i18n::set("system");
+            let text =
+                HSTRING::from(i18n::tr("Plume Boost could not open the settings of the account that asked for administrator rights. Nothing was changed."));
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+                MessageBoxW(None, &text, w!("Plume Boost"), MB_OK | MB_ICONWARNING);
+            }
+        }
+        std::process::exit(1);
+    };
+    settings::init_dir(fake_dir.or(other));
     if args.iter().any(|a| a == "--undo-all") {
         i18n::set(&settings::Settings::load().lang);
         std::process::exit(undo_all_headless(be));
@@ -123,12 +165,13 @@ fn main() {
         std::process::exit(ui::flows::apply_profile_headless(be));
     }
     let elevated_start = args.iter().any(|a| a == "--elevated");
-    // already open: it comes forward (not for the copy started as administrator: the other one is closing)
+    // already open: it comes forward (not for the copy started as administrator: the other one is closing; one that
+    // doesn't answer is left alone, and this one opens)
     if std::env::var_os("PLUME_BOOST_TEST_PORT").is_none()
         && !elevated_start
         && let Some(w) = window::find(MARK)
+        && w.send_text("")
     {
-        w.send_text("");
         return;
     }
     unsafe {
@@ -150,7 +193,31 @@ fn main() {
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark, be))).expect("window");
     win.mark(MARK);
+    // a new launch has fewer rights than a window restarted as administrator: it may still ask it to come forward (that
+    // message does nothing else: what it holds is not read)
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW, WM_COPYDATA};
+        let _ = ChangeWindowMessageFilterEx(win.hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
+    }
     #[cfg(feature = "test-hook")]
     test_hook::start(win);
     window::run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_elevated_copy_is_told_its_account() {
+        assert_eq!(elevated_args("--undo-all", Some("S-1-5-21-1-2-3-1001")), "--undo-all --user S-1-5-21-1-2-3-1001");
+        assert_eq!(elevated_args("--elevated", None), "--elevated");
+        let a: Vec<String> = ["--elevated", "--user", "S-1-5-21-1-2-3-1001"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(user_arg(&a), Some("S-1-5-21-1-2-3-1001"));
+        // "--user" without a value is still asked for (and then refused as not an account)
+        let b: Vec<String> = ["--undo-all", "--user"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(user_arg(&b), Some(""));
+        assert!(!backend::real::valid_sid(""));
+        assert_eq!(user_arg(&["--undo-all".to_string()]), None);
+    }
 }

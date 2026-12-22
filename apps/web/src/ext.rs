@@ -23,12 +23,10 @@ pub fn store_id(link: &str) -> Option<String> {
     link.split(|c: char| !c.is_ascii_alphanumeric()).find(|s| s.len() == 32 && s.bytes().all(|b| (b'a'..=b'p').contains(&b))).map(String::from)
 }
 
-/// Télécharge et décompresse une extension dans `root/<id>`. Renvoie le dossier.
+/// Télécharge une extension et la décompresse à côté de la copie installée, dans `root/<id>.part` (voir `unpack`).
+/// Renvoie ce dossier.
 pub fn fetch(id: &str, root: &Path) -> Result<PathBuf, String> {
-    let url = format!(
-        "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=140.0.0.0\
-         &acceptformat=crx2,crx3&x=id%3D{id}%26installsource%3Dondemand%26uc"
-    );
+    let url = crate::extupd::crx_url(id);
     let tmp = std::env::temp_dir().join(format!("plume-{id}.crx"));
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -36,13 +34,116 @@ pub fn fetch(id: &str, root: &Path) -> Result<PathBuf, String> {
     unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(tmp.as_path()), 0, None) }.map_err(|e| format!("download: {e}"))?;
     let data = fs::read(&tmp).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(&tmp);
-    let dir = root.join(id);
-    let _ = fs::remove_dir_all(&dir);
-    unzip(crx_zip(&data)?, &dir)?;
-    if !dir.join("manifest.json").exists() {
-        return Err(crate::i18n::tr("The extension has no manifest.json").into());
+    unpack(&data, root, id)
+}
+
+/// Le fichier CRX décompressé dans `root/<id>.part`, jamais dans le dossier d'une extension installée : celui-ci ne
+/// change qu'une fois l'ajout confirmé par la personne (`swap_in`). Une archive abîmée ne laisse rien derrière elle.
+pub fn unpack(data: &[u8], root: &Path, id: &str) -> Result<PathBuf, String> {
+    let part = root.join(format!("{id}.part"));
+    let _ = fs::remove_dir_all(&part);
+    let r = crx_zip(data)
+        .and_then(|z| unzip(z, &part))
+        .and_then(|_| if part.join("manifest.json").exists() { Ok(()) } else { Err(crate::i18n::tr("The extension has no manifest.json").into()) });
+    if let Err(e) = r {
+        let _ = fs::remove_dir_all(&part);
+        return Err(e);
+    }
+    Ok(part)
+}
+
+/// `dir` avec un suffixe (`<id>.old`, `<id>.part`).
+fn sibling(dir: &Path, suffix: &str) -> PathBuf {
+    let mut s = dir.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// L'ajout est confirmé : `<id>.part` devient `<id>`, le dossier que WebView2 connaît (il nomme une extension
+/// décompressée d'après son chemin). La copie installée attend dans `<id>.old` que WebView2 ait accepté la nouvelle.
+pub fn swap_in(part: &Path) -> Result<PathBuf, String> {
+    let name = part.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".part")).ok_or("not a download")?;
+    let dir = part.with_file_name(name);
+    let old = sibling(&dir, ".old");
+    let _ = fs::remove_dir_all(&old);
+    if dir.exists() {
+        fs::rename(&dir, &old).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = fs::rename(part, &dir) {
+        if old.exists() {
+            let _ = fs::rename(&old, &dir);
+        }
+        return Err(e.to_string());
     }
     Ok(dir)
+}
+
+/// WebView2 a accepté la nouvelle copie : l'ancienne part.
+pub fn swap_done(dir: &Path) {
+    let _ = fs::remove_dir_all(sibling(dir, ".old"));
+}
+
+/// WebView2 a refusé (ou Plume s'est arrêté avant sa réponse) : la copie installée revient telle qu'elle était.
+pub fn swap_back(dir: &Path) {
+    let old = sibling(dir, ".old");
+    let _ = fs::remove_dir_all(dir);
+    if old.exists() {
+        let _ = fs::rename(&old, dir);
+    }
+}
+
+/// Au démarrage, avant WebView2 : ce qu'un ajout interrompu a laissé (`<id>.part`, `<id>.old`) est défait, l'extension
+/// installée reste comme avant. Seulement les dossiers nommés d'après un identifiant du Chrome Web Store.
+pub fn recover(root: &Path) {
+    let Ok(rd) = fs::read_dir(root) else { return };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        let store = |s: &str| store_id(s).as_deref() == Some(s);
+        if n.strip_suffix(".part").is_some_and(store) {
+            let _ = fs::remove_dir_all(e.path());
+        } else if let Some(id) = n.strip_suffix(".old").filter(|s| store(s)) {
+            swap_back(&root.join(id));
+        }
+    }
+}
+
+/// Extensions que WebView2 signale mais que `meta.json` ne connaît pas (fichier perdu ou illisible, ajout interrompu
+/// juste après l'accord de WebView2) : retrouvées par leur nom dans les dossiers de `root`. `ubol_id` : l'identifiant
+/// que `ubol.json` donne à la copie de uBlock Origin Lite ajoutée par Plume. Renvoie true si `meta` a changé.
+pub fn adopt(meta: &mut Value, reported: &[(String, String)], root: &Path, ubol_id: &str) -> bool {
+    if !meta.is_object() {
+        *meta = json!({});
+    }
+    let mut changed = false;
+    for (id, name) in reported {
+        if meta[id].is_object() {
+            continue;
+        }
+        let used: Vec<PathBuf> = meta.as_object().into_iter().flatten().filter_map(|(_, e)| e["dir"].as_str().map(PathBuf::from)).collect();
+        let Ok(rd) = fs::read_dir(root) else { return changed };
+        let found = rd.flatten().map(|e| e.path()).find(|d| {
+            let n = d.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            d.is_dir() && !n.contains('.') && !used.contains(d) && d.join("manifest.json").is_file() && manifest_name(d, &manifest(d)) == *name
+        });
+        let Some(d) = found else { continue };
+        let folder = d.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut m = manifest_info(&d);
+        m["dir"] = json!(d);
+        if folder == crate::ubol::FOLDER {
+            m["store"] = json!(crate::ubol::STORE_ID);
+            m["auto"] = json!(id == ubol_id);
+        } else {
+            m["store"] = json!(folder);
+        }
+        meta[id] = m;
+        changed = true;
+    }
+    changed
+}
+
+/// `meta.json`, ou rien s'il manque ou ne se lit pas (les extensions sont alors retrouvées par `adopt`).
+pub fn load_meta(root: &Path) -> Value {
+    crate::store::json(&root.join("meta.json")).good().filter(Value::is_object).unwrap_or(json!({}))
 }
 
 fn u32le(d: &[u8], o: usize) -> usize {
@@ -73,7 +174,7 @@ pub fn unzip_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> {
     unzip_filter(z, dir, Some(names))
 }
 
-fn unzip(z: &[u8], dir: &Path) -> Result<(), String> {
+pub fn unzip(z: &[u8], dir: &Path) -> Result<(), String> {
     unzip_filter(z, dir, None)
 }
 
@@ -222,6 +323,78 @@ mod tests {
         std::fs::write(dir.join("manifest.json"), r#"{"name":"X","icons":{"48":"/i.png"}}"#).unwrap();
         assert!(super::manifest_info(&dir)["icon"].as_str().unwrap().starts_with("data:image/png;base64,"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A download of an extension that is already installed never touches the installed copy until the person
+    /// confirms and WebView2 accepts: a damaged archive, a refusal or a crash leave it as it was.
+    #[test]
+    fn an_installed_extension_stays_until_the_new_copy_is_accepted() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("plume-ext-swap-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let id = "abcdefghijklmnopabcdefghijklmnop";
+        let dir = root.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("manifest.json"), r#"{"name":"Old","version":"1"}"#).unwrap();
+        let installed = || fs::read_to_string(dir.join("manifest.json")).unwrap_or_default();
+        // a damaged download: an error, the installed copy intact, nothing left behind
+        assert!(super::unpack(b"Cr24\x03\x00\x00\x00garbage", &root, id).is_err());
+        assert_eq!(installed(), r#"{"name":"Old","version":"1"}"#);
+        assert!(!root.join(format!("{id}.part")).exists());
+        // a good download waits beside it
+        let part = root.join(format!("{id}.part"));
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("manifest.json"), r#"{"name":"New","version":"2"}"#).unwrap();
+        assert!(installed().contains("Old"));
+        // confirmed, then WebView2 refuses: back as it was
+        let d = super::swap_in(&part).unwrap();
+        assert_eq!(d, dir);
+        assert!(installed().contains("New"));
+        super::swap_back(&d);
+        assert!(installed().contains("Old") && !root.join(format!("{id}.old")).exists());
+        // confirmed, then Plume stops before WebView2's answer: the next start puts the installed copy back
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("manifest.json"), r#"{"name":"New","version":"2"}"#).unwrap();
+        super::swap_in(&part).unwrap();
+        fs::create_dir_all(root.join(format!("{id}.part"))).unwrap(); // and a download left over
+        fs::create_dir_all(root.join("ubol-lite.part")).unwrap(); // not ours to judge
+        super::recover(&root);
+        assert!(installed().contains("Old"));
+        assert!(!root.join(format!("{id}.old")).exists() && !root.join(format!("{id}.part")).exists() && root.join("ubol-lite.part").exists());
+        // confirmed and accepted: the new copy stays, the old one goes
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("manifest.json"), r#"{"name":"New","version":"2"}"#).unwrap();
+        let d = super::swap_in(&part).unwrap();
+        super::swap_done(&d);
+        assert!(installed().contains("New") && !root.join(format!("{id}.old")).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// meta.json lost or unreadable: the extensions WebView2 reports are found again by name, Edge's own are not.
+    #[test]
+    fn extensions_are_found_again_without_meta_json() {
+        use serde_json::json;
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("plume-ext-adopt-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (f, n) in [("abcdefghijklmnopabcdefghijklmnop", "Dark Reader"), (crate::ubol::FOLDER, "uBlock Origin Lite")] {
+            fs::create_dir_all(root.join(f)).unwrap();
+            fs::write(root.join(f).join("manifest.json"), json!({"name": n}).to_string()).unwrap();
+        }
+        fs::write(root.join("meta.json"), "{\"broken").unwrap();
+        let mut meta = super::load_meta(&root);
+        assert_eq!(meta, json!({}));
+        let reported = [
+            ("w1".to_string(), "Dark Reader".to_string()),
+            ("w2".to_string(), "uBlock Origin Lite".to_string()),
+            ("edge".to_string(), "Microsoft Clipboard".to_string()),
+        ];
+        assert!(super::adopt(&mut meta, &reported, &root, "w2"));
+        assert_eq!(meta["w1"]["store"], "abcdefghijklmnopabcdefghijklmnop");
+        assert_eq!((meta["w2"]["store"].as_str(), meta["w2"]["auto"].as_bool()), (Some(crate::ubol::STORE_ID), Some(true)));
+        assert!(meta.get("edge").is_none());
+        assert!(!super::adopt(&mut meta, &reported, &root, "w2"), "nothing new the second time");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

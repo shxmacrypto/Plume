@@ -3,7 +3,10 @@
 
 use crate::apps;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,12 +21,27 @@ pub struct State {
     pub later: Option<(String, i64)>,
     /// La dernière version dont les nouveautés ont été montrées (ou celle de la première installation).
     pub seen: String,
+    /// The version whose installation without a click did not work (auto_update.rs): offered in the window instead.
+    pub auto_failed: String,
 }
 
 const DAY: i64 = 86_400;
 
 fn file() -> PathBuf {
     apps::data_dir().join("whatsnew.json")
+}
+
+/// The file's text, tried again for a moment while another program holds it.
+fn read(path: &Path) -> std::io::Result<String> {
+    let mut left = 10;
+    loop {
+        match std::fs::read(path) {
+            Ok(b) => return Ok(String::from_utf8_lossy(&b).into_owned()),
+            Err(e) if e.kind() == ErrorKind::NotFound || left == 0 => return Err(e),
+            Err(_) => left -= 1,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
 }
 
 /// L'heure locale, en secondes depuis 1970 (sans fuseau) : seul le jour du calendrier compte ici.
@@ -48,6 +66,7 @@ impl State {
             skipped: s("skipped"),
             later: v["later"]["version"].as_str().map(|ver| (ver.to_string(), v["later"]["at"].as_i64().unwrap_or(0))),
             seen: s("seen"),
+            auto_failed: s("auto_failed"),
         }
     }
 
@@ -58,25 +77,30 @@ impl State {
             "skipped": self.skipped,
             "later": self.later.as_ref().map(|(v, at)| json!({ "version": v, "at": at })),
             "seen": self.seen,
+            "auto_failed": self.auto_failed,
         })
         .to_string()
     }
 
     pub fn load() -> State {
-        std::fs::read_to_string(file()).map(|t| State::parse(&t)).unwrap_or_default()
+        read(&file()).map(|t| State::parse(&t)).unwrap_or_default()
     }
 
-    /// Relit le fichier, le change et l'écrit (d'un coup, par renommage).
+    /// Relit le fichier, le change et l'écrit (d'un coup, par renommage). A file that is there but cannot be read now
+    /// (another program holds it) is left as it is: writing over it would lose the choices it keeps.
     pub fn change(f: impl FnOnce(&mut State)) -> State {
-        let mut s = State::load();
+        State::change_in(&file(), f)
+    }
+
+    fn change_in(path: &Path, f: impl FnOnce(&mut State)) -> State {
+        let read = read(path);
+        let mut s = read.as_ref().map(|t| State::parse(t)).unwrap_or_default();
         let old = s.clone();
         f(&mut s);
-        if s != old {
-            let (path, tmp) = (file(), file().with_extension("tmp"));
-            let _ = std::fs::create_dir_all(apps::data_dir());
-            if std::fs::write(&tmp, s.text()).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
-            }
+        let safe = !matches!(&read, Err(e) if e.kind() != ErrorKind::NotFound);
+        if s != old && safe {
+            let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
+            let _ = plume_update::place::write_file(path, s.text().as_bytes());
         }
         s
     }
@@ -103,10 +127,34 @@ mod tests {
 
     #[test]
     fn remembered() {
-        let s = State { startup_off: true, startup_written: true, skipped: "1.3.0".into(), later: Some(("1.4.0".into(), 99)), seen: "1.2.0".into() };
+        let s = State {
+            startup_off: true,
+            startup_written: true,
+            skipped: "1.3.0".into(),
+            later: Some(("1.4.0".into(), 99)),
+            seen: "1.2.0".into(),
+            auto_failed: "1.5.0".into(),
+        };
         assert_eq!(State::parse(&s.text()), s);
         assert_eq!(State::parse("{}"), State::default());
         assert!(State::parse("{broken").startup_off); // un fichier abîmé ne rallume rien
+    }
+
+    /// The choices (a skipped version, the start with Windows turned off) outlive a moment when the file is held.
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("plume-suite-state-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("whatsnew.json");
+        State::change_in(&path, |s| (s.startup_off, s.skipped) = (true, "1.3.0".into()));
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        State::change_in(&path, |s| s.seen = "2.0.0".into());
+        drop(held);
+        let s = State::change_in(&path, |s| s.seen = "2.0.0".into());
+        assert_eq!((s.startup_off, s.skipped.as_str(), s.seen.as_str()), (true, "1.3.0", "2.0.0"));
+        assert_eq!(State::parse(&read(&path).unwrap()), s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

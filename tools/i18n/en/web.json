@@ -3,6 +3,270 @@
  "kind": "js",
  "items": [
   {
+   "id": 1197,
+   "key": "tl.add",
+   "en": "Add a site",
+   "fr": "Ajouter un site"
+  },
+  {
+   "id": 1198,
+   "key": "tl.edit",
+   "en": "Edit…",
+   "fr": "Modifier…"
+  },
+  {
+   "id": 1199,
+   "key": "tl.editT",
+   "en": "Edit favorite",
+   "fr": "Modifier le favori"
+  },
+  {
+   "id": 1200,
+   "key": "tl.newTab",
+   "en": "Open in a new tab",
+   "fr": "Ouvrir dans un nouvel onglet"
+  },
+  {
+   "id": 1201,
+   "key": "tl.left",
+   "en": "Move left",
+   "fr": "Déplacer à gauche"
+  },
+  {
+   "id": 1202,
+   "key": "tl.right",
+   "en": "Move right",
+   "fr": "Déplacer à droite"
+  },
+  {
+   "id": 1203,
+   "key": "tl.hide",
+   "en": "Don't show this site",
+   "fr": "Ne plus afficher ce site"
+  },
+  {
+   "id": 1204,
+   "key": "tl.more",
+   "en": "Options for {n}",
+   "fr": "Options de {n}"
+  },
+  {
+   "id": 1205,
+   "key": "tl.bad",
+   "en": "Type the address of a site, for example example.com.",
+   "fr": "Tapez l'adresse d'un site, par exemple example.com."
+  },
+  {
+   "id": 1206,
+   "key": "fv.edit",
+   "en": "Favorite",
+   "fr": "Favori"
+  },
+  {
+   "id": 1207,
+   "key": "b.undo",
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 1208,
+   "key": "toast.fv-del",
+   "en": "“{n}” removed from favorites",
+   "fr": "« {n} » retiré des favoris"
+  },
+  {
+   "id": 1209,
+   "key": "toast.fv-add",
+   "en": "Added to favorites",
+   "fr": "Ajouté aux favoris"
+  },
+  {
+   "id": 1210,
+   "key": "toast.fq-hide",
+   "en": "{h} is hidden from frequent sites",
+   "fr": "{h} n'apparaît plus dans les sites fréquents"
+  },
+  {
+   "id": 1211,
+   "key": "m.more",
+   "en": "More tools",
+   "fr": "Plus d'outils"
+  },
+  {
+   "id": 1212,
+   "key": "v.col",
+   "en": "Narrow or widen the tab list",
+   "fr": "Réduire ou élargir la liste d'onglets"
+  },
+  {
+   "id": 1213,
+   "key": "sg.list",
+   "en": "Suggestions",
+   "fr": "Suggestions"
+  },
+  {
+   "id": 1214,
+   "key": "dl.left",
+   "en": "{t} left",
+   "fr": "encore {t}"
+  },
+  {
+   "id": 1215,
+   "key": "dl.rm",
+   "en": "Remove from the list",
+   "fr": "Retirer de la liste"
+  },
+  {
+   "id": 1216,
+   "key": "c.blue",
+   "en": "Blue",
+   "fr": "Bleu"
+  },
+  {
+   "id": 1217,
+   "key": "c.purple",
+   "en": "Purple",
+   "fr": "Violet"
+  },
+  {
+   "id": 1218,
+   "key": "c.pink",
+   "en": "Pink",
+   "fr": "Rose"
+  },
+  {
+   "id": 1219,
+   "key": "c.red",
+   "en": "Red",
+   "fr": "Rouge"
+  },
+  {
+   "id": 1220,
+   "key": "c.orange",
+   "en": "Orange",
+   "fr": "Orange"
+  },
+  {
+   "id": 1221,
+   "key": "c.yellow",
+   "en": "Yellow",
+   "fr": "Jaune"
+  },
+  {
+   "id": 1222,
+   "key": "c.green",
+   "en": "Green",
+   "fr": "Vert"
+  },
+  {
+   "id": 1223,
+   "key": "c.teal",
+   "en": "Turquoise",
+   "fr": "Turquoise"
+  },
+  {
+   "id": 1224,
+   "key": "c.indigo",
+   "en": "Indigo",
+   "fr": "Indigo"
+  },
+  {
+   "id": 1225,
+   "key": "c.gray",
+   "en": "Gray",
+   "fr": "Gris"
+  },
+  {
+   "id": 1230,
+   "key": "bf.folder",
+   "en": "Folder (optional)",
+   "fr": "Dossier (facultatif)"
+  },
+  {
+   "id": 1231,
+   "key": "bf.name",
+   "en": "Folder name",
+   "fr": "Nom du dossier"
+  },
+  {
+   "id": 1232,
+   "key": "bf.all",
+   "en": "Open all ({n})",
+   "fr": "Tout ouvrir ({n})"
+  },
+  {
+   "id": 1233,
+   "key": "bf.rename",
+   "en": "Rename…",
+   "fr": "Renommer…"
+  },
+  {
+   "id": 1234,
+   "key": "bf.out",
+   "en": "Take the favorites out",
+   "fr": "Sortir les favoris du dossier"
+  },
+  {
+   "id": 1235,
+   "key": "bf.del",
+   "en": "Remove the folder",
+   "fr": "Supprimer le dossier"
+  },
+  {
+   "id": 1236,
+   "key": "toast.bf-del",
+   "en": "Folder “{n}” removed",
+   "fr": "Dossier « {n} » supprimé"
+  },
+  {
+   "id": 1237,
+   "key": "toast.bm-exported",
+   "en": "{n} favorites exported",
+   "fr": "{n} favoris exportés"
+  },
+  {
+   "id": 1238,
+   "key": "i.file",
+   "en": "Favorites file",
+   "fr": "Fichier de favoris"
+  },
+  {
+   "id": 1239,
+   "key": "i.fileSub",
+   "en": "An HTML file that every browser can read.",
+   "fr": "Un fichier HTML que tous les navigateurs savent lire."
+  },
+  {
+   "id": 1240,
+   "key": "i.fileIn",
+   "en": "Import a file…",
+   "fr": "Importer un fichier…"
+  },
+  {
+   "id": 1241,
+   "key": "i.fileOut",
+   "en": "Export…",
+   "fr": "Exporter…"
+  },
+  {
+   "id": 1226,
+   "key": "k.freqHide",
+   "en": "Hidden frequent sites",
+   "fr": "Sites fréquents masqués"
+  },
+  {
+   "id": 1227,
+   "key": "k.freqHide.d",
+   "en": "These sites never show under “Frequently visited”.",
+   "fr": "Ces sites n'apparaissent jamais dans « Sites fréquents »."
+  },
+  {
+   "id": 1228,
+   "key": "kb.del",
+   "en": "Del",
+   "fr": "Suppr"
+  },
+  {
    "id": 0,
    "key": "w.clock",
    "en": "Clock",
@@ -993,12 +1257,6 @@
    "fr": "Les statistiques sont désactivées (Paramètres › Performance)."
   },
   {
-   "id": 165,
-   "key": "pf.stResetQ",
-   "en": "Reset all statistics?",
-   "fr": "Réinitialiser toutes les statistiques ?"
-  },
-  {
    "id": 166,
    "key": "ct.in",
    "en": "Container: {c}",
@@ -1153,6 +1411,12 @@
    "key": "pr.abOff",
    "en": "Tracker blocking is off in Settings.",
    "fr": "Le blocage des traqueurs est coupé dans les paramètres."
+  },
+  {
+   "id": 1160,
+   "key": "pr.ubol",
+   "en": "This switch also pauses uBlock Origin Lite on this site. The count is Plume’s own: uBlock Origin Lite blocks more.",
+   "fr": "Ce bouton met aussi uBlock Origin Lite en pause sur ce site. Le compteur est celui de Plume : uBlock Origin Lite bloque davantage."
   },
   {
    "id": 192,
@@ -1405,6 +1669,204 @@
    "key": "toast.pw-copied",
    "en": "Password copied",
    "fr": "Mot de passe copié"
+  },
+  {
+   "id": 1161,
+   "key": "se.startpage",
+   "en": "Startpage",
+   "fr": "Startpage"
+  },
+  {
+   "id": 1162,
+   "key": "se.mojeek",
+   "en": "Mojeek",
+   "fr": "Mojeek"
+  },
+  {
+   "id": 1163,
+   "key": "se.plume",
+   "en": "Plume (results by DuckDuckGo)",
+   "fr": "Plume (résultats DuckDuckGo)"
+  },
+  {
+   "id": 1164,
+   "key": "se.custom",
+   "en": "Custom…",
+   "fr": "Personnalisé…"
+  },
+  {
+   "id": 1165,
+   "key": "se.plumeSub",
+   "en": "DuckDuckGo's results and ads, shown in Plume's colours.",
+   "fr": "Les résultats et les publicités de DuckDuckGo, aux couleurs de Plume."
+  },
+  {
+   "id": 1166,
+   "key": "se.customSub",
+   "en": "Your own search engine: any site that puts your search words in its address.",
+   "fr": "Votre propre moteur : tout site qui met les mots cherchés dans son adresse."
+  },
+  {
+   "id": 1167,
+   "key": "se.name",
+   "en": "Name",
+   "fr": "Nom"
+  },
+  {
+   "id": 1168,
+   "key": "se.namePh",
+   "en": "My search",
+   "fr": "Ma recherche"
+  },
+  {
+   "id": 1169,
+   "key": "se.url",
+   "en": "Address",
+   "fr": "Adresse"
+  },
+  {
+   "id": 1170,
+   "key": "se.save",
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 1171,
+   "key": "se.hint",
+   "en": "Search for something on the site, copy the address of the results page and put %s in place of your search words.",
+   "fr": "Cherchez quelque chose sur le site, copiez l'adresse de la page de résultats et mettez %s à la place des mots cherchés."
+  },
+  {
+   "id": 1172,
+   "key": "se.err.empty",
+   "en": "Type the address of the results page.",
+   "fr": "Saisissez l'adresse de la page de résultats."
+  },
+  {
+   "id": 1173,
+   "key": "se.err.long",
+   "en": "This address is too long.",
+   "fr": "Cette adresse est trop longue."
+  },
+  {
+   "id": 1174,
+   "key": "se.err.space",
+   "en": "The address must not contain spaces.",
+   "fr": "L'adresse ne doit pas contenir d'espace."
+  },
+  {
+   "id": 1175,
+   "key": "se.err.scheme",
+   "en": "The address must start with https:// or http://.",
+   "fr": "L'adresse doit commencer par https:// ou http://."
+  },
+  {
+   "id": 1176,
+   "key": "se.err.none",
+   "en": "Put %s where your search words go, for example https://example.com/search?q=%s",
+   "fr": "Mettez %s à la place des mots cherchés, par exemple https://example.com/search?q=%s"
+  },
+  {
+   "id": 1177,
+   "key": "se.err.twice",
+   "en": "Use %s only once.",
+   "fr": "N'utilisez %s qu'une seule fois."
+  },
+  {
+   "id": 1178,
+   "key": "se.err.cred",
+   "en": "The address must not contain a user name or a password.",
+   "fr": "L'adresse ne doit contenir ni nom d'utilisateur ni mot de passe."
+  },
+  {
+   "id": 1179,
+   "key": "se.err.host",
+   "en": "%s must come after the site name, not inside it.",
+   "fr": "%s doit venir après le nom du site, pas dedans."
+  },
+  {
+   "id": 1180,
+   "key": "toast.se-saved",
+   "en": "Search engine saved",
+   "fr": "Moteur de recherche enregistré"
+  },
+  {
+   "id": 1181,
+   "key": "toast.se-none",
+   "en": "Plume found no search box it can add on this page.",
+   "fr": "Plume n'a trouvé sur cette page aucune recherche à ajouter."
+  },
+  {
+   "id": 1182,
+   "key": "se.add",
+   "en": "Add this site's search",
+   "fr": "Ajouter la recherche de ce site"
+  },
+  {
+   "id": 1183,
+   "key": "pl.web",
+   "en": "Web",
+   "fr": "Web"
+  },
+  {
+   "id": 1184,
+   "key": "pl.searchFor",
+   "en": "Search {e} for “{q}”",
+   "fr": "Rechercher « {q} » avec {e}"
+  },
+  {
+   "id": 1185,
+   "key": "onb.seT",
+   "en": "Your search engine",
+   "fr": "Votre moteur de recherche"
+  },
+  {
+   "id": 1186,
+   "key": "onb.seSub",
+   "en": "Used by the address bar. You can change it at any time in Settings.",
+   "fr": "Utilisé par la barre d'adresse. Vous pourrez le changer à tout moment dans les réglages."
+  },
+  {
+   "id": 1187,
+   "key": "onb.seMore",
+   "en": "More engines, and your own, in Settings › General.",
+   "fr": "D'autres moteurs, et le vôtre, dans Réglages › Général."
+  },
+  {
+   "id": 1188,
+   "key": "onb.se.google",
+   "en": "The most complete results. Google keeps your searches and uses them for ads.",
+   "fr": "Les résultats les plus complets. Google garde vos recherches et s'en sert pour la publicité."
+  },
+  {
+   "id": 1189,
+   "key": "onb.se.ddg",
+   "en": "Private: does not keep your searches. Results mostly from Bing.",
+   "fr": "Privé : ne garde pas vos recherches. Résultats surtout issus de Bing."
+  },
+  {
+   "id": 1190,
+   "key": "onb.se.plume",
+   "en": "DuckDuckGo's results and ads, in Plume's colours.",
+   "fr": "Les résultats et les publicités de DuckDuckGo, aux couleurs de Plume."
+  },
+  {
+   "id": 1191,
+   "key": "onb.se.brave",
+   "en": "Private, with its own independent index.",
+   "fr": "Privé, avec son propre index indépendant."
+  },
+  {
+   "id": 1192,
+   "key": "onb.se.qwant",
+   "en": "French and private. Results partly from Bing.",
+   "fr": "Français et privé. Résultats en partie issus de Bing."
+  },
+  {
+   "id": 1193,
+   "key": "onb.se.startpage",
+   "en": "Google's results, without tracking.",
+   "fr": "Les résultats de Google, sans pistage."
   },
   {
    "id": 234,
@@ -2681,8 +3143,8 @@
   {
    "id": 446,
    "key": "a.focus",
-   "en": "Always show focus outline",
-   "fr": "Toujours afficher le contour de focus"
+   "en": "Start a focus session",
+   "fr": "Démarrer une session de focus"
   },
   {
    "id": 447,
@@ -3267,6 +3729,24 @@
    "fr": "Téléchargement de {n}"
   },
   {
+   "id": 1242,
+   "key": "dl.pause",
+   "en": "Pause",
+   "fr": "Mettre en pause"
+  },
+  {
+   "id": 1243,
+   "key": "dl.go",
+   "en": "Resume",
+   "fr": "Reprendre"
+  },
+  {
+   "id": 1244,
+   "key": "dl.paused",
+   "en": "Paused",
+   "fr": "En pause"
+  },
+  {
    "id": 544,
    "key": "info.save",
    "en": "Save password for <b>{u}</b> <span>on {h}</span>?",
@@ -3801,6 +4281,12 @@
    "fr": "Boutons et lignes plus grands, plus faciles à atteindre."
   },
   {
+   "id": 1229,
+   "key": "a.focusRing",
+   "en": "Always show focus outline",
+   "fr": "Toujours afficher le contour de focus"
+  },
+  {
    "id": 628,
    "key": "a.focusSub",
    "en": "Highlights the element you are on, even with the mouse.",
@@ -4141,6 +4627,24 @@
    "key": "x.adblock",
    "en": "Blocks ads everywhere, even on YouTube",
    "fr": "Bloque les pubs partout, même sur YouTube"
+  },
+  {
+   "id": 1194,
+   "key": "x.ubolAuto",
+   "en": "Added by Plume to block ads. From the uBlock Origin Lite project on GitHub.",
+   "fr": "Ajoutée par Plume pour bloquer les pubs. Fournie par le projet uBlock Origin Lite sur GitHub."
+  },
+  {
+   "id": 1195,
+   "key": "ub.bar",
+   "en": "Plume Web now blocks ads with <b>uBlock Origin Lite</b>. You can switch it off or remove it in Settings › Extensions.",
+   "fr": "Plume Web bloque maintenant les pubs avec <b>uBlock Origin Lite</b>. Vous pouvez le désactiver ou le supprimer dans Réglages › Extensions."
+  },
+  {
+   "id": 1196,
+   "key": "ub.open",
+   "en": "Extensions",
+   "fr": "Extensions"
   },
   {
    "id": 685,
@@ -5868,7 +6372,7 @@
    "id": 972,
    "key": "k.palSet",
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 973,
@@ -6961,6 +7465,210 @@
    "key": "onb.defBtn",
    "en": "Open Windows settings",
    "fr": "Ouvrir les paramètres Windows"
+  },
+  {
+   "id": 1245,
+   "key": "bar.crash",
+   "en": "Plume Web didn’t close properly last time. Your tabs are back.",
+   "fr": "Plume Web ne s’est pas fermé correctement la dernière fois. Vos onglets sont de retour."
+  },
+  {
+   "id": 1246,
+   "key": "bar.crash2",
+   "en": "Plume Web stopped several times in a row. Your tabs are back, asleep: choose one to load it.",
+   "fr": "Plume Web s’est arrêté plusieurs fois de suite. Vos onglets sont de retour, en veille : choisissez-en un pour le charger."
+  },
+  {
+   "id": 1247,
+   "key": "bar.lost",
+   "en": "Plume Web didn’t close properly last time. Bring back the tabs that were open ({n})?",
+   "fr": "Plume Web ne s’est pas fermé correctement la dernière fois. Rouvrir les onglets qui étaient ouverts ({n}) ?"
+  },
+  {
+   "id": 1248,
+   "key": "b.restoreTabs",
+   "en": "Restore tabs",
+   "fr": "Restaurer les onglets"
+  },
+  {
+   "id": 1249,
+   "key": "bar.engine",
+   "en": "The engine that shows web pages stopped, and Plume Web started it again. Text typed in a page may be lost.",
+   "fr": "Le moteur qui affiche les pages web s’est arrêté, et Plume Web l’a relancé. Un texte saisi dans une page peut être perdu."
+  },
+  {
+   "id": 1250,
+   "key": "bar.backup",
+   "en": "Plume Web’s data file was damaged: its last copy was used. A recent change may be missing.",
+   "fr": "Le fichier de données de Plume Web était abîmé : sa dernière copie a été utilisée. Un changement récent peut manquer."
+  },
+  {
+   "id": 1251,
+   "key": "bar.broken",
+   "en": "Plume Web’s data file was damaged and no copy could be read. The old file is kept as plume.broken.json.",
+   "fr": "Le fichier de données de Plume Web était abîmé et aucune copie n’a pu être lue. L’ancien fichier est gardé sous le nom plume.broken.json."
+  },
+  {
+   "id": 1252,
+   "key": "bar.held",
+   "en": "Another program is using Plume Web’s data file. Nothing is saved until Plume Web restarts.",
+   "fr": "Un autre programme utilise le fichier de données de Plume Web. Rien n’est enregistré tant que Plume Web n’a pas redémarré."
+  },
+  {
+   "id": 1253,
+   "key": "bar.disk",
+   "en": "Plume Web can’t save your data: the disk may be full. It keeps trying.",
+   "fr": "Plume Web ne peut pas enregistrer vos données : le disque est peut-être plein. Il réessaie régulièrement."
+  },
+  {
+   "id": 1254,
+   "key": "info.crash",
+   "en": "This page stopped working.",
+   "fr": "Cette page s’est arrêtée."
+  },
+  {
+   "id": 1255,
+   "key": "info.noview",
+   "en": "This page could not be opened.",
+   "fr": "Cette page n’a pas pu s’ouvrir."
+  },
+  {
+   "id": 1256,
+   "key": "info.hung",
+   "en": "This page isn’t responding.",
+   "fr": "Cette page ne répond pas."
+  },
+  {
+   "id": 1257,
+   "key": "b.stopPage",
+   "en": "Stop and reload",
+   "fr": "Arrêter et recharger"
+  },
+  {
+   "id": 1258,
+   "key": "toast.page-crash",
+   "en": "The page stopped working: it was loaded again.",
+   "fr": "La page s’est arrêtée : elle a été rechargée."
+  },
+  {
+   "id": 1259,
+   "key": "toast.win-fail",
+   "en": "The new window could not be opened",
+   "fr": "La nouvelle fenêtre n’a pas pu s’ouvrir"
+  },
+  {
+   "id": 1260,
+   "key": "toast.pw-fail",
+   "en": "The password vault could not be saved: the disk may be full",
+   "fr": "Le coffre n’a pas pu être enregistré : le disque est peut-être plein"
+  },
+  {
+   "id": 1261,
+   "key": "toast.file-fail",
+   "en": "The file could not be written",
+   "fr": "Le fichier n’a pas pu être écrit"
+  },
+  {
+   "id": 1262,
+   "key": "pw.e.corrupt",
+   "en": "The password vault is damaged and cannot be opened.",
+   "fr": "Le coffre à mots de passe est abîmé et ne peut pas être ouvert."
+  },
+  {
+   "id": 1263,
+   "key": "pw.e.held",
+   "en": "Another program is using the password vault. Try again in a moment.",
+   "fr": "Un autre programme utilise le coffre à mots de passe. Réessayez dans un instant."
+  },
+  {
+   "id": 1264,
+   "key": "pw.e.write",
+   "en": "The password vault could not be saved: the disk may be full.",
+   "fr": "Le coffre à mots de passe n’a pas pu être enregistré : le disque est peut-être plein."
+  },
+  {
+   "id": 1265,
+   "key": "xu.h",
+   "en": "Updates",
+   "fr": "Mises à jour"
+  },
+  {
+   "id": 1266,
+   "key": "xu.t",
+   "en": "New versions of your extensions",
+   "fr": "Nouvelles versions de vos extensions"
+  },
+  {
+   "id": 1267,
+   "key": "xu.sub",
+   "en": "Plume Web asks the Chrome Web Store, which gets the names and versions of the extensions you installed from it.",
+   "fr": "Plume Web interroge le Chrome Web Store, qui reçoit le nom et la version des extensions que vous y avez prises."
+  },
+  {
+   "id": 1268,
+   "key": "xu.check",
+   "en": "Check now",
+   "fr": "Vérifier maintenant"
+  },
+  {
+   "id": 1269,
+   "key": "xu.busy",
+   "en": "Checking…",
+   "fr": "Vérification…"
+  },
+  {
+   "id": 1270,
+   "key": "xu.none",
+   "en": "Your extensions are up to date.",
+   "fr": "Vos extensions sont à jour."
+  },
+  {
+   "id": 1271,
+   "key": "xu.err",
+   "en": "The store didn't answer. Try again in a moment.",
+   "fr": "Le magasin n'a pas répondu. Réessayez dans un instant."
+  },
+  {
+   "id": 1272,
+   "key": "xu.ready",
+   "en": "The new version is used after a restart. Your tabs come back.",
+   "fr": "La nouvelle version sert après un redémarrage. Vos onglets reviennent."
+  },
+  {
+   "id": 1273,
+   "key": "xu.ask",
+   "en": "The new version asks for more permissions.",
+   "fr": "La nouvelle version demande plus d'autorisations."
+  },
+  {
+   "id": 1274,
+   "key": "xu.see",
+   "en": "See and update",
+   "fr": "Voir et mettre à jour"
+  },
+  {
+   "id": 1275,
+   "key": "xu.auto",
+   "en": "Check every day",
+   "fr": "Vérifier chaque jour"
+  },
+  {
+   "id": 1276,
+   "key": "xu.autoSub",
+   "en": "New versions are prepared in the background and used at the next start.",
+   "fr": "Les nouvelles versions se préparent en arrière-plan et servent au prochain démarrage."
+  },
+  {
+   "id": 1277,
+   "key": "a.zoomSite",
+   "en": "Remember the zoom of each site",
+   "fr": "Retenir le zoom de chaque site"
+  },
+  {
+   "id": 1278,
+   "key": "a.zoomSiteSub",
+   "en": "Ctrl + and Ctrl − change the size of all the pages of the site. Ctrl 0 returns to the zoom above.",
+   "fr": "Ctrl + et Ctrl − changent la taille de toutes les pages du site. Ctrl 0 revient au zoom ci-dessus."
   }
  ]
 }

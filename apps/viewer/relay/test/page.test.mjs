@@ -31,7 +31,7 @@ async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file 
   const sockets = [];
   const peers = [];
   const doc = {
-    documentElement: { lang: '' }, visibilityState: 'visible', fullscreenElement: null,
+    documentElement: { lang: '', style: { setProperty() {} } }, visibilityState: 'visible', fullscreenElement: null,
     getElementById: (id) => (els[id] ||= element(id)),
     createElement: () => element('canvas'),
     querySelectorAll: () => [], querySelector: () => element('q'), addEventListener: () => {},
@@ -59,7 +59,7 @@ async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file 
   const context = vm.createContext(sandbox);
   sandbox.window = vm.runInContext('this', context);
   const dir = new URL('../public/', import.meta.url);
-  for (const f of ['words.js', 'choose.js']) {
+  for (const f of ['words.js', 'choose.js', 'keys.js']) {
     try { vm.runInContext(src(new URL(f, dir)), context, { filename: f }); } catch { /* the page as it was had no words.js */ }
   }
   vm.runInContext(src(file), context, { filename: 'viewer.js' });
@@ -102,6 +102,20 @@ for (const [langs, lang, word] of [[['de-DE', 'en'], 'de', 'Verbindung mit 123 4
   await signal(p, { t: 'ice', iceServers: 'junk' }, CHALLENGE);
   const cfg = p.peers[0] && p.peers[0].config;
   ok(cfg && cfg.iceServers[0].urls.every((u) => u.startsWith('stun:')), 'a bad ice message is ignored', cfg);
+}
+
+// a PC that asks for a proof first: no offer before its "go"; the TURN servers come with it
+{
+  const p = await load();
+  const ws = p.sockets[0];
+  ws.onopen && ws.onopen();
+  await ws.onmessage({ data: JSON.stringify({ ...CHALLENGE, proof: true }) });
+  for (let i = 0; i < 50 && !ws.sent.some((m) => m.t === 'proof'); i++) await new Promise((r) => setTimeout(r, 10));
+  ok(ws.sent.some((m) => m.t === 'proof' && m.mode === 'code' && /^[0-9a-f]{64}$/.test(m.mac)), 'the secret is proved first', ws.sent);
+  ok(!ws.sent.some((m) => m.t === 'offer') && p.peers.length === 0, 'no offer and no link before the PC says go', ws.sent);
+  await signal(p, { t: 'ice', iceServers: TURN }, { t: 'go' });
+  ok(ws.sent.some((m) => m.t === 'offer'), 'then the signed offer', ws.sent);
+  ok(p.peers.length === 1 && same(p.peers[0].config.iceServers, TURN), 'with the TURN servers given after the proof', p.peers[0] && p.peers[0].config);
 }
 
 // the PC's screens: "Next screen" shows only when it has several, and asks the PC for the next one

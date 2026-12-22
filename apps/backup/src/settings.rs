@@ -40,7 +40,22 @@ fn save_json<T: Serialize>(name: &str, v: &T) {
 }
 
 fn load_json<T: for<'a> Deserialize<'a> + Default>(name: &str) -> T {
-    std::fs::read(data_dir().join(name)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    load_from(&data_dir().join(name))
+}
+
+/// A file that does not read as it should is kept aside (`<name>.bad`) before the defaults replace it at the next
+/// save: the plans in it are never written over.
+fn load_from<T: for<'a> Deserialize<'a> + Default>(file: &std::path::Path) -> T {
+    let Ok(b) = std::fs::read(file) else { return T::default() };
+    match serde_json::from_slice(&b) {
+        Ok(v) => v,
+        Err(_) => {
+            let mut bad = file.as_os_str().to_owned();
+            bad.push(".bad");
+            let _ = std::fs::rename(file, bad);
+            T::default()
+        }
+    }
 }
 
 impl Settings {
@@ -107,6 +122,7 @@ pub fn fail_code(f: &Fail) -> String {
         Fail::Overlap => "overlap".into(),
         Fail::DestFull => "dest_full".into(),
         Fail::Link(p) => format!("link:{}", p.display()),
+        Fail::OtherPc => "other_pc".into(),
         Fail::Io(e) => format!("io:{e}"),
     }
 }
@@ -123,6 +139,7 @@ pub fn fail_from(code: &str) -> Fail {
             "dest_missing" => Fail::DestMissing,
             "overlap" => Fail::Overlap,
             "dest_full" => Fail::DestFull,
+            "other_pc" => Fail::OtherPc,
             other => Fail::Io(other.to_string()),
         },
     }
@@ -141,10 +158,25 @@ mod tests {
             Fail::Io("x: y".into()),
             Fail::DestFull,
             Fail::Overlap,
+            Fail::OtherPc,
             Fail::Link(PathBuf::from(r"E:\Plume Backup\Docs\current")),
         ] {
             assert_eq!(fail_from(&fail_code(&f)), f);
         }
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_kept_aside() {
+        let d = std::env::temp_dir().join(format!("plume-backup-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("plans.json");
+        std::fs::write(&f, b"{\"plans\": [ broken").unwrap();
+        let s: Store = load_from(&f);
+        assert!(s.plans.is_empty());
+        assert!(!f.exists(), "the next save does not write over it");
+        assert_eq!(std::fs::read(d.join("plans.json.bad")).unwrap(), b"{\"plans\": [ broken");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

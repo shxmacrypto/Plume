@@ -4,6 +4,7 @@
 
 mod drag_drop;
 mod util;
+pub(crate) mod wait;
 
 use std::{
   borrow::Cow, cell::RefCell, collections::HashSet, fmt::Write, fs, path::PathBuf, rc::Rc,
@@ -129,12 +130,17 @@ impl InnerWebView {
       attributes.background_color
     };
 
+    // Plume: a view that cannot be made leaves no empty window behind.
+    let undo = |e: Error| {
+      let _ = unsafe { DestroyWindow(hwnd) };
+      e
+    };
     let env = if let Some(env) = &pl_attrs.environment {
       env.clone()
     } else {
-      Self::create_environment(&attributes, pl_attrs.clone())?
+      Self::create_environment(&attributes, pl_attrs.clone()).map_err(undo)?
     };
-    let controller = Self::create_controller(hwnd, &env, attributes.incognito, background_color, pl_attrs.profile_name.clone())?;
+    let controller = Self::create_controller(hwnd, &env, attributes.incognito, background_color, pl_attrs.profile_name.clone()).map_err(undo)?;
     let webview = Self::init_webview(
       parent,
       hwnd,
@@ -144,7 +150,11 @@ impl InnerWebView {
       &controller,
       pl_attrs,
       is_child,
-    )?;
+    )
+    .map_err(|e| {
+      let _ = unsafe { controller.Close() };
+      undo(e)
+    })?;
 
     let drag_drop_controller = drop_handler.map(|handler| {
       // Disable file drops, so our handler can capture it
@@ -348,16 +358,21 @@ impl InnerWebView {
         // as it uses an mspc::channel under the hood, so we can avoid using two channels
         // by manually creating the callback handler and use webview2_com::with_with_bump
         &CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
+          // Plume: an error is an answer too; not sent, the wait below never ended.
           move |error_code, environment| {
-            error_code?;
-            tx.send(environment.ok_or_else(|| windows::core::Error::from(E_POINTER)))
-              .map_err(|_| windows::core::Error::from(E_UNEXPECTED))
+            let _ = tx.send(Self::answer(error_code, environment));
+            Ok(())
           },
         )),
       )?;
     }
 
-    webview2_com::wait_with_pump(rx)?.map_err(Into::into)
+    Ok(wait::wait_for_answer(&rx, wait::ENVIRONMENT)??)
+  }
+
+  /// Plume: what a completed handler was given, as one result.
+  fn answer<T>(error_code: windows::core::Result<()>, value: Option<T>) -> windows::core::Result<T> {
+    error_code.and_then(|_| value.ok_or_else(|| windows::core::Error::from(E_POINTER)))
   }
 
   #[inline]
@@ -376,10 +391,12 @@ impl InnerWebView {
     // as it uses an mspc::channel under the hood, so we can avoid using two channels
     // by manually creating the callback handler and use webview2_com::with_with_bump
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
-      move |error_code, controller| {
-        error_code?;
-        tx.send(controller.ok_or_else(|| windows::core::Error::from(E_POINTER)))
-          .map_err(|_| windows::core::Error::from(E_UNEXPECTED))
+      // Plume: an error is an answer too; a view that comes after the wait has given up is closed.
+      move |error_code, controller: Option<ICoreWebView2Controller>| {
+        if let Err(mpsc::SendError(Ok(late))) = tx.send(Self::answer(error_code, controller)) {
+          let _ = unsafe { late.Close() };
+        }
+        Ok(())
       },
     ));
 
@@ -411,7 +428,7 @@ impl InnerWebView {
       }
     }
 
-    webview2_com::wait_with_pump(rx)?.map_err(Into::into)
+    Ok(wait::wait_for_answer(&rx, wait::CONTROLLER)??)
   }
 
   #[allow(clippy::too_many_arguments)]
@@ -1323,17 +1340,18 @@ impl InnerWebView {
 
   #[inline]
   fn add_script_to_execute_on_document_created(webview: &ICoreWebView2, js: String) -> Result<()> {
-    let webview = webview.clone();
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
-      Box::new(move |handler| unsafe {
-        let js = HSTRING::from(js);
-        webview
-          .AddScriptToExecuteOnDocumentCreated(&js, &handler)
-          .map_err(Into::into)
-      }),
-      Box::new(|e, _| e),
-    )
-    .map_err(Into::into)
+    // Plume: a wait that ends even if the engine never answers.
+    let (tx, rx) = mpsc::channel();
+    unsafe {
+      webview.AddScriptToExecuteOnDocumentCreated(
+        &HSTRING::from(js),
+        &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |e, _| {
+          let _ = tx.send(e);
+          Ok(())
+        })),
+      )?;
+    }
+    Ok(wait::wait_for_answer(&rx, wait::SCRIPT)??)
   }
 
   #[inline]
@@ -1681,7 +1699,7 @@ impl InnerWebView {
       )?;
     }
 
-    webview2_com::wait_with_pump(rx).map_err(Into::into)
+    Ok(wait::wait_for_answer(&rx, wait::SCRIPT)?)
   }
 
   pub fn set_cookie(&self, cookie: &cookie::Cookie<'_>) -> Result<()> {

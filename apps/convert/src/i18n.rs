@@ -26,6 +26,15 @@ fn system_french() -> bool {
     plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
+/// (Tests that set the language run one at a time.)
+#[cfg(test)]
+pub fn test_lang() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    set("en");
+    guard
+}
+
 /// "Label: text", with the space French puts before the colon.
 pub fn colon(a: &str, b: &str) -> String {
     if french() { format!("{a} : {b}") } else { format!("{a}: {b}") }
@@ -78,6 +87,12 @@ pub fn tr_known(en: &str) -> Option<&'static str> {
 
 fn french_of(en: &str) -> Option<&'static str> {
     Some(match en {
+        "No video, sound or picture in this folder" => "Ni vidéo, ni son, ni image dans ce dossier",
+        "Too many files: the first {n} were added" => "Trop de fichiers : les {n} premiers ont été ajoutés",
+        "Files are still being converted" => "Des fichiers sont encore en cours de conversion",
+        "Closing now stops it: what is not finished is not made." => "Fermer maintenant arrête tout : ce qui n'est pas fini ne sera pas fait.",
+        "Keep converting" => "Continuer la conversion",
+        "Stop and close" => "Arrêter et fermer",
         // presets
         "For phone" => "Pour téléphone",
         "For Discord" => "Pour Discord",
@@ -197,8 +212,22 @@ fn french_of(en: &str) -> Option<&'static str> {
         "FFmpeg could not be downloaded" => "FFmpeg n'a pas pu être téléchargé",
         "Save results in" => "Enregistrer les résultats dans",
         "Convert with Plume" => "Convertir avec Plume",
+        "Files" => "Fichiers",
+        "1 file" => "1 fichier",
+        "{n} files" => "{n} fichiers",
+        "1 file converted" => "1 fichier converti",
+        "{n} files converted" => "{n} fichiers convertis",
+        "{n} of {all} done" => "{n} sur {all} terminés",
+        "What do you want?" => "Que voulez-vous ?",
+        "This needs a picture" => "Il faut une image",
+        "Open" => "Ouvrir",
+        "Show in folder" => "Afficher dans le dossier",
+        "Try again" => "Réessayer",
+        "Remove from the list" => "Retirer de la liste",
+        "Cancel" => "Annuler",
+        "or paste copied files with Ctrl+V" => "ou collez des fichiers copiés avec Ctrl+V",
         // settings
-        "Settings" => "Paramètres",
+        "Settings" => "Réglages",
         "Appearance" => "Apparence",
         "Theme" => "Thème",
         "System" => "Système",
@@ -217,13 +246,13 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Explorer menu" => "Menu de l'Explorateur",
         "Adds \"Convert with Plume\" when you right-click a file." => "Ajoute « Convertir avec Plume » au clic droit sur un fichier.",
         "Installed in {path}" => "Installé dans {path}",
-        "Downloaded the first time a video or a sound is converted (about 100 MB)." => {
-            "Téléchargé à la première conversion d'une vidéo ou d'un son (environ 100 Mo)."
+        "Downloaded the first time a video or a sound is converted (about 120 MB)." => {
+            "Téléchargé à la première conversion d'une vidéo ou d'un son (environ 120 Mo)."
         }
         "Video and sound engine" => "Moteur vidéo et son",
         "Download now" => "Télécharger maintenant",
-        "Plume Convert works on this PC: your files are never uploaded. The only download is FFmpeg, from gyan.dev." => {
-            "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis gyan.dev."
+        "Plume Convert works on this PC: your files are never uploaded. The only download is FFmpeg, from GitHub." => {
+            "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis GitHub."
         }
         // messages of the worker
         "A little too big: trying again smaller" => "Un peu trop gros : nouvel essai plus léger",
@@ -238,6 +267,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "This is a picture: use the Images or GIF preset" => "C'est une image : utilisez le préréglage Images ou GIF",
         "This needs a video" => "Il faut une vidéo",
         "Too long to fit in that size" => "Trop long pour tenir dans cette taille",
+        "Still too big after 3 tries" => "Encore trop lourd après 3 essais",
         "WebM needs Opus sound" => "Le WebM demande un son en Opus",
         "MOV cannot hold Opus sound" => "Le MOV ne peut pas contenir de son en Opus",
         // why the FFmpeg download failed (after "FFmpeg could not be downloaded: ")
@@ -266,6 +296,7 @@ mod tests {
 
     #[test]
     fn worker_messages_in_every_language() {
+        let _lang = test_lang();
         // what the worker reports (errors, notes) is shown through tr_known: in the language in use, not only French
         set("es");
         let es = tr_known("This needs a video");

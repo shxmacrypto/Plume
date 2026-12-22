@@ -262,6 +262,11 @@ pub fn dl_kept_on_clear(d: &Value, private_win: bool) -> bool {
     d["state"] == "run" || !dl_shown(d, private_win)
 }
 
+/// "Try again" on a failed download: its address opened again. Not for the video downloads (a tool made them, not a link).
+pub fn dl_can_retry(d: &Value) -> bool {
+    d["state"] == "fail" && d["media"] != true && may_open(d["url"].as_str().unwrap_or(""), Src::Page)
+}
+
 /// No private window left: a private window's finished downloads leave the list (a running one leaves it at its end).
 pub fn dl_kept_without_private(d: &Value) -> bool {
     d["priv"] != true || d["state"] == "run"
@@ -270,6 +275,22 @@ pub fn dl_kept_without_private(d: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_failed_link_download_is_tried_again() {
+        use serde_json::json;
+        assert!(dl_can_retry(&json!({"state": "fail", "url": "https://a.example/f.zip"})));
+        for d in [
+            json!({"state": "run", "url": "https://a.example/f.zip"}),
+            json!({"state": "done", "url": "https://a.example/f.zip"}),
+            json!({"state": "fail", "url": "https://a.example/v", "media": true}),
+            json!({"state": "fail", "url": "blob:https://a.example/1"}),
+            json!({"state": "fail", "url": "file:///C:/x"}),
+            json!({"state": "fail"}),
+        ] {
+            assert!(!dl_can_retry(&d), "{d}");
+        }
+    }
 
     #[test]
     fn only_the_interface_origin_is_the_interface() {

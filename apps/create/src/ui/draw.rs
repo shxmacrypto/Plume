@@ -8,10 +8,15 @@ use windows::{
             D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
             D2D1_PIXEL_FORMAT,
         },
-        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES, D2D1_CAP_STYLE_FLAT,
-        D2D1_DASH_STYLE_CUSTOM, D2D1_ELLIPSE, D2D1_LINE_JOIN_MITER, D2D1_STROKE_STYLE_PROPERTIES, ID2D1Bitmap, ID2D1RenderTarget, ID2D1StrokeStyle,
+        D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES,
+        D2D1_BRUSH_PROPERTIES, D2D1_CAP_STYLE_FLAT, D2D1_DASH_STYLE_CUSTOM, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_LINE_JOIN_MITER, D2D1_ROUNDED_RECT,
+        D2D1_STROKE_STYLE_PROPERTIES, ID2D1Bitmap, ID2D1RenderTarget, ID2D1StrokeStyle,
     },
     Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+    Win32::Graphics::Imaging::{
+        GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
+        WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    },
     core::Interface,
 };
 use windows_numerics::{Matrix3x2, Vector2};
@@ -156,6 +161,82 @@ pub fn circle(c: &mut Canvas, x: f32, y: f32, r: f32, fill: Option<Color>, strok
         {
             rt.DrawEllipse(&e, &b, w, None);
         }
+    }
+}
+
+/// A picture covering `dest`, cropped to its proportions, with rounded corners.
+pub fn cover(c: &mut Canvas, bmp: &ID2D1Bitmap, dest: Rect, radius: f32) {
+    let s = unsafe { bmp.GetPixelSize() };
+    let (bw, bh) = (s.width.max(1) as f32, s.height.max(1) as f32);
+    let k = (dest.w / bw).max(dest.h / bh);
+    fill_bitmap(c, bmp, dest, radius, (k, k));
+}
+
+/// Fills a rounded rectangle with a bitmap scaled by `k` around its middle.
+fn fill_bitmap(c: &mut Canvas, bmp: &ID2D1Bitmap, dest: Rect, radius: f32, k: (f32, f32)) {
+    let s = unsafe { bmp.GetPixelSize() };
+    let (w, h) = (s.width as f32 * k.0, s.height as f32 * k.1);
+    let at = Matrix3x2 { M11: k.0, M12: 0.0, M21: 0.0, M22: k.1, M31: dest.x + (dest.w - w) / 2.0, M32: dest.y + (dest.h - h) / 2.0 };
+    let how = D2D1_BITMAP_BRUSH_PROPERTIES {
+        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+        interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+    };
+    let rt = c.target();
+    unsafe {
+        if let Ok(b) = rt.CreateBitmapBrush(bmp, Some(&how), Some(&D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: at })) {
+            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(dest), radiusX: radius, radiusY: radius }, &b);
+        }
+    }
+}
+
+/// A rounded rectangle shaded by a function of the place in it (0 to 1 across and down), worked out on `n` points and
+/// smoothed between them: the colour picker's square and bars.
+pub fn shade(c: &mut Canvas, r: Rect, radius: f32, n: (u32, u32), f: impl Fn(f32, f32) -> [f32; 3]) {
+    let mut px = Vec::with_capacity((n.0 * n.1 * 4) as usize);
+    let at = |i: u32, n: u32| if n > 1 { i as f32 / (n - 1) as f32 } else { 0.5 };
+    for y in 0..n.1 {
+        for x in 0..n.0 {
+            let v = f(at(x, n.0), at(y, n.1)).map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            px.extend([v[2], v[1], v[0], 255]);
+        }
+    }
+    if let Some(b) = bitmap(&c.target(), n.0, n.1, &px) {
+        // (the first and last points on the edges)
+        let k = |len: f32, n: u32| if n > 1 { len / (n - 1) as f32 } else { len };
+        fill_bitmap(c, &b, r, radius, (k(r.w, n.0), k(r.h, n.1)));
+    }
+}
+
+/// A colour in a rounded rectangle, over a checkerboard where it is see-through.
+pub fn colour(c: &mut Canvas, r: Rect, v: crate::engine::doc::Rgba) {
+    let f = v.f();
+    let radius = 8.0f32.min(r.h / 2.0);
+    if v.0[3] == 255 {
+        return c.fill_round(r, radius, Color { r: f[0], g: f[1], b: f[2], a: 1.0 });
+    }
+    // two points a square: its edges stay sharp enough
+    let n = ((r.w / 3.0).ceil() as u32 + 1, (r.h / 3.0).ceil() as u32 + 1);
+    let (w, h) = (r.w, r.h);
+    shade(c, r, radius, n, |x, y| {
+        let square = ((x * w / 6.0) as i32 + (y * h / 6.0) as i32) % 2 == 0;
+        let under = if square { 1.0 } else { 0.78 };
+        [0, 1, 2].map(|k| under + (f[k] - under) * f[3])
+    });
+}
+
+/// The app's logo as a picture source, scaled well.
+pub fn png(wic: &IWICImagingFactory, bytes: &[u8]) -> Option<IWICBitmapSource> {
+    unsafe {
+        let stream = wic.CreateStream().ok()?;
+        stream.InitializeFromMemory(bytes).ok()?;
+        let dec = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frame = dec.GetFrame(0).ok()?;
+        let conv = wic.CreateFormatConverter().ok()?;
+        conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        let small = wic.CreateBitmapScaler().ok()?;
+        small.Initialize(&conv, 64, 64, WICBitmapInterpolationModeFant).ok()?;
+        small.cast().ok()
     }
 }
 

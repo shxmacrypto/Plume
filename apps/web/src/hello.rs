@@ -56,7 +56,8 @@ pub fn enable(path: &Path, vault_key: [u8; 32]) -> Result<(), String> {
     let k = kek(&sign(true, &challenge)?);
     let nonce = crate::vault::Vault::random(12);
     let ct = Aes256Gcm::new(&k.into()).encrypt(nonce.as_slice().into(), vault_key.as_slice()).map_err(|e| e.to_string())?;
-    std::fs::write(path, [challenge.as_slice(), &nonce, &ct].concat()).map_err(|e| e.to_string())
+    // entier ou rien : un hello.bin à moitié écrit ne déverrouillerait plus le coffre
+    if crate::store::write(path, &[challenge.as_slice(), &nonce, &ct].concat()) { Ok(()) } else { Err("write".into()) }
 }
 
 /// Déverrouillage par Hello : rend la clé du coffre.

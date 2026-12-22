@@ -81,5 +81,15 @@
 "79": "{} es demasiado grande para enviarlo como una sola carpeta. Envía mejor las carpetas que contiene.",
 "80": "Algunos elementos de {} se quedan fuera: enlaces o archivos que no se pueden leer.",
 "81": "No se puede leer {}",
-"82": "Solo se pueden ofrecer {} archivos a la vez. Se quedan fuera: {}. Envía mejor su carpeta."
+"82": "Solo se pueden ofrecer {} archivos a la vez. Se quedan fuera: {}. Envía mejor su carpeta.",
+"83": "1 archivo ofrecido a tus teléfonos",
+"84": "{} archivos ofrecidos a tus teléfonos",
+"85": "Si el Firewall de Windows pregunta, permite las redes privadas.",
+"86": "o pega archivos copiados con Ctrl+V",
+"87": "Recibiendo de {}",
+"88": "{} archivos recibidos",
+"89": "Enviar de nuevo",
+"90": "Quitar del historial",
+"91": "Esperando a que vuelva {}",
+"92": "No se puede guardar {}: la carpeta de archivos recibidos no se abre"
 }

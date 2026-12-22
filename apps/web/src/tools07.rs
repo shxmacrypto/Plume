@@ -1,6 +1,7 @@
 // Plume 0.7 · Outils (#32–#38) : PiP automatique, contrôle média, mode focus + Pomodoro, pipette et règle,
 // export PDF / Markdown, lire plus tard hors ligne. (Le QR code #36 est généré dans l'interface.)
 use super::*;
+use std::net::IpAddr;
 use std::sync::RwLock;
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, PrintToPdfCompletedHandler,
@@ -114,21 +115,71 @@ pub fn public_host(host: &str) -> bool {
     }
     .trim_end_matches('.')
     .to_ascii_lowercase();
-    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
-        return match ip {
-            std::net::IpAddr::V4(a) => {
-                !(a.is_private()
-                    || a.is_loopback()
-                    || a.is_link_local()
-                    || a.is_unspecified()
-                    || a.is_broadcast()
-                    || a.octets()[0] == 100 && a.octets()[1] >= 64 && a.octets()[1] < 128)
-            }
-            std::net::IpAddr::V6(a) => !(a.is_loopback() || a.is_unspecified() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80),
-        };
+    if let Ok(ip) = h.parse::<IpAddr>() {
+        return public_ip(ip);
     }
     let local = ["localhost", "local", "lan", "home", "internal", "intranet", "corp", "localdomain", "home.arpa"];
     h.contains('.') && !local.iter().any(|l| h == *l || h.ends_with(&format!(".{l}")))
+}
+
+/// An address of the public Internet (not of this PC, of the local network, or kept for special uses), including an
+/// IPv4 address written as IPv6.
+fn public_ip(ip: IpAddr) -> bool {
+    let v4 = |a: std::net::Ipv4Addr| {
+        let [x, y, z, _] = a.octets();
+        !(a.is_private()
+            || a.is_loopback()
+            || a.is_link_local()
+            || a.is_broadcast()
+            || a.is_multicast()
+            || x == 0
+            || x >= 240
+            || x == 100 && (64..128).contains(&y)
+            || x == 192 && y == 0 && z == 0
+            || x == 198 && (y == 18 || y == 19))
+    };
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            let low = |hi: u16, lo: u16| std::net::Ipv4Addr::from((hi as u32) << 16 | lo as u32);
+            match s {
+                // IPv4 inside IPv6: mapped, compatible (`::` and `::1` too), NAT64, 6to4
+                [0, 0, 0, 0, 0, 0xffff | 0, h, l] | [0x64, 0xff9b, 0, 0, 0, 0, h, l] => v4(low(h, l)),
+                [0x2002, h, l, ..] => v4(low(h, l)),
+                _ => s[0] & 0xe000 == 0x2000, // the addresses given out for the Internet (2000::/3)
+            }
+        }
+    }
+}
+
+/// The host of `u` is public, and so is every address its name leads to.
+fn public_url(u: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    let Some(rest) = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://")).filter(|r| !r.contains(['\\', ' '])) else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let name = host.strip_prefix('[').map_or_else(|| host.split(':').next(), |v6| v6.split(']').next()).unwrap_or("");
+    if host.contains('@') || !public_host(host) {
+        return false;
+    }
+    let ips: Vec<IpAddr> = (name, 443u16).to_socket_addrs().map(|l| l.map(|a| a.ip()).collect()).unwrap_or_default();
+    !ips.is_empty() && ips.into_iter().all(public_ip)
+}
+
+/// An image of a saved article: from public addresses only, checked again at each redirection; no cookie, no sign-in.
+fn image(url: &str) -> Option<Vec<u8>> {
+    const MAX: usize = 8 << 20;
+    let mut u = url.to_string();
+    for _ in 0..5 {
+        if !public_url(&u) {
+            return None;
+        }
+        match media::get_once(&u, MAX).ok()? {
+            media::Got::Body(b) => return Some(b).filter(|b| !b.is_empty()),
+            media::Got::Moved(to) => u = to,
+        }
+    }
+    None
 }
 
 fn html_esc(s: &str) -> String {
@@ -172,6 +223,137 @@ fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
     (2..1000).map(|i| dir.join(format!("{stem} ({i}).{ext}"))).find(|p| !p.exists()).unwrap_or(p)
 }
 
+/// Politique des articles enregistrés : ni script, ni formulaire envoyé ailleurs, ni adresse de base changée.
+pub const RL_CSP: &str = "default-src 'none'; img-src 'self' data: https: http:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
+
+/// Balises retirées d'un article enregistré (le contenu de `script` part avec elle ; ailleurs le texte reste).
+const RL_DROP: [&str; 8] = ["form", "meta", "base", "iframe", "object", "embed", "link", "script"];
+
+/// Nettoie le HTML d'un article : une vraie lecture des balises, comme le navigateur les lit (nom jusqu'à un espace,
+/// « / » ou « > » ; attributs entre guillemets), pas un remplacement de texte. Les balises de `RL_DROP` disparaissent,
+/// les commentaires et déclarations (`<!…>`, `<?…>`) aussi, et tout « < » qui n'ouvre pas une balise gardée devient
+/// `&lt;` : le résultat relu ne contient aucune balise qui n'était pas une balise gardée.
+pub fn rl_clean(html: &str) -> String {
+    let b = html.as_bytes();
+    let (mut out, mut i, mut text) = (String::with_capacity(html.len()), 0usize, 0usize);
+    let low = html.to_ascii_lowercase();
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        out.push_str(&html[text..i]);
+        let next = b.get(i + 1).copied().unwrap_or(0);
+        let end_tag = next == b'/' && b.get(i + 2).is_some_and(|c| c.is_ascii_alphabetic());
+        if next == b'!' || next == b'?' || (next == b'/' && !end_tag && b.get(i + 2).is_some()) {
+            // commentaire, déclaration, instruction : retirés
+            let stop = if html[i..].starts_with("<!--") { low[i + 4..].find("-->").map(|k| i + 4 + k + 3) } else { html[i..].find('>').map(|k| i + k + 1) };
+            i = stop.unwrap_or(b.len());
+            text = i;
+            continue;
+        }
+        if !(next.is_ascii_alphabetic() || end_tag) {
+            out.push_str("&lt;");
+            i += 1;
+            text = i;
+            continue;
+        }
+        // balise : nom puis attributs, jusqu'au « > » qui la ferme
+        let start = i;
+        let mut j = i + if end_tag { 2 } else { 1 };
+        let name_at = j;
+        while j < b.len() && !matches!(b[j], b' ' | b'\t' | b'\n' | b'\r' | 0x0c | b'/' | b'>') {
+            j += 1;
+        }
+        let name = low[name_at..j].to_string();
+        // états des attributs : 0 avant un nom, 1 nom, 2 après le nom, 3 avant une valeur, 4 « », 5 ' ', 6 sans guillemets
+        let (mut st, mut closed) = (0u8, false);
+        while j < b.len() {
+            let c = b[j];
+            let ws = matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+            j += 1;
+            st = match (st, c) {
+                (4, b'"') | (5, b'\'') => 0,
+                (4, _) => 4,
+                (5, _) => 5,
+                (_, b'>') if st != 4 && st != 5 => {
+                    closed = true;
+                    break;
+                }
+                (6, _) if ws => 0,
+                (6, _) => 6,
+                (3, b'"') => 4,
+                (3, b'\'') => 5,
+                (3, _) if ws => 3,
+                (3, _) => 6,
+                (1 | 2, b'=') => 3,
+                (1, _) if ws => 2,
+                (_, b'/') => 0,
+                (0 | 2, _) if ws => st,
+                _ => 1,
+            };
+        }
+        if !closed {
+            // balise jamais fermée : le navigateur l'ignore, elle part
+            i = b.len();
+            text = i;
+            break;
+        }
+        if RL_DROP.contains(&name.as_str()) {
+            if name == "script" && !end_tag {
+                // son contenu aussi, jusqu'à « </script »
+                j = low[j..].find("</script").map_or(b.len(), |k| j + k);
+            }
+        } else {
+            out.push_str(&html[start..j]);
+        }
+        i = j;
+        text = i;
+    }
+    out.push_str(&html[text.min(html.len())..]);
+    out
+}
+
+/// `https://reading.plume/<id>.html` → `<id>.html` (des chiffres seulement), sinon rien (les images restent servies
+/// par le dossier).
+pub fn rl_page(u: &str) -> Option<String> {
+    let name = u.strip_prefix("https://reading.plume/")?.split(['?', '#']).next()?;
+    let id = name.strip_suffix(".html")?;
+    (!id.is_empty() && id.bytes().all(|c| c.is_ascii_digit())).then(|| name.to_string())
+}
+
+/// Les pages d'articles enregistrés servies par Plume, nettoyées (`rl_clean`) et avec `RL_CSP` en en-tête : les pages
+/// enregistrées par une version précédente aussi.
+pub unsafe fn hook_reading(v: &WebView) {
+    use webview2_com::WebResourceRequestedEventHandler;
+    unsafe {
+        let core = v.webview();
+        let env = v.environment();
+        if core.AddWebResourceRequestedFilter(w!("https://reading.plume/*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT).is_err() {
+            return;
+        }
+        let mut tok = 0i64;
+        let _ = core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(a) = args else { return Ok(()) };
+                let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                a.ResourceContext(&mut ctx)?;
+                let mut u = PWSTR::null();
+                a.Request()?.Uri(&mut u)?;
+                let u = webview2_com::take_pwstr(u);
+                let Some(name) = rl_page(&u).filter(|_| ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT) else { return Ok(()) };
+                let Ok(html) = std::fs::read_to_string(App::rl_dir().join(name)) else { return Ok(()) };
+                let body = rl_clean(&html);
+                let Some(stream) = SHCreateMemStream(Some(body.as_bytes())) else { return Ok(()) };
+                let headers = format!("Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: {RL_CSP}\r\nCache-Control: no-store");
+                a.SetResponse(&env.CreateWebResourceResponse(&stream, 200, w!("OK"), &HSTRING::from(headers))?)?;
+                Ok(())
+            })),
+            &mut tok,
+        );
+    }
+}
+
 const READER_CSS: &str = ":root{color-scheme:light dark;--bg:#fbfaf7;--fg:#1d1d1f;--mut:#6e6e73;--link:#0066cc}@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#e8e8ed;--mut:#98989d;--link:#64a8ff}}html{background:var(--bg);color:var(--fg)}main{max-width:68ch;margin:0 auto;padding:28px 28px 120px;font:20px/1.65 Georgia,'Iowan Old Style',serif}h1{font:700 1.7em/1.2 system-ui,'Segoe UI',sans-serif;margin:.2em 0 .3em}.src{font:14px system-ui;color:var(--mut)}.src a{color:var(--mut)}img,figure{max-width:100%;height:auto;border-radius:10px}a{color:var(--link)}pre{white-space:pre-wrap;font-size:.8em}blockquote{border-left:3px solid var(--mut);margin-left:0;padding-left:1em;color:var(--mut)}";
 
 /// Enregistrement d'un article pour plus tard (#38), hors du fil de l'interface : images téléchargées puis page autonome.
@@ -184,10 +366,7 @@ fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: Str
         if imgs_on
             && n < 40
             && u.starts_with("http")
-            && public_host(&import::host_of(u))
-            && let Ok(b) = update::http_get(u)
-            && !b.is_empty()
-            && b.len() < 8 << 20
+            && let Some(b) = image(u)
         {
             let ext = match b.get(..4) {
                 Some([0x89, b'P', b'N', b'G']) => "png",
@@ -204,10 +383,11 @@ fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: Str
         }
         html = html.replace(&format!("__PLUME_IMG_{n}__"), &src);
     }
+    let html = rl_clean(&html);
     let (t, u) = (str_of(&v["t"]), str_of(&v["u"]));
     let site = import::host_of(&u);
     let page = format!(
-        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self' data: https: http:; style-src 'unsafe-inline'\"><title>{te}</title><style>{READER_CSS}</style></head><body><main><p class=\"src\"><a href=\"{ue}\">{se}</a> · {date}</p><h1>{te}</h1>{html}</main></body></html>",
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta http-equiv=\"Content-Security-Policy\" content=\"{RL_CSP}\"><title>{te}</title><style>{READER_CSS}</style></head><body><main><p class=\"src\"><a href=\"{ue}\">{se}</a> · {date}</p><h1>{te}</h1>{html}</main></body></html>",
         lang = html_esc(&str_of(&v["lang"])),
         te = html_esc(&t),
         ue = html_esc(&u),
@@ -323,22 +503,30 @@ impl App {
         let snooze = FOCUS.read().ok().and_then(|f| f.as_ref().map(|f| f.snooze.clone())).unwrap_or_default();
         *FOCUS.write().unwrap() = (phase == "focus").then(|| Focus { sites: strs(&self.cfg["focusSites"]), snooze });
         self.focus = json!({"phase": phase, "end": end});
-        // minuteur : un fil qui dort jusqu'à la fin de la phase
+        // minuteur : un fil qui regarde l'heure de fin (le temps passé en veille compte aussi)
         let (g, p) = (self.focus_gen, self.proxy.clone());
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(mins * 60_000));
+            while let Some(left) = end.checked_sub(now_ms()).filter(|l| *l > 0) {
+                std::thread::sleep(Duration::from_millis(left.min(5000)));
+            }
             let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| app.focus_next(g))));
         });
         if phase == "focus" {
-            // onglets déjà ouverts sur un site bloqué : page de blocage
-            let ids: Vec<u32> =
-                self.tabs.iter().filter(|t| t.view.is_some() && t.url.starts_with("http") && focus_blocked(&import::host_of(&t.url))).map(|t| t.id).collect();
-            for id in ids {
-                let u = self.idx(id).map(|i| self.tabs[i].url.clone()).unwrap_or_default();
-                self.focus_block(id, &u);
-            }
+            // onglets déjà ouverts sur un site bloqué, dans chaque fenêtre : page de blocage
+            let blocked = |t: &Tab| t.view.is_some() && t.url.starts_with("http") && focus_blocked(&import::host_of(&t.url));
+            self.in_every_window(|app| {
+                let on: Vec<(u32, String)> = app.tabs.iter().filter(|t| blocked(t)).map(|t| (t.id, t.url.clone())).collect();
+                for (id, u) in on {
+                    app.focus_block(id, &u);
+                }
+                // (those of the spaces not on screen are loaded, and blocked, when their space shows)
+                for t in app.x.stash.iter_mut().flat_map(|s| s.1.iter_mut()).filter(|t| blocked(t)) {
+                    t.view = None;
+                    t.still();
+                }
+            });
         }
-        self.push();
+        self.push_all();
     }
 
     fn focus_next(&mut self, g: u64) {
@@ -354,13 +542,22 @@ impl App {
         self.focus_gen += 1;
         self.focus = Value::Null;
         *FOCUS.write().unwrap() = None;
-        self.push();
+        self.push_all();
     }
 
     /// Navigation vers un site bloqué : la page de blocage la remplace.
     pub fn focus_block(&mut self, id: u32, url: &str) {
-        let Some(i) = self.idx(id) else { return };
         let end = self.focus["end"].as_u64().unwrap_or(0);
+        let Some(i) = self.idx(id) else {
+            // le coup d'œil : la même page, sans « 5 minutes de plus » ; « Retour » le ferme
+            if let Some(v) = self.x.peek.as_ref().filter(|_| self.x.peek_id == id) {
+                let html = block_page(url, &import::host_of(url), end, false, crate::i18n::tr, self.lang()).replace("'focus-close'", "'peek-close'");
+                unsafe {
+                    let _ = v.webview().NavigateToString(&HSTRING::from(html));
+                }
+            }
+            return;
+        };
         let html = block_page(url, &import::host_of(url), end, self.cfg["focusSnooze"] != false, crate::i18n::tr, self.lang());
         // la barre garde l'adresse du site en pause (la page de blocage est un document about:blank de Plume)
         self.tabs[i].focus_url = Some(url.to_string());
@@ -688,6 +885,26 @@ impl App {
 mod tests {
     use super::*;
 
+    /// The images of a saved article: public addresses only, whatever the way the address is written.
+    #[test]
+    fn article_images_come_from_public_addresses_only() {
+        for h in ["127.0.0.1", "[::1]", "[::]", "[::ffff:127.0.0.1]", "[::ffff:c0a8:101]:8080", "[64:ff9b::a00:1]", "[2002:c0a8:1::]", "[fd00::1]", "[fe80::1]"]
+        {
+            assert!(!public_host(h), "{h}");
+        }
+        for h in ["10.0.0.1:80", "0.1.2.3", "100.64.0.1", "169.254.169.254", "198.18.0.1", "224.0.0.1", "255.255.255.255", "localhost", "nas.local", "router"] {
+            assert!(!public_host(h), "{h}");
+        }
+        for h in ["example.com", "93.184.216.34", "[2606:2800:220:1:248:1893:25c8:1946]", "[::ffff:93.184.216.34]:443"] {
+            assert!(public_host(h), "{h}");
+        }
+        // names are looked up: these lead to this PC (no request leaves it)
+        for u in ["http://0x7f.1/a.png", "http://127.1/", "https://user@example.com/", "http://example.com\\@127.0.0.1/", "file:///c:/x", "http://"] {
+            assert!(!public_url(u), "{u}");
+        }
+        assert!(public_url("https://93.184.216.34/a.png"));
+    }
+
     #[test]
     fn focus_list_matching_and_snooze() {
         *FOCUS.write().unwrap() = Some(Focus { sites: vec!["youtube.com".into(), "x.com".into()], snooze: vec![] });
@@ -700,6 +917,42 @@ mod tests {
         assert!(!focus_blocked("x.com"));
         *FOCUS.write().unwrap() = None;
         assert!(!focus_blocked("youtube.com"));
+    }
+
+    #[test]
+    fn saved_articles_keep_no_dangerous_tag() {
+        let c = |h: &str| rl_clean(h);
+        assert_eq!(c("<p>a <b>b</b></p>"), "<p>a <b>b</b></p>");
+        assert_eq!(c("<form action=https://e.test><input name=x></form>"), "<input name=x>");
+        assert_eq!(c("<FoRm/><META http-equiv=refresh content='0;url=https://e.test'><base href=//e.test><link rel=x href=y>t"), "t");
+        assert_eq!(c("<script>alert(1)</script>x<SCRIPT src=a></SCRIPT>y"), "xy");
+        assert_eq!(c("<iframe src=x>i</iframe><object data=x>o</object><embed src=x>"), "io");
+        // nesting and joining: a removed tag never lets the text around it form a new tag
+        assert_eq!(c("<<script></script>script>alert(1)"), "&lt;script>alert(1)");
+        assert_eq!(c("<scr<script>ipt>"), "<scr<script>ipt>"); // one unknown element named "scr<script", as the browser reads it
+        assert_eq!(c("<<form>form action=x>"), "&lt;form action=x>");
+        // quotes: a ">" inside a quoted value does not end the tag; a quote inside a name does not start a value
+        assert_eq!(c(r#"<a title=">"><form>z"#), r#"<a title=">">z"#);
+        assert_eq!(c(r#"<a b"c><form>z"#), r#"<a b"c>z"#);
+        assert_eq!(c("<img alt='<form>' src=x>"), "<img alt='<form>' src=x>");
+        // comments, declarations, unclosed tags, stray "<"
+        assert_eq!(c("a<!-- <form> -->b<!doctype html>c<?x?>d"), "abcd");
+        assert_eq!(c("1 < 2 <3 </ x> <form"), "1 &lt; 2 &lt;3  ");
+        assert_eq!(c("é<p title=ü>ö</p>"), "é<p title=ü>ö</p>");
+        assert_eq!(rl_page("https://reading.plume/1734.html"), Some("1734.html".into()));
+        assert_eq!(rl_page("https://reading.plume/1734/0.png"), None);
+        assert_eq!(rl_page("https://reading.plume/..%2Fx.html"), None);
+    }
+
+    #[test]
+    fn a_saved_article_page_has_no_form_and_a_strict_policy() {
+        let dir = std::env::temp_dir().join(format!("plume-rl-test-{}", std::process::id()));
+        let v = json!({"html": "<p>t</p><form action='https://e.test'><input></form><meta http-equiv=refresh content='0;url=https://e.test'>", "t": "T", "u": "https://a.test/x"});
+        rl_write(dir.clone(), 7, v, false, "2026-12-16".into()).unwrap();
+        let page = std::fs::read_to_string(dir.join(format!("{}.html", 7))).unwrap();
+        assert!(!page.contains("<form") && !page.contains("refresh"), "{page}");
+        assert!(page.contains("form-action 'none'; base-uri 'none'"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

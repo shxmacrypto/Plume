@@ -218,6 +218,21 @@ mod tests {
         assert_eq!(q("(x)", true, true, false).all(&d, 10, false).len(), 1);
     }
 
+    /// "Replace all" in a file of one long line: 50,000 matches took minutes (the line was copied for each).
+    #[test]
+    fn replace_all_in_one_long_line_is_quick() {
+        let text = format!("{},", "x".repeat(39)).repeat(50_000);
+        for (m, with) in [(q(",", true, false, false), "; "), (q("(,)", true, false, true), "$1 ")] {
+            let mut d = Doc::new(&text);
+            let t = std::time::Instant::now();
+            assert_eq!(replace_all(&mut d, &m, with), 50_000);
+            assert_eq!(d.chars(), 41 * 50_000);
+            d.undo();
+            assert!(d.text() == text && !d.can_undo(), "one step");
+            assert!(t.elapsed().as_secs_f32() < 20.0, "{:?}", t.elapsed());
+        }
+    }
+
     #[test]
     fn next_and_prev_wrap_around() {
         let d = Doc::new("one two\nthree two\nfour");

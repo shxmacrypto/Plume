@@ -20,8 +20,14 @@ pub struct Bgra {
     pub px: Vec<u8>,
 }
 
-/// Larger pictures are not kept (about 16 000 × 16 000).
-const MAX_PIXELS: u64 = 256 * 1024 * 1024;
+/// Larger pictures are not kept: 64 Mi pixels (8192 × 8192; an 8K screen is half of it) is 256 MB of pixels,
+/// and any app can put a picture of any size on the clipboard.
+pub const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+
+/// Whether a picture of this size is decoded at all (checked before its pixels are made).
+fn fits(w: u32, h: u32) -> bool {
+    w > 0 && h > 0 && w as u64 * h as u64 <= MAX_PIXELS
+}
 /// The thumbnail's longest side.
 pub const THUMB: u32 = 320;
 
@@ -62,7 +68,7 @@ fn pixels(f: &IWICImagingFactory, src: &IWICBitmapSource) -> Option<Bgra> {
         conv.Initialize(src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
         let (mut w, mut h) = (0u32, 0u32);
         conv.GetSize(&mut w, &mut h).ok()?;
-        if w == 0 || h == 0 || w as u64 * h as u64 > MAX_PIXELS {
+        if !fits(w, h) {
             return None;
         }
         let mut px = vec![0u8; w as usize * h as usize * 4];
@@ -183,6 +189,17 @@ pub fn thumb_png(b: &Bgra) -> Option<Vec<u8>> {
     }
 }
 
+/// The same picture in another size.
+pub fn resized(b: &Bgra, w: u32, h: u32) -> Option<Bgra> {
+    let f = wic()?;
+    let bmp = bitmap(&f, b)?;
+    unsafe {
+        let scaler = f.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&bmp, w.max(1), h.max(1), WICBitmapInterpolationModeFant).ok()?;
+        pixels(&f, &scaler.cast().ok()?)
+    }
+}
+
 /// Pixels as a clipboard DIB: a BITMAPINFOHEADER, 32 bits, rows from the bottom.
 pub fn to_dib(b: &Bgra) -> Vec<u8> {
     let row = b.w as usize * 4;
@@ -238,6 +255,18 @@ pub fn sample(w: u32, h: u32, hue: u8) -> Bgra {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture any app can put on the clipboard is not made into pixels when it is huge (1 GB of them for 16 000 ×
+    /// 16 000): an 8K screen, or three 4K ones side by side, still is.
+    #[test]
+    fn huge_pictures_are_refused_before_decoding() {
+        assert!(fits(7680, 4320));
+        assert!(fits(3 * 3840, 2160));
+        assert!(fits(8192, 8192));
+        assert!(!fits(10_000, 10_000));
+        assert!(!fits(16_000, 16_000));
+        assert!(!fits(0, 10));
+    }
 
     #[test]
     fn png_round_trip_and_thumb() {

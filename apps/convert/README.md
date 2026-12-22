@@ -4,11 +4,13 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 
 ## What it does
 
-- **Drop zone** and **Add files** (Ctrl+O): videos, sounds and pictures, or whole folders. Files given on the command
+- **Drop zone**, **Add files** (Ctrl+O) and Ctrl+V on files copied in Explorer: videos, sounds and pictures, or whole folders. Files given on the command
   line (or by the Explorer menu) join the queue of the window already open.
-- **Queue**: one file at a time, with a progress bar, the time left, cancel one or all, retry, open the result in
-  Explorer, clear the finished ones.
-- **Presets**, one click each:
+- **Queue**: one file at a time, with a progress bar, the time left, cancel one or all, retry, the size
+  before and after, open the result or show it in Explorer, clear the finished ones. When all is over the window says
+  what was gained, and the taskbar button flashes if you are elsewhere.
+- **Presets**, one click each. Only those that can make something of the files are shown, and a fitting one is chosen
+  when the last one used cannot (photos dropped after a video: *Images*):
   - **For phone**: MP4, H.264 + AAC, at most 1080p, fast start.
   - **For Discord**: stays under 10, 25 or 50 MB. Two passes at a bitrate worked out from the length; if the result
     is still too big, it tries again a little smaller.
@@ -26,6 +28,10 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
     MP3, Opus, FLAC, copy, none), resolution, frame rate, quality or bitrate, audio bitrate, sample rate.
 - **Graphics card encoding**: NVIDIA NVENC, Intel Quick Sync or AMD AMF, found by a half-second test encode. When
   the card's encoder fails, the same job runs again on the processor by itself.
+- **Folders**: the videos, sounds and pictures of a dropped folder and its sub-folders are added (at most 5,000); in a
+  chosen results folder they keep the same sub-folders.
+- HDR films are brought to ordinary colours when they are encoded again; the cover of a song follows to MP3, M4A and
+  FLAC; the PC does not fall asleep during a conversion, and closing the window meanwhile asks first.
 - **Output**: next to the original, or in a chosen folder, named `name (converted).ext`. Nothing is ever
   overwritten: the name is taken by creating the file first, and `(converted 2)`, `(converted 3)`… follow. A
   cancelled or failed job removes only what it created.
@@ -51,12 +57,20 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 
 ## What goes online
 
-Only the FFmpeg download, the first time a video or a sound is converted (or with "Download now" in the settings):
+Only the FFmpeg download: right after Plume Convert is installed from Plume Suite (Plume Suite runs
+`plume-convert.exe --install-tools`, this app's own download below; on a metered connection only after a second
+click there; an install by PlumeSetup.exe, winget or an update downloads nothing), otherwise the first time a video or
+a sound is converted (or with "Download now" in the settings):
 gyan.dev's FFmpeg 9.1 "essentials" build, pinned in `tools.rs` to
 `https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` (about 115 MB) and to
 its published SHA-256: the archive is checked in memory and refused (nothing written) when it differs. From it `ffmpeg.exe` and
-`ffprobe.exe` are taken into `%LOCALAPPDATA%\Plume\tools`. That folder is shared with Plume Web and Plume Music:
-what is already there is reused and never replaced. Files are never uploaded anywhere.
+`ffprobe.exe` are taken into `%LOCALAPPDATA%\Plume\tools`. That folder is shared with Plume Web, Plume Music and
+Plume Cut: what is already there is reused and never replaced, and two programs never fetch it at the same time (a
+lock in that folder, freed by Windows even if a program crashes). Files are never uploaded anywhere.
+
+`plume-convert.exe --install-tools [--check]` (no window): fetches FFmpeg when it is missing and says each step on its
+output; exit code 0 when it is there, 2 connection, 3 not the expected file, 4 disk, 10 missing (`--check`). The lines
+and codes are in `crates/plume-update/src/tools.rs`.
 
 ## Data
 
@@ -92,6 +106,7 @@ with these environment variables:
 | `PLUME_CONVERT_NOACTIVATE` | the window opens without taking the focus |
 | `PLUME_CONVERT_DIR` | settings folder instead of `%LOCALAPPDATA%\Plume\Convert` |
 | `PLUME_TOOLS_DIR` | FFmpeg folder instead of `%LOCALAPPDATA%\Plume\tools` |
+| `PLUME_TEST_FFMPEG_URL`, `PLUME_TEST_FFMPEG_SHA256` | a local server's archive and its SHA-256 instead of the pinned ones (test build only) |
 | `PLUME_CONVERT_REG_ROOT` | registry root for the Explorer menu (a test build writes nowhere else) |
 | `PLUME_TEST_FILES`, `PLUME_TEST_FOLDER` | answers of the Add files / folder dialogs in a test build |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | language and theme when the settings say "System" |

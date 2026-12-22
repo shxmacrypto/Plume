@@ -8,6 +8,126 @@
    "fr": "Accueil"
   },
   {
+   "id": 618,
+   "en": "Find in this list",
+   "fr": "Chercher dans cette liste"
+  },
+  {
+   "id": 619,
+   "en": "Sort by",
+   "fr": "Trier par"
+  },
+  {
+   "id": 620,
+   "en": "Playlist order",
+   "fr": "Ordre de la playlist"
+  },
+  {
+   "id": 621,
+   "en": "Artist and album",
+   "fr": "Artiste et album"
+  },
+  {
+   "id": 622,
+   "en": "Songs are moved in the playlist's own order: clear the search and the sorting first.",
+   "fr": "Les titres se déplacent dans l'ordre de la playlist : effacez d'abord la recherche et le tri."
+  },
+  {
+   "id": 623,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 624,
+   "en": "Removed from {s}",
+   "fr": "Retiré de {s}"
+  },
+  {
+   "id": 625,
+   "en": "{s}: the songs are back.",
+   "fr": "{s} : les titres sont de retour."
+  },
+  {
+   "id": 626,
+   "en": "Removed from the queue",
+   "fr": "Retiré de la file"
+  },
+  {
+   "id": 627,
+   "en": "Queue cleared",
+   "fr": "File vidée"
+  },
+  {
+   "id": 628,
+   "en": "Back in the queue",
+   "fr": "De retour dans la file"
+  },
+  {
+   "id": 629,
+   "en": "Undo a move, or put back songs taken out",
+   "fr": "Annuler un déplacement, ou remettre les titres retirés"
+  },
+  {
+   "id": 630,
+   "en": "Show the names",
+   "fr": "Afficher les noms"
+  },
+  {
+   "id": 631,
+   "en": "Hide the names",
+   "fr": "Masquer les noms"
+  },
+  {
+   "id": 632,
+   "en": "Place in the song",
+   "fr": "Position dans le titre"
+  },
+  {
+   "id": 633,
+   "en": "Mute",
+   "fr": "Couper le son"
+  },
+  {
+   "id": 634,
+   "en": "One word at a time",
+   "fr": "Un mot à la fois"
+  },
+  {
+   "id": 635,
+   "en": "Pink",
+   "fr": "Rose"
+  },
+  {
+   "id": 636,
+   "en": "Teal",
+   "fr": "Bleu-vert"
+  },
+  {
+   "id": 637,
+   "en": "Blue",
+   "fr": "Bleu"
+  },
+  {
+   "id": 638,
+   "en": "Green",
+   "fr": "Vert"
+  },
+  {
+   "id": 639,
+   "en": "Orange",
+   "fr": "Orange"
+  },
+  {
+   "id": 640,
+   "en": "Violet",
+   "fr": "Violet"
+  },
+  {
+   "id": 641,
+   "en": "White",
+   "fr": "Blanc"
+  },
+  {
    "id": 578,
    "en": "Phone",
    "fr": "Téléphone"
@@ -530,7 +650,7 @@
   {
    "id": 30,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 31,
@@ -1068,11 +1188,6 @@
    "fr": "Celle de la pochette"
   },
   {
-   "id": 126,
-   "en": "Now playing background",
-   "fr": "Fond de « En cours »"
-  },
-  {
    "id": 127,
    "en": "Animated GIF",
    "fr": "GIF animé"
@@ -1426,11 +1541,6 @@
    "id": 193,
    "en": "Move the selected songs in their playlist",
    "fr": "Déplacer les titres sélectionnés dans leur playlist"
-  },
-  {
-   "id": 194,
-   "en": "Undo the last move",
-   "fr": "Annuler le dernier déplacement"
   },
   {
    "id": 195,
@@ -2475,17 +2585,17 @@
   {
    "id": 401,
    "en": "Today's free translations are used up. Try again tomorrow, or add a DeepL key in Settings.",
-   "fr": "Les traductions gratuites du jour sont épuisées. Réessayez demain, ou ajoutez une clé DeepL dans les Paramètres."
+   "fr": "Les traductions gratuites du jour sont épuisées. Réessayez demain, ou ajoutez une clé DeepL dans les Réglages."
   },
   {
    "id": 402,
    "en": "Your DeepL key has no characters left this month. Remove it in Settings to use the free service.",
-   "fr": "Votre clé DeepL n'a plus de caractères ce mois-ci. Retirez-la dans les Paramètres pour utiliser le service gratuit."
+   "fr": "Votre clé DeepL n'a plus de caractères ce mois-ci. Retirez-la dans les Réglages pour utiliser le service gratuit."
   },
   {
    "id": 403,
    "en": "DeepL refused the key. Check it in Settings.",
-   "fr": "DeepL a refusé la clé. Vérifiez-la dans les Paramètres."
+   "fr": "DeepL a refusé la clé. Vérifiez-la dans les Réglages."
   },
   {
    "id": 404,
@@ -2891,6 +3001,151 @@
    "id": 557,
    "en": "Send",
    "fr": "Envoyer"
+  },
+  {
+   "id": 642,
+   "en": "Open a playlist file (M3U8)…",
+   "fr": "Ouvrir un fichier de playlist (M3U8)…"
+  },
+  {
+   "id": 643,
+   "en": "There is no playlist to read in this file.",
+   "fr": "Il n'y a pas de playlist à lire dans ce fichier."
+  },
+  {
+   "id": 644,
+   "en": "None of the songs of this playlist file were found on this PC.",
+   "fr": "Aucun titre de ce fichier de playlist n'a été trouvé sur ce PC."
+  },
+  {
+   "id": 645,
+   "en": "Save as a playlist file (M3U8)…",
+   "fr": "Enregistrer en fichier de playlist (M3U8)…"
+  },
+  {
+   "id": 646,
+   "en": "Playlist file saved",
+   "fr": "Fichier de playlist enregistré"
+  },
+  {
+   "id": 647,
+   "en": "Playlist file saved, without {n} songs that are not on this PC any more",
+   "fr": "Fichier de playlist enregistré, sans {n} titres qui ne sont plus sur ce PC"
+  },
+  {
+   "id": 648,
+   "en": "The file could not be written there.",
+   "fr": "Impossible d'écrire le fichier à cet endroit."
+  },
+  {
+   "id": 649,
+   "en": "Edit song info",
+   "fr": "Modifier les infos du titre"
+  },
+  {
+   "id": 650,
+   "en": "Waiting for the connection…",
+   "fr": "En attente de la connexion…"
+  },
+  {
+   "id": 651,
+   "en": "The file is read-only or open in another program: it was left as it was.",
+   "fr": "Le fichier est en lecture seule ou ouvert dans un autre programme : il est resté tel quel."
+  },
+  {
+   "id": 652,
+   "en": "The disk is full: the file was left as it was.",
+   "fr": "Le disque est plein : le fichier est resté tel quel."
+  },
+  {
+   "id": 653,
+   "en": "The information of this kind of file cannot be changed.",
+   "fr": "Les infos de ce type de fichier ne peuvent pas être modifiées."
+  },
+  {
+   "id": 654,
+   "en": "The change did not go well: the file was left as it was.",
+   "fr": "La modification s'est mal passée : le fichier est resté tel quel."
+  },
+  {
+   "id": 655,
+   "en": "Choose a picture…",
+   "fr": "Choisir une image…"
+  },
+  {
+   "id": 656,
+   "en": "This picture cannot be used (PNG, JPEG, GIF or BMP, 12 MB at most).",
+   "fr": "Cette image ne peut pas servir (PNG, JPEG, GIF ou BMP, 12 Mo au plus)."
+  },
+  {
+   "id": 657,
+   "en": "Changed: {a} songs. Not changed: {b}.",
+   "fr": "Titres modifiés : {a}. Non modifiés : {b}."
+  },
+  {
+   "id": 658,
+   "en": "Song info saved",
+   "fr": "Infos du titre enregistrées"
+  },
+  {
+   "id": 659,
+   "en": "Written in the file itself: every player shows it.",
+   "fr": "Écrit dans le fichier lui-même : tous les lecteurs l'affichent."
+  },
+  {
+   "id": 660,
+   "en": "Only what you change is written, in each of them.",
+   "fr": "Seul ce que vous changez est écrit, dans chacun."
+  },
+  {
+   "id": 661,
+   "en": "Saving…",
+   "fr": "Enregistrement…"
+  },
+  {
+   "id": 662,
+   "en": "Keep the picture",
+   "fr": "Garder l'image"
+  },
+  {
+   "id": 663,
+   "en": "Remove the picture",
+   "fr": "Retirer l'image"
+  },
+  {
+   "id": 664,
+   "en": "Year",
+   "fr": "Année"
+  },
+  {
+   "id": 665,
+   "en": "Track number",
+   "fr": "Numéro de piste"
+  },
+  {
+   "id": 666,
+   "en": "Several values",
+   "fr": "Plusieurs valeurs"
+  },
+  {
+   "id": 667,
+   "en": "No connection: this song goes on as soon as it is back.",
+   "fr": "Pas de connexion : ce titre reprend dès qu'elle revient."
+  },
+  {
+   "id": 668,
+   "en": "Several songs in a row could not be played: {s}",
+   "fr": "Plusieurs titres de suite n'ont pas pu être lus : {s}"
+  },
+  {
+   "id": 669,
+   "en": "Songs added, renamed or deleted there show here by themselves.",
+   "fr": "Les titres ajoutés, renommés ou supprimés là apparaissent ici tout seuls."
+  },
+  {
+   "id": 670,
+   "en": "This PC cannot read Opus songs: Windows' own decoder is missing.",
+   "fr": "Ce PC ne peut pas lire les titres Opus : le décodeur de Windows est absent."
   },
   {
    "id": 467,

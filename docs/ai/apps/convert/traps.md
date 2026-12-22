@@ -1,0 +1,22 @@
+# apps/convert: traps and invariants
+
+Read this when something looks odd in Plume Convert, or before changing naming, cancelling, FFmpeg download or the command lines.
+
+1. **Nothing is ever overwritten.** The output name is taken by creating the empty file (`create_new`) or folder first; FFmpeg's `-y` then only writes into the file this job reserved. Do not compute a name and let FFmpeg create it. (Module comment of `src/naming.rs`, test `never_overwrites`.)
+2. **A failed or cancelled job removes only what it reserved** (`remove_made`), retrying for 2 s because an antivirus or the indexer may hold the file (doc comment, test `a_file_held_for_a_moment_is_still_removed`).
+3. **Closing the window waits up to 10 s for the running job to clean up**, else a half-written file would look like a result (comment in `Event::Close`).
+4. **The FFmpeg archive is checked in memory before anything is written**; a refused download leaves nothing (comment in `install_steps`, test `wrong_hash_is_refused_and_nothing_is_kept`). Programs already in the tools folder are reused and never replaced, even unpinned ones from older versions.
+5. **Four apps pin the same FFmpeg** (Convert, Cut, Music, Web share the tools folder): change all four constants together (test `every_app_pins_the_same_ffmpeg`).
+6. **Size targets never use the graphics card**: hardware encoders do not hit an exact bitrate (`plan` Discord branch uses `None` for `hw`; test `discord_two_pass`).
+7. **Hardware failure is not an error**: the job reruns in software once (`queue::encode`). A test that forces hardware must expect two runs.
+8. **`%` in a folder name must be doubled** in numbered image patterns, or FFmpeg treats it as a placeholder (`numbered`, test `percent_in_folder_names`). Plain input and output file names are not patterns.
+9. **A cover picture in a song is not a video** (`attached_pic` skipped in `parse_probe`); rotation metadata swaps width and height, so sizes are "as shown". The cover is carried along only by the audio preset (`Info.cover`).
+10. **Animated GIF input is a video**, not a picture (`is_picture` has no `gif`).
+11. **Pictures go through WIC, not FFmpeg**, except WebP output (FFmpeg from a temp PNG). Images to PNG/JPEG/BMP/TIFF/ICO work without FFmpeg installed.
+12. **Specs are fixed when "Convert" is clicked**: changing the preset afterwards does not affect Waiting items; Retry reuses the old spec.
+13. **Explorer starts one process per file**: the `PlumeConvertStarting` mutex and the 30 × 100 ms window search gather them; `PLUME_CONVERT_TEST_PORT` skips this.
+14. **Test builds never write the real Explorer key**: without `PLUME_CONVERT_REG_ROOT` the verb install fails with "no test key set" (`shell::root`).
+15. **Discord MB are decimal** (`target_bytes`: 1 MB = 1 000 000 bytes), with 5 % kept for the container.
+16. **The x264 pass log lives in `%TEMP%`** with a per-process counter; `clean_passlog` deletes only files starting with that exact name followed by `-`.
+17. **Every road that encodes a picture needs the tone mapping of `Hdr::filter`**: a new preset that forgets it gives grey films from an iPhone.
+18. **A file's place in its folder is fixed when it is added** (`Item.sub`): it only matters when a results folder is chosen.

@@ -3,6 +3,36 @@
  "kind": "tr",
  "items": [
   {
+   "id": 173,
+   "en": "No video, sound or picture in this folder",
+   "fr": "Ni vidéo, ni son, ni image dans ce dossier"
+  },
+  {
+   "id": 174,
+   "en": "Too many files: the first {n} were added",
+   "fr": "Trop de fichiers : les {n} premiers ont été ajoutés"
+  },
+  {
+   "id": 175,
+   "en": "Files are still being converted",
+   "fr": "Des fichiers sont encore en cours de conversion"
+  },
+  {
+   "id": 176,
+   "en": "Closing now stops it: what is not finished is not made.",
+   "fr": "Fermer maintenant arrête tout : ce qui n'est pas fini ne sera pas fait."
+  },
+  {
+   "id": 177,
+   "en": "Keep converting",
+   "fr": "Continuer la conversion"
+  },
+  {
+   "id": 178,
+   "en": "Stop and close",
+   "fr": "Arrêter et fermer"
+  },
+  {
    "id": 0,
    "en": "For phone",
    "fr": "Pour téléphone"
@@ -553,9 +583,79 @@
    "fr": "Convertir avec Plume"
   },
   {
+   "id": 158,
+   "en": "Files",
+   "fr": "Fichiers"
+  },
+  {
+   "id": 159,
+   "en": "1 file",
+   "fr": "1 fichier"
+  },
+  {
+   "id": 160,
+   "en": "{n} files",
+   "fr": "{n} fichiers"
+  },
+  {
+   "id": 161,
+   "en": "1 file converted",
+   "fr": "1 fichier converti"
+  },
+  {
+   "id": 162,
+   "en": "{n} files converted",
+   "fr": "{n} fichiers convertis"
+  },
+  {
+   "id": 163,
+   "en": "{n} of {all} done",
+   "fr": "{n} sur {all} terminés"
+  },
+  {
+   "id": 164,
+   "en": "What do you want?",
+   "fr": "Que voulez-vous ?"
+  },
+  {
+   "id": 165,
+   "en": "This needs a picture",
+   "fr": "Il faut une image"
+  },
+  {
+   "id": 166,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 167,
+   "en": "Show in folder",
+   "fr": "Afficher dans le dossier"
+  },
+  {
+   "id": 168,
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 169,
+   "en": "Remove from the list",
+   "fr": "Retirer de la liste"
+  },
+  {
+   "id": 170,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 171,
+   "en": "or paste copied files with Ctrl+V",
+   "fr": "ou collez des fichiers copiés avec Ctrl+V"
+  },
+  {
    "id": 110,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 111,
@@ -648,9 +748,9 @@
    "fr": "Installé dans {path}"
   },
   {
-   "id": 129,
-   "en": "Downloaded the first time a video or a sound is converted (about 100 MB).",
-   "fr": "Téléchargé à la première conversion d'une vidéo ou d'un son (environ 100 Mo)."
+   "id": 156,
+   "en": "Downloaded the first time a video or a sound is converted (about 120 MB).",
+   "fr": "Téléchargé à la première conversion d'une vidéo ou d'un son (environ 120 Mo)."
   },
   {
    "id": 130,
@@ -663,9 +763,9 @@
    "fr": "Télécharger maintenant"
   },
   {
-   "id": 132,
-   "en": "Plume Convert works on this PC: your files are never uploaded. The only download is FFmpeg, from gyan.dev.",
-   "fr": "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis gyan.dev."
+   "id": 157,
+   "en": "Plume Convert works on this PC: your files are never uploaded. The only download is FFmpeg, from GitHub.",
+   "fr": "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis GitHub."
   },
   {
    "id": 133,
@@ -726,6 +826,11 @@
    "id": 144,
    "en": "Too long to fit in that size",
    "fr": "Trop long pour tenir dans cette taille"
+  },
+  {
+   "id": 172,
+   "en": "Still too big after 3 tries",
+   "fr": "Encore trop lourd après 3 essais"
   },
   {
    "id": 145,

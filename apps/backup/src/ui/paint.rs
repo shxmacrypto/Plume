@@ -1,17 +1,23 @@
-//! Drawing: the title bar, the side bar, and each view, from the state in `App`. Every clickable element is
-//! registered in `hits` with its `Id` as it is drawn.
+//! Drawing: the frame, the plans, the editor of a plan, the settings, the dialogs, with the shared controls of
+//! plume-ui (`parts`). Every clickable element is registered in `hits` with its `Id` as it is drawn. The restore page
+//! is in `restore_view`.
 
-use super::{App, Browse, Field, Id, LANG_ROW, View, ZONES, Zone, lang_choices, lang_index, percent};
+use super::{
+    App, Field, Id, MenuKind, State, View, ZONES, Zone, lang_choices, lang_index, percent,
+    status::{self, Facts},
+};
 use crate::{
-    engine::{self, Fail, Kind, Mode, Phase, Plan, Schedule},
+    engine::{self, Fail, Mode, Phase, Plan, Schedule},
     i18n::{self, fill, tr},
     sys::{self, Place},
 };
 use plume_ui::{
-    Align, Canvas, Color, EditStyle, Font, PaintCx, Rect,
+    Align, Btn, Canvas, Color, EditStyle, Font, PaintCx, Rect, Role, St, Tone,
     icons::{self, Icon, Part::P},
-    m, rect,
+    parts::{self, MenuItem, PAGE_PAD, Word, word},
+    pt, rect,
 };
+use std::sync::atomic::Ordering;
 use windows::{
     Win32::Graphics::Imaging::{
         GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeMedianCut,
@@ -21,25 +27,25 @@ use windows::{
 };
 
 const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-backup-256.png");
-const SIDE: f32 = 212.0;
+/// Inside a card.
+pub const PAD: f32 = 18.0;
+/// A row of a settings card.
+const ROW: f32 = 60.0;
+/// The widest a page gets.
+const WIDE: f32 = 920.0;
 
 /// A box with an arrow going up into it: backing up.
-const I_BACKUP: Icon =
+pub const I_BACKUP: Icon =
     Icon { name: "bk_backup", vb: 16.0, parts: &[P("M8 10V2.8M5.2 5.6 8 2.8l2.8 2.8"), P("M2.5 9v3.2a1.3 1.3 0 0 0 1.3 1.3h8.4a1.3 1.3 0 0 0 1.3-1.3V9")] };
 /// A clock going backwards: restoring.
-const I_HISTORY: Icon = Icon { name: "bk_history", vb: 16.0, parts: &[P("M2.8 8a5.2 5.2 0 1 0 1.6-3.8"), P("M2.6 2.6v2.8h2.8"), P("M8 5.2V8l2 1.3")] };
+pub const I_HISTORY: Icon = Icon { name: "bk_history", vb: 16.0, parts: &[P("M2.8 8a5.2 5.2 0 1 0 1.6-3.8"), P("M2.6 2.6v2.8h2.8"), P("M8 5.2V8l2 1.3")] };
 const I_STOP: Icon = Icon { name: "bk_stop", vb: 16.0, parts: &[P("M4.5 4.5h7v7h-7z")] };
 const I_MINUS: Icon = Icon { name: "bk_minus", vb: 16.0, parts: &[P("M3.5 8h9")] };
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Style {
-    Plain,
-    Accent,
-    Red,
-}
+const I_WARN: Icon = Icon { name: "bk_warn", vb: 16.0, parts: &[P("M8 2.4 14.2 13H1.8z"), P("M8 6.4v3.2M8 11.4v.1")] };
+const I_PAUSE: Icon = Icon { name: "bk_pause", vb: 16.0, parts: &[P("M5.5 3.5v9M10.5 3.5v9")] };
 
 /// `text` cut in its middle ("C:\Users\…\Documents\report.txt") until it fits `w`: the end of a path stays seen.
-fn fit_middle(c: &mut Canvas, text: &str, font: Font, w: f32) -> String {
+pub fn fit_middle(c: &mut Canvas, text: &str, font: Font, w: f32) -> String {
     if c.text_width(text, font) <= w {
         return text.to_string();
     }
@@ -98,9 +104,17 @@ fn days_text(d: u32, zero: &'static str) -> String {
     if d == 0 { tr(zero).into() } else { fill(tr("{} days"), &[&d.to_string()]) }
 }
 
+fn place_icon(p: &Plan) -> &'static Icon {
+    match sys::place(&p.dest) {
+        Place::Removable => &icons::DRIVE,
+        Place::Network => &icons::SERVER,
+        _ => &icons::FOLDER,
+    }
+}
+
 impl App {
     /// Registers a clickable rectangle (only its visible part, inside a scrolled list).
-    fn hit(&mut self, r: Rect, id: Id) {
+    pub(super) fn hit(&mut self, r: Rect, id: Id) {
         let r = match self.clip {
             Some(cl) => r.intersect(&cl),
             None => r,
@@ -110,7 +124,44 @@ impl App {
         }
     }
 
-    fn begin_zone(&mut self, c: &mut Canvas, z: Zone, area: Rect) -> f32 {
+    /// How a control is now, for the kit.
+    pub(super) fn st(&self, id: Id) -> St {
+        // a stop already asked for: the button is grey until the copy under way lets go
+        let asked = |i: usize| self.store.plans.get(i).is_some_and(|p| self.running.as_ref().is_some_and(|r| r.id == p.id && r.stop.load(Ordering::Relaxed)));
+        St::of(&id, self.hover.as_ref(), self.pressed.as_ref()).off(matches!(id, Id::Stop(i) if asked(i)))
+    }
+
+    pub(super) fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, id: Id) {
+        self.button_st(c, r, b, self.st(id), id);
+    }
+
+    pub(super) fn button_st(&mut self, c: &mut Canvas, r: Rect, b: &Btn, st: St, id: Id) {
+        c.btn(r, b, st, &id);
+        if !st.off {
+            self.hit(r, id);
+        }
+    }
+
+    /// Buttons set from the right edge `right`, the first given at the edge. Returns the x where they start.
+    pub(super) fn buttons_left(&mut self, c: &mut Canvas, right: f32, y: f32, list: &[(Btn, Id)]) -> f32 {
+        let mut x = right;
+        for (b, id) in list {
+            let w = c.btn_w(b);
+            x -= w;
+            self.button(c, rect(x, y, w, parts::BTN_H), b, *id);
+            x -= 8.0;
+        }
+        x + 8.0
+    }
+
+    pub(super) fn choices(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], chosen: usize, ids: &[Id]) {
+        let hot = ids.iter().position(|i| self.hover == Some(*i));
+        for (q, id) in c.choices(r, labels, chosen, hot, ids).into_iter().zip(ids) {
+            self.hit(q, *id);
+        }
+    }
+
+    pub(super) fn begin_zone(&mut self, c: &mut Canvas, z: Zone, area: Rect) -> f32 {
         self.areas[z as usize] = area;
         self.clip = Some(area);
         c.clip(area);
@@ -118,207 +169,73 @@ impl App {
     }
 
     /// `end`: where the content stopped (in scrolled coordinates).
-    fn end_zone(&mut self, c: &mut Canvas, z: Zone, end: f32) {
+    pub(super) fn end_zone(&mut self, c: &mut Canvas, z: Zone, end: f32) {
         let k = z as usize;
         let area = self.areas[k];
         let content = end + self.scroll[k] - area.y;
-        self.scroll_max[k] = (content - area.h + 16.0).max(0.0);
+        self.scroll_max[k] = (content - area.h).max(0.0);
         self.scroll[k] = self.scroll[k].min(self.scroll_max[k]);
         c.unclip();
         self.clip = None;
-    }
-
-    fn button(&mut self, c: &mut Canvas, r: Rect, label: &str, style: Style, id: Id) {
-        self.button_icon(c, r, None, label, style, id);
-    }
-
-    fn button_icon(&mut self, c: &mut Canvas, r: Rect, icon: Option<&Icon>, label: &str, style: Style, id: Id) {
-        let t = self.theme.clone();
-        let hot = self.hover == Some(id);
-        let down = hot && self.pressed == Some(id);
-        let base = match style {
-            Style::Accent => t.accent,
-            Style::Red => t.red,
-            Style::Plain => t.fill,
-        };
-        let fill = match (style, hot, down) {
-            (_, _, true) => base.mix(Color::hex(0), 0.15),
-            (Style::Plain, true, _) => t.fill2,
-            (_, true, _) => base.mix(Color::hex(0xffffff), 0.1),
-            _ => base,
-        };
-        let ink = if style == Style::Plain { t.t1 } else { Color::hex(0xffffff) };
-        c.fill_round(r, r.h / 2.0, fill);
-        match icon {
-            Some(ic) if label.is_empty() => c.icon(ic, r.centered(16.0, 16.0), ink),
-            Some(ic) => {
-                let tw = c.text_width(label, Font::BodyBold);
-                let x = r.x + (r.w - tw - 22.0) / 2.0;
-                c.icon(ic, rect(x, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), ink);
-                c.text(label, rect(x + 22.0, r.y, tw + 2.0, r.h), Font::BodyBold, ink, Align::Left);
-            }
-            None => c.text(label, r, Font::BodyBold, ink, Align::Center),
-        }
-        self.hit(r, id);
-    }
-
-    fn btn_w(c: &mut Canvas, label: &str, icon: bool) -> f32 {
-        c.text_width(label, Font::BodyBold) + if icon { 54.0 } else { 32.0 }
-    }
-
-    /// The accent for text and small icons on a selection: lighter in dark mode, where the emerald itself is too dim to read.
-    fn accent_ink(&self) -> Color {
-        let t = &self.theme;
-        if t.dark { t.accent.mix(Color::hex(0xffffff), 0.35) } else { t.accent }
-    }
-
-    fn card(&self, c: &mut Canvas, r: Rect) {
-        c.fill_round(r, 18.0, self.theme.card);
-        c.stroke_round(r, 18.0, self.theme.sep, 1.0);
-    }
-
-    fn switch(&mut self, c: &mut Canvas, x: f32, y: f32, on: bool) {
-        let t = &self.theme;
-        let sw = rect(x, y, 44.0, 24.0);
-        c.fill_round(sw, 12.0, if on { t.accent } else { t.fill2 });
-        let knob = if on { sw.right() - 21.0 } else { sw.x + 3.0 };
-        c.fill_round(rect(knob, sw.y + 3.0, 18.0, 18.0), 9.0, Color::hex(0xffffff));
-    }
-
-    /// A row with a title, a line of explanation and a switch on the right; the whole row is clickable.
-    fn switch_row(&mut self, c: &mut Canvas, at: Rect, title: &str, sub: &str, on: bool, id: Id) -> f32 {
-        let (x, y, w) = (at.x, at.y, at.w);
-        let t = self.theme.clone();
-        let h = if sub.is_empty() { 48.0 } else { 62.0 };
-        let r = rect(x, y, w, h);
-        if self.hover == Some(id) {
-            c.fill_round(r.inset_xy(6.0, 3.0), 10.0, t.hover);
-        }
-        self.switch(c, r.right() - 22.0 - 44.0, y + (h - 24.0) / 2.0, on);
-        let tw = w - 22.0 - 44.0 - 40.0;
-        if sub.is_empty() {
-            c.text(title, rect(x + 20.0, y, tw, h), Font::Body, t.t1, Align::Left);
-        } else {
-            c.text(title, rect(x + 20.0, y + 10.0, tw, 22.0), Font::Body, t.t1, Align::Left);
-            c.text(sub, rect(x + 20.0, y + 32.0, tw, 18.0), Font::Small, t.t3, Align::Left);
-        }
-        self.hit(r, id);
-        h
-    }
-
-    /// Choices side by side, the chosen one raised.
-    fn segments(&mut self, c: &mut Canvas, r: Rect, items: &[(String, Id, bool)]) {
-        let t = self.theme.clone();
-        c.fill_round(r, r.h / 2.0, t.fill);
-        let w = r.w / items.len() as f32;
-        for (k, (label, id, on)) in items.iter().enumerate() {
-            let cell = rect(r.x + k as f32 * w, r.y, w, r.h).inset(3.0);
-            if *on {
-                c.fill_round(cell, cell.h / 2.0, t.fill2);
-                c.stroke_round(cell, cell.h / 2.0, t.ring, 1.0);
-            } else if self.hover == Some(*id) {
-                c.fill_round(cell, cell.h / 2.0, t.hover);
-            }
-            c.text(label, cell.inset_xy(6.0, 0.0), if *on { Font::SmallBold } else { Font::Small }, if *on { t.t1 } else { t.t2 }, Align::Center);
-            self.hit(cell, *id);
+        let id = Id::Bar(z);
+        let mut st = self.st(id);
+        st.down |= self.drag_bar.is_some_and(|d| d.0 == z);
+        if let Some(strip) = c.scroll_bar(area, content, self.scroll[k], st, &id) {
+            self.hits.add(strip, id);
         }
     }
 
-    /// The Language setting: the language in use by its own name, and a list of them all when clicked.
-    fn lang_row(&mut self, c: &mut Canvas, r: Rect) {
-        let t = self.theme.clone();
-        let open = self.lang_menu.is_some();
-        c.fill_round(r, r.h / 2.0, if open || self.hover == Some(Id::LangOpen) { t.fill2 } else { t.fill });
-        if open {
-            c.stroke_round(r, r.h / 2.0, t.ring, 1.0);
-        }
-        let name = lang_choices()[lang_index(&self.set.lang)].1;
-        c.text(name, rect(r.x + 18.0, r.y, r.w - 52.0, r.h), Font::Body, t.t1, Align::Left);
-        c.icon(&icons::CHEVRON_DOWN, rect(r.right() - 32.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), t.t2);
-        self.hit(r, Id::LangOpen);
-        self.lang_at = r;
+    /// Row `i` of a settings card with a switch.
+    fn switch_row(&mut self, c: &mut Canvas, card: Rect, (i, row): (usize, f32), (title, sub): (&str, &str), on: bool, id: Id) {
+        let r = c.setting(card, i, row, title, sub, parts::TOGGLE_W);
+        c.toggle(r, title, self.st(id).on(on), &id);
+        // (the whole row answers)
+        self.hit(rect(card.x, card.y + i as f32 * row, card.w, row), id);
     }
 
-    /// The open list of languages, under its row (above it when there is more room there), the current one ticked.
-    /// Over everything: a click outside it closes it.
-    fn paint_lang_menu(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let Some(hi) = self.lang_menu else { return };
+    /// "Title ........ [−] value [+]" at row `i` of a card.
+    fn stepper_row(&mut self, c: &mut Canvas, at: Rect, title: &str, value: &str, (down, up): (Id, Id)) {
         let t = self.theme.clone();
-        let items = lang_choices();
-        let cur = lang_index(&self.set.lang);
-        let a = self.lang_at;
-        let full = items.len() as f32 * LANG_ROW + 12.0;
-        let (below, above) = (cx.h - 8.0 - (a.bottom() + 6.0), a.y - 6.0 - (m::TITLE_H + 8.0));
-        let h = full.min(below.max(above)).max(LANG_ROW + 12.0);
-        let y = if below >= full || below >= above { a.bottom() + 6.0 } else { a.y - 6.0 - h };
-        let r = rect(a.x, y, a.w, h);
-        self.lang_box = r;
-        self.lang_scroll = self.lang_scroll.clamp(0.0, (full - h).max(0.0));
-        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::LangShut);
-        c.fill_round(r, 14.0, if t.dark { t.solid2 } else { t.solid });
-        c.stroke_round(r, 14.0, t.ring, 1.0);
-        let inner = r.inset_xy(6.0, 6.0);
-        c.clip(inner);
-        for (k, (_, name)) in items.iter().enumerate() {
-            let line = rect(inner.x, inner.y + k as f32 * LANG_ROW - self.lang_scroll, inner.w, LANG_ROW);
-            if line.bottom() < inner.y || line.y > inner.bottom() {
-                continue;
-            }
-            if k == hi {
-                c.fill_round(line, 9.0, t.hover);
-            }
-            let on = k == cur;
-            c.text(name, rect(line.x + 12.0, line.y, line.w - 44.0, line.h), if on { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
-            if on {
-                c.icon(&icons::CHECK, rect(line.right() - 28.0, line.y + (line.h - 16.0) / 2.0, 16.0, 16.0), self.accent_ink());
-            }
-            let vis = line.intersect(&inner);
-            if !vis.is_empty() {
-                self.hits.add(vis, Id::Lang(k as u8));
-            }
-        }
-        c.unclip();
-    }
-
-    /// "Title ........ [−] value [+]".
-    fn stepper_row(&mut self, c: &mut Canvas, at: Rect, title: &str, value: &str, down: Id, up: Id) -> f32 {
-        let (x, y, w) = (at.x, at.y, at.w);
-        let t = self.theme.clone();
-        let h = 46.0;
-        let bx = x + w - 20.0 - 32.0;
-        self.button_icon(c, rect(bx, y + 7.0, 32.0, 32.0), Some(&icons::PLUS), "", Style::Plain, up);
+        let y = at.y + (at.h - parts::BTN_H) / 2.0;
+        let bx = at.right() - PAD - parts::BTN_H;
         let vw = 110.0;
-        c.text(value, rect(bx - vw - 6.0, y, vw, h), Font::BodyBold, t.t1, Align::Center);
-        self.button_icon(c, rect(bx - vw - 44.0, y + 7.0, 32.0, 32.0), Some(&I_MINUS), "", Style::Plain, down);
-        c.text(title, rect(x + 20.0, y, bx - vw - 60.0 - x - 20.0, h), Font::Body, t.t1, Align::Left);
-        h
+        c.text(title, rect(at.x + PAD, at.y, bx - vw - 60.0 - at.x - PAD, at.h), Font::Body, t.t1, Align::Left);
+        let less = fill(tr("{}: less"), &[title]);
+        let more = fill(tr("{}: more"), &[title]);
+        self.button(c, rect(bx - vw - 8.0 - parts::BTN_H, y, parts::BTN_H, parts::BTN_H), &Btn::round(&I_MINUS, &less).tone(Tone::Plain), down);
+        c.text(value, rect(bx - vw - 4.0, at.y, vw, at.h), Font::BodyBold, t.t1, Align::Center);
+        self.button(c, rect(bx, y, parts::BTN_H, parts::BTN_H), &Btn::round(&icons::PLUS, &more).tone(Tone::Plain), up);
     }
 
-    /// A text field; the real edit box opens on it when it is clicked.
-    fn field(&mut self, c: &mut Canvas, r: Rect, f: Field, placeholder: &str) {
+    /// A text field; the real edit box opens on it when it is clicked. `on`: the opaque colour under it.
+    pub(super) fn field(&mut self, c: &mut Canvas, r: Rect, f: Field, placeholder: &str, on: Color) {
         let t = self.theme.clone();
-        let bg = t.fill.over(t.card);
-        c.fill_round(r, 10.0, bg);
         let editing = self.field == Some(f);
-        c.stroke_round(r, 10.0, if editing { t.accent } else { t.sep }, if editing { 1.5 } else { 1.0 });
-        let inner = r.inset_xy(12.0, 7.0);
+        let id = Id::Field(f);
+        c.field(r, placeholder, editing, self.st(id), &id);
+        self.hit(r, id);
+        let left = if f == Field::Find { 34.0 } else { 14.0 };
+        let right = if f == Field::Find { 32.0 } else { 14.0 };
+        let inner = rect(r.x + left, r.y + 6.0, r.w - left - right, r.h - 12.0);
+        if f == Field::Find {
+            c.icon(&icons::SEARCH, rect(r.x + 12.0, r.y + (r.h - 14.0) / 2.0, 14.0, 14.0), t.t3);
+        }
         if editing {
             if self.edit_pending {
                 self.edit_pending = false;
-                let st = EditStyle { fg: t.t1, bg, size: 13.0, select: None, placeholder: placeholder.to_string(), password: false, multiline: false };
-                self.win.edit_show(inner, &self.field_text(f), &st);
+                let text = self.field_text(f);
+                let select = Some((0, text.encode_utf16().count()));
+                let bg = t.fill.over(on);
+                let st = EditStyle { fg: t.t1, bg, size: 13.0, select, placeholder: placeholder.to_string(), password: false, multiline: false };
+                self.win.edit_show(inner, &text, &st);
                 self.win.edit_focus();
             } else {
                 self.win.edit_place(inner);
             }
         } else {
             let text = self.field_text(f);
-            if text.is_empty() {
-                c.text(placeholder, inner, Font::Body, t.t4, Align::Left);
-            } else {
-                c.text(&text, inner, Font::Body, t.t1, Align::Left);
-            }
-            self.hit(r, Id::Field(f));
+            let (words, ink) = if text.is_empty() { (placeholder, t.t3) } else { (text.as_str(), t.t1) };
+            c.text(words, inner, Font::Body, ink, Align::Left);
         }
     }
 
@@ -326,284 +243,361 @@ impl App {
 
     pub(super) fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.theme.clone();
+        c.skin(&t);
         self.hits.clear();
         self.clip = None;
         self.areas = [Rect::default(); ZONES];
         c.clear(t.bg);
-        let x0 = SIDE + 32.0;
-        let cw = (cx.w - x0 - 32.0).clamp(320.0, 900.0);
-        match self.view {
-            View::Plans => self.paint_plans(c, cx, x0, cw),
-            View::Edit => self.paint_edit(c, cx, x0, cw),
-            View::Restore => self.paint_restore(c, cx, x0, cw),
-            View::Settings => self.paint_settings(c, cx, x0, cw),
-        }
+        let x0 = parts::SIDEBAR_W + PAGE_PAD;
+        let cw = (cx.w - x0 - PAGE_PAD).max(320.0);
         self.paint_side(c, cx);
-        self.paint_head(c, cx);
-        self.paint_toast(c, cx);
-        self.paint_lang_menu(c, cx);
-        if self.confirm_delete {
-            self.paint_confirm(c, cx);
+        match self.view {
+            View::Plans => self.paint_plans(c, cx, x0, cw.min(WIDE)),
+            View::Edit => self.paint_edit(c, cx, x0, cw.min(WIDE)),
+            // (two lists side by side: the whole width serves)
+            View::Restore => self.paint_restore(c, cx, x0, cw),
+            View::Settings => self.paint_settings(c, cx, x0, cw.min(WIDE)),
         }
-    }
-
-    fn paint_head(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let t = self.theme.clone();
-        c.gradient_v(rect(0.0, 0.0, cx.w, m::TITLE_H), t.hdr1, t.hdr2);
-        c.hline(0.0, m::TITLE_H - 0.5, cx.w, t.sep);
-        let wic = self.gfx.wic.clone();
-        c.image(1, rect(14.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0), 1.0, || png(&wic, LOGO));
-        c.text("Plume Backup", rect(40.0, 0.0, 200.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
-        let cap_x = cx.w - 3.0 * m::CAPTION_W;
-        let glyphs = [(Id::Min, '\u{E921}'), (Id::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Id::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hover == Some(id) || self.pressed == Some(id);
-            if hot {
-                c.fill(r, if id == Id::Close { t.close_hover } else { t.hover });
-            }
-            let ink = match (id == Id::Close && hot, cx.active) {
-                (true, _) => Color::hex(0xffffff),
-                (false, true) => t.t1,
-                (false, false) => t.t3,
-            };
-            c.glyph(glyph, r, ink);
+        let ids = [Id::Min, Id::Max, Id::Close];
+        let hot = ids.iter().position(|i| self.hover == Some(*i) || self.pressed == Some(*i));
+        for (r, id) in c.window_buttons(cx.w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
+        }
+        self.paint_menu(c, cx);
+        if self.errors_of.is_some() {
+            self.paint_errors(c, cx);
+        }
+        if self.confirm_delete {
+            let name = self.draft.as_ref().map(|d| d.plan.name.clone()).unwrap_or_default();
+            let sub = tr("The plan goes away. Its backups stay on the destination, where you can still open them.");
+            self.paint_confirm(c, cx, &fill(tr("Delete the plan “{}”?"), &[&name]), sub, tr("Delete"), (Id::DeleteNo, Id::DeleteYes));
+        }
+        if self.confirm_room.is_some() {
+            let kept = engine::KEPT.to_string();
+            let sub = fill(
+                tr("They go one at a time, until the backup fits. The last {} always stay. The plan does the same the next time its destination is full."),
+                &[&kept],
+            );
+            self.paint_confirm(c, cx, tr("Remove the oldest versions?"), &sub, tr("Remove"), (Id::RoomNo, Id::RoomYes));
+        }
+        if let Some((text, _)) = self.toast.clone() {
+            self.paint_toast(c, cx, &text);
         }
     }
 
     fn paint_side(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let t = self.theme.clone();
-        c.fill(rect(0.0, m::TITLE_H, SIDE, cx.h - m::TITLE_H), t.bg2);
-        c.vline(SIDE, m::TITLE_H, cx.h - m::TITLE_H, t.sep);
-        let items: [(View, &Icon, &str); 3] =
-            [(View::Plans, &I_BACKUP, tr("Backups")), (View::Restore, &I_HISTORY, tr("Restore")), (View::Settings, &icons::GEAR, tr("Settings"))];
-        let mut y = m::TITLE_H + 16.0;
-        for (v, ic, label) in items {
-            let r = rect(12.0, y, SIDE - 24.0, 40.0);
+        c.sidebar(cx.h);
+        let wic = self.gfx.wic.clone();
+        c.app_name(18.0, parts::SIDEBAR_W - 30.0, "Plume Backup", cx.active, 1, || png(&wic, LOGO));
+        let row = |y: f32| rect(10.0, y, parts::SIDEBAR_W - 20.0, parts::NAV_H);
+        let mut y = parts::TITLE_H + 14.0;
+        for (v, ic, label) in [(View::Plans, &I_BACKUP, tr("Backups")), (View::Restore, &I_HISTORY, tr("Restore"))] {
             let on = self.view == v || (v == View::Plans && self.view == View::Edit);
             let id = Id::Nav(v);
-            if on {
-                c.fill_round(r, 10.0, t.accent.fade(0.16));
-            } else if self.hover == Some(id) {
-                c.fill_round(r, 10.0, t.hover);
-            }
-            c.icon(ic, rect(r.x + 12.0, r.y + 12.0, 16.0, 16.0), if on { t.accent } else { t.t2 });
-            c.text(label, rect(r.x + 40.0, r.y, r.w - 48.0, r.h), if on { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
-            self.hit(r, id);
-            y += 44.0;
+            c.nav(row(y), ic, label, "", self.st(id).on(on), &id);
+            self.hit(row(y), id);
+            y += parts::NAV_H + 4.0;
         }
-        // the backup in progress, wherever one is
-        if let Some(run) = &self.running {
+        let id = Id::Nav(View::Settings);
+        let r = row(cx.h - parts::NAV_H - 14.0);
+        c.nav(r, &icons::GEAR, tr("Settings"), "", self.st(id).on(self.view == View::Settings), &id);
+        self.hit(r, id);
+        // the backup in progress, from wherever one is (its card shows it on the plans' page)
+        if let Some(run) = self.running.as_ref().filter(|_| self.view != View::Plans) {
             let name = self.store.plan(run.id).map(|p| p.name.clone()).unwrap_or_default();
             let pc = percent(&run.prog);
-            let r = rect(12.0, cx.h - 84.0, SIDE - 24.0, 68.0);
-            c.fill_round(r, 16.0, t.card);
-            c.stroke_round(r, 16.0, t.sep, 1.0);
-            c.text(&fill(tr("Backing up {}"), &[&name]), rect(r.x + 14.0, r.y + 10.0, r.w - 28.0, 20.0), Font::SmallBold, t.t1, Align::Left);
-            c.text(&format!("{pc} %"), rect(r.x + 14.0, r.y + 30.0, r.w - 28.0, 18.0), Font::Small, t.t3, Align::Left);
-            let bar = rect(r.x + 14.0, r.y + 52.0, r.w - 28.0, 5.0);
-            c.fill_round(bar, 2.5, t.fill);
-            c.fill_round(rect(bar.x, bar.y, bar.w * pc as f32 / 100.0, bar.h), 2.5, t.accent);
+            let r = rect(22.0, cx.h - parts::NAV_H - 14.0 - 74.0, parts::SIDEBAR_W - 44.0, 60.0);
+            c.hline(r.x, r.y - 10.0, r.w, t.sep);
+            c.text(&fill(tr("Backing up {}"), &[&name]), rect(r.x, r.y, r.w - 44.0, 20.0), Font::Small, t.t2, Align::Left);
+            c.text(&format!("{pc} %"), rect(r.right() - 40.0, r.y, 40.0, 20.0), Font::SmallBold, t.t1, Align::Right);
+            c.progress(rect(r.x, r.y + 28.0, r.w, 6.0), pc as f32 / 100.0, &"side");
         }
     }
 
-    fn heading(&mut self, c: &mut Canvas, x: f32, cw: f32, title: &str, sub: &str) -> f32 {
-        let t = self.theme.clone();
-        let y = m::TITLE_H + 24.0;
-        c.text(title, rect(x, y, cw - 220.0, 34.0), Font::Hero, t.t1, Align::Left);
-        if !sub.is_empty() {
-            c.text(sub, rect(x, y + 38.0, cw, 20.0), Font::Body, t.t3, Align::Left);
-        }
-        y + 74.0
+    /// The accent for text and small icons: it can be read on the page in both themes.
+    pub(super) fn accent_ink(&self) -> Color {
+        parts::readable(self.theme.accent, if self.theme.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) })
     }
 
     // ───────────────────────── plans ─────────────────────────
 
     fn paint_plans(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32) {
-        let t = self.theme.clone();
-        let top = self.heading(c, x0, cw, tr("Backups"), tr("Your folders, copied automatically to a drive, another folder or a PC on your network."));
-        let label = tr("New plan");
-        let bw = Self::btn_w(c, label, true);
-        self.button_icon(c, rect(x0 + cw - bw, m::TITLE_H + 26.0, bw, 34.0), Some(&icons::PLUS), label, Style::Accent, Id::NewPlan);
-        let area = rect(x0 - 6.0, top, cw + 12.0, cx.h - top);
+        let now = engine::now();
+        let states: Vec<State> = (0..self.store.plans.len()).map(|i| self.plan_state(i, now)).collect();
+        let sub = if states.is_empty() {
+            ""
+        } else if states.iter().any(State::troubled) {
+            tr("Something needs your attention.")
+        } else if states.iter().any(|s| matches!(s, State::Running)) {
+            tr("A backup is in progress.")
+        } else if states.iter().all(|s| matches!(s, State::Never)) {
+            tr("Nothing has been backed up yet.")
+        } else {
+            tr("Your folders are backed up.")
+        };
+        let label = Btn::new(tr("New plan")).icon(&icons::PLUS);
+        let bw = c.btn_w(&label);
+        let top = c.page_title(x0, parts::TITLE_H, cw - bw - 20.0, tr("Backups"), sub);
+        if states.is_empty() {
+            let area = rect(x0, top, cw, (cx.h - top) * 0.8);
+            let words = tr("Your folders, copied automatically to a drive, another folder or a PC on your network.");
+            let y = c.empty(area, &I_BACKUP, tr("No backup plan yet"), words);
+            let b = Btn::new(tr("Create a plan")).primary();
+            let w = c.btn_w(&b);
+            self.button(c, rect(x0 + (cw - w) / 2.0, y, w, parts::BTN_H), &b, Id::NewPlan);
+            return;
+        }
+        self.button(c, rect(x0 + cw - bw, parts::TITLE_H + 4.0, bw, parts::BTN_H), &label, Id::NewPlan);
+        let area = rect(x0 - 8.0, top, cw + 24.0, cx.h - top);
         let mut y = self.begin_zone(c, Zone::Plans, area);
-        if self.store.plans.is_empty() {
-            let r = rect(x0, y + 10.0, cw, 230.0);
-            self.card(c, r);
-            c.fill_round(r.centered(64.0, 64.0).offset(0.0, -50.0), 20.0, t.accent.fade(0.16));
-            c.icon(&I_BACKUP, r.centered(30.0, 30.0).offset(0.0, -50.0), t.accent);
-            c.text(tr("No backup plan yet"), rect(r.x, r.y + 116.0, r.w, 26.0), Font::Large, t.t1, Align::Center);
-            c.text(tr("Choose the folders to protect and where to copy them."), rect(r.x, r.y + 144.0, r.w, 20.0), Font::Body, t.t3, Align::Center);
-            let label = tr("Create a plan");
-            let bw = Self::btn_w(c, label, false);
-            self.button(c, rect(r.x + (r.w - bw) / 2.0, r.y + 178.0, bw, 34.0), label, Style::Accent, Id::NewPlan);
-            y += 250.0;
+        for (i, st) in states.iter().enumerate() {
+            y += self.paint_plan(c, i, st, rect(x0, y, cw, 0.0), now) + 14.0;
         }
-        for i in 0..self.store.plans.len() {
-            let r = rect(x0, y, cw, 136.0);
-            if r.bottom() > area.y && r.y < area.bottom() {
-                self.paint_plan(c, i, r);
-            }
-            y += 150.0;
+        if states.len() == 1 {
+            y = self.paint_recent(c, x0, y + 10.0, cw);
         }
-        self.end_zone(c, Zone::Plans, y);
+        self.end_zone(c, Zone::Plans, y + 14.0);
     }
 
-    fn paint_plan(&mut self, c: &mut Canvas, i: usize, r: Rect) {
+    /// Under a plan that is alone: its last backups, each one a click away from its files.
+    fn paint_recent(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+        let t = self.theme.clone();
+        let recent = self.store.plans.first().and_then(|p| self.info.get(&p.id)).map(|i| i.recent.clone()).unwrap_or_default();
+        if recent.len() < 2 {
+            return y;
+        }
+        let row = 44.0;
+        let y = c.group_title(x, y, w, tr("Recent backups"));
+        let n = recent.len().min(super::RECENT);
+        let card = c.rows_card(x, y, w, n, row);
+        for (k, s) in recent.iter().take(n).enumerate() {
+            let r = rect(card.x + 6.0, card.y + k as f32 * row + 3.0, card.w - 12.0, row - 6.0);
+            let id = Id::Recent(k);
+            let title = self.snap_title(s);
+            c.row(r, &title, self.st(id), &id);
+            let oldest = !recent[k + 1..].iter().any(|o| o.kind == engine::Kind::Version);
+            let warn = s.kind == engine::Kind::Deleted;
+            c.icon(if warn { &icons::TRASH } else { &I_HISTORY }, rect(r.x + 14.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), t.t2);
+            c.text(&title, rect(r.x + 42.0, r.y, 200.0, r.h), Font::BodyBold, t.t1, Align::Left);
+            c.text(&super::restore_view::snap_words(s, oldest), rect(r.x + 250.0, r.y, r.w - 290.0, r.h), Font::Body, t.t2, Align::Left);
+            c.icon(&icons::CHEVRON_RIGHT, rect(r.right() - 24.0, r.y + (r.h - 12.0) / 2.0, 12.0, 12.0), t.t3);
+            self.hit(r, id);
+        }
+        card.bottom() + 6.0
+    }
+
+    /// One plan: its name and state, its folders, what to do; the problem and its remedy if there is one; then four
+    /// facts, or the backup in progress. Returns its height.
+    fn paint_plan(&mut self, c: &mut Canvas, i: usize, state: &State, at: Rect, now: u64) -> f32 {
         let t = self.theme.clone();
         let plan = self.store.plans[i].clone();
         let st = self.store.state(plan.id);
-        self.card(c, r);
-        let tile = rect(r.x + 20.0, r.y + 20.0, 44.0, 44.0);
-        c.fill_round(tile, 13.0, t.accent.fade(0.16));
-        let ic = match sys::place(&plan.dest) {
-            Place::Removable => &icons::DRIVE,
-            Place::Network => &icons::SERVER,
-            _ => &icons::FOLDER,
-        };
-        c.icon(ic, tile.centered(20.0, 20.0), t.accent);
-        // buttons, from the right
-        let running = self.running.as_ref().filter(|run| run.id == plan.id).map(|run| run.prog.clone());
-        let queued = self.queue.contains(&plan.id);
-        let mut bx = r.right() - 20.0;
-        let by = r.y + 22.0;
-        let restore = tr("Restore");
-        let w = Self::btn_w(c, restore, false);
-        bx -= w;
-        self.button(c, rect(bx, by, w, 32.0), restore, Style::Plain, Id::Open(i));
-        let edit = tr("Edit");
-        let w = Self::btn_w(c, edit, false);
-        bx -= w + 8.0;
-        self.button(c, rect(bx, by, w, 32.0), edit, Style::Plain, Id::Edit(i));
-        if running.is_some() || queued {
-            let stop = tr("Stop");
-            let w = Self::btn_w(c, stop, true);
-            bx -= w + 8.0;
-            self.button_icon(c, rect(bx, by, w, 32.0), Some(&I_STOP), stop, Style::Red, Id::Stop(i));
-        } else {
-            let now = tr("Back up now");
-            let w = Self::btn_w(c, now, false);
-            bx -= w + 8.0;
-            self.button(c, rect(bx, by, w, 32.0), now, Style::Accent, Id::Run(i));
-        }
-        let tx = r.x + 80.0;
-        let tw = bx - tx - 14.0;
-        c.text(&plan.name, rect(tx, r.y + 16.0, tw, 24.0), Font::Title, t.t1, Align::Left);
-        let names: Vec<String> =
-            plan.sources.iter().map(|s| s.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.display().to_string())).collect();
-        let what = format!("{}  →  {}", names.join(", "), plan.dest.display());
-        c.text(&what, rect(tx, r.y + 42.0, tw, 20.0), Font::Body, t.t2, Align::Left);
-        let how = format!("{}  ·  {}", schedule_text(&plan), mode_text(&plan));
-        c.text(&how, rect(tx, r.y + 64.0, r.right() - 24.0 - tx, 18.0), Font::Small, t.t3, Align::Left);
-        let full = r.right() - 24.0 - tx;
-        let now = crate::engine::now();
-        if let Some(p) = running {
-            let pc = percent(&p);
-            let text = match p.phase {
-                Phase::Scanning => tr("Looking at the files…").to_string(),
-                Phase::Cleaning => tr("Tidying up old versions…").to_string(),
-                Phase::Copying => fill(
-                    tr("{} of {} files · {} of {} · {} %"),
-                    &[&i18n::count(p.done), &i18n::count(p.total), &i18n::size(p.bytes_done), &i18n::size(p.bytes_total), &pc.to_string()],
-                ),
-            };
-            c.text(&text, rect(tx, r.y + 90.0, full, 18.0), Font::Small, t.t2, Align::Left);
-            let bar = rect(tx, r.y + 114.0, full, 6.0);
-            c.fill_round(bar, 3.0, t.fill);
-            c.fill_round(rect(bar.x, bar.y, bar.w * pc as f32 / 100.0, bar.h), 3.0, t.accent);
-            return;
-        }
-        let (text, ink) = if queued {
-            (tr("Waiting for its turn").to_string(), t.t3)
-        } else if plan.paused {
-            (tr("Paused: the schedule is off").to_string(), t.t3)
-        } else {
-            match &st.last {
-                None => (tr("Never backed up").to_string(), t.t3),
-                Some(l) if l.ok => {
-                    let mut s = fill(
-                        tr("Last backup {}: {} copied, {} unchanged"),
-                        &[&i18n::when(l.time, now), &i18n::count(l.report.copied), &i18n::count(l.report.unchanged)],
-                    );
-                    if l.report.removed > 0 {
-                        s.push_str(&fill(tr(", {} removed from the sources (kept)"), &[&i18n::count(l.report.removed)]));
-                    }
-                    if !l.report.errors.is_empty() {
-                        s.push_str(&fill(tr(", {} skipped"), &[&i18n::count(l.report.errors.len() as u64)]));
-                        (s, t.orange)
-                    } else {
-                        (s, t.green)
-                    }
+        let (x, w) = (at.x + PAD, at.w - 2.0 * PAD);
+        // the problem in words
+        let trouble = state.words();
+        let mut help: Vec<(Btn, Id)> = Vec::new();
+        match state {
+            State::Skipped(_) => help.push((Btn::new(tr("See them")), Id::Errors(i))),
+            State::Failed(f) => {
+                if !matches!(f, Fail::DestMissing | Fail::Io(_) | Fail::OtherPc) {
+                    help.push((Btn::new(tr("Edit the plan")), Id::Fix(i)));
                 }
-                Some(l) => {
-                    let f = crate::settings::fail_from(&l.fail);
-                    let ink = if f == Fail::Stopped { t.t3 } else { t.red };
-                    (fill(tr("{}: {}"), &[&i18n::when(l.time, now), &App::fail_text(&f)]), ink)
+                // (the buttons go from right to left: the remedy comes first)
+                let held = self.info.get(&plan.id).map_or(0, |i| i.held.versions);
+                if *f == Fail::DestFull && plan.mode == Mode::Versions && !plan.make_room && held > engine::KEPT as u64 {
+                    help.push((Btn::new(tr("Remove the oldest versions")), Id::Room(i)));
+                } else {
+                    help.push((Btn::new(tr("Try again")), Id::Retry(i)));
                 }
             }
-        };
-        let mut line = text;
-        if self.present.get(&plan.id) == Some(&false) && !queued && plan.schedule != Schedule::Manual {
-            line = format!("{}  ·  {line}", tr("Waiting for the destination"));
+            State::Away => help.push((Btn::new(tr("Try again")), Id::Retry(i))),
+            _ => {}
         }
-        c.fill_round(rect(tx, r.y + 103.0, 8.0, 8.0), 4.0, ink);
-        c.text(&line, rect(tx + 16.0, r.y + 96.0, full - 16.0, 22.0), Font::Small, if ink == t.t3 { t.t3 } else { t.t1 }, Align::Left);
+        let help_w: f32 = help.iter().map(|(b, _)| c.btn_w(b) + 8.0).sum();
+        let words_w = w - 28.0 - 30.0 - help_w - 8.0;
+        let th = trouble.as_ref().map_or(0.0, |s| (c.text_height(s, words_w, Font::Body) + 22.0).max(48.0));
+        let head = PAD + 44.0 + 14.0;
+        let body = 74.0;
+        let h = head + if th > 0.0 { th + 14.0 } else { 0.0 } + body + PAD - 4.0;
+        let card = rect(at.x, at.y, at.w, h);
+        if let Some(cl) = self.clip
+            && (card.bottom() < cl.y || card.y > cl.bottom())
+        {
+            return h;
+        }
+        c.card(card);
+
+        // ── who it is
+        let col = match state {
+            State::Running | State::Fresh => t.accent,
+            State::Failed(_) => t.red,
+            State::Skipped(_) | State::Away | State::Old(_) => t.orange,
+            _ => t.t3,
+        };
+        let disc = rect(x, card.y + PAD, 44.0, 44.0);
+        c.fill_round(disc, 22.0, col.fade(0.16));
+        let ic = match state {
+            State::Running => &I_BACKUP,
+            State::Fresh => &icons::CHECK,
+            State::Paused => &I_PAUSE,
+            s if s.troubled() => &I_WARN,
+            _ => place_icon(&plan),
+        };
+        let ink = if col == t.t3 { t.t2 } else { parts::readable(col, if t.dark { Color::hex(0x26282a) } else { Color::hex(0xf0f2f2) }) };
+        c.icon(ic, disc.centered(20.0, 20.0), ink);
+
+        // ── what to do: back up now (or stop), then the rest
+        let restore = Btn::new(tr("Restore"));
+        let main = if matches!(state, State::Running | State::Queued) {
+            (Btn::new(tr("Stop")).icon(&I_STOP), Id::Stop(i))
+        } else {
+            (Btn::new(tr("Back up now")).primary(), Id::Run(i))
+        };
+        let by = disc.y + (disc.h - parts::BTN_H) / 2.0;
+        let edit = rect(x + w - parts::BTN_H, by, parts::BTN_H, parts::BTN_H);
+        let bx = self.buttons_left(c, edit.x - 8.0, by, &[main, (restore, Id::Open(i))]);
+        self.button(c, edit, &Btn::round(&icons::PENCIL, tr("Edit the plan")), Id::Edit(i));
+
+        // ── its name, its state, from where to where
+        let tx = disc.right() + 14.0;
+        let tw = bx - tx - 14.0;
+        let label = state.label();
+        let bw = c.text_width(&label, Font::SmallBold).ceil() + 16.0;
+        let nw = c.text_width(&plan.name, Font::Title).min(tw - bw - 10.0);
+        c.text(&plan.name, rect(tx, disc.y, nw + 2.0, 24.0), Font::Title, t.t1, Align::Left);
+        c.badge(tx + nw + 10.0, disc.y + 12.0, &label, if col == t.t3 { t.t2 } else { col });
+        let names: Vec<String> =
+            plan.sources.iter().map(|s| s.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.display().to_string())).collect();
+        let (from, to) = (names.join(", "), plan.dest.display().to_string());
+        let fw = c.text_width(&from, Font::Body).min(tw * 0.55);
+        let ly = disc.y + 24.0;
+        c.text(&from, rect(tx, ly, fw + 2.0, 20.0), Font::Body, t.t2, Align::Left);
+        c.icon(&icons::FORWARD, rect(tx + fw + 8.0, ly + 5.0, 10.0, 10.0), t.t3);
+        let room = tw - fw - 26.0;
+        let shown = fit_middle(c, &to, Font::Body, room);
+        c.text(&shown, rect(tx + fw + 26.0, ly, room, 20.0), Font::Body, t.t2, Align::Left);
+        if shown != to {
+            c.tip(rect(tx + fw + 26.0, ly, room, 20.0), &to, &("dest", plan.id));
+        }
+
+        // ── the problem and its remedy
+        let mut y = card.y + head;
+        if let Some(words) = &trouble {
+            let r = rect(x, y, w, th);
+            c.fill_round(r, 12.0, col.fade(if t.dark { 0.13 } else { 0.1 }));
+            c.icon(&I_WARN, rect(r.x + 14.0, r.y + (th - 16.0) / 2.0, 16.0, 16.0), ink);
+            let wh = c.text_height(words, words_w, Font::Body);
+            c.text_block(words, rect(r.x + 42.0, r.y + (th - wh) / 2.0, words_w, wh), Font::Body, t.t1);
+            self.buttons_left(c, r.right() - 10.0, r.y + (th - parts::BTN_H) / 2.0, &help);
+            y += th + 14.0;
+        }
+        c.hline(x, y - 1.0, w, t.sep);
+
+        // ── the backup in progress, or the facts
+        if let Some(run) = self.running.as_ref().filter(|r| r.id == plan.id) {
+            let (p, left) = (run.prog.clone(), run.left());
+            self.paint_progress(c, rect(x, y, w, body), &p, left);
+            return h;
+        }
+        let facts = Facts::of(&plan, &st, self.present.get(&plan.id).copied(), self.info.get(&plan.id), now);
+        let cell = w / 4.0;
+        for (k, f) in facts.iter().enumerate() {
+            let r = rect(x + k as f32 * cell, y + 12.0, cell - 14.0, body - 12.0);
+            c.text(f.label, rect(r.x, r.y, r.w, 18.0), Font::Small, t.t3, Align::Left);
+            c.text(&f.value, rect(r.x, r.y + 18.0, r.w, 22.0), Font::BodyBold, t.t1, Align::Left);
+            let ink = if f.low { parts::readable(t.orange, if t.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) }) } else { t.t3 };
+            let sr = rect(r.x, r.y + 40.0, r.w, 18.0);
+            c.text(&f.sub, sr, Font::Small, ink, Align::Left);
+            if !f.tip.is_empty() {
+                c.tip(r, &f.tip, &("fact", plan.id, k));
+            } else if c.text_width(&f.sub, Font::Small) > sr.w {
+                c.tip(sr, &f.sub, &("fact", plan.id, k));
+            }
+        }
+        h
+    }
+
+    /// The backup in progress: how far, how long still, the file being copied.
+    fn paint_progress(&mut self, c: &mut Canvas, r: Rect, p: &engine::Progress, left: Option<u64>) {
+        let t = self.theme.clone();
+        let pc = percent(p);
+        let (what, detail) = match p.phase {
+            Phase::Scanning => (tr("Looking at the files…").to_string(), String::new()),
+            Phase::Cleaning => (tr("Tidying up old versions…").to_string(), String::new()),
+            Phase::Copying => (
+                fill(tr("{} of {} files"), &[&i18n::count(p.done), &i18n::count(p.total)]),
+                fill(tr("{} of {}"), &[&i18n::size(p.bytes_done), &i18n::size(p.bytes_total)]),
+            ),
+        };
+        let y = r.y + 12.0;
+        let pct = if p.phase == Phase::Scanning { String::new() } else { format!("{pc} %") };
+        let pw = c.text_width(&pct, Font::Large) + 12.0;
+        c.text(&pct, rect(r.x, y, pw, 24.0), Font::Large, t.t1, Align::Left);
+        let x = r.x + if pct.is_empty() { 0.0 } else { pw };
+        let line = if detail.is_empty() { what } else { format!("{what}  ·  {detail}") };
+        c.text(&line, rect(x, y + 1.0, r.w * 0.6, 24.0), Font::Body, t.t2, Align::Left);
+        if let Some(s) = left {
+            c.text(&status::left_text(s), rect(r.right() - r.w * 0.35, y + 1.0, r.w * 0.35, 24.0), Font::Body, t.t2, Align::Right);
+        }
+        c.progress(rect(r.x, y + 30.0, r.w, 6.0), pc as f32 / 100.0, &"run");
+        let file = fit_middle(c, &p.current, Font::Small, r.w);
+        c.text(&file, rect(r.x, y + 40.0, r.w, 18.0), Font::Small, t.t3, Align::Left);
     }
 
     // ───────────────────────── the editor ─────────────────────────
-
-    fn section(&self, c: &mut Canvas, x: f32, y: f32, title: &str) -> f32 {
-        c.text(title, rect(x + 4.0, y, 600.0, 24.0), Font::Title, self.theme.t1, Align::Left);
-        y + 32.0
-    }
 
     fn paint_edit(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32) {
         let t = self.theme.clone();
         let Some(d) = &self.draft else { return };
         let (is_new, plan) = (d.index.is_none(), d.plan.clone());
-        let top = self.heading(c, x0, cw, if is_new { tr("New plan") } else { tr("Edit the plan") }, "") - 30.0;
-        let bar_h = 68.0;
-        let area = rect(x0 - 6.0, top, cw + 12.0, cx.h - top - bar_h);
+        let top = c.page_title(x0, parts::TITLE_H, cw - 140.0, if is_new { tr("New plan") } else { tr("Edit the plan") }, "");
+        let bar_h = 64.0;
+        let area = rect(x0 - 8.0, top, cw + 24.0, cx.h - top - bar_h);
         let mut y = self.begin_zone(c, Zone::Form, area);
         let (x, w) = (x0, cw);
+        let (ix, iw) = (x + PAD, w - 2.0 * PAD);
+        let under = t.card.over(t.bg);
 
         // name
-        y = self.section(c, x, y, tr("Name"));
-        let card = rect(x, y, w, 64.0);
-        self.card(c, card);
-        self.field(c, rect(x + 20.0, y + 15.0, w - 40.0, 34.0), Field::Name, tr("Name of the plan"));
-        y += 64.0 + 20.0;
+        y = c.group_title(x, y, w, tr("Name"));
+        c.card(rect(x, y, w, 66.0));
+        self.field(c, rect(ix, y + 16.0, iw, parts::FIELD_H), Field::Name, tr("Name of the plan"), under);
+        y += 66.0 + 24.0;
 
         // sources
-        y = self.section(c, x, y, tr("Folders to back up"));
+        y = c.group_title(x, y, w, tr("Folders to back up"));
         let n = plan.sources.len();
-        let h = 12.0 + n.max(1) as f32 * 40.0 + 56.0;
-        self.card(c, rect(x, y, w, h));
-        let mut ry = y + 12.0;
+        let h = 8.0 + n.max(1) as f32 * 40.0 + 8.0 + parts::BTN_H + 16.0;
+        c.card(rect(x, y, w, h));
+        let mut ry = y + 8.0;
         if n == 0 {
-            c.text(tr("No folder yet."), rect(x + 20.0, ry, w - 40.0, 40.0), Font::Body, t.t3, Align::Left);
+            c.text(tr("No folder yet."), rect(ix, ry, iw, 40.0), Font::Body, t.t3, Align::Left);
+            ry += 40.0;
         }
         for (k, s) in plan.sources.iter().enumerate() {
-            c.icon(&icons::FOLDER, rect(x + 20.0, ry + 12.0, 16.0, 16.0), t.accent);
-            c.text(&s.display().to_string(), rect(x + 46.0, ry, w - 46.0 - 64.0, 40.0), Font::Body, t.t1, Align::Left);
-            self.button_icon(c, rect(x + w - 20.0 - 32.0, ry + 4.0, 32.0, 32.0), Some(&icons::CLOSE), "", Style::Plain, Id::RemoveSource(k));
+            c.icon(&icons::FOLDER, rect(ix, ry + 12.0, 16.0, 16.0), self.accent_ink());
+            let path = s.display().to_string();
+            let shown = fit_middle(c, &path, Font::Body, iw - 26.0 - 44.0);
+            c.text(&shown, rect(ix + 26.0, ry, iw - 26.0 - 44.0, 40.0), Font::Body, t.t1, Align::Left);
+            let name = fill(tr("Leave out {}"), &[&path]);
+            self.button(c, rect(ix + iw - parts::BTN_H, ry + 4.0, parts::BTN_H, parts::BTN_H), &Btn::round(&icons::CLOSE, &name), Id::RemoveSource(k));
             if k + 1 < n {
-                c.hline(x + 46.0, ry + 40.0, w - 66.0, t.sep);
+                c.hline(ix + 26.0, ry + 40.0, iw - 26.0, t.sep);
             }
             ry += 40.0;
         }
-        let label = tr("Add a folder…");
-        let bw = Self::btn_w(c, label, true);
-        self.button_icon(c, rect(x + 20.0, ry + 10.0, bw, 32.0), Some(&icons::PLUS), label, Style::Plain, Id::AddSource);
-        y += h + 20.0;
+        let add = Btn::new(tr("Add a folder…")).icon(&icons::PLUS);
+        let bw = c.btn_w(&add);
+        self.button(c, rect(ix, ry + 8.0, bw, parts::BTN_H), &add, Id::AddSource);
+        y += h + 24.0;
 
         // destination
-        y = self.section(c, x, y, tr("Save to"));
+        y = c.group_title(x, y, w, tr("Save to"));
         let hint = tr(
             "A USB drive, another disk or folder, or a network share such as \\\\PC\\Backups. A USB drive is found again even if Windows gives it another letter.",
         );
-        let hint_h = c.text_height(hint, w - 40.0, Font::Small);
+        let hint_h = c.text_height(hint, iw, Font::Small);
         let place = match sys::place(&plan.dest) {
             _ if plan.dest.as_os_str().is_empty() => "",
             Place::Removable => tr("Removable drive"),
@@ -611,45 +605,38 @@ impl App {
             Place::Fixed => tr("Disk of this PC"),
             Place::Unknown => "",
         };
-        let h = 15.0 + 34.0 + 12.0 + hint_h + 16.0;
-        self.card(c, rect(x, y, w, h));
-        let label = tr("Choose…");
-        let bw = Self::btn_w(c, label, false);
-        self.button(c, rect(x + w - 20.0 - bw, y + 16.0, bw, 32.0), label, Style::Plain, Id::ChooseDest);
-        let mut fw = w - 40.0 - bw - 10.0;
+        let h = 16.0 + parts::FIELD_H + 10.0 + hint_h + 16.0;
+        c.card(rect(x, y, w, h));
+        let choose = Btn::new(tr("Choose…"));
+        let bw = c.btn_w(&choose);
+        self.button(c, rect(ix + iw - bw, y + 17.0, bw, parts::BTN_H), &choose, Id::ChooseDest);
+        let mut fw = iw - bw - 10.0;
         if !place.is_empty() {
-            let pw = c.text_width(place, Font::SmallBold) + 20.0;
-            fw -= pw + 8.0;
-            let pr = rect(x + 20.0 + fw + 8.0, y + 21.0, pw, 24.0);
-            c.fill_round(pr, 12.0, t.accent.fade(0.16));
-            c.text(place, pr, Font::SmallBold, t.accent, Align::Center);
+            let pw = c.text_width(place, Font::SmallBold).ceil() + 16.0;
+            fw -= pw + 10.0;
+            c.badge(ix + fw + 10.0, y + 16.0 + parts::FIELD_H / 2.0, place, t.accent);
         }
-        self.field(c, rect(x + 20.0, y + 15.0, fw, 34.0), Field::Dest, r"E:\Backups");
-        c.text_block(hint, rect(x + 20.0, y + 15.0 + 34.0 + 10.0, w - 40.0, hint_h), Font::Small, t.t3);
-        y += h + 20.0;
+        self.field(c, rect(ix, y + 16.0, fw, parts::FIELD_H), Field::Dest, r"E:\Backups", under);
+        c.text_block(hint, rect(ix, y + 16.0 + parts::FIELD_H + 10.0, iw, hint_h), Font::Small, t.t3);
+        y += h + 24.0;
 
         // when
-        y = self.section(c, x, y, tr("When"));
+        y = c.group_title(x, y, w, tr("When"));
         let daily = plan.schedule == Schedule::Daily;
-        let h = 16.0 + 38.0 + if daily { 54.0 } else { 16.0 };
-        self.card(c, rect(x, y, w, h));
-        let items: Vec<(String, Id, bool)> = [
-            (tr("Every hour"), Schedule::Hourly),
-            (tr("Every day"), Schedule::Daily),
-            (tr("When the drive is plugged in"), Schedule::Plug),
-            (tr("Only when I ask"), Schedule::Manual),
-        ]
-        .into_iter()
-        .map(|(l, s)| (l.to_string(), Id::Sched(s), plan.schedule == s))
-        .collect();
-        self.segments(c, rect(x + 20.0, y + 16.0, w - 40.0, 38.0), &items);
+        let h = 16.0 + parts::BTN_H + if daily { 8.0 + 46.0 + 4.0 } else { 16.0 };
+        c.card(rect(x, y, w, h));
+        let kinds = [Schedule::Hourly, Schedule::Daily, Schedule::Plug, Schedule::Manual];
+        let labels = [tr("Every hour"), tr("Every day"), tr("When the drive is plugged in"), tr("Only when I ask")];
+        let r = rect(ix, y + 16.0, c.choices_w(&labels).min(iw), parts::BTN_H);
+        self.choices(c, r, &labels, kinds.iter().position(|s| *s == plan.schedule).unwrap_or(1), &kinds.map(Id::Sched));
         if daily {
-            self.stepper_row(c, rect(x, y + 62.0, w, 0.0), tr("From"), &format!("{:02}:00", plan.hour), Id::HourDown, Id::HourUp);
+            let at = rect(x, y + 16.0 + parts::BTN_H + 8.0, w, 46.0);
+            self.stepper_row(c, at, tr("From"), &format!("{:02}:00", plan.hour), (Id::HourDown, Id::HourUp));
         }
-        y += h + 20.0;
+        y += h + 24.0;
 
         // how
-        y = self.section(c, x, y, tr("How"));
+        y = c.group_title(x, y, w, tr("How"));
         let explain = match plan.mode {
             Mode::Versions => {
                 tr("Each backup is a complete dated copy you can go back to. Files that did not change are shared between copies, so they take no extra space.")
@@ -658,384 +645,219 @@ impl App {
                 tr("One copy, kept identical to your folders. Files you delete are moved to a dated “deleted” folder at the destination, never simply erased.")
             }
         };
-        let eh = c.text_height(explain, w - 40.0, Font::Small);
-        let rows = if plan.mode == Mode::Versions { 3.0 } else { 1.0 };
-        let h = 16.0 + 38.0 + 10.0 + eh + 8.0 + rows * 46.0 + 8.0;
-        self.card(c, rect(x, y, w, h));
-        let items = vec![
-            (tr("Versions").to_string(), Id::SetMode(Mode::Versions), plan.mode == Mode::Versions),
-            (tr("Mirror").to_string(), Id::SetMode(Mode::Mirror), plan.mode == Mode::Mirror),
-        ];
-        self.segments(c, rect(x + 20.0, y + 16.0, w - 40.0, 38.0), &items);
-        c.text_block(explain, rect(x + 20.0, y + 64.0, w - 40.0, eh), Font::Small, t.t3);
-        let mut ry = y + 64.0 + eh + 8.0;
+        let eh = c.text_height(explain, iw, Font::Small);
+        let versions = plan.mode == Mode::Versions;
+        let rows = if versions { 3.0 * 46.0 + ROW } else { 46.0 };
+        let h = 16.0 + parts::BTN_H + 10.0 + eh + 8.0 + rows + 6.0;
+        c.card(rect(x, y, w, h));
+        let labels = [tr("Versions"), tr("Mirror")];
+        let r = rect(ix, y + 16.0, c.choices_w(&labels).min(iw), parts::BTN_H);
+        self.choices(c, r, &labels, (plan.mode == Mode::Mirror) as usize, &[Id::SetMode(Mode::Versions), Id::SetMode(Mode::Mirror)]);
+        c.text_block(explain, rect(ix, y + 16.0 + parts::BTN_H + 10.0, iw, eh), Font::Small, t.t3);
+        let mut at = rect(x, y + 16.0 + parts::BTN_H + 10.0 + eh + 8.0, w, 46.0);
         if plan.mode == Mode::Versions {
             let keep = if plan.keep_versions == 0 { tr("All").to_string() } else { plan.keep_versions.to_string() };
-            ry += self.stepper_row(c, rect(x, ry, w, 0.0), tr("Versions kept"), &keep, Id::KeepDown, Id::KeepUp);
-            ry += self.stepper_row(c, rect(x, ry, w, 0.0), tr("Oldest version kept"), &days_text(plan.keep_days, "No limit"), Id::DaysDown, Id::DaysUp);
+            self.stepper_row(c, at, tr("Versions kept"), &keep, (Id::KeepDown, Id::KeepUp));
+            at.y += 46.0;
+            self.stepper_row(c, at, tr("Oldest version kept"), &days_text(plan.keep_days, "No limit"), (Id::DaysDown, Id::DaysUp));
+            at.y += 46.0;
         }
-        self.stepper_row(c, rect(x, ry, w, 0.0), tr("Removed files kept"), &days_text(plan.deleted_days, "Forever"), Id::DeletedDown, Id::DeletedUp);
-        y += h + 20.0;
+        self.stepper_row(c, at, tr("Removed files kept"), &days_text(plan.deleted_days, "Forever"), (Id::DeletedDown, Id::DeletedUp));
+        if versions {
+            let row = rect(x, at.y + 46.0, w, ROW);
+            let keep = fill(tr("The oldest versions go, one at a time, never the last {}."), &[&engine::KEPT.to_string()]);
+            self.switch_row(c, row, (0, ROW), (tr("Make room when the destination is full"), &keep), plan.make_room, Id::MakeRoom);
+        }
+        y += h + 24.0;
 
         // leave out
-        y = self.section(c, x, y, tr("Leave out"));
-        let h = 15.0 + 34.0 + 8.0 + 62.0 * 2.0 + 6.0;
-        self.card(c, rect(x, y, w, h));
-        self.field(c, rect(x + 20.0, y + 15.0, w - 40.0, 34.0), Field::Excludes, tr("Patterns, for example *.iso, node_modules, Videos/Raw"));
-        let mut ry = y + 15.0 + 34.0 + 8.0;
-        ry += self.switch_row(
-            c,
-            rect(x, ry, w, 0.0),
-            tr("Skip temporary files"),
-            tr("*.tmp, ~$ files of Office, Thumbs.db, unfinished downloads…"),
-            plan.skip_temp,
-            Id::SkipTemp,
-        );
-        self.switch_row(
-            c,
-            rect(x, ry, w, 0.0),
-            tr("Check each copy"),
-            tr("Reads every copied file back and compares it with the original. Slower."),
-            plan.verify,
-            Id::Verify,
-        );
-        y += h + 20.0;
+        y = c.group_title(x, y, w, tr("Leave out"));
+        let fh = 16.0 + parts::FIELD_H + 4.0;
+        c.card(rect(x, y, w, fh + 2.0 * ROW));
+        self.field(c, rect(ix, y + 16.0, iw, parts::FIELD_H), Field::Excludes, tr("Patterns, for example *.iso, node_modules, Videos/Raw"), under);
+        let rows = rect(x, y + fh, w, 2.0 * ROW);
+        let temp = (tr("Skip temporary files"), tr("*.tmp, ~$ files of Office, Thumbs.db, unfinished downloads…"));
+        self.switch_row(c, rows, (0, ROW), temp, plan.skip_temp, Id::SkipTemp);
+        c.hline(ix, rows.y + ROW, iw, t.sep);
+        let check = (tr("Check each copy"), tr("Reads every copied file back and compares it with the original. Slower."));
+        self.switch_row(c, rows, (1, ROW), check, plan.verify, Id::Verify);
+        y += fh + 2.0 * ROW + 24.0;
 
         // pause
-        let h = 62.0;
-        self.card(c, rect(x, y, w, h));
-        self.switch_row(c, rect(x, y, w, 0.0), tr("Paused"), tr("While paused, the schedule does not start this backup."), plan.paused, Id::Paused);
-        y += h + 16.0;
-        self.end_zone(c, Zone::Form, y);
+        let card = c.rows_card(x, y, w, 1, ROW);
+        let pause = (tr("Paused"), tr("While paused, the schedule does not start this backup."));
+        self.switch_row(c, card, (0, ROW), pause, plan.paused, Id::Paused);
+        self.end_zone(c, Zone::Form, y + ROW + 20.0);
 
         // the bar at the bottom
-        let bar = rect(SIDE, cx.h - bar_h, cx.w - SIDE, bar_h);
-        c.fill(bar, t.bg);
-        c.hline(bar.x, bar.y, bar.w, t.sep);
-        let by = bar.y + (bar_h - 34.0) / 2.0;
-        let mut bx = x0 + cw;
-        for (label, style, id) in [(tr("Save"), Style::Accent, Id::Save), (tr("Cancel"), Style::Plain, Id::Cancel)] {
-            let bw = Self::btn_w(c, label, false).max(96.0);
-            bx -= bw;
-            self.button(c, rect(bx, by, bw, 34.0), label, style, id);
-            bx -= 10.0;
-        }
+        let by = cx.h - bar_h;
+        c.hline(parts::SIDEBAR_W, by, cx.w - parts::SIDEBAR_W, t.sep);
+        let by = by + (bar_h - parts::BTN_H) / 2.0;
         if !is_new {
-            let label = tr("Delete the plan");
-            let bw = Self::btn_w(c, label, true);
-            self.button_icon(c, rect(x0, by, bw, 34.0), Some(&icons::TRASH), label, Style::Plain, Id::Delete);
+            let b = Btn::new(tr("Delete the plan")).icon(&icons::TRASH).tone(Tone::Ghost);
+            let bw = c.btn_w(&b);
+            self.button(c, rect(x0, by, bw, parts::BTN_H), &b, Id::Delete);
         }
-    }
-
-    // ───────────────────────── restore ─────────────────────────
-
-    fn snap_title(&self, i: usize) -> String {
-        let Some(s) = self.snaps.get(i) else { return String::new() };
-        let now = crate::engine::now();
-        let label = i18n::when(s.time, now);
-        // two backups in the same minute: the seconds tell them apart
-        if self.snaps.iter().enumerate().any(|(k, o)| k != i && i18n::when(o.time, now) == label) {
-            return format!("{label}:{:02}", sys::local(s.time).second);
-        }
-        label
-    }
-
-    fn paint_restore(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32) {
-        let t = self.theme.clone();
-        let mut top = self.heading(c, x0, cw, tr("Restore"), tr("Pick a backup by its date, then a file or a folder to put back."));
-        if self.store.plans.is_empty() {
-            let r = rect(x0, top, cw, 120.0);
-            self.card(c, r);
-            c.text(tr("No backup plan yet"), rect(r.x, r.y + 30.0, r.w, 26.0), Font::Large, t.t1, Align::Center);
-            c.text(tr("Create a plan first: its backups will show here."), rect(r.x, r.y + 62.0, r.w, 20.0), Font::Body, t.t3, Align::Center);
-            return;
-        }
-        // the plans, as pills
-        let mut px = x0;
-        for i in 0..self.store.plans.len() {
-            let name = self.store.plans[i].name.clone();
-            let w = c.text_width(&name, Font::BodyBold) + 28.0;
-            if px + w > x0 + cw {
-                break;
-            }
-            let r = rect(px, top, w, 32.0);
-            let on = i == self.rplan;
-            let id = Id::RPlan(i);
-            let fill = if on {
-                t.accent.fade(0.16)
-            } else if self.hover == Some(id) {
-                t.fill2
-            } else {
-                t.fill
-            };
-            c.fill_round(r, 16.0, fill);
-            c.text(&name, r, Font::BodyBold, if on { self.accent_ink() } else { t.t1 }, Align::Center);
-            self.hit(r, id);
-            px += w + 8.0;
-        }
-        top += 48.0;
-        let h = cx.h - top - 24.0;
-
-        // the dates
-        let lw = 252.0;
-        let left = rect(x0, top, lw, h);
-        self.card(c, left);
-        c.text(tr("Backups"), rect(left.x + 20.0, left.y + 14.0, lw - 40.0, 24.0), Font::Title, t.t1, Align::Left);
-        let la = rect(left.x + 8.0, left.y + 48.0, lw - 16.0, h - 56.0);
-        let msg = match self.browse {
-            Browse::Loading if self.snaps.is_empty() => Some(tr("Looking for the backups…")),
-            Browse::Missing => Some(tr("The destination is not available: plug in the drive or check the network share.")),
-            Browse::Ready if self.snaps.is_empty() => Some(tr("No backup yet.")),
-            _ => None,
-        };
-        if let Some(msg) = msg {
-            let mh = c.text_height(msg, la.w - 24.0, Font::Body);
-            c.text_block(msg, rect(la.x + 12.0, la.y + 4.0, la.w - 24.0, mh), Font::Body, t.t2);
-        } else {
-            let mut y = self.begin_zone(c, Zone::Snaps, la);
-            for i in 0..self.snaps.len() {
-                let r = rect(la.x, y, la.w, 48.0);
-                let s = self.snaps[i].clone();
-                let id = Id::Snap(i);
-                let on = i == self.snap;
-                if on {
-                    c.fill_round(r, 10.0, t.accent.fade(0.16));
-                } else if self.hover == Some(id) {
-                    c.fill_round(r, 10.0, t.hover);
-                }
-                c.text(
-                    &self.snap_title(i),
-                    rect(r.x + 12.0, r.y + 5.0, r.w - 24.0, 20.0),
-                    Font::BodyBold,
-                    if on { self.accent_ink() } else { t.t1 },
-                    Align::Left,
-                );
-                let kind = match s.kind {
-                    Kind::Version => tr("Version"),
-                    Kind::Mirror if !s.complete => tr("Mirror (interrupted: partly updated)"),
-                    Kind::Mirror => tr("Mirror (latest)"),
-                    Kind::Deleted => tr("Removed from the sources"),
-                };
-                let sub = if s.files > 0 { format!("{kind} · {}", i18n::files(s.files)) } else { kind.to_string() };
-                c.text(
-                    &sub,
-                    rect(r.x + 12.0, r.y + 25.0, r.w - 24.0, 18.0),
-                    Font::Small,
-                    if s.kind == Kind::Deleted || !s.complete { t.orange } else { t.t3 },
-                    Align::Left,
-                );
-                self.hit(r, id);
-                y += 50.0;
-            }
-            self.end_zone(c, Zone::Snaps, y);
-        }
-
-        // the files
-        let right = rect(x0 + lw + 14.0, top, cw - lw - 14.0, h);
-        self.card(c, right);
-        if self.snaps.get(self.snap).is_none() {
-            return;
-        }
-        let rx = right.x + 16.0;
-        let rw = right.w - 32.0;
-        self.button_icon(c, rect(rx, right.y + 12.0, 32.0, 32.0), Some(&icons::BACK), "", Style::Plain, Id::Up);
-        // crumbs: the date, then the folders
-        let mut cx_ = rx + 42.0;
-        let mut crumbs = vec![self.snap_title(self.snap)];
-        // names from the destination: shown as they are (no reordering controls)
-        crumbs.extend(self.path.iter().map(|n| engine::shown(n)));
-        let count = crumbs.len();
-        for (k, name) in crumbs.into_iter().enumerate() {
-            let last = k + 1 == count;
-            let w = (c.text_width(&name, Font::BodyBold) + 16.0).min(220.0);
-            if cx_ + w > right.right() - 14.0 {
-                break;
-            }
-            let r = rect(cx_, right.y + 12.0, w, 32.0);
-            let id = Id::Crumb(k);
-            if self.hover == Some(id) && !last {
-                c.fill_round(r, 10.0, t.hover);
-            }
-            c.text(&name, r, Font::BodyBold, if last { t.t1 } else { t.t3 }, Align::Center);
-            if !last {
-                self.hit(r, id);
-                c.icon(&icons::CHEVRON_RIGHT, rect(r.right() + 1.0, r.y + 10.0, 12.0, 12.0), t.t3);
-            }
-            cx_ += w + 14.0;
-        }
-        // columns
-        let hy = right.y + 56.0;
-        let (size_w, date_w) = (90.0, 150.0);
-        let name_w = rw - size_w - date_w - 40.0;
-        c.text(tr("Name"), rect(rx + 40.0, hy, name_w, 22.0), Font::Small, t.t3, Align::Left);
-        c.text(tr("Size"), rect(rx + 40.0 + name_w, hy, size_w, 22.0), Font::Small, t.t3, Align::Right);
-        c.text(tr("Modified"), rect(rx + 40.0 + name_w + size_w + 16.0, hy, date_w, 22.0), Font::Small, t.t3, Align::Left);
-        c.hline(rx, hy + 24.0, rw, t.sep);
-        // two lines (what, and where it goes) above the buttons
-        let bottom_h = 104.0;
-        let ra = rect(right.x + 6.0, hy + 26.0, right.w - 12.0, right.bottom() - bottom_h - hy - 26.0);
-        let now = crate::engine::now();
-        let mut y = self.begin_zone(c, Zone::Rows, ra);
-        if self.rows.is_empty() {
-            c.text(tr("This folder is empty."), rect(rx + 40.0, y + 8.0, rw, 24.0), Font::Body, t.t3, Align::Left);
-        }
-        for i in 0..self.rows.len() {
-            let r = rect(ra.x, y, ra.w, 40.0);
-            if r.bottom() > ra.y && r.y < ra.bottom() {
-                let e = self.rows[i].clone();
-                let id = Id::Row(i);
-                let on = self.sel == Some(i);
-                if on {
-                    c.fill_round(r, 10.0, t.accent.fade(0.16));
-                } else if self.hover == Some(id) {
-                    c.fill_round(r, 10.0, t.hover);
-                }
-                let ink = if e.dir || on { self.accent_ink() } else { t.t2 };
-                c.icon(if e.dir { &icons::FOLDER } else { &icons::FILE }, rect(rx + 12.0, r.y + 12.0, 16.0, 16.0), ink);
-                c.text(&engine::shown(&e.name), rect(rx + 40.0, r.y, name_w - 8.0, 40.0), Font::Body, t.t1, Align::Left);
-                if !e.dir {
-                    c.text(&i18n::size(e.size), rect(rx + 40.0 + name_w, r.y, size_w, 40.0), Font::Small, t.t2, Align::Right);
-                }
-                c.text(&i18n::when(e.modified, now), rect(rx + 40.0 + name_w + size_w + 16.0, r.y, date_w, 40.0), Font::Small, t.t2, Align::Left);
-                self.hit(r, id);
-            }
-            y += 40.0;
-        }
-        self.end_zone(c, Zone::Rows, y);
-        // what will be restored, and how
-        let by = right.bottom() - bottom_h;
-        c.hline(rx, by, rw, t.sep);
-        let (l1, l2) = (tr("Restore to its place"), tr("Restore to…"));
-        let (w1, w2) = (Self::btn_w(c, l1, false), Self::btn_w(c, l2, false));
-        let bx = right.right() - 16.0 - w2;
-        let bty = by + 58.0;
-        self.button(c, rect(bx, bty, w2, 34.0), l2, Style::Plain, Id::RestoreTo);
-        let place = self.restore_place();
-        let style = if place.is_some() || self.restore_rel().is_none() { Style::Accent } else { Style::Plain };
-        self.button(c, rect(bx - 10.0 - w1, bty, w1, 34.0), l1, style, Id::RestoreHere);
-        let tw = rw - 8.0;
-        match (self.restoring, self.restore_rel()) {
-            (true, _) => c.text(tr("Restoring…"), rect(rx + 4.0, by + 10.0, tw, 20.0), Font::Small, t.t2, Align::Left),
-            (_, None) => c.text(tr("Choose a file or a folder."), rect(rx + 4.0, by + 10.0, tw, 20.0), Font::Small, t.t2, Align::Left),
-            // what, then where "Restore to its place" puts it: seen before the click, the end of the path always visible
-            (_, Some(rel)) => {
-                let what = fit_middle(c, &engine::shown(&rel.display().to_string()), Font::SmallBold, tw);
-                c.text(&what, rect(rx + 4.0, by + 10.0, tw, 20.0), Font::SmallBold, t.t1, Align::Left);
-                let (line, ink) = match &place {
-                    Some(p) => (fit_middle(c, &fill(tr("Its place: {}"), &[&engine::shown(&p.display().to_string())]), Font::Small, tw), t.t2),
-                    None => (tr("Not one of this plan's folders: only “Restore to…” can put it back.").to_string(), t.orange),
-                };
-                c.text(&line, rect(rx + 4.0, by + 30.0, tw, 20.0), Font::Small, ink, Align::Left);
-            }
-        }
+        let (save, cancel) = (Btn::new(tr("Save")).primary(), Btn::new(tr("Cancel")));
+        let (sw, kw) = (c.btn_w(&save).max(96.0), c.btn_w(&cancel).max(96.0));
+        self.button(c, rect(x0 + cw - sw - 10.0 - kw, by, kw, parts::BTN_H), &cancel, Id::Cancel);
+        self.button(c, rect(x0 + cw - sw, by, sw, parts::BTN_H), &save, Id::Save);
     }
 
     // ───────────────────────── settings ─────────────────────────
 
-    fn paint_settings(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32) {
+    fn paint_settings(&mut self, c: &mut Canvas, cx: &PaintCx, x: f32, w: f32) {
         let t = self.theme.clone();
-        let top = self.heading(c, x0, cw, tr("Settings"), "") - 30.0;
-        let area = rect(x0 - 6.0, top, cw + 12.0, cx.h - top);
+        let top = c.page_title(x, parts::TITLE_H, w - 140.0, tr("Settings"), "");
+        let area = rect(x - 8.0, top, w + 24.0, cx.h - top);
         let mut y = self.begin_zone(c, Zone::Settings, area);
-        let (x, w) = (x0, cw);
 
-        y = self.section(c, x, y, tr("In the background"));
-        self.card(c, rect(x, y, w, 124.0));
-        let (autostart, background) = (self.autostart, self.set.background);
-        self.switch_row(
-            c,
-            rect(x, y, w, 0.0),
-            tr("Start with Windows"),
-            tr("In the background, so scheduled backups run without opening the window."),
-            autostart,
-            Id::Autostart,
-        );
-        c.hline(x + 20.0, y + 62.0, w - 40.0, t.sep);
-        self.switch_row(
-            c,
-            rect(x, y + 62.0, w, 0.0),
-            tr("Keep running near the clock"),
-            tr("When the window is closed, backups keep their schedule."),
-            background,
-            Id::Background,
-        );
-        y += 124.0 + 20.0;
+        y = c.group_title(x, y, w, tr("In the background"));
+        let card = c.rows_card(x, y, w, 2, ROW);
+        let start = (tr("Start with Windows"), tr("In the background, so scheduled backups run without opening the window."));
+        self.switch_row(c, card, (0, ROW), start, self.autostart, Id::Autostart);
+        let keep = (tr("Keep running near the clock"), tr("When the window is closed, backups keep their schedule."));
+        self.switch_row(c, card, (1, ROW), keep, self.set.background, Id::Background);
+        y = card.bottom() + 24.0;
 
-        y = self.section(c, x, y, tr("Notifications"));
-        self.card(c, rect(x, y, w, 96.0));
-        let (ok, bad) = (self.set.notify_ok, self.set.notify_fail);
-        self.switch_row(c, rect(x, y, w, 0.0), tr("When a backup is done"), "", ok, Id::NotifyOk);
-        c.hline(x + 20.0, y + 48.0, w - 40.0, t.sep);
-        self.switch_row(c, rect(x, y + 48.0, w, 0.0), tr("When a backup fails or skips files"), "", bad, Id::NotifyFail);
-        y += 96.0 + 20.0;
+        y = c.group_title(x, y, w, tr("Notifications"));
+        let card = c.rows_card(x, y, w, 2, 48.0);
+        self.switch_row(c, card, (0, 48.0), (tr("When a backup is done"), ""), self.set.notify_ok, Id::NotifyOk);
+        self.switch_row(c, card, (1, 48.0), (tr("When a backup fails or skips files"), ""), self.set.notify_fail, Id::NotifyFail);
+        y = card.bottom() + 24.0;
 
-        y = self.section(c, x, y, tr("Appearance"));
-        self.card(c, rect(x, y, w, 120.0));
-        let half = (w - 40.0) / 2.0;
-        c.text(tr("Language"), rect(x + 20.0, y + 10.0, half, 40.0), Font::Body, t.t1, Align::Left);
-        self.lang_row(c, rect(x + w - 20.0 - 320.0, y + 12.0, 320.0, 36.0));
-        c.text(tr("Theme"), rect(x + 20.0, y + 66.0, half, 40.0), Font::Body, t.t1, Align::Left);
+        y = c.group_title(x, y, w, tr("Appearance"));
+        let card = c.rows_card(x, y, w, 2, 54.0);
+        let name = lang_choices()[lang_index(&self.set.lang)].1;
+        let dw = c.drop_w(name);
+        let r = c.setting(card, 0, 54.0, tr("Language"), "", dw).centered(dw, parts::BTN_H);
+        let open = self.menu.as_ref().is_some_and(|m| m.kind == MenuKind::Lang);
+        c.drop(r, tr("Language"), name, self.st(Id::LangOpen).on(open), &Id::LangOpen);
+        self.hit(r, Id::LangOpen);
+        let labels = [tr("System"), tr("Dark"), tr("Light")];
+        let cw = c.choices_w(&labels);
+        let r = c.setting(card, 1, 54.0, tr("Theme"), "", cw).centered(cw, parts::BTN_H);
         let th = ["system", "dark", "light"].iter().position(|l| *l == self.set.theme).unwrap_or(0);
-        let items: Vec<(String, Id, bool)> =
-            [tr("System"), tr("Dark"), tr("Light")].iter().enumerate().map(|(k, l)| (l.to_string(), Id::Theme(k as u8), k == th)).collect();
-        self.segments(c, rect(x + w - 20.0 - 320.0, y + 68.0, 320.0, 36.0), &items);
-        y += 120.0 + 20.0;
+        self.choices(c, r, &labels, th, &[Id::Theme(0), Id::Theme(1), Id::Theme(2)]);
+        y = card.bottom() + 24.0;
 
-        y = self.section(c, x, y, tr("About"));
+        y = c.group_title(x, y, w, tr("About"));
         let about = tr(
             "Your backups go only where you choose: a drive, a folder, or a share on your network. Plume Backup never sends anything online, and it never changes or deletes anything in the folders it backs up.",
         );
-        let ah = c.text_height(about, w - 40.0, Font::Body);
-        let h = 18.0 + 24.0 + 8.0 + ah + 18.0;
-        self.card(c, rect(x, y, w, h));
-        c.text(&format!("Plume Backup {}", plume_update::VERSION), rect(x + 20.0, y + 16.0, w - 40.0, 24.0), Font::Title, t.t1, Align::Left);
-        c.text_block(about, rect(x + 20.0, y + 48.0, w - 40.0, ah), Font::Body, t.t2);
-        y += h + 16.0;
-        self.end_zone(c, Zone::Settings, y);
+        let ah = c.text_height(about, w - 2.0 * PAD, Font::Body);
+        let h = 16.0 + 22.0 + 6.0 + ah + 18.0;
+        c.card(rect(x, y, w, h));
+        c.text(&format!("Plume Backup {}", plume_update::VERSION), rect(x + PAD, y + 16.0, w - 2.0 * PAD, 22.0), Font::BodyBold, t.t1, Align::Left);
+        c.text_block(about, rect(x + PAD, y + 44.0, w - 2.0 * PAD, ah), Font::Body, t.t2);
+        self.end_zone(c, Zone::Settings, y + h + 24.0);
     }
 
     // ───────────────────────── over everything ─────────────────────────
 
-    fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let Some((text, _)) = &self.toast else { return };
-        let t = &self.theme;
-        let max = (cx.w - SIDE - 60.0).max(200.0);
-        let one = c.text_width(text, Font::Body) + 40.0;
-        let (tw, th) = if one <= max { (one, 40.0) } else { (max, c.text_height(text, max - 40.0, Font::Body) + 20.0) };
-        let r = rect(SIDE + (cx.w - SIDE - tw) / 2.0, cx.h - th - 84.0, tw, th);
-        let rad = (th / 2.0).min(20.0);
-        c.fill_round(r, rad, t.solid2);
-        c.stroke_round(r, rad, t.ring, 1.0);
-        if one <= max {
-            c.text(text, r.inset_xy(16.0, 0.0), Font::Body, t.t1, Align::Center);
-        } else {
-            c.text_block(text, rect(r.x + 20.0, r.y + 10.0, tw - 40.0, th - 20.0), Font::Body, t.t1);
+    /// The open list: the languages, the plans of the restore page, the versions of a file.
+    fn paint_menu(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let Some(menu) = self.menu else { return };
+        let now = engine::now();
+        let (labels, ticked): (Vec<String>, usize) = match menu.kind {
+            MenuKind::Lang => (lang_choices().iter().map(|l| l.1.to_string()).collect(), lang_index(&self.set.lang)),
+            MenuKind::Plans => (self.store.plans.iter().map(|p| p.name.clone()).collect(), self.rplan),
+            MenuKind::History => {
+                let cur = self.selected_version().and_then(|v| self.history.iter().position(|h| h == v));
+                (self.history.iter().map(|h| format!("{}  ·  {}", i18n::when(h.2, now), i18n::size(h.1))).collect(), cur.unwrap_or(usize::MAX))
+            }
+        };
+        let items: Vec<MenuItem> = labels.iter().enumerate().map(|(k, l)| MenuItem { ticked: k == ticked, ..MenuItem::new(l) }).collect();
+        let ids: Vec<Id> = (0..items.len())
+            .map(|k| match menu.kind {
+                MenuKind::Lang => Id::Lang(k as u8),
+                MenuKind::Plans => Id::RPlan(k),
+                MenuKind::History => Id::Hist(k),
+            })
+            .collect();
+        // a click outside closes it
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::LangShut);
+        let hot = ids.iter().position(|i| self.hover == Some(*i)).or(menu.hot);
+        for (r, id) in c.menu(pt(menu.at.x, menu.at.bottom() + 4.0), (cx.w, cx.h), &items, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
         }
     }
 
-    fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx) {
+    /// The files the last backup of a plan had to leave out, and why.
+    fn paint_errors(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let t = self.theme.clone();
-        let name = self.draft.as_ref().map(|d| d.plan.name.clone()).unwrap_or_default();
-        c.fill(rect(0.0, m::TITLE_H, cx.w, cx.h - m::TITLE_H), Color::hex(0).fade(0.45));
+        let Some(id) = self.errors_of else { return };
+        let list = self.store.state(id).last.map(|l| l.report.errors).unwrap_or_default();
+        let veil = c.veil(cx.w, cx.h, &"errors");
+        self.hits.clear();
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::Inert);
+        let w = (cx.w - 80.0).min(680.0);
+        let row = 46.0;
+        let sub = tr("They were open in another program, or could not be read. Their previous copy, if there was one, is kept.");
+        let sh = c.text_height(sub, w - 48.0, Font::Body);
+        let top = 24.0 + 26.0 + 6.0 + sh + 16.0;
+        let foot = 16.0 + parts::BTN_H + 24.0;
+        let h = (top + list.len() as f32 * row + foot).min(cx.h - 80.0);
+        let b = c.sheet_at(rect(((cx.w - w) / 2.0).round(), ((cx.h - h) / 2.0).round(), w, h), veil);
+        c.text(tr("Files left out of the last backup"), rect(b.x + 24.0, b.y + 24.0, w - 48.0, 26.0), Font::Large, t.t1, Align::Left);
+        c.text_block(sub, rect(b.x + 24.0, b.y + 56.0, w - 48.0, sh), Font::Body, t.t2);
+        let area = rect(b.x + 12.0, b.y + top, w - 24.0, h - top - foot);
+        let mut y = self.begin_zone(c, Zone::Errors, area);
+        for (path, why) in &list {
+            if y + row > area.y && y < area.bottom() {
+                let path = fit_middle(c, &engine::shown(path), Font::Body, area.w - 40.0);
+                c.text(&path, rect(area.x + 12.0, y + 4.0, area.w - 30.0, 20.0), Font::Body, t.t1, Align::Left);
+                c.text(&engine::shown(why), rect(area.x + 12.0, y + 23.0, area.w - 30.0, 18.0), Font::Small, t.t3, Align::Left);
+            }
+            y += row;
+        }
+        self.end_zone(c, Zone::Errors, y);
+        let close = Btn::new(word(Word::Close)).primary();
+        let bw = c.btn_w(&close).max(96.0);
+        self.button(c, rect(b.right() - 24.0 - bw, b.bottom() - 24.0 - parts::BTN_H, bw, parts::BTN_H), &close, Id::ErrorsClose);
+        self.caption_hits(cx);
+    }
+
+    /// Over a dialog the window's own buttons stay.
+    fn caption_hits(&mut self, cx: &PaintCx) {
+        for (k, id) in [Id::Min, Id::Max, Id::Close].into_iter().enumerate() {
+            self.hits.add(rect(cx.w - (3 - k) as f32 * parts::CAPTION_W, 0.0, parts::CAPTION_W, parts::CAPTION_H), id);
+        }
+    }
+
+    fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx, text: &str) {
+        // (a long one, where a restore went for example, is read on several lines)
+        let max = cx.w - parts::SIDEBAR_W - 60.0;
+        if c.text_width(text, Font::BodyBold) + 40.0 <= cx.w - 48.0 {
+            c.toast(cx.w, cx.h, None, text, &Id::Toast);
+            return;
+        }
+        let th = c.text_height(text, max - 40.0, Font::BodyBold);
+        let r = rect((cx.w - max) / 2.0, cx.h - th - 20.0 - 30.0, max, th + 20.0);
+        c.fill_round(r, 18.0, if self.theme.dark { Color::hex(0x3a3a3e) } else { Color::hex(0x2a2a2e) });
+        c.text_block(text, r.inset_xy(20.0, 10.0), Font::BodyBold, Color::hex(0xffffff));
+        c.note(r, Role::Text, text, St::default(), &Id::Toast);
+    }
+
+    /// A question before something goes for good: `ids` are Cancel and `yes`.
+    fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx, title: &str, sub: &str, yes: &str, ids: (Id, Id)) {
+        let t = self.theme.clone();
+        let veil = c.veil(cx.w, cx.h, &"confirm");
         // the question covers the window: nothing behind it is clickable
         self.hits.clear();
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::Inert);
         let w = (cx.w - 80.0).min(460.0);
-        let sub = tr("The plan goes away. Its backups stay on the destination, where you can still open them.");
-        let sh = c.text_height(sub, w - 64.0, Font::Body);
-        let h = 28.0 + 26.0 + 12.0 + sh + 28.0 + 36.0 + 24.0;
-        let card = rect((cx.w - w) / 2.0, (cx.h - h) / 2.0, w, h);
-        c.fill_round(card, 20.0, if t.dark { t.solid2 } else { t.solid });
-        c.stroke_round(card, 20.0, t.ring, 1.0);
-        c.text(&fill(tr("Delete the plan “{}”?"), &[&name]), rect(card.x + 24.0, card.y + 28.0, w - 48.0, 26.0), Font::Large, t.t1, Align::Center);
-        c.text_block(sub, rect(card.x + 32.0, card.y + 66.0, w - 64.0, sh), Font::Body, t.t2);
-        let bw = (w - 48.0 - 12.0) / 2.0;
-        let by = card.bottom() - 24.0 - 36.0;
-        self.button(c, rect(card.x + 24.0, by, bw, 36.0), tr("Cancel"), Style::Plain, Id::DeleteNo);
-        self.button(c, rect(card.x + 24.0 + bw + 12.0, by, bw, 36.0), tr("Delete"), Style::Red, Id::DeleteYes);
-        let cap_x = cx.w - 3.0 * m::CAPTION_W;
-        for (k, id) in [Id::Min, Id::Max, Id::Close].into_iter().enumerate() {
-            self.hits.add(rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0), id);
-        }
+        let (th, sh) = (c.text_height(title, w - 48.0, Font::Large).min(52.0), c.text_height(sub, w - 48.0, Font::Body));
+        let h = 24.0 + th + 10.0 + sh + 24.0 + parts::BTN_H + 24.0;
+        let b = c.sheet_at(rect(((cx.w - w) / 2.0).round(), ((cx.h - h) / 2.0).round(), w, h), veil);
+        c.text_block(title, rect(b.x + 24.0, b.y + 24.0, w - 48.0, th), Font::Large, t.t1);
+        c.text_block(sub, rect(b.x + 24.0, b.y + 24.0 + th + 10.0, w - 48.0, sh), Font::Body, t.t2);
+        let by = b.bottom() - 24.0 - parts::BTN_H;
+        let (no, yes) = (Btn::new(tr("Cancel")), Btn::new(yes).tone(Tone::Danger));
+        let (nw, yw) = (c.btn_w(&no).max(96.0), c.btn_w(&yes).max(96.0));
+        self.button(c, rect(b.right() - 24.0 - yw - 10.0 - nw, by, nw, parts::BTN_H), &no, ids.0);
+        self.button(c, rect(b.right() - 24.0 - yw, by, yw, parts::BTN_H), &yes, ids.1);
+        self.caption_hits(cx);
     }
 }
 

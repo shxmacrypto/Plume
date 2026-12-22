@@ -108,7 +108,7 @@ pub fn mime_of(path: &Path) -> &'static str {
         Some("opus") => "audio/ogg",
         Some("webm") => "audio/webm",
         Some("wav") => "audio/wav",
-        Some("aiff" | "aif") => "audio/aiff",
+        Some("aiff" | "aif" | "aifc") => "audio/aiff",
         _ => "application/octet-stream",
     }
 }

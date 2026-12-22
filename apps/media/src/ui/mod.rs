@@ -2,9 +2,13 @@
 //! video player. All state lives in [`App`]; painting is in `library_view`, `viewer` and `settings_view`.
 
 pub mod draw;
+mod justify;
 mod library_view;
 pub mod pins;
+mod pool;
 pub mod scrub;
+mod search;
+mod select;
 mod settings_view;
 mod viewer;
 
@@ -18,27 +22,26 @@ use crate::{
 };
 use draw::Bitmaps;
 use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Mods, PaintCx, Pt, Rect, Theme, Window};
+pub use pool::Pool;
 use std::{
     any::Any,
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
+    sync::{Arc, Mutex, atomic::Ordering, mpsc},
     time::{Duration, Instant},
 };
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
 
 pub const TICK: usize = 1;
-pub const TOP_H: f32 = 48.0;
+pub const TOP_H: f32 = plume_ui::parts::TITLE_H;
 pub const SIDEBAR_W: f32 = 216.0;
 pub const INFO_W: f32 = 320.0;
 pub const CONTROLS_H: f32 = 104.0;
+/// The strip of thumbnails under a photo.
+pub const STRIP_H: f32 = 76.0;
 /// How far one notch of the wheel moves the pins.
-const PIN_SCROLL: f32 = 42.0;
+const PIN_SCROLL: f32 = pins::PIN_STEP;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
@@ -62,9 +65,21 @@ pub enum Hit {
     Rescan,
     /// A tile of the grid: its place in the page's list.
     Tile(usize),
+    /// The tick of a tile, and its star.
+    Pick(usize),
+    TileFav(usize),
+    /// What can be done with what is selected.
+    SelAll,
+    SelFav,
+    SelCopy,
+    SelDelete,
+    SelClear,
     FolderCard(usize),
     Scrollbar,
     EmptyAdd,
+    /// The search field of a timeline, and its cross.
+    Search,
+    SearchClear,
     /// A pin of the sidebar (its place among the pins).
     Pin(usize),
     PinAdd,
@@ -86,7 +101,14 @@ pub enum Hit {
     RotR,
     Fav,
     Info,
+    /// "Show in File Explorer" beside the folder in the info panel.
+    InfoFolder,
     Slideshow,
+    /// A thumbnail of the strip, and the button that shows the strip.
+    Strip(usize),
+    StripToggle,
+    /// To the Recycle Bin.
+    Trash,
     Fullscreen,
     Stage,
     Panel,
@@ -102,6 +124,8 @@ pub enum Hit {
     /// A button of the rotation question, and the dimmed window behind it.
     Ask(usize),
     AskScrim,
+    /// The answer to "Move to the Recycle Bin?".
+    Delete(bool),
     // settings
     Theme(&'static str),
     Lang(&'static str),
@@ -149,9 +173,15 @@ pub enum MenuAct {
     Speed(f64),
     Audio(u32),
     Subs(Option<usize>),
+    /// The subtitles sooner or later, in seconds.
+    SubShift(f64),
     Open(usize),
     Favorite(usize),
     Explorer(usize),
+    /// Selects a tile, copies its file, or sends it to the Recycle Bin.
+    Pick(usize),
+    Copy(PathBuf),
+    Delete(PathBuf),
     PinPath(PathBuf),
     Unpin(PathBuf),
     Rename(PathBuf),
@@ -207,8 +237,25 @@ pub struct Menu {
 #[derive(Clone, Debug)]
 pub enum Row {
     Head { y: f32, title: String, n: usize, ym: (i64, u32) },
-    Tiles { y: f32, first: usize, count: usize },
+    Tiles { y: f32, first: usize, count: usize, h: f32 },
 }
+
+impl Row {
+    pub fn y(&self) -> f32 {
+        match self {
+            Row::Head { y, .. } | Row::Tiles { y, .. } => *y,
+        }
+    }
+    pub fn bottom(&self) -> f32 {
+        match self {
+            Row::Head { y, .. } => y + HEAD_H,
+            Row::Tiles { y, h, .. } => y + h,
+        }
+    }
+}
+
+/// A month's title.
+const HEAD_H: f32 = 48.0;
 
 /// The photo on screen.
 pub struct Photo {
@@ -251,6 +298,11 @@ impl Photo {
             opened: Instant::now(),
         }
     }
+    /// An animated picture starts at its first frame, shown for as long as it says.
+    fn start_frames(&mut self) {
+        self.frame = 0;
+        self.next_frame = Instant::now() + self.dec.as_ref().and_then(|d| d.delays.first().copied()).unwrap_or_default();
+    }
     /// Size of the whole picture as shown, turns included, in its own pixels.
     pub fn dims(&self) -> Option<(f32, f32)> {
         let d = self.dec.as_ref()?;
@@ -271,6 +323,8 @@ pub struct Video {
     pub subs: Vec<PathBuf>,
     pub sub: Option<usize>,
     pub cues: Vec<Cue>,
+    /// How much later than their file says the subtitles show, in seconds (sooner: below 0); for this film, until it is closed.
+    pub sub_delay: f64,
     pub bmp: Option<ID2D1Bitmap>,
     pub bmp_size: (u32, u32),
     pub bmp_rt: usize,
@@ -285,6 +339,8 @@ pub struct Video {
 
 pub struct Open {
     pub seq: Vec<PathBuf>,
+    /// The key of each one's thumbnail (0: not known yet).
+    pub keys: Vec<u64>,
     pub pos: usize,
     pub photo: Option<Photo>,
     pub video: Option<Video>,
@@ -311,31 +367,24 @@ pub const GOLD: u32 = 0xeab308;
 /// Colors of Plume Media: plume-ui's theme with the icon's gold as accent.
 #[derive(Clone)]
 pub struct Pal {
+    /// What the shared controls draw with.
+    pub skin: Theme,
     pub dark: bool,
     pub bg: Color,
-    /// The sidebar.
-    pub side: Color,
-    pub card: Color,
     /// Hairlines.
     pub line: Color,
     pub t1: Color,
     pub t2: Color,
     pub t3: Color,
     pub fill: Color,
-    pub fill2: Color,
     pub hover: Color,
     pub solid: Color,
     pub solid2: Color,
     pub ring: Color,
     pub accent: Color,
-    /// Text on the accent: the gold is light, so near-black.
-    pub on_accent: Color,
-    /// The accent as text or icon on the page (a deeper gold on light backgrounds, to stay readable).
-    pub ink: Color,
     /// Around pictures and videos: always dark.
     pub stage: Color,
     pub tile: Color,
-    pub close_hover: Color,
     /// The title bar's band (viewer).
     pub bar: Color,
 }
@@ -345,64 +394,33 @@ impl Pal {
         // the icon's gold, unless another colour is chosen in Plume Suite (Appearance)
         let accent = plume_ui::look::accent(Some(Color::hex(GOLD))).unwrap_or(Color::hex(GOLD));
         let t = Theme::new(dark, Some(accent));
-        let night = Theme::dark();
         Pal {
             dark,
             bg: t.bg,
-            side: t.bg2,
-            card: t.card,
             line: t.sep,
             t1: t.t1,
             t2: t.t2,
             t3: t.t3,
             fill: t.fill,
-            fill2: t.fill2,
             hover: t.hover,
             solid: t.solid,
             solid2: t.solid2,
             ring: t.ring,
             accent,
-            on_accent: if accent == Color::hex(GOLD) { accent.mix(Color::hex(0x000000), 0.86) } else { Color::hex(0xffffff) },
-            ink: if dark { accent } else { accent.mix(Color::hex(0x000000), 0.32) },
-            stage: night.bg2.mix(Color::hex(0x000000), 0.5),
-            tile: t.fill.over(t.bg),
-            close_hover: t.close_hover,
+            stage: Theme::dark().bg2.mix(Color::hex(0x000000), 0.5),
+            tile: t.fill,
             bar: t.hdr2,
+            skin: t,
         }
     }
 }
 
-/// A few background jobs at a time (thumbnails), the newest first: what was just scrolled into view.
-type Job = Box<dyn FnOnce() + Send>;
+/// Pictures decoded for the viewer at the same time: the one shown and its two neighbours.
+const DECODERS: usize = 3;
 
-pub struct Pool {
-    busy: Arc<AtomicUsize>,
-    waiting: Arc<Mutex<Vec<Job>>>,
-}
-
-impl Pool {
-    fn new() -> Pool {
-        Pool { busy: Arc::new(AtomicUsize::new(0)), waiting: Arc::new(Mutex::new(Vec::new())) }
-    }
-    pub fn run(&self, f: impl FnOnce() + Send + 'static) {
-        self.waiting.lock().unwrap().push(Box::new(f));
-        let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 6);
-        if self.busy.load(Ordering::SeqCst) < workers {
-            let (busy, waiting) = (self.busy.clone(), self.waiting.clone());
-            busy.fetch_add(1, Ordering::SeqCst);
-            std::thread::spawn(move || {
-                com_mta();
-                loop {
-                    let job = waiting.lock().unwrap().pop();
-                    match job {
-                        Some(j) => j(),
-                        None => break,
-                    }
-                }
-                busy.fetch_sub(1, Ordering::SeqCst);
-            });
-        }
-    }
+/// Thumbnails made at the same time.
+fn thumb_workers() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 6)
 }
 
 pub fn com_mta() {
@@ -444,10 +462,29 @@ pub struct App {
     pub renaming: Option<PathBuf>,
     pub rename_rect: Option<Rect>,
     pub rename_open: bool,
+    /// What is searched for in the page shown, and what each item (library, then `extra`) can be found by.
+    pub query: String,
+    pub words: Vec<String>,
+    /// The keyboard is in the search field; the real field is open; its place in this image.
+    pub search_on: bool,
+    pub search_shown: bool,
+    pub search_rect: Option<Rect>,
     /// Where the pins are in the sidebar, and how far they are scrolled.
     pub pins_area: Rect,
     pub pin_scroll: f32,
     pub rows: Vec<Row>,
+    /// Where each item of the list is in its row: x, width.
+    pub places: Vec<(f32, f32)>,
+    /// The files selected in the page, the item a Shift+click extends from, and the one the keyboard is on.
+    pub sel: HashSet<PathBuf>,
+    pub sel_from: Option<usize>,
+    pub cur: Option<usize>,
+    /// The tile where Tab stops, at this image.
+    pub stop: Option<usize>,
+    /// "Move to the Recycle Bin?": these files.
+    pub deleting: Option<Vec<PathBuf>>,
+    /// The keys held when the mouse was pressed.
+    pub mods: Mods,
     pub rows_w: f32,
     pub tile: f32,
     pub cols: usize,
@@ -463,7 +500,13 @@ pub struct App {
     pub durs: HashMap<u64, f64>,
     pub bitmaps: Bitmaps,
     pub wanted: Arc<Mutex<HashSet<u64>>>,
-    pub pool: Pool,
+    pub pool: Pool<()>,
+    /// The pictures being decoded for the viewer: (file, at full size).
+    pub decodes: Pool<(PathBuf, bool)>,
+    /// How many times each file was turned: a picture decoded before the last turn is not shown.
+    pub turned: HashMap<PathBuf, u32>,
+    /// The screen stays on while a film or a slideshow plays.
+    pub awake: Option<plume_ui::awake::Awake>,
     pub hits: plume_ui::Hits<Hit>,
     pub hover: Option<Hit>,
     pub pressed: Option<Hit>,
@@ -534,9 +577,21 @@ impl App {
             renaming: None,
             rename_rect: None,
             rename_open: false,
+            query: String::new(),
+            words: vec![],
+            search_on: false,
+            search_shown: false,
+            search_rect: None,
             pins_area: Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
             pin_scroll: 0.0,
             rows: vec![],
+            places: vec![],
+            sel: HashSet::new(),
+            sel_from: None,
+            cur: None,
+            stop: None,
+            deleting: None,
+            mods: Mods::default(),
             rows_w: 0.0,
             tile: 160.0,
             cols: 1,
@@ -552,7 +607,10 @@ impl App {
             durs: HashMap::new(),
             bitmaps: Bitmaps::default(),
             wanted: Arc::new(Mutex::new(HashSet::new())),
-            pool: Pool::new(),
+            pool: Pool::new(thumb_workers()),
+            decodes: Pool::new(DECODERS),
+            turned: HashMap::new(),
+            awake: None,
             hits: Default::default(),
             hover: None,
             pressed: None,
@@ -623,6 +681,7 @@ impl App {
                 if app.scanning.as_ref().is_some_and(|p| Arc::ptr_eq(p, &progress)) {
                     app.scanning = None;
                     app.lib = items;
+                    app.words.clear();
                     app.refresh_list();
                     app.note(format!("scan: {} items", app.lib.len()));
                     cx.repaint();
@@ -648,6 +707,7 @@ impl App {
         if matches!(self.page, Page::Pin(_)) {
             (self.list, self.list_dates) = self.pin_list();
         }
+        self.filter_list();
         let mut by: HashMap<String, (PathBuf, Vec<usize>)> = HashMap::new();
         for (i, it) in self.lib.iter().enumerate() {
             let f = it.folder();
@@ -659,6 +719,12 @@ impl App {
             library::natural_cmp(&n(&a.0), &n(&b.0))
         });
         self.folders = folders;
+        self.cur = None;
+        if !self.sel.is_empty() {
+            let here: HashSet<&PathBuf> = self.list.iter().map(|&i| &self.item(i).path).collect();
+            let keep: HashSet<PathBuf> = self.sel.iter().filter(|p| here.contains(p)).cloned().collect();
+            self.sel = keep;
+        }
         self.rows_w = 0.0; // layout again at the next image
     }
 
@@ -673,6 +739,9 @@ impl App {
         }
         if self.page != page {
             self.page = page;
+            self.leave_search(cx);
+            self.query.clear();
+            self.sel.clear();
             self.scroll = 0.0;
             self.scroll_to = 0.0;
         }
@@ -684,7 +753,7 @@ impl App {
             self.openwith = crate::openwith::is_registered();
             self.cache_bytes = None;
             let s = self.win.sender();
-            self.pool.run(move || {
+            self.pool.run((), move || {
                 let n = image::cache_size();
                 post(&s, move |app, cx| {
                     app.cache_bytes = Some(n);
@@ -697,40 +766,48 @@ impl App {
         cx.repaint();
     }
 
-    /// Lays the grid out for a width (month titles on the timeline and in Videos).
+    /// Width / height of an item as it shows (its turn kept by the app included).
+    fn ratio(&self, i: usize) -> f32 {
+        let it = self.item(i);
+        let r = if it.ratio > 0.0 {
+            it.ratio
+        } else if it.video {
+            16.0 / 9.0
+        } else {
+            1.0
+        };
+        if self.store.rotation(&it.path) % 2 == 1 { 1.0 / r } else { r }
+    }
+
+    /// Lays the grid out for a width: a title per month, then rows of pictures in their own proportions.
     pub fn layout(&mut self, w: f32) {
-        let target = [128.0, 176.0, 240.0][self.set.tiles.min(2) as usize];
-        let gap = 4.0;
-        let cols = (((w + gap) / (target + gap)).floor() as usize).max(2);
-        let tile = ((w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-        self.cols = cols;
-        self.tile = tile;
+        let target = [118.0, 164.0, 232.0][self.set.tiles.min(2) as usize];
+        self.cols = (w / (target * 1.3)).ceil().max(2.0) as usize;
+        self.tile = target;
         self.rows.clear();
+        self.places.clear();
         let mut y = 0.0;
-        let months = true;
         let month = |d: i64| {
             let (y, m, _) = library::civil_from_days(d.div_euclid(86400));
             (y, m)
         };
         let mut i = 0;
         while i < self.list.len() {
-            let mut end = self.list.len();
-            if months {
-                let m = month(self.list_dates[i]);
-                end = i + self.list_dates[i..].iter().take_while(|&&d| month(d) == m).count();
-                self.rows.push(Row::Head { y, title: crate::i18n::month_year(m.0, m.1), n: end - i, ym: m });
-                y += 52.0;
+            let m = month(self.list_dates[i]);
+            let end = i + self.list_dates[i..].iter().take_while(|&&d| month(d) == m).count();
+            self.rows.push(Row::Head { y, title: crate::i18n::month_year(m.0, m.1), n: end - i, ym: m });
+            y += HEAD_H;
+            let ratios: Vec<f32> = self.list[i..end].iter().map(|&k| self.ratio(k)).collect();
+            for line in justify::rows(&ratios, w, target) {
+                self.rows.push(Row::Tiles { y, first: self.places.len(), count: line.widths.len(), h: line.h });
+                let mut x = 0.0;
+                for tw in line.widths {
+                    self.places.push((x, tw));
+                    x += tw + justify::GAP;
+                }
+                y += line.h + justify::GAP;
             }
-            let mut k = i;
-            while k < end {
-                let count = cols.min(end - k);
-                self.rows.push(Row::Tiles { y, first: k, count });
-                y += tile + gap;
-                k += count;
-            }
-            if months {
-                y += 12.0;
-            }
+            y += 10.0;
             i = end;
         }
         self.content_h = y + 24.0;
@@ -744,13 +821,16 @@ impl App {
     /// Asks for a thumbnail (it arrives in `thumb_px`).
     pub fn request_thumb(&mut self, idx: usize) {
         let it = self.item(idx);
-        let (key, path, video) = (it.key(), it.path.clone(), it.video);
+        self.request_thumb_of(it.key(), it.path.clone(), it.video);
+    }
+
+    pub fn request_thumb_of(&mut self, key: u64, path: PathBuf, video: bool) {
         if self.thumbs.contains_key(&key) || self.thumb_px.contains_key(&key) {
             return;
         }
         self.thumbs.insert(key, Thumb::Pending);
         let (wanted, s) = (self.wanted.clone(), self.win.sender());
-        self.pool.run(move || {
+        self.pool.run((), move || {
             // scrolled away meanwhile: asked again when seen again
             if !wanted.lock().unwrap().contains(&key) {
                 post(&s, move |app, _| {
@@ -765,6 +845,10 @@ impl App {
                         app.thumbs.remove(&key);
                         app.thumb_px.insert(key, px);
                         if video {
+                            // (its proportions count from the next time the page is laid out)
+                            if let Some(it) = app.lib.iter_mut().chain(&mut app.extra).find(|i| i.path == path) {
+                                it.ratio = app.thumb_px[&key].w as f32 / app.thumb_px[&key].h.max(1) as f32;
+                            }
                             app.durs.insert(key, dur);
                         }
                     }
@@ -813,6 +897,7 @@ impl App {
 
     pub fn settings_changed(&mut self, cx: &mut Cx) {
         crate::i18n::set(&self.set.lang);
+        self.words.clear();
         let dark = theme_dark(&self.set);
         if dark != self.pal.dark {
             self.pal = Pal::new(dark);
@@ -856,19 +941,31 @@ impl App {
             let p = path.clone();
             std::thread::spawn(move || {
                 let r = h.join().unwrap_or_else(|_| Err("decode".into()));
-                post(&s, move |app, cx| app.decoded_arrived(p, false, 0, r, cx));
+                post(&s, move |app, cx| app.decoded_arrived(p, false, 0, 0, r, cx));
             });
         }
-        self.open_seq(seq, pos, cx);
+        self.open_seq(seq, pos, vec![], cx);
+        // the keys of their thumbnails: read from the files, away from the window
+        let Some(seq) = self.open.as_ref().map(|o| o.seq.clone()) else { return };
+        let s = self.win.sender();
+        std::thread::spawn(move || {
+            let keys: Vec<u64> = seq.iter().map(|p| library::file_key(p)).collect();
+            post(&s, move |app, cx| {
+                if let Some(o) = app.open.as_mut().filter(|o| o.seq == seq) {
+                    o.keys = keys;
+                    cx.repaint();
+                }
+            });
+        });
     }
 
-    /// Opens the item at `pos` of a sequence (a page of the library, a folder).
-    pub fn open_seq(&mut self, seq: Vec<PathBuf>, pos: usize, cx: &mut Cx) {
+    /// Opens the item at `pos` of a sequence (a page of the library, a folder). `keys`: of their thumbnails, if known.
+    pub fn open_seq(&mut self, seq: Vec<PathBuf>, pos: usize, keys: Vec<u64>, cx: &mut Cx) {
         if seq.is_empty() {
             return;
         }
         self.leave_current();
-        self.open = Some(Open { seq, pos, photo: None, video: None });
+        self.open = Some(Open { seq, keys, pos, photo: None, video: None });
         self.show_current(cx);
     }
 
@@ -904,16 +1001,19 @@ impl App {
             if let Some((_, d)) = self.decoded.iter().find(|(p, _)| *p == path) {
                 ph.dec = Some(d.clone());
             }
+            ph.start_frames();
             let have = ph.dec.is_some();
             if let Some(o) = &mut self.open {
                 o.photo = Some(ph);
                 o.video = None;
             }
+            // (the newest request is served first: the neighbours are asked for before the picture itself)
+            self.forget_far();
+            self.preload();
             if !have {
-                self.decode(path.clone(), false);
+                self.decode(path, false);
             }
             self.fit_photo();
-            self.preload();
         }
         if self.set.info_open {
             self.load_info();
@@ -963,21 +1063,46 @@ impl App {
         let max = if full { 16384 } else { self.screen_px() };
         let written =
             self.open.as_ref().and_then(|o| o.photo.as_ref()).filter(|_| self.open.as_ref().is_some_and(|o| o.path() == path)).map_or(0, |p| p.written);
+        let turned = self.times_turned(&path);
         let s = self.win.sender();
-        std::thread::spawn(move || {
-            com_mta();
+        self.decodes.run((path.clone(), full), move || {
             let r = image::decode(&path, max);
-            post(&s, move |app, cx| app.decoded_arrived(path, full, written, r, cx));
+            post(&s, move |app, cx| app.decoded_arrived(path, full, written, turned, r, cx));
         });
     }
 
-    pub fn decoded_arrived(&mut self, path: PathBuf, full: bool, written: u32, r: Result<Decoded, String>, cx: &mut Cx) {
+    fn times_turned(&self, path: &Path) -> u32 {
+        self.turned.get(path).copied().unwrap_or(0)
+    }
+
+    /// The picture shown, the next one and the one before.
+    fn near(&self) -> Vec<PathBuf> {
+        let Some(o) = &self.open else { return vec![] };
+        let n = o.seq.len();
+        vec![o.seq[o.pos].clone(), o.seq[(o.pos + 1) % n].clone(), o.seq[(o.pos + n - 1) % n].clone()]
+    }
+
+    /// Takes back what was to be decoded and is no longer near the picture shown.
+    fn forget_far(&mut self) {
+        let near = self.near();
+        for gone in self.decodes.keep(|(p, full)| if *full { near.first() == Some(p) } else { near.contains(p) }) {
+            self.decoding.remove(&gone);
+        }
+    }
+
+    /// `turned`: how many times the file had been turned when its decoding was asked for.
+    pub fn decoded_arrived(&mut self, path: PathBuf, full: bool, written: u32, turned: u32, r: Result<Decoded, String>, cx: &mut Cx) {
+        if turned != self.times_turned(&path) {
+            // read before the file was turned: another decoding was asked for since
+            return;
+        }
         self.decoding.remove(&(path.clone(), full));
         let current = self.open.as_ref().is_some_and(|o| o.path() == path && o.photo.is_some());
         match r {
             Ok(d) => {
                 let d = Arc::new(d);
-                if !full {
+                // (passed by meanwhile: it would take the place of a neighbour)
+                if !full && self.near().contains(&path) {
                     self.decoded.retain(|(p, _)| *p != path);
                     self.decoded.push((path.clone(), d.clone()));
                     // a few screens' worth kept: the neighbours
@@ -991,7 +1116,7 @@ impl App {
                         let first = ph.dec.is_none();
                         ph.dec = Some(d);
                         ph.bmps.clear();
-                        ph.frame = 0;
+                        ph.start_frames();
                         ph.error = None;
                         if written > 0 {
                             ph.turns = (ph.turns + 4 - written % 4) % 4;
@@ -1041,7 +1166,13 @@ impl App {
             return Rect { x: 0.0, y: 0.0, w, h };
         }
         let info = if self.set.info_open && self.open.is_some() { INFO_W } else { 0.0 };
-        Rect { x: 0.0, y: TOP_H, w: (w - info).max(100.0), h: (h - TOP_H).max(100.0) }
+        let strip = if self.strip_shown() { STRIP_H } else { 0.0 };
+        Rect { x: 0.0, y: TOP_H, w: (w - info).max(100.0), h: (h - TOP_H - strip).max(100.0) }
+    }
+
+    /// The strip of thumbnails under a photo that has neighbours.
+    pub fn strip_shown(&self) -> bool {
+        self.set.strip && self.slideshow.is_none() && self.open.as_ref().is_some_and(|o| o.video.is_none() && o.seq.len() > 1)
     }
 
     /// The zoom that shows the whole picture.
@@ -1138,7 +1269,7 @@ impl App {
         self.fit_photo();
         cx.repaint();
         // the file: in the background, one rotation at a time
-        let key = self.lib.iter().find(|i| i.path == path).map(|i| i.key());
+        let key = self.lib.iter().find(|i| i.path == path).map(|i| i.key()).or(self.open.as_ref().and_then(|o| o.keys.get(o.pos).copied()).filter(|k| *k != 0));
         self.rotate_in_file(path, t, key, false);
     }
 
@@ -1165,6 +1296,7 @@ impl App {
             self.store.rotations.insert(k, v);
         }
         self.store.save();
+        self.rows_w = 0.0;
     }
 
     /// The answer to "rotate the file itself?": 0 cancel, 1 in Plume Media only, 2 rewrite anyway.
@@ -1211,6 +1343,20 @@ impl App {
             }
             Ok(how) => {
                 self.note(format!("rotated {how:?}"));
+                // what is being decoded was read before the turn
+                *self.turned.entry(path.clone()).or_default() += 1;
+                self.decodes.keep(|(p, _)| *p != path);
+                self.decoding.retain(|(p, _)| *p != path);
+                if t % 2 == 1 {
+                    let all = self.lib.iter_mut().chain(&mut self.extra).chain(self.pin_cache.values_mut().flatten());
+                    for it in all.filter(|i| i.path == path && i.ratio > 0.0) {
+                        it.ratio = 1.0 / it.ratio;
+                    }
+                    self.rows_w = 0.0;
+                    // the file kept its date and its size: the next scan would find nothing to read again
+                    let lib = self.lib.clone();
+                    self.pool.run((), move || library::save_index(&lib));
+                }
                 // the thumbnail is made again (the file kept its date)
                 if let Some(k) = key {
                     let _ = std::fs::remove_file(image::thumbs_dir().join(format!("{k:016x}.jpg")));
@@ -1224,7 +1370,6 @@ impl App {
                         ph.written += t;
                         ph.full_requested = false;
                     }
-                    self.decoding.remove(&(path.clone(), false));
                     self.decode(path, false);
                     self.info = None;
                     if self.set.info_open {
@@ -1262,7 +1407,7 @@ impl App {
             return;
         }
         let s = self.win.sender();
-        self.pool.run(move || {
+        self.pool.run((), move || {
             let m = std::fs::metadata(&path).ok();
             let video = image::is_video(&path);
             let exif = if video { Default::default() } else { crate::exif_info::info(&path) };
@@ -1306,6 +1451,7 @@ impl App {
             subs,
             sub,
             cues,
+            sub_delay: 0.0,
             bmp: None,
             bmp_size: (0, 0),
             bmp_rt: 0,
@@ -1320,7 +1466,7 @@ impl App {
             o.photo = None;
         }
         let s = self.win.sender();
-        self.pool.run(move || {
+        self.pool.run((), move || {
             let tracks = video::audio_tracks(&path);
             post(&s, move |app, cx| {
                 if let Some(v) = app.open.as_mut().and_then(|o| o.video.as_mut()).filter(|v| v.vgen == vgen) {
@@ -1374,6 +1520,8 @@ impl App {
         if let Some(t) = toast {
             self.say(t, cx);
         }
+        // (nobody touches the mouse during a film: its own news decide, not only the window's)
+        self.hold_screen();
         cx.repaint();
     }
 
@@ -1455,6 +1603,14 @@ impl App {
             self.set.save();
         }
         cx.repaint();
+    }
+
+    /// The subtitles come sooner or later than the words: they are moved, half a second at a time.
+    pub fn shift_subs(&mut self, by: f64, cx: &mut Cx) {
+        let Some(v) = self.open.as_mut().and_then(|o| o.video.as_mut()).filter(|v| v.sub.is_some()) else { return };
+        v.sub_delay = (v.sub_delay + by).clamp(-60.0, 60.0);
+        let words = fill(tr("Subtitles: {n} ms"), &[&format!("{:+}", (v.sub_delay * 1000.0).round() as i64)]);
+        self.say(words, cx);
     }
 
     pub fn choose_audio(&mut self, index: u32, cx: &mut Cx) {
@@ -1571,7 +1727,16 @@ impl App {
         if self.video().is_some() {
             return self.controls_shown();
         }
-        self.last_move.elapsed() < Duration::from_millis(2600) || self.mouse.y < TOP_H
+        self.last_move.elapsed() < Duration::from_millis(2600) || (self.mouse.y >= 0.0 && self.mouse.y < TOP_H)
+    }
+
+    /// A film that plays or a slideshow keeps the screen on; in pause, at its end or once closed, it no longer does.
+    fn hold_screen(&mut self) {
+        let playing = self.video().is_some_and(|v| v.loaded && v.error.is_none() && v.player.as_ref().is_some_and(|p| !p.paused() && !p.ended()));
+        let on = self.open.is_some() && (playing || self.slideshow.is_some());
+        if on != self.awake.is_some() {
+            self.awake = on.then(|| plume_ui::awake::screen("Plume Media"));
+        }
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -1633,9 +1798,47 @@ impl App {
                 cx.timer(TICK, Some(200));
                 cx.repaint();
             }
-            Hit::Tile(i) => {
-                let seq: Vec<PathBuf> = self.list.iter().map(|&k| self.item(k).path.clone()).collect();
-                self.open_seq(seq, i, cx);
+            Hit::Tile(i) if self.mods.shift => self.select_to(i),
+            Hit::Tile(i) if self.mods.ctrl || !self.sel.is_empty() => self.pick(i),
+            Hit::Pick(i) if self.mods.shift => self.select_to(i),
+            Hit::Pick(i) => self.pick(i),
+            Hit::Tile(i) => self.open_tile(i, cx),
+            Hit::TileFav(i) => {
+                if let Some(&k) = self.list.get(i) {
+                    let p = self.item(k).path.clone();
+                    self.toggle_favorite_path(&p, cx);
+                }
+            }
+            Hit::SelAll => self.sel = self.list.iter().map(|&k| self.item(k).path.clone()).collect(),
+            Hit::SelClear => self.sel.clear(),
+            Hit::SelFav => self.favorite_selection(cx),
+            Hit::SelCopy => {
+                let list = self.selection();
+                self.copy_files(&list, cx);
+            }
+            Hit::SelDelete => self.ask_delete(self.selection()),
+            Hit::Trash => {
+                if let Some(o) = &self.open {
+                    let p = o.path().to_path_buf();
+                    self.ask_delete(vec![p]);
+                }
+            }
+            Hit::Delete(yes) => self.delete_answer(yes, cx),
+            Hit::Strip(i) => {
+                let d = self.open.as_ref().map_or(0, |o| i as i32 - o.pos as i32);
+                if d != 0 {
+                    self.step(d, cx);
+                }
+            }
+            Hit::StripToggle => {
+                self.set.strip = !self.set.strip;
+                self.set.save();
+                self.fit_photo();
+            }
+            Hit::InfoFolder => {
+                if let Some(o) = &self.open {
+                    show_in_explorer(o.path());
+                }
             }
             Hit::FolderCard(i) => {
                 if let Some((dir, _)) = self.folders.get(i) {
@@ -1754,6 +1957,10 @@ impl App {
                     let name = if l.is_empty() { s.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { video::language_name(&l) };
                     items.push((name, v.sub == Some(i), MenuAct::Subs(Some(i))));
                 }
+                if v.sub.is_some() {
+                    items.push((tr("Subtitles sooner").to_string(), false, MenuAct::SubShift(-SUB_STEP)));
+                    items.push((tr("Subtitles later").to_string(), false, MenuAct::SubShift(SUB_STEP)));
+                }
                 self.open_menu(items, Hit::Subs);
             }
             Hit::Audio => {
@@ -1824,6 +2031,8 @@ impl App {
                 self.cache_bytes = Some(image::cache_size());
                 self.say(tr("Thumbnails cleared"), cx);
             }
+            Hit::Search => self.open_search(cx),
+            Hit::SearchClear => self.clear_search(cx),
             Hit::Seek | Hit::Volume | Hit::Scrollbar | Hit::Panel | Hit::Controls | Hit::Rail => {}
         }
     }
@@ -1847,7 +2056,14 @@ impl App {
             MenuAct::Speed(r) => self.set_rate(r, cx),
             MenuAct::Audio(i) => self.choose_audio(i, cx),
             MenuAct::Subs(i) => self.choose_subs(i, cx),
-            MenuAct::Open(i) => self.act(Hit::Tile(i), self.mouse, 1, cx),
+            MenuAct::SubShift(by) => self.shift_subs(by, cx),
+            MenuAct::Open(i) => self.open_tile(i, cx),
+            MenuAct::Pick(i) => self.pick(i),
+            MenuAct::Copy(p) => {
+                let list = self.with_selection(p);
+                self.copy_files(&list, cx);
+            }
+            MenuAct::Delete(p) => self.ask_delete(self.with_selection(p)),
             MenuAct::Favorite(i) => {
                 if let Some(&k) = self.list.get(i) {
                     let p = self.item(k).path.clone();
@@ -1875,12 +2091,13 @@ impl App {
     /// What a right click offers on a tile, a folder or a pin.
     fn context_menu(&self, p: Pt) -> Option<Vec<(String, bool, MenuAct)>> {
         match self.hits.at(p).cloned()? {
-            Hit::Tile(i) => {
+            Hit::Tile(i) | Hit::Pick(i) | Hit::TileFav(i) => {
                 let it = self.item(*self.list.get(i)?);
                 let fav = self.store.is_favorite(&it.path);
                 let folder = it.folder();
                 let mut items = vec![
                     (tr("Open").to_string(), false, MenuAct::Open(i)),
+                    (tr("Select").to_string(), self.sel.contains(&it.path), MenuAct::Pick(i)),
                     (if fav { tr("Remove from favorites") } else { tr("Add to favorites") }.to_string(), false, MenuAct::Favorite(i)),
                 ];
                 if it.video && pins::cut_exe().is_some() {
@@ -1889,7 +2106,9 @@ impl App {
                 if settings::pin_index(&self.set.pins, &folder).is_none() {
                     items.push((tr("Pin its folder to the sidebar").to_string(), false, MenuAct::PinPath(folder)));
                 }
+                items.push((tr("Copy").to_string(), false, MenuAct::Copy(it.path.clone())));
                 items.push((tr("Show in File Explorer").to_string(), false, MenuAct::Explorer(i)));
+                items.push((tr("Move to the Recycle Bin").to_string(), false, MenuAct::Delete(it.path.clone())));
                 Some(items)
             }
             Hit::FolderCard(i) => {
@@ -1966,9 +2185,10 @@ impl App {
                 self.mouse = Pt { x: -1.0, y: -1.0 };
                 cx.repaint();
             }
-            Event::MouseDown { p, button: Button::Left, clicks, .. } => {
+            Event::MouseDown { p, button: Button::Left, clicks, mods } => {
+                self.mods = mods;
                 let h = self.hits.at(p).cloned();
-                if self.ask.is_some() && !matches!(h, Some(Hit::Ask(_))) {
+                if (self.ask.is_some() && !matches!(h, Some(Hit::Ask(_)))) || (self.deleting.is_some() && !matches!(h, Some(Hit::Delete(_)))) {
                     return;
                 }
                 if self.menu.is_some() && !matches!(h, Some(Hit::Menu(_))) {
@@ -2095,13 +2315,21 @@ impl App {
                 }
             }
             Event::Opened(text) => self.open_args(&text, cx),
+            Event::EditChanged(text) if self.search_on => self.set_query(text, cx),
+            Event::EditKey { vk, .. } if self.search_on => match vk {
+                0x0D => self.search_enter(cx),
+                0x1B => self.clear_search(cx),
+                0x09 | 0x28 => self.leave_search(cx),
+                _ => {}
+            },
             Event::EditKey { vk, .. } => match vk {
                 0x0D => self.end_rename(true, cx),
                 0x1B => self.end_rename(false, cx),
                 _ => {}
             },
+            Event::EditBlur if self.search_on => self.leave_search(cx),
             Event::EditBlur => self.end_rename(true, cx),
-            Event::Close => {
+            Event::Close | Event::EndSession => {
                 self.leave_current();
                 if let Some(p) = &self.scanning {
                     p.stop.store(true, Ordering::Relaxed);
@@ -2141,7 +2369,7 @@ impl App {
             }
             Drag::Volume => {
                 if let Some(r) = self.hits.rect_of(|h| *h == Hit::Volume) {
-                    let v = ((p.x - r.x - 6.0) / (r.w - 12.0)).clamp(0.0, 1.0);
+                    let v = ((p.x - r.x - 8.0) / (r.w - 16.0)).clamp(0.0, 1.0);
                     self.set_volume(v, cx);
                 }
             }
@@ -2178,8 +2406,11 @@ impl App {
     }
 
     fn wheel(&mut self, p: Pt, dy: f32, mods: Mods, cx: &mut Cx) {
-        if self.menu.is_some() || self.ask.is_some() {
+        if self.menu.is_some() || self.ask.is_some() || self.deleting.is_some() {
             return;
+        }
+        if self.open.is_some() && matches!(self.hits.at(p), Some(Hit::Strip(_))) {
+            return self.step(if dy > 0.0 { -1 } else { 1 }, cx);
         }
         if let Some(o) = &self.open {
             if o.photo.is_some() {
@@ -2223,7 +2454,28 @@ impl App {
             cx.handled();
             return;
         }
+        if self.deleting.is_some() {
+            match vk {
+                0x1B => self.delete_answer(false, cx),
+                0x0D => self.delete_answer(true, cx),
+                _ => {}
+            }
+            cx.handled();
+            return;
+        }
         let Some(o) = &self.open else {
+            if vk == 0x46 && mods.ctrl {
+                self.open_search(cx);
+                return cx.handled();
+            }
+            if vk == 0x1B && self.sel.is_empty() && self.searching() {
+                self.clear_search(cx);
+                return cx.handled();
+            }
+            if self.grid_key(vk, mods, cx) {
+                cx.handled();
+                return cx.repaint();
+            }
             match vk {
                 0x21 => self.scroll_to = (self.scroll_to - self.view_h * 0.9).max(0.0),
                 0x22 => self.scroll_to = (self.scroll_to + self.view_h * 0.9).min(self.max_scroll()),
@@ -2254,6 +2506,11 @@ impl App {
             0x7A | 0x46 => self.toggle_fullscreen(cx), // F11, F
             0x49 => self.act(Hit::Info, self.mouse, 1, cx),
             0x44 if mods.ctrl => self.act(Hit::Fav, self.mouse, 1, cx),
+            0x43 if mods.ctrl => {
+                let p = o.path().to_path_buf();
+                self.copy_files(&[p], cx);
+            }
+            0x2E => self.act(Hit::Trash, self.mouse, 1, cx),
             0x21 => self.step(-1, cx),
             0x22 => self.step(1, cx),
             _ if video => match vk {
@@ -2274,6 +2531,8 @@ impl App {
                         self.choose_subs(n, cx);
                     }
                 }
+                0x47 => self.shift_subs(-SUB_STEP, cx), // G
+                0x48 => self.shift_subs(SUB_STEP, cx),  // H
                 0xDB => self.set_rate(self.video().map_or(1.0, |v| v.rate) - 0.25, cx),
                 0xDD => self.set_rate(self.video().map_or(1.0, |v| v.rate) + 0.25, cx),
                 0x24 => self.seek_by(-1e9, cx),
@@ -2296,6 +2555,7 @@ impl App {
             0x52 => self.rotate(!mods.shift, cx),
             0x4C => self.rotate(false, cx),
             0x53 => self.act(Hit::Slideshow, self.mouse, 1, cx),
+            0x54 => self.act(Hit::StripToggle, self.mouse, 1, cx),
             _ => return,
         }
         cx.repaint();
@@ -2369,6 +2629,9 @@ fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<(PathBuf, f64, u64)> {
     tx
 }
 
+/// How much the subtitles are moved at a time, in seconds.
+const SUB_STEP: f64 = 0.5;
+
 /// The subtitles shown first: those in the interface's language, else the plain "<name>.srt", else the first.
 fn default_subs(video: &Path, subs: &[PathBuf]) -> usize {
     let lang = plume_ui::lang::current().code();
@@ -2406,6 +2669,7 @@ impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.frames += 1;
         self.paint_all(c, cx);
+        self.hold_screen();
         if self.animating() {
             cx.animate = true;
         }
@@ -2413,6 +2677,7 @@ impl Handler for App {
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         self.handle(ev, cx);
+        self.hold_screen();
         if self.animating() || self.toast.is_some() {
             cx.repaint();
         }

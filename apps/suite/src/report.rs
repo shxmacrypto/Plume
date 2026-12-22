@@ -25,7 +25,11 @@ use crate::{
     pages::tr,
     ui::{Hub, Id},
 };
-use plume_ui::{Align, Canvas, Color, Cx, EditStyle, Font, PaintCx, lang, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Cx, EditStyle, Font, PaintCx, St, lang,
+    parts::{BTN_H, TITLE_H},
+    rect,
+};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -179,7 +183,8 @@ pub fn scrub(text: &str, p: &Private) -> String {
     // any other user folder: X:\Users\<name>
     let mut out = String::with_capacity(s.len());
     let mut rest = s.as_str();
-    while let Some(i) = find_nocase(rest, ":\\users\\", 0).or_else(|| find_nocase(rest, ":/users/", 0)) {
+    // (the first one of either kind)
+    while let Some(i) = [":\\users\\", ":/users/"].iter().filter_map(|p| find_nocase(rest, p, 0)).min() {
         let drive = i.checked_sub(1).filter(|&d| rest.as_bytes()[d].is_ascii_alphabetic());
         let Some(d) = drive else {
             out.push_str(&rest[..i + 1]);
@@ -189,7 +194,9 @@ pub fn scrub(text: &str, p: &Private) -> String {
         out.push_str(&rest[..d]);
         out.push_str("%USERPROFILE%");
         let after = &rest[i + 8..];
-        let end = after.find(['\\', '/', '"', '\'', ' ', '\n', '\r', '\t', ';', ',', ')']).unwrap_or(after.len());
+        // the name goes up to the next separator, spaces included ("Jean Paul"); with no separator, to the first space
+        let stop = after.find(['\\', '/', '"', '\'', ':', '\n', '\r', '\t', ';', ',', ')']).unwrap_or(after.len());
+        let end = if after[stop..].starts_with(['\\', '/']) { stop } else { after[..stop].find(' ').unwrap_or(stop) };
         rest = &after[end..];
     }
     out.push_str(rest);
@@ -342,7 +349,7 @@ pub fn gather(hub: &Hub) -> Facts {
     let l = lang::current();
     let f = Facts {
         date: today(),
-        suite: plume_update::VERSION.into(),
+        suite: plume_update::SUITE_VERSION.into(),
         apps: ALL.iter().enumerate().filter(|(i, _)| hub.installed[*i]).map(|(_, a)| (a.name().to_string(), exe_version(&a.exe()))).collect(),
         windows: windows_version(),
         display: (unsafe { GetDpiForWindow(hub.win.hwnd) }.max(96) * 100).div_ceil(96),
@@ -699,7 +706,7 @@ impl Hub {
             return;
         }
         let id = d.id.get_or_insert_with(new_id).clone();
-        let payload = body(d.kind, &words, d.facts(), plume_update::VERSION, lang::current().code(), Some(&id));
+        let payload = body(d.kind, &words, d.facts(), plume_update::SUITE_VERSION, lang::current().code(), Some(&id));
         LAST_SEND.with(|l| l.set(Some(Instant::now())));
         let ticket = SEND_GEN.with(|g| {
             g.set(g.get() + 1);
@@ -722,7 +729,7 @@ impl Hub {
         let (step_ms, _) = limits();
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let agent = format!("PlumeSuite/{} (report)", plume_update::VERSION);
+            let agent = format!("PlumeSuite/{} (report)", plume_update::SUITE_VERSION);
             let r = plume_update::http_post(&url, payload.as_bytes(), "application/json", &agent, step_ms);
             let status = r.as_ref().ok().map(|p| p.status);
             let got = outcome(&r);
@@ -858,15 +865,11 @@ impl Hub {
             return;
         };
         let t = self.theme.clone();
-        let dim = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
-        c.fill(dim, Color::hexa(0x000000, if t.dark { 0.5 } else { 0.28 }));
-        self.hits.add(dim, Id::DialogDim);
-        let w = (cx.w - 48.0).clamp(200.0, 680.0);
-        let h = (cx.h - m::TITLE_H - 32.0).clamp(240.0, 760.0);
-        let card = rect(((cx.w - w) / 2.0).round(), (m::TITLE_H + ((cx.h - m::TITLE_H - h) / 2.0).max(16.0)).round(), w, h);
-        c.fill_round(card, 20.0, t.solid);
-        c.stroke_round(card, 20.0, t.ring, 1.0);
-        self.hits.add(card, Id::DialogDim);
+        let w = (cx.w - 48.0).clamp(200.0, 640.0);
+        let h = (cx.h - TITLE_H - 32.0).clamp(240.0, 680.0);
+        let veil = c.veil(cx.w, cx.h, &"report");
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::DialogDim);
+        let card = c.sheet_at(rect(((cx.w - w) / 2.0).round(), (TITLE_H + ((cx.h - TITLE_H - h) / 2.0).max(16.0)).round(), w, h), veil);
         let (ix, iw) = (card.x + 24.0, w - 48.0);
         let mut y = card.y + 22.0;
         let title = if kind == Kind::Idea { tr("Make a suggestion") } else { tr("Report a problem") };
@@ -877,32 +880,15 @@ impl Hub {
         c.text_block(line, rect(ix, y, iw, lh), Font::Small, t.t2);
         y += lh + 12.0;
 
-        // a problem or a suggestion: two chips
-        let mut px = ix;
-        for (label, k, id) in [(tr("A problem"), Kind::Problem, Id::ReportProblem), (tr("A suggestion"), Kind::Idea, Id::ReportIdea)] {
-            let pw = (c.text_width(label, Font::BodyBold) + 28.0).min(iw);
-            if px > ix && px + pw > ix + iw {
-                px = ix;
-                y += 40.0;
-            }
-            let r = rect(px, y, pw, 32.0);
-            let (on, hot) = (k == kind, self.hover == Some(id));
-            c.fill_round(
-                r,
-                16.0,
-                if on {
-                    t.accent
-                } else if hot {
-                    t.fill2
-                } else {
-                    t.fill
-                },
-            );
-            c.text(label, r, Font::BodyBold, if on { Color::hex(0xffffff) } else { t.t1 }, Align::Center);
-            self.hits.add(r, id);
-            px += pw + 8.0;
+        // a problem or a suggestion
+        let labels = [tr("A problem"), tr("A suggestion")];
+        let ids = [Id::ReportProblem, Id::ReportIdea];
+        let hot = ids.iter().position(|id| self.hover == Some(*id));
+        let r = rect(ix, y, c.choices_w(&labels).min(iw), 32.0);
+        for (q, id) in c.choices(r, &labels, (kind == Kind::Idea) as usize, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(q, id);
         }
-        y += 32.0 + 12.0;
+        y += 32.0 + 14.0;
 
         // the buttons, on more rows when they do not fit; Close on the right of the last row
         let send_label = match sending {
@@ -918,7 +904,7 @@ impl Hub {
             (tr("Open Discord"), false, Id::ReportDiscord),
             (tr("Close"), false, Id::ReportClose),
         ];
-        let widths: Vec<f32> = buttons.iter().map(|b| (c.text_width(b.0, Font::BodyBold) + 36.0).min(iw)).collect();
+        let widths: Vec<f32> = buttons.iter().map(|b| c.btn_w(&Btn::new(b.0)).min(iw)).collect();
         let (mut bx, mut row) = (0.0, 0);
         let mut places = Vec::new();
         for bw in &widths {
@@ -930,7 +916,7 @@ impl Hub {
             bx += bw + 10.0;
         }
         let rows = row + 1;
-        let bh = rows as f32 * 34.0 + (rows - 1) as f32 * 10.0;
+        let bh = rows as f32 * BTN_H + (rows - 1) as f32 * 10.0;
         let top = card.bottom() - 22.0 - bh;
         // what became of the send, above the buttons
         let said = sending.sentence();
@@ -944,11 +930,10 @@ impl Hub {
         let room = below - 12.0 - y - (22.0 + 40.0 + 12.0);
         let fh = room.clamp(44.0, 96.0);
         let field = rect(ix, y, iw, fh);
-        c.fill_round(field, 12.0, t.bg);
-        c.stroke_round(field, 12.0, if self.win.edit_visible() { t.accent } else { t.sep }, 1.0);
+        c.field(field, label, self.win.edit_visible(), St::default(), &"report-words");
         let inner = field.inset_xy(10.0, 8.0);
         if pending {
-            let st = EditStyle { fg: t.t1, bg: t.bg, size: 13.0, select: None, placeholder: String::new(), password: false, multiline: true };
+            let st = EditStyle { fg: t.t1, bg: t.fill.over(t.solid), size: 13.0, select: None, placeholder: String::new(), password: false, multiline: true };
             self.win.edit_show(inner, &words, &st);
             if let Some(d) = &mut self.report {
                 d.field_pending = false;
@@ -962,8 +947,8 @@ impl Hub {
         c.text(tr("Sent with your words:"), rect(ix, y, iw, 18.0), Font::SmallBold, t.t2, Align::Left);
         y += 22.0;
         let tbox = rect(ix, y, iw, (below - 12.0 - y).max(40.0));
-        c.fill_round(tbox, 12.0, t.bg);
-        c.stroke_round(tbox, 12.0, t.sep, 1.0);
+        c.fill_round(tbox, 11.0, t.fill.fade(0.6));
+        c.stroke_round(tbox, 11.0, t.sep, 1.0);
         let inner = tbox.inset_xy(14.0, 10.0);
         let th = c.text_height(&facts, inner.w - 8.0, Font::Small);
         let room = (th - inner.h).max(0.0);
@@ -971,11 +956,7 @@ impl Hub {
         c.clip(inner);
         c.text_block(&facts, rect(inner.x, inner.y - scroll, inner.w - 8.0, th), Font::Small, t.t1);
         c.unclip();
-        if room > 0.0 {
-            let bar_h = (inner.h * inner.h / th).max(28.0);
-            let at = inner.y + (inner.h - bar_h) * scroll / room;
-            c.fill_round(rect(tbox.right() - 8.0, at, 4.0, bar_h), 2.0, t.t3.fade(0.45));
-        }
+        c.scroll_bar(tbox.inset_xy(0.0, 6.0), th + tbox.h - 12.0 - inner.h, scroll, St::default(), &"report-facts");
         if let Some(d) = &mut self.report {
             d.room = room;
             d.scroll = scroll;
@@ -994,7 +975,7 @@ impl Hub {
             // Close goes to the right end of its row
             let bx = if id == Id::ReportClose && r == last { iw - widths[k] } else { bx };
             let id = if id == Id::ReportSend && !can_send { None } else { Some(id) };
-            self.button(c, rect(ix + bx, top + r as f32 * 44.0, widths[k], 34.0), label, primary, id);
+            self.button(c, rect(ix + bx, top + r as f32 * 42.0, widths[k], BTN_H), label, primary, id);
         }
     }
 
@@ -1010,7 +991,7 @@ impl Hub {
             "words": d.map(|d| d.words.clone()),
             "facts": d.map(|d| d.facts().to_string()),
             "composed": d.map(|d| composed(&d.words, d.facts())),
-            "body": d.map(|d| body(d.kind, &d.words, d.facts(), plume_update::VERSION, lang::current().code(), d.id.as_deref())),
+            "body": d.map(|d| body(d.kind, &d.words, d.facts(), plume_update::SUITE_VERSION, lang::current().code(), d.id.as_deref())),
             "id": d.and_then(|d| d.id.clone()),
             "sending": d.map(|d| d.sending.code()),
             "sentence": d.and_then(|d| d.sending.sentence()),
@@ -1030,7 +1011,7 @@ mod tests {
     use super::*;
 
     fn sam() -> Private {
-        Private { profile: Some(r"C:\Users\samue".into()), user: Some("samue".into()), pc: Some("DESKTOP-K3Q9ZP".into()) }
+        Private { profile: Some(r"C:\Users\marta".into()), user: Some("marta".into()), pc: Some("DESKTOP-AB12CDE".into()) }
     }
 
     #[test]
@@ -1050,13 +1031,19 @@ mod tests {
     #[test]
     fn a_path_in_the_user_folder() {
         let p = sam();
-        assert_eq!(scrub(r"C:\Users\samue\AppData\Local\Plume\Suite", &p), r"%USERPROFILE%\AppData\Local\Plume\Suite");
+        assert_eq!(scrub(r"C:\Users\marta\AppData\Local\Plume\Suite", &p), r"%USERPROFILE%\AppData\Local\Plume\Suite");
         // any case, slashes, inside a sentence
-        assert_eq!(scrub(r"opened c:\USERS\Samue\Music twice", &p), r"opened %USERPROFILE%\Music twice");
-        assert_eq!(scrub("C:/Users/samue/Desktop", &p), "%USERPROFILE%/Desktop");
+        assert_eq!(scrub(r"opened c:\USERS\Marta\Music twice", &p), r"opened %USERPROFILE%\Music twice");
+        assert_eq!(scrub("C:/Users/marta/Desktop", &p), "%USERPROFILE%/Desktop");
         // another person's folder, or a profile that is not known: still taken out
         assert_eq!(scrub(r"D:\Users\bob\Videos\x", &Private::default()), r"%USERPROFILE%\Videos\x");
-        assert_eq!(scrub(r"C:\Users\samue", &Private::default()), "%USERPROFILE%");
+        assert_eq!(scrub(r"C:\Users\marta", &Private::default()), "%USERPROFILE%");
+        // both kinds of slashes in one text, and a name with a space in it
+        let none = Private::default();
+        assert_eq!(scrub(r"C:/Users/ann/a then D:\Users\bob\b", &none), r"%USERPROFILE%/a then %USERPROFILE%\b");
+        assert_eq!(scrub(r"D:\Users\bob\b then C:/Users/ann/a", &none), r"%USERPROFILE%\b then %USERPROFILE%/a");
+        assert_eq!(scrub(r"open C:\Users\Jean Paul\Videos now", &none), r"open %USERPROFILE%\Videos now");
+        assert_eq!(scrub(r"C:\Users\bob crashed, C:\Windows\x", &none), r"%USERPROFILE% crashed, C:\Windows\x");
         // what is not a user folder stays
         assert_eq!(scrub(r"C:\Program Files\Plume", &p), r"C:\Program Files\Plume");
     }
@@ -1064,10 +1051,10 @@ mod tests {
     #[test]
     fn names_and_addresses() {
         let p = sam();
-        assert_eq!(scrub("DESKTOP-K3Q9ZP crashed", &p), "<this PC> crashed");
-        assert_eq!(scrub("on desktop-k3q9zp, by samue", &p), "on <this PC>, by <user>");
-        // part of another word: stays (no false alarm on "samuel")
-        assert_eq!(scrub("samuel and DESKTOP-K3Q9ZP2", &p), "samuel and DESKTOP-K3Q9ZP2");
+        assert_eq!(scrub("DESKTOP-AB12CDE crashed", &p), "<this PC> crashed");
+        assert_eq!(scrub("on desktop-ab12cde, by marta", &p), "on <this PC>, by <user>");
+        // part of another word: stays (no false alarm on "martal")
+        assert_eq!(scrub("martal and DESKTOP-AB12CDE2", &p), "martal and DESKTOP-AB12CDE2");
         assert_eq!(scrub("write to sam.e@example.org now", &p), "write to <e-mail> now");
         // a one-letter name is not hunted everywhere
         let short = Private { user: Some("a".into()), ..Private::default() };

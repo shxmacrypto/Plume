@@ -1,5 +1,5 @@
-//! Plume Convert's window, drawn by hand (Direct2D): the presets and their choices on the left, the drop zone and
-//! the queue on the right, the settings page. Conversions run one at a time on a worker thread and report here.
+//! Plume Convert's window, drawn by hand (Direct2D): the files on the left; on the right what one wants of them, where
+//! the results go, and Convert; the settings page. Conversions run one at a time on a worker thread and report here.
 
 mod choices;
 pub mod draw;
@@ -8,13 +8,14 @@ mod settings_view;
 
 use crate::{
     ffmpeg,
-    i18n::tr,
-    opts::{Preset, parse_time},
+    i18n::{fill, tr},
+    naming::{self, size_text},
+    opts::{Media, Preset, media, parse_time},
     queue::{self, Ctl, Msg, Spec},
     settings::Settings,
     tools,
 };
-use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Window};
+use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Window, parts, pt};
 use std::{
     any::Any,
     path::PathBuf,
@@ -25,10 +26,9 @@ use std::{
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
-pub const TOP_H: f32 = 56.0;
-pub const LEFT_W: f32 = 372.0;
-pub const BOTTOM_H: f32 = 76.0;
-pub const ROW_H: f32 = 68.0;
+/// The panel on the right: what one wants, where, Convert.
+pub const PANEL_W: f32 = 372.0;
+pub const ROW_H: f32 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -57,14 +57,24 @@ pub enum Hit {
     OutReset,
     ItemCancel(u64),
     ItemRetry(u64),
+    /// Shows the result in its folder; opens the result itself.
     ItemOpen(u64),
+    ItemPlay(u64),
     ItemRemove(u64),
     Action(&'static str),
+    /// The question asked when the window closes while files are converted: behind it, itself, its answer.
+    AskBack,
+    AskCard,
+    Ask(bool),
     Toast,
     /// The Language setting: opens the list of languages (its lines are `Chip("lang", i)`).
     LangOpen,
-    /// A click outside the open list of languages: closes it.
+    /// A choice shown as a drop-down (its list is made of `Chip(name, i)`).
+    Drop(&'static str),
+    /// A click outside an open list: closes it.
     LangShut,
+    /// The scroll bars: of the files (or of the settings), of the panel.
+    Scroll(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +92,8 @@ pub enum State {
 pub struct Item {
     pub id: u64,
     pub src: PathBuf,
+    /// The folders it came with, when a folder was dropped ("Holiday\\Day 1").
+    pub sub: PathBuf,
     pub size: u64,
     pub state: State,
     pub frac: f64,
@@ -102,58 +114,25 @@ pub enum Tools {
     Failed(String),
 }
 
-/// Plume Convert's colors: dark by default, a warm vermilion accent.
+/// Plume Convert's colours: the suite's theme (`skin`, for the shared controls), with the vermilion of its icon.
 #[derive(Clone)]
 pub struct Pal {
-    pub dark: bool,
-    pub bg: Color,
-    pub side: Color,
-    pub card: Color,
-    pub solid: Color,
-    pub solid2: Color,
-    pub fill: Color,
-    pub fill2: Color,
-    pub hover: Color,
-    pub line: Color,
-    pub ring: Color,
-    pub t1: Color,
-    pub t2: Color,
-    pub t3: Color,
-    pub t4: Color,
-    pub accent: Color,
-    pub on_accent: Color,
-    pub green: Color,
-    pub red: Color,
-    pub close_hover: Color,
+    pub skin: plume_ui::Theme,
 }
 
 impl Pal {
-    /// The suite's colours (plume_ui::Theme), with Convert's accent: the vermilion of its icon.
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(0xf4622a))));
-        Pal {
-            dark,
-            bg: t.bg,
-            side: t.bg2,
-            card: t.card,
-            solid: t.solid,
-            solid2: t.solid2,
-            fill: t.fill,
-            fill2: t.fill2,
-            hover: t.hover,
-            line: t.sep,
-            ring: t.ring,
-            t1: t.t1,
-            t2: t.t2,
-            t3: t.t3,
-            t4: t.t4,
-            accent: t.accent,
-            on_accent: Color::hex(0xffffff),
-            green: t.green,
-            red: t.red,
-            close_hover: t.close_hover,
-        }
+        Pal { skin: plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(0xf4622a)))) }
     }
+}
+
+/// An open list: the choices of `key`, under its drop-down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Menu {
+    pub key: &'static str,
+    pub at: Pt,
+    /// The line under the mouse or the arrow keys.
+    pub hot: Option<usize>,
 }
 
 pub struct App {
@@ -184,12 +163,18 @@ pub struct App {
     pub hw_checking: bool,
     pub menu_on: bool,
     pub log: Vec<String>,
-    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
-    pub lang_menu: Option<usize>,
-    pub lang_scroll: f32,
-    /// The Language row and the open list, as last drawn.
-    pub lang_at: plume_ui::Rect,
-    pub lang_box: plume_ui::Rect,
+    pub menu: Option<Menu>,
+    /// The scroll bar held: which one, where it was taken, the scroll then, and how much one pixel moves it.
+    drag: Option<(bool, f32, f32, f32)>,
+    /// Where the panel starts, when it is shown.
+    pub panel_x: Option<f32>,
+    /// The heights shown of the files and of the panel, as last drawn.
+    pub queue_view: f32,
+    pub left_view: f32,
+    /// The window was asked to close while files are converted: the question is shown.
+    pub ask: bool,
+    /// Its answer was to stop and close.
+    leave: bool,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -233,10 +218,13 @@ impl App {
             hw_checking: false,
             menu_on: crate::shell::installed(),
             log: Vec::new(),
-            lang_menu: None,
-            lang_scroll: 0.0,
-            lang_at: plume_ui::Rect::default(),
-            lang_box: plume_ui::Rect::default(),
+            menu: None,
+            drag: None,
+            panel_x: None,
+            queue_view: 0.0,
+            left_view: 0.0,
+            ask: false,
+            leave: false,
             set,
         };
         app.win.timer(TICK, Some(500));
@@ -274,29 +262,48 @@ impl App {
 
     // ───────────────────────── files ─────────────────────────
 
-    /// Files (and the files of dropped folders) join the queue, ready.
+    /// Files join the queue, ready; and what the folders hold, sub-folders too, read on a thread.
     pub fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) {
-        let mut files = Vec::new();
-        for p in paths {
-            if p.is_dir() {
-                if let Ok(rd) = std::fs::read_dir(&p) {
-                    let mut inner: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
-                    inner.sort();
-                    files.extend(inner);
-                }
-            } else if p.is_file() {
-                files.push(p);
-            }
+        let (dirs, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.is_dir());
+        self.add_files(files.into_iter().filter(|p| p.is_file()).map(|p| (p, PathBuf::new())).collect(), cx);
+        if dirs.is_empty() {
+            return;
         }
+        let sender = cx.sender();
+        std::thread::spawn(move || {
+            let mut found = Vec::new();
+            for d in &dirs {
+                found.extend(naming::walk(d, naming::MOST - found.len()));
+                if found.len() == naming::MOST {
+                    break;
+                }
+            }
+            sender.send(move |h, cx| {
+                let Some(app) = with_app(h) else { return };
+                match found.len() {
+                    0 => app.say(tr("No video, sound or picture in this folder"), cx),
+                    naming::MOST => app.say(fill(tr("Too many files: the first {n} were added"), &[&naming::MOST.to_string()]), cx),
+                    _ => {}
+                }
+                app.add_files(found, cx);
+            });
+        });
+    }
+
+    /// Files join the queue, each with the folders it came with.
+    fn add_files(&mut self, files: Vec<(PathBuf, PathBuf)>, cx: &mut Cx) {
+        let busy: std::collections::HashSet<PathBuf> =
+            self.items.iter().filter(|i| matches!(i.state, State::Ready | State::Waiting | State::Running)).map(|i| i.src.clone()).collect();
         let mut added = 0;
-        for f in files {
-            if self.items.iter().any(|i| i.src == f && matches!(i.state, State::Ready | State::Waiting | State::Running)) {
+        for (f, sub) in files {
+            if busy.contains(&f) {
                 continue;
             }
             let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
             self.items.push(Item {
                 id: self.next_id,
                 src: f,
+                sub,
                 size,
                 state: State::Ready,
                 frac: 0.0,
@@ -311,8 +318,47 @@ impl App {
         }
         if added > 0 {
             self.note(format!("added {added}"));
+            self.suggest();
         }
         cx.repaint();
+    }
+
+    /// The preset chosen makes nothing of the files that wait: the one that fits the first of them is chosen instead
+    /// (photos dropped while "For phone" is chosen: "Images").
+    fn suggest(&mut self) {
+        let waiting: Vec<Media> = self.items.iter().filter(|i| i.state == State::Ready).map(|i| media(&i.src)).collect();
+        if let Some(first) = waiting.first()
+            && !waiting.iter().any(|m| self.set.preset.fits(*m))
+        {
+            self.set.preset = Preset::for_media(*first);
+            self.edit_for = None;
+            self.left_scroll = 0.0;
+        }
+    }
+
+    /// The presets worth showing: those that fit one file at least (all of them when there is no file).
+    pub fn presets(&self) -> Vec<Preset> {
+        let ready = self.items.iter().any(|i| i.state == State::Ready);
+        let kinds: Vec<Media> = self.items.iter().filter(|i| !ready || i.state == State::Ready).map(|i| media(&i.src)).collect();
+        Preset::ALL.into_iter().filter(|p| kinds.is_empty() || *p == self.set.preset || kinds.iter().any(|m| p.fits(*m))).collect()
+    }
+
+    /// Why the preset chosen makes nothing of this file, when that is known from its name.
+    pub fn misfit(&self, it: &Item) -> Option<&'static str> {
+        let m = media(&it.src);
+        if it.state != State::Ready || self.set.preset.fits(m) {
+            return None;
+        }
+        Some(match m {
+            Media::Picture => tr("This is a picture: use the Images or GIF preset"),
+            Media::Sound => tr("This needs a video"),
+            _ => tr("This needs a picture"),
+        })
+    }
+
+    /// The files "Convert" would start now.
+    pub fn to_start(&self) -> usize {
+        self.items.iter().filter(|i| i.state == State::Ready && self.misfit(i).is_none()).count()
     }
 
     pub fn pick_files(&mut self, cx: &mut Cx) {
@@ -330,7 +376,7 @@ impl App {
     }
 
     /// What the chosen preset and options ask for.
-    pub fn spec_for(&self, src: &std::path::Path) -> Spec {
+    pub fn spec_for(&self, src: &std::path::Path, sub: &std::path::Path) -> Spec {
         let mut opts = self.set.opts.clone();
         if let Some(t) = parse_time(&self.trim_text.0) {
             opts.trim_start = t;
@@ -341,6 +387,7 @@ impl App {
             preset: self.set.preset,
             opts,
             out_dir: self.set.out_dir.clone(),
+            sub: sub.to_path_buf(),
             keep_meta: self.set.keep_meta,
             hw: self.set.hw,
             extra: Vec::new(),
@@ -355,10 +402,16 @@ impl App {
             }
             return;
         }
+        // files the preset makes nothing of stay in the list, ready for another one
+        if self.to_start() == 0 {
+            let why = self.items.iter().find_map(|i| self.misfit(i));
+            self.say(why.unwrap_or_default(), cx);
+            return;
+        }
         self.group_photos();
-        let ready: Vec<usize> = (0..self.items.len()).filter(|&i| self.items[i].state == State::Ready).collect();
+        let ready: Vec<usize> = (0..self.items.len()).filter(|&i| self.items[i].state == State::Ready && self.misfit(&self.items[i]).is_none()).collect();
         for i in ready {
-            let spec = self.spec_for(&self.items[i].src);
+            let spec = self.spec_for(&self.items[i].src, &self.items[i].sub);
             let it = &mut self.items[i];
             it.spec = Some(spec);
             it.state = State::Waiting;
@@ -381,7 +434,10 @@ impl App {
         if pics.len() < 2 {
             return;
         }
-        let mut spec = self.spec_for(&pics[0].1);
+        // photos of several folders: the slideshow is of none of them
+        let mut subs = self.items.iter().filter(|i| pics.iter().any(|p| p.0 == i.id)).map(|i| &i.sub);
+        let sub = subs.next().filter(|s| subs.all(|o| o == *s)).cloned().unwrap_or_default();
+        let mut spec = self.spec_for(&pics[0].1, &sub);
         spec.extra = pics[1..].iter().map(|p| p.1.clone()).collect();
         let others: Vec<u64> = pics[1..].iter().map(|p| p.0).collect();
         self.items.retain(|i| !others.contains(&i.id));
@@ -477,6 +533,8 @@ impl App {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
+            // the PC does not fall asleep meanwhile
+            let _awake = plume_ui::awake::pc("Plume Convert");
             let s2 = sender;
             let mut report = move |m: Msg| {
                 s2.send(move |h, cx| {
@@ -528,8 +586,32 @@ impl App {
             self.note(line);
         }
         self.pump(cx);
+        // everything ended while the question was there
+        self.ask &= self.busy();
         crate::today::publish(&self.items, self.running.as_ref().map(|r| r.0));
+        if !self.busy() && self.items.iter().any(|i| i.state == State::Done) {
+            self.call();
+        }
         cx.repaint();
+    }
+
+    /// Everything is converted: a screen reader hears it, and the taskbar button says so when the person is looking at
+    /// another window (none comes forward).
+    fn call(&self) {
+        use windows::Win32::UI::WindowsAndMessaging::{FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx};
+        plume_ui::access::say(self.win.hwnd, &self.summary());
+        if self.win.is_active() || std::env::var_os("PLUME_CONVERT_NOACTIVATE").is_some() {
+            return;
+        }
+        let info = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: self.win.hwnd, dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 3, dwTimeout: 0 };
+        unsafe {
+            let _ = FlashWindowEx(&info);
+        }
+    }
+
+    /// The files in one line: how many and how heavy, how far, or what was gained at the end.
+    pub fn summary(&self) -> String {
+        summary(&self.items, self.busy())
     }
 
     pub fn install_tools(&mut self, cx: &mut Cx) {
@@ -621,8 +703,26 @@ impl App {
         plume_ui::folder::show(&out);
     }
 
+    /// Opens the result itself (a folder of pictures opens as a folder).
+    pub fn play_result(&mut self, id: u64) {
+        if let Some(out) = self.items.iter().find(|i| i.id == id).and_then(|i| i.out.clone()) {
+            self.win.open(&out.to_string_lossy());
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.running.is_some() || self.items.iter().any(|i| i.state == State::Waiting)
+    }
+
+    /// The window is asked to close. True: it stays, and asks what to do with the files being converted.
+    pub fn ask_close(&mut self, cx: &mut Cx) -> bool {
+        self.ask = self.busy() && !self.leave;
+        if self.ask {
+            self.menu = None;
+            self.edit_for = None;
+            cx.repaint();
+        }
+        self.ask
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -652,14 +752,14 @@ impl Handler for App {
             Some(Hit::Max) => Area::MaxButton,
             Some(Hit::Min | Hit::Close) => Area::Control,
             Some(_) => Area::Client,
-            None if p.y < TOP_H => Area::Caption,
+            None if p.y < parts::TITLE_H => Area::Caption,
             None => Area::Client,
         }
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Hit::Min | Hit::Max | Hit::Close | Hit::Field(_)) | None => Cursor::Arrow,
+            Some(Hit::Min | Hit::Max | Hit::Close | Hit::Field(_) | Hit::LangShut | Hit::Scroll(_) | Hit::AskBack | Hit::AskCard) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -674,10 +774,20 @@ impl App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
-                if let Some(Hit::Chip("lang", k)) = h
-                    && self.lang_menu.is_some()
+                if let Some((panel, y0, from, k)) = self.drag {
+                    let v = from + (p.y - y0) * k;
+                    if panel {
+                        self.left_scroll = v.clamp(0.0, self.left_h.max(0.0));
+                    } else {
+                        self.queue_scroll = v.clamp(0.0, self.queue_h.max(0.0));
+                    }
+                    cx.repaint();
+                    return;
+                }
+                if let (Some(Hit::Chip(key, k)), Some(m)) = (&h, &mut self.menu)
+                    && m.key == *key
                 {
-                    self.lang_menu = Some(k);
+                    m.hot = Some(*k);
                 }
                 if h != self.hover {
                     self.hover = h;
@@ -690,11 +800,17 @@ impl App {
             }
             Event::MouseDown { p, button: Button::Left, .. } => {
                 self.pressed = self.hits.at(p).cloned();
+                if let Some(Hit::Scroll(panel)) = self.pressed {
+                    let (from, over, view) =
+                        if panel { (self.left_scroll, self.left_h, self.left_view) } else { (self.queue_scroll, self.queue_h, self.queue_view) };
+                    self.drag = Some((panel, p.y, from, (view + over) / view.max(1.0)));
+                }
                 cx.capture(true);
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                self.drag = None;
                 let up = self.hits.at(p).cloned();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
@@ -703,36 +819,39 @@ impl App {
                 }
                 cx.repaint();
             }
-            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
-                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
-                if self.lang_box.contains(p) {
-                    self.lang_scroll = (self.lang_scroll - dy * 60.0).max(0.0);
-                } else {
-                    self.lang_menu = None;
-                }
-                cx.repaint();
-            }
             Event::Wheel { p, dy, .. } => {
+                self.menu = None;
                 let step = dy * 60.0;
-                if self.view == View::Settings || p.x < LEFT_W {
+                if self.panel_at(p) {
                     self.left_scroll = (self.left_scroll - step).clamp(0.0, self.left_h.max(0.0));
                 } else {
                     self.queue_scroll = (self.queue_scroll - step).clamp(0.0, self.queue_h.max(0.0));
                 }
                 cx.repaint();
             }
-            Event::Key { vk, .. } if self.lang_menu.is_some() => {
-                self.lang_key(vk, cx);
+            Event::Key { vk, .. } if self.ask => {
+                if matches!(vk, 0x0D | 0x1B) {
+                    self.act(Hit::Ask(false), cx);
+                }
+                cx.handled();
+            }
+            Event::Key { vk, .. } if self.menu.is_some() => {
+                self.menu_key(vk, cx);
                 cx.handled();
             }
             Event::Key { vk, mods, .. } => match vk {
                 // Ctrl+O: add files
                 0x4F if mods.ctrl => self.pick_files(cx),
+                // Ctrl+V: files copied in Explorer
+                0x56 if mods.ctrl && self.view == View::Main => {
+                    let files = clipboard_files(self.win.hwnd);
+                    if !files.is_empty() {
+                        self.add_paths(files, cx);
+                    }
+                }
                 0x0D if self.view == View::Main => self.start(cx),
                 0x1B if self.view == View::Settings => {
-                    self.view = View::Main;
-                    self.left_scroll = 0.0;
-                    cx.repaint();
+                    self.act(Hit::Back, cx);
                 }
                 _ => {}
             },
@@ -745,7 +864,7 @@ impl App {
                 self.sync_trim();
                 cx.repaint();
             }
-            Event::EditKey { vk: 0x0D | 0x1B | 0x09, .. } | Event::EditBlur => {
+            Event::EditKey { vk: 0x0D | 0x1B, .. } | Event::EditBlur => {
                 self.edit_for = None;
                 cx.repaint();
             }
@@ -754,7 +873,7 @@ impl App {
                 self.win.bring_to_front();
                 self.open_args(&text, cx);
             }
-            Event::Close => {
+            Event::Close | Event::EndSession => {
                 self.set.save();
                 if let Some((_, ctl)) = &self.running {
                     ctl.cancel();
@@ -773,6 +892,34 @@ impl App {
         }
     }
 
+    /// The panel is under `p` (it scrolls by itself).
+    fn panel_at(&self, p: Pt) -> bool {
+        self.view == View::Main && self.panel_x.is_some_and(|x| p.x >= x)
+    }
+
+    /// The keys of an open list: arrows, Home, End, Enter, Esc.
+    fn menu_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(m) = self.menu else { return };
+        let last = self.chips_of(m.key).0.len().saturating_sub(1);
+        let hot = match (vk, m.hot) {
+            (0x26, Some(k)) => k.saturating_sub(1),
+            (0x26, None) | (0x23, _) => last,
+            (0x28, Some(k)) => (k + 1).min(last),
+            (0x28, None) | (0x24, _) => 0,
+            (0x0D | 0x20, Some(k)) => return self.act(Hit::Chip(m.key, k), cx),
+            (0x1B, _) => return self.act(Hit::LangShut, cx),
+            _ => return,
+        };
+        self.menu = Some(Menu { hot: Some(hot), ..m });
+        cx.repaint();
+    }
+
+    /// Opens the list of `key` under its drop-down.
+    fn open_menu(&mut self, key: &'static str, hit: &Hit) {
+        let r: Rect = self.hits.rect_of(|h| h == hit).unwrap_or_default();
+        self.menu = Some(Menu { key, at: pt(r.x, r.bottom() + 4.0), hot: Some(self.chips_of(key).1) });
+    }
+
     /// The trim fields, read back into the options when they make sense.
     pub fn sync_trim(&mut self) {
         if let Some(t) = parse_time(&self.trim_text.0) {
@@ -789,34 +936,29 @@ impl App {
             Hit::Max => cx.after(|w| w.toggle_maximize()),
             Hit::Close => cx.after(|w| w.close()),
             Hit::Gear => {
-                self.lang_menu = None;
+                self.menu = None;
                 self.view = if self.view == View::Settings { View::Main } else { View::Settings };
-                self.left_scroll = 0.0;
+                (self.left_scroll, self.queue_scroll) = (0.0, 0.0);
                 self.edit_for = None;
                 if self.view == View::Settings {
                     self.check_hw();
                 }
             }
             Hit::Back => {
-                self.lang_menu = None;
+                self.menu = None;
                 self.view = View::Main;
-                self.left_scroll = 0.0;
+                (self.left_scroll, self.queue_scroll) = (0.0, 0.0);
             }
             Hit::Preset(p) => {
                 self.set.preset = p;
                 self.edit_for = None;
                 self.set.save();
             }
-            Hit::LangOpen => {
-                let cur = choices::lang_index(&self.set.lang);
-                self.lang_menu = Some(cur);
-                self.lang_scroll = (cur as f32 * settings_view::LANG_ROW - 3.0 * settings_view::LANG_ROW).max(0.0);
-            }
-            Hit::LangShut => self.lang_menu = None,
+            Hit::LangOpen => self.open_menu("lang", &hit),
+            Hit::Drop(key) => self.open_menu(key, &hit),
+            Hit::LangShut => self.menu = None,
             Hit::Chip(name, i) => {
-                if name == "lang" {
-                    self.lang_menu = None;
-                }
+                self.menu = None;
                 self.chip(name, i);
                 self.set.save();
                 if matches!(name, "theme" | "lang") {
@@ -863,12 +1005,60 @@ impl App {
             Hit::ItemCancel(id) => self.cancel(id, cx),
             Hit::ItemRetry(id) => self.retry(id, cx),
             Hit::ItemOpen(id) => self.open_result(id),
+            Hit::ItemPlay(id) => self.play_result(id),
             Hit::ItemRemove(id) => self.remove(id, cx),
+            Hit::Ask(stop) => {
+                self.ask = false;
+                if stop {
+                    self.leave = true;
+                    cx.after(|w| w.close());
+                }
+            }
+            Hit::AskBack => self.ask = false,
             Hit::Action("install") => self.install_tools(cx),
             Hit::Toast => self.toast = None,
             _ => {}
         }
         cx.repaint();
+    }
+}
+
+/// The files in one line (see `App::summary`).
+fn summary(items: &[Item], busy: bool) -> String {
+    let count = |f: &dyn Fn(&Item) -> bool| items.iter().filter(|i| f(i)).count();
+    let sizes = |a: u64, b: u64| format!("{} → {}", size_text(a), size_text(b));
+    let done: Vec<&Item> = items.iter().filter(|i| i.state == State::Done).collect();
+    if busy {
+        let all = count(&|i| i.state != State::Ready && i.state != State::Cancelled);
+        return fill(tr("{n} of {all} done"), &[&count(&|i| matches!(i.state, State::Done | State::Failed(_))).to_string(), &all.to_string()]);
+    }
+    let ready = count(&|i| i.state == State::Ready);
+    if ready == 0 && !done.is_empty() {
+        let n = done.len();
+        let said = if n == 1 { tr("1 file converted").to_string() } else { fill(tr("{n} files converted"), &[&n.to_string()]) };
+        return format!("{said} · {}", sizes(done.iter().map(|i| i.size).sum(), done.iter().map(|i| i.out_size).sum()));
+    }
+    let n = if ready > 0 { ready } else { items.len() };
+    let size: u64 = items.iter().filter(|i| ready == 0 || i.state == State::Ready).map(|i| i.size).sum();
+    let said = if n == 1 { tr("1 file").to_string() } else { fill(tr("{n} files"), &[&n.to_string()]) };
+    format!("{said} · {}", size_text(size))
+}
+
+/// Files copied in Explorer (Ctrl+C), if the clipboard holds some.
+fn clipboard_files(hwnd: windows::Win32::Foundation::HWND) -> Vec<PathBuf> {
+    use windows::Win32::{
+        System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard},
+        UI::Shell::HDROP,
+    };
+    const CF_HDROP: u32 = 15;
+    unsafe {
+        if IsClipboardFormatAvailable(CF_HDROP).is_err() || OpenClipboard(Some(hwnd)).is_err() {
+            return Vec::new();
+        }
+        // (the handle stays the clipboard's: it is read, not freed)
+        let out = GetClipboardData(CF_HDROP).map(|h| crate::names_in(HDROP(h.0))).unwrap_or_default();
+        let _ = CloseClipboard();
+        out
     }
 }
 
@@ -904,6 +1094,41 @@ pub fn split_args(s: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn item(id: u64, state: State, size: u64, out_size: u64) -> Item {
+        Item {
+            id,
+            src: "C:\\x\\a.mp4".into(),
+            sub: PathBuf::new(),
+            size,
+            state,
+            frac: 0.0,
+            started: None,
+            note: String::new(),
+            out: None,
+            out_size,
+            spec: None,
+        }
+    }
+
+    #[test]
+    fn the_files_in_one_line() {
+        let _lang = crate::i18n::test_lang();
+        crate::i18n::set("en");
+        let (a, b) = (item(1, State::Ready, 2_000_000, 0), item(2, State::Ready, 1_000_000, 0));
+        assert_eq!(summary(std::slice::from_ref(&a), false), "1 file · 2.0 MB");
+        assert_eq!(summary(&[a.clone(), b.clone()], false), "2 files · 3.0 MB");
+        // one done, one running, one waiting; a cancelled one is not counted
+        let (d, w) = (item(3, State::Done, 100_000_000, 20_000_000), item(4, State::Waiting, 1, 0));
+        assert_eq!(summary(&[d.clone(), item(5, State::Running, 1, 0), w, item(6, State::Cancelled, 1, 0)], true), "1 of 3 done");
+        // over: what was gained
+        assert_eq!(summary(std::slice::from_ref(&d), false), "1 file converted · 100.0 MB → 20.0 MB");
+        assert_eq!(summary(&[d.clone(), d.clone(), item(7, State::Failed("x".into()), 5, 0)], false), "2 files converted · 200.0 MB → 40.0 MB");
+        // new files beside the finished ones: they count
+        assert_eq!(summary(&[d, a], false), "1 file · 2.0 MB");
+    }
+
     #[test]
     fn args() {
         assert_eq!(super::split_args(r#""C:\a b\c.mp4" "d.png"  e"#), vec![r"C:\a b\c.mp4", "d.png", "e"]);

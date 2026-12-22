@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Plume Snap: a camera whose lens holds the Plume feather, on a sunset that goes from gold to raspberry. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffdc73"/>
+      <stop offset=".48" stop-color="#ff7a5c"/>
+      <stop offset="1" stop-color="#c0215f"/>
+    </linearGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".28"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="46" y1="20" x2="18" y2="50">
+      <stop offset="0" stop-color="#ff8a63"/>
+      <stop offset="1" stop-color="#b91c5c"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#g)"/>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#s)"/>
+  <!-- the camera: its body and the hump of the viewfinder -->
+  <path fill="#fff" d="M24.2 13.2h15.6c1.5 0 2.9.8 3.7 2.1l2.4 4.2h4.6a5.5 5.5 0 0 1 5.5 5.5v22.5a5.5 5.5 0 0 1-5.5 5.5h-37A5.5 5.5 0 0 1 8 47.5V25a5.5 5.5 0 0 1 5.5-5.5h4.6l2.4-4.2c.8-1.3 2.2-2.1 3.7-2.1z"/>
+  <!-- the lens -->
+  <circle cx="32" cy="35.5" r="14" fill="url(#f)"/>
+  <!-- the feather in the lens -->
+  <g transform="translate(15.8 19.6) scale(.5)">
+    <path fill="#fff" d="M48.5 12.5c-12.6 1.2-23.4 9.6-26.6 22.4l-1.4 6.6 6.4-1.6c4.6-1.2 8.6-3.6 11.6-7.2l-6.2-.6 8.8-3.6c3.8-4.6 7-10 7.4-16z"/>
+    <path fill="none" stroke="#e2504f" stroke-width="2.6" stroke-linecap="round" d="M25 37.5C30 28 36 21 44.5 15.5"/>
+    <path fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" d="M15 50.5 24 40"/>
+  </g>
+  <!-- its small light -->
+  <circle cx="49.2" cy="26" r="2.2" fill="url(#f)"/>
+</svg>

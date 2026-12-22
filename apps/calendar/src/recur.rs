@@ -172,6 +172,15 @@ impl RRule {
         s
     }
 
+    /// The rule has a part this program does not repeat by (BYYEARDAY, BYWEEKNO, hours...): the event is shown on its
+    /// own date only, never on dates the rule does not give; the rule is kept as written.
+    pub fn understood(&self) -> bool {
+        !self.extra.iter().any(|p| {
+            let key = p.split('=').next().unwrap_or_default().trim().to_ascii_uppercase();
+            matches!(key.as_str(), "BYYEARDAY" | "BYWEEKNO" | "BYHOUR" | "BYMINUTE" | "BYSECOND" | "RSCALE")
+        })
+    }
+
     fn day_allowed(&self, d: Date) -> bool {
         (self.by_month.is_empty() || self.by_month.contains(&d.m))
             && (self.by_month_day.is_empty() || self.by_month_day.iter().any(|&md| month_day(d.y, d.m, md) == Some(d.d)))
@@ -259,7 +268,12 @@ impl RRule {
                     v.sort();
                     v.dedup();
                 } else {
-                    let months = if self.by_month.is_empty() { vec![start.m] } else { self.by_month.clone() };
+                    // BYMONTHDAY without BYMONTH: every month of the year (RFC 5545); else the start's month
+                    let months = match (self.by_month.is_empty(), self.by_month_day.is_empty()) {
+                        (false, _) => self.by_month.clone(),
+                        (true, false) => (1..=12).collect(),
+                        (true, true) => vec![start.m],
+                    };
                     for m in months {
                         v.extend(self.month_days(y, m, start));
                     }
@@ -281,6 +295,80 @@ impl RRule {
             Freq::Yearly => (d.y - start.y) as i64,
         };
         raw.div_euclid(n)
+    }
+
+    /// The rule of a series whose first day moves from `from` to `to` ("All events" of a move): its days follow, so that
+    /// a Monday meeting pulled to Tuesday is on every Tuesday. The end (COUNT, UNTIL) is left as it is.
+    pub fn moved(&self, from: Date, to: Date) -> RRule {
+        let mut r = self.clone();
+        if from == to {
+            return r;
+        }
+        let turn = (to.days() - from.days()).rem_euclid(7) as u32;
+        let rank = |d: Date| (d.d as i32 - 1) / 7 + 1;
+        let same_month = (from.y, from.m) == (to.y, to.m);
+        let monthly = matches!(self.freq, Freq::Monthly) || (self.freq == Freq::Yearly && !(self.by_month.is_empty() && self.by_month_day.is_empty()));
+        let one = self.by_day.len() == 1;
+        for (n, wd) in &mut r.by_day {
+            *wd = (*wd + turn) % 7;
+            if *n == 0 {
+                continue;
+            }
+            if monthly {
+                // "the second Tuesday" → "the third Wednesday"; the last one stays the last when the new day is one
+                let last = to.d + 7 > days_in_month(to.y, to.m);
+                *n = match (*n > 0, one) {
+                    (true, true) => rank(to),
+                    (true, false) => (*n + rank(to) - rank(from)).clamp(1, 5),
+                    (false, _) if last => -1,
+                    (false, _) => rank(to),
+                };
+                // (a fifth one is missing in most months)
+                if *n == 5 {
+                    *n = -1;
+                }
+            } else if one && self.freq == Freq::Yearly {
+                // counted in the whole year
+                let first = Date::new(to.y, 1, 1);
+                *n = ((to.days() - first.days()) / 7 + 1) as i32;
+            }
+        }
+        r.by_day.dedup();
+        if self.freq == Freq::Weekly && !self.by_day.is_empty() && self.interval > 1 {
+            // the week turns with its days, else "every other week, Monday and Friday" would mix two weeks
+            r.wkst = (self.wkst + turn) % 7;
+        }
+        if !self.by_month_day.is_empty() {
+            let by = to.d as i32 - from.d as i32;
+            let shifted: Vec<i32> = self
+                .by_month_day
+                .iter()
+                .map(|&n| {
+                    let m = n + by;
+                    if n > 0 { m.clamp(1, 31) } else { m }
+                })
+                .collect();
+            let whole = same_month && shifted.iter().zip(&self.by_month_day).all(|(&m, &n)| (m > 0) == (n > 0) && m != 0);
+            r.by_month_day = if whole {
+                shifted
+            } else if self.by_month_day.len() == 1 {
+                vec![to.d as i32]
+            } else {
+                // several days, and one of them leaves the month: only that one changes
+                self.by_month_day.iter().map(|&n| if month_day(from.y, from.m, n) == Some(from.d) { to.d as i32 } else { n }).collect()
+            };
+            r.by_month_day.dedup();
+        }
+        if from.m != to.m && self.by_month.contains(&from.m) {
+            for m in &mut r.by_month {
+                if *m == from.m {
+                    *m = to.m;
+                }
+            }
+            r.by_month.sort_unstable();
+            r.by_month.dedup();
+        }
+        r
     }
 
     fn passed_until(&self, wall: Wall, utc: i64) -> bool {
@@ -314,7 +402,7 @@ impl RRule {
             out.push(first);
         }
         emitted += 1;
-        if self.count.is_some_and(|c| emitted >= c) || first >= to {
+        if self.count.is_some_and(|c| emitted >= c) || first >= to || !self.understood() {
             return out;
         }
         // without COUNT, jump close to the range instead of walking from the start
@@ -544,6 +632,14 @@ mod tests {
         assert_eq!(v, vec![d(2026, 3, 29), d(2026, 10, 25), d(2027, 3, 28), d(2027, 10, 31)]);
         let v = dates("FREQ=YEARLY;INTERVAL=2;COUNT=3", d(2026, 7, 14), d(2026, 1, 1), d(2040, 1, 1));
         assert_eq!(v, vec![d(2026, 7, 14), d(2028, 7, 14), d(2030, 7, 14)]);
+        // BYMONTHDAY without BYMONTH: in every month
+        let v = dates("FREQ=YEARLY;BYMONTHDAY=1,15", d(2026, 1, 1), d(2026, 1, 1), d(2026, 4, 1));
+        assert_eq!(v, vec![d(2026, 1, 1), d(2026, 1, 15), d(2026, 2, 1), d(2026, 2, 15), d(2026, 3, 1), d(2026, 3, 15)]);
+        // parts not repeated by: the start only, and the rule is written back as it was
+        for rule in ["FREQ=YEARLY;BYYEARDAY=100", "FREQ=YEARLY;BYDAY=MO;BYWEEKNO=20", "FREQ=DAILY;BYHOUR=9,17"] {
+            assert_eq!(dates(rule, d(2026, 1, 1), d(2026, 1, 1), d(2029, 1, 1)), vec![d(2026, 1, 1)], "{rule}");
+            assert_eq!(RRule::parse(rule).unwrap().to_ics(), rule);
+        }
         // a rule that never matches ends instead of looping
         assert_eq!(dates("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", d(2026, 1, 1), d(2026, 1, 2), d(2100, 1, 1)), Vec::<Date>::new());
     }
@@ -591,5 +687,37 @@ mod tests {
     fn max_limits_output() {
         let r = RRule::parse("FREQ=DAILY").unwrap();
         assert_eq!(r.expand(Wall { date: d(2026, 1, 1), secs: 0 }, &Zone::Utc, DAY, 0, i64::MAX / 4, 50).len(), 50);
+    }
+
+    /// A moved series: the rule gives the moved days, for every kind of rule.
+    #[test]
+    fn a_moved_rule_gives_the_moved_days() {
+        let moved = |rule: &str, from: Date, to: Date| RRule::parse(rule).unwrap().moved(from, to).to_ics();
+        let mon = d(2026, 11, 9);
+        assert_eq!(moved("FREQ=WEEKLY;BYDAY=MO", mon, d(2026, 11, 10)), "FREQ=WEEKLY;BYDAY=TU");
+        assert_eq!(moved("FREQ=WEEKLY;BYDAY=MO", mon, d(2026, 11, 16)), "FREQ=WEEKLY;BYDAY=MO");
+        assert_eq!(moved("FREQ=WEEKLY;BYDAY=MO", mon, d(2026, 11, 8)), "FREQ=WEEKLY;BYDAY=SU");
+        assert_eq!(moved("FREQ=WEEKLY", mon, d(2026, 11, 10)), "FREQ=WEEKLY");
+        assert_eq!(moved("FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR", mon, d(2026, 11, 10)), "FREQ=DAILY;BYDAY=TU,WE,TH,FR,SA");
+        assert_eq!(moved("FREQ=MONTHLY;BYDAY=2TU", d(2026, 11, 10), d(2026, 11, 18)), "FREQ=MONTHLY;BYDAY=3WE");
+        assert_eq!(moved("FREQ=MONTHLY;BYDAY=2TU,4TU", d(2026, 11, 10), d(2026, 11, 11)), "FREQ=MONTHLY;BYDAY=2WE,4WE");
+        assert_eq!(moved("FREQ=MONTHLY;BYDAY=-1FR", d(2026, 11, 27), d(2026, 11, 26)), "FREQ=MONTHLY;BYDAY=-1TH");
+        assert_eq!(moved("FREQ=MONTHLY;BYDAY=-1FR", d(2026, 11, 27), d(2026, 11, 20)), "FREQ=MONTHLY;BYDAY=3FR");
+        assert_eq!(moved("FREQ=MONTHLY;BYMONTHDAY=15", d(2026, 11, 15), d(2026, 11, 18)), "FREQ=MONTHLY;BYMONTHDAY=18");
+        assert_eq!(moved("FREQ=MONTHLY;BYMONTHDAY=1,15", d(2026, 11, 15), d(2026, 11, 16)), "FREQ=MONTHLY;BYMONTHDAY=2,16");
+        assert_eq!(moved("FREQ=MONTHLY;BYMONTHDAY=30", d(2026, 11, 30), d(2026, 12, 2)), "FREQ=MONTHLY;BYMONTHDAY=2");
+        assert_eq!(moved("FREQ=MONTHLY;BYMONTHDAY=-1", d(2026, 11, 30), d(2026, 11, 29)), "FREQ=MONTHLY;BYMONTHDAY=-2");
+        assert_eq!(moved("FREQ=YEARLY;BYMONTHDAY=31;BYMONTH=12", d(2026, 12, 31), d(2027, 1, 1)), "FREQ=YEARLY;BYMONTHDAY=1;BYMONTH=1");
+        assert_eq!(moved("FREQ=YEARLY;BYDAY=4TH;BYMONTH=11", d(2026, 11, 26), d(2026, 11, 27)), "FREQ=YEARLY;BYDAY=4FR;BYMONTH=11");
+        assert_eq!(moved("FREQ=YEARLY;BYDAY=20MO", d(2026, 5, 18), d(2026, 5, 19)), "FREQ=YEARLY;BYDAY=20TU");
+        // every other week on several days: each day one later, for a year, whatever the first day
+        for (rule, from) in [("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR", mon), ("FREQ=WEEKLY;INTERVAL=3;WKST=SU;BYDAY=TU,SA", d(2026, 11, 10))] {
+            for by in 1..=10 {
+                let (a, b) = (from, from.add_days(400));
+                let want: Vec<Date> = dates(rule, from, a, b).into_iter().map(|x| x.add_days(by)).collect();
+                let r = moved(rule, from, from.add_days(by));
+                assert_eq!(dates(&r, from.add_days(by), a.add_days(by), b.add_days(by)), want, "{rule} +{by}: {r}");
+            }
+        }
     }
 }

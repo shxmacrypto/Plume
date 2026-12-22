@@ -7,7 +7,7 @@ use crate::{
     i18n::tr,
     model::{self, Id, MediaKind, TrackKind, snap},
 };
-use plume_ui::{Align, Canvas, Color, Cx, Mods, Pt, Rect, icons, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, Font, Mods, Pt, Rect, Role, St, icons, icons::Icon, parts::BTN_H, rect};
 
 pub const HEAD_W: f32 = 140.0;
 const TOOL_H: f32 = 44.0;
@@ -25,14 +25,22 @@ pub fn wave_band(kind: TrackKind, m: &model::Media, cr: Rect) -> Option<(Rect, f
         return Some((cr, cr.y + cr.h * 0.6, cr.h * 0.35));
     }
     // a picture's clip: a strip at the bottom, under its filmstrip
-    let h = (cr.h * 0.3).clamp(8.0, 18.0).min(cr.h - 18.0).max(0.0);
+    let h = wave_h(m).min(cr.h - 18.0).max(0.0);
     (h > 0.0).then(|| (rect(cr.x, cr.bottom() - h, cr.w, h), cr.bottom() - h / 2.0, h * 0.42))
+}
+
+/// The band of a clip's name, at its top, in the colour of its track: the name is never over a picture.
+const NAME_H: f32 = 17.0;
+
+/// The strip of a picture's sound, under its filmstrip.
+fn wave_h(m: &model::Media) -> f32 {
+    if m.has_audio { 12.0 } else { 0.0 }
 }
 
 pub fn row_h(k: TrackKind) -> f32 {
     match k {
-        TrackKind::Video => 60.0,
-        TrackKind::Overlay => 44.0,
+        TrackKind::Video => 70.0,
+        TrackKind::Overlay => 52.0,
         TrackKind::Text => 34.0,
         TrackKind::Audio | TrackKind::Music => 42.0,
     }
@@ -70,48 +78,66 @@ impl App {
     pub fn paint_timeline(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
         self.tl_rect = r;
-        self.card(c, r);
+        c.card(r);
         let inner = r.inset_xy(12.0, 8.0);
         // ── tools ──
         let ty = inner.y + 4.0;
         let mut x = inner.x;
         let has_sel = !self.selected.is_empty();
-        for (icon, tool, enabled) in
-            [(&ic::SCISSORS, "split", self.project.duration() > 0), (&icons::TRASH, "delete", has_sel), (&ic::RIPPLE, "ripple", has_sel)]
-        {
-            self.icon_btn(c, icon, rect(x, ty, 34.0, 34.0), Hit::Tool(tool), p.t2, enabled);
-            x += 38.0;
+        let tools: [(&Icon, String, &'static str, bool); 6] = [
+            (&ic::SCISSORS, format!("{} (S)", tr("Split at the playhead")), "split", self.project.duration() > 0),
+            (&icons::TRASH, format!("{} (Del)", tr("Delete")), "delete", has_sel),
+            (&ic::RIPPLE, format!("{} (Shift+Del)", tr("Delete and close the gap")), "ripple", has_sel),
+            (&ic::TEXT, format!("{} (T)", tr("Add a text")), "text", true),
+            (
+                if self.voice.is_some() { &ic::STOP } else { &ic::MIC },
+                format!("{} (R)", if self.voice.is_some() { tr("Stop recording") } else { tr("Record a voice at the playhead") }),
+                "voice",
+                true,
+            ),
+            (&ic::MAGNET, format!("{} (N)", tr("Snapping on or off")), "snap", true),
+        ];
+        for (i, (icon, name, tool, enabled)) in tools.into_iter().enumerate() {
+            if i == 3 {
+                c.vline(x + 4.0, ty + 7.0, 18.0, p.line);
+                x += 12.0;
+            }
+            let hit = Hit::Tool(tool);
+            let st = self.st(&hit).off(!enabled).on(tool == "snap" && self.set.snap);
+            self.tool(c, (x, ty), icon, &name, hit, st);
+            x += BTN_H + 4.0;
+            if let Some(v) = self.voice.as_ref().filter(|_| tool == "voice") {
+                // how long, and how loud the microphone hears
+                let (secs, level) = (v.seconds(), v.rec.level());
+                let q = rect(x, ty, 104.0, BTN_H);
+                c.fill_round(q, BTN_H / 2.0, p.red.fade(0.14));
+                c.fill_round(rect(q.x + 12.0, q.y + (q.h - 8.0) / 2.0, 8.0, 8.0), 4.0, p.red);
+                c.text(&model::length(secs), rect(q.x + 27.0, q.y - 3.0, q.w - 34.0, q.h), Font::SmallBold, p.t1, Align::Left);
+                let bar = rect(q.x + 27.0, q.bottom() - 9.0, q.w - 41.0, 3.0);
+                c.fill_round(bar, 1.5, p.fill);
+                c.fill_round(rect(bar.x, bar.y, bar.w * level.sqrt().clamp(0.0, 1.0), bar.h), 1.5, p.red);
+                x += q.w + 6.0;
+            }
         }
-        c.vline(x + 4.0, ty + 8.0, 18.0, p.line);
-        x += 12.0;
-        self.icon_btn(c, &ic::TEXT, rect(x, ty, 34.0, 34.0), Hit::Tool("text"), p.t2, true);
-        x += 38.0;
-        let snap_on = self.set.snap;
-        if snap_on {
-            c.fill_round(rect(x, ty, 34.0, 34.0), 17.0, p.accent.fade(0.16));
-        }
-        self.icon_btn(c, &ic::MAGNET, rect(x, ty, 34.0, 34.0), Hit::Tool("snap"), if snap_on { p.accent } else { p.t2 }, true);
-        x += 38.0;
-        c.vline(x + 4.0, ty + 8.0, 18.0, p.line);
-        x += 12.0;
+        c.vline(x + 4.0, ty + 7.0, 18.0, p.line);
+        x += 14.0;
         // the menu of tracks: add a video, text or sound track
-        let add = tr("Add a track");
-        let aw = draw::text_width(c, add, 13.0, 600) + 44.0;
-        self.pill_icon(c, rect(x, ty, aw, 34.0), &icons::PLUS, add, false, Hit::TrackMenu(None));
+        let b = Btn::new(tr("Add a track")).icon(&icons::PLUS);
+        let bw = c.btn_w(&b);
+        self.button(c, rect(x, ty, bw, BTN_H), &b, Hit::TrackMenu(None), true);
         // zoom on the right
-        let mut zx = inner.right() - 34.0;
-        self.icon_btn(c, &ic::FIT, rect(zx, ty, 34.0, 34.0), Hit::Tool("fit"), p.t2, true);
-        zx -= 38.0;
-        self.icon_btn(c, &ic::ZOOM_IN, rect(zx, ty, 34.0, 34.0), Hit::Tool("zoom_in"), p.t2, true);
-        let bar = rect(zx - 128.0, ty + 15.0, 120.0, 4.0);
-        c.fill_round(bar, 2.0, p.fill2);
+        let mut zx = inner.right() - BTN_H;
+        self.tool(c, (zx, ty), &ic::FIT, &format!("{} (Z)", tr("Show the whole timeline")), Hit::Tool("fit"), self.st(&Hit::Tool("fit")));
+        zx -= BTN_H + 4.0;
+        let names = [format!("{} (+)", tr("Zoom the timeline")), format!("{} (−)", tr("Zoom the timeline"))];
+        self.tool(c, (zx, ty), &ic::ZOOM_IN, &names[0], Hit::Tool("zoom_in"), self.st(&Hit::Tool("zoom_in")));
+        let bar = rect(zx - 136.0, ty, 132.0, BTN_H);
         let k = ((self.zoom / ZOOM_MIN).ln() / (ZOOM_MAX / ZOOM_MIN).ln()).clamp(0.0, 1.0);
-        c.fill_round(rect(bar.x, bar.y, bar.w * k, 4.0), 2.0, p.accent);
-        let knob = rect(bar.x + bar.w * k - 7.0, bar.y - 5.0, 14.0, 14.0);
-        c.fill_round(knob, 7.0, Color::hex(0xffffff));
-        c.stroke_round(knob, 7.0, Color::hexa(0x000000, 0.25), 1.0);
-        self.hits.add(rect(bar.x - 6.0, ty, bar.w + 12.0, 34.0), Hit::ZoomBar);
-        self.icon_btn(c, &ic::ZOOM_OUT, rect(bar.x - 42.0, ty, 34.0, 34.0), Hit::Tool("zoom_out"), p.t2, true);
+        let mut st = self.st(&Hit::ZoomBar);
+        st.down |= matches!(self.drag, Drag::ZoomBar { .. });
+        c.slider(bar, tr("Zoom the timeline"), &format!("{:.0} %", k * 100.0), k, st, &Hit::ZoomBar);
+        self.hits.add(bar, Hit::ZoomBar);
+        self.tool(c, (bar.x - BTN_H - 4.0, ty), &ic::ZOOM_OUT, &names[1], Hit::Tool("zoom_out"), self.st(&Hit::Tool("zoom_out")));
         // ── ruler and tracks ──
         let area = rect(inner.x, inner.y + TOOL_H, inner.w, inner.h - TOOL_H);
         let lanes_x = area.x + HEAD_W;
@@ -127,7 +153,9 @@ impl App {
         c.clip(rows_area);
         let mut y = rows_area.y - self.tl_vscroll;
         self.tl_rows.clear();
-        let fps = self.project.fps();
+        // (`tr` is a track below)
+        let on_words = (tr("Sound on"), tr("Sound off"), tr("Show the pictures"), tr("Hide the pictures"));
+        let empty = self.project.tracks.iter().all(|t| t.clips.is_empty());
         for t in 0..self.project.tracks.len() {
             let tr = self.project.tracks[t].clone();
             let h = row_h(tr.kind);
@@ -138,30 +166,42 @@ impl App {
             let kc = self.kind_color(tr.kind);
             c.fill_round(rect(head.x + 8.0, head.y + (h - 20.0) / 2.0, 4.0, 20.0), 2.0, kc);
             // its name opens the menu of tracks (add one, remove this one)
-            let name = rect(head.x + 4.0, head.y + 4.0, head.w - 68.0, h - 8.0);
+            let name = rect(head.x + 4.0, head.y + 3.0, head.w - 66.0, h - 6.0);
             let menu = Hit::TrackMenu(Some(tr.id));
-            if self.hovered(&menu) || self.track_menu.is_some_and(|m| m.0 == Some(tr.id)) {
-                c.fill_round(name, 8.0, p.hover);
+            if self.hovered(&menu) || matches!(self.menu, Some(super::Menu::Track(Some(id), _)) if id == tr.id) {
+                c.fill_round(name, 8.0, p.fill);
             }
             let seen = name.intersect(&rows_area);
+            c.note(name, Role::Button, track_label(tr.kind), self.st(&menu), &menu);
             if !seen.is_empty() {
                 self.hits.add(seen, menu);
             }
-            draw::text(c, track_label(tr.kind), rect(head.x + 18.0, head.y, head.w - 80.0, h), 12.0, 600, p.t2, Align::Left);
-            let mut bx = head.right() - 30.0;
+            c.text(
+                track_label(tr.kind),
+                rect(head.x + 18.0, head.y, head.w - 80.0, h),
+                Font::SmallBold,
+                if tr.hidden || tr.muted { p.t3 } else { p.t1 },
+                Align::Left,
+            );
+            let mut bx = head.right() - 31.0;
+            let round = |bx: f32| rect(bx, head.y + (h - 28.0) / 2.0, 28.0, 28.0);
             if tr.kind != TrackKind::Text {
-                let icon = if tr.muted { &ic::MUTE } else { &ic::SPEAKER };
-                self.icon_btn(c, icon, rect(bx, head.y + (h - 26.0) / 2.0, 26.0, 26.0), Hit::TrackMute(t), if tr.muted { p.red } else { p.t3 }, true);
+                let (icon, hit) = (if tr.muted { &ic::MUTE } else { &ic::SPEAKER }, Hit::TrackMute(t));
+                c.btn(round(bx), &Btn::round(icon, if tr.muted { on_words.0 } else { on_words.1 }), self.st(&hit).on(tr.muted), &hit);
+                self.hits.add(round(bx).intersect(&rows_area), hit);
                 bx -= 28.0;
             }
             if tr.kind.visual() {
-                let icon = if tr.hidden { &ic::EYE_OFF } else { &ic::EYE };
-                self.icon_btn(c, icon, rect(bx, head.y + (h - 26.0) / 2.0, 26.0, 26.0), Hit::TrackHide(t), if tr.hidden { p.red } else { p.t3 }, true);
+                let (icon, hit) = (if tr.hidden { &ic::EYE_OFF } else { &ic::EYE }, Hit::TrackHide(t));
+                c.btn(round(bx), &Btn::round(icon, if tr.hidden { on_words.2 } else { on_words.3 }), self.st(&hit).on(tr.hidden), &hit);
+                self.hits.add(round(bx).intersect(&rows_area), hit);
             }
             // lane
             let lane = rect(lanes_x, y, lanes_w, h);
-            c.fill_round(lane, 10.0, p.fill.fade(0.35));
+            c.fill_round(lane, 10.0, p.fill.fade(if empty { 0.2 } else { 0.35 }));
             c.clip(lane);
+            // what is out of the lane, or of the rows shown, cannot be clicked
+            let sight = lane.intersect(&rows_area);
             for (i, clip) in tr.clips.iter().enumerate() {
                 let x0 = self.x_of(clip.start);
                 let x1 = self.x_of(clip.end());
@@ -169,19 +209,21 @@ impl App {
                     continue;
                 }
                 let cr = rect(x0 + 1.0, y + 3.0, (x1 - x0 - 2.0).max(3.0), h - 6.0);
+                let hit = Hit::Clip(clip.id);
+                let st = St { on: self.selected.contains(&clip.id), ..self.st(&hit) };
+                c.note(cr.intersect(&lane), Role::Item, &self.clip_name(clip), st, &hit);
                 self.paint_clip(c, cr, clip, tr.kind, tr.muted || tr.hidden, tr.muted);
-                self.hits.add(cr, Hit::Clip(clip.id));
+                self.hit_in(sight, cr, hit);
                 if cr.w > 18.0 {
-                    self.hits.add(rect(cr.x - 2.0, cr.y, 8.0, cr.h), Hit::TrimL(clip.id));
-                    self.hits.add(rect(cr.right() - 6.0, cr.y, 8.0, cr.h), Hit::TrimR(clip.id));
+                    self.hit_in(sight, rect(cr.x - 2.0, cr.y, 8.0, cr.h), Hit::TrimL(clip.id));
+                    self.hit_in(sight, rect(cr.right() - 6.0, cr.y, 8.0, cr.h), Hit::TrimR(clip.id));
                 }
-                if let Some(tx) = clip.trans.filter(|_| i > 0) {
+                if clip.trans.is_some() && i > 0 {
                     let mark = rect(x0 - 9.0, y + h / 2.0 - 9.0, 18.0, 18.0);
                     c.fill_round(mark, 6.0, p.solid2);
                     c.stroke_round(mark, 6.0, kc, 1.5);
                     c.icon(&ic::TRANSITION, mark.centered(12.0, 12.0), p.t1);
-                    self.hits.add(mark, Hit::TransMark(clip.id));
-                    let _ = tx.kind;
+                    self.hit_in(sight, mark, Hit::TransMark(clip.id));
                 }
             }
             c.unclip();
@@ -201,21 +243,61 @@ impl App {
             c.stroke_round(g, 8.0, kc, 1.5);
         }
         c.unclip();
-        let _ = fps;
-        // playhead and snap line
+        // playhead and snap line, with their times while something moves
         let px = self.x_of(self.playhead);
+        let bottom = area.bottom();
         if px >= lanes_x - 1.0 && px <= lanes_x + lanes_w {
-            c.fill(rect(px - 0.75, ruler.y + 4.0, 1.5, area.bottom() - ruler.y - 4.0), p.t1);
-            let knob = rect(px - 6.0, ruler.y + 2.0, 12.0, 16.0);
-            c.fill_round(knob, 4.0, p.accent);
+            c.fill(rect(px - 0.75, ruler.y + 14.0, 1.5, bottom - ruler.y - 14.0), p.accent);
+            c.fill_round(rect(px - 5.0, ruler.y + 4.0, 10.0, 14.0), 4.0, p.accent);
+            if matches!(self.drag, Drag::Scrub) {
+                self.time_pill(c, px, ruler, self.playhead, p.accent);
+            }
         }
         if let Some(s) = self.snap_line {
             let sx = self.x_of(s);
-            c.fill(rect(sx - 0.5, ruler.y, 1.0, area.bottom() - ruler.y), p.orange);
+            c.fill(rect(sx - 0.75, ruler.y + 14.0, 1.5, bottom - ruler.y - 14.0), p.orange);
+            self.time_pill(c, sx, ruler, s, p.orange);
         }
-        if self.project.tracks.iter().all(|t| t.clips.is_empty()) {
-            draw::text(c, tr("Drag media here, or click + on a clip of the bin"), rect(lanes_x, rows_area.y, lanes_w, 60.0), 13.0, 400, p.t3, Align::Center);
+        // the new length beside the edge being dragged
+        if let Drag::TrimL { id, before } | Drag::TrimR { id, before } = &self.drag
+            && let (Some(now), Some(old)) = (self.project.clip(*id), before.clip(*id))
+        {
+            let fps = self.project.fps();
+            let words = format!("{}  ({:+.1} s)", model::length(now.len as f64 / fps), (now.len - old.len) as f64 / fps);
+            let w = c.text_width(&words, Font::SmallBold).ceil() + 18.0;
+            let q = rect((self.mouse.x + 14.0).min(r.right() - w - 8.0), (self.mouse.y - 34.0).max(ruler.bottom()), w, 24.0);
+            c.fill_round(q, 12.0, p.solid2);
+            c.stroke_round(q, 12.0, p.ring, 1.0);
+            c.text(&words, q, Font::SmallBold, p.t1, Align::Center);
         }
+        if empty && !matches!(self.drag, Drag::FromBin { on: true, .. }) {
+            // nothing yet: what to do, on the main track
+            let main = self.tl_rows.iter().find(|(t, _, _)| self.project.tracks[*t].kind == TrackKind::Video).map_or(rows_area.y, |r| r.1 + r.2 / 2.0);
+            let words = tr("Drag media here, or click + on a clip of the bin");
+            let b = Btn::new(tr("Import")).icon(&ic::IMPORT);
+            let bw = c.btn_w(&b);
+            let tw = c.text_width(words, Font::Body).ceil() + 2.0;
+            let x = lanes_x + (lanes_w - tw - bw - 14.0) / 2.0;
+            c.text(words, rect(x, main - 16.0, tw, 32.0), Font::Body, p.t2, Align::Left);
+            self.button(c, rect(x + tw + 14.0, main - 16.0, bw, BTN_H), &b, Hit::Action("import"), true);
+        }
+    }
+
+    /// `r` can be clicked where it is inside `sight`.
+    fn hit_in(&mut self, sight: Rect, r: Rect, hit: Hit) {
+        let r = r.intersect(&sight);
+        if !r.is_empty() {
+            self.hits.add(r, hit);
+        }
+    }
+
+    /// A time in a pill on the ruler, over `x`.
+    fn time_pill(&self, c: &mut Canvas, x: f32, ruler: Rect, frame: i64, col: Color) {
+        let words = &model::timecode(frame, self.project.fps)[3..];
+        let w = c.text_width(words, Font::SmallBold).ceil() + 16.0;
+        let q = rect((x - w / 2.0).clamp(ruler.x, (ruler.right() - w).max(ruler.x)), ruler.y - 1.0, w, 20.0);
+        c.fill_round(q, 10.0, col);
+        c.text(words, q, Font::SmallBold, plume_ui::parts::ink_on(col), Align::Center);
     }
 
     fn paint_ruler(&mut self, c: &mut Canvas, r: Rect) {
@@ -247,11 +329,19 @@ impl App {
             }
             let s = f / fps;
             let label = if step < fps { format!("{}:{:02}:{:02}", s / 60, s % 60, f % fps) } else { format!("{}:{:02}", s / 60, s % 60) };
-            draw::text(c, &label, rect(x + 4.0, r.y, 80.0, 16.0), 12.0, 400, p.t3, Align::Left);
+            c.text(&label, rect(x + 4.0, r.y, 80.0, 16.0), Font::Small, p.t3, Align::Left);
             f += step;
         }
         c.unclip();
         self.hits.add(r, Hit::Ruler);
+    }
+
+    /// What a clip is called: its text, or its file.
+    fn clip_name(&self, clip: &model::Clip) -> String {
+        match &clip.text {
+            Some(st) => st.text.lines().next().unwrap_or("").to_string(),
+            None => self.project.media_of(clip).map(model::Media::name).unwrap_or_default(),
+        }
     }
 
     /// `off`: its track hidden or silent; `muted`: its sound off.
@@ -259,23 +349,29 @@ impl App {
         let p = self.pal.clone();
         let kc = self.kind_color(kind);
         let selected = self.selected.contains(&clip.id);
-        let base = kc.fade(if off { 0.15 } else { 0.32 }).over(p.card.over(p.bg));
+        let base = kc
+            .fade(if off {
+                0.15
+            } else if selected {
+                0.5
+            } else {
+                0.34
+            })
+            .over(p.card.over(p.bg));
+        let whole = cr;
         c.fill_round(cr, 8.0, base);
         c.clip(cr.inset(1.0));
         let fps = self.project.fps();
         let media = self.project.media_of(clip).cloned();
-        let name = match (&clip.text, &media) {
-            (Some(st), _) => st.text.lines().next().unwrap_or("").to_string(),
-            (None, Some(m)) => m.name(),
-            _ => String::new(),
-        };
+        let name = self.clip_name(clip);
         if let Some(m) = &media {
             // filmstrip
             if m.visual()
                 && let Some(strip) = self.strips.get(&m.id).cloned()
                 && !strip.is_empty()
             {
-                let th = cr.h - 2.0;
+                // under the band of the name
+                let th = (cr.h - NAME_H - wave_h(m) - 2.0).max(8.0);
                 let tw = th * 16.0 / 9.0;
                 let mut x = cr.x.max(self.tl_rect.x + HEAD_W - tw);
                 x = cr.x + ((x - cr.x) / tw).floor() * tw;
@@ -288,41 +384,40 @@ impl App {
                         ((clip.src_at(mid, fps) / m.duration * strip.len() as f64).floor().max(0.0) as usize).min(strip.len() - 1)
                     };
                     let f = strip[idx].clone();
-                    c.image(thumb_key(self.generation, m.id, idx), rect(x, cr.y + 1.0, tw, th), if off { 0.35 } else { 0.85 }, || draw::wic_source(&wic, &f));
+                    c.image(thumb_key(self.generation, m.id, idx), rect(x, cr.y + NAME_H, tw, th), if off { 0.35 } else { 0.85 }, || {
+                        draw::wic_source(&wic, &f)
+                    });
                     x += tw;
                 }
             }
             // sound outline (a picture's clip: on a dark strip under its filmstrip, in the colour of sounds)
             if let Some((band, mid, amp)) = wave_band(kind, m, cr)
-                && let Some(wave) = self.waves.get(&m.id).cloned()
+                && let Some(wave) = self.waves.get(&m.id)
                 && !wave.is_empty()
             {
-                let ink = if kind.sound() {
-                    kc
-                } else {
-                    c.fill(band, Color::hexa(0x000000, 0.5));
-                    self.kind_color(TrackKind::Audio)
-                };
+                let ink = if kind.sound() { kc } else { self.kind_color(TrackKind::Audio) };
                 let amp = amp * clip.volume.min(2.0) as f32;
                 let room = (mid - band.y).min(band.bottom() - mid);
                 let mut x = cr.x.max(self.tl_rect.x);
+                let mut bars = vec![];
                 while x < cr.right().min(self.tl_rect.right()) {
                     let src = clip.src_at(self.frame_at(x), fps);
                     let i = (src * 20.0).floor() as usize;
                     let v = wave.get(i).copied().unwrap_or(0.0);
                     let hh = (v * amp).clamp(0.5, room.max(0.5));
-                    c.fill(rect(x, mid - hh, 1.5, hh * 2.0), ink.fade(if off || muted { 0.4 } else { 0.9 }));
+                    bars.push(rect(x, mid - hh, 1.5, hh * 2.0));
                     x += 3.0;
                 }
+                draw::bars(c, &bars, ink.fade(if off || muted { 0.4 } else { 0.9 }));
             }
         }
-        // name and badges, on a band
+        // the name (it stays in sight while the start of a long clip is out of it)
+        let cr = {
+            let x = cr.x.max(self.tl_x0 - 4.0).min((cr.right() - 60.0).max(cr.x));
+            rect(x, cr.y, cr.right() - x, cr.h)
+        };
         if cr.w > 30.0 {
-            let band = rect(cr.x, cr.y, cr.w, 18.0);
-            if media.as_ref().is_some_and(|m| m.visual()) {
-                c.fill(band, Color::hexa(0x000000, 0.45));
-            }
-            let ink = if media.as_ref().is_some_and(|m| m.visual()) { Color::hex(0xffffff) } else { p.t1 };
+            let ink = if off { p.t3 } else { p.t1 };
             let mut label = name;
             if (clip.speed - 1.0).abs() > 1e-3 {
                 label = format!("{:.2}×  {label}", clip.speed);
@@ -330,14 +425,15 @@ impl App {
             if clip.text.is_some() {
                 let r2 = rect(cr.x + 8.0, cr.y, cr.w - 12.0, cr.h);
                 c.icon(&ic::TEXT, rect(r2.x, r2.y + (r2.h - 12.0) / 2.0, 12.0, 12.0), ink);
-                draw::text(c, &label, rect(r2.x + 18.0, r2.y, r2.w - 18.0, r2.h), 12.0, 600, ink, Align::Left);
+                c.text(&label, rect(r2.x + 18.0, r2.y, r2.w - 18.0, r2.h), Font::SmallBold, ink, Align::Left);
             } else {
-                draw::text(c, &label, rect(cr.x + 6.0, cr.y, cr.w - 10.0, 18.0), 12.0, 600, ink, Align::Left);
+                c.text(&label, rect(cr.x + 8.0, cr.y, cr.w - 12.0, 18.0), Font::SmallBold, ink, Align::Left);
             }
         }
         c.unclip();
+        let cr = whole;
         if selected {
-            c.stroke_round(cr, 8.0, p.t1, 2.0);
+            c.stroke_round(cr.inset(-1.0), 9.0, p.t1, 2.5);
             // trim grips
             if cr.w > 18.0 {
                 c.fill_round(rect(cr.x + 2.0, cr.y + cr.h / 2.0 - 8.0, 3.0, 16.0), 1.5, p.t1);
@@ -378,9 +474,23 @@ impl App {
 
     // ───────────────────────── the mouse ─────────────────────────
 
+    /// The right button on the timeline: the menu of the clip under it (selected first), or of the empty place.
+    pub fn clip_menu(&mut self, p: Pt) {
+        if self.dialog.is_some() || self.edit_for.is_some() {
+            return;
+        }
+        match self.hits.at(p).cloned() {
+            Some(Hit::Clip(id) | Hit::TrimL(id) | Hit::TrimR(id)) if !self.selected.contains(&id) => self.selected = vec![id],
+            Some(Hit::Clip(_) | Hit::TrimL(_) | Hit::TrimR(_)) => {}
+            Some(Hit::TrackArea) => self.selected.clear(),
+            _ => return,
+        }
+        self.menu = Some(super::Menu::Clip(p));
+    }
+
     pub fn press(&mut self, h: Hit, p: Pt, clicks: u8, mods: Mods, cx: &mut Cx) {
         if self.edit_for.is_some() && !matches!(h, Hit::Field(_)) {
-            self.edit_for = None;
+            self.end_edit(true);
         }
         match h {
             Hit::Ruler | Hit::TrackArea => {
@@ -456,7 +566,7 @@ impl App {
             }
             Hit::ZoomBar => {
                 let Some(r) = self.hits.rect_of(|h| *h == Hit::ZoomBar) else { return };
-                self.drag = Drag::ZoomBar { track: r.inset_xy(6.0, 0.0) };
+                self.drag = Drag::ZoomBar { track: r.inset_xy(8.0, 0.0) };
                 self.drag_to(p, mods, cx);
             }
             _ => {}
@@ -468,19 +578,17 @@ impl App {
         let fr = self.frame_rect;
         let layers = self.project.layers(self.playhead);
         for l in layers.iter().rev() {
-            let clip = self.project.clip(l.clip)?;
+            let Some(clip) = self.project.clip(l.clip) else { continue };
             let q = match &clip.text {
-                Some(st) => {
-                    let size = st.size as f32 * fr.h;
-                    let w = size * 0.6 * st.text.lines().map(|s| s.chars().count()).max().unwrap_or(1) as f32;
-                    let h = size * 1.4 * st.text.lines().count().max(1) as f32;
-                    let cxp = fr.x + fr.w / 2.0 + clip.x as f32 * fr.w;
-                    let cyp = fr.y + fr.h / 2.0 + clip.y as f32 * fr.h;
-                    rect(cxp - w / 2.0, cyp - h / 2.0, w, h)
+                Some(_) => {
+                    // as it was last drawn
+                    let Some((_, b)) = self.text_boxes.iter().find(|(id, _)| *id == clip.id) else { continue };
+                    *b
                 }
                 None => {
-                    let m = self.project.media_of(clip)?;
-                    let pl = crate::render::place(clip, m.width as f64, m.height as f64, fr.w as f64, fr.h as f64);
+                    // (nothing is drawn of a file that is not there)
+                    let Some(m) = self.project.media_of(clip).filter(|m| !m.missing) else { continue };
+                    let pl = crate::render::place(clip, m.size().0 as f64, m.size().1 as f64, fr.w as f64, fr.h as f64);
                     rect(fr.x + (pl.cx - pl.w / 2.0) as f32, fr.y + (pl.cy - pl.h / 2.0) as f32, pl.w as f32, pl.h as f32)
                 }
             };
@@ -634,6 +742,19 @@ impl App {
         }
     }
 
+    /// Esc while the mouse holds something: everything is again as before the press.
+    pub fn cancel_drag(&mut self, cx: &mut Cx) {
+        self.snap_line = None;
+        self.pressed = None;
+        match std::mem::replace(&mut self.drag, Drag::None) {
+            Drag::Move { before, .. } | Drag::TrimL { before, .. } | Drag::TrimR { before, .. } | Drag::Slider { before, .. } | Drag::Handle { before, .. } => {
+                self.project = *before
+            }
+            _ => {}
+        }
+        cx.repaint();
+    }
+
     /// The end of a press. True when it was a drag (not a click).
     pub fn end_drag(&mut self, p: Pt, _mods: Mods, cx: &mut Cx) -> bool {
         self.snap_line = None;
@@ -734,9 +855,42 @@ impl App {
             Hit::StepBack => self.seek(self.playhead - 1, cx),
             Hit::StepFwd => self.seek(self.playhead + 1, cx),
             Hit::Aspect => {
-                let i = props::ASPECTS.iter().position(|a| *a == self.project.aspect).map_or(0, |i| (i + 1) % props::ASPECTS.len());
-                let a = props::ASPECTS[i];
-                self.edit(|p| p.aspect = a);
+                let at = self.hits.rect_of(|x| *x == Hit::Aspect).unwrap_or_default();
+                self.menu = Some(super::Menu::Aspect(at));
+            }
+            Hit::Value(prop) => {
+                self.value_prop = Some(prop);
+                self.edit_for = Some("value");
+                self.edit_shown = None;
+            }
+            Hit::Reset(prop) => {
+                if let Some(id) = self.sel().map(|c| c.id) {
+                    self.edit(|p| props::set(p, id, prop, prop.range().2));
+                }
+            }
+            Hit::Project => {
+                let at = self.hits.rect_of(|x| *x == Hit::Project).unwrap_or_default();
+                self.menu = Some(super::Menu::Project(at));
+            }
+            Hit::ProjectMenu(what) => self.project_menu(what, cx),
+            Hit::MediaFind(id) => self.find_media(id, cx),
+            Hit::ClipMenu(what) => {
+                self.menu = None;
+                match what {
+                    "split" => self.split(cx),
+                    "copy" => self.copy_clips(),
+                    "cut" => {
+                        self.copy_clips();
+                        self.delete(false, cx);
+                    }
+                    "paste" => self.paste_clips(cx),
+                    "duplicate" => self.duplicate_clips(),
+                    "delete" => self.delete(false, cx),
+                    "ripple" => self.delete(true, cx),
+                    _ => {
+                        self.add_text(model::TextStyle { text: tr("Your text").into(), ..model::TextStyle::default() }, cx);
+                    }
+                }
             }
             Hit::Chip(key, i) => self.chip(key, i, cx),
             Hit::Toggle(name) => match name {
@@ -762,10 +916,16 @@ impl App {
             Hit::Action(a) => match a {
                 "fit" | "fill" | "reset_pos" | "reset_color" => self.clip_action(a),
                 "export_go" => self.start_export(cx),
-                "lang_open" => self.lang_open(true),
-                "lang_shut" => self.lang_open(false),
+                "lang_open" => self.menu = Some(super::Menu::Lang(super::lang_index(&self.set.lang))),
+                "menu_shut" => self.menu = None,
+                "import" => self.pick_media(cx),
+                "sel_delete" => self.delete(false, cx),
+                "sel_ripple" => self.delete(true, cx),
                 "export_cancel" => self.cancel_export(),
-                "track_menu_shut" => self.track_menu = None,
+                "exporting_stop" => self.exporting_answer(true, cx),
+                "exporting_stay" => self.exporting_answer(false, cx),
+                "unsaved_save_as" => self.unsaved_answer(true, cx),
+                "unsaved_discard" => self.unsaved_answer(false, cx),
                 "track_remove" => {
                     if let Some(Dialog::RemoveTrack(id)) = self.dialog {
                         self.dialog = None;
@@ -802,6 +962,7 @@ impl App {
                     self.set.snap = !self.set.snap;
                     self.set.save();
                 }
+                "voice" => self.toggle_voice(cx),
                 "zoom_in" => self.zoom_by(1.4, None),
                 "zoom_out" => self.zoom_by(1.0 / 1.4, None),
                 "fit" => self.fit_zoom(),
@@ -816,7 +977,7 @@ impl App {
             }
             Hit::TrackMenu(t) => {
                 let at = self.hits.rect_of(|x| *x == Hit::TrackMenu(t)).unwrap_or_default();
-                self.track_menu = Some((t, at));
+                self.menu = Some(super::Menu::Track(t, at));
             }
             Hit::TrackAdd(kind) => self.add_track(kind, cx),
             Hit::TrackRemove(id) => self.ask_remove_track(id, cx),
@@ -828,6 +989,7 @@ impl App {
                 });
             }
             Hit::Toast => self.toast = None,
+            Hit::DialogBg if self.dialog == Some(Dialog::Exporting) => self.exporting_answer(false, cx),
             Hit::DialogBg if !matches!(self.export, ExportState::Running { .. }) => {
                 if self.dialog == Some(Dialog::Export) {
                     self.export = ExportState::Idle;

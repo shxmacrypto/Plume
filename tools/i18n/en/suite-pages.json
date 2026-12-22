@@ -338,6 +338,21 @@
    "fr": "Du verre dans toutes les applis"
   },
   {
+   "id": 350,
+   "en": "Feather at startup",
+   "fr": "Plume au démarrage"
+  },
+  {
+   "id": 351,
+   "en": "A feather appears for a moment in the middle of the screen when Plume Suite starts.",
+   "fr": "Une plume apparaît un instant au milieu de l'écran quand Plume Suite démarre."
+  },
+  {
+   "id": 352,
+   "en": "Show the feather",
+   "fr": "Afficher la plume"
+  },
+  {
    "id": 281,
    "en": "Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card.",
    "fr": "Des panneaux de verre dépoli sur un fond doux à la couleur de chaque appli, dans toutes les applis Plume. Cela demande un peu plus à la carte graphique."
@@ -391,6 +406,21 @@
    "id": 74,
    "en": "Red",
    "fr": "Rouge"
+  },
+  {
+   "id": 392,
+   "en": "Orange",
+   "fr": "Orange"
+  },
+  {
+   "id": 393,
+   "en": "Indigo",
+   "fr": "Indigo"
+  },
+  {
+   "id": 394,
+   "en": "Graphite",
+   "fr": "Graphite"
   },
   {
    "id": 75,
@@ -458,9 +488,9 @@
    "fr": "Démarre avec Windows"
   },
   {
-   "id": 88,
-   "en": "These apps start by themselves when you sign in to Windows. Each switch does the same as the one in the app.",
-   "fr": "Ces applis démarrent toutes seules quand vous ouvrez votre session Windows. Chaque interrupteur fait la même chose que celui de l'appli."
+   "id": 330,
+   "en": "Choose which apps start when you sign in to Windows; what you turn off in Windows' settings shows as off here too.",
+   "fr": "Choisissez les applis qui démarrent à l'ouverture de votre session Windows ; ce que vous désactivez dans les paramètres de Windows apparaît aussi désactivé ici."
   },
   {
    "id": 89,
@@ -561,6 +591,11 @@
    "id": 107,
    "en": "Opens the clipboard history",
    "fr": "Ouvre l'historique du presse-papiers"
+  },
+  {
+   "id": 413,
+   "en": "Captures an area of the screen",
+   "fr": "Capture une zone de l'écran"
   },
   {
    "id": 108,
@@ -903,6 +938,96 @@
    "fr": "Fermer"
   },
   {
+   "id": 395,
+   "en": "Updated: {apps}.",
+   "fr": "Mises à jour : {apps}."
+  },
+  {
+   "id": 396,
+   "en": "Not updated: {apps}.",
+   "fr": "Pas mises à jour : {apps}."
+  },
+  {
+   "id": 397,
+   "en": "They keep the version they had, and still work.",
+   "fr": "Elles gardent la version qu'elles avaient et marchent toujours."
+  },
+  {
+   "id": 398,
+   "en": "another program is using it",
+   "fr": "un autre programme l'utilise"
+  },
+  {
+   "id": 399,
+   "en": "not enough free space on the disk",
+   "fr": "pas assez de place libre sur le disque"
+  },
+  {
+   "id": 400,
+   "en": "the installer is damaged",
+   "fr": "le programme d'installation est abîmé"
+  },
+  {
+   "id": 401,
+   "en": "Windows refused",
+   "fr": "Windows a refusé"
+  },
+  {
+   "id": 402,
+   "en": "another installer is running",
+   "fr": "une autre installation est en cours"
+  },
+  {
+   "id": 403,
+   "en": "The last update was interrupted.",
+   "fr": "La dernière mise à jour a été interrompue."
+  },
+  {
+   "id": 404,
+   "en": "Your apps still work. Finishing it gives each one its new version, without a download.",
+   "fr": "Vos applis marchent toujours. La terminer donne à chacune sa nouvelle version, sans téléchargement."
+  },
+  {
+   "id": 405,
+   "en": "Finish the update",
+   "fr": "Terminer la mise à jour"
+  },
+  {
+   "id": 406,
+   "en": "A copy of your settings every week",
+   "fr": "Une copie de vos réglages chaque semaine"
+  },
+  {
+   "id": 407,
+   "en": "Kept on this PC only, the last 4. It holds the settings of your apps (not Plume Web's nor Plume Viewer's), without passwords, messages or files.",
+   "fr": "Gardée sur ce PC seulement, les 4 dernières. Elle contient les réglages de vos applis (sauf ceux de Plume Web et de Plume Viewer), sans mots de passe, messages ni fichiers."
+  },
+  {
+   "id": 408,
+   "en": "Save my settings every week",
+   "fr": "Enregistrer mes réglages chaque semaine"
+  },
+  {
+   "id": 409,
+   "en": "Open a copy to bring its settings back:",
+   "fr": "Ouvrez une copie pour retrouver ses réglages :"
+  },
+  {
+   "id": 410,
+   "en": "Its settings only",
+   "fr": "Ses réglages seulement"
+  },
+  {
+   "id": 411,
+   "en": "Install updates by itself",
+   "fr": "Installer les mises à jour toute seule"
+  },
+  {
+   "id": 412,
+   "en": "When Windows starts and no Plume app is open. Each update is checked before it is installed. Turned off, Plume Suite only tells you about it.",
+   "fr": "Au démarrage de Windows, quand aucune appli Plume n'est ouverte. Chaque mise à jour est vérifiée avant d'être installée. Désactivé, Plume Suite vous prévient seulement."
+  },
+  {
    "id": 173,
    "en": "From {pc}, {date}, Plume {version}.",
    "fr": "Depuis {pc}, le {date}, Plume {version}."
@@ -1036,6 +1161,16 @@
    "id": 198,
    "en": "Your accounts (without their passwords), signatures and settings",
    "fr": "Vos comptes (sans leurs mots de passe), signatures et réglages"
+  },
+  {
+   "id": 414,
+   "en": "Your settings, shortcuts included",
+   "fr": "Vos réglages, raccourcis compris"
+  },
+  {
+   "id": 415,
+   "en": "Not your captures: the saved ones are in your Pictures folder, the others stay on this PC",
+   "fr": "Pas vos captures : celles que vous avez enregistrées sont dans votre dossier Images, les autres restent sur ce PC"
   },
   {
    "id": 199,
@@ -1423,9 +1558,9 @@
    "fr": "Revenir à la {v}"
   },
   {
-   "id": 275,
-   "en": "Go back to version {v}?\n\nEvery Plume app goes back to version {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual.",
-   "fr": "Revenir à la version {v} ?\n\nToutes les applis Plume reviennent à la version {v}, et Plume Suite redémarre. Vos données restent sur ce PC. Ce que la version {w} a écrit est en principe encore lu par la version {v}, mais ce n'est pas garanti.\n\nLa version {w} est alors ignorée, comme avec « Ignorer cette version » : elle ne s'ouvre plus d'elle-même, mais le bouton de mise à jour la propose toujours, et toute version plus récente est proposée comme d'habitude."
+   "id": 353,
+   "en": "Go back to version {v}?\n\nEvery Plume app goes back to the version it had in Plume Suite {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual.",
+   "fr": "Revenir à la version {v} ?\n\nChaque appli Plume revient à la version qu'elle avait dans Plume Suite {v}, et Plume Suite redémarre. Vos données restent sur ce PC. Ce que la version {w} a écrit est en principe encore lu par la version {v}, mais ce n'est pas garanti.\n\nLa version {w} est alors ignorée, comme avec « Ignorer cette version » : elle ne s'ouvre plus d'elle-même, mais le bouton de mise à jour la propose toujours, et toute version plus récente est proposée comme d'habitude."
   },
   {
    "id": 276,
@@ -1641,6 +1776,296 @@
    "id": 303,
    "en": "To finish the update, close these apps and open them again: {apps}.",
    "fr": "Pour finir la mise à jour, fermez ces applis et rouvrez-les : {apps}."
+  },
+  {
+   "id": 331,
+   "en": "Getting {tool}… {p} %",
+   "fr": "Téléchargement de {tool}… {p} %"
+  },
+  {
+   "id": 332,
+   "en": "Getting {tool}…",
+   "fr": "Téléchargement de {tool}…"
+  },
+  {
+   "id": 333,
+   "en": "You can already open {app}.",
+   "fr": "Vous pouvez déjà ouvrir {app}."
+  },
+  {
+   "id": 334,
+   "en": "{app} needs {tools} (about {n} MB). You are on a metered connection: download now?",
+   "fr": "{app} a besoin de {tools} (environ {n} Mo). Votre connexion est limitée : télécharger maintenant ?"
+  },
+  {
+   "id": 335,
+   "en": "Download",
+   "fr": "Télécharger"
+  },
+  {
+   "id": 336,
+   "en": "{tools}: not downloaded yet.",
+   "fr": "{tools} : téléchargement non terminé."
+  },
+  {
+   "id": 337,
+   "en": "{tools}: download failed ({why}).",
+   "fr": "{tools} : échec du téléchargement ({why})."
+  },
+  {
+   "id": 338,
+   "en": "connection problem",
+   "fr": "problème de connexion"
+  },
+  {
+   "id": 339,
+   "en": "the file was not the expected one",
+   "fr": "le fichier n'était pas celui attendu"
+  },
+  {
+   "id": 340,
+   "en": "the disk is full or cannot be written",
+   "fr": "disque plein ou impossible d'y écrire"
+  },
+  {
+   "id": 341,
+   "en": "something went wrong",
+   "fr": "une erreur s'est produite"
+  },
+  {
+   "id": 342,
+   "en": "{app} will fetch what it needs when you use it.",
+   "fr": "{app} téléchargera ce qu'il lui faut au besoin."
+  },
+  {
+   "id": 343,
+   "en": "{app} is ready: everything it needs is installed.",
+   "fr": "{app} est prête : tout ce qu'il lui faut est installé."
+  },
+  {
+   "id": 344,
+   "en": "{v} available",
+   "fr": "{v} disponible"
+  },
+  {
+   "id": 345,
+   "en": "Update",
+   "fr": "Mettre à jour"
+  },
+  {
+   "id": 346,
+   "en": "Updating…",
+   "fr": "Mise à jour…"
+  },
+  {
+   "id": 347,
+   "en": "New versions: {apps}. Open apps take theirs when you restart them.",
+   "fr": "Nouvelles versions : {apps}. Les applis ouvertes prennent la leur à leur redémarrage."
+  },
+  {
+   "id": 348,
+   "en": "Your apps stay as they are: only Plume Suite itself is updated.",
+   "fr": "Vos applis restent telles quelles : seule Plume Suite est mise à jour."
+  },
+  {
+   "id": 349,
+   "en": "Update available: see the Apps tab",
+   "fr": "Mise à jour disponible : voir l'onglet Applis"
+  },
+  {
+   "id": 354,
+   "en": "Every day",
+   "fr": "Au quotidien"
+  },
+  {
+   "id": 355,
+   "en": "Files",
+   "fr": "Fichiers"
+  },
+  {
+   "id": 356,
+   "en": "Sound and pictures",
+   "fr": "Son et images"
+  },
+  {
+   "id": 357,
+   "en": "The PC",
+   "fr": "Le PC"
+  },
+  {
+   "id": 358,
+   "en": "Install all",
+   "fr": "Tout installer"
+  },
+  {
+   "id": 359,
+   "en": "Waiting…",
+   "fr": "En attente…"
+  },
+  {
+   "id": 360,
+   "en": "Find an app",
+   "fr": "Trouver une appli"
+  },
+  {
+   "id": 361,
+   "en": "No app matches",
+   "fr": "Aucune appli trouvée"
+  },
+  {
+   "id": 362,
+   "en": "Try another word: what the app does works too.",
+   "fr": "Essayez un autre mot : ce que fait l'appli marche aussi."
+  },
+  {
+   "id": 363,
+   "en": "Web browser",
+   "fr": "Navigateur web"
+  },
+  {
+   "id": 364,
+   "en": "File explorer",
+   "fr": "Explorateur de fichiers"
+  },
+  {
+   "id": 365,
+   "en": "All your mail",
+   "fr": "Tous vos e-mails"
+  },
+  {
+   "id": 366,
+   "en": "This PC from a phone",
+   "fr": "Ce PC depuis un téléphone"
+  },
+  {
+   "id": 367,
+   "en": "Music and lyrics",
+   "fr": "Musique et paroles"
+  },
+  {
+   "id": 368,
+   "en": "Send to your phone",
+   "fr": "Envoyer au téléphone"
+  },
+  {
+   "id": 369,
+   "en": "Find and open anything",
+   "fr": "Tout trouver et ouvrir"
+  },
+  {
+   "id": 370,
+   "en": "Encrypted vault",
+   "fr": "Coffre chiffré"
+  },
+  {
+   "id": 371,
+   "en": "Photos and videos",
+   "fr": "Photos et vidéos"
+  },
+  {
+   "id": 372,
+   "en": "What slows the PC",
+   "fr": "Ce qui ralentit le PC"
+  },
+  {
+   "id": 373,
+   "en": "Free up space",
+   "fr": "Libérer de la place"
+  },
+  {
+   "id": 374,
+   "en": "Automatic backups",
+   "fr": "Copies automatiques"
+  },
+  {
+   "id": 375,
+   "en": "Clipboard history",
+   "fr": "Historique des copies"
+  },
+  {
+   "id": 376,
+   "en": "Read, sign, merge",
+   "fr": "Lire, signer, fusionner"
+  },
+  {
+   "id": 377,
+   "en": "Agenda and reminders",
+   "fr": "Agenda et rappels"
+  },
+  {
+   "id": 378,
+   "en": "Change file formats",
+   "fr": "Changer de format"
+  },
+  {
+   "id": 379,
+   "en": "Notes and sticky pads",
+   "fr": "Notes et pense-bêtes"
+  },
+  {
+   "id": 380,
+   "en": "Video editing",
+   "fr": "Montage vidéo"
+  },
+  {
+   "id": 381,
+   "en": "Photo editing, design",
+   "fr": "Retouche et création"
+  },
+  {
+   "id": 416,
+   "en": "Screenshots and video",
+   "fr": "Captures et vidéos"
+  },
+  {
+   "id": 382,
+   "en": "A faster Windows",
+   "fr": "Un Windows plus rapide"
+  },
+  {
+   "id": 383,
+   "en": "On top of Windows' display scale.",
+   "fr": "En plus de l'échelle d'affichage de Windows."
+  },
+  {
+   "id": 384,
+   "en": "Frosted glass over a soft coloured background. It asks a little more of the graphics card.",
+   "fr": "Du verre dépoli sur un fond doux et coloré. Il demande un peu plus à la carte graphique."
+  },
+  {
+   "id": 385,
+   "en": "Effects",
+   "fr": "Effets"
+  },
+  {
+   "id": 386,
+   "en": "Open a window at sign-in",
+   "fr": "Ouvrent une fenêtre au démarrage"
+  },
+  {
+   "id": 387,
+   "en": "A quiet day",
+   "fr": "Une journée calme"
+  },
+  {
+   "id": 388,
+   "en": "Songs, events and backups show here as they come.",
+   "fr": "Chansons, événements et sauvegardes s'affichent ici."
+  },
+  {
+   "id": 389,
+   "en": "Pause",
+   "fr": "Pause"
+  },
+  {
+   "id": 390,
+   "en": "Sound",
+   "fr": "Son"
+  },
+  {
+   "id": 391,
+   "en": "Large view",
+   "fr": "Vue agrandie"
   }
  ]
 }

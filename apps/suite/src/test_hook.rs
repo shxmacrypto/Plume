@@ -3,6 +3,8 @@
 //! défini. Protocole : une commande JSON par ligne sur 127.0.0.1, une réponse JSON par ligne.
 //!   {"cmd":"state"}                       l'état de la fenêtre
 //!   {"cmd":"click","id":"Install(1)"}     un clic sur un élément (son nom tel que `hits` le donne)
+//!   {"cmd":"click","id":"Open(1)","right":true}  the same with the right button (the menu of an app)
+//!   {"cmd":"find","text":"pdf"}           types in the search field of the Apps page ("enter": true: Enter, "esc": true: Esc)
 //!   {"cmd":"hits"}                        les éléments cliquables et leur rectangle
 //!   {"cmd":"refresh"}                     relit ce qui est installé
 //!   {"cmd":"update"}                      « Mettre à jour » (vérifie d'abord s'il le faut), sans dessin
@@ -25,6 +27,9 @@
 //!   {"cmd":"report","act":"open"}         opens it (also: send, problem, idea, copy, save, discord, close), without
 //!                                         needing a paint
 //!   {"cmd":"report","words":"..."}        puts these words in its text field (as if typed; then `act`, if any)
+//!   {"cmd":"app-update","app":4}          the Update of an app's card (versions.rs), without needing a paint
+//!   {"cmd":"versions"}                    each app's versions: installed, kept installer, latest release, offers
+//!   {"cmd":"outcome"}                     what the last installation did (outcome.rs); "act": "finish" or "close"
 //!   {"cmd":"stale"}                       the apps still running the version before (stale.rs): list, line, last restart
 //!   {"cmd":"stale","act":"check"}         reads the list again ("restart": "Restart them" without needing a paint)
 //!   {"cmd":"press","id":"VideoSeek","fx":0.5}  a press and release at that part of an element's width (seek bar,
@@ -33,6 +38,8 @@
 //!   {"cmd":"release"}                     lets go of the button
 //!   {"cmd":"window","show":"min"}         minimizes the window without activating anything ("restore", "hide", "show")
 //!   {"cmd":"video"}                       the video of the what's new screen (also in "state")
+//!   {"cmd":"tools","app":4}               "Try again" / "Download" of an app's tools (tools.rs), without a paint;
+//!                                         the state's "tools" says, per app, where its tools are
 
 use crate::ui::{Hub, Tab, Upd};
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
@@ -103,6 +110,15 @@ fn run(sender: &Sender, line: &str) -> String {
                     cx.repaint();
                     state(hub)
                 }
+                "app-update" => {
+                    let i = cmd["app"].as_u64().unwrap_or(0) as usize;
+                    if i < crate::apps::COUNT {
+                        hub.update_app(i, cx);
+                    }
+                    cx.repaint();
+                    state(hub)
+                }
+                "versions" => hub.versions_json(),
                 "card" => {
                     let i = cmd["app"].as_u64().unwrap_or(0) as usize;
                     if i < crate::apps::COUNT {
@@ -158,6 +174,15 @@ fn run(sender: &Sender, line: &str) -> String {
                     }
                     cx.repaint();
                     stale(hub)
+                }
+                "outcome" => {
+                    match cmd["act"].as_str().unwrap_or("") {
+                        "finish" => hub.outcome_finish(cx),
+                        "close" => hub.outcome_close(),
+                        _ => {}
+                    }
+                    cx.repaint();
+                    hub.outcome_json()
                 }
                 "reveal" => {
                     let i = cmd["app"].as_u64().unwrap_or(0) as usize;
@@ -247,6 +272,29 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "ok": true })
                 }
                 "video" => video(hub),
+                "tools" => {
+                    let i = cmd["app"].as_u64().unwrap_or(0) as usize;
+                    if i < crate::apps::COUNT {
+                        hub.fetch_tools(i, true, cx);
+                    }
+                    cx.repaint();
+                    state(hub)
+                }
+                "find" => {
+                    if let Some(q) = cmd["text"].as_str() {
+                        hub.find_start(None);
+                        hub.query = q.to_string();
+                        hub.scroll = 0.0;
+                        hub.win.edit_set_text(q);
+                    }
+                    for (key, vk) in [("enter", 0x0D), ("esc", 0x1B)] {
+                        if cmd[key].as_bool() == Some(true) {
+                            hub.event(Event::EditKey { vk, mods: Mods::default() }, cx);
+                        }
+                    }
+                    cx.repaint();
+                    state(hub)
+                }
                 "hits" => json!(hub.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
                 "click" => {
                     let want = cmd["id"].as_str().unwrap_or("");
@@ -254,9 +302,10 @@ fn run(sender: &Sender, line: &str) -> String {
                         Some(r) => {
                             let p = pt(r.x + r.w / 2.0, r.y + r.h / 2.0);
                             let mods = Mods::default();
+                            let button = if cmd["right"].as_bool() == Some(true) { Button::Right } else { Button::Left };
                             hub.event(Event::MouseMove { p, mods }, cx);
-                            hub.event(Event::MouseDown { p, button: Button::Left, clicks: 1, mods }, cx);
-                            hub.event(Event::MouseUp { p, button: Button::Left, mods }, cx);
+                            hub.event(Event::MouseDown { p, button, clicks: 1, mods }, cx);
+                            hub.event(Event::MouseUp { p, button, mods }, cx);
                             json!({ "ok": true })
                         }
                         None => json!({ "error": "no such target" }),
@@ -298,7 +347,9 @@ fn state(hub: &Hub) -> Value {
         "scroll": hub.scroll,
         "hwnd": hub.win.hwnd.0 as isize,
         "dark": hub.theme.dark,
-        "version": plume_update::VERSION,
+        "version": plume_update::SUITE_VERSION,
+        // what this program's own version information says (read in memory: what an app shows as its version)
+        "own_version": plume_update::VERSION.as_str(),
         // per app: null (not installed, or opens no files), "not-registered", "registered" or "default"
         "defaults": hub.defaults.iter().map(|d| d.map(|s| match s {
             plume_defaults::State::NotRegistered => "not-registered",
@@ -331,10 +382,16 @@ fn state(hub: &Hub) -> Value {
             })),
         })),
     });
+    // the apps waiting for their install, those just installed (still shown where Install was), the search
+    v["queue"] = json!(hub.queue);
+    v["fresh"] = json!((0..crate::apps::COUNT).filter(|&i| hub.fresh[i]).collect::<Vec<_>>());
+    v["query"] = json!(hub.query);
     // the first-launch screen and the report dialog are open
     v["welcome"] = Value::from(hub.welcome.is_some());
     v["report"] = Value::from(hub.report.is_some());
     v["stale"] = stale(hub);
+    v["tools"] = crate::tools::report(&hub.fetches);
+    v["versions"] = hub.versions_json();
     v["video"] = video(hub);
     if let Some(n) = &hub.news {
         v["news"]["video"] = n.video().map_or(Value::Null, |m| json!({ "file": m.file, "title": m.title, "text": m.text }));

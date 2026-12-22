@@ -99,7 +99,11 @@ pub const MUSIC: Spec = Spec {
     key: "Music",
     exe: "plume-music.exe",
     description: "Your music and YouTube Music, playlists and synced lyrics.",
-    types: &[ProgId { id: "PlumeMusic.Audio", name: "Audio (Plume Music)", exts: &["mp3", "m4a", "aac", "flac", "ogg", "oga", "wav", "alac", "aiff"] }],
+    types: &[ProgId {
+        id: "PlumeMusic.Audio",
+        name: "Audio (Plume Music)",
+        exts: &["mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "alac", "aiff", "aif", "aifc"],
+    }],
     primary: &["mp3", "m4a", "flac", "wav"],
     needs_codec: &[],
     schemes: &["plume-music"],
@@ -450,8 +454,13 @@ pub fn register(spec: &Spec, root: &Root, exe: &Path) -> Result<usize, String> {
     r.map(|_| keep.len())
 }
 
+/// Removes everything [`register`] wrote. A key that cannot be removed (held, or its rights changed) does not keep the
+/// others: all are tried, and the first error is returned.
 pub fn unregister(spec: &Spec, root: &Root) -> Result<(), String> {
-    let r = apply(root, &unregister_plan(spec));
+    let mut r = Ok(());
+    for op in unregister_plan(spec) {
+        r = r.and(apply(root, &[op]));
+    }
     notify(root);
     r
 }
@@ -467,15 +476,15 @@ pub fn register_links(spec: &Spec, root: &Root, exe: &Path) -> Result<(), String
 /// exit code. Any other command line: None (the app starts as usual).
 pub fn switch(spec: &Spec, args: &[String]) -> Option<i32> {
     let root = Root::from_env();
-    match args.first().map(|a| a.to_ascii_lowercase()).as_deref() {
-        Some("--register-defaults") => {
-            let exe = std::env::current_exe().unwrap_or_default();
-            Some(if register(spec, &root, &exe).is_ok() { 0 } else { 1 })
-        }
-        Some("--register-links") => Some(if register_links(spec, &root, &std::env::current_exe().unwrap_or_default()).is_ok() { 0 } else { 1 }),
-        Some("--unregister-defaults") => Some(if unregister(spec, &root).is_ok() { 0 } else { 1 }),
-        _ => None,
-    }
+    // (a program that cannot tell where it is registers nothing: Windows would be given a command without a program)
+    let exe = || std::env::current_exe().map_err(|e| e.to_string());
+    let done = match args.first().map(|a| a.to_ascii_lowercase()).as_deref() {
+        Some("--register-defaults") => exe().and_then(|e| register(spec, &root, &e).map(|_| ())),
+        Some("--register-links") => exe().and_then(|e| register_links(spec, &root, &e)),
+        Some("--unregister-defaults") => unregister(spec, &root),
+        _ => return None,
+    };
+    Some(if done.is_ok() { 0 } else { 1 })
 }
 
 #[cfg(test)]
@@ -652,6 +661,43 @@ mod tests {
         assert_eq!(get(root, r"Software\Plume\Web", "x").as_deref(), Some("1"));
         assert!(!exists(root, r"Software\Plume\Media"));
         assert!(!exists(root, r"Software\Classes\.png"));
+    }
+
+    /// A key whose rights were changed (it can only be read) stays; everything else of the app goes, and the error is
+    /// told.
+    #[test]
+    fn one_key_that_resists_does_not_keep_the_others() {
+        #[link(name = "advapi32", kind = "raw-dylib")]
+        unsafe extern "system" {
+            fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: *const u16, revision: u32, out: *mut *mut u8, size: *mut u32) -> i32;
+            fn RegSetKeySecurity(key: HKEY, what: u32, sd: *const u8) -> u32;
+            fn RegOpenKeyExW(key: HKEY, sub: *const u16, options: u32, access: u32, out: *mut HKEY) -> u32;
+        }
+        let t = TestRoot::new("resists");
+        let root = &t.0;
+        // the rights of everyone on the key ("KR": read only, "KA": all); its owner may always change them
+        let rights = |key: &str, who: &str| unsafe {
+            let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+            let (mut sd, mut h) = (std::ptr::null_mut(), HKEY::default());
+            assert_ne!(
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(&format!("D:P(A;;{who};;;WD)")).as_ptr(), 1, &mut sd, std::ptr::null_mut()),
+                0
+            );
+            // WRITE_DAC; DACL_SECURITY_INFORMATION
+            assert_eq!(RegOpenKeyExW(HKEY_CURRENT_USER, wide(&root.path(key)).as_ptr(), 0, 0x0004_0000, &mut h), 0);
+            assert_eq!(RegSetKeySecurity(h, 4, sd), 0);
+            let _ = RegCloseKey(h);
+        };
+        apply(root, &register_plan(&MEDIA, EXE, &|_| true)).unwrap();
+        // the first key the removal comes to
+        rights(REGISTERED, "KR");
+        let r = unregister(&MEDIA, root);
+        let left = all_values(root);
+        rights(REGISTERED, "KA");
+        assert!(r.is_err_and(|e| e.contains("RegisteredApplications")));
+        assert_eq!(left, [format!(r"{REGISTERED}\Plume Media")]);
+        unregister(&MEDIA, root).unwrap();
+        assert!(all_values(root).is_empty());
     }
 
     #[test]

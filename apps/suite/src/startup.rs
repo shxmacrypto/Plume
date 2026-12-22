@@ -48,6 +48,8 @@ pub enum Quiet {
     Offline = 7,
     /// Une installation ou une désinstallation a demandé l'arrêt.
     Stopped = 8,
+    /// The new version was installed without a click (auto_update.rs).
+    Updated = 9,
 }
 
 /// Ce que `--startup` a trouvé à montrer.
@@ -69,8 +71,68 @@ fn sandbox() -> bool {
     std::env::var_os("PLUME_SETUP_SANDBOX").is_some()
 }
 
+/// Windows' on/off marks of the Run values (Settings > Apps > Startup, Task Manager, Plume Task). Tests
+/// (PLUME_SUITE_TEST_KEY): beside their own Run key, never Windows' own.
+pub fn approved_key() -> &'static str {
+    if std::env::var_os("PLUME_SUITE_TEST_KEY").is_some() {
+        r"Software\PlumeSuiteTest\StartupApproved\Run"
+    } else {
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+    }
+}
+
+/// A mark whose first byte is odd: Windows does not start that value.
+fn off_mark(data: &[u8]) -> bool {
+    data.first().is_some_and(|b| b & 1 == 1)
+}
+
+/// A binary value of HKCU (a StartupApproved mark: 12 bytes).
+fn read_binary(key: &str, name: &str) -> Option<Vec<u8>> {
+    use windows::Win32::System::Registry::{RRF_RT_REG_BINARY, RegGetValueW};
+    let mut buf = [0u8; 64];
+    let mut len = buf.len() as u32;
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_BINARY, None, Some(buf.as_mut_ptr() as _), Some(&mut len))
+    };
+    r.is_ok().then(|| buf[..(len as usize).min(buf.len())].to_vec())
+}
+
+/// The value starts with Windows: it is in the Run key and Windows has no off mark for it.
+fn start_on_in(run: &str, approved: &str, name: &str) -> bool {
+    apps::reg_text(run, name).is_some() && !read_binary(approved, name).is_some_and(|d| off_mark(&d))
+}
+
+/// Writes the value (`Some`) or removes it (`None`), and removes Windows' mark of it either way: switched on, no mark
+/// means on (as Windows' own "on"); switched off, no stale mark is left. True when the keys now say so.
+fn set_start_in(run: &str, approved: &str, name: &str, command: Option<&str>) -> bool {
+    let written = match command {
+        Some(c) => apps::reg_sz(run, name, c),
+        None => {
+            unsafe {
+                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run), &HSTRING::from(name));
+            }
+            apps::reg_text(run, name).is_none()
+        }
+    };
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(approved), &HSTRING::from(name));
+    }
+    written && read_binary(approved, name).is_none()
+}
+
+/// A value of the Run key starts with Windows now (Windows' off mark counts).
+pub fn start_on(name: &str) -> bool {
+    start_on_in(run_key(), approved_key(), name)
+}
+
+/// Writes or removes a value of the Run key, Windows' mark of it gone (see [`set_start_in`]).
+pub fn set_start_value(name: &str, command: Option<&str>) -> bool {
+    set_start_in(run_key(), approved_key(), name, command)
+}
+
+/// Plume Suite starts with Windows (an off mark put there by the person means off).
 fn present() -> bool {
-    apps::reg_text(run_key(), VALUE).is_some()
+    start_on(VALUE)
 }
 
 /// Seule la suite installée s'inscrit au démarrage (les essais : sous leur clé).
@@ -82,17 +144,11 @@ fn write(on: bool) {
     if sandbox() || !can_register() {
         return;
     }
-    if on {
-        apps::reg_sz(run_key(), VALUE, &format!("\"{}\" --startup", apps::suite_exe().display()));
-    } else {
-        unsafe {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(VALUE));
-        }
-    }
+    set_start_value(VALUE, on.then(|| format!("\"{}\" --startup", apps::suite_exe().display())).as_deref());
 }
 
-/// The registry is the truth: the value written from elsewhere (Plume Task's "Add a Plume app") is the person's
-/// choice to start, and a value Plume Suite wrote that is gone (removed in Plume Task) the choice not to.
+/// The registry is the truth: the value written from elsewhere (Plume Task's "Add a Plume app" in 1.9.0) is the
+/// person's choice to start, and a value Plume Suite wrote that is gone (removed elsewhere) the choice not to.
 fn reconcile(present: bool, s: &mut State) {
     if present {
         s.startup_off = false;
@@ -132,7 +188,7 @@ pub fn registered(before: Option<&str>) {
     let s = State::change(|s| {
         // une première installation n'a pas de « nouveautés » ; une mise à jour les montrera une fois
         match before {
-            None => s.seen = plume_update::VERSION.into(),
+            None => s.seen = plume_update::SUITE_VERSION.into(),
             Some(v) if s.seen.is_empty() => s.seen = v.into(),
             Some(_) => {}
         }
@@ -182,7 +238,7 @@ fn test_ms(name: &str, normal: u64) -> Duration {
 }
 
 /// Une connexion facturée à la donnée, en itinérance ou à court de forfait. Coût inconnu : non.
-fn metered() -> bool {
+pub(crate) fn metered() -> bool {
     if let Some(v) = test_env("PLUME_SUITE_FAKE_METERED") {
         return v == "1";
     }
@@ -223,7 +279,7 @@ fn is_shell(h: HWND) -> bool {
 
 /// Un jeu, une présentation, une vidéo en plein écran, l'écran verrouillé : Windows le dit, et une fenêtre qui couvre
 /// tout son écran (barre des tâches comprise) compte aussi.
-fn busy() -> bool {
+pub(crate) fn busy() -> bool {
     if let Some(flag) = test_env("PLUME_SUITE_FAKE_BUSY") {
         return std::path::Path::new(&flag).exists();
     }
@@ -285,11 +341,32 @@ impl Wait {
     }
 }
 
+impl Wait {
+    /// A good moment, and no Plume app shows a window.
+    fn unused(&self) -> bool {
+        loop {
+            if self.good_moment(true).is_err() {
+                return false;
+            }
+            if !crate::stale::app_in_use() {
+                return true;
+            }
+            if Instant::now() >= self.end || !self.sleep(test_ms("PLUME_SUITE_STARTUP_POLL", 60_000)) {
+                return false;
+            }
+        }
+    }
+}
+
 /// `plume-suite.exe --startup` : ce qu'il y a à montrer, ou pourquoi il n'y a rien.
 pub fn run(dark: bool) -> Result<Found, Quiet> {
-    // started by a value written from elsewhere (Plume Task): that is the person's choice now
+    // started by a value written from elsewhere (Plume Task in 1.9.0): that is the person's choice now
     if !sync() {
         return Err(Quiet::SwitchedOff);
+    }
+    // the feather of the start, early, without waiting for anything (not when Plume Suite is already open)
+    if plume_ui::window::find(&crate::mark()).is_none() {
+        crate::splash::open(crate::splash::Launch::Startup);
     }
     if !crate::ui::checks_updates() {
         return Err(Quiet::NothingNew);
@@ -304,24 +381,31 @@ pub fn run(dark: bool) -> Result<Found, Quiet> {
     if !wait.sleep(delay) {
         return Err(Quiet::Stopped);
     }
+    crate::weekly::run();
     wait.good_moment(true)?;
     // la seule question posée : une requête légère
     let found = plume_update::latest_tag().map(|(tag, _)| tag);
     let state = State::load();
-    let newer = found.as_ref().ok().filter(|t| plume_update::newer(t, plume_update::VERSION));
+    let newer = found.as_ref().ok().filter(|t| plume_update::newer(t, plume_update::SUITE_VERSION));
     let version = newer.and_then(|t| plume_update::whatsnew::clean_version(t));
+    if let (Some(tag), Some(v)) = (newer, &version)
+        && crate::auto_update::wants(v, crate::auto_update::on(), &state)
+        && crate::auto_update::install(tag, v, || wait.unused())
+    {
+        return Err(Quiet::Updated);
+    }
     let offered = version.filter(|v| state.offers(v, local_now()));
-    let unseen = state.unseen(plume_update::VERSION);
+    let unseen = state.unseen(plume_update::SUITE_VERSION);
     let (tag, version) = match offered {
         Some(v) => (newer.cloned(), v),
         // rien à proposer, mais une mise à jour installée n'a pas encore montré ses nouveautés
-        None if unseen => (None, plume_update::VERSION.to_string()),
+        None if unseen => (None, plume_update::SUITE_VERSION.to_string()),
         None if found.is_err() => return Err(Quiet::Offline),
         None if newer.is_some() => return Err(Quiet::NotNow),
         None => return Err(Quiet::NothingNew),
     };
     let mut news = News::new(&version);
-    let since = news::since(&state.seen, plume_update::VERSION, &version);
+    let since = news::since(&state.seen, plume_update::SUITE_VERSION, &version);
     news::load(&version, since.as_deref(), dark, &mut |part| news.add(part));
     if tag.is_none() && !news.has_content() {
         return Err(Quiet::Offline);
@@ -373,7 +457,7 @@ mod tests {
         assert!(!covers(RECT { left: 100, top: 100, right: 900, bottom: 700 }, screen));
     }
 
-    /// A start added in Plume Task after it was switched off here turns it on; removed there, off.
+    /// A start added elsewhere (Plume Task in 1.9.0) after it was switched off here turns it on; removed there, off.
     #[test]
     fn the_run_key_is_the_truth() {
         let off = State { startup_off: true, startup_written: false, seen: "1.9.0".into(), ..State::default() };
@@ -389,6 +473,55 @@ mod tests {
             let mut s = st.clone();
             reconcile(false, &mut s);
             assert_eq!(s, st);
+        }
+    }
+
+    /// Windows' off mark (StartupApproved, odd first byte: Windows' settings, Task Manager, Plume Task) means off;
+    /// switching on writes the value and drops the mark, switching off leaves neither (keys of this test only).
+    #[test]
+    fn windows_off_mark_counts() {
+        use windows::Win32::System::Registry::{REG_BINARY, RegDeleteTreeW, RegSetKeyValueW};
+        let root = format!(r"Software\PlumeSuiteUnitTestApproved{}", std::process::id());
+        let (run, approved) = (format!(r"{root}\Run"), format!(r"{root}\StartupApproved\Run"));
+        let put = |data: &[u8]| unsafe {
+            let _ = RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(approved.as_str()),
+                &HSTRING::from("Plume Music"),
+                REG_BINARY.0,
+                Some(data.as_ptr() as _),
+                data.len() as u32,
+            );
+        };
+        let (off, on) = ([3u8, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8], [2u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let cmd = r#""C:\x\plume-music.exe""#;
+        let on_now = || start_on_in(&run, &approved, "Plume Music");
+        let mark = || read_binary(&approved, "Plume Music");
+        assert!(!on_now());
+        assert!(set_start_in(&run, &approved, "Plume Music", Some(cmd)) && on_now());
+        // turned off in Windows' settings: off, though the value is there
+        put(&off);
+        assert!(!on_now() && apps::reg_text(&run, "Plume Music").as_deref() == Some(cmd));
+        // turned on again there (even first byte): on
+        put(&on);
+        assert!(on_now());
+        // switched on here while marked off: on, the mark gone
+        put(&off);
+        assert!(set_start_in(&run, &approved, "Plume Music", Some(cmd)) && on_now() && mark().is_none());
+        // switched off here while marked off: no value, no stale mark
+        put(&off);
+        assert!(set_start_in(&run, &approved, "Plume Music", None) && !on_now() && mark().is_none());
+        assert!(apps::reg_text(&run, "Plume Music").is_none());
+        // off twice: fine
+        assert!(set_start_in(&run, &approved, "Plume Music", None));
+        unsafe {
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(root.as_str()));
+            let _ = windows::Win32::System::Registry::RegDeleteKeyW(HKEY_CURRENT_USER, &HSTRING::from(root.as_str()));
+        }
+        assert!(!off_mark(&[]) && off_mark(&off) && !off_mark(&on));
+        assert!(approved_key().ends_with(r"StartupApproved\Run"));
+        if std::env::var_os("PLUME_SUITE_TEST_KEY").is_some() {
+            assert!(!approved_key().contains("CurrentVersion"));
         }
     }
 

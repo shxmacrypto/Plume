@@ -332,6 +332,13 @@
    "fr": "Copier le chemin d'accès"
   },
   {
+   "id": 254,
+   "field": "previous_versions",
+   "n": 0,
+   "en": "Previous versions",
+   "fr": "Versions précédentes"
+  },
+  {
    "id": 47,
    "field": "properties",
    "n": 0,
@@ -1368,6 +1375,76 @@
    "fr": "Ignorer"
   },
   {
+   "id": 244,
+   "field": "taken_title",
+   "n": 0,
+   "en": "Already in this folder",
+   "fr": "Déjà dans ce dossier"
+  },
+  {
+   "id": 245,
+   "field": "taken_one",
+   "n": 0,
+   "en": "{} is already in this folder.",
+   "fr": "{} est déjà dans ce dossier."
+  },
+  {
+   "id": 246,
+   "field": "taken_many",
+   "n": 0,
+   "en": "Names already in this folder: {}",
+   "fr": "Noms déjà dans ce dossier : {}"
+  },
+  {
+   "id": 247,
+   "field": "taken_text",
+   "n": 0,
+   "en": "A replaced file goes to the Recycle Bin, if the drive has one.",
+   "fr": "Un fichier remplacé va dans la Corbeille, si le disque en a une."
+  },
+  {
+   "id": 248,
+   "field": "stopped",
+   "n": 0,
+   "en": "Stopped.",
+   "fr": "Arrêté."
+  },
+  {
+   "id": 249,
+   "field": "stopping",
+   "n": 0,
+   "en": "Stopping…",
+   "fr": "Arrêt en cours…"
+  },
+  {
+   "id": 250,
+   "field": "closing_title",
+   "n": 0,
+   "en": "Work in progress",
+   "fr": "Travail en cours"
+  },
+  {
+   "id": 251,
+   "field": "closing_text",
+   "n": 0,
+   "en": "Closing the window stops it.",
+   "fr": "Fermer la fenêtre l'arrête."
+  },
+  {
+   "id": 252,
+   "field": "btn_stop_close",
+   "n": 0,
+   "en": "Stop and close",
+   "fr": "Arrêter et fermer"
+  },
+  {
+   "id": 253,
+   "field": "preview_online",
+   "n": 0,
+   "en": "This file is only online. Opening it downloads it.",
+   "fr": "Ce fichier n'est qu'en ligne. L'ouvrir le télécharge."
+  },
+  {
    "id": 195,
    "field": "risky_title",
    "n": 0,
@@ -1527,6 +1604,188 @@
    "n": 0,
    "en": "Too many folders inside one another.",
    "fr": "Trop de dossiers les uns dans les autres."
+  },
+  {
+   "id": 218,
+   "field": "go_up",
+   "n": 0,
+   "en": "Parent folder",
+   "fr": "Dossier parent"
+  },
+  {
+   "id": 219,
+   "field": "empty_hint",
+   "n": 0,
+   "en": "Drop files here, paste them, or make a folder.",
+   "fr": "Déposez des fichiers ici, collez-les, ou créez un dossier."
+  },
+  {
+   "id": 220,
+   "field": "nothing_found",
+   "n": 0,
+   "en": "Nothing found",
+   "fr": "Rien trouvé"
+  },
+  {
+   "id": 221,
+   "field": "no_match_here",
+   "n": 0,
+   "en": "Not in “{}”. It may be elsewhere on this PC.",
+   "fr": "Pas dans « {} ». C'est peut-être ailleurs sur ce PC."
+  },
+  {
+   "id": 222,
+   "field": "no_match_filtered",
+   "n": 0,
+   "en": "The filters may be hiding what you look for.",
+   "fr": "Les filtres cachent peut-être ce que vous cherchez."
+  },
+  {
+   "id": 223,
+   "field": "btn_everywhere",
+   "n": 0,
+   "en": "Search everywhere",
+   "fr": "Chercher partout"
+  },
+  {
+   "id": 224,
+   "field": "free_of",
+   "n": 0,
+   "en": "{} free of {}",
+   "fr": "{} libres sur {}"
+  },
+  {
+   "id": 225,
+   "field": "col_used",
+   "n": 0,
+   "en": "Used",
+   "fr": "Utilisé"
+  },
+  {
+   "id": 226,
+   "field": "dimensions",
+   "n": 0,
+   "en": "Dimensions",
+   "fr": "Dimensions"
+  },
+  {
+   "id": 227,
+   "field": "prev_item",
+   "n": 0,
+   "en": "Previous item",
+   "fr": "Élément précédent"
+  },
+  {
+   "id": 228,
+   "field": "next_item",
+   "n": 0,
+   "en": "Next item",
+   "fr": "Élément suivant"
+  },
+  {
+   "id": 229,
+   "field": "quick_look",
+   "n": 0,
+   "en": "Quick look (Space)",
+   "fr": "Coup d'œil (Espace)"
+  },
+  {
+   "id": 230,
+   "field": "binned",
+   "n": 0,
+   "en": "{} moved to the Recycle Bin",
+   "fr": "{} mis à la Corbeille"
+  },
+  {
+   "id": 231,
+   "field": "batch_title",
+   "n": 0,
+   "en": "Rename {}",
+   "fr": "Renommer {}"
+  },
+  {
+   "id": 232,
+   "field": "batch_number",
+   "n": 0,
+   "en": "Name and number",
+   "fr": "Nom et numéro"
+  },
+  {
+   "id": 233,
+   "field": "batch_replace",
+   "n": 0,
+   "en": "Replace text",
+   "fr": "Remplacer du texte"
+  },
+  {
+   "id": 234,
+   "field": "batch_name",
+   "n": 0,
+   "en": "New name",
+   "fr": "Nouveau nom"
+  },
+  {
+   "id": 235,
+   "field": "batch_find",
+   "n": 0,
+   "en": "Find",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 236,
+   "field": "batch_with",
+   "n": 0,
+   "en": "Replace with",
+   "fr": "Remplacer par"
+  },
+  {
+   "id": 237,
+   "field": "batch_taken",
+   "n": 0,
+   "en": "already taken",
+   "fr": "déjà pris"
+  },
+  {
+   "id": 238,
+   "field": "batch_bad",
+   "n": 0,
+   "en": "not allowed",
+   "fr": "pas permis"
+  },
+  {
+   "id": 239,
+   "field": "batch_none",
+   "n": 0,
+   "en": "Nothing changes yet.",
+   "fr": "Rien ne change pour l'instant."
+  },
+  {
+   "id": 240,
+   "field": "batch_failed",
+   "n": 0,
+   "en": "“{}” could not be renamed. Nothing was changed.",
+   "fr": "« {} » n'a pas pu être renommé. Rien n'a été modifié."
+  },
+  {
+   "id": 241,
+   "field": "renaming",
+   "n": 0,
+   "en": "Renaming…",
+   "fr": "Renommage…"
+  },
+  {
+   "id": 242,
+   "field": "renamed",
+   "n": 0,
+   "en": "Renamed: {}",
+   "fr": "Renommés : {}"
+  },
+  {
+   "id": 243,
+   "field": "pasted_image",
+   "n": 0,
+   "en": "Pasted image",
+   "fr": "Image collée"
   }
  ]
 }

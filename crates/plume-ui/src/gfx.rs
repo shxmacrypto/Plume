@@ -122,6 +122,7 @@ fn bundled(dw: &IDWriteFactory) -> Option<(IDWriteFontCollection, &'static str, 
 impl Gfx {
     /// À appeler sur le fil de l'interface, COM initialisé.
     pub fn new() -> Result<Gfx> {
+        super::crash::watch();
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;

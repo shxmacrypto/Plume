@@ -10,7 +10,7 @@ function open(path) {
     const inbox = [];
     const waiters = [];
     ws.onmessage = (e) => { const m = JSON.parse(e.data); const w = waiters.shift(); w ? w(m) : inbox.push(m); };
-    ws.next = (ms = 3000) => new Promise((r, j) => { if (inbox.length) return r(inbox.shift()); const t = setTimeout(() => j(new Error('timeout')), ms); waiters.push((m) => { clearTimeout(t); r(m); }); });
+    ws.next = (ms = 3000) => new Promise((r, j) => { if (inbox.length) return r(inbox.shift()); const w = (m) => { clearTimeout(t); r(m); }; const t = setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); j(new Error('timeout')); }, ms); waiters.push(w); });
     ws.closed = new Promise((r) => (ws.onclose = (e) => r(e.code)));
     ws.onopen = () => res({ ws, ok: true });
     ws.onerror = () => res({ ws, ok: false });
@@ -68,7 +68,20 @@ v3.ws.close();
 // the same PC comes back with its token
 const again = await open('/ws/host?id=' + id + '&token=' + token);
 ok(again.ok, 'the PC gets its ID back');
+
+// after a sleep the PC opens a new connection while the old one still looks open: the newest one is the PC, and the
+// end of the old one tells nobody that it left
+const newer = await open('/ws/host?id=' + id + '&token=' + token);
+const v4 = await open('/ws/join?id=' + id);
+const j4 = await newer.ws.next().catch(() => null);
+ok(j4 && j4.t === 'join', 'the newest connection of the PC hears of the viewer');
 again.ws.close();
+ok((await v4.ws.next(1500).catch(() => null)) === null, 'the old connection ends: the viewer is not told "offline"');
+newer.ws.send(JSON.stringify({ to: j4 && j4.from, m: { t: 'challenge', nh: 'y' } }));
+ok(((await v4.ws.next().catch(() => null)) || {}).t === 'challenge', 'and the PC still answers it');
+newer.ws.close();
+ok((await v4.ws.next()).t === 'offline', 'the last one ends: told');
+v4.ws.close();
 
 // one address cannot use up an ID's joins: 10 a minute for it, then refused
 const id2 = String(100000000 + Math.floor(Math.random() * 899999999));

@@ -20,11 +20,14 @@ mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
 mod layout;
+mod lines;
 mod model;
 mod pads;
 mod print;
+mod protect;
 mod registry;
 mod search;
+mod spell;
 mod store;
 mod sys;
 #[cfg(feature = "test-hook")]
@@ -64,14 +67,37 @@ pub fn quit(sh: &Rc<RefCell<Shared>>) {
     }
 }
 
-/// Windows Notepad's replacement, from the settings switch: written at once when Plume Notepad already runs as
-/// administrator, else by a copy of itself started through Windows' administrator prompt.
+/// The administrator's step for Windows Notepad's replacement. On: this program copied into the protected folder
+/// (`protect::install`, refreshed when it is older), then Windows starts that copy; nothing is written when the copy
+/// cannot be made. Off: Plume Notepad's values removed, then the copy and its folder.
+pub fn set_default_here(on: bool) -> bool {
+    let root = model::machine_root();
+    let cmd = if on {
+        match protect::install(std::path::Path::new(&model::exe())) {
+            Ok(p) => registry::debugger_cmd(&p.display().to_string()),
+            Err(e) => {
+                eprintln!("not changed: {e}");
+                return false;
+            }
+        }
+    } else {
+        String::new()
+    };
+    let ok = registry::apply(&root, &registry::ifeo_plan(on, &registry::read_ifeo(&root), &cmd)).is_ok();
+    if ok && !on {
+        protect::uninstall();
+    }
+    ok
+}
+
+/// Windows Notepad's replacement, from the settings switch: done here when this is the protected copy already
+/// running as administrator, else by a copy of itself started through Windows' administrator prompt (a click
+/// always comes first).
 #[cfg(not(feature = "test-hook"))]
 pub fn set_default_elevated(on: bool) -> Option<bool> {
-    let root = registry::Root::machine();
-    let plan = registry::ifeo_plan(on, &registry::read_ifeo(&root), &registry::debugger_cmd(&model::exe()));
-    if registry::apply(&root, &plan).is_ok() {
-        return Some(true);
+    let me = model::exe();
+    if protect::privileged() && protect::protected_exe().is_some_and(|p| protect::same_path(&p, std::path::Path::new(&me))) {
+        return Some(set_default_here(on));
     }
     sys::run_elevated(if on { "--set-default on" } else { "--set-default off" })
 }
@@ -80,13 +106,16 @@ pub fn set_default_elevated(on: bool) -> Option<bool> {
 fn unregister() {
     let exe = model::exe();
     let user = model::user_root();
-    let _ = registry::apply(&user, &registry::run_plan(false, &exe));
+    registry::set_run(&user, false, &exe);
     let _ = registry::apply(&user, &registry::assoc_plan(false, &exe));
     sys::assoc_changed();
     let machine = model::machine_root();
     let now = registry::read_ifeo(&machine);
     let plan = registry::ifeo_plan(false, &now, "");
-    if !plan.is_empty() && registry::apply(&machine, &plan).is_err() {
+    if plan.is_empty() || registry::apply(&machine, &plan).is_ok() {
+        // (the protected copy needs an administrator: without one, nothing changes)
+        protect::uninstall();
+    } else {
         #[cfg(not(feature = "test-hook"))]
         let _ = sys::run_elevated("--set-default off");
     }
@@ -135,17 +164,21 @@ struct Args {
     files: Vec<String>,
     background: bool,
     pad: bool,
+    /// Started by Windows in place of notepad.exe (`--ifeo`, the first argument).
+    ifeo: bool,
     /// `/p` or `/pt` (Windows Notepad's switches, "Print" in Explorer): the file printed, no window.
     print: Option<print::To>,
 }
 
 fn parse_args(raw: &str, args: &[String]) -> Args {
     let mut a = Args::default();
-    let lower = raw.to_ascii_lowercase();
-    if let Some(i) = lower.find("--ifeo") {
-        let (file, print) = registry::ifeo_args(&raw[i + 6..]);
+    // only as the first argument, where Windows puts it (a file named "x--ifeo.txt" is a file)
+    let rest = raw.trim_start();
+    if args.first().is_some_and(|s| s.eq_ignore_ascii_case("--ifeo")) && rest.get(..6).is_some_and(|w| w.eq_ignore_ascii_case("--ifeo")) {
+        let (file, print) = registry::ifeo_args(&rest[6..]);
         a.files.extend(file);
         a.print = print;
+        a.ifeo = true;
         return a;
     }
     // Windows Notepad's print switches given to Plume Notepad itself ("Print" on a file it is the default app of)
@@ -175,9 +208,7 @@ fn main() {
     match args.first().map(|a| a.to_ascii_lowercase()).as_deref() {
         Some("--set-default") => {
             let on = args.get(1).is_some_and(|a| a.eq_ignore_ascii_case("on"));
-            let root = model::machine_root();
-            let plan = registry::ifeo_plan(on, &registry::read_ifeo(&root), &registry::debugger_cmd(&model::exe()));
-            std::process::exit(if registry::apply(&root, &plan).is_ok() { 0 } else { 1 });
+            std::process::exit(if set_default_here(on) { 0 } else { 1 });
         }
         Some("--unregister") => {
             unregister();
@@ -186,6 +217,15 @@ fn main() {
         _ => {}
     }
     let a = parse_args(&sys::raw_args(), &args);
+    // the protected copy started by Windows, in an ordinary process: the person's own Plume Notepad does the work
+    if a.ifeo
+        && let Some(own) = protect::handoff_target(protect::privileged(), protect::user_exe().as_deref(), std::path::Path::new(&model::exe()))
+    {
+        use std::os::windows::process::CommandExt;
+        if std::process::Command::new(&own).raw_arg(sys::raw_args()).spawn().is_ok() {
+            return;
+        }
+    }
     // the paths as this launch sees them (the running Plume Notepad has another current folder)
     let files: Vec<String> = a.files.iter().map(|f| std::path::absolute(f).map(|p| p.display().to_string()).unwrap_or_else(|_| f.clone())).collect();
     if let Some(to) = &a.print
@@ -195,9 +235,13 @@ fn main() {
     }
     let testing = std::env::var_os("PLUME_NOTEPAD_TEST_PORT").is_some();
     // the running Plume Notepad would not take the message (it runs as administrator: Windows drops messages
-    // sent up to it): this launch opens its own window, with its own tabs so the two never write over each other
-    let mut on_its_own = false;
-    if !testing && let Some(w) = window::find(MARK) {
+    // sent up to it), or has fewer rights than this one: this launch opens its own window. Its tabs are its own too
+    // (`store::hold`), so the two never write over each other
+    if !testing
+        && let Some(w) = window::find(MARK)
+        // ("Run as administrator" while an ordinary one runs: the files asked for go to a window that may write them)
+        && (a.pad || a.background || !protect::privileged() || sys::window_elevated(w.hwnd))
+    {
         let msg = if a.pad {
             "pad".to_string()
         } else if a.background {
@@ -208,7 +252,6 @@ fn main() {
         if msg.is_empty() || w.send_text(&msg) {
             return;
         }
-        on_its_own = true;
     }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -217,7 +260,9 @@ fn main() {
     let gfx = Rc::new(Gfx::new().expect("Direct2D"));
     let main_dir = store::dir();
     let set = store::Settings::load(&main_dir);
-    let dir = if on_its_own { main_dir.join("second") } else { main_dir };
+    let held = store::hold(&main_dir, if window::find(MARK).is_some() { 5 } else { 50 });
+    let came = if held.dir == main_dir { store::adopt(&main_dir) } else { 0 };
+    let dir = held.dir.clone();
     i18n::set(&set.lang);
     let theme = model::theme_for(&set);
     let noactivate = std::env::var_os("PLUME_NOTEPAD_NOACTIVATE").is_some();
@@ -262,7 +307,14 @@ fn main() {
     }
     sys::accept_files(hwnd);
     if std::env::var("PLUME_NOTEPAD_HOTKEY").as_deref() != Ok("0") && !sys::register_hotkey(hwnd) {
-        sh.borrow_mut().note("Ctrl+Alt+N is taken by another app");
+        sh.borrow_mut().note(format!("{} is taken by another app", sys::hotkey_name()));
+    }
+    if came > 0 {
+        win.with(|h, cx| {
+            if let Some(app) = ui::with_app(h) {
+                app.say(i18n::tr("Texts from another Plume Notepad window are back here"), cx);
+            }
+        });
     }
     if !files.is_empty() {
         win.with(|h, cx| {
@@ -279,7 +331,6 @@ fn main() {
     }
     pads::refresh_tray(&sh);
 
-    let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     let s = sh.clone();
     win.set_hook(Some(Rc::new(move |msg, wp, lp| {
         match msg {
@@ -290,12 +341,20 @@ fn main() {
                 };
                 if !quitting && keep {
                     // the pads go on: the window only hides, its tabs stay as they are
-                    win.with(|h, _| {
+                    win.with(|h, cx| {
                         if let Some(app) = ui::with_app(h) {
-                            app.flush();
+                            app.keep_texts(cx);
                         }
                     });
                     sys::show(hwnd, false, false);
+                    pads::refresh_tray(&s);
+                    return Some(LRESULT(0));
+                }
+                // (texts not saved that a full disk would not keep: the person decides)
+                if win.with(|h, cx| ui::with_app(h).is_some_and(|a| !a.may_end(cx))).unwrap_or(false) {
+                    s.borrow_mut().quitting = false;
+                    let noact = s.borrow().noactivate;
+                    sys::show(hwnd, true, !noact);
                     pads::refresh_tray(&s);
                     return Some(LRESULT(0));
                 }
@@ -361,16 +420,17 @@ fn main() {
                 }
                 None
             }
-            WM_ENDSESSION if wp.0 != 0 => {
-                win.with(|h, _| {
-                    if let Some(app) = ui::with_app(h) {
-                        app.flush();
-                    }
-                });
-                None
+            // Windows is shutting down: it is asked to wait only for texts that could not be kept
+            WM_QUERYENDSESSION => {
+                let kept = win.with(|h, cx| ui::with_app(h).is_none_or(|a| a.may_end(cx))).unwrap_or(true);
+                if !kept {
+                    sys::block_shutdown(hwnd, Some(i18n::tr("Your unsaved texts couldn't be kept")));
+                    sys::show(hwnd, true, false);
+                }
+                Some(LRESULT(kept as isize))
             }
-            _ if msg == taskbar_created => {
-                pads::refresh_tray(&s);
+            WM_ENDSESSION if wp.0 == 0 => {
+                sys::block_shutdown(hwnd, None);
                 None
             }
             _ => None,
@@ -380,6 +440,8 @@ fn main() {
     test_hook::start(win, sh.clone());
     window::run();
     sys::tray_remove(hwnd);
+    // (another one may start now: everything is written)
+    drop(held);
     // a print job still being written is not cut off
     print::wait(std::time::Duration::from_secs(120));
     // the graphics objects are not dropped one by one after the loop: quitting at once
@@ -393,23 +455,28 @@ mod tests {
     #[test]
     fn command_lines() {
         let a = parse_args(r#""C:\a\plume-notepad.exe" x"#, &["x.txt".into(), "--background".into()]);
-        assert_eq!(a, Args { files: vec!["x.txt".into()], background: true, pad: false, print: None });
+        assert_eq!(a, Args { files: vec!["x.txt".into()], background: true, pad: false, ifeo: false, print: None });
         // started by Windows in place of notepad.exe
-        let a = parse_args(r#" --ifeo C:\Windows\System32\notepad.exe C:\notes\my list.txt"#, &[]);
+        let a = parse_args(r#" --ifeo C:\Windows\System32\notepad.exe C:\notes\my list.txt"#, &["--ifeo".into()]);
         assert_eq!(a.files, vec![r"C:\notes\my list.txt".to_string()]);
-        let a = parse_args(r#" --IFEO "C:\Windows\notepad.exe""#, &[]);
+        let a = parse_args(r#" --IFEO "C:\Windows\notepad.exe""#, &["--IFEO".into()]);
         assert!(a.files.is_empty());
         assert!(parse_args("", &["--pad".into()]).pad);
+        // a file whose name holds "--ifeo" is a file, not Windows' redirection
+        let a = parse_args(r#" C:\notes\x--ifeo.txt"#, &[r"C:\notes\x--ifeo.txt".into()]);
+        assert_eq!((a.files, a.ifeo), (vec![r"C:\notes\x--ifeo.txt".to_string()], false));
+        let a = parse_args(r#" "C:\my --ifeo notes\a.txt""#, &[r"C:\my --ifeo notes\a.txt".into()]);
+        assert_eq!((a.files, a.ifeo), (vec![r"C:\my --ifeo notes\a.txt".to_string()], false));
     }
 
     /// Explorer's "Print" on a .txt runs `notepad.exe /p <file>` (and "Print to" `/pt <file> <printer> …`): with the
     /// replacement on, Windows starts Plume Notepad with that command line. It must print, not just open the file.
     #[test]
     fn print_switches_are_not_dropped() {
-        let print = parse_args(r#" --ifeo C:\Windows\System32\NOTEPAD.EXE /p C:\notes\my list.txt"#, &[]);
-        let open = parse_args(r#" --ifeo C:\Windows\System32\NOTEPAD.EXE C:\notes\my list.txt"#, &[]);
+        let print = parse_args(r#" --ifeo C:\Windows\System32\NOTEPAD.EXE /p C:\notes\my list.txt"#, &["--ifeo".into()]);
+        let open = parse_args(r#" --ifeo C:\Windows\System32\NOTEPAD.EXE C:\notes\my list.txt"#, &["--ifeo".into()]);
         assert_ne!(print, open, "/p must print the file, not open it");
-        let print_to = parse_args(r#" --ifeo C:\Windows\System32\notepad.exe /pt "C:\notes\my list.txt" "Office Printer" "drv" "port""#, &[]);
+        let print_to = parse_args(r#" --ifeo C:\Windows\System32\notepad.exe /pt "C:\notes\my list.txt" "Office Printer" "drv" "port""#, &["--ifeo".into()]);
         assert_ne!(print_to, open, "/pt must print the file, not open it");
         assert_eq!((print.files.as_slice(), print.print), (&[r"C:\notes\my list.txt".to_string()][..], Some(print::To::Default)));
         assert_eq!(print_to.print, Some(print::To::Printer("Office Printer".into())));

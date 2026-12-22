@@ -18,6 +18,8 @@ document.documentElement.lang = LANG;
 document.querySelectorAll('[data-i]').forEach((e) => (e.textContent = t(e.dataset.i)));
 document.querySelectorAll('[data-i-title]').forEach((e) => e.setAttribute('aria-label', (e.title = t(e.dataset.iTitle))));
 document.querySelectorAll('[data-i-aria]').forEach((e) => e.setAttribute('aria-label', t(e.dataset.iAria)));
+document.querySelectorAll('[data-i-hint]').forEach((e) => (e.placeholder = t(e.dataset.iHint)));
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /* ---------- small crypto helpers (WebCrypto) ---------- */
 const enc = new TextEncoder();
@@ -26,7 +28,9 @@ const unhex = (h) => new Uint8Array((h.match(/../g) || []).map((x) => parseInt(x
 const rand = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 async function keyFor(mode, id, secret, saltHex) {
   let raw;
-  if (mode === 'password') {
+  if (mode === 'back') {
+    raw = unhex(secret); // the ticket this PC gave us over the link that was cut
+  } else if (mode === 'password') {
     const base = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveBits']);
     raw = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(saltHex), iterations: 100000 }, base, 256);
   } else {
@@ -59,21 +63,29 @@ function deviceName() {
   return os + ' · ' + br;
 }
 
-function connect(id, secret) {
+/* `back`: the ticket of a session whose link was cut (the PC gave it over that link): nobody is asked again. */
+function connect(id, secret, back) {
   if (S) return;
   $('go').disabled = true;
-  say(t('connecting', { id: pretty(id) }));
+  if (!back) say(t('connecting', { id: pretty(id) }));
   const nv = rand(16);
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/join?id=' + id);
-  S = { id, ws, nv, secret };
-  ws.onerror = () => fail(t('relay'));
-  ws.onclose = () => { if (S && S.ws === ws && !S.linked) fail(S.lastErr || (S.hidden ? t('asleep') : t('relay'))); };
+  const s = (S = { id, ws, nv, secret, back });
+  // neither the relay nor the PC may leave us waiting for ever
+  const limit = (text) => { clearTimeout(s.limit); s.limit = setTimeout(() => { if (S === s) fail(text); }, 12000); };
+  limit(t('relay'));
+  ws.onerror = () => { if (S === s && !s.linked) fail(t('relay')); };
+  ws.onclose = () => { if (S === s && !s.linked) fail(s.lastErr || (s.hidden ? t('asleep') : t('relay'))); };
   awake(true);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name: deviceName(), nv }));
+  ws.onopen = () => {
+    limit(t('offline'));
+    ws.send(JSON.stringify({ t: 'hello', name: deviceName(), nv, ...(back ? { back: true } : {}) }));
+  };
   ws.onmessage = async (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    try { await onSignal(m); } catch (e) { fail(String(e && e.message || e)); }
+    if (S !== s) return;
+    try { await onSignal(m); } catch (e) { if (S === s) fail(String(e && e.message || e)); }
   };
 }
 
@@ -90,27 +102,65 @@ async function awake(on) {
   } catch { wake = null; }
 }
 document.addEventListener('visibilitychange', () => {
+  if (!S && again && document.visibilityState === 'visible') comeBack(0); // the phone wakes up: at once
   if (!S) return;
-  if (document.visibilityState === 'hidden') S.hidden = true;
+  if (document.visibilityState === 'hidden') { S.hidden = true; letGo(); }
   else awake(true); // the lock is released while hidden: take it again
 });
 
-function fail(text) {
+// drops the connection, whatever its state
+function drop(said) {
   const s = S;
   S = null;
+  letGo();
+  if (!s) return;
+  for (const k of ['limit', 'linkTimer', 'lostTimer']) clearTimeout(s[k]);
+  if (s.pc) s.pc.onconnectionstatechange = null;
+  try { s.ws.close(); } catch {}
+  // (after a goodbye: a moment for it to leave)
+  const close = () => { try { s.pc && s.pc.close(); } catch {} };
+  if (said) setTimeout(close, 400); else close();
+}
+
+// the end: back to the form (or, for a try to come back, another try)
+function fail(text, final, said) {
+  if (!final && S && S.back && again) { drop(); return comeBack(); }
+  drop(said);
+  again = null;
+  clearTimeout(backTimer);
   awake(false);
-  if (s) {
-    try { s.ws.close(); } catch {}
-    try { s.pc && s.pc.close(); } catch {}
-  }
+  closeClip();
+  $('covered').hidden = true;
   $('session').hidden = true;
   $('connect').hidden = false;
   $('go').disabled = false;
   say(text, true);
 }
 
+/* The link was cut (the phone changed network, or slept) and nobody ended the session: we come back by ourselves, with
+ * the ticket the PC gave us, for as long as it waits for us. */
+let again = null; // { id, key, secs, until, tries }
+let backTimer = 0;
+const WAITS = [300, 2000, 4000, 7000, 10000];
+function lost() {
+  if (!S || !S.linked) return;
+  drop();
+  if (!again) return fail(t('ended'));
+  again.until = Date.now() + again.secs * 1000;
+  again.tries = 0;
+  comeBack();
+}
+function comeBack(ms) {
+  clearTimeout(backTimer);
+  if (!again || Date.now() > again.until) return fail(t('ended'), true);
+  showWait(t('again'));
+  awake(true);
+  backTimer = setTimeout(() => { if (again && !S) connect(again.id, again.key, true); }, ms ?? WAITS[Math.min(again.tries++, WAITS.length - 1)]);
+}
+
 async function onSignal(m) {
   if (!S) return;
+  const s = S;
   if (m.t === 'offline') return (S.lastErr = t('offline'), fail(t('offline')));
   // the relay's TURN servers (when it has a key): they reach the PC from networks where STUN alone fails
   if (m.t === 'ice') {
@@ -119,55 +169,73 @@ async function onSignal(m) {
     return;
   }
   if (m.t === 'challenge') {
-    S.nh = m.nh; S.salt = m.salt; S.modes = m.modes || ['code'];
+    clearTimeout(s.limit);
+    s.nh = m.nh; s.salt = m.salt; s.modes = m.modes || ['code'];
     // a secret shaped like a code may also be the password: both are signed in the same offer (choose.js)
-    const plan = secretPlan(S.secret, S.modes);
+    const plan = s.back ? { modes: ['back'], secret: s.secret } : secretPlan(s.secret, s.modes);
     if (!plan.modes.length) return fail(t('noPassword'));
-    S.mode = plan.modes[0];
-    S.key = await keyFor(S.mode, S.id, plan.secret, S.salt);
-    S.alt = plan.modes[1] ? { mode: plan.modes[1], key: await keyFor(plan.modes[1], S.id, plan.secret, S.salt) } : null;
+    s.mode = plan.modes[0];
+    s.key = await keyFor(s.mode, s.id, plan.secret, s.salt);
+    s.alt = plan.modes[1] ? { mode: plan.modes[1], key: await keyFor(plan.modes[1], s.id, plan.secret, s.salt) } : null;
+    if (S !== s) return;
+    // a PC that asks for it: the secret is proved first, and the relay's TURN servers come with its "go"
+    if (m.proof) {
+      const text = 'proof\n' + S.nh + '\n' + S.nv;
+      const msg = { t: 'proof', mode: s.mode, mac: await mac(s.key, text) };
+      if (s.alt) msg.alt = { mode: s.alt.mode, mac: await mac(s.alt.key, text) };
+      return s.ws.send(JSON.stringify(msg));
+    }
     return offer();
   }
+  if (m.t === 'go') return offer();
   if (m.t === 'wait') return showWait(t('wait'));
-  if (m.t === 'refused') return fail(t(m.why in T ? m.why : 'denied'));
+  // (a PC that is still busy with the link that was cut, or that did not hear us: another try; else its word is final)
+  if (m.t === 'refused') return fail(t(m.why in T ? m.why : 'denied'), m.why !== 'busy');
   if (m.t === 'answer') {
     // the PC signs with the key that was right (the code's or the password's)
     const text = 'answer\n' + S.nv + '\n' + S.nh + '\n' + m.sdp;
-    const ok = m.mac === (await mac(S.key, text)) || (S.alt && m.mac === (await mac(S.alt.key, text)));
-    if (!ok) return fail(t('forged'));
-    showWait(t('linking'));
-    await S.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
-    S.linkTimer = setTimeout(() => { if (S && !S.linked) fail(t('noLink')); }, 15000);
+    const ok = m.mac === (await mac(s.key, text)) || (s.alt && m.mac === (await mac(s.alt.key, text)));
+    if (S !== s) return;
+    if (!ok) return fail(t('forged'), true);
+    showWait(t(s.back ? 'again' : 'linking'));
+    s.linkTimer = setTimeout(() => { if (S === s && !s.linked) fail(t('noLink')); }, 15000);
+    await s.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
   }
 }
 
 async function offer() {
-  const pc = new RTCPeerConnection(S.ice ? { iceServers: S.ice } : PC_CONFIG);
-  S.pc = pc;
-  S.screen = pc.createDataChannel('screen', { ordered: true });
-  S.input = pc.createDataChannel('input', { ordered: true });
-  S.screen.binaryType = 'arraybuffer';
-  S.screen.onmessage = (e) => onScreen(e.data);
-  S.input.onopen = () => started();
-  // the PC ended the session (Disconnect, Plume Viewer closed)
-  S.input.onclose = S.screen.onclose = () => { if (S && S.pc === pc) fail(t('ended')); };
+  const s = S;
+  const pc = new RTCPeerConnection(s.ice ? { iceServers: s.ice } : PC_CONFIG);
+  s.pc = pc;
+  s.screen = pc.createDataChannel('screen', { ordered: true });
+  s.input = pc.createDataChannel('input', { ordered: true });
+  s.screen.binaryType = 'arraybuffer';
+  s.screen.onmessage = (e) => { if (S === s) onScreen(e.data); };
+  s.input.onmessage = (e) => { if (S === s) onSaid(e.data); };
+  s.input.onopen = () => { if (S === s) started(); };
+  // (the PC says goodbye when it ends the session: a channel that closes without it was cut)
+  s.input.onclose = s.screen.onclose = () => { if (S === s) s.linked ? lost() : fail(t('noLink')); };
   pc.onconnectionstatechange = () => {
-    if (!S || S.pc !== pc) return;
-    if (pc.connectionState === 'failed') fail(S.linked ? t('ended') : t('noLink'));
-    if (pc.connectionState === 'closed' && S.linked) fail(t('ended'));
+    if (S !== s) return;
+    const st = pc.connectionState;
+    clearTimeout(s.lostTimer);
+    if (st === 'failed' || st === 'closed') s.linked ? lost() : fail(t('noLink'));
+    // a short silence often heals by itself
+    else if (st === 'disconnected' && s.linked) s.lostTimer = setTimeout(() => { if (S === s) lost(); }, 5000);
   };
   await pc.setLocalDescription(await pc.createOffer());
   // the whole offer at once (with our addresses): the PC answers with all of its own
   await new Promise((done) => {
     if (pc.iceGatheringState === 'complete') return done();
-    const tm = setTimeout(done, S.ice ? 4000 : 2500); // a TURN address takes a little longer to get
+    const tm = setTimeout(done, s.ice ? 4000 : 2500); // a TURN address takes a little longer to get
     pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(tm); done(); } };
   });
+  if (S !== s) return;
   const sdp = pc.localDescription.sdp;
-  const text = 'offer\n' + S.nh + '\n' + S.nv + '\n' + sdp;
-  const msg = { t: 'offer', mode: S.mode, sdp, mac: await mac(S.key, text) };
-  if (S.alt) msg.alt = { mode: S.alt.mode, mac: await mac(S.alt.key, text) };
-  S.ws.send(JSON.stringify(msg));
+  const text = 'offer\n' + s.nh + '\n' + s.nv + '\n' + sdp;
+  const msg = { t: 'offer', mode: s.mode, sdp, mac: await mac(s.key, text) };
+  if (s.alt) msg.alt = { mode: s.alt.mode, mac: await mac(s.alt.key, text) };
+  s.ws.send(JSON.stringify(msg));
 }
 
 function showWait(text) {
@@ -181,10 +249,25 @@ function started() {
   S.linked = true;
   clearTimeout(S.linkTimer);
   $('wait').hidden = true;
+  $('clipbtn').hidden = true; // until this PC says it can (an older Plume Viewer cannot)
+  pending = [];
   try { S.ws.close(); } catch {} // the relay is no longer needed
   layout();
   $('screen').focus();
 }
+
+// what the PC says on the "input" channel (JSON)
+function onSaid(data) {
+  let m;
+  try { m = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data)); } catch { return; }
+  if (m.t === 'can') {
+    $('clipbtn').hidden = !m.clip;
+    if (typeof m.back === 'string' && m.secs > 0) again = { id: S.id, key: m.back, secs: m.secs, until: 0, tries: 0 };
+  } else if (m.t === 'clip') onClip(m);
+}
+
+// leaving the page ends the session (a reload could not come back: the ticket goes with the page)
+window.addEventListener('pagehide', (e) => { if (!e.persisted) send({ t: 'bye' }); });
 
 /* ---------- the screen: JPEG tiles of what changed, then "frame done" ---------- */
 const view = $('screen');
@@ -192,6 +275,7 @@ const ctx = view.getContext('2d');
 const fb = document.createElement('canvas'); // the remote screen, full size
 const fctx = fb.getContext('2d');
 let pending = []; // tile decodings of the frame being received
+let painting = Promise.resolve(); // the frames are drawn one after the other, in the order they came
 const remote = { w: 0, h: 0, cx: -1, cy: -1, cursor: false };
 const camera = { zoom: 1, x: 0, y: 0 }; // zoom on the phone: a part of the fitted picture
 
@@ -206,14 +290,15 @@ function onScreen(buf) {
     const frame = d.getUint32(1, true);
     const w = d.getUint16(5, true), h = d.getUint16(7, true);
     remote.cx = d.getInt16(9, true); remote.cy = d.getInt16(11, true); remote.cursor = !!d.getUint8(13);
-    const tiles = pending;
+    const tiles = pending, s = S;
     pending = [];
-    Promise.all(tiles).then((list) => {
+    painting = painting.then(() => Promise.all(tiles)).then((list) => {
+      if (S !== s) return list.forEach((tile) => tile && tile.img.close());
       if (fb.width !== w || fb.height !== h) { fb.width = w; fb.height = h; remote.w = w; remote.h = h; layout(); }
       for (const tile of list) if (tile) { fctx.drawImage(tile.img, tile.x, tile.y); tile.img.close(); }
       draw();
-      if (S && S.input && S.input.readyState === 'open') S.input.send(JSON.stringify({ t: 'ack', f: frame }));
-    });
+      if (s && s.input && s.input.readyState === 'open') s.input.send(JSON.stringify({ t: 'ack', f: frame }));
+    }).catch(() => {});
   } else if (kind === 5) {
     // the PC's screens: which one is shown, among how many ("Next screen" only when there are several)
     const shown = d.getUint8(1), count = d.getUint8(2);
@@ -223,7 +308,9 @@ function onScreen(buf) {
     if (remote.shown !== undefined && remote.shown !== shown) { camera.zoom = 1; camera.x = 0; camera.y = 0; }
     remote.shown = shown;
   } else if (kind === 4) {
-    fail(t('ended')); // the PC ended the session
+    fail(t('ended'), true); // the PC ended the session
+  } else if (kind === 6) {
+    $('covered').hidden = !d.getUint8(1); // Windows' lock screen or an administrator's question: nobody can show it
   } else if (kind === 3) {
     remote.cx = d.getInt16(1, true); remote.cy = d.getInt16(3, true); remote.cursor = !!d.getUint8(5);
     draw();
@@ -243,6 +330,17 @@ function layout() {
   draw();
 }
 window.addEventListener('resize', layout);
+// the phone's keyboard covers the bottom of the page: the picture and the bars go above it
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const above = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--kb', (kb > 60 && vv.scale < 1.05 ? kb : 0) + 'px');
+    layout();
+  };
+  vv.addEventListener('resize', above);
+  vv.addEventListener('scroll', above);
+}
 
 function transform() {
   const s = fit.s * camera.zoom;
@@ -286,40 +384,170 @@ function toRemote(clientX, clientY) {
   return { x: Math.max(0, Math.min(remote.w - 1, x)), y: Math.max(0, Math.min(remote.h - 1, y)) };
 }
 
-const send = (m) => { if (S && S.input && S.input.readyState === 'open') S.input.send(JSON.stringify(m)); };
+const say2pc = (m) => { if (S && S.input && S.input.readyState === 'open') S.input.send(JSON.stringify(m)); };
+// the pointer's moves go once per image (a fast mouse says a thousand a second), the last one before anything else
+let moveTo = null;
+const frameSoon = window.requestAnimationFrame ? (f) => window.requestAnimationFrame(f) : (f) => setTimeout(f, 16);
+function flushMove() { const p = moveTo; moveTo = null; if (p) say2pc({ t: 'mm', x: p.x, y: p.y }); }
+function send(m) {
+  if (m.t === 'mm') { if (!moveTo) frameSoon(flushMove); moveTo = m; return; }
+  flushMove();
+  say2pc(m);
+}
 
 /* ---------- mouse (PC) ---------- */
 let rightNext = false;
+const buttons = new Set(); // held
 view.addEventListener('mousemove', (e) => { mouseOver = true; lastMouse = performance.now(); const p = toRemote(e.clientX, e.clientY); send({ t: 'mm', x: p.x, y: p.y }); });
 view.addEventListener('mouseleave', () => { mouseOver = false; draw(); });
 view.addEventListener('mousedown', (e) => {
   e.preventDefault(); view.focus();
   const p = toRemote(e.clientX, e.clientY);
-  send({ t: 'mb', b: e.button === 2 ? 2 : e.button === 1 ? 1 : 0, d: true, x: p.x, y: p.y });
+  buttons.add(e.button);
+  send({ t: 'mb', b: e.button, d: true, x: p.x, y: p.y });
 });
-view.addEventListener('mouseup', (e) => { const p = toRemote(e.clientX, e.clientY); send({ t: 'mb', b: e.button === 2 ? 2 : e.button === 1 ? 1 : 0, d: false, x: p.x, y: p.y }); });
+// a drag goes on, and ends, outside the picture too
+window.addEventListener('mousemove', (e) => { if (buttons.size && e.target !== view) { const p = toRemote(e.clientX, e.clientY); send({ t: 'mm', x: p.x, y: p.y }); } });
+window.addEventListener('mouseup', (e) => {
+  if (!buttons.delete(e.button)) return;
+  const p = toRemote(e.clientX, e.clientY);
+  send({ t: 'mb', b: e.button, d: false, x: p.x, y: p.y });
+});
 view.addEventListener('contextmenu', (e) => e.preventDefault());
-view.addEventListener('wheel', (e) => { e.preventDefault(); send({ t: 'wh', dx: Math.round(-e.deltaX), dy: Math.round(-e.deltaY) }); }, { passive: false });
+view.addEventListener('wheel', (e) => { e.preventDefault(); const w = wheelPixels(e); send({ t: 'wh', dx: w.dx, dy: w.dy }); }, { passive: false });
 
-/* ---------- keyboard (PC, and the phone's keyboard through the hidden field) ---------- */
+/* ---------- keyboard (PC, and the phone's keyboard through the hidden field); keys.js says what a key means ---------- */
 const PASS = new Set(['F5', 'F11', 'F12']); // left to this browser
+const kbd = $('kbd');
+const downKeys = new Map(); // held: place -> what it typed
+function keyDown(m) { downKeys.set(m.c, m.k); send({ t: 'kd', ...m }); }
+function keyUp(c) { if (downKeys.has(c)) { send({ t: 'ku', c, k: downKeys.get(c) }); downKeys.delete(c); } }
+// everything held is let go (this page loses the keyboard: Alt+Tab, another tab, the end)
+function letGo() {
+  for (const c of [...downKeys.keys()]) keyUp(c);
+  const p = moveTo || { x: Math.max(0, remote.cx), y: Math.max(0, remote.cy) };
+  for (const b of buttons) send({ t: 'mb', b, d: false, x: p.x, y: p.y });
+  buttons.clear();
+}
+window.addEventListener('blur', letGo);
+const elsewhere = (e) => !S || !S.linked || !!(e.target && e.target.closest && e.target.closest('#clip'));
 document.addEventListener('keydown', (e) => {
-  if (!S || !S.linked || e.target === $('kbd')) return;
+  if (elsewhere(e)) return;
+  const m = keyMessage(e, MAC);
+  // in the phone's field, letters come as text (its "input" event); keys and shortcuts of a real keyboard as keys
+  if (e.target === kbd && (e.isComposing || m.x || !m.k || (e.keyCode === 229 && !e.code))) return;
   if (PASS.has(e.code) && !e.ctrlKey) return;
+  if (!m.c && [...m.k].length !== 1) return;
   e.preventDefault();
-  send({ t: 'kd', c: e.code, k: e.key });
+  if (e.repeat && /^(Control|Shift|Alt|Meta)/.test(m.c)) return;
+  if (armed.size && !/^(Control|Shift|Alt|Meta)/.test(m.c)) return tapKey(m.c, m.k);
+  if (!m.c) return tapKey('', m.k);
+  keyDown(m);
+  // (a Mac never says that a key came up while Cmd was held)
+  if (MAC && e.metaKey && !/^Control/.test(m.c)) keyUp(m.c);
 });
 document.addEventListener('keyup', (e) => {
-  if (!S || !S.linked || e.target === $('kbd')) return;
-  if (PASS.has(e.code) && !e.ctrlKey) return;
+  if (elsewhere(e)) return;
+  const c = keyMessage(e, MAC).c;
+  if (!downKeys.has(c)) return;
   e.preventDefault();
-  send({ t: 'ku', c: e.code, k: e.key });
+  keyUp(c);
 });
-const kbd = $('kbd');
-kbd.addEventListener('input', () => { if (kbd.value) { send({ t: 'tx', s: kbd.value }); kbd.value = ''; } });
-kbd.addEventListener('keydown', (e) => {
-  const special = { Backspace: 'Backspace', Enter: 'Enter', Tab: 'Tab', Escape: 'Escape', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', Delete: 'Delete' };
-  if (special[e.key]) { e.preventDefault(); send({ t: 'kd', c: special[e.key], k: e.key }); send({ t: 'ku', c: special[e.key], k: e.key }); }
+
+/* The bar of special keys. Ctrl, Alt, Shift and Windows wait for the next key (a second tap lets them go). */
+const armed = new Set();
+function arm(code, on) {
+  if (on) armed.add(code); else armed.delete(code);
+  const b = document.querySelector('[data-m=' + code + ']');
+  if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+}
+// a key pressed and let go, with the ones that wait; `c`: its place, or '' for a letter of the phone's keyboard
+function tapKey(c, k) {
+  const mods = [...armed];
+  for (const m of mods) keyDown({ c: m, k: '' });
+  send({ t: 'kd', c, k, x: false });
+  send({ t: 'ku', c, k });
+  for (const m of mods.reverse()) { keyUp(m); arm(m, false); }
+}
+function typeText(s) {
+  if (armed.size && [...s].length === 1) return tapKey('', s);
+  send({ t: 'tx', s });
+}
+
+/* The phone's keyboard writes in a hidden field, always filled with a few characters so that it has something to erase:
+ * what changes there is what was typed (corrected words and erased letters included). */
+const PAD = '_'.repeat(40);
+const SLOW = waitsForEnd(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+let written = PAD;
+function refill() { kbd.value = written = PAD; try { kbd.setSelectionRange(PAD.length, PAD.length); } catch {} }
+function readField(composing) {
+  const { del, ins } = typedChange(written, kbd.value, PAD.length);
+  written = kbd.value;
+  for (let i = 0; i < Math.min(del, 200); i++) tapKey('Backspace', 'Backspace');
+  for (let i = 0; i < ins.length; i += 400) typeText(ins.slice(i, i + 400));
+  // (its place lost, or too much or too little in it: it starts again)
+  if (written.length < 8 || (!composing && (Math.abs(written.length - PAD.length) > 120 || kbd.selectionEnd < written.length))) refill();
+}
+kbd.addEventListener('focus', refill);
+kbd.addEventListener('input', (e) => { if (!(SLOW && e.isComposing)) readField(!!e.isComposing); });
+kbd.addEventListener('compositionend', () => { if (SLOW) readField(false); });
+kbd.addEventListener('beforeinput', (e) => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType)) { e.preventDefault(); tapKey('Enter', 'Enter'); } });
+
+// the keys of the bar: held, they repeat
+let holdTimer = 0;
+$('keys').addEventListener('mousedown', (e) => e.preventDefault()); // the phone's keyboard stays open
+$('keys').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.m) {
+    // Windows alone opens the Start menu: a second tap presses it
+    if (b.dataset.m === 'MetaLeft' && armed.has('MetaLeft')) { arm('MetaLeft', false); return send({ t: 'combo', k: 'win' }); }
+    return arm(b.dataset.m, !armed.has(b.dataset.m));
+  }
+  if (holdTimer !== -1) tapKey(b.dataset.k, b.dataset.k);
+  holdTimer = 0;
+});
+$('keys').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button[data-k]');
+  clearInterval(holdTimer); holdTimer = 0;
+  if (!b || !/^(Arrow|Delete|Page|Tab)/.test(b.dataset.k)) return;
+  let n = 0;
+  const id = (holdTimer = setInterval(() => { if (++n > 7) tapKey(b.dataset.k, b.dataset.k); }, 60));
+  const stop = () => { clearInterval(id); if (holdTimer === id) holdTimer = n > 7 ? -1 : 0; ['pointerup', 'pointercancel', 'blur'].forEach((x) => window.removeEventListener(x, stop)); };
+  ['pointerup', 'pointercancel', 'blur'].forEach((x) => window.addEventListener(x, stop));
+});
+
+/* ---------- the clipboard: texts, when asked; the person at the PC says yes once per session ---------- */
+let clipIn = '';
+const clipSay = (k) => { $('clipsay').textContent = k ? t(k) : ''; };
+function closeClip() { $('clip').hidden = true; clipIn = ''; }
+function onClip(m) {
+  if (typeof m.s === 'string') {
+    clipIn += m.s;
+    if (m.more) return;
+    $('cliptext').value = clipIn; clipIn = '';
+    return clipSay('c_got');
+  }
+  if (m.ok) return clipSay('c_done');
+  const why = { wait: 'c_wait', denied: 'c_denied', empty: 'c_empty', private: 'c_private', long: 'c_long', busy: 'c_busy' }[m.no];
+  if (why) clipSay(why);
+}
+function giveClip(text) {
+  const all = [...text], n = Math.max(1, Math.ceil(all.length / 8000));
+  if (all.length > 200000) return clipSay('c_long');
+  for (let i = 0; i < n; i++) send({ t: 'cs', s: all.slice(i * 8000, (i + 1) * 8000).join(''), more: i + 1 < n, paste: true });
+}
+$('clip').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-c]');
+  if (!b) return;
+  const area = $('cliptext');
+  if (b.dataset.c === 'close') { closeClip(); view.focus(); }
+  if (b.dataset.c === 'get') { clipSay(''); clipIn = ''; send({ t: 'cg' }); }
+  if (b.dataset.c === 'paste' && area.value) { clipSay(''); giveClip(area.value); }
+  if (b.dataset.c === 'copy' && area.value) {
+    try { await navigator.clipboard.writeText(area.value); } catch { area.select(); document.execCommand('copy'); }
+    clipSay('c_copied');
+  }
 });
 
 /* ---------- touch (phone): tap = click, long press = right click, drag = drag, two fingers = zoom / scroll ---------- */
@@ -402,24 +630,34 @@ view.addEventListener('touchend', (e) => {
 }, { passive: false });
 
 /* ---------- the bar ---------- */
+// (the phone's keyboard stays open while the special keys open)
+$('bar').addEventListener('mousedown', (e) => { if (document.activeElement === kbd && e.target.closest('[data-a=keys], [data-a=screen], [data-a=rclick]')) e.preventDefault(); });
 $('bar').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const a = b.dataset.a;
-  if (a === 'kbd') { kbd.focus(); kbd.click(); }
-  if (a === 'win') send({ t: 'combo', k: 'win' });
+  if (a === 'kbd') { closeClip(); kbd.focus(); kbd.click(); }
+  if (a === 'keys') { const k = $('keys'); closeClip(); k.hidden = !k.hidden; b.classList.toggle('on', !k.hidden); if (k.hidden) [...armed].forEach((m) => arm(m, false)); }
+  // (its sheet takes the place of the special keys)
+  if (a === 'clip') { if ($('clip').hidden) { if (!$('keys').hidden) document.querySelector('[data-a=keys]').click(); clipSay(''); $('clip').hidden = false; } else closeClip(); }
   if (a === 'screen') send({ t: 'screen' });
-  if (a === 'esc') { send({ t: 'kd', c: 'Escape', k: 'Escape' }); send({ t: 'ku', c: 'Escape', k: 'Escape' }); }
   if (a === 'rclick') { rightNext = !rightNext; b.classList.toggle('on', rightNext); }
-  if (a === 'fs') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
-  if (a === 'quit') { send({ t: 'bye' }); fail(t('ended')); }
+  if (a === 'fs') {
+    if (document.fullscreenElement) document.exitFullscreen();
+    // (in full screen, Chrome and Edge can also leave Esc, Alt+Tab and the Windows key to the PC)
+    else document.documentElement.requestFullscreen().then(() => navigator.keyboard && navigator.keyboard.lock && navigator.keyboard.lock()).catch(() => {});
+  }
+  if (a === 'quit') { send({ t: 'bye' }); fail(t('ended'), true, true); }
 });
+if (!document.documentElement.requestFullscreen) $('full').hidden = true; // iPhone: no such thing for a page
 // the bar fades while the pointer is on the screen (PC)
 let barTimer = 0;
 view.addEventListener('mousemove', () => { $('bar').classList.add('dim'); clearTimeout(barTimer); barTimer = setTimeout(() => $('bar').classList.remove('dim'), 1500); });
 
 // tests: the state of the page
-window.__viewer = () => ({ linked: !!(S && S.linked), w: remote.w, h: remote.h, status: $('status').textContent, waiting: !$('wait').hidden, wait: $('waittext').textContent });
+window.__viewer = () => ({ linked: !!(S && S.linked), w: remote.w, h: remote.h, status: $('status').textContent, waiting: !$('wait').hidden, wait: $('waittext').textContent, coming: !!again && !(S && S.linked), covered: !$('covered').hidden, shown: remote.shown });
+// tests: the link is cut, as when the network goes away
+window.__cut = () => { if (S && S.pc) { const pc = S.pc; pc.onconnectionstatechange = null; pc.close(); lost(); } };
 
 // the QR code of the PC: #<ID>.<code>  (after #, so it never reaches the server)
 (() => {

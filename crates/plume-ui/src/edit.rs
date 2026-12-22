@@ -15,7 +15,7 @@ use windows::{
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F2, VK_F4, VK_RETURN, VK_TAB, VK_UP},
+            Input::KeyboardAndMouse::{SetFocus, VK_DOWN, VK_ESCAPE, VK_F2, VK_F4, VK_RETURN, VK_TAB, VK_UP},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
@@ -28,6 +28,7 @@ pub(super) const WM_APP_EDIT_BLUR: u32 = WM_APP + 3;
 const EM_SETSEL: u32 = 0x00B1;
 const EM_GETSEL: u32 = 0x00B0;
 const EM_REPLACESEL: u32 = 0x00C2;
+const EM_SETLIMITTEXT: u32 = 0x00C5;
 const EM_SETMARGINS: u32 = 0x00D3;
 const EM_SETCUEBANNER: u32 = 0x1501;
 const EM_SETPASSWORDCHAR: u32 = 0x00CC;
@@ -288,11 +289,12 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, i
 
 unsafe fn edit_proc_inner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, multiline: usize) -> LRESULT {
     unsafe {
-        let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
         let multiline = multiline != 0;
         match msg {
             WM_KEYDOWN => {
                 let vk = wp.0 as u16;
+                // (AltGr, which Windows says is Ctrl+Alt, writes a character: "ą" is AltGr+A on a Polish keyboard)
+                let ctrl = super::window::mods_for(vk).ctrl;
                 // sur plusieurs lignes, Entrée et les flèches servent au texte : seuls Échap, Tab et Ctrl+Entrée sortent
                 let leaves = if multiline {
                     vk == VK_ESCAPE.0 || vk == VK_TAB.0 || (vk == VK_RETURN.0 && ctrl)
@@ -367,6 +369,8 @@ impl Edit {
             .ok()?;
             let _ = SetWindowSubclass(hwnd, Some(edit_proc), 1, multiline as usize);
             SendMessageW(hwnd, EM_SETMARGINS, Some(WPARAM(3)), Some(LPARAM(0)));
+            // (0: as long as Windows allows. Without it nothing can be typed in a text over 32,767 characters)
+            SendMessageW(hwnd, EM_SETLIMITTEXT, Some(WPARAM(0)), Some(LPARAM(0)));
             Some(Edit {
                 hwnd,
                 font: Cell::new(HFONT::default()),

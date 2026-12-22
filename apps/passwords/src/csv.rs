@@ -1,5 +1,6 @@
 //! Importing the CSV files that browsers and other vaults export: Chrome, Edge, Brave, Opera, Firefox, Bitwarden,
-//! Plume Web. The columns are found by their names, whatever their order.
+//! KeePass and KeePassXC, LastPass, 1Password, Dashlane, Proton Pass, NordPass, Plume Web. The columns are found by their
+//! names, whatever their order; what a column holds that has no place here goes to the notes, under its name.
 
 use crate::vault::{Entry, Kind};
 
@@ -48,24 +49,57 @@ pub struct Imported {
     pub skipped: usize,
 }
 
+/// Columns that say nothing of use to a person (dates, numbers of the program that wrote the file).
+const TECHNICAL: [&str; 21] = [
+    "httprealm",
+    "formactionorigin",
+    "guid",
+    "id",
+    "uuid",
+    "timecreated",
+    "timelastused",
+    "timepasswordchanged",
+    "reprompt",
+    "archived",
+    "createtime",
+    "modifytime",
+    "created",
+    "modified",
+    "last modified",
+    "icon",
+    "lastused",
+    "last used",
+    "autofill",
+    "shared",
+    "deleted",
+];
+
 /// The entries of a password CSV, or None if the columns are not recognized.
 pub fn parse(text: &str) -> Option<Imported> {
     let rows = rows(text);
     let head: Vec<String> = rows.first()?.iter().map(|h| h.trim().to_ascii_lowercase()).collect();
-    let col = |names: &[&str]| head.iter().position(|h| names.contains(&h.as_str()));
+    // (the first name of the list that the file has)
+    let col = |names: &[&str]| names.iter().find_map(|n| head.iter().position(|h| h == n));
     let c_url = col(&["url", "login_uri", "website", "origin", "web site", "uri"]);
-    let c_user = col(&["username", "login_username", "user", "login", "email", "user name"]);
+    let c_user = col(&["username", "login_username", "user", "login", "user name", "login name", "email"]);
+    // Proton Pass has both: the address is the user name of the logins without one
+    let c_email = col(&["email"]).filter(|c| Some(*c) != c_user);
     let c_pw = col(&["password", "login_password"]);
-    let c_name = col(&["name", "title"]);
-    let c_note = col(&["note", "notes", "extra", "comment"]);
-    let c_totp = col(&["login_totp", "totp", "otp", "otpauth"]);
-    let c_folder = col(&["folder", "grouping", "group"]);
+    let c_name = col(&["name", "title", "account"]);
+    let c_note = col(&["note", "notes", "extra", "comment", "comments"]);
+    let c_totp = col(&["login_totp", "totp", "otp", "otpauth", "otpsecret", "otpurl"]);
+    let c_folder = col(&["folder", "grouping", "group", "category", "vault"]);
     let c_fav = col(&["favorite", "fav"]);
     let c_type = col(&["type"]);
     // Bitwarden's custom fields ("PIN: 1234", one per line): kept in the notes, never dropped
     let c_fields = col(&["fields"]);
-    // Bitwarden puts all the addresses of a login in this one cell, separated by commas (a browser's "url" holds one)
-    let several_urls = c_url.is_some_and(|i| head[i] == "login_uri");
+    // Bitwarden and Proton Pass put all the addresses of a login in this one cell, separated by commas (a browser's "url"
+    // holds one)
+    let several_urls = c_url.is_some_and(|i| head[i] == "login_uri") || head.iter().any(|h| h == "vault");
+    // what is left has no place of its own here
+    let known = [c_url, c_user, c_email, c_pw, c_name, c_note, c_totp, c_folder, c_fav, c_type, c_fields];
+    let others: Vec<usize> =
+        (0..head.len()).filter(|i| !known.contains(&Some(*i)) && !head[*i].is_empty() && !TECHNICAL.contains(&head[*i].as_str())).collect();
     // a password column, or Bitwarden's layout (which also holds notes)
     if c_pw.is_none() && c_type.is_none() {
         return None;
@@ -75,13 +109,17 @@ pub fn parse(text: &str) -> Option<Imported> {
     let mut out = Imported { entries: vec![], folders: vec![], skipped: 0 };
     for r in &rows[1..] {
         let kind = match get(r, c_type).to_ascii_lowercase().as_str() {
-            "note" | "securenote" => Kind::Note,
-            "card" => Kind::Card,
-            "" | "login" => Kind::Login,
+            "note" | "securenote" | "secure_note" => Kind::Note,
+            "card" | "creditcard" | "credit_card" => Kind::Card,
+            // (LastPass marks its notes by this address)
+            _ if get(r, c_url) == "http://sn" => Kind::Note,
             _ => Kind::Login,
         };
         let mut e = Entry::new(kind);
         e.url = get(r, c_url);
+        if e.url == "http://sn" {
+            e.url.clear();
+        }
         // the first address is the login's; the others are kept in the notes, after what the row has there
         let mut more_urls = String::new();
         if several_urls && e.url.contains(',') {
@@ -90,6 +128,10 @@ pub fn parse(text: &str) -> Option<Imported> {
             more_urls = urls.get(1..).unwrap_or_default().join("\n");
         }
         e.username = get(r, c_user);
+        let mut email = get(r, c_email);
+        if e.username.is_empty() {
+            e.username = std::mem::take(&mut email);
+        }
         // passwords keep their spaces: they are part of them
         e.password = c_pw.and_then(|i| r.get(i)).cloned().unwrap_or_default();
         e.notes = c_note.and_then(|i| r.get(i)).cloned().unwrap_or_default();
@@ -129,6 +171,21 @@ pub fn parse(text: &str) -> Option<Imported> {
             }
             e.notes.push_str(&more_urls);
         }
+        let mut more: Vec<String> = others
+            .iter()
+            .filter_map(|i| Some((*i, r.get(*i)?.trim())))
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(i, v)| format!("{}: {v}", rows[0][i].trim().trim_start_matches('\u{feff}')))
+            .collect();
+        if !email.is_empty() && email != e.username {
+            more.insert(0, email);
+        }
+        if !more.is_empty() {
+            if !e.notes.is_empty() {
+                e.notes += "\n\n";
+            }
+            e.notes.push_str(&more.join("\n"));
+        }
         if !e.folder.is_empty() && !out.folders.contains(&e.folder) {
             out.folders.push(e.folder.clone());
         }
@@ -137,9 +194,44 @@ pub fn parse(text: &str) -> Option<Imported> {
     Some(out)
 }
 
-/// Is this entry already in the vault (same address host, same user name, same password)?
+/// Is this entry already in the vault: same address host, same user name, same password? Without an address the names
+/// must be the same too, and two different 2FA keys make two logins. A note: same name, same text.
 pub fn same_login(a: &Entry, b: &Entry) -> bool {
-    a.kind == Kind::Login && b.kind == Kind::Login && host_of(&a.url) == host_of(&b.url) && a.username == b.username && a.password == b.password
+    let name = |e: &Entry| e.title.trim().to_lowercase();
+    if a.kind == Kind::Note && b.kind == Kind::Note {
+        return name(a) == name(b) && a.notes == b.notes;
+    }
+    let (ha, hb) = (host_of(&a.url), host_of(&b.url));
+    a.kind == Kind::Login
+        && b.kind == Kind::Login
+        && ha == hb
+        && (!ha.is_empty() || name(a) == name(b))
+        && a.username == b.username
+        && a.password == b.password
+        && (a.totp.is_empty() || b.totp.is_empty() || a.totp == b.totp)
+}
+
+/// `new` is the same login as `kept`: what only it has goes to `kept` (2FA key, notes, folder, favorite), so nothing of
+/// the file is lost. True: something was added.
+pub fn complete(kept: &mut Entry, new: &Entry) -> bool {
+    let mut more = false;
+    let mut fill = |to: &mut String, from: &String| {
+        if to.is_empty() && !from.is_empty() {
+            to.clone_from(from);
+            more = true;
+        }
+    };
+    fill(&mut kept.totp, &new.totp);
+    fill(&mut kept.notes, &new.notes);
+    fill(&mut kept.folder, &new.folder);
+    if !kept.notes.contains(&new.notes) {
+        kept.notes += "\n\n";
+        kept.notes.push_str(&new.notes);
+        more = true;
+    }
+    more |= new.favorite && !kept.favorite;
+    kept.favorite |= new.favorite;
+    more
 }
 
 #[cfg(test)]
@@ -223,6 +315,71 @@ mod tests {
         // a browser's single address keeps its commas
         let r = parse("name,url,username,password\nX,\"https://x.example/a,b\",me,pw\n").unwrap();
         assert_eq!(r.entries[0].url, "https://x.example/a,b");
+    }
+
+    /// The files of the other password managers: each thing in its place, and what has none here in the notes.
+    #[test]
+    fn other_password_managers() {
+        let one = |t: &str| parse(t).unwrap().entries.remove(0);
+        let e = one(
+            "\"Group\",\"Title\",\"Username\",\"Password\",\"URL\",\"Notes\",\"TOTP\",\"Icon\",\"Last Modified\",\"Created\"\n\"Root/Web\",\"Shop\",\"me\",\"pw\",\"https://s.test\",\"n\",\"otpauth://totp/x?secret=GEZDGNBV\",\"0\",\"2026-01-01\",\"2026-01-01\"\n",
+        );
+        assert_eq!((e.folder.as_str(), e.title.as_str(), e.notes.as_str()), ("Root/Web", "Shop", "n"), "KeePassXC");
+        assert!(e.totp.starts_with("otpauth://"));
+        // KeePass 2
+        let e = one("\"Account\",\"Login Name\",\"Password\",\"Web Site\",\"Comments\"\n\"Shop\",\"me\",\"pw\",\"https://s.test\",\"n\"\n");
+        assert_eq!((e.title.as_str(), e.username.as_str(), e.url.as_str(), e.notes.as_str()), ("Shop", "me", "https://s.test", "n"));
+        // LastPass and its notes
+        let r =
+            parse("url,username,password,totp,extra,name,grouping,fav\nhttps://s.test,me,pw,GEZDGNBV,n,Shop,Work,1\nhttp://sn,,,,the code,Safe,,0\n").unwrap();
+        assert!(r.entries[0].favorite && r.entries[0].folder == "Work" && r.entries[0].notes == "n");
+        assert_eq!((r.entries[1].kind, r.entries[1].url.as_str(), r.entries[1].notes.as_str()), (Kind::Note, "", "the code"));
+        // 1Password
+        let e = one("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nShop,https://s.test,me,pw,,true,false,home;money,n\n");
+        assert!(e.favorite && e.notes == "n\n\nTags: home;money", "{}", e.notes);
+        // Dashlane, with a second user name
+        let e = one(
+            "username,username2,username3,title,password,note,url,category,otpUrl\nme,me@s.test,,Shop,pw,n,https://s.test,Shopping,otpauth://totp/x?secret=GEZDGNBV\n",
+        );
+        assert_eq!((e.username.as_str(), e.folder.as_str(), e.notes.as_str()), ("me", "Shopping", "n\n\nusername2: me@s.test"));
+        assert!(e.totp.starts_with("otpauth://"));
+        // Proton Pass: an address and a user name, or only an address
+        let t = "type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\n\
+                 login,Shop,\"https://s.test, https://pay.test\",me@s.test,me,pw,n,,1,2,Personal\nlogin,Other,https://o.test,me@o.test,,pw,,,1,2,Personal\n";
+        let r = parse(t).unwrap();
+        assert_eq!(
+            (r.entries[0].username.as_str(), r.entries[0].url.as_str(), r.entries[0].notes.as_str()),
+            ("me", "https://s.test", "n\n\nhttps://pay.test\n\nme@s.test")
+        );
+        assert_eq!((r.entries[1].username.as_str(), r.entries[1].notes.as_str(), r.entries[1].folder.as_str()), ("me@o.test", "", "Personal"));
+        // NordPass: a card keeps its number, in the notes
+        let e = one("name,url,additional_urls,username,password,note,cardholdername,cardnumber,type\nMy card,,,,,,Test Person,4242,credit_card\n");
+        assert_eq!((e.kind, e.notes.as_str()), (Kind::Card, "cardholdername: Test Person\ncardnumber: 4242"));
+    }
+
+    /// Two logins without an address are the same only under the same name, and what the file knows more goes to the login
+    /// already there.
+    #[test]
+    fn nothing_of_the_file_is_lost_as_already_there() {
+        let e = |title: &str, url: &str, totp: &str, notes: &str| Entry {
+            title: title.into(),
+            url: url.into(),
+            username: "me".into(),
+            password: "same".into(),
+            totp: totp.into(),
+            notes: notes.into(),
+            ..Entry::new(Kind::Login)
+        };
+        assert!(!same_login(&e("Router", "", "", ""), &e("Safe", "", "", "")));
+        assert!(same_login(&e("Router", "", "", ""), &e("router ", "", "", "")));
+        assert!(same_login(&e("A", "https://a.test/x", "", ""), &e("B", "https://www.a.test", "KEY", "")));
+        assert!(!same_login(&e("A", "https://a.test", "KEY", ""), &e("A", "https://a.test", "OTHER", "")));
+        let mut kept = e("A", "https://a.test", "", "mine");
+        assert!(complete(&mut kept, &e("A", "https://a.test", "KEY", "theirs")));
+        assert_eq!((kept.totp.as_str(), kept.notes.as_str()), ("KEY", "mine\n\ntheirs"));
+        // the same file again: nothing more
+        assert!(!complete(&mut kept, &e("A", "https://a.test", "KEY", "theirs")));
+        assert_eq!(kept.notes, "mine\n\ntheirs");
     }
 
     /// Reading a CSV file must not leave its passwords in memory given back to Windows.

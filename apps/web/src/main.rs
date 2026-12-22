@@ -5,9 +5,13 @@
 
 mod adblock;
 mod bicon;
+mod bookfile;
 mod defbrowser;
 mod devtools;
+mod dlwatch;
+mod engine;
 mod ext;
+mod extupd;
 mod feats07;
 mod frames;
 mod guard;
@@ -16,19 +20,25 @@ mod i18n;
 mod i18n_more;
 mod import;
 mod look07;
+mod marks;
 mod media;
 mod perf;
 mod popups;
 mod priv07;
 mod pwgen;
+mod recover;
+mod search;
 mod settings;
 mod setup;
 mod site07;
 mod sqlite;
+mod store;
 mod tabs07;
 mod tools07;
+mod ubol;
 mod update;
 mod vault;
+mod zoom;
 
 use serde_json::{Value, json};
 use std::sync::RwLock;
@@ -53,9 +63,9 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler, BrowserExtensionEnableCompletedHandler,
     BrowserExtensionRemoveCompletedHandler, BytesReceivedChangedEventHandler, ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler,
     FaviconChangedEventHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, HistoryChangedEventHandler,
-    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, NavigationStartingEventHandler, ProfileAddBrowserExtensionCompletedHandler,
-    ProfileGetBrowserExtensionsCompletedHandler, SourceChangedEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler,
-    WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, NavigationStartingEventHandler, ProcessFailedEventHandler,
+    ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler, SourceChangedEventHandler, StateChangedEventHandler,
+    TrySuspendCompletedHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
 };
 use windows::{
     Win32::{
@@ -114,22 +124,11 @@ const SIDE_PANEL_JS: &str = r#"(() => {
   try { if (chrome.sidePanel) Object.assign(chrome.sidePanel, { open: ask }); else Object.defineProperty(chrome, 'sidePanel', { value: api, configurable: true }); } catch (e) {}
 })();"#;
 
-fn search_url(engine: &str) -> &'static str {
-    match engine {
-        "bing" => "https://www.bing.com/search?q=",
-        "ddg" => "https://duckduckgo.com/?q=",
-        "brave" => "https://search.brave.com/search?q=",
-        "ecosia" => "https://www.ecosia.org/search?q=",
-        "qwant" => "https://www.qwant.com/?q=",
-        _ => "https://www.google.com/search?q=",
-    }
-}
-
 /// Données de profil hors registre ; tous les réglages viennent de src/settings.json (module settings).
 fn defaults() -> Value {
     json!({
         "onboarded": false, "name": "", "mode": "full", "allow": [], "dark": [], "light": [], "never": [],
-        "readerSize": 20, "readerTheme": "auto",
+        "readerSize": 20, "readerTheme": "auto", "zooms": {},
     })
 }
 
@@ -160,6 +159,7 @@ enum Cmd {
     Zen,
     Fullscreen,
     Space(usize),
+    Zoom0,
 }
 
 /// Origine d'un raccourci clavier : l'interface d'une fenêtre ou un onglet.
@@ -220,6 +220,10 @@ pub(crate) enum Ev {
     Remote(u32, String),
     /// Fenêtre déplacée à la souris : (fenêtre, fin du déplacement). Sert quand c'est son seul onglet qu'on tire.
     Moving(u32, bool),
+    /// A process behind a view stopped or froze (engine.rs); the number tells which engine the view belongs to
+    Fall(Who, engine::Fall, u32),
+    /// Windows is closing the session: everything is saved now
+    Ending,
 }
 
 /// Nouvelle fenêtre demandée par une page : la vue créée (pas encore chargée) revient par `tx` et devient
@@ -248,9 +252,14 @@ static POLLER: AtomicBool = AtomicBool::new(false);
 type DlWait = (ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral, ICoreWebView2DownloadOperation, Value);
 
 thread_local! {
-    /// Téléchargements en cours (objets COM, thread UI uniquement).
-    static DLS: RefCell<HashMap<u32, ICoreWebView2DownloadOperation>> = RefCell::new(HashMap::new());
+    /// Téléchargements en cours (objets COM, thread UI uniquement) : l'opération suivie est la dernière. Celles d'avant une
+    /// coupure (`dl_resumed`) sont gardées avec elle : les relâcher fait taire la nouvelle.
+    static DLS: RefCell<HashMap<u32, Vec<ICoreWebView2DownloadOperation>>> = RefCell::new(HashMap::new());
     static DL_WAIT: RefCell<HashMap<u32, DlWait>> = RefCell::new(HashMap::new());
+    /// Téléchargements coupés au dernier passage de `dl_give_up`.
+    static DL_CUT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    /// Downloads just told to go on: the engine may announce one again as a new one (`dl_resumed`).
+    static DL_GO: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 pub static DL_ID: AtomicU32 = AtomicU32::new(0);
 /// Demander où enregistrer chaque fichier (réglage dlAsk), lu par l'événement DownloadStarting.
@@ -302,12 +311,22 @@ struct Tab {
     /// l'adresse vient d'un document affiché (false : onglet ouvert par window.open, rien n'est encore chargé ;
     /// la barre montre alors about:blank, jamais l'adresse demandée)
     committed: bool,
+    /// last address the page announced (`url` already holds the next one when the person types an address)
+    shown: String,
     /// numéro du document affiché (change à chaque nouveau document) : un remplissage différé vise ce document-là
     nav: u64,
     /// identifiants à enregistrer proposés par la page de cet onglet (« Enregistrer le mot de passe ? »)
     pend_pw: Option<Value>,
     /// page de blocage du mode focus : l'onglet garde l'adresse du site en pause
     focus_url: Option<String>,
+    /// id WebView2 du script de configuration de la vue (un seul par vue, remplacé à chaque changement)
+    cfg_js: String,
+    /// the process of its page stopped: loaded again when the tab is on screen (engine.rs)
+    dead: bool,
+    /// when its page last stopped while it was on screen
+    fell: Option<Instant>,
+    /// the zoom Plume gave its view (zoom.rs): another one comes from the person
+    zoom: f64,
 }
 
 impl Tab {
@@ -343,9 +362,37 @@ impl Tab {
             asked: vec![],
             bad_cert: None,
             committed: true,
+            shown: String::new(),
             nav: 0,
             pend_pw: None,
             focus_url: None,
+            cfg_js: String::new(),
+            dead: false,
+            fell: None,
+            zoom: 1.0,
+        }
+    }
+
+    /// Its page is gone: nothing plays, loads or waits in it any more.
+    fn still(&mut self) {
+        self.loading = false;
+        self.audio = 0;
+        self.speaking = false;
+        self.dirty = false;
+        self.call = false;
+        self.pip = false;
+        self.ram = 0;
+    }
+
+    /// The tab as `closed` keeps it, for "Reopen closed tab" (nothing for an empty or InPrivate one).
+    fn to_reopen(&self) -> Option<Value> {
+        (!self.url.is_empty() && !self.private).then(|| json!({"u": self.url, "t": self.title, "f": self.fav}))
+    }
+
+    /// Le mot de passe tapé en attente d'« Enregistrer » est oublié (et effacé de la mémoire).
+    fn forget_pw(&mut self) {
+        if let Some(mut p) = self.pend_pw.take() {
+            vault::wipe(&mut p);
         }
     }
 
@@ -385,6 +432,8 @@ struct WinReq {
     active: usize,
     /// coin haut-gauche voulu (onglet lâché hors de la bande) ; sinon décalé de la fenêtre courante
     pos: Option<tao::dpi::PhysicalPosition<i32>>,
+    /// espace affiché par la fenêtre restaurée
+    space: u32,
 }
 
 struct App {
@@ -410,7 +459,6 @@ struct App {
     notes: Option<Value>,
     others: Vec<Win>,
     want_window: Vec<WinReq>,
-    /// Fenêtres popup ouvertes par les pages (connexion…), hors des fenêtres de Plume
     /// Fenêtres popup ouvertes par les pages (connexion…), hors des fenêtres de Plume : (fenêtre, vue, ligne
     /// d'adresse en lecture seule)
     popwins: Vec<(Window, WebView, isize)>,
@@ -458,12 +506,18 @@ struct App {
     rate: guard::Rate,
     /// extension téléchargée qui attend l'accord de la personne (barre « Ajouter … ? ») : son dossier
     ext_pending: Option<PathBuf>,
+    /// new versions of the extensions of the store (extupd.rs)
+    ext_upd: extupd::Check,
+    /// extension being added (its final folder): the installed copy waits in `<folder>.old` for WebView2's answer
+    ext_swap: Option<PathBuf>,
     pw_hosts: Vec<String>,
     pw_used: Instant,
     exts: Vec<Value>,
     ext_meta: Value,
     ext_dir: PathBuf,
     ext_on: bool,
+    /// uBlock Origin Lite by default (ubol.rs)
+    ubol_run: ubol::Run,
     eco: bool,
     ui_h: f64,
     side_w: f64,
@@ -499,6 +553,15 @@ struct App {
     next_opener: u32,
     /// pages d'onglets fermés gardées (cachées) jusqu'à la fin de leurs téléchargements : (fenêtre, onglet, vue)
     dl_keep: Vec<(u32, u32, WebView)>,
+    /// what Plume Web has to say above the page until it is read, the first one shown: {k, …} (`renderNote` in app.js)
+    bars: Vec<Value>,
+    /// tabs of a session that ended badly and are not open: offered until the person answers
+    lost: Vec<Value>,
+    engine: engine::State,
+    /// a save is already on its way (`save_soon`)
+    soon: Cell<bool>,
+    /// Windows is closing the session and everything is saved (priv07.rs, `session_ends`)
+    ending: bool,
     _ctx: WebContext,
 }
 
@@ -536,6 +599,8 @@ fn main() {
     let single = defbrowser::single_argument();
     let args: Vec<String> = if single.is_some() { vec![] } else { std::env::args().skip(1).collect() };
     let flag = |f: &str| args.iter().any(|a| a == f);
+    // started by a Plume Web that closes itself (`--restarted=<its process>`)
+    let restarted = args.iter().find_map(|a| a.strip_prefix("--restarted")).map(|a| a.trim_start_matches('=').parse::<u32>().ok());
     // Lancé par PlumeSetup.exe ou par Paramètres › Applications : rien d'autre à faire
     if flag("--register") {
         std::process::exit(if setup::register(flag("--desktop")) { 0 } else { 1 });
@@ -547,15 +612,20 @@ fn main() {
     // un seul démarrage à la fois par profil : si un autre Plume démarre, on attend que sa fenêtre soit prête
     let start = defbrowser::start_lock();
     // Plume déjà ouvert sur ce profil : il ouvre le lien (ou passe au premier plan) et ce lancement s'arrête
-    if !flag("--restarted") && defbrowser::hand_off(cli_url.as_deref().unwrap_or("")) {
+    if restarted.is_none() && defbrowser::hand_off(cli_url.as_deref().unwrap_or("")) {
         return;
     }
     setup::mark_running();
-    if setup::installed() {
-        std::thread::spawn(setup::cleanup);
-    }
-    if flag("--restarted") {
-        std::thread::sleep(Duration::from_millis(1500)); // laisse l'ancienne instance libérer le profil
+    std::thread::spawn(|| {
+        import::sweep();
+        if setup::installed() {
+            setup::cleanup();
+        }
+    });
+    match restarted {
+        Some(Some(pid)) => engine::wait_for_end(pid), // l'ancienne instance a fini d'écrire et libère le profil
+        Some(None) => std::thread::sleep(Duration::from_millis(1500)),
+        None => {}
     }
 
     let dir = std::env::var("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Plume")).unwrap_or_else(|_| std::env::temp_dir().join("Plume"));
@@ -564,7 +634,19 @@ fn main() {
         let _ = std::fs::create_dir_all(d);
     }
     let file = dir.join("plume.json");
-    let saved: Value = std::fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()).unwrap_or(json!({}));
+    let (mut saved, mut origin) = store::state(&file);
+    // held by another program: nothing is known of what is in it, so nothing starts without the person's choice
+    while origin == store::Origin::Held {
+        i18n::set("auto");
+        let msg = i18n::tr(
+            "Plume Web can't read its data file (plume.json): another program is using it.\n\nTry again, or continue without your tabs, favorites and settings? They stay in the file, and nothing you change this time will be kept.",
+        );
+        match unsafe { MessageBoxW(None, &HSTRING::from(msg), w!("Plume"), MB_CANCELTRYCONTINUE | MB_ICONWARNING | MB_SETFOREGROUND) } {
+            IDTRYAGAIN => (saved, origin) = store::state(&file),
+            IDCONTINUE => break,
+            _ => return,
+        }
+    }
     let mut cfg = defaults();
     if let (Some(c), Some(s)) = (cfg.as_object_mut(), saved["cfg"].as_object()) {
         for (k, v) in s {
@@ -577,6 +659,9 @@ fn main() {
     if saved["cfg"].is_null() {
         cfg["cfgV"] = json!(settings::SCHEMA); // premier lancement : rien à migrer
     }
+    if origin == store::Origin::Held {
+        cfg["onboarded"] = json!(true); // somebody known, whose settings cannot be read this time: no first-run page
+    }
     settings::migrate(&mut cfg);
     i18n::set(cfg["lang"].as_str().unwrap_or("auto"));
     let eco = args.iter().any(|a| a == "--eco") || cfg["eco"].as_bool().unwrap_or(false);
@@ -587,7 +672,7 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    let window = make_window(&event_loop, None, theme_of(&cfg) != "light", &proxy, 1);
+    let window = make_window(&event_loop, None, theme_of(&cfg) != "light", &proxy, 1).expect("window");
 
     let mut ctx = WebContext::new(Some(dir.clone()));
 
@@ -605,15 +690,26 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
     if eco {
         flags.push_str(" --enable-low-end-device-mode --renderer-process-limit=2 --disable-gpu-compositing");
     }
+    engine::wait_for_profile(&dir);
     priv07::doh_prefs(&dir, &cfg); // DNS sécurisé (#25) : réglage du moteur, lu à son démarrage
-    App::cont_gc(&dir, &cfg);
+    // (only on a list of containers that is surely the latest: their data cannot be made again)
+    if origin == store::Origin::File {
+        App::cont_gc(&dir, &cfg);
+    }
 
-    let base = WebViewBuilder::new_with_web_context(&mut ctx).with_additional_browser_args(&flags).with_browser_extensions_enabled(ext_on);
-    let ui = build_ui(&window, base, &proxy, 1);
+    ext::recover(&dir.join("extensions")); // an extension's addition cut short: the installed copy as it was
+    ubol::apply_staged(&dir.join("extensions")); // a new uBOL version waiting, before WebView2 loads it
+    extupd::apply_staged(&dir.join("extensions")); // the same for the extensions of the store
+    let made = engine::start(window.hwnd(), || {
+        let base = WebViewBuilder::new_with_web_context(&mut ctx).with_additional_browser_args(&flags).with_browser_extensions_enabled(ext_on);
+        build_ui(&window, base, &proxy, 1)
+    });
+    // the person gave up: Plume Web closes, its files as they were
+    let Some(ui) = made else { return };
     let env = ui.environment();
     let list = |k: &str| saved[k].as_array().cloned().unwrap_or_default();
     let ext_dir = dir.join("extensions");
-    let ext_meta = std::fs::read_to_string(ext_dir.join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
+    let ext_meta = ext::load_meta(&ext_dir);
 
     let mut app = App {
         window,
@@ -667,10 +763,13 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         asks: guard::Asks::default(),
         rate: guard::Rate::default(),
         ext_pending: None,
+        ext_upd: Default::default(),
+        ext_swap: None,
         pw_hosts: strs(&saved["pwhosts"]),
         pw_used: Instant::now(),
         exts: vec![],
         ext_meta,
+        ubol_run: ubol::Run::new(&ext_dir),
         ext_dir,
         ext_on,
         eco,
@@ -688,7 +787,7 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         drag_tab: None,
         tab_over: None,
         boot: cfg.clone(),
-        stats: std::fs::read_to_string(dir.join("stats.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({"days": {}})),
+        stats: tabs07::load_json("stats.json", json!({"days": {}})),
         stats_dirty: false,
         batt: false,
         metered: false,
@@ -698,10 +797,22 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         is_default: defbrowser::is_default(),
         next_opener: 0,
         dl_keep: vec![],
+        bars: vec![],
+        lost: vec![],
+        engine: engine::State::new(flags),
+        soon: Cell::new(false),
+        ending: false,
         cfg,
         _ctx: ctx,
     };
+    match origin {
+        store::Origin::Backup => app.bar(json!({"k": "backup"})),
+        store::Origin::Lost => app.bar(json!({"k": "broken"})),
+        store::Origin::Held => app.bar(json!({"k": "held"})),
+        _ => {}
+    }
     app.apply_profile();
+    app.clear_pending(); // clearing left unfinished at the last exit: done now, before any page loads
     let _ = app.ui.zoom(app.ui_scale());
     app.sync_lite();
     app.update_power();
@@ -713,41 +824,24 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
 
     // Session précédente : onglets restaurés "endormis" (0 Mo) sauf l'actif ; ceux des autres espaces sont rangés
     app.x.space = if app.cfg["spaces"] == true { saved["space"].as_u64().unwrap_or(0) as u32 } else { 0 };
-    if app.cfg["restore"].as_bool().unwrap_or(true) {
-        for t in list("session") {
-            let u = str_of(&t["u"]);
-            if !u.is_empty() {
-                let id = app.next();
-                let mut tab = Tab::new(id, u, str_of(&t["t"]), str_of(&t["f"]));
-                tab.group = t["g"].as_u64().unwrap_or(0) as u32;
-                tab.pinned = t["pin"] == true;
-                tab.lv = t["lv"].as_u64().unwrap_or_else(now_ms);
-                let c = t["c"].as_u64().unwrap_or(0) as u32;
-                tab.cont = if app.cont_ok(c) { c } else { 0 };
-                let sp = if app.cfg["spaces"] == true { t["sp"].as_u64().unwrap_or(0) as u32 } else { 0 };
-                if sp == app.x.space {
-                    app.tabs.push(tab);
-                } else {
-                    match app.x.stash.iter_mut().find(|s| s.0 == sp) {
-                        Some(s) => s.1.push(tab),
-                        None => app.x.stash.push((sp, vec![tab], 0)),
-                    }
-                }
-            }
-        }
+    let restore = app.cfg["restore"].as_bool().unwrap_or(true);
+    let falls = recover::opened(&dir, restarted.is_some());
+    if restore {
+        app.put_tabs(&list("session"));
     }
-    app.groups.retain(|g| app.tabs.iter().any(|t| t.group as u64 == g["id"].as_u64().unwrap_or(0)));
+    app.recover(falls, restore, &saved);
     let restored_active = saved["active"].as_u64().unwrap_or(0) as usize;
     match cli_url {
         Some(u) => {
             let u = app.open_arg(&u);
             app.new_tab(Some(u), true, false)
         }
-        None if !app.tabs.is_empty() => app.activate(restored_active.min(app.tabs.len() - 1)),
+        // two bad ends in a row right after the start: a restored page may be the cause, so none is loaded
+        None if !app.tabs.is_empty() && falls < 2 => app.activate(restored_active.min(app.tabs.len() - 1)),
         None => app.new_tab(None, true, false),
     }
     // autres fenêtres de la session précédente
-    if app.cfg["restore"].as_bool().unwrap_or(true) {
+    if restore {
         for w in list("windows") {
             let s = w["session"].as_array().cloned().unwrap_or_default();
             if !s.is_empty() {
@@ -758,6 +852,7 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
                     restore: s,
                     active: w["active"].as_u64().unwrap_or(0) as usize,
                     pos: None,
+                    space: w["space"].as_u64().unwrap_or(0) as u32,
                 });
             }
         }
@@ -824,7 +919,10 @@ AutofillServerCommunication,InterestFeedContentSuggestions \
         if app.quit {
             app.on_quit();
             app.vault.lock();
+            app.lost.clear(); // closed normally: the offer to bring them back ends here
             app.save();
+            store::flush(Duration::from_secs(10));
+            recover::closed();
             *flow = ControlFlow::Exit;
         }
     });
@@ -904,9 +1002,9 @@ impl App {
         let pos = req.pos.or_else(|| self.window.outer_position().ok().map(|p| tao::dpi::PhysicalPosition::new(p.x + 36, p.y + 36)));
         let wid = self.next_wid;
         self.next_wid += 1;
-        let window = make_window(target, pos, theme_of(&self.cfg) != "light", &self.proxy, wid);
-        let base = WebViewBuilder::new().with_environment(self.env.clone());
-        let ui = build_ui(&window, base, &self.proxy, wid);
+        let made = make_window(target, pos, theme_of(&self.cfg) != "light", &self.proxy, wid)
+            .and_then(|window| Some((build_ui(&window, WebViewBuilder::new().with_environment(self.env.clone()), &self.proxy, wid).ok()?, window)));
+        let Some((ui, window)) = made else { return self.window_failed(req) };
         let mut w = Win {
             ui,
             tabs: vec![],
@@ -937,21 +1035,98 @@ impl App {
             self.active = usize::MAX;
             self.activate(0);
         } else if !req.restore.is_empty() {
-            for t in &req.restore {
-                let id = self.next();
-                let mut tab = Tab::new(id, str_of(&t["u"]), str_of(&t["t"]), str_of(&t["f"]));
-                tab.group = t["g"].as_u64().unwrap_or(0) as u32;
-                tab.pinned = t["pin"] == true;
-                let c = t["c"].as_u64().unwrap_or(0) as u32;
-                tab.cont = if self.cont_ok(c) { c } else { 0 };
-                self.tabs.push(tab);
+            self.x.space = if self.cfg["spaces"] == true { req.space } else { 0 };
+            self.put_tabs(&req.restore);
+            match self.tabs.len() {
+                0 => self.new_tab(None, true, false),
+                n => self.activate(req.active.min(n - 1)),
             }
-            self.activate(req.active.min(self.tabs.len() - 1));
         } else {
             let p = req.private;
             self.new_tab(req.url, true, p);
         }
         self.window.set_focus(); // la nouvelle fenêtre passe devant
+    }
+
+    /// The window asked for could not be made: what it was to show stays in the current one.
+    fn window_failed(&mut self, req: WinReq) {
+        if let Some(t) = req.tab.filter(|t| t.private == self.private_win) {
+            self.tabs.push(t);
+            self.active = usize::MAX;
+            self.activate(self.tabs.len() - 1);
+        } else if !self.private_win {
+            self.put_tabs(&req.restore);
+            if let Some(u) = req.url.filter(|_| !req.private) {
+                self.new_tab(Some(u), true, false);
+            }
+        }
+        self.toast("win-fail");
+        self.push();
+    }
+
+    /// Tabs of a saved session, asleep: those of the space on screen in the window, the others with their space.
+    fn put_tabs(&mut self, list: &[Value]) {
+        let spaces = self.cfg["spaces"] == true;
+        for t in list {
+            let u = str_of(&t["u"]);
+            if u.is_empty() {
+                continue;
+            }
+            let id = self.next();
+            let mut tab = Tab::new(id, u, str_of(&t["t"]), str_of(&t["f"]));
+            tab.group = t["g"].as_u64().unwrap_or(0) as u32;
+            tab.pinned = t["pin"] == true;
+            tab.lv = t["lv"].as_u64().unwrap_or_else(now_ms);
+            let c = t["c"].as_u64().unwrap_or(0) as u32;
+            tab.cont = if self.cont_ok(c) { c } else { 0 };
+            // (a session kept by hand has no space: its tabs belong to the one on screen)
+            let sp = t["sp"].as_u64().filter(|_| spaces).map_or(self.x.space, |s| s as u32);
+            if sp == self.x.space {
+                self.tabs.push(tab);
+            } else {
+                match self.x.stash.iter_mut().find(|s| s.0 == sp) {
+                    Some(s) => s.1.push(tab),
+                    None => self.x.stash.push((sp, vec![tab], 0)),
+                }
+            }
+        }
+    }
+
+    /// Every tab: all windows, all their spaces.
+    fn every_tab(&self) -> impl Iterator<Item = &Tab> {
+        let here = self.tabs.iter().chain(self.x.stash.iter().flat_map(|s| s.1.iter()));
+        here.chain(self.others.iter().flat_map(|w| w.tabs.iter().chain(w.x.stash.iter().flat_map(|s| s.1.iter()))))
+    }
+
+    fn every_tab_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
+        let here = self.tabs.iter_mut().chain(self.x.stash.iter_mut().flat_map(|s| s.1.iter_mut()));
+        here.chain(self.others.iter_mut().flat_map(|w| w.tabs.iter_mut().chain(w.x.stash.iter_mut().flat_map(|s| s.1.iter_mut()))))
+    }
+
+    /// Kept for "Reopen closed tab", the last ones only.
+    fn keep_closed(&mut self, tabs: impl IntoIterator<Item = Value>) {
+        self.closed.extend(tabs);
+        let n = self.closed.len().saturating_sub(25);
+        self.closed.drain(..n);
+    }
+
+    /// Something to say above the page (engine back, tabs to restore…): shown in every window until it is closed.
+    fn bar(&mut self, b: Value) {
+        self.bars.retain(|x| x["k"] != b["k"]);
+        self.bars.push(b);
+        self.push_all();
+    }
+
+    /// Each window in turn as the current one, the one in use last.
+    fn in_every_window(&mut self, mut f: impl FnMut(&mut App)) {
+        for w in self.others.iter().map(|w| w.wid).chain([self.wid]).collect::<Vec<_>>() {
+            self.focus_win(w);
+            f(self);
+        }
+    }
+
+    fn push_all(&mut self) {
+        self.in_every_window(|app| app.push());
     }
 
     /// Ferme la fenêtre courante (la dernière ferme Plume).
@@ -973,11 +1148,9 @@ impl App {
                 moving.push((t.id, v));
             }
         }
-        for t in self.tabs.drain(..) {
-            if !t.url.is_empty() && !t.private {
-                self.closed.push(json!({"u": t.url, "t": t.title, "f": t.fav}));
-            }
-        }
+        let shut: Vec<Value> = self.x.stash.iter().flat_map(|s| s.1.iter()).chain(self.tabs.iter()).filter_map(Tab::to_reopen).collect();
+        self.keep_closed(shut);
+        self.tabs.clear();
         let gone = self.wid;
         let mut o = self.others.pop().unwrap();
         self.swap_fields(&mut o);
@@ -1106,12 +1279,15 @@ impl App {
         if to == self.wid || self.others.iter().find(|w| w.wid == to).is_none_or(|w| w.private_win != self.tabs[i].private) {
             return false;
         }
+        self.unsplit_from(id);
         let t = self.tabs.remove(i);
         if let Some(v) = &t.view {
             let _ = v.set_visible(false);
         }
         if self.tabs.is_empty() {
-            self.close_window();
+            if !self.show_stash() {
+                self.close_window();
+            }
         } else {
             let a = if i < self.active { self.active - 1 } else { self.active.min(self.tabs.len() - 1) };
             self.active = usize::MAX;
@@ -1140,7 +1316,20 @@ impl App {
     }
 
     fn to_url(&self, s: &str) -> String {
-        to_url(s, search_url(self.cfg["search"].as_str().unwrap_or("google")))
+        to_url(s, &self.search_template())
+    }
+
+    /// Modèle d'adresse du moteur choisi (search.rs) ; le moteur Plume suit le thème et l'accent de l'interface.
+    fn search_template(&self) -> String {
+        let dark = match theme_of(&self.cfg) {
+            "light" => false,
+            "dark" => true,
+            _ => plume_ui::look::windows_dark(),
+        };
+        let own = self.cfg["accent"].as_str().unwrap_or("#0a84ff");
+        let hub = hub_look()["accent"].as_str().unwrap_or("").to_string();
+        let accent = if own == "#0a84ff" && !hub.is_empty() { hub } else { own.to_string() };
+        search::template(&self.cfg, dark, &accent)
     }
 
     /// Zone de la page : sous l'en-tête, à droite des onglets verticaux, au-dessus des DevTools.
@@ -1173,8 +1362,14 @@ impl App {
             self.push();
         }
         let hide = self.blank();
-        let full =
-            !self.x.page_fs && (self.overlay || self.blank() || self.side_w > 0.0 || self.dev.height() > 0.0 || self.side_r > 0.0 || self.x.split.is_some());
+        let full = !self.x.page_fs
+            && (self.overlay
+                || !self.x.tip.is_empty()
+                || self.blank()
+                || self.side_w > 0.0
+                || self.dev.height() > 0.0
+                || self.side_r > 0.0
+                || self.x.split.is_some());
         let s = self.window.inner_size();
         let h = if full { s.height } else { (self.top_h() * self.ui_scale() * self.scale()) as u32 };
         let _ = self.ui.set_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(s.width, h).into() });
@@ -1221,26 +1416,28 @@ impl App {
                 return;
             }
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            if !self.overlay {
+            // un message (toast) seul : visible par-dessus la page, sans rien changer d'autre
+            let tip = !self.overlay && !self.x.tip.is_empty() && !self.blank() && !self.x.page_fs;
+            if !self.overlay && !tip {
                 let _ = SetWindowRgn(host, None, true);
                 let _ = SetWindowPos(host, Some(HWND_BOTTOM), 0, 0, 0, 0, flags);
                 return;
             }
-            if self.ovr_full || self.blank() {
+            if !tip && (self.ovr_full || self.blank()) {
                 let _ = SetWindowRgn(host, None, true);
             } else {
                 let k = self.ui_scale() * self.scale();
                 let s = self.window.inner_size();
                 let px = |v: f64| (v * k).round() as i32;
-                let rgn = CreateRectRgn(0, 0, s.width as i32, px(self.ui_h));
+                let rgn = CreateRectRgn(0, 0, s.width as i32, px(if tip { self.top_h() } else { self.ui_h }));
                 let add = |r: HRGN| {
                     let _ = CombineRgn(Some(rgn), Some(rgn), Some(r), RGN_OR);
                     let _ = DeleteObject(r.into());
                 };
-                if self.side_w > 0.0 {
+                if self.side_w > 0.0 && !(tip && self.x.zen) {
                     add(CreateRectRgn(0, 0, px(self.side_w), s.height as i32));
                 }
-                for r in &self.ovr_rects {
+                for r in if tip { &self.x.tip } else { &self.ovr_rects } {
                     let (x, y, w, h) = (px(r[0]), px(r[1]), px(r[2]), px(r[3]));
                     add(CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, px(28.0), px(28.0)));
                 }
@@ -1393,17 +1590,14 @@ impl App {
         if cont > 0 {
             b = b.with_profile_name(format!("plume-c{cont}")); // conteneur : cookies et stockage à part (#19)
         }
-        // vue pour window.open : WebView2 exige une vue jamais chargée, la page d'origine la remplit
+        // vue pour window.open : WebView2 exige une vue jamais chargée, la page d'origine la remplit ; les autres
+        // vues chargent leur adresse une fois leur script de configuration posé (plus bas)
         let blank = std::mem::take(&mut self.adopt_blank);
-        if !blank {
-            b = b.with_url(if rl { "about:blank" } else { url.as_str() });
-        }
         let built = b
             .with_back_forward_navigation_gestures(self.cfg["navBtns"] == true && self.cfg["navSwipe"] == true)
             .with_bounds(self.content_rect())
             .with_visible(false)
             .with_devtools(true)
-            .with_initialization_script_for_main_only(self.cfg_script(), true)
             .with_initialization_script_for_main_only(page_js(), true)
             .with_document_title_changed_handler(move |t| {
                 let _ = p1.send_event(Ev::Title(id, t));
@@ -1435,11 +1629,13 @@ impl App {
                 let _ = p4.send_event(Ev::Page(id, r.uri().to_string(), r.body().clone()));
             })
             .build_as_child(&self.window);
+        self.tabs[i].dead = false;
         if let Ok(v) = built {
             clip_siblings(&v);
             unsafe {
                 let _ = hook_tab(&v, id, &self.proxy);
                 App::hook_audio(&v, id, &self.proxy);
+                search::hook_menu(&v, id, &self.proxy);
                 if rl && let Ok(w3) = v.webview().cast::<ICoreWebView2_3>() {
                     let _ = w3.SetVirtualHostNameToFolderMapping(
                         w!("reading.plume"),
@@ -1447,18 +1643,24 @@ impl App {
                         COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
                     );
                 }
+                if rl {
+                    tools07::hook_reading(&v);
+                }
             }
-            let z = self.cfg["pageZoom"].as_f64().unwrap_or(1.0);
-            if z != 1.0 {
-                let _ = v.zoom(z);
-            }
+            zoom::watch(&v, id, &self.proxy);
             if cont > 0 {
                 self.cont_exts(cont, &v);
             }
-            if rl {
+            // la configuration avant le premier document (page.js la prend quand ce script l'appelle)
+            self.tabs[i].cfg_js = add_doc_script(&v.webview(), &self.cfg_script()).unwrap_or_default();
+            if !blank {
                 let _ = v.load_url(&url);
             }
             self.tabs[i].view = Some(v);
+            self.zoom_apply(i);
+        } else {
+            // the engine did not make the view: the tab stays, with a way to try again
+            self.tabs[i].info = Some(json!({"k": "noview"}));
         }
     }
 
@@ -1497,12 +1699,16 @@ impl App {
         }
     }
 
-    /// Retire de la fenêtre les onglets choisis, en passant leurs pages par release_view.
+    /// Ferme les onglets choisis de la fenêtre (« Rouvrir l'onglet fermé » les retrouve), en passant leurs pages par
+    /// release_view.
     fn drop_tabs(&mut self, gone: impl Fn(&Tab) -> bool) {
         let mut i = 0;
         while i < self.tabs.len() {
             if gone(&self.tabs[i]) {
+                self.unsplit_from(self.tabs[i].id);
                 let t = self.tabs.remove(i);
+                self.clear_if_last(&t);
+                self.keep_closed(t.to_reopen());
                 self.release_view(t.id, t.view);
             } else {
                 i += 1;
@@ -1569,7 +1775,10 @@ impl App {
         let page = internal(&self.tabs[i].url);
         if self.tabs[i].view.is_none() && !self.tabs[i].url.is_empty() && !page {
             self.build_view(i);
+        } else if self.tabs[i].dead {
+            self.revive(i);
         }
+        self.save_soon();
         let t = &mut self.tabs[i];
         t.last = Instant::now();
         t.lv = now_ms();
@@ -1796,25 +2005,20 @@ impl App {
         if i >= self.tabs.len() {
             return;
         }
-        let cid = self.tabs[i].id;
-        if self.x.split.is_some_and(|sp| sp.a == cid || sp.b == cid) {
-            self.unsplit();
-        }
+        self.unsplit_from(self.tabs[i].id);
         let t = self.tabs.remove(i);
         self.clear_if_last(&t);
-        if !t.url.is_empty() && !t.private {
-            self.closed.push(json!({"u": t.url, "t": t.title, "f": t.fav}));
-            if self.closed.len() > 25 {
-                self.closed.remove(0);
-            }
-        }
+        self.keep_closed(t.to_reopen());
+        self.save_soon();
         if self.dev.target == t.id {
             self.dev_close();
         }
         self.release_view(t.id, t.view);
         self.gc_groups();
         if self.tabs.is_empty() {
-            if !self.others.is_empty() {
+            // the last tab of its space: another space of the window takes its place, with its tabs
+            if self.show_stash() {
+            } else if !self.others.is_empty() {
                 self.close_window();
             } else {
                 let p = self.private_win;
@@ -1873,23 +2077,20 @@ impl App {
             let dev = self.dev.target;
             let audio_ok = self.cfg["sleepWl"] != true || self.cfg["sleepAudio"] != false;
             let mut freed = 0u64;
-            for i in 0..self.tabs.len() {
-                let skip = {
-                    let t = &self.tabs[i];
-                    i == self.active
-                        || t.view.is_none()
-                        || t.last.elapsed() < limit
-                        || t.private
-                        || t.id == dev
-                        || self.protected(t)
-                        || t.pip
-                        || self.x.split.is_some_and(|sp| sp.a == t.id || sp.b == t.id)
-                        || self.dl_running(t.id)
-                };
-                if skip {
-                    continue;
-                }
-                let t = &mut self.tabs[i];
+            // every window and space: what is on screen (or shown by the developer tools) stays
+            let mut seen: Vec<u32> = self.tabs.get(self.active).map(|t| t.id).into_iter().chain([dev]).collect();
+            seen.extend(self.x.split.into_iter().flat_map(|sp| [sp.a, sp.b]));
+            for w in &self.others {
+                seen.extend(w.tabs.get(w.active).map(|t| t.id).into_iter().chain([w.dev.target]));
+                seen.extend(w.x.split.into_iter().flat_map(|sp| [sp.a, sp.b]));
+            }
+            let idle: Vec<u32> = self
+                .every_tab()
+                .filter(|t| t.view.is_some() && t.last.elapsed() >= limit && !t.private && !t.pip && !seen.contains(&t.id))
+                .filter(|t| !self.protected(t) && !self.dl_running(t.id))
+                .map(|t| t.id)
+                .collect();
+            for t in self.every_tab_mut().filter(|t| idle.contains(&t.id)) {
                 let playing = audio_ok
                     && t.view.as_ref().is_some_and(|v| unsafe {
                         let mut b = BOOL(0);
@@ -1908,6 +2109,11 @@ impl App {
                 self.stat_add("f", (freed >> 20) as f64);
             }
         }
+        // un mot de passe tapé n'attend « Enregistrer » que tant que la barre le propose
+        let stale = |t: &Tab| t.pend_pw.is_some() && t.info.as_ref().is_none_or(|x| x["k"] != "save");
+        for t in self.every_tab_mut().filter(|t| stale(t)) {
+            t.forget_pw();
+        }
         // verrouillage automatique du coffre
         let lock = self.cfg["autolock"].as_u64().unwrap_or(15);
         if lock > 0 && self.vault.unlocked() && self.pw_used.elapsed() > Duration::from_secs(lock * 60) {
@@ -1920,7 +2126,7 @@ impl App {
         if self.cfg["stats"] == true && self.cfg["statsHome"] == true {
             self.push_stats();
         }
-        self.auto_close();
+        self.in_every_window(|app| app.auto_close());
         self.save();
     }
 
@@ -2009,7 +2215,7 @@ impl App {
         let now = Instant::now();
         // cadre principal de chaque onglet (toutes les fenêtres) → onglet
         let mut by_frame: HashMap<u32, (u32, String)> = HashMap::new();
-        for t in self.tabs.iter().chain(self.others.iter().flat_map(|w| w.tabs.iter())) {
+        for t in self.every_tab() {
             if let Some(fid) = t.view.as_ref().and_then(main_frame) {
                 by_frame.insert(fid, (t.id, if t.title.is_empty() { t.url.clone() } else { t.title.clone() }));
             }
@@ -2045,6 +2251,11 @@ impl App {
             for id in &tabs {
                 per_tab.insert(*id, (mem, tabs.len()));
             }
+            // a page that no longer answers, stopped by the person (engine.rs)
+            if self.engine.stop.is_some_and(|id| tabs.contains(&id)) {
+                self.engine.stop = None;
+                perf::kill(pid);
+            }
             let kind = match COREWEBVIEW2_PROCESS_KIND(kind) {
                 COREWEBVIEW2_PROCESS_KIND_BROWSER => "browser",
                 COREWEBVIEW2_PROCESS_KIND_RENDERER => "renderer",
@@ -2056,13 +2267,8 @@ impl App {
                 .push(json!({"pid": pid, "kind": kind, "mem": mem, "cpu": (pct * 10.0).round() / 10.0, "tabs": tabs, "titles": titles, "ext": exts, "ui": ui}));
         }
         self.cpu_prev.retain(|p, _| seen.contains(p));
-        for t in self.tabs.iter_mut() {
+        for t in self.every_tab_mut() {
             t.ram = per_tab.get(&t.id).map_or(0, |x| x.0);
-        }
-        for w in self.others.iter_mut() {
-            for t in w.tabs.iter_mut() {
-                t.ram = per_tab.get(&t.id).map_or(0, |x| x.0);
-            }
         }
         // Plume lui-même (l'hôte des WebView2)
         let me = std::process::id();
@@ -2172,13 +2378,7 @@ impl App {
     }
 
     fn zoom(&self) -> f64 {
-        self.active_view()
-            .map(|v| unsafe {
-                let mut z = 1.0;
-                let _ = v.controller().ZoomFactor(&mut z);
-                z
-            })
-            .unwrap_or(1.0)
+        self.active_view().map_or(1.0, zoom::view_zoom)
     }
 
     fn starred(&self) -> bool {
@@ -2218,13 +2418,13 @@ impl App {
         let state = json!({
             "tabs": tabs, "a": t.id, "back": t.back, "fwd": t.fwd, "star": self.starred(), "groups": self.groups,
             "bm": self.bookmarks, "eco": self.eco, "max": self.window.is_maximized(),
-            "z": self.zoom(), "closed": !self.closed.is_empty(), "cfg": self.cfg,
+            "z": self.zoom(), "closed": !self.closed.is_empty(), "cfg": self.cfg, "bar": self.bars.first(),
             "asleep": self.tabs.iter().filter(|t| t.view.is_none() && !t.url.is_empty()).count(),
             "info": t.info, "priv": t.private, "blocked": t.blocked, "speaking": t.speaking, "host": host,
             "abSite": !adblock::allowed(&host), "darkSite": self.dark_on(&host),
             "vault": {"exists": self.vault.exists(), "unlocked": self.vault.unlocked(), "n": self.vault.items.len(), "hello": self.hello_ready()},
             "dl": self.dl_visible().filter(|d| d["state"] == "run").count(), "dlAny": self.dl_visible().next().is_some(),
-            "exts": exts, "extOn": self.ext_on, "restart": self.needs_restart(), "adlist": adblock::count(),
+            "exts": exts, "extOn": self.ext_on, "ubol": self.ubol_ui(), "restart": self.needs_restart(), "adlist": adblock::count(),
             "dev": self.dev.height() > 0.0, "lang": self.lang(), "hub": hub_look(), "version": VERSION, "repo": REPO, "installed": setup::installed(), "isDefault": self.is_default, "batt": self.batt,
             "spaces": self.spaces_json(), "space": self.x.space, "notesLocked": self.notes.is_none(),
             "split": self.x.split.map(|sp| json!({"a": sp.a, "b": sp.b, "r": sp.ratio})),
@@ -2260,6 +2460,34 @@ impl App {
         self.downloads.retain(guard::dl_kept_without_private);
     }
 
+    /// A cut download keeps its operation, to go on later: let go, with the part already on the disk, when its line
+    /// leaves the list.
+    fn dl_let_go(&self) {
+        let listed = |k: &u32| self.downloads.iter().any(|d| d["id"].as_u64() == Some(*k as u64));
+        // (one that runs may be too new for the list)
+        let over = |o: &ICoreWebView2DownloadOperation| {
+            let mut st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+            unsafe { o.State(&mut st).is_ok() && st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED }
+        };
+        let left: Vec<u32> = DLS.with(|m| m.borrow().iter().filter(|(k, l)| !listed(k) && l.last().is_some_and(over)).map(|(k, _)| *k).collect());
+        for op in left.iter().filter_map(|k| DLS.with(|m| m.borrow_mut().remove(k)).and_then(|l| l.last().cloned())) {
+            let _ = unsafe { op.Cancel() };
+        }
+    }
+
+    /// Chaque minute : un téléchargement coupé que le moteur n'a pas repris depuis le passage précédent a échoué
+    /// (sans cela il resterait « en cours » pour toujours).
+    fn dl_give_up(&mut self) {
+        let cut: Vec<u32> = DLS.with(|m| m.borrow().iter().filter(|(_, o)| o.last().is_some_and(|o| unsafe { dl_cut(o) })).map(|(k, _)| *k).collect());
+        let before = DL_CUT.with(|c| c.replace(cut.clone()));
+        for id in cut.into_iter().filter(|k| before.contains(k)) {
+            if let Some(op) = DLS.with(|m| m.borrow_mut().remove(&id)).and_then(|l| l.last().cloned()) {
+                let _ = unsafe { op.Cancel() };
+            }
+            let _ = self.proxy.send_event(Ev::Dl(json!({"id": id, "state": "fail"})));
+        }
+    }
+
     /// « Enregistrer sous » avant un téléchargement (réglage dlAsk) : dossier et nom au choix, ou annulation.
     /// La boîte s'ouvre ici, dans la boucle, et non pendant l'événement de WebView2 (qui attend grâce au report).
     fn dl_ask(&mut self, did: u32) {
@@ -2275,7 +2503,7 @@ impl App {
         let origin = json!({"tab": start["tab"], "url": start["url"]});
         let cancelled = chosen.is_none();
         // InPrivate : le dossier choisi n'est pas retenu
-        let private = start["tab"].as_u64().and_then(|t| self.idx(t as u32)).is_some_and(|i| self.tabs[i].private);
+        let private = start["tab"].as_u64().and_then(|t| self.idx(t as u32)).is_some_and(|i| self.tabs[i].private) || self.private_win;
         unsafe {
             match chosen {
                 Some(f) => {
@@ -2374,7 +2602,7 @@ impl App {
             return; // Plume relancé sans lien : la fenêtre passe simplement devant
         }
         if self.private_win {
-            self.want_window.push(WinReq { url: Some(url), private: false, tab: None, restore: vec![], active: 0, pos: None });
+            self.want_window.push(WinReq { url: Some(url), private: false, tab: None, restore: vec![], active: 0, pos: None, space: 0 });
         } else {
             // un panneau ouvert (réglages, menu) se referme : la page du lien s'affiche dessous
             self.js("mode && setMode(null)");
@@ -2407,7 +2635,7 @@ impl App {
 
     fn push_exts(&self) {
         let rec: Vec<Value> = ext::RECOMMENDED.iter().map(|(id, n, k)| json!({"store": id, "name": n, "k": k})).collect();
-        self.js(&format!("X({})", json!({"list": self.exts, "rec": rec, "on": self.ext_on})));
+        self.js(&format!("X({})", json!({"list": self.exts, "rec": rec, "on": self.ext_on, "upd": self.extupd_ui()})));
     }
 
     fn push_vault(&self) {
@@ -2428,8 +2656,8 @@ impl App {
         if self.cfg["darkAll"] == true { !strs(&self.cfg["light"]).iter().any(|h| h == host) } else { strs(&self.cfg["dark"]).iter().any(|h| h == host) }
     }
 
-    fn save(&self) {
-        let Some(f) = &self.file else { return };
+    fn save(&mut self) {
+        let Some(f) = self.file.as_ref().filter(|_| !self.ending) else { return };
         let win = |tabs: &[Tab], a: usize, x: &WinX| {
             let keep = |t: &&Tab| !t.url.is_empty() && !t.private;
             let one = |t: &Tab, sp: u32| json!({"u": t.url, "t": t.title, "f": t.fav, "g": t.group, "pin": t.pinned, "lv": t.lv, "sp": sp, "c": t.cont});
@@ -2446,13 +2674,10 @@ impl App {
         let first = if wins.is_empty() { json!({"session": [], "active": 0}) } else { wins.remove(0) };
         let data = json!({"bookmarks": self.bookmarks, "history": self.history, "session": first["session"], "windows": wins,
                           "groups": self.groups, "active": first["active"], "space": first["space"], "cfg": self.cfg, "pwhosts": self.pw_hosts,
-                          "spaces": self.spaces});
-        let tmp = f.with_extension("tmp");
-        if std::fs::write(&tmp, data.to_string()).is_ok() {
-            let _ = std::fs::rename(&tmp, f);
-        }
+                          "spaces": self.spaces, "lost": self.lost});
+        store::save_state(f, data.to_string().into_bytes());
         if self.stats_dirty {
-            let _ = std::fs::write(f.with_file_name("stats.json"), self.stats.to_string());
+            self.stats_dirty = !store::write(&f.with_file_name("stats.json"), self.stats.to_string().as_bytes());
         }
     }
 
@@ -2475,8 +2700,11 @@ impl App {
         if t.url.is_empty() {
             return;
         }
+        // retiré : l'interface propose de le remettre à sa place
+        let mut gone = Value::Null;
         if let Some(p) = self.bookmarks.iter().position(|b| b["u"] == t.url) {
-            self.bookmarks.remove(p);
+            gone = self.bookmarks.remove(p);
+            gone["at"] = json!(p);
         } else {
             let title = if t.title.is_empty() { t.url.clone() } else { t.title.clone() };
             let mut b = json!({"u": t.url, "t": title, "f": t.fav});
@@ -2488,6 +2716,7 @@ impl App {
         }
         self.save();
         self.push();
+        self.js(&format!("starDone({gone})"));
     }
 
     /// Panneau / menu ouvert par-dessus la page : on prend d'abord une photo de la page
@@ -2521,8 +2750,8 @@ impl App {
                 let p = self.private_win;
                 self.new_tab(None, true, p)
             }
-            Cmd::NewWindow => self.want_window.push(WinReq { url: None, private: false, tab: None, restore: vec![], active: 0, pos: None }),
-            Cmd::Private => self.want_window.push(WinReq { url: None, private: true, tab: None, restore: vec![], active: 0, pos: None }),
+            Cmd::NewWindow => self.want_window.push(WinReq { url: None, private: false, tab: None, restore: vec![], active: 0, pos: None, space: 0 }),
+            Cmd::Private => self.want_window.push(WinReq { url: None, private: true, tab: None, restore: vec![], active: 0, pos: None, space: 0 }),
             Cmd::Close => self.close_tab(self.active),
             Cmd::Reopen => {
                 if let Some(u) = self.closed.pop().map(|c| str_of(&c["u"])) {
@@ -2537,6 +2766,7 @@ impl App {
                 let _ = self.ui.focus();
                 self.js("focusBar(true)");
             }
+            Cmd::Zoom0 => self.zoom_step(0.0),
             Cmd::Star => self.toggle_star(),
             Cmd::BmBar => {
                 let on = self.cfg["bmbar"] != true;
@@ -2613,6 +2843,9 @@ impl App {
         if matches!(k, "palette" | "palKey" | "tabSearch" | "tsKey" | "split" | "splitKey" | "zen" | "zenKey") {
             self.sync_keys();
         }
+        if k == "spaces" && self.cfg["spaces"] != true {
+            self.spaces_off();
+        }
         if k == "split" && self.cfg["split"] != true {
             self.unsplit();
         }
@@ -2661,23 +2894,20 @@ impl App {
             "allow" => *adblock::ALLOW.write().unwrap() = strs(&self.cfg["allow"]),
             "tracking" | "theme" => {
                 self.apply_profile();
-                unsafe {
-                    let dark: i32 = (theme_of(&self.cfg) != "light") as i32;
-                    let _ = DwmSetWindowAttribute(HWND(self.window.hwnd() as _), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
-                }
+                let dark: i32 = (theme_of(&self.cfg) != "light") as i32;
+                self.in_every_window(|app| unsafe {
+                    let _ = DwmSetWindowAttribute(HWND(app.window.hwnd() as _), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+                });
             }
             "uiScale" => {
-                let _ = self.ui.zoom(self.ui_scale());
-                self.relayout();
+                self.in_every_window(|app| {
+                    let _ = app.ui.zoom(app.ui_scale());
+                    app.relayout();
+                });
             }
-            "pageZoom" => {
-                let z = self.cfg["pageZoom"].as_f64().unwrap_or(1.0);
-                for t in &self.tabs {
-                    if let Some(v) = &t.view {
-                        let _ = v.zoom(z);
-                    }
-                }
-            }
+            // (the pages of the other spaces take it when their view changes site)
+            "pageZoom" => self.in_every_window(|app| (0..app.tabs.len()).for_each(|i| app.zoom_apply(i))),
+            "zoomSite" if self.cfg["zoomSite"] == false => self.zoom_forget(),
             _ => {}
         }
     }
@@ -2693,19 +2923,24 @@ impl App {
     }
 
     /// Envoie la configuration (pubs, mode sombre) aux pages ouvertes et aux suivantes.
-    fn push_page_cfg(&self) {
+    /// Un seul script de configuration par vue : le nouveau est posé avant que l'ancien soit retiré (aucun document
+    /// ne naît sans configuration).
+    fn push_page_cfg(&mut self) {
         let js = self.cfg_script();
-        let h = HSTRING::from(js.as_str());
-        for t in &self.tabs {
-            if let Some(v) = &t.view {
-                unsafe {
-                    let _ = v
-                        .webview()
-                        .AddScriptToExecuteOnDocumentCreated(&h, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        let pages: HashMap<u32, String> = self.every_tab().filter(|t| t.view.is_some()).map(|t| (t.id, self.page_cfg_js(&t.url))).collect();
+        for t in self.every_tab_mut() {
+            let (Some(v), Some(page)) = (&t.view, pages.get(&t.id)) else { continue };
+            let core = v.webview();
+            if let Some(id) = add_doc_script(&core, &js) {
+                if !t.cfg_js.is_empty() {
+                    unsafe {
+                        let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(t.cfg_js.as_str()));
+                    }
                 }
-                // page déjà ouverte (ses scripts tournent) : seulement ce qui concerne son site
-                let _ = v.evaluate_script(&self.page_cfg_js(&t.url));
+                t.cfg_js = id;
             }
+            // page déjà ouverte (ses scripts tournent) : seulement ce qui concerne son site
+            let _ = v.evaluate_script(page);
         }
     }
 
@@ -2746,11 +2981,13 @@ impl App {
             return;
         }
         self.save();
+        store::flush(Duration::from_secs(5));
         // version installée : toujours le plume.exe du dossier (une mise à jour a pu le remplacer)
         if let Ok(exe) = if setup::installed() { Ok(setup::exe()) } else { std::env::current_exe() } {
             // sans le lien d'un lancement « --single-argument » (la session rouvre les onglets)
-            let mut a: Vec<String> = std::env::args().skip(1).take_while(|a| a != "--single-argument").filter(|a| a != "--restarted" && a != "--eco").collect();
-            a.push("--restarted".into());
+            let mut a: Vec<String> =
+                std::env::args().skip(1).take_while(|a| a != "--single-argument").filter(|a| !a.starts_with("--restarted") && a != "--eco").collect();
+            a.push(format!("--restarted={}", std::process::id()));
             if std::process::Command::new(exe).args(a).spawn().is_ok() {
                 self.quit = true;
             }
@@ -2761,15 +2998,18 @@ impl App {
 
     /// Version installée = dernière version publiée ? Vérifié à chaque démarrage (une fois, quel que soit le
     /// nombre de fenêtres) et sur demande, par la redirection de releases/latest : pas d'appel à l'API.
+    /// Since 2.0.0 Plume Web has its own version: it is compared with Plume Web's entry in the release's apps.json,
+    /// never with the suite's tag (1.10.0 against v2.0.0 would offer an update for ever). No apps.json (an older
+    /// release): nothing to offer. `tag` sent to the page is Plume Web's version, the one it shows.
     fn update_check(&mut self, auto: bool) {
         if auto && std::mem::replace(&mut self.upd_auto, true) {
             return; // le résultat de la première vérification arrive dans toutes les fenêtres
         }
         let p = self.proxy.clone();
         std::thread::spawn(move || {
-            let v = match update::latest_tag() {
-                Ok((tag, page)) if update::newer(&tag, VERSION) => json!({"state": "available", "tag": tag, "page": page}),
-                Ok((tag, page)) => json!({"state": "latest", "tag": tag, "page": page}),
+            let v = match update::app_release("web", VERSION) {
+                Ok(update::AppRelease { newer: Some(v), page, .. }) => json!({"state": "available", "tag": v, "page": page}),
+                Ok(r) => json!({"state": "latest", "tag": VERSION, "page": r.page}),
                 Err(e) => json!({"state": "error", "err": e}),
             };
             let _ = p.send_event(Ev::Upd(v));
@@ -2777,6 +3017,9 @@ impl App {
     }
 
     /// Télécharge PlumeSetup.exe, vérifie son SHA-256 et l'installe ; il ne reste qu'à redémarrer.
+    /// Plume Web alone (`--update web`), with Plume Suite and the installer kept next to the apps: the other apps,
+    /// maybe open, are not touched (no "restart them"); Plume Suite then offers each of their updates on its cards,
+    /// from that installer, without another download.
     fn update_install(&mut self) {
         if self.upd_busy || !setup::installed() {
             return;
@@ -2791,19 +3034,18 @@ impl App {
             let res = (|| -> Res<String> {
                 // fichier et empreinte via l'API ; « Réessayer » reprend sa réponse récente au lieu de la redemander
                 let r = update::latest_cached()?;
-                if !update::newer(&r.tag, VERSION) {
-                    return Err(i18n::tr("Plume is already up to date").into());
-                }
+                // Plume Web's version in that release (its apps.json); none, or not newer: nothing to install
+                let web = update::catalog::fetch(&r.tag).ok().flatten().and_then(|c| c.newer_for("web", VERSION));
+                let Some(v) = web else { return Err(i18n::tr("Plume is already up to date").into()) };
                 let a = r.asset.ok_or(i18n::tr("this release has no installer"))?;
-                send(json!({"state": "downloading", "tag": r.tag, "pct": 0, "page": r.page}));
+                send(json!({"state": "downloading", "tag": v, "pct": 0, "page": r.page}));
                 // recv : les données arrivent (avant, l'interface affiche « Connexion à GitHub… »)
-                let file = update::download(&a, &r.tag, &dir, &mut |pct| {
-                    send(json!({"state": "downloading", "tag": r.tag, "pct": pct, "page": r.page, "recv": true}))
-                })?;
-                send(json!({"state": "installing", "tag": r.tag, "page": r.page}));
-                update::install(&file)?;
+                let file =
+                    update::download(&a, &r.tag, &dir, &mut |pct| send(json!({"state": "downloading", "tag": v, "pct": pct, "page": r.page, "recv": true})))?;
+                send(json!({"state": "installing", "tag": v, "page": r.page}));
+                update::install_apps(&file, &["web"])?;
                 let _ = std::fs::remove_file(&file);
-                Ok(r.tag)
+                Ok(v)
             })();
             send(match res {
                 Ok(tag) => json!({"state": "ready", "tag": tag}),
@@ -2829,12 +3071,14 @@ impl App {
         }
     }
 
+    /// Groups without a tab left go. (A window still to open may bring tabs of a group.)
     fn gc_groups(&mut self) {
-        let (tabs, others) = (&self.tabs, &self.others);
-        self.groups.retain(|g| {
-            let id = g["id"].as_u64().unwrap_or(0);
-            tabs.iter().chain(others.iter().flat_map(|w| w.tabs.iter())).any(|t| t.group as u64 == id)
-        });
+        let mut used: std::collections::HashSet<u64> = self.every_tab().map(|t| t.group as u64).collect();
+        for r in &self.want_window {
+            used.extend(r.tab.iter().map(|t| t.group as u64).chain(r.restore.iter().filter_map(|t| t["g"].as_u64())));
+        }
+        used.extend(self.lost.iter().filter_map(|t| t["g"].as_u64()));
+        self.groups.retain(|g| g["id"].as_u64().is_some_and(|id| used.contains(&id)));
     }
 
     /// Range l'onglet juste après le dernier onglet de son groupe (les groupes restent contigus).
@@ -2963,10 +3207,20 @@ impl App {
         }
         let pw = str_of(&p["p"]);
         if self.vault.upsert(p) {
-            let _ = self.vault.save();
-            self.toast("pw-saved");
+            if self.vault_save() {
+                self.toast("pw-saved");
+            }
             self.pw_hibp_one(&pw);
         }
+    }
+
+    /// Writes the vault; refused (disk full, file held), the person knows it and nothing pretends to be saved.
+    fn vault_save(&mut self) -> bool {
+        let ok = self.vault.save().is_ok();
+        if !ok {
+            self.toast("pw-fail");
+        }
+        ok
     }
 
     fn after_unlock(&mut self) {
@@ -3012,13 +3266,13 @@ impl App {
         if !self.vault.unlocked() {
             return;
         }
-        let Some(path) = open_file(HWND(self.window.hwnd() as _)) else { return };
+        let Some(path) = open_file(HWND(self.window.hwnd() as _), "CSV (*.csv)\0*.csv\0*.*\0*.*\0\0") else { return };
         let items = std::fs::read_to_string(&path).map(|t| import::parse_csv(&t)).unwrap_or_default();
         let mut n = 0;
         for it in items {
             n += self.vault.upsert(it) as usize;
         }
-        let _ = self.vault.save();
+        self.vault_save();
         self.sync_pw_hosts();
         self.js(&format!("pwImported({n})"));
         self.push_vault();
@@ -3110,8 +3364,20 @@ impl App {
 
     /// La personne a confirmé sur la barre « Ajouter … ? » : l'extension téléchargée entre dans Plume.
     fn ext_confirm(&mut self) {
-        let Some(dir) = self.ext_pending.take() else { return };
-        let Some(p7) = self.profile7() else { return };
+        let Some(part) = self.ext_pending.take() else { return };
+        let Some(p7) = self.profile7() else {
+            let _ = std::fs::remove_dir_all(&part);
+            return;
+        };
+        // the download takes the installed copy's place (WebView2 knows an unpacked extension by its folder)
+        let dir = match ext::swap_in(&part) {
+            Ok(d) => d,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&part);
+                return self.js(&format!("extErr({})", json!(e)));
+            }
+        };
+        self.ext_swap = Some(dir.clone());
         let p = self.proxy.clone();
         let d2 = dir.clone();
         unsafe {
@@ -3132,25 +3398,25 @@ impl App {
                 })),
             );
             if let Err(e) = res {
+                if let Some(d) = self.ext_swap.take() {
+                    ext::swap_back(&d);
+                }
                 self.js(&format!("extErr({})", json!(e.message())));
             }
         }
     }
 
-    /// Extension téléchargée mais refusée (barre fermée) : son dossier est supprimé.
+    /// Extension téléchargée mais refusée (barre fermée) : son téléchargement (`<id>.part`) est supprimé ; une
+    /// extension installée n'a pas été touchée.
     fn ext_drop(&mut self) {
         if let Some(d) = self.ext_pending.take() {
-            // jamais le dossier d'une extension déjà installée (une mise à jour refusée la laisse en place)
-            let used = self.ext_meta.as_object().is_some_and(|m| m.values().any(|e| e["dir"].as_str().map(std::path::Path::new) == Some(d.as_path())));
-            if !used {
-                let _ = std::fs::remove_dir_all(d);
-            }
+            let _ = std::fs::remove_dir_all(d);
         }
     }
 
     fn save_ext_meta(&self) {
         let _ = std::fs::create_dir_all(&self.ext_dir);
-        let _ = std::fs::write(self.ext_dir.join("meta.json"), self.ext_meta.to_string());
+        store::write(&self.ext_dir.join("meta.json"), self.ext_meta.to_string().as_bytes());
     }
 
     /* ---------- DevTools intégrés ---------- */
@@ -3213,8 +3479,9 @@ impl App {
             | Ev::Blocked(id, _)
             | Ev::PageFs(id, _)
             | Ev::Audio(id, _)
-            | Ev::FocusBlock(id, _)
             | Ev::Cmd(Who::Tab(id), _) => self.focus_tab(*id),
+            // (le coup d'œil n'est pas un onglet : il a son propre identifiant)
+            Ev::FocusBlock(id, _) => self.focus_tab(*id) || (self.x.peek.is_some() && self.x.peek_id == *id),
             Ev::Dev(m) => self.focus_tab(m.tab()),
             // téléchargement : traité dans la fenêtre de son onglet (boîte « Enregistrer sous », onglet vide), toujours traité
             Ev::Dl(v) => {
@@ -3311,11 +3578,27 @@ impl App {
                 }
                 self.cmd(Cmd::PageFocus)
             }
+            Ev::Cmd(Who::Tab(id), Cmd::Zoom0) => {
+                if let Some(i) = self.idx(id) {
+                    self.zoom_set(i, None);
+                }
+            }
             Ev::Cmd(_, c) => self.cmd(c),
             Ev::Tick => {
+                recover::settled();
                 self.discard_idle();
                 self.daily_check();
+                self.dl_give_up();
+                self.extupd_tick();
+                if store::failing() {
+                    self.save();
+                    self.bar(json!({"k": "disk"}));
+                } else if self.bars.iter().any(|b| b["k"] == "disk") {
+                    self.bar_act("disk", "");
+                }
             }
+            Ev::Fall(who, f, age) => self.on_fall(who, f, age),
+            Ev::Ending => self.session_ends(),
             Ev::RamTick => self.poll_procs(),
             Ev::Procs(list) => self.on_procs(list),
             Ev::Power => self.update_power(),
@@ -3365,20 +3648,24 @@ impl App {
                             u
                         }
                     };
-                    if self.tabs[i].committed && u == self.tabs[i].url {
+                    let shown = std::mem::replace(&mut self.tabs[i].shown, u.clone());
+                    if self.tabs[i].committed && u == shown {
                         return; // même document (fin de navigation)
                     }
+                    let from = if shown.is_empty() { self.tabs[i].url.clone() } else { shown };
+                    // (a link that only gives a file may announce its address too: `opener` tells it from a page)
+                    let asked = self.tabs[i].committed && u == self.tabs[i].url;
                     self.tabs[i].committed = true;
                     if !self.tabs[i].private {
                         let c = self.tabs[i].cont;
                         self.note_visit(c, &u);
                     }
                     // un document s'affiche (site, PDF, image) : l'onglet n'est plus un simple lien de téléchargement
-                    if !u.is_empty() && u != "about:blank" {
+                    if !asked && !u.is_empty() && u != "about:blank" {
                         self.tabs[i].opener = 0;
                     }
                     self.si_moved(i, &u);
-                    if host_of(&u) != host_of(&self.tabs[i].url) {
+                    if host_of(&u) != host_of(&from) {
                         self.tabs[i].fav.clear();
                         // « Enregistrer le mot de passe ? » survit une minute aux redirections qui suivent une
                         // connexion (accounts.google.com → mail.google.com, login.site → app.site…) ; les autres
@@ -3387,7 +3674,7 @@ impl App {
                         let fresh = self.tabs[i].pend_pw.as_ref().is_some_and(|p| now_ms().saturating_sub(p["t"].as_u64().unwrap_or(0)) < 60_000);
                         if !(save && fresh) {
                             if save {
-                                self.tabs[i].pend_pw = None; // trop tard : ne sera pas enregistré en douce au prochain déverrouillage
+                                self.tabs[i].forget_pw(); // trop tard : ne sera pas enregistré en douce au prochain déverrouillage
                             }
                             self.tabs[i].info = None;
                         }
@@ -3401,6 +3688,8 @@ impl App {
                         self.tabs[i].info = Some(json!({"k": "store", "id": sid}));
                     }
                     self.tabs[i].url = u;
+                    self.zoom_apply(i);
+                    self.save_soon();
                     self.push();
                 }
             }
@@ -3413,7 +3702,7 @@ impl App {
                         self.tabs[i].bl.clear();
                         self.tabs[i].speaking = false;
                         // page rechargée : elle suit les choix faits dans le panneau du site
-                        if self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "site") {
+                        if self.tabs[i].info.as_ref().is_some_and(|x| x["k"] == "site" || x["k"] == "hung") {
                             self.tabs[i].info = None;
                         }
                     } else {
@@ -3478,6 +3767,7 @@ impl App {
                 if started {
                     // l'onglet vide d'abord (changer d'onglet referme les petits panneaux), puis la bulle
                     self.dl_tab_cleanup(&v);
+                    self.dl_watch(id.unwrap_or(0) as u32);
                     self.js(&format!("dlStarted({},{})", v["name"], v["id"]));
                 }
             }
@@ -3491,6 +3781,7 @@ impl App {
                         nb += 1;
                     }
                 }
+                marks::gather(&mut self.bookmarks);
                 for h in r["history"].as_array().into_iter().flatten() {
                     match self.history.iter_mut().find(|x| x["u"] == h["u"]) {
                         Some(x) => {
@@ -3515,7 +3806,10 @@ impl App {
                 Ok((_, dir)) => {
                     let m = ext::manifest(&dir);
                     let (all, hosts) = guard::ext_hosts(&m);
-                    self.ext_drop();
+                    // (the same extension asked again: its new download is already in this folder)
+                    if self.ext_pending.as_deref() != Some(dir.as_path()) {
+                        self.ext_drop();
+                    }
                     self.ext_pending = Some(dir.clone());
                     let i = self.active;
                     if let Some(t) = self.tabs.get_mut(i) {
@@ -3527,17 +3821,33 @@ impl App {
             },
             Ev::ExtAdded(r) => match r {
                 Ok((id, name, dir)) => {
+                    if let Some(d) = self.ext_swap.take() {
+                        ext::swap_done(&d);
+                    }
                     let mut m = ext::manifest_info(&dir);
                     m["dir"] = json!(dir);
                     m["store"] = json!(dir.file_name().map(|f| f.to_string_lossy().into_owned()));
+                    let store = str_of(&m["store"]);
+                    self.ext_upd.ask.retain(|i| *i != store);
                     self.ext_meta[&id] = m;
                     self.save_ext_meta();
                     self.js(&format!("extAdded({})", json!(name)));
                     self.refresh_exts();
                 }
-                Err(e) => self.js(&format!("extErr({})", json!(e))),
+                Err(e) => {
+                    if let Some(d) = self.ext_swap.take() {
+                        ext::swap_back(&d);
+                    }
+                    self.js(&format!("extErr({})", json!(e)))
+                }
             },
             Ev::ExtList(list) => {
+                // extensions WebView2 has that meta.json does not know (lost or unreadable file): found again by name
+                let reported: Vec<(String, String)> = list.iter().map(|e| (str_of(&e["id"]), str_of(&e["name"]))).collect();
+                let ubol_id = str_of(&ubol::load(&self.ext_dir)["id"]);
+                if ext::adopt(&mut self.ext_meta, &reported, &self.ext_dir, &ubol_id) {
+                    self.save_ext_meta();
+                }
                 // seulement les extensions installées par Plume (pas les composants internes d'Edge)
                 self.exts = list
                     .into_iter()
@@ -3547,7 +3857,7 @@ impl App {
                         if m["dir"].is_string() && m.get("side").is_none() {
                             e["side"] = ext::manifest_info(std::path::Path::new(m["dir"].as_str().unwrap_or("")))["side"].clone();
                         }
-                        for k in ["icon", "popup", "options", "store", "side"] {
+                        for k in ["icon", "popup", "options", "store", "side", "auto"] {
                             e[k] = m[k].clone();
                         }
                         e
@@ -3638,6 +3948,7 @@ impl App {
             }
         }
         // gardé dans l'onglet : « Enregistrer » sur la barre de cet onglet enregistre ces identifiants-là
+        self.tabs[i].forget_pw();
         self.tabs[i].pend_pw = Some(json!({"o": host, "s": scheme, "u": u, "p": p, "t": now_ms()}));
         let mut bar = json!({"k": "save", "host": host, "u": u, "upd": upd});
         if let Some(f) = frame {
@@ -3690,12 +4001,14 @@ impl App {
         let id = v["id"].as_u64().unwrap_or(0) as u32;
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match v["c"].as_str().unwrap_or("") {
+            "bar" => self.bar_act(&s("k"), &s("a")),
             "ready" => {
                 self.ui_ready = true;
                 self.relayout();
                 self.push();
                 self.push_lists();
                 self.push_exts();
+                self.ubol_tick();
                 if !self.upd.is_null() {
                     self.js(&format!("UPDS({})", self.upd));
                 }
@@ -3777,6 +4090,8 @@ impl App {
                 }
             }
             "go" => self.go(&s("u")),
+            "search" => self.search_for(&s("q")),
+            "site-search" => self.site_search(),
             "new" => self.cmd(Cmd::NewTab),
             "private" => self.cmd(Cmd::Private),
             "window" => self.cmd(Cmd::NewWindow),
@@ -3796,6 +4111,7 @@ impl App {
                 if joined {
                 } else if let Some(i) = self.idx(id).filter(|_| self.tabs.len() > 1) {
                     let pos = if tear { self.tear_pos() } else { None };
+                    self.unsplit_from(id);
                     let t = self.tabs.remove(i);
                     if let Some(v) = &t.view {
                         let _ = v.set_visible(false);
@@ -3804,7 +4120,7 @@ impl App {
                     let a = if i < self.active { self.active - 1 } else { self.active.min(self.tabs.len() - 1) };
                     self.active = usize::MAX;
                     self.activate(a);
-                    self.want_window.push(WinReq { url: None, private, tab: Some(t), restore: vec![], active: 0, pos });
+                    self.want_window.push(WinReq { url: None, private, tab: Some(t), restore: vec![], active: 0, pos, space: 0 });
                 }
             }
             // onglet glissé hors de sa bande : la fenêtre sous la souris montre où il arriverait
@@ -3839,6 +4155,15 @@ impl App {
             }
             // ouvert depuis l'interface (favori, historique, menu) ou lien lâché sur la barre d'onglets
             "open" => self.open_from(&s("u"), if v["drop"] == true { guard::Src::Drop } else { guard::Src::Typed }),
+            // a folder of favorites: the first in front, the others behind
+            "open-all" => {
+                let p = self.tabs.get(self.active).is_some_and(|t| t.private) || self.private_win;
+                let l: Vec<String> =
+                    v["l"].as_array().into_iter().flatten().map(|u| self.to_url(&str_of(u))).filter(|u| guard::may_open(u, guard::Src::Typed)).collect();
+                for (i, u) in l.into_iter().take(25).enumerate() {
+                    self.new_tab(Some(u), i == 0, p);
+                }
+            }
             "close" => {
                 if let Some(i) = self.idx(id) {
                     self.close_tab(i)
@@ -3904,7 +4229,8 @@ impl App {
             "close-others" | "close-right" => {
                 if let Some(i) = self.idx(id) {
                     let right = v["c"] == "close-right";
-                    let keep: Vec<u32> = self.tabs.iter().enumerate().filter(|(k, _)| *k == i || (right && *k < i)).map(|(_, t)| t.id).collect();
+                    // (pinned tabs stay, as in Chrome)
+                    let keep: Vec<u32> = self.tabs.iter().enumerate().filter(|(k, t)| *k == i || (right && *k < i) || t.pinned).map(|(_, t)| t.id).collect();
                     self.drop_tabs(|t| !keep.contains(&t.id));
                     self.active = usize::MAX;
                     self.gc_groups();
@@ -3956,8 +4282,11 @@ impl App {
                     let closing_active = self.tabs[self.active].group == g;
                     self.drop_tabs(|t| t.group == g);
                     if self.tabs.is_empty() {
-                        self.groups.clear();
-                        self.new_tab(None, true, false);
+                        self.gc_groups();
+                        if !self.show_stash() {
+                            let p = self.private_win;
+                            self.new_tab(None, true, p);
+                        }
                         return;
                     }
                     self.active = usize::MAX;
@@ -4020,32 +4349,20 @@ impl App {
                 self.relayout();
             }
             "star" => self.toggle_star(),
-            // favoris réordonnés par glisser-déposer
-            "bm-move" => {
-                let (from, to) = (v["from"].as_u64().unwrap_or(0) as usize, v["to"].as_u64().unwrap_or(0) as usize);
-                if from < self.bookmarks.len() && to < self.bookmarks.len() {
-                    let b = self.bookmarks.remove(from);
-                    self.bookmarks.insert(to, b);
-                    self.save();
-                    self.push();
-                }
-            }
             "bmdel" => {
                 let u = s("u");
                 self.bookmarks.retain(|b| b["u"] != u.as_str());
                 self.save();
                 self.push();
             }
+            "bm-add" | "bm-set" | "bm-move" | "bm-fold" | "bm-del" | "bm-put" => self.on_ui_marks(&s("c"), &v),
+            "bm-export" => self.bm_export(),
+            "bm-import" => self.bm_import(),
             "bmbar" => self.cmd(Cmd::BmBar),
             "reopen" => self.cmd(Cmd::Reopen),
             "dev" => self.cmd(Cmd::Dev),
             "zoom" => {
-                let d = v["d"].as_f64().unwrap_or(0.0);
-                let z = if d == 0.0 { 1.0 } else { (self.zoom() + d * 0.1).clamp(0.25, 5.0) };
-                if let Some(w) = self.active_view() {
-                    let _ = w.zoom(z);
-                }
-                self.push();
+                self.zoom_step(v["d"].as_f64().unwrap_or(0.0));
             }
             "print" => {
                 if let Some(w) = self.active_view() {
@@ -4054,23 +4371,18 @@ impl App {
             }
             "histdel" => {
                 self.history.clear();
+                store::forget_backup();
                 self.save();
                 self.push_lists();
             }
             "histrm" => {
                 let u = s("u");
                 self.history.retain(|h| h["u"] != u.as_str());
+                store::forget_backup();
                 self.save();
                 self.push_lists();
             }
-            "clear" => {
-                let _ = self.ui.clear_all_browsing_data();
-                self.history.clear();
-                self.closed.clear();
-                self.save();
-                self.push_lists();
-                self.toast("cleared");
-            }
+            "clear" => self.clear_everything(),
             // --- fonctions de page ---
             "reader" => self.reader(),
             "speak" => {
@@ -4100,7 +4412,11 @@ impl App {
                 let h = import::host_of(&self.tabs[self.active].url);
                 if !h.is_empty() {
                     self.toggle_list("allow", &h);
-                    if let Some(w) = self.active_view() {
+                    // uBlock Origin Lite follows the shield on this site, then the page reloads (ubol.rs)
+                    let tab = self.tabs[self.active].id;
+                    if !self.ubol_shield(&h, tab)
+                        && let Some(w) = self.active_view()
+                    {
                         let _ = w.reload();
                     }
                 }
@@ -4120,7 +4436,7 @@ impl App {
                         }
                     }
                     "never" => {
-                        self.tabs[i].pend_pw = None;
+                        self.tabs[i].forget_pw();
                         if let Some(h) = info["host"].as_str() {
                             let h = h.to_string();
                             self.toggle_list("never", &h);
@@ -4156,11 +4472,17 @@ impl App {
                     "store" => self.install_ext(&str_of(&info["id"])),
                     // extension téléchargée, nom et accès montrés : la personne confirme
                     "ext-ok" => self.ext_confirm(),
-                    "reload" => {
-                        if let Some(w) = &self.tabs[i].view {
-                            let _ = w.reload();
+                    "reload" => match info["k"].as_str() {
+                        // its process stopped, or the engine did not make its view (engine.rs)
+                        Some("crash") => self.revive(i),
+                        Some("noview") => self.activate(i),
+                        Some("hung") => self.stop_page(self.tabs[i].id),
+                        _ => {
+                            if let Some(w) = &self.tabs[i].view {
+                                let _ = w.reload();
+                            }
                         }
-                    }
+                    },
                     // mot de passe solide proposé sur un formulaire d'inscription (#22)
                     "gen" => self.eval_tab(i, &format!("window.__plume&&__plume.fillNew&&__plume.fillNew({})", info["pw"])),
                     "ext-enable" => {
@@ -4168,7 +4490,7 @@ impl App {
                         self.restart();
                     }
                     _ => {
-                        self.tabs[i].pend_pw = None;
+                        self.tabs[i].forget_pw();
                         self.ext_drop();
                     }
                 }
@@ -4178,6 +4500,10 @@ impl App {
             "vault-create" => {
                 let r = self.vault.create(&s("pw"));
                 if r.is_ok() {
+                    // (a new master password: the tab notes are sealed again with the new key)
+                    if self.notes.is_some() {
+                        self.save_notes();
+                    }
                     let _ = std::fs::remove_file(self.vault.hello_path()); // nouvelle clé : l'ancienne protection Hello ne vaut plus
                     self.cfg["hello"] = json!(false);
                 }
@@ -4217,7 +4543,7 @@ impl App {
                 let k = v["i"].as_u64().unwrap_or(0) as usize;
                 if self.vault.unlocked() && k < self.vault.items.len() {
                     self.vault.items.remove(k);
-                    let _ = self.vault.save();
+                    self.vault_save();
                     self.sync_pw_hosts();
                 }
                 self.push_vault();
@@ -4229,7 +4555,7 @@ impl App {
                     let scheme = if s("o").trim().to_ascii_lowercase().starts_with("http://") { "http" } else { "https" };
                     if !host.is_empty() && !s("p").is_empty() {
                         self.vault.upsert(json!({"o": host, "s": scheme, "u": s("u"), "p": s("p"), "t": now_ms()}));
-                        let _ = self.vault.save();
+                        self.vault_save();
                         self.pw_hibp_one(&s("p"));
                         self.sync_pw_hosts();
                     }
@@ -4240,6 +4566,7 @@ impl App {
             "vault-reset" => {
                 let _ = self.vault.delete();
                 let _ = std::fs::remove_file(self.vault.hello_path());
+                self.notes_reset();
                 self.cfg["hello"] = json!(false);
                 self.pw_hosts.clear();
                 self.save();
@@ -4270,6 +4597,8 @@ impl App {
             }
             // --- extensions ---
             "ext-list" => self.refresh_exts(),
+            "ubol-seen" => self.ubol_seen(),
+            "ext-check" => self.extupd_check(),
             "ext-install" => self.install_ext(&s("id")),
             "ext-toggle" => self.with_ext(s("id"), "enable", v["on"] == true),
             "ext-remove" => {
@@ -4333,24 +4662,19 @@ impl App {
                     );
                 }
             }
-            "popup-to-side" => {
-                if let Some(p) = self.popup.take() {
-                    let url = p.url().unwrap_or_default();
-                    let eid = std::mem::take(&mut self.popup_ext);
-                    let e = self.exts.iter().find(|e| e["id"] == eid.as_str()).cloned().unwrap_or(json!({"id": eid}));
-                    self.open_side_panel(&url, json!({"id": e["id"], "name": e["name"], "icon": e["icon"]}));
-                }
-            }
             "side-close" => self.close_side_panel(),
             "ovr" => {
                 self.ovr_full = v["full"] == true;
-                self.ovr_rects = v["rects"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|r| Some([r[0].as_f64()?, r[1].as_f64()?, r[2].as_f64()?, r[3].as_f64()?]))
-                    .collect();
+                self.ovr_rects = rects_of(&v["rects"]);
                 self.relayout();
+            }
+            // message (toast) affiché ou caché : ses zones, vides quand il disparaît
+            "tip" => {
+                let r = rects_of(&v["rects"]);
+                if r != self.x.tip {
+                    self.x.tip = r;
+                    self.relayout();
+                }
             }
             // chrome.sidePanel.open() appelé par une extension (ex. bouton « panneau latéral » de Phantom)
             "side-open" => {
@@ -4377,13 +4701,23 @@ impl App {
                 if media::cancel(id) {
                     return;
                 }
-                let op = DLS.with(|m| m.borrow().get(&id).cloned());
-                let ok = op.is_some_and(|op| unsafe { op.Cancel().is_ok() });
+                let op = DLS.with(|m| m.borrow().get(&id).and_then(|l| l.last().cloned()));
+                // (paused, it is already stopped for the engine, which then says nothing more)
+                let ok = op.is_some_and(|op| unsafe { !dl_paused(&op) & op.Cancel().is_ok() });
                 // plus d'opération à annuler (suivi perdu) : l'entrée passe en échec, la liste peut alors être vidée
-                if !ok && let Some(d) = self.downloads.iter_mut().find(|d| d["id"].as_u64() == Some(id as u64) && d["state"] == "run") {
-                    d["state"] = json!("fail");
-                    self.push_downloads();
-                    self.push();
+                // (by the event of every end: the hidden page kept for it closes too)
+                if !ok && self.downloads.iter().any(|d| d["id"].as_u64() == Some(id as u64) && d["state"] == "run") {
+                    DLS.with(|m| m.borrow_mut().remove(&id));
+                    let _ = self.proxy.send_event(Ev::Dl(json!({"id": id, "state": "fail", "paused": false})));
+                }
+            }
+            "dl-pause" | "dl-go" => {
+                if let Some(op) = DLS.with(|m| m.borrow().get(&id).and_then(|l| l.last().cloned())) {
+                    let done = unsafe { if v["c"] == "dl-pause" { op.Pause() } else { dl_go(&op, id) } };
+                    // (a silent download, dlwatch.rs, says nothing: its state is read here)
+                    if done.is_ok() {
+                        let _ = self.proxy.send_event(Ev::Dl(json!({"id": id, "state": "run", "paused": unsafe { dl_paused(&op) }})));
+                    }
                 }
             }
             "dl-open" | "dl-show" => {
@@ -4401,10 +4735,36 @@ impl App {
                     }
                 }
             }
+            // une ligne de la liste (jamais un téléchargement en cours) ; un échec se relance dans un onglet, que
+            // `dl_tab_cleanup` referme dès que le téléchargement démarre
+            "dl-rm" => {
+                self.downloads.retain(|d| d["id"].as_u64() != Some(id as u64) || d["state"] == "run");
+                self.dl_let_go();
+                self.push_downloads();
+                self.push();
+            }
+            "dl-retry" => {
+                let d = self.downloads.iter().find(|d| d["id"].as_u64() == Some(id as u64) && guard::dl_can_retry(d)).cloned();
+                if let Some(d) = d {
+                    // cut on the way: it goes on from where it stopped when the server allows it
+                    let op = DLS.with(|m| m.borrow().get(&id).and_then(|l| l.last().cloned()));
+                    if op.is_some_and(|op| unsafe { dl_go(&op, id) }.is_ok()) {
+                        let _ = self.proxy.send_event(Ev::Dl(json!({"id": id, "state": "run", "paused": false})));
+                        return;
+                    }
+                    self.downloads.retain(|x| x["id"] != d["id"]);
+                    self.dl_let_go();
+                    self.next_opener = self.tabs[self.active].id;
+                    self.open_from(&str_of(&d["url"]), guard::Src::Page);
+                    self.next_opener = 0;
+                    self.push_downloads();
+                }
+            }
             "dl-clear" => {
                 // ce que cette fenêtre montre seulement (une fenêtre normale ne vide pas la liste d'une fenêtre InPrivate)
                 let p = self.private_win;
                 self.downloads.retain(|d| guard::dl_kept_on_clear(d, p));
+                self.dl_let_go();
                 self.push_downloads();
                 self.push();
             }
@@ -4441,6 +4801,7 @@ impl App {
                 settings::apply_mode(&mut self.cfg, &s("mode"));
                 self.cfg["onboarded"] = json!(true);
                 self.cfg_effect_all();
+                self.ubol_tick();
             }
             "mode" => {
                 settings::apply_mode(&mut self.cfg, &s("mode"));
@@ -4476,7 +4837,13 @@ impl App {
 }
 
 /// Fenêtre Plume sans bordure (coins arrondis, mode sombre, icône).
-fn make_window(target: &EventLoopWindowTarget<Ev>, pos: Option<tao::dpi::PhysicalPosition<i32>>, dark: bool, proxy: &EventLoopProxy<Ev>, wid: u32) -> Window {
+fn make_window(
+    target: &EventLoopWindowTarget<Ev>,
+    pos: Option<tao::dpi::PhysicalPosition<i32>>,
+    dark: bool,
+    proxy: &EventLoopProxy<Ev>,
+    wid: u32,
+) -> Option<Window> {
     let mut b = WindowBuilder::new()
         .with_title("Plume")
         .with_window_icon(Icon::from_resource(1, None).ok())
@@ -4489,7 +4856,7 @@ fn make_window(target: &EventLoopWindowTarget<Ev>, pos: Option<tao::dpi::Physica
     if let Some(p) = pos {
         b = b.with_position(p);
     }
-    let window = b.build(target).expect("fenêtre");
+    let window = b.build(target).ok()?;
     let hwnd = HWND(window.hwnd() as _);
     unsafe {
         let pref = DWMWCP_ROUND;
@@ -4501,11 +4868,11 @@ fn make_window(target: &EventLoopWindowTarget<Ev>, pos: Option<tao::dpi::Physica
     }
     // un lien ouvert depuis une autre application trouve cette fenêtre (même profil)
     defbrowser::mark_window(hwnd);
-    window
+    Some(window)
 }
 
 /// Interface (onglets, barre d'adresse, panneaux) d'une fenêtre, servie par plume://.
-fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev>, wid: u32) -> WebView {
+fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev>, wid: u32) -> wry::Result<WebView> {
     let (p, pn) = (proxy.clone(), proxy.clone());
     let ui = base
         .with_custom_protocol("plume".into(), |_, req| {
@@ -4552,9 +4919,9 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
             false
         })
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-        .build_as_child(window)
-        .expect("ui");
+        .build_as_child(window)?;
     clip_siblings(&ui);
+    engine::watch(&ui.webview(), proxy, Who::Win(wid));
     unsafe {
         let _ = hook_accel(&ui.controller(), proxy, Who::Win(wid));
         // SmartScreen vérifie les pages web, pas l'interface de Plume (servie par Plume lui-même)
@@ -4562,7 +4929,20 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
             let _ = s9.SetIsReputationCheckingRequired(false);
         }
     }
-    ui
+    Ok(ui)
+}
+
+/// Ajoute un script exécuté à la création de chaque document de la vue et rend son id WebView2 (attend la réponse en
+/// pompant les messages, comme wry le fait pour ses propres scripts).
+fn add_doc_script(core: &ICoreWebView2, js: &str) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let done = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |r, id| {
+        let _ = tx.send(r.map(|_| id));
+        Ok(())
+    }));
+    unsafe { core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(js), &done) }.ok()?;
+    drop(done); // the engine holds it alone: let go without an answer, the wait ends at once
+    wry::wait_for_answer(&rx, Duration::from_secs(10)).ok()?.ok()
 }
 
 /// Demande de fenêtre avec dimensions ou position = popup (et non un nouvel onglet).
@@ -4603,10 +4983,10 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Boîte de dialogue Windows « Ouvrir » (fichiers CSV).
-fn open_file(owner: HWND) -> Option<PathBuf> {
+/// Boîte de dialogue Windows « Ouvrir » ; `filter` comme « CSV (*.csv)\0*.csv\0*.*\0*.*\0\0 ».
+pub(crate) fn open_file(owner: HWND, filter: &str) -> Option<PathBuf> {
     let mut buf = [0u16; 1024];
-    let filter: Vec<u16> = "CSV (*.csv)\0*.csv\0*.*\0*.*\0\0".encode_utf16().collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
@@ -4674,6 +5054,9 @@ unsafe fn hook_accel(ctrl: &ICoreWebView2Controller, p: &EventLoopProxy<Ev>, who
                 if let Some(c) = accel(vk, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) {
                     a.SetHandled(true)?;
                     let _ = p.send_event(Ev::Cmd(who, c));
+                } else if matches!(vk, 0x30 | 0x60) && down(VK_CONTROL) && !down(VK_SHIFT) && !down(VK_MENU) {
+                    // Ctrl+0: the page may use it too, so it still gets it; the zoom kept for its site is forgotten
+                    let _ = p.send_event(Ev::Cmd(who, Cmd::Zoom0));
                 }
                 Ok(())
             })),
@@ -4686,6 +5069,7 @@ unsafe fn hook_accel(ctrl: &ICoreWebView2Controller, p: &EventLoopProxy<Ev>, who
 unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<()> {
     unsafe {
         let core = v.webview();
+        engine::watch(&core, proxy, Who::Tab(id));
         hook_accel(&v.controller(), proxy, Who::Tab(id))?;
         let _ = site07::hook_site(&core, id, proxy);
         let _ = frames::hook(&core, id, proxy);
@@ -4884,6 +5268,11 @@ unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<(
                     let Some(a) = args else { return Ok(()) };
                     a.SetHandled(true)?;
                     let op = a.DownloadOperation()?;
+                    // reprise après une coupure : la même ligne et le même fichier, sans redemander où l'enregistrer
+                    if let Some((did, path)) = dl_resumed(&op) {
+                        a.SetResultFilePath(&HSTRING::from(path))?;
+                        return track_dl(&op, did, &p, json!({"id": did, "state": "run", "recv": 0}));
+                    }
                     let mut path = PWSTR::null();
                     a.ResultFilePath(&mut path)?;
                     let mut path = webview2_com::take_pwstr(path);
@@ -4921,6 +5310,48 @@ fn dl_name(path: &str) -> String {
     std::path::Path::new(path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// Coupé par le réseau, pas encore repris ni abandonné : l'opération reste « en cours », avec une raison d'arrêt.
+unsafe fn dl_cut(op: &ICoreWebView2DownloadOperation) -> bool {
+    let (mut st, mut why) = (COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE);
+    let read = unsafe { op.State(&mut st).is_ok() && op.InterruptReason(&mut why).is_ok() };
+    read && st == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS && why != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE
+}
+
+/// Paused by the person: the engine calls it interrupted, with that reason.
+unsafe fn dl_paused(op: &ICoreWebView2DownloadOperation) -> bool {
+    let (mut st, mut why) = (COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE);
+    let read = unsafe { op.State(&mut st).is_ok() && op.InterruptReason(&mut why).is_ok() };
+    read && st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED && why == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED
+}
+
+/// Goes on with a paused or cut download; an error when the engine cannot.
+unsafe fn dl_go(op: &ICoreWebView2DownloadOperation, did: u32) -> Result<()> {
+    let mut can = BOOL::default();
+    unsafe { op.CanResume(&mut can)? };
+    if !can.as_bool() {
+        return Err(E_FAIL.into());
+    }
+    DL_GO.with(|g| g.borrow_mut().push(did));
+    unsafe { op.Resume() }
+}
+
+/// Quand la connexion est coupée, le moteur redemande le fichier tout seul (cinq fois au plus) et l'annonce comme un
+/// nouveau téléchargement ; l'opération d'avant ne dit plus rien. → le téléchargement que `op` continue, et son fichier.
+unsafe fn dl_resumed(op: &ICoreWebView2DownloadOperation) -> Option<(u32, String)> {
+    let text = |o: &ICoreWebView2DownloadOperation, file: bool| unsafe {
+        let mut p = PWSTR::null();
+        if file { o.ResultFilePath(&mut p) } else { o.Uri(&mut p) }.ok()?;
+        Some(webview2_com::take_pwstr(p)).filter(|s| !s.is_empty())
+    };
+    let url = text(op, false)?;
+    DLS.with(|m| {
+        let m = m.borrow();
+        let mut last = m.iter().filter_map(|(k, l)| Some((*k, l.last()?)));
+        let told = |k: &u32| DL_GO.with(|g| g.borrow().contains(k));
+        last.find(|(k, o)| (unsafe { dl_cut(o) } || told(k)) && text(o, false).as_ref() == Some(&url)).and_then(|(k, o)| Some((k, text(o, true)?)))
+    })
+}
+
 /// Téléchargement accepté : il entre dans la liste, sa progression et sa fin arrivent à la boucle,
 /// et l'opération est gardée pour pouvoir l'annuler.
 unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopProxy<Ev>, start: Value) -> Result<()> {
@@ -4935,6 +5366,8 @@ unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopP
                     let (mut r, mut t) = (0i64, 0i64);
                     s.BytesReceived(&mut r)?;
                     s.TotalBytesToReceive(&mut t)?;
+                    // (it moves again: a later download of the same address is another one)
+                    DL_GO.with(|g| g.borrow_mut().retain(|k| *k != did));
                     let _ = p2.send_event(Ev::Dl(json!({"id": did, "recv": r, "total": t})));
                 }
                 Ok(())
@@ -4950,12 +5383,13 @@ unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopP
                     let (mut r, mut t) = (0i64, 0i64);
                     s.BytesReceived(&mut r)?;
                     s.TotalBytesToReceive(&mut t)?;
+                    let paused = dl_paused(&s);
                     let state = match st {
                         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => "done",
-                        COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => "fail",
+                        COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED if !paused => "fail",
                         _ => "run",
                     };
-                    let mut m = json!({"id": did, "state": state, "recv": r, "total": t});
+                    let mut m = json!({"id": did, "state": state, "recv": r, "total": t, "paused": paused});
                     if state == "done" {
                         // chemin final (Windows a pu ajouter « (1) » au nom)
                         let mut fp = PWSTR::null();
@@ -4968,7 +5402,10 @@ unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopP
                         }
                     }
                     let _ = p3.send_event(Ev::Dl(m));
-                    if state != "run" {
+                    // cut, but the engine can go on from there: kept for « Try again » (let go by `dl_let_go`)
+                    let mut more = BOOL::default();
+                    let keep = state == "fail" && s.CanResume(&mut more).is_ok() && more.as_bool();
+                    if state != "run" && !keep {
                         DLS.with(|m| m.borrow_mut().remove(&did));
                     }
                 }
@@ -4977,7 +5414,7 @@ unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopP
             &mut tok,
         )?;
     }
-    DLS.with(|m| m.borrow_mut().insert(did, op.clone()));
+    DLS.with(|m| m.borrow_mut().entry(did).or_default().push(op.clone()));
     Ok(())
 }
 
@@ -4995,6 +5432,20 @@ unsafe extern "system" fn parent_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             }
             WM_POWERBROADCAST => {
                 let _ = proxy.send_event(Ev::Power);
+            }
+            // Windows closes the session (shutdown, sign-out, restart after an update): the loop saves everything now,
+            // then the last write is waited for. Refused by another program (`wp` 0), Plume Web simply goes on.
+            WM_QUERYENDSESSION => {
+                let _ = proxy.send_event(Ev::Ending);
+                engine::nap(Duration::from_millis(300));
+            }
+            WM_ENDSESSION if wp.0 != 0 => {
+                if store::flush(Duration::from_secs(4)) {
+                    recover::closed();
+                }
+            }
+            WM_ENDSESSION => {
+                let _ = proxy.send_event(Ev::Do(Box::new(|app: &mut App| app.session_goes_on())));
             }
             WM_ACTIVATE => {
                 let _ = proxy.send_event(Ev::Active(*wid, (wp.0 & 0xffff) as u32 != WA_INACTIVE));
@@ -5052,6 +5503,11 @@ fn top_window_at(p: POINT, skip: isize) -> Option<isize> {
 }
 
 /// Texte tapé → URL (ou recherche)
+/// Zones `[x, y, largeur, hauteur]` envoyées par l'interface.
+fn rects_of(v: &Value) -> Vec<[f64; 4]> {
+    v.as_array().into_iter().flatten().filter_map(|r| Some([r[0].as_f64()?, r[1].as_f64()?, r[2].as_f64()?, r[3].as_f64()?])).collect()
+}
+
 fn to_url(s: &str, search: &str) -> String {
     let s = s.trim();
     if s.is_empty() {
@@ -5075,15 +5531,7 @@ fn to_url(s: &str, search: &str) -> String {
             return format!("https://{s}");
         }
     }
-    let mut q = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(b as char),
-            b' ' => q.push('+'),
-            _ => q.push_str(&format!("%{b:02X}")),
-        }
-    }
-    format!("{search}{q}")
+    search::fill(search, s)
 }
 
 /// Hôte local ou réseau privé (accepte « hôte[:port][/chemin] » sans schéma).

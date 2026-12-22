@@ -61,8 +61,8 @@ impl Cat {
                 "La plupart des PC devraient les laisser actifs. Ils n'aident que dans les cas décrits.",
             ),
             Cat::Fixes => l(
-                "Not speed-ups: answers to one known problem. Tick only if you have it.",
-                "Pas des accélérations : la réponse à un problème connu. À cocher seulement si vous l'avez.",
+                "Not speed-ups: answers to one known problem. Turn on only if you have it.",
+                "Pas des accélérations : la réponse à un problème connu. À activer seulement si vous l'avez.",
             ),
         }
     }

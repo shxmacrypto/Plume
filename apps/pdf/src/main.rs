@@ -5,7 +5,9 @@
 //   plume-pdf.exe [files…]     the window (and opens the files given)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod annots;
 mod edit;
+mod fonts;
 #[cfg(test)]
 mod fuzz_tests;
 mod i18n;
@@ -27,6 +29,7 @@ use windows::Win32::{
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
         Ole::OleInitialize,
+        Threading::{GetCurrentProcess, TerminateProcess},
     },
     UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
 };
@@ -106,6 +109,10 @@ fn main() {
     #[cfg(feature = "test-hook")]
     test_hook::start(win);
     window::run();
+    // The window is gone and everything is written. Leaving the usual way lets the graphics driver under Windows' PDF
+    // engine wait, sometimes for minutes, for work it had begun: a program nobody sees, whose file cannot be replaced.
+    // SAFETY: ends this process only; nothing runs after it.
+    let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
 
 #[cfg(test)]

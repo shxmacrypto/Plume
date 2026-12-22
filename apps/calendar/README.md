@@ -5,15 +5,18 @@ A clean calendar that works offline, native on Windows (Rust, Direct2D through `
 
 ## What it does
 
-- **Views**: month (six weeks, all-day and multi-day bars, "N more"), week and day (hour grid, all-day row, the
+- **Views**: month (the weeks it needs, all-day and multi-day bars, "N more"), week and day (hour grid, all-day row, the
   now line, side-by-side overlapping events), agenda (the next 60 days, day by day). Mini month in the sidebar,
-  Today button, week numbers (optional).
+  Today button, week numbers (optional), the next event of the week always in sight.
 - **Keyboard**: ← → (or Page Up / Page Down) previous / next, ↑ ↓ scroll (month: a week), T today, M W D A the
-  views, N new event, Q (or Ctrl+F) the quick-add box, Enter / Delete on the selected event, Esc closes.
-- **Events**: title, start and end or all day, place, notes, color, calendar, reminder. Created by dragging on the
+  views, N new event, Q the quick-add box, Ctrl+F search, Ctrl+Z undoes the last delete, move or change, Enter / Delete / Ctrl+D (duplicate) on the selected event, Esc closes.
+- **Events**: title, start and end or all day, place, notes, color, calendar, one or several reminders. Created by dragging on the
   grid (or a double click, or the New event button), moved and resized by dragging (week and day), moved to other
-  days by dragging (month, all-day row). A click shows the details; a double click opens the card.
-- **Quick add** (title bar): "Lunch with Max tomorrow 12:30", "Dentiste jeudi à 14h", "Réunion lundi prochain de
+  days by dragging (month, all-day row). A click shows the details; a double click opens the card;
+  a right click edits, duplicates or deletes.
+- **Search** (Ctrl+F): the titles, places and notes of the calendars shown, capitals and accents do not matter; what is to
+  come first, then what is over; a choice opens the day.
+- **Quick add** (title bar; what is understood shows while you type): "Lunch with Max tomorrow 12:30", "Dentiste jeudi à 14h", "Réunion lundi prochain de
   10h à 11h30", "Holiday 24/12 all day", "Concert Nov 20 8:30pm @ Le Zénith", "Zahnarzt am Freitag um 15 Uhr",
   "Cumpleaños de Ana 20 de noviembre", "Spotkanie w przyszły poniedziałek od 10 do 11:30", "明日12:30に田中さんと
   ランチ", "下周一10点到11点半开会". The words of all eleven languages are understood whatever the interface language
@@ -25,10 +28,10 @@ A clean calendar that works offline, native on Windows (Rust, Direct2D through `
   weekday (2nd Tuesday, last Friday), YEARLY, INTERVAL, COUNT, UNTIL, BYMONTH, BYSETPOS, WKST, EXDATE, RDATE (extra
   dates, with or without a rule), changed occurrences (RECURRENCE-ID). Occurrences are computed only for the range on screen, on the wall clock of the
   event's zone (a 9:00 meeting stays at 9:00 across daylight saving changes). Changing, moving or deleting an
-  occurrence asks "this event / all events".
+  occurrence asks "only this event / this and the following ones / all events".
 - **Reminders**: per event (default for new events in Settings). Shown in the window when it is in front, else as a
   Plume popup in the corner of the screen (above the others, without taking the keyboard) or a Windows
-  notification (Settings; a click on it opens the event's day). Snooze 5 minutes, open the event's day. When the window is closed, Plume Calendar stays
+  notification (Settings; a click on it opens the event's day). Snooze 5 minutes, 30 minutes or an hour (kept after a restart), open the event's day. When the window is closed, Plume Calendar stays
   near the clock (icon menu: Open, Quit); "Start with Windows" starts it in the background. A reminder that fell due
   less than 15 minutes before Plume Calendar started is still shown.
 - **Calendars**: several local calendars (show / hide, colors, rename, export .ics, delete), **subscriptions** to
@@ -37,8 +40,8 @@ A clean calendar that works offline, native on Windows (Rust, Direct2D through `
   to the first calendar you can write to, a whole calendar becomes a new one.
 - **Time zones**: events keep their UTC instant and the zone they were written in (TZID), and are shown in the PC's
   zone through Windows' time zone data. IANA names ("Europe/Paris") and Windows names ("Romance Standard Time") are
-  both understood (a table maps the common IANA names); an unknown zone described by a VTIMEZONE keeps its standard
-  offset. Exported files carry a VTIMEZONE built from Windows' rules.
+  both understood (a table maps the common IANA names, Windows' own list the others); an unknown zone described by a
+  VTIMEZONE takes the rules of the Windows zone that changes its clocks on the same days, else its standard offset. Exported files carry a VTIMEZONE built from Windows' rules.
 - **Accounts later**: `model::Provider` is what an account provider (Google, Outlook) will implement; today only
   `IcsUrl` does.
 - **Settings**: language, theme, first day of the week, 12 / 24-hour clock, first hour shown (where the week and day
@@ -54,11 +57,11 @@ telemetry. Local calendars never go online.
 
 `%LOCALAPPDATA%\Plume\Calendar` (or `PLUME_CALENDAR_DIR`): `calendars.json` (the list, colors, subscriptions),
 `events\<id>.ics` (each calendar's events, as an iCalendar file), `settings.json`, `reminders.json` (when reminders
-were last checked).
+were last checked, and those put off). What cannot be written (full disk) is said, and tried again.
 
 ## Command line
 
-    plume-calendar.exe [file.ics | webcal://…]   the window (imports the file or subscribes)
+    plume-calendar.exe [file.ics | webcal://…]   the window (imports the file, or offers to subscribe)
     plume-calendar.exe --background             only the icon near the clock (start with Windows)
     plume-calendar.exe --unregister             no more start with Windows, and the running one quits (uninstall)
 
@@ -76,7 +79,7 @@ were last checked).
 | `src/popup.rs` | the reminder popup window |
 | `src/sys.rs` | icon near the clock, Windows notifications, start with Windows |
 | `src/net.rs` | WinINet GET (copied from Plume Music's helper) |
-| `src/ui/` | the window: state and input (`mod.rs`), frame and overlays (`paint.rs`), views (`views.rs`), event card (`editor.rs`), settings |
+| `src/ui/` | the window: state and input (`mod.rs`), frame and overlays (`paint.rs`), views (`views.rs`), search (`search.rs`), event card (`editor.rs`), settings |
 | `src/test_hook.rs` | the test socket (feature `test-hook`) |
 
 ## Tests
@@ -84,9 +87,10 @@ were last checked).
     cargo test -p plume-calendar
     cargo clippy -p plume-calendar --all-targets [--features test-hook]
     cargo build --profile fast -p plume-calendar --features test-hook
+    python apps/calendar/tests/ui/test_calendar.py     (CALENDAR_EXE: the program just built)
 
 The test build is driven through a JSON socket on 127.0.0.1 (commands listed at the top of `src/test_hook.rs`:
-state, hits, click, drag, type, key, go, add, quick, import, subscribe, now, notify, tick, set, quit). Environment:
+state, ui_lang, hits, click, dclick, rclick, point, drag, type, key, go, add, quick, import, subscribe, now, hover, leave, place, dismiss_toast, notify, tick, set, scroll, repaint, quit). Environment:
 
 | Variable | Effect |
 |---|---|

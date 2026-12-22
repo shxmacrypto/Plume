@@ -3,8 +3,8 @@
   python apps/cut/tests/e2e.py <plume-cut.exe> [--shots DIR]
 
 Makes its own media with FFmpeg's test sources (in a temp folder, never real files), opens the window without
-focus and without sound, builds a 3-clip edit with a text, a crossfade and music (ducked), exports it as 9:16 and as
-16:9 and checks both files with ffprobe (length, size, streams). Screenshots (PrintWindow) go to --shots.
+focus and without sound, builds a 3-clip edit with a text, a crossfade and music (ducked), exports it as 9:16 and
+16:9 (H.264, processor) and 1:1 (H.265, graphics card) and checks the files with ffprobe (length, size, streams). Screenshots (PrintWindow) go to --shots.
 Everything runs at below-normal priority; only the window this script started is closed.
 """
 import ctypes, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
@@ -386,6 +386,45 @@ def main():
               and all(c["id"] != moved for x in st["project"]["tracks"] for c in x["clips"]), "Remove takes the track and its clip")
         h(cmd="undo")
         check(any(c["id"] == moved for x in tracks_now() if x["id"] == ov["id"] for c in x["clips"]), "undo brings both back")
+
+        # ── copy, paste, duplicate; a value typed; the menu of a clip; the guess of an export ──
+        def all_clips():
+            return [c for x in tracks_now() for c in x["clips"]]
+
+        n = len(all_clips())
+        one = clips_of(h.state())[0]
+        h(cmd="select", ids=[one["id"]])
+        h(cmd="set", id=one["id"], clip={"brightness": 0.1})
+        h(cmd="key", vk=0x43, ctrl=True)
+        h(cmd="seek", frame=h.state()["duration"])
+        end = h.state()["playhead"]
+        h(cmd="key", vk=0x56, ctrl=True)
+        st = h.state()
+        new = next(c for c in all_clips() if c["id"] == st["selected"][0])
+        check(len(all_clips()) == n + 1 and new["start"] == end and new["brightness"] == 0.1 and new["len"] == one["len"], "Ctrl+C, Ctrl+V: the same clip at the playhead")
+        check(st["playhead"] == new["start"] + new["len"], "the playhead goes to its end, to paste again")
+        h(cmd="key", vk=0x44, ctrl=True)
+        st = h.state()
+        twin = next(c for c in all_clips() if c["id"] == st["selected"][0])
+        check(twin["start"] == new["start"] + new["len"] and twin["len"] == new["len"], "Ctrl+D: a second copy right after")
+        h(cmd="undo")
+        check(len(all_clips()) == n + 1, "one step of undo")
+        h(cmd="select", ids=[new["id"]])
+        h(cmd="prop_tab", i=0)
+        press("Value(Opacity)")
+        time.sleep(0.4)
+        h(cmd="type", text="42,5", vk=13)
+        check(abs(next(c for c in all_clips() if c["id"] == new["id"])["opacity"] - 0.425) < 1e-6, "a value typed (42,5)")
+        press("Value(Opacity)")
+        time.sleep(0.4)
+        h(cmd="type", text="10", vk=27)
+        check(abs(next(c for c in all_clips() if c["id"] == new["id"])["opacity"] - 0.425) < 1e-6, "Esc leaves the value as it was")
+        check(press("Reset(Opacity)") and next(c for c in all_clips() if c["id"] == new["id"])["opacity"] == 1.0, "the arrow puts the usual value back")
+        h(cmd="zoom", fit=True)
+        time.sleep(0.4)
+        h(cmd="rclick", id="Clip(%d)" % new["id"])
+        check(press('ClipMenu("ripple")') and len(all_clips()) == n and h.state()["menu"] is None, "the menu of a clip deletes it")
+        check(any(v["speed"] > 0 and v["bits"] > 0 for v in h.state()["learned"].values()), "past exports are remembered: %s" % h.state()["learned"])
     finally:
         try:
             hwnd = h.state()["hwnd"]

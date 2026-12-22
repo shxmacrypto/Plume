@@ -8,19 +8,25 @@ use crate::{
     i18n::{self, fill, tr},
     net,
     settings::{self, Dir, Entry, Kind, Settings, State},
-    util, zip,
+    thumb, util, zip,
 };
-use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, dialogs, m};
+use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Theme, Window, dialogs, parts, pt};
 use std::{
     any::Any,
+    collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
 const TICK: usize = 1;
+/// The column on the left (the code, the devices), when the window is wide enough for it.
+pub const PANE_W: f32 = 304.0;
+pub const WIDE: f32 = 760.0;
+/// Files that come one after the other from the same phone are one arrival.
+const SAME_ARRIVAL: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
@@ -51,16 +57,56 @@ pub enum Id {
     OpenLinksSwitch,
     /// The Language setting: opens the list of languages.
     LangOpen,
-    /// A click outside the open list of languages: closes it.
-    LangShut,
+    /// A click outside an open menu: closes it.
+    MenuShut,
     /// A line of the list of languages (its place in `lang_choices`).
     Lang(u8),
-    /// A history row and a device row (hover only).
+    /// A row of the history that a click does not open.
     Row(u64),
     DevRow(usize),
-    /// The buttons of the empty lists.
-    EmptyCopyLink,
-    EmptySendFiles,
+    /// The other actions of a row of the history: opens their menu; a line of it.
+    More(u64),
+    MenuItem(u8),
+    /// What has just arrived: open it, show it in its folder, copy it, put the card away.
+    GotOpen,
+    GotFolder,
+    GotCopy,
+    GotClose,
+    Scrollbar,
+}
+
+/// An open menu: the languages, or the actions of a row of the history.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuOf {
+    Lang,
+    Row(u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Menu {
+    pub of: MenuOf,
+    pub at: Pt,
+    /// The line the arrow keys are on.
+    pub hot: Option<usize>,
+}
+
+/// What can be done with a line of the history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowAct {
+    Open,
+    Folder,
+    Copy,
+    Again,
+    Stop,
+    Remove,
+}
+
+/// What a phone is sending or has just sent, shown on top until it is put away.
+pub struct Arrival {
+    pub device: String,
+    /// Oldest first.
+    pub ids: Vec<u64>,
+    pub last: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,12 +148,19 @@ pub struct App {
     content_h: f32,
     /// What happened, for the tests.
     pub log: Vec<String>,
-    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
-    pub lang_menu: Option<usize>,
-    pub lang_scroll: f32,
-    /// The Language row and the open list, as last drawn.
-    pub lang_at: Rect,
-    pub lang_box: Rect,
+    pub menu: Option<Menu>,
+    pub got: Option<Arrival>,
+    /// Files that stopped on their way: their phone left, and may come back to send the rest (lines of the history).
+    pub waiting: HashSet<u64>,
+    /// The pictures of received files, by line of the history (None: asked, or there is none).
+    pub thumbs: HashMap<u64, Option<Rc<thumb::Pix>>>,
+    thumb_ask: mpsc::Sender<(u64, PathBuf)>,
+    /// The column on the left, when it is taller than the window.
+    pub pane_scroll: f32,
+    pub pane_h: f32,
+    /// The scroll bar is held: where it was taken, and the scroll then.
+    drag: Option<(f32, f32)>,
+    view_h: f32,
 }
 
 /// The choices of the Language setting: System, then every language of Plume under its own name (code, label).
@@ -120,9 +173,6 @@ pub fn lang_index(code: &str) -> usize {
     let l = plume_ui::lang::Lang::parse(code);
     plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
 }
-
-/// The height of a line of the language list.
-pub const LANG_ROW: f32 = 32.0;
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
@@ -172,6 +222,17 @@ impl App {
         });
         let port = hub.start(bind_ip(), settings.port).ok();
         let devices = hub.devices();
+        let sender = win.sender();
+        let thumb_ask = thumb::worker(move |id, pix| {
+            if let Some(pix) = pix {
+                sender.send(move |h, cx| {
+                    if let Some(app) = with_app(h) {
+                        app.thumbs.insert(id, Some(Rc::new(pix)));
+                        cx.repaint();
+                    }
+                });
+            }
+        });
         win.timer(TICK, Some(1000));
         App {
             win,
@@ -197,10 +258,15 @@ impl App {
             scroll: 0.0,
             content_h: 0.0,
             log: Vec::new(),
-            lang_menu: None,
-            lang_scroll: 0.0,
-            lang_at: Rect::default(),
-            lang_box: Rect::default(),
+            menu: None,
+            got: None,
+            waiting: HashSet::new(),
+            thumbs: HashMap::new(),
+            thumb_ask,
+            pane_scroll: 0.0,
+            pane_h: 0.0,
+            drag: None,
+            view_h: 0.0,
         }
     }
 
@@ -220,6 +286,13 @@ impl App {
     pub fn say(&mut self, text: String, cx: &mut Cx) {
         self.toast = Some((text, Instant::now()));
         cx.repaint();
+    }
+
+    /// Said in a message when the page with the card of what arrives is not shown.
+    fn say_away(&mut self, text: &str, cx: &mut Cx) {
+        if self.view != View::Home {
+            self.say(text.to_string(), cx);
+        }
     }
 
     fn entry(&mut self, id: u64) -> Option<&mut Entry> {
@@ -256,12 +329,14 @@ impl App {
             HubEvent::Devices => self.refresh_devices(),
             HubEvent::Incoming { id, name, size, device } => {
                 self.note(format!("incoming {name} {size}"));
+                self.arrives(id, &device);
                 self.history.insert(
                     0,
                     Entry { id, dir: Dir::In, kind: Kind::File, name, path: None, size, done: 0, state: State::Running, device, at: util::now(), saves: 0 },
                 );
             }
             HubEvent::Progress { id, done } => {
+                self.waiting.remove(&id);
                 if let Some(e) = self.entry(id) {
                     e.done = done;
                 }
@@ -269,25 +344,39 @@ impl App {
             HubEvent::Received { id, path } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 self.note(format!("received {name}"));
+                self.waiting.remove(&id);
                 if let Some(e) = self.entry(id) {
                     e.state = State::Done;
                     e.done = e.size;
                     e.name = name.clone();
                     e.path = Some(path);
                 }
-                self.say(fill(tr("Received {}"), &[&name]), cx);
+                self.still_arriving();
+                self.say_away(&fill(tr("Received {}"), &[&name]), cx);
+                self.call(&fill(tr("Received {}"), &[&name]));
                 self.save_history();
             }
             HubEvent::Failed { id } => {
                 self.note(format!("failed {id}"));
+                self.waiting.remove(&id);
                 if let Some(e) = self.entry(id) {
                     e.state = State::Failed;
                 }
+                self.still_arriving();
                 self.save_history();
             }
             HubEvent::NoSpace { name, size } => {
                 self.note(format!("no space {name} {size}"));
-                self.say(fill(tr("Not enough free space on this PC for {} ({})"), &[&name, &util::human_size(size)]), cx);
+                self.say(fill(tr("Not enough free space on this PC for {} ({})"), &[&name, &util::size_words(size)]), cx);
+            }
+            HubEvent::NoFolder { name } => {
+                self.note(format!("no folder {name}"));
+                self.say(fill(tr("Can't save {}: the folder for received files can't be opened"), &[&name]), cx);
+            }
+            HubEvent::Waiting { id } => {
+                self.note(format!("waiting {id}"));
+                self.waiting.insert(id);
+                self.still_arriving();
             }
             HubEvent::Text { id, text, device } => {
                 let link = util::is_link(&text);
@@ -295,6 +384,8 @@ impl App {
                 let text = if link { text.trim().to_string() } else { text };
                 let size = text.len() as u64;
                 let kind = if link { Kind::Link } else { Kind::Text };
+                self.got = Some(Arrival { device: device.clone(), ids: vec![id], last: Instant::now() });
+                self.call(tr(if link { "Link received" } else { "Received text" }));
                 self.history.insert(
                     0,
                     Entry { id, dir: Dir::In, kind, name: text.clone(), path: None, size, done: size, state: State::Done, device, at: util::now(), saves: 0 },
@@ -303,11 +394,11 @@ impl App {
                     if self.settings.open_links {
                         self.win.open(&text);
                     }
-                    self.say(tr("Link received").into(), cx);
+                    self.say_away(tr("Link received"), cx);
                 } else if self.settings.copy_text && self.win.copy_text(&text) {
-                    self.say(tr("Text copied to the clipboard").into(), cx);
+                    self.say_away(tr("Text copied to the clipboard"), cx);
                 } else {
-                    self.say(tr("Received text").into(), cx);
+                    self.say_away(tr("Received text"), cx);
                 }
                 self.save_history();
             }
@@ -323,6 +414,119 @@ impl App {
             }
         }
         cx.repaint();
+    }
+
+    /// Something begins to arrive: with what came just before from the same phone, or as a new arrival.
+    fn arrives(&mut self, id: u64, device: &str) {
+        let files = |app: &App, ids: &[u64]| ids.iter().all(|i| app.history.iter().any(|e| e.id == *i && e.kind == Kind::File));
+        match self.got.take() {
+            Some(mut g) if g.device == device && files(self, &g.ids) && (g.last.elapsed() < SAME_ARRIVAL || self.arriving(&g)) => {
+                g.ids.push(id);
+                g.last = Instant::now();
+                self.got = Some(g);
+            }
+            _ => self.got = Some(Arrival { device: device.to_string(), ids: vec![id], last: Instant::now() }),
+        }
+    }
+
+    fn arriving(&self, g: &Arrival) -> bool {
+        self.history.iter().any(|e| e.state == State::Running && g.ids.contains(&e.id))
+    }
+
+    fn still_arriving(&mut self) {
+        if let Some(g) = &mut self.got {
+            g.last = Instant::now();
+        }
+    }
+
+    /// Something arrived while the person looks at another window: the taskbar button says so (no window comes forward,
+    /// nothing takes the keyboard), and a screen reader hears it.
+    fn call(&self, words: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::{FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx};
+        plume_ui::access::say(self.win.hwnd, words);
+        if self.win.is_active() || std::env::var_os("PLUME_DROP_NOACTIVATE").is_some() {
+            return;
+        }
+        let info = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: self.win.hwnd, dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 3, dwTimeout: 0 };
+        unsafe {
+            let _ = FlashWindowEx(&info);
+        }
+    }
+
+    /// The picture of a received file, when Windows has one (asked the first time, drawn when it is there).
+    pub fn picture(&mut self, e: &Entry) -> Option<Rc<thumb::Pix>> {
+        if e.kind != Kind::File || matches!(e.state, State::Running | State::Failed) {
+            return None;
+        }
+        let path = e.path.as_ref().filter(|p| thumb::pictured(p))?;
+        if let Some(t) = self.thumbs.get(&e.id) {
+            return t.clone();
+        }
+        self.thumbs.insert(e.id, None);
+        let _ = self.thumb_ask.send((e.id, path.clone()));
+        None
+    }
+
+    /// What can be done with a line of the history, the most useful first.
+    pub fn row_acts(&self, id: u64) -> Vec<RowAct> {
+        self.history.iter().find(|e| e.id == id).map(row_acts).unwrap_or_default()
+    }
+
+    /// The label of an action (the same words for a file received and sent, but for sending it).
+    pub fn act_label(&self, id: u64, a: RowAct) -> &'static str {
+        let sent = self.history.iter().any(|e| e.id == id && e.dir == Dir::Out);
+        match a {
+            RowAct::Open => tr("Open"),
+            RowAct::Folder => tr("Show in folder"),
+            RowAct::Copy => tr("Copy"),
+            RowAct::Again if sent => tr("Send again"),
+            RowAct::Again => tr("Send to your phone"),
+            RowAct::Stop => tr("Stop"),
+            RowAct::Remove => tr("Remove from history"),
+        }
+    }
+
+    fn row_act(&mut self, id: u64, a: RowAct, cx: &mut Cx) {
+        let Some(e) = self.history.iter().find(|e| e.id == id).cloned() else { return };
+        match a {
+            RowAct::Open => match (&e.path, e.kind) {
+                (Some(p), Kind::File) if !p.exists() => self.say(fill(tr("Can't read {}"), &[&shown_name(p)]), cx),
+                (Some(p), Kind::File) => {
+                    self.win.open(&p.to_string_lossy());
+                }
+                (_, Kind::Link) => {
+                    self.win.open(&e.name);
+                }
+                _ => {}
+            },
+            RowAct::Folder => {
+                if let Some(p) = &e.path {
+                    show_in_folder(p);
+                }
+            }
+            RowAct::Copy => {
+                if self.win.copy_text(&e.name) {
+                    self.say(tr("Copied").into(), cx);
+                }
+            }
+            RowAct::Again => match (e.path, e.kind) {
+                (Some(p), Kind::File) => self.share(vec![p], cx),
+                (_, Kind::Text | Kind::Link) => self.share_text(&e.name, cx),
+                _ => {}
+            },
+            RowAct::Stop => {
+                self.hub.withdraw(id);
+                if let Some(e) = self.entry(id) {
+                    e.state = State::Done;
+                }
+                self.save_history();
+            }
+            RowAct::Remove => {
+                self.history.retain(|e| e.id != id);
+                self.thumbs.remove(&id);
+                self.save_history();
+            }
+        }
     }
 
     /// Offers files and folders to the phones (picked, dropped on the window, copied in Explorer, or given on the
@@ -447,7 +651,8 @@ impl App {
             let text = tr("Only {} files can be offered at once. Left out: {}. Send their folder instead.");
             self.say(fill(text, &[&n.to_string(), &left.to_string()]), cx);
         } else {
-            self.say(fill(tr("{} file(s) offered to your phones"), &[&n.to_string()]), cx);
+            let words = if n == 1 { tr("1 file offered to your phones").to_string() } else { fill(tr("{} files offered to your phones"), &[&n.to_string()]) };
+            self.say(words, cx);
         }
         self.pushed_out();
         self.save_history();
@@ -510,46 +715,63 @@ impl App {
     }
 
     pub fn set_lang(&mut self, lang: &str) {
-        self.lang_menu = None;
+        self.menu = None;
         self.settings.lang = lang.to_string();
         i18n::set(lang);
         self.settings.save();
     }
 
-    /// The keys of the open list of languages: arrows, Home, End, Enter, Esc.
-    fn lang_key(&mut self, vk: u16, cx: &mut Cx) {
-        let Some(hi) = self.lang_menu else { return };
-        let last = lang_choices().len() - 1;
-        let hi = match vk {
-            0x26 => hi.saturating_sub(1),
-            0x28 => (hi + 1).min(last),
-            0x24 => 0,
-            0x23 => last,
-            0x0D | 0x20 => return self.act(Id::Lang(hi as u8), cx),
-            0x1B => return self.act(Id::LangShut, cx),
+    /// How many lines the open menu has.
+    fn menu_len(&self, m: &Menu) -> usize {
+        match m.of {
+            MenuOf::Lang => lang_choices().len(),
+            MenuOf::Row(id) => self.row_acts(id).len(),
+        }
+    }
+
+    /// The keys of an open menu: arrows, Home, End, Enter, Esc.
+    fn menu_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(m) = self.menu else { return };
+        let last = self.menu_len(&m).saturating_sub(1);
+        let hot = match (vk, m.hot) {
+            (0x26, Some(k)) => k.saturating_sub(1),
+            (0x26, None) | (0x23, _) => last,
+            (0x28, Some(k)) => (k + 1).min(last),
+            (0x28, None) | (0x24, _) => 0,
+            (0x0D | 0x20, Some(k)) => {
+                let id = if m.of == MenuOf::Lang { Id::Lang(k as u8) } else { Id::MenuItem(k as u8) };
+                return self.act(id, cx);
+            }
+            (0x1B, _) => return self.act(Id::MenuShut, cx),
             _ => return,
         };
-        self.lang_menu = Some(hi);
-        // the line stays in sight
-        let (top, h) = (hi as f32 * LANG_ROW, self.lang_box.h - 12.0);
-        if top < self.lang_scroll {
-            self.lang_scroll = top;
-        } else if top + LANG_ROW > self.lang_scroll + h {
-            self.lang_scroll = top + LANG_ROW - h;
-        }
+        self.menu = Some(Menu { hot: Some(hot), ..m });
         cx.repaint();
+    }
+
+    /// Opens the actions of a line of the history at `at`.
+    fn open_row_menu(&mut self, id: u64, at: Pt, cx: &mut Cx) {
+        if !self.row_acts(id).is_empty() {
+            self.menu = Some(Menu { of: MenuOf::Row(id), at, hot: None });
+            cx.repaint();
+        }
+    }
+
+    /// The last thing that arrived, for the card's buttons.
+    fn got_last(&self) -> Option<Entry> {
+        let g = self.got.as_ref()?;
+        self.history.iter().find(|e| g.ids.contains(&e.id) && e.state != State::Failed).cloned()
     }
 
     // ───────────────────────── actions ─────────────────────────
 
     pub fn act(&mut self, id: Id, cx: &mut Cx) {
         match id {
-            Id::Title | Id::Row(_) | Id::DevRow(_) => {}
-            Id::EmptyCopyLink => self.act(Id::CopyLink, cx),
-            Id::EmptySendFiles => self.act(Id::SendFiles, cx),
+            Id::Title | Id::Row(_) | Id::DevRow(_) | Id::Scrollbar => {}
             Id::Min => cx.after(|w| w.minimize()),
             Id::Max => cx.after(|w| w.toggle_maximize()),
             Id::Close => cx.after(|w| w.close()),
+            Id::Settings if self.view == View::Settings => self.act(Id::Back, cx),
             Id::Settings => {
                 if self.composing {
                     self.close_compose(cx);
@@ -558,7 +780,7 @@ impl App {
                 self.scroll = 0.0;
             }
             Id::Back => {
-                self.lang_menu = None;
+                self.menu = None;
                 self.view = View::Home;
                 self.scroll = 0.0;
             }
@@ -611,38 +833,32 @@ impl App {
                 self.history.retain(|e| matches!(e.state, State::Running | State::Shared));
                 self.save_history();
             }
-            Id::Open(id) => {
-                if let Some(e) = self.history.iter().find(|e| e.id == id) {
-                    match (&e.path, e.kind) {
-                        (Some(p), Kind::File) => {
-                            self.win.open(&p.to_string_lossy());
-                        }
-                        (_, Kind::Link) => {
-                            self.win.open(&e.name);
-                        }
-                        _ => {}
-                    }
-                }
+            Id::Open(id) => self.row_act(id, RowAct::Open, cx),
+            Id::Folder(id) => self.row_act(id, RowAct::Folder, cx),
+            Id::Copy(id) => self.row_act(id, RowAct::Copy, cx),
+            Id::Stop(id) => self.row_act(id, RowAct::Stop, cx),
+            Id::More(id) => {
+                let r = self.hits.rect_of(|h| *h == Id::More(id)).unwrap_or_default();
+                self.open_row_menu(id, pt(r.x, r.bottom() + 4.0), cx);
             }
-            Id::Folder(id) => {
-                if let Some(p) = self.history.iter().find(|e| e.id == id).and_then(|e| e.path.clone()) {
-                    show_in_folder(&p);
-                }
-            }
-            Id::Copy(id) => {
-                if let Some(text) = self.history.iter().find(|e| e.id == id).map(|e| e.name.clone())
-                    && self.win.copy_text(&text)
+            Id::MenuItem(k) => {
+                if let Some(Menu { of: MenuOf::Row(id), .. }) = self.menu.take()
+                    && let Some(a) = self.row_acts(id).get(k as usize)
                 {
-                    self.say(tr("Copied").into(), cx);
+                    self.row_act(id, *a, cx);
                 }
             }
-            Id::Stop(id) => {
-                self.hub.withdraw(id);
-                if let Some(e) = self.entry(id) {
-                    e.state = State::Done;
+            Id::GotOpen | Id::GotFolder | Id::GotCopy => {
+                if let Some(e) = self.got_last() {
+                    let a = match id {
+                        Id::GotOpen => RowAct::Open,
+                        Id::GotFolder => RowAct::Folder,
+                        _ => RowAct::Copy,
+                    };
+                    self.row_act(e.id, a, cx);
                 }
-                self.save_history();
             }
+            Id::GotClose => self.got = None,
             Id::Allow => self.answer(true, cx),
             Id::Refuse => self.answer(false, cx),
             Id::ChangeFolder => {
@@ -673,11 +889,10 @@ impl App {
                 self.settings.save();
             }
             Id::LangOpen => {
-                let cur = lang_index(&self.settings.lang);
-                self.lang_menu = Some(cur);
-                self.lang_scroll = (cur as f32 * LANG_ROW - 3.0 * LANG_ROW).max(0.0);
+                let r = self.hits.rect_of(|h| *h == Id::LangOpen).unwrap_or_default();
+                self.menu = Some(Menu { of: MenuOf::Lang, at: pt(r.x, r.bottom() + 6.0), hot: Some(lang_index(&self.settings.lang)) });
             }
-            Id::LangShut => self.lang_menu = None,
+            Id::MenuShut => self.menu = None,
             Id::Lang(k) => {
                 let choices = lang_choices();
                 self.set_lang(choices[(k as usize).min(choices.len() - 1)].0);
@@ -726,10 +941,14 @@ impl Handler for App {
         match ev {
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).copied();
-                if let Some(Id::Lang(k)) = h
-                    && self.lang_menu.is_some()
-                {
-                    self.lang_menu = Some(k as usize);
+                if let Some((y0, from)) = self.drag {
+                    let k = self.content_h / self.view_h.max(1.0);
+                    self.scroll = (from + (p.y - y0) * k).clamp(0.0, self.max_scroll(self.view_h));
+                    cx.repaint();
+                    return;
+                }
+                if let (Some(Id::Lang(k) | Id::MenuItem(k)), Some(m)) = (h, &mut self.menu) {
+                    m.hot = Some(k as usize);
                 }
                 if h != self.hover {
                     self.hover = h;
@@ -742,11 +961,15 @@ impl Handler for App {
             }
             Event::MouseDown { p, button: Button::Left, .. } => {
                 self.pressed = self.hits.at(p).copied();
+                if self.pressed == Some(Id::Scrollbar) {
+                    self.drag = Some((p.y, self.scroll));
+                }
                 cx.capture(true);
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                self.drag = None;
                 let up = self.hits.at(p).copied();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
@@ -758,20 +981,28 @@ impl Handler for App {
                 }
                 cx.repaint();
             }
-            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
-                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
-                if self.lang_box.contains(p) {
-                    self.lang_scroll = (self.lang_scroll - dy * 64.0).max(0.0);
-                } else {
-                    self.lang_menu = None;
+            Event::MouseDown { p, button: Button::Right, .. } => {
+                // the actions of the line under the pointer (or under the keyboard's ring)
+                self.menu = None;
+                let row = match self.hits.at(p) {
+                    Some(Id::Row(i) | Id::Open(i) | Id::Copy(i) | Id::Folder(i) | Id::Stop(i) | Id::More(i)) if self.asks.is_empty() => Some(*i),
+                    _ => None,
+                };
+                if let Some(i) = row {
+                    self.open_row_menu(i, p, cx);
                 }
                 cx.repaint();
             }
-            Event::Wheel { dy, .. } => {
-                self.scroll = (self.scroll - dy * 64.0).max(0.0);
+            Event::Wheel { p, dy, .. } => {
+                self.menu = None;
+                if self.pane_h > 0.0 && p.x < PANE_W {
+                    self.pane_scroll = (self.pane_scroll - dy * 64.0).max(0.0);
+                } else {
+                    self.scroll = (self.scroll - dy * 64.0).max(0.0);
+                }
                 cx.repaint();
             }
-            Event::Key { vk, .. } if self.lang_menu.is_some() => self.lang_key(vk, cx),
+            Event::Key { vk, .. } if self.menu.is_some() => self.menu_key(vk, cx),
             Event::EditKey { vk: 0x0D, .. } => self.act(Id::ComposeSend, cx),
             Event::EditKey { vk: 0x1B, .. } => self.act(Id::ComposeCancel, cx),
             Event::Key { vk: 0x1B, .. } if !self.asks.is_empty() => self.answer(false, cx),
@@ -791,7 +1022,8 @@ impl Handler for App {
                 }
                 self.win.bring_to_front();
             }
-            Event::Close => {
+            Event::Close | Event::EndSession => {
+                self.hub.close();
                 self.save_history();
             }
             Event::Resized | Event::Scale | Event::Active(_) | Event::SystemTheme => cx.repaint(),
@@ -804,14 +1036,14 @@ impl Handler for App {
             Some(Id::Max) => Area::MaxButton,
             Some(Id::Min | Id::Close | Id::Settings | Id::Back) => Area::Control,
             Some(Id::Title) => Area::Caption,
-            _ if p.y < m::TITLE_H => Area::Caption,
+            None if p.y < parts::TITLE_H => Area::Caption,
             _ => Area::Client,
         }
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Id::Min | Id::Max | Id::Close | Id::Title | Id::Row(_) | Id::DevRow(_)) | None => Cursor::Arrow,
+            Some(Id::Min | Id::Max | Id::Close | Id::Title | Id::Row(_) | Id::DevRow(_) | Id::MenuShut | Id::Scrollbar) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -819,6 +1051,31 @@ impl Handler for App {
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+/// What can be done with a line of the history, the most useful first (the first is what a click on it does).
+pub fn row_acts(e: &Entry) -> Vec<RowAct> {
+    use RowAct::*;
+    if e.state == State::Running {
+        return Vec::new();
+    }
+    let mut v = match (e.kind, &e.path) {
+        // (a program a phone sent never starts from a simple click: its folder opens; "Open" stays in the menu)
+        (Kind::File, Some(p)) if e.dir == Dir::In && crate::util::can_run(p) => vec![Folder, Open],
+        (Kind::File, Some(_)) => vec![Open, Folder],
+        (Kind::File, None) => vec![],
+        (Kind::Link, _) => vec![Open, Copy],
+        (Kind::Text, _) => vec![Copy],
+    };
+    if e.state == State::Shared {
+        v.push(Stop);
+    } else {
+        if e.kind != Kind::File || e.path.is_some() {
+            v.push(Again);
+        }
+        v.push(Remove);
+    }
+    v
 }
 
 /// `"a b.txt" "c.txt"` → the paths (as `main` joins them for a running Plume Drop).
@@ -899,6 +1156,39 @@ mod tests {
         for unknown in ["", "auto", "xx", "klingon"] {
             assert_eq!(lang_index(unknown), 0, "{unknown}");
         }
+    }
+
+    #[test]
+    fn a_row_offers_what_fits_it() {
+        use RowAct::*;
+        let mut e = Entry {
+            id: 1,
+            dir: Dir::In,
+            kind: Kind::File,
+            name: "a.jpg".into(),
+            path: Some("C:\\x\\a.jpg".into()),
+            size: 1,
+            done: 1,
+            state: State::Done,
+            device: "Pixel".into(),
+            at: 1,
+            saves: 0,
+        };
+        assert_eq!(row_acts(&e), [Open, Folder, Again, Remove]);
+        // a program received: its folder first
+        let run = Entry { dir: Dir::In, path: Some(PathBuf::from(r"C:\x\Setup.EXE")), ..e.clone() };
+        assert_eq!(row_acts(&run), [Folder, Open, Again, Remove]);
+        assert_eq!(row_acts(&Entry { dir: Dir::Out, ..run }), [Open, Folder, Again, Remove]);
+        // on its way: nothing yet; it failed: only taken off the list
+        e.state = State::Running;
+        assert_eq!(row_acts(&e), []);
+        (e.state, e.path) = (State::Failed, None);
+        assert_eq!(row_acts(&e), [Remove]);
+        (e.kind, e.state) = (Kind::Text, State::Done);
+        assert_eq!(row_acts(&e), [Copy, Again, Remove]);
+        // offered to the phones: it is stopped before it can be sent again or taken off the list
+        (e.kind, e.dir, e.state) = (Kind::Link, Dir::Out, State::Shared);
+        assert_eq!(row_acts(&e), [Open, Copy, Stop]);
     }
 
     #[test]

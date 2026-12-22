@@ -4,14 +4,19 @@
 use super::{
     Page, later,
     repair_core::{self as core, BackError, Kept, LineState, RepairError, Report, Target},
+    rows::{self, GROUP},
     tr,
 };
-use crate::{apps, i18n::fill, ui::Hub};
-use plume_ui::{Align, Canvas, Cx, Font, rect};
+use crate::{
+    apps,
+    frame::ic,
+    i18n::fill,
+    ui::{Hub, Id},
+};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, Font, icons, parts, rect};
 use serde_json::{Value, json};
 use std::{
     any::Any,
-    os::windows::process::CommandExt,
     time::{Duration, Instant},
 };
 
@@ -135,7 +140,7 @@ impl Repair {
                 page.work = None;
                 page.progress = None;
                 page.note = Some(match r {
-                    Ok(()) => (fill(tr("The installer of version {v} was downloaded and checked."), &[("v", plume_update::VERSION)]), true),
+                    Ok(()) => (fill(tr("The installer of version {v} was downloaded and checked."), &[("v", plume_update::SUITE_VERSION)]), true),
                     Err(e) => (fill(tr("Could not download the installer: {e}"), &[("e", &e)]), false),
                 });
                 page.start_check(hub);
@@ -145,7 +150,7 @@ impl Repair {
 
     /// The version before that can be gone back to (kept, unchanged, older than this one).
     fn previous(&self) -> Option<&core::Previous> {
-        self.report.as_ref()?.previous.as_ref().filter(|p| plume_update::newer(plume_update::VERSION, &p.version))
+        self.report.as_ref()?.previous.as_ref().filter(|p| plume_update::newer(plume_update::SUITE_VERSION, &p.version))
     }
 
     fn go_back(&mut self, hub: &mut Hub, cx: &mut Cx) {
@@ -208,6 +213,7 @@ impl Repair {
             (_, LineState::Skipped) => (tr("Not checked in a test setup").to_string(), Tone::Quiet),
             (_, LineState::Unknown) => (tr("Cannot be checked without the kept installer").to_string(), Tone::Quiet),
             (_, LineState::Replaced(_)) => (fill(tr("Replaced by another build, not damaged: {file}"), &[("file", file)]), Tone::Quiet),
+            (_, LineState::Older(_)) => (tr("Update available: see the Apps tab").to_string(), Tone::Quiet),
             (Target::Entry, LineState::Missing(_)) => (tr("Missing from this PC").to_string(), Tone::Bad),
             (Target::Entry, _) => (tr("Not up to date").to_string(), Tone::Bad),
             (Target::Shortcuts, _) => (fill(tr("A shortcut is missing: {file}"), &[("file", file)]), Tone::Bad),
@@ -222,13 +228,15 @@ impl Repair {
             Kept::Missing => (tr("Missing from this PC").to_string(), Tone::Bad),
             Kept::Damaged => (tr("Damaged: it cannot be used").to_string(), Tone::Bad),
             Kept::Old(v) => (fill(tr("Version {v}: too old to check the apps"), &[("v", v)]), Tone::Bad),
-            Kept::OtherVersion(v) => (fill(tr("Version {v}, but Plume Suite is version {w}"), &[("v", v), ("w", plume_update::VERSION)]), Tone::Bad),
+            Kept::OtherVersion(v) => (fill(tr("Version {v}, but Plume Suite is version {w}"), &[("v", v), ("w", plume_update::SUITE_VERSION)]), Tone::Bad),
         }
     }
 
     /// The line `i` of the report can be repaired from here.
     fn repairable(&self, s: &LineState) -> bool {
-        self.work.is_none() && self.report.as_ref().is_some_and(|r| r.kept.usable()) && !matches!(s, LineState::Ok | LineState::Skipped | LineState::Unknown)
+        self.work.is_none()
+            && self.report.as_ref().is_some_and(|r| r.kept.usable())
+            && !matches!(s, LineState::Ok | LineState::Older(_) | LineState::Skipped | LineState::Unknown)
     }
 
     fn status(&self) -> String {
@@ -251,7 +259,12 @@ impl Repair {
 }
 
 /// A line of the list: its name, what it says, its tone, and its button (place, label).
-type Row = (String, String, Tone, Option<(u16, &'static str)>);
+struct Line {
+    name: String,
+    text: String,
+    tone: Tone,
+    button: Option<(u16, &'static str)>,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tone {
@@ -262,12 +275,7 @@ enum Tone {
 
 /// Starts this Plume Suite again once its window is closed (after going back: the older one).
 fn restart(cx: &mut Cx) {
-    let exe = apps::suite_exe();
-    let _ = std::process::Command::new("cmd")
-        .raw_arg(format!("/c ping -n 2 127.0.0.1 >nul & start \"\" \"{}\"", exe.display()))
-        .current_dir(apps::install_dir())
-        .creation_flags(0x0800_0000)
-        .spawn();
+    apps::relaunch_after_close(&[]);
     cx.after(|w| w.close());
 }
 
@@ -279,159 +287,143 @@ impl Page for Repair {
         }
     }
 
+    fn intro(&self) -> &'static str {
+        tr(
+            "Plume compares the files of each app with the installer it keeps on this PC. Nothing changes until you click Repair, and your data is never touched.",
+        )
+    }
+
     fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let t = hub.theme.clone();
-        let inner = w - 40.0;
-        let tone = |k: Tone| match k {
-            Tone::Good => t.green,
-            Tone::Bad => t.red,
+        let y0 = y;
+        let bg = if t.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) };
+        let ink = |k: Tone| match k {
+            Tone::Good => parts::readable(t.green, bg),
+            Tone::Bad => parts::readable(t.red, bg),
             Tone::Quiet => t.t3,
         };
         let busy = self.work.is_some();
+        let report = self.report.clone();
 
-        // ── Check and repair
-        let explain = tr(
-            "Plume compares the files of each app with the installer it keeps on this PC. Nothing changes until you click Repair, and your data is never touched.",
-        );
-        let eh = c.text_height(explain, inner, Font::Small);
-        let status = self.status();
-        let sub = match (&self.note, &self.report) {
+        // how it is, in one line, and what to do about it
+        let sub = match (&self.note, &report) {
             (Some((n, _)), _) => n.clone(),
             (None, Some(r)) if !self.checking => fill(tr("Checked in {s} s"), &[("s", &format!("{:.1}", r.took.as_secs_f32()))]),
             _ => String::new(),
         };
-        let sub_h = if sub.is_empty() { 0.0 } else { c.text_height(&sub, inner, Font::Small) + 4.0 };
-        // the buttons: Check again, and Repair everything when there is something to repair
-        let report = self.report.clone();
+        let sub_ink = match &self.note {
+            Some((_, true)) => ink(Tone::Good),
+            Some((_, false)) => ink(Tone::Bad),
+            None => t.t3,
+        };
+        let status = self.status();
         let can_all = !busy && report.as_ref().is_some_and(|r| r.kept.usable() && r.lines.iter().any(|l| l.1.problem()));
-        let (check_l, all_l) = (tr("Check again"), tr("Repair everything"));
-        let bw1 = c.text_width(check_l, Font::BodyBold) + 40.0;
-        let bw2 = c.text_width(all_l, Font::BodyBold) + 40.0;
-        let two_rows = can_all && bw1 + 10.0 + bw2 > inner;
-        let buttons_h = if two_rows { 32.0 + 8.0 + 32.0 } else { 32.0 };
-        // the lines: the kept installer, then each part
-        let mut rows: Vec<Row> = Vec::new();
+        let (check, all) = (Btn::new(tr("Check again")).icon(&icons::RELOAD), Btn::new(tr("Repair everything")).primary());
+        let (w1, w2) = (c.btn_w(&check), c.btn_w(&all));
+        let buttons = w1 + if can_all { w2 + 8.0 } else { 0.0 };
+        let (tx, room) = (x + 18.0 + 28.0 + 14.0, w - 2.0 * 18.0 - 28.0 - 14.0);
+        let under = room - buttons - 16.0 < 190.0;
+        let words = if under { room } else { room - buttons - 16.0 };
+        let sh = if sub.is_empty() { 0.0 } else { c.text_height(&sub, words, Font::Small) + 2.0 };
+        let top_h = (16.0 + 24.0 + sh + 16.0).max(68.0);
+        let h = top_h + if under { 44.0 } else { 0.0 };
+        c.card(rect(x, y, w, h));
+        let good = report.as_ref().is_some_and(|r| r.problems() == 0) && !busy && !self.checking;
+        let (sign, col) = match (busy || self.checking || report.is_none(), good) {
+            (true, _) => (&icons::SEARCH, t.t2),
+            (_, true) => (&ic::DONE, ink(Tone::Good)),
+            _ => (&ic::WARN, ink(Tone::Bad)),
+        };
+        c.icon(sign, rect(x + 18.0, y + (top_h - 28.0) / 2.0, 28.0, 28.0), col);
+        let ty = y + (top_h - 24.0 - sh) / 2.0;
+        c.text(&status, rect(tx, ty, words, 24.0), Font::Title, t.t1, Align::Left);
+        if sh > 0.0 {
+            c.text_block(&sub, rect(tx, ty + 26.0, words, sh), Font::Small, sub_ink);
+        }
+        let (mut bx, by) = if under { (tx, y + top_h - 8.0) } else { (x + w - 18.0 - buttons, y + (h - 32.0) / 2.0) };
+        let can_check = !busy && !self.checking;
+        hub.btn(c, rect(bx, by, w1, 32.0), &check, can_check.then_some(Id::Page(CHECK)));
+        bx += w1 + 8.0;
+        if can_all {
+            hub.btn(c, rect(bx, by, w2, 32.0), &all, Some(Id::Page(REPAIR_ALL)));
+        }
+        let mut y = y + h + GROUP;
+
+        // the kept installer, each part that has something to say, then the others together, by what they have in common
         if let Some(r) = &report {
             let (text, k) = Self::kept_text(&r.kept);
             let button = (!r.kept.usable() && !busy).then_some((DOWNLOAD, tr("Download it again")));
-            rows.push((tr("Kept installer").to_string(), text, k, button));
+            let mut lines = vec![Line { name: tr("Kept installer").to_string(), text, tone: k, button }];
+            let mut same: Vec<(String, Tone, Vec<&str>)> = Vec::new();
             for (i, (target, s)) in r.lines.iter().enumerate() {
                 let (text, k) = Self::line_text(*target, s);
-                let button = self.repairable(s).then_some((LINE + i as u16, tr("Repair")));
-                rows.push((Self::line_name(*target).to_string(), text, k, button));
+                let name = Self::line_name(*target);
+                if matches!(s, LineState::Ok | LineState::Skipped | LineState::Unknown) {
+                    match same.iter_mut().find(|g| g.0 == text) {
+                        Some(g) => g.2.push(name),
+                        None => same.push((text, k, vec![name])),
+                    }
+                } else {
+                    let button = self.repairable(s).then_some((LINE + i as u16, tr("Repair")));
+                    lines.push(Line { name: name.to_string(), text, tone: k, button });
+                }
             }
-        }
-        let row_h: Vec<f32> = rows
-            .iter()
-            .map(|(_, text, _, b)| {
-                let bw = b.map_or(0.0, |(_, l)| c.text_width(l, Font::BodyBold) + 32.0 + 12.0);
-                (20.0 + 2.0 + c.text_height(text, (inner - bw).max(80.0), Font::Small)).max(32.0) + 16.0
-            })
-            .collect();
-        let lines_h: f32 = row_h.iter().sum::<f32>() + if rows.is_empty() { 0.0 } else { 8.0 };
-        let h = 20.0 + 24.0 + 6.0 + eh + 16.0 + 24.0 + sub_h + 12.0 + buttons_h + 12.0 + lines_h + 12.0;
-        let card = rect(x, y, w, h);
-        hub.card(c, card);
-        let (cx0, mut cy) = (x + 20.0, y + 20.0);
-        c.text(tr("Check and repair"), rect(cx0, cy, inner, 24.0), Font::Large, t.t1, Align::Left);
-        cy += 30.0;
-        c.text_block(explain, rect(cx0, cy, inner, eh), Font::Small, t.t2);
-        cy += eh + 16.0;
-        let good = report.as_ref().is_some_and(|r| r.problems() == 0) && !busy && !self.checking;
-        c.text(&status, rect(cx0, cy, inner, 24.0), Font::Title, if good { t.green } else { t.t1 }, Align::Left);
-        cy += 24.0;
-        if !sub.is_empty() {
-            let ink = match &self.note {
-                Some((_, true)) => t.green,
-                Some((_, false)) => t.red,
-                None => t.t3,
-            };
-            c.text_block(&sub, rect(cx0, cy + 4.0, inner, sub_h - 4.0), Font::Small, ink);
-            cy += sub_h;
-        }
-        cy += 12.0;
-        let can_check = !busy && !self.checking;
-        hub.page_button(c, rect(cx0, cy, bw1, 32.0), check_l, false, can_check.then_some(CHECK));
-        if can_all {
-            let (ax, ay) = if two_rows { (cx0, cy + 40.0) } else { (cx0 + bw1 + 10.0, cy) };
-            hub.page_button(c, rect(ax, ay, bw2, 32.0), all_l, true, Some(REPAIR_ALL));
-        }
-        cy += buttons_h + 12.0;
-        if !rows.is_empty() {
-            cy += 8.0;
-        }
-        for ((name, text, k, button), rh) in rows.iter().zip(&row_h) {
-            c.hline(cx0, cy, inner, t.sep);
-            let bw = button.map_or(0.0, |(_, l)| c.text_width(l, Font::BodyBold) + 32.0);
-            let tw = (inner - if bw > 0.0 { bw + 12.0 } else { 0.0 }).max(80.0);
-            c.text(name, rect(cx0, cy + 8.0, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
-            let th = c.text_height(text, tw, Font::Small);
-            c.text_block(text, rect(cx0, cy + 30.0, tw, th), Font::Small, tone(*k));
-            if let Some((n, label)) = button {
-                hub.page_button(c, rect(cx0 + inner - bw, cy + (rh - 32.0) / 2.0, bw, 32.0), label, false, Some(*n));
+            for (text, _, names) in same {
+                lines.push(Line { name: text, text: names.join(", "), tone: Tone::Quiet, button: None });
             }
-            cy += rh;
+            let widths: Vec<f32> = lines.iter().map(|l| l.button.map_or(0.0, |b| c.btn_w(&Btn::new(b.1)))).collect();
+            let list: Vec<rows::Row> = lines
+                .iter()
+                .zip(&widths)
+                .map(|(l, bw)| rows::Row { label: &l.name, sub: &l.text, ink: Some(ink(l.tone)), keep: *bw, ..Default::default() })
+                .collect();
+            let (at, bottom) = rows::card(hub, c, x, y, w, &list);
+            for ((l, bw), (r, _)) in lines.iter().zip(&widths).zip(at) {
+                if let Some((n, label)) = l.button {
+                    hub.btn(c, r.centered(*bw, 32.0), &Btn::new(label), Some(Id::Page(n)));
+                }
+            }
+            y = bottom + GROUP;
         }
-        let mut total = h + 14.0;
 
-        // ── Version before
-        let y2 = y + total;
-        let prev = self.report.as_ref().and_then(|r| r.previous.clone());
+        // the version before, and what goes to the Plume team (the dialog shows all of it; it is sent only when the
+        // person presses Send)
+        let prev = report.as_ref().and_then(|r| r.previous.clone());
         let usable = self.previous().filter(|p| p.intact).cloned();
         let (line, line_tone, more) = match (&usable, &prev) {
             (Some(p), _) => (
                 fill(tr("Version before: {v}"), &[("v", &p.version)]),
-                Tone::Good,
-                tr("If something stopped working after the last update, go back to it. The apps go back, your data stays."),
+                Tone::Quiet,
+                tr("If something stopped working after the last update, go back to it. The apps go back, your data stays.").to_string(),
             ),
-            (None, Some(p)) if !p.intact && plume_update::newer(plume_update::VERSION, &p.version) => {
-                (fill(tr("The copy of version {v} changed since it was kept, so it will not be used."), &[("v", &p.version)]), Tone::Bad, "")
-            }
+            (None, Some(p)) if !p.intact && plume_update::newer(plume_update::SUITE_VERSION, &p.version) => (
+                tr("Version before").to_string(),
+                Tone::Bad,
+                fill(tr("The copy of version {v} changed since it was kept, so it will not be used."), &[("v", &p.version)]),
+            ),
             _ => (
                 tr("No version before is kept on this PC.").to_string(),
                 Tone::Quiet,
-                tr("When Plume installs an update, it keeps the installer of the version before, so you can go back to it."),
+                tr("When Plume installs an update, it keeps the installer of the version before, so you can go back to it.").to_string(),
             ),
         };
-        let lh = c.text_height(&line, inner, Font::Body);
-        let mh = if more.is_empty() { 0.0 } else { c.text_height(more, inner, Font::Small) + 6.0 };
-        let back_label = usable.as_ref().map(|p| fill(tr("Go back to {v}"), &[("v", &p.version)]));
-        let h2 = 20.0 + 24.0 + 10.0 + lh + mh + if back_label.is_some() { 16.0 + 32.0 } else { 0.0 } + 20.0;
-        hub.card(c, rect(x, y2, w, h2));
-        let mut cy = y2 + 20.0;
-        c.text(tr("Version before"), rect(cx0, cy, inner, 24.0), Font::Large, t.t1, Align::Left);
-        cy += 34.0;
-        c.text_block(&line, rect(cx0, cy, inner, lh), Font::Body, if line_tone == Tone::Bad { t.red } else { t.t1 });
-        cy += lh;
-        if !more.is_empty() {
-            c.text_block(more, rect(cx0, cy + 6.0, inner, mh - 6.0), Font::Small, t.t2);
-            cy += mh;
-        }
-        if let Some(label) = back_label {
-            let bw = c.text_width(&label, Font::BodyBold) + 40.0;
-            hub.page_button(c, rect(cx0, cy + 16.0, bw, 32.0), &label, false, (!busy).then_some(GO_BACK));
-        }
-        total += h2 + 14.0;
-
-        // ── Report a problem: a problem or a suggestion for the Plume Discord (the dialog shows all of it; it is sent only
-        //    when the person presses Send)
-        let y3 = y + total;
+        let back = usable.as_ref().map(|p| fill(tr("Go back to {v}"), &[("v", &p.version)])).unwrap_or_default();
+        let back_w = if back.is_empty() { 0.0 } else { c.btn_w(&Btn::new(&back)) };
+        let report_b = Btn::new(tr("Prepare a report"));
+        let report_w = c.btn_w(&report_b);
         let explain = tr(
             "Prepares a report about this PC and your Plume apps, or a suggestion, for the Plume team's Discord. You see all of it first; it is sent only when you press Send.",
         );
-        let eh = c.text_height(explain, inner, Font::Small);
-        let label = tr("Prepare a report");
-        let bw = (c.text_width(label, Font::BodyBold) + 40.0).min(inner);
-        let h3 = 20.0 + 24.0 + 6.0 + eh + 16.0 + 32.0 + 20.0;
-        hub.card(c, rect(x, y3, w, h3));
-        let mut cy = y3 + 20.0;
-        c.text(tr("Report a problem"), rect(cx0, cy, inner, 24.0), Font::Large, t.t1, Align::Left);
-        cy += 30.0;
-        c.text_block(explain, rect(cx0, cy, inner, eh), Font::Small, t.t2);
-        cy += eh + 16.0;
-        hub.page_button(c, rect(cx0, cy, bw, 32.0), label, false, Some(REPORT));
-        total += h3;
-        total
+        let list = [
+            rows::Row { label: &line, sub: &more, ink: Some(ink(line_tone)), keep: back_w, ..Default::default() },
+            rows::Row { label: tr("Report a problem"), sub: explain, keep: report_w, ..Default::default() },
+        ];
+        let (at, bottom) = rows::card(hub, c, x, y, w, &list);
+        if !back.is_empty() {
+            hub.btn(c, at[0].0.centered(back_w, 32.0), &Btn::new(&back), (!busy).then_some(Id::Page(GO_BACK)));
+        }
+        hub.btn(c, at[1].0.centered(report_w, 32.0), &report_b, Some(Id::Page(REPORT)));
+        bottom - y0
     }
 
     fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx) {
@@ -448,10 +440,10 @@ impl Page for Repair {
             DOWNLOAD => self.download(hub, cx),
             GO_BACK => {
                 if let Some(p) = self.previous().filter(|p| p.intact) {
-                    let (v, w) = (p.version.clone(), plume_update::VERSION);
+                    let (v, w) = (p.version.clone(), plume_update::SUITE_VERSION);
                     let text = fill(
                         tr(
-                            "Go back to version {v}?\n\nEvery Plume app goes back to version {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual.",
+                            "Go back to version {v}?\n\nEvery Plume app goes back to the version it had in Plume Suite {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual.",
                         ),
                         &[("v", &v), ("w", w)],
                     );

@@ -1,0 +1,1286 @@
+{
+ "app": "snap",
+ "kind": "tr",
+ "items": [
+  {
+   "id": 0,
+   "en": "Pen",
+   "fr": "Crayon"
+  },
+  {
+   "id": 1,
+   "en": "Line",
+   "fr": "Ligne"
+  },
+  {
+   "id": 2,
+   "en": "Arrow",
+   "fr": "Flèche"
+  },
+  {
+   "id": 3,
+   "en": "Box",
+   "fr": "Rectangle"
+  },
+  {
+   "id": 4,
+   "en": "Filled box",
+   "fr": "Rectangle plein"
+  },
+  {
+   "id": 5,
+   "en": "Ellipse",
+   "fr": "Ellipse"
+  },
+  {
+   "id": 6,
+   "en": "Highlighter",
+   "fr": "Surligneur"
+  },
+  {
+   "id": 7,
+   "en": "Text",
+   "fr": "Texte"
+  },
+  {
+   "id": 8,
+   "en": "Numbered step",
+   "fr": "Étape numérotée"
+  },
+  {
+   "id": 9,
+   "en": "Blur",
+   "fr": "Flou"
+  },
+  {
+   "id": 10,
+   "en": "Pixelate",
+   "fr": "Pixeliser"
+  },
+  {
+   "id": 11,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 12,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 13,
+   "en": "Share with a link",
+   "fr": "Partager par un lien"
+  },
+  {
+   "id": 14,
+   "en": "Pin on the screen",
+   "fr": "Épingler à l'écran"
+  },
+  {
+   "id": 15,
+   "en": "Read the text",
+   "fr": "Lire le texte"
+  },
+  {
+   "id": 16,
+   "en": "Record this area",
+   "fr": "Filmer cette zone"
+  },
+  {
+   "id": 17,
+   "en": "Open in Plume Create",
+   "fr": "Ouvrir dans Plume Create"
+  },
+  {
+   "id": 18,
+   "en": "Send with Plume Drop",
+   "fr": "Envoyer avec Plume Drop"
+  },
+  {
+   "id": 19,
+   "en": "Print",
+   "fr": "Imprimer"
+  },
+  {
+   "id": 20,
+   "en": "Drag the picture into another app",
+   "fr": "Glisser l'image dans une autre application"
+  },
+  {
+   "id": 21,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 22,
+   "en": "Redo",
+   "fr": "Rétablir"
+  },
+  {
+   "id": 23,
+   "en": "Sound of the PC",
+   "fr": "Son du PC"
+  },
+  {
+   "id": 24,
+   "en": "Microphone",
+   "fr": "Micro"
+  },
+  {
+   "id": 25,
+   "en": "Show the pointer",
+   "fr": "Montrer le pointeur"
+  },
+  {
+   "id": 26,
+   "en": "Close",
+   "fr": "Fermer"
+  },
+  {
+   "id": 27,
+   "en": "Colour",
+   "fr": "Couleur"
+  },
+  {
+   "id": 28,
+   "en": "Thickness",
+   "fr": "Épaisseur"
+  },
+  {
+   "id": 29,
+   "en": "Record",
+   "fr": "Filmer"
+  },
+  {
+   "id": 30,
+   "en": "Capture an area",
+   "fr": "Capturer une zone"
+  },
+  {
+   "id": 31,
+   "en": "Capture a window",
+   "fr": "Capturer une fenêtre"
+  },
+  {
+   "id": 32,
+   "en": "Capture the whole screen",
+   "fr": "Capturer tout l'écran"
+  },
+  {
+   "id": 33,
+   "en": "Stop the recording",
+   "fr": "Arrêter l'enregistrement"
+  },
+  {
+   "id": 34,
+   "en": "Record the screen",
+   "fr": "Filmer l'écran"
+  },
+  {
+   "id": 35,
+   "en": "Pick a colour",
+   "fr": "Prélever une couleur"
+  },
+  {
+   "id": 36,
+   "en": "Read text",
+   "fr": "Lire du texte"
+  },
+  {
+   "id": 37,
+   "en": "History",
+   "fr": "Historique"
+  },
+  {
+   "id": 38,
+   "en": "Settings",
+   "fr": "Réglages"
+  },
+  {
+   "id": 39,
+   "en": "Quit",
+   "fr": "Quitter"
+  },
+  {
+   "id": 40,
+   "en": "This window does not allow captures.",
+   "fr": "Cette fenêtre n'autorise pas les captures."
+  },
+  {
+   "id": 41,
+   "en": "Hold the button and drag it to the other app.",
+   "fr": "Gardez le bouton enfoncé et glissez jusqu'à l'autre application."
+  },
+  {
+   "id": 42,
+   "en": "Size of the area: {}",
+   "fr": "Taille de la zone : {}"
+  },
+  {
+   "id": 43,
+   "en": "Click to copy the colour   ·   Arrows: one pixel   ·   Esc: close",
+   "fr": "Cliquez pour copier la couleur   ·   Flèches : un pixel   ·   Échap : fermer"
+  },
+  {
+   "id": 44,
+   "en": "Click a window to choose it   ·   Esc: close",
+   "fr": "Cliquez sur une fenêtre pour la choisir   ·   Échap : fermer"
+  },
+  {
+   "id": 45,
+   "en": "Drag over the text to read it   ·   Esc: close",
+   "fr": "Glissez sur le texte pour le lire   ·   Échap : fermer"
+  },
+  {
+   "id": 46,
+   "en": "Drag to choose an area   ·   Click to take a window   ·   Ctrl+A: whole screen   ·   Esc: close",
+   "fr": "Glissez pour choisir une zone   ·   Cliquez pour prendre une fenêtre   ·   Ctrl+A : tout l'écran   ·   Échap : fermer"
+  },
+  {
+   "id": 47,
+   "en": "Recording",
+   "fr": "Enregistrement"
+  },
+  {
+   "id": 48,
+   "en": "Finishing…",
+   "fr": "Finalisation…"
+  },
+  {
+   "id": 49,
+   "en": "Resume",
+   "fr": "Reprendre"
+  },
+  {
+   "id": 50,
+   "en": "Pause",
+   "fr": "Pause"
+  },
+  {
+   "id": 51,
+   "en": "Stop and save",
+   "fr": "Arrêter et enregistrer"
+  },
+  {
+   "id": 52,
+   "en": "Click again to throw it away",
+   "fr": "Cliquez encore pour tout jeter"
+  },
+  {
+   "id": 53,
+   "en": "Throw away",
+   "fr": "Jeter"
+  },
+  {
+   "id": 54,
+   "en": "Click to cancel",
+   "fr": "Cliquez pour annuler"
+  },
+  {
+   "id": 55,
+   "en": "Drag it into another app",
+   "fr": "Glissez-la dans une autre application"
+  },
+  {
+   "id": 56,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 57,
+   "en": "Done",
+   "fr": "Fait"
+  },
+  {
+   "id": 58,
+   "en": "Your changes are not saved. Close again to leave without them.",
+   "fr": "Vos modifications ne sont pas enregistrées. Fermez encore pour partir sans elles."
+  },
+  {
+   "id": 59,
+   "en": "Update the capture",
+   "fr": "Mettre à jour la capture"
+  },
+  {
+   "id": 60,
+   "en": "This file cannot be opened",
+   "fr": "Ce fichier ne s'ouvre pas"
+  },
+  {
+   "id": 61,
+   "en": "{} copied",
+   "fr": "{} copié"
+  },
+  {
+   "id": 62,
+   "en": "Capture updated",
+   "fr": "Capture mise à jour"
+  },
+  {
+   "id": 63,
+   "en": "Windows gave no picture of the screen",
+   "fr": "Windows n'a donné aucune image de l'écran"
+  },
+  {
+   "id": 64,
+   "en": "This happens on a locked or protected screen. Try again once it is back.",
+   "fr": "Cela arrive sur un écran verrouillé ou protégé. Réessayez une fois l'écran revenu."
+  },
+  {
+   "id": 65,
+   "en": "The picture could not be made",
+   "fr": "L'image n'a pas pu être créée"
+  },
+  {
+   "id": 66,
+   "en": "Not enough memory. Try a smaller area.",
+   "fr": "Pas assez de mémoire. Essayez une zone plus petite."
+  },
+  {
+   "id": 67,
+   "en": "Not copied",
+   "fr": "Rien n'a été copié"
+  },
+  {
+   "id": 68,
+   "en": "Another app is holding the clipboard. Try again.",
+   "fr": "Une autre application occupe le presse-papiers. Réessayez."
+  },
+  {
+   "id": 69,
+   "en": "Not saved",
+   "fr": "Rien n'a été enregistré"
+  },
+  {
+   "id": 70,
+   "en": "Check that the folder of the settings exists and that the disk is not full.",
+   "fr": "Vérifiez que le dossier choisi dans les réglages existe et que le disque n'est pas plein."
+  },
+  {
+   "id": 71,
+   "en": "The app could not be opened",
+   "fr": "L'application n'a pas pu s'ouvrir"
+  },
+  {
+   "id": 72,
+   "en": "Not printed",
+   "fr": "Rien n'a été imprimé"
+  },
+  {
+   "id": 73,
+   "en": "The printer refused the picture.",
+   "fr": "L'imprimante a refusé l'image."
+  },
+  {
+   "id": 74,
+   "en": "A recording was saved",
+   "fr": "Un enregistrement a été sauvé"
+  },
+  {
+   "id": 75,
+   "en": "The PC or Plume Snap had stopped before the end. Videos saved: {}.",
+   "fr": "Le PC ou Plume Snap s'était arrêté avant la fin. Vidéos sauvées : {}."
+  },
+  {
+   "id": 76,
+   "en": "Show in folder",
+   "fr": "Voir dans le dossier"
+  },
+  {
+   "id": 77,
+   "en": "Ready: Plume Snap waits near the clock",
+   "fr": "C'est prêt : Plume Snap attend près de l'horloge"
+  },
+  {
+   "id": 78,
+   "en": "Its key works as long as it is there. Start it with Windows, so that it always answers?",
+   "fr": "Son raccourci marche tant qu'il est là. Le lancer avec Windows, pour qu'il réponde toujours ?"
+  },
+  {
+   "id": 79,
+   "en": "Not now",
+   "fr": "Pas maintenant"
+  },
+  {
+   "id": 80,
+   "en": "Start with Windows",
+   "fr": "Lancer avec Windows"
+  },
+  {
+   "id": 81,
+   "en": "Save the capture",
+   "fr": "Enregistrer la capture"
+  },
+  {
+   "id": 82,
+   "en": "Draw on it",
+   "fr": "Dessiner dessus"
+  },
+  {
+   "id": 83,
+   "en": "Delete",
+   "fr": "Supprimer"
+  },
+  {
+   "id": 84,
+   "en": "Saved",
+   "fr": "Enregistré"
+  },
+  {
+   "id": 85,
+   "en": "No text was found in this area.",
+   "fr": "Aucun texte trouvé dans cette zone."
+  },
+  {
+   "id": 86,
+   "en": "Text copied",
+   "fr": "Texte copié"
+  },
+  {
+   "id": 87,
+   "en": "See the text",
+   "fr": "Voir le texte"
+  },
+  {
+   "id": 88,
+   "en": "Windows cannot read text yet",
+   "fr": "Windows ne sait pas encore lire le texte"
+  },
+  {
+   "id": 89,
+   "en": "No language with text recognition is installed on this PC. In the Windows settings, add a language with its “Optical character recognition” option, then try again.",
+   "fr": "Aucune langue avec la reconnaissance de texte n'est installée sur ce PC. Dans les paramètres de Windows, ajoutez une langue avec son option « Reconnaissance optique de caractères », puis réessayez."
+  },
+  {
+   "id": 90,
+   "en": "Open the Windows settings",
+   "fr": "Ouvrir les paramètres de Windows"
+  },
+  {
+   "id": 91,
+   "en": "The text could not be read",
+   "fr": "Le texte n'a pas pu être lu"
+  },
+  {
+   "id": 92,
+   "en": "Try a larger area, or a capture where the text is bigger.",
+   "fr": "Essayez une zone plus grande, ou une capture où le texte est plus gros."
+  },
+  {
+   "id": 93,
+   "en": "This edition of Windows has no video encoder. Install the “Media Feature Pack” from the optional features of Windows.",
+   "fr": "Cette édition de Windows n'a pas d'encodeur vidéo. Installez le « Pack de fonctionnalités multimédias » depuis les fonctionnalités facultatives de Windows."
+  },
+  {
+   "id": 94,
+   "en": "Windows gave no picture of this window or screen.",
+   "fr": "Windows n'a donné aucune image de cette fenêtre ou de cet écran."
+  },
+  {
+   "id": 95,
+   "en": "The sound of the PC could not be recorded. Try without it.",
+   "fr": "Le son du PC n'a pas pu être enregistré. Essayez sans lui."
+  },
+  {
+   "id": 96,
+   "en": "No microphone answered. Check that one is plugged in and that Windows lets desktop apps use it.",
+   "fr": "Aucun micro n'a répondu. Vérifiez qu'il est branché et que Windows laisse les applications de bureau l'utiliser."
+  },
+  {
+   "id": 97,
+   "en": "The disk is almost full.",
+   "fr": "Le disque est presque plein."
+  },
+  {
+   "id": 98,
+   "en": "The window was closed.",
+   "fr": "La fenêtre a été fermée."
+  },
+  {
+   "id": 99,
+   "en": "The video could not be written to the disk.",
+   "fr": "La vidéo n'a pas pu être écrite sur le disque."
+  },
+  {
+   "id": 100,
+   "en": "Make a GIF",
+   "fr": "Faire un GIF"
+  },
+  {
+   "id": 101,
+   "en": "Share",
+   "fr": "Partager"
+  },
+  {
+   "id": 102,
+   "en": "Watch",
+   "fr": "Regarder"
+  },
+  {
+   "id": 103,
+   "en": "What was recorded before is saved.",
+   "fr": "Ce qui a été filmé avant est enregistré."
+  },
+  {
+   "id": 104,
+   "en": "Recording saved",
+   "fr": "Vidéo enregistrée"
+  },
+  {
+   "id": 105,
+   "en": "Nothing was recorded",
+   "fr": "Rien n'a été filmé"
+  },
+  {
+   "id": 106,
+   "en": "This file is sent to Plume's server, which gives you a link to paste anywhere. Anyone who has the link can see it.",
+   "fr": "Ce fichier part sur le serveur de Plume, qui vous donne un lien à coller où vous voulez. Toute personne qui a le lien peut le voir."
+  },
+  {
+   "id": 107,
+   "en": "It is erased after 7 days, and you can erase it before, from the history. No capture leaves this PC unless you press Share.",
+   "fr": "Il est effacé au bout de 7 jours, et vous pouvez l'effacer avant, depuis l'historique. Aucune capture ne quitte ce PC si vous n'appuyez pas sur Partager."
+  },
+  {
+   "id": 108,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 109,
+   "en": "Share it",
+   "fr": "Partager"
+  },
+  {
+   "id": 110,
+   "en": "Making it lighter, then sending…",
+   "fr": "Allègement, puis envoi…"
+  },
+  {
+   "id": 111,
+   "en": "Sending…",
+   "fr": "Envoi…"
+  },
+  {
+   "id": 112,
+   "en": "Link copied, available for {} days",
+   "fr": "Lien copié, disponible {} jours"
+  },
+  {
+   "id": 113,
+   "en": "Link ready, available for {} days",
+   "fr": "Lien prêt, disponible {} jours"
+  },
+  {
+   "id": 114,
+   "en": "Erase it",
+   "fr": "L'effacer"
+  },
+  {
+   "id": 115,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 116,
+   "en": "Send a lighter version",
+   "fr": "Envoyer une version plus légère"
+  },
+  {
+   "id": 117,
+   "en": "Too large to share",
+   "fr": "Trop lourd pour être partagé"
+  },
+  {
+   "id": 118,
+   "en": "This file takes {}, and a link takes at most {}.",
+   "fr": "Ce fichier pèse {}, et un lien accepte au plus {}."
+  },
+  {
+   "id": 119,
+   "en": "Not shared",
+   "fr": "Rien n'a été partagé"
+  },
+  {
+   "id": 120,
+   "en": "The link no longer works: the file is erased from the server.",
+   "fr": "Le lien ne marche plus : le fichier est effacé du serveur."
+  },
+  {
+   "id": 121,
+   "en": "Not erased",
+   "fr": "Le lien n'a pas été effacé"
+  },
+  {
+   "id": 122,
+   "en": "Saved in “{}”",
+   "fr": "Enregistré dans « {} »"
+  },
+  {
+   "id": 123,
+   "en": "This file is no longer there",
+   "fr": "Ce fichier n'est plus là"
+  },
+  {
+   "id": 124,
+   "en": "The key of this link is not readable on this PC. The file goes by itself after 7 days.",
+   "fr": "La clé de ce lien n'est pas lisible sur ce PC. Le fichier partira de lui-même au bout de 7 jours."
+  },
+  {
+   "id": 125,
+   "en": "Print Screen is held by another app",
+   "fr": "Impr. écran est pris par une autre application"
+  },
+  {
+   "id": 126,
+   "en": "Close that app or free the key in its settings. Meanwhile the other shortcut works.",
+   "fr": "Fermez cette application ou libérez la touche dans ses réglages. En attendant, l'autre raccourci marche."
+  },
+  {
+   "id": 127,
+   "en": "Plume Snap will be there at the next start.",
+   "fr": "Plume Snap sera là au prochain démarrage."
+  },
+  {
+   "id": 128,
+   "en": "Windows refused the change.",
+   "fr": "Windows a refusé le changement."
+  },
+  {
+   "id": 129,
+   "en": "This capture is shared",
+   "fr": "Cette capture est partagée"
+  },
+  {
+   "id": 130,
+   "en": "Erase its link first: once it is out of the history, only the 7 days would end it.",
+   "fr": "Effacez d'abord son lien : une fois hors de l'historique, seuls les 7 jours y mettraient fin."
+  },
+  {
+   "id": 131,
+   "en": "Erase the link",
+   "fr": "Effacer le lien"
+  },
+  {
+   "id": 132,
+   "en": "Not deleted",
+   "fr": "Rien n'a été supprimé"
+  },
+  {
+   "id": 133,
+   "en": "The file is in use, or its folder refuses it.",
+   "fr": "Le fichier est utilisé, ou son dossier le refuse."
+  },
+  {
+   "id": 134,
+   "en": "In the Recycle Bin",
+   "fr": "Dans la Corbeille"
+  },
+  {
+   "id": 135,
+   "en": "Save as…",
+   "fr": "Enregistrer sous…"
+  },
+  {
+   "id": 136,
+   "en": "Copy the link",
+   "fr": "Copier le lien"
+  },
+  {
+   "id": 137,
+   "en": "Erase the link now",
+   "fr": "Effacer le lien maintenant"
+  },
+  {
+   "id": 138,
+   "en": "Plume's server does not answer. Check your connection and try again.",
+   "fr": "Le serveur de Plume ne répond pas. Vérifiez votre connexion et réessayez."
+  },
+  {
+   "id": 139,
+   "en": "Many files were sent in a short time. Try again in a little while.",
+   "fr": "Beaucoup de fichiers ont été envoyés en peu de temps. Réessayez dans un petit moment."
+  },
+  {
+   "id": 140,
+   "en": "The server has no more room for now. Try again tomorrow.",
+   "fr": "Le serveur n'a plus de place pour l'instant. Réessayez demain."
+  },
+  {
+   "id": 141,
+   "en": "Sharing is stopped for now on Plume's server.",
+   "fr": "Le partage est arrêté pour l'instant sur le serveur de Plume."
+  },
+  {
+   "id": 142,
+   "en": "This link was already erased.",
+   "fr": "Ce lien était déjà effacé."
+  },
+  {
+   "id": 143,
+   "en": "The server does not take this kind of file.",
+   "fr": "Le serveur n'accepte pas ce type de fichier."
+  },
+  {
+   "id": 144,
+   "en": "The file cannot be read any more.",
+   "fr": "Le fichier n'est plus lisible."
+  },
+  {
+   "id": 145,
+   "en": "The server answered something unexpected. Try again later.",
+   "fr": "Le serveur a donné une réponse inattendue. Réessayez plus tard."
+  },
+  {
+   "id": 146,
+   "en": "Which key should capture the screen?",
+   "fr": "Quelle touche doit capturer l'écran ?"
+  },
+  {
+   "id": 147,
+   "en": "Print Screen is the quickest: one key, the screen freezes, you choose an area. Windows 11 may open its own capture tool with that key. If you agree, Plume Snap turns that Windows setting off, and puts it back if you change your mind or uninstall Plume Snap.",
+   "fr": "Impr. écran est la plus rapide : une touche, l'écran se fige, vous choisissez une zone. Windows 11 peut ouvrir son propre outil de capture avec cette touche. Si vous êtes d'accord, Plume Snap désactive ce réglage de Windows, et le remet si vous changez d'avis ou désinstallez Plume Snap."
+  },
+  {
+   "id": 148,
+   "en": "Otherwise Plume Snap answers to {}, and Print Screen stays as it is. You can change this in the settings.",
+   "fr": "Sinon Plume Snap répond à {}, et Impr. écran reste comme elle est. Vous pourrez changer cela dans les réglages."
+  },
+  {
+   "id": 149,
+   "en": "Use {}",
+   "fr": "Utiliser {}"
+  },
+  {
+   "id": 150,
+   "en": "Use Print Screen",
+   "fr": "Utiliser Impr. écran"
+  },
+  {
+   "id": 151,
+   "en": "Print Screen",
+   "fr": "Impr. écran"
+  },
+  {
+   "id": 152,
+   "en": "Search a title, an app, a date",
+   "fr": "Chercher un titre, une application, une date"
+  },
+  {
+   "id": 153,
+   "en": "Where to save the captures",
+   "fr": "Où enregistrer les captures"
+  },
+  {
+   "id": 154,
+   "en": "Capture",
+   "fr": "Capturer"
+  },
+  {
+   "id": 155,
+   "en": "No shortcut: choose one in the settings.",
+   "fr": "Aucun raccourci : choisissez-en un dans les réglages."
+  },
+  {
+   "id": 156,
+   "en": "Another app uses it: choose other keys in the settings.",
+   "fr": "Une autre application l'utilise : choisissez d'autres touches dans les réglages."
+  },
+  {
+   "id": 157,
+   "en": "Freezes the screen, from any app.",
+   "fr": "Fige l'écran, depuis n'importe quelle application."
+  },
+  {
+   "id": 158,
+   "en": "At once",
+   "fr": "Tout de suite"
+  },
+  {
+   "id": 159,
+   "en": "Delay",
+   "fr": "Délai"
+  },
+  {
+   "id": 160,
+   "en": "The screen freezes: choose, draw on it, and it is copied or saved.",
+   "fr": "L'écran se fige : choisissez, dessinez dessus, et c'est copié ou enregistré."
+  },
+  {
+   "id": 161,
+   "en": "Area",
+   "fr": "Zone"
+  },
+  {
+   "id": 162,
+   "en": "Drag, then adjust and draw",
+   "fr": "Glissez, puis ajustez et dessinez"
+  },
+  {
+   "id": 163,
+   "en": "Window",
+   "fr": "Fenêtre"
+  },
+  {
+   "id": 164,
+   "en": "Click the one you want",
+   "fr": "Cliquez sur celle que vous voulez"
+  },
+  {
+   "id": 165,
+   "en": "Whole screen",
+   "fr": "Écran entier"
+  },
+  {
+   "id": 166,
+   "en": "The one with the pointer",
+   "fr": "Celui où est le pointeur"
+  },
+  {
+   "id": 167,
+   "en": "All screens",
+   "fr": "Tous les écrans"
+  },
+  {
+   "id": 168,
+   "en": "In one picture",
+   "fr": "Dans une seule image"
+  },
+  {
+   "id": 169,
+   "en": "Same area again",
+   "fr": "La même zone"
+  },
+  {
+   "id": 170,
+   "en": "Exactly where it was",
+   "fr": "Exactement là où elle était"
+  },
+  {
+   "id": 171,
+   "en": "More than a picture",
+   "fr": "Plus qu'une image"
+  },
+  {
+   "id": 172,
+   "en": "A video of an area, a window or a screen",
+   "fr": "La vidéo d'une zone, d'une fenêtre ou d'un écran"
+  },
+  {
+   "id": 173,
+   "en": "Copies the words of an area",
+   "fr": "Copie les mots d'une zone"
+  },
+  {
+   "id": 174,
+   "en": "Copies the colour of a pixel",
+   "fr": "Copie la couleur d'un pixel"
+  },
+  {
+   "id": 175,
+   "en": "Recent",
+   "fr": "Récentes"
+  },
+  {
+   "id": 176,
+   "en": "Open the folder",
+   "fr": "Ouvrir le dossier"
+  },
+  {
+   "id": 177,
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 178,
+   "en": "Clear the search",
+   "fr": "Effacer la recherche"
+  },
+  {
+   "id": 179,
+   "en": "{} found",
+   "fr": "{} trouvées"
+  },
+  {
+   "id": 180,
+   "en": "On this PC only.",
+   "fr": "Sur ce PC seulement."
+  },
+  {
+   "id": 181,
+   "en": "Captures: {}   ·   Not saved elsewhere: {}",
+   "fr": "Captures : {}   ·   Pas enregistrées ailleurs : {}"
+  },
+  {
+   "id": 182,
+   "en": "No capture yet",
+   "fr": "Pas encore de capture"
+  },
+  {
+   "id": 183,
+   "en": "What you capture is kept here, so that you find it again even when you forgot to save it.",
+   "fr": "Ce que vous capturez est gardé ici, pour le retrouver même si vous avez oublié de l'enregistrer."
+  },
+  {
+   "id": 184,
+   "en": "Nothing found",
+   "fr": "Rien trouvé"
+  },
+  {
+   "id": 185,
+   "en": "Try a word of the window's title, the name of an app, or a month.",
+   "fr": "Essayez un mot du titre de la fenêtre, le nom d'une application ou un mois."
+  },
+  {
+   "id": 186,
+   "en": "1 day left",
+   "fr": "Encore 1 jour"
+  },
+  {
+   "id": 187,
+   "en": "{} days left",
+   "fr": "Encore {} jours"
+  },
+  {
+   "id": 188,
+   "en": "More",
+   "fr": "Plus"
+  },
+  {
+   "id": 189,
+   "en": "Video",
+   "fr": "Vidéo"
+  },
+  {
+   "id": 190,
+   "en": "Pinned capture",
+   "fr": "Capture épinglée"
+  },
+  {
+   "id": 191,
+   "en": "Opacity {} %",
+   "fr": "Opacité {} %"
+  },
+  {
+   "id": 192,
+   "en": "Actual size",
+   "fr": "Taille réelle"
+  },
+  {
+   "id": 193,
+   "en": "Text of the capture",
+   "fr": "Texte de la capture"
+  },
+  {
+   "id": 194,
+   "en": "{} characters",
+   "fr": "{} caractères"
+  },
+  {
+   "id": 195,
+   "en": "Copy all",
+   "fr": "Tout copier"
+  },
+  {
+   "id": 196,
+   "en": "System",
+   "fr": "Système"
+  },
+  {
+   "id": 197,
+   "en": "No capture leaves this PC unless you press Share.",
+   "fr": "Aucune capture ne quitte ce PC si vous n'appuyez pas sur Partager."
+  },
+  {
+   "id": 198,
+   "en": "No capture leaves this PC.",
+   "fr": "Aucune capture ne quitte ce PC."
+  },
+  {
+   "id": 199,
+   "en": "Shortcuts",
+   "fr": "Raccourcis"
+  },
+  {
+   "id": 200,
+   "en": "Instead of the capture tool of Windows, which gets its key back when you turn this off.",
+   "fr": "À la place de l'outil de capture de Windows, qui retrouve sa touche quand vous désactivez ceci."
+  },
+  {
+   "id": 201,
+   "en": "Another app holds the key: close it, then turn this off and on again.",
+   "fr": "Une autre application tient la touche : fermez-la, puis désactivez et réactivez ceci."
+  },
+  {
+   "id": 202,
+   "en": "Capture with Print Screen",
+   "fr": "Capturer avec Impr. écran"
+  },
+  {
+   "id": 203,
+   "en": "The other choices are one click away on the frozen screen.",
+   "fr": "Les autres choix sont à un clic sur l'écran figé."
+  },
+  {
+   "id": 204,
+   "en": "The same keys stop the recording.",
+   "fr": "Les mêmes touches arrêtent l'enregistrement."
+  },
+  {
+   "id": 205,
+   "en": "Press the new keys…",
+   "fr": "Appuyez sur les nouvelles touches…"
+  },
+  {
+   "id": 206,
+   "en": "None",
+   "fr": "Aucun"
+  },
+  {
+   "id": 207,
+   "en": "Another app uses it: try other keys.",
+   "fr": "Une autre application l'utilise : essayez d'autres touches."
+  },
+  {
+   "id": 208,
+   "en": "Remove this shortcut",
+   "fr": "Retirer ce raccourci"
+  },
+  {
+   "id": 209,
+   "en": "Captures",
+   "fr": "Captures"
+  },
+  {
+   "id": 210,
+   "en": "Change…",
+   "fr": "Changer…"
+  },
+  {
+   "id": 211,
+   "en": "Where they are saved",
+   "fr": "Où elles sont enregistrées"
+  },
+  {
+   "id": 212,
+   "en": "Format",
+   "fr": "Format"
+  },
+  {
+   "id": 213,
+   "en": "PNG keeps every pixel, JPEG is lighter.",
+   "fr": "Le PNG garde chaque pixel, le JPEG est plus léger."
+  },
+  {
+   "id": 214,
+   "en": "Copying also saves",
+   "fr": "Copier enregistre aussi"
+  },
+  {
+   "id": 215,
+   "en": "In the folder above. Otherwise it is only in the history.",
+   "fr": "Dans le dossier ci-dessus. Sinon, elle est seulement dans l'historique."
+  },
+  {
+   "id": 216,
+   "en": "Saving also copies",
+   "fr": "Enregistrer copie aussi"
+  },
+  {
+   "id": 217,
+   "en": "Say when a capture is saved",
+   "fr": "Dire quand une capture est enregistrée"
+  },
+  {
+   "id": 218,
+   "en": "A small notice, for four seconds.",
+   "fr": "Un petit message, pendant quatre secondes."
+  },
+  {
+   "id": 219,
+   "en": "Small preview after a capture",
+   "fr": "Petit aperçu après une capture"
+  },
+  {
+   "id": 220,
+   "en": "To drag it out, pin it or draw on it again.",
+   "fr": "Pour la glisser ailleurs, l'épingler ou la redessiner."
+  },
+  {
+   "id": 221,
+   "en": "Until closed",
+   "fr": "Jusqu'à sa fermeture"
+  },
+  {
+   "id": 222,
+   "en": "The preview stays",
+   "fr": "L'aperçu reste"
+  },
+  {
+   "id": 223,
+   "en": "The pointer in the picture",
+   "fr": "Le pointeur dans l'image"
+  },
+  {
+   "id": 224,
+   "en": "Videos",
+   "fr": "Vidéos"
+  },
+  {
+   "id": 225,
+   "en": "Images per second",
+   "fr": "Images par seconde"
+  },
+  {
+   "id": 226,
+   "en": "Low",
+   "fr": "Basse"
+  },
+  {
+   "id": 227,
+   "en": "Normal",
+   "fr": "Normale"
+  },
+  {
+   "id": 228,
+   "en": "High",
+   "fr": "Haute"
+  },
+  {
+   "id": 229,
+   "en": "Quality",
+   "fr": "Qualité"
+  },
+  {
+   "id": 230,
+   "en": "The higher it is, the larger the file.",
+   "fr": "Plus elle est haute, plus le fichier est lourd."
+  },
+  {
+   "id": 231,
+   "en": "The pointer in the video",
+   "fr": "Le pointeur dans la vidéo"
+  },
+  {
+   "id": 232,
+   "en": "What you hear while it records.",
+   "fr": "Ce que vous entendez pendant l'enregistrement."
+  },
+  {
+   "id": 233,
+   "en": "No limit",
+   "fr": "Sans limite"
+  },
+  {
+   "id": 234,
+   "en": "Beyond that the oldest go. Those you saved are never touched.",
+   "fr": "Au-delà, les plus anciennes partent. Celles que vous avez enregistrées ne sont jamais touchées."
+  },
+  {
+   "id": 235,
+   "en": "Captures you did not save",
+   "fr": "Captures non enregistrées"
+  },
+  {
+   "id": 236,
+   "en": "Sharing",
+   "fr": "Partage"
+  },
+  {
+   "id": 237,
+   "en": "A file goes to Plume's server only when you press Share, and is erased after 7 days.",
+   "fr": "Un fichier ne part sur le serveur de Plume que si vous appuyez sur Partager, et il est effacé au bout de 7 jours."
+  },
+  {
+   "id": 238,
+   "en": "The Share button",
+   "fr": "Le bouton Partager"
+  },
+  {
+   "id": 239,
+   "en": "General",
+   "fr": "Général"
+  },
+  {
+   "id": 240,
+   "en": "In the background: it only waits for its shortcut.",
+   "fr": "En arrière-plan : il attend seulement son raccourci."
+  },
+  {
+   "id": 241,
+   "en": "Colours are copied as",
+   "fr": "Les couleurs sont copiées en"
+  },
+  {
+   "id": 242,
+   "en": "Theme",
+   "fr": "Thème"
+  },
+  {
+   "id": 243,
+   "en": "Dark",
+   "fr": "Sombre"
+  },
+  {
+   "id": 244,
+   "en": "Light",
+   "fr": "Clair"
+  },
+  {
+   "id": 245,
+   "en": "Language",
+   "fr": "Langue"
+  },
+  {
+   "id": 246,
+   "en": "Red",
+   "fr": "Rouge"
+  },
+  {
+   "id": 247,
+   "en": "Orange",
+   "fr": "Orange"
+  },
+  {
+   "id": 248,
+   "en": "Yellow",
+   "fr": "Jaune"
+  },
+  {
+   "id": 249,
+   "en": "Green",
+   "fr": "Vert"
+  },
+  {
+   "id": 250,
+   "en": "Light blue",
+   "fr": "Bleu clair"
+  },
+  {
+   "id": 251,
+   "en": "Blue",
+   "fr": "Bleu"
+  },
+  {
+   "id": 252,
+   "en": "Purple",
+   "fr": "Violet"
+  },
+  {
+   "id": 253,
+   "en": "Pink",
+   "fr": "Rose"
+  },
+  {
+   "id": 254,
+   "en": "Black",
+   "fr": "Noir"
+  },
+  {
+   "id": 255,
+   "en": "White",
+   "fr": "Blanc"
+  }
+ ]
+}

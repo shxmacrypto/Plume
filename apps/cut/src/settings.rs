@@ -28,6 +28,8 @@ pub struct Settings {
     pub export_res: u32,
     pub export_aspect: String,
     pub export_codec: String,
+    /// What past exports weighed and took, by encoder.
+    pub learned: std::collections::HashMap<String, crate::export::Learned>,
 }
 
 impl Default for Settings {
@@ -42,6 +44,7 @@ impl Default for Settings {
             export_res: 1080,
             export_aspect: "project".into(),
             export_codec: "h264".into(),
+            learned: Default::default(),
         }
     }
 }

@@ -121,11 +121,23 @@ fn popup_cmd(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
         }
         "key" => {
             let vk = cmd["vk"].as_u64().unwrap_or(0) as u16;
-            let mods = Mods { ctrl: cmd["ctrl"].as_bool().unwrap_or(false), shift: cmd["shift"].as_bool().unwrap_or(false), alt: false };
-            app.event(Event::EditKey { vk, mods }, cx);
+            let on = |k: &str| cmd[k].as_bool().unwrap_or(false);
+            let mods = Mods { ctrl: on("ctrl"), shift: on("shift"), alt: on("alt") };
+            // the keys the field keeps for itself reach the box another way (`sys::watch_field`)
+            if matches!(vk, 0x0D | 0x1B | 0x09 | 0x26 | 0x28) {
+                app.event(Event::EditKey { vk, mods }, cx);
+            } else {
+                app.on_key(vk, mods, true, cx);
+            }
             json!({ "ok": true })
         }
         "hits" => json!(app.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
+        "rclick" => {
+            let want = cmd["id"].as_str().unwrap_or("").to_string();
+            let Some(r) = app.hits.rect_of(|id| format!("{id:?}") == want) else { return json!({ "error": "no such target" }) };
+            app.event(Event::MouseDown { p: pt(r.x + r.w / 2.0, r.y + r.h / 2.0), button: Button::Right, clicks: 1, mods: Mods::default() }, cx);
+            json!({ "ok": true })
+        }
         "click" => {
             let want = cmd["id"].as_str().unwrap_or("").to_string();
             match app.hits.rect_of(|id| format!("{id:?}") == want) {
@@ -143,6 +155,7 @@ fn popup_cmd(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
                 Ok(new) => {
                     *app.sh.set.borrow_mut() = new;
                     app.sh.set.borrow().save();
+                    app.sh.files.set_on(app.sh.set.borrow().files);
                     crate::i18n::set(&app.sh.set.borrow().lang);
                     app.theme = crate::ui::theme_for(&app.sh.set.borrow());
                     if app.visible {
@@ -241,7 +254,12 @@ fn state(app: &mut App) -> Value {
         "query": app.query,
         "rows": app.rows.iter().map(|r| json!({ "kind": format!("{:?}", r.kind), "title": r.title, "sub": r.sub, "target": r.target })).collect::<Vec<_>>(),
         "sel": app.sel,
-        "top": app.top,
+        "top": app.top(),
+        "actions_open": app.acts.as_ref().map(|a| a.iter().map(|e| json!([e.label, e.keys])).collect::<Vec<_>>()),
+        "action": app.act_sel,
+        "notice": app.notice,
+        "windows": app.open.len(),
+        "list_max": app.list_max,
         "show_ms": app.show_ms,
         "shows": app.shows,
         "height": app.height,

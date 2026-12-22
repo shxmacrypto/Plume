@@ -2,6 +2,7 @@
 
 pub mod draw;
 mod paint;
+mod results;
 mod settings_view;
 
 use crate::{
@@ -9,10 +10,12 @@ use crate::{
     editor::Editor,
     i18n::{fill, tr},
     layout::Measure,
+    lines::{self, LineCmd},
     model::{self, Shared},
     pads, registry,
     search::{self, Matcher, Query},
-    store::{self, Session, TabInfo},
+    spell::Speller,
+    store::{self, Session, TabInfo, There},
     sys,
     text::{Doc, Kind, Pos, Sel, pos},
 };
@@ -25,16 +28,16 @@ use std::{
     time::Instant,
 };
 
-pub const TITLE_H: f32 = 42.0;
-pub const TOOL_H: f32 = 46.0;
-pub const FIND_H: f32 = 46.0;
-pub const STATUS_H: f32 = 30.0;
+pub const TITLE_H: f32 = plume_ui::parts::TITLE_H;
+pub const TOOL_H: f32 = 44.0;
+pub const FIND_H: f32 = 44.0;
+pub const STATUS_H: f32 = 32.0;
 pub const TOAST_SECS: f32 = 4.5;
 
 pub const BLINK: usize = 1;
 pub const SAVE: usize = 2;
 pub const TOAST: usize = 3;
-pub const TIP: usize = 4;
+pub const SPELL: usize = 4;
 
 /// Files bigger than this are not opened (they would not fit in memory comfortably).
 pub const MAX_FILE: u64 = 512 << 20;
@@ -43,11 +46,15 @@ pub const MAX_FILE: u64 = 512 << 20;
 pub enum Tool {
     New,
     Open,
+    /// The files opened last, beside Open.
+    Recent,
     Save,
     Undo,
     Redo,
     Find,
     Replace,
+    /// The commands on whole lines.
+    Lines,
     Wrap,
     Pad,
     More,
@@ -59,6 +66,8 @@ pub enum FindPart {
     Case,
     Word,
     Regex,
+    /// In every open tab.
+    Tabs,
     Prev,
     Next,
     Close,
@@ -102,7 +111,59 @@ pub enum Hit {
     Toast,
     Editor,
     Scrim,
+    /// A line of the open menu, a click beside it.
+    Menu(usize),
+    MenuShut,
+    Scrollbar,
+    /// The results in every tab: a row of the list, what is between them, the scroll bar.
+    Found(usize),
+    Results,
+    ResultsBar,
 }
+
+/// The open menu of the window.
+pub struct Menu {
+    /// What opened it (it stays lit).
+    pub of: Hit,
+    pub at: Pt,
+    pub items: Vec<sys::Item>,
+    /// The line the pointer or the arrow keys are on.
+    pub sel: Option<usize>,
+}
+
+/// The commands of the menus: "…" (1 to 13), the lines (`LINE_CMDS`), the encoding (100, 200), the line endings (300), the languages
+/// (`settings_view::LANG_MENU`), the recent files.
+const RECENT_MENU: u32 = 500;
+const REOPEN: u32 = 598;
+const FORGET_RECENT: u32 = 599;
+/// The menu "Lines": its commands (from `LINES_MENU` on) and their shortcuts, a separator before those marked.
+const LINES_MENU: u32 = 40;
+const LINE_CMDS: [(LineCmd, &str, &str, bool); 9] = [
+    (LineCmd::Duplicate, "Duplicate", "Ctrl+D", false),
+    (LineCmd::Delete, "Delete the line", "Ctrl+Shift+K", false),
+    (LineCmd::Join, "Join the lines", "Ctrl+J", false),
+    (LineCmd::SortUp, "Sort A to Z", "", true),
+    (LineCmd::SortDown, "Sort Z to A", "", false),
+    (LineCmd::Unique, "Remove repeated lines", "", false),
+    (LineCmd::Trim, "Remove spaces at line ends", "", false),
+    (LineCmd::Upper, "UPPER CASE", "Ctrl+Shift+U", true),
+    (LineCmd::Lower, "lower case", "Ctrl+U", false),
+];
+/// The menu of a right click in the text: the words that could have been meant, then the commands.
+const MEANT: u32 = 80;
+const LEARN: u32 = 90;
+const IGNORE: u32 = 91;
+const CUT: u32 = 92;
+const COPY: u32 = 93;
+const PASTE: u32 = 94;
+const SELECT_ALL: u32 = 95;
+/// "Move up" and "Move down", in the same menu.
+const MOVE_UP: u32 = 60;
+const MOVE_DOWN: u32 = 61;
+
+/// Words are counted up to this many characters, at once up to the second number (else a moment after typing stops).
+const WORDS_MAX: usize = 5_000_000;
+const WORDS_NOW: usize = 50_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DialogKind {
@@ -119,6 +180,8 @@ pub enum DialogKind {
     /// close the tab after saving.
     Lossy(u64, bool),
     Goto,
+    /// Closing, but texts not saved could not be kept on the disk: close anyway, cancel.
+    Unkept,
 }
 
 pub struct Dialog {
@@ -147,6 +210,11 @@ pub struct Tab {
     /// The file had bytes not valid in its encoding when this tab read it: writing the text over it loses them,
     /// so saving asks first.
     pub lossy: bool,
+    /// How many words, and the version of the text they were counted in.
+    pub words: Option<(u64, usize)>,
+    /// The file was not there when the tab was opened with its name: if one is there at the first save, somebody else
+    /// made it, and it is not written over without asking.
+    pub fresh: bool,
 }
 
 impl Tab {
@@ -177,8 +245,38 @@ pub struct Find {
     /// (matches, which one is selected), computed for `count_key`.
     pub count: Option<(usize, usize)>,
     pub count_key: (u64, u64, Pos),
-    /// Where the search started (typing in the field searches again from there).
+    /// Where the search started (typing in the field searches again from there), and in which tab.
     pub origin: Pos,
+    pub origin_tab: u64,
+    /// In every open tab, with the list of the results.
+    pub all: bool,
+    pub results: results::Results,
+}
+
+impl Find {
+    /// Where a search typed now starts in the tab `id`: where it started, or the caret if that was in another tab.
+    fn start_in(&mut self, id: u64, doc: &Doc) -> Pos {
+        if self.origin_tab != id {
+            (self.origin_tab, self.origin) = (id, doc.sel.start());
+        }
+        doc.clamp(self.origin)
+    }
+}
+
+/// Whether a file holds sentences (its spelling is worth checking), not code or settings: a note, .txt, .md.
+pub fn is_prose(path: Option<&Path>) -> bool {
+    let ext = path.map(|p| p.extension().unwrap_or_default().to_string_lossy().to_lowercase());
+    ext.is_none_or(|e| matches!(e.as_str(), "" | "txt" | "text" | "md" | "markdown"))
+}
+
+/// What "Save as" changed in a tab, put back if nothing was written in the end.
+struct Renamed {
+    id: u64,
+    path: Option<PathBuf>,
+    number: u32,
+    disk: Option<store::Stamp>,
+    lossy: bool,
+    fresh: bool,
 }
 
 pub struct App {
@@ -201,11 +299,28 @@ pub struct App {
     pub settings: bool,
     pub settings_scroll: f32,
     pub settings_h: f32,
+    /// The height the settings show at once.
+    pub settings_view: f32,
     pub toast: Option<(String, Instant)>,
-    pub tip: Option<(Hit, bool)>,
+    pub menu: Option<Menu>,
+    /// F6 (or Tab out of the search): Tab goes from control to control instead of writing in the text.
+    pub on_controls: bool,
+    /// The width the number of results takes in the search field.
+    pub count_w: f32,
+    /// The scroll bar of the settings is dragged: where in its thumb.
+    pub drag: Option<f32>,
+    /// The files whose tab was closed, the last one at the end.
+    pub closed: Vec<PathBuf>,
+    /// The recent files changed: the settings are written with the list of tabs.
+    settings_dirty: bool,
+    /// The widths of the words on the tool bar, measured once.
+    pub widths: std::collections::HashMap<&'static str, f32>,
     pub next_id: u64,
     /// Replacing Windows Notepad: on, and waiting for Windows' answer.
     pub default_on: bool,
+    /// Windows starts a Plume Notepad from a folder the person can change (versions 1.9.0 and before): the
+    /// switch says so, and turning it on puts it in the protected folder.
+    pub default_unprotected: bool,
     pub default_busy: bool,
     pub session_saved: Option<Session>,
     pub last_title: String,
@@ -214,6 +329,20 @@ pub struct App {
     /// Unsaved tabs whose backup could not be read at start (held by another program): kept in the session as
     /// they were, so they come back at the next start; their backups are never swept nor written over.
     pub held: Vec<TabInfo>,
+    /// "Save all" under way: the tabs already done (a tab that asks a question waits for its answer, then the
+    /// next one is saved).
+    pub save_all: Option<Vec<u64>>,
+    /// "Save as" under way.
+    renamed: Option<Renamed>,
+    /// The texts not saved could not be kept on the disk: said once, tried again.
+    unkept: bool,
+    /// "Close anyway": they are let go.
+    let_go: bool,
+    /// Windows' dictionaries, opened a moment after the first text is shown.
+    pub speller: Option<Rc<RefCell<Speller>>>,
+    pub spell_armed: bool,
+    /// The wrong word of the menu, where it is, and what could have been meant.
+    meant: Option<(Pos, Pos, Vec<String>)>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -281,22 +410,50 @@ impl App {
             settings: false,
             settings_scroll: 0.0,
             settings_h: 0.0,
+            settings_view: 0.0,
             toast: None,
-            tip: None,
+            menu: None,
+            on_controls: false,
+            count_w: 0.0,
+            drag: None,
+            closed: Vec::new(),
+            settings_dirty: false,
+            widths: std::collections::HashMap::new(),
             next_id: 1,
             default_on: false,
+            default_unprotected: false,
             default_busy: false,
             session_saved: None,
             last_title: String::new(),
             restore_note: None,
             held: Vec::new(),
+            save_all: None,
+            renamed: None,
+            unkept: false,
+            let_go: false,
+            speller: None,
+            spell_armed: false,
+            meant: None,
         };
         app.restore();
         if app.tabs.is_empty() {
             app.new_tab();
         }
-        app.default_on = registry::ifeo_on(&registry::read_ifeo(&model::machine_root()));
+        app.read_default();
+        if app.default_unprotected && app.restore_note.is_none() {
+            app.restore_note = Some(
+                tr("Windows starts Plume Notepad from a folder your account can change. Turn this on to move it to a protected folder (an administrator's permission is asked).")
+                    .to_string(),
+            );
+        }
         app
+    }
+
+    /// What Windows starts in place of notepad.exe, for the switch.
+    pub fn read_default(&mut self) {
+        let r = registry::replacement(&registry::read_ifeo(&model::machine_root()), crate::protect::protected_exe().as_deref());
+        self.default_on = r == registry::Replacement::On;
+        self.default_unprotected = r == registry::Replacement::Unprotected;
     }
 
     fn family(s: &Shared) -> String {
@@ -320,6 +477,7 @@ impl App {
 
     pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx) {
         let text = text.into();
+        plume_ui::access::say(self.win.hwnd, &text);
         self.sh.borrow_mut().note(format!("toast: {text}"));
         self.toast = Some((text, Instant::now()));
         cx.timer(TOAST, Some(50));
@@ -341,9 +499,23 @@ impl App {
         let restored = store::open_session(&dir);
         let session = restored.session.clone();
         let mut keep = Vec::new();
+        // the drives and servers that do not answer: asked once
+        let mut dead: Vec<PathBuf> = Vec::new();
+        let mut away = 0;
         for info in &session.tabs {
+            let there = info.path.as_deref().map_or(There::No, |p| {
+                let root = p.ancestors().last().unwrap_or(p);
+                if dead.iter().any(|d| d == root) {
+                    return There::Unknown;
+                }
+                let t = store::there_within(p, 3000);
+                if t == There::Unknown && store::there_within(root, 1000) != There::Yes {
+                    dead.push(root.to_path_buf());
+                }
+                t
+            });
             // the file as it is now: its text (a saved tab), its line endings and its stamp
-            let mut file = info.path.as_ref().and_then(|p| read_file(p).ok());
+            let mut file = info.path.as_ref().filter(|_| there == There::Yes).and_then(|p| read_file(p).ok());
             // a saved tab is its file: read the way the tab read it ("Reopen as") while the file is still as it was
             // then, else as it is found now (another program may have rewritten it while Plume Notepad was closed)
             if !info.unsaved
@@ -365,7 +537,13 @@ impl App {
             let (lines, now) = file.as_ref().map_or((None, None), |(d, s)| (d.lines.clone(), *s));
             // a tab not saved yet keeps the stamp of the file it was compared with: a change made while Plume
             // Notepad was closed is asked about at the next save (an old session has none: the file as it is now)
-            let disk = if info.unsaved { info.disk.or(now) } else { now };
+            let disk = if info.fresh && info.unsaved {
+                None
+            } else if info.unsaved {
+                info.disk.or(now)
+            } else {
+                now
+            };
             let backup = if info.unsaved { store::read_backup(&dir, info.id) } else { None };
             if info.unsaved && backup.is_none() && store::backup_path(&dir, info.id).exists() {
                 // a backup there but unreadable right now: never swept, never replaced by the file's text, its id
@@ -377,7 +555,18 @@ impl App {
                 continue;
             }
             let text = if info.unsaved { backup.or_else(|| file.map(|(d, _)| d.text)) } else { file.map(|(d, _)| d.text) };
-            let Some(text) = text else { continue };
+            let Some(text) = text else {
+                // a file that is gone: its tab goes too. One that cannot be read now (its drive is not there): the tab
+                // stays in the list and comes back with it
+                if there != There::No && info.away < store::AWAY_MAX {
+                    keep.push(info.id);
+                    self.held.push(TabInfo { away: info.away + 1, ..info.clone() });
+                    self.next_id = self.next_id.max(info.id.saturating_add(1));
+                    self.sh.borrow_mut().note(format!("not reached, kept for the next start: tab {}", info.id));
+                    away += 1;
+                }
+                continue;
+            };
             let mut doc = Doc::new(&text);
             if info.unsaved {
                 doc.mark_unsaved();
@@ -386,7 +575,21 @@ impl App {
             let mut ed = self.make_editor(doc);
             ed.top = info.top;
             keep.push(info.id);
-            self.tabs.push(Tab { id: info.id, path: info.path.clone(), enc, eol, ed, number: info.number, backed: u64::MAX, bom, lines, disk, lossy });
+            self.tabs.push(Tab {
+                id: info.id,
+                path: info.path.clone(),
+                enc,
+                eol,
+                ed,
+                number: info.number,
+                backed: u64::MAX,
+                bom,
+                lines,
+                disk,
+                lossy,
+                words: None,
+                fresh: info.fresh && info.unsaved,
+            });
             self.next_id = self.next_id.max(info.id + 1);
         }
         // the list of tabs was lost: every backup comes back as an unsaved tab
@@ -414,7 +617,12 @@ impl App {
                 lines: None,
                 disk: None,
                 lossy: false,
+                words: None,
+                fresh: false,
             });
+        }
+        if away > 0 {
+            self.restore_note = Some(tr("Files on a drive or a server that isn't there now: their tabs come back when it is.").to_string());
         }
         if restored.lost {
             let n = restored.orphans.len();
@@ -422,7 +630,9 @@ impl App {
             self.restore_note = Some(tr("Your list of open tabs couldn't be read. Unsaved texts were reopened.").to_string());
         }
         store::end_restore(&dir, &keep, &restored);
-        self.active = session.active.min(self.tabs.len().saturating_sub(1));
+        // (some tabs may not be back: the one that was in front, by its number)
+        let front = session.tabs.get(session.active).and_then(|a| self.tabs.iter().position(|t| t.id == a.id));
+        self.active = front.unwrap_or(session.active.min(self.tabs.len().saturating_sub(1)));
         // lost: the new list is written at the first save, beside the copy kept aside
         self.session_saved = if restored.lost { None } else { Some(session) };
     }
@@ -445,6 +655,8 @@ impl App {
             lines: None,
             disk: None,
             lossy: false,
+            words: None,
+            fresh: false,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -458,7 +670,9 @@ impl App {
             cx.repaint();
             return true;
         }
-        let (doc, enc, eol, bom, lines, disk, lossy) = if !path.exists() {
+        // (only a file Windows says is not there is new: a drive or a server that does not answer is an error)
+        let fresh = store::there(&path) == There::No;
+        let (doc, enc, eol, bom, lines, disk, lossy) = if fresh {
             self.say(fill(tr("{name} will be created when you save"), &[&path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()]), cx);
             (Doc::default(), Encoding::Utf8, Eol::Crlf, true, None, None, false)
         } else {
@@ -478,7 +692,7 @@ impl App {
         let ed = self.make_editor(doc);
         let id = self.next_id;
         self.next_id += 1;
-        let tab = Tab { id, path: Some(path), enc, eol, ed, number: 0, backed: u64::MAX, bom, lines, disk, lossy };
+        let tab = Tab { id, path: Some(path), enc, eol, ed, number: 0, backed: u64::MAX, bom, lines, disk, lossy, words: None, fresh };
         if self.tabs.get(self.active).is_some_and(|t| t.pristine()) {
             self.tabs[self.active] = tab;
         } else {
@@ -486,8 +700,83 @@ impl App {
             self.active = self.tabs.len() - 1;
         }
         self.sh.borrow_mut().note(format!("opened {}", self.tab().name()));
+        self.used();
         self.touch(cx);
         true
+    }
+
+    /// The file of the active tab is the last one used.
+    fn used(&mut self) {
+        let Some(path) = self.tab().path.clone() else { return };
+        let mut s = self.sh.borrow_mut();
+        // (written a moment later, with the list of tabs: opening a file waits for nothing)
+        if path.exists() && s.set.used(&path) {
+            self.settings_dirty = true;
+        }
+    }
+
+    /// The list of the files opened last, under the arrow beside Open.
+    pub fn recent_items(&self) -> Vec<sys::Item> {
+        let s = self.sh.borrow();
+        let open = |p: &Path| self.tabs.iter().any(|t| t.path.as_deref().is_some_and(|q| q.as_os_str().eq_ignore_ascii_case(p.as_os_str())));
+        let mut items: Vec<sys::Item> = s
+            .set
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().to_string());
+                // its folder, by its last name: enough to tell two files of the same name apart
+                let folder = p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let short = |s: &str, n: usize| if s.chars().count() > n { s.chars().take(n).collect::<String>() + "…" } else { s.to_string() };
+                let mut it = sys::item(RECENT_MENU + i as u32, format!("{}\t{}", short(&name, 48), short(&folder, 24)));
+                it.checked = open(p);
+                it
+            })
+            .collect();
+        if items.is_empty() {
+            let mut none = sys::item(RECENT_MENU + 90, tr("No recent files"));
+            none.disabled = true;
+            items.push(none);
+        }
+        items.push(sys::sep());
+        let mut back = sys::item(REOPEN, format!("{}\tCtrl+Shift+T", tr("Reopen the closed tab")));
+        back.disabled = self.closed.is_empty();
+        items.push(back);
+        if !s.set.recent.is_empty() {
+            items.push(sys::item(FORGET_RECENT, tr("Clear this list")));
+        }
+        items
+    }
+
+    /// Ctrl+Shift+T: the file of the tab closed last, opened again.
+    pub fn reopen_closed(&mut self, cx: &mut Cx) {
+        while let Some(p) = self.closed.pop() {
+            if p.exists() {
+                self.open_path(&p, cx);
+                return;
+            }
+        }
+    }
+
+    fn open_recent(&mut self, i: usize, cx: &mut Cx) {
+        let Some(p) = self.sh.borrow().set.recent.get(i).cloned() else { return };
+        if p.exists() {
+            self.open_path(&p, cx);
+        } else {
+            self.change_setting(|s| s.recent.retain(|q| *q != p), cx);
+            self.say(tr("The file is gone"), cx);
+        }
+    }
+
+    /// Counts the words of the tab again if its text changed: at once in a short one, else only when `rest` says that
+    /// typing stopped.
+    pub fn count_words(&mut self, rest: bool) {
+        let t = self.tab_mut();
+        let v = t.ed.doc.version;
+        if t.words.is_none_or(|w| w.0 != v) && (rest || t.ed.doc.chars() <= WORDS_NOW) {
+            t.words = t.ed.doc.words(WORDS_MAX).map(|n| (v, n));
+        }
     }
 
     pub fn open_dialog(&mut self, cx: &mut Cx) {
@@ -576,12 +865,16 @@ impl App {
         let tab = &mut self.tabs[i];
         tab.ed.doc.mark_saved();
         tab.disk = store::stamp(&path);
+        tab.fresh = false;
+        self.renamed = None;
         // the file now holds exactly what the text gives
         tab.lossy = false;
         store::drop_backup(&dir, tab.id);
         tab.backed = u64::MAX;
         let note = format!("saved {} ({}, {})", path.display(), tab.enc.key(), tab.eol.key());
         self.sh.borrow_mut().note(note);
+        self.active = i;
+        self.used();
         self.touch(cx);
         if then_close {
             self.remove_tab(i, cx);
@@ -605,8 +898,11 @@ impl App {
         });
     }
 
-    /// Save as: the tab takes the new path and is written there.
+    /// Save as: the tab takes the new path and is written there. If it is not in the end (a full disk, "Cancel" in a
+    /// question), the tab keeps the name it had.
     pub fn save_to(&mut self, i: usize, path: PathBuf, then_close: bool, cx: &mut Cx) -> bool {
+        let t = &self.tabs[i];
+        self.renamed = Some(Renamed { id: t.id, path: t.path.clone(), number: t.number, disk: t.disk, lossy: t.lossy, fresh: t.fresh });
         // another file: the one read (with its bytes not valid) stays as it is, nothing is lost by saving
         if !self.tabs[i].path.as_deref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())) {
             self.tabs[i].lossy = false;
@@ -615,11 +911,29 @@ impl App {
         self.tabs[i].number = 0;
         // the place was just chosen (Windows asked before replacing a file there): nothing to compare with
         self.tabs[i].disk = None;
-        self.save_tab(i, false, then_close, cx)
+        self.tabs[i].fresh = false;
+        let saved = self.save_tab(i, false, then_close, cx);
+        self.settle_name();
+        saved
+    }
+
+    /// "Save as" ended (no question is left to answer): not written, the tab is again the file it was.
+    fn settle_name(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        if let Some(r) = self.renamed.take()
+            && let Some(t) = self.tabs.iter_mut().find(|t| t.id == r.id)
+        {
+            (t.path, t.number, t.disk, t.lossy, t.fresh) = (r.path, r.number, r.disk, r.lossy, r.fresh);
+        }
     }
 
     /// What became of the tab's file since the tab read or wrote it.
     fn on_disk(tab: &Tab, path: &Path) -> OnDisk {
+        if tab.fresh {
+            return if path.exists() { OnDisk::Changed } else { OnDisk::Same };
+        }
         let Some(was) = tab.disk else { return OnDisk::Same };
         match store::stamp(path) {
             Some(now) if now == was => OnDisk::Same,
@@ -645,6 +959,7 @@ impl App {
         t.bom = d.bom;
         t.lines = d.lines;
         t.disk = stamp;
+        t.fresh = false;
         t.lossy = d.lossy;
         t.ed.ensure_visible();
         let note = format!("reloaded {}", path.display());
@@ -679,7 +994,7 @@ impl App {
         ed.top = self.tabs[i].ed.top;
         let id = self.next_id;
         self.next_id += 1;
-        let mine = Tab { id, path: None, enc, eol, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None, lossy: false };
+        let mine = Tab { id, path: None, enc, eol, ed, number, backed: u64::MAX, bom: true, lines: None, disk: None, lossy: false, words: None, fresh: false };
         let name = mine.name();
         self.tabs.insert(i + 1, mine);
         Some(name)
@@ -715,7 +1030,8 @@ impl App {
 
     pub fn close_tab(&mut self, i: usize, cx: &mut Cx) {
         let Some(tab) = self.tabs.get(i) else { return };
-        if tab.dirty() && !tab.ed.doc.is_empty() {
+        // (an empty tab without a file has nothing to lose; a file emptied has)
+        if tab.dirty() && (tab.path.is_some() || !tab.ed.doc.is_empty()) {
             self.active = i;
             self.dialog = Some(Dialog {
                 kind: DialogKind::SaveChanges(tab.id),
@@ -734,6 +1050,10 @@ impl App {
             return;
         }
         let tab = self.tabs.remove(i);
+        if let Some(p) = &tab.path {
+            self.closed.retain(|c| c != p);
+            self.closed.push(p.clone());
+        }
         let dir = self.sh.borrow().dir.clone();
         store::drop_backup(&dir, tab.id);
         if self.tabs.is_empty() {
@@ -751,25 +1071,68 @@ impl App {
         cx.repaint();
     }
 
-    /// Writes the text of tabs not saved yet, and the list of tabs. Called a moment after changes and on close.
-    pub fn flush(&mut self) {
+    /// [`flush`](App::flush), and what could not be written is said once, then tried again.
+    pub fn keep_texts(&mut self, cx: &mut Cx) {
+        if self.flush() {
+            self.unkept = false;
+            return;
+        }
+        if !std::mem::replace(&mut self.unkept, true) {
+            self.say(tr("Your unsaved texts couldn't be kept on the disk. Is it full? Plume Notepad keeps trying."), cx);
+        }
+        self.sh.borrow_mut().save_armed = true;
+        cx.timer(SAVE, Some(5000));
+    }
+
+    /// The program is about to end. False: texts not saved could not be kept, and the person is asked first.
+    pub fn may_end(&mut self, cx: &mut Cx) -> bool {
+        if self.flush() || self.let_go {
+            return true;
+        }
+        self.settings = false;
+        self.menu = None;
+        self.dialog = Some(Dialog {
+            kind: DialogKind::Unkept,
+            title: tr("Your unsaved texts couldn't be kept").into(),
+            text: tr("Plume Notepad couldn't write them on the disk: it may be full. Make some room or save them in files, then close again. If you close now, they are lost.")
+                .into(),
+            buttons: vec![(tr("Close anyway").into(), 2), (tr("Cancel").into(), 1)],
+        });
+        self.sh.borrow_mut().note("not closed: texts not kept");
+        cx.repaint();
+        false
+    }
+
+    /// Writes the text of tabs not saved yet, and the list of tabs. Called a moment after changes and on close. False:
+    /// a text that is only here could not be written (a full disk).
+    pub fn flush(&mut self) -> bool {
+        let mut kept = true;
         let dir = self.sh.borrow().dir.clone();
         for t in &mut self.tabs {
             let keep = t.dirty() || (t.path.is_none() && !t.ed.doc.is_empty());
             if keep {
-                if t.backed != t.ed.doc.version && store::write_backup(&dir, t.id, &t.ed.doc.text()) {
-                    t.backed = t.ed.doc.version;
+                if t.backed != t.ed.doc.version {
+                    if store::write_backup(&dir, t.id, &t.ed.doc.text()) {
+                        t.backed = t.ed.doc.version;
+                    } else {
+                        kept = false;
+                    }
                 }
             } else if t.backed != u64::MAX {
                 store::drop_backup(&dir, t.id);
                 t.backed = u64::MAX;
             }
         }
+        let listed = |t: &&Tab| t.path.is_some() || !t.ed.doc.is_empty() || t.dirty();
+        let front = self.tab().id;
+        // (a file opened again meanwhile is no longer waited for)
+        let tabs = &self.tabs;
+        self.held.retain(|h| h.unsaved || tabs.iter().all(|t| t.path != h.path));
         let session = Session {
             tabs: self
                 .tabs
                 .iter()
-                .filter(|t| t.path.is_some() || !t.ed.doc.is_empty() || t.dirty())
+                .filter(listed)
                 .map(|t| TabInfo {
                     id: t.id,
                     path: t.path.clone(),
@@ -781,17 +1144,28 @@ impl App {
                     number: t.number,
                     no_bom: !t.bom,
                     disk: t.disk,
+                    fresh: t.fresh,
+                    away: 0,
                 })
                 .chain(self.held.iter().cloned())
                 .collect(),
-            active: self.active,
+            active: self.tabs.iter().filter(listed).position(|t| t.id == front).unwrap_or(0),
         };
-        if self.session_saved.as_ref() != Some(&session) && session.save(&dir) {
+        if self.session_saved.as_ref() == Some(&session) {
+            // (nothing new)
+        } else if !session.save(&dir) {
+            // a backup the list on the disk does not name would be removed at the next start
+            let known = |id: u64| self.session_saved.as_ref().is_some_and(|s| s.tabs.iter().any(|t| t.id == id && t.unsaved));
+            kept &= session.tabs.iter().all(|t| !t.unsaved || known(t.id));
+        } else {
             // Plume Suite's Today page: how many tabs are not saved in a file yet (a count only, never their text)
             let n = session.tabs.iter().filter(|t| t.unsaved).count() as u64;
             let line = plume_ui::today::Line::new(plume_ui::today::Kind::NotepadUnsaved).n(n);
             plume_ui::today::publish(&dir, if n > 0 { std::slice::from_ref(&line) } else { &[] });
             self.session_saved = Some(session);
+        }
+        if std::mem::take(&mut self.settings_dirty) {
+            self.sh.borrow().set.save(&dir);
         }
         // the window's place
         if let Some(p) = self.win.placement() {
@@ -802,7 +1176,7 @@ impl App {
                 s.set.save(&dir);
             }
         }
-        pads::flush(&self.sh);
+        pads::flush(&self.sh) && kept
     }
 
     /// Changes the encoding the tab is saved in.
@@ -854,6 +1228,7 @@ impl App {
                 t.bom = d.bom;
                 t.lines = d.lines;
                 t.disk = stamp;
+                t.fresh = false;
                 t.lossy = d.lossy;
                 t.ed.ensure_visible();
                 self.touch(cx);
@@ -929,6 +1304,8 @@ impl App {
         }
         if old.lang != new.lang {
             crate::i18n::set(&new.lang);
+            // (its dictionary comes first)
+            self.speller = None;
             pads::retheme(&self.sh);
         }
         if old.font != new.font || old.zoom != new.zoom {
@@ -952,7 +1329,7 @@ impl App {
         }
         self.find.open = true;
         self.find.replace = replace;
-        self.find.origin = sel.start();
+        (self.find.origin_tab, self.find.origin) = (self.tab().id, sel.start());
         self.compile();
         self.field = Some(if replace && !self.find.q.text.is_empty() { Field::Replace } else { Field::Find });
         self.field_focus = true;
@@ -973,6 +1350,7 @@ impl App {
     pub fn compile(&mut self) {
         self.find.matcher = if self.find.q.text.is_empty() { None } else { Some(self.find.q.compile()) };
         self.find.count = None;
+        self.find.results.clear();
     }
 
     pub fn matcher(&self) -> Option<&Matcher> {
@@ -981,6 +1359,9 @@ impl App {
 
     /// Selects the next (or previous) match. From the caret, or from `from`.
     pub fn find_step(&mut self, back: bool, from: Option<Pos>, cx: &mut Cx) -> bool {
+        if self.find.all && from.is_none() && self.tabs.len() > 1 {
+            return self.step_all(back, cx);
+        }
         let Some(Ok(m)) = self.find.matcher.take() else {
             cx.repaint();
             return false;
@@ -1019,6 +1400,9 @@ impl App {
     }
 
     pub fn replace_all(&mut self, cx: &mut Cx) {
+        if self.find.all && self.tabs.len() > 1 {
+            return self.replace_in_all(cx);
+        }
         let Some(Ok(m)) = self.find.matcher.take() else { return };
         let with = self.find.with.clone();
         let n = search::replace_all(&mut self.tab_mut().ed.doc, &m, &with);
@@ -1053,10 +1437,10 @@ impl App {
             Field::Find => {
                 self.find.q.text = s;
                 self.compile();
-                let origin = self.find.origin;
                 if self.matcher().is_some() {
-                    let ed = &mut self.tabs[self.active].ed;
-                    ed.doc.sel = Sel::at(origin);
+                    let t = &mut self.tabs[self.active];
+                    let origin = self.find.start_in(t.id, &t.ed.doc);
+                    t.ed.doc.sel = Sel::at(origin);
                     // typing a search does not say "not found" at every letter: the count says it
                     let toast = self.toast.take();
                     self.find_step(false, Some(origin), cx);
@@ -1111,12 +1495,22 @@ impl App {
             self.field = if self.find.open { Some(Field::Find) } else { None };
             self.field_focus = false;
             self.field_shown = None;
+            // (no field follows it: Windows' own would stay on the window)
+            if self.field.is_none() {
+                self.win.edit_hide();
+            }
         }
         self.dialog = None;
         cx.repaint();
     }
 
     pub fn dialog_choose(&mut self, i: usize, cx: &mut Cx) {
+        self.choose(i, cx);
+        self.settle_name();
+        self.go_on_saving_all(cx);
+    }
+
+    fn choose(&mut self, i: usize, cx: &mut Cx) {
         let Some(d) = self.dialog.take() else { return };
         let tab = |a: &App, id: u64| a.tabs.iter().position(|t| t.id == id);
         match d.kind {
@@ -1153,6 +1547,7 @@ impl App {
                     if let Some(t) = tab(self, id) {
                         let path = self.tabs[t].path.clone();
                         self.tabs[t].disk = path.as_deref().and_then(store::stamp);
+                        self.tabs[t].fresh = false;
                         self.save_tab(t, false, close, cx);
                     }
                 }
@@ -1180,6 +1575,12 @@ impl App {
                     self.save_tab(t, false, close, cx);
                 }
             }
+            DialogKind::Unkept => {
+                if i == 0 {
+                    self.let_go = true;
+                    crate::quit(&self.sh);
+                }
+            }
             DialogKind::Goto => {
                 if i == 1 {
                     self.dialog = Some(d);
@@ -1204,6 +1605,10 @@ impl App {
                 self.touch(cx);
             }
             Tool::Open => self.open_dialog(cx),
+            Tool::Recent => {
+                let items = self.recent_items();
+                self.open_menu(Hit::Tool(Tool::Recent), items, cx);
+            }
             Tool::Save => {
                 let i = self.active;
                 self.save_tab(i, false, false, cx);
@@ -1232,6 +1637,7 @@ impl App {
                     self.open_find(true, cx);
                 }
             }
+            Tool::Lines => self.lines_menu(cx),
             Tool::Wrap => self.change_setting(|s| s.wrap = !s.wrap, cx),
             Tool::Pad => self.new_pad(cx),
             Tool::More => self.more_menu(cx),
@@ -1250,9 +1656,10 @@ impl App {
 
     pub fn open_settings(&mut self, on: bool, cx: &mut Cx) {
         self.settings = on;
+        self.on_controls = false;
         self.settings_scroll = 0.0;
         if on {
-            self.default_on = registry::ifeo_on(&registry::read_ifeo(&model::machine_root()));
+            self.read_default();
             if matches!(self.field, Some(Field::Find | Field::Replace)) {
                 self.field = None;
             }
@@ -1260,10 +1667,104 @@ impl App {
         cx.repaint();
     }
 
+    /// The menu of the commands on whole lines.
+    fn lines_menu(&mut self, cx: &mut Cx) {
+        let mut items = vec![];
+        for (i, &(_, name, keys, apart)) in LINE_CMDS.iter().enumerate() {
+            if apart {
+                items.push(sys::sep());
+            }
+            items.push(sys::item(LINES_MENU + i as u32, format!("{}\t{keys}", tr(name))));
+            if i == 2 {
+                items.push(sys::item(MOVE_UP, format!("{}\tAlt+↑", tr("Move up"))));
+                items.push(sys::item(MOVE_DOWN, format!("{}\tAlt+↓", tr("Move down"))));
+            }
+        }
+        self.open_menu(Hit::Tool(Tool::Lines), items, cx);
+    }
+
+    /// A command on the lines selected (or the caret's, or all): one undo step.
+    pub fn line_cmd(&mut self, cmd: LineCmd, cx: &mut Cx) {
+        let n = lines::run(&mut self.ed().doc, cmd);
+        self.ed().ensure_visible();
+        // (what cannot be seen at a glance is said)
+        match cmd {
+            LineCmd::Unique => self.say(fill(tr("Repeated lines removed: {n}"), &[&n.to_string()]), cx),
+            LineCmd::Trim => self.say(fill(tr("Lines cleaned: {n}"), &[&n.to_string()]), cx),
+            LineCmd::SortUp | LineCmd::SortDown if n == 0 => self.say(tr("The lines are already in this order"), cx),
+            _ => {}
+        }
+        self.touch(cx);
+    }
+
+    /// The menu of the text, at a point of it: the spelling of the word there, cut, copy, paste.
+    fn text_menu(&mut self, at: Pt, cx: &mut Cx) {
+        let ed = &self.tabs[self.active].ed;
+        let sel = ed.doc.sel;
+        self.meant = ed.wrong_at(sel.caret).filter(|w| sel.is_empty() || (sel.start(), sel.end()) == *w).map(|(a, b)| {
+            let list = ed.speller.as_ref().map(|s| s.borrow().suggest(&ed.doc.line(a.line)[a.col..b.col])).unwrap_or_default();
+            (a, b, list)
+        });
+        let mut items = vec![];
+        if let Some((_, _, list)) = &self.meant {
+            items.extend(list.iter().enumerate().map(|(i, w)| sys::item(MEANT + i as u32, w.clone())));
+            if list.is_empty() {
+                items.push(sys::Item { disabled: true, ..sys::item(MEANT, tr("No suggestion")) });
+            }
+            items.extend([sys::sep(), sys::item(LEARN, tr("Add to the dictionary")), sys::item(IGNORE, tr("Ignore this word")), sys::sep()]);
+        }
+        let off = |on: bool, it: sys::Item| sys::Item { disabled: !on, ..it };
+        items.extend([
+            off(!sel.is_empty(), sys::item(CUT, format!("{}\tCtrl+X", tr("Cut")))),
+            off(!sel.is_empty(), sys::item(COPY, format!("{}\tCtrl+C", tr("Copy")))),
+            sys::item(PASTE, format!("{}\tCtrl+V", tr("Paste"))),
+            sys::sep(),
+            sys::item(SELECT_ALL, format!("{}\tCtrl+A", tr("Select all"))),
+        ]);
+        self.menu = Some(Menu { of: Hit::Editor, at, items, sel: None });
+        cx.repaint();
+    }
+
+    /// The menu key, Shift+F10: the menu of the text at the caret.
+    fn text_menu_at_caret(&mut self, cx: &mut Cx) {
+        self.ed().ensure_visible();
+        let ed = &self.tab().ed;
+        let at = ed.caret_rect.map_or(Pt { x: ed.area.x + 40.0, y: ed.area.y + 20.0 }, |r| Pt { x: r.x, y: r.bottom() + 2.0 });
+        self.text_menu(at, cx);
+    }
+
+    fn text_menu_command(&mut self, cmd: u32, cx: &mut Cx) {
+        let win = self.win;
+        match cmd {
+            CUT | COPY | PASTE | SELECT_ALL => {
+                let vk = match cmd {
+                    CUT => 0x58,
+                    COPY => 0x43,
+                    PASTE => 0x56,
+                    _ => 0x41,
+                };
+                self.ed().key(vk, Mods { ctrl: true, shift: false, alt: false }, win);
+            }
+            _ => {
+                let Some((a, b, list)) = self.meant.take() else { return };
+                let ed = self.ed();
+                if ed.doc.clamp(b) != b || a.line != b.line {
+                    return;
+                }
+                if let Some(w) = cmd.checked_sub(MEANT).and_then(|i| list.get(i as usize)) {
+                    ed.doc.seal();
+                    ed.doc.replace(a, b, w, Kind::Other);
+                    ed.ensure_visible();
+                } else if let (LEARN | IGNORE, Some(sp)) = (cmd, &ed.speller) {
+                    sp.borrow_mut().accept(&ed.doc.line(a.line)[a.col..b.col], cmd == LEARN);
+                }
+            }
+        }
+        self.touch(cx);
+    }
+
     /// The "…" menu of the tool bar.
     fn more_menu(&mut self, cx: &mut Cx) {
-        let r = self.hits.rect_of(|h| *h == Hit::Tool(Tool::More)).unwrap_or_default();
-        let at = self.win.to_screen(Pt { x: r.x, y: r.bottom() + 4.0 });
         let (wrap, numbers, status) = {
             let s = self.sh.borrow();
             (s.set.wrap, s.set.numbers, s.set.status)
@@ -1288,17 +1789,10 @@ impl App {
             sys::item(9, format!("{}\tCtrl+-", tr("Zoom out"))),
             sys::item(10, format!("{}\tCtrl+0", tr("Reset zoom"))),
             sys::sep(),
-            sys::item(11, format!("{}\tCtrl+Alt+N", tr("New sticky pad"))),
+            sys::item(11, format!("{}\t{}", tr("New sticky pad"), sys::hotkey_name())),
             sys::item(12, tr("Settings")),
         ];
-        cx.after(move |w| {
-            let cmd = sys::popup(w.hwnd, &items, Some(at), false);
-            w.with(|h, cx| {
-                if let Some(a) = with_app(h) {
-                    a.menu_command(cmd, cx);
-                }
-            });
-        });
+        self.open_menu(Hit::Tool(Tool::More), items, cx);
     }
 
     pub fn menu_command(&mut self, cmd: u32, cx: &mut Cx) {
@@ -1308,11 +1802,8 @@ impl App {
                 self.save_as(i, false, cx);
             }
             2 => {
-                for i in 0..self.tabs.len() {
-                    if self.tabs[i].dirty() && self.tabs[i].path.is_some() {
-                        self.save_tab(i, false, false, cx);
-                    }
-                }
+                self.save_all = Some(Vec::new());
+                self.go_on_saving_all(cx);
             }
             3 => self.open_goto(cx),
             4 => self.insert_date(),
@@ -1325,9 +1816,108 @@ impl App {
             11 => self.new_pad(cx),
             12 => self.open_settings(true, cx),
             13 => self.print(cx),
-            _ => {}
+            MEANT..=SELECT_ALL => self.text_menu_command(cmd, cx),
+            MOVE_UP | MOVE_DOWN => {
+                self.ed().doc.move_lines(cmd == MOVE_DOWN);
+                self.ed().ensure_visible();
+                self.touch(cx);
+            }
+            _ => {
+                if let Some(c) = cmd.checked_sub(LINES_MENU).and_then(|i| LINE_CMDS.get(i as usize)) {
+                    self.line_cmd(c.0, cx);
+                }
+            }
         }
         cx.repaint();
+    }
+
+    // ---- the menus ----
+
+    /// Opens a menu under what was pressed (above it when there is no room, as for the status bar).
+    pub fn open_menu(&mut self, of: Hit, items: Vec<sys::Item>, cx: &mut Cx) {
+        if self.menu.as_ref().is_some_and(|m| m.of == of) {
+            self.menu = None;
+            return cx.repaint();
+        }
+        let r = self.hits.rect_of(|h| *h == of).unwrap_or_default();
+        let at = if matches!(of, Hit::Status(_)) { Pt { x: r.x, y: r.y - 4.0 } } else { Pt { x: r.x, y: r.bottom() + 4.0 } };
+        self.menu = Some(Menu { of, at, items, sel: None });
+        cx.repaint();
+    }
+
+    /// The keys of the open menu: arrows, Home, End, Enter, Esc.
+    fn menu_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(m) = &mut self.menu else { return };
+        let can: Vec<usize> = (0..m.items.len()).filter(|&i| m.items[i].id != 0 && !m.items[i].disabled).collect();
+        let at = m.sel.and_then(|s| can.iter().position(|&i| i == s));
+        let n = can.len().max(1);
+        match vk {
+            0x28 => m.sel = can.get(at.map_or(0, |a| (a + 1) % n)).copied(),
+            0x26 => m.sel = can.get(at.map_or(n - 1, |a| (a + n - 1) % n)).copied(),
+            0x24 => m.sel = can.first().copied(),
+            0x23 => m.sel = can.last().copied(),
+            0x0D | 0x20 => {
+                if let Some(i) = m.sel {
+                    self.menu_pick(i, cx);
+                }
+            }
+            0x1B | 0x09 => self.menu = None,
+            _ => {}
+        }
+        if let Some(m) = &self.menu
+            && let Some(i) = m.sel
+        {
+            plume_ui::access::say(self.win.hwnd, m.items[i].label.split('\t').next().unwrap_or(""));
+        }
+        cx.repaint();
+    }
+
+    fn menu_pick(&mut self, i: usize, cx: &mut Cx) {
+        let Some(m) = self.menu.take() else { return };
+        if let Some(it) = m.items.get(i).filter(|it| it.id != 0 && !it.disabled) {
+            self.command(it.id, cx);
+        }
+        cx.repaint();
+    }
+
+    /// A line of any menu of the window.
+    fn command(&mut self, cmd: u32, cx: &mut Cx) {
+        match cmd {
+            100..=104 => self.set_encoding(codec::ENCODINGS[(cmd - 100) as usize], cx),
+            200..=204 => self.reopen_as(codec::ENCODINGS[(cmd - 200) as usize], cx),
+            300..=302 => self.set_eol(codec::EOLS[(cmd - 300) as usize], cx),
+            settings_view::LANG_MENU..RECENT_MENU => self.lang_command(cmd, cx),
+            REOPEN => self.reopen_closed(cx),
+            FORGET_RECENT => self.change_setting(|s| s.recent.clear(), cx),
+            RECENT_MENU..REOPEN => self.open_recent((cmd - RECENT_MENU) as usize, cx),
+            _ => self.menu_command(cmd, cx),
+        }
+    }
+
+    /// The scroll bar of the settings: its thumb's top and height.
+    fn thumb(&self) -> (f32, f32) {
+        let (v, content) = (self.settings_view, self.settings_view + self.settings_h);
+        let h = (v * v / content.max(1.0)).max(36.0);
+        (TITLE_H + (v - h) * self.settings_scroll / self.settings_h.max(1.0), h)
+    }
+
+    fn drag_to(&mut self, y: f32) {
+        let h = self.thumb().1;
+        self.settings_scroll = ((y - TITLE_H - self.drag.unwrap_or(0.0)) / (self.settings_view - h).max(1.0)).clamp(0.0, 1.0) * self.settings_h;
+    }
+
+    /// "Save all": every tab with changes and a file is saved, one after the other; one that asks a question (changed
+    /// on disk, ANSI…) is answered first, then the next ones follow.
+    pub fn go_on_saving_all(&mut self, cx: &mut Cx) {
+        while self.dialog.is_none() {
+            let Some(done) = self.save_all.as_mut() else { return };
+            let Some(i) = self.tabs.iter().position(|t| t.dirty() && t.path.is_some() && !done.contains(&t.id)) else {
+                self.save_all = None;
+                return;
+            };
+            done.push(self.tabs[i].id);
+            self.save_tab(i, false, false, cx);
+        }
     }
 
     /// Ctrl+P: Windows' print dialog, then the tab (or its selection) printed in the background.
@@ -1411,8 +2001,6 @@ impl App {
 
     /// The encoding menu of the status bar.
     fn enc_menu(&mut self, cx: &mut Cx) {
-        let r = self.hits.rect_of(|h| *h == Hit::Status(Status::Enc)).unwrap_or_default();
-        let at = self.win.to_screen(Pt { x: r.x, y: r.y });
         let (cur, has_path) = (self.tab().enc, self.tab().path.is_some());
         let mut items = vec![];
         for (k, e) in codec::ENCODINGS.iter().enumerate() {
@@ -1426,24 +2014,10 @@ impl App {
             it.disabled = !has_path;
             items.push(it);
         }
-        cx.after(move |w| {
-            let (x, y) = at;
-            let cmd = sys::popup(w.hwnd, &items, Some((x, y - 8)), false);
-            w.with(|h, cx| {
-                if let Some(a) = with_app(h) {
-                    match cmd {
-                        100..=104 => a.set_encoding(codec::ENCODINGS[(cmd - 100) as usize], cx),
-                        200..=204 => a.reopen_as(codec::ENCODINGS[(cmd - 200) as usize], cx),
-                        _ => {}
-                    }
-                }
-            });
-        });
+        self.open_menu(Hit::Status(Status::Enc), items, cx);
     }
 
     fn eol_menu(&mut self, cx: &mut Cx) {
-        let r = self.hits.rect_of(|h| *h == Hit::Status(Status::Eol)).unwrap_or_default();
-        let at = self.win.to_screen(Pt { x: r.x, y: r.y });
         let cur = self.tab().eol;
         let items: Vec<sys::Item> = codec::EOLS
             .iter()
@@ -1454,16 +2028,7 @@ impl App {
                 it
             })
             .collect();
-        cx.after(move |w| {
-            let cmd = sys::popup(w.hwnd, &items, Some((at.0, at.1 - 8)), false);
-            w.with(|h, cx| {
-                if let Some(a) = with_app(h)
-                    && (300..303).contains(&cmd)
-                {
-                    a.set_eol(codec::EOLS[(cmd - 300) as usize], cx);
-                }
-            });
-        });
+        self.open_menu(Hit::Status(Status::Eol), items, cx);
     }
 
     /// The switch "Open Plume Notepad instead of Windows Notepad". Windows asks the administrator (a test build
@@ -1474,10 +2039,9 @@ impl App {
         }
         #[cfg(feature = "test-hook")]
         {
-            let root = model::machine_root();
-            let plan = registry::ifeo_plan(on, &registry::read_ifeo(&root), &registry::debugger_cmd(&model::exe()));
-            let ok = registry::apply(&root, &plan).is_ok();
-            self.sh.borrow_mut().note(format!("ifeo {} ops={} ok={ok}", if on { "on" } else { "off" }, plan.len()));
+            // the administrator's step, on the test roots (registry and Program Files)
+            let ok = crate::set_default_here(on);
+            self.sh.borrow_mut().note(format!("ifeo {} ok={ok}", if on { "on" } else { "off" }));
             self.default_done(ok, on, cx);
         }
         #[cfg(not(feature = "test-hook"))]
@@ -1501,7 +2065,7 @@ impl App {
     }
 
     fn default_done(&mut self, ok: bool, on: bool, cx: &mut Cx) {
-        self.default_on = registry::ifeo_on(&registry::read_ifeo(&model::machine_root()));
+        self.read_default();
         let msg = match (ok, on) {
             (true, true) => tr("Windows now opens Plume Notepad instead of Notepad"),
             (true, false) => tr("Windows Notepad is back"),
@@ -1526,8 +2090,7 @@ impl App {
     }
 
     pub fn set_autostart(&mut self, on: bool, cx: &mut Cx) {
-        let ok = registry::apply(&model::user_root(), &registry::run_plan(on, &model::exe())).is_ok();
-        if !ok {
+        if !registry::set_run(&model::user_root(), on, &model::exe()) {
             self.say(tr("Couldn't change it"), cx);
         }
         pads::refresh_tray(&self.sh);
@@ -1538,6 +2101,15 @@ impl App {
 
     pub fn key(&mut self, vk: u16, m: Mods, cx: &mut Cx) {
         let ctrl = m.ctrl && !m.alt;
+        if self.menu.is_some() {
+            self.menu_key(vk, cx);
+            cx.handled();
+            return;
+        }
+        // (Tab goes from one answer to the next)
+        if self.dialog.is_some() && vk == 0x09 {
+            return;
+        }
         if self.dialog.is_some() {
             match vk {
                 0x1B => {
@@ -1546,6 +2118,8 @@ impl App {
                         self.close_dialog(cx);
                     } else {
                         self.dialog = None;
+                        self.settle_name();
+                        self.go_on_saving_all(cx);
                     }
                 }
                 0x0D => {
@@ -1562,6 +2136,12 @@ impl App {
         let mut done = true;
         match vk {
             0x4E if ctrl && m.shift => self.new_pad(cx),
+            0x54 if ctrl && m.shift => self.reopen_closed(cx),
+            // F6: the keyboard goes to the controls (Tab from one to the next, Esc back to the text)
+            0x75 => {
+                self.on_controls = true;
+                sys::press_tab(self.win.hwnd);
+            }
             0x4E if ctrl => self.tool(Tool::New, cx),
             0x4F if ctrl => self.tool(Tool::Open, cx),
             0x53 if ctrl && m.shift => {
@@ -1574,6 +2154,12 @@ impl App {
                 self.close_tab(i, cx);
             }
             0x50 if ctrl => self.print(cx),
+            // (the results in every tab: again shows them no more)
+            0x46 if ctrl && m.shift => {
+                let on = !(self.find.open && self.find.all);
+                self.open_find(self.find.open && self.find.replace, cx);
+                self.find.all = on;
+            }
             0x46 if ctrl => self.open_find(false, cx),
             0x48 if ctrl => self.open_find(true, cx),
             0x47 if ctrl => self.open_goto(cx),
@@ -1584,7 +2170,14 @@ impl App {
                     self.find_step(m.shift, None, cx);
                 }
             }
-            0x74 => self.insert_date(),
+            0x4C if ctrl && m.shift && !self.settings => self.lines_menu(cx),
+            0x44 if ctrl && !m.shift && !self.settings => self.line_cmd(LineCmd::Duplicate, cx),
+            0x4B if ctrl && m.shift && !self.settings => self.line_cmd(LineCmd::Delete, cx),
+            0x4A if ctrl && !m.shift && !self.settings => self.line_cmd(LineCmd::Join, cx),
+            0x55 if ctrl && !self.settings => self.line_cmd(if m.shift { LineCmd::Upper } else { LineCmd::Lower }, cx),
+            0x5D if !self.settings => self.text_menu_at_caret(cx),
+            0x79 if m.shift && !self.settings => self.text_menu_at_caret(cx),
+            0x74 if !self.settings => self.insert_date(),
             0x5A if m.alt && !m.ctrl => self.change_setting(|s| s.wrap = !s.wrap, cx),
             0x09 if ctrl => {
                 let n = self.tabs.len();
@@ -1595,10 +2188,13 @@ impl App {
             0x30 | 0x60 if ctrl => self.set_zoom(1.0, cx),
             0xBC if ctrl => self.open_settings(!self.settings, cx),
             0x1B if self.settings => self.open_settings(false, cx),
+            0x1B if self.on_controls => self.on_controls = false,
             0x1B if self.find.open => self.close_find(cx),
+            // (the window moves the ring)
+            0x09 if self.on_controls && !m.ctrl && !m.alt => return,
             _ => done = false,
         }
-        if !done && !self.settings {
+        if !done && !self.settings && !self.on_controls {
             let win = self.win;
             done = self.ed().key(vk, m, win);
         }
@@ -1613,9 +2209,14 @@ impl App {
     }
 
     pub fn char(&mut self, ch: char, cx: &mut Cx) {
-        if self.dialog.is_some() || self.settings {
+        if self.dialog.is_some() || self.settings || self.menu.is_some() {
             return;
         }
+        // (Space and Enter pressed the control the ring is on: anything else is for the text)
+        if self.on_controls && matches!(ch, ' ' | '\r' | '\t') {
+            return;
+        }
+        self.on_controls = false;
         self.ed().char(ch);
         cx.timer(BLINK, Some(530));
         self.touch(cx);
@@ -1627,7 +2228,8 @@ impl App {
         let want = self.field.and_then(|f| self.field_rects.iter().find(|(g, _)| *g == f).map(|(_, r)| (f, *r)));
         match want {
             Some((f, r)) => {
-                let inner = Rect { x: r.x + 12.0, y: r.y + 6.0, w: r.w - 24.0, h: r.h - 12.0 };
+                let end = if f == Field::Find { self.count_w } else { 0.0 };
+                let inner = Rect { x: r.x + 12.0, y: r.y + 6.0, w: r.w - 24.0 - end, h: r.h - 12.0 };
                 if self.field_shown != Some(f) {
                     let text = match f {
                         Field::Find => self.find.q.text.clone(),
@@ -1700,6 +2302,7 @@ impl App {
                     self.find.q.regex = !self.find.q.regex;
                     self.compile();
                 }
+                FindPart::Tabs => self.find.all = !self.find.all,
                 FindPart::Prev => {
                     self.find_step(true, None, cx);
                 }
@@ -1731,7 +2334,10 @@ impl App {
                 Status::Enc => self.enc_menu(cx),
             },
             Hit::Dialog(i) => self.dialog_choose(i, cx),
-            Hit::Scrim => {}
+            Hit::Scrim | Hit::Scrollbar | Hit::Results | Hit::ResultsBar => {}
+            Hit::Found(i) => self.go_to_result(i, cx),
+            Hit::Menu(i) => self.menu_pick(i, cx),
+            Hit::MenuShut => self.menu = None,
             Hit::Toggle(name) => self.toggle(name, cx),
             Hit::Choice(name, i) => self.choice(name, i, cx),
             Hit::Button(name) => self.button(name, cx),
@@ -1739,6 +2345,7 @@ impl App {
             Hit::Toast => self.toast = None,
             Hit::Editor => {
                 self.field_focus = false;
+                self.on_controls = false;
                 let win = self.win;
                 let ed = self.ed();
                 ed.focused = true;
@@ -1773,14 +2380,19 @@ impl Handler for App {
                     }
                     return;
                 }
+                if self.find.results.drag.is_some() {
+                    self.find.results.drag_to(p.y);
+                    return cx.repaint();
+                }
+                if self.drag.is_some() {
+                    self.drag_to(p.y);
+                    return cx.repaint();
+                }
                 let h = self.hits.at(p).cloned();
                 let on_bar = self.ed().mouse_move(p);
                 if h != self.hover || on_bar {
-                    if matches!(h, Some(Hit::Tool(_))) && h != self.hover {
-                        self.tip = h.clone().map(|h| (h, false));
-                        cx.timer(TIP, Some(600));
-                    } else if !matches!(h, Some(Hit::Tool(_))) {
-                        self.tip = None;
+                    if let (Some(m), Some(Hit::Menu(i))) = (&mut self.menu, &h) {
+                        m.sel = Some(*i);
                     }
                     self.hover = h;
                     cx.repaint();
@@ -1788,11 +2400,9 @@ impl Handler for App {
             }
             Event::MouseLeave => {
                 self.hover = None;
-                self.tip = None;
                 cx.repaint();
             }
             Event::MouseDown { p, button, clicks, mods } => {
-                self.tip = None;
                 let h = self.hits.at(p).cloned();
                 if button == Button::Middle {
                     if let Some(Hit::Tab(i)) = h {
@@ -1800,10 +2410,38 @@ impl Handler for App {
                     }
                     return;
                 }
+                if button == Button::Right && h == Some(Hit::Editor) && !self.tab().ed.on_bar(p) {
+                    // (in the selection, it stays; elsewhere the caret goes there)
+                    let ed = self.ed();
+                    let (at, sel) = (ed.hit(p), ed.doc.sel);
+                    if sel.is_empty() || at < sel.start() || at > sel.end() {
+                        ed.doc.sel = Sel::at(at);
+                        ed.doc.seal();
+                    }
+                    ed.focused = true;
+                    self.field = None;
+                    self.field_focus = false;
+                    self.text_menu(p, cx);
+                    return;
+                }
+                if button == Button::Right && h == Some(Hit::MenuShut) {
+                    self.menu = None;
+                    return cx.repaint();
+                }
                 if button != Button::Left {
                     return;
                 }
                 self.pressed = h.clone();
+                if h == Some(Hit::Scrollbar) {
+                    let (y, th) = self.thumb();
+                    self.drag = Some(if (y..y + th).contains(&p.y) { p.y - y } else { th / 2.0 });
+                    self.drag_to(p.y);
+                    cx.capture(true);
+                }
+                if h == Some(Hit::ResultsBar) {
+                    self.find.results.grab(p.y);
+                    cx.capture(true);
+                }
                 if let Some(h) = h {
                     match h {
                         // the editor reacts at once, the others on release
@@ -1825,6 +2463,9 @@ impl Handler for App {
                 if button != Button::Left {
                     return;
                 }
+                if self.drag.take().is_some() | self.find.results.drag.take().is_some() {
+                    cx.capture(false);
+                }
                 let h = self.hits.at(p).cloned();
                 let pressed = self.pressed.take();
                 if let Some(h) = h
@@ -1836,11 +2477,14 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::Wheel { p, dx, dy, mods } => {
+                self.menu = None;
                 if self.settings {
                     self.settings_scroll = (self.settings_scroll - dy * 60.0).clamp(0.0, self.settings_h.max(0.0));
                 } else if mods.ctrl {
                     let z = self.sh.borrow().set.zoom + if dy > 0.0 { 0.1 } else { -0.1 };
                     self.set_zoom(z, cx);
+                } else if matches!(self.hits.at(p), Some(Hit::Found(_) | Hit::Results | Hit::ResultsBar)) {
+                    self.find.results.scroll -= dy * 60.0;
                 } else if self.tab().ed.area.contains(p) || self.dialog.is_none() {
                     self.ed().wheel(dx, dy, mods.shift);
                 }
@@ -1852,6 +2496,10 @@ impl Handler for App {
                 if let Some(f) = self.field {
                     self.field_changed(f, s, cx);
                 }
+            }
+            Event::EditKey { vk, .. } if self.menu.is_some() => {
+                self.menu_key(vk, cx);
+                cx.handled();
             }
             Event::EditKey { vk, mods } => match (vk, self.field) {
                 (0x0D, Some(Field::Goto)) => {
@@ -1875,24 +2523,20 @@ impl Handler for App {
                 (0x28, Some(Field::Find)) => {
                     self.find_step(false, None, cx);
                 }
-                (0x09, Some(Field::Find)) if self.find.replace => {
+                (0x09, Some(Field::Find)) if self.find.replace && !mods.shift => {
+                    cx.handled();
                     self.field = Some(Field::Replace);
                     self.field_shown = None;
                     cx.repaint();
                 }
-                (0x09, Some(Field::Replace)) => {
+                (0x09, Some(Field::Replace)) if mods.shift => {
+                    cx.handled();
                     self.field = Some(Field::Find);
                     self.field_shown = None;
                     cx.repaint();
                 }
-                (0x09, _) => {
-                    // back to the text
-                    self.field_focus = false;
-                    self.win.edit_hide();
-                    self.field_shown = None;
-                    self.ed().focused = true;
-                    cx.repaint();
-                }
+                // (the window goes on with the control after the field; Esc goes back to the text)
+                (0x09, _) => self.on_controls = !matches!(self.field, Some(Field::Goto)),
                 (0x1B, _) => self.close_find(cx),
                 _ => {}
             },
@@ -1904,12 +2548,22 @@ impl Handler for App {
             Event::Timer(BLINK) => {
                 let e = self.ed();
                 e.blink_on = !e.blink_on;
+                self.count_words(true);
                 cx.repaint();
             }
             Event::Timer(SAVE) => {
                 cx.timer(SAVE, None);
                 self.sh.borrow_mut().save_armed = false;
-                self.flush();
+                self.keep_texts(cx);
+            }
+            Event::Timer(SPELL) => {
+                cx.timer(SPELL, None);
+                self.spell_armed = false;
+                let sp = self.speller.get_or_insert_with(|| Rc::new(RefCell::new(Speller::new()))).clone();
+                let ed = self.ed();
+                ed.speller = Some(sp);
+                ed.check_words();
+                cx.repaint();
             }
             Event::Timer(TOAST) => {
                 if self.toast.as_ref().is_none_or(|(_, at)| at.elapsed().as_secs_f32() > TOAST_SECS) {
@@ -1917,15 +2571,6 @@ impl Handler for App {
                     cx.timer(TOAST, None);
                 }
                 cx.repaint();
-            }
-            Event::Timer(TIP) => {
-                cx.timer(TIP, None);
-                if let Some((h, _)) = self.tip.clone()
-                    && self.hover.as_ref() == Some(&h)
-                {
-                    self.tip = Some((h, true));
-                    cx.repaint();
-                }
             }
             Event::Active(on) => {
                 self.ed().focused = on && !self.field_focus;
@@ -1936,8 +2581,9 @@ impl Handler for App {
                         self.say(note, cx);
                     }
                 } else {
+                    self.menu = None;
                     cx.timer(BLINK, None);
-                    self.flush();
+                    self.keep_texts(cx);
                 }
                 cx.repaint();
             }
@@ -1956,6 +2602,12 @@ impl Handler for App {
                 }
             }
             Event::Opened(msg) => self.opened(&msg, cx),
+            // (Windows ends the program right after)
+            Event::EndSession => {
+                self.flush();
+            }
+            // Explorer restarted: the icon near the clock is put back
+            Event::TaskbarCreated => pads::refresh_tray(&self.sh),
             Event::Close => {
                 self.flush();
                 pads::close_all_windows(&self.sh);
@@ -1976,7 +2628,11 @@ impl Handler for App {
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
-        if matches!(self.hits.at(p), Some(Hit::Tab(_) | Hit::Toggle(_) | Hit::Choice(..) | Hit::Status(_))) { Cursor::Hand } else { Cursor::Arrow }
+        if matches!(self.hits.at(p), Some(Hit::Tab(_) | Hit::Toggle(_) | Hit::Choice(..) | Hit::Status(_) | Hit::Menu(_) | Hit::Found(_))) {
+            Cursor::Hand
+        } else {
+            Cursor::Arrow
+        }
     }
 
     fn as_any(&mut self) -> &mut dyn Any {
@@ -1988,7 +2644,12 @@ impl App {
     /// The text cursor goes over the text (plume-ui has no I-beam: the window's hook sets it).
     pub fn ibeam_at(&self, p: Pt) -> bool {
         let t = self.tab();
-        self.dialog.is_none() && !self.settings && t.ed.area.contains(p) && !t.ed.on_bar(p) && matches!(self.hits.at(p), Some(Hit::Editor))
+        self.dialog.is_none()
+            && self.menu.is_none()
+            && !self.settings
+            && t.ed.area.contains(p)
+            && !t.ed.on_bar(p)
+            && matches!(self.hits.at(p), Some(Hit::Editor))
     }
 
     /// A message from another launch: "open\n<file>\n<file>", "show", "pad", "pads", "quit".
@@ -2050,6 +2711,27 @@ fn regional_stamp(t: &windows::Win32::Foundation::SYSTEMTIME, region: Option<&st
     let clean =
         |b: &[u16], n: i32| String::from_utf16_lossy(&b[..n as usize - 1]).replace([char::from_u32(0x202f).unwrap(), char::from_u32(0xa0).unwrap()], " ");
     Some(format!("{} {}", clean(&time, nt), clean(&date, nd)))
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    /// NOTE-2: a search begun at line 200 of a tab, gone on in a tab of 3 lines, put the caret on a line that was not
+    /// there, and the window closed at the next image.
+    #[test]
+    fn a_search_begun_in_another_tab_starts_at_the_caret() {
+        let mut f = Find { origin: pos(200, 10), origin_tab: 1, ..Default::default() };
+        let mut d = Doc::new("a\nbb\nccc");
+        d.sel = Sel::at(pos(1, 1));
+        assert_eq!(f.start_in(2, &d), pos(1, 1));
+        // the caret moved with the search: it still starts from the same place
+        d.sel = Sel::at(pos(2, 0));
+        assert_eq!(f.start_in(2, &d), pos(1, 1));
+        // the same tab, shorter now
+        let mut f = Find { origin: pos(200, 10), origin_tab: 1, ..Default::default() };
+        assert_eq!(f.start_in(1, &d), pos(2, 3));
+    }
 }
 
 #[cfg(test)]

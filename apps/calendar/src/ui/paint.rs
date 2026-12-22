@@ -1,18 +1,20 @@
-//! Drawing the frame: title bar (with the quick-add box), toolbar, sidebar (mini month, calendars), and what floats
-//! above the views: event details, menus, dialogs, the toast and the reminders.
+//! Drawing the frame: sidebar (new event, mini month, calendars, the next event), title bar with the quick-add box,
+//! toolbar, and what floats above the views: event details, menus, dialogs, messages and reminders. The controls are
+//! those of the kit (`plume_ui::parts`).
 
-use super::{App, ConfirmAct, DlgKind, Drag, Field, Id, MENU_W, OccRef, View, color, editor};
+use super::{App, ConfirmAct, DlgKind, Drag, Field, Id, OccRef, View, color, editor};
 use crate::{
-    date::Date,
-    i18n::{self, tr},
-    model::PALETTE,
+    date::{DAY, Date},
+    i18n::{self, fill, tr},
+    model::{Occ, PALETTE},
     popup,
     tz::{self},
 };
 use plume_ui::{
-    Align, Canvas, Color, Font, PaintCx, Rect, Theme,
+    Align, Btn, Canvas, Color, Font, PaintCx, Rect, St, Theme,
     icons::{self, Icon, Part},
-    m, rect,
+    parts::{self, BTN_H, BTN_SMALL_H, CAPTION_W, FIELD_H, MenuItem, NAV_H, PAGE_PAD, Role, SIDEBAR_W, TITLE_H, Tone, Word, contrast, ink_on, readable, word},
+    rect,
 };
 use windows::{
     Win32::Graphics::Imaging::{
@@ -22,8 +24,8 @@ use windows::{
     core::Interface,
 };
 
-pub const SIDEBAR_W: f32 = 248.0;
-pub const TOOLBAR_H: f32 = 56.0;
+/// The bar under the title bar: the period shown, how to move in it, the views.
+pub const TOOLBAR_H: f32 = 52.0;
 
 pub const BELL: Icon = Icon { name: "BELL", vb: 16.0, parts: &[Part::P("M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8z"), Part::P("M6.6 14h2.8")] };
 pub const REPEAT: Icon =
@@ -53,18 +55,22 @@ pub fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapS
     }
 }
 
+/// The color of the kit's dialogs, menus and details: the one under their text fields.
+fn sheet_color(t: &Theme) -> Color {
+    if t.dark { Color::hex(0x2a2a2d) } else { Color::hex(0xfbfbfd) }
+}
+
 /// The opaque color under a text field (the native field paints it).
 pub fn field_bg(t: &Theme, f: Field) -> Color {
-    let under = match f {
-        Field::Quick => t.hdr2,
-        _ => t.solid,
-    };
-    t.fill.over(under)
+    t.fill.over(if f == Field::Quick { t.bg } else { sheet_color(t) })
 }
 
 /// Soft fill and readable text for an event of color `c`.
 pub fn event_colors(t: &Theme, c: Color) -> (Color, Color) {
-    if t.dark { (c.fade(0.30).over(t.bg), c.mix(Color::hex(0xffffff), 0.62)) } else { (c.fade(0.18).over(t.bg), c.mix(Color::hex(0x000000), 0.5)) }
+    let under = if t.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) };
+    let fill = c.fade(if t.dark { 0.30 } else { 0.18 }).over(under);
+    let ink = c.mix(if t.dark { Color::hex(0xffffff) } else { Color::hex(0x000000) }, if t.dark { 0.62 } else { 0.5 });
+    (fill, if contrast(ink, fill) >= 4.5 { ink } else { t.t1 })
 }
 
 impl App {
@@ -74,169 +80,107 @@ impl App {
         self.hover.as_ref() == Some(id)
     }
 
-    /// A pill button. style: 0 secondary, 1 accent, 2 red, 3 quiet (no fill until hovered).
-    pub(super) fn btn(&mut self, c: &mut Canvas, r: Rect, label: &str, style: u8, id: Id) {
-        let t = self.t.clone();
-        let hot = self.hot(&id);
-        let down = hot && self.pressed.as_ref() == Some(&id);
-        let base = match style {
-            1 => t.accent,
-            2 => t.red,
-            3 => Color::TRANSPARENT,
-            _ => t.fill,
-        };
-        let fill = match (style, hot, down) {
-            (_, _, true) if style == 1 || style == 2 => base.mix(Color::hex(0), 0.15),
-            (_, _, true) => t.fill2,
-            (0 | 3, true, _) => t.fill2,
-            (_, true, _) => base.mix(Color::hex(0xffffff), 0.12),
-            _ => base,
-        };
-        c.fill_round(r, r.h / 2.0, fill);
-        let ink = match style {
-            1 | 2 => Color::hex(0xffffff),
-            _ => t.t1,
-        };
-        c.text(label, r.inset_xy(10.0, 0.0), Font::BodyBold, ink, Align::Center);
+    /// How a control is now, for the kit.
+    pub(super) fn st(&self, id: &Id) -> St {
+        St::of(id, self.hover.as_ref(), self.pressed.as_ref())
+    }
+
+    /// A button of the kit.
+    pub(super) fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, id: Id) {
+        c.btn(r, b, self.st(&id), &id);
         self.hits.add(r, id);
     }
 
-    pub(super) fn icon_btn(&mut self, c: &mut Canvas, r: Rect, ic: &Icon, id: Id) {
-        let t = self.t.clone();
-        if self.hot(&id) {
-            c.fill_round(r, (r.h / 2.0).min(9.0), t.hover);
+    /// A few choices side by side from `x`, one chosen; returns their width.
+    pub(super) fn choices(&mut self, c: &mut Canvas, x: f32, y: f32, labels: &[&str], ids: Vec<Id>, cur: usize) -> f32 {
+        let w = c.choices_w(labels);
+        self.choices_in(c, rect(x, y, w, BTN_H), labels, ids, cur);
+        w
+    }
+
+    /// The same in a rectangle given.
+    pub(super) fn choices_in(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], ids: Vec<Id>, cur: usize) {
+        let hot = ids.iter().position(|id| self.hot(id));
+        for (q, id) in c.choices(r, labels, cur, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(q, id);
         }
-        c.icon(ic, r.centered(16.0, 16.0), t.t2);
-        self.hits.add(r, id);
     }
 
-    pub(super) fn chip(&mut self, c: &mut Canvas, r: Rect, label: &str, on: bool, id: Id) {
-        let t = self.t.clone();
-        let fill = if on {
-            t.accent.fade(0.16)
-        } else if self.hot(&id) {
-            t.fill2
-        } else {
-            t.fill
-        };
-        c.fill_round(r, r.h / 2.0, fill);
-        c.text(label, r.inset_xy(8.0, 0.0), if on { Font::SmallBold } else { Font::Small }, if on { t.accent } else { t.t2 }, Align::Center);
-        self.hits.add(r, id);
-    }
-
-    /// A segmented control; returns its width.
-    pub(super) fn seg(&mut self, c: &mut Canvas, x: f32, y: f32, h: f32, opts: &[(String, Id, bool)]) -> f32 {
-        let t = self.t.clone();
-        let widths: Vec<f32> = opts.iter().map(|(l, _, _)| c.text_width(l, Font::BodyBold) + 26.0).collect();
-        let total: f32 = widths.iter().sum::<f32>() + 6.0;
-        let r = rect(x, y, total, h);
-        c.fill_round(r, h / 2.0, t.fill);
-        let mut xx = x + 3.0;
-        for ((label, id, on), w) in opts.iter().zip(widths) {
-            let b = rect(xx, y + 3.0, w, h - 6.0);
-            if *on {
-                c.fill_round(b, b.h / 2.0, t.fill2);
-                c.stroke_round(b, b.h / 2.0, t.ring, 1.0);
-            } else if self.hot(id) {
-                c.fill_round(b, b.h / 2.0, t.hover);
-            }
-            c.text(label, b, if *on { Font::BodyBold } else { Font::Body }, if *on { t.t1 } else { t.t2 }, Align::Center);
-            self.hits.add(b, id.clone());
-            xx += w;
-        }
-        total
-    }
-
-    pub(super) fn toggle(&mut self, c: &mut Canvas, r: Rect, on: bool, id: Id) {
-        let t = self.t.clone();
-        let tr_ = rect(r.x, r.y + (r.h - 26.0) / 2.0, 48.0, 26.0);
-        c.fill_round(tr_, 13.0, if on { t.accent } else { t.fill2 });
-        let k = if on { tr_.right() - 23.0 } else { tr_.x + 3.0 };
-        c.fill_round(rect(k, tr_.y + 3.0, 20.0, 20.0), 10.0, Color::hex(0xffffff));
-        self.hits.add(r, id);
-    }
-
-    pub(super) fn toggle_row(&mut self, c: &mut Canvas, r: Rect, label: &str, on: bool, id: Id) {
-        let t = self.t.clone();
-        self.toggle(c, rect(r.x, r.y, 48.0, r.h), on, id.clone());
-        c.text(label, rect(r.x + 58.0, r.y, r.w - 58.0, r.h), Font::Body, t.t1, Align::Left);
-        self.hits.add(r, id);
-    }
-
-    /// A text field drawn by the window; the native field covers it while it is being typed in.
+    /// A text field; the native field covers it while it is being typed in.
     pub(super) fn field_box(&mut self, c: &mut Canvas, r: Rect, f: Field, shown: &str, placeholder: &str, font: Font) {
         let t = self.t.clone();
-        let open = self.edit_for == Some(f);
-        let bg = t.fill.over(if f == Field::Quick { t.hdr2 } else { t.solid });
-        c.fill_round(r, 9.0, bg);
+        // (a menu opened over the card: Windows' field would be drawn in front of it)
+        let open = self.edit_for == Some(f) && self.menu.is_none();
+        let many = f == Field::Notes;
+        c.field(r, placeholder, open, self.st(&Id::Field(f)), &Id::Field(f));
+        let left = if matches!(f, Field::Quick | Field::Search) { 34.0 } else { 12.0 };
+        let inner =
+            if many { rect(r.x + 10.0, r.y + 8.0, r.w - 20.0, r.h - 14.0) } else { rect(r.x + left - 2.0, r.y + (r.h - 20.0) / 2.0, r.w - left - 8.0, 20.0) };
         if open {
-            c.stroke_round(r, 9.0, t.accent, 1.5);
-            let inner = rect(r.x + 10.0, r.y + (r.h - 20.0) / 2.0, r.w - 20.0, 20.0);
             self.edit_rect = Some(inner);
         }
         if !open || self.edit_shown != Some(f) {
-            if !open && self.hot(&Id::Field(f)) {
-                c.stroke_round(r, 9.0, t.ring, 1.0);
-            }
-            if shown.is_empty() {
-                c.text(placeholder, r.inset_xy(12.0, 0.0), font, t.t4, Align::Left);
-            } else {
-                c.text(shown, r.inset_xy(12.0, 0.0), font, t.t1, Align::Left);
+            let line = rect(r.x + left, r.y, r.w - left - 10.0, r.h);
+            match (shown.is_empty(), many) {
+                (true, true) => c.text(placeholder, rect(line.x, r.y + 7.0, line.w, 20.0), font, t.t4, Align::Left),
+                (true, false) => c.text(placeholder, line, font, t.t4, Align::Left),
+                (false, true) => {
+                    c.clip(r.inset(4.0));
+                    c.text_block(shown, rect(line.x, r.y + 8.0, line.w, r.h), font, t.t1);
+                    c.unclip();
+                }
+                (false, false) => c.text(shown, line, font, t.t1, Align::Left),
             }
         }
         self.hits.add(r, Id::Field(f));
     }
 
-    /// − and + beside a date or time.
+    /// − and + beside a date, a time or a number.
     pub(super) fn stepper(&mut self, c: &mut Canvas, x: f32, y: f32, f: Field) {
         let t = self.t.clone();
         for (k, (dir, glyph)) in [(-1, "−"), (1, "+")].into_iter().enumerate() {
-            let r = rect(x + k as f32 * 28.0, y + 2.0, 26.0, 28.0);
+            let r = rect(x + k as f32 * 26.0, y + 4.0, 26.0, 26.0);
             let id = Id::EdStep(f, dir);
-            if self.hot(&id) {
-                c.fill_round(r, 8.0, t.hover);
-            }
-            c.text(glyph, r, Font::Title, t.t2, Align::Center);
+            c.fill_round(r, 13.0, if self.hot(&id) { t.fill } else { Color::TRANSPARENT });
+            c.secret(|c| c.text(glyph, r, Font::Title, t.t2, Align::Center));
+            c.note(r, Role::Button, glyph, self.st(&id), &id);
             self.hits.add(r, id);
         }
     }
 
-    /// A value that changes on click: "Calendar  ● Personal ›".
-    pub(super) fn pick(&mut self, c: &mut Canvas, r: Rect, label: &str, value: &str, dot: Option<Color>, id: Id) {
-        let t = self.t.clone();
-        c.fill_round(r, 10.0, if self.hot(&id) { t.fill2 } else { t.fill });
-        let lw = c.text_width(label, Font::Small) + 12.0;
-        c.text(label, rect(r.x + 12.0, r.y, lw, r.h), Font::Small, t.t3, Align::Left);
-        let mut x = r.x + 12.0 + lw;
-        if let Some(d) = dot {
-            c.fill_round(rect(x, r.y + r.h / 2.0 - 5.0, 10.0, 10.0), 5.0, d);
-            x += 16.0;
+    /// A dialog of the kit, in the middle of the window over its veil; returns where its contents go.
+    pub(super) fn sheet(&mut self, c: &mut Canvas, cx: &PaintCx, w: f32, h: f32) -> Rect {
+        let w = w.min(cx.w - 40.0);
+        c.veil(cx.w, cx.h, &"sheet");
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::Scrim);
+        // (no movement: Windows' text field would not follow)
+        c.sheet_at(rect(((cx.w - w) / 2.0).round(), ((cx.h - h) / 2.0).max(8.0).round(), w, h), 1.0)
+    }
+
+    /// The buttons of a dialog at its bottom right, the main one last. Returns where they start.
+    pub(super) fn foot(&mut self, c: &mut Canvas, card: Rect, buttons: Vec<(Btn, Id)>) -> f32 {
+        let widths: Vec<f32> = buttons.iter().map(|(b, _)| c.btn_w(b).max(92.0)).collect();
+        let start = card.right() - 24.0 - widths.iter().sum::<f32>() - 10.0 * (buttons.len() - 1) as f32;
+        let mut x = start;
+        for ((b, id), w) in buttons.into_iter().zip(widths) {
+            self.button(c, rect(x, card.bottom() - 24.0 - BTN_H, w, BTN_H), &b, id);
+            x += w + 10.0;
         }
-        c.text(value, rect(x, r.y, r.right() - x - 26.0, r.h), Font::BodyBold, t.t1, Align::Left);
-        c.icon(&icons::CHEVRON_RIGHT, rect(r.right() - 24.0, r.y + r.h / 2.0 - 7.0, 14.0, 14.0), t.t3);
-        self.hits.add(r, id);
+        start
     }
 
-    /// A dialog's card (radius 20).
-    pub(super) fn card(&mut self, c: &mut Canvas, r: Rect) {
-        self.card_r(c, r, 20.0);
-    }
-
-    /// A raised card (details, menus, reminders): opaque, so fields drawn on it match the native field.
-    pub(super) fn card_r(&mut self, c: &mut Canvas, r: Rect, radius: f32) {
-        let t = self.t.clone();
-        c.fill_round(r.offset(0.0, 6.0).inset(-2.0), radius + 2.0, Color::hexa(0x000000, if t.dark { 0.35 } else { 0.10 }));
-        c.fill_round(r, radius, t.solid);
-        c.stroke_round(r, radius, t.sep, 1.0);
-    }
-
-    /// The veil under a modal; a light one (menus, details) closes on click.
-    pub(super) fn paint_scrim(&mut self, c: &mut Canvas, cx: &PaintCx, light: bool) {
-        let r = rect(0.0, m::TITLE_H, cx.w, cx.h - m::TITLE_H);
-        if !light {
-            c.fill(r, Color::hexa(0x000000, if self.t.dark { 0.45 } else { 0.25 }));
+    /// The scroll bar of an area; it can be dragged. `k`: which one (see `Id::Bar`).
+    pub(super) fn bar_of(&mut self, c: &mut Canvas, area: Rect, content: f32, top: f32, k: u8) {
+        let id = Id::Bar(k);
+        let mut st = self.st(&id);
+        st.down |= self.drag_bar.is_some_and(|b| b.0 == k);
+        if let Some(r) = c.scroll_bar(area, content, top, st, &id) {
+            if let Some(b) = self.drag_bar.as_mut().filter(|b| b.0 == k) {
+                (b.1, b.2) = (area, content);
+            }
+            self.bars[k as usize] = (area, content);
+            self.hits.add(r, id);
         }
-        self.hits.add(r, Id::Scrim);
     }
 
     // ───────────────────────── frame ─────────────────────────
@@ -246,73 +190,92 @@ impl App {
         self.edit_rect = None;
         self.refresh_occs();
         let t = self.t.clone();
+        c.skin(&t);
         c.clear(t.bg);
-        let mut body = rect(0.0, m::TITLE_H, cx.w, cx.h - m::TITLE_H);
-        let side = body.cut_left(SIDEBAR_W);
-        self.paint_sidebar(c, side);
-        c.vline(side.right(), side.y, side.h, t.sep);
+        self.paint_sidebar(c, cx);
+        let mut body = rect(SIDEBAR_W, TITLE_H, cx.w - SIDEBAR_W, cx.h - TITLE_H);
+        self.paint_quick(c, cx);
         if self.settings_open {
             self.paint_settings(c, body);
         } else {
             let bar = body.cut_top(TOOLBAR_H);
             self.paint_toolbar(c, bar);
+            let mut page = body.inset_xy(PAGE_PAD, 0.0);
+            page.h -= 20.0;
             match self.view {
-                View::Month => self.paint_month(c, body),
-                View::Week | View::Day => self.paint_week(c, body, cx),
-                View::Agenda => self.paint_agenda(c, body),
+                View::Month => self.paint_month(c, page),
+                View::Week | View::Day => self.paint_week(c, page, cx),
+                View::Agenda => self.paint_agenda(c, page),
             }
         }
-        let modal = self.editor.is_some() || self.dialog.is_some() || self.scope.is_some() || self.confirm.is_some();
+        self.paint_understood(c, cx);
+        let ids = [Id::Min, Id::Max, Id::Close];
+        let hot = ids.iter().position(|id| self.hot(id) || self.pressed.as_ref() == Some(id));
+        let caption: Vec<(Rect, Id)> = c.window_buttons(cx.w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids).collect();
+        let modal = self.modal();
+        if !modal && (self.peek.is_some() || self.menu.is_some()) {
+            // a click elsewhere closes the details or the menu
+            self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::Scrim);
+        }
         if !modal {
-            if self.peek.is_some() || self.menu.is_some() {
-                self.paint_scrim(c, cx, true);
-            }
             self.paint_peek(c, cx);
-            self.paint_menu(c, cx);
         }
+        self.paint_search(c, cx);
         self.paint_editor(c, cx);
         self.paint_dialog(c, cx);
         self.paint_scope(c, cx);
         self.paint_confirm(c, cx);
+        self.paint_menu(c, cx, modal);
         self.paint_alerts(c, cx);
         self.paint_toast(c, cx);
-        self.paint_title(c, cx, modal);
-    }
-
-    fn paint_title(&mut self, c: &mut Canvas, cx: &PaintCx, modal: bool) {
-        let t = self.t.clone();
-        c.gradient_v(rect(0.0, 0.0, cx.w, m::TITLE_H), t.hdr1, t.hdr2);
-        c.hline(0.0, m::TITLE_H - 1.0, cx.w, t.sep);
-        let wic = self.gfx.wic.clone();
-        c.image(1, rect(14.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0), 1.0, || png(&wic, LOGO));
-        c.text("Plume Calendar", rect(40.0, 0.0, 160.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
-        // the quick-add box
-        let cap_x = cx.w - 3.0 * m::CAPTION_W;
-        let qw = (cap_x - 220.0 - 24.0).clamp(160.0, 520.0);
-        let qx = ((cx.w - qw) / 2.0).max(214.0).min(cap_x - qw - 12.0);
-        let r = rect(qx, (m::TITLE_H - 30.0) / 2.0, qw, 30.0);
-        if !modal || self.edit_for == Some(Field::Quick) {
-            let quick = self.quick.clone();
-            self.field_box(c, r, Field::Quick, &quick, tr("Add an event: “Lunch with Max tomorrow 12:30”"), Font::Body);
-            if self.edit_for != Some(Field::Quick) {
-                c.icon(&icons::PLUS, rect(r.right() - 26.0, r.y + 8.0, 14.0, 14.0), t.t3);
-            }
-        }
-        let glyphs = [(Id::Min, '\u{E921}'), (Id::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Id::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hover.as_ref() == Some(&id) || self.pressed.as_ref() == Some(&id);
-            if hot {
-                c.fill(r, if id == Id::Close { t.close_hover } else { t.hover });
-            }
-            let ink = match (id == Id::Close && hot, cx.active) {
-                (true, _) => Color::hex(0xffffff),
-                (false, true) => t.t1,
-                (false, false) => t.t3,
-            };
-            c.glyph(glyph, r, ink);
+        // (above everything: the window can always be moved to the taskbar or closed)
+        for (r, id) in caption {
             self.hits.add(r, id);
         }
+    }
+
+    /// The quick-add box, in the title bar.
+    fn paint_quick(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let t = self.t.clone();
+        let x = SIDEBAR_W + PAGE_PAD;
+        let r = rect(x, 6.0, (cx.w - 3.0 * CAPTION_W - 20.0 - x).clamp(160.0, 560.0), FIELD_H);
+        let quick = self.quick.clone();
+        self.field_box(c, r, Field::Quick, &quick, tr("Add an event: “Lunch with Max tomorrow 12:30”"), Font::Body);
+        c.icon(&icons::PLUS, rect(r.x + 11.0, r.y + 9.0, 16.0, 16.0), if self.edit_for == Some(Field::Quick) { readable(t.accent, t.bg) } else { t.t3 });
+        self.quick_rect = r;
+    }
+
+    /// While typing in the quick-add box: the event it will make, read again at each letter.
+    fn paint_understood(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        if self.edit_for != Some(Field::Quick) || self.editor.is_some() || self.dialog.is_some() {
+            return;
+        }
+        let Some((ev, _)) = self.understood(&self.quick) else { return };
+        let t = self.t.clone();
+        let z = self.zone();
+        let (start, end) =
+            if ev.all_day { (tz::day_start(&z, tz::floating_date(ev.start)), tz::day_start(&z, tz::floating_date(ev.end))) } else { (ev.start, ev.end) };
+        let mut when = self.when_text(&OccRef { start, end, all_day: ev.all_day, ..OccRef::default() });
+        let day = tz::date_at(&z, start);
+        if day == self.today() {
+            when = format!("{} · {when}", tr("Today"));
+        }
+        if !ev.location.is_empty() {
+            when = format!("{when} · {}", ev.location);
+        }
+        let add = Btn::new(tr("Add")).primary();
+        let bw = c.btn_w(&add);
+        let q = self.quick_rect;
+        let want = c.text_width(&when, Font::Small).max(c.text_width(&ev.title, Font::BodyBold)).ceil() + bw + 92.0;
+        let r = c.sheet_at(rect(q.x, q.bottom() + 6.0, want.max(q.w.min(360.0)).min((cx.w - q.x - 16.0).max(1.0)), 60.0), 1.0);
+        self.hits.add(r, Id::Scroll);
+        let col = self.store.default_cal().map_or(t.accent, |i| color(&self.store.cals[i].color));
+        c.fill_round(rect(r.x + 16.0, r.y + 14.0, 32.0, 32.0), 16.0, col.fade(0.22));
+        c.icon(&CALENDAR, rect(r.x + 24.0, r.y + 22.0, 16.0, 16.0), readable(col, sheet_color(&t)));
+        let tw = r.w - bw - 92.0;
+        c.text(&ev.title, rect(r.x + 60.0, r.y + 10.0, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
+        c.text(&when, rect(r.x + 60.0, r.y + 30.0, tw, 18.0), Font::Small, t.t2, Align::Left);
+        self.button(c, rect(r.right() - 14.0 - bw, r.y + 14.0, bw, BTN_H), &add, Id::QuickAdd);
     }
 
     /// "November 2026", "Nov 9 – 15, 2026"…
@@ -327,93 +290,150 @@ impl App {
 
     fn paint_toolbar(&mut self, c: &mut Canvas, r: Rect) {
         let t = self.t.clone();
-        let y = r.y + (r.h - 32.0) / 2.0;
-        let mut x = r.x + 16.0;
-        let tw = c.text_width(tr("Today"), Font::BodyBold) + 30.0;
-        self.btn(c, rect(x, y, tw, 32.0), tr("Today"), 0, Id::Today);
-        x += tw + 10.0;
-        self.icon_btn(c, rect(x, y, 32.0, 32.0), &icons::BACK, Id::Prev);
-        x += 34.0;
-        self.icon_btn(c, rect(x, y, 32.0, 32.0), &icons::FORWARD, Id::Next);
-        x += 44.0;
-        let title = self.period_title();
-        // the view switch and the settings on the right
-        let gear = rect(r.right() - 16.0 - 32.0, y, 32.0, 32.0);
-        self.icon_btn(c, gear, &icons::GEAR, Id::Settings);
-        let views = [View::Day, View::Week, View::Month, View::Agenda];
+        let y = r.y + 2.0;
+        // on the right: the views, and before them how to move
         let labels = [tr("Day"), tr("Week"), tr("Month"), tr("Agenda")];
-        let opts: Vec<(String, Id, bool)> = views.iter().zip(labels).map(|(v, l)| (l.to_string(), Id::Tab(*v), self.view == *v)).collect();
-        let sw: f32 = opts.iter().map(|(l, _, _)| c.text_width(l, Font::BodyBold) + 26.0).sum::<f32>() + 6.0;
-        let sx = gear.x - 12.0 - sw;
-        self.seg(c, sx, y, 32.0, &opts);
-        c.text(&title, rect(x, r.y, (sx - x - 12.0).max(0.0), r.h), Font::Large, t.t1, Align::Left);
+        let views = [View::Day, View::Week, View::Month, View::Agenda];
+        let cur = views.iter().position(|v| *v == self.view).unwrap_or(0);
+        let sw = c.choices_w(&labels);
+        let sx = r.right() - PAGE_PAD - sw;
+        let today = Btn::new(tr("Today"));
+        let tw = c.btn_w(&today);
+        let mut x = sx - 16.0 - 3.0 * 34.0 - 6.0 - tw;
+        let title = self.period_title();
+        let room = (x - 12.0 - (r.x + PAGE_PAD)).max(0.0);
+        let font = [Font::Hero, Font::Large].into_iter().find(|f| c.text_width(&title, *f) <= room).unwrap_or(Font::Title);
+        c.text(&title, rect(r.x + PAGE_PAD, y, room, BTN_H), font, t.t1, Align::Left);
+        self.button(c, rect(x, y, BTN_H, BTN_H), &Btn::round(&icons::SEARCH, tr("Search")), Id::Search);
+        x += 40.0;
+        self.button(c, rect(x, y, BTN_H, BTN_H), &Btn::round(&icons::BACK, word(Word::Back)), Id::Prev);
+        x += 34.0;
+        self.button(c, rect(x, y, tw, BTN_H), &today, Id::Today);
+        x += tw + 2.0;
+        self.button(c, rect(x, y, BTN_H, BTN_H), &Btn::round(&icons::FORWARD, word(Word::Forward)), Id::Next);
+        self.choices(c, sx, y, &labels, views.map(Id::Tab).to_vec(), cur);
     }
 
-    fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect) {
+    fn paint_sidebar(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let t = self.t.clone();
-        c.fill(r, if t.dark { t.bg2 } else { t.bg2.mix(t.bg, 0.4) });
-        let x = r.x + 16.0;
-        let w = r.w - 32.0;
-        let mut y = r.y + 16.0;
-        // new event
-        let b = rect(x, y, w, 38.0);
-        self.btn(c, b, "", 1, Id::NewEvent);
-        let lw = c.text_width(tr("New event"), Font::BodyBold);
-        let ix = b.x + (b.w - lw - 22.0) / 2.0;
-        c.icon_stroke(&icons::PLUS, rect(ix, b.y + 12.0, 14.0, 14.0), Color::hex(0xffffff), 2.2);
-        c.text(tr("New event"), rect(ix + 22.0, b.y, lw + 4.0, b.h), Font::BodyBold, Color::hex(0xffffff), Align::Left);
-        y += 54.0;
-        y = self.paint_mini(c, rect(x, y, w, 0.0));
-        y += 18.0;
-        // calendars
-        c.text(tr("Calendars"), rect(x + 4.0, y, w - 40.0, 28.0), Font::SmallBold, t.t3, Align::Left);
-        self.icon_btn(c, rect(r.right() - 16.0 - 28.0, y, 28.0, 28.0), &icons::PLUS, Id::CalAdd);
-        y += 32.0;
-        let n = self.store.cals.len();
-        for i in 0..n {
-            if y + 40.0 > r.bottom() {
-                break;
+        c.sidebar(cx.h);
+        let wic = self.gfx.wic.clone();
+        c.app_name(18.0, SIDEBAR_W - 30.0, "Plume Calendar", cx.active, 1, || png(&wic, LOGO));
+        let (x, w) = (12.0, SIDEBAR_W - 24.0);
+        self.button(c, rect(x, TITLE_H + 8.0, w, 36.0), &Btn::new(tr("New event")).icon(&icons::PLUS).primary(), Id::NewEvent);
+        let y = self.paint_mini(c, rect(x, TITLE_H + 58.0, w, 0.0)) + 14.0;
+        // at the bottom: the settings, and what comes next
+        let gear = rect(10.0, cx.h - NAV_H - 14.0, SIDEBAR_W - 20.0, NAV_H);
+        c.nav(gear, &icons::GEAR, tr("Settings"), "", self.st(&Id::Settings).on(self.settings_open), &Id::Settings);
+        self.hits.add(gear, Id::Settings);
+        let bottom = self.paint_next(c, rect(x, gear.y - 10.0, w, 0.0));
+        // between them, the calendars: they scroll when there are too many
+        c.text(tr("Calendars"), rect(x + 6.0, y, w - 40.0, 28.0), Font::SmallBold, t.t3, Align::Left);
+        self.button(c, rect(x + w - 28.0, y, BTN_SMALL_H, BTN_SMALL_H), &Btn::round(&icons::PLUS, tr("New calendar")), Id::CalAdd);
+        const ROW: f32 = 34.0;
+        let area = rect(0.0, y + 32.0, SIDEBAR_W - 1.0, (bottom - 8.0 - y - 32.0).max(0.0));
+        let total = self.store.cals.len() as f32 * ROW;
+        self.side = area;
+        self.side_scroll = self.side_scroll.clamp(0.0, (total - area.h).max(0.0));
+        c.clip(area);
+        for i in 0..self.store.cals.len() {
+            let row = rect(10.0, area.y + i as f32 * ROW - self.side_scroll, SIDEBAR_W - 20.0, ROW);
+            if row.bottom() > area.y && row.y < area.bottom() {
+                self.paint_cal(c, row, i, &area);
             }
-            let cal = self.store.cals[i].clone();
-            let row = rect(x - 4.0, y, w + 8.0, 40.0);
-            let hot = self.hot(&Id::CalToggle(i)) || self.hot(&Id::CalMore(i));
-            if hot {
-                c.fill_round(row, 10.0, t.hover);
-            }
-            let col = color(&cal.color);
-            let bx = rect(x + 4.0, y + 12.0, 16.0, 16.0);
-            if cal.visible {
-                c.fill_round(bx, 5.0, col);
-                c.icon_stroke(&icons::CHECK, bx.inset(2.0), Color::hex(0xffffff), 2.4);
-            } else {
-                c.stroke_round(bx.inset(0.75), 4.5, col, 1.5);
-            }
-            let mut name_w = w - 40.0;
+        }
+        c.unclip();
+        self.bar_of(c, area, total, self.side_scroll, 3);
+    }
+
+    /// A calendar of the sidebar: its color, ticked when it is shown, its name, what is wrong with it.
+    fn paint_cal(&mut self, c: &mut Canvas, row: Rect, i: usize, area: &Rect) {
+        let t = self.t.clone();
+        let cal = self.store.cals[i].clone();
+        let id = Id::CalToggle(i);
+        let hot = self.hot(&id) || self.hot(&Id::CalMore(i));
+        if hot {
+            c.fill_round(row, parts::ROW_R, t.hover);
+        }
+        let col = color(&cal.color);
+        let d = rect(row.x + 10.0, row.y + 8.0, 18.0, 18.0);
+        if cal.visible {
+            c.fill_round(d, 9.0, col);
+            c.icon_stroke(&icons::CHECK, d.centered(11.0, 11.0), ink_on(col), 2.4);
+        } else {
+            c.stroke_round(d.inset(1.0), 8.0, col, 1.8);
+        }
+        c.note(row, Role::Toggle, &cal.name, self.st(&id).on(cal.visible), &id);
+        self.hits.add(row.intersect(area), id);
+        let end = rect(row.right() - 32.0, row.y + 3.0, BTN_SMALL_H, BTN_SMALL_H);
+        let sign = cal.read_only() && !hot;
+        let room = end.x - row.x - 38.0 + if hot || sign { 0.0 } else { 26.0 };
+        c.secret(|c| c.text(&cal.name, rect(row.x + 38.0, row.y, room, row.h), Font::Body, if cal.visible { t.t1 } else { t.t3 }, Align::Left));
+        if hot {
+            let more = Id::CalMore(i);
+            c.btn(end, &Btn::round(&icons::MORE, word(Word::More)), self.st(&more), &more);
+        } else if sign {
+            // a subscribed calendar: read-only, refreshing, or the reason it could not be
             let busy = self.refreshing.contains(&cal.id);
-            if cal.read_only() {
-                name_w -= 34.0;
-                let ic = rect(x + w - 44.0, y + 12.0, 16.0, 16.0);
-                c.icon(
-                    &LINK,
-                    ic,
-                    if cal.error.is_some() {
-                        t.red
-                    } else if busy {
-                        t.accent
-                    } else {
-                        t.t3
-                    },
-                );
-            }
-            c.text(&cal.name, rect(x + 30.0, y, name_w - 4.0, 40.0), Font::Body, if cal.visible { t.t1 } else { t.t3 }, Align::Left);
-            self.hits.add(row, Id::CalToggle(i));
-            let more = rect(x + w - 28.0, y + 6.0, 28.0, 28.0);
-            if hot {
-                self.icon_btn(c, more, &icons::MORE, Id::CalMore(i));
-            } else {
-                self.hits.add(more, Id::CalMore(i));
-            }
-            y += 40.0;
+            let (ink, tip) = match &cal.error {
+                Some(e) => (t.red, fill(tr("Could not download: {}"), &[e])),
+                None if busy => (t.accent, tr("Downloading…").to_string()),
+                None => (t.t3, tr("Read-only").to_string()),
+            };
+            c.icon(&LINK, end.centered(14.0, 14.0), ink);
+            c.tip(end, &tip, &("sign", i));
+        }
+        self.hits.add(end.intersect(area), Id::CalMore(i));
+    }
+
+    /// What comes next, at the bottom of the sidebar (`r`: its place, from its bottom edge). Returns where it starts.
+    fn paint_next(&mut self, c: &mut Canvas, r: Rect) -> f32 {
+        let Some(o) = self.next_event() else { return r.y };
+        let t = self.t.clone();
+        let (title, when) = (self.store.event(&o).title.clone(), self.soon(&o));
+        let card = rect(r.x, r.y - 54.0, r.w, 54.0);
+        let id = Id::NextEvent;
+        c.fill_round(card, 12.0, if self.hot(&id) { t.fill2 } else { t.fill });
+        c.fill_round(rect(card.x + 10.0, card.y + 11.0, 3.0, 32.0), 1.5, color(&self.store.color(&o)));
+        c.secret(|c| {
+            c.text(&title, rect(card.x + 22.0, card.y + 8.0, card.w - 32.0, 20.0), Font::BodyBold, t.t1, Align::Left);
+            c.text(&when, rect(card.x + 22.0, card.y + 27.0, card.w - 32.0, 18.0), Font::Small, t.t2, Align::Left);
+        });
+        c.note(card, Role::Button, &format!("{title}, {when}"), self.st(&id), &id);
+        self.hits.add(card, id);
+        card.y
+    }
+
+    /// The timed event running now, otherwise the next one of the week to come.
+    pub fn next_event(&mut self) -> Option<Occ> {
+        let now = self.now();
+        let key = (now / 60, self.store.version);
+        if self.next.0 != key {
+            let mut list = self.store.occurrences(now, now + 7 * DAY);
+            list.retain(|o| !o.all_day && o.end > now && o.end - o.start < DAY);
+            // one that starts soon matters more than one that has been running for a while
+            list.sort_by_key(|o| if o.start + 900 < now { (1, o.start) } else { (0, o.start) });
+            let soon = list.iter().find(|o| o.start < now + 2 * 3600 && o.start + 900 >= now).or(list.iter().find(|o| o.start <= now)).or(list.first());
+            self.next = (key, soon.cloned());
+        }
+        self.next.1.clone()
+    }
+
+    /// "In 40 min · 11:00", "Now · 11:00 – 11:45", "Today · 18:00", "Dec 24 · 16:00".
+    fn soon(&self, o: &Occ) -> String {
+        let z = self.zone();
+        let (now, h24) = (self.now(), self.h24());
+        let (a, b) = (z.to_wall(o.start), z.to_wall(o.end));
+        let time = i18n::time(a.secs, h24);
+        let mins = (o.start - now + 59) / 60;
+        if o.start <= now {
+            format!("{} · {time} – {}", tr("Now"), i18n::time(b.secs, h24))
+        } else if mins < 120 {
+            format!("{} · {time}", fill(tr("In {} min"), &[&mins.to_string()]))
+        } else if a.date == self.today() {
+            format!("{} · {time}", tr("Today"))
+        } else {
+            format!("{} {} · {time}", i18n::day_short(a.date.weekday()), i18n::short_date(a.date))
         }
     }
 
@@ -421,10 +441,10 @@ impl App {
     fn paint_mini(&mut self, c: &mut Canvas, r: Rect) -> f32 {
         let t = self.t.clone();
         let mut y = r.y;
-        c.text(&i18n::month_year(self.mini), rect(r.x + 4.0, y, r.w - 64.0, 28.0), Font::BodyBold, t.t1, Align::Left);
-        self.icon_btn(c, rect(r.right() - 58.0, y, 28.0, 28.0), &icons::BACK, Id::MiniPrev);
-        self.icon_btn(c, rect(r.right() - 28.0, y, 28.0, 28.0), &icons::FORWARD, Id::MiniNext);
-        y += 32.0;
+        c.text(&i18n::month_year(self.mini), rect(r.x + 6.0, y, r.w - 64.0, 28.0), Font::BodyBold, t.t1, Align::Left);
+        self.button(c, rect(r.right() - 56.0, y, BTN_SMALL_H, BTN_SMALL_H), &Btn::round(&icons::BACK, word(Word::Back)), Id::MiniPrev);
+        self.button(c, rect(r.right() - 28.0, y, BTN_SMALL_H, BTN_SMALL_H), &Btn::round(&icons::FORWARD, word(Word::Forward)), Id::MiniNext);
+        y += 30.0;
         let ws = self.set.week_start();
         let cw = r.w / 7.0;
         for k in 0..7 {
@@ -432,28 +452,33 @@ impl App {
             c.text(&i18n::day_letter(wd), rect(r.x + k as f32 * cw, y, cw, 20.0), Font::Small, t.t3, Align::Center);
         }
         y += 22.0;
+        const H: f32 = 26.0;
         let first = self.mini.week_start(ws);
         let today = self.today();
         let (va, vb) = self.range();
+        let in_view = |d: Date| d >= va && d < vb && matches!(self.view, View::Week | View::Day) && !self.settings_open;
         for row in 0..6 {
+            // the week shown in the view: one soft band
+            let d0 = first.add_days(row * 7);
+            let cols: Vec<i64> = (0..7).filter(|k| in_view(d0.add_days(*k))).collect();
+            if let (Some(a), Some(b)) = (cols.first(), cols.last()) {
+                let band = rect(r.x + *a as f32 * cw + 1.0, y + row as f32 * H + 1.0, (b - a + 1) as f32 * cw - 2.0, H - 2.0);
+                c.fill_round(band, 12.0, t.accent.fade(0.16));
+            }
             for col in 0..7 {
-                let d = first.add_days(row * 7 + col);
-                let cell = rect(r.x + col as f32 * cw, y + row as f32 * 28.0, cw, 28.0);
-                let dot = cell.centered(26.0, 26.0);
+                let d = d0.add_days(col);
+                let cell = rect(r.x + col as f32 * cw, y + row as f32 * H, cw, H);
+                let dot = cell.centered(24.0, 24.0);
                 let id = Id::Mini(d.days());
-                let in_view = d >= va && d < vb && self.view != View::Agenda && self.view != View::Month;
-                if in_view {
-                    c.fill_round(dot, 13.0, t.accent.fade(0.14));
-                }
                 if d == today {
-                    c.fill_round(dot, 13.0, t.accent);
+                    c.fill_round(dot, 12.0, t.accent);
                 } else if d == self.selected {
-                    c.stroke_round(dot, 13.0, t.accent, 1.5);
+                    c.stroke_round(dot.inset(0.5), 11.5, t.accent, 1.5);
                 } else if self.hot(&id) {
-                    c.fill_round(dot, 13.0, t.hover);
+                    c.fill_round(dot, 12.0, t.fill);
                 }
                 let ink = if d == today {
-                    Color::hex(0xffffff)
+                    ink_on(t.accent)
                 } else if d.m != self.mini.m {
                     t.t4
                 } else {
@@ -463,7 +488,7 @@ impl App {
                 self.hits.add(cell, id);
             }
         }
-        y + 6.0 * 28.0
+        y + 6.0 * H
     }
 
     // ───────────────────────── floating ─────────────────────────
@@ -492,7 +517,13 @@ impl App {
 
     fn paint_peek(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let Some(p) = self.peek.as_ref() else { return };
-        let (r, at) = (p.occ.clone(), p.at);
+        let (r, mut at) = (p.occ.clone(), p.at);
+        if at.w == 0.0 {
+            // opened from elsewhere (the search): beside the event, now that it is drawn
+            let i = self.occs.iter().position(|o| r.is(o));
+            let shown = self.hits.rect_of(|h| matches!(h, Id::Occ(k) | Id::AgendaRow(k) if Some(*k) == i));
+            at = shown.unwrap_or(rect(cx.w / 2.0, cx.h / 3.0, 1.0, 1.0));
+        }
         let Some(ev) = self.store.events.get(r.cal).and_then(|l| l.get(r.ev)).cloned() else {
             self.peek = None;
             return;
@@ -502,106 +533,105 @@ impl App {
         let col = color(ev.color.as_deref().unwrap_or(&cal.color));
         let w = 340.0;
         let inner = w - 40.0;
-        let title_h = c.text_height(&ev.title, inner - 30.0, Font::Large).min(48.0);
+        let title_h = c.text_height(&ev.title, inner - 46.0, Font::Large).min(66.0);
         let master_rule = if ev.recurrence_id.is_some() {
             self.store.events[r.cal].iter().find(|e| e.uid == ev.uid && e.recurrence_id.is_none()).and_then(|m| m.rrule.clone())
         } else {
             ev.rrule.clone()
         };
-        let mut lines: Vec<(&Icon, String)> = vec![(&CLOCK, self.when_text(&r))];
+        // (the hours under the date when they do not fit beside it)
+        let mut when = self.when_text(&r);
+        if c.text_width(&when, Font::Body) > inner - 26.0 {
+            when = when.replacen(" · ", "\n", 1);
+        }
+        let mut lines: Vec<(&Icon, String)> = vec![(&CLOCK, when)];
         if let Some(rule) = &master_rule {
             lines.push((&REPEAT, editor::describe(rule, tz::date_at(&self.zone(), r.start))));
         }
         if !ev.location.is_empty() {
             lines.push((&PLACE, ev.location.clone()));
         }
-        if let Some(a) = ev.alarms.first() {
-            lines.push((&BELL, i18n::reminder(*a)));
+        if !ev.alarms.is_empty() {
+            lines.push((&BELL, ev.alarms.iter().map(|a| i18n::reminder(*a)).collect::<Vec<_>>().join(", ")));
         }
-        let notes_h = if ev.notes.is_empty() { 0.0 } else { c.text_height(&ev.notes, inner - 26.0, Font::Body).min(120.0) + 8.0 };
+        // (a long line goes on a second one)
+        let heights: Vec<f32> = lines.iter().map(|(_, s)| c.text_height(s, inner - 26.0, Font::Body).clamp(18.0, 40.0) + 8.0).collect();
+        let notes_h = if ev.notes.is_empty() { 0.0 } else { c.text_height(&ev.notes, inner - 26.0, Font::Body).min(120.0) + 10.0 };
         let writable = !cal.read_only();
-        let h = 20.0 + title_h + 12.0 + lines.len() as f32 * 26.0 + 28.0 + notes_h + if writable { 56.0 } else { 16.0 };
+        let h = 20.0 + title_h + 12.0 + heights.iter().sum::<f32>() + 26.0 + notes_h + if writable { 20.0 + BTN_H + 16.0 } else { 14.0 };
         let mut x = if at.right() + 10.0 + w < cx.w - 10.0 { at.right() + 10.0 } else { at.x - 10.0 - w };
         if x < SIDEBAR_W {
             x = (at.x + at.w / 2.0 - w / 2.0).clamp(SIDEBAR_W + 8.0, (cx.w - w - 10.0).max(SIDEBAR_W + 8.0));
         }
-        let y = at.y.clamp(m::TITLE_H + 8.0, (cx.h - h - 10.0).max(m::TITLE_H + 8.0));
-        let card = rect(x, y, w, h);
-        self.card_r(c, card, 16.0);
+        let y = at.y.clamp(TITLE_H + 8.0, (cx.h - h - 10.0).max(TITLE_H + 8.0));
+        let card = c.sheet_at(rect(x.round(), y.round(), w, h), 1.0);
         self.hits.add(card, Id::Scroll);
-        c.fill_round(rect(card.x + 20.0, card.y + 24.0, 4.0, title_h - 6.0), 2.0, col);
-        c.clip(rect(card.x + 32.0, card.y + 18.0, inner - 40.0, title_h));
-        c.text_block(&ev.title, rect(card.x + 32.0, card.y + 18.0, inner - 40.0, title_h), Font::Large, t.t1);
+        c.fill_round(rect(card.x + 23.0, card.y + 22.0, 4.0, title_h - 4.0), 2.0, col);
+        c.clip(rect(card.x + 46.0, card.y + 19.0, inner - 46.0, title_h));
+        c.text_block(&ev.title, rect(card.x + 46.0, card.y + 19.0, inner - 46.0, title_h), Font::Large, t.t1);
         c.unclip();
-        self.icon_btn(c, rect(card.right() - 44.0, card.y + 14.0, 28.0, 28.0), &icons::CLOSE, Id::PeekClose);
-        let mut yy = card.y + 20.0 + title_h + 10.0;
-        for (ic, text) in lines {
-            c.icon(ic, rect(card.x + 20.0, yy + 4.0, 16.0, 16.0), t.t2);
-            c.text(&text, rect(card.x + 44.0, yy, inner - 24.0, 24.0), Font::Body, t.t2, Align::Left);
-            yy += 26.0;
+        self.button(c, rect(card.right() - 42.0, card.y + 14.0, BTN_SMALL_H, BTN_SMALL_H), &Btn::round(&icons::CLOSE, word(Word::Close)), Id::PeekClose);
+        let mut yy = card.y + 20.0 + title_h + 12.0;
+        for ((ic, text), lh) in lines.into_iter().zip(heights) {
+            c.icon(ic, rect(card.x + 18.0, yy + 1.0, 16.0, 16.0), t.t3);
+            c.clip(rect(card.x + 46.0, yy, inner - 26.0, lh - 4.0));
+            c.text_block(&text, rect(card.x + 46.0, yy, inner - 26.0, lh), Font::Body, t.t1);
+            c.unclip();
+            yy += lh;
         }
-        c.fill_round(rect(card.x + 23.0, yy + 8.0, 9.0, 9.0), 4.5, color(&cal.color));
+        c.fill_round(rect(card.x + 21.0, yy + 4.0, 10.0, 10.0), 5.0, color(&cal.color));
         let cal_line = if cal.read_only() { format!("{} · {}", cal.name, tr("Read-only")) } else { cal.name.clone() };
-        c.text(&cal_line, rect(card.x + 44.0, yy, inner - 24.0, 24.0), Font::Body, t.t3, Align::Left);
-        yy += 28.0;
+        c.text(&cal_line, rect(card.x + 46.0, yy, inner - 26.0, 18.0), Font::Body, t.t2, Align::Left);
+        yy += 26.0;
         if !ev.notes.is_empty() {
-            c.icon(&NOTE, rect(card.x + 20.0, yy + 3.0, 16.0, 16.0), t.t2);
-            c.clip(rect(card.x + 44.0, yy, inner - 26.0, notes_h));
-            c.text_block(&ev.notes, rect(card.x + 44.0, yy + 2.0, inner - 26.0, notes_h), Font::Body, t.t2);
+            c.icon(&NOTE, rect(card.x + 18.0, yy + 1.0, 16.0, 16.0), t.t3);
+            c.clip(rect(card.x + 46.0, yy, inner - 26.0, notes_h - 4.0));
+            c.text_block(&ev.notes, rect(card.x + 46.0, yy, inner - 26.0, notes_h), Font::Body, t.t2);
             c.unclip();
         }
         if writable {
-            let by = card.bottom() - 50.0;
-            self.btn(c, rect(card.right() - 20.0 - 96.0, by, 96.0, 34.0), tr("Edit"), 1, Id::PeekEdit);
-            self.btn(c, rect(card.right() - 20.0 - 96.0 - 8.0 - 100.0, by, 100.0, 34.0), tr("Delete"), 0, Id::PeekDelete);
+            // what is rarely wanted on the left, as signs; the main one on the right
+            let by = card.bottom() - 16.0 - BTN_H;
+            self.button(c, rect(card.x + 12.0, by, BTN_H, BTN_H), &Btn::round(&icons::TRASH, tr("Delete")), Id::PeekDelete);
+            let edit = Btn::new(tr("Edit")).icon(&icons::PENCIL).primary();
+            let copy = Btn::new(tr("Duplicate")).icon(&icons::COPY);
+            let (ew, dw) = (c.btn_w(&edit), c.btn_w(&copy));
+            self.button(c, rect(card.right() - 16.0 - ew, by, ew, BTN_H), &edit, Id::PeekEdit);
+            self.button(c, rect(card.right() - 16.0 - ew - 8.0 - dw, by, dw, BTN_H), &copy, Id::PeekCopy);
         }
     }
 
-    fn paint_menu(&mut self, c: &mut Canvas, cx: &PaintCx) {
+    fn paint_menu(&mut self, c: &mut Canvas, cx: &PaintCx, modal: bool) {
         let Some(menu) = self.menu.as_ref() else { return };
-        let t = self.t.clone();
-        let labels: Vec<String> = menu.items.iter().map(|(l, _)| l.clone()).collect();
-        let colors = menu.colors_for;
-        let (at, checked, hi) = (menu.at, menu.checked, menu.hi);
-        let w = MENU_W;
-        let extra = 12.0 + if colors.is_some() { 74.0 } else { 0.0 };
-        // a long menu (the languages) gets lower lines rather than going out of the window
-        let line = ((cx.h - m::TITLE_H - 12.0 - extra) / labels.len().max(1) as f32).clamp(26.0, 40.0);
-        let h = extra + labels.len() as f32 * line;
-        let x = at.x.min(cx.w - w - 8.0);
-        let y = at.y.min(cx.h - h - 8.0).max(m::TITLE_H + 4.0);
-        let card = rect(x, y, w, h);
-        self.card_r(c, card, 16.0);
-        self.hits.add(card, Id::Scroll);
-        let mut yy = y + 6.0;
-        if let Some(i) = colors {
-            let current = self.store.cals.get(i).map(|c| c.color.clone()).unwrap_or_default();
-            for (k, p) in PALETTE.iter().enumerate() {
-                let r = rect(x + 16.0 + (k % 5) as f32 * 42.0, yy + 6.0 + (k / 5) as f32 * 30.0, 24.0, 24.0);
-                c.fill_round(r, 12.0, color(p));
-                if *p == current {
-                    c.stroke_round(r.inset(-3.0), 15.0, t.t1, 2.0);
-                }
-                self.hits.add(r, Id::MenuColor(k));
-            }
-            yy += 68.0;
-            c.hline(x + 10.0, yy, w - 20.0, t.sep);
-            yy += 6.0;
+        if modal {
+            self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::Scrim);
         }
-        for (k, label) in labels.iter().enumerate() {
-            let r = rect(x + 6.0, yy, w - 12.0, line);
-            let id = Id::MenuItem(k);
-            if self.hot(&id) || hi == Some(k) {
-                c.fill_round(r, 10.0, t.hover);
-            }
-            let red = label == tr("Remove");
-            let on = checked == Some(k);
-            c.text(label, rect(r.x + 12.0, r.y, r.w - 44.0, r.h), if on { Font::BodyBold } else { Font::Body }, if red { t.red } else { t.t1 }, Align::Left);
-            if on {
-                c.icon(&icons::CHECK, rect(r.right() - 28.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), t.accent);
-            }
+        let items: Vec<MenuItem> = menu
+            .items
+            .iter()
+            .enumerate()
+            .map(|(k, (label, act))| MenuItem { icon: act.icon(), ticked: menu.checked.contains(&k), danger: act.danger(), ..MenuItem::new(label) })
+            .collect();
+        let ids: Vec<Id> = (0..items.len()).map(Id::MenuItem).collect();
+        for (r, id) in c.menu(menu.at, (cx.w, cx.h), &items, menu.hi, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
-            yy += line;
+        }
+    }
+
+    /// The colors of an event or a calendar, on one line from `x`: (color, name, id, chosen).
+    pub(super) fn swatches(&mut self, c: &mut Canvas, x: f32, y: f32, list: &[(Color, Id, bool)]) {
+        let t = self.t.clone();
+        for (k, (col, id, on)) in list.iter().enumerate() {
+            let r = rect(x + k as f32 * 34.0, y, 24.0, 24.0);
+            c.fill_round(r, 12.0, *col);
+            if *on {
+                c.icon_stroke(&icons::CHECK, r.centered(13.0, 13.0), ink_on(*col), 2.4);
+                c.stroke_round(r.inset(-3.0), 15.0, t.t1, 1.8);
+            } else if self.hot(id) {
+                c.stroke_round(r.inset(-3.0), 15.0, t.t3, 1.5);
+            }
+            c.note(r, Role::Toggle, &format!("{} {}", tr("Color"), k + 1), self.st(id).on(*on), id);
+            self.hits.add(r.inset(-4.0), id.clone());
         }
     }
 
@@ -616,55 +646,55 @@ impl App {
                 Some(tr("Paste the address of a calendar (.ics or webcal://): school, sports, public holidays… It stays read-only and refreshes every hour.")),
                 tr("Subscribe"),
             ),
-            DlgKind::Rename(_) => (tr("Rename"), None, tr("Save")),
+            DlgKind::Rename(_) => (tr("Calendar"), None, tr("Save")),
         };
-        let w = (cx.w - 40.0).min(480.0);
-        let desc_h = desc.map(|s| c.text_height(s, w - 48.0, Font::Body) + 10.0).unwrap_or(0.0);
-        let h = 172.0 + desc_h + if error.is_some() { 22.0 } else { 0.0 };
-        self.paint_scrim(c, cx, false);
-        let card = rect((cx.w - w) / 2.0, ((cx.h - h) / 2.0).max(m::TITLE_H + 12.0), w, h);
-        self.card(c, card);
+        let w = 480.0f32.min(cx.w - 40.0);
+        let desc_h = desc.map(|s| c.text_height(s, w - 48.0, Font::Body) + 14.0).unwrap_or(0.0);
+        let colors_h = if matches!(kind, DlgKind::Rename(_)) { 44.0 } else { 0.0 };
+        let h = 24.0 + 40.0 + desc_h + FIELD_H + colors_h + if error.is_some() { 26.0 } else { 0.0 } + 22.0 + BTN_H + 24.0;
+        let card = self.sheet(c, cx, w, h);
         let x = card.x + 24.0;
-        let mut y = card.y + 20.0;
+        let mut y = card.y + 22.0;
         c.text(title, rect(x, y, w - 48.0, 26.0), Font::Large, t.t1, Align::Left);
-        y += 36.0;
+        y += 40.0;
         if let Some(s) = desc {
             c.text_block(s, rect(x, y, w - 48.0, desc_h), Font::Body, t.t2);
             y += desc_h;
         }
         let ph = if kind == DlgKind::Subscribe { "https://… .ics" } else { tr("Calendar name") };
-        self.field_box(c, rect(x, y, w - 48.0, 36.0), Field::Dialog, &text, ph, Font::Body);
-        y += 44.0;
-        if let Some(e) = error {
-            c.text(&e, rect(x, y, w - 48.0, 18.0), Font::Small, t.red, Align::Left);
+        self.field_box(c, rect(x, y, w - 48.0, FIELD_H), Field::Dialog, &text, ph, Font::Body);
+        y += FIELD_H + 16.0;
+        if let DlgKind::Rename(i) = kind {
+            let cur = self.store.cals.get(i).map(|c| c.color.clone()).unwrap_or_default();
+            let list: Vec<(Color, Id, bool)> = PALETTE.iter().enumerate().map(|(k, p)| (color(p), Id::MenuColor(k), *p == cur)).collect();
+            self.swatches(c, x + 3.0, y, &list);
         }
-        let by = card.bottom() - 54.0;
-        self.btn(c, rect(card.right() - 24.0 - 120.0, by, 120.0, 36.0), ok, 1, Id::DlgOk);
-        self.btn(c, rect(card.right() - 24.0 - 250.0, by, 120.0, 36.0), tr("Cancel"), 0, Id::DlgCancel);
+        if let Some(e) = error {
+            c.text(&e, rect(x, y - 8.0, w - 48.0, 18.0), Font::Small, readable(t.red, sheet_color(&t)), Align::Left);
+        }
+        self.foot(c, card, vec![(Btn::new(tr("Cancel")), Id::DlgCancel), (Btn::new(ok).primary(), Id::DlgOk)]);
     }
 
     fn paint_scope(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let Some(s) = self.scope.as_ref() else { return };
         let t = self.t.clone();
         let delete = s.delete;
-        let text = if delete {
-            tr("Delete only this event, or all the events of the series?")
-        } else {
-            tr("Change only this event, or all the events of the series?")
-        };
-        let w = (cx.w - 40.0).min(440.0);
+        let text = if delete { tr("Which events of the series should be deleted?") } else { tr("Which events of the series should change?") };
+        let tone = if delete { Tone::Danger } else { Tone::Accent };
+        let buttons = vec![
+            (Btn::new(tr("Cancel")).tone(Tone::Ghost), Id::ScopeCancel),
+            (Btn::new(tr("All events")), Id::ScopeAll),
+            (Btn::new(tr("This and following")), Id::ScopeNext),
+            (Btn::new(tr("This event")).tone(tone), Id::ScopeThis),
+        ];
+        // as wide as its buttons ask in this language
+        let want: f32 = buttons.iter().map(|(b, _)| c.btn_w(b).max(92.0)).sum::<f32>() + 30.0 + 48.0;
+        let w = want.max(440.0).min(cx.w - 40.0);
         let th = c.text_height(text, w - 48.0, Font::Body);
-        let h = 140.0 + th;
-        self.paint_scrim(c, cx, false);
-        let card = rect((cx.w - w) / 2.0, (cx.h - h) / 2.0, w, h);
-        self.card(c, card);
-        c.text(tr("Repeating event"), rect(card.x + 24.0, card.y + 20.0, w - 48.0, 26.0), Font::Large, t.t1, Align::Left);
-        c.text_block(text, rect(card.x + 24.0, card.y + 56.0, w - 48.0, th), Font::Body, t.t2);
-        let by = card.bottom() - 54.0;
-        let bw = (w - 48.0 - 16.0) / 3.0;
-        self.btn(c, rect(card.x + 24.0, by, bw, 36.0), tr("Cancel"), 3, Id::ScopeCancel);
-        self.btn(c, rect(card.x + 24.0 + bw + 8.0, by, bw, 36.0), tr("This event"), 0, Id::ScopeThis);
-        self.btn(c, rect(card.x + 24.0 + 2.0 * (bw + 8.0), by, bw, 36.0), tr("All events"), if delete { 2 } else { 1 }, Id::ScopeAll);
+        let card = self.sheet(c, cx, w, 24.0 + 36.0 + th + 24.0 + BTN_H + 24.0);
+        c.text(tr("Repeating event"), rect(card.x + 24.0, card.y + 20.0, w - 48.0, 28.0), Font::Large, t.t1, Align::Left);
+        c.text_block(text, rect(card.x + 24.0, card.y + 58.0, w - 48.0, th), Font::Body, t.t2);
+        self.foot(c, card, buttons);
     }
 
     fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx) {
@@ -674,63 +704,72 @@ impl App {
         let label = match k.act {
             ConfirmAct::RemoveCalendar(i) if self.store.cals.get(i).is_some_and(|c| c.read_only()) => tr("Remove"),
             ConfirmAct::RemoveCalendar(_) => tr("Delete"),
+            ConfirmAct::QuitUnsaved => tr("Quit"),
         };
-        let w = (cx.w - 40.0).min(420.0);
-        let th = c.text_height(&text, w - 48.0, Font::Body);
-        let h = 110.0 + th;
-        self.paint_scrim(c, cx, false);
-        let card = rect((cx.w - w) / 2.0, (cx.h - h) / 2.0, w, h);
-        self.card(c, card);
-        c.text_block(&text, rect(card.x + 24.0, card.y + 24.0, w - 48.0, th), Font::Body, t.t1);
-        let by = card.bottom() - 54.0;
-        self.btn(c, rect(card.right() - 24.0 - 120.0, by, 120.0, 36.0), label, 2, Id::ConfirmOk);
-        self.btn(c, rect(card.right() - 24.0 - 250.0, by, 120.0, 36.0), tr("Cancel"), 0, Id::ConfirmCancel);
+        // the calendar's name, then the question
+        let (name, question) = text.split_once('\n').unwrap_or(("", &text));
+        let w = 440.0f32.min(cx.w - 40.0);
+        let th = c.text_height(question, w - 48.0, Font::Body);
+        let card = self.sheet(c, cx, w, 24.0 + 36.0 + th + 24.0 + BTN_H + 24.0);
+        c.text(name, rect(card.x + 24.0, card.y + 20.0, w - 48.0, 28.0), Font::Large, t.t1, Align::Left);
+        c.text_block(question, rect(card.x + 24.0, card.y + 58.0, w - 48.0, th), Font::Body, t.t2);
+        self.foot(c, card, vec![(Btn::new(tr("Cancel")), Id::ConfirmCancel), (Btn::new(label).tone(Tone::Danger), Id::ConfirmOk)]);
     }
 
     fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let Some(toast) = self.toast.as_ref() else { return };
-        let t = self.t.clone();
-        let (text, undo) = (toast.text.clone(), toast.undo && self.undo.is_some());
-        let uw = if undo { c.text_width(tr("Undo"), Font::BodyBold) + 30.0 } else { 0.0 };
-        let tw = (c.text_width(&text, Font::Body) + 40.0 + uw).min(cx.w - SIDEBAR_W - 40.0);
-        let r = rect(SIDEBAR_W + (cx.w - SIDEBAR_W - tw) / 2.0, cx.h - 64.0, tw, 40.0);
-        c.fill_round(r.offset(0.0, 3.0), 20.0, Color::hexa(0, 0.25));
-        c.fill_round(r, 20.0, t.solid2);
-        c.stroke_round(r, 20.0, t.ring, 1.0);
-        c.text(&text, rect(r.x + 18.0, r.y, r.w - 36.0 - uw, r.h), Font::Body, t.t1, Align::Left);
-        if undo {
-            let b = rect(r.right() - uw - 6.0, r.y + 5.0, uw, 30.0);
-            self.btn(c, b, tr("Undo"), 3, Id::Undo);
+        let Some(toast) = self.toast.as_ref() else {
+            // stays until it is no longer true
+            if self.trouble.get() && self.confirm.is_none() {
+                c.toast(cx.w, cx.h, None, tr("Not saved: the disk is full, or the file is held by another program. Trying again…"), &"trouble");
+            }
+            return;
+        };
+        if toast.undo && self.undo.is_some() {
+            let (_, act) = c.toast_act(cx.w, cx.h, None, &toast.text, tr("Undo"), self.st(&Id::Undo), &"toast", &Id::Undo);
+            self.hits.add(act, Id::Undo);
+        } else {
+            c.toast(cx.w, cx.h, None, &toast.text, &"toast");
         }
     }
 
-    /// Reminders shown in the window (top right).
+    /// Reminders shown in the window (bottom right).
     fn paint_alerts(&mut self, c: &mut Canvas, cx: &PaintCx) {
         if self.alerts.is_empty() {
             return;
         }
         let t = self.t.clone();
-        let w = 330.0;
+        // as wide as its buttons need in this language
+        let dismiss = Btn::new(tr("Dismiss")).primary();
+        let dw = c.btn_w(&dismiss);
+        let later: f32 = popup::SNOOZES.iter().map(|(_, words)| c.btn_w(&Btn::new(words).tone(Tone::Ghost))).sum();
+        let w = (52.0 + later + 4.0 + dw + 16.0).max(340.0);
         let n = self.alerts.len().min(4) as f32;
-        let mut y = cx.h - 16.0 - n * 124.0 + 12.0 - if self.toast.is_some() { 56.0 } else { 0.0 };
+        let mut y = cx.h - 16.0 - n * 124.0 + 12.0;
         let now = self.now();
         let h24 = self.h24();
         for (i, d) in self.alerts.clone().iter().enumerate().take(4) {
-            let card = rect(cx.w - w - 16.0, y, w, 112.0);
-            self.card_r(c, card, 16.0);
+            let card = c.sheet_at(rect(cx.w - w - 16.0, y, w, 112.0), 1.0);
             self.hits.add(card, Id::AlertOpen(i));
-            c.fill_round(rect(card.x + 16.0, card.y + 18.0, 4.0, 40.0), 2.0, color(&d.color));
-            c.icon(&BELL, rect(card.right() - 34.0, card.y + 18.0, 16.0, 16.0), t.accent);
+            c.note(card, Role::Item, &d.title, self.st(&Id::AlertOpen(i)), &Id::AlertOpen(i));
+            c.fill_round(rect(card.x + 16.0, card.y + 17.0, 4.0, 40.0), 2.0, color(&d.color));
+            c.icon(&BELL, rect(card.right() - 34.0, card.y + 18.0, 16.0, 16.0), readable(t.accent, sheet_color(&t)));
             c.text(&d.title, rect(card.x + 30.0, card.y + 14.0, w - 74.0, 22.0), Font::Title, t.t1, Align::Left);
             let mut sub = popup::when(d, now, h24);
             if !d.location.is_empty() {
                 sub = format!("{sub} · {}", d.location);
             }
             c.text(&sub, rect(card.x + 30.0, card.y + 38.0, w - 50.0, 20.0), Font::Body, t.t2, Align::Left);
-            let by = card.bottom() - 44.0;
-            let sw = c.text_width(tr("Snooze 5 min"), Font::BodyBold) + 28.0;
-            self.btn(c, rect(card.x + 16.0, by, sw, 32.0), tr("Snooze 5 min"), 0, Id::AlertSnooze(i));
-            self.btn(c, rect(card.right() - 16.0 - 100.0, by, 100.0, 32.0), tr("Dismiss"), 1, Id::AlertDismiss(i));
+            let by = card.bottom() - 14.0 - BTN_H;
+            self.button(c, rect(card.right() - 16.0 - dw, by, dw, BTN_H), &dismiss, Id::AlertDismiss(i));
+            c.icon(&CLOCK, rect(card.x + 30.0, by + 7.0, 16.0, 16.0), t.t3);
+            let mut x = card.x + 52.0;
+            for (mins, words) in popup::SNOOZES {
+                let name = fill(tr("Snooze {}"), &[words]);
+                let b = Btn::new(words).tone(Tone::Ghost).named(&name);
+                let w = c.btn_w(&b);
+                self.button(c, rect(x, by, w, BTN_H), &b, Id::AlertSnooze(i, mins));
+                x += w;
+            }
             y += 124.0;
         }
     }

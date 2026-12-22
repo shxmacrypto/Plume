@@ -2,9 +2,13 @@
 name = "plume"
 description = "Plume Web: the ultra-light browser of Plume Suite (wry + WebView2)."
 license = "MIT"
-version.workspace = true
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
+
+[features]
+# test builds only: uBlock Origin Lite from a fake release on 127.0.0.1 (PLUME_UBOL_URL / _SHA / _VER / _RETRY_S)
+test-hook = []
 
 [build-dependencies]
 miniz_oxide = "0.8"
@@ -22,6 +26,8 @@ plume-update = { path = "../../crates/plume-update" }
 # only its `lang` (the language chosen for Plume, shared with the other apps); the rest is left out of the exe
 plume-ui = { path = "../../crates/plume-ui" }
 sha1 = "0.10"
+# already in the tree (through aes-gcm): wipes decrypted passwords from memory
+zeroize = "1"
 windows-future = "0.2"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
@@ -37,6 +43,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Com_Urlmon",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_System_JobObjects",
     "Win32_Security",
     "Win32_Networking_WinInet",
     "Win32_System_Power",

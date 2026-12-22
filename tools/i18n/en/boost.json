@@ -8,6 +8,11 @@
    "fr": "(absent)"
   },
   {
+   "id": 527,
+   "en": "Plume Boost could not open the settings of the account that asked for administrator rights. Nothing was changed.",
+   "fr": "Plume Boost n'a pas pu ouvrir les réglages du compte qui a demandé les droits d'administrateur. Rien n'a été changé."
+  },
+  {
    "id": 1,
    "en": "1 change applied",
    "fr": "1 changement appliqué"
@@ -26,11 +31,6 @@
    "id": 4,
    "en": "99 % turns turbo boost off on most Intel processors: cooler and quieter.",
    "fr": "99 % coupe le turbo sur la plupart des processeurs Intel : plus frais et plus silencieux."
-  },
-  {
-   "id": 5,
-   "en": "A profile only ticks boxes: change any of them before applying.",
-   "fr": "Un profil ne fait que cocher des cases : modifiez-les à votre guise avant d'appliquer."
   },
   {
    "id": 6,
@@ -228,16 +228,6 @@
    "fr": "Tout reste sur ce PC : Plume Boost n'envoie rien en ligne."
   },
   {
-   "id": 45,
-   "en": "Everything ticked is already on.",
-   "fr": "Tout ce qui est coché est déjà actif."
-  },
-  {
-   "id": 46,
-   "en": "Everything ticked is on",
-   "fr": "Tout ce qui est coché est actif"
-  },
-  {
    "id": 47,
    "en": "Evidence",
    "fr": "Sources"
@@ -248,19 +238,9 @@
    "fr": "Graphiques"
   },
   {
-   "id": 49,
-   "en": "Highest seen since opening",
-   "fr": "Maximum vu depuis l'ouverture"
-  },
-  {
    "id": 50,
    "en": "How eagerly the processor goes above its base clock.",
    "fr": "À quel point le processeur monte volontiers au-dessus de sa fréquence de base."
-  },
-  {
-   "id": 51,
-   "en": "How late a 1 ms timer really wakes a program. Deep idle states and power saving make it later; High performance plans make it shorter.",
-   "fr": "Le retard réel avec lequel un minuteur de 1 ms réveille un programme. Les états de repos profonds et les économies d'énergie l'allongent ; les modes Performances élevées le raccourcissent."
   },
   {
    "id": 52,
@@ -353,11 +333,6 @@
    "fr": "Rien n'a encore changé"
   },
   {
-   "id": 70,
-   "en": "Nothing ticked",
-   "fr": "Rien de coché"
-  },
-  {
    "id": 71,
    "en": "Nothing was changed",
    "fr": "Rien n'a été changé"
@@ -393,11 +368,6 @@
    "fr": "Sur batterie"
   },
   {
-   "id": 78,
-   "en": "Only Windows' own settings, each one explained and reversible. Nothing is applied until you tick it and press Apply.",
-   "fr": "Uniquement des réglages de Windows, chacun expliqué et réversible. Rien n'est appliqué tant que vous ne l'avez pas coché et n'avez pas appuyé sur Appliquer."
-  },
-  {
    "id": 79,
    "en": "Other",
    "fr": "Autre"
@@ -418,19 +388,9 @@
    "fr": "En partie"
   },
   {
-   "id": 83,
-   "en": "Pick a profile, or tick tweaks one by one.",
-   "fr": "Choisissez un profil, ou cochez les réglages un par un."
-  },
-  {
    "id": 84,
    "en": "Plugged in",
    "fr": "Sur secteur"
-  },
-  {
-   "id": 85,
-   "en": "Plume Boost opens again as administrator with the same ticks. Press Apply there.",
-   "fr": "Plume Boost se rouvre en administrateur avec les mêmes cases cochées. Appuyez sur Appliquer là-bas."
   },
   {
    "id": 86,
@@ -498,11 +458,6 @@
    "fr": "Processeur : le BIOS/UEFI de la carte mère (Precision Boost Overdrive et Curve Optimizer chez AMD, limites de puissance chez Intel), AMD Ryzen Master, Intel Extreme Tuning Utility sur les puces débloquées. Carte graphique : MSI Afterburner, AMD Software (Performances › Réglage), le réglage automatique de l'appli NVIDIA. Portables : en général l'appli du fabricant (modes de performance)."
   },
   {
-   "id": 99,
-   "en": "Real numbers from this PC, read every second. Nothing changes until you tick it and press Apply.",
-   "fr": "De vrais chiffres de ce PC, relus chaque seconde. Rien ne change tant que vous ne l'avez pas coché et n'avez pas appuyé sur Appliquer."
-  },
-  {
    "id": 100,
    "en": "Real overclocking changes multipliers and voltages. On a processor they live in the BIOS/UEFI; on a graphics card they go through the maker's driver. Done wrong, it crashes games, corrupts files silently, or wears the chip out — the 2024 Intel 13th/14th-gen instability came from voltages that were too high. No app can do it safely for every PC, so Plume Boost doesn't try.",
    "fr": "Le vrai overclocking change multiplicateurs et tensions. Pour un processeur, ils se règlent dans le BIOS/UEFI ; pour une carte graphique, via le pilote du fabricant. Mal fait, il plante les jeux, corrompt des fichiers sans prévenir ou use la puce — l'instabilité des Intel de 13e/14e génération en 2024 venait de tensions trop élevées. Aucune appli ne peut le faire sans risque pour tous les PC : Plume Boost ne s'y essaie pas."
@@ -541,16 +496,6 @@
    "id": 107,
    "en": "Restore points made by Plume Boost",
    "fr": "Points de restauration créés par Plume Boost"
-  },
-  {
-   "id": 108,
-   "en": "Running as administrator.",
-   "fr": "Lancé en administrateur."
-  },
-  {
-   "id": 109,
-   "en": "Running with standard rights.",
-   "fr": "Lancé avec des droits standard."
   },
   {
    "id": 110,
@@ -661,16 +606,6 @@
    "id": 131,
    "en": "This PC doesn't have it.",
    "fr": "Ce PC ne l'a pas."
-  },
-  {
-   "id": 132,
-   "en": "Tick at least one tweak first.",
-   "fr": "Cochez d'abord au moins un réglage."
-  },
-  {
-   "id": 133,
-   "en": "Tick what you want, then Apply. Every change can be undone from Changes.",
-   "fr": "Cochez ce que vous voulez, puis Appliquer. Chaque changement s'annule depuis Changements."
   },
   {
    "id": 134,
@@ -793,11 +728,6 @@
    "fr": "Le mode actif de Windows"
   },
   {
-   "id": 158,
-   "en": "Your own choice: a profile was changed by hand.",
-   "fr": "Votre propre choix : un profil a été modifié à la main."
-  },
-  {
    "id": 159,
    "en": "after a restart",
    "fr": "après un redémarrage"
@@ -816,11 +746,6 @@
    "id": 162,
    "en": "base {}",
    "fr": "base {}"
-  },
-  {
-   "id": 163,
-   "en": "base {} · peak {}",
-   "fr": "base {} · pointe {}"
   },
   {
    "id": 164,
@@ -851,11 +776,6 @@
    "id": 169,
    "en": "plugged in",
    "fr": "sur secteur"
-  },
-  {
-   "id": 170,
-   "en": "typical · {} µs at worst 1 in 100",
-   "fr": "typique · {} µs au pire 1 fois sur 100"
   },
   {
    "id": 171,
@@ -923,11 +843,6 @@
    "fr": "{} réglages changés en tout. Désinstaller Plume Boost les remet aussi."
   },
   {
-   "id": 184,
-   "en": "{} ticked were already on.",
-   "fr": "{} cochés étaient déjà actifs."
-  },
-  {
    "id": 185,
    "en": "The Plume Suite installer (PlumeSetup.exe) is not next to Plume Boost. Install Plume Backup from Plume Suite.",
    "fr": "L'installateur de Plume Suite (PlumeSetup.exe) n'est pas à côté de Plume Boost. Installez Plume Backup depuis Plume Suite."
@@ -966,6 +881,11 @@
    "id": 526,
    "en": "The power plan used before no longer exists: {} is active instead.",
    "fr": "Le mode d'alimentation utilisé avant n'existe plus : {} est actif à la place."
+  },
+  {
+   "id": 547,
+   "en": "The graphics card {} is no longer in this PC: there was nothing to put back on it.",
+   "fr": "La carte graphique {} n'est plus dans ce PC : il n'y avait rien à y remettre."
   },
   {
    "id": 191,
@@ -1013,6 +933,11 @@
    "fr": "Profil"
   },
   {
+   "id": 548,
+   "en": "Windows asks for administrator rights for one of its settings, and nothing is asked at sign-in. Load the profile without its power limit, save it and choose that one.",
+   "fr": "Windows demande les droits d'administrateur pour l'un de ses réglages, et rien n'est demandé à la connexion. Chargez le profil sans sa limite de puissance, enregistrez-le et choisissez celui-là."
+  },
+  {
    "id": 200,
    "en": "The graphics driver stopped responding and was reset by Windows shortly after the change.",
    "fr": "Le pilote graphique a cessé de répondre et Windows l'a réinitialisé peu après le changement."
@@ -1021,6 +946,11 @@
    "id": 201,
    "en": "The PC restarted without shutting down properly shortly after the change.",
    "fr": "Le PC a redémarré sans s'arrêter correctement peu après le changement."
+  },
+  {
+   "id": 549,
+   "en": "Plume Boost stopped before you said to keep the new settings.",
+   "fr": "Plume Boost s'est arrêté avant que vous n'ayez dit de garder les nouveaux réglages."
   },
   {
    "id": 202,
@@ -1056,6 +986,11 @@
    "id": 208,
    "en": "Power plan brought back:",
    "fr": "Mode d'alimentation recréé :"
+  },
+  {
+   "id": 550,
+   "en": "Power plan made by Plume Boost, removed:",
+   "fr": "Mode d'alimentation créé par Plume Boost, supprimé :"
   },
   {
    "id": 209,
@@ -1108,9 +1043,9 @@
    "fr": "La plupart des PC devraient les laisser actifs. Ils n'aident que dans les cas décrits."
   },
   {
-   "id": 219,
-   "en": "Not speed-ups: answers to one known problem. Tick only if you have it.",
-   "fr": "Pas des accélérations : la réponse à un problème connu. À cocher seulement si vous l'avez."
+   "id": 528,
+   "en": "Not speed-ups: answers to one known problem. Turn on only if you have it.",
+   "fr": "Pas des accélérations : la réponse à un problème connu. À activer seulement si vous l'avez."
   },
   {
    "id": 220,
@@ -1803,6 +1738,16 @@
    "fr": "Plus frais, plus calme, plus d'autonomie."
   },
   {
+   "id": 556,
+   "en": "Apply again",
+   "fr": "Appliquer de nouveau"
+  },
+  {
+   "id": 557,
+   "en": "Windows or another program undid these since",
+   "fr": "Windows ou un autre programme a annulé ceci depuis"
+  },
+  {
    "id": 358,
    "en": "Snapshots",
    "fr": "Instantanés"
@@ -1836,6 +1781,11 @@
    "id": 364,
    "en": "{} · {} registry values · {} plans · {} services · {} graphics cards",
    "fr": "{} · {} valeurs du Registre · {} modes · {} services · {} cartes graphiques"
+  },
+  {
+   "id": 503,
+   "en": "Restore",
+   "fr": "Restaurer"
   },
   {
    "id": 365,
@@ -1903,6 +1853,11 @@
    "fr": "Les fréquences données par Windows, et les réglages du processeur de votre mode d'alimentation."
   },
   {
+   "id": 529,
+   "en": "Highest",
+   "fr": "Plus haute"
+  },
+  {
    "id": 378,
    "en": "Load",
    "fr": "Charge"
@@ -1928,6 +1883,11 @@
    "fr": "Mode turbo, EPP et parcage apparaissent dans Panneau de configuration › Options d'alimentation › paramètres avancés."
   },
   {
+   "id": 385,
+   "en": "Hide them again",
+   "fr": "Les masquer"
+  },
+  {
    "id": 383,
    "en": "Hidden in Windows' advanced power options",
    "fr": "Masqués dans les options d'alimentation avancées de Windows"
@@ -1936,11 +1896,6 @@
    "id": 384,
    "en": "Windows hides turbo mode, EPP and core parking there. Showing them changes nothing else (administrator).",
    "fr": "Windows y masque le mode turbo, l'EPP et le parcage. Les afficher ne change rien d'autre (administrateur)."
-  },
-  {
-   "id": 385,
-   "en": "Hide them again",
-   "fr": "Les masquer"
   },
   {
    "id": 386,
@@ -1978,6 +1933,11 @@
    "fr": "Elle règle ce que Windows expose pour tout processeur, dans chaque mode : jusqu'où il ralentit, jusqu'où il monte, avec quel empressement il accélère, comment il arbitre vitesse et énergie (EPP), et combien de cœurs restent éveillés. Tout est mesurable ici et dans l'Aperçu, et tout s'annule."
   },
   {
+   "id": 551,
+   "en": "The snapshot could not be written ({}). Undo still works: the undo list was saved.",
+   "fr": "L'instantané n'a pas pu être écrit ({}). L'annulation fonctionne quand même : la liste d'annulation a été enregistrée."
+  },
+  {
    "id": 393,
    "en": "Snapshot kept on this PC (Plume Backup copies are off in Settings).",
    "fr": "Instantané gardé sur ce PC (copies Plume Backup coupées dans Paramètres)."
@@ -2008,6 +1968,11 @@
    "fr": "Plume Backup est installé."
   },
   {
+   "id": 552,
+   "en": "Nothing was restored: a snapshot of the PC as it is now could not be written first ({}).",
+   "fr": "Rien n'a été restauré : un instantané du PC tel qu'il est n'a pas pu être écrit d'abord ({})."
+  },
+  {
    "id": 399,
    "en": "Snapshot restored: {} settings put back.",
    "fr": "Instantané restauré : {} réglages remis."
@@ -2016,6 +1981,11 @@
    "id": 400,
    "en": "{} settings could not be put back: {}",
    "fr": "{} réglages n'ont pas pu être remis : {}"
+  },
+  {
+   "id": 566,
+   "en": "Windows or the driver refused this setting.",
+   "fr": "Windows ou le pilote a refusé ce réglage."
   },
   {
    "id": 401,
@@ -2053,9 +2023,24 @@
    "fr": "N'est plus appliqué à la connexion."
   },
   {
+   "id": 553,
+   "en": "Restoring this snapshot was cut short: what is left to put back is listed here.",
+   "fr": "La restauration de cet instantané a été interrompue : ce qu'il reste à remettre est dans cette liste."
+  },
+  {
    "id": 408,
    "en": "Nothing to change: the PC is already as in this snapshot.",
    "fr": "Rien à changer : le PC est déjà comme dans cet instantané."
+  },
+  {
+   "id": 554,
+   "en": "The previous settings could not be written to the disk, so the card was not changed.",
+   "fr": "Les réglages précédents n'ont pas pu être écrits sur le disque, donc la carte n'a pas été changée."
+  },
+  {
+   "id": 555,
+   "en": "The disk refused to write.",
+   "fr": "Le disque a refusé l'écriture."
   },
   {
    "id": 409,
@@ -2075,7 +2060,7 @@
   {
    "id": 412,
    "en": "Faster video memory helps at high resolutions. Too far gives artefacts, or a silent slowdown on cards that correct errors.",
-   "fr": "Une mémoire vidéo plus rapide aide en haute résolution. Trop loin : artefacts, ou ralentissement discret sur les cartes qui corrigent les erreurs."
+   "fr": "Une mémoire vidéo plus rapide aide en haute résolution. Trop loin : artefacts, ou ralentissement discret."
   },
   {
    "id": 413,
@@ -2178,6 +2163,16 @@
    "fr": "Windows n'indique aucune carte que Plume Boost peut lire."
   },
   {
+   "id": 436,
+   "en": "Close the monitor",
+   "fr": "Fermer le moniteur"
+  },
+  {
+   "id": 437,
+   "en": "Open the monitor",
+   "fr": "Ouvrir le moniteur"
+  },
+  {
    "id": 433,
    "en": "integrated",
    "fr": "intégrée"
@@ -2191,16 +2186,6 @@
    "id": 435,
    "en": "driver interface:",
    "fr": "interface du pilote :"
-  },
-  {
-   "id": 436,
-   "en": "Close the monitor",
-   "fr": "Fermer le moniteur"
-  },
-  {
-   "id": 437,
-   "en": "Open the monitor",
-   "fr": "Ouvrir le moniteur"
   },
   {
    "id": 438,
@@ -2353,14 +2338,14 @@
    "fr": "Profils"
   },
   {
-   "id": 468,
-   "en": "Saves every card's settings as they are now. Load puts them in the controls; Try applies them.",
-   "fr": "Enregistre les réglages actuels de chaque carte. Charger les met dans les commandes ; Essayer les applique."
-  },
-  {
    "id": 469,
    "en": "Save as a profile",
    "fr": "Enregistrer comme profil"
+  },
+  {
+   "id": 468,
+   "en": "Saves every card's settings as they are now. Load puts them in the controls; Try applies them.",
+   "fr": "Enregistre les réglages actuels de chaque carte. Charger les met dans les commandes ; Essayer les applique."
   },
   {
    "id": 470,
@@ -2373,19 +2358,14 @@
    "fr": "rien pour cette carte"
   },
   {
-   "id": 472,
-   "en": "Delete",
-   "fr": "Supprimer"
-  },
-  {
-   "id": 473,
-   "en": "At sign-in ✓",
-   "fr": "À la connexion ✓"
-  },
-  {
    "id": 474,
    "en": "At sign-in",
    "fr": "À la connexion"
+  },
+  {
+   "id": 472,
+   "en": "Delete",
+   "fr": "Supprimer"
   },
   {
    "id": 524,
@@ -2396,6 +2376,16 @@
    "id": 525,
    "en": "The undo list could not be read. It was kept as {} and a new one was started.",
    "fr": "La liste d'annulation n'a pas pu être lue. Elle a été gardée sous {} et une nouvelle a été commencée."
+  },
+  {
+   "id": 530,
+   "en": "It was already on before Plume Boost: there is nothing to put back.",
+   "fr": "C'était déjà actif avant Plume Boost : il n'y a rien à remettre."
+  },
+  {
+   "id": 531,
+   "en": "Nothing to apply",
+   "fr": "Rien à appliquer"
   },
   {
    "id": 475,
@@ -2436,6 +2426,81 @@
    "id": 482,
    "en": "Last 2 minutes · no in-game counter, nothing injected",
    "fr": "2 dernières minutes · pas de compteur en jeu, rien d'injecté"
+  },
+  {
+   "id": 532,
+   "en": "Real numbers from this PC, read every second. Nothing changes until you press Apply.",
+   "fr": "Les vrais chiffres de ce PC, lus chaque seconde. Rien ne change avant que vous n'appuyiez sur Appliquer."
+  },
+  {
+   "id": 533,
+   "en": "The last minute",
+   "fr": "La dernière minute"
+  },
+  {
+   "id": 534,
+   "en": "load {} % · base {}",
+   "fr": "charge {} % · base {}"
+  },
+  {
+   "id": 535,
+   "en": "How fast Windows answers",
+   "fr": "La vitesse de réponse de Windows"
+  },
+  {
+   "id": 536,
+   "en": "Change",
+   "fr": "Changer"
+  },
+  {
+   "id": 537,
+   "en": "How late a program that sleeps 1 ms really wakes. Lower is smoother in games and sound.",
+   "fr": "Le retard d'un programme qui dort 1 ms. Plus bas, c'est plus fluide en jeu et pour le son."
+  },
+  {
+   "id": 538,
+   "en": "{} at worst, 1 time in 100",
+   "fr": "{} au pire, 1 fois sur 100"
+  },
+  {
+   "id": 558,
+   "en": "Slower than it should be",
+   "fr": "Plus lent que prévu"
+  },
+  {
+   "id": 559,
+   "en": "Display settings",
+   "fr": "Paramètres d'affichage"
+  },
+  {
+   "id": 560,
+   "en": "Screen {}: {} Hz",
+   "fr": "Écran {} : {} Hz"
+  },
+  {
+   "id": 564,
+   "en": "It can do {} Hz at this size.",
+   "fr": "Il peut faire {} Hz à cette taille."
+  },
+  {
+   "id": 562,
+   "en": "Memory: {} MT/s",
+   "fr": "Mémoire : {} MT/s"
+  },
+  {
+   "id": 565,
+   "en": "It is made for {} MT/s. If the processor allows it, this is set in the PC's BIOS.",
+   "fr": "Elle est faite pour {} MT/s. Si le processeur le permet, cela se règle dans le BIOS du PC."
+  },
+  {
+   "id": 539,
+   "en": "All on",
+   "fr": "Tout est actif"
+  },
+  {
+   "id": 540,
+   "en": "{} of {} on",
+   "fr": "{} sur {} actifs"
   },
   {
    "id": 483,
@@ -2538,11 +2603,6 @@
    "fr": "Restaurer cet instantané ?"
   },
   {
-   "id": 503,
-   "en": "Restore",
-   "fr": "Restaurer"
-  },
-  {
    "id": 504,
    "en": "Plume Boost put the graphics card back on the settings it had before, and paused applying a profile at sign-in. Change the settings on the Graphics card page, then choose a profile for sign-in again.",
    "fr": "Plume Boost a remis la carte graphique sur ses réglages précédents et suspendu l'application d'un profil à la connexion. Modifiez les réglages dans la page Carte graphique, puis rechoisissez un profil pour la connexion."
@@ -2571,6 +2631,16 @@
    "id": 509,
    "en": "I accept",
    "fr": "J'accepte"
+  },
+  {
+   "id": 541,
+   "en": "{}: put back as before",
+   "fr": "{} : remis comme avant"
+  },
+  {
+   "id": 542,
+   "en": "Plume Boost opens again as administrator with the same choices. Press Apply there.",
+   "fr": "Plume Boost se rouvre en administrateur avec les mêmes choix. Appuyez sur Appliquer là-bas."
   },
   {
    "id": 510,
@@ -2613,9 +2683,19 @@
    "fr": "Les instantanés sont toujours enregistrés sur ce PC ; Plume Backup en garde des copies datées ailleurs."
   },
   {
+   "id": 543,
+   "en": "Only Windows' own settings, each one explained and reversible. Nothing changes until you press Apply.",
+   "fr": "Seulement les réglages de Windows, chacun expliqué et réversible. Rien ne change avant que vous n'appuyiez sur Appliquer."
+  },
+  {
    "id": 518,
    "en": "How to check it",
    "fr": "Comment le vérifier"
+  },
+  {
+   "id": 544,
+   "en": "The switches show this PC as it is. Change what you want, then press Apply: every change can be undone.",
+   "fr": "Les interrupteurs montrent ce PC tel qu'il est. Changez ce que vous voulez, puis appuyez sur Appliquer : tout s'annule."
   },
   {
    "id": 519,
@@ -2626,6 +2706,16 @@
    "id": 520,
    "en": "Popular \"optimizer\" switches, and why Plume Boost leaves them out. Every tweak above has a documented effect you can check.",
    "fr": "Des réglages « d'optimiseur » courants, et pourquoi Plume Boost les laisse de côté. Chaque réglage ci-dessus a un effet documenté et vérifiable."
+  },
+  {
+   "id": 545,
+   "en": "Turns on at Apply",
+   "fr": "Activé par Appliquer"
+  },
+  {
+   "id": 546,
+   "en": "Turns off at Apply",
+   "fr": "Désactivé par Appliquer"
   }
  ]
 }

@@ -104,17 +104,13 @@ impl Settings {
         }
     }
 
-    pub fn save(&self, dir: &Path) {
+    /// Whether they are on the disk now.
+    pub fn save(&self, dir: &Path) -> bool {
         if self.hold {
-            return;
+            return false;
         }
         let _ = std::fs::create_dir_all(dir);
-        let tmp = dir.join("settings.json.tmp");
-        if let Ok(b) = serde_json::to_vec_pretty(self)
-            && std::fs::write(&tmp, b).is_ok()
-        {
-            let _ = std::fs::rename(&tmp, dir.join("settings.json"));
-        }
+        serde_json::to_vec_pretty(self).is_ok_and(|b| crate::store::write_synced(&dir.join("settings.json"), &b))
     }
 
     /// The kinds of sensitive copies looked for.

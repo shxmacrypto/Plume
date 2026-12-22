@@ -40,5 +40,11 @@
  "41": "Güvenli değil",
  "42": "İndirilen dosya beklenen dosya değil, bu yüzden hiçbir şey yüklenmedi",
  "43": "yt-dlp doğrulanamadı, bu yüzden hiçbir şey yüklenmedi. Daha sonra yeniden deneyin.",
- "44": "Bir parola kasası zaten var: ana parolasıyla kilidini açın."
+ "44": "Bir parola kasası zaten var: ana parolasıyla kilidini açın.",
+ "45": "“{q}” için ara",
+ "46": "Plume Web'in web sayfalarını göstermesi için Microsoft Edge WebView2 gerekir ve bu bilgisayarda yok. Microsoft'un sitesinden “WebView2 Runtime” yükleyip yeniden deneyin.",
+ "47": "Plume Web, web sayfalarını gösteren motoru (Microsoft Edge WebView2) başlatamadı. Sekmeleriniz ve sık kullanılanlarınız güvende.\n\nWindows onu güncelliyor veya başka bir program Plume Web'in verilerini kullanıyor olabilir. Yine olursa bilgisayarı yeniden başlatın.",
+ "48": "Web sayfalarını gösteren motor (Microsoft Edge WebView2) sürekli duruyor. Sekmeleriniz ve sık kullanılanlarınız güvende.\n\nYeniden denensin mi, yoksa Plume Web kapatılsın mı?",
+ "49": "Plume Web veri dosyasını (plume.json) okuyamıyor: başka bir program onu kullanıyor.\n\nYeniden denensin mi, yoksa sekmeleriniz, sık kullanılanlarınız ve ayarlarınız olmadan devam mı edilsin? Dosyada kalırlar ve bu kez değiştirdiğiniz hiçbir şey saklanmaz.",
+ "50": "Bu dosyada sık kullanılan yok"
 }

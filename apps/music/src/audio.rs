@@ -1,5 +1,5 @@
 //! The audio engine. Each song decodes on its own thread (Symphonia, pure Rust: MP3, AAC/M4A, FLAC, ALAC, Ogg Vorbis,
-//! WAV), is resampled once to the rate Windows mixes at (Rubato), and waits in a two-second buffer. The output thread
+//! WAV, AIFF; Windows' decoder for Opus), is resampled once to the rate Windows mixes at (Rubato), and waits in a two-second buffer. The output thread
 //! mixes the current song and the next one (crossfade, or gapless), applies the equalizer and the volume, and feeds
 //! WASAPI. A song still downloading is read as it arrives (`Growth`).
 
@@ -307,7 +307,7 @@ fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> {
     let growing = spec.growth.as_ref().is_some_and(|g| !g.done.load(Ordering::Acquire));
     let src: Box<dyn MediaSource> = match (&spec.growth, growing) {
         (Some(g), true) => Box::new(GrowingFile { f: file, g: g.clone(), stop: sh.stop.clone() }),
-        _ => Box::new(file),
+        _ => crate::header::source(file)?,
     };
     let mss = MediaSourceStream::new(src, Default::default());
     let mut hint = Hint::new();
@@ -319,7 +319,13 @@ fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> {
         .map_err(|e| format!("format: {e}"))?;
     let format = probed.format;
     let track = format.default_track().ok_or("no audio track")?.clone();
-    let dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| format!("codec: {e}"))?;
+    if track.codec_params.sample_rate.is_some_and(|r| !crate::header::good_rate(r)) {
+        return Err("damaged file (sample rate)".into());
+    }
+    let dec = crate::opus::codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| match e {
+        SymError::Unsupported(crate::opus::MISSING) => crate::i18n::tr("This PC cannot read Opus songs: Windows' own decoder is missing.").to_string(),
+        e => format!("codec: {e}"),
+    })?;
     Ok((format, dec, track))
 }
 
@@ -339,8 +345,11 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     let (mut format, mut dec, track) = open(spec, sh)?;
     let mut streaming = spec.growth.as_ref().is_some_and(|g| !g.done.load(Ordering::Acquire));
     let in_rate = track.codec_params.sample_rate.unwrap_or(44_100);
+    // (Opus: frames before the sound, and what its decoder needs to hear before a place to be right there)
+    let lead = crate::opus::lead(&track.codec_params);
+    let settle = if lead > 0 { 0.08 } else { 0.0 };
     if let Some(n) = track.codec_params.n_frames {
-        sh.inner.lock().unwrap().duration = Some(n as f64 / in_rate as f64);
+        sh.inner.lock().unwrap().duration = Some(n.saturating_sub(lead) as f64 / in_rate as f64);
     }
     // a stream that does not say its length at its start (an MP3 without its Xing tag): read off the whole file once
     // it is all there
@@ -350,7 +359,10 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     let mut sbuf: Option<SampleBuffer<f32>> = None;
     let mut epoch = 0u64;
     // frames decoded before the place asked by a seek (a packet starts where it starts)
-    let mut early = 0u64;
+    let mut early = lead;
+    // the resampler: frames given to it, frames had from it, and its first ones, which come before the sound
+    let (mut fed, mut had) = (0u64, 0u64);
+    let mut before = rs.as_ref().map_or(0, |r| r.output_delay());
     let max = (AHEAD * rate as f64) as usize * 2;
     loop {
         // wait while the buffer is full (or the song is over), unless a seek comes
@@ -386,12 +398,14 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                     dec = d2;
                     streaming = false;
                 }
-                let to = SeekTo::Time { time: Time::from(t), track_id: Some(track.id) };
+                let t = t + lead as f64 / in_rate as f64;
+                let from = (t - settle).max(0.0);
+                let to = SeekTo::Time { time: Time::from(from), track_id: Some(track.id) };
                 early = match format.seek(SeekMode::Accurate, to) {
                     Ok(s) => {
                         let ts = s.required_ts.saturating_sub(s.actual_ts);
                         let secs = track.codec_params.time_base.map(|b| b.calc_time(ts)).map(|t| t.seconds as f64 + t.frac).unwrap_or(0.0);
-                        (secs * in_rate as f64).round() as u64
+                        ((secs + t - from) * in_rate as f64).round() as u64
                     }
                     Err(_) => 0,
                 };
@@ -400,7 +414,9 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                 pending[1].clear();
                 if let Some(r) = rs.as_mut() {
                     r.reset();
+                    before = r.output_delay();
                 }
+                (fed, had) = (0, 0);
             }
         }
         if unknown && spec.growth.as_ref().is_some_and(|g| g.done.load(Ordering::Acquire)) {
@@ -408,23 +424,28 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
             if let Ok((_, _, whole)) = open(spec, sh)
                 && let Some(n) = whole.codec_params.n_frames
             {
-                sh.inner.lock().unwrap().duration = Some(n as f64 / whole.codec_params.sample_rate.unwrap_or(in_rate) as f64);
+                sh.inner.lock().unwrap().duration = Some(n.saturating_sub(lead) as f64 / whole.codec_params.sample_rate.unwrap_or(in_rate) as f64);
             }
         }
         let packet = match format.next_packet() {
             Ok(p) => p,
             Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                // the end: what is left in the resampler, then the song is finished
-                if let Some(r) = rs.as_mut()
-                    && !pending[0].is_empty()
-                {
-                    let n = pending[0].len();
-                    if let Ok(out) = r.process_partial(Some(&pending), None) {
-                        let keep = ((n as f64) * rate as f64 / in_rate as f64) as usize;
-                        push(sh, epoch, &out, keep);
+                // the end: what is left in the resampler, to the last frame, then the song is finished
+                if let Some(r) = rs.as_mut() {
+                    let all = (fed as f64 * rate as f64 / in_rate as f64).round() as u64;
+                    for _ in 0..8 {
+                        if had >= all {
+                            break;
+                        }
+                        let Ok(out) = r.process_partial((!pending[0].is_empty()).then_some(&pending[..]), None) else { break };
+                        pending[0].clear();
+                        pending[1].clear();
+                        let from = before.min(out[0].len());
+                        before -= from;
+                        let to = out[0].len().min(from + (all - had) as usize);
+                        had += (to - from) as u64;
+                        push(sh, epoch, &out, from..to);
                     }
-                    pending[0].clear();
-                    pending[1].clear();
                 }
                 let mut g = sh.inner.lock().unwrap();
                 if g.epoch == epoch {
@@ -452,7 +473,11 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
             Err(e) => return Err(format!("decode: {e}")),
         };
         let spec_ = *decoded.spec();
-        let frames = decoded.frames();
+        // (a decoder may give the last of its sound with nothing in it)
+        let frames = if spec_.channels.count() > 0 { decoded.frames() } else { 0 };
+        if frames == 0 {
+            continue;
+        }
         if sbuf.as_ref().is_none_or(|b| b.capacity() < frames * spec_.channels.count()) {
             sbuf = Some(SampleBuffer::new(decoded.capacity() as u64, spec_));
         }
@@ -469,10 +494,11 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
             pending[0].push(l);
             pending[1].push(r);
         }
+        fed += (frames - first) as u64;
         match rs.as_mut() {
             None => {
                 let out = [std::mem::take(&mut pending[0]), std::mem::take(&mut pending[1])];
-                push(sh, epoch, &out, out[0].len());
+                push(sh, epoch, &out, 0..out[0].len());
             }
             Some(r) => {
                 while pending[0].len() >= CHUNK {
@@ -480,8 +506,10 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                     pending[0].drain(..CHUNK);
                     pending[1].drain(..CHUNK);
                     if let Ok(out) = r.process(&chunk, None) {
-                        let n = out[0].len();
-                        push(sh, epoch, &out, n);
+                        let from = before.min(out[0].len());
+                        before -= from;
+                        had += (out[0].len() - from) as u64;
+                        push(sh, epoch, &out, from..out[0].len());
                     }
                 }
             }
@@ -489,15 +517,14 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
     }
 }
 
-/// Adds planar stereo to the buffer, unless a seek made it stale.
-fn push(sh: &Shared, epoch: u64, planar: &[Vec<f32>], n: usize) {
+/// Adds these frames of planar stereo to the buffer, unless a seek made them stale.
+fn push(sh: &Shared, epoch: u64, planar: &[Vec<f32>], frames: std::ops::Range<usize>) {
     let mut g = sh.inner.lock().unwrap();
     if g.epoch != epoch || g.seek.is_some() {
         return;
     }
-    let n = n.min(planar[0].len()).min(planar[1].len());
-    g.buf.reserve(n * 2);
-    for (l, r) in planar[0][..n].iter().zip(&planar[1][..n]) {
+    g.buf.reserve(frames.len() * 2);
+    for (l, r) in planar[0][frames.clone()].iter().zip(&planar[1][frames]) {
         g.buf.push_back(*l);
         g.buf.push_back(*r);
     }
@@ -510,13 +537,15 @@ pub enum Cmd {
     Load(Spec, bool),
     /// The song after the current one, prepared ahead (gapless, crossfade). None: nothing after.
     Next(Option<Spec>),
+    /// Nothing plays any more (the song ended just before its next one came): the next one now.
+    TakeNext,
     Play,
     Pause,
     Seek(f64),
     /// What is heard at that moment is this place of the song (silent until then; when the moment is past, as if it
     /// had started then). For a Jam: everybody at the same moment.
     PlayAt(f64, Instant),
-    /// A little faster or slower (0.99 to 1.01; 1: as it is).
+    /// A little faster or slower (0.98 to 1.02; 1: as it is).
     Speed(f64),
     Volume(f32),
     /// The equalizer's sliders (it glides to them).
@@ -605,6 +634,13 @@ impl Engine {
     }
 }
 
+/// The song that takes the place of one that ended by itself: the one prepared, else the one asked that did not start to
+/// decode yet (a song that ends before the length its file announces).
+fn follower(next: &mut Option<Source>, asked: &mut Option<Spec>, rate: u32) -> Option<Source> {
+    let spec = asked.take();
+    next.take().or_else(|| spec.map(|s| Source::start(s, rate)))
+}
+
 /// Tests never make a sound, whatever the volume.
 fn muted() -> bool {
     cfg!(feature = "test-hook") && std::env::var_os("PLUME_MUSIC_TEST_PORT").is_some()
@@ -677,6 +713,15 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     if next_spec.as_ref().map(|s| s.id) != spec.as_ref().map(|s| s.id) {
                         next = None;
                         next_spec = spec;
+                    }
+                }
+                Cmd::TakeNext => {
+                    if cur.is_none()
+                        && let Some(nx) = follower(&mut next, &mut next_spec, rate)
+                    {
+                        notes(Note::Started(nx.id));
+                        cur = Some(nx);
+                        (playing, start, hold, gain) = (true, None, 0, 0.0);
                     }
                 }
                 Cmd::Play => {
@@ -924,12 +969,20 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             if over {
                 let done = cur.take().map(|c| (c.id, c.error()));
                 let old = done.as_ref().map(|d| d.0);
+                // a song that breaks off is told once, and nothing follows it by itself: whoever asked for it decides
+                // (the network may be cut: the same song again when it is back)
+                let broke = done.as_ref().is_some_and(|d| d.1.is_some());
                 match done {
-                    Some((id, Some(e))) => ended.push(Note::Failed(id, e)),
+                    Some((id, Some(e))) => {
+                        if failed_reported != Some(id) {
+                            failed_reported = Some(id);
+                            ended.push(Note::Failed(id, e));
+                        }
+                    }
                     Some((id, None)) => ended.push(Note::Ended(id)),
                     None => {}
                 }
-                if let Some(nx) = next.take() {
+                if let Some(nx) = if broke { None } else { follower(&mut next, &mut next_spec, rate) } {
                     // after a crossfade, its last part is still on its way to the ears
                     tail = match mixing.take() {
                         Some((a, b)) if old == Some(a) && b == nx.id => Some((a, b, nx.pos, (xfade * rate as f32) as u64)),
@@ -941,7 +994,6 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     }
                     ended.push(Note::Started(nx.id));
                     cur = Some(nx);
-                    next_spec = None;
                 } else {
                     playing = false;
                     start = None;
@@ -1047,6 +1099,130 @@ mod tests {
         assert!((src.duration().unwrap() - 1.0).abs() < 0.01);
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.3 && peak < 0.4, "{peak}");
+    }
+
+    /// Plays a source to its end without any sound card: the frames got, and its error.
+    fn drain(src: &mut Source) -> (usize, Option<String>) {
+        let (mut out, mut got, t) = (vec![0f32; 9600], 0, Instant::now());
+        while !src.over() && t.elapsed() < Duration::from_secs(20) {
+            let n = src.take(&mut out, 4800, 1.0);
+            got += n;
+            if n == 0 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        (got, src.error())
+    }
+
+    fn file(name: &str, bytes: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir().join("plume-next").join("music").join("audio");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    fn spec(id: u64, path: PathBuf) -> Spec {
+        Spec { id, path, growth: None, gain_db: 0.0, start_at: 0.0 }
+    }
+
+    /// A song whose header announces a minute more than the file holds ends while the next one was only asked (it
+    /// starts to decode 25 seconds before the announced end): the next one plays all the same.
+    #[test]
+    fn a_song_shorter_than_it_says_is_followed() {
+        let mut w = crate::header::tests::wav(48_000, 2, 4, 24_000);
+        let claims = 24_000u32 * 4 + 60 * 48_000 * 4;
+        w[40..44].copy_from_slice(&claims.to_le_bytes());
+        w[4..8].copy_from_slice(&(claims + 36).to_le_bytes());
+        let mut a = Source::start(spec(1, file("short.wav", &w)), 48_000);
+        let (got, error) = drain(&mut a);
+        assert!(got > 20_000 && error.is_none(), "{got} {error:?}");
+        assert!(a.remaining().unwrap() > 48_000 * 25, "the announced length is far away");
+        let b = file("next.wav", &crate::header::tests::wav(48_000, 2, 4, 4800));
+        let (mut next, mut asked) = (None, Some(spec(2, b)));
+        let nx = follower(&mut next, &mut asked, 48_000).expect("the next song");
+        assert!(nx.id == 2 && asked.is_none());
+        assert!(follower(&mut next, &mut asked, 48_000).is_none(), "once");
+    }
+
+    #[test]
+    fn a_damaged_header_is_an_error_not_a_crash() {
+        for (name, b) in [
+            ("rate0.wav", crate::header::tests::wav(0, 2, 4, 100)),
+            ("rate0.aiff", crate::header::tests::aiff([0; 10], 2, &[0; 200])),
+            ("huge.wav", crate::header::tests::wav(u32::MAX, 2, 4, 100)),
+            ("empty.aiff", Vec::new()),
+        ] {
+            let p = file(name, &b);
+            let (_, error) = drain(&mut Source::start(spec(1, p.clone()), 48_000));
+            assert!(error.is_some(), "{name}");
+            // and the reader of tags takes it too
+            let _ = crate::library::read_file(&p);
+        }
+    }
+
+    /// How much of a 440 Hz tone (`sin` from the first frame of the song) is in these frames of the left channel, which
+    /// start at frame `at` of the song: (what follows it, what is a quarter late).
+    fn tone(x: &[f32], at: usize) -> (f32, f32) {
+        let (mut a, mut b) = (0f64, 0f64);
+        for (i, v) in x.iter().enumerate() {
+            let w = std::f64::consts::TAU * 440.0 * (at + i) as f64 / 48_000.0;
+            a += *v as f64 * w.sin();
+            b += *v as f64 * w.cos();
+        }
+        let n = x.len() as f64 / 2.0;
+        ((a / n) as f32, (b / n) as f32)
+    }
+
+    /// The left channel of a song from this place, to its end; and its length.
+    fn heard(path: &std::path::Path, start_at: f64) -> (Vec<f32>, f64) {
+        let mut src = Source::start(Spec { start_at, ..spec(1, path.to_path_buf()) }, 48_000);
+        let (mut all, mut out, t) = (Vec::new(), vec![0f32; 960], Instant::now());
+        while !src.over() && t.elapsed() < Duration::from_secs(20) {
+            // (a song is added to what is there)
+            out.fill(0.0);
+            let n = src.take(&mut out, 480, 1.0);
+            all.extend(out[..n * 2].iter().step_by(2));
+            if n == 0 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert_eq!(src.error(), None);
+        (all, src.duration().unwrap())
+    }
+
+    /// A song of a 440 Hz tone, from its start and after a jump: every frame of it, none more, at its exact place.
+    fn plays_in_time(path: &std::path::Path, seconds: f64, loud: f32) {
+        let (x, dur) = heard(path, 0.0);
+        let frames = (seconds * 48_000.0) as usize;
+        let (a, b) = tone(&x[2400..x.len() - 2400], 2400);
+        println!("{path:?}: {} frames, {dur} s, tone {a} {b}, starts {:?}", x.len(), &x[..4]);
+        assert!(x.len().abs_diff(frames) <= 2 && (dur - seconds).abs() < 0.001, "{} {dur}", x.len());
+        assert!((a - loud).abs() < 0.02 && b.abs() < 0.03, "in its place: {a} {b}");
+        let (x, _) = heard(path, seconds / 2.0);
+        let (a, b) = tone(&x[2400..x.len() - 2400], frames / 2 + 2400);
+        println!("  after a jump: {} frames, tone {a} {b}", x.len());
+        assert!(x.len().abs_diff(frames / 2) <= 2, "{}", x.len());
+        assert!((a - loud).abs() < 0.02 && b.abs() < 0.03, "after a jump: {a} {b}");
+    }
+
+    /// With and without a tag after its sound, and at a rate that is not the output's.
+    #[test]
+    fn aiff_plays_to_its_last_frame() {
+        use crate::header::tests::{R44100, aiff};
+        let s: Vec<i16> = (0..88_200).flat_map(|i| [((i as f64 / 44_100.0 * 440.0 * std::f64::consts::TAU).sin() * 12_000.0) as i16; 2]).collect();
+        let mut b = aiff(R44100, 2, &s);
+        plays_in_time(&file("tone.aiff", &b), 2.0, 0.366);
+        b.extend(b"ID3 \0\0\0\x10\x7f\xff\x7f\xff\x7f\xff\x7f\xff\x7f\xff\x7f\xff\x7f\xff\x7f\xff");
+        let len = b.len() as u32 - 8;
+        b[4..8].copy_from_slice(&len.to_be_bytes());
+        plays_in_time(&file("tagged.aiff", &b), 2.0, 0.366);
+    }
+
+    /// src/testdata/three.opus: three seconds of a 440 Hz tone, 0.244 loud (FFmpeg).
+    #[test]
+    fn opus_plays_in_time() {
+        plays_in_time(&file("three.opus", include_bytes!("testdata/three.opus")), 3.0, 0.244);
     }
 
     /// CPU cost of resampling a 44.1 kHz song for a 48 kHz output, as the decoding thread does it (chunks of

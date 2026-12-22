@@ -2,13 +2,14 @@
 
 Photo editing and graphic design in one native app: open a photo to retouch it, or start a design from a size or a
 template. Rust, Direct2D for the window, DirectWrite for text, Windows' own codecs (WIC) for opening pictures.
-English and French, dark and light. Nothing goes online.
+Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Chinese), dark and light. Nothing goes online.
 
 ## What it does
 
 **Two ways in**
 - **Edit a photo**: PNG, JPEG, WebP, BMP, GIF (first frame), TIFF, and HEIC / AVIF when Windows has the codec. The
-  photo is turned the way the camera says; pictures over 8192 px on their long side are brought down to that.
+  photo is turned the way the camera says and its colours (Display P3, Adobe RGB, CMYK) are kept as they look;
+  pictures over 8192 px on their long side are brought down to that.
 - **Start a design** from a size: Instagram post (1080 × 1080), portrait (1080 × 1350), story (1080 × 1920), TikTok
   cover (1080 × 1920), YouTube thumbnail (1280 × 720), poster A4 (2480 × 3508), banner (1500 × 500) or any size.
 - Five starter templates, made only from Plume Create's own shapes and text (Windows' fonts, no outside pictures):
@@ -60,7 +61,9 @@ the colours used lately, a colour picker (hue, saturation, brightness, opacity, 
   An export never replaces a file: "name (2).png" and so on.
 - Pictures and projects dropped from Explorer onto the window; Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste layers
   (inside the app) and pictures (with other apps, through the clipboard).
-- Closing the window, starting another document or opening one asks first when changes are not saved.
+- Closing the window, starting another document or opening one asks first when changes are not saved. A copy of them is
+  also kept every minute in `%LOCALAPPDATA%\Plume\Create\Recovery` until they are saved: after a crash, a power cut or
+  a restart of Windows, the next start offers it.
 - Undo and redo for everything (80 steps, old ones dropped past 1.5 GB of pictures).
 
 ## How it works
@@ -80,7 +83,7 @@ the colours used lately, a colour picker (hue, saturation, brightness, opacity, 
 - `python apps/create/tests/ui/test_create.py <exe>` and `test_tools.py <exe>` drive a test build
   (`cargo build --profile fast -p plume-create --features test-hook`) through its socket: a generated photo is
   cropped, adjusted, given a look and words, exported and checked pixel by pixel; a story is made from a template and
-  checked the same way; every tool is used once. The window never takes the focus; screenshots go to
+  checked the same way; every tool is used once. `test_recovery.py <exe>` checks the copy kept of what is not saved. The window never takes the focus; screenshots go to
   `target/shots-create/`. Needs Python with Pillow.
 
 ## Data and command line

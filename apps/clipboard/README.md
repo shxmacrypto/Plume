@@ -9,10 +9,16 @@ forever, snippets you type often, and a small panel that pastes them into any ap
   keeps text (with its HTML and RTF formatting), links (detected), pictures (a PNG and a small PNG thumbnail, made
   with Windows Imaging Component) and copied files (their paths).
 - **The panel**: **Ctrl+Shift+V** (any shortcut you like, registered with `RegisterHotKey`: no keyboard hook) opens a
-  small window near the text cursor, or the mouse. Type to search, arrows to choose, **Enter** pastes into the app
+  small window near the text cursor, or the mouse, with the chosen item whole beside the list. Type to search, up and
+  down to choose, left and right to see one kind only, **Enter** pastes into the app
   you were in (the item goes on the clipboard, that app gets the keyboard back, Plume presses Ctrl+V with
-  `SendInput`), **Shift+Enter** pastes the text without its formatting, **Del** removes, **1–9** paste at once,
-  **Ctrl+P** pins, **Esc** closes.
+  `SendInput`), **Shift+Enter** pastes the text without its formatting, **Del** removes, **1–9** paste at once
+  (**Ctrl+1–9** while searching), **Ctrl+Enter** opens a link or shows files in their folder, **Ctrl+P** pins, **Esc** closes.
+- **Paste changed** (Ctrl+E in the panel): upper or lower case, on one line, a link without its trackers, tidy JSON.
+- **Text of a picture**: "Copy its text" (Ctrl+T in the panel) reads a screenshot with Windows' own reader, on this PC.
+- **Several at once**: Ctrl+Space or Ctrl+click marks lines, Enter pastes them together, in the order chosen.
+- **Undo**: the last item deleted comes back with "Undo" or **Ctrl+Z**, for a minute.
+- **Where it comes from**: each item shows the real name and icon of its app, read from the program itself.
 - **Pins**: kept forever, in the order you choose (arrows on the Pinned page). Right-click an item to pin it.
 - **Snippets**: named texts with a trigger like `;sig`. Type the trigger in the panel and Enter pastes the snippet.
 - **The window**: the whole history with filters (all, text, links, pictures, files, pinned) and a search, the

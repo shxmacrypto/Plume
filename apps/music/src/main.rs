@@ -14,6 +14,8 @@ mod clip;
 mod community;
 mod devices;
 mod eq;
+mod files;
+mod header;
 mod history;
 mod homemix;
 mod i18n;
@@ -24,14 +26,17 @@ mod jam;
 mod library;
 mod link;
 mod lyrics;
+mod m3u;
 mod mp4;
 mod net;
 mod nocase;
+mod opus;
 mod order;
 mod recap;
 mod romanize;
 mod settings;
 mod smtc;
+mod tags;
 mod taskbar;
 mod taste;
 #[cfg(feature = "test-hook")]
@@ -41,31 +46,61 @@ mod translate;
 mod ui;
 mod viz;
 mod wasapi;
+mod watch;
 mod webpage;
 mod yt;
 mod zip;
 
 use plume_ui::{Gfx, window};
 use std::rc::Rc;
-use windows::Win32::{
-    Foundation::LRESULT,
-    System::{
-        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-        Ole::OleInitialize,
+use windows::{
+    Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LRESULT},
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+            Ole::OleInitialize,
+            Threading::{CreateMutexW, GetCurrentProcess, GetProcessTimes},
+        },
+        UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+            WindowsAndMessaging::{WM_DPICHANGED, WM_SETTINGCHANGE},
+        },
     },
-    UI::{
-        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-        WindowsAndMessaging::{WM_DPICHANGED, WM_SETTINGCHANGE},
-    },
+    core::HSTRING,
 };
 
 pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-music-256.png");
 const MARK: &str = "PlumeMusicWindow";
 
+/// The mark of the window, by which the next start finds it. A test has its own, never the person's.
+fn mark() -> String {
+    #[cfg(feature = "test-hook")]
+    if let Ok(m) = std::env::var("PLUME_MUSIC_MARK") {
+        return m;
+    }
+    MARK.into()
+}
+
+/// One window for everything that is opened (tests open as many as they want).
+fn alone() -> bool {
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_MUSIC_MARK").is_some() {
+        return true;
+    }
+    std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none()
+}
+
 /// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
 /// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
     plume_ui::look::dark("system")
+}
+
+/// When this copy of the program was started (milliseconds, Windows' clock).
+fn started() -> u64 {
+    let [mut made, mut a, mut b, mut c] = [windows::Win32::Foundation::FILETIME::default(); 4];
+    let _ = unsafe { GetProcessTimes(GetCurrentProcess(), &mut made, &mut a, &mut b, &mut c) };
+    ((made.dwHighDateTime as u64) << 32 | made.dwLowDateTime as u64) / 10_000
 }
 
 fn main() {
@@ -74,13 +109,33 @@ fn main() {
     if let Some(code) = plume_defaults::switch(&plume_defaults::MUSIC, &raw) {
         std::process::exit(code);
     }
-    let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
-    // already open: it takes the files and comes forward
-    if std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(&line);
-        return;
+    // --install-tools: yt-dlp and FFmpeg, without a window (run by Plume Suite after it installed the app)
+    if let Some(code) = yt::command(&raw) {
+        std::process::exit(code);
+    }
+    let line = raw.iter().map(|a| format!("\"{a}\"")).chain([format!("{}{}", ui::STARTED, started())]).collect::<Vec<_>>().join(" ");
+    let mark = mark();
+    // already open: it takes the files and comes forward. Explorer starts one copy per selected file, all at once: the
+    // first opens the window, the others wait for it and hand it their file
+    if alone() {
+        // (never closed: it is there as long as this copy lives)
+        let _ = unsafe { CreateMutexW(None, true, &HSTRING::from(format!("{mark}Starting"))) };
+        let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        for _ in 0..if already { 100 } else { 1 } {
+            if let Some(w) = window::find(&mark) {
+                // (a window that is busy for seconds may not have had it: said again, a song is never there twice)
+                for _ in 0..4 {
+                    if w.send_text(&line) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                return;
+            }
+            if already {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
     }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -102,7 +157,7 @@ fn main() {
     };
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark))).expect("window");
-    win.mark(MARK);
+    win.mark(&mark);
     // the buttons under the window's preview in the taskbar: given when the taskbar says its button is there,
     // redrawn with Windows' colors, and their clicks
     let (created, sender) = (taskbar::created_msg(), win.sender());

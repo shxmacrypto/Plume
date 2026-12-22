@@ -167,5 +167,21 @@
 "165": "Recordatorio: {}",
 "166": "Minimizar",
 "167": "Maximizar",
-"168": "Primera hora mostrada"
+"168": "Primera hora mostrada",
+"169": "Duplicar",
+"170": "¿Qué eventos de la serie se deben cambiar?",
+"171": "¿Qué eventos de la serie se deben eliminar?",
+"172": "Este y los siguientes",
+"173": "Evento movido",
+"174": "Evento guardado",
+"175": "Título, lugar o notas",
+"176": "Busca en los eventos de los calendarios visibles.",
+"177": "No se encontró ningún evento",
+"178": "Próximos",
+"179": "Pasados",
+"180": "No guardado",
+"181": "No guardado: el disco está lleno u otro programa usa el archivo. Nuevo intento…",
+"182": "Los últimos cambios no se han podido escribir en el disco. ¿Salir y perderlos?",
+"183": "Todo está guardado de nuevo",
+"184": "Recordar en {}"
 }

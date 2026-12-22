@@ -15,6 +15,8 @@
 //!   {"cmd":"toggle","name":"default"}  {"cmd":"button","name":"default_apps"}  {"cmd":"scroll","y":2}
 //!   {"cmd":"pad_new"}  {"cmd":"pads"}  {"cmd":"pad","id":1,"do":"type|key|open|delete|state|hits|click","hit":"Pin",…}
 //!   {"cmd":"tray_menu"}  {"cmd":"tray","id":1}  {"cmd":"show"}  {"cmd":"quit"}
+//!   {"cmd":"right","a":[0,5]}  {"cmd":"menu_items"}  {"cmd":"wrong"}   a right click in the text, the open menu, the
+//!                                                      wrong words on screen
 //!   {"cmd":"active"}                                  the window comes back to the front
 //!   {"cmd":"lang_menu"}  {"cmd":"lang","id":403}       the settings' language menu, and one of its lines chosen
 //!   {"cmd":"print","selection":false,"pages":[[2,3]]}  printed as the dialog would say, into PLUME_NOTEPAD_PRINT_FILE
@@ -283,6 +285,27 @@ fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         }
         "pads" => pads_state(&app.sh.borrow()),
         "pad" => pad_cmd(app, cmd),
+        "right" => {
+            let ed = &app.tab().ed;
+            let p = ed.doc.clamp(pos(cmd["a"][0].as_u64().unwrap_or(0) as usize, cmd["a"][1].as_u64().unwrap_or(0) as usize));
+            let r = ed.point_of(p);
+            app.event(Event::MouseDown { p: r, button: Button::Right, clicks: 1, mods: Mods::default() }, cx);
+            json!({ "ok": app.menu.is_some(), "sel": sel(app) })
+        }
+        "menu_items" => {
+            json!(app.menu.as_ref().map(|m| m.items.iter().map(|i| json!({ "id": i.id, "label": i.label, "off": i.disabled })).collect::<Vec<_>>()))
+        }
+        "wrong" => {
+            let ed = &app.tab().ed;
+            let mut words: Vec<String> = Vec::new();
+            if let Some(sp) = ed.speller.as_ref().filter(|_| ed.spelling) {
+                for l in 0..ed.doc.line_count().min(50) {
+                    let line = ed.doc.line(l);
+                    words.extend(sp.borrow_mut().check(line).iter().map(|w| line[w.0..w.1].to_string()));
+                }
+            }
+            json!(words)
+        }
         "tray_menu" => {
             let items = pads::tray_items(&app.sh.borrow());
             json!(items.iter().map(|i| json!({ "id": i.id, "label": i.label, "checked": i.checked })).collect::<Vec<_>>())
@@ -445,6 +468,8 @@ fn state(app: &mut App) -> Value {
         "ifeo": serde_json::to_value(format!("{:?}", registry::read_ifeo(&machine))).unwrap_or_default(),
         "ifeo_on": registry::ifeo_on(&registry::read_ifeo(&machine)),
         "ifeo_root": machine.prefix,
+        "ifeo_state": format!("{:?}", registry::replacement(&registry::read_ifeo(&machine), crate::protect::protected_exe().as_deref())),
+        "protected_exe": crate::protect::protected_exe(),
         "run_on": registry::run_on(&user),
         "run_value": registry::get(&user, registry::RUN, registry::RUN_VALUE),
         "assoc_on": registry::assoc_on(&user),

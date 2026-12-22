@@ -1,6 +1,6 @@
 //! iCalendar files (.ics, RFC 5545): read and written by hand. Folded lines, escaped text, dates with and without a
 //! zone, all-day dates, durations, RRULE / RDATE / EXDATE / RECURRENCE-ID, VALARM reminders, and VTIMEZONE blocks (used when
-//! Windows does not know the zone's name: its standard offset is kept).
+//! Windows does not know the zone's name: the zone that changes its clocks at the same moments, else its standard offset).
 
 use crate::{
     date::{DAY, Date, Wall},
@@ -22,6 +22,8 @@ pub struct Parsed {
 
 #[derive(Debug, Clone)]
 struct Line {
+    /// The line as it was (unfolded): what is kept of properties this program does not model.
+    raw: String,
     name: String,
     params: Vec<(String, String)>,
     value: String,
@@ -100,7 +102,7 @@ fn parse_line(s: &str) -> Option<Line> {
     if i >= b.len() || b[i] != b':' {
         return None;
     }
-    Some(Line { name: name.trim().to_ascii_uppercase(), params, value: s[i + 1..].to_string() })
+    Some(Line { raw: s.to_string(), name: name.trim().to_ascii_uppercase(), params, value: s[i + 1..].to_string() })
 }
 
 pub fn unescape(s: &str) -> String {
@@ -295,50 +297,161 @@ struct Draft {
     rdates: Vec<(i64, bool, String)>,
     cancelled: bool,
     alarms: Vec<Alarm>,
+    /// Lines kept as they are (see `Event::extra`), and their size.
+    extra: Vec<String>,
+    extra_len: usize,
+}
+
+/// Lines kept from the file per event, in bytes at most: a file cannot make the calendar grow without end.
+const EXTRA_MAX: usize = 64 * 1024;
+
+impl Draft {
+    /// Keeps lines this program does not model, whole or not at all, while they fit.
+    fn keep(&mut self, lines: Vec<String>) {
+        let n: usize = lines.iter().map(|l| l.len() + 2).sum();
+        if self.extra_len + n <= EXTRA_MAX && lines.iter().all(|l| safe_line(l)) {
+            self.extra_len += n;
+            self.extra.extend(lines);
+        }
+    }
+}
+
+/// A line that can be written back as it came: a property name (letters, digits, '-') then parameters and a value,
+/// and nothing that would end the line or start another (CR, LF, other control characters).
+fn safe_line(l: &str) -> bool {
+    let name = l.split([';', ':']).next().unwrap_or_default();
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') && l.contains(':') && !l.chars().any(|c| c.is_control() && c != '\t')
+}
+
+/// A kept line that holds a repeating rule (RRULE, EXRULE): not for a single occurrence, and not twice in a series.
+pub fn names_a_rule(l: &str) -> bool {
+    let name = l.split([';', ':']).next().unwrap_or_default();
+    name.eq_ignore_ascii_case("RRULE") || name.eq_ignore_ascii_case("EXRULE")
+}
+
+/// A part of a VTIMEZONE (STANDARD or DAYLIGHT): the offsets before and after, its first change, when it comes back.
+#[derive(Default)]
+struct Observance {
+    standard: bool,
+    from: Option<i32>,
+    to: Option<i32>,
+    start: Option<Wall>,
+    rule: Option<RRule>,
+    dates: Vec<Wall>,
+}
+
+impl Observance {
+    /// Its changes in a year: (instant, offset before, offset after).
+    fn in_year(&self, y: i32) -> Vec<(i64, i32, i32)> {
+        let (Some(from), Some(to), Some(start)) = (self.from, self.to, self.start) else { return Vec::new() };
+        if from == to {
+            return Vec::new();
+        }
+        let zone = Zone::Fixed(from);
+        let mut starts: Vec<i64> = match &self.rule {
+            Some(r) => {
+                let span = (Date::new(y, 1, 1).days() * DAY, Date::new(y + 1, 1, 1).days() * DAY);
+                r.expand_within(start, &zone, 0, span, 4, &mut 10_000)
+            }
+            None => vec![zone.to_utc(start)],
+        };
+        starts.extend(self.dates.iter().map(|w| zone.to_utc(*w)));
+        starts.retain(|t| zone.to_wall(*t).date.y == y);
+        starts.into_iter().map(|t| (t, from, to)).collect()
+    }
+}
+
+/// The zones described in a file that Windows does not know by their name.
+fn described_zones(lines: &[Line]) -> HashMap<String, Zone> {
+    let mut zones = HashMap::new();
+    let (mut tzid, mut parts): (Option<String>, Vec<Observance>) = (None, Vec::new());
+    let mut inside = false;
+    for l in lines {
+        match (l.name.as_str(), l.value.trim().to_ascii_uppercase().as_str()) {
+            ("BEGIN", "VTIMEZONE") => (tzid, parts, inside) = (None, Vec::new(), true),
+            _ if !inside => {}
+            ("BEGIN", k @ ("STANDARD" | "DAYLIGHT")) if parts.len() < 400 => parts.push(Observance { standard: k == "STANDARD", ..Default::default() }),
+            ("TZID", _) => tzid = Some(l.value.trim().to_string()),
+            ("END", "VTIMEZONE") => {
+                inside = false;
+                let Some(id) = tzid.take().filter(|id| Zone::find(id).is_none()) else { continue };
+                let this = tz::date_at(&Zone::Utc, tz::now()).y;
+                let last = parts.iter().filter_map(|p| p.start).map(|w| w.date.y).max().unwrap_or(this);
+                let changes = |y: i32| parts.iter().flat_map(|p| p.in_year(y)).collect::<Vec<_>>();
+                // (a file that lists its changes one by one may stop before this year)
+                let same = tz::like(&changes(this)).or_else(|| tz::like(&changes(last)));
+                let usual = parts.iter().rev().find(|p| p.standard).or(parts.last()).and_then(|p| p.to);
+                if let Some(z) = same.or(usual.map(Zone::Fixed)) {
+                    zones.insert(id, z);
+                }
+            }
+            (name, _) => {
+                let Some(p) = parts.last_mut() else { continue };
+                match name {
+                    "TZOFFSETFROM" => p.from = parse_offset(&l.value),
+                    "TZOFFSETTO" => p.to = parse_offset(&l.value),
+                    "DTSTART" => p.start = plain_wall(&l.value),
+                    "RRULE" => p.rule = RRule::parse(&l.value),
+                    "RDATE" => p.dates.extend(l.value.split(',').take(400).filter_map(plain_wall)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    zones
+}
+
+/// "20260329T020000": the wall clock it says, whatever the zone.
+fn plain_wall(v: &str) -> Option<Wall> {
+    let (d, t) = v.trim().split_once('T')?;
+    let t = t.trim_end_matches('Z');
+    let two = |k: usize| t.get(k..k + 2)?.parse::<u32>().ok();
+    let secs = two(0)? * 3600 + two(2)? * 60 + two(4).unwrap_or(0);
+    Some(Wall { date: Date::parse_iso(d)?, secs: secs.min(86_399) })
 }
 
 pub fn parse(text: &str) -> Parsed {
     let mut out = Parsed::default();
     let lines: Vec<Line> = unfold(text).iter().filter_map(|l| parse_line(l)).collect();
     // zones described in the file, for TZIDs Windows does not know
-    let mut zones: HashMap<String, Zone> = HashMap::new();
-    {
-        let mut tzid: Option<String> = None;
-        let mut in_std = false;
-        let mut std_off: Option<i32> = None;
-        for l in &lines {
-            match (l.name.as_str(), l.value.trim().to_ascii_uppercase().as_str()) {
-                ("BEGIN", "VTIMEZONE") => {
-                    tzid = None;
-                    std_off = None;
-                }
-                ("BEGIN", "STANDARD") => in_std = true,
-                ("END", "STANDARD") => in_std = false,
-                ("TZID", _) => tzid = Some(l.value.trim().to_string()),
-                ("TZOFFSETTO", _) if in_std || std_off.is_none() => std_off = parse_offset(&l.value),
-                ("END", "VTIMEZONE") => {
-                    if let (Some(id), Some(o)) = (tzid.take(), std_off.take())
-                        && Zone::find(&id).is_none()
-                    {
-                        zones.insert(id, Zone::Fixed(o));
+    let zones = described_zones(&lines);
+    let mut depth: Vec<String> = Vec::new();
+    let mut cur: Option<Draft> = None;
+    // a reminder being read: when it rings, how, and its lines as they came
+    let mut alarm: Option<(Option<Alarm>, String, Vec<String>)> = None;
+    // a part of an event this program does not read (other than a reminder): its depth, and its lines as they came
+    let mut block: Option<(usize, Vec<String>)> = None;
+    for l in &lines {
+        if let Some((at, kept)) = block.as_mut() {
+            kept.push(l.raw.clone());
+            match l.name.as_str() {
+                "BEGIN" => depth.push(l.value.trim().to_ascii_uppercase()),
+                "END" => {
+                    depth.pop();
+                    if depth.len() == *at {
+                        let kept = std::mem::take(kept);
+                        block = None;
+                        if let Some(d) = cur.as_mut() {
+                            d.keep(kept);
+                        }
                     }
                 }
                 _ => {}
             }
+            continue;
         }
-    }
-    let mut depth: Vec<String> = Vec::new();
-    let mut cur: Option<Draft> = None;
-    let mut alarm: Option<(Option<Alarm>, String)> = None;
-    for l in &lines {
         let top = depth.last().map(String::as_str).unwrap_or("");
         match l.name.as_str() {
             "BEGIN" => {
                 let what = l.value.trim().to_ascii_uppercase();
                 if what == "VEVENT" && top == "VCALENDAR" {
                     cur = Some(Draft::default());
-                } else if what == "VALARM" && cur.is_some() {
-                    alarm = Some((None, String::new()));
+                } else if top == "VEVENT" && cur.is_some() {
+                    if what == "VALARM" {
+                        alarm = Some((None, String::new(), vec![l.raw.clone()]));
+                    } else {
+                        block = Some((depth.len(), vec![l.raw.clone()]));
+                    }
                 }
                 depth.push(what);
                 continue;
@@ -346,10 +459,17 @@ pub fn parse(text: &str) -> Parsed {
             "END" => {
                 let what = l.value.trim().to_ascii_uppercase();
                 if what == "VALARM" {
-                    if let (Some((Some(a), action)), Some(d)) = (alarm.take(), cur.as_mut())
-                        && !action.eq_ignore_ascii_case("NONE")
+                    if let Some((a, action, mut raw)) = alarm.take()
+                        && let Some(d) = cur.as_mut()
                     {
-                        d.alarms.push(a);
+                        match a {
+                            Some(a) if !action.eq_ignore_ascii_case("NONE") => d.alarms.push(a),
+                            // a reminder this program does not ring stays in the file as it was
+                            _ => {
+                                raw.push(l.raw.clone());
+                                d.keep(raw);
+                            }
+                        }
                     }
                 } else if what == "VEVENT"
                     && let Some(d) = cur.take()
@@ -373,7 +493,8 @@ pub fn parse(text: &str) -> Parsed {
             continue;
         }
         if top == "VALARM" {
-            if let Some((a, action)) = alarm.as_mut() {
+            if let Some((a, action, raw)) = alarm.as_mut() {
+                raw.push(l.raw.clone());
                 match l.name.as_str() {
                     "TRIGGER" => {
                         if l.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")) {
@@ -397,18 +518,30 @@ pub fn parse(text: &str) -> Parsed {
             "DTSTART" => d.start = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones),
             "DTEND" => d.end = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones).map(|x| x.0),
             "DURATION" => d.duration = parse_duration(&l.value),
-            "RRULE" => d.ev.rrule = RRule::parse(&l.value),
+            "RRULE" => {
+                d.ev.rrule = RRule::parse(&l.value);
+                // a rule this program cannot repeat by (HOURLY...): the event shows on its own date, the rule stays
+                if d.ev.rrule.is_none() {
+                    d.keep(vec![l.raw.clone()]);
+                }
+            }
             "EXDATE" => d.exdates.extend(parse_dt_list(l, &zones)),
             "RDATE" => d.rdates.extend(parse_dt_list(l, &zones)),
             "RECURRENCE-ID" => d.ev.recurrence_id = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones).map(|x| x.0),
-            "STATUS" => d.cancelled = l.value.trim().eq_ignore_ascii_case("CANCELLED"),
+            "STATUS" => {
+                d.cancelled = l.value.trim().eq_ignore_ascii_case("CANCELLED");
+                if !d.cancelled {
+                    d.keep(vec![l.raw.clone()]);
+                }
+            }
             "COLOR" | "X-PLUME-COLOR" => d.ev.color = color_of(&l.value).or(d.ev.color.take()),
             "DTSTAMP" | "LAST-MODIFIED" => {
                 if let Some((t, _, _)) = parse_dt(&l.value, None, None, &zones) {
                     d.ev.stamp = d.ev.stamp.max(t);
                 }
             }
-            _ => {}
+            // attendees, categories, X- lines...: kept as they came
+            _ => d.keep(vec![l.raw.clone()]),
         }
     }
     // cancelled occurrences of a series become exceptions of the series
@@ -486,6 +619,7 @@ fn finish(d: Draft) -> Option<Event> {
         }
     }
     ev.alarms.sort();
+    ev.extra = d.extra;
     Some(ev)
 }
 
@@ -587,6 +721,12 @@ fn write_event(ev: &Event, series: Option<&Event>) -> String {
         put(format!("DESCRIPTION:{}", escape(&ev.title)));
         put(format!("TRIGGER:{}", format_duration(-a)));
         put("END:VALARM".into());
+    }
+    // the lines kept from the file; a rule kept as written only where this program has none (never twice)
+    for l in &ev.extra {
+        if safe_line(l) && !(names_a_rule(l) && (ev.rrule.is_some() || ev.recurrence_id.is_some())) {
+            put(l.clone());
+        }
     }
     put("END:VEVENT".into());
     s
@@ -728,6 +868,50 @@ END:VCALENDAR\r\n";
         assert_eq!(rid_of("s2"), Some(d0 + 7 * DAY));
     }
 
+    /// What this program does not model comes back as it was: properties with their parameters, folded lines, X- lines,
+    /// reminders it does not ring, parts it does not read, a rule it cannot repeat by; for a changed occurrence too.
+    /// Nothing kept can add a line, and the kept lines have a size limit.
+    #[test]
+    fn unknown_lines_are_written_back() {
+        let long = "x".repeat(150);
+        let text = format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VEVENT\r\nUID:k1\r\nDTSTART:20261115T100000Z\r\nDTEND:20261115T110000Z\r\nSUMMARY:Board\r\n\
+ATTENDEE;CN=\"Ann, B\";ROLE=REQ-PARTICIPANT:mailto:ann@example.com\r\nX-NOTE:{}\r\n {}\r\nCATEGORIES:Work,Plan\r\nSTATUS:TENTATIVE\r\n\
+BEGIN:VALARM\r\nACTION:NONE\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nEND:VALARM\r\n\
+BEGIN:X-THING\r\nX-A:1\r\nEND:X-THING\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:h1\r\nDTSTART:20261116T100000Z\r\nRRULE:FREQ=HOURLY;INTERVAL=2\r\nSUMMARY:Pills\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:s1\r\nDTSTART:20261116T100000Z\r\nRRULE:FREQ=DAILY\r\nSUMMARY:S\r\nX-SERIES:1\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:s1\r\nRECURRENCE-ID:20261117T100000Z\r\nDTSTART:20261117T120000Z\r\nSUMMARY:S late\r\nX-ONE:2\r\nEND:VEVENT\r\n\
+END:VCALENDAR\r\n",
+            &long[..70],
+            &long[70..]
+        );
+        let p = parse(&text);
+        let k1 = &p.events[0];
+        assert!(k1.extra.contains(&format!("X-NOTE:{long}")), "{:?}", k1.extra);
+        assert!(k1.extra.iter().any(|l| l.starts_with("ATTENDEE;CN=\"Ann, B\"")) && k1.extra.contains(&"STATUS:TENTATIVE".into()));
+        assert!(k1.alarms.is_empty() && k1.extra.contains(&"ACTION:NONE".into()) && k1.extra.contains(&"END:X-THING".into()));
+        assert!(p.events[1].rrule.is_none() && p.events[1].extra == ["RRULE:FREQ=HOURLY;INTERVAL=2"]);
+        let again = parse(&write("C", None, &p.events));
+        assert_eq!(again.events.iter().map(|e| &e.extra).collect::<Vec<_>>(), p.events.iter().map(|e| &e.extra).collect::<Vec<_>>());
+        assert_eq!(again.events[3].extra, ["X-ONE:2"]);
+        // nothing kept can start a line of its own
+        let mut ev = p.events[0].clone();
+        ev.extra.push("X-BAD:a\r\nDTSTART:19700101".into());
+        ev.extra.push("X-BAD2:a\rb".into());
+        let out = write("C", None, &[ev]);
+        assert!(!out.contains("X-BAD") && out.lines().all(|l| !l.starts_with("DTSTART:1970")));
+        // a bare CR inside a line of a file is not kept
+        let p = parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261115T100000Z\r\nX-CR:a\rDTEND:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        assert!(p.events[0].extra.is_empty());
+        // a size limit
+        let many: String = (0..2000).map(|i| format!("X-L{i}:{}\r\n", "y".repeat(60))).collect();
+        let p = parse(&format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m\r\nDTSTART:20261115T100000Z\r\n{many}END:VEVENT\r\nEND:VCALENDAR\r\n"));
+        let size: usize = p.events[0].extra.iter().map(|l| l.len() + 2).sum();
+        assert!(size <= EXTRA_MAX && size > EXTRA_MAX - 100, "{size}");
+    }
+
     #[test]
     fn lines_and_values() {
         assert_eq!(unfold("A:1\r\n  2\r\n\tthree\r\nB:x\n"), vec!["A:1 2three", "B:x"]);
@@ -749,6 +933,41 @@ END:VCALENDAR\r\n";
         assert_eq!(format_duration(DAY + 90), "P1DT1M30S");
         for d in [-600, 0, 3600, DAY, 7 * DAY, DAY + 3660] {
             assert_eq!(parse_duration(&format_duration(d)), Some(d));
+        }
+    }
+
+    /// Zones only described in the file (Exchange, club sites): summer and winter are right, north and south, and still
+    /// are once written in the calendar's own file and read again.
+    #[test]
+    fn zones_described_in_the_file_change_their_clocks() {
+        crate::tz::set_local_for_test(Zone::find("Europe/Paris").unwrap());
+        let file = |id: &str, std: (&str, &str, &str), day: (&str, &str, &str)| {
+            let part = |k: &str, (from, to, rest): (&str, &str, &str)| {
+                format!("BEGIN:{k}\r\nDTSTART:16010101T{}\r\nTZOFFSETFROM:{from}\r\nTZOFFSETTO:{to}\r\nRRULE:{}\r\nEND:{k}\r\n", &rest[..6], &rest[7..])
+            };
+            format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:{id}\r\n{}{}END:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Call\r\nDTSTART;TZID={id}:20260115T090000\r\nDTEND;TZID={id}:20260115T100000\r\nRRULE:FREQ=MONTHLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+                part("STANDARD", std),
+                part("DAYLIGHT", day)
+            )
+        };
+        let sofia = file(
+            "Customized Time Zone",
+            ("+0300", "+0200", "040000 FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10"),
+            ("+0200", "+0300", "030000 FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3"),
+        );
+        let hobart =
+            file("Club time", ("+1100", "+1000", "030000 FREQ=YEARLY;BYDAY=1SU;BYMONTH=4"), ("+1000", "+1100", "020000 FREQ=YEARLY;BYDAY=1SU;BYMONTH=10"));
+        for (text, jan, jul) in [(sofia, 7, 6), (hobart, 22, 23)] {
+            let one = parse(&text).events;
+            let two = parse(&write("T", None, &one)).events;
+            for evs in [one, two] {
+                let e = &evs[0];
+                let z = e.zone();
+                let at = |m: u32| Wall::from_naive(z.to_utc(Wall::new(Date::new(2026, m, 15), 9, 0, 0))).hour();
+                assert_eq!((at(1), at(7)), (jan, jul), "{}", e.tzid);
+                assert_eq!(Wall::from_naive(e.start).hour(), jan);
+            }
         }
     }
 }

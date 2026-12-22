@@ -9,6 +9,7 @@ mod paint;
 mod settings_view;
 
 use crate::{
+    annots::{self, Old},
     edit::{self, Annot, Field, FieldKind, FieldValue, Kind, OutlineItem, PageGeom},
     i18n::{fill, tr},
     render::{Job, LoadFail, Pixels, Renderer, Reply},
@@ -16,7 +17,7 @@ use crate::{
     text::{self, Found, PageText},
 };
 use lopdf::{Document, ObjectId};
-use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window, pt, rect};
+use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window, parts, pt, rect};
 use std::{
     any::Any,
     cell::Cell,
@@ -28,9 +29,9 @@ use std::{
 };
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
-pub const TITLE_H: f32 = 40.0;
-pub const BAR_H: f32 = 48.0;
-pub const SIDE_W: f32 = 212.0;
+pub const TITLE_H: f32 = parts::TITLE_H;
+pub const BAR_H: f32 = 60.0;
+pub const SIDE_W: f32 = parts::SIDEBAR_W;
 pub const THUMB_W: f32 = 112.0;
 pub const GAP: f32 = 14.0;
 pub const MARGIN: f32 = 24.0;
@@ -44,11 +45,49 @@ pub const TYPED: usize = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
     Hand,
+    /// Select text, to copy it.
+    Select,
     Highlight,
     Note,
     Ink,
     Text,
     Sign,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 7] = [Tool::Hand, Tool::Select, Tool::Highlight, Tool::Note, Tool::Ink, Tool::Text, Tool::Sign];
+
+    /// The key that takes it.
+    pub fn key(self) -> char {
+        match self {
+            Tool::Hand => 'H',
+            Tool::Select => 'V',
+            Tool::Highlight => 'M',
+            Tool::Note => 'N',
+            Tool::Ink => 'D',
+            Tool::Text => 'T',
+            Tool::Sign => 'S',
+        }
+    }
+
+    /// It changes the file.
+    pub fn edits(self) -> bool {
+        !matches!(self, Tool::Hand | Tool::Select)
+    }
+}
+
+/// Text selected on a page: its characters `a`..`b` (`a` is where the press was, so it can be after `b`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextSel {
+    pub page: usize,
+    pub a: usize,
+    pub b: usize,
+}
+
+impl TextSel {
+    pub fn range(&self) -> (usize, usize) {
+        (self.a.min(self.b), self.a.abs_diff(self.b))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +109,55 @@ pub enum Status {
 pub enum Undo {
     Annots(Vec<Annot>),
     Fields(HashMap<ObjectId, FieldValue>),
-    Doc(Box<Document>, Vec<Annot>, HashMap<ObjectId, FieldValue>),
+    /// The whole document before a change of its pages, and the size of its file (bytes).
+    Doc(Box<Document>, Vec<Annot>, HashMap<ObjectId, FieldValue>, usize),
+    /// The same, before a save wrote the annotations and the values into the document. Nothing changed on screen then:
+    /// undoing goes through it, on to the change before.
+    Saved(Box<Document>, Vec<Annot>, HashMap<ObjectId, FieldValue>, usize),
+    /// What the next save does with the file's protection.
+    Protect(Protect),
+}
+
+/// What the next save does with the file's protection (it is not a part of what undo gives back once saved).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Protect {
+    #[default]
+    Keep,
+    Remove,
+    /// A new password.
+    New(String),
+}
+
+/// A file as it was when read or written here: the time it was changed, its size.
+type Stamp = Option<(std::time::SystemTime, u64)>;
+
+fn stamp(p: &Path) -> Stamp {
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Two ways of writing the same file's place ("C:\\a.pdf" and "c:\\x\\..\\A.PDF", a short name, a link…).
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Undo steps kept per tab.
+pub const UNDO_STEPS: usize = 30;
+/// What the copies of the whole document kept for undo may weigh together (counted in bytes of the file): a big
+/// file keeps fewer steps, so memory never runs out.
+pub const UNDO_DOC_BYTES: usize = 384 << 20;
+
+/// Adds an undo step: at most `UNDO_STEPS`, and the oldest steps go while the document copies weigh more than
+/// `UNDO_DOC_BYTES` (the newest copy always stays).
+pub fn push_undo(undo: &mut Vec<Undo>, u: Undo) {
+    undo.push(u);
+    if undo.len() > UNDO_STEPS {
+        undo.remove(0);
+    }
+    let weight = |v: &[Undo]| v.iter().map(|u| if let Undo::Doc(_, _, _, n) | Undo::Saved(_, _, _, n) = u { *n } else { 0 }).sum::<usize>();
+    while weight(undo) > UNDO_DOC_BYTES && undo.iter().filter(|u| matches!(u, Undo::Doc(..) | Undo::Saved(..))).count() > 1 {
+        undo.remove(0);
+    }
 }
 
 pub struct Tab {
@@ -83,6 +170,10 @@ pub struct Tab {
     pub render_pw: Option<String>,
     /// The file's password: a saved copy is protected with it again.
     pub password: Option<String>,
+    /// A change of the protection, made by the next save.
+    pub protect: Protect,
+    /// The file on disk as this tab knows it (another program may change it meanwhile).
+    stamp: Stamp,
     pub doc: Option<Document>,
     /// lopdf could not read it: the pages show, but nothing can be changed.
     pub readonly: Option<String>,
@@ -96,7 +187,11 @@ pub struct Tab {
     pub fields: Vec<Field>,
     pub values: HashMap<ObjectId, FieldValue>,
     pub annots: Vec<Annot>,
+    /// The annotations already in the document.
+    pub old: Vec<Old>,
     pub undo: Vec<Undo>,
+    /// What was undone, the last one last; emptied by any new change.
+    pub redo: Vec<Undo>,
     pub dirty: bool,
     pub zoom: f32,
     pub fit: Fit,
@@ -120,6 +215,8 @@ impl Tab {
             bytes: Arc::new(bytes),
             render_pw: None,
             password: None,
+            protect: Protect::Keep,
+            stamp: None,
             doc: None,
             readonly: None,
             status: Status::Loading,
@@ -131,7 +228,9 @@ impl Tab {
             fields: Vec::new(),
             values: HashMap::new(),
             annots: Vec::new(),
+            old: Vec::new(),
             undo: Vec::new(),
+            redo: Vec::new(),
             dirty: false,
             zoom: 1.0,
             fit,
@@ -174,6 +273,90 @@ impl Tab {
     pub fn editable(&self) -> bool {
         self.doc.is_some() && self.status == Status::Ready
     }
+
+    /// A change is about to be made: how things are now is a step back, and what was undone is forgotten.
+    fn step(&mut self, u: Undo) {
+        self.redo.clear();
+        push_undo(&mut self.undo, u);
+    }
+
+    /// The document was written with what was being made in it: `written` takes its place.
+    fn saved(&mut self, written: Document) {
+        let (annots, values) = (std::mem::take(&mut self.annots), std::mem::take(&mut self.values));
+        let before = self.doc.replace(written);
+        // (an undo after it finds the document as it was, not the one that already holds the annotations)
+        if let Some(before) = before
+            && !(annots.is_empty() && values.is_empty())
+        {
+            push_undo(&mut self.undo, Undo::Saved(Box::new(before), annots, values, self.bytes.len()));
+        }
+        self.redo.clear();
+        self.undo.retain(|u| !matches!(u, Undo::Protect(_)));
+        match std::mem::take(&mut self.protect) {
+            Protect::Keep => {}
+            Protect::Remove => self.password = None,
+            Protect::New(p) => self.password = Some(p),
+        }
+        self.dirty = false;
+    }
+
+    /// The password the file is written with (None: none, or the file's own protection is written again as it was).
+    fn save_password(&self) -> Option<String> {
+        match &self.protect {
+            Protect::Keep => self.password.clone(),
+            Protect::Remove => None,
+            Protect::New(p) => Some(p.clone()),
+        }
+    }
+
+    /// The file on disk is no longer the one read (or written) here.
+    fn changed_outside(&self) -> bool {
+        let now = self.path.as_deref().and_then(stamp);
+        now.is_some() && now != self.stamp
+    }
+
+    /// Takes the last change back (or makes the one taken back again). Some(true): the document itself changed, its
+    /// pages are to be drawn again; None: there was nothing to take back.
+    fn take_back(&mut self, again: bool) -> Option<bool> {
+        let mut drawn = false;
+        loop {
+            let u = if again { self.redo.pop() } else { self.undo.pop() }?;
+            let size = self.bytes.len();
+            // (the protection is the file's as it is now, not as it was before a save that changed it)
+            let guard = self.doc.as_ref().and_then(|d| d.encryption_state.clone());
+            let now = match u {
+                Undo::Protect(p) => Undo::Protect(std::mem::replace(&mut self.protect, p)),
+                Undo::Annots(a) => Undo::Annots(std::mem::replace(&mut self.annots, a)),
+                Undo::Fields(v) => Undo::Fields(std::mem::replace(&mut self.values, v)),
+                Undo::Doc(doc, annots, values, _) => {
+                    drawn = true;
+                    let old = self.doc.replace(*doc)?;
+                    self.keep_guard(guard);
+                    Undo::Doc(Box::new(old), std::mem::replace(&mut self.annots, annots), std::mem::replace(&mut self.values, values), size)
+                }
+                Undo::Saved(doc, annots, values, _) => {
+                    drawn = true;
+                    self.doc = Some(*doc);
+                    self.keep_guard(guard);
+                    (self.annots, self.values) = (annots, values);
+                    continue;
+                }
+            };
+            if again {
+                push_undo(&mut self.undo, now);
+            } else {
+                push_undo(&mut self.redo, now);
+            }
+            self.dirty = true;
+            return Some(drawn);
+        }
+    }
+
+    fn keep_guard(&mut self, guard: Option<lopdf::EncryptionState>) {
+        if let Some(d) = self.doc.as_mut() {
+            d.encryption_state = guard;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,12 +370,19 @@ pub enum Hit {
     Btn(&'static str),
     Tool(Tool),
     Swatch(usize),
+    /// The pen's width; the size of the text (places in `INK_WIDTHS`, `TEXT_SIZES`).
+    Width(usize),
+    /// Highlight, underline or strike out.
+    Mark(usize),
+    TextSize(usize),
     PageBox,
     SideTab(u8),
     Thumb(usize),
     Outline(usize),
     Page(usize),
     Annot(usize),
+    /// An annotation already in the document (a place in `Tab::old`).
+    Old(usize),
     Handle(usize),
     Field(usize),
     SearchBox,
@@ -209,19 +399,72 @@ pub enum Hit {
     Choice(&'static str, usize),
     Toggle(&'static str),
     VScroll,
+    /// The scroll bar of the column of pages.
+    SideScroll,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Drag {
-    Pan { start: Pt, sx: f32, sy: f32 },
-    VScroll { start: f32, sy: f32 },
-    Thumb { from: usize, start: Pt, active: bool, to: usize },
-    Highlight { page: usize, a: (f32, f32), b: (f32, f32) },
-    Ink { page: usize, pts: Vec<(f32, f32)> },
-    TextBox { page: usize, a: (f32, f32), b: (f32, f32) },
-    Click { page: usize, at: (f32, f32) },
-    Move { i: usize, start: Pt, orig: [f32; 4] },
-    Resize { i: usize, start: Pt, orig: [f32; 4] },
+    /// `on`: the annotation of the document pressed; a click without a move selects it.
+    Pan {
+        start: Pt,
+        sx: f32,
+        sy: f32,
+        on: Option<usize>,
+    },
+    /// An annotation of the document being moved, by view points.
+    MoveOld {
+        i: usize,
+        start: Pt,
+        by: (f32, f32),
+    },
+    VScroll {
+        start: f32,
+        sy: f32,
+    },
+    SideScroll {
+        start: f32,
+        from: f32,
+    },
+    /// Text being selected, from this position on this page.
+    Select {
+        page: usize,
+        from: usize,
+    },
+    Thumb {
+        from: usize,
+        start: Pt,
+        active: bool,
+        to: usize,
+    },
+    Highlight {
+        page: usize,
+        a: (f32, f32),
+        b: (f32, f32),
+    },
+    Ink {
+        page: usize,
+        pts: Vec<(f32, f32)>,
+    },
+    TextBox {
+        page: usize,
+        a: (f32, f32),
+        b: (f32, f32),
+    },
+    Click {
+        page: usize,
+        at: (f32, f32),
+    },
+    Move {
+        i: usize,
+        start: Pt,
+        orig: [f32; 4],
+    },
+    Resize {
+        i: usize,
+        start: Pt,
+        orig: [f32; 4],
+    },
     Pad,
 }
 
@@ -230,7 +473,10 @@ pub enum Modal {
     Password {
         wrong: bool,
     },
-    ConfirmSave,
+    /// `changed`: another program changed the file since it was opened.
+    ConfirmSave {
+        changed: bool,
+    },
     ConfirmClose(usize),
     ConfirmQuit,
     Split,
@@ -242,6 +488,16 @@ pub enum Modal {
         i: usize,
         new: bool,
     },
+    /// The words of an annotation of the document.
+    OldText {
+        i: usize,
+    },
+    /// The file's password: set, changed or removed.
+    Protect {
+        step: Step,
+        wrong: bool,
+        first: String,
+    },
     Signature {
         strokes: Vec<Vec<(f32, f32)>>,
         pad: Rect,
@@ -250,6 +506,15 @@ pub enum Modal {
     Unprotected {
         then: Pending,
     },
+}
+
+/// Where setting a password is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The author restricted the file: their password first.
+    Owner,
+    New,
+    Again,
 }
 
 /// A save waiting for the person's answer about the file's protection.
@@ -282,74 +547,40 @@ pub struct Menu {
     pub field: Option<usize>,
     /// The first item shown, when they do not all fit (the wheel scrolls them).
     pub top: usize,
+    /// The item the arrow keys are on.
+    pub hot: Option<usize>,
 }
 
-/// Colors of Plume PDF: plume-ui's theme (the Plume look), with the accent of the app's icon. Only the paper of
-/// dark pages is Plume PDF's own (it matches the colors the render thread gives inverted pages).
+impl Menu {
+    fn new(x: f32, y: f32, items: Vec<(String, &'static str)>) -> Menu {
+        Menu { x, y, items, more: false, langs: false, field: None, top: 0, hot: None }
+    }
+}
+
+/// Colours of Plume PDF: plume-ui's theme (`skin`, for the shared controls), with the accent of the app's icon. Only
+/// the paper of dark pages is Plume PDF's own (it matches the colours the render thread gives inverted pages).
 #[derive(Clone)]
 pub struct Pal {
     pub dark: bool,
-    /// Window and title bar ground, sidebar.
-    pub chrome: Color,
-    pub side: Color,
-    /// The calm ground under the pages.
-    pub area: Color,
-    pub card: Color,
-    /// Hairlines (Theme::sep) and the hairline of raised controls (Theme::ring).
-    pub line: Color,
-    pub ring: Color,
-    pub t1: Color,
-    pub t2: Color,
-    pub t3: Color,
-    pub accent: Color,
-    pub on_accent: Color,
-    /// Buttons and fields at rest, hovered or raised, and hovered rows.
-    pub fill: Color,
-    pub fill2: Color,
-    pub hover: Color,
-    /// Toasts.
-    pub solid2: Color,
-    /// Title bar gradient (the toolbar continues `hdr2`).
-    pub hdr1: Color,
-    pub hdr2: Color,
-    pub close_hover: Color,
+    pub skin: plume_ui::Theme,
     pub paper_dark: Color,
 }
 
-/// The accent: the main color of Plume PDF's icon.
+/// The accent: the main colour of Plume PDF's icon.
 pub const ACCENT: u32 = 0xe5383b;
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
-        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT))));
-        Pal {
-            dark,
-            chrome: t.bg,
-            side: t.bg,
-            area: t.bg2,
-            card: t.card,
-            line: t.sep,
-            ring: t.ring,
-            t1: t.t1,
-            t2: t.t2,
-            t3: t.t3,
-            accent: t.accent,
-            on_accent: Color::hex(0xffffff),
-            fill: t.fill,
-            fill2: t.fill2,
-            hover: t.hover,
-            solid2: t.solid2,
-            hdr1: t.hdr1,
-            hdr2: t.hdr2,
-            close_hover: t.close_hover,
-            paper_dark: Color::hex(0x1e1e1e),
-        }
+        Pal { dark, skin: plume_ui::Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT)))), paper_dark: Color::hex(0x1e1e1e) }
     }
 }
 
 /// Annotation colors offered: highlight, ink and text.
 pub const HL_COLORS: [[f32; 3]; 4] = [[1.0, 0.86, 0.2], [0.55, 0.9, 0.45], [0.45, 0.8, 1.0], [1.0, 0.55, 0.75]];
 pub const INK_COLORS: [[f32; 3]; 4] = [[0.08, 0.2, 0.55], [0.1, 0.1, 0.1], [0.85, 0.15, 0.2], [0.1, 0.55, 0.3]];
+/// The pen's widths and the sizes of a text box, in points.
+pub const INK_WIDTHS: [f32; 3] = [1.0, 2.0, 5.0];
+pub const TEXT_SIZES: [f32; 4] = [9.0, 12.0, 16.0, 24.0];
 pub const NOTE_COLOR: [f32; 3] = [1.0, 0.83, 0.3];
 
 struct PixEntry {
@@ -381,12 +612,16 @@ pub struct App {
     pub pressed: Option<Hit>,
     pub drag: Option<Drag>,
     pub tool: Tool,
-    pub hl_color: usize,
-    pub ink_color: usize,
+    pub text_sel: Option<TextSel>,
     pub selected: Option<usize>,
+    /// The annotation of the document selected (a place in `Tab::old`).
+    pub selected_old: Option<usize>,
     pub side_tab: u8,
     pub side_scroll: f32,
     pub side_h: f32,
+    pub side_view: f32,
+    /// The page the column last brought into view, so that it follows the reading and not the wheel.
+    pub side_page: usize,
     pub thumb_rects: Vec<(usize, Rect)>,
     pub search_open: bool,
     pub query: String,
@@ -397,10 +632,18 @@ pub struct App {
     pub modal_text: String,
     pub menu: Option<Menu>,
     pub toast: Option<(String, Instant)>,
+    /// The tab in use closes once it is saved (the question asked when closing it).
+    close_after: bool,
+    /// What was undone, put aside while an annotation is held: only a real move forgets it.
+    redo_aside: Vec<Undo>,
     pub settings_open: bool,
+    pub settings_scroll: f32,
+    pub settings_h: f32,
     pub zoom_changed: Instant,
     pub dirty_flag: Rc<Cell<bool>>,
     pub force_close: Rc<Cell<bool>>,
+    /// Windows was told that unsaved changes hold back the end of the session (its reason is shown).
+    pub blocking: Rc<Cell<bool>>,
     pub log: Vec<String>,
     pub page_box_text: String,
     pub page_box: Rect,
@@ -442,7 +685,8 @@ impl App {
         let wic = gfx.wic.clone();
         let dirty_flag = Rc::new(Cell::new(false));
         let force_close = Rc::new(Cell::new(false));
-        install_hook(&win, dirty_flag.clone(), force_close.clone());
+        let blocking = Rc::new(Cell::new(false));
+        install_hook(&win, dirty_flag.clone(), force_close.clone(), blocking.clone());
         win.set_dark(dark);
         win.timer(TICK, Some(500));
         App {
@@ -468,12 +712,14 @@ impl App {
             pressed: None,
             drag: None,
             tool: Tool::Hand,
-            hl_color: 0,
-            ink_color: 0,
+            text_sel: None,
             selected: None,
+            selected_old: None,
             side_tab: 0,
             side_scroll: 0.0,
             side_h: 0.0,
+            side_view: 0.0,
+            side_page: usize::MAX,
             thumb_rects: Vec::new(),
             search_open: false,
             query: String::new(),
@@ -484,10 +730,15 @@ impl App {
             modal_text: String::new(),
             menu: None,
             toast: None,
+            close_after: false,
+            redo_aside: Vec::new(),
             settings_open: false,
+            settings_scroll: 0.0,
+            settings_h: 0.0,
             zoom_changed: Instant::now() - Duration::from_secs(5),
             dirty_flag,
             force_close,
+            blocking,
             log: Vec::new(),
             page_box_text: String::new(),
             page_box: Rect::default(),
@@ -523,7 +774,14 @@ impl App {
     }
 
     fn sync_dirty(&self) {
-        self.dirty_flag.set(self.tabs.iter().any(|t| t.dirty));
+        let dirty = self.tabs.iter().any(|t| t.dirty);
+        self.dirty_flag.set(dirty);
+        // everything saved: the end of the session is no longer held back
+        if !dirty && self.blocking.replace(false) {
+            unsafe {
+                let _ = windows::Win32::System::Shutdown::ShutdownBlockReasonDestroy(self.win.hwnd);
+            }
+        }
     }
 
     pub fn set_theme(&mut self) {
@@ -561,10 +819,11 @@ impl App {
     }
 
     pub fn open_path(&mut self, p: PathBuf, cx: &mut Cx) {
-        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(p.as_path())) {
+        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref().is_some_and(|q| same_file(q, &p))) {
             self.switch_to(i, cx);
             return;
         }
+        let seen = stamp(&p);
         let bytes = match std::fs::read(&p) {
             Ok(b) => b,
             Err(_) => {
@@ -576,6 +835,7 @@ impl App {
         let (fit, zoom) = self.default_fit();
         let mut t = Tab::new(Some(p.clone()), file_name(&p), bytes, ver, fit);
         t.zoom = zoom;
+        t.stamp = seen;
         if self.set.remember_page {
             t.restore = self.mem.pages.get(&Memory::key(&p)).copied().filter(|&n| n > 0);
         }
@@ -610,6 +870,9 @@ impl App {
         }
         self.cur = i;
         self.selected = None;
+        self.selected_old = None;
+        self.text_sel = None;
+        self.side_page = usize::MAX;
         self.menu = None;
         self.drag = None;
         let t = &self.tabs[i];
@@ -638,7 +901,8 @@ impl App {
                 let geoms = edit::geometries(&doc);
                 let outline = edit::outline(&doc);
                 let fields = edit::fields(&doc);
-                (doc, geoms, texts, outline, fields)
+                let old = annots::list(&doc);
+                (doc, geoms, texts, outline, fields, old)
             });
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -652,14 +916,14 @@ impl App {
     fn parsed(
         &mut self,
         ver: u64,
-        r: Result<(Document, Vec<PageGeom>, Vec<PageText>, Vec<OutlineItem>, Vec<Field>), edit::LoadError>,
+        r: Result<(Document, Vec<PageGeom>, Vec<PageText>, Vec<OutlineItem>, Vec<Field>, Vec<Old>), edit::LoadError>,
         text_only: bool,
         cx: &mut Cx,
     ) {
         let Some(i) = self.tabs.iter().position(|t| t.ver == ver) else { return };
         let t = &mut self.tabs[i];
         match r {
-            Ok((doc, geoms, texts, outline, fields)) => {
+            Ok((doc, geoms, texts, outline, fields, old)) => {
                 t.texts = texts;
                 t.texts_ready = true;
                 if !text_only {
@@ -667,12 +931,13 @@ impl App {
                     t.geoms = geoms;
                     t.outline = outline;
                     t.fields = fields;
+                    t.old = old;
                     t.readonly = None;
                 }
                 let n = t.texts.len();
                 self.note(format!("parsed ver {ver}: {n} pages"));
             }
-            Err(edit::LoadError::Password) => {}
+            Err(edit::LoadError::Password) => password_refused(t),
             Err(edit::LoadError::Other(e)) => {
                 t.readonly = Some(e.clone());
                 t.texts_ready = true;
@@ -1018,6 +1283,7 @@ impl App {
         }
         let old = t.ver;
         t.ver = ver;
+        self.text_sel = None;
         t.render_pw = None;
         // the fields are read again below: options shown for one of them would no longer match
         if self.menu.as_ref().is_some_and(|m| m.field.is_some()) {
@@ -1026,6 +1292,8 @@ impl App {
         t.geoms = edit::geometries(doc);
         t.outline = edit::outline(doc);
         t.fields = edit::fields(doc);
+        t.old = annots::list(doc);
+        self.selected_old = None;
         t.win_sizes.clear();
         t.texts_ready = false;
         t.found.clear();
@@ -1058,10 +1326,8 @@ impl App {
             Ok(()) => {
                 let annots = std::mem::take(&mut t.annots);
                 let vals = std::mem::take(&mut t.values);
-                t.undo.push(Undo::Doc(Box::new(before), annots, vals));
-                if t.undo.len() > 30 {
-                    t.undo.remove(0);
-                }
+                let size = t.bytes.len();
+                t.step(Undo::Doc(Box::new(before), annots, vals, size));
                 t.dirty = true;
                 self.selected = None;
                 self.reload_tab(cx);
@@ -1126,7 +1392,17 @@ impl App {
         edit::add_annots(&mut d, &t.annots)?;
         let values: Vec<(ObjectId, FieldValue)> = t.values.iter().map(|(k, v)| (*k, v.clone())).collect();
         edit::fill(&mut d, &values)?;
+        if t.protect != Protect::Keep {
+            // another password, or none: the file's own protection is not written again
+            d.encryption_state = None;
+        }
         Ok(d)
+    }
+
+    /// `d` written to `path`, as the tab's file is protected (`plain`: without any protection, as the person chose).
+    fn write_pdf(&self, d: &Document, path: &Path, plain: bool) -> edit::Res<()> {
+        let pw = self.tab().and_then(Tab::save_password).filter(|_| !plain);
+        if plain { edit::write_file(path, &edit::to_bytes_unprotected(d)?) } else { edit::save(d, path, pw.as_deref()) }
     }
 
     /// Saves the current tab to `path` (a copy, or the original after confirmation). The tab then shows that file.
@@ -1158,20 +1434,20 @@ impl App {
         if !self.protection_kept(&d, plain, Pending::Save(path.clone()), cx) {
             return false;
         }
-        let pw = self.tab().and_then(|t| t.password.clone());
         let mut d = d;
         if plain {
             // what is shown is what was written: no protection any more
             d.encryption_state = None;
         }
-        match edit::save_as(&d, &path, pw.as_deref(), plain) {
+        match self.write_pdf(&d, &path, plain) {
             Ok(()) => {
                 self.note(format!("saved {}", path.display()));
                 if let Some(t) = self.tab_mut() {
-                    t.doc = Some(d);
-                    t.annots.clear();
-                    t.values.clear();
-                    t.dirty = false;
+                    if plain {
+                        t.protect = Protect::Remove;
+                    }
+                    t.saved(d);
+                    t.stamp = stamp(&path);
                     t.name = file_name(&path);
                     t.path = Some(path.clone());
                 }
@@ -1179,9 +1455,14 @@ impl App {
                 self.mem.save();
                 self.reload_tab(cx);
                 self.say(fill(tr("Saved “{name}”."), &[&file_name(&path)]), cx);
+                // asked when closing: saved, the tab goes
+                if std::mem::take(&mut self.close_after) {
+                    self.close_tab(self.cur, true, cx);
+                }
                 true
             }
             Err(e) => {
+                self.close_after = false;
                 self.say(fill(tr("Could not save: {e}"), &[&e]), cx);
                 false
             }
@@ -1206,6 +1487,12 @@ impl App {
                         app.save_to(p, cx);
                     }
                 });
+            } else {
+                w.with(|h, _| {
+                    if let Some(app) = with_app(h) {
+                        app.close_after = false;
+                    }
+                });
             }
         });
     }
@@ -1221,7 +1508,7 @@ impl App {
         } else if !t.dirty {
             self.say(tr("No changes to save."), cx);
         } else {
-            self.modal = Some(Modal::ConfirmSave);
+            self.modal = Some(Modal::ConfirmSave { changed: t.changed_outside() });
             cx.repaint();
         }
     }
@@ -1310,10 +1597,7 @@ impl App {
         {
             return false;
         }
-        let r = self.finished_doc().and_then(|d| edit::extract(&d, pages)).and_then(|x| {
-            let pw = self.tab().and_then(|t| t.password.clone());
-            edit::save_as(&x, &path, pw.as_deref(), plain)
-        });
+        let r = self.finished_doc().and_then(|d| edit::extract(&d, pages)).and_then(|x| self.write_pdf(&x, &path, plain));
         match r {
             Ok(()) => {
                 self.say(fill(tr("Saved “{name}”."), &[&file_name(&path)]), cx);
@@ -1365,13 +1649,12 @@ impl App {
             }
         };
         let base = self.suggested_name("").trim_end_matches(".pdf").to_string();
-        let pw = self.tab().and_then(|t| t.password.clone());
         let r = self.finished_doc().and_then(|d| edit::split(&d, &ranges)).and_then(|parts| {
             for (part, (a, b)) in parts.iter().zip(&ranges) {
                 let label = if a == b { format!("{}", a + 1) } else { format!("{}-{}", a + 1, b + 1) };
                 // a free name: an earlier split or the user's own file of that name stays as it is
                 let path = edit::reserve_file(folder, &format!("{base} ({} {label})", tr("pages")))?;
-                if let Err(err) = edit::save_as(part, &path, pw.as_deref(), plain) {
+                if let Err(err) = self.write_pdf(part, &path, plain) {
                     let _ = std::fs::remove_file(&path);
                     return Err(err);
                 }
@@ -1408,12 +1691,17 @@ impl App {
         let pw = if Arc::ptr_eq(&bytes, &t.bytes) { t.render_pw.clone() } else { None };
         let (name, n) = (t.name.clone(), t.pages());
         let sender = self.win.sender();
+        let turn = self.set.turn_pages;
         cx.after(move |w| {
-            crate::print::run(w.hwnd, &name, bytes, pw, n, move |r| {
+            crate::print::run(w.hwnd, &name, bytes, pw, n, turn, move |r| {
                 sender.send(move |h, cx| {
                     if let Some(app) = with_app(h) {
                         match r {
-                            Ok(k) => app.say(fill(tr("{n} pages sent to the printer."), &[&k.to_string()]), cx),
+                            Ok(k) if k.missing.is_empty() => app.say(fill(tr("{n} pages sent to the printer."), &[&k.pages.to_string()]), cx),
+                            Ok(k) => {
+                                let words = tr("{n} pages sent to the printer. Not printed: {pages}.");
+                                app.say(fill(words, &[&k.pages.to_string(), &crate::print::page_list(&k.missing)]), cx);
+                            }
                             Err(e) => {
                                 app.note(format!("print: {e}"));
                                 app.say(fill(tr("Could not print: {e}"), &[&e]), cx);
@@ -1430,11 +1718,14 @@ impl App {
     fn push_undo_annots(&mut self) {
         if let Some(t) = self.tab_mut() {
             let snap = Undo::Annots(t.annots.clone());
-            t.undo.push(snap);
-            if t.undo.len() > 30 {
-                t.undo.remove(0);
-            }
+            t.step(snap);
         }
+    }
+
+    /// The same, before a drag that may move nothing (see `redo_aside`).
+    fn push_undo_drag(&mut self) {
+        self.redo_aside = self.tab_mut().map(|t| std::mem::take(&mut t.redo)).unwrap_or_default();
+        self.push_undo_annots();
     }
 
     pub fn add_annot(&mut self, a: Annot, cx: &mut Cx) -> usize {
@@ -1459,24 +1750,189 @@ impl App {
         cx.repaint();
     }
 
-    pub fn undo(&mut self, cx: &mut Cx) {
-        let Some(t) = self.tabs.get_mut(self.cur) else { return };
-        let Some(u) = t.undo.pop() else { return };
-        self.selected = None;
-        match u {
-            Undo::Annots(a) => t.annots = a,
-            Undo::Fields(v) => t.values = v,
-            Undo::Doc(doc, annots, values) => {
-                t.doc = Some(*doc);
-                t.annots = annots;
-                t.values = values;
-                self.reload_tab(cx);
+    // ───────────────────────── annotations of the document ─────────────────────────
+
+    pub fn delete_old(&mut self, i: usize, cx: &mut Cx) {
+        let Some((page, at, ok)) = self.tab().and_then(|t| t.old.get(i)).map(|o| (o.page, o.at, o.can_delete)) else { return };
+        if !ok {
+            self.say(tr("This annotation can't be changed."), cx);
+        } else if self.change(|d| annots::delete(d, page, at), cx) {
+            self.note(format!("annotation {at} of page {page} deleted"));
+        }
+    }
+
+    pub fn edit_old(&mut self, i: usize, cx: &mut Cx) {
+        let Some(o) = self.tab().and_then(|t| t.old.get(i)) else { return };
+        if !o.can_edit {
+            self.say(tr("This annotation can't be changed."), cx);
+            return;
+        }
+        self.modal_text = o.text.clone();
+        self.modal = Some(Modal::OldText { i });
+        self.edit_for = Some(EditFor::Modal);
+        self.edit_shown = None;
+        cx.repaint();
+    }
+
+    /// How far annotation `i` may go for a move of `by` view points: it stays on its page.
+    fn old_shift(&self, i: usize, by: (f32, f32)) -> (f32, f32) {
+        let Some((o, t)) = self.tab().and_then(|t| Some((t.old.get(i)?, t))) else { return (0.0, 0.0) };
+        let (w, h) = t.geom(o.page).size();
+        let hold = |at: f32, len: f32, room: f32, d: f32| if len >= room { d } else { (at + d).clamp(at.min(0.0), (room - len).max(at)) - at };
+        (hold(o.rect[0], o.rect[2], w, by.0), hold(o.rect[1], o.rect[3], h, by.1))
+    }
+
+    // ───────────────────────── password ─────────────────────────
+
+    fn set_protect(&mut self, p: Protect, cx: &mut Cx) {
+        let Some(t) = self.tab_mut() else { return };
+        let was = t.protect.clone();
+        t.step(Undo::Protect(was));
+        t.protect = p;
+        t.dirty = true;
+        self.sync_dirty();
+        cx.repaint();
+    }
+
+    /// The document has a protection to remove (its own, or one asked for since).
+    pub fn has_protection(&self) -> bool {
+        self.tab().is_some_and(|t| match &t.protect {
+            Protect::Keep => t.password.is_some() || t.doc.as_ref().is_some_and(|d| d.encryption_state.is_some()),
+            Protect::Remove => false,
+            Protect::New(_) => true,
+        })
+    }
+
+    pub fn open_protect(&mut self, cx: &mut Cx) {
+        let Some(t) = self.tab().filter(|t| t.editable()) else { return };
+        let free = t.doc.as_ref().is_none_or(|d| edit::may_unprotect(d, t.password.as_deref()));
+        self.protect_step(if free { Step::New } else { Step::Owner }, false, String::new(), cx);
+    }
+
+    fn protect_step(&mut self, step: Step, wrong: bool, first: String, cx: &mut Cx) {
+        self.modal = Some(Modal::Protect { step, wrong, first });
+        self.modal_text.clear();
+        self.edit_for = Some(EditFor::Modal);
+        self.edit_shown = None;
+        cx.repaint();
+    }
+
+    fn protect_next(&mut self, step: Step, first: String, cx: &mut Cx) {
+        let typed = self.modal_text.clone();
+        if typed.is_empty() {
+            return;
+        }
+        match step {
+            Step::Owner => {
+                let right = self.tab().and_then(|t| t.doc.as_ref()).is_some_and(|d| edit::may_unprotect(d, Some(&typed)));
+                self.protect_step(if right { Step::New } else { Step::Owner }, !right, String::new(), cx);
             }
+            Step::New => {
+                // a password this protection cannot hold is said now, not when saving
+                if let Err(e) = edit::to_bytes(&Document::with_version("1.7"), Some(&typed)) {
+                    self.note(format!("password refused: {e}"));
+                    self.say(tr("This password can't be used. Try letters, digits and signs of your keyboard."), cx);
+                    return;
+                }
+                self.protect_step(Step::Again, false, typed, cx);
+            }
+            Step::Again if typed != first => self.protect_step(Step::New, true, String::new(), cx),
+            Step::Again => {
+                self.set_protect(Protect::New(typed), cx);
+                self.close_modal(cx);
+                self.say(tr("The password will be set when you save."), cx);
+            }
+        }
+    }
+
+    pub fn undo(&mut self, cx: &mut Cx) {
+        self.take_back(false, cx);
+    }
+
+    pub fn redo(&mut self, cx: &mut Cx) {
+        self.take_back(true, cx);
+    }
+
+    fn take_back(&mut self, again: bool, cx: &mut Cx) {
+        let Some(drawn) = self.tab_mut().and_then(|t| t.take_back(again)) else { return };
+        self.selected = None;
+        if self.edit_for.is_some_and(|e| matches!(e, EditFor::Field(_))) {
+            self.edit_for = None;
+        }
+        if drawn {
+            self.reload_tab(cx);
+        }
+        self.sync_dirty();
+        cx.repaint();
+    }
+
+    // ───────────────────────── text selected ─────────────────────────
+
+    /// Where the view point `at` of `page` falls in its text.
+    fn caret(&self, page: usize, at: (f32, f32)) -> Option<usize> {
+        let t = self.tab()?;
+        let g = t.geom(page);
+        text::caret(t.texts.get(page)?.boxes.iter().map(|b| if b[2] > b[0] { g.view_rect(*b) } else { [0.0; 4] }), at)
+    }
+
+    /// The boxes of the text selected on page `i`, in view points.
+    pub fn sel_boxes(&self, i: usize) -> Vec<[f32; 4]> {
+        let (Some(sel), Some(t)) = (self.text_sel.filter(|s| s.page == i), self.tab()) else { return Vec::new() };
+        let g = t.geom(i);
+        let (start, len) = sel.range();
+        t.texts.get(i).map(|x| text::line_boxes(x, start, len).into_iter().map(|b| g.view_rect(b)).collect()).unwrap_or_default()
+    }
+
+    pub fn selected_text(&self) -> String {
+        let (Some(sel), Some(t)) = (self.text_sel, self.tab()) else { return String::new() };
+        let (start, len) = sel.range();
+        t.texts.get(sel.page).map(|x| x.chars.iter().skip(start).take(len).collect()).unwrap_or_default()
+    }
+
+    pub fn copy_selected(&mut self, cx: &mut Cx) {
+        let words = self.selected_text();
+        if !words.trim().is_empty() && self.win.copy_text(&words.replace('\n', "\r\n")) {
+            self.say(tr("Text copied"), cx);
+        }
+    }
+
+    /// Ctrl+A: all the text of the page being read.
+    fn select_page(&mut self, cx: &mut Cx) {
+        let page = self.current_page();
+        let n = self.tab().and_then(|t| t.texts.get(page)).map_or(0, |x| x.chars.len());
+        if n == 0 {
+            self.say(tr("No text"), cx);
+            return;
+        }
+        self.tool = Tool::Select;
+        self.text_sel = Some(TextSel { page, a: 0, b: n });
+        cx.repaint();
+    }
+
+    /// The document as the person takes a tool up: the signature is asked for if there is none.
+    pub fn take_tool(&mut self, t: Tool, cx: &mut Cx) {
+        if t.edits() && !self.tab().is_some_and(Tab::editable) {
+            return;
+        }
+        self.tool = t;
+        self.selected = None;
+        self.selected_old = None;
+        if t != Tool::Select {
+            self.text_sel = None;
+        }
+        if t == Tool::Sign && self.sig.is_none() {
+            self.open_signature_pad(cx);
         }
         cx.repaint();
     }
 
-    /// A highlight over the text under the dragged area (or the area itself where there is no text).
+    /// The kind and the colour of the marker (lines are drawn in the pen's colours, which show on white).
+    pub fn marker(&self) -> (Kind, [f32; 3]) {
+        let kind = Kind::MARKS[self.set.mark.min(2)];
+        (kind, if kind == Kind::Highlight { HL_COLORS[self.set.hl_color] } else { INK_COLORS[self.set.ink_color] })
+    }
+
+    /// A highlight (or a line) over the text under the dragged area (or the area itself where there is no text).
     pub fn make_highlight(&mut self, page: usize, a: (f32, f32), b: (f32, f32), cx: &mut Cx) -> bool {
         let area = [a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()];
         if area[2] < 3.0 && area[3] < 3.0 {
@@ -1499,16 +1955,8 @@ impl App {
         let y0 = boxes.iter().map(|b| b[1]).fold(f32::MAX, f32::min);
         let x1 = boxes.iter().map(|b| b[0] + b[2]).fold(f32::MIN, f32::max);
         let y1 = boxes.iter().map(|b| b[1] + b[3]).fold(f32::MIN, f32::max);
-        let a = Annot {
-            kind: Kind::Highlight,
-            page,
-            rect: [x0, y0, x1 - x0, y1 - y0],
-            boxes,
-            strokes: vec![],
-            text: words,
-            color: HL_COLORS[self.hl_color],
-            width: 1.0,
-        };
+        let (kind, color) = self.marker();
+        let a = Annot { kind, page, rect: [x0, y0, x1 - x0, y1 - y0], boxes, strokes: vec![], text: words, color, width: 1.0 };
         self.add_annot(a, cx);
         true
     }
@@ -1517,7 +1965,7 @@ impl App {
         if pts.len() < 2 {
             return false;
         }
-        let w = 2.0;
+        let w = self.set.ink_width;
         let (x0, x1) = pts.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
         let (y0, y1) = pts.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
         let (bw, bh) = ((x1 - x0).max(0.5), (y1 - y0).max(0.5));
@@ -1529,7 +1977,7 @@ impl App {
             boxes: vec![],
             strokes: vec![stroke],
             text: String::new(),
-            color: INK_COLORS[self.ink_color],
+            color: INK_COLORS[self.set.ink_color],
             width: w,
         };
         self.add_annot(a, cx);
@@ -1555,9 +2003,18 @@ impl App {
     pub fn place_text(&mut self, page: usize, a: (f32, f32), b: (f32, f32), cx: &mut Cx) {
         let mut r = [a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()];
         if r[2] < 24.0 || r[3] < 12.0 {
-            r = [a.0, a.1, 180.0, 40.0];
+            r = [a.0, a.1, 180.0f32.max(self.set.text_size * 14.0), 40.0];
         }
-        let an = Annot { kind: Kind::Text, page, rect: r, boxes: vec![], strokes: vec![], text: String::new(), color: INK_COLORS[self.ink_color], width: 12.0 };
+        let an = Annot {
+            kind: Kind::Text,
+            page,
+            rect: r,
+            boxes: vec![],
+            strokes: vec![],
+            text: String::new(),
+            color: INK_COLORS[self.set.ink_color],
+            width: self.set.text_size,
+        };
         let i = self.add_annot(an, cx);
         self.selected = Some(i);
         self.open_text_modal(Modal::TextBox { i, new: true }, cx);
@@ -1615,6 +2072,7 @@ impl App {
             self.selected = None;
         }
         self.modal = None;
+        self.close_after = false;
         if self.edit_for == Some(EditFor::Modal) {
             self.edit_for = None;
         }
@@ -1630,7 +2088,11 @@ impl App {
                     self.give_password(pw, cx);
                 }
             }
-            Modal::ConfirmSave => {
+            // changed by another program while the question was open: asked again, saying so
+            Modal::ConfirmSave { changed: false } if self.tab().is_some_and(Tab::changed_outside) => {
+                self.modal = Some(Modal::ConfirmSave { changed: true });
+            }
+            Modal::ConfirmSave { .. } => {
                 self.modal = None;
                 if let Some(p) = self.tab().and_then(|t| t.path.clone()) {
                     self.save_to(p, cx);
@@ -1670,10 +2132,23 @@ impl App {
                     && let Some(a) = t.annots.get_mut(i)
                 {
                     a.text = text;
+                    annots::grow(a);
                     t.dirty = true;
                 }
                 self.close_modal(cx);
             }
+            Modal::OldText { i } => {
+                let text = self.modal_text.trim_end().to_string();
+                self.close_modal(cx);
+                if let Some((page, at, kind, was)) = self.tab().and_then(|t| t.old.get(i)).map(|o| (o.page, o.at, o.kind.clone(), o.text.clone()))
+                    && was.trim_end() != text
+                {
+                    // (a text box without words is nothing)
+                    let empty = kind == "FreeText" && text.trim().is_empty();
+                    self.change(move |d| if empty { annots::delete(d, page, at) } else { annots::set_text(d, page, at, &text) }, cx);
+                }
+            }
+            Modal::Protect { step, first, .. } => self.protect_next(step, first, cx),
             Modal::Unprotected { then, .. } => {
                 self.modal = None;
                 match then {
@@ -1707,9 +2182,29 @@ impl App {
 
     pub fn modal_alt(&mut self, cx: &mut Cx) {
         match self.modal.clone() {
-            Some(Modal::ConfirmSave) => {
+            Some(Modal::ConfirmSave { .. }) => {
                 self.modal = None;
                 self.ask_save_as(cx);
+            }
+            // closing: saved in its file (the question named it), or in a new one when it has none
+            Some(Modal::ConfirmClose(i)) => {
+                self.modal = None;
+                if i != self.cur {
+                    self.switch_to(i, cx);
+                }
+                self.close_after = true;
+                match self.tab().and_then(|t| t.path.clone()) {
+                    Some(_) if self.tab().is_some_and(Tab::changed_outside) => self.modal = Some(Modal::ConfirmSave { changed: true }),
+                    Some(p) => {
+                        self.save_to(p, cx);
+                    }
+                    None => self.ask_save_as(cx),
+                }
+            }
+            Some(Modal::Protect { .. }) => {
+                self.set_protect(Protect::Remove, cx);
+                self.close_modal(cx);
+                self.say(tr("The password will be removed when you save."), cx);
             }
             Some(Modal::Signature { pad, .. }) => self.modal = Some(Modal::Signature { strokes: Vec::new(), pad }),
             _ => {}
@@ -1723,7 +2218,7 @@ impl App {
         let Some(f) = t.fields.get(i).filter(|f| !f.locked()) else { return };
         let id = f.id;
         let snap = Undo::Fields(t.values.clone());
-        t.undo.push(snap);
+        t.step(snap);
         t.values.insert(id, v);
         t.dirty = true;
         self.sync_dirty();
@@ -1749,11 +2244,21 @@ impl App {
                 }
             }
             (FieldKind::Combo | FieldKind::List, _) => self.open_choice_menu(i, cx),
-            _ => {
-                self.edit_for = Some(EditFor::Field(i));
-                self.edit_shown = None;
-            }
+            _ => self.open_field(i, cx),
         }
+    }
+
+    /// Opens text field `i` for typing, brought into view when it is not.
+    fn open_field(&mut self, i: usize, cx: &mut Cx) {
+        let Some((page, r)) = self.tab().and_then(|t| t.fields.get(i).map(|f| (f.page, t.geom(f.page).view_rect(f.rect)))) else { return };
+        let s = self.view_rect_screen(page, r);
+        let (top, bottom) = (self.view.y + 24.0, self.view.bottom() - 80.0);
+        if s.y < top || s.bottom() > bottom {
+            self.scroll_by(0.0, s.y - self.view.y - self.view.h * 0.35, cx);
+        }
+        self.edit_for = Some(EditFor::Field(i));
+        self.edit_shown = None;
+        cx.repaint();
     }
 
     /// The options of a drop-down list or a list box, under it.
@@ -1772,7 +2277,7 @@ impl App {
             Some(FieldValue::Choice(v)) => v.first().copied().unwrap_or(0),
             _ => 0,
         };
-        self.menu = Some(Menu { x: r.x, y: r.bottom() + 2.0, items, more: false, langs: false, field: Some(i), top });
+        self.menu = Some(Menu { field: Some(i), top, ..Menu::new(r.x, r.bottom() + 2.0, items) });
         cx.repaint();
     }
 
@@ -1870,17 +2375,26 @@ impl App {
             }
             Hit::TabClose(i) => self.close_tab(i, false, cx),
             Hit::NewTab => self.ask_open(cx),
-            Hit::Tool(t) => {
-                self.tool = if self.tool == t && t != Tool::Hand { Tool::Hand } else { t };
-                self.selected = None;
-                if self.tool == Tool::Sign && self.sig.is_none() {
-                    self.open_signature_pad(cx);
+            Hit::Tool(t) => self.take_tool(if self.tool == t { Tool::Hand } else { t }, cx),
+            Hit::Swatch(i) => {
+                match self.tool {
+                    Tool::Highlight if self.set.mark == 0 => self.set.hl_color = i.min(3),
+                    _ => self.set.ink_color = i.min(3),
                 }
+                self.set.save();
             }
-            Hit::Swatch(i) => match self.tool {
-                Tool::Highlight => self.hl_color = i,
-                _ => self.ink_color = i,
-            },
+            Hit::Mark(i) => {
+                self.set.mark = i.min(2);
+                self.set.save();
+            }
+            Hit::Width(i) => {
+                self.set.ink_width = INK_WIDTHS[i.min(INK_WIDTHS.len() - 1)];
+                self.set.save();
+            }
+            Hit::TextSize(i) => {
+                self.set.text_size = TEXT_SIZES[i.min(TEXT_SIZES.len() - 1)];
+                self.set.save();
+            }
             Hit::Btn(b) => self.button(b, p, cx),
             Hit::PageBox => {
                 self.page_box_text = (self.current_page() + 1).to_string();
@@ -1890,6 +2404,7 @@ impl App {
             Hit::SideTab(i) => {
                 self.side_tab = i;
                 self.side_scroll = 0.0;
+                self.side_page = usize::MAX;
             }
             Hit::Outline(i) => {
                 if let Some(page) = self.tab().and_then(|t| t.outline.get(i)).map(|o| o.page) {
@@ -1943,6 +2458,7 @@ impl App {
             Hit::Toggle(name) => {
                 match name {
                     "dark_pages" => self.set.dark_pages = !self.set.dark_pages,
+                    "turn_pages" => self.set.turn_pages = !self.set.turn_pages,
                     "remember_page" => self.set.remember_page = !self.set.remember_page,
                     _ => {}
                 }
@@ -1961,6 +2477,8 @@ impl App {
             "save_as" => self.ask_save_as(cx),
             "print" => self.print(cx),
             "undo" => self.undo(cx),
+            "redo" => self.redo(cx),
+            "copy_text" => self.copy_selected(cx),
             "sidebar" => {
                 self.set.sidebar = !self.set.sidebar;
                 self.set.save();
@@ -2000,24 +2518,31 @@ impl App {
             }
             "settings" => {
                 self.settings_open = !self.settings_open;
+                self.settings_scroll = 0.0;
                 self.menu = None;
             }
             "more" => {
+                let line = || (String::new(), "");
                 let mut items: Vec<(String, &'static str)> = vec![
                     (tr("Merge PDFs…").into(), "merge"),
                     (tr("Split into files…").into(), "split"),
                     (tr("Save pages as a new file…").into(), "extract"),
+                    line(),
                     (tr("Rotate left").into(), "rotate_l"),
                     (tr("Rotate right").into(), "rotate_r"),
                     (tr("Delete pages").into(), "delete_pages"),
+                    line(),
                     (tr("Save a copy…").into(), "save_as"),
                     (tr("Print…").into(), "print"),
+                    (tr("Password…").into(), "protect"),
+                    line(),
                     (tr("New signature…").into(), "new_signature"),
                 ];
                 if self.tab().is_none() {
                     items = vec![(tr("Merge PDFs…").into(), "merge"), (tr("New signature…").into(), "new_signature")];
                 }
-                self.menu = Some(Menu { x: p.x - 200.0, y: TITLE_H + BAR_H - 4.0, items, more: true, langs: false, field: None, top: 0 });
+                let r = self.hits.rect_of(|h| *h == Hit::Btn("more")).unwrap_or(rect(p.x, p.y, 0.0, 0.0));
+                self.menu = Some(Menu { more: true, ..Menu::new(r.x, r.bottom() + 6.0, items) });
             }
             "merge" => self.ask_merge(cx),
             "split" => {
@@ -2029,6 +2554,7 @@ impl App {
                     self.edit_shown = None;
                 }
             }
+            "protect" => self.open_protect(cx),
             "extract" => self.ask_extract(cx),
             "rotate_l" => self.rotate(-90, cx),
             "rotate_r" => self.rotate(90, cx),
@@ -2045,10 +2571,14 @@ impl App {
             "delete_annot" => {
                 if let Some(i) = self.selected {
                     self.remove_annot(i, cx);
+                } else if let Some(i) = self.selected_old {
+                    self.delete_old(i, cx);
                 }
             }
             "edit_annot" => {
-                if let Some(i) = self.selected {
+                if let Some(i) = self.selected_old {
+                    self.edit_old(i, cx);
+                } else if let Some(i) = self.selected {
                     match self.tab().and_then(|t| t.annots.get(i)).map(|a| a.kind) {
                         Some(Kind::Note) => self.open_text_modal(Modal::NoteText { i, new: false }, cx),
                         Some(Kind::Text) => self.open_text_modal(Modal::TextBox { i, new: false }, cx),
@@ -2089,35 +2619,64 @@ impl App {
                 let sy = self.tab().map(|t| t.sy).unwrap_or(0.0);
                 self.drag = Some(Drag::VScroll { start: p.y, sy });
             }
+            Some(Hit::SideScroll) => self.drag = Some(Drag::SideScroll { start: p.y, from: self.side_scroll }),
             Some(Hit::Thumb(i)) => self.drag = Some(Drag::Thumb { from: i, start: p, active: false, to: i }),
             Some(Hit::Handle(i)) => {
                 if let Some(orig) = self.tab().and_then(|t| t.annots.get(i)).map(|a| a.rect) {
-                    self.push_undo_annots();
+                    self.push_undo_drag();
                     self.drag = Some(Drag::Resize { i, start: p, orig });
                 }
             }
-            Some(Hit::Annot(i)) if matches!(self.tool, Tool::Hand | Tool::Sign) => {
+            Some(Hit::Old(i)) if self.tool == Tool::Hand => {
+                self.selected = None;
+                if clicks == 2 {
+                    self.selected_old = Some(i);
+                    self.edit_old(i, cx);
+                    self.pressed = None;
+                } else if self.selected_old == Some(i) && self.tab().and_then(|t| t.old.get(i)).is_some_and(|o| o.can_move) {
+                    self.drag = Some(Drag::MoveOld { i, start: p, by: (0.0, 0.0) });
+                } else {
+                    let (sx, sy) = self.tab().map(|t| (t.sx, t.sy)).unwrap_or_default();
+                    self.drag = Some(Drag::Pan { start: p, sx, sy, on: Some(i) });
+                }
+            }
+            Some(Hit::Annot(i)) if matches!(self.tool, Tool::Hand | Tool::Select | Tool::Sign) => {
+                self.selected_old = None;
                 self.selected = Some(i);
                 if clicks == 2 {
                     self.button("edit_annot", p, cx);
                     self.pressed = None;
                 } else if let Some(r) = self.tab().and_then(|t| t.annots.get(i)).map(|a| a.rect) {
-                    self.push_undo_annots();
+                    self.push_undo_drag();
                     self.drag = Some(Drag::Move { i, start: p, orig: r });
                 }
             }
-            Some(Hit::Page(_) | Hit::Annot(_) | Hit::Field(_)) | None if self.view.contains(p) && self.tab().is_some() => {
-                if matches!(h, Some(Hit::Field(_))) && self.tool == Tool::Hand {
+            Some(Hit::Page(_) | Hit::Annot(_) | Hit::Old(_) | Hit::Field(_)) | None if self.view.contains(p) && self.tab().is_some() => {
+                if matches!(h, Some(Hit::Field(_))) && !self.tool.edits() {
                     cx.repaint();
                     return;
                 }
                 self.selected = None;
+                self.selected_old = None;
                 let on = self.page_at(p);
                 let editable = self.tab().is_some_and(Tab::editable);
                 match (self.tool, on) {
                     (Tool::Hand, _) | (_, None) => {
                         let (sx, sy) = self.tab().map(|t| (t.sx, t.sy)).unwrap_or_default();
-                        self.drag = Some(Drag::Pan { start: p, sx, sy });
+                        self.drag = Some(Drag::Pan { start: p, sx, sy, on: None });
+                    }
+                    (Tool::Select, Some((page, at))) => {
+                        self.text_sel = None;
+                        match self.caret(page, at) {
+                            // two clicks: the word
+                            Some(i) if clicks == 2 => {
+                                let word = self.tab().and_then(|t| t.texts.get(page)).map(|x| text::word_at(&x.chars, i));
+                                self.text_sel = word.map(|(a, n)| TextSel { page, a, b: a + n });
+                            }
+                            Some(from) => self.drag = Some(Drag::Select { page, from }),
+                            None if self.tab().is_some_and(|t| t.texts_ready) => self.say(tr("No text"), cx),
+                            None => {}
+                        }
                     }
                     (_, Some(_)) if !editable => {
                         let msg = match self.tab().and_then(|t| t.readonly.clone()) {
@@ -2153,7 +2712,15 @@ impl App {
             (((p.x - r.x) / k).clamp(0.0, w), ((p.y - r.y) / k).clamp(0.0, h))
         };
         match d {
-            Drag::Pan { start, sx, sy } => {
+            Drag::MoveOld { i, start, .. } => {
+                let by = self.old_shift(i, ((p.x - start.x) / k, (p.y - start.y) / k));
+                self.drag = Some(Drag::MoveOld { i, start, by });
+            }
+            Drag::Pan { start, sx, sy, on } => {
+                if on.is_some() && (p.x - start.x).abs() + (p.y - start.y).abs() < 4.0 {
+                    return;
+                }
+                self.drag = Some(Drag::Pan { start, sx, sy, on: None });
                 let view = self.view;
                 if let Some(t) = self.tab_mut() {
                     t.sx = sx - (p.x - start.x);
@@ -2167,6 +2734,20 @@ impl App {
                     let ratio = t.content.1 / view.h.max(1.0);
                     t.sy = sy + (p.y - start) * ratio;
                     clamp_scroll(t, view.w, view.h);
+                }
+            }
+            Drag::SideScroll { start, from } => {
+                let k = self.side_h / self.side_view.max(1.0);
+                self.side_scroll = (from + (p.y - start) * k).clamp(0.0, (self.side_h - self.side_view).max(0.0));
+            }
+            Drag::Select { page, from } => {
+                if let Some(to) = self.caret(page, local(self, page)) {
+                    self.text_sel = (to != from).then_some(TextSel { page, a: from, b: to });
+                }
+                // held near the edge: the page goes on
+                let (up, down) = (p.y < self.view.y + 12.0, p.y > self.view.bottom() - 12.0);
+                if up || down {
+                    self.scroll_by(0.0, if up { -24.0 } else { 24.0 }, cx);
                 }
             }
             Drag::Thumb { from, start, active, .. } => {
@@ -2189,8 +2770,8 @@ impl App {
                 {
                     let (dx, dy) = ((p.x - start.x) / k, (p.y - start.y) / k);
                     a.rect = [orig[0] + dx, orig[1] + dy, orig[2], orig[3]];
-                    if a.kind == Kind::Highlight {
-                        // a highlight stays on its text
+                    if a.kind.is_mark() {
+                        // a mark stays on its text
                         a.rect = orig;
                     }
                     t.dirty = true;
@@ -2206,6 +2787,7 @@ impl App {
                     let h =
                         if matches!(a.kind, Kind::Signature | Kind::Ink) { w * orig[3] / orig[2].max(0.1) } else { (orig[3] + (p.y - start.y) / k).max(12.0) };
                     a.rect = [orig[0], orig[1], w, h];
+                    annots::grow(a);
                     t.dirty = true;
                 }
             }
@@ -2228,11 +2810,24 @@ impl App {
         cx.capture(false);
         if let Some(d) = self.drag.take() {
             match d {
-                Drag::Thumb { from, active: false, .. } => self.thumb_click(from, mods, cx),
+                Drag::Thumb { from, active: false, .. } => {
+                    // (the page pressed is the one in view: the column does not move under the pointer)
+                    self.thumb_click(from, mods, cx);
+                    self.side_page = self.current_page();
+                }
                 Drag::Thumb { from, active: true, to, .. } => {
                     let sel = self.tab().map(|t| t.sel.clone()).unwrap_or_default();
                     let moving = if sel.contains(&from) { sel } else { vec![from] };
                     self.move_pages(moving, to, cx);
+                }
+                Drag::Pan { on: Some(i), .. } => self.selected_old = Some(i),
+                Drag::MoveOld { i, by, .. } if by.0.abs() + by.1.abs() > 0.01 => {
+                    if let Some((page, at)) = self.tab().and_then(|t| t.old.get(i)).map(|o| (o.page, o.at))
+                        && self.change(|d| annots::shift(d, page, at, by), cx)
+                    {
+                        // still selected, where it went
+                        self.selected_old = self.tab().and_then(|t| t.old.iter().position(|o| (o.page, o.at) == (page, at)));
+                    }
                 }
                 Drag::Highlight { page, a, b } => {
                     self.make_highlight(page, a, b, cx);
@@ -2250,10 +2845,12 @@ impl App {
                 },
                 Drag::Move { i, orig, .. } | Drag::Resize { i, orig, .. } => {
                     // nothing moved: no undo step
+                    let redo = std::mem::take(&mut self.redo_aside);
                     if self.tab().and_then(|t| t.annots.get(i)).is_some_and(|a| a.rect == orig)
                         && let Some(t) = self.tab_mut()
                     {
                         t.undo.pop();
+                        t.redo = redo;
                     }
                     self.sync_dirty();
                 }
@@ -2302,8 +2899,24 @@ impl App {
     fn right_click(&mut self, p: Pt, cx: &mut Cx) {
         let h = self.hits.at(p).cloned();
         let items: Vec<(String, &'static str)> = match h {
+            Some(Hit::Old(i)) => {
+                (self.selected, self.selected_old) = (None, Some(i));
+                let Some(o) = self.tab().and_then(|t| t.old.get(i)) else { return };
+                let mut v = Vec::new();
+                if o.can_edit {
+                    v.push((tr("Edit text").to_string(), "edit_annot"));
+                }
+                if o.can_delete {
+                    v.push((tr("Delete").to_string(), "delete_annot"));
+                }
+                if v.is_empty() {
+                    self.say(tr("This annotation can't be changed."), cx);
+                    return;
+                }
+                v
+            }
             Some(Hit::Annot(i)) => {
-                self.selected = Some(i);
+                (self.selected, self.selected_old) = (Some(i), None);
                 let mut v = vec![(tr("Delete").to_string(), "delete_annot")];
                 if self.tab().and_then(|t| t.annots.get(i)).is_some_and(|a| matches!(a.kind, Kind::Note | Kind::Text)) {
                     v.insert(0, (tr("Edit text").to_string(), "edit_annot"));
@@ -2323,6 +2936,7 @@ impl App {
                     (tr("Delete pages").into(), "delete_pages"),
                 ]
             }
+            Some(Hit::Page(_)) if self.text_sel.is_some() => vec![(tr("Copy").into(), "copy_text")],
             Some(Hit::Page(_)) => vec![
                 (tr("Rotate left").into(), "rotate_l"),
                 (tr("Rotate right").into(), "rotate_r"),
@@ -2332,20 +2946,26 @@ impl App {
             ],
             _ => return,
         };
-        self.menu = Some(Menu { x: p.x, y: p.y, items, more: false, langs: false, field: None, top: 0 });
+        self.menu = Some(Menu::new(p.x, p.y, items));
         cx.repaint();
     }
 
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
+        if self.menu_key(vk, mods, cx) {
+            return;
+        }
         let page_h = self.view.h * 0.9;
         match (vk, mods.ctrl, mods.shift) {
-            (0x4F, true, _) => self.ask_open(cx),                                     // Ctrl+O
-            (0x53, true, false) => self.save(cx),                                     // Ctrl+S
-            (0x53, true, true) => self.ask_save_as(cx),                               // Ctrl+Shift+S
-            (0x50, true, _) => self.print(cx),                                        // Ctrl+P
-            (0x46, true, _) => self.open_search(cx),                                  // Ctrl+F
-            (0x5A, true, _) => self.undo(cx),                                         // Ctrl+Z
-            (0x57, true, _) | (0x73, true, _) => self.close_tab(self.cur, false, cx), // Ctrl+W, Ctrl+F4
+            (0x4F, true, _) => self.ask_open(cx),                                                                           // Ctrl+O
+            (0x53, true, false) => self.save(cx),                                                                           // Ctrl+S
+            (0x53, true, true) => self.ask_save_as(cx),                                                                     // Ctrl+Shift+S
+            (0x50, true, _) => self.print(cx),                                                                              // Ctrl+P
+            (0x46, true, _) => self.open_search(cx),                                                                        // Ctrl+F
+            (0x5A, true, false) => self.undo(cx),                                                                           // Ctrl+Z
+            (0x5A, true, true) | (0x59, true, _) => self.redo(cx),                                                          // Ctrl+Shift+Z, Ctrl+Y
+            (0x43, true, _) => self.copy_selected(cx),                                                                      // Ctrl+C
+            (0x41, true, _) if self.modal.is_none() && !self.settings_open && self.tab().is_some() => self.select_page(cx), // Ctrl+A
+            (0x57, true, _) | (0x73, true, _) => self.close_tab(self.cur, false, cx),                                       // Ctrl+W, Ctrl+F4
             (0x09, true, back) if !self.tabs.is_empty() => {
                 let n = self.tabs.len();
                 let i = if back { (self.cur + n - 1) % n } else { (self.cur + 1) % n };
@@ -2371,6 +2991,8 @@ impl App {
             (0x2E, _, _) => {
                 if let Some(i) = self.selected {
                     self.remove_annot(i, cx);
+                } else if let Some(i) = self.selected_old {
+                    self.delete_old(i, cx);
                 } else if self.tab().is_some_and(|t| !t.sel.is_empty()) {
                     self.delete_pages(cx);
                 }
@@ -2380,8 +3002,10 @@ impl App {
                     self.menu = None;
                 } else if self.modal.is_some() {
                     self.close_modal(cx);
-                } else if self.selected.is_some() {
-                    self.selected = None;
+                } else if self.selected.is_some() || self.selected_old.is_some() {
+                    (self.selected, self.selected_old) = (None, None);
+                } else if self.text_sel.is_some() {
+                    self.text_sel = None;
                 } else if self.tool != Tool::Hand {
                     self.tool = Tool::Hand;
                 } else if self.search_open {
@@ -2390,10 +3014,40 @@ impl App {
                     self.settings_open = false;
                 }
             }
-            (0x48, false, false) if !mods.alt => self.tool = Tool::Hand, // H
+            // a letter takes a tool
+            (k, false, false) if !mods.alt && self.modal.is_none() && !self.settings_open && self.tab().is_some() => {
+                if let Some(t) = Tool::ALL.into_iter().find(|t| t.key() as u16 == k) {
+                    self.take_tool(t, cx);
+                }
+            }
             _ => {}
         }
         cx.repaint();
+    }
+
+    /// A key while a menu is open: arrows, Home, End, Enter (Esc closes it, below). False: no menu, or not its key.
+    fn menu_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool {
+        let Some(m) = self.menu.as_mut().filter(|_| !mods.ctrl && !mods.alt) else { return false };
+        let real = |i: &usize| !m.items[*i].0.is_empty();
+        let n = m.items.len();
+        let from = m.hot.or(m.field.map(|_| m.top));
+        let to = match vk {
+            0x28 => (from.map_or(0, |i| i + 1)..n).find(real).or(from),
+            0x26 => (0..from.unwrap_or(n)).rev().find(real).or(from),
+            0x24 => (0..n).find(real),
+            0x23 => (0..n).rev().find(real),
+            0x0D | 0x20 => {
+                if let Some(i) = m.hot {
+                    let p = pt(m.x, m.y);
+                    self.act(Hit::Menu(i), p, cx);
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        m.hot = to;
+        cx.repaint();
+        true
     }
 
     fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx) {
@@ -2404,15 +3058,18 @@ impl App {
         if let Some(m) = self.menu.as_mut() {
             let step = (dy.abs() * 3.0).round().max(1.0) as usize;
             m.top = if dy > 0.0 { m.top.saturating_sub(step) } else { m.top + step };
+            m.hot = None;
             cx.repaint();
             return;
         }
         if self.settings_open {
+            self.settings_scroll = (self.settings_scroll - dy * 80.0).clamp(0.0, (self.settings_h - self.view.h).max(0.0));
+            cx.repaint();
             return;
         }
         let side = self.set.sidebar && p.x < SIDE_W && p.y > TITLE_H + BAR_H;
         if side {
-            let max = (self.side_h - (self.view.h)).max(0.0);
+            let max = (self.side_h - self.side_view).max(0.0);
             self.side_scroll = (self.side_scroll - dy * 80.0).clamp(0.0, max);
             cx.repaint();
             return;
@@ -2427,6 +3084,25 @@ impl App {
         } else {
             self.scroll_by(-dx * 90.0, -dy * 90.0, cx);
         }
+    }
+}
+
+/// The field Tab goes to from field `i`: the next one on show (the one before with `back`), when one types in it. None: it is
+/// a box or a list, which the keyboard's ring goes to like any control, or there is none.
+fn next_text_field(fields: &[Field], i: usize, back: bool) -> Option<usize> {
+    let n = fields.len();
+    let ok = |j: &usize| !fields[*j].locked();
+    let j = if back { (0..i.min(n)).rev().find(ok) } else { (i + 1..n).find(ok) }?;
+    (fields[j].kind == FieldKind::Text).then_some(j)
+}
+
+/// lopdf asks for a password the window does not have (Windows' engine may still show the pages): the file can be
+/// read but not changed, and says why; its search does not wait for a text that will not come. A document already
+/// read (with the password given since) stays as it is.
+fn password_refused(t: &mut Tab) {
+    if t.doc.is_none() {
+        t.readonly = Some(tr("it is protected by a password").to_string());
+        t.texts_ready = true;
     }
 }
 
@@ -2494,9 +3170,11 @@ impl Handler for App {
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
+            Some(Hit::Page(_) | Hit::Old(_)) if self.tool == Tool::Select => Cursor::Text,
+            Some(Hit::Old(_)) if self.tool != Tool::Hand => Cursor::Arrow,
             Some(Hit::Page(_)) | None => Cursor::Arrow,
             Some(Hit::Handle(_)) => Cursor::SizeWE,
-            Some(Hit::SearchBox | Hit::ModalField | Hit::Pad) => Cursor::Arrow,
+            Some(Hit::SearchBox | Hit::ModalField | Hit::Pad | Hit::Shade | Hit::VScroll | Hit::SideScroll) => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -2546,7 +3224,7 @@ impl App {
                     }
                 }
                 Some(EditFor::Modal) => {
-                    if !matches!(self.modal, Some(Modal::NoteText { .. } | Modal::TextBox { .. })) || mods.ctrl {
+                    if !matches!(self.modal, Some(Modal::NoteText { .. } | Modal::TextBox { .. } | Modal::OldText { .. })) || mods.ctrl {
                         self.modal_ok(cx);
                     }
                 }
@@ -2569,6 +3247,15 @@ impl App {
                 _ => self.edit_for = None,
             },
             Event::EditKey { vk: 0x72, mods } => self.next_found(mods.shift, cx),
+            // Tab in a form: the next field one types in (or the one before) opens at once
+            Event::EditKey { vk: 0x09, mods } if !mods.ctrl => {
+                if let Some(EditFor::Field(i)) = self.edit_for
+                    && let Some(next) = self.tab().and_then(|t| next_text_field(&t.fields, i, mods.shift))
+                {
+                    self.open_field(next, cx);
+                    cx.handled();
+                }
+            }
             Event::EditBlur => {
                 if matches!(self.edit_for, Some(EditFor::Field(_)) | Some(EditFor::PageBox)) {
                     self.edit_for = None;
@@ -2617,14 +3304,17 @@ impl App {
     }
 }
 
-/// Files dropped on the window, and closing with unsaved changes (asked first).
-fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>) {
+/// Files dropped on the window, and closing with unsaved changes (asked first). Signing out or shutting down with
+/// unsaved changes is held back too: Windows shows why, and the window asks the same question as when it is closed.
+fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>, blocking: Rc<Cell<bool>>) {
     use windows::Win32::{
         Foundation::LRESULT,
         UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
     };
     const WM_CLOSE: u32 = 0x0010;
     const WM_DROPFILES: u32 = 0x0233;
+    const WM_QUERYENDSESSION: u32 = 0x0011;
+    let hwnd = win.hwnd;
     unsafe { DragAcceptFiles(win.hwnd, true) };
     let sender = win.sender();
     win.set_hook(Some(Rc::new(move |msg, wp, _lp| match msg {
@@ -2648,6 +3338,22 @@ fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>) {
             });
             Some(LRESULT(0))
         }
+        WM_QUERYENDSESSION if dirty.get() && !force.get() => {
+            unsafe {
+                let _ = windows::Win32::System::Shutdown::ShutdownBlockReasonCreate(
+                    hwnd,
+                    &windows::core::HSTRING::from(tr("Some files have changes that are not saved.")),
+                );
+            }
+            blocking.set(true);
+            sender.send(|h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.modal = Some(Modal::ConfirmQuit);
+                    cx.repaint();
+                }
+            });
+            Some(LRESULT(0))
+        }
         WM_CLOSE if dirty.get() && !force.get() => {
             sender.send(|h, cx| {
                 if let Some(app) = with_app(h) {
@@ -2659,4 +3365,153 @@ fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>) {
         }
         _ => None,
     })));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A large file keeps fewer whole-document undo steps (memory stays bounded); a normal one keeps 30.
+    #[test]
+    fn undo_copies_of_a_big_file_are_bounded() {
+        let doc = Box::new(edit::sample(&["x"]));
+        let mut small = Vec::new();
+        for _ in 0..40 {
+            push_undo(&mut small, Undo::Doc(doc.clone(), vec![], HashMap::new(), 2 << 20));
+        }
+        assert_eq!(small.len(), UNDO_STEPS);
+        let mut big = Vec::new();
+        for k in 0..40 {
+            push_undo(&mut big, Undo::Annots(vec![]));
+            push_undo(&mut big, Undo::Doc(doc.clone(), vec![], HashMap::new(), 150 << 20));
+            let docs = big.iter().filter(|u| matches!(u, Undo::Doc(..))).count();
+            assert!(docs * (150 << 20) <= UNDO_DOC_BYTES, "step {k}: {docs} copies");
+            assert!(docs >= 1);
+        }
+        // larger than the whole allowance: the newest copy still stays (one step back is possible)
+        let mut huge = Vec::new();
+        for _ in 0..3 {
+            push_undo(&mut huge, Undo::Doc(doc.clone(), vec![], HashMap::new(), 1 << 30));
+        }
+        assert_eq!(huge.len(), 1);
+    }
+
+    /// Undo and redo, and a save in between: what was saved is never made twice in the document.
+    #[test]
+    fn undo_and_redo_go_through_a_save() {
+        let note = |text: &str| Annot {
+            kind: Kind::Note,
+            page: 0,
+            rect: [10.0, 10.0, 22.0, 20.0],
+            boxes: vec![],
+            strokes: vec![],
+            text: text.into(),
+            color: NOTE_COLOR,
+            width: 1.0,
+        };
+        let mut t = Tab::new(None, "a.pdf".into(), Vec::new(), 1, Fit::Width);
+        t.doc = Some(edit::sample(&["x"]));
+        assert_eq!(t.take_back(false), None);
+        for text in ["one", "two"] {
+            t.step(Undo::Annots(t.annots.clone()));
+            t.annots.push(note(text));
+        }
+        assert_eq!((t.take_back(false), t.annots.len()), (Some(false), 1));
+        assert_eq!((t.take_back(true), t.annots.len(), t.redo.len()), (Some(false), 2, 0));
+        // saved: both are in the document
+        let mut d = t.doc.clone().unwrap();
+        edit::add_annots(&mut d, &t.annots).unwrap();
+        t.saved(d);
+        assert!(!t.dirty && t.annots.is_empty());
+        let written = |t: &Tab| edit::read_annots(t.doc.as_ref().unwrap()).len();
+        assert_eq!(written(&t), 2);
+        // one step back: "two" is gone, "one" is there once (being made again, not in the document too)
+        assert_eq!(t.take_back(false), Some(true));
+        assert_eq!((t.annots.len(), written(&t), t.dirty), (1, 0, true));
+        assert_eq!((t.take_back(true), t.annots.len(), written(&t)), (Some(false), 2, 0));
+        // a new change forgets what was undone
+        t.take_back(false);
+        t.step(Undo::Annots(t.annots.clone()));
+        assert!(t.redo.is_empty() && t.take_back(true).is_none());
+    }
+
+    /// A new password is written by the next save, kept by the ones after it, and an undo does not bring the old one
+    /// back.
+    #[test]
+    fn a_password_set_stays_after_an_undo() {
+        let mut t = Tab::new(None, "a.pdf".into(), Vec::new(), 1, Fit::Width);
+        let first = edit::load(&edit::to_bytes(&edit::sample(&["x"]), Some("old")).unwrap(), Some("old")).unwrap();
+        assert!(first.encryption_state.is_some());
+        t.doc = Some(first);
+        t.password = Some("old".into());
+        t.step(Undo::Annots(vec![]));
+        t.step(Undo::Protect(Protect::Keep));
+        t.protect = Protect::New("new".into());
+        assert_eq!(t.save_password().as_deref(), Some("new"));
+        let mut d = t.doc.clone().unwrap();
+        d.encryption_state = None;
+        t.saved(d);
+        assert_eq!((t.save_password().as_deref(), &t.protect, t.undo.len()), (Some("new"), &Protect::Keep, 1));
+        t.take_back(false);
+        let bytes = edit::to_bytes(t.doc.as_ref().unwrap(), t.save_password().as_deref()).unwrap();
+        assert!(edit::load(&bytes, Some("new")).is_ok() && edit::load(&bytes, Some("old")).is_err());
+        // removed, then taken back before the save
+        t.step(Undo::Protect(t.protect.clone()));
+        t.protect = Protect::Remove;
+        assert_eq!(t.save_password(), None);
+        t.take_back(false);
+        assert_eq!(t.save_password().as_deref(), Some("new"));
+    }
+
+    /// P2 and P3: a file changed by another program is noticed, and two spellings of its place are one file.
+    #[test]
+    fn a_file_changed_outside_is_noticed_and_known_by_any_spelling() {
+        let dir = std::env::temp_dir().join(format!("plume-pdf-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let p = dir.join("Report.pdf");
+        std::fs::write(&p, b"one").unwrap();
+        let mut t = Tab::new(Some(p.clone()), "Report.pdf".into(), Vec::new(), 1, Fit::Width);
+        t.stamp = stamp(&p);
+        assert!(!t.changed_outside());
+        std::fs::write(&p, b"another version").unwrap();
+        assert!(t.changed_outside());
+        t.stamp = stamp(&p);
+        assert!(!t.changed_outside());
+        assert!(same_file(&p, &dir.join("sub").join("..").join("REPORT.PDF")));
+        std::fs::write(dir.join("Other.pdf"), b"one").unwrap();
+        assert!(!same_file(&p, &dir.join("Other.pdf")) && !same_file(&p, &dir.join("missing.pdf")));
+        // deleted meanwhile: nothing would be lost by writing it
+        std::fs::remove_file(&p).unwrap();
+        assert!(!t.changed_outside());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tab_goes_from_field_to_field() {
+        let fields = edit::fields(&edit::sample_form());
+        let texts: Vec<usize> = (0..fields.len()).filter(|&i| fields[i].kind == FieldKind::Text && !fields[i].locked()).collect();
+        assert!(!texts.is_empty());
+        for (i, f) in fields.iter().enumerate() {
+            for back in [false, true] {
+                let near = if back { (0..i).rev().find(|&j| !fields[j].locked()) } else { (i + 1..fields.len()).find(|&j| !fields[j].locked()) };
+                let want = near.filter(|j| texts.contains(j));
+                assert_eq!(next_text_field(&fields, i, back), want, "{} {back}", f.name);
+            }
+        }
+        assert_eq!(next_text_field(&[], 0, false), None);
+    }
+
+    /// A file lopdf will not open without a password the window was not given: read-only with the reason, not
+    /// "still opening" for ever; a document read since (with the password) stays editable.
+    #[test]
+    fn a_password_lopdf_asks_for_makes_the_tab_read_only() {
+        let mut t = Tab::new(None, "a.pdf".into(), Vec::new(), 1, Fit::Width);
+        t.status = Status::Ready;
+        password_refused(&mut t);
+        assert!(t.readonly.is_some() && t.texts_ready);
+        let mut t = Tab::new(None, "a.pdf".into(), Vec::new(), 1, Fit::Width);
+        t.doc = Some(edit::sample(&["x"]));
+        password_refused(&mut t);
+        assert!(t.readonly.is_none());
+    }
 }

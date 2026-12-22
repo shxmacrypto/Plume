@@ -8,6 +8,7 @@
 //   plume-cut.exe <files…>                the same as --add
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod captions;
 mod export;
 mod ffmpeg;
 mod i18n;
@@ -18,11 +19,14 @@ mod preview;
 mod project;
 mod render;
 mod settings;
+mod source;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod title;
 mod today;
 mod tools;
 mod ui;
+mod voice;
 
 use plume_ui::{Gfx, Pt, window};
 use std::{path::PathBuf, rc::Rc};
@@ -39,10 +43,11 @@ use windows::Win32::{
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP},
-        WindowsAndMessaging::WM_DROPFILES,
+        WindowsAndMessaging::{WM_CLOSE, WM_DROPFILES},
     },
 };
 
+const MARK: &str = "PlumeCutWindow";
 pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-cut-256.png");
 
 /// The logo for the title bar and the start screen (64 px).
@@ -90,7 +95,18 @@ fn main() {
     if let Some(code) = plume_defaults::switch(&plume_defaults::CUT, &raw) {
         std::process::exit(code);
     }
+    // --install-tools: FFmpeg, without a window (run by Plume Suite after it installed the app)
+    if let Some(code) = tools::command(&raw) {
+        std::process::exit(code);
+    }
     let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
+    // already open: it takes the files (one window per PC, so two never write the same project over each other)
+    if std::env::var_os("PLUME_CUT_TEST_PORT").is_none()
+        && let Some(w) = window::find(MARK)
+    {
+        w.send_text(&line);
+        return;
+    }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = OleInitialize(None);
@@ -109,10 +125,21 @@ fn main() {
     };
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark))).expect("window");
-    // files dropped from Explorer or Plume Media: on the timeline where they fall, elsewhere into the bin
+    win.mark(MARK);
+    // files dropped from Explorer or Plume Media: into the bin, and added at the end of their tracks when dropped on
+    // the timeline
     unsafe { DragAcceptFiles(win.hwnd, true) };
     let sender = win.sender();
     win.set_hook(Some(Rc::new(move |msg, wp, _lp| {
+        // closing when the project could not be saved: the window stays and asks first
+        if msg == WM_CLOSE {
+            let stay = win.with(|h, cx| ui::with_app(h).is_some_and(|app| app.ask_close(cx))).unwrap_or(false);
+            if stay && std::env::var_os("PLUME_CUT_NOACTIVATE").is_none() {
+                // (asked from the taskbar, perhaps: the question has to be seen)
+                win.bring_to_front();
+            }
+            return stay.then_some(LRESULT(0));
+        }
         if msg != WM_DROPFILES {
             return None;
         }

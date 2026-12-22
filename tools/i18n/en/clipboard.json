@@ -3,6 +3,101 @@
  "kind": "tr",
  "items": [
   {
+   "id": 126,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 127,
+   "en": "Could not open it",
+   "fr": "Ouverture impossible"
+  },
+  {
+   "id": 128,
+   "en": "Deleted",
+   "fr": "Supprimé"
+  },
+  {
+   "id": 129,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 130,
+   "en": "Today",
+   "fr": "Aujourd'hui"
+  },
+  {
+   "id": 131,
+   "en": "Yesterday",
+   "fr": "Hier"
+  },
+  {
+   "id": 132,
+   "en": "Earlier",
+   "fr": "Plus tôt"
+  },
+  {
+   "id": 133,
+   "en": "Hold to show it",
+   "fr": "Maintenir pour l'afficher"
+  },
+  {
+   "id": 134,
+   "en": "Kind",
+   "fr": "Type"
+  },
+  {
+   "id": 135,
+   "en": "Move down",
+   "fr": "Descendre"
+  },
+  {
+   "id": 136,
+   "en": "Move up",
+   "fr": "Monter"
+  },
+  {
+   "id": 137,
+   "en": "Open the link",
+   "fr": "Ouvrir le lien"
+  },
+  {
+   "id": 138,
+   "en": "Show in its folder",
+   "fr": "Montrer dans son dossier"
+  },
+  {
+   "id": 139,
+   "en": "Paste",
+   "fr": "Coller"
+  },
+  {
+   "id": 140,
+   "en": "Paste that line",
+   "fr": "Coller cette ligne"
+  },
+  {
+   "id": 141,
+   "en": "Pin",
+   "fr": "Épingler"
+  },
+  {
+   "id": 142,
+   "en": "Unpin",
+   "fr": "Désépingler"
+  },
+  {
+   "id": 143,
+   "en": "Plain text",
+   "fr": "Texte brut"
+  },
+  {
+   "id": 144,
+   "en": "Del",
+   "fr": "Suppr"
+  },
+  {
    "id": 0,
    "en": "1 day",
    "fr": "1 jour"
@@ -101,11 +196,6 @@
    "id": 19,
    "en": "Encrypt the history",
    "fr": "Chiffrer l'historique"
-  },
-  {
-   "id": 20,
-   "en": "Enter paste · Shift+Enter plain text · Del remove · Esc close",
-   "fr": "Entrée colle · Maj+Entrée texte brut · Suppr retire · Échap ferme"
   },
   {
    "id": 21,
@@ -340,12 +430,12 @@
   {
    "id": 67,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 68,
    "en": "Shortcut unavailable: pick another one in Settings",
-   "fr": "Raccourci indisponible : choisissez-en un autre dans les paramètres"
+   "fr": "Raccourci indisponible : choisissez-en un autre dans les réglages"
   },
   {
    "id": 69,
@@ -631,6 +721,156 @@
    "id": 125,
    "en": "Pinned ones too.",
    "fr": "Les épinglés aussi."
+  },
+  {
+   "id": 145,
+   "en": "Choose",
+   "fr": "Choisir"
+  },
+  {
+   "id": 146,
+   "en": "Choose none",
+   "fr": "Ne rien choisir"
+  },
+  {
+   "id": 147,
+   "en": "Choose several",
+   "fr": "En choisir plusieurs"
+  },
+  {
+   "id": 148,
+   "en": "Copy its text",
+   "fr": "Copier son texte"
+  },
+  {
+   "id": 149,
+   "en": "Copy together",
+   "fr": "Copier ensemble"
+  },
+  {
+   "id": 150,
+   "en": "Ctrl+Space",
+   "fr": "Ctrl+Espace"
+  },
+  {
+   "id": 151,
+   "en": "Esc",
+   "fr": "Échap"
+  },
+  {
+   "id": 152,
+   "en": "Everything is saved now",
+   "fr": "Tout est enregistré maintenant"
+  },
+  {
+   "id": 153,
+   "en": "Its text is copied",
+   "fr": "Son texte est copié"
+  },
+  {
+   "id": 154,
+   "en": "No text in this picture",
+   "fr": "Aucun texte dans cette image"
+  },
+  {
+   "id": 155,
+   "en": "Not saved",
+   "fr": "Pas enregistré"
+  },
+  {
+   "id": 156,
+   "en": "Not saved: is the disk full? It tries again by itself.",
+   "fr": "Pas enregistré : le disque est-il plein ? Nouvel essai automatique."
+  },
+  {
+   "id": 157,
+   "en": "Paste together",
+   "fr": "Coller ensemble"
+  },
+  {
+   "id": 158,
+   "en": "Pictures are pasted one at a time",
+   "fr": "Les images se collent une par une"
+  },
+  {
+   "id": 159,
+   "en": "Reading the text…",
+   "fr": "Lecture du texte…"
+  },
+  {
+   "id": 160,
+   "en": "The history could not be saved: is the disk full?",
+   "fr": "L'historique n'a pas pu être enregistré : le disque est-il plein ?"
+  },
+  {
+   "id": 161,
+   "en": "The picture could not be saved: is the disk full?",
+   "fr": "L'image n'a pas pu être enregistrée : le disque est-il plein ?"
+  },
+  {
+   "id": 162,
+   "en": "The text could not be read",
+   "fr": "Le texte n'a pas pu être lu"
+  },
+  {
+   "id": 163,
+   "en": "These keys write “{c}” on your keyboard: try others.",
+   "fr": "Ces touches écrivent « {c} » sur votre clavier : essayez-en d'autres."
+  },
+  {
+   "id": 164,
+   "en": "Use Ctrl or Alt with a letter, a digit or an F key.",
+   "fr": "Utilisez Ctrl ou Alt avec une lettre, un chiffre ou une touche F."
+  },
+  {
+   "id": 165,
+   "en": "Windows has no reader for your languages: add one in its language settings.",
+   "fr": "Windows ne sait pas lire vos langues : ajoutez-en une dans ses réglages de langue."
+  },
+  {
+   "id": 166,
+   "en": "{n} chosen",
+   "fr": "{n} choisis"
+  },
+  {
+   "id": 167,
+   "en": "lower case",
+   "fr": "minuscules"
+  },
+  {
+   "id": 168,
+   "en": "Link without trackers",
+   "fr": "Lien sans les traceurs"
+  },
+  {
+   "id": 169,
+   "en": "Nothing to change in it",
+   "fr": "Rien à y changer"
+  },
+  {
+   "id": 170,
+   "en": "On one line",
+   "fr": "Sur une seule ligne"
+  },
+  {
+   "id": 171,
+   "en": "Paste changed",
+   "fr": "Coller modifié"
+  },
+  {
+   "id": 172,
+   "en": "Tidy JSON",
+   "fr": "JSON mis en forme"
+  },
+  {
+   "id": 173,
+   "en": "UPPER CASE",
+   "fr": "MAJUSCULES"
+  },
+  {
+   "id": 174,
+   "en": "Make a snippet of it",
+   "fr": "En faire un extrait"
   }
  ]
 }

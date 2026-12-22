@@ -6,7 +6,7 @@ Object.assign(TXT.en, {
   'ct.new': 'New container', 'ct.edit': 'Edit container', 'ct.editB': 'Edit', 'ct.name': 'Name', 'ct.del': 'Delete container', 'ct.open': 'New tab',
   'ct.none': 'No container yet. Each container keeps its own cookies and sign-ins.', 'ct.sitesHelp': 'Right-click a tab in a container to always open its site there.',
   'ct.s1': 'Personal', 'ct.s2': 'Work', 'ct.s3': 'Shopping', 'ct.s4': 'Banking', 'ct.pick': 'Open a new tab in', 'ct.delNote': 'Its tabs go back to normal and its cookies are deleted at the next start.',
-  'pr.title': 'Privacy on this site', 'pr.block': 'Block trackers on this site', 'pr.blockSub': 'Turn off if the site does not work properly.', 'pr.abOff': 'Tracker blocking is off in Settings.',
+  'pr.title': 'Privacy on this site', 'pr.block': 'Block trackers on this site', 'pr.blockSub': 'Turn off if the site does not work properly.', 'pr.abOff': 'Tracker blocking is off in Settings.', 'pr.ubol': 'This switch also pauses uBlock Origin Lite on this site. The count is Plume’s own: uBlock Origin Lite blocks more.',
   'pr.https': 'Secure connection (HTTPS)', 'pr.http': 'Connection not secure', 'pr.blocked': 'Trackers blocked', 'pr.third': 'Other sites contacted',
   'pr.cookies': 'Cookies from this site', 'pr.perms': 'Permissions granted', 'pr.none': 'None', 'pr.wait': 'Analyzing the page…',
   'pr.perm.geolocation': 'Location', 'pr.perm.notifications': 'Notifications', 'pr.perm.camera': 'Camera', 'pr.perm.microphone': 'Microphone',
@@ -28,12 +28,12 @@ Object.assign(TXT.fr, {
   'ct.new': 'Nouveau conteneur', 'ct.edit': 'Modifier le conteneur', 'ct.editB': 'Modifier', 'ct.name': 'Nom', 'ct.del': 'Supprimer le conteneur', 'ct.open': 'Nouvel onglet',
   'ct.none': 'Aucun conteneur pour le moment. Chaque conteneur garde ses propres cookies et connexions.', 'ct.sitesHelp': "Clic droit sur un onglet d'un conteneur pour toujours y ouvrir son site.",
   'ct.s1': 'Personnel', 'ct.s2': 'Travail', 'ct.s3': 'Achats', 'ct.s4': 'Banque', 'ct.pick': 'Ouvrir un nouvel onglet dans', 'ct.delNote': 'Ses onglets redeviennent normaux et ses cookies sont supprimés au prochain démarrage.',
-  'pr.title': 'Confidentialité sur ce site', 'pr.block': 'Bloquer les traqueurs sur ce site', 'pr.blockSub': 'À couper si le site ne fonctionne pas bien.', 'pr.abOff': 'Le blocage des traqueurs est coupé dans les paramètres.',
+  'pr.title': 'Confidentialité sur ce site', 'pr.block': 'Bloquer les traqueurs sur ce site', 'pr.blockSub': 'À couper si le site ne fonctionne pas bien.', 'pr.abOff': 'Le blocage des traqueurs est coupé dans les réglages.', 'pr.ubol': 'Ce bouton met aussi uBlock Origin Lite en pause sur ce site. Le compteur est celui de Plume : uBlock Origin Lite bloque davantage.',
   'pr.https': 'Connexion sécurisée (HTTPS)', 'pr.http': 'Connexion non sécurisée', 'pr.blocked': 'Traqueurs bloqués', 'pr.third': 'Autres sites contactés',
   'pr.cookies': 'Cookies de ce site', 'pr.perms': 'Permissions accordées', 'pr.none': 'Aucune', 'pr.wait': 'Analyse de la page…',
   'pr.perm.geolocation': 'Position', 'pr.perm.notifications': 'Notifications', 'pr.perm.camera': 'Caméra', 'pr.perm.microphone': 'Micro',
-  'pr.more': '+{n} autres', 'pr.detail': 'Paramètres › Confidentialité › Rapport de confidentialité affiche les listes complètes.',
-  'pg2.gen': 'Générateur de mots de passe', 'pg2.copy': 'Copier', 'pg2.again': 'Nouveau mot de passe', 'pg2.opts': 'Longueur, symboles et phrase de passe : Paramètres › Confidentialité.',
+  'pr.more': '+{n} autres', 'pr.detail': 'Réglages › Confidentialité › Rapport de confidentialité affiche les listes complètes.',
+  'pg2.gen': 'Générateur de mots de passe', 'pg2.copy': 'Copier', 'pg2.again': 'Nouveau mot de passe', 'pg2.opts': 'Longueur, symboles et phrase de passe : Réglages › Confidentialité.',
   'pa.title': 'Santé des mots de passe', 'pa.check': 'Vérifier à nouveau', 'pa.leaks': 'Chercher les fuites', 'pa.leaksSub': "Utilise Have I Been Pwned : seuls 5 caractères d'une empreinte sont envoyés.",
   'pa.sum': '{w} faibles · {r} réutilisés · {l} divulgués', 'pa.sumNoLeak': '{w} faibles · {r} réutilisés', 'pa.weak': 'faible', 'pa.reused': 'réutilisé', 'pa.leaked': 'dans {n} fuites', 'pa.ok': 'Tous vos mots de passe ont l’air solides.',
   'pa.busy': 'Vérification…', 'pa.err': 'Vérification des fuites impossible (pas de connexion ?)',
@@ -87,7 +87,7 @@ function openContForm(o) {
   setTimeout(() => $('ctn')?.focus(), 40);
 }
 const contForm = () => `<h3>${t(CTF.c.id ? 'ct.edit' : 'ct.new')}</h3><div class="form" style="max-width:none"><label class="sr" for="ctn">${t('ct.name')}</label><input class="inp" id="ctn" maxlength="24" placeholder="${esc(t('ct.name'))}" value="${esc(CTF.c.name)}">`
-  + `<div class="sw2" role="radiogroup" aria-label="${esc(t('sp.color'))}" style="margin:12px 2px">${Object.keys(GC).map((k) => `<button style="--c:${GC[k]}" role="radio" aria-label="${k}" aria-checked="${CTF.c.color === k}" data-f="ct-col" data-v="${k}"></button>`).join('')}</div></div>`
+  + `<div class="sw2" role="radiogroup" aria-label="${esc(t('sp.color'))}" style="margin:12px 2px">${Object.keys(GC).map((k) => `<button style="--c:${GC[k]}" role="radio" aria-label="${esc(t('c.' + k))}" title="${esc(t('c.' + k))}" aria-checked="${CTF.c.color === k}" data-f="ct-col" data-v="${k}"></button>`).join('')}</div></div>`
   + (CTF.c.id ? `<p class="small2" style="margin:0 2px 8px">${t('ct.delNote')}</p>` : '')
   + `<div class="acts" style="margin-top:12px">${CTF.c.id ? `<button class="pill red" data-f="ct-del">${t(CTF.del ? 's.resetConfirm' : 'ct.del')}</button><span style="flex:1"></span>` : ''}<button class="pill" data-m="close-ov">${t('b.cancel')}</button><button class="pill pri" data-f="ct-save">${t(CTF.c.id ? 'b.save' : 'b.make')}</button></div>`;
 FX.click['ct-col'] = (el) => { CTF.c.name = $('ctn').value; CTF.c.color = el.dataset.v; renderPanel(); };
@@ -158,6 +158,7 @@ function privPop() {
   const sec = /^https:/.test(u);
   let h = `<h3 class="ph3">${t('pr.title')}</h3><p class="lead" style="margin:0 4px 6px">${esc(host(u))}</p>`
     + `<div class="opt"><div class="lbl"><b>${t('pr.block')}</b><span>${t(C().ab ? 'pr.blockSub' : 'pr.abOff')}</span></div>${sw2(ab, `data-f="pr-ab"${C().ab ? '' : ' disabled'}`, t('pr.block'))}</div>`
+    + (S.ubol && S.ubol.on && C().ab ? `<p class="small2">${t('pr.ubol')}</p>` : '')
     + prLine(sec ? 'lock' : 'open', t(sec ? 'pr.https' : 'pr.http'), '', sec ? 'ok' : 'bad');
   if (!r) return h + `<p class="small2">${t('pr.wait')}</p>`;
   const bl = (r.bl || []).map(([d, n]) => `<li><span>${esc(d)}</span>${prCo(d) ? `<small>${esc(prCo(d))}</small>` : ''}${n > 1 ? `<em>×${n}</em>` : ''}</li>`);
@@ -172,11 +173,11 @@ function privPop() {
 }
 FX.click['pr-ab'] = () => { send('ab-site'); setTimeout(prRefresh, 150); };
 
-/* ---------- #22 Générateur et audit, #23 fuites (Paramètres › Mots de passe) ---------- */
+/* ---------- #22 Générateur et audit, #23 fuites (Réglages › Mots de passe) ---------- */
 const PWG = { pw: '' }, PWA = { r: null, b: null, busy: false, err: false, n: -1 };
 window.pwGen = (p) => { PWG.pw = p; const el = $('pwgv'); if (el) { el.textContent = p; const m = $('pwgm'); if (m) m.style.width = (strength(p) + 1) * 20 + '%'; } else if (mode === 'set' && SET.sec === 'pw') renderSettings(true); };
 window.pwAuditRes = (r) => { PWA.r = r; if (mode === 'set' && SET.sec === 'pw') renderSettings(true); };
-window.pwBreach = (l) => { PWA.busy = false; PWA.err = l.length > 0 && l.every((x) => x.err); PWA.b = {}; l.forEach((x) => { if (!x.err) PWA.b[x.i] = x.n; }); if (mode === 'set' && SET.sec === 'pw') renderSettings(true); };
+window.pwBreach = (l) => { PWA.busy = false; if (!l) return; PWA.err = l.length > 0 && l.every((x) => x.err); PWA.b = {}; l.forEach((x) => { if (!x.err) PWA.b[x.i] = x.n; }); if (mode === 'set' && SET.sec === 'pw') renderSettings(true); };
 window.pwExtra = () => {
   const v = S.vault || {};
   let h = '';

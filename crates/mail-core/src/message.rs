@@ -361,6 +361,20 @@ pub fn addresses(field: &str) -> Vec<String> {
     out
 }
 
+/// An address as the servers know it: a domain written with accents goes by its other name (« xn--... »).
+pub fn on_the_wire(address: &str) -> String {
+    match address.rsplit_once('@') {
+        Some((user, host)) if !host.is_ascii() => {
+            let wide: Vec<u16> = host.encode_utf16().collect();
+            let mut out = vec![0u16; 512];
+            // SAFETY: both buffers live through the call, with their true lengths
+            let n = unsafe { windows::Win32::Globalization::IdnToAscii(Default::default(), &wide, Some(&mut out)) };
+            if n > 0 { format!("{user}@{}", String::from_utf16_lossy(&out[..n as usize])) } else { address.to_string() }
+        }
+        _ => address.to_string(),
+    }
+}
+
 /// Un texte d'en-tête : tel quel s'il est en ASCII, sinon sous la forme « =?UTF-8?B?...?= », par mots de 36 octets
 /// au plus pour que les lignes restent courtes.
 fn encoded(text: &str) -> String {
@@ -381,6 +395,14 @@ fn encoded(text: &str) -> String {
     words.join("\r\n ")
 }
 
+/// The name of a file as the standard wants it (RFC 2231): « filename*=UTF-8''%C3%A9t%C3%A9.pdf ». Too long for one
+/// line, it is left out: the other form of the name is there.
+fn starred(name: &str) -> String {
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"-._~!#$&+^`|".contains(&b);
+    let text: String = name.bytes().map(|b| if safe(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    if text.len() > 900 { String::new() } else { format!(";\r\n filename*=UTF-8''{text}") }
+}
+
 /// Un champ d'adresses pour l'en-tête : les noms qui ont des accents sont encodés, les adresses restent telles quelles.
 fn address_header(field: &str) -> String {
     pieces(field)
@@ -388,7 +410,7 @@ fn address_header(field: &str) -> String {
         .map(|piece| match (piece.rfind('<'), piece.rfind('>')) {
             (Some(a), Some(b)) if a < b => {
                 let name = &one_line(piece[..a].trim().trim_matches('"'), 200);
-                let address = &one_line(piece[a + 1..b].trim(), 320);
+                let address = &on_the_wire(&one_line(piece[a + 1..b].trim(), 320));
                 if name.is_empty() {
                     address.to_string()
                 } else if name.is_ascii() {
@@ -397,7 +419,7 @@ fn address_header(field: &str) -> String {
                     format!("{} <{address}>", encoded(name))
                 }
             }
-            _ => one_line(piece, 320),
+            _ => on_the_wire(&one_line(piece, 320)),
         })
         .collect::<Vec<_>>()
         .join(",\r\n ")
@@ -438,7 +460,7 @@ pub fn build_kept(draft: &Draft, now: i64, unique: u64) -> Vec<u8> {
 }
 
 fn write(draft: &Draft, now: i64, unique: u64, keep_bcc: bool) -> Vec<u8> {
-    let from = one_line(&draft.from, 320);
+    let from = on_the_wire(&one_line(&draft.from, 320));
     let domain = from.split_once('@').map_or("localhost", |(_, d)| d);
     let id = format!("{now:x}.{unique:016x}@{domain}");
     let mut head = String::new();
@@ -473,8 +495,9 @@ fn write(draft: &Draft, now: i64, unique: u64, keep_bcc: bool) -> Vec<u8> {
         let shown = file_name(name);
         // un nom à accents s'écrit deux fois : en clair pour les lecteurs récents, encodé pour les autres
         let file = if shown.is_ascii() { format!("\"{shown}\"") } else { format!("\"{}\"", encoded(&shown)) };
+        let plainly = if shown.is_ascii() { String::new() } else { starred(&shown) };
         head.push_str(&format!(
-            "--{boundary}\r\nContent-Type: application/octet-stream;\r\n name={file}\r\nContent-Disposition: attachment;\r\n filename={file}\r\nContent-Transfer-Encoding: base64\r\n\r\n{}",
+            "--{boundary}\r\nContent-Type: application/octet-stream;\r\n name={file}\r\nContent-Disposition: attachment;\r\n filename={file}{plainly}\r\nContent-Transfer-Encoding: base64\r\n\r\n{}",
             base64_lines(data)
         ));
     }
@@ -688,6 +711,29 @@ mod tests {
         assert_eq!(rfc5322_date(1_794_312_000), "Tue, 10 Nov 2026 12:00:00 +0000");
         assert_eq!(rfc5322_date(0), "Thu, 01 Jan 1970 00:00:00 +0000");
         assert_eq!(rfc5322_date(951_782_400), "Tue, 29 Feb 2000 00:00:00 +0000");
+    }
+
+    #[test]
+    fn names_with_accents_are_written_both_ways_and_domains_as_servers_know_them() {
+        let draft = Draft {
+            from: "sam@exemple.com".into(),
+            to: "Zoé <zoe@café.example>, bob@example.com".into(),
+            text: "x".into(),
+            files: vec![("été 100%.pdf".into(), b"abc".to_vec()), ("plan.pdf".into(), b"def".to_vec())],
+            ..Draft::default()
+        };
+        let raw = build(&draft, 1_794_312_000, 7);
+        let text = String::from_utf8(raw.clone()).unwrap();
+        assert!(text.contains(" filename*=UTF-8''%C3%A9t%C3%A9%20100%25.pdf\r\n") && text.contains(" filename=\"=?UTF-8?B?"), "{text}");
+        assert!(text.contains(" filename=\"plan.pdf\"\r\n"), "{text}");
+        assert!(text.contains("<zoe@xn--caf-dma.example>") && text.is_ascii(), "{text}");
+        // read back: the names as they were
+        let names: Vec<String> = parse(&raw).attachments.into_iter().map(|a| a.name).collect();
+        assert_eq!(names, ["été 100%.pdf", "plan.pdf"]);
+        assert_eq!((on_the_wire("a@b.c"), on_the_wire("odd")), ("a@b.c".into(), "odd".into()));
+        // (a name of 120 characters from Asia does not make a line too long for a server)
+        let long = Draft { files: vec![(format!("{}.pdf", "計".repeat(110)), vec![])], ..draft };
+        assert!(String::from_utf8(build(&long, 0, 0)).unwrap().lines().all(|l| l.len() < 998));
     }
 
     #[test]

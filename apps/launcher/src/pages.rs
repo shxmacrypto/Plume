@@ -788,7 +788,7 @@ pub fn search(q: &str, french: bool) -> Vec<(&'static Page, i32)> {
 /// words, or several typed words each starting one of its words. Not letters inside a word nor initials: with the
 /// words of eleven languages, those send everyday words of one language to pages of another ("der" is not "screen
 /// reader", "las" not "launch at startup").
-fn keyword_score(q: &str, kw: &str) -> Option<i32> {
+pub fn keyword_score(q: &str, kw: &str) -> Option<i32> {
     let s = score(q, kw).filter(|s| *s >= 500)?;
     let q = q.trim();
     let ws: Vec<&str> = words(kw).collect();
@@ -801,7 +801,7 @@ fn keyword_score(q: &str, kw: &str) -> Option<i32> {
 /// whole: then it beats a longer name it only starts ("update" is Windows Update, not Update history; "Tastatur" is
 /// Typing, not "Tastatur (Barrierefreiheit)"), but not a name typed whole. A keyword of another language than the
 /// launcher's counts a little less (`own`: the launcher's language, or the English and French words).
-fn keyword_total(s: i32, own: bool) -> i32 {
+pub fn keyword_total(s: i32, own: bool) -> i32 {
     match (s == 1000, own) {
         (true, true) => 910,
         (true, false) => 900,

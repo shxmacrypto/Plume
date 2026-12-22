@@ -171,6 +171,13 @@
    "fr": "Des réglages de performance mesurés pour Windows, chacun annulable en un clic."
   },
   {
+   "id": 93,
+   "field": "app",
+   "n": 1,
+   "en": "Capture an area of the screen, draw on it at once, copy or save it. Records videos too.",
+   "fr": "Capturez une zone de l'écran, dessinez dessus aussitôt, copiez ou enregistrez. Fait aussi des vidéos."
+  },
+  {
    "id": 24,
    "field": "installed",
    "n": 0,
@@ -182,7 +189,7 @@
    "field": "not_installed",
    "n": 0,
    "en": "Not installed",
-   "fr": "Pas installée"
+   "fr": "Pas installées"
   },
   {
    "id": 26,

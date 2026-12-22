@@ -1,6 +1,6 @@
 [package]
 name = "plume-drop"
-version.workspace = true
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Drop: send files, photos and links between this PC and a phone, by scanning a QR code."
@@ -31,6 +31,7 @@ windows = { version = "0.61", features = [
     "Win32_Networking_WinSock",
     "Win32_System_Com",
     "Win32_System_DataExchange",
+    "Win32_System_IO",
     "Win32_System_Ole",
     "Win32_System_Registry",
     "Win32_System_Time",

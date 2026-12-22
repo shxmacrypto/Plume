@@ -42,6 +42,12 @@ pub fn fill(s: &str, args: &[&str]) -> String {
     out
 }
 
+/// A text written in both languages where it is used.
+pub fn tf(en: &'static str, fr: &'static str) -> &'static str {
+    // (another language's translation first: the generated table knows these pairs by their English)
+    crate::i18n_more::tr(en).unwrap_or(if french() { fr } else { en })
+}
+
 pub fn tr(en: &'static str) -> &'static str {
     if let Some(t) = crate::i18n_more::tr(en) {
         return t;
@@ -58,7 +64,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "2FA codes" => "Codes 2FA",
         "2FA key read from the picture." => "Clé 2FA lue dans l'image.",
         "2FA key" => "Clé 2FA",
-        "A CSV file from Chrome, Edge, Firefox, Bitwarden or Plume Web" => "Un fichier CSV de Chrome, Edge, Firefox, Bitwarden ou Plume Web",
+        "A CSV file from a browser or another password manager" => "Un fichier CSV d'un navigateur ou d'un autre gestionnaire de mots de passe",
         "A CSV file of passwords" => "Un fichier CSV de mots de passe",
         "A Plume Passwords backup" => "Une sauvegarde de Plume Passwords",
         "A copy of the vault that opens with your master password" => "Une copie du coffre, qui s'ouvre avec votre mot de passe maître",
@@ -100,7 +106,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Could not read that file." => "Impossible de lire ce fichier.",
         "Could not read that picture." => "Impossible de lire cette image.",
         "Could not save the backup: {e}" => "Impossible d'enregistrer la sauvegarde : {e}",
-        "Could not save the vault: {e}" => "Impossible d'enregistrer le coffre : {e}",
         "Could not type into that window." => "Impossible de saisir dans cette fenêtre.",
         "Create vault" => "Créer le coffre",
         "Create your vault" => "Créez votre coffre",
@@ -110,7 +115,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Dark" => "Sombre",
         "Delete \u{201c}{name}\u{201d}?" => "Supprimer « {name} » ?",
         "Delete" => "Supprimer",
-        "Deleted." => "Supprimé.",
         "Digits (0-9)" => "Chiffres (0-9)",
         "Edit" => "Modifier",
         "Edited {d}" => "Modifié le {d}",
@@ -196,7 +200,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Restore" => "Restaurer",
         "Restore…" => "Restaurer…",
         "Reused passwords" => "Mots de passe réutilisés",
-        "Reused" => "Réutilisés",
         "Same password, {n} items" => "Même mot de passe, {n} éléments",
         "Save the backup" => "Enregistrer la sauvegarde",
         "Save" => "Enregistrer",
@@ -240,7 +243,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Unlock with Windows Hello" => "Déverrouiller avec Windows Hello",
         "Unlock your vault" => "Déverrouillez votre coffre",
         "Unlock" => "Déverrouiller",
-        "Unlock, and the login will be typed." => "Déverrouillez, et l'identifiant sera saisi.",
         "Unlocking…" => "Déverrouillage…",
         "Use at least 8 characters." => "Utilisez au moins 8 caractères.",
         "User name" => "Nom d'utilisateur",
@@ -275,6 +277,61 @@ fn fr(en: &str) -> Option<&'static str> {
         }
         "This vault needs a newer Plume Passwords." => "Ce coffre demande un Plume Passwords plus récent.",
         "{n} s" => "{n} s",
+        "1 item" => "1 élément",
+        "Automatic copies" => "Copies automatiques",
+        "Back in the vault." => "De retour dans le coffre.",
+        "Bin" => "Corbeille",
+        "Could not put the copy back." => "Impossible de remettre la copie.",
+        "Delete \u{201c}{name}\u{201d} for good?" => "Supprimer « {name} » pour toujours ?",
+        "Delete for good" => "Supprimer pour toujours",
+        "Deleted for good." => "Supprimé pour toujours.",
+        "Deleted {d}" => "Supprimé le {d}",
+        "Earlier passwords: {n}" => "Anciens mots de passe : {n}",
+        "Empty the bin" => "Vider la corbeille",
+        "Empty the bin?" => "Vider la corbeille ?",
+        "Everything is saved now." => "Tout est enregistré maintenant.",
+        "Go back to this copy" => "Revenir à cette copie",
+        "Go back…" => "Revenir…",
+        "It goes to the bin and stays there 30 days." => "Il va dans la corbeille et y reste 30 jours.",
+        "Moved to the bin." => "Mis à la corbeille.",
+        "None yet: one is made on the first change of each day." => "Aucune pour l'instant : une copie est faite au premier changement de chaque jour.",
+        "Not saved yet" => "Pas encore enregistré",
+        "Not saved yet ({e}). Keep Plume Passwords open: it tries again by itself." => {
+            "Pas encore enregistré ({e}). Laissez Plume Passwords ouvert : il réessaie tout seul."
+        }
+        "Not saved yet: try again now" => "Pas encore enregistré : réessayer maintenant",
+        "Nothing was changed: the copy could not be used." => "Rien n'a changé : la copie n'a pas pu servir.",
+        "Nothing was changed: the vault could not be saved ({e})." => "Rien n'a changé : le coffre n'a pas pu être enregistré ({e}).",
+        "On the first change of a day, the vault as it was is kept, encrypted. The last 10 stay on this PC." => {
+            "Au premier changement d'une journée, le coffre tel qu'il était est gardé, chiffré. Les 10 derniers restent sur ce PC."
+        }
+        "Put back" => "Remettre",
+        "Search, or choose one." => "Cherchez, ou choisissez-en un.",
+        "Still not saved. Is the disk full, or another program using the vault's file?" => {
+            "Toujours pas enregistré. Le disque est-il plein, ou une autre application utilise-t-elle le fichier du coffre ?"
+        }
+        "The bin is empty." => "La corbeille est vide.",
+        "The imported items are not saved yet. Keep the CSV file, and keep Plume Passwords open: it tries again by itself." => {
+            "Les éléments importés ne sont pas encore enregistrés. Gardez le fichier CSV et laissez Plume Passwords ouvert : il réessaie tout seul."
+        }
+        "The vault becomes what it was in the copy you choose. What it holds now is kept as a copy too, so you can come back." => {
+            "Le coffre redevient ce qu'il était dans la copie choisie. Ce qu'il contient maintenant est gardé aussi : vous pourrez y revenir."
+        }
+        "The vault is as it was in that copy. What it held before is now a copy too." => {
+            "Le coffre est comme dans cette copie. Ce qu'il contenait avant est maintenant une copie aussi."
+        }
+        "The vault was locked meanwhile. Unlock it and try again." => "Le coffre s'est verrouillé entre-temps. Déverrouillez-le et réessayez.",
+        "There is an automatic copy of a vault, made on {d}." => "Il y a une copie automatique d'un coffre, faite le {d}.",
+        "Until {d}" => "Jusqu'au {d}",
+        "Use this copy" => "Utiliser cette copie",
+        "What it holds cannot be brought back." => "Ce qu'elle contient ne pourra pas revenir.",
+        "What you delete stays here 30 days, then goes for good." => "Ce que vous supprimez reste ici 30 jours, puis disparaît pour toujours.",
+        "Windows Hello's copy of the key cannot be read" => "La copie de la clé pour Windows Hello est illisible",
+        "Your last changes are not saved yet. Quit again to leave without them." => {
+            "Vos derniers changements ne sont pas encore enregistrés. Quittez encore une fois pour partir sans eux."
+        }
+        "{a} writes “{c}” on your keyboard: {b} is used instead" => "{a} écrit « {c} » sur votre clavier : {b} le remplace",
+        "{n} items" => "{n} éléments",
         _ => return None,
     })
 }

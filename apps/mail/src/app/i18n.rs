@@ -8,7 +8,7 @@ pub enum Lang {
 
 impl Lang {
     /// « en », « fr » ; une autre langue de Plume (« es »…) : l'anglais pour base (ses textes viennent de
-    /// `i18n_more`) ; la langue de Windows pour tout le reste (« auto »).
+    /// `i18n_more`) ; celle de Plume Suite ou de Windows pour tout le reste (« auto »).
     pub fn parse(s: &str) -> Lang {
         // (the other languages follow the same choice: plume-ui `lang`)
         plume_ui::lang::choose(s);
@@ -16,11 +16,9 @@ impl Lang {
             "en" => Lang::En,
             "fr" => Lang::Fr,
             other if plume_ui::lang::Lang::parse(other).is_some() => Lang::En,
-            _ => {
-                // 0x0C : le français, dans les identifiants de langue de Windows
-                let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
-                if id & 0x3ff == 0x0c { Lang::Fr } else { Lang::En }
-            }
+            // (celle de Plume Suite, sinon de Windows : la même que le reste de Plume)
+            _ if plume_ui::lang::current() == plume_ui::lang::Lang::Fr => Lang::Fr,
+            _ => Lang::En,
         }
     }
 }
@@ -65,6 +63,7 @@ pub struct Strings {
     pub unread: (&'static str, &'static str),
     pub connecting: &'static str,
     pub syncing: &'static str,
+    #[allow(dead_code)] // (no longer shown; the generated tables still hold it)
     pub reading: &'static str,
     pub sending: &'static str,
     pub sent_ok: &'static str,
@@ -107,6 +106,7 @@ pub struct Strings {
     pub save_title: &'static str,
     pub all_files: &'static str,
     pub yesterday: &'static str,
+    #[allow(dead_code)] // (no longer shown; the generated tables still hold it)
     pub months: [&'static str; 12],
     pub wrote: &'static str,
     pub sign_in_refused: &'static str,
@@ -122,6 +122,7 @@ pub struct Strings {
     pub signature_placeholder: &'static str,
     pub signature_saved: &'static str,
     pub threads_on: &'static str,
+    #[allow(dead_code)] // (no longer shown; the generated tables still hold it)
     pub threads_off: &'static str,
     pub f_microsoft: &'static str,
     pub ms_sign_in: &'static str,

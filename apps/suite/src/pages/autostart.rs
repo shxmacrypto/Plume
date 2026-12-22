@@ -6,15 +6,17 @@ use super::{
     Page,
     autostart_core::{self as core, Conflict, Line},
     i18n::fill,
+    rows::{self, GROUP},
     tr,
 };
 use crate::{
     apps::{self, ALL, App, COUNT},
+    auto_update,
     card_menu::testing,
     startup,
-    ui::{Hub, SUITE_LOGO},
+    ui::{Hub, Id, SUITE_LOGO},
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, Font, parts, rect};
 use serde_json::{Value, json};
 use std::any::Any;
 
@@ -22,12 +24,14 @@ use std::any::Any;
 /// a shortcut's button (+ its line), the "Open" of a start-up the app manages alone (+ the app), the switch of a
 /// start that opens the app's window (+ the app).
 const SWITCH: u16 = 100;
+/// "Install updates by itself" (auto_update.rs).
+const AUTO: u16 = 1;
 const KEYS: u16 = 200;
 const OPEN: u16 = 300;
 const WINDOW: u16 = 400;
 
 /// An installed app that can start with Windows, and whether it does now. `window`: the start that opens its
-/// window (added from Plume Task), not one of its own.
+/// window (every app with no start of its own, and Plume FEx's window), not one of its own.
 #[derive(Clone, Debug)]
 struct Row {
     app: App,
@@ -53,18 +57,16 @@ impl Autostart {
     }
 
     /// Reads again what starts with Windows and the shortcuts (registry and settings files: on a thread).
-    /// `keep`: the starts that open a window stay listed even once switched off (until the page is shown again).
-    fn rescan(&mut self, hub: &mut Hub, keep: bool) {
-        // Plume Suite's own start, as the Run key says (it may have been added or removed in Plume Task)
+    fn rescan(&mut self, hub: &mut Hub) {
+        // Plume Suite's own start, as the Run key says (it may have been added or removed elsewhere)
         if hub.can_startup {
             hub.startup_on = startup::sync();
         }
         self.suite = hub.can_startup.then_some(hub.startup_on);
         let installed = hub.installed;
-        let kept: Vec<App> = if keep { self.rows.iter().filter(|r| r.window).map(|r| r.app).collect() } else { Vec::new() };
         let sender = hub.win.sender();
         std::thread::spawn(move || {
-            let (rows, keys) = scan(&installed, &kept);
+            let (rows, keys) = scan(&installed);
             super::later::<Autostart>(&sender, super::AUTOSTART, move |page, _, _| {
                 page.rows = rows;
                 page.keys = keys;
@@ -87,16 +89,16 @@ impl Autostart {
 }
 
 /// What starts with Windows and the shortcuts of the installed apps (in the order of the cards): each app's own
-/// start, then the start that opens its window when there is one (or when `kept`).
-fn scan(installed: &[bool; COUNT], kept: &[App]) -> (Vec<Row>, Vec<Line>) {
+/// start, then the start that opens its window, for every app that has no start of its own (on or off: any
+/// installed app can be made to start here).
+fn scan(installed: &[bool; COUNT]) -> (Vec<Row>, Vec<Line>) {
     let mut rows = Vec::new();
     for app in apps::SHOWN.iter().map(|&i| ALL[i]).filter(|a| installed[*a as usize]) {
         if core::entry(app).start.is_some() {
             rows.push(Row { app, on: core::starts(app), window: false });
         }
-        let on = core::starts_window(app);
-        if on || (kept.contains(&app) && core::opens_window(app)) {
-            rows.push(Row { app, on, window: true });
+        if core::opens_window(app) {
+            rows.push(Row { app, on: core::starts_window(app), window: true });
         }
     }
     (rows, core::shortcuts(installed, &core::run_has))
@@ -120,7 +122,11 @@ fn status(l: &Line, hub: &Hub) -> Option<(&'static str, Color, String)> {
 
 impl Page for Autostart {
     fn shown(&mut self, hub: &mut Hub, _cx: &mut Cx) {
-        self.rescan(hub, false);
+        self.rescan(hub);
+    }
+
+    fn intro(&self) -> &'static str {
+        tr("Choose which apps start when you sign in to Windows; what you turn off in Windows' settings shows as off here too.")
     }
 
     fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
@@ -128,151 +134,139 @@ impl Page for Autostart {
         self.suite = hub.can_startup.then_some(hub.startup_on);
         let top = y;
         let mut y = y;
-        let inner = w - 40.0;
-        // narrow: the buttons go under the texts rather than beside them
-        let narrow = w < 520.0;
-        let text_x = x + 20.0 + 32.0 + 14.0;
 
-        // ── what starts with Windows
-        if self.suite.is_some() || !self.rows.is_empty() {
-            let intro = tr("These apps start by themselves when you sign in to Windows. Each switch does the same as the one in the app.");
-            let intro_h = c.text_height(intro, inner, Font::Small);
-            // (Plume Suite first, then each app: logo, name, what it does, switch or button, and the number of
-            // its switch or button)
-            let mut lines: Vec<(Option<App>, String, &str, bool, u16)> = Vec::new();
-            if let Some(on) = self.suite {
-                lines.push((None, "Plume Suite".into(), tr("Shows what is new after an update, and tells you when one is out."), on, SWITCH + COUNT as u16));
+        // Plume Suite, then the apps that wait or work out of sight: what each one does then
+        let open = Btn::new(tr("Open"));
+        let ow = c.btn_w(&open);
+        let mut list: Vec<(Option<App>, String, &str, bool, u16)> = Vec::new();
+        if let Some(on) = self.suite {
+            let what = tr("Shows what is new after an update, and tells you when one is out.");
+            list.push((None, "Plume Suite".into(), what, on, SWITCH + COUNT as u16));
+            let what = tr(
+                "When Windows starts and no Plume app is open. Each update is checked before it is installed. Turned off, Plume Suite only tells you about it.",
+            );
+            list.push((None, tr("Install updates by itself").into(), what, on && auto_update::on(), AUTO));
+        }
+        for r in self.rows.iter().filter(|r| !r.window) {
+            let what = tr(core::entry(r.app).start_what);
+            if core::switchable(r.app) {
+                list.push((Some(r.app), r.app.name().into(), what, r.on, SWITCH + r.app as u16));
+            } else {
+                // (switched in the app itself: here, how it is, and the way there)
+                let state = if r.on { tr("Turned on") } else { tr("Turned off") };
+                list.push((Some(r.app), format!("{} · {state}", r.app.name()), what, r.on, OPEN + r.app as u16));
             }
-            for r in &self.rows {
-                let (what, n) = if r.window {
-                    (tr("Opens its window when you sign in."), WINDOW + r.app as u16)
-                } else if core::switchable(r.app) {
-                    (tr(core::entry(r.app).start_what), SWITCH + r.app as u16)
+        }
+        if !list.is_empty() {
+            y = c.group_title(x, y, w, tr("Starts with Windows"));
+            let own = |n: u16| (OPEN..WINDOW).contains(&n);
+            let rows: Vec<rows::Row> = list
+                .iter()
+                .map(|(app, name, what, _, n)| rows::Row {
+                    label: name,
+                    sub: what,
+                    keep: if own(*n) { ow } else { 42.0 },
+                    logo: Some(app.map_or(SUITE_LOGO, |a| a as usize)),
+                    ..Default::default()
+                })
+                .collect();
+            let (at, bottom) = rows::card(hub, c, x, y, w, &rows);
+            for ((_, name, _, on, n), (r, whole)) in list.iter().zip(at) {
+                if own(*n) {
+                    hub.btn(c, r.centered(ow, 32.0), &open, Some(Id::Page(*n)));
                 } else {
-                    (tr(core::entry(r.app).start_what), OPEN + r.app as u16)
-                };
-                lines.push((Some(r.app), r.app.name().into(), what, r.on, n));
-            }
-            let right_w = |c: &mut Canvas, n: u16| if (OPEN..WINDOW).contains(&n) { c.text_width(tr("Open"), Font::BodyBold) + 40.0 } else { 36.0 };
-            let mut heights = Vec::new();
-            for (_, _, what, _, n) in &lines {
-                let rw = right_w(c, *n);
-                let tw = if narrow && rw > 36.0 { w - 20.0 - (text_x - x) } else { w - 20.0 - (text_x - x) - rw - 16.0 };
-                let h = 22.0 + c.text_height(what, tw.max(60.0), Font::Small) + if narrow && rw > 36.0 { 42.0 } else { 0.0 };
-                heights.push((h.max(32.0), tw.max(60.0), rw));
-            }
-            let card_h = 20.0 + 26.0 + 6.0 + intro_h + 14.0 + heights.iter().map(|h| h.0 + 16.0).sum::<f32>() + 4.0;
-            hub.card(c, rect(x, y, w, card_h));
-            c.text(tr("Starts with Windows"), rect(x + 20.0, y + 20.0, inner, 26.0), Font::Large, t.t1, Align::Left);
-            c.text_block(intro, rect(x + 20.0, y + 52.0, inner, intro_h), Font::Small, t.t2);
-            let mut ry = y + 52.0 + intro_h + 14.0;
-            for (k, (app, name, what, on, n)) in lines.iter().enumerate() {
-                let (h, tw, rw) = heights[k];
-                if k > 0 {
-                    c.hline(x + 20.0, ry - 8.0, inner, t.sep);
+                    // the whole line switches
+                    hub.page_hit(whole, *n);
+                    hub.page_switch(c, r, name, *on, *n);
                 }
-                hub.logo(c, app.map_or(SUITE_LOGO, |a| a as usize), rect(x + 20.0, ry, 32.0, 32.0));
-                let own = (OPEN..WINDOW).contains(n);
-                let shown = if own { format!("{name} · {}", if *on { tr("Turned on") } else { tr("Turned off") }) } else { name.clone() };
-                c.text(&shown, rect(text_x, ry, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
-                c.text_block(what, rect(text_x, ry + 22.0, tw, h - 22.0), Font::Small, t.t2);
-                match *n {
-                    n if own => {
-                        let b = if narrow { rect(text_x, ry + h - 34.0, rw, 32.0) } else { rect(x + w - 20.0 - rw, ry, rw, 32.0) };
-                        hub.page_button(c, b, tr("Open"), false, Some(n));
-                    }
-                    n => {
-                        hub.toggle(c, x + w - 20.0 - 36.0, ry + 4.0, "", *on, n);
-                        // the whole line switches
-                        hub.page_hit(rect(x + 10.0, ry - 6.0, w - 20.0, h + 12.0), n);
-                    }
-                }
-                ry += h + 16.0;
             }
-            y += card_h + 14.0;
+            y = bottom + GROUP;
         }
 
-        // ── the keyboard shortcuts that work everywhere
+        // the others: their window opens, all the same way
+        let windows: Vec<Row> = self.rows.iter().filter(|r| r.window).cloned().collect();
+        if !windows.is_empty() {
+            y = rows::group(hub, c, x, y, w, tr("Open a window at sign-in"), "");
+            let rows: Vec<rows::Row> =
+                windows.iter().map(|r| rows::Row { label: r.app.name(), keep: 42.0, logo: Some(r.app as usize), low: true, ..Default::default() }).collect();
+            let (at, bottom) = rows::card(hub, c, x, y, w, &rows);
+            for (r, (at, whole)) in windows.iter().zip(at) {
+                let n = WINDOW + r.app as u16;
+                hub.page_hit(whole, n);
+                hub.page_switch(c, at, r.app.name(), r.on, n);
+            }
+            y = bottom + GROUP;
+        }
+
+        // the keyboard shortcuts that work everywhere: what they do, the keys, and where to change them
         if !self.keys.is_empty() {
-            let intro = tr("They work even when the app's window is not in front. Each app keeps its own: change them in the app.");
-            let intro_h = c.text_height(intro, inner, Font::Small);
-            let mut heights = Vec::new();
-            for l in &self.keys {
-                let label = button_label(l);
-                let bw = c.text_width(label, Font::BodyBold) + 40.0;
-                let tw = if narrow { w - 20.0 - (text_x - x) } else { w - 20.0 - (text_x - x) - bw - 16.0 }.max(60.0);
-                let what = fill(tr("{app}: {what}"), &[("app", l.app.name()), ("what", tr(l.what))]);
-                let what_h = c.text_height(&what, tw, Font::Small);
-                // the word, then its explanation after it or under it (as painted below)
-                let st_h = status(l, hub).map_or(0.0, |(word, _, s)| {
-                    let after = tw - (c.text_width(word, Font::SmallBold) + 18.0) - 8.0;
-                    6.0 + if c.text_width(&s, Font::Small) <= after { 22.0 } else { 24.0 + c.text_height(&s, tw, Font::Small) }
-                });
-                let h = 28.0 + 4.0 + what_h + st_h + if narrow { 42.0 } else { 0.0 };
-                heights.push((h.max(32.0), tw, bw, what, what_h));
-            }
-            let card_h = 20.0 + 26.0 + 6.0 + intro_h + 14.0 + heights.iter().map(|h| h.0 + 16.0).sum::<f32>() + 4.0;
-            hub.card(c, rect(x, y, w, card_h));
-            c.text(tr("Keyboard shortcuts that work everywhere"), rect(x + 20.0, y + 20.0, inner, 26.0), Font::Large, t.t1, Align::Left);
-            c.text_block(intro, rect(x + 20.0, y + 52.0, inner, intro_h), Font::Small, t.t2);
-            let mut ry = y + 52.0 + intro_h + 14.0;
+            let words = tr("They work even when the app's window is not in front. Each app keeps its own: change them in the app.");
+            y = rows::group(hub, c, x, y, w, tr("Keyboard shortcuts that work everywhere"), words);
             let keys = self.keys.clone();
-            for (k, l) in keys.iter().enumerate() {
-                let (h, tw, bw, what, what_h) = &heights[k];
-                if k > 0 {
-                    c.hline(x + 20.0, ry - 8.0, inner, t.sep);
-                }
-                hub.logo(c, l.app as usize, rect(x + 20.0, ry, 32.0, 32.0));
-                let st = status(l, hub);
-                // the keys, in a chip (its edge in the colour of a conflict)
-                let keys_text = l.keys.as_ref().map_or(l.raw.clone(), |k| k.label());
-                let kw = (c.text_width(&keys_text, Font::BodyBold) + 24.0).min(*tw);
-                let chip = rect(text_x, ry, kw, 28.0);
-                c.fill_round(chip, 8.0, t.fill);
-                if let Some((_, ink, _)) = st.as_ref().filter(|_| matches!(l.conflict, Conflict::Plume(_) | Conflict::Windows)) {
-                    c.stroke_round(chip, 8.0, *ink, 1.5);
-                }
-                c.text(&keys_text, chip, Font::BodyBold, if l.on { t.t1 } else { t.t3 }, Align::Center);
-                c.text_block(what, rect(text_x, ry + 32.0, *tw, *what_h), Font::Small, t.t2);
-                if let Some((word, ink, text)) = &st {
-                    let sy = ry + 32.0 + what_h + 6.0;
-                    let pw = c.text_width(word, Font::SmallBold) + 18.0;
-                    let pill = rect(text_x, sy + 1.0, pw, 20.0);
-                    c.fill_round(pill, 10.0, ink.fade(0.16));
-                    c.text(word, pill, Font::SmallBold, *ink, Align::Center);
-                    // the explanation after the word, or under it when the line is short
-                    let after = tw - pw - 8.0;
-                    if c.text_width(text, Font::Small) <= after {
-                        c.text(text, rect(text_x + pw + 8.0, sy, after, 22.0), Font::Small, t.t2, Align::Left);
-                    } else {
-                        let th = c.text_height(text, *tw, Font::Small);
-                        c.text_block(text, rect(text_x, sy + 24.0, *tw, th), Font::Small, t.t2);
-                    }
-                }
-                let b = if narrow { rect(text_x, ry + h - 34.0, *bw, 32.0) } else { rect(x + w - 20.0 - bw, ry, *bw, 32.0) };
-                hub.page_button(c, b, button_label(l), false, Some(KEYS + k as u16));
-                ry += h + 16.0;
+            let texts: Vec<(String, String, Option<Color>, String, f32, f32)> = keys
+                .iter()
+                .map(|l| {
+                    let what = fill(tr("{app}: {what}"), &[("app", l.app.name()), ("what", tr(l.what))]);
+                    let st = status(l, hub);
+                    let bg = if t.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) };
+                    let loud = matches!(l.conflict, Conflict::Plume(_) | Conflict::Windows);
+                    let ink = st.as_ref().filter(|_| loud).map(|s| parts::readable(s.1, bg));
+                    let sub = st.map_or(String::new(), |(word, _, text)| format!("{word} · {text}"));
+                    let chip = l.keys.as_ref().map_or(l.raw.clone(), |k| k.label());
+                    let kw = c.text_width(&chip, Font::BodyBold).ceil() + 20.0;
+                    (what, sub, ink, chip, kw, c.btn_w(&Btn::new(button_label(l))))
+                })
+                .collect();
+            let widest = texts.iter().map(|x| x.5).fold(0.0, f32::max);
+            let rows: Vec<rows::Row> = keys
+                .iter()
+                .zip(&texts)
+                .map(|(l, (what, sub, ink, _, kw, _))| rows::Row {
+                    label: what,
+                    sub,
+                    ink: *ink,
+                    keep: kw + 10.0 + widest,
+                    logo: Some(l.app as usize),
+                    ..Default::default()
+                })
+                .collect();
+            let (at, bottom) = rows::card(hub, c, x, y, w, &rows);
+            for (k, (l, (_, _, ink, chip, kw, _))) in keys.iter().zip(&texts).enumerate() {
+                let r = at[k].0;
+                let r = r.centered(r.w, 32.0);
+                // the keys in a small frame (its edge in the colour of a conflict)
+                let key = rect(r.x, r.y + 2.0, *kw, 28.0);
+                c.fill_round(key, 8.0, t.fill);
+                c.stroke_round(key, 8.0, ink.unwrap_or(t.ring), 1.0);
+                c.text(chip, key, Font::BodyBold, if l.on { t.t1 } else { t.t3 }, Align::Center);
+                let b = Btn::new(button_label(l)).named(rows[k].label);
+                hub.btn(c, rect(r.x + kw + 10.0, r.y, widest, 32.0), &b, Some(Id::Page(KEYS + k as u16)));
             }
-            y += card_h + 14.0;
+            y = bottom + GROUP;
         }
 
-        // ── nothing at all
+        // nothing at all
         if self.loaded && self.rows.is_empty() && self.keys.is_empty() {
             let text = tr(
                 "None of the apps you have installed starts with Windows or has a shortcut that works everywhere. Launcher, Clipboard, Passwords, Notepad and a few others do.",
             );
-            let th = c.text_height(text, inner, Font::Small);
-            let card_h = 20.0 + 26.0 + 6.0 + th + 20.0;
-            hub.card(c, rect(x, y, w, card_h));
-            c.text(tr("Nothing starts by itself"), rect(x + 20.0, y + 20.0, inner, 26.0), Font::Large, t.t1, Align::Left);
-            c.text_block(text, rect(x + 20.0, y + 52.0, inner, th), Font::Small, t.t2);
-            y += card_h + 14.0;
+            y = c.empty(rect(x, y, w, 300.0), &crate::frame::ic::START, tr("Nothing starts by itself"), text) + GROUP;
         }
-        (y - top - 14.0).max(0.0)
+        (y - top - GROUP).max(0.0)
     }
 
     fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx) {
         match n {
+            AUTO if hub.can_startup => {
+                let on = !(hub.startup_on && auto_update::on());
+                super::set_setting(auto_update::SETTING, on.into());
+                // (it happens when Plume Suite starts with Windows)
+                if on && !hub.startup_on {
+                    hub.startup_on = true;
+                    startup::set(true);
+                    self.suite = Some(true);
+                }
+            }
             _ if n == SWITCH + COUNT as u16 => {
                 if !hub.can_startup {
                     return;
@@ -294,7 +288,7 @@ impl Page for Autostart {
                 } else {
                     hub.say(tr("Couldn't change it.").to_string(), cx);
                 }
-                self.rescan(hub, true);
+                self.rescan(hub);
             }
             WINDOW.. => {
                 let i = (n - WINDOW) as usize;
@@ -307,7 +301,7 @@ impl Page for Autostart {
                 } else {
                     hub.say(tr("Couldn't change it.").to_string(), cx);
                 }
-                self.rescan(hub, true);
+                self.rescan(hub);
             }
             KEYS..OPEN => {
                 let Some(l) = self.keys.get((n - KEYS) as usize).cloned() else { return };
@@ -333,12 +327,14 @@ impl Page for Autostart {
         json!({
             "loaded": self.loaded,
             "suite": self.suite,
+            "auto_update": self.suite.map(|on| on && auto_update::on()),
+            "auto_n": AUTO,
             "suite_n": SWITCH + COUNT as u16,
             "starts": self.rows.iter().filter(|r| !r.window).map(|r| json!({
                 "app": r.app.key(), "on": r.on, "switchable": core::switchable(r.app),
                 "n": if core::switchable(r.app) { SWITCH + r.app as u16 } else { OPEN + r.app as u16 },
             })).collect::<Vec<_>>(),
-            // the starts that open an app's window (added in Plume Task)
+            // the starts that open an app's window
             "windows": self.rows.iter().filter(|r| r.window).map(|r| json!({ "app": r.app.key(), "on": r.on, "n": WINDOW + r.app as u16 })).collect::<Vec<_>>(),
             "shortcuts": self.keys.iter().enumerate().map(|(k, l)| json!({
                 "app": l.app.key(), "what": l.what, "keys": l.keys.as_ref().map(|k| k.label()), "raw": l.raw,

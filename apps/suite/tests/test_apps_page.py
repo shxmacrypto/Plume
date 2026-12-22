@@ -1,0 +1,167 @@
+"""The Apps page in a sandbox: installs asked one after the other wait for each other, "Install all", a failure gives up
+the ones waiting, the menu of an app (dots, right click), the search. The installer is a stand-in (fake_setup.rs) and the
+"programs" it writes are text files that cannot run.
+
+    python test_apps_page.py <plume-suite.exe, test-hook build>      (rustc must be in PATH)
+
+Sandbox: own LOCALAPPDATA / APPDATA under %TEMP%\\plume-suite-apps-page, PLUME_SETUP_SANDBOX, test keys, port 47868. The
+window opens without the focus; only the hub started here is closed, by its process id.
+"""
+import json, os, shutil, socket, subprocess, sys, time
+
+sys.stdout.reconfigure(encoding="utf-8")
+HUB = os.path.abspath(sys.argv[1])
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(os.environ["TEMP"], "plume-suite-apps-page")
+PORT = 47868
+WEB, FEX, MAIL, VIEWER, CLIP, PDF, CALENDAR, NOTEPAD, BOOST = 0, 1, 2, 3, 12, 13, 14, 16, 19
+fails = []
+
+
+def check(what, ok, got=None):
+    print(("PASS " if ok else "FAIL ") + what + ("" if ok else "   got: %r" % (got,)), flush=True)
+    if not ok:
+        fails.append(what)
+
+
+shutil.rmtree(ROOT, ignore_errors=True)
+LOCAL, ROAMING = os.path.join(ROOT, "local"), os.path.join(ROOT, "roaming")
+DIR = os.path.join(LOCAL, "Programs", "Plume")
+for d in (ROAMING, DIR, os.path.join(LOCAL, "Plume", "Suite"), os.path.join(ROOT, "desktop")):
+    os.makedirs(d)
+subprocess.run(["rustc", "-O", "-C", "link-args=-mwindows", "-o", os.path.join(DIR, "PlumeSetup.exe"), os.path.join(HERE, "fake_setup.rs")], check=True)
+env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PLUME_")}
+env.update(LOCALAPPDATA=LOCAL, APPDATA=ROAMING, PLUME_SETUP_SANDBOX="1", PLUME_SUITE_TEST_KEY="1", PLUME_SUITE_DESKTOP=os.path.join(ROOT, "desktop"),
+           PLUME_DEFAULTS_ROOT=r"Software\PlumeSuiteAppsPageTest", PLUME_SUITE_TEST_PORT=str(PORT), PLUME_SUITE_NOACTIVATE="1", PLUME_SUITE_LANG="en",
+           PLUME_SUITE_FAKE_METERED="1")
+hub = subprocess.Popen([HUB], env=env, cwd=ROOT)
+
+
+def calls():
+    p = os.path.join(DIR, "fake-calls.txt")
+    return open(p).read().split("\n")[:-1] if os.path.isfile(p) else []
+
+
+def fail_on(key):
+    open(os.path.join(DIR, "fake-fails.txt"), "w").write(key)
+
+
+try:
+    for _ in range(120):
+        try:
+            so = socket.create_connection(("127.0.0.1", PORT), 20)
+            break
+        except OSError:
+            time.sleep(0.25)
+    f = so.makefile("rw", encoding="utf-8", newline="\n")
+
+    def h(cmd, **more):
+        f.write(json.dumps(dict(more, cmd=cmd)) + "\n")
+        f.flush()
+        return json.loads(f.readline())
+
+    def hits():
+        time.sleep(0.35)  # an image goes by
+        return [x["id"] for x in h("hits")]
+
+    def press(i, app=None, **more):
+        if app is not None:
+            h("reveal", app=app)
+        time.sleep(0.35)
+        return h("click", id=i, **more)
+
+    def idle(timeout=40):
+        end = time.time() + timeout
+        while time.time() < end:
+            s = h("state")
+            if s["busy"] is None and not s["queue"]:
+                return s
+            time.sleep(0.1)
+        raise RuntimeError("still installing")
+
+    h("resize", w=1160, h=1000)
+    ids = hits()
+    check("nothing installed: Install on every app, Install all, no tile", "InstallAll" in ids and "Install(0)" in ids and not any(i.startswith("Open(") for i in ids), ids)
+
+    # three in a row: the first runs, the two others wait, in order; one of them is given up
+    press("Install(%d)" % CLIP, CLIP)
+    press("Install(%d)" % PDF, PDF)
+    press("Install(%d)" % CALENDAR, CALENDAR)
+    s = h("state")
+    check("the next ones wait for the first", s["busy"] == {"app": CLIP, "install": True} and s["queue"] == [PDF, CALENDAR], (s["busy"], s["queue"]))
+    press("Install(%d)" % NOTEPAD, NOTEPAD)
+    press("Install(%d)" % NOTEPAD, NOTEPAD)
+    s = idle()
+    check("one after the other, in the order asked", calls() == ["--install clipboard", "--install pdf", "--install calendar"], calls())
+    check("Install pressed again while it waits: no longer", not s["installed"][NOTEPAD], s["installed"])
+    check("all three installed", all(s["installed"][i] for i in (CLIP, PDF, CALENDAR)), s["installed"])
+    check("no message for what went well", s["toast"] is None, s["toast"])
+    check("they stay where Install was, with Open and their menu", set(s["fresh"]) >= {CLIP, PDF, CALENDAR}, s["fresh"])
+    h("reveal", app=CLIP)
+    ids = hits()
+    check("Open and the dots are there", "Open(%d)" % CLIP in ids and "More(%d)" % CLIP in ids, ids)
+    h("tab", tab="today")
+    s = h("tab", tab="apps")
+    check("back on the page, they are among the installed ones", s["fresh"] == [], s["fresh"])
+
+    # a failure: said once, and what waited is given up
+    n = len(calls())
+    fail_on("fex")
+    press("Install(%d)" % FEX, FEX)
+    press("Install(%d)" % MAIL, MAIL)
+    s = idle()
+    check("a failed install is said", s["toast"] is not None and not s["installed"][FEX], s["toast"])
+    check("the one waiting is given up", calls()[n:] == ["--install fex"] and not s["installed"][MAIL], calls()[n:])
+    os.remove(os.path.join(DIR, "fake-fails.txt"))
+
+    # the menu of an app: the dots, a right click; Remove asks first
+    press("More(%d)" % CLIP, CLIP)
+    ids = hits()
+    check("the dots open the menu, with Remove", "Remove(%d)" % CLIP in ids and h("state")["menu"]["app"] == CLIP, ids)
+    h("key", vk=0x1B)
+    press("Open(%d)" % CLIP, CLIP, right=True)
+    s = h("state")
+    check("a right click opens it too", s["menu"] and s["menu"]["app"] == CLIP, s["menu"])
+    hits()
+    h("click", id="Remove(%d)" % CLIP)
+    s = h("state")
+    check("Remove closes the menu and asks", s["menu"] is None and s["confirm"] == CLIP, (s["menu"], s["confirm"]))
+    h("key", vk=0x1B)
+    check("Esc: nothing removed", h("state")["confirm"] is None and h("refresh")["installed"][CLIP])
+
+    # the search
+    h("find", text="history")
+    ids = hits()
+    check("a word of what the app is finds it, and only it", "Open(%d)" % CLIP in ids and "Open(%d)" % PDF not in ids and not any(i.startswith("Install(") for i in ids), ids)
+    s = h("find", enter=True)
+    # (the stand-in cannot run: that it was asked to open shows as the message of a failure)
+    check("Enter opens it", s["toast"] == "That did not work (error open).", s["toast"])
+    h("find", text="zzzz")
+    ids = hits()
+    check("no answer: no app", not any(i.startswith(("Open(", "Install(")) for i in ids), ids)
+    s = h("find", esc=True)
+    check("Esc: every app again", s["query"] == "" and "Open(%d)" % PDF in hits(), s["query"])
+
+    # everything else at once; the app that does not fully work is left to the person
+    n = len(calls())
+    h("wheel", dy=50)
+    press("InstallAll")
+    s = idle(90)
+    left = [i for i, on in enumerate(s["installed"]) if not on]
+    check("Install all installs all the others but Plume Viewer", left == [VIEWER], left)
+    asked = calls()[n:]
+    check("each asked once", len(asked) == len(set(asked)) and "--install viewer" not in asked, asked)
+finally:
+    try:
+        h("close")
+    except Exception:
+        pass
+    try:
+        hub.wait(10)
+    except subprocess.TimeoutExpired:
+        hub.kill()
+    subprocess.run(["reg", "delete", r"HKCU\Software\PlumeSuiteAppsPageTest", "/f"], capture_output=True)
+left = subprocess.run(["powershell", "-NoProfile", "-Command", "@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*plume-suite-apps-page*' }).Count"], capture_output=True, text=True).stdout.strip()
+check("nothing of the sandbox still runs", left == "0", left)
+print("ALL PASS" if not fails else "%d FAILED" % len(fails))
+sys.exit(1 if fails else 0)

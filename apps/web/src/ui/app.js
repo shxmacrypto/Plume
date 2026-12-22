@@ -8,10 +8,13 @@ const svg = (p, vb = 16) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">$
 const I = {
   x: svg('<path d="M2 2l6 6M8 2 2 8"/>', 10),
   upd: svg('<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>'),
+  pause: svg('<path d="M5.5 3.5v9M10.5 3.5v9"/>'),
+  play: svg('<path d="M5 3.5v9l7-4.5z"/>'),
   reload: svg('<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/>'),
   stop: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
   search: svg('<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>'),
   globe: svg('<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/>'),
+  alert: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.8M8 11v.1"/>'),
   clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>'),
   plusTab: '<svg class="newic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="3.5"/><path d="M8 5.5v5M5.5 8h5"/></svg>',
   star: svg('<path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>'),
@@ -27,6 +30,8 @@ const I = {
   side: svg('<rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11"/>'),
   newtab: svg('<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>'),
   pin: svg('<path d="M9.5 2.5 13.5 6.5 11 8l-1 3.5-5.5-5.5L8 5z"/><path d="M6.8 9.2 3 13"/>'),
+  full: svg('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>'),
+  dots: svg('<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/>'),
   film: svg('<rect x="2" y="3" width="12" height="10" rx="2"/><path d="m6.5 6 3.5 2-3.5 2z"/>'),
   gear: svg('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>'),
   g: '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
@@ -51,8 +56,20 @@ const isBlank = () => !act().u;
 const C = () => S.cfg || {};
 const grp = (id) => S.groups.find((g) => g.id === id);
 // favoris séparés par espace (#7) : ceux sans espace appartiennent à l'espace Principal
+// favorites as shown: one line for each favorite out of a folder, one for each folder (d), where its first favorite is
+const bmUnits = () => {
+  const out = [], by = {};
+  S.bm.forEach((b, i) => {
+    if (!bmShow(b)) return;
+    if (b.d && by['=' + b.d]) return by['=' + b.d].l.push(i);
+    const x = { d: b.d || '', i, l: [i] };
+    if (b.d) by['=' + b.d] = x;
+    out.push(x);
+  });
+  return out;
+};
 const bmShow = (b) => !(C().spaces && C().spacesBm === 'separate') || (b.sp || 0) === (S.space || 0);
-const engine = () => ENGINES[C().search] || 'Google';
+const engine = () => (window.engineName ? engineName() : ENGINES[C().search]) || 'Google';
 
 /* Icône de site : lettre colorée, remplacée par le favicon dès qu'il est chargé */
 function icon(u, f, fb) {
@@ -67,12 +84,114 @@ function icon(u, f, fb) {
 document.addEventListener('load', (e) => { const x = e.target; if (x.tagName === 'IMG' && x.parentNode.classList.contains('ic')) { loaded.add(x.getAttribute('src')); x.parentNode.classList.add('ok'); } }, true);
 document.addEventListener('error', (e) => { const x = e.target; if (x.tagName === 'IMG' && x.parentNode.classList.contains('ic')) x.remove(); }, true);
 
-function toast(k, v) {
-  const el = $('toast');
-  el.textContent = TXT.en['toast.' + k] ? t('toast.' + k, v) : k;
-  el.classList.add('on');
-  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 3200);
+/* ---------- Focus clavier : gardé quand l'interface se redessine, rendu au bouton d'où l'on vient ---------- */
+let KBD = false; // dernière action faite au clavier (sinon à la souris)
+addEventListener('keydown', (e) => { if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) KBD = true; }, true);
+addEventListener('pointerdown', () => { KBD = false; }, true);
+// ce qui reconnaît un élément après un nouveau rendu : ses données, sans la valeur qui vient de changer
+const focName = (a) => JSON.stringify([a.tagName, a.id, Object.entries(a.dataset).filter(([k]) => !['sv', 'on', 'r'].includes(k)),
+  a.getAttribute('role') === 'radio' ? a.textContent || a.getAttribute('aria-label') : a.getAttribute('aria-labelledby') || '']);
+function focOf(root) {
+  const a = document.activeElement;
+  if (!a || a === root || a === document.body || !root.contains(a)) return null;
+  const n = focName(a), all = [...root.querySelectorAll(a.tagName)].filter((x) => focName(x) === n);
+  return { n, tag: a.tagName, i: all.indexOf(a), at: /^(text|password|search|)$/.test(a.getAttribute('type') || '') && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null };
 }
+function focBack(root, f) {
+  if (!f) return false;
+  const all = [...root.querySelectorAll(f.tag)].filter((x) => focName(x) === f.n && !x.disabled), x = all[f.i] || all[0];
+  if (!x) return false;
+  x.focus({ preventScroll: true });
+  if (f.at && x.setSelectionRange) try { x.setSelectionRange(...f.at); } catch {}
+  return true;
+}
+// barres redessinées à chaque état : remplacées seulement si elles ont changé, sans perdre le focus
+function setHtml(el, html) {
+  if (el.uiHtml === html) return;
+  const f = focOf(el);
+  el.innerHTML = html; el.uiHtml = html;
+  focBack(el, f);
+}
+const shown = (x) => !x.disabled && x.offsetParent !== null;
+const tabbable = (root) => [...root.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter((x) => x.tabIndex >= 0 && shown(x) && !x.closest('[inert]'));
+// groupes de choix : un seul arrêt de Tab (le choix fait), les flèches vont de l'un à l'autre
+function radioPass(root) {
+  root.querySelectorAll('[role=radiogroup]').forEach((g) => {
+    const l = [...g.querySelectorAll('[role=radio]')], on = l.find((x) => x.getAttribute('aria-checked') === 'true');
+    if (on) l.forEach((x) => { x.tabIndex = x === on ? 0 : -1; });
+  });
+}
+document.addEventListener('keydown', (e) => {
+  const r = e.target.closest && e.target.closest('[role=radio]'), g = r && r.closest('[role=radiogroup]');
+  if (!g || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault(); e.stopPropagation();
+  const l = [...g.querySelectorAll('[role=radio]')].filter(shown), i = l.indexOf(r), n = l[(i + (/Right|Down/.test(e.key) ? 1 : l.length - 1)) % l.length];
+  n.focus(); n.click();
+}, true);
+
+/* ---------- Mouvement des choix et des interrupteurs : le panneau est redessiné, la pastille glisse de l'ancienne place ---------- */
+const calm = () => { const b = document.body.classList; return b.contains('rm') || b.contains('rmb') || matchMedia('(prefers-reduced-motion:reduce)').matches; };
+const ctlName = (x) => x.getAttribute('aria-labelledby') || x.getAttribute('aria-label') || focName(x);
+function ctlShot(root) {
+  const m = new Map();
+  if (calm()) return m;
+  root.querySelectorAll('.seg').forEach((s) => { const b = s.querySelector('[aria-checked=true]'); if (b) m.set('g' + ctlName(s), [b.offsetLeft, b.offsetWidth]); });
+  root.querySelectorAll('.sw').forEach((s) => m.set('s' + ctlName(s), s.getAttribute('aria-checked')));
+  return m;
+}
+function ctlMove(root, m) {
+  if (!m.size) return;
+  const how = { duration: 180, easing: 'cubic-bezier(.2,.7,.3,1)' };
+  root.querySelectorAll('.seg').forEach((s) => {
+    const b = s.querySelector('[aria-checked=true]'), p = m.get('g' + ctlName(s));
+    if (b && p && p[0] !== b.offsetLeft) b.animate([{ left: p[0] - b.offsetLeft + 'px', width: p[1] + 'px' }, { left: '0px', width: b.offsetWidth + 'px' }], { ...how, pseudoElement: '::before' });
+  });
+  root.querySelectorAll('.sw').forEach((s) => {
+    const p = m.get('s' + ctlName(s)), c = s.getAttribute('aria-checked');
+    if (p == null || p === c) return;
+    s.animate([{ backgroundColor: c === 'true' ? 'var(--fill2)' : 'var(--acc)' }, {}], how);
+    s.animate([{ transform: c === 'true' ? 'none' : 'translateX(18px)' }, { transform: c === 'true' ? 'translateX(18px)' : 'none' }], { ...how, pseudoElement: '::after' });
+  });
+}
+
+/* ---------- Messages (en bas) : visibles aussi par-dessus une page, avec une action facultative { label, run } ---------- */
+function toast(k, v, act2) {
+  const el = $('toast');
+  el.replaceChildren(document.createTextNode(TXT.en['toast.' + k] ? t('toast.' + k, v) : k));
+  toast.run = null;
+  if (act2) {
+    const b = document.createElement('button');
+    b.className = 'mini'; b.textContent = act2.label; b.title = 'Ctrl+Z';
+    toast.run = () => { toastHide(); act2.run(); };
+    b.onclick = () => toast.run && toast.run();
+    el.append(b);
+  }
+  el.classList.add('on');
+  tipSend();
+  clearTimeout(toast.t); toast.t = setTimeout(toastHide, act2 ? 7000 : 3200);
+}
+function toastHide() {
+  clearTimeout(toast.t); toast.run = null;
+  $('toast').classList.remove('on');
+  setTimeout(tipSend, 200);
+}
+$('toast').addEventListener('pointerenter', () => { clearTimeout(toast.t); });
+$('toast').addEventListener('pointerleave', () => { if ($('toast').classList.contains('on')) toast.t = setTimeout(toastHide, 2000); });
+document.addEventListener('keydown', (e) => {
+  if (toast.run && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName || '')) { e.preventDefault(); toast.run(); }
+});
+// place du message dans la fenêtre (sans son mouvement d'entrée)
+const toastRect = () => { const el = $('toast'), w = el.offsetWidth, h = el.offsetHeight, dh = parseFloat(document.documentElement.style.getPropertyValue('--dh')) || 0; return [Math.round(innerWidth / 2 - w / 2), Math.round(innerHeight - 24 - dh - h), w, h]; };
+// ce que l'interface montre toujours autour de la page : à garder dans la forme découpée
+const edgeRects = () => ['dt', 'sidep', 'splitbar'].map($).filter((x) => x && x.offsetWidth).map((x) => { const r = x.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
+let lastTip = '[]';
+// la page est au-dessus de l'interface : Plume fait passer devant elle la zone du message, et rien d'autre
+function tipSend() {
+  const on = $('toast').classList.contains('on') && !mode && !isBlank();
+  const k = JSON.stringify(on ? [toastRect(), ...edgeRects()] : []);
+  if (k !== lastTip) { lastTip = k; send('tip', { rects: JSON.parse(k) }); }
+}
+addEventListener('resize', tipSend);
 
 /* ---------- Réglages appliqués à l'interface ---------- */
 function applyCfg() {
@@ -98,22 +217,24 @@ function applyLang() {
   document.querySelectorAll('[data-t]').forEach((el) => { el.title = t(el.dataset.t); el.setAttribute('aria-label', t(el.dataset.t)); });
   $('vnew').querySelector('span').textContent = t('tab.new');
   $('vnew').setAttribute('aria-label', t('tab.new'));
-  $('vcol').setAttribute('aria-label', 'Collapse');
+  $('vcol').setAttribute('aria-label', t('v.col')); $('vcol').title = t('v.col');
+  for (const id of ['tabs', 'side']) $(id).setAttribute('aria-label', t('s.tabs'));
+  $('bar').setAttribute('aria-label', t('s.nav')); $('bmb').setAttribute('aria-label', t('m.bmbar'));
 }
 
 /* ---------- État poussé par Rust ---------- */
 window.U = (s) => { S = s; applyCfg(); render(); if (mode === 'ext') renderPanel(); if (window.onState) onState(); pgSyncTab(); };
 window.L = (l) => { H = l.hist || []; if (mode === 'hist' || (!mode && isBlank()) || (mode === 'omni' && !typed.trim())) renderPanel(); };
 window.D = (l) => {
-  const prev = DLS; DLS = l; renderDlBtn();
+  const prev = DLS; DLS = l; dlSpeed(l); renderDlBtn();
   if (mode !== 'dl' && !dlPopOpen()) return;
   // seule la progression change : lignes mises à jour sur place (la barre glisse, un clic en cours n'est pas perdu)
-  const onlyProgress = prev.length === l.length && l.every((d, i) => prev[i].id === d.id && prev[i].state === d.state && prev[i].name === d.name);
+  const onlyProgress = prev.length === l.length && l.every((d, i) => prev[i].id === d.id && prev[i].state === d.state && !prev[i].paused === !d.paused && !prev[i].mute === !d.mute && prev[i].name === d.name);
   if (onlyProgress && document.querySelector('#ov .dlr')) {
     for (const d of l) {
       const r = document.querySelector(`#ov .dlr[data-dlid="${d.id}"]`);
       if (!r) continue;
-      r.querySelector('.meta span').textContent = dlStatus(d);
+      r.querySelector('.meta>span').textContent = dlStatus(d);
       const b = r.querySelector('.bar2 i'); if (b) b.style.width = dlPct(d) + '%';
     }
     return;
@@ -134,7 +255,8 @@ function sendOvr() {
   const cover = (sp && !sp.classList.contains('gone')) || ONB.on;
   if (!mode && !cover) { lastOvr = ''; return; }
   const full = cover || ['set', 'hist', 'dl', 'media', 'unlock', 'pg', 'modal'].includes(mode) || isBlank();
-  const rects = full ? [] : [...document.querySelectorAll('#ov .card, #sug .card')].map((c) => { const r = c.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; });
+  const rects = full ? [] : [...document.querySelectorAll('#ov .card, #sug .card')].map((c) => { const r = c.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })
+    .concat(edgeRects(), $('toast').classList.contains('on') ? [toastRect()] : []);
   const k = JSON.stringify([full, rects]);
   if (k !== lastOvr) { lastOvr = k; send('ovr', { full, rects }); }
 }
@@ -182,24 +304,31 @@ function render() {
   $('readerBtn').style.display = x.u && x.u.startsWith('http') ? '' : 'none';
   $('mediaBtn').style.display = isVideoSite() ? '' : 'none';
   if (document.activeElement !== $('q')) showUrl();
+  // in the field but nothing typed: the address follows the tab (the focus often comes before its state)
+  else if ($('q').value === barU && barU !== (x.u || '')) { $('q').value = barU = x.u || ''; $('q').select(); }
   renderShield();
   renderInfo();
   const bar = $('bmb');
   bar.classList.toggle('on', !!C().bmbar && S.bm.length > 0);
-  bar.innerHTML = S.bm.map((b, i) => !bmShow(b) ? '' : `<button class="bm" draggable="true" data-bi="${i}" data-u="${esc(b.u)}" title="${esc(b.u)}">${icon(b.u, b.f, true)}<span>${esc(b.t)}</span></button>`).join('');
+  setHtml(bar, bmUnits().map(({ d, i, l }) => {
+    const b = S.bm[i];
+    if (d) return `<button class="bm bmf" draggable="true" data-bi="${i}" data-fold="${esc(d)}" data-f="bf-open" aria-haspopup="dialog" title="${esc(d)} (${l.length})">${I.folder}<span>${esc(d)}</span></button>`;
+    return `<button class="bm" draggable="true" data-bi="${i}" data-u="${esc(b.u)}" title="${esc(b.t)}\n${esc(b.u)}">${icon(b.u, b.f, true)}<span>${esc(b.t)}</span></button>`;
+  }).join(''));
   $('extBtn').hidden = !(S.exts || []).length;
   document.documentElement.style.setProperty('--sr', (S.sideR || 0) + 'px');
   const sp = S.sidep;
   $('sidep').classList.toggle('on', !!(sp && sp.id));
-  if (sp && sp.id) $('sidep').innerHTML = `${sp.icon ? `<img src="${esc(sp.icon)}" alt="">` : I.puzzle}<b>${esc(sp.name || '')}</b><button class="icb" data-sp="side-tab" title="${esc(t('x.toTab'))}" aria-label="${esc(t('x.toTab'))}">${I.newtab}</button><button class="icb" data-sp="side-close" title="${esc(t('b.close'))}" aria-label="${esc(t('b.close'))}">${I.x}</button>`;
+  if (sp && sp.id) setHtml($('sidep'), `${sp.icon ? `<img src="${esc(sp.icon)}" alt="">` : I.puzzle}<b>${esc(sp.name || '')}</b><button class="icb" data-sp="side-tab" title="${esc(t('x.toTab'))}" aria-label="${esc(t('x.toTab'))}">${I.newtab}</button><button class="icb" data-sp="side-close" title="${esc(t('b.close'))}" aria-label="${esc(t('b.close'))}">${I.x}</button>`);
   const pinx = C().pinExt || [];
-  $('pinx').innerHTML = (S.exts || []).filter((e) => pinx.includes(e.id)).map((e) => `<button class="nb xpin" data-xo="${esc(e.id)}" data-page="${esc(e.popup || e.options || '')}" title="${esc(e.name)}" aria-label="${esc(e.name)}">${e.icon ? `<img src="${esc(e.icon)}" alt="">` : I.puzzle}</button>`).join('');
+  setHtml($('pinx'), (S.exts || []).filter((e) => pinx.includes(e.id)).map((e) => `<button class="nb xpin" data-xo="${esc(e.id)}" data-page="${esc(e.popup || e.options || '')}" title="${esc(e.name)}" aria-label="${esc(e.name)}">${e.icon ? `<img src="${esc(e.icon)}" alt="">` : I.puzzle}</button>`).join(''));
   renderDlBtn();
   document.title = x.t || 'Plume';
   $('menuBtn').classList.toggle('upd', !!UPD.tag);
   $('menuBtn').classList.toggle('updready', UPD.state === 'ready');
   $('maxBtn').innerHTML = S.max ? '&#xE923;' : '&#xE922;';
-  $('maxBtn').title = t(S.max ? 't.restore' : 't.max');
+  $('maxBtn').title = t(S.max ? 't.restore' : 't.max'); $('maxBtn').setAttribute('aria-label', $('maxBtn').title);
+  tipSend();
   if (window.renderExtra) renderExtra(x);
   if (mode === 'set' && window.renderSettings) return renderSettings(true);
   if (mode || isBlank()) renderPanel(); else $('ov').classList.remove('on');
@@ -261,7 +390,9 @@ function renderTabs() {
     if (x.g && grp(x.g)?.col && x.id !== S.a) continue;
     html += tabHtml(x, narrow);
   }
+  const foc = focOf(el);
   el.innerHTML = html;
+  focBack(el, foc);
   S.tabs.forEach((x) => known.add(x.id));
 }
 
@@ -281,15 +412,17 @@ function renderSide() {
       + (x.l ? '<i class="spin" aria-hidden="true"></i>' : x.u ? icon(x.u, x.f) : I.plusTab)
       + `<span class="tt">${esc(title)}</span>` + (window.tabExtra ? tabExtra(x, false) : '') + `<button class="x" data-x="${x.id}" aria-label="${esc(t('tab.closeTab'))}" tabindex="-1">${I.x}</button></div>`;
   }
+  const foc = focOf($('vlist'));
   $('vlist').innerHTML = html;
+  focBack($('vlist'), foc);
 }
 
 /* ---------- Barre d'information ---------- */
 function renderInfo() {
   const el = $('info'), i = S.info;
-  const ub = i ? '' : updBar() || defBar();
+  const ub = i ? '' : noteBar() || updBar() || ubolBar() || defBar();
   el.classList.toggle('on', !!i || !!ub);
-  if (!i) { el.innerHTML = ub; return; }
+  if (!i) return setHtml(el, ub);
   const close = `<button class="icb" data-info="dismiss" aria-label="${esc(t('b.close'))}">${I.x}</button>`;
   let ic = I.key, msg = '', btns = '';
   const v = { u: esc(i.u || '—'), h: esc(i.host || '') };
@@ -304,6 +437,10 @@ function renderInfo() {
     msg = `${t('info.gen')} <code class="genpw">${esc(i.pw || '')}</code>`; btns = `<button class="pill pri" data-info="gen">${t('b.usePw')}</button>`;
   } else if (i.k === 'site') {
     ic = I.reload; msg = t('info.site'); btns = `<button class="pill pri" data-info="reload">${t('b.reloadPage')}</button>`;
+  } else if (i.k === 'crash' || i.k === 'noview' || i.k === 'hung') {
+    // la page s'est arrêtée, n'a pas pu s'ouvrir, ou ne répond plus (engine.rs)
+    ic = I.alert; msg = t('info.' + i.k);
+    btns = `<button class="pill pri" data-info="reload">${t(i.k === 'hung' ? 'b.stopPage' : 'b.reloadPage')}</button>`;
   } else if (i.k === 'ext-ok') {
     // l'extension téléchargée : son nom et les sites auxquels elle aura accès, avant de l'ajouter
     ic = I.puzzle;
@@ -315,7 +452,7 @@ function renderInfo() {
     msg = S.extOn ? t('info.store') : t('info.storeOff');
     btns = S.extOn ? `<button class="pill pri" data-info="store">${t('b.add')}</button>` : `<button class="pill pri" data-info="ext-enable">${t('b.enable')}</button>`;
   }
-  el.innerHTML = `<span class="ii">${ic}</span><span class="msg">${msg}</span>${btns}${close}`;
+  setHtml(el, `<span class="ii">${ic}</span><span class="msg">${msg}</span>${btns}${close}`);
 }
 
 /* ---------- Panneaux ---------- */
@@ -357,18 +494,39 @@ function setMode(m, focusPage) {
   // option : Réglages, Historique et Téléchargements s'ouvrent dans leur onglet plume://
   if (C().pageTabs && !PGT.sync && PGNAME[m]) return openAsTab(PGNAME[m]);
   const was = !!mode;
+  if (!was) OPENER = KBD ? focOf(document.body) : null;
   mode = m; sel = 0; confirmClear = false;
   if (!!m !== was) send('ov', { v: !!m, f: !!focusPage });
   if (m !== 'omni' && document.activeElement === $('q')) $('q').blur();
   if (m === 'omni' && prevMode) return renderPanel(); // le panneau reste affiché dessous
   renderPanel();
   ovrSoon();
-  if (m === 'menu' || m === 'ctx' || m === 'ext') setTimeout(() => document.querySelector('#ov .card .row:not(:disabled)')?.focus(), 30);
+  tipSend();
+  if (m) setTimeout(() => panelFocus(m), 30);
+}
+// panneau ouvert : au clavier, le focus va sur son premier élément ; à la souris, sur le panneau (Échap, flèches et Tab marchent)
+let OPENER = null; // bouton d'où l'on vient, quand le panneau a été ouvert au clavier
+function panelFocus(m) {
+  if (mode !== m || m === 'omni' || m === 'peek') return;
+  const ov = $('ov'), a = document.activeElement;
+  if (a && a !== ov && ov.contains(a)) return; // le panneau a déjà choisi
+  const c = [...ov.querySelectorAll('.card')].pop();
+  const el = c ? (KBD && ['menu', 'ctx', 'ext', 'pop'].includes(m) && c.querySelector('.row:not(:disabled),input,button:not(:disabled)')) || c
+    : m === 'set' ? KBD && ov.querySelector('.set nav .on') : ov.querySelector('.pgh h2');
+  if (!el) return;
+  if (el === c || el.tagName === 'H2') el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}
+// Échap ou bouton Fermer : le focus revient au bouton qui a ouvert le panneau (clavier), sinon à la page
+function closeBack() {
+  const o = KBD ? OPENER : null;
+  setMode(null, !o);
+  if (o && !mode) setTimeout(() => { if (!mode) focBack(document.body, o); }, 0);
 }
 
 /* Panneau affiché dans #ov : on ne remplace le contenu que s'il a changé. Une mise à jour du même panneau
    ne rejoue pas son animation d'entrée, et un clic en cours n'atterrit pas sur un élément qui vient d'être remplacé. */
-let ovLast = { mode: null, html: '', node: null };
+let ovLast = { mode: null, html: '', node: null, key: '' };
 // bouton pressé dans le panneau : le remplacer maintenant ferait perdre le clic, il est redessiné juste après
 let ovHeldAt = 0, ovSkipped = false;
 $('ov').addEventListener('mousedown', () => { ovHeldAt = performance.now(); }, true);
@@ -379,19 +537,30 @@ const ovRelease = () => {
 };
 for (const ev of ['mouseup', 'dragend', 'drop']) document.addEventListener(ev, ovRelease, true);
 window.addEventListener('blur', ovRelease);
-function ovSet(html) {
+// key : ce que montre le menu ou la fenêtre du dessus. Inchangé, rien n'est redessiné, même si la page de démarrage
+// dessous a changé (l'heure…) : le texte en cours de saisie reste.
+function ovSet(html, key) {
   const ov = $('ov');
   const same = ovLast.mode === mode && ovLast.node && ovLast.node.isConnected && ov.firstElementChild === ovLast.node;
-  if (same && ovLast.html === html) return false;
+  if (same && (ovLast.html === html || (key && ovLast.key === key))) return false;
   if (same && ovHeldAt && performance.now() - ovHeldAt < 1500) { ovSkipped = true; return false; }
   ov.classList.toggle('again', same);
+  const foc = same ? focOf(ov) : null, ctl = same ? ctlShot(ov) : new Map();
+  // texte tapé et pas encore envoyé : gardé si le champ est toujours là, avec la même valeur de départ
+  const typedIn = same ? [...ov.querySelectorAll('input[id]:not([type=checkbox]),textarea[id]')].filter((x) => x.value !== x.defaultValue).map((x) => [x.id, x.value, x.defaultValue]) : [];
   ov.innerHTML = html;
-  ovLast = { mode, html, node: ov.firstElementChild };
+  ovLast = { mode, html, key, node: ov.firstElementChild };
+  for (const [id, v, d] of typedIn) { const x = $(id); if (x && x.defaultValue === d) x.value = v; }
+  radioPass(ov);
+  focBack(ov, foc);
+  ctlMove(ov, ctl);
   return true;
 }
 function renderPanel() {
   const ov = $('ov');
-  if (!(mode === 'omni' && typed.trim())) $('sug').innerHTML = '';
+  const sug = mode === 'omni' && !!typed.trim();
+  if (!sug) { $('sug').innerHTML = ''; $('q').removeAttribute('aria-activedescendant'); }
+  $('q').setAttribute('aria-expanded', sug);
   if (mode === 'omni' && prevMode) { if (typed.trim()) renderSuggest(); return; }
   const show = !!mode || isBlank();
   ov.classList.toggle('on', show);
@@ -400,9 +569,9 @@ function renderPanel() {
   if (!show) return;
   const under = isBlank() ? startHtml() : '';
   switch (mode) {
-    case 'menu': return ovSet(under + menuHtml());
-    case 'ext': return ovSet(under + extMenuHtml());
-    case 'ctx': return ovSet(under + ctxHtml());
+    case 'menu': return ovSet(under + menuHtml(), menuHtml());
+    case 'ext': return ovSet(under + extMenuHtml(), extMenuHtml());
+    case 'ctx': return ovSet(under + ctxHtml(), ctxHtml());
     case 'unlock': return renderUnlock(under);
     case 'media': return renderMedia(under);
     case 'hist': return renderHist();
@@ -418,21 +587,9 @@ function renderPanel() {
 let startSeen = false;
 function startHtml() {
   const x = act();
-  const fav = S.bm.length
-    ? `<div class="grid favgrid">${S.bm.map((b, i) => !bmShow(b) ? '' : `<button class="tile" draggable="true" data-bi="${i}" data-u="${esc(b.u)}" title="${esc(b.u)}">${icon(b.u, b.f, true)}<span>${esc(b.t)}</span><i class="x" data-del="${esc(b.u)}" role="button" aria-label="${esc(t('b.remove'))}">${I.x}</i></button>`).join('')}</div>`
-    : `<p class="hint">${t('home.favHint')}</p>`;
-  const seen = new Set(), top = [];
-  for (const h of [...H].sort((a, b) => (b.c || 1) - (a.c || 1))) {
-    const k = host(h.u); if (seen.has(k) || top.length >= 8) continue; seen.add(k); top.push(h);
-  }
-  const freq = top.length && !x.p ? `<h2>${t('home.freq')}</h2><div class="grid">${top.map((h) => `<button class="tile" data-u="${esc(h.u)}" title="${esc(h.u)}">${icon(h.u, h.f, true)}<span>${esc(h.t || host(h.u))}</span></button>`).join('')}</div>` : '';
-  const name = (C().name || '').trim();
-  const title = x.p ? t('home.priv') : name ? esc(t('home.hi', { n: name })) : 'Plume';
-  const typing = mode === 'omni';
-  const hero = `<div class="hero">${logo('home')}<h1>${title}</h1><button class="fake" data-fake="1">${I.g.replace('class="g"', 'class="g"')}<span>${typing ? '' : esc(t('q.ph', { e: engine() }))}</span><kbd>Ctrl L</kbd></button></div>`;
+  const typing = mode === 'omni' && !!typed.trim(); // le champ de la page montre ce qu'on tape dans la barre d'adresse
   const wasSeen = startSeen; startSeen = true;
-  if (window.homeHtml) return homeHtml({ hero, fav, freq, x, wasSeen, typing });
-  return `<div class="start${wasSeen ? ' seen' : ''}${typing ? ' typing' : ''}${x.p ? ' priv' : ''}">${hero}${x.p ? `<p class="privnote">${t('home.privNote')}</p>` : ''}<h2>${t('home.fav')}</h2>${fav}${freq}</div>`;
+  return homeHtml({ x, wasSeen, typing }); // feat_home.js
 }
 
 function suggest(raw) {
@@ -455,26 +612,28 @@ function suggest(raw) {
 function renderSuggest() {
   items = suggest(typed);
   const r = $('omni').getBoundingClientRect(), top = $('hdr').offsetHeight, sw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sw')) || 0;
-  $('sug').innerHTML = `<div class="card" role="listbox" style="left:${r.left - 6 - sw}px;top:${r.bottom - top + 8}px;width:${r.width + 12}px">`
-    + items.map((it, i) => `<button class="row${i === sel ? ' sel' : ''}" role="option" aria-selected="${i === sel}" data-i="${i}">${it.f ? icon(it.u, it.f) : I[it.k]}<span class="tt">${esc(it.t)}</span><span class="sub">${esc(it.sub)}</span></button>`).join('') + '</div>';
+  q.setAttribute('aria-activedescendant', items[sel] ? 'sug-' + sel : '');
+  $('sug').innerHTML = `<div class="card" id="sugl" role="listbox" aria-label="${esc(t('sg.list'))}" style="left:${r.left - 6 - sw}px;top:${r.bottom - top + 8}px;width:${r.width + 12}px">`
+    + items.map((it, i) => `<button class="row${i === sel ? ' sel' : ''}" role="option" id="sug-${i}" tabindex="-1" aria-selected="${i === sel}" data-i="${i}">${it.f ? icon(it.u, it.f) : I[it.k]}<span class="tt">${esc(it.t)}</span><span class="sub">${esc(it.sub)}</span></button>`).join('') + '</div>';
 }
 
+const MENU = { more: store.get('menuMore', false) }; // « Plus d'outils » : ouvert ou fermé, retenu
 const row = (c, label, kb, dis, cls, extra) => `<button class="row${cls ? ' ' + cls : ''}" role="menuitem" data-m="${c}"${dis ? ' disabled' : ''}${extra || ''}><span class="tt">${label}</span>${kb === true ? `<span class="chk">${I.check}</span>` : `<span class="kb">${kb || ''}</span>`}</button>`;
 function menuHtml() {
   const x = act(), web = x.u && x.u.startsWith('http'), z = Math.round((S.z || 1) * 100);
-  return `<div class="card" role="menu" style="right:10px;top:6px;width:300px;max-height:calc(100% - 12px);overflow:auto">`
+  return `<div class="card menu" role="menu" aria-label="${esc(t('t.menu'))}" style="right:10px;top:6px;width:300px;max-height:calc(100% - 12px);overflow:auto">`
     + updRow()
     + row('new', t('m.new'), 'Ctrl+T') + row('window', t('m.win'), 'Ctrl+N') + row('private', t('m.privWin'), 'Ctrl+Shift+N') + row('reopen', t('m.reopen'), 'Ctrl+Shift+T', !S.closed)
     + '<div class="hr"></div>'
-    + row('media', t('m.media'), '', !web) + row('reader', t('m.reader'), 'F9', !web) + row('speak', t(S.speaking ? 'm.stopSpeak' : 'm.speak'), '', !web) + row('translate', t('m.translate'), '', !web)
-    + row('dark-site', t('m.darkSite'), S.darkSite ? true : '', !web) + row('ab-site', t('m.abSite'), S.abSite && C().ab ? true : '', !web || !C().ab)
+    + row('star', t(S.star ? 'm.unstar' : 'm.star'), 'Ctrl+D', !x.u) + (window.menuTop ? menuTop(x, web) : '') + row('reader', t('m.reader'), 'F9', !web) + row('translate', t('m.translate'), '', !web) + row('media', t('m.media'), '', !web)
+    + row('ab-site', t('m.abSite'), S.abSite && C().ab ? true : '', !web || !C().ab) + row('dark-site', t('m.darkSite'), S.darkSite ? true : '', !web)
     + '<div class="hr"></div>'
-    + row('star', t(S.star ? 'm.unstar' : 'm.star'), 'Ctrl+D', !x.u) + row('bmbar', t('m.bmbar'), C().bmbar ? true : 'Ctrl+Shift+B')
     + row('hist', t('m.hist'), 'Ctrl+H') + row('dl', t('m.dl'), 'Ctrl+J') + row('pw', t('m.pw'), '') + (S.extOn ? row('exts', t('m.exts'), '') : '')
     + '<div class="hr"></div>'
-    + `<div class="zoom"><span>${t('m.zoom')}</span><button data-z="-1"${!x.u ? ' disabled' : ''} aria-label="Zoom −">−</button><button data-z="0"${!x.u ? ' disabled' : ''}>${z}%</button><button data-z="1"${!x.u ? ' disabled' : ''} aria-label="Zoom +">+</button></div>`
-    + row('print', t('m.print'), 'Ctrl+P', !x.u) + row('dev', t('m.dev'), 'F12', !x.u)
-    + (window.menuExtra ? menuExtra(x, web) : '')
+    + `<div class="zoom"><span>${t('m.zoom')}</span><button data-z="-1"${!x.u ? ' disabled' : ''} aria-label="${esc(t('a.zoomOut'))}">−</button><button data-z="0"${!x.u ? ' disabled' : ''} title="${esc(t('a.zoom0'))}">${z}%</button><button data-z="1"${!x.u ? ' disabled' : ''} aria-label="${esc(t('a.zoomIn'))}">+</button><button data-m="fullscreen" class="${S.fs ? 'on' : ''}" aria-pressed="${!!S.fs}" title="${esc(t('fs.menu'))} (F11)" aria-label="${esc(t('fs.menu'))}">${I.full}</button></div>`
+    + row('print', t('m.print'), 'Ctrl+P', !x.u)
+    + `<button class="row more" data-m="more" aria-expanded="${MENU.more}"><span class="tt">${t('m.more')}</span>${I.chev}</button><div class="morel"${MENU.more ? '' : ' hidden'}>`
+    + row('speak', t(S.speaking ? 'm.stopSpeak' : 'm.speak'), '', !web) + (window.menuExtra ? menuExtra(x, web) : '') + row('bmbar', t('m.bmbar'), C().bmbar ? true : 'Ctrl+Shift+B') + row('dev', t('m.dev'), 'F12', !x.u) + '</div>'
     + '<div class="hr"></div>'
     + row('settings', t('m.settings'), '')
     + `<div class="foot"><i class="dot"></i>${t('m.saver', { n: S.asleep || 0 })}${S.eco ? ' · Eco' : ''}</div></div>`;
@@ -482,7 +641,7 @@ function menuHtml() {
 
 function extMenuHtml() {
   const r = $('extBtn').getBoundingClientRect(), sw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sw')) || 0;
-  return `<div class="card" role="menu" style="left:${Math.max(6, r.right - 280 - sw)}px;top:6px;width:280px">`
+  return `<div class="card menu" role="menu" aria-label="${esc(t('m.exts'))}" style="left:${Math.max(6, r.right - 280 - sw)}px;top:6px;width:280px">`
     + (S.exts || []).map((e) => { const on = (C().pinExt || []).includes(e.id); return `<div class="row xrow"><button class="row" style="padding:0;flex:1;min-width:0" role="menuitem" data-xo="${esc(e.id)}" data-page="${esc(e.popup || e.options || '')}" ${e.popup || e.options ? '' : 'disabled'}>${e.icon ? `<img src="${esc(e.icon)}" alt="" width="18" height="18">` : I.puzzle}<span class="tt">${esc(e.name)}</span></button><button class="icb xpinb" data-xside="${esc(e.id)}" data-page="${esc(e.side || e.popup || '')}" ${e.side || e.popup ? '' : 'disabled'} title="${esc(t('x.side'))}" aria-label="${esc(t('x.side'))}">${I.side}</button><button class="icb xpinb${on ? ' on' : ''}" data-xpin="${esc(e.id)}" aria-pressed="${on}" title="${esc(t(on ? 'x.unpin' : 'x.pin'))}" aria-label="${esc(t(on ? 'x.unpin' : 'x.pin'))}">${I.pin}</button></div>`; }).join('')
     + '<div class="hr"></div>' + row('exts', t('m.exts'), '') + '</div>';
 }
@@ -493,13 +652,13 @@ function ctxHtml() {
   const pos = `left:${Math.max(6, Math.min(ctx.x - sw, innerWidth - sw - 290))}px;top:${Math.max(6, ctx.y - hh)}px;width:280px`;
   if (ctx.g) {
     const g = grp(ctx.g); if (!g) return '';
-    return `<div class="card" role="dialog" style="${pos};padding:12px"><input class="inp" id="gname" style="width:100%" value="${esc(g.name)}" placeholder="${esc(t('g.name'))}" aria-label="${esc(t('g.name'))}">`
-      + `<div class="sw2" style="margin:12px 2px" role="radiogroup">${Object.keys(GC).map((k) => `<button style="--c:${GC[k]}" role="radio" aria-checked="${g.color === k}" aria-label="${k}" data-gcol="${k}"></button>`).join('')}</div>`
+    return `<div class="card menu" role="dialog" aria-label="${esc(g.name || t('g.unnamed'))}" style="${pos};padding:12px"><input class="inp" id="gname" style="width:100%" value="${esc(g.name)}" placeholder="${esc(t('g.name'))}" aria-label="${esc(t('g.name'))}">`
+      + `<div class="sw2" style="margin:12px 2px" role="radiogroup" aria-label="${esc(t('sp.color'))}">${Object.keys(GC).map((k) => `<button style="--c:${GC[k]}" role="radio" aria-checked="${g.color === k}" aria-label="${esc(t('c.' + k))}" title="${esc(t('c.' + k))}" data-gcol="${k}"></button>`).join('')}</div>`
       + '<div class="hr"></div>' + row('grp-ungroup', t('g.ungroup')) + row('grp-close', t('g.close'), '', false, 'red') + '</div>';
   }
   const x = S.tabs.find((y) => y.id === ctx.id) || {};
   const others = S.groups.filter((g) => g.id !== x.g);
-  return `<div class="card" role="menu" style="${pos}">`
+  return `<div class="card menu" role="menu" aria-label="${esc(tabName(x))}" style="${pos}">`
     + row('ctx-new', t('ctx.newRight')) + row('pin', t(x.pin ? 'ctx.unpin' : 'ctx.pin')) + row('reload-tab', t('ctx.reload'), '', !x.u) + row('dup', t('ctx.dup'), '', !x.u) + row('tab-window', t('ctx.toWin'), '', S.tabs.length < 2)
     + '<div class="hr"></div>' + row('grp-new', t('ctx.newGroup'))
     + others.map((g) => `<button class="row" role="menuitem" data-m="grp-add" data-g="${g.id}"><span class="ic" style="background:${GC[g.color]}"></span><span class="tt">${esc(t('ctx.toGroup', { g: g.name || t('g.unnamed') }))}</span></button>`).join('')
@@ -567,7 +726,7 @@ function renderMedia(under) {
       ${i && MED.all ? `<div class="medall"><table class="nt"><thead><tr><th>ID</th><th>${t('dt.type')}</th><th>${t('md.res')}</th><th>Codec</th><th>${t('dt.size')}</th><th></th></tr></thead><tbody>${all.map((f) => `<tr><td>${esc(f.id)}</td><td>${esc(f.ext)}</td><td>${f.v ? esc(f.res || '') + (f.fps ? ' ' + Math.round(f.fps) + 'fps' : '') : t('md.audioOnly')}</td><td>${esc([f.v ? f.vc : '', f.a ? f.ac : ''].filter((x) => x && x !== 'none').join(' + ').slice(0, 40))}</td><td>${f.size ? fmtB(f.size) : ''}</td><td><button class="mini" data-md="get" data-k="raw" data-f="${esc(f.id)}">${I.chev}</button></td></tr>`).join('')}</tbody></table></div>` : ''}
       <p class="mednote">${t('md.legal')}</p>`;
   }
-  $('ov').innerHTML = under + `<div class="modal"><div class="card med" role="dialog" aria-modal="true" aria-label="${esc(t('md.title'))}">${close}${body}</div></div>`;
+  ovSet(under + `<div class="modal"><div class="card med" role="dialog" aria-modal="true" aria-label="${esc(t('md.title'))}">${close}${body}</div></div>`, close + body);
 }
 $('ov').addEventListener('click', (e) => {
   const b = e.target.closest('[data-md]');
@@ -586,9 +745,12 @@ $('ov').addEventListener('click', (e) => {
 });
 
 function renderUnlock(under) {
+  // déjà affichée : jamais redessinée pendant la saisie du mot de passe
+  if (ovLast.mode === 'unlock' && $('ulf') && ovLast.node && ovLast.node.isConnected) return;
   $('ov').innerHTML = under + `<div class="modal"><div class="card" role="dialog" aria-modal="true" aria-labelledby="ult"><h3 id="ult">${t('unlock.t')}</h3><p>${t('unlock.p')}</p>`
     + `<form id="ulf" class="form"><input class="inp" type="password" id="ulp" placeholder="${esc(t('unlock.ph'))}" aria-label="${esc(t('unlock.ph'))}" autocomplete="off"><div class="err" id="ule" role="alert"></div></form>`
     + `<div class="acts">${S.vault && S.vault.hello ? `<button class="pill" id="ulh">${t('hl.use')}</button><span style="flex:1"></span>` : ''}<button class="pill" data-m="close-ov">${t('b.cancel')}</button><button class="pill pri" id="ulb">${t('b.unlock')}</button></div></div></div>`;
+  ovLast = { mode: 'unlock', html: '', key: '', node: $('ov').firstElementChild };
   const go = (e) => { e && e.preventDefault(); if ($('ulp').value) send('vault-unlock', { pw: $('ulp').value }); };
   $('ulf').onsubmit = go; $('ulb').onclick = go;
   if ($('ulh')) $('ulh').onclick = () => send('hello-unlock');
@@ -602,8 +764,10 @@ window.vaultRes = (r) => {
   if (window.onVaultRes) onVaultRes(r);
   if (mode !== 'unlock') return;
   if (r.ok) setMode(null, true);
-  else { $('ule').textContent = t('unlock.wrong'); $('ulp').select(); }
+  else { $('ule').textContent = pwErr(r.err); $('ulp').select(); }
 };
+// pourquoi le coffre refuse (vault.rs)
+const pwErr = (e) => e === 'wrong' ? t('unlock.wrong') : e === 'short' ? t('pw.short') : TXT.en['pw.e.' + e] ? t('pw.e.' + e) : String(e || '');
 
 function renderHist() {
   const prev = document.querySelector('.hist-q');
@@ -621,6 +785,8 @@ function renderHist() {
     setTimeout(() => document.querySelector('.hist-q')?.focus(), 30);
   }
   document.querySelector('.hl').innerHTML = rows || `<div class="empty">${t('hist.empty')}</div>`;
+  // « Effacer l'historique » : un second clic confirme (comme dans les réglages)
+  document.querySelector('[data-m=histdel]').textContent = confirmClear ? t('p.clearConfirm') : t('hist.clear');
 }
 function dayLabel(d) {
   const n = new Date(); n.setHours(0, 0, 0, 0);
@@ -628,22 +794,47 @@ function dayLabel(d) {
   return diff <= 0 ? t('hist.today') : diff === 1 ? t('hist.yesterday') : d.toLocaleDateString(LANG, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-const fmtB = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b > 1e3 ? Math.round(b / 1e3) + ' kB' : (b || 0) + ' B';
+const fmtB = (b) => {
+  const u = LANG === 'fr' ? ['Go', 'Mo', 'ko', 'o'] : ['GB', 'MB', 'kB', 'B'], n = (v, d) => v.toLocaleString(LANG, { minimumFractionDigits: d, maximumFractionDigits: d });
+  return b >= 1e9 ? `${n(b / 1e9, 1)} ${u[0]}` : b >= 1e6 ? `${n(b / 1e6, 1)} ${u[1]}` : b >= 1e3 ? `${n(b / 1e3, 0)} ${u[2]}` : `${b || 0} ${u[3]}`;
+};
 const dlBtnHtml = (a, id, label, ic, cls) => `<button class="icb${cls || ''}" data-dl="${a}" data-id="${id}" aria-label="${esc(label)}" title="${esc(label)}">${ic}</button>`;
 const dlPct = (d) => d.total > 0 ? Math.min(100, d.recv / d.total * 100) : 0;
-const dlStatus = (d) => (d.state === 'run' ? `${fmtB(d.recv)}${d.total > 0 ? ' / ' + fmtB(d.total) : ''}` : d.state === 'done' ? `${t('dl.done')} · ${fmtB(d.total || d.recv)}` : t('dl.fail')) + ' · ' + host(d.url);
-function dlRow(d) {
-  const acts = d.state === 'run' ? dlBtnHtml('cancel', d.id, t('dl.cancel'), I.x, ' red')
-    : d.state === 'done' ? dlBtnHtml('open', d.id, t('dl.open'), I.file) + dlBtnHtml('show', d.id, t('dl.show'), I.folder) : '';
-  return `<div class="row dlr" data-dlid="${d.id}" style="height:auto;padding:10px 12px">${I.file}<div class="meta"><b>${esc(d.name)}</b><span>${esc(dlStatus(d))}</span>${d.state === 'run' ? `<div class="bar2"><i style="width:${dlPct(d)}%"></i></div>` : ''}</div>${acts}</div>`;
+// vitesse : moyenne glissante entre deux nouvelles de la progression
+const DLV = new Map();
+function dlSpeed(l) {
+  const now = performance.now();
+  for (const d of l) {
+    if (d.state !== 'run' || d.paused) { DLV.delete(d.id); continue; }
+    const p = DLV.get(d.id);
+    if (!p) DLV.set(d.id, { t: now, r: d.recv || 0, v: 0 });
+    else if (now - p.t >= 900) { const v = Math.max(0, (d.recv || 0) - p.r) / (now - p.t) * 1000; DLV.set(d.id, { t: now, r: d.recv || 0, v: p.v ? p.v * .6 + v * .4 : v }); }
+  }
+}
+function dlRate(d) {
+  const v = (DLV.get(d.id) || {}).v;
+  if (!v || v < 1) return '';
+  return ` · ${fmtB(v)}/s` + (d.total > d.recv ? ` · ${t('dl.left', { t: fmtSec(Math.max(1, (d.total - d.recv) / v)) })}` : '');
+}
+const dlStatus = (d) => (d.state === 'run' ? `${fmtB(d.recv)}${d.total > 0 ? ' / ' + fmtB(d.total) : ''}${d.paused ? ' · ' + t('dl.paused') : dlRate(d)}` : d.state === 'done' ? `${t('dl.done')} · ${fmtB(d.total || d.recv)}` : t('dl.fail')) + ' · ' + host(d.url);
+// téléchargement par un lien qui a échoué : son adresse peut être redemandée (guard::dl_can_retry)
+const dlAgain = (d) => d.state === 'fail' && !d.media && /^https?:/.test(d.url || '');
+const dlExt = (n) => { const m = /\.([a-z0-9]{1,4})$/i.exec(n || ''); return m ? `<span class="dlx" aria-hidden="true">${esc(m[1].toUpperCase())}</span>` : `<span class="dlx" aria-hidden="true">${I.file}</span>`; };
+// pop : dans la bulle, la place manque pour « Retirer de la liste »
+function dlRow(d, pop) {
+  // (the video downloads are made by a tool that cannot pause; nor can a file opened in a new tab, dlwatch.rs)
+  const acts = d.state === 'run' ? (d.media || d.mute ? '' : d.paused ? dlBtnHtml('go', d.id, t('dl.go'), I.play) : dlBtnHtml('pause', d.id, t('dl.pause'), I.pause)) + dlBtnHtml('cancel', d.id, t('dl.cancel'), I.x, ' red')
+    : (d.state === 'done' ? dlBtnHtml('show', d.id, t('dl.show'), I.folder) : dlAgain(d) ? `<button class="mini" data-dl="retry" data-id="${d.id}">${t('md.retry')}</button>` : '') + (pop === true ? '' : dlBtnHtml('rm', d.id, t('dl.rm'), I.x));
+  const name = d.state === 'done' ? `<button class="dlgo" data-dl="open" data-id="${d.id}" title="${esc(t('dl.open'))}">${esc(d.name)}</button>` : `<b>${esc(d.name)}</b>`;
+  return `<div class="row dlr${d.state === 'run' || d.state === 'done' ? '' : ' bad'}${d.paused ? ' paused' : ''}" data-dlid="${d.id}">${dlExt(d.name)}<div class="meta">${name}<span>${esc(dlStatus(d))}</span>${d.state === 'run' ? `<div class="bar2"><i style="width:${dlPct(d)}%"></i></div>` : ''}</div>${acts}</div>`;
 }
 function renderDl() {
-  ovSet(`<div class="page"><div class="pgw"><div class="pgh"><h2>${t('dl.title')}</h2><button class="pill" data-m="dl-clear"${DLS.length ? '' : ' disabled'}>${t('dl.clear')}</button><button class="icb" data-m="close-ov" aria-label="${esc(t('b.close'))}">${I.x}</button></div><div class="group">${DLS.map(dlRow).join('') || `<div class="empty">${t('dl.empty')}</div>`}</div></div></div>`);
+  ovSet(`<div class="page"><div class="pgw"><div class="pgh"><h2>${t('dl.title')}</h2><button class="pill" data-m="dl-clear"${DLS.length ? '' : ' disabled'}>${t('dl.clear')}</button><button class="icb" data-m="close-ov" aria-label="${esc(t('b.close'))}">${I.x}</button></div><div class="group">${DLS.map((d) => dlRow(d)).join('') || `<div class="empty">${t('dl.empty')}</div>`}</div></div></div>`);
 }
 /* Bulle des téléchargements sous le bouton : les 4 derniers, ouverte au début d'un téléchargement ou par le bouton.
    Ouverte toute seule, elle se referme seule (vite une fois tout terminé), jamais pendant qu'on la survole. */
 const DLP = { auto: false, t0: 0, timer: 0 };
-const dlPop = () => `<div class="dlpop"><h3 class="ph3">${t('dl.title')}</h3><div class="group">${DLS.slice(0, 4).map(dlRow).join('') || `<div class="empty">${t('dl.empty')}</div>`}</div>`
+const dlPop = () => `<div class="dlpop"><h3 class="ph3">${t('dl.title')}</h3><div class="group">${DLS.slice(0, 4).map((d) => dlRow(d, true)).join('') || `<div class="empty">${t('dl.empty')}</div>`}</div>`
   + `<button class="dlall" data-m="dl">${t('dl.all')}<kbd>Ctrl+J</kbd></button></div>`;
 const dlPopOpen = () => mode === 'pop' && POP.html === dlPop;
 function openDlPop(auto) {
@@ -658,6 +849,23 @@ function openDlPop(auto) {
   };
   DLP.timer = setTimeout(tick, 600);
 }
+// uBlock Origin Lite was added by Plume (ubol.rs): said once, quietly, with where to switch it off
+// ce que Plume Web a à dire de lui-même (recover.rs, store.rs, engine.rs) : onglets à restaurer, copie utilisée, moteur relancé…
+function noteBar() {
+  const b = S.bar;
+  if (!b || ONB.on) return '';
+  const act = b.k === 'lost' ? 'b.restoreTabs' : b.k === 'held' ? 'b.restart' : '';
+  return `<span class="ii">${b.k === 'crash' || b.k === 'lost' ? I.clock : I.alert}</span><span class="msg">${t('bar.' + b.k, { n: b.n || 0 })}</span>`
+    + (act ? `<button class="pill pri" data-bar="go" data-bk="${b.k}">${t(act)}</button>` : '')
+    + `<button class="icb" data-bar="no" data-bk="${b.k}" aria-label="${esc(t('b.close'))}">${I.x}</button>`;
+}
+
+function ubolBar() {
+  if (!S.ubol || !S.ubol.note || !C().onboarded || ONB.on) return '';
+  return `<span class="ii">${I.puzzle}</span><span class="msg">${t('ub.bar')}</span><button class="pill pri" data-m="ubol-ext">${t('ub.open')}</button>`
+    + `<button class="icb" data-m="ubol-seen" aria-label="${esc(t('b.close'))}">${I.x}</button>`;
+}
+
 // rappel « navigateur par défaut » : version installée, pas encore par défaut, au plus une fois par semaine
 function defBar() {
   const c = C();
@@ -677,8 +885,9 @@ function go(u) {
 
 /* ---------- Barre d'adresse ---------- */
 const q = $('q');
+let barU = null; // what the field held when it got the focus
 q.addEventListener('focus', () => {
-  q.value = act().u || ''; q.select(); typed = '';
+  q.value = barU = act().u || ''; q.select(); typed = '';
   if (['set', 'hist', 'dl'].includes(mode)) prevMode = mode;
   setMode('omni');
 });
@@ -751,7 +960,7 @@ document.addEventListener('click', (e) => {
   if (xs) { setMode(null); send('ext-open', { id: xs.dataset.xside, page: xs.dataset.page, how: 'side' }); return; }
   const xp = e.target.closest('[data-xpin]');
   if (xp) { const l = C().pinExt || [], id = xp.dataset.xpin; send('set', { k: 'pinExt', v: l.includes(id) ? l.filter((x) => x !== id) : [...l, id] }); return; }
-  const el = e.target.closest('[data-c],[data-x],[data-del],[data-hrm],[data-u],[data-i],[data-m],[data-z],[data-g],[data-gcol],[data-info],[data-upd],[data-dl],[data-xo],#new,#vnew,#vcol,#back,#fwd,#reload,#star,#menuBtn,#shield,#siteBtn,#readerBtn,#extBtn,#dlBtn,#mediaBtn');
+  const el = e.target.closest('[data-c],[data-x],[data-del],[data-hrm],[data-u],[data-i],[data-m],[data-z],[data-g],[data-gcol],[data-info],[data-bar],[data-upd],[data-dl],[data-xo],#new,#vnew,#vcol,#back,#fwd,#reload,#star,#menuBtn,#shield,#siteBtn,#readerBtn,#extBtn,#dlBtn,#mediaBtn');
   if (!el) { if (e.target === $('ov') && mode) setMode(null, true); return; }
   if (el.closest('.set') && !el.dataset.m) return; // les réglages gèrent leurs propres clics
   const d = el.dataset;
@@ -760,8 +969,9 @@ document.addEventListener('click', (e) => {
   if (d.del) { e.stopPropagation(); return send('bmdel', { u: d.del }); }
   if (d.hrm) return send('histrm', { u: d.hrm });
   if (d.info) return send('info', { a: d.info, i: +(d.i || 0) });
+  if (d.bar) return d.bar === 'go' && d.bk === 'held' ? send('restart') : send('bar', { k: d.bk, a: d.bar });
   if (d.upd) return updAct(d.upd);
-  if (d.dl) { send('dl-' + d.dl, { id: +d.id }); if (d.dl !== 'cancel' && dlPopOpen()) setMode(null); return; }
+  if (d.dl) { send('dl-' + d.dl, { id: +d.id }); if (['open', 'show'].includes(d.dl) && dlPopOpen()) setMode(null); return; }
   if (d.xo) {
     const anchor = el.classList.contains('xpin') ? el : $('extBtn');
     if (mode) setMode(null);
@@ -779,7 +989,7 @@ document.addEventListener('click', (e) => {
     case 'back': return send('back');
     case 'fwd': return send('fwd');
     case 'reload': return send(act().l ? 'stop' : 'reload');
-    case 'star': return send('star');
+    case 'star': return window.favBubble ? favBubble() : send('star');
     case 'shield': return C().privReport && window.openPriv ? (mode === 'pop' && !SI.open ? setMode(null, true) : openPriv()) : setMode(mode === 'menu' ? null : 'menu', true);
     case 'siteBtn': return siteToggle(e);
     case 'readerBtn': return send('reader');
@@ -801,10 +1011,13 @@ function menuAction(m, d) {
     case 'media': mode = null; return openMedia();
     case 'pw': SET.sec = 'pw'; return setMode('set');
     case 'exts': SET.sec = 'ext'; return setMode('set');
+    case 'ubol-ext': send('ubol-seen'); SET.sec = 'ext'; return setMode('set');
+    case 'ubol-seen': return send('ubol-seen');
     // dans l'onglet d'une page plume://, fermer sa page ferme l'onglet
-    case 'close-ov': if (pgMode(pgName(act().u)) === mode && (mode !== 'pg' || PG.name === pgName(act().u))) return send('close', { id: S.a }); return close();
+    case 'more': MENU.more = !MENU.more; store.set('menuMore', MENU.more); return renderPanel();
+    case 'close-ov': if (pgMode(pgName(act().u)) === mode && (mode !== 'pg' || PG.name === pgName(act().u))) return send('close', { id: S.a }); return closeBack();
     case 'clear': if (!confirmClear) { confirmClear = true; return renderPanel(); } break;
-    case 'histdel': return send('histdel');
+    case 'histdel': if (!confirmClear) { confirmClear = true; return renderHist(); } confirmClear = false; send('histdel'); return renderHist();
     case 'dl-clear': return send('dl-clear');
     case 'def-set': case 'def-later': case 'def-never': return send(m);
     case 'ctx-new': close(); send('act', { id }); return send('new');
@@ -835,14 +1048,23 @@ document.addEventListener('auxclick', (e) => {
   const u = e.target.closest('[data-u]'); if (u) send('open', { u: u.dataset.u });
 });
 // Clavier : Échap ferme, flèches dans les menus et les onglets
+const CARDS = ['menu', 'ctx', 'ext', 'pop', 'modal', 'media', 'unlock']; // panneaux qui gardent le focus
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && mode && mode !== 'omni') { setMode(null, true); return; }
-  const card = e.target.closest && e.target.closest('#ov .card[role=menu]');
-  if (card && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-    e.preventDefault();
-    const rows = [...card.querySelectorAll('.row:not(:disabled),.zoom button:not(:disabled)')];
-    const i = rows.indexOf(document.activeElement);
-    rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
+  if (e.key === 'Escape' && mode && mode !== 'omni') { closeBack(); return; }
+  // menus et petites fenêtres : flèches, Début, Fin, première lettre ; Tab reste dedans
+  const card = CARDS.includes(mode) && [...document.querySelectorAll('#ov .card')].pop(), txt = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '');
+  if (card && e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+    const l = tabbable(card), i = l.indexOf(document.activeElement);
+    if (l.length && (i < 0 || i === (e.shiftKey ? 0 : l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); }
+  }
+  if (card && !txt && card.contains(e.target)) {
+    const rows = [...card.querySelectorAll('.row:not(div),.zoom button,.xrow button,.sirow')].filter(shown), i = rows.indexOf(document.activeElement), n = rows.length;
+    let to = -1;
+    if (e.key === 'ArrowDown') to = (i + 1) % n; else if (e.key === 'ArrowUp') to = i < 0 ? n - 1 : (i + n - 1) % n;
+    else if (e.key === 'Home') to = 0; else if (e.key === 'End') to = n - 1;
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement.closest('.zoom,.xrow')) to = Math.max(0, Math.min(n - 1, i + (e.key === 'ArrowLeft' ? -1 : 1)));
+    else if (/^[\p{L}\p{N}]$/u.test(e.key) && !e.ctrlKey && !e.altKey && card.getAttribute('role') === 'menu') for (let k = 1; k <= n && to < 0; k++) if (norm(rows[(i + k) % n].textContent.trim()).startsWith(norm(e.key))) to = (i + k) % n;
+    if (to >= 0 && n) { e.preventDefault(); rows[to].focus(); }
   }
   const tb = e.target.closest && e.target.closest('[role=tab]');
   if (tb) {
@@ -1036,7 +1258,9 @@ const ONB = { on: false, step: 0, name: '', mode: 'full' };
 const onbDef = () => !!S.installed && !S.isDefault;
 function renderOnb() {
   const el = $('onb');
-  const dots = `<div class="steps" aria-hidden="true">${[0, 1, 2, ...(onbDef() ? [3] : [])].map((i) => `<i class="${i === ONB.step ? 'on' : ''}"></i>`).join('')}</div>`;
+  // le choix du moteur (feat_search.js) est une étape entre le mode et l'import : ONB.se
+  const here = ONB.se ? 'se' : ONB.step;
+  const dots = `<div class="steps" aria-hidden="true">${[0, 1, ...(window.onbSearchHtml ? ['se'] : []), 2, ...(onbDef() ? [3] : [])].map((i) => `<i class="${i === here ? 'on' : ''}"></i>`).join('')}</div>`;
   let html = '';
   if (ONB.step === 3) {
     html = `<div class="defbig" aria-hidden="true">${I.globe}</div><h1>${t('onb.defT')}</h1><p class="l">${t('onb.defSub')}</p>`
@@ -1046,6 +1270,8 @@ function renderOnb() {
     html = `<label class="olang">${I.globe}<select id="onblang" aria-label="${esc(t('g.lang'))}${LANG === 'en' ? '' : ' / Language'}">${plumeLangs().map(([k, l]) => `<option value="${k}" lang="${k}"${LANG === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><br>${logo()}<h1>${t('onb.hi')}</h1><p class="l">${t('onb.hiSub')}</p>`
       + `<form id="onbf"><label class="sr" for="onbn">${t('onb.name')}</label><input class="inp" id="onbn" maxlength="40" placeholder="${esc(t('onb.name'))}" value="${esc(ONB.name)}" autocomplete="given-name"></form>`
       + `<div class="acts" style="margin-top:22px"><button class="pill pri" data-o="next">${t('b.next')}</button></div>`;
+  } else if (ONB.step === 1 && ONB.se && window.onbSearchHtml) {
+    html = onbSearchHtml();
   } else if (ONB.step === 1) {
     const card = (m, ic, list, tag) => `<button class="mode" role="radio" aria-checked="${ONB.mode === m}" data-om="${m}"><b>${ic}${t('f.' + m)}</b><span class="tag">${t(tag)}</span><ul>${list.map((k) => `<li>${t(k)}</li>`).join('')}</ul></button>`;
     html = `<h1>${t('onb.modeT')}</h1><p class="l">${t('onb.modeSub')}</p><div class="modes" role="radiogroup">`
@@ -1093,8 +1319,9 @@ $('onb').addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.om) { ONB.mode = b.dataset.om; return renderOnb(); }
   const o = b.dataset.o;
-  if (o === 'next') ONB.step++;
-  if (o === 'back') ONB.step--;
+  const seStep = !!window.onbSearchHtml;
+  if (o === 'next') { if (ONB.step === 1 && !ONB.se && seStep) ONB.se = true; else { ONB.se = false; ONB.step++; } }
+  if (o === 'back') { if (ONB.se) ONB.se = false; else if (ONB.step === 2 && seStep) { ONB.step = 1; ONB.se = true; } else ONB.step--; }
   if (o === 'imp') { IMP.busy = true; IMP.done = null; IMP.t0 = performance.now(); send('imp-run', { ids: [...IMP.sel], h: true, b: true }); }
   if (o === 'finish') { if (ONB.step !== 2 || !onbDef()) return finishOnb(); ONB.step = 3; }
   // Paramètres Windows › Applications par défaut › Plume (ou plus tard) : l'assistant se termine
@@ -1135,11 +1362,11 @@ function endSplash() {
 }
 
 /* ---------- Favoris : glisser-déposer pour changer leur place ---------- */
-let bmDrag = -1;
+let bmDrag = -1, bmFold = false;
 document.addEventListener('dragstart', (e) => {
   const t = e.target.closest && e.target.closest('[data-bi]');
   if (!t) return;
-  bmDrag = +t.dataset.bi;
+  bmDrag = +t.dataset.bi; bmFold = !!t.dataset.fold;
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', t.dataset.u);
   setTimeout(() => t.classList.add('dragging'), 0);
@@ -1155,8 +1382,10 @@ document.addEventListener('drop', (e) => {
   const t = e.target.closest && e.target.closest('[data-bi]');
   if (bmDrag < 0 || !t) return;
   e.preventDefault();
-  const to = +t.dataset.bi;
-  if (to !== bmDrag) send('bm-move', { from: bmDrag, to });
+  const to = +t.dataset.bi, b = S.bm[bmDrag], into = t.dataset.fold;
+  if (to === bmDrag || !b) return;
+  // a favorite dropped on a folder goes into it; a folder moves whole
+  if (into && !bmFold) { if (b.d !== into) send('bm-set', { u: b.u, t: b.t, d: into }); } else send('bm-move', { from: bmDrag, to, whole: bmFold });
 });
 // Lien (ou fichier local) lâché depuis l'extérieur de l'interface (une page, une autre application) : jamais une
 // navigation de l'interface elle-même. Sur la barre d'onglets → nouvel onglet ; sur la page de démarrage d'un onglet

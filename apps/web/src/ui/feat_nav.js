@@ -14,10 +14,10 @@ Object.assign(TXT.en, {
   'ga.none': 'Nothing', 'ga.back': 'Back', 'ga.fwd': 'Forward', 'ga.close': 'Close the tab', 'ga.new': 'New tab', 'ga.reload': 'Reload', 'ga.reopen': 'Reopen closed tab', 'ga.top': 'Scroll to top', 'ga.bottom': 'Scroll to bottom', 'ga.next': 'Next tab', 'ga.prev': 'Previous tab',
 });
 Object.assign(TXT.fr, {
-  'pl.ph': 'Tapez une commande, un réglage, un onglet, un favori…', 'pl.actions': 'Actions', 'pl.tabs': 'Onglets', 'pl.bm': 'Favoris', 'pl.hist': 'Historique', 'pl.set': 'Paramètres', 'pl.none': 'Rien trouvé.',
-  'pl.on': 'activé', 'pl.off': 'désactivé', 'pl.open': 'Ouvrir dans les paramètres',
+  'pl.ph': 'Tapez une commande, un réglage, un onglet, un favori…', 'pl.actions': 'Actions', 'pl.tabs': 'Onglets', 'pl.bm': 'Favoris', 'pl.hist': 'Historique', 'pl.set': 'Réglages', 'pl.none': 'Rien trouvé.',
+  'pl.on': 'activé', 'pl.off': 'désactivé', 'pl.open': 'Ouvrir dans les réglages',
   'a.newTab': 'Nouvel onglet', 'a.newWin': 'Nouvelle fenêtre', 'a.priv': 'Nouvelle fenêtre InPrivate', 'a.reopen': "Rouvrir l'onglet fermé", 'a.closeTab': "Fermer l'onglet", 'a.hist': 'Historique', 'a.dl': 'Téléchargements',
-  'a.settings': 'Paramètres', 'a.pw': 'Mots de passe', 'a.ext': 'Extensions', 'a.tasks': 'Gestionnaire de tâches', 'a.stats': "Statistiques d'économies", 'a.sess': 'Sessions', 'a.arch': 'Archive',
+  'a.settings': 'Réglages', 'a.pw': 'Mots de passe', 'a.ext': 'Extensions', 'a.tasks': 'Gestionnaire de tâches', 'a.stats': "Statistiques d'économies", 'a.sess': 'Sessions', 'a.arch': 'Archive',
   'a.reader': 'Mode lecture', 'a.speak': 'Lire à voix haute', 'a.translate': 'Traduire la page', 'a.dark': 'Mode sombre sur ce site', 'a.ab': 'Bloqueur de pubs sur ce site', 'a.print': 'Imprimer',
   'a.dev': 'Outils de développement', 'a.zoomIn': 'Zoom avant', 'a.zoomOut': 'Zoom arrière', 'a.zoom0': 'Réinitialiser le zoom', 'a.bmbar': 'Barre des favoris', 'a.star': 'Ajouter aux favoris', 'a.split': 'Écran partagé',
   'a.tabsearch': 'Rechercher un onglet', 'a.ultra': 'Passer en mode Ultra-léger', 'a.full': 'Passer en mode Complet', 'a.themeDark': 'Thème sombre', 'a.themeLight': 'Thème clair', 'a.themeSys': 'Thème du système',
@@ -56,7 +56,7 @@ window.openPalette = () => {
   openModal(paletteHtml);
   setTimeout(() => { const i = $('palq'); if (!i) return; i.focus(); i.oninput = () => { PAL.q = i.value; PAL.sel = 0; renderPal(); }; i.onkeydown = palKey; renderPal(); }, 20);
 };
-function paletteHtml() { return `<div class="palhd">${I.cmd}<input class="inp tsq" id="palq" placeholder="${esc(t('pl.ph'))}" aria-label="${esc(t('k.palette'))}" autocomplete="off" spellcheck="false"></div><div id="palres" class="tsres" role="listbox"></div>`; }
+function paletteHtml() { return `<div class="palhd">${I.cmd}<input class="inp tsq" id="palq" placeholder="${esc(t('pl.ph'))}" aria-label="${esc(t('k.palette'))}" role="combobox" aria-expanded="true" aria-controls="palres" autocomplete="off" spellcheck="false"></div><div id="palres" class="tsres" role="listbox" aria-label="${esc(t('k.palette'))}"></div>`; }
 function palItems() {
   const q = PAL.q.trim(), c = C(), groups = [];
   const rank = (list, max) => list.map((x) => ({ x, s: fuzzyScore(q, x.label + ' ' + (x.sub || '')) })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s).slice(0, max).map((r) => r.x);
@@ -71,6 +71,7 @@ function palItems() {
     groups.push(['pl.set', rank(sets, 6)]);
   }
   if (q && c.palHist !== false) groups.push(['pl.hist', rank(H.slice(0, 400).map((h) => ({ kind: 'url', label: h.t || host(h.u), sub: host(h.u), u: h.u, f: h.f })), 5)]);
+  if (q && window.palSearch) groups.push(['pl.web', [palSearch(q)]]); // rechercher le texte tapé (feat_search.js)
   return groups.filter((g) => g[1].length);
 }
 function renderPal() {
@@ -84,10 +85,11 @@ function renderPal() {
       const ic = x.kind === 'tab' || x.kind === 'url' ? icon(x.u, x.f) : x.kind === 'set' ? I.gear : I.cmd;
       const right = x.kind === 'act' ? (C().palKeys !== false && x.kb ? `<span class="kbd">${esc(x.kb)}</span>` : '')
         : x.kind === 'set' ? (x.i.t === 'sw' ? `<span class="sub">${t(C()[x.i.k] ? 'pl.on' : 'pl.off')}</span>` : `<span class="sub">${esc(x.sub)}</span>`) : `<span class="sub">${esc(x.sub || '')}</span>`;
-      html += `<button class="row${k === PAL.sel ? ' sel' : ''}" role="option" data-f="pal-go" data-k="${k}">${ic}<span class="tt">${esc(x.label)}</span>${right}</button>`;
+      html += `<button class="row${k === PAL.sel ? ' sel' : ''}" role="option" id="pal-${k}" tabindex="-1" aria-selected="${k === PAL.sel}" data-f="pal-go" data-k="${k}">${ic}<span class="tt">${esc(x.label)}</span>${right}</button>`;
     }
   }
   el.innerHTML = html || `<div class="empty">${t('pl.none')}</div>`;
+  $('palq').setAttribute('aria-activedescendant', PAL.items.length ? 'pal-' + PAL.sel : '');
 }
 function palKey(e) {
   const n = PAL.items.length;

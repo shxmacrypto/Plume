@@ -51,6 +51,34 @@ pub fn tr(en: &'static str) -> &'static str {
     }
     match en {
         "Home" => "Accueil",
+        // the lists of songs: finding, sorting, undoing (ui/order.rs)
+        "Find in this list" => "Chercher dans cette liste",
+        "Sort by" => "Trier par",
+        "Playlist order" => "Ordre de la playlist",
+        "Artist and album" => "Artiste et album",
+        "Songs are moved in the playlist's own order: clear the search and the sorting first." => {
+            "Les titres se déplacent dans l'ordre de la playlist : effacez d'abord la recherche et le tri."
+        }
+        "Undo" => "Annuler",
+        "Removed from {s}" => "Retiré de {s}",
+        "{s}: the songs are back." => "{s} : les titres sont de retour.",
+        "Removed from the queue" => "Retiré de la file",
+        "Queue cleared" => "File vidée",
+        "Back in the queue" => "De retour dans la file",
+        "Undo a move, or put back songs taken out" => "Annuler un déplacement, ou remettre les titres retirés",
+        // what the controls without a word do (ui/paint.rs `name_of`)
+        "Show the names" => "Afficher les noms",
+        "Hide the names" => "Masquer les noms",
+        "Place in the song" => "Position dans le titre",
+        "Mute" => "Couper le son",
+        "One word at a time" => "Un mot à la fois",
+        "Pink" => "Rose",
+        "Teal" => "Bleu-vert",
+        "Blue" => "Bleu",
+        "Green" => "Vert",
+        "Orange" => "Orange",
+        "Violet" => "Violet",
+        "White" => "Blanc",
         // Settings > Phone: the link with the person's own phone (ui/phone.rs)
         "Phone" => "Téléphone",
         "Your music on your phone" => "Votre musique sur votre téléphone",
@@ -186,7 +214,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "New playlist" => "Nouvelle playlist",
         "Import a playlist" => "Importer une playlist",
         "Import" => "Importer",
-        "Settings" => "Paramètres",
+        "Settings" => "Réglages",
         "Good morning" => "Bonjour",
         "Good afternoon" => "Bon après-midi",
         "Good evening" => "Bonsoir",
@@ -308,7 +336,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Light" => "Clair",
         "Accent color" => "Couleur d'accent",
         "From the cover" => "Celle de la pochette",
-        "Now playing background" => "Fond de « En cours »",
         "Animated GIF" => "GIF animé",
         "Plain" => "Uni",
         "Choose a GIF…" => "Choisir un GIF…",
@@ -389,7 +416,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "{s}: the last move is undone." => "{s} : le dernier déplacement est annulé.",
         "No move to undo." => "Aucun déplacement à annuler.",
         "Move the selected songs in their playlist" => "Déplacer les titres sélectionnés dans leur playlist",
-        "Undo the last move" => "Annuler le dernier déplacement",
         "Select all the songs" => "Sélectionner tous les titres",
         "Play the selected song" => "Lire le titre sélectionné",
         "Next / Previous" => "Suivant / Précédent",
@@ -623,12 +649,12 @@ pub fn tr(en: &'static str) -> &'static str {
         "These lyrics are already in English." => "Ces paroles sont déjà en anglais.",
         "These lyrics are already in your language." => "Ces paroles sont déjà dans votre langue.",
         "Today's free translations are used up. Try again tomorrow, or add a DeepL key in Settings." => {
-            "Les traductions gratuites du jour sont épuisées. Réessayez demain, ou ajoutez une clé DeepL dans les Paramètres."
+            "Les traductions gratuites du jour sont épuisées. Réessayez demain, ou ajoutez une clé DeepL dans les Réglages."
         }
         "Your DeepL key has no characters left this month. Remove it in Settings to use the free service." => {
-            "Votre clé DeepL n'a plus de caractères ce mois-ci. Retirez-la dans les Paramètres pour utiliser le service gratuit."
+            "Votre clé DeepL n'a plus de caractères ce mois-ci. Retirez-la dans les Réglages pour utiliser le service gratuit."
         }
-        "DeepL refused the key. Check it in Settings." => "DeepL a refusé la clé. Vérifiez-la dans les Paramètres.",
+        "DeepL refused the key. Check it in Settings." => "DeepL a refusé la clé. Vérifiez-la dans les Réglages.",
         "Could not translate. Check your connection and try again." => "Traduction impossible. Vérifiez votre connexion et réessayez.",
         "Lyrics translation" => "Traduction des paroles",
         "Free translation (MyMemory)" => "Traduction gratuite (MyMemory)",
@@ -734,6 +760,39 @@ pub fn tr(en: &'static str) -> &'static str {
         "A few words about it (optional)" => "Quelques mots sur elle (facultatif)",
         "Sign with a name (optional)" => "Signer d'un nom (facultatif)",
         "Send" => "Envoyer",
+        "Open a playlist file (M3U8)…" => "Ouvrir un fichier de playlist (M3U8)…",
+        "There is no playlist to read in this file." => "Il n'y a pas de playlist à lire dans ce fichier.",
+        "None of the songs of this playlist file were found on this PC." => "Aucun titre de ce fichier de playlist n'a été trouvé sur ce PC.",
+        "Save as a playlist file (M3U8)…" => "Enregistrer en fichier de playlist (M3U8)…",
+        "Playlist file saved" => "Fichier de playlist enregistré",
+        "Playlist file saved, without {n} songs that are not on this PC any more" => {
+            "Fichier de playlist enregistré, sans {n} titres qui ne sont plus sur ce PC"
+        }
+        "The file could not be written there." => "Impossible d'écrire le fichier à cet endroit.",
+        "Edit song info" => "Modifier les infos du titre",
+        "Waiting for the connection…" => "En attente de la connexion…",
+        "The file is read-only or open in another program: it was left as it was." => {
+            "Le fichier est en lecture seule ou ouvert dans un autre programme : il est resté tel quel."
+        }
+        "The disk is full: the file was left as it was." => "Le disque est plein : le fichier est resté tel quel.",
+        "The information of this kind of file cannot be changed." => "Les infos de ce type de fichier ne peuvent pas être modifiées.",
+        "The change did not go well: the file was left as it was." => "La modification s'est mal passée : le fichier est resté tel quel.",
+        "Choose a picture…" => "Choisir une image…",
+        "This picture cannot be used (PNG, JPEG, GIF or BMP, 12 MB at most)." => "Cette image ne peut pas servir (PNG, JPEG, GIF ou BMP, 12 Mo au plus).",
+        "Changed: {a} songs. Not changed: {b}." => "Titres modifiés : {a}. Non modifiés : {b}.",
+        "Song info saved" => "Infos du titre enregistrées",
+        "Written in the file itself: every player shows it." => "Écrit dans le fichier lui-même : tous les lecteurs l'affichent.",
+        "Only what you change is written, in each of them." => "Seul ce que vous changez est écrit, dans chacun.",
+        "Saving…" => "Enregistrement…",
+        "Keep the picture" => "Garder l'image",
+        "Remove the picture" => "Retirer l'image",
+        "Year" => "Année",
+        "Track number" => "Numéro de piste",
+        "Several values" => "Plusieurs valeurs",
+        "No connection: this song goes on as soon as it is back." => "Pas de connexion : ce titre reprend dès qu'elle revient.",
+        "Several songs in a row could not be played: {s}" => "Plusieurs titres de suite n'ont pas pu être lus : {s}",
+        "Songs added, renamed or deleted there show here by themselves." => "Les titres ajoutés, renommés ou supprimés là apparaissent ici tout seuls.",
+        "This PC cannot read Opus songs: Windows' own decoder is missing." => "Ce PC ne peut pas lire les titres Opus : le décodeur de Windows est absent.",
         _ => en,
     }
 }

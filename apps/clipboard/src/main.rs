@@ -17,11 +17,14 @@ mod i18n_more;
 mod image;
 mod input;
 mod model;
+mod ocr;
+mod origin;
 mod settings;
 mod store;
 mod sys;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod transform;
 mod ui;
 
 use model::Model;
@@ -31,17 +34,14 @@ use std::{
     rc::Rc,
 };
 use ui::panel::{PANEL_H, PANEL_W, Panel};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute},
-        System::{DataExchange::AddClipboardFormatListener, Ole::OleInitialize},
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::*,
-        },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute},
+    System::{DataExchange::AddClipboardFormatListener, Ole::OleInitialize},
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::*,
     },
-    core::w,
 };
 
 /// Marks the window: a second launch finds it.
@@ -118,7 +118,7 @@ fn main() {
     let o = window::Options {
         title: "Plume Clipboard".into(),
         size: (1000.0, 700.0),
-        min: (780.0, 540.0),
+        min: (800.0, 540.0),
         dark: theme.dark,
         background: theme.bg,
         activate: !background && !noactivate,
@@ -150,6 +150,9 @@ fn main() {
         m.panel = Some(panel);
         m.register_hotkey();
     }
+    // drawn once already, without the programs' names and icons
+    win.repaint();
+    panel.repaint();
 
     // the clipboard, without polling (tests can leave the user's copies alone: PLUME_CLIPBOARD_LISTEN=0)
     if std::env::var("PLUME_CLIPBOARD_LISTEN").as_deref() != Ok("0") {
@@ -177,84 +180,71 @@ fn main() {
     })));
 
     // the main window: the clipboard, the shortcut, the icon near the clock; its close button hides it
-    let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     let q = quitting.clone();
     let m = model.clone();
     let sender = win.sender();
-    win.set_hook(Some(Rc::new(move |msg, wp, lp| {
-        match msg {
-            WM_CLIPBOARDUPDATE => {
-                sender.send(|h, cx| {
-                    if let Some(a) = ui::with_app(h) {
-                        a.on_clipboard(cx);
-                    }
-                });
-                Some(LRESULT(0))
-            }
-            WM_HOTKEY if wp.0 == hotkey::ID as usize => {
-                open_panel(panel);
-                Some(LRESULT(0))
-            }
-            WM_CLOSE if !q.get() => {
-                sys::show(hwnd, false);
-                Some(LRESULT(0))
-            }
-            WM_ENDSESSION if wp.0 != 0 => {
-                if let Ok(mut m) = m.try_borrow_mut() {
-                    m.dirty = true;
-                    m.save_and_wait();
+    win.set_hook(Some(Rc::new(move |msg, wp, lp| match msg {
+        WM_CLIPBOARDUPDATE => {
+            sender.send(|h, cx| {
+                if let Some(a) = ui::with_app(h) {
+                    a.on_clipboard(cx);
                 }
-                None
-            }
-            sys::WM_TRAY => {
-                match lp.0 as u32 & 0xffff {
-                    WM_LBUTTONUP | WM_LBUTTONDBLCLK => sys::show(hwnd, true),
-                    WM_RBUTTONUP | WM_CONTEXTMENU => {
-                        let paused = m.try_borrow().map(|m| m.set.paused).unwrap_or(false);
-                        let labels = [
-                            i18n::tr("Open Plume Clipboard"),
-                            i18n::tr("Open the panel"),
-                            i18n::tr("Pause"),
-                            i18n::tr("Quit"),
-                            i18n::tr("Clear sensitive items"),
-                        ];
-                        match sys::tray_menu(hwnd, labels, paused) {
-                            sys::MENU_OPEN => sys::show(hwnd, true),
-                            sys::MENU_PANEL => open_panel(panel),
-                            sys::MENU_PAUSE => {
-                                win.with(|h, cx| {
-                                    if let Some(a) = ui::with_app(h) {
-                                        a.change_setting(|s| s.paused = !s.paused, cx);
-                                    }
-                                });
-                            }
-                            sys::MENU_CLEAR_SECRETS => {
-                                win.with(|h, cx| {
-                                    if let Some(a) = ui::with_app(h) {
-                                        a.act_public(ui::Hit::ClearSecrets, cx);
-                                    }
-                                });
-                            }
-                            sys::MENU_QUIT => {
-                                q.set(true);
-                                post_close(panel.hwnd);
-                                post_close(hwnd);
-                            }
-                            _ => {}
-                        }
-                    }
-                    _ => {}
-                }
-                Some(LRESULT(0))
-            }
-            _ if msg == taskbar_created => {
-                // Explorer started again: the icon comes back
-                let tip = win.with(|h, _| ui::with_app(h).map(|a| a.tray_tip())).flatten().unwrap_or_default();
-                sys::tray_add(hwnd, &tip);
-                None
-            }
-            _ => None,
+            });
+            Some(LRESULT(0))
         }
+        WM_HOTKEY if wp.0 == hotkey::ID as usize => {
+            open_panel(panel);
+            Some(LRESULT(0))
+        }
+        WM_CLOSE if !q.get() => {
+            win.with(|h, _| ui::with_app(h).map(|a| a.end_capture()));
+            sys::show(hwnd, false);
+            Some(LRESULT(0))
+        }
+        WM_ENDSESSION if wp.0 != 0 => {
+            if let Ok(mut m) = m.try_borrow_mut() {
+                m.dirty = true;
+                m.save_and_wait();
+            }
+            None
+        }
+        sys::WM_TRAY => {
+            match lp.0 as u32 & 0xffff {
+                WM_LBUTTONUP | WM_LBUTTONDBLCLK => sys::show(hwnd, true),
+                WM_RBUTTONUP | WM_CONTEXTMENU => {
+                    let paused = m.try_borrow().map(|m| m.set.paused).unwrap_or(false);
+                    let labels =
+                        [i18n::tr("Open Plume Clipboard"), i18n::tr("Open the panel"), i18n::tr("Pause"), i18n::tr("Quit"), i18n::tr("Clear sensitive items")];
+                    match sys::tray_menu(hwnd, labels, paused) {
+                        sys::MENU_OPEN => sys::show(hwnd, true),
+                        sys::MENU_PANEL => open_panel(panel),
+                        sys::MENU_PAUSE => {
+                            win.with(|h, cx| {
+                                if let Some(a) = ui::with_app(h) {
+                                    a.change_setting(|s| s.paused = !s.paused, cx);
+                                }
+                            });
+                        }
+                        sys::MENU_CLEAR_SECRETS => {
+                            win.with(|h, cx| {
+                                if let Some(a) = ui::with_app(h) {
+                                    a.act_public(ui::Hit::ClearSecrets, cx);
+                                }
+                            });
+                        }
+                        sys::MENU_QUIT => {
+                            q.set(true);
+                            post_close(panel.hwnd);
+                            post_close(hwnd);
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            Some(LRESULT(0))
+        }
+        _ => None,
     })));
     #[cfg(feature = "test-hook")]
     test_hook::start(win, panel);

@@ -11,11 +11,12 @@ use crate::{
     trouble::Trouble,
 };
 use std::{
-    collections::HashMap,
+    cell::Cell,
+    collections::{HashMap, VecDeque},
     hash::{BuildHasher, Hasher},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -33,6 +34,11 @@ const BATCH: usize = 100;
 pub enum Command {
     /// Relire la liste des dossiers, puis les messages de ce dossier.
     Sync {
+        folder: String,
+    },
+    /// List `LIMIT` more messages of this folder: the ones just older than those already listed. They stay listed as long
+    /// as this account works.
+    Older {
         folder: String,
     },
     /// Lire un message (du disque s'il y est déjà) ; il devient « lu ».
@@ -97,6 +103,14 @@ pub enum News {
         account: String,
         folder: String,
         messages: Vec<Summary>,
+        /// How many older ones the server has beyond these.
+        older: usize,
+    },
+    /// These messages have left their folder (moved, or removed for good).
+    Left {
+        account: String,
+        folder: String,
+        uids: Vec<u32>,
     },
     Message {
         account: String,
@@ -107,6 +121,11 @@ pub enum News {
     Sent {
         account: String,
         result: Result<(), Trouble>,
+    },
+    /// The message left, but no copy of it could be put in "Sent" (it is not sent again for that).
+    NoCopy {
+        account: String,
+        why: Trouble,
     },
     Working {
         account: String,
@@ -131,10 +150,11 @@ pub enum News {
         account: String,
         folder: String,
     },
-    /// Une commande n'a pas abouti.
+    /// Une commande n'a pas abouti. `stayed`: the messages it should have taken out of their folder, still there.
     Failed {
         account: String,
         why: Trouble,
+        stayed: Option<(String, Vec<u32>)>,
     },
 }
 
@@ -142,6 +162,13 @@ pub enum News {
 pub struct Engine {
     tx: mpsc::Sender<Command>,
     stop: Arc<AtomicBool>,
+    /// The commands that change something on the server and are not finished.
+    owed: Arc<AtomicUsize>,
+}
+
+/// This command changes something on the server: closing before it is done would lose it.
+fn changes(command: &Command) -> bool {
+    !matches!(command, Command::Sync { .. } | Command::Older { .. } | Command::Read { .. } | Command::Search { .. })
 }
 
 impl Engine {
@@ -150,32 +177,66 @@ impl Engine {
         let (tx, rx) = mpsc::channel();
         let notify: Notify = Arc::new(notify);
         let stop = Arc::new(AtomicBool::new(false));
+        let owed = Arc::new(AtomicUsize::new(0));
+        let debt = owed.clone();
         // une fois le compte lâché, rien de ce que son fil apprend encore ne s'écrit
         let store = store.until(stop.clone());
-        let keys = Arc::new(Keys { account: account.clone(), store: store.clone(), cache: Default::default() });
+        let keys = Arc::new(Keys { account: account.clone(), store: store.clone(), cache: Default::default(), unsaved: Default::default() });
         // le guet : sur un serveur qui sait prévenir (IDLE), le nouveau courrier arrive sans attendre
         if push {
             let (keys, store, stop, notify) = (keys.clone(), store.clone(), stop.clone(), notify.clone());
             std::thread::spawn(move || watch(keys, store, stop, notify));
         }
         std::thread::spawn(move || {
-            let mut worker = Worker { account, store, keys, imap: None, selected: None, notify };
+            let mut worker = Worker {
+                account,
+                store,
+                keys,
+                imap: None,
+                selected: None,
+                notify,
+                rx,
+                queue: VecDeque::new(),
+                limits: HashMap::new(),
+                opened: None,
+                stamp: (0, 0),
+                rebuilt: None,
+                owed: debt,
+            };
             let gone = worker.keys.store.clone();
-            for command in rx {
+            while let Some(command) = worker.next() {
                 if gone.is_dead() && !matches!(command, Command::Send { .. } | Command::SaveDraft { .. }) {
+                    worker.settle(&command);
                     continue;
                 }
-                worker.handle(command);
+                // asked again since: the later one does the same with fresher news
+                let again = match &command {
+                    Command::Search { .. } => worker.waits(|c| matches!(c, Command::Search { .. })),
+                    Command::Sync { folder } => worker.waits(|c| matches!(c, Command::Sync { folder: later } if later == folder)),
+                    _ => false,
+                };
+                if !again {
+                    worker.handle(command);
+                }
             }
             if let Some(imap) = worker.imap.take() {
                 imap.logout();
             }
         });
-        Engine { tx, stop }
+        Engine { tx, stop, owed }
     }
 
     pub fn send(&self, command: Command) {
+        if changes(&command) {
+            self.owed.fetch_add(1, Ordering::Relaxed);
+        }
         let _ = self.tx.send(command);
+    }
+
+    /// Something asked for is not done on the server yet (a message leaving and its copy, a move, a mark): a window that
+    /// closes waits for it. The end of each command is followed by `Working { work: Idle }`.
+    pub fn owes(&self) -> bool {
+        self.owed.load(Ordering::Relaxed) > 0
     }
 }
 
@@ -201,7 +262,9 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
         }
     };
     let mut backoff = 5;
-    let mut told = std::time::Instant::now() - std::time::Duration::from_secs(5);
+    let told = Cell::new(std::time::Instant::now() - std::time::Duration::from_secs(5));
+    // a change came right after another one: told a moment later
+    let late = Cell::new(false);
     while !stopped() {
         let inbox = store.folders(&account.id).into_iter().find(|f| f.role == Role::Inbox).map_or("INBOX".to_string(), |f| f.raw);
         let mut imap = match keys.imap() {
@@ -226,13 +289,23 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
         }
         let id = account.id.clone();
         let since = std::time::Instant::now();
-        let result = imap.idle(&stopped, &mut || {
-            // un serveur qui annonce sans arrêt ne submerge pas la fenêtre
-            if told.elapsed() >= std::time::Duration::from_millis(500) {
-                told = std::time::Instant::now();
+        // un serveur qui annonce sans arrêt ne submerge pas la fenêtre
+        let changed = || {
+            let soon = told.get().elapsed() < std::time::Duration::from_millis(500);
+            late.set(soon);
+            if !soon {
+                told.set(std::time::Instant::now());
                 notify(News::Changed { account: id.clone(), folder: inbox.clone() });
             }
-        });
+        };
+        // (`idle` asks whether to stop every two seconds without news: the time to say what was held back)
+        let quiet = || {
+            if late.get() {
+                changed();
+            }
+            stopped()
+        };
+        let result = imap.idle(&quiet, &mut || changed());
         if result.is_ok() {
             imap.logout();
             return;
@@ -260,6 +333,9 @@ struct Keys {
     store: Store,
     /// Le jeton d'accès en cours et l'instant où le renouveler.
     cache: std::sync::Mutex<Option<(String, std::time::Instant)>>,
+    /// Un jeton de renouvellement neuf que Windows n'a pas pu garder : c'est lui qui sert (l'ancien ne vaut sans doute
+    /// plus), et il est proposé de nouveau au Gestionnaire d'identification à chaque renouvellement.
+    unsaved: std::sync::Mutex<Option<String>>,
 }
 
 impl Keys {
@@ -275,14 +351,20 @@ impl Keys {
                     return Ok(Secret::Bearer(token.clone()));
                 }
                 let provider = oauth::microsoft().ok_or(Trouble::Microsoft)?;
-                let refresh = self.store.password(id).ok_or_else(|| Trouble::SignInAgain(String::new()))?;
+                let mut unsaved = self.unsaved.lock().unwrap_or_else(|e| e.into_inner());
+                let refresh = match unsaved.clone() {
+                    Some(r) => r,
+                    None => self.store.password(id).ok_or_else(|| Trouble::SignInAgain(String::new()))?,
+                };
                 let tokens = oauth::refresh(&provider, &refresh).map_err(|e| match e {
                     oauth::Failure::Network(_) => Trouble::Unreachable("login.microsoftonline.com".into()),
                     oauth::Failure::Refused(m) => Trouble::SignInAgain(crate::trouble::words(&m)),
                 })?;
-                // Microsoft donne parfois un nouveau jeton de renouvellement : c'est lui qu'on garde
-                if !tokens.refresh.is_empty() && tokens.refresh != refresh {
-                    self.store.set_password(id, &self.account.user, &tokens.refresh);
+                // Microsoft donne parfois un nouveau jeton de renouvellement : c'est lui qu'on garde ; s'il n'a pas pu être
+                // écrit, il reste ici et l'écriture est retentée la fois suivante
+                let newest = if tokens.refresh.is_empty() { refresh } else { tokens.refresh.clone() };
+                if unsaved.is_some() || newest != self.store.password(id).unwrap_or_default() {
+                    *unsaved = (!self.store.set_password(id, &self.account.user, &newest)).then_some(newest);
                 }
                 let until = std::time::Instant::now() + tokens.expires.saturating_sub(std::time::Duration::from_secs(120));
                 *cache = Some((tokens.access.clone(), until));
@@ -343,6 +425,18 @@ struct Worker {
     /// Le dossier ouvert sur le serveur.
     selected: Option<String>,
     notify: Notify,
+    rx: mpsc::Receiver<Command>,
+    /// The commands already taken from the window, in order.
+    queue: VecDeque<Command>,
+    /// How many messages of a folder are listed, when more than usual were asked for.
+    limits: HashMap<String, usize>,
+    /// The message being read: its text stays on this PC even when it is not one of the listed ones.
+    opened: Option<(String, u32)>,
+    /// What makes the message of this command unique, and its time: the same when the command is tried again.
+    stamp: (u64, i64),
+    /// The server made this folder anew: its numbers do not mean the same messages any more.
+    rebuilt: Option<String>,
+    owed: Arc<AtomicUsize>,
 }
 
 fn now() -> i64 {
@@ -358,24 +452,70 @@ impl Worker {
         self.tell(News::Working { account: self.account.id.clone(), work });
     }
 
-    fn handle(&mut self, command: Command) {
-        let mut result = self.run(&command);
-        // la connexion était tombée (veille, changement de réseau) : une nouvelle, et on recommence une fois
-        if matches!(&result, Err(why) if why.is_network()) && self.imap.is_some() && !matches!(command, Command::Send { .. }) {
-            self.imap = None;
-            self.selected = None;
-            result = self.run(&command);
+    /// The next command: one already taken, or the next the window gives. None: the account is over.
+    fn next(&mut self) -> Option<Command> {
+        self.take_waiting();
+        self.queue.pop_front().or_else(|| self.rx.recv().ok())
+    }
+
+    fn take_waiting(&mut self) {
+        while let Ok(command) = self.rx.try_recv() {
+            self.queue.push_back(command);
         }
+    }
+
+    /// Such a command waits.
+    fn waits(&mut self, like: impl Fn(&Command) -> bool) -> bool {
+        self.take_waiting();
+        self.queue.iter().any(like)
+    }
+
+    fn settle(&self, command: &Command) {
+        if changes(command) {
+            self.owed.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    fn hang_up(&mut self) {
+        self.imap = None;
+        self.selected = None;
+    }
+
+    /// Does something with the server; if the connection had fallen (sleep, change of network), once more on a new one
+    /// (`f` is then told that it is a second try).
+    fn twice(&mut self, f: impl Fn(&mut Worker, bool) -> Done) -> Done {
+        match f(self, false) {
+            Err(why) if why.is_network() && self.imap.is_some() => {
+                self.hang_up();
+                f(self, true)
+            }
+            other => other,
+        }
+    }
+
+    fn handle(&mut self, command: Command) {
+        self.stamp = (std::collections::hash_map::RandomState::new().build_hasher().finish(), now());
+        let result = match &command {
+            // a message is never sent twice; what follows its departure has its own second try
+            Command::Send { .. } => self.run(&command, false),
+            _ => self.twice(|worker, again| worker.run(&command, again)),
+        };
+        self.settle(&command);
         if let Err(why) = result {
-            self.imap = None;
-            self.selected = None;
+            self.hang_up();
             // un envoi manqué a sa propre nouvelle : la fenêtre garde le message ouvert
             let account = self.account.id.clone();
             self.tell(match command {
                 Command::Send { .. } => News::Sent { account, result: Err(why) },
                 Command::SaveDraft { .. } => News::DraftSaved { account, result: Err(why) },
-                _ => News::Failed { account, why },
+                Command::Move { folder, uids, .. } | Command::Remove { folder, uids } => News::Failed { account, why, stayed: Some((folder, uids)) },
+                _ => News::Failed { account, why, stayed: None },
             });
+        }
+        if let Some(folder) = self.rebuilt.take()
+            && self.sync(&folder).is_err()
+        {
+            self.hang_up();
         }
         self.working(Work::Idle);
     }
@@ -396,13 +536,31 @@ impl Worker {
         f(self.imap()?).map_err(|e| e.trouble(&host))
     }
 
-    /// Ouvre le dossier sur le serveur s'il ne l'est pas déjà.
+    /// Ouvre le dossier sur le serveur s'il ne l'est pas déjà. A folder the server has made anew since it was listed is not
+    /// touched: the numbers asked for would be those of other messages.
     fn open(&mut self, folder: &str) -> Done {
         if self.selected.as_deref() != Some(folder) {
-            self.ask(|imap| imap.select(folder))?;
+            let mailbox = self.ask(|imap| imap.select(folder))?;
+            let listed = self.store.listing(&self.account.id, folder).uid_validity;
+            if listed != 0 && mailbox.uid_validity != 0 && listed != mailbox.uid_validity {
+                self.selected = None;
+                self.rebuilt = Some(folder.to_string());
+                return Err(Trouble::Gone);
+            }
             self.selected = Some(folder.to_string());
         }
         Ok(())
+    }
+
+    /// The number of the message that has this Message-ID in a folder.
+    fn look_for(&mut self, folder: &str, id: &str) -> Result<Option<u32>, Trouble> {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        // (the folder is opened as it is now, not as it was listed: `open` will look at it again)
+        self.selected = None;
+        self.ask(|imap| imap.select(folder))?;
+        Ok(self.ask(|imap| imap.find_message_id(id))?.last().copied())
     }
 
     /// Change la liste gardée d'un dossier et l'annonce à la fenêtre.
@@ -411,12 +569,25 @@ impl Worker {
         let mut listing = self.store.listing(id, folder);
         change(&mut listing.messages);
         self.store.save_listing(id, folder, &listing);
-        self.tell(News::Messages { account: id.clone(), folder: folder.to_string(), messages: listing.messages });
+        self.tell(News::Messages { account: id.clone(), folder: folder.to_string(), messages: listing.messages, older: listing.older });
     }
 
-    fn run(&mut self, command: &Command) -> Done {
+    /// Messages have left a folder: the kept list and the window know it.
+    fn left(&self, folder: &str, uids: &[u32]) {
+        self.update(folder, |list| list.retain(|m| !uids.contains(&m.uid)));
+        self.tell(News::Left { account: self.account.id.clone(), folder: folder.to_string(), uids: uids.to_vec() });
+    }
+
+    /// `again`: the connection fell the first time, and part of it may have been done.
+    fn run(&mut self, command: &Command, again: bool) -> Done {
         match command {
             Command::Sync { folder } => self.sync(folder),
+            Command::Older { folder } => {
+                if !again {
+                    *self.limits.entry(folder.clone()).or_insert(LIMIT) += LIMIT;
+                }
+                self.sync(folder)
+            }
             Command::Read { folder, uid } => self.read(folder, *uid),
             Command::Flag { folder, uids, flag, on } => {
                 self.open(folder)?;
@@ -435,24 +606,30 @@ impl Worker {
             Command::Move { folder, uids, to } => {
                 self.open(folder)?;
                 self.ask(|imap| imap.move_to(uids, to))?;
-                self.update(folder, |list| list.retain(|m| !uids.contains(&m.uid)));
+                self.left(folder, uids);
                 Ok(())
             }
             Command::Remove { folder, uids } => {
                 self.open(folder)?;
                 self.ask(|imap| imap.remove(uids))?;
-                self.update(folder, |list| list.retain(|m| !uids.contains(&m.uid)));
+                self.left(folder, uids);
                 Ok(())
             }
             Command::Send { draft, drop_draft } => {
                 self.send(draft)?;
-                // le brouillon qu'il remplace n'a plus lieu d'être ; s'il reste, ce n'est pas un envoi manqué
+                // it has left: whatever happens now is not a failed send. The connection to the incoming server may have
+                // fallen while the message was going (a large file, a slow line): both steps have a second try
+                if let Err(why) = self.twice(|worker, again| worker.keep_copy(draft, again)) {
+                    self.hang_up();
+                    self.tell(News::NoCopy { account: self.account.id.clone(), why });
+                }
+                // le brouillon qu'il remplace n'a plus lieu d'être
                 if let Some((folder, uid)) = drop_draft {
-                    let _ = self.drop_message(folder, *uid);
+                    let _ = self.twice(|worker, _| worker.drop_message(folder, *uid));
                 }
                 Ok(())
             }
-            Command::SaveDraft { draft, replace } => self.save_draft(draft, replace.as_ref()),
+            Command::SaveDraft { draft, replace } => self.save_draft(draft, replace.as_ref(), again),
             Command::Search { folder, text } => self.search(folder, text),
         }
     }
@@ -467,20 +644,48 @@ impl Worker {
         Ok(())
     }
 
-    fn save_draft(&mut self, draft: &Draft, replace: Option<&(String, u32)>) -> Done {
+    fn save_draft(&mut self, draft: &Draft, replace: Option<&(String, u32)>, again: bool) -> Done {
         self.working(Work::Sending);
         let id = self.account.id.clone();
         let Some(drafts) = self.store.folders(&id).into_iter().find(|f| f.role == Role::Drafts) else {
             return Err(Trouble::NoDrafts);
         };
-        let unique = std::collections::hash_map::RandomState::new().build_hasher().finish();
-        let raw = message::build_kept(draft, now(), unique);
-        let uid = self.ask(|imap| imap.append_draft(&drafts.raw, &raw))?;
+        let raw = message::build_kept(draft, self.stamp.1, self.stamp.0);
+        let name = message::summary(&raw).message_id;
+        // the first try may have reached the server, its answer alone being lost: the draft is not left there twice
+        let mut uid = if again { self.look_for(&drafts.raw, &name)? } else { None };
+        if uid.is_none() {
+            uid = self.ask(|imap| imap.append_draft(&drafts.raw, &raw))?;
+        }
+        // un serveur qui ne donne pas son numéro (sans UIDPLUS) : on le retrouve par son identifiant, pour que la version
+        // suivante le remplace et que l'envoi le retire
+        if uid.is_none() {
+            uid = self.look_for(&drafts.raw, &name)?;
+        }
         if let Some((folder, old)) = replace {
-            let _ = self.drop_message(folder, *old);
+            let _ = self.twice(|worker, _| worker.drop_message(folder, *old));
         }
         self.tell(News::DraftSaved { account: id, result: Ok((drafts.raw, uid)) });
         Ok(())
+    }
+
+    /// Puts the copy of a message that has just left in "Sent". Gmail files it itself: a second one would show twice.
+    fn keep_copy(&mut self, draft: &Draft, again: bool) -> Done {
+        if self.account.smtp_host.to_lowercase().contains("gmail") {
+            return Ok(());
+        }
+        let mut folders = self.store.folders(&self.account.id);
+        if folders.is_empty() {
+            // an account that sends before its first check
+            folders = self.ask(|imap| imap.folders())?;
+        }
+        let Some(sent) = folders.into_iter().find(|f| f.role == Role::Sent) else { return Ok(()) };
+        // (la copie gardée se souvient de la copie cachée)
+        let raw = message::build_kept(draft, self.stamp.1, self.stamp.0);
+        if again && self.look_for(&sent.raw, &message::summary(&raw).message_id)?.is_some() {
+            return Ok(());
+        }
+        self.ask(|imap| imap.append(&sent.raw, &raw))
     }
 
     /// Cherche dans le texte des messages : d'abord ceux gardés sur ce PC (la réponse vient tout de suite, même
@@ -492,17 +697,24 @@ impl Worker {
         }
         let id = self.account.id.clone();
         let listing = self.store.listing(&id, folder);
-        let mut found: Vec<u32> = listing
-            .messages
-            .iter()
-            .filter(|m| {
-                self.store.body(&id, folder, m.uid).is_some_and(|raw| {
-                    let body = message::fold(&message::parse(&raw).text);
-                    words.iter().all(|w| body.contains(w.as_str()))
-                })
-            })
-            .map(|m| m.uid)
-            .collect();
+        let mut found: Vec<u32> = vec![];
+        for m in &listing.messages {
+            // a message to open does not wait for hundreds of others to be read; a newer search replaces this one
+            if self.waits(|c| matches!(c, Command::Read { .. } | Command::Search { .. })) {
+                if !self.waits(|c| matches!(c, Command::Search { .. })) {
+                    self.queue.push_back(Command::Search { folder: folder.to_string(), text: text.to_string() });
+                }
+                return Ok(());
+            }
+            let has = self.store.body(&id, folder, m.uid).is_some_and(|raw| {
+                let body = message::fold(&message::parse(&raw).text);
+                words.iter().all(|w| body.contains(w.as_str()))
+            });
+            if has {
+                found.push(m.uid);
+            }
+        }
+        found.sort_unstable();
         let tell = |worker: &Worker, uids: &[u32], extra: Vec<Summary>| {
             worker.tell(News::Found { account: id.clone(), folder: folder.to_string(), text: text.to_string(), uids: uids.to_vec(), extra });
         };
@@ -549,10 +761,11 @@ impl Worker {
         if listing.uid_validity != mailbox.uid_validity {
             // le serveur a refait le dossier : les numéros qu'on gardait ne désignent plus les mêmes messages
             self.store.clear_folder(&id, &folder);
-            listing = Listing { uid_validity: mailbox.uid_validity, messages: vec![] };
+            listing = Listing { uid_validity: mailbox.uid_validity, ..Listing::default() };
         }
-        let on_server: Vec<(u32, Flags)> = if mailbox.exists == 0 { vec![] } else { self.ask(|imap| imap.recent_flags(mailbox.exists, LIMIT as u32))? };
-        let recent = &on_server[on_server.len().saturating_sub(LIMIT)..];
+        let limit = self.limits.get(&folder).copied().unwrap_or(LIMIT);
+        let on_server: Vec<(u32, Flags)> = if mailbox.exists == 0 { vec![] } else { self.ask(|imap| imap.recent_flags(mailbox.exists, limit as u32))? };
+        let recent = &on_server[on_server.len().saturating_sub(limit)..];
         let mut known: HashMap<u32, Summary> = listing.messages.drain(..).map(|m| (m.uid, m)).collect();
         let missing: Vec<u32> = recent.iter().map(|(uid, _)| *uid).filter(|uid| !known.contains_key(uid)).collect();
         // les plus récents d'abord
@@ -571,14 +784,17 @@ impl Worker {
             .collect();
         messages.sort_by(|a, b| b.date.cmp(&a.date).then(b.uid.cmp(&a.uid)));
         listing.messages = messages;
+        listing.older = (mailbox.exists as usize).saturating_sub(recent.len());
         self.store.save_listing(&id, &folder, &listing);
-        self.store.prune_bodies(&id, &folder, &listing.messages.iter().map(|m| m.uid).collect::<Vec<_>>());
-        self.tell(News::Messages { account: id, folder, messages: listing.messages });
+        let open = self.opened.iter().filter(|(f, _)| *f == folder).map(|(_, uid)| *uid);
+        self.store.prune_bodies(&id, &folder, &listing.messages.iter().map(|m| m.uid).chain(open).collect::<Vec<_>>());
+        self.tell(News::Messages { account: id, folder, messages: listing.messages, older: listing.older });
         Ok(())
     }
 
     fn read(&mut self, folder: &str, uid: u32) -> Done {
         let id = self.account.id.clone();
+        self.opened = Some((folder.to_string(), uid));
         let raw = match self.store.body(&id, folder, uid) {
             Some(raw) => raw,
             None => {
@@ -591,12 +807,15 @@ impl Worker {
         };
         let mut parsed = message::parse(&raw);
         parsed.summary.uid = uid;
-        let unread = self.store.listing(&id, folder).messages.iter().any(|m| m.uid == uid && !m.flags.seen);
+        // (one a search found among the oldest is not in the kept list: only the server knows if it was read)
+        let listed = self.store.listing(&id, folder).messages.into_iter().find(|m| m.uid == uid).map(|m| m.flags.seen);
         parsed.summary.flags.seen = true;
         self.tell(News::Message { account: id, folder: folder.to_string(), uid, message: Box::new(parsed) });
-        if unread {
+        if listed != Some(true) {
             // la liste change tout de suite ; le serveur l'apprend ensuite
-            self.update(folder, |list| list.iter_mut().filter(|m| m.uid == uid).for_each(|m| m.flags.seen = true));
+            if listed.is_some() {
+                self.update(folder, |list| list.iter_mut().filter(|m| m.uid == uid).for_each(|m| m.flags.seen = true));
+            }
             self.open(folder)?;
             self.ask(|imap| imap.set_flag(&[uid], "\\Seen", true))?;
         }
@@ -610,30 +829,20 @@ impl Worker {
         if message::addresses(&draft.to).is_empty() || fields.iter().any(|f| !f.trim().is_empty() && message::addresses(f).is_empty()) {
             return Err(Trouble::Recipients);
         }
-        let to: Vec<String> = fields.into_iter().flat_map(|field| message::addresses(field)).collect();
-        let (unique, at) = (std::collections::hash_map::RandomState::new().build_hasher().finish(), now());
-        let raw = message::build(draft, at, unique);
+        let to: Vec<String> = fields.into_iter().flat_map(|field| message::addresses(field)).map(|a| message::on_the_wire(&a)).collect();
+        let raw = message::build(draft, self.stamp.1, self.stamp.0);
         let (secret, bearer) = match self.keys.secret()? {
             Secret::Password(p) => (p, false),
             Secret::Bearer(t) => (t, true),
         };
         let a = self.account.clone();
         let server = smtp::Server { endpoint: a.smtp(), user: &a.user, password: &secret, bearer };
-        smtp::send(&server, &a.email, &to, &raw).inspect_err(|_| {
+        smtp::send(&server, &message::on_the_wire(&a.email), &to, &raw).inspect_err(|_| {
             if bearer {
                 self.keys.forget();
             }
         })?;
-        self.tell(News::Sent { account: a.id.clone(), result: Ok(()) });
-        // La copie dans « Envoyés ». Gmail la range lui-même : l'y déposer la mettrait en double. Si elle échoue,
-        // le message est parti quand même : on ne le signale pas comme un envoi manqué.
-        if !a.smtp_host.to_lowercase().contains("gmail")
-            && let Some(sent) = self.store.folders(&a.id).into_iter().find(|f| f.role == Role::Sent)
-            && let Ok(imap) = self.imap()
-        {
-            // la copie gardée se souvient de la copie cachée
-            let _ = imap.append(&sent.raw, &message::build_kept(draft, at, unique));
-        }
+        self.tell(News::Sent { account: a.id, result: Ok(()) });
         Ok(())
     }
 }
@@ -641,7 +850,10 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{imap::tests::stage, net::Security};
+    use crate::{
+        imap::tests::{stage, stages},
+        net::Security,
+    };
     use std::time::Duration;
 
     #[test]
@@ -731,6 +943,290 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Un brouillon que le serveur ne numérote pas (sans UIDPLUS) est retrouvé par son Message-ID.
+    #[test]
+    fn a_draft_without_appenduid_is_found_again() {
+        let port = stage(
+            "* OK ready\r\n",
+            vec![
+                ("CAPABILITY", "* CAPABILITY IMAP4rev1\r\n{tag} OK\r\n".into()),
+                ("LOGIN", "{tag} OK\r\n".into()),
+                ("CAPABILITY", "* CAPABILITY IMAP4rev1\r\n{tag} OK\r\n".into()),
+                ("APPEND \"Drafts\" (\\Draft \\Seen)", "{tag} OK appended\r\n".into()),
+                ("SELECT \"Drafts\"", "* 1 EXISTS\r\n{tag} OK\r\n".into()),
+                ("UID SEARCH HEADER MESSAGE-ID \"<", "* SEARCH 31\r\n{tag} OK\r\n".into()),
+                ("LOGOUT", "* BYE\r\n{tag} OK\r\n".into()),
+            ],
+        );
+        let dir = std::env::temp_dir().join(format!("plume-mail-engine-draft-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::at(dir.clone());
+        let mut account = Account::guess("Sam", "sam@example.com");
+        (account.id, account.user, account.imap_host, account.imap_port, account.imap_security) =
+            ("a1".into(), "sam".into(), "127.0.0.1".into(), port, Security::Plain);
+        store.set_password("a1", "sam", "pw");
+        let drafts = Folder { raw: "Drafts".into(), name: "Drafts".into(), path: "Drafts".into(), role: Role::Drafts, no_select: false, depth: 0 };
+        store.save_folders("a1", &[drafts]);
+        let (tx, rx) = mpsc::channel();
+        let engine = Engine::start(account, store, false, move |news| {
+            let _ = tx.send(news);
+        });
+        let draft = Draft { from: "sam@example.com".into(), to: "ann@example.com".into(), subject: "Plan".into(), ..Draft::default() };
+        engine.send(Command::SaveDraft { draft: Box::new(draft), replace: None });
+        let saved = loop {
+            match rx.recv_timeout(Duration::from_secs(10)).expect("news") {
+                News::DraftSaved { result, .. } => break result,
+                _ => continue,
+            }
+        };
+        assert_eq!(saved, Ok(("Drafts".to_string(), Some(31))));
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    type Script = Vec<(&'static str, String)>;
+
+    /// What a server says until someone is signed in, then `rest`.
+    fn signed(rest: Script) -> Script {
+        let hello = || ("CAPABILITY", "* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n{tag} OK\r\n".to_string());
+        [vec![hello(), ("LOGIN \"sam\" \"pw\"", "{tag} OK\r\n".into()), hello()], rest].concat()
+    }
+
+    /// An account on servers of this PC, in a folder of its own.
+    struct Desk {
+        engine: Option<Engine>,
+        store: Store,
+        news: mpsc::Receiver<News>,
+    }
+
+    impl Desk {
+        fn new(name: &str, imap: u16, smtp: u16, before: impl Fn(&Store)) -> Desk {
+            Desk::open(name, imap, smtp, false, before)
+        }
+
+        fn open(name: &str, imap: u16, smtp: u16, push: bool, before: impl Fn(&Store)) -> Desk {
+            let dir = std::env::temp_dir().join(format!("plume-mail-engine-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let store = Store::at(dir);
+            let mut account = Account::guess("Sam", "sam@example.com");
+            (account.id, account.user) = ("a1".into(), "sam".into());
+            (account.imap_host, account.imap_port, account.imap_security) = ("127.0.0.1".into(), imap, Security::Plain);
+            (account.smtp_host, account.smtp_port, account.smtp_security) = ("127.0.0.1".into(), smtp, Security::Plain);
+            store.set_password("a1", "sam", "pw");
+            let folder = |raw: &str, role| Folder { raw: raw.into(), name: raw.into(), path: raw.into(), role, no_select: false, depth: 0 };
+            store.save_folders("a1", &[folder("INBOX", Role::Inbox), folder("Sent", Role::Sent), folder("Drafts", Role::Drafts)]);
+            before(&store);
+            let (tx, news) = mpsc::channel();
+            let engine = Engine::start(account, store.clone(), push, move |news| {
+                let _ = tx.send(news);
+            });
+            Desk { engine: Some(engine), store, news }
+        }
+
+        fn ask(&self, command: Command) {
+            self.engine.as_ref().unwrap().send(command);
+        }
+
+        /// The news until the account has nothing left to do, `Working` aside.
+        fn until_idle(&self) -> Vec<News> {
+            let mut all = vec![];
+            loop {
+                match self.news.recv_timeout(Duration::from_secs(20)).expect("news") {
+                    News::Working { work: Work::Idle, .. } => return all,
+                    News::Working { .. } => {}
+                    other => all.push(other),
+                }
+            }
+        }
+    }
+
+    impl Drop for Desk {
+        fn drop(&mut self) {
+            self.engine = None;
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = std::fs::remove_dir_all(&self.store.dir);
+        }
+    }
+
+    fn hello() -> Box<Draft> {
+        Box::new(Draft { from: "sam@example.com".into(), to: "ann@example.com".into(), subject: "Plan".into(), text: "x".into(), ..Draft::default() })
+    }
+
+    /// Two messages that come one right after the other: the second is told too, a moment later, not at the next check.
+    #[test]
+    fn a_message_right_after_another_one_is_told() {
+        let hello = || ("CAPABILITY", "* CAPABILITY IMAP4rev1 IDLE\r\n{tag} OK\r\n".to_string());
+        let script = vec![
+            hello(),
+            ("LOGIN", "{tag} OK\r\n".into()),
+            hello(),
+            ("SELECT \"INBOX\"", "* 1 EXISTS\r\n{tag} OK\r\n".into()),
+            ("IDLE", "+ idling\r\n* 2 EXISTS\r\n* 3 EXISTS\r\n".into()),
+            ("DONE", "{tag} OK\r\n".into()),
+        ];
+        let desk = Desk::open("late", stages("* OK ready\r\n", vec![script]), 1, true, |_| {});
+        for _ in 0..2 {
+            assert!(matches!(desk.news.recv_timeout(Duration::from_secs(15)), Ok(News::Changed { folder, .. }) if folder == "INBOX"));
+        }
+        assert!(desk.news.recv_timeout(Duration::from_secs(3)).is_err(), "twice, not more");
+    }
+
+    /// The incoming server hung up while the message was leaving: the copy goes to "Sent" on a new connection, the draft it
+    /// replaces goes away, and the message left once.
+    #[test]
+    fn the_copy_in_sent_survives_a_connection_that_fell() {
+        let ok = || "{tag} OK\r\n".to_string();
+        let first = signed(vec![("SELECT \"INBOX\"", "* 0 EXISTS\r\n{tag} OK\r\n".into()), ("STORE 1 +FLAGS", ok())]);
+        let second = signed(vec![
+            ("SELECT \"Sent\"", "* 0 EXISTS\r\n{tag} OK\r\n".into()),
+            ("UID SEARCH HEADER MESSAGE-ID", "* SEARCH\r\n{tag} OK\r\n".into()),
+            ("APPEND \"Sent\" (\\Seen)", ok()),
+            ("SELECT \"Drafts\"", "* 1 EXISTS\r\n{tag} OK\r\n".into()),
+            ("UID STORE 9 +FLAGS.SILENT (\\Deleted)", ok()),
+            ("UID EXPUNGE 9", ok()),
+        ]);
+        let (smtp, seen) = crate::smtp::tests::stage("AUTH PLAIN");
+        let desk = Desk::new("copy", stages("* OK hi\r\n", vec![first, second]), smtp, |_| {});
+        desk.ask(Command::Flag { folder: "INBOX".into(), uids: vec![1], flag: "\\Seen", on: true });
+        desk.until_idle();
+        desk.ask(Command::Send { draft: hello(), drop_draft: Some(("Drafts".into(), 9)) });
+        let news = desk.until_idle();
+        assert!(matches!(&news[..], [News::Sent { result: Ok(()), .. }]), "{news:?}");
+        assert_eq!(seen.recv().unwrap().iter().filter(|l| *l == "DATA").count(), 1);
+        assert!(!desk.engine.as_ref().unwrap().owes());
+    }
+
+    /// No copy can be kept: the message is said to have left, and that its copy is missing.
+    #[test]
+    fn a_missing_copy_is_told_and_nothing_is_sent_again() {
+        let (smtp, seen) = crate::smtp::tests::stage("AUTH PLAIN");
+        let full = signed(vec![("APPEND \"Sent\"", "{tag} NO [OVERQUOTA] mailbox full\r\n".into())]);
+        let desk = Desk::new("nocopy", stage("* OK hi\r\n", full), smtp, |_| {});
+        desk.ask(Command::Send { draft: hello(), drop_draft: None });
+        let news = desk.until_idle();
+        assert!(
+            matches!(&news[..], [News::Sent { result: Ok(()), .. }, News::NoCopy { why: Trouble::Refused(m), .. }] if m.contains("mailbox full")),
+            "{news:?}"
+        );
+        assert_eq!(seen.recv().unwrap().iter().filter(|l| *l == "DATA").count(), 1);
+    }
+
+    /// The server took the draft, then its answer was lost: the second try finds it there instead of leaving it twice.
+    #[test]
+    fn a_draft_is_not_kept_twice_after_a_cut() {
+        let first = signed(vec![("APPEND \"Drafts\"", String::new())]);
+        let second =
+            signed(vec![("SELECT \"Drafts\"", "* 1 EXISTS\r\n{tag} OK\r\n".into()), ("UID SEARCH HEADER MESSAGE-ID", "* SEARCH 12\r\n{tag} OK\r\n".into())]);
+        let desk = Desk::new("draft2", stages("* OK hi\r\n", vec![first, second]), 1, |_| {});
+        desk.ask(Command::SaveDraft { draft: hello(), replace: None });
+        let news = desk.until_idle();
+        assert!(matches!(&news[..], [News::DraftSaved { result: Ok((folder, Some(12))), .. }] if folder == "Drafts"), "{news:?}");
+    }
+
+    fn line(uid: u32, seen: bool) -> Summary {
+        Summary { uid, date: uid as i64, flags: Flags { seen, ..Flags::default() }, ..Summary::default() }
+    }
+
+    /// The folder was made anew by its server while a command waited: the same number is another message, and nothing is
+    /// done to it. The list is read again.
+    #[test]
+    fn a_folder_made_anew_is_not_touched_by_old_numbers() {
+        let script = signed(vec![
+            ("SELECT \"INBOX\"", "* 1 EXISTS\r\n* OK [UIDVALIDITY 6] ok\r\n{tag} OK\r\n".into()),
+            ("LIST", "* LIST () \"/\" INBOX\r\n{tag} OK\r\n".into()),
+        ]);
+        // (the error closes the first connection; the list is read on the next)
+        let again = signed(vec![
+            ("LIST", "* LIST () \"/\" INBOX\r\n{tag} OK\r\n".into()),
+            ("SELECT \"INBOX\"", "* 1 EXISTS\r\n* OK [UIDVALIDITY 6] ok\r\n{tag} OK\r\n".into()),
+            ("FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 3 FLAGS ())\r\n{tag} OK\r\n".into()),
+            ("UID FETCH 3 (UID FLAGS", "* 1 FETCH (UID 3 FLAGS () RFC822.SIZE 9 BODY[HEADER.FIELDS (X)] {14}\r\nSubject: new\r\n)\r\n{tag} OK\r\n".into()),
+        ]);
+        let desk = Desk::new("rebuilt", stages("* OK hi\r\n", vec![script, again]), 1, |store| {
+            store.save_listing("a1", "INBOX", &Listing { uid_validity: 5, messages: vec![line(3, true)], older: 0 });
+        });
+        desk.ask(Command::Remove { folder: "INBOX".into(), uids: vec![3] });
+        let news = desk.until_idle();
+        assert!(matches!(&news[0], News::Failed { why: Trouble::Gone, stayed: Some((_, uids)), .. } if uids[..] == [3]), "{news:?}");
+        assert!(matches!(news.last(), Some(News::Messages { messages, .. }) if messages.len() == 1 && messages[0].subject == "new"), "{news:?}");
+    }
+
+    /// A message older than the listed ones is marked as read on the server too, and `Older` lists the ones before.
+    #[test]
+    fn older_messages_are_read_and_listed() {
+        let flags = |from: usize, to: usize| (from..=to).map(|n| format!("* {n} FETCH (UID {n} FLAGS (\\Seen))\r\n")).collect::<String>() + "{tag} OK\r\n";
+        let heads = |from: usize, to: usize| {
+            (from..=to)
+                .map(|n| format!("* {n} FETCH (UID {n} FLAGS (\\Seen) RFC822.SIZE 9 BODY[HEADER.FIELDS (X)] {{12}}\r\nSubject: m\r\n)\r\n"))
+                .collect::<String>()
+                + "{tag} OK\r\n"
+        };
+        let list = || ("LIST", "* LIST () \"/\" INBOX\r\n{tag} OK\r\n".to_string());
+        let select = || ("SELECT \"INBOX\"", "* 620 EXISTS\r\n* OK [UIDVALIDITY 5] ok\r\n{tag} OK\r\n".to_string());
+        let script = signed(vec![
+            list(),
+            select(),
+            ("FETCH 121:* (UID FLAGS)", flags(121, 620)),
+            ("UID FETCH 521:620 (", heads(521, 620)),
+            ("UID FETCH 421:520 (", heads(421, 520)),
+            ("UID FETCH 321:420 (", heads(321, 420)),
+            ("UID FETCH 221:320 (", heads(221, 320)),
+            ("UID FETCH 121:220 (", heads(121, 220)),
+            ("UID FETCH 7 (BODY.PEEK[])", "* 7 FETCH (UID 7 BODY[] {15}\r\nSubject: m\r\n\r\nx)\r\n{tag} OK\r\n".into()),
+            ("UID STORE 7 +FLAGS.SILENT (\\Seen)", "{tag} OK\r\n".into()),
+            list(),
+            select(),
+            ("FETCH 1:* (UID FLAGS)", flags(1, 620)),
+            ("UID FETCH 21:120 (", heads(21, 120)),
+            ("UID FETCH 1:20 (", heads(1, 20)),
+        ]);
+        let desk = Desk::new("older", stage("* OK hi\r\n", script), 1, |_| {});
+        let last = |news: Vec<News>| match news.into_iter().last() {
+            Some(News::Messages { messages, older, .. }) => (messages.len(), older),
+            other => panic!("{other:?}"),
+        };
+        desk.ask(Command::Sync { folder: "INBOX".into() });
+        assert_eq!(last(desk.until_idle()), (500, 120));
+        desk.ask(Command::Read { folder: "INBOX".into(), uid: 7 });
+        let news = desk.until_idle();
+        assert!(matches!(&news[..], [News::Message { uid: 7, .. }]), "{news:?}");
+        desk.ask(Command::Older { folder: "INBOX".into() });
+        assert_eq!(last(desk.until_idle()), (620, 0));
+        // the message being read is still there for its attachments; the ones kept by the list also
+        assert!(desk.store.body("a1", "INBOX", 7).is_some());
+        assert_eq!(desk.store.listing("a1", "INBOX").older, 0);
+    }
+
+    /// Letters typed one after the other: only the last search is done, and a message asked for meanwhile comes first.
+    #[test]
+    fn only_the_last_search_is_done() {
+        let script = signed(vec![
+            ("SELECT \"INBOX\"", "* 1 EXISTS\r\n{tag} OK\r\n".into()),
+            ("UID STORE 1 +FLAGS", "{tag} OK\r\n".into()),
+            ("TEXT \"plan\"", "* SEARCH 1\r\n{tag} OK\r\n".into()),
+        ]);
+        let desk = Desk::new("search", stage("* OK hi\r\n", script), 1, |store| {
+            store.save_listing("a1", "INBOX", &Listing { uid_validity: 0, messages: vec![line(1, true)], older: 0 });
+            store.save_body("a1", "INBOX", 1, b"Subject: m\r\n\r\nthe plan\r\n");
+        });
+        desk.ask(Command::Flag { folder: "INBOX".into(), uids: vec![1], flag: "\\Flagged", on: true });
+        for text in ["pl", "pla", "plan"] {
+            desk.ask(Command::Search { folder: "INBOX".into(), text: text.into() });
+        }
+        desk.ask(Command::Read { folder: "INBOX".into(), uid: 1 });
+        let mut order = vec![];
+        while order.len() < 3 {
+            for news in desk.until_idle() {
+                match news {
+                    News::Message { uid, .. } => order.push(format!("read {uid}")),
+                    News::Found { text, uids, .. } => order.push(format!("{text} {uids:?}")),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(order, ["read 1", "plan [1]", "plan [1]"]);
+    }
+
     /// La copie cachée : ses destinataires reçoivent le message (RCPT TO), mais n'apparaissent nulle part dans ce
     /// qui part ; une adresse mal écrite dans n'importe quel champ arrête l'envoi au lieu d'être oubliée.
     #[test]
@@ -742,6 +1238,8 @@ mod tests {
         let (port, seen) = crate::smtp::tests::stage("AUTH PLAIN LOGIN");
         (account.id, account.user, account.smtp_host, account.smtp_port, account.smtp_security) =
             ("a1".into(), "sam".into(), "127.0.0.1".into(), port, Security::Plain);
+        // (no incoming server: nothing outside this PC is called)
+        (account.imap_host, account.imap_port, account.imap_security) = ("127.0.0.1".into(), 1, Security::Plain);
         store.set_password("a1", "sam", "pw");
         let (tx, rx) = mpsc::channel();
         let engine = Engine::start(account, store.clone(), false, move |news| {

@@ -1,19 +1,169 @@
 //! Mises à jour de la suite Plume : la dernière version publiée sur GitHub, le téléchargement de PlumeSetup.exe
 //! et la vérification de son empreinte SHA-256. Toutes les applications de la suite s'en servent : un seul
 //! installeur met tout à jour.
+//!
+//! Versions (since 2.0.0): Plume Suite has its version, the release's tag ([`SUITE_VERSION`], only the hub and the
+//! installer use it); each app has its own, in its own Cargo.toml, written in its program's version information.
+//! [`VERSION`] is the version of the program that runs, read from that information: an app prints it and never
+//! carries the suite's number. What each app's version is in a release: `apps.json` ([`catalog`]).
 
+pub mod catalog;
+pub mod place;
 pub mod startup;
+pub mod tools;
 pub mod whatsnew;
 
 /// Dépôt GitHub de la suite (le même que `REPO` dans le navigateur, réécrit par release.ps1).
 pub const REPO: &str = "shxmacrypto/Plume";
-/// Version de la suite : toutes les applications partagent celle de l'espace de travail. PLUME_TEST_VERSION, au
-/// moment de compiler, en donne une autre : seulement pour les essais (deux versions de suite à installer l'une après
-/// l'autre) ; jamais dans un build publié (build.ps1 ne la donne pas).
-pub const VERSION: &str = match option_env!("PLUME_TEST_VERSION") {
+/// The suite's version: the release's tag, `[workspace.package]` of the workspace (Plume Suite, the installer).
+/// Only the hub uses it; an app shows its own [`VERSION`]. PLUME_TEST_VERSION, at build time, gives another one:
+/// tests only (two suites installed one after the other); never in a published build (build.ps1 never sets it).
+pub const SUITE_VERSION: &str = match option_env!("PLUME_TEST_VERSION") {
     Some(v) if !v.is_empty() => v,
     _ => env!("CARGO_PKG_VERSION"),
 };
+
+/// The version of the program that runs (`format!("Plume Clean {}", VERSION)`): the one its build wrote in its own
+/// version information (tools/icon_res.rs, from the app's own Cargo.toml), read once from the program in memory.
+/// So no app carries the suite's number, and an app whose code did not change stays the very same file from one
+/// release of the suite to the next. "0.0.0" for a program without version information (unit tests).
+pub static VERSION: OwnVersion = OwnVersion;
+
+/// See [`VERSION`].
+pub struct OwnVersion;
+
+impl OwnVersion {
+    pub fn as_str(&self) -> &'static str {
+        static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        V.get_or_init(|| own_image_version().unwrap_or_else(|| "0.0.0".into()))
+    }
+}
+
+impl std::fmt::Display for OwnVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The file version in VS_FIXEDFILEINFO (signature 0xFEEF04BD, structure 1.0): "a.b.c". Looked for in `bytes`: give
+/// it the resources of a program ([`exe_version`]), not the whole file. A program whose code looks for that signature
+/// (this one, the hub's) carries those eight bytes in its data too, before its real version information.
+pub fn fixed_file_version(bytes: &[u8]) -> Option<String> {
+    let sig = signature();
+    let at = bytes.windows(sig.len()).position(|w| w == sig)?;
+    let word = |o: usize| bytes.get(at + o..at + o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (ms, ls) = (word(8)?, word(12)?);
+    Some(format!("{}.{}.{}", ms >> 16, ms & 0xffff, ls >> 16))
+}
+
+/// The version in a program file's version information, without running it and without reading the whole file:
+/// the PE headers say where the resources lie in the file, and only those are read. None: not a program, or none.
+pub fn file_version(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = vec![0u8; 4096];
+    let n = f.read(&mut head).ok()?;
+    head.truncate(n);
+    let (at, len) = resource_range(&head)?;
+    if len > 64 << 20 {
+        return None;
+    }
+    f.seek(SeekFrom::Start(at as u64)).ok()?;
+    let mut rsrc = vec![0u8; len];
+    f.read_exact(&mut rsrc).ok()?;
+    fixed_file_version(&rsrc)
+}
+
+/// Where the resources of a program are in its file (offset, length), from its first bytes (DOS and PE headers,
+/// section table).
+fn resource_range(h: &[u8]) -> Option<(usize, usize)> {
+    let u16_at = |o: usize| h.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let u32_at = |o: usize| h.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
+    if h.get(..2)? != b"MZ" {
+        return None;
+    }
+    let pe = u32_at(0x3c)?;
+    if h.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let (sections, opt_size, opt) = (u16_at(pe + 6)?, u16_at(pe + 20)?, pe + 24);
+    let dirs = match u16_at(opt)? {
+        0x20b => opt + 112,
+        0x10b => opt + 96,
+        _ => return None,
+    };
+    if u32_at(dirs - 4)? < 3 {
+        return None;
+    }
+    let (rva, size) = (u32_at(dirs + 16)?, u32_at(dirs + 20)?);
+    if rva == 0 || size == 0 {
+        return None;
+    }
+    // the section that holds it: its place in the file
+    (0..sections).find_map(|k| {
+        let s = opt + opt_size + k * 40;
+        let (vsize, vaddr, raw_size, raw_at) = (u32_at(s + 8)?, u32_at(s + 12)?, u32_at(s + 16)?, u32_at(s + 20)?);
+        (rva >= vaddr && rva < vaddr + vsize.max(raw_size)).then(|| (raw_at + (rva - vaddr), size.min(raw_size.saturating_sub(rva - vaddr))))
+    })
+}
+
+/// The eight bytes of the signature, made at run time: no program (the installer above all, which published hubs read
+/// by looking for the first such bytes) must carry them as a constant before its own version information.
+fn signature() -> [u8; 8] {
+    let a = std::hint::black_box(0xFEEF_04BC_u32) + 1;
+    let b = std::hint::black_box(0x0000_FFFF_u32) + 1;
+    let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
+    [a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]]
+}
+
+/// The version in a program's version information, from its bytes: looked for in its resources only (the PE headers
+/// say where), else in the whole file (a program without a resource table, as in tests).
+pub fn exe_version(bytes: &[u8]) -> Option<String> {
+    match resource_range(bytes) {
+        Some((at, len)) => fixed_file_version(bytes.get(at..at.checked_add(len)?.min(bytes.len()))?),
+        None => fixed_file_version(bytes),
+    }
+}
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> *const u8;
+}
+
+/// The version information of this process's program, read in its resources as Windows mapped them (no file read).
+fn own_image_version() -> Option<String> {
+    unsafe {
+        let base = GetModuleHandleW(std::ptr::null());
+        if base.is_null() {
+            return None;
+        }
+        // the headers are mapped whole (SizeOfHeaders): DOS header, then the PE header where e_lfanew says
+        let head = std::slice::from_raw_parts(base, 0x40);
+        let pe = u32::from_le_bytes([head[0x3c], head[0x3d], head[0x3e], head[0x3f]]) as usize;
+        let nt = std::slice::from_raw_parts(base.add(pe), 24 + 240);
+        if head[..2] != *b"MZ" || nt[..4] != *b"PE\0\0" {
+            return None;
+        }
+        // optional header: PE32+ (0x20b) has its data directories at 112, PE32 at 96; the resources are the third
+        let opt = &nt[24..];
+        let dirs = match u16::from_le_bytes([opt[0], opt[1]]) {
+            0x20b => 112,
+            0x10b => 96,
+            _ => return None,
+        };
+        let count = u32::from_le_bytes([opt[dirs - 4], opt[dirs - 3], opt[dirs - 2], opt[dirs - 1]]);
+        if count < 3 {
+            return None;
+        }
+        let d = dirs + 2 * 8;
+        let rva = u32::from_le_bytes([opt[d], opt[d + 1], opt[d + 2], opt[d + 3]]) as usize;
+        let size = u32::from_le_bytes([opt[d + 4], opt[d + 5], opt[d + 6], opt[d + 7]]) as usize;
+        if rva == 0 || size == 0 || size > 64 << 20 {
+            return None;
+        }
+        fixed_file_version(std::slice::from_raw_parts(base.add(rva), size))
+    }
+}
 
 // Mises à jour intégrées : Plume lit sa dernière version publiée sur GitHub, télécharge PlumeSetup.exe,
 // vérifie son empreinte SHA-256 (publiée par GitHub) puis le lance avec --update. L'installeur remplace
@@ -240,10 +390,16 @@ fn fetch_latest() -> Result<Release, String> {
 /// manque ou est abîmée (Réglages › Réparer). `download` le vérifie avec le PlumeSetup.exe.sha256 publié à côté,
 /// comme une mise à jour. None : pas un numéro de version.
 pub fn release_asset(version: &str) -> Option<Asset> {
+    let base = release_base(version)?;
+    Some(Asset { url: format!("{base}/{ASSET}"), size: 0, sha_url: format!("{base}/{ASSET}.sha256"), digest: String::new() })
+}
+
+/// Where the files of a published version are: this repository's releases/download/v<version> (or the local test
+/// server's). None: not a version number (nothing else ever names the address).
+fn release_base(version: &str) -> Option<String> {
     let v = whatsnew::clean_version(version)?;
     let feed = feed();
-    let base = if local(&feed) { format!("{}/releases/download/v{v}", origin(&feed)) } else { format!("https://github.com/{REPO}/releases/download/v{v}") };
-    Some(Asset { url: format!("{base}/{ASSET}"), size: 0, sha_url: format!("{base}/{ASSET}.sha256"), digest: String::new() })
+    Some(if local(&feed) { format!("{}/releases/download/v{v}", origin(&feed)) } else { format!("https://github.com/{REPO}/releases/download/v{v}") })
 }
 
 /// L'empreinte SHA-256 de `data`, en hexadécimal minuscule (pour les apps qui vérifient leurs propres téléchargements).
@@ -296,14 +452,45 @@ pub fn download(a: &Asset, tag: &str, dir: &Path, progress: &mut dyn FnMut(u32))
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("PlumeSetup-{v}.exe"));
-    std::fs::write(&file, &body).map_err(|e| e.to_string())?;
+    // whole on the disk, or not there at all (disk full): never an installer that stops in its middle
+    place::write_file(&file, &body).map_err(|e| e.to_string())?;
     Ok(file)
+}
+
+/// The installer's exit code when every program was written but a shortcut or the entry in Windows' settings was not:
+/// the apps are updated, and the next installation writes those again.
+pub const EXIT_REGISTRATION: i32 = 3;
+
+/// Runs an installer with these arguments and waits for its end; its exit code. An antivirus often holds a program
+/// that was just downloaded for a moment (Windows then refuses to start it): tried again for a few seconds.
+pub fn run_installer(setup: &Path, args: &[&str]) -> Result<i32, String> {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    let held = |e: &std::io::Error| matches!(e.raw_os_error(), Some(5 | 32 | 33));
+    let mut left = 20;
+    loop {
+        match std::os::windows::process::CommandExt::creation_flags(&mut std::process::Command::new(setup), 0x0800_0000).args(args).status() {
+            Ok(st) => return Ok(st.code().unwrap_or(-1)),
+            Err(e) if held(&e) && left > 0 => left -= 1,
+            Err(e) => return Err(e.to_string()),
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
 }
 
 /// Lance l'installeur en mode mise à jour et attend la fin (quelques dixièmes de seconde).
 pub fn install(setup: &Path) -> Result<(), String> {
-    let st = std::process::Command::new(setup).arg("--update").status().map_err(|e| e.to_string())?;
-    if st.success() { Ok(()) } else { Err(format!("the installer failed (code {})", st.code().unwrap_or(-1))) }
+    install_apps(setup, &[])
+}
+
+/// Like [`install`], for Plume Suite and these apps only (`--update music`; the others keep their programs). No app
+/// named: everything installed is updated. An installer from before 2.0.0 does not know the names and updates
+/// everything: never less than asked.
+pub fn install_apps(setup: &Path, keys: &[&str]) -> Result<(), String> {
+    let args: Vec<&str> = std::iter::once("--update").chain(keys.iter().copied()).collect();
+    match run_installer(setup, &args)? {
+        0 | EXIT_REGISTRATION => Ok(()),
+        code => Err(format!("the installer failed (code {code})")),
+    }
 }
 
 /// GET simple pour les autres fonctions réseau (fuites de mots de passe, météo…).
@@ -408,7 +595,12 @@ fn get(url: &str, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {
 }
 
 fn get_with(url: &str, lim: &Limits, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {
-    with_retry(lim, || get_once(url, lim, &mut *progress))
+    with_retry(lim, || get_once(url, lim, MAX, &mut *progress))
+}
+
+/// GET of a small file: refused as soon as more than `max` bytes come (`apps.json`).
+fn get_small(url: &str, lim: &Limits, max: usize) -> Result<Vec<u8>, String> {
+    with_retry(lim, || get_once(url, lim, max, &mut |_| {}))
 }
 
 /// Refait une fois une requête qui a échoué pour une raison passagère.
@@ -459,7 +651,7 @@ impl Conn {
 /// Ouvre `url` (réglages proxy de Windows, sans cache ni cookies) avec les délais de `lim`.
 fn open(url: &str, lim: &Limits, flags: u32, accept: &str) -> Result<Conn, Fail> {
     unsafe {
-        let net = H(InternetOpenW(&HSTRING::from(format!("Plume/{}", VERSION)), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0));
+        let net = H(InternetOpenW(&HSTRING::from(format!("Plume/{VERSION}")), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0));
         if net.0.is_null() {
             return Err(Fail::Other("network unavailable".into()));
         }
@@ -479,7 +671,7 @@ fn open(url: &str, lim: &Limits, flags: u32, accept: &str) -> Result<Conn, Fail>
     }
 }
 
-fn get_once(url: &str, lim: &Limits, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, Fail> {
+fn get_once(url: &str, lim: &Limits, max: usize, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, Fail> {
     let c = open(url, lim, 0, "application/vnd.github+json")?;
     match c.num(HTTP_QUERY_STATUS_CODE) {
         Some(200) => {}
@@ -487,6 +679,9 @@ fn get_once(url: &str, lim: &Limits, progress: &mut dyn FnMut(usize)) -> Result<
         None => return Err(Fail::Dropped),
     }
     let size = c.num(HTTP_QUERY_CONTENT_LENGTH);
+    if size.is_some_and(|s| s as usize > max) {
+        return Err(Fail::Other("download too large".into()));
+    }
     let (mut out, mut buf) = (Vec::new(), vec![0u8; 16 * 1024]);
     loop {
         let mut n = 0u32;
@@ -496,7 +691,7 @@ fn get_once(url: &str, lim: &Limits, progress: &mut dyn FnMut(usize)) -> Result<
             break;
         }
         out.extend_from_slice(&buf[..n as usize]);
-        if out.len() > MAX {
+        if out.len() > max {
             return Err(Fail::Other("download too large".into()));
         }
         progress(out.len());
@@ -539,10 +734,33 @@ pub fn should_check() -> bool {
     std::env::current_exe().ok().and_then(|e| e.parent().map(key)).is_some_and(|d| d == key(&install_dir()))
 }
 
-/// La version publiée, si elle est plus récente que celle-ci (sans le « v »). Une requête légère.
+/// This app's version in the latest release, when it is newer than the one running (an app's "Update" button). Two
+/// light requests: the release's tag, then its `apps.json`. The app is the one of this program's file name
+/// (`plume-fex.exe`: fex), its version the one of its version information ([`VERSION`]). A release without
+/// `apps.json` (before 2.0.0) offers nothing: comparing the suite's tag with an app's own version would offer the
+/// same update for ever.
 pub fn newer_release() -> Option<String> {
-    let (tag, _) = latest_tag().ok()?;
-    newer(&tag, VERSION).then(|| tag.trim_start_matches('v').to_string())
+    let exe = std::env::current_exe().ok()?;
+    let key = catalog::key_of_exe(&exe.file_name()?.to_string_lossy())?;
+    app_release(key, VERSION.as_str()).ok()?.newer
+}
+
+/// What the latest release brings to one app.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppRelease {
+    /// The release (the suite's tag, `v2.0.0`) and its page.
+    pub tag: String,
+    pub page: String,
+    /// The app's version in it, when newer than `own`.
+    pub newer: Option<String>,
+}
+
+/// The latest release and the app `key`'s version in it (see [`newer_release`]). Err: the release could not be read.
+/// Its `apps.json` missing, unreadable or damaged: no newer version (never an endless offer).
+pub fn app_release(key: &str, own: &str) -> Result<AppRelease, String> {
+    let (tag, page) = latest_tag()?;
+    let newer_one = catalog::fetch(&tag).ok().flatten().and_then(|c| c.newer_for(key, own));
+    Ok(AppRelease { tag, page, newer: newer_one })
 }
 
 /// Le bouton « Mettre à jour » d'une application : Plume Suite s'ouvre et met toute la suite à jour. Sans Plume Suite,
@@ -741,6 +959,115 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 2);
     }
 
+    /// What the running program says it is: read from its own version information in memory (a test binary has
+    /// none: "0.0.0"); and the same reading on the bytes of a program file.
+    #[test]
+    fn own_version_comes_from_the_program_itself() {
+        assert_eq!(VERSION.as_str(), "0.0.0");
+        assert_eq!(format!("Plume Test {VERSION}"), "Plume Test 0.0.0");
+        let mut b = vec![0u8; 64];
+        b.extend_from_slice(&[0xBD, 0x04, 0xEF, 0xFE, 0x00, 0x00, 0x01, 0x00]);
+        b.extend_from_slice(&((1u32 << 16) | 10).to_le_bytes());
+        b.extend_from_slice(&(3u32 << 16).to_le_bytes());
+        assert_eq!(fixed_file_version(&b).as_deref(), Some("1.10.3"));
+        assert_eq!(fixed_file_version(&b[..70]), None);
+        // in a program: the resources only, not the same eight bytes earlier in its code or data
+        assert_eq!(exe_version(&b).as_deref(), Some("1.10.3"), "not a program: the whole file");
+        let mut exe = vec![0u8; 0x400];
+        exe[..2].copy_from_slice(b"MZ");
+        exe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        exe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        exe[0x86..0x88].copy_from_slice(&2u16.to_le_bytes()); // two sections
+        exe[0x94..0x96].copy_from_slice(&240u16.to_le_bytes()); // PE32+ optional header
+        let opt = 0x98;
+        exe[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+        exe[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes());
+        // resources: RVA 0x2000, 0x100 bytes; section 2 maps RVA 0x2000 at file offset 0x600
+        exe[opt + 128..opt + 132].copy_from_slice(&0x2000u32.to_le_bytes());
+        exe[opt + 132..opt + 136].copy_from_slice(&0x100u32.to_le_bytes());
+        let sec = |exe: &mut Vec<u8>, k: usize, va: u32, raw: u32| {
+            let s = opt + 240 + k * 40;
+            exe[s + 8..s + 12].copy_from_slice(&0x200u32.to_le_bytes());
+            exe[s + 12..s + 16].copy_from_slice(&va.to_le_bytes());
+            exe[s + 16..s + 20].copy_from_slice(&0x200u32.to_le_bytes());
+            exe[s + 20..s + 24].copy_from_slice(&raw.to_le_bytes());
+        };
+        sec(&mut exe, 0, 0x1000, 0x400);
+        sec(&mut exe, 1, 0x2000, 0x600);
+        exe.resize(0x800, 0);
+        // a decoy in the code (0x400: version 9.9.9), the real one in the resources (0x640: 1.10.3)
+        let block = |v: (u32, u32, u32)| {
+            let mut x = vec![0xBD, 0x04, 0xEF, 0xFE, 0x00, 0x00, 0x01, 0x00];
+            x.extend_from_slice(&((v.0 << 16) | v.1).to_le_bytes());
+            x.extend_from_slice(&(v.2 << 16).to_le_bytes());
+            x
+        };
+        exe[0x400..0x410].copy_from_slice(&block((9, 9, 9)));
+        exe[0x640..0x650].copy_from_slice(&block((1, 10, 3)));
+        assert_eq!(fixed_file_version(&exe).as_deref(), Some("9.9.9"), "the first eight bytes found are the decoy");
+        assert_eq!(exe_version(&exe).as_deref(), Some("1.10.3"));
+        let path = std::env::temp_dir().join(format!("plume-upd-exe-version-{}.exe", std::process::id()));
+        std::fs::write(&path, &exe).unwrap();
+        assert_eq!(file_version(&path).as_deref(), Some("1.10.3"));
+        let _ = std::fs::remove_file(&path);
+        // the signature this code looks for is not a constant of the program (the installer must not carry it)
+        assert_eq!(signature(), [0xBD, 0x04, 0xEF, 0xFE, 0x00, 0x00, 0x01, 0x00]);
+        assert_eq!(fixed_file_version(b"MZ no version"), None);
+        // the suite's version is the workspace's (or PLUME_TEST_VERSION): never an app's
+        assert!(SUITE_VERSION.split('.').count() == 3, "{SUITE_VERSION}");
+        // a program file: only its resources are read (Windows' own Notepad has version information; this test
+        // program has none; a text file is not a program)
+        let win = std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into());
+        let notepad = file_version(&Path::new(&win).join(r"System32\notepad.exe")).unwrap();
+        assert!(notepad.starts_with("10.0.") || notepad.starts_with("11.0."), "{notepad}");
+        assert_eq!(file_version(&std::env::current_exe().unwrap()), None);
+        assert_eq!(file_version(Path::new("Cargo.toml")), None);
+        assert_eq!(file_version(Path::new("no such file.exe")), None);
+    }
+
+    /// An app's update: its own version against its entry in the release's apps.json; a release without apps.json
+    /// (or with a broken one) offers nothing, even when its tag is far above the app's version (no endless offer).
+    #[test]
+    fn an_app_compares_its_own_version_with_the_release_list() {
+        let _one = one_at_a_time();
+        let srv = TcpListener::bind("127.0.0.1:9403").unwrap();
+        let state = Arc::new(Mutex::new(0u8));
+        let st = state.clone();
+        std::thread::spawn(move || {
+            for s in srv.incoming().flatten() {
+                let mut s = s;
+                let mut req = [0u8; 2048];
+                let n = s.read(&mut req).unwrap_or(0);
+                let path = String::from_utf8_lossy(&req[..n]).split_whitespace().nth(1).unwrap_or("").to_string();
+                let mode = *st.lock().unwrap();
+                let sha = "a".repeat(64);
+                let list = format!(
+                    r#"{{"format":1,"suite":"2.0.0","apps":{{"web":{{"version":"1.10.0","size":9,"sha256":"{sha}"}},"fex":{{"version":"1.9.1","size":9,"sha256":"{sha}"}}}}}}"#
+                );
+                let (code, head, data) = match (path.as_str(), mode) {
+                    ("/releases/latest", _) => (302, "Location: /releases/tag/v2.0.0\r\n".to_string(), String::new()),
+                    ("/releases/download/v2.0.0/apps.json", 0) => (200, String::new(), list),
+                    ("/releases/download/v2.0.0/apps.json", 1) => (200, String::new(), "{\"format\":1,\"suite\":\"2.0.0\",\"apps\":{\"web\":{}}}".into()),
+                    _ => (404, String::new(), String::new()),
+                };
+                let _ = write!(s, "HTTP/1.1 {code} X\r\n{head}Content-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len());
+            }
+        });
+        unsafe { std::env::set_var("PLUME_UPDATE_FEED", "http://127.0.0.1:9403/latest.json") };
+        let r = app_release("web", "1.9.0").unwrap();
+        assert_eq!((r.tag.as_str(), r.newer.as_deref()), ("v2.0.0", Some("1.10.0")));
+        assert_eq!(app_release("web", "1.10.0").unwrap().newer, None);
+        assert_eq!(app_release("fex", "1.9.0").unwrap().newer.as_deref(), Some("1.9.1"));
+        assert_eq!(app_release("clean", "1.9.0").unwrap().newer, None);
+        // a broken list, then none at all: the tag v2.0.0 alone never makes 1.9.0 "out of date"
+        *state.lock().unwrap() = 1;
+        assert_eq!(app_release("web", "1.9.0").unwrap().newer, None);
+        *state.lock().unwrap() = 2;
+        let r = app_release("web", "1.9.0").unwrap();
+        assert_eq!((r.tag.as_str(), r.newer), ("v2.0.0", None));
+        unsafe { std::env::remove_var("PLUME_UPDATE_FEED") };
+    }
+
     #[test]
     fn versions() {
         assert!(newer("v0.6.0", "0.5.0"));
@@ -887,6 +1214,36 @@ mod tests {
 
     /// The installer's file name comes from the release's tag: only a version number gives one. A tag with a path in
     /// it (or nothing) is refused before anything is downloaded, and nothing is written outside the updates folder.
+    /// The installer's codes: 0 and 3 (programs written, a shortcut was not) are an update that worked. One held by an
+    /// antivirus when it is started is waited for. (cmd stands for the installer: `cmd /c exit N`.)
+    #[test]
+    fn what_the_installers_codes_mean() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("plume-update-codes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bat = |code: i32| {
+            let f = dir.join(format!("setup{code}.cmd"));
+            std::fs::write(&f, format!("@exit /b {code}\r\n")).unwrap();
+            f
+        };
+        assert!(install_apps(&bat(0), &["music"]).is_ok());
+        assert!(install(&bat(3)).is_ok(), "the apps are updated");
+        assert_eq!(install(&bat(2)).unwrap_err(), "the installer failed (code 2)");
+        assert_eq!(run_installer(&bat(7), &[]).unwrap(), 7);
+        assert!(run_installer(&dir.join("missing.exe"), &[]).is_err());
+        // held without sharing for a second: started once it is let go
+        let exe = dir.join("setup.exe");
+        std::fs::copy(std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe"), &exe).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&exe).unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(900));
+            drop(held);
+        });
+        assert_eq!(run_installer(&exe, &["/c", "exit 5"]).unwrap(), 5);
+        free.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_tag_that_is_not_a_version_never_names_the_file() {
         let _one = one_at_a_time();

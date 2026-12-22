@@ -3,6 +3,7 @@
 //! is already there is reused, never replaced. A copy of Plume Convert's `tools.rs` (ZIP reader + WinINet download,
 //! pinned FFmpeg checked against its SHA-256).
 
+use plume_update::tools::{self, Fail};
 use std::{
     fs,
     path::{Component, Path, PathBuf},
@@ -46,7 +47,35 @@ pub fn ready() -> bool {
 /// Downloads FFmpeg's archive and takes out what is missing (ffmpeg.exe, ffprobe.exe). Blocking: on a thread.
 /// `progress`: 0..1 while downloading.
 pub fn install(progress: &mut dyn FnMut(f32)) -> Result<(), String> {
-    install_from(FFMPEG_URL, FFMPEG_SHA256, &tools_dir(), progress)
+    fetch(progress).map_err(Fail::into_message)
+}
+
+/// `install`, saying why it failed (`--install-tools`, which Plume Suite runs right after installing the app).
+pub fn fetch(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    let (url, sha256) = source();
+    install_steps(&url, &sha256, &tools_dir(), progress)
+}
+
+/// `plume-cut.exe --install-tools [--check] [--hub]`, without a window: FFmpeg, fetched when it is missing
+/// (Plume Suite runs it right after installing the app; see plume_update::tools for the lines and exit codes).
+pub fn command(args: &[String]) -> Option<i32> {
+    let fetch = |p: &mut dyn FnMut(f32)| fetch(p);
+    tools::command(args, &tools_dir(), &[tools::Tool { name: "ffmpeg", mb: 120, present: &ready, fetch: &fetch }])
+}
+
+/// Another program (Plume Suite, Convert, Music, Web) is fetching FFmpeg now: it will be there soon.
+pub fn coming() -> bool {
+    tools::busy(&tools_dir(), "ffmpeg")
+}
+
+/// The pinned archive and its SHA-256. A test build (`test-hook`) can take a local server's instead, from
+/// PLUME_TEST_FFMPEG_URL and PLUME_TEST_FFMPEG_SHA256 (both): never a published build.
+fn source() -> (String, String) {
+    #[cfg(feature = "test-hook")]
+    if let (Ok(url), Ok(sha256)) = (std::env::var("PLUME_TEST_FFMPEG_URL"), std::env::var("PLUME_TEST_FFMPEG_SHA256")) {
+        return (url, sha256);
+    }
+    (FFMPEG_URL.to_string(), FFMPEG_SHA256.to_string())
 }
 
 fn ready_in(dir: &Path) -> bool {
@@ -54,20 +83,31 @@ fn ready_in(dir: &Path) -> bool {
 }
 
 /// `install` with the address, the expected SHA-256 and the folder given (the tests use a local server).
+#[cfg(test)]
 fn install_from(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+    install_steps(url, sha256, dir, progress).map_err(Fail::into_message)
+}
+
+fn install_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    if ready_in(dir) {
+        return Ok(());
+    }
+    // one program at a time (Plume Suite, Convert, Music, Web share the folder): the one that waited finds it there
+    let _lock = tools::lock(dir, "ffmpeg", &mut || {}).map_err(tools::disk)?;
     if ready_in(dir) {
         return Ok(());
     }
     // (the archive stays in memory: a refused one never reaches the disk)
-    let data = download(url, progress)?;
+    let data = download(url, progress).map_err(Fail::Net)?;
     if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
-        return Err(crate::i18n::tr(BAD_DOWNLOAD).into());
+        return Err(Fail::Check(crate::i18n::tr(BAD_DOWNLOAD).into()));
     }
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let _writing = tools::writing();
+    fs::create_dir_all(dir).map_err(tools::disk)?;
     let missing: Vec<&str> = ["ffmpeg.exe", "ffprobe.exe"].into_iter().filter(|n| !dir.join(n).is_file()).collect();
-    extract_only(&data, dir, &missing)?;
+    extract_only(&data, dir, &missing).map_err(|e| if e.starts_with("zip:") { Fail::Other(e) } else { Fail::Disk(e) })?;
     if !ready_in(dir) {
-        return Err("ffmpeg.exe not found in the archive".into());
+        return Err(Fail::Other("ffmpeg.exe not found in the archive".into()));
     }
     if missing.len() == 2 {
         let _ = fs::write(dir.join(FFMPEG_MARK), sha256);
@@ -266,6 +306,59 @@ mod tests {
         assert_eq!(r, Err(BAD_DOWNLOAD.to_string()));
         assert!(!d.exists(), "nothing kept");
         assert!(FFMPEG_URL.contains("/releases/download/") && !FFMPEG_URL.contains("latest"));
+    }
+
+    /// A server on 127.0.0.1 that answers every GET with `body` after `delay_ms`, counting the requests.
+    fn serve_counting(body: Vec<u8>, delay_ms: u64) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = body.clone();
+                std::thread::spawn(move || {
+                    let mut req = Vec::new();
+                    let mut b = [0u8; 1024];
+                    while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match s.read(&mut b) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => req.extend_from_slice(&b[..n]),
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = s.write_all(head.as_bytes());
+                    let _ = s.write_all(&body);
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}/ffmpeg-test-essentials_build.zip"), count)
+    }
+
+    /// Two programs (here two threads: the lock is the same between them) install FFmpeg at the same moment: it is
+    /// downloaded once, both find it there, nothing is written twice.
+    #[test]
+    fn two_installs_at_once_download_once() {
+        let z = fake_ffmpeg_zip();
+        let sum = plume_update::sha256_hex(&z);
+        let (url, count) = serve_counting(z, 600);
+        let d = std::env::temp_dir().join(format!("plume-cut-twice-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let run = |url: String, sum: String, d: PathBuf| std::thread::spawn(move || install_from(&url, &sum, &d, &mut |_| {}));
+        let a = run(url.clone(), sum.clone(), d.clone());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let b = run(url, sum, d.clone());
+        assert_eq!(a.join().unwrap(), Ok(()));
+        assert_eq!(b.join().unwrap(), Ok(()));
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1, "FFmpeg was downloaded more than once");
+        assert_eq!(fs::read(d.join("ffmpeg.exe")).unwrap(), b"MZ fake ffmpeg");
+        let mut left: Vec<String> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["ffmpeg.exe", "ffmpeg.pinned", "ffprobe.exe"], "only the tools are left (no lock, no .part)");
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// A ZIP with one stored file, written by hand.

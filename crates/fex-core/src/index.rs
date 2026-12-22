@@ -27,7 +27,7 @@ pub const F_HIDDEN: u8 = 2;
 pub const F_SYSTEM: u8 = 4;
 /// Lien symbolique ou jonction : indexé, mais on n'y descend pas.
 pub const F_LINK: u8 = 8;
-/// Supprimé depuis la construction de l'index (ignoré par la recherche, retiré au prochain compactage).
+/// Supprimé depuis la construction de l'index (ignoré par la recherche ; il disparaît quand l'index est reconstruit).
 pub const F_DELETED: u8 = 16;
 /// Dossier dont le contenu n'a pas pu être lu (accès refusé) : on ne sait pas ce qu'il contient.
 pub const F_DENIED: u8 = 32;

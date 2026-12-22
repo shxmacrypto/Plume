@@ -64,6 +64,73 @@ pub fn free_name(dir: &Path, base: &str) -> String {
     name
 }
 
+/// Le `n`-ième nom à essayer pour garder deux éléments : « notes.txt », « notes (2).txt », « photos (2) » (l'extension
+/// reste à la fin d'un fichier ; « .bashrc » n'en a pas).
+pub fn numbered(name: &str, n: u32, dir: bool) -> String {
+    if n < 2 {
+        return name.to_string();
+    }
+    match name.rfind('.') {
+        Some(i) if !dir && i > 0 => format!("{} ({n}){}", &name[..i], &name[i..]),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+/// Premier nom libre dans `folder` pour y garder un élément à côté de celui qui porte déjà ce nom.
+pub fn free_beside(folder: &Path, name: &str, dir: bool) -> String {
+    (1..).map(|n| numbered(name, n, dir)).find(|n| std::fs::symlink_metadata(folder.join(n)).is_err()).unwrap_or_else(|| name.to_string())
+}
+
+/// Le nom provisoire (libre) d'un fichier ou d'un dossier qui arrive : « rapport.pdf.part ».
+pub fn part_name(to: &Path) -> PathBuf {
+    let name = format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy());
+    let dir = to.parent().unwrap_or(to);
+    dir.join(free_beside(dir, &name, false))
+}
+
+/// Un nom venu d'ailleurs (serveur, archive) devenu acceptable pour Windows.
+pub fn windows_name(name: &str) -> String {
+    let clean: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
+    let clean = clean.trim_end_matches(['.', ' ']);
+    // les noms de périphériques (« con.txt ») ne désignent pas un fichier
+    let stem = clean.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| ('1'..='9').contains(&c)));
+    if clean.is_empty() || device { format!("_{clean}") } else { clean.to_string() }
+}
+
+/// Donne son nom définitif à un élément du même disque, sans jamais écraser : une erreur si le nom est pris.
+/// (Un antivirus tient parfois un fichier neuf quelques instants : on réessaie un peu.)
+pub fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
+    // (chemins longs compris : la forme que Windows ne limite pas)
+    let long = |p: &Path| -> Vec<u16> {
+        let text = p.as_os_str().to_string_lossy();
+        if p.as_os_str().len() < 240 || text.starts_with(r"\\") { wide(p) } else { wide(Path::new(&format!(r"\\?\{text}"))) }
+    };
+    let (a, b) = (long(from), long(to));
+    for k in 0.. {
+        match unsafe { MoveFileExW(PCWSTR(a.as_ptr()), PCWSTR(b.as_ptr()), MOVE_FILE_FLAGS(0)) } {
+            Ok(()) => return Ok(()),
+            // 5 : accès refusé, 32 : ouvert ailleurs
+            Err(e) if k < 15 && matches!(e.code().0 as u32 & 0xFFFF, 5 | 32) && std::fs::symlink_metadata(to).is_err() => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(std::io::Error::from_raw_os_error((e.code().0 as u32 & 0xFFFF) as i32)),
+        }
+    }
+    unreachable!()
+}
+
+/// Ce que devient un élément qui arrive dans un dossier où son nom est déjà pris.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clash {
+    Replace,
+    /// Il reçoit un nom libre (« notes (2).md »).
+    KeepBoth,
+    Skip,
+}
+
 /// Crée un dossier au premier nom libre et renvoie son nom.
 pub fn new_folder(dir: &Path, base: &str) -> std::io::Result<String> {
     let name = free_name(dir, base);
@@ -92,6 +159,11 @@ pub fn dropped_files(list: windows::Win32::UI::Shell::HDROP) -> Vec<PathBuf> {
 
 /// Les fichiers copiés dans le presse-papiers (vide : il contient autre chose, ou rien).
 pub fn clipboard_files(owner: HWND) -> Vec<PathBuf> {
+    // (test builds: with a picture that stands for the clipboard, the files of the real one are never pasted)
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_FEX_TEST_CLIP").is_some() {
+        return vec![];
+    }
     use windows::Win32::{
         System::{DataExchange::GetClipboardData, Ole::CF_HDROP},
         UI::Shell::HDROP,
@@ -155,25 +227,53 @@ pub fn copy_text(owner: HWND, text: &str) -> bool {
 /// SmartScreen, le mode protégé d'Office et le blocage des macros s'appliquent alors aux fichiers téléchargés. Un
 /// dossier : chaque fichier dedans (les liens ne sont pas suivis). Sans effet sur un disque qui ne le permet pas (FAT).
 pub fn mark_from_internet(path: &Path) {
-    mark_at(path, 0);
+    mark_with(path, b"[ZoneTransfer]\r\nZoneId=3\r\n");
 }
 
-fn mark_at(path: &Path, depth: u32) {
-    use std::os::windows::fs::MetadataExt;
-    let Ok(m) = std::fs::symlink_metadata(path) else { return };
-    if m.file_attributes() & 0x400 != 0 {
-        return;
-    }
-    if m.is_dir() {
-        if depth < 64 {
-            for e in std::fs::read_dir(path).into_iter().flatten().flatten() {
-                mark_at(&e.path(), depth + 1);
-            }
+/// La marque d'un fichier venu d'Internet, telle qu'elle est écrite ; `None` s'il n'en porte pas.
+pub fn internet_mark(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut mark = vec![];
+    std::fs::File::open(stream(path)).ok()?.take(64 << 10).read_to_end(&mut mark).ok()?;
+    (!mark.is_empty()).then_some(mark)
+}
+
+fn stream(path: &Path) -> PathBuf {
+    let mut ads = path.as_os_str().to_owned();
+    ads.push(":Zone.Identifier");
+    PathBuf::from(ads)
+}
+
+/// Écrit cette marque sur un fichier, ou sur chaque fichier d'un dossier. Leurs dates et leur lecture seule restent.
+pub fn mark_with(path: &Path, mark: &[u8]) {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut left = vec![path.to_path_buf()];
+    while let Some(p) = left.pop() {
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        if m.file_type().is_symlink() {
+            continue;
         }
-    } else if m.is_file() {
-        let mut ads = path.as_os_str().to_owned();
-        ads.push(":Zone.Identifier");
-        let _ = std::fs::write(PathBuf::from(ads), b"[ZoneTransfer]\r\nZoneId=3\r\n");
+        if m.is_dir() {
+            left.extend(std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()));
+            continue;
+        }
+        let locked = m.permissions().readonly();
+        let lock = |on: bool| {
+            let mut rights = m.permissions();
+            rights.set_readonly(on);
+            let _ = std::fs::set_permissions(&p, rights);
+        };
+        if locked {
+            lock(false);
+        }
+        let _ = std::fs::write(stream(&p), mark);
+        // (écrire la marque change la date du fichier)
+        if let (Ok(t), Ok(f)) = (m.modified(), std::fs::File::options().access_mode(0x100).open(&p)) {
+            let _ = f.set_modified(t);
+        }
+        if locked {
+            lock(true);
+        }
     }
 }
 
@@ -207,6 +307,30 @@ mod tests {
     }
 
     #[test]
+    fn names_from_elsewhere_and_names_already_taken() {
+        for (from, to) in
+            [("a:b?.txt", "a_b_.txt"), ("end. ", "end"), ("con.txt", "_con.txt"), ("COM1", "_COM1"), ("COM10", "COM10"), ("..", "_"), ("日本", "日本")]
+        {
+            assert_eq!(windows_name(from), to);
+        }
+        let dir = std::env::temp_dir().join(format!("fex-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("v1.2")).unwrap();
+        for f in ["a.txt", "a (2).txt", ".bashrc"] {
+            std::fs::write(dir.join(f), b"mine").unwrap();
+        }
+        assert_eq!(free_beside(&dir, "a.txt", false), "a (3).txt");
+        assert_eq!(free_beside(&dir, "v1.2", true), "v1.2 (2)");
+        assert_eq!(free_beside(&dir, ".bashrc", false), ".bashrc (2)");
+        // a name taken is never written over
+        assert!(move_new(&dir.join("a.txt"), &dir.join("A (2).TXT")).is_err());
+        assert_eq!(std::fs::read(dir.join("a (2).txt")).unwrap(), b"mine");
+        move_new(&dir.join("a.txt"), &dir.join("b.txt")).unwrap();
+        assert!(!dir.join("a.txt").exists() && dir.join("b.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn copy_as_path_text() {
         let t = paths_text(&[PathBuf::from(r"C:\a b\c.txt"), PathBuf::from(r"D:\x")]);
         assert_eq!(t, "\"C:\\a b\\c.txt\"\r\n\"D:\\x\"");
@@ -228,6 +352,22 @@ mod tests {
             assert!(zone.contains("ZoneId=3"), "{f}: {zone:?}");
             assert_eq!(std::fs::read(dir.join(f)).unwrap(), b"x", "the content stays");
         }
+        // a read-only file gets it too, and keeps its date
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+        let locked = dir.join("locked.js");
+        std::fs::write(&locked, b"x").unwrap();
+        std::fs::File::options().write(true).open(&locked).unwrap().set_modified(old).unwrap();
+        let mut rights = std::fs::metadata(&locked).unwrap().permissions();
+        rights.set_readonly(true);
+        std::fs::set_permissions(&locked, rights.clone()).unwrap();
+        assert_eq!(internet_mark(&locked), None);
+        mark_from_internet(&locked);
+        assert!(internet_mark(&locked).is_some());
+        let m = std::fs::metadata(&locked).unwrap();
+        assert_eq!((m.modified().unwrap(), m.permissions().readonly()), (old, true));
+        #[allow(clippy::permissions_set_readonly_false)]
+        rights.set_readonly(false);
+        std::fs::set_permissions(&locked, rights).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

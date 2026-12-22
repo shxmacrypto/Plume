@@ -8,6 +8,7 @@ use crate::{
     library::{Track, data_dir},
     net,
 };
+use plume_update::tools::{self, Fail};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -97,41 +98,77 @@ fn ytdlp_zip_sum(zip_url: &str) -> Option<String> {
 
 /// The SHA-256 that the SHA2-256SUMS file next to `url` (same release) lists for `file`.
 fn release_sum(url: &str, file: &str) -> Option<String> {
-    let (base, _) = url.rsplit_once('/')?;
-    let sums = net::get_tool(&format!("{base}/SHA2-256SUMS")).ok()?;
+    release_sum_or(url, file).ok().flatten()
+}
+
+/// `release_sum`, with Err when the list itself could not be had (no connection: worth trying again).
+fn release_sum_or(url: &str, file: &str) -> Result<Option<String>, String> {
+    let Some((base, _)) = url.rsplit_once('/') else { return Ok(None) };
+    let sums = net::get_tool(&format!("{base}/SHA2-256SUMS"))?;
     let sums = String::from_utf8_lossy(&sums);
-    sums.lines()
+    Ok(sums
+        .lines()
         .find_map(|l| l.split_once("  ").filter(|(_, f)| f.trim() == file).map(|(h, _)| h.trim().to_lowercase()))
-        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())))
+}
+
+/// The pinned FFmpeg archive and its SHA-256. A test build (`test-hook`) can take a local server's instead, from
+/// PLUME_TEST_FFMPEG_URL and PLUME_TEST_FFMPEG_SHA256 (both): never a published build.
+fn ffmpeg_source() -> (String, String) {
+    #[cfg(feature = "test-hook")]
+    if let (Ok(url), Ok(sha256)) = (std::env::var("PLUME_TEST_FFMPEG_URL"), std::env::var("PLUME_TEST_FFMPEG_SHA256")) {
+        return (url, sha256);
+    }
+    (FFMPEG_URL.to_string(), FFMPEG_SHA256.to_string())
 }
 
 /// The one-file yt-dlp.exe from `url`, kept only when the release's SHA2-256SUMS lists these very bytes.
+#[cfg(test)]
 fn install_exe(url: &str, dir: &Path) -> Result<(), String> {
+    install_exe_steps(url, dir, &mut |_| {}).map_err(Fail::into_message)
+}
+
+fn install_exe_steps(url: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
     let unchecked = || crate::i18n::tr(YTDLP_UNCHECKED).to_string();
-    let want = release_sum(url, "yt-dlp.exe").ok_or_else(unchecked)?;
-    let data = net::get_tool(url)?;
+    // (one program at a time: Plume Suite, Plume Web and this app share the folder)
+    let _lock = tools::lock(dir, "yt-dlp", &mut || {}).map_err(tools::disk)?;
+    let want = release_sum_or(url, "yt-dlp.exe").map_err(|_| Fail::Net(unchecked()))?.ok_or_else(|| Fail::Check(unchecked()))?;
+    let data = net::get_tool_progress(url, progress).map_err(Fail::Net)?;
     if plume_update::sha256_hex(&data) != want {
-        return Err(unchecked());
+        return Err(Fail::Check(unchecked()));
     }
+    let _writing = tools::writing();
     let tmp = dir.join("yt-dlp.exe.part");
     if let Err(e) = std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, dir.join("yt-dlp.exe"))) {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e.to_string());
+        return Err(tools::disk(e));
     }
     Ok(())
 }
 
 /// The pinned FFmpeg: checked in memory, then only the missing programs are taken out (an FFmpeg already there,
 /// even an older one, stays and is used).
+#[cfg(test)]
 fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> {
-    let data = net::get_tool(url)?;
-    if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
-        return Err(crate::i18n::tr(BAD_DOWNLOAD).into());
+    install_ffmpeg_steps(url, sha256, dir, &mut |_| {}).map_err(Fail::into_message)
+}
+
+fn install_ffmpeg_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    // one program at a time (Plume Suite, Convert, Cut, Web share the folder): the one that waited finds it there
+    let _lock = tools::lock(dir, "ffmpeg", &mut || {}).map_err(tools::disk)?;
+    if dir.join("ffmpeg.exe").is_file() {
+        return Ok(());
     }
+    let data = net::get_tool_progress(url, progress).map_err(Fail::Net)?;
+    if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
+        return Err(Fail::Check(crate::i18n::tr(BAD_DOWNLOAD).into()));
+    }
+    let _writing = tools::writing();
+    std::fs::create_dir_all(dir).map_err(tools::disk)?;
     let missing: Vec<&str> = ["ffmpeg.exe", "ffprobe.exe"].into_iter().filter(|n| !dir.join(n).is_file()).collect();
-    crate::zip::extract_only(&data, dir, &missing)?;
+    crate::zip::extract_only(&data, dir, &missing).map_err(|e| if e.starts_with("zip") { Fail::Other(e) } else { Fail::Disk(e) })?;
     if !dir.join("ffmpeg.exe").is_file() {
-        return Err("ffmpeg.exe not found in the archive".into());
+        return Err(Fail::Other("ffmpeg.exe not found in the archive".into()));
     }
     if missing.len() == 2 {
         let _ = std::fs::write(dir.join(FFMPEG_MARK), sha256);
@@ -141,21 +178,24 @@ fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> {
 
 /// Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames,
 /// so `have_ytdlp()` never sees half a folder. Fails (to be tried again later) while a run holds the old folder.
-fn install_folder(url: &str, sum: Option<&str>) -> Result<(), String> {
-    // one at a time: the launch's migration and the Install button would share the ".part" folder
+fn install_folder(url: &str, sum: Option<&str>, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    // one at a time: the launch's migration and the Install button would share the ".part" folder; and one program
+    // at a time (Plume Suite runs `--install-tools` while this app may be open)
+    // (the program's lock first, as everywhere: two threads never wait for each other)
+    let _lock = tools::lock(&tools_dir(), "yt-dlp", &mut || {}).map_err(tools::disk)?;
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = ytdlp_dir();
     let part = dir.with_extension("part");
     let old = dir.with_extension("old");
+    let data = net::get_tool_progress(url, progress).map_err(Fail::Net)?;
+    // only what the release lists: no list (it could not be had), or other bytes, and nothing is unpacked
+    if !sum.is_some_and(|s| plume_update::sha256_hex(&data) == s) {
+        return Err(Fail::Check(crate::i18n::tr(YTDLP_UNCHECKED).into()));
+    }
+    let _writing = tools::writing();
     let _ = std::fs::remove_dir_all(&part);
-    let unpacked = net::get_tool(url).and_then(|data| {
-        // only what the release lists: no list (it could not be had), or other bytes, and nothing is unpacked
-        match sum {
-            Some(s) if plume_update::sha256_hex(&data) == s => crate::zip::extract_all(&data, &part),
-            _ => Err(crate::i18n::tr(YTDLP_UNCHECKED).into()),
-        }
-    });
+    let unpacked = crate::zip::extract_all(&data, &part).map_err(Fail::Disk);
     // a run proves the build works here (and lets the antivirus scan it now, not at the first song)
     let runs = || {
         Command::new(part.join("yt-dlp.exe"))
@@ -167,18 +207,18 @@ fn install_folder(url: &str, sum: Option<&str>) -> Result<(), String> {
             .status()
             .is_ok_and(|s| s.success())
     };
-    let checked = unpacked.and_then(|()| if runs() { Ok(()) } else { Err("yt-dlp: the folder build does not run".into()) });
+    let checked = unpacked.and_then(|()| if runs() { Ok(()) } else { Err(Fail::Other("yt-dlp: the folder build does not run".into())) });
     if let Some(s) = sum.filter(|_| checked.is_ok()) {
         let _ = std::fs::write(part.join("plume.sha256"), s);
     }
     let swapped = checked.and_then(|()| {
         let _ = std::fs::remove_dir_all(&old);
         if dir.exists() {
-            std::fs::rename(&dir, &old).map_err(|e| e.to_string())?;
+            std::fs::rename(&dir, &old).map_err(tools::disk)?;
         }
         std::fs::rename(&part, &dir).map_err(|e| {
             let _ = std::fs::rename(&old, &dir);
-            e.to_string()
+            tools::disk(e)
         })
     });
     let _ = std::fs::remove_dir_all(&part);
@@ -191,24 +231,56 @@ fn install_folder(url: &str, sum: Option<&str>) -> Result<(), String> {
 
 /// Downloads yt-dlp (and FFmpeg if asked). Blocking: call it on a thread.
 pub fn install(with_ffmpeg: bool) -> Result<(), String> {
+    fetch_ytdlp(&mut |_| {}).map_err(Fail::into_message)?;
+    if with_ffmpeg {
+        fetch_ffmpeg(&mut |_| {}).map_err(Fail::into_message)?;
+    }
+    Ok(())
+}
+
+/// yt-dlp when it is missing: the folder build first, the one-file exe if it cannot be had. Blocking.
+fn fetch_ytdlp(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
     let dir = tools_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // the folder build first; the one-file exe if it cannot be had
+    std::fs::create_dir_all(&dir).map_err(tools::disk)?;
+    // (one program at a time; the one that waited finds it there)
+    let _lock = tools::lock(&dir, "yt-dlp", &mut || {}).map_err(tools::disk)?;
     if !have_ytdlp()
         && let Some(url) = ytdlp_zip_url()
     {
         let sum = ytdlp_zip_sum(&url);
-        if let Err(e) = install_folder(&url, sum.as_deref()) {
-            crate::clip::log(format!("yt-dlp folder build not installed: {e}"));
+        if let Err(e) = install_folder(&url, sum.as_deref(), progress) {
+            crate::clip::log(format!("yt-dlp folder build not installed: {}", e.message()));
         }
     }
     if !have_ytdlp() {
-        install_exe(&ytdlp_url(), &dir)?;
-    }
-    if with_ffmpeg && !have_ffmpeg() {
-        install_ffmpeg(FFMPEG_URL, FFMPEG_SHA256, &dir)?;
+        install_exe_steps(&ytdlp_url(), &dir, progress)?;
     }
     Ok(())
+}
+
+/// The pinned FFmpeg when it is missing. Blocking.
+fn fetch_ffmpeg(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    if have_ffmpeg() {
+        return Ok(());
+    }
+    let (url, sha256) = ffmpeg_source();
+    install_ffmpeg_steps(&url, &sha256, &tools_dir(), progress)
+}
+
+/// `plume-music.exe --install-tools [--check] [--hub]`, without a window: yt-dlp (every song from YouTube) and
+/// FFmpeg (animated covers, MP3 downloads, songs sent to a phone), fetched when they are missing. Plume Suite runs it
+/// right after installing the app; see plume_update::tools for the lines and exit codes.
+pub fn command(args: &[String]) -> Option<i32> {
+    let ytdlp = |p: &mut dyn FnMut(f32)| fetch_ytdlp(p);
+    let ffmpeg = |p: &mut dyn FnMut(f32)| fetch_ffmpeg(p);
+    tools::command(
+        args,
+        &tools_dir(),
+        &[
+            tools::Tool { name: "yt-dlp", mb: 25, present: &have_ytdlp, fetch: &ytdlp },
+            tools::Tool { name: "ffmpeg", mb: 120, present: &have_ffmpeg, fetch: &ffmpeg },
+        ],
+    )
 }
 
 /// YouTube changes often: yt-dlp is renewed at most once a week (on a thread). The folder build is replaced from
@@ -238,7 +310,7 @@ pub fn update_tools_weekly() {
             let sum = ytdlp_zip_sum(&url);
             let current = std::fs::read_to_string(ytdlp_dir().join("plume.sha256")).ok();
             let fresh = has_folder && sum.is_some() && sum == current;
-            if fresh || install_folder(&url, sum.as_deref()).is_ok() {
+            if fresh || install_folder(&url, sum.as_deref(), &mut |_| {}).is_ok() {
                 // (a dated content: rewriting an empty file with nothing leaves its time as it was)
                 let _ = std::fs::write(&folder_stamp, unix_now().to_string());
                 return;
@@ -280,6 +352,15 @@ fn api() -> String {
         return b;
     }
     "https://music.youtube.com".into()
+}
+
+/// The service this song comes from answers (whatever it says): the network is there. Blocking, a few seconds at most.
+pub fn reachable(t: &Track) -> bool {
+    let sc = t.yt.is_none() && t.url.is_some();
+    #[cfg(any(test, feature = "test-hook"))]
+    let sc = sc && std::env::var_os("PLUME_MUSIC_YTM").is_none();
+    let url = if sc { "https://soundcloud.com/robots.txt".into() } else { format!("{}/generate_204", api()) };
+    net::request("GET", &url, &[], None).is_ok()
 }
 
 pub fn innertube(endpoint: &str, body: Value) -> Result<Value, String> {
@@ -812,7 +893,7 @@ const CLIP_JUNK: [&str; 55] = [
 const CLIP_SAYS_CLIP: [&str; 4] = ["clip", "mv", "video", "videoclip"];
 
 /// Lowercase, without accents, words of letters and digits only: "Clip Vidéo" and "CLIP VIDEO" read the same.
-fn fold_words(s: &str) -> Vec<String> {
+pub fn fold_words(s: &str) -> Vec<String> {
     let fold = |c: char| match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
         'ç' => 'c',
@@ -1636,8 +1717,17 @@ pub fn video_info(id: &str) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
 }
 
+/// A caption language as YouTube names it ("en", "pt-BR", "fr-orig", "zh-Hans"): letters, digits, "-" and "_" only, as
+/// it goes into a file name and an argument of yt-dlp.
+pub fn lang_code_ok(code: &str) -> bool {
+    (1..=24).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') && !code.starts_with('-')
+}
+
 /// The captions people wrote in one language (WebVTT).
 pub fn caption(id: &str, code: &str) -> Option<String> {
+    if !lang_code_ok(code) {
+        return None;
+    }
     let dir = data_dir().join("captions");
     std::fs::create_dir_all(&dir).ok()?;
     let name = format!("cc-{}", crate::library::safe_name(id));
@@ -2028,6 +2118,12 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
     // one fetch per song: looked up and registered at once (two asks at the same moment would both start one)
     let g = {
         let mut r = running();
+        // (one that just failed: until it cleaned its file up)
+        while r.get(&name).is_some_and(|g| g.failed.load(Ordering::Acquire)) {
+            drop(r);
+            std::thread::sleep(Duration::from_millis(20));
+            r = running();
+        }
         if let Some(g) = r.get(&name).cloned() {
             drop(r);
             return first_bytes(&file, g, Duration::from_secs(40));
@@ -2139,47 +2235,49 @@ pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> 
     });
     let src_ext = src.extension().and_then(|e| e.to_str()).unwrap_or("m4a").to_string();
     let ext = if mp3 { "mp3".to_string() } else { src_ext.clone() };
-    let mut dest = folder.join(format!("{base}.{ext}"));
-    let mut n = 2;
-    while dest.exists() {
-        dest = folder.join(format!("{base} ({n}).{ext}"));
-        n += 1;
+    // written under a name nobody takes for music, then renamed: a cut leaves no half song in the folder
+    let part = crate::files::part_of(&folder.join(format!("{base}.{ext}")));
+    let made = make_download(&src, &src_ext, &part, mp3).and_then(|()| {
+        if let Err(e) = write_tags(&part, t, cover) {
+            eprintln!("tags: {e}");
+        }
+        crate::files::put_new(&part, folder, &base, &ext).map_err(|e| e.to_string())
+    });
+    if made.is_err() {
+        let _ = std::fs::remove_file(&part);
     }
+    made
+}
+
+/// The sound `src` as the file `part`: an MP3, a plain M4A, or a copy.
+fn make_download(src: &Path, src_ext: &str, part: &Path, mp3: bool) -> Result<(), String> {
+    // (the format is said: the name of a file being written does not tell it)
+    let convert = |args: &[&str]| {
+        Command::new(ffmpeg())
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::null())
+            .args(["-v", "error", "-y", "-i"])
+            .arg(src)
+            .args(args)
+            .arg(part)
+            .status()
+            .map(|s| s.success())
+            .map_err(|e| e.to_string())
+    };
     if mp3 && src_ext != "mp3" {
         if !have_ffmpeg() {
             return Err("FFmpeg missing".into());
         }
-        let st = Command::new(ffmpeg())
-            .creation_flags(NO_WINDOW)
-            .args(["-v", "error", "-y", "-i"])
-            .arg(&src)
-            .args(["-vn", "-c:a", "libmp3lame", "-b:a", "320k"])
-            .arg(&dest)
-            .status()
-            .map_err(|e| e.to_string())?;
-        if !st.success() {
+        if !convert(&["-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3"])? {
             return Err("FFmpeg could not convert".into());
         }
-    } else if src_ext == "m4a" && have_ffmpeg() {
-        // YouTube's stream (fragmented MP4) rewritten as a plain M4A, the sound untouched: every player reads it
-        let st = Command::new(ffmpeg())
-            .creation_flags(NO_WINDOW)
-            .args(["-v", "error", "-y", "-i"])
-            .arg(&src)
-            .args(["-vn", "-c:a", "copy", "-movflags", "+faststart"])
-            .arg(&dest)
-            .status()
-            .map_err(|e| e.to_string())?;
-        if !st.success() {
-            std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
-        }
-    } else {
-        std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
+        return Ok(());
     }
-    if let Err(e) = write_tags(&dest, t, cover) {
-        eprintln!("tags: {e}");
+    // YouTube's stream (fragmented MP4) rewritten as a plain M4A, the sound untouched: every player reads it
+    if src_ext == "m4a" && have_ffmpeg() && convert(&["-vn", "-c:a", "copy", "-movflags", "+faststart", "-f", "ipod"])? {
+        return Ok(());
     }
-    Ok(dest)
+    std::fs::copy(src, part).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Title, artist, album, cover, and where the song came from (to recognise it when the folder is scanned).
@@ -2191,7 +2289,8 @@ pub fn write_tags(path: &Path, t: &Track, cover: Option<Vec<u8>>) -> Result<(), 
         prelude::Accessor,
         tag::Tag,
     };
-    let mut f = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    // (read by its content: a file still being written has no telling name)
+    let mut f = lofty::probe::Probe::open(path).and_then(|p| p.guess_file_type().map_err(Into::into)).and_then(|p| p.read()).map_err(|e| e.to_string())?;
     if f.primary_tag().is_none() {
         let tt = f.primary_tag_type();
         f.insert_tag(Tag::new(tt));
@@ -2314,6 +2413,16 @@ mod tests {
         let sc = serde_json::json!({ "title": "Set", "entries": [{ "title": "Tide", "webpage_url": "https://soundcloud.com/a/tide", "uploader": "A" }, { "title": "x" }] });
         let (_, s) = list_entries(&sc, true);
         assert_eq!(s.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(), ["sc:https://soundcloud.com/a/tide"]);
+    }
+
+    #[test]
+    fn caption_languages_are_only_codes() {
+        for ok in ["en", "pt-BR", "fr-orig", "zh-Hans", "es_419"] {
+            assert!(lang_code_ok(ok), "{ok}");
+        }
+        for bad in ["", "..\\..\\x", "../x", "en.vtt", "a b", "-o", "x:y", "é", &"a".repeat(25)] {
+            assert!(!lang_code_ok(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -2519,7 +2628,7 @@ mod tests {
         let sum = ytdlp_zip_sum(YTDLP_ZIP_URL).expect("the release lists the archive's SHA-256");
         assert!(sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()), "{sum}");
         let start = Instant::now();
-        install_folder(YTDLP_ZIP_URL, Some(&sum)).expect("installed");
+        install_folder(YTDLP_ZIP_URL, Some(&sum), &mut |_| {}).expect("installed");
         println!("installed in {:.1}s", start.elapsed().as_secs_f64());
         assert!(have_ytdlp() && ytdlp().starts_with(ytdlp_dir()), "the folder build is the one used");
         assert_eq!(std::fs::read_to_string(ytdlp_dir().join("plume.sha256")).unwrap(), sum);
@@ -2529,7 +2638,7 @@ mod tests {
         println!("version {} in {:.2}s", String::from_utf8_lossy(&out.stdout).trim(), start.elapsed().as_secs_f64());
         assert!(out.status.success());
         // an archive that is not the listed one is refused, and what is there stays
-        assert!(install_folder(YTDLP_ZIP_URL, Some(&"0".repeat(64))).is_err());
+        assert!(install_folder(YTDLP_ZIP_URL, Some(&"0".repeat(64)), &mut |_| {}).is_err());
         assert!(have_ytdlp());
         let _ = std::fs::remove_dir_all(&dir);
     }

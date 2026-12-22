@@ -18,9 +18,79 @@
    "fr": "1 remplacement"
   },
   {
-   "id": 3,
-   "en": "1 result",
-   "fr": "1 résultat"
+   "id": 120,
+   "en": "Recent files",
+   "fr": "Fichiers récents"
+  },
+  {
+   "id": 121,
+   "en": "No recent files",
+   "fr": "Aucun fichier récent"
+  },
+  {
+   "id": 122,
+   "en": "Reopen the closed tab",
+   "fr": "Rouvrir l'onglet fermé"
+  },
+  {
+   "id": 123,
+   "en": "Clear this list",
+   "fr": "Vider cette liste"
+  },
+  {
+   "id": 124,
+   "en": "Previous result",
+   "fr": "Résultat précédent"
+  },
+  {
+   "id": 125,
+   "en": "Next result",
+   "fr": "Résultat suivant"
+  },
+  {
+   "id": 126,
+   "en": "Match case",
+   "fr": "Respecter la casse"
+  },
+  {
+   "id": 127,
+   "en": "Whole word",
+   "fr": "Mot entier"
+  },
+  {
+   "id": 128,
+   "en": "Regular expression",
+   "fr": "Expression régulière"
+  },
+  {
+   "id": 129,
+   "en": "Encoding",
+   "fr": "Encodage"
+  },
+  {
+   "id": 130,
+   "en": "Line endings",
+   "fr": "Fins de ligne"
+  },
+  {
+   "id": 131,
+   "en": "1 word",
+   "fr": "1 mot"
+  },
+  {
+   "id": 132,
+   "en": "{n} words",
+   "fr": "{n} mots"
+  },
+  {
+   "id": 133,
+   "en": "Keep on top",
+   "fr": "Garder au-dessus"
+  },
+  {
+   "id": 134,
+   "en": "Color",
+   "fr": "Couleur"
   },
   {
    "id": 4,
@@ -63,9 +133,184 @@
    "fr": "{name} a été supprimé ou déplacé par un autre programme. Enregistrez-le pour le recréer avec votre texte."
   },
   {
-   "id": 5,
-   "en": "Anywhere in Windows: Ctrl+Alt+N",
-   "fr": "Partout dans Windows : Ctrl+Alt+N"
+   "id": 135,
+   "en": "Anywhere in Windows: {keys}",
+   "fr": "Partout dans Windows : {keys}"
+  },
+  {
+   "id": 164,
+   "en": "Check spelling",
+   "fr": "Vérifier l'orthographe"
+  },
+  {
+   "id": 165,
+   "en": "In notes, .txt and .md files, with Windows' dictionaries, on this PC.",
+   "fr": "Dans les notes et les fichiers .txt et .md, avec les dictionnaires de Windows, sur ce PC."
+  },
+  {
+   "id": 166,
+   "en": "No suggestion",
+   "fr": "Aucune suggestion"
+  },
+  {
+   "id": 167,
+   "en": "Add to the dictionary",
+   "fr": "Ajouter au dictionnaire"
+  },
+  {
+   "id": 168,
+   "en": "Ignore this word",
+   "fr": "Ignorer ce mot"
+  },
+  {
+   "id": 169,
+   "en": "Cut",
+   "fr": "Couper"
+  },
+  {
+   "id": 170,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 171,
+   "en": "Paste",
+   "fr": "Coller"
+  },
+  {
+   "id": 172,
+   "en": "Select all",
+   "fr": "Tout sélectionner"
+  },
+  {
+   "id": 136,
+   "en": "All tabs",
+   "fr": "Tous les onglets"
+  },
+  {
+   "id": 137,
+   "en": "Find in all open tabs",
+   "fr": "Rechercher dans tous les onglets ouverts"
+  },
+  {
+   "id": 138,
+   "en": "No results in the open tabs",
+   "fr": "Aucun résultat dans les onglets ouverts"
+  },
+  {
+   "id": 162,
+   "en": "Results: {n}. Tabs: {t}",
+   "fr": "Résultats : {n}. Onglets : {t}"
+  },
+  {
+   "id": 163,
+   "en": "Replacements: {n}. Tabs: {t}",
+   "fr": "Remplacements : {n}. Onglets : {t}"
+  },
+  {
+   "id": 141,
+   "en": "Lines",
+   "fr": "Lignes"
+  },
+  {
+   "id": 142,
+   "en": "Duplicate",
+   "fr": "Dupliquer"
+  },
+  {
+   "id": 143,
+   "en": "Delete the line",
+   "fr": "Supprimer la ligne"
+  },
+  {
+   "id": 144,
+   "en": "Join the lines",
+   "fr": "Joindre les lignes"
+  },
+  {
+   "id": 145,
+   "en": "Move up",
+   "fr": "Déplacer vers le haut"
+  },
+  {
+   "id": 146,
+   "en": "Move down",
+   "fr": "Déplacer vers le bas"
+  },
+  {
+   "id": 147,
+   "en": "Sort A to Z",
+   "fr": "Trier de A à Z"
+  },
+  {
+   "id": 148,
+   "en": "Sort Z to A",
+   "fr": "Trier de Z à A"
+  },
+  {
+   "id": 149,
+   "en": "Remove repeated lines",
+   "fr": "Retirer les lignes répétées"
+  },
+  {
+   "id": 150,
+   "en": "Remove spaces at line ends",
+   "fr": "Retirer les espaces en fin de ligne"
+  },
+  {
+   "id": 151,
+   "en": "UPPER CASE",
+   "fr": "MAJUSCULES"
+  },
+  {
+   "id": 152,
+   "en": "lower case",
+   "fr": "minuscules"
+  },
+  {
+   "id": 153,
+   "en": "Repeated lines removed: {n}",
+   "fr": "Lignes répétées retirées : {n}"
+  },
+  {
+   "id": 154,
+   "en": "Lines cleaned: {n}",
+   "fr": "Lignes nettoyées : {n}"
+  },
+  {
+   "id": 155,
+   "en": "The lines are already in this order",
+   "fr": "Les lignes sont déjà dans cet ordre"
+  },
+  {
+   "id": 156,
+   "en": "Your unsaved texts couldn't be kept",
+   "fr": "Vos textes n'ont pas pu être gardés"
+  },
+  {
+   "id": 157,
+   "en": "Your unsaved texts couldn't be kept on the disk. Is it full? Plume Notepad keeps trying.",
+   "fr": "Vos textes non enregistrés n'ont pas pu être gardés sur le disque. Est-il plein ? Plume Notepad réessaie."
+  },
+  {
+   "id": 158,
+   "en": "Plume Notepad couldn't write them on the disk: it may be full. Make some room or save them in files, then close again. If you close now, they are lost.",
+   "fr": "Plume Notepad n'a pas pu les écrire sur le disque : il est peut-être plein. Faites de la place ou enregistrez-les dans des fichiers, puis fermez à nouveau. Si vous fermez maintenant, ils sont perdus."
+  },
+  {
+   "id": 159,
+   "en": "Close anyway",
+   "fr": "Fermer quand même"
+  },
+  {
+   "id": 160,
+   "en": "Files on a drive or a server that isn't there now: their tabs come back when it is.",
+   "fr": "Des fichiers sont sur un disque ou un serveur absent en ce moment : leurs onglets reviendront avec lui."
+  },
+  {
+   "id": 161,
+   "en": "Texts from another Plume Notepad window are back here",
+   "fr": "Les textes d'une autre fenêtre de Plume Notepad sont revenus ici"
   },
   {
    "id": 6,
@@ -196,6 +441,11 @@
    "id": 24,
    "en": "For notepad.exe, the Run box and apps that open Notepad. Windows asks for an administrator's permission.",
    "fr": "Pour notepad.exe, la boîte Exécuter et les apps qui ouvrent le Bloc-notes. Windows demande l'accord d'un administrateur."
+  },
+  {
+   "id": 119,
+   "en": "Windows starts Plume Notepad from a folder your account can change. Turn this on to move it to a protected folder (an administrator's permission is asked).",
+   "fr": "Windows démarre Plume Notepad depuis un dossier que votre compte peut modifier. Activez ceci pour le placer dans un dossier protégé (l'accord d'un administrateur est demandé)."
   },
   {
    "id": 25,
@@ -591,11 +841,6 @@
    "id": 101,
    "en": "{n} replacements",
    "fr": "{n} remplacements"
-  },
-  {
-   "id": 102,
-   "en": "{n} results",
-   "fr": "{n} résultats"
   }
  ]
 }

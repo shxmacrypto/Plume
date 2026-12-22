@@ -2,6 +2,240 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 2.0.0 - 2026-12-22
+
+**Every Plume app is redesigned, a new one takes your screenshots, each app has its own version, and Plume Web blocks ads from the first start.** The apps now share the same buttons, fields and menus, work from the keyboard and speak to screen readers, and each of them learned something new on the way. With Plume Snap, Plume Suite now has 21 apps. Plume Web gets uBlock Origin Lite by itself and lets you choose, or make, your search engine. Apps that need FFmpeg or yt-dlp get them when you install them, and a glowing feather opens Plume Suite.
+
+All the apps were also reread line by line for anything that could lose your data or open a door: what was corrected is listed under *Safer* below.
+
+**If Plume Notepad replaces Windows Notepad on your PC, open its settings and turn that switch on once more**: Windows asks for an administrator's permission. The reason is under *Safer*.
+
+### New app: Plume Snap
+- **One key freezes the screen** (Win+Alt+S): drag an area, then draw on it right there, without another window. Pen, arrows, boxes, marker, text, numbered steps, and blur or pixels to hide a part.
+- **Copy, save, pin on top of the other windows, or print**, or open the capture in Plume Create.
+- **Record the screen** to MP4: an area, a window or a whole screen, with the sound of the PC and your microphone if you turn them on.
+- **Read the text of a picture**, with Windows' own reader, on your PC.
+- **Pick a colour** with a magnifier, and find your captures again in a history.
+- *Print Screen* can open it: Plume Snap asks first, and gives the key back when you change your mind.
+
+### A new look, everywhere
+- **One set of controls for all the apps**: the same buttons, switches, fields, menus and messages, with clearer text and calm movements (none if Windows' animations are off).
+- **From the keyboard**: Tab reaches every button, the arrows move in lists and choices, and the element you are on is outlined.
+- **Screen readers**: Narrator and others read the name, role and state of what is on screen. Before, a Plume window was one silent rectangle for them.
+- **Tooltips** say what an icon does, and its shortcut.
+
+### Plume Suite
+- **Redesigned**: all your apps on one screen in small tiles, a search that opens an app as you type, installs that follow one another (or *Install all*), and clearer settings.
+- **One version per app**: each app shows the version you have and, when there is a newer one, *Update* for this app alone. *Update everything* is still there.
+- **Apps that did not change are left alone**: an update no longer replaces them, nor asks you to restart them.
+- **After an update, what happened to each app**: from which version to which and, for one that could not be updated, why, with *Try again*. Nothing is downloaded again, and one app held by another program no longer stops the others.
+- **Install updates by itself** (*Settings › Startup and shortcuts*, off by default): when Windows starts, only if no Plume app is open, never on a metered connection, and always checked before installing.
+- **FFmpeg and yt-dlp with the app**: install Plume Music, Plume Convert or Plume Cut from Plume Suite and what they need is downloaded at once, with its progress on the card. You can open the app meanwhile. On a metered connection Plume Suite asks first, and what could not be downloaded can be tried again.
+- **A weekly copy of your apps' settings** is kept on this PC (the last four), without any password. Put one back from *Settings › Move to another PC*.
+- **Startup and shortcuts** has a switch for every app you installed, and shows as off what you turned off in Windows' settings.
+- **A feather at startup**: the Plume feather glows for a moment in the middle of the screen while Plume Suite opens. A click or a key skips it, and *Settings › Appearance › Feather at startup* turns it off.
+- *Report a problem* hides your user folder however it is written, and names with a space.
+
+### The installer
+- It offers to close the open Plume apps, or to leave them open. An app with unsaved work asks before closing.
+- **Repair**: opening the installer of the version you already have puts back missing or damaged programs. It warns before replacing Plume with an older version.
+- Uninstalling removes the programs folder completely, even when started from it.
+
+### Plume Web
+- **uBlock Origin Lite by default**: Plume Web adds this ad blocker by itself, once, in new and existing profiles. It comes from the project's own page on GitHub and is checked before it is used. Nothing is added if you already have an ad blocker or if extensions are off, and if you remove it or switch it off, it stays that way. Switching the shield off for a site also pauses it there.
+- **Your own search engine**: in *Settings › General*, choose *Custom…* and give any address that takes your search words. *Add this site's search*, in the menu, fills it in from the page you are on. The first start asks which engine you want.
+- **Plume (results by DuckDuckGo)**: DuckDuckGo's results page in Plume's colours, dark or light. Startpage and Mojeek are new in the list too.
+- **A new tab page redesigned**: your favorites and frequent sites can be added, renamed, moved, hidden and removed right there, with *Undo*.
+- **Downloads can be paused** and go on where they were (except a file that a link opens in a new tab). They show their speed and the time left, go on after a dropped connection, and can be tried again.
+- **Favorites in folders**, and all of them written to or read from an HTML file that every browser understands.
+- **The zoom is remembered** for each site.
+- **Extensions can be updated** from Settings; a new version that asks for more permissions waits for your answer. This asks the Chrome Web Store, when you click or once a day if you turn that on (off by default).
+- **After a crash or a power cut, your tabs come back**; if you chose not to reopen them, one click brings them back. When a page or the whole engine stops, Plume Web loads it again, keeps every tab and says so.
+- If the engine that shows web pages refuses to start, Plume Web says why and offers to try again, instead of a window that never comes.
+- Right-click selected text to search for it, and the command palette can search the web.
+- Clearer settings, where the search highlights what it found, menus used entirely from the keyboard, and messages that show over web pages with their *Undo* button.
+- Downloads started from a link that opens a new tab no longer stay "running" for ever, a new tab's address bar no longer keeps the address of the tab before, and the welcome page no longer shows by mistake on a slow PC.
+
+### Plume FEx
+- **Quick look**: Space shows a file in large; the arrows go to the previous or next one.
+- **Rename several files at once**: select them and press F2. One name with a number, or a text replaced by another, with the new names shown before anything changes. Nothing is ever overwritten, and it can be undone.
+- **Extracting, compressing and SFTP transfers show how far they are**, with a *Cancel* button that leaves nothing half made. *Extract here* asks what to do with names already taken; a replaced file goes to the Recycle Bin.
+- **Previous versions**: right-click a file or folder covered by Plume Backup to see its older copies.
+- The preview shows an image of videos and PDF files when Windows has one, photos stand upright in their true colours, and it follows a file that changes. Looking at a file that is only online (OneDrive) no longer downloads it.
+- Archives with names in any language or with emoji can be made and opened.
+- Paste a screenshot in a folder: it becomes a picture file.
+- The words you searched for stand out in the results, a bar shows which files and folders are big, and *Undo* is one click away after a deletion. An empty folder or search says what to do next.
+
+### Plume Music
+- **Find and sort inside a list**: every playlist and album has a search field (Ctrl+Shift+F) and a sort menu, remembered for each list.
+- **Your music folders are followed**: a song added, renamed or deleted there shows by itself, and a renamed file keeps its likes and playlists.
+- **Edit song info**: title, artist, album, year, track number and cover, for one song or several at once.
+- **When the connection drops**, Plume Music waits and goes on with the same song at the same place. Opened again, it shows the song of last time, and *Play* goes on from there.
+- **Playlist files** (M3U8, M3U): open one, or save a playlist for another player. AIFF and Opus files play too.
+- **Undo** when you take a song out of a playlist or the queue, or clear the queue.
+- Several files opened at once from the Explorer join one queue. When songs cannot be played, the music stops after a few tries with one message instead of going through the whole queue, and a damaged file no longer closes the app.
+- Settings, dialogs and menus are redesigned, with buttons that jump to each group of settings, and the whole app works from the keyboard.
+
+### Plume Mail
+- **A new face**: who wrote, when and the first words at a glance, quoted text folded, and a real settings page.
+- **A message you just sent can be called back** for a few seconds (5 by default, up to 20, or none). It stays on your PC until the server has accepted it, so a crash or a refusal never loses it.
+- **Several messages at once** (Ctrl+click, Shift+click, Ctrl+A): delete, archive, move or mark them together, also with a right click or from the keyboard. *Undo* takes back a deletion, an archive or a move for a few seconds.
+- **A Windows notification when mail comes in**, with or without the sender and the subject. Plume Mail can also stay near the clock when its window is closed, and go on receiving mail (off unless you turn it on).
+- **Show older messages** at the end of a folder, beyond the newest 500.
+- Addresses with accents in their domain, and attachment names with accents, reach everyone.
+- Plume Mail now follows the language chosen in Plume Suite, and an old message found by a search stays open while the folder is checked.
+
+### Plume Calendar
+- **Search your events** by title, place or notes (Ctrl+F).
+- **Change, move or delete one event of a series**, this one and those after it, or all of them. Ctrl+Z undoes it.
+- **Several reminders for one event**, and a reminder can come back in 5 minutes, 30 minutes or 1 hour, even if Plume Calendar is closed meanwhile.
+- **Easier to read**: more of each event's name shows, today easy to find, and the next event always in sight.
+- What you type in the quick box is explained before your eyes, before it is added. An event can be duplicated (Ctrl+D).
+- Events keep their hour through clock changes in every country, also in calendars that come from Outlook, Google or Apple.
+
+### Plume Notepad
+- **Find and replace in every open tab**, with the list of results (Ctrl+Shift+F).
+- **Spelling** checked with Windows' dictionaries, on your PC, in notes, .txt and .md files; right-click a word for suggestions.
+- **A *Lines* menu**: duplicate, delete, join, move (Alt+Up or Down), sort, remove repeated lines or the spaces at line ends, upper and lower case.
+- A clearer tool bar and find bar, recent files, a word count, Ctrl+Shift+T to reopen a closed tab, and a right-click menu in the text and in pads.
+- The caret, the selection and clicks are in the right place in Arabic, Hebrew, Hindi, accents typed apart and joined emoji.
+- *Replace all* in a file of one very long line takes a moment instead of minutes, and searching after changing tab no longer closes the window.
+- *Run as administrator* opens its own window with those rights, even when Plume Notepad is already open.
+- A sticky pad left on a screen that is no longer there comes back where you can see it. On a Polish keyboard, AltGr+N writes "ń" again.
+
+### Plume Clipboard
+- **Copy the text of a picture**: Windows' own reader reads it, on your PC, with *Copy its text* or Ctrl+T in the panel.
+- **Paste several at once**: mark them with Ctrl+Space or Ctrl+click, Enter pastes them together in the order you chose.
+- **Paste a text changed** (Ctrl+E): upper or lower case, one line, a link without its trackers, tidy JSON.
+- A new history and panel with a preview, the real name and icon of each app, *Undo* after a deletion, and everything from the keyboard. One button makes a snippet of something you copied.
+- Screenshots of large and several screens are kept, and the panel is whole on the screen when two screens have different scales.
+
+### Plume Launcher
+- **Go to an open window**: type its title or its app, and Enter brings it forward instead of starting the app again.
+- **Commands**: lock, sleep, hibernate, turn off the screen, sign out, restart, shut down, empty the Recycle Bin, in the words of the eleven languages. Those that close everything ask first.
+- **Pin** an app, a file or a setting to the top of the empty box (Tab, then *Pin to the top*).
+- Grouped results, large answers for calculations, and Tab for the actions of a result. The calculator reads and writes numbers as your language does.
+- A path or a web address you type opens directly, and the newest of many files with a common name is found.
+- What could not be done is said in the box, letters typed with AltGr no longer start commands, and the box is whole on small and scaled screens.
+
+### Plume Passwords
+- **Automatic copies**: on the first change of each day, Plume Passwords keeps the vault as it was, encrypted, the last ten. You can go back to one from the settings, or from the lock screen if the vault's file is damaged or gone.
+- **A bin**: what you delete stays 30 days and can be put back.
+- **Earlier passwords**: a login keeps its last ten, for the site that did not take the new one.
+- **Import** from KeePass, KeePassXC, LastPass, 1Password, Dashlane, Proton Pass and NordPass too; what has no field of its own goes to the notes.
+- Every button says what it does, each login shows how safe it is, and the list works with the keyboard.
+
+### Plume PDF
+- **Notes, highlights and text boxes already in a file** can be moved, changed and deleted.
+- **Any alphabet**: text written in Polish, Turkish, Japanese, Chinese or any other is saved as it was typed, instead of "?".
+- **Set, change or remove the password** of a PDF (AES-256), from the menu. PDFs protected with the newest kind of password now open.
+- **Select and copy text**, redo, and an offer to save when you close with changes. The marker can also underline and strike out.
+- Tools have names, with their options beside them: three pen widths, four text sizes.
+- Printing turns wide pages to fill the paper and names the pages that could not be printed, and forms made on a turned page are filled in the right direction.
+
+### Plume Media
+- **Search your library** by name, folder, date, camera or place (Ctrl+F).
+- **Photos keep their shape** in the timeline, and a rail jumps to any month.
+- Select several photos or videos to copy, favorite or delete them.
+- **True colours** for photos taken with recent phones and cameras, and some HEIC photos no longer appear on their side.
+- Photos on an unplugged drive stay in the library, faded, instead of disappearing.
+- .vtt subtitles are read, and G and H show subtitles sooner or later when they are out of step.
+- The screen stays on during a film or a slideshow, and going quickly through large photos stays smooth.
+
+### Plume Cut
+- **Captions**: a .srt file comes in as texts, and your texts can be saved as a .srt.
+- **Record your voice** over the film with the microphone button (R).
+- **Photos can move slowly** while they are shown: closer, farther, left, right, up or down.
+- A clearer timeline and inspector, and values you can type. Copy, paste and duplicate clips, and see the size and time of an export before you start it.
+- **Moved files are found again**: *Find…* on one of them, and the others beside it come back too. *Save project as…* is new (Ctrl+Shift+S).
+- **No more black flash of one frame** at many of the cuts, in the exported video and while playing.
+- iPhone photos (HEIC) and AVIF pictures no longer stop the preview and the export, photos taken upright are no longer stretched, and HDR videos from recent phones no longer come out grey.
+- Emoji and Japanese, Chinese or Arabic titles are exported as you see them, and edits of hundreds of clips can be played and exported.
+
+### Plume Create
+- Every tool shows its name and key, and layers and colours are easier to handle. Type an exact position and size.
+- **Photos from an iPhone or in Adobe RGB keep their true colours**, on screen and in what you export.
+- Exporting no longer freezes the window. *Remove background* says so when nothing stands out, instead of emptying the photo.
+- An enlarged photo no longer has a see-through border, and the titles of the templates no longer run over the text under them in French, German and other languages.
+
+### Plume Convert
+- A new window that reads from left to right, only the presets that fit your files, and the size gained on each one.
+- **A folder is added with its sub-folders**, and the results keep the same folders in the results folder you chose.
+- HDR videos from recent phones no longer come out grey, photos from an iPhone or in Adobe RGB keep their true colours, turned TIFF photos come out upright, and the cover of a song follows to MP3, M4A and FLAC.
+- Videos whose file does not say its length (a browser's screen recordings) show their progress and can be made to fit a size.
+
+### Plume Music, Plume Convert and Plume Cut
+- Two apps that need FFmpeg at the same time download it once: the second waits for the first.
+
+### Plume Backup
+- **Each plan at a glance**: last and next backup, size, versions and free space, and when something is wrong, what to do and a button to do it.
+- **Restore** shows what each backup changed, finds a file by its name in every backup, and offers its older versions. It shows how far it is and can be stopped.
+- **When the destination is full, it can make room**: the oldest versions go, one at a time, never the last three. Off until you ask.
+- *Stop* answers at once, even on a big film, and progress moves inside large files.
+- Backups to a USB drive (exFAT, FAT32) no longer read every file again each time, and external drives can rest when no backup is due.
+
+### Plume Drop
+- **A file sent from the phone goes on by itself from where it stopped** when the Wi-Fi drops or the phone sleeps. A download cut half way can be resumed by the phone's browser.
+- What your phone sends is shown on top with its picture, ready to open, and a file can be sent again from the history.
+- The page on the phone is redone, and a transfer can be cancelled from it.
+- The PC says so when the folder for received files can't be opened (an unplugged drive, for example).
+
+### Plume Task
+- The same pages, clearer, with every action reachable from the keyboard.
+- **Not responding** is shown next to a program whose window no longer answers, and at the top of the page.
+- **Run new task** (Ctrl+N): a program, a folder, a document or an address, as administrator if you want.
+- **Each disk has its own graph** and its free space, and the graphs say the time they really cover.
+- Windows' services are named under the program that runs them, and apps of the Microsoft Store are in the right list.
+- *End task* on Windows Explorer restarts it, so the desktop and the taskbar always come back.
+- *Add a Plume app* is gone from the Startup apps page: Plume Suite's *Startup and shortcuts* page does it for every app. The apps you had added still start, and can be switched off there.
+
+### Plume Boost
+- **Each tweak is a switch that shows your PC as it is.** Pending changes are marked, and one can be switched off again from the list.
+- **Windows or another program undid these since**: when an update or another program turns a tweak back, Plume Boost says which one, and *Apply again* puts it back.
+- **Slower than it should be**: Plume Boost says when a screen runs under its best rate (60 Hz instead of 144) or memory under its speed, and opens the right Windows settings.
+- Graphs show the last minute.
+- When Windows or the driver refuses a setting, it says so instead of asking for administrator rights again.
+
+### Plume Clean
+- **Remove a file or folder right from the map**, with a right-click or the Del key: Plume Clean asks first, and it goes to the Recycle Bin.
+- A clearer cleanup page: compact rows, one total, and the drive's free space before and after.
+- Duplicates found for a previous scan no longer appear after a new one, and a limit changed while it was measuring is no longer ignored.
+
+### Plume Viewer
+Its card still says *Broken*: some phones still cannot connect.
+- The ID and the code are easy to read, three steps help the first time, a session under way cannot be missed, and the last connections are listed.
+- **Keys type what you see on them**, whatever the two keyboards are, and a bar on the phone gives Ctrl, Alt, Shift, Windows, Esc, Tab, the arrows and F1 to F12.
+- Copy and paste between the PC and the phone, once the person at the PC says yes.
+- When the phone changes network or sleeps, the session comes back by itself for three minutes. A network that does not answer is tried again, and the page says what happens.
+- Turned screens are shown upright, and the phone says when Windows shows its lock screen or an administrator question, which cannot be shown from afar.
+
+### In several apps
+- The PC no longer falls asleep in the middle of a backup, a transfer, a conversion, an export, a scan or a cleanup.
+- Plume Convert, Plume Cut and Plume FEx ask before you close them in the middle of a job.
+- The icons near the clock come back after Explorer restarts.
+
+### Safer
+- **Plume FEx**: deleting, cutting, copying or dragging search results taken from several folders acts on exactly those files. Before, files of the same name in the first folder could be taken instead. Files extracted from a downloaded archive keep their Internet mark, so Windows warns about them as it should. A compression that fails leaves no broken archive, and a server download cut half way is no longer opened as if it were complete.
+- **Plume Notepad**: when it replaces Windows Notepad, the program Windows starts is now a copy kept in a protected folder, which is why the switch must be turned on once more. Two windows at once no longer write over each other's unsaved tabs. When the disk is full it says so, keeps trying, and asks before closing. A file on a drive that isn't there gives an error instead of an empty tab, and a file another program created meanwhile is no longer replaced without asking.
+- **Plume Web**: your favorites, settings and tabs have a backup copy, used when a file is damaged. *Clear browsing data* and *Clear on exit* also clear the containers, and a clearing cut short finishes at the next start. Updating an extension never touches the installed one before you accept. Links opened in the peek get the ad blocker, focus mode and Plume's downloads. Articles saved for later hold no form or redirection, and a session file from someone else opens only ordinary addresses. Clearing the history asks for a second click.
+- **Plume Viewer**: after many wrong tries, the permanent password asks you to accept the connection. A stranger can no longer end a connection you accepted.
+- **Plume Passwords**: a change that cannot be saved is said at once, kept, and written again as soon as it can be. Changing the master password is all or nothing, and no longer freezes the window. A login you are typing is no longer lost when you use auto-type or click another one. Locking always wins over an unlock under way, and the vault locks on time while a file window is open. Auto-type chooses a login by itself only when its address, its site or its whole name is in the window's title. A copied password is cleared even if another program holds the clipboard at that moment. Importing a CSV file no longer loses 2FA keys, notes or logins that looked like one already there.
+- **Plume Drop**: *Disconnect* cancels a phone's key and stops its transfers at once. A received file is safely on the disk before it shows as received.
+- **Plume Calendar**: a damaged calendar file is set aside instead of being replaced by an empty one, and when a calendar can't be written, Plume Calendar says so, keeps trying and asks before closing. *Undo* after a delete puts back only that event, whatever you changed meanwhile. Imported events keep their attendees, categories and other details when you edit them. Yearly rules such as "the 1st and 15th" show in every month. An address sent by another program is shown to you before anything is downloaded.
+- **Plume Mail**: on older servers, deleting a message no longer removes the ones another program had only marked as deleted, and drafts are no longer left behind. The copy of a sent message is no longer lost when the server had hung up. A message cut off at the last moment of its sending says that it may have left, and is never sent again by itself. Closing the window waits until what you asked for is done.
+- **Plume Backup**: copies are complete even after a power cut or a drive pulled out, and a file being restored replaces yours only once it is complete. Two PCs saving to the same drive, or two folders of the same name, no longer mix their backups, and two backups of one plan never run at the same time.
+- **Plume Cut**: if a project cannot be saved, your changes are kept and Plume Cut asks before closing. A project opened twice stays in one window.
+- **Plume Create**: a copy of a design that was not saved is kept every minute and offered at the next start. Signing out of Windows with unsaved changes asks first. Esc while dragging or painting cancels completely. Very large texts are no longer cut off in big exports.
+- **Plume PDF**: signing out of Windows asks before unsaved changes are lost, and saving warns you when another program changed the file meanwhile. Large files no longer fill the memory with undo copies. Each annotation has its own name in the file.
+- **Plume Music**: deleting a playlist asks first. *Edit song info* works on a copy of the file, checked before it takes its place. Your DeepL key is protected by Windows. Covers, artist pages, lyrics and translations no longer grow without limit; those of your songs always stay.
+- **Plume Boost**: a change is made whole or not at all: if Windows or the graphics driver refuses a part, the rest is put back. If the PC stops while the graphics card is being changed, or before you answered *Keep these settings?*, the card goes back to its settings at the next start. With another account's administrator password, it changes and puts back your own settings.
+- **Plume Clean**: temporary files changed in the last 24 hours stay, since an installer at work may still need them. An old download you saved something into after ticking it stays. When one ticked file cannot go to the Recycle Bin, the others still do; before, Windows then deleted them all for good.
+- **Plume Task**: *End task* ends exactly the program you chose.
+- **Plume Clipboard**: passwords you paste again stay out of other clipboard tools, and the panel only pastes into the window it opened over. Turning on *Hide passwords* no longer removes older copies at once.
+- **Plume Launcher**: with *Files and folders* off, no file name is read any more and the list kept on the disk is deleted.
+- **Plume Suite and the installer**: a power cut, a full disk or an antivirus during an update leaves a working app, the version before or the new one, and the update can be finished with one button. Two installers never write at the same time. Your language, look and startup settings are no longer lost. Uninstalling removes only Plume's own files. Bringing your data to a new PC stops safely if one of the apps is opened meanwhile.
+- **Saving**: many more files are written beside the old one, then put in its place, so a power cut leaves one or the other, whole.
+
 ## 1.9.0 - 2026-12-15
 
 **More than 150 fixes across the 21 apps, and your Plume apps can start with Windows.** Plume Task can open any Plume app you installed when you sign in. Plume Mail gets Bcc, Plume FEx reorders its tabs and checks a server's key before trusting it, Plume Drop sends whole folders, Plume Notepad prints, and the update screen can show a video. An early version of Plume Music for phones is in too, still being worked on.

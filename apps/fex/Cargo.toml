@@ -1,6 +1,6 @@
 [package]
 name = "plume-fex"
-version.workspace = true
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume FEx: a fast, native file explorer for Windows 10 and 11, with Everything-style search."

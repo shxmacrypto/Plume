@@ -13,7 +13,7 @@ use plume_ui as ui;
 
 use app::{
     App,
-    model::{Location, parse_address},
+    model::{Location, parse_given},
     settings::Settings,
 };
 use std::rc::Rc;
@@ -30,7 +30,7 @@ fn start_folders() -> Vec<std::path::PathBuf> {
     std::env::args()
         .skip(1)
         .filter(|a| !a.starts_with("--"))
-        .filter_map(|a| parse_address(&a, cwd.as_deref()))
+        .filter_map(|a| parse_given(&a, cwd.as_deref()))
         .filter(|p| app::model::open_target(p).is_some())
         .collect()
 }
@@ -148,6 +148,7 @@ fn main() {
     let g = gfx.clone();
     let win = ui::window::create(&gfx, o, move |win| Box::new(App::new(win, g, set, start))).expect("fenêtre");
     win.mark(&name);
+    app::jobs::watch_close(win);
     // les autres dossiers de la ligne de commande : un onglet chacun
     win.with(|h, _| {
         if let Some(app) = h.as_any().downcast_mut::<App>() {

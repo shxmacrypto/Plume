@@ -200,6 +200,7 @@ fn run(sender: &Sender, line: &str) -> String {
                         "Ink" => Tool::Ink,
                         "Text" => Tool::Text,
                         "Sign" => Tool::Sign,
+                        "Select" => Tool::Select,
                         _ => Tool::Hand,
                     };
                     cx.repaint();
@@ -420,7 +421,11 @@ fn state(app: &mut App) -> Value {
                 "sel": t.sel,
                 "found": t.found.len(),
                 "found_i": t.found_i,
+                "old": t.old.iter().map(|o| json!({ "page": o.page, "at": o.at, "kind": o.kind, "rect": o.rect, "text": o.text, "author": o.author,
+                    "can": [o.can_delete, o.can_move, o.can_edit] })).collect::<Vec<_>>(),
+                "protect": format!("{:?}", t.protect).split('(').next(),
                 "undo": t.undo.len(),
+                "redo": t.redo.len(),
             })
         })
         .collect();
@@ -429,7 +434,9 @@ fn state(app: &mut App) -> Value {
         "cur": app.cur,
         "page": cur_page,
         "tool": format!("{:?}", app.tool),
+        "selected_text": app.selected_text(),
         "selected": app.selected,
+        "selected_old": app.selected_old,
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "menu": app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>()),
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),

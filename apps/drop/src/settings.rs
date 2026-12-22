@@ -57,8 +57,9 @@ pub fn write_json<T: Serialize>(path: &Path, v: &T) {
         let _ = std::fs::create_dir_all(dir);
     }
     let tmp = path.with_extension("tmp");
+    // on the disk before it takes the file's place: after a power cut, the old file or the whole new one
     if let Ok(b) = serde_json::to_vec_pretty(v)
-        && std::fs::write(&tmp, b).is_ok()
+        && std::fs::File::create(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, &b).and_then(|_| f.sync_all())).is_ok()
     {
         let _ = std::fs::rename(&tmp, path);
     }
@@ -139,9 +140,19 @@ pub fn history_file() -> PathBuf {
     data_dir().join("history.json")
 }
 
+/// The numbers of the lines read from the file start here. The server counts from 1 at each launch: without this, an
+/// old line and a new one would have the same number, and a click on the old one would act on the new one.
+const OLD_IDS: u64 = 1 << 40;
+
 pub fn load_history() -> Vec<Entry> {
     let mut h: Vec<Entry> = read_json(&history_file());
-    for e in &mut h {
+    settle(&mut h);
+    h
+}
+
+fn settle(h: &mut [Entry]) {
+    for (k, e) in h.iter_mut().enumerate() {
+        e.id = OLD_IDS + k as u64;
         match e.state {
             // the app stopped during the transfer
             State::Running => e.state = State::Failed,
@@ -150,7 +161,6 @@ pub fn load_history() -> Vec<Entry> {
             _ => {}
         }
     }
-    h
 }
 
 pub fn save_history(h: &[Entry]) {
@@ -168,6 +178,21 @@ mod tests {
         assert!(!s.copy_text);
         assert_eq!(s.port, PORT);
         assert!(s.folder.ends_with("Plume Drop"));
+    }
+
+    /// Written whole to the disk before it replaces the file (read from the code: a flush cannot be watched).
+    #[test]
+    fn a_saved_file_reaches_the_disk_before_it_takes_its_place() {
+        let src = include_str!("settings.rs");
+        let body = &src[src.find("pub fn write_json").unwrap()..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.find(".sync_all()").expect("sync_all") < body.find("rename(").unwrap());
+        assert!(!body.contains("fs::write("));
+        let dir = std::env::temp_dir().join(format!("plume-drop-json-{}", crate::util::random_text(8)));
+        write_json(&dir.join("a.json"), &vec![1, 2]);
+        assert_eq!(read_json::<Vec<i32>>(&dir.join("a.json")), [1, 2]);
+        assert!(!dir.join("a.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -190,5 +215,10 @@ mod tests {
         assert_eq!(back[0].name, "a.jpg");
         assert_eq!(back[0].done, 0);
         assert_eq!(back[0].saves, 2);
+        // read again at the next launch: the offer is over, and no line keeps a number the server will give again
+        let mut old = vec![e.clone(), Entry { state: State::Running, ..e }];
+        settle(&mut old);
+        assert_eq!((old[0].state, old[1].state), (State::Done, State::Failed));
+        assert!(old[0].id != old[1].id && old.iter().all(|e| e.id >= OLD_IDS));
     }
 }

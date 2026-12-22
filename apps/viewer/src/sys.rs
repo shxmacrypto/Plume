@@ -4,18 +4,13 @@
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, WPARAM},
-        System::{
-            LibraryLoader::GetModuleHandleW,
-            Registry::{
-                HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
-            },
-        },
+        System::LibraryLoader::GetModuleHandleW,
         UI::{
             Shell::{NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
             WindowsAndMessaging::*,
         },
     },
-    core::{HSTRING, PCWSTR, w},
+    core::{HSTRING, PCWSTR},
 };
 
 /// The message the icon sends to the window.
@@ -125,50 +120,16 @@ fn run_key() -> String {
     if let Ok(k) = std::env::var("PLUME_VIEWER_RUN_KEY") {
         return k;
     }
-    r"Software\Microsoft\Windows\CurrentVersion\Run".to_string()
+    plume_ui::startup::RUN.to_string()
 }
 const RUN_VALUE: &str = "Plume Viewer";
 
+/// Does Windows start this app (its own list, Settings > Apps > Startup, counts too)?
 pub fn autostart() -> bool {
-    let mut size = 0u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(RUN_VALUE), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok() }
+    plume_ui::startup::on(&run_key(), RUN_VALUE)
 }
 
 pub fn set_autostart(on: bool) -> bool {
-    unsafe {
-        if !on {
-            let r = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(RUN_VALUE));
-            return r.is_ok() || !autostart();
-        }
-        let Ok(exe) = std::env::current_exe() else { return false };
-        let cmd = format!("\"{}\" --background", exe.display());
-        let mut key = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), Some(0), KEY_SET_VALUE, &mut key).is_err() {
-            // the test key may not exist yet
-            let mut disp = Default::default();
-            if windows::Win32::System::Registry::RegCreateKeyExW(
-                HKEY_CURRENT_USER,
-                &HSTRING::from(run_key()),
-                None,
-                None,
-                Default::default(),
-                KEY_SET_VALUE,
-                None,
-                &mut key,
-                Some(&mut disp),
-            )
-            .is_err()
-            {
-                return false;
-            }
-        }
-        let wide: Vec<u16> = cmd.encode_utf16().chain(Some(0)).collect();
-        let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
-        let ok = RegSetValueExW(key, &HSTRING::from(RUN_VALUE), None, REG_SZ, Some(bytes)).is_ok();
-        let _ = RegCloseKey(key);
-        ok
-    }
+    let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --background", exe.display()));
+    (!on || command.is_some()) && plume_ui::startup::set(&run_key(), RUN_VALUE, command.as_deref())
 }
-
-#[allow(dead_code)]
-const _UNUSED: PCWSTR = w!("");

@@ -2,7 +2,7 @@
 //! and I/O counters), the processor, memory and network of the PC, program names and icons from the executables,
 //! command lines, and ending a process.
 
-use std::{collections::HashSet, ffi::c_void};
+use std::{collections::HashMap, ffi::c_void};
 use windows::{
     Wdk::System::{
         SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
@@ -11,6 +11,7 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, STATUS_INFO_LENGTH_MISMATCH},
         Graphics::{
+            Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
             Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1},
             Imaging::{CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom},
         },
@@ -32,8 +33,8 @@ use windows::{
         UI::{
             Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW},
             WindowsAndMessaging::{
-                DestroyIcon, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
-                WS_EX_TOOLWINDOW,
+                DestroyIcon, EnumWindows, FindWindowExW, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW, GetWindowTextLengthW,
+                GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -239,26 +240,106 @@ pub fn net_counters() -> Vec<(u64, u64, u64)> {
     out
 }
 
-/// Processes that own a visible window on the taskbar (apps, as opposed to background processes).
-pub fn window_pids() -> HashSet<u32> {
-    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
-        unsafe {
-            let set = &mut *(lp.0 as *mut HashSet<u32>);
-            let tool = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
-            let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|h| !h.is_invalid());
-            if IsWindowVisible(hwnd).as_bool() && !tool && !owned && GetWindowTextLengthW(hwnd) > 0 {
-                let mut pid = 0u32;
-                GetWindowThreadProcessId(hwnd, Some(&mut pid));
-                set.insert(pid);
-            }
+/// A window's class name.
+fn class_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+fn pid_of(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+const FRAME: &str = "ApplicationFrameWindow";
+const CORE: &str = "Windows.UI.Core.CoreWindow";
+
+/// The windows of the taskbar, by process (apps, as opposed to background processes).
+#[derive(Default)]
+pub struct Windows {
+    /// Store apps: their window belongs to Windows ("Application Frame Host") and holds the app's own one, which leaves
+    /// it while minimized. Which process each one showed last: (window, PID).
+    frames: HashMap<isize, u32>,
+    desktops: Option<windows::Win32::UI::Shell::IVirtualDesktopManager>,
+}
+
+impl Windows {
+    /// On a thread where COM is ready, and always the same one.
+    pub fn new() -> Windows {
+        let desktops = unsafe { CoCreateInstance(&windows::Win32::UI::Shell::VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }.ok();
+        Windows { frames: HashMap::new(), desktops }
+    }
+
+    /// Each process with a window on the taskbar, and whether one of its windows doesn't respond.
+    pub fn read(&mut self) -> HashMap<u32, bool> {
+        unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+            unsafe { (*(lp.0 as *mut Vec<HWND>)).push(hwnd) };
             true.into()
         }
+        let mut all: Vec<HWND> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize));
+        }
+        let mut out: HashMap<u32, bool> = HashMap::new();
+        let mut frames = HashMap::new();
+        for hwnd in all {
+            if !self.on_taskbar(hwnd) {
+                continue;
+            }
+            let class = class_of(hwnd);
+            // the picture Windows shows in place of a window that doesn't respond: the window itself is there too
+            if class == "Ghost" {
+                continue;
+            }
+            let (pid, hung) = if class == FRAME {
+                let inner = unsafe { FindWindowExW(Some(hwnd), None, &HSTRING::from(CORE), None) }.ok().filter(|h| !h.is_invalid());
+                let known = inner.map(pid_of).or_else(|| self.frames.get(&(hwnd.0 as isize)).copied());
+                let Some(pid) = known else { continue };
+                frames.insert(hwnd.0 as isize, pid);
+                // (a minimized one is asleep: it does not answer, and nothing is wrong)
+                (pid, inner.is_some_and(|h| unsafe { !IsIconic(hwnd).as_bool() && IsHungAppWindow(h).as_bool() }))
+            } else {
+                (pid_of(hwnd), unsafe { IsHungAppWindow(hwnd) }.as_bool())
+            };
+            *out.entry(pid).or_default() |= hung;
+        }
+        self.frames = frames;
+        out.remove(&0);
+        out
     }
-    let mut set = HashSet::new();
+
+    fn on_taskbar(&self, hwnd: HWND) -> bool {
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|h| !h.is_invalid());
+            if !IsWindowVisible(hwnd).as_bool() || ex & WS_EX_TOOLWINDOW.0 != 0 || owned && ex & WS_EX_APPWINDOW.0 == 0 || GetWindowTextLengthW(hwnd) == 0 {
+                return false;
+            }
+            // hidden by Windows ("cloaked"): a Store app that is closed but kept ready, or a window of another desktop
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
+            cloaked == 0 || self.desktops.as_ref().is_some_and(|d| d.IsWindowOnCurrentVirtualDesktop(hwnd).is_ok_and(|here| !here.as_bool()))
+        }
+    }
+}
+
+/// Lets a new launch of Plume Task, which has fewer rights when this one was restarted as administrator, ask this window
+/// to come forward. That message only does that (see `Event::Opened`): what it holds is not read.
+pub fn hear_launches(hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW, WM_COPYDATA};
     unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut set as *mut _ as isize));
+        let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
     }
-    set
+}
+
+/// Free and total bytes of a drive ("C:").
+pub fn free_space(drive: &str) -> Option<(u64, u64)> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let (mut free, mut total) = (0u64, 0u64);
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(format!("{drive}\\")), None, Some(&mut total), Some(&mut free)) }.ok()?;
+    Some((free, total))
 }
 
 struct Handle(HANDLE);
@@ -485,19 +566,31 @@ pub fn unmark(hwnd: HWND, id: &str) {
 
 /// Ends a process (only after the user confirmed). Waits up to a second for it to be gone.
 pub fn end(pid: u32, create: i64) -> Result<(), Why> {
-    // the PID may have been given to a new process since: check it is still the same one
-    let mut buf = Vec::new();
-    if !processes(&mut buf).iter().any(|r| r.pid == pid && r.create == create) {
+    let Some(h) = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | windows::Win32::System::Threading::PROCESS_SYNCHRONIZE) else {
+        let mut buf = Vec::new();
+        let there = processes(&mut buf).iter().any(|r| r.pid == pid && r.create == create);
+        return Err(if there { Why::System } else { Why::Gone });
+    };
+    // the PID may have been given to a new process since: the handle itself says which process it is
+    if creation_time(h.0) != Some(create) {
         return Err(Why::Gone);
     }
-    let Some(h) = open(pid, PROCESS_TERMINATE | windows::Win32::System::Threading::PROCESS_SYNCHRONIZE) else {
-        return Err(Why::System);
-    };
     unsafe {
-        TerminateProcess(h.0, 1).map_err(|_| Why::System)?;
+        if TerminateProcess(h.0, 1).is_err() {
+            // a process that has ended meanwhile can't be terminated: it is gone, not protected
+            return Err(if WaitForSingleObject(h.0, 0) == windows::Win32::Foundation::WAIT_OBJECT_0 { Why::Gone } else { Why::System });
+        }
         WaitForSingleObject(h.0, 1000);
     }
     Ok(())
+}
+
+/// When the process behind a handle started (FILETIME, 100 ns since 1601), as the process list gives it.
+fn creation_time(h: HANDLE) -> Option<i64> {
+    use windows::Win32::System::Threading::GetProcessTimes;
+    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) }.ok()?;
+    Some(ft(c) as i64)
 }
 
 /// FILETIME (100 ns since 1601, UTC) → local "2026-11-11 09:41".
@@ -549,6 +642,29 @@ mod tests {
         assert!(memory().total > 0);
         assert!(!local_time(me.create).is_empty());
         assert!(!net_counters().iter().any(|n| n.0 == 0), "each adapter has its own number");
+    }
+
+    /// Ending checks the process behind the handle it opened: another process that got the PID since (another start
+    /// time) is never ended.
+    #[test]
+    fn ends_only_the_process_it_was_given() {
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("a dummy process");
+        let pid = child.id();
+        let mut buf = Vec::new();
+        let create = processes(&mut buf).iter().find(|r| r.pid == pid).map(|r| r.create).expect("listed");
+        let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).expect("open");
+        assert_eq!(creation_time(h.0), Some(create), "the handle and the list agree on the start time");
+        drop(h);
+        assert_eq!(end(pid, create + 1), Err(Why::Gone));
+        assert!(child.try_wait().unwrap().is_none(), "another start time: still running");
+        assert_eq!(end(pid, create), Ok(()));
+        assert!(child.wait().is_ok());
+        assert_eq!(end(pid, create), Err(Why::Gone));
     }
 
     /// "Restart as administrator" is offered only where it helps: never to a Plume Task that already runs as

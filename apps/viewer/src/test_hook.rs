@@ -5,6 +5,11 @@
 //!   {"cmd":"click","id":"Allow"}             a click on an element (its name as `hits` gives it)
 //!   {"cmd":"hits"}                           the clickable elements and their rectangles
 //!   {"cmd":"type","text":"…"}                text in the open field (the password)
+//!   {"cmd":"pretend","what":"live","name":"Pixel 9","secs":754}   someone asks ("ask"), connects ("linking"), is in
+//!                                            control ("live"), wants the clipboard ("clip"), was cut ("cut") or left ("end"), without any device; a name ending in *
+//!                                            came in with the permanent password
+//!   {"cmd":"scroll","y":200}                 scrolls the page
+//!   {"cmd":"key","vk":27}                    a key
 //!   {"cmd":"quit"}                           quits for good (as "Quit" in the icon's menu)
 
 use crate::ui::{App, Net};
@@ -74,6 +79,19 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.win.edit_set_text(&text);
                     json!({ "ok": app.win.edit_visible() })
                 }
+                "pretend" => {
+                    app.pretend(cmd["what"].as_str().unwrap_or(""), cmd["name"].as_str().unwrap_or(""), cmd["secs"].as_u64().unwrap_or(0), cx);
+                    json!({ "ok": true })
+                }
+                "scroll" => {
+                    let mods = Mods::default();
+                    app.event(Event::Wheel { p: pt(200.0, 200.0), dx: 0.0, dy: -cmd["y"].as_f64().unwrap_or(0.0) as f32 / 60.0, mods }, cx);
+                    json!({ "ok": true })
+                }
+                "key" => {
+                    app.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods: Mods::default(), repeat: false }, cx);
+                    json!({ "ok": true })
+                }
                 "quit" => {
                     QUIT.with(|q| {
                         if let Some(q) = q.borrow().as_ref() {
@@ -106,6 +124,13 @@ fn state(app: &mut App) -> Value {
         "password": app.store.has_password(),
         "autostart": app.autostart,
         "editing": app.editing,
+        "clip_asked": app.clip_ask.is_some(),
+        "clipboard": app.store.clipboard,
+        "away": app.gate.away().map(|(n, d)| json!({ "name": n, "secs": d.as_secs() })),
+        "awake": plume_ui::awake::held().1,
+        "unsaved": app.store.unsaved,
+        "used": app.store.used,
+        "history": app.store.history.len(),
         "locked": app.gate.locked(),
         "failures": app.gate.failures(),
         "keep": app.keep.get(),

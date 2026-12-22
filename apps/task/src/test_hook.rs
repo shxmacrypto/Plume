@@ -5,7 +5,7 @@
 //!   {"cmd":"click","id":"Header(Mem)"}      a click on an element (its name as `hits` gives it)
 //!   {"cmd":"dclick","id":"Row(3)"}          a double click
 //!   {"cmd":"rclick","id":"Row(3)"}          a right click (opens the row's menu)
-//!   {"cmd":"type","text":"…"}               text in the search field
+//!   {"cmd":"type","text":"…"}               text in the search field, or in "Run new task" while it is open
 //!   {"cmd":"key","vk":46}                   a key
 //!   {"cmd":"go","page":"perf"}              apps, perf, startup, settings
 //!   {"cmd":"select_pid","pid":1234}         selects a process (its program expanded) — tests end only their own dummy
@@ -14,6 +14,8 @@
 //!   {"cmd":"pretend_blocked","pid":1234,"why":"elevated"}   the End dialog treats that process as out of reach
 //!                                           (elevated, system, service, gone): nothing is asked of Windows
 //!   {"cmd":"pretend_refuse","on":true}      turning a startup entry on or off is refused for lack of rights
+//! Restarting Windows Explorer never happens in a test build: the request goes to `explorer.txt` in the data folder; a
+//! task run with administrator rights goes to `run.txt`.
 //! "Restart as administrator" never asks Windows in a test build: see `sys::run_as_admin` (PLUME_TASK_TEST_UAC).
 
 use crate::{
@@ -84,7 +86,10 @@ fn run(sender: &Sender, line: &str) -> String {
                 "rclick" => click(app, cmd["id"].as_str().unwrap_or(""), 1, true, cx),
                 "type" => {
                     let text = cmd["text"].as_str().unwrap_or("").to_string();
-                    app.edit_for = Some("search");
+                    // (in "Run new task" while it is open)
+                    if !matches!(app.modal, Some(crate::ui::Modal::Run { .. })) {
+                        app.edit_for = Some("search");
+                    }
                     app.win.edit_set_text(&text);
                     app.event(Event::EditChanged(text), cx);
                     json!({ "ok": true })
@@ -178,11 +183,11 @@ fn state(app: &mut App) -> Value {
             Row::Section(l, n) => json!({ "section": l, "n": n }),
             Row::Group(gi) => {
                 let g = &app.groups[gi];
-                json!({ "group": g.name, "key": g.key, "procs": g.procs.len(), "cpu": g.cpu, "mem": g.mem, "disk": g.disk(), "gpu": g.gpu, "impact": g.impact, "windowed": g.windowed })
+                json!({ "group": g.name, "key": g.key, "procs": g.procs.len(), "cpu": g.cpu, "mem": g.mem, "disk": g.disk(), "gpu": g.gpu, "impact": g.impact, "windowed": g.windowed, "hung": g.hung })
             }
             Row::Proc(gi, pi) => {
                 let p = &app.groups[gi].procs[pi];
-                json!({ "proc": p.name, "pid": p.pid, "cpu": p.cpu, "mem": p.mem })
+                json!({ "proc": p.name, "label": crate::model::proc_label(p), "services": p.services, "pid": p.pid, "cpu": p.cpu, "mem": p.mem, "hung": p.hung })
             }
         })
         .collect();
@@ -206,14 +211,12 @@ fn state(app: &mut App) -> Value {
             "net_in": s.net_in, "net_out": s.net_out, "gpu": s.gpu, "has_gpu": s.has_gpu, "gpu_name": s.gpu_name,
             "uptime_s": s.uptime_s, "procs": s.procs, "threads": s.threads, "own_cpu": s.own_cpu,
         },
+        "disks": s.disks.iter().map(|d| json!({ "name": d.name, "active": d.active, "read": d.read, "write": d.write, "free": d.free, "total": d.total })).collect::<Vec<_>>(),
+        "hist_ms": app.hist_ms,
+        "run_text": app.run_text,
         "own_cpu_avg": app.own_cpu_avg(),
         "hist_len": app.hist.cpu.len(),
-        "startup": app.startup.as_ref().map(|l| l.iter().map(|e| json!({ "name": e.name, "id": e.id, "kind": format!("{:?}", e.kind), "enabled": e.enabled, "exe": e.exe, "command": e.command, "removable": crate::startup::removable(e) })).collect::<Vec<_>>()),
-        // the sheet of "Add a Plume app": the names it offers (empty: every installed one already starts)
-        "add_sheet": match &app.modal {
-            Some(crate::ui::Modal::AddStart { apps }) => Some(apps.iter().map(|s| s.name).collect::<Vec<_>>()),
-            _ => None,
-        },
+        "startup": app.startup.as_ref().map(|l| l.iter().map(|e| json!({ "name": e.name, "id": e.id, "kind": format!("{:?}", e.kind), "enabled": e.enabled, "exe": e.exe })).collect::<Vec<_>>()),
         "startup_test": app.startup_src.is_test(),
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "menu": app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>()),

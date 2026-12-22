@@ -82,7 +82,7 @@ fn photo(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
 }
 
 fn spec(src: &Path, preset: Preset, o: Opts) -> Spec {
-    Spec { src: src.to_path_buf(), preset, opts: o, out_dir: None, keep_meta: true, hw: false, extra: Vec::new() }
+    Spec { src: src.to_path_buf(), preset, opts: o, out_dir: None, sub: PathBuf::new(), keep_meta: true, hw: false, extra: Vec::new() }
 }
 
 fn files_in(dir: &Path) -> Vec<String> {
@@ -293,6 +293,243 @@ fn e2e_failures_leave_nothing() {
     assert!(go(&spec(&src, Preset::Custom, Opts { container: "webm".into(), vcodec: "h264".into(), ..o.clone() })).is_err());
     assert!(go(&spec(&src, Preset::Discord, Opts { discord_mb: 0, ..o.clone() })).is_err());
     assert_eq!(files_in(&d), before);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The mean colour of a picture's middle, 0..255 (red, green, blue).
+fn middle(p: &Path) -> [u32; 3] {
+    let wic = image::factory().unwrap();
+    let p = image::load(&wic, p).unwrap();
+    let (mut sum, mut n) = ([0u32; 3], 0);
+    for y in p.h / 4..p.h * 3 / 4 {
+        for x in p.w / 4..p.w * 3 / 4 {
+            let i = ((y * p.w + x) * 4) as usize;
+            for (k, s) in sum.iter_mut().enumerate() {
+                *s += p.data[i + 2 - k] as u32;
+            }
+            n += 1;
+        }
+    }
+    sum.map(|v| v / n)
+}
+
+/// A frame of a video, as a picture beside it.
+fn frame(video: &Path, name: &str) -> PathBuf {
+    let out = video.parent().unwrap().join(name);
+    make(&["-i", &video.to_string_lossy(), "-frames:v", "1"], &out);
+    out
+}
+
+/// An HDR film whose middle is a strong red comes out red, not greyish, whatever it becomes.
+#[test]
+fn e2e_hdr_films_keep_their_colours() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("hdr");
+    for (transfer, name) in [("arib-std-b67", "hlg.mp4"), ("smpte2084", "pq.mp4")] {
+        let src = d.join(name);
+        // a red of the ordinary range, written as an HDR film writes it
+        let vf = format!(
+            "format=gbrpf32le,zscale=tin=bt709:pin=bt709:min=gbr:t=linear:p=bt709:m=gbr:npl=203,zscale=tin=linear:pin=bt709:min=gbr:t={transfer}:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le"
+        );
+        make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=0xd02020:s=320x240:r=25:d=1",
+                "-vf",
+                &vf,
+                "-c:v",
+                "libx265",
+                "-x265-params",
+                "log-level=error",
+                "-color_trc",
+                transfer,
+                "-color_primaries",
+                "bt2020",
+                "-colorspace",
+                "bt2020nc",
+            ],
+            &src,
+        );
+        assert!(ffmpeg::probe(&tools::ffprobe(), &src).unwrap().hdr.is_some(), "{name}: made as an HDR film");
+        let red = |p: &Path, what: &str| {
+            let [r, g, b] = middle(p);
+            assert!(r > 140 && g < 90 && b < 90, "{name}, {what}: {r} {g} {b}");
+        };
+        for p in [Preset::Phone, Preset::Discord, Preset::Rotate, Preset::Trim] {
+            let (out, i) = ok(&spec(&src, p, Opts::default()));
+            assert_eq!((i.vcodec.as_str(), i.hdr), ("h264", None), "{p:?}");
+            red(&frame(&out, &format!("{name} {p:?}.png")), &format!("{p:?}"));
+        }
+        let (gif, _) = ok(&spec(&src, Preset::Gif, Opts { gif_width: 121, ..Opts::default() }));
+        red(&gif, "GIF");
+        let (dir, _) = go(&spec(&src, Preset::Frames, Opts { frames_every: 0.0, ..Opts::default() })).unwrap();
+        red(&dir.join("frame_00001.png"), "frames");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A photo in Display P3 becomes the same colours in sRGB, whatever the format: its file no longer names its own.
+#[test]
+fn e2e_a_photo_in_another_colour_space_keeps_its_colours() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("p3");
+    let png = photo(&d, "p3.png", 64, 64);
+    // sRGB's pure green, written in Display P3 (117, 251, 76) with its profile
+    let raw = d.join("green.png");
+    make(&["-f", "lavfi", "-i", "color=c=0x75fb4c:s=64x64:d=1", "-frames:v", "1", "-pix_fmt", "rgb24"], &raw);
+    let bytes = std::fs::read(&raw).unwrap();
+    std::fs::write(&png, with_profile(&bytes, include_bytes!("../../../crates/plume-ui/testdata/p3.icc"))).unwrap();
+    for fmt in ["png", "jpeg", "tiff", "webp"] {
+        let (out, _) = go(&spec(&png, Preset::Images, Opts { img_fmt: fmt.into(), img_quality: 100, ..Opts::default() })).unwrap();
+        let [r, g, b] = middle(&out);
+        assert!(r < 40 && g > 245 && b < 40, "{fmt}: {r} {g} {b}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A PNG with a colour profile (an `iCCP` chunk after its header; the data stored, not compressed).
+fn with_profile(png: &[u8], icc: &[u8]) -> Vec<u8> {
+    let adler = |b: &[u8]| {
+        let (mut a, mut c) = (1u32, 0u32);
+        for v in b {
+            a = (a + *v as u32) % 65_521;
+            c = (c + a) % 65_521;
+        }
+        c << 16 | a
+    };
+    let crc = |b: &[u8]| {
+        !b.iter().fold(!0u32, |mut c, v| {
+            c ^= *v as u32;
+            for _ in 0..8 {
+                c = if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 };
+            }
+            c
+        })
+    };
+    let n = u16::try_from(icc.len()).unwrap();
+    let mut data = b"iCCPP3\0\0\x78\x01\x01".to_vec();
+    data.extend(n.to_le_bytes());
+    data.extend((!n).to_le_bytes());
+    data.extend(icc);
+    data.extend(adler(icc).to_be_bytes());
+    let mut out = png[..33].to_vec();
+    out.extend((data.len() as u32 - 4).to_be_bytes());
+    out.extend(&data);
+    out.extend(crc(&data).to_be_bytes());
+    // (FFmpeg may have named another colour space: only the profile is to be read)
+    let mut at = 33;
+    while at + 8 <= png.len() {
+        let len = u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize + 12;
+        if !matches!(&png[at + 4..at + 8], b"iCCP" | b"sRGB" | b"cICP" | b"gAMA" | b"cHRM") {
+            out.extend(&png[at..at + len]);
+        }
+        at += len;
+    }
+    out
+}
+
+/// A song with a cover keeps it as MP3, M4A and FLAC, copied as it is, and when it is cut.
+#[test]
+fn e2e_a_song_keeps_its_cover() {
+    if !ready() {
+        return;
+    }
+    let d = temp("cover");
+    let art = photo(&d, "art.png", 120, 120);
+    let src = d.join("song.flac");
+    make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=330:d=3",
+            "-i",
+            &art.to_string_lossy(),
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-c:v",
+            "copy",
+            "-disposition:v",
+            "attached_pic",
+            "-metadata",
+            "title=Song",
+        ],
+        &src,
+    );
+    assert!(ffmpeg::probe(&tools::ffprobe(), &src).unwrap().cover.is_some());
+    for (fmt, want) in [("mp3", true), ("m4a", true), ("flac", true), ("wav", false), ("ogg", false)] {
+        let (out, i) = ok(&spec(&src, Preset::Audio, Opts { audio_fmt: fmt.into(), ..Opts::default() }));
+        assert_eq!((i.cover.is_some(), i.has_video), (want, false), "{fmt}");
+        assert!(near(i.duration, 3.0, 0.1), "{fmt}: {i:?}");
+        if want {
+            // the picture itself, and the song cut with its cover
+            let cover = d.join(format!("{fmt}.png"));
+            make(&["-i", &out.to_string_lossy(), "-map", "0:v", "-frames:v", "1", "-c", "copy", "-f", "image2"], &cover);
+            assert_eq!(std::fs::read(&cover).unwrap(), std::fs::read(&art).unwrap(), "{fmt}");
+            for exact in [true, false] {
+                let o = Opts { trim_start: 1.0, trim_end: 2.0, trim_exact: exact, ..Opts::default() };
+                let (_, i) = ok(&spec(&out, Preset::Trim, o));
+                assert!(i.cover.is_some() && near(i.duration, 1.0, 0.2), "{fmt} cut, exact {exact}: {i:?}");
+            }
+        }
+    }
+    let mut s = spec(&src, Preset::Audio, Opts::default());
+    s.keep_meta = false;
+    assert!(ok(&s).1.cover.is_none());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A film recorded by a browser does not say how long it is: it is measured, and fits the size asked.
+#[test]
+fn e2e_a_film_without_a_length() {
+    if !ready() {
+        return;
+    }
+    let d = temp("live");
+    let src = d.join("recorded.webm");
+    make(
+        &["-f", "lavfi", "-i", "testsrc2=s=320x240:r=25:d=4", "-f", "lavfi", "-i", "sine=d=4", "-c:v", "libvpx", "-c:a", "libopus", "-live", "1", "-f", "webm"],
+        &src,
+    );
+    assert_eq!(ffmpeg::probe(&tools::ffprobe(), &src).unwrap().duration, 0.0, "made without a length");
+    let (_, i) = ok(&spec(&src, Preset::Discord, Opts::default()));
+    assert!(near(i.duration, 4.0, 0.2), "{i:?}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Files of a folder dropped find the same folders in the one chosen; a failure leaves none.
+#[test]
+fn e2e_folders_keep_their_structure() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("folders");
+    let day = d.join("Trip").join("Day 1");
+    std::fs::create_dir_all(&day).unwrap();
+    std::fs::create_dir_all(d.join("out")).unwrap();
+    let a = photo(&day, "a.png", 80, 60);
+    let mut s = spec(&a, Preset::Images, Opts { img_fmt: "jpeg".into(), ..Opts::default() });
+    s.out_dir = Some(d.join("out"));
+    s.sub = PathBuf::from("Trip").join("Day 1");
+    let (out, _) = go(&s).unwrap();
+    assert_eq!(out, d.join("out").join("Trip").join("Day 1").join("a (converted).jpg"));
+    let bad = day.join("bad.png");
+    std::fs::write(&bad, b"no picture").unwrap();
+    s.src = bad;
+    s.sub = PathBuf::from("Trip").join("Day 2");
+    assert!(go(&s).is_err());
+    assert_eq!(files_in(&d.join("out").join("Trip")), ["Day 1"]);
     let _ = std::fs::remove_dir_all(&d);
 }
 

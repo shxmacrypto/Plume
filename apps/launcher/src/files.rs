@@ -44,6 +44,8 @@ pub type Deliver = Box<dyn Fn(u64, Vec<Hit>) + Send>;
 enum Req {
     Search(u64, String),
     Rebuild,
+    /// The switch "Files and folders" was turned.
+    Switched,
 }
 
 pub struct Files {
@@ -53,6 +55,8 @@ pub struct Files {
     pub count: AtomicUsize,
     /// When the index was last built (seconds since 1970; 0: never).
     pub built: AtomicU64,
+    /// "Files and folders" is searched. Off: nothing is read, and nothing of an earlier index is kept.
+    on: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -64,8 +68,25 @@ impl Files {
     pub fn rebuild(&self) {
         let _ = self.tx.lock().unwrap().send(Req::Rebuild);
     }
+    /// Files are searched from now on, or no longer (their names are then forgotten, on the disk too).
+    pub fn set_on(&self, on: bool) {
+        self.on.store(on, Ordering::Relaxed);
+        let _ = self.tx.lock().unwrap().send(Req::Switched);
+    }
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+    /// A reading of the folders under way must end.
+    fn cancelled(&self) -> bool {
+        self.stop.load(Ordering::Relaxed) || !self.on.load(Ordering::Relaxed)
+    }
+    fn forget(&self, file: &Path) {
+        *self.index.write().unwrap() = Index::default();
+        self.count.store(0, Ordering::Relaxed);
+        self.built.store(0, Ordering::Relaxed);
+        for f in [file.to_path_buf(), file.with_extension("tmp")] {
+            let _ = std::fs::remove_file(f);
+        }
     }
 }
 
@@ -109,7 +130,7 @@ fn skip_dir(name: &str, rust_project: bool) -> bool {
 }
 
 /// Reads the folders `roots` into an index (breadth first: a folder is always before what it contains).
-pub fn build(roots: &[PathBuf], cancel: &AtomicBool) -> Index {
+pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index {
     let mut ix = Index::default();
     let mut queue = VecDeque::new();
     for r in roots {
@@ -119,11 +140,11 @@ pub fn build(roots: &[PathBuf], cancel: &AtomicBool) -> Index {
     }
     let mut kids: Vec<(String, u32, u64, u64)> = vec![];
     while let Some((id, path, depth)) = queue.pop_front() {
-        if cancel.load(Ordering::Relaxed) || ix.len() >= MAX_ENTRIES {
+        if cancelled() || ix.len() >= MAX_ENTRIES {
             break;
         }
         kids.clear();
-        let _ = read_dir(&path, Some(cancel), &mut |e| kids.push((String::from_utf16_lossy(e.name), e.attrs, e.size, e.mtime)));
+        let _ = read_dir(&path, None, &mut |e| kids.push((String::from_utf16_lossy(e.name), e.attrs, e.size, e.mtime)));
         let rust_project = kids.iter().any(|k| k.0.eq_ignore_ascii_case("Cargo.toml"));
         for (name, attrs, size, mtime) in kids.drain(..) {
             if attrs & (ATTR_HIDDEN | ATTR_SYSTEM) != 0 {
@@ -151,19 +172,25 @@ fn sanitize(q: &str) -> String {
     q.chars().map(|c| if matches!(c, '"' | '|' | '!' | '<' | '>' | '*' | '?' | ':' | '(' | ')' | '\\' | '/') { ' ' } else { c }).collect()
 }
 
-/// The files and folders matching `q`, at most `limit`, those whose name starts with it first.
+/// The files and folders matching `q`: at most `limit` by their name (those which start with it first), and as many of
+/// the last ones changed. Of five hundred "invoice", the one of today is among them.
 pub fn search_index(ix: &Index, q: &str, limit: usize) -> Vec<Hit> {
     let s = sanitize(q);
     if s.trim().chars().count() < 2 {
         return vec![];
     }
     let query = Query::parse(&s, &Clock::system());
-    let found = ix.search(&query, None, Order::Name, false, limit * 3, 2, &AtomicBool::new(false));
-    found
-        .ids
-        .into_iter()
-        .filter(|&i| ix.flags[i as usize] & (F_HIDDEN | F_SYSTEM | F_DELETED) == 0 && ix.parent[i as usize] != NO_PARENT)
-        .take(limit)
+    let shown = |i: &u32| ix.flags[*i as usize] & (F_HIDDEN | F_SYSTEM | F_DELETED) == 0 && ix.parent[*i as usize] != NO_PARENT;
+    let first = |order, descending| {
+        let found = ix.search(&query, None, order, descending, limit * 3, 2, &AtomicBool::new(false));
+        found.ids.into_iter().filter(shown).take(limit)
+    };
+    let mut ids: Vec<u32> = first(Order::Name, false).collect();
+    if ids.len() == limit {
+        let by_name: std::collections::HashSet<u32> = ids.iter().copied().collect();
+        ids.extend(first(Order::Modified, true).filter(|i| !by_name.contains(i)));
+    }
+    ids.into_iter()
         .map(|i| Hit { path: ix.path(i), name: ix.name(i).to_string(), dir: ix.is_dir(i), mtime: (ix.mtime_of(i) / 10_000_000).saturating_sub(11_644_473_600) })
         .collect()
 }
@@ -172,8 +199,8 @@ fn now() -> u64 {
     crate::rank::now()
 }
 
-/// Starts the index service. `dir`: the launcher's data folder (the index is kept there).
-pub fn start(dir: PathBuf, deliver: Deliver) -> Arc<Files> {
+/// Starts the index service. `dir`: the launcher's data folder (the index is kept there); `on`: files are searched.
+pub fn start(dir: PathBuf, on: bool, deliver: Deliver) -> Arc<Files> {
     let (tx, rx) = mpsc::channel();
     let files = Arc::new(Files {
         index: RwLock::new(Index::default()),
@@ -181,6 +208,7 @@ pub fn start(dir: PathBuf, deliver: Deliver) -> Arc<Files> {
         building: AtomicBool::new(false),
         count: AtomicUsize::new(0),
         built: AtomicU64::new(0),
+        on: AtomicBool::new(on),
         stop: AtomicBool::new(false),
     });
     let f = files.clone();
@@ -189,7 +217,7 @@ pub fn start(dir: PathBuf, deliver: Deliver) -> Arc<Files> {
 }
 
 fn rebuild(files: &Arc<Files>, file: &Path) {
-    if files.building.swap(true, Ordering::Relaxed) {
+    if files.cancelled() || files.building.swap(true, Ordering::Relaxed) {
         return;
     }
     let f = files.clone();
@@ -199,8 +227,13 @@ fn rebuild(files: &Arc<Files>, file: &Path) {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         }
         let roots = roots();
-        let ix = build(&roots, &f.stop);
-        if !f.stop.load(Ordering::Relaxed) {
+        // (off, then on again while this reads: what it has is not whole)
+        let dropped = std::cell::Cell::new(false);
+        let ix = build(&roots, &|| {
+            dropped.set(dropped.get() || f.cancelled());
+            dropped.get()
+        });
+        if !dropped.get() && !f.cancelled() {
             let volumes: Vec<(String, u64, i64)> = roots.iter().map(|r| (r.display().to_string(), 0, 0)).collect();
             if let Some(parent) = file.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -211,6 +244,12 @@ fn rebuild(files: &Arc<Files>, file: &Path) {
             f.built.store(now(), Ordering::Relaxed);
         }
         f.building.store(false, Ordering::Relaxed);
+        // turned off while this was written; or off and on again, which this reading knew nothing of
+        if !f.on.load(Ordering::Relaxed) {
+            f.forget(&file);
+        } else if dropped.get() {
+            let _ = f.tx.lock().unwrap().send(Req::Rebuild);
+        }
     });
 }
 
@@ -220,7 +259,9 @@ fn service(files: Arc<Files>, dir: PathBuf, rx: mpsc::Receiver<Req>, deliver: De
     let roots = roots();
     let names: Vec<String> = roots.iter().map(|r| r.display().to_string()).collect();
     let mut fresh = false;
-    if let Ok((ix, saved)) = Index::load(&file)
+    if !files.on.load(Ordering::Relaxed) {
+        files.forget(&file);
+    } else if let Ok((ix, saved)) = Index::load(&file)
         && saved.iter().map(|v| &v.0).eq(names.iter())
     {
         files.count.store(ix.len(), Ordering::Relaxed);
@@ -252,6 +293,8 @@ fn service(files: Arc<Files>, dir: PathBuf, rx: mpsc::Receiver<Req>, deliver: De
             match r {
                 Req::Search(g, q) => latest = Some((g, q)),
                 Req::Rebuild => again = true,
+                Req::Switched if files.on.load(Ordering::Relaxed) => again = true,
+                Req::Switched => files.forget(&file),
             }
         }
         if again {
@@ -279,6 +322,45 @@ mod tests {
         assert_eq!(same.len(), 1);
     }
 
+    /// Hundreds of files of the same name: the last one changed is found too.
+    #[test]
+    fn the_newest_of_a_common_name() {
+        let mut ix = Index::default();
+        let root = ix.push(r"C:\Docs", NO_PARENT, 0, 0, F_DIR);
+        for i in 0..500u64 {
+            ix.push(&format!("invoice {i:03}.pdf"), root, 1, 1_000 + i, 0);
+        }
+        ix.push("zz invoice of today.pdf", root, 1, 9_000, 0);
+        ix.compute_rank(1);
+        let hits = search_index(&ix, "invoice", 60);
+        let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
+        assert!(names.contains(&"zz invoice of today.pdf") && names.contains(&"invoice 499.pdf") && names.contains(&"invoice 000.pdf"), "{names:?}");
+        assert_eq!(names.iter().collect::<std::collections::HashSet<_>>().len(), names.len(), "each one once");
+    }
+
+    /// "Files and folders" off: nothing is read, and the names an earlier index kept are gone from the disk.
+    #[test]
+    fn turned_off_nothing_is_kept() {
+        let dir = std::env::temp_dir().join(format!("plume-launcher-off-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("files.bin");
+        std::fs::write(&file, b"names").unwrap();
+        let files = start(dir.clone(), false, Box::new(|_, _| {}));
+        let wait = |what: &str, ok: &dyn Fn() -> bool| {
+            let t = Instant::now();
+            while !ok() {
+                assert!(t.elapsed() < Duration::from_secs(20), "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        wait("removed at the start", &|| !file.exists());
+        files.rebuild();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!file.exists() && !files.building.load(Ordering::Relaxed) && files.count.load(Ordering::Relaxed) == 0);
+        files.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn index_and_search() {
         let dir = std::env::temp_dir().join(format!("plume-launcher-files-{}", std::process::id()));
@@ -295,7 +377,7 @@ mod tests {
         std::fs::write(dir.join("Budget 2026.xlsx"), b"x").unwrap();
         std::fs::write(dir.join("node_modules").join("left").join("budget.js"), b"x").unwrap();
         std::fs::write(dir.join("Holiday photos").join("beach.jpg"), b"x").unwrap();
-        let ix = build(std::slice::from_ref(&dir), &AtomicBool::new(false));
+        let ix = build(std::slice::from_ref(&dir), &|| false);
         let hits = search_index(&ix, "budget", 10);
         let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
         assert!(names.contains(&"Budget 2026.xlsx"), "{names:?}");

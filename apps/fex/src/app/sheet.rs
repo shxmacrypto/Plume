@@ -2,13 +2,20 @@
 //! ou à donner (extraire) ; l'adresse d'un serveur, son mot de passe, la confirmation d'une suppression.
 //! Tant qu'elle est ouverte, le reste de la fenêtre ne réagit pas.
 
-use super::{App, EditKind, Id, i18n::Strings, model::Location, remote::Clash};
+use super::{
+    App, EditKind, Id,
+    i18n::Strings,
+    m,
+    model::Location,
+    names::{Batch, Problem, Way},
+};
 use crate::{
     shell::{
         archive::{self, Format},
+        ops::Clash,
         sftp::Entry,
     },
-    ui::{Align, Canvas, Color, EditStyle, Font, Rect, Theme, m, rect},
+    ui::{Align, Btn, Canvas, Color, EditStyle, Font, Rect, St, Theme, Tone, icons, parts, rect},
 };
 use std::{path::PathBuf, sync::mpsc};
 
@@ -32,12 +39,27 @@ pub enum SheetKind {
     /// Première connexion à un serveur : sa clé (type, empreinte) est montrée ; « Faire confiance » répond oui à
     /// `ssh` par `reply`, qui la retient ; fermer la boîte, c'est refuser (rien n'est retenu, pas de connexion).
     HostKey { server: String, key_type: String, fingerprint: String, reply: mpsc::Sender<Option<String>> },
+    /// Renommer plusieurs éléments à la fois.
+    Names(Box<Batch>),
+    /// « Extraire ici » : des noms de l'archive sont déjà pris. Rien n'est encore en place ; fermer la boîte sans
+    /// répondre, c'est renoncer à l'extraction.
+    Taken { names: Vec<String>, reply: mpsc::Sender<Clash> },
+    /// Fermer la fenêtre alors qu'un travail est en cours.
+    Closing { label: String },
 }
 
 impl SheetKind {
     /// La boîte a-t-elle un champ où taper ?
     fn has_field(&self) -> bool {
-        !matches!(self, SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. } | SheetKind::HostKey { .. })
+        !matches!(
+            self,
+            SheetKind::Delete { .. }
+                | SheetKind::Upload { .. }
+                | SheetKind::Risky { .. }
+                | SheetKind::HostKey { .. }
+                | SheetKind::Taken { .. }
+                | SheetKind::Closing { .. }
+        )
     }
 
     /// Ce qu'on y tape est-il un secret (masqué, avec le bouton « Afficher ») ?
@@ -58,62 +80,78 @@ pub struct Sheet {
 #[derive(Clone, Copy)]
 pub struct SheetLay {
     pub card: Rect,
-    pub zip: Rect,
-    pub seven: Rect,
-    pub rar: Rect,
-    pub field: Rect,
-    pub text: Rect,
+    /// Les choix sous le titre (le format d'une archive, la façon de renommer).
+    pub choices: Rect,
+    /// Les champs (le deuxième : ce qui remplace un texte, en renommant), et la place du texte dans chacun.
+    pub fields: [Rect; 2],
     pub reveal: Rect,
-    pub ok: Rect,
-    pub cancel: Rect,
-    /// « Remplacer » et « Ignorer », pour un envoi dont des noms sont déjà sur le serveur.
-    pub replace: Rect,
-    pub skip: Rect,
+    /// La liste des noms, en renommant.
+    pub list: Rect,
+}
+
+/// Marge intérieure de la boîte, hauteur d'un nom de la liste.
+const SPAD: f32 = 24.0;
+const LINE: f32 = 26.0;
+
+impl SheetLay {
+    fn text(&self, k: usize) -> Rect {
+        let f = self.fields[k.min(1)];
+        let keep = if self.reveal.w > 0.0 { self.reveal.w + 10.0 } else { 12.0 };
+        rect(f.x + 12.0, f.y, (f.w - 12.0 - keep).max(20.0), f.h)
+    }
 }
 
 impl App {
     pub(super) fn sheet_lay(&self) -> Option<SheetLay> {
         let sheet = self.sheet.as_ref()?;
         let (w, h) = (self.lay.w, self.lay.status.bottom());
-        let lock = matches!(sheet.kind, SheetKind::Lock { .. });
-        let (typed, secret) = (sheet.kind.has_field(), sheet.kind.is_secret());
-        let upload = matches!(sheet.kind, SheetKind::Upload { .. });
-        let wide = upload || matches!(sheet.kind, SheetKind::Risky { .. } | SheetKind::HostKey { .. });
-        let cw = (if wide { 500.0f32 } else { 420.0 }).min(w - 32.0).max(260.0);
-        let ch = match (lock, typed) {
-            (true, _) => 280.0,
-            (false, true) => 212.0,
+        let (cw, ch): (f32, f32) = match &sheet.kind {
+            SheetKind::Names(b) => (640.0, (228.0 + b.items.len() as f32 * LINE).min(h - m::TITLE_H - 40.0).max(290.0)),
+            SheetKind::Lock { .. } => (440.0, 288.0),
             // la clé d'un serveur : deux lignes de texte
-            (false, false) if matches!(sheet.kind, SheetKind::HostKey { .. }) => 230.0,
-            (false, false) => 180.0,
+            SheetKind::HostKey { .. } => (540.0, 230.0),
+            SheetKind::Upload { .. } | SheetKind::Risky { .. } | SheetKind::Taken { .. } => (540.0, 184.0),
+            SheetKind::Delete { .. } | SheetKind::Closing { .. } => (440.0, 184.0),
+            _ => (440.0, 214.0),
         };
-        let card = rect(((w - cw) / 2.0).round(), (((h - ch) * 0.36).round()).max(m::TITLE_H + 8.0), cw, ch);
-        let pad = 24.0;
-        let mut y = card.y + 76.0;
-        // les trois formats : les segments d'un contrôle segmenté (piste de 32 px, segments de 26 px)
-        let (mut zip, mut seven, mut rar) = (Rect::default(), Rect::default(), Rect::default());
-        if lock {
-            zip = rect(card.x + pad + 3.0, y + 3.0, 64.0, 26.0);
-            seven = rect(zip.right(), y + 3.0, 64.0, 26.0);
-            rar = rect(seven.right(), y + 3.0, 64.0, 26.0);
-            y += 68.0;
+        let cw = cw.min(w - 32.0).max(260.0);
+        let card = rect(((w - cw) / 2.0).round(), (((h - ch) * 0.4).round()).max(m::TITLE_H + 8.0), cw, ch);
+        let inner = cw - 2.0 * SPAD;
+        let mut l = SheetLay { card, choices: Rect::default(), fields: [Rect::default(); 2], reveal: Rect::default(), list: Rect::default() };
+        let mut y = card.y + 78.0;
+        match &sheet.kind {
+            SheetKind::Lock { .. } => {
+                l.choices = rect(card.x + SPAD, y, inner, parts::BTN_H);
+                y += 68.0;
+            }
+            SheetKind::Names(b) => {
+                l.choices = rect(card.x + SPAD, card.y + 62.0, inner, parts::BTN_H);
+                y = l.choices.bottom() + 12.0;
+                let half = if b.way == Way::Replace { (inner - 12.0) / 2.0 } else { inner };
+                l.fields[0] = rect(card.x + SPAD, y, half, parts::FIELD_H);
+                if b.way == Way::Replace {
+                    l.fields[1] = rect(l.fields[0].right() + 12.0, y, half, parts::FIELD_H);
+                }
+                let top = y + parts::FIELD_H + 12.0;
+                l.list = rect(card.x + 12.0, top, cw - 24.0, (card.bottom() - 24.0 - parts::BTN_H - 16.0 - top).max(0.0));
+                return Some(l);
+            }
+            _ => {}
         }
-        let field = if typed { rect(card.x + pad, y, cw - 2.0 * pad, 36.0) } else { Rect::default() };
-        let reveal = if secret { rect(field.right() - 82.0, field.y + 4.0, 78.0, 28.0) } else { Rect::default() };
-        let text = rect(field.x + 12.0, field.y, (field.w - 12.0 - if secret { 88.0 } else { 12.0 }).max(20.0), field.h);
-        let by = card.bottom() - 24.0 - 36.0;
-        if upload {
-            // quatre boutons : Annuler, Ignorer, Remplacer, Garder les deux (452 px à l'aise, moins si la fenêtre l'est)
-            let k = ((cw - 2.0 * pad) / 452.0).min(1.0);
-            let ok = rect(card.right() - pad - 128.0 * k, by, 128.0 * k, 36.0);
-            let replace = rect(ok.x - 10.0 * k - 108.0 * k, by, 108.0 * k, 36.0);
-            let skip = rect(replace.x - 10.0 * k - 92.0 * k, by, 92.0 * k, 36.0);
-            let cancel = rect(skip.x - 10.0 * k - 92.0 * k, by, 92.0 * k, 36.0);
-            return Some(SheetLay { card, zip, seven, rar, field, text, reveal, ok, cancel, replace, skip });
+        if sheet.kind.has_field() {
+            l.fields[0] = rect(card.x + SPAD, y, inner, parts::FIELD_H);
         }
-        let ok = rect(card.right() - pad - 112.0, by, 112.0, 36.0);
-        let cancel = rect(ok.x - 12.0 - 100.0, by, 100.0, 36.0);
-        Some(SheetLay { card, zip, seven, rar, field, text, reveal, ok, cancel, replace: Rect::default(), skip: Rect::default() })
+        if sheet.kind.is_secret() {
+            let f = l.fields[0];
+            l.reveal = rect(f.right() - 92.0, f.y + 3.0, 88.0, f.h - 6.0);
+        }
+        Some(l)
+    }
+
+    /// La place du champ de saisie de Windows dans la boîte ouverte.
+    pub(super) fn sheet_text(&self) -> Option<Rect> {
+        let k = if let Some(EditKind::Names(k)) = self.edit { (k == 2) as usize } else { 0 };
+        self.sheet_lay().map(|l| l.text(k))
     }
 
     /// Demande le mot de passe d'une nouvelle archive pour ces éléments.
@@ -128,6 +166,7 @@ impl App {
 
     /// Demande le mot de passe d'une archive protégée. `wrong` : celui qui vient d'être essayé n'était pas le bon.
     pub(super) fn ask_password(&mut self, archive: PathBuf, to_folder: bool, wrong: bool) {
+        self.set_question_aside();
         self.end_edit(true);
         let error = wrong.then(|| self.s.pw_wrong.to_string());
         self.sheet = Some(Sheet { kind: SheetKind::Unlock { archive, to_folder }, error, reveal: false });
@@ -141,6 +180,10 @@ impl App {
         if !sheet.kind.has_field() {
             return self.win.repaint();
         }
+        if let SheetKind::Names(b) = &sheet.kind {
+            let first = if b.way == Way::Number { 0 } else { 1 };
+            return self.open_batch_field(first);
+        }
         let placeholder = match &sheet.kind {
             SheetKind::Connect => self.s.sftp_placeholder,
             SheetKind::Secret { .. } => "",
@@ -148,24 +191,119 @@ impl App {
         };
         let password = sheet.kind.is_secret() && !sheet.reveal;
         self.edit = Some(EditKind::Password);
-        self.edit_rect = l.text;
+        self.edit_rect = l.text(0);
         let style = EditStyle {
             fg: self.theme.t1,
-            bg: self.theme.fill.over(self.theme.solid),
+            bg: self.sheet_field_bg(),
             size: 13.0,
             select: None,
             placeholder: placeholder.to_string(),
             password,
             multiline: false,
         };
-        self.win.edit_show(l.text, "", &style);
+        self.win.edit_show(l.text(0), "", &style);
         self.win.repaint();
+    }
+
+    /// La couleur sous un champ d'une boîte (celle des feuilles du kit, et le voile du champ).
+    fn sheet_field_bg(&self) -> Color {
+        self.theme.fill.over(if self.theme.dark { Color::hex(0x2a2a2d) } else { Color::hex(0xfbfbfd) })
+    }
+
+    // ───────────────────────── renommer plusieurs éléments ─────────────────────────
+
+    /// F2 sur une sélection : la boîte qui montre les nouveaux noms avant de les donner.
+    pub(super) fn ask_names(&mut self) {
+        let tab = self.tab();
+        let rows = tab.selected_rows();
+        let items: Vec<(PathBuf, bool)> =
+            rows.into_iter().filter(|&r| tab.item(r).drive.is_none()).filter_map(|r| Some((tab.path_of(r)?, tab.item(r).is_dir()))).collect();
+        if items.is_empty() {
+            return;
+        }
+        self.end_edit(true);
+        self.sheet = Some(Sheet { kind: SheetKind::Names(Box::new(Batch::new(items))), error: None, reveal: false });
+        self.open_sheet_field();
+    }
+
+    /// Le champ `k` (0 : le nom ; 1 : ce qu'on cherche ; 2 : ce qui le remplace) prend le clavier.
+    fn open_batch_field(&mut self, k: u8) {
+        let Some(l) = self.sheet_lay() else { return };
+        let Some(Sheet { kind: SheetKind::Names(b), .. }) = &self.sheet else { return };
+        let text = b.text[k as usize].clone();
+        let style = EditStyle {
+            fg: self.theme.t1,
+            bg: self.sheet_field_bg(),
+            size: 13.0,
+            select: Some((0, text.encode_utf16().count())),
+            placeholder: batch_label(self.s, k).to_string(),
+            password: false,
+            multiline: false,
+        };
+        self.edit = Some(EditKind::Names(k));
+        self.edit_rect = l.text((k == 2) as usize);
+        self.win.edit_show(self.edit_rect, &text, &style);
+        self.win.edit_focus();
+        self.win.repaint();
+    }
+
+    /// On tape dans un champ : les nouveaux noms suivent.
+    pub(super) fn batch_text(&mut self, k: u8, text: String) {
+        if let Some(Sheet { kind: SheetKind::Names(b), .. }) = &mut self.sheet {
+            b.text[k.min(2) as usize] = text;
+            b.update();
+        }
+    }
+
+    pub(super) fn sheet_wheel(&mut self, dy: f32) {
+        let Some(l) = self.sheet_lay() else { return };
+        if let Some(Sheet { kind: SheetKind::Names(b), .. }) = &mut self.sheet {
+            let max = (b.items.len() as f32 * LINE - l.list.h).max(0.0);
+            b.scroll = (b.scroll - dy * 3.0 * LINE).clamp(0.0, max);
+            self.win.repaint();
+        }
+    }
+
+    /// Renomme, hors du fil de l'interface ; les éléments restent sélectionnés sous leur nouveau nom.
+    fn names_go(&mut self, b: &Batch) {
+        let moves = b.moves();
+        let (id, going) = self.begin(self.s.renaming.to_string(), false);
+        let sender = self.win.sender();
+        std::thread::spawn(move || {
+            let result = super::names::run(&moves);
+            drop(going);
+            sender.send(move |h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.names_done(id, result);
+                    cx.repaint();
+                }
+            });
+        });
+    }
+
+    fn names_done(&mut self, id: u64, result: Result<Vec<(PathBuf, String)>, String>) {
+        self.end(id);
+        match result {
+            Ok(done) => {
+                let names: Vec<String> = done.iter().map(|(p, _)| super::model::leaf(p)).collect();
+                let text = self.s.fill(self.s.renamed, &[&self.s.count(done.len() as u64, self.s.item)]);
+                let dir = done.first().and_then(|(p, _)| p.parent().map(PathBuf::from));
+                self.remember(super::undo::Undo::Names(done));
+                self.toast_undo(text);
+                if let Some(i) = self.tabs.iter().position(|t| t.loc.path().is_some() && t.loc.path() == dir.as_deref()) {
+                    let tab = &mut self.tabs[i];
+                    tab.restore = Some(super::model::Restore { focus: names.first().cloned(), select: names, scroll: Some(tab.target), rename: false });
+                    self.load(i);
+                }
+            }
+            Err(name) => self.toast(self.s.fill(self.s.batch_failed, &[&name])),
+        }
     }
 
     /// Ferme la boîte sans rien faire. Une question de `ssh` restée sans réponse : la connexion est abandonnée.
     pub(super) fn close_sheet(&mut self) {
         self.sheet = None;
-        if self.edit == Some(EditKind::Password) {
+        if matches!(self.edit, Some(EditKind::Password | EditKind::Names(_))) {
             self.end_edit(false);
         }
         self.win.repaint();
@@ -177,9 +315,13 @@ impl App {
             Id::SheetCancel => return self.close_sheet(),
             Id::SheetOk => return self.sheet_ok(),
             Id::SheetReplace | Id::SheetSkip => {
-                if let Some(Sheet { kind: SheetKind::Upload { server, dir, files, there, .. }, .. }) = self.sheet.take() {
-                    let clash = if id == Id::SheetReplace { Clash::Replace } else { Clash::Skip };
-                    self.remote_upload_go(server, dir, files, there, clash);
+                let clash = if id == Id::SheetReplace { Clash::Replace } else { Clash::Skip };
+                match self.sheet.take().map(|s| s.kind) {
+                    Some(SheetKind::Upload { server, dir, files, there, .. }) => self.remote_upload_go(server, dir, files, there, clash),
+                    Some(SheetKind::Taken { reply, .. }) => {
+                        let _ = reply.send(clash);
+                    }
+                    _ => {}
                 }
                 return self.win.repaint();
             }
@@ -198,6 +340,19 @@ impl App {
                     };
                 }
             }
+            Id::SheetField(k) if matches!(self.sheet, Some(Sheet { kind: SheetKind::Names(_), .. })) => {
+                if self.edit != Some(EditKind::Names(k)) {
+                    return self.open_batch_field(k);
+                }
+            }
+            Id::BatchWay(k) => {
+                if let Some(Sheet { kind: SheetKind::Names(b), .. }) = self.sheet.as_mut() {
+                    b.way = if k == 0 { Way::Number } else { Way::Replace };
+                    b.scroll = 0.0;
+                    b.update();
+                }
+                return self.open_sheet_field();
+            }
             _ => {}
         }
         // le clavier reste dans le champ
@@ -208,10 +363,14 @@ impl App {
     /// Valide la boîte : lance la compression, l'extraction, la connexion, la suppression.
     pub(super) fn sheet_ok(&mut self) {
         let Some(sheet) = self.sheet.as_ref() else { return };
+        // des noms déjà pris, ou aucun qui change : la boîte reste, la liste dit pourquoi
+        if matches!(&sheet.kind, SheetKind::Names(b) if !b.ready()) {
+            return self.win.edit_focus();
+        }
         let text = if sheet.kind.has_field() { self.win.edit_text().unwrap_or_default() } else { String::new() };
         // un champ vide, une adresse qu'on ne comprend pas : la boîte reste ouverte et le dit
         let problem = match &sheet.kind {
-            SheetKind::Delete { .. } | SheetKind::Upload { .. } | SheetKind::Risky { .. } | SheetKind::HostKey { .. } => None,
+            k if !k.has_field() || matches!(k, SheetKind::Names(_)) => None,
             SheetKind::Connect => server_address(&text).is_none().then_some(self.s.sftp_bad_address),
             _ => text.is_empty().then_some(self.s.pw_empty),
         };
@@ -242,23 +401,28 @@ impl App {
             SheetKind::HostKey { reply, .. } => {
                 let _ = reply.send(Some("yes".to_string()));
             }
+            SheetKind::Names(b) => self.names_go(&b),
+            // garder les deux : rien n'est perdu
+            SheetKind::Taken { reply, .. } => {
+                let _ = reply.send(Clash::KeepBoth);
+            }
+            SheetKind::Closing { .. } => self.stop_and_close(),
         }
         self.win.repaint();
     }
 
     pub(super) fn paint_sheet(&mut self, c: &mut Canvas, t: &Theme) {
         let Some(l) = self.sheet_lay() else { return };
-        let Some(sheet) = self.sheet.as_ref() else { return };
         let s: &Strings = self.s;
         // le reste de la fenêtre s'assombrit et ne réagit plus (la barre de titre reste libre : déplacer, fermer)
-        let dim = rect(0.0, m::TITLE_H, self.lay.w, (self.lay.status.bottom() - m::TITLE_H).max(0.0));
-        c.fill(dim, Color::hexa(0x000000, if t.dark { 0.5 } else { 0.28 }));
-        self.hits.add(dim, Id::SheetDim);
-        c.fill_round(l.card, 20.0, t.solid);
-        c.stroke_round(l.card, 20.0, t.ring, 1.0);
-        self.hits.add(l.card, Id::SheetCard);
+        let (w, h) = (self.lay.w, self.lay.status.bottom());
+        let veil = c.veil(w, h, &"sheet");
+        self.hits.add(rect(0.0, m::TITLE_H, w, (h - m::TITLE_H).max(0.0)), Id::SheetDim);
+        let card = c.sheet_at(l.card, veil);
+        self.hits.add(card, Id::SheetCard);
+        let Some(sheet) = self.sheet.as_ref() else { return };
 
-        let pad = 24.0;
+        let pad = SPAD;
         let many = |n: usize| s.count(n as u64, s.item);
         let (title, subtitle, action) = match &sheet.kind {
             SheetKind::Lock { paths, .. } => {
@@ -287,58 +451,104 @@ impl App {
             }
             SheetKind::Risky { server, name, .. } => (s.risky_title.to_string(), s.fill(s.risky_from, &[name, server]), s.open),
             SheetKind::HostKey { server, .. } => (s.hostkey_title.to_string(), s.fill(s.hostkey_first, &[server]), s.btn_trust),
+            SheetKind::Taken { names, .. } => {
+                let what = match names.as_slice() {
+                    [one] => s.fill(s.taken_one, &[one]),
+                    more => s.fill(s.taken_many, &[&s.num(more.len() as u64)]),
+                };
+                (s.taken_title.to_string(), what, s.btn_keep_both)
+            }
+            SheetKind::Closing { label } => (s.closing_title.to_string(), label.clone(), s.btn_stop_close),
+            SheetKind::Names(b) => (s.fill(s.batch_title, &[&many(b.items.len())]), String::new(), s.rename),
         };
         let inner = l.card.w - 2.0 * pad;
         c.text(&title, rect(l.card.x + pad, l.card.y + 20.0, inner, 24.0), Font::Large, t.t1, Align::Left);
         c.text(&subtitle, rect(l.card.x + pad, l.card.y + 46.0, inner, 18.0), Font::Small, t.t3, Align::Left);
 
+        let mut hits: Vec<(Rect, Id)> = vec![];
+        let hover = self.hover;
+        let mut choices = |c: &mut Canvas, labels: &[&str], chosen: usize, ids: &[Id]| {
+            let r = rect(l.choices.x, l.choices.y, c.choices_w(labels).min(l.choices.w), l.choices.h);
+            let hot = ids.iter().position(|i| hover == Some(*i));
+            hits.extend(c.choices(r, labels, chosen, hot, ids).into_iter().zip(ids.iter().copied()));
+        };
         if let SheetKind::Lock { format, rar, .. } = &sheet.kind {
-            let track = rect(l.zip.x - 3.0, l.zip.y - 3.0, l.rar.right() - l.zip.x + 6.0, 32.0);
-            c.fill_round(track, 16.0, t.fill);
-            for (id, r, label, on, enabled) in [
-                (Id::SheetZip, l.zip, "ZIP", *format == Format::Zip, true),
-                (Id::Sheet7z, l.seven, "7z", *format == Format::SevenZ, true),
-                (Id::SheetRar, l.rar, "RAR", *format == Format::Rar, *rar),
-            ] {
-                if on {
-                    c.fill_round(r, 13.0, if t.dark { t.solid2 } else { t.solid });
-                    c.stroke_round(r, 13.0, t.ring, 1.0);
-                } else if enabled && self.hover == Some(id) {
-                    c.fill_round(r, 13.0, t.hover);
-                }
-                let ink = match (on, enabled) {
-                    (true, _) => t.t1,
-                    (false, true) => t.t2,
-                    (false, false) => t.t4,
-                };
-                c.text(label, r, if on { Font::BodyBold } else { Font::Body }, ink, Align::Center);
-                if enabled {
-                    self.hits.add(r, id);
-                }
-            }
+            // (RAR : seulement avec WinRAR)
+            let n = if *rar { 3 } else { 2 };
+            let chosen = [Format::Zip, Format::SevenZ, Format::Rar].iter().position(|f| f == format).unwrap_or(0);
+            choices(c, &["ZIP", "7z", "RAR"][..n], chosen, &[Id::SheetZip, Id::Sheet7z, Id::SheetRar][..n]);
             let note = match (format, rar) {
                 (Format::Rar, _) => s.pw_note_rar,
                 (Format::SevenZ, _) => s.pw_note_7z,
                 (Format::Zip, true) => s.pw_note_zip,
                 (Format::Zip, false) => s.pw_note_no_rar,
             };
-            c.text(note, rect(l.card.x + pad, l.zip.bottom() + 11.0, inner, 18.0), Font::Small, t.t3, Align::Left);
+            c.text(note, rect(l.card.x + pad, l.choices.bottom() + 9.0, inner, 18.0), Font::Small, t.t3, Align::Left);
         }
 
-        if sheet.kind.has_field() {
+        if let SheetKind::Names(b) = &sheet.kind {
+            choices(c, &[s.batch_number, s.batch_replace], (b.way == Way::Replace) as usize, &[Id::BatchWay(0), Id::BatchWay(1)]);
+            let fields: &[u8] = if b.way == Way::Number { &[0] } else { &[1, 2] };
+            for (i, &k) in fields.iter().enumerate() {
+                let (r, id, label) = (l.fields[i], Id::SheetField(k), batch_label(s, k));
+                let lit = self.edit == Some(EditKind::Names(k));
+                c.field(r, label, lit, St::new(hover == Some(id), false), &id);
+                if !lit {
+                    let text = &b.text[k as usize];
+                    let (words, ink) = if text.is_empty() { (label, t.t3) } else { (text.as_str(), t.t1) };
+                    c.text(words, l.text(i), Font::Body, ink, Align::Left);
+                }
+                hits.push((r, id));
+            }
+            // l'ancien nom, le nouveau ; en rouge ce qui empêche de renommer
+            let list = l.list;
+            c.fill_round(list, 10.0, t.fill.fade(0.5));
+            c.clip(list.inset(1.0));
+            let max = (b.items.len() as f32 * LINE - list.h).max(0.0);
+            let scroll = b.scroll.min(max);
+            let first = (scroll / LINE) as usize;
+            let last = (((scroll + list.h) / LINE).ceil() as usize).min(b.items.len());
+            let half = (list.w - 60.0) / 2.0;
+            for i in first..last {
+                let y = list.y + i as f32 * LINE - scroll;
+                let (new, problem) = &b.plan[i];
+                let old = b.old(i);
+                c.text(&old, rect(list.x + 14.0, y, half, LINE), Font::Small, t.t3, Align::Left);
+                let x = list.x + 14.0 + half + 8.0;
+                c.icon(&icons::CHEVRON_RIGHT, rect(x, y + (LINE - 10.0) / 2.0, 10.0, 10.0), t.t4);
+                let x = x + 20.0;
+                let why = match problem {
+                    Some(Problem::Taken) => s.batch_taken,
+                    Some(Problem::Bad) => s.batch_bad,
+                    None => "",
+                };
+                let ww = if why.is_empty() { 0.0 } else { c.text_width(why, Font::SmallBold) + 8.0 };
+                let ink = match problem {
+                    Some(_) => t.red,
+                    None if *new == old => t.t3,
+                    None => t.t1,
+                };
+                let room = list.right() - 14.0 - x;
+                c.text(new, rect(x, y, (room - ww).max(20.0), LINE), Font::Small, ink, Align::Left);
+                c.text(why, rect(x, y, room, LINE), Font::SmallBold, t.red, Align::Right);
+            }
+            c.scroll_bar(list, b.items.len() as f32 * LINE, scroll, St::default(), &"names");
+            c.unclip();
+            if b.moves().is_empty() {
+                c.text(s.batch_none, rect(l.card.x + pad, l.card.bottom() - 24.0 - parts::BTN_H, inner, parts::BTN_H), Font::Small, t.t3, Align::Left);
+            }
+        } else if sheet.kind.has_field() {
             // le champ : le contrôle de saisie de Windows est posé par-dessus
-            c.fill_round(l.field, m::FIELD_R, t.fill);
-            c.stroke_round(l.field, m::FIELD_R, t.accent, 1.5);
+            let name = if sheet.kind.is_secret() { s.pw_placeholder } else { s.sftp_placeholder };
+            c.field(l.fields[0], name, true, St::default(), &Id::SheetField(0));
+            hits.push((l.fields[0], Id::SheetField(0)));
             if sheet.kind.is_secret() {
                 let label = if sheet.reveal { s.pw_hide } else { s.pw_show };
-                if self.hover == Some(Id::SheetReveal) {
-                    c.fill_round(l.reveal, l.reveal.h / 2.0, t.fill2);
-                }
-                c.text(label, l.reveal, Font::Small, if self.hover == Some(Id::SheetReveal) { t.t1 } else { t.t3 }, Align::Center);
-                self.hits.add(l.reveal, Id::SheetReveal);
+                c.btn(l.reveal, &Btn::new(label).tone(Tone::Ghost), self.st(Id::SheetReveal), &Id::SheetReveal);
+                hits.push((l.reveal, Id::SheetReveal));
             }
             if let Some(error) = &sheet.error {
-                c.text(error, rect(l.field.x + 2.0, l.field.bottom() + 6.0, inner, 18.0), Font::Small, t.red, Align::Left);
+                c.text(error, rect(l.fields[0].x + 2.0, l.fields[0].bottom() + 6.0, inner, 18.0), Font::Small, t.red, Align::Left);
             }
         } else {
             // pas de champ : une ligne dit ce qui va se passer
@@ -346,9 +556,11 @@ impl App {
                 SheetKind::Upload { .. } => s.up_text,
                 SheetKind::Risky { .. } => s.risky_text,
                 SheetKind::HostKey { .. } => s.hostkey_text,
+                SheetKind::Taken { .. } => s.taken_text,
+                SheetKind::Closing { .. } => s.closing_text,
                 _ => s.sftp_delete_text,
             };
-            let mut y = l.card.y + 76.0;
+            let mut y = l.card.y + 78.0;
             // la clé du serveur, à comparer avec celle que donne qui le gère
             if let SheetKind::HostKey { key_type, fingerprint, .. } = &sheet.kind {
                 c.text(&s.fill(s.hostkey_key, &[key_type]), rect(l.card.x + pad, y, inner, 20.0), Font::Body, t.t2, Align::Left);
@@ -361,36 +573,36 @@ impl App {
             c.text(line, rect(l.card.x + pad, y, inner, 20.0), Font::Body, t.t2, Align::Left);
         }
 
-        // le bouton d'une suppression est rouge : elle ne se rattrape pas
-        let main = if matches!(sheet.kind, SheetKind::Delete { .. }) { t.red } else { t.accent };
-        let mut buttons = vec![(Id::SheetCancel, l.cancel, s.btn_cancel, false)];
-        if matches!(sheet.kind, SheetKind::Upload { .. }) {
-            buttons.push((Id::SheetSkip, l.skip, s.btn_skip, false));
-            buttons.push((Id::SheetReplace, l.replace, s.btn_replace, false));
+        // les réponses, de gauche à droite dans l'ordre de Tab ; la principale au bout, rouge quand elle supprime
+        let main = Btn::new(action);
+        let main = if matches!(sheet.kind, SheetKind::Delete { .. }) { main.tone(Tone::Danger) } else { main.primary() };
+        let mut buttons = vec![(Id::SheetCancel, Btn::new(s.btn_cancel), false)];
+        if matches!(sheet.kind, SheetKind::Upload { .. } | SheetKind::Taken { .. }) {
+            buttons.push((Id::SheetSkip, Btn::new(s.btn_skip), false));
+            buttons.push((Id::SheetReplace, Btn::new(s.btn_replace), false));
         }
-        buttons.push((Id::SheetOk, l.ok, action, true));
-        for (id, r, label, primary) in buttons {
-            let hot = self.hover == Some(id);
-            let down = self.pressed == Some(id) && hot;
-            let bg = match (primary, hot, down) {
-                (true, _, true) => main.mix(Color::hex(0x000000), 0.18),
-                (true, true, _) => main.mix(Color::hex(0xffffff), 0.1),
-                (true, false, _) => main,
-                (false, _, true) => t.fill2,
-                (false, true, _) => t.fill2,
-                (false, false, _) => t.fill,
-            };
-            c.fill_round(r, r.h / 2.0, bg);
-            // « Remplacer » en rouge : ce qui est remplacé sur un serveur est perdu
-            let ink = match (primary, id) {
-                (true, _) => Color::hex(0xffffff),
-                (false, Id::SheetReplace) => t.red,
-                _ => t.t1,
-            };
-            c.text(label, r, Font::BodyBold, ink, Align::Center);
+        let off = matches!(&sheet.kind, SheetKind::Names(b) if !b.ready());
+        buttons.push((Id::SheetOk, main, off));
+        for (r, id) in hits {
             self.hits.add(r, id);
         }
+        let widths: Vec<f32> = buttons.iter().map(|(_, b, _)| c.btn_w(b).max(88.0)).collect();
+        let gaps = 10.0 * (buttons.len() - 1) as f32;
+        // (fenêtre étroite, langue longue : ils se partagent la place)
+        let k = ((inner - gaps) / widths.iter().sum::<f32>()).min(1.0);
+        let mut x = l.card.right() - pad - gaps - widths.iter().sum::<f32>() * k;
+        let y = l.card.bottom() - 24.0 - parts::BTN_H;
+        for ((id, b, off), w) in buttons.into_iter().zip(widths) {
+            let st = self.st(id).off(off);
+            self.button(c, rect(x, y, w * k, parts::BTN_H), &b, st, id);
+            x += w * k + 10.0;
+        }
     }
+}
+
+/// Le nom d'un champ de la boîte qui renomme plusieurs éléments.
+fn batch_label(s: &Strings, k: u8) -> &'static str {
+    [s.batch_name, s.batch_find, s.batch_with][k.min(2) as usize]
 }
 
 /// L'adresse tapée dans la boîte « Se connecter » : « utilisateur@hôte », avec ou sans « sftp:// » devant.

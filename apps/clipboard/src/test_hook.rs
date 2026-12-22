@@ -57,7 +57,7 @@ pub fn start(main: Window, panel: Window) {
 }
 
 fn mods(cmd: &Value) -> Mods {
-    Mods { ctrl: cmd["ctrl"].as_bool().unwrap_or(false), shift: cmd["shift"].as_bool().unwrap_or(false), alt: false }
+    Mods { ctrl: cmd["ctrl"].as_bool().unwrap_or(false), shift: cmd["shift"].as_bool().unwrap_or(false), alt: cmd["alt"].as_bool().unwrap_or(false) }
 }
 
 fn click(h: &mut dyn Handler, rect: Option<plume_ui::Rect>, right: bool, m: Mods, cx: &mut Cx) -> Value {
@@ -132,6 +132,10 @@ fn panel_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
                 "last": p.last,
                 "target": p.target,
                 "notice": p.notice,
+                "marks": p.marks.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>(),
+                "changes": p.changes.as_ref().map(|c| c.list.iter().map(|l| l.label()).collect::<Vec<_>>()),
+                "kind": p.kind,
+                "size": window_size(p.win.hwnd),
                 "hwnd": p.win.hwnd.0 as isize,
             })
         }
@@ -234,7 +238,7 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
                     let b = image::sample(w, h, cmd["hue"].as_u64().unwrap_or(60) as u8);
                     let hash = store::hash(store::Kind::Image, &b.px);
                     match (image::encode_png(&b), image::thumb_png(&b)) {
-                        (Some(png), Some(thumb)) => m.add_image(w, h, hash, &png, &thumb, &app_name),
+                        (Some(png), Some(thumb)) => m.add_image(w, h, hash, &png, &thumb, &app_name).ok(),
                         _ => None,
                     }
                 }
@@ -277,8 +281,11 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         }
         "capture_image" => {
             let (w, h) = (cmd["w"].as_u64().unwrap_or(800) as u32, cmd["h"].as_u64().unwrap_or(500) as u32);
-            let dib = image::to_dib(&image::sample(w, h, 140));
-            app.ingest(Captured::Image { data: dib, png: false }, cmd["app"].as_str().unwrap_or("").to_string(), cx);
+            // "path": a picture file, else one made up
+            let file = cmd["path"].as_str().and_then(|p| std::fs::read(p).ok());
+            let png = file.is_some();
+            let data = file.unwrap_or_else(|| image::to_dib(&image::sample(w, h, 140)));
+            app.ingest(Captured::Image { data, png }, cmd["app"].as_str().unwrap_or("").to_string(), cx);
             json!({ "ok": true })
         }
         "roundtrip" => roundtrip(app, cmd["id"].as_u64().unwrap_or(0)),
@@ -343,8 +350,8 @@ fn roundtrip(app: &mut App, id: u64) -> Value {
     let Some(before) = clip::saved::save(hwnd) else { return json!({ "error": "clipboard busy" }) };
     let written = app.model.borrow_mut().put_item(&item, false, true);
     // marked private, so Plume's own reader must refuse it; read again without that check to compare
-    let refused = clip::read(hwnd, true, true, 64 << 20) == clip::Read::Skip("private");
-    let read = clip::read_any(hwnd, true, true, 64 << 20, false);
+    let refused = clip::read(hwnd, true, true) == clip::Read::Skip("private");
+    let read = clip::read_any(hwnd, true, true, false);
     let restored = clip::saved::restore(hwnd, &before);
     let after = clip::saved::save(hwnd);
     let same = after.as_ref() == Some(&before);
@@ -367,6 +374,12 @@ fn roundtrip(app: &mut App, id: u64) -> Value {
     })
 }
 
+fn window_size(hwnd: windows::Win32::Foundation::HWND) -> [i32; 2] {
+    let mut r = windows::Win32::Foundation::RECT::default();
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut r) };
+    [r.right - r.left, r.bottom - r.top]
+}
+
 fn state(app: &mut App) -> Value {
     app.refresh_rows();
     let m = app.model.borrow();
@@ -384,6 +397,10 @@ fn state(app: &mut App) -> Value {
         "edit_for": format!("{:?}", app.edit_for),
         "draft": app.draft.as_ref().map(|d| json!({ "id": d.id, "name": d.name, "trigger": d.trigger, "text": d.text })),
         "capturing": app.capturing,
+        "hotkey_error": app.hotkey_error,
+        "unsaved": m.unsaved,
+        "reading": m.reading,
+        "tray": app.tray_tip(),
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
         "dark": m.theme.dark,
         "visible": crate::sys::visible(app.win.hwnd),

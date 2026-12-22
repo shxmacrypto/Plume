@@ -2,6 +2,142 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 2.0.0 - 2026-12-22
+
+**Toutes les applications Plume sont redessinées, chacune a sa propre version, et Plume Web bloque les pubs dès la première ouverture.** Les applications partagent maintenant les mêmes boutons, champs et menus, s'utilisent au clavier et parlent aux lecteurs d'écran, et la plupart ont appris quelque chose de nouveau au passage. Plume Web ajoute uBlock Origin Lite tout seul et vous laisse choisir, ou créer, votre moteur de recherche. Les applications qui ont besoin de FFmpeg ou de yt-dlp les reçoivent à leur installation, et une plume lumineuse ouvre Plume Suite.
+
+Toutes les applications ont aussi été relues ligne par ligne, à la recherche de ce qui pourrait perdre vos données ou ouvrir une porte : ce qui a été trouvé est corrigé, et décrit plus bas sous *Plus sûr*.
+
+### Une nouvelle apparence, partout
+- **Les mêmes commandes dans toutes les applications** : mêmes boutons, interrupteurs, champs, menus et messages, avec un texte plus clair et des mouvements calmes (aucun si les animations de Windows sont désactivées).
+- **Au clavier** : Tab atteint chaque bouton, les flèches parcourent les listes et les choix, et l'élément où vous êtes est entouré.
+- **Lecteurs d'écran** : le Narrateur et les autres lisent le nom, le rôle et l'état de ce qui est affiché. Avant, une fenêtre Plume n'était pour eux qu'un rectangle muet.
+- **Des infobulles** disent ce que fait une icône, et son raccourci.
+
+### Plume Suite
+- **Redessinée** : toutes vos applications sur un seul écran en petites tuiles, une recherche qui ouvre une application pendant la frappe, des installations qui s'enchaînent (ou *Tout installer*) et des réglages plus clairs.
+- **Une version par application** : la carte de chaque application montre la version que vous avez et, s'il y en a une plus récente, *Mettre à jour* pour elle seule. *Tout mettre à jour* est toujours là.
+- **Les applications qui n'ont pas changé ne bougent plus** : une mise à jour ne les remplace plus et ne demande plus de les relancer.
+- **FFmpeg et yt-dlp avec l'application** : installez Plume Music, Plume Convert ou Plume Cut depuis Plume Suite et ce qu'il leur faut est téléchargé aussitôt, avec la progression sur la carte. Vous pouvez déjà ouvrir l'application. Sur une connexion limitée, Plume Suite demande d'abord, et ce qui n'a pas pu être téléchargé peut être réessayé.
+- **Une plume au démarrage** : la plume de Plume brille un instant au milieu de l'écran pendant que Plume Suite s'ouvre. Un clic ou une touche la passe, et *Réglages › Apparence › Plume au démarrage* la désactive.
+- **Démarrage et raccourcis** a un interrupteur pour chaque application installée, et montre comme désactivé ce que vous avez désactivé dans les paramètres de Windows.
+
+### Plume Mail
+
+- **Un nouveau visage** : qui écrit, quand et les premiers mots d'un coup d'œil, le texte cité replié, et une vraie page de réglages.
+- **Un message que vous venez d'envoyer peut être rattrapé** pendant quelques secondes (5 par défaut, jusqu'à 20, ou aucune). Il reste sur votre PC tant que le serveur ne l'a pas accepté : une panne ou un refus ne le perd jamais.
+- **Archivez un message ou déplacez-le vers un dossier**, d'un clic droit ou au clavier.
+- Plume Mail suit maintenant la langue choisie dans Plume Suite.
+
+### Plume Calendar
+
+- **Plus facile à lire** : les noms des événements sont moins souvent coupés, aujourd'hui se trouve facilement, et le prochain événement est toujours en vue.
+- Ce que vous tapez dans la boîte rapide est expliqué sous vos yeux, avant d'être ajouté.
+- Un événement peut être dupliqué (*Ctrl+D*).
+
+### Plume Web
+- **La page Nouvel onglet est redessinée** : vos favoris et vos sites fréquents s'ajoutent, se renomment, se déplacent, se masquent et se retirent sur place, avec *Annuler*.
+- **Les téléchargements** montrent leur vitesse et le temps restant, reprennent après une coupure, et peuvent être réessayés. Ceux lancés depuis un lien qui ouvre un nouvel onglet ne restent plus « en cours » pour toujours.
+- Des réglages plus clairs, où la recherche surligne ce qu'elle trouve, et des menus entièrement utilisables au clavier.
+- Les messages s'affichent maintenant par-dessus les pages, avec leur bouton *Annuler*.
+- **uBlock Origin Lite par défaut** : Plume Web ajoute ce bloqueur de pubs tout seul, une seule fois, dans les nouveaux profils comme dans les anciens. Il vient de la page du projet sur GitHub et il est vérifié avant d'être utilisé. Rien n'est ajouté si vous avez déjà un bloqueur ou si les extensions sont désactivées, et si vous le supprimez ou le désactivez, il le reste.
+- **Le bouclier met en pause les deux bloqueurs** : le désactiver sur un site y met aussi uBlock Origin Lite en pause.
+- **Votre propre moteur de recherche** : dans *Réglages › Général*, choisissez *Personnalisé…* et donnez n'importe quelle adresse qui prend les mots cherchés. *Ajouter la recherche de ce site*, dans le menu, la remplit depuis la page ouverte.
+- **Plume (résultats DuckDuckGo)** : la page de résultats de DuckDuckGo aux couleurs de Plume, en sombre ou en clair. Startpage et Mojeek arrivent aussi dans la liste.
+- La première ouverture demande quel moteur de recherche vous voulez.
+- Clic droit sur un texte sélectionné pour le rechercher, et la palette de commandes peut chercher sur le Web.
+
+### Plume Task
+- Les mêmes pages, plus claires, avec chaque action accessible au clavier.
+- *Ajouter une application Plume* quitte la page Démarrage : la page *Démarrage et raccourcis* de Plume Suite le fait pour toutes les applications. Celles que vous aviez ajoutées démarrent toujours, et se désactivent là-bas.
+
+### Plume Music
+- **Chercher et trier dans une liste** : chaque playlist et chaque album a un champ de recherche (Ctrl+Maj+F) et un menu de tri, retenu pour chaque liste.
+- **Annuler** quand vous retirez un titre d'une playlist ou de la file, ou quand vous videz la file.
+- Réglages, fenêtres et menus sont redessinés, avec des boutons qui mènent à chaque groupe de réglages, et toute l'application s'utilise au clavier.
+
+### Plume Music, Plume Convert et Plume Cut
+- Deux applications qui ont besoin de FFmpeg en même temps ne le téléchargent qu'une fois : la seconde attend la première.
+
+### Plume FEx
+- **Coup d'œil** : Espace montre un fichier en grand ; les flèches passent au précédent ou au suivant.
+- **Renommer plusieurs fichiers d'un coup** : sélectionnez-les et appuyez sur F2. Un nom avec un numéro, ou un texte remplacé par un autre, avec les nouveaux noms affichés avant tout changement. Rien n'est jamais écrasé, et on peut annuler.
+- Collez une capture d'écran dans un dossier : elle devient un fichier image.
+- Les mots cherchés ressortent dans les résultats, une barre montre les gros fichiers et dossiers, et *Annuler* est à un clic après une suppression.
+- Un dossier ou une recherche vide dit quoi faire ensuite.
+
+### Plume Backup
+- **Chaque plan d'un coup d'œil** : dernière et prochaine sauvegarde, taille, versions et espace libre, et en cas de problème, quoi faire avec un bouton pour le faire.
+- **Restaurer** montre ce que chaque sauvegarde a changé, retrouve un fichier par son nom dans toutes les sauvegardes et propose ses anciennes versions.
+- *Arrêter* répond tout de suite, même sur un gros film, et la progression avance à l'intérieur des gros fichiers.
+
+### Plume Notepad
+- Une barre d'outils et une recherche plus claires, les fichiers récents, le nombre de mots, Ctrl+Maj+T pour rouvrir un onglet fermé, et Alt+Haut ou Bas pour déplacer des lignes.
+
+### Plume Clipboard
+- Un nouvel historique et un panneau avec aperçu, le vrai nom et l'icône de chaque application, *Annuler* après une suppression, et tout au clavier.
+
+### Plume Launcher
+- Des résultats groupés, les calculs en grand, et Tab pour les actions d'un résultat.
+- Un chemin ou une adresse web tapés s'ouvrent directement.
+
+### Plume PDF
+- Les outils ont un nom et leurs options à côté : trois épaisseurs de trait, quatre tailles de texte.
+- **Sélection et copie du texte**, rétablir, et l'enregistrement proposé à la fermeture s'il reste des changements.
+
+### Plume Convert
+- Une nouvelle fenêtre qui se lit de gauche à droite, seuls les préréglages adaptés à vos fichiers, et la taille gagnée sur chacun.
+
+### Plume Drop
+- Ce que votre téléphone envoie s'affiche en haut avec son image, prêt à ouvrir, et un fichier se renvoie depuis l'historique.
+- La page du téléphone est refaite, et on peut y annuler un envoi.
+
+### Plume Boost
+- **Chaque réglage est un interrupteur qui montre votre PC tel qu'il est.** Les changements en attente sont signalés, et on peut en désactiver un depuis la liste.
+- Des graphiques montrent la dernière minute.
+
+### Plume Clean
+- Un nettoyage plus clair : lignes compactes, un seul total, et la place libre avant et après.
+
+### Plume Viewer
+- L'ID et le code se lisent facilement, trois étapes aident la première fois, une session en cours ne peut pas passer inaperçue, et les dernières connexions sont listées.
+
+### Plume Passwords
+- Chaque bouton dit ce qu'il fait, chaque identifiant montre s'il est sûr, et la liste s'utilise au clavier.
+
+### Plume Media
+- **Les photos gardent leur forme** dans la chronologie, et une réglette mène à n'importe quel mois.
+- Sélectionnez plusieurs photos ou vidéos pour les copier, les mettre en favoris ou les supprimer.
+
+### Plume Cut
+- Une timeline et un panneau de réglages plus clairs, et des valeurs à taper.
+- Copiez, collez et dupliquez les clips, et voyez le poids et la durée d'un export avant de le lancer.
+
+### Plume Create
+- Chaque outil montre son nom et sa touche, et les calques et les couleurs sont plus simples à manier.
+- Tapez une position et une taille exactes.
+
+### Plus sûr
+- **Plume FEx** : supprimer, couper, copier ou glisser des résultats de recherche venus de plusieurs dossiers agit exactement sur ces fichiers. Avant, des fichiers du même nom dans le premier dossier pouvaient être pris à leur place.
+- **Plume Notepad** : quand il remplace le Bloc-notes de Windows, le programme que Windows démarre est maintenant une copie rangée dans un dossier protégé. **Si vous l'aviez déjà activé, ouvrez les réglages de Plume Notepad et activez-le une nouvelle fois** : Windows demande l'accord d'un administrateur.
+- **Plume Web** : *Effacer à la fermeture* vide aussi les conteneurs sans onglet ouvert, et finit au démarrage suivant s'il a été interrompu. Mettre à jour une extension ne touche jamais à celle installée avant votre accord. Les liens ouverts dans le coup d'œil profitent du bloqueur de pubs, du mode focus et des téléchargements de Plume. Les articles gardés pour plus tard ne contiennent ni formulaire ni redirection, et un fichier de sessions reçu de quelqu'un n'ouvre que des adresses ordinaires. Effacer l'historique demande un second clic.
+- **Plume Viewer** : après beaucoup d'essais faux, le mot de passe permanent vous demande d'accepter la connexion. Un inconnu ne peut plus couper une connexion que vous avez acceptée.
+- **Plume Passwords** : un identifiant en cours de saisie n'est plus perdu quand vous utilisez la saisie automatique ou cliquez sur un autre. Verrouiller l'emporte toujours sur un déverrouillage en cours. La saisie automatique ne choisit jamais un identifiant qui ne correspond pas à la fenêtre. Changer le mot de passe maître ne fige plus la fenêtre.
+- **Plume Drop** : *Déconnecter* annule la clé d'un téléphone et arrête aussitôt ses transferts. Un fichier reçu est bien sur le disque avant d'être annoncé.
+- **Plume Calendar** : *Annuler* après une suppression ne remet que cet événement, quoi que vous ayez changé entre-temps. Les événements importés gardent leurs participants, catégories et autres détails quand vous les modifiez. Les règles annuelles comme « le 1er et le 15 » s'affichent chaque mois. Une adresse envoyée par un autre programme vous est montrée avant tout téléchargement.
+- **Plume Mail** : sur les anciens serveurs, supprimer un message n'efface plus ceux qu'un autre programme avait seulement marqués comme supprimés, et les brouillons ne restent plus en double.
+- **Plume Backup** : les copies sont complètes même après une coupure de courant ou un disque débranché. Deux PC qui sauvegardent sur le même disque ne mélangent plus leurs sauvegardes, et deux sauvegardes d'un même plan ne tournent jamais en même temps.
+- **Plume Cut** : si un projet ne peut pas être enregistré, vos modifications sont gardées et Plume Cut demande avant de fermer. Un projet ouvert deux fois reste dans une seule fenêtre.
+- **Plume Create** : Échap pendant un déplacement ou un coup de pinceau annule tout. Les très grands textes ne sont plus coupés dans les grands exports.
+- **Plume PDF** : fermer la session Windows demande avant de perdre des modifications. Les gros fichiers ne remplissent plus la mémoire avec les copies d'annulation. Chaque annotation a son propre nom dans le fichier.
+- **Plume Music** : supprimer une playlist demande d'abord confirmation. Votre clé DeepL est protégée par Windows. Les pochettes, pages d'artistes, paroles et traductions ne grossissent plus sans limite ; celles de vos titres restent toujours.
+- **Plume Boost** : avec le mot de passe administrateur d'un autre compte, il change et remet bien vos propres réglages.
+- **Plume Clean** : un ancien téléchargement dans lequel vous avez enregistré quelque chose après l'avoir coché reste en place. Quand un fichier coché ne peut pas aller à la Corbeille, les autres y vont quand même ; avant, Windows les supprimait alors tous définitivement.
+- **Plume Task** : *Fin de tâche* termine exactement le programme choisi.
+- **Plume Clipboard** : les mots de passe que vous recollez restent hors des autres outils de presse-papiers, et le panneau ne colle que dans la fenêtre où il s'est ouvert.
+- **Plume Suite** : vos réglages de langue et d'apparence résistent à une coupure de courant. Désinstaller ne retire que les fichiers de Plume. La récupération de vos données sur un nouveau PC s'arrête sans risque si une des applications est ouverte entre-temps.
+- **Enregistrements** : beaucoup plus de fichiers sont écrits à côté de l'ancien puis mis à sa place ; une coupure de courant laisse l'un ou l'autre, entier.
+
 ## 1.9.0 - 2026-12-15
 
 **Plus de 150 corrections dans les 21 applications, et vos applications Plume peuvent démarrer avec Windows.** Plume Task peut ouvrir toute application Plume installée à l'ouverture de session. Plume Mail gagne le champ Cci, Plume FEx réordonne ses onglets et vérifie la clé d'un serveur avant de lui faire confiance, Plume Drop envoie des dossiers entiers, Plume Notepad imprime, et l'écran des mises à jour peut montrer une vidéo. Une première version de Plume Music pour téléphone est aussi là, encore en chantier.

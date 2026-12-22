@@ -48,6 +48,10 @@ impl Media {
     pub fn visual(&self) -> bool {
         self.kind != MediaKind::Audio
     }
+    /// The size of its picture as FFmpeg gets it (upright; a project of before may hold a turned photo's other size).
+    pub fn size(&self) -> (u32, u32) {
+        crate::source::of(&self.path).and_then(|s| s.size).unwrap_or((self.width, self.height))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +157,49 @@ pub enum TransKind {
     Dip,
 }
 
+/// A slow movement over a picture while it is on screen (its clip keeps the same place and size).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Motion {
+    #[default]
+    None,
+    /// Towards the middle, or back from it.
+    In,
+    Out,
+    /// The view goes to the left, to the right, up, down.
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// What of the picture is left out at the closest.
+const MOTION: f64 = 0.18;
+
+impl Motion {
+    pub const ALL: [Motion; 7] = [Motion::None, Motion::In, Motion::Out, Motion::Left, Motion::Right, Motion::Up, Motion::Down];
+
+    /// The part of the picture seen when `k` (0 to 1) of the time has gone: `[x, y, size]`, each as `a + b * k` (a, b),
+    /// in parts of the picture's width and height.
+    pub fn path(self) -> [(f64, f64); 3] {
+        let (m, still) = (MOTION, (MOTION / 2.0, 0.0));
+        match self {
+            Motion::None => [(0.0, 0.0), (0.0, 0.0), (1.0, 0.0)],
+            Motion::In => [(0.0, m / 2.0), (0.0, m / 2.0), (1.0, -m)],
+            Motion::Out => [(m / 2.0, -m / 2.0), (m / 2.0, -m / 2.0), (1.0 - m, m)],
+            Motion::Left => [(m, -m), still, (1.0 - m, 0.0)],
+            Motion::Right => [(0.0, m), still, (1.0 - m, 0.0)],
+            Motion::Up => [still, (m, -m), (1.0 - m, 0.0)],
+            Motion::Down => [still, (0.0, m), (1.0 - m, 0.0)],
+        }
+    }
+
+    /// `path` at `k`.
+    pub fn at(self, k: f64) -> [f64; 3] {
+        self.path().map(|(a, b)| a + b * k.clamp(0.0, 1.0))
+    }
+}
+
 /// The way into a clip from the one just before it on the same track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transition {
@@ -197,6 +244,11 @@ pub struct Clip {
     pub saturation: f64,
     pub text: Option<TextStyle>,
     pub trans: Option<Transition>,
+    /// The slow movement of a still picture.
+    pub motion: Motion,
+    /// The frames that movement takes, when the clip is a part cut by `Project::sub_range` (else its span).
+    #[serde(skip)]
+    pub window: Option<(i64, i64)>,
 }
 
 impl Default for Clip {
@@ -222,6 +274,8 @@ impl Default for Clip {
             saturation: 1.0,
             text: None,
             trans: None,
+            motion: Motion::None,
+            window: None,
         }
     }
 }
@@ -522,6 +576,22 @@ impl Project {
         self.add_media(media, track, at)
     }
 
+    /// A voice just recorded, `len` frames from `at` once its first `lead` seconds are left out: on a sound track with room there, else on a new one. Returns its
+    /// media and its clip.
+    pub fn add_voice(&mut self, media: Media, lead: f64, at: i64, len: i64) -> (Id, Id) {
+        let m = self.new_id();
+        self.media.push(Media { id: m, ..media });
+        let track = (0..self.tracks.len()).find(|&t| self.tracks[t].kind == TrackKind::Audio && !self.tracks[t].muted && self.fits(t, at, len, &[]));
+        let track = track.unwrap_or_else(|| {
+            let after = self.tracks.iter().rposition(|t| t.kind == TrackKind::Audio).map(|i| i + 1);
+            self.insert_track(after.or_else(|| self.first_track(TrackKind::Music)).unwrap_or(self.tracks.len()), TrackKind::Audio)
+        });
+        let id = self.new_id();
+        self.tracks[track].clips.push(Clip { id, media: Some(m), start: at, len, src_in: lead, ..Clip::default() });
+        self.sort();
+        (m, id)
+    }
+
     /// Cuts the clips under `at` in two (only `among` when given). Returns the ids of the new right halves.
     pub fn split(&mut self, at: i64, among: Option<&[Id]>) -> Vec<Id> {
         let fps = self.fps();
@@ -550,12 +620,10 @@ impl Project {
             right.fade_in = 0.0;
             left.len = cut;
             left.fade_out = 0.0;
-            if let Some(tx) = &mut left.trans {
-                tx.len = tx.len.min(cut);
-            }
             tr.clips.insert(i + 1, right);
             made.push(new_id);
         }
+        self.check_transitions();
         made
     }
 
@@ -593,9 +661,7 @@ impl Project {
         c.src_in = (c.src_in + (s - c.start) as f64 / fps * c.speed).max(0.0);
         c.len = c.end() - s;
         c.start = s;
-        if let Some(tx) = &mut c.trans {
-            tx.len = tx.len.min(c.len);
-        }
+        self.check_transitions();
         Some(s)
     }
 
@@ -606,6 +672,7 @@ impl Project {
         let (_, src_max) = self.source_bounds(&c);
         let e = new_end.min(after).min(src_max).max(c.start + 1);
         self.clip_mut(id)?.len = e - c.start;
+        self.check_transitions();
         Some(e)
     }
 
@@ -643,7 +710,7 @@ impl Project {
             self.tracks[t].clips.push(c);
         }
         self.sort();
-        self.drop_lost_transitions();
+        self.check_transitions();
         Ok(())
     }
 
@@ -651,7 +718,7 @@ impl Project {
         for tr in &mut self.tracks {
             tr.clips.retain(|c| !ids.contains(&c.id));
         }
-        self.drop_lost_transitions();
+        self.check_transitions();
     }
 
     /// Deletes the clips and closes the gaps they leave on their tracks.
@@ -667,7 +734,57 @@ impl Project {
                 c.start -= shift;
             }
         }
-        self.drop_lost_transitions();
+        self.check_transitions();
+    }
+
+    /// Copies of clips (each with the track it came from) put back with the first at `at`, spaced as they were: on
+    /// their own track where there is room, else on another of the same kind, else on a new one. Returns their ids.
+    pub fn paste(&mut self, clips: &[(Id, TrackKind, Clip)], at: i64) -> Vec<Id> {
+        let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
+        let mut made = Vec::new();
+        for (from, kind, c) in clips {
+            let start = (at + c.start - first).max(0);
+            // (a picture of the main track may go over it, and the other way round)
+            let takes = |k: TrackKind| k == *kind || (k.visual() && kind.visual() && k != TrackKind::Text && *kind != TrackKind::Text);
+            let mut tracks: Vec<usize> = (0..self.tracks.len()).filter(|&t| takes(self.tracks[t].kind)).collect();
+            tracks.sort_by_key(|&t| (self.tracks[t].id != *from, self.tracks[t].kind != *kind));
+            let track = match tracks.into_iter().find(|&t| self.fits(t, start, c.len, &[])) {
+                Some(t) => t,
+                None => match self.add_track(if *kind == TrackKind::Video { TrackKind::Overlay } else { *kind }) {
+                    Ok(t) => t,
+                    Err(_) => continue,
+                },
+            };
+            let id = self.new_id();
+            self.tracks[track].clips.push(Clip { id, start, ..c.clone() });
+            made.push(id);
+        }
+        self.sort();
+        self.check_transitions();
+        made
+    }
+
+    /// A second copy of clips right after them, on their tracks; what follows moves on when there is no room.
+    pub fn duplicate(&mut self, ids: &[Id]) -> Vec<Id> {
+        let mut made = Vec::new();
+        for t in 0..self.tracks.len() {
+            let block: Vec<Clip> = self.tracks[t].clips.iter().filter(|c| ids.contains(&c.id)).cloned().collect();
+            let (Some(from), Some(to)) = (block.iter().map(|c| c.start).min(), block.iter().map(Clip::end).max()) else { continue };
+            let len = to - from;
+            let next = self.tracks[t].clips.iter().filter(|c| c.start >= to).map(|c| c.start).min();
+            let push = next.map_or(0, |n| (to + len - n).max(0));
+            for c in self.tracks[t].clips.iter_mut().filter(|c| c.start >= to) {
+                c.start += push;
+            }
+            for c in block {
+                let id = self.new_id();
+                self.tracks[t].clips.push(Clip { id, start: c.start + len, trans: None, ..c });
+                made.push(id);
+            }
+        }
+        self.sort();
+        self.check_transitions();
+        made
     }
 
     /// Closes the empty space under `at` on a track (the gap the clip after it leaves).
@@ -696,6 +813,7 @@ impl Project {
         let src = c.src_len(fps);
         c.speed = speed;
         c.len = ((src / speed * fps).round() as i64).clamp(1, (after - c.start).max(1));
+        self.check_transitions();
         Some(())
     }
 
@@ -724,19 +842,16 @@ impl Project {
         Ok(())
     }
 
-    /// A transition stays only while its clip still touches the one before.
-    fn drop_lost_transitions(&mut self) {
-        let lost: Vec<Id> = self
-            .tracks
-            .iter()
-            .flat_map(|t| t.clips.iter())
-            .filter(|c| c.trans.is_some())
-            .map(|c| c.id)
-            .filter(|id| self.prev_adjacent(*id).is_none())
-            .collect();
-        for id in lost {
-            if let Some(c) = self.clip_mut(id) {
-                c.trans = None;
+    /// A transition stays only while its clip still touches the one before, and never lasts longer than either.
+    fn check_transitions(&mut self) {
+        for t in &mut self.tracks {
+            for i in 0..t.clips.len() {
+                let before = i.checked_sub(1).map(|b| &t.clips[b]).filter(|b| b.end() == t.clips[i].start).map(|b| b.len);
+                let c = &mut t.clips[i];
+                c.trans = match (c.trans, before) {
+                    (Some(tx), Some(len)) => Some(Transition { len: tx.len.min(len.min(c.len).max(2)), ..tx }),
+                    _ => None,
+                };
             }
         }
     }
@@ -785,6 +900,21 @@ impl Project {
         s
     }
 
+    /// The frames the movement of a clip takes (from, to).
+    pub fn motion_window(&self, track: usize, index: usize) -> (i64, i64) {
+        self.tracks[track].clips[index].window.unwrap_or_else(|| {
+            let s = self.span(track, index);
+            (s.from, s.to)
+        })
+    }
+
+    /// The part of a still picture its movement shows at a frame: `Motion::at`.
+    pub fn motion_at(&self, id: Id, frame: i64) -> [f64; 3] {
+        let Some((t, i)) = self.find(id) else { return Motion::None.at(0.0) };
+        let (a, b) = self.motion_window(t, i);
+        self.tracks[t].clips[i].motion.at((frame - a) as f64 / (b - a - 1).max(1) as f64)
+    }
+
     /// The pictures at a frame, bottom first (texts included, with no source time).
     pub fn layers(&self, frame: i64) -> Vec<Layer> {
         let fps = self.fps();
@@ -823,7 +953,12 @@ impl Project {
     pub fn sub_range(&self, from: i64, to: i64) -> Project {
         let fps = self.fps();
         let mut p = self.clone();
-        for tr in &mut p.tracks {
+        for (t, tr) in p.tracks.iter_mut().enumerate() {
+            for (i, c) in tr.clips.iter_mut().enumerate().filter(|(_, c)| c.motion != Motion::None) {
+                // the movement goes on as if nothing was cut
+                let s = self.motion_window(t, i);
+                c.window = Some((s.0 - from, s.1 - from));
+            }
             tr.clips.retain(|c| c.end() > from && c.start < to);
             for c in &mut tr.clips {
                 if c.start < from {
@@ -841,6 +976,10 @@ impl Project {
                 if c.end() > to {
                     c.len = to - c.start;
                     c.fade_out = 0.0;
+                    // nor does one that stays go out
+                    if let Some(st) = &mut c.text {
+                        st.anim_out = Anim::None;
+                    }
                 }
                 c.start -= from;
             }
@@ -951,6 +1090,11 @@ pub fn clock(secs: f64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
+/// The length of a clip: "4.2 s" under a minute, then "1:05".
+pub fn length(secs: f64) -> String {
+    if secs < 59.95 { format!("{:.1} s", secs.max(0.0)) } else { clock(secs) }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -983,6 +1127,31 @@ pub mod tests {
         // overlap refused, wrong kind refused
         assert_eq!(p.add_media(100, main(&p), 100), Err(NO_ROOM));
         assert!(p.add_media(102, main(&p), 1000).is_err());
+    }
+
+    #[test]
+    fn copies_find_room() {
+        let mut p = sample();
+        let (a, b) = (p.append(100).unwrap(), p.append(101).unwrap());
+        let song = p.append(102).unwrap();
+        let held: Vec<(Id, TrackKind, Clip)> =
+            [a, song].iter().map(|id| (p.track_of(*id).unwrap().id, p.track_of(*id).unwrap().kind, p.clip(*id).unwrap().clone())).collect();
+        // over the clips already there: the picture goes over the main track, the sound on a new sound track
+        let tracks = p.tracks.len();
+        let made = p.paste(&held, 60);
+        assert_eq!(made.len(), 2);
+        assert_eq!((p.track_of(made[0]).unwrap().kind, p.clip(made[0]).unwrap().start), (TrackKind::Overlay, 60));
+        assert_eq!((p.track_of(made[1]).unwrap().kind, p.clip(made[1]).unwrap().start), (TrackKind::Audio, 60));
+        assert_eq!(p.tracks.len(), tracks + 1);
+        // where there is room: on their own tracks
+        let made = p.paste(&held, 5000);
+        assert_eq!(p.track_of(made[0]).unwrap().id, held[0].0);
+        assert_eq!(p.track_of(made[1]).unwrap().id, held[1].0);
+        // a second copy right after: the photo moves on by its length
+        let twin = p.duplicate(&[a]);
+        assert_eq!((p.clip(twin[0]).unwrap().start, p.clip(twin[0]).unwrap().len, p.clip(b).unwrap().start), (300, 300, 600));
+        assert!(p.tracks.iter().all(|t| t.clips.windows(2).all(|w| w[0].end() <= w[1].start)), "no overlap");
+        assert!(p.duplicate(&[]).is_empty());
     }
 
     #[test]
@@ -1174,6 +1343,64 @@ pub mod tests {
         assert_eq!(layers.len(), 2);
     }
 
+    /// A transition never lasts longer than the clips it joins, and goes when they no longer touch, whatever made them
+    /// shorter: an edge moved, a cut, a new speed.
+    #[test]
+    fn a_transition_fits_the_clips_it_joins() {
+        let mut p = sample();
+        let a = p.append(100).unwrap();
+        let b = p.append(100).unwrap();
+        let len = |p: &Project| p.clip(b).unwrap().trans.map(|t| t.len);
+        p.set_transition(b, Some(Transition { kind: TransKind::Crossfade, len: 60 })).unwrap();
+        // the cut leaves 20 frames before it
+        let start = p.clip(b).unwrap().start;
+        p.split(start - 20, Some(&[a]));
+        assert_eq!(len(&p), Some(20));
+        p.set_speed(b, 10.0);
+        let mut q = p.clone();
+        let mut c = p.clip(b).unwrap().clone();
+        assert_eq!(len(&p), Some(20.min(c.len)));
+        q.trim_end(b, start + 6);
+        assert_eq!(len(&q), Some(6));
+        c.start += 1;
+        q.trim_start(b, c.start);
+        assert_eq!(len(&q), None, "they no longer touch");
+    }
+
+    /// A voice goes on a sound track that is free there, else on a new one; its media comes with it.
+    #[test]
+    fn a_voice_finds_its_place() {
+        let mut p = sample();
+        let voice = || Media { kind: MediaKind::Audio, duration: 2.0, has_audio: true, ..Media::default() };
+        let n = p.tracks.len();
+        let (m, a) = p.add_voice(voice(), 0.1, 30, 57);
+        let (_, b) = p.add_voice(voice(), 0.0, 60, 60);
+        assert_eq!(p.media(m).unwrap().duration, 2.0);
+        assert_eq!((p.clip(a).unwrap().start, p.clip(b).unwrap().start, p.tracks.len()), (30, 60, n + 1));
+        let (ta, tb) = (p.find(a).unwrap().0, p.find(b).unwrap().0);
+        assert!(tb == ta + 1 && p.tracks[tb].kind == TrackKind::Audio);
+    }
+
+    /// The movement of a photo goes on as if nothing was cut when a part of the edit is played.
+    #[test]
+    fn a_movement_is_the_same_in_a_part_of_the_edit() {
+        let mut p = sample();
+        let a = p.append(101).unwrap();
+        p.clip_mut(a).unwrap().motion = Motion::In;
+        assert_eq!(p.motion_at(a, 0), [0.0, 0.0, 1.0]);
+        let s = p.sub_range(40, 70);
+        for f in [0, 12, 29] {
+            assert_eq!(s.motion_at(a, f), p.motion_at(a, f + 40));
+        }
+        // it never shows anything outside the picture
+        for m in Motion::ALL {
+            for k in [0.0, 0.3, 1.0] {
+                let [x, y, size] = m.at(k);
+                assert!(x >= -1e-9 && y >= -1e-9 && x + size <= 1.0 + 1e-9 && y + size <= 1.0 + 1e-9, "{m:?} {k}");
+            }
+        }
+    }
+
     #[test]
     fn sub_range_starts_at_zero() {
         let mut p = sample();
@@ -1304,6 +1531,7 @@ pub mod tests {
 
     #[test]
     fn times() {
+        assert_eq!((length(4.24), length(59.96), length(65.0)), ("4.2 s".to_string(), "1:00".to_string(), "1:05".to_string()));
         assert_eq!(timecode(30 * 65 + 12, 30), "00:01:05:12");
         assert_eq!(clock(65.4), "1:05");
         assert_eq!(clock(3725.0), "1:02:05");

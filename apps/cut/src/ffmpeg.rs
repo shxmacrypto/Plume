@@ -4,7 +4,7 @@
 
 use crate::{
     model::{Media, MediaKind},
-    tools,
+    source, tools,
 };
 use serde_json::Value;
 use std::{
@@ -107,6 +107,13 @@ pub fn parse_probe(json: &str, picture: bool) -> Result<Media, String> {
 }
 
 pub fn probe(file: &Path) -> Result<Media, String> {
+    // a picture made for FFmpeg (turned, HEIC…): its size is the one that counts
+    if is_picture(file) {
+        source::look(file)?;
+        if let Some((width, height)) = source::of(file).and_then(|s| s.size) {
+            return Ok(Media { path: file.to_path_buf(), kind: MediaKind::Image, width, height, ..Media::default() });
+        }
+    }
     let out = command(&tools::ffprobe())
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(file)
@@ -118,9 +125,19 @@ pub fn probe(file: &Path) -> Result<Media, String> {
         let e = String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("").to_string();
         return Err(if e.is_empty() { "Not a video, picture or sound".into() } else { e });
     }
-    let mut m = parse_probe(&String::from_utf8_lossy(&out.stdout), is_picture(file))?;
+    let json = String::from_utf8_lossy(&out.stdout);
+    let mut m = parse_probe(&json, is_picture(file))?;
     m.path = file.to_path_buf();
+    if m.kind == MediaKind::Video {
+        source::film(file, hdr_of(&json));
+    }
     Ok(m)
+}
+
+/// How the light of a film is coded, from ffprobe's JSON.
+fn hdr_of(json: &str) -> Option<source::Hdr> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    v["streams"].as_array()?.iter().find_map(|s| source::Hdr::from_transfer(s["color_transfer"].as_str()?))
 }
 
 // ───────────────────────── frames ─────────────────────────
@@ -148,10 +165,11 @@ pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> {
     if !is_picture(file) {
         c.args(["-ss", &crate::render::n(secs.max(0.0))]);
     }
+    let tone = source::hdr(file).map_or(String::new(), |h| format!(",{}", h.filter()));
     let out = c
         .arg("-i")
-        .arg(file)
-        .args(["-frames:v", "1", "-an", "-vf", &format!("scale={w}:{h}:flags=bilinear"), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
+        .arg(source::input(file))
+        .args(["-frames:v", "1", "-an", "-vf", &format!("scale={w}:{h}:flags=bilinear{tone}"), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
@@ -171,9 +189,10 @@ pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, w: u32
         let every = (duration / count.max(1) as f64).max(0.05);
         format!("fps=1/{},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", crate::render::n(every))
     };
+    let vf = source::hdr(file).map_or(vf.clone(), |h| format!("{vf},{}", h.filter()));
     let out = c
         .arg("-i")
-        .arg(file)
+        .arg(source::input(file))
         .args(["-an", "-vf", &vf, "-frames:v", &count.max(1).to_string(), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -316,24 +335,7 @@ pub fn last_error(stderr: &str) -> String {
 
 /// Runs FFmpeg in `dir`; `at` gets the seconds written.
 pub fn run(args: &[String], dir: &Path, ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> {
-    if ctl.cancelled() {
-        return Err(CANCELLED.into());
-    }
-    let mut child = command(&tools::ffmpeg()).args(args).current_dir(dir).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let out = child.stdout.take();
-    let err = child.stderr.take();
-    let errors = std::thread::spawn(move || {
-        let mut s = String::new();
-        if let Some(mut e) = err {
-            let _ = e.read_to_string(&mut s);
-        }
-        s
-    });
-    *ctl.child.lock().unwrap() = Some(child);
-    if ctl.cancelled() {
-        ctl.cancel();
-    }
-    if let Some(out) = out {
+    start(args, dir, ctl, &mut |out| {
         let mut t = 0.0;
         for line in BufReader::new(out).lines() {
             let Ok(line) = line else { break };
@@ -341,6 +343,39 @@ pub fn run(args: &[String], dir: &Path, ctl: &Ctl, at: &mut dyn FnMut(f64)) -> R
                 at(t);
             }
         }
+    })
+}
+
+/// Runs FFmpeg in `dir`: what it writes on its standard output.
+pub fn output(args: &[String], dir: &Path, ctl: &Ctl) -> Result<Vec<u8>, String> {
+    let mut all = Vec::new();
+    start(args, dir, ctl, &mut |mut out| {
+        let _ = out.read_to_end(&mut all);
+    })?;
+    Ok(all)
+}
+
+/// Runs FFmpeg in `dir`; `read` takes its standard output to the end.
+fn start(args: &[String], dir: &Path, ctl: &Ctl, read: &mut dyn FnMut(std::process::ChildStdout)) -> Result<(), String> {
+    if ctl.cancelled() {
+        return Err(CANCELLED.into());
+    }
+    let mut child = command(&tools::ffmpeg()).args(args).current_dir(dir).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let out = child.stdout.take();
+    let err = child.stderr.take();
+    let errors = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        if let Some(mut e) = err {
+            let _ = e.read_to_end(&mut s);
+        }
+        String::from_utf8_lossy(&s).into_owned()
+    });
+    *ctl.child.lock().unwrap() = Some(child);
+    if ctl.cancelled() {
+        ctl.cancel();
+    }
+    if let Some(out) = out {
+        read(out);
     }
     let status = ctl.child.lock().unwrap().take().map(|mut c| c.wait());
     let stderr = errors.join().unwrap_or_default();

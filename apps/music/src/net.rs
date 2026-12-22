@@ -110,9 +110,11 @@ fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Op
             all.push_str("\r\n");
         }
         let wh: Vec<u16> = all.encode_utf16().collect();
+        // (no header: no pointer at all, WinINet would read behind it)
+        let heads = (!wh.is_empty()).then_some(&wh[..]);
         let sent = match body {
-            Some(b) => HttpSendRequestW(req.0, Some(&wh), Some(b.as_ptr() as *const _), b.len() as u32),
-            None => HttpSendRequestW(req.0, Some(&wh), None, 0),
+            Some(b) => HttpSendRequestW(req.0, heads, Some(b.as_ptr() as *const _), b.len() as u32),
+            None => HttpSendRequestW(req.0, heads, None, 0),
         };
         sent.map_err(|e| format!("request failed: {}", e.message()))?;
         let (mut status, mut len) = (0u32, 4u32);
@@ -135,6 +137,52 @@ pub fn get_tool(url: &str) -> Result<Vec<u8>, String> {
     match request_max("GET", url, &["Accept: */*"], None, MAX_TOOL)? {
         (200, b) => Ok(b),
         (s, _) => Err(format!("HTTP {s}")),
+    }
+}
+
+/// `get_tool` that reports its progress (0..1, when the server gives the size) and refuses a download cut short
+/// (fewer bytes than announced): Plume Suite shows it on the app's card ("Getting FFmpeg… 45 %").
+pub fn get_tool_progress(url: &str, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> {
+    unsafe {
+        let net = H(InternetOpenW(&HSTRING::from(UA), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0));
+        if net.0.is_null() {
+            return Err("network unavailable".into());
+        }
+        for opt in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] {
+            let ms = 30_000u32;
+            let _ = InternetSetOptionW(Some(net.0 as *const _), opt, Some(&ms as *const u32 as *const _), 4);
+        }
+        let flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_COOKIES;
+        let req = H(InternetOpenUrlW(net.0, &HSTRING::from(url), None, flags, None));
+        if req.0.is_null() {
+            return Err("cannot reach the download server".into());
+        }
+        let (mut status, mut len) = (0u32, 4u32);
+        let _ = HttpQueryInfoW(req.0, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut status as *mut u32 as _), &mut len, None);
+        if status != 200 {
+            return Err(format!("HTTP {status}"));
+        }
+        let (mut total, mut len) = (0u32, 4u32);
+        let _ = HttpQueryInfoW(req.0, HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER, Some(&mut total as *mut u32 as _), &mut len, None);
+        let (mut out, mut buf) = (Vec::with_capacity(total as usize), vec![0u8; 256 * 1024]);
+        loop {
+            let mut n = 0u32;
+            InternetReadFile(req.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut n).map_err(|e| e.message().to_string())?;
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n as usize]);
+            if out.len() > MAX_TOOL {
+                return Err("download too large".into());
+            }
+            if total > 0 {
+                progress((out.len() as f32 / total as f32).min(1.0));
+            }
+        }
+        if total > 0 && out.len() < total as usize {
+            return Err("download cut short".into());
+        }
+        Ok(out)
     }
 }
 
@@ -174,6 +222,13 @@ pub fn enc(q: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Nobody answers there; and nothing is sent beside the question itself.
+    #[test]
+    fn a_question_without_headers() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert!(super::request("GET", &format!("http://127.0.0.1:{port}/"), &[], None).is_err());
+    }
+
     #[test]
     fn escapes() {
         assert_eq!(super::enc("a b&é"), "a%20b%26%C3%A9");

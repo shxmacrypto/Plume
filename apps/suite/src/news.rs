@@ -669,7 +669,7 @@ pub fn load(version: &str, since: Option<&str>, dark: bool, on: &mut dyn FnMut(P
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        clean(&folder(), &[version, plume_update::VERSION]);
+        clean(&folder(), &[version, plume_update::SUITE_VERSION]);
         load_from(&folder().join(version), version, since, dark, on);
     }
     on(Part::End);

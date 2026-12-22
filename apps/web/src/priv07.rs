@@ -35,10 +35,15 @@ pub fn doh_config(c: &Value) -> Option<(&'static str, String)> {
 /// lu au démarrage du moteur), seulement s'il change. Désactivé → réglage retiré (défaut du moteur).
 pub fn doh_prefs(dir: &std::path::Path, c: &Value) {
     let p = dir.join("EBWebView").join("Local State");
-    let mut st: Value = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}));
-    if !st.is_object() {
-        return; // fichier illisible : on n'y touche pas
-    }
+    // the engine keeps the key of its cookies and saved passwords in this file: written only when it was read whole
+    let mut st = match store::bytes(&p) {
+        store::Found::Good(b) => match store::parse(&b).filter(Value::is_object) {
+            Some(v) => v,
+            None => return,
+        },
+        store::Found::Absent => json!({}),
+        _ => return,
+    };
     let want = doh_config(c).map(|(m, t)| json!({"mode": m, "templates": t}));
     let cur = st.get("dns_over_https").cloned();
     match want {
@@ -49,14 +54,12 @@ pub fn doh_prefs(dir: &std::path::Path, c: &Value) {
         _ => return,
     }
     let _ = std::fs::create_dir_all(p.parent().unwrap());
-    let tmp = p.with_extension("plume-tmp");
-    if std::fs::write(&tmp, st.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, &p);
-    }
+    store::write(&p, st.to_string().as_bytes());
 }
 
 /// Pompe les messages de la fenêtre en attendant `n` réponses de WebView2 (au plus jusqu'à `deadline`).
-fn pump_until(rx: &mpsc::Receiver<()>, n: usize, deadline: Instant) {
+/// Renvoie true si toutes sont arrivées.
+fn pump_until(rx: &mpsc::Receiver<()>, n: usize, deadline: Instant) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
     let mut got = 0;
     let mut msg = MSG::default();
@@ -72,6 +75,24 @@ fn pump_until(rx: &mpsc::Receiver<()>, n: usize, deadline: Instant) {
         }
         std::thread::sleep(Duration::from_millis(4));
     }
+    while rx.try_recv().is_ok() {
+        got += 1;
+    }
+    got >= n
+}
+
+/// Effacement à la fermeture qui n'a pas pu finir : refait au démarrage suivant, avant toute page.
+const PENDING: &str = "clear-pending.json";
+
+/// Les conteneurs dont le profil existe sur le disque : leurs cookies sont effacés même sans onglet ouvert
+/// (cookies des sessions précédentes compris). `exists(id)` dit si le dossier du profil `plume-c<id>` existe.
+pub fn clear_conts(cfg: &Value, exists: impl Fn(u32) -> bool) -> Vec<u32> {
+    cfg["contList"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_u64()).map(|i| i as u32).filter(|i| *i > 0 && exists(*i)).collect()
+}
+
+/// Le dossier WebView2 du profil d'un conteneur.
+fn cont_profile_exists(id: u32) -> bool {
+    setup::data_dir().join("EBWebView").join(format!("WV2Profile_plume-c{id}")).is_dir()
 }
 
 const STORAGE: &str = "local_storage,indexeddb,websql,service_workers,cache_storage,file_systems,shader_cache";
@@ -241,8 +262,7 @@ impl App {
     /// Une WebView vivante par profil : l'interface pour le profil par défaut, un onglet pour chaque conteneur.
     pub fn profile_views(&self) -> Vec<(u32, ICoreWebView2)> {
         let mut out = vec![(0, self.ui.webview())];
-        let all = self.tabs.iter().chain(self.others.iter().flat_map(|w| w.tabs.iter())).chain(self.x.stash.iter().flat_map(|s| s.1.iter()));
-        for t in all {
+        for t in self.every_tab() {
             if t.cont > 0
                 && !t.private
                 && !out.iter().any(|(c, _)| *c == t.cont)
@@ -255,39 +275,176 @@ impl App {
     }
 
     pub fn clear_on_exit(&mut self) {
-        let c = &self.cfg;
-        if c["clearExit"] != true {
+        if self.cfg["clearExit"] != true {
             return;
         }
+        self.window.set_visible(false); // la fenêtre disparaît tout de suite
+        let plan = self.clear_plan();
+        self.clear_now(&plan);
+    }
+
+    /// Ce que l'effacement à la fermeture doit retirer du moteur ; l'historique de Plume est vidé ici même.
+    fn clear_plan(&mut self) -> Value {
+        let c = &self.cfg;
         let keep = strs(&c["clearKeep"]);
         let (ck, ca, hi, st) = (c["clrCookies"] == true, c["clrCache"] == true, c["clrHist"] == true, c["clrStorage"] == true);
-        self.window.set_visible(false); // la fenêtre disparaît tout de suite
+        // sites encore ouverts
+        let open: Vec<(u32, String)> =
+            self.every_tab().filter(|t| !t.private && t.url.starts_with("http")).map(|t| (t.cont, import::host_of(&t.url))).collect();
         if hi {
             self.history.retain(|h| kept(&keep, &import::host_of(h["u"].as_str().unwrap_or(""))));
             self.closed.clear();
+            store::forget_backup();
         }
-        // sites encore ouverts
-        let open: Vec<(u32, String)> = self
-            .tabs
-            .iter()
-            .chain(self.others.iter().flat_map(|w| w.tabs.iter()))
-            .chain(self.x.stash.iter().flat_map(|s| s.1.iter()))
-            .filter(|t| !t.private && t.url.starts_with("http"))
-            .map(|t| (t.cont, import::host_of(&t.url)))
-            .collect();
         let mut sites: Vec<(u32, String)> = self.visited.iter().cloned().chain(open).filter(|(_, h)| !h.is_empty() && !kept(&keep, h)).collect();
         sites.sort();
         sites.dedup();
+        json!({"ck": ck, "ca": ca, "hi": hi && keep.is_empty(), "st": st, "keep": keep, "sites": sites,
+               "conts": clear_conts(&self.cfg, cont_profile_exists)})
+    }
+
+    /// Plume Web did not close itself last time: what "clear when Plume closes" had to remove is removed now, before
+    /// any page is loaded.
+    pub fn clear_after_fall(&mut self) {
+        if self.cfg["clearExit"] == true {
+            let plan = self.clear_plan();
+            self.clear_now(&plan);
+        }
+    }
+
+    /// Windows closes the session: everything is on the disk within the moment it leaves; what must be cleared from
+    /// the engine is written down for the next start.
+    pub fn session_ends(&mut self) {
+        if self.cfg["clearExit"] == true {
+            let (history, closed) = (self.history.clone(), self.closed.clone());
+            let plan = self.clear_plan();
+            tabs07::save_json(PENDING, &plan);
+            self.save();
+            (self.history, self.closed) = (history, closed);
+        } else {
+            self.save();
+        }
+        self.ending = true; // (nothing else is saved over it, unless Windows stays)
+    }
+
+    /// Another program refused the shutdown: Plume Web goes on as before.
+    pub fn session_goes_on(&mut self) {
+        if std::mem::take(&mut self.ending) {
+            let _ = std::fs::remove_file(tabs07::data_file(PENDING));
+            self.save();
+        }
+    }
+
+    /// "Clear browsing data": cookies, cache and the data of sites, of the normal profile and of every container.
+    pub fn clear_everything(&mut self) {
+        self.history.clear();
+        self.closed.clear();
+        self.visited.clear();
+        store::forget_backup();
+        self.save();
+        self.push_lists();
+        let done = self.run_clear(&json!({"all": true, "conts": clear_conts(&self.cfg, cont_profile_exists)}));
+        self.toast(if done { "cleared" } else { "si-err" });
+    }
+
+    fn clear_now(&mut self, plan: &Value) {
+        if self.run_clear(plan) {
+            let _ = std::fs::remove_file(tabs07::data_file(PENDING));
+        } else {
+            tabs07::save_json(PENDING, plan);
+        }
+    }
+
+    /// Au démarrage, avant toute page : un effacement à la fermeture qui n'avait pas fini est refait.
+    pub fn clear_pending(&mut self) {
+        let mut plan = tabs07::load_json(PENDING, Value::Null);
+        if !plan.is_object() {
+            return;
+        }
+        // (un conteneur supprimé depuis n'a plus de profil : cont_gc l'a effacé)
+        let conts: Vec<u32> = plan["conts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_u64())
+            .map(|c| c as u32)
+            .filter(|c| self.cont_ok_any(*c) && cont_profile_exists(*c))
+            .collect();
+        plan["conts"] = json!(conts);
+        if self.run_clear(&plan) {
+            let _ = std::fs::remove_file(tabs07::data_file(PENDING));
+        }
+    }
+
+    /// Le conteneur est encore dans la liste (activés ou non).
+    fn cont_ok_any(&self, id: u32) -> bool {
+        self.conts().iter().any(|c| c["id"] == id)
+    }
+
+    /// Efface ce que `plan` décrit dans le profil normal et dans chaque conteneur ; une vue cachée sert au conteneur
+    /// qui n'a aucun onglet ouvert. True si tout a répondu dans le temps imparti (2,5 s).
+    fn run_clear(&mut self, plan: &Value) -> bool {
+        let keep = strs(&plan["keep"]);
+        let (ck, ca, hi, st) = (plan["ck"] == true, plan["ca"] == true, plan["hi"] == true, plan["st"] == true);
+        let sites: Vec<(u32, String)> =
+            plan["sites"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_u64()? as u32, x[1].as_str()?.to_string()))).collect();
+        let mut views = self.profile_views();
+        let mut hidden: Vec<WebView> = vec![];
+        let mut failed = false;
+        for c in plan["conts"].as_array().into_iter().flatten().filter_map(|c| c.as_u64()).map(|c| c as u32) {
+            if views.iter().any(|(v, _)| *v == c) {
+                continue;
+            }
+            let rect = Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(1u32, 1u32).into() };
+            let built = WebViewBuilder::new()
+                .with_environment(self.env.clone())
+                .with_profile_name(format!("plume-c{c}"))
+                .with_url("about:blank")
+                .with_bounds(rect)
+                .with_visible(false)
+                .build_as_child(&self.window);
+            match built {
+                Ok(v) => {
+                    views.push((c, v.webview()));
+                    hidden.push(v);
+                }
+                // the others are still cleared; this one again at the next start
+                Err(_) => failed = true,
+            }
+        }
         let (tx, rx) = mpsc::channel();
         let mut n = 0;
-        for (cont, w) in self.profile_views() {
+        let everything = plan["all"] == true;
+        for (cont, w) in views {
             unsafe {
-                if ck && drop_cookies(&w, "", keep.clone(), Some(tx.clone())) {
-                    n += 1;
+                if everything {
+                    let p2 = w.cast::<ICoreWebView2_13>().ok().and_then(|w| w.Profile().ok()).and_then(|p| p.cast::<ICoreWebView2Profile2>().ok());
+                    let tx = tx.clone();
+                    let started = p2.is_some_and(|p2| {
+                        p2.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
+                            if r.is_ok() {
+                                let _ = tx.send(());
+                            }
+                            Ok(())
+                        })))
+                        .is_ok()
+                    });
+                    n += started as usize;
+                    failed |= !started;
+                    continue;
+                }
+                if ck {
+                    if drop_cookies(&w, "", keep.clone(), Some(tx.clone())) {
+                        n += 1;
+                    } else {
+                        failed = true;
+                    }
                 }
                 if st {
                     for (_, h) in sites.iter().filter(|(c, _)| *c == cont) {
-                        n += drop_storage(&w, h, Some(tx.clone()));
+                        let k = drop_storage(&w, h, Some(tx.clone()));
+                        n += k;
+                        failed |= k < 2;
                     }
                 }
                 // cache (pas de détail par site) et historique interne de WebView2
@@ -295,26 +452,31 @@ impl App {
                 if ca {
                     kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0;
                 }
-                if hi && keep.is_empty() {
+                if hi {
                     kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0;
                 }
                 if kinds != 0 {
                     let p2 = w.cast::<ICoreWebView2_13>().ok().and_then(|w| w.Profile().ok()).and_then(|p| p.cast::<ICoreWebView2Profile2>().ok());
-                    if let Some(p2) = p2 {
+                    let started = p2.is_some_and(|p2| {
                         let tx = tx.clone();
-                        let r = p2.ClearBrowsingData(
+                        p2.ClearBrowsingData(
                             COREWEBVIEW2_BROWSING_DATA_KINDS(kinds),
                             &ClearBrowsingDataCompletedHandler::create(Box::new(move |_| {
                                 let _ = tx.send(());
                                 Ok(())
                             })),
-                        );
-                        n += r.is_ok() as usize;
-                    }
+                        )
+                        .is_ok()
+                    });
+                    n += started as usize;
+                    failed |= !started;
                 }
             }
         }
-        pump_until(&rx, n, Instant::now() + Duration::from_millis(2500));
+        drop(tx);
+        let all = pump_until(&rx, n, Instant::now() + Duration::from_millis(if everything { 10_000 } else { 2500 }));
+        drop(hidden);
+        all && !failed
     }
 
     /// Mode « dernier onglet du site » : le site est oublié dès que son dernier onglet se ferme.
@@ -328,8 +490,7 @@ impl App {
         if kept(&keep, &h) {
             return;
         }
-        let same = |x: &Tab| x.cont == t.cont && import::host_of(&x.url) == h;
-        if self.tabs.iter().any(same) || self.others.iter().any(|w| w.tabs.iter().any(same)) || self.x.stash.iter().any(|s| s.1.iter().any(same)) {
+        if self.every_tab().any(|x| x.cont == t.cont && import::host_of(&x.url) == h) {
             return;
         }
         let w = self.profile_views().into_iter().find(|(c, _)| *c == t.cont).map(|x| x.1).or_else(|| t.view.as_ref().map(|v| v.webview()));
@@ -424,7 +585,7 @@ impl App {
     /// Vérifie tout le coffre auprès de Have I Been Pwned (k-anonymat), hors du fil de l'interface.
     pub fn pw_hibp_all(&self) {
         if self.cfg["hibp"] != true || !self.vault.unlocked() {
-            return;
+            return self.js("pwBreach(null)"); // le bouton ne reste pas « en cours »
         }
         let pws: Vec<String> = self.vault.items.iter().map(|x| str_of(&x["p"])).collect();
         let p = self.proxy.clone();
@@ -574,6 +735,14 @@ mod tests {
         assert!(kept(&k, "example.com") && kept(&k, ".example.com") && kept(&k, "mail.example.com") && kept(&k, "bank.fr"));
         assert!(kept(&["localhost".to_string()], "localhost:4820"));
         assert!(!kept(&k, "notexample.com") && !kept(&k, "example.org") && !kept(&[], "example.com"));
+    }
+
+    /// Clearing at exit covers every container whose profile exists, not only those with a page open now.
+    #[test]
+    fn clearing_covers_every_container_that_exists() {
+        let cfg = json!({"contList": [{"id": 1, "name": "Work"}, {"id": 2, "name": "Bank"}, {"id": 3, "name": "Never used"}]});
+        assert_eq!(clear_conts(&cfg, |i| i != 3), vec![1, 2]);
+        assert!(clear_conts(&json!({}), |_| true).is_empty());
     }
 
     #[test]

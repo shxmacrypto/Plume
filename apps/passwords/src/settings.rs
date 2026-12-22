@@ -45,6 +45,9 @@ pub struct Settings {
     /// Closing the window keeps Plume Passwords near the clock (auto-type keeps working).
     pub keep_running: bool,
     pub generator: GenOptions,
+    /// The file on disk could be neither read nor moved aside (another program holds it): it is not written over.
+    #[serde(skip)]
+    pub hold: bool,
 }
 
 impl Default for Settings {
@@ -60,23 +63,99 @@ impl Default for Settings {
             autotype_enter: false,
             keep_running: true,
             generator: GenOptions::default(),
+            hold: false,
         }
     }
 }
 
 impl Settings {
-    fn file() -> PathBuf {
-        data_dir().join("settings.json")
-    }
     pub fn load() -> Settings {
-        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        Self::load_in(&data_dir())
     }
-    pub fn save(&self) {
-        if let Ok(b) = serde_json::to_vec_pretty(self) {
-            let _ = crate::vault::write_atomic(&Self::file(), &b);
+
+    /// The settings of `dir`. A file that is there but cannot be read or understood is moved aside
+    /// (`settings.json.bad`, `.bad2`…) before the defaults take over, so the next save does not write over it; if it
+    /// cannot even be moved, nothing is saved this session (`hold`).
+    pub fn load_in(dir: &std::path::Path) -> Settings {
+        let path = dir.join("settings.json");
+        match std::fs::read(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+            r => r.ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| {
+                let mut moved = false;
+                for n in 1..100 {
+                    let aside = dir.join(if n == 1 { "settings.json.bad".to_string() } else { format!("settings.json.bad{n}") });
+                    if !aside.exists() {
+                        moved = std::fs::rename(&path, aside).is_ok();
+                        break;
+                    }
+                }
+                Settings { hold: !moved, ..Settings::default() }
+            }),
         }
     }
-    pub fn hotkey(&self) -> (&'static str, u32, u32) {
-        HOTKEYS[self.hotkey.min(HOTKEYS.len() - 1)]
+
+    pub fn save(&self) {
+        self.save_in(&data_dir());
+    }
+
+    pub fn save_in(&self, dir: &std::path::Path) {
+        if self.hold {
+            return;
+        }
+        if let Ok(b) = serde_json::to_vec_pretty(self) {
+            let _ = crate::vault::write_atomic(&dir.join("settings.json"), &b);
+        }
+    }
+}
+
+/// The shortcut used for the one chosen (`want`, an index of HOTKEYS): the same, or, when it writes a character on one of
+/// the person's keyboards (Ctrl+Alt is AltGr: "ą" on a Polish one), the first that writes none, and that character.
+/// `writes`: what Ctrl+Alt with this key writes.
+pub fn free_hotkey(want: usize, writes: impl Fn(u16) -> Option<char>) -> (usize, Option<char>) {
+    let taken = |i: usize| {
+        let (_, mods, vk) = HOTKEYS[i];
+        if mods & 3 == 3 { writes(vk as u16) } else { None }
+    };
+    let want = want.min(HOTKEYS.len() - 1);
+    match taken(want) {
+        None => (want, None),
+        Some(c) => ((0..HOTKEYS.len()).find(|&i| taken(i).is_none()).unwrap_or(want), Some(c)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a Polish or US-International keyboard, Ctrl+Alt+A writes a letter: it is left to the keyboard.
+    #[test]
+    fn a_shortcut_that_writes_a_letter_is_not_taken() {
+        let polish = |vk: u16| (vk == b'A' as u16).then_some('ą');
+        assert_eq!(free_hotkey(0, polish), (1, Some('ą')));
+        assert_eq!(free_hotkey(2, polish), (2, None));
+        assert_eq!(free_hotkey(1, |_| Some('x')), (1, None));
+        assert_eq!(free_hotkey(99, |_| None), (2, None));
+    }
+
+    /// A settings file that cannot be read (damaged, or edited by hand with a mistake) is kept aside, never written
+    /// over by the defaults at the next save.
+    #[test]
+    fn damaged_settings_are_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("plume-passwords-test-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let damaged = br#"{"autolock_min": 60, "hotkey": 2, "keep_runn"#;
+        std::fs::write(dir.join("settings.json"), damaged).unwrap();
+        let s = Settings::load_in(&dir);
+        s.save_in(&dir);
+        let aside = std::fs::read(dir.join("settings.json.bad")).ok();
+        // a good file is read as it is
+        let mine = Settings { autolock_min: 60, ..Settings::default() };
+        mine.save_in(&dir);
+        let again = Settings::load_in(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(s, Settings::default());
+        assert_eq!(aside.as_deref(), Some(&damaged[..]), "the damaged settings were written over");
+        assert_eq!(again, mine);
     }
 }

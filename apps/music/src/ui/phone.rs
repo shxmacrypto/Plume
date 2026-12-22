@@ -1,13 +1,17 @@
 //! Settings > Phone: the switch of the phone link (crate::link), its QR code, the question "Link this phone?", the
 //! linked phones with Remove, and a status line. The link itself runs on its own threads and tells this window.
 
-use super::{App, Hit, View, with_app};
+use super::{
+    App, Hit, View,
+    settings_view::{Ctl, SetBtn, SetRow},
+    with_app,
+};
 use crate::{
     i18n::{fill, tr},
     link::{self, Note, Status},
     yt,
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, Font, Rect, parts::BTN_H, rect};
 use std::{
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
@@ -27,18 +31,22 @@ pub struct PhoneUi {
     sleep: Option<(Option<u32>, Instant)>,
 }
 
-/// YYYY-MM-DD of a moment (seconds since 1970, UTC).
+/// YYYY-MM-DD of a moment (seconds since 1970), in the PC's time zone.
 fn day(secs: u64) -> String {
-    let z = (secs / 86_400) as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
+    use windows::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    };
+    let t = secs.saturating_add(11_644_473_600).saturating_mul(10_000_000);
+    let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+    let (mut utc, mut loc) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe {
+        let _ = FileTimeToSystemTime(&ft, &mut utc);
+        if SystemTimeToTzSpecificLocalTime(None, &utc, &mut loc).is_err() {
+            loc = utc;
+        }
+    }
+    format!("{:04}-{:02}-{:02}", loc.wYear, loc.wMonth, loc.wDay)
 }
 
 fn qr_modules(text: &str) -> Option<(Vec<bool>, usize)> {
@@ -157,88 +165,80 @@ impl App {
         }
         let mut y = self.group(c, x, y, w, tr("Phone"));
         let on = self.phone.svc.is_some();
-        let r = self.row(c, x, y, w, tr("Your music on your phone"), tr("Off by default. Works while Plume Music is open on this PC."));
-        self.toggle(c, r, on, "phone");
-        y += r.h + 1.0;
+        let mut rows = vec![SetRow::new(
+            tr("Your music on your phone"),
+            tr("Off by default. Works while Plume Music is open on this PC."),
+            Ctl::Toggle(Hit::Toggle("phone"), on),
+        )];
         if on {
-            let r = self.row(c, x, y, w, tr("Keep serving my phone when I close Plume Music"), "");
-            let keep = self.phone.keep;
-            self.toggle(c, r, keep, "phone_keep");
-            y += r.h + 1.0;
             // (said in full, on as many lines as it needs)
-            y = self.phone_note_line(
-                c,
-                x,
-                y - 8.0,
-                w,
-                tr("Plume Music then waits near the clock, silent. The PC must be on, not asleep, with Plume Music started."),
-            );
+            let mut note = tr("Plume Music then waits near the clock, silent. The PC must be on, not asleep, with Plume Music started.").to_string();
             if let Some(m) = self.phone_sleep() {
-                y = self.phone_note_line(c, x, y, w, &fill(tr("This PC goes to sleep after {n} minutes: your phone cannot reach it then."), &[&m.to_string()]));
+                note.push(' ');
+                note.push_str(&fill(tr("This PC goes to sleep after {n} minutes: your phone cannot reach it then."), &[&m.to_string()]));
+            }
+            rows.push(SetRow::new(tr("Keep serving my phone when I close Plume Music"), note, Ctl::Toggle(Hit::Toggle("phone_keep"), self.phone.keep)));
+        }
+        let status = self.phone_status();
+        let view = self.phone.svc.as_ref().map(|s| s.view());
+        let mut qr = None;
+        if let Some(v) = &view {
+            rows.push(SetRow::new(tr("Status"), status, Ctl::None));
+            if let Some(name) = &v.ask {
+                rows.push(SetRow::new(
+                    fill(tr("Link this phone? {name}"), &[name]),
+                    tr("Only if it is your phone, the one that just scanned the code."),
+                    Ctl::Buttons(vec![
+                        SetBtn::new(tr("No"), Hit::Action("phone_no")),
+                        SetBtn { primary: true, ..SetBtn::new(tr("Link"), Hit::Action("phone_yes")) },
+                    ]),
+                ));
+            } else if v.qr.is_some() {
+                qr = v.qr.clone();
+            } else {
+                rows.push(SetRow::new(
+                    tr("Link a phone"),
+                    tr("Shows a code to scan with your phone's camera."),
+                    Ctl::Buttons(vec![SetBtn { primary: true, ..SetBtn::new(tr("Link a phone"), Hit::Action("phone_qr")) }]),
+                ));
             }
         }
-        if let Some(svc) = &self.phone.svc {
-            let v = svc.view();
-            let status = self.phone_status();
-            // (a long status, such as "could not reach each other directly", goes on as many lines as it needs)
-            let sw = w * 0.7;
-            let th = c.text_height(&status, sw, Font::Small);
-            let h = (th + 28.0).max(48.0);
-            c.text(tr("Status"), rect(x, y, w * 0.3, 48.0), Font::Body, p.t1, Align::Left);
-            if th <= 20.0 {
-                c.text(&status, rect(x + w - sw, y, sw, 48.0), Font::Small, p.t2, Align::Right);
-            } else {
-                c.text_block(&status, rect(x + w - sw, y + 14.0, sw, th), Font::Small, p.t2);
+        y = self.set_card(c, x, y, w, rows);
+        if let Some((url, until)) = qr {
+            if self.phone.qr.as_ref().is_none_or(|q| q.0 != url)
+                && let Some((m, n)) = qr_modules(&url)
+            {
+                self.phone.qr = Some((url, m, n));
             }
-            c.hline(x, y + h, w, p.line);
-            y += h + 1.0;
-            if let Some(name) = &v.ask {
-                let q = fill(tr("Link this phone? {name}"), &[name]);
-                let r = self.row(c, x, y, w, &q, tr("Only if it is your phone, the one that just scanned the code."));
-                let nw = c.text_width(tr("No"), Font::BodyBold) + 32.0;
-                let yw = c.text_width(tr("Link"), Font::BodyBold) + 32.0;
-                self.pill(c, rect(r.right() - nw, r.y + 13.0, nw, 36.0), tr("No"), false, Hit::Action("phone_no"));
-                self.pill(c, rect(r.right() - nw - 8.0 - yw, r.y + 13.0, yw, 36.0), tr("Link"), true, Hit::Action("phone_yes"));
-                y += r.h + 1.0;
-            } else if let Some((url, until)) = &v.qr {
-                if self.phone.qr.as_ref().is_none_or(|q| q.0 != *url)
-                    && let Some((m, n)) = qr_modules(url)
-                {
-                    self.phone.qr = Some((url.clone(), m, n));
-                }
-                let left = until.saturating_duration_since(Instant::now()).as_secs();
-                let box_ = rect(x, y + 12.0, 220.0, 220.0);
-                self.paint_phone_qr(c, box_);
-                let tx = x + 240.0;
-                let cap = tr("Scan this code with your phone's camera. It works once, within 5 minutes.");
-                let ch = c.text_height(cap, w - 240.0, Font::Body).min(46.0);
-                c.text_block(cap, rect(tx, y + 20.0, w - 240.0, ch), Font::Body, p.t1);
-                c.text(
-                    &fill(tr("Time left: {m}:{s}"), &[&(left / 60).to_string(), &format!("{:02}", left % 60)]),
-                    rect(tx, y + 70.0, w - 240.0, 22.0),
-                    Font::Small,
-                    p.t3,
-                    Align::Left,
-                );
-                let cw = c.text_width(tr("Close"), Font::BodyBold) + 32.0;
-                self.pill(c, rect(tx, y + 104.0, cw, 36.0), tr("Close"), false, Hit::Action("phone_qr_close"));
-                c.hline(x, y + 244.0, w, p.line);
-                y += 245.0;
-            } else {
-                let r = self.row(c, x, y, w, tr("Link a phone"), tr("Shows a code to scan with your phone's camera."));
-                let bw = c.text_width(tr("Link a phone"), Font::BodyBold) + 32.0;
-                self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), tr("Link a phone"), true, Hit::Action("phone_qr"));
-                y += r.h + 1.0;
-            }
-            for (i, (_, name, added)) in v.phones.iter().enumerate() {
-                let r = self.row(c, x, y, w, name, &fill(tr("Linked: {date}"), &[&day(*added)]));
-                let bw = c.text_width(tr("Remove"), Font::BodyBold) + 32.0;
-                self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), tr("Remove"), false, Hit::Choice("phone_remove", i));
-                y += r.h + 1.0;
-            }
-            if !yt::have_ffmpeg() {
-                y = self.phone_note_line(c, x, y, w, tr("FFmpeg is not installed: songs your phone cannot play as they are will not be sent."));
-            }
+            let left = until.saturating_duration_since(Instant::now()).as_secs();
+            let card = rect(x, y + 12.0, w, 256.0);
+            self.panel_card(c, card);
+            self.paint_phone_qr(c, rect(card.x + 18.0, card.y + 18.0, 220.0, 220.0));
+            let (tx, tw) = (card.x + 262.0, w - 280.0);
+            let cap = tr("Scan this code with your phone's camera. It works once, within 5 minutes.");
+            let ch = c.text_height(cap, tw, Font::Body);
+            let ty = card.y + 26.0;
+            c.text_block(cap, rect(tx, ty, tw, ch), Font::Body, p.t1);
+            let time = fill(tr("Time left: {m}:{s}"), &[&(left / 60).to_string(), &format!("{:02}", left % 60)]);
+            c.text(&time, rect(tx, ty + ch + 8.0, tw, 22.0), Font::Small, p.t3, Align::Left);
+            let cw = c.btn_w(&Btn::new(tr("Close")));
+            self.pill(c, rect(tx, ty + ch + 44.0, cw, BTN_H), tr("Close"), false, Hit::Action("phone_qr_close"));
+            y = card.bottom();
+        }
+        let phones = view.map(|v| v.phones).unwrap_or_default();
+        if !phones.is_empty() {
+            let rows = phones
+                .iter()
+                .enumerate()
+                .map(|(i, (_, name, added))| {
+                    let when = fill(tr("Linked: {date}"), &[&day(*added)]);
+                    SetRow::new(name.clone(), when, Ctl::Buttons(vec![SetBtn::new(tr("Remove"), Hit::Choice("phone_remove", i))]))
+                })
+                .collect();
+            y = self.set_card(c, x, y + 12.0, w, rows);
+        }
+        if on && !yt::have_ffmpeg() {
+            y = self.phone_note_line(c, x, y, w, tr("FFmpeg is not installed: songs your phone cannot play as they are will not be sent."));
         }
         y = self.phone_note_line(
             c,
@@ -247,8 +247,7 @@ impl App {
             w,
             tr("Your phone asks, and this PC sends it the song straight, encrypted; a song received once plays on the phone even with the PC off and the screen locked."),
         );
-        y = self.phone_note_line(c, x, y, w, tr("The phone can only list and fetch your songs: it cannot change anything on this PC."));
-        y + 28.0
+        self.phone_note_line(c, x, y, w, tr("The phone can only list and fetch your songs: it cannot change anything on this PC."))
     }
 
     /// A small grey sentence, on as many lines as it needs.
@@ -407,9 +406,9 @@ pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::
 mod tests {
     #[test]
     fn days() {
-        assert_eq!(super::day(0), "1970-01-01");
-        assert_eq!(super::day(1_796_601_600), "2026-12-07");
-        assert_eq!(super::day(951_782_400), "2000-02-29");
+        // (around noon UTC: the same day in nearly every time zone)
+        assert_eq!(super::day(951_825_600), "2000-02-29");
+        assert_eq!(super::day(1_796_644_800), "2026-12-07");
     }
 
     #[test]

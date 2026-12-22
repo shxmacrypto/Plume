@@ -167,5 +167,21 @@
 "165": "Erinnerung: {}",
 "166": "Minimieren",
 "167": "Maximieren",
-"168": "Erste angezeigte Stunde"
+"168": "Erste angezeigte Stunde",
+"169": "Duplizieren",
+"170": "Welche Termine der Serie sollen geändert werden?",
+"171": "Welche Termine der Serie sollen gelöscht werden?",
+"172": "Diesen und alle folgenden",
+"173": "Termin verschoben",
+"174": "Termin gespeichert",
+"175": "Titel, Ort oder Notizen",
+"176": "Suche in den Terminen der angezeigten Kalender.",
+"177": "Kein Termin gefunden",
+"178": "Bevorstehend",
+"179": "Vergangen",
+"180": "Nicht gespeichert",
+"181": "Nicht gespeichert: Der Datenträger ist voll oder ein anderes Programm hält die Datei. Neuer Versuch…",
+"182": "Die letzten Änderungen konnten nicht auf den Datenträger geschrieben werden. Beenden und verwerfen?",
+"183": "Alles ist wieder gespeichert",
+"184": "In {} erinnern"
 }

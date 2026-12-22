@@ -40,5 +40,11 @@
  "41": "Niet beveiligd",
  "42": "Het gedownloade bestand is niet het verwachte bestand, dus er is niets geïnstalleerd",
  "43": "yt-dlp kon niet worden gecontroleerd, dus er is niets geïnstalleerd. Probeer het later opnieuw.",
- "44": "Er bestaat al een wachtwoordkluis: ontgrendel die met het hoofdwachtwoord."
+ "44": "Er bestaat al een wachtwoordkluis: ontgrendel die met het hoofdwachtwoord.",
+ "45": "Zoeken naar “{q}”",
+ "46": "Plume Web heeft Microsoft Edge WebView2 nodig om webpagina's te tonen, en dat ontbreekt op deze pc. Installeer “WebView2 Runtime” vanaf de website van Microsoft en probeer het opnieuw.",
+ "47": "Plume Web kon de engine die webpagina's toont (Microsoft Edge WebView2) niet starten. Je tabbladen en favorieten zijn veilig.\n\nMisschien werkt Windows hem bij, of gebruikt een ander programma de gegevens van Plume Web. Gebeurt dit opnieuw, start de pc dan opnieuw op.",
+ "48": "De engine die webpagina's toont (Microsoft Edge WebView2) stopt steeds. Je tabbladen en favorieten zijn veilig.\n\nOpnieuw proberen of Plume Web sluiten?",
+ "49": "Plume Web kan zijn gegevensbestand (plume.json) niet lezen: een ander programma gebruikt het.\n\nOpnieuw proberen, of doorgaan zonder je tabbladen, favorieten en instellingen? Ze blijven in het bestand, en niets wat je deze keer wijzigt wordt bewaard.",
+ "50": "Er staan geen favorieten in dit bestand"
 }

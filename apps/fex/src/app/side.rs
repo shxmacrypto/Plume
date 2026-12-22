@@ -4,12 +4,13 @@
 use super::{
     App, Drag, EditKind, NavKind, NavRow, Sec,
     actions::{cmd, with_app},
+    m,
     model::{Location, leaf},
     settings::{CAT_COLORS, Category, RECENT_MAX},
 };
 use crate::{
     shell::menu::{self, Menu},
-    ui::{Color, Cx, Pt, Rect, m, rect},
+    ui::{Color, Cx, Pt, Rect, rect},
 };
 use std::path::{Path, PathBuf};
 
@@ -184,7 +185,7 @@ impl App {
     pub(super) fn nav_rect(&self, i: usize) -> Option<Rect> {
         let nav = self.lay.nav;
         let row = self.nav_rows.get(i)?;
-        Some(rect(nav.x + 6.0, nav.y + NAV_TOP + row.y - self.nav_scroll, nav.w - 12.0, row.h))
+        Some(rect(nav.x + 8.0, nav.y + NAV_TOP + row.y - self.nav_scroll, nav.w - 16.0, row.h))
     }
 
     /// Fait défiler la barre latérale juste assez pour montrer la ligne `i`.
@@ -272,8 +273,8 @@ impl App {
     pub(super) fn cat_edit_rect(&self, ci: usize) -> Option<Rect> {
         let i = self.nav_rows.iter().position(|r| r.kind == NavKind::CatHeader(ci))?;
         let r = self.nav_rect(i)?;
-        let x = r.x + if self.set.categories.get(ci).is_some_and(|c| c.color > 0) { 40.0 } else { 26.0 };
-        Some(rect(x, r.y + 4.0, (r.right() - 8.0 - x).max(40.0), r.h - 8.0))
+        let x = r.x + 38.0;
+        Some(rect(x, r.y + 5.0, (r.right() - 34.0 - x).max(40.0), r.h - 10.0))
     }
 
     pub(super) fn commit_cat_name(&mut self, ci: usize, text: &str) {

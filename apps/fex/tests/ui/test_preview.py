@@ -2,7 +2,8 @@ import os, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fex import *
 
-# The preview pane (Alt+P): an image, the start of a text file, a folder, a binary file.
+# The preview pane (Alt+P): an image, the start of a text file, a folder, a binary file, a PDF, a file that is only
+# online, a file that changes while it is shown.
 
 
 def png(path, w, h):
@@ -19,6 +20,10 @@ with open(os.path.join(d, "readme.txt"), "w", encoding="utf-8") as f:
     f.write("Hello preview\nLine two, été\n")
 with open(os.path.join(d, "blob.bin"), "wb") as f:
     f.write(bytes(range(256)) * 8)
+with open(os.path.join(d, "paper.pdf"), "wb") as f:
+    f.write(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n")
+png(os.path.join(d, "cloud.png"), 30, 20)
+subprocess.run(["attrib", "+o", os.path.join(d, "cloud.png")], check=True)
 x = Fex(d, port=47824)
 check = Checks()
 VK_P = 0x50
@@ -46,6 +51,16 @@ try:
     s = pick("blob.bin")
     check("a binary file is not shown as text", s["preview"]["kind"] == "info", s["preview"])
     x.shot("preview-info")
+    s = pick("paper.pdf")
+    check("the code of a PDF is not shown as text", s["preview"]["kind"] in ("image", "info"), s["preview"])
+    s = pick("cloud.png")
+    check("a picture that is only online is not read", s["preview"]["kind"] == "online", s["preview"])
+    x.shot("preview-online")
+    pick("readme.txt")
+    with open(os.path.join(d, "readme.txt"), "a", encoding="utf-8") as f:
+        f.write("a line added since\n")
+    s = x.wait(lambda s: "a line added since" in (s["preview"]["text"] or ""), timeout=20, what="the new text")
+    check("a file that changes is read again", s["preview"]["kind"] == "text", s["preview"])
     x.key(VK_P, alt=True)
     s = x.wait(lambda s: not s["preview"]["shown"], what="pane closed")
     check("Alt+P closes it again", not s["preview"]["on"])

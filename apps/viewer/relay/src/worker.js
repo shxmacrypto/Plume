@@ -1,7 +1,8 @@
 // Plume Viewer relay (Cloudflare Worker + Durable Object).
 //
 // A PC running Plume Viewer keeps a WebSocket open on /ws/host?id=<its 9-digit ID>&token=<its secret>.
-// A viewer (phone, browser) opens /ws/join?id=<ID>. The room of that ID forwards their messages, nothing else:
+// A viewer (phone, browser) opens /ws/join?id=<ID>. The room of that ID forwards their messages, nothing else
+// (and TURN servers, when a key is configured, to a viewer only once the PC says it proved its code or password):
 // the screen and the keyboard go directly from device to device (WebRTC, encrypted end to end). The code and the
 // password are not sent through it: the viewer proves it knows them by signing its offer. That is not secrecy from
 // the relay itself: whoever runs it serves the viewer page (it could change it to read what is typed), and from one
@@ -19,6 +20,7 @@ import { iceServers } from "./ice.js";
 const MAX = 64 * 1024; // a signalling message is small (an SDP is a few KB)
 const JOINS_PER_SOURCE = 10; // per address and minute: guesses are throttled here too, the PC also locks after failures
 const JOINS_PER_MINUTE = 120; // per ID and minute, all addresses together
+const SILENT_MS = 100_000; // a PC says something every 30 s: past this, its connection is dead even if nobody closed it
 
 export default {
   async fetch(request, env) {
@@ -40,6 +42,23 @@ async function sha256hex(text) {
 }
 
 export class Room extends DurableObject {
+  // The PC's connection. After a sleep or a change of network the PC opens a new one while the old one still looks
+  // open here: the newest counts, and one that has been silent for too long does not.
+  host(except) {
+    let best = null;
+    let at = 0;
+    for (const h of this.ctx.getWebSockets("host")) {
+      if (h === except || h.readyState !== WebSocket.READY_STATE_OPEN) continue;
+      const a = h.deserializeAttachment() || {};
+      if (Date.now() - (a.heard || 0) > SILENT_MS) continue;
+      if ((a.at || 0) >= at) {
+        best = h;
+        at = a.at || 0;
+      }
+    }
+    return best;
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const [client, server] = Object.values(new WebSocketPair());
@@ -52,6 +71,7 @@ export class Room extends DurableObject {
       if (!known) await this.ctx.storage.put("host", hash);
       for (const old of this.ctx.getWebSockets("host")) old.close(4000, "replaced");
       this.ctx.acceptWebSocket(server, ["host"]);
+      server.serializeAttachment({ at: Date.now(), heard: Date.now() });
       return new Response(null, { status: 101, webSocket: client });
     }
     // a viewer: throttled per address (and all together), then announced to the PC
@@ -64,13 +84,11 @@ export class Room extends DurableObject {
     recent.push({ t: now, s: src });
     await this.ctx.storage.put("joins", recent);
     const tag = "c-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
-    // TURN servers for both devices, when a key is configured (ice.js); none are made for a PC that is not here
-    const ice = this.ctx.getWebSockets("host").length ? await iceServers(this.env) : null;
     this.ctx.acceptWebSocket(server, ["viewer", tag, "src:" + src]);
-    const host = this.ctx.getWebSockets("host")[0];
+    const host = this.host();
     if (host) {
-      if (ice) server.send(JSON.stringify({ t: "ice", iceServers: ice }));
-      host.send(JSON.stringify(ice ? { t: "join", from: tag, ice } : { t: "join", from: tag }));
+      // no TURN servers yet: only a viewer the PC says has proved its code or password gets them (see below)
+      host.send(JSON.stringify({ t: "join", from: tag }));
     } else {
       server.send(JSON.stringify({ t: "offline" }));
       server.close(4004, "offline");
@@ -89,9 +107,19 @@ export class Room extends DurableObject {
     const tags = this.ctx.getTags(ws);
     if (tags.includes("host")) {
       // { to: <viewer>, m: <message>, close?: true }
-      if (msg.t === "ping") return ws.send('{"t":"pong"}');
+      if (msg.t === "ping") {
+        ws.serializeAttachment({ ...(ws.deserializeAttachment() || {}), heard: Date.now() });
+        return ws.send('{"t":"pong"}');
+      }
       if (typeof msg.to !== "string" || !msg.to.startsWith("c-")) return;
       for (const v of this.ctx.getWebSockets(msg.to)) {
+        // { ice: true }: the PC checked this viewer's proof of the code or the password; its TURN servers (when a
+        // key is configured, ice.js) go first, once per viewer
+        if (msg.ice === true && !(v.deserializeAttachment() || {}).ice) {
+          v.serializeAttachment({ ice: true });
+          const ice = await iceServers(this.env);
+          if (ice) v.send(JSON.stringify({ t: "ice", iceServers: ice }));
+        }
         if (msg.m !== undefined) v.send(JSON.stringify(msg.m));
         if (msg.close) v.close(4001, "closed by the PC");
       }
@@ -99,7 +127,7 @@ export class Room extends DurableObject {
     }
     const from = tags.find((t) => t.startsWith("c-"));
     const src = (tags.find((t) => t.startsWith("src:")) || "src:").slice(4);
-    const host = this.ctx.getWebSockets("host")[0];
+    const host = this.host();
     if (!host) {
       ws.send(JSON.stringify({ t: "offline" }));
       return;
@@ -110,10 +138,11 @@ export class Room extends DurableObject {
   async webSocketClose(ws, code) {
     const tags = this.ctx.getTags(ws);
     if (tags.includes("host")) {
-      for (const v of this.ctx.getWebSockets("viewer")) v.send(JSON.stringify({ t: "offline" }));
+      // (an old connection that ends while the PC is here with a newer one: nothing changed)
+      if (!this.host(ws)) for (const v of this.ctx.getWebSockets("viewer")) v.send(JSON.stringify({ t: "offline" }));
     } else {
       const from = tags.find((t) => t.startsWith("c-"));
-      for (const h of this.ctx.getWebSockets("host")) h.send(JSON.stringify({ t: "gone", from }));
+      this.host()?.send(JSON.stringify({ t: "gone", from }));
     }
     try {
       ws.close(code === 1005 ? 1000 : code, "bye");

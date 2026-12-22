@@ -2,7 +2,7 @@
 
 Windows' performance settings in one place, and real tuning of the graphics card through its maker's driver. Each
 setting says what it does, what it gains, what it costs, where the evidence comes from and how to check it on your PC;
-nothing is applied until it is ticked and Apply (or Try) is pressed; every change can be undone, one by one or all at
+nothing is applied until Apply (or Try) is pressed; every change can be undone, one by one or all at
 once; and before every change Plume Boost takes a snapshot that Plume Backup keeps. No fake "score", no "RAM cleaner",
 no registry placebo: only numbers Windows and the drivers can measure.
 
@@ -10,9 +10,11 @@ no registry placebo: only numbers Windows and the drivers can measure.
 
 - **Overview.** Live numbers, read every second: the active power plan, the processor clock (PDH *Processor
   Frequency × % Processor Performance*), base clock and highest seen, timer resolution (`NtQueryTimerResolution`),
-  memory in use. **Wake-up delay** on demand (how late a 1 ms high-resolution timer wakes a thread, typical and 1-in-100
+  memory in use. **Slower than it should be** appears when a screen runs under its best rate at its size, or the memory
+  under the speed its modules announce (read only, with where to change it). **Windows or another program undid these
+  since** lists what changed behind Plume Boost, with **Apply again**. **Wake-up delay** on demand (how late a 1 ms high-resolution timer wakes a thread, typical and 1-in-100
   worst case over 400 tries). After each Apply, a **before / after** table.
-- **Tweaks.** 15 settings Windows itself has (audited in 1.2, see below), three profiles that only tick boxes. A click
+- **Tweaks.** 15 settings Windows itself has (audited in 1.2, see below), three profiles that only set its switches. A click
   opens *What it does*, *What you gain*, *What it costs*, *Evidence*, *How to check it* and *What Plume Boost writes*.
   At the bottom, **No measurable effect: not offered**: popular "optimizer" switches and why they are left out.
 - **Processor.** The active plan's processor settings, plugged in and on battery: minimum and maximum processor state,
@@ -112,6 +114,10 @@ plume-boost.exe --elevated            the same, started again as administrator a
 plume-boost.exe --undo-all            puts back everything (uninstaller): exit 0 when everything is back, 1 otherwise;
                                       takes a snapshot first; asks for administrator rights (UAC) when needed
 plume-boost.exe --apply-gpu-profile   the Run value at sign-in: the crash guard first, then the chosen profile
+--user <SID>                          added to --elevated and --undo-all by the copy that asks for the rights: when
+                                      Windows gives another account's rights, the settings changed are still this
+                                      account's (HKEY_USERS\<SID>, its profile's data folder; Plume Backup copies
+                                      skipped); if they can't be reached, nothing changes and the exit code is 1
 ```
 
 ## The tweaks (audited in 1.2)
@@ -197,9 +203,10 @@ the crash guard's sensors.
   imported back, pruning); .reg files written and read back; the crash guard's verdicts; stress verdicts and the
   processor side of the stress check; Intel telemetry parsing; event-log times.
   `cargo test -p plume-boost probe_ -- --ignored --nocapture` reads (never writes) what Intel's library reports here.
+- `python apps/boost/tests/e2e.py <plume-boost.exe> [pictures]` — the window itself, on the imaginary PC.
 - Test socket (`--features test-hook`): `PLUME_BOOST_TEST_PORT`, `PLUME_BOOST_NOACTIVATE`, `PLUME_BOOST_FAKE=<dir>`,
   `PLUME_BOOST_FAKE_ADMIN=1`, `PLUME_BOOST_FAKE_NO_ULTIMATE=1`, `PLUME_BOOST_FAKE_NO_BATTERY=1`,
   `PLUME_BOOST_FAKE_GPU`, `PLUME_BOOST_STRESS_SECS`, `PLUME_BOOST_DIR`, `PLUME_BOOST_BACKUP_EXE`,
   `PLUME_BOOST_SETUP_EXE`, `PLUME_BOOST_BACKUP_DEST`. A test build always gives Plume Backup its own data folder
   (`PLUME_BACKUP_DIR`) inside the imaginary PC's. Commands: state, hits, click, key, go, expand, set, scroll, knob,
-  event (reset / crash / restart), guard (see `src/test_hook.rs`).
+  event (reset / crash / restart / update / slow), guard, ui_lang, repaint (see `src/test_hook.rs`).

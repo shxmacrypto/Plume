@@ -48,21 +48,6 @@
    "fr": "Bureau, Documents, Téléchargements, Images, Musique, Vidéos, OneDrive"
   },
   {
-   "id": 9,
-   "en": "Enter to copy the result",
-   "fr": "Entrée pour copier le résultat"
-  },
-  {
-   "id": 10,
-   "en": "Enter to open, Ctrl+Enter to open its folder",
-   "fr": "Entrée pour ouvrir, Ctrl+Entrée pour ouvrir son dossier"
-  },
-  {
-   "id": 11,
-   "en": "Enter to search the web",
-   "fr": "Entrée pour chercher sur le web"
-  },
-  {
    "id": 12,
    "en": "File index",
    "fr": "Index des fichiers"
@@ -135,7 +120,7 @@
   {
    "id": 26,
    "en": "Plume Launcher settings",
-   "fr": "Paramètres de Plume Launcher"
+   "fr": "Réglages de Plume Launcher"
   },
   {
    "id": 27,
@@ -200,7 +185,7 @@
   {
    "id": 39,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 40,
@@ -236,11 +221,6 @@
    "id": 46,
    "en": "Type to search apps, files and settings, or to calculate",
    "fr": "Tapez pour chercher applications, fichiers et paramètres, ou pour calculer"
-  },
-  {
-   "id": 47,
-   "en": "Up and down to move, Enter to open",
-   "fr": "Haut et bas pour choisir, Entrée pour ouvrir"
   },
   {
    "id": 48,
@@ -291,6 +271,206 @@
    "id": 57,
    "en": "{n} results remembered, to put your picks first",
    "fr": "{n} résultats retenus, pour mettre vos choix en premier"
+  },
+  {
+   "id": 124,
+   "en": "Actions",
+   "fr": "Actions"
+  },
+  {
+   "id": 125,
+   "en": "Best match",
+   "fr": "Meilleur résultat"
+  },
+  {
+   "id": 126,
+   "en": "Open its folder",
+   "fr": "Ouvrir son dossier"
+  },
+  {
+   "id": 127,
+   "en": "Run as administrator",
+   "fr": "Exécuter en tant qu'administrateur"
+  },
+  {
+   "id": 128,
+   "en": "Open with…",
+   "fr": "Ouvrir avec…"
+  },
+  {
+   "id": 129,
+   "en": "Copy its path",
+   "fr": "Copier son chemin"
+  },
+  {
+   "id": 130,
+   "en": "Copy the whole calculation",
+   "fr": "Copier le calcul entier"
+  },
+  {
+   "id": 131,
+   "en": "Remove from recent items",
+   "fr": "Retirer des éléments récents"
+  },
+  {
+   "id": 134,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 135,
+   "en": "Close the window",
+   "fr": "Fermer la fenêtre"
+  },
+  {
+   "id": 136,
+   "en": "Command",
+   "fr": "Commande"
+  },
+  {
+   "id": 137,
+   "en": "Commands",
+   "fr": "Commandes"
+  },
+  {
+   "id": 138,
+   "en": "Empty the Recycle Bin",
+   "fr": "Vider la corbeille"
+  },
+  {
+   "id": 139,
+   "en": "Enter brings the window forward",
+   "fr": "Entrée met la fenêtre devant"
+  },
+  {
+   "id": 140,
+   "en": "Hibernate",
+   "fr": "Mettre en veille prolongée"
+  },
+  {
+   "id": 141,
+   "en": "It is no longer there",
+   "fr": "Il n'est plus là"
+  },
+  {
+   "id": 142,
+   "en": "Lock",
+   "fr": "Verrouiller"
+  },
+  {
+   "id": 143,
+   "en": "Lock, sleep, restart, empty the Recycle Bin…",
+   "fr": "Verrouiller, mettre en veille, redémarrer, vider la corbeille…"
+  },
+  {
+   "id": 144,
+   "en": "Not copied: another program is using the clipboard",
+   "fr": "Pas copié : une autre application utilise le presse-papiers"
+  },
+  {
+   "id": 145,
+   "en": "Off: their names are not read nor kept",
+   "fr": "Désactivé : leurs noms ne sont ni lus ni gardés"
+  },
+  {
+   "id": 146,
+   "en": "Open windows",
+   "fr": "Fenêtres ouvertes"
+  },
+  {
+   "id": 147,
+   "en": "Restart",
+   "fr": "Redémarrer"
+  },
+  {
+   "id": 148,
+   "en": "Restart now",
+   "fr": "Redémarrer maintenant"
+  },
+  {
+   "id": 149,
+   "en": "Run",
+   "fr": "Lancer"
+  },
+  {
+   "id": 150,
+   "en": "Shut down",
+   "fr": "Éteindre"
+  },
+  {
+   "id": 151,
+   "en": "Shut down now",
+   "fr": "Éteindre maintenant"
+  },
+  {
+   "id": 152,
+   "en": "Sign out",
+   "fr": "Se déconnecter"
+  },
+  {
+   "id": 153,
+   "en": "Sign out now",
+   "fr": "Se déconnecter maintenant"
+  },
+  {
+   "id": 154,
+   "en": "Sleep",
+   "fr": "Mettre en veille"
+  },
+  {
+   "id": 155,
+   "en": "Switch to it",
+   "fr": "Aller à la fenêtre"
+  },
+  {
+   "id": 156,
+   "en": "These keys write “{c}” on your keyboard: try others.",
+   "fr": "Ces touches écrivent « {c} » sur votre clavier : essayez-en d'autres."
+  },
+  {
+   "id": 157,
+   "en": "This window is closed",
+   "fr": "Cette fenêtre est fermée"
+  },
+  {
+   "id": 158,
+   "en": "Turn off the screen",
+   "fr": "Éteindre l'écran"
+  },
+  {
+   "id": 159,
+   "en": "Window",
+   "fr": "Fenêtre"
+  },
+  {
+   "id": 160,
+   "en": "Windows refused",
+   "fr": "Windows a refusé"
+  },
+  {
+   "id": 132,
+   "en": "Search with {name}",
+   "fr": "Rechercher avec {name}"
+  },
+  {
+   "id": 133,
+   "en": "Open {q}",
+   "fr": "Ouvrir {q}"
+  },
+  {
+   "id": 161,
+   "en": "Pin to the top",
+   "fr": "Épingler en haut"
+  },
+  {
+   "id": 162,
+   "en": "Pinned",
+   "fr": "Épinglés"
+  },
+  {
+   "id": 163,
+   "en": "Unpin",
+   "fr": "Désépingler"
   },
   {
    "id": 58,

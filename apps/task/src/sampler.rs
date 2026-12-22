@@ -4,7 +4,7 @@
 
 use crate::{
     model::{self, Group, Proc, Sys},
-    pdh, sys,
+    pdh, services, sys,
 };
 use plume_ui::Sender;
 use std::{
@@ -116,17 +116,18 @@ struct Sampler {
     disk_q: Option<pdh::Query>,
     pdh_buf: Vec<u8>,
     items: Vec<(String, f64)>,
+    windows: sys::Windows,
+    /// The services by process, and when they were read (every few seconds: they rarely change).
+    services: (Option<Instant>, HashMap<u32, Vec<String>>),
+    /// Free and total bytes of each disk's drives, read twice a minute.
+    space: (Option<Instant>, HashMap<String, (u64, u64)>),
 }
 
 impl Sampler {
     fn new() -> Sampler {
         let (gpu_name, gpu_mem) = sys::gpu_info();
         let gpu_q = pdh::Query::new(&[r"\GPU Engine(*)\Utilization Percentage"]).filter(|q| q.has(0));
-        let disk_q = pdh::Query::new(&[
-            r"\PhysicalDisk(_Total)\Disk Read Bytes/sec",
-            r"\PhysicalDisk(_Total)\Disk Write Bytes/sec",
-            r"\PhysicalDisk(_Total)\% Idle Time",
-        ]);
+        let disk_q = pdh::Query::new(&[r"\PhysicalDisk(*)\Disk Read Bytes/sec", r"\PhysicalDisk(*)\Disk Write Bytes/sec", r"\PhysicalDisk(*)\% Idle Time"]);
         Sampler {
             buf: Vec::new(),
             ncpu: sys::ncpu(),
@@ -147,6 +148,9 @@ impl Sampler {
             disk_q,
             pdh_buf: Vec::new(),
             items: Vec::new(),
+            windows: sys::Windows::new(),
+            services: Default::default(),
+            space: Default::default(),
         }
     }
 
@@ -176,9 +180,25 @@ impl Sampler {
         self.net = net;
         if let Some(q) = &self.disk_q {
             q.collect();
-            out.disk_read = q.value(0).unwrap_or(0.0).max(0.0);
-            out.disk_write = q.value(1).unwrap_or(0.0).max(0.0);
-            out.disk_active = (100.0 - q.value(2).unwrap_or(100.0)).clamp(0.0, 100.0) as f32;
+            let mut lists: [Vec<(String, f64)>; 3] = Default::default();
+            for (i, l) in lists.iter_mut().enumerate() {
+                q.array(i, &mut self.pdh_buf, l);
+            }
+            out.disks = model::disks(&lists[0], &lists[1], &lists[2]);
+            let old = self.space.0.is_none_or(|t| t.elapsed() > Duration::from_secs(30));
+            if old || out.disks.iter().any(|d| !self.space.1.contains_key(&d.name)) {
+                let room = |d: &model::Disk| {
+                    let each = d.name.split(' ').filter(|n| n.ends_with(':')).filter_map(sys::free_space);
+                    each.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+                };
+                self.space = (Some(Instant::now()), out.disks.iter().map(|d| (d.name.clone(), room(d))).collect());
+            }
+            for d in &mut out.disks {
+                (d.free, d.total) = self.space.1.get(&d.name).copied().unwrap_or_default();
+                out.disk_read += d.read;
+                out.disk_write += d.write;
+                out.disk_active = out.disk_active.max(d.active);
+            }
         }
         let own = own_busy();
         if dwall > 0 {
@@ -206,7 +226,10 @@ impl Sampler {
         }
 
         let raw = sys::processes(&mut self.buf);
-        let windows = sys::window_pids();
+        let windows = self.windows.read();
+        if self.services.0.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            self.services = (Some(Instant::now()), services::running());
+        }
         let mut procs = Vec::with_capacity(raw.len());
         let mut seen = HashSet::with_capacity(raw.len());
         for r in raw {
@@ -238,7 +261,9 @@ impl Sampler {
                 read,
                 write,
                 gpu: gpu_pid.get(&r.pid).copied().unwrap_or(0.0),
-                windowed: windows.contains(&r.pid),
+                windowed: windows.contains_key(&r.pid),
+                hung: windows.get(&r.pid).copied().unwrap_or(false),
+                services: self.services.1.get(&r.pid).cloned().unwrap_or_default(),
             });
         }
         out.procs = procs.len() as u32;

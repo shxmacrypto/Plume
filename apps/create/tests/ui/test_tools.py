@@ -172,8 +172,77 @@ try:
     a("key", vk=0xBB, ctrl=True)
     check("zoom in", a("state")["view"][0] > z0)
     a("key", vk=ord("0"), ctrl=True)
+    # Esc during a drag: the document exactly as before, no undo step, not marked changed
+    a("key", vk=27)
+    ids = [l["id"] for l in a("state")["layers"] if "group" not in l["kind"]]
+    a("click", id="LayerRow(%d)" % ids[-1])
+    a("click", id="LayerRow(%d)" % ids[-2], ctrl=True)
+    a("key", vk=ord("G"), ctrl=True)
+    proj = os.path.join(WORK, "esc.plumecreate")
+    a("save", path=proj)
+    a("open", path=proj)
+    st0 = a("state")
+    check("reopened clean", not st0["dirty"] and st0["history"] == [0, 0], (st0["dirty"], st0["history"]))
+    a("click", id="Tool(Move)")
+    x1, y1 = win(a, 400, 300)
+    x2, y2 = win(a, 600, 450)
+    a("drag", x=x1, y=y1, x2=x2, y2=y2, esc=True)
+    st = a("state")
+    check("Esc cancels a move", [l["xf"] for l in st["layers"]] == [l["xf"] for l in st0["layers"]] and not st["dirty"] and st["history"] == [0, 0],
+          (st["dirty"], st["history"]))
+    a("click", id="LayerRow(%d)" % photo_id)
+    a("click", id="Tool(Brush)")
+    before = px(a, 450, 520)
+    x1, y1 = win(a, 300, 520)
+    x2, y2 = win(a, 600, 520)
+    a("drag", x=x1, y=y1, x2=x2, y2=y2, esc=True)
+    st = a("state")
+    check("Esc cancels a stroke", px(a, 450, 520) == before and not st["dirty"] and st["history"] == [0, 0], (px(a, 450, 520), before, st["history"]))
+    # grouping layers of different groups is refused: nothing changes
+    g = [l for l in st["layers"] if "group" in l["kind"]][0]
+    child = st["layers"][st["layers"].index(g) + 1]["id"]
+    a("click", id="LayerRow(%d)" % child)
+    a("click", id="LayerRow(%d)" % photo_id, ctrl=True)
+    a("key", vk=ord("G"), ctrl=True)
+    st = a("state")
+    check("a refused group changes nothing", not st["dirty"] and st["history"] == [0, 0] and len(st["layers"]) == len(st0["layers"]),
+          (st["dirty"], st["history"]))
+    a("key", vk=27)
     st = a("state")
     print("   last render", round(st["render_ms"], 1), "ms")
+    # the place and the size typed in the Move tool's bar
+    a("open", path=photo)
+    a("click", id="Act(AddShape)")
+    a("click", id="Tool(Move)")
+
+    def box():
+        st = a("state")
+        l = next(l for l in st["layers"] if l["id"] == st["sel"][0])
+        cx, cy, w, h = l["xf"][:4]
+        return [round(cx - w / 2), round(cy - h / 2), round(w), round(h)]
+
+    for k, v in ((0, "40"), (1, "60"), (2, "300"), (3, "90 px")):
+        a("click", id="Field(Geo(%d))" % k)
+        a("type", text=v)
+    check("a shape takes the place and the size typed", box() == [40, 60, 300, 90], box())
+    a("key", vk=ord("Z"), ctrl=True)
+    check("one undo step for each value", box()[:3] == [40, 60, 300] and box()[3] != 90, box())
+    a("click", id="LayerRow(%d)" % next(l["id"] for l in a("state")["layers"] if "image" in l["kind"]))
+    a("click", id="Field(Geo(2))")
+    a("type", text="400")
+    check("a photo keeps its proportions", box() == [0, 0, 400, 300], box())
+    a("key", vk=ord("Z"), ctrl=True)
+    # the pipette of the colour picker: the colour of the canvas, the picker stays open
+    a("click", id="Swatch(Brush)")
+    a("click", id="Act(Pipette)")
+    x, y = win(a, 700, 550)
+    want = px(a, 700, 550)
+    a("drag", x=x, y=y, x2=x, y2=y, steps=1)
+    st = a("state")
+    check("the pipette takes the canvas's colour", st["colour"] == "#%02X%02X%02X" % tuple(want[:3]), (st["colour"], want))
+    check("the picker is still open", any(h["id"] == "PickSv" for h in a("hits")))
+    a("key", vk=27)
+    check("Esc closes it", not any(h["id"] == "PickSv" for h in a("hits")))
 finally:
     a.close()
     print()

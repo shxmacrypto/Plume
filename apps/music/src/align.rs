@@ -21,8 +21,7 @@ const ALIKE: f32 = 0.6;
 
 /// The sound of a file in mono at 2 kHz (each sample the mean of those of the file it covers).
 pub fn mono(path: &Path) -> Result<Vec<f32>, String> {
-    let file = File::open(path).map_err(|e| e.to_string())?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(crate::header::source(File::open(path).map_err(|e| e.to_string())?)?, Default::default());
     let mut hint = Hint::new();
     if let Some(e) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(e);
@@ -32,7 +31,7 @@ pub fn mono(path: &Path) -> Result<Vec<f32>, String> {
         .map_err(|e| format!("format: {e}"))?;
     let mut format = probed.format;
     let track = format.default_track().ok_or("no audio track")?.clone();
-    let mut dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| format!("codec: {e}"))?;
+    let mut dec = crate::opus::codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| format!("codec: {e}"))?;
     let step = track.codec_params.sample_rate.unwrap_or(44_100) as f64 / RATE;
     let (mut sum, mut n, mut at, mut next) = (0f64, 0u32, 0f64, step);
     let mut out = Vec::new();

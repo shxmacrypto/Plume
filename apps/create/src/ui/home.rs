@@ -1,6 +1,6 @@
 //! The start page: open a photo to edit, or start a design from a size or a template; the files opened lately.
 
-use super::{Act, App, Dialog, Hit, draw, icons};
+use super::{Act, App, Dialog, Hit, draw, icons, with_app};
 use crate::{
     engine::{
         doc::TextL,
@@ -9,152 +9,225 @@ use crate::{
     },
     i18n::tr,
 };
-use plume_ui::{Align, Canvas, Font, PaintCx, Rect, icons as ui_icons, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Font, PaintCx, Rect, St, icons as ui_icons,
+    parts::{BTN_H, PAGE_PAD, TITLE_H},
+    rect,
+};
+use std::path::PathBuf;
+
+/// Corners of a picture of this page.
+const PIC_R: f32 = 9.0;
+
+/// When a copy was written: "November 11, 14:05" ("" when it is not known).
+pub fn when(at: &[u16; 5]) -> String {
+    let [y, m, d, hour, min] = *at;
+    if y == 0 || !(1..=12).contains(&m) {
+        return String::new();
+    }
+    let l = plume_ui::dates::lang(crate::i18n::french());
+    format!("{}, {hour}:{min:02}", plume_ui::dates::day_month(l, d as u32, m as u32))
+}
 
 impl App {
     pub fn paint_home(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let p = self.pal.clone();
-        let w = (cx.w - 96.0).clamp(600.0, 1120.0);
-        let x = (cx.w - w) / 2.0;
-        let mut y = m::TITLE_H + 28.0;
-        c.text(tr("What will you create?"), rect(x, y, w, 34.0), Font::Hero, p.t1, Align::Left);
-        y += 38.0;
-        c.text(
-            tr("Edit a photo, or start a design from a size or a template. Everything stays on this PC."),
-            rect(x, y, w, 22.0),
-            Font::Body,
-            p.t3,
-            Align::Left,
-        );
-        y += 40.0;
-        // two cards side by side
-        let left_w = (w * 0.3).max(260.0);
-        let card_h = 300.0;
-        let photo = rect(x, y, left_w, card_h);
-        self.card(c, photo);
-        let ix = photo.x + 24.0;
-        c.fill_round(rect(ix, photo.y + 24.0, 48.0, 48.0), 14.0, p.accent.fade(0.16));
-        c.icon(&icons::IMAGE, rect(ix + 12.0, photo.y + 36.0, 24.0, 24.0), p.ink);
-        c.text(tr("Edit a photo"), rect(ix, photo.y + 88.0, photo.w - 48.0, 24.0), Font::Large, p.t1, Align::Left);
-        let blurb = tr("Crop, straighten, adjust the light and colours, add a look, text or shapes, remove the background.");
-        c.text_block(blurb, rect(ix, photo.y + 118.0, photo.w - 48.0, 0.0), Font::Body, p.t3);
-        self.pill_icon(
-            c,
-            rect(ix, photo.bottom() - 24.0 - 36.0 - 44.0, photo.w - 48.0, 36.0),
-            &ui_icons::FOLDER,
-            tr("Open a photo…"),
-            true,
-            Hit::Act(Act::Open),
-        );
-        // the formats, on two lines (at the " · ") when the card is too narrow for one
-        let formats = tr("PNG, JPEG, WebP, HEIC, GIF, BMP · or a .plumecreate project");
-        match formats.split_once(" · ") {
-            Some((kinds, project)) if c.text_width(formats, Font::Small) > photo.w - 48.0 => {
-                c.text(kinds, rect(ix, photo.bottom() - 24.0 - 34.0, photo.w - 48.0, 17.0), Font::Small, p.t3, Align::Center);
-                c.text(project, rect(ix, photo.bottom() - 24.0 - 17.0, photo.w - 48.0, 17.0), Font::Small, p.t3, Align::Center);
-            }
-            _ => c.text(formats, rect(ix, photo.bottom() - 24.0 - 30.0, photo.w - 48.0, 30.0), Font::Small, p.t3, Align::Center),
+        let w = (cx.w - 2.0 * PAGE_PAD).min(1120.0);
+        let x = ((cx.w - w) / 2.0).round();
+        let area = rect(0.0, TITLE_H, cx.w, cx.h - TITLE_H);
+        let mark = self.hits.iter().count();
+        c.clip(area);
+        let start = area.y + 16.0 - self.home_scroll;
+        let sub = tr("Edit a photo, or start a design from a size or a template. Everything stays on this PC.");
+        let mut y = c.page_title(x, start, w, tr("What will you create?"), sub) + 4.0;
+        if !self.kept.is_empty() {
+            y = c.group_title(x, y, w, tr("Not saved"));
+            y = self.paint_kept(c, x, y, w) + 20.0;
         }
-        // sizes
-        let design = rect(photo.right() + 14.0, y, w - left_w - 14.0, card_h);
-        self.card(c, design);
-        c.text(tr("Start a design"), rect(design.x + 24.0, design.y + 20.0, design.w - 48.0, 24.0), Font::Large, p.t1, Align::Left);
-        let cols = 4;
-        let gx = design.x + 24.0;
-        let gw = design.w - 48.0;
-        let tw = (gw - (cols - 1) as f32 * 10.0) / cols as f32;
-        let th = 104.0;
-        for i in 0..PRESETS.len() + 1 {
-            let r = rect(gx + (i % cols) as f32 * (tw + 10.0), design.y + 60.0 + (i / cols) as f32 * (th + 10.0), tw, th);
-            let hit = if i < PRESETS.len() { Hit::Preset(i) } else { Hit::Act(Act::StartCustom) };
-            let hot = self.hovered(&hit);
-            c.fill_round(r, 12.0, if hot { p.fill2 } else { p.fill });
-            let (name, size, pw, ph) = match PRESETS.get(i) {
-                Some(pr) => (tr(pr.name).to_string(), format!("{} × {}", pr.w, pr.h), pr.w as f32, pr.h as f32),
-                None => (tr("Custom size").to_string(), tr("Any width and height").to_string(), 4.0, 3.0),
-            };
-            // the shape of the canvas
-            let k = (38.0 / pw).min(38.0 / ph);
-            let sh = rect(r.x + 14.0, r.y + 12.0 + (38.0 - ph * k) / 2.0, (pw * k).max(4.0), (ph * k).max(4.0));
-            c.stroke_round(sh, 3.0, if hot { p.ink } else { p.t3 }, 1.5);
-            if i == PRESETS.len() {
-                c.icon(&ui_icons::PLUS, sh.centered(14.0, 14.0), p.t2);
-            }
-            c.text(&name, rect(r.x + 14.0, r.y + 56.0, r.w - 20.0, 20.0), Font::BodyBold, p.t1, Align::Left);
-            c.text(&size, rect(r.x + 14.0, r.y + 76.0, r.w - 20.0, 18.0), Font::Small, p.t3, Align::Left);
-            self.hits.add(r, hit);
+        y = self.paint_ways(c, x, y, w) + 24.0;
+        y = c.group_title(x, y, w, tr("Templates"));
+        y = self.paint_templates(c, x, y, w) + 20.0;
+        let recent: Vec<PathBuf> = self.set.recent.iter().filter(|p| p.exists()).cloned().collect();
+        if !recent.is_empty() {
+            y = c.group_title(x, y, w, tr("Recent"));
+            y = self.paint_recent(c, x, y, w, &recent) + 20.0;
         }
-        y += card_h + 28.0;
-        // templates
-        c.text(tr("Templates"), rect(x, y, w, 24.0), Font::Large, p.t1, Align::Left);
-        y += 34.0;
-        self.ensure_template_previews(c);
-        let n = TEMPLATES.len();
-        let gap = 14.0;
-        // all the templates in one row: their height follows the room there is
-        let ratios: f32 = TEMPLATES.iter().map(|t| (t.w as f32 / t.h as f32).max(0.56)).sum();
-        let tile_h = 168.0f32.min(cx.h - y - 120.0).min((w - gap * (n - 1) as f32) / ratios).max(80.0);
-        let mut tx = x;
-        let mut two_lines = false;
-        for (i, t) in TEMPLATES.iter().enumerate() {
-            let ar = t.w as f32 / t.h as f32;
-            let tw = tile_h * ar.max(0.56);
-            let r = rect(tx, y, tw, tile_h);
-            if r.right() > x + w {
-                break;
-            }
-            let hit = Hit::Template(i);
-            let hot = self.hovered(&hit);
-            c.fill_round(r, 12.0, p.fill);
-            if let Some(Some(b)) = self.tpl_bitmaps.get(i).cloned() {
-                let size = unsafe { b.GetSize() };
-                let k = (r.w / size.width).min(r.h / size.height);
-                let (iw, ih) = (size.width * k, size.height * k);
-                c.clip(r);
-                draw::bitmap_at(c, &b, rect(r.x + (r.w - iw) / 2.0, r.y + (r.h - ih) / 2.0, iw, ih), 1.0, true, None);
-                c.unclip();
-            }
-            c.stroke_round(r, 12.0, if hot { p.accent } else { p.line }, if hot { 2.0 } else { 1.0 });
-            // its name, on a second line when it is wider than the tile (and the gaps beside it)
-            let cr = rect(r.x - gap / 2.0 + 2.0, r.bottom() + 6.0, r.w + gap - 4.0, 20.0);
-            let lines = caption_lines(c, tr(t.name), cr.w, Font::Body);
-            for (k, line) in lines.iter().enumerate() {
-                c.text(line, rect(cr.x, cr.y + k as f32 * 18.0, cr.w, cr.h), Font::Body, if hot { p.ink } else { p.t2 }, Align::Center);
-            }
-            let extra = (lines.len() - 1) as f32 * 18.0;
-            two_lines |= extra > 0.0;
-            self.hits.add(rect(r.x, r.y, r.w, r.h + 26.0 + extra), hit);
-            tx += tw + gap;
-        }
-        y += tile_h + 44.0 + if two_lines { 18.0 } else { 0.0 };
-        // lately opened
-        let recent: Vec<_> = self.set.recent.iter().filter(|p| p.exists()).cloned().collect();
-        if !recent.is_empty() && y + 70.0 < cx.h {
-            c.text(tr("Recent"), rect(x, y, w, 24.0), Font::Large, p.t1, Align::Left);
-            y += 32.0;
-            let mut rx = x;
-            for (i, path) in recent.iter().enumerate() {
-                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                let bw = (c.text_width(&name, Font::Body) + 44.0).min(260.0);
-                if rx + bw > x + w {
-                    break;
-                }
-                let r = rect(rx, y, bw, 34.0);
-                let hit = Hit::Recent(i);
-                c.fill_round(r, 17.0, if self.hovered(&hit) { p.fill2 } else { p.fill });
-                let ic = if crate::wic::ext(path) == crate::engine::project::EXT { &icons::LAYERS } else { &icons::IMAGE };
-                c.icon(ic, rect(r.x + 12.0, r.y + 9.0, 16.0, 16.0), p.t2);
-                c.text(&name, rect(r.x + 34.0, r.y, r.w - 44.0, r.h), Font::Body, p.t1, Align::Left);
-                self.hits.add(r, hit);
-                rx += bw + 8.0;
+        c.unclip();
+        let content = y - start + 16.0;
+        self.home_max = (content - area.h).max(0.0);
+        self.home_scroll = self.home_scroll.min(self.home_max);
+        c.scroll_bar(area, content, self.home_scroll, St::default(), &"home");
+        // what is scrolled under the title bar is not clicked
+        let all: Vec<(Rect, Hit)> = self.hits.iter().cloned().collect();
+        self.hits.clear();
+        for (i, (r, h)) in all.into_iter().enumerate() {
+            let r = if i >= mark { r.intersect(&area) } else { r };
+            if !r.is_empty() {
+                self.hits.add(r, h);
             }
         }
     }
 
-    pub fn card(&mut self, c: &mut Canvas, r: Rect) {
+    /// The two ways to begin: a photo on the left, the sizes on the right. Returns the y under them.
+    fn paint_ways(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
-        c.fill_round(r, 18.0, p.card);
-        c.stroke_round(r, 18.0, p.line, 1.0);
+        const H: f32 = 196.0;
+        let photo = rect(x, y, (w * 0.27).clamp(236.0, 300.0), H);
+        c.card(photo);
+        let ix = photo.x + 18.0;
+        let iw = photo.w - 36.0;
+        c.fill_round(rect(ix, y + 18.0, 40.0, 40.0), 12.0, p.accent.fade(0.16));
+        c.icon(&icons::IMAGE, rect(ix + 10.0, y + 28.0, 20.0, 20.0), p.ink);
+        c.text(tr("Edit a photo"), rect(ix + 52.0, y + 18.0, iw - 52.0, 40.0), Font::Title, p.t1, Align::Left);
+        // the formats, on two lines at the " · "
+        let formats = tr("PNG, JPEG, WebP, HEIC, GIF, BMP · or a .plumecreate project");
+        let (kinds, project) = formats.split_once(" · ").unwrap_or((formats, ""));
+        c.text(kinds, rect(ix, y + 74.0, iw, 18.0), Font::Small, p.t3, Align::Left);
+        c.text(project, rect(ix, y + 92.0, iw, 18.0), Font::Small, p.t3, Align::Left);
+        let b = Btn::new(tr("Open a photo…")).icon(&ui_icons::FOLDER).primary();
+        self.button(c, rect(ix, y + H - 18.0 - BTN_H, iw, BTN_H), &b, Hit::Act(Act::Open));
+        // the sizes: the shape of the canvas, its name, its pixels
+        let design = rect(photo.right() + 16.0, y, w - photo.w - 16.0, H);
+        c.card(design);
+        c.text(tr("Start a design"), rect(design.x + 18.0, y + 14.0, design.w - 36.0, 24.0), Font::Title, p.t1, Align::Left);
+        let cols = 4;
+        let gw = design.w - 28.0;
+        let tw = (gw - (cols - 1) as f32 * 8.0) / cols as f32;
+        let th = 62.0;
+        for i in 0..PRESETS.len() + 1 {
+            let r = rect(design.x + 14.0 + (i % cols) as f32 * (tw + 8.0), y + 48.0 + (i / cols) as f32 * (th + 8.0), tw, th);
+            let hit = if i < PRESETS.len() { Hit::Preset(i) } else { Hit::Act(Act::StartCustom) };
+            let (name, size, pw, ph) = match PRESETS.get(i) {
+                Some(pr) => (tr(pr.name), format!("{} × {}", pr.w, pr.h), pr.w as f32, pr.h as f32),
+                None => (tr("Custom size"), tr("Any width and height").to_string(), 4.0, 3.0),
+            };
+            c.card_pick(r, name, self.st(&hit), &hit);
+            let hot = self.hovered(&hit);
+            let k = (32.0 / pw).min(32.0 / ph);
+            let sh = rect(r.x + 10.0, r.y, 36.0, r.h).centered((pw * k).max(5.0), (ph * k).max(5.0));
+            c.fill_round(sh, 3.0, p.accent.fade(if hot { 0.3 } else { 0.14 }));
+            c.stroke_round(sh, 3.0, if hot { p.ink } else { p.ink.fade(0.65) }, 1.4);
+            if i == PRESETS.len() {
+                c.icon(&ui_icons::PLUS, sh.centered(12.0, 12.0), p.ink);
+            }
+            let tx = r.x + 56.0;
+            c.text(name, rect(tx, r.y + 12.0, r.right() - tx - 6.0, 20.0), Font::BodyBold, p.t1, Align::Left);
+            c.text(&size, rect(tx, r.y + 32.0, r.right() - tx - 6.0, 18.0), Font::Small, p.t3, Align::Left);
+            self.hits.add(r, hit);
+        }
+        y + H
+    }
+
+    /// The templates in one row, all of them: their height follows the room there is. Returns the y under them.
+    fn paint_templates(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+        let p = self.pal.clone();
+        self.ensure_template_previews(c);
+        let gap = 16.0;
+        let ratio = |t: &crate::engine::templates::Template| (t.w as f32 / t.h as f32).max(0.56);
+        let ratios: f32 = TEMPLATES.iter().map(ratio).sum();
+        let tile_h = ((w - gap * (TEMPLATES.len() - 1) as f32) / ratios).clamp(80.0, 190.0);
+        let mut tx = x;
+        for (i, t) in TEMPLATES.iter().enumerate() {
+            let r = rect(tx, y, tile_h * ratio(t), tile_h);
+            let hit = Hit::Template(i);
+            let hot = self.hovered(&hit);
+            c.fill_round(r, PIC_R, p.fill);
+            if let Some(Some(b)) = self.tpl_bitmaps.get(i).cloned() {
+                draw::cover(c, &b, r, PIC_R);
+            }
+            c.note(r, plume_ui::Role::Item, tr(t.name), self.st(&hit), &hit);
+            c.stroke_round(
+                if hot { r.inset(-2.0) } else { r },
+                PIC_R + if hot { 2.0 } else { 0.0 },
+                if hot { p.accent } else { p.line },
+                if hot { 2.0 } else { 1.0 },
+            );
+            // its name, a little wider than a narrow tile
+            c.text(tr(t.name), rect(r.x - 8.0, r.bottom() + 6.0, r.w + 16.0, 20.0), Font::Small, if hot { p.t1 } else { p.t2 }, Align::Center);
+            self.hits.add(rect(r.x, r.y, r.w, r.h + 26.0), hit);
+            tx += r.w + gap;
+        }
+        y + tile_h + 26.0
+    }
+
+    /// The copies of designs that were not saved, until they are opened or deleted. Returns the y under them.
+    fn paint_kept(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+        let p = self.pal.clone();
+        let (gap, h) = (12.0, 60.0);
+        let cols = ((w + gap) / (260.0 + gap)).floor().max(2.0) as usize;
+        let tw = (w - gap * (cols - 1) as f32) / cols as f32;
+        for (i, copy) in self.kept.clone().iter().enumerate() {
+            let r = rect(x + (i % cols) as f32 * (tw + gap), y + (i / cols) as f32 * (h + gap), tw, h);
+            let hit = Hit::Kept(i);
+            let name = if copy.note.name.is_empty() { tr("Untitled") } else { &copy.note.name };
+            c.card_pick(r, name, self.st(&hit), &hit);
+            c.icon(&icons::LAYERS, rect(r.x + 16.0, r.y + 20.0, 20.0, 20.0), p.ink);
+            c.text(name, rect(r.x + 50.0, r.y + 11.0, r.w - 62.0, 20.0), Font::BodyBold, p.t1, Align::Left);
+            c.text(&when(&copy.note.at), rect(r.x + 50.0, r.y + 31.0, r.w - 62.0, 18.0), Font::Small, p.t3, Align::Left);
+            self.hits.add(r, hit);
+        }
+        y + self.kept.len().div_ceil(cols) as f32 * (h + gap)
+    }
+
+    /// The files opened lately: a small picture of each photo, its name. Returns the y under them.
+    fn paint_recent(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, recent: &[PathBuf]) -> f32 {
+        let p = self.pal.clone();
+        self.ask_pictures(recent);
+        let gap = 12.0;
+        let cols = ((w + gap) / (150.0 + gap)).floor().max(2.0) as usize;
+        let tw = (w - gap * (cols - 1) as f32) / cols as f32;
+        let ph = (tw * 0.62).round();
+        let h = ph + 36.0;
+        for (i, path) in recent.iter().enumerate() {
+            let r = rect(x + (i % cols) as f32 * (tw + gap), y + (i / cols) as f32 * (h + gap), tw, h);
+            let hit = Hit::Recent(i);
+            let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            c.card_pick(r, &name, self.st(&hit), &hit);
+            c.tip(r, &path.display().to_string(), &("path", i));
+            let pic = rect(r.x + 6.0, r.y + 6.0, r.w - 12.0, ph - 6.0);
+            let project = crate::wic::ext(path) == crate::engine::project::EXT;
+            if !self.recent_bmps.contains_key(path)
+                && let Some(Some(img)) = self.recent_pics.get(path)
+                && let Some(b) = draw::bitmap(&c.target(), img.w, img.h, &img.to_bgra_premul())
+            {
+                self.recent_bmps.insert(path.clone(), b);
+            }
+            match self.recent_bmps.get(path).cloned() {
+                Some(b) => draw::cover(c, &b, pic, PIC_R),
+                None => {
+                    c.fill_round(pic, PIC_R, p.accent.fade(if p.dark { 0.12 } else { 0.1 }));
+                    c.icon(if project { &icons::LAYERS } else { &icons::IMAGE }, pic.centered(24.0, 24.0), p.ink);
+                }
+            }
+            c.text(&name, rect(r.x + 10.0, pic.bottom() + 5.0, r.w - 20.0, 22.0), Font::Small, p.t1, Align::Left);
+            self.hits.add(r, hit);
+        }
+        y + recent.len().div_ceil(cols) as f32 * (h + gap)
+    }
+
+    /// Reads the photos lately opened, small, away from the window.
+    fn ask_pictures(&mut self, files: &[PathBuf]) {
+        let list: Vec<PathBuf> = files.iter().filter(|f| crate::wic::is_picture(f) && !self.recent_pics.contains_key(*f)).cloned().collect();
+        if list.is_empty() {
+            return;
+        }
+        for f in &list {
+            self.recent_pics.insert(f.clone(), None);
+        }
+        let s = self.win.sender();
+        std::thread::spawn(move || {
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            for f in list {
+                let Some(img) = std::fs::read(&f).ok().and_then(|b| crate::wic::decode_bytes(&b, 320)) else { continue };
+                s.send(move |h, cx| {
+                    if let Some(app) = with_app(h) {
+                        app.recent_pics.insert(f, Some(img));
+                        cx.repaint();
+                    }
+                });
+            }
+        });
     }
 
     fn ensure_template_previews(&mut self, c: &mut Canvas) {
@@ -165,7 +238,7 @@ impl App {
         let r = &self.renderer;
         let measure = |t: &TextL, w: f32| r.measure(t, w);
         let fr = crate::i18n::french();
-        let h = 180.0 * c.scale();
+        let h = 200.0 * c.scale();
         self.tpl_bitmaps = TEMPLATES
             .iter()
             .map(|t| {
@@ -192,6 +265,7 @@ impl App {
                 let key = TEMPLATES[*i].key;
                 self.start_template(key);
             }
+            Hit::Kept(i) => self.dialog = Some(Dialog::Recover(*i)),
             Hit::Recent(i) => {
                 let recent: Vec<_> = self.set.recent.iter().filter(|p| p.exists()).cloned().collect();
                 if let Some(p) = recent.get(*i).cloned() {
@@ -203,20 +277,4 @@ impl App {
         cx.repaint();
         true
     }
-}
-
-/// A caption cut at a space into two lines when it is wider than `w` (the longest first line that fits); a single
-/// long word stays on one line (and ends in "…").
-fn caption_lines(c: &mut Canvas, s: &str, w: f32, font: Font) -> Vec<String> {
-    if c.text_width(s, font) <= w {
-        return vec![s.to_string()];
-    }
-    let words: Vec<&str> = s.split(' ').collect();
-    for k in (1..words.len()).rev() {
-        let first = words[..k].join(" ");
-        if c.text_width(&first, font) <= w {
-            return vec![first, words[k..].join(" ")];
-        }
-    }
-    vec![s.to_string()]
 }

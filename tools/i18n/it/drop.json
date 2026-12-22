@@ -81,5 +81,15 @@
 "79": "{} è troppo grande da inviare come una sola cartella. Invia invece le cartelle che contiene.",
 "80": "Alcuni elementi di {} sono esclusi: link o file illeggibili.",
 "81": "Impossibile leggere {}",
-"82": "Si possono offrire al massimo {} file alla volta. Esclusi: {}. Invia invece la loro cartella."
+"82": "Si possono offrire al massimo {} file alla volta. Esclusi: {}. Invia invece la loro cartella.",
+"83": "1 file offerto ai tuoi telefoni",
+"84": "{} file offerti ai tuoi telefoni",
+"85": "Se Windows Firewall lo chiede, consenti le reti private.",
+"86": "o incolla i file copiati con Ctrl+V",
+"87": "Ricezione da {}",
+"88": "{} file ricevuti",
+"89": "Invia di nuovo",
+"90": "Rimuovi dalla cronologia",
+"91": "In attesa che {} torni",
+"92": "Impossibile salvare {}: la cartella dei file ricevuti non si apre"
 }

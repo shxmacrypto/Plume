@@ -86,11 +86,13 @@ fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-fn seal(b: &[u8]) -> String {
+/// Protected by Windows for this user (DPAPI), as base64url ("" when Windows refused).
+pub(crate) fn seal(b: &[u8]) -> String {
     protect(b).map(|p| b64(&p)).unwrap_or_default()
 }
 
-fn open(s: &str) -> Option<Vec<u8>> {
+/// What `seal` protected (None: not protected here, by this user).
+pub(crate) fn open(s: &str) -> Option<Vec<u8>> {
     unprotect(&unb64(s)?)
 }
 
@@ -153,14 +155,27 @@ impl Store {
         s
     }
 
+    /// Writes the store. The two switches (`on`, `keep`) belong to the window (`save_switches`): the file's values
+    /// stay, whatever this copy of the store remembers of them (the link's own copy was read when it started).
     pub fn save(&self) {
+        let disk: Option<Disk> = std::fs::read(&self.path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let (on, keep) = disk.map_or((self.on, self.keep), |d| (d.on, d.keep));
+        self.write(on, keep);
+    }
+
+    /// Writes the store with the switches as they are here (the window changed one of them).
+    pub fn save_switches(&self) {
+        self.write(self.on, self.keep);
+    }
+
+    fn write(&self, on: bool, keep: bool) {
         if self.frozen {
             return;
         }
         let token = super::proof::unhex(&self.token).unwrap_or_default();
         let disk = Disk {
-            on: self.on,
-            keep: self.keep,
+            on,
+            keep,
             home: self.home.clone(),
             token: seal(&token),
             salt: seal(&self.salt),
@@ -227,7 +242,7 @@ mod tests {
         let p = s.add("Pixel 8").unwrap();
         assert_eq!(p.key.len(), 32);
         s.on = true;
-        s.save();
+        s.save_switches();
         let text = std::fs::read_to_string(&f).unwrap();
         for secret in [hex(&p.key), b64(&p.key), s.token.clone(), b64(&super::super::proof::unhex(&s.token).unwrap()), hex(&s.salt)] {
             assert!(!text.contains(&secret), "a secret in clear in link.json");
@@ -269,6 +284,32 @@ mod tests {
         assert_eq!(s.token.len(), 64);
         // damaged file: a fresh store, off
         std::fs::write(&f, b"{not json").unwrap();
+        assert!(!Store::load_from(&f).on);
+    }
+
+    /// The switches written by the window stay when the link's own copy of the store saves (a phone seen, linked,
+    /// removed): that copy was read when the link started.
+    #[test]
+    fn the_windows_switches_are_not_undone_by_the_link() {
+        let f = tmp("d");
+        let mut service = Store::load_from(&f);
+        service.on = true;
+        service.save_switches();
+        let p = service.add("Phone").unwrap();
+        // the window: "Keep serving my phone" on
+        let mut window = Store::load_from(&f);
+        window.keep = true;
+        window.save_switches();
+        // the link, later, with its old copy (keep: false)
+        service.seen(&p.id);
+        service.remove(&p.id);
+        let again = Store::load_from(&f);
+        assert!(again.keep && again.on);
+        // and the window can switch off
+        let mut window = Store::load_from(&f);
+        window.on = false;
+        window.save_switches();
+        service.add("Other");
         assert!(!Store::load_from(&f).on);
     }
 }

@@ -5,8 +5,9 @@
 use crate::{
     capture::{self, Frame, Geom},
     input::Injector,
+    net,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
     io::ErrorKind,
@@ -27,21 +28,22 @@ use str0m::{
 
 const STUN: &str = "stun.cloudflare.com:3478";
 const IN_FLIGHT: u32 = 2;
+/// The longest text the clipboard carries, in characters; it travels in pieces that every WebRTC stack accepts.
+pub const CLIP_MAX: usize = 200_000;
+const CLIP_PIECE: usize = 8_000;
+/// Why a session ends when nobody ended it: its device may come back (`gate::Ticket`).
+pub const LOST: &str = "link lost";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SessionEvent {
     /// The viewer sees the screen.
     Linked,
+    /// The viewer asks for the text copied on this PC.
+    ClipAsked,
+    /// The viewer gives a text for this PC's clipboard, to paste at once or not.
+    ClipGiven { text: String, paste: bool },
     /// The session is over (the text says why, for the logs).
     Ended(String),
-}
-
-/// The address this PC uses to reach the internet (no packet is sent: the system only picks a route).
-fn local_ip() -> Option<IpAddr> {
-    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect("1.1.1.1:53").ok()?;
-    let ip = s.local_addr().ok()?.ip();
-    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
 /// The STUN servers the relay handed out with the last join (when it has a TURN key): tried before `STUN`.
@@ -137,13 +139,46 @@ fn public_addr_via(sock: &UdpSocket, server: &str) -> Option<SocketAddr> {
     found
 }
 
+enum ToViewer {
+    Say(String),
+    Paste,
+}
+
 pub struct Session {
     pub stop: Arc<AtomicBool>,
+    /// JSON messages for the viewer, on the "input" channel.
+    say: mpsc::Sender<ToViewer>,
     /// Set when the session's thread has said goodbye to the viewer and stopped.
     done: Arc<AtomicBool>,
 }
 
 impl Session {
+    /// Test builds: a session with nobody at the other end.
+    #[cfg(feature = "test-hook")]
+    pub fn idle() -> Session {
+        Session { stop: Arc::default(), say: mpsc::channel().0, done: Arc::new(AtomicBool::new(true)) }
+    }
+
+    /// Says something to the viewer, once linked.
+    pub fn say(&self, m: Value) {
+        let _ = self.say.send(ToViewer::Say(m.to_string()));
+    }
+
+    /// The text copied on this PC, in pieces: `{t:"clip", s, more}`.
+    pub fn give_clip(&self, text: &str) {
+        let chars: Vec<char> = text.chars().collect();
+        let n = chars.len().div_ceil(CLIP_PIECE).max(1);
+        for i in 0..n {
+            let piece: String = chars[i * CLIP_PIECE..((i + 1) * CLIP_PIECE).min(chars.len())].iter().collect();
+            self.say(json!({ "t": "clip", "s": piece, "more": i + 1 < n }));
+        }
+    }
+
+    /// Presses Ctrl+V here (the text the viewer gave is on the clipboard).
+    pub fn paste(&self) {
+        let _ = self.say.send(ToViewer::Paste);
+    }
+
     pub fn end(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
@@ -164,10 +199,11 @@ pub fn start(offer: String, answer: impl FnOnce(Result<String, String>) + Send +
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let (st, dn) = (stop.clone(), done.clone());
+    let (say, said) = mpsc::channel();
     std::thread::Builder::new()
         .name("session".into())
         .spawn(move || {
-            let why = match run(&offer, answer, &events, &st) {
+            let why = match run(&offer, answer, &events, &st, said) {
                 Ok(()) => "ended".to_string(),
                 Err(e) => e,
             };
@@ -175,14 +211,101 @@ pub fn start(offer: String, answer: impl FnOnce(Result<String, String>) + Send +
             events(SessionEvent::Ended(why));
         })
         .expect("session thread");
-    Session { stop, done }
+    Session { stop, say, done }
+}
+
+/// The sockets of a session, one per address of this PC (so that what comes in is known by the address it came to, and
+/// what goes out leaves by the network it was meant for). Each is read by a thread of its own.
+struct Sockets {
+    list: Vec<(SocketAddr, UdpSocket)>,
+    packets: Option<mpsc::Receiver<Packet>>,
+    over: Arc<AtomicBool>,
+}
+
+struct Packet {
+    at: Instant,
+    to: SocketAddr,
+    from: SocketAddr,
+    data: Vec<u8>,
+}
+
+impl Sockets {
+    fn open() -> Result<Sockets, String> {
+        let list: Vec<_> =
+            net::addresses().into_iter().filter_map(|ip| UdpSocket::bind((ip, 0)).ok()).filter_map(|s| s.local_addr().ok().map(|a| (a, s))).collect();
+        if list.is_empty() {
+            return Err("no address to listen on".into());
+        }
+        Ok(Sockets { list, packets: None, over: Arc::default() })
+    }
+
+    /// Starts the reading threads (after the STUN question, which reads its socket itself).
+    fn listen(&mut self) {
+        // (a queue with an end: what comes in faster than it is read is lost, as on any network)
+        let (tx, rx) = mpsc::sync_channel::<Packet>(1024);
+        for (to, sock) in &self.list {
+            let (to, tx, over) = (*to, tx.clone(), self.over.clone());
+            let Ok(sock) = sock.try_clone() else { continue };
+            let _ = std::thread::Builder::new().name("udp".into()).spawn(move || {
+                let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
+                let mut buf = [0u8; 2000];
+                while !over.load(Ordering::SeqCst) {
+                    match sock.recv_from(&mut buf) {
+                        Ok((n, from)) => {
+                            if let Err(mpsc::TrySendError::Disconnected(_)) = tx.try_send(Packet { at: Instant::now(), to, from, data: buf[..n].to_vec() }) {
+                                return;
+                            }
+                        }
+                        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                        // an unreachable port of an earlier packet, a packet too long to be one of ours (anyone on the
+                        // network can send one), a network that went away: never the end of the session by itself (ICE
+                        // says when the link is lost)
+                        Err(_) => std::thread::sleep(Duration::from_millis(2)),
+                    }
+                }
+            });
+        }
+        self.packets = Some(rx);
+    }
+
+    fn send(&self, t: &str0m::net::Transmit) {
+        let sock = self.list.iter().find(|(a, _)| *a == t.source).or_else(|| self.list.iter().find(|(a, _)| a.is_ipv4() == t.destination.is_ipv4()));
+        if let Some((_, s)) = sock {
+            let _ = s.send_to(&t.contents, t.destination);
+        }
+    }
+
+    /// What comes in within `wait`, for str0m (its clock otherwise).
+    fn next(&self, wait: Duration) -> Option<Packet> {
+        self.packets.as_ref().and_then(|p| p.recv_timeout(wait).ok())
+    }
+}
+
+impl Drop for Sockets {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Gives str0m a packet, or the time.
+fn feed(rtc: &mut Rtc, p: Option<Packet>) {
+    let input = match &p {
+        Some(p) => match p.data.as_slice().try_into() {
+            Ok(contents) => Input::Receive(p.at, Receive { proto: Protocol::Udp, source: p.from, destination: p.to, contents }),
+            Err(_) => Input::Timeout(Instant::now()), // not a packet of WebRTC
+        },
+        None => Input::Timeout(Instant::now()),
+    };
+    if let Err(e) = rtc.handle_input(input) {
+        eprintln!("rtc input: {e}");
+    }
 }
 
 struct Link<'a> {
     rtc: Rtc,
-    sock: UdpSocket,
-    host: SocketAddr,
+    net: Sockets,
     stop: &'a AtomicBool,
+    events: &'a dyn Fn(SessionEvent),
     geom: Arc<Mutex<Geom>>,
     /// The viewer's "Next screen" taps (the capture shows screen `pick % count`).
     pick: Arc<AtomicUsize>,
@@ -196,6 +319,10 @@ struct Link<'a> {
     asked: u32,
     disconnected_at: Option<Instant>,
     failed: Option<String>,
+    /// What waits to be said to the viewer.
+    to_say: VecDeque<String>,
+    /// The text the viewer is giving, piece by piece (None: too long, the rest is dropped).
+    clip: Option<String>,
 }
 
 impl Link<'_> {
@@ -205,7 +332,7 @@ impl Link<'_> {
             match self.rtc.poll_output() {
                 Ok(Output::Timeout(t)) => return t,
                 Ok(Output::Transmit(t)) => {
-                    let _ = self.sock.send_to(&t.contents, t.destination);
+                    self.net.send(&t);
                 }
                 Ok(Output::Event(e)) => self.event(e),
                 Err(e) => {
@@ -243,14 +370,53 @@ impl Link<'_> {
                             self.asked += 1;
                         }
                     }
+                    Some("cg") => (self.events)(SessionEvent::ClipAsked),
+                    Some("cs") => self.clip_piece(&m),
                     _ => {
                         let g = *self.geom.lock().unwrap();
                         self.injector.handle(&g, &m);
                     }
                 }
             }
-            Event::ChannelClose(id) if Some(id) == self.screen || Some(id) == self.input => self.stop.store(true, Ordering::SeqCst),
+            // closed without a goodbye: the viewer noticed a cut first, and is about to come back
+            Event::ChannelClose(id) if (Some(id) == self.screen || Some(id) == self.input) && !self.stop.load(Ordering::SeqCst) => {
+                self.failed = Some(LOST.to_string());
+                self.stop.store(true, Ordering::SeqCst);
+            }
             _ => {}
+        }
+    }
+
+    /// A piece of the text the viewer gives: `{t:"cs", s, more, paste}`.
+    fn clip_piece(&mut self, m: &Value) {
+        let piece = m["s"].as_str().unwrap_or("");
+        if let Some(c) = &mut self.clip {
+            c.push_str(piece);
+            if c.chars().count() > CLIP_MAX {
+                self.clip = None;
+            }
+        }
+        if m["more"].as_bool() != Some(true) {
+            match self.clip.replace(String::new()) {
+                Some(text) => (self.events)(SessionEvent::ClipGiven { text, paste: m["paste"].as_bool() == Some(true) }),
+                None => self.to_say.push_back(json!({ "t": "clip", "no": "long" }).to_string()),
+            }
+        }
+    }
+
+    /// Says what waits, as long as the channel takes it.
+    fn talk(&mut self) {
+        let Some(id) = self.input else { return };
+        while let Some(m) = self.to_say.front() {
+            let taken = match self.rtc.channel(id) {
+                Some(mut ch) => ch.write(false, m.as_bytes()).unwrap_or(true),
+                None => return,
+            };
+            if !taken {
+                return;
+            }
+            self.to_say.pop_front();
+            self.drain();
         }
     }
 
@@ -311,11 +477,13 @@ impl Link<'_> {
     }
 }
 
-fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl Fn(SessionEvent), stop: &AtomicBool) -> Result<(), String> {
-    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    let port = sock.local_addr().map_err(|e| e.to_string())?.port();
-    let ip = local_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-    let host = SocketAddr::new(ip, port);
+fn run(
+    offer: &str,
+    answer: impl FnOnce(Result<String, String>),
+    events: &impl Fn(SessionEvent),
+    stop: &AtomicBool,
+    said: mpsc::Receiver<ToViewer>,
+) -> Result<(), String> {
     let mut rtc: Rtc = RtcConfig::new().set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags())).build(Instant::now());
     let offer = match SdpOffer::from_sdp_string(offer) {
         Ok(o) => o,
@@ -324,13 +492,25 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
             return Err("bad offer".into());
         }
     };
-    if let Ok(c) = Candidate::host(host, "udp") {
-        rtc.add_local_candidate(c);
+    let mut net = match Sockets::open() {
+        Ok(n) => n,
+        Err(e) => {
+            answer(Err(e.clone()));
+            return Err(e);
+        }
+    };
+    for (addr, _) in &net.list {
+        if let Ok(c) = Candidate::host(*addr, "udp") {
+            rtc.add_local_candidate(c);
+        }
     }
+    // (the first one is the way out to the internet)
+    let (host, sock) = &net.list[0];
     if std::env::var_os("PLUME_VIEWER_NO_STUN").is_none()
-        && let Some(public) = public_addr(&sock)
-        && public != host
-        && let Ok(c) = Candidate::server_reflexive(public, host, "udp")
+        && host.is_ipv4()
+        && let Some(public) = public_addr(sock)
+        && public != *host
+        && let Ok(c) = Candidate::server_reflexive(public, *host, "udp")
     {
         rtc.add_local_candidate(c);
     }
@@ -341,13 +521,15 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
             return Err("offer refused".into());
         }
     };
+    // (listening before the viewer hears of the answer: its first packets come right after)
+    net.listen();
     answer(Ok(sdp));
 
     let mut l = Link {
         rtc,
-        sock,
-        host,
+        net,
         stop,
+        events,
         geom: Arc::new(Mutex::new(Geom::default())),
         pick: Arc::new(AtomicUsize::new(0)),
         injector: Injector::new(),
@@ -359,11 +541,12 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
         asked: 0,
         disconnected_at: None,
         failed: None,
+        to_say: VecDeque::new(),
+        clip: Some(String::new()),
     };
     let mut queue: VecDeque<Vec<u8>> = VecDeque::new();
     let started = Instant::now();
     let mut linked = false;
-    let mut buf = vec![0u8; 2000];
 
     let result = loop {
         let timeout = l.drain();
@@ -371,7 +554,7 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
             break l.failed.take().map_or(Ok(()), Err);
         }
         if !l.rtc.is_alive() || l.disconnected_at.is_some_and(|t| t.elapsed() > Duration::from_secs(8)) {
-            break Err("link lost".to_string());
+            break Err(LOST.to_string());
         }
         if !linked && started.elapsed() > Duration::from_secs(25) {
             break Err("no link".to_string());
@@ -386,26 +569,24 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
             let _ = want_tx.send(true);
             l.asked = 1;
             l.capture = Some((want_tx, frame_rx));
+            l.injector.wake();
             events(SessionEvent::Linked);
+        }
+        while let Ok(m) = said.try_recv() {
+            match m {
+                ToViewer::Say(m) => l.to_say.push_back(m),
+                ToViewer::Paste => l.injector.paste(),
+            }
+        }
+        if linked {
+            l.talk();
         }
         l.pump(&mut queue);
         // wait for the network (briefly while frames are coming)
         let cap = Duration::from_millis(if linked { 4 } else { 50 });
         let wait = timeout.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), cap);
-        let _ = l.sock.set_read_timeout(Some(wait));
-        buf.resize(2000, 0);
-        let input = match l.sock.recv_from(&mut buf) {
-            Ok((n, source)) => match buf[..n].try_into() {
-                Ok(contents) => Input::Receive(Instant::now(), Receive { proto: Protocol::Udp, source, destination: l.host, contents }),
-                Err(_) => continue,
-            },
-            // Windows reports an unreachable port of an earlier packet this way: nothing to do
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::ConnectionReset) => Input::Timeout(Instant::now()),
-            Err(e) => break Err(e.to_string()),
-        };
-        if let Err(e) = l.rtc.handle_input(input) {
-            eprintln!("rtc input: {e}");
-        }
+        let p = l.net.next(wait);
+        feed(&mut l.rtc, p);
     };
     l.injector.release_all();
     l.capture = None;
@@ -417,16 +598,8 @@ fn run(offer: &str, answer: impl FnOnce(Result<String, String>), events: &impl F
         let until = Instant::now() + Duration::from_millis(300);
         while Instant::now() < until {
             let t = l.drain();
-            let _ = l.sock.set_read_timeout(Some(t.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), Duration::from_millis(20))));
-            buf.resize(2000, 0);
-            let input = match l.sock.recv_from(&mut buf) {
-                Ok((n, source)) => match buf[..n].try_into() {
-                    Ok(contents) => Input::Receive(Instant::now(), Receive { proto: Protocol::Udp, source, destination: l.host, contents }),
-                    Err(_) => continue,
-                },
-                Err(_) => Input::Timeout(Instant::now()),
-            };
-            let _ = l.rtc.handle_input(input);
+            let p = l.net.next(t.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), Duration::from_millis(20)));
+            feed(&mut l.rtc, p);
         }
     }
     l.rtc.disconnect();
@@ -467,6 +640,44 @@ a=fingerprint:sha-256 6B:8B:5D:EA:59:04:20:23:29:C8:87:1C:CD:87:32:BE:DD:8C:66:A
         for (name, c) in cases {
             assert_eq!(try_offer(c), Ok(()), "{name}");
         }
+    }
+}
+
+/// What anyone on the same network can send must not end a session.
+#[cfg(test)]
+mod sockets {
+    use super::*;
+
+    #[test]
+    fn a_packet_too_long_changes_nothing() {
+        let mut n = Sockets::open().unwrap();
+        n.listen();
+        let (to, _) = n.list[0];
+        let other = UdpSocket::bind((to.ip(), 0)).unwrap();
+        other.send_to(&[1u8; 5000], to).unwrap();
+        other.send_to(b"after", to).unwrap();
+        let p = n.next(Duration::from_secs(3)).expect("the socket still listens");
+        assert_eq!((p.data.as_slice(), p.to, p.from), (&b"after"[..], to, other.local_addr().unwrap()));
+        assert!(n.next(Duration::from_millis(50)).is_none());
+    }
+
+    #[test]
+    fn a_text_goes_in_pieces() {
+        let (tx, rx) = mpsc::channel();
+        let s = Session { stop: Arc::default(), say: tx, done: Arc::default() };
+        let text = "é\n".repeat(CLIP_PIECE);
+        s.give_clip(&text);
+        s.give_clip("");
+        let said: Vec<Value> = rx
+            .try_iter()
+            .map(|m| match m {
+                ToViewer::Say(m) => serde_json::from_str(&m).unwrap(),
+                ToViewer::Paste => panic!(),
+            })
+            .collect();
+        assert_eq!(said.iter().map(|m| m["more"].as_bool().unwrap()).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(said[..2].iter().map(|m| m["s"].as_str().unwrap()).collect::<String>(), text);
+        assert_eq!(said[2]["s"], "");
     }
 }
 

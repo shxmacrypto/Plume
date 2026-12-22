@@ -57,7 +57,21 @@ fn french_of(en: &str) -> Option<&'static str> {
         "(empty pad)" => "(pad vide)",
         "1 pad" => "1 pad",
         "1 replacement" => "1 remplacement",
-        "1 result" => "1 résultat",
+        "Recent files" => "Fichiers récents",
+        "No recent files" => "Aucun fichier récent",
+        "Reopen the closed tab" => "Rouvrir l'onglet fermé",
+        "Clear this list" => "Vider cette liste",
+        "Previous result" => "Résultat précédent",
+        "Next result" => "Résultat suivant",
+        "Match case" => "Respecter la casse",
+        "Whole word" => "Mot entier",
+        "Regular expression" => "Expression régulière",
+        "Encoding" => "Encodage",
+        "Line endings" => "Fins de ligne",
+        "1 word" => "1 mot",
+        "{n} words" => "{n} mots",
+        "Keep on top" => "Garder au-dessus",
+        "Color" => "Couleur",
         "All files" => "Tous les fichiers",
         "Another program changed {name} after you opened it. Save mine: your text replaces the file. Reload: the file's text comes back here, and yours moves to a new tab." => {
             "Un autre programme a modifié {name} après son ouverture. Garder le mien : votre texte remplace le fichier. Recharger : le texte du fichier revient ici, et le vôtre passe dans un nouvel onglet."
@@ -70,7 +84,50 @@ fn french_of(en: &str) -> Option<&'static str> {
         "{name} was deleted or moved by another program. Save it to create it again with your text." => {
             "{name} a été supprimé ou déplacé par un autre programme. Enregistrez-le pour le recréer avec votre texte."
         }
-        "Anywhere in Windows: Ctrl+Alt+N" => "Partout dans Windows : Ctrl+Alt+N",
+        "Anywhere in Windows: {keys}" => "Partout dans Windows : {keys}",
+        "Check spelling" => "Vérifier l'orthographe",
+        "In notes, .txt and .md files, with Windows' dictionaries, on this PC." => {
+            "Dans les notes et les fichiers .txt et .md, avec les dictionnaires de Windows, sur ce PC."
+        }
+        "No suggestion" => "Aucune suggestion",
+        "Add to the dictionary" => "Ajouter au dictionnaire",
+        "Ignore this word" => "Ignorer ce mot",
+        "Cut" => "Couper",
+        "Copy" => "Copier",
+        "Paste" => "Coller",
+        "Select all" => "Tout sélectionner",
+        "All tabs" => "Tous les onglets",
+        "Find in all open tabs" => "Rechercher dans tous les onglets ouverts",
+        "No results in the open tabs" => "Aucun résultat dans les onglets ouverts",
+        "Results: {n}. Tabs: {t}" => "Résultats : {n}. Onglets : {t}",
+        "Replacements: {n}. Tabs: {t}" => "Remplacements : {n}. Onglets : {t}",
+        "Lines" => "Lignes",
+        "Duplicate" => "Dupliquer",
+        "Delete the line" => "Supprimer la ligne",
+        "Join the lines" => "Joindre les lignes",
+        "Move up" => "Déplacer vers le haut",
+        "Move down" => "Déplacer vers le bas",
+        "Sort A to Z" => "Trier de A à Z",
+        "Sort Z to A" => "Trier de Z à A",
+        "Remove repeated lines" => "Retirer les lignes répétées",
+        "Remove spaces at line ends" => "Retirer les espaces en fin de ligne",
+        "UPPER CASE" => "MAJUSCULES",
+        "lower case" => "minuscules",
+        "Repeated lines removed: {n}" => "Lignes répétées retirées : {n}",
+        "Lines cleaned: {n}" => "Lignes nettoyées : {n}",
+        "The lines are already in this order" => "Les lignes sont déjà dans cet ordre",
+        "Your unsaved texts couldn't be kept" => "Vos textes n'ont pas pu être gardés",
+        "Your unsaved texts couldn't be kept on the disk. Is it full? Plume Notepad keeps trying." => {
+            "Vos textes non enregistrés n'ont pas pu être gardés sur le disque. Est-il plein ? Plume Notepad réessaie."
+        }
+        "Plume Notepad couldn't write them on the disk: it may be full. Make some room or save them in files, then close again. If you close now, they are lost." => {
+            "Plume Notepad n'a pas pu les écrire sur le disque : il est peut-être plein. Faites de la place ou enregistrez-les dans des fichiers, puis fermez à nouveau. Si vous fermez maintenant, ils sont perdus."
+        }
+        "Close anyway" => "Fermer quand même",
+        "Files on a drive or a server that isn't there now: their tabs come back when it is." => {
+            "Des fichiers sont sur un disque ou un serveur absent en ce moment : leurs onglets reviendront avec lui."
+        }
+        "Texts from another Plume Notepad window are back here" => "Les textes d'une autre fenêtre de Plume Notepad sont revenus ici",
         "Appearance" => "Apparence",
         "Cancel" => "Annuler",
         "Choose Plume Notepad for .txt in Windows Settings" => "Choisissez Plume Notepad pour .txt dans les Paramètres de Windows",
@@ -100,6 +157,9 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Font" => "Police",
         "For notepad.exe, the Run box and apps that open Notepad. Windows asks for an administrator's permission." => {
             "Pour notepad.exe, la boîte Exécuter et les apps qui ouvrent le Bloc-notes. Windows demande l'accord d'un administrateur."
+        }
+        "Windows starts Plume Notepad from a folder your account can change. Turn this on to move it to a protected folder (an administrator's permission is asked)." => {
+            "Windows démarre Plume Notepad depuis un dossier que votre compte peut modifier. Activez ceci pour le placer dans un dossier protégé (l'accord d'un administrateur est demandé)."
         }
         "Français" => "Français",
         "Go" => "Aller",
@@ -182,7 +242,6 @@ fn french_of(en: &str) -> Option<&'static str> {
         "{n} characters ({s} selected)" => "{n} caractères ({s} sélectionnés)",
         "{n} pads" => "{n} pads",
         "{n} replacements" => "{n} remplacements",
-        "{n} results" => "{n} résultats",
         _ => return None,
     })
 }

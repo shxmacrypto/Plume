@@ -1,15 +1,22 @@
 //! The right panel: the selected layer's properties, its adjustments, the looks; below, the layers.
 
-use super::{App, Ct, Drag, Field, Hit, PANEL_W, STATUS_H, Sg, Sl, Tab, Tg, draw, icons};
+use super::{
+    App, Ct, Drag, Field, Hit, PANEL_W, Sg, Sl, Tab, Tg,
+    bars::{align_items, shape_index, shape_names},
+    draw, icons,
+};
 use crate::{
     engine::{
         doc::{Blend, Id, Kind, Layer, Look, Paint, Rgba, ShapeKind, TextAlign},
         img::IRect,
-        ops::AlignTo,
     },
     i18n::{fill, tr},
 };
-use plume_ui::{Align, Canvas, Font, PaintCx, Rect, icons as ui_icons, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Font, PaintCx, Rect, Role, St, Tone, icons as ui_icons,
+    parts::{BTN_H, FIELD_H, TITLE_H},
+    rect,
+};
 
 pub const ADJ: [(&str, u8); 13] = [
     ("Exposure", 0),
@@ -28,7 +35,7 @@ pub const ADJ: [(&str, u8); 13] = [
 ];
 
 const WEIGHTS: [u16; 5] = [300, 400, 600, 700, 900];
-const ROW: f32 = 40.0;
+const ROW: f32 = 46.0;
 
 impl App {
     // ----- values behind the controls -----
@@ -103,7 +110,8 @@ impl App {
             Sl::BrushSize | Sl::TextSize | Sl::OutlineW | Sl::ShadowBlur | Sl::ShadowY | Sl::StrokeW | Sl::Radius | Sl::TextSpacing => {
                 format!("{} px", v.round())
             }
-            Sl::Rotation | Sl::GradAngle | Sl::Straighten => format!("{:.1}°", v),
+            Sl::Rotation | Sl::GradAngle | Sl::Straighten if v.fract() == 0.0 => format!("{v:.0}°"),
+            Sl::Rotation | Sl::GradAngle | Sl::Straighten => format!("{v:.1}°"),
             Sl::TextLine => format!("{v:.2}"),
             Sl::Adj(9) => format!("{v:.2}"),
             Sl::Adj(_) => {
@@ -252,6 +260,10 @@ impl App {
         if ct == Ct::Brush {
             self.colour = c;
             return;
+        }
+        // (one more colour chosen in the picker after an undo is a change of its own)
+        if self.field_before.is_none() {
+            self.field_before = Some(self.doc.clone());
         }
         let ids = self.sel.clone();
         for id in ids {
@@ -426,27 +438,34 @@ impl App {
 
     // ----- painting -----
 
+    /// How high the layers' part of the panel is.
+    fn layers_h(&self) -> f32 {
+        ((self.size.1 - TITLE_H) * 0.46).clamp(230.0, 460.0)
+    }
+
     pub fn paint_panel(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let p = self.pal.clone();
         let x0 = cx.w - PANEL_W;
-        let top = m::TITLE_H;
+        let top = TITLE_H;
         let full = rect(x0, top, PANEL_W, cx.h - top);
         c.fill(full, p.side);
         c.vline(x0, top, full.h, p.line);
         self.hits.add(full, Hit::PanelArea);
         let pad = 16.0;
         let w = PANEL_W - 2.0 * pad;
-        let tabs = rect(x0 + pad, top + 12.0, w, 32.0);
+        let tabs = rect(x0 + pad, top + 8.0, w, BTN_H);
         let ti = match self.tab {
             Tab::Layer => 0,
             Tab::Adjust => 1,
             Tab::Looks => 2,
         };
+        self.segmented(c, tabs, &[tr("Layer"), tr("Adjust"), tr("Looks")], ti, Sg::Tab);
         // properties: the upper part, scrolling
-        let layers_h = ((cx.h - top) * 0.42).clamp(200.0, 420.0);
-        let props = rect(x0, tabs.bottom() + 8.0, PANEL_W, cx.h - STATUS_H.min(0.0) - layers_h - tabs.bottom() - 8.0);
+        let ly = cx.h - self.layers_h();
+        let props = rect(x0 + 1.0, tabs.bottom() + 8.0, PANEL_W - 1.0, ly - tabs.bottom() - 8.0);
         self.panel_h = props.h;
         c.clip(props);
+        let mark = self.hits.iter().count();
         let y0 = props.y + 8.0 - self.panel_scroll;
         let used = match self.tab {
             Tab::Layer => self.paint_props(c, x0 + pad, y0, w),
@@ -454,24 +473,37 @@ impl App {
             Tab::Looks => self.paint_looks(c, x0 + pad, y0, w),
         };
         c.unclip();
-        // what scrolled out of view is not clickable: the bands above and below cover it
-        self.hits.add(rect(x0, top, PANEL_W, props.y - top), Hit::PanelArea);
-        self.hits.add(rect(x0, props.bottom(), PANEL_W, cx.h - props.bottom()), Hit::PanelArea);
-        self.segmented(c, tabs, &[tr("Layer"), tr("Adjust"), tr("Looks")], ti, Sg::Tab);
+        // what scrolled out of view is not clickable
+        let all: Vec<(Rect, Hit)> = self.hits.iter().cloned().collect();
+        self.hits.clear();
+        for (i, (r, h)) in all.into_iter().enumerate() {
+            let r = if i >= mark { r.intersect(&props) } else { r };
+            if !r.is_empty() {
+                self.hits.add(r, h);
+            }
+        }
         let content = used - y0 + 16.0;
-        let max = (content - props.h).max(0.0);
-        if self.panel_scroll > max {
-            self.panel_scroll = max;
-        }
-        if max > 0.0 {
-            let bar_h = (props.h * props.h / content).max(24.0);
-            let by = props.y + (props.h - bar_h) * (self.panel_scroll / max);
-            c.fill_round(rect(cx.w - 6.0, by, 3.0, bar_h), 1.5, p.t4);
-        }
+        self.panel_scroll = self.panel_scroll.min((content - props.h).max(0.0));
+        c.scroll_bar(props, content, self.panel_scroll, St::default(), &"panel");
         // the layers
-        let ly = props.bottom();
         c.hline(x0, ly, PANEL_W, p.line);
         self.paint_layers(c, rect(x0, ly, PANEL_W, cx.h - ly));
+    }
+
+    /// A sentence. Returns the height it took, with the space under it.
+    fn words(&self, c: &mut Canvas, x: f32, y: f32, w: f32, s: &str) -> f32 {
+        let h = c.text_height(s, w, Font::Small);
+        c.text_block(s, rect(x, y, w, h), Font::Small, self.pal.t3);
+        h + 12.0
+    }
+
+    /// A switch, with a colour beside it while it is on.
+    fn switch_colour(&mut self, c: &mut Canvas, (x, y, w): (f32, f32, f32), label: &str, tg: Tg, colour: Option<(Rgba, Ct)>) -> f32 {
+        let h = self.switch(c, rect(x, y, w, 28.0), label, colour.is_some(), tg);
+        if let Some((col, ct)) = colour {
+            self.swatch(c, rect(x + w - 92.0, y + 2.0, 36.0, 24.0), label, col, ct);
+        }
+        h
     }
 
     fn paint_props(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32 {
@@ -480,105 +512,83 @@ impl App {
             y += self.section(c, x, y, w, &fill(tr("{a} layers"), &[&self.sel.len().to_string()]));
             y = self.paint_align(c, x, y, w);
             let half = (w - 8.0) / 2.0;
-            self.pill_icon(c, rect(x, y, half, 34.0), &icons::GROUP, tr("Group"), false, Hit::Act(super::Act::Group));
-            self.pill_icon(c, rect(x + half + 8.0, y, half, 34.0), &icons::FLIP_H, tr("Flip"), false, Hit::Act(super::Act::FlipH));
+            self.pill_icon(c, rect(x, y, half, BTN_H), &icons::GROUP, tr("Group"), false, Hit::Act(super::Act::Group));
+            self.pill_icon(c, rect(x + half + 8.0, y, half, BTN_H), &icons::FLIP_H, tr("Flip"), false, Hit::Act(super::Act::FlipH));
             return y + 46.0;
         }
         let Some(l) = self.primary().cloned() else {
             y += self.section(c, x, y, w, tr("Canvas"));
-            c.text(&fill(tr("{a} × {b} pixels"), &[&self.doc.w.to_string(), &self.doc.h.to_string()]), rect(x, y, w, 20.0), Font::Body, p.t2, Align::Left);
-            y += 30.0;
-            self.pill(c, rect(x, y, w, 34.0), tr("Change the canvas size…"), false, Hit::Act(super::Act::CanvasSize));
-            y += 50.0;
-            c.text_block(tr("Click a layer on the canvas or in the list below to change it."), rect(x, y, w, 0.0), Font::Body, p.t3);
-            return y + 40.0;
+            let size = fill(tr("{a} × {b} pixels"), &[&self.doc.w.to_string(), &self.doc.h.to_string()]);
+            c.text(&size, rect(x, y - 4.0, w, 20.0), Font::Body, p.t2, Align::Left);
+            y += 28.0;
+            self.pill(c, rect(x, y, w, BTN_H), tr("Change the canvas size…"), false, Hit::Act(super::Act::CanvasSize));
+            y += BTN_H + 16.0;
+            return y + self.words(c, x, y, w, tr("Click a layer on the canvas or in the list below to change it."));
         };
         // name
         let editing_name = self.field == Some(Field::LayerName(l.id));
-        let nr = rect(x, y, w, 34.0);
-        self.field_box(c, nr, if editing_name { "" } else { &l.name }, Field::LayerName(l.id));
-        y += 46.0;
+        self.field_box(c, rect(x, y, w, FIELD_H), tr("Layer"), if editing_name { "" } else { &l.name }, Field::LayerName(l.id));
+        y += FIELD_H + 16.0;
         match &l.kind {
             Kind::Text(t) => {
-                y += 6.0;
-                y += self.section(c, x, y, w, tr("Text"));
-                let tb = rect(x, y, w, 76.0);
+                let tb = rect(x, y, w, 72.0);
+                let hit = Hit::Field(Field::LayerText(l.id));
                 let editing = self.field == Some(Field::LayerText(l.id));
-                c.fill_round(tb, 10.0, p.fill.over(p.side));
-                if editing {
-                    c.stroke_round(tb, 10.0, p.accent, 1.5);
-                } else {
-                    if self.hovered(&Hit::Field(Field::LayerText(l.id))) {
-                        c.stroke_round(tb, 10.0, p.t4, 1.0);
-                    }
-                    c.clip(tb.inset(8.0));
+                c.field(tb, tr("Text"), editing, self.st(&hit), &hit);
+                if !editing {
+                    c.clip(tb.inset(6.0));
                     c.text_block(&t.text, tb.inset(10.0), Font::Body, p.t1);
                     c.unclip();
                 }
-                self.hits.add(tb, Hit::Field(Field::LayerText(l.id)));
-                y += 86.0;
-                // font
-                let fr = rect(x, y, w, 34.0);
-                let hot = self.hovered(&Hit::FontMenu);
-                c.fill_round(fr, 10.0, if hot { p.fill2 } else { p.fill });
-                c.text(&t.font, fr.inset_xy(12.0, 0.0), Font::Body, p.t1, Align::Left);
-                c.icon(&ui_icons::CHEVRON_DOWN, rect(fr.right() - 26.0, fr.y + 9.0, 16.0, 16.0), p.t3);
+                self.hits.add(tb, hit);
+                y += 82.0;
+                // font and colour
+                let fr = rect(x, y, w - 46.0, BTN_H);
+                c.drop(fr, tr("Search fonts"), &t.font, self.st(&Hit::FontMenu).on(matches!(self.popup, Some(super::Popup::Fonts { .. }))), &Hit::FontMenu);
                 self.hits.add(fr, Hit::FontMenu);
-                y += 44.0;
-                y += self.slider(c, x, y, w, tr("Size"), Sl::TextSize);
+                self.swatch(c, rect(x + w - 36.0, y + 2.0, 36.0, 28.0), tr("Colour"), t.color, Ct::Text);
+                y += BTN_H + 10.0;
                 let wi = WEIGHTS.iter().position(|v| *v >= t.weight).unwrap_or(4);
-                self.segmented(c, rect(x, y, w, 32.0), &[tr("Thin"), tr("Regular"), tr("Semi"), tr("Bold"), tr("Black")], wi, Sg::Weight);
-                y += 42.0;
+                self.segmented(c, rect(x, y, w, BTN_H), &[tr("Thin"), tr("Regular"), tr("Semi"), tr("Bold"), tr("Black")], wi, Sg::Weight);
+                y += BTN_H + 10.0;
                 let ai = match t.align {
                     TextAlign::Left => 0,
                     TextAlign::Center => 1,
                     TextAlign::Right => 2,
                 };
-                self.segmented_icons(c, rect(x, y, w - 92.0, 32.0), &[&icons::TA_LEFT, &icons::TA_CENTER, &icons::TA_RIGHT], ai, Sg::Align);
-                self.icon_btn(c, &icons::ITALIC, rect(x + w - 84.0, y, 36.0, 32.0), Hit::Toggle(Tg::Italic), t.italic);
-                self.swatch(c, rect(x + w - 40.0, y, 40.0, 32.0), t.color, Ct::Text);
-                y += 44.0;
+                let items = [(&icons::TA_LEFT, tr("Align left")), (&icons::TA_CENTER, tr("Centre across")), (&icons::TA_RIGHT, tr("Align right"))];
+                self.segmented_icons(c, rect(x, y, w - 46.0, BTN_H), &items, ai, Sg::Align);
+                self.icon_btn(c, &icons::ITALIC, rect(x + w - 34.0, y, BTN_H, BTN_H), tr("Italic"), Hit::Toggle(Tg::Italic), t.italic);
+                y += BTN_H + 14.0;
+                y += self.slider(c, x, y, w, tr("Size"), Sl::TextSize);
                 y += self.slider(c, x, y, w, tr("Letter spacing"), Sl::TextSpacing);
                 y += self.slider(c, x, y, w, tr("Line height"), Sl::TextLine);
-                y += self.switch(c, rect(x, y, w - 48.0, 30.0), tr("Outline"), t.outline.is_some(), Tg::Outline);
-                if let Some((oc, _)) = t.outline {
-                    self.swatch(c, rect(x + w - 40.0, y - 32.0, 40.0, 28.0), oc, Ct::Outline);
+                y += self.switch_colour(c, (x, y, w), tr("Outline"), Tg::Outline, t.outline.map(|o| (o.0, Ct::Outline)));
+                if t.outline.is_some() {
                     y += self.slider(c, x, y, w, tr("Outline width"), Sl::OutlineW);
                 }
-                y += self.switch(c, rect(x, y, w - 48.0, 30.0), tr("Shadow"), t.shadow.is_some(), Tg::Shadow);
-                if let Some((sc, ..)) = t.shadow {
-                    self.swatch(c, rect(x + w - 40.0, y - 32.0, 40.0, 28.0), sc, Ct::Shadow);
+                y += self.switch_colour(c, (x, y, w), tr("Shadow"), Tg::Shadow, t.shadow.map(|s| (s.0, Ct::Shadow)));
+                if t.shadow.is_some() {
                     y += self.slider(c, x, y, w, tr("Shadow softness"), Sl::ShadowBlur);
                     y += self.slider(c, x, y, w, tr("Shadow distance"), Sl::ShadowY);
                 }
             }
             Kind::Shape(s) => {
-                y += 6.0;
-                y += self.section(c, x, y, w, tr("Shape"));
-                let ki = match s.kind {
-                    ShapeKind::Rect => 0,
-                    ShapeKind::Ellipse => 1,
-                    ShapeKind::Line => 2,
-                    ShapeKind::Arrow => 3,
-                };
-                self.segmented_icons(c, rect(x, y, w, 32.0), &[&icons::SH_RECT, &icons::SH_ELLIPSE, &icons::SH_LINE, &icons::SH_ARROW], ki, Sg::ShapeKind);
-                y += 44.0;
+                self.segmented_icons(c, rect(x, y, w, BTN_H), &shape_names(), shape_index(s.kind), Sg::ShapeKind);
+                y += BTN_H + 12.0;
                 let lineish = matches!(s.kind, ShapeKind::Line | ShapeKind::Arrow);
                 if !lineish {
-                    y += self.switch(c, rect(x, y, w - 48.0, 30.0), tr("Fill"), s.fill.is_some(), Tg::FillOn);
+                    y += self.switch_colour(c, (x, y, w), tr("Fill"), Tg::FillOn, s.fill.map(|f| (f.first(), Ct::Fill)));
                     if let Some(f) = s.fill {
-                        self.swatch(c, rect(x + w - 40.0, y - 32.0, 40.0, 28.0), f.first(), Ct::Fill);
-                        y += self.switch(c, rect(x, y, w - 48.0, 30.0), tr("Gradient"), matches!(f, Paint::Linear(..)), Tg::Gradient);
-                        if let Paint::Linear(_, b, _) = f {
-                            self.swatch(c, rect(x + w - 40.0, y - 32.0, 40.0, 28.0), b, Ct::Fill2);
+                        let second = if let Paint::Linear(_, b, _) = f { Some((b, Ct::Fill2)) } else { None };
+                        y += self.switch_colour(c, (x, y, w), tr("Gradient"), Tg::Gradient, second);
+                        if second.is_some() {
                             y += self.slider(c, x, y, w, tr("Gradient angle"), Sl::GradAngle);
                         }
                     }
                 }
-                y += self.switch(c, rect(x, y, w - 48.0, 30.0), if lineish { tr("Colour") } else { tr("Outline") }, s.stroke.is_some(), Tg::StrokeOn);
-                if let Some(sc) = s.stroke {
-                    self.swatch(c, rect(x + w - 40.0, y - 32.0, 40.0, 28.0), sc, Ct::Stroke);
-                }
+                let label = if lineish { tr("Colour") } else { tr("Outline") };
+                y += self.switch_colour(c, (x, y, w), label, Tg::StrokeOn, s.stroke.map(|sc| (sc, Ct::Stroke)));
                 if s.stroke.is_some() || lineish {
                     y += self.slider(c, x, y, w, tr("Thickness"), Sl::StrokeW);
                 }
@@ -587,67 +597,51 @@ impl App {
                 }
             }
             Kind::Image(_) => {
-                y += 6.0;
-                y += self.section(c, x, y, w, tr("Photo"));
-                self.pill_icon(c, rect(x, y, w, 36.0), &icons::WAND, tr("Remove background"), true, Hit::Act(super::Act::RemoveBg));
-                y += 46.0;
-                c.text_block(
-                    tr("Works best on a subject in front of a plain background. Not AI: it reads the colours at the edges."),
-                    rect(x, y, w, 0.0),
-                    Font::Small,
-                    p.t3,
-                );
-                y += c.text_height(tr("Works best on a subject in front of a plain background. Not AI: it reads the colours at the edges."), w, Font::Small)
-                    + 8.0;
+                self.pill_icon(c, rect(x, y, w, BTN_H), &icons::WAND, tr("Remove background"), false, Hit::Act(super::Act::RemoveBg));
+                y += BTN_H + 10.0;
+                y += self.words(c, x, y, w, tr("Works best on a subject in front of a plain background. Not AI: it reads the colours at the edges."));
             }
             Kind::Group(_) => {
-                y += 6.0;
-                self.pill_icon(c, rect(x, y, w, 34.0), &icons::GROUP, tr("Ungroup"), false, Hit::Act(super::Act::Ungroup));
-                y += 46.0;
+                self.pill_icon(c, rect(x, y, w, BTN_H), &icons::GROUP, tr("Ungroup"), false, Hit::Act(super::Act::Ungroup));
+                y += BTN_H + 14.0;
             }
         }
-        y += 4.0;
-        y += self.section(c, x, y, w, tr("Layer"));
-        y += self.slider(c, x, y, w, tr("Opacity"), Sl::Opacity);
-        // blend mode
-        c.text(tr("Blend"), rect(x, y, 90.0, 32.0), Font::Body, p.t2, Align::Left);
-        let br = rect(x + 90.0, y, w - 90.0, 32.0);
-        let hot = self.hovered(&Hit::BlendMenu);
-        c.fill_round(br, 10.0, if hot { p.fill2 } else { p.fill });
-        c.text(tr(l.blend.label()), br.inset_xy(12.0, 0.0), Font::Body, p.t1, Align::Left);
-        c.icon(&ui_icons::CHEVRON_DOWN, rect(br.right() - 26.0, br.y + 8.0, 16.0, 16.0), p.t3);
-        self.hits.add(br, Hit::BlendMenu);
-        y += 44.0;
         y += self.slider(c, x, y, w, tr("Rotation"), Sl::Rotation);
-        let q = (w - 3.0 * 8.0) / 4.0;
-        self.icon_btn(c, &icons::FLIP_H, rect(x, y, q, 34.0), Hit::Act(super::Act::FlipH), false);
-        self.icon_btn(c, &icons::FLIP_V, rect(x + q + 8.0, y, q, 34.0), Hit::Act(super::Act::FlipV), false);
-        self.icon_btn(c, &icons::TO_FRONT, rect(x + 2.0 * (q + 8.0), y, q, 34.0), Hit::Act(super::Act::ToTop), false);
-        self.icon_btn(c, &icons::TO_BACK, rect(x + 3.0 * (q + 8.0), y, q, 34.0), Hit::Act(super::Act::ToBottom), false);
-        y += 46.0;
-        y = self.paint_align(c, x, y, w);
+        // turned over, brought to the front or the back; then lined up
+        let b = (w - 3.0 * 6.0) / 4.0;
+        let items: [(&plume_ui::icons::Icon, &str, super::Act); 4] = [
+            (&icons::FLIP_H, tr("Flip left to right"), super::Act::FlipH),
+            (&icons::FLIP_V, tr("Flip upside down"), super::Act::FlipV),
+            (&icons::TO_FRONT, tr("Bring to front"), super::Act::ToTop),
+            (&icons::TO_BACK, tr("Send to back"), super::Act::ToBottom),
+        ];
+        for (i, (ic, name, a)) in items.into_iter().enumerate() {
+            let hit = Hit::Act(a);
+            let r = rect(x + i as f32 * (b + 6.0), y, b, BTN_H);
+            c.btn(r, &Btn::round(ic, name).tone(Tone::Plain), self.st(&hit), &hit);
+            self.hits.add(r, hit);
+        }
+        y += BTN_H + 8.0;
+        // (the Move tool has the same buttons in its bar)
+        if self.tool != super::Tool::Move {
+            y = self.paint_align(c, x, y, w);
+        }
         if !l.is_group() {
-            y += 10.0;
+            y += 8.0;
             y += self.section(c, x, y, w, tr("Mask"));
             match &l.mask {
                 None => {
                     let label = if self.selection.is_some() { tr("Add a mask from the selection") } else { tr("Add a mask") };
-                    self.pill_icon(c, rect(x, y, w, 34.0), &icons::MASK, label, false, Hit::Act(super::Act::MaskAdd));
-                    y += 46.0;
+                    self.pill_icon(c, rect(x, y, w, BTN_H), &icons::MASK, label, false, Hit::Act(super::Act::MaskAdd));
+                    y += BTN_H + 12.0;
                 }
                 Some(mk) => {
-                    y += self.switch(c, rect(x, y, w, 30.0), tr("Mask on"), mk.on, Tg::MaskOn);
+                    y += self.switch(c, rect(x, y, w, 28.0), tr("Mask on"), mk.on, Tg::MaskOn);
                     let half = (w - 8.0) / 2.0;
-                    self.pill_icon(c, rect(x, y, half, 34.0), &icons::INVERT, tr("Invert"), false, Hit::Act(super::Act::MaskInvert));
-                    self.pill_icon(c, rect(x + half + 8.0, y, half, 34.0), &ui_icons::TRASH, tr("Delete"), false, Hit::Act(super::Act::MaskDelete));
-                    y += 44.0;
-                    c.text_block(
-                        tr("Paint on the mask with the Remove background tool (K): Erase hides, Restore shows."),
-                        rect(x, y, w, 0.0),
-                        Font::Small,
-                        p.t3,
-                    );
-                    y += c.text_height(tr("Paint on the mask with the Remove background tool (K): Erase hides, Restore shows."), w, Font::Small) + 8.0;
+                    self.pill_icon(c, rect(x, y, half, BTN_H), &icons::INVERT, tr("Invert"), false, Hit::Act(super::Act::MaskInvert));
+                    self.pill_icon(c, rect(x + half + 8.0, y, half, BTN_H), &ui_icons::TRASH, tr("Delete"), false, Hit::Act(super::Act::MaskDelete));
+                    y += BTN_H + 12.0;
+                    y += self.words(c, x, y, w, tr("Paint on the mask with the Remove background tool (K): Erase hides, Restore shows."));
                 }
             }
         }
@@ -657,33 +651,26 @@ impl App {
     fn paint_align(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let n = if self.sel.len() > 2 { 8 } else { 6 };
         let b = (w - (n - 1) as f32 * 4.0) / n as f32;
-        let items: [(&plume_ui::icons::Icon, super::Act); 8] = [
-            (&icons::AL_LEFT, super::Act::Align(AlignTo::Left)),
-            (&icons::AL_HCENTER, super::Act::Align(AlignTo::HCenter)),
-            (&icons::AL_RIGHT, super::Act::Align(AlignTo::Right)),
-            (&icons::AL_TOP, super::Act::Align(AlignTo::Top)),
-            (&icons::AL_VCENTER, super::Act::Align(AlignTo::VCenter)),
-            (&icons::AL_BOTTOM, super::Act::Align(AlignTo::Bottom)),
-            (&icons::DIST_H, super::Act::Distribute(true)),
-            (&icons::DIST_V, super::Act::Distribute(false)),
-        ];
-        for (i, (ic, a)) in items.into_iter().take(n).enumerate() {
-            self.icon_btn(c, ic, rect(x + i as f32 * (b + 4.0), y, b, 32.0), Hit::Act(a), false);
+        for (i, (ic, name, a)) in align_items().into_iter().take(n).enumerate() {
+            // (in the Move tool's bar already: these say the same with another id)
+            let hit = Hit::Act(a);
+            let r = rect(x + i as f32 * (b + 4.0), y, b, BTN_H);
+            c.btn(r, &Btn::round(ic, name), self.st(&hit), &("panel", &hit));
+            self.hits.add(r, hit);
         }
         y + 42.0
     }
 
     fn paint_adjust(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32 {
-        let p = self.pal.clone();
-        if self.primary().is_none() {
-            c.text_block(
+        let Some(l) = self.primary().cloned() else {
+            return y + self.words(
+                c,
+                x,
+                y,
+                w,
                 tr("Select a layer to adjust it. Adjustments never change the layer itself: change them or reset them at any time."),
-                rect(x, y, w, 0.0),
-                Font::Body,
-                p.t3,
             );
-            return y + 80.0;
-        }
+        };
         let groups: [(&str, &[usize]); 4] = [("Tone", &[0, 1, 2]), ("Colour", &[3, 4, 5, 6]), ("Levels", &[7, 8, 9]), ("Details", &[10, 11, 12])];
         for (title, ks) in groups {
             y += self.section(c, x, y, w, tr(title));
@@ -691,56 +678,48 @@ impl App {
                 let (label, id) = ADJ[*k];
                 y += self.slider(c, x, y, w, tr(label), Sl::Adj(id));
             }
-            y += 4.0;
+            y += 6.0;
         }
-        self.pill(c, rect(x, y, w, 34.0), tr("Reset adjustments"), false, Hit::Act(super::Act::ResetAdjust));
-        y + 46.0
+        if !(crate::engine::doc::Adjust { look: Look::None, ..l.adj }).is_identity() {
+            self.pill_icon(c, rect(x, y, w, BTN_H), &icons::UNDO, tr("Reset adjustments"), false, Hit::Act(super::Act::ResetAdjust));
+            y += BTN_H + 12.0;
+        }
+        y
     }
 
     fn paint_looks(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
         let Some(l) = self.primary().cloned() else {
-            c.text_block(tr("Select a layer (a photo works best) to give it a look in one click."), rect(x, y, w, 0.0), Font::Body, p.t3);
-            return y + 60.0;
+            return y + self.words(c, x, y, w, tr("Select a layer (a photo works best) to give it a look in one click."));
         };
         y += self.slider(c, x, y, w, tr("Strength"), Sl::LookAmount);
         self.ensure_looks(c, &l);
         let cols = 2;
         let tw = (w - 10.0) / cols as f32;
-        let th = tw * 0.72;
+        let th = (tw * 0.68).round();
         let mut all = vec![Look::None];
         all.extend(Look::ALL);
         for (i, look) in all.iter().enumerate() {
-            let (cx0, cy0) = (x + (i % cols) as f32 * (tw + 10.0), y + (i / cols) as f32 * (th + 34.0));
-            let r = rect(cx0, cy0, tw, th);
+            let r = rect(x + (i % cols) as f32 * (tw + 10.0), y + (i / cols) as f32 * (th + 32.0), tw, th);
             let on = l.adj.look == *look;
-            c.fill_round(r, 12.0, p.fill);
+            let hit = Hit::Look(*look);
+            c.fill_round(r, 10.0, p.fill);
             if let Some((_, _, bmps)) = &self.looks
                 && let Some((_, b)) = bmps.iter().find(|(lk, _)| lk == look)
             {
-                let b = b.clone();
-                let size = unsafe { b.GetSize() };
-                let k = (r.w / size.width).max(r.h / size.height);
-                let (iw, ih) = (size.width * k, size.height * k);
-                c.clip(r.inset(1.0));
-                draw::bitmap_at(c, &b, rect(r.x + (r.w - iw) / 2.0, r.y + (r.h - ih) / 2.0, iw, ih), 1.0, true, None);
-                c.unclip();
+                draw::cover(c, &b.clone(), r, 10.0);
             }
+            c.note(r, Role::Item, tr(look.label()), self.st(&hit).on(on), &hit);
             if on {
-                c.stroke_round(r, 12.0, p.accent, 2.5);
-            } else if self.hovered(&Hit::Look(*look)) {
-                c.stroke_round(r, 12.0, p.t3, 1.0);
+                c.stroke_round(r.inset(-2.0), 12.0, p.accent, 2.5);
+            } else if self.hovered(&hit) {
+                c.stroke_round(r, 10.0, p.t2, 1.5);
             }
-            c.text(
-                tr(look.label()),
-                rect(cx0, r.bottom() + 4.0, tw, 22.0),
-                if on { Font::BodyBold } else { Font::Body },
-                if on { p.ink } else { p.t2 },
-                Align::Center,
-            );
-            self.hits.add(rect(cx0, cy0, tw, th + 26.0), Hit::Look(*look));
+            let ink = if on { p.ink } else { p.t2 };
+            c.text(tr(look.label()), rect(r.x, r.bottom() + 4.0, tw, 20.0), if on { Font::SmallBold } else { Font::Small }, ink, Align::Center);
+            self.hits.add(rect(r.x, r.y, tw, th + 24.0), hit);
         }
-        y + all.len().div_ceil(cols) as f32 * (th + 34.0)
+        y + all.len().div_ceil(cols) as f32 * (th + 32.0)
     }
 
     /// Small previews of the document with each look on the selected layer.
@@ -794,37 +773,58 @@ impl App {
 
     pub fn layers_list_rect(&self) -> Rect {
         let (w, h) = self.size;
-        let layers_h = ((h - m::TITLE_H) * 0.42).clamp(200.0, 420.0);
+        let layers_h = self.layers_h();
         let y = h - layers_h;
-        rect(w - PANEL_W, y + 48.0, PANEL_W, layers_h - 48.0)
+        rect(w - PANEL_W, y + 84.0, PANEL_W, layers_h - 84.0)
     }
 
     fn paint_layers(&mut self, c: &mut Canvas, area: Rect) {
         let p = self.pal.clone();
         let x = area.x + 16.0;
-        c.text(tr("Layers"), rect(x, area.y + 12.0, 100.0, 24.0), Font::Title, p.t1, Align::Left);
-        let btns: [(&plume_ui::icons::Icon, super::Act); 5] = [
-            (&icons::TEXT, super::Act::AddText),
-            (&icons::SH_RECT, super::Act::AddShape),
-            (&icons::IMAGE, super::Act::Place),
-            (&ui_icons::COPY, super::Act::Duplicate),
-            (&ui_icons::TRASH, super::Act::Delete),
+        let w = area.w - 32.0;
+        c.text(tr("Layers"), rect(x, area.y + 8.0, 100.0, 28.0), Font::Title, p.t1, Align::Left);
+        let some = !self.sel.is_empty();
+        let btns: [(&plume_ui::icons::Icon, String, super::Act, bool); 5] = [
+            (&icons::TEXT, tr("Add a text").into(), super::Act::AddText, true),
+            (&icons::SHAPES, tr("Add a shape").into(), super::Act::AddShape, true),
+            (&icons::IMAGE, tr("Place a photo…").into(), super::Act::Place, true),
+            (&ui_icons::COPY, format!("{} (Ctrl+J)", tr("Duplicate")), super::Act::Duplicate, some),
+            (&ui_icons::TRASH, format!("{} (Del)", tr("Delete the layer")), super::Act::Delete, some),
         ];
-        let mut bx = area.right() - 16.0 - 5.0 * 32.0;
-        for (ic, a) in btns {
-            self.icon_btn(c, ic, rect(bx, area.y + 8.0, 30.0, 30.0), Hit::Act(a), false);
-            bx += 32.0;
+        const S: f32 = 28.0;
+        let mut bx = area.right() - 12.0 - 5.0 * (S + 2.0);
+        for (ic, name, a, can) in btns {
+            let hit = Hit::Act(a);
+            let r = rect(bx, area.y + 8.0, S, S);
+            c.btn(r, &Btn::round(ic, &name), self.st(&hit).off(!can), &hit);
+            if can {
+                self.hits.add(r, hit);
+            }
+            bx += S + 2.0;
+        }
+        // how the selected layer is laid over the others
+        let mid = area.y + 58.0;
+        if let Some(l) = self.primary() {
+            let label = tr(l.blend.label());
+            let bw = 118.0;
+            let br = rect(x, mid - 14.0, bw, S);
+            c.drop(br, tr("Blend"), label, self.st(&Hit::BlendMenu).on(matches!(self.popup, Some(super::Popup::Blend(_)))), &Hit::BlendMenu);
+            self.hits.add(br, Hit::BlendMenu);
+            self.mini_slider(c, (x + bw + 8.0, mid, w - bw - 8.0), tr("Opacity"), false, Sl::Opacity);
+        } else {
+            c.text(tr("No layer selected"), rect(x, mid - 14.0, w, S), Font::Small, p.t3, Align::Left);
         }
         let list = self.layers_list_rect();
+        c.hline(area.x, list.y - 4.0, area.w, p.line);
         self.hits.add(list, Hit::LayersArea);
         let rows = self.layer_rows();
-        let content = rows.len() as f32 * ROW;
-        let max = (content - list.h + 8.0).max(0.0);
-        self.layers_scroll = self.layers_scroll.clamp(0.0, max);
+        let content = rows.len() as f32 * ROW + 8.0;
+        self.layers_scroll = self.layers_scroll.clamp(0.0, (content - list.h).max(0.0));
         c.clip(list);
         let rt = c.target();
         let mut made = 0;
         let mut pending = false;
+        let stop = rows.iter().position(|r| self.sel.first() == Some(&r.0)).unwrap_or(0);
         for (i, (id, depth)) in rows.iter().enumerate() {
             let r = rect(list.x + 8.0, list.y + i as f32 * ROW - self.layers_scroll, list.w - 16.0, ROW - 2.0);
             if r.bottom() < list.y || r.y > list.bottom() {
@@ -832,24 +832,27 @@ impl App {
             }
             let Some(l) = self.doc.find(*id).cloned() else { continue };
             let on = self.sel.contains(id);
-            let hit = Hit::LayerRow(*id);
-            if on {
-                c.fill_round(r, 10.0, p.accent.fade(0.16));
-            } else if self.hovered(&hit) {
-                c.fill_round(r, 10.0, p.hover);
-            }
-            self.hits.add(r, hit);
-            let mut cx0 = r.x + 4.0 + *depth as f32 * 16.0;
-            let eye = rect(cx0, r.y + 7.0, 24.0, 24.0);
-            self.icon_btn(c, if l.visible { &icons::EYE } else { &icons::EYE_OFF }, eye, Hit::LayerEye(*id), false);
+            let ids = [Hit::LayerRow(*id), Hit::LayerEye(*id), Hit::LayerLock(*id), Hit::LayerOpen(*id)];
+            let hot = ids.iter().any(|h| self.hovered(h));
+            c.list_row(r, &l.name, St { hot, on, ..St::default() }, i == stop, &ids[0]);
+            let vis = |q: Rect| q.intersect(&list);
+            self.hits.add(vis(r), ids[0].clone());
+            let mut cx0 = r.x + 4.0 + *depth as f32 * 14.0;
+            let small = |x: f32| rect(x, r.y + (r.h - 26.0) / 2.0, 26.0, 26.0);
+            let eye = small(cx0);
+            let (icon, name) = if l.visible { (&icons::EYE, tr("Hide")) } else { (&icons::EYE_OFF, tr("Show")) };
+            c.btn(eye, &Btn::round(icon, name), self.st(&ids[1]), &ids[1]);
+            self.hits.add(vis(eye), ids[1].clone());
             cx0 += 28.0;
             if l.is_group() {
-                let chev = rect(cx0, r.y + 7.0, 24.0, 24.0);
-                self.icon_btn(c, if l.open { &ui_icons::CHEVRON_DOWN } else { &ui_icons::CHEVRON_RIGHT }, chev, Hit::LayerOpen(*id), false);
+                let chev = small(cx0);
+                let (icon, name) = if l.open { (&ui_icons::CHEVRON_DOWN, tr("Close the group")) } else { (&ui_icons::CHEVRON_RIGHT, tr("Open the group")) };
+                c.btn(chev, &Btn::round(icon, name), self.st(&ids[3]), &ids[3]);
+                self.hits.add(vis(chev), ids[3].clone());
                 cx0 += 26.0;
             }
             // the thumbnail
-            let tr_ = rect(cx0, r.y + 4.0, 30.0, 30.0);
+            let tr_ = rect(cx0 + 2.0, r.y + (r.h - 34.0) / 2.0, 34.0, 34.0);
             draw::checker(c, tr_, 5.0, p.dark);
             let fresh = self.thumbs.get(id).is_some_and(|(v, _)| *v == self.ver);
             if !fresh && self.drag.is_none() && made < 8 {
@@ -865,34 +868,43 @@ impl App {
                 let size = unsafe { b.GetSize() };
                 let k = (tr_.w / size.width).min(tr_.h / size.height);
                 let (iw, ih) = (size.width * k, size.height * k);
-                draw::bitmap_at(c, &b, rect(tr_.x + (tr_.w - iw) / 2.0, tr_.y + (tr_.h - ih) / 2.0, iw, ih), 1.0, true, None);
+                let dim = if l.visible { 1.0 } else { 0.4 };
+                draw::bitmap_at(c, &b, rect(tr_.x + (tr_.w - iw) / 2.0, tr_.y + (tr_.h - ih) / 2.0, iw, ih), dim, true, None);
             }
-            c.stroke_round(tr_, 4.0, p.line, 1.0);
-            cx0 += 38.0;
-            let right = r.right() - 8.0 - if l.locked { 26.0 } else { 0.0 } - if l.mask.is_some() { 22.0 } else { 0.0 };
-            let ink = if on {
-                p.ink
-            } else if l.visible {
-                p.t1
-            } else {
-                p.t3
-            };
-            c.text(&l.name, rect(cx0, r.y, right - cx0, r.h), if on { Font::BodyBold } else { Font::Body }, ink, Align::Left);
-            let mut ix = r.right() - 8.0;
-            if l.locked {
-                ix -= 24.0;
-                self.icon_btn(c, &icons::LOCK, rect(ix, r.y + 7.0, 24.0, 24.0), Hit::LayerLock(*id), false);
-            } else if self.hovered(&Hit::LayerRow(*id)) || self.hovered(&Hit::LayerLock(*id)) {
-                // the lock appears on the hovered row
-                ix -= 24.0;
-                let q = rect(ix, r.y + 7.0, 24.0, 24.0);
-                c.icon(&icons::LOCK, q.centered(14.0, 14.0), p.t4);
-                self.hits.add(q, Hit::LayerLock(*id));
+            c.stroke_round(tr_.inset(-1.0), 3.0, if on { p.accent } else { p.t4 }, 1.0);
+            cx0 += 46.0;
+            // on the right: the mask, the lock (offered under the pointer)
+            let mut ix = r.right() - 6.0;
+            if l.locked || hot {
+                ix -= 26.0;
+                let q = small(ix);
+                c.btn(q, &Btn::round(&icons::LOCK, if l.locked { tr("Unlock") } else { tr("Lock") }), self.st(&ids[2]).on(l.locked), &ids[2]);
+                self.hits.add(vis(q), ids[2].clone());
             }
-            if l.mask.is_some() {
-                ix -= 22.0;
-                c.icon(&icons::MASK, rect(ix + 3.0, r.y + 12.0, 14.0, 14.0), if l.mask.as_ref().is_some_and(|m| m.on) { p.t2 } else { p.t4 });
+            if let Some(mk) = &l.mask {
+                ix -= 20.0;
+                c.icon(&icons::MASK, rect(ix + 2.0, r.y + (r.h - 14.0) / 2.0, 14.0, 14.0), if mk.on { p.t2 } else { p.t4 });
+                c.tip(rect(ix, r.y + 8.0, 18.0, r.h - 16.0), tr("Mask"), &("mask", id));
             }
+            // its name; under it what it is, or how it is laid over the others
+            let tw = (ix - cx0 - 6.0).max(20.0);
+            let mut sub: Vec<String> = vec![];
+            if l.blend != Blend::default() {
+                sub.push(tr(l.blend.label()).into());
+            }
+            if l.opacity < 0.995 {
+                sub.push(format!("{} %", (l.opacity * 100.0).round()));
+            }
+            if sub.is_empty() {
+                sub.push(match &l.kind {
+                    Kind::Text(_) => tr("Text").into(),
+                    Kind::Shape(_) => tr("Shape").into(),
+                    Kind::Image(_) => tr("Photo").into(),
+                    Kind::Group(v) => fill(tr("{a} layers"), &[&v.len().to_string()]),
+                });
+            }
+            c.text(&l.name, rect(cx0, r.y + 4.0, tw, 20.0), if on { Font::BodyBold } else { Font::Body }, if l.visible { p.t1 } else { p.t3 }, Align::Left);
+            c.text(&sub.join(" · "), rect(cx0, r.y + 22.0, tw, 17.0), Font::Small, p.t3, Align::Left);
         }
         // where a dragged layer would go
         if let Some(Drag::Layer { over: Some((_, _, ly)), moved: true, .. }) = &self.drag {
@@ -902,8 +914,66 @@ impl App {
             c.text(tr("No layers"), rect(list.x, list.y + 10.0, list.w, 30.0), Font::Body, p.t3, Align::Center);
         }
         c.unclip();
+        c.scroll_bar(list, content, self.layers_scroll, St::default(), &"layers");
         if pending {
             self.win.repaint();
+        }
+    }
+
+    // ----- the place and the size of what is selected, typed -----
+
+    /// 0 left, 1 top, 2 width, 3 height, in the document's pixels. None: nothing to show (the height of a text).
+    pub fn geo_get(&self, which: u8) -> Option<f32> {
+        let f = self.sel_frame()?;
+        let text = self.sel.len() == 1 && matches!(self.primary()?.kind, Kind::Text(_));
+        match which {
+            0 => Some(f.cx - f.w / 2.0),
+            1 => Some(f.cy - f.h / 2.0),
+            2 => Some(f.w),
+            _ => (!text).then_some(f.h),
+        }
+    }
+
+    /// Moves or resizes what is selected (its top left corner stays): photos, groups and several layers keep their
+    /// proportions, a shape takes the side given, a text the width of its lines.
+    pub fn geo_set(&mut self, which: u8, v: f32) {
+        let Some(f) = self.sel_frame() else { return };
+        let (left, top) = (f.cx - f.w / 2.0, f.cy - f.h / 2.0);
+        let ids: Vec<Id> = self.sel.iter().copied().filter(|id| self.doc.find(*id).is_some_and(|l| !l.locked)).collect();
+        if ids.is_empty() || self.geo_get(which).is_none_or(|now| (now - v).abs() < 0.01) {
+            return;
+        }
+        let one = ids.len() == 1 && self.sel.len() == 1;
+        let v = if which >= 2 { v.clamp(1.0, 16000.0) } else { v.clamp(-32000.0, 32000.0) };
+        let mut refit = None;
+        self.change("place", |d| {
+            for id in &ids {
+                let Some(l) = d.find_mut(*id) else { continue };
+                match (which, &l.kind) {
+                    (0, _) => l.translate(v - left, 0.0),
+                    (1, _) => l.translate(0.0, v - top),
+                    (2, Kind::Text(_)) if one => {
+                        l.xf.cx = left + v / 2.0;
+                        l.xf.w = v;
+                        refit = Some(*id);
+                    }
+                    (2, Kind::Shape(_)) if one => {
+                        l.xf.cx = left + v / 2.0;
+                        l.xf.w = v;
+                    }
+                    (3, Kind::Shape(_)) if one => {
+                        l.xf.cy = top + v / 2.0;
+                        l.xf.h = v;
+                    }
+                    _ => {
+                        let k = v / if which == 2 { f.w } else { f.h }.max(1e-3);
+                        l.scale_about(left, top, k, k);
+                    }
+                }
+            }
+        });
+        if let Some(id) = refit {
+            self.refit_text(id);
         }
     }
 
@@ -918,7 +988,7 @@ impl App {
         let (x0, y0, x1, y1) = l.bounds().unwrap_or((0.0, 0.0, dw, dh));
         let (x0, y0, x1, y1) = (x0.max(0.0), y0.max(0.0), x1.min(dw), y1.min(dh));
         let (bw, bh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
-        let px = 30.0 * scale;
+        let px = 34.0 * scale;
         let s = px / bw.max(bh);
         let region = IRect::new((x0 * s).floor() as i32, (y0 * s).floor() as i32, (bw * s).ceil().max(1.0) as i32, (bh * s).ceil().max(1.0) as i32);
         let mut solo = l.clone();

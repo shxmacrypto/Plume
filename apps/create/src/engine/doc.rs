@@ -285,7 +285,6 @@ impl Default for Adjust {
 }
 
 impl Adjust {
-    #[cfg(any(test, feature = "test-hook"))]
     pub fn is_identity(&self) -> bool {
         let tone = Adjust { look: Look::None, look_amount: 1.0, ..*self } == Adjust::default();
         tone && (self.look == Look::None || self.look_amount <= 0.0)

@@ -1,11 +1,11 @@
 //! The settings page.
 
-use super::{App, Hit, draw};
+use super::{App, Hit, TITLE_H};
 use crate::{
     i18n::{fill, tr},
     model, pads, registry, sys,
 };
-use plume_ui::{Align, Canvas, Cx, Font, Pt, Rect, icons, rect};
+use plume_ui::{Align, Btn, Canvas, Cx, Font, Rect, icons, parts, rect};
 
 /// The ids of the language menu's lines: this one, then one more for each choice of `lang_choices`.
 pub const LANG_MENU: u32 = 400;
@@ -35,181 +35,152 @@ pub fn lang_items(setting: &str) -> Vec<sys::Item> {
         .collect()
 }
 
-const ROW: f32 = 56.0;
-const PAD: f32 = 22.0;
-
-enum Row {
-    Switch(&'static str, &'static str, Option<&'static str>, bool),
-    Choice(&'static str, &'static str, Vec<&'static str>, usize),
-    /// A drop-down: its name, its label, the current choice (a click opens a menu).
-    Drop(&'static str, &'static str, &'static str),
-    Button(&'static str, String, Option<String>, &'static str),
-}
+const ROW: f32 = 60.0;
+const PAD: f32 = 18.0;
 
 impl App {
-    fn row_h(&self, c: &mut Canvas, r: &Row, w: f32) -> f32 {
-        let sub = match r {
-            Row::Switch(_, _, Some(s), _) => Some(tr(s).to_string()),
-            Row::Button(_, _, s, _) => s.clone(),
-            _ => None,
-        };
-        match sub {
-            Some(s) => (ROW - 6.0).max(30.0 + c.text_height(&s, w, Font::Small) + 10.0),
-            None => ROW,
+    /// A control of the page: nothing to press where it is hidden.
+    fn put(&mut self, r: Rect, hit: Hit) {
+        let r = r.intersect(&rect(r.x, TITLE_H, r.w, self.settings_view));
+        if !r.is_empty() {
+            self.hits.add(r, hit);
         }
     }
 
-    fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str, rows: Vec<Row>) -> f32 {
-        let t = self.theme();
-        c.text(title, rect(x + 4.0, y, w, 24.0), Font::Title, t.t1, Align::Left);
-        let y = y + 32.0;
-        let text_w = w - 2.0 * PAD - 230.0;
-        let heights: Vec<f32> = rows.iter().map(|r| self.row_h(c, r, text_w)).collect();
-        let h: f32 = heights.iter().sum::<f32>() + 8.0;
-        let card = rect(x, y, w, h);
-        c.fill_round(card, 16.0, t.card);
-        c.stroke_round(card, 16.0, t.sep, 1.0);
-        let mut ry = y + 4.0;
-        for (i, (row, rh)) in rows.into_iter().zip(heights).enumerate() {
-            if i > 0 {
-                c.hline(x + PAD, ry, w - 2.0 * PAD, t.sep);
-            }
-            let r = rect(x + PAD, ry, w - 2.0 * PAD, rh);
-            let label_box = |c: &mut Canvas, label: &str, sub: Option<&str>| {
-                if let Some(sub) = sub {
-                    c.text(label, rect(r.x, r.y + 9.0, text_w, 20.0), Font::Body, t.t1, Align::Left);
-                    let sh = c.text_height(sub, text_w, Font::Small);
-                    c.text_block(sub, rect(r.x, r.y + 30.0, text_w, sh), Font::Small, t.t3);
-                } else {
-                    c.text(label, rect(r.x, r.y, text_w + 120.0, r.h), Font::Body, t.t1, Align::Left);
-                }
-            };
-            match row {
-                Row::Switch(name, label, sub, on) => {
-                    label_box(c, tr(label), sub.map(tr));
-                    if name == "default" && self.default_busy {
-                        c.text(tr("Waiting for Windows…"), r, Font::Small, t.t3, Align::Right);
-                    } else {
-                        draw::switch(c, &t, r, on);
-                    }
-                    self.hits.add(rect(r.right() - 60.0, r.y, 60.0, r.h), Hit::Toggle(name));
-                }
-                Row::Choice(name, label, labels, cur) => {
-                    label_box(c, tr(label), None);
-                    let hot = match &self.hover {
-                        Some(Hit::Choice(n, i)) if *n == name => Some(*i),
-                        _ => None,
-                    };
-                    let tl: Vec<&str> = labels.iter().map(|l| tr(l)).collect();
-                    for (k, b) in draw::segments(c, &t, r, &tl, cur, hot).into_iter().enumerate() {
-                        self.hits.add(b, Hit::Choice(name, k));
-                    }
-                }
-                Row::Drop(name, label, value) => {
-                    label_box(c, tr(label), None);
-                    let bw = draw::pill_w(c, value) + 22.0;
-                    let b = rect(r.right() - bw, r.y + (r.h - 34.0) / 2.0, bw, 34.0);
-                    let hit = Hit::Button(name);
-                    draw::pill(c, &t, b, "", 0, self.hovered(&hit), false, Font::BodyBold);
-                    c.text(value, rect(b.x + 17.0, b.y, bw - 40.0, b.h), Font::BodyBold, t.t1, Align::Left);
-                    c.icon(&icons::CHEVRON_DOWN, rect(b.right() - 31.0, b.y + 10.0, 14.0, 14.0), t.t2);
-                    self.hits.add(b, hit);
-                }
-                Row::Button(name, label, sub, button) => {
-                    label_box(c, &label, sub.as_deref());
-                    let bl = tr(button);
-                    let bw = draw::pill_w(c, bl);
-                    let b = rect(r.right() - bw, r.y + (r.h - 34.0) / 2.0, bw, 34.0);
-                    let hit = Hit::Button(name);
-                    draw::pill(c, &t, b, bl, 0, self.hovered(&hit), false, Font::BodyBold);
-                    self.hits.add(b, hit);
-                }
-            }
-            ry += rh;
+    /// Row `i` of a card with a switch.
+    #[allow(clippy::too_many_arguments)]
+    fn switch(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, sub: &str, on: bool, name: &'static str) {
+        let r = c.setting(card, i, ROW, label, sub, parts::TOGGLE_W);
+        self.knob(c, r, label, on, name);
+    }
+
+    fn knob(&mut self, c: &mut Canvas, r: Rect, label: &str, on: bool, name: &'static str) {
+        let hit = Hit::Toggle(name);
+        c.toggle(r, label, self.st(&hit).on(on), &hit);
+        self.put(r, hit);
+    }
+
+    /// Row `i` of a card with a few choices.
+    #[allow(clippy::too_many_arguments)]
+    fn choices(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, labels: &[&str], cur: usize, name: &'static str) {
+        let w = c.choices_w(labels);
+        let r = c.setting(card, i, ROW, label, "", w).centered(w, parts::BTN_H);
+        let ids: Vec<Hit> = (0..labels.len()).map(|k| Hit::Choice(name, k)).collect();
+        let hot = ids.iter().position(|h| self.hover.as_ref() == Some(h));
+        for (q, id) in c.choices(r, labels, cur, hot, &ids).into_iter().zip(ids) {
+            self.put(q, id);
         }
-        y + h + 24.0
+    }
+
+    /// Row `i` of a card with a button.
+    #[allow(clippy::too_many_arguments)]
+    fn button_row(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, sub: &str, button: &str, name: &'static str) {
+        let b = Btn::new(button);
+        let w = c.btn_w(&b);
+        let r = c.setting(card, i, ROW, label, sub, w).centered(w, parts::BTN_H);
+        let hit = Hit::Button(name);
+        c.btn(r, &b, self.st(&hit), &hit);
+        self.put(r, hit);
     }
 
     pub fn paint_settings(&mut self, c: &mut Canvas, area: Rect) {
         let t = self.theme();
+        self.settings_view = area.h;
+        self.settings_scroll = self.settings_scroll.clamp(0.0, self.settings_h.max(0.0));
         let s = self.sh.borrow().set.clone();
         let (run_on, npads) = (registry::run_on(&model::user_root()), self.sh.borrow().pads.list.len());
-        let w = (area.w - 48.0).min(660.0);
-        let x = area.x + (area.w - w) / 2.0;
+        let w = (area.w - 2.0 * parts::PAGE_PAD).min(720.0);
+        let x = (area.x + (area.w - w) / 2.0).round();
         c.clip(area);
-        let mut y = area.y + 20.0 - self.settings_scroll;
-        let back = rect(x - 4.0, y, 36.0, 36.0);
-        if self.hovered(&Hit::Back) {
-            c.fill_round(back, 18.0, t.hover);
-        }
-        c.icon(&icons::BACK, back.centered(16.0, 16.0), t.t2);
-        self.hits.add(back, Hit::Back);
-        c.text(tr("Settings"), rect(x + 40.0, y, w, 36.0), Font::Hero, t.t1, Align::Left);
-        y += 44.0;
-        c.text(tr("Plume Notepad: plain text, tabs, and sticky pads."), rect(x + 40.0, y, w, 20.0), Font::Body, t.t3, Align::Left);
-        y += 40.0;
+        let y = area.y + 14.0 - self.settings_scroll;
+        let back = rect(x - 8.0, y, 32.0, 32.0);
+        c.btn(back, &Btn::round(&icons::BACK, parts::word(parts::Word::Back)), self.st(&Hit::Back), &Hit::Back);
+        self.put(back, Hit::Back);
+        let mut y = c.page_title(x + 34.0, y, w - 34.0, tr("Settings"), tr("Plume Notepad: plain text, tabs, and sticky pads.")) + 4.0;
         let idx = |v: &str, list: &[&str]| list.iter().position(|x| *x == v).unwrap_or(0);
-        y = self.section(
+
+        y = c.group_title(x, y, w, tr("Appearance"));
+        let card = c.rows_card(x, y, w, 3, ROW);
+        self.choices(c, card, 0, tr("Theme"), &[tr("System"), tr("Dark"), tr("Light")], idx(&s.theme, &["system", "dark", "light"]), "theme");
+        let lang = lang_choices()[lang_index(&s.lang)].1;
+        let dw = c.drop_w(lang);
+        let r = c.setting(card, 1, ROW, tr("Language"), "", dw).centered(dw, parts::BTN_H);
+        let hit = Hit::Button("lang");
+        let open = self.menu.as_ref().is_some_and(|m| m.of == hit);
+        c.drop(r, tr("Language"), lang, self.st(&hit).on(open), &hit);
+        self.put(r, hit);
+        self.choices(c, card, 2, tr("Font"), &[tr("Fixed width"), tr("Sans serif")], idx(&s.font, &["mono", "sans"]), "font");
+        y = card.bottom() + 24.0;
+
+        y = c.group_title(x, y, w, tr("Editor"));
+        let card = c.rows_card(x, y, w, 4, ROW);
+        self.switch(c, card, 0, tr("Word wrap"), "", s.wrap, "wrap");
+        self.switch(c, card, 1, tr("Line numbers"), "", s.numbers, "numbers");
+        self.switch(c, card, 2, tr("Status bar"), "", s.status, "status");
+        self.switch(c, card, 3, tr("Check spelling"), tr("In notes, .txt and .md files, with Windows' dictionaries, on this PC."), s.spell, "spell");
+        y = card.bottom() + 24.0;
+
+        // Windows' Notepad: longer explanations, on as many lines as they need
+        y = c.group_title(x, y, w, tr("Windows Notepad"));
+        let sub = if self.default_unprotected {
+            tr(
+                "Windows starts Plume Notepad from a folder your account can change. Turn this on to move it to a protected folder (an administrator's permission is asked).",
+            )
+        } else {
+            tr("For notepad.exe, the Run box and apps that open Notepad. Windows asks for an administrator's permission.")
+        };
+        let label = tr("Open Plume Notepad instead of Windows Notepad");
+        let texts =
+            [(label, sub), (tr("Default app for text files"), tr("Windows lets only you choose it: Plume Notepad is listed for .txt, .log, .ini, .md…"))];
+        let tw = w - 2.0 * PAD - 150.0;
+        let subs = texts.map(|(_, sub)| c.text_height(sub, tw, Font::Small));
+        let heights = subs.map(|h| 12.0 + 20.0 + 2.0 + h + 14.0);
+        let card = rect(x, y, w, heights[0] + heights[1]);
+        c.card(card);
+        c.hline(x + PAD, y + heights[0], w - 2.0 * PAD, t.sep);
+        for (i, (name, sub)) in texts.into_iter().enumerate() {
+            let ry = y + if i == 0 { 0.0 } else { heights[0] };
+            c.text(name, rect(x + PAD, ry + 12.0, tw, 20.0), Font::Body, t.t1, Align::Left);
+            c.text_block(sub, rect(x + PAD, ry + 34.0, tw, subs[i]), Font::Small, t.t3);
+        }
+        let right = card.right() - PAD;
+        if self.default_busy {
+            c.text(tr("Waiting for Windows…"), rect(right - 140.0, y, 140.0, heights[0]), Font::Small, t.t2, Align::Right);
+        } else {
+            self.knob(c, rect(right - parts::TOGGLE_W, y, parts::TOGGLE_W, heights[0]), label, self.default_on, "default");
+        }
+        let choose = Btn::new(tr("Choose…"));
+        let bw = c.btn_w(&choose);
+        let hit = Hit::Button("default_apps");
+        let r = rect(right - bw, y + heights[0], bw, heights[1]).centered(bw, parts::BTN_H);
+        c.btn(r, &choose, self.st(&hit), &hit);
+        self.put(r, hit);
+        y = card.bottom() + 24.0;
+
+        y = c.group_title(x, y, w, tr("Sticky pads"));
+        let card = c.rows_card(x, y, w, 3, ROW);
+        self.switch(c, card, 0, tr("Open my pads when I sign in"), tr("Plume Notepad stays near the clock when its window is closed."), run_on, "autostart");
+        self.button_row(
             c,
-            x,
-            y,
-            w,
-            tr("Appearance"),
-            vec![
-                Row::Choice("theme", "Theme", vec!["System", "Dark", "Light"], idx(&s.theme, &["system", "dark", "light"])),
-                Row::Drop("lang", "Language", lang_choices()[lang_index(&s.lang)].1),
-                Row::Choice("font", "Font", vec!["Fixed width", "Sans serif"], idx(&s.font, &["mono", "sans"])),
-            ],
+            card,
+            1,
+            tr("New pad"),
+            &crate::i18n::fill(tr("Anywhere in Windows: {keys}"), &[crate::sys::hotkey_name()]),
+            tr("New pad"),
+            "new_pad",
         );
-        y = self.section(
-            c,
-            x,
-            y,
-            w,
-            tr("Editor"),
-            vec![
-                Row::Switch("wrap", "Word wrap", None, s.wrap),
-                Row::Switch("numbers", "Line numbers", None, s.numbers),
-                Row::Switch("status", "Status bar", None, s.status),
-            ],
-        );
-        y = self.section(
-            c,
-            x,
-            y,
-            w,
-            tr("Windows Notepad"),
-            vec![
-                Row::Switch(
-                    "default",
-                    "Open Plume Notepad instead of Windows Notepad",
-                    Some("For notepad.exe, the Run box and apps that open Notepad. Windows asks for an administrator's permission."),
-                    self.default_on,
-                ),
-                Row::Button(
-                    "default_apps",
-                    tr("Default app for text files").to_string(),
-                    Some(tr("Windows lets only you choose it: Plume Notepad is listed for .txt, .log, .ini, .md…").to_string()),
-                    "Choose…",
-                ),
-            ],
-        );
-        y = self.section(
-            c,
-            x,
-            y,
-            w,
-            tr("Sticky pads"),
-            vec![
-                Row::Switch("autostart", "Open my pads when I sign in", Some("Plume Notepad stays near the clock when its window is closed."), run_on),
-                Row::Button("new_pad", tr("New pad").to_string(), Some(tr("Anywhere in Windows: Ctrl+Alt+N").to_string()), "New pad"),
-                Row::Button("show_pads", if npads == 1 { tr("1 pad").to_string() } else { fill(tr("{n} pads"), &[&npads.to_string()]) }, None, "Show all"),
-            ],
-        );
-        c.text(&format!("Plume Notepad {}", plume_update::VERSION), rect(x + 4.0, y, w, 20.0), Font::Small, t.t3, Align::Left);
-        y += 40.0;
+        let n = if npads == 1 { tr("1 pad").to_string() } else { fill(tr("{n} pads"), &[&npads.to_string()]) };
+        self.button_row(c, card, 2, &n, "", tr("Show all"), "show_pads");
+        y = card.bottom() + 16.0;
+        c.text(&format!("Plume Notepad {}", plume_update::VERSION), rect(x, y, w, 20.0), Font::Small, t.t3, Align::Left);
+        y += 20.0 + 24.0;
         self.settings_h = (y + self.settings_scroll - area.bottom()).max(0.0);
         c.unclip();
+        let mut st = self.st(&Hit::Scrollbar);
+        st.down |= self.drag.is_some();
+        if let Some(r) = c.scroll_bar(area, area.h + self.settings_h, self.settings_scroll, st, &Hit::Scrollbar) {
+            self.hits.add(r, Hit::Scrollbar);
+        }
     }
 
     pub fn toggle(&mut self, name: &str, cx: &mut Cx) {
@@ -217,6 +188,7 @@ impl App {
             "wrap" => self.change_setting(|s| s.wrap = !s.wrap, cx),
             "numbers" => self.change_setting(|s| s.numbers = !s.numbers, cx),
             "status" => self.change_setting(|s| s.status = !s.status, cx),
+            "spell" => self.change_setting(|s| s.spell = !s.spell, cx),
             "default" => {
                 let on = !self.default_on;
                 self.set_default(on, cx);
@@ -253,17 +225,8 @@ impl App {
 
     /// The menu of languages, under the language button.
     fn lang_menu(&mut self, cx: &mut Cx) {
-        let r = self.hits.rect_of(|h| *h == Hit::Button("lang")).unwrap_or_default();
-        let at = self.win.to_screen(Pt { x: r.x, y: r.bottom() + 4.0 });
         let items = lang_items(&self.sh.borrow().set.lang);
-        cx.after(move |w| {
-            let cmd = sys::popup(w.hwnd, &items, Some(at), false);
-            w.with(|h, cx| {
-                if let Some(a) = super::with_app(h) {
-                    a.lang_command(cmd, cx);
-                }
-            });
-        });
+        self.open_menu(Hit::Button("lang"), items, cx);
     }
 
     /// The language menu's lines (for the test socket).

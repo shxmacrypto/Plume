@@ -10,8 +10,14 @@ use crate::{
     audio::Cmd,
     i18n::{fill, tr},
     library::{Track, clock},
+    order::Sort,
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Pt, Rect, icons, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Cx, Font, Pt, Rect, Role, St, icons,
+    icons::Icon,
+    parts::{BTN_H, CARD_R, FIELD_H},
+    rect,
+};
 
 fn greeting() -> &'static str {
     use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -87,12 +93,14 @@ impl App {
         c.clip(page);
         self.view_h = page.h;
         self.row_tops.clear();
+        self.row_stop = false;
+        self.find_rect = None;
         // a glow of the accent (or of the cover of the page) at the top
         let tint = self.page_tint().unwrap_or(p.accent);
         let glow = if p.dark { 0.32 } else { 0.18 };
         draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(glow), tint.fade(0.0));
         let glass = self.set.glass;
-        if glass && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists | View::Recap) {
+        if glass && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists | View::Recap | View::Settings) {
             // the cards of the page are glass over the background
             c.unclip();
             self.glass_copy(c, liquid::Pane::Card);
@@ -125,15 +133,12 @@ impl App {
         if !glass {
             self.paint_top_veil(c, page, tint, glow);
         }
-        // scroll bar
-        if self.content_h > self.view_h + 1.0 {
-            let track_h = page.h - TOP_H - 8.0;
-            let th = (track_h * self.view_h / self.content_h).max(40.0);
-            let ty = page.y + TOP_H + (track_h - th) * (self.scroll / max.max(1.0));
-            let sb = rect(page.right() - 10.0, ty, 6.0, th);
-            let hot = self.hovered(&Hit::Scrollbar) || matches!(self.drag, Some(Drag::Scrollbar(..)));
-            c.fill_round(sb, 3.0, p.t1.fade(if hot { 0.4 } else { 0.18 }));
-            self.hits.add(rect(page.right() - 14.0, page.y + TOP_H, 14.0, track_h), Hit::Scrollbar);
+        let area = rect(page.x, page.y + TOP_H, page.w - 3.0, page.h - TOP_H - 8.0);
+        let mut st = self.st(&Hit::Scrollbar);
+        st.down |= matches!(self.drag, Some(Drag::Scrollbar(..)));
+        // (the page is seen from under the search bar: its own height is longer by that much)
+        if let Some(r) = c.scroll_bar(area, self.content_h - self.view_h + area.h, self.scroll, st, &Hit::Scrollbar) {
+            self.hits.add(r, Hit::Scrollbar);
         }
         c.unclip();
     }
@@ -149,12 +154,10 @@ impl App {
         let p = &self.pal;
         // the background at a height: the window's color under the glow, which fades out over 340 px
         let bg_at = |y: f32| tint.fade(glow * (1.0 - y / 340.0).max(0.0)).over(p.bg);
-        let solid = TOP_H * 0.45;
-        let end = TOP_H + 18.0;
-        // thin: strong behind the buttons only, then a short fall to nothing
-        c.gradient_v(rect(page.x, page.y, page.w, solid), bg_at(0.0).fade(0.88 * k), bg_at(solid).fade(0.72 * k));
-        c.gradient_v(rect(page.x, page.y + solid, page.w, TOP_H - solid), bg_at(solid).fade(0.72 * k), bg_at(TOP_H).fade(0.3 * k));
-        c.gradient_v(rect(page.x, page.y + TOP_H, page.w, end - TOP_H), bg_at(TOP_H).fade(0.3 * k), bg_at(end).fade(0.0));
+        let (solid, end) = (TOP_H - 14.0, TOP_H + 14.0);
+        // behind the buttons nothing of the page is read any more; under them, a short fall to nothing
+        c.gradient_v(rect(page.x, page.y, page.w, solid), bg_at(0.0).fade(0.97 * k), bg_at(solid).fade(0.94 * k));
+        c.gradient_v(rect(page.x, page.y + solid, page.w, end - solid), bg_at(solid).fade(0.94 * k), bg_at(end).fade(0.0));
     }
 
     /// The color of the page's picture (a playlist's cover), for the glow at the top.
@@ -176,17 +179,40 @@ impl App {
 
     pub(super) fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
         let p = self.pal.clone();
-        draw::text(c, title, rect(x, y, w, 34.0), 22.0, 700, p.t1, Align::Left);
+        let r = rect(x, y, w, 34.0);
+        draw::text(c, title, r, 22.0, 700, p.t1, Align::Left);
+        c.note(r, Role::Heading, title, St::default(), &("section", title, (y + self.scroll) as i32));
         y + 44.0
+    }
+
+    /// The name of a page, big, at its top.
+    pub(super) fn big_title(&mut self, c: &mut Canvas, r: Rect, title: &str) {
+        draw::text(c, title, r, 32.0, 800, self.pal.t1, Align::Left);
+        c.note(r, Role::Heading, title, St::default(), &"page title");
+    }
+
+    /// How many cards go side by side in `w`, for `n` of them: about 176 wide; fewer and wider ones, or more and
+    /// narrower ones, when that fills every row (no hole at the end of a short row).
+    pub(super) fn per_row(w: f32, n: usize) -> usize {
+        const GAP: f32 = 18.0;
+        let fit = |cw: f32| ((w + GAP) / (cw + GAP)).floor().max(1.0) as usize;
+        let usual = fit(176.0);
+        if n == 0 || n.is_multiple_of(usual) || n > 3 * usual {
+            return usual;
+        }
+        // (never wider than 320, the size their pictures are read at)
+        let (least, most) = (((w + GAP) / (320.0 + GAP)).ceil().max(1.0) as usize, fit(148.0));
+        (least..=most).filter(|c| n.is_multiple_of(*c)).min_by_key(|c| c.abs_diff(usual)).unwrap_or(usual)
     }
 
     /// Cards in a row (or a grid when `wrap`), each a cover, a title and a line. Returns the bottom.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cards_grid(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, cards: Vec<Card>, wrap: bool, round: bool) -> f32 {
         let p = self.pal.clone();
-        let cw = 176.0;
         let gap = 18.0;
-        let per_row = ((w + gap) / (cw + gap)).floor().max(1.0) as usize;
+        // (one row: as many as fit; a page of its own: its rows are full but the last)
+        let usual = Self::per_row(w, 0);
+        let per_row = if wrap || cards.len() < usual { Self::per_row(w, cards.len()) } else { usual };
         let cw = (w - gap * (per_row as f32 - 1.0)) / per_row as f32;
         let count = if wrap { cards.len() } else { cards.len().min(per_row) };
         let ch = cw + 64.0;
@@ -196,12 +222,15 @@ impl App {
             let (col, row) = (i % per_row, i / per_row);
             let r = rect(x + col as f32 * (cw + gap), y + row as f32 * (ch + gap), cw, ch);
             bottom = r.bottom();
+            let idx = base + i;
+            let hit = Hit::Card(idx);
+            // (said even out of sight: Tab goes there and the page scrolls)
+            let name = if card.sub.is_empty() { card.title.clone() } else { format!("{}, {}", card.title, card.sub) };
+            c.note(r, Role::Item, &name, self.st(&hit), &hit);
             if r.bottom() < page.y || r.y > page.bottom() {
                 self.cards.push(card);
                 continue;
             }
-            let idx = base + i;
-            let hit = Hit::Card(idx);
             let hot = self.hovered(&hit) || self.hovered(&Hit::CardPlay(idx));
             if self.set.glass {
                 // a pane of glass under each card, swelling in one after the other
@@ -209,8 +238,9 @@ impl App {
                 let pane = liquid::squeeze(r.inset(-8.0), (0.9 + 0.1 * k, 0.86 + 0.14 * k));
                 let sq = self.squish(&hit);
                 self.glass_pane_with(c, liquid::squeeze(pane, sq), 16.0, liquid::Pane::Card, k.clamp(0.0, 1.0), Some((r.w + 16.0, r.h + 16.0)));
-            } else if hot {
-                c.fill_round(r.inset(-8.0), 14.0, p.t1.fade(0.06));
+            } else {
+                let k = c.ease_from(&("card", idx), 0, 0.0, hot as u8 as f32, 0.13);
+                c.fill_round(r.inset(-8.0), CARD_R, p.t1.fade(0.07 * k));
             }
             let cover = rect(r.x, r.y, cw, cw);
             if matches!(card.kind, CardKind::Liked) {
@@ -221,6 +251,7 @@ impl App {
             } else {
                 self.cover(c, card.cover.as_deref(), cover, if round { cw / 2.0 } else { 10.0 }, 320);
             }
+            // (Tab has the card itself: it opens, and its page plays)
             if hot && !matches!(card.kind, CardKind::Artist(_)) {
                 let pb = rect(cover.right() - 54.0, cover.bottom() - 54.0, 44.0, 44.0);
                 c.fill_round(pb, 22.0, p.accent);
@@ -310,7 +341,7 @@ impl App {
         self.cards.clear();
         self.shelf();
         let mut y = y;
-        draw::text(c, greeting(), rect(x, y, w, 44.0), 32.0, 800, p.t1, Align::Left);
+        self.big_title(c, rect(x, y, w, 44.0), greeting());
         y += 60.0;
         // quick tiles: liked songs and the playlists
         let mut tiles: Vec<Card> = Vec::new();
@@ -324,27 +355,24 @@ impl App {
             }
         }
         let first_run = tiles.is_empty() && self.lib.recent.is_empty();
+        // (full rows: a row begun is ended with the last albums, else it is left out)
+        let cols = if w > 1320.0 {
+            5
+        } else if w > 860.0 {
+            4
+        } else {
+            3
+        };
+        let cols = if tiles.len() < cols { tiles.len().max(1) } else { cols };
+        let albums = self.shelf.albums.iter().map(Self::album_card);
+        let missing = (cols - tiles.len() % cols) % cols;
+        tiles.extend(albums.take(missing).collect::<Vec<_>>());
+        tiles.truncate(tiles.len() / cols * cols);
         if first_run {
             // first launch
-            let b = rect(x, y, w.min(720.0), 170.0);
-            if self.set.glass {
-                self.glass_pane(c, b, 20.0, liquid::Pane::Card);
-            } else {
-                c.fill_round(b, 18.0, p.card);
-            }
-            draw::text(c, tr("Start listening"), rect(b.x + 28.0, b.y + 24.0, b.w - 56.0, 34.0), 22.0, 700, p.t1, Align::Left);
-            c.text_block(
-                tr("Search for a song, an artist or an album, or import a playlist from Spotify, Apple Music, Deezer or SoundCloud."),
-                rect(b.x + 28.0, b.y + 64.0, b.w - 56.0, 40.0),
-                Font::Body,
-                p.t2,
-            );
-            self.pill(c, rect(b.x + 28.0, b.bottom() - 54.0, 150.0, 38.0), tr("Search"), true, Hit::Nav(View::Search));
-            self.pill(c, rect(b.x + 190.0, b.bottom() - 54.0, 200.0, 38.0), tr("Import a playlist"), false, Hit::ImportOpen);
-            y += 200.0;
+            y = self.start_box(c, x, y, w, tr("Start listening"), true);
         }
         if !tiles.is_empty() {
-            let cols = if w > 900.0 { 4 } else { 2 };
             let gap = 12.0;
             let tw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
             let base = self.cards.len();
@@ -357,8 +385,10 @@ impl App {
                     let pane = liquid::squeeze(pane, self.squish(&hit));
                     self.glass_pane_with(c, pane, 12.0, liquid::Pane::Card, k.clamp(0.0, 1.0), Some((r.w, r.h)));
                 } else {
-                    c.fill_round(r, 8.0, if self.hovered(&hit) { p.t1.fade(0.16) } else { p.t1.fade(0.08) });
+                    let k = c.ease_from(&("tile", i), 0, 0.0, self.hovered(&hit) as u8 as f32, 0.13);
+                    c.fill_round(r, 8.0, p.t1.fade(0.08 + 0.08 * k));
                 }
+                c.note(r, Role::Item, &card.title, self.st(&hit), &hit);
                 let cr = rect(r.x, r.y, 58.0, 58.0);
                 if matches!(card.kind, CardKind::Liked) {
                     draw::rounded(c, cr, 8.0, |c| c.gradient_v(cr, Color::hex(0x6d4aff), Color::hex(0xc3b7ff)));
@@ -428,49 +458,32 @@ impl App {
                 let mut cy = y;
                 let list = self.lib.searches.clone();
                 for (i, s) in list.iter().enumerate() {
-                    let tw = c.text_width(s, Font::Body) + 32.0;
+                    let tw = c.btn_w(&Btn::new(s)).min(w);
                     if cx_ + tw > x + w {
                         cx_ = x;
-                        cy += 44.0;
+                        cy += BTN_H + 8.0;
                     }
-                    let r = rect(cx_, cy, tw, 36.0);
-                    let hit = Hit::Recent(i);
-                    c.fill_round(r, 18.0, if self.hovered(&hit) { p.t1.fade(0.16) } else { p.t1.fade(0.08) });
-                    c.text(s, r, Font::Body, p.t1, Align::Center);
-                    self.hits.add(r, hit);
+                    self.pill(c, rect(cx_, cy, tw, BTN_H), s, false, Hit::Recent(i));
                     cx_ += tw + 8.0;
                 }
-                y = cy + 60.0;
+                y = cy + BTN_H + 24.0;
             }
             y = self.paint_foryou(c, x, y, w, page);
-            let b = rect(x, y, w.min(720.0), 130.0);
-            c.fill_round(b, 18.0, p.card);
-            c.text_block(
-                tr("Search for a song, an artist or an album, or import a playlist from Spotify, Apple Music, Deezer or SoundCloud."),
-                rect(b.x + 24.0, b.y + 22.0, b.w - 48.0, 40.0),
-                Font::Body,
-                p.t2,
-            );
-            self.pill(c, rect(b.x + 24.0, b.bottom() - 52.0, 200.0, 36.0), tr("Import a playlist"), true, Hit::ImportOpen);
-            return y + 150.0 + self.scroll;
+            return self.start_box(c, x, y, w, "", false) + self.scroll;
         }
         // suggestions
         if !self.suggestions.is_empty() {
             let mut cx_ = x;
             let list = self.suggestions.clone();
             for (i, s) in list.iter().enumerate() {
-                let tw = c.text_width(s, Font::Small) + 26.0;
+                let tw = c.btn_w(&Btn::new(s));
                 if cx_ + tw > x + w {
                     break;
                 }
-                let r = rect(cx_, y, tw, 30.0);
-                let hit = Hit::Suggestion(i);
-                c.fill_round(r, 15.0, if self.hovered(&hit) { p.t1.fade(0.16) } else { p.t1.fade(0.08) });
-                c.text(s, r, Font::Small, p.t1, Align::Center);
-                self.hits.add(r, hit);
+                self.pill(c, rect(cx_, y, tw, BTN_H), s, false, Hit::Suggestion(i));
                 cx_ += tw + 8.0;
             }
-            y += 46.0;
+            y += BTN_H + 18.0;
         }
         let keys = self.page_keys();
         let nlocal = self.local_results.len();
@@ -496,22 +509,19 @@ impl App {
     }
 
     fn paint_albums(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 {
-        let p = self.pal.clone();
         self.cards.clear();
-        draw::text(c, tr("Albums"), rect(x, y, w, 50.0), 34.0, 800, p.t1, Align::Left);
+        self.big_title(c, rect(x, y, w, 44.0), tr("Albums"));
         self.shelf();
         let cards: Vec<Card> = self.shelf.albums.iter().map(Self::album_card).collect();
         if cards.is_empty() {
-            c.text(tr("No results"), rect(x, y + 70.0, w, 24.0), Font::Body, p.t3, Align::Left);
-            return y + 120.0 + self.scroll;
+            return self.start_box(c, x, y + 64.0, w, "", true) + self.scroll;
         }
-        self.cards_grid(c, x, y + 70.0, w, page, cards, true, false) + self.scroll
+        self.cards_grid(c, x, y + 64.0, w, page, cards, true, false) + self.scroll
     }
 
     fn paint_artists(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 {
-        let p = self.pal.clone();
         self.cards.clear();
-        draw::text(c, tr("Artists"), rect(x, y, w, 50.0), 34.0, 800, p.t1, Align::Left);
+        self.big_title(c, rect(x, y, w, 44.0), tr("Artists"));
         self.shelf();
         let cards: Vec<Card> = self
             .shelf
@@ -525,10 +535,91 @@ impl App {
             })
             .collect();
         if cards.is_empty() {
-            c.text(tr("No results"), rect(x, y + 70.0, w, 24.0), Font::Body, p.t3, Align::Left);
-            return y + 120.0 + self.scroll;
+            return self.start_box(c, x, y + 64.0, w, "", true) + self.scroll;
         }
-        self.cards_grid(c, x, y + 70.0, w, page, cards, true, true) + self.scroll
+        self.cards_grid(c, x, y + 64.0, w, page, cards, true, true) + self.scroll
+    }
+
+    /// An empty library: what to do, and the two ways to do it. Returns the bottom.
+    fn start_box(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str, search: bool) -> f32 {
+        let p = self.pal.clone();
+        let words = tr("Search for a song, an artist or an album, or import a playlist from Spotify, Apple Music, Deezer or SoundCloud.");
+        let bw = w.min(720.0);
+        let th = c.text_height(words, bw - 48.0, Font::Body);
+        let head = if title.is_empty() { 0.0 } else { 34.0 };
+        let b = rect(x, y, bw, 24.0 + head + th + 18.0 + BTN_H + 24.0);
+        self.panel_card(c, b);
+        if !title.is_empty() {
+            c.text(title, rect(b.x + 24.0, b.y + 22.0, b.w - 48.0, 26.0), Font::Large, p.t1, Align::Left);
+        }
+        c.text_block(words, rect(b.x + 24.0, b.y + 24.0 + head, b.w - 48.0, th), Font::Body, p.t2);
+        let by = b.bottom() - 24.0 - BTN_H;
+        let mut bx = b.x + 24.0;
+        if search {
+            let sw = c.btn_w(&Btn::new(tr("Search")));
+            self.pill(c, rect(bx, by, sw, BTN_H), tr("Search"), true, Hit::Action("start_search"));
+            bx += sw + 10.0;
+        }
+        let iw = c.btn_w(&Btn::new(tr("Import a playlist")));
+        self.pill(c, rect(bx, by, iw, BTN_H), tr("Import a playlist"), !search, Hit::Action("start_import"));
+        b.bottom() + 24.0
+    }
+
+    /// A card of the page: glass with the glass, else the shared card.
+    pub(super) fn panel_card(&mut self, c: &mut Canvas, r: Rect) {
+        if self.set.glass {
+            self.glass_pane(c, r, CARD_R, liquid::Pane::Card);
+        } else {
+            c.card(r);
+        }
+    }
+
+    /// The round Play button at the top of a list.
+    pub(super) fn play_btn(&mut self, c: &mut Canvas, r: Rect) {
+        let p = self.pal.clone();
+        let st = self.st(&Hit::PlayAll);
+        let k = c.ease_from(&Hit::PlayAll, 0, 0.0, st.hot as u8 as f32, 0.13);
+        let q = liquid::squeeze(r.inset(-2.0 * k), self.squish(&Hit::PlayAll));
+        c.fill_round(q, q.h.min(q.w) / 2.0, p.accent.mix(Color::hex(0xffffff), 0.1 * k));
+        let s = (r.w * 0.42).round();
+        c.icon_fill(&ic::PLAY, r.centered(s, s).offset(1.0, 0.0), p.on_accent);
+        c.note_tip(r, Role::Button, tr("Play"), st, &Hit::PlayAll);
+        self.hits.add(r, Hit::PlayAll);
+    }
+
+    /// At the right of a list's buttons: how it is sorted, and the field that finds in it; on a line of their own when
+    /// there is no room beside the buttons. `x0`: where the buttons end, `line`: their line. Returns the height added.
+    fn list_tools(&mut self, c: &mut Canvas, x0: f32, line: Rect) -> f32 {
+        let p = self.pal.clone();
+        let label = self.sort_label(self.sorting());
+        let dw = c.drop_w(label);
+        let right = line.right();
+        let below = right - dw - 10.0 - x0 < 150.0;
+        let (x0, y, more) = if below { (line.x, line.bottom() + 10.0, FIELD_H + 10.0) } else { (x0, line.y + 8.0, 0.0) };
+        let d = rect(right - dw, y, dw, BTN_H);
+        let open = self.menu.as_ref().is_some_and(|m| m.items.iter().any(|i| matches!(i.1, MenuAct::Sort(..))));
+        c.drop(d, tr("Sort by"), label, self.st(&Hit::SortBy).on(open), &Hit::SortBy);
+        self.hits.add(d, Hit::SortBy);
+        let room = d.x - 10.0 - x0;
+        let fw = if below { room.max(60.0) } else { room.min(240.0) };
+        let f = rect(d.x - 10.0 - fw, y - (FIELD_H - BTN_H) / 2.0, fw, FIELD_H);
+        let lit = self.edit_for == Some("find");
+        // (opaque under the field of Windows, which has this very colour; glass shows through it otherwise)
+        if lit || !self.set.glass {
+            c.fill_round(f, 11.0, p.bg);
+        }
+        c.field(f, tr("Find in this list"), lit, self.st(&Hit::Find), &Hit::Find);
+        c.icon(&icons::SEARCH, rect(f.x + 12.0, f.y + 9.0, 16.0, 16.0), p.t2);
+        if !lit {
+            let (text, ink) = if self.find.is_empty() { (tr("Find in this list").to_string(), p.t3) } else { (self.find.clone(), p.t1) };
+            c.text(&text, rect(f.x + 40.0, f.y, f.w - 70.0, f.h), Font::Body, ink, Align::Left);
+        }
+        self.hits.add(f, Hit::Find);
+        self.find_rect = Some(f);
+        if !self.find.is_empty() {
+            self.icon_btn(c, &icons::CLOSE, rect(f.right() - 30.0, f.y + 4.0, 26.0, 26.0), Hit::FindClear, false);
+        }
+        more
     }
 
     /// A page of songs with its header (playlist, album, artist, liked songs, downloads, all songs).
@@ -536,31 +627,25 @@ impl App {
         let p = self.pal.clone();
         self.refresh_rows();
         let keys = self.rows.clone();
+        // (the cover is the list's, not that of what the field finds)
+        let first = self.rows_all.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source);
         let (kind, title, cover): (&str, String, Option<String>) = match &self.view {
-            View::Playlist(id) => (
-                tr("Playlist"),
-                self.page_title(),
-                self.lib.playlist(id).and_then(|pl| pl.cover.clone()).or_else(|| keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source)),
-            ),
-            View::Album(_) => (tr("Album"), self.page_title(), keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source)),
-            View::Artist(_) => (tr("Artist"), self.page_title(), keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source)),
+            View::Playlist(id) => (tr("Playlist"), self.page_title(), self.lib.playlist(id).and_then(|pl| pl.cover.clone()).or_else(|| first.clone())),
+            View::Album(_) => (tr("Album"), self.page_title(), first.clone()),
+            View::Artist(_) => (tr("Artist"), self.page_title(), first.clone()),
             View::Release(id) => {
                 let id = id.clone();
-                (
-                    tr("Album"),
-                    self.page_title(),
-                    self.album_page(&id).and_then(|a| a.cover).or_else(|| keys.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source)),
-                )
+                (tr("Album"), self.page_title(), self.album_page(&id).and_then(|a| a.cover).or_else(|| first.clone()))
             }
             _ => ("", self.page_title(), None),
         };
         let mut y = y;
-        let big = 196.0;
+        let big = 172.0;
 
         let hx = if matches!(self.view, View::Liked) {
             let cr = rect(x, y, big, big);
             draw::rounded(c, cr, 12.0, |c| c.gradient_v(cr, Color::hex(0x6d4aff), Color::hex(0xc3b7ff)));
-            c.icon_fill(&ic::HEART, rect(cr.x + 68.0, cr.y + 68.0, 60.0, 60.0), Color::hex(0xffffff));
+            c.icon_fill(&ic::HEART, cr.centered(56.0, 56.0), Color::hex(0xffffff));
             x + big + 28.0
         } else if !kind.is_empty() {
             let round = matches!(self.view, View::Artist(_));
@@ -571,22 +656,28 @@ impl App {
         };
         let hw = x + w - hx;
         if !kind.is_empty() {
-            c.text(kind, rect(hx, y + 54.0, hw, 20.0), Font::SmallBold, p.t2, Align::Left);
+            c.text(kind, rect(hx, y + 38.0, hw, 20.0), Font::SmallBold, p.t2, Align::Left);
         }
         // the biggest size that fits
-        let size = [56.0, 46.0, 38.0, 30.0, 24.0].into_iter().find(|s| draw::text_width(c, &title, *s, 800) <= hw).unwrap_or(24.0);
-        let ty = if kind.is_empty() && !matches!(self.view, View::Liked) { y } else { y + 74.0 };
-        draw::text(c, &title, rect(hx, ty, hw, size * 1.4), size, 800, p.t1, Align::Left);
+        // (a page of the library has its name like the other pages; a playlist, an album: a name as big as it fits)
+        let plain = kind.is_empty() && !matches!(self.view, View::Liked);
+        let size = if plain { 32.0 } else { Self::name_size(c, &title, hw) };
+        let ty = if plain { y } else { y + 58.0 };
+        let tr_ = rect(hx, ty, hw, size * 1.4);
+        draw::text(c, &title, tr_, size, 800, p.t1, Align::Left);
+        c.note(tr_, Role::Heading, &title, St::default(), &"page title");
         let (total, all_local) = match self.rows_sum {
             Some(sum) => sum,
             None => {
-                let total: f64 = keys.iter().filter_map(|k| self.lib.tracks.get(k)).map(|t| t.dur).sum();
-                let local = keys.iter().all(|k| self.lib.tracks.get(k).is_some_and(|t| t.local()));
+                let all = &self.rows_all;
+                let total: f64 = all.iter().filter_map(|k| self.lib.tracks.get(k)).map(|t| t.dur).sum();
+                let local = all.iter().all(|k| self.lib.tracks.get(k).is_some_and(|t| t.local()));
                 self.rows_sum = Some((total, local));
                 (total, local)
             }
         };
-        let n = keys.len();
+        // (what is said of the list is said of all of it, whatever the field finds)
+        let n = self.rows_all.len();
         let mut sub = if n == 1 { tr("1 song").to_string() } else { fill(tr("{n} songs"), &[&n.to_string()]) };
         if total > 0.0 {
             sub.push_str(&format!(" · {}", clock(total)));
@@ -610,30 +701,34 @@ impl App {
         } else {
             c.text(&sub, rect(hx, ty + size + 14.0, hw, 20.0), Font::Body, p.t2, Align::Left);
         }
-        y += if kind.is_empty() && !matches!(self.view, View::Liked) { size + 50.0 } else { big + 24.0 };
+        y += if plain { size + 48.0 } else { big + 18.0 };
         // play, shuffle, download all, more
         if n > 0 {
-            let pb = rect(x, y, 56.0, 56.0);
-            let hot = self.hovered(&Hit::PlayAll);
-            c.fill_round(if hot { pb.inset(-2.0) } else { pb }, 28.0, p.accent);
-            c.icon_fill(&ic::PLAY, rect(pb.x + 17.0, pb.y + 16.0, 24.0, 24.0), p.on_accent);
-            self.hits.add(pb, Hit::PlayAll);
-            self.icon_btn(c, &ic::SHUFFLE, rect(x + 72.0, y + 10.0, 36.0, 36.0), Hit::ShuffleAll, if self.set.shuffle { p.accent } else { p.t2 });
-            self.icon_btn(
-                c,
-                if all_local { &ic::DONE } else { &ic::DOWNLOAD },
-                rect(x + 116.0, y + 10.0, 36.0, 36.0),
-                Hit::DownloadAll,
-                if all_local { p.accent } else { p.t2 },
-            );
+            self.play_btn(c, rect(x, y, 48.0, 48.0));
+            let mut bx = x + 60.0;
+            let mut round = |app: &mut App, c: &mut Canvas, icon: &Icon, hit: Hit, on: bool| {
+                app.icon_btn(c, icon, rect(bx, y + 6.0, 36.0, 36.0), hit, on);
+                bx += 40.0;
+            };
+            round(self, c, &ic::SHUFFLE, Hit::ShuffleAll, self.set.shuffle);
+            round(self, c, if all_local { &ic::DONE } else { &ic::DOWNLOAD }, Hit::DownloadAll, false);
             if matches!(self.view, View::Playlist(_)) {
-                self.icon_btn(c, &icons::MORE, rect(x + 160.0, y + 10.0, 36.0, 36.0), Hit::HeaderMore, p.t2);
+                round(self, c, &icons::MORE, Hit::HeaderMore, false);
             }
-            y += 76.0;
-        } else {
-            let waiting = matches!(&self.view, View::Release(id) if self.artists.loading.contains(id));
-            c.text(if waiting { tr("Loading…") } else { tr("No results") }, rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
+            if self.list_name().is_some() {
+                y += self.list_tools(c, bx + 12.0, rect(x, y, w, 48.0));
+            }
+            y += 48.0 + 16.0;
+        } else if matches!(&self.view, View::Release(id) if self.artists.loading.contains(id)) {
+            c.text(tr("Loading…"), rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
             y += 40.0;
+        } else {
+            return self.start_box(c, x, y, w, "", true) + self.scroll;
+        }
+        if n > 0 && keys.is_empty() {
+            // (nothing in the list for what the field looks for)
+            c.text(tr("No results"), rect(x, y + 8.0, w, 24.0), Font::Body, p.t2, Align::Left);
+            return y + 60.0 + self.scroll;
         }
         // the table
         let numbered = !matches!(self.view, View::Downloads);
@@ -641,21 +736,47 @@ impl App {
         y + self.scroll
     }
 
+    /// The biggest size a name fits in, in the header of a list.
+    pub(super) fn name_size(c: &mut Canvas, title: &str, w: f32) -> f32 {
+        [52.0, 44.0, 36.0, 30.0, 24.0].into_iter().find(|s| draw::text_width(c, title, *s, 800) <= w).unwrap_or(24.0)
+    }
+
     /// Rows of songs (only those in view are drawn). `base`: index of the first in the page's songs.
     #[allow(clippy::too_many_arguments)]
     pub fn track_rows(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, keys: &[String], base: usize, numbered: bool) -> f32 {
         let p = self.pal.clone();
-        let wide = w > 720.0;
+        // (the column of the albums only when a song of the list has one)
+        let wide = w > 680.0 && keys.iter().any(|k| self.lib.tracks.get(k).is_some_and(|t| !t.album.is_empty()));
+        let album_x = x + w * 0.56;
         let playing_key = self.cur.as_ref().map(|(_, k)| k.clone()).or(self.loading.clone());
-        // column titles
+        // column titles: a press sorts by that column, another puts the list back in its order
         let mut yy = y;
         if numbered {
-            c.text("#", rect(x + 8.0, yy, 28.0, 30.0), Font::Small, p.t3, Align::Center);
-            c.text(tr("Title"), rect(x + 52.0, yy, 200.0, 30.0), Font::Small, p.t3, Align::Left);
+            c.text("#", rect(x + 4.0, yy, 36.0, 30.0), Font::Small, p.t3, Align::Center);
+            let mut cols = vec![(Sort::Title, tr("Title"), x + 102.0, Align::Left)];
             if wide {
-                c.text(tr("Album"), rect(x + w * 0.55, yy, 200.0, 30.0), Font::Small, p.t3, Align::Left);
+                cols.push((Sort::Album, tr("Album"), album_x, Align::Left));
             }
-            c.text(tr("Duration"), rect(x + w - 150.0, yy, 90.0, 30.0), Font::Small, p.t3, Align::Right);
+            cols.push((Sort::Length, tr("Duration"), x + w - 54.0, Align::Right));
+            let sorts = self.list_name().is_some();
+            for (by, label, cx, align) in cols {
+                let tw = c.text_width(label, Font::Small) + 2.0;
+                let r = if align == Align::Left { rect(cx, yy, tw, 30.0) } else { rect(cx - tw, yy, tw, 30.0) };
+                let hit = Hit::SortCol(by);
+                let on = sorts && self.sorting() == by;
+                let ink = if on {
+                    p.accent
+                } else if sorts && self.hovered(&hit) {
+                    p.t1
+                } else {
+                    p.t3
+                };
+                c.text(label, r, if on { Font::SmallBold } else { Font::Small }, ink, align);
+                if sorts {
+                    c.tip(r, &format!("{} · {label}", tr("Sort by")), &hit);
+                    self.hits.add(r.inset_xy(-6.0, 0.0), hit);
+                }
+            }
             yy += 34.0;
             c.hline(x, yy - 2.0, w, p.line);
         }
@@ -666,13 +787,22 @@ impl App {
             Some(Drag::Rows(rows, _)) => rows.clone(),
             _ => Vec::new(),
         };
+        let row_at = |j: usize| rect(x, yy + j as f32 * ROW_H, w, ROW_H - 2.0);
+        // Tab stops on the song picked when it is in view, else on the first one in view, else on the first of all (the
+        // page then scrolls to it); once in the page
+        let seen = |r: &Rect| r.y >= page.y + TOP_H - 8.0 && r.bottom() <= page.bottom() + 8.0;
+        let picked = self.sel.filter(|s| (base..base + keys.len()).contains(s) && seen(&row_at(s - base)));
+        let stop = picked.or_else(|| (0..keys.len()).find(|j| seen(&row_at(*j))).or((!keys.is_empty()).then_some(0)).map(|j| base + j));
+        let stop = stop.filter(|_| !std::mem::replace(&mut self.row_stop, true));
         for (j, key) in keys.iter().enumerate() {
             let i = base + j;
-            let r = rect(x, yy + j as f32 * ROW_H, w, ROW_H - 2.0);
-            if r.bottom() < page.y + TOP_H - 40.0 || r.y > page.bottom() {
+            let r = row_at(j);
+            let away = r.bottom() < page.y + TOP_H - 40.0 || r.y > page.bottom();
+            if away && stop != Some(i) {
                 continue;
             }
             let Some(t) = self.lib.tracks.get(key).cloned() else { continue };
+            let name = [t.title.as_str(), t.artist.as_str(), t.album.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
             let hit = Hit::Row(i);
             let hot = self.hovered(&hit)
                 || self.hovered(&Hit::RowPlay(i))
@@ -680,11 +810,10 @@ impl App {
                 || self.hovered(&Hit::RowMore(i))
                 || self.hovered(&Hit::RowDownload(i))
                 || self.link_hovered(key);
-            let selected = self.picked.contains(&i);
-            if selected {
-                c.fill_round(r, 8.0, p.t1.fade(0.14));
-            } else if hot {
-                c.fill_round(r, 8.0, p.t1.fade(0.07));
+            let st = St { hot, ..St::default() }.on(self.picked.contains(&i));
+            c.list_row(r, &name, st, stop == Some(i), &hit);
+            if away {
+                continue;
             }
             self.hits.add(r, hit);
             let is_playing = playing_key.as_deref() == Some(key.as_str());
@@ -708,7 +837,7 @@ impl App {
             let src = art::source(&t);
             self.cover(c, src.as_deref(), cr, 5.0, 96);
             let tx = cr.right() + 12.0;
-            let title_w = if wide { x + w * 0.55 - tx - 16.0 } else { r.right() - 170.0 - tx };
+            let title_w = if wide { album_x - tx - 16.0 } else { r.right() - 190.0 - tx };
             c.text(&t.title, rect(tx, r.y + 9.0, title_w, 22.0), Font::BodyBold, if is_playing { p.accent } else { p.t1 }, Align::Left);
             let mut ax = tx;
             if t.explicit {
@@ -719,32 +848,37 @@ impl App {
             }
             self.artist_links(c, &t.artist, key, rect(ax, r.y + 30.0, title_w - (ax - tx), 20.0), Font::Small, p.t2, p.t1, Align::Left);
             if wide {
-                c.text(&t.album, rect(x + w * 0.55, r.y, w * 0.45 - 190.0, r.h), Font::Small, p.t2, Align::Left);
+                c.text(&t.album, rect(album_x, r.y, r.right() - 190.0 - album_x, r.h), Font::Small, p.t2, Align::Left);
             }
             // download state, like, duration, more
             let dl = self.downloads.get(key).cloned();
             let dr = rect(r.right() - 182.0, r.y + 13.0, 32.0, 32.0);
             match (&dl, t.local()) {
-                (_, true) => c.icon(&ic::DONE, dr.inset(8.0), p.accent),
+                (_, true) => {
+                    // (on this PC: quiet, it is only a state)
+                    c.icon(&ic::DONE, dr.inset(8.0), p.t3);
+                    c.tip(dr, tr("Downloaded"), &("local", i));
+                }
                 (Some(Dl::Queued | Dl::Running), _) => {
                     let a = self.t0.elapsed().as_secs_f32() * 4.0;
                     c.icon(&ic::DOWNLOAD, rect(dr.x + 8.0, dr.y + 8.0 + a.sin() * 2.0, 16.0, 16.0), p.accent);
                 }
-                (Some(Dl::Failed(_)), _) => c.icon(&ic::DOWNLOAD, dr.inset(8.0), p.red()),
-                _ if hot => self.icon_btn(c, &ic::DOWNLOAD, dr, Hit::RowDownload(i), p.t2),
+                (Some(Dl::Failed(why)), _) => {
+                    c.icon(&ic::DOWNLOAD, dr.inset(8.0), p.skin.red);
+                    c.tip(dr, why, &("failed", i));
+                }
+                _ if hot => self.icon_btn(c, &ic::DOWNLOAD, dr, Hit::RowDownload(i), false),
                 _ => {}
             }
             let lr = rect(r.right() - 146.0, r.y + 13.0, 32.0, 32.0);
-            if t.liked {
-                self.icon_fill_btn(c, &ic::HEART, lr, Hit::RowLike(i), p.accent);
-            } else if hot {
-                self.icon_btn(c, &ic::HEART, lr, Hit::RowLike(i), p.t2);
+            if t.liked || hot {
+                self.like_btn(c, lr, Hit::RowLike(i), t.liked);
             }
             if t.dur > 0.0 {
                 c.text(&clock(t.dur), rect(r.right() - 110.0, r.y, 56.0, r.h), Font::Small, p.t3, Align::Right);
             }
             if hot {
-                self.icon_btn(c, &icons::MORE, rect(r.right() - 44.0, r.y + 13.0, 32.0, 32.0), Hit::RowMore(i), p.t2);
+                self.icon_btn(c, &icons::MORE, rect(r.right() - 44.0, r.y + 13.0, 32.0, 32.0), Hit::RowMore(i), false);
             }
             // on its way elsewhere
             if dragged.contains(&i) {
@@ -804,6 +938,17 @@ impl App {
                 self.set.sidebar_small = !self.set.sidebar_small;
                 self.set.save();
             }
+            Hit::Find => {
+                self.edit_for = Some("find");
+                self.edit_shown = None;
+            }
+            Hit::FindClear => self.find_clear(cx),
+            Hit::SortBy => self.sort_menu(cx),
+            Hit::SortCol(by) => {
+                let to = if self.sorting() == by { Sort::Own } else { by };
+                self.sort_by(to, cx);
+            }
+            Hit::Group(i) => self.go_group(i),
             Hit::Row(i) => {
                 self.qs.sel = None;
                 self.click_row(i);
@@ -945,13 +1090,7 @@ impl App {
             }
             Hit::QueueRow(i) => self.play_at(i, cx),
             Hit::QueueRemove(i) => self.queue_remove(i, cx),
-            Hit::QueueClear if self.in_jam() => {}
-            Hit::QueueClear => {
-                let cur = self.queue.get(self.qpos).cloned();
-                self.queue = cur.into_iter().collect();
-                self.qpos = 0;
-                self.prepare_next();
-            }
+            Hit::QueueClear => self.queue_clear(cx),
             Hit::Timer => {
                 let items = self.sleep_items();
                 self.menu = Some(Menu { x: p.x - 100.0, y: p.y - 10.0, items });
@@ -971,8 +1110,13 @@ impl App {
                 self.edit_shown = None;
             }
             Hit::Toast => self.toast = None,
+            Hit::ToastUndo => {
+                self.toast = None;
+                self.undo_last(cx);
+            }
             Hit::ForYou(a) => self.foryou_act(a, cx),
             Hit::Share(f) => self.share_field(f),
+            Hit::Tags(f) => self.tags_hit(f, cx),
             Hit::Recap(a) => self.recap_act(a, cx),
             Hit::Action("lang") => self.lang_menu(p, cx),
             Hit::Choice(..) | Hit::Toggle(_) | Hit::Action(_) | Hit::Preset(_) | Hit::FolderRemove(_) => self.settings_act(hit, cx),
@@ -1070,10 +1214,15 @@ impl App {
                 }
                 self.close_modal(cx);
             }
+            Modal::DeletePlaylist(id) => {
+                self.close_modal(cx);
+                self.delete_playlist(&id, cx);
+            }
             Modal::Tools => self.install_tools(false, cx),
             Modal::Lyrics => self.close_modal(cx),
             Modal::Jam(a) => self.jam_modal_ok(a, &text, cx),
             Modal::Share(_) => self.share_send(cx),
+            Modal::Tags(_) => self.tags_save(cx),
         }
     }
 
@@ -1158,7 +1307,7 @@ impl App {
         }
         self.pick_one(i);
         let pos = match &self.view {
-            View::Playlist(id) => Some((id.clone(), i)),
+            View::Playlist(id) => Some((id.clone(), self.rows_at.get(i).copied().unwrap_or(i))),
             _ => None,
         };
         self.track_menu(&k, pos, p, cx);
@@ -1191,13 +1340,16 @@ impl App {
         }
         if t.local() {
             items.push((tr("Show in folder").into(), MenuAct::ShowFile(k.clone())));
+            items.push((tr("Edit song info").into(), MenuAct::EditTags(vec![k.clone()])));
         }
         if t.yt.is_some() || t.url.is_some() {
             items.push((tr("Copy link").into(), MenuAct::CopyLink(k.clone())));
         }
         if let Some((id, i)) = in_playlist {
-            items.push((tr("Move to top").into(), MenuAct::MoveEnd(id.clone(), vec![i], true)));
-            items.push((tr("Move to bottom").into(), MenuAct::MoveEnd(id.clone(), vec![i], false)));
+            if !self.arranged() {
+                items.push((tr("Move to top").into(), MenuAct::MoveEnd(id.clone(), vec![i], true)));
+                items.push((tr("Move to bottom").into(), MenuAct::MoveEnd(id.clone(), vec![i], false)));
+            }
             items.push((tr("Remove from playlist").into(), MenuAct::RemoveFrom(id, i)));
         }
         items.push((tr("Add to playlist").into(), MenuAct::Header));
@@ -1247,6 +1399,7 @@ impl App {
         let items = vec![
             (tr("Download all").into(), MenuAct::DownloadPlaylist(id.to_string())),
             (tr("Share on Plume Music").into(), MenuAct::Share(id.to_string())),
+            (tr("Save as a playlist file (M3U8)…").into(), MenuAct::Export(id.to_string())),
             (tr("Rename").into(), MenuAct::Rename(id.to_string())),
             (tr("Delete playlist").into(), MenuAct::DeletePlaylist(id.to_string())),
         ];
@@ -1332,10 +1485,9 @@ impl App {
                 }
             }
             MenuAct::Radio(k) => self.start_radio(&k, cx),
-            MenuAct::RemoveFrom(id, i) => {
-                self.remove_rows(&id, &[i]);
-            }
-            MenuAct::RemoveMany(id, rows) => self.remove_rows(&id, &rows),
+            MenuAct::RemoveFrom(id, i) => self.remove_rows(&id, &[i], cx),
+            MenuAct::RemoveMany(id, rows) => self.remove_rows(&id, &rows, cx),
+            MenuAct::Sort(s, _) => self.sort_by(s, cx),
             MenuAct::MoveEnd(id, rows, top) => self.move_to_end(&id, &rows, top, cx),
             MenuAct::QueueMany(keys) => {
                 for k in keys {
@@ -1361,6 +1513,8 @@ impl App {
                     plume_ui::folder::show(&p);
                 }
             }
+            MenuAct::EditTags(keys) => self.tags_open(&keys, cx),
+            MenuAct::Export(id) => self.export_list(&id, cx),
             MenuAct::CopyLink(k) => {
                 if let Some(t) = self.lib.tracks.get(&k) {
                     let link = t.yt.as_ref().map(|id| format!("https://music.youtube.com/watch?v={id}")).or(t.url.clone()).unwrap_or_default();
@@ -1377,11 +1531,11 @@ impl App {
             }
             MenuAct::JamHost(id) => self.jam_cmd(crate::jam::proto::Cmd::Host(id), cx),
             MenuAct::JamKick(id) => self.jam_cmd(crate::jam::proto::Cmd::Kick(id), cx),
+            // (asked first: a playlist and its order cannot be made again)
             MenuAct::DeletePlaylist(id) => {
-                self.lib.playlists.retain(|p| p.id != id);
-                self.lib.dirty = true;
-                if self.view == View::Playlist(id) {
-                    self.go(View::Home, cx);
+                if self.lib.playlist(&id).is_some() {
+                    self.modal = Some(Modal::DeletePlaylist(id));
+                    self.edit_for = None;
                 }
             }
             MenuAct::DownloadPlaylist(id) => {
@@ -1412,11 +1566,27 @@ impl App {
     }
 }
 
-trait Red {
-    fn red(&self) -> Color;
-}
-impl Red for super::Pal {
-    fn red(&self) -> Color {
-        Color::hex(0xff453a)
+#[cfg(test)]
+mod tests {
+    use super::App;
+
+    #[test]
+    fn rows_of_cards_are_full() {
+        // (the page of a window 1000, 1280 and 1920 wide)
+        for w in [728.0, 1008.0, 1648.0] {
+            let usual = App::per_row(w, 0);
+            assert!((3..=9).contains(&usual));
+            for n in 1..=usual * 3 {
+                let c = App::per_row(w, n);
+                let cw = (w - 18.0 * (c as f32 - 1.0)) / c as f32;
+                assert!((148.0..=320.0).contains(&cw), "{w} {n}: {c} of {cw}");
+                assert!(n % c == 0 || c == usual, "{w} {n}: {c}");
+            }
+        }
+        // five mixes: one full row wherever five fit, never five and a hole
+        assert_eq!(App::per_row(1008.0, 5), 5);
+        assert_eq!(App::per_row(1648.0, 5), 5);
+        // many albums: the usual size
+        assert_eq!(App::per_row(1008.0, 100), App::per_row(1008.0, 0));
     }
 }

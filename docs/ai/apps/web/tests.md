@@ -1,0 +1,60 @@
+# web: tests (unit, interface, real-window end to end, ports)
+
+Read this when you run or add tests for Plume Web, need the environment a real-window test sets up, or the ports each script uses.
+
+## Rust unit tests (`cargo test -p plume`)
+
+| Module | Covers |
+|---|---|
+| `settings.rs` | Registry valid (unique keys, known parents, a default), 0.6 migration, mode switch keeps manual changes, reset by section/all, schema 3 battery default |
+| `dlwatch.rs` | What the size and the lock of a file say about a silent download |
+| `marks.rs` | Typed addresses, a bookmark added, put back at its place, renamed, moved to another address; folders stay together and move whole |
+| `bookfile.rs` | A favorites file written then read again, files of other browsers, hostile addresses |
+| `store.rs` | Damaged, held and absent files, the copy, whole writes, what is erased leaves the copy too |
+| `engine.rs`, `recover.rs`, `zoom.rs` | Waits that end, series of falls, count of bad ends, zoom steps |
+| `extupd.rs` | Answer of the store, versions, wider permissions, an update put in place |
+| `guard.rs` | UI origin, `may_open` per source, login matching, store page id, popup clamping, reader prefs, page config per host (no list leaks), `Asks`/`Rate`, extension host permissions, private download lists |
+| `popups.rs` | `site`, `host`, `steer`, guard window |
+| `frames.rs` | Only `pw-get`/`pw-save` accepted; `FrameAt` round trip; unknown frame never alive |
+| `ubol.rs` | Plan for new/existing/removed/disabled profiles, other blockers, extensions off, update of only Plume's copy, SHA check, URL, shield script, retry delays, staged swap |
+| `search.rs` | Old engine URLs unchanged, new engines, encoding, fill, custom engine, validation of hostile templates, 1.9.0 profile, menu selection, Plume engine parameters |
+| `vault.rs` | Create/unlock round trip, nothing in clear on disk, http and https logins separate, a locked vault never overwritten |
+| `pwgen.rs` | Generator options, audit, HIBP split/count |
+| `priv07.rs` | Keep list, deleted container profiles removed, DoH config and `Local State` edit |
+| `site07.rs` | Origins, cookie domains, permission kinds |
+| `tools07.rs` | Focus list and snooze, export names, block page escaping |
+| `look07.rs` | Theme colour sanitising, URL encoding, Bing market per language |
+| `ext.rs` | Store id, malformed ZIPs fail without panic, icon stays inside the extension, `fetch_ubol` (ignored: network) |
+| `import.rs` | Chrome and Firefox CSV; `detect_runs` (reads the real browser profiles of the machine and prints counts) |
+| `setup.rs` | Sandbox switch, sandbox downloads and free names, folders, uninstall deletes only the browser's own data, every written file is on the uninstall list |
+| `defbrowser.rs` | Plume FEx command parsing, profile key, `is_default` read-only |
+| `perf.rs` | Measures its own process, battery, metered |
+
+## Interface tests (`node --test apps/web/tests`)
+
+- `ui07.test.js`: `ui/pure07.js` (fuzzy score, calculator, unit and currency conversion, formatting).
+- `search.test.js`: `ui/search_pure.js` (same cases as `search.rs`).
+- `page_cfg.test.js`: page.js `digest` keeps only the page's own settings.
+- `ui_inject.test.js`: page-controlled strings (title, URL, favicon, file names, console output…) render as text.
+- `ui_home.test.js` (with `ui_cdp.js`: a headless Edge driven through its debug port with real keys, clicks and drags): one column at 1000 to 2560 px with 0, 3 and 20 favorites, tiles with keyboard and mouse, folders of favorites, pause of a download, star bubble, message place, menus, focus kept, settings search, no movement with `prefers-reduced-motion`, and in every panel, dark and light, a name for each control and a contrast of at least 4.5 for each text.
+- `search_ui.test.js`: the assembled interface (same order as `build.rs`) in a headless Edge with a throwaway profile, `file://` only; engines, custom engine messages, hostile names, palette, onboarding step, site search. Skips without Edge.
+
+## Real-window end-to-end (Python, standard library only)
+
+All copy the given `plume.exe` (with `WebView2Loader.dll` next to it), run it on a throwaway `LOCALAPPDATA`/`APPDATA` (and `PLUME_SETUP_SANDBOX`), with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=<CDP> --remote-debugging-address=127.0.0.1 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"'`, serve test pages on 127.0.0.1, drive the window through CDP (`tests/security/cdpws.py`), open it without activation, and close it by `WM_CLOSE` to its own process id (kill by id only if hung). Some set `PLUME_UPDATE_FEED` to a local URL and `PLUME_SUITE_LANG=en`.
+
+| Script | Usage | Ports | Covers |
+|---|---|---|---|
+| `tests/security/e2e.py` | `python e2e.py <plume.exe> <label> [checks]` → `%TEMP%\plume-sec-e2e\<label>\result.txt` | CDP 49000, pages 49001–49003 | 1.7.0 audit: UI channel, schemes, password origins, popups, store bar… (PASS = attack blocked) |
+| `tests/security/frames_e2e.py` | `<plume.exe> <label>` | CDP 48210, 48211 top page, 48212 frame (localhost), 48213 nested frame (127.0.0.2) | F0–F7 passwords in frames |
+| `tests/security/private_e2e.py` | `<plume.exe> <label>` | CDP 48200, page 48201, update feed 48239 | P1–P5 private window leaves nothing; D0–D4 private downloads (sandbox Downloads, `dlAsk` off) |
+| `tests/security/peek_e2e.py` | `<plume.exe> [label]` → `%TEMP%\plume-peek-e2e\<label>\result.txt` | CDP 48220, pages 48221 | K1–K3: the peek blocks ad domains, obeys focus mode, uses Plume's downloads |
+| `tests/security/clear_e2e.py` | `<plume.exe> [label]` (two runs on one sandbox) → `%TEMP%\plume-clear-e2e\<label>\result.txt` | CDP 48230, pages 48231 | C1–C2: clear on exit empties a container with no tab open, and the normal profile; C3–C4: the button "Clear browsing data" does too |
+| `tests/home_e2e.py` | `<plume.exe> [label]` → `%TEMP%\plume-home-e2e\<label>-<time>\result.txt` and pictures of the window (`PrintWindow`) | CDP 48240, pages 48241 | H1–H6: favorites edited in place and saved, hidden frequent site, star bubble, message over a page (window shape), downloads cut once, every time or for good, tried again, or from a link that opens a new tab; H6: DevTools in view behind a menu |
+| `tests/health_e2e.py` | `<plume.exe> [letters]` → `%TEMP%\plume-health-e2e\<time>\` | CDP 48260, pages 48261 | C: page, interface and engine processes ended (own processes only, by PID), recovery after a bad end; D: `plume.json` damaged or held; E: engine missing or refused, then Retry; Z: zoom of a site; P: pause and resume; F: folders and favorites file, pictures; X: extension updates with a fake store (`test-hook` build) |
+| `tests/search_e2e.py` | `<plume.exe> <out-dir>` (`WV2_LOADER` env if the DLL is elsewhere) | CDP 9540, fake engine 9541, site 9542, feed 9549 | Query arrives intact from each search place; nothing sent while typing |
+| `tests/ubol_e2e.py` | `<test plume.exe> [scenarios] [--real <zip>] [--base <1.9.0 plume.exe>]` → `%TEMP%\plume-ubol-e2e\result.txt` | CDP 9470, extension 9471, page 9472, offline 9473 | Scenarios `new existing removed disabled already other extoff offline damaged twowin update startup shots real`; needs a `test-hook` build (`PLUME_UBOL_URL/_SHA/_VER/_RETRY_S`) |
+
+## Not covered by automated tests
+
+Windows Hello prompts, real default-browser switching in Windows Settings, the real update install, yt-dlp/FFmpeg downloads and media jobs, extension download and update from the real Chrome Web Store (test ignored; a fake store covers updates), Bing/Open-Meteo/HIBP network calls, multi-monitor tear-off and popup placement on mixed DPI, clear-on-exit timing, battery transitions.

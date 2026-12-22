@@ -1,4 +1,4 @@
-// The relay hands TURN servers to both devices when a key is configured. Against a local relay started with a fake
+// The relay hands TURN servers, when a key is configured, to a viewer the PC says proved its secret. Against a local relay started with a fake
 // TURN service (never Cloudflare's):
 //   wrangler dev --port 48980 --var TURN_KEY_ID:fake-key --var TURN_KEY_API_TOKEN:fake-token \
 //                --var TURN_API:http://127.0.0.1:48981/v1/turn/keys
@@ -50,25 +50,34 @@ ok(seen.length === 0, 'no PC: the TURN service is not asked', seen);
 const host = await open('/ws/host?id=' + id + '&token=' + token);
 ok(host.ok, 'host claims the ID');
 const v = await open('/ws/join?id=' + id);
-const first = await v.ws.next().catch((e) => ({ error: e.message }));
-ok(first.t === 'ice' && same(first.iceServers, want), 'the viewer gets the TURN servers first', first);
 const join = await host.ws.next().catch((e) => ({ error: e.message }));
-ok(join.t === 'join' && typeof join.from === 'string' && same(join.ice, want), 'the PC gets the same list with the join', join);
-ok(seen.length === 1 && seen[0].url === '/v1/turn/keys/fake-key/credentials/generate-ice-servers' && seen[0].auth === 'Bearer fake-token', 'asked with the configured key', seen);
-
-// the usual exchange still works after it
+ok(join.t === 'join' && typeof join.from === 'string' && !('ice' in join), 'a plain join: no TURN servers for anyone yet', join);
+ok(seen.length === 0, 'joining alone never asks the TURN service', seen);
+// the viewer is only greeted by the PC: no ice before the PC says it proved its secret
 v.ws.send(JSON.stringify({ t: 'hello', name: 'test', nv: '00' }));
 const hello = await host.ws.next();
 ok(hello.from === join.from && hello.m.t === 'hello', 'messages still forwarded', hello);
+host.ws.send(JSON.stringify({ to: join.from, m: { t: 'challenge' } }));
+const c = await v.ws.next().catch((e) => ({ error: e.message }));
+ok(c.t === 'challenge', 'the challenge comes without TURN servers', c);
+// the PC checked the proof: the TURN servers first, then its message, once per viewer
+host.ws.send(JSON.stringify({ to: join.from, m: { t: 'go' }, ice: true }));
+const first = await v.ws.next().catch((e) => ({ error: e.message }));
+ok(first.t === 'ice' && same(first.iceServers, want), 'after the proof, the viewer gets the TURN servers', first);
+const go = await v.ws.next().catch((e) => ({ error: e.message }));
+ok(go.t === 'go', 'then the PC\'s message', go);
+ok(seen.length === 1 && seen[0].url === '/v1/turn/keys/fake-key/credentials/generate-ice-servers' && seen[0].auth === 'Bearer fake-token', 'asked with the configured key', seen);
+host.ws.send(JSON.stringify({ to: join.from, m: { t: 'go' }, ice: true }));
+const again = await v.ws.next().catch((e) => ({ error: e.message }));
+ok(again.t === 'go' && seen.length === 1, 'asked twice: no second set of credentials', again);
 
-// the TURN service fails: the join goes on as without a key
+// the TURN service fails: the viewer goes on with STUN alone
 mode = 'fail';
 const v2 = await open('/ws/join?id=' + id);
 const join2 = await host.ws.next().catch((e) => ({ error: e.message }));
-ok(join2.t === 'join' && !('ice' in join2), 'service down: a plain join for the PC', join2);
-host.ws.send(JSON.stringify({ to: join2.from, m: { t: 'challenge' } }));
+host.ws.send(JSON.stringify({ to: join2.from, m: { t: 'go' }, ice: true }));
 const c2 = await v2.ws.next().catch((e) => ({ error: e.message }));
-ok(c2.t === 'challenge', 'service down: the viewer gets no ice message, the PC\'s challenge comes first', c2);
+ok(c2.t === 'go', 'service down: no ice message, the PC\'s message comes', c2);
 
 for (const s of [lone, host, v, v2]) try { s.ws.close(); } catch {}
 fake.closeAllConnections();

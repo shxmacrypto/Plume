@@ -33,6 +33,8 @@ pub struct Spec {
     pub preset: Preset,
     pub opts: Opts,
     pub out_dir: Option<PathBuf>,
+    /// The folders the file came with, made again in `out_dir` (empty: none).
+    pub sub: PathBuf,
     pub keep_meta: bool,
     pub hw: bool,
     /// GIF from photos: the other photos of the slideshow (empty: `src` alone).
@@ -80,20 +82,34 @@ pub const CANCELLED: &str = "cancelled";
 
 /// The finished file (or folder) and its size.
 pub fn run(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
+    // (a slideshow goes beside its first photo)
+    let first = spec.extra.iter().chain([&spec.src]).min_by(|a, b| naming::by_name(a, b)).unwrap_or(&spec.src);
+    let (dir, made) = naming::out_dir(first, spec.out_dir.as_deref(), &spec.sub).map_err(|e| e.to_string())?;
+    let r = run_in(spec, dir, ctl, report);
+    if r.is_err() {
+        naming::unmake(&made);
+    }
+    r
+}
+
+fn run_in(spec: &Spec, dir: PathBuf, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
     if spec.preset.is_image() {
-        return run_picture(spec, ctl, report);
+        return run_picture(spec, &dir, ctl, report);
     }
     if ffmpeg::is_picture(&spec.src) {
         if spec.preset == Preset::Gif {
-            return run_photo_gif(spec, ctl, report);
+            return run_photo_gif(spec, &dir, ctl, report);
         }
         return Err("This is a picture: use the Images or GIF preset".into());
     }
-    let info = ffmpeg::probe(&tools::ffprobe(), &spec.src)?;
+    let mut info = ffmpeg::probe(&tools::ffprobe(), &spec.src)?;
+    if info.duration <= 0.0 {
+        // (when that fails too, the presets that need it say so)
+        let _ = run_ffmpeg(&ffmpeg::length_args(&spec.src, &info), ctl, &mut |t| info.duration = t);
+    }
     if ctl.cancelled() {
         return Err(CANCELLED.into());
     }
-    let dir = naming::out_dir(&spec.src, spec.out_dir.as_deref());
     let (output, folder) = match ffmpeg::out_ext(spec.preset, &spec.opts, &spec.src, Some(&info)) {
         Some(ext) => (naming::reserve_file(&spec.src, &dir, &ext).map_err(|e| e.to_string())?, false),
         None => (naming::reserve_folder(&spec.src, &dir, "frames").map_err(|e| e.to_string())?, true),
@@ -144,7 +160,7 @@ fn encode(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg), info: &Info, outp
             if size > target {
                 tries += 1;
                 if tries > 2 {
-                    return Err(format!("Still {} after 3 tries", naming::size_text(size)));
+                    return Err("Still too big after 3 tries".into());
                 }
                 squeeze *= 0.85 * target as f64 / size as f64;
                 report(Msg::Note("A little too big: trying again smaller".into()));
@@ -212,15 +228,14 @@ pub fn last_error(stderr: &str) -> String {
     stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| l.chars().take(200).collect()).unwrap_or_else(|| "FFmpeg stopped with an error".into())
 }
 
-fn run_picture(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
+fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
     let o = &spec.opts;
     let fmt = image::Fmt::from_name(&o.img_fmt);
     let ext = ffmpeg::out_ext(Preset::Images, o, &spec.src, None).unwrap_or_else(|| "webp".into());
     if fmt == image::Fmt::Webp && !tools::ready() {
         return Err("FFmpeg is needed for WebP".into());
     }
-    let dir = naming::out_dir(&spec.src, spec.out_dir.as_deref());
-    let output = naming::reserve_file(&spec.src, &dir, &ext).map_err(|e| e.to_string())?;
+    let output = naming::reserve_file(&spec.src, dir, &ext).map_err(|e| e.to_string())?;
     report(Msg::Progress(0.3));
     let webp = |png: &Path, dst: &Path, q: u32| -> Result<(), String> { run_ffmpeg(&ffmpeg::webp_args(png, dst, q), ctl, &mut |_| {}) };
     match image::convert(&spec.src, &output, fmt, o.img_quality, o.img_max, &webp) {
@@ -238,13 +253,12 @@ fn run_picture(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(P
 
 /// Photos → GIF: one photo makes a still GIF, several make a slideshow in name order. WIC reads the photos (turned
 /// upright, any format Windows reads) into same-size PNG frames in a temporary folder; FFmpeg makes the GIF.
-fn run_photo_gif(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
+fn run_photo_gif(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
     let o = &spec.opts;
     let mut srcs: Vec<PathBuf> = std::iter::once(spec.src.clone()).chain(spec.extra.iter().cloned()).collect();
     srcs.sort_by(|a, b| naming::by_name(a, b));
     let n = srcs.len();
-    let dir = naming::out_dir(&srcs[0], spec.out_dir.as_deref());
-    let output = naming::reserve_file(&srcs[0], &dir, "gif").map_err(|e| e.to_string())?;
+    let output = naming::reserve_file(&srcs[0], dir, "gif").map_err(|e| e.to_string())?;
     let frames = passlog_path().with_extension("frames");
     let r = std::fs::create_dir_all(&frames).map_err(|e| e.to_string()).and_then(|_| {
         image::gif_frames(&srcs, o.gif_width.max(16), &frames, &mut |i| {

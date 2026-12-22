@@ -8,12 +8,16 @@ use crate::{
     tz::{self, Zone},
     ui,
 };
-use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Theme, Window, m, rect, window};
+use plume_ui::{
+    Align, Area, Btn, Button, Canvas, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, St, Theme, Window, icons,
+    parts::{BTN_H, BTN_SMALL_H, TITLE_H, Tone, Word, word},
+    rect, window,
+};
 use std::{any::Any, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Id {
-    Snooze(usize),
+    Snooze(usize, u32),
     Dismiss(usize),
     Open(usize),
     Close,
@@ -30,6 +34,9 @@ pub struct Popup {
     hover: Option<Id>,
     pressed: Option<Id>,
 }
+
+/// How long a reminder can be put off: minutes, and how it is written.
+pub const SNOOZES: [(u32, &str); 3] = [(5, "5 min"), (30, "30 min"), (60, "1 h")];
 
 const W: f32 = 360.0;
 const ROW: f32 = 112.0;
@@ -57,7 +64,7 @@ pub fn when(d: &Due, now: i64, h24: bool) -> String {
 pub fn open(main: Window, gfx: Rc<Gfx>, t: Theme, d: Due, h24: bool) -> Option<Window> {
     let o = window::Options {
         title: format!("Plume Calendar · {}", d.title),
-        size: (W, m::TITLE_H + 8.0 + ROW),
+        size: (W, TITLE_H + 8.0 + ROW),
         min: (W, 100.0),
         dark: t.dark,
         background: t.bg,
@@ -75,7 +82,7 @@ pub fn open(main: Window, gfx: Rc<Gfx>, t: Theme, d: Due, h24: bool) -> Option<W
 
 fn place(w: Window, n: usize) {
     let s = w.scale();
-    let h = m::TITLE_H + 8.0 + ROW * n.min(4) as f32;
+    let h = TITLE_H + 8.0 + ROW * n.min(4) as f32;
     sys::place_corner(w.hwnd, (W * s) as i32, (h * s) as i32);
 }
 
@@ -117,9 +124,9 @@ impl Popup {
                 cx.after(|w| w.close());
             }
             Id::Dismiss(i) => self.remove(i, cx),
-            Id::Snooze(i) => {
+            Id::Snooze(i, mins) => {
                 if let Some(d) = self.items.get(i).cloned() {
-                    self.to_main(move |app, _| app.snooze(d));
+                    self.to_main(move |app, _| app.snooze(d, mins));
                 }
                 self.remove(i, cx);
             }
@@ -136,49 +143,44 @@ impl Popup {
 impl Handler for Popup {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.t.clone();
+        c.skin(&t);
         self.hits.clear();
         c.clear(t.bg);
-        // the title bar, as in every Plume window
-        c.gradient_v(rect(0.0, 0.0, cx.w, m::TITLE_H), t.hdr1, t.hdr2);
         let wic = self.gfx.wic.clone();
-        c.image(1, rect(14.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0), 1.0, || crate::ui::png(&wic, crate::ui::LOGO));
-        c.text("Plume Calendar", rect(40.0, 0.0, cx.w - 100.0, m::TITLE_H), Font::BodyBold, t.t1, Align::Left);
-        let close = rect(cx.w - m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-        let hot = self.hover == Some(Id::Close);
-        if hot {
-            c.fill(close, t.close_hover);
-        }
-        c.glyph('\u{E8BB}', close, if hot { Color::hex(0xffffff) } else { t.t1 });
+        c.app_name(14.0, cx.w - 70.0, "Plume Calendar", true, 1, || crate::ui::png(&wic, crate::ui::LOGO));
+        let st = |s: &Popup, id: Id| St::of(&id, s.hover.as_ref(), s.pressed.as_ref());
+        let close = rect(cx.w - 40.0, 8.0, BTN_SMALL_H, BTN_SMALL_H);
+        c.btn(close, &Btn::round(&icons::CLOSE, word(Word::Close)), st(self, Id::Close), &Id::Close);
         self.hits.add(close, Id::Close);
         let now = tz::now();
-        let mut y = m::TITLE_H + 4.0;
+        let mut y = TITLE_H + 4.0;
         for (i, d) in self.items.clone().iter().enumerate().take(4) {
             let row = rect(12.0, y, cx.w - 24.0, ROW - 12.0);
-            c.fill_round(row, 16.0, if self.hover == Some(Id::Open(i)) { t.card.mix(t.t1, 0.04) } else { t.card });
-            c.stroke_round(row, 16.0, t.sep, 1.0);
+            c.card_pick(row, &d.title, st(self, Id::Open(i)), &Id::Open(i));
             self.hits.add(row, Id::Open(i));
-            c.fill_round(rect(row.x + 12.0, row.y + 14.0, 4.0, 38.0), 2.0, ui::color(&d.color));
-            c.text(&d.title, rect(row.x + 26.0, row.y + 10.0, row.w - 40.0, 22.0), Font::Title, t.t1, Align::Left);
+            c.fill_round(rect(row.x + 14.0, row.y + 13.0, 4.0, 38.0), 2.0, ui::color(&d.color));
+            c.text(&d.title, rect(row.x + 28.0, row.y + 9.0, row.w - 42.0, 22.0), Font::Title, t.t1, Align::Left);
             let mut sub = when(d, now, self.h24);
             if !d.location.is_empty() {
                 sub = format!("{sub} · {}", d.location);
             }
-            c.text(&sub, rect(row.x + 26.0, row.y + 33.0, row.w - 40.0, 20.0), Font::Body, t.t2, Align::Left);
-            let by = row.bottom() - 46.0;
-            for (k, (label, id, accent)) in [(tr("Snooze 5 min"), Id::Snooze(i), false), (tr("Dismiss"), Id::Dismiss(i), true)].into_iter().enumerate() {
-                let bw = (row.w - 40.0) / 2.0;
-                let b = rect(row.x + 16.0 + k as f32 * (bw + 8.0), by, bw, 32.0);
-                let hot = self.hover == Some(id);
-                let fill = if accent {
-                    if hot { t.accent.mix(Color::hex(0xffffff), 0.12) } else { t.accent }
-                } else if hot {
-                    t.fill2
-                } else {
-                    t.fill
-                };
-                c.fill_round(b, 16.0, fill);
-                c.text(label, b, Font::BodyBold, if accent { Color::hex(0xffffff) } else { t.t1 }, Align::Center);
-                self.hits.add(b, id);
+            c.text(&sub, rect(row.x + 28.0, row.y + 32.0, row.w - 42.0, 20.0), Font::Body, t.t2, Align::Left);
+            let by = row.bottom() - 10.0 - BTN_H;
+            let dismiss = Btn::new(tr("Dismiss")).primary();
+            let dw = c.btn_w(&dismiss);
+            c.icon(&ui::CLOCK, rect(row.x + 28.0, by + 7.0, 16.0, 16.0), t.t3);
+            let mut x = row.x + 50.0;
+            let names = SNOOZES.map(|(_, words)| fill(tr("Snooze {}"), &[words]));
+            let mut buttons = vec![(dismiss, Id::Dismiss(i), rect(row.right() - 14.0 - dw, by, dw, BTN_H))];
+            for ((mins, words), name) in SNOOZES.into_iter().zip(&names) {
+                let b = Btn::new(words).tone(Tone::Ghost).named(name);
+                let w = c.btn_w(&b);
+                buttons.push((b, Id::Snooze(i, mins), rect(x, by, w, BTN_H)));
+                x += w;
+            }
+            for (b, id, r) in buttons {
+                c.btn(r, &b, st(self, id), &id);
+                self.hits.add(r, id);
             }
             y += ROW;
         }
@@ -220,7 +222,7 @@ impl Handler for Popup {
     fn area(&self, p: Pt) -> Area {
         match self.hits.at(p) {
             Some(_) => Area::Client,
-            None if p.y < m::TITLE_H => Area::Caption,
+            None if p.y < TITLE_H => Area::Caption,
             None => Area::Client,
         }
     }

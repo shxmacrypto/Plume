@@ -202,6 +202,8 @@ pub struct Listing {
     pub uid_validity: u32,
     /// Du plus récent au plus ancien.
     pub messages: Vec<Summary>,
+    /// How many older messages the server has beyond these.
+    pub older: usize,
 }
 
 fn role_name(role: Role) -> &'static str {
@@ -261,6 +263,35 @@ fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// The same for a file nobody can write again: on the disk for good before it takes the place of the former one.
+pub fn write_sure(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp, path)
+}
+
+/// Reads a file that matters. None: there is none. Another program that holds it for a moment is waited for; past that
+/// it is an error, never "there is none".
+pub fn read_sure(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut last = None;
+    for _ in 0..10 {
+        match std::fs::read(path) {
+            Ok(data) => return Ok(Some(data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    Err(last.unwrap_or_else(|| std::io::ErrorKind::Other.into()))
+}
+
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
@@ -309,13 +340,31 @@ impl Store {
         self.dead.as_ref().is_some_and(|d| d.load(Ordering::Relaxed))
     }
 
-    pub fn accounts(&self) -> Vec<Account> {
-        read_json(&self.dir.join("accounts.json")).and_then(|v| v.as_array().map(|a| a.iter().filter_map(Account::from_json).collect())).unwrap_or_default()
+    /// Le droit d'écrire, si le compte de ce fil n'a pas été lâché. Tenu pendant l'écriture : un compte retiré l'est
+    /// sous le même verrou, donc rien de ce qu'un ancien fil écrit ne réapparaît après son ménage.
+    fn writing(&self) -> Option<std::sync::MutexGuard<'static, ()>> {
+        let guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        (!self.is_dead()).then_some(guard)
+    }
+
+    /// The accounts of this PC. No file yet: an empty list. An error: there is a file, but it cannot be read now (another
+    /// program holds it...), and taking it for "no account" would let the next save erase them all. A file that is not
+    /// what it should be is kept aside, as `accounts.json.bad`.
+    pub fn accounts(&self) -> std::io::Result<Vec<Account>> {
+        let path = self.dir.join("accounts.json");
+        let Some(data) = read_sure(&path)? else { return Ok(vec![]) };
+        let list = serde_json::from_slice::<Value>(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data)).ok();
+        let list = list.as_ref().and_then(Value::as_array);
+        let accounts: Vec<Account> = list.map(|a| a.iter().filter_map(Account::from_json).collect()).unwrap_or_default();
+        if list.is_none_or(|l| l.len() != accounts.len()) {
+            write_sure(&self.dir.join("accounts.json.bad"), &data)?;
+        }
+        Ok(accounts)
     }
 
     pub fn save_accounts(&self, accounts: &[Account]) -> std::io::Result<()> {
         let list: Vec<Value> = accounts.iter().map(Account::to_json).collect();
-        write(&self.dir.join("accounts.json"), serde_json::to_string_pretty(&list).unwrap_or_default().as_bytes())
+        write_sure(&self.dir.join("accounts.json"), serde_json::to_string_pretty(&list).unwrap_or_default().as_bytes())
     }
 
     /// Un identifiant libre pour un nouveau compte.
@@ -325,6 +374,7 @@ impl Store {
 
     /// Retire un compte de ce PC : ses messages gardés et son mot de passe. Rien ne change sur le serveur.
     pub fn remove_account(&self, id: &str) {
+        let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         self.forget_password(id);
         if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) {
             let _ = std::fs::remove_dir_all(self.dir.join(id));
@@ -347,9 +397,7 @@ impl Store {
     }
 
     pub fn set_password(&self, id: &str, user: &str, password: &str) -> bool {
-        if self.is_dead() {
-            return false;
-        }
+        let Some(_writing) = self.writing() else { return false };
         #[cfg(any(test, feature = "test-hook"))]
         if self.test {
             let mut all = read_json(&self.secrets_file()).filter(Value::is_object).unwrap_or_else(|| json!({}));
@@ -401,9 +449,7 @@ impl Store {
     }
 
     pub fn save_folders(&self, account: &str, folders: &[Folder]) {
-        if self.is_dead() {
-            return;
-        }
+        let Some(_writing) = self.writing() else { return };
         let list: Vec<Value> = folders
             .iter()
             .map(|f| json!({ "raw": f.raw, "name": f.name, "path": f.path, "role": role_name(f.role), "no_select": f.no_select, "depth": f.depth }))
@@ -416,14 +462,14 @@ impl Store {
         Listing {
             uid_validity: v.get("uid_validity").and_then(Value::as_u64).unwrap_or(0) as u32,
             messages: v.get("messages").and_then(Value::as_array).map(|a| a.iter().filter_map(summary_from).collect()).unwrap_or_default(),
+            older: v.get("older").and_then(Value::as_u64).unwrap_or(0) as usize,
         }
     }
 
     pub fn save_listing(&self, account: &str, folder: &str, listing: &Listing) {
-        if self.is_dead() {
-            return;
-        }
-        let v = json!({ "uid_validity": listing.uid_validity, "messages": listing.messages.iter().map(summary_json).collect::<Vec<_>>() });
+        let Some(_writing) = self.writing() else { return };
+        let v =
+            json!({ "uid_validity": listing.uid_validity, "older": listing.older, "messages": listing.messages.iter().map(summary_json).collect::<Vec<_>>() });
         let _ = write(&self.folder_dir(account, folder).join("index.json"), v.to_string().as_bytes());
     }
 
@@ -433,9 +479,7 @@ impl Store {
     }
 
     pub fn save_body(&self, account: &str, folder: &str, uid: u32, raw: &[u8]) {
-        if self.is_dead() {
-            return;
-        }
+        let Some(_writing) = self.writing() else { return };
         let _ = write(&self.folder_dir(account, folder).join(format!("{uid}.eml")), raw);
     }
 
@@ -492,6 +536,9 @@ impl Store {
 /// Rust à l'autre (rien ne le promet) : tous les dossiers gardés seraient alors perdus, et tout le courrier téléchargé
 /// à nouveau. Ce calcul-ci est le sien d'aujourd'hui, écrit ici une fois pour toutes : SipHash-1-3 à clé nulle sur
 /// les octets du nom suivis de 0xFF (ce que fait `str::hash`). Les dossiers déjà gardés gardent donc leur nom.
+/// Écrire dans la boîte gardée, ou retirer un compte : l'un après l'autre (voir `Store::writing`).
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn stable_hash(name: &str) -> u64 {
     fn round(v: &mut [u64; 4]) {
         v[0] = v[0].wrapping_add(v[1]);
@@ -557,16 +604,52 @@ mod credentials {
         if k == 0 { target.to_string() } else { format!("{target}#{}", k + 1) }
     }
 
+    /// Ce que garde l'entrée principale d'un secret trop long pour elle : « \0plume-pieces:<génération>:<morceaux> ».
+    /// Les morceaux sont sous `<cible>#g<génération>.<k>`.
+    const POINTER: &str = "\0plume-pieces:";
+
+    pub(super) fn generation_piece(target: &str, generation: u32, k: usize) -> String {
+        format!("{target}#g{generation}.{k}")
+    }
+
+    /// La génération et le nombre de morceaux qu'une entrée principale désigne, si elle en désigne.
+    fn pointer(main: &[u8]) -> Option<(u32, usize)> {
+        let (generation, count) = std::str::from_utf8(main).ok()?.strip_prefix(POINTER)?.split_once(':')?;
+        Some((generation.parse().ok()?, count.parse().ok().filter(|n| *n <= 64)?))
+    }
+
     pub fn write(target: &str, user: &str, password: &str) -> bool {
+        write_with(target, user, password, &|t, u, s| write_one(t, u, s))
+    }
+
+    /// Écrit le secret sans jamais laisser un mélange de l'ancien et du nouveau : un secret court remplace l'entrée
+    /// d'un coup ; un long écrit d'abord tous ses morceaux sous de nouveaux noms, puis l'entrée principale passe à eux,
+    /// et alors seulement les anciens morceaux s'en vont. Faux : rien n'a changé, l'ancien secret se lit encore.
+    pub(super) fn write_with(target: &str, user: &str, password: &str, put: &dyn Fn(&str, &str, &[u8]) -> bool) -> bool {
         let bytes = password.as_bytes();
-        let pieces: Vec<&[u8]> = if bytes.is_empty() { vec![bytes] } else { bytes.chunks(PIECE).collect() };
-        for (k, piece) in pieces.iter().enumerate() {
-            if !write_one(&piece_name(target, k), user, piece) {
+        let before = read_one(target).as_deref().and_then(pointer);
+        if bytes.len() <= PIECE && !bytes.starts_with(b"\0") {
+            if !put(target, user, bytes) {
+                return false;
+            }
+        } else {
+            let generation = before.map_or(1, |(g, _)| g.wrapping_add(1));
+            let pieces: Vec<&[u8]> = bytes.chunks(PIECE).collect();
+            let written = pieces.iter().enumerate().take_while(|(k, piece)| put(&generation_piece(target, generation, *k), user, piece)).count();
+            if written < pieces.len() || !put(target, user, format!("{POINTER}{generation}:{}", pieces.len()).as_bytes()) {
+                for k in 0..written {
+                    delete_one(&generation_piece(target, generation, k));
+                }
                 return false;
             }
         }
-        // les morceaux d'un secret plus long d'avant
-        let mut k = pieces.len();
+        // l'entrée a changé : les morceaux qu'elle désignait avant, et ceux de l'ancienne façon (« #2 », « #3 »…)
+        if let Some((g, n)) = before {
+            for k in 0..n {
+                delete_one(&generation_piece(target, g, k));
+            }
+        }
+        let mut k = 1;
         while read_one(&piece_name(target, k)).is_some() {
             delete_one(&piece_name(target, k));
             k += 1;
@@ -574,17 +657,36 @@ mod credentials {
         true
     }
 
+    /// Le secret : celui que désigne l'entrée principale, ou (écrit par 1.9.0 et avant) l'entrée suivie de « #2 », « #3 »…
     pub fn read(target: &str) -> Option<String> {
-        let mut all = read_one(target)?;
-        let mut k = 1;
-        while let Some(more) = read_one(&piece_name(target, k)) {
-            all.extend(more);
-            k += 1;
-        }
+        let main = read_one(target)?;
+        let all = match pointer(&main) {
+            Some((g, n)) => {
+                let mut all = Vec::new();
+                for k in 0..n {
+                    all.extend(read_one(&generation_piece(target, g, k))?);
+                }
+                all
+            }
+            None => {
+                let mut all = main;
+                let mut k = 1;
+                while let Some(more) = read_one(&piece_name(target, k)) {
+                    all.extend(more);
+                    k += 1;
+                }
+                all
+            }
+        };
         String::from_utf8(all).ok()
     }
 
     pub fn delete(target: &str) {
+        if let Some((g, n)) = read_one(target).as_deref().and_then(pointer) {
+            for k in 0..n {
+                delete_one(&generation_piece(target, g, k));
+            }
+        }
         let mut k = 0;
         while read_one(&piece_name(target, k)).is_some() {
             delete_one(&piece_name(target, k));
@@ -592,7 +694,7 @@ mod credentials {
         }
     }
 
-    fn write_one(target: &str, user: &str, secret: &[u8]) -> bool {
+    pub(super) fn write_one(target: &str, user: &str, secret: &[u8]) -> bool {
         let (mut target, mut user) = (wide(target), wide(user));
         let credential = CREDENTIALW {
             Flags: CRED_FLAGS(0),
@@ -660,6 +762,28 @@ mod tests {
         assert!(credentials::write(&target, "sam@example.com", &long));
         credentials::delete(&target);
         assert_eq!((credentials::read(&target), credentials::read(&format!("{target}#3"))), (None, None));
+        // written by 1.9.0: the first piece in the entry, the next ones in « #2 », « #3 »…; read, then replaced cleanly
+        assert!(credentials::write_one(&target, "sam@example.com", &long.as_bytes()[..2048]));
+        assert!(credentials::write_one(&format!("{target}#2"), "sam@example.com", &long.as_bytes()[2048..4096]));
+        assert!(credentials::write_one(&format!("{target}#3"), "sam@example.com", &long.as_bytes()[4096..]));
+        assert_eq!(credentials::read(&target).as_deref(), Some(long.as_str()));
+        let other: String = long.chars().rev().collect();
+        assert!(credentials::write(&target, "sam@example.com", &other));
+        assert_eq!(credentials::read(&target).as_deref(), Some(other.as_str()));
+        assert_eq!((credentials::read(&format!("{target}#2")), credentials::read(&format!("{target}#3"))), (None, None));
+        // a write that fails half way changes nothing: the old secret is read whole, no new piece stays behind
+        for fail_at in [1, 2, 4] {
+            let calls = std::cell::Cell::new(0);
+            let put = |t: &str, u: &str, s: &[u8]| {
+                calls.set(calls.get() + 1);
+                calls.get() != fail_at && credentials::write_one(t, u, s)
+            };
+            assert!(!credentials::write_with(&target, "sam@example.com", &long, &put));
+            assert_eq!(credentials::read(&target).as_deref(), Some(other.as_str()), "failed at write {fail_at}");
+        }
+        assert_eq!(credentials::read(&credentials::generation_piece(&target, 2, 0)), None);
+        credentials::delete(&target);
+        assert_eq!(credentials::read(&credentials::generation_piece(&target, 1, 0)), None);
     }
 
     #[test]
@@ -687,14 +811,14 @@ mod tests {
     #[test]
     fn accounts_and_passwords() {
         let store = scratch("accounts");
-        assert!(store.accounts().is_empty());
+        assert!(store.accounts().unwrap().is_empty());
         let mut a = Account::guess("Sam", "sam@example.com");
         a.id = store.new_id(&[]);
         let mut b = Account::guess("Sam (work)", "sam@work.example");
         b.id = store.new_id(std::slice::from_ref(&a));
         assert_eq!((a.id.as_str(), b.id.as_str()), ("a1", "a2"));
         store.save_accounts(&[a.clone(), b.clone()]).unwrap();
-        assert_eq!(store.accounts(), [a.clone(), b.clone()]);
+        assert_eq!(store.accounts().unwrap(), [a.clone(), b.clone()]);
         // le fichier des comptes ne contient aucun mot de passe
         assert!(store.set_password("a1", "sam@example.com", "s3cret é"));
         let saved = std::fs::read_to_string(store.dir.join("accounts.json")).unwrap();
@@ -713,7 +837,36 @@ mod tests {
         assert!(store.password("a1").is_none() && !store.dir.join("a1").exists());
         // un fichier abîmé : pas de compte, pas de plantage
         std::fs::write(store.dir.join("accounts.json"), b"[{\"id\": \"../x\"}, 42, {\"id\": \"a9\"}]").unwrap();
-        assert!(store.accounts().is_empty());
+        assert!(store.accounts().unwrap().is_empty());
+        // (mais ce fichier est mis de côté)
+        assert!(std::fs::read(store.dir.join("accounts.json.bad")).unwrap().starts_with(b"[{\"id\": \"../x\"}"));
+        let _ = std::fs::remove_dir_all(&store.dir);
+    }
+
+    /// A file another program holds is waited for, and is never taken for "no account".
+    #[test]
+    fn a_held_accounts_file_is_not_an_empty_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let store = scratch("held");
+        let mut a = Account::guess("Sam", "sam@example.com");
+        a.id = "a1".into();
+        store.save_accounts(std::slice::from_ref(&a)).unwrap();
+        let hold = || std::fs::OpenOptions::new().read(true).share_mode(0).open(store.dir.join("accounts.json")).unwrap();
+        // held for a moment: read all the same
+        let held = hold();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            drop(held);
+        });
+        assert_eq!(store.accounts().unwrap(), std::slice::from_ref(&a));
+        release.join().unwrap();
+        // held for good: an error, and a save that could not be done says so
+        let held = hold();
+        assert!(store.accounts().is_err());
+        assert!(store.save_accounts(&[]).is_err());
+        drop(held);
+        assert_eq!(store.accounts().unwrap(), [a]);
+        assert!(!store.dir.join("accounts.json.bad").exists());
         let _ = std::fs::remove_dir_all(&store.dir);
     }
 
@@ -757,7 +910,11 @@ mod tests {
         let store = scratch("hostile");
         let folder = Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0 };
         store.save_folders("a1", std::slice::from_ref(&folder));
-        store.save_listing("a1", "INBOX", &Listing { uid_validity: 1, messages: vec![Summary { uid: 1, subject: "x".into(), ..Summary::default() }] });
+        store.save_listing(
+            "a1",
+            "INBOX",
+            &Listing { uid_validity: 1, messages: vec![Summary { uid: 1, subject: "x".into(), ..Summary::default() }], older: 0 },
+        );
         store.save_accounts(&[Account::guess("Sam", "sam@example.com")]).unwrap();
         let files = [store.dir.join("accounts.json"), store.dir.join("a1").join("folders.json"), store.folder_dir("a1", "INBOX").join("index.json")];
         let good: Vec<Vec<u8>> = files.iter().map(|f| std::fs::read(f).unwrap()).collect();
@@ -797,12 +954,13 @@ mod tests {
                     msg(2, 200, ("Ann Départ", "ann@example.com"), "sam@example.com, carl@example.com"),
                     msg(1, 100, ("", "ann@example.com"), "Sam <SAM@example.com>"),
                 ],
+                ..Listing::default()
             },
         );
         store.save_listing(
             "a1",
             "Sent",
-            &Listing { uid_validity: 1, messages: vec![msg(1, 300, ("Sam", "sam@example.com"), "Bob <bob@example.com>, Ann <ann@example.com>")] },
+            &Listing { uid_validity: 1, messages: vec![msg(1, 300, ("Sam", "sam@example.com"), "Bob <bob@example.com>, Ann <ann@example.com>")], older: 0 },
         );
         let all = store.contacts("a1", "sam@example.com");
         // Ann trois fois (son nom le plus récent l'emporte), puis Bob et Carl ; jamais soi-même
@@ -841,7 +999,7 @@ mod tests {
             references: vec!["m0@example.com".into()],
             attachments: true,
         };
-        let listing = Listing { uid_validity: 77, messages: vec![one.clone(), Summary { uid: 8, ..Summary::default() }] };
+        let listing = Listing { uid_validity: 77, messages: vec![one.clone(), Summary { uid: 8, ..Summary::default() }], older: 3 };
         store.save_listing("a1", "Work/&AMk-t&AOk-", &listing);
         assert_eq!(store.listing("a1", "Work/&AMk-t&AOk-"), listing);
         assert_eq!(store.listing("a1", "INBOX"), Listing::default());

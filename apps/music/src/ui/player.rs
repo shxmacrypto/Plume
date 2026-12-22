@@ -27,6 +27,8 @@ impl App {
             return;
         }
         self.queue = keys;
+        // (songs taken out of the queue before belong to that one)
+        self.undos.retain(|u| !matches!(u, super::order::Undo::Queue { .. }));
         self.qpos = start.min(self.queue.len() - 1);
         self.unshuffled = None;
         self.context = context;
@@ -39,6 +41,25 @@ impl App {
             self.shuffle_rest(false);
         }
         self.play_at(self.qpos, cx);
+    }
+
+    /// More files of the selection that was just opened: they join the queue in the order of their names, the one that
+    /// came first goes on playing.
+    pub(super) fn open_more(&mut self, keys: Vec<String>, cx: &mut Cx) {
+        let new: Vec<String> = keys.into_iter().filter(|k| !self.queue.contains(k)).collect();
+        if let Some(u) = &mut self.unshuffled {
+            u.extend(new.iter().cloned());
+        }
+        self.queue.extend(new);
+        if self.set.shuffle {
+            self.shuffle_rest(false);
+        } else {
+            let path = |k: &String| self.lib.tracks.get(k).and_then(|t| t.path.clone()).unwrap_or_default();
+            self.queue[self.qpos + 1..].sort_by_cached_key(|k| Named(path(k)));
+        }
+        self.queue_dirty = true;
+        self.prepare_next();
+        cx.repaint();
     }
 
     /// Double-click (or play button) on a row of the current page.
@@ -54,7 +75,10 @@ impl App {
             }
             _ => {}
         }
-        let rows = self.page_keys();
+        let (rows, i) = match self.page_keys() {
+            _ if self.list_name().is_some() => self.rows_playing(i),
+            rows => (rows, i),
+        };
         if rows.is_empty() {
             return;
         }
@@ -65,7 +89,9 @@ impl App {
 
     /// The queue just started is the playlist of the page: it follows its order.
     pub fn queue_is_page(&mut self) {
-        if let super::View::Playlist(id) = &self.view {
+        if let super::View::Playlist(id) = &self.view
+            && self.sorting() == crate::order::Sort::Own
+        {
             self.queue_from = Some(id.clone());
         }
     }
@@ -133,25 +159,37 @@ impl App {
 
     /// Starts the song at `i` of the queue (fetching its sound first if it comes from YouTube or SoundCloud).
     pub fn play_at(&mut self, i: usize, cx: &mut Cx) {
+        self.play_from(i, 0.0, cx);
+    }
+
+    /// The same, from this place of the song (seconds).
+    pub(super) fn play_from(&mut self, i: usize, at: f64, cx: &mut Cx) {
         if self.in_jam() {
             self.jam_go(i, cx);
             return;
         }
         let Some(key) = self.queue.get(i).cloned() else { return };
         self.qpos = i;
-        let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
-        if !t.playable() {
+        let Some(t) = self.lib.tracks.get(&key).cloned().filter(|t| t.playable()) else {
             // a file that is not there any more (a drive unplugged, a file moved) and nothing to stream it from: said,
-            // and the next song that can play (never yt-dlp asked for, never one call per missing song)
-            self.say(fill(tr("File not found: {s}"), &[&t.title]), cx);
+            // and the next song that can play (never yt-dlp asked for, never one call per missing song). A song the
+            // library does not know any more: the same, nothing to say of it
+            if let Some(t) = self.lib.tracks.get(&key) {
+                self.say(fill(tr("File not found: {s}"), &[&t.title]), cx);
+            }
             let next = (i + 1..self.queue.len()).find(|j| self.lib.tracks.get(&self.queue[*j]).is_some_and(|t| t.playable()));
             if let Some(j) = next {
                 self.play_at(j, cx);
             }
             return;
-        }
+        };
         self.load_gen += 1;
         let g = self.load_gen;
+        self.trouble.wait = None;
+        self.resume = None;
+        self.queue_over = false;
+        self.start_pos = at;
+        self.st.pos = at;
         // (a crossfade on screen stops here: the song asked for comes at once, its words and video if they were ready)
         self.cross_cancel();
         self.loading = Some(key.clone());
@@ -160,7 +198,7 @@ impl App {
         self.on_track_change(&t, cx);
         if t.local() {
             let id = self.new_id();
-            let spec = Spec { id, path: t.path.clone().unwrap(), growth: None, gain_db: self.gain(&t), start_at: 0.0 };
+            let spec = Spec { id, path: t.path.clone().unwrap(), growth: None, gain_db: self.gain(&t), start_at: at };
             self.cur = Some((id, key));
             self.loading = None;
             self.engine.send(Cmd::Load(spec, true));
@@ -171,6 +209,7 @@ impl App {
             self.loading = None;
             // (it is on its way, or the person installs it from here: this song starts when it is there)
             self.tools_then = Some(i);
+            self.resume = Some((key, at));
             self.modal = Some(super::Modal::Tools);
             cx.repaint();
             return;
@@ -180,6 +219,8 @@ impl App {
         std::thread::spawn(move || {
             let asked = std::time::Instant::now();
             let r = yt::fetch(&t);
+            // (no sound: is it this song, or the network?)
+            let online = r.is_ok() || yt::reachable(&t);
             crate::clip::log(format!("play {}: sound fetched in {:.2}s", t.key, asked.elapsed().as_secs_f64()));
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
@@ -190,21 +231,16 @@ impl App {
                     Ok((path, growth)) => {
                         let id = app.new_id();
                         let done = growth.done.load(std::sync::atomic::Ordering::Acquire);
-                        let spec = Spec { id, path, growth: (!done).then_some(growth), gain_db: gain, start_at: 0.0 };
+                        let spec = Spec { id, path, growth: (!done).then_some(growth), gain_db: gain, start_at: app.start_pos };
                         app.cur = Some((id, key));
                         app.loading = None;
                         app.engine.send(Cmd::Load(spec, true));
                         app.after_start(cx);
                     }
+                    // the next one, unless the network is away or every song fails
                     Err(e) => {
-                        app.loading = None;
-                        app.note(format!("play failed {key}: {e}"));
-                        app.say(fill(tr("Could not play this song: {s}"), &[&e]), cx);
-                        // the next one, unless every song fails
-                        if app.qpos + 1 < app.queue.len() {
-                            let n = app.qpos + 1;
-                            app.play_at(n, cx);
-                        }
+                        let at = app.start_pos;
+                        app.song_failed(key, at, &e, online, false, cx);
                     }
                 }
                 cx.repaint();
@@ -295,21 +331,30 @@ impl App {
         }
         self.resolving.insert(key.clone());
         let sender = self.win.sender();
-        let g = self.load_gen;
         std::thread::spawn(move || {
             // fetched now: the next song starts at once, without the few seconds of yt-dlp
             let r = yt::fetch(&t);
             sender.send(move |h, _cx| {
                 let Some(app) = with_app(h) else { return };
                 app.resolving.remove(&key);
-                if app.load_gen != g || app.next_index().and_then(|i| app.queue.get(i)) != Some(&key) {
+                // (a song being started prepares its own next one, once it is there)
+                if app.in_jam() || app.loading.is_some() || app.prepared.as_ref().is_some_and(|p| p.1 == key) {
                     return;
                 }
-                if let Ok((path, growth)) = r {
-                    let id = app.new_id();
-                    let done = growth.done.load(std::sync::atomic::Ordering::Acquire);
-                    app.prepared = Some((id, key));
-                    app.engine.send(Cmd::Next(Some(Spec { id, path, growth: (!done).then_some(growth), gain_db: gain, start_at: 0.0 })));
+                if app.next_index().and_then(|i| app.queue.get(i)) != Some(&key) {
+                    return;
+                }
+                match r {
+                    Ok((path, growth)) => {
+                        let id = app.new_id();
+                        let done = growth.done.load(std::sync::atomic::Ordering::Acquire);
+                        app.prepared = Some((id, key));
+                        app.engine.send(Cmd::Next(Some(Spec { id, path, growth: (!done).then_some(growth), gain_db: gain, start_at: 0.0 })));
+                    }
+                    Err(e) => {
+                        app.note(format!("next not ready {key}: {e}"));
+                        app.ahead_failed(&key);
+                    }
                 }
             });
         });
@@ -437,7 +482,7 @@ impl App {
             added = rest.into_iter().filter(|k| !self.queue.contains(k)).collect();
         }
         self.note(format!("search radio {key}: {} {}", if radio { "radio" } else { "results" }, added.len()));
-        let ended = self.queue.len() == self.qpos + 1 && self.cur.is_some() && !self.st.playing && self.st.dur > 0.0 && self.st.pos >= self.st.dur - 0.5;
+        let ended = self.queue_over;
         if radio {
             self.context = format!("{} · {}", tr("Radio"), asked.title);
         }
@@ -465,10 +510,22 @@ impl App {
         self.resolving.insert("radio".into());
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let r = yt::radio(&seed).unwrap_or_default();
-            sender.send(move |h, _cx| {
+            let r = yt::radio(&seed);
+            sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
                 app.resolving.remove("radio");
+                let r = match r {
+                    Ok(v) => v,
+                    Err(e) => {
+                        app.note(format!("autoplay: {e}"));
+                        app.ahead_failed(&format!("radio {seed}"));
+                        return;
+                    }
+                };
+                // (asked at the end of a queue; another one plays now)
+                if app.in_jam() || app.next_index().is_some() {
+                    return;
+                }
                 let mut added = 0;
                 let r = app.versions_in(r.into_iter().skip(1).collect());
                 for t in r {
@@ -484,7 +541,13 @@ impl App {
                 }
                 if added > 0 {
                     app.note(format!("autoplay +{added}"));
-                    app.prepare_next();
+                    app.queue_dirty = true;
+                    if app.queue_over {
+                        // (the last song ended meanwhile)
+                        app.play_at(app.qpos + 1, cx);
+                    } else {
+                        app.prepare_next();
+                    }
                 }
             });
         });
@@ -502,7 +565,13 @@ impl App {
             return;
         }
         match n {
-            Note::Ready(_) | Note::OutputLost(_) => return,
+            Note::Ready(id) => {
+                if self.cur.as_ref().is_some_and(|(c, _)| *c == id) {
+                    self.song_sounds();
+                }
+                return;
+            }
+            Note::OutputLost(_) => return,
             Note::Crossing(id) => {
                 // the prepared song begins under the end of this one: the picture and the words go over with it
                 if let Some((pid, key)) = self.prepared.clone()
@@ -533,17 +602,37 @@ impl App {
                 }
             }
             Note::Ended(id) => {
-                if self.cur.as_ref().is_some_and(|(c, _)| *c == id) && self.prepared.is_none() {
+                if self.cur.as_ref().is_none_or(|(c, _)| *c != id) {
+                    return;
+                }
+                if self.prepared.is_some() {
+                    // (it takes over by itself; when it was told to the engine a moment too late, now)
+                    self.engine.send(Cmd::TakeNext);
+                } else if self.loading.is_some() {
+                    // another song was asked for and is on its way: it starts when it is there
+                    self.cur = None;
+                } else if let Some(i) = self.next_index() {
                     // nothing was ready to take over
-                    if self.sleep_end_of_song {
-                        self.sleep_end_of_song = false;
-                    } else if let Some(i) = self.next_index() {
+                    if std::mem::take(&mut self.sleep_end_of_song) {
+                        // (the next song waits for the next Play)
+                        self.qpos = i;
+                        self.cur = None;
+                        self.resume = self.queue.get(i).map(|k| (k.clone(), 0.0));
+                        self.queue_dirty = true;
+                        self.update_smtc();
+                    } else {
                         self.play_at(i, cx);
                     }
+                } else {
+                    self.sleep_end_of_song = false;
+                    self.queue_over = true;
+                    self.st.playing = false;
+                    self.update_smtc();
+                    self.queue_dirty = true;
                 }
             }
             Note::Failed(id, e) => {
-                if self.cur.as_ref().is_some_and(|(c, _)| *c == id) {
+                if let Some((_, key)) = self.cur.clone().filter(|(c, _)| *c == id) {
                     self.note(format!("engine failed: {e}"));
                     // a damaged cache file: forget it (the network next time)
                     if let Some(t) = self.current().cloned()
@@ -551,11 +640,11 @@ impl App {
                     {
                         let _ = std::fs::remove_file(p);
                     }
-                    self.say(fill(tr("Could not play this song: {s}"), &[&e]), cx);
-                    self.cur = None;
-                    if self.qpos + 1 < self.queue.len() {
-                        let n = self.qpos + 1;
-                        self.play_at(n, cx);
+                    if self.loading.is_some() {
+                        // (another song is on its way already)
+                        self.cur = None;
+                    } else {
+                        self.song_broke(key, e, cx);
                     }
                 }
             }
@@ -613,10 +702,22 @@ impl App {
             self.jam_toggle(cx);
             return;
         }
+        // (waiting for the network: no more; the song stays at its place)
+        if self.stop_waiting(cx) {
+            return;
+        }
+        if self.cur.is_none() && self.loading.is_some() {
+            return; // it starts as soon as it is there
+        }
+        if self.queue_over && !self.queue.is_empty() {
+            // the queue was heard to its end: what was added since, or its last song again
+            self.play_at(self.next_index().unwrap_or(self.qpos), cx);
+            return;
+        }
         if self.cur.is_none() {
             if !self.queue.is_empty() {
-                let i = self.qpos;
-                self.play_at(i, cx);
+                let at = self.resuming().map_or(0.0, |r| r.1);
+                self.play_from(self.qpos, at, cx);
             } else {
                 let rows = self.page_keys();
                 if !rows.is_empty() {
@@ -635,6 +736,14 @@ impl App {
             self.jam_cmd(if on { crate::jam::proto::Cmd::Play } else { crate::jam::proto::Cmd::Pause }, cx);
             return;
         }
+        if on && self.loading.is_none() && (self.cur.is_none() || self.queue_over) {
+            // (nothing in the engine: last time's song, or the queue again)
+            self.toggle_play(cx);
+            return;
+        }
+        if !on && self.leave_loading(cx) {
+            return;
+        }
         self.engine.send(if on { Cmd::Play } else { Cmd::Pause });
         self.st.playing = on && self.cur.is_some();
         self.update_smtc();
@@ -647,8 +756,20 @@ impl App {
             self.jam_seek(t);
             return;
         }
-        self.engine.send(Cmd::Seek(t.max(0.0)));
-        self.st.pos = t.max(0.0);
+        let t = t.max(0.0);
+        if self.cur.is_none() || self.queue_over {
+            // nothing to move yet: it starts from there
+            if self.loading.is_some() {
+                self.start_pos = t;
+            } else if let Some(k) = self.queue.get(self.qpos).cloned() {
+                (self.cur, self.queue_over) = (None, false);
+                self.resume = Some((k, t));
+            }
+            self.queue_dirty = true;
+            return;
+        }
+        self.engine.send(Cmd::Seek(t));
+        self.st.pos = t;
     }
 
     /// Next (1) or previous (-1). Previous restarts the song after its first 3 seconds.
@@ -656,7 +777,7 @@ impl App {
         if self.queue.is_empty() {
             return;
         }
-        if dir < 0 && self.st.pos > 3.0 {
+        if dir < 0 && (if self.cur.is_some() { self.st.pos } else { self.song_place() }) > 3.0 {
             self.seek_to(0.0);
             return;
         }
@@ -680,9 +801,10 @@ impl App {
     }
 
     pub fn seek_by(&mut self, d: f64) {
+        let pos = if self.cur.is_some() { self.st.pos } else { self.song_place() };
         // (a song still streaming may not say its length yet: the library's, as the seek bar shows it)
         let dur = if self.st.dur > 0.0 { self.st.dur } else { self.current().map_or(0.0, |t| t.dur) };
-        let t = if dur > 0.0 { (self.st.pos + d).clamp(0.0, (dur - 1.0).max(0.0)) } else { (self.st.pos + d).max(0.0) };
+        let t = if dur > 0.0 { (pos + d).clamp(0.0, (dur - 1.0).max(0.0)) } else { (pos + d).max(0.0) };
         self.seek_to(t);
     }
 
@@ -756,11 +878,10 @@ impl App {
             Some(v) => v,
             // (shuffled: the order before too, for Shuffle switched off after a restart)
             None => {
-                json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "from": self.queue_from, "at": self.st.pos, "unshuffled": self.unshuffled })
+                json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "from": self.queue_from, "at": self.song_place(), "unshuffled": self.unshuffled })
             }
         };
-        let _ = std::fs::create_dir_all(data_dir());
-        let _ = std::fs::write(data_dir().join("queue.json"), v.to_string());
+        let _ = crate::library::write_atomic(&data_dir().join("queue.json"), v.to_string().as_bytes());
     }
 
     pub fn restore_queue(&mut self) {
@@ -775,7 +896,9 @@ impl App {
         self.context = v["context"].as_str().unwrap_or("").to_string();
         self.queue_from = v["from"].as_str().map(String::from);
         if let Some(t) = self.queue.get(self.qpos).and_then(|k| self.lib.tracks.get(k)).cloned() {
-            // shown in the player bar, ready to play
+            // shown in the player bar, ready to go on where it was
+            let at = super::wait::place_to_resume(v["at"].as_f64().unwrap_or(0.0), t.dur);
+            self.resume = Some((t.key.clone(), at));
             if let Some(src) = art::source(&t) {
                 self.prepare_art(&src);
             }
@@ -794,6 +917,20 @@ impl App {
         if let Some(s) = &mut self.smtc {
             s.update(&t.title, &t.artist, &t.album, self.st.playing, cover.as_deref());
         }
+    }
+}
+
+/// A file, in the order Explorer shows names.
+#[derive(PartialEq, Eq)]
+struct Named(std::path::PathBuf);
+impl Ord for Named {
+    fn cmp(&self, o: &Named) -> std::cmp::Ordering {
+        crate::files::by_name(&self.0, &o.0)
+    }
+}
+impl PartialOrd for Named {
+    fn partial_cmp(&self, o: &Named) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
     }
 }
 

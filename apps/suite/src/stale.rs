@@ -18,10 +18,10 @@
 use crate::{
     apps::{self, ALL, App},
     i18n::fill,
-    pages::{autostart_core as core, tr},
-    ui::{Hub, Id},
+    pages::autostart_core as core,
+    ui::Hub,
 };
-use plume_ui::{Canvas, Cx, Font, rect};
+use plume_ui::Cx;
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -46,8 +46,9 @@ use windows::{
 };
 
 /// The apps that are never ended by force, only asked to close: a backup may be running (Backup), someone may be
-/// connected (Viewer), a song may be playing (Music), an export may be running (Cut, Convert), and Plume Web.
-pub const NEVER_FORCE: [App; 6] = [App::Backup, App::Viewer, App::Music, App::Cut, App::Convert, App::Web];
+/// connected (Viewer), a song may be playing (Music), an export may be running (Cut, Convert), the screen may be being
+/// recorded (Snap), and Plume Web.
+pub const NEVER_FORCE: [App; 7] = [App::Backup, App::Viewer, App::Music, App::Cut, App::Convert, App::Snap, App::Web];
 
 /// How long a process has to close after `WM_CLOSE`, and to be gone after `TerminateProcess`.
 const CLOSE_WAIT: Duration = Duration::from_secs(4);
@@ -294,6 +295,22 @@ fn shows_window(pid: u32) -> bool {
     windows_of(pid).iter().any(|w| w.1)
 }
 
+/// A Plume app of the install folder (its program, or the one an update set aside) shows a window: the person may be
+/// using it. Never this hub.
+pub fn app_in_use() -> bool {
+    if std::env::var_os("PLUME_SUITE_RUNNING_FILE").is_some() {
+        return !crate::pages::moving_core::open_apps(&ALL).is_empty();
+    }
+    let dir = apps::install_dir();
+    let ours = |pid: u32| {
+        let exe = Handle::open(pid, false)?.image()?;
+        let name = exe.file_name()?.to_string_lossy().to_string();
+        (app_of(&name).is_some() || ALL.iter().any(|a| a.exe_name().eq_ignore_ascii_case(&name))).then_some(())?;
+        in_folder(&exe, &dir).then_some(())
+    };
+    pids().into_iter().any(|pid| ours(pid).is_some() && shows_window(pid))
+}
+
 /// Asks the process to close as a person would: `WM_CLOSE` to the windows it shows and to its own Plume windows
 /// (a background app's hidden window, Plume FEx's watcher), never to the windows Windows gives every program.
 fn ask_to_close(pid: u32) {
@@ -462,38 +479,6 @@ impl Hub {
             });
         });
     }
-
-    /// The line on the Apps tab, only when an app runs the version before. Returns its height (0: nothing).
-    pub fn paint_stale(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
-        let (still, by_hand) = self.stale.groups();
-        if still.is_empty() && by_hand.is_empty() {
-            return 0.0;
-        }
-        let t = self.theme.clone();
-        let busy = self.stale.busy;
-        let mut lines = Vec::new();
-        if !still.is_empty() {
-            lines.push(still_line(&still, tr));
-        }
-        if !by_hand.is_empty() {
-            lines.push(by_hand_line(&by_hand, tr));
-        }
-        let text = lines.join("\n");
-        let label = button_label(still.len(), busy, tr);
-        let with_button = !still.is_empty();
-        let bw = if with_button { c.text_width(label, Font::BodyBold) + 40.0 } else { 0.0 };
-        let text_w = (cw - 40.0 - if with_button { bw + 16.0 } else { 0.0 }).max(60.0);
-        let th = c.text_height(&text, text_w, Font::Body);
-        let h = (th + 32.0).max(56.0);
-        let card = rect(x, y, cw, h);
-        c.fill_round(card, 18.0, t.card);
-        c.stroke_round(card, 18.0, t.sep, 1.0);
-        c.text_block(&text, rect(x + 20.0, y + (h - th) / 2.0, text_w, th), Font::Body, t.t2);
-        if with_button {
-            self.button(c, rect(card.right() - 20.0 - bw, y + (h - 32.0) / 2.0, bw, 32.0), label, false, (!busy).then_some(Id::Stale));
-        }
-        h + 18.0
-    }
 }
 
 #[cfg(test)]
@@ -604,7 +589,7 @@ mod tests {
     fn groups_follow_the_cards() {
         let p = |pid, app| Proc { pid, app, exe: PathBuf::new(), windowed: false };
         let mut s = Status { list: vec![p(9, App::Clipboard), p(3, App::Launcher), p(4, App::Launcher), p(7, App::Music)], ..Default::default() };
-        assert_eq!(s.groups(), (vec![App::Music, App::Launcher, App::Clipboard], vec![]));
+        assert_eq!(s.groups(), (vec![App::Launcher, App::Clipboard, App::Music], vec![]));
         s.tried = vec![7, 3];
         // a process of Plume Launcher not tried yet keeps it in the first group
         assert_eq!(s.groups(), (vec![App::Launcher, App::Clipboard], vec![App::Music]));

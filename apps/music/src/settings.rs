@@ -14,8 +14,8 @@ pub struct Settings {
     pub theme: String,
     /// "cover" (the playing song's color), or a fixed color: "rose", "teal", "blue", "green", "orange", "violet".
     pub accent: String,
-    /// Behind "Now playing": "cover" (moving colors of the cover), "blur" (the cover, blurred), "gif", "plain", or a
-    /// style that follows the music (`VISUALIZERS`).
+    /// Behind "Now playing": "cover" (moving colors of the cover), "blur" (the cover, blurred), "gif", "plain", "video"
+    /// (the song's music video), or a style that follows the music (`VISUALIZERS`).
     pub background: String,
     /// How much the visualizer moves, and how softly (0..1).
     pub viz_sensitivity: f32,
@@ -70,6 +70,9 @@ pub struct Settings {
     pub lyrics_size: u8,
     pub lang: String,
     pub sidebar_small: bool,
+    /// The lists of songs shown by one of their columns (`order::Sort`): the list ("songs", "liked", a playlist's id…)
+    /// and the column. A list not here is in its own order.
+    pub sorts: std::collections::BTreeMap<String, String>,
     pub shuffle: bool,
     /// 0 off, 1 all, 2 one.
     pub repeat: u8,
@@ -107,8 +110,16 @@ pub struct Settings {
     /// "Play on": the output Plume Music plays to (Windows' endpoint id), "" for Windows' default output. Windows' own
     /// default is never changed.
     pub output: String,
-    /// The person's own DeepL key, to translate lyrics with DeepL ("": MyMemory's free service, no key).
+    /// The person's own DeepL key, to translate lyrics with DeepL ("": MyMemory's free service, no key). In memory
+    /// only: the file holds it protected by Windows for this user (`deepl_sealed`, DPAPI).
+    #[serde(skip)]
     pub deepl_key: String,
+    /// The key as versions before 2.0 wrote it, in clear: read once (then written protected), always written empty
+    /// (an older version then finds no key and asks for it again).
+    #[serde(rename = "deepl_key")]
+    deepl_clear: String,
+    /// The key protected by DPAPI, base64url.
+    deepl_sealed: String,
     /// settings.json was there but could not be read (another program held it): never written over this session.
     #[serde(skip)]
     pub frozen: bool,
@@ -152,6 +163,7 @@ impl Default for Settings {
             lyrics_size: 1,
             lang: "system".into(),
             sidebar_small: false,
+            sorts: Default::default(),
             shuffle: false,
             repeat: 0,
             show_lyrics_panel: false,
@@ -171,6 +183,8 @@ impl Default for Settings {
             foryou: true,
             history: true,
             deepl_key: String::new(),
+            deepl_clear: String::new(),
+            deepl_sealed: String::new(),
             frozen: false,
         }
     }
@@ -192,6 +206,14 @@ impl Settings {
         let (s, may_write) = crate::library::read_state::<Settings>(path);
         let mut s = s.unwrap_or_default();
         s.frozen = !may_write;
+        // the DeepL key: protected, or in clear from an older version (then written protected at once)
+        let opened = crate::link::store::open(&s.deepl_sealed).and_then(|b| String::from_utf8(b).ok());
+        let clear = std::mem::take(&mut s.deepl_clear);
+        s.deepl_key = opened.unwrap_or_default();
+        if s.deepl_key.is_empty() && !clear.trim().is_empty() {
+            s.deepl_key = clear;
+            s.save_to(path);
+        }
         s
     }
 
@@ -218,7 +240,10 @@ impl Settings {
             let _ = std::fs::create_dir_all(d);
         }
         let tmp = path.with_extension("tmp");
-        if let Ok(b) = serde_json::to_vec_pretty(self)
+        let mut disk = self.clone();
+        disk.deepl_clear.clear();
+        disk.deepl_sealed = if self.deepl_key.is_empty() { String::new() } else { crate::link::store::seal(self.deepl_key.as_bytes()) };
+        if let Ok(b) = serde_json::to_vec_pretty(&disk)
             && std::fs::write(&tmp, b).is_ok()
         {
             let _ = std::fs::rename(&tmp, path);
@@ -285,6 +310,36 @@ mod tests {
         s.save_to(&path);
         assert_eq!(std::fs::read(&path).unwrap(), mine);
         assert_eq!(Settings::load_from(&path).theme, "light");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The DeepL key is never in clear in the file; one written in clear by an older version is read, then written
+    /// protected; the file still opens in an older version (its key field is empty: it asks for the key again).
+    #[test]
+    fn the_deepl_key_is_protected_in_the_file() {
+        let d = std::env::temp_dir().join(format!("plume-music-test-deepl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("settings.json");
+        let key = "0123456789abcdef0123-4567:fx";
+        // as 1.9.0 wrote it
+        std::fs::write(&path, format!(r#"{{"theme":"dark","deepl_key":"{key}"}}"#)).unwrap();
+        let s = Settings::load_from(&path);
+        assert_eq!(s.deepl_key, key);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains(key), "written protected at once: {text}");
+        assert_eq!(Settings::load_from(&path).deepl_key, key);
+        // what an older version reads of it: a settings file with no key
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["deepl_key"], "");
+        assert_eq!(v["theme"], "dark");
+        // removed: nothing left
+        let mut s = Settings::load_from(&path);
+        s.deepl_key.clear();
+        s.save_to(&path);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((v["deepl_key"].as_str(), v["deepl_sealed"].as_str()), (Some(""), Some("")));
+        assert_eq!(Settings::load_from(&path).deepl_key, "");
         let _ = std::fs::remove_dir_all(&d);
     }
 

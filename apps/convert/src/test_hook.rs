@@ -168,6 +168,8 @@ fn run(sender: &Sender, line: &str) -> String {
                     cx.repaint();
                     json!({ "ok": true })
                 }
+                // asks to close, as the cross does: true when the window stays open and asks
+                "close" => json!({ "asks": app.ask_close(cx) }),
                 "repaint" => {
                     cx.repaint();
                     json!({ "ok": true })
@@ -193,14 +195,17 @@ fn state(app: &mut App) -> Value {
         "tools": format!("{:?}", app.tools),
         "hw": app.hw_label,
         "menu_on": app.menu_on,
+        "ask": app.ask,
+        "awake": plume_ui::awake::held().0,
         "running": app.running.as_ref().map(|r| r.0),
         "trim_text": [app.trim_text.0, app.trim_text.1],
         "edit_for": app.edit_for,
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
-        "dark": app.pal.dark,
+        "dark": app.pal.skin.dark,
         "items": app.items.iter().map(|i| json!({
             "id": i.id,
             "src": i.src,
+            "sub": i.sub,
             "state": match &i.state { State::Failed(_) => "Failed".to_string(), s => format!("{s:?}") },
             "error": match &i.state { State::Failed(e) => Some(e.clone()), _ => None },
             "frac": i.frac,

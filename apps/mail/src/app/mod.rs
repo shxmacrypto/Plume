@@ -6,7 +6,12 @@ pub mod forms;
 pub mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
+mod leaving;
+mod notices;
+pub mod outbox;
+mod picks;
 pub mod settings;
+mod settings_view;
 mod today;
 pub mod view;
 pub mod words;
@@ -22,13 +27,17 @@ use mail_core::{
     store::{Account, Contact, Store},
     trouble::Trouble,
 };
-use plume_ui::{Area, Button, Canvas, Cursor, Cx, EditStyle, Event, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window, m, rect};
+use plume_ui::{
+    Area, Button, Canvas, Cursor, Cx, EditStyle, Event, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window,
+    icons::{self, Icon},
+    parts::TITLE_H,
+    pt, rect,
+};
 use settings::Settings;
 use std::{any::Any, time::Instant};
 
-/// Hauteur d'une ligne de la liste : expéditeur et date, puis objet.
-pub const ROW_H: f32 = 58.0;
-pub const TOP: f32 = m::TITLE_H + m::BAR_H;
+/// Hauteur d'une ligne de la liste : expéditeur et date, objet, premiers mots.
+pub const ROW_H: f32 = 70.0;
 const TIMER_SYNC: usize = 1;
 const TIMER_TOAST: usize = 2;
 /// La recherche dans le texte des messages part un peu après la dernière touche.
@@ -37,11 +46,23 @@ const TIMER_SEARCH: usize = 3;
 const TIMER_PUSH: usize = 4;
 /// Un message en cours d'écriture est gardé sur ce PC de temps en temps.
 pub const TIMER_KEEP: usize = 5;
+/// Le message envoyé qui attend son départ s'en va ; la fenêtre fermée n'attend plus la réponse du serveur.
+pub const TIMER_SEND: usize = 6;
+pub const TIMER_LEAVE: usize = 7;
+/// Messages taken out of a folder go to the server a little later: the time to change one's mind.
+pub const TIMER_MOVE: usize = 8;
+/// The accounts could not be read, or not be written: another try.
+const TIMER_ACCOUNTS: usize = 9;
+/// The button under the last message of a list that goes on, on the server.
+pub const OLDER_H: f32 = 56.0;
 /// Le courrier est relevé tout seul à cet intervalle.
 const SYNC_EVERY_MS: u32 = 180_000;
 /// Ce qu'un message affiche au plus : lignes, et caractères d'une ligne (une plus longue se coupe en plusieurs).
 const LINES_MOST: usize = 3000;
 const LINE_MOST: usize = 3000;
+/// Les premiers mots d'un message dans la liste : combien de lettres, et la taille d'un message que l'on relit pour eux.
+const PREVIEW_MOST: usize = 140;
+const PREVIEW_SIZE: u32 = 1_000_000;
 
 const K_BACK: u16 = 0x08;
 const K_TAB: u16 = 0x09;
@@ -58,6 +79,7 @@ const K_RIGHT: u16 = 0x27;
 const K_DOWN: u16 = 0x28;
 const K_DELETE: u16 = 0x2E;
 const K_F5: u16 = 0x74;
+const K_APPS: u16 = 0x5D;
 
 /// Ce que la souris peut toucher.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,25 +96,52 @@ pub enum Id {
     Delete,
     Unread,
     Flag,
+    Archive,
+    /// Déplacer le message choisi : le menu des dossiers.
+    MoveTo,
     Sync,
+    /// Tout ce que l'on peut faire du message choisi.
     More,
     Search,
     SearchClear,
     /// Un compte de la barre latérale ; un de ses dossiers.
     Account(usize),
+    AccountMore(usize),
     Folder(usize, usize),
     AddAccount,
+    /// Le même bouton dans la page (accueil, réglages) : deux commandes d'une même image n'ont jamais le même nom,
+    /// sinon un lecteur d'écran prend l'une pour l'autre.
+    AddAccountHere,
+    /// La page des réglages, et ses commandes.
+    Settings,
+    AccountEdit(usize),
+    AccountSign(usize),
+    AccountRemove(usize),
+    LangMenu,
+    Toggle(&'static str),
+    Choice(&'static str, usize),
+    /// Les barres de défilement.
+    NavBar,
+    ListBar,
+    ReadBar,
+    PageBar,
     /// Une ligne de la liste (sa place parmi les messages affichés) ; le fond de la liste.
     Row(usize),
     /// Le nombre de messages d'une conversation : ouvrir ou fermer la conversation.
     ThreadToggle(usize),
+    /// L'étoile d'une ligne : suivre le message sans l'ouvrir.
+    RowFlag(usize),
     List,
+    /// Under the last message: list older ones.
+    Older,
     /// Le message ouvert, ses pièces jointes, ses boutons.
     Reading,
     Attachment(usize),
     Links,
     CopyText,
     EditDraft,
+    /// Montrer ou cacher un texte cité.
+    Quote(usize),
     /// Le menu ouvert : une de ses lignes ; le reste de la fenêtre, qui le ferme.
     Menu(usize),
     MenuDim,
@@ -108,9 +157,11 @@ pub enum Id {
     LookUp,
     UseFound,
     SheetAnyway,
-    /// L'adresse qui écrit : le compte suivant.
+    /// Les serveurs du compte, remplis d'après l'adresse : les montrer pour les changer.
+    Servers,
+    /// L'adresse qui écrit : le menu des comptes.
     From,
-    /// Ce qui ne va pas, dans la barre d'état : ouvrir les réglages du compte.
+    /// Ce qui ne va pas, au-dessus de la liste : ouvrir les réglages du compte.
     StatusError,
     Attach,
     SaveDraft,
@@ -119,6 +170,18 @@ pub enum Id {
     Suggest(usize),
     SheetCard,
     SheetDim,
+    /// Le mot en bas de la fenêtre ; « Annuler », tant que le message envoyé n'est pas parti.
+    Toast,
+    UndoSend,
+    /// "Undo", for messages deleted, archived or moved a moment ago.
+    UndoMove,
+}
+
+/// Ce que montre la fenêtre à droite de la barre latérale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Mail,
+    Settings,
 }
 
 /// Ce que le champ de saisie ouvert édite.
@@ -141,8 +204,16 @@ pub enum Action {
     OpenLink(String),
     /// Écrire à cette adresse.
     Write(String),
-    /// Le menu d'un compte.
-    Account(usize),
+    /// Une commande, comme un clic sur son bouton.
+    Do(Id),
+    /// Lu ou non lu, suivi ou non ; supprimer ; déplacer dans un dossier (son nom pour le serveur) : ces messages.
+    Mark(Vec<u32>, &'static str),
+    Delete(Vec<u32>),
+    Move(Vec<u32>, String),
+    /// Le menu des dossiers où déplacer ces messages.
+    MoveMenu(Vec<u32>),
+    /// Écrire depuis ce compte.
+    Sender(usize),
 }
 
 /// La langue réglée telle que le menu la connaît : un code de `plume_ui::lang::ALL`, sinon « auto » (celle de Plume
@@ -152,10 +223,47 @@ pub(crate) fn lang_code(setting: &str) -> &'static str {
     plume_ui::lang::ALL.iter().find(|l| l.1 == code).map_or("auto", |l| l.1)
 }
 
+pub struct Item {
+    pub label: String,
+    /// None : un trait de séparation.
+    pub action: Option<Action>,
+    pub icon: Option<&'static Icon>,
+    /// Les touches qui font la même chose.
+    pub keys: &'static str,
+    pub ticked: bool,
+    pub danger: bool,
+}
+
+impl Item {
+    pub fn new(label: impl Into<String>, action: Action) -> Item {
+        Item { label: label.into(), action: Some(action), icon: None, keys: "", ticked: false, danger: false }
+    }
+    fn line() -> Item {
+        Item { action: None, ..Item::new("", Action::AddAccount) }
+    }
+    fn icon(self, icon: &'static Icon) -> Item {
+        Item { icon: Some(icon), ..self }
+    }
+    fn keys(self, keys: &'static str) -> Item {
+        Item { keys, ..self }
+    }
+    fn danger(self) -> Item {
+        Item { danger: true, ..self }
+    }
+}
+
 pub struct Menu {
-    /// Le coin haut droit du menu.
+    /// Le coin haut gauche du menu (il reste dans la fenêtre).
     pub at: Pt,
-    pub items: Vec<(String, Action)>,
+    pub items: Vec<Item>,
+    /// La ligne choisie aux flèches.
+    pub at_key: Option<usize>,
+}
+
+impl Menu {
+    pub fn new(at: Pt, items: Vec<Item>) -> Menu {
+        Menu { at, items, at_key: None }
+    }
 }
 
 /// Un compte dans la fenêtre : ses réglages, son fil de travail, ses dossiers.
@@ -170,6 +278,8 @@ pub struct MailBox {
     pub serial: u64,
     /// Les messages non lus de chaque dossier vu.
     pub unread: std::collections::HashMap<String, usize>,
+    /// The highest number seen in the inbox: a message above it has just come in. None: never listed yet.
+    pub top: Option<u32>,
 }
 
 /// Le message ouvert à droite.
@@ -189,6 +299,16 @@ pub struct Reading {
     pub max_scroll: f32,
     /// Le message est trop long : seul son début est affiché.
     pub cut: bool,
+    /// Les passages cités, repliés au départ.
+    pub quotes: Vec<Quote>,
+}
+
+/// Des paragraphes cités qui se suivent (`from` compris, `to` exclu), avec la ligne qui les annonce.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quote {
+    pub from: usize,
+    pub to: usize,
+    pub open: bool,
 }
 
 /// Ce qu'une ligne de la liste montre de sa conversation.
@@ -212,8 +332,6 @@ pub struct Lay {
     pub nav: Rect,
     pub list: Rect,
     pub read: Rect,
-    pub status: Rect,
-    pub search: Rect,
     pub search_text: Rect,
     pub list_max: f32,
     pub nav_max: f32,
@@ -231,6 +349,19 @@ pub struct App {
     /// Le compte et le dossier affichés.
     pub cur: Option<(usize, String)>,
     pub messages: Vec<Summary>,
+    /// Older messages than the listed ones, that a search found or that is being read: they are in `messages` too.
+    pub extras: Vec<Summary>,
+    /// How many older messages the server has beyond the listed ones; more of them were asked for.
+    pub older: usize,
+    pub older_asked: bool,
+    /// The messages chosen together (none: one at most is chosen, `sel`), and the row where Shift starts from.
+    pub picked: std::collections::BTreeSet<u32>,
+    pub anchor: Option<u32>,
+    /// The messages that have left the list and that the server has not taken away yet.
+    pub leaves: Vec<leaving::Leave>,
+    /// The notification of new mail that can still be clicked; the icon near the clock is there.
+    pub notice: Option<notices::Notice>,
+    pub icon: bool,
     /// Les messages affichés (leur place dans `messages`), une fois la recherche appliquée.
     pub shown: Vec<usize>,
     /// Pour chaque ligne affichée : sa conversation.
@@ -248,6 +379,35 @@ pub struct App {
     pub sel: Option<u32>,
     pub list_scroll: f32,
     pub nav_scroll: f32,
+    /// La page affichée ; celle des réglages défile aussi (sa hauteur, mesurée en la dessinant).
+    pub page: Page,
+    pub page_scroll: f32,
+    pub page_h: f32,
+    /// Là où est la souris, et là où le dernier menu d'un message s'est ouvert.
+    pub mouse: Pt,
+    pub mods: Mods,
+    pub menu_at: Pt,
+    /// La barre de défilement que l'on tire.
+    pub drag: Option<Id>,
+    /// Les premiers mots des messages déjà lus, par dossier : (la date du message, les mots).
+    pub previews: std::collections::HashMap<(String, String), std::collections::HashMap<u32, (i64, String)>>,
+    /// Les messages envoyés qui ne sont pas encore partis, et ceux qui reviennent (refusés, annulés) : leur boîte
+    /// s'ouvre dès que la place est libre.
+    pub outgoing: Vec<outbox::Outgoing>,
+    pub returned: Vec<(forms::ComposeForm, Option<std::path::PathBuf>)>,
+    /// La fenêtre est fermée, mais un message n'est pas encore parti.
+    pub closing: bool,
+    /// How far the sends had gone when they last moved, for a window that waits for them to close.
+    pub moved: (u64, Instant),
+    /// Closing the window ends the program, even when it is set to keep running.
+    pub quitting: bool,
+    /// The message being written cannot be kept on this PC and the person was told, on closing: the next close loses it.
+    pub warned: bool,
+    /// The accounts file is there but cannot be read: nothing is written over it, and the window says so.
+    pub no_accounts: bool,
+    /// The accounts, or the message being written, could not be written on this PC: tried again (and said once).
+    pub accounts_owed: bool,
+    pub told_unsaved: bool,
     /// La hauteur mesurée du conseil affiché dans la boîte du compte : (son texte et sa largeur, sa hauteur).
     pub measured: Option<(String, f32, f32)>,
     pub reading: Option<Reading>,
@@ -267,10 +427,18 @@ pub struct App {
     pub serials: u64,
     pub tries: u64,
     /// Ce qui est gardé sur ce PC du message en cours d'écriture.
-    pub kept: Option<([String; 5], usize, bool)>,
+    pub kept: Option<forms::Mark>,
+    /// Where the message being written was kept before it came back: forgotten once it is kept in its new place.
+    pub behind: Option<std::path::PathBuf>,
     /// Essais automatiques : les adresses qui se seraient ouvertes dans le navigateur.
     #[cfg(feature = "test-hook")]
     pub opened: Vec<String>,
+    /// Essais automatiques : les avis qui se seraient affichés.
+    #[cfg(feature = "test-hook")]
+    pub told: Vec<[String; 2]>,
+    /// Tests: how many other starts handed over to this window.
+    #[cfg(feature = "test-hook")]
+    pub served: u32,
 }
 
 /// Les adresses web d'un texte, dans l'ordre, sans doublon (les vingt premières).
@@ -393,6 +561,14 @@ impl App {
             boxes: vec![],
             cur: None,
             messages: vec![],
+            extras: vec![],
+            older: 0,
+            older_asked: false,
+            picked: Default::default(),
+            anchor: None,
+            leaves: vec![],
+            notice: None,
+            icon: false,
             shown: vec![],
             rows: vec![],
             open_threads: Default::default(),
@@ -404,6 +580,23 @@ impl App {
             sel: None,
             list_scroll: 0.0,
             nav_scroll: 0.0,
+            page: Page::Mail,
+            page_scroll: 0.0,
+            page_h: 0.0,
+            mouse: Pt::default(),
+            mods: Mods::default(),
+            menu_at: Pt::default(),
+            drag: None,
+            previews: Default::default(),
+            outgoing: vec![],
+            returned: vec![],
+            closing: false,
+            moved: (0, Instant::now()),
+            quitting: false,
+            warned: false,
+            no_accounts: false,
+            accounts_owed: false,
+            told_unsaved: false,
             measured: None,
             reading: None,
             filter: String::new(),
@@ -420,32 +613,66 @@ impl App {
             serials: 0,
             tries: 0,
             kept: None,
+            behind: None,
             #[cfg(feature = "test-hook")]
             opened: vec![],
+            #[cfg(feature = "test-hook")]
+            told: vec![],
+            #[cfg(feature = "test-hook")]
+            served: 0,
         };
         app.watch_updates();
-        for account in app.store.accounts() {
-            app.start_box(account);
-        }
-        if !app.boxes.is_empty() {
-            let inbox = app.inbox_of(0);
-            app.open_folder(0, inbox);
-            // les autres comptes aussi ont pu recevoir du courrier
-            for b in 1..app.boxes.len() {
-                let folder = app.inbox_of(b);
-                app.boxes[b].engine.send(Command::Sync { folder });
-            }
-        }
+        app.start_accounts();
+        app.place_icon();
         win.timer(TIMER_SYNC, Some(SYNC_EVERY_MS));
         app
     }
 
+    /// Puts the accounts of this PC to work. A file that cannot be read now is not an empty one: it is read again later.
+    fn start_accounts(&mut self) {
+        let accounts = self.store.accounts();
+        self.no_accounts = accounts.is_err();
+        if self.no_accounts {
+            return self.win.timer(TIMER_ACCOUNTS, Some(3000));
+        }
+        for account in accounts.unwrap_or_default() {
+            self.start_box(account);
+        }
+        if !self.boxes.is_empty() {
+            let inbox = self.inbox_of(0);
+            self.open_folder(0, inbox);
+            // les autres comptes aussi ont pu recevoir du courrier
+            for b in 1..self.boxes.len() {
+                let folder = self.inbox_of(b);
+                self.boxes[b].engine.send(Command::Sync { folder });
+            }
+        }
+    }
+
+    /// Writes the accounts. False: they could not be; it is said, and tried again until it works.
+    pub fn keep_accounts(&mut self) -> bool {
+        // (accounts that could not be read are never written over)
+        let done = !self.no_accounts && self.store.save_accounts(&self.boxes.iter().map(|mb| mb.account.clone()).collect::<Vec<_>>()).is_ok();
+        if !done && !self.accounts_owed {
+            self.toast(words::not_saved(self.s).to_string());
+        }
+        self.accounts_owed = !done;
+        self.win.timer(TIMER_ACCOUNTS, (!done).then_some(5000));
+        done
+    }
+
     /// La fenêtre est là : les boîtes qui ont un champ de saisie peuvent s'ouvrir (il se pose sur elle).
     pub fn ready(&mut self) {
+        if self.no_accounts {
+            return;
+        }
         match self.boxes.is_empty() {
             // premier lancement : la boîte « Ajouter un compte » s'ouvre d'elle-même
             true => self.ask_account(None),
-            false => self.bring_back_unsent(),
+            false => {
+                self.bring_back_unsent();
+                self.bring_back_outgoing();
+            }
         }
     }
 
@@ -464,31 +691,36 @@ impl App {
         });
         let folders = self.store.folders(&account.id);
         let mut unread = std::collections::HashMap::new();
+        let mut top = None;
         if let Some(inbox) = folders.iter().find(|f| f.role == Role::Inbox) {
-            let n = self.store.listing(&account.id, &inbox.raw).messages.iter().filter(|m| !m.flags.seen).count();
-            unread.insert(inbox.raw.clone(), n);
+            let listed = self.store.listing(&account.id, &inbox.raw);
+            unread.insert(inbox.raw.clone(), listed.messages.iter().filter(|m| !m.flags.seen).count());
+            // (a folder that was listed has the number the server gave it; before that, everything in it would seem new)
+            top = (listed.uid_validity != 0).then(|| listed.messages.iter().map(|m| m.uid).max().unwrap_or(0));
         }
-        self.boxes.push(MailBox { account, engine, folders, work: Work::Idle, error: None, serial, unread });
+        // what its former thread had not done yet will not be done
+        self.leaves.retain(|l| !(l.asked && l.account == account.id));
+        self.boxes.push(MailBox { account, engine, folders, work: Work::Idle, error: None, serial, unread, top });
         today::publish(&self.store.dir, &self.boxes);
         self.boxes.len() - 1
     }
 
-    /// Ce que fait un bouton de la barre d'outils, et son raccourci : affiché quand la souris passe dessus.
-    pub fn hint_of(&self, id: Id) -> Option<String> {
+    /// Ce que fait un bouton sans mot, et son raccourci : dit quand la souris reste dessus, et par un lecteur d'écran.
+    pub fn hint_of(&self, id: Id) -> String {
         let s = self.s;
-        let flags = self.selected().map(|m| m.flags);
-        Some(match id {
-            Id::Reply => format!("{} (Ctrl+R)", s.reply),
-            Id::ReplyAll => format!("{} (Ctrl+Shift+R)", s.reply_all),
-            Id::Forward => format!("{} (Ctrl+L)", s.forward),
-            Id::Delete => format!("{} (Del)", s.delete),
-            Id::Unread => format!("{} (Ctrl+U)", if flags.is_some_and(|f| !f.seen) { s.mark_read } else { s.mark_unread }),
-            Id::Flag => format!("{} (Ctrl+D)", if flags.is_some_and(|f| f.flagged) { s.unflag } else { s.flag }),
-            Id::Sync => format!("{} (F5)", s.sync),
-            Id::New => format!("{} (Ctrl+N)", s.new_message),
-            Id::StatusError => s.fix.to_string(),
-            _ => return None,
-        })
+        let flags = self.flags_of(&self.targets());
+        let (text, keys) = match id {
+            Id::Reply => (s.reply, "Ctrl+R"),
+            Id::ReplyAll => (s.reply_all, "Ctrl+Shift+R"),
+            Id::Forward => (s.forward, "Ctrl+L"),
+            Id::Delete => (s.delete, "Del"),
+            Id::Archive => (words::archive(s), "Ctrl+Shift+A"),
+            Id::Unread => (if flags.is_some_and(|f| !f.seen) { s.mark_read } else { s.mark_unread }, "Ctrl+U"),
+            Id::Flag => (if flags.is_some_and(|f| f.flagged) { s.unflag } else { s.flag }, "Ctrl+D"),
+            Id::MoveTo => (words::move_to(s), "Ctrl+Shift+V"),
+            _ => (s.sync, "F5"),
+        };
+        format!("{text} ({keys})")
     }
 
     /// Le nom, pour le serveur, de la boîte de réception d'un compte.
@@ -532,8 +764,15 @@ impl App {
             return;
         }
         self.end_edit();
+        self.page = Page::Mail;
+        // what was just moved must be found where it went
+        self.commit_moves(true);
         let mb = &self.boxes[b];
-        self.messages = self.store.listing(&mb.account.id, &raw).messages;
+        let listed = self.store.listing(&mb.account.id, &raw);
+        (self.messages, self.older, self.older_asked) = (listed.messages, listed.older, false);
+        self.extras.clear();
+        self.picked.clear();
+        self.anchor = None;
         mb.engine.send(Command::Sync { folder: raw.clone() });
         self.cur = Some((b, raw));
         self.filter.clear();
@@ -542,29 +781,103 @@ impl App {
         self.sel = None;
         self.reading = None;
         self.list_scroll = 0.0;
+        self.find_previews();
         self.update_title();
         self.win.repaint();
+    }
+
+    /// Les premiers mots des messages du dossier affiché, d'après ceux qui sont déjà gardés sur ce PC (sur un autre fil) :
+    /// rien n'est demandé au serveur.
+    fn find_previews(&self) {
+        let Some((b, folder)) = self.cur.clone() else { return };
+        let Some(account) = self.boxes.get(b).map(|mb| mb.account.id.clone()) else { return };
+        let place = (account, folder);
+        let known = self.previews.get(&place);
+        let wanted: Vec<(u32, i64)> = self
+            .messages
+            .iter()
+            .filter(|m| m.size <= PREVIEW_SIZE && known.and_then(|k| k.get(&m.uid)).is_none_or(|p| p.0 != m.date))
+            .map(|m| (m.uid, m.date))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let (store, sender) = (self.store.clone(), self.win.sender());
+        std::thread::spawn(move || {
+            let found: Vec<(u32, (i64, String))> = wanted
+                .into_iter()
+                .filter_map(|(uid, date)| Some((uid, (date, preview(&message::parse(&store.body(&place.0, &place.1, uid)?).text)))))
+                .collect();
+            if !found.is_empty() {
+                sender.send(move |h, cx| {
+                    if let Some(app) = h.as_any().downcast_mut::<App>() {
+                        app.previews.entry(place).or_default().extend(found);
+                        cx.repaint();
+                    }
+                });
+            }
+        });
     }
 
     /// Recalcule les messages affichés d'après le texte cherché (tous ses mots, dans l'objet ou les personnes, ou
     /// dans le texte des messages d'après la recherche du compte), puis les regroupe par conversation.
     pub fn refilter(&mut self) {
+        if self.filter.trim().is_empty() && !self.extras.is_empty() {
+            // the search is over: what it had found further down goes away, except the message being read
+            let sel = self.sel;
+            let (stay, go): (Vec<Summary>, Vec<Summary>) = std::mem::take(&mut self.extras).into_iter().partition(|m| sel == Some(m.uid));
+            self.messages.retain(|m| !go.iter().any(|g| g.uid == m.uid));
+            self.extras = stay;
+        }
         self.regroup();
         self.list_scroll = 0.0;
     }
 
+    pub fn sort_messages(&mut self) {
+        self.messages.sort_by(|a, b| b.date.cmp(&a.date).then(b.uid.cmp(&a.uid)));
+    }
+
+    /// The account gave its list again: the messages found further down join it anew while the search lasts, and the one
+    /// being read in any case.
+    fn join_extras(&mut self) {
+        let (searching, sel) = (!self.filter.trim().is_empty(), self.sel);
+        let listed: std::collections::HashSet<u32> = self.messages.iter().map(|m| m.uid).collect();
+        self.extras.retain(|m| !listed.contains(&m.uid) && (searching || sel == Some(m.uid)));
+        if !self.extras.is_empty() {
+            self.messages.extend(self.extras.iter().cloned());
+            self.sort_messages();
+        }
+    }
+
+    /// Counts again the unread messages of the folder shown, without those that are leaving it.
+    pub fn count_unread(&mut self) {
+        let Some((b, folder)) = self.cur.clone() else { return };
+        let Some(id) = self.boxes.get(b).map(|mb| mb.account.id.clone()) else { return };
+        let gone = self.leaving_from(&id, &folder);
+        let n = self.messages.iter().filter(|m| !m.flags.seen && !gone.contains(&m.uid)).count();
+        self.boxes[b].unread.insert(folder, n);
+        today::publish(&self.store.dir, &self.boxes);
+        if self.icon {
+            self.place_icon();
+        }
+    }
+
     /// Comme `refilter`, sans bouger la liste.
     pub fn regroup(&mut self) {
+        let place = self.cur.as_ref().and_then(|(b, folder)| Some((self.boxes.get(*b)?.account.id.clone(), folder.clone())));
+        let gone = place.map(|(id, folder)| self.leaving_from(&id, &folder)).unwrap_or_default();
+        self.picked.retain(|uid| !gone.contains(uid) && self.messages.iter().any(|m| m.uid == *uid));
         let needle = fold(self.filter.trim());
         let words: Vec<&str> = needle.split_whitespace().collect();
         let found: Option<&Vec<u32>> = self.found.as_ref().filter(|(text, _)| fold(text.trim()) == needle).map(|(_, uids)| uids);
         let matches: Vec<usize> = (0..self.messages.len())
             .filter(|&i| {
                 let m = &self.messages[i];
-                words.is_empty() || {
-                    let hay = fold(&format!("{} {} {} {}", m.subject, m.from_name, m.from, m.to));
-                    words.iter().all(|w| hay.contains(w)) || found.is_some_and(|f| f.binary_search(&m.uid).is_ok())
-                }
+                !gone.contains(&m.uid)
+                    && (words.is_empty() || {
+                        let hay = fold(&format!("{} {} {} {}", m.subject, m.from_name, m.from, m.to));
+                        words.iter().all(|w| hay.contains(w)) || found.is_some_and(|f| f.binary_search(&m.uid).is_ok())
+                    })
             })
             .collect();
         self.shown.clear();
@@ -643,6 +956,8 @@ impl App {
         let (Some(&i), Some((b, folder))) = (self.shown.get(row), self.cur.clone()) else { return };
         let uid = self.messages[i].uid;
         self.sel = Some(uid);
+        self.anchor = Some(uid);
+        self.picked.clear();
         // la tête d'une conversation fermée : elle s'ouvre, ses messages plus anciens apparaissent dessous
         if self.rows.get(row).is_some_and(|r| !r.child && r.count > 1) {
             self.fold_thread(row, Some(true));
@@ -659,6 +974,7 @@ impl App {
             scroll: 0.0,
             max_scroll: 0.0,
             cut: false,
+            quotes: vec![],
         });
         self.boxes[b].engine.send(Command::Read { folder, uid });
         let row = self.shown.iter().position(|&k| self.messages[k].uid == uid).unwrap_or(row);
@@ -667,7 +983,7 @@ impl App {
     }
 
     /// Fait défiler la liste pour que la ligne `row` soit visible.
-    fn reveal(&mut self, row: usize) {
+    pub fn reveal(&mut self, row: usize) {
         let (top, view) = (row as f32 * ROW_H, self.lay.list.h);
         if top < self.list_scroll {
             self.list_scroll = top;
@@ -694,14 +1010,21 @@ impl App {
                     self.update_title();
                 }
             }
-            News::Messages { account, folder, messages } => {
+            News::Messages { account, folder, messages, older } => {
                 let Some(b) = find(&self.boxes, &account) else { return };
                 self.boxes[b].error = None;
-                self.boxes[b].unread.insert(folder.clone(), messages.iter().filter(|m| !m.flags.seen).count());
+                let gone = self.leaving_from(&account, &folder);
+                self.boxes[b].unread.insert(folder.clone(), messages.iter().filter(|m| !m.flags.seen && !gone.contains(&m.uid)).count());
                 today::publish(&self.store.dir, &self.boxes);
+                if self.icon {
+                    self.place_icon();
+                }
+                self.look_for_new(b, &folder, &messages);
                 if self.cur.as_ref().is_some_and(|(cb, cf)| *cb == b && *cf == folder) {
-                    self.messages = messages;
+                    (self.messages, self.older, self.older_asked) = (messages, older, false);
+                    self.join_extras();
                     self.regroup();
+                    self.find_previews();
                     // le message ouvert a quitté le dossier (supprimé, déplacé) : plus rien à droite
                     if self.sel.is_some_and(|uid| !self.messages.iter().any(|m| m.uid == uid)) {
                         self.sel = None;
@@ -709,11 +1032,28 @@ impl App {
                     }
                 }
             }
+            News::Left { account, folder, uids } => {
+                if find(&self.boxes, &account).is_some() {
+                    self.left(&account, &folder, &uids);
+                }
+            }
+            News::NoCopy { account, why } => {
+                let kind = find(&self.boxes, &account).map_or(Kind::Other, |b| self.boxes[b].account.kind());
+                self.toast(format!("{} {}", words::no_copy(self.s), words::trouble(self.s, &why, kind)));
+            }
             News::Message { account, folder, uid, message } => {
                 let Some(b) = find(&self.boxes, &account) else { return };
+                // (one found beyond the list: only the window knows its line)
+                if self.cur.as_ref().is_some_and(|(cb, cf)| *cb == b && *cf == folder) {
+                    self.extras.iter_mut().chain(self.messages.iter_mut()).filter(|m| m.uid == uid).for_each(|m| m.flags.seen = true);
+                    self.regroup();
+                }
+                let known = self.previews.entry((account, folder.clone())).or_default();
+                known.insert(uid, (message.summary.date, preview(&message.text)));
                 if let Some(r) = self.reading.as_mut().filter(|r| r.account == b && r.folder == folder && r.uid == uid) {
                     (r.paragraphs, r.cut) = paragraphs(&message.text);
                     r.cut |= message.cut;
+                    r.quotes = quotes(&r.paragraphs);
                     r.links = links_in(&message.text);
                     r.message = Some(*message);
                     r.laid_for = 0.0;
@@ -721,7 +1061,9 @@ impl App {
                 }
             }
             News::Sent { account, result } => {
-                if let Some(b) = find(&self.boxes, &account) {
+                // (d'abord les messages en route : leur compte a pu repartir entre-temps avec d'autres réglages)
+                if self.on_sent_out(&account, &result) {
+                } else if let Some(b) = find(&self.boxes, &account) {
                     self.on_sent(b, result);
                 }
             }
@@ -741,16 +1083,13 @@ impl App {
                     return;
                 }
                 // trouvés plus loin que les messages gardés : ils rejoignent la liste le temps de la recherche
-                let mut added = false;
                 for m in extra {
                     if !self.messages.iter().any(|k| k.uid == m.uid) {
-                        self.messages.push(m);
-                        added = true;
+                        self.messages.push(m.clone());
+                        self.extras.push(m);
                     }
                 }
-                if added {
-                    self.messages.sort_by(|a, b| b.date.cmp(&a.date).then(b.uid.cmp(&a.uid)));
-                }
+                self.sort_messages();
                 self.found = Some((text, uids));
                 self.regroup();
             }
@@ -767,18 +1106,25 @@ impl App {
                     self.boxes[b].work = work;
                 }
             }
-            News::Failed { account, why } => {
+            News::Failed { account, why, stayed } => {
                 if let Some(b) = find(&self.boxes, &account) {
+                    self.older_asked = false;
+                    if let Some((folder, uids)) = stayed {
+                        self.stayed(&account, &folder, &uids);
+                    }
                     let text = words::trouble(self.s, &why, self.boxes[b].account.kind());
-                    // la même panne à chaque relève se dit une fois, et reste dans la barre d'état
+                    // la même panne à chaque relève se dit une fois
+                    // (celle du compte affiché s'y lit en entier, au-dessus de ses messages : rien de plus à dire)
                     let again = self.boxes[b].error.as_ref() == Some(&why);
                     self.boxes[b].error = Some(why);
-                    if !again {
+                    let shown = self.page == Page::Mail && self.cur.as_ref().is_some_and(|c| c.0 == b);
+                    if !again && !shown {
                         self.toast(text);
                     }
                 }
             }
         }
+        self.check_leave();
         cx.repaint();
     }
 
@@ -802,39 +1148,55 @@ impl App {
         }
     }
 
-    fn toggle(&mut self, flag: &'static str) {
-        let (Some((b, folder)), Some(m)) = (self.cur.clone(), self.selected()) else { return };
-        let on = if flag == "\\Seen" { !m.flags.seen } else { !m.flags.flagged };
-        let uid = m.uid;
-        self.boxes[b].engine.send(Command::Flag { folder, uids: vec![uid], flag, on });
+    /// Lu ou non lu (`\\Seen`), suivi ou non (`\\Flagged`) : ces messages de la liste. Several that differ are first made
+    /// alike: read, or followed.
+    fn toggle(&mut self, uids: Vec<u32>, flag: &'static str) {
+        let (Some((b, folder)), Some(flags)) = (self.cur.clone(), self.flags_of(&uids)) else { return };
+        let on = if flag == "\\Seen" { !flags.seen } else { !flags.flagged };
+        // shown at once; the server hears of it, and its next list has the last word
+        for m in self.messages.iter_mut().chain(self.extras.iter_mut()).filter(|m| uids.contains(&m.uid)) {
+            if flag == "\\Seen" {
+                m.flags.seen = on;
+            } else {
+                m.flags.flagged = on;
+            }
+        }
+        self.regroup();
+        self.count_unread();
+        self.boxes[b].engine.send(Command::Flag { folder, uids, flag, on });
     }
 
-    /// Supprime le message sélectionné : à la corbeille ; s'il y est déjà (ou s'il n'y en a pas), pour de bon,
-    /// après confirmation.
-    pub fn delete(&mut self) {
-        let (Some((b, folder)), Some(uid)) = (self.cur.clone(), self.sel) else { return };
+    /// Le dossier d'archives du compte affiché (chez Gmail, « Tous les messages »), quand il y en a un et qu'on n'y est pas.
+    pub fn archive_of(&self) -> Option<String> {
+        let (b, folder) = self.cur.as_ref()?;
+        let folders = &self.boxes.get(*b)?.folders;
+        let raw = [Role::Archive, Role::All].iter().find_map(|r| folders.iter().find(|f| f.role == *r && !f.no_select))?.raw.clone();
+        (raw != *folder).then_some(raw)
+    }
+
+    fn archive(&mut self, uids: Vec<u32>) {
+        if let Some(to) = self.archive_of() {
+            self.take_out(uids, Some(to));
+        }
+    }
+
+    /// Supprime ces messages : à la corbeille ; s'ils y sont déjà (ou s'il n'y en a pas), pour de bon, après confirmation.
+    fn delete(&mut self, uids: Vec<u32>) {
+        let Some((b, folder)) = self.cur.clone().filter(|_| !uids.is_empty()) else { return };
         let trash = self.boxes[b].folders.iter().find(|f| f.role == Role::Trash).map(|f| f.raw.clone());
-        // la sélection passe au message suivant
-        let row = self.shown.iter().position(|&i| self.messages[i].uid == uid);
-        let next = row.and_then(|r| self.shown.get(r + 1).or(r.checked_sub(1).and_then(|p| self.shown.get(p)))).map(|&i| self.messages[i].uid);
         match trash {
-            Some(trash) if trash != folder => {
-                self.boxes[b].engine.send(Command::Move { folder, uids: vec![uid], to: trash });
-                self.sel = None;
-                self.reading = None;
-                if let Some(next) = next
-                    && let Some(row) = self.shown.iter().position(|&i| self.messages[i].uid == next)
-                {
-                    self.select(row);
-                }
-            }
+            Some(trash) if trash != folder => self.take_out(uids, Some(trash)),
             _ => {
                 self.end_edit();
+                let text = match uids.len() {
+                    1 => self.s.delete_text.to_string(),
+                    n => format!("{}  ·  {}", self.s.count(n, self.s.message), words::delete_many(self.s)),
+                };
                 self.sheet = Some(Sheet::Confirm {
                     title: self.s.delete_title.into(),
-                    text: self.s.delete_text.into(),
+                    text,
                     action: self.s.delete.into(),
-                    what: Confirm::DeleteMessage { account: b, folder, uid },
+                    what: Confirm::DeleteMessages { account: b, folder, uids },
                     danger: true,
                 });
             }
@@ -852,7 +1214,7 @@ impl App {
     pub fn edit_style(&self, placeholder: &str, password: bool, multiline: bool) -> EditStyle {
         EditStyle {
             fg: self.theme.t1,
-            bg: self.theme.fill.over(self.theme.solid),
+            bg: self.theme.fill.over(forms::sheet_color(&self.theme)),
             size: 13.0,
             select: None,
             placeholder: placeholder.to_string(),
@@ -865,8 +1227,9 @@ impl App {
         if self.sheet.is_some() || self.cur.is_none() {
             return;
         }
+        self.page = Page::Mail;
         self.edit = Some(Editing::Search);
-        let style = EditStyle { bg: self.theme.fill.over(self.theme.hdr2), ..self.edit_style(self.s.search, false, false) };
+        let style = EditStyle { bg: self.theme.fill.over(self.theme.bg), ..self.edit_style(self.s.search, false, false) };
         self.win.edit_show(self.lay.search_text, &self.filter, &style);
         self.win.repaint();
     }
@@ -893,11 +1256,21 @@ impl App {
             Id::Reply => self.compose(forms::Start::Reply { all: false }),
             Id::ReplyAll => self.compose(forms::Start::Reply { all: true }),
             Id::Forward => self.compose(forms::Start::Forward),
-            Id::Delete => self.delete(),
-            Id::Unread => self.toggle("\\Seen"),
-            Id::Flag => self.toggle("\\Flagged"),
+            Id::Delete | Id::Unread | Id::Flag | Id::Archive => {
+                let uids = self.targets();
+                match id {
+                    Id::Delete => self.delete(uids),
+                    Id::Archive => self.archive(uids),
+                    Id::Unread => self.toggle(uids, "\\Seen"),
+                    _ => self.toggle(uids, "\\Flagged"),
+                }
+            }
+            Id::MoveTo => self.move_menu(self.targets(), self.under(Id::MoveTo)),
             Id::Sync => self.sync(true),
-            Id::More => self.more_menu(),
+            Id::More => {
+                let at = self.under(Id::More);
+                self.message_menu(self.targets(), at);
+            }
             Id::Search => self.start_search(),
             Id::SearchClear => {
                 self.end_edit();
@@ -914,28 +1287,54 @@ impl App {
                     self.open_folder(b, raw);
                 }
             }
-            Id::AddAccount => self.ask_account(None),
+            Id::AccountMore(b) => {
+                let items = self.account_items(b);
+                self.end_edit();
+                self.menu = Some(Menu::new(self.under(Id::AccountMore(b)), items));
+            }
+            Id::AddAccount | Id::AddAccountHere => self.ask_account(None),
+            Id::Settings => {
+                self.end_edit();
+                self.page = if self.page == Page::Settings { Page::Mail } else { Page::Settings };
+                self.page_scroll = 0.0;
+            }
+            Id::AccountEdit(_) | Id::AccountSign(_) | Id::AccountRemove(_) | Id::LangMenu | Id::Toggle(_) | Id::Choice(..) => self.settings_click(id, cx),
+            Id::Row(row) if self.mods.ctrl => self.pick(row),
+            Id::Row(row) if self.mods.shift => self.pick_to(row),
             Id::Row(row) => self.select(row),
+            Id::Older => self.ask_older(),
+            Id::RowFlag(row) => {
+                if let Some(uid) = self.shown.get(row).map(|&i| self.messages[i].uid) {
+                    self.toggle(vec![uid], "\\Flagged");
+                }
+            }
+            Id::Quote(q) => {
+                if let Some(q) = self.reading.as_mut().and_then(|r| r.quotes.get_mut(q)) {
+                    q.open = !q.open;
+                }
+            }
             Id::ThreadToggle(row) => self.fold_thread(row, None),
             Id::EditDraft => self.edit_draft(),
             Id::Attachment(i) => self.ask_attachment(i, cx),
             Id::Links => self.links_menu(),
             Id::CopyText => {
                 if let Some(text) = self.reading.as_ref().and_then(|r| r.message.as_ref()).map(|m| m.text.clone()) {
-                    self.win.copy_text(&text);
-                    self.toast(self.s.copied.to_string());
+                    let done = self.win.copy_text(&text);
+                    self.toast(if done { self.s.copied } else { words::not_copied(self.s) }.to_string());
                 }
             }
             Id::Menu(i) => {
-                if let Some(action) = self.menu.take().and_then(|m| m.items.into_iter().nth(i)).map(|(_, a)| a) {
+                if let Some(action) = self.menu.take().and_then(|m| m.items.into_iter().nth(i)).and_then(|i| i.action) {
                     self.act(action, cx);
                 }
             }
-            Id::MenuDim => self.menu = None,
+            Id::MenuDim => self.close_menu(),
             Id::Field(_) | Id::SheetOk | Id::SheetCancel | Id::SheetReveal | Id::SignIn | Id::Attach | Id::SaveDraft | Id::Chip(_) | Id::Suggest(_) => {
                 self.sheet_click(id, cx)
             }
-            Id::Page | Id::LookUp | Id::UseFound | Id::SheetAnyway | Id::From => self.sheet_click(id, cx),
+            Id::Page | Id::LookUp | Id::UseFound | Id::SheetAnyway | Id::From | Id::Servers => self.sheet_click(id, cx),
+            Id::UndoSend => self.undo_send(),
+            Id::UndoMove => self.take_back(),
             Id::StatusError => {
                 if let Some(b) = self.shown_account() {
                     let why = self.boxes[b].error.clone();
@@ -946,7 +1345,12 @@ impl App {
                     }
                 }
             }
-            Id::List | Id::Reading | Id::SheetCard | Id::SheetDim => {}
+            // (seen: what could still be undone goes on its way)
+            Id::Toast => {
+                self.toast = None;
+                self.commit_moves(true);
+            }
+            Id::List | Id::Reading | Id::SheetCard | Id::SheetDim | Id::NavBar | Id::ListBar | Id::ReadBar | Id::PageBar => {}
         }
         cx.repaint();
     }
@@ -988,69 +1392,111 @@ impl App {
             }
             Action::OpenLink(url) => self.open_link(&url, cx),
             Action::Write(address) => self.compose_to(&format!("mailto:{address}")),
-            Action::Account(b) => {
-                let items = self.account_items(b);
-                let at = self.hits.rect_of(|id| *id == Id::More).map_or(plume_ui::pt(self.lay.w, TOP), |r| plume_ui::pt(r.right(), r.bottom() + 6.0));
-                self.menu = Some(Menu { at, items });
+            Action::Do(id) => self.click(id, cx),
+            Action::Mark(uids, flag) => self.toggle(uids, flag),
+            Action::Delete(uids) => self.delete(uids),
+            Action::Move(uids, to) => self.take_out(uids, Some(to)),
+            Action::MoveMenu(uids) => {
+                // à la place du menu qui l'a demandé
+                let at = self.menu_at;
+                self.move_menu(uids, at);
             }
+            Action::Sender(b) => self.set_sender(b),
         }
     }
 
-    /// Le menu « … » : les comptes, le thème, la langue (« comme Windows », puis chaque langue de Plume).
-    fn more_menu(&mut self) {
-        let s = self.s;
-        let Some(button) = self.hits.rect_of(|id| *id == Id::More) else { return };
-        let mut items = vec![(s.add_account.to_string(), Action::AddAccount)];
-        // un ou deux comptes : tout est là ; davantage : chacun a son propre menu
-        for b in 0..self.boxes.len() {
-            if self.boxes.len() <= 2 {
-                items.extend(self.account_items(b));
-            } else {
-                items.push((format!("{}  ›", self.boxes[b].account.email), Action::Account(b)));
-            }
+    /// Ferme le menu ; dans la boîte « Nouveau message », on se remet à écrire.
+    fn close_menu(&mut self) {
+        self.menu = None;
+        if let Some(Sheet::Compose(f)) = self.sheet.as_ref()
+            && !f.sending
+            && !f.saving
+        {
+            let active = f.active;
+            self.open_field(active, None);
         }
-        items.extend([
-            ((if self.set.threads { s.threads_off } else { s.threads_on }).to_string(), Action::Threads),
-            (s.theme_system.to_string(), Action::Theme("system")),
-            (s.theme_dark.to_string(), Action::Theme("dark")),
-            (s.theme_light.to_string(), Action::Theme("light")),
-            (s.lang_auto.to_string(), Action::Lang("auto")),
-        ]);
-        // chaque langue de Plume sous son propre nom
-        items.extend(plume_ui::lang::ALL.iter().map(|l| (l.2.to_string(), Action::Lang(l.1))));
+    }
+
+    /// Juste sous un bouton : là où son menu s'ouvre.
+    pub fn under(&self, id: Id) -> Pt {
+        self.hits.rect_of(|h| *h == id).map_or(self.mouse, |r| pt(r.x, r.bottom() + 6.0))
+    }
+
+    /// Ce que l'on peut faire de ces messages : celui qui est ouvert se transmet aussi ; un autre se range sans l'ouvrir.
+    fn message_menu(&mut self, uids: Vec<u32>, at: Pt) {
+        let s = self.s;
+        let Some(flags) = self.flags_of(&uids) else { return };
+        let mut items = vec![];
+        if self.reading.as_ref().is_some_and(|r| uids[..] == [r.uid] && r.message.is_some()) {
+            items.extend([
+                Item::new(s.reply, Action::Do(Id::Reply)).icon(&icons::REPLY).keys("Ctrl+R"),
+                Item::new(s.reply_all, Action::Do(Id::ReplyAll)).icon(&icons::REPLY_ALL).keys("Ctrl+Shift+R"),
+                Item::new(s.forward, Action::Do(Id::Forward)).icon(&icons::MAIL_FORWARD).keys("Ctrl+L"),
+                Item::line(),
+            ]);
+        }
+        items.push(Item::new(if flags.seen { s.mark_unread } else { s.mark_read }, Action::Mark(uids.clone(), "\\Seen")).icon(&icons::MAIL).keys("Ctrl+U"));
+        items.push(Item::new(if flags.flagged { s.unflag } else { s.flag }, Action::Mark(uids.clone(), "\\Flagged")).icon(&icons::STAR).keys("Ctrl+D"));
+        items.push(Item::line());
+        if let Some(to) = self.archive_of() {
+            items.push(Item::new(words::archive(s), Action::Move(uids.clone(), to)).icon(&icons::ARCHIVE).keys("Ctrl+Shift+A"));
+        }
+        items.push(Item::new(words::move_to(s), Action::MoveMenu(uids.clone())).icon(&view::MOVE).keys("Ctrl+Shift+V"));
+        items.push(Item::new(s.delete, Action::Delete(uids)).icon(&icons::TRASH).keys("Del").danger());
         self.end_edit();
-        self.menu = Some(Menu { at: plume_ui::pt(button.right(), button.bottom() + 6.0), items });
+        self.menu_at = at;
+        self.menu = Some(Menu::new(at, items));
+    }
+
+    /// List older messages: `mail_core::engine::LIMIT` more of them.
+    fn ask_older(&mut self) {
+        if let Some((b, folder)) = self.cur.clone().filter(|_| !self.older_asked) {
+            self.older_asked = true;
+            self.boxes[b].engine.send(Command::Older { folder });
+        }
+    }
+
+    /// Les dossiers du compte où déplacer des messages (tous, sauf celui où ils sont).
+    fn move_menu(&mut self, uids: Vec<u32>, at: Pt) {
+        let Some((b, folder)) = self.cur.clone().filter(|_| !uids.is_empty()) else { return };
+        let items: Vec<Item> = self.boxes[b]
+            .folders
+            .iter()
+            .filter(|f| !f.no_select && f.raw != folder)
+            .map(|f| Item::new(self.folder_label(f), Action::Move(uids.clone(), f.raw.clone())).icon(view::folder_icon(f.role)))
+            .collect();
+        self.end_edit();
+        self.menu = (!items.is_empty()).then(|| Menu::new(at, items));
     }
 
     /// Ce que l'on peut faire d'un compte.
-    fn account_items(&self, b: usize) -> Vec<(String, Action)> {
+    fn account_items(&self, b: usize) -> Vec<Item> {
         let s = self.s;
         let Some(mb) = self.boxes.get(b) else { return vec![] };
         let email = &mb.account.email;
         vec![
-            (s.fill(s.edit_account, &[email]), Action::EditAccount(b)),
-            (s.fill(s.signature_menu, &[email]), Action::Signature(b)),
-            (s.fill(s.remove_account, &[email]), Action::RemoveAccount(b)),
+            Item::new(s.fill(s.edit_account, &[email]), Action::EditAccount(b)).icon(&icons::GEAR),
+            Item::new(s.fill(s.signature_menu, &[email]), Action::Signature(b)).icon(&icons::PENCIL),
+            Item::new(s.fill(s.remove_account, &[email]), Action::RemoveAccount(b)).icon(&icons::TRASH).danger(),
         ]
     }
 
     /// Le menu des liens du message ouvert : le vrai serveur de chacun d'abord, puis l'adresse entière.
     fn links_menu(&mut self) {
-        let Some(button) = self.hits.rect_of(|id| *id == Id::Links) else { return };
         let s = self.s;
-        let items: Vec<(String, Action)> = self
+        let items: Vec<Item> = self
             .links()
             .iter()
             .filter_map(|link| {
                 if !link.contains("://") {
-                    return Some((s.fill(s.write_to, &[link]), Action::Write(link.clone())));
+                    return Some(Item::new(s.fill(s.write_to, &[link]), Action::Write(link.clone())).icon(&icons::MAIL));
                 }
                 let (host, real) = real_address(link)?;
-                Some((format!("{host}  —  {real}"), Action::OpenLink(link.clone())))
+                Some(Item::new(format!("{host}  —  {real}"), Action::OpenLink(link.clone())).icon(&view::LINK))
             })
             .collect();
         if !items.is_empty() {
-            self.menu = Some(Menu { at: plume_ui::pt(button.right(), button.bottom() + 6.0), items });
+            self.menu = Some(Menu::new(self.under(Id::Links), items));
         }
     }
 
@@ -1059,7 +1505,10 @@ impl App {
         let Some(r) = self.reading.as_ref() else { return };
         // le nom est déjà sans dossier, sans caractère interdit ni nom réservé (message::file_name)
         let Some(name) = r.message.as_ref().and_then(|m| m.attachments.get(index)).map(|a| a.name.clone()) else { return };
-        let Some(raw) = self.boxes.get(r.account).and_then(|mb| self.store.body(&mb.account.id, &r.folder, r.uid)) else { return };
+        let Some(raw) = self.boxes.get(r.account).and_then(|mb| self.store.body(&mb.account.id, &r.folder, r.uid)) else {
+            // (the message could not be kept on this PC: a full disk)
+            return self.toast(self.s.save_failed.to_string());
+        };
         let Some(data) = message::attachment(&raw, index) else { return };
         let (s, hwnd) = (self.s, self.win.hwnd);
         let ext = name.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
@@ -1105,17 +1554,62 @@ impl App {
         self.hits.at(p).copied()
     }
 
-    fn mouse_down(&mut self, p: Pt, button: Button, cx: &mut Cx) {
+    fn mouse_down(&mut self, p: Pt, button: Button, mods: Mods, cx: &mut Cx) {
+        let id = self.hit(p);
+        (self.mouse, self.mods) = (p, mods);
+        if button == Button::Right && self.menu.is_none() && self.sheet.is_none() {
+            // le menu de ce qui est sous la souris : un message (sans l'ouvrir), un compte
+            match id {
+                Some(Id::Row(row) | Id::RowFlag(row) | Id::ThreadToggle(row)) => {
+                    if let Some(uid) = self.shown.get(row).map(|&i| self.messages[i].uid) {
+                        // one of the chosen ones: the menu is for them all
+                        let uids = if self.picked.contains(&uid) { self.targets() } else { vec![uid] };
+                        self.message_menu(uids, p);
+                    }
+                }
+                Some(Id::Account(b) | Id::AccountMore(b)) => {
+                    self.end_edit();
+                    self.menu = Some(Menu::new(p, self.account_items(b)));
+                }
+                _ => {}
+            }
+            return cx.repaint();
+        }
         if button != Button::Left {
             return;
         }
-        let id = self.hit(p);
         // un clic hors d'un champ de recherche ouvert le referme ; dans une boîte de dialogue, le champ reste
         if self.edit == Some(Editing::Search) && id != Some(Id::Search) {
             self.end_edit();
         }
         self.pressed = id;
+        if let Some(bar @ (Id::NavBar | Id::ListBar | Id::ReadBar | Id::PageBar)) = id {
+            self.drag = Some(bar);
+            cx.capture(true);
+            self.pull(p.y);
+        }
         cx.repaint();
+    }
+
+    /// La barre de défilement tirée suit la souris : son milieu vient à la hauteur `y`.
+    fn pull(&mut self, y: f32) {
+        let share = |area: Rect, max: f32| {
+            let thumb = (area.h * area.h / (area.h + max).max(1.0)).max(36.0);
+            ((y - area.y - thumb / 2.0) / (area.h - thumb).max(1.0)).clamp(0.0, 1.0) * max
+        };
+        match self.drag {
+            Some(Id::NavBar) => self.nav_scroll = share(self.lay.nav, self.lay.nav_max),
+            Some(Id::ListBar) => self.list_scroll = share(self.lay.list, self.lay.list_max),
+            Some(Id::PageBar) => self.page_scroll = share(self.lay.read, (self.page_h - self.lay.read.h).max(0.0)),
+            Some(Id::ReadBar) => {
+                let area = self.lay.read;
+                if let Some(r) = self.reading.as_mut() {
+                    r.scroll = share(area, r.max_scroll);
+                }
+            }
+            _ => {}
+        }
+        self.win.repaint();
     }
 
     fn mouse_up(&mut self, p: Pt, button: Button, cx: &mut Cx) {
@@ -1123,10 +1617,18 @@ impl App {
             return;
         }
         let pressed = self.pressed.take();
+        // (a click counts with the keys held when it began, and only it)
+        let mods = self.mods;
+        if self.drag.take().is_some() {
+            cx.capture(false);
+            return cx.repaint();
+        }
         let id = self.hit(p);
         if let Some(id) = id.filter(|id| Some(*id) == pressed) {
+            self.mods = mods;
             self.click(id, cx);
         }
+        self.mods = Mods::default();
         cx.repaint();
     }
 
@@ -1134,7 +1636,9 @@ impl App {
         if self.sheet.is_some() || self.menu.is_some() {
             return;
         }
-        if self.lay.read.contains(p) {
+        if self.page == Page::Settings && self.lay.read.contains(p) {
+            self.page_scroll = (self.page_scroll - dy * 60.0).clamp(0.0, (self.page_h - self.lay.read.h).max(0.0));
+        } else if self.lay.read.contains(p) {
             if let Some(r) = self.reading.as_mut() {
                 r.scroll = (r.scroll - dy * 60.0).clamp(0.0, r.max_scroll);
             }
@@ -1177,9 +1681,22 @@ impl App {
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool {
         let Mods { ctrl, shift, .. } = mods;
         let letter = |c: char| vk == c as u16;
-        if self.menu.is_some() {
-            if vk == K_ESCAPE {
-                self.menu = None;
+        if let Some(menu) = self.menu.as_mut() {
+            // les flèches passent d'une ligne à l'autre (pas sur les traits), Entrée la choisit
+            let real: Vec<usize> = (0..menu.items.len()).filter(|&i| menu.items[i].action.is_some()).collect();
+            let at = menu.at_key.and_then(|k| real.iter().position(|&i| i == k));
+            match vk {
+                K_ESCAPE => self.close_menu(),
+                K_DOWN => menu.at_key = real.get(at.map_or(0, |a| (a + 1) % real.len())).copied(),
+                K_UP => menu.at_key = real.get(at.map_or(real.len() - 1, |a| (a + real.len() - 1) % real.len())).copied(),
+                K_RETURN => {
+                    if let Some(i) = menu.at_key {
+                        self.click(Id::Menu(i), cx);
+                    }
+                }
+                // Tab passe aussi de ligne en ligne (le kit s'en charge)
+                K_TAB => return false,
+                _ => {}
             }
             cx.repaint();
             return true;
@@ -1188,13 +1705,46 @@ impl App {
             match vk {
                 K_ESCAPE => self.close_sheet(),
                 K_RETURN => self.sheet_ok(cx),
+                // Tab va d'une commande de la boîte à l'autre (le kit s'en charge)
+                K_TAB => return false,
                 _ => {}
             }
             cx.repaint();
             return true;
         }
+        match vk {
+            // un message qui n'est pas encore parti revient
+            _ if letter('Z') && ctrl && self.pending() => {
+                self.undo_send();
+                return true;
+            }
+            _ if letter('Z') && ctrl && self.undoable().is_some() => {
+                self.take_back();
+                return true;
+            }
+            _ if letter('N') && ctrl => {
+                self.compose(forms::Start::New);
+                cx.repaint();
+                return true;
+            }
+            _ if vk == 0xBC && ctrl => {
+                self.click(Id::Settings, cx);
+                return true;
+            }
+            K_ESCAPE if self.page == Page::Settings => {
+                self.page = Page::Mail;
+                cx.repaint();
+                return true;
+            }
+            _ if self.page == Page::Settings && vk != K_F5 => return false,
+            _ => {}
+        }
         let page = (self.lay.read.h - 80.0).max(60.0);
         match vk {
+            K_UP if shift => self.pick_step(-1),
+            K_DOWN if shift => self.pick_step(1),
+            K_HOME if shift => self.pick_step(-(self.shown.len() as i32)),
+            K_END if shift => self.pick_step(self.shown.len() as i32),
             K_UP => self.step(-1),
             K_DOWN => self.step(1),
             // fermer ou ouvrir la conversation du message choisi
@@ -1214,18 +1764,29 @@ impl App {
             K_END => self.step(self.shown.len() as i32),
             K_NEXT | K_SPACE => self.scroll_reading(page),
             K_PRIOR => self.scroll_reading(-page),
-            K_DELETE | K_BACK => self.delete(),
+            K_RETURN if self.sel.is_none() => self.step(0),
+            K_DELETE | K_BACK => self.click(Id::Delete, cx),
+            K_APPS => {
+                if let Some((uid, row)) = self.sel.and_then(|uid| Some((uid, self.shown.iter().position(|&i| self.messages[i].uid == uid)?))) {
+                    let at = self.under(Id::Row(row));
+                    let uids = if self.picked.is_empty() { vec![uid] } else { self.targets() };
+                    self.message_menu(uids, pt(at.x + 60.0, at.y - 30.0));
+                }
+            }
             K_F5 => self.sync(true),
+            K_ESCAPE if !self.picked.is_empty() => self.drop_picks(),
             K_ESCAPE => {
                 self.filter.clear();
                 self.refilter();
             }
-            _ if letter('N') && ctrl => self.compose(forms::Start::New),
+            _ if letter('A') && ctrl && !shift => self.pick_all(),
+            _ if letter('A') && ctrl && shift => self.click(Id::Archive, cx),
+            _ if letter('V') && ctrl && shift => self.click(Id::MoveTo, cx),
             _ if letter('R') && ctrl => self.compose(forms::Start::Reply { all: shift }),
             _ if letter('L') && ctrl => self.compose(forms::Start::Forward),
             _ if (letter('F') || letter('E') || letter('K')) && ctrl => self.start_search(),
-            _ if letter('U') && ctrl => self.toggle("\\Seen"),
-            _ if letter('D') && ctrl => self.toggle("\\Flagged"),
+            _ if letter('U') && ctrl => self.click(Id::Unread, cx),
+            _ if letter('D') && ctrl => self.click(Id::Flag, cx),
             _ => return false,
         }
         cx.repaint();
@@ -1253,7 +1814,7 @@ impl App {
         cx.repaint();
     }
 
-    /// Le compte dont la barre d'état parle.
+    /// Le compte affiché.
     pub fn shown_account(&self) -> Option<usize> {
         self.cur.as_ref().map(|c| c.0).or((!self.boxes.is_empty()).then_some(0)).filter(|b| *b < self.boxes.len())
     }
@@ -1263,7 +1824,8 @@ impl App {
         self.boxes.get(b).map_or(Kind::Other, |mb| mb.account.kind())
     }
 
-    fn on_close(&mut self) {
+    /// The window goes away, for good or for a while: what is being written, and where the window was, stay.
+    pub fn on_close(&mut self) {
         self.keep_unsent();
         self.set.win = self.win.placement();
         self.set.save();
@@ -1278,16 +1840,20 @@ impl Handler for App {
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
+                self.mouse = p;
+                if self.drag.is_some() {
+                    return self.pull(p.y);
+                }
                 let id = self.hit(p);
                 if id != self.hover {
                     self.hover = id;
                     cx.repaint();
                 }
             }
-            Event::MouseDown { p, button, .. } => self.mouse_down(p, button, cx),
+            Event::MouseDown { p, button, mods, .. } => self.mouse_down(p, button, mods, cx),
             Event::MouseUp { p, button, .. } => self.mouse_up(p, button, cx),
             Event::MouseLeave => {
-                if self.hover.take().is_some() {
+                if self.drag.is_none() && self.hover.take().is_some() {
                     cx.repaint();
                 }
             }
@@ -1299,6 +1865,9 @@ impl Handler for App {
             }
             Event::Active(on) => {
                 self.active = on;
+                if on {
+                    self.seen_notice();
+                }
                 cx.repaint();
             }
             Event::Resized | Event::Scale => {
@@ -1318,13 +1887,36 @@ impl Handler for App {
                 }
             }
             Event::Opened(text) => {
+                #[cfg(feature = "test-hook")]
+                {
+                    self.served += 1;
+                }
                 // essais automatiques : la fenêtre ne passe pas devant
+                self.come_back();
                 if std::env::var_os("PLUME_MAIL_NOACTIVATE").is_none() {
                     self.win.bring_to_front();
                 }
                 self.compose_to(&text);
                 cx.repaint();
             }
+            Event::Timer(TIMER_SEND) => self.release(),
+            Event::Timer(TIMER_MOVE) => self.commit_moves(false),
+            Event::Timer(TIMER_LEAVE) => self.wait_to_leave(),
+            Event::Timer(TIMER_ACCOUNTS) => {
+                // (at once, not after this event: another try may set it again right here)
+                self.win.timer(TIMER_ACCOUNTS, None);
+                if self.no_accounts {
+                    self.start_accounts();
+                    self.ready();
+                    cx.repaint();
+                } else if self.accounts_owed {
+                    self.keep_accounts();
+                }
+            }
+            // Windows goes down, or Plume Suite replaces the program: what is written is kept now. (The messages taken out of
+            // a folder a moment ago are still in it: nothing is lost there.)
+            Event::EndSession => self.on_close(),
+            Event::TaskbarCreated => self.place_icon(),
             Event::Timer(TIMER_SEARCH) => {
                 cx.timer(TIMER_SEARCH, None);
                 self.search_text();
@@ -1362,17 +1954,23 @@ impl Handler for App {
                     self.end_edit();
                 }
             }
-            Event::Close => self.on_close(),
+            Event::Close => {
+                self.on_close();
+                self.drop_icon();
+            }
             _ => {}
         }
+        // un message revenu attendait que la place soit libre
+        self.bring_next();
     }
 
     fn area(&self, p: Pt) -> Area {
         match self.hits.at(p) {
             Some(Id::Max) => Area::MaxButton,
-            Some(Id::Min | Id::Close | Id::Update) => Area::Control,
+            Some(Id::Min | Id::Close) => Area::Control,
+            Some(Id::SheetDim) if p.y < TITLE_H => Area::Caption,
             Some(_) => Area::Client,
-            None if p.y < m::TITLE_H => Area::Caption,
+            None if p.y < TITLE_H => Area::Caption,
             None => Area::Client,
         }
     }
@@ -1389,6 +1987,63 @@ impl Handler for App {
 /// La zone de texte d'un champ dessiné : un peu en retrait de son cadre.
 pub fn text_of(field: Rect) -> Rect {
     rect(field.x + 10.0, field.y, (field.w - 20.0).max(10.0), field.h)
+}
+
+/// Un paragraphe cité : combien de fois (« > > » : deux), et ce qu'il dit sans ses « > ».
+pub fn unquote(line: &str) -> (usize, &str) {
+    let (mut depth, mut rest) = (0, line);
+    while let Some(r) = rest.strip_prefix('>') {
+        depth += 1;
+        rest = r.strip_prefix(' ').unwrap_or(r);
+    }
+    (depth, rest)
+}
+
+/// Les passages cités d'un message, avec la ligne qui les annonce (« Ann a écrit : »). Un message qui n'est qu'une
+/// citation n'en a pas : tout serait caché.
+fn quotes(lines: &[String]) -> Vec<Quote> {
+    let mut out: Vec<Quote> = vec![];
+    let mut k = 0;
+    while k < lines.len() {
+        if !lines[k].starts_with('>') {
+            k += 1;
+            continue;
+        }
+        let mut from = k;
+        while k < lines.len() && lines[k].starts_with('>') {
+            k += 1;
+        }
+        // l'annonce : la ligne non vide juste au-dessus, si elle finit par « : » (et sa première moitié, si elle est coupée)
+        let above = (0..from).rev().take(2).find(|&i| !lines[i].trim().is_empty());
+        if let Some(i) = above.filter(|&i| lines[i].trim_end().ends_with([':', '：']) && lines[i].chars().count() < 200) {
+            from = i;
+            if lines[i].chars().count() < 24 && i > 0 && lines[i - 1].contains('@') {
+                from = i - 1;
+            }
+        }
+        out.push(Quote { from, to: k, open: false });
+    }
+    let inside = |i: usize| out.iter().any(|q| (q.from..q.to).contains(&i));
+    if (0..lines.len()).any(|i| !inside(i) && !lines[i].trim().is_empty()) { out } else { vec![] }
+}
+
+/// Les premiers mots d'un message, sur une ligne : sans ce qu'il cite, ni les adresses web entières.
+fn preview(text: &str) -> String {
+    let lines: Vec<String> = text.lines().take(60).map(|l| l.chars().take(300).collect()).collect();
+    let cited = quotes(&lines);
+    let mut out = String::new();
+    for (_, line) in lines.iter().enumerate().filter(|(i, _)| !cited.iter().any(|q| (q.from..q.to).contains(i))) {
+        for word in unquote(line).1.split_whitespace().filter(|w| !w.trim_start_matches(['(', '<']).starts_with("http")) {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(word);
+        }
+        if out.chars().count() >= PREVIEW_MOST {
+            break;
+        }
+    }
+    out.chars().take(PREVIEW_MOST).collect()
 }
 
 /// Le texte d'un message, ligne par ligne, prêt à dessiner : une ligne immense se coupe, un texte immense s'arrête
@@ -1449,6 +2104,28 @@ mod tests {
             links_in("see (https://a.example/x), HTTP://b.example/y. ann@c.example; file:///c:/x javascript:alert(1)"),
             ["https://a.example/x", "HTTP://b.example/y", "ann@c.example"]
         );
+    }
+
+    #[test]
+    fn quotes_are_found_and_folded() {
+        let lines = |t: &str| paragraphs(t).0;
+        let q = |from, to| Quote { from, to, open: false };
+        // la ligne qui annonce la citation se replie avec elle, même coupée en deux
+        assert_eq!(quotes(&lines("Yes.\n\nOn Monday, Ann wrote:\n> one\n>\n> two\n\nBye")), [q(2, 6)]);
+        assert_eq!(quotes(&lines("Yes.\n\nOn Mon, Ann <ann@example.com>\nwrote:\n\n> one")), [q(2, 6)]);
+        assert_eq!(quotes(&lines("a\n> one\nb\n> two")), [q(1, 2), q(3, 4)]);
+        // rien d'autre que du cité : rien ne se replie
+        assert!(quotes(&lines("Ann wrote:\n> one\n> two")).is_empty() && quotes(&lines("no quote")).is_empty());
+        assert_eq!((unquote("> > two"), unquote(">one"), unquote("none")), ((2, "two"), (1, "one"), (0, "none")));
+    }
+
+    #[test]
+    fn first_words_say_what_is_new() {
+        assert_eq!(preview("Hello Sam,\n\n  The hall   is free.\n\n> old text\n"), "Hello Sam, The hall is free.");
+        assert_eq!(preview("See https://example.com/x (https://example.com/y) now"), "See now");
+        // seulement une citation (un transfert) : ses premiers mots à elle
+        assert_eq!(preview("Ann wrote:\n> The hall is free."), "Ann wrote: The hall is free.");
+        assert_eq!((preview(""), preview(&"mot ".repeat(400)).chars().count()), (String::new(), PREVIEW_MOST));
     }
 
     #[test]

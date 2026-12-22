@@ -21,24 +21,23 @@ reads the page of a long Spotify playlist during an import).
   most and your longest streak of days. *Save as picture* makes a 1080 × 1920 card of it (PNG, in your Pictures
   folder by default) to share wherever you like; nothing is uploaded. It comes from your listening history, kept on
   this PC only (Settings: switch it off, or erase it).
-- **Import a playlist** from a link: Spotify (playlist, album, song), Apple Music (playlist, album), SoundCloud (set,
-  song), YouTube and YouTube Music playlists. Spotify and Apple Music songs are found on YouTube Music by their title,
+- **Import a playlist** from a link: Spotify (playlist, album, song), Apple Music (playlist, album, song), Deezer
+  (playlist, album, song), SoundCloud (set, song), YouTube and YouTube Music playlists. Spotify and Apple Music songs are found on YouTube Music by their title,
   artist and length (100 songs in about 25 seconds; when a song exists only as its music video, that is used). A shared
   Spotify link shows its first 100 songs only: for a whole playlist, select its songs in Spotify (Ctrl+A, Ctrl+C) and
   click *Paste copied songs* (150 songs in about 35 seconds).
-- **Your songs on your phone** (*Settings > Phone*, off by default): *Link a phone* shows a code to scan with the
-  phone's camera (it works once, within 5 minutes, and the PC asks you to confirm). The phone then opens Plume Music
-  in its browser (an early version, at plumeweb.netlify.app/musique), lists your songs and playlists and fetches the
-  ones it wants: the PC sends them straight to it, encrypted, or sealed through the relay when the two cannot reach
-  each other directly (away from home; about 60 songs a day). A song received once stays on the phone and plays with
-  the screen locked, with no network and with the PC off. The phone can only list and fetch: it cannot change
-  anything on the PC. *Keep serving my phone when I close Plume Music* leaves the app near the clock, silent.
+- **Your songs on your phone** (*Settings > Phone*, off by default): the phone opens Plume Music in its browser
+  after scanning a code (it works once, within 5 minutes, and the PC asks you to confirm), lists your songs and
+  playlists and fetches the ones it wants from the PC, directly and encrypted, or sealed through the relay. It works,
+  but it is not under active work.
 - **Play** without waiting: a YouTube song starts in about 3 seconds, and the next one is fetched while the current one
   plays, so songs follow each other without a gap. Gapless playback (switched off: 2 seconds of silence between
   songs, as between the tracks of a CD; never with a crossfade, where the songs overlap), crossfade (up to 12 s),
   volume normalization (ReplayGain), a 10-band equalizer with presets, shuffle, repeat, sleep timer.
 - **Autoplay**: when the queue ends, similar songs follow (YouTube Music's radio of the last song). Every song also
   has its own *Song radio*.
+- **When the connection drops**, the song waits and goes on where it was as soon as it is back; the queue does not run
+  away. Opened again, Plume Music shows the song of last time at its place, and *Play* goes on from there.
 - **Synced lyrics** (a .lrc file next to the song, the song's own tag, LRCLIB, YouTube Music's lyrics, the captions people
   wrote for the video): the line sung lights up and scrolls, in a side panel or in full screen; click a line to jump to
   it. The source is always shown. *Other lyrics…* lists everything found for the song, a .lrc file can be imported, the
@@ -76,15 +75,23 @@ reads the page of a long Spotify playlist during an import).
   its edges. Alt + ↑ / ↓ from the keyboard, *Move to top* and *Move to bottom* in the menu, Ctrl + Z to undo. The queue
   that plays the playlist follows, without touching the song playing. A playlist imported again is completed: your order
   stays, the new songs go to the end.
+- **Find and sort in a list**: every playlist, *Songs*, *Liked songs* and *Downloads* have a field that finds by title,
+  artist or album (accents do not matter) and a sorting (or a press on a column's title), kept for each list; the
+  playlist's own order never changes. A song taken out of a playlist or of the queue comes back with *Undo*.
 - **Now playing** in full window: the small cover of the player bar grows into it and goes back (a click on the cover,
   Esc). Lyrics or queue beside it when wanted. Behind it: the cover filling the window, with its colors drifting or not,
   an animated GIF (also possible behind the whole window), or a picture of the sound that plays (bars, circle, waves,
-  particles, aurora) in the colors of the cover, with its sensitivity and softness in the settings and a quick button at
+  particles, aurora, fluid, silk, soft spectrum, tide) in the colors of the cover, with its sensitivity and softness in the settings and a quick button at
   the top left. Apple Music's motion cover when the album has one.
 - **Download** a song, an album or a whole playlist to your music folder: M4A as YouTube serves it (no loss) or MP3
   320 kbps, with title, artist, album and cover written in. Only download music you have the right to keep.
 - **Your library**: songs, albums, artists, liked songs, downloads, playlists (create, rename, delete, add from any
-  menu). The Music folder is scanned (MP3, M4A/AAC, ALAC, FLAC, Ogg Vorbis, WAV); add other folders in the settings.
+  menu). The Music folder is scanned (MP3, M4A/AAC, ALAC, FLAC, Ogg Vorbis, Opus, WAV, AIFF) and followed: a
+  song added, renamed or deleted there shows by itself. Add other folders in the settings.
+- **Edit song info**: title, artist, album, year, track number and cover, of one song or of several at once, written in
+  the file itself. The change is made on a copy, checked (the sound must be exactly the same), and only then takes the
+  file's place; if anything goes wrong, the file stays as it was.
+- **Playlist files**: open an M3U8 (or M3U) list, or save any playlist as one, for another player.
 - **Jam**: listen with friends. Start one, send the link (Discord or anywhere): everyone hears the same songs at the
   same moment, each from their own Plume Music. No sound goes from one PC to another. The host can keep the control,
   lock the Jam, remove someone or end it; when a song exists only on one PC, the others wait for the next one rather
@@ -101,7 +108,12 @@ reads the page of a long Spotify playlist during an import).
 YouTube and SoundCloud sounds are fetched by [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloaded by itself at the
 first launch (its folder build, which starts faster, in `%LOCALAPPDATA%\Plume\tools\yt-dlp_win`, checked against the
 release's SHA-256 and renewed when a new one is out, looked for every week); FFmpeg is only needed for animated covers
-and MP3 downloads.
+(on by default), MP3 downloads and songs sent to a phone. Installed from Plume Suite, the app gets both right after
+its install (Plume Suite runs `plume-music.exe --install-tools`, the app's own downloads and checks; about 145 MB; on a
+metered connection only after a second click; an install by PlumeSetup.exe, winget or an update downloads nothing).
+What is already in the tools folder is reused, and two programs never fetch the same tool at once (a lock in that
+folder, freed by Windows even after a crash). Exit codes of `--install-tools`: 0 there, 2 connection, 3 not the
+expected file, 4 disk, 10 missing (`--check`).
 
 ## Keyboard
 
@@ -112,10 +124,11 @@ and MP3 downloads.
 | Shift + → / ← | 10 s forward / back |
 | Ctrl + ↑ / ↓ | volume |
 | Ctrl + F | search |
+| Ctrl + Shift + F | find in the list on screen |
 | ↑ / ↓, Shift + ↑ / ↓, Ctrl + A | select songs |
 | Enter | play the selected song |
 | Alt + ↑ / ↓ | move the selected songs in their playlist |
-| Ctrl + Z | undo the last move |
+| Ctrl + Z | undo the last move, or put back the songs taken out |
 | Ctrl + L | lyrics |
 | Ctrl + S / Ctrl + R | shuffle / repeat |
 | Ctrl + I | import a playlist |
@@ -123,20 +136,37 @@ and MP3 downloads.
 | L | like the song playing |
 | F11 | now playing, full window |
 | K | the stage (in now playing) |
+| Ctrl + K | search |
+| Alt + ← / → | back / forward |
+| Tab | the queue (then ↑ / ↓, Delete, Alt + ↑ / ↓), then every control of the window |
+| Shift + F10, menu key | the menu of the selected song |
+| Esc | close, leave the stage or full window, go back from now playing |
+| Ctrl + Shift + L | lyrics over games (from anywhere) |
 
 ## What goes online
 
 - YouTube Music's search, suggestions and radio (`music.youtube.com`), and the sound through yt-dlp (or straight
   from the address yt-dlp found a moment before, for a song you point at). For a music video: its title and channel
   from YouTube (`youtube.com/oembed`), then the video through yt-dlp.
-- The public page of a playlist you import (Spotify's embed page, Apple Music, SoundCloud).
-- Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video through yt-dlp (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, through yt-dlp, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify or Apple.
-- yt-dlp itself: `github.com/yt-dlp/yt-dlp` releases, at the first launch and when a new one is out.
+- When a song cannot be fetched: a small question to its service (`music.youtube.com` or `soundcloud.com`), again every
+  5 seconds, to know when the connection is back.
+- The public page of a playlist you import (`open.spotify.com`: its embed page, its public page, and for a long
+  playlist that page shown in a hidden page; `music.apple.com`; Deezer's public API `api.deezer.com`; SoundCloud and
+  YouTube through yt-dlp).
+- Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video through yt-dlp (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, through yt-dlp, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify, Apple, Deezer or SoundCloud, and `i.ytimg.com` for videos. A
+  music video is checked on `www.youtube.com` (its title and channel, and whether YouTube verified the channel).
+- yt-dlp itself: `github.com/yt-dlp/yt-dlp` releases, right after the app is installed from Plume Suite (else at the
+  first launch), and when a new one is out.
+- FFmpeg: gyan.dev's FFmpeg 9.1 build, pinned to its GitHub release address and SHA-256 (the same as Plume Convert),
+  right after the app is installed from Plume Suite, or when you turn on something that needs it.
 - Discord (when on): the song's title, artist and cover address go to the Discord app on this PC, through its local pipe; Discord shows them on your profile and fetches the cover itself.
 - Animated covers (when on): the iTunes search API and the album's Apple Music page.
 - Translated lyrics, only when you click *Translate* and the translation is not kept yet: the lines of the song's
   lyrics (each different line once) go to MyMemory (`api.mymemory.translated.net`, which keeps what it is sent), or
   to DeepL (`api-free.deepl.com` or `api.deepl.com`) with your key when you added one.
+- Community playlists: the list the Plume team publishes (`plumeweb.netlify.app/community/playlists.json`, read at
+  most every 6 hours), and, only when you click *Send* in *Share on Plume Music*, the playlist shown in that dialog to
+  `plumeweb.netlify.app/api/playlist`.
 - Suggestions for you (when on, the default): the titles and artists of the songs of your playlists go to Apple's search (`itunes.apple.com`) to learn their genre, and YouTube Music gives the songs (the radio of a few of your songs, once a day).
 
 - In a Jam only: the Jam server (`jam-server/`, a Cloudflare Worker): the name you typed, the queue and the position.
@@ -170,6 +200,10 @@ src/order.rs      the order of a playlist: moving, undoing, the queue that follo
 src/viz.rs        what the visualizer hears: a lock-free tap of the sound, the spectrum, the beats
 src/art.rs        covers, their colors, Apple motion covers (FFmpeg), animated GIFs (WIC)
 src/library.rs    songs, playlists, likes, play counts, folder scan (lofty)
+src/watch.rs      the music folders followed as they change
+src/tags.rs       what a file says of itself, changed on a copy that is checked (files.rs: how files are written)
+src/m3u.rs        playlist files (M3U8) read and written
+src/opus.rs       Opus, decoded by Windows; header.rs checks the numbers of a file before it is opened
 src/history.rs    the listening history: one line per song heard (history.tsv), damaged lines skipped, bounded
 src/recap.rs      the Recap's numbers: totals, top artists, songs and genres, busiest day and hour, streak (local time)
 src/taste.rs      "For you": the genres of your songs (Apple's search), your top genres (weighed by what you really

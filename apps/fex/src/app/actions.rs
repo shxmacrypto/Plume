@@ -1,19 +1,21 @@
 //! Ce que l'on fait aux fichiers et à la fenêtre : menus contextuels, renommer, supprimer, couper, copier,
 //! coller, nouveau dossier, propriétés, réglages. Les opérations elles-mêmes sont confiées au shell de Windows.
 
-use super::undo::Undo;
 use super::{
     App, EditKind, Id, LIST_TOP, ROW_H, i18n,
     model::{Location, Restore, leaf},
     search, search_order,
 };
+use super::{sheet::SheetKind, undo::Undo};
 use crate::{
     shell::{
         self,
         archive::{self, Failure, Format},
+        backups,
         integration::Classes,
         menu::{self, Menu, Picked},
         ops,
+        work::Work,
     },
     ui::{Cx, Mods, Pt, Window, rect},
 };
@@ -23,8 +25,7 @@ use fex_core::{
 };
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicBool},
-    time::Instant,
+    sync::{Arc, atomic::AtomicBool, mpsc},
 };
 
 /// Numéros de nos entrées de menu (au-dessus de ceux réservés au shell).
@@ -52,6 +53,8 @@ pub(super) mod cmd {
     pub const SORT_CREATED: u32 = 0x7056;
     pub const SORT_FOLDER: u32 = 0x7057;
     pub const CLEAR_FILTERS: u32 = 0x7058;
+    /// « Supprimer » d'une sélection de plusieurs dossiers (résultats de recherche), que Windows ne met pas au menu.
+    pub const DELETE: u32 = 0x7059;
     /// Filtres de date de modification puis de taille, dans l'ordre de `DATE_FILTERS` et `SIZE_FILTERS`.
     pub const DATE_FILTER: u32 = 0x7070;
     pub const SIZE_FILTER: u32 = 0x7080;
@@ -76,6 +79,8 @@ pub(super) mod cmd {
     pub const EDIT_ADDRESS: u32 = 0x701F;
     pub const COPY_ADDRESS: u32 = 0x7020;
     pub const OPEN_LOCATION: u32 = 0x7021;
+    /// Les versions gardées par Plume Backup.
+    pub const VERSIONS: u32 = 0x70F0;
     pub const EXTRACT_HERE: u32 = 0x7022;
     pub const EXTRACT_TO: u32 = 0x7023;
     pub const COMPRESS: u32 = 0x7024;
@@ -219,7 +224,16 @@ impl App {
             top.push((cmd::COMPRESS, s.compress.to_string()));
             top.push((cmd::COMPRESS_LOCKED, s.compress_password.to_string()));
         }
+        let backup = (paths.len() == 1 && it.drive.is_none()).then(|| backups::for_path(&first)).flatten();
+        if backup.is_some() {
+            top.push((cmd::VERSIONS, s.previous_versions.to_string()));
+        }
         top.push((cmd::COPY_PATH, s.copy_path.to_string()));
+        // plusieurs dossiers : Windows n'a pas de menu pour eux, nos entrées font le nécessaire
+        if menu::mixed(&paths) {
+            top.push((cmd::DELETE, s.delete.to_string()));
+            top.push((cmd::PROPERTIES, s.properties.to_string()));
+        }
         let cats = self.categories_menu();
         // « Supprimer » du menu de l'Explorateur : comme la touche Suppr (voir verb), Ctrl+Z doit pouvoir le reprendre
         let since = super::undo::filetime_now().saturating_sub(2 * 10_000_000);
@@ -250,6 +264,13 @@ impl App {
                 Picked::Own(cmd::UNPIN) => app.pin(first, false),
                 Picked::Own(cmd::COPY_PATH) => app.copy_paths(&paths),
                 Picked::Own(cmd::OPEN_LOCATION) => app.open_location(&first),
+                Picked::Own(cmd::VERSIONS) => {
+                    if let Some(e) = backup.and_then(|exe| backups::show(&exe, &first).err()) {
+                        app.toast(e.to_string());
+                    }
+                }
+                Picked::Own(cmd::DELETE) => app.verb("delete", extended),
+                Picked::Own(cmd::PROPERTIES) => app.verb("properties", false),
                 Picked::Rename => app.start_rename(),
                 Picked::Done(verb) => {
                     // vers la Corbeille (le menu étendu, Maj+clic droit, supprime pour de bon)
@@ -749,7 +770,14 @@ impl App {
         // ce que le collage va créer : les noms qui n'existent pas encore ici (un doublon renommé n'est pas suivi)
         let hwnd = self.win.hwnd;
         let moved = ops::clipboard_cut(hwnd);
-        let items: Vec<(PathBuf, PathBuf)> = ops::clipboard_files(hwnd)
+        let files = ops::clipboard_files(hwnd);
+        // pas de fichiers mais une image (une capture d'écran, une image copiée du navigateur) : elle devient un fichier
+        if files.is_empty()
+            && let Some(picture) = shell::clip_image::read(hwnd)
+        {
+            return self.paste_picture(&dir, &picture);
+        }
+        let items: Vec<(PathBuf, PathBuf)> = files
             .into_iter()
             .filter_map(|from| {
                 let to = dir.join(from.file_name()?);
@@ -766,6 +794,24 @@ impl App {
                 app.check_now()
             });
         });
+    }
+
+    /// Enregistre l'image du presse-papiers dans le dossier, sélectionnée, avec son nom ouvert à la saisie.
+    fn paste_picture(&mut self, dir: &Path, picture: &[u8]) {
+        let base = self.s.pasted_image;
+        let name = (1..).map(|n| if n == 1 { format!("{base}.png") } else { format!("{base} ({n}).png") }).find(|n| !dir.join(n).exists()).unwrap_or_default();
+        let to = dir.join(&name);
+        match shell::clip_image::save(&self.preview_wic(), picture, &to) {
+            Ok(()) => {
+                self.remember(Undo::Pasted { moved: false, items: vec![(PathBuf::new(), to)] });
+                let i = self.cur;
+                let tab = self.tab_mut();
+                tab.filter.clear();
+                tab.restore = Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: true });
+                self.load(i);
+            }
+            Err(e) => self.toast(e.to_string()),
+        }
     }
 
     pub(super) fn new_folder(&mut self) {
@@ -788,26 +834,25 @@ impl App {
 
     /// Lance un travail de fond sur le dossier `dir` ; à la fin, l'élément dont il renvoie le nom y est sélectionné.
     /// `asking` : l'archive en cours d'extraction, pour demander son mot de passe s'il manque ou s'il est faux.
-    fn job(&mut self, label: String, dir: PathBuf, asking: Option<(PathBuf, bool)>, work: impl FnOnce() -> Result<String, Failure> + Send + 'static) {
-        self.jobs += 1;
-        self.busy = Some((label, Instant::now()));
-        self.win.repaint();
+    fn job(&mut self, label: String, dir: PathBuf, asking: Option<(PathBuf, bool)>, work: impl FnOnce(&Work) -> Result<String, Failure> + Send + 'static) {
+        let (id, going) = self.begin(label, true);
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let result = work();
+            let awake = plume_ui::awake::pc("Plume FEx");
+            // ce qu'une extraction interrompue (panne, courant coupé) avait laissé ici
+            crate::shell::undo::quietly_to_bin(&archive::abandoned(&dir));
+            let result = work(&going);
+            drop((going, awake));
             sender.send(move |h, _| {
                 if let Some(app) = h.as_any().downcast_mut::<App>() {
-                    app.job_done(&dir, asking, result);
+                    app.job_done(id, &dir, asking, result);
                 }
             });
         });
     }
 
-    fn job_done(&mut self, dir: &Path, asking: Option<(PathBuf, bool)>, result: Result<String, Failure>) {
-        self.jobs = self.jobs.saturating_sub(1);
-        if self.jobs == 0 {
-            self.busy = None;
-        }
+    fn job_done(&mut self, id: u64, dir: &Path, asking: Option<(PathBuf, bool)>, result: Result<String, Failure>) {
+        self.end(id);
         match (result, asking) {
             (Ok(name), _) => {
                 if let Some(i) = self.tabs.iter().position(|t| t.loc.path() == Some(dir)) {
@@ -827,25 +872,36 @@ impl App {
             (Err(Failure::DamagedOrWrong), _) => self.toast(self.s.damaged_or_wrong.to_string()),
             (Err(Failure::WinRar(code)), _) => self.toast(self.s.fill(self.s.winrar_failed, &[&code.to_string()])),
             (Err(Failure::RarCreate(code)), _) => self.toast(self.s.fill(self.s.winrar_create_failed, &[&code.to_string()])),
+            (Err(Failure::Stopped), _) => self.toast(self.s.stopped.to_string()),
             (Err(Failure::Message(message)), _) => self.toast(message),
             (Err(_), None) => self.toast(self.s.pw_wrong.to_string()),
         }
         self.win.repaint();
     }
 
-    /// Extrait une archive à côté d'elle : dans un dossier à son nom, ou directement (sans rien écraser).
+    /// Extrait une archive à côté d'elle : dans un dossier à son nom, ou directement (des noms déjà pris : une question).
     pub(super) fn extract(&mut self, archive: PathBuf, to_folder: bool, password: Option<String>) {
         let Some(dir) = archive.parent().map(Path::to_path_buf) else { return };
         let name = leaf(&archive);
         let label = self.s.fill(self.s.extracting, &[&name]);
         let folder = ops::free_name(&dir, archive::stem(&name));
         let (d, a) = (dir.clone(), archive.clone());
-        self.job(label, dir, Some((archive, to_folder)), move || {
+        let sender = self.win.sender();
+        self.job(label, dir, Some((archive, to_folder)), move |work| {
             if to_folder {
-                archive::extract_new(&a, &d.join(&folder), password.as_deref()).map(|_| folder)
-            } else {
-                archive::extract_here(&a, &d, password.as_deref()).map(|_| name)
+                return archive::extract_new(&a, &d.join(&folder), password.as_deref(), work).map(|_| folder);
             }
+            // la fenêtre pose la question, ce fil attend la réponse
+            let ask = |names: Vec<String>| {
+                let (reply, answer) = mpsc::channel();
+                sender.send(move |h, _| {
+                    if let Some(app) = h.as_any().downcast_mut::<App>() {
+                        app.ask_in_turn(SheetKind::Taken { names, reply });
+                    }
+                });
+                answer.recv().ok()
+            };
+            archive::extract_here(&a, &d, password.as_deref(), work, ask).map(|_| name)
         });
     }
 
@@ -868,7 +924,7 @@ impl App {
         let Some((dir, names, out)) = Self::archive_plan(&paths, "zip") else { return };
         let label = self.s.fill(self.s.compressing, &[&out]);
         let d = dir.clone();
-        self.job(label, dir, None, move || archive::compress(&d.join(&out), &d, &names).map(|_| out).map_err(Failure::Message));
+        self.job(label, dir, None, move |work| archive::compress(&d.join(&out), &d, &names, work).map(|_| out));
     }
 
     /// Compresse des éléments d'un même dossier dans une archive protégée par mot de passe.
@@ -881,7 +937,7 @@ impl App {
         let Some((dir, names, out)) = Self::archive_plan(&paths, ext) else { return };
         let label = self.s.fill(self.s.compressing, &[&out]);
         let d = dir.clone();
-        self.job(label, dir, None, move || archive::compress_locked(&d.join(&out), &d, &names, &password, format).map(|_| out));
+        self.job(label, dir, None, move |work| archive::compress_locked(&d.join(&out), &d, &names, &password, format, work).map(|_| out));
     }
 
     // ───────────────────────── renommer ─────────────────────────
@@ -892,6 +948,10 @@ impl App {
         let tab = self.tab();
         if tab.stale || tab.loc == Location::ThisPc {
             return;
+        }
+        // plusieurs éléments : une boîte montre leurs nouveaux noms avant de les donner
+        if tab.sel_count > 1 && !matches!(tab.loc, Location::Remote { .. }) {
+            return self.ask_names();
         }
         let row = tab.focus.filter(|&f| f < tab.rows() && tab.item(f).sel).or_else(|| tab.selected_rows().first().copied());
         let Some(row) = row else { return };

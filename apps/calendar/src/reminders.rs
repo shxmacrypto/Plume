@@ -2,8 +2,10 @@
 //! last quarter of an hour it may have missed); how they are shown is the window's business.
 
 use crate::model::{Occ, Store, data_dir};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Due {
     pub cal: usize,
     pub ev: usize,
@@ -80,15 +82,19 @@ fn file() -> std::path::PathBuf {
     data_dir().join("reminders.json")
 }
 
-/// The last moment reminders were checked (to not ring twice after a restart).
-pub fn load_last() -> Option<i64> {
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(file()).ok()?).ok()?;
-    v["last"].as_i64()
+/// The last moment reminders were checked (to not ring twice after a restart), and the reminders put off until later.
+pub fn load_last() -> (Option<i64>, Vec<Due>) {
+    let Some(v) = std::fs::read(file()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return (None, Vec::new()) };
+    (v["last"].as_i64(), serde_json::from_value(v["snoozed"].clone()).unwrap_or_default())
 }
 
-pub fn save_last(t: i64) {
+pub fn save_last(t: i64, snoozed: &[Due]) {
     let _ = std::fs::create_dir_all(data_dir());
-    let _ = std::fs::write(file(), serde_json::json!({ "last": t }).to_string());
+    // through a temporary file: a torn file would lose the reminders missed while closed
+    let tmp = file().with_extension("tmp");
+    if std::fs::write(&tmp, serde_json::json!({ "last": t, "snoozed": snoozed }).to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, file());
+    }
 }
 
 #[cfg(test)]
@@ -100,6 +106,18 @@ mod tests {
         recur::RRule,
         tz::Zone,
     };
+
+    /// A reminder put off is still there after a restart; a file of an older version still reads.
+    #[test]
+    fn reminders_put_off_survive_a_restart() {
+        let d = Due { uid: "a".into(), title: "Call".into(), start: 1000, end: 2000, before: 600, at: 1300, color: "#22c55e".into(), ..Default::default() };
+        save_last(1200, std::slice::from_ref(&d));
+        assert_eq!(load_last(), (Some(1200), vec![d]));
+        std::fs::write(file(), r#"{"last":77}"#).unwrap();
+        assert_eq!(load_last(), (Some(77), vec![]));
+        std::fs::write(file(), "torn{").unwrap();
+        assert_eq!(load_last(), (None, vec![]));
+    }
 
     #[test]
     fn rings_once_at_the_right_time() {

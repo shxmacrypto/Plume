@@ -1,12 +1,17 @@
-//! The "more" button of an installed app's card (three dots) and its little menu: the app on the desktop, its start
-//! with Windows (for the apps that have one), its data folder. Drawn and closed like the list of languages.
+//! The menu of an installed app (the three dots of its tile, or a right click on it): its version, its update when one
+//! waits, Set as default, the app on the desktop, its start with Windows (for the apps that have one), its data folder,
+//! Remove.
 
 use crate::{
     apps::{self, ALL},
     pages::{autostart_core as core, i18n::fill, tr},
     ui::{Hub, Id},
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, PaintCx, Rect, m, rect};
+use plume_ui::{
+    Canvas, Cx, PaintCx, icons,
+    parts::{MenuItem, TITLE_H},
+    pt, rect,
+};
 
 /// A line of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,58 +92,47 @@ impl Hub {
         self.say(text, cx);
     }
 
-    /// The menu, under its button (above it when the room is below the list).
+    /// The menu, under its button (above it when the room is below), or where the right click was.
     pub fn paint_menu(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        if self.menu.is_none() {
-            return;
+        let Some(i) = self.menu else { return };
+        self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::MenuDim);
+        let (app, s) = (ALL[i], self.s);
+        let head = match &self.versions.installed[i] {
+            Some(v) => format!("{} {v}", app.name()),
+            None => app.name().to_string(),
+        };
+        let offer = self.app_offer(i);
+        let update = offer.as_ref().map(|o| format!("{} · {}", tr("Update"), o.version));
+        // an installer runs, or the app fetches its tools: nothing that touches its program
+        let held = self.installing() || self.defaulting.is_some();
+        let fetching = self.fetches[i].as_ref().is_some_and(|f| f.running());
+        let line = MenuItem::default();
+        let mut items = vec![(MenuItem { off: true, ..MenuItem::new(&head) }, Id::DialogDim), (line, Id::DialogDim)];
+        if let (Some(label), Some(o)) = (&update, &offer) {
+            items.push((MenuItem { icon: Some(&crate::frame::ic::UPDATE), off: !self.offer_ready(o), ..MenuItem::new(label) }, Id::AppUpdate(i)));
         }
-        let t = self.theme.clone();
-        let lines = self.menu_lines_now.clone();
-        let all = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(0.0));
-        self.hits.add(all, Id::MenuDim);
-        let line_h = 36.0;
-        let switch_w = 36.0 + 16.0;
-        let text_w = lines.iter().map(|l| c.text_width(l.label(), Font::Body)).fold(0.0, f32::max);
-        let has_switch = lines.iter().any(|l| matches!(l, Line::Start(_)));
-        let w = (text_w + 24.0 + 12.0 + if has_switch { switch_w } else { 0.0 }).max(200.0).min(cx.w - 16.0);
-        let h = line_h * lines.len() as f32 + 12.0;
+        if let Some(state) = self.defaults[i] {
+            let done = state == plume_defaults::State::Default;
+            items.push((MenuItem { icon: Some(&icons::STAR), ticked: done, off: done || held, ..MenuItem::new(s.set_default) }, Id::SetDefault(i)));
+        }
+        for (k, l) in self.menu_lines_now.iter().enumerate() {
+            let (icon, ticked) = match l {
+                Line::Desktop(_) => (&crate::frame::ic::DESKTOP, false),
+                Line::Start(on) => (&crate::frame::ic::START, *on),
+                Line::Data => (&icons::FOLDER, false),
+            };
+            items.push((MenuItem { icon: Some(icon), ticked, ..MenuItem::new(l.label()) }, Id::MenuLine(k)));
+        }
+        items.push((line, Id::DialogDim));
+        items.push((MenuItem { icon: Some(&icons::TRASH), danger: true, off: held || fetching, ..MenuItem::new(s.remove) }, Id::Remove(i)));
+        let list: Vec<MenuItem> = items.iter().map(|x| x.0).collect();
+        let (w, h) = c.menu_size(&list);
         let a = self.menu_anchor;
-        let below = a.bottom() + 6.0 + h <= self.view.bottom() || a.y - 6.0 - h < self.view.y;
-        let y = if below { a.bottom() + 6.0 } else { a.y - 6.0 - h };
-        let x = (a.right() - w).clamp(8.0, (cx.w - 8.0 - w).max(8.0));
-        let card = rect(x, y, w, h);
-        c.fill_round(card, 14.0, t.solid);
-        c.stroke_round(card, 14.0, t.ring, 1.0);
-        self.hits.add(card, Id::DialogDim);
-        for (k, line) in lines.iter().enumerate() {
-            let r = rect(card.x + 6.0, card.y + 6.0 + k as f32 * line_h, w - 12.0, line_h);
-            if self.hover == Some(Id::MenuLine(k)) {
-                c.fill_round(r, 8.0, t.fill2);
-            }
-            let tr_w = r.w - 24.0 - if matches!(line, Line::Start(_)) { switch_w } else { 0.0 };
-            c.text(line.label(), rect(r.x + 12.0, r.y, tr_w, r.h), Font::Body, t.t1, Align::Left);
-            if let Line::Start(on) = line {
-                // a small switch on the right, as in the apps
-                let pill = rect(r.right() - 12.0 - 36.0, r.y + (r.h - 20.0) / 2.0, 36.0, 20.0);
-                c.fill_round(pill, 10.0, if *on { t.accent } else { t.solid2.mix(t.t1, 0.18) });
-                c.fill_round(rect(if *on { pill.right() - 18.0 } else { pill.x + 2.0 }, pill.y + 2.0, 16.0, 16.0), 8.0, Color::hex(0xffffff));
-            }
-            self.hits.add(r, Id::MenuLine(k));
-        }
-    }
-
-    /// The three dots of the card of the app `i` (32 px high, like the other buttons); notes where the menu goes.
-    pub fn paint_more(&mut self, c: &mut Canvas, i: usize, r: Rect) {
-        let t = self.theme.clone();
-        let id = Id::More(i);
-        let (hot, open) = (self.hover == Some(id), self.menu == Some(i));
-        c.fill_round(r, r.h / 2.0, if hot || open { t.fill2 } else { t.fill });
-        c.glyph('\u{E712}', r, t.t1);
-        if r.y >= self.view.y && r.bottom() <= self.view.bottom() {
-            self.hits.add(r, id);
-        }
-        if open {
-            self.menu_anchor = r;
-        }
+        let at = match self.menu_at {
+            Some(p) => p,
+            None if a.bottom() + 4.0 + h <= cx.h - 8.0 => pt(a.right() - w, a.bottom() + 4.0),
+            None => pt(a.right() - w, (a.y - 4.0 - h).max(TITLE_H)),
+        };
+        self.menu_of(c, cx, at, &items);
     }
 }

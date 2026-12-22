@@ -1,7 +1,11 @@
 //! Le kit d'interface natif de Plume : fenêtre sans cadre, dessin Direct2D, texte DirectWrite,
 //! thème et icônes de Plume. Il ne sait rien de ce que l'application affiche : Plume FEx et Plume Mail l'utilisent.
 
+pub mod access;
+pub mod awake;
 pub mod canvas;
+pub mod colour;
+pub mod crash;
 pub mod dates;
 pub mod dialogs;
 pub mod edit;
@@ -12,6 +16,10 @@ pub mod glass;
 pub mod icons;
 pub mod lang;
 pub mod look;
+pub mod parts;
+pub mod program;
+pub mod recycle_bin;
+pub mod startup;
 pub mod theme;
 pub mod today;
 pub mod window;
@@ -21,6 +29,7 @@ pub use edit::EditStyle;
 pub use geom::{Color, Pt, Rect, pt, rect};
 pub use gfx::{Font, Gfx};
 pub use glass::{Frost, Look, Shape, ShapeLook};
+pub use parts::{Btn, Role, St, Tone};
 pub use theme::{Theme, m};
 pub use window::{Area, Button, Cursor, Cx, Event, Handler, Mods, PaintCx, Sender, Window};
 

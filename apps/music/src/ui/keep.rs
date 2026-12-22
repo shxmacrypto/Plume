@@ -95,6 +95,22 @@ impl App {
         self.cache_refresh(Some(if names.is_empty() { Job::Trim } else { Job::Drop(names) }));
     }
 
+    /// The other folders that grow with use, back under their limits (once a launch): the covers, animated covers and
+    /// lyrics of the library's songs stay (they are what plays offline).
+    pub fn folders_trim(&mut self) {
+        // the library could not be read: its songs are not known, so nothing is trimmed
+        if self.lib.frozen {
+            return;
+        }
+        let mut keep = cache::Keep::default();
+        for t in self.lib.tracks.values() {
+            keep.covers.extend(crate::art::source(t).map(|s| crate::art::cover_stem(&s)));
+            keep.motion.insert(crate::art::motion_stem(t));
+            keep.lyrics.insert(crate::lyrics::record_stem(&t.key));
+        }
+        cache::request(Job::Folders(Box::new(keep)));
+    }
+
     pub fn cache_clear(&mut self, cx: &mut Cx) {
         self.cache_cleared = true;
         self.cache_refresh(Some(Job::Clear));

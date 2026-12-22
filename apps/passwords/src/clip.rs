@@ -4,7 +4,7 @@
 
 use windows::{
     Win32::{
-        Foundation::{HANDLE, HWND},
+        Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
         System::{
             DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData},
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
@@ -35,12 +35,29 @@ fn put(fmt: u32, bytes: &[u8]) -> bool {
         let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else { return false };
         let p = GlobalLock(mem) as *mut u8;
         if p.is_null() {
+            let _ = GlobalFree(Some(mem));
             return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
         let _ = GlobalUnlock(mem);
-        // the clipboard owns the memory from now on
-        SetClipboardData(fmt, Some(HANDLE(mem.0))).is_ok()
+        // the clipboard owns the memory from now on, unless it refused it: then the copy is wiped and given back
+        if SetClipboardData(fmt, Some(HANDLE(mem.0))).is_ok() {
+            return true;
+        }
+        give_back(mem, bytes.len());
+        false
+    }
+}
+
+/// A block of ours the clipboard did not take: wiped, then freed.
+unsafe fn give_back(mem: HGLOBAL, len: usize) {
+    unsafe {
+        let p = GlobalLock(mem) as *mut u8;
+        if !p.is_null() {
+            std::ptr::write_bytes(p, 0, len);
+            let _ = GlobalUnlock(mem);
+        }
+        let _ = GlobalFree(Some(mem));
     }
 }
 
@@ -65,16 +82,33 @@ pub fn copy_secret(hwnd: HWND, text: &str) -> Option<u32> {
     ok.then(|| unsafe { GetClipboardSequenceNumber() })
 }
 
-/// Empties the clipboard if it still holds what we copied (sequence number `seq`). True if it was emptied.
-pub fn clear_if_ours(hwnd: HWND, seq: u32) -> bool {
-    if unsafe { GetClipboardSequenceNumber() } != seq || !open(hwnd) {
-        return false;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clear {
+    Done,
+    /// Something else was copied since: it is left alone.
+    NotOurs,
+    /// Another program holds the clipboard: to be tried again.
+    Held,
+}
+
+/// Empties the clipboard if it still holds what we copied (sequence number `seq`).
+pub fn clear_if_ours(hwnd: HWND, seq: u32) -> Clear {
+    if unsafe { GetClipboardSequenceNumber() } != seq {
+        return Clear::NotOurs;
+    }
+    if !open(hwnd) {
+        return Clear::Held;
     }
     unsafe {
-        let _ = EmptyClipboard();
+        // (copied between the two: not ours any more)
+        if GetClipboardSequenceNumber() != seq {
+            let _ = CloseClipboard();
+            return Clear::NotOurs;
+        }
+        let ok = EmptyClipboard().is_ok();
         let _ = CloseClipboard();
+        if ok { Clear::Done } else { Clear::Held }
     }
-    true
 }
 
 #[cfg(test)]
@@ -151,6 +185,13 @@ fn text(hwnd: HWND) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Without the clipboard open, Windows refuses the data: `put` says so (its block is then wiped and freed by
+    /// `give_back`). The clipboard itself is not touched.
+    #[test]
+    fn a_refused_copy_says_so() {
+        assert!(!put(CF_UNICODETEXT, &[b't', 0, 0, 0]));
+    }
+
     /// Touches the real clipboard, so it runs only when asked: PLUME_PASSWORDS_CLIPBOARD_TEST=1. The clipboard is
     /// saved first and given back exactly afterwards.
     #[test]
@@ -170,11 +211,11 @@ mod tests {
         let has = |name: &str| after.0.iter().any(|(f, b)| *f == format(name) && b.len() >= 4 && b[..4] == [0, 0, 0, 0]);
         let marks = [has("ExcludeClipboardContentFromMonitorProcessing"), has("CanIncludeInClipboardHistory"), has("CanUploadToCloudClipboard")];
         let same_text = text(hwnd).as_deref() == Some(secret);
-        let cleared = clear_if_ours(hwnd, seq);
+        let cleared = clear_if_ours(hwnd, seq) == Clear::Done;
         let empty = text(hwnd).is_none();
         // a newer copy is not ours: left alone
         let seq2 = copy_secret(hwnd, secret).unwrap();
-        let left = !clear_if_ours(hwnd, seq2.wrapping_sub(1));
+        let left = clear_if_ours(hwnd, seq2.wrapping_sub(1)) == Clear::NotOurs;
         assert!(restore(hwnd, &before));
         let back = snapshot(hwnd).unwrap();
         unsafe {

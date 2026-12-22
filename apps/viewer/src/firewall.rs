@@ -9,8 +9,8 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, VARIANT_FALSE, VARIANT_TRUE},
         NetworkManagement::WindowsFirewall::{
-            INetFwPolicy2, INetFwRule, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK, NET_FW_IP_PROTOCOL_ANY, NET_FW_PROFILE_TYPE2, NET_FW_PROFILE2_ALL,
-            NET_FW_RULE_DIR_IN, NetFwPolicy2, NetFwRule,
+            INetFwPolicy2, INetFwRule, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK, NET_FW_PROFILE_TYPE2, NET_FW_PROFILE2_ALL, NET_FW_RULE_DIR_IN, NetFwPolicy2,
+            NetFwRule,
         },
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IDispatch},
@@ -25,6 +25,9 @@ use windows::{
     },
     core::{BSTR, HSTRING, Interface, PCWSTR, w},
 };
+
+/// The rule lets in UDP only: the sessions' WebRTC socket is the one thing that listens (the relay link goes out).
+const PROTOCOL_UDP: i32 = 17;
 
 /// The name of the rule Plume Viewer adds.
 const RULE: &str = "Plume Viewer";
@@ -158,7 +161,7 @@ pub fn apply(allow: bool) -> i32 {
         let ok = rule.SetName(&BSTR::from(RULE)).is_ok()
             && rule.SetDescription(&BSTR::from("Lets phones on your network reach Plume Viewer directly (added by Plume Viewer, removed with it).")).is_ok()
             && rule.SetApplicationName(&BSTR::from(me.as_str())).is_ok()
-            && rule.SetProtocol(NET_FW_IP_PROTOCOL_ANY.0).is_ok()
+            && rule.SetProtocol(PROTOCOL_UDP).is_ok()
             && rule.SetDirection(NET_FW_RULE_DIR_IN).is_ok()
             && rule.SetAction(NET_FW_ACTION_ALLOW).is_ok()
             && rule.SetProfiles(NET_FW_PROFILE2_ALL.0).is_ok()

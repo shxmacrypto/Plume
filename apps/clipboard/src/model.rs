@@ -4,12 +4,14 @@ use crate::{
     clip::{self, Put},
     detect,
     hotkey::{self, Hotkey},
-    image, input,
+    image, input, ocr,
+    origin::{self, Origin},
     settings::Settings,
-    store::{self, Item, Kind, Store},
+    store::{self, Entry, Item, Kind, Store, Together},
+    transform::Change,
 };
 use plume_ui::{Color, Theme, Window};
-use std::path::PathBuf;
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 use windows::Win32::Foundation::HWND;
 
 /// Timers of the main window.
@@ -18,6 +20,7 @@ pub const PRUNE: usize = 2;
 pub const RETRY: usize = 3;
 pub const TOAST: usize = 4;
 pub const REVEAL: usize = 5;
+pub const CHECK: usize = 6;
 
 /// Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else
 /// Plume Web's, else Windows' (`plume_ui::look`).
@@ -38,12 +41,39 @@ pub fn theme_for(set: &Settings) -> Theme {
     Theme::new(dark, plume_ui::look::accent(Some(Color::hex(ACCENT))))
 }
 
+/// An item deleted, kept until the next one is, to bring it back.
+struct Removed {
+    pos: usize,
+    item: Item,
+    images: Option<(Vec<u8>, Vec<u8>)>,
+    at: std::time::Instant,
+}
+
+/// Why a picture is not kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// Larger than the setting allows.
+    TooLarge,
+    /// It could not be written (a full disk).
+    NotSaved,
+}
+
+/// How long an item deleted can be brought back.
+const UNDO_SECS: u64 = 60;
+
 pub struct Model {
     pub dir: PathBuf,
     pub store: Store,
     pub set: Settings,
     pub theme: Theme,
     pub dirty: bool,
+    /// Something could not be written: said in the window and by the icon, and tried again.
+    pub unsaved: bool,
+    /// Settings not on the disk yet; a history that cannot be written at all this time.
+    settings_left: bool,
+    refused: bool,
+    /// The picture whose text is being read.
+    pub reading: Option<u64>,
     /// Writes the history on its own thread.
     pub saver: store::Saver,
     /// Grows at each change of the history: the windows rebuild their lists.
@@ -56,6 +86,10 @@ pub struct Model {
     pub hotkey_ok: bool,
     pub main: Option<Window>,
     pub panel: Option<Window>,
+    /// The programs copied from, as they are shown (by file name).
+    origins: RefCell<HashMap<String, Origin>>,
+    /// The last item deleted: its place, the item, its picture and thumbnail.
+    removed: Option<Removed>,
     /// What happened, for the test socket.
     pub log: Vec<String>,
 }
@@ -72,6 +106,10 @@ impl Model {
         let theme = theme_for(&set);
         Model {
             dirty: !removed.is_empty(),
+            unsaved: false,
+            settings_left: false,
+            refused: false,
+            reading: None,
             saver: store::Saver::start(),
             dir,
             store,
@@ -84,6 +122,8 @@ impl Model {
             hotkey_ok: false,
             main: None,
             panel: None,
+            origins: RefCell::default(),
+            removed: None,
             log: Vec::new(),
         }
     }
@@ -92,6 +132,49 @@ impl Model {
         self.log.push(s.into());
         if self.log.len() > 200 {
             self.log.remove(0);
+        }
+    }
+
+    /// The real name and the icon of the program `exe`. The first time they are read on a thread, and both windows are
+    /// drawn again when they are there.
+    pub fn origin(&self, exe: &str) -> Origin {
+        if exe.is_empty() {
+            return Origin::default();
+        }
+        let key = exe.to_lowercase();
+        if let Some(o) = self.origins.borrow().get(&key) {
+            return o.clone();
+        }
+        let o = Origin { name: origin::plain_name(exe), icon: None };
+        // (the first image is drawn before the windows are known here: nothing is kept then, so that they are read later)
+        if self.main.is_none() {
+            return o;
+        }
+        self.origins.borrow_mut().insert(key.clone(), o.clone());
+        let path = self.store.apps.get(&key).map(PathBuf::from);
+        if let Some(sender) = self.main.map(|m| m.sender()) {
+            std::thread::spawn(move || {
+                image::init_thread();
+                let (name, icon) = origin::read(&key, path);
+                sender.send(move |h, cx| {
+                    if let Some(a) = crate::ui::with_app(h) {
+                        let m = a.model.borrow();
+                        m.origins.borrow_mut().insert(key, Origin { name, icon: icon.map(Rc::new) });
+                        if let Some(p) = m.panel {
+                            p.repaint();
+                        }
+                        cx.repaint();
+                    }
+                });
+            });
+        }
+        o
+    }
+
+    /// A copy came from the program at `path`: its name and icon are read there.
+    pub fn seen_app(&mut self, exe: &str, path: &str) {
+        if !exe.is_empty() && !path.is_empty() && self.store.apps.insert(exe.to_string(), path.to_string()).as_deref() != Some(path) {
+            self.origins.borrow_mut().remove(exe);
         }
     }
 
@@ -114,9 +197,28 @@ impl Model {
 
     /// Saves the history if it changed (or if the last write failed), on the saver's thread.
     pub fn save(&mut self) {
-        if (self.dirty || self.saver.failed()) && self.saver.save(&self.store, &self.dir, self.set.encrypt) {
-            self.dirty = false;
+        if self.settings_left {
+            self.save_settings();
         }
+        if self.dirty || self.saver.failed() {
+            self.refused = !self.saver.save(&self.store, &self.dir, self.set.encrypt);
+            self.dirty = self.refused;
+        }
+    }
+
+    /// A moment after a save: whether something is still not on the disk (it is then tried again a little later). None
+    /// if that is not known yet.
+    pub fn check_saved(&mut self) -> Option<bool> {
+        if self.saver.busy() {
+            return None;
+        }
+        self.unsaved = self.refused || self.settings_left || self.saver.failed();
+        if self.unsaved
+            && let Some(m) = self.main
+        {
+            m.timer(SAVE, Some(10_000));
+        }
+        Some(self.unsaved)
     }
 
     /// At quit, or when Windows ends the session: saved, and waited for until it is on disk.
@@ -125,8 +227,13 @@ impl Model {
         self.saver.flush();
     }
 
-    pub fn save_settings(&self) {
-        self.set.save(&self.dir);
+    pub fn save_settings(&mut self) {
+        self.settings_left = !self.set.save(&self.dir);
+        if self.settings_left
+            && let Some(m) = self.main
+        {
+            m.timer(SAVE, Some(1200));
+        }
     }
 
     /// Registers the shortcut of the settings (or the test's); false if another app already has it.
@@ -154,6 +261,10 @@ impl Model {
 
     /// Applies the limits now (items, days, sensitive items' short life). Returns whether anything went.
     pub fn prune_now(&mut self) -> bool {
+        // (something deleted does not stay in memory)
+        if !self.can_undo() {
+            self.removed = None;
+        }
         let removed = self.store.prune(self.set.max_items as usize, self.set.days, self.set.secret_secs(), store::now());
         for it in &removed {
             store::delete_image(&self.dir, it.id);
@@ -190,6 +301,7 @@ impl Model {
 
     /// Removes every sensitive item ("Clear sensitive items").
     pub fn clear_secrets(&mut self) -> usize {
+        self.removed = None;
         let n = self.store.clear_secrets().len();
         self.note(format!("cleared {n} sensitive"));
         self.changed();
@@ -199,7 +311,7 @@ impl Model {
     /// The kinds to hide changed: every text is looked at again.
     pub fn reclassify(&mut self) {
         let want = self.set.wanted();
-        if self.store.reclassify(|t| detect::detect(t, want)) {
+        if self.store.reclassify(store::now(), |t| detect::detect(t, want)) {
             self.changed();
         }
     }
@@ -210,32 +322,67 @@ impl Model {
         id
     }
 
-    /// A picture already turned into PNG (by a worker thread). None if it is larger than the setting allows.
-    pub fn add_image(&mut self, w: u32, h: u32, hash: u64, png: &[u8], thumb: &[u8], app: &str) -> Option<u64> {
+    /// A picture already turned into PNG (by a worker thread).
+    pub fn add_image(&mut self, w: u32, h: u32, hash: u64, png: &[u8], thumb: &[u8], app: &str) -> Result<u64, NotKept> {
         if png.len() as u64 > self.set.max_image_mb as u64 * 1024 * 1024 {
             self.note(format!("skipped picture: {} bytes", png.len()));
-            return None;
+            return Err(NotKept::TooLarge);
         }
         let it = Item { app: app.to_string(), ..Item::image(w, h, hash, png.len() as u64) };
         let (id, fresh) = self.store.add(it, store::now());
         if fresh {
             let enc = self.set.encrypt;
-            store::write_image(&self.dir, id, false, png, enc);
-            store::write_image(&self.dir, id, true, thumb, enc);
+            if !store::write_image(&self.dir, id, false, png, enc) || !store::write_image(&self.dir, id, true, thumb, enc) {
+                // (a line that could never be pasted is not shown)
+                store::delete_image(&self.dir, id);
+                self.store.remove(id);
+                self.note("picture not saved");
+                return Err(NotKept::NotSaved);
+            }
         }
         self.added(id, fresh, "image");
-        Some(id)
+        Ok(id)
     }
 
     pub fn remove(&mut self, id: u64) {
-        if self.store.remove(id).is_some() {
+        let pos = self.store.items.iter().position(|i| i.id == id).unwrap_or(0);
+        if let Some(item) = self.store.remove(id) {
+            let images =
+                (item.kind == Kind::Image).then(|| Some((store::read_image(&self.dir, id, false)?, store::read_image(&self.dir, id, true)?))).flatten();
             store::delete_image(&self.dir, id);
+            // (a picture that cannot be read again cannot be brought back)
+            self.removed = (item.kind != Kind::Image || images.is_some()).then_some(Removed { pos, item, images, at: std::time::Instant::now() });
             self.note(format!("removed #{id}"));
             self.changed();
         }
     }
 
+    /// Something deleted can be brought back.
+    pub fn can_undo(&self) -> bool {
+        self.removed.as_ref().is_some_and(|r| r.at.elapsed().as_secs() < UNDO_SECS)
+    }
+
+    /// Brings back the last item deleted, where it was. Returns its id.
+    pub fn undo_remove(&mut self) -> Option<u64> {
+        if !self.can_undo() {
+            return None;
+        }
+        let r = self.removed.take()?;
+        let id = r.item.id;
+        if let Some((full, thumb)) = &r.images {
+            let enc = self.set.encrypt;
+            if !store::write_image(&self.dir, id, false, full, enc) || !store::write_image(&self.dir, id, true, thumb, enc) {
+                return None;
+            }
+        }
+        self.store.restore(r.pos, r.item);
+        self.note(format!("brought back #{id}"));
+        self.changed();
+        self.store.get(id).map(|i| i.id)
+    }
+
     pub fn clear(&mut self) {
+        self.removed = None;
         for it in self.store.clear() {
             store::delete_image(&self.dir, it.id);
         }
@@ -317,9 +464,86 @@ impl Model {
         self.write(&put, &what, it.secret.is_some())
     }
 
+    /// Puts an item on the clipboard in another form. The history keeps it as it was copied.
+    pub fn put_changed(&mut self, id: u64, change: Change) -> bool {
+        let Some(it) = self.store.get(id) else { return false };
+        let Some(text) = change.apply(&it.text, plume_ui::lang::current()) else { return false };
+        let secret = it.secret.is_some();
+        let what = format!("#{id} {change:?} [fnv {:016x}]", store::hash(Kind::Text, text.as_bytes()));
+        let ok = self.write(&Put::Text { text: &text, html: None, rtf: None }, &what, secret);
+        if ok {
+            self.store.touch(id, store::now());
+            self.changed();
+        }
+        ok
+    }
+
+    /// Opens a link in the browser, or the folder of copied files with the first of them selected.
+    pub fn open_item(&self, id: u64) -> bool {
+        let Some(it) = self.store.get(id).filter(|i| i.can_open()) else { return false };
+        let target = if it.kind == Kind::Files { it.files.first().cloned() } else { it.address() }.unwrap_or_default();
+        // (tests: only written down)
+        if input::log_fake(&format!("open {target}")) {
+            return true;
+        }
+        if it.kind == Kind::Files {
+            let path = std::path::Path::new(&target);
+            return path.exists() && {
+                plume_ui::folder::show(path);
+                true
+            };
+        }
+        self.main.is_some_and(|w| w.open(&target))
+    }
+
     pub fn put_snippet(&mut self, id: u64) -> bool {
         let Some(s) = self.store.snippet(id).cloned() else { return false };
         self.write(&Put::Text { text: &s.text, html: None, rtf: None }, &format!("snippet {}", s.trigger), false)
+    }
+
+    /// Several lines of the panel at once, one under the other.
+    pub fn put_together(&mut self, lines: &[Entry]) -> bool {
+        let n = lines.len();
+        match self.store.together(lines) {
+            Some(Together::Files(list)) => self.write(&Put::Files(&list), &format!("{n} together: {} files", list.len()), false),
+            Some(Together::Text { text, secret }) => {
+                let what = format!("{n} together [fnv {:016x}]", store::hash(Kind::Text, text.as_bytes()));
+                self.write(&Put::Text { text: &text, html: None, rtf: None }, &what, secret)
+            }
+            None => false,
+        }
+    }
+
+    /// Starts to read the text of a picture, on a thread: the main window gets it (`App::text_read`). False if there is
+    /// nothing to read, or one is being read already.
+    pub fn read_picture(&mut self, id: u64) -> bool {
+        let Some(main) = self.main else { return false };
+        if self.reading.is_some() || self.store.get(id).is_none_or(|i| i.kind != Kind::Image) {
+            return false;
+        }
+        self.reading = Some(id);
+        let (dir, sender) = (self.dir.clone(), main.sender());
+        std::thread::spawn(move || {
+            image::init_thread();
+            let read = store::read_image(&dir, id, false).and_then(|p| image::decode(&p)).ok_or(ocr::Failure::Failed).and_then(|b| ocr::read(&b));
+            sender.send(move |h, cx| {
+                if let Some(a) = crate::ui::with_app(h) {
+                    a.text_read(id, read, cx);
+                }
+            });
+        });
+        true
+    }
+
+    /// The text read in the picture `id`, on the clipboard; and in the history, unless nothing is kept now (paused), or
+    /// it is sensitive and those are never kept. Whether it is on the clipboard, and its item.
+    pub fn take_text(&mut self, id: u64, text: String) -> (bool, Option<u64>) {
+        let app = self.store.get(id).map(|i| i.app.clone()).unwrap_or_default();
+        let kept = if self.set.paused { None } else { self.add_text(text.clone(), None, None, &app) };
+        match kept {
+            Some(id) => (self.put(id, true), Some(id)),
+            None => (self.write(&Put::Text { text: &text, html: None, rtf: None }, "the text of a picture", true), None),
+        }
     }
 
     /// The encryption setting changed: the history and its pictures are written again the new way.

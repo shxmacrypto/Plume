@@ -13,6 +13,9 @@ pub enum Trouble {
     TimedOut(String),
     /// La connexion s'est coupée.
     Dropped(String),
+    /// The connection was cut after the whole message had been given: the server may have taken it. Sending it again
+    /// could deliver it twice, so nothing does that alone.
+    MaybeSent(String),
     /// Le certificat du serveur n'est pas accepté : rien ne lui a été dit.
     Certificate(String, CertWhy),
     /// Le chiffrement n'a pas pu se faire (le port attend peut-être une autre façon de commencer).

@@ -11,8 +11,14 @@ sees the screen and uses the mouse and the keyboard. Nothing to install on the p
 - **Fast**: only the parts of the screen that change are sent (256 px tiles, JPEG made by Windows), straight from the PC
   to the phone. Each frame is acknowledged, so a slow network gets fewer images instead of a growing delay.
 - **Touch made for a PC**: tap to click, long press for a right-click, drag to drag, two fingers to zoom or scroll,
-  the phone's keyboard to type (any language, accents included), plus Windows key, Esc and full screen.
-- **From a computer too**: in a browser, the mouse, the wheel and the keys work as on the PC itself.
+  the phone's keyboard to type (any language, accents included), a bar of special keys (Ctrl, Alt, Shift, Windows, Esc,
+  arrows, F1 to F12) and full screen.
+- **From a computer too**: in a browser, the mouse, the wheel and the keys work as on the PC itself, whatever the two
+  keyboard layouts are.
+- **Copy and paste between the two**, once the person at the PC says yes (texts only; what a password manager copies
+  stays on the PC).
+- **It comes back by itself** when the phone changes network or sleeps: the same device has three minutes, and nobody is
+  asked again. The PC stays awake during a session.
 - **Permanent password** (optional): for your own devices, connect without anyone accepting. Plume Viewer then keeps
   running near the clock when its window is closed, and can start with Windows.
 - **Control another PC**: *Open the viewer* opens the viewer page; type the other PC's ID and code.
@@ -42,6 +48,8 @@ are dropped.
 
 - The **main screen** is shown first. On a PC with several screens the viewer's bar gets a **Next screen** button
   (it shows which one, as "1/2"): each tap moves to the next screen, and back to the first after the last.
+- The lock screen and Windows' administrator questions (UAC) can be neither shown nor controlled: the phone says so and
+  waits.
 - Windows does not let a program control windows run **as administrator** (UAC prompts, some installers): they are
   visible but do not take clicks, unless Plume Viewer itself runs as administrator.
 - Some networks (mobile data with shared addresses, strict company networks) block direct links between devices.
@@ -53,11 +61,13 @@ are dropped.
 ```
 src/main.rs      start, single instance, the icon near the clock, --background, --unregister
 src/ui.rs        the window: ID, code, QR, password, accept prompt, session banner
-src/gate.rs      who may connect: challenge, signatures, accept, lock after failures
+src/gate.rs      who may connect: challenge, signatures, accept, lock after failures, coming back after a cut
 src/relay.rs     the WebSocket to the relay (reconnects by itself)
 src/rtc.rs       a session: WebRTC data channels (str0m), STUN, frame pacing
 src/capture.rs   the screen: Desktop Duplication (GDI fallback), changed tiles, JPEG
+src/net.rs       the addresses of this PC offered to the phone
 src/input.rs     the viewer's mouse, wheel, keys and text, played with SendInput
+src/clip.rs      the clipboard, once allowed
 src/crypto.rs    keys, signatures, DPAPI
 relay/           the Cloudflare Worker and the viewer page (see relay/README.md)
 ```
@@ -65,7 +75,7 @@ relay/           the Cloudflare Worker and the viewer page (see relay/README.md)
 ## Tests
 
 ```
-cargo test -p plume-viewer                                      # 23 unit tests (one captures the real screens)
+cargo test -p plume-viewer                                      # 48 unit tests (one captures the real screens)
 cd relay && npm run dev  &&  node test/relay.test.mjs            # 19 relay checks (more in relay/README.md)
 cargo build --profile fast -p plume-viewer --features test-hook  # build driven by a test socket
 ```

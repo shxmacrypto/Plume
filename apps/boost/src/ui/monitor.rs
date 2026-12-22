@@ -2,12 +2,16 @@
 //! last two minutes of the graphics card and the processor as graphs. It reads what Plume Boost already reads; it
 //! puts nothing inside games, so it has no frame counter (see the Graphics page for why).
 
-use super::Pal;
+use super::{Pal, draw};
 use crate::{
     i18n::tf,
     live::{HISTORY, Live},
 };
-use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Window, rect, window};
+use plume_ui::{
+    Align, Area, Btn, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, St, Window, icons,
+    parts::{Word, word},
+    rect, window,
+};
 use std::{any::Any, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,21 +73,7 @@ impl Monitor {
         c.text(&value, rect(x + w * 0.4, y, w * 0.6, 18.0), Font::SmallBold, p.t1, Align::Right);
         let g = rect(x, y + 20.0, w, h - 24.0);
         c.fill_round(g, 8.0, p.fill);
-        let n = HISTORY as f32;
-        let bw = g.w / n;
-        let top = data.iter().copied().filter(|v| v.is_finite()).fold(max, f32::max).max(1.0);
-        let start = HISTORY.saturating_sub(data.len());
-        for (i, v) in data.iter().enumerate() {
-            if !v.is_finite() {
-                continue;
-            }
-            let k = (v / top).clamp(0.0, 1.0);
-            let bh = (g.h - 4.0) * k;
-            let bx = g.x + (start + i) as f32 * bw;
-            c.fill(rect(bx, g.bottom() - 2.0 - bh, bw + 0.3, bh), color.fade(0.28));
-            c.fill(rect(bx, g.bottom() - 2.0 - bh, bw + 0.3, 1.6), color);
-        }
-        if data.iter().all(|v| !v.is_finite()) {
+        if !draw::graph(c, g.inset_xy(0.0, 3.0), data, HISTORY, max, color) {
             c.text(tf("not reported by the driver", "non fourni par le pilote"), g, Font::Small, p.t4, Align::Center);
         }
     }
@@ -93,15 +83,14 @@ impl Handler for Monitor {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.hits.clear();
         let p = self.pal.clone();
+        c.skin(&p.skin);
         c.clear(p.bg);
         let (w, h) = (cx.w, cx.h);
         // title bar
         c.text(tf("Monitor", "Moniteur"), rect(14.0, 0.0, w - 60.0, 34.0), Font::BodyBold, p.t1, Align::Left);
-        let close = rect(w - 40.0, 2.0, 34.0, 30.0);
-        if self.hover == Some(Hit::Close) {
-            c.fill_round(close, 8.0, p.close_hover);
-        }
-        c.glyph('\u{E8BB}', close, if self.hover == Some(Hit::Close) { Color::hex(0xffffff) } else { p.t2 });
+        let close = rect(w - 36.0, 3.0, 28.0, 28.0);
+        let hot = self.hover == Some(Hit::Close);
+        c.btn(close, &Btn::round(&icons::CLOSE, word(Word::Close)), St::new(hot, false), &Hit::Close);
         self.hits.add(close, Hit::Close);
         let l = &self.live;
         let hst = &l.hist;
@@ -150,7 +139,7 @@ impl Handler for Monitor {
             tf("Last 2 minutes · no in-game counter, nothing injected", "2 dernières minutes · pas de compteur en jeu, rien d'injecté"),
             rect(x, h - 24.0, gw, 18.0),
             Font::Small,
-            p.t4,
+            p.t3,
             Align::Left,
         );
     }

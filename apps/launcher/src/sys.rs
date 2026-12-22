@@ -4,7 +4,7 @@
 
 use std::{
     cell::Cell,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -17,12 +17,7 @@ use windows::{
             Dwm::{DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute},
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
         },
-        System::{
-            LibraryLoader::GetModuleHandleW,
-            Registry::{
-                HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW, RegSetValueExW,
-            },
-        },
+        System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey},
@@ -70,14 +65,63 @@ pub fn test_note(s: &str) {
 
 // ───────────────────────── opening ─────────────────────────
 
-/// Opens a file, a shortcut, an app of the Apps folder, a settings page or a web address.
-pub fn open(target: &str) -> bool {
+fn shell(verb: PCWSTR, target: &str) -> bool {
     if test_mode() {
-        note(format!("open {target}"));
+        note(format!("{} {target}", unsafe { verb.to_string() }.unwrap_or_default()));
         return true;
     }
     let wide = HSTRING::from(target);
-    unsafe { ShellExecuteW(None, w!("open"), &wide, None, None, SW_SHOWNORMAL).0 as usize > 32 }
+    let folder = start_folder(target).map(|p| HSTRING::from(p.as_os_str()));
+    let folder = folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr()));
+    unsafe { ShellExecuteW(None, verb, &wide, None, folder, SW_SHOWNORMAL).0 as usize > 32 }
+}
+
+/// The folder a program works in when it starts: a file's own folder, as when it is opened from a folder's window; the
+/// person's folder for the shortcut of an app (Windows prefers the one written in the shortcut) and for an app of the
+/// Store. Never the launcher's own.
+fn start_folder(target: &str) -> Option<PathBuf> {
+    let on_disk = target.as_bytes().get(1) == Some(&b':') || target.starts_with(r"\\");
+    if on_disk && !target.to_lowercase().ends_with(".lnk") {
+        return Path::new(target).parent().map(Path::to_path_buf);
+    }
+    (on_disk || target.starts_with("shell:")).then(|| std::env::var_os("USERPROFILE").map(PathBuf::from)).flatten()
+}
+
+/// Opens a file, a shortcut, an app of the Apps folder, a settings page or a web address.
+pub fn open(target: &str) -> bool {
+    shell(w!("open"), target)
+}
+
+/// Starts a program or a shortcut as administrator (Windows asks first).
+pub fn run_as_admin(target: &str) -> bool {
+    shell(w!("runas"), target)
+}
+
+/// Windows' "Open with" for a file.
+pub fn open_with(target: &str) -> bool {
+    shell(w!("openas"), target)
+}
+
+/// What a shortcut opens (None: not a shortcut, or one that opens no file).
+pub fn link_target(path: &str) -> Option<String> {
+    use windows::{
+        Win32::{
+            System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ},
+            UI::Shell::{IShellLinkW, ShellLink},
+        },
+        core::Interface,
+    };
+    if !path.to_lowercase().ends_with(".lnk") {
+        return None;
+    }
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(path), STGM_READ).ok()?;
+        let mut buf = [0u16; 1024];
+        link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
+        let s = String::from_utf16_lossy(&buf[..buf.iter().position(|c| *c == 0).unwrap_or(buf.len())]);
+        (!s.is_empty()).then_some(s)
+    }
 }
 
 /// Shows a file or folder selected in its folder.
@@ -226,6 +270,43 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
     }
 }
 
+/// The keys Windows' text field keeps for itself (the right arrow at the end of the text, Page Up and Down, Ctrl with
+/// a letter, the menu key): the box sees them first, and the field has those it does nothing with.
+unsafe extern "system" fn field_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_RETURN, VK_TAB, VK_UP};
+    const EM_GETSEL: u32 = 0x00B0;
+    thread_local!(static MUTE: Cell<bool> = const { Cell::new(false) });
+    unsafe {
+        let vk = wp.0 as u16;
+        if msg == WM_KEYDOWN && ![VK_RETURN.0, VK_ESCAPE.0, VK_TAB.0, VK_UP.0, VK_DOWN.0].contains(&vk) {
+            let mods = plume_ui::window::mods_for(vk);
+            let (mut a, mut b) = (0u32, 0u32);
+            SendMessageW(h, EM_GETSEL, Some(WPARAM(&mut a as *mut u32 as usize)), Some(LPARAM(&mut b as *mut u32 as isize)));
+            let end = a == b && b as i32 >= GetWindowTextLengthW(h);
+            let done =
+                GetParent(h).ok().and_then(|p| plume_ui::Window { hwnd: p }.with(|a, cx| crate::ui::with_app(a).is_some_and(|a| a.on_key(vk, mods, end, cx))));
+            MUTE.with(|m| m.set(done == Some(true)));
+            if done == Some(true) {
+                return LRESULT(0);
+            }
+        }
+        // (the letter of a key just used: "Ctrl+Shift+C" must not copy the field too)
+        if msg == WM_CHAR && MUTE.with(|m| m.replace(false)) {
+            return LRESULT(0);
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+/// The box sees the keys of its text field (once shown).
+pub fn watch_field(hwnd: HWND) {
+    unsafe {
+        if let Ok(edit) = GetWindow(hwnd, GW_CHILD) {
+            let _ = SetWindowSubclass(edit, Some(field_proc), 77, 0);
+        }
+    }
+}
+
 /// Turns a window of the kit into the floating box: no frame, no taskbar button, above the others, rounded
 /// corners and the shadow of Windows 11; and it stays hidden until `place` shows it.
 pub fn make_popup(hwnd: HWND) {
@@ -246,6 +327,12 @@ pub fn cloak(hwnd: HWND, on: bool) {
     }
 }
 
+/// Where the mouse is on the screen.
+pub fn mouse() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.is_ok().then_some((p.x, p.y))
+}
+
 /// The work area (pixels) and scale of the screen under the mouse.
 pub fn screen_under_mouse() -> (RECT, f32) {
     unsafe {
@@ -260,8 +347,15 @@ pub fn screen_under_mouse() -> (RECT, f32) {
     }
 }
 
-/// Places the box (size in DIP) centered on the screen under the mouse, a fifth of the way down, and shows it.
-pub fn place(hwnd: HWND, w: f32, h: f32, activate: bool) {
+/// The height of the work area under the mouse, in DIP of the box.
+pub fn room() -> f32 {
+    let (work, scale) = screen_under_mouse();
+    (work.bottom - work.top) as f32 / (scale * plume_ui::window::zoom()).max(0.1)
+}
+
+/// Places the box (size in DIP) centered on the screen under the mouse, `top` under the top of its work area, and shows
+/// it.
+pub fn place(hwnd: HWND, w: f32, h: f32, top: f32, activate: bool) {
     MAY_SHOW.with(|m| m.set(true));
     unsafe {
         let (work, scale) = screen_under_mouse();
@@ -270,7 +364,7 @@ pub fn place(hwnd: HWND, w: f32, h: f32, activate: bool) {
         let put = |scale: f32, flags: SET_WINDOW_POS_FLAGS| {
             let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
             let x = work.left + (work.right - work.left - pw) / 2;
-            let y = work.top + (work.bottom - work.top) / 5;
+            let y = work.top + (top * scale).round() as i32;
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, pw, ph, flags);
         };
         put(scale, SWP_NOACTIVATE);
@@ -389,38 +483,33 @@ fn run_key() -> String {
     if test_mode() {
         return r"Software\Plume\LauncherTestRun".into();
     }
-    r"Software\Microsoft\Windows\CurrentVersion\Run".to_string()
+    plume_ui::startup::RUN.to_string()
 }
 const RUN_VALUE: &str = "Plume Launcher";
 
 pub fn autostart() -> bool {
-    let mut size = 0u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(RUN_VALUE), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok() }
+    plume_ui::startup::on(&run_key(), RUN_VALUE)
 }
 
 pub fn set_autostart(on: bool) -> bool {
-    unsafe {
-        if !on {
-            let r = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), &HSTRING::from(RUN_VALUE));
-            return r.is_ok() || !autostart();
-        }
-        let Ok(exe) = std::env::current_exe() else { return false };
-        let cmd = format!("\"{}\" --background", exe.display());
-        let mut key = HKEY::default();
-        if RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(run_key()), None, None, Default::default(), KEY_SET_VALUE, None, &mut key, None).is_err() {
-            return false;
-        }
-        let wide: Vec<u16> = cmd.encode_utf16().chain(Some(0)).collect();
-        let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
-        let ok = RegSetValueExW(key, &HSTRING::from(RUN_VALUE), None, REG_SZ, Some(bytes)).is_ok();
-        let _ = RegCloseKey(key);
-        ok
-    }
+    let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --background", exe.display()));
+    (!on || command.is_some()) && plume_ui::startup::set(&run_key(), RUN_VALUE, command.as_deref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A script opened from the box runs in its own folder, not in the launcher's.
+    #[test]
+    fn a_program_starts_in_its_own_folder() {
+        assert_eq!(start_folder(r"D:\Work\build.bat"), Some(PathBuf::from(r"D:\Work")));
+        assert_eq!(start_folder(r"\\server\share\tools\run.cmd"), Some(PathBuf::from(r"\\server\share\tools")));
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        assert_eq!(start_folder(r"C:\menu\Paint.lnk"), home);
+        assert_eq!(start_folder(r"shell:AppsFolder\x!App"), home);
+        assert_eq!((start_folder("ms-settings:display"), start_folder("https://example.com")), (None, None));
+    }
 
     #[test]
     fn shortcuts() {

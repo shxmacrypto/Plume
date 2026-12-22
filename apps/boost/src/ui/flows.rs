@@ -7,7 +7,7 @@ use crate::{
     backend::{Fail, Hive, RUN_KEY, RUN_NAME, Shared, Val},
     backup_link::{self, Outcome},
     engine::{Engine, NO_WAIVER},
-    gpu::{Fan, Guard, Knob, Profile, Profiles, StressResult, Telemetry, Tuning, Verdict},
+    gpu::{Fan, Guard, Knob, Profile, Profiles, Reason, Sight, StressResult, Telemetry, Tuning, Verdict},
     i18n::{fill, tf},
     snapshot::{self, Change, Why},
 };
@@ -32,7 +32,7 @@ pub const KEEP_TIMER: usize = 3;
 /// A change waiting for its snapshot (and, when Plume Backup is missing, for the user's answer).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pending {
-    Apply { ids: Vec<&'static str>, restore: bool },
+    Apply { ids: Vec<&'static str>, offs: Vec<&'static str>, restore: bool },
     Limit { setting: &'static str, ac: bool, val: u32 },
     Attrib { setting: &'static str, val: u32 },
     GpuTry { card: String, tuning: Tuning },
@@ -44,7 +44,7 @@ pub enum Pending {
 impl Pending {
     fn why(&self) -> (Why, String) {
         match self {
-            Pending::Apply { ids, .. } => (Why::Apply, ids.join(", ")),
+            Pending::Apply { ids, offs, .. } => (Why::Apply, [ids.as_slice(), offs.as_slice()].concat().join(", ")),
             Pending::Limit { setting, .. } | Pending::Attrib { setting, .. } => (Why::Processor, crate::engine::setting_name(setting).to_string()),
             Pending::GpuTry { card, .. } | Pending::GpuStock { card } => (Why::Gpu, card.clone()),
             Pending::UndoAll => (Why::UndoAll, String::new()),
@@ -59,6 +59,8 @@ pub struct Trying {
     pub card: String,
     pub prev: Tuning,
     pub logged: bool,
+    /// The guard of an earlier change, still in its minutes: it watches again when this try is undone.
+    pub older: Option<Guard>,
     /// None while the stability test runs.
     pub deadline: Option<Instant>,
     pub result: Option<StressResult>,
@@ -86,8 +88,17 @@ pub fn protect(be: &Shared, why: Why, detail: &str, backup: bool) -> Protected {
     Protected { snap, backup }
 }
 
-pub fn outcome_text(o: &Option<Outcome>) -> String {
-    match o {
+pub fn outcome_text(pr: &Protected) -> String {
+    if let Err(e) = &pr.snap {
+        return fill(
+            tf(
+                "The snapshot could not be written ({}). Undo still works: the undo list was saved.",
+                "L'instantané n'a pas pu être écrit ({}). L'annulation fonctionne quand même : la liste d'annulation a été enregistrée.",
+            ),
+            &[e],
+        );
+    }
+    match &pr.backup {
         None => tf(
             "Snapshot kept on this PC (Plume Backup copies are off in Settings).",
             "Instantané gardé sur ce PC (copies Plume Backup coupées dans Paramètres).",
@@ -113,7 +124,7 @@ impl App {
         if self.busy.is_some() {
             return;
         }
-        if self.set.backup && !self.backup_skip && backup_link::exe().is_none() {
+        if self.set.backup && !self.backup_skip && !crate::backend::real::for_other_user() && backup_link::exe().is_none() {
             self.note("backup missing: asking".to_string());
             self.modal = Some(Modal::BackupMissing { pending: p });
             cx.repaint();
@@ -122,8 +133,9 @@ impl App {
         self.run_pending(p, cx);
     }
 
+    /// Plume Backup is used, except for another account than this run's own (its Plume Backup data belongs to it).
     fn use_backup(&self) -> bool {
-        self.set.backup && !self.backup_skip && backup_link::exe().is_some()
+        self.set.backup && !self.backup_skip && !crate::backend::real::for_other_user() && backup_link::exe().is_some()
     }
 
     pub fn backup_without(&mut self, cx: &mut Cx) {
@@ -171,7 +183,7 @@ impl App {
 
     pub fn run_pending(&mut self, p: Pending, cx: &mut Cx) {
         match p {
-            Pending::Apply { ids, restore } => self.start_apply(ids, restore, cx),
+            Pending::Apply { ids, offs, restore } => self.start_apply(ids, offs, restore, cx),
             Pending::UndoAll => self.run_undo(None, cx),
             other => self.work(other, cx),
         }
@@ -185,7 +197,8 @@ impl App {
 
     pub fn on_protected(&mut self, pr: &Protected) {
         self.note(format!("snapshot {:?} backup {:?}", pr.snap.as_ref().map(|p| p.display().to_string()), pr.backup));
-        self.backup_line = outcome_text(&pr.backup);
+        self.backup_line = outcome_text(pr);
+        self.backup_bad = pr.snap.is_err();
         self.snaps_list = snapshot::list();
     }
 
@@ -205,21 +218,27 @@ impl App {
             let pr = protect(&be, why, &detail, backup);
             let mut e = engine.lock().unwrap_or_else(|e| e.into_inner());
             e.waiver_ok = waiver;
-            let out: Result<Done, Fail> = match &p {
-                Pending::Limit { setting, ac, val } => e.set_power(setting, *ac, *val).map(|_| Done::Plain),
-                // the processor settings Plume Boost manages are shown or hidden together
-                Pending::Attrib { val, .. } => snapshot::ATTRIB_SETTINGS.iter().try_for_each(|s| e.set_attrib(s, *val)).map(|_| Done::Plain),
-                Pending::GpuTry { card, tuning } => e.set_gpu(card, tuning).map(|(prev, logged)| {
-                    arm_guard(&be, card, &prev);
-                    Done::Tried { card: card.clone(), prev, logged }
-                }),
-                Pending::GpuStock { card } => e.reset_gpu(card).map(|prev| {
-                    arm_guard(&be, card, &prev);
-                    Done::Plain
-                }),
-                Pending::Restore { dir } => Ok(restore_now(&be, &mut e, dir)),
-                Pending::Apply { .. } | Pending::UndoAll => Ok(Done::Plain),
-            };
+            let out: Result<Done, Fail> =
+                match &p {
+                    Pending::Limit { setting, ac, val } => e.set_power(setting, *ac, *val).map(|_| Done::Plain),
+                    // the processor settings Plume Boost manages are shown or hidden together
+                    Pending::Attrib { val, .. } => snapshot::ATTRIB_SETTINGS.iter().try_for_each(|s| e.set_attrib(s, *val)).map(|_| Done::Plain),
+                    Pending::GpuTry { card, tuning } => under_guard(&be, &[card], true, || e.set_gpu(card, tuning))
+                        .map(|((prev, logged), older)| Done::Tried { card: card.clone(), prev, logged, older }),
+                    Pending::GpuStock { card } => under_guard(&be, &[card], false, || e.reset_gpu(card)).map(|_| Done::Plain),
+                    // (what the PC is now is only in the snapshot just taken: without it, nothing is restored)
+                    Pending::Restore { dir } => match &pr.snap {
+                        Ok(_) => Ok(restore_now(&be, &mut e, dir)),
+                        Err(why) => Err(Fail::Other(fill(
+                            tf(
+                                "Nothing was restored: a snapshot of the PC as it is now could not be written first ({}).",
+                                "Rien n'a été restauré : un instantané du PC tel qu'il est n'a pas pu être écrit d'abord ({}).",
+                            ),
+                            &[why],
+                        ))),
+                    },
+                    Pending::Apply { .. } | Pending::UndoAll => Ok(Done::Plain),
+                };
             drop(e);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -229,8 +248,9 @@ impl App {
                     app.refresh();
                     app.reload_gpu();
                     match out {
-                        Ok(Done::Tried { card, prev, logged }) => {
-                            app.trying = Some(Trying { card, prev, logged, deadline: Some(Instant::now() + Duration::from_secs(KEEP_SECS)), result: None });
+                        Ok(Done::Tried { card, prev, logged, older }) => {
+                            app.trying =
+                                Some(Trying { card, prev, logged, older, deadline: Some(Instant::now() + Duration::from_secs(KEEP_SECS)), result: None });
                             app.modal = Some(Modal::Keep);
                             cx.timer(KEEP_TIMER, Some(250));
                         }
@@ -248,6 +268,10 @@ impl App {
                         }
                         Ok(Done::Plain) => {
                             app.say(tf("Changed. Undo it from Changes whenever you like.", "Changé. Annulez-le depuis Changements quand vous voulez."), cx)
+                        }
+                        // (refused with those rights already: asking for them again would lead nowhere)
+                        Err(Fail::NeedsAdmin) if app.admin => {
+                            app.say(tf("Windows or the driver refused this setting.", "Windows ou le pilote a refusé ce réglage."), cx)
                         }
                         Err(Fail::NeedsAdmin) => {
                             app.modal = Some(Modal::Elevate(super::Why::Power));
@@ -400,6 +424,9 @@ impl App {
     /// "Keep": the settings stay; the crash guard keeps watching for its minutes.
     pub fn keep(&mut self, cx: &mut Cx) {
         if self.trying.take().is_some() {
+            if let Some(g) = Guard::load() {
+                let _ = Guard { asking: false, ..g }.save();
+            }
             self.note("gpu kept".to_string());
             self.modal = None;
             cx.timer(KEEP_TIMER, None);
@@ -418,7 +445,10 @@ impl App {
         let Some(t) = self.trying.take() else { return };
         cx.timer(KEEP_TIMER, None);
         let r = self.engine.lock().map(|mut e| e.revert_gpu(&t.card, &t.prev, t.logged)).unwrap_or(Err(Fail::Missing));
-        Guard::clear();
+        // (refused: the guard stays and tries again)
+        if r.is_ok() {
+            back_to(t.older);
+        }
         self.note(format!("gpu reverted ({why}): {r:?}"));
         if !matches!(self.modal, Some(Modal::StressDone { .. })) {
             self.modal = None;
@@ -531,15 +561,39 @@ impl App {
                 Guard::clear();
             }
             Verdict::Revert(reason) => {
+                // (a driver that refused is asked again once a minute, and the person is told once)
+                if self.guard_again.is_some_and(|t| Instant::now() < t) {
+                    return;
+                }
+                let first = self.guard_again.is_none();
                 let r = revert_guard(&self.be, &g);
-                Guard::clear();
-                self.set.gpu_signin_blocked = true;
-                self.set.gpu_notice = reason.code().to_string();
-                self.set.save();
                 self.note(format!("guard: reverted {} ({reason:?}): {r:?}", g.card));
+                // (the card is gone: nothing is left to put back)
+                if matches!(r, Ok(()) | Err(Fail::Missing)) {
+                    Guard::clear();
+                    self.guard_again = None;
+                    if let Ok(mut e) = self.engine.lock() {
+                        e.forget_cards_put_back();
+                    }
+                    self.refresh();
+                } else {
+                    self.guard_again = Some(Instant::now() + Duration::from_secs(60));
+                }
+                if first && reason != Reason::NotKept {
+                    self.set.gpu_signin_blocked = true;
+                    self.set.gpu_notice = reason.code().to_string();
+                    self.set.save();
+                }
                 self.draft = None;
                 self.reload_gpu();
-                self.modal = Some(Modal::GpuReverted { reason });
+                match r {
+                    Ok(()) if reason == Reason::NotKept => {
+                        self.say(format!("{} {}", reason.text(), tf("Back to the previous settings.", "Retour aux réglages précédents.")), cx)
+                    }
+                    Ok(()) => self.modal = Some(Modal::GpuReverted { reason }),
+                    Err(f) if first => self.say(format!("{} {}", reason.text(), f.text()), cx),
+                    Err(_) => {}
+                }
                 cx.repaint();
             }
         }
@@ -628,7 +682,8 @@ impl App {
 
     pub fn ask_restore(&mut self, i: usize, cx: &mut Cx) {
         let Some((dir, _)) = self.snaps_list.get(i).cloned() else { return };
-        match snapshot::plan(&self.be, &dir) {
+        let made = self.engine.lock().map(|e| e.made_plans()).unwrap_or_default();
+        match snapshot::plan(&self.be, &dir, &made) {
             Ok(changes) => {
                 let admin = changes.iter().any(Change::needs_admin);
                 self.modal = Some(Modal::Restore { dir, lines: changes.iter().map(Change::describe).collect(), admin });
@@ -638,9 +693,29 @@ impl App {
         cx.repaint();
     }
 
+    /// A restore was cut short (the PC or Plume Boost stopped): it is offered again.
+    pub fn restore_again(&mut self, cx: &mut Cx) {
+        let Some(dir) = unfinished() else { return };
+        self.note(format!("restore unfinished: {}", dir.display()));
+        match self.snaps_list.iter().position(|(d, _)| *d == dir) {
+            Some(i) => {
+                self.ask_restore(i, cx);
+                self.say(
+                    tf(
+                        "Restoring this snapshot was cut short: what is left to put back is listed here.",
+                        "La restauration de cet instantané a été interrompue : ce qu'il reste à remettre est dans cette liste.",
+                    ),
+                    cx,
+                );
+            }
+            None => finished(),
+        }
+    }
+
     pub fn restore_ok(&mut self, cx: &mut Cx) {
         let Some(Modal::Restore { dir, lines, admin }) = self.modal.clone() else { return };
         if lines.is_empty() {
+            finished();
             self.modal = None;
             self.say(tf("Nothing to change: the PC is already as in this snapshot.", "Rien à changer : le PC est déjà comme dans cet instantané."), cx);
             return;
@@ -673,21 +748,113 @@ impl App {
 #[derive(Debug)]
 enum Done {
     Plain,
-    Tried { card: String, prev: Tuning, logged: bool },
+    Tried { card: String, prev: Tuning, logged: bool, older: Option<Guard> },
     Restored { changed: usize, fails: Vec<String> },
 }
 
-fn arm_guard(be: &Shared, card: &str, prev: &Tuning) {
-    Guard { card: card.into(), changed_at: crate::engine::now(), previous: prev.clone(), boot: be.boot_time() }.save();
+fn sight(be: &Shared, changed_at: u64) -> Sight {
+    let boot = be.boot_time();
+    Sight {
+        now: crate::engine::now(),
+        boot,
+        boot_id: be.boot_id(),
+        uptime: be.uptime(),
+        clean_shutdown: be.clean_shutdown_time(),
+        last_alive: be.last_alive(boot.saturating_sub(5)),
+        resets: be.driver_resets(changed_at, changed_at + crate::gpu::GUARD_SECS),
+    }
 }
 
 pub fn guard_verdict(be: &Shared, g: &Guard) -> Verdict {
-    g.verdict(crate::engine::now(), be.boot_time(), be.clean_shutdown_time(), be.driver_resets_since(g.changed_at))
+    g.verdict(&sight(be, g.changed_at))
+}
+
+/// Changes graphics cards with the crash guard set first: if the PC stops in the middle, what they had is on the disk
+/// and the next start puts it back. Nothing is changed when that can't be written. When the change fails and the cards
+/// are as they were, the guard goes too; if a card kept a part of it, the guard stays. `asking`: the person has yet to
+/// say "Keep". Also gives the guard of an earlier change that was still in its minutes.
+fn under_guard<T>(be: &Shared, cards: &[&String], asking: bool, change: impl FnOnce() -> Result<T, Fail>) -> Result<(T, Option<Guard>), Fail> {
+    let was: Vec<(&String, Tuning)> = cards.iter().filter_map(|c| Some((*c, be.gpu_get(c)?))).collect();
+    if was.is_empty() {
+        return Err(Fail::Missing);
+    }
+    // an earlier change that has not proved itself yet: what the cards had before that one is what counts
+    let older = Guard::load().filter(|g| guard_verdict(be, g) != Verdict::Stable);
+    let mut all: std::collections::BTreeMap<String, Tuning> = was.iter().map(|(c, t)| (c.to_string(), t.clone())).collect();
+    if let Some(g) = &older {
+        all.extend(g.cards().map(|(c, t)| (c.clone(), t.clone())));
+    }
+    let first = was[0].0.clone();
+    let previous = all.remove(&first).unwrap_or_default();
+    let g =
+        Guard { card: first, changed_at: crate::engine::now(), previous, boot: be.boot_time(), also: all, boot_id: be.boot_id(), uptime: be.uptime(), asking };
+    if !g.save() {
+        return Err(Fail::Other(
+            tf(
+                "The previous settings could not be written to the disk, so the card was not changed.",
+                "Les réglages précédents n'ont pas pu être écrits sur le disque, donc la carte n'a pas été changée.",
+            )
+            .into(),
+        ));
+    }
+    match change() {
+        Ok(t) => Ok((t, older)),
+        Err(e) => {
+            if was.iter().all(|(c, t)| be.gpu_get(c).as_ref() == Some(t)) {
+                back_to(older);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The cards are as they were before a change: its guard goes, the one of the change before comes back.
+fn back_to(older: Option<Guard>) {
+    match older {
+        Some(g) => {
+            let _ = g.save();
+        }
+        None => Guard::clear(),
+    }
+}
+
+/// Which snapshot is being restored: written before the first change, gone after the last one.
+fn restoring() -> PathBuf {
+    crate::settings::data_dir().join("restoring.json")
+}
+
+fn unfinished() -> Option<PathBuf> {
+    std::fs::read(restoring()).ok().and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+fn finished() {
+    let _ = std::fs::remove_file(restoring());
 }
 
 fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Done {
-    let changes = snapshot::plan(be, dir).unwrap_or_default();
-    let fails = snapshot::apply(be, &changes);
+    let changes = snapshot::plan(be, dir, &e.made_plans()).unwrap_or_default();
+    if !crate::settings::save_json(&restoring(), &dir) {
+        return Done::Restored { changed: 0, fails: vec![tf("The disk refused to write.", "Le disque a refusé l'écriture.").into()] };
+    }
+    let cards: Vec<&String> = changes.iter().filter_map(|c| if let Change::Gpu { card, .. } = c { Some(card) } else { None }).collect();
+    let fails = if cards.is_empty() {
+        snapshot::apply(be, &changes)
+    } else {
+        let mut fails = Vec::new();
+        let r = under_guard(be, &cards, false, || {
+            fails = snapshot::apply(be, &changes);
+            // (a card that refused: the guard goes if they all are as they were)
+            fails.iter().find(|(c, _)| matches!(c, Change::Gpu { .. })).map_or(Ok(()), |(_, f)| Err(f.clone()))
+        });
+        if let (Err(f), true) = (r, fails.is_empty()) {
+            // the guard could not be written: the cards stay as they are, the rest is restored
+            let (gpu, rest): (Vec<Change>, Vec<Change>) = changes.iter().cloned().partition(|c| matches!(c, Change::Gpu { .. }));
+            fails = snapshot::apply(be, &rest);
+            fails.extend(gpu.into_iter().map(|c| (c, f.clone())));
+        }
+        fails
+    };
+    finished();
     let mut refused = Vec::new();
     if fails.is_empty() {
         // the PC is as it was then: the undo log of then is the right one (minus what Plume Boost never writes)
@@ -711,29 +878,51 @@ fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Done {
 /// the user can edit it, and this may run in a window started as administrator: only a card that is there, and
 /// only values inside what its driver reports (what Plume Boost itself read there), are ever set.
 pub fn revert_guard(be: &Shared, g: &Guard) -> crate::backend::Res {
-    let c = be.gpus().into_iter().find(|c| c.id == g.card).ok_or(Fail::Missing)?;
-    be.gpu_set(&g.card, &c.caps.clamp(&g.previous))
-}
-
-/// For the headless `--apply-gpu-profile` and `--undo-all`: the crash guard's check without a window.
-pub fn guard_headless(be: &Shared) -> Option<crate::gpu::Reason> {
-    let g = Guard::load()?;
-    match guard_verdict(be, &g) {
-        Verdict::Wait => None,
-        Verdict::Stable => {
-            Guard::clear();
-            None
-        }
-        Verdict::Revert(r) => {
-            let _ = revert_guard(be, &g);
-            Guard::clear();
-            let mut s = crate::settings::Settings::load();
-            s.gpu_signin_blocked = true;
-            s.gpu_notice = r.code().to_string();
-            s.save();
-            Some(r)
+    let (cards, mut done, mut bad) = (be.gpus(), 0, None);
+    for (id, before) in g.cards() {
+        // (a card that is no longer there has nothing to get back)
+        let Some(c) = cards.iter().find(|c| c.id == *id) else { continue };
+        match be.gpu_set(id, &c.caps.clamp(before)) {
+            Ok(()) => done += 1,
+            Err(e) => bad = Some(e),
         }
     }
+    match bad {
+        Some(e) => Err(e),
+        None if done == 0 => Err(Fail::Missing),
+        None => Ok(()),
+    }
+}
+
+/// For the headless `--apply-gpu-profile`: the crash guard's check without a window. True when a profile may be
+/// applied now.
+pub fn guard_headless(be: &Shared) -> bool {
+    let Some(g) = Guard::load() else { return true };
+    match guard_verdict(be, &g) {
+        Verdict::Wait => true,
+        Verdict::Stable => {
+            Guard::clear();
+            true
+        }
+        Verdict::Revert(r) => {
+            // refused: the guard stays, for the window or the next start
+            if matches!(revert_guard(be, &g), Ok(()) | Err(Fail::Missing)) {
+                Guard::clear();
+            }
+            if r != Reason::NotKept {
+                block_signin(r.code());
+            }
+            false
+        }
+    }
+}
+
+/// No profile is applied at sign-in any more, and the Graphics card page says why.
+fn block_signin(why: &str) {
+    let mut s = crate::settings::Settings::load();
+    s.gpu_signin_blocked = true;
+    s.gpu_notice = why.into();
+    s.save();
 }
 
 /// For the headless `--undo-all`: when the Run value is gone, no profile is kept as chosen for sign-in (what
@@ -749,7 +938,7 @@ pub fn signin_headless(be: &Shared) {
 /// `--apply-gpu-profile` (the Run value at sign-in): the crash guard first, then the chosen profile, through the
 /// engine (logged, undoable), with a new guard. Exit code 0 when applied or nothing to do.
 pub fn apply_profile_headless(be: Shared) -> i32 {
-    if guard_headless(&be).is_some() {
+    if !guard_headless(&be) {
         return 0;
     }
     let set = crate::settings::Settings::load();
@@ -762,9 +951,11 @@ pub fn apply_profile_headless(be: Shared) -> i32 {
     e.waiver_ok = set.intel_waiver;
     let mut code = 0;
     for (card, t) in &p.cards {
-        match e.set_gpu(card, t) {
-            Ok((prev, _)) => arm_guard(&be, card, &prev),
-            Err(_) => code = 1,
+        if let Err(f) = under_guard(&be, &[card], false, || e.set_gpu(card, t)) {
+            code = 1;
+            if f == Fail::NeedsAdmin {
+                block_signin(crate::gpu::NOTICE_ADMIN);
+            }
         }
     }
     code
@@ -773,8 +964,156 @@ pub fn apply_profile_headless(be: Shared) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::Backend;
     use crate::backend::fake::{Fake, State, fake_gpu};
     use crate::gpu::Fan;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// The files of the guard, the settings and the profiles are in one folder: these tests go one after the other, each
+    /// in an empty one.
+    fn folder() -> MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::settings::init_dir(Some(std::env::temp_dir().join(format!("plume-boost-flows-{}", std::process::id()))));
+        let d = crate::settings::data_dir();
+        assert!(d.starts_with(std::env::temp_dir()), "{}", d.display());
+        let _ = std::fs::remove_dir_all(&d);
+        g
+    }
+
+    const NV: &str = "nvidia-1-rtx4070";
+
+    fn pc() -> (std::sync::Arc<Fake>, Shared) {
+        let fake = std::sync::Arc::new(Fake::memory(State { gpus: vec![fake_gpu("nvidia").unwrap(), fake_gpu("amd").unwrap()], ..State::default() }));
+        (fake.clone(), fake)
+    }
+
+    /// An overclock and a lower power limit, which this driver only gives to an administrator.
+    fn overclock(be: &Shared) -> Tuning {
+        let mut t = be.gpu_get(NV).unwrap();
+        t.knobs.insert(Knob::CoreOffset, 150.0);
+        t.knobs.insert(Knob::Power, 150.0);
+        t
+    }
+
+    /// B1: the driver takes the clocks, then refuses the power limit.
+    #[test]
+    fn a_setting_refused_half_way_is_put_back() {
+        let _one = folder();
+        let (fake, be) = pc();
+        fake.poke(|s| s.gpu_refuses = "power".into());
+        let (stock, want) = (be.gpu_get(NV).unwrap(), overclock(&be));
+        let mut e = Engine::new(be.clone(), None);
+        let card = NV.to_string();
+        let r = under_guard(&be, &[&card], true, || e.set_gpu(NV, &want));
+        assert_eq!(r.map(|_| ()), Err(Fail::NeedsAdmin));
+        assert_eq!(be.gpu_get(NV), Some(stock.clone()), "the clocks are back");
+        assert!(e.log.entries.is_empty() && Guard::load().is_none(), "nothing changed: nothing to undo, nothing to watch");
+
+        // and when the driver refuses to put them back too: the undo entry and the guard stay
+        fake.poke(|s| s.gpu_stuck = true);
+        assert!(matches!(under_guard(&be, &[&card], true, || e.set_gpu(NV, &want)), Err(Fail::Other(_))));
+        assert_ne!(be.gpu_get(NV), Some(stock.clone()));
+        assert_eq!(e.log.entries.len(), 1);
+        assert_eq!(Guard::load().map(|g| (g.card, g.previous)), Some((NV.to_string(), stock.clone())));
+        fake.poke(|s| (s.gpu_stuck, s.gpu_refuses, s.fail) = (false, String::new(), Vec::new()));
+        assert_eq!(e.undo("gpu"), []);
+        assert_eq!(be.gpu_get(NV), Some(stock));
+    }
+
+    /// B2: the PC stops while the profile of sign-in is being applied. The next start puts the card back and applies
+    /// nothing.
+    #[test]
+    fn a_crash_inside_the_change_is_undone_at_the_next_start() {
+        let _one = folder();
+        let (fake, be) = pc();
+        let stock = be.gpu_get(NV).unwrap();
+        let cards = [(NV.to_string(), overclock(&be))].into_iter().collect();
+        Profiles { list: vec![Profile { name: "P".into(), cards }], signin: Some("P".into()) }.save();
+        fake.poke(|s| s.gpu_stops = true);
+        let b2 = be.clone();
+        assert!(std::thread::spawn(move || apply_profile_headless(b2)).join().is_err(), "the PC stops");
+        let g = Guard::load().expect("written before the change");
+        assert_eq!(g.previous, stock);
+        // Windows starts again
+        let fake = std::sync::Arc::new(Fake::memory(State { gpus: vec![fake_gpu("nvidia").unwrap()], ..State::default() }));
+        let be: Shared = fake.clone();
+        fake.test_event("crash");
+        let mut t = stock.clone();
+        t.knobs.insert(Knob::CoreOffset, 150.0);
+        be.gpu_set(NV, &t).unwrap();
+        assert_eq!(apply_profile_headless(be.clone()), 0);
+        assert_eq!(be.gpu_get(NV), Some(stock.clone()));
+        let set = crate::settings::Settings::load();
+        assert!(set.gpu_signin_blocked && set.gpu_notice == "unclean_restart" && Guard::load().is_none());
+        // and the one after that applies nothing either
+        assert_eq!(apply_profile_headless(be.clone()), 0);
+        assert_eq!(be.gpu_get(NV), Some(stock));
+    }
+
+    /// A profile that needs administrator rights: the card stays as it was, and the page can say why.
+    #[test]
+    fn a_profile_that_needs_rights_says_so() {
+        let _one = folder();
+        let (fake, be) = pc();
+        let stock = be.gpu_get(NV).unwrap();
+        Profiles { list: vec![Profile { name: "P".into(), cards: [(NV.to_string(), overclock(&be))].into_iter().collect() }], signin: Some("P".into()) }.save();
+        fake.poke(|s| s.gpu_refuses = "power".into());
+        assert_eq!(apply_profile_headless(be.clone()), 1);
+        assert_eq!(be.gpu_get(NV), Some(stock));
+        assert_eq!(crate::settings::Settings::load().gpu_notice, crate::gpu::NOTICE_ADMIN);
+        assert!(Reason::notice_text(crate::gpu::NOTICE_ADMIN).contains("administrator"));
+    }
+
+    /// Two cards changed one after the other: both get back what they had, and a second try on the same card goes back to
+    /// what it had before the first one, which had not proved itself.
+    #[test]
+    fn the_guard_keeps_the_oldest_settings_of_every_card() {
+        let _one = folder();
+        let (_, be) = pc();
+        let amd = "amd-3-rx7800xt".to_string();
+        let (nv, stock) = (NV.to_string(), [be.gpu_get(NV).unwrap(), be.gpu_get(&amd).unwrap()]);
+        let mut e = Engine::new(be.clone(), None);
+        let mut t = overclock(&be);
+        under_guard(&be, &[&nv], false, || e.set_gpu(NV, &t)).unwrap();
+        let mut a = stock[1].clone();
+        a.knobs.insert(Knob::CoreMax, 2300.0);
+        under_guard(&be, &[&amd], false, || e.set_gpu(&amd, &a)).unwrap();
+        t.knobs.insert(Knob::CoreOffset, 200.0);
+        let (_, older) = under_guard(&be, &[&nv], true, || e.set_gpu(NV, &t)).unwrap();
+        assert_eq!(older.map(|g| g.card), Some(amd.clone()));
+        let g = Guard::load().unwrap();
+        assert!(g.asking && g.cards().count() == 2);
+        assert_eq!(revert_guard(&be, &g), Ok(()));
+        assert_eq!([be.gpu_get(NV).unwrap(), be.gpu_get(&amd).unwrap()], stock);
+    }
+
+    /// Restoring a snapshot: written down first, gone when it is done; the cards it changes are under the guard.
+    #[test]
+    fn a_restore_is_under_the_guard_too() {
+        let _one = folder();
+        let (_, be) = pc();
+        let mut e = Engine::new(be.clone(), None);
+        let stock = be.gpu_get(NV).unwrap();
+        let mut t = stock.clone();
+        t.knobs.insert(Knob::CoreOffset, 150.0);
+        e.set_gpu(NV, &t).unwrap();
+        let snap = snapshot::take(&be, Why::Gpu, "").unwrap();
+        assert_eq!(e.undo("gpu"), []);
+        assert!(matches!(restore_now(&be, &mut e, &snap), Done::Restored { changed: 1, fails } if fails.is_empty()));
+        assert_eq!(be.gpu_get(NV), Some(t));
+        assert_eq!(Guard::load().map(|g| g.previous), Some(stock));
+        assert!(unfinished().is_none());
+    }
+
+    /// B5: a snapshot that could not be written is not called "kept".
+    #[test]
+    fn a_failed_snapshot_is_said() {
+        crate::i18n::set("en");
+        let pr = Protected { snap: Err("disk full".into()), backup: None };
+        assert_eq!(outcome_text(&pr), "The snapshot could not be written (disk full). Undo still works: the undo list was saved.");
+        assert!(outcome_text(&Protected { snap: Ok(PathBuf::new()), backup: None }).starts_with("Snapshot kept"));
+    }
 
     /// gpu_guard.json lives in the user's own folder: whatever another program plants there, putting the
     /// "previous" settings back never goes beyond what the card's driver reports.
@@ -783,9 +1122,20 @@ mod tests {
         let fake = std::sync::Arc::new(Fake::memory(State { gpus: vec![fake_gpu("nvidia").unwrap(), fake_gpu("amd").unwrap()], ..State::default() }));
         let be: Shared = fake.clone();
         // NVIDIA: the fan may not go under 30 %; AMD: a curve of 5 points, 20 % at least
-        let nv = Guard { card: "nvidia-1-rtx4070".into(), changed_at: 1, previous: Tuning { fan: Fan::Fixed(5), ..Default::default() }, boot: 1 };
-        let amd =
-            Guard { card: "amd-3-rx7800xt".into(), changed_at: 1, previous: Tuning { fan: Fan::Curve(vec![(100, 0); 40]), ..Default::default() }, boot: 1 };
+        let nv = Guard {
+            card: "nvidia-1-rtx4070".into(),
+            changed_at: 1,
+            previous: Tuning { fan: Fan::Fixed(5), ..Default::default() },
+            boot: 1,
+            ..Default::default()
+        };
+        let amd = Guard {
+            card: "amd-3-rx7800xt".into(),
+            changed_at: 1,
+            previous: Tuning { fan: Fan::Curve(vec![(100, 0); 40]), ..Default::default() },
+            boot: 1,
+            ..Default::default()
+        };
         let _ = revert_guard(&be, &nv);
         let _ = revert_guard(&be, &amd);
         let s = fake.snapshot();

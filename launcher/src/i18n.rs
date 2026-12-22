@@ -91,7 +91,7 @@ fn chosen_in(cfg: &str) -> Option<Lang> {
     Lang::parse(&rest[..rest.find('"')?])
 }
 
-/// Les textes que l'installeur peut montrer. `{app}`, `{error}`, `{version}` sont remplacés au moment de les montrer.
+/// Les textes que l'installeur peut montrer. `{app}`, `{apps}`, `{error}`, `{version}`, `{installed}` sont remplacés au moment de les montrer.
 /// (tools/i18n/extract.py lit les valeurs EN et FR ci-dessous : une chaîne par champ, pas de commentaire dedans.)
 pub struct Strings {
     /// Une application à retirer tourne encore.
@@ -111,6 +111,39 @@ pub struct Strings {
     /// Plume Notepad est gardé : le Bloc-notes de Windows est encore remplacé par lui (Windows a refusé l'autorisation
     /// d'administrateur pour l'arrêter).
     pub notepad_still_on: &'static str,
+    /// Plume Notepad removed, Windows Notepad still replaced by its protected copy (no administrator's permission).
+    pub notepad_protected: &'static str,
+    /// The reason of a failure: no room left on the disk.
+    pub disk_full: &'static str,
+    /// Another installer is writing.
+    pub already_running: &'static str,
+    /// The button that does nothing.
+    pub cancel: &'static str,
+    /// This installer is older than what is installed.
+    pub older_title: &'static str,
+    pub older: &'static str,
+    pub older_yes: &'static str,
+    /// This very version is installed: the installer repairs it.
+    pub same_title: &'static str,
+    pub same: &'static str,
+    pub repair: &'static str,
+    pub open_suite: &'static str,
+    pub repaired: &'static str,
+    pub repaired_none: &'static str,
+    /// Apps are open while the installer has a new version of them.
+    pub open_title: &'static str,
+    pub open: &'static str,
+    pub close_them: &'static str,
+    pub leave_open: &'static str,
+    /// They were asked to close and did not.
+    pub still_open_title: &'static str,
+    pub still_open: &'static str,
+    pub try_again: &'static str,
+    /// Apps are open while they are being removed.
+    pub uninstall_open_title: &'static str,
+    pub uninstall_open: &'static str,
+    /// The suite is installed, but some apps could not be written.
+    pub partly: &'static str,
 }
 
 #[rustfmt::skip]
@@ -123,7 +156,30 @@ pub static EN: Strings = Strings {
     file_in_use: "A Plume file is still in use. Close the Plume apps, then try again.",
     damaged: "This installer is damaged. Download it again.",
     installed: "Plume Suite {version} is installed.\n\nOpen apps will use the new version the next time you start them.",
+    notepad_protected: "Plume Notepad has been removed, but Windows Notepad is still replaced by Plume Notepad: Windows did not give the administrator's permission to switch it off. A protected copy of Plume Notepad keeps Notepad working.\n\nTo give Notepad back to Windows: install Plume Notepad again from Plume Suite, turn off \"Open Plume Notepad instead of Windows Notepad\" in its settings and accept Windows' prompt.",
     notepad_still_on: "Windows Notepad is still replaced by Plume Notepad: Windows did not give the administrator's permission to switch it off. Plume Notepad stays installed, so that Notepad keeps working.\n\nTo give Notepad back to Windows: open Plume Notepad, turn off \"Open Plume Notepad instead of Windows Notepad\" in its settings and accept Windows' prompt. Then remove Plume Notepad again.",
+    disk_full: "There is not enough free space on this disk.",
+    already_running: "Plume is already being installed or updated. Wait until that is finished, then try again.",
+    cancel: "Cancel",
+    older_title: "A newer version is already installed",
+    older: "This PC has Plume Suite {installed}; this installer has the older version {version}.\n\nThe older version may not read what the newer one saved.",
+    older_yes: "Install the older version",
+    same_title: "Plume Suite {version} is already installed",
+    same: "Repair checks the program of each of your apps and puts back those that are damaged or missing. Your data does not change.",
+    repair: "Repair",
+    open_suite: "Open Plume Suite",
+    repaired: "Repaired: {apps}.",
+    repaired_none: "Everything is in order: no program was damaged or missing.",
+    open_title: "Close these apps to update them now?",
+    open: "Open now: {apps}.\n\nAn app with unsaved work asks you first. Those left open keep working, and use the new version the next time you start them.",
+    close_them: "Close these apps",
+    leave_open: "Leave them open",
+    still_open_title: "Some apps are still open",
+    still_open: "Still open: {apps}.\n\nLook at their windows: they may be asking you something, such as saving your work.",
+    try_again: "Try again",
+    uninstall_open_title: "Close these apps to uninstall them?",
+    uninstall_open: "Open now: {apps}.\n\nAn app with unsaved work asks you first.",
+    partly: "Plume Suite is installed, but these apps keep the version they had: {apps}.\n\n{error}",
 };
 
 #[rustfmt::skip]
@@ -136,7 +192,30 @@ pub static FR: Strings = Strings {
     file_in_use: "Un fichier de Plume est encore utilisé. Fermez les applications Plume, puis réessayez.",
     damaged: "Ce programme d'installation est abîmé. Téléchargez-le à nouveau.",
     installed: "Plume Suite {version} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement.",
+    notepad_protected: "Plume Notepad a été retiré, mais le Bloc-notes de Windows est toujours remplacé par Plume Notepad : Windows n'a pas donné l'autorisation d'administrateur pour l'arrêter. Une copie protégée de Plume Notepad fait marcher le Bloc-notes.\n\nPour rendre le Bloc-notes à Windows : réinstallez Plume Notepad depuis Plume Suite, désactivez « Ouvrir Plume Notepad à la place du Bloc-notes » dans ses réglages et acceptez la demande de Windows.",
     notepad_still_on: "Le Bloc-notes de Windows est toujours remplacé par Plume Notepad : Windows n'a pas donné l'autorisation d'administrateur pour l'arrêter. Plume Notepad reste installé, pour que le Bloc-notes continue de marcher.\n\nPour rendre le Bloc-notes à Windows : ouvrez Plume Notepad, désactivez « Ouvrir Plume Notepad à la place du Bloc-notes » dans ses réglages et acceptez la demande de Windows. Puis retirez de nouveau Plume Notepad.",
+    disk_full: "Il n'y a pas assez de place libre sur ce disque.",
+    already_running: "Plume est déjà en cours d'installation ou de mise à jour. Attendez la fin, puis réessayez.",
+    cancel: "Annuler",
+    older_title: "Une version plus récente est déjà installée",
+    older: "Ce PC a Plume Suite {installed} ; ce programme d'installation contient la version {version}, plus ancienne.\n\nL'ancienne version pourrait ne pas lire ce que la nouvelle a enregistré.",
+    older_yes: "Installer l'ancienne version",
+    same_title: "Plume Suite {version} est déjà installée",
+    same: "Réparer vérifie le programme de chacune de vos applications et remet ceux qui sont abîmés ou manquants. Vos données ne changent pas.",
+    repair: "Réparer",
+    open_suite: "Ouvrir Plume Suite",
+    repaired: "Réparé : {apps}.",
+    repaired_none: "Tout est en ordre : aucun programme n'était abîmé ni manquant.",
+    open_title: "Fermer ces applications pour les mettre à jour maintenant ?",
+    open: "Ouvertes en ce moment : {apps}.\n\nUne application qui a du travail non enregistré vous demande d'abord. Celles qui restent ouvertes continuent de marcher et prendront la nouvelle version à leur prochain lancement.",
+    close_them: "Fermer ces applications",
+    leave_open: "Les laisser ouvertes",
+    still_open_title: "Des applications sont encore ouvertes",
+    still_open: "Encore ouvertes : {apps}.\n\nRegardez leurs fenêtres : elles vous posent peut-être une question, comme enregistrer votre travail.",
+    try_again: "Réessayer",
+    uninstall_open_title: "Fermer ces applications pour les désinstaller ?",
+    uninstall_open: "Ouvertes en ce moment : {apps}.\n\nUne application qui a du travail non enregistré vous demande d'abord.",
+    partly: "Plume Suite est installée, mais ces applications gardent la version qu'elles avaient : {apps}.\n\n{error}",
 };
 
 /// Les textes dans cette langue (l'anglais pour une langue pas encore traduite ; un texte manquant d'une traduction
@@ -198,8 +277,16 @@ mod tests {
         assert_eq!(pick(None, &[], || 0x0411), Lang::Ja);
     }
 
-    fn all(s: &Strings) -> [&'static str; 8] {
-        [s.close_app, s.uninstall_ask, s.close_then_uninstall, s.uninstalled, s.install_failed, s.file_in_use, s.damaged, s.installed]
+    #[rustfmt::skip]
+    fn all(s: &Strings) -> [&'static str; 32] {
+        [
+            s.close_app, s.uninstall_ask, s.close_then_uninstall, s.uninstalled, s.install_failed, s.file_in_use, s.damaged,
+            s.installed, s.notepad_still_on, s.notepad_protected,
+            s.disk_full, s.already_running, s.cancel, s.older_title, s.older, s.older_yes,
+            s.same_title, s.same, s.repair, s.open_suite, s.repaired, s.repaired_none,
+            s.open_title, s.open, s.close_them, s.leave_open, s.still_open_title, s.still_open,
+            s.try_again, s.uninstall_open_title, s.uninstall_open, s.partly,
+        ]
     }
 
     #[test]

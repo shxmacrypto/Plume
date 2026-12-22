@@ -1,6 +1,6 @@
 # plume-ui
 
-The interface kit shared by the native Plume apps (Plume FEx, Plume Mail). It knows nothing about files or
+The interface kit shared by every Plume app (the 22 programs of the suite). It knows nothing about files or
 mail: an app gives it a state to paint and receives events.
 
 - `window`: a frameless window that keeps the real Windows frame (shadow, rounded corners, snapping, the snap

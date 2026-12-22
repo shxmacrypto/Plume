@@ -25,7 +25,7 @@
   {
    "id": 4,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 5,
@@ -186,6 +186,21 @@
    "id": 36,
    "en": "Subtitles",
    "fr": "Sous-titres"
+  },
+  {
+   "id": 174,
+   "en": "Subtitles sooner",
+   "fr": "Sous-titres plus tôt"
+  },
+  {
+   "id": 175,
+   "en": "Subtitles later",
+   "fr": "Sous-titres plus tard"
+  },
+  {
+   "id": 176,
+   "en": "Subtitles: {n} ms",
+   "fr": "Sous-titres : {n} ms"
   },
   {
    "id": 37,
@@ -590,7 +605,7 @@
   {
    "id": 108,
    "en": "Settings saved",
-   "fr": "Paramètres enregistrés"
+   "fr": "Réglages enregistrés"
   },
   {
    "id": 109,
@@ -713,9 +728,99 @@
    "fr": "Rien ne correspond à ce filtre dans ce dossier."
   },
   {
+   "id": 156,
+   "en": "Select",
+   "fr": "Sélectionner"
+  },
+  {
+   "id": 157,
+   "en": "Select all",
+   "fr": "Tout sélectionner"
+  },
+  {
+   "id": 158,
+   "en": "{n} selected",
+   "fr": "{n} sélectionnés"
+  },
+  {
+   "id": 159,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 160,
+   "en": "Copied",
+   "fr": "Copié"
+  },
+  {
+   "id": 161,
+   "en": "Move to the Recycle Bin",
+   "fr": "Mettre à la Corbeille"
+  },
+  {
+   "id": 162,
+   "en": "Move to the Recycle Bin?",
+   "fr": "Mettre à la Corbeille ?"
+  },
+  {
+   "id": 163,
+   "en": "Until you empty it, the Recycle Bin can give everything back.",
+   "fr": "Tant que vous ne la videz pas, la Corbeille peut tout rendre."
+  },
+  {
+   "id": 164,
+   "en": "Moved to the Recycle Bin",
+   "fr": "Mis à la Corbeille"
+  },
+  {
+   "id": 165,
+   "en": "{n} files could not be moved to the Recycle Bin.",
+   "fr": "{n} fichiers n'ont pas pu aller à la Corbeille."
+  },
+  {
+   "id": 166,
+   "en": "Film strip",
+   "fr": "Bande de vignettes"
+  },
+  {
+   "id": 167,
+   "en": "Fill also enlarges small pictures.",
+   "fr": "Remplir agrandit aussi les petites images."
+  },
+  {
    "id": 133,
    "en": "Open in Plume Cut",
    "fr": "Ouvrir dans Plume Cut"
+  },
+  {
+   "id": 168,
+   "en": "Search",
+   "fr": "Rechercher"
+  },
+  {
+   "id": 169,
+   "en": "Clear the search",
+   "fr": "Effacer la recherche"
+  },
+  {
+   "id": 170,
+   "en": "Nothing found",
+   "fr": "Rien trouvé"
+  },
+  {
+   "id": 171,
+   "en": "Try a name, a folder, a year, a month, a camera or a place.",
+   "fr": "Essayez un nom, un dossier, une année, un mois, un appareil photo ou un lieu."
+  },
+  {
+   "id": 172,
+   "en": "Its folder can't be reached right now.",
+   "fr": "Son dossier est injoignable pour le moment."
+  },
+  {
+   "id": 173,
+   "en": "This file can't be reached right now.",
+   "fr": "Ce fichier est injoignable pour le moment."
   },
   {
    "id": 134,

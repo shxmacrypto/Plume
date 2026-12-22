@@ -334,6 +334,22 @@ pub fn dx_put(s: &str, name: &str, val: Option<&str>) -> String {
     out
 }
 
+/// The key (see [`Before::key`]) of what an operation changes; a processor setting without its plan.
+fn op_key(op: &Op) -> String {
+    match *op {
+        Op::Reg { hive, path, name, .. } => format!("reg|{}|{}|{}", hive.short(), path.to_lowercase(), name.to_lowercase()),
+        Op::DxFlag { name, .. } => format!("dx|{}", name.to_lowercase()),
+        Op::Plan(_) => "plan".into(),
+        Op::Power { setting, ac, .. } => format!("power||{setting}|{ac}"),
+        Op::Service { name, .. } => format!("svc|{}", name.to_lowercase()),
+    }
+}
+
+/// "power|<plan>|<setting>|<ac>" without its plan.
+fn power_key(key: &str) -> Option<&str> {
+    key.strip_prefix("power|")?.split_once('|').map(|(_, rest)| rest)
+}
+
 pub struct Engine {
     pub be: Shared,
     pub log: UndoLog,
@@ -358,6 +374,25 @@ const SAVE_FAILED: (&str, &str) = (
     "Plume Boost could not save its undo list, so nothing was changed.",
     "Plume Boost n'a pas pu enregistrer sa liste d'annulation, donc rien n'a été changé.",
 );
+
+/// A change was refused half-way and what it had already done could not be put back (English, French).
+const HALF: (&str, &str) = (
+    "{} Part of it was already done and could not be put back: undo it from Changes.",
+    "{} Une partie était déjà faite et n'a pas pu être remise : annulez-la depuis Changements.",
+);
+
+/// A new GUID for a power plan, written to the undo list before the plan is made.
+fn new_guid() -> String {
+    let g = unsafe { windows::Win32::System::Com::CoCreateGuid() }.unwrap_or_default();
+    format!("{g:?}").to_lowercase()
+}
+
+/// The maker and the model of a card's id ("nvidia-1-rtx4070" → "nvidia", "rtx4070"): the number between them is the
+/// slot, which changes when the card moves.
+fn card_model(id: &str) -> Option<(&str, &str)> {
+    let (maker, rest) = id.split_once('-')?;
+    Some((maker, rest.split_once('-')?.1))
+}
 
 /// Renames `f` to a free "undo.bad.json" ("undo.bad (2).json"…) next to it. None if it couldn't be moved.
 fn keep_aside(f: &std::path::Path) -> Option<PathBuf> {
@@ -537,19 +572,54 @@ impl Engine {
         Ok(true)
     }
 
-    /// Saves the old value first (see [`Engine::record`]), then makes the change; a change that fails takes its
-    /// entry out again. Whether an entry was added.
+    /// Saves the old value first (see [`Engine::record`]), then makes the change. Whether an entry was added.
+    /// A change that fails may have done a part of its work (a graphics driver takes the clocks, then refuses the
+    /// power limit): the old value is put back, and the entry goes only once the setting is as it was.
     fn change_logged(&mut self, tweak: &str, before: Before, change: impl FnOnce(&Shared) -> Res) -> Res<bool> {
-        let logged = self.record(tweak, before)?;
+        let logged = self.record(tweak, before.clone())?;
         let be = self.be.clone();
-        if let Err(e) = change(&be) {
-            if logged {
-                self.log.entries.pop();
-                let _ = self.save();
+        let Err(e) = change(&be) else { return Ok(logged) };
+        if !self.is_still(&before) {
+            let _ = self.restore(&before);
+            if !self.is_still(&before) {
+                return Err(Fail::Other(crate::i18n::fill(crate::i18n::tf(HALF.0, HALF.1), &[&e.text()])));
             }
-            return Err(e);
         }
-        Ok(logged)
+        if logged {
+            self.log.entries.pop();
+            let _ = self.save();
+        }
+        Err(e)
+    }
+
+    /// The setting is now what the entry says it was.
+    fn is_still(&self, b: &Before) -> bool {
+        match b {
+            Before::Reg { hive, path, name, old, .. } => self.old_reg(*hive, path, name).as_ref() == Ok(old),
+            Before::DxFlag { name, old, whole } => match whole {
+                Whole::Unknown => dx_get(&self.dx_string(), name) == *old,
+                Whole::Absent { .. } => self.old_reg(Hive::User, DX_PATH, DX_NAME) == Ok(None),
+                Whole::Was(v) => self.old_reg(Hive::User, DX_PATH, DX_NAME).as_ref() == Ok(&Some(v.clone())),
+            },
+            Before::Plan { old, created } => {
+                self.be.active_plan().as_ref() == Some(old) && created.as_ref().is_none_or(|c| !self.be.plans().iter().any(|p| &p.guid == c))
+            }
+            Before::Power { plan, setting, ac, old } => self.be.power_get(plan, guids::SUB_PROCESSOR, setting, *ac) == Some(*old),
+            Before::Service { name, old } => self.be.service_start(name) == Some(*old),
+            Before::Gpu { card, old } => self.be.gpu_get(card).as_ref() == Some(old),
+            Before::Attrib { setting, old } => self.be.power_attrib(guids::SUB_PROCESSOR, setting) == Some(*old),
+        }
+    }
+
+    /// The card an entry speaks of: itself, or the only one of the same maker and model (it was moved to another slot).
+    fn card_now(&self, id: &str) -> Option<crate::gpu::Card> {
+        let cards = self.be.gpus();
+        if let Some(c) = cards.iter().find(|c| c.id == id) {
+            return Some(c.clone());
+        }
+        let mut same = cards.into_iter().filter(|c| card_model(&c.id).is_some_and(|m| Some(m) == card_model(id)));
+        let one = same.next();
+        if same.next().is_some() { None } else { one }
     }
 
     fn apply_op(&mut self, tweak: &str, op: &Op) -> Res {
@@ -582,19 +652,20 @@ impl Engine {
                     return Ok(());
                 }
                 let old = be.active_plan().ok_or_else(|| Fail::Other("no active power plan".into()))?;
+                // (a copy gets its GUID here: it is in the undo list before the plan exists)
                 let (guid, created) = match self.find_plan(src) {
                     Some(g) => (g, None),
                     None => {
-                        let g = be.duplicate_plan(src)?;
+                        let g = new_guid();
                         (g.clone(), Some(g))
                     }
                 };
-                if let Err(e) = self.change_logged(tweak, Before::Plan { old, created: created.clone() }, |be| be.set_active_plan(&guid)) {
+                self.change_logged(tweak, Before::Plan { old, created: created.clone() }, |be| {
                     if let Some(c) = &created {
-                        let _ = be.delete_plan(c);
+                        be.duplicate_plan(src, c)?;
                     }
-                    return Err(e);
-                }
+                    be.set_active_plan(&guid)
+                })?;
             }
             Op::Power { setting, ac, val } => {
                 let plan = be.active_plan().ok_or_else(|| Fail::Other("no active power plan".into()))?;
@@ -634,7 +705,7 @@ impl Engine {
     }
 
     /// Applies the ticked tweaks: power plans first (other power settings then go to the new plan), skipping those
-    /// already on or unavailable. A tweak that fails halfway keeps what it changed in the log, so it can be undone.
+    /// already on or unavailable. A tweak that fails halfway is put back whole; what can't be put back stays in the log.
     pub fn apply(&mut self, ids: &[&str]) -> Report {
         let mut list: Vec<&'static Tweak> = TWEAKS.iter().filter(|t| ids.contains(&t.id)).collect();
         // one plan only: the last ticked of the group wins
@@ -658,6 +729,7 @@ impl Engine {
                 _ => {}
             }
             let mut err = None;
+            let mark = self.log.entries.len();
             for op in t.ops {
                 if let Err(e) = self.apply_op(t.id, op) {
                     err = Some(e);
@@ -665,7 +737,10 @@ impl Engine {
                 }
             }
             match err {
-                Some(e) => r.failed.push((t.id, e)),
+                Some(e) => {
+                    self.put_back_from(mark);
+                    r.failed.push((t.id, e));
+                }
                 None => {
                     r.applied.push(t.id);
                     r.after = r.after.max(Some(t.after));
@@ -676,6 +751,36 @@ impl Engine {
             r.after = None;
         }
         r
+    }
+
+    /// Puts back the newest entries, down to `mark`.
+    fn put_back_from(&mut self, mark: usize) {
+        for i in (mark..self.log.entries.len()).rev() {
+            let b = self.log.entries[i].before.clone();
+            if self.restore(&b).is_ok() {
+                self.take_entry(i);
+            }
+        }
+        let _ = self.save();
+    }
+
+    /// The tweaks Plume Boost turned on and that are not in place any more: Windows (an update) or another program
+    /// changed them. A setting that another tweak took over since is not counted.
+    pub fn drifted(&self) -> Vec<&'static str> {
+        let last = |key: &str| {
+            self.log.entries.iter().rev().find(|e| e.before.key() == key || (key.starts_with("power|") && power_key(&e.before.key()) == power_key(key)))
+        };
+        TWEAKS
+            .iter()
+            .filter(|t| self.log.entries.iter().any(|e| e.tweak == t.id) && self.available(t))
+            .filter(|t| t.ops.iter().any(|op| !self.op_done(op) && last(&op_key(op)).is_none_or(|e| e.tweak == t.id)))
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// The power plans Plume Boost made (they are deleted when the change that made them is undone).
+    pub fn made_plans(&self) -> Vec<String> {
+        self.log.entries.iter().filter_map(|e| if let Before::Plan { created, .. } = &e.before { created.clone() } else { None }).collect()
     }
 
     /// Puts one entry back. Ok(Some(text)): done, but not exactly as the log said (the person is told).
@@ -729,8 +834,9 @@ impl Engine {
                     ));
                 }
                 match created {
-                    Some(c) => be.delete_plan(c),
-                    None => Ok(()),
+                    // (it may never have been made: the PC stopped just after it was written down)
+                    Some(c) if be.plans().iter().any(|p| p.guid.eq_ignore_ascii_case(c)) => be.delete_plan(c),
+                    _ => Ok(()),
                 }
             }
             Before::Power { plan, setting, ac, old } => {
@@ -742,8 +848,20 @@ impl Engine {
             Before::Service { name, old } => be.set_service_start(name, *old),
             Before::Gpu { card, old } => {
                 // never beyond what the card's driver allows, whatever the log says
-                let c = be.gpus().into_iter().find(|c| &c.id == card).ok_or(Fail::Missing)?;
-                be.gpu_set(card, &c.caps.clamp(old))
+                let Some(c) = self.card_now(card) else {
+                    // another card is in the PC now: its driver knows nothing of the old one's settings
+                    return Ok(Some(crate::i18n::fill(
+                        crate::i18n::tf(
+                            "The graphics card {} is no longer in this PC: there was nothing to put back on it.",
+                            "La carte graphique {} n'est plus dans ce PC : il n'y avait rien à y remettre.",
+                        ),
+                        &[card],
+                    )));
+                };
+                if !c.caps.tunable() {
+                    return Err(Fail::Missing); // it is there, its driver is not (being updated…): later
+                }
+                be.gpu_set(&c.id, &c.caps.clamp(old))
             }
             Before::Attrib { setting, old } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *old),
         };
@@ -916,6 +1034,16 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// The crash guard put a card back: when it has the settings of before Plume Boost again, nothing is left to undo.
+    pub fn forget_cards_put_back(&mut self) {
+        for i in (0..self.log.entries.len()).rev() {
+            if matches!(self.log.entries[i].before, Before::Gpu { .. }) && self.is_still(&self.log.entries[i].before) {
+                self.log.entries.remove(i);
+                let _ = self.save();
+            }
+        }
     }
 
     /// Shows (0) or hides (1) a power setting in Windows' advanced power options; logged as "cpu".
@@ -1242,6 +1370,29 @@ mod tests {
         assert_eq!(e.log.restore_points.len(), 1);
     }
 
+    /// An update of Windows changes a setting back: it is said, "Apply again" puts it in place, and Undo still gives back
+    /// what the PC had before Plume Boost.
+    #[test]
+    fn what_something_else_undid_is_seen() {
+        let (mut e, fake) = engine(true);
+        let before = fake.snapshot();
+        assert_eq!(e.drifted(), Vec::<&str>::new());
+        assert!(e.apply(&["gamedvr_off", "plan_high", "transparency_off"]).failed.is_empty());
+        assert_eq!(e.drifted(), Vec::<&str>::new());
+        assert!(fake.test_event("update"));
+        assert_eq!(e.drifted(), ["gamedvr_off"]);
+        assert_eq!(e.apply(&["gamedvr_off"]).applied, ["gamedvr_off"]);
+        assert_eq!(e.drifted(), Vec::<&str>::new());
+        // the plan of one tweak taken over by another tweak, then undone: neither is something else's doing
+        e.apply(&["plan_ultimate"]);
+        assert_eq!(e.drifted(), Vec::<&str>::new());
+        e.undo("plan_ultimate");
+        assert_eq!(e.drifted(), Vec::<&str>::new());
+        assert_eq!(e.undo_all(), []);
+        let after = fake.snapshot();
+        assert_eq!((after.reg, after.active), (before.reg, before.active));
+    }
+
     #[test]
     fn unavailable_tweaks_are_not_applied() {
         let state = State { admin: true, battery: false, ..State::default() };
@@ -1277,6 +1428,13 @@ mod tests {
         e.revert_gpu("nvidia-1-rtx4070", &prev2, logged2).unwrap();
         assert_eq!(e.be.gpu_get("nvidia-1-rtx4070").unwrap(), now);
         assert_eq!(e.log.entries.len(), 1);
+        // the crash guard gives back the first try's values: still something to undo; the original ones: nothing left
+        e.forget_cards_put_back();
+        assert_eq!(e.log.entries.len(), 1);
+        e.be.gpu_set("nvidia-1-rtx4070", &start[0].now).unwrap();
+        e.forget_cards_put_back();
+        assert!(e.log.entries.is_empty());
+        e.set_gpu("nvidia-1-rtx4070", &t).unwrap();
         // AMD: a fixed speed becomes a flat curve; Intel Arc: refused until the waiver is accepted
         let mut a = e.be.gpu_get("amd-3-rx7800xt").unwrap();
         a.knobs.insert(Knob::Voltage, 1050.0);

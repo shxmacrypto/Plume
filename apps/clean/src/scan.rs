@@ -29,6 +29,8 @@ pub const DENIED: u8 = 16;
 pub const CLOUD: u8 = 32;
 /// Somewhere inside, a folder could not be read or a link was not followed: its content is not fully known.
 pub const UNSURE: u8 = 64;
+/// Removed since the scan: in no list, weighs nothing.
+pub const GONE: u8 = 128;
 
 const TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const TAG_SYMLINK: u32 = 0xA000_000C;
@@ -56,7 +58,7 @@ impl Node {
 }
 
 /// What a scan found. Node 0 is the folder scanned.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Tree {
     pub root: PathBuf,
     pub nodes: Vec<Node>,
@@ -130,7 +132,7 @@ impl Tree {
         Some(at)
     }
     pub fn sorted_children(&self, i: u32, by: Order, desc: bool) -> Vec<u32> {
-        let mut v: Vec<u32> = self.children(i).collect();
+        let mut v: Vec<u32> = self.children(i).filter(|&c| self.node(c).flags & GONE == 0).collect();
         self.sort(&mut v, by, desc);
         v
     }
@@ -149,6 +151,9 @@ impl Tree {
         let mut stack = vec![under];
         while let Some(d) = stack.pop() {
             for c in self.children(d) {
+                if self.node(c).flags & GONE != 0 {
+                    continue;
+                }
                 if self.node(c).is_dir() {
                     stack.push(c);
                 } else {
@@ -179,11 +184,11 @@ impl Tree {
         let n = self.nodes.len();
         let mut ok = vec![false; n];
         for (i, nd) in self.nodes.iter().enumerate().skip(1) {
-            ok[i] = nd.is_dir() && nd.files == 0 && nd.flags & (LINK | DENIED | UNSURE | HIDDEN | SYSTEM) == 0 && !keep(i as u32);
+            ok[i] = nd.is_dir() && nd.files == 0 && nd.flags & (LINK | DENIED | UNSURE | HIDDEN | SYSTEM | GONE) == 0 && !keep(i as u32);
         }
         // children come after their folder: from the end, a folder that must stay keeps its parent too
         for i in (1..n).rev() {
-            if self.nodes[i].is_dir() && !ok[i] {
+            if self.nodes[i].is_dir() && !ok[i] && self.nodes[i].flags & GONE == 0 {
                 ok[self.nodes[i].parent as usize] = false;
             }
         }
@@ -191,7 +196,30 @@ impl Tree {
     }
     /// Every file of at least `min` bytes.
     pub fn files_at_least(&self, min: u64) -> Vec<u32> {
-        (1..self.nodes.len() as u32).filter(|&i| !self.node(i).is_dir() && self.node(i).size >= min).collect()
+        (1..self.nodes.len() as u32).filter(|&i| self.node(i).flags & (DIR | GONE) == 0 && self.node(i).size >= min).collect()
+    }
+    /// `id` has just been removed from the disk: it leaves the lists, and its size leaves the folders above it.
+    pub fn forget(&mut self, id: u32) {
+        let n = self.nodes[id as usize];
+        if id == 0 || n.flags & GONE != 0 {
+            return;
+        }
+        let mut at = id;
+        while at != 0 {
+            at = self.nodes[at as usize].parent;
+            let up = &mut self.nodes[at as usize];
+            up.size = up.size.saturating_sub(n.size);
+            up.files = up.files.saturating_sub(n.files);
+        }
+        let mut stack = vec![id];
+        while let Some(i) = stack.pop() {
+            self.nodes[i as usize].flags |= GONE;
+            stack.extend(self.children(i));
+        }
+    }
+    /// Whether `i` is `of` or somewhere inside it.
+    pub fn within(&self, i: u32, of: u32) -> bool {
+        self.chain(i).contains(&of)
     }
 }
 
@@ -473,5 +501,27 @@ pub mod tests {
         assert_eq!(tree.len(), 1);
         assert!(tree.node(0).flags & DENIED != 0);
         assert_eq!(normalize(Path::new("D:")), PathBuf::from("D:\\"));
+    }
+
+    /// A folder removed after the scan leaves every list, and what it weighed leaves the folders above.
+    #[test]
+    fn what_was_removed_leaves_the_tree() {
+        let t = TempDir::new("forget");
+        t.file(r"a\b\big.bin", 5000);
+        t.file(r"a\b\c\more.bin", 3000);
+        t.file(r"a\small.bin", 100);
+        let mut tree = scan(&t.0, 2, &Progress::default());
+        let (a, b) = (tree.find(&t.0.join("a")).unwrap(), tree.find(&t.0.join(r"a\b")).unwrap());
+        let c = tree.find(&t.0.join(r"a\b\c")).unwrap();
+        tree.forget(b);
+        tree.forget(b);
+        assert_eq!((tree.node(0).size, tree.node(0).files, tree.node(a).size), (100, 1, 100));
+        assert_eq!(tree.sorted_children(a, Order::Size, true).len(), 1);
+        assert_eq!((tree.biggest_files(0, 10).len(), tree.files_at_least(1).len()), (1, 1));
+        assert!(tree.within(c, b) && !tree.within(a, b));
+        // what is left of the folder: nothing, so it is an empty one now
+        let small = tree.find(&t.0.join(r"a\small.bin")).unwrap();
+        tree.forget(small);
+        assert_eq!(tree.empty_dirs(|_| false), [a]);
     }
 }

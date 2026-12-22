@@ -5,8 +5,8 @@
 //! Plume Suite (`%LOCALAPPDATA%\Plume\Suite\settings.json` : `"theme"`, `"accent"`, `"scale"`) > ce que les applis
 //! faisaient avant (le thème et l'accent de Plume Web, `plume.json`, et la couleur propre à chaque appli) > Windows.
 //!
-//! Pour les essais : `PLUME_SUITE_THEME` (light | dark), `PLUME_SUITE_ACCENT` (#rrggbb | windows | default) et
-//! `PLUME_SUITE_SCALE` (0.9 … 1.5) remplacent le choix de Plume Suite.
+//! Pour les essais : `PLUME_SUITE_THEME` (light | dark), `PLUME_SUITE_ACCENT` (#rrggbb | windows | default),
+//! `PLUME_SUITE_SCALE` (0.9 … 1.5) et `PLUME_SUITE_GLASS` (1 : le verre) remplacent le choix de Plume Suite.
 //!
 //! La taille s'applique d'elle-même à toutes les fenêtres du kit (`window::zoom`) : rien à faire dans les applis.
 
@@ -138,7 +138,7 @@ pub fn hub_file() -> PathBuf {
     plume_dir().join("Suite").join("settings.json")
 }
 
-fn plume_dir() -> PathBuf {
+pub(crate) fn plume_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("Plume")
 }
 

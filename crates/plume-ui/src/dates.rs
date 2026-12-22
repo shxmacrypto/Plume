@@ -153,14 +153,23 @@ pub fn month_year(l: Lang, y: i64, m: u32) -> String {
     }
 }
 
+/// The number of a day in a date: the first of a month has its own form in French ("1er"), Italian and Portuguese ("1º").
+fn day_number(l: Lang, d: u32) -> String {
+    match (l, d) {
+        (Lang::Fr, 1) => "1er".into(),
+        (Lang::It | Lang::Pt, 1) => "1º".into(),
+        _ => d.to_string(),
+    }
+}
+
 /// "November 11" / "11 novembre" / "11. November" / "11 de noviembre" / "11 listopada" / "11月11日".
 pub fn day_month(l: Lang, d: u32, m: u32) -> String {
     match l {
         Lang::En => format!("{} {d}", month(l, m)),
         Lang::De => format!("{d}. {}", month(l, m)),
-        Lang::Es | Lang::Pt => format!("{d} de {}", month(l, m)),
+        Lang::Es | Lang::Pt => format!("{} de {}", day_number(l, d), month(l, m)),
         Lang::Ja | Lang::Zh => format!("{m}月{d}日"),
-        _ => format!("{d} {}", month_of(l, m)),
+        _ => format!("{} {}", day_number(l, d), month_of(l, m)),
     }
 }
 
@@ -169,9 +178,9 @@ pub fn day_month_short(l: Lang, d: u32, m: u32) -> String {
     match l {
         Lang::En => format!("{} {d}", month_short(l, m)),
         Lang::De => format!("{d}. {}", month_short(l, m)),
-        Lang::Pt => format!("{d} de {}", month_short(l, m)),
+        Lang::Pt => format!("{} de {}", day_number(l, d), month_short(l, m)),
         Lang::Ja | Lang::Zh => format!("{m}月{d}日"),
-        _ => format!("{d} {}", month_short(l, m)),
+        _ => format!("{} {}", day_number(l, d), month_short(l, m)),
     }
 }
 
@@ -201,8 +210,7 @@ pub fn long_date(l: Lang, wd: u32, d: u32, m: u32, year: Option<i64>) -> String 
     let name = day(l, wd);
     match l {
         Lang::Fr => {
-            let first = if d == 1 { "1er".to_string() } else { d.to_string() };
-            let s = format!("{name} {first} {}", month(l, m));
+            let s = format!("{name} {}", day_month(l, d, m));
             match year {
                 Some(y) => format!("{s} {y}"),
                 None => s,
@@ -239,9 +247,9 @@ pub fn days_of_month(l: Lang, a: u32, b: u32, m: u32, y: i64) -> String {
     match l {
         Lang::En => format!("{} {a} – {b}, {y}", month(l, m)),
         Lang::De => format!("{a}. – {b}. {} {y}", month(l, m)),
-        Lang::Es | Lang::Pt => format!("{a} – {b} de {} de {y}", month(l, m)),
+        Lang::Es | Lang::Pt => format!("{} – {b} de {} de {y}", day_number(l, a), month(l, m)),
         Lang::Ja | Lang::Zh => format!("{y}年{m}月{a}日 – {b}日"),
-        _ => format!("{a} – {b} {} {y}", month_of(l, m)),
+        _ => format!("{} – {b} {} {y}", day_number(l, a), month_of(l, m)),
     }
 }
 
@@ -339,6 +347,14 @@ mod tests {
         assert_eq!(days_of_month(Lang::De, 9, 15, 11, 2026), "9. – 15. November 2026");
         assert_eq!(days_of_year(Lang::Zh, (30, 11), (6, 12), 2026), "2026年11月30日 – 12月6日");
         assert_eq!(days_of_years(Lang::Ja, (29, 12, 2025), (4, 1, 2026)), "2025年12月29日 – 2026年1月4日");
+    }
+
+    #[test]
+    fn the_first_of_a_month() {
+        assert_eq!((date(Lang::Fr, 1, 11, 2026), day_month_short(Lang::Fr, 1, 12)), ("1er novembre 2026".into(), "1er déc.".into()));
+        assert_eq!((date(Lang::It, 1, 5, 2026), date(Lang::Pt, 1, 5, 2026)), ("1º maggio 2026".into(), "1º de maio de 2026".into()));
+        assert_eq!(days_of_month(Lang::Fr, 1, 7, 6, 2026), "1er – 7 juin 2026");
+        assert_eq!((date(Lang::En, 1, 5, 2026), date(Lang::Es, 1, 5, 2026)), ("May 1, 2026".into(), "1 de mayo de 2026".into()));
     }
 
     #[test]

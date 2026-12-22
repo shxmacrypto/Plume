@@ -8,15 +8,17 @@ use plume_ui::{
 use serde_json::{Map, Value};
 
 /// The places of the page: the three themes (1 + i), the two named accents, the swatches (20 + i), the sizes
-/// (40 + i), the switch and the button of the preview, and "Back to the defaults".
+/// (40 + i), the language, and "Back to the defaults".
 pub const THEME: u16 = 1;
 pub const GLASS: u16 = 5;
+/// The feather at the start of Plume Suite (its own key, `crate::splash::KEY`).
+pub const SPLASH: u16 = 6;
 pub const ACCENT_WINDOWS: u16 = 10;
 pub const ACCENT_DEFAULT: u16 = 11;
 pub const SWATCH: u16 = 20;
 pub const SCALE: u16 = 40;
-pub const PREVIEW_SWITCH: u16 = 50;
-pub const PREVIEW_BUTTON: u16 = 51;
+/// The drop-down of the language (the list itself is the window's, `Id::Lang`).
+pub const LANGUAGE: u16 = 52;
 pub const DEFAULTS: u16 = 60;
 
 /// The themes in the order of the page.
@@ -110,7 +112,7 @@ mod tests {
         assert_eq!(chosen(DEFAULTS, custom), Some(Choice::default()));
         assert_eq!(chosen(ACCENT_DEFAULT, custom).unwrap().accent, Accent::Default);
         // not choices
-        for n in [0, 4, 9, 12, SWATCH + SWATCHES.len() as u16, SCALE + SCALES.len() as u16, PREVIEW_SWITCH, PREVIEW_BUTTON, 999] {
+        for n in [0, 4, 9, 12, SWATCH + SWATCHES.len() as u16, SCALE + SCALES.len() as u16, 50, 51, LANGUAGE, 999] {
             assert_eq!(chosen(n, custom), None, "{n}");
         }
         // a colour that is not a swatch shows no swatch as chosen

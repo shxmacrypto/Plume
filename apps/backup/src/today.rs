@@ -64,7 +64,7 @@ fn lines(store: &Store, run: Option<(String, u32)>, now: i64) -> Vec<Line> {
 }
 
 /// When a plan will run next by its schedule (None: only when asked, when the drive is plugged in, paused, or due now).
-fn next_run(plan: &Plan, st: &PlanState, now: i64) -> Option<i64> {
+pub(crate) fn next_run(plan: &Plan, st: &PlanState, now: i64) -> Option<i64> {
     if plan.paused || plan.sources.is_empty() {
         return None;
     }

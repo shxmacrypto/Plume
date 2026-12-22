@@ -21,6 +21,8 @@ pub struct QueueUi {
     pub max: f32,
     /// The song picked by the keyboard (its place in the queue).
     pub sel: Option<usize>,
+    /// The row where Tab stops (as drawn last).
+    pub stop: Option<usize>,
     /// Where the list is on screen, and the top of its first row (not scrolled).
     pub rect: Rect,
     pub first_top: f32,
@@ -29,7 +31,7 @@ pub struct QueueUi {
 
 impl Default for QueueUi {
     fn default() -> Self {
-        QueueUi { scroll: 0.0, max: 0.0, sel: None, rect: Rect::default(), first_top: 0.0, tick: Instant::now() }
+        QueueUi { scroll: 0.0, max: 0.0, sel: None, stop: None, rect: Rect::default(), first_top: 0.0, tick: Instant::now() }
     }
 }
 
@@ -133,6 +135,7 @@ impl App {
             return;
         }
         if i < self.queue.len() && i != self.qpos {
+            let before = self.queue.clone();
             self.queue.remove(i);
             if i < self.qpos {
                 self.qpos -= 1;
@@ -140,7 +143,25 @@ impl App {
             self.qs.sel = self.qs.sel.filter(|_| self.queue.len() > self.qpos + 1).map(|s| s.min(self.queue.len() - 1).max(self.qpos + 1));
             self.prepare_next();
             self.queue_dirty = true;
+            self.can_undo(super::order::Undo::Queue { before, after: self.queue.clone() });
+            self.say_undo(tr("Removed from the queue"), cx);
         }
+    }
+
+    /// "Clear queue": only the song playing stays. It can be undone.
+    pub fn queue_clear(&mut self, cx: &mut Cx) {
+        if self.in_jam() || self.queue.len() <= 1 {
+            return;
+        }
+        // (what was heard before goes too, and "Undo" is for what was still to come)
+        let before: Vec<String> = std::mem::take(&mut self.queue).split_off(self.qpos);
+        self.queue = before.first().cloned().into_iter().collect();
+        self.qpos = 0;
+        self.qs.sel = None;
+        self.prepare_next();
+        self.queue_dirty = true;
+        self.can_undo(super::order::Undo::Queue { before, after: self.queue.clone() });
+        self.say_undo(tr("Queue cleared"), cx);
     }
 
     /// The menu of a row of the queue: "Play next" and "Remove from the queue" first, then the song's own.

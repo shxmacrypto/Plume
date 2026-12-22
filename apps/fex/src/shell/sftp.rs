@@ -13,6 +13,7 @@
 //! Quand le serveur veut un mot de passe, `ssh` lance le programme que désigne SSH_ASKPASS : nous-mêmes, qui
 //! passons la question à la fenêtre par un tuyau nommé (voir [`askpass`]).
 
+use super::work::Work;
 use std::{
     fs::{File, OpenOptions},
     hash::{BuildHasher, Hasher},
@@ -31,6 +32,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{FILETIME, SYSTEMTIME},
+        Security::{SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR},
         Storage::FileSystem::PIPE_ACCESS_DUPLEX,
         System::{
             Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT},
@@ -102,6 +104,7 @@ const FILLER: &str = "help\nhelp\nhelp\n";
 const SENTINEL: &str = "sftp> version";
 /// Les messages de ce module ; la fenêtre les remplace par les siens, dans sa langue (voir `remote`).
 pub const CLOSED: &str = "The connection to the server is closed.";
+pub const STOPPED: &str = "Stopped.";
 pub const SLOW: &str = "The server took too long to answer.";
 pub const TOO_DEEP: &str = "Too many folders inside one another.";
 /// `ssh` a refusé le serveur : sa clé n'est plus celle qu'il avait la dernière fois.
@@ -226,6 +229,8 @@ pub struct Session {
     /// Le dossier où le serveur nous place à la connexion.
     pub home: String,
     _asker: Option<Asker>,
+    /// Le transfert en cours : la fenêtre peut demander de l'arrêter, ce qui coupe la connexion.
+    pub work: Option<Arc<Work>>,
 }
 
 impl Session {
@@ -263,7 +268,7 @@ impl Session {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW);
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let (Some(stdin), Some(out), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(CLOSED.into()) };
-        let mut session = Session { child, stdin, out: lines(out), err: lines(err), home: String::new(), _asker: asker };
+        let mut session = Session { child, stdin, out: lines(out), err: lines(err), home: String::new(), _asker: asker, work: None };
         // la première réponse n'arrive qu'une fois connecté : le temps du réseau, et celui de taper un mot de passe
         let (answer, _) = session.run("pwd", Duration::from_secs(600))?;
         session.home = answer.iter().find_map(|l| l.strip_prefix("Remote working directory: ")).unwrap_or("/").to_string();
@@ -300,6 +305,12 @@ impl Session {
         let (mut answer, mut inside) = (vec![], false);
         let (started, mut nudges) = (Instant::now(), 0u32);
         loop {
+            // (sftp.exe n'a pas d'autre moyen d'abandonner un transfert)
+            if self.work.as_ref().is_some_and(|w| w.stopping()) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                return Err(STOPPED.into());
+            }
             match self.out.recv_timeout(Duration::from_millis(100)) {
                 Ok(line) if !inside => inside = line == echo,
                 Ok(line) if line == SENTINEL => break,
@@ -469,22 +480,77 @@ impl Asker {
     }
 }
 
-/// Ouvre notre côté du tuyau. Seul ce PC peut s'y brancher.
+/// Ouvre notre côté du tuyau. Seul ce PC peut s'y brancher, et seul l'utilisateur de ce programme ; s'il existe déjà
+/// (un autre programme a pris son nom entre deux questions), rien n'est ouvert.
 fn open_pipe(name: &str) -> Option<File> {
+    use windows::Win32::Storage::FileSystem::FILE_FLAG_FIRST_PIPE_INSTANCE;
     let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    let (_user, _acl, mut sd) = unsafe { owner_only()? };
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: &mut *sd as *mut SECURITY_DESCRIPTOR as *mut _,
+        bInheritHandle: false.into(),
+    };
     let pipe = unsafe {
         CreateNamedPipeW(
             PCWSTR(wide.as_ptr()),
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             4096,
             4096,
             0,
-            None,
+            Some(&sa),
         )
     };
     (!pipe.is_invalid()).then(|| unsafe { File::from_raw_handle(pipe.0 as _) })
+}
+
+/// Une sécurité qui ne donne accès qu'à l'utilisateur de ce programme : (son identité, la liste d'accès, le
+/// descripteur qui les désigne ; les deux premiers doivent vivre aussi longtemps que lui).
+unsafe fn owner_only() -> Option<(Vec<u64>, Vec<u64>, Box<SECURITY_DESCRIPTOR>)> {
+    use windows::Win32::{
+        Foundation::{CloseHandle, GENERIC_ALL, HANDLE},
+        Security::{
+            ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAce, GetLengthSid, GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor,
+            PSECURITY_DESCRIPTOR, SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        },
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
+    };
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut len = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut len);
+        let mut user = vec![0u64; (len as usize).div_ceil(8).max(1)];
+        let got = GetTokenInformation(token, TokenUser, Some(user.as_mut_ptr() as *mut _), len, &mut len);
+        let _ = CloseHandle(token);
+        got.ok()?;
+        let sid = (*(user.as_ptr() as *const TOKEN_USER)).User.Sid;
+        let size = size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() + GetLengthSid(sid) as usize;
+        let mut acl = vec![0u64; size.div_ceil(8)];
+        let pacl = acl.as_mut_ptr() as *mut ACL;
+        InitializeAcl(pacl, size as u32, ACL_REVISION).ok()?;
+        AddAccessAllowedAce(pacl, ACL_REVISION, GENERIC_ALL.0, sid).ok()?;
+        let mut sd = Box::new(SECURITY_DESCRIPTOR::default());
+        let psd = PSECURITY_DESCRIPTOR(&mut *sd as *mut SECURITY_DESCRIPTOR as *mut _);
+        InitializeSecurityDescriptor(psd, 1).ok()?;
+        SetSecurityDescriptorDacl(psd, true, Some(pacl), false).ok()?;
+        Some((user, acl, sd))
+    }
+}
+
+/// Le programme qui tient le tuyau est-il bien Plume FEx, celui qui l'a créé (son numéro est dans le nom du tuyau) ?
+fn served_by_us(pipe: &str, file: &File) -> bool {
+    use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    let Some(pid) =
+        pipe.rsplit('\\').next().and_then(|n| n.strip_prefix("plume-fex-ask-")).and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok())
+    else {
+        return false;
+    };
+    let mut server = 0u32;
+    let h = windows::Win32::Foundation::HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(file) as _);
+    unsafe { GetNamedPipeServerProcessId(h, &mut server) }.is_ok() && server == pid
 }
 
 impl Drop for Asker {
@@ -522,6 +588,10 @@ pub fn askpass(pipe: &str) -> i32 {
         _ => b's',
     };
     let Some(mut file) = connect(pipe) else { return 1 };
+    // un autre programme qui aurait pris le nom du tuyau n'apprend rien et ne répond pas à la place de la fenêtre
+    if !served_by_us(pipe, &file) {
+        return 1;
+    }
     let mut message = vec![kind];
     message.extend((question.len() as u32).to_le_bytes());
     message.extend(question.as_bytes());
@@ -699,5 +769,19 @@ mod tests {
         assert_eq!(ask(b's', "sam@host's password: "), None);
         assert_eq!(seen_rx.recv().unwrap(), ("sam@host's password: ".to_string(), true, true));
         drop(asker);
+    }
+
+    /// The pipe cannot be taken twice, and the helper only talks to the program whose number the name carries.
+    #[test]
+    fn the_pipe_is_ours_alone() {
+        let me = std::process::id();
+        let name = format!(r"\\.\pipe\plume-fex-ask-{me}-{:016x}", 0x5eed_u64 ^ me as u64);
+        let first = open_pipe(&name).expect("first instance");
+        assert!(open_pipe(&name).is_none(), "a second program cannot take the same name");
+        let client = OpenOptions::new().read(true).write(true).open(&name).unwrap();
+        assert!(served_by_us(&name, &client));
+        // the same pipe, named as if another program had made it: refused
+        assert!(!served_by_us(&format!(r"\\.\pipe\plume-fex-ask-{}-0", me + 1), &client));
+        drop((client, first));
     }
 }

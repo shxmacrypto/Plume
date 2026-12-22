@@ -7,7 +7,8 @@
 Plume Drop shows a **QR code**. Scan it with a phone's camera: the phone opens a page served by this PC, and the two can
 exchange **files, photos, text and links**. The phone needs no app and no account. It only needs to be on the same Wi-Fi.
 
-- **From the phone**: *Send photos and files* (several at once, with progress). They land in `Downloads\Plume Drop`
+- **From the phone**: *Send photos and files* (several at once, with progress; each can be cancelled or sent
+  again). They land in `Downloads\Plume Drop`
   (you can change it in Settings). Text goes to the PC's clipboard. A link can open in the browser if you turn that on.
 - **From the PC**: drop files on the window, or use *Send files…*, *Send text…*, Ctrl+V on files copied in Explorer,
   or `plume-drop.exe file…`. Connected phones see them under *From the PC* and can save them. Pictures show a preview.
@@ -18,8 +19,12 @@ exchange **files, photos, text and links**. The phone needs no app and no accoun
   offers the first 60 and says how many were left out: send their folder instead.
 - **The phone page** speaks the phone's language when it is one of Plume's eleven, English otherwise.
 - **Devices**: the window lists connected phones. A new device needs **your OK the first time**; after that it is
-  remembered. *Disconnect* ends its access, and the phone has to ask again.
-- **History**: what came in and what went out, with *Open*, *Show in folder* and *Copy*.
+  remembered. *Disconnect* ends its access at once (its key is cancelled, transfers in progress stop); the phone
+  can ask again, and once you allow it, it gets a new key.
+- **What arrives** is shown on top: from which phone, its picture, *Open* and *Show in folder*. The taskbar button flashes
+  if you are in another window.
+- **History**: what came in and what went out. A click opens a file or a link, or copies a text; the menu of a line also
+  shows it in its folder, sends it (again) to the phones, or removes it from the list.
 - **Another computer** works too: open the link (*Copy link*) in any browser on the same network and drop files on
   the page.
 
@@ -43,8 +48,9 @@ internet request of its own.
 - After 30 wrong codes in 10 minutes, an address is refused for a while. Each wrong code also waits 300 ms.
 - Names sent by a phone are cleaned before saving: no folders (`..\`), no characters Windows refuses, no reserved
   names (`CON`, `COM1`…). A name already taken becomes `name (2).ext`.
-- Files are streamed to and from the disk in 64 KB pieces, never held whole in memory. A transfer that stops halfway
-  leaves nothing behind. One cut by a crash leaves a `.plumedrop-<number>-<8 letters or digits>.part` file in the folder
+- Files are streamed to and from the disk in 64 KB pieces, never held whole in memory. A file whose phone
+  leaves halfway is kept for 15 minutes, so the rest can follow; cancelled, or if the phone does not come back, it leaves
+  nothing behind. One cut by a crash leaves a `.plumedrop-<number>-<8 letters or digits>.part` file in the folder
   of received files; Plume Drop removes such files at start once they are a day old (only that exact name, never a
   file a transfer still has open).
 - The page has a strict Content-Security-Policy (no inline script, nothing from other sites). Answers are never cached.
@@ -85,7 +91,8 @@ network address choice, folders as ZIP files (paths kept, names that clash, link
 files, limits, a file changed on the way, ZIP64). The phone page is checked in its eleven languages (the phone's
 language chosen, every text translated, the device's name, a busy PC).
 
-End to end, a test build is driven through its test socket while a script plays the phone over HTTP:
+End to end, a test build can be driven through its test socket while a script plays the phone over HTTP (no such
+script is kept in this repository):
 
 | Variable | Use |
 | --- | --- |
@@ -98,7 +105,7 @@ End to end, a test build is driven through its test socket while a script plays 
 | `PLUME_TEST_FILES` | what *Send files…* "picks" in a test build (plume-ui) |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | language and theme |
 
-The script covered: page and CSP, wrong or missing code, unknown device, the OK, a new device waiting, long polling,
+Such a run checks: page and CSP, wrong or missing code, unknown device, the OK, a new device waiting, long polling,
 offers, downloads (exact bytes, accented name, picture preview), uploads (same name twice, `..\` in a name, `CON`,
 no length, a 300 MB upload with steady memory, a cut upload cleaned up), text and links, text sent from the PC,
 refusing a device, saves counted in the history, stopping an offer, settings and French, disconnecting and asking

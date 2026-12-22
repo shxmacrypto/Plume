@@ -3,6 +3,171 @@
  "kind": "tr",
  "items": [
   {
+   "id": 202,
+   "en": "Where is {a} now?",
+   "fr": "Où est {a} maintenant ?"
+  },
+  {
+   "id": 203,
+   "en": "This file is not of the same kind: a video replaces a video, a picture a picture, a sound a sound.",
+   "fr": "Ce fichier n'est pas du même genre : une vidéo remplace une vidéo, une image une image, un son un son."
+  },
+  {
+   "id": 204,
+   "en": "Every file of this project is there again",
+   "fr": "Tous les fichiers de ce projet sont de nouveau là"
+  },
+  {
+   "id": 205,
+   "en": "Could not read the captions: {a}",
+   "fr": "Lecture des sous-titres impossible : {a}"
+  },
+  {
+   "id": 206,
+   "en": "There are no captions in this file",
+   "fr": "Il n'y a pas de sous-titres dans ce fichier"
+  },
+  {
+   "id": 207,
+   "en": "Captions added: {}",
+   "fr": "Sous-titres ajoutés : {}"
+  },
+  {
+   "id": 208,
+   "en": "Import captions (.srt)",
+   "fr": "Importer des sous-titres (.srt)"
+  },
+  {
+   "id": 209,
+   "en": "There is no text on the timeline",
+   "fr": "Il n'y a pas de texte sur la timeline"
+  },
+  {
+   "id": 210,
+   "en": "Save the texts as captions (.srt)",
+   "fr": "Enregistrer les textes comme sous-titres (.srt)"
+  },
+  {
+   "id": 211,
+   "en": "voice",
+   "fr": "voix"
+  },
+  {
+   "id": 212,
+   "en": "No microphone answers. Look at Windows' Settings, Privacy, Microphone.",
+   "fr": "Aucun micro ne répond. Regardez dans les Réglages de Windows : Confidentialité, Microphone."
+  },
+  {
+   "id": 213,
+   "en": "The recording stopped: the microphone no longer answers, or the disk is full.",
+   "fr": "L'enregistrement s'est arrêté : le micro ne répond plus, ou le disque est plein."
+  },
+  {
+   "id": 214,
+   "en": "Open…",
+   "fr": "Ouvrir…"
+  },
+  {
+   "id": 215,
+   "en": "Export the texts as captions (.srt)",
+   "fr": "Exporter les textes en sous-titres (.srt)"
+  },
+  {
+   "id": 216,
+   "en": "Find…",
+   "fr": "Trouver…"
+  },
+  {
+   "id": 217,
+   "en": "Captions made elsewhere (.srt) come in as texts; those of the timeline can be saved the same way.",
+   "fr": "Des sous-titres faits ailleurs (.srt) arrivent comme des textes ; ceux de la timeline s'enregistrent de la même façon."
+  },
+  {
+   "id": 218,
+   "en": "A video is being exported",
+   "fr": "Une vidéo est en cours d'exportation"
+  },
+  {
+   "id": 219,
+   "en": "Closing now stops it: the video would not be made.",
+   "fr": "Fermer maintenant l'arrête : la vidéo ne serait pas faite."
+  },
+  {
+   "id": 220,
+   "en": "Stop and close",
+   "fr": "Arrêter et fermer"
+  },
+  {
+   "id": 221,
+   "en": "Keep exporting",
+   "fr": "Continuer l'exportation"
+  },
+  {
+   "id": 222,
+   "en": "Record a voice (again: stop)",
+   "fr": "Enregistrer une voix (encore : arrêter)"
+  },
+  {
+   "id": 223,
+   "en": "Movement",
+   "fr": "Mouvement"
+  },
+  {
+   "id": 234,
+   "en": "Still",
+   "fr": "Fixe"
+  },
+  {
+   "id": 224,
+   "en": "Closer",
+   "fr": "Plus près"
+  },
+  {
+   "id": 225,
+   "en": "Farther",
+   "fr": "Plus loin"
+  },
+  {
+   "id": 226,
+   "en": "Left",
+   "fr": "Gauche"
+  },
+  {
+   "id": 227,
+   "en": "Right",
+   "fr": "Droite"
+  },
+  {
+   "id": 228,
+   "en": "Up",
+   "fr": "Haut"
+  },
+  {
+   "id": 229,
+   "en": "Down",
+   "fr": "Bas"
+  },
+  {
+   "id": 230,
+   "en": "The view moves slowly over the photo while it is shown.",
+   "fr": "La vue se déplace lentement sur la photo pendant qu'elle est montrée."
+  },
+  {
+   "id": 231,
+   "en": "Stop recording",
+   "fr": "Arrêter l'enregistrement"
+  },
+  {
+   "id": 232,
+   "en": "Record a voice at the playhead",
+   "fr": "Enregistrer une voix à la tête de lecture"
+  },
+  {
+   "id": 233,
+   "en": "Windows cannot read this picture (its codec may be missing)",
+   "fr": "Windows ne sait pas lire cette image (son codec manque peut-être)"
+  },
+  {
    "id": 0,
    "en": "Project",
    "fr": "Projet"
@@ -76,6 +241,31 @@
    "id": 14,
    "en": "Saved",
    "fr": "Enregistré"
+  },
+  {
+   "id": 182,
+   "en": "Could not save: {a}",
+   "fr": "Enregistrement impossible : {a}"
+  },
+  {
+   "id": 183,
+   "en": "Save the changes?",
+   "fr": "Enregistrer les modifications ?"
+  },
+  {
+   "id": 184,
+   "en": "{a} has changes that are not saved yet.",
+   "fr": "{a} contient des modifications pas encore enregistrées."
+  },
+  {
+   "id": 185,
+   "en": "Don't save",
+   "fr": "Ne pas enregistrer"
+  },
+  {
+   "id": 186,
+   "en": "Save project as…",
+   "fr": "Enregistrer le projet sous…"
   },
   {
    "id": 15,
@@ -196,6 +386,11 @@
    "id": 38,
    "en": "FFmpeg could not be installed",
    "fr": "FFmpeg n'a pas pu être installé"
+  },
+  {
+   "id": 181,
+   "en": "FFmpeg is on its way: another Plume app is downloading it.",
+   "fr": "FFmpeg arrive : une autre application Plume le télécharge."
   },
   {
    "id": 167,
@@ -851,6 +1046,81 @@
    "id": 177,
    "en": "Remove",
    "fr": "Supprimer"
+  },
+  {
+   "id": 187,
+   "en": "Add to the timeline",
+   "fr": "Ajouter à la timeline"
+  },
+  {
+   "id": 188,
+   "en": "One frame back",
+   "fr": "Une image en arrière"
+  },
+  {
+   "id": 189,
+   "en": "One frame on",
+   "fr": "Une image en avant"
+  },
+  {
+   "id": 190,
+   "en": "Cut out",
+   "fr": "Couper"
+  },
+  {
+   "id": 191,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 192,
+   "en": "Paste",
+   "fr": "Coller"
+  },
+  {
+   "id": 193,
+   "en": "Duplicate",
+   "fr": "Dupliquer"
+  },
+  {
+   "id": 194,
+   "en": "Copy, cut the selected clips",
+   "fr": "Copier, couper les clips sélectionnés"
+  },
+  {
+   "id": 195,
+   "en": "Paste at the playhead",
+   "fr": "Coller à la tête de lecture"
+  },
+  {
+   "id": 196,
+   "en": "About {a}",
+   "fr": "Environ {a}"
+  },
+  {
+   "id": 197,
+   "en": "About {a}, made in about {b}",
+   "fr": "Environ {a}, prêt en {b} environ"
+  },
+  {
+   "id": 198,
+   "en": "Sound on",
+   "fr": "Remettre le son"
+  },
+  {
+   "id": 199,
+   "en": "Sound off",
+   "fr": "Couper le son"
+  },
+  {
+   "id": 200,
+   "en": "Show the pictures",
+   "fr": "Afficher les images"
+  },
+  {
+   "id": 201,
+   "en": "Hide the pictures",
+   "fr": "Masquer les images"
   },
   {
    "id": 159,

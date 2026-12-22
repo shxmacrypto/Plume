@@ -35,6 +35,40 @@ pub struct Info {
     pub vcodec: String,
     pub acodec: String,
     pub size: u64,
+    /// The light of the film goes past ordinary screens (HDR): how it is written.
+    pub hdr: Option<Hdr>,
+    /// The stream of the cover (JPEG or PNG) a song holds.
+    pub cover: Option<u32>,
+}
+
+/// The two ways an HDR film writes its light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hdr {
+    Pq,
+    Hlg,
+}
+
+impl Hdr {
+    /// From ffprobe's `color_transfer`.
+    fn from_transfer(s: &str) -> Option<Hdr> {
+        match s {
+            "smpte2084" => Some(Hdr::Pq),
+            "arib-std-b67" => Some(Hdr::Hlg),
+            _ => None,
+        }
+    }
+
+    /// The filters that bring it to the ordinary range (BT.709, 8 bits): without them the film looks grey and flat.
+    /// Its colours are said here: some files only name their light. The picture's sides must be even.
+    fn filter(self) -> String {
+        let from = match self {
+            Hdr::Pq => "smpte2084",
+            Hdr::Hlg => "arib-std-b67",
+        };
+        format!(
+            "zscale=tin={from}:pin=bt2020:min=bt2020nc:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+        )
+    }
 }
 
 fn num(v: &Value) -> Option<f64> {
@@ -62,6 +96,7 @@ pub fn parse_probe(json: &str) -> Result<Info, String> {
             Some("video") if !info.has_video && s["disposition"]["attached_pic"].as_i64() != Some(1) => {
                 info.has_video = true;
                 info.vcodec = s["codec_name"].as_str().unwrap_or("").to_string();
+                info.hdr = s["color_transfer"].as_str().and_then(Hdr::from_transfer);
                 info.width = s["width"].as_u64().unwrap_or(0) as u32;
                 info.height = s["height"].as_u64().unwrap_or(0) as u32;
                 info.fps = rate(s["avg_frame_rate"].as_str().unwrap_or("0/0"));
@@ -82,6 +117,9 @@ pub fn parse_probe(json: &str) -> Result<Info, String> {
                 if info.duration <= 0.0 {
                     info.duration = num(&s["duration"]).unwrap_or(0.0);
                 }
+            }
+            Some("video") if info.cover.is_none() && matches!(s["codec_name"].as_str(), Some("mjpeg" | "png")) => {
+                info.cover = s["disposition"]["attached_pic"].as_i64().filter(|a| *a == 1).and_then(|_| s["index"].as_u64()).map(|i| i as u32);
             }
             Some("audio") if !info.has_audio => {
                 info.has_audio = true;
@@ -416,8 +454,26 @@ fn maps(a: &mut Vec<String>, info: &Info) {
     }
 }
 
-fn scale_filter(info: &Info, w: u32, h: u32) -> Option<String> {
-    (w != info.width || h != info.height).then(|| format!("scale={w}:{h}"))
+/// To `w` × `h` (even sides), and to the ordinary range of light.
+fn scale_filter(info: &Info, w: u32, h: u32) -> Vec<String> {
+    let size = (w != info.width || h != info.height).then(|| format!("scale={w}:{h}"));
+    size.into_iter().chain(info.hdr.map(Hdr::filter)).collect()
+}
+
+/// A song keeps its cover, in the files that can hold one.
+fn cover(a: &mut Vec<String>, info: &Info, keep: bool, ext: &str) {
+    if let Some(i) = info.cover.filter(|_| keep && matches!(ext, "mp3" | "m4a" | "flac")) {
+        push(a, &["-map", &format!("0:{i}"), "-c:v", "copy", "-disposition:v:0", "attached_pic"]);
+    }
+}
+
+/// Goes through a file without writing anything: the time it ends at is its length (a film recorded by a browser does
+/// not say its own).
+pub fn length_args(input: &Path, info: &Info) -> Vec<String> {
+    let mut a = head(input);
+    maps(&mut a, info);
+    push(&mut a, &["-c", "copy", "-f", "null", "NUL"]);
+    a
 }
 
 fn vf(a: &mut Vec<String>, filters: Vec<String>) {
@@ -541,7 +597,7 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             let (short, crf, ak) = if preset == Preset::Phone { (1080, 23, 160) } else { (1080, 28, 128) };
             let (w, h) = fit_short(info.width, info.height, short);
             maps(&mut a, info);
-            let mut f: Vec<String> = scale_filter(info, w, h).into_iter().collect();
+            let mut f = scale_filter(info, w, h);
             if info.fps > 60.5 {
                 f.push(s("fps=60"));
             }
@@ -563,7 +619,7 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             need_video(info)?;
             let b = budget(target_bytes(o.discord_mb), dur, info.has_audio, c.squeeze)?;
             let (w, h) = fit_short(info.width, info.height, b.short);
-            let mut f: Vec<String> = scale_filter(info, w, h).into_iter().collect();
+            let mut f = scale_filter(info, w, h);
             if info.fps > 30.5 && b.video_k < 2500 {
                 f.push(s("fps=30"));
             }
@@ -590,7 +646,8 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             if !info.has_audio {
                 return Err("This file has no sound".into());
             }
-            push(&mut a, &["-map", "0:a:0", "-vn"]);
+            push(&mut a, &["-map", "0:a:0"]);
+            cover(&mut a, info, c.keep_meta, &out_e);
             match o.audio_fmt.as_str() {
                 "m4a" => aenc(&mut a, "aac", 192, 0),
                 "wav" => aenc(&mut a, "pcm", 0, 0),
@@ -606,8 +663,9 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             need_video(info)?;
             let (w, h) = fit_long(info.width, info.height, o.gif_width.max(16));
             let fps = o.gif_fps.clamp(1, 50);
+            let light = info.hdr.map(|h| format!("{},", h.filter())).unwrap_or_default();
             let graph = format!(
-                "[0:v:0]fps={fps},scale={w}:{h}:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[gif]"
+                "[0:v:0]fps={fps},{light}scale={w}:{h}:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[gif]"
             );
             push(&mut a, &["-filter_complex", &graph, "-map", "[gif]", "-loop", "0"]);
             out(&mut a, c.output);
@@ -616,9 +674,8 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
         Preset::Frames => {
             need_video(info)?;
             push(&mut a, &["-map", "0:v:0"]);
-            if o.frames_every > 0.0 {
-                push(&mut a, &["-vf", &format!("fps=1/{}", trim_num(o.frames_every))]);
-            }
+            let every = (o.frames_every > 0.0).then(|| format!("fps=1/{}", trim_num(o.frames_every)));
+            vf(&mut a, every.into_iter().chain(info.hdr.map(Hdr::filter)).collect());
             push(&mut a, &["-fps_mode", "vfr"]);
             let jpeg = o.frames_fmt == "jpeg";
             if jpeg {
@@ -645,16 +702,22 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
                 push(&mut a, &["-t", &trim_num(span)]);
             }
             maps(&mut a, info);
-            if !o.trim_exact {
+            if !info.has_video {
+                cover(&mut a, info, c.keep_meta, &out_e);
+            }
+            // (a FLAC file says its length at its start, which a copy leaves as it was; made again, it loses nothing)
+            if !o.trim_exact && out_e != "flac" {
                 push(&mut a, &["-c", "copy", "-avoid_negative_ts", "make_zero"]);
             } else if !info.has_video {
                 aenc(&mut a, audio_codec_for_ext(&out_e), 192, 0);
             } else if out_e == "webm" {
+                vf(&mut a, info.hdr.map(Hdr::filter).into_iter().collect());
                 venc(&mut a, "vp9", Q::Crf(20), None, false);
                 if info.has_audio {
                     aenc(&mut a, "opus", 160, 0);
                 }
             } else {
+                vf(&mut a, info.hdr.map(Hdr::filter).into_iter().collect());
                 venc(&mut a, "h264", Q::Crf(18), c.hw, mp4_like);
                 if info.has_audio {
                     aenc(&mut a, "aac", 192, 0);
@@ -682,7 +745,7 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
                 _ => "transpose=1",
             };
             maps(&mut a, info);
-            push(&mut a, &["-vf", f]);
+            vf(&mut a, info.hdr.map(Hdr::filter).into_iter().chain([s(f)]).collect());
             venc(&mut a, "h264", Q::Crf(18), c.hw, mp4_like);
             if out_e == "mkv" {
                 if info.has_audio {
@@ -713,7 +776,7 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             maps(&mut a, info);
             if info.has_video && o.vcodec != "copy" {
                 let (w, h) = fit_short(info.width, info.height, o.height);
-                let mut f: Vec<String> = scale_filter(info, w, h).into_iter().collect();
+                let mut f = scale_filter(info, w, h);
                 if o.fps > 0 && (info.fps - o.fps as f64).abs() > 0.01 {
                     f.push(format!("fps={}", o.fps));
                 }
@@ -838,6 +901,8 @@ mod tests {
             vcodec: "h264".into(),
             acodec: "aac".into(),
             size: 50_000_000,
+            hdr: None,
+            cover: None,
         }
     }
 
@@ -964,7 +1029,7 @@ mod tests {
         {
             let o = Opts { audio_fmt: fmt.into(), ..Opts::default() };
             let a = &joined(&run(Preset::Audio, &o, &video(), None, "x").unwrap())[0];
-            assert!(has(a, part) && has(a, "-vn"), "{fmt}: {a}");
+            assert!(has(a, part) && has(a, "-map 0:a:0") && !has(a, "0:v"), "{fmt}: {a}");
             assert_eq!(out_ext(Preset::Audio, &o, Path::new("a.mov"), None).as_deref(), Some(fmt));
         }
         assert!(run(Preset::Audio, &Opts::default(), &Info { has_audio: false, ..video() }, None, "x").is_err());
@@ -973,6 +1038,46 @@ mod tests {
         assert!(
             has(a, "fps=12,scale=480:270:flags=lanczos") && has(a, "palettegen") && has(a, "paletteuse") && has(a, "-map [gif] -loop 0") && !has(a, "-map 0:v")
         );
+    }
+
+    /// The picture of an HDR film is brought to the ordinary range each time it is encoded again; the others are left
+    /// alone, and so is a copy.
+    #[test]
+    fn hdr_films_are_not_washed_out() {
+        let probe = |transfer: &str| {
+            let v = format!(r#"{{"codec_type":"video","codec_name":"hevc","width":1920,"height":1080,"avg_frame_rate":"30/1","color_transfer":"{transfer}"}}"#);
+            parse_probe(&format!(r#"{{"streams":[{v}],"format":{{"duration":"60"}}}}"#)).unwrap()
+        };
+        assert_eq!((probe("bt709").hdr, probe("arib-std-b67").hdr, probe("smpte2084").hdr), (None, Some(Hdr::Hlg), Some(Hdr::Pq)));
+        let o = Opts { container: "mkv".into(), ..Opts::default() };
+        let all = [Preset::Phone, Preset::Discord, Preset::Smaller, Preset::Gif, Preset::Frames, Preset::Trim, Preset::Rotate, Preset::Custom];
+        for p in all {
+            for (hdr, want) in [("arib-std-b67", true), ("smpte2084", true), ("bt709", false)] {
+                for a in joined(&run(p, &o, &probe(hdr), None, "x.mp4").unwrap()) {
+                    assert_eq!(a.matches("tonemap=tonemap").count(), want as usize, "{p:?} {hdr}: {a}");
+                }
+            }
+        }
+        let copy = Opts { trim_exact: false, ..o };
+        assert!(!joined(&run(Preset::Trim, &copy, &probe("smpte2084"), None, "x.mp4").unwrap())[0].contains("tonemap"));
+    }
+
+    /// A song keeps its cover with its other information, in the files that can hold one.
+    #[test]
+    fn a_cover_follows_the_song() {
+        let j = r#"{"streams":[{"index":0,"codec_type":"audio","codec_name":"flac"},
+            {"index":1,"codec_type":"video","codec_name":"png","disposition":{"attached_pic":1}}],"format":{"duration":"200"}}"#;
+        let song = parse_probe(j).unwrap();
+        assert_eq!((song.cover, song.has_video), (Some(1), false));
+        for (fmt, want) in [("mp3", true), ("m4a", true), ("flac", true), ("wav", false), ("ogg", false)] {
+            let o = Opts { audio_fmt: fmt.into(), ..Opts::default() };
+            let a = &joined(&run(Preset::Audio, &o, &song, None, &format!("x.{fmt}")).unwrap())[0];
+            assert_eq!(has(a, "-map 0:1 -c:v copy -disposition:v:0 attached_pic"), want, "{fmt}: {a}");
+        }
+        // not when the information is to be left out
+        let (input, output) = (PathBuf::from("a.flac"), PathBuf::from("b.mp3"));
+        let c = Ctx { input: &input, output: &output, info: &song, hw: None, keep_meta: false, passlog: &input, squeeze: 1.0 };
+        assert!(!has(&joined(&plan(Preset::Audio, &Opts::default(), &c).unwrap())[0], "-c:v"));
     }
 
     #[test]

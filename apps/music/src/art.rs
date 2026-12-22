@@ -43,6 +43,12 @@ pub fn cached(src: &str) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// The picture of a source is not what it was: the kept one goes. False: none was kept.
+pub fn forget(src: &str) -> bool {
+    let had = cached(src).is_some_and(|p| std::fs::remove_file(p).is_ok());
+    std::fs::remove_file(none_marker(src)).is_ok() || had
+}
+
 fn none_marker(src: &str) -> PathBuf {
     covers_dir().join(format!("{:016x}.none", key(src)))
 }
@@ -56,7 +62,10 @@ pub fn fetch(src: &str) -> bool {
         return false;
     }
     let _ = std::fs::create_dir_all(covers_dir());
-    let data = if let Some(path) = src.strip_prefix("file:") {
+    let data = if let Some(path) = src.strip_prefix("pic:") {
+        // (the picture chosen in the dialog of a song's information)
+        std::fs::read(path).ok()
+    } else if let Some(path) = src.strip_prefix("file:") {
         embedded(Path::new(path)).or_else(|| folder_image(Path::new(path)))
     } else if src.starts_with("http") {
         match net::get(src) {
@@ -445,10 +454,25 @@ fn split_jpegs(d: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// The animated cover of an album, if Apple Music has one (blocking: a search, a page, FFmpeg; a few seconds).
+/// The album key of a song's animated cover (first artist and album, lower case).
+fn motion_key(t: &Track) -> String {
+    let artist = t.artist.split(',').next().unwrap_or("").trim().to_string();
+    let album = if t.album.is_empty() { t.title.clone() } else { t.album.clone() };
+    format!("{}\u{1}{}", artist.to_lowercase(), album.to_lowercase())
+}
+
+/// The name (without its extension) of a song's animated cover file, and of a cover source's file.
+pub fn motion_stem(t: &Track) -> String {
+    format!("{:016x}", yt::fnv(&motion_key(t)))
+}
+pub fn cover_stem(src: &str) -> String {
+    format!("{:016x}", key(src))
+}
+
 pub fn motion(t: &Track) -> Option<Motion> {
     let artist = t.artist.split(',').next().unwrap_or("").trim().to_string();
     let album = if t.album.is_empty() { t.title.clone() } else { t.album.clone() };
-    let akey = format!("{}\u{1}{}", artist.to_lowercase(), album.to_lowercase());
+    let akey = motion_key(t);
     let file = motion_file(&akey);
     let none = file.with_extension("none");
     if let Ok(d) = std::fs::read(&file) {

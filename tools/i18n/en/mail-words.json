@@ -203,6 +203,11 @@
    "fr": "La connexion à {} a été coupée. Réessayez dans un moment."
   },
   {
+   "id": 79,
+   "en": "The connection to {} was cut at the very end: this message may have been sent. Look in Sent before sending it again.",
+   "fr": "La connexion à {} a été coupée tout à la fin : ce message est peut-être parti. Regardez dans Envoyés avant de le renvoyer."
+  },
+  {
    "id": 40,
    "en": "The security certificate of {} has expired. Nothing was sent to it.",
    "fr": "Le certificat de sécurité de {} a expiré. Rien ne lui a été envoyé."
@@ -281,6 +286,171 @@
    "id": 63,
    "en": "Check the “Bcc” line: an address is badly written.",
    "fr": "Vérifiez la ligne « Cci » : une adresse est mal écrite."
+  },
+  {
+   "id": 64,
+   "en": "Undo",
+   "fr": "Annuler"
+  },
+  {
+   "id": 65,
+   "en": "Show quoted text",
+   "fr": "Afficher le texte cité"
+  },
+  {
+   "id": 66,
+   "en": "Hide quoted text",
+   "fr": "Masquer le texte cité"
+  },
+  {
+   "id": 67,
+   "en": "Shown as plain text",
+   "fr": "Affiché en texte"
+  },
+  {
+   "id": 68,
+   "en": "Archive",
+   "fr": "Archiver"
+  },
+  {
+   "id": 69,
+   "en": "Move to…",
+   "fr": "Déplacer vers…"
+  },
+  {
+   "id": 70,
+   "en": "Moved to {}.",
+   "fr": "Déplacé vers {}."
+  },
+  {
+   "id": 71,
+   "en": "Accounts",
+   "fr": "Comptes"
+  },
+  {
+   "id": 72,
+   "en": "Appearance",
+   "fr": "Apparence"
+  },
+  {
+   "id": 73,
+   "en": "Messages",
+   "fr": "Messages"
+  },
+  {
+   "id": 74,
+   "en": "Time to undo a send",
+   "fr": "Délai pour annuler un envoi"
+  },
+  {
+   "id": 75,
+   "en": "The message waits on this PC, then leaves.",
+   "fr": "Le message attend sur ce PC, puis il part."
+  },
+  {
+   "id": 76,
+   "en": "None",
+   "fr": "Aucun"
+  },
+  {
+   "id": 77,
+   "en": "Change",
+   "fr": "Modifier"
+  },
+  {
+   "id": 78,
+   "en": "From",
+   "fr": "De"
+  },
+  {
+   "id": 80,
+   "en": "Not saved on this PC: the disk is full, or the file is held by another program. Trying again…",
+   "fr": "Pas enregistré sur ce PC : le disque est plein, ou le fichier est pris par un autre programme. Nouvel essai…"
+  },
+  {
+   "id": 81,
+   "en": "This message cannot be kept on this PC. Save it as a draft, or close again to lose it.",
+   "fr": "Ce message ne peut pas être gardé sur ce PC. Gardez-le comme brouillon, ou fermez encore pour le perdre."
+  },
+  {
+   "id": 82,
+   "en": "Sent, but its copy is not in Sent.",
+   "fr": "Envoyé, mais sa copie n'est pas dans Envoyés."
+  },
+  {
+   "id": 83,
+   "en": "Your accounts cannot be read right now. They are still on this PC: Plume Mail keeps trying.",
+   "fr": "Vos comptes ne peuvent pas être lus pour l'instant. Ils sont toujours sur ce PC : Plume Mail réessaie."
+  },
+  {
+   "id": 84,
+   "en": "The text could not be copied. Try again.",
+   "fr": "Le texte n'a pas pu être copié. Réessayez."
+  },
+  {
+   "id": 85,
+   "en": "This cannot be undone: they leave the server.",
+   "fr": "Sans retour possible : ils quittent le serveur."
+  },
+  {
+   "id": 86,
+   "en": "Show older messages",
+   "fr": "Afficher des messages plus anciens"
+  },
+  {
+   "id": 87,
+   "en": "Delete, archive, move or mark them all at once.",
+   "fr": "Supprimez-les, archivez-les, déplacez-les ou marquez-les tous à la fois."
+  },
+  {
+   "id": 88,
+   "en": "New message",
+   "fr": "Nouveau message"
+  },
+  {
+   "id": 89,
+   "en": "{} new messages",
+   "fr": "{} nouveaux messages"
+  },
+  {
+   "id": 90,
+   "en": "New mail",
+   "fr": "Nouveau courrier"
+  },
+  {
+   "id": 91,
+   "en": "Tell me when mail comes in",
+   "fr": "M'avertir de l'arrivée du courrier"
+  },
+  {
+   "id": 92,
+   "en": "With a Windows notification, when Plume Mail is not in front.",
+   "fr": "Par une notification Windows, quand Plume Mail n'est pas devant."
+  },
+  {
+   "id": 93,
+   "en": "Show the sender and the subject",
+   "fr": "Afficher l'expéditeur et l'objet"
+  },
+  {
+   "id": 94,
+   "en": "Keep running when the window is closed",
+   "fr": "Rester ouvert quand la fenêtre est fermée"
+  },
+  {
+   "id": 95,
+   "en": "Plume Mail stays near the clock and goes on receiving mail.",
+   "fr": "Plume Mail reste près de l'horloge et reçoit toujours le courrier."
+  },
+  {
+   "id": 96,
+   "en": "Open Plume Mail",
+   "fr": "Ouvrir Plume Mail"
+  },
+  {
+   "id": 97,
+   "en": "Quit",
+   "fr": "Quitter"
   },
   {
    "id": 53,

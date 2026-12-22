@@ -1,7 +1,7 @@
 //! Les boîtes de dialogue dessinées dans la fenêtre : ajouter ou régler un compte, écrire un message, confirmer.
 //! Leurs champs partagent le champ de saisie de Windows que prête le kit : il se pose sur celui que l'on édite.
 
-use super::{App, Editing, Id, K_ESCAPE, K_RETURN, K_TAB, TIMER_KEEP, TOP, text_of, words};
+use super::{Action, App, Editing, Id, Item, K_ESCAPE, K_RETURN, K_TAB, Menu, TIMER_KEEP, text_of, view::LINK, words};
 use mail_core::{
     check::{self, Checked, Step},
     discover::{self, Published},
@@ -10,14 +10,19 @@ use mail_core::{
     net::Security,
     oauth,
     providers::{self, Kind},
-    store::{Account, SignIn},
+    store::{self, Account, SignIn},
     trouble::Trouble,
 };
-use plume_ui::{Align, Canvas, Color, Cx, EditStyle, Font, Mods, Rect, Theme, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Cx, EditStyle, Font, Mods, Rect, Theme, icons,
+    parts::{self, BTN_H, BTN_SMALL_H, FIELD_H, Tone, readable},
+    rect,
+};
 use std::{
+    path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -54,6 +59,8 @@ pub struct AccountForm {
     pub reveal: bool,
     /// Les serveurs ont été écrits à la main : on ne les devine plus à partir de l'adresse.
     pub own_servers: bool,
+    /// Les champs des serveurs sont montrés, même quand le fournisseur est connu.
+    pub servers_open: bool,
     /// Un compte Microsoft : la connexion par sa page, à la place du mot de passe.
     pub oauth: OAuth,
     /// Les deux serveurs sont en train d'être essayés (le numéro de cet essai).
@@ -108,6 +115,11 @@ impl AccountForm {
         self.microsoft() && oauth::microsoft().is_none()
     }
 
+    /// Les deux champs des serveurs : inutiles tant que le fournisseur les donne, ou que l'adresse n'est pas écrite.
+    pub fn shows_servers(&self) -> bool {
+        !self.blocked() && (self.servers_open || (self.kind() == Kind::Other && !self.fields[3].is_empty()))
+    }
+
     /// Le conseil du fournisseur, dans cette langue.
     pub fn advice(&self, lang: super::i18n::Lang) -> Option<words::Advice> {
         let kind = self.kind();
@@ -123,16 +135,36 @@ impl AccountForm {
 
 /// Un message gardé sur ce PC, au cas où la fenêtre se ferme avant qu'il parte ou qu'il soit rangé dans les brouillons.
 pub const KEPT: &str = "unsent";
+/// The name of a kept message that has left, when its file could not be written again to say so.
+const LEFT: &str = "message-left.json";
 /// Pièces jointes d'un message au plus : au-delà, la plupart des serveurs le refusent.
 const FILES_MOST: u64 = 25 * 1024 * 1024;
 /// Les champs de la boîte « Nouveau message » dans l'ordre de Tab : À, Cc, Cci, objet, texte.
 const COMPOSE_ORDER: [usize; 5] = [0, 1, 4, 2, 3];
 /// La place du nom « Cci » devant son champ.
 const BCC_LABEL: f32 = 44.0;
+/// Le bord des boîtes de dialogue.
+const PAD: f32 = 24.0;
+
+/// La couleur d'une boîte de dialogue du kit : celle sous ses champs de saisie.
+pub fn sheet_color(t: &Theme) -> Color {
+    if t.dark { Color::hex(0x2a2a2d) } else { Color::hex(0xfbfbfd) }
+}
 
 /// Le champ d'adresses où vont les adresses proposées : celui que l'on remplit (À, Cc ou Cci).
 fn address_field(active: usize) -> usize {
     if active == 4 { 4 } else { active.min(1) }
+}
+
+/// What is on the disk of the message being written: its words, its files, "it may have left", its account, its draft.
+pub type Mark = ([String; 5], u64, bool, usize, Option<(String, u32)>);
+
+/// A number that no other list of attached files has, in this run or a former one.
+pub fn new_rev() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u64);
+    LAST.fetch_max(now, Ordering::Relaxed);
+    LAST.fetch_add(1, Ordering::Relaxed)
 }
 
 pub struct ComposeForm {
@@ -141,7 +173,7 @@ pub struct ComposeForm {
     pub fields: [String; 5],
     /// Ce que contenait la boîte à l'ouverture (ou au dernier brouillon gardé) : y a-t-il du neuf à garder ?
     pub initial: [String; 5],
-    pub initial_files: usize,
+    pub initial_rev: u64,
     /// Le brouillon gardé sur le serveur que ce message remplacera : (dossier, numéro).
     pub draft: Option<(String, u32)>,
     /// Le brouillon est en route vers le serveur ; `close_after` : la boîte se ferme ensuite.
@@ -152,19 +184,25 @@ pub struct ComposeForm {
     pub active: usize,
     /// Pièces jointes : (nom, contenu).
     pub files: Vec<(String, Vec<u8>)>,
+    /// Which files these are: another number each time one is added or taken away ([`new_rev`]).
+    pub files_rev: u64,
     pub error: Option<String>,
     /// Le message est en route : la boîte attend la réponse du serveur.
     pub sending: bool,
+    /// A former send was cut before its last answer: the message may have arrived. It stays noted with it.
+    pub doubt: bool,
+    /// The files that could not be read back from the disk.
+    pub lost: Vec<String>,
     pub in_reply_to: String,
     pub references: Vec<String>,
 }
 
 pub enum Confirm {
     RemoveAccount(usize),
-    DeleteMessage {
+    DeleteMessages {
         account: usize,
         folder: String,
-        uid: u32,
+        uids: Vec<u32>,
     },
     /// Une adresse web qui mérite d'être relue avant de l'ouvrir.
     OpenLink(String),
@@ -194,9 +232,9 @@ pub enum Sheet {
 pub struct SheetLay {
     pub card: Rect,
     pub fields: Vec<Rect>,
-    pub ok: Rect,
-    pub cancel: Rect,
-    /// « Afficher » le mot de passe, ou « Joindre des fichiers ».
+    /// La rangée de boutons du bas.
+    pub foot: Rect,
+    /// « Afficher » le mot de passe.
     pub extra: Rect,
     /// Le panneau du conseil (compte), vide s'il n'y en a pas ; et son bouton.
     pub notice: Rect,
@@ -204,6 +242,8 @@ pub struct SheetLay {
     /// Là où se dit ce qui ne va pas, et (compte) d'où viennent les serveurs.
     pub error: Rect,
     pub servers: Rect,
+    /// La ligne qui dit les serveurs connus, à la place de leurs champs (vide : les champs sont là).
+    pub known: Rect,
 }
 
 /// « hôte:port » : le serveur et son port.
@@ -229,6 +269,10 @@ impl App {
 
     /// La boîte « Ajouter un compte », ou les réglages du compte `editing`.
     pub fn ask_account(&mut self, editing: Option<usize>) {
+        // the accounts are there, but cannot be read for now: adding one would write over them
+        if self.no_accounts {
+            return self.toast(words::accounts_unread(self.s).to_string());
+        }
         self.end_edit();
         self.menu = None;
         let fields = match editing.and_then(|b| self.boxes.get(b)) {
@@ -246,6 +290,7 @@ impl App {
             editing,
             reveal: false,
             own_servers: editing.is_some(),
+            servers_open: false,
             oauth: OAuth::Idle,
             checking: None,
             anyway: false,
@@ -298,7 +343,7 @@ impl App {
             form.fields[3] = format!("{signature}{quoted}");
         }
         form.initial = form.fields.clone();
-        form.initial_files = form.files.len();
+        form.initial_rev = form.files_rev;
         let first = form.active;
         // pour répondre, on écrit au-dessus de la signature et du message cité ; un nouveau message commence par « À »
         self.open_compose(form, (first == 3).then_some((0, 0)));
@@ -328,22 +373,36 @@ impl App {
         self.open_compose(form, (first == 3).then_some((0, 0)));
     }
 
-    /// Change le compte qui écrit : le suivant, sa signature à la place de l'autre.
-    fn next_sender(&mut self) {
+    /// Le menu des comptes qui peuvent écrire ce message.
+    fn sender_menu(&mut self) {
         let Some(Sheet::Compose(f)) = self.sheet.as_ref() else { return };
         // un brouillon appartient aux Brouillons de son compte ; un envoi en cours ne change plus
         if self.boxes.len() < 2 || f.draft.is_some() || f.sending || f.saving {
             return;
         }
-        let (old, new) = (f.account, (f.account + 1) % self.boxes.len());
+        let account = f.account;
+        let items =
+            self.boxes.iter().enumerate().map(|(b, mb)| Item { ticked: b == account, ..Item::new(mb.account.email.clone(), Action::Sender(b)) }).collect();
+        let at = self.under(Id::From);
+        // (le champ de saisie de Windows passerait devant le menu ; il revient quand le menu se ferme)
+        self.end_edit();
+        self.menu = Some(Menu::new(at, items));
+    }
+
+    /// Change le compte qui écrit, sa signature à la place de l'autre.
+    pub fn set_sender(&mut self, new: usize) {
+        let Some(Sheet::Compose(f)) = self.sheet.as_ref() else { return };
+        let old = f.account;
         let (before, after) = (self.signature_block(old), self.signature_block(new));
         let Some(Sheet::Compose(f)) = self.sheet.as_mut() else { return };
-        f.account = new;
-        for text in [&mut f.fields[3], &mut f.initial[3]] {
-            if before.is_empty() && !text.contains("\n> ") {
-                text.push_str(&after);
-            } else if !before.is_empty() {
-                *text = text.replacen(&before, &after, 1);
+        if new != old {
+            f.account = new;
+            for text in [&mut f.fields[3], &mut f.initial[3]] {
+                if before.is_empty() && !text.contains("\n> ") {
+                    text.push_str(&after);
+                } else if !before.is_empty() {
+                    *text = text.replacen(&before, &after, 1);
+                }
             }
         }
         let active = f.active;
@@ -355,69 +414,71 @@ impl App {
 
     /// Garde sur ce PC le message en cours d'écriture ou d'envoi (la fenêtre se ferme, ou un peu de temps a passé).
     /// Rien à garder : ce qui l'était s'en va.
-    pub fn keep_unsent(&mut self) {
+    /// False: it could not be written; it is said once, and the next try comes with `TIMER_KEEP`.
+    pub fn keep_unsent(&mut self) -> bool {
+        // (what was kept has not come back yet)
+        if self.no_accounts {
+            return true;
+        }
         let dir = self.store.dir.join(KEPT);
         let keep = match self.sheet.as_ref() {
-            Some(Sheet::Compose(f)) if f.sending || (!f.discard && f.changed()) => Some(f),
+            Some(Sheet::Compose(f)) if f.sending || f.changed() => Some(f),
             _ => None,
         };
         let Some(f) = keep else {
             if std::mem::take(&mut self.kept).is_some() || dir.exists() {
                 let _ = std::fs::remove_dir_all(&dir);
             }
-            return;
+            self.forget_behind();
+            return true;
         };
-        let mark = (f.fields.clone(), f.files.len(), f.sending);
+        let mark: Mark = (f.fields.clone(), f.files_rev, f.sending || f.doubt, f.account, f.draft.clone());
         if self.kept.as_ref() == Some(&mark) {
-            return;
+            return true;
         }
-        let Some(mb) = self.boxes.get(f.account) else { return };
-        let _ = std::fs::create_dir_all(&dir);
-        for (k, (_, data)) in f.files.iter().enumerate() {
-            let _ = std::fs::write(dir.join(format!("{k}.bin")), data);
-        }
-        let v = serde_json::json!({
-            "account": mb.account.id, "fields": f.fields, "sending": f.sending, "in_reply_to": f.in_reply_to, "references": f.references,
-            "draft": f.draft.as_ref().map(|(folder, uid)| serde_json::json!([folder, uid])),
-            "files": f.files.iter().map(|(name, _)| name).collect::<Vec<_>>(),
-        });
-        let tmp = dir.join("message.tmp");
-        if std::fs::write(&tmp, v.to_string()).is_ok() && std::fs::rename(&tmp, dir.join("message.json")).is_ok() {
+        let Some(mb) = self.boxes.get(f.account) else { return true };
+        let done = keep_form(&dir, &mb.account.id, f, mark.2);
+        if done {
+            self.warned = false;
             self.kept = Some(mark);
+            self.forget_behind();
+        } else if !self.told_unsaved {
+            self.toast(words::not_saved(self.s).to_string());
+        }
+        self.told_unsaved = !done;
+        done
+    }
+
+    /// The message being written is kept (or no longer to be): the place it came back from is not needed.
+    fn forget_behind(&mut self) {
+        if let Some(dir) = self.behind.take() {
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 
     /// Au lancement : un message gardé la dernière fois revient dans sa boîte.
     pub fn bring_back_unsent(&mut self) {
-        use serde_json::Value;
         let dir = self.store.dir.join(KEPT);
-        let Some(v) = std::fs::read(dir.join("message.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()) else { return };
-        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        let list = |k: &str| v[k].as_array().map(|a| a.iter().map(text).collect::<Vec<_>>()).unwrap_or_default();
-        let Some(account) = self.boxes.iter().position(|mb| Some(mb.account.id.as_str()) == v["account"].as_str()) else { return };
-        // un message gardé par une version d'avant la copie cachée n'a que quatre champs
-        let mut fields = list("fields");
-        if fields.len() == 4 {
-            fields.push(String::new());
-        }
-        let Ok(fields) = <[String; 5]>::try_from(fields) else { return };
-        let mut form = ComposeForm::empty(account);
-        form.fields = fields;
-        form.in_reply_to = text(&v["in_reply_to"]);
-        form.references = list("references");
-        form.draft = v["draft"][0].as_str().zip(v["draft"][1].as_u64()).map(|(folder, uid)| (folder.to_string(), uid as u32));
-        form.files = list("files").into_iter().enumerate().filter_map(|(k, name)| Some((name, std::fs::read(dir.join(format!("{k}.bin"))).ok()?))).collect();
+        let Some((mut form, sending)) = kept_form(&dir, |id| self.boxes.iter().position(|mb| mb.account.id == id)) else { return };
         form.active = 3;
-        if v["sending"].as_bool().unwrap_or(false) {
-            form.error = Some(self.s.maybe_sent.to_string());
-        }
+        form.doubt = sending;
+        form.error = self.what_is_wrong(&form);
         // différent de ce qu'il était « à l'ouverture » : il compte comme écrit
-        form.initial_files = usize::MAX;
+        form.initial_rev = 0;
         let error = form.error.clone();
         self.open_compose(form, Some((0, 0)));
         if error.is_none() {
             self.toast(self.s.unsent_back.to_string());
         }
+    }
+
+    /// What the person must know of a message that comes back from the disk: it may have left, a file of it is missing.
+    pub fn what_is_wrong(&self, f: &ComposeForm) -> Option<String> {
+        let mut text: Vec<String> = f.lost.iter().map(|name| self.s.fill(self.s.attach_failed, &[name])).collect();
+        if f.doubt {
+            text.insert(0, self.s.maybe_sent.to_string());
+        }
+        (!text.is_empty()).then(|| text.join(" "))
     }
 
     /// Ouvre la page de Microsoft dans le navigateur et attend qu'il revienne (sur un autre fil) ; un second clic
@@ -537,9 +598,11 @@ impl App {
         let files: Vec<(String, Vec<u8>)> =
             msg.attachments.iter().filter_map(|a| Some((a.name.clone(), message::attachment(raw.as_deref()?, a.index)?))).collect();
         let fields = [sum.to.clone(), msg.cc.clone(), sum.subject.clone(), msg.text.clone(), msg.bcc.clone()];
+        let rev = new_rev();
         let form = ComposeForm {
             initial: fields.clone(),
-            initial_files: files.len(),
+            initial_rev: rev,
+            files_rev: rev,
             fields,
             active: 3,
             files,
@@ -552,7 +615,7 @@ impl App {
     }
 
     /// Ouvre la boîte « Nouveau message » préparée, le curseur dans son champ actif.
-    fn open_compose(&mut self, form: ComposeForm, select: Option<(usize, usize)>) {
+    pub fn open_compose(&mut self, form: ComposeForm, select: Option<(usize, usize)>) {
         let first = form.active;
         self.contacts = self.boxes.get(form.account).map(|mb| self.store.contacts(&mb.account.id, &mb.account.email)).unwrap_or_default();
         self.suggest.clear();
@@ -581,19 +644,7 @@ impl App {
             return;
         }
         let Some(mb) = self.boxes.get(f.account) else { return };
-        let [to, cc, subject, text, bcc] = f.fields.clone();
-        let draft = Draft {
-            from_name: mb.account.name.clone(),
-            from: mb.account.email.clone(),
-            to,
-            cc,
-            bcc,
-            subject,
-            text,
-            in_reply_to: f.in_reply_to.clone(),
-            references: f.references.clone(),
-            files: f.files.clone(),
-        };
+        let draft = f.to_send(&mb.account);
         mb.engine.send(Command::SaveDraft { draft: Box::new(draft), replace: f.draft.clone() });
         if let Some(Sheet::Compose(f)) = self.sheet.as_mut() {
             f.saving = true;
@@ -622,7 +673,7 @@ impl App {
             Ok((folder, uid)) => {
                 f.draft = uid.map(|u| (folder, u));
                 f.initial = f.fields.clone();
-                f.initial_files = f.files.len();
+                f.initial_rev = f.files_rev;
                 if f.close_after {
                     self.sheet = None;
                     self.end_edit();
@@ -684,11 +735,10 @@ impl App {
 
     pub fn sheet_lay(&self) -> Option<SheetLay> {
         let (w, h) = (self.lay.w, self.lay.h);
-        let pad = 24.0;
         Some(match self.sheet.as_ref()? {
             Sheet::Account(f) => {
-                let cw = 560.0f32.min(w - 32.0).max(320.0);
-                let inner = cw - 2.0 * pad;
+                let cw = 540.0f32.min(w - 32.0).max(320.0);
+                let inner = cw - 2.0 * PAD;
                 let advice = f.advice(self.s.lang);
                 let (notice_h, page) = match &advice {
                     Some(a) => {
@@ -701,86 +751,80 @@ impl App {
                                 lines(title, (inner - 32.0) / 6.9) * 18.0 + 4.0 + lines(a.steps, (inner - 32.0) / 5.4) * 16.0
                             }
                         };
-                        if a.button.is_empty() { (12.0 + h + 14.0, false) } else { (12.0 + h + 10.0 + 30.0 + 12.0, true) }
+                        if a.button.is_empty() { (12.0 + h + 14.0, false) } else { (12.0 + h + 10.0 + BTN_H + 14.0, true) }
                     }
                     None => (0.0, false),
                 };
-                let blocked = f.blocked();
-                // nom et adresse ; conseil ; mot de passe ; serveurs ; d'où ils viennent ; ce qui ne va pas ; boutons
+                let (blocked, open) = (f.blocked(), f.shows_servers());
+                // nom et adresse ; conseil ; mot de passe ; serveurs (ou la ligne qui les dit) ; ce qui ne va pas ; boutons
                 let error_h = if f.error.is_some() && advice.is_none() { 42.0 } else { 0.0 };
-                let source_h = if blocked || advice.is_some() { 0.0 } else { 26.0 };
-                let gap = if notice_h > 0.0 { 12.0 } else { 0.0 };
-                let body = 62.0 + notice_h + gap + if blocked { 0.0 } else { 62.0 + 62.0 } + source_h + error_h;
-                let ch = 78.0 + body + 10.0 + 36.0 + 24.0;
-                let card = rect(((w - cw) / 2.0).round(), ((h - ch) * 0.4).round().max(m::TITLE_H + 6.0), cw, ch);
-                let x = card.x + pad;
+                let source_h = if open && advice.is_none() { 28.0 } else { 0.0 };
+                let known_h = if !blocked && !open && !f.fields[3].is_empty() { 30.0 } else { 0.0 };
+                let gap = if notice_h > 0.0 { 14.0 } else { 0.0 };
+                let body = 62.0 + notice_h + gap + if blocked { 0.0 } else { 62.0 } + if open { 62.0 } else { known_h } + source_h + error_h;
+                let ch = 84.0 + body + 12.0 + BTN_H + PAD;
+                let card = rect(((w - cw) / 2.0).round(), ((h - ch) * 0.4).round().max(6.0), cw, ch);
+                let x = card.x + PAD;
                 let half = ((inner - 12.0) / 2.0).floor();
-                let mut y = card.y + 78.0;
-                let field = |x: f32, y: f32, w: f32| rect(x, y + 18.0, w, 34.0);
+                let mut y = card.y + 84.0;
+                let field = |x: f32, y: f32, w: f32| rect(x, y + 18.0, w, FIELD_H);
                 let mut fields = vec![field(x, y, half), field(x + half + 12.0, y, inner - half - 12.0)];
                 y += 62.0;
                 let notice = rect(x, y, inner, notice_h);
                 y += notice_h + gap;
-                if blocked {
-                    fields.extend([Rect::default(); 3]);
-                } else {
-                    fields.push(field(x, y, inner));
-                    y += 62.0;
+                fields.push(if blocked { Rect::default() } else { field(x, y, inner) });
+                y += if blocked { 0.0 } else { 62.0 };
+                if open {
                     fields.extend([field(x, y, half), field(x + half + 12.0, y, inner - half - 12.0)]);
                     y += 62.0;
+                } else {
+                    fields.extend([Rect::default(); 2]);
                 }
-                let servers = rect(x, y - 4.0, inner, source_h.min(20.0));
+                let known = rect(x, y - 6.0, inner, known_h);
+                y += known_h;
+                let servers = rect(x, y - 6.0, inner, source_h);
                 y += source_h;
                 let error = rect(x, y, inner, error_h);
-                let by = card.bottom() - 24.0 - 36.0;
-                let ok = rect(card.right() - pad - 120.0, by, 120.0, 36.0);
-                let extra = if blocked { Rect::default() } else { rect(fields[2].right() - 82.0, fields[2].y + 4.0, 78.0, 26.0) };
-                let page = if page { rect(notice.x + 14.0, notice.bottom() - 12.0 - 30.0, 10.0, 30.0) } else { Rect::default() };
-                SheetLay { card, fields, ok, cancel: rect(ok.x - 12.0 - 100.0, by, 100.0, 36.0), extra, notice, page, error, servers }
+                let extra = if blocked { Rect::default() } else { rect(fields[2].right() - 95.0, fields[2].y + 3.0, 92.0, BTN_SMALL_H) };
+                let page = if page { rect(notice.x + 14.0, notice.bottom() - 14.0 - BTN_H, 10.0, BTN_H) } else { Rect::default() };
+                SheetLay { card, fields, foot: foot_of(card), extra, notice, page, error, servers, known }
             }
             Sheet::Compose(f) => {
-                let (cw, ch) = ((w - 64.0).clamp(320.0, 780.0), (h - m::TITLE_H - 28.0).clamp(300.0, 640.0));
-                let card = rect(((w - cw) / 2.0).round(), (m::TITLE_H + ((h - m::TITLE_H - ch) / 2.0)).round().max(m::TITLE_H + 4.0), cw, ch);
-                let label = 74.0;
-                let mut fields: Vec<Rect> = (0..3).map(|i| rect(card.x + pad + label, card.y + 58.0 + i as f32 * 40.0, cw - 2.0 * pad - label, 32.0)).collect();
+                let (cw, ch) = ((w - 64.0).clamp(320.0, 760.0), (h - 48.0).clamp(300.0, 680.0));
+                let card = rect(((w - cw) / 2.0).round(), ((h - ch) / 2.0).round().max(6.0), cw, ch);
+                let label = 70.0;
+                let mut fields: Vec<Rect> =
+                    (0..3).map(|i| rect(card.x + PAD + label, card.y + 62.0 + i as f32 * 42.0, cw - 2.0 * PAD - label, FIELD_H)).collect();
                 // Cc et Cci se partagent leur ligne : Cc à gauche, Cci (son nom devant) à droite
                 let cc = fields[1];
                 let half = ((cc.w - 12.0 - BCC_LABEL) / 2.0).floor();
                 fields[1].w = half;
                 let bcc = rect(cc.x + half + 12.0 + BCC_LABEL, cc.y, cc.w - half - 12.0 - BCC_LABEL, cc.h);
-                let by = card.bottom() - 24.0 - 36.0;
-                let top = card.y + 58.0 + 3.0 * 40.0 + 6.0;
+                let foot = foot_of(card);
+                let top = card.y + 62.0 + 3.0 * 42.0 + 4.0;
                 // sous le texte : les fichiers joints et ce qui ne va pas, s'il y en a
-                let below = if f.files.is_empty() { 0.0 } else { 32.0 } + if f.error.is_some() { 38.0 } else { 0.0 } + 12.0;
-                fields.push(rect(card.x + pad, top, cw - 2.0 * pad, (by - below - top).max(40.0)));
+                let below = if f.files.is_empty() { 0.0 } else { 36.0 } + if f.error.is_some() { 40.0 } else { 0.0 } + 14.0;
+                fields.push(rect(card.x + PAD, top, cw - 2.0 * PAD, (foot.y - below - top).max(40.0)));
                 fields.push(bcc);
-                let ok = rect(card.right() - pad - 120.0, by, 120.0, 36.0);
-                SheetLay {
-                    card,
-                    fields,
-                    ok,
-                    cancel: rect(ok.x - 12.0 - 100.0, by, 100.0, 36.0),
-                    extra: rect(card.x + pad, by, 168.0, 36.0),
-                    ..SheetLay::default()
-                }
+                SheetLay { card, fields, foot, ..SheetLay::default() }
             }
             Sheet::Signature { .. } => {
-                let (cw, ch) = (520.0f32.min(w - 32.0).max(280.0), 330.0);
-                let card = rect(((w - cw) / 2.0).round(), ((h - ch) * 0.4).round().max(m::TITLE_H + 6.0), cw, ch);
-                let by = card.bottom() - 24.0 - 36.0;
-                let field = rect(card.x + pad, card.y + 70.0, cw - 2.0 * pad, (by - 34.0 - card.y - 70.0).max(60.0));
-                let ok = rect(card.right() - pad - 120.0, by, 120.0, 36.0);
-                SheetLay { card, fields: vec![field], ok, cancel: rect(ok.x - 12.0 - 100.0, by, 100.0, 36.0), ..SheetLay::default() }
+                let (cw, ch) = (520.0f32.min(w - 32.0).max(280.0), 320.0);
+                let card = rect(((w - cw) / 2.0).round(), ((h - ch) * 0.4).round().max(6.0), cw, ch);
+                let foot = foot_of(card);
+                let field = rect(card.x + PAD, card.y + 80.0, cw - 2.0 * PAD, (foot.y - 16.0 - card.y - 80.0).max(60.0));
+                SheetLay { card, fields: vec![field], foot, ..SheetLay::default() }
             }
             Sheet::Confirm { text, .. } => {
                 let cw = 460.0f32.min(w - 32.0).max(260.0);
-                // trois lignes au moins, plus si le texte est long (une adresse web entière)
-                let lines = text.lines().map(|l| (l.chars().count() as f32 / ((cw - 48.0) / 7.0)).ceil().max(1.0)).sum::<f32>();
-                let ch = 52.0 + (lines * 18.0).max(44.0) + 16.0 + 36.0 + 24.0;
-                let card = rect(((w - cw) / 2.0).round(), ((h - ch) * 0.38).round().max(TOP), cw, ch);
-                let by = card.bottom() - 24.0 - 36.0;
-                let ok = rect(card.right() - pad - 120.0, by, 120.0, 36.0);
-                SheetLay { card, ok, cancel: rect(ok.x - 12.0 - 100.0, by, 100.0, 36.0), ..SheetLay::default() }
+                let inner = cw - 2.0 * PAD;
+                let h_text = match &self.measured {
+                    Some((of, width, h)) if of == text && *width == inner => *h,
+                    _ => text.lines().map(|l| (l.chars().count() as f32 / (inner / 7.0)).ceil().max(1.0)).sum::<f32>() * 18.0,
+                };
+                let ch = 60.0 + h_text + 24.0 + BTN_H + PAD;
+                let card = rect(((w - cw) / 2.0).round(), ((h - ch) * 0.4).round().max(6.0), cw, ch);
+                SheetLay { card, foot: foot_of(card), ..SheetLay::default() }
             }
         })
     }
@@ -802,7 +846,7 @@ impl App {
                     return None;
                 }
                 if secret {
-                    area.w -= 84.0;
+                    area.w -= l.extra.w + 6.0;
                 }
                 (area, self.edit_style(hint, secret && !f.reveal, false), f.fields[i].clone())
             }
@@ -830,6 +874,13 @@ impl App {
             if i == 2 && f.microsoft() {
                 let next = if f.active == 3 { 1 } else { 3 };
                 return self.open_field(next, None);
+            }
+            if i >= 3 && !f.shows_servers() {
+                // les serveurs étaient seulement dits : leurs champs s'ouvrent
+                if let Some(Sheet::Account(f)) = self.sheet.as_mut() {
+                    f.servers_open = true;
+                }
+                return self.open_field(i, select);
             }
             if f.active == 1 && i != 1 {
                 self.ask_domain();
@@ -865,7 +916,6 @@ impl App {
         match self.sheet.as_mut() {
             Some(Sheet::Account(f)) => {
                 (f.error, f.anyway) = (None, false);
-                let shape = (f.blocked(), f.kind());
                 match i {
                     // les serveurs se devinent à partir de l'adresse, tant qu'on ne les a pas écrits soi-même
                     1 if !f.own_servers => {
@@ -883,10 +933,8 @@ impl App {
                 if let Some(field) = f.fields.get_mut(i) {
                     *field = text;
                 }
-                // le conseil apparaît ou s'en va : la boîte change de taille sous le champ
-                if shape != (f.blocked(), f.kind()) {
-                    self.place_edit();
-                }
+                // le conseil ou les serveurs apparaissent ou s'en vont : la boîte change de taille sous le champ
+                self.place_edit();
             }
             Some(Sheet::Compose(f)) => {
                 f.error = None;
@@ -917,6 +965,7 @@ impl App {
         }
         // l'ordre des champs à l'écran : celui de la boîte « Nouveau message » n'est pas celui de leurs numéros
         let (order, active): (&[usize], usize) = match self.sheet.as_ref() {
+            Some(Sheet::Account(f)) if !f.shows_servers() => (&[0, 1, 2], f.active),
             Some(Sheet::Account(f)) => (&[0, 1, 2, 3, 4], f.active),
             Some(Sheet::Compose(f)) => (&COMPOSE_ORDER, f.active),
             Some(Sheet::Signature { .. }) => (&[0], 0),
@@ -925,7 +974,9 @@ impl App {
         let (count, at) = (order.len(), order.iter().position(|&i| i == active).unwrap_or(0));
         match vk {
             K_ESCAPE => self.close_sheet(),
-            K_TAB => self.open_field(order[if mods.shift { (at + count - 1) % count } else { (at + 1) % count }], None),
+            // au bout des champs, Tab passe aux boutons de la boîte (le kit s'en charge) ; aussi avant le premier
+            K_TAB if mods.shift && at > 0 => self.open_field(order[at - 1], None),
+            K_TAB if !mods.shift && at + 1 < count => self.open_field(order[at + 1], None),
             // Ctrl+Entrée valide de partout ; Entrée passe au champ suivant, et valide sur le dernier
             K_RETURN if mods.ctrl || at + 1 == count || self.enter_is_enough(active) => self.sheet_ok(cx),
             K_RETURN => self.open_field(order[at + 1], None),
@@ -939,7 +990,8 @@ impl App {
             Id::SheetOk => return self.sheet_ok(cx),
             Id::Field(i) => return self.open_field(i, None),
             Id::SignIn => return self.sign_in(cx),
-            Id::From => return self.next_sender(),
+            Id::From => return self.sender_menu(),
+            Id::Servers => return self.open_field(3, None),
             Id::Page => {
                 if let Some(Sheet::Account(f)) = self.sheet.as_ref()
                     && let Some(page) = f.kind().page()
@@ -975,8 +1027,11 @@ impl App {
             Id::Chip(i) => {
                 if let Some(Sheet::Compose(f)) = self.sheet.as_mut()
                     && i < f.files.len()
+                    && !f.sending
+                    && !f.saving
                 {
                     f.files.remove(i);
+                    (f.files_rev, f.discard) = (new_rev(), false);
                 }
             }
             _ => {}
@@ -988,7 +1043,8 @@ impl App {
     /// Joint des fichiers, lus tout de suite : le message part avec ce qu'ils contiennent maintenant.
     fn attach(&mut self, paths: &[std::path::PathBuf]) {
         let s = self.s;
-        let Some(Sheet::Compose(f)) = self.sheet.as_mut() else { return };
+        // (the dialog of Windows closed after the message had left)
+        let Some(Sheet::Compose(f)) = self.sheet.as_mut().filter(|sheet| matches!(sheet, Sheet::Compose(f) if !f.sending && !f.saving)) else { return };
         for p in paths {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let already: u64 = f.files.iter().map(|(_, d)| d.len() as u64).sum();
@@ -998,7 +1054,10 @@ impl App {
                 break;
             }
             match std::fs::read(p) {
-                Ok(data) => f.files.push((name, data)),
+                Ok(data) => {
+                    f.files.push((name, data));
+                    (f.files_rev, f.discard) = (new_rev(), false);
+                }
                 Err(_) => f.error = Some(s.fill(s.attach_failed, &[&name])),
             }
         }
@@ -1261,9 +1320,9 @@ impl App {
             None => self.start_box(account),
         };
         self.pushed.clear();
-        let _ = self.store.save_accounts(&self.boxes.iter().map(|mb| mb.account.clone()).collect::<Vec<_>>());
         let inbox = self.inbox_of(b);
         self.open_folder(b, inbox);
+        self.keep_accounts();
         self.win.repaint();
     }
 
@@ -1276,38 +1335,38 @@ impl App {
                 if let Some(mb) = self.boxes.get_mut(b) {
                     mb.account.signature = text;
                 }
-                let _ = self.store.save_accounts(&self.boxes.iter().map(|mb| mb.account.clone()).collect::<Vec<_>>());
                 self.sheet = None;
                 self.end_edit();
-                self.toast(s.signature_saved.to_string());
+                if self.keep_accounts() {
+                    self.toast(s.signature_saved.to_string());
+                }
             }
             Some(Sheet::Compose(f)) => {
                 if f.sending || f.saving {
                     return;
                 }
-                let [to, cc, subject, text, bcc] = f.fields.clone();
-                if message::addresses(&to).is_empty() {
+                let [to, cc, _, _, bcc] = &f.fields;
+                if message::addresses(to).is_empty() {
                     return self.sheet_error(s.recipients_bad);
                 }
-                if !cc.trim().is_empty() && message::addresses(&cc).is_empty() {
+                if !cc.trim().is_empty() && message::addresses(cc).is_empty() {
                     return self.sheet_error(words::cc_bad(s));
                 }
-                if !bcc.trim().is_empty() && message::addresses(&bcc).is_empty() {
+                if !bcc.trim().is_empty() && message::addresses(bcc).is_empty() {
                     return self.sheet_error(words::bcc_bad(s));
                 }
+                if self.set.undo_send > 0 {
+                    // il attend quelques secondes sur ce PC, le temps de changer d'avis (`outbox`)
+                    self.suggest.clear();
+                    self.end_edit();
+                    if let Some(Sheet::Compose(form)) = self.sheet.take() {
+                        self.queue(form);
+                    }
+                    self.keep_unsent();
+                    return cx.repaint();
+                }
                 let Some(mb) = self.boxes.get(f.account) else { return };
-                let draft = Draft {
-                    from_name: mb.account.name.clone(),
-                    from: mb.account.email.clone(),
-                    to,
-                    cc,
-                    bcc,
-                    subject,
-                    text,
-                    in_reply_to: f.in_reply_to.clone(),
-                    references: f.references.clone(),
-                    files: f.files.clone(),
-                };
+                let draft = f.to_send(&mb.account);
                 mb.engine.send(Command::Send { draft: Box::new(draft), drop_draft: f.draft.clone() });
                 if let Some(Sheet::Compose(f)) = self.sheet.as_mut() {
                     f.sending = true;
@@ -1321,25 +1380,29 @@ impl App {
                 let Some(Sheet::Confirm { what, .. }) = self.sheet.take() else { return };
                 match what {
                     Confirm::RemoveAccount(b) if b < self.boxes.len() => {
-                        let gone = self.boxes.remove(b).account.id;
+                        let gone = self.boxes[b].account.id.clone();
+                        self.forget_outgoing(&gone);
+                        self.leaves.retain(|l| l.account != gone);
+                        self.boxes.remove(b);
                         // son fil est lâché : il n'écrira plus rien après le ménage
                         self.store.remove_account(&gone);
                         self.pushed.clear();
-                        let _ = self.store.save_accounts(&self.boxes.iter().map(|mb| mb.account.clone()).collect::<Vec<_>>());
                         (self.cur, self.sel, self.reading) = (None, None, None);
                         self.messages.clear();
+                        self.extras.clear();
+                        self.picked.clear();
                         self.shown.clear();
                         if !self.boxes.is_empty() {
                             let inbox = self.inbox_of(0);
                             self.open_folder(0, inbox);
                         }
                         self.update_title();
+                        self.keep_accounts();
                     }
-                    Confirm::DeleteMessage { account, folder, uid } => {
-                        if let Some(mb) = self.boxes.get(account) {
-                            mb.engine.send(Command::Remove { folder, uids: vec![uid] });
+                    Confirm::DeleteMessages { account, folder, uids } => {
+                        if self.cur.as_ref().is_some_and(|(b, f)| *b == account && *f == folder) {
+                            self.take_out(uids, None);
                         }
-                        (self.sel, self.reading) = (None, None);
                     }
                     Confirm::OpenLink(url) => self.open_url(url, cx),
                     Confirm::SaveAttachment(i) => self.save_attachment(i, cx),
@@ -1366,6 +1429,7 @@ impl App {
             }
             Err(why) => {
                 f.sending = false;
+                f.doubt |= matches!(why, Trouble::MaybeSent(_));
                 f.error = Some(words::trouble(s, &why, kind));
                 let active = f.active;
                 self.open_field(active, None);
@@ -1375,307 +1439,302 @@ impl App {
 
     // ───────────────────────── dessiner ─────────────────────────
 
-    pub fn paint_sheet(&mut self, c: &mut Canvas, t: &Theme) {
-        let Some(l) = self.sheet_lay() else { return };
-        let Some(sheet) = self.sheet.as_ref() else { return };
-        let s = self.s;
-        // le reste de la fenêtre s'assombrit et ne réagit plus (la barre de titre reste libre : déplacer, fermer)
-        let dim = rect(0.0, m::TITLE_H, self.lay.w, (self.lay.h - m::TITLE_H).max(0.0));
-        c.fill(dim, Color::hexa(0x000000, if t.dark { 0.5 } else { 0.28 }));
-        self.hits.add(dim, Id::SheetDim);
-        c.fill_round(l.card, 20.0, t.solid);
-        c.stroke_round(l.card, 20.0, t.ring, 1.0);
-        self.hits.add(l.card, Id::SheetCard);
-        let (pad, inner) = (24.0, l.card.w - 48.0);
-        let active = match self.edit {
-            Some(Editing::Field(i)) => Some(i),
-            _ => None,
-        };
-        // un champ : son cadre, et son texte quand le champ de saisie n'est pas posé dessus
-        let field = |c: &mut Canvas, hits: &mut plume_ui::Hits<Id>, i: usize, r: Rect, text: &str, masked: bool| {
-            c.fill_round(r, m::FIELD_R, t.fill);
-            if active == Some(i) {
-                c.stroke_round(r, m::FIELD_R, t.accent, 1.5);
-            } else {
-                let shown = if masked { "•".repeat(text.chars().count().min(40)) } else { text.to_string() };
-                c.text(shown.lines().next().unwrap_or_default(), text_of(r), Font::Body, t.t1, Align::Left);
-            }
-            hits.add(r, Id::Field(i));
-        };
-        let (action, error, danger, busy) = match sheet {
-            Sheet::Account(f) => {
-                let x = l.card.x + pad;
-                c.text(
-                    if f.editing.is_some() { s.account_edit_title } else { s.account_title },
-                    rect(x, l.card.y + 20.0, inner, 24.0),
-                    Font::Large,
-                    t.t1,
-                    Align::Left,
-                );
-                let microsoft = f.microsoft();
-                let blocked = f.blocked();
-                let hint = if microsoft && !blocked { s.ms_hint } else { s.account_hint };
-                c.text(hint, rect(x, l.card.y + 46.0, inner, 18.0), Font::Small, t.t3, Align::Left);
-                let advice = f.advice(s.lang);
-                let secret = match &advice {
-                    _ if microsoft => s.f_microsoft,
-                    Some(a) if !a.field.is_empty() => a.field,
-                    _ => s.f_password,
-                };
-                for (i, label) in [s.f_name, s.f_email, secret, s.f_imap, s.f_smtp].into_iter().enumerate() {
-                    let r = l.fields[i];
-                    if r.w <= 0.0 {
-                        continue;
-                    }
-                    c.text(label, rect(r.x + 2.0, r.y - 19.0, r.w, 16.0), Font::Small, t.t3, Align::Left);
-                    if !(microsoft && i == 2) {
-                        field(c, &mut self.hits, i, r, &f.fields[i], i == 2 && !f.reveal);
-                    }
+    /// Le texte d'une boîte, tel qu'il vient d'être mesuré : elle prend exactement sa place au dessin suivant, et le champ
+    /// ouvert suit.
+    fn measure(&mut self, text: String, width: f32, height: f32) {
+        let seen = (text, width, height);
+        if self.measured.as_ref() != Some(&seen) {
+            self.measured = Some(seen);
+            self.win.sender().send(|h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.place_edit();
+                    cx.repaint();
                 }
-                // le conseil du fournisseur, et le bouton qui ouvre sa page ; ce qui ne va pas s'y dit aussi
-                if let Some(a) = &advice {
-                    let n = l.notice;
-                    let alert = f.error.is_some() || blocked;
-                    c.fill_round(n, 12.0, if alert { t.orange.fade(if t.dark { 0.14 } else { 0.12 }) } else { t.fill.fade(0.5) });
-                    c.stroke_round(n, 12.0, if alert { t.orange.fade(0.4) } else { t.ring }, 1.0);
-                    let tx = n.x + 14.0;
-                    let tw = n.w - 28.0;
-                    let title = f.error.as_deref().unwrap_or(&a.title);
-                    let th = c.text_height(title, tw, Font::BodyBold);
-                    c.text_block(title, rect(tx, n.y + 12.0, tw, th), Font::BodyBold, t.t1);
-                    let sh = c.text_height(a.steps, tw, Font::Small);
-                    c.text_block(a.steps, rect(tx, n.y + 12.0 + th + 4.0, tw, sh), Font::Small, t.t2);
-                    // la boîte prend exactement la place de ce texte ; le champ ouvert suit
-                    let seen = (format!("{title}\n{}", a.steps), n.w, th + 4.0 + sh);
-                    if self.measured.as_ref() != Some(&seen) {
-                        self.measured = Some(seen);
-                        self.win.sender().send(|h, cx| {
-                            if let Some(app) = h.as_any().downcast_mut::<App>() {
-                                app.place_edit();
-                                cx.repaint();
-                            }
-                        });
-                    }
-                    if !a.button.is_empty() {
-                        let w = c.text_width(a.button, Font::BodyBold) + 32.0;
-                        let b = rect(l.page.x, l.page.y, w, l.page.h);
-                        let hot = self.hover == Some(Id::Page);
-                        c.fill_round(b, b.h / 2.0, if hot { t.accent.mix(Color::hex(0xffffff), 0.1) } else { t.accent });
-                        c.text(a.button, b, Font::BodyBold, Color::hex(0xffffff), Align::Center);
-                        self.hits.add(b, Id::Page);
-                    }
-                }
-                if microsoft && !blocked {
-                    // à la place du mot de passe : le bouton qui ouvre la page de Microsoft, et où l'on en est
-                    let r = l.fields[2];
-                    let hot = self.hover == Some(Id::SignIn);
-                    let known = f.editing.and_then(|b| self.boxes.get(b)).is_some_and(|mb| mb.account.sign_in == SignIn::Microsoft);
-                    let (label, done) = match &f.oauth {
-                        OAuth::Waiting { .. } => (s.ms_waiting, false),
-                        OAuth::Ready(_) => (s.ms_signed_in, true),
-                        OAuth::Idle if known => (s.ms_signed_in, true),
-                        OAuth::Idle => (s.ms_sign_in, false),
-                    };
-                    c.fill_round(r, m::FIELD_R, if hot { t.fill2 } else { t.fill });
-                    if done {
-                        c.fill_round(rect(r.x + 12.0, r.y + r.h / 2.0 - 4.0, 8.0, 8.0), 4.0, t.green);
-                    }
-                    c.text(
-                        label,
-                        rect(r.x + if done { 28.0 } else { 12.0 }, r.y, r.w - 40.0, r.h),
-                        Font::Body,
-                        if done { t.t1 } else { t.accent },
-                        Align::Left,
-                    );
-                    self.hits.add(r, Id::SignIn);
-                } else if !blocked {
-                    let hot = self.hover == Some(Id::SheetReveal);
-                    if hot {
-                        c.fill_round(l.extra, l.extra.h / 2.0, t.fill2);
-                    }
-                    c.text(if f.reveal { s.hide } else { s.show }, l.extra, Font::Small, if hot { t.t1 } else { t.t3 }, Align::Center);
-                    self.hits.add(l.extra, Id::SheetReveal);
-                }
-                // un domaine inconnu : d'où viennent les serveurs, et de quoi les demander au domaine lui-même
-                let domain = f.domain();
-                if l.servers.h > 0.0 && !domain.is_empty() && providers::of_domain(&domain) == Kind::Other {
-                    let (text, link, id) = match &f.lookup {
-                        LookUp::No if f.own_servers => (String::new(), s.look_up, Id::LookUp),
-                        LookUp::No => (s.guessed.to_string(), s.look_up, Id::LookUp),
-                        LookUp::Waiting(d) => (s.fill(s.looking_up, &[d]), "", Id::LookUp),
-                        LookUp::Nothing => (s.fill(s.look_up_none, &[&domain]), "", Id::LookUp),
-                        LookUp::Found(p) => (
-                            s.fill(s.look_up_found, &[&p.source, &format!("{}:{}", p.imap.0, p.imap.1), &format!("{}:{}", p.smtp.0, p.smtp.1)]),
-                            s.use_found,
-                            Id::UseFound,
-                        ),
-                    };
-                    let lw = if link.is_empty() { 0.0 } else { c.text_width(link, Font::SmallBold) + 20.0 };
-                    let room = l.servers.w - lw - 4.0;
-                    let tw = c.text_width(&text, Font::Small).min(room);
-                    c.text(&text, rect(l.servers.x + 2.0, l.servers.y, tw + 2.0, l.servers.h), Font::Small, t.t3, Align::Left);
-                    if !link.is_empty() {
-                        let b = rect(l.servers.x + if text.is_empty() { 0.0 } else { tw + 6.0 }, l.servers.y - 2.0, lw, 24.0);
-                        if self.hover == Some(id) {
-                            c.fill_round(b, 12.0, t.fill);
-                        }
-                        c.text(link, b, Font::SmallBold, t.accent, Align::Center);
-                        self.hits.add(b, id);
-                    }
-                }
-                // sans réseau : ajouter sans avoir essayé
-                if f.anyway && f.checking.is_none() {
-                    let w = c.text_width(s.add_anyway, Font::BodyBold) + 28.0;
-                    let b = rect(x, l.ok.y, w, l.ok.h);
-                    c.fill_round(b, b.h / 2.0, if self.hover == Some(Id::SheetAnyway) { t.fill2 } else { t.fill });
-                    c.text(s.add_anyway, b, Font::BodyBold, t.t1, Align::Center);
-                    self.hits.add(b, Id::SheetAnyway);
-                }
-                let label = match (f.checking.is_some(), f.editing.is_some()) {
-                    (true, _) => s.checking,
-                    (false, true) => s.save,
-                    (false, false) => s.add,
-                };
-                (label, f.error.clone().filter(|_| advice.is_none()), false, f.checking.is_some() || blocked)
-            }
-            Sheet::Signature { account, text } => {
-                c.text(s.signature_title, rect(l.card.x + pad, l.card.y + 20.0, inner, 24.0), Font::Large, t.t1, Align::Left);
-                let email = self.boxes.get(*account).map(|mb| mb.account.email.clone()).unwrap_or_default();
-                c.text(&s.fill(s.signature_hint, &[&email]), rect(l.card.x + pad, l.card.y + 46.0, inner, 18.0), Font::Small, t.t3, Align::Left);
-                let body = l.fields[0];
-                c.fill_round(body, m::FIELD_R, t.fill);
-                if active == Some(0) {
-                    c.stroke_round(body, m::FIELD_R, t.accent, 1.5);
-                } else {
-                    c.clip(body.inset(8.0));
-                    c.text_block(text, body.inset(8.0), Font::Body, t.t1);
-                    c.unclip();
-                }
-                self.hits.add(body, Id::Field(0));
-                (s.save, None, false, false)
-            }
-            Sheet::Compose(f) => {
-                let title = if f.sending {
-                    s.sending
-                } else if f.saving {
-                    s.save_draft
-                } else {
-                    s.write_title
-                };
-                c.text(title, rect(l.card.x + pad, l.card.y + 20.0, inner, 24.0), Font::Large, t.t1, Align::Left);
-                if let Some(mb) = self.boxes.get(f.account) {
-                    // l'adresse qui écrit ; avec plusieurs comptes, un clic passe au suivant
-                    let w = (c.text_width(&mb.account.email, Font::Small) + 24.0).min(inner * 0.6);
-                    let r = rect(l.card.x + pad + inner - w, l.card.y + 19.0, w, 26.0);
-                    if self.boxes.len() > 1 && f.draft.is_none() && !f.sending && !f.saving {
-                        c.fill_round(r, 13.0, if self.hover == Some(Id::From) { t.fill2 } else { t.fill });
-                        self.hits.add(r, Id::From);
-                        c.text(&mb.account.email, r.inset_xy(10.0, 0.0), Font::Small, t.t1, Align::Center);
-                    } else {
-                        c.text(&mb.account.email, r, Font::Small, t.t3, Align::Right);
-                    }
-                }
-                for (i, label) in [s.to, s.cc, s.subject].into_iter().enumerate() {
-                    c.text(label, rect(l.card.x + pad, l.fields[i].y, 70.0, l.fields[i].h), Font::Small, t.t3, Align::Left);
-                    field(c, &mut self.hits, i, l.fields[i], &f.fields[i], false);
-                }
-                let bcc = l.fields[4];
-                c.text(words::bcc(s), rect(bcc.x - BCC_LABEL, bcc.y, BCC_LABEL - 4.0, bcc.h), Font::Small, t.t3, Align::Left);
-                field(c, &mut self.hits, 4, bcc, &f.fields[4], false);
-                // le texte : sur plusieurs lignes quand le champ de saisie n'y est pas
-                let body = l.fields[3];
-                c.fill_round(body, m::FIELD_R, t.fill);
-                if active == Some(3) {
-                    c.stroke_round(body, m::FIELD_R, t.accent, 1.5);
-                } else {
-                    c.clip(body.inset(8.0));
-                    c.text_block(&f.fields[3], body.inset(8.0), Font::Body, if f.sending { t.t3 } else { t.t1 });
-                    c.unclip();
-                }
-                self.hits.add(body, Id::Field(3));
-                // joindre des fichiers, et ceux qui le sont déjà (un clic les retire)
-                let hot = self.hover == Some(Id::Attach);
-                c.fill_round(l.extra, l.extra.h / 2.0, if hot { t.fill2 } else { t.fill });
-                c.text(s.attach, l.extra, Font::BodyBold, t.t1, Align::Center);
-                self.hits.add(l.extra, Id::Attach);
-                // garder en brouillon, sans fermer
-                let label = s.save_draft;
-                let dw = c.text_width(label, Font::BodyBold) + 32.0;
-                let draft = rect(l.cancel.x - 10.0 - dw, l.extra.y, dw, l.extra.h);
-                let hot = self.hover == Some(Id::SaveDraft);
-                c.fill_round(draft, draft.h / 2.0, if hot { t.fill2 } else { t.fill });
-                c.text(label, draft, Font::BodyBold, if f.saving || f.sending { t.t3 } else { t.t1 }, Align::Center);
-                self.hits.add(draft, Id::SaveDraft);
-                // les fichiers joints, au-dessus des boutons, sur une ligne (le reste est compté)
-                let mut x = l.card.x + pad;
-                for (i, (name, data)) in f.files.iter().enumerate() {
-                    let label = format!("{} ({})  ×", short_name(name, 28), size_text(data.len()));
-                    let w = c.text_width(&label, Font::Small) + 20.0;
-                    if x + w > l.card.x + pad + inner - 40.0 && i > 0 {
-                        c.text(&format!("+{}", f.files.len() - i), rect(x, l.extra.y - 34.0, 40.0, 26.0), Font::Small, t.t3, Align::Left);
-                        break;
-                    }
-                    let r = rect(x, l.extra.y - 34.0, w, 26.0);
-                    c.fill_round(r, 13.0, if self.hover == Some(Id::Chip(i)) { t.fill2 } else { t.fill });
-                    c.text(&label, r.inset_xy(10.0, 0.0), Font::Small, t.t2, Align::Left);
-                    self.hits.add(r, Id::Chip(i));
-                    x += w + 6.0;
-                }
-                (s.send, f.error.clone(), false, f.sending || f.saving)
-            }
-            Sheet::Confirm { title, text, action, danger, .. } => {
-                c.text(title, rect(l.card.x + pad, l.card.y + 20.0, inner, 24.0), Font::Large, t.t1, Align::Left);
-                c.text_block(text, rect(l.card.x + pad, l.card.y + 52.0, inner, l.ok.y - l.card.y - 60.0), Font::Body, t.t2);
-                (action.as_str(), None, *danger, false)
-            }
-        };
-        if let Some(error) = error {
-            let chips = if matches!(sheet, Sheet::Compose(f) if !f.files.is_empty()) { 32.0 } else { 0.0 };
-            let h = c.text_height(&error, inner, Font::Small).min(36.0);
-            let r = if l.error.h > 0.0 { l.error } else { rect(l.card.x + pad, l.ok.y - 8.0 - chips - h, inner, h) };
-            c.text_block(&error, r, Font::Small, t.red);
-        }
-        let main = if danger { t.red } else { t.accent };
-        for (id, r, label, primary) in [(Id::SheetCancel, l.cancel, s.cancel, false), (Id::SheetOk, l.ok, action, true)] {
-            let hot = self.hover == Some(id);
-            let down = self.pressed == Some(id) && hot;
-            let bg = match (primary, hot, down) {
-                (true, _, _) if busy => main.fade(0.45),
-                (true, _, true) => main.mix(Color::hex(0x000000), 0.18),
-                (true, true, _) => main.mix(Color::hex(0xffffff), 0.1),
-                (true, false, _) => main,
-                (false, true, _) => t.fill2,
-                (false, false, _) => t.fill,
-            };
-            c.fill_round(r, r.h / 2.0, bg);
-            c.text(label, r, Font::BodyBold, if primary { Color::hex(0xffffff) } else { t.t1 }, Align::Center);
-            self.hits.add(r, id);
-        }
-        // les adresses proposées, sous le champ que l'on remplit
-        if let Some(Sheet::Compose(f)) = self.sheet.as_ref()
-            && !self.suggest.is_empty()
-            && active.is_some_and(|i| matches!(i, 0 | 1 | 4))
-        {
-            let field = l.fields[address_field(f.active)];
-            let row_h = 34.0;
-            let list = rect(field.x, field.bottom() + 4.0, field.w, self.suggest.len() as f32 * row_h + 8.0);
-            c.fill_round(list, 10.0, t.solid2);
-            c.stroke_round(list, 10.0, t.ring, 1.0);
-            for (k, contact) in self.suggest.iter().enumerate() {
-                let r = rect(list.x + 4.0, list.y + 4.0 + k as f32 * row_h, list.w - 8.0, row_h);
-                if k == self.suggest_at || self.hover == Some(Id::Suggest(k)) {
-                    c.fill_round(r, 7.0, t.fill2);
-                }
-                let name = if contact.name.is_empty() { contact.email.as_str() } else { contact.name.as_str() };
-                let nw = c.text_width(name, Font::Body).min(r.w * 0.55);
-                c.text(name, rect(r.x + 10.0, r.y, nw + 2.0, r.h), Font::Body, t.t1, Align::Left);
-                if !contact.name.is_empty() {
-                    c.text(&contact.email, rect(r.x + 22.0 + nw, r.y, (r.w - nw - 32.0).max(10.0), r.h), Font::Small, t.t3, Align::Left);
-                }
-                self.hits.add(r, Id::Suggest(k));
-            }
+            });
         }
     }
+
+    pub fn paint_sheet(&mut self, c: &mut Canvas, t: &Theme) {
+        let Some(l) = self.sheet_lay() else { return };
+        let Some(sheet) = self.sheet.take() else { return };
+        // le reste de la fenêtre s'assombrit et ne réagit plus
+        c.veil(self.lay.w, self.lay.h, &"sheet");
+        self.hits.add(rect(0.0, 0.0, self.lay.w, self.lay.h), Id::SheetDim);
+        // (sans mouvement : le champ de saisie de Windows ne suivrait pas)
+        c.sheet_at(l.card, 1.0);
+        self.hits.add(l.card, Id::SheetCard);
+        match &sheet {
+            Sheet::Account(f) => self.paint_account(c, t, &l, f),
+            Sheet::Compose(f) => self.paint_compose(c, t, &l, f),
+            Sheet::Signature { account, text } => {
+                let s = self.s;
+                let email = self.boxes.get(*account).map(|mb| mb.account.email.clone()).unwrap_or_default();
+                self.sheet_title(c, t, &l, &icons::PENCIL, s.signature_title, &s.fill(s.signature_hint, &[&email]));
+                self.text_box(c, t, 0, l.fields[0], s.signature_title, text, false);
+                self.foot(c, &l, &[(Id::SheetCancel, Btn::new(s.cancel), false), (Id::SheetOk, Btn::new(s.save).primary(), false)]);
+            }
+            Sheet::Confirm { title, text, action, danger, .. } => {
+                let s = self.s;
+                let inner = l.card.w - 2.0 * PAD;
+                c.text(title, rect(l.card.x + PAD, l.card.y + 20.0, inner, 28.0), Font::Large, t.t1, Align::Left);
+                let h = c.text_height(text, inner, Font::Body);
+                c.text_block(text, rect(l.card.x + PAD, l.card.y + 56.0, inner, h), Font::Body, t.t2);
+                self.measure(text.clone(), inner, h);
+                let ok = if *danger { Btn::new(action).tone(Tone::Danger) } else { Btn::new(action).primary() };
+                self.foot(c, &l, &[(Id::SheetCancel, Btn::new(s.cancel), false), (Id::SheetOk, ok, false)]);
+            }
+        }
+        self.sheet = Some(sheet);
+    }
+
+    /// En haut d'une boîte : un dessin dans un rond doux, son titre, une ligne.
+    fn sheet_title(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, icon: &icons::Icon, title: &str, sub: &str) {
+        let r = rect(l.card.x + PAD, l.card.y + 22.0, 40.0, 40.0);
+        c.fill_round(r, 20.0, t.accent.fade(0.15));
+        c.icon(icon, r.centered(18.0, 18.0), readable(t.accent, sheet_color(t)));
+        let w = l.card.w - 2.0 * PAD - 52.0;
+        c.text(title, rect(r.right() + 12.0, r.y - 2.0, w, 24.0), Font::Large, t.t1, Align::Left);
+        c.text(sub, rect(r.right() + 12.0, r.y + 21.0, w, 18.0), Font::Small, t.t3, Align::Left);
+    }
+
+    /// Les boutons en bas d'une boîte, à droite, dans cet ordre ; `true` : éteint. Rend où ils commencent.
+    fn foot(&mut self, c: &mut Canvas, l: &SheetLay, buttons: &[(Id, Btn, bool)]) -> f32 {
+        let widths: Vec<f32> = buttons.iter().map(|(_, b, _)| c.btn_w(b).max(92.0)).collect();
+        let start = l.foot.right() - widths.iter().sum::<f32>() - 10.0 * (buttons.len() - 1) as f32;
+        let mut x = start;
+        for ((id, b, off), w) in buttons.iter().zip(widths) {
+            self.button(c, rect(x, l.foot.y, w, l.foot.h), b, *off, *id);
+            x += w + 10.0;
+        }
+        start
+    }
+
+    /// Un champ sur plusieurs lignes : son cadre, et son texte quand on n'y écrit pas.
+    #[allow(clippy::too_many_arguments)]
+    fn text_box(&mut self, c: &mut Canvas, t: &Theme, i: usize, r: Rect, name: &str, text: &str, dim: bool) {
+        let lit = self.edit == Some(Editing::Field(i));
+        c.field(r, name, lit, self.st(Id::Field(i)), &Id::Field(i));
+        if !lit {
+            c.clip(r.inset(8.0));
+            c.text_block(text, r.inset(8.0), Font::Body, if dim { t.t3 } else { t.t1 });
+            c.unclip();
+        }
+        self.hits.add(r, Id::Field(i));
+    }
+
+    fn paint_account(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, f: &AccountForm) {
+        let s = self.s;
+        let (microsoft, blocked) = (f.microsoft(), f.blocked());
+        let title = if f.editing.is_some() { s.account_edit_title } else { s.account_title };
+        self.sheet_title(c, t, l, &icons::MAIL, title, if microsoft && !blocked { s.ms_hint } else { s.account_hint });
+        let advice = f.advice(s.lang);
+        let secret = match &advice {
+            _ if microsoft => s.f_microsoft,
+            Some(a) if !a.field.is_empty() => a.field,
+            _ => s.f_password,
+        };
+        let hints = ["", s.email_placeholder, if f.editing.is_some() { s.password_keep } else { "" }, "", ""];
+        for (i, label) in [s.f_name, s.f_email, secret, s.f_imap, s.f_smtp].into_iter().enumerate() {
+            let r = l.fields[i];
+            if r.w <= 0.0 {
+                continue;
+            }
+            c.text(label, rect(r.x + 2.0, r.y - 19.0, r.w, 16.0), Font::Small, t.t2, Align::Left);
+            if i != 2 {
+                self.field(c, i, r, label, &f.fields[i], hints[i], false);
+            } else if !microsoft {
+                // un mot de passe montré ne se lit pas à voix haute
+                c.secret(|c| self.field(c, i, r, label, &f.fields[i], hints[i], !f.reveal));
+            }
+        }
+        // le conseil du fournisseur, et le bouton qui ouvre sa page ; ce qui ne va pas s'y dit aussi
+        if let Some(a) = &advice {
+            let n = l.notice;
+            let alert = f.error.is_some() || blocked;
+            c.fill_round(n, parts::CARD_R, if alert { t.orange.fade(0.14) } else { t.fill.fade(0.5) });
+            let (tx, tw) = (n.x + 14.0, n.w - 28.0);
+            let title = f.error.as_deref().unwrap_or(&a.title);
+            let th = c.text_height(title, tw, Font::BodyBold);
+            c.text_block(title, rect(tx, n.y + 12.0, tw, th), Font::BodyBold, t.t1);
+            let sh = c.text_height(a.steps, tw, Font::Small);
+            c.text_block(a.steps, rect(tx, n.y + 12.0 + th + 4.0, tw, sh), Font::Small, t.t2);
+            self.measure(format!("{title}\n{}", a.steps), n.w, th + 4.0 + sh);
+            if !a.button.is_empty() {
+                let b = Btn::new(a.button).icon(&LINK);
+                let w = c.btn_w(&b);
+                self.button(c, rect(l.page.x, l.page.y, w, l.page.h), &b, false, Id::Page);
+            }
+        }
+        if microsoft && !blocked {
+            // à la place du mot de passe : le bouton qui ouvre la page de Microsoft, et où l'on en est
+            let r = l.fields[2];
+            let known = f.editing.and_then(|b| self.boxes.get(b)).is_some_and(|mb| mb.account.sign_in == SignIn::Microsoft);
+            let (label, done) = match &f.oauth {
+                OAuth::Waiting { .. } => (s.ms_waiting, false),
+                OAuth::Ready(_) => (s.ms_signed_in, true),
+                OAuth::Idle if known => (s.ms_signed_in, true),
+                OAuth::Idle => (s.ms_sign_in, false),
+            };
+            let b = if done { Btn::new(label).icon(&icons::CHECK) } else { Btn::new(label) };
+            let w = c.btn_w(&b);
+            self.button(c, rect(r.x, r.y + 1.0, w, BTN_H), &b, false, Id::SignIn);
+        } else if !blocked {
+            self.button(c, l.extra, &Btn::new(if f.reveal { s.hide } else { s.show }).tone(Tone::Ghost), false, Id::SheetReveal);
+        }
+        // les serveurs connus : dits en une ligne, avec de quoi les changer
+        if l.known.h > 0.0 {
+            let b = Btn::new(words::change(s)).tone(Tone::Ghost);
+            let bw = c.btn_w(&b);
+            let line = format!("{}  ·  {}", f.fields[3], f.fields[4]);
+            let tw = c.text_width(&line, Font::Small).ceil().min(l.known.w - bw - 8.0);
+            c.text(&line, rect(l.known.x + 2.0, l.known.y, tw + 2.0, BTN_SMALL_H), Font::Small, t.t3, Align::Left);
+            self.button(c, rect(l.known.x + tw + 8.0, l.known.y, bw, BTN_SMALL_H), &b, false, Id::Servers);
+        }
+        // un domaine inconnu : d'où viennent les serveurs, et de quoi les demander au domaine lui-même
+        let domain = f.domain();
+        if l.servers.h > 0.0 && !domain.is_empty() && providers::of_domain(&domain) == Kind::Other {
+            let (text, link, id) = match &f.lookup {
+                LookUp::No if f.own_servers => (String::new(), s.look_up, Id::LookUp),
+                LookUp::No => (s.guessed.to_string(), s.look_up, Id::LookUp),
+                LookUp::Waiting(d) => (s.fill(s.looking_up, &[d]), "", Id::LookUp),
+                LookUp::Nothing => (s.fill(s.look_up_none, &[&domain]), "", Id::LookUp),
+                LookUp::Found(p) => (
+                    s.fill(s.look_up_found, &[&p.source, &format!("{}:{}", p.imap.0, p.imap.1), &format!("{}:{}", p.smtp.0, p.smtp.1)]),
+                    s.use_found,
+                    Id::UseFound,
+                ),
+            };
+            let b = if id == Id::UseFound { Btn::new(link) } else { Btn::new(link).tone(Tone::Ghost) };
+            let lw = if link.is_empty() { 0.0 } else { c.btn_w(&b) };
+            let tw = c.text_width(&text, Font::Small).ceil().min(l.servers.w - lw - 10.0);
+            c.text(&text, rect(l.servers.x + 2.0, l.servers.y, tw + 2.0, BTN_SMALL_H), Font::Small, t.t3, Align::Left);
+            if !link.is_empty() {
+                let x = l.servers.x + if text.is_empty() { 0.0 } else { tw + 8.0 };
+                self.button(c, rect(x, l.servers.y, lw, BTN_SMALL_H), &b, false, id);
+            }
+        }
+        if let Some(error) = f.error.as_ref().filter(|_| advice.is_none()) {
+            self.sheet_says(c, t, error, l.error);
+        }
+        let busy = f.checking.is_some();
+        // sans réseau : ajouter sans avoir essayé
+        if f.anyway && !busy {
+            let b = Btn::new(s.add_anyway);
+            let w = c.btn_w(&b);
+            self.button(c, rect(l.foot.x, l.foot.y, w, l.foot.h), &b, false, Id::SheetAnyway);
+        }
+        let label = match (busy, f.editing.is_some()) {
+            (true, _) => s.checking,
+            (false, true) => s.save,
+            (false, false) => s.add,
+        };
+        self.foot(c, l, &[(Id::SheetCancel, Btn::new(s.cancel), false), (Id::SheetOk, Btn::new(label).primary(), busy || blocked)]);
+    }
+
+    /// Ce qui ne va pas, en rouge lisible (deux lignes).
+    fn sheet_says(&mut self, c: &mut Canvas, t: &Theme, text: &str, r: Rect) {
+        c.clip(r);
+        c.text_block(text, r, Font::Small, readable(t.red, sheet_color(t)));
+        c.unclip();
+        if c.text_height(text, r.w, Font::Small) > r.h {
+            c.tip(r, text, &"error");
+        }
+    }
+
+    fn paint_compose(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, f: &ComposeForm) {
+        let s = self.s;
+        let busy = f.sending || f.saving;
+        let (x, inner) = (l.card.x + PAD, l.card.w - 2.0 * PAD);
+        let title = if f.sending {
+            s.sending
+        } else if f.saving {
+            s.save_draft
+        } else {
+            s.write_title
+        };
+        c.text(title, rect(x, l.card.y + 18.0, inner * 0.5, 32.0), Font::Large, t.t1, Align::Left);
+        // l'adresse qui écrit ; avec plusieurs comptes, un menu pour en changer
+        if let Some(email) = self.boxes.get(f.account).map(|mb| mb.account.email.clone()) {
+            if self.boxes.len() > 1 && f.draft.is_none() && !busy {
+                let w = c.drop_w(&email).min(inner * 0.6);
+                let r = rect(x + inner - w, l.card.y + 18.0, w, BTN_H);
+                let label = words::from(s);
+                let lw = c.text_width(label, Font::Small).ceil() + 10.0;
+                c.text(label, rect(r.x - lw, r.y, lw, r.h), Font::Small, t.t3, Align::Left);
+                c.drop(r, label, &email, self.st(Id::From).on(self.menu.is_some()), &Id::From);
+                self.hits.add(r, Id::From);
+            } else {
+                c.text(&email, rect(x + inner * 0.5, l.card.y + 18.0, inner * 0.5, 32.0), Font::Small, t.t3, Align::Right);
+            }
+        }
+        // (dans l'ordre de Tab : À, Cc, Cci, objet, texte)
+        for i in COMPOSE_ORDER {
+            let r = l.fields[i];
+            let label = [s.to, s.cc, s.subject, s.body_placeholder, words::bcc(s)][i];
+            if i == 3 {
+                self.text_box(c, t, 3, r, label, &f.fields[3], f.sending);
+                continue;
+            }
+            let lx = if i == 4 { r.x - BCC_LABEL } else { x };
+            c.text(label, rect(lx, r.y, r.x - lx - 4.0, r.h), Font::Small, t.t2, Align::Left);
+            self.field(c, i, r, label, &f.fields[i], "", false);
+        }
+        // les fichiers joints, au-dessus des boutons, sur une ligne (le reste est compté) : un clic les retire
+        let chips = l.foot.y - 14.0 - BTN_SMALL_H;
+        let mut fx = x;
+        for (i, (name, data)) in f.files.iter().enumerate() {
+            let label = format!("{}  ·  {}", short_name(name, 28), size_text(data.len()));
+            let w = c.text_width(&label, Font::Small).ceil() + 58.0;
+            if fx + w > x + inner - 40.0 && i > 0 {
+                c.text(&format!("+{}", f.files.len() - i), rect(fx, chips, 40.0, BTN_SMALL_H), Font::Small, t.t3, Align::Left);
+                break;
+            }
+            let r = rect(fx, chips, w, BTN_SMALL_H);
+            let hot = self.hover == Some(Id::Chip(i));
+            c.fill_round(r, r.h / 2.0, if hot { t.fill2 } else { t.fill });
+            c.icon(&icons::CLIP, rect(r.x + 10.0, r.y + 7.0, 14.0, 14.0), t.t2);
+            c.secret(|c| c.text(&label, rect(r.x + 30.0, r.y, w - 54.0, r.h), Font::Small, t.t1, Align::Left));
+            c.icon(&icons::CLOSE, rect(r.right() - 20.0, r.y + 10.0, 8.0, 8.0), if hot { t.t1 } else { t.t3 });
+            c.note_tip(r, parts::Role::Button, &format!("{} · {name}", s.remove), self.st(Id::Chip(i)), &Id::Chip(i));
+            self.hits.add(r, Id::Chip(i));
+            fx += w + 8.0;
+        }
+        if let Some(error) = &f.error {
+            let y = if f.files.is_empty() { l.foot.y - 14.0 } else { chips - 8.0 } - 34.0;
+            self.sheet_says(c, t, error, rect(x, y, inner, 34.0));
+        }
+        let end = self.foot(c, l, &[(Id::SheetCancel, Btn::new(s.cancel), false), (Id::SheetOk, Btn::new(s.send).icon(&icons::SEND).primary(), busy)]);
+        // à gauche : joindre des fichiers, garder en brouillon ; leurs mots s'effacent quand la place manque
+        let mut fx = x;
+        for (id, label, icon) in [(Id::Attach, s.attach, &icons::CLIP), (Id::SaveDraft, s.save_draft, &icons::FILE)] {
+            let b = if id == Id::Attach { Btn::new(label).icon(icon) } else { Btn::new(label).icon(icon).tone(Tone::Ghost) };
+            let w = c.btn_w(&b);
+            let (b, w) = if fx + w + 12.0 <= end { (b, w) } else { (Btn::round(icon, label), BTN_H) };
+            self.button(c, rect(fx, l.foot.y, w, l.foot.h), &b, busy, id);
+            fx += w + 8.0;
+        }
+        self.paint_suggestions(c, l, f);
+    }
+
+    /// Les adresses proposées, sous le champ que l'on remplit.
+    fn paint_suggestions(&mut self, c: &mut Canvas, l: &SheetLay, f: &ComposeForm) {
+        if self.suggest.is_empty() || !matches!(self.edit, Some(Editing::Field(0 | 1 | 4))) {
+            return;
+        }
+        let field = l.fields[address_field(f.active)];
+        let names: Vec<String> = self.suggest.iter().map(|p| if p.name.is_empty() { p.email.clone() } else { format!("{}  ·  {}", p.name, p.email) }).collect();
+        let items: Vec<parts::MenuItem> = names.iter().map(|n| parts::MenuItem { icon: Some(&icons::USER), ..parts::MenuItem::new(n) }).collect();
+        let ids: Vec<Id> = (0..items.len()).map(Id::Suggest).collect();
+        let hot = ids.iter().position(|id| self.hover == Some(*id)).unwrap_or(self.suggest_at);
+        for (r, id) in c.menu(plume_ui::pt(field.x, field.bottom() + 4.0), (self.lay.w, self.lay.h), &items, Some(hot), &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
+        }
+    }
+}
+
+/// La rangée de boutons en bas d'une boîte.
+fn foot_of(card: Rect) -> Rect {
+    rect(card.x + PAD, card.bottom() - PAD - BTN_H, card.w - 2.0 * PAD, BTN_H)
 }
 
 impl ComposeForm {
@@ -1685,24 +1744,119 @@ impl ComposeForm {
             account,
             fields: Default::default(),
             initial: Default::default(),
-            initial_files: 0,
+            initial_rev: 0,
             draft: None,
             saving: false,
             close_after: false,
             discard: false,
             active: 0,
             files: vec![],
+            files_rev: 0,
             error: None,
             sending: false,
+            doubt: false,
+            lost: vec![],
             in_reply_to: String::new(),
             references: vec![],
         }
     }
 
+    /// Le message tel qu'il part, écrit par ce compte.
+    pub fn to_send(&self, account: &Account) -> Draft {
+        let [to, cc, subject, text, bcc] = self.fields.clone();
+        Draft {
+            from_name: account.name.clone(),
+            from: account.email.clone(),
+            to,
+            cc,
+            bcc,
+            subject,
+            text,
+            in_reply_to: self.in_reply_to.clone(),
+            references: self.references.clone(),
+            files: self.files.clone(),
+        }
+    }
+
     /// Il y a du neuf à garder depuis l'ouverture (ou le dernier brouillon gardé).
     pub fn changed(&self) -> bool {
-        self.fields != self.initial || self.files.len() != self.initial_files
+        self.fields != self.initial || self.files_rev != self.initial_rev
     }
+}
+
+/// Garde un message dans ce dossier du disque. `sending` : le serveur l'a peut-être déjà. Vrai : c'est fait, pièces jointes
+/// comprises ; faux : ce qui y était gardé avant y est toujours.
+pub fn keep_form(dir: &Path, account: &str, f: &ComposeForm, sending: bool) -> bool {
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        // each list of files has its own names: the former ones stay whole until the message that names them is replaced
+        let names: Vec<String> = (0..f.files.len()).map(|k| format!("{}-{k}.bin", f.files_rev)).collect();
+        for ((_, data), name) in f.files.iter().zip(&names) {
+            let at = dir.join(name);
+            if std::fs::metadata(&at).map(|m| m.len()).ok() != Some(data.len() as u64) {
+                store::write_sure(&at, data)?;
+            }
+        }
+        let v = serde_json::json!({
+            "account": account, "fields": f.fields, "sending": sending, "in_reply_to": f.in_reply_to, "references": f.references,
+            "draft": f.draft.as_ref().map(|(folder, uid)| serde_json::json!([folder, uid])),
+            "files": f.files.iter().map(|(name, _)| name).collect::<Vec<_>>(), "bins": names,
+        });
+        store::write_sure(&dir.join("message.json"), v.to_string().as_bytes())?;
+        let _ = std::fs::remove_file(dir.join(LEFT));
+        for e in std::fs::read_dir(dir)?.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".bin") && !names.contains(&name) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        Ok(())
+    };
+    let done = write().is_ok();
+    if !done && sending {
+        // a full disk still lets a file change its name: that it may have left is noted all the same
+        let _ = std::fs::rename(dir.join("message.json"), dir.join(LEFT));
+    }
+    done
+}
+
+/// Relit un message gardé (et s'il était en train de partir). `find` : la place du compte qui l'écrit. None : rien ici,
+/// ou son compte n'est plus là.
+pub fn kept_form(dir: &Path, find: impl Fn(&str) -> Option<usize>) -> Option<(ComposeForm, bool)> {
+    use serde_json::Value;
+    let read = |name: &str| store::read_sure(&dir.join(name)).ok().flatten();
+    let (data, left) = match read("message.json") {
+        Some(data) => (data, false),
+        None => (read(LEFT)?, true),
+    };
+    let v = serde_json::from_slice::<Value>(&data).ok()?;
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let list = |k: &str| v[k].as_array().map(|a| a.iter().map(text).collect::<Vec<_>>()).unwrap_or_default();
+    // un message gardé par une version d'avant la copie cachée n'a que quatre champs
+    let mut fields = list("fields");
+    if fields.len() == 4 {
+        fields.push(String::new());
+    }
+    let (mut files, mut lost) = (vec![], vec![]);
+    let bins = list("bins");
+    for (k, name) in list("files").into_iter().enumerate() {
+        // (a version before 2.0 named them after their place alone)
+        match read(bins.get(k).unwrap_or(&format!("{k}.bin"))) {
+            Some(data) => files.push((name, data)),
+            None => lost.push(name),
+        }
+    }
+    let form = ComposeForm {
+        fields: <[String; 5]>::try_from(fields).ok()?,
+        in_reply_to: text(&v["in_reply_to"]),
+        references: list("references"),
+        draft: v["draft"][0].as_str().zip(v["draft"][1].as_u64()).map(|(folder, uid)| (folder.to_string(), uid as u32)),
+        files,
+        files_rev: new_rev(),
+        lost,
+        ..ComposeForm::empty(find(v["account"].as_str()?)?)
+    };
+    Some((form, left || v["sending"].as_bool().unwrap_or(false)))
 }
 
 /// Un nom de fichier qui tient en `most` caractères : c'est le milieu qui disparaît, jamais l'extension.
@@ -1717,8 +1871,12 @@ pub fn short_name(name: &str, most: usize) -> String {
     format!("{head}…{end}")
 }
 
-/// Une taille lisible : « 12 Ko » en français se dit comme en anglais ici (« KB »), les unités sont celles de Windows.
+/// Une taille lisible : « 12 KB » en anglais, « 12 Ko » en français.
 pub fn size_text(bytes: usize) -> String {
+    plume_ui::lang::size(plume_ui::lang::current(), &size_english(bytes))
+}
+
+fn size_english(bytes: usize) -> String {
     match bytes {
         b if b < 1024 => format!("{b} B"),
         b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.0),
@@ -1739,6 +1897,6 @@ mod tests {
         }
         assert_eq!(short_name("plan.pdf", 20), "plan.pdf");
         assert_eq!(short_name("a very long name of an invoice.pdf.exe", 20), "a very lo…ce.pdf.exe");
-        assert_eq!((size_text(900), size_text(2048), size_text(3 * 1024 * 1024 / 2)), ("900 B".to_string(), "2 KB".to_string(), "1.5 MB".to_string()));
+        assert_eq!((size_english(900), size_english(2048), size_english(3 * 1024 * 1024 / 2)), ("900 B".to_string(), "2 KB".to_string(), "1.5 MB".to_string()));
     }
 }

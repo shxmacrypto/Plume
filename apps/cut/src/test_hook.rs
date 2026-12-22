@@ -1,6 +1,10 @@
 //! Test socket: a script drives the window without the user's mouse or keyboard. Only in a `--features test-hook`
 //! build, and only when PLUME_CUT_TEST_PORT is set. One JSON command per line on 127.0.0.1, one answer per line.
 //!   {"cmd":"state"}                                   screen, project (as saved), selection, playhead, export…
+//!   {"cmd":"ui_lang"}                                 the language the interface speaks
+//!   {"cmd":"drag","id":"Clip(12)","dx":40,"dy":0}     a drag with the left button from an element ("fx"/"fy": where on it;
+//!                                                   "esc":true presses Esc before the button is released)
+//!   {"cmd":"args","line":"…"}                         a command line, as a second start would send it
 //!   {"cmd":"hits"}                                    clickable elements and their rectangles
 //!   {"cmd":"click","id":"Tool(\"split\")"}            a click on an element (its name as `hits` gives it)
 //!   {"cmd":"new"}  {"cmd":"open","path":"…"}  {"cmd":"home"}
@@ -13,11 +17,13 @@
 //!   {"cmd":"set","id":12,"clip":{"speed":2}}          fields of a clip (JSON merge)
 //!   {"cmd":"project","set":{"duck":true}}             fields of the project
 //!   {"cmd":"transition","id":12,"kind":"crossfade","len":20}
-//!   {"cmd":"undo"} {"cmd":"redo"} {"cmd":"save"} {"cmd":"play"} {"cmd":"stop"}
+//!   {"cmd":"undo"} {"cmd":"redo"} {"cmd":"save"} {"cmd":"play"} {"cmd":"stop"} {"cmd":"cancel_export"}
 //!   {"cmd":"key","vk":83,"ctrl":false,"shift":false}
 //!   {"cmd":"export","res":1080,"aspect":"9:16","codec":"h264","hw":false}
 //!   {"cmd":"dialog","name":"export"|"help"|"settings"|null}  {"cmd":"tab","bin":"text"}  {"cmd":"prop_tab","i":1}
 //!   {"cmd":"setting","key":"theme","value":"light"}  {"cmd":"repaint"}  {"cmd":"zoom","fit":true}
+//!   {"cmd":"srt","path":"…"}                          captions as if their file was dropped
+//!   {"cmd":"close"}                                   asks to close, as the cross does: {"asks":true} when it stays open
 //!   {"cmd":"wheel","id":"TrackArea","dy":3}           the mouse wheel over an element (up: dy > 0)
 
 use crate::{
@@ -127,8 +133,25 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
                 let f = k as f32 / steps as f32;
                 app.event(Event::MouseMove { p: pt(p0.x + dx * f, p0.y + dy * f), mods }, cx);
             }
+            // Esc while the button is still down
+            if cmd["esc"].as_bool() == Some(true) {
+                app.event(Event::Key { vk: 0x1B, mods: Mods::default(), repeat: false }, cx);
+            }
             app.event(Event::MouseUp { p: pt(p0.x + dx, p0.y + dy), button: Button::Left, mods }, cx);
             json!({ "ok": true, "from": [p0.x, p0.y] })
+        }
+        // a right click on an element
+        "rclick" => {
+            let want = cmd["id"].as_str().unwrap_or("").to_string();
+            let Some(r) = app.hits.rect_of(|id| format!("{id:?}") == want) else { return json!({ "error": "no such target" }) };
+            app.event(Event::MouseDown { p: pt(r.x + r.w / 2.0, r.y + r.h / 2.0), button: Button::Right, clicks: 1, mods: Mods::default() }, cx);
+            ok
+        }
+        // types in the open field and ends it with a key (13 Enter, 27 Esc)
+        "type" => {
+            app.win.edit_set_text(cmd["text"].as_str().unwrap_or(""));
+            app.event(Event::EditKey { vk: cmd["vk"].as_u64().unwrap_or(13) as u16, mods: Mods::default() }, cx);
+            ok
         }
         "wheel" => {
             let want = cmd["id"].as_str().unwrap_or("TrackArea").to_string();
@@ -308,6 +331,11 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
             app.start_export(cx);
             ok
         }
+        "srt" => {
+            app.import_captions(&PathBuf::from(cmd["path"].as_str().unwrap_or("")), cx);
+            ok
+        }
+        "close" => json!({ "asks": app.ask_close(cx) }),
         "cancel_export" => {
             app.cancel_export();
             ok
@@ -373,6 +401,7 @@ fn state(app: &mut App) -> Value {
         "selected": app.selected,
         "playhead": app.playhead,
         "playing": app.playing(),
+        "voice": app.voice.as_ref().map(|v| v.seconds()),
         "importing": app.importing,
         "tools": format!("{:?}", app.tools),
         "can_undo": app.history.can_undo(),
@@ -387,8 +416,11 @@ fn state(app: &mut App) -> Value {
             ExportState::Failed(e) => json!({ "state": "failed", "error": e }),
         },
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
-        "dark": app.pal.dark,
+        "dark": app.pal.skin.dark,
         "snap": app.set.snap,
+        "clipboard": app.clipboard.len(),
+        "menu": app.menu.map(|m| format!("{m:?}")),
+        "learned": app.set.learned,
         "zoom": app.zoom,
         "log": app.log,
         "hwnd": app.win.hwnd.0 as isize,

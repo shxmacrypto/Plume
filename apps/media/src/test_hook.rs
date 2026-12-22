@@ -2,7 +2,7 @@
 //! build, and only when PLUME_MEDIA_TEST_PORT is set. One JSON command per line on 127.0.0.1, one answer per line.
 //!   {"cmd":"state"}                          the window's state
 //!   {"cmd":"hits"}                           clickable elements and their rectangles
-//!   {"cmd":"click","id":"Tile(0)"}           a click on an element (its name as `hits` gives it); "clicks":2 doubles
+//!   {"cmd":"click","id":"Tile(0)"}           a click on an element (its name as `hits` gives it); "clicks":2 doubles, "ctrl" / "shift"
 //!   {"cmd":"rclick","id":"Tile(0)"}          a right click
 //!   {"cmd":"move","x":100,"y":200}           the pointer moves there (hover, seek bar preview)
 //!   {"cmd":"key","vk":39}                    a key ("ctrl"/"shift": true)
@@ -53,11 +53,10 @@ pub fn start(win: Window) {
     });
 }
 
-fn click(app: &mut App, want: &str, right: bool, clicks: u8, cx: &mut plume_ui::Cx) -> Value {
+fn click(app: &mut App, want: &str, right: bool, clicks: u8, mods: Mods, cx: &mut plume_ui::Cx) -> Value {
     match app.hits.rect_of(|id| format!("{id:?}") == want) {
         Some(r) => {
             let p = pt(r.x + r.w / 2.0, r.y + r.h / 2.0);
-            let mods = Mods::default();
             let button = if right { Button::Right } else { Button::Left };
             app.event(Event::MouseMove { p, mods }, cx);
             for k in 1..=clicks.max(1) {
@@ -82,8 +81,8 @@ fn run(sender: &Sender, line: &str) -> String {
                 let r = match cmd["cmd"].as_str().unwrap_or("") {
                     "state" => state(app),
                     "hits" => json!(app.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
-                    "click" => click(app, cmd["id"].as_str().unwrap_or(""), false, cmd["clicks"].as_u64().unwrap_or(1) as u8, cx),
-                    "rclick" => click(app, cmd["id"].as_str().unwrap_or(""), true, 1, cx),
+                    "click" => click(app, cmd["id"].as_str().unwrap_or(""), false, cmd["clicks"].as_u64().unwrap_or(1) as u8, mods, cx),
+                    "rclick" => click(app, cmd["id"].as_str().unwrap_or(""), true, 1, mods, cx),
                     "move" => {
                         let p = pt(cmd["x"].as_f64().unwrap_or(0.0) as f32, cmd["y"].as_f64().unwrap_or(0.0) as f32);
                         app.event(Event::MouseMove { p, mods }, cx);
@@ -205,7 +204,11 @@ fn run(sender: &Sender, line: &str) -> String {
                         }
                     }
                     "type" => {
-                        app.win.edit_set_text(cmd["text"].as_str().unwrap_or(""));
+                        let text = cmd["text"].as_str().unwrap_or("");
+                        app.win.edit_set_text(text);
+                        if app.search_on {
+                            app.event(Event::EditChanged(text.into()), cx);
+                        }
                         json!({ "ok": app.win.edit_visible() })
                     }
                     "editkey" => {
@@ -276,6 +279,7 @@ fn state(app: &mut App) -> Value {
                 "subs": v.subs.len(),
                 "sub": v.sub,
                 "cues": v.cues.len(),
+                "sub_delay": v.sub_delay,
                 "preview": v.preview.as_ref().map(|p| p.0),
             })
         });
@@ -292,6 +296,9 @@ fn state(app: &mut App) -> Value {
         "max_scroll": app.max_scroll(),
         "items": app.lib.len(),
         "list": app.list.len(),
+        "selected": app.selection(),
+        "current": app.cur,
+        "deleting": app.deleting.as_ref().map(Vec::len),
         "videos": app.lib.iter().filter(|i| i.video).count(),
         "folders": app.folders.len(),
         "scanning": app.scanning.is_some(),
@@ -319,6 +326,12 @@ fn state(app: &mut App) -> Value {
         "frames": app.frames,
         "decoded_cache": app.decoded.iter().map(|d| d.0.display().to_string()).collect::<Vec<_>>(),
         "log": app.log,
+        "query": app.query,
+        "searching": app.search_on,
+        "away": app.lib.iter().filter(|i| i.away).count(),
+        "awake": app.awake.is_some(),
+        "screen_held": plume_ui::awake::held().1,
+        "most_decodes": app.decodes.peak(),
         "hwnd": app.win.hwnd.0 as isize,
         "pid": std::process::id(),
     })

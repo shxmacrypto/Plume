@@ -5,8 +5,10 @@ pub struct Strings {
     pub title: &'static str,
     pub welcome: &'static str,
     pub sub_none: &'static str,
+    #[allow(dead_code)] // (no longer shown; still in the generated tables)
     pub sub_some: &'static str,
     pub desc: [&'static str; crate::apps::COUNT],
+    #[allow(dead_code)]
     pub installed: &'static str,
     pub not_installed: &'static str,
     pub coming_soon: &'static str,
@@ -38,6 +40,7 @@ pub struct Strings {
     pub website: &'static str,
     pub notes: &'static str,
     pub set_default: &'static str,
+    #[allow(dead_code)]
     pub is_default: &'static str,
     pub opening: &'static str,
     pub default_explain: &'static str,
@@ -109,6 +112,7 @@ const EN: Strings = Strings {
         "Edit your videos on a timeline: cuts, text, transitions and music, then export.",
         "Photo editing and graphic design in one app: layers, looks, text and templates.",
         "Measured performance tweaks for Windows, each one undoable in one click.",
+        "Capture an area of the screen, draw on it at once, copy or save it. Records videos too.",
     ],
     installed: "Installed",
     not_installed: "Not installed",
@@ -208,9 +212,10 @@ const FR: Strings = Strings {
         "Montez vos vidéos sur une frise : coupes, textes, transitions et musique, puis exportez.",
         "Retouche photo et création graphique en une seule appli : calques, looks, textes et modèles.",
         "Des réglages de performance mesurés pour Windows, chacun annulable en un clic.",
+        "Capturez une zone de l'écran, dessinez dessus aussitôt, copiez ou enregistrez. Fait aussi des vidéos.",
     ],
     installed: "Installée",
-    not_installed: "Pas installée",
+    not_installed: "Pas installées",
     coming_soon: "Bientôt",
     fex_default: "Les dossiers et Win+E s'ouvrent maintenant dans Plume FEx. Pour l'annuler : Plume FEx, menu ….",
     install: "Installer",

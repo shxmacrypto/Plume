@@ -1,5 +1,6 @@
 //! Printing: Windows' print dialog, then each page drawn by Windows' PDF engine at the printer's resolution
-//! (300 dpi at most) and sent to the printer, centered and scaled to fit the printable area.
+//! (300 dpi at most) and sent to the printer, centered and scaled to fit the printable area; a page lying the other way
+//! than the paper is turned (a setting).
 //! A test build never opens the dialog and never prints: it only reports which pages would have been printed.
 
 use std::sync::Arc;
@@ -21,6 +22,44 @@ pub fn pages_from_ranges(ranges: &[(u32, u32)], n: usize) -> Vec<usize> {
     out
 }
 
+/// What was printed: how many pages, and the ones that could not be (from 0).
+#[derive(Debug, Default, PartialEq)]
+pub struct Printed {
+    pub pages: usize,
+    pub missing: Vec<usize>,
+}
+
+/// Page numbers for people: "2, 5-7".
+pub fn page_list(pages: &[usize]) -> String {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for &p in pages {
+        match out.last_mut() {
+            Some(l) if l.1 + 1 == p => l.1 = p,
+            _ => out.push((p, p)),
+        }
+    }
+    out.iter().map(|&(a, b)| if a == b { format!("{}", a + 1) } else { format!("{}-{}", a + 1, b + 1) }).collect::<Vec<_>>().join(", ")
+}
+
+/// A page of `pw` × `ph` lies the other way than the paper (`aw` × `ah`).
+#[cfg(any(test, not(feature = "test-hook")))]
+pub fn other_way(pw: f32, ph: f32, aw: f32, ah: f32) -> bool {
+    (pw > ph * 1.02 && ah > aw * 1.02) || (ph > pw * 1.02 && aw > ah * 1.02)
+}
+
+/// A picture of `w` × `h` pixels of 4 bytes, turned a quarter to the left: `h` × `w`.
+#[cfg(any(test, not(feature = "test-hook")))]
+pub fn turned(px: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(px.len());
+    for x in (0..w).rev() {
+        for y in 0..h {
+            let at = (y * w + x) * 4;
+            out.extend_from_slice(&px[at..at + 4]);
+        }
+    }
+    out
+}
+
 /// Where a page of `pw` × `ph` goes in an area of `aw` × `ah`: (x, y, w, h), centered, proportions kept.
 #[cfg(any(test, not(feature = "test-hook")))]
 pub fn fit(pw: f32, ph: f32, aw: f32, ah: f32) -> (i32, i32, i32, i32) {
@@ -37,7 +76,8 @@ pub fn run(
     bytes: Arc<Vec<u8>>,
     password: Option<String>,
     n: usize,
-    done: impl FnOnce(Result<usize, String>) + Send + 'static,
+    turn: bool,
+    done: impl FnOnce(Result<Printed, String>) + Send + 'static,
 ) {
     use windows::Win32::{
         Foundation::{GlobalFree, HGLOBAL},
@@ -82,11 +122,12 @@ pub fn run(
     let pages = pages_from_ranges(&chosen, n);
     let hdc = pd.hDC.0 as isize;
     let title = title.to_string();
-    std::thread::spawn(move || done(print_pages(hdc, &title, &bytes, password.as_deref(), &pages)));
+    std::thread::spawn(move || done(print_pages(hdc, &title, &bytes, password.as_deref(), &pages, turn)));
 }
 
 #[cfg(not(feature = "test-hook"))]
-fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pages: &[usize]) -> Result<usize, String> {
+fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pages: &[usize], turn: bool) -> Result<Printed, String> {
+    let _awake = plume_ui::awake::pc("Plume PDF");
     use windows::{
         Win32::{
             Graphics::{
@@ -114,16 +155,28 @@ fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pa
         if StartDocW(hdc, &info) <= 0 {
             return Err("The printer refused the document.".to_string());
         }
-        let mut printed = 0;
+        let mut printed = Printed::default();
         let mut bmp = true;
-        for &i in pages {
+        for (k, &i) in pages.iter().enumerate() {
             let (pw, ph) = sizes.get(i).copied().unwrap_or((612.0, 792.0));
+            let turn = turn && other_way(pw, ph, aw, ah);
+            let (pw, ph) = if turn { (ph, pw) } else { (pw, ph) };
             let (x, y, w, h) = fit(pw, ph, aw, ah);
             // at most 300 dots per inch: enough for paper, and a page stays under 35 MB of pixels
-            let k = (300.0f32.min(dpi) / dpi).min(1.0);
-            let (rw, rh) = (((w as f32) * k).round().max(1.0) as u32, ((h as f32) * k).round().max(1.0) as u32);
-            let Some(px) = crate::render::draw(&doc, &wic, i, rw, rh, false, &mut bmp) else { continue };
+            let fine = (300.0f32.min(dpi) / dpi).min(1.0);
+            let (rw, rh) = (((w as f32) * fine).round().max(1.0) as u32, ((h as f32) * fine).round().max(1.0) as u32);
+            let (rw, rh) = if turn { (rh, rw) } else { (rw, rh) };
+            let Some(mut px) = crate::render::draw(&doc, &wic, i, rw, rh, false, &mut bmp) else {
+                printed.missing.push(i);
+                continue;
+            };
+            if turn {
+                px.data = turned(&px.data, px.w as usize, px.h as usize);
+                (px.w, px.h) = (px.h, px.w);
+            }
             if StartPage(hdc) <= 0 {
+                // the printer takes nothing more: this page and the ones after it
+                printed.missing.extend(&pages[k..]);
                 break;
             }
             let bi = BITMAPINFO {
@@ -141,7 +194,7 @@ fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pa
             SetStretchBltMode(hdc, HALFTONE);
             StretchDIBits(hdc, x, y, w, h, 0, 0, px.w as i32, px.h as i32, Some(px.data.as_ptr() as _), &bi, DIB_RGB_COLORS, SRCCOPY);
             EndPage(hdc);
-            printed += 1;
+            printed.pages += 1;
         }
         EndDoc(hdc);
         Ok(printed)
@@ -160,7 +213,8 @@ pub fn run(
     _bytes: Arc<Vec<u8>>,
     _password: Option<String>,
     n: usize,
-    done: impl FnOnce(Result<usize, String>) + Send + 'static,
+    _turn: bool,
+    done: impl FnOnce(Result<Printed, String>) + Send + 'static,
 ) {
     done(Err(format!("test build: print skipped ({} pages would print)", pages_from_ranges(&[], n).len())));
 }
@@ -177,5 +231,24 @@ mod tests {
         let (x, y, w, h) = fit(595.0, 842.0, 4000.0, 4000.0);
         assert_eq!((y, h), (0, 4000));
         assert!((x - (4000 - w) / 2).abs() <= 1);
+    }
+
+    /// P4: a landscape page on portrait paper is turned, and then fills it.
+    #[test]
+    fn a_landscape_page_is_turned_to_fill_the_paper() {
+        assert!(other_way(842.0, 595.0, 2480.0, 3508.0) && other_way(595.0, 842.0, 3508.0, 2480.0));
+        assert!(!other_way(595.0, 842.0, 2480.0, 3508.0) && !other_way(500.0, 500.0, 2480.0, 3508.0));
+        let (x, y, w, h) = fit(595.0, 842.0, 2480.0, 3508.0);
+        assert!(x <= 1 && y <= 4 && w >= 2478 && h >= 3500, "{x} {y} {w} {h}");
+        // 3 × 2 pixels: the right column becomes the top row
+        let px: Vec<u8> = (0..6u8).flat_map(|v| [v; 4]).collect();
+        let t = turned(&px, 3, 2);
+        assert_eq!(t.as_chunks::<4>().0.iter().map(|c| c[0]).collect::<Vec<_>>(), [2, 5, 1, 4, 0, 3]);
+    }
+
+    #[test]
+    fn pages_not_printed_are_named() {
+        assert_eq!(page_list(&[1, 4, 5, 6, 8]), "2, 5-7, 9");
+        assert_eq!(page_list(&[]), "");
     }
 }

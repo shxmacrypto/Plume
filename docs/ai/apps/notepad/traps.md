@@ -1,0 +1,23 @@
+# apps/notepad: traps and invariants
+
+Read this when something in Plume Notepad looks odd, or before changing saving, the session, encodings or the registry.
+
+1. **Closing the window never asks about unsaved tabs**: their text is in `tabs\<id>.txt` and comes back. Only closing one tab with changes asks, and closing when a text could not be written (`App::may_end`, a full disk): every `flush` answers whether all was kept. Do not add a quit prompt without keeping the backups (README; `App::close_tab`).
+2. **Backups are written at most 1.5 s after the first change, not pushed back by typing** (`Shared::arm_save` comment: a crash loses little), and on focus loss, close, hide and the end of the session.
+3. **Nothing is deleted on a guess**: an unreadable `session.json` or `pads.json` is moved aside (`.bad`), every backup comes back as a tab; a backup held by another program keeps its tab in the session (`App.held`) and is never swept (comments in `store::open_session`, `App::restore`; tests `unreadable_session_keeps_unsaved_tabs`, `unreadable_pads_are_not_written_over`).
+4. **Saving goes through a temp file beside the document and `ReplaceFileW`**, keeping attributes; writing in place is the last resort (doc comment of `save_file_with`). `write_atomic` flushes before renaming (power-cut safety).
+5. **Never write over a file another program changed or deleted without asking** (`App::on_disk`, `DialogKind::Changed`/`Gone`); "Reload" keeps the person's text in a new tab.
+6. **An unchanged file is written back byte for byte**: BOM or not (UTF-16), mixed line endings per line (`LineMap`), encoding as found. Changing encoding or endings marks the tab unsaved (tests `n4_…`).
+7. **Bytes invalid in the encoding are shown as U+FFFD and saving over them asks** (`Tab.lossy`, `DialogKind::Lossy`); Save as to another file does not.
+8. **The IFEO value applies to every account and every program that starts notepad.exe**: Windows prepends nothing, it appends the notepad path; `--ifeo` tells the app to skip it, and `/P`, `/PT` must print (tests `print_switches_are_not_dropped`, `print_switches_from_windows`).
+9. **Only Plume Notepad's own Debugger values are removed** (`is_ours` = contains `plume-notepad`); Windows' filter subkeys and values stay (tests in `src/registry.rs`).
+10. **The Debugger names the protected copy in Program Files, never the person's folder**: Windows runs it for every account and for elevated programs. A privileged process never hands over to the person's program (`protect::handoff_target`); only an ordinary one does. A copy is made only in folders that are plain (no link) and that ordinary users cannot change (`protect::path_writable_by_users`); `own_name` still maps a `.old` file left by an update.
+11. **A data folder belongs to one process** (`store::hold`, the file `in-use` held open and not shared): two windows can run at once (integrity levels differ, in either order) and must not write over each other's session. Never find out by looking for a window: the lock decides. `store::adopt` copies first, saves the main list, and only then removes from the second folder.
+12. **Test builds never touch the real registry, Program Files, clipboard or printer** (`model::machine_root`, `protect::protected_exe`, `clip.rs`, `print::target`).
+13. **Positions are byte offsets** on char boundaries; `Doc::clamp` snaps to a char, `Doc::snap` to what is read as one character (accents, joined emoji); the caret only stops on the latter. Column numbers shown are char counts + 1.
+14. **Only visible rows are laid out**; row caches are keyed by doc version, wrap width and font size. Changing font or zoom must go through `App::rebuild_font`.
+15. **Kerning and ligatures are off** in the editor so each char keeps its width and the caret lands right (`Measure::new` comment). Rows of scripts whose letters join or go right to left (`layout::complex`) are laid out whole instead: always ask `Measure::x_at`, `spans`, `col_at`, never add widths up yourself.
+16. **The process may stay alive with no visible window** (pads, Run value): `WM_CLOSE` hides; only "Quit" (tray) or `--unregister`'s `quit` ends it.
+17. **A file is "new" only when Windows says it is not there** (`store::there`, error 2, or 3 with its drive present). Rust's `ErrorKind::NotFound` and `Path::exists` also say so of a server that does not answer.
+18. **A position kept for later (the start of a search, a result of the list, the wrong word of a menu) is clamped before use**: the text or the tab may have changed.
+19. **After the message loop the process exits at once** (`std::process::exit(0)`) after waiting up to 120 s for print jobs.

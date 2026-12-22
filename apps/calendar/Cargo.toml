@@ -1,6 +1,6 @@
 [package]
 name = "plume-calendar"
-version.workspace = true
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Calendar: your agenda, reminders and subscribed calendars."

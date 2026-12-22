@@ -28,12 +28,6 @@ pub fn theme_for(set: &Settings) -> Theme {
     Theme::new(dark, plume_ui::look::accent(Some(Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT }))))
 }
 
-/// Text on the accent: near-black on the light sand of dark mode, white on the deeper one of light mode.
-pub fn on_accent(t: &Theme) -> Color {
-    // (another accent chosen in Plume Suite: white, like every swatch there)
-    if t.dark && t.accent == Color::hex(ACCENT_DARK) { Color::hex(0x1c1410) } else { Color::hex(0xffffff) }
-}
-
 /// The registry root for the machine-wide keys (Windows Notepad's replacement): a test root in a test build.
 pub fn machine_root() -> Root {
     #[cfg(feature = "test-hook")]

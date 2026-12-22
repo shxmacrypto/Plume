@@ -21,6 +21,16 @@ pub const LOCK: Duration = Duration::from_secs(5 * 60);
 /// Viewers between hello and offer, in all and per address.
 const MAX_PENDING: usize = 8;
 const PER_SOURCE: usize = 2;
+/// Wrong tries in an hour, all addresses together, after which the permanent password no longer opens a session by
+/// itself: the person at the PC is asked, as with a code, until they say yes to one or the hour is over.
+pub const PW_BUDGET: usize = 20;
+pub const GUARD_SECS: u64 = 3600;
+/// A device whose link was cut (a phone that changed network or slept) may come back by itself for this long.
+pub const BACK_FOR: Duration = Duration::from_secs(180);
+
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -37,7 +47,21 @@ struct Pending {
     nh: String,
     /// Offer checked, waiting for the person at the PC.
     asked: Option<Ready>,
+    /// The viewer proved it knows the secret before its offer (the relay may then give it TURN servers).
+    proven: bool,
+    /// It says it is the device whose link was cut: only its ticket is accepted.
+    back: bool,
     since: Instant,
+}
+
+/// What lets the device of the session come back after a cut. Its key is random, given to that device over the
+/// encrypted link itself (the relay never sees it), and dies with the session: Disconnect on either side ends it.
+struct Ticket {
+    key: Vec<u8>,
+    name: String,
+    mode: Mode,
+    /// None: the session is still on.
+    until: Option<Instant>,
 }
 
 /// Everything a session needs to answer the viewer.
@@ -60,6 +84,9 @@ pub enum Action {
     Ask { from: String, name: String },
     /// Open the session (signature good, and accepted or password).
     Start(Ready),
+    /// The viewer proved it knows the secret: tell it to go on with its offer, and ask the relay to give it its
+    /// TURN servers with that message.
+    Go { to: String },
 }
 
 /// What the PC knows to check a viewer.
@@ -83,6 +110,12 @@ pub struct Gate {
     strikes: HashMap<String, Strikes>,
     /// A session is open (one at a time).
     pub busy: bool,
+    /// Wrong tries of the last hour, all addresses together, while the PC has a password.
+    misses: Vec<Instant>,
+    /// Until when the password needs the person at the PC to accept (on a clock that only goes forward: the PC's own
+    /// may be set ahead, then back). viewer.json keeps it for the next start, see `guard_until`.
+    guard: Option<Instant>,
+    ticket: Option<Ticket>,
 }
 
 fn refuse(to: &str, why: &str) -> Action {
@@ -134,6 +167,98 @@ impl Gate {
         Some(k)
     }
 
+    /// The password needs the person at the PC to accept now.
+    pub fn guarded(&self) -> bool {
+        self.guard.is_some_and(|t| Instant::now() < t)
+    }
+
+    /// The end of the guard in Unix seconds, for viewer.json (0: none).
+    pub fn guard_until(&self) -> u64 {
+        match self.guard.map(|t| t.saturating_duration_since(Instant::now()).as_secs()) {
+            Some(left) if left > 0 => now_secs() + left,
+            _ => 0,
+        }
+    }
+
+    /// The guard as viewer.json kept it: never longer than it can last (the clock may have been wrong when it was
+    /// written).
+    pub fn restore_guard(&mut self, until: u64) {
+        let left = until.saturating_sub(now_secs()).min(GUARD_SECS);
+        self.guard = (left > 0).then(|| Instant::now() + Duration::from_secs(left));
+    }
+
+    // ───────────── coming back after a cut ─────────────
+
+    /// A session is linked: the ticket to give its device.
+    pub fn new_ticket(&mut self, name: &str, mode: Mode) -> String {
+        let key = crypto::random(32);
+        let text = crypto::hex(&key);
+        self.ticket = Some(Ticket { key, name: name.to_string(), mode, until: None });
+        text
+    }
+
+    /// The link of the session was cut, nobody ended it: its device has `BACK_FOR` to come back.
+    pub fn cut(&mut self) {
+        if let Some(t) = &mut self.ticket {
+            t.until.get_or_insert_with(|| Instant::now() + BACK_FOR);
+        }
+    }
+
+    /// The session was ended by someone (or refused to come back): its ticket is worth nothing any more.
+    pub fn forget_ticket(&mut self) {
+        self.ticket = None;
+    }
+
+    fn ticket(&self) -> Option<&Ticket> {
+        self.ticket.as_ref().filter(|t| t.until.is_none_or(|u| Instant::now() < u))
+    }
+
+    /// The device that was cut and may come back: its name, and for how long.
+    pub fn away(&self) -> Option<(&str, Duration)> {
+        let t = self.ticket()?;
+        Some((&t.name, t.until?.saturating_duration_since(Instant::now())))
+    }
+
+    /// A wrong try while the PC has a password: counted for all addresses together.
+    fn miss(&mut self) {
+        let now = Instant::now();
+        self.misses.retain(|t| now.duration_since(*t).as_secs() < GUARD_SECS);
+        self.misses.push(now);
+        if self.misses.len() >= PW_BUDGET {
+            self.guard = Some(now + Duration::from_secs(GUARD_SECS));
+            self.misses.clear();
+        }
+    }
+
+    /// The signature of `text` with the key of the mode the viewer says (or its `alt`): the mode and the key that
+    /// verify. Whichever is right counts.
+    fn verify(&self, back: bool, m: &Value, text: &str, sec: &Secrets) -> Option<(Mode, Vec<u8>)> {
+        if back {
+            let t = self.ticket()?;
+            return (m["mode"].as_str() == Some("back") && crypto::verify(&t.key, text, m["mac"].as_str()?)).then(|| (t.mode, t.key.clone()));
+        }
+        let tries = [(m["mode"].as_str(), m["mac"].as_str()), (m["alt"]["mode"].as_str(), m["alt"]["mac"].as_str())];
+        tries.iter().find_map(|&(mode, mac)| {
+            let (mode, key) = match mode {
+                Some("password") => (Mode::Password, sec.password?.1.to_vec()),
+                Some("code") | None => (Mode::Code, crypto::code_key(sec.id, sec.code).to_vec()),
+                Some(_) => return None,
+            };
+            crypto::verify(&key, text, mac?).then_some((mode, key))
+        })
+    }
+
+    /// A wrong try of viewer `from`: its address gets a strike (locked out at the fifth), the password's budget one
+    /// miss; the viewer is refused.
+    fn wrong(&mut self, from: &str, source: &str, sec: &Secrets) -> Vec<Action> {
+        self.pending.remove(from);
+        if sec.password.is_some() {
+            self.miss();
+        }
+        let locked = self.strike(source);
+        vec![refuse(from, if locked { "locked" } else { "wrong" })]
+    }
+
     fn strike(&mut self, source: &str) -> bool {
         if self.strikes.len() > 10_000 {
             // never grows without end: the oldest counts go (a lock in force stays)
@@ -154,7 +279,12 @@ impl Gate {
         self.pending.retain(|_, p| p.since.elapsed() < Duration::from_secs(120));
         match m["t"].as_str() {
             Some("hello") => {
-                if self.busy {
+                let back = m["back"].as_bool() == Some(true);
+                if back && self.ticket().is_none() {
+                    return vec![refuse(from, "ended")];
+                }
+                // (the device that was cut comes back while its old session still waits for it)
+                if self.busy && !back {
                     return vec![refuse(from, "busy")];
                 }
                 if self.locked_out(source) {
@@ -177,13 +307,10 @@ impl Gate {
                     }
                 }
                 let nh = crypto::hex(&crypto::random(16));
-                let mut modes = vec!["code"];
-                // a salt is always sent, so a viewer cannot tell from it whether a password exists
+                // both modes and a salt are always offered, so a viewer cannot tell whether a password exists (a
+                // password tried on a PC without one is a wrong try like any other)
                 let salt = match sec.password {
-                    Some((salt, _)) => {
-                        modes.push("password");
-                        salt.to_string()
-                    }
+                    Some((salt, _)) => salt.to_string(),
                     None => crypto::hex(&crypto::sign(sec.id.as_bytes(), "salt").as_bytes()[..16]),
                 };
                 self.pending.insert(
@@ -194,23 +321,56 @@ impl Gate {
                         nv,
                         nh: nh.clone(),
                         asked: None,
+                        proven: false,
+                        back,
                         since: Instant::now(),
                     },
                 );
-                let mut out = vec![Action::Send { to: from.into(), m: json!({ "t": "challenge", "nh": nh, "salt": salt, "modes": modes }), close: false }];
+                let mut out = vec![Action::Send {
+                    to: from.into(),
+                    m: json!({ "t": "challenge", "nh": nh, "salt": salt, "modes": ["code", "password"], "proof": true }),
+                    close: false,
+                }];
                 out.extend(dropped.iter().map(|k| refuse(k, "busy")));
                 out
             }
+            // the secret proved before the offer: the viewer may then get TURN servers for its link
+            Some("proof") => {
+                let Some((nh, nv, asked, proven, source, back)) =
+                    self.pending.get(from).map(|p| (p.nh.clone(), p.nv.clone(), p.asked.is_some(), p.proven, p.source.clone(), p.back))
+                else {
+                    return vec![refuse(from, "wrong")];
+                };
+                if asked || proven {
+                    return vec![];
+                }
+                if self.busy && !back {
+                    self.pending.remove(from);
+                    return vec![refuse(from, "busy")];
+                }
+                if self.locked_out(&source) {
+                    self.pending.remove(from);
+                    return vec![refuse(from, "locked")];
+                }
+                if self.verify(back, m, &format!("proof\n{nh}\n{nv}"), sec).is_none() {
+                    return self.wrong(from, &source, sec);
+                }
+                self.strikes.remove(&source);
+                if let Some(p) = self.pending.get_mut(from) {
+                    p.proven = true;
+                }
+                vec![Action::Go { to: from.into() }]
+            }
             Some("offer") => {
-                let Some((nh, nv, name, asked, source)) =
-                    self.pending.get(from).map(|p| (p.nh.clone(), p.nv.clone(), p.name.clone(), p.asked.is_some(), p.source.clone()))
+                let Some((nh, nv, name, asked, source, back)) =
+                    self.pending.get(from).map(|p| (p.nh.clone(), p.nv.clone(), p.name.clone(), p.asked.is_some(), p.source.clone(), p.back))
                 else {
                     return vec![refuse(from, "wrong")];
                 };
                 if asked {
                     return vec![];
                 }
-                if self.busy {
+                if self.busy && !back {
                     self.pending.remove(from);
                     return vec![refuse(from, "busy")];
                 }
@@ -222,29 +382,23 @@ impl Gate {
                 let text = format!("offer\n{nh}\n{nv}\n{sdp}");
                 // the offer is signed as the code or the password, and, for a secret that could be either, also the
                 // other way ("alt"): whichever is right counts, and a wrong try counts once
-                let tries = [(m["mode"].as_str(), m["mac"].as_str()), (m["alt"]["mode"].as_str(), m["alt"]["mac"].as_str())];
-                let found = tries.iter().find_map(|&(mode, mac)| {
-                    let (mode, key) = match mode {
-                        Some("password") => (Mode::Password, sec.password?.1.to_vec()),
-                        Some("code") | None => (Mode::Code, crypto::code_key(sec.id, sec.code).to_vec()),
-                        Some(_) => return None,
-                    };
-                    crypto::verify(&key, &text, mac?).then_some((mode, key))
-                });
-                let Some((mode, key)) = found.filter(|_| !sdp.is_empty() && sdp.len() <= 20_000) else {
-                    self.pending.remove(from);
-                    if sec.password.is_none() && m["mode"] == "password" && m["alt"].is_null() {
-                        // asked for a password this PC does not have: not a guess
-                        return vec![refuse(from, "wrong")];
-                    }
-                    let locked = self.strike(&source);
-                    return vec![refuse(from, if locked { "locked" } else { "wrong" })];
+                let Some((mode, key)) = self.verify(back, m, &text, sec).filter(|_| !sdp.is_empty() && sdp.len() <= 20_000) else {
+                    return self.wrong(from, &source, sec);
                 };
                 self.strikes.remove(&source);
-                let ready = Ready { from: from.into(), name: name.clone(), sdp: sdp.into(), key, nv, nh, mode };
-                if mode == Mode::Password {
+                let mut ready = Ready { from: from.into(), name: name.clone(), sdp: sdp.into(), key, nv, nh, mode };
+                if back {
+                    // the same device, already let in: nobody is asked again, and it keeps the name it was accepted with
+                    ready.name = self.ticket().map_or(name, |t| t.name.clone());
                     self.pending.remove(from);
                     self.busy = true;
+                    return vec![Action::Start(ready)];
+                }
+                // too many wrong tries this hour: the password, too, waits for the person at the PC
+                if mode == Mode::Password && !self.guarded() {
+                    self.pending.remove(from);
+                    self.busy = true;
+                    self.ticket = None;
                     return vec![Action::Start(ready)];
                 }
                 if let Some(p) = self.pending.get_mut(from) {
@@ -266,6 +420,12 @@ impl Gate {
         match self.pending.remove(from).and_then(|p| p.asked) {
             Some(r) if !self.busy => {
                 self.busy = true;
+                self.ticket = None;
+                if r.mode == Mode::Password {
+                    // the owner is back in with the password: it opens by itself again
+                    self.guard = None;
+                    self.misses.clear();
+                }
                 vec![Action::Start(r)]
             }
             Some(_) => vec![refuse(from, "busy")],
@@ -469,6 +629,136 @@ mod tests {
         let m = json!({ "t": "offer", "mode": "code", "sdp": "v=0\r\n", "mac": crypto::sign(&[9; 32], &text), "alt": { "mode": "password", "mac": crypto::sign(&[8; 32], &text) } });
         assert!(matches!(&g.on_message("c-3", "", &m, &sec)[0], Action::Send { m, .. } if m["why"] == "wrong"));
         assert_eq!(g.failures(), 1);
+    }
+
+    /// The challenge is the same whether the PC has a password or not: both modes, a salt.
+    #[test]
+    fn a_viewer_cannot_tell_whether_a_password_exists() {
+        let key = crypto::password_key("hunter22", b"salt-salt-salt-1");
+        let with = Secrets { id: "123456789", code: "abcdefgh", password: Some(("73616c7473616c7473616c7473616c74", &key)) };
+        let without = Secrets { id: "123456789", code: "abcdefgh", password: None };
+        let challenge = |sec: &Secrets| {
+            let mut g = Gate::default();
+            match &g.on_message("c-1", "", &json!({ "t": "hello", "name": "x", "nv": NV }), sec)[0] {
+                Action::Send { m, .. } => (m["modes"].clone(), m["salt"].as_str().unwrap().len()),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(challenge(&with), challenge(&without));
+        // a password tried on a PC without one counts as a wrong try, as on a PC with one
+        let mut g = Gate::default();
+        for i in 0..MAX_FAILURES {
+            let why = attempt(&mut g, &format!("c-{i}"), "198.51.100.7", &key, "password", &without);
+            assert_eq!(why, if i + 1 == MAX_FAILURES { "locked" } else { "wrong" });
+        }
+    }
+
+    /// The viewer proves the secret before its offer; only then is it told to go on (and the relay gives it TURN
+    /// servers). A wrong proof is a wrong try.
+    #[test]
+    fn proof_before_the_relays_turn_servers() {
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: None };
+        let key = crypto::code_key("123456789", "abcdefgh");
+        let mut g = Gate::default();
+        let nh = hello(&mut g, "c-1", &sec);
+        let bad = json!({ "t": "proof", "mode": "code", "mac": crypto::sign(&crypto::code_key("123456789", "zzzzzzzz"), &format!("proof\n{nh}\n{NV}")) });
+        assert!(matches!(&g.on_message("c-1", "198.51.100.7", &bad, &sec)[0], Action::Send { m, close: true, .. } if m["why"] == "wrong"));
+        assert_eq!(g.failures(), 1);
+        let nh = hello(&mut g, "c-2", &sec);
+        let good = json!({ "t": "proof", "mode": "code", "mac": crypto::sign(&key, &format!("proof\n{nh}\n{NV}")) });
+        assert!(matches!(&g.on_message("c-2", "", &good, &sec)[..], [Action::Go { to }] if to == "c-2"));
+        // then the offer, as before
+        assert!(matches!(&g.on_message("c-2", "", &offer(&key, &nh, "code"), &sec)[1], Action::Ask { .. }));
+    }
+
+    /// Many wrong tries from many addresses: the password no longer opens by itself, the person at the PC is asked.
+    /// Once they say yes, or after the hour, it opens by itself again. The owner is never shut out.
+    #[test]
+    fn many_wrong_tries_make_the_password_ask() {
+        let key = crypto::password_key("hunter22", b"salt-salt-salt-1");
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: Some(("73616c74", &key)) };
+        let bad = crypto::password_key("guess", b"salt-salt-salt-1");
+        let mut g = Gate::default();
+        for i in 0..PW_BUDGET {
+            assert_eq!(attempt(&mut g, &format!("c-{i}"), &format!("198.51.{}.7", i), &bad, "password", &sec), "wrong");
+        }
+        assert!(g.guarded());
+        assert_eq!(attempt(&mut g, "c-owner", "203.0.113.20", &key, "password", &sec), "ask");
+        let a = g.accept("c-owner");
+        assert!(matches!(&a[0], Action::Start(r) if r.mode == Mode::Password));
+        assert!(!g.guarded(), "said yes: the password opens by itself again");
+        g.busy = false;
+        assert_eq!(attempt(&mut g, "c-owner2", "203.0.113.20", &key, "password", &sec), "start");
+        // the hour over: by itself again
+        g.busy = false;
+        g.guard = Some(Instant::now() - Duration::from_secs(1));
+        assert_eq!(attempt(&mut g, "c-owner3", "203.0.113.20", &key, "password", &sec), "start");
+    }
+
+    /// The clock of the PC set a year ahead, then back: the guard lasts an hour at most, and it survives a restart.
+    #[test]
+    fn a_wrong_clock_does_not_keep_the_guard() {
+        let mut g = Gate::default();
+        assert_eq!(g.guard_until(), 0);
+        g.restore_guard(now_secs() + 365 * 86_400);
+        let left = g.guard_until() - now_secs();
+        assert!(g.guarded() && (3590..=GUARD_SECS).contains(&left), "{left}");
+        g.restore_guard(now_secs() + 60);
+        assert!(g.guarded() && g.guard_until() <= now_secs() + 60);
+        g.restore_guard(now_secs() - 5);
+        assert!(!g.guarded() && g.guard_until() == 0);
+    }
+
+    fn come_back(g: &mut Gate, from: &str, key: &[u8], sec: &Secrets) -> String {
+        let hi = json!({ "t": "hello", "name": "Someone else", "nv": NV, "back": true });
+        let nh = match &g.on_message(from, "203.0.113.20", &hi, sec)[0] {
+            Action::Send { m, .. } if m["t"] == "challenge" => m["nh"].as_str().unwrap().to_string(),
+            Action::Send { m, .. } => return m["why"].as_str().unwrap().into(),
+            other => panic!("{other:?}"),
+        };
+        match g.on_message(from, "203.0.113.20", &offer(key, &nh, "back"), sec).as_slice() {
+            [Action::Start(r)] => format!("start {} {:?}", r.name, r.mode),
+            [Action::Send { m, .. }] => m["why"].as_str().unwrap_or("").into(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The link is cut (the phone changed network): its device comes back with its ticket, without a new yes, even while
+    /// the PC still waits for the old link. Nobody else can, and not after Disconnect or the three minutes.
+    #[test]
+    fn the_device_that_was_cut_comes_back() {
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: None };
+        let mut g = Gate::default();
+        assert_eq!(come_back(&mut g, "c-0", &[1; 32], &sec), "ended", "no session: nothing to come back to");
+        g.busy = true;
+        let key = crypto::unhex(&g.new_ticket("Phone", Mode::Code)).unwrap();
+        assert_eq!(key.len(), 32);
+        assert!(g.away().is_none(), "still on");
+        assert_eq!(come_back(&mut g, "c-1", &key, &sec), "start Phone Code", "the PC has not noticed the cut yet");
+        // a stranger, or the code: refused while the session is on
+        assert_eq!(come_back(&mut g, "c-2", &[7; 32], &sec), "wrong");
+        assert_eq!(hello_from(&mut g, "c-3", "203.0.113.9", &sec), Err("busy".into()));
+        // the ticket does not open the usual door
+        g.busy = false;
+        g.cut();
+        assert!(g.away().is_some_and(|(n, d)| n == "Phone" && d <= BACK_FOR));
+        let nh = hello(&mut g, "c-4", &sec);
+        assert!(matches!(&g.on_message("c-4", "", &offer(&key, &nh, "back"), &sec)[0], Action::Send { m, .. } if m["why"] == "wrong"));
+        assert_eq!(come_back(&mut g, "c-5", &key, &sec), "start Phone Code");
+        // too late
+        g.busy = false;
+        g.ticket.as_mut().unwrap().until = Some(Instant::now() - Duration::from_secs(1));
+        assert_eq!(come_back(&mut g, "c-6", &key, &sec), "ended");
+        // ended by someone
+        let key = crypto::unhex(&g.new_ticket("Phone", Mode::Password)).unwrap();
+        g.forget_ticket();
+        assert_eq!(come_back(&mut g, "c-7", &key, &sec), "ended");
+        // someone else is let in: the old ticket is dead
+        let key2 = crypto::unhex(&g.new_ticket("Phone", Mode::Code)).unwrap();
+        g.cut();
+        assert_eq!(attempt(&mut g, "c-8", "203.0.113.30", &crypto::code_key("123456789", "abcdefgh"), "code", &sec), "ask");
+        assert!(matches!(&g.accept("c-8")[0], Action::Start(_)));
+        assert_eq!(come_back(&mut g, "c-9", &key2, &sec), "ended");
     }
 
     #[test]

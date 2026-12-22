@@ -1,17 +1,26 @@
-//! The library: sidebar, the timeline grid (month by month), videos, folders, favorites; and what shows above
-//! everything (caption buttons, menus, messages).
+//! The library: sidebar, the timeline (month by month, each photo in its own proportions), videos, folders,
+//! favorites, what is selected; and what shows above everything (menus, questions, messages).
 
-use super::{App, Hit, Page, Pal, Row, SIDEBAR_W, TOP_H, Thumb, draw, scrub::RAIL_W};
+use super::{App, Hit, MenuAct, Page, Pal, Row, SIDEBAR_W, Thumb, draw, draw::ic, justify::GAP, scrub::RAIL_W};
 use crate::{
+    files,
     i18n::{fill, tr},
     library,
 };
-use plume_ui::{Align, Canvas, Color, Font, PaintCx, Rect, icons, icons::Icon, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Font, PaintCx, Rect, St, Tone, icons,
+    icons::Icon,
+    parts::{self, BTN_H, MenuItem, NAV_H, PAGE_PAD},
+    pt, rect,
+};
 
 /// Top of the grid, under the page's title (and under a pinned folder's bar).
-const GRID_Y: f32 = 100.0;
+const GRID_Y: f32 = 108.0;
 const GRID_Y_PIN: f32 = 152.0;
-const PAD: f32 = 28.0;
+/// Corners of a thumbnail.
+const TILE_R: f32 = 8.0;
+const WHITE: Color = Color::hex(0xffffff);
+const BLACK: Color = Color::hex(0x000000);
 
 impl App {
     pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
@@ -25,6 +34,7 @@ impl App {
         self.active = cx.active;
         // the viewer stays dark around pictures, whatever the theme
         let page_pal = self.open.is_some().then(|| std::mem::replace(&mut self.pal, Pal::new(true)));
+        c.skin(&self.pal.skin);
         if self.open.is_some() {
             self.paint_viewer(c, cx);
         } else {
@@ -36,14 +46,16 @@ impl App {
                 _ => self.paint_grid_page(c, cx),
             }
             if self.full.is_none() {
-                self.paint_caption(c, cx.w, cx.maximized, false);
+                self.paint_caption(c, cx);
             }
         }
         self.paint_drag_ghost(c);
         self.paint_menu(c, cx.w, cx.h);
         self.paint_ask(c, cx.w, cx.h);
+        self.paint_delete(c, cx.w, cx.h);
         self.paint_toast(c, cx.w, cx.h);
         self.place_rename();
+        self.place_search();
         if let Some(pal) = page_pal {
             self.pal = pal;
         }
@@ -52,159 +64,169 @@ impl App {
         self.bitmaps.trim(keep);
     }
 
-    pub fn paint_caption(&mut self, c: &mut Canvas, w: f32, maximized: bool, over: bool) {
-        let p = self.pal.clone();
-        let x0 = w - 3.0 * m::CAPTION_W;
-        let glyphs = [(Hit::Min, '\u{E921}'), (Hit::Max, if maximized { '\u{E923}' } else { '\u{E922}' }), (Hit::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(x0 + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hovered(&id) || self.pressed.as_ref() == Some(&id);
-            if hot {
-                c.fill(r, if id == Hit::Close { p.close_hover } else { p.hover });
-            }
-            let ink = if id == Hit::Close && hot {
-                Color::hex(0xffffff)
-            } else if over || self.active {
-                p.t1
-            } else {
-                p.t3
-            };
-            c.glyph(glyph, r, ink);
+    pub fn st(&self, hit: &Hit) -> St {
+        St::of(hit, self.hover.as_ref(), self.pressed.as_ref())
+    }
+
+    /// A button at `r`.
+    pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit) {
+        c.btn(r, b, self.st(&hit), &hit);
+        self.hits.add(r, hit);
+    }
+
+    /// Buttons side by side from the right edge `right`, the last one given at the right. Returns the x where they start.
+    pub fn buttons_right(&mut self, c: &mut Canvas, right: f32, y: f32, list: &[(Btn, Hit)]) -> f32 {
+        let mut x = right;
+        for (b, hit) in list.iter().rev() {
+            let w = c.btn_w(b);
+            x -= w;
+            self.button(c, rect(x, y, w, BTN_H), b, hit.clone());
+            x -= 8.0;
+        }
+        x + 8.0
+    }
+
+    /// A few choices side by side at `x`; returns their right edge.
+    pub fn choices(&mut self, c: &mut Canvas, x: f32, y: f32, opts: &[(&str, Hit, bool)]) -> f32 {
+        let labels: Vec<&str> = opts.iter().map(|o| o.0).collect();
+        let ids: Vec<Hit> = opts.iter().map(|o| o.1.clone()).collect();
+        let chosen = opts.iter().position(|o| o.2).unwrap_or(usize::MAX);
+        let hot = ids.iter().position(|h| self.hovered(h));
+        let w = c.choices_w(&labels);
+        for (r, id) in c.choices(rect(x, y, w, BTN_H), &labels, chosen, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
+        }
+        x + w
+    }
+
+    pub fn paint_caption(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let ids = [Hit::Min, Hit::Max, Hit::Close];
+        let hot = ids.iter().position(|h| self.hovered(h) || self.pressed.as_ref() == Some(h));
+        for (r, id) in c.window_buttons(cx.w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
         }
     }
 
-    pub fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, ink: Color, on: bool) {
-        let hot = self.hovered(&hit);
-        if hot || on {
-            c.fill_round(r, r.h / 2.0, ink.fade(if on { 0.16 } else { 0.1 }));
-        }
-        let s = 18.0f32.min(r.w * 0.56).round();
-        let q = rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s);
-        if icon.name == draw::ic::PLAY.name || icon.name == draw::ic::PAUSE.name {
-            c.icon_fill(icon, q, ink);
-        } else {
-            c.icon(icon, q, ink);
-        }
-        self.hits.add(r, hit);
-    }
-
-    /// A rounded button: primary (accent) or quiet.
-    pub fn pill(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, hit: Hit) {
-        let p = self.pal.clone();
-        let hot = self.hovered(&hit);
-        let down = hot && self.pressed.as_ref() == Some(&hit);
-        let fill = match (primary, hot, down) {
-            (true, _, true) => p.accent.mix(Color::hex(0x000000), 0.14),
-            (true, true, _) => p.accent.mix(Color::hex(0xffffff), 0.14),
-            (true, ..) => p.accent,
-            (false, _, true) => p.fill2.mix(Color::hex(0x000000), 0.1),
-            (false, true, _) => p.fill2,
-            (false, ..) => p.fill,
-        };
-        c.fill_round(r, r.h / 2.0, fill);
-        c.text(label, r, Font::BodyBold, if primary { p.on_accent } else { p.t1 }, Align::Center);
-        self.hits.add(r, hit);
-    }
-
     fn paint_sidebar(&mut self, c: &mut Canvas, h: f32) {
         let p = self.pal.clone();
-        let r = rect(0.0, 0.0, SIDEBAR_W, h);
-        c.fill(r, p.side);
-        // the logo and the name, in the title area
-        self.paint_logo(c, rect(16.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0));
-        c.text("Plume Media", rect(42.0, 0.0, SIDEBAR_W - 50.0, m::TITLE_H), Font::BodyBold, if self.active { p.t1 } else { p.t3 }, Align::Left);
-        let lib_h = 24.0 + 4.0 * 44.0 + 20.0 + 44.0;
-        let mut y = self.paint_pins(c, 52.0, h - lib_h - 130.0);
-        c.hline(24.0, y, SIDEBAR_W - 48.0, p.line);
-        y += 10.0;
+        c.sidebar(h);
+        let wic = c.gfx.wic.clone();
+        c.app_name(18.0, SIDEBAR_W - 30.0, "Plume Media", self.active, 7, || draw::png(&wic, crate::LOGO));
+        const STEP: f32 = NAV_H + 4.0;
+        let lib_h = 30.0 + 6.0 * STEP + 16.0;
+        let mut y = self.paint_pins(c, parts::TITLE_H + 10.0, h - lib_h - 130.0);
+        if !self.set.pins.is_empty() {
+            c.hline(24.0, y + 4.0, SIDEBAR_W - 48.0, p.line);
+            y += 14.0;
+        }
         c.text(tr("Library"), rect(24.0, y, SIDEBAR_W - 48.0, 20.0), Font::SmallBold, p.t3, Align::Left);
-        y += 24.0;
+        y += 26.0;
         let pages = [
-            (Page::Timeline, &draw::ic::PHOTOS, tr("Timeline")),
-            (Page::Videos, &draw::ic::VIDEO, tr("Videos")),
+            (Page::Timeline, &ic::PHOTOS, tr("Timeline")),
+            (Page::Videos, &ic::VIDEO, tr("Videos")),
             (Page::Folders, &icons::FOLDER, tr("Folders")),
             (Page::Favorites, &icons::STAR, tr("Favorites")),
         ];
         for (pg, icon, label) in pages {
             let on = self.page == pg || (matches!(self.page, Page::Folder(_)) && pg == Page::Folders);
-            self.nav_item(c, rect(12.0, y, SIDEBAR_W - 24.0, 40.0), icon, label, on, Hit::Nav(pg));
-            y += 44.0;
+            self.nav_item(c, y, icon, label, on, Hit::Nav(pg));
+            y += STEP;
         }
-        y += 8.0;
-        c.hline(24.0, y, SIDEBAR_W - 48.0, p.line);
-        y += 12.0;
-        self.nav_item(c, rect(12.0, y, SIDEBAR_W - 24.0, 40.0), &icons::PLUS, tr("Add a folder"), false, Hit::AddFolder);
+        self.nav_item(c, y, &icons::PLUS, tr("Add a folder"), false, Hit::AddFolder);
+        self.paint_pin_add(c, y + STEP);
         // the scan, while it runs
         if let Some(pr) = &self.scanning {
             let n = pr.files.load(std::sync::atomic::Ordering::Relaxed);
-            c.text(tr("Looking for photos and videos…"), rect(24.0, h - 108.0, SIDEBAR_W - 36.0, 18.0), Font::Small, p.t3, Align::Left);
-            c.text(&format!("{n}"), rect(24.0, h - 90.0, SIDEBAR_W - 36.0, 18.0), Font::Small, p.t3, Align::Left);
+            c.text(tr("Looking for photos and videos…"), rect(24.0, h - 102.0, SIDEBAR_W - 36.0, 18.0), Font::Small, p.t3, Align::Left);
+            c.text(&Self::count_text(n), rect(24.0, h - 84.0, SIDEBAR_W - 36.0, 18.0), Font::Small, p.t3, Align::Left);
         }
         let on = self.page == Page::Settings;
-        self.nav_item(c, rect(12.0, h - 60.0, SIDEBAR_W - 24.0, 40.0), &icons::GEAR, tr("Settings"), on, Hit::Nav(Page::Settings));
+        self.nav_item(c, h - NAV_H - 14.0, &icons::GEAR, tr("Settings"), on, Hit::Nav(Page::Settings));
     }
 
-    fn nav_item(&mut self, c: &mut Canvas, r: Rect, icon: &Icon, label: &str, on: bool, hit: Hit) {
-        let p = self.pal.clone();
-        let hot = self.hovered(&hit);
-        if on {
-            c.fill_round(r, 10.0, p.accent.fade(0.16));
-        } else if hot {
-            c.fill_round(r, 10.0, p.hover);
-        }
-        let ink = if on { p.ink } else { p.t2 };
-        c.icon(icon, rect(r.x + 12.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), ink);
-        c.text(label, rect(r.x + 40.0, r.y, r.w - 48.0, r.h), if on { Font::BodyBold } else { Font::Body }, if on { p.t1 } else { p.t2 }, Align::Left);
+    fn nav_item(&mut self, c: &mut Canvas, y: f32, icon: &Icon, label: &str, on: bool, hit: Hit) {
+        let r = rect(10.0, y, SIDEBAR_W - 20.0, NAV_H);
+        c.nav(r, icon, label, "", self.st(&hit).on(on), &hit);
         self.hits.add(r, hit);
     }
 
-    /// Title and subtitle of a page.
-    fn page_title(&mut self, c: &mut Canvas, x: f32, w: f32, title: &str, sub: &str) {
-        let p = self.pal.clone();
-        c.text(title, rect(x, 40.0, w, 32.0), Font::Hero, p.t1, Align::Left);
-        c.text(sub, rect(x, 70.0, w, 20.0), Font::Body, p.t3, Align::Left);
-    }
-
-    fn count_text(n: usize) -> String {
+    pub fn count_text(n: usize) -> String {
         if n == 1 { tr("1 item").to_string() } else { fill(tr("{n} items"), &[&group(n)]) }
     }
 
-    fn paint_grid_page(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let p = self.pal.clone();
-        let x0 = SIDEBAR_W + PAD;
-        let gw = (cx.w - x0 - PAD - RAIL_W).max(200.0);
-        let pinned = matches!(self.page, Page::Pin(_));
-        let gy = if pinned { GRID_Y_PIN } else { GRID_Y };
+    /// The scroll position of this image (it moves smoothly to where it was asked to go).
+    pub fn scroll_step(&mut self) {
+        self.scroll_to = self.scroll_to.clamp(0.0, self.max_scroll());
+        let d = self.scroll_to - self.scroll;
+        self.scroll = if d.abs() < 0.5 { self.scroll_to } else { self.scroll + d * 0.3 };
+    }
+
+    pub fn paint_scrollbar(&mut self, c: &mut Canvas, area: Rect) {
+        let mut st = self.st(&Hit::Scrollbar);
+        st.down |= matches!(self.drag, Some(super::Drag::Scroll { .. }));
+        if let Some(r) = c.scroll_bar(area, self.content_h, self.scroll, st, &Hit::Scrollbar) {
+            self.hits.add(r, Hit::Scrollbar);
+        }
+    }
+
+    // ───────────────────────── the timeline ─────────────────────────
+
+    /// The title of a grid page, or what is selected in it, with what can be done.
+    fn paint_grid_title(&mut self, c: &mut Canvas, x0: f32, right: f32) {
+        if !self.sel.is_empty() {
+            let size: u64 = self.list.iter().map(|&i| self.item(i)).filter(|i| self.sel.contains(&i.path)).map(|i| i.size).sum();
+            let list = [
+                (Btn::new(tr("Select all")), Hit::SelAll),
+                (Btn::round(&icons::STAR, tr("Add to favorites")).tone(Tone::Plain), Hit::SelFav),
+                (Btn::round(&icons::COPY, tr("Copy")).tone(Tone::Plain), Hit::SelCopy),
+                (Btn::round(&icons::TRASH, tr("Move to the Recycle Bin")).tone(Tone::Plain), Hit::SelDelete),
+                (Btn::round(&icons::CLOSE, tr("Cancel")), Hit::SelClear),
+            ];
+            let bx = self.buttons_right(c, right, parts::TITLE_H + 2.0, &list);
+            c.page_title(x0, parts::TITLE_H, bx - x0 - 12.0, &fill(tr("{n} selected"), &[&group(self.sel.len())]), &library::bytes(size));
+            return;
+        }
         let (title, back) = match &self.page {
             Page::Timeline => (tr("Timeline").to_string(), false),
             Page::Videos => (tr("Videos").to_string(), false),
             Page::Favorites => (tr("Favorites").to_string(), false),
-            Page::Folder(d) => (d.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| d.display().to_string()), true),
+            Page::Folder(d) => (folder_name(d), true),
             Page::Pin(_) => (self.current_pin().map(|p| p.label()).unwrap_or_default(), false),
             _ => (String::new(), false),
         };
-        let tx = if back {
-            self.icon_btn(c, &icons::BACK, rect(x0 - 6.0, 41.0, 32.0, 32.0), Hit::Nav(Page::Folders), p.t1, false);
-            x0 + 34.0
-        } else {
-            x0
-        };
-        let sub = match &self.page {
-            Page::Folder(d) | Page::Pin(d) => format!("{} · {}", Self::count_text(self.list.len()), d.display()),
-            _ => Self::count_text(self.list.len()),
-        };
-        self.page_title(c, tx, gw - 200.0, &title, &sub);
+        let mut x = x0;
+        if back {
+            self.button(c, rect(x0 - 8.0, parts::TITLE_H, 32.0, 32.0), &Btn::round(&icons::BACK, tr("Folders")), Hit::Nav(Page::Folders));
+            x += 32.0;
+        }
+        let mut bx = right;
+        if !self.list.is_empty() || self.searching() || self.search_on {
+            bx = self.paint_search(c, right, parts::TITLE_H + 2.0, ((right - x0) * 0.36).clamp(150.0, 260.0)) - 8.0;
+        }
         // a folder of the library can be pinned from its page
         if let Page::Folder(d) = &self.page
             && crate::settings::pin_index(&self.set.pins, d).is_none()
         {
-            let label = tr("Pin to sidebar");
-            let w = c.text_width(label, Font::BodyBold) + 36.0;
-            self.pill(c, rect(x0 + gw + RAIL_W - w - 8.0, 44.0, w, 34.0), label, false, Hit::PinHere);
+            bx = self.buttons_right(c, bx, parts::TITLE_H + 2.0, &[(Btn::new(tr("Pin to sidebar")).icon(&icons::PIN), Hit::PinHere)]);
         }
+        let sub = Self::count_text(self.list.len());
+        c.page_title(x, parts::TITLE_H, bx - x - 12.0, &title, &sub);
+        if let Page::Folder(d) | Page::Pin(d) = &self.page {
+            let w = c.text_width(&sub, Font::Body);
+            let r = rect(x + w + 8.0, parts::TITLE_H + 35.0, bx - x - w - 20.0, 20.0);
+            c.text(&format!("· {}", d.display()), r, Font::Body, self.pal.t3, Align::Left);
+        }
+    }
+
+    fn paint_grid_page(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let p = self.pal.clone();
+        let x0 = SIDEBAR_W + PAGE_PAD;
+        let gw = (cx.w - x0 - RAIL_W - 16.0).max(200.0);
+        let pinned = matches!(self.page, Page::Pin(_));
+        let gy = if pinned { GRID_Y_PIN } else { GRID_Y };
+        self.paint_grid_title(c, x0, cx.w - PAGE_PAD);
         if pinned {
-            self.paint_pin_bar(c, x0, 100.0, gw + RAIL_W);
+            self.paint_pin_bar(c, x0, 108.0, cx.w - PAGE_PAD - x0);
         }
         if self.list.is_empty() {
             self.paint_empty(c, rect(SIDEBAR_W, gy, cx.w - SIDEBAR_W, cx.h - gy));
@@ -214,331 +236,327 @@ impl App {
             self.layout(gw);
         }
         self.view_h = cx.h - gy;
-        self.scroll_to = self.scroll_to.clamp(0.0, self.max_scroll());
-        // smooth scrolling
-        let d = self.scroll_to - self.scroll;
-        self.scroll = if d.abs() < 0.5 { self.scroll_to } else { self.scroll + d * 0.3 };
-        let area = rect(x0, gy, gw, self.view_h);
+        self.scroll_step();
+        let area = rect(x0 - 3.0, gy, gw + 6.0, self.view_h);
         let (top, bottom) = (self.scroll, self.scroll + self.view_h);
         // what to have ready: a screen above and below
         let (pre_top, pre_bottom) = (top - self.view_h, bottom + self.view_h);
-        let first = self.rows.partition_point(|r| row_y(r) + self.tile + 60.0 < pre_top);
+        let first = self.rows.partition_point(|r| r.bottom() < pre_top);
+        let rows: Vec<Row> = self.rows[first..].iter().take_while(|r| r.y() <= pre_bottom).cloned().collect();
+        let tiles = |r: &Row| if let Row::Tiles { first, count, .. } = r { *first..first + count } else { 0..0 };
         {
             let mut want = self.wanted.lock().unwrap();
             want.clear();
-            for r in self.rows[first..].iter() {
-                if row_y(r) > pre_bottom {
-                    break;
-                }
-                if let Row::Tiles { first, count, .. } = r {
-                    for k in *first..first + count {
-                        want.insert(self.item(self.list[k]).key());
-                    }
-                }
-            }
+            want.extend(rows.iter().flat_map(tiles).map(|k| self.item(self.list[k]).key()));
         }
         // asked first, served last: the screens around, then what is seen
-        let rows: Vec<Row> = self.rows[first..].iter().take_while(|r| row_y(r) <= pre_bottom).cloned().collect();
-        for r in &rows {
-            let y = row_y(r);
-            if (y + self.tile < top || y > bottom)
-                && let Row::Tiles { first, count, .. } = r
-            {
-                for k in *first..first + count {
-                    let idx = self.list[k];
-                    let key = self.item(idx).key();
-                    if !self.bitmaps.has(key) && !self.thumb_px.contains_key(&key) {
-                        self.request_thumb(idx);
-                    }
+        for r in rows.iter().filter(|r| r.bottom() < top || r.y() > bottom) {
+            for k in tiles(r) {
+                let idx = self.list[k];
+                let key = self.item(idx).key();
+                if !self.bitmaps.has(key) && !self.thumb_px.contains_key(&key) {
+                    self.request_thumb(idx);
                 }
             }
         }
+        self.stop = self.tab_stop();
         c.clip(area);
-        for r in rows {
-            let y = gy + row_y(&r) - self.scroll;
-            if y > cx.h || y + self.tile + 60.0 < gy {
-                continue;
-            }
+        for r in rows.iter().filter(|r| r.bottom() >= top && r.y() <= bottom) {
+            let y = gy + r.y() - self.scroll;
             match r {
                 Row::Head { title, n, .. } => {
-                    let tw = c.text_width(&title, Font::Large);
-                    c.text(&title, rect(x0, y + 14.0, gw, 28.0), Font::Large, p.t1, Align::Left);
-                    c.text(&Self::count_text(n), rect(x0 + tw + 10.0, y + 15.0, 200.0, 28.0), Font::Small, p.t3, Align::Left);
+                    let tw = c.text_width(title, Font::Large);
+                    c.text(title, rect(x0, y + 12.0, gw, 28.0), Font::Large, p.t1, Align::Left);
+                    c.text(&Self::count_text(*n), rect(x0 + tw + 10.0, y + 13.0, 200.0, 28.0), Font::Small, p.t3, Align::Left);
                 }
-                Row::Tiles { first, count, .. } => {
-                    for k in first..first + count {
-                        let col = (k - first) as f32;
-                        let tr_ = rect(x0 + col * (self.tile + 4.0), y, self.tile, self.tile);
-                        self.paint_tile(c, k, tr_, area);
+                Row::Tiles { h, .. } => {
+                    for k in tiles(r) {
+                        let (x, w) = self.places[k];
+                        self.paint_tile(c, k, rect(x0 + x, y, w, *h), area);
                     }
                 }
             }
         }
         c.unclip();
-        self.paint_rail(c, rect(cx.w - RAIL_W - 8.0, gy, RAIL_W, self.view_h));
+        self.paint_rail(c, rect(cx.w - RAIL_W - 4.0, gy, RAIL_W, self.view_h));
     }
 
-    fn paint_tile(&mut self, c: &mut Canvas, k: usize, r: Rect, area: Rect) {
+    fn paint_tile(&mut self, c: &mut Canvas, k: usize, cell: Rect, area: Rect) {
         let p = self.pal.clone();
         let idx = self.list[k];
         let it = self.item(idx).clone();
         let key = it.key();
         let hit = Hit::Tile(k);
+        let ids = [Hit::Tile(k), Hit::Pick(k), Hit::TileFav(k)];
+        let hot = ids.iter().any(|h| self.hovered(h)) && self.menu.is_none();
+        let (picked, picking) = (self.sel.contains(&it.path), !self.sel.is_empty());
+        let k_hot = c.ease(&("tile", k), 0, hot as u8 as f32, 0.12);
+        // what is selected steps back a little, on a ground of the accent
+        let r = if picked { cell.inset(7.0) } else { cell };
+        c.list_row(cell, &files::name(&it.path), St { on: picked, ..St::default() }, self.stop == Some(k), &hit);
         match self.thumb_bitmap(c, key) {
             Some(b) => {
                 let turns = self.store.rotation(&it.path);
-                draw::cover(c, &b, r, turns);
+                draw::cover(c, &b, r, turns, TILE_R, if it.away { 0.4 } else { 1.0 });
             }
             None => {
-                c.fill(r, p.tile);
                 if self.thumbs.get(&key) == Some(&Thumb::Failed) {
-                    let s = (r.w * 0.22).min(32.0);
-                    c.icon(if it.video { &draw::ic::VIDEO } else { &draw::ic::EMPTY }, rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s), p.t3);
+                    self.paint_no_picture(c, r, if it.video { &ic::VIDEO } else { &ic::PHOTOS });
                 } else {
+                    c.fill_round(r, TILE_R, p.tile);
                     self.request_thumb(idx);
                 }
             }
         }
+        if it.away {
+            c.tip(cell, tr("Its folder can't be reached right now."), &hit);
+        }
+        if k_hot > 0.0 {
+            c.stroke_round(r.inset(-2.0), TILE_R + 2.0, p.accent.fade(k_hot), 2.0);
+        }
+        let vis = cell.intersect(&area);
+        if vis.is_empty() {
+            return;
+        }
+        self.hits.add(vis, hit);
         if it.video {
             let dur = self.durs.get(&key).copied().filter(|d| *d > 0.0).map(library::clock);
             let w = 26.0 + dur.as_ref().map_or(0.0, |d| c.text_width(d, Font::SmallBold) + 6.0);
-            let b = rect(r.x + 6.0, r.y + r.h - 28.0, w, 22.0);
-            c.fill_round(b, 11.0, Color::hex(0x000000).fade(0.55));
-            c.icon_fill(&draw::ic::PLAY, rect(b.x + 6.0, b.y + 5.0, 12.0, 12.0), Color::hex(0xffffff));
+            let b = rect(r.x + 7.0, r.bottom() - 29.0, w, 22.0);
+            c.fill_round(b, 11.0, BLACK.fade(0.6));
+            c.icon_fill(&ic::PLAY, rect(b.x + 6.0, b.y + 5.0, 12.0, 12.0), WHITE);
             if let Some(d) = dur {
-                c.text(&d, rect(b.x + 22.0, b.y, w - 24.0, 22.0), Font::SmallBold, Color::hex(0xffffff), Align::Left);
+                c.text(&d, rect(b.x + 22.0, b.y, w - 24.0, 22.0), Font::SmallBold, WHITE, Align::Left);
             }
         }
-        if self.store.is_favorite(&it.path) {
-            let s = rect(r.x + r.w - 26.0, r.y + 6.0, 20.0, 20.0);
-            draw::circle(c, s.x + 10.0, s.y + 10.0, 10.0, Color::hex(0x000000).fade(0.45));
-            c.icon_fill(&icons::STAR, rect(s.x + 4.0, s.y + 4.0, 12.0, 12.0), p.accent);
+        // the star, top right: gold on a favorite, offered under the pointer
+        let fav = self.store.is_favorite(&it.path);
+        if fav || (hot && !picking) {
+            let q = rect(r.right() - 31.0, r.y + 7.0, 24.0, 24.0);
+            let over = self.hovered(&ids[2]);
+            c.fill_round(q, 12.0, BLACK.fade(if over { 0.75 } else { 0.5 }));
+            if fav {
+                c.icon_fill(&icons::STAR, q.centered(14.0, 14.0), p.accent);
+            } else {
+                c.icon(&icons::STAR, q.centered(14.0, 14.0), WHITE);
+            }
+            if hot && !picking {
+                c.tip(q, tr(if fav { "Remove from favorites" } else { "Add to favorites" }), &ids[2]);
+                self.hits.add(q.intersect(&area), ids[2].clone());
+            }
         }
-        if self.hovered(&hit) {
-            c.fill(r, Color::hex(0xffffff).fade(0.1));
-            c.stroke_round(r, 0.0, p.accent, 2.0);
-        }
-        let vis = r.intersect(&area);
-        if !vis.is_empty() {
-            self.hits.add(vis, hit);
+        // the tick, top left
+        if picked || picking || hot {
+            let q = rect(r.x + 7.0, r.y + 7.0, 24.0, 24.0);
+            let over = self.hovered(&ids[1]);
+            if picked {
+                c.fill_round(q, 12.0, p.accent);
+                c.icon_stroke(&icons::CHECK, q.centered(14.0, 14.0), plume_ui::parts::ink_on(p.accent), 2.4);
+            } else {
+                c.fill_round(q, 12.0, BLACK.fade(if over { 0.6 } else { 0.35 }));
+                c.stroke_round(q.inset(2.0), 10.0, WHITE.fade(if over { 1.0 } else { 0.85 }), 1.6);
+            }
+            if !picked {
+                c.tip(q, tr("Select"), &ids[1]);
+            }
+            self.hits.add(q.inset(-4.0).intersect(&area), ids[1].clone());
         }
     }
 
-    pub fn paint_scrollbar(&mut self, c: &mut Canvas, x: f32, y: f32, h: f32) {
-        if self.content_h <= self.view_h + 1.0 {
-            return;
-        }
-        let th = (h * h / self.content_h).max(40.0);
-        let ty = y + (self.scroll / self.max_scroll().max(1.0)) * (h - th);
-        let hot = self.hovered(&Hit::Scrollbar) || self.drag.as_ref().is_some_and(|d| matches!(d, super::Drag::Scroll { .. }));
-        let w = if hot { 8.0 } else { 5.0 };
-        c.fill_round(rect(x + (8.0 - w) / 2.0, ty, w, th), w / 2.0, self.pal.t3.fade(if hot { 0.75 } else { 0.45 }));
-        self.hits.add(rect(x - 4.0, ty, 14.0, th), Hit::Scrollbar);
+    /// In place of a picture that cannot be read: what it is, on a soft tint of the accent.
+    fn paint_no_picture(&self, c: &mut Canvas, r: Rect, icon: &Icon) {
+        let s = (r.w.min(r.h) * 0.26).clamp(14.0, 34.0);
+        c.fill_round(r, TILE_R, self.pal.accent.fade(if self.pal.dark { 0.14 } else { 0.18 }));
+        c.icon(icon, r.centered(s, s), plume_ui::parts::readable(self.pal.accent, if self.pal.dark { Color::hex(0x2a2412) } else { Color::hex(0xfbf3dc) }));
     }
+
+    // ───────────────────────── empty pages, folders ─────────────────────────
 
     fn paint_empty(&mut self, c: &mut Canvas, r: Rect) {
-        let p = self.pal.clone();
-        let cy = r.y + r.h * 0.38;
-        let cxm = r.x + r.w / 2.0;
         if (self.scanning.is_some() && self.lib.is_empty()) || (matches!(self.page, Page::Pin(_)) && self.pin_scanning.is_some()) {
-            c.text(tr("Looking for photos and videos…"), rect(r.x, cy, r.w, 24.0), Font::Title, p.t2, Align::Center);
+            c.text(tr("Looking for photos and videos…"), rect(r.x, r.y + r.h * 0.4, r.w, 24.0), Font::Title, self.pal.t2, Align::Center);
             return;
         }
-        if let Some(pin) = self.current_pin().cloned() {
-            draw::circle(c, cxm, cy - 28.0, 32.0, p.accent.fade(0.16));
-            c.icon(&icons::FOLDER, rect(cxm - 14.0, cy - 42.0, 28.0, 28.0), p.ink);
-            c.text(tr("Nothing to show here"), rect(r.x, cy + 16.0, r.w, 28.0), Font::Large, p.t1, Align::Center);
-            let line = if pin.show == "all" { tr("This folder has no photos or videos.") } else { tr("Nothing matches this filter in this folder.") };
-            c.text(line, rect(r.x, cy + 46.0, r.w, 22.0), Font::Body, p.t3, Align::Center);
-            let (label, hit) = if pin.show != "all" {
-                (tr("Show all"), Hit::Show("all"))
-            } else if !pin.subfolders {
-                (tr("Include subfolders"), Hit::Subfolders)
-            } else {
-                return;
-            };
-            let w = c.text_width(label, Font::BodyBold) + 40.0;
-            self.pill(c, rect(cxm - w / 2.0, cy + 84.0, w, 36.0), label, true, hit);
-            return;
-        }
-        let (title, text, add) = match self.page {
-            Page::Favorites => (tr("No favorites yet"), tr("Press the star on a photo or a video to find it here."), false),
-            Page::Videos if !self.lib.is_empty() => (tr("No videos yet"), tr("Add a folder to see its photos and videos here."), true),
-            _ => (tr("No photos or videos yet"), tr("Add a folder to see its photos and videos here."), true),
+        let (icon, title, words, button): (&Icon, &str, &str, Option<(&str, Hit)>) = if self.searching() {
+            let words = tr("Try a name, a folder, a year, a month, a camera or a place.");
+            (&icons::SEARCH, tr("Nothing found"), words, Some((tr("Clear the search"), Hit::SearchClear)))
+        } else if let Some(pin) = self.current_pin() {
+            let all = pin.show == "all";
+            let words = if all { tr("This folder has no photos or videos.") } else { tr("Nothing matches this filter in this folder.") };
+            let button = if !all { Some((tr("Show all"), Hit::Show("all"))) } else { (!pin.subfolders).then(|| (tr("Include subfolders"), Hit::Subfolders)) };
+            (&icons::FOLDER, tr("Nothing to show here"), words, button)
+        } else {
+            let add = Some((tr("Add a folder"), Hit::EmptyAdd));
+            let words = tr("Add a folder to see its photos and videos here.");
+            match self.page {
+                Page::Favorites => (&icons::STAR, tr("No favorites yet"), tr("Press the star on a photo or a video to find it here."), None),
+                Page::Videos if !self.lib.is_empty() => (&ic::VIDEO, tr("No videos yet"), words, add),
+                _ => (&ic::PHOTOS, tr("No photos or videos yet"), words, add),
+            }
         };
-        draw::circle(c, cxm, cy - 28.0, 32.0, p.accent.fade(0.16));
-        c.icon(&draw::ic::PHOTOS, rect(cxm - 14.0, cy - 42.0, 28.0, 28.0), p.ink);
-        c.text(title, rect(r.x, cy + 16.0, r.w, 28.0), Font::Large, p.t1, Align::Center);
-        c.text(text, rect(r.x, cy + 46.0, r.w, 22.0), Font::Body, p.t3, Align::Center);
-        if add {
-            let w = c.text_width(tr("Add a folder"), Font::BodyBold) + 40.0;
-            self.pill(c, rect(cxm - w / 2.0, cy + 84.0, w, 36.0), tr("Add a folder"), true, Hit::EmptyAdd);
+        let y = c.empty(r, icon, title, words);
+        if let Some((label, hit)) = button {
+            let b = Btn::new(label).primary();
+            let w = c.btn_w(&b);
+            self.button(c, rect(r.x + (r.w - w) / 2.0, y, w, BTN_H), &b, hit);
         }
     }
 
     fn paint_folders(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let p = self.pal.clone();
-        let x0 = SIDEBAR_W + PAD;
-        let gw = (cx.w - x0 - PAD - 6.0).max(200.0);
+        let x0 = SIDEBAR_W + PAGE_PAD;
+        let gw = (cx.w - x0 - PAGE_PAD).max(200.0);
         let n = self.folders.len();
         let sub = if n == 1 { tr("1 folder").to_string() } else { fill(tr("{n} folders"), &[&group(n)]) };
-        self.page_title(c, x0, gw, tr("Folders"), &sub);
+        c.page_title(x0, parts::TITLE_H, gw - 140.0, tr("Folders"), &sub);
         if self.folders.is_empty() {
             self.paint_empty(c, rect(SIDEBAR_W, GRID_Y, cx.w - SIDEBAR_W, cx.h - GRID_Y));
             return;
         }
-        let gap = 14.0;
-        let cols = (((gw + gap) / (220.0 + gap)).floor() as usize).max(1);
+        let gap = 16.0;
+        let cols = (((gw + gap) / (230.0 + gap)).floor() as usize).max(1);
         let cw = (gw - gap * (cols as f32 - 1.0)) / cols as f32;
-        let ch = cw * 0.75 + 60.0;
-        let rows = n.div_ceil(cols);
-        self.content_h = rows as f32 * (ch + gap) + 24.0;
+        let ph = (cw * 0.62).round();
+        let ch = ph + 62.0;
+        self.content_h = n.div_ceil(cols) as f32 * (ch + gap) + 24.0;
         self.view_h = cx.h - GRID_Y;
-        self.scroll_to = self.scroll_to.clamp(0.0, self.max_scroll());
-        let d = self.scroll_to - self.scroll;
-        self.scroll = if d.abs() < 0.5 { self.scroll_to } else { self.scroll + d * 0.3 };
-        let area = rect(x0, GRID_Y, gw, self.view_h);
+        self.scroll_step();
+        let area = rect(x0 - 3.0, GRID_Y, gw + 6.0, self.view_h);
         {
+            // the four newest pictures of each folder
             let mut want = self.wanted.lock().unwrap();
             want.clear();
-            for (_, items) in &self.folders {
-                if let Some(&i) = items.first() {
-                    want.insert(self.lib[i].key());
-                }
-            }
+            want.extend(self.folders.iter().flat_map(|(_, items)| items.iter().take(4)).map(|&i| self.lib[i].key()));
         }
         c.clip(area);
         for i in 0..n {
-            let (row, col) = (i / cols, i % cols);
-            let y = GRID_Y + row as f32 * (ch + gap) - self.scroll;
+            let y = GRID_Y + 3.0 + (i / cols) as f32 * (ch + gap) - self.scroll;
             if y > cx.h || y + ch < GRID_Y {
                 continue;
             }
-            let r = rect(x0 + col as f32 * (cw + gap), y, cw, ch);
+            let r = rect(x0 + (i % cols) as f32 * (cw + gap), y, cw, ch);
             let hit = Hit::FolderCard(i);
-            let hot = self.hovered(&hit);
-            c.fill_round(r, 16.0, p.card);
-            if hot {
-                c.fill_round(r, 16.0, p.hover);
-            }
-            c.stroke_round(r, 16.0, p.line, 1.0);
-            let img = rect(r.x + 12.0, r.y + 12.0, r.w - 24.0, cw * 0.75 - 12.0);
             let (dir, items) = self.folders[i].clone();
-            let first = items.first().copied();
-            match first.map(|k| self.lib[k].key()).and_then(|key| self.thumb_bitmap(c, key)) {
-                Some(b) => draw::cover(c, &b, img, 0),
-                None => {
-                    c.fill_round(img, 10.0, p.tile);
-                    c.icon(&icons::FOLDER, rect(img.x + img.w / 2.0 - 14.0, img.y + img.h / 2.0 - 14.0, 28.0, 28.0), p.t2);
-                    if let Some(k) = first
-                        && self.thumbs.get(&self.lib[k].key()) != Some(&Thumb::Failed)
-                    {
-                        self.request_thumb(k);
+            let name = folder_name(&dir);
+            c.card_pick(r, &name, self.st(&hit), &hit);
+            // one large picture and up to three small ones beside it
+            let img = rect(r.x + 8.0, r.y + 8.0, r.w - 16.0, ph - 8.0);
+            let small = if items.len() >= 4 { ((img.h - 2.0 * GAP) / 3.0).round() } else { 0.0 };
+            let big = rect(img.x, img.y, img.w - if small > 0.0 { small * 1.25 + GAP } else { 0.0 }, img.h);
+            for (k, &it) in items.iter().take(if small > 0.0 { 4 } else { 1 }).enumerate() {
+                let q = if k == 0 { big } else { rect(big.right() + GAP, img.y + (k - 1) as f32 * (small + GAP), small * 1.25, small) };
+                let key = self.lib[it].key();
+                match self.thumb_bitmap(c, key) {
+                    Some(b) => draw::cover(c, &b, q, self.store.rotation(&self.lib[it].path), TILE_R, 1.0),
+                    None if self.thumbs.get(&key) == Some(&Thumb::Failed) => {
+                        self.paint_no_picture(c, q, if self.lib[it].video { &ic::VIDEO } else { &ic::PHOTOS });
+                    }
+                    None => {
+                        c.fill_round(q, TILE_R, p.tile);
+                        self.request_thumb(it);
                     }
                 }
             }
-            let name = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| dir.display().to_string());
-            c.text(&name, rect(r.x + 16.0, img.y + img.h + 8.0, r.w - 32.0, 22.0), Font::BodyBold, p.t1, Align::Left);
-            c.text(&Self::count_text(items.len()), rect(r.x + 16.0, img.y + img.h + 28.0, r.w - 32.0, 18.0), Font::Small, p.t3, Align::Left);
+            c.text(&name, rect(r.x + 14.0, img.bottom() + 9.0, r.w - 28.0, 20.0), Font::BodyBold, p.t1, Align::Left);
+            c.text(&Self::count_text(items.len()), rect(r.x + 14.0, img.bottom() + 29.0, r.w - 28.0, 18.0), Font::Small, p.t3, Align::Left);
             let vis = r.intersect(&area);
             if !vis.is_empty() {
                 self.hits.add(vis, hit);
             }
         }
         c.unclip();
-        self.paint_scrollbar(c, cx.w - 9.0, GRID_Y, self.view_h);
+        self.paint_scrollbar(c, rect(cx.w - 20.0, GRID_Y, 20.0, self.view_h));
     }
+
+    // ───────────────────────── over everything ─────────────────────────
 
     fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some(menu) = self.menu.clone() else { return };
-        let p = self.pal.clone();
-        const ROW: f32 = 36.0;
-        let mw = menu.items.iter().map(|(l, _, _)| c.text_width(l, Font::Body)).fold(0.0f32, f32::max).max(140.0) + 60.0;
-        let mh = menu.items.len() as f32 * ROW + 12.0;
-        let x = (menu.anchor.x + menu.anchor.w / 2.0 - if menu.up { mw / 2.0 } else { 0.0 }).clamp(16.0, w - mw - 16.0);
-        let y = if menu.up { menu.anchor.y - mh - 8.0 } else { (menu.anchor.y + menu.anchor.h + 4.0).min(h - mh - 16.0) };
-        let r = rect(x, y.max(16.0), mw, mh);
-        c.fill_round(r.offset(0.0, 4.0), 14.0, Color::hex(0x000000).fade(if p.dark { 0.35 } else { 0.12 }));
-        c.fill_round(r, 14.0, p.solid);
-        c.stroke_round(r, 14.0, p.ring, 1.0);
-        // a click elsewhere closes it (see MouseDown); the menu itself catches clicks between its items
-        self.hits.add(r, Hit::Panel);
-        for (i, (label, on, _)) in menu.items.iter().enumerate() {
-            let ir = rect(r.x + 6.0, r.y + 6.0 + i as f32 * ROW, r.w - 12.0, ROW);
-            let hit = Hit::Menu(i);
-            if self.hovered(&hit) {
-                c.fill_round(ir, 10.0, p.hover);
-            }
-            if *on {
-                c.icon(&icons::CHECK, rect(ir.x + 12.0, ir.y + 11.0, 14.0, 14.0), p.ink);
-            }
-            c.text(label, rect(ir.x + 36.0, ir.y, ir.w - 44.0, ir.h), Font::Body, p.t1, Align::Left);
-            self.hits.add(ir, hit);
+        let items: Vec<MenuItem> = menu
+            .items
+            .iter()
+            .map(|(label, on, act)| {
+                let (icon, keys): (Option<&Icon>, &str) = match act {
+                    MenuAct::Copy(_) => (Some(&icons::COPY), "Ctrl+C"),
+                    MenuAct::Delete(_) => (Some(&icons::TRASH), ""),
+                    MenuAct::Favorite(_) => (Some(&icons::STAR), ""),
+                    MenuAct::Rename(_) => (Some(&icons::PENCIL), ""),
+                    MenuAct::PinPath(_) | MenuAct::Unpin(_) => (Some(&icons::PIN), ""),
+                    MenuAct::Explorer(_) | MenuAct::ExplorerPath(_) => (Some(&icons::FOLDER), ""),
+                    _ => (None, ""),
+                };
+                MenuItem { icon, keys, ticked: *on, danger: matches!(act, MenuAct::Delete(_)), ..MenuItem::new(label) }
+            })
+            .collect();
+        let ids: Vec<Hit> = (0..items.len()).map(Hit::Menu).collect();
+        let hot = ids.iter().position(|h| self.hovered(h));
+        let a = menu.anchor;
+        let at = if menu.up { pt(a.x, a.y - 6.0) } else { pt(a.x, a.bottom() + if a.w > 1.0 { 4.0 } else { 0.0 }) };
+        let (mw, mh) = c.menu_size(&items);
+        // (over the player's button there is always room: the menu opens upward)
+        let at = if menu.up && at.y + mh <= h - 8.0 { pt(at.x, at.y - mh) } else { at };
+        let at = if menu.up { pt(at.x + a.w / 2.0 - mw / 2.0, at.y) } else { at };
+        for (r, id) in c.menu(at, (w, h), &items, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
         }
+    }
+
+    /// The frame of a question: a title, words, and its answers from the left to the main one on the right.
+    fn question(&mut self, c: &mut Canvas, (w, h): (f32, f32), title: &str, words: &str, answers: &[(Btn, Hit)], id: &'static str) {
+        let p = self.pal.clone();
+        let sw = 480.0f32.min(w - 48.0);
+        let th = c.text_height(words, sw - 48.0, Font::Body);
+        let sh = 24.0 + 26.0 + 10.0 + th + 24.0 + BTN_H + 20.0;
+        let r = c.sheet(w, h, sw, sh, &id);
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::AskScrim);
+        c.text(title, rect(r.x + 24.0, r.y + 22.0, sw - 48.0, 26.0), Font::Large, p.t1, Align::Left);
+        c.text_block(words, rect(r.x + 24.0, r.y + 58.0, sw - 48.0, th), Font::Body, p.t2);
+        self.buttons_right(c, r.right() - 24.0, r.bottom() - 20.0 - BTN_H, answers);
     }
 
     /// "Rotate the file itself?": what the file would lose, and three answers.
     fn paint_ask(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some(a) = self.ask.clone() else { return };
-        let p = self.pal.clone();
-        c.fill(rect(0.0, 0.0, w, h), Color::hex(0x000000).fade(if p.dark { 0.45 } else { 0.28 }));
-        self.hits.add(rect(0.0, 0.0, w, h), Hit::AskScrim);
         let (title, text) = super::rotate_question(&a);
-        let dw = 520.0f32.min(w - 48.0);
-        let th = draw::wrap_height(c, &text, dw - 48.0, 14.0, 400);
-        let dh = 24.0 + 28.0 + 12.0 + th + 24.0 + 36.0 + 24.0;
-        let r = rect((w - dw) / 2.0, (h - dh) / 2.0, dw, dh);
-        c.fill_round(r.offset(0.0, 4.0), 20.0, Color::hex(0x000000).fade(if p.dark { 0.35 } else { 0.12 }));
-        c.fill_round(r, 20.0, p.solid);
-        c.stroke_round(r, 20.0, p.ring, 1.0);
-        c.text(&title, rect(r.x + 24.0, r.y + 24.0, dw - 48.0, 28.0), Font::Large, p.t1, Align::Left);
-        draw::text_wrap(c, &text, rect(r.x + 24.0, r.y + 64.0, dw - 48.0, th), 14.0, 400, p.t2, Align::Left);
-        // shown from left to right: rewrite anyway, cancel, and the safe answer (primary) on the right
-        let buttons = [(2, tr("Rewrite anyway")), (0, tr("Cancel")), (1, tr("In Plume Media only"))];
-        let mut x = r.x + dw - 24.0;
-        let by = r.y + dh - 24.0 - 36.0;
-        for &(i, label) in buttons.iter().rev() {
-            let bw = (c.text_width(label, Font::BodyBold) + 36.0).max(88.0);
-            x -= bw;
-            self.pill(c, rect(x, by, bw, 36.0), label, i == 1, Hit::Ask(i));
-            x -= 8.0;
-        }
+        let answers = [
+            (Btn::new(tr("Rewrite anyway")), Hit::Ask(2)),
+            (Btn::new(tr("Cancel")), Hit::Ask(0)),
+            (Btn::new(tr("In Plume Media only")).primary(), Hit::Ask(1)),
+        ];
+        self.question(c, (w, h), &title, &text, &answers, "ask");
+    }
+
+    /// "Move to the Recycle Bin?"
+    fn paint_delete(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some(list) = &self.deleting else { return };
+        let words = match list.as_slice() {
+            [one] => files::name(one),
+            many => Self::count_text(many.len()),
+        };
+        let words = format!("{words}\n{}", tr("Until you empty it, the Recycle Bin can give everything back."));
+        let answers = [(Btn::new(tr("Cancel")), Hit::Delete(false)), (Btn::new(tr("Move to the Recycle Bin")).tone(Tone::Danger), Hit::Delete(true))];
+        self.question(c, (w, h), tr("Move to the Recycle Bin?"), &words, &answers, "delete");
     }
 
     fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some((text, _)) = self.toast.clone() else { return };
-        let p = self.pal.clone();
-        let tw = (c.text_width(&text, Font::Body) + 40.0).min(w - 48.0);
-        let bottom = if self.video().is_some() { CONTROLS_BOTTOM } else { 40.0 };
-        let r = rect((w - tw) / 2.0, h - bottom - 38.0, tw, 38.0);
-        c.fill_round(r, 19.0, p.solid2);
-        c.stroke_round(r, 19.0, p.ring, 1.0);
-        c.text(&text, r.inset_xy(16.0, 0.0), Font::Body, p.t1, Align::Center);
-    }
-
-    /// The app's logo (its icon), made once at the size it is drawn.
-    fn paint_logo(&mut self, c: &mut Canvas, r: Rect) {
-        const KEY: u64 = 0x4c4f474f;
-        let b = match self.bitmaps.get(KEY) {
-            Some(b) => Some(b),
-            None => {
-                let px = crate::image::decode_bytes(crate::LOGO, (r.w * c.scale()).ceil() as u32);
-                let rt = c.target();
-                px.and_then(|px| self.bitmaps.put(&rt, KEY, &px))
-            }
+        // (over the controls of a video, the strip of a photo; at the top when subtitles have their place below)
+        let bottom = if self.video().is_some_and(|v| v.sub.is_some()) {
+            (h - super::TOP_H - 76.0).max(0.0)
+        } else if self.video().is_some() {
+            96.0
+        } else if self.strip_shown() {
+            super::STRIP_H
+        } else {
+            0.0
         };
-        if let Some(b) = b {
-            draw::picture(c, &b, r, None, 0, 1.0, true);
-        }
+        c.toast(w, h - bottom, None, &text, &"toast");
     }
 }
 
-const CONTROLS_BOTTOM: f32 = 120.0;
-
-fn row_y(r: &Row) -> f32 {
-    match r {
-        Row::Head { y, .. } | Row::Tiles { y, .. } => *y,
-    }
+/// The name of a folder (its whole path for a drive).
+pub fn folder_name(d: &std::path::Path) -> String {
+    d.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| d.display().to_string())
 }
 
 /// 12345 → "12,345" (English) or "12 345" (French).
@@ -554,8 +572,6 @@ pub fn group(n: usize) -> String {
     }
     out
 }
-
-const _TOP: f32 = TOP_H;
 
 #[cfg(test)]
 mod tests {

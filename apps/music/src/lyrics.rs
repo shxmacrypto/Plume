@@ -370,6 +370,16 @@ fn lyrics_dir() -> PathBuf {
     data_dir().join("lyrics")
 }
 
+/// The name (without its extensions) of a song's lyrics files: its record and its word times.
+pub fn record_stem(key: &str) -> String {
+    format!("{:016x}", crate::yt::fnv(key))
+}
+
+/// A record the person made (lyrics chosen, imported or hidden, the timing moved): never deleted to make room.
+pub fn made_by_person(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Record>(bytes).is_ok_and(|r| !r.pick.is_empty() || r.shift != 0.0)
+}
+
 fn record_file(key: &str) -> PathBuf {
     lyrics_dir().join(format!("{:016x}.json", crate::yt::fnv(key)))
 }
@@ -449,9 +459,17 @@ fn search_online(t: &Track, mut rec: Record) -> Answer {
             rec.source = f.source.clone();
             rec.found_as = f.name();
             rec.instrumental = false;
-            rec.tries += 1;
-            // timed lyrics stay; for the others, timed ones may come
-            rec.next = if parse(&rec.text).synced { u64::MAX } else { now() + wait(rec.tries + 1) };
+            // timed lyrics stay; for the others, timed ones may come (at the next play when a source did not answer:
+            // it may have them)
+            if parse(&rec.text).synced {
+                rec.tries += 1;
+                rec.next = u64::MAX;
+            } else if s.error {
+                rec.next = 0;
+            } else {
+                rec.tries += 1;
+                rec.next = now() + wait(rec.tries + 1);
+            }
             store(rec).answer()
         }
         None if s.error => {

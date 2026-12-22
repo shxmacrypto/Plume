@@ -81,5 +81,15 @@
 "79": "{} é grande demais para enviar como uma só pasta. Envie as pastas que estão dentro dele.",
 "80": "Alguns itens de {} ficaram de fora: links, ou arquivos que não podem ser lidos.",
 "81": "Não foi possível ler {}",
-"82": "Só {} arquivos podem ser oferecidos de uma vez. Ficaram de fora: {}. Envie a pasta deles."
+"82": "Só {} arquivos podem ser oferecidos de uma vez. Ficaram de fora: {}. Envie a pasta deles.",
+"83": "1 arquivo oferecido aos seus celulares",
+"84": "{} arquivos oferecidos aos seus celulares",
+"85": "Se o Firewall do Windows perguntar, permita redes privadas.",
+"86": "ou cole arquivos copiados com Ctrl+V",
+"87": "Recebendo de {}",
+"88": "{} arquivos recebidos",
+"89": "Enviar de novo",
+"90": "Remover do histórico",
+"91": "Aguardando {} voltar",
+"92": "Não é possível salvar {}: a pasta dos arquivos recebidos não abre"
 }

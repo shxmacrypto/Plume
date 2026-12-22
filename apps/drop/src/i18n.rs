@@ -124,7 +124,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Link received" => "Lien reçu",
         "New code: phones must scan again" => "Nouveau code : les téléphones doivent scanner de nouveau",
         "{} disconnected" => "{} déconnecté",
-        "{} file(s) offered to your phones" => "{} fichier(s) proposé(s) à vos téléphones",
+        "1 file offered to your phones" => "1 fichier proposé à vos téléphones",
+        "{} files offered to your phones" => "{} fichiers proposés à vos téléphones",
         "Offered to your phones" => "Proposé à vos téléphones",
         "Received {}" => "Reçu : {}",
         "Not enough free space on this PC for {} ({})" => "Pas assez d'espace libre sur ce PC pour {} ({})",
@@ -149,6 +150,14 @@ pub fn tr(en: &'static str) -> &'static str {
         "Only {} files can be offered at once. Left out: {}. Send their folder instead." => {
             "{} fichiers au plus à la fois. Laissés de côté : {}. Envoyez plutôt leur dossier."
         }
+        "If Windows Firewall asks, allow private networks." => "Si le Pare-feu Windows demande, autorisez les réseaux privés.",
+        "or paste copied files with Ctrl+V" => "ou collez des fichiers copiés avec Ctrl+V",
+        "Receiving from {}" => "Réception depuis {}",
+        "{} files received" => "{} fichiers reçus",
+        "Send again" => "Renvoyer",
+        "Remove from history" => "Retirer de l'historique",
+        "Waiting for {} to come back" => "En attente du retour de {}",
+        "Can't save {}: the folder for received files can't be opened" => "Impossible d'enregistrer {} : le dossier des fichiers reçus ne s'ouvre pas",
         _ => en,
     }
 }

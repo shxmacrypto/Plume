@@ -167,6 +167,11 @@ try:
     a.shot("07-export-dialog")
     a("click", id="Seg(Format, 0)")
     a("click", id="Act(ExportNow)")
+    # (written away from the window)
+    for _ in range(50):
+        if (a("state")["toast"] or "").startswith("Exported"):
+            break
+        time.sleep(0.2)
     check("export from the dialog", os.path.isfile(os.path.join(OUT, "dialog-export.png")))
 
     # undo all the way, redo all the way

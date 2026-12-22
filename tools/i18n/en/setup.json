@@ -59,11 +59,172 @@
    "fr": "Plume Suite {version} est installée.\n\nLes applications ouvertes prendront la nouvelle version à leur prochain lancement."
   },
   {
+   "id": 9,
+   "field": "notepad_protected",
+   "n": 0,
+   "en": "Plume Notepad has been removed, but Windows Notepad is still replaced by Plume Notepad: Windows did not give the administrator's permission to switch it off. A protected copy of Plume Notepad keeps Notepad working.\n\nTo give Notepad back to Windows: install Plume Notepad again from Plume Suite, turn off \"Open Plume Notepad instead of Windows Notepad\" in its settings and accept Windows' prompt.",
+   "fr": "Plume Notepad a été retiré, mais le Bloc-notes de Windows est toujours remplacé par Plume Notepad : Windows n'a pas donné l'autorisation d'administrateur pour l'arrêter. Une copie protégée de Plume Notepad fait marcher le Bloc-notes.\n\nPour rendre le Bloc-notes à Windows : réinstallez Plume Notepad depuis Plume Suite, désactivez « Ouvrir Plume Notepad à la place du Bloc-notes » dans ses réglages et acceptez la demande de Windows."
+  },
+  {
    "id": 8,
    "field": "notepad_still_on",
    "n": 0,
    "en": "Windows Notepad is still replaced by Plume Notepad: Windows did not give the administrator's permission to switch it off. Plume Notepad stays installed, so that Notepad keeps working.\n\nTo give Notepad back to Windows: open Plume Notepad, turn off \"Open Plume Notepad instead of Windows Notepad\" in its settings and accept Windows' prompt. Then remove Plume Notepad again.",
    "fr": "Le Bloc-notes de Windows est toujours remplacé par Plume Notepad : Windows n'a pas donné l'autorisation d'administrateur pour l'arrêter. Plume Notepad reste installé, pour que le Bloc-notes continue de marcher.\n\nPour rendre le Bloc-notes à Windows : ouvrez Plume Notepad, désactivez « Ouvrir Plume Notepad à la place du Bloc-notes » dans ses réglages et acceptez la demande de Windows. Puis retirez de nouveau Plume Notepad."
+  },
+  {
+   "id": 10,
+   "field": "disk_full",
+   "n": 0,
+   "en": "There is not enough free space on this disk.",
+   "fr": "Il n'y a pas assez de place libre sur ce disque."
+  },
+  {
+   "id": 11,
+   "field": "already_running",
+   "n": 0,
+   "en": "Plume is already being installed or updated. Wait until that is finished, then try again.",
+   "fr": "Plume est déjà en cours d'installation ou de mise à jour. Attendez la fin, puis réessayez."
+  },
+  {
+   "id": 12,
+   "field": "cancel",
+   "n": 0,
+   "en": "Cancel",
+   "fr": "Annuler"
+  },
+  {
+   "id": 13,
+   "field": "older_title",
+   "n": 0,
+   "en": "A newer version is already installed",
+   "fr": "Une version plus récente est déjà installée"
+  },
+  {
+   "id": 14,
+   "field": "older",
+   "n": 0,
+   "en": "This PC has Plume Suite {installed}; this installer has the older version {version}.\n\nThe older version may not read what the newer one saved.",
+   "fr": "Ce PC a Plume Suite {installed} ; ce programme d'installation contient la version {version}, plus ancienne.\n\nL'ancienne version pourrait ne pas lire ce que la nouvelle a enregistré."
+  },
+  {
+   "id": 15,
+   "field": "older_yes",
+   "n": 0,
+   "en": "Install the older version",
+   "fr": "Installer l'ancienne version"
+  },
+  {
+   "id": 16,
+   "field": "same_title",
+   "n": 0,
+   "en": "Plume Suite {version} is already installed",
+   "fr": "Plume Suite {version} est déjà installée"
+  },
+  {
+   "id": 17,
+   "field": "same",
+   "n": 0,
+   "en": "Repair checks the program of each of your apps and puts back those that are damaged or missing. Your data does not change.",
+   "fr": "Réparer vérifie le programme de chacune de vos applications et remet ceux qui sont abîmés ou manquants. Vos données ne changent pas."
+  },
+  {
+   "id": 18,
+   "field": "repair",
+   "n": 0,
+   "en": "Repair",
+   "fr": "Réparer"
+  },
+  {
+   "id": 19,
+   "field": "open_suite",
+   "n": 0,
+   "en": "Open Plume Suite",
+   "fr": "Ouvrir Plume Suite"
+  },
+  {
+   "id": 20,
+   "field": "repaired",
+   "n": 0,
+   "en": "Repaired: {apps}.",
+   "fr": "Réparé : {apps}."
+  },
+  {
+   "id": 21,
+   "field": "repaired_none",
+   "n": 0,
+   "en": "Everything is in order: no program was damaged or missing.",
+   "fr": "Tout est en ordre : aucun programme n'était abîmé ni manquant."
+  },
+  {
+   "id": 22,
+   "field": "open_title",
+   "n": 0,
+   "en": "Close these apps to update them now?",
+   "fr": "Fermer ces applications pour les mettre à jour maintenant ?"
+  },
+  {
+   "id": 23,
+   "field": "open",
+   "n": 0,
+   "en": "Open now: {apps}.\n\nAn app with unsaved work asks you first. Those left open keep working, and use the new version the next time you start them.",
+   "fr": "Ouvertes en ce moment : {apps}.\n\nUne application qui a du travail non enregistré vous demande d'abord. Celles qui restent ouvertes continuent de marcher et prendront la nouvelle version à leur prochain lancement."
+  },
+  {
+   "id": 24,
+   "field": "close_them",
+   "n": 0,
+   "en": "Close these apps",
+   "fr": "Fermer ces applications"
+  },
+  {
+   "id": 25,
+   "field": "leave_open",
+   "n": 0,
+   "en": "Leave them open",
+   "fr": "Les laisser ouvertes"
+  },
+  {
+   "id": 26,
+   "field": "still_open_title",
+   "n": 0,
+   "en": "Some apps are still open",
+   "fr": "Des applications sont encore ouvertes"
+  },
+  {
+   "id": 27,
+   "field": "still_open",
+   "n": 0,
+   "en": "Still open: {apps}.\n\nLook at their windows: they may be asking you something, such as saving your work.",
+   "fr": "Encore ouvertes : {apps}.\n\nRegardez leurs fenêtres : elles vous posent peut-être une question, comme enregistrer votre travail."
+  },
+  {
+   "id": 28,
+   "field": "try_again",
+   "n": 0,
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 29,
+   "field": "uninstall_open_title",
+   "n": 0,
+   "en": "Close these apps to uninstall them?",
+   "fr": "Fermer ces applications pour les désinstaller ?"
+  },
+  {
+   "id": 30,
+   "field": "uninstall_open",
+   "n": 0,
+   "en": "Open now: {apps}.\n\nAn app with unsaved work asks you first.",
+   "fr": "Ouvertes en ce moment : {apps}.\n\nUne application qui a du travail non enregistré vous demande d'abord."
+  },
+  {
+   "id": 31,
+   "field": "partly",
+   "n": 0,
+   "en": "Plume Suite is installed, but these apps keep the version they had: {apps}.\n\n{error}",
+   "fr": "Plume Suite est installée, mais ces applications gardent la version qu'elles avaient : {apps}.\n\n{error}"
   }
  ]
 }

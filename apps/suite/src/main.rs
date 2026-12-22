@@ -9,22 +9,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apps;
+mod auto_update;
 mod card_menu;
+mod frame;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
+mod list;
 mod news;
+mod outcome;
 mod pages;
 mod report;
 mod screen;
+mod splash;
 mod stale;
 mod startup;
 mod state;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod tools;
 mod ui;
+mod versions;
 mod video;
 mod video_slide;
+mod weekly;
 mod welcome;
 
 use plume_ui::{Gfx, Theme, window};
@@ -70,8 +78,19 @@ pub(crate) fn theme() -> Theme {
     plume_ui::look::theme("system", plume_ui::look::web().accent)
 }
 
+/// The command line is one the hub gives to its apps (`--install-tools`, with or without `--check`).
+fn not_for_the_hub(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--install-tools")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+    // an app's command, not the hub's: a hub that opened for it would ask its apps in turn, without end when one of
+    // them is a copy of the hub
+    if not_for_the_hub(&args) {
+        eprintln!("unknown argument");
+        std::process::exit(plume_update::tools::EXIT_OTHER);
+    }
     let has = |f: &str| args.iter().any(|a| a == f);
     if has("--register") || has("--unregister") {
         unsafe {
@@ -91,7 +110,11 @@ fn main() {
         }
         match startup::run(theme.dark) {
             Ok(found) => start.found = Some(found),
-            Err(why) => std::process::exit(why as i32),
+            Err(why) => {
+                // the feather of this start (if any) ends first
+                splash::wait();
+                std::process::exit(why as i32)
+            }
         }
     }
     let at_startup = start.found.is_some();
@@ -103,6 +126,10 @@ fn main() {
         w.send_text(&args.join(" "));
         return;
     }
+    // the feather of the start, on its own thread, while the window is created (the one of `--startup` came earlier)
+    if !at_startup {
+        splash::open(if start.updated || start.update_now { splash::Launch::AfterUpdate } else { splash::Launch::Open });
+    }
     // les restes des mises à jour passées, avant que cette fenêtre ne puisse en télécharger une
     apps::tidy();
     unsafe {
@@ -113,7 +140,7 @@ fn main() {
     let s = i18n::strings(i18n::french());
     let o = window::Options {
         title: "Plume Suite".into(),
-        size: if at_startup { NEWS_SIZE } else { (1080.0, 820.0) },
+        size: if at_startup { NEWS_SIZE } else { (1160.0, 800.0) },
         min: (560.0, 560.0),
         dark: theme.dark,
         background: theme.bg,
@@ -122,6 +149,8 @@ fn main() {
     };
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| {
+        // hidden while the feather is there
+        splash::hold(win.hwnd);
         // au démarrage, la fenêtre se range derrière ce que la personne est en train de faire
         if start.found.is_some() {
             startup::behind_current(win.hwnd);
@@ -129,11 +158,32 @@ fn main() {
         Box::new(ui::Hub::new(win, g, theme, s, start))
     })
     .expect("fenêtre");
+    splash::ready();
     win.mark(&mark());
     if at_startup {
         startup::flash(win.hwnd);
     }
     #[cfg(feature = "test-hook")]
     test_hook::start(win);
+    // the weekly copy of the settings, out of the way of the opening
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        weekly::run();
+    });
     window::run();
+    // after an update or going back: the new program, now that this window is gone
+    apps::relaunch();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_apps_own_command_never_opens_the_hub() {
+        let args = |l: &[&str]| l.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(super::not_for_the_hub(&args(&["--install-tools"])));
+        assert!(super::not_for_the_hub(&args(&["--install-tools", "--check"])));
+        for own in [&[][..], &["--update-now"], &["--startup"], &["--updated"], &["--register", "--desktop"], &["--unregister"]] {
+            assert!(!super::not_for_the_hub(&args(own)), "{own:?}");
+        }
+    }
 }

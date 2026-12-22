@@ -6,11 +6,16 @@ use super::{
     App, Drag, Id,
     actions::with_app,
     load::{self, ListOpts, Listing, LoadError},
+    m,
     model::{Item, Location},
 };
 use crate::{
     shell::{self, menu::Picked},
-    ui::{Align, Button, Canvas, Color, Cx, Font, Mods, Pt, Rect, Theme, icons, m, rect},
+    ui::{
+        Align, Btn, Button, Canvas, Cx, Font, Mods, Pt, Rect, Role, St, Theme, icons,
+        parts::{ROW_R, Word, word},
+        rect,
+    },
 };
 use fex_core::SortKey;
 use std::{
@@ -23,6 +28,7 @@ use std::{
 const PANEL_W: f32 = 300.0;
 const MIN_W: f32 = 196.0;
 const PANEL_H: f32 = 340.0;
+const PANEL_MIN_H: f32 = 180.0;
 const HEAD_H: f32 = 44.0;
 const CRUMB_H: f32 = 30.0;
 pub const PROW_H: f32 = 28.0;
@@ -46,6 +52,8 @@ pub struct Panel {
     pub scroll: f32,
     /// Place de la carte dans la fenêtre.
     pub rect: Rect,
+    /// Sa hauteur au plus (la carte se resserre sur un dossier court).
+    max_h: f32,
     pub anchor: Option<usize>,
     pub checked: Instant,
 }
@@ -126,6 +134,7 @@ impl App {
             generation: 0,
             scroll: 0.0,
             rect: rect(x, y, pw, ph),
+            max_h: ph,
             anchor: None,
             checked: Instant::now(),
         });
@@ -208,6 +217,8 @@ impl App {
                 p.items.iter_mut().for_each(|it| it.sel = keep.contains(&it.name));
                 p.sig = l.sig;
                 p.load = PLoad::Ready;
+                // la carte n'est pas plus haute que ce qu'elle montre
+                p.rect.h = (HEAD_H + CRUMB_H + 18.0 + p.items.len() as f32 * PROW_H).clamp(PANEL_MIN_H, p.max_h.max(PANEL_MIN_H));
                 p.scroll = p.scroll.min(p.max_scroll());
             }
             Err(e) => {
@@ -317,11 +328,9 @@ impl App {
         let s = self.s;
         let p = &self.panels[k];
         let (id, r, lay) = (p.id, p.rect, p.lay());
-        // ombre portée en quelques couches, puis la carte
+        // ombre portée, puis la carte
         let shade = if t.dark { 1.0 } else { 0.55 };
-        for (grow, a) in [(14.0, 0.05), (8.0, 0.07), (3.0, 0.10)] {
-            c.fill_round(rect(r.x - grow, r.y - grow + 6.0, r.w + 2.0 * grow, r.h + 2.0 * grow), RADIUS + grow, Color::hexa(0x000000, a * shade));
-        }
+        c.soft_shadow(r, RADIUS, 16.0, 0.22 * shade);
         c.fill_round(r, RADIUS, t.card.over(t.bg));
         c.stroke_round(r, RADIUS, t.ring, 1.0);
         self.hits.add(r, Id::Panel(id));
@@ -333,12 +342,9 @@ impl App {
         self.icons.draw(c, folder_icon, ir, 1.0, false);
         let title = self.label_of(&p.dir);
         c.text(&title, rect(ir.right() + 10.0, lay.head.y, (lay.close.x - ir.right() - 16.0).max(0.0), HEAD_H), Font::BodyBold, t.t1, Align::Left);
-        let hot = self.hover == Some(Id::PanelClose(id));
-        if hot {
-            c.fill_round(lay.close, 13.0, t.fill2);
-        }
-        c.icon(&icons::CLOSE, lay.close.centered(9.0, 9.0), if hot { t.t1 } else { t.t3 });
-        self.hits.add(lay.close, Id::PanelClose(id));
+        let st = self.st(Id::PanelClose(id));
+        self.button(c, lay.close, &Btn::round(&icons::CLOSE, word(Word::Close)), st, Id::PanelClose(id));
+        let p = &self.panels[k];
 
         // ── fil d'Ariane du panneau : le dossier ouvert et ses parents, les premiers cèdent la place à « … »
         let chain = Location::Path(p.dir.clone()).chain();
@@ -367,6 +373,7 @@ impl App {
                 c.fill_round(cr, 7.0, if self.drop_hl == Some(cid) { t.accent.fade(0.25) } else { t.fill2 });
             }
             c.text(label, cr.inset_xy(6.0, 0.0), Font::Small, if last { t.t1 } else { t.t3 }, Align::Left);
+            c.note(cr, Role::Button, label, St::default(), &cid);
             self.hits.add(cr, cid);
             x += wd;
             if !last {
@@ -379,7 +386,6 @@ impl App {
         // ── la liste
         let p = &self.panels[k];
         let l = lay.list;
-        let sel_bg = t.selection(self.active);
         c.clip(l);
         let first = (p.scroll / PROW_H).floor().max(0.0) as usize;
         let last = (((p.scroll + l.h) / PROW_H).ceil() as usize).min(p.items.len());
@@ -388,14 +394,10 @@ impl App {
             let y = c.snap(l.y + row as f32 * PROW_H - p.scroll);
             let bg = rect(l.x, y + 1.0, l.w - 4.0, PROW_H - 2.0);
             let rid = Id::PanelRow(id, row);
-            if it.sel {
-                c.fill_round(bg, 6.0, sel_bg);
-            } else if self.hover == Some(rid) {
-                c.fill_round(bg, 6.0, t.hover);
-            }
+            c.row(bg, &it.name, St::new(self.hover == Some(rid), false).on(it.sel), &rid);
             if self.drop_hl == Some(rid) {
-                c.fill_round(bg, 6.0, t.accent.fade(0.22));
-                c.stroke_round(bg, 6.0, t.accent, 1.5);
+                c.fill_round(bg, ROW_R, t.accent.fade(0.22));
+                c.stroke_round(bg, ROW_R, t.accent, 1.5);
             }
             let fade = if it.is_hidden() { 0.5 } else { 1.0 };
             let icon = if it.icon.get() >= 0 { it.icon.get() } else { self.icons.by_ext(it.ext(), it.is_dir()).0 };
@@ -415,12 +417,7 @@ impl App {
             c.text(msg, rect(l.x + 12.0, l.y + 58.0, l.w - 24.0, 22.0), Font::Body, t.t3, Align::Center);
         }
         // barre de défilement discrète
-        let max = p.max_scroll();
-        if max > 0.0 {
-            let th = (l.h * l.h / (l.h + max)).clamp(24.0, l.h);
-            let ty = l.y + (l.h - th) * (p.scroll / max);
-            c.fill_round(rect(l.right() - 4.0, ty + 1.0, 3.0, th - 2.0), 1.5, t.t4);
-        }
+        c.scroll_bar(l, l.h + p.max_scroll(), p.scroll, St::default(), &Id::Panel(id));
         // tout le panneau recevrait un dépôt
         if self.drop_hl == Some(Id::Panel(id)) {
             c.stroke_round(r.inset(1.0), RADIUS - 1.0, t.accent, 2.0);

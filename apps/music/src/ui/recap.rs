@@ -3,7 +3,10 @@
 //! heard of each song, counted here at each tick and written when the song changes or the window closes. The card
 //! to share is drawn in recap_card.rs.
 
-use super::{App, Card, CardKind, Hit, draw, liquid::Pane, recap_card};
+use super::{
+    App, Card, CardKind, Hit, draw, recap_card,
+    settings_view::{Ctl, SetBtn, SetRow},
+};
 use crate::{
     art,
     history::{self, History},
@@ -12,7 +15,11 @@ use crate::{
     recap::{self, Period, Recap},
     taste::{self, Genres, Heard},
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Cx, Font, Rect,
+    parts::{self, BTN_H},
+    rect,
+};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -388,36 +395,32 @@ impl App {
 
     /// A tile of the page: glass with the glass, else a card.
     fn recap_tile(&mut self, c: &mut Canvas, r: Rect) {
-        if self.set.glass {
-            self.glass_pane(c, r, 16.0, Pane::Card);
-        } else {
-            c.fill_round(r, 16.0, self.pal.card);
-        }
+        self.panel_card(c, r);
     }
 
     pub fn paint_recap(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 {
         let p = self.pal.clone();
         self.cards.clear();
         let mut y = y;
-        draw::text(c, tr("Recap"), rect(x, y, w, 50.0), 34.0, 800, p.t1, Align::Left);
-        let title_w = draw::text_width(c, tr("Recap"), 34.0, 800);
-        self.lay("recap_title", tr("Recap"), rect(x, y, w, 50.0), title_w);
+        self.big_title(c, rect(x, y, w, 44.0), tr("Recap"));
+        let title_w = draw::text_width(c, tr("Recap"), 32.0, 800);
+        self.lay("recap_title", tr("Recap"), rect(x, y, w, 44.0), title_w);
         // the periods, at the right of the title; under it when the words of both do not fit side by side (measured)
-        let periods = [(Period::All, tr("All time")), (Period::Year, tr("This year")), (Period::Month, tr("This month"))];
-        let widths: Vec<f32> = periods.iter().map(|(_, label)| c.text_width(label, Font::BodyBold) + 30.0).collect();
-        let all_w = widths.iter().sum::<f32>() + 8.0 * (widths.len() - 1) as f32;
+        let periods = [(Period::Month, tr("This month")), (Period::Year, tr("This year")), (Period::All, tr("All time"))];
+        let labels = periods.map(|p| p.1);
+        let ids = periods.map(|p| Hit::Recap(p.0.id()));
+        let all_w = c.choices_w(&labels).min(w);
         let below = x + title_w + 16.0 > x + w - all_w;
-        let py = if below { y + 56.0 } else { y + 8.0 };
-        let mut bx = x + w;
-        for ((per, label), bw) in periods.into_iter().zip(widths) {
-            bx -= bw;
-            self.pill(c, rect(bx, py, bw, 34.0), label, self.recap.period == per, Hit::Recap(per.id()));
-            self.lay("recap_period", label, rect(bx, py, bw, 34.0), bw);
-            bx -= 8.0;
+        let r = rect(x + w - all_w, if below { y + 52.0 } else { y + 6.0 }, all_w, BTN_H);
+        let chosen = periods.iter().position(|p| p.0 == self.recap.period).unwrap_or(0);
+        let hot = ids.iter().position(|h| self.hovered(h));
+        for ((q, id), label) in c.choices(r, &labels, chosen, hot, &ids).into_iter().zip(ids).zip(labels) {
+            self.lay("recap_period", label, q, q.w);
+            self.hits.add(q, id);
         }
-        y += if below { 72.0 + 48.0 } else { 72.0 };
+        y += if below { 60.0 + 46.0 } else { 64.0 };
         if !self.set.history {
-            let b = rect(x, y, w.min(720.0), 160.0);
+            let b = rect(x, y, w.min(720.0), 156.0);
             self.recap_tile(c, b);
             draw::text(c, tr("Listening history is off"), rect(b.x + 28.0, b.y + 22.0, b.w - 56.0, 32.0), 20.0, 700, p.t1, Align::Left);
             c.text_block(
@@ -427,8 +430,8 @@ impl App {
                 p.t2,
             );
             let label = tr("Turn it on");
-            let bw = c.text_width(label, Font::BodyBold) + 32.0;
-            self.pill(c, rect(b.x + 28.0, b.bottom() - 52.0, bw, 36.0), label, true, Hit::Recap("on"));
+            let bw = c.btn_w(&Btn::new(label));
+            self.pill(c, rect(b.x + 28.0, b.bottom() - 24.0 - BTN_H, bw, BTN_H), label, true, Hit::Recap("on"));
             return y + 180.0 + self.scroll;
         }
         let r = self.recap_now();
@@ -451,12 +454,12 @@ impl App {
         // the time listened, big, with the button to share
         let hero = rect(x, y, w, 168.0);
         self.recap_tile(c, hero);
-        draw::rounded(c, hero, 16.0, |c| draw::gradient_h(c, hero, tint.fade(if p.dark { 0.34 } else { 0.22 }), tint.fade(0.0)));
+        draw::rounded(c, hero, parts::CARD_R, |c| draw::gradient_h(c, hero, tint.fade(if p.dark { 0.34 } else { 0.22 }), tint.fade(0.0)));
         let label = format!("{} · {}", tr("Time listened"), self.period_label());
         let save = tr("Save as picture");
-        let sw = c.text_width(save, Font::BodyBold) + 36.0;
+        let sw = c.btn_w(&Btn::new(save));
         let show = tr("Show in folder");
-        let shw = if self.recap.saved.is_some() { c.text_width(show, Font::BodyBold) + 32.0 } else { 0.0 };
+        let shw = if self.recap.saved.is_some() { c.btn_w(&Btn::new(show)) } else { 0.0 };
         // what is left of the buttons; in a narrow window or with a long unit the big number gets smaller, never cut
         let room = (hero.w - 26.0 - sw.max(shw) - 24.0 - 16.0).max(120.0);
         let time = duration_text(r.secs);
@@ -467,10 +470,10 @@ impl App {
         c.text(&label, rect(hero.x + 28.0, hero.y + 22.0, room, 22.0), Font::SmallBold, p.t2, Align::Left);
         draw::text(c, &time, rect(hero.x + 26.0, hero.y + 48.0, room, 72.0), size, 800, p.t1, Align::Left);
         c.text(&plays_text(r.listens), rect(hero.x + 28.0, hero.y + 122.0, room, 22.0), Font::Body, p.t2, Align::Left);
-        let sr = rect(hero.right() - 24.0 - sw, hero.y + 28.0, sw, 38.0);
+        let sr = rect(hero.right() - 24.0 - sw, hero.y + 24.0, sw, BTN_H);
         self.pill(c, sr, save, true, Hit::Recap("save"));
         if self.recap.saved.is_some() {
-            self.pill(c, rect(hero.right() - 24.0 - shw, sr.bottom() + 10.0, shw, 36.0), show, false, Hit::Recap("show"));
+            self.pill(c, rect(hero.right() - 24.0 - shw, sr.bottom() + 10.0, shw, BTN_H), show, false, Hit::Recap("show"));
         }
         y += hero.h + 18.0;
         // the tiles: songs, artists, best streak, when
@@ -520,7 +523,8 @@ impl App {
                 c.text(&taste::title(g), rect(x, y, 220.0, 30.0), Font::BodyBold, p.t1, Align::Left);
                 let bar = rect(x + 230.0, y + 10.0, bw - 300.0, 10.0);
                 c.fill_round(bar, 5.0, p.fill2);
-                c.fill_round(rect(bar.x, bar.y, (bar.w * share).max(10.0), bar.h), 5.0, tint);
+                let k = c.ease_from(&("genre", g), 0, 0.0, *share, 0.5);
+                c.fill_round(rect(bar.x, bar.y, (bar.w * k).max(10.0), bar.h), 5.0, tint);
                 c.text(&format!("{:.0} %", share * 100.0), rect(bar.right() + 10.0, y, 60.0, 30.0), Font::Small, p.t2, Align::Right);
                 y += 40.0;
             }
@@ -528,37 +532,20 @@ impl App {
         y + 20.0 + self.scroll
     }
 
-    /// The setting, under "Suggestions for you": the switch, the sentence saying where it stays, and Erase.
-    pub fn history_setting(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
-        let p = self.pal.clone();
-        let text = tr("The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere.");
-        let h = 92.0;
-        let r = rect(x, y, w, h);
-        c.text(tr("Listening history"), rect(x, y + 8.0, w * 0.6, 22.0), Font::Body, p.t1, Align::Left);
-        c.text_block(text, rect(x, y + 32.0, w - 90.0, 54.0), Font::Small, p.t3);
-        if cfg!(feature = "test-hook") {
-            // (tests: its height in this language, against its row)
-            let text_h = c.text_height(text, w - 90.0, Font::Small);
-            self.lay("setting_block", text, rect(x, y + 32.0, w - 90.0, 54.0), text_h);
-            self.lay("setting_row", "", r, h);
-        }
-        let on = self.set.history;
-        let sw = rect(r.right() - 48.0, r.y + (r.h - 26.0) / 2.0, 48.0, 26.0);
-        c.fill_round(sw, 13.0, if on { p.accent } else { p.fill2 });
-        let k = if on { sw.right() - 23.0 } else { sw.x + 3.0 };
-        c.fill_round(rect(k, sw.y + 3.0, 20.0, 20.0), 10.0, Color::hex(0xffffff));
-        self.hits.add(r, Hit::Recap("history"));
-        c.hline(x, y + h, w, p.line);
-        let mut y = y + h + 1.0;
+    /// The settings, under "Suggestions for you": the switch, the sentence saying where it stays, and Erase.
+    pub fn history_settings(&mut self) -> [SetRow; 2] {
         let n = self.history().plays.len();
         let sub = if n == 1 { tr("1 song kept").to_string() } else { fill(tr("{n} songs kept"), &[&n.to_string()]) };
-        let r = self.row(c, x, y, w, tr("Erase the listening history"), &sub);
         let armed = self.recap.erase_armed.is_some_and(|t| t.elapsed() < Duration::from_secs(6));
-        let label = if armed { tr("Erase for good?") } else { tr("Erase") };
-        let bw = c.text_width(label, Font::BodyBold) + 32.0;
-        self.pill(c, rect(r.right() - bw, r.y + 13.0, bw, 36.0), label, armed, Hit::Recap("erase"));
-        y += r.h + 1.0;
-        y
+        let erase = SetBtn { danger: armed, ..SetBtn::new(if armed { tr("Erase for good?") } else { tr("Erase") }, Hit::Recap("erase")) };
+        [
+            SetRow::new(
+                tr("Listening history"),
+                tr("The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere."),
+                Ctl::Toggle(Hit::Recap("history"), self.set.history),
+            ),
+            SetRow::new(tr("Erase the listening history"), sub, Ctl::Buttons(vec![erase])),
+        ]
     }
 }
 

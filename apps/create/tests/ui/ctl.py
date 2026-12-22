@@ -25,6 +25,13 @@ class App:
         kw["cmd"] = cmd
         self.f.write(json.dumps(kw) + "\n"); self.f.flush()
         r = json.loads(self.f.readline())
+        # (on a busy PC what the last command opened may not be painted yet)
+        for _ in range(8):
+            if cmd != "click" or r.get("error") != "no such target":
+                break
+            time.sleep(0.1)
+            self.f.write(json.dumps(kw) + "\n"); self.f.flush()
+            r = json.loads(self.f.readline())
         # the window paints between commands: the next click finds what this one opened
         if cmd in ("click", "drag", "key", "type", "open", "template", "preset", "wheel"):
             time.sleep(0.15)

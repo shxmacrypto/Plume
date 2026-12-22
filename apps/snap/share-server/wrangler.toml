@@ -1,0 +1,58 @@
+# Plume Snap sharing: a photo or a video behind a link for 7 days. Workers FREE plan only: read README.md before deploying.
+# Deploy: npx wrangler deploy
+name = "plume-snap"
+main = "src/worker.js"
+compatibility_date = "2025-10-01"
+workers_dev = true
+preview_urls = false
+
+# the addresses are the links people share: nothing is logged
+[observability]
+enabled = false
+
+# the style, the script and the pictures of the page. They are answered without the Worker, so they cost nothing
+[assets]
+directory = "./public"
+
+# one object per shared file (its bytes), and one for the counts and the decisions
+[[durable_objects.bindings]]
+name = "FILES"
+class_name = "SnapFile"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "SnapLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SnapFile", "SnapLedger"]
+
+# every hour: removes what an alarm would have missed
+[triggers]
+crons = ["17 * * * *"]
+
+# per internet address (and per Cloudflare location), counted in memory by Cloudflare and never written down by us
+[[ratelimits]]
+name = "UPLOAD_LIMIT"
+namespace_id = "7401"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "PAGE_LIMIT"
+namespace_id = "7402"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "FILE_LIMIT"
+namespace_id = "7403"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "7404"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "REPORT_LIMIT"
+namespace_id = "7405"
+simple = { limit = 5, period = 60 }

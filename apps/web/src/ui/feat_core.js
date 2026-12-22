@@ -2,9 +2,10 @@
    Chaque module (feat_*.js) s'enregistre dans FX : lignes du menu ⋯, du clic droit sur un onglet, badges
    d'onglet, éléments de la barre, pages internes plume://…, boutons des réglages, petits panneaux (« pop »).
    Tout le JS de l'interface partage une seule portée : noms globaux uniques (préfixe des modules). */
-const FX = { menu: [], ctx: [], tab: [], bar: [], home: [], act: {}, click: {}, set: {}, pages: {}, closed: [] };
+const FX = { menuTop: [], menu: [], ctx: [], tab: [], bar: [], home: [], act: {}, click: {}, set: {}, pages: {}, closed: [] };
 const on = (k) => !!C()[k];
 
+window.menuTop = (x, web) => FX.menuTop.map((f) => f(x, web) || '').join(''); // près de l'étoile ; les autres sous « Plus d'outils »
 window.menuExtra = (x, web) => FX.menu.map((f) => f(x, web) || '').join('');
 window.ctxExtra = (x) => FX.ctx.map((f) => f(x) || '').join('');
 window.tabExtra = (x, narrow) => FX.tab.map((f) => f(x, narrow) || '').join('');
@@ -58,12 +59,16 @@ setMode = function (m, f) {
 };
 
 /* ---------- Petit panneau ancré en haut à droite (mode Lite, QR, minuteur…) ---------- */
-const POP = { html: null, at: null, cls: '', label: '' };
+const POP = { html: null, at: null, cls: '', label: '', role: 'dialog' };
 // o : { at: () => style de placement, cls, label } ; sans o, le panneau est en haut à droite
-window.openPop = (html, o) => { POP.html = html; POP.at = o?.at || null; POP.cls = o?.cls || ''; POP.label = o?.label || ''; if (mode === 'pop') renderPanel(); else setMode('pop', true); };
+window.openPop = (html, o) => { POP.html = html; POP.at = o?.at || null; POP.cls = o?.cls || ''; POP.label = o?.label || ''; POP.role = o?.role || 'dialog'; if (mode === 'pop') renderPanel(); else setMode('pop', true); };
 window.panelHook = (under) => {
-  if (mode === 'pop' && POP.html) { ovSet(under + `<div class="card pop${POP.cls ? ' ' + POP.cls : ''}" role="dialog"${POP.label ? ` aria-label="${esc(POP.label)}"` : ''} style="${POP.at ? POP.at() : 'right:10px;top:6px'}">${POP.html()}</div>`); return true; }
-  if (mode === 'modal' && POP.html) { ovSet(under + `<div class="modal"><div class="card wmodal" role="dialog" aria-modal="true">${POP.html()}</div></div>`); return true; }
+  if (mode === 'pop' && POP.html) { const h = POP.html(), at = POP.at ? POP.at() : 'right:10px;top:6px'; ovSet(under + `<div class="card pop${POP.cls ? ' ' + POP.cls : ''}" role="${POP.role}"${POP.label ? ` aria-label="${esc(POP.label)}"` : ''} style="${at}">${h}</div>`, at + h); return true; }
+  if (mode === 'modal' && POP.html) {
+    const h = POP.html(), l = /<h3[^>]*>([^<]*)/.exec(h) || /aria-label="([^"]*)"/.exec(h); // son titre, sinon son champ
+    ovSet(under + `<div class="modal"><div class="card wmodal" role="dialog" aria-modal="true"${l ? ` aria-label="${l[1].trim()}"` : ''}>${h}</div></div>`, h);
+    return true;
+  }
   return false;
 };
 window.openModal = (html) => { POP.html = html; if (mode === 'modal') renderPanel(); else setMode('modal', true); };
@@ -76,9 +81,3 @@ const fmtMem = (b) => {
 };
 const fmtNum = (n) => Math.round(n).toLocaleString(LANG);
 const sw2 = (on2, attrs, label) => `<button class="sw" role="switch" aria-checked="${!!on2}" ${attrs}${label ? ` aria-label="${esc(label)}"` : ''}></button>`;
-
-/* ---------- Nouvelle page : cartes ajoutées par les modules (statistiques, widgets…) ---------- */
-window.homeHtml = (o) => {
-  const extra = FX.home.map((f) => f(o.x) || '').join('');
-  return `<div class="start${o.wasSeen ? ' seen' : ''}${o.typing ? ' typing' : ''}${o.x.p ? ' priv' : ''}">${o.hero}${o.x.p ? `<p class="privnote">${t('home.privNote')}</p>` : ''}${extra}<h2>${t('home.fav')}</h2>${o.fav}${window.homeFreq ? homeFreq(o) : o.freq}</div>`;
-};

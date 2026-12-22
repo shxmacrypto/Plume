@@ -11,7 +11,7 @@ use super::{
     viz::veil,
 };
 use crate::{art, i18n::tr, library::clock};
-use plume_ui::{Align, Canvas, Color, Font, Rect, icons, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Font, Rect, Role, St, Tone, icons, parts::BTN_H, rect};
 use std::time::Instant;
 
 /// Opening and closing, in seconds.
@@ -465,49 +465,40 @@ impl App {
             if glass {
                 self.glass_pane(c, rect(12.0, 10.0, 132.0, 44.0), 22.0, Pane::Over);
             }
-            self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::NowClose, white);
-            self.icon_btn(c, &ic::BARS, rect(60.0, 14.0, 36.0, 36.0), Hit::NowBackground, if self.viz_style().is_some() { white } else { dim });
+            self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::NowClose, false);
+            self.icon_btn(c, &ic::BARS, rect(60.0, 14.0, 36.0, 36.0), Hit::NowBackground, false);
             let jam = self.now_panel == Some(Panel::Jam) || self.jam.is_some();
             let jr = rect(102.0, 14.0, 36.0, 36.0);
-            if self.now_panel == Some(Panel::Jam) {
-                c.fill_round(jr, 18.0, white.fade(0.2));
-            }
-            self.icon_btn(c, &ic::JAM, jr, Hit::JamBtn, if jam { white } else { dim });
+            self.icon_btn(c, &ic::JAM, jr, Hit::JamBtn, jam);
             self.paint_jam_badge(c, jr, white, Color::hex(0x111111));
             // on the right when nothing is open, over the panel otherwise
             let tabs = [(Panel::Lyrics, tr("Lyrics")), (Panel::Queue, tr("Queue"))];
             // (with them, the way to the stage: the video and the words alone)
-            let stage_w = c.text_width(tr("Stage"), Font::BodyBold) + 52.0;
-            let wide: f32 = tabs.iter().map(|t| c.text_width(t.1, Font::BodyBold) + 38.0).sum::<f32>() + stage_w + 8.0;
+            let stage = Btn::new(tr("Stage")).icon(&ic::MIC);
+            let stage_w = c.btn_w(&stage);
+            let wide: f32 = tabs.iter().map(|t| c.btn_w(&Btn::new(t.1)) + 8.0).sum::<f32>() + stage_w + 8.0;
             // (over a narrow panel, in a long language, they come out to the left rather than under the window's
             // buttons; never on the buttons on the left either)
             let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x).min(w - 156.0 - wide).max(146.0);
-            for (tab, label) in tabs {
-                let tw = c.text_width(label, Font::BodyBold) + 30.0;
-                let r = rect(x, 14.0, tw, 34.0);
-                let active = self.now_panel == Some(tab);
-                let hot = self.hovered(&Hit::NowTab(tab));
-                if glass && !active {
-                    self.glass_pane(c, r, 17.0, Pane::Over);
-                    c.fill_round(r, 17.0, white.fade(if hot { 0.12 } else { 0.0 }));
-                } else {
-                    c.fill_round(r, 17.0, if active { white } else { white.fade(if hot { 0.24 } else { 0.14 }) });
+            let mut tab_btn = |app: &mut App, c: &mut Canvas, b: Btn, on: bool, hit: Hit| {
+                let r = rect(x, 14.0, c.btn_w(&b), BTN_H);
+                x += r.w + 8.0;
+                if glass && !on {
+                    app.glass_pane(c, r, r.h / 2.0, Pane::Over);
                 }
-                c.text(label, r, Font::BodyBold, if active { Color::hex(0x111111) } else { white }, Align::Center);
-                self.hits.add(r, Hit::NowTab(tab));
-                x += tw + 8.0;
+                let b = if on {
+                    b.primary()
+                } else if glass {
+                    b.tone(Tone::Ghost)
+                } else {
+                    b
+                };
+                app.button(c, r, &b, hit);
+            };
+            for (tab, label) in tabs {
+                tab_btn(self, c, Btn::new(label), self.now_panel == Some(tab), Hit::NowTab(tab));
             }
-            let r = rect(x, 14.0, stage_w, 34.0);
-            let hot = self.hovered(&Hit::Stage);
-            if glass {
-                self.glass_pane(c, r, 17.0, Pane::Over);
-                c.fill_round(r, 17.0, white.fade(if hot { 0.12 } else { 0.0 }));
-            } else {
-                c.fill_round(r, 17.0, white.fade(if hot { 0.24 } else { 0.14 }));
-            }
-            c.icon(&ic::MIC, rect(r.x + 12.0, r.y + 9.0, 16.0, 16.0), white);
-            c.text(tr("Stage"), rect(r.x + 32.0, r.y, r.w - 44.0, r.h), Font::BodyBold, white, Align::Center);
-            self.hits.add(r, Hit::Stage);
+            tab_btn(self, c, stage, false, Hit::Stage);
         });
         let Some(t) = cur else {
             draw::text(c, tr("Nothing is playing"), rect(0.0, h / 2.0 - 20.0, w, 40.0), 24.0, 700, white.fade(extra), Align::Center);
@@ -549,11 +540,13 @@ impl App {
                     }
                 }
             }
-            self.hits.add(rect(tx, ty, tw - 50.0, 36.0), Hit::NowTitle);
+            let tr_ = rect(tx, ty, tw - 50.0, 36.0);
+            c.note(tr_, Role::Heading, &t.title, St::default(), &Hit::NowTitle);
+            self.hits.add(tr_, Hit::NowTitle);
             // each artist a link (while two songs cross, their names are only text)
             if titles.len() == 1 {
                 let (song, words) = titles[0].clone();
-                self.artist_links(
+                self.artist_links_tab(
                     c,
                     &song.artist,
                     &song.key,
@@ -565,11 +558,7 @@ impl App {
                 );
             }
             let heart = rect(tx + tw - 40.0, ty + 10.0, 40.0, 40.0);
-            if t.liked {
-                self.icon_fill_btn(c, &ic::HEART, heart, Hit::LikeNow, white);
-            } else {
-                self.icon_btn(c, &ic::HEART, heart, Hit::LikeNow, dim);
-            }
+            self.like_btn(c, heart, Hit::LikeNow, t.liked);
         });
         // progress, controls, volume
         let py = at.ty + 78.0 + slide(controls);
@@ -577,47 +566,24 @@ impl App {
         draw::layer(c, band, controls, |c| {
             let (pos, dur) = self.shown_position();
             let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-            self.slider(c, rect(tx, py, tw, 20.0), v, Hit::Seek, white);
+            self.slider(c, rect(tx, py, tw, 20.0), v, Hit::Seek, white, &format!("{} / {}", clock(pos), clock(dur)));
             c.text(&clock(pos), rect(tx, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Left);
             c.text(&format!("-{}", clock((dur - pos).max(0.0))), rect(tx + tw - 80.0, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Right);
             // compact: the controls take little room over a picture or a video
             let cy = py + 46.0;
-            let on = |b: bool| if b { white } else { dim };
-            self.icon_btn(c, &ic::SHUFFLE, rect(mid - 130.0, cy + 6.0, 36.0, 36.0), Hit::Shuffle, on(self.set.shuffle));
+            self.icon_btn(c, &ic::SHUFFLE, rect(mid - 130.0, cy + 6.0, 36.0, 36.0), Hit::Shuffle, self.set.shuffle);
             self.icon_fill_btn(c, &ic::PREV, rect(mid - 80.0, cy + 2.0, 44.0, 44.0), Hit::Prev, white);
-            let pr = rect(mid - 26.0, cy - 2.0, 52.0, 52.0);
-            let hot = self.hovered(&Hit::PlayPause);
-            let q = squeeze(if hot { pr.inset(-2.0) } else { pr }, self.squish(&Hit::PlayPause));
-            c.fill_round(q, q.h.min(q.w) / 2.0, white);
-            let icon = if self.st.playing && self.loading.is_none() { &ic::PAUSE } else { &ic::PLAY };
-            c.icon_fill(icon, rect(pr.x + 15.0, pr.y + 15.0, 22.0, 22.0), Color::hex(0x111111));
-            self.hits.add(pr, Hit::PlayPause);
+            let busy = self.loading.is_some() || self.st.buffering;
+            self.play_pause(c, rect(mid - 26.0, cy - 2.0, 52.0, 52.0), white, Color::hex(0x111111), busy);
             self.icon_fill_btn(c, &ic::NEXT, rect(mid + 36.0, cy + 2.0, 44.0, 44.0), Hit::Next, white);
-            self.icon_btn(c, &ic::REPEAT, rect(mid + 94.0, cy + 6.0, 36.0, 36.0), Hit::Repeat, on(self.set.repeat > 0));
-            if self.set.repeat == 2 {
-                c.text("1", rect(mid + 117.0, cy + 6.0, 12.0, 12.0), Font::SmallBold, white, Align::Center);
-            }
+            self.repeat_btn(c, rect(mid + 94.0, cy + 6.0, 36.0, 36.0), white);
             let vy = cy + 62.0;
             let vol = self.set.volume;
-            c.icon(if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 96.0, vy + 2.0, 16.0, 16.0), dim);
-            self.hits.add(rect(mid - 102.0, vy - 4.0, 28.0, 28.0), Hit::Mute);
-            self.slider(c, rect(mid - 70.0, vy, 140.0, 20.0), vol, Hit::Volume, white);
+            self.icon_btn(c, if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, rect(mid - 104.0, vy - 5.0, 30.0, 30.0), Hit::Mute, false);
+            self.slider(c, rect(mid - 68.0, vy, 136.0, 20.0), vol, Hit::Volume, white, &format!("{:.0} %", vol * 100.0));
             // "Play on", on the other side of the volume
             let chosen = !self.st.following && self.st.output.is_some();
-            let dr = rect(mid + 74.0, vy - 4.0, 28.0, 28.0);
-            let hot = self.hovered(&Hit::Outputs);
-            c.icon(
-                &ic::DEVICES,
-                rect(dr.x + 6.0, dr.y + 6.0, 16.0, 16.0),
-                if chosen {
-                    self.pal.accent
-                } else if hot {
-                    white
-                } else {
-                    dim
-                },
-            );
-            self.hits.add(dr, Hit::Outputs);
+            self.icon_btn(c, &ic::DEVICES, rect(mid + 74.0, vy - 5.0, 30.0, 30.0), Hit::Outputs, chosen);
         });
         // over the words it passes on its way; a music video playing behind: it fades away once out of the bar
         let gone = vid * if still { 1.0 } else { ramp(travel, 0.15, 0.75) };
@@ -666,7 +632,9 @@ impl App {
         self.lay("queue_title", tr("Now playing"), title, c.text_width(tr("Now playing"), Font::SmallBold));
         if !self.in_jam() {
             let clear = rect(r.right() - 14.0 - cw, y - 2.0, cw, 26.0);
-            c.text(tr("Clear queue"), clear, Font::Small, if self.hovered(&Hit::QueueClear) { ink } else { dim }, Align::Right);
+            let k = c.ease_from(&Hit::QueueClear, 0, 0.0, self.hovered(&Hit::QueueClear) as u8 as f32, 0.13);
+            c.text(tr("Clear queue"), clear, Font::Small, dim.mix(ink, k), Align::Right);
+            c.note(clear, Role::Button, tr("Clear queue"), self.st(&Hit::QueueClear), &Hit::QueueClear);
             self.lay("clear_queue", tr("Clear queue"), clear, c.text_width(tr("Clear queue"), Font::Small));
             self.hits.add(clear, Hit::QueueClear);
         }
@@ -684,8 +652,14 @@ impl App {
         self.qs.scroll = self.qs.scroll.clamp(0.0, self.qs.max);
         let list = rect(r.x, y, r.w, (r.bottom() - y).max(0.0));
         c.clip(list);
+        // Tab stops on the song picked when it is in view, else on the first one whole in view
+        let scroll = self.qs.scroll;
+        let row_y = |i: usize| y + (i - start - 1) as f32 * QROW - scroll;
+        let seen = |i: usize| row_y(i) >= y - 2.0 && row_y(i) + QROW <= r.bottom() + 8.0;
+        let picked = self.qs.sel.filter(|s| *s > start && *s < keys.len() && seen(*s));
+        self.qs.stop = picked.or_else(|| (start + 1..keys.len()).find(|i| seen(*i)));
         for (i, k) in keys.iter().enumerate().skip(start + 1) {
-            let ry = y + (i - start - 1) as f32 * QROW - self.qs.scroll;
+            let ry = row_y(i);
             if ry > r.bottom() {
                 break;
             }
@@ -710,10 +684,16 @@ impl App {
         let current = i == self.qpos;
         let hot = self.hovered(&hit) || self.hovered(&Hit::QueueRemove(i)) || self.link_hovered(k);
         let dragged = matches!(&self.drag, Some(super::Drag::Queue(d, _, dk)) if super::queue::find_entry(&self.queue, *d, dk) == Some(i));
-        if self.qs.sel == Some(i) && !current {
-            c.fill_round(row, 8.0, ink.fade(0.14));
-        } else if hot && self.drag.is_none() {
-            c.fill_round(row, 8.0, ink.fade(0.08));
+        let name = if t.artist.is_empty() { t.title.clone() } else { format!("{}, {}", t.title, t.artist) };
+        let st = St { hot: hot && self.drag.is_none(), ..St::default() }.on(self.qs.sel == Some(i) && !current);
+        if current {
+            // (the song playing: read, no key does anything to it)
+            c.note(row, Role::Text, &name, St::default(), &hit);
+            if st.hot {
+                c.fill_round(row, 9.0, ink.fade(0.08));
+            }
+        } else {
+            c.list_row(row, &name, st, self.qs.stop == Some(i), &hit);
         }
         let src = art::source(&t);
         self.cover(c, src.as_deref(), rect(row.x + 8.0, row.y + 8.0, 40.0, 40.0), 5.0, 96);
@@ -721,13 +701,13 @@ impl App {
             &t.title,
             rect(row.x + 60.0, row.y + 8.0, row.w - 110.0, 22.0),
             Font::BodyBold,
-            if current { p.accent.mix(Color::hex(0xffffff), if big { 0.4 } else { 0.0 }) } else { ink },
+            if current { if big { p.accent.mix(Color::hex(0xffffff), 0.4) } else { p.accent } } else { ink },
             Align::Left,
         );
         self.hits.add(row, hit);
         self.artist_links(c, &t.artist, k, rect(row.x + 60.0, row.y + 29.0, row.w - 110.0, 20.0), Font::Small, dim, ink, Align::Left);
         if !current && hot && self.drag.is_none() {
-            self.icon_btn(c, &icons::CLOSE, rect(row.right() - 38.0, row.y + 14.0, 28.0, 28.0), Hit::QueueRemove(i), dim);
+            self.icon_btn(c, &icons::CLOSE, rect(row.right() - 38.0, row.y + 14.0, 28.0, 28.0), Hit::QueueRemove(i), false);
         }
         if dragged {
             c.fill_round(row, 8.0, (if big { Color::hex(0) } else { p.bg }).fade(0.55));

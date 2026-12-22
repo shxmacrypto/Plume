@@ -159,6 +159,9 @@ os.makedirs(data)
 cfg = {"onboarded": True, "lang": "en", "theme": "dark", "defAsk": False, "restore": False, "mode": "full", "updAuto": False,
        "dlAsk": False, "hello": False, "hibp": False}
 open(os.path.join(data, "plume.json"), "w", encoding="utf-8").write(json.dumps({"cfg": cfg}))
+# uBlock Origin Lite (src/ubol.rs) counts as already decided here: otherwise any build would download it from GitHub
+os.makedirs(os.path.join(data, "extensions"), exist_ok=True)
+open(os.path.join(data, "extensions", "ubol.json"), "w", encoding="utf-8").write('{"done": true, "auto": false}')
 rules = "MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE 127.0.0.2"
 env = dict(os.environ, LOCALAPPDATA=os.path.join(ROOT, "local"), APPDATA=os.path.join(ROOT, "roaming"), PLUME_SETUP_SANDBOX="1",
            PLUME_SUITE_LANG="en", PLUME_UPDATE_FEED="http://127.0.0.1:48239/latest.json",
@@ -170,6 +173,13 @@ proc = subprocess.Popen([os.path.join(app, "plume.exe")], env=env, startupinfo=s
 log("plume pid", proc.pid, "exe", EXE)
 
 
+def loop_window(h):
+    """The event loop's own hidden window (0 x 0, yet 'visible'): closed, Plume would never end."""
+    c = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(h, c, 64)
+    return c.value == "Tao Thread Event Target"
+
+
 def windows_of(pid):
     found = []
 
@@ -177,7 +187,7 @@ def windows_of(pid):
     def each(h, _):
         p = wintypes.DWORD()
         user32.GetWindowThreadProcessId(h, ctypes.byref(p))
-        if p.value == pid and user32.IsWindowVisible(h):
+        if p.value == pid and user32.IsWindowVisible(h) and not loop_window(h):
             found.append(h)
         return True
 

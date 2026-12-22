@@ -51,6 +51,8 @@ pub struct Live {
     pub plan: String,
     pub plan_guid: String,
     pub gpus: Vec<Gpu>,
+    /// The screens and the memory, now and at best (every 10 seconds).
+    pub rates: crate::slower::Rates,
     pub samples: u64,
     /// Processor load, % (all cores).
     pub cpu_pct: Option<f32>,
@@ -67,6 +69,7 @@ pub const HISTORY: usize = 120;
 pub struct History {
     pub cpu_pct: Vec<f32>,
     pub cpu_mhz: Vec<f32>,
+    pub mem_pct: Vec<f32>,
     pub gpu_pct: Vec<f32>,
     pub gpu_mhz: Vec<f32>,
     pub gpu_temp: Vec<f32>,
@@ -84,6 +87,7 @@ impl History {
     pub fn add(&mut self, l: &Live) {
         Self::push(&mut self.cpu_pct, l.cpu_pct.map(f64::from));
         Self::push(&mut self.cpu_mhz, l.cpu_mhz.map(f64::from));
+        Self::push(&mut self.mem_pct, (l.mem_total > 0).then(|| f64::from(l.mem_pct())));
         let t = l.tel.unwrap_or_default();
         Self::push(&mut self.gpu_pct, t.usage_pct);
         Self::push(&mut self.gpu_mhz, t.core_mhz);
@@ -354,10 +358,10 @@ pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control
             }
             live.card = c.card.lock().map(|g| g.clone()).unwrap_or_default();
             live.tel = if live.card.is_empty() { None } else { be.gpu_telemetry(&live.card) };
-            let snapshot = live.clone();
-            live.hist.add(&snapshot);
             live.timer = timer_resolution();
             (live.mem_used, live.mem_total) = memory();
+            let snapshot = live.clone();
+            live.hist.add(&snapshot);
             (live.plan_guid, live.plan) = plan(&be);
             if tick.is_multiple_of(2) {
                 let nv = nvml.as_ref().map(Nvml::read).unwrap_or_default();
@@ -370,6 +374,9 @@ pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control
                             .map_or_else(|| Gpu { name: n.clone(), ..Default::default() }, |g| Gpu { name: n.clone(), ..g })
                     })
                     .collect();
+            }
+            if tick.is_multiple_of(10) {
+                live.rates = be.rates();
             }
             live.samples += 1;
             tick += 1;

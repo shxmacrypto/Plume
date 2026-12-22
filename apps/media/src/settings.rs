@@ -56,6 +56,8 @@ pub struct Settings {
     pub volume: f32,
     pub muted: bool,
     pub info_open: bool,
+    /// The strip of thumbnails under a photo.
+    pub strip: bool,
     /// Subtitles found next to a video are shown.
     pub subtitles: bool,
     /// Folders pinned to the sidebar, in their order.
@@ -140,6 +142,7 @@ impl Default for Settings {
             volume: 0.8,
             muted: false,
             info_open: false,
+            strip: true,
             subtitles: true,
             pins: vec![],
         }

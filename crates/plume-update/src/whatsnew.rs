@@ -47,7 +47,7 @@ pub fn clean_version(tag: &str) -> Option<String> {
     ((2..=4).contains(&parts.len()) && parts.iter().all(ok)).then(|| v.to_string())
 }
 
-/// Le nom d'une image : minuscules, chiffres, tirets, une seule extension (.png, .jpg ou .jpeg). Pas de dossier, pas
+/// Le nom d'une image : minuscules, chiffres, tirets (- et _), une seule extension (.png, .jpg ou .jpeg). Pas de dossier, pas
 /// d'adresse. (Pas de WebP : selon le PC, Windows ne le lit qu'avec une extension du Store.)
 pub fn picture_name(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else { return false };

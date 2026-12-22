@@ -209,7 +209,7 @@ pub fn take_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Res
     write_json(&tmp.join("snapshot.json"), &m)?;
     std::fs::write(tmp.join("README.txt"), readme(&m, dir.file_name().unwrap_or_default().to_string_lossy().as_ref()))?;
     std::fs::rename(&tmp, &dir)?;
-    prune(root);
+    prune(root, &dir);
     Ok(dir)
 }
 
@@ -268,10 +268,11 @@ fn readme(m: &Manifest, name: &str) -> String {
     )
 }
 
-/// Only the newest KEEP snapshots stay on this PC.
-fn prune(root: &Path) {
-    let list = list_in(root);
-    for (dir, _) in list.into_iter().skip(KEEP) {
+/// Only the newest KEEP snapshots stay on this PC, and always the one just made (`new`: the clock may have been set back
+/// since the others).
+fn prune(root: &Path, new: &Path) {
+    let others = list_in(root).into_iter().filter(|(d, _)| d != new);
+    for (dir, _) in others.skip(KEEP - 1) {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -316,6 +317,11 @@ pub enum Change {
         val: u32,
     },
     Active(String),
+    /// A power plan Plume Boost made since: it was not there.
+    Remove {
+        plan: String,
+        name: String,
+    },
     Attrib {
         setting: String,
         val: u32,
@@ -353,6 +359,9 @@ impl Change {
                 if *ac { crate::i18n::tr("plugged in") } else { crate::i18n::tr("on battery") }
             ),
             Change::Active(g) => format!("{}: {g}", crate::i18n::tr("Active power plan")),
+            Change::Remove { name, .. } => {
+                format!("{} \"{name}\"", tf("Power plan made by Plume Boost, removed:", "Mode d'alimentation créé par Plume Boost, supprimé :"))
+            }
             Change::Attrib { setting, val } => format!(
                 "{}: {}",
                 crate::engine::setting_name(setting),
@@ -372,8 +381,9 @@ fn same_value(now: Option<&Raw>, want: &Raw) -> bool {
     }
 }
 
-/// What restoring this snapshot would change on the PC now (nothing is changed).
-pub fn plan(be: &Shared, dir: &Path) -> Result<Vec<Change>, String> {
+/// What restoring this snapshot would change on the PC now (nothing is changed). `made`: the power plans Plume Boost
+/// made that are still there (see [`crate::engine::Engine::made_plans`]).
+pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, String> {
     let mut out = Vec::new();
     let reg = std::fs::read(dir.join("registry.reg")).map_err(|e| e.to_string())?;
     for k in regfile::parse_bytes(&reg) {
@@ -412,6 +422,11 @@ pub fn plan(be: &Shared, dir: &Path) -> Result<Vec<Change>, String> {
         if !p.active.is_empty() && be.active_plan().as_deref() != Some(p.active.as_str()) {
             out.push(Change::Active(p.active.clone()));
         }
+        if !p.plans.is_empty() {
+            for x in plans_now.iter().filter(|x| made.contains(&x.guid) && !p.plans.iter().any(|ps| ps.guid == x.guid)) {
+                out.push(Change::Remove { plan: x.guid.clone(), name: x.name.clone() });
+            }
+        }
         for (s, a) in &p.attribs {
             if be.power_attrib(guids::SUB_PROCESSOR, s) != Some(*a) {
                 out.push(Change::Attrib { setting: s.clone(), val: *a });
@@ -444,7 +459,8 @@ pub fn plan(be: &Shared, dir: &Path) -> Result<Vec<Change>, String> {
 fn vet(c: Change) -> Change {
     use crate::engine::{is_guid, managed_power, managed_reg, managed_service, managed_start};
     let ok = match &c {
-        Change::Reg { hive, path, name, .. } => managed_reg(*hive, path, name),
+        // a value only with a registry type Windows defines (REG_NONE 0 … REG_QWORD 11), like the undo log
+        Change::Reg { hive, path, name, raw } => managed_reg(*hive, path, name) && raw.as_ref().is_none_or(|r| r.ty <= 11),
         // only the plan's own export, in the snapshot folder itself
         Change::Import { plan, file, .. } => {
             is_guid(plan)
@@ -454,6 +470,7 @@ fn vet(c: Change) -> Change {
         }
         Change::Power { plan, setting, .. } => is_guid(plan) && managed_power(setting, false),
         Change::Active(g) => is_guid(g),
+        Change::Remove { plan, .. } => is_guid(plan) && ![guids::BALANCED, guids::HIGH, guids::POWER_SAVER, guids::ULTIMATE].contains(&plan.as_str()),
         Change::Attrib { setting, val } => managed_power(setting, true) && *val <= 2,
         Change::Service { name, start } => managed_service(name) && managed_start(*start),
         Change::Gpu { .. } | Change::Refused(_) => true,
@@ -471,13 +488,14 @@ fn vet(c: Change) -> Change {
 }
 
 /// Makes the changes; returns those that failed. A plan is imported before its settings, the active plan is set
-/// after them.
+/// after them, and the plans to remove go last. A graphics card that refuses a part of its settings gets back what it had.
 pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> {
     let mut fails = Vec::new();
     let mut order: Vec<&Change> = changes.iter().collect();
     order.sort_by_key(|c| match c {
         Change::Import { .. } => 0,
         Change::Active(_) => 2,
+        Change::Remove { .. } => 3,
         _ => 1,
     });
     for c in order {
@@ -489,7 +507,15 @@ pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> {
             Change::Active(g) => be.set_active_plan(g),
             Change::Attrib { setting, val } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *val),
             Change::Service { name, start } => be.set_service_start(name, *start),
-            Change::Gpu { card, tuning, .. } => be.gpu_set(card, tuning),
+            Change::Remove { plan, .. } => be.delete_plan(plan),
+            Change::Gpu { card, tuning, .. } => {
+                let before = be.gpu_get(card);
+                be.gpu_set(card, tuning).inspect_err(|_| {
+                    if let Some(b) = before.filter(|b| be.gpu_get(card).as_ref() != Some(b)) {
+                        let _ = be.gpu_set(card, &b);
+                    }
+                })
+            }
             Change::Refused(_) => Err(Fail::Other(crate::engine::refused_text().to_string())),
         };
         if let Err(f) = r {
@@ -534,7 +560,7 @@ mod tests {
             &std::fs::read(snap.join("registry.reg")).unwrap()[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>(),
         );
         assert!(reg.contains("[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm]") && reg.contains("=-"), "absent values are written as removals");
-        assert!(plan(&be, &snap).unwrap().is_empty(), "nothing differs right after");
+        assert!(plan(&be, &snap, &[]).unwrap().is_empty(), "nothing differs right after");
 
         // change things through the engine (tweaks, processor, card), then restore
         let mut e = Engine::new(be.clone(), None);
@@ -546,13 +572,13 @@ mod tests {
         t.fan = crate::gpu::Fan::Fixed(60);
         e.set_gpu("nvidia-1-rtx4070", &t).unwrap();
         be.set_power_attrib(guids::SUB_PROCESSOR, guids::EPP, 0).unwrap();
-        let changes = plan(&be, &snap).unwrap();
+        let changes = plan(&be, &snap, &[]).unwrap();
         assert!(changes.iter().any(|c| matches!(c, Change::Active(_))));
         assert!(changes.iter().any(|c| matches!(c, Change::Gpu { .. })));
         assert!(changes.iter().any(|c| matches!(c, Change::Service { .. })));
         assert!(changes.iter().any(|c| c.needs_admin()));
         assert!(apply(&be, &changes).is_empty());
-        assert!(plan(&be, &snap).unwrap().is_empty(), "everything is as in the snapshot");
+        assert!(plan(&be, &snap, &[]).unwrap().is_empty(), "everything is as in the snapshot");
         let end = fake.snapshot();
         assert_eq!((end.active.clone(), end.reg.clone(), end.services.clone(), end.attribs.clone()), (start.active, start.reg, start.services, start.attribs));
         assert_eq!(end.gpus[0].now, start.gpus[0].now);
@@ -565,11 +591,12 @@ mod tests {
         let be: Shared = fake.clone();
         let root = dir("import");
         // a plan that exists at snapshot time, then is deleted
-        let g = be.duplicate_plan(guids::HIGH).unwrap();
+        let g = "00000000-0000-4000-8000-00000000000a".to_string();
+        be.duplicate_plan(guids::HIGH, &g).unwrap();
         be.power_set(&g, guids::SUB_PROCESSOR, guids::PROC_MAX, true, 90).unwrap();
         let snap = take_in(&be, &root, Why::Processor, "").unwrap();
         be.delete_plan(&g).unwrap();
-        let changes = plan(&be, &snap).unwrap();
+        let changes = plan(&be, &snap, &[]).unwrap();
         assert!(matches!(changes[0], Change::Import { .. }) || changes.iter().any(|c| matches!(c, Change::Import { .. })));
         assert!(apply(&be, &changes).is_empty());
         assert_eq!(be.power_get(&g, guids::SUB_PROCESSOR, guids::PROC_MAX, true), Some(90));
@@ -606,7 +633,7 @@ mod tests {
         power.attribs.insert("00000000-0000-0000-0000-000000000000".into(), 0);
         write_json(&snap.join("power.json"), &power).unwrap();
 
-        let changes = plan(&be, &snap).unwrap();
+        let changes = plan(&be, &snap, &[]).unwrap();
         let fails = apply(&be, &changes);
         let s = fake.snapshot();
         let bad: Vec<&String> = s
@@ -622,7 +649,64 @@ mod tests {
         assert_eq!(fails.len(), 4, "{fails:?}");
         // what Plume Boost saves itself still restores
         be.set_service_start("SysMain", 4).unwrap();
-        assert!(plan(&be, &snap).unwrap().iter().any(|c| matches!(c, Change::Service { name, start: 2 } if name == "SysMain")));
+        assert!(plan(&be, &snap, &[]).unwrap().iter().any(|c| matches!(c, Change::Service { name, start: 2 } if name == "SysMain")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A managed value saved with a type Windows doesn't define is refused, as the undo log refuses it.
+    #[test]
+    fn a_value_of_an_unknown_type_is_refused() {
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let be: Shared = fake.clone();
+        let root = dir("rawtype");
+        let snap = take_in(&be, &root, Why::Apply, "").unwrap();
+        let mut keys = regfile::parse_bytes(&std::fs::read(snap.join("registry.reg")).unwrap());
+        let k = keys.iter_mut().find(|k| k.path.eq_ignore_ascii_case(r"SOFTWARE\Microsoft\Windows\Dwm")).unwrap();
+        k.lines = vec![Line::Set(Raw { name: "OverlayTestMode".into(), ty: 0x20, data: vec![5, 0, 0, 0] })];
+        std::fs::write(snap.join("registry.reg"), regfile::bytes(&keys)).unwrap();
+        let changes = plan(&be, &snap, &[]).unwrap();
+        assert!(changes.iter().any(|c| matches!(c, Change::Refused(w) if w.contains("OverlayTestMode"))), "{changes:?}");
+        assert!(!changes.iter().any(|c| matches!(c, Change::Reg { name, .. } if name == "OverlayTestMode")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Plume Boost made a copy of a hidden plan after the snapshot: restoring the snapshot takes it away, and only it.
+    #[test]
+    fn the_plan_copies_made_since_go() {
+        let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+        let be: Shared = fake.clone();
+        let root = dir("copies");
+        let snap = take_in(&be, &root, Why::Apply, "").unwrap();
+        let mut e = Engine::new(be.clone(), None);
+        assert!(e.apply(&["plan_ultimate"]).failed.is_empty());
+        let theirs = "11111111-2222-3333-4444-555555555555";
+        be.duplicate_plan(guids::HIGH, theirs).unwrap();
+        assert_eq!(be.plans().len(), 4);
+        let changes = plan(&be, &snap, &e.made_plans()).unwrap();
+        assert!(changes.iter().any(|c| matches!(c, Change::Remove { name, .. } if name == "Ultimate Performance")), "{changes:?}");
+        assert_eq!(apply(&be, &changes), []);
+        assert_eq!(be.active_plan().as_deref(), Some(guids::BALANCED));
+        assert!(be.plans().iter().any(|p| p.guid == theirs), "a plan the person made stays");
+        assert_eq!(be.plans().len(), 3);
+        // the undo list still says a copy was made: nothing more to delete
+        assert_eq!(e.undo_all(), []);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The clock is set back a year when 60 snapshots are there: the one just made is not the one thrown away.
+    #[test]
+    fn a_clock_set_back_does_not_lose_the_new_snapshot() {
+        let be: Shared = Arc::new(Fake::memory(State::default()));
+        let root = dir("clock");
+        for _ in 0..KEEP {
+            let d = take_in(&be, &root, Why::Gpu, "").unwrap();
+            let mut m: Manifest = read_json(&d.join("snapshot.json")).unwrap();
+            m.time += 365 * 86_400;
+            write_json(&d.join("snapshot.json"), &m).unwrap();
+        }
+        let new = take_in(&be, &root, Why::Apply, "").unwrap();
+        assert!(new.join("registry.reg").is_file());
+        assert_eq!(list_in(&root).len(), KEEP);
         let _ = std::fs::remove_dir_all(&root);
     }
 

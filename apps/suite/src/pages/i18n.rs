@@ -87,6 +87,11 @@ pub fn tr(en: &'static str) -> &'static str {
         "Theme" => "Thème",
         "Glass" => "Verre",
         "Glass in every app" => "Du verre dans toutes les applis",
+        "Feather at startup" => "Plume au démarrage",
+        "A feather appears for a moment in the middle of the screen when Plume Suite starts." => {
+            "Une plume apparaît un instant au milieu de l'écran quand Plume Suite démarre."
+        }
+        "Show the feather" => "Afficher la plume",
         "Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card." => {
             "Des panneaux de verre dépoli sur un fond doux à la couleur de chaque appli, dans toutes les applis Plume. Cela demande un peu plus à la carte graphique."
         }
@@ -102,6 +107,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Purple" => "Violet",
         "Pink" => "Rose",
         "Red" => "Rouge",
+        "Orange" => "Orange",
+        "Indigo" => "Indigo",
+        "Graphite" => "Graphite",
         "Amber" => "Ambre",
         "Green" => "Vert",
         "Teal" => "Bleu canard",
@@ -118,8 +126,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Back to the defaults" => "Revenir aux réglages par défaut",
         // Startup and shortcuts (autostart.rs)
         "Starts with Windows" => "Démarre avec Windows",
-        "These apps start by themselves when you sign in to Windows. Each switch does the same as the one in the app." => {
-            "Ces applis démarrent toutes seules quand vous ouvrez votre session Windows. Chaque interrupteur fait la même chose que celui de l'appli."
+        "Choose which apps start when you sign in to Windows; what you turn off in Windows' settings shows as off here too." => {
+            "Choisissez les applis qui démarrent à l'ouverture de votre session Windows ; ce que vous désactivez dans les paramètres de Windows apparaît aussi désactivé ici."
         }
         "Shows what is new after an update, and tells you when one is out." => "Montre les nouveautés après une mise à jour, et prévient quand il y en a une.",
         "Gives Win+E to Plume FEx while folders open in it. Change it in Plume FEx." => {
@@ -145,6 +153,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Opens the search box" => "Ouvre la zone de recherche",
         "Types the password of the app in front" => "Tape le mot de passe de l'appli qui est devant",
         "Opens the clipboard history" => "Ouvre l'historique du presse-papiers",
+        "Captures an area of the screen" => "Capture une zone de l'écran",
         "Makes a new sticky pad" => "Crée une nouvelle note autocollante",
         "Conflict" => "Conflit",
         "{apps} uses the same keys. Only the first app opened gets them." => "{apps} utilise les mêmes touches. Seule la première appli ouverte les obtient.",
@@ -233,6 +242,32 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "Opening…" => "Ouverture…",
         "Close" => "Fermer",
+        // the result of an update, app after app (outcome.rs)
+        "Updated: {apps}." => "Mises à jour : {apps}.",
+        "Not updated: {apps}." => "Pas mises à jour : {apps}.",
+        "They keep the version they had, and still work." => "Elles gardent la version qu'elles avaient et marchent toujours.",
+        "another program is using it" => "un autre programme l'utilise",
+        "not enough free space on the disk" => "pas assez de place libre sur le disque",
+        "the installer is damaged" => "le programme d'installation est abîmé",
+        "Windows refused" => "Windows a refusé",
+        "another installer is running" => "une autre installation est en cours",
+        "The last update was interrupted." => "La dernière mise à jour a été interrompue.",
+        "Your apps still work. Finishing it gives each one its new version, without a download." => {
+            "Vos applis marchent toujours. La terminer donne à chacune sa nouvelle version, sans téléchargement."
+        }
+        "Finish the update" => "Terminer la mise à jour",
+        // the weekly copy of the settings, and updates without a click
+        "A copy of your settings every week" => "Une copie de vos réglages chaque semaine",
+        "Kept on this PC only, the last 4. It holds the settings of your apps (not Plume Web's nor Plume Viewer's), without passwords, messages or files." => {
+            "Gardée sur ce PC seulement, les 4 dernières. Elle contient les réglages de vos applis (sauf ceux de Plume Web et de Plume Viewer), sans mots de passe, messages ni fichiers."
+        }
+        "Save my settings every week" => "Enregistrer mes réglages chaque semaine",
+        "Open a copy to bring its settings back:" => "Ouvrez une copie pour retrouver ses réglages :",
+        "Its settings only" => "Ses réglages seulement",
+        "Install updates by itself" => "Installer les mises à jour toute seule",
+        "When Windows starts and no Plume app is open. Each update is checked before it is installed. Turned off, Plume Suite only tells you about it." => {
+            "Au démarrage de Windows, quand aucune appli Plume n'est ouverte. Chaque mise à jour est vérifiée avant d'être installée. Désactivé, Plume Suite vous prévient seulement."
+        }
         "From {pc}, {date}, Plume {version}." => "Depuis {pc}, le {date}, Plume {version}.",
         "Protected by a password." => "Protégé par un mot de passe.",
         "Not installed on this PC: its data is restored anyway. Install it to use it." => {
@@ -277,6 +312,10 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "Pinned folders, recent places, saved servers and settings" => "Dossiers épinglés, emplacements récents, serveurs enregistrés et réglages",
         "Your accounts (without their passwords), signatures and settings" => "Vos comptes (sans leurs mots de passe), signatures et réglages",
+        "Your settings, shortcuts included" => "Vos réglages, raccourcis compris",
+        "Not your captures: the saved ones are in your Pictures folder, the others stay on this PC" => {
+            "Pas vos captures : celles que vous avez enregistrées sont dans votre dossier Images, les autres restent sur ce PC"
+        }
         "Your settings" => "Vos réglages",
         "Not its settings: they stay with this PC's Viewer ID" => "Pas ses réglages : ils restent avec l'identifiant Viewer de ce PC",
         "Your playlists, likes, play history, kept lyrics and settings" => "Vos playlists, j'aime, historique d'écoute, paroles gardées et réglages",
@@ -385,8 +424,8 @@ pub fn tr(en: &'static str) -> &'static str {
             "La copie de la version {v} a changé depuis qu'elle a été gardée : elle n'a pas été lancée."
         }
         "Go back to {v}" => "Revenir à la {v}",
-        "Go back to version {v}?\n\nEvery Plume app goes back to version {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual." => {
-            "Revenir à la version {v} ?\n\nToutes les applis Plume reviennent à la version {v}, et Plume Suite redémarre. Vos données restent sur ce PC. Ce que la version {w} a écrit est en principe encore lu par la version {v}, mais ce n'est pas garanti.\n\nLa version {w} est alors ignorée, comme avec « Ignorer cette version » : elle ne s'ouvre plus d'elle-même, mais le bouton de mise à jour la propose toujours, et toute version plus récente est proposée comme d'habitude."
+        "Go back to version {v}?\n\nEvery Plume app goes back to the version it had in Plume Suite {v}, and Plume Suite restarts. Your data stays on this PC. What version {w} wrote is normally still read by version {v}, but this is not guaranteed.\n\nVersion {w} is then skipped, as with \"Skip this version\": it does not open by itself again, but the update button still offers it, and any newer version is offered as usual." => {
+            "Revenir à la version {v} ?\n\nChaque appli Plume revient à la version qu'elle avait dans Plume Suite {v}, et Plume Suite redémarre. Vos données restent sur ce PC. Ce que la version {w} a écrit est en principe encore lu par la version {v}, mais ce n'est pas garanti.\n\nLa version {w} est alors ignorée, comme avec « Ignorer cette version » : elle ne s'ouvre plus d'elle-même, mais le bouton de mise à jour la propose toujours, et toute version plus récente est proposée comme d'habitude."
         }
         "Going back…" => "Retour en arrière…",
         "Back to version {v}." => "Revenu à la version {v}.",
@@ -450,6 +489,74 @@ pub fn tr(en: &'static str) -> &'static str {
         "Restarting…" => "Relance…",
         "To finish the update, close {app} and open it again." => "Pour finir la mise à jour, fermez {app} et rouvrez-la.",
         "To finish the update, close these apps and open them again: {apps}." => "Pour finir la mise à jour, fermez ces applis et rouvrez-les : {apps}.",
+        // the tools an app needs, fetched after its install (tools.rs)
+        "Getting {tool}… {p} %" => "Téléchargement de {tool}… {p} %",
+        "Getting {tool}…" => "Téléchargement de {tool}…",
+        "You can already open {app}." => "Vous pouvez déjà ouvrir {app}.",
+        "{app} needs {tools} (about {n} MB). You are on a metered connection: download now?" => {
+            "{app} a besoin de {tools} (environ {n} Mo). Votre connexion est limitée : télécharger maintenant ?"
+        }
+        "Download" => "Télécharger",
+        "{tools}: not downloaded yet." => "{tools} : téléchargement non terminé.",
+        "{tools}: download failed ({why})." => "{tools} : échec du téléchargement ({why}).",
+        "connection problem" => "problème de connexion",
+        "the file was not the expected one" => "le fichier n'était pas celui attendu",
+        "the disk is full or cannot be written" => "disque plein ou impossible d'y écrire",
+        "something went wrong" => "une erreur s'est produite",
+        "{app} will fetch what it needs when you use it." => "{app} téléchargera ce qu'il lui faut au besoin.",
+        "{app} is ready: everything it needs is installed." => "{app} est prête : tout ce qu'il lui faut est installé.",
+        // each app's own version (versions.rs, Repair)
+        "{v} available" => "{v} disponible",
+        "Update" => "Mettre à jour",
+        "Updating…" => "Mise à jour…",
+        "New versions: {apps}. Open apps take theirs when you restart them." => {
+            "Nouvelles versions : {apps}. Les applis ouvertes prennent la leur à leur redémarrage."
+        }
+        "Your apps stay as they are: only Plume Suite itself is updated." => "Vos applis restent telles quelles : seule Plume Suite est mise à jour.",
+        "Update available: see the Apps tab" => "Mise à jour disponible : voir l'onglet Applis",
+        // the Apps page (list.rs): its groups, its search, what each app is
+        "Every day" => "Au quotidien",
+        "Files" => "Fichiers",
+        "Sound and pictures" => "Son et images",
+        "The PC" => "Le PC",
+        "Install all" => "Tout installer",
+        "Waiting…" => "En attente…",
+        "Find an app" => "Trouver une appli",
+        "No app matches" => "Aucune appli trouvée",
+        "Try another word: what the app does works too." => "Essayez un autre mot : ce que fait l'appli marche aussi.",
+        "Web browser" => "Navigateur web",
+        "File explorer" => "Explorateur de fichiers",
+        "All your mail" => "Tous vos e-mails",
+        "This PC from a phone" => "Ce PC depuis un téléphone",
+        "Music and lyrics" => "Musique et paroles",
+        "Send to your phone" => "Envoyer au téléphone",
+        "Find and open anything" => "Tout trouver et ouvrir",
+        "Encrypted vault" => "Coffre chiffré",
+        "Photos and videos" => "Photos et vidéos",
+        "What slows the PC" => "Ce qui ralentit le PC",
+        "Free up space" => "Libérer de la place",
+        "Automatic backups" => "Copies automatiques",
+        "Clipboard history" => "Historique des copies",
+        "Read, sign, merge" => "Lire, signer, fusionner",
+        "Agenda and reminders" => "Agenda et rappels",
+        "Change file formats" => "Changer de format",
+        "Notes and sticky pads" => "Notes et pense-bêtes",
+        "Video editing" => "Montage vidéo",
+        "Photo editing, design" => "Retouche et création",
+        "Screenshots and video" => "Captures et vidéos",
+        "A faster Windows" => "Un Windows plus rapide",
+        // the pages, the sidebar and the video's buttons (2.0.0)
+        "On top of Windows' display scale." => "En plus de l'échelle d'affichage de Windows.",
+        "Frosted glass over a soft coloured background. It asks a little more of the graphics card." => {
+            "Du verre dépoli sur un fond doux et coloré. Il demande un peu plus à la carte graphique."
+        }
+        "Effects" => "Effets",
+        "Open a window at sign-in" => "Ouvrent une fenêtre au démarrage",
+        "A quiet day" => "Une journée calme",
+        "Songs, events and backups show here as they come." => "Chansons, événements et sauvegardes s'affichent ici.",
+        "Pause" => "Pause",
+        "Sound" => "Son",
+        "Large view" => "Vue agrandie",
         _ => en,
     }
 }

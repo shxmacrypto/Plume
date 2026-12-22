@@ -1,15 +1,26 @@
 //! Time zones through Windows: events are stored as UTC instants with the TZID they were written in, and shown
 //! in the PC's zone. Calendars from elsewhere name their zones the IANA way ("Europe/Paris"), Outlook the Windows
-//! way ("Romance Standard Time"): both are understood, through the table below for the common IANA names.
+//! way ("Romance Standard Time"): both are understood, through the table below for the common IANA names and Windows'
+//! own list (`icu.dll`) for all the others. A zone only described in a file (VTIMEZONE) is the Windows zone that
+//! changes its clocks at the same moments (`like`).
 
 use crate::date::{DAY, Date, Wall};
-use std::{collections::HashMap, sync::Mutex};
-use windows::Win32::{
-    Foundation::SYSTEMTIME,
-    System::Time::{
-        DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation, GetDynamicTimeZoneInformation, GetTimeZoneInformationForYear,
-        SystemTimeToTzSpecificLocalTimeEx, TIME_ZONE_INFORMATION, TzSpecificLocalTimeToSystemTimeEx,
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+};
+use windows::{
+    Win32::{
+        Foundation::SYSTEMTIME,
+        System::{
+            LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
+            Time::{
+                DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation, GetDynamicTimeZoneInformation, GetTimeZoneInformationForYear,
+                SystemTimeToTzSpecificLocalTimeEx, TIME_ZONE_INFORMATION, TzSpecificLocalTimeToSystemTimeEx,
+            },
+        },
     },
+    core::{s, w},
 };
 
 #[derive(Clone)]
@@ -72,6 +83,8 @@ const IANA: &[(&str, &str)] = &[
     ("Europe/Prague", "Central Europe Standard Time"),
     ("Europe/Budapest", "Central Europe Standard Time"),
     ("Europe/Belgrade", "Central Europe Standard Time"),
+    ("Europe/Bratislava", "Central Europe Standard Time"),
+    ("Europe/Ljubljana", "Central Europe Standard Time"),
     ("Europe/Warsaw", "Central European Standard Time"),
     ("Europe/Zagreb", "Central European Standard Time"),
     ("Europe/London", "GMT Standard Time"),
@@ -83,6 +96,10 @@ const IANA: &[(&str, &str)] = &[
     ("Europe/Helsinki", "FLE Standard Time"),
     ("Europe/Kiev", "FLE Standard Time"),
     ("Europe/Kyiv", "FLE Standard Time"),
+    ("Europe/Sofia", "FLE Standard Time"),
+    ("Europe/Vilnius", "FLE Standard Time"),
+    ("Europe/Riga", "FLE Standard Time"),
+    ("Europe/Tallinn", "FLE Standard Time"),
     ("Europe/Istanbul", "Turkey Standard Time"),
     ("Europe/Moscow", "Russian Standard Time"),
     ("Africa/Casablanca", "Morocco Standard Time"),
@@ -111,6 +128,8 @@ const IANA: &[(&str, &str)] = &[
     ("Asia/Shanghai", "China Standard Time"),
     ("Asia/Hong_Kong", "China Standard Time"),
     ("Asia/Singapore", "Singapore Standard Time"),
+    ("Asia/Manila", "Singapore Standard Time"),
+    ("Asia/Kuala_Lumpur", "Singapore Standard Time"),
     ("Asia/Taipei", "Taipei Standard Time"),
     ("Asia/Tokyo", "Tokyo Standard Time"),
     ("Asia/Seoul", "Korea Standard Time"),
@@ -119,6 +138,8 @@ const IANA: &[(&str, &str)] = &[
     ("Australia/Brisbane", "E. Australia Standard Time"),
     ("Australia/Sydney", "AUS Eastern Standard Time"),
     ("Australia/Melbourne", "AUS Eastern Standard Time"),
+    ("Australia/Hobart", "Tasmania Standard Time"),
+    ("Australia/Darwin", "AUS Central Standard Time"),
     ("Pacific/Noumea", "Central Pacific Standard Time"),
     ("Pacific/Auckland", "New Zealand Standard Time"),
     ("Pacific/Tahiti", "Hawaiian Standard Time"),
@@ -129,6 +150,7 @@ const IANA: &[(&str, &str)] = &[
     ("America/Phoenix", "US Mountain Standard Time"),
     ("America/Denver", "Mountain Standard Time"),
     ("America/Edmonton", "Mountain Standard Time"),
+    ("America/Boise", "Mountain Standard Time"),
     ("America/Chicago", "Central Standard Time"),
     ("America/Winnipeg", "Central Standard Time"),
     ("America/Mexico_City", "Central Standard Time (Mexico)"),
@@ -154,18 +176,84 @@ static CACHE: Mutex<Option<HashMap<String, Option<Zone>>>> = Mutex::new(None);
 // SAFETY: a DYNAMIC_TIME_ZONE_INFORMATION is plain data (numbers and fixed arrays).
 unsafe impl Send for Zone {}
 
+/// Every zone Windows knows, read once.
+fn windows_zones() -> &'static [DYNAMIC_TIME_ZONE_INFORMATION] {
+    static ALL: OnceLock<Vec<DYNAMIC_TIME_ZONE_INFORMATION>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut out = Vec::new();
+        for i in 0..1000 {
+            let mut d = DYNAMIC_TIME_ZONE_INFORMATION::default();
+            if unsafe { EnumDynamicTimeZoneInformation(i, &mut d) } != 0 {
+                break;
+            }
+            out.push(d);
+        }
+        out
+    })
+}
+
 fn by_windows_name(name: &str) -> Option<Zone> {
-    let want = name.to_ascii_lowercase();
-    for i in 0..1000 {
-        let mut d = DYNAMIC_TIME_ZONE_INFORMATION::default();
-        if unsafe { EnumDynamicTimeZoneInformation(i, &mut d) } != 0 {
-            break;
-        }
-        if wide(&d.TimeZoneKeyName).to_ascii_lowercase() == want {
-            return Some(Zone::Win(Box::new(d)));
-        }
+    windows_zones().iter().find(|d| wide(&d.TimeZoneKeyName).eq_ignore_ascii_case(name)).map(|d| Zone::Win(Box::new(*d)))
+}
+
+/// Windows' own list of zone names (`icu.dll`, Windows 10 1903 and later; looked up at run time so that an older
+/// Windows still starts Plume Calendar).
+struct Icu {
+    to_windows: unsafe extern "C" fn(*const u16, i32, *mut u16, i32, *mut i32) -> i32,
+    to_iana: unsafe extern "C" fn(*const u16, i32, *const u8, *mut u16, i32, *mut i32) -> i32,
+}
+
+fn icu() -> Option<&'static Icu> {
+    static ICU: OnceLock<Option<Icu>> = OnceLock::new();
+    ICU.get_or_init(|| unsafe {
+        let lib = LoadLibraryExW(w!("icu.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+        let to_windows = GetProcAddress(lib, s!("ucal_getWindowsTimeZoneID"))?;
+        let to_iana = GetProcAddress(lib, s!("ucal_getTimeZoneIDForWindowsID"))?;
+        // SAFETY: the signatures of icu.h (UChar = u16, UErrorCode = i32); the library is never unloaded.
+        Some(Icu {
+            to_windows: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "C" fn(*const u16, i32, *mut u16, i32, *mut i32) -> i32>(
+                to_windows,
+            ),
+            to_iana: std::mem::transmute::<
+                unsafe extern "system" fn() -> isize,
+                unsafe extern "C" fn(*const u16, i32, *const u8, *mut u16, i32, *mut i32) -> i32,
+            >(to_iana),
+        })
+    })
+    .as_ref()
+}
+
+/// The Windows zone of any IANA name Windows knows ("Europe/Sofia" → "FLE Standard Time").
+fn windows_of_iana(id: &str) -> Option<String> {
+    if id.len() > 100 || !id.is_ascii() {
+        return None;
     }
-    None
+    let id: Vec<u16> = id.encode_utf16().collect();
+    let (mut out, mut err) = ([0u16; 128], 0i32);
+    let n = unsafe { (icu()?.to_windows)(id.as_ptr(), id.len() as i32, out.as_mut_ptr(), out.len() as i32, &mut err) };
+    (err <= 0 && n > 0 && (n as usize) < out.len()).then(|| String::from_utf16_lossy(&out[..n as usize]))
+}
+
+/// The IANA name of a Windows zone that the table does not have.
+fn iana_of_windows(name: &str) -> Option<String> {
+    let id: Vec<u16> = name.encode_utf16().collect();
+    let (mut out, mut err) = ([0u16; 128], 0i32);
+    let n = unsafe { (icu()?.to_iana)(id.as_ptr(), id.len() as i32, std::ptr::null(), out.as_mut_ptr(), out.len() as i32, &mut err) };
+    (err <= 0 && n > 0 && (n as usize) < out.len()).then(|| String::from_utf16_lossy(&out[..n as usize]))
+}
+
+/// The Windows zone that changes its clocks like one described in a file: `changes` are its moments of change in a
+/// year (UTC instant, seconds east of UTC before, after). The zones of the table first: their name means something
+/// to every other program.
+pub fn like(changes: &[(i64, i32, i32)]) -> Option<Zone> {
+    if changes.is_empty() {
+        return None;
+    }
+    let fits = |z: &Zone| changes.iter().all(|&(t, before, after)| z.offset_at(t - 1) == before as i64 && z.offset_at(t) == after as i64);
+    let known = |d: &DYNAMIC_TIME_ZONE_INFORMATION| IANA.iter().any(|(_, w)| *w == wide(&d.TimeZoneKeyName));
+    let mut found: Vec<&DYNAMIC_TIME_ZONE_INFORMATION> = windows_zones().iter().collect();
+    found.sort_by_key(|d| !known(d));
+    found.into_iter().map(|d| Zone::Win(Box::new(*d))).find(fits)
 }
 
 /// "+0100", "-0530", "+01:00" → seconds east of UTC.
@@ -222,12 +310,17 @@ impl Zone {
         }
         if let Some(rest) = lower.strip_prefix("etc/gmt") {
             // POSIX sign: Etc/GMT-2 is two hours east
-            return rest.parse::<i32>().ok().map(|h| Zone::Fixed(-h * 3600));
+            return rest.parse::<i32>().ok().filter(|h| h.abs() <= 14).map(|h| Zone::Fixed(-h * 3600));
         }
         if let Some(o) = lower.strip_prefix("utc").or_else(|| lower.strip_prefix("gmt")).and_then(parse_offset) {
             return Some(Zone::Fixed(o));
         }
-        by_windows_name(id)
+        by_windows_name(id).or_else(|| {
+            // the whole list of Windows; for a path, its last two parts, or three ("America/Indiana/Knox")
+            let parts: Vec<&str> = id.split('/').filter(|p| !p.is_empty()).collect();
+            let ends = [parts.len(), 3, 2].into_iter().filter(|n| *n <= parts.len()).map(|n| parts[parts.len() - n..].join("/"));
+            ends.into_iter().find_map(|name| windows_of_iana(&name)).and_then(|w| by_windows_name(&w))
+        })
     }
 
     /// The PC's zone (PLUME_CALENDAR_TZ, a Windows or IANA name, replaces it for tests).
@@ -261,7 +354,7 @@ impl Zone {
             Zone::Fixed(o) => format!("UTC{}{:02}{:02}", if *o < 0 { '-' } else { '+' }, o.abs() / 3600, o.abs() / 60 % 60),
             Zone::Win(_) => {
                 let win = self.windows_name().unwrap_or_default();
-                IANA.iter().find(|(_, w)| *w == win).map(|(i, _)| i.to_string()).unwrap_or(win)
+                IANA.iter().find(|(_, w)| *w == win).map(|(i, _)| i.to_string()).or_else(|| iana_of_windows(&win)).unwrap_or(win)
             }
         }
     }
@@ -301,7 +394,6 @@ impl Zone {
     }
 
     /// Seconds east of UTC at the instant `t`.
-    #[cfg(test)]
     pub fn offset_at(&self, t: i64) -> i64 {
         self.to_wall(t).naive() - t
     }
@@ -356,6 +448,11 @@ impl Zone {
 }
 
 thread_local! { static LOCAL: std::cell::RefCell<Option<Zone>> = const { std::cell::RefCell::new(None) }; }
+
+/// The PC's zone may have changed (a journey, the settings of Windows): it is asked again at the next use.
+pub fn forget_local() {
+    LOCAL.with(|l| *l.borrow_mut() = None);
+}
 
 /// Unit tests: the PC's zone for the calling thread only (east or west of UTC, whatever the test PC's zone).
 #[cfg(test)]
@@ -418,5 +515,88 @@ mod tests {
         assert_eq!(parse_offset("-0530"), Some(-19_800));
         let ny = Zone::find("America/New_York").unwrap();
         assert_eq!(ny.to_wall(Date::new(2026, 3, 9).days() * DAY + 12 * 3600).hour(), 8); // EDT, UTC-4
+    }
+
+    /// Every zone of Windows' own list, not only those of the table; the wall clock is right all year round, north and
+    /// south of the equator.
+    #[test]
+    fn summer_time_in_many_countries() {
+        let at = |tz: &str, m: u32| {
+            let z = Zone::find(tz).unwrap_or_else(|| panic!("{tz} unknown"));
+            Wall::from_naive(z.to_utc(Wall::new(Date::new(2026, m, 1), 9, 0, 0))).hour()
+        };
+        for tz in ["Europe/Sofia", "Europe/Riga", "Europe/Vilnius", "Europe/Tallinn", "Europe/Chisinau", "Europe/Mariehamn"] {
+            assert_eq!((at(tz, 1), at(tz, 7)), (7, 6), "{tz}");
+        }
+        for tz in ["Europe/Bratislava", "Europe/Ljubljana", "Europe/Sarajevo", "Europe/Skopje", "Europe/Malta", "Europe/Andorra"] {
+            assert_eq!((at(tz, 1), at(tz, 7)), (8, 7), "{tz}");
+        }
+        // summer is in January
+        assert_eq!((at("Australia/Hobart", 1), at("Australia/Hobart", 7)), (22, 23));
+        assert_eq!((at("Pacific/Auckland", 1), at("Pacific/Auckland", 7)), (20, 21));
+        assert_eq!((at("America/Santiago", 1), at("America/Santiago", 7)), (12, 13));
+        assert_eq!((at("America/Boise", 1), at("America/Boise", 7)), (16, 15));
+        assert_eq!((at("Asia/Manila", 1), at("Asia/Manila", 7)), (1, 1));
+        assert_eq!((at("Asia/Kathmandu", 1), at("Asia/Yangon", 7)), (3, 2));
+        // a longer path, as some programs write them; what is written back is found again
+        assert!(Zone::find("/mozilla.org/20050126_1/Australia/Hobart").is_some());
+        for tz in ["Australia/Hobart", "Europe/Sofia", "Asia/Kathmandu"] {
+            let z = Zone::find(tz).unwrap();
+            assert_eq!(Zone::find(&z.tzid()).unwrap().windows_name(), z.windows_name(), "{tz} -> {}", z.tzid());
+        }
+        assert_eq!(Zone::find("Australia/Hobart").unwrap().tzid(), "Australia/Hobart");
+    }
+
+    /// Hour by hour over two years, in zones of both hemispheres: an instant shown on the wall clock and read back is
+    /// the same instant, but for the hour that a clock set back shows twice; a time that a clock set forward skips
+    /// falls just after the change, never before the event's own day.
+    #[test]
+    fn clock_changes_round_trip() {
+        for tz in [
+            "Europe/Paris",
+            "Europe/Sofia",
+            "Europe/Riga",
+            "America/New_York",
+            "Australia/Hobart",
+            "Pacific/Auckland",
+            "America/Santiago",
+            "Australia/Lord_Howe",
+        ] {
+            let z = Zone::find(tz).unwrap();
+            let t0 = Date::new(2026, 1, 1).days() * DAY;
+            let (mut twice, mut last) = (0, z.offset_at(t0));
+            for k in 0..(2 * 365 * 48) {
+                let t = t0 + k * 1800;
+                let w = z.to_wall(t);
+                let back = z.to_utc(w);
+                if back != t {
+                    twice += 1;
+                    assert_eq!((back - t).abs() % 1800, 0, "{tz} {w:?}");
+                    assert_eq!(z.to_wall(back), w, "{tz}: {t} -> {w:?} -> {back}");
+                }
+                let off = z.offset_at(t);
+                if off > last {
+                    // the skipped half hour: a wall time that does not exist
+                    let gone = Wall::from_naive(z.to_wall(t - 1800).naive() + 1800);
+                    let got = z.to_wall(z.to_utc(gone));
+                    assert!(got > gone && got.naive() - gone.naive() <= 3600, "{tz}: {gone:?} -> {got:?}");
+                }
+                last = off;
+            }
+            assert!((2..=4).contains(&twice), "{tz}: {twice}");
+        }
+    }
+
+    /// A zone only described by its changes is the Windows zone that has the same ones.
+    #[test]
+    fn a_described_zone_is_recognised() {
+        let hobart = Zone::find("Australia/Hobart").unwrap();
+        let spring = hobart.to_utc(Wall::new(Date::new(2026, 10, 4), 3, 0, 0));
+        let autumn = hobart.to_utc(Wall::new(Date::new(2026, 4, 5), 12, 0, 0)) - 10 * 3600;
+        assert_eq!((hobart.offset_at(autumn - 1), hobart.offset_at(autumn)), (39_600, 36_000));
+        let z = like(&[(autumn, 39_600, 36_000), (spring, 36_000, 39_600)]).expect("found");
+        let jan = Date::new(2027, 1, 10).days() * DAY;
+        assert_eq!(z.offset_at(jan), 39_600);
+        assert!(like(&[(autumn, 39_600, 36_001)]).is_none() && like(&[]).is_none());
     }
 }

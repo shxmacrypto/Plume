@@ -40,5 +40,11 @@
  "41": "Niezabezpieczona",
  "42": "Pobrany plik nie jest tym oczekiwanym, więc niczego nie zainstalowano",
  "43": "Nie udało się sprawdzić yt-dlp, więc niczego nie zainstalowano. Spróbuj ponownie później.",
- "44": "Sejf haseł już istnieje: odblokuj go jego hasłem głównym."
+ "44": "Sejf haseł już istnieje: odblokuj go jego hasłem głównym.",
+ "45": "Szukaj „{q}”",
+ "46": "Plume Web potrzebuje Microsoft Edge WebView2 do wyświetlania stron, a na tym komputerze go brakuje. Zainstaluj „WebView2 Runtime” ze strony Microsoftu i spróbuj ponownie.",
+ "47": "Plume Web nie mógł uruchomić silnika wyświetlającego strony (Microsoft Edge WebView2). Twoje karty i ulubione są bezpieczne.\n\nMoże Windows właśnie go aktualizuje albo inny program używa danych Plume Web. Jeśli to się powtórzy, uruchom ponownie komputer.",
+ "48": "Silnik wyświetlający strony (Microsoft Edge WebView2) ciągle się zatrzymuje. Twoje karty i ulubione są bezpieczne.\n\nSpróbować ponownie czy zamknąć Plume Web?",
+ "49": "Plume Web nie może odczytać swojego pliku danych (plume.json): używa go inny program.\n\nSpróbować ponownie czy kontynuować bez kart, ulubionych i ustawień? Pozostaną w pliku, a nic, co teraz zmienisz, nie zostanie zachowane.",
+ "50": "W tym pliku nie ma ulubionych"
 }

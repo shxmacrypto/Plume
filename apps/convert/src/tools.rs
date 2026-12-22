@@ -5,6 +5,7 @@
 //! The ZIP reader and the download are small copies of Plume Music's (`zip.rs`, `net.rs`), with a progress report
 //! and room for FFmpeg's 100 MB archive.
 
+use plume_update::tools::{self, Fail};
 use std::{
     fs,
     path::{Component, Path, PathBuf},
@@ -57,7 +58,30 @@ pub fn ready() -> bool {
 /// Downloads FFmpeg's archive and takes out what is missing (ffmpeg.exe, ffprobe.exe). Blocking: on a thread.
 /// `progress`: 0..1 while downloading.
 pub fn install(progress: &mut dyn FnMut(f32)) -> Result<(), String> {
-    install_from(FFMPEG_URL, FFMPEG_SHA256, &tools_dir(), progress)
+    fetch(progress).map_err(Fail::into_message)
+}
+
+/// `install`, saying why it failed (`--install-tools`, which Plume Suite runs right after installing the app).
+pub fn fetch(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    let (url, sha256) = source();
+    install_steps(&url, &sha256, &tools_dir(), progress)
+}
+
+/// The pinned archive and its SHA-256. A test build (`test-hook`) can take a local server's instead, from
+/// PLUME_TEST_FFMPEG_URL and PLUME_TEST_FFMPEG_SHA256 (both): never a published build.
+fn source() -> (String, String) {
+    #[cfg(feature = "test-hook")]
+    if let (Ok(url), Ok(sha256)) = (std::env::var("PLUME_TEST_FFMPEG_URL"), std::env::var("PLUME_TEST_FFMPEG_SHA256")) {
+        return (url, sha256);
+    }
+    (FFMPEG_URL.to_string(), FFMPEG_SHA256.to_string())
+}
+
+/// `plume-convert.exe --install-tools [--check] [--hub]`, without a window: FFmpeg, fetched when it is missing
+/// (Plume Suite runs it right after installing the app; see plume_update::tools for the lines and exit codes).
+pub fn command(args: &[String]) -> Option<i32> {
+    let fetch = |p: &mut dyn FnMut(f32)| fetch(p);
+    tools::command(args, &tools_dir(), &[tools::Tool { name: "ffmpeg", mb: 120, present: &ready, fetch: &fetch }])
 }
 
 fn ready_in(dir: &Path) -> bool {
@@ -65,20 +89,31 @@ fn ready_in(dir: &Path) -> bool {
 }
 
 /// `install` with the address, the expected SHA-256 and the folder given (the tests use a local server).
+#[cfg(test)]
 fn install_from(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+    install_steps(url, sha256, dir, progress).map_err(Fail::into_message)
+}
+
+fn install_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
+    if ready_in(dir) {
+        return Ok(());
+    }
+    // one program at a time (Plume Suite, Cut, Music, Web share the folder): the one that waited finds it there
+    let _lock = tools::lock(dir, "ffmpeg", &mut || {}).map_err(tools::disk)?;
     if ready_in(dir) {
         return Ok(());
     }
     // (the archive stays in memory: a refused one never reaches the disk)
-    let data = download(url, progress)?;
+    let data = download(url, progress).map_err(Fail::Net)?;
     if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
-        return Err(BAD_DOWNLOAD.into());
+        return Err(Fail::Check(BAD_DOWNLOAD.into()));
     }
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let _writing = tools::writing();
+    fs::create_dir_all(dir).map_err(tools::disk)?;
     let missing: Vec<&str> = ["ffmpeg.exe", "ffprobe.exe"].into_iter().filter(|n| !dir.join(n).is_file()).collect();
-    extract_only(&data, dir, &missing)?;
+    extract_only(&data, dir, &missing).map_err(|e| if e.starts_with("zip:") { Fail::Other(e) } else { Fail::Disk(e) })?;
     if !ready_in(dir) {
-        return Err("ffmpeg.exe not found in the archive".into());
+        return Err(Fail::Other("ffmpeg.exe not found in the archive".into()));
     }
     // both from the pinned archive: the folder says so (an older FFmpeg kept beside it gets no mark)
     if missing.len() == 2 {

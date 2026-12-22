@@ -128,6 +128,21 @@ fn read_json(path: &std::path::Path) -> Option<Value> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 
+/// Our own settings file: one that does not read is kept aside (`settings.json.bad`) before the defaults replace it at
+/// the next save (it may hold what Windows opened folders with before Plume FEx).
+fn read_own(path: &std::path::Path) -> Option<Value> {
+    if !path.exists() {
+        return None;
+    }
+    let v = read_json(path);
+    if v.is_none() {
+        let mut bad = path.as_os_str().to_owned();
+        bad.push(".bad");
+        let _ = std::fs::rename(path, bad);
+    }
+    v
+}
+
 impl Settings {
     /// Réglages par défaut, puis ceux de Plume et de l'Explorateur, puis le fichier de Plume FEx.
     pub fn load() -> Settings {
@@ -174,7 +189,7 @@ impl Settings {
             // la langue et le thème suivent Plume ; l'accent reste celui de Plume FEx (la couleur de son icône)
             s.accent = None;
         }
-        if let Some(v) = read_json(&s.file()) {
+        if let Some(v) = read_own(&s.file()) {
             s.apply_look(&v);
             s.own_lang = v.get("lang").is_some();
             s.own_theme = v.get("theme").is_some();
@@ -336,5 +351,26 @@ impl Settings {
         if std::fs::write(&tmp, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok() {
             let _ = std::fs::rename(&tmp, self.file());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_settings_file_that_does_not_read_is_kept_aside() {
+        let d = std::env::temp_dir().join(format!("fex-bad-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("settings.json");
+        assert!(read_own(&f).is_none(), "no file: nothing to keep");
+        std::fs::write(&f, b"{\"explorer_backup\": {\"directory\": \"none\"").unwrap();
+        assert!(read_own(&f).is_none());
+        assert!(!f.exists());
+        assert!(d.join("settings.json.bad").exists());
+        std::fs::write(&f, b"{\"show_hidden\": true}").unwrap();
+        assert!(read_own(&f).is_some() && f.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

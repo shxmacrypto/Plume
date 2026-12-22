@@ -1,10 +1,12 @@
 //! Test socket: a script drives the window without the user's mouse or keyboard. Only in a `--features test-hook`
 //! build, and only when PLUME_CREATE_TEST_PORT is set. One JSON command per line on 127.0.0.1, one answer per line.
 //!   {"cmd":"state"}                              the window's state (document, layers, tool, view…)
+//!   {"cmd":"ui_lang"}                            the language the interface speaks
 //!   {"cmd":"hits"}                               clickable elements and their rectangles
 //!   {"cmd":"click","id":"Tool(Crop)"}            a click on an element (as `hits` names it); "clicks":2 doubles
 //!   {"cmd":"move","x":100,"y":200}               the pointer moves there
-//!   {"cmd":"drag","x":..,"y":..,"x2":..,"y2":..} a drag with the left button ("shift"/"ctrl"/"alt")
+//!   {"cmd":"drag","x":..,"y":..,"x2":..,"y2":..} a drag with the left button ("shift"/"ctrl"/"alt"; "esc": Esc
+//!                                                before letting go; "key": that key before letting go)
 //!   {"cmd":"key","vk":67,"ctrl":true}            a key
 //!   {"cmd":"wheel","x":..,"y":..,"dy":1}         the wheel
 //!   {"cmd":"type","text":"Hello"}                text typed in the open field, then Enter (multi-line: closes it)
@@ -16,6 +18,7 @@
 //!   {"cmd":"save","path":"…"}                    saves the project there
 //!   {"cmd":"pixel","x":10,"y":20}                the document's colour at a point
 //!   {"cmd":"doc_to_win","x":..,"y":..}           where a document point is in the window
+//!   {"cmd":"keep_copy"}                          writes the copy of the changes not saved now (else every minute)
 //!   {"cmd":"repaint"}
 
 use crate::{
@@ -125,6 +128,13 @@ fn run(sender: &Sender, line: &str) -> String {
                             let t = k as f32 / steps as f32;
                             app.event(Event::MouseMove { p: pt(a.x + (z.x - a.x) * t, a.y + (z.y - a.y) * t), mods }, cx);
                         }
+                        // "esc": Esc before the button is let go (the drag is cancelled)
+                        if let Some(vk) = cmd["key"].as_u64() {
+                            app.event(Event::Key { vk: vk as u16, mods: Mods::default(), repeat: false }, cx);
+                        }
+                        if b("esc") {
+                            app.event(Event::Key { vk: 0x1B, mods: Mods::default(), repeat: false }, cx);
+                        }
                         app.event(Event::MouseUp { p: z, button: Button::Left, mods }, cx);
                         json!({ "ok": true })
                     }
@@ -207,6 +217,11 @@ fn run(sender: &Sender, line: &str) -> String {
                         let p = app.to_win(f("x"), f("y"));
                         json!({ "x": p.x, "y": p.y })
                     }
+                    "keep_copy" => {
+                        app.keep_copy();
+                        app.keeper.wait();
+                        json!({ "ok": true, "file": app.keeper.file() })
+                    }
                     "repaint" => json!({ "ok": true }),
                     _ => json!({ "error": "unknown command" }),
                 };
@@ -257,6 +272,8 @@ fn state(app: &mut App) -> Value {
         "history": [app.hist.len().0, app.hist.len().1],
         "ver": app.ver,
         "dirty": app.dirty,
+        "path": app.path,
+        "kept": app.kept.iter().map(|c| c.note.name.clone()).collect::<Vec<_>>(),
         "view": [app.view.zoom, app.view.ox, app.view.oy],
         "stage": [stage.x, stage.y, stage.w, stage.h],
         "dialog": app.dialog.as_ref().map(|d| format!("{d:?}")),

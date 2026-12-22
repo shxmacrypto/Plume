@@ -1,10 +1,10 @@
-//! Who writes what to start with Windows: one table for the whole suite, read by Plume Suite (its Startup page) and
-//! Plume Task (its "Add a Plume app"), so that a start added from one is the same value, byte for byte, as the one
-//! the other and the app itself write.
+//! Who writes what to start with Windows: one table for the whole suite, read by Plume Suite (its Startup and
+//! shortcuts page), so that a start switched on there is the same value, byte for byte, as the one the app itself
+//! writes (and as the one Plume Task's "Add a Plume app" wrote in 1.9.0).
 //!
 //! Every start is a value of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` named exactly after
 //! the program ("Plume Music"), whose data is `"<install folder>\<exe>"` and, for some, one argument:
-//! - `--background`: Launcher, Passwords, Backup, Clipboard, Calendar, Viewer, Notepad wait near the clock (each one
+//! - `--background`: Launcher, Passwords, Backup, Clipboard, Calendar, Viewer, Notepad, Snap wait near the clock (each one
 //!   reads that value back as its own "Start with Windows" setting);
 //! - `--startup`: Plume Suite looks for what is new, quietly (`apps/suite/src/startup.rs`);
 //! - nothing: the app's window opens when the person signs in.
@@ -14,10 +14,7 @@
 //!
 //! The installer (`launcher/`, its own crate) keeps the same names and programs in its table; a test there compares.
 
-use std::path::{Path, PathBuf};
-
-/// The Run key of the person's account (tests use keys of their own instead).
-pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+use std::path::Path;
 
 /// One Plume program that can start with Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +36,7 @@ const fn s(key: &'static str, name: &'static str, exe: &'static str, arg: Option
 const BG: Option<&str> = Some("--background");
 
 /// Plume Suite, then the apps in the order of the hub (`apps/suite/src/apps.rs`, `ALL`).
-pub const STARTERS: [Starter; 21] = [
+pub const STARTERS: [Starter; 22] = [
     s("suite", "Plume Suite", "plume-suite.exe", Some("--startup")),
     s("web", "Plume Web", "plume.exe", None),
     s("fex", "Plume FEx", "plume-fex.exe", None),
@@ -61,10 +58,8 @@ pub const STARTERS: [Starter; 21] = [
     s("cut", "Plume Cut", "plume-cut.exe", None),
     s("create", "Plume Create", "plume-create.exe", None),
     s("boost", "Plume Boost", "plume-boost.exe", None),
+    s("snap", "Plume Snap", "plume-snap.exe", BG),
 ];
-
-/// The value of the Run key that only Plume FEx changes (its Win+E watcher).
-pub const FEX_WATCHER: &str = "Plume FEx Win+E";
 
 impl Starter {
     /// The data of its Run value: `"C:\…\Programs\Plume\plume-music.exe"`, then its argument if it has one.
@@ -75,11 +70,6 @@ impl Starter {
             None => format!("\"{}\"", exe.display()),
         }
     }
-
-    /// Its program is in that folder.
-    pub fn installed(&self, dir: &Path) -> bool {
-        dir.join(self.exe).is_file()
-    }
 }
 
 /// The program whose start-with-Windows value has this name (Windows compares value names without case).
@@ -89,11 +79,6 @@ pub fn by_name(name: &str) -> Option<&'static Starter> {
 
 pub fn by_key(key: &str) -> Option<&'static Starter> {
     STARTERS.iter().find(|s| s.key == key)
-}
-
-/// Where the suite is installed: %LOCALAPPDATA%\Programs\Plume.
-pub fn install_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Programs").join("Plume")
 }
 
 #[cfg(test)]
@@ -111,9 +96,9 @@ mod tests {
             assert_eq!(by_key(a.key), Some(a));
         }
         // the watcher is FEx's alone, and Plume Boost's graphics profile is Boost's
-        assert!(by_name(FEX_WATCHER).is_none() && by_name("PlumeBoostGpu").is_none() && by_name("Plume").is_none());
+        assert!(by_name("Plume FEx Win+E").is_none() && by_name("PlumeBoostGpu").is_none() && by_name("Plume").is_none());
         let bg: Vec<&str> = STARTERS.iter().filter(|s| s.arg == Some("--background")).map(|s| s.key).collect();
-        assert_eq!(bg, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad"]);
+        assert_eq!(bg, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap"]);
     }
 
     #[test]
@@ -122,6 +107,5 @@ mod tests {
         assert_eq!(by_key("backup").unwrap().command(dir), r#""C:\Users\Ana\AppData\Local\Programs\Plume\plume-backup.exe" --background"#);
         assert_eq!(by_key("music").unwrap().command(dir), r#""C:\Users\Ana\AppData\Local\Programs\Plume\plume-music.exe""#);
         assert_eq!(by_key("suite").unwrap().command(dir), r#""C:\Users\Ana\AppData\Local\Programs\Plume\plume-suite.exe" --startup"#);
-        assert!(install_dir().ends_with(r"Programs\Plume"));
     }
 }

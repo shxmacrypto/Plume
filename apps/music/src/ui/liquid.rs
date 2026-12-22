@@ -93,6 +93,8 @@ pub fn squishy(h: &Hit) -> bool {
             | Hit::Max
             | Hit::Close
             | Hit::SearchBox
+            | Hit::Find
+            | Hit::SortCol(_)
             | Hit::Suggestion(_)
             | Hit::Recent(_)
             | Hit::Nav(_)

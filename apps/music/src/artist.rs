@@ -784,9 +784,8 @@ pub fn fetch_album(id: &str) -> Result<AlbumPage, String> {
     if a.tracks.is_empty() && a.title.is_empty() {
         return Err("empty".into());
     }
-    let _ = std::fs::create_dir_all(dir());
     if let Ok(b) = serde_json::to_vec(&a) {
-        let _ = std::fs::write(album_file(id), b);
+        let _ = crate::library::write_atomic(&album_file(id), &b);
     }
     memo().albums.insert(id.to_string(), a.clone());
     save();

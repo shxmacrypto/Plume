@@ -13,7 +13,9 @@ mod i18n_more;
 mod model;
 mod pdh;
 mod sampler;
+mod services;
 mod settings;
+mod shell;
 mod startup;
 mod sys;
 #[cfg(feature = "test-hook")]
@@ -40,11 +42,11 @@ pub fn system_dark() -> bool {
 }
 
 fn main() {
-    // already open: it comes forward
+    // already open: it comes forward (one that doesn't answer is left alone: this one opens)
     if std::env::var_os("PLUME_TASK_TEST_PORT").is_none()
         && let Some(w) = window::find(MARK)
+        && w.send_text("")
     {
-        w.send_text("");
         return;
     }
     unsafe {
@@ -66,6 +68,7 @@ fn main() {
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark))).expect("window");
     win.mark(MARK);
+    sys::hear_launches(win.hwnd);
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(start) = ui::Start::parse(&args) {
         win.with(|h, cx| {

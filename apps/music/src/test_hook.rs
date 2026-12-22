@@ -20,6 +20,7 @@
 //!   {"cmd":"jam"}                          the Jam, and how far the sound is from where it should be
 //!   {"cmd":"phone","do":"pair"}            Settings > Phone (ui/phone.rs): on, off, pair, close, yes, no, remove
 //!   {"cmd":"open","text":"…"}              what the command line or a link gives
+//!   {"cmd":"track","key":"…"}             what the library knows of a song (without a key: every song)
 //!   {"cmd":"others"}                       the lyrics to choose from (never their words)
 //!   {"cmd":"wheel","x":1,"y":1,"dy":-3}    the mouse wheel (the page scrolls smoothly)
 //!   {"cmd":"scroll_frames"}                the images drawn while the page scrolled (then forgotten)
@@ -117,7 +118,7 @@ fn run(sender: &Sender, line: &str) -> String {
                 }
                 "key" => {
                     let vk = cmd["vk"].as_u64().unwrap_or(0) as u16;
-                    if app.win.edit_visible() && matches!(vk, 0x0D | 0x1B) {
+                    if app.win.edit_visible() && matches!(vk, 0x09 | 0x0D | 0x1B) {
                         app.event(Event::EditKey { vk, mods: Mods::default() }, cx);
                     } else {
                         app.event(
@@ -142,6 +143,8 @@ fn run(sender: &Sender, line: &str) -> String {
                             if k == "glass" {
                                 new.choose_glass(v.as_bool().unwrap_or(false));
                             }
+                            // (in memory only, never in the JSON of the settings)
+                            new.deepl_key = if k == "deepl_key" { v.as_str().unwrap_or("").into() } else { app.set.deepl_key.clone() };
                             app.set = new;
                             app.gif = None;
                             app.gif_failed = false;
@@ -151,6 +154,11 @@ fn run(sender: &Sender, line: &str) -> String {
                         Err(e) => json!({ "error": e.to_string() }),
                     }
                 }
+                // what the library knows of a song: {"key": "…"}, or of all of them
+                "track" => match cmd["key"].as_str() {
+                    Some(k) => serde_json::to_value(app.lib.tracks.get(k)).unwrap_or_default(),
+                    None => json!(app.lib.tracks.values().map(|t| json!([t.key, t.title, t.artist, t.path])).collect::<Vec<_>>()),
+                },
                 "go" => {
                     let v = match cmd["view"].as_str().unwrap_or("") {
                         "home" => View::Home,
@@ -293,7 +301,7 @@ fn run(sender: &Sender, line: &str) -> String {
                     json!({ "ok": true })
                 }
                 "seek" => {
-                    app.engine.send(crate::audio::Cmd::Seek(cmd["t"].as_f64().unwrap_or(0.0)));
+                    app.seek_to(cmd["t"].as_f64().unwrap_or(0.0));
                     json!({ "ok": true })
                 }
                 "scroll" => {
@@ -569,5 +577,12 @@ fn more(app: &App) -> Value {
         "versions": app.versions.as_ref().map(|v| json!({ "done": v.done, "total": v.total, "replaced": v.replaced })),
         "swaps": app.lib.swaps.len(),
         "results_keys": app.results.clone(),
+        // the network away, the song ready to go on, the end of the queue
+        "waiting": app.trouble.wait.as_ref().map(|w| json!([w.key, app.start_pos])),
+        "failures": app.trouble.failures,
+        "resume": app.resume,
+        "place": app.shown_position().0,
+        "queue_over": app.queue_over,
+        "tags": crate::ui::tags::hook(app),
     })
 }

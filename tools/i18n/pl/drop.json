@@ -81,5 +81,15 @@
 "79": "{} jest za duży, by wysłać go jako jeden folder. Wyślij zamiast tego foldery, które zawiera.",
 "80": "Niektóre elementy z {} pominięto: linki lub pliki, których nie da się odczytać.",
 "81": "Nie można odczytać {}",
-"82": "Najwięcej plików naraz: {}. Pominięto: {}. Wyślij zamiast tego ich folder."
+"82": "Najwięcej plików naraz: {}. Pominięto: {}. Wyślij zamiast tego ich folder.",
+"83": "1 plik udostępniony telefonom",
+"84": "Pliki udostępnione telefonom: {}",
+"85": "Jeśli Zapora Windows zapyta, zezwól na sieci prywatne.",
+"86": "albo wklej skopiowane pliki przez Ctrl+V",
+"87": "Odbieranie z: {}",
+"88": "Odebrane pliki: {}",
+"89": "Wyślij ponownie",
+"90": "Usuń z historii",
+"91": "Czekanie na powrót: {}",
+"92": "Nie można zapisać {}: folder odebranych plików się nie otwiera"
 }

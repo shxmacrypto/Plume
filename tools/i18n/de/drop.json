@@ -81,5 +81,15 @@
 "79": "{} ist zu groß, um als ein Ordner gesendet zu werden. Senden Sie stattdessen die Ordner darin.",
 "80": "Einige Elemente in {} werden ausgelassen: Verknüpfungen oder Dateien, die sich nicht lesen lassen.",
 "81": "{} kann nicht gelesen werden",
-"82": "Es lassen sich höchstens {} Dateien auf einmal anbieten. Ausgelassen: {}. Senden Sie stattdessen ihren Ordner."
+"82": "Es lassen sich höchstens {} Dateien auf einmal anbieten. Ausgelassen: {}. Senden Sie stattdessen ihren Ordner.",
+"83": "1 Datei an Ihre Handys angeboten",
+"84": "{} Dateien an Ihre Handys angeboten",
+"85": "Falls die Windows-Firewall fragt, erlauben Sie private Netzwerke.",
+"86": "oder kopierte Dateien mit Strg+V einfügen",
+"87": "Empfang von {}",
+"88": "{} Dateien empfangen",
+"89": "Erneut senden",
+"90": "Aus dem Verlauf entfernen",
+"91": "Warten, bis {} zurück ist",
+"92": "{} kann nicht gespeichert werden: Der Ordner für empfangene Dateien lässt sich nicht öffnen"
 }

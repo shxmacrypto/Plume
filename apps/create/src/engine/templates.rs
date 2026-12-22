@@ -77,6 +77,15 @@ impl B<'_> {
         self.d.layers.push(Layer::new(id, name, Xf::new(x + w / 2.0, y + h / 2.0, w, h), Kind::Text(t)));
         self.d.layers.last_mut().unwrap()
     }
+    /// A title keeps its lines: words longer in another language make it smaller, not one line more, which would come
+    /// over what is under it.
+    fn title(&mut self, name: &str, x: f32, y: f32, w: f32, mut t: TextL) -> &mut Layer {
+        let least = t.size * 0.4;
+        while t.size > least && (self.measure)(&t, w) > (self.measure)(&t, 1e5) + 1.0 {
+            t.size = (t.size * 0.96).floor();
+        }
+        self.text(name, x, y, w, t)
+    }
 }
 
 fn t(text: &str, size: f32, weight: u16, color: Rgba, align: TextAlign) -> TextL {
@@ -106,7 +115,7 @@ pub fn template(key: &str, fr: bool, measure: &dyn Fn(&TextL, f32) -> f32) -> Op
             let mut big = t(tr("SUMMER\nSALE", "SOLDES\nD'ÉTÉ"), 176.0, 900, Rgba::WHITE, TextAlign::Left);
             big.line = 0.98;
             big.shadow = Some((Rgba([90, 10, 60, 110]), 0.0, 14.0, 26.0));
-            b.text(tr("Title", "Titre"), 90.0, 620.0, w - 150.0, big);
+            b.title(tr("Title", "Titre"), 90.0, 620.0, w - 150.0, big);
             b.rect(tr("Badge", "Pastille"), (96.0, 1150.0, 420.0, 150.0), Paint::Solid(Rgba::hex(0x2b0a24)), 75.0);
             b.text(tr("Badge text", "Texte de la pastille"), 96.0, 1185.0, 420.0, t("-50 %", 76.0, 800, Rgba::WHITE, TextAlign::Center));
             b.text(
@@ -149,7 +158,7 @@ pub fn template(key: &str, fr: bool, measure: &dyn Fn(&TextL, f32) -> f32) -> Op
             let mut title = t(tr("I TRIED\nIT ALL", "J'AI TOUT\nESSAYÉ"), 132.0, 900, Rgba::WHITE, TextAlign::Left);
             title.line = 0.98;
             title.outline = Some((Rgba::hex(0x0b1020), 10.0));
-            b.text(tr("Title", "Titre"), 70.0, 150.0, 780.0, title);
+            b.title(tr("Title", "Titre"), 70.0, 150.0, 780.0, title);
             b.shape(
                 tr("Arrow", "Flèche"),
                 620.0,
@@ -175,7 +184,7 @@ pub fn template(key: &str, fr: bool, measure: &dyn Fn(&TextL, f32) -> f32) -> Op
             );
             let mut name = t(tr("Open Air\nNight", "Nuit en\nplein air"), 330.0, 900, Rgba::WHITE, TextAlign::Center);
             name.line = 1.0;
-            b.text(tr("Event", "Évènement"), 150.0, 1950.0, w - 300.0, name);
+            b.title(tr("Event", "Évènement"), 150.0, 1950.0, w - 300.0, name);
             b.text(
                 tr("Place", "Lieu"),
                 200.0,
@@ -195,7 +204,7 @@ pub fn template(key: &str, fr: bool, measure: &dyn Fn(&TextL, f32) -> f32) -> Op
             bg.locked = true;
             b.rect(tr("Band", "Bande"), (0.0, 0.0, 26.0, h), Paint::Solid(Rgba::hex(0xdb2b9a)), 0.0);
             b.ellipse(tr("Dot", "Point"), (1180.0, 90.0, 320.0, 320.0), Some(Paint::Solid(Rgba::hex(0xfce7f3))), None);
-            b.text(
+            b.title(
                 tr("Title", "Titre"),
                 110.0,
                 150.0,
@@ -229,6 +238,22 @@ pub const PALETTES: [(&str, [u32; 6]); 6] = [
 mod tests {
     use super::*;
     use crate::engine::render::{NoText, Renderer};
+
+    /// A title that would take a line more is written smaller, and what is under it is not covered.
+    #[test]
+    fn a_long_title_is_written_smaller() {
+        // letters 0.6 of the size wide, broken where the box ends
+        let m = |t: &TextL, w: f32| {
+            let lines: f32 = t.text.lines().map(|l| (l.chars().count() as f32 * t.size * 0.6 / w).ceil().max(1.0)).sum();
+            lines * t.size * t.line
+        };
+        let d = template("banner-clean", true, &m).unwrap();
+        let of = |x: f32| d.layers.iter().find(|l| matches!(&l.kind, Kind::Text(_)) && l.xf.cx - l.xf.w / 2.0 == x).unwrap();
+        let (title, tagline) = (of(110.0), of(114.0));
+        let Kind::Text(t) = &title.kind else { unreachable!() };
+        assert!(t.size < 96.0 && t.size > 60.0, "{}", t.size);
+        assert!(title.xf.cy + title.xf.h / 2.0 <= tagline.xf.cy - tagline.xf.h / 2.0);
+    }
 
     #[test]
     fn every_template_builds() {

@@ -11,7 +11,7 @@ LANGS = [("es", "Es", "Español"), ("de", "De", "Deutsch"), ("it", "It", "Italia
 TR_APPS = [("music", "apps/music/src/i18n.rs"), ("create", "apps/create/src/i18n_fr.rs"), ("passwords", "apps/passwords/src/i18n.rs"),
            ("boost", "apps/boost/src/i18n.rs"), ("calendar", "apps/calendar/src/i18n.rs"), ("cut", "apps/cut/src/i18n.rs"),
            ("convert", "apps/convert/src/i18n.rs"), ("clean", "apps/clean/src/i18n.rs"), ("backup", "apps/backup/src/i18n.rs"),
-           ("media", "apps/media/src/i18n.rs"), ("task", "apps/task/src/i18n.rs"), ("clipboard", "apps/clipboard/src/i18n.rs"),
+           ("media", "apps/media/src/i18n.rs"), ("task", "apps/task/src/i18n.rs"), ("clipboard", "apps/clipboard/src/i18n.rs"), ("snap", "apps/snap/src/i18n.rs"),
            ("pdf", "apps/pdf/src/i18n.rs"), ("notepad", "apps/notepad/src/i18n.rs"), ("drop", "apps/drop/src/i18n.rs"),
            ("launcher", "apps/launcher/src/i18n.rs"),
            # the pages of the hub (Today, Settings): the rest of the hub is the `suite` of STRUCT_APPS
@@ -27,6 +27,8 @@ TR_OUT = {"mail-words": "apps/mail/src/app/words_more.rs"}
 # literals follow it, [(which one is the English, which one the French)]).
 PAIRS = [
     ("boost", "apps/boost/src", r"\b(?:tf|l)\(", 2, [(0, 1)]),
+    ("clean", "apps/clean/src", r"\btf\(", 2, [(0, 1)]),
+    ("passwords", "apps/passwords/src", r"\btf\(", 2, [(0, 1)]),
     ("launcher", "apps/launcher/src/pages.rs", r"\bp\(", 4, [(1, 2)]),
     ("create", "apps/create/src/engine/templates.rs", r"\btr\(", 2, [(0, 1)]),
     ("music", "apps/music/src/taste.rs", r"^[ \t]*\(", 5, [(1, 3), (2, 4)]),

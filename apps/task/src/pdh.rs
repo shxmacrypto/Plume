@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use windows::{
     Win32::System::Performance::{
-        PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
-        PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhGetFormattedCounterValue, PdhOpenQueryW,
+        PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
     },
     core::{HSTRING, PCWSTR},
 };
@@ -48,14 +48,6 @@ impl Query {
         unsafe {
             PdhCollectQueryData(self.q);
         }
-    }
-
-    /// The value of a single counter.
-    pub fn value(&self, i: usize) -> Option<f64> {
-        let c = *self.counters.get(i).filter(|c| !c.is_invalid())?;
-        let mut v = PDH_FMT_COUNTERVALUE::default();
-        let st = unsafe { PdhGetFormattedCounterValue(c, NOCAP, None, &mut v) };
-        (st == 0 && (v.CStatus == PDH_CSTATUS_VALID_DATA || v.CStatus == PDH_CSTATUS_NEW_DATA)).then_some(unsafe { v.Anonymous.doubleValue })
     }
 
     /// Every instance of a wildcard counter: (instance name, value). `buf` is reused between calls.
@@ -128,9 +120,19 @@ pub fn gpu_split(items: &[(String, f64)]) -> (HashMap<u32, f32>, f32) {
     (per_pid, total)
 }
 
+/// "0 C: D:" (a disk's instance name) → its drives, "C: D:"; its number when it has none ("1" → "1").
+pub fn disk_name(instance: &str) -> &str {
+    instance.split_once(' ').map_or(instance, |(_, drives)| drives.trim())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_names() {
+        assert_eq!((disk_name("0 C:"), disk_name("1 D: E:"), disk_name("2")), ("C:", "D: E:", "2"));
+    }
 
     #[test]
     fn engines() {

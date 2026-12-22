@@ -12,6 +12,9 @@ pub enum Kind {
     Setting,
     Calc,
     Web,
+    /// A window open now (`open_windows`), a command of Windows (`commands`): never written in the history.
+    Window,
+    Command,
 }
 
 /// One line of the results.
@@ -22,7 +25,7 @@ pub struct Item {
     /// The line under the title: a folder, a description.
     pub sub: String,
     /// What Enter opens: a shortcut or file path, "shell:AppsFolder\…", an "ms-settings:" address, the value to copy
-    /// (calculator), the search address (web).
+    /// (calculator), the search address (web), a window's number, a command's name.
     pub target: String,
     /// What the shell draws the icon of (a path or a shell parsing name); empty: one of Plume's own icons.
     pub icon: String,
@@ -33,9 +36,10 @@ impl Item {
     pub fn key(&self) -> String {
         format!("{:?}:{}", self.kind, self.target.to_lowercase())
     }
-    /// Remembered in the history? (A calculation or a web search is not a place to come back to.)
+    /// Remembered in the history? (A calculation or a web search is not a place to come back to; "Restart" must not wait
+    /// under Enter in the empty box.)
     pub fn remembered(&self) -> bool {
-        !matches!(self.kind, Kind::Calc | Kind::Web)
+        !matches!(self.kind, Kind::Calc | Kind::Web | Kind::Window | Kind::Command)
     }
 }
 
@@ -118,11 +122,72 @@ pub fn score(q: &str, name: &str) -> Option<i32> {
     best
 }
 
+/// The letters of `title` (one flag for each of its characters) that made it match `q` (folded), by the same rules as
+/// `score`: what is typed in one piece, else the start of each word, else the initials, else letter after letter.
+pub fn marks(q: &str, title: &str) -> Vec<bool> {
+    let q = q.trim();
+    let mut on = vec![false; title.chars().count()];
+    // the folded letters, and the character of the title each comes from
+    let fc: Vec<(char, usize)> = title.chars().enumerate().flat_map(|(i, c)| fold(&c.to_string()).chars().map(|f| (f, i)).collect::<Vec<_>>()).collect();
+    let starts: Vec<usize> = (0..fc.len()).filter(|&k| fc[k].0.is_alphanumeric() && (k == 0 || !fc[k - 1].0.is_alphanumeric())).collect();
+    let at = |k: usize, w: &[char]| fc.len() >= k + w.len() && w.iter().zip(&fc[k..]).all(|(a, b)| *a == b.0);
+    let mut light = |k: usize, n: usize| fc[k..k + n].iter().for_each(|f| on[f.1] = true);
+    let whole: Vec<char> = q.chars().collect();
+    if whole.is_empty() {
+        return on;
+    }
+    if let Some(k) = starts.iter().copied().find(|&k| at(k, &whole)) {
+        light(k, whole.len());
+        return on;
+    }
+    let ws: Vec<Vec<char>> = words(q).into_iter().map(|w| w.chars().collect()).collect();
+    if ws.len() > 1 && ws.iter().all(|w| starts.iter().any(|&k| at(k, w))) {
+        for w in &ws {
+            if let Some(k) = starts.iter().copied().find(|&k| at(k, w)) {
+                light(k, w.len());
+            }
+        }
+        return on;
+    }
+    if whole.len() >= 2 && starts.len() >= whole.len() && whole.iter().zip(&starts).all(|(c, &k)| fc[k].0 == *c) {
+        starts[..whole.len()].iter().for_each(|&k| light(k, 1));
+        return on;
+    }
+    if let Some(k) = (0..fc.len()).find(|&k| at(k, &whole)) {
+        light(k, whole.len());
+        return on;
+    }
+    if ws.len() > 1 {
+        for w in &ws {
+            if let Some(k) = (0..fc.len()).find(|&k| at(k, w)) {
+                light(k, w.len());
+            }
+        }
+        return on;
+    }
+    // letter after letter, from the first word they all fit in
+    for &s in &starts {
+        let mut found = vec![];
+        for (k, f) in fc.iter().enumerate().skip(s) {
+            if found.len() < whole.len() && f.0 == whole[found.len()] {
+                found.push(k);
+            }
+        }
+        if found.len() == whole.len() && found[0] == s && found[found.len() - 1] - s < whole.len() * 2 {
+            found.into_iter().for_each(|k| light(k, 1));
+            break;
+        }
+    }
+    on
+}
+
 /// A little preference between kinds when two results match as well.
 pub fn kind_bonus(k: Kind) -> i32 {
     match k {
         Kind::App => 60,
-        Kind::Setting => 10,
+        // (the app itself first when only its name is typed)
+        Kind::Window => 40,
+        Kind::Setting | Kind::Command => 10,
         Kind::Folder => -10,
         Kind::File => -30,
         Kind::Calc | Kind::Web => 0,
@@ -136,6 +201,9 @@ pub struct Pick {
     pub count: u32,
     /// Seconds since 1970.
     pub last: u64,
+    /// Kept at the top of the empty box, since this moment (0: not).
+    #[serde(default)]
+    pub pinned: u64,
     pub item: Item,
 }
 
@@ -186,7 +254,7 @@ impl History {
             return;
         }
         let key = item.key();
-        let p = self.picks.entry(key.clone()).or_insert(Pick { count: 0, last: now, item: item.clone() });
+        let p = self.picks.entry(key.clone()).or_insert(Pick { count: 0, last: now, pinned: 0, item: item.clone() });
         p.count = p.count.saturating_add(1);
         p.last = now;
         p.item = item.clone();
@@ -196,7 +264,8 @@ impl History {
         }
         if self.picks.len() > MAX_PICKS {
             // the weakest leave first
-            let mut keys: Vec<(f32, u64, String)> = self.picks.iter().map(|(k, p)| (self.frecency(k, now), p.last, k.clone())).collect();
+            let mut keys: Vec<(f32, u64, String)> =
+                self.picks.iter().filter(|(_, p)| p.pinned == 0).map(|(k, p)| (self.frecency(k, now), p.last, k.clone())).collect();
             keys.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             for (_, _, k) in keys.into_iter().take(self.picks.len() - MAX_PICKS) {
                 self.picks.remove(&k);
@@ -213,17 +282,66 @@ impl History {
         }
     }
 
+    /// The result known as `old` (its key) is `item` from now on, with what was learnt of it.
+    pub fn rename(&mut self, old: &str, item: &Item) {
+        let Some(was) = self.picks.remove(old) else { return };
+        let key = item.key();
+        let p = self.picks.entry(key.clone()).or_insert(Pick { count: 0, last: was.last, pinned: 0, item: item.clone() });
+        p.count = p.count.saturating_add(was.count);
+        p.last = p.last.max(was.last);
+        p.pinned = p.pinned.max(was.pinned);
+        for k in self.queries.values_mut().filter(|k| *k == old) {
+            *k = key.clone();
+        }
+    }
+
     /// Forgets a result (it no longer exists).
     pub fn forget(&mut self, key: &str) {
         self.picks.remove(key);
         self.queries.retain(|_, k| k != key);
     }
 
-    /// The results picked most often and lately, for the empty box.
+    pub fn is_pinned(&self, key: &str) -> bool {
+        self.picks.get(key).is_some_and(|p| p.pinned > 0)
+    }
+
+    /// Keeps a result at the top of the empty box, or no longer.
+    pub fn pin(&mut self, item: &Item, on: bool, now: u64) {
+        let key = item.key();
+        if on {
+            // (one after the other, also when two are pinned in the same second)
+            let at = self.picks.values().map(|p| p.pinned).max().unwrap_or(0).max(now) + 1;
+            self.picks.entry(key).or_insert(Pick { count: 0, last: now, pinned: 0, item: item.clone() }).pinned = at;
+        } else if let Some(p) = self.picks.get_mut(&key) {
+            p.pinned = 0;
+            if p.count == 0 {
+                self.picks.remove(&key);
+            }
+        }
+    }
+
+    /// Forgets what was picked and typed. What was pinned stays: it was put there.
+    pub fn clear(&mut self) {
+        self.queries.clear();
+        self.picks.retain(|_, p| p.pinned > 0);
+        self.picks.values_mut().for_each(|p| p.count = 0);
+    }
+
+    /// How many results are remembered because they were picked.
+    pub fn picked(&self) -> usize {
+        self.picks.values().filter(|p| p.count > 0).count()
+    }
+
+    /// For the empty box: all that is pinned, in the order it was, then the results picked most often and lately (`n`
+    /// lines in all, more if more are pinned).
     pub fn recent(&self, n: usize, now: u64) -> Vec<Item> {
         let mut v: Vec<(&String, &Pick)> = self.picks.iter().collect();
-        v.sort_by(|a, b| self.frecency(b.0, now).total_cmp(&self.frecency(a.0, now)).then(b.1.last.cmp(&a.1.last)));
-        v.into_iter().take(n).map(|(_, p)| p.item.clone()).collect()
+        v.sort_by(|a, b| {
+            let pins = (a.1.pinned == 0).cmp(&(b.1.pinned == 0)).then(a.1.pinned.cmp(&b.1.pinned));
+            pins.then(self.frecency(b.0, now).total_cmp(&self.frecency(a.0, now))).then(b.1.last.cmp(&a.1.last))
+        });
+        let pinned = v.iter().filter(|(_, p)| p.pinned > 0).count();
+        v.into_iter().take(n.max(pinned)).map(|(_, p)| p.item.clone()).collect()
     }
 }
 
@@ -241,6 +359,26 @@ mod tests {
 
     fn item(kind: Kind, title: &str, target: &str) -> Item {
         Item { kind, title: title.into(), sub: String::new(), target: target.into(), icon: String::new() }
+    }
+
+    /// The letters shown in colour are those that made the name match.
+    #[test]
+    fn letters_that_match() {
+        let m = |q: &str, t: &str| t.chars().zip(marks(&fold(q), t)).map(|(c, on)| if on { c } else { '.' }).collect::<String>();
+        assert_eq!(m("note", "Notepad"), "Note...");
+        assert_eq!(m("code", "Visual Studio Code"), "..............Code");
+        assert_eq!(m("studio vis", "Visual Studio Code"), "Vis....Studio.....");
+        assert_eq!(m("vsc", "Visual Studio Code"), "V......S......C...");
+        assert_eq!(m("pad", "Notepad"), "....pad");
+        assert_eq!(m("ntpd", "Notepad"), "N.t.p.d");
+        // accents and capitals of the name, those typed or not
+        assert_eq!(m("resume", "Mon Résumé.pdf"), "....Résumé....");
+        assert_eq!(m("zzz", "Notepad"), ".......");
+        assert_eq!(m("", "Notepad"), ".......");
+        // every name that matches has letters lit
+        for (q, t) in [("budget 20", "Budget 2027.xlsx"), ("ç", "Ça va"), ("2027", "Budget 2027.xlsx"), ("k-1", "Track-1")] {
+            assert!(score(&fold(q), &fold(t)).is_some() && marks(&fold(q), t).contains(&true), "{q} in {t}");
+        }
     }
 
     #[test]
@@ -311,6 +449,30 @@ mod tests {
         h.forget(&a.key());
         assert_eq!(h.recent(5, now).len(), 1);
         assert!(!h.queries.values().any(|k| *k == a.key()));
+    }
+
+    #[test]
+    fn pinned_stay_first() {
+        let mut h = History::default();
+        let (a, b, c) = (item(Kind::App, "A", "a"), item(Kind::File, "B", "b"), item(Kind::Setting, "C", "c"));
+        for _ in 0..5 {
+            h.record("", &a, 1000);
+        }
+        h.pin(&c, true, 1000);
+        h.pin(&b, true, 1000);
+        let names = |h: &History, n| h.recent(n, 1000).into_iter().map(|i| i.title).collect::<String>();
+        assert_eq!(names(&h, 8), "CBA", "in the order they were pinned, then the picks");
+        assert_eq!(names(&h, 1), "CB", "never hidden for want of room");
+        assert_eq!(h.picked(), 1, "pinned is not picked");
+        // clearing the history leaves them, and nothing of what was picked
+        h.record("bee", &b, 1000);
+        h.clear();
+        assert_eq!((names(&h, 8), h.picked(), h.queries.len()), ("CB".into(), 0, 0));
+        h.pin(&c, false, 1000);
+        assert_eq!(h.picks.len(), 1, "nothing left of one that was only pinned");
+        // a history written before there were pins
+        let old = r#"{"picks":{"App:a":{"count":2,"last":9,"item":{"kind":"App","title":"A","sub":"","target":"a","icon":""}}},"queries":{}}"#;
+        assert!(serde_json::from_str::<History>(old).is_ok_and(|h| h.picks.len() == 1 && !h.is_pinned("App:a")));
     }
 
     #[test]

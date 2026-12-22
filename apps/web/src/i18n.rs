@@ -68,12 +68,21 @@ fn french(en: &str) -> Option<&'static str> {
         // updates (shown in "The update failed: …")
         "Plume is already up to date" => "Plume est déjà à jour",
         "this release has no installer" => "cette version n'a pas d'installeur",
+        // starting, the engine, the data file (engine.rs, main.rs)
+        "Plume Web needs Microsoft Edge WebView2 to show web pages, and it is missing on this PC. Install “WebView2 Runtime” from Microsoft's website, then try again." => "Plume Web a besoin de Microsoft Edge WebView2 pour afficher les pages web, et il manque sur ce PC. Installez « WebView2 Runtime » depuis le site de Microsoft, puis réessayez.",
+        "Plume Web could not start the engine that shows web pages (Microsoft Edge WebView2). Your tabs and favorites are safe.\n\nWindows may be updating it, or another program may be using Plume Web's data. If this happens again, restart the PC." => "Plume Web n'a pas pu démarrer le moteur qui affiche les pages web (Microsoft Edge WebView2). Vos onglets et vos favoris sont intacts.\n\nWindows est peut-être en train de le mettre à jour, ou un autre programme utilise les données de Plume Web. Si cela se reproduit, redémarrez le PC.",
+        "The engine that shows web pages (Microsoft Edge WebView2) keeps stopping. Your tabs and favorites are safe.\n\nTry again, or close Plume Web?" => "Le moteur qui affiche les pages web (Microsoft Edge WebView2) s'arrête sans cesse. Vos onglets et vos favoris sont intacts.\n\nRéessayer, ou fermer Plume Web ?",
+        "Plume Web can't read its data file (plume.json): another program is using it.\n\nTry again, or continue without your tabs, favorites and settings? They stay in the file, and nothing you change this time will be kept." => "Plume Web ne peut pas lire son fichier de données (plume.json) : un autre programme l'utilise.\n\nRéessayer, ou continuer sans vos onglets, vos favoris et vos réglages ? Ils restent dans le fichier, et rien de ce que vous changerez cette fois ne sera gardé.",
+        // a file of favorites (bookfile.rs)
+        "There are no favorites in this file" => "Il n'y a aucun favori dans ce fichier",
         // passwords, sessions
         "Plume: fill in the password" => "Plume : remplir le mot de passe",
         "Plume: fill in your password on {site}" => "Plume : remplir votre mot de passe sur {site}",
         "A password vault already exists: unlock it with its master password." => "Un coffre à mots de passe existe déjà : déverrouillez-le avec son mot de passe maître.",
         // the read-only address line of popup windows (main.rs)
         "Not secure" => "Non sécurisé",
+        // context menu of a page, on selected text (search.rs)
+        "Search for “{q}”" => "Rechercher « {q} »",
         "Last session" => "Dernière session",
         // focus: the page shown instead of a blocked site (tools07.rs)
         "Stay focused" => "On reste concentré",

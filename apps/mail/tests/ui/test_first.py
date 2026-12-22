@@ -79,7 +79,8 @@ try:
         hits = [h["id"] for h in x.cmd("hits")]
         check("%s: not supported yet, said at once, no password field" % address, s["blocked"] and "not supported yet" in s["advice"][0] and "Field(2)" not in hits, s)
     x.shot("03-microsoft-dark-en")
-    x.click("SheetOk")
+    check("its Add button is off", "SheetOk" not in [h["id"] for h in x.cmd("hits")])
+    x.key(VK["ENTER"])
     check("adding it does nothing", sheet(x)["blocked"] and not sheet(x)["checking"] and x.state()["accounts"] == [])
     x.editkey(VK["TAB"]); x.editkey(VK["TAB"])
     check("Tab stays on the two fields that are left", x.state()["edit"] in ("Field(0)", "Field(1)"), x.state()["edit"])
@@ -220,13 +221,13 @@ try:
     tries = server.attempts
     x.click("Account(0)")
     s = x.wait(lambda s: s["accounts"][0]["error"], timeout=20, what="refused later")
-    check("a password refused later: the explanation, in the status bar", "app password" in s["accounts"][0]["error"], s["accounts"][0]["error"])
+    check("a password refused later: the explanation, above the messages", "app password" in s["accounts"][0]["error"], s["accounts"][0]["error"])
     x.shot("16-refused-later-dark-en")
     time.sleep(2.5)
     check("a refused password is not tried again and again", server.attempts - tries <= 2, server.attempts - tries)
     time.sleep(0.15); x.click("StatusError")
-    s = x.wait(lambda s: s["sheet"], what="settings from the status bar")
-    check("the status bar leads to that account's settings", s["sheet"]["editing"] == 0 and s["sheet"]["error"], s["sheet"])
+    s = x.wait(lambda s: s["sheet"], what="settings from the explanation")
+    check("it leads to that account's settings", s["sheet"]["editing"] == 0 and s["sheet"]["error"], s["sheet"])
     x.field(2, "changed"); x.click("SheetOk")
     s = x.wait(lambda s: s["sheet"] is None and idle(s) and not s["accounts"][0]["error"], what="fixed")
     check("with the right password it works again", s["rows"] == 3)
@@ -271,16 +272,14 @@ try:
     B.deliver(MESSAGE % ("Bob <bob@work.test>", "New at work", 14, "w9@work.test", "Hi"))
     s = x.wait(lambda s: s["accounts"][1]["unread"].get("INBOX") == 3, timeout=15, what="push in another account")
     check("new mail in another account shows in its count by itself; the open folder stays", s["cur"]["account"] == 0 and s["rows"] == 3, s["cur"])
-    x.click("More"); items = x.wait(lambda s: s["menu"])["menu"]
-    check("with many accounts, each has its own menu", "kim@work.test  ›" in items and not any("Remove" in i for i in items), items)
-    time.sleep(0.15); x.click("Menu(%d)" % items.index("kim@work.test  ›")); items = x.wait(lambda s: s["menu"] and "Remove kim@work.test…" in s["menu"])["menu"]
-    check("with its settings, signature and removal", len(items) == 3, items)
+    x.cmd("mouse", type="right", id="Account(1)"); items = x.wait(lambda s: s["menu"])["menu"]
+    check("each account has its own menu, with its settings, signature and removal", items == ["Account settings: kim@work.test…", "Signature: kim@work.test…", "Remove kim@work.test…"], items)
     x.key(VK["ESC"])
     # write from another account
     x.click("New"); x.wait(lambda s: s["sheet"])
-    time.sleep(0.15); x.click("From")
+    time.sleep(0.15); x.menu("From", "kim@work.test")
     s = sheet(x)
-    check("a click on the sender writes from the next account", s["account"] == 1, s)
+    check("the menu of the sender writes from another account", s["account"] == 1 and x.state()["edit"] == "Field(0)", s)
     x.field(0, "ann@example.test"); x.field(2, "From Kim"); x.field(3, "Hello")
     x.shot("19-compose-dark-en")
     x.click("SheetOk")

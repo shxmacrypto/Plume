@@ -16,8 +16,9 @@ native Windows app (Rust, Direct2D): no web view, no account, nothing online.
 - **Map**: each folder and file of the current folder as a block as big as what it holds, the biggest folders
   opened one level. Click a folder to go in; the path above goes back up. Next to it, a list of the folder's
   content or of the 500 biggest files under it, sortable by name, size or date. Open a file, show it in Explorer,
-  open the folder in Plume FEx, copy its path.
-- **Cleanup**: temporary files, the Recycle Bin (emptied after you confirm), the caches of Edge, Chrome, Firefox and
+  open the folder in Plume FEx, copy its path, or send it to the Recycle Bin (right-click or Del; asked first, never
+  deleted for good; Windows, programs and your own main folders are refused).
+- **Cleanup**: temporary files left alone for a day, the Recycle Bin (emptied after you confirm), the caches of Edge, Chrome, Firefox and
   Plume Web (only while the browser is closed), the thumbnail cache, crash reports, old files in Downloads, large
   files, duplicate files and empty folders from the last scan. Windows' own temporary files, crash dumps and Windows
   Update leftovers need administrator rights: the card says so and *Restart as administrator* asks Windows first.
@@ -70,6 +71,7 @@ src/ui/            the window: Drives, Map (treemap + list), Cleanup (cards + re
 ```
 cargo test -p plume-clean
 cargo build --profile fast -p plume-clean --features test-hook
+python apps/clean/tests/ui/run.py
 ```
 
 The unit tests cover the scan's sizes and file counts, the treemap layout, duplicates (content, hard links), the
@@ -78,8 +80,8 @@ whole cleanup, junctions (inside the places, and folders swapped for junctions a
 written again since the scan, and names Windows cannot use as they are (ending in a dot or a space), always in a
 temporary folder.
 
-The test build answers JSON commands on 127.0.0.1 when `PLUME_CLEAN_TEST_PORT` is set (`state`, `hits`, `click`,
-`dclick`, `rclick`, `key`, `scan`, `go`, `set`). Other variables:
+The test build answers JSON commands on 127.0.0.1 when `PLUME_CLEAN_TEST_PORT` is set (`state`, `ui_lang`, `hits`, `click`,
+`dclick`, `rclick`, `key`, `scan`, `go`, `set`, `wheel`, `repaint`). Other variables:
 
 | Variable | |
 |---|---|

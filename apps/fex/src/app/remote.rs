@@ -11,9 +11,11 @@ use super::{
 use crate::{
     shell::{
         self,
+        archive::size_of,
         menu::Menu,
-        ops,
+        ops::{self, Clash},
         sftp::{self, Ask, Entry, Question, Server, Session},
+        work::Work,
     },
     ui::{Cx, Sender},
 };
@@ -22,7 +24,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
         mpsc,
     },
     time::{Duration, Instant},
@@ -79,13 +81,6 @@ fn open(server: &Server, ask: Ask) -> Result<Session, String> {
     Session::open(server, ask)
 }
 
-/// Un nom de fichier du serveur devenu acceptable pour Windows.
-fn windows_name(name: &str) -> String {
-    let clean: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
-    let clean = clean.trim_end_matches(['.', ' ']).to_string();
-    if clean.is_empty() { "_".into() } else { clean }
-}
-
 /// Où arrive chaque élément téléchargé (chemin du serveur, dossier ?) dans le dossier `to` de ce PC : toujours un nom
 /// libre (« rapport (2).docx », « photos (2) »), car `sftp.exe` écrase un fichier du même nom sans demander et
 /// mélange un dossier au dossier du même nom. Deux éléments d'un même envoi n'ont jamais le même nom.
@@ -94,29 +89,15 @@ fn download_targets(to: &std::path::Path, items: &[(String, bool)]) -> Vec<PathB
     items
         .iter()
         .map(|(p, dir)| {
-            let name = windows_name(p.rsplit('/').next().unwrap_or_default());
-            // l'extension reste à la fin pour un fichier (« .bashrc » n'en a pas)
-            let (stem, ext) = match name.rfind('.') {
-                Some(i) if !dir && i > 0 => (&name[..i], &name[i..]),
-                _ => (name.as_str(), ""),
-            };
+            let name = ops::windows_name(p.rsplit('/').next().unwrap_or_default());
             let free = (1..)
-                .map(|n| if n == 1 { name.clone() } else { format!("{stem} ({n}){ext}") })
+                .map(|n| ops::numbered(&name, n, *dir))
                 .find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n)) && std::fs::symlink_metadata(to.join(n)).is_err())
                 .unwrap_or(name);
             taken.push(free.clone());
             to.join(free)
         })
         .collect()
-}
-
-/// Ce que devient, dans un envoi, un nom qui est déjà dans le dossier du serveur.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Clash {
-    Replace,
-    /// L'élément envoyé reçoit un nom libre (« notes (2).md »), comme un téléchargement.
-    KeepBoth,
-    Skip,
 }
 
 /// Où va chaque élément d'un envoi (nom, dossier ?) dans le dossier `dir` du serveur, sachant ce qui s'y trouve :
@@ -143,11 +124,10 @@ fn upload_plan(dir: &str, items: &[(String, bool)], there: &[Entry], clash: Clas
             let final_name = if keep {
                 name.clone()
             } else {
-                let (stem, ext) = match name.rfind('.') {
-                    Some(i) if !is_dir && i > 0 => (&name[..i], &name[i..]),
-                    _ => (name.as_str(), ""),
-                };
-                (2..).map(|n| format!("{stem} ({n}){ext}")).find(|n| !used.contains(n) && !there.iter().any(|e| e.name == *n)).unwrap_or_else(|| name.clone())
+                (2..)
+                    .map(|n| ops::numbered(name, n, *is_dir))
+                    .find(|n| !used.contains(n) && !there.iter().any(|e| e.name == *n))
+                    .unwrap_or_else(|| name.clone())
             };
             used.push(final_name.clone());
             let to = if *is_dir && final_name == *name { dir.to_string() } else { sftp::join(dir, &final_name) };
@@ -189,32 +169,49 @@ impl Item {
     }
 }
 
-/// L'avancement d'un transfert, partagé avec le fil qui le fait. `total` à 0 : taille inconnue (un dossier).
-#[derive(Default)]
-pub struct Transfer {
-    pub total: AtomicU64,
-    pub done: AtomicU64,
-    pub running: AtomicBool,
-}
-
-/// Octets d'un fichier, ou de tout ce que contient un dossier.
-pub fn local_size(p: &std::path::Path) -> u64 {
-    match std::fs::symlink_metadata(p) {
-        Ok(m) if m.is_dir() => std::fs::read_dir(p).map(|r| r.flatten().map(|e| local_size(&e.path())).sum()).unwrap_or(0),
-        Ok(m) => m.len(),
-        Err(_) => 0,
-    }
-}
-
 /// Tant que le transfert dure, regarde ce qui est déjà arrivé sur ce PC (un téléchargement s'écrit au fur et à mesure).
-fn watch_local(t: Arc<Transfer>, targets: Vec<PathBuf>, sender: Sender) {
+/// `arriving` : les noms provisoires, puis les définitifs, de chaque élément.
+fn watch_local(t: Arc<Work>, arriving: Vec<(PathBuf, PathBuf)>) {
     std::thread::spawn(move || {
         while t.running.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(250));
-            t.done.store(targets.iter().map(|p| local_size(p)).sum(), Ordering::Relaxed);
-            sender.send(|_, cx| cx.repaint());
+            t.done.store(arriving.iter().map(|(part, there)| size_of(part).max(size_of(there))).sum(), Ordering::Relaxed);
         }
     });
+}
+
+/// Télécharge un élément sous un nom provisoire, le marque venu d'Internet, puis lui donne son nom : un transfert
+/// interrompu ne laisse rien. `replace` : la copie de la fois d'avant (dans le dossier temporaire de FEx) s'efface.
+fn fetch(s: &mut Session, path: &str, part: &std::path::Path, target: &std::path::Path, dir: bool, replace: bool) -> Result<(), String> {
+    let got = s.get(path, part, dir).and_then(|_| {
+        ops::mark_from_internet(part);
+        if replace { std::fs::rename(part, target) } else { ops::move_new(part, target) }.map_err(|e| e.to_string())
+    });
+    if got.is_err() {
+        let _ = if dir { std::fs::remove_dir_all(part) } else { std::fs::remove_file(part) };
+    }
+    got
+}
+
+/// Envoie un fichier sous un nom provisoire du serveur, puis lui donne son nom : un envoi interrompu ne laisse jamais un
+/// fichier coupé sous le vrai nom, ni à la place de celui qu'il devait remplacer. `taken` : ce nom y est déjà.
+fn deliver(s: &mut Session, file: &std::path::Path, part: &str, to: &str, taken: bool) -> Result<(), String> {
+    if let Err(why) = s.put(file, part, false) {
+        if s.alive() {
+            let _ = s.remove(part, false);
+        }
+        return Err(why);
+    }
+    // (certains serveurs refusent de renommer vers un nom pris : l'ancien fichier part juste avant)
+    if s.rename(part, to).is_ok() || (taken && s.alive() && s.remove(to, false).is_ok() && s.rename(part, to).is_ok()) {
+        return Ok(());
+    }
+    if !s.alive() {
+        return Err(sftp::CLOSED.into());
+    }
+    // un serveur où l'on ne peut pas renommer : directement sous son nom
+    let _ = s.remove(part, false);
+    s.put(file, to, false)
 }
 
 impl App {
@@ -283,6 +280,7 @@ impl App {
     /// `ssh` pose une question pendant la connexion : la boîte de dialogue la montre, la réponse part par `reply`.
     /// Un serveur jamais vu : sa clé est montrée, et rien n'est retenu sans « Faire confiance ».
     fn ask_secret(&mut self, server: String, q: Question, reply: mpsc::Sender<Option<String>>) {
+        self.set_question_aside();
         self.end_edit(true);
         if let Some((key_type, fingerprint)) = sftp::host_key_question(&q.text) {
             self.sheet = Some(Sheet { kind: SheetKind::HostKey { server, key_type, fingerprint, reply }, error: None, reveal: false });
@@ -303,6 +301,7 @@ impl App {
         let text = match why {
             sftp::KEY_CHANGED => s.sftp_key_changed,
             sftp::CLOSED => s.sftp_closed,
+            sftp::STOPPED => s.stopped,
             sftp::SLOW => s.sftp_slow,
             sftp::BAD_NAME => s.sftp_bad_name,
             sftp::TOO_DEEP => s.sftp_too_deep,
@@ -402,10 +401,10 @@ impl App {
             let loc = Location::Remote { server, path: target };
             return if new_tab { self.new_tab(loc, false) } else { self.navigate(loc) };
         }
-        let folder = std::env::temp_dir().join("PlumeFEx").join("sftp").join(windows_name(&server));
-        let file = folder.join(windows_name(&it.name));
+        let folder = std::env::temp_dir().join("PlumeFEx").join("sftp").join(ops::windows_name(&server));
+        let file = folder.join(ops::windows_name(&it.name));
         // un fichier qui lance du code (programme, script, raccourci, document à macros) : on demande d'abord
-        if shell::runs_code(&windows_name(&it.name), shell::windows_says_dangerous) {
+        if shell::runs_code(&ops::windows_name(&it.name), shell::windows_says_dangerous) {
             let name = it.name.clone();
             self.end_edit(true);
             self.sheet = Some(Sheet { kind: SheetKind::Risky { server, name, remote: target, folder, file }, error: None, reveal: false });
@@ -419,23 +418,7 @@ impl App {
         self.remote_download(server, vec![(remote, false)], folder, Some(file));
     }
 
-    /// Un travail de la fenêtre sur un serveur est fini : plus rien en cours, l'indicateur s'éteint.
-    fn remote_idle(&mut self) {
-        self.jobs = self.jobs.saturating_sub(1);
-        if self.jobs == 0 {
-            self.busy = None;
-            self.transfer = None;
-        }
-        self.win.repaint();
-    }
-
     // ───────────────────────── transferts ─────────────────────────
-
-    fn remote_busy(&mut self, label: String) {
-        self.jobs += 1;
-        self.busy = Some((label, Instant::now()));
-        self.win.repaint();
-    }
 
     /// Télécharge des éléments du serveur (chemin, dossier ?) dans un dossier de ce PC.
     pub(super) fn remote_download(&mut self, server: String, items: Vec<(String, bool)>, to: PathBuf, open: Option<PathBuf>) {
@@ -443,36 +426,32 @@ impl App {
             [(one, _)] => one.rsplit('/').next().unwrap_or_default().to_string(),
             many => self.s.count(many.len() as u64, self.s.item),
         };
-        self.remote_busy(self.s.fill(self.s.sftp_downloading, &[&what]));
+        let (id, going) = self.begin(self.s.fill(self.s.sftp_downloading, &[&what]), true);
         // la taille attendue : celle des fichiers de la liste (un dossier : inconnue, on montre ce qui arrive)
         let tab = self.tab();
         let total: Option<u64> =
             items.iter().map(|(p, dir)| if *dir { None } else { tab.row_of(p.rsplit('/').next().unwrap_or_default()).map(|r| tab.item(r).size) }).sum();
-        let transfer = Arc::new(Transfer::default());
-        transfer.total.store(total.unwrap_or(0), Ordering::Relaxed);
-        transfer.running.store(true, Ordering::Relaxed);
-        self.transfer = Some(transfer.clone());
+        going.total.store(total.unwrap_or(0), Ordering::Relaxed);
         // un fichier comme un dossier arrive dans `to` sous un nom libre ; le fichier à ouvrir, lui, remplace la copie
         // de la fois d'avant dans le dossier temporaire de FEx
         let targets: Vec<PathBuf> = match &open {
-            Some(_) => items.iter().map(|(p, _)| to.join(windows_name(p.rsplit('/').next().unwrap_or_default()))).collect(),
+            Some(_) => items.iter().map(|(p, _)| to.join(ops::windows_name(p.rsplit('/').next().unwrap_or_default()))).collect(),
             None => download_targets(&to, &items),
         };
+        let parts: Vec<(PathBuf, PathBuf)> = targets.into_iter().map(|t| (ops::part_name(&t), t)).collect();
+        watch_local(going.0.clone(), parts.clone());
         let sender = self.win.sender();
-        watch_local(transfer.clone(), targets.clone(), sender);
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| {
                 std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-                for ((path, dir), target) in items.iter().zip(&targets) {
-                    // `target` n'existe pas encore : sftp.exe y crée le fichier, ou le dossier avec son contenu
-                    s.get(path, target, *dir)?;
-                    // venu d'un serveur : marqué comme venu d'Internet, avant toute ouverture
-                    ops::mark_from_internet(target);
-                }
-                Ok(())
+                let _awake = plume_ui::awake::pc("Plume FEx");
+                s.work = Some(going.0.clone());
+                let done = items.iter().zip(&parts).try_for_each(|((path, dir), (part, target))| fetch(s, path, part, target, *dir, open.is_some()));
+                s.work = None;
+                done
             });
-            transfer.running.store(false, Ordering::Relaxed);
-            to_app(&sender, move |app, cx| app.remote_done(result, Done::Downloaded { to, open }, cx));
+            drop(going);
+            to_app(&sender, move |app, cx| app.remote_done(id, result, Done::Downloaded { to, open }, cx));
         });
     }
 
@@ -485,17 +464,18 @@ impl App {
         if files.is_empty() {
             return;
         }
-        self.remote_busy(String::new());
+        let (id, going) = self.begin(String::new(), false);
         let (sender, at, link) = (self.win.sender(), dir.clone(), server.clone());
         self.remote_job(&server, move |session| {
             let there = session.map_err(str::to_string).and_then(|s| s.list(&at));
-            to_app(&sender, move |app, _| app.remote_upload_checked(link, dir, files, there));
+            drop(going);
+            to_app(&sender, move |app, _| app.remote_upload_checked(id, link, dir, files, there));
         });
     }
 
     /// Le dossier du serveur est lu : on envoie, ou on demande d'abord quoi faire des noms déjà là.
-    fn remote_upload_checked(&mut self, server: String, dir: String, files: Vec<PathBuf>, there: Result<Vec<Entry>, String>) {
-        self.remote_idle();
+    fn remote_upload_checked(&mut self, id: u64, server: String, dir: String, files: Vec<PathBuf>, there: Result<Vec<Entry>, String>) {
+        self.end(id);
         let there = match there {
             Ok(there) => there,
             Err(why) => return self.toast(self.sftp_text(&why)),
@@ -504,6 +484,7 @@ impl App {
         if clashes.is_empty() {
             return self.remote_upload_go(server, dir, files, there, Clash::KeepBoth);
         }
+        self.set_question_aside();
         if self.sheet.is_some() {
             self.close_sheet();
         }
@@ -520,42 +501,54 @@ impl App {
             return;
         }
         let names: Vec<String> = targets.iter().map(|(name, _)| name.clone()).collect();
+        // le nom provisoire de chaque fichier sur le serveur, et si son vrai nom y est déjà
+        let on_server = |n: &str| there.iter().any(|e| e.name == n);
+        let parts: Vec<(String, bool)> = names
+            .iter()
+            .map(|name| {
+                let part = format!("{name}.part");
+                let free = (1..).map(|n| ops::numbered(&part, n, false)).find(|n| !on_server(n) && !names.contains(n)).unwrap_or(part);
+                (sftp::join(&dir, &free), on_server(name))
+            })
+            .collect();
         let what = match names.as_slice() {
             [one] => one.clone(),
             many => self.s.count(many.len() as u64, self.s.item),
         };
-        self.remote_busy(self.s.fill(self.s.sftp_uploading, &[&what]));
+        let (id, going) = self.begin(self.s.fill(self.s.sftp_uploading, &[&what]), true);
         let message = Some(self.s.fill(self.s.sftp_uploaded, &[&what]));
-        let sizes: Vec<u64> = files.iter().map(|f| local_size(f)).collect();
-        let transfer = Arc::new(Transfer::default());
-        transfer.total.store(sizes.iter().sum(), Ordering::Relaxed);
-        transfer.running.store(true, Ordering::Relaxed);
-        self.transfer = Some(transfer.clone());
+        let sizes: Vec<u64> = files.iter().map(|f| size_of(f)).collect();
+        going.total.store(sizes.iter().sum(), Ordering::Relaxed);
         let sender = self.win.sender();
         let link = server.clone();
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| {
-                for ((f, size), (_, to)) in files.iter().zip(&sizes).zip(&targets) {
+                let _awake = plume_ui::awake::pc("Plume FEx");
+                s.work = Some(going.0.clone());
+                let all = files.iter().zip(&sizes).zip(targets.iter().zip(&parts));
+                let done = { all }.try_for_each(|((f, size), ((_, to), (part, taken)))| {
                     // un fichier reçoit son chemin ; un dossier part dans `dir` sous son nom, ou vers son nouveau nom
-                    s.put(f, to, f.is_dir())?;
-                    transfer.done.fetch_add(*size, Ordering::Relaxed);
-                    to_app(&sender, |_, cx| cx.repaint());
-                }
-                Ok(())
+                    if f.is_dir() { s.put(f, to, true) } else { deliver(s, f, part, to, *taken) }?;
+                    going.add(*size);
+                    Ok(())
+                });
+                s.work = None;
+                done
             });
-            transfer.running.store(false, Ordering::Relaxed);
-            to_app(&sender, move |app, cx| app.remote_done(result, Done::Changed { server: link, dir, select: names, rename: false, message }, cx));
+            drop(going);
+            to_app(&sender, move |app, cx| app.remote_done(id, result, Done::Changed { server: link, dir, select: names, rename: false, message }, cx));
         });
     }
 
     /// Supprime des éléments du serveur (nom, dossier ?) : appelé une fois la confirmation donnée.
     pub(super) fn remote_delete(&mut self, server: String, dir: String, names: Vec<(String, bool)>) {
-        self.remote_busy(self.s.sftp_deleting.to_string());
+        let (id, going) = self.begin(self.s.sftp_deleting.to_string(), false);
         let sender = self.win.sender();
         let (at, link) = (dir.clone(), server.clone());
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| names.iter().try_for_each(|(name, is_dir)| s.remove(&sftp::join(&at, name), *is_dir)));
-            to_app(&sender, move |app, cx| app.remote_done(result, Done::Changed { server: link, dir, select: vec![], rename: false, message: None }, cx));
+            drop(going);
+            to_app(&sender, move |app, cx| app.remote_done(id, result, Done::Changed { server: link, dir, select: vec![], rename: false, message: None }, cx));
         });
     }
 
@@ -567,10 +560,13 @@ impl App {
         }
         let (from, to, sender) = (sftp::join(&dir, old), sftp::join(&dir, new), self.win.sender());
         let (link, new) = (server.clone(), new.to_string());
-        self.remote_busy(String::new());
+        let (id, going) = self.begin(String::new(), false);
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| s.rename(&from, &to));
-            to_app(&sender, move |app, cx| app.remote_done(result, Done::Changed { server: link, dir, select: vec![new], rename: false, message: None }, cx));
+            drop(going);
+            to_app(&sender, move |app, cx| {
+                app.remote_done(id, result, Done::Changed { server: link, dir, select: vec![new], rename: false, message: None }, cx)
+            });
         });
     }
 
@@ -583,19 +579,18 @@ impl App {
         let taken = |name: &str| self.tab().items.iter().any(|it| it.name == name);
         let name = (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} ({n})") }).find(|n| !taken(n)).unwrap_or_default();
         let (path, sender, link) = (sftp::join(&dir, &name), self.win.sender(), server.clone());
-        self.remote_busy(String::new());
+        let (id, going) = self.begin(String::new(), false);
         self.remote_job(&server, move |session| {
             let result = session.map_err(str::to_string).and_then(|s| s.mkdir(&path));
-            to_app(&sender, move |app, cx| app.remote_done(result, Done::Changed { server: link, dir, select: vec![name], rename: true, message: None }, cx));
+            drop(going);
+            to_app(&sender, move |app, cx| {
+                app.remote_done(id, result, Done::Changed { server: link, dir, select: vec![name], rename: true, message: None }, cx)
+            });
         });
     }
 
-    fn remote_done(&mut self, result: Result<(), String>, done: Done, cx: &mut Cx) {
-        self.jobs = self.jobs.saturating_sub(1);
-        if self.jobs == 0 {
-            self.busy = None;
-            self.transfer = None;
-        }
+    fn remote_done(&mut self, id: u64, result: Result<(), String>, done: Done, cx: &mut Cx) {
+        self.end(id);
         // même après une erreur, le dossier du serveur a pu changer en partie : on le relit
         if let Done::Changed { server, dir, select, rename, .. } = &done {
             let shown = Location::Remote { server: server.clone(), path: dir.clone() };

@@ -30,6 +30,15 @@ pub struct Item {
     /// The file's modification time (seconds since 1970, UTC) and size: they tell when it changed.
     pub mtime: i64,
     pub size: u64,
+    /// Width / height as shown (0: not read yet; a video: from its first thumbnail).
+    pub ratio: f32,
+    /// The camera and the place written in a photo, for the search.
+    pub camera: String,
+    pub place: String,
+    /// `camera` and `place` were read (a list kept by an older version has none).
+    pub read: bool,
+    /// Its folder could not be read by the last scan (a disk unplugged, a network folder out of reach): the file may still be there.
+    pub away: bool,
 }
 
 impl Item {
@@ -39,6 +48,11 @@ impl Item {
     pub fn folder(&self) -> PathBuf {
         self.path.parent().map(Path::to_path_buf).unwrap_or_default()
     }
+}
+
+/// The key of a file's thumbnail (0 when it is not there).
+pub fn file_key(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| image::thumb_key(path, mtime_of(&m), m.len()))
 }
 
 /// Days since 1970-01-01 of a calendar date.
@@ -97,8 +111,11 @@ pub fn read_item(path: &Path) -> Option<Item> {
         return None;
     }
     let mtime = mtime_of(&m);
-    let taken = if video { None } else { exif_info::taken(path) }.unwrap_or_else(|| local(mtime));
-    Some(Item { path: path.to_path_buf(), video, taken, mtime, size: m.len() })
+    let f = if video { None } else { Some(exif_info::facts(path)) };
+    let ratio = f.as_ref().map_or(0.0, |f| image::ratio(path, f.turn));
+    let taken = f.as_ref().and_then(|f| f.taken).unwrap_or_else(|| local(mtime));
+    let (camera, place) = f.map(|f| (f.camera, f.place)).unwrap_or_default();
+    Some(Item { path: path.to_path_buf(), video, taken, mtime, size: m.len(), ratio, camera, place, read: true, away: false })
 }
 
 fn skip_dir(name: &str, attrs: u32) -> bool {
@@ -115,7 +132,14 @@ pub struct Progress {
     pub stop: AtomicBool,
 }
 
-/// Every photo and video under `folders`, newest first. Files unchanged since `old` are not read again.
+/// Why a folder gave no list: true when it is only out of reach (a disk unplugged, a network folder, no right to read it),
+/// false when it is not there any more.
+fn out_of_reach(dir: &Path, e: &std::io::Error) -> bool {
+    e.kind() != std::io::ErrorKind::NotFound || !gone(dir)
+}
+
+/// Every photo and video under `folders`, newest first. Files unchanged since `old` are not read again; those of a folder
+/// that cannot be read now stay as `old` knew them, marked `away`.
 pub fn scan(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &Arc<Progress>) -> Vec<Item> {
     scan_depth(folders, old, progress, 32)
 }
@@ -125,12 +149,26 @@ pub fn scan_depth(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut stack: Vec<(PathBuf, u32)> = folders.iter().map(|f| (f.clone(), 0)).collect();
+    let mut away: Vec<(PathBuf, u32)> = vec![];
     while let Some((dir, depth)) = stack.pop() {
         if progress.stop.load(AtOrd::Relaxed) {
             break;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) => {
+                if out_of_reach(&dir, &e) {
+                    away.push((dir, depth));
+                }
+                continue;
+            }
+        };
+        for e in rd {
+            let Ok(e) = e else {
+                // (the list cut short: the connection was lost)
+                away.push((dir.clone(), depth));
+                break;
+            };
             let Ok(m) = e.metadata() else { continue };
             let path = e.path();
             if m.is_dir() {
@@ -145,12 +183,24 @@ pub fn scan_depth(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &
             }
             let (mtime, size) = (mtime_of(&m), m.len());
             let item = match old.get(&path) {
-                Some(o) if o.mtime == mtime && o.size == size => Some(o.clone()),
+                // (a list kept by an older version does not say everything: its photos are read again, once)
+                Some(o) if o.mtime == mtime && o.size == size && (o.read || o.video) => Some(Item { away: false, ..o.clone() }),
                 _ => read_item(&path),
             };
             if let Some(it) = item {
                 out.push(it);
                 progress.files.fetch_add(1, AtOrd::Relaxed);
+            }
+        }
+    }
+    if !away.is_empty() {
+        for it in old.values() {
+            // within the depth asked for, and not in a folder left out of the library
+            let below = |(dir, depth): &(PathBuf, u32)| {
+                it.path.strip_prefix(dir).is_ok_and(|rest| depth + (rest.components().count() as u32).saturating_sub(1) <= max_depth)
+            };
+            if away.iter().any(below) && seen.insert(it.path.to_string_lossy().to_lowercase()) {
+                out.push(Item { away: true, ..it.clone() });
             }
         }
     }
@@ -178,7 +228,10 @@ pub fn load_index() -> Vec<Item> {
             let taken = f.next()?.parse().ok()?;
             let mtime = f.next()?.parse().ok()?;
             let size = f.next()?.parse().ok()?;
-            Some(Item { path, video, taken, mtime, size })
+            let ratio = f.next().and_then(|r| r.parse().ok()).unwrap_or(0.0);
+            let camera = f.next();
+            let (camera, place, read) = (camera.unwrap_or("").to_string(), f.next().unwrap_or("").to_string(), camera.is_some());
+            Some(Item { path, video, taken, mtime, size, ratio, camera, place, read, away: false })
         })
         .collect();
     sort(&mut items);
@@ -186,13 +239,23 @@ pub fn load_index() -> Vec<Item> {
 }
 
 pub fn save_index(items: &[Item]) {
+    // (after a scan and after a rotation: never two at once)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let plain = |s: &str| s.replace(['\t', '\n', '\r'], " ");
     let mut s = String::with_capacity(items.len() * 80);
     for it in items {
         let p = it.path.to_string_lossy();
         if p.contains(['\t', '\n']) {
             continue;
         }
-        s.push_str(&format!("{p}\t{}\t{}\t{}\t{}\n", if it.video { "v" } else { "p" }, it.taken, it.mtime, it.size));
+        let kind = if it.video { "v" } else { "p" };
+        s.push_str(&format!("{p}\t{kind}\t{}\t{}\t{}\t{:.3}", it.taken, it.mtime, it.size, it.ratio));
+        // (not read yet: it is read by the next scan)
+        if it.read {
+            s.push_str(&format!("\t{}\t{}", plain(&it.camera), plain(&it.place)));
+        }
+        s.push('\n');
     }
     let _ = std::fs::create_dir_all(data_dir());
     let tmp = index_file().with_extension("tmp");
@@ -261,6 +324,8 @@ pub struct Store {
     resume_order: Vec<String>,
     /// Quarter turns of pictures that cannot be turned in their file.
     pub rotations: HashMap<String, u32>,
+    /// The turns that only undid versions 1's second turn of a HEIC were taken away.
+    heif_checked: bool,
     /// The file is there but could not be read: it is not written over until it can be.
     #[serde(skip)]
     held: bool,
@@ -323,6 +388,7 @@ impl Store {
                 Disk::Read(mut s) => {
                     s.forget_gone();
                     s.bound_resume();
+                    s.forget_corrections();
                     return s;
                 }
                 Disk::Missing => return Store::default(),
@@ -391,6 +457,16 @@ impl Store {
             self.resume.retain(|k, _| !gone.contains(k));
             self.resume_order.retain(|k| !gone.contains(k));
         }
+    }
+    /// Versions 1 turned some HEIC twice; a person who set one right by hand would now see it turned the other way.
+    fn forget_corrections(&mut self) {
+        if std::mem::replace(&mut self.heif_checked, true) {
+            return;
+        }
+        self.rotations.retain(|k, r| {
+            let undone = exif_info::copied_turn(Path::new(k)).map(|o| image::orientation_parts(o).0).filter(|t| *t > 0);
+            undone.is_none_or(|t| (t + *r) % 4 != 0)
+        });
     }
     pub fn is_favorite(&self, p: &Path) -> bool {
         self.favorites.contains(&norm(p))
@@ -646,5 +722,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(items.len(), 2);
         assert!(items.iter().any(|i| i.video));
+    }
+
+    fn drive_not_there() -> char {
+        let drives = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
+        (b'D'..=b'Z').find(|l| drives & (1 << (l - b'A')) == 0).map(|l| l as char).unwrap()
+    }
+
+    /// A disk unplugged, a network folder out of reach: its photos stay in the library. A folder really deleted does not.
+    #[test]
+    fn a_folder_out_of_reach_keeps_its_photos() {
+        let dir = std::env::temp_dir().join(format!("plume-media-away-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("here.jpg"), b"x").unwrap();
+        let usb = PathBuf::from(format!("{}:\\photos", drive_not_there()));
+        let deleted = dir.join("deleted");
+        let item = |p: PathBuf| Item {
+            path: p,
+            video: false,
+            taken: 5,
+            mtime: 1,
+            size: 1,
+            ratio: 1.5,
+            camera: "X".into(),
+            place: String::new(),
+            read: true,
+            away: false,
+        };
+        let known = [usb.join("a.jpg"), usb.join("trip").join("b.jpg"), deleted.join("c.jpg")];
+        let old: HashMap<PathBuf, Item> = known.iter().map(|p| (p.clone(), item(p.clone()))).collect();
+        let names = |v: &[Item], away: bool| {
+            let mut n: Vec<String> = v.iter().filter(|i| i.away == away).map(|i| i.path.file_name().unwrap().to_string_lossy().to_string()).collect();
+            n.sort();
+            n
+        };
+        let go = |roots: &[PathBuf], depth: u32| scan_depth(roots, &old, &Arc::new(Progress::default()), depth);
+        let all = go(&[dir.clone(), usb.clone(), deleted.clone()], 32);
+        assert_eq!((names(&all, false), names(&all, true)), (vec!["here.jpg".into()], vec!["a.jpg".into(), "b.jpg".to_string()]));
+        // the folder alone, without its subfolders; the folder taken out of the library
+        assert_eq!(names(&go(std::slice::from_ref(&usb), 0), true), ["a.jpg"]);
+        assert!(names(&go(std::slice::from_ref(&dir), 32), true).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_list_is_kept_with_what_the_search_needs() {
+        let _l = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        fresh_store();
+        let it = Item {
+            path: PathBuf::from(r"C:\p\a.jpg"),
+            video: false,
+            taken: 5,
+            mtime: 6,
+            size: 7,
+            ratio: 1.5,
+            camera: "Canon EOS R6".into(),
+            place: "Porto, Portugal".into(),
+            read: true,
+            away: false,
+        };
+        save_index(std::slice::from_ref(&it));
+        assert_eq!(load_index(), std::slice::from_ref(&it));
+        // a list of an older version: to be read again
+        std::fs::write(index_file(), "C:\\p\\a.jpg\tp\t5\t6\t7\t1.500\n").unwrap();
+        assert_eq!(load_index(), [Item { camera: String::new(), place: String::new(), read: false, ..it }]);
     }
 }

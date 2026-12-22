@@ -460,7 +460,7 @@
   {
    "id": 88,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 89,
@@ -586,6 +586,266 @@
    "id": 116,
    "en": "Other value…",
    "fr": "Autre valeur…"
+  },
+  {
+   "id": 117,
+   "en": "Move",
+   "fr": "Déplacer"
+  },
+  {
+   "id": 118,
+   "en": "Select",
+   "fr": "Sélectionner"
+  },
+  {
+   "id": 119,
+   "en": "Highlight",
+   "fr": "Surligner"
+  },
+  {
+   "id": 120,
+   "en": "Draw",
+   "fr": "Dessiner"
+  },
+  {
+   "id": 121,
+   "en": "Sign",
+   "fr": "Signer"
+  },
+  {
+   "id": 122,
+   "en": "Move around the pages",
+   "fr": "Se déplacer dans les pages"
+  },
+  {
+   "id": 123,
+   "en": "Drag over text to select it, then copy it",
+   "fr": "Glissez sur le texte pour le sélectionner, puis copiez-le"
+  },
+  {
+   "id": 124,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 125,
+   "en": "Text copied",
+   "fr": "Texte copié"
+  },
+  {
+   "id": 126,
+   "en": "Undo",
+   "fr": "Annuler la dernière action"
+  },
+  {
+   "id": 127,
+   "en": "Redo",
+   "fr": "Rétablir"
+  },
+  {
+   "id": 128,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 129,
+   "en": "Yellow",
+   "fr": "Jaune"
+  },
+  {
+   "id": 130,
+   "en": "Green",
+   "fr": "Vert"
+  },
+  {
+   "id": 131,
+   "en": "Blue",
+   "fr": "Bleu"
+  },
+  {
+   "id": 132,
+   "en": "Pink",
+   "fr": "Rose"
+  },
+  {
+   "id": 133,
+   "en": "Black",
+   "fr": "Noir"
+  },
+  {
+   "id": 134,
+   "en": "Red",
+   "fr": "Rouge"
+  },
+  {
+   "id": 135,
+   "en": "Thin",
+   "fr": "Fin"
+  },
+  {
+   "id": 167,
+   "en": "Underline",
+   "fr": "Souligner"
+  },
+  {
+   "id": 168,
+   "en": "Strike out",
+   "fr": "Barrer"
+  },
+  {
+   "id": 136,
+   "en": "Medium",
+   "fr": "Moyen"
+  },
+  {
+   "id": 137,
+   "en": "Thick",
+   "fr": "Épais"
+  },
+  {
+   "id": 138,
+   "en": "Text size",
+   "fr": "Taille du texte"
+  },
+  {
+   "id": 139,
+   "en": "Page {n}",
+   "fr": "Page {n}"
+  },
+  {
+   "id": 140,
+   "en": "Previous page",
+   "fr": "Page précédente"
+  },
+  {
+   "id": 141,
+   "en": "Next page",
+   "fr": "Page suivante"
+  },
+  {
+   "id": 142,
+   "en": "Zoom in",
+   "fr": "Agrandir"
+  },
+  {
+   "id": 143,
+   "en": "Zoom out",
+   "fr": "Réduire"
+  },
+  {
+   "id": 144,
+   "en": "Actual size",
+   "fr": "Taille réelle"
+  },
+  {
+   "id": 145,
+   "en": "Go to a page",
+   "fr": "Aller à une page"
+  },
+  {
+   "id": 146,
+   "en": "Pages and outline",
+   "fr": "Pages et sommaire"
+  },
+  {
+   "id": 147,
+   "en": "Close the tab",
+   "fr": "Fermer l'onglet"
+  },
+  {
+   "id": 148,
+   "en": "Save the changes?",
+   "fr": "Enregistrer les modifications ?"
+  },
+  {
+   "id": 149,
+   "en": "“{name}” has changes that are not saved. Saving writes them in the file itself.",
+   "fr": "« {name} » a des modifications non enregistrées. Enregistrer les écrit dans le fichier lui-même."
+  },
+  {
+   "id": 150,
+   "en": "This annotation can't be changed.",
+   "fr": "Cette annotation ne peut pas être modifiée."
+  },
+  {
+   "id": 151,
+   "en": "The password will be removed when you save.",
+   "fr": "Le mot de passe sera retiré à l'enregistrement."
+  },
+  {
+   "id": 152,
+   "en": "The password will be set when you save.",
+   "fr": "Le mot de passe sera mis à l'enregistrement."
+  },
+  {
+   "id": 153,
+   "en": "This password can't be used. Try letters, digits and signs of your keyboard.",
+   "fr": "Ce mot de passe ne peut pas servir. Essayez des lettres, des chiffres et des signes de votre clavier."
+  },
+  {
+   "id": 154,
+   "en": "{n} pages sent to the printer. Not printed: {pages}.",
+   "fr": "{n} pages envoyées à l'imprimante. Non imprimées : {pages}."
+  },
+  {
+   "id": 155,
+   "en": "Password…",
+   "fr": "Mot de passe…"
+  },
+  {
+   "id": 156,
+   "en": "“{name}” was changed by another program since you opened it. Replacing it loses those changes. You can save a copy instead.",
+   "fr": "« {name} » a été modifié par un autre programme depuis son ouverture. Le remplacer perd ces modifications. Vous pouvez plutôt enregistrer une copie."
+  },
+  {
+   "id": 157,
+   "en": "The author limited what can be done with “{name}”. Enter the author's password to change that.",
+   "fr": "L'auteur a limité ce qu'on peut faire de « {name} ». Entrez le mot de passe de l'auteur pour changer cela."
+  },
+  {
+   "id": 158,
+   "en": "The two passwords were not the same. Choose the password again.",
+   "fr": "Les deux mots de passe n'étaient pas les mêmes. Choisissez-le à nouveau."
+  },
+  {
+   "id": 159,
+   "en": "Choose the password asked for each time “{name}” is opened. Nobody can find it again if it is forgotten. It is set when you save.",
+   "fr": "Choisissez le mot de passe demandé à chaque ouverture de « {name} ». Personne ne peut le retrouver s'il est oublié. Il est mis à l'enregistrement."
+  },
+  {
+   "id": 160,
+   "en": "Type the same password again.",
+   "fr": "Tapez encore une fois le même mot de passe."
+  },
+  {
+   "id": 161,
+   "en": "Set the password",
+   "fr": "Mettre le mot de passe"
+  },
+  {
+   "id": 162,
+   "en": "Continue",
+   "fr": "Continuer"
+  },
+  {
+   "id": 163,
+   "en": "Password of the file",
+   "fr": "Mot de passe du fichier"
+  },
+  {
+   "id": 164,
+   "en": "Remove the password",
+   "fr": "Retirer le mot de passe"
+  },
+  {
+   "id": 165,
+   "en": "Turn pages to fill the paper",
+   "fr": "Tourner les pages pour remplir la feuille"
+  },
+  {
+   "id": 166,
+   "en": "When printing, a wide page is laid along the length of the paper.",
+   "fr": "À l'impression, une page large est placée dans la longueur de la feuille."
   }
  ]
 }

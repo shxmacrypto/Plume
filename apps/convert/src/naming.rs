@@ -16,12 +16,76 @@ pub fn candidate(src: &Path, dir: &Path, label: &str, ext: Option<&str>, n: u32)
     }
 }
 
-/// The folder results go to.
-pub fn out_dir(src: &Path, chosen: Option<&Path>) -> PathBuf {
-    match chosen {
-        Some(d) if d.is_dir() => d.to_path_buf(),
-        _ => src.parent().map(Path::to_path_buf).unwrap_or_default(),
+/// The folder results go to: next to the original, or in the one chosen, under the folders `sub` the file came with
+/// (made when they are not there: the second value names those).
+pub fn out_dir(src: &Path, chosen: Option<&Path>, sub: &Path) -> io::Result<(PathBuf, Vec<PathBuf>)> {
+    let Some(d) = chosen.filter(|d| d.is_dir()) else { return Ok((src.parent().map(Path::to_path_buf).unwrap_or_default(), Vec::new())) };
+    let (mut dir, mut made) = (d.to_path_buf(), Vec::new());
+    for part in sub.components() {
+        // (only names: nothing leads out of the folder chosen)
+        let std::path::Component::Normal(name) = part else { continue };
+        dir.push(name);
+        match fs::create_dir(&dir) {
+            Ok(()) => made.push(dir.clone()),
+            Err(_) if dir.is_dir() => {}
+            Err(e) => {
+                unmake(&made);
+                return Err(e);
+            }
+        }
     }
+    Ok((dir, made))
+}
+
+/// Nothing came of the job: the folders made for it go, unless something is in them.
+pub fn unmake(made: &[PathBuf]) {
+    for d in made.iter().rev() {
+        let _ = fs::remove_dir(d);
+    }
+}
+
+/// How many files are taken from the folders dropped at once.
+pub const MOST: usize = 5000;
+
+/// The videos, sounds and pictures of a folder and of its sub-folders, in the order a person reads them, each with
+/// the folders it came with ("Holiday\Day 1" for the folder "Holiday"). Links to other places are not followed.
+pub fn walk(root: &Path, most: usize) -> Vec<(PathBuf, PathBuf)> {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+    // (a whole disk has no name)
+    let first = PathBuf::from(root.file_name().unwrap_or_default());
+    let mut out = Vec::new();
+    let mut todo = vec![(root.to_path_buf(), first)];
+    while let Some((dir, sub)) = todo.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let (mut dirs, mut files) = (Vec::new(), Vec::new());
+        for e in rd.flatten() {
+            let Ok(m) = e.metadata() else { continue };
+            if m.file_attributes() & HIDDEN_OR_SYSTEM != 0 {
+                continue;
+            }
+            let path = e.path();
+            // (a link, to a folder too, is neither)
+            if m.is_dir() {
+                dirs.push(path);
+            } else if m.is_file() && crate::opts::known(&path) {
+                files.push(path);
+            }
+        }
+        files.sort_by(|a, b| by_name(a, b));
+        dirs.sort_by(|a, b| by_name(b, a));
+        for f in files {
+            out.push((f, sub.clone()));
+            if out.len() == most {
+                return out;
+            }
+        }
+        todo.extend(dirs.into_iter().map(|d| {
+            let s = sub.join(d.file_name().unwrap_or_default());
+            (d, s)
+        }));
+    }
+    out
 }
 
 /// Takes a free name by creating an empty file there (FFmpeg then writes into it). Never an existing file.
@@ -89,6 +153,10 @@ pub fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
 
 /// "3.4 MB", "820 KB".
 pub fn size_text(bytes: u64) -> String {
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &size_english(bytes))
+}
+
+fn size_english(bytes: u64) -> String {
     let b = bytes as f64;
     if b >= 1e9 {
         format!("{:.2} GB", b / 1e9)
@@ -118,8 +186,42 @@ mod tests {
         assert_eq!(candidate(src, Path::new(r"C:\o"), "converted", Some("mp4"), 1), PathBuf::from(r"C:\o\Holiday (converted).mp4"));
         assert_eq!(candidate(src, Path::new(r"C:\o"), "converted", Some("mp4"), 3), PathBuf::from(r"C:\o\Holiday (converted 3).mp4"));
         assert_eq!(candidate(src, Path::new(r"C:\o"), "frames", None, 2), PathBuf::from(r"C:\o\Holiday (frames 2)"));
-        assert_eq!(out_dir(src, None), PathBuf::from(r"C:\v"));
-        assert_eq!(out_dir(src, Some(Path::new(r"Z:\does\not\exist"))), PathBuf::from(r"C:\v"));
+        let sub = Path::new(r"Trip\Day 1");
+        assert_eq!(out_dir(src, None, sub).unwrap(), (PathBuf::from(r"C:\v"), vec![]));
+        assert_eq!(out_dir(src, Some(Path::new(r"Z:\does\not\exist")), sub).unwrap().0, PathBuf::from(r"C:\v"));
+    }
+
+    /// A folder dropped: its files and those of its sub-folders, not what is no video, sound or picture; the results
+    /// find the same folders where they go, and folders made for nothing go away.
+    #[test]
+    fn a_folder_keeps_its_structure() {
+        let d = temp("walk");
+        let root = d.join("Trip");
+        for f in ["b 2.mp4", "b 10.mp4", "notes.txt", "Thumbs.db", r"Day 1\x.jpg", r"Day 1\Raw\y.png", r"Day 2\x.jpg", r"Empty\readme.md"] {
+            let f = root.join(f);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, b"x").unwrap();
+        }
+        let got: Vec<(String, String)> =
+            walk(&root, MOST).into_iter().map(|(f, s)| (f.strip_prefix(&root).unwrap().display().to_string(), s.display().to_string())).collect();
+        let want = [
+            ("b 2.mp4", "Trip"),
+            ("b 10.mp4", "Trip"),
+            (r"Day 1\x.jpg", r"Trip\Day 1"),
+            (r"Day 1\Raw\y.png", r"Trip\Day 1\Raw"),
+            (r"Day 2\x.jpg", r"Trip\Day 2"),
+        ];
+        assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        assert_eq!(walk(&root, 2).len(), 2);
+        let out = d.join("out");
+        fs::create_dir_all(out.join("Trip")).unwrap();
+        let (dir, made) = out_dir(&root.join("a.mp4"), Some(&out), Path::new(r"Trip\Day 1\Raw")).unwrap();
+        assert_eq!((dir.clone(), made.len(), dir.is_dir()), (out.join("Trip").join("Day 1").join("Raw"), 2, true));
+        unmake(&made);
+        assert!(out.join("Trip").is_dir() && !out.join("Trip").join("Day 1").exists());
+        // nothing leads out of the folder chosen
+        assert_eq!(out_dir(&root, Some(&out), Path::new(r"..\..\up")).unwrap().0, out.join("up"));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -153,9 +255,9 @@ mod tests {
 
     #[test]
     fn sizes() {
-        assert_eq!(size_text(512), "512 B");
-        assert_eq!(size_text(820_000), "820 KB");
-        assert_eq!(size_text(3_400_000), "3.4 MB");
-        assert_eq!(size_text(2_500_000_000), "2.50 GB");
+        assert_eq!(size_english(512), "512 B");
+        assert_eq!(size_english(820_000), "820 KB");
+        assert_eq!(size_english(3_400_000), "3.4 MB");
+        assert_eq!(size_english(2_500_000_000), "2.50 GB");
     }
 }

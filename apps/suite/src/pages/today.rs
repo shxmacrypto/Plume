@@ -7,15 +7,15 @@
 //! title, an event's name). A click opens the app, with the argument its line gives (never a switch).
 
 use super::today_core::{self as core, Phase, Row, Snapshot, What};
-use super::{Page, i18n::fill, tr};
+use super::{Page, i18n::fill, rows::GROUP, tr};
 use crate::{
     apps::{self, ALL, App},
-    ui::{Hub, SUITE_LOGO, Tab, Upd},
+    ui::{Hub, Id, SUITE_LOGO, Tab, Upd},
 };
 use plume_ui::{
-    Align, Canvas, Cx, Font, Rect,
+    Align, Btn, Canvas, Color, Cx, Font, Rect,
     lang::Lang,
-    rect,
+    parts, rect,
     today::{Kind, When},
 };
 use serde_json::{Value, json};
@@ -30,7 +30,9 @@ use std::{
 
 /// How often the folders are read again while the page shows.
 const POLL: Duration = Duration::from_secs(3);
-const ROW_H: f32 = 64.0;
+const ROW_H: f32 = 62.0;
+/// The place of the empty day's button (the others are the rows).
+const APPS: u16 = 9_000;
 
 /// What a row says, in the hub's language.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -310,7 +312,7 @@ pub fn words(row: &Row, now: i64, offset: i64) -> Words {
         }
         What::UpToDate => {
             w.top = tr("Everything is up to date").to_string();
-            w.sub = format!("Plume Suite {}", plume_update::VERSION);
+            w.sub = format!("Plume Suite {}", plume_update::SUITE_VERSION);
         }
     }
     w
@@ -342,46 +344,46 @@ impl Today {
         let row = &self.rows[i];
         let w = self.words[i].clone();
         let n = i as u16;
-        let clickable = !matches!(row.what, What::UpToDate);
-        if clickable && hub.hot(n) {
-            c.fill_round(r, 12.0, if hub.down(n) { t.fill2 } else { t.hover });
+        if !matches!(row.what, What::UpToDate) {
+            c.row(r, &format!("{}, {}", w.top, w.sub), hub.page_st(n), &Id::Page(n));
+            hub.page_hit(r, n);
         }
         let logo = row.app.unwrap_or(SUITE_LOGO);
-        hub.logo(c, logo, rect(r.x + 12.0, r.y + (r.h - 36.0) / 2.0, 36.0, 36.0));
-        let x = r.x + 12.0 + 36.0 + 14.0;
+        hub.logo(c, logo, rect(r.x + 10.0, r.y + (r.h - 36.0) / 2.0, 36.0, 36.0));
+        let x = r.x + 10.0 + 36.0 + 14.0;
         let right = r.right() - 12.0;
         // the moment on the right when there is room for it and the lines, else at the end of the second line
-        let when_w = if w.when.is_empty() { 0.0 } else { c.text_width(&w.when, Font::Small) + 4.0 };
+        let when_w = if w.when.is_empty() { 0.0 } else { c.text_width(&w.when, Font::Small).ceil() + 4.0 };
         let side = when_w > 0.0 && right - x - when_w - 16.0 >= 180.0;
         let text_w = (right - x - if side { when_w + 16.0 } else { 0.0 }).max(40.0);
-        let warn_ink = if matches!(&row.what, What::App(l) if l.ok == Some(false)) { t.red } else { t.orange };
-        // first line, and the warning pill after it when it fits
-        let badge_w = w.badge.map_or(0.0, |b| c.text_width(b, Font::SmallBold) + 18.0);
+        let warn = if matches!(&row.what, What::App(l) if l.ok == Some(false)) { t.red } else { t.orange };
+        let ink = parts::readable(warn, if t.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) });
+        // first line, and the warning word after it when it fits
+        let badge_w = w.badge.map_or(0.0, |b| c.text_width(b, Font::SmallBold).ceil() + 16.0);
         let top_room = if badge_w > 0.0 && text_w - badge_w - 8.0 >= 80.0 { text_w - badge_w - 8.0 } else { text_w };
         let top = fit(c, &w.top, Font::BodyBold, top_room);
-        let ty = r.y + if w.progress.is_some() { 9.0 } else { 12.0 };
+        let ty = r.y + (r.h - if w.progress.is_some() { 49.0 } else { 40.0 }) / 2.0;
         c.text(&top, rect(x, ty, top_room + 2.0, 20.0), Font::BodyBold, t.t1, Align::Left);
         if let Some(b) = w.badge
             && top_room < text_w
         {
-            let px = x + c.text_width(&top, Font::BodyBold) + 8.0;
-            let pill = rect(px, ty, badge_w, 20.0);
-            c.fill_round(pill, 10.0, warn_ink.fade(0.16));
-            c.text(b, pill, Font::SmallBold, warn_ink, Align::Center);
+            let bx = x + c.text_width(&top, Font::BodyBold) + 8.0;
+            c.badge(bx, ty + 10.0, b, warn);
         }
         let sub = if side || w.when.is_empty() { w.sub.clone() } else { with(&w.sub, &w.when) };
         let sub = fit(c, &sub, Font::Small, text_w);
-        c.text(&sub, rect(x, ty + 22.0, text_w + 2.0, 18.0), Font::Small, if row.warn { warn_ink } else { t.t2 }, Align::Left);
+        c.text(&sub, rect(x, ty + 22.0, text_w + 2.0, 18.0), Font::Small, if row.warn { ink } else { t.t2 }, Align::Left);
         if side {
             c.text(&w.when, rect(right - when_w, ty + 1.0, when_w, 18.0), Font::Small, t.t3, Align::Right);
         }
         if let Some(p) = w.progress {
-            let bar = rect(x, ty + 44.0, (right - x).max(20.0), 4.0);
-            c.fill_round(bar, 2.0, t.fill);
-            c.fill_round(rect(bar.x, bar.y, bar.w * p.clamp(0.0, 1.0), bar.h), 2.0, if row.warn { warn_ink } else { t.accent });
-        }
-        if clickable {
-            hub.page_hit(r, n);
+            let bar = rect(x, ty + 45.0, (right - x).max(20.0), 4.0);
+            if row.warn {
+                c.fill_round(bar, 2.0, t.fill2);
+                c.fill_round(rect(bar.x, bar.y, bar.w * p.clamp(0.0, 1.0), bar.h), 2.0, warn);
+            } else {
+                c.progress(bar, p, &("today", i));
+            }
         }
     }
 }
@@ -403,43 +405,44 @@ impl Page for Today {
         let mut cy = y;
         let news = self.rows.iter().any(|r| r.phase != Phase::Info);
         if self.snap.is_some() && !news {
-            // nothing to say: one calm card
-            let text = tr("Nothing to report. Open an app and it will show here.");
-            let th = c.text_height(text, w - 40.0, Font::Body);
-            let card = rect(x, cy, w, th + 40.0);
-            hub.card(c, card);
-            c.text_block(text, rect(x + 20.0, cy + 20.0, w - 40.0, th), Font::Body, t.t2);
-            cy += card.h + 14.0;
+            // nothing to say: a calm page, and the way to the apps
+            let area = rect(x, cy, w, 300.0);
+            let by = c.empty(area, &crate::frame::ic::TODAY, tr("A quiet day"), tr("Songs, events and backups show here as they come."));
+            let b = Btn::new(hub.s.news_back);
+            let bw = c.btn_w(&b);
+            hub.btn(c, rect(x + (w - bw) / 2.0, by, bw, 32.0), &b, Some(Id::Page(APPS)));
+            cy += 300.0 + 16.0;
         }
         for (phase, title) in [(Phase::Now, tr("Now")), (Phase::Soon, tr("Coming up")), (Phase::Past, tr("Earlier")), (Phase::Info, tr("Good to know"))] {
             let idx: Vec<usize> = (0..self.rows.len()).filter(|&i| self.rows[i].phase == phase).collect();
             if idx.is_empty() {
                 continue;
             }
-            let h = 20.0 + 24.0 + 8.0 + idx.len() as f32 * ROW_H + 12.0;
-            let card = rect(x, cy, w, h);
-            hub.card(c, card);
-            c.text(title, rect(x + 20.0, cy + 20.0, w - 40.0, 24.0), Font::Large, t.t1, Align::Left);
-            let mut ry = cy + 20.0 + 24.0 + 8.0;
+            cy = c.group_title(x, cy, w, title);
+            let card = rect(x, cy, w, idx.len() as f32 * ROW_H + 12.0);
+            c.card(card);
             for (k, &i) in idx.iter().enumerate() {
+                let r = rect(x + 6.0, cy + 6.0 + k as f32 * ROW_H, w - 12.0, ROW_H);
                 if k > 0 {
-                    c.hline(x + 20.0 + 50.0, ry, w - 40.0 - 50.0, t.sep);
+                    c.hline(r.x + 60.0, r.y, r.w - 72.0, t.sep);
                 }
-                self.paint_row(hub, c, i, rect(x + 8.0, ry, w - 16.0, ROW_H));
-                ry += ROW_H;
+                self.paint_row(hub, c, i, r.inset_xy(0.0, 1.0));
             }
-            cy += h + 14.0;
+            cy = card.bottom() + GROUP;
         }
         if self.snap.is_some() {
             let note = tr("Read on this PC only. Each app shows here what it is doing; no account, nothing goes online.");
-            let nh = c.text_height(note, w - 8.0, Font::Small);
-            c.text_block(note, rect(x + 4.0, cy + 2.0, w - 8.0, nh), Font::Small, t.t3);
-            cy += nh + 4.0;
+            let nh = c.text_height(note, w, Font::Small);
+            c.text_block(note, rect(x, cy - 6.0, w, nh), Font::Small, t.t3);
+            cy += nh;
         }
         cy - y
     }
 
     fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx) {
+        if n == APPS {
+            return hub.show_tab(Tab::Apps, hub.sub, cx);
+        }
         let Some(row) = self.rows.get(n as usize).cloned() else { return };
         match (&row.what, row.app) {
             (What::Update(..), _) => hub.show_tab(Tab::Apps, hub.sub, cx),

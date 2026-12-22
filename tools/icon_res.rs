@@ -79,9 +79,16 @@ END
         .arg(&obj)
         .status()
         .is_ok_and(|s| s.success());
+    // A published program must carry its version (an app reads its own version there): without windres, a build of
+    // build.ps1 (PLUME_RELEASE) stops; any other build goes on, with a warning.
+    println!("cargo:rerun-if-env-changed=PLUME_RELEASE");
     if ok {
         println!("cargo:rustc-link-arg={}", obj.display());
+    } else if std::env::var_os("PLUME_RELEASE").is_some() {
+        panic!("windres failed ({}): a published program needs its icon and version information", rc.display());
     } else {
-        println!("cargo:warning=windres a échoué : exe sans icône ni informations de version");
+        println!(
+            "cargo:warning=windres failed: this program has no icon and no version information (it will say version 0.0.0 and offer an update)"
+        );
     }
 }

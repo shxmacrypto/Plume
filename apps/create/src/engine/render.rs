@@ -16,6 +16,8 @@ use std::{
     sync::{Arc, Weak},
 };
 
+/// The largest side of the bitmap a text is drawn into at once (Direct2D on WIC).
+pub const MAX_GLYPHS: u32 = 16_384;
 /// The pixels of one band of an export (at least one row): a few times 16 bytes each while it is drawn.
 const BAND_PX: usize = 4 << 20;
 
@@ -165,8 +167,23 @@ impl Renderer {
         if let Some(l) = self.texts.borrow().get(&key) {
             return Some(l.clone());
         }
-        let pad = (t.reach() * s).ceil() as u32 + 2;
-        let g = self.text.glyphs(t, w * s, s, pad)?;
+        // a text bigger than one bitmap of letters is drawn smaller and stretched: whole, a little softer (any size
+        // that fits is drawn as it is)
+        let longest = (w.max(self.text.measure(t, w)) + 2.0 * t.reach()) * s + 8.0;
+        let mut k = (MAX_GLYPHS as f32 * 0.9 / longest).min(1.0);
+        let mut tries = 0;
+        let (g, s) = loop {
+            let sk = s * k;
+            let pad = (t.reach() * sk).ceil() as u32 + 2;
+            match self.text.glyphs(t, w * sk, sk, pad) {
+                Some(g) => break (g, sk),
+                None if tries < 4 && !t.text.trim().is_empty() => {
+                    tries += 1;
+                    k /= 2.0;
+                }
+                None => return None,
+            }
+        };
         let px = textfx::compose(t, &g, s);
         let local = Arc::new(Local { w: g.w, h: g.h, px, ou: -(g.pad as f32) / s, ov: -(g.pad as f32) / s, ppu: s });
         let mut texts = self.texts.borrow_mut();
@@ -352,7 +369,11 @@ impl Renderer {
                             if u < -1.0 || v < -1.0 || u > lw + 1.0 || v > lh + 1.0 {
                                 continue;
                             }
-                            *o = lvl.sample(u * kx, v * ky);
+                            // the colour at the edge goes up to the edge, and the edge is as wide as a pixel drawn: a
+                            // photo drawn larger than it is has no see-through border
+                            let (iu, iv) = (u.clamp(0.5 / kx, lw - 0.5 / kx), v.clamp(0.5 / ky, lh - 0.5 / ky));
+                            let cover = (u.min(lw - u) * s + 0.5).clamp(0.0, 1.0) * (v.min(lh - v) * s + 0.5).clamp(0.0, 1.0);
+                            *o = lvl.sample(iu * kx, iv * ky).map(|c| c * cover);
                         }
                     }
                 });
@@ -414,6 +435,23 @@ mod tests {
     }
     fn image_layer(id: u64, img: Img, x: f32, y: f32, w: f32, h: f32) -> Layer {
         Layer::new(id, "i", Xf::new(x + w / 2.0, y + h / 2.0, w, h), Kind::Image(ImageL { px: Arc::new(img), key: 0 }))
+    }
+
+    /// A photo that fills the canvas, exported larger, is opaque up to its last pixel (its edge used to fade over a
+    /// pixel and more: a white line around a JPEG).
+    #[test]
+    fn an_enlarged_photo_has_no_see_through_border() {
+        let mut d = Doc::new(20, 10);
+        d.layers.push(image_layer(1, Img::filled(20, 10, [90, 140, 200, 255]), 0.0, 0.0, 20.0, 10.0));
+        for s in [1.0, 2.0, 3.7, 0.5] {
+            let img = r().image(&d, s);
+            for (x, y) in [(0, 0), (img.w - 1, 0), (0, img.h - 1), (img.w - 1, img.h - 1), (img.w / 2, 0)] {
+                // (3.7 times: the last column is only partly covered)
+                if s != 3.7 || (x == 0 && y == 0) {
+                    assert_eq!(img.get(x, y), [90, 140, 200, 255], "x{s} at {x},{y}");
+                }
+            }
+        }
     }
 
     #[test]

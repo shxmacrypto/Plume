@@ -206,6 +206,19 @@ pub struct State {
     pub keys: BTreeSet<String>,
     /// Tests: a change whose description (see `writes`) contains one of these fails, as when Windows refuses it.
     pub fail: Vec<String>,
+    /// The number of this start of Windows, seconds since it, and the last sign of life before it.
+    pub boot_id: u32,
+    pub uptime: u64,
+    pub alive: u64,
+    /// The rates of the imaginary screens and memory.
+    pub rates: crate::slower::Rates,
+    /// Tests: a knob (its key) the graphics driver refuses for want of administrator rights, after it took the ones
+    /// before it.
+    pub gpu_refuses: String,
+    /// Tests: once a driver refused something, it refuses everything ("gpu_stuck").
+    pub gpu_stuck: bool,
+    /// Tests: the PC stops in the middle of a change of a card.
+    pub gpu_stops: bool,
 }
 
 impl Default for State {
@@ -228,6 +241,13 @@ impl Default for State {
             boot: now.saturating_sub(3600),
             clean_shutdown: now.saturating_sub(3700),
             resets: Vec::new(),
+            boot_id: 7,
+            uptime: 0,
+            alive: 0,
+            rates: Default::default(),
+            gpu_refuses: String::new(),
+            gpu_stuck: false,
+            gpu_stops: false,
             keys: BTreeSet::new(),
             fail: Vec::new(),
         };
@@ -381,7 +401,12 @@ impl Fake {
             if s.fail.iter().any(|x| what.contains(x.as_str())) {
                 return Err(Fail::Other(format!("imaginary failure: {what}")));
             }
-            f(&mut s)?;
+            // (a refused change may have done a part of its work)
+            if let Err(e) = f(&mut s) {
+                drop(s);
+                self.save();
+                return Err(e);
+            }
             s.writes.push(what);
         }
         self.save();
@@ -478,22 +503,16 @@ impl Backend for Fake {
         let g = guid.to_lowercase();
         s.plans.iter().find(|p| p.guid == g).map(|p| p.name.clone()).or_else(|| s.templates.get(&g).cloned())
     }
-    fn duplicate_plan(&self, source: &str) -> Res<String> {
-        let src = source.to_lowercase();
-        let mut out = String::new();
-        let out_ref = &mut out;
+    fn duplicate_plan(&self, source: &str, to: &str) -> Res {
+        let (src, guid) = (source.to_lowercase(), to.to_lowercase());
         self.change(false, format!("plan copy {src}"), move |s| {
             let name = s.plans.iter().find(|p| p.guid == src).map(|p| p.name.clone()).or_else(|| s.templates.get(&src).cloned()).ok_or(Fail::Missing)?;
-            let guid = format!("00000000-0000-4000-8000-{:012x}", s.next_id);
-            s.next_id += 1;
             let copies: Vec<(String, u32)> =
                 s.power.iter().filter(|(k, _)| k.starts_with(&format!("{src}|"))).map(|(k, v)| (k.replacen(&src, &guid, 1), *v)).collect();
             s.power.extend(copies);
             s.plans.push(Plan { guid: guid.clone(), name });
-            *out_ref = guid;
             Ok(())
-        })?;
-        Ok(out)
+        })
     }
     fn delete_plan(&self, guid: &str) -> Res {
         let g = guid.to_lowercase();
@@ -544,11 +563,23 @@ impl Backend for Fake {
         let now = crate::engine::now();
         match what {
             "reset" => self.poke(|s| s.resets.push(now)),
-            "crash" => self.poke(|s| s.boot = now + 120),
-            "restart" => self.poke(|s| {
-                s.clean_shutdown = now + 100;
-                s.boot = now + 120;
+            "crash" => self.poke(|s| {
+                (s.boot, s.alive, s.uptime) = (now + 120, now + 60, 1);
+                s.boot_id += 1;
             }),
+            "restart" => self.poke(|s| {
+                (s.boot, s.clean_shutdown, s.alive, s.uptime) = (now + 120, now + 100, now + 100, 1);
+                s.boot_id += 1;
+            }),
+            // a screen and memory that could be faster
+            "slow" => self.poke(|s| {
+                use crate::slower::{Rates, Screen};
+                s.rates = Rates { screens: vec![Screen { number: 2, width: 2560, height: 1440, hz: 60, best: 144 }], memory: Some((2666, 3200)) };
+            }),
+            // an update of Windows that turns the captures on again
+            "update" => {
+                let _ = self.reg_set(Hive::User, r"System\GameConfigStore", "GameDVR_Enabled", &Val::Dword(1));
+            }
             _ => return false,
         }
         true
@@ -643,7 +674,17 @@ impl Backend for Fake {
                     return Err(Fail::Other(format!("{k:?} {v} is outside {}..{}", r.min, r.max)));
                 }
             }
-            g.now.knobs.extend(t.knobs.clone());
+            // one after the other, as the drivers do: a refusal leaves the ones before it
+            for (k, v) in &t.knobs {
+                if !s.gpu_refuses.is_empty() && s.gpu_refuses.contains(k.key()) && g.now.knobs.get(k) != Some(v) {
+                    if s.gpu_stuck {
+                        s.fail.push("gpu ".into());
+                    }
+                    return Err(Fail::NeedsAdmin);
+                }
+                g.now.knobs.insert(*k, *v);
+                assert!(!s.gpu_stops, "the imaginary PC stops here");
+            }
             g.now.fan = match (&t.fan, g.card.vendor) {
                 // AMD's driver always has a curve: a fixed speed is a flat one
                 (Fan::Fixed(p), Vendor::Amd) => Fan::Curve(vec![(40, *p), (55, *p), (70, *p), (80, *p), (90, *p)]),
@@ -714,8 +755,21 @@ impl Backend for Fake {
     fn clean_shutdown_time(&self) -> u64 {
         self.state.lock().unwrap().clean_shutdown
     }
-    fn driver_resets_since(&self, since: u64) -> u32 {
-        self.state.lock().unwrap().resets.iter().filter(|t| **t >= since).count() as u32
+    fn boot_id(&self) -> u32 {
+        self.state.lock().unwrap().boot_id
+    }
+    fn uptime(&self) -> u64 {
+        // (0: not known; the guard then goes by the clock)
+        self.state.lock().unwrap().uptime
+    }
+    fn last_alive(&self, _before: u64) -> u64 {
+        self.state.lock().unwrap().alive
+    }
+    fn rates(&self) -> crate::slower::Rates {
+        self.state.lock().unwrap().rates.clone()
+    }
+    fn driver_resets(&self, from: u64, to: u64) -> u32 {
+        self.state.lock().unwrap().resets.iter().filter(|t| **t >= from && **t <= to).count() as u32
     }
 }
 

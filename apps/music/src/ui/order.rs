@@ -4,19 +4,20 @@
 use super::{App, Drag, Hit, Menu, MenuAct, PLAYER_H, ROW_H, TOP_H, View, draw};
 use crate::{
     i18n::{fill, tr},
-    order,
+    order::{self, SORTS, Sort},
 };
 use plume_ui::{Align, Canvas, Color, Cx, Pt, Rect, rect};
 use std::time::Instant;
 
-/// One move, to undo it.
-pub struct Moved {
-    playlist: String,
-    before: Vec<String>,
-    after: Vec<String>,
+/// What Ctrl+Z (or a message's "Undo") puts back.
+pub enum Undo {
+    /// The songs of a playlist, put in another order or (`removed`) some of them taken out.
+    List { playlist: String, before: Vec<String>, after: Vec<String>, removed: bool },
+    /// Songs taken out of the queue.
+    Queue { before: Vec<String>, after: Vec<String> },
 }
 
-const UNDO: usize = 30;
+const UNDOS: usize = 30;
 /// How close to an edge of the list a drag makes it scroll.
 const EDGE: f32 = 70.0;
 
@@ -24,13 +25,141 @@ impl App {
     /// Why the songs of this page cannot be put in order (None: they can).
     pub fn order_block(&self) -> Option<&'static str> {
         match &self.view {
+            View::Playlist(_) if self.arranged() => Some(tr("Songs are moved in the playlist's own order: clear the search and the sorting first.")),
             View::Playlist(_) => None,
             View::Search => Some(tr("Songs can be put in order in a playlist. Add these to one first.")),
             _ => Some(tr("This list is sorted by itself. Songs can be put in order in a playlist.")),
         }
     }
 
+    // ───────────────────────── finding and sorting ─────────────────────────
+
+    /// The name of the list on screen in the settings (`Settings::sorts`); None: a page without a field nor sorting.
+    pub fn list_name(&self) -> Option<&str> {
+        match &self.view {
+            View::Songs => Some("songs"),
+            View::Liked => Some("liked"),
+            View::Downloads => Some("downloads"),
+            View::Playlist(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn sorting(&self) -> Sort {
+        self.list_name().and_then(|n| self.set.sorts.get(n)).map_or(Sort::Own, |s| Sort::parse(s))
+    }
+
+    /// The rows are not the whole list in its own order.
+    pub fn arranged(&self) -> bool {
+        self.list_name().is_some() && (!self.find.trim().is_empty() || self.sorting() != Sort::Own)
+    }
+
+    /// Makes the rows shown from all the songs of the page (again only when what is looked for or the sorting changed).
+    pub(super) fn arrange_rows(&mut self) {
+        let how = if self.list_name().is_some() { (self.find.clone(), self.sorting()) } else { Default::default() };
+        if self.rows_how.as_ref() == Some(&how) {
+            return;
+        }
+        self.rows_at = order::arrange(&self.rows_all, &how.0, how.1, |k| self.lib.tracks.get(k));
+        self.rows = self.rows_at.iter().map(|i| self.rows_all[*i].clone()).collect();
+        self.rows_how = Some(how);
+    }
+
+    /// Where a row is in the list itself.
+    fn place_of(&self, row: usize) -> usize {
+        self.rows_at.get(row).copied().unwrap_or(row)
+    }
+
+    /// The songs that play from row `i`: every song of the list, sorted as shown, even those the field hides.
+    pub fn rows_playing(&self, i: usize) -> (Vec<String>, usize) {
+        if self.find.trim().is_empty() || self.list_name().is_none() {
+            return (self.rows.clone(), i);
+        }
+        let all = order::arrange(&self.rows_all, "", self.sorting(), |k| self.lib.tracks.get(k));
+        let at = self.place_of(i);
+        let start = all.iter().position(|x| *x == at).unwrap_or(0);
+        (all.into_iter().map(|x| self.rows_all[x].clone()).collect(), start)
+    }
+
+    pub fn find_typed(&mut self, text: String, cx: &mut Cx) {
+        self.find = text;
+        self.pick_none();
+        cx.repaint();
+    }
+
+    /// The cross, or Esc in the field: the whole list again (Esc in an empty field leaves it).
+    pub fn find_clear(&mut self, cx: &mut Cx) {
+        if self.find.is_empty() && self.edit_for == Some("find") {
+            self.edit_for = None;
+            cx.after(|w| w.edit_hide());
+        }
+        self.find.clear();
+        if self.edit_for == Some("find") {
+            self.win.edit_set_text("");
+        }
+        self.pick_none();
+        cx.repaint();
+    }
+
+    pub fn sort_by(&mut self, s: Sort, cx: &mut Cx) {
+        let Some(name) = self.list_name().map(String::from) else { return };
+        if s == Sort::Own {
+            self.set.sorts.remove(&name);
+        } else {
+            self.set.sorts.insert(name, s.code().into());
+        }
+        self.set.save();
+        self.pick_none();
+        cx.repaint();
+    }
+
+    /// What a way of sorting is called (the list's own order says what it is).
+    pub fn sort_label(&self, s: Sort) -> &'static str {
+        match (s, &self.view) {
+            (Sort::Own, View::Playlist(_)) => tr("Playlist order"),
+            (Sort::Own, View::Songs) => tr("Artist and album"),
+            (Sort::Own | Sort::Added, _) => tr("Recently added"),
+            (Sort::Title, _) => tr("Title"),
+            (Sort::Artist, _) => tr("Artist"),
+            (Sort::Album, _) => tr("Album"),
+            (Sort::Length, _) => tr("Duration"),
+        }
+    }
+
+    pub fn sort_menu(&mut self, cx: &mut Cx) {
+        let at = self.hits.rect_of(|h| *h == Hit::SortBy).unwrap_or_default();
+        let now = self.sorting();
+        // (these two lists are already by date)
+        let dated = matches!(self.view, View::Liked | View::Downloads);
+        let items = SORTS.into_iter().filter(|s| !(dated && *s == Sort::Added)).map(|s| (self.sort_label(s).to_string(), MenuAct::Sort(s, s == now))).collect();
+        self.menu = Some(Menu { x: at.x, y: at.bottom() + 4.0, items });
+        self.menu_sel = None;
+        cx.repaint();
+    }
+
     // ───────────────────────── the selection ─────────────────────────
+
+    /// The keyboard came with Tab on a row (of the page, of the queue): that row is picked, and the keys are for its
+    /// list (`Window::ring`).
+    pub fn ring_list(&mut self) {
+        self.lyr_sel = None;
+        let Some(ring) = self.win.ring() else { return };
+        let on = |h: &Hit| plume_ui::parts::key_of(h) == ring;
+        let lines = self.lyrics.as_ref().and_then(|(_, a)| a.lyrics.as_ref()).map_or(0, |l| l.lines.len());
+        self.lyr_sel = (0..lines).find(|i| on(&Hit::LyricLine(*i)));
+        if let Some(i) = (self.qpos..self.queue.len()).find(|i| on(&Hit::QueueRow(*i))) {
+            self.qs.sel = Some(i);
+            return;
+        }
+        self.qs.sel = None;
+        if self.sel.is_some() {
+            return;
+        }
+        let rows = self.row_tops.clone();
+        if let Some(i) = rows.iter().flat_map(|(b, n, _)| *b..b + n).find(|i| on(&Hit::Row(*i))) {
+            self.pick_one(i);
+        }
+    }
 
     /// A click on a row: alone, or with Ctrl (one more, one less) or Shift (up to there).
     pub fn click_row(&mut self, i: usize) {
@@ -126,16 +255,20 @@ impl App {
             return false;
         }
         self.set_order(id, after.clone());
-        self.moves.push(Moved { playlist: id.to_string(), before, after });
-        if self.moves.len() > UNDO {
-            self.moves.remove(0);
-        }
+        self.can_undo(Undo::List { playlist: id.to_string(), before, after, removed: false });
         if self.view == View::Playlist(id.to_string()) {
             self.picked = (at..at + rows.len()).collect();
             self.sel = Some(at);
         }
         cx.repaint();
         true
+    }
+
+    pub fn can_undo(&mut self, u: Undo) {
+        self.undos.push(u);
+        if self.undos.len() > UNDOS {
+            self.undos.remove(0);
+        }
     }
 
     fn set_order(&mut self, id: &str, list: Vec<String>) {
@@ -178,19 +311,39 @@ impl App {
 
     fn moved(&mut self, cx: &mut Cx) {
         self.lib.save();
-        self.say(tr("New order saved. Ctrl+Z to undo."), cx);
+        self.say_undo(tr("New order saved. Ctrl+Z to undo."), cx);
     }
 
-    /// Ctrl+Z.
-    pub fn undo_move(&mut self, cx: &mut Cx) {
-        while let Some(m) = self.moves.pop() {
-            let Some((now, name)) = self.lib.playlist(&m.playlist).map(|p| (p.tracks.clone(), p.name.clone())) else { continue };
-            // songs added or removed since stay as they are
-            let list = if now == m.after { m.before } else { order::in_order_of(&now, &m.before) };
-            self.set_order(&m.playlist, list);
-            self.lib.save();
-            self.pick_none();
-            self.say(fill(tr("{s}: the last move is undone."), &[&name]), cx);
+    /// Ctrl+Z, or "Undo" on a message.
+    pub fn undo_last(&mut self, cx: &mut Cx) {
+        while let Some(u) = self.undos.pop() {
+            match u {
+                Undo::List { playlist, before, after, removed } => {
+                    let Some((now, name)) = self.lib.playlist(&playlist).map(|p| (p.tracks.clone(), p.name.clone())) else { continue };
+                    // songs added, moved or removed since stay as they are
+                    let list = match (now == after, removed) {
+                        (true, _) => before,
+                        (false, true) => order::put_back(&now, &before, &after, 0, 0).0,
+                        (false, false) => order::in_order_of(&now, &before),
+                    };
+                    self.set_order(&playlist, list);
+                    self.lib.save();
+                    self.pick_none();
+                    self.say(fill(if removed { tr("{s}: the songs are back.") } else { tr("{s}: the last move is undone.") }, &[&name]), cx);
+                }
+                Undo::Queue { before, after } => {
+                    if self.in_jam() {
+                        continue;
+                    }
+                    // (never before the song playing: they are back to be heard)
+                    let (q, pos) = order::put_back(&self.queue, &before, &after, self.qpos + 1, self.qpos);
+                    self.queue = q;
+                    self.qpos = pos;
+                    self.prepare_next();
+                    self.queue_dirty = true;
+                    self.say(tr("Back in the queue"), cx);
+                }
+            }
             return;
         }
         self.say(tr("No move to undo."), cx);
@@ -222,25 +375,39 @@ impl App {
         let songs: Vec<String> = rows.iter().filter_map(|i| keys.get(*i).cloned()).collect();
         let mut items =
             vec![(fill(tr("{n} songs"), &[&songs.len().to_string()]), MenuAct::Header), (tr("Add to queue").into(), MenuAct::QueueMany(songs.clone()))];
+        if songs.iter().any(|k| self.lib.tracks.get(k).is_some_and(|t| t.local())) {
+            items.push((tr("Edit song info").into(), MenuAct::EditTags(songs.clone())));
+        }
         if let View::Playlist(id) = self.view.clone() {
-            items.push((tr("Move to top").into(), MenuAct::MoveEnd(id.clone(), rows.clone(), true)));
-            items.push((tr("Move to bottom").into(), MenuAct::MoveEnd(id.clone(), rows.clone(), false)));
-            items.push((tr("Remove from playlist").into(), MenuAct::RemoveMany(id, rows)));
+            if !self.arranged() {
+                items.push((tr("Move to top").into(), MenuAct::MoveEnd(id.clone(), rows.clone(), true)));
+                items.push((tr("Move to bottom").into(), MenuAct::MoveEnd(id.clone(), rows.clone(), false)));
+            }
+            items.push((tr("Remove from playlist").into(), MenuAct::RemoveMany(id, rows.iter().map(|i| self.place_of(*i)).collect())));
         }
         self.menu = Some(Menu { x: p.x, y: p.y, items });
         cx.repaint();
     }
 
-    pub fn remove_rows(&mut self, id: &str, rows: &[usize]) {
-        if let Some(pl) = self.lib.playlist_mut(id) {
-            let mut i = 0;
-            pl.tracks.retain(|_| {
-                i += 1;
-                !rows.contains(&(i - 1))
-            });
-        }
+    /// Takes songs out of a playlist (`places`: where they are in the playlist itself). It can be undone.
+    pub fn remove_rows(&mut self, id: &str, places: &[usize], cx: &mut Cx) {
+        let Some(pl) = self.lib.playlist_mut(id) else { return };
+        let (before, name) = (pl.tracks.clone(), pl.name.clone());
+        let mut i = 0;
+        pl.tracks.retain(|_| {
+            i += 1;
+            !places.contains(&(i - 1))
+        });
+        let after = pl.tracks.clone();
         self.pick_none();
         self.rows_for = None;
+        let n = before.len() - after.len();
+        if n == 0 {
+            return;
+        }
+        self.can_undo(Undo::List { playlist: id.to_string(), before, after, removed: true });
+        self.lib.save();
+        self.say_undo(fill(tr("Removed from {s}"), &[&name]), cx);
     }
 
     // ───────────────────────── the drag ─────────────────────────

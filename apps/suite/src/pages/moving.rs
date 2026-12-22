@@ -4,14 +4,16 @@
 use super::{
     MOVING, Page, later,
     moving_core::{self as core, Class, Error, Pack, Plan, Record, Saved, Scan, TABLE},
+    rows::{GROUP, PAD},
     tr,
 };
 use crate::{
     apps::App,
     i18n::fill,
     ui::{Hub, Id},
+    weekly,
 };
-use plume_ui::{Align, Canvas, Color, Cx, EditStyle, Event, Font, Rect, lang::Lang, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, EditStyle, Event, Font, Rect, lang::Lang, rect};
 use serde_json::{Value, json};
 use std::{
     any::Any,
@@ -40,6 +42,9 @@ const FORGET: u16 = 14;
 const FORGET_OK: u16 = 15;
 const SAVE_FIELD: u16 = 16;
 const OPEN_FIELD: u16 = 17;
+/// The weekly copy of the settings (weekly.rs): its switch, and "Open" for the copy `n - COPY`.
+const WEEKLY: u16 = 18;
+const COPY: u16 = 30;
 /// + the line of the table: its checkbox on the saving side.
 const ROW: u16 = 100;
 /// + line × 4 + extra: an extra of an app.
@@ -112,8 +117,12 @@ pub struct Moving {
     /// The save that waits for its apps to close: what to save, where, and its password.
     save_next: Option<(Vec<Plan>, PathBuf, Option<String>)>,
     record: Option<(Record, Vec<String>, u64)>,
+    /// The weekly copies there are, newest first (day, file).
+    copies: Vec<(String, PathBuf)>,
     field: Option<Field>,
     field_rects: [Option<Rect>; 2],
+    /// The height of each block at the last image.
+    heights: [f32; 4],
 }
 
 impl Default for Moving {
@@ -140,8 +149,10 @@ impl Default for Moving {
             blocked_for: Then::Restore,
             save_next: None,
             record: None,
+            copies: vec![],
             field: None,
             field_rects: [None, None],
+            heights: [0.0; 4],
         }
     }
 }
@@ -171,6 +182,7 @@ fn says(e: &Error) -> String {
         Error::NeedPassword => tr("This file is protected by a password.").into(),
         Error::WrongPassword => tr("Wrong password, or the file is damaged.").into(),
         Error::NoRoom(need) => fill(tr("Not enough free space on this disk: restoring needs {size}. Nothing was changed."), &[("size", &size(*need))]),
+        Error::Open(apps) => fill(tr("Close {apps} first: their data cannot be replaced while they are open."), &[("apps", &names(apps))]),
     }
 }
 
@@ -243,6 +255,7 @@ impl Moving {
     /// Reads again what each app keeps (on a thread), and what the last restore left.
     fn rescan(&mut self, hub: &mut Hub) {
         let root = core::root();
+        self.copies = weekly::list(&weekly::folder());
         self.record = Record::load(&root).map(|r| {
             let kept = r.kept(&root);
             let bytes = kept.iter().map(|k| core::folder_size(&root.join(k))).sum();
@@ -355,6 +368,7 @@ impl Moving {
                 format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}")
             },
             created: core::unix_now(),
+            part: false,
         };
         std::thread::spawn(move || {
             let mut last = Instant::now();
@@ -514,13 +528,16 @@ impl Moving {
             return;
         }
         let pack = o.pack.clone();
+        let apps = self.chosen_apps();
         self.restore_note = None;
         self.restore_lines.clear();
         let (cancel, done, total) = self.start(Job::Restoring, cx);
         let sender = hub.win.sender();
         std::thread::spawn(move || {
             let mut last = Instant::now();
-            let r = core::restore(&pack, &chosen, &core::root(), &stamp_now(), &cancel, &mut |d, t| {
+            // asked again right before anything moves: an app may have been opened during the unpacking
+            let open_now = || core::open_apps(&apps);
+            let r = core::restore_closed(&pack, &chosen, &core::root(), &stamp_now(), &cancel, &open_now, &mut |d, t| {
                 done.store(d, Ordering::Relaxed);
                 total.store(t, Ordering::Relaxed);
                 if last.elapsed() > Duration::from_millis(150) {
@@ -529,11 +546,11 @@ impl Moving {
                 }
             });
             let left: Vec<bool> = chosen.iter().map(|&i| pack.apps[i].left).collect();
-            later::<Moving>(&sender, MOVING, move |p, hub, cx| p.restored(r, left, hub, cx));
+            later::<Moving>(&sender, MOVING, move |p, hub, cx| p.restored(r, left, pack.part, hub, cx));
         });
     }
 
-    fn restored(&mut self, r: Result<core::Restored, Error>, left: Vec<bool>, hub: &mut Hub, cx: &mut Cx) {
+    fn restored(&mut self, r: Result<core::Restored, Error>, left: Vec<bool>, part: bool, hub: &mut Hub, cx: &mut Cx) {
         self.job = Job::Idle;
         match r {
             Ok(done) => {
@@ -550,7 +567,7 @@ impl Moving {
                         if left && !e.locked_note.is_empty() {
                             v.push(format!("{}: {}", e.name(), tr(e.locked_note)));
                         }
-                        if !e.always_note.is_empty() {
+                        if !e.always_note.is_empty() && !part {
                             v.push(format!("{}: {}", e.name(), tr(e.always_note)));
                         }
                         v
@@ -561,16 +578,24 @@ impl Moving {
                 self.opened = None;
                 hub.say(tr("Restored.").into(), cx);
             }
+            // opened meanwhile: the file stays open and the page waits for them, as before a restore
+            Err(Error::Open(open)) => {
+                self.blocked = open;
+                self.blocked_for = Then::Restore;
+            }
             Err(e) => self.restore_note = Some((false, says(&e))),
         }
         self.rescan(hub);
     }
 
     fn undo(&mut self, hub: &mut Hub, cx: &mut Cx) {
+        let apps = self.record_apps();
         self.start(Job::Undoing, cx);
         let sender = hub.win.sender();
         std::thread::spawn(move || {
-            let r = core::undo(&core::root());
+            // asked again right before anything moves
+            let open = core::open_apps(&apps);
+            let r = if open.is_empty() { core::undo(&core::root()) } else { Err(Error::Open(open)) };
             later::<Moving>(&sender, MOVING, move |p, hub, cx| {
                 p.job = Job::Idle;
                 p.restore_lines.clear();
@@ -603,17 +628,9 @@ impl Moving {
         h
     }
 
-    /// A checkbox (18 px) at `x`, `y`.
-    fn check(hub: &Hub, c: &mut Canvas, x: f32, y: f32, on: bool, hot: bool) {
-        let t = &hub.theme;
-        let r = rect(x, y, 18.0, 18.0);
-        if on {
-            c.fill_round(r, 5.0, if hot { t.accent.mix(Color::hex(0xffffff), 0.1) } else { t.accent });
-            c.glyph('\u{E73E}', r, Color::hex(0xffffff));
-        } else {
-            c.fill_round(r, 5.0, if hot { t.fill2 } else { t.fill });
-            c.stroke_round(r, 5.0, t.t3, 1.2);
-        }
+    /// The tick box of a line, at the place `n` of the page.
+    fn check(hub: &Hub, c: &mut Canvas, (x, y): (f32, f32), name: &str, on: bool, idle: bool, n: u16) {
+        c.tick(rect(x, y, 20.0, 20.0), name, hub.page_st(n).on(on).off(!idle), &Id::Page(n));
     }
 
     /// A progress bar and its words, then Cancel; returns the height.
@@ -623,9 +640,8 @@ impl Moving {
         let k = (d as f32 / tot as f32).clamp(0.0, 1.0);
         let line = format!("{what} {}%", (k * 100.0).round() as u32);
         c.text(&line, rect(x, y, w, 20.0), Font::Body, t.t1, Align::Left);
-        c.fill_round(rect(x, y + 26.0, w, 6.0), 3.0, t.fill);
-        c.fill_round(rect(x, y + 26.0, (w * k).max(6.0), 6.0), 3.0, t.accent);
-        let cw = c.text_width(tr("Cancel"), Font::BodyBold) + 32.0;
+        c.progress(rect(x, y + 26.0, w, 6.0), k, &"moving");
+        let cw = c.btn_w(&Btn::new(tr("Cancel")));
         hub.page_button(c, rect(x, y + 44.0, cw, 32.0), tr("Cancel"), false, Some(CANCEL));
         76.0
     }
@@ -649,7 +665,7 @@ impl Moving {
     fn buttons(hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32, list: &[(&str, bool, Option<u16>)]) -> f32 {
         let (mut bx, mut by) = (x, y);
         for (label, primary, n) in list {
-            let bw = c.text_width(label, Font::BodyBold) + 32.0;
+            let bw = c.btn_w(&Btn::new(label));
             if bx + bw > x + w && bx > x {
                 bx = x;
                 by += 40.0;
@@ -665,8 +681,7 @@ impl Moving {
         let t = hub.theme.clone();
         let r = rect(x, y, w.min(320.0), 34.0);
         let n = if f == Field::Save { SAVE_FIELD } else { OPEN_FIELD };
-        c.fill_round(r, 10.0, t.fill.over(t.card));
-        c.stroke_round(r, 10.0, if self.field == Some(f) { t.accent } else { t.sep }, 1.0);
+        c.field(r, tr("Password"), self.field == Some(f), hub.page_st(n), &Id::Page(n));
         if self.field != Some(f) {
             let typed = if f == Field::Save { &self.save_pw } else { &self.open_pw };
             let shown = if typed.is_empty() {
@@ -676,7 +691,8 @@ impl Moving {
             } else {
                 "•".repeat(typed.chars().count())
             };
-            c.text(&shown, r.inset_xy(12.0, 0.0), Font::Body, if typed.is_empty() { t.t3 } else { t.t1 }, Align::Left);
+            let ink = if typed.is_empty() { t.t3 } else { t.t1 };
+            c.secret(|c| c.text(&shown, r.inset_xy(12.0, 0.0), Font::Body, ink, Align::Left));
         }
         hub.page_hit(r, n);
         self.field_rects[f as usize] = Some(r);
@@ -687,9 +703,9 @@ impl Moving {
 
     fn paint_save(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let t = hub.theme.clone();
-        let (ix, iw) = (x + 20.0, w - 40.0);
-        let mut cy = y + 20.0;
-        c.text(tr("Save everything to one file"), rect(ix, cy, iw, 24.0), Font::Large, t.t1, Align::Left);
+        let (ix, iw) = (x + PAD, w - 2.0 * PAD);
+        let mut cy = y + PAD;
+        c.text(tr("Save everything to one file"), rect(ix, cy, iw, 24.0), Font::Title, t.t1, Align::Left);
         cy += 30.0;
         cy += Self::para(
             c,
@@ -702,12 +718,12 @@ impl Moving {
         ) + 14.0;
         let Some(rows) = self.rows.take() else {
             c.text(tr("Looking at what each app keeps…"), rect(ix, cy, iw, 20.0), Font::Body, t.t2, Align::Left);
-            return cy + 20.0 + 20.0 - y;
+            return cy + 20.0 + PAD - y;
         };
         if rows.is_empty() {
             c.text(tr("No Plume app has data to save on this PC yet."), rect(ix, cy, iw, 20.0), Font::Body, t.t2, Align::Left);
             self.rows = Some(rows);
-            return cy + 20.0 + 20.0 - y;
+            return cy + 20.0 + PAD - y;
         }
         let idle = !self.busy() && !self.save_held();
         for row in &rows {
@@ -735,7 +751,7 @@ impl Moving {
             if !e.always_note.is_empty() {
                 cy += Self::para(c, tr(e.always_note), tx, cy, tw, Font::Small, t.orange);
             }
-            Self::check(hub, c, ix, top + 1.0, on, hub.hot(n));
+            Self::check(hub, c, (ix, top), e.name(), on, idle, n);
             if idle {
                 hub.page_hit(rect(ix - 4.0, top - 4.0, iw + 8.0, cy - top + 8.0), n);
             }
@@ -760,7 +776,7 @@ impl Moving {
         if idle {
             hub.toggle(c, ix, cy, tr("Protect with a password"), self.protect, PROTECT);
         } else {
-            c.text(tr("Protect with a password"), rect(ix + 46.0, cy, iw - 46.0, 24.0), Font::Body, t.t3, Align::Left);
+            c.text(tr("Protect with a password"), rect(ix + 52.0, cy, iw - 52.0, 24.0), Font::Body, t.t3, Align::Left);
         }
         cy += 32.0;
         if self.protect {
@@ -800,14 +816,39 @@ impl Moving {
             cy += 12.0;
             cy += Self::para(c, &s, ix, cy, iw, Font::Small, if ok { t.green } else { t.red });
         }
-        cy + 20.0 - y
+        cy + PAD - y
+    }
+
+    /// The copy of the settings made every week: its switch, and the copies there are.
+    fn paint_weekly(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+        let t = hub.theme.clone();
+        let (ix, iw) = (x + PAD, w - 2.0 * PAD);
+        let mut cy = y + PAD;
+        c.text(tr("A copy of your settings every week"), rect(ix, cy, iw, 24.0), Font::Title, t.t1, Align::Left);
+        cy += 30.0;
+        let words = tr(
+            "Kept on this PC only, the last 4. It holds the settings of your apps (not Plume Web's nor Plume Viewer's), without passwords, messages or files.",
+        );
+        cy += Self::para(c, words, ix, cy, iw, Font::Small, t.t2) + 12.0;
+        hub.toggle(c, ix, cy, tr("Save my settings every week"), weekly::on(), WEEKLY);
+        cy += 24.0;
+        if !self.copies.is_empty() {
+            cy += 16.0;
+            cy += Self::para(c, tr("Open a copy to bring its settings back:"), ix, cy, iw, Font::Small, t.t2) + 8.0;
+            let idle = !self.busy();
+            let copies = self.copies.clone();
+            let list: Vec<(&str, bool, Option<u16>)> =
+                copies.iter().enumerate().map(|(k, (day, _))| (day.as_str(), false, idle.then_some(COPY + k as u16))).collect();
+            cy += Self::buttons(hub, c, ix, cy, iw, &list);
+        }
+        cy + PAD - y
     }
 
     fn paint_restore(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let t = hub.theme.clone();
-        let (ix, iw) = (x + 20.0, w - 40.0);
-        let mut cy = y + 20.0;
-        c.text(tr("Bring it back"), rect(ix, cy, iw, 24.0), Font::Large, t.t1, Align::Left);
+        let (ix, iw) = (x + PAD, w - 2.0 * PAD);
+        let mut cy = y + PAD;
+        c.text(tr("Bring it back"), rect(ix, cy, iw, 24.0), Font::Title, t.t1, Align::Left);
         cy += 30.0;
         cy += Self::para(
             c,
@@ -857,7 +898,9 @@ impl Moving {
                 c.text(e.name(), rect(tx, cy, tw - szw - 8.0, 20.0), Font::BodyBold, if on { t.t1 } else { t.t3 }, Align::Left);
                 c.text(&sz, rect(tx + tw - szw, cy, szw, 20.0), Font::Body, t.t2, Align::Right);
                 cy += 22.0;
-                cy += Self::para(c, tr(e.what), tx, cy, tw, Font::Small, t.t2);
+                // (a weekly copy: the settings file alone, nothing of what the notes speak of)
+                let part = o.pack.part;
+                cy += Self::para(c, if part { tr("Its settings only") } else { tr(e.what) }, tx, cy, tw, Font::Small, t.t2);
                 let ext = extensions_in(&o.pack, i);
                 if ext > 0 {
                     cy += Self::para(c, &extensions_note(ext), tx, cy, tw, Font::Small, t.orange);
@@ -868,10 +911,10 @@ impl Moving {
                 if a.left && !e.locked_note.is_empty() {
                     cy += Self::para(c, tr(e.locked_note), tx, cy, tw, Font::Small, t.orange);
                 }
-                if !e.always_note.is_empty() {
+                if !e.always_note.is_empty() && !part {
                     cy += Self::para(c, tr(e.always_note), tx, cy, tw, Font::Small, t.orange);
                 }
-                Self::check(hub, c, ix, top + 1.0, on, hub.hot(n));
+                Self::check(hub, c, (ix, top), e.name(), on, idle, n);
                 if idle {
                     hub.page_hit(rect(ix - 4.0, top - 4.0, iw + 8.0, cy - top + 8.0), n);
                 }
@@ -902,7 +945,7 @@ impl Moving {
             cy += 4.0;
             cy += Self::para(c, &line, ix, cy, iw, Font::Small, t.orange);
         }
-        cy + 20.0 - y
+        cy + PAD - y
     }
 
     /// Restore (or the wait for apps to close, or its progress).
@@ -922,9 +965,9 @@ impl Moving {
     fn paint_kept(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let t = hub.theme.clone();
         let Some((rec, kept, bytes)) = self.record.clone() else { return 0.0 };
-        let (ix, iw) = (x + 20.0, w - 40.0);
-        let mut cy = y + 20.0;
-        c.text(tr("Undo the last restore"), rect(ix, cy, iw, 24.0), Font::Large, t.t1, Align::Left);
+        let (ix, iw) = (x + PAD, w - 2.0 * PAD);
+        let mut cy = y + PAD;
+        c.text(tr("Undo the last restore"), rect(ix, cy, iw, 24.0), Font::Title, t.t1, Align::Left);
         cy += 30.0;
         let root = core::root();
         let mut s = if kept.is_empty() {
@@ -948,7 +991,7 @@ impl Moving {
             list.push((tr("Delete the kept copy"), false, idle.then_some(FORGET)));
         }
         cy += Self::buttons(hub, c, ix, cy, iw, &list);
-        cy + 20.0 - y
+        cy + PAD - y
     }
 }
 
@@ -959,38 +1002,34 @@ impl Page for Moving {
         }
     }
 
+    fn intro(&self) -> &'static str {
+        tr("Changing PC or reinstalling Windows? Save the settings and data of every Plume app in one file, then bring them back on the new PC.")
+    }
+
     fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         if self.rows.is_none() && !self.scanning {
             self.rescan(hub);
         }
-        let t = hub.theme.clone();
         let mut cy = y;
-        let intro = tr("Changing PC or reinstalling Windows? Save the settings and data of every Plume app in one file, then bring them back on the new PC.");
-        cy += Self::para(c, intro, x, cy, w, Font::Body, t.t2) + 16.0;
-        for k in 0..3 {
-            // each block on its card: painted once to measure, then the card under it
-            let top = cy;
+        for k in 0..4 {
+            // each block on its card, which goes under it with the height it had in the image before (when it
+            // changed, another image follows at once)
+            let was = self.heights[k];
+            if was > 0.0 {
+                c.card(rect(x, cy, w, was));
+            }
             let h = match k {
-                0 => {
-                    let h = self.measure(hub, c, k, x, cy, w);
-                    hub.card(c, rect(x, top, w, h));
-                    self.paint_save(hub, c, x, cy, w)
-                }
-                1 => {
-                    let h = self.measure(hub, c, k, x, cy, w);
-                    hub.card(c, rect(x, top, w, h));
-                    self.paint_restore(hub, c, x, cy, w)
-                }
-                _ => {
-                    let h = self.measure(hub, c, k, x, cy, w);
-                    if h > 0.0 {
-                        hub.card(c, rect(x, top, w, h));
-                    }
-                    self.paint_kept(hub, c, x, cy, w)
-                }
+                0 => self.paint_save(hub, c, x, cy, w),
+                1 => self.paint_weekly(hub, c, x, cy, w),
+                2 => self.paint_restore(hub, c, x, cy, w),
+                _ => self.paint_kept(hub, c, x, cy, w),
             };
+            if (h - was).abs() > 0.5 {
+                self.heights[k] = h;
+                hub.again = true;
+            }
             if h > 0.0 {
-                cy += h + 14.0;
+                cy += h + GROUP;
             }
         }
         // the native password field follows its box (and hides when its box is gone or out of view)
@@ -1000,7 +1039,7 @@ impl Page for Moving {
                 _ => self.hide_field(hub),
             }
         }
-        cy - y
+        (cy - y - GROUP).max(0.0)
     }
 
     fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx) {
@@ -1031,6 +1070,15 @@ impl Page for Moving {
                 }
             }
             RESTORE if !self.busy() => self.go(Then::Restore, hub, cx),
+            WEEKLY => super::set_setting(weekly::SETTING, (!weekly::on()).into()),
+            n if (COPY..COPY + weekly::KEPT as u16).contains(&n) && !self.busy() => {
+                if let Some((_, path)) = self.copies.get((n - COPY) as usize).cloned() {
+                    (self.opened, self.pending, self.restore_note) = (None, None, None);
+                    self.restore_lines.clear();
+                    self.hide_field(hub);
+                    self.open(path, hub, cx);
+                }
+            }
             CLOSE_FILE if !self.busy() => {
                 self.hide_field(hub);
                 self.pending = None;
@@ -1147,6 +1195,7 @@ impl Page for Moving {
             "progress": [self.done.load(Ordering::Relaxed), self.total.load(Ordering::Relaxed)],
             "rows": rows,
             "total": self.total(),
+            "weekly": { "on": weekly::on(), "n": WEEKLY, "copies": self.copies.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), "first": COPY },
             "protect": self.protect,
             "save_note": self.save_note.as_ref().map(|(ok, s)| json!({ "ok": ok, "text": s })),
             "pending": self.pending.as_ref().map(|p| p.display().to_string()),
@@ -1180,21 +1229,5 @@ impl Page for Moving {
 
     fn as_any(&mut self) -> &mut dyn Any {
         self
-    }
-}
-
-impl Moving {
-    /// The height a block takes, measured by painting it outside the clipped column (nothing shows, no place is
-    /// declared: `page_hit` only keeps what is in view).
-    fn measure(&mut self, hub: &mut Hub, c: &mut Canvas, k: usize, x: f32, _y: f32, w: f32) -> f32 {
-        let far = -1.0e6;
-        let rects = self.field_rects;
-        let h = match k {
-            0 => self.paint_save(hub, c, x, far, w),
-            1 => self.paint_restore(hub, c, x, far, w),
-            _ => self.paint_kept(hub, c, x, far, w),
-        };
-        self.field_rects = rects;
-        h
     }
 }

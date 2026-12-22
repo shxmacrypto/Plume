@@ -10,17 +10,19 @@ Part of Plume Suite: install it from the Plume Suite app.
 - Search inside files too (`content:` or *Search inside files* in the filters): text, code, documents.
 - No administrator rights: the index follows the NTFS change journal. USB sticks, memory cards and network
   drives are indexed when they appear and read again from time to time.
-- A preview pane (Alt+P) for pictures, text and folders, and Explorer's icon sizes with real thumbnails: extra
+- A preview pane (Alt+P) for pictures, videos, PDF files, text and folders (a file that is only online is not downloaded), and Explorer's icon sizes with real thumbnails: extra
   large, large, medium and small icons (the View button, Ctrl+Shift+1 to 4, or Ctrl + mouse wheel).
 - Undo (Ctrl+Z) for a rename, a new folder, a move or paste, and a delete to the Recycle Bin.
 - Windows does the file work: the real Explorer context menu, Recycle Bin, copy and move dialogs, drag and drop.
 - Archives: extract ZIP, 7z, RAR and tar; create ZIP or 7z, with a password (AES-256) if you want one (a 7z hides the file names too).
+  Progress and Cancel for each; names already taken are asked about; nothing half made ever stays.
+- *Previous versions* of a file or folder that Plume Backup covers.
 - Folder sizes, straight from the index.
 - Servers over SFTP (beta), through the OpenSSH client that ships with Windows, with the progress of each
   transfer.
 - Installed from Plume Suite, it opens folders and Win+E (Windows' own Explorer comes back when you turn it off
   in the `…` menu, or remove Plume FEx). "Open in Plume FEx" is in the right-click menu of folders.
-- English and French; dark and light.
+- Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese and Chinese); dark and light.
 
 ## Build
 

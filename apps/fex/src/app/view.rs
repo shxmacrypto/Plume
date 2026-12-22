@@ -2,12 +2,20 @@
 //! Tout est redessiné à chaque image à partir de l'état ; les zones cliquables sont inscrites au passage.
 
 use super::{
-    App, Col, Drag, EditKind, Id, LIST_TOP, Lay, NavKind, PAD, ROW_H, Sec,
+    App, Col, Drag, EditKind, Id, LIST_TOP, Lay, NavKind, PAD, ROW_H, Sec, m, mark,
     model::{Item, Load, Location},
     side::{NAV_TOP, cat_color},
 };
-use crate::ui::{Align, Canvas, Color, Font, PaintCx, Rect, Theme, icons, m, pt, rect};
-use fex_core::{SortKey, query::Kind};
+use crate::ui::{
+    Align, Btn, Canvas, Color, Font, PaintCx, Rect, Role, St, Theme, icons,
+    icons::Icon,
+    parts::{self, Word, word},
+    pt, rect,
+};
+use fex_core::{
+    SortKey,
+    query::{Kind, Options},
+};
 use std::path::PathBuf;
 
 /// Nom affiché d'un élément : sans extension si Windows est réglé pour les masquer.
@@ -37,34 +45,72 @@ fn fit_start<'a>(c: &mut Canvas, text: &'a str, max_w: f32) -> std::borrow::Cow<
     text.into()
 }
 
+/// Une icône vide : les lignes de la barre latérale portent celles de Windows, dessinées par-dessus.
+const NO_ICON: Icon = Icon { name: "fex_none", vb: 16.0, parts: &[] };
+/// Un œil : le coup d'œil et le volet d'aperçu.
+pub const I_PANE: Icon = Icon { name: "fex_pane", vb: 16.0, parts: &[icons::Part::R(2.0, 2.5, 12.0, 11.0, 2.0), icons::Part::P("M10 2.5v11")] };
+pub const I_EYE: Icon =
+    Icon { name: "fex_eye", vb: 16.0, parts: &[icons::Part::P("M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8z"), icons::Part::C(8.0, 8.0, 1.9)] };
+
+/// L'icône d'un lieu : onglets, champ d'adresse, état vide.
+pub fn loc_icon(loc: &Location) -> &'static Icon {
+    match loc {
+        Location::ThisPc => &icons::PC,
+        Location::Search { .. } => &icons::SEARCH,
+        Location::Remote { .. } => &icons::SERVER,
+        Location::Path(p) if p.parent().is_none() => &icons::DRIVE,
+        Location::Path(_) => &icons::FOLDER,
+    }
+}
+
 fn millis(ms: f32) -> String {
     if ms < 10.0 { format!("{ms:.1} ms") } else { format!("{ms:.0} ms") }
 }
 
 impl App {
+    /// L'état d'une zone, pour les contrôles du kit.
+    pub(super) fn st(&self, id: Id) -> St {
+        St::of(&id, self.hover.as_ref(), self.pressed.as_ref())
+    }
+
+    /// Un bouton du kit ; désactivé (`off`), il ne reçoit pas les clics.
+    pub(super) fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, st: St, id: Id) {
+        c.btn(r, b, st, &id);
+        if !st.off {
+            self.hits.add(r, id);
+        }
+    }
+
     pub(super) fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx, dt: f32) {
         self.active = cx.active;
         self.hits.clear();
         self.layout(cx.w, cx.h);
         let t = self.theme.clone();
+        c.skin(&t);
         c.clear(t.bg);
+        // dans l'ordre où Tab les parcourt : la barre d'outils, la barre latérale, la liste, l'aperçu
+        self.paint_head(c, cx, &t);
+        self.paint_nav(c, &t);
         self.paint_list(c, cx, &t, dt);
         if self.set.thumbs {
             self.paint_tiles(c, &t);
+        }
+        if self.lay.nav.w > 0.0 {
+            // par-dessus la liste : le bord de la barre latérale se tire des deux côtés
+            let nav = self.lay.nav;
+            self.hits.add(rect(nav.right() - 3.0, nav.y, 6.0, nav.h), Id::NavSplit);
         }
         if self.lay.preview.w > 0.0 {
             let pane = self.lay.preview;
             self.paint_preview(c, &t, pane);
         }
-        self.paint_nav(c, &t);
-        self.paint_status(c, &t);
-        self.paint_head(c, cx, &t);
+        self.paint_status(c, cx, &t);
         self.paint_overlays(c, cx, &t);
-        // le champ de saisie de la barre d'outils suit sa place quand la fenêtre change de taille
+        // le champ de saisie suit sa place quand la fenêtre change de taille
         let wanted = match &self.edit {
             Some(EditKind::Address) => Some(self.lay.addr_text),
             Some(EditKind::Search) => Some(self.lay.search_text),
-            Some(EditKind::Password) => self.sheet_lay().map(|l| l.text),
+            Some(EditKind::Password | EditKind::Names(_)) => self.sheet_text(),
             Some(EditKind::Category(ci)) => self.cat_edit_rect(*ci),
             _ => None,
         };
@@ -82,20 +128,19 @@ impl App {
         let nav_w = if self.set.nav_open && w >= 520.0 { self.set.nav_w.min(w - 300.0).max(120.0) } else { 0.0 };
         let nav = body.cut_left(nav_w);
         // le volet d'aperçu prend la droite, quand la fenêtre est assez large
-        let pw = if self.set.preview && w - nav_w >= 640.0 { ((w - nav_w) * 0.32).clamp(260.0, 460.0) } else { 0.0 };
+        let pw = if self.set.preview && w - nav_w >= 640.0 { ((w - nav_w) * 0.34).clamp(272.0, 480.0) } else { 0.0 };
         let preview = body.cut_right(pw);
         let mut list = body;
         let searching = matches!(self.tabs[self.cur].loc, Location::Search { .. });
-        let scope = list.cut_top(if searching { 38.0 } else { 0.0 });
+        let scope = list.cut_top(if searching { 48.0 } else { 0.0 });
         let header = list.cut_top(if self.set.thumbs { 0.0 } else { m::HEADER_H });
         let status = rect(0.0, h - m::STATUS_H, w, m::STATUS_H);
         let fy = m::TITLE_H + (m::BAR_H - m::FIELD_H) / 2.0;
         let left = PAD + 4.0 * (m::NB_W + 2.0) + 6.0;
-        let more_x = w - PAD - m::NB_W;
-        // le bouton « Affichage » est juste à gauche de « … »
-        let view_x = more_x - 2.0 - m::NB_W;
-        let sw = if w >= 560.0 { (w * 0.24).clamp(170.0, 300.0) } else { 0.0 };
-        let search = rect(view_x - 6.0 - sw, fy, sw, m::FIELD_H);
+        // à droite du champ de recherche : aperçu, affichage, « … »
+        let tools_x = w - PAD - 3.0 * m::NB_W - 4.0;
+        let sw = if w >= 560.0 { (w * 0.26).clamp(170.0, 340.0) } else { 0.0 };
+        let search = rect(tools_x - 6.0 - sw, fy, sw, m::FIELD_H);
         let addr = rect(left, fy, (search.x - 8.0 - left).max(60.0), m::FIELD_H);
         let rows = self.tabs[self.cur].rows() as f32;
         // en vignettes : des lignes de cases
@@ -131,14 +176,14 @@ impl App {
         let (x0, total) = (l.x + 6.0, (l.w - 20.0).max(0.0));
         let c = self.set.cols;
         let mut fixed: Vec<(Col, f32)> = match &self.tabs[self.cur].loc {
-            Location::ThisPc => vec![(Col::Type, 170.0), (Col::Total, 110.0), (Col::Free, 110.0)],
+            Location::ThisPc => vec![(Col::Used, 210.0), (Col::Free, 110.0), (Col::Total, 110.0), (Col::Type, 150.0)],
             Location::Search { .. } => {
                 let folder = if self.set.col_folder > 0.0 { self.set.col_folder } else { (total * 0.34).clamp(120.0, 460.0) };
                 vec![(Col::Folder, folder), (Col::Date, c[0]), (Col::Size, c[2])]
             }
             Location::Path(_) | Location::Remote { .. } => vec![(Col::Date, c[0]), (Col::Type, c[1]), (Col::Size, c[2])],
         };
-        for drop in [Col::Type, Col::Free, Col::Date, Col::Total, Col::Folder, Col::Size] {
+        for drop in [Col::Type, Col::Used, Col::Free, Col::Date, Col::Total, Col::Folder, Col::Size] {
             if total - fixed.iter().map(|f| f.1).sum::<f32>() >= 190.0 {
                 break;
             }
@@ -194,6 +239,7 @@ impl App {
                 Col::Total => s.col_total,
                 Col::Free => s.col_free,
                 Col::Folder => s.col_folder,
+                Col::Used => s.col_used,
             };
             let key = match col {
                 Col::Name => Some(SortKey::Name),
@@ -218,7 +264,9 @@ impl App {
                 c.vline(x, header.y + 8.0, header.h - 16.0, t.sep);
             }
             if sortable && key.is_some() && !(searching && col == Col::Type) {
-                self.hits.add(rect(x, header.y, w, header.h), Id::Header(col));
+                let r = rect(x, header.y, w, header.h);
+                c.note(r, Role::Button, label, St::default().on(sorted), &Id::Header(col));
+                self.hits.add(r, Id::Header(col));
             }
         }
         // le bord gauche de chaque colonne réglable se tire (par-dessus les zones de clic des en-têtes)
@@ -242,7 +290,11 @@ impl App {
             Some(EditKind::Rename { tab: id, name }) if *id == tab.id => Some(name.as_str()),
             _ => None,
         };
-        let sel_bg = t.selection(self.active);
+        // la ligne où Tab s'arrête : celle qui a le clavier, sinon la première montrée
+        let stop = tab.focus.filter(|f| (first..last).contains(f)).unwrap_or(first);
+        // les mots cherchés sont marqués dans les noms ; les tailles, quand celles des dossiers sont là, ont leur barre
+        let terms = if tab.filter.trim().is_empty() { vec![] } else { mark::terms(&tab.filter, if searching { &self.search_opts } else { &PLAIN }) };
+        let biggest = if self.set.folder_sizes && matches!(tab.loc, Location::Path(_)) { tab.biggest() } else { 0 };
         self.first_row = first;
         self.name_right.clear();
         let mut ask: Vec<(String, PathBuf)> = vec![];
@@ -251,17 +303,14 @@ impl App {
             let it = tab.item(r);
             let y = c.snap(list.y + LIST_TOP + r as f32 * ROW_H - scroll);
             let bg = rect(list.x + 6.0, y + 1.0, (list.w - 20.0).max(0.0), ROW_H - 2.0);
-            if it.sel {
-                c.fill_round(bg, 6.0, sel_bg);
-            } else if self.hover == Some(Id::Row(r)) && !tab.stale {
-                c.fill_round(bg, 6.0, t.hover);
-            }
+            let hot = self.hover == Some(Id::Row(r)) && !tab.stale;
+            c.list_row(bg, &it.name, St::new(hot, false).on(it.sel), r == stop, &Id::Row(r));
             if self.keyboard && self.active && tab.focus == Some(r) {
-                c.stroke_round(bg, 6.0, t.t3, 1.0);
+                c.stroke_round(bg, parts::ROW_R, t.t3, 1.0);
             }
             if self.drop_hl == Some(Id::Row(r)) {
-                c.fill_round(bg, 6.0, t.accent.fade(0.22));
-                c.stroke_round(bg, 6.0, t.accent, 1.5);
+                c.fill_round(bg, parts::ROW_R, t.accent.fade(0.22));
+                c.stroke_round(bg, parts::ROW_R, t.accent, 1.5);
             }
             let fade = if dim {
                 0.4
@@ -281,6 +330,12 @@ impl App {
                         let name = display_name(it, self.set.hide_ext);
                         let (tx, tw) = (x + 32.0, (w - 40.0).max(0.0));
                         if renaming != Some(it.name.as_str()) {
+                            for q in mark::ranges(name, &terms) {
+                                let a = c.text_width(&name[..q.start], Font::Body);
+                                let b = c.text_width(&name[..q.end], Font::Body);
+                                let r = rect(tx + a - 1.0, y + 6.0, b - a + 2.0, ROW_H - 12.0).intersect(&rect(tx - 1.0, y, tw, ROW_H));
+                                c.fill_round(r, 3.0, t.accent.fade(if t.dark { 0.42 } else { 0.34 }));
+                            }
                             c.text(name, rect(tx, y, tw, ROW_H), Font::Body, t.t1.fade(fade), Align::Left);
                         }
                         self.name_right.push(tx + c.text_width(name, Font::Body).min(tw));
@@ -299,6 +354,13 @@ impl App {
                     Col::Size => {
                         // un dossier n'a de taille que si l'index l'a calculée
                         if !it.is_dir() || it.sized {
+                            // la part du plus gros élément du dossier, d'un coup d'œil
+                            let part = if biggest > 0 { it.size as f32 / biggest as f32 } else { 0.0 };
+                            if part > 0.004 {
+                                let bw = (cell.w + 8.0) * part;
+                                let bar = rect(cell.x - 4.0, y + 5.0, bw.max(3.0), ROW_H - 10.0);
+                                c.fill_round(bar, 4.0, t.accent.fade(if t.dark { 0.22 } else { 0.2 } * fade));
+                            }
                             c.text(&s.size(it.size), cell, Font::Body, dimmed, Align::Right);
                         }
                     }
@@ -310,6 +372,15 @@ impl App {
                     Col::Free => {
                         if let Some(d) = &it.drive {
                             c.text(&s.size(d.free), cell, Font::Body, dimmed, Align::Right);
+                        }
+                    }
+                    Col::Used => {
+                        if let Some(d) = it.drive.as_ref().filter(|d| d.total > 0) {
+                            let part = d.total.saturating_sub(d.free) as f32 / d.total as f32;
+                            let bar = rect(cell.x, y + ROW_H / 2.0 - 3.0, (cell.w - 46.0).max(20.0), 6.0);
+                            c.fill_round(bar, 3.0, t.fill2);
+                            c.fill_round(rect(bar.x, bar.y, (bar.w * part).max(6.0), bar.h), 3.0, usage_color(t, part));
+                            c.text(&format!("{} %", (part * 100.0).round()), cell, Font::Small, dimmed, Align::Right);
                         }
                     }
                     Col::Folder => {
@@ -330,65 +401,99 @@ impl App {
         if renaming.is_some() {
             let r = self.edit_rect;
             let frame = rect(r.x - 5.0, r.y - 1.0, r.w + 10.0, r.h + 2.0);
-            c.fill_round(frame, 5.0, t.solid);
-            c.stroke_round(frame, 5.0, t.accent, 1.5);
+            c.fill_round(frame, 6.0, t.solid);
+            c.stroke_round(frame, 6.0, t.accent, 1.5);
         }
         c.unclip();
         self.hits.add(list, Id::List);
 
-        // ── dossier vide, erreur
-        let message = match &tab.load {
-            Load::Failed(msg) => Some(msg.as_str()),
-            Load::Ready if rows == 0 => Some(if tab.filter.trim().is_empty() && !searching { s.empty } else { s.no_match }),
-            Load::Loading(_) if rows == 0 && slow => Some(s.loading),
-            _ => None,
-        };
-        if let Some(msg) = message {
-            let icon = match &tab.load {
-                Load::Ready if searching || !tab.filter.trim().is_empty() => Some(&icons::SEARCH),
-                Load::Ready => Some(&icons::FOLDER),
-                _ => None,
-            };
-            let mut y = list.y + 36.0;
-            if let Some(icon) = icon {
-                c.icon(icon, rect(list.x + (list.w - 20.0) / 2.0, y + 4.0, 20.0, 20.0), t.t3);
-                y += 32.0;
-            }
-            let room = (list.w - 48.0).max(0.0);
-            if c.text_width(msg, Font::Body) <= room {
-                c.text(msg, rect(list.x + 24.0, y, room, 24.0), Font::Body, t.t3, Align::Center);
-            } else {
-                // un message long (une erreur, un avertissement) se lit en entier, sur plusieurs lignes
-                let w = room.min(560.0);
-                c.clip(list);
-                c.text_block(msg, rect(list.x + (list.w - w) / 2.0, y + 3.0, w, 0.0), Font::Body, t.t3);
-                c.unclip();
-            }
-        }
-
         // ── barre de défilement, par-dessus la liste
-        if max > 0.0 && list.h > 40.0 {
-            let track = rect(list.right() - 12.0, list.y + 2.0, 12.0, list.h - 4.0);
-            let th = (track.h * list.h / (list.h + max)).clamp(28.0, track.h);
-            let ty = track.y + (track.h - th) * (tab.scroll / max);
-            let hot = dragging || matches!(self.hover, Some(Id::Thumb | Id::Track));
-            let wd = if hot { 8.0 } else { 4.0 };
-            c.fill_round(rect(track.right() - 2.0 - wd, ty + 1.0, wd, th - 2.0), wd / 2.0, if hot { t.t3 } else { t.t4 });
-            self.lay.track = track;
-            self.lay.thumb = rect(track.x, ty, track.w, th);
-            self.hits.add(track, Id::Track);
+        let content = list.h + max;
+        let scroll = tab.scroll;
+        let st = St::new(matches!(self.hover, Some(Id::Thumb | Id::Track)), dragging);
+        (self.lay.track, self.lay.thumb) = match c.scroll_bar(list, content, scroll, st, &Id::Track) {
+            Some(strip) => {
+                // (la poignée telle que le kit la dessine)
+                let h = (list.h * list.h / content).max(36.0);
+                (strip, rect(strip.x, list.y + (list.h - h) * (scroll / max).clamp(0.0, 1.0), strip.w, h))
+            }
+            None => (Rect::default(), Rect::default()),
+        };
+        if self.lay.track.w > 0.0 {
+            self.hits.add(self.lay.track, Id::Track);
             self.hits.add(self.lay.thumb, Id::Thumb);
-        } else {
-            self.lay.track = Rect::default();
-            self.lay.thumb = Rect::default();
         }
+        let tab = &self.tabs[self.cur];
         if matches!(tab.load, Load::Loading(_)) {
             cx.animate = true;
         }
+        let wait = slow && rows == 0;
         self.ask_icons(ask);
+        if rows == 0 {
+            self.paint_empty(c, t, list, wait);
+        }
     }
 
-    /// Bandeau au-dessus des résultats de recherche : chercher dans le dossier de départ, ou partout.
+    /// Une liste vide dit pourquoi, et propose ce qu'on peut y faire.
+    fn paint_empty(&mut self, c: &mut Canvas, t: &Theme, list: Rect, wait: bool) {
+        let s = self.s;
+        let tab = &self.tabs[self.cur];
+        let looking = !tab.filter.trim().is_empty() || matches!(tab.loc, Location::Search { .. });
+        let icon = if looking { &icons::SEARCH } else { loc_icon(&tab.loc) };
+        let mut buttons: Vec<(Btn, Id)> = vec![];
+        let (title, words) = match &tab.load {
+            Load::Failed(msg) => {
+                buttons.push((Btn::new(s.refresh).icon(&icons::RELOAD), Id::EmptyRetry));
+                match &tab.loc {
+                    Location::Remote { server, .. } => (server.clone(), msg.clone()),
+                    _ => (s.cant_open.trim_end_matches('.').to_string(), msg.trim_start_matches(s.cant_open).trim().to_string()),
+                }
+            }
+            Load::Loading(_) => {
+                if wait {
+                    c.text(s.loading, rect(list.x, list.y + 36.0, list.w, 24.0), Font::Body, t.t3, Align::Center);
+                }
+                return;
+            }
+            Load::Ready if looking => {
+                let words = match &tab.loc {
+                    // des filtres cachent peut-être des résultats, ou c'est ailleurs que dans ce dossier
+                    Location::Search { .. } if self.filtered() => {
+                        buttons.push((Btn::new(s.clear_filters).primary(), Id::EmptyClear));
+                        s.no_match_filtered.to_string()
+                    }
+                    Location::Search { from: Some(p), .. } if !self.set.search_everywhere => {
+                        buttons.push((Btn::new(s.btn_everywhere).primary(), Id::EmptyAll));
+                        s.fill(s.no_match_here, &[&self.label_of(p)])
+                    }
+                    _ => s.no_match.to_string(),
+                };
+                (s.nothing_found.to_string(), words)
+            }
+            Load::Ready => match &tab.loc {
+                Location::Path(_) => {
+                    buttons.push((Btn::new(s.new_folder).icon(&icons::PLUS), Id::EmptyNew));
+                    buttons.push((Btn::new(s.paste).icon(&icons::COPY), Id::EmptyPaste));
+                    (s.empty.trim_end_matches('.').to_string(), s.empty_hint.to_string())
+                }
+                _ => (s.empty.trim_end_matches('.').to_string(), String::new()),
+            },
+        };
+        c.clip(list);
+        // un peu au-dessus du milieu : c'est là qu'on regarde
+        let area = rect(list.x + 16.0, list.y, (list.w - 32.0).max(0.0), list.h * 0.86);
+        let y = c.empty(area, icon, &title, &words);
+        let widths: Vec<f32> = buttons.iter().map(|(b, _)| c.btn_w(b)).collect();
+        let mut x = area.x + (area.w - widths.iter().sum::<f32>() - 10.0 * buttons.len().saturating_sub(1) as f32) / 2.0;
+        for ((b, id), w) in buttons.into_iter().zip(widths) {
+            let st = self.st(id);
+            self.button(c, rect(x, y, w, parts::BTN_H), &b, st, id);
+            x += w + 10.0;
+        }
+        c.unclip();
+    }
+
+    /// Bandeau au-dessus des résultats de recherche : chercher dans le dossier de départ, ou partout ; les filtres.
     fn paint_scope(&mut self, c: &mut Canvas, t: &Theme) {
         let bar = self.lay.scope;
         if bar.h <= 0.0 {
@@ -396,14 +501,6 @@ impl App {
         }
         let s = self.s;
         let Location::Search { from, .. } = &self.tabs[self.cur].loc else { return };
-        let label_w = c.text_width(s.search_in_label, Font::Small);
-        c.text(s.search_in_label, rect(bar.x + 16.0, bar.y, label_w + 4.0, bar.h), Font::Small, t.t3, Align::Left);
-        let everywhere = self.set.search_everywhere || from.is_none();
-        let mut pills: Vec<(Id, String, bool)> = vec![];
-        if let Some(p) = from {
-            pills.push((Id::ScopeHere, self.label_of(p), !everywhere));
-        }
-        pills.push((Id::ScopeAll, s.everywhere.to_string(), everywhere));
         // à droite : le type d'éléments gardé et les façons de comparer en cours ; un clic ouvre leur menu
         let o = self.search_opts;
         let mut filter = match o.kind {
@@ -426,35 +523,35 @@ impl App {
             }
         }
         let filtered = self.filtered();
-        let fw = c.text_width(&filter, Font::Small) + 40.0;
-        let fr = rect(bar.right() - 16.0 - fw, bar.y + 7.0, fw, bar.h - 14.0);
-        let mut x = bar.x + 16.0 + label_w + 10.0;
-        // fenêtre étroite : la première pastille (le nom du dossier) cède la place qui manque
-        let widths: Vec<f32> = pills.iter().map(|(_, label, _)| c.text_width(label, Font::Small).min(260.0) + 22.0).collect();
-        let room = fr.x - 12.0 - x - 8.0 * pills.len() as f32;
-        let over = (widths.iter().sum::<f32>() - room).max(0.0);
-        for (k, (id, label, on)) in pills.into_iter().enumerate() {
-            let w = if k == 0 { (widths[k] - over).max(44.0) } else { widths[k] };
-            let r = rect(x, bar.y + 7.0, w, bar.h - 14.0);
-            self.pill(c, t, r, id, on);
-            c.text(&label, r.inset_xy(11.0, 0.0), Font::Small, if on { t.t1 } else { t.t2 }, Align::Left);
-            x += w + 8.0;
+        let by = bar.y + (bar.h - parts::BTN_H) / 2.0;
+        let fw = c.drop_w(&filter).min(bar.w * 0.5);
+        let fr = rect(bar.right() - 14.0 - fw, by, fw, parts::BTN_H);
+        // le dossier de départ, ou partout ; le nom du dossier cède la place qui manque
+        let label_w = c.text_width(s.search_in_label, Font::Small);
+        let here = from.as_ref().map(|p| self.label_of(p));
+        let everywhere = self.set.search_everywhere || here.is_none();
+        let mut x = bar.x + 16.0;
+        let mut room = fr.x - 12.0 - x;
+        if room > label_w + 220.0 {
+            c.text(s.search_in_label, rect(x, bar.y, label_w + 4.0, bar.h), Font::Small, t.t3, Align::Left);
+            x += label_w + 10.0;
+            room -= label_w + 10.0;
         }
-        self.pill(c, t, fr, Id::Filter, filtered);
-        c.text(&filter, rect(fr.x + 11.0, fr.y, fr.w - 36.0, fr.h), Font::Small, if filtered { t.t1 } else { t.t2 }, Align::Left);
-        c.icon(&icons::CHEVRON_DOWN, rect(fr.right() - 23.0, fr.y + (fr.h - 12.0) / 2.0, 12.0, 12.0), t.t3);
-    }
-
-    /// Fond d'une pastille du bandeau de recherche, et sa zone de clic.
-    fn pill(&mut self, c: &mut Canvas, t: &Theme, r: Rect, id: Id, on: bool) {
-        if on {
-            c.fill_round(r, 12.0, t.accent.fade(if t.dark { 0.30 } else { 0.18 }));
-        } else if self.hover == Some(id) {
-            c.fill_round(r, 12.0, t.fill);
-        } else {
-            c.stroke_round(r, 12.0, t.sep, 1.0);
+        let (labels, ids) = match &here {
+            Some(h) => (vec![h.as_str(), s.everywhere], vec![Id::ScopeHere, Id::ScopeAll]),
+            None => (vec![s.everywhere], vec![Id::ScopeAll]),
+        };
+        let r = rect(x, by, c.choices_w(&labels).min(room).max(60.0), parts::BTN_H);
+        let hot = ids.iter().position(|i| self.hover == Some(*i));
+        let chosen = if everywhere { ids.len() - 1 } else { 0 };
+        for (q, id) in c.choices(r, &labels, chosen, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(q, id);
         }
-        self.hits.add(r, id);
+        if filtered {
+            c.fill_round(fr, fr.h / 2.0, t.accent.fade(if t.dark { 0.26 } else { 0.18 }));
+        }
+        c.drop(fr, s.filter_all, &filter, self.st(Id::Filter), &Id::Filter);
+        self.hits.add(fr, Id::Filter);
     }
 
     fn paint_nav(&mut self, c: &mut Canvas, t: &Theme) {
@@ -464,7 +561,8 @@ impl App {
         }
         c.fill(nav, t.bg2);
         // le contenu peut dépasser : la barre défile (molette), sans aller plus loin que sa fin
-        let max = (self.nav_h + 2.0 * NAV_TOP - nav.h).max(0.0);
+        let content = self.nav_h + 2.0 * NAV_TOP;
+        let max = (content - nav.h).max(0.0);
         self.nav_scroll = self.nav_scroll.clamp(0.0, max);
         self.hits.add(nav, Id::NavBlank);
         c.clip(nav);
@@ -479,61 +577,57 @@ impl App {
         };
         for i in 0..self.nav_rows.len() {
             let Some(r) = self.nav_rect(i) else { continue };
-            if r.bottom() < nav.y || r.y > nav.bottom() {
-                continue;
-            }
             let row = &self.nav_rows[i];
-            let hot = self.hover == Some(Id::Nav(i));
+            let id = Id::Nav(i);
+            let hot = self.hover == Some(id) || dragged == Some(i);
+            // (une ligne hors de la vue n'est que notée : Tab y va, et la barre défile)
+            let seen = r.bottom() >= nav.y && r.y <= nav.bottom();
             match row.kind {
                 // ── titre de section : « Récents » (se replie), « Catégories » (avec son « + »)
                 NavKind::Section(sec) => {
                     if hot && sec == Sec::Recent {
-                        c.fill_round(r, m::ROW_R, t.hover);
+                        c.fill_round(r, 10.0, t.hover);
                     }
-                    c.text(&row.label, rect(r.x + 10.0, r.y + 4.0, r.w - 44.0, r.h - 4.0), Font::SmallBold, t.t3, Align::Left);
-                    let br = rect(r.right() - 26.0, r.y + (r.h - 22.0) / 2.0 + 2.0, 22.0, 22.0);
+                    c.text(&row.label, rect(r.x + 14.0, r.y, r.w - 48.0, r.h), Font::SmallBold, t.t3, Align::Left);
+                    let br = rect(r.right() - 28.0, r.y + (r.h - 24.0) / 2.0, 24.0, 24.0);
+                    if seen {
+                        self.hits.add(r.intersect(&nav), id);
+                    }
                     if sec == Sec::Recent {
-                        let ic = if self.set.recent_open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-                        c.icon(ic, br.centered(12.0, 12.0), t.t3);
+                        c.icon(if self.set.recent_open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, br.centered(12.0, 12.0), t.t3);
+                        c.note(r, Role::Button, &row.label, St::default().on(self.set.recent_open), &id);
                     } else {
-                        let add_hot = self.hover == Some(Id::NavAdd);
-                        if add_hot {
-                            c.fill_round(br, 11.0, t.fill2);
-                        }
-                        c.icon(&icons::PLUS, br.centered(12.0, 12.0), if add_hot { t.t1 } else { t.t3 });
-                    }
-                    self.hits.add(r, Id::Nav(i));
-                    if sec == Sec::Categories {
-                        self.hits.add(br, Id::NavAdd);
+                        let b = Btn::round(&icons::PLUS, self.s.new_category);
+                        let st = self.st(Id::NavAdd);
+                        self.button(c, br, &b, st, Id::NavAdd);
                     }
                     continue;
                 }
-                // ── titre d'une catégorie : chevron, pastille de couleur, nom, nombre de dossiers une fois repliée
+                // ── titre d'une catégorie : pastille de couleur, nom, nombre de dossiers une fois repliée, chevron
                 NavKind::CatHeader(ci) => {
                     let Some(cat) = self.set.categories.get(ci) else { continue };
-                    if hot || dragged == Some(i) {
-                        c.fill_round(r, m::ROW_R, t.hover);
+                    if hot {
+                        c.fill_round(r, 10.0, t.hover);
                     }
-                    let ic = if cat.open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-                    c.icon(ic, rect(r.x + 8.0, r.y + (r.h - 12.0) / 2.0, 12.0, 12.0), t.t3);
-                    let mut x = r.x + 26.0;
-                    if let Some(col) = cat_color(cat.color) {
-                        c.fill_round(rect(x + 1.0, r.y + (r.h - 9.0) / 2.0, 9.0, 9.0), 4.5, col);
-                        x += 14.0;
+                    let dot = rect(r.x + 14.0, r.y, 16.0, r.h).centered(10.0, 10.0);
+                    match cat_color(cat.color) {
+                        Some(col) => c.fill_round(dot, 5.0, col),
+                        None => c.stroke_round(dot, 5.0, t.t3, 1.5),
                     }
                     let count = if cat.open || cat.folders.is_empty() { String::new() } else { cat.folders.len().to_string() };
-                    let cw = if count.is_empty() { 0.0 } else { c.text_width(&count, Font::Small) + 10.0 };
+                    let x = r.x + 38.0;
                     if editing != Some(ci) {
-                        c.text(&cat.name, rect(x, r.y, (r.right() - x - 8.0 - cw).max(0.0), r.h), Font::BodyBold, t.t2, Align::Left);
+                        c.text(&cat.name, rect(x, r.y, (r.right() - x - 48.0).max(0.0), r.h), Font::BodyBold, t.t1, Align::Left);
                     } else {
                         let er = self.edit_rect;
                         let frame = rect(er.x - 5.0, er.y - 1.0, er.w + 10.0, er.h + 2.0);
-                        c.fill_round(frame, 5.0, t.solid);
-                        c.stroke_round(frame, 5.0, t.accent, 1.5);
+                        c.fill_round(frame, 6.0, t.solid);
+                        c.stroke_round(frame, 6.0, t.accent, 1.5);
                     }
-                    if !count.is_empty() {
-                        c.text(&count, rect(r.right() - 8.0 - cw, r.y, cw, r.h), Font::Small, t.t4, Align::Right);
-                    }
+                    c.text(&count, rect(r.right() - 52.0, r.y, 24.0, r.h), Font::SmallBold, t.t3, Align::Right);
+                    let br = rect(r.right() - 28.0, r.y, 24.0, r.h);
+                    c.icon(if cat.open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, br.centered(12.0, 12.0), t.t3);
+                    c.note(r, Role::Button, &cat.name, St::default().on(cat.open), &id);
                 }
                 // ── un dossier, un lecteur, un serveur
                 _ => {
@@ -543,102 +637,138 @@ impl App {
                         (Some(a), b) => a == b,
                         (None, _) => false,
                     };
-                    if selected {
-                        c.fill_round(r, m::ROW_R, t.fill);
-                    } else if hot || dragged == Some(i) {
-                        c.fill_round(r, m::ROW_R, t.hover);
-                    }
+                    let r = rect(r.x + row.indent, r.y, r.w - row.indent, r.h);
                     let fade = if row.dim { 0.45 } else { 1.0 };
-                    let ir = rect(r.x + 8.0 + row.indent, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0);
-                    if row.icon >= 0 {
-                        self.icons.draw(c, row.icon, ir, fade, false);
-                    } else {
-                        let icon = match &row.loc {
-                            Some(Location::ThisPc) => &icons::PC,
-                            Some(Location::Remote { .. }) => &icons::SERVER,
-                            _ => &icons::FOLDER,
-                        };
-                        c.icon(icon, ir, t.t2.fade(fade));
-                    }
-                    let tr = rect(ir.right() + 9.0, r.y, (r.right() - ir.right() - 15.0).max(0.0), r.h);
-                    let col = if row.dim {
-                        t.t4
-                    } else if selected {
-                        t.t1
-                    } else {
-                        t.t2
+                    let ir = rect(r.x + 14.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0);
+                    // les dossiers portent l'icône de Windows, le reste celle du kit
+                    let icon = match &row.loc {
+                        _ if row.icon >= 0 => &NO_ICON,
+                        Some(Location::ThisPc) => &icons::PC,
+                        Some(Location::Remote { .. }) => &icons::SERVER,
+                        _ => &icons::FOLDER,
                     };
-                    c.text(&row.label, tr, Font::Body, col, Align::Left);
+                    if row.dim {
+                        // le dossier n'existe plus : en gris, son clic le dit
+                        c.icon(icon, ir, t.t4);
+                        c.text(&row.label, rect(r.x + 42.0, r.y, r.w - 54.0, r.h), Font::Body, t.t4, Align::Left);
+                        c.note(r, Role::Button, &row.label, St::default(), &id);
+                    } else {
+                        c.nav(r, icon, &row.label, "", St::new(hot, self.pressed == Some(id)).on(selected), &id);
+                    }
+                    if row.icon >= 0 && seen {
+                        self.icons.draw(c, row.icon, ir, fade, false);
+                    }
                 }
             }
-            if self.drop_hl == Some(Id::Nav(i)) || nav_drop.as_ref().is_some_and(|d| d.into == Some(i)) {
-                c.fill_round(r, m::ROW_R, t.accent.fade(0.22));
-                c.stroke_round(r, m::ROW_R, t.accent, 1.5);
+            if self.drop_hl == Some(id) || nav_drop.as_ref().is_some_and(|d| d.into == Some(i)) {
+                c.fill_round(r, 10.0, t.accent.fade(0.22));
+                c.stroke_round(r, 10.0, t.accent, 1.5);
             }
-            self.hits.add(r, Id::Nav(i));
+            if seen {
+                self.hits.add(r.intersect(&nav), id);
+            }
         }
         // rangement en cours : le trait où la ligne tirée viendrait se placer
         if let Some(y) = nav_drop.and_then(|d| d.line) {
             c.fill_round(rect(nav.x + 10.0, y - 1.0, nav.w - 20.0, 2.0), 1.0, t.accent);
             c.fill_round(rect(nav.x + 6.0, y - 3.0, 6.0, 6.0), 3.0, t.accent);
         }
+        // (un repère seulement : la barre latérale défile à la molette)
+        if max > 0.0 && self.lay.nav.contains(self.mouse) {
+            c.scroll_bar(rect(nav.x, nav.y, nav.w - 2.0, nav.h), content, self.nav_scroll, St::default(), &Id::NavBlank);
+        }
         c.unclip();
         c.vline(nav.right() - 1.0, nav.y, nav.h, t.sep);
-        self.hits.add(rect(nav.right() - 3.0, nav.y, 6.0, nav.h), Id::NavSplit);
     }
 
-    fn paint_status(&mut self, c: &mut Canvas, t: &Theme) {
+    fn paint_status(&mut self, c: &mut Canvas, cx: &mut PaintCx, t: &Theme) {
         let st = self.lay.status;
         let s = self.s;
         c.fill(st, t.bg2);
         c.hline(st.x, st.y, st.w, t.sep);
         let tab = &self.tabs[self.cur];
-        let mut text = if tab.stale {
+        let searching = matches!(tab.loc, Location::Search { .. });
+        // ── à gauche : combien d'éléments, puis ce qui est sélectionné
+        let text = if tab.stale {
             s.loading.to_string()
-        } else if matches!(tab.loc, Location::Search { .. }) {
-            if tab.total > tab.rows() {
+        } else if searching {
+            let n = if tab.total > tab.rows() {
                 s.fill(s.results_shown, &[&s.num(tab.rows() as u64), &s.num(tab.total as u64)])
             } else {
                 s.count(tab.rows() as u64, s.results)
-            }
+            };
+            if tab.load == Load::Ready { format!("{n}  ·  {}", millis(tab.took_ms)) } else { n }
         } else {
             s.count(tab.rows() as u64, s.item)
         };
+        let mut x = st.x + 16.0;
+        let tw = c.text_width(&text, Font::Small).min(st.w * 0.5);
+        c.text(&text, rect(x, st.y, tw + 4.0, st.h), Font::Small, t.t2, Align::Left);
+        x += tw + 16.0;
         if tab.sel_count > 0 && !tab.stale {
-            text.push_str("    ");
-            text.push_str(&s.count(tab.sel_count as u64, s.selected));
+            let mut sel = s.count(tab.sel_count as u64, s.selected);
             if !tab.sel_dirs && tab.loc != Location::ThisPc {
-                text.push_str("  ·  ");
-                text.push_str(&s.size(tab.sel_size));
+                sel.push_str("  ·  ");
+                sel.push_str(&s.size(tab.sel_size));
             }
+            let sw = c.text_width(&sel, Font::SmallBold) + 20.0;
+            let r = rect(x, st.y + (st.h - 22.0) / 2.0, sw.min((st.right() - x - 16.0).max(0.0)), 22.0);
+            c.fill_round(r, 11.0, t.accent.fade(if t.dark { 0.2 } else { 0.14 }));
+            c.text(&sel, r.inset_xy(10.0, 0.0), Font::SmallBold, t.t1, Align::Left);
+            x += sw + 12.0;
         }
-        c.text(&text, rect(st.x + 14.0, st.y, (st.w - 150.0).max(0.0), st.h), Font::Small, t.t3, Align::Left);
-        if let Some((label, _)) = &self.busy {
+        // ── à droite : le travail en cours, sinon la place libre du disque
+        let room = (st.right() - 16.0 - x).max(0.0);
+        if let Some(run) = self.busy() {
             // un transfert : la part déjà faite (ou ce qui est arrivé, si la taille est inconnue), et une barre
-            let mut label = label.clone();
-            if let Some(tr) = &self.transfer {
+            let (mut label, can_stop) = (run.label.clone(), run.stoppable && !run.work.stopping());
+            let mut part = None;
+            if can_stop {
                 use std::sync::atomic::Ordering::Relaxed;
-                let (done, total) = (tr.done.load(Relaxed), tr.total.load(Relaxed));
+                let (done, total) = (run.work.done.load(Relaxed), run.work.total.load(Relaxed));
                 if total > 0 {
-                    let part = (done as f64 / total as f64).clamp(0.0, 1.0);
-                    label = format!("{label}  ·  {} %  ({} / {})", (part * 100.0).round() as u32, s.size(done.min(total)), s.size(total));
-                    let bar = rect(st.x, st.y, st.w, 2.0);
-                    c.fill(bar, t.fill);
-                    c.fill(rect(bar.x, bar.y, bar.w * part as f32, bar.h), t.accent);
+                    let p = (done as f64 / total as f64).clamp(0.0, 1.0);
+                    label = format!("{label}  ·  {} %  ({} / {})", (p * 100.0).round() as u32, s.size(done.min(total)), s.size(total));
+                    part = Some(p as f32);
                 } else if done > 0 {
                     label = format!("{label}  ·  {}", s.size(done));
                 }
             }
-            c.text(&label, rect(st.right() - 474.0, st.y, 460.0, st.h), Font::Small, t.t2, Align::Right);
+            let mut right = st.right() - 16.0;
+            if can_stop {
+                right -= 22.0;
+                let r = rect(right, st.y + (st.h - 22.0) / 2.0, 22.0, 22.0);
+                let look = self.st(Id::StopWork);
+                self.button(c, r, &Btn::round(&icons::CLOSE, s.btn_cancel), look, Id::StopWork);
+                right -= 8.0;
+                // (l'avancement se suit image par image)
+                cx.animate = true;
+            }
+            if let Some(p) = part {
+                right -= 140.0;
+                c.progress(rect(right, st.y + (st.h - 6.0) / 2.0, 140.0, 6.0), p, &"transfer");
+                right -= 12.0;
+            }
+            c.text(&label, rect(x, st.y, (right - x).max(0.0), st.h), Font::Small, t.t1, Align::Right);
         } else if !self.ix.is_ready() && !self.ix.sleeping() {
             // premier lancement : l'index des disques se construit
             let n = self.ix.progress.entries.load(std::sync::atomic::Ordering::Relaxed);
             if n > 0 {
                 let text = format!("{}  {}", s.indexing, s.num(n));
-                c.text(&text, rect(st.right() - 474.0, st.y, 460.0, st.h), Font::Small, t.t4, Align::Right);
+                c.text(&text, rect(x, st.y, room, st.h), Font::Small, t.t3, Align::Right);
             }
-        } else if tab.load == Load::Ready && !matches!(tab.loc, Location::ThisPc) {
-            c.text(&millis(tab.took_ms), rect(st.right() - 124.0, st.y, 110.0, st.h), Font::Small, t.t4, Align::Right);
+        } else if let Location::Path(p) = &tab.loc
+            && let Some(d) = self.drives.iter().find(|d| d.total > 0 && p.starts_with(&d.root))
+        {
+            let text = s.fill(s.free_of, &[&s.size(d.free), &s.size(d.total)]);
+            let tw = c.text_width(&text, Font::Small);
+            if room > tw + 90.0 {
+                let bar = rect(st.right() - 16.0 - 64.0, st.y + (st.h - 6.0) / 2.0, 64.0, 6.0);
+                let part = d.total.saturating_sub(d.free) as f32 / d.total as f32;
+                c.fill_round(bar, 3.0, t.fill2);
+                c.fill_round(rect(bar.x, bar.y, (bar.w * part).max(6.0), bar.h), 3.0, usage_color(t, part));
+                c.text(&text, rect(bar.x - 12.0 - tw - 4.0, st.y, tw + 4.0, st.h), Font::Small, t.t3, Align::Right);
+            }
         }
     }
 
@@ -648,39 +778,23 @@ impl App {
         c.hline(0.0, top - 1.0, w, t.edge);
 
         // ── boutons de la fenêtre
-        let cap_x = w - 3.0 * m::CAPTION_W;
-        let glyphs = [(Id::Min, '\u{E921}'), (Id::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Id::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hover == Some(id) || self.pressed == Some(id);
-            if hot {
-                c.fill(r, if id == Id::Close { t.close_hover } else { t.hover });
-            }
-            let col = if id == Id::Close && hot {
-                Color::hex(0xffffff)
-            } else if cx.active {
-                t.t1
-            } else {
-                t.t3
-            };
-            c.glyph(glyph, r, col);
+        let ids = [Id::Min, Id::Max, Id::Close];
+        let hot = ids.iter().position(|i| self.hover == Some(*i) || self.pressed == Some(*i));
+        for (r, id) in c.window_buttons(w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
         }
+        let mut cap_x = w - 3.0 * parts::CAPTION_W;
 
         // ── une version plus récente de la suite : le bouton qui met tout à jour (dans Plume Suite)
-        let cap_x = match self.update.clone() {
-            Some(v) => {
-                let label = self.s.update_to.replace("{v}", &v);
-                let pw = c.text_width(&label, Font::SmallBold) + 26.0;
-                let r = rect(cap_x - pw - 10.0, (m::TITLE_H - 26.0) / 2.0, pw, 26.0);
-                let fill = if self.hover == Some(Id::Update) { t.accent.mix(Color::hex(0xffffff), 0.12) } else { t.accent };
-                c.fill_round(r, 13.0, fill);
-                c.text(&label, r, Font::SmallBold, Color::hex(0xffffff), Align::Center);
-                self.hits.add(r, Id::Update);
-                r.x - 6.0
-            }
-            None => cap_x,
-        };
+        if let Some(v) = self.update.clone() {
+            let label = self.s.update_to.replace("{v}", &v);
+            let b = Btn::new(&label).primary();
+            let bw = c.btn_w(&b);
+            let r = rect(cap_x - bw - 10.0, (m::TITLE_H - parts::BTN_SMALL_H) / 2.0, bw, parts::BTN_SMALL_H);
+            let st = self.st(Id::Update);
+            self.button(c, r, &b, st, Id::Update);
+            cap_x = r.x - 6.0;
+        }
 
         // ── onglets
         let n = self.tabs.len();
@@ -705,93 +819,71 @@ impl App {
             let r = rect(x, ty, tw, m::TAB_H);
             let active = i == self.cur;
             let hot = matches!(self.hover, Some(Id::Tab(j) | Id::TabClose(j)) if j == i);
-            if active {
-                c.fill_round(r, m::TAB_R, t.fill2);
-                c.stroke_round(r, m::TAB_R, t.ring, 1.0);
-            } else if hot {
-                c.fill_round(r, m::TAB_R, t.hover);
-            }
+            let key = ("tab", self.tabs[i].id);
+            let on = c.ease(&key, 0, active as u8 as f32, 0.13);
+            let hov = c.ease(&key, 1, hot as u8 as f32, 0.13);
+            c.fill_round(r, m::TAB_R, t.hover.fade(hov * (1.0 - on)).mix(t.fill2, on));
+            c.stroke_round(r, m::TAB_R, t.ring.fade(on), 1.0);
             if self.drop_hl == Some(Id::Tab(i)) {
                 c.stroke_round(r, m::TAB_R, t.accent, 1.5);
             }
-            let ic = match &self.tabs[i].loc {
-                Location::ThisPc => &icons::PC,
-                Location::Search { .. } => &icons::SEARCH,
-                Location::Remote { .. } => &icons::SERVER,
-                Location::Path(p) if p.parent().is_none() => &icons::DRIVE,
-                Location::Path(_) => &icons::FOLDER,
-            };
-            c.icon(ic, rect(r.x + 10.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), if active { t.t1 } else { t.t3 });
+            c.icon(loc_icon(&self.tabs[i].loc), rect(r.x + 10.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), if active { t.t1 } else { t.t3 });
             let show_close = (active || hot) && tw >= 96.0;
-            let tr = rect(r.x + 34.0, r.y, (r.w - 34.0 - if show_close { 30.0 } else { 8.0 }).max(0.0), r.h);
+            let tr = rect(r.x + 34.0, r.y, (r.w - 34.0 - if show_close { 32.0 } else { 8.0 }).max(0.0), r.h);
             let col = match (active, cx.active) {
                 (true, true) => t.t1,
                 (true, false) | (false, true) => t.t2,
                 (false, false) => t.t3,
             };
-            c.text(title, tr, Font::Body, col, Align::Left);
+            let font = if active { Font::BodyBold } else { Font::Body };
+            c.text(title, tr, font, col, Align::Left);
+            // (le titre coupé se lit en entier dans l'infobulle)
+            let st = St::default().on(active);
+            if c.text_width(title, font) > tr.w {
+                c.note_tip(r, Role::Tab, title, st, &Id::Tab(i))
+            } else {
+                c.note(r, Role::Tab, title, st, &Id::Tab(i))
+            }
             self.hits.add(r, Id::Tab(i));
             if show_close {
-                let cr = rect(r.right() - 26.0, r.y + (r.h - 20.0) / 2.0, 20.0, 20.0);
-                let close_hot = self.hover == Some(Id::TabClose(i));
-                if close_hot {
-                    c.fill_round(cr, 6.0, t.fill2);
-                }
-                c.icon(&icons::CLOSE, cr.centered(9.0, 9.0), if close_hot { t.t1 } else { t.t3 });
+                let cr = rect(r.right() - 27.0, r.y + (r.h - 22.0) / 2.0, 22.0, 22.0);
+                let hot = c.ease(&Id::TabClose(i), 0, (self.hover == Some(Id::TabClose(i))) as u8 as f32, 0.1);
+                c.fill_round(cr, 11.0, t.fill2.fade(hot));
+                c.icon(&icons::CLOSE, cr.centered(9.0, 9.0), t.t3.mix(t.t1, hot));
+                c.note_tip(cr, Role::Button, self.s.close_tab, St::default(), &Id::TabClose(i));
                 self.hits.add(cr, Id::TabClose(i));
             }
         }
         let nb = rect(PAD + n as f32 * (tw + 4.0) + 2.0, ty, m::NB_H, m::NB_H);
-        if self.hover == Some(Id::NewTab) {
-            c.fill_round(nb, m::NB_R, if self.pressed == Some(Id::NewTab) { t.fill2 } else { t.hover });
-        }
-        c.icon(&icons::PLUS, nb.centered(14.0, 14.0), t.t2);
-        self.hits.add(nb, Id::NewTab);
+        let st = self.st(Id::NewTab);
+        self.button(c, nb, &Btn::round(&icons::PLUS, self.s.new_tab), st, Id::NewTab);
 
         // ── boutons de navigation
+        let s = self.s;
         let by = m::TITLE_H + (m::BAR_H - m::NB_H) / 2.0;
         let tab = &self.tabs[self.cur];
-        let buttons = [
-            (Id::Back, &icons::BACK, !tab.back.is_empty()),
-            (Id::Forward, &icons::FORWARD, !tab.fwd.is_empty()),
-            (Id::Up, &icons::UP, tab.loc.parent().is_some()),
-            (Id::Refresh, &icons::RELOAD, true),
-            (Id::ViewMenu, if self.set.thumbs { &icons::VIEW_GRID } else { &icons::VIEW_LIST }, true),
-            (Id::More, &icons::MORE, true),
+        let up = tab.loc.parent().is_some();
+        let (back, fwd) = (!tab.back.is_empty(), !tab.fwd.is_empty());
+        let left = [
+            (Id::Back, &icons::BACK, word(Word::Back), back),
+            (Id::Forward, &icons::FORWARD, word(Word::Forward), fwd),
+            (Id::Up, &icons::UP, s.go_up, up),
+            (Id::Refresh, &icons::RELOAD, s.refresh, true),
         ];
-        for (k, (id, ic, enabled)) in buttons.into_iter().enumerate() {
-            let bx = match id {
-                Id::More => w - PAD - m::NB_W,
-                Id::ViewMenu => w - PAD - 2.0 * m::NB_W - 2.0,
-                _ => PAD + k as f32 * (m::NB_W + 2.0),
-            };
-            let r = rect(bx, by, m::NB_W, m::NB_H);
-            if enabled {
-                if self.hover == Some(id) {
-                    c.fill_round(r, m::NB_R, if self.pressed == Some(id) { t.fill2 } else { t.hover });
-                }
-                self.hits.add(r, id);
-            }
-            c.icon(ic, r.centered(16.0, 16.0), if enabled { t.t2 } else { t.t4 });
+        for (k, (id, ic, name, enabled)) in left.into_iter().enumerate() {
+            let r = rect(PAD + k as f32 * (m::NB_W + 2.0), by, m::NB_W, m::NB_H);
+            let st = self.st(id).off(!enabled);
+            self.button(c, r, &Btn::round(ic, name), st, id);
         }
 
         // ── champ d'adresse : fil d'Ariane, ou saisie
         let a = self.lay.addr;
         let editing = self.edit == Some(EditKind::Address);
-        c.fill_round(a, m::FIELD_R, t.fill);
-        if editing {
-            c.stroke_round(a, m::FIELD_R, t.accent, 1.5);
-        }
+        let st = self.st(Id::Address);
+        c.field(a, s.edit_address, editing, st, &Id::Address);
         self.hits.add(a, Id::Address);
         let loc = self.tabs[self.cur].loc.clone();
-        let loc_icon = match &loc {
-            Location::ThisPc => &icons::PC,
-            Location::Search { .. } => &icons::SEARCH,
-            Location::Remote { .. } => &icons::SERVER,
-            Location::Path(p) if p.parent().is_none() => &icons::DRIVE,
-            Location::Path(_) => &icons::FOLDER,
-        };
-        c.icon(loc_icon, rect(a.x + 10.0, a.y + (a.h - 16.0) / 2.0, 16.0, 16.0), t.t2);
+        c.icon(loc_icon(&loc), rect(a.x + 11.0, a.y + (a.h - 16.0) / 2.0, 16.0, 16.0), t.t2);
         self.crumbs.clear();
         if !editing {
             let mut parts: Vec<(String, Location)> = vec![(self.s.this_pc.to_string(), Location::ThisPc)];
@@ -809,7 +901,10 @@ impl App {
                     }
                 }
             }
-            let widths: Vec<f32> = parts.iter().map(|(label, _)| c.text_width(label, Font::Body).min(220.0) + 14.0).collect();
+            // (le dernier est en gras : c'est là qu'on est)
+            let n = parts.len();
+            let font = |k: usize| if k + 1 == n { Font::BodyBold } else { Font::Body };
+            let widths: Vec<f32> = parts.iter().enumerate().map(|(k, (label, _))| c.text_width(label, font(k)).min(220.0) + 14.0).collect();
             let avail = (a.w - 34.0 - 44.0).max(40.0);
             // trop long : les premiers éléments laissent la place à « … »
             let mut start = 0;
@@ -818,7 +913,7 @@ impl App {
             while start + 1 < parts.len() && total(start) > avail {
                 start += 1;
             }
-            let mut x = a.x + 31.0;
+            let mut x = a.x + 32.0;
             let (cy, ch) = (a.y + 4.0, a.h - 8.0);
             if start > 0 {
                 c.text("…", rect(x, cy, 20.0, ch), Font::Body, t.t3, Align::Center);
@@ -831,10 +926,10 @@ impl App {
                 let r = rect(x, cy, wd, ch);
                 let id = Id::Crumb(self.crumbs.len());
                 let last = k + 1 == parts.len();
-                if self.hover == Some(id) {
-                    c.fill_round(r, 7.0, t.fill2);
-                }
-                c.text(label, r.inset_xy(7.0, 0.0), Font::Body, if last { t.t1 } else { t.t2 }, Align::Left);
+                let hot = c.ease(&id, 0, (self.hover == Some(id) || self.drop_hl == Some(id)) as u8 as f32, 0.1);
+                c.fill_round(r, 7.0, t.fill2.fade(hot));
+                c.text(label, r.inset_xy(7.0, 0.0), font(k), if last { t.t1 } else { t.t2.mix(t.t1, hot) }, Align::Left);
+                c.note(r, Role::Button, label, St::default(), &id);
                 self.hits.add(r, id);
                 self.crumbs.push(target.clone());
                 x += wd;
@@ -849,34 +944,41 @@ impl App {
         let sr = self.lay.search;
         if sr.w > 0.0 {
             let searching = self.edit == Some(EditKind::Search);
-            c.fill_round(sr, m::FIELD_R, t.fill);
-            if searching {
-                c.stroke_round(sr, m::FIELD_R, t.accent, 1.5);
-            }
+            let hint = self.search_hint();
+            let st = self.st(Id::Search);
+            c.field(sr, &hint, searching, st, &Id::Search);
             self.hits.add(sr, Id::Search);
-            c.icon(&icons::SEARCH, rect(sr.x + 10.0, sr.y + (sr.h - 14.0) / 2.0, 14.0, 14.0), t.t3);
+            c.icon(&icons::SEARCH, rect(sr.x + 11.0, sr.y + (sr.h - 14.0) / 2.0, 14.0, 14.0), t.t3);
             let filter = &self.tabs[self.cur].filter;
             if !searching {
-                if filter.is_empty() {
-                    c.text(&self.search_hint(), self.lay.search_text, Font::Body, t.t3, Align::Left);
-                } else {
-                    c.text(filter, self.lay.search_text, Font::Body, t.t1, Align::Left);
-                }
+                let (words, ink) = if filter.is_empty() { (&hint, t.t3) } else { (filter, t.t1) };
+                c.text(words, self.lay.search_text, Font::Body, ink, Align::Left);
             }
             if !filter.is_empty() {
-                let cr = rect(sr.right() - 26.0, sr.y + (sr.h - 20.0) / 2.0, 20.0, 20.0);
-                let hot = self.hover == Some(Id::SearchClear);
-                if hot {
-                    c.fill_round(cr, 6.0, t.fill2);
-                }
-                c.icon(&icons::CLOSE, cr.centered(9.0, 9.0), if hot { t.t1 } else { t.t3 });
+                let cr = rect(sr.right() - 28.0, sr.y + (sr.h - 24.0) / 2.0, 24.0, 24.0);
+                let hot = c.ease(&Id::SearchClear, 0, (self.hover == Some(Id::SearchClear)) as u8 as f32, 0.1);
+                c.fill_round(cr, 12.0, t.fill2.fade(hot));
+                c.icon(&icons::CLOSE, cr.centered(9.0, 9.0), t.t3.mix(t.t1, hot));
+                c.note_tip(cr, Role::Button, word(Word::Clear), St::default(), &Id::SearchClear);
                 self.hits.add(cr, Id::SearchClear);
             }
         }
 
+        // ── aperçu, affichage, « … »
+        let right = [
+            (Id::PaneBtn, &I_PANE, s.preview_pane, self.lay.preview.w > 0.0),
+            (Id::ViewMenu, if self.set.thumbs { &icons::VIEW_GRID } else { &icons::VIEW_LIST }, s.view, false),
+            (Id::More, &icons::MORE, word(Word::More), false),
+        ];
+        for (k, (id, ic, name, on)) in right.into_iter().enumerate() {
+            let r = rect(w - PAD - (3 - k) as f32 * m::NB_W - (2 - k) as f32 * 2.0, by, m::NB_W, m::NB_H);
+            let st = self.st(id).on(on);
+            self.button(c, r, &Btn::round(ic, name), st, id);
+        }
+
         // ── lecture en cours qui dure : filet animé sous la barre d'outils
-        let working = match (&self.busy, &self.tabs[self.cur].load) {
-            (Some((_, since)), _) => Some(*since),
+        let working = match (self.busy(), &self.tabs[self.cur].load) {
+            (Some(run), _) => Some(run.since),
             (None, Load::Loading(since)) if since.elapsed().as_millis() > 150 => Some(*since),
             _ => None,
         };
@@ -899,16 +1001,35 @@ impl App {
         }
         self.paint_panels(c, t);
         self.paint_drag_label(c, t);
-        if let Some((text, since)) = &self.toast {
-            let age = since.elapsed().as_secs_f32();
-            let alpha = (age / 0.12).min(1.0) * ((4.5 - age) / 0.25).clamp(0.0, 1.0);
-            let tw = c.text_width(text, Font::Body).min(cx.w - 96.0);
-            let r = rect((cx.w - tw) / 2.0 - 18.0, self.lay.status.y - 54.0, tw + 36.0, 38.0);
-            c.fill_round(r, 19.0, t.solid2.fade(alpha));
-            c.stroke_round(r, 19.0, t.ring.fade(alpha), 1.0);
-            c.text(text, r.inset_xy(18.0, 0.0), Font::Body, t.t1.fade(alpha), Align::Center);
-            cx.animate = true;
+        if self.quick {
+            self.paint_quick(c, t, cx.w, cx.h);
         }
         self.paint_sheet(c, t);
+        // le message passe par-dessus tout ; ce qui peut se défaire porte son bouton « Annuler »
+        if let Some((text, _)) = self.toast.clone() {
+            let h = self.lay.status.y + 14.0;
+            if self.toast_undo {
+                let (r, q) = c.toast_act(cx.w, h, None, &text, self.s.undo, self.st(Id::ToastUndo), &Id::Toast, &Id::ToastUndo);
+                self.hits.add(r, Id::Toast);
+                self.hits.add(q, Id::ToastUndo);
+            } else {
+                let r = c.toast(cx.w, h, None, &text, &Id::Toast);
+                self.hits.add(r, Id::Toast);
+            }
+        }
+    }
+}
+
+/// Un filtre simple sur le dossier (sans index) : les mots, sans autre façon de comparer.
+const PLAIN: Options = Options { kind: Kind::All, case: false, word: false, path: false, regex: false, content: false };
+
+/// Un disque presque plein se voit.
+fn usage_color(t: &Theme, part: f32) -> Color {
+    if part >= 0.95 {
+        t.red
+    } else if part >= 0.9 {
+        t.orange
+    } else {
+        t.t3
     }
 }

@@ -67,7 +67,7 @@ check("--install fex", setup("--install", "fex", exe=CACHED) == 0 and there("plu
 check("--install web brings the browser and its WebView2 loader", setup("--install", "web", exe=CACHED) == 0 and there("plume.exe", "WebView2Loader.dll"), files())
 check("--install viewer", setup("--install", "viewer", exe=CACHED) == 0 and there("plume-viewer.exe"), files())
 check("--install music", setup("--install", "music", exe=CACHED) == 0 and there("plume-music.exe"), files())
-NEW = ['drop', 'launcher', 'passwords', 'media', 'task', 'clean', 'backup', 'clipboard', 'pdf', 'calendar', 'convert', 'notepad', 'cut', 'create', 'boost']
+NEW = ['drop', 'launcher', 'passwords', 'media', 'task', 'clean', 'backup', 'clipboard', 'pdf', 'calendar', 'convert', 'notepad', 'cut', 'create', 'boost', 'snap']
 for key in NEW:
     check("--install " + key, setup("--install", key, exe=CACHED) == 0 and there("plume-%s.exe" % key), files())
 # an app installs what it needs: Plume Boost keeps a copy of its settings with Plume Backup
@@ -143,7 +143,7 @@ def reg_value(key, name):
             return winreg.QueryValueEx(k, name)[0]
     except OSError:
         return None
-COUNT = 20
+COUNT = 21
 NONE = [False] * COUNT
 FEX_ONLY = [False, True] + [False] * (COUNT - 2)
 ui = Ui(UENV)
@@ -154,10 +154,8 @@ try:
     hits = [h["id"] for h in ui.cmd(cmd="hits")]
     check("Plume Mail can be installed from the window", "Install(2)" in hits and "Install(1)" in hits, hits)
     check("only Plume Viewer is marked broken", [i for i, b in enumerate(s["broken"]) if b] == [3], s["broken"])
-    check("Plume Viewer can be installed from the window", "Install(3)" in hits, hits)
-    check("Plume Music can be installed from the window", "Install(4)" in hits, hits)
     # the cards further down come into view when the list scrolls; each new app has its Install button
-    for i in range(5, COUNT):
+    for i in range(3, COUNT):
         ui.cmd(cmd="reveal", app=i)
         ok = False
         for _ in range(20):
@@ -165,7 +163,7 @@ try:
                 ok = True
                 break
             time.sleep(0.25)
-        check("app %d (%s) can be installed from the window" % (i, NEW[i - 5]), ok)
+        check("app %d (%s) can be installed from the window" % (i, (['viewer', 'music'] + NEW)[i - 3]), ok)
     s = ui.cmd(cmd="state")
     check("the list scrolled to show the last cards", s["scroll"] > 0, s["scroll"])
     ui.shot("suite-scrolled.png")
@@ -178,7 +176,9 @@ try:
     check("Plume Media can open files: its card knows it is not offered to Windows yet", s["defaults"][8] == "not-registered", s["defaults"])
     check("apps that open no files have no default state", s["defaults"][5] is None and s["defaults"][1] is None, s["defaults"])
     time.sleep(0.4)
-    check("the card shows Set as default", "SetDefault(8)" in [h["id"] for h in ui.cmd(cmd="hits")])
+    ui.cmd(cmd="card", app=8)  # (in the app's menu)
+    time.sleep(0.4)
+    check("the app's menu shows Set as default", "SetDefault(8)" in [h["id"] for h in ui.cmd(cmd="hits")])
     ui.shot("suite-default-pill.png")
     ui.cmd(cmd="click", id="SetDefault(8)")
     s = ui.cmd(cmd="state")

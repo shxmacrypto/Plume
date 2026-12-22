@@ -62,8 +62,10 @@
     if (!document.body) return false;
     const bg = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
     const bg2 = getComputedStyle(document.documentElement).backgroundColor.match(/\d+/g);
-    const c = (bg[3] === '0' && bg2) ? bg2 : bg;
-    return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) < 90 && c[3] !== '0';
+    const c = (bg[3] === '0' && bg2) ? bg2 : bg, lum = (x) => 0.299 * x[0] + 0.587 * x[1] + 0.114 * x[2];
+    // sans fond à elle, la page prend celui du navigateur (color-scheme) : son texte clair dit qu'il est sombre
+    if (c[3] === '0') return lum(getComputedStyle(document.body).color.match(/\d+/g) || [0, 0, 0]) > 160;
+    return lum(c) < 90;
   }
   document.addEventListener('DOMContentLoaded', apply);
   apply();
@@ -148,10 +150,16 @@
   const SAFE_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'img', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'em', 'strong', 'b', 'i', 'figure', 'figcaption',
     'table', 'thead', 'tbody', 'tr', 'td', 'th', 'br', 'hr', 'sup', 'sub', 'small', 'mark', 'dl', 'dt', 'dd']);
   const DROP_TAGS = new Set(['object', 'embed', 'link', 'meta', 'base', 'template', 'canvas', 'map', 'area', 'math', 'source', 'track', 'style', 'script', 'iframe', 'svg']);
+  // les sites qui protègent leurs pages (Trusted Types) refusent un texte brut : celui de Plume passe par sa règle à lui
+  let ttp = null;
+  const raw = (s) => {
+    if (!ttp && window.trustedTypes) try { ttp = trustedTypes.createPolicy('plume', { createHTML: (x) => x }); } catch {}
+    return ttp ? ttp.createHTML(s) : s;
+  };
   const absUrl = (v) => { try { const u = new URL(v, location.href); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; } };
   function safeArticle() {
     const t = document.createElement('template');
-    t.innerHTML = clean(article()); // analysé sans rien charger ni exécuter
+    t.innerHTML = raw(clean(article())); // analysé sans rien charger ni exécuter
     const walk = (el) => {
       for (const c of [...el.children]) {
         const tag = c.tagName.toLowerCase();
@@ -235,12 +243,12 @@
   function ruler(tx) {
     if (document.querySelector('plume-ruler')) return;
     const host = document.createElement('plume-ruler'), sh = host.attachShadow({ mode: 'closed' });
-    sh.innerHTML = `<style>:host{all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;display:block}
+    sh.innerHTML = raw(`<style>:host{all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;display:block}
       .h,.v{position:fixed;background:rgba(255,55,95,.55);pointer-events:none}.h{left:0;right:0;height:1px}.v{top:0;bottom:0;width:1px}
       .box{position:fixed;border:1px solid #ff375f;background:rgba(255,55,95,.12);pointer-events:none}
       .lbl{position:fixed;font:600 12px/1 system-ui,sans-serif;color:#fff;background:#ff375f;padding:5px 7px;border-radius:6px;pointer-events:none;white-space:nowrap}
       .tip{position:fixed;left:50%;top:12px;transform:translateX(-50%);font:600 12px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.78);padding:7px 11px;border-radius:9px;pointer-events:none}</style>
-      <div class="h"></div><div class="v"></div><div class="box" hidden></div><div class="lbl" hidden></div><div class="tip">${ptx(tx, 'tip', 'Drag to measure · Esc to exit')}</div>`;
+      <div class="h"></div><div class="v"></div><div class="box" hidden></div><div class="lbl" hidden></div><div class="tip">${ptx(tx, 'tip', 'Drag to measure · Esc to exit')}</div>`);
     const [h, v, box, lbl] = ['.h', '.v', '.box', '.lbl'].map((q) => sh.querySelector(q));
     let st = null;
     const show = (x, y, txt) => { lbl.hidden = false; lbl.textContent = txt; lbl.style.left = Math.min(x + 12, innerWidth - 160) + 'px'; lbl.style.top = Math.min(y + 12, innerHeight - 30) + 'px'; };
@@ -286,7 +294,7 @@
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
     const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' })); // pas d'<img> : la CSP du site ne s'applique pas
     const host = document.createElement('plume-picker'), sh = host.attachShadow({ mode: 'closed' });
-    sh.innerHTML = `<style>:host{all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;display:block}
+    sh.innerHTML = raw(`<style>:host{all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;display:block}
       canvas.bg{position:fixed;inset:0;width:100vw;height:100vh}
       .lens{position:fixed;width:116px;height:116px;border-radius:50%;border:3px solid #fff;box-shadow:0 6px 22px rgba(0,0,0,.45);overflow:hidden;pointer-events:none}
       .lens canvas{width:100%;height:100%;image-rendering:pixelated}
@@ -295,7 +303,7 @@
       .lbl b{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}
       .tip{position:fixed;left:50%;top:12px;transform:translateX(-50%);font:600 12px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.78);padding:7px 11px;border-radius:9px;pointer-events:none}</style>
       <canvas class="bg"></canvas><div class="lens" hidden><canvas width="15" height="15"></canvas><i></i></div><div class="lbl" hidden><b></b><span></span></div>
-      <div class="tip">${ptx(tx, 'tip', 'Click a color · Esc to cancel')}</div>`;
+      <div class="tip">${ptx(tx, 'tip', 'Click a color · Esc to cancel')}</div>`);
     const bg = sh.querySelector('canvas.bg'), g = bg.getContext('2d', { willReadFrequently: true });
     bg.width = bmp.width; bg.height = bmp.height; g.drawImage(bmp, 0, 0);
     const lens = sh.querySelector('.lens'), lc = sh.querySelector('.lens canvas').getContext('2d'), lbl = sh.querySelector('.lbl');
@@ -335,10 +343,10 @@
     const o = Object.assign({ size: 20, theme: 'auto', lang: 'en' }, opts || {});
     const art = article(), words = art.innerText.split(/\s+/).length;
     const title = (document.querySelector('h1') || {}).innerText || document.title;
-    reader = document.createElement('plume-reader');
-    const sh = reader.attachShadow({ mode: 'closed' });
+    const box = document.createElement('plume-reader');
+    const sh = box.attachShadow({ mode: 'closed' });
     const T = (k, en) => ptx(o.t, k, en);
-    sh.innerHTML = `<style>
+    sh.innerHTML = raw(`<style>
       :host{all:initial;position:fixed;inset:0;z-index:2147483647;overflow:auto;display:block;
         --bg:#fbfaf7;--fg:#1d1d1f;--mut:#6e6e73;--link:#0066cc;background:var(--bg);color:var(--fg)}
       :host([t=sepia]){--bg:#f6efe1;--fg:#3b2f22;--mut:#7d6b55;--link:#9a5b13}
@@ -356,18 +364,20 @@
     </style>
     <div class="bar" role="toolbar"><button data-a="-" aria-label="${T('smaller', 'Smaller text')}">A−</button><button data-a="+" aria-label="${T('larger', 'Larger text')}">A+</button>
       <button data-a="t">${T('theme', 'Theme')}</button><button data-a="s">${T('listen', 'Listen')}</button><button data-a="x" aria-label="${T('close', 'Close reader')}">✕</button></div>
-    <main lang="${document.documentElement.lang || ''}"><h1></h1><div class="meta"></div><div class="c">${clean(art)}</div></main>`;
+    <main lang="${document.documentElement.lang || ''}"><h1></h1><div class="meta"></div><div class="c">${clean(art)}</div></main>`);
     sh.querySelector('h1').textContent = title;
     sh.querySelector('.meta').textContent = `${host} · ${Math.max(1, Math.round(words / 220))} min`;
+    reader = box; // (seulement quand son contenu est en place)
     const themes = ['light', 'sepia', 'dark'];
     let t = o.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : o.theme, size = o.size;
-    const upd = () => { reader.setAttribute('t', t); sh.querySelector('main').style.setProperty('--s', size + 'px'); post({ c: 'reader-pref', size, theme: t }); };
+    const upd = () => { reader.setAttribute('t', t); sh.querySelector('main').style.setProperty('--s', size + 'px'); };
     sh.addEventListener('click', (e) => {
       const a = e.target.closest('button')?.dataset.a; if (!a) return;
       if (a === 'x') return toggleReader();
       if (a === 's') return speak(o.rate, sh.querySelector('.c').innerText);
-      if (a === '+') size = Math.min(34, size + 2); else if (a === '-') size = Math.max(14, size - 2); else t = themes[(themes.indexOf(t) + 1) % 3];
+      if (a === '+') size = Math.min(34, size + 2); else if (a === '-') size = Math.max(14, size - 2); else o.theme = t = themes[(themes.indexOf(t) + 1) % 3];
       upd();
+      post({ c: 'reader-pref', size, theme: o.theme }); // (« auto » le reste tant que la personne n'a pas choisi)
     });
     upd();
     document.documentElement.style.overflow = 'hidden';
@@ -459,7 +469,7 @@
           const l = document.createElement('link'); l.rel = 'preconnect'; l.href = u.origin; document.head.appendChild(l);
           if (cfg().pf === 'full' && HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules')) {
             const sr = document.createElement('script'); sr.type = 'speculationrules';
-            sr.textContent = JSON.stringify({ prerender: [{ source: 'list', urls: [u.href] }] });
+            try { sr.textContent = JSON.stringify({ prerender: [{ source: 'list', urls: [u.href] }] }); } catch { return; } // refusé par le site
             document.head.appendChild(sr);
           }
         }, cfg().pfd || 250);
@@ -568,7 +578,7 @@
         e.preventDefault(); e.stopImmediatePropagation();
         post({ c: 'peek', u: u.href });
       };
-      const down = (e) => { if (cfg().peek === 'long' && e.button === 0 && linkOf(e)) lp = setTimeout(() => { fired = true; }, 500); };
+      const down = (e) => { fired = false; if (cfg().peek === 'long' && e.button === 0 && linkOf(e)) lp = setTimeout(() => { fired = true; }, 500); };
       const up = () => clearTimeout(lp);
       document.addEventListener('click', click, true);
       document.addEventListener('mousedown', down, true);

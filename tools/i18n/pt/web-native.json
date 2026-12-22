@@ -40,5 +40,11 @@
  "41": "Não seguro",
  "42": "O arquivo baixado não é o esperado, então nada foi instalado",
  "43": "Não foi possível verificar o yt-dlp, então nada foi instalado. Tente de novo mais tarde.",
- "44": "Já existe um cofre de senhas: desbloqueie-o com a senha mestra dele."
+ "44": "Já existe um cofre de senhas: desbloqueie-o com a senha mestra dele.",
+ "45": "Pesquisar “{q}”",
+ "46": "O Plume Web precisa do Microsoft Edge WebView2 para mostrar páginas web e ele não está neste PC. Instale o “WebView2 Runtime” a partir do site da Microsoft e tente de novo.",
+ "47": "O Plume Web não conseguiu iniciar o motor que mostra as páginas web (Microsoft Edge WebView2). Os seus separadores e favoritos estão seguros.\n\nTalvez o Windows o esteja a atualizar, ou outro programa use os dados do Plume Web. Se voltar a acontecer, reinicie o PC.",
+ "48": "O motor que mostra as páginas web (Microsoft Edge WebView2) está sempre a parar. Os seus separadores e favoritos estão seguros.\n\nTentar de novo ou fechar o Plume Web?",
+ "49": "O Plume Web não consegue ler o seu ficheiro de dados (plume.json): outro programa está a usá-lo.\n\nTentar de novo, ou continuar sem os seus separadores, favoritos e definições? Ficam no ficheiro, e nada do que mudar desta vez será guardado.",
+ "50": "Não há favoritos neste ficheiro"
 }

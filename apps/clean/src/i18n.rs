@@ -75,6 +75,12 @@ pub fn folders(n: u64) -> String {
     if n == 1 { tr("1 folder").to_string() } else { fill(tr("{n} folders"), &[&count(n)]) }
 }
 
+/// A text written in both languages where it is used.
+pub fn tf(en: &'static str, fr: &'static str) -> &'static str {
+    // (another language's translation first: the generated table knows these pairs by their English)
+    crate::i18n_more::tr(en).unwrap_or(if french() { fr } else { en })
+}
+
 pub fn tr(en: &'static str) -> &'static str {
     if let Some(t) = crate::i18n_more::tr(en) {
         return t;
@@ -166,8 +172,23 @@ pub fn tr(en: &'static str) -> &'static str {
         "Scan stopped." => "Analyse arrêtée.",
         "Scan" => "Analyser",
         "Scanning…" => "Analyse…",
-        "Selected: {size}" => "Sélection : {size}",
         "Send to the Recycle Bin" => "Envoyer dans la Corbeille",
+        "“{name}” is in the Recycle Bin." => "« {name} » est dans la Corbeille.",
+        "“{name}” is in use or protected. It stayed." => "« {name} » est utilisé ou protégé. Il est resté en place.",
+        "The Recycle Bin cannot take it. Nothing was removed." => "La Corbeille ne peut pas le prendre. Rien n’a été supprimé.",
+        "It changed since the scan. Scan again." => "Il a changé depuis l’analyse. Relancez-la.",
+        "Windows, a program or your account needs it. Plume Clean leaves it alone." => {
+            "Windows, un programme ou votre compte en a besoin. Plume Clean n’y touche pas."
+        }
+        "You can get it back from the Recycle Bin. Its space is free once you empty it." => {
+            "Vous pouvez le récupérer dans la Corbeille. Sa place est libre une fois la Corbeille vidée."
+        }
+        "Programs keep their settings and data here: one of them may lose its own." => {
+            "Les programmes gardent ici leurs réglages et leurs données : l’un d’eux pourrait perdre les siens."
+        }
+        "OneDrive also removes it from your other devices." => "OneDrive le supprime aussi de vos autres appareils.",
+        "Send to the Recycle Bin?" => "Envoyer dans la Corbeille ?",
+        "Send" => "Envoyer",
         "Show in Explorer" => "Afficher dans l’Explorateur",
         "Size" => "Taille",
         "Some of Windows' own files need administrator rights." => "Certains fichiers de Windows demandent des droits d’administrateur.",
@@ -207,7 +228,6 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "{size} freed." => "{size} libérés.",
         "{size} in {n} files" => "{size} dans {n} fichiers",
-        "{used} used" => "{used} utilisés",
         // the suggestions
         "Temporary files" => "Fichiers temporaires",
         "Windows temporary files" => "Fichiers temporaires de Windows",
@@ -223,8 +243,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Large files" => "Gros fichiers",
         "Duplicate files" => "Fichiers en double",
         "Empty folders" => "Dossiers vides",
-        "Files apps left behind while they worked. Apps make new ones when they need them; files still in use are skipped." => {
-            "Des fichiers laissés par les applications pendant leur travail. Elles en refont quand il le faut ; ceux encore utilisés sont ignorés."
+        "Files apps left behind while they worked. Those in use, or changed in the last 24 hours, stay." => {
+            "Des fichiers laissés par les applis pendant leur travail. Ceux qui servent, ou modifiés depuis moins de 24 heures, restent."
         }
         "The same for Windows itself and its services." => "La même chose pour Windows et ses services.",
         "Files you already deleted. Emptying it removes them for good." => "Des fichiers que vous avez déjà supprimés. La vider les efface définitivement.",

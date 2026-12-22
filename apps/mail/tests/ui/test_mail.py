@@ -112,9 +112,9 @@ try:
     with open(os.path.join(x.profile, "accounts.json"), encoding="utf-8") as f:
         accounts_file = f.read()
     check("the accounts file holds no password", "pw-test" not in accounts_file and "password" not in accounts_file.lower() and "sam@example.test" in accounts_file)
-    items = x.menu("More", "Account settings: sam@example.test…")
+    x.menu("More", "Account settings: sam@example.test…")
     s = x.wait(lambda s: s["sheet"], what="account settings")
-    check("the menu opens the account's settings, password field empty", s["sheet"]["editing"] == 0 and s["sheet"]["fields"][2] == "" and s["sheet"]["fields"][1] == "sam@example.test", (items, s["sheet"]))
+    check("the settings page opens the account's settings, password field empty", s["sheet"]["editing"] == 0 and s["sheet"]["fields"][2] == "" and s["sheet"]["fields"][1] == "sam@example.test", s["sheet"])
     before = server.attempts
     x.field(0, "Sam Élan"); x.click("SheetOk")
     s = x.wait(lambda s: s["sheet"] is None and s["rows"] == 3 and idle(s), what="settings saved")
@@ -197,7 +197,7 @@ try:
     # ── signature: written once, under every new message and reply
     x.menu("More", "Signature: sam@example.test…")
     s = x.wait(lambda s: s["sheet"] and s["sheet"]["kind"] == "signature", what="signature box")
-    check("the menu opens the signature of the account", s["sheet"]["text"] == "" and s["edit"] == "Field(0)", s["sheet"])
+    check("the settings page opens the signature of the account", s["sheet"]["text"] == "" and s["edit"] == "Field(0)", s["sheet"])
     x.edit("Sam Élan\nPlume")
     x.shot("mail-signature")
     x.click("SheetOk")
@@ -334,8 +334,8 @@ try:
     s = x.wait(lambda s: s["reading"] and not s["reading"]["loading"], timeout=5, what="message from disk")
     check("a message already read opens offline", s["reading"]["text"].startswith("Plume 0.8"), s["reading"]["text"][:40])
     s = x.wait(lambda s: s["accounts"][0]["error"], timeout=40, what="connection error")
-    check("the status bar says the server cannot be reached", bool(s["accounts"][0]["error"]), s["accounts"][0]["error"])
-    items = x.menu("More", "Remove sam@example.test…")
+    check("the window says the server cannot be reached", bool(s["accounts"][0]["error"]), s["accounts"][0]["error"])
+    x.menu("More", "Remove sam@example.test…")
     s = x.wait(lambda s: s["sheet"] and s["sheet"]["kind"] == "confirm")
     x.click("SheetOk")
     s = x.wait(lambda s: s["accounts"] == [])

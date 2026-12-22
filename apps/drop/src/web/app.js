@@ -42,11 +42,16 @@ const TEXTS = {
     waiting: 'Waiting…',
     failed: 'Failed',
     space: 'Not enough free space on the PC',
+    folder: "The PC can't open its folder for received files",
+    lost: 'Connection lost. The rest goes when it is back…',
     retry: 'Retry',
     saved: 'Saved on the PC as {name}',
     drop: 'Drop to send to the PC',
     foot: 'Same Wi-Fi only. Files go straight to the PC, never through the internet.',
     androidPhone: 'Android phone',
+    cancel: 'Cancel',
+    cancelled: 'Cancelled',
+    away: 'Offline',
     browser: 'Browser',
   },
   fr: {
@@ -83,11 +88,16 @@ const TEXTS = {
     waiting: 'En attente…',
     failed: 'Échec',
     space: 'Pas assez d’espace libre sur le PC',
+    folder: 'Le PC n’arrive pas à ouvrir son dossier des fichiers reçus',
+    lost: 'Connexion perdue. La suite partira à son retour…',
     retry: 'Réessayer',
     saved: 'Enregistré sur le PC : {name}',
     drop: 'Déposez pour envoyer au PC',
     foot: 'Même Wi-Fi uniquement. Les fichiers vont directement au PC, jamais par internet.',
     androidPhone: 'Téléphone Android',
+    cancel: 'Annuler',
+    cancelled: 'Annulé',
+    away: 'Hors ligne',
     browser: 'Navigateur',
   },
   es: {
@@ -124,11 +134,16 @@ const TEXTS = {
     waiting: 'Esperando…',
     failed: 'Error',
     space: 'No hay suficiente espacio libre en el PC',
+    folder: 'El PC no puede abrir su carpeta de archivos recibidos',
+    lost: 'Conexión perdida. El resto se enviará cuando vuelva…',
     retry: 'Reintentar',
     saved: 'Guardado en el PC como {name}',
     drop: 'Suelta para enviar al PC',
     foot: 'Solo en la misma wifi. Los archivos van directamente al PC, nunca por internet.',
     androidPhone: 'Teléfono Android',
+    cancel: 'Cancelar',
+    cancelled: 'Cancelado',
+    away: 'Sin conexión',
     browser: 'Navegador',
   },
   de: {
@@ -165,11 +180,16 @@ const TEXTS = {
     waiting: 'Warten…',
     failed: 'Fehlgeschlagen',
     space: 'Nicht genug freier Speicher auf dem PC',
+    folder: 'Der PC kann seinen Ordner für empfangene Dateien nicht öffnen',
+    lost: 'Verbindung verloren. Der Rest folgt, sobald sie wieder da ist…',
     retry: 'Wiederholen',
     saved: 'Auf dem PC gespeichert als {name}',
     drop: 'Ablegen, um an den PC zu senden',
     foot: 'Nur im selben WLAN. Dateien gehen direkt an den PC, nie über das Internet.',
     androidPhone: 'Android-Handy',
+    cancel: 'Abbrechen',
+    cancelled: 'Abgebrochen',
+    away: 'Keine Verbindung',
     browser: 'Browser',
   },
   it: {
@@ -206,11 +226,16 @@ const TEXTS = {
     waiting: 'In attesa…',
     failed: 'Non riuscito',
     space: 'Spazio libero insufficiente sul PC',
+    folder: 'Il PC non riesce ad aprire la cartella dei file ricevuti',
+    lost: 'Connessione persa. Il resto partirà quando torna…',
     retry: 'Riprova',
     saved: 'Salvato sul PC come {name}',
     drop: 'Rilascia per inviare al PC',
     foot: 'Solo sulla stessa rete Wi-Fi. I file vanno direttamente al PC, mai attraverso internet.',
     androidPhone: 'Telefono Android',
+    cancel: 'Annulla',
+    cancelled: 'Annullato',
+    away: 'Non in linea',
     browser: 'Browser',
   },
   pt: {
@@ -247,11 +272,16 @@ const TEXTS = {
     waiting: 'Aguardando…',
     failed: 'Falhou',
     space: 'Não há espaço livre suficiente no PC',
+    folder: 'O PC não consegue abrir a pasta dos arquivos recebidos',
+    lost: 'Conexão perdida. O resto será enviado quando ela voltar…',
     retry: 'Tentar de novo',
     saved: 'Salvo no PC como {name}',
     drop: 'Solte para enviar ao PC',
     foot: 'Somente no mesmo Wi-Fi. Os arquivos vão direto para o PC, nunca pela internet.',
     androidPhone: 'Celular Android',
+    cancel: 'Cancelar',
+    cancelled: 'Cancelado',
+    away: 'Sem conexão',
     browser: 'Navegador',
   },
   nl: {
@@ -288,11 +318,16 @@ const TEXTS = {
     waiting: 'Wachten…',
     failed: 'Mislukt',
     space: 'Niet genoeg vrije ruimte op de pc',
+    folder: 'De pc kan de map voor ontvangen bestanden niet openen',
+    lost: 'Verbinding verbroken. De rest volgt zodra die terug is…',
     retry: 'Opnieuw',
     saved: 'Op de pc opgeslagen als {name}',
     drop: 'Loslaten om naar de pc te sturen',
     foot: 'Alleen op dezelfde wifi. Bestanden gaan direct naar de pc, nooit via internet.',
     androidPhone: 'Android-telefoon',
+    cancel: 'Annuleren',
+    cancelled: 'Geannuleerd',
+    away: 'Geen verbinding',
     browser: 'Browser',
   },
   pl: {
@@ -329,11 +364,16 @@ const TEXTS = {
     waiting: 'Czekanie…',
     failed: 'Błąd',
     space: 'Za mało wolnego miejsca na komputerze',
+    folder: 'Komputer nie może otworzyć folderu odebranych plików',
+    lost: 'Utracono połączenie. Reszta zostanie wysłana, gdy wróci…',
     retry: 'Ponów',
     saved: 'Zapisano na komputerze jako {name}',
     drop: 'Upuść, aby wysłać na komputer',
     foot: 'Tylko w tej samej sieci Wi-Fi. Pliki trafiają prosto na komputer, nigdy przez internet.',
     androidPhone: 'Telefon z Androidem',
+    cancel: 'Anuluj',
+    cancelled: 'Anulowano',
+    away: 'Brak połączenia',
     browser: 'Przeglądarka',
   },
   tr: {
@@ -370,11 +410,16 @@ const TEXTS = {
     waiting: 'Bekleniyor…',
     failed: 'Başarısız',
     space: 'Bilgisayarda yeterli boş alan yok',
+    folder: 'Bilgisayar, alınan dosyalar klasörünü açamıyor',
+    lost: 'Bağlantı koptu. Geri gelince kalanı gönderilecek…',
     retry: 'Yeniden dene',
     saved: 'Bilgisayara {name} olarak kaydedildi',
     drop: 'Bilgisayara göndermek için bırakın',
     foot: 'Yalnızca aynı Wi-Fi ağında. Dosyalar doğrudan bilgisayara gider, asla internetten geçmez.',
     androidPhone: 'Android telefon',
+    cancel: 'İptal',
+    cancelled: 'İptal edildi',
+    away: 'Çevrimdışı',
     browser: 'Tarayıcı',
   },
   ja: {
@@ -411,11 +456,16 @@ const TEXTS = {
     waiting: '待機中…',
     failed: '失敗',
     space: 'PC の空き容量が足りません',
+    folder: 'PC が受信ファイル用のフォルダーを開けません',
+    lost: '接続が切れました。復帰したら続きを送ります…',
     retry: '再試行',
     saved: 'PC に {name} として保存しました',
     drop: 'ドロップして PC に送信',
     foot: '同じ Wi-Fi 内でのみ使えます。ファイルはインターネットを経由せず、PC に直接届きます。',
     androidPhone: 'Android スマートフォン',
+    cancel: 'キャンセル',
+    cancelled: 'キャンセルしました',
+    away: 'オフライン',
     browser: 'ブラウザー',
   },
   zh: {
@@ -452,11 +502,16 @@ const TEXTS = {
     waiting: '等待中…',
     failed: '失败',
     space: '电脑上的可用空间不足',
+    folder: '电脑无法打开接收文件的文件夹',
+    lost: '连接已断开。恢复后将继续发送…',
     retry: '重试',
     saved: '已在电脑上保存为 {name}',
     drop: '拖放到这里，发送到电脑',
     foot: '仅限同一 Wi-Fi。文件直接发送到电脑，绝不经过互联网。',
     androidPhone: 'Android 手机',
+    cancel: '取消',
+    cancelled: '已取消',
+    away: '离线',
     browser: '浏览器',
   },
 };
@@ -573,6 +628,7 @@ function online(on) {
   const d = $('dot');
   d.className = 'dot ' + (on ? 'on' : 'off');
   d.title = on ? L.online : L.offline;
+  $('dotText').textContent = on ? L.online : L.away;
 }
 
 function gate(kind) {
@@ -590,6 +646,11 @@ function gate(kind) {
 }
 
 function setStatus(s) {
+  // disconnected at the PC: its key is cancelled there; let in again, the PC gives a new one
+  if (s === 'revoked' && key) {
+    forget('pd.key');
+    key = '';
+  }
   if (s === status) return;
   status = s;
   if (s === 'allowed') {
@@ -659,6 +720,8 @@ async function loop() {
     } catch (_) {
       failures += 1;
       online(false);
+      // (the next answer comes at once, not when something new happens: the page says it is connected again)
+      rev = 0;
       if (failures === 2) toast(L.offline);
       await sleep(Math.min(2000 * failures, 10000));
     }
@@ -671,37 +734,86 @@ async function loop() {
 const queue = [];
 let sending = false;
 
-function row(name, sub) {
-  const li = document.createElement('li');
-  li.className = 'item';
-  const icon = document.createElement('div');
-  icon.className = 'thumb';
-  icon.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>';
-  const meta = document.createElement('div');
-  meta.className = 'meta';
-  const n = document.createElement('div');
-  n.className = 'name';
-  n.textContent = name;
-  const s = document.createElement('div');
-  s.className = 'sub';
-  s.textContent = sub;
-  meta.append(n, s);
-  li.append(icon, meta);
-  return { li, meta, sub: s };
+const SIGNS = {
+  up: '<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>',
+  done: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  cross: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  again: '<path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/>',
+  file: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  text: '<path d="M5 6h14M5 11h14M5 16h9"/>',
+};
+// (fixed drawings only: never a text from the PC)
+const sign = (name) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SIGNS[name]}</svg>`;
+
+function make(tag, className, text) {
+  const e = document.createElement(tag);
+  e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// the button at the end of a line of the queue: cancel it, or try it again
+function lineButton(it, what) {
+  const b = it.button;
+  b.hidden = !what;
+  if (!what) return;
+  const again = what === 'again';
+  b.innerHTML = sign(again ? 'again' : 'cross');
+  b.setAttribute('aria-label', `${again ? L.retry : L.cancel} : ${it.file.name}`);
+  b.onclick = again ? () => retry(it) : () => cancel(it);
+}
+
+function state(it, icon, className, text) {
+  it.icon.className = 'thumb' + (icon === 'done' ? ' done' : icon === 'cross' ? ' bad' : '');
+  it.icon.innerHTML = sign(icon);
+  it.sub.className = 'sub' + className;
+  it.sub.textContent = text;
 }
 
 function addFiles(list) {
   for (const file of list) {
-    const r = row(file.name, L.waiting);
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    const fillBar = document.createElement('i');
-    bar.append(fillBar);
-    r.meta.append(bar);
-    $('queue').prepend(r.li);
-    queue.push({ file, r, bar, fillBar });
+    const it = { file, li: make('li', 'item'), icon: make('div', 'thumb'), sub: make('div', 'sub'), bar: make('div', 'bar idle'), fill: make('i', ''), button: make('button', 'round') };
+    it.button.type = 'button';
+    const meta = make('div', 'meta');
+    it.bar.append(it.fill);
+    meta.append(make('div', 'name', file.name), it.sub, it.bar);
+    it.li.append(it.icon, meta, it.button);
+    state(it, 'up', '', L.waiting);
+    lineButton(it, 'cancel');
+    $('queue').prepend(it.li);
+    queue.push(it);
   }
+  $('queue').scrollTop = 0;
   pump();
+}
+
+function cancel(it) {
+  it.cancelled = true;
+  const at = queue.indexOf(it);
+  if (at >= 0) queue.splice(at, 1);
+  // the PC keeps nothing of it, and it starts again from its beginning if it is tried again
+  if (it.up) tellCancelled(it.up);
+  it.up = '';
+  if (it.x) it.x.abort();
+  else if (it.wake) it.wake();
+  else ended(it, L.cancelled);
+}
+
+function retry(it) {
+  it.cancelled = false;
+  state(it, 'up', '', L.waiting);
+  lineButton(it, 'cancel');
+  queue.push(it);
+  pump();
+}
+
+// it did not go through: why, and a way to try again
+function ended(it, why) {
+  it.x = null;
+  it.bar.className = 'bar idle';
+  state(it, 'cross', it.cancelled ? '' : ' bad', why);
+  lineButton(it, 'again');
 }
 
 async function pump() {
@@ -711,60 +823,111 @@ async function pump() {
   sending = false;
 }
 
-function upload(it) {
+// A file cut on its way (the Wi-Fi dropped, the phone slept) goes on from where the PC has it, by itself, as soon as
+// the PC answers again. `it.up` names this sending; the PC keeps what it has of it for a while.
+const TRIES = 300;
+const TRY_EVERY = 2000;
+
+async function tellCancelled(up) {
+  try {
+    await fetch(`/api/upload/cancel?up=${up}`, { method: 'POST', headers: headers(), cache: 'no-store' });
+  } catch (_) { /* the PC drops it later by itself */ }
+}
+
+async function upload(it) {
+  // tried again after a failure: the PC may have its beginning
+  let at = it.up ? await whereItStopped(it) : 0;
+  if (it.cancelled) return ended(it, L.cancelled);
+  if (!it.up) it.up = randomId();
+  const { up } = it;
+  let best = at || 0;
+  for (let tries = 0; tries < 20; tries += 1) {
+    if (it.cancelled) return ended(it, L.cancelled);
+    // cancelled, then tried again meanwhile: that other sending has its own turn
+    if (it.up !== up) return undefined;
+    if (at === null) return ended(it, L.failed);
+    if (typeof at === 'string') return sent(it, at);
+    // (the file moves on: the tries start again)
+    if (at > best) { best = at; tries = 0; }
+    const r = await send(it, at);
+    if (it.cancelled || it.up !== up) continue;
+    if (r.status === 200) return sent(it, r.body.name);
+    if (r.status === 409) {
+      at = r.body.at || 0;
+    } else if (r.status === 0 || r.body.status === 'cut') {
+      it.sub.textContent = L.lost;
+      at = await whereItStopped(it);
+    } else {
+      if (r.status === 401) setStatus('badcode');
+      if (r.body.status === 'rekey') startOver();
+      const why = { space: L.space, folder: L.folder }[r.body.status];
+      if (why) toast(why);
+      return ended(it, why || L.failed);
+    }
+  }
+  return ended(it, L.failed);
+}
+
+function sent(it, name) {
+  it.x = null;
+  it.up = '';
+  it.bar.className = 'bar idle';
+  state(it, 'done', ' ok', `${L.sent} · ${size(it.file.size)}`);
+  it.sub.title = fill(L.saved, { name: name || it.file.name });
+  lineButton(it, '');
+}
+
+// The byte the PC waits for, asked until the PC answers; the file's name there if it has it whole; null: given up.
+async function whereItStopped(it) {
+  for (let k = 0; k < TRIES && !it.cancelled; k += 1) {
+    try {
+      // (a phone back on the Wi-Fi may wait for minutes on a connection that is dead)
+      const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+      const r = await fetch(`/api/upload?up=${it.up}`, { headers: headers(), cache: 'no-store', signal });
+      if (r.status === 200) {
+        const j = await r.json();
+        online(true);
+        return j.status === 'ok' ? j.name || it.file.name : j.at || 0;
+      }
+      if (r.status === 401 || r.status === 403) return null;
+    } catch (_) { /* not back yet */ }
+    it.sub.textContent = L.lost;
+    await new Promise((done) => {
+      it.wake = done;
+      setTimeout(done, TRY_EVERY);
+    });
+    it.wake = null;
+  }
+  return null;
+}
+
+// Sends the file from byte `at` on. Gives the answer: its status (0: the connection broke) and its words.
+function send(it, at) {
   return new Promise((done) => {
     const x = new XMLHttpRequest();
-    x.open('POST', `/api/upload?name=${encodeURIComponent(it.file.name)}`);
+    const total = it.file.size;
+    it.x = x;
+    x.open('POST', `/api/upload?name=${encodeURIComponent(it.file.name)}&up=${it.up}&at=${at}&size=${total}`);
     const h = headers();
     for (const k in h) x.setRequestHeader(k, h[k]);
-    it.bar.hidden = false;
-    it.r.sub.className = 'sub';
+    it.fill.style.transform = `scaleX(${total ? at / total : 0})`;
+    it.bar.className = 'bar';
     x.upload.onprogress = (e) => {
       if (!e.lengthComputable) return;
-      const p = e.total ? e.loaded / e.total : 1;
-      it.fillBar.style.width = `${Math.round(p * 100)}%`;
-      it.r.sub.textContent = `${size(e.loaded)} / ${size(e.total)}`;
+      it.fill.style.transform = `scaleX(${total ? (at + e.loaded) / total : 1})`;
+      it.sub.textContent = `${size(at + e.loaded)} / ${size(total)}`;
     };
-    const fail = () => {
-      it.bar.hidden = true;
-      it.r.sub.className = 'sub bad';
-      it.r.sub.textContent = L.failed + ' · ';
-      const again = document.createElement('a');
-      again.href = '#';
-      again.textContent = L.retry;
-      again.onclick = (e) => {
-        e.preventDefault();
-        again.remove();
-        it.r.sub.className = 'sub';
-        it.r.sub.textContent = L.waiting;
-        queue.push(it);
-        pump();
-      };
-      it.r.sub.append(again);
-      done();
+    const over = (status) => {
+      it.x = null;
+      let body = {};
+      try { body = JSON.parse(x.responseText) || {}; } catch (_) { /* no answer */ }
+      done({ status, body });
     };
-    x.onload = () => {
-      if (x.status !== 200) {
-        if (x.status === 401) setStatus('badcode');
-        let why = '';
-        try { why = JSON.parse(x.responseText).status || ''; } catch (_) { /* no answer */ }
-        if (why === 'rekey') { startOver(); return fail(); }
-        fail();
-        if (why === 'space') { it.r.sub.firstChild.textContent = L.space + ' · '; toast(L.space); }
-        return;
-      }
-      let saved = it.file.name;
-      try { saved = JSON.parse(x.responseText).name || saved; } catch (_) { /* keeps the name */ }
-      it.bar.hidden = true;
-      it.r.sub.className = 'sub ok';
-      it.r.sub.textContent = `${L.sent} · ${size(it.file.size)}`;
-      it.r.sub.title = fill(L.saved, { name: saved });
-      done();
-    };
-    x.onerror = fail;
-    x.onabort = fail;
+    x.onload = () => over(x.status);
+    x.onerror = () => over(0);
+    x.onabort = () => over(0);
     // the file itself is the body: the browser streams it from the disk
-    x.send(it.file);
+    x.send(at ? it.file.slice(at) : it.file);
   });
 }
 
@@ -803,18 +966,17 @@ async function sendText() {
 
 // ───────── what the PC offers ─────────
 
-let shown = '';
-let saveLinks = {}; // offer id -> its Save button
-let previews = []; // picture previews of the list shown (blob addresses, freed when the list changes)
+const shown = new Map(); // offer id -> its line on the page: { li, save, url }
 
 // a picture's preview: fetched with the headers, shown from memory
-async function preview(img, id) {
+async function preview(img, line, id) {
   try {
     const r = await fetch(`/api/file/${id}?inline=1`, { headers: headers(), cache: 'no-store' });
     if (!r.ok) return;
-    const url = URL.createObjectURL(await r.blob());
-    previews.push(url);
-    img.src = url;
+    const blob = await r.blob();
+    if (shown.get(id) !== line) return; // (taken off the list meanwhile)
+    line.url = URL.createObjectURL(blob);
+    img.src = line.url;
   } catch (_) { /* no preview */ }
 }
 
@@ -832,8 +994,6 @@ async function copy(text, button) {
     t.value = text;
     t.setAttribute('readonly', '');
     t.className = 'offscreen';
-    t.style.position = 'fixed';
-    t.style.opacity = '0';
     document.body.append(t);
     t.select();
     t.setSelectionRange(0, text.length);
@@ -847,86 +1007,66 @@ async function copy(text, button) {
   }
 }
 
-function button(label, ghost) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'btn small' + (ghost ? ' ghost' : '');
-  b.textContent = label;
-  return b;
+// one line for something the PC offers
+function offerLine(o) {
+  const line = { li: make('li', 'item new'), save: null, url: '' };
+  let thumb;
+  if (o.image) {
+    thumb = make('img', 'thumb');
+    thumb.alt = '';
+    preview(thumb, line, o.id);
+  } else {
+    thumb = make('div', 'thumb');
+    thumb.innerHTML = sign(o.kind in SIGNS ? o.kind : 'file');
+  }
+  const meta = make('div', 'meta');
+  const acts = make('div', 'acts');
+  if (o.kind === 'file') {
+    meta.append(make('div', 'name', o.name), make('div', 'sub', o.sizeText));
+    line.save = make('a', 'btn', L.save);
+    line.save.setAttribute('download', o.name);
+    acts.append(line.save);
+  } else {
+    meta.append(make('div', o.kind === 'link' ? 'name' : 'textbody', o.name));
+    const c = make('button', o.kind === 'link' ? 'btn ghost' : 'btn', L.copy);
+    c.type = 'button';
+    c.onclick = () => copy(o.name, c);
+    acts.append(c);
+    if (o.kind === 'link') {
+      const a = make('a', 'btn', L.open);
+      a.href = o.name;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      acts.append(a);
+    }
+  }
+  line.li.append(thumb, meta, acts);
+  return line;
 }
 
+// The list as the PC says it, newest first. The lines already there stay as they are (their picture, the place one
+// has scrolled to); only what is new is added, and what is gone removed.
 function offers(list) {
-  const ids = JSON.stringify(list.map((o) => o.id));
-  if (ids === shown) {
-    // the same list: a saved file came back with a new ticket
-    for (const o of list) if (o.ticket && saveLinks[o.id]) saveLinks[o.id].href = `/api/dl/${o.ticket}`;
-    return;
+  const ids = new Set(list.map((o) => o.id));
+  for (const [id, line] of shown) {
+    if (ids.has(id)) continue;
+    if (line.url) URL.revokeObjectURL(line.url);
+    line.li.remove();
+    shown.delete(id);
   }
-  shown = ids;
-  saveLinks = {};
-  for (const url of previews) URL.revokeObjectURL(url);
-  previews = [];
-  const ul = $('offers');
-  ul.textContent = '';
   $('none').hidden = list.length > 0;
-  for (const o of list) {
-    const li = document.createElement('li');
-    li.className = 'item';
-    let thumb;
-    if (o.image) {
-      thumb = document.createElement('img');
-      thumb.className = 'thumb';
-      thumb.alt = '';
-      preview(thumb, o.id);
-    } else {
-      thumb = document.createElement('div');
-      thumb.className = 'thumb';
-      const paths = {
-        file: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>',
-        link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-        text: '<path d="M5 6h14M5 11h14M5 16h9"/>',
-      };
-      thumb.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths[o.kind] || paths.file}</svg>`;
+  const ul = $('offers');
+  let before = null;
+  for (const o of list.slice().reverse()) {
+    let line = shown.get(o.id);
+    if (!line) {
+      line = offerLine(o);
+      shown.set(o.id, line);
+      ul.insertBefore(line.li, before);
     }
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    const n = document.createElement('div');
-    const acts = document.createElement('div');
-    acts.className = 'acts';
-    if (o.kind === 'file') {
-      n.className = 'name';
-      n.textContent = o.name;
-      const s = document.createElement('div');
-      s.className = 'sub';
-      s.textContent = o.sizeText;
-      meta.append(n, s);
-      const a = document.createElement('a');
-      a.className = 'btn small';
-      a.textContent = L.save;
-      // a ticket good for one download: the PC sends a new one for the next save
-      a.href = `/api/dl/${o.ticket}`;
-      a.setAttribute('download', o.name);
-      saveLinks[o.id] = a;
-      acts.append(a);
-    } else {
-      n.className = o.kind === 'link' ? 'name' : 'textbody';
-      n.textContent = o.name;
-      meta.append(n);
-      if (o.kind === 'link') {
-        const a = document.createElement('a');
-        a.className = 'btn small';
-        a.textContent = L.open;
-        a.href = o.name;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        acts.append(a);
-      }
-      const c = button(L.copy, o.kind === 'link');
-      c.onclick = () => copy(o.name, c);
-      acts.append(c);
-    }
-    li.append(thumb, meta, acts);
-    ul.append(li);
+    // a ticket good for one download: the PC sends a new one for the next save
+    if (line.save && o.ticket) line.save.href = `/api/dl/${o.ticket}`;
+    before = line.li;
   }
 }
 

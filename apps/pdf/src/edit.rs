@@ -17,6 +17,8 @@ use std::{
     path::Path,
 };
 
+use crate::fonts::{ASCENT, Pen};
+
 pub type Res<T> = Result<T, String>;
 
 fn e(x: impl std::fmt::Display) -> String {
@@ -68,6 +70,15 @@ fn ensure_id(doc: &mut Document) {
     doc.trailer.set("ID", vec![s.clone(), s]);
 }
 
+/// 256 bits from Windows' generator: the key of a protected file.
+fn random_key() -> Res<[u8; 32]> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+    let mut key = [0u8; 32];
+    // SAFETY: the buffer is the whole array.
+    unsafe { BCryptGenRandom(None, &mut key, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(e)?;
+    Ok(key)
+}
+
 /// Why the protection the file was opened with cannot be written again (None: it can, or there is none).
 /// The file's own protection is written back as it was: the same algorithm and key, the same permissions and the
 /// same owner and user passwords (their values, as the file held them: an owner password nobody typed here stays
@@ -99,11 +110,23 @@ pub fn protection_problem(doc: &Document) -> Option<String> {
     probe.encrypt(state).err().map(e)
 }
 
+/// The file's protection may be changed or removed: it keeps nothing back, or `password` is its author's.
+pub fn may_unprotect(doc: &Document, password: Option<&str>) -> bool {
+    let Some(state) = doc.encryption_state.as_ref() else { return true };
+    if state.permissions().contains(Permissions::all()) {
+        return true;
+    }
+    let mut probe = Document::with_version("1.7");
+    if let Ok(id) = doc.trailer.get(b"ID") {
+        probe.trailer.set("ID", id.clone());
+    }
+    probe.encrypt(state).is_ok() && password.is_some_and(|p| probe.authenticate_owner_password(p).is_ok())
+}
+
 /// The file's bytes, protected as the file it comes from was (see `protection_problem`; an error rather than a
 /// weaker protection). A document that had none, given a password, is protected with it, everything allowed (there
-/// is no author's choice to keep), in AES-128 (security handler 4): Windows' PDF engine, which shows the pages
-/// here, does not open the AES-256 files lopdf writes (see the test `p2_a_new_protection_opens_here`), and a file
-/// Plume PDF cannot open again would be worse than no gain; still far stronger than the RC4 used before.
+/// is no author's choice to keep), with the standard AES-256 protection of PDF 2.0 (revision 6): Acrobat, Edge, Chrome
+/// and Firefox open it, and `render::open` shows it here.
 pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> {
     let mut d = doc.clone();
     d.compress();
@@ -114,13 +137,14 @@ pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> {
         d.encryption_state = None;
         d.encrypt(&state).map_err(|x| format!("the file's protection could not be written again: {x}"))?;
     } else if let Some(pw) = password.filter(|p| !p.is_empty()) {
-        use lopdf::encryption::crypt_filters::{Aes128CryptFilter, CryptFilter};
+        use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
         ensure_id(&mut d);
-        let aes: std::sync::Arc<dyn CryptFilter> = std::sync::Arc::new(Aes128CryptFilter);
-        let state = EncryptionState::try_from(EncryptionVersion::V4 {
-            document: &d,
+        let aes: std::sync::Arc<dyn CryptFilter> = std::sync::Arc::new(Aes256CryptFilter);
+        let key = random_key()?;
+        let state = EncryptionState::try_from(EncryptionVersion::V5 {
             encrypt_metadata: true,
             crypt_filters: std::collections::BTreeMap::from([(b"StdCF".to_vec(), aes)]),
+            file_encryption_key: &key,
             stream_filter: b"StdCF".to_vec(),
             string_filter: b"StdCF".to_vec(),
             owner_password: pw,
@@ -143,15 +167,8 @@ pub fn to_bytes_unprotected(doc: &Document) -> Res<Vec<u8>> {
 }
 
 /// Writes the file next to its place first, then puts it in place: a failure never leaves half a file.
-#[cfg_attr(not(any(test, feature = "test-hook")), allow(dead_code))]
 pub fn save(doc: &Document, path: &Path, password: Option<&str>) -> Res<()> {
     let bytes = to_bytes(doc, password)?;
-    write_file(path, &bytes)
-}
-
-/// As `save`, without protection (`plain`) when the person chose it.
-pub fn save_as(doc: &Document, path: &Path, password: Option<&str>, plain: bool) -> Res<()> {
-    let bytes = if plain { to_bytes_unprotected(doc)? } else { to_bytes(doc, password)? };
     write_file(path, &bytes)
 }
 
@@ -171,8 +188,7 @@ pub fn reserve_file(folder: &Path, stem: &str) -> Res<std::path::PathBuf> {
 
 pub fn write_file(path: &Path, bytes: &[u8]) -> Res<()> {
     let tmp = path.with_extension("pdf.plume-tmp");
-    std::fs::write(&tmp, bytes).map_err(e)?;
-    if let Err(err) = std::fs::rename(&tmp, path) {
+    if let Err(err) = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path)) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e(err));
     }
@@ -240,7 +256,7 @@ impl PageGeom {
     }
 }
 
-fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
+pub fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
     doc.dereference(o).map(|x| x.1).unwrap_or(o)
 }
 
@@ -257,7 +273,7 @@ fn inherited(doc: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
     None
 }
 
-fn num(o: &Object) -> Option<f32> {
+pub fn num(o: &Object) -> Option<f32> {
     match o {
         Object::Integer(i) => Some(*i as f32),
         Object::Real(r) => Some(*r),
@@ -265,7 +281,7 @@ fn num(o: &Object) -> Option<f32> {
     }
 }
 
-fn rect_of(doc: &Document, o: &Object) -> Option<[f32; 4]> {
+pub fn rect_of(doc: &Document, o: &Object) -> Option<[f32; 4]> {
     let a = deref(doc, o).as_array().ok()?;
     if a.len() != 4 {
         return None;
@@ -278,6 +294,11 @@ pub fn page_ids(doc: &Document) -> Vec<ObjectId> {
     doc.page_iter().collect()
 }
 
+/// An angle as the nearest quarter turn: 0, 90, 180 or 270.
+fn quarter(degrees: i32) -> i32 {
+    (degrees.rem_euclid(360) + 45) / 90 * 90 % 360
+}
+
 pub fn geometry(doc: &Document, page: ObjectId) -> PageGeom {
     let media = inherited(doc, page, b"MediaBox").and_then(|o| rect_of(doc, &o)).unwrap_or([0.0, 0.0, 612.0, 792.0]);
     let mut b = inherited(doc, page, b"CropBox").and_then(|o| rect_of(doc, &o)).unwrap_or(media);
@@ -287,7 +308,7 @@ pub fn geometry(doc: &Document, page: ObjectId) -> PageGeom {
         b = media;
     }
     let r = inherited(doc, page, b"Rotate").and_then(|o| num(deref(doc, &o))).unwrap_or(0.0) as i32;
-    let rotate = (((r % 360) + 360) % 360 + 45) / 90 * 90 % 360;
+    let rotate = quarter(r);
     PageGeom { x0: b[0], y0: b[1], x1: b[2], y1: b[3], rotate }
 }
 
@@ -853,10 +874,31 @@ pub fn outline(doc: &Document) -> Vec<OutlineItem> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Highlight,
+    Underline,
+    StrikeOut,
     Note,
     Ink,
     Text,
     Signature,
+}
+
+impl Kind {
+    /// The marks made on the text, in the order the window offers them.
+    pub const MARKS: [Kind; 3] = [Kind::Highlight, Kind::Underline, Kind::StrikeOut];
+
+    pub fn is_mark(self) -> bool {
+        Kind::MARKS.contains(&self)
+    }
+
+    /// What a mark draws on a line of text (x, y, w, h in view points): all of it, or a line under it or through it.
+    pub fn mark_box(self, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+        let line = (h * 0.07).clamp(0.7, 3.0);
+        match self {
+            Kind::Underline => [x, y + h - line, w, line],
+            Kind::StrikeOut => [x, y + h * 0.56 - line / 2.0, w, line],
+            _ => [x, y, w, h],
+        }
+    }
 }
 
 /// An annotation being made in the window, in view points of its page.
@@ -866,7 +908,7 @@ pub struct Annot {
     pub page: usize,
     /// x, y, w, h.
     pub rect: [f32; 4],
-    /// Highlight: the marked line boxes (x, y, w, h).
+    /// A mark: the lines of text marked (x, y, w, h).
     #[serde(default)]
     pub boxes: Vec<[f32; 4]>,
     /// Ink and signature: strokes as fractions of `rect` (0..1, y down), so moving or resizing keeps the drawing.
@@ -880,7 +922,7 @@ pub struct Annot {
 }
 
 /// "D:20261111093000Z" for now.
-fn pdf_date() -> String {
+pub fn pdf_date() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     // days since 1970-01-01 → civil date
@@ -896,23 +938,23 @@ fn pdf_date() -> String {
     format!("D:{y:04}{m:02}{d:02}{:02}{:02}{:02}Z", rem / 3600, rem / 60 % 60, rem % 60)
 }
 
-fn real(v: f32) -> Object {
+pub fn real(v: f32) -> Object {
     Object::Real((v * 1000.0).round() / 1000.0)
 }
 
-fn op(name: &str, args: &[f32]) -> Operation {
+pub fn op(name: &str, args: &[f32]) -> Operation {
     Operation::new(name, args.iter().map(|&v| real(v)).collect())
 }
 
-fn op_o(name: &str, args: Vec<Object>) -> Operation {
+pub fn op_o(name: &str, args: Vec<Object>) -> Operation {
     Operation::new(name, args)
 }
 
-fn rect_obj(r: [f32; 4]) -> Vec<Object> {
+pub fn rect_obj(r: [f32; 4]) -> Vec<Object> {
     r.iter().map(|&v| real(v)).collect()
 }
 
-fn helv() -> Dictionary {
+pub fn helv() -> Dictionary {
     dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" }
 }
 
@@ -968,18 +1010,47 @@ pub fn wrap(text: &str, width: f32, size: f32) -> Vec<String> {
             } else {
                 line = cand;
             }
+            // a word longer than the line (an address) goes on on the next one, as in the window
+            while text_width_pt(&line, size) > width {
+                let mut w = 0.0;
+                let cut = line.char_indices().position(|(_, c)| {
+                    w += helv_width(c) * size / 1000.0;
+                    w > width
+                });
+                let Some(at) = line.char_indices().nth(cut.unwrap_or(0).max(1)).map(|(at, _)| at) else { break };
+                let rest = line.split_off(at);
+                lines.push(std::mem::replace(&mut line, rest));
+            }
         }
         lines.push(line);
     }
     lines
 }
 
-/// Text in Windows' Latin encoding (what Helvetica with /WinAnsiEncoding shows); other characters become "?".
+/// `s` holds only what Helvetica shows (Windows' Latin encoding, and line breaks).
+pub fn latin(s: &str) -> bool {
+    s.chars().all(|c| matches!(c, '\n' | '?') || winansi(c.encode_utf8(&mut [0; 4]))[0] != b'?')
+}
+
+/// The height a text box needs for `text` (points): its lines, 1.2 times the size apart, and its margins.
+pub fn text_box_height(text: &str, width: f32, size: f32) -> f32 {
+    let size = size.clamp(4.0, 96.0);
+    crate::fonts::line_count(text, text_box_width(width, size), size) as f32 * size * 1.2 + 4.0
+}
+
+/// The width of the lines of a text box `w` points wide.
+pub fn text_box_width(w: f32, size: f32) -> f32 {
+    (w - 4.0).max(size)
+}
+
+/// Text in Windows' Latin encoding (what Helvetica with /WinAnsiEncoding shows); other characters become "?": see
+/// [`latin`], and `fonts` for the others.
 pub fn winansi(s: &str) -> Vec<u8> {
     s.chars()
         .map(|ch| match ch as u32 {
             c @ (0x20..=0x7e | 0xa0..=0xff) => c as u8,
             _ => match ch {
+                '\t' | '\r' => b' ',
                 '€' => 0x80,
                 '‚' => 0x82,
                 'ƒ' => 0x83,
@@ -1085,11 +1156,51 @@ fn stroke_ops(strokes: &[Vec<(f32, f32)>], color: [f32; 3], width: f32) -> Vec<O
     ops
 }
 
+/// A name for a new annotation (/NM) no other one has: the time, this process and a counter of this process.
+pub fn next_nm(date: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    format!("plume-{}-{}-{}", &date[2..16], std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+}
+
+/// How a text box says its size and colour (/DA).
+pub fn text_da(size: f32, c: [f32; 3]) -> String {
+    format!("/Helv {size} Tf {} {} {} rg", c[0], c[1], c[2])
+}
+
+/// The look of a text box of `w` × `h`, upright on a page turned by `rotate`, on a `ground` and in a `line` (its width)
+/// if it has them.
+#[allow(clippy::too_many_arguments)]
+pub fn text_box_look(
+    doc: &mut Document,
+    (w, h): (f32, f32),
+    text: &str,
+    size: f32,
+    color: [f32; 3],
+    rotate: i32,
+    ground: Option<[f32; 3]>,
+    line: f32,
+) -> Res<ObjectId> {
+    let mut pen = Pen::default();
+    let mut ops = vec![op("q", &[])];
+    if let Some(g) = ground {
+        ops.extend([op("rg", &g), op("re", &[0.0, 0.0, w, h]), op("f", &[])]);
+    }
+    if line > 0.0 {
+        ops.extend([op("RG", &color), op("w", &[line]), op("re", &[line / 2.0, line / 2.0, (w - line).max(0.1), (h - line).max(0.1)]), op("S", &[])]);
+    }
+    ops.push(op("rg", &color));
+    pen.text(&mut ops, text, Some(text_box_width(w, size)), size, size * 1.2, (2.0, h - 2.0 - size * ASCENT))?;
+    ops.push(op("Q", &[]));
+    let res = dictionary! { "Font" => pen.fonts(doc)? };
+    appearance(doc, [0.0, 0.0, w, h], upright(rotate), res, ops)
+}
+
 /// Writes annotations into the document, as /Annot objects each with its appearance.
 pub fn add_annots(doc: &mut Document, annots: &[Annot]) -> Res<()> {
     let pages = page_ids(doc);
     let date = pdf_date();
-    for (i, a) in annots.iter().enumerate() {
+    for a in annots {
         let Some(&page) = pages.get(a.page) else { continue };
         let g = geometry(doc, page);
         let c = a.color;
@@ -1099,10 +1210,10 @@ pub fn add_annots(doc: &mut Document, annots: &[Annot]) -> Res<()> {
             "F" => 4,
             "C" => c.iter().map(|&v| real(v)).collect::<Vec<_>>(),
             "M" => Object::string_literal(date.clone()),
-            "NM" => Object::string_literal(format!("plume-{}-{i}", &date[2..16])),
+            "NM" => Object::string_literal(next_nm(&date)),
         };
         let (rect, ap) = match a.kind {
-            Kind::Highlight => {
+            Kind::Highlight | Kind::Underline | Kind::StrikeOut => {
                 let boxes: Vec<[f32; 4]> = if a.boxes.is_empty() { vec![a.rect] } else { a.boxes.clone() };
                 let pdf: Vec<[f32; 4]> = boxes.iter().map(|b| g.pdf_rect(*b)).collect();
                 let rect = union(&pdf);
@@ -1110,16 +1221,23 @@ pub fn add_annots(doc: &mut Document, annots: &[Annot]) -> Res<()> {
                 for r in &pdf {
                     quads.extend([r[0], r[3], r[2], r[3], r[0], r[1], r[2], r[1]].map(real));
                 }
-                d.set("Subtype", "Highlight");
+                let whole = a.kind == Kind::Highlight;
+                d.set("Subtype", format!("{:?}", a.kind).as_str());
                 d.set("QuadPoints", quads);
-                d.set("CA", real(0.45));
+                if whole {
+                    d.set("CA", real(0.45));
+                }
                 if !a.text.is_empty() {
                     d.set("Contents", text_string(&a.text));
                 }
-                let gs = dictionary! { "Type" => "ExtGState", "BM" => "Multiply", "ca" => real(0.45), "CA" => real(0.45) };
-                let res = dictionary! { "ExtGState" => dictionary! { "GS0" => gs } };
-                let mut ops = vec![op("q", &[]), op_o("gs", vec![Object::Name(b"GS0".to_vec())]), op("rg", &c)];
-                for r in &pdf {
+                let (mut res, mut ops) = (Dictionary::new(), vec![op("q", &[])]);
+                if whole {
+                    let gs = dictionary! { "Type" => "ExtGState", "BM" => "Multiply", "ca" => real(0.45), "CA" => real(0.45) };
+                    res.set("ExtGState", dictionary! { "GS0" => gs });
+                    ops.push(op_o("gs", vec![Object::Name(b"GS0".to_vec())]));
+                }
+                ops.push(op("rg", &c));
+                for r in boxes.iter().map(|b| g.pdf_rect(a.kind.mark_box(*b))) {
                     ops.push(op("re", &[r[0], r[1], r[2] - r[0], r[3] - r[1]]));
                 }
                 ops.extend([op("f", &[]), op("Q", &[])]);
@@ -1175,25 +1293,17 @@ pub fn add_annots(doc: &mut Document, annots: &[Annot]) -> Res<()> {
                 (rect, ap)
             }
             Kind::Text => {
-                let rect = g.pdf_rect(a.rect);
-                let (w, h) = (a.rect[2], a.rect[3]);
                 let size = a.width.clamp(4.0, 96.0);
+                // (what does not fit in the box would be cut off: it is as high as its text)
+                let (w, h) = (a.rect[2], a.rect[3].max(text_box_height(&a.text, a.rect[2], size)));
+                let rect = g.pdf_rect([a.rect[0], a.rect[1], w, h]);
                 d.set("Subtype", "FreeText");
                 d.set("Contents", text_string(&a.text));
-                d.set("DA", Object::string_literal(format!("/Helv {size} Tf {} {} {} rg", c[0], c[1], c[2])));
+                // (/C would be the colour of the ground)
+                d.remove(b"C");
+                d.set("DA", Object::string_literal(text_da(size, c)));
                 d.set("BS", dictionary! { "W" => 0 });
-                let res = dictionary! { "Font" => dictionary! { "Helv" => helv() } };
-                let mut ops = vec![op("q", &[]), op("BT", &[]), op_o("Tf", vec![Object::Name(b"Helv".to_vec()), real(size)]), op("rg", &c)];
-                let lead = size * 1.2;
-                ops.push(op("Td", &[2.0, h - 2.0 - size * 0.9]));
-                for (k, line) in wrap(&a.text, (w - 4.0).max(size), size).iter().enumerate() {
-                    if k > 0 {
-                        ops.push(op("Td", &[0.0, -lead]));
-                    }
-                    ops.push(op_o("Tj", vec![Object::String(winansi(line), StringFormat::Hexadecimal)]));
-                }
-                ops.extend([op("ET", &[]), op("Q", &[])]);
-                let ap = appearance(doc, [0.0, 0.0, w, h], upright(g.rotate), res, ops)?;
+                let ap = text_box_look(doc, (w, h), &a.text, size, c, g.rotate, None, 0.0)?;
                 (rect, ap)
             }
         };
@@ -1611,35 +1721,68 @@ pub fn fields(doc: &Document) -> Vec<Field> {
     out
 }
 
-/// The look of a text field, or of a drop-down list showing `text`: a form XObject for a box `w` × `h`.
-fn text_look(doc: &mut Document, w: f32, h: f32, text: &str, multiline: bool) -> Res<ObjectId> {
-    let size = if multiline { 10.0f32.min(h * 0.8) } else { (h * 0.62).clamp(4.0, 12.0) };
+/// A field's box: its size in the direction of its text, and the matrix that turns it (/MK /R, for a form made on
+/// turned pages).
+struct Face {
+    w: f32,
+    h: f32,
+    turn: Option<[f32; 6]>,
+}
+
+impl Face {
+    fn of(doc: &Document, f: &Field) -> Face {
+        let turn = doc
+            .get_dictionary(f.widget)
+            .ok()
+            .and_then(|w| w.get(b"MK").ok())
+            .and_then(|mk| deref(doc, mk).as_dict().ok())
+            .and_then(|mk| mk.get(b"R").ok())
+            .and_then(|r| num(deref(doc, r)))
+            .map_or(0, |r| quarter(r as i32));
+        let (w, h) = (f.rect[2] - f.rect[0], f.rect[3] - f.rect[1]);
+        let (w, h) = if turn % 180 == 90 { (h, w) } else { (w, h) };
+        Face { w, h, turn: upright(turn) }
+    }
+
+    fn look(&self, doc: &mut Document, resources: Dictionary, ops: Vec<Operation>) -> Res<ObjectId> {
+        appearance(doc, [0.0, 0.0, self.w, self.h], self.turn, resources, ops)
+    }
+}
+
+/// The size of a field's text, for its height (points).
+pub fn field_size(h: f32, multiline: bool) -> f32 {
+    if multiline { 10.0f32.min(h * 0.8) } else { (h * 0.62).clamp(4.0, 12.0) }
+}
+
+/// Where that text starts, from the top of the field.
+pub fn field_top(h: f32, multiline: bool) -> f32 {
+    let size = field_size(h, multiline);
+    if multiline { 2.0 } else { h - (h - size * 0.7) / 2.0 - size * ASCENT }
+}
+
+/// The look of a text field, or of a drop-down list showing `text`: a form XObject.
+fn text_look(doc: &mut Document, f: &Face, text: &str, multiline: bool) -> Res<ObjectId> {
+    let (w, h) = (f.w, f.h);
+    let size = field_size(h, multiline);
     let mut ops = vec![
         op_o("BMC", vec![Object::Name(b"Tx".to_vec())]),
         op("q", &[]),
         op("re", &[1.0, 1.0, w - 2.0, h - 2.0]),
         op("W", &[]),
         op("n", &[]),
-        op("BT", &[]),
-        op_o("Tf", vec![Object::Name(b"Helv".to_vec()), real(size)]),
         op("g", &[0.0]),
     ];
-    let lines = if multiline { wrap(text, w - 4.0, size) } else { vec![text.replace('\n', " ")] };
-    let y0 = if multiline { h - 2.0 - size * 0.9 } else { (h - size * 0.7) / 2.0 };
-    ops.push(op("Td", &[2.0, y0]));
-    for (k, line) in lines.iter().enumerate() {
-        if k > 0 {
-            ops.push(op("Td", &[0.0, -size * 1.15]));
-        }
-        ops.push(op_o("Tj", vec![Object::String(winansi(line), StringFormat::Hexadecimal)]));
-    }
-    ops.extend([op("ET", &[]), op("Q", &[]), op("EMC", &[])]);
-    let res = dictionary! { "Font" => dictionary! { "Helv" => helv() } };
-    appearance(doc, [0.0, 0.0, w, h], None, res, ops)
+    let y0 = h - field_top(h, multiline) - size * ASCENT;
+    let mut pen = Pen::default();
+    pen.text(&mut ops, text, multiline.then_some(w - 4.0), size, size * 1.15, (2.0, y0))?;
+    ops.extend([op("Q", &[]), op("EMC", &[])]);
+    let res = dictionary! { "Font" => pen.fonts(doc)? };
+    f.look(doc, res, ops)
 }
 
 /// The look of a list box: its rows from option `top`, the chosen ones marked.
-fn list_look(doc: &mut Document, w: f32, h: f32, options: &[(String, String)], chosen: &[usize], top: usize) -> Res<ObjectId> {
+fn list_look(doc: &mut Document, f: &Face, options: &[(String, String)], chosen: &[usize], top: usize) -> Res<ObjectId> {
+    let (w, h) = (f.w, f.h);
     let (size, row, rows) = list_rows(h);
     let mut ops = vec![op_o("BMC", vec![Object::Name(b"Tx".to_vec())]), op("q", &[]), op("re", &[1.0, 1.0, w - 2.0, h - 2.0]), op("W", &[]), op("n", &[])];
     let shown: Vec<(usize, &(String, String))> = options.iter().enumerate().skip(top).take(rows).collect();
@@ -1649,14 +1792,14 @@ fn list_look(doc: &mut Document, w: f32, h: f32, options: &[(String, String)], c
             ops.extend([op("rg", &[0.6, 0.75, 0.85]), op("re", &[1.0, h - 1.0 - (r + 1) as f32 * row, w - 2.0, row]), op("f", &[])]);
         }
     }
-    ops.extend([op("BT", &[]), op_o("Tf", vec![Object::Name(b"Helv".to_vec()), real(size)]), op("g", &[0.0])]);
+    ops.push(op("g", &[0.0]));
+    let mut pen = Pen::default();
     for (r, (_, o)) in shown.iter().enumerate() {
-        ops.push(if r == 0 { op("Td", &[2.0, h - 1.0 - row + (row - size) / 2.0 + size * 0.22]) } else { op("Td", &[0.0, -row]) });
-        ops.push(op_o("Tj", vec![Object::String(winansi(&o.1), StringFormat::Hexadecimal)]));
+        pen.text(&mut ops, &o.1, None, size, row, (2.0, h - 1.0 - (r + 1) as f32 * row + (row - size) / 2.0 + size * 0.22))?;
     }
-    ops.extend([op("ET", &[]), op("Q", &[]), op("EMC", &[])]);
-    let res = dictionary! { "Font" => dictionary! { "Helv" => helv() } };
-    appearance(doc, [0.0, 0.0, w, h], None, res, ops)
+    ops.extend([op("Q", &[]), op("EMC", &[])]);
+    let res = dictionary! { "Font" => pen.fonts(doc)? };
+    f.look(doc, res, ops)
 }
 
 /// A filled circle (four Bézier curves).
@@ -1678,7 +1821,6 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
     for (id, v) in values {
         let id: ObjectId = *id;
         let widgets: Vec<&Field> = all.iter().filter(|f| f.id == id).collect();
-        let size = |f: &Field| (f.rect[2] - f.rect[0], f.rect[3] - f.rect[1]);
         match v {
             FieldValue::Text(text) => {
                 // a password field keeps no value, and its box shows one star per character (12.7.4.3)
@@ -1695,8 +1837,8 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     fd.remove(b"I");
                 }
                 for f in widgets {
-                    let (w, h) = size(f);
-                    let ap = text_look(doc, w, h, &shown, f.multiline())?;
+                    let face = Face::of(doc, f);
+                    let ap = text_look(doc, &face, &shown, f.multiline())?;
                     doc.get_dictionary_mut(f.widget).map_err(e)?.set("AP", dictionary! { "N" => ap });
                 }
             }
@@ -1708,11 +1850,10 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     // a box with no look of its own gets one: a check mark
                     let has_ap = wd.get(b"AP").ok().and_then(|ap| deref(doc, ap).as_dict().ok()).is_some_and(|ap| ap.has(b"N"));
                     if !has_ap {
-                        let (w, h) = size(f);
-                        let yes = appearance(
+                        let face = Face::of(doc, f);
+                        let (w, h) = (face.w, face.h);
+                        let yes = face.look(
                             doc,
-                            [0.0, 0.0, w, h],
-                            None,
                             Dictionary::new(),
                             vec![
                                 op("q", &[]),
@@ -1727,7 +1868,7 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                                 op("Q", &[]),
                             ],
                         )?;
-                        let off = appearance(doc, [0.0, 0.0, w, h], None, Dictionary::new(), vec![])?;
+                        let off = face.look(doc, Dictionary::new(), vec![])?;
                         doc.get_dictionary_mut(f.widget).map_err(e)?.set("AP", dictionary! { "N" => dictionary! { name.clone() => yes, "Off" => off } });
                     }
                     let state = if *on { name.clone() } else { b"Off".to_vec() };
@@ -1744,12 +1885,13 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     let wd = doc.get_dictionary(f.widget).map_err(e)?;
                     let has_ap = wd.get(b"AP").ok().and_then(|ap| deref(doc, ap).as_dict().ok()).is_some_and(|ap| ap.has(b"N"));
                     if !has_ap {
-                        let (w, h) = size(f);
+                        let face = Face::of(doc, f);
+                        let (w, h) = (face.w, face.h);
                         let mut ops = vec![op("q", &[]), op("g", &[0.0])];
                         ops.extend(disc(w / 2.0, h / 2.0, w.min(h) * 0.25));
                         ops.push(op("Q", &[]));
-                        let dot = appearance(doc, [0.0, 0.0, w, h], None, Dictionary::new(), ops)?;
-                        let off = appearance(doc, [0.0, 0.0, w, h], None, Dictionary::new(), vec![])?;
+                        let dot = face.look(doc, Dictionary::new(), ops)?;
+                        let off = face.look(doc, Dictionary::new(), vec![])?;
                         doc.get_dictionary_mut(f.widget).map_err(e)?.set("AP", dictionary! { "N" => dictionary! { f.state.clone() => dot, "Off" => off } });
                     }
                     let state = if chosen.as_deref() == Some(f.state.as_slice()) { f.state.clone() } else { b"Off".to_vec() };
@@ -1768,7 +1910,7 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     chosen.truncate(1);
                 }
                 let list_box = first.kind == FieldKind::List;
-                let top = list_top(options.len(), &chosen, first.top, list_rows(size(first).1).2);
+                let top = list_top(options.len(), &chosen, first.top, list_rows(Face::of(doc, first).h).2);
                 let mut values: Vec<Object> = chosen.iter().filter_map(|&k| options.get(k)).map(|o| text_string(&o.0)).collect();
                 let fd = doc.get_dictionary_mut(id).map_err(e)?;
                 // /V: the value written of the option chosen, or an array of them when there are several
@@ -1793,12 +1935,12 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     }
                 }
                 for f in widgets {
-                    let (w, h) = size(f);
+                    let face = Face::of(doc, f);
                     let ap = if f.kind == FieldKind::List {
-                        list_look(doc, w, h, &options, &chosen, top)?
+                        list_look(doc, &face, &options, &chosen, top)?
                     } else {
                         let shown = chosen.first().and_then(|&k| options.get(k)).map_or("", |o| o.1.as_str());
-                        text_look(doc, w, h, shown, false)?
+                        text_look(doc, &face, shown, false)?
                     };
                     doc.get_dictionary_mut(f.widget).map_err(e)?.set("AP", dictionary! { "N" => ap });
                 }
@@ -2149,6 +2291,32 @@ mod tests {
         );
     }
 
+    /// Every annotation written gets a name (/NM) of its own, also when two are written apart in the same second.
+    #[test]
+    fn annotation_names_are_unique() {
+        let note = |x: f32| Annot {
+            kind: Kind::Note,
+            page: 0,
+            rect: [x, 100.0, 22.0, 20.0],
+            boxes: vec![],
+            strokes: vec![],
+            text: "n".into(),
+            color: [1.0, 0.8, 0.2],
+            width: 1.0,
+        };
+        let mut doc = sample(&["one"]);
+        add_annots(&mut doc, &[note(10.0), note(40.0)]).unwrap();
+        add_annots(&mut doc, &[note(70.0)]).unwrap();
+        add_annots(&mut doc, &[note(100.0)]).unwrap();
+        let back = reload(&doc);
+        let names: Vec<Vec<u8>> =
+            back.get_page_annotations(page_ids(&back)[0]).unwrap().iter().map(|a| a.get(b"NM").unwrap().as_str().unwrap().to_vec()).collect();
+        let mut unique = names.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!((names.len(), unique.len()), (4, 4), "{names:?}");
+    }
+
     #[test]
     fn merge_keeps_every_page_and_form() {
         let a = sample(&["a1", "a2"]);
@@ -2220,6 +2388,45 @@ mod tests {
                 ..base
             },
         ]
+    }
+
+    /// A line under the words, a line through them: drawn by Windows where they should be, and nowhere else.
+    #[test]
+    fn words_are_underlined_and_struck_out() {
+        use windows::Win32::{
+            Graphics::Imaging::{CLSID_WICImagingFactory, IWICImagingFactory},
+            System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        };
+        // SAFETY: COM is started on this thread first.
+        let wic: IWICImagingFactory = unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap()
+        };
+        for turn in [0i64, 90] {
+            for (kind, name) in [(Kind::Underline, "Underline"), (Kind::StrikeOut, "StrikeOut")] {
+                let mut doc = sample(&[""]);
+                let page = page_ids(&doc)[0];
+                doc.get_dictionary_mut(page).unwrap().set("Rotate", turn);
+                let line = [100.0, 300.0, 200.0, 20.0];
+                let mark = Annot { kind, page: 0, rect: line, boxes: vec![line], strokes: vec![], text: "words".into(), color: [1.0, 0.0, 0.0], width: 1.0 };
+                add_annots(&mut doc, &[mark]).unwrap();
+                assert_eq!(read_annots(&doc)[0].subtype, name);
+                let shown = crate::render::open(&to_bytes(&doc, None).unwrap(), None).unwrap();
+                let (pw, ph) = geometry(&doc, page).size();
+                let px = crate::render::draw(&shown, &wic, 0, pw as u32, ph as u32, false, &mut true).unwrap();
+                let red: Vec<(u32, u32)> = px
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p[2] > 150 && p[0] < 160)
+                    .map(|(n, _)| (n as u32 % px.w, n as u32 / px.w))
+                    .collect();
+                let (y0, y1) = if kind == Kind::Underline { (317, 321) } else { (309, 313) };
+                assert!(red.len() >= 190 && red.iter().all(|(x, y)| (99..=301).contains(x) && (y0..=y1).contains(y)), "{name} {turn}: {:?}", red.first());
+            }
+        }
     }
 
     #[test]
@@ -2615,6 +2822,45 @@ mod tests {
 
     /// D: what is typed in a password field is never written in the file (12.7.4.3): no value, and the box shows
     /// only stars.
+    /// A form made on a page shown turned: what is typed reads along its box, for each turn, not across it.
+    #[test]
+    fn a_field_on_a_turned_page_is_filled_the_right_way() {
+        use windows::Win32::{
+            Graphics::Imaging::{CLSID_WICImagingFactory, IWICImagingFactory},
+            System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        };
+        // SAFETY: COM is started on this thread first.
+        let wic: IWICImagingFactory = unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap()
+        };
+        for turn in [0i64, 90, 180, 270] {
+            let mut doc = sample_form();
+            let page = page_ids(&doc)[0];
+            doc.get_dictionary_mut(page).unwrap().set("Rotate", turn);
+            let field = fields(&doc).into_iter().find(|f| f.name == "name").unwrap();
+            // 200 wide and 24 high as the page is shown
+            let g = geometry(&doc, page);
+            let r = g.pdf_rect([100.0, 300.0, 200.0, 24.0]);
+            let w = doc.get_dictionary_mut(field.widget).unwrap();
+            w.set("Rect", Object::Array(rect_obj(r)));
+            w.set("MK", dictionary! { "R" => turn });
+            fill(&mut doc, &[(field.id, FieldValue::Text("written along".into()))]).unwrap();
+            let shown = crate::render::open(&to_bytes(&doc, None).unwrap(), None).unwrap();
+            let (pw, ph) = g.size();
+            let px = crate::render::draw(&shown, &wic, 0, pw as u32, ph as u32, false, &mut true).unwrap();
+            let (mut x, mut y) = ((u32::MAX, 0), (u32::MAX, 0));
+            for (n, p) in px.data.as_chunks::<4>().0.iter().enumerate() {
+                let (cx, cy) = (n as u32 % px.w, n as u32 / px.w);
+                if p[0] < 120 && (102..298).contains(&cx) && (302..322).contains(&cy) {
+                    x = (x.0.min(cx), x.1.max(cx));
+                    y = (y.0.min(cy), y.1.max(cy));
+                }
+            }
+            assert!(x.0 < 115 && x.1 > x.0 + 50 && x.1 < 220 && y.1 > y.0 + 5, "/R {turn}: {x:?} {y:?}");
+        }
+    }
+
     #[test]
     fn a_password_typed_is_never_written() {
         let bytes = raw_pdf(&[
@@ -2764,22 +3010,34 @@ mod tests {
         assert_eq!(protection_problem(&open), None);
     }
 
-    /// A file protected here (it had no protection) is AES-128, and Windows' engine, which shows the pages,
-    /// opens it with its password. (It does not open lopdf's AES-256: checked here too, so the day it does, this
-    /// test says AES-256 can be used.)
+    /// A file protected here (it had no protection) is AES-256 of PDF 2.0, a key of its own each time, and is shown here
+    /// with its password. So are those of other programs, which Windows' engine alone refuses.
     #[test]
     fn p2_a_new_protection_opens_here() {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
-        let bytes = to_bytes(&sample(&["secret page"]), Some("hunter2")).unwrap();
-        let open = load(&bytes, Some("hunter2")).unwrap();
-        assert_eq!((protection(&open).0, protection(&open).1), (4, 4), "AES-128, never RC4");
-        assert!(open.encryption_state.as_ref().unwrap().crypt_filters().values().all(|f| f.method() == b"AESV2"));
-        assert!(crate::render::open(&bytes, Some("hunter2")).is_ok());
-        assert!(matches!(crate::render::open(&bytes, None), Err(crate::render::LoadFail::Password)));
-        let aes256 = protected("aes256", "user", "owner-secret", restricted());
-        assert!(crate::render::open(&aes256, Some("user")).is_err(), "Windows' engine opens AES-256 now: use it for new protections");
+        use crate::render::{LoadFail, open};
+        // (letters of every alphabet can be typed)
+        for pw in ["hunter2", "zażółć gęślą", "パスワード"] {
+            let bytes = to_bytes(&sample(&["secret page"]), Some(pw)).unwrap();
+            let back = load(&bytes, Some(pw)).unwrap();
+            assert_eq!((protection(&back).0, protection(&back).1), (5, 6), "AES-256, revision 6");
+            assert!(back.encryption_state.as_ref().unwrap().crypt_filters().values().all(|f| f.method() == b"AESV3"));
+            assert_eq!(open(&bytes, Some(pw)).unwrap().PageCount().unwrap(), 1);
+            assert!(matches!(open(&bytes, None), Err(LoadFail::Password)));
+            assert!(matches!(open(&bytes, Some("wrong")), Err(LoadFail::Password)));
+            assert!(!bytes.windows(11).any(|w| w == b"secret page"));
+        }
+        let key = |b: &[u8]| load(b, Some("a")).unwrap().encryption_state.unwrap().file_encryption_key().to_vec();
+        let one = || to_bytes(&sample(&["x"]), Some("a")).unwrap();
+        assert_ne!(key(&one()), key(&one()));
+        for kind in ["rc4", "aes128", "aes256"] {
+            let b = protected(kind, "user", "owner-secret", restricted());
+            assert!(open(&b, Some("user")).is_ok() && open(&b, Some("owner-secret")).is_ok(), "{kind}");
+        }
+        // a file that opens without a password but keeps its author's limits
+        assert!(open(&protected("aes256", "", "owner-secret", restricted()), None).is_ok());
     }
 
     #[test]

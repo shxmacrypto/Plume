@@ -3,7 +3,17 @@
 A video editor for Windows, native and drawn by hand (Direct2D) like the rest of Plume. Import clips, pictures and
 music, arrange them on a timeline, add texts and transitions, watch the result and export it, all on this PC.
 FFmpeg does the reading and the encoding (the same copy as Plume Convert, in `%LOCALAPPDATA%\Plume\tools`,
-downloaded once if missing).
+downloaded once if missing: right after Plume Cut is installed from Plume Suite, or the first time it is needed).
+
+## What goes online
+
+Only FFmpeg, once: gyan.dev's FFmpeg 9.1 "essentials" build, pinned in `src/tools.rs` to its GitHub release address
+and its published SHA-256 (checked in memory; a different file is refused and nothing is written). Plume Suite fetches
+it right after you click Install there (it runs `plume-cut.exe --install-tools`, this app's own download; on a metered
+connection only after a second click; an install by PlumeSetup.exe, winget or an update downloads nothing); otherwise
+the app asks for it the first time it needs it. Opened while Plume Suite or another app is fetching it, Plume Cut says
+FFmpeg is on its way and uses it as soon as it is there. Exit codes of `--install-tools`: 0 there, 2 connection, 3 not
+the expected file, 4 disk, 10 missing (`--check`).
 
 ## What it does
 
@@ -21,6 +31,11 @@ downloaded once if missing).
   edit (Ctrl+Z / Ctrl+Y).
 - **Per clip:** speed (0.25× to 4×, the clip keeps the same moment of the video), volume, sound fade in/out,
   opacity, size, position, rotation (handles on the preview), crop, brightness, contrast, saturation.
+- **Photos:** a slow movement over the picture (closer, farther, left, right, up, down). HEIC, AVIF, photos turned by the
+  camera and photos in another colour space are read by Windows; HDR films are brought to ordinary colours.
+- **Voice:** the microphone in the timeline's tools (R) records over the film, from the playhead; the recording is a WAV
+  file beside the project and goes on a sound track, where it was spoken.
+- **Captions:** a `.srt` file comes in as texts, and the texts can be saved as a `.srt`.
 - **Texts:** font, bold, size, colour, box behind the text, position, animation in and out (fade, rise, slide).
 - **Transitions:** cut, crossfade, dip to black, with their length.
 - **Music:** on its own track, optionally lowered under the other sounds.
@@ -31,8 +46,11 @@ downloaded once if missing).
   the graphics card's encoder (NVIDIA, Intel, AMD) with a fallback to the processor; progress, time left, cancel;
   never overwrites a file ("Name.mp4", "Name (2).mp4"…). Exports go to `Videos\Plume Cut` (changeable).
 - **Projects:** `.plumecut` files (JSON) in `Documents\Plume Cut`, media paths saved relative to the project
-  (and absolute as a fallback), saved by themselves a moment after each change.
-- English and French, dark and light, a keyboard sheet (F1 or the keyboard button).
+  (and absolute as a fallback), saved by themselves a moment after each change. A project that cannot be
+  written (read-only folder, drive removed) stays marked unsaved, is tried again, and closing or leaving it asks
+  first (save it elsewhere, or leave without the changes). "Save project as…" is in the menu of the project's name.
+  Files that were moved are found again with "Find…" on one of them: the others are looked for beside it. One window: files opened from Explorer go to it.
+- Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Chinese), dark and light, a keyboard sheet (F1 or the keyboard button).
 
 ## Command line
 
@@ -54,5 +72,6 @@ python apps/cut/tests/e2e.py target/cut/fast/plume-cut.exe --shots target/shots-
 
 The end-to-end test makes its own media with FFmpeg's test sources, opens the window without focus and without
 sound (`PLUME_CUT_MUTE`, `PLUME_CUT_NOACTIVATE`), drives it through the test socket (`PLUME_CUT_TEST_PORT`, only in
-a `test-hook` build), exports 9:16, 16:9 and 1:1 (H.265, graphics card) and checks the files with ffprobe.
-Other test variables: `PLUME_CUT_DIR` (settings), `PLUME_CUT_PROJECTS`, `PLUME_CUT_OUT`, `PLUME_TOOLS_DIR`.
+a `test-hook` build), exports 9:16 and 16:9 (H.264, processor) and 1:1 (H.265, graphics card) and checks the files with ffprobe.
+Other test variables: `PLUME_CUT_DIR` (settings), `PLUME_CUT_PROJECTS`, `PLUME_CUT_OUT`, `PLUME_TOOLS_DIR`,
+`PLUME_TEST_FFMPEG_URL` and `PLUME_TEST_FFMPEG_SHA256` (a local server's archive, test build only).

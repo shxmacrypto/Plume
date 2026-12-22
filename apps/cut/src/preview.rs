@@ -12,10 +12,10 @@
 
 use crate::{
     export,
-    ffmpeg::{self, Frame},
-    model::{Id, Project},
+    ffmpeg::{self, Frame, fit_box},
+    model::{Id, MediaKind, Project, TrackKind},
     render::{self, Target},
-    tools,
+    source, tools,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -166,6 +166,17 @@ impl Cache {
     }
 }
 
+/// A picture that stands for a project: a frame of the first video or photo of its main track (else of another one).
+pub fn cover(p: &Project) -> Option<Frame> {
+    let tracks = p.tracks.iter().filter(|t| t.kind == TrackKind::Video).chain(p.tracks.iter().filter(|t| t.kind == TrackKind::Overlay));
+    let (clip, m) = tracks.flat_map(|t| &t.clips).find_map(|c| p.media_of(c).filter(|m| m.visual() && !m.missing).map(|m| (c, m)))?;
+    let secs = if m.kind == MediaKind::Image { 0.0 } else { (clip.src_in + clip.src_len(p.fps()) / 3.0).min(m.duration * 0.95) };
+    let _ = source::look(&m.path);
+    let (mw, mh) = m.size();
+    let (w, h) = fit_box(mw, mh, 480);
+    ffmpeg::grab(&m.path, secs, w, h)
+}
+
 /// Brightness, contrast and saturation on a BGRA picture (the preview's version of FFmpeg's `eq`).
 pub fn adjust(f: &Frame, brightness: f64, contrast: f64, saturation: f64) -> Frame {
     let (b, c, s) = (brightness as f32, contrast as f32, saturation as f32);
@@ -193,6 +204,8 @@ pub struct Player {
     pub from: i64,
     fps: f64,
     started: Instant,
+    /// Seconds played before `started` (the speakers stopped on the way: the pictures go on from there).
+    before: f64,
     frames: Receiver<Frame>,
     video: Arc<Mutex<Option<Child>>>,
     sound: Option<Sound>,
@@ -202,15 +215,17 @@ pub struct Player {
     dirs: Vec<PathBuf>,
     /// The end of what plays (frames from `from`).
     pub len: i64,
+    /// The edit goes on after that (`render::play_to`).
+    pub more: bool,
 }
 
 impl Player {
     /// `w` × `h`: the preview's size. None when FFmpeg cannot start.
     pub fn start(p: &Project, from: i64, w: u32, h: u32, muted: bool) -> Option<Player> {
-        let end = p.duration();
-        if from >= end {
+        if from >= p.duration() {
             return None;
         }
+        let end = render::play_to(p, from);
         let plan = render::plan_play(p, from, w, h, &Target::Frames);
         let dir = export::prepare(&plan, "play").ok()?;
         let mut child = spawn(&plan.args, &dir)?;
@@ -236,7 +251,20 @@ impl Player {
                 Sound::start(&plan.args, &d)
             })
         };
-        Some(Player { from, fps: p.fps(), started: Instant::now(), frames: rx, video, sound, next: 0, current: None, dirs, len: end - from })
+        Some(Player {
+            from,
+            fps: p.fps(),
+            started: Instant::now(),
+            frames: rx,
+            video,
+            sound,
+            next: 0,
+            current: None,
+            dirs,
+            len: end - from,
+            before: 0.0,
+            more: end < p.duration(),
+        })
     }
 
     /// Frames played since the start (the sound's clock when there is sound).
@@ -244,13 +272,20 @@ impl Player {
         let secs = match &self.sound {
             Some(s) if s.started() => s.seconds(),
             Some(_) => 0.0,
-            None => self.started.elapsed().as_secs_f64(),
+            None => self.before + self.started.elapsed().as_secs_f64(),
         };
-        (secs * self.fps) as i64
+        // (a hair more: the sound may end a sample before its last frame does, and playing would never end)
+        (secs * self.fps + 0.01) as i64
     }
 
     /// Takes the pictures due by now. Returns the timeline frame shown, and whether the end is reached.
     pub fn tick(&mut self) -> (i64, bool) {
+        // no speakers (none plugged in, unplugged on the way, taken by another program): the PC's clock goes on alone
+        if let Some(s) = self.sound.take_if(|s| s.failed()) {
+            self.before = s.seconds();
+            self.started = Instant::now();
+            s.stop();
+        }
         let due = self.elapsed();
         while self.next <= due {
             match self.frames.try_recv() {
@@ -292,6 +327,8 @@ struct Sound {
     /// Bytes the speakers have played.
     played: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
+    /// The speakers cannot be used (any more).
+    failed: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -302,13 +339,19 @@ impl Sound {
         let stop = Arc::new(AtomicBool::new(false));
         let played = Arc::new(AtomicU64::new(0));
         let running = Arc::new(AtomicBool::new(false));
-        let (s, p, r) = (stop.clone(), played.clone(), running.clone());
+        let failed = Arc::new(AtomicBool::new(false));
+        let (s, p, r, f) = (stop.clone(), played.clone(), running.clone(), failed.clone());
         let thread = std::thread::spawn(move || {
-            wave::play(out, &s, &p, &r);
+            if wave::play(out, &s, &p, &r).is_none() {
+                f.store(true, Ordering::Relaxed);
+            }
             let _ = child.kill();
             let _ = child.wait();
         });
-        Some(Sound { stop, played, running, thread: Some(thread) })
+        Some(Sound { stop, played, running, failed, thread: Some(thread) })
+    }
+    fn failed(&self) -> bool {
+        self.failed.load(Ordering::Relaxed)
     }
     fn started(&self) -> bool {
         self.running.load(Ordering::Relaxed)
@@ -328,6 +371,7 @@ mod wave {
     use std::{
         io::Read,
         sync::atomic::{AtomicBool, AtomicU64, Ordering},
+        time::{Duration, Instant},
     };
     use windows::Win32::Media::{
         Audio::{
@@ -341,7 +385,11 @@ mod wave {
     /// 50 ms of 48 kHz stereo 16-bit.
     const CHUNK: usize = 48_000 * 4 / 20;
 
-    pub fn play(mut src: impl Read, stop: &AtomicBool, played: &AtomicU64, running: &AtomicBool) {
+    /// A buffer of 50 ms not given back after this long: the device is gone.
+    const STUCK: Duration = Duration::from_secs(2);
+
+    /// Plays until `stop`. None: the speakers could not be opened, or stopped answering.
+    pub fn play(mut src: impl Read, stop: &AtomicBool, played: &AtomicU64, running: &AtomicBool) -> Option<()> {
         let fmt = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
             nChannels: 2,
@@ -353,21 +401,31 @@ mod wave {
         };
         let mut h = HWAVEOUT::default();
         if unsafe { waveOutOpen(Some(&mut h), WAVE_MAPPER, &fmt, None, None, CALLBACK_NULL) } != 0 {
-            return;
+            return None;
         }
         let mut bufs: Vec<Vec<u8>> = (0..BUFS).map(|_| vec![0u8; CHUNK]).collect();
         let mut hdrs: Vec<WAVEHDR> = (0..BUFS).map(|_| WAVEHDR::default()).collect();
         let mut busy = [false; BUFS];
         let size = std::mem::size_of::<WAVEHDR>() as u32;
         let mut ended = false;
+        let mut alive = Some(());
+        let mut moved = (0u64, Instant::now());
         while !stop.load(Ordering::Relaxed) {
             let mut t = MMTIME { wType: TIME_BYTES, ..Default::default() };
             if unsafe { waveOutGetPosition(h, &mut t, std::mem::size_of::<MMTIME>() as u32) } == 0 {
                 let cb = unsafe { t.u.cb } as u64;
+                if cb != moved.0 {
+                    moved = (cb, Instant::now());
+                }
                 if cb > 0 {
                     running.store(true, Ordering::Relaxed);
                 }
                 played.store(cb, Ordering::Relaxed);
+            }
+            let all_done = busy.iter().enumerate().all(|(i, b)| !b || hdrs[i].dwFlags & WHDR_DONE != 0);
+            if !all_done && moved.1.elapsed() > STUCK {
+                alive = None;
+                break;
             }
             let free = (0..BUFS).find(|&i| !busy[i] || hdrs[i].dwFlags & WHDR_DONE != 0);
             match free {
@@ -389,15 +447,22 @@ mod wave {
                         continue;
                     }
                     hdrs[i] = WAVEHDR { lpData: windows::core::PSTR(bufs[i].as_mut_ptr()), dwBufferLength: n as u32, ..Default::default() };
-                    unsafe {
+                    let r = unsafe {
                         waveOutPrepareHeader(h, &mut hdrs[i], size);
-                        waveOutWrite(h, &mut hdrs[i], size);
+                        waveOutWrite(h, &mut hdrs[i], size)
+                    };
+                    if r != 0 {
+                        // (prepared, not queued)
+                        unsafe { waveOutUnprepareHeader(h, &mut hdrs[i], size) };
+                        alive = None;
+                        break;
                     }
                     busy[i] = true;
+                    moved.1 = Instant::now();
                 }
                 _ => std::thread::sleep(std::time::Duration::from_millis(5)),
             }
-            if ended && busy.iter().enumerate().all(|(i, b)| !b || hdrs[i].dwFlags & WHDR_DONE != 0) {
+            if ended && all_done {
                 // keep the clock running past the end of the sound (the pictures may go on)
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
@@ -411,6 +476,7 @@ mod wave {
             }
             waveOutClose(h);
         }
+        alive
     }
 }
 
@@ -449,6 +515,42 @@ mod tests {
         // a new project (or frame) forgets the failures
         c.clear();
         assert_eq!(c.ask_for(vec![(k, path)]).len(), 1);
+    }
+
+    /// K1: without speakers (or when they are lost on the way), the pictures go on with the PC's clock, from where the
+    /// sound stopped.
+    #[test]
+    fn the_pictures_go_on_when_the_speakers_cannot_be_used() {
+        let sound = |failed| Sound {
+            stop: Arc::default(),
+            played: Arc::new(AtomicU64::new(48_000 * 4 * 2)),
+            running: Arc::new(AtomicBool::new(true)),
+            failed: Arc::new(AtomicBool::new(failed)),
+            thread: None,
+        };
+        let (_tx, frames) = sync_channel(1);
+        let mut p = Player {
+            from: 10,
+            fps: 30.0,
+            started: Instant::now() - std::time::Duration::from_secs(5),
+            before: 0.0,
+            frames,
+            video: Arc::default(),
+            sound: Some(sound(false)),
+            next: 0,
+            current: None,
+            dirs: Vec::new(),
+            len: 63,
+            more: false,
+        };
+        assert_eq!((p.elapsed(), p.tick().1), (60, false), "the sound's clock");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(p.elapsed(), 60, "it stands still with the sound");
+        p.sound = Some(sound(true));
+        assert!(!p.tick().1);
+        assert!((60..63).contains(&p.elapsed()), "two seconds were played: {}", p.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(p.tick().1, "it went on to the end");
     }
 
     #[test]

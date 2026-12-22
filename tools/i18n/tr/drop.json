@@ -81,5 +81,15 @@
 "79": "{} tek klasör olarak gönderilemeyecek kadar büyük. Bunun yerine içindeki klasörleri gönderin.",
 "80": "{} içindeki bazı öğeler dışarıda kaldı: bağlantılar veya okunamayan dosyalar.",
 "81": "{} okunamıyor",
-"82": "Bir seferde en çok {} dosya sunulabilir. Dışarıda kalanlar: {}. Bunun yerine klasörlerini gönderin."
+"82": "Bir seferde en çok {} dosya sunulabilir. Dışarıda kalanlar: {}. Bunun yerine klasörlerini gönderin.",
+"83": "Telefonlarınıza 1 dosya sunuldu",
+"84": "Telefonlarınıza {} dosya sunuldu",
+"85": "Windows Güvenlik Duvarı sorarsa özel ağlara izin verin.",
+"86": "veya kopyalanan dosyaları Ctrl+V ile yapıştırın",
+"87": "Alınıyor, gönderen: {}",
+"88": "{} dosya alındı",
+"89": "Yeniden gönder",
+"90": "Geçmişten kaldır",
+"91": "{} geri gelene kadar bekleniyor",
+"92": "{} kaydedilemiyor: alınan dosyalar klasörü açılamıyor"
 }

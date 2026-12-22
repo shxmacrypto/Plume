@@ -1,0 +1,14 @@
+{
+  "name": "plume-snap-share",
+  "private": true,
+  "type": "module",
+  "description": "Plume Snap sharing: a photo or a video behind a link for 7 days (Cloudflare Worker, Free plan only).",
+  "scripts": {
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8797",
+    "test": "node --test test/limits.test.mjs test/page.test.mjs && node test/share.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.45.0"
+  }
+}

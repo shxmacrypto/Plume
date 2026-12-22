@@ -13,6 +13,118 @@ pub fn dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Plume").join("Notepad")
 }
 
+/// The data folder this Plume Notepad works in: no other one uses it as long as this lives.
+pub struct Held {
+    pub dir: PathBuf,
+    _lock: Option<std::fs::File>,
+}
+
+/// A file held open in `dir`, that no other process can open meanwhile. Ok(None): it cannot be made at all (a folder
+/// nothing can be written in), so nobody else has it either. Err: another one has it.
+fn lock(dir: &Path, tries: u32) -> Result<Option<std::fs::File>, ()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARING_VIOLATION: i32 = 32;
+    let _ = std::fs::create_dir_all(dir);
+    for n in 0.. {
+        // (the system closes it if the program crashes; the file itself stays, empty)
+        match std::fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(dir.join("in-use")) {
+            Ok(f) => return Ok(Some(f)),
+            Err(e) if e.raw_os_error() != Some(SHARING_VIOLATION) => return Ok(None),
+            Err(_) if n + 1 >= tries => return Err(()),
+            // (one that is quitting, or an antivirus looking at the file)
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+    Err(())
+}
+
+/// Two Plume Notepads at once (one as administrator, one not: neither sees nor can call the other) must not write over
+/// each other's tabs: the first one has the folder, the next one `second` in it, then `second-3`…
+/// `tries`: how many times to try for the first one, 0.1 s apart (one that is quitting lets it go in a moment).
+pub fn hold(main: &Path, tries: u32) -> Held {
+    if let Ok(f) = lock(main, tries) {
+        return Held { dir: main.to_path_buf(), _lock: f };
+    }
+    for n in 2..50 {
+        let dir = main.join(if n == 2 { "second".to_string() } else { format!("second-{n}") });
+        if let Ok(f) = lock(&dir, 1) {
+            return Held { dir, _lock: f };
+        }
+    }
+    Held { dir: main.join(format!("second-{}", std::process::id())), _lock: None }
+}
+
+/// What a second Plume Notepad left in its own folder (texts not saved in a file, pads) comes back in the main one's, so
+/// nothing waits there unseen. Only what was written here is removed there. How many texts and pads came.
+pub fn adopt(main: &Path) -> usize {
+    let Ok(list) = std::fs::read_dir(main) else { return 0 };
+    let mut dirs: Vec<PathBuf> = list.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("second")).map(|e| e.path()).collect();
+    dirs.sort();
+    let mut came = 0;
+    for dir in dirs {
+        // (one that still runs keeps its own)
+        if let Ok(_lock) = lock(&dir, 1) {
+            came += adopt_tabs(main, &dir) + adopt_pads(main, &dir);
+        }
+    }
+    came
+}
+
+fn adopt_tabs(main: &Path, from: &Path) -> usize {
+    if backup_ids(from).is_empty() {
+        return 0;
+    }
+    let mut mine = match read_patiently(&main.join("session.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Session::default(),
+        // (not readable: the start that follows deals with it; these wait for the next one)
+        r => match r.ok().and_then(|b| serde_json::from_slice::<Session>(&b).ok()) {
+            Some(s) => s,
+            None => return 0,
+        },
+    };
+    let theirs = open_session(from);
+    let lost = theirs.orphans.iter().map(|&id| TabInfo { id, unsaved: true, ..Default::default() });
+    let next = mine.tabs.iter().map(|t| t.id).chain(backup_ids(main)).max().unwrap_or(0) + 1;
+    let mut done = Vec::new();
+    for t in theirs.session.tabs.iter().filter(|t| t.unsaved).cloned().chain(lost) {
+        let id = next + done.len() as u64;
+        // ("Untitled 2": a number nobody has here)
+        let number = if t.path.is_some() { 0 } else { (1..).find(|n| mine.tabs.iter().all(|m| m.path.is_some() || m.number != *n)).unwrap_or(1) };
+        if read_backup(from, t.id).is_some_and(|text| write_backup(main, id, &text)) {
+            done.push((t.id, id));
+            mine.tabs.push(TabInfo { id, number, ..t });
+        }
+    }
+    if done.is_empty() || !mine.save(main) {
+        done.iter().for_each(|&(_, id)| drop_backup(main, id));
+        return 0;
+    }
+    done.iter().for_each(|&(id, _)| drop_backup(from, id));
+    let mut left = theirs.session;
+    left.tabs.retain(|t| !done.iter().any(|d| d.0 == t.id));
+    left.save(from);
+    done.len()
+}
+
+fn adopt_pads(main: &Path, from: &Path) -> usize {
+    let theirs = Pads::load(from).list;
+    if theirs.is_empty() {
+        return 0;
+    }
+    let mut mine = Pads::load(main);
+    if mine.held {
+        return 0;
+    }
+    let mut n = 0;
+    for p in theirs.into_iter().filter(|p| !p.text.is_empty()) {
+        let id = mine.next_id.max(1);
+        mine.next_id = id + 1;
+        mine.list.push(Pad { id, ..p });
+        n += 1;
+    }
+    if (n == 0 || mine.save(main)) && std::fs::remove_file(from.join("pads.json")).is_ok() { n } else { 0 }
+}
+
 /// Writes a file whole or not at all (a temporary file renamed over it).
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool {
     write_atomic_with(path, bytes, std::fs::File::sync_all)
@@ -56,6 +168,49 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
     Some(Stamp { len: m.len(), time: u64::try_from(t.as_nanos() / 100).unwrap_or(u64::MAX) })
 }
 
+/// What Windows says of a file one wants to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum There {
+    Yes,
+    /// Its folder is there, not the file.
+    No,
+    /// Nothing can be said: a drive or a server that is not there, a folder one may not read.
+    Unknown,
+}
+
+pub fn there(path: &Path) -> There {
+    const FILE_NOT_FOUND: i32 = 2;
+    const PATH_NOT_FOUND: i32 = 3;
+    let code = |p: &Path| std::fs::metadata(p).err().map(|e| e.raw_os_error().unwrap_or(-1));
+    match code(path) {
+        None => There::Yes,
+        Some(FILE_NOT_FOUND) => There::No,
+        // its folder is not there: gone too if the drive is
+        Some(PATH_NOT_FOUND) if path.ancestors().last().is_some_and(|root| root != path && code(root).is_none()) => There::No,
+        Some(_) => There::Unknown,
+    }
+}
+
+/// The same, given up after `ms`: a server that does not answer can take most of a minute, and the window waits.
+pub fn there_within(path: &Path, ms: u64) -> There {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let p = path.to_path_buf();
+    std::thread::spawn(move || tx.send(there(&p)));
+    rx.recv_timeout(std::time::Duration::from_millis(ms)).unwrap_or(There::Unknown)
+}
+
+/// How many names the file has on its disk (hard links): 1 for nearly every file.
+fn names(path: &Path) -> u32 {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
+    };
+    let mut i = BY_HANDLE_FILE_INFORMATION::default();
+    let ok = std::fs::File::open(path).is_ok_and(|f| unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut i) }.is_ok());
+    if ok { i.nNumberOfLinks } else { 1 }
+}
+
 /// Writes a document the user saves.
 pub fn save_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     save_file_with(path, bytes, std::io::Write::write_all)
@@ -93,7 +248,8 @@ fn replace_with(path: &Path, tmp: &Path) -> std::io::Result<()> {
 /// The text goes to a new file beside the original first; only once it is whole on disk does it take the
 /// original's place. A failure before that leaves the original untouched. Writing into the original itself is
 /// the last resort, for a file Windows will not replace (held open by another program, a folder where no new
-/// file can be made).
+/// file can be made), and the only way for a file that has several names (hard links) or is reached through a link:
+/// a new file in its place would leave the other names with the old text.
 fn save_file_with(path: &Path, bytes: &[u8], write: impl Fn(&mut std::fs::File, &[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
     let mut made = None;
     for n in 0..100 {
@@ -120,7 +276,14 @@ fn save_file_with(path: &Path, bytes: &[u8], write: impl Fn(&mut std::fs::File, 
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    let placed = if path.exists() { replace_with(path, &tmp) } else { std::fs::rename(&tmp, path) };
+    let linked = names(path) > 1 || std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    let placed = if linked {
+        Err(std::io::Error::other("several names"))
+    } else if path.exists() {
+        replace_with(path, &tmp)
+    } else {
+        std::fs::rename(&tmp, path)
+    };
     if placed.is_ok() {
         return Ok(());
     }
@@ -150,17 +313,48 @@ pub struct Settings {
     /// "mono" or "sans".
     pub font: String,
     pub status: bool,
+    /// Wrong words are underlined.
+    pub spell: bool,
     /// The window's place: x, y, w, h, maximized.
     pub placement: Option<(i32, i32, i32, i32, bool)>,
+    /// The files opened or saved last, the newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<PathBuf>,
 }
+
+/// How many recent files are kept.
+const RECENT: usize = 12;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), lang: "system".into(), wrap: true, numbers: false, zoom: 1.0, font: "mono".into(), status: true, placement: None }
+        Settings {
+            theme: "system".into(),
+            lang: "system".into(),
+            wrap: true,
+            numbers: false,
+            zoom: 1.0,
+            font: "mono".into(),
+            status: true,
+            spell: true,
+            placement: None,
+            recent: Vec::new(),
+        }
     }
 }
 
 impl Settings {
+    /// A file was opened or saved: first of the recent ones. False if it already was.
+    pub fn used(&mut self, path: &Path) -> bool {
+        let same = |p: &PathBuf| p.as_os_str().eq_ignore_ascii_case(path.as_os_str());
+        if self.recent.first().is_some_and(same) {
+            return false;
+        }
+        self.recent.retain(|p| !same(p));
+        self.recent.insert(0, path.to_path_buf());
+        self.recent.truncate(RECENT);
+        true
+    }
+
     pub fn load(dir: &Path) -> Settings {
         let mut s: Settings = load(&dir.join("settings.json"));
         s.zoom = s.zoom.clamp(0.5, 4.0);
@@ -189,7 +383,20 @@ pub struct TabInfo {
     pub no_bom: bool,
     /// The file as the tab last read or wrote it (to see that another program changed it since).
     pub disk: Option<Stamp>,
+    /// The file was not there when the tab was opened with its name.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
+    /// How many starts in a row its drive or its server was not there.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub away: u32,
 }
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A saved tab whose drive is not there is kept in the list this many starts, then forgotten.
+pub const AWAY_MAX: u32 = 30;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -391,6 +598,22 @@ mod tests {
     /// A power cut just after the rename must not find an empty session.json (or pads, settings, backup): the new
     /// bytes reach the disk while they are still in the temporary file, before it takes the old file's place.
     #[test]
+    fn recent_files() {
+        let mut s = Settings::default();
+        assert!(s.used(Path::new(r"C:\a.txt")) && s.used(Path::new(r"C:\b.txt")));
+        assert!(!s.used(Path::new(r"C:\B.TXT")), "already the last one");
+        assert!(s.used(Path::new(r"c:\A.txt")));
+        assert_eq!(s.recent, [PathBuf::from(r"c:\A.txt"), PathBuf::from(r"C:\b.txt")]);
+        for i in 0..40 {
+            s.used(&PathBuf::from(format!(r"C:\{i}.txt")));
+        }
+        assert_eq!(s.recent.len(), RECENT);
+        // settings of an older version have none; none is not written
+        let old: Settings = serde_json::from_str(r#"{"theme":"dark","zoom":1.2}"#).unwrap();
+        assert!(old.recent.is_empty() && !serde_json::to_string(&old).unwrap().contains("recent"));
+    }
+
+    #[test]
     fn write_atomic_flushes_before_the_rename() {
         let d = tmp("flush");
         std::fs::create_dir_all(&d).unwrap();
@@ -438,6 +661,103 @@ mod tests {
         sweep_backups(&d, &[3]);
         assert!(read_backup(&d, 9).is_none());
         assert!(read_backup(&d, 3).is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// NOTE-1: a second Plume Notepad (as administrator, or not) never works in the folder the first one has.
+    #[test]
+    fn two_at_once_have_each_their_folder() {
+        let d = tmp("hold");
+        let first = hold(&d, 2);
+        assert_eq!(first.dir, d);
+        let second = hold(&d, 2);
+        assert_eq!(second.dir, d.join("second"));
+        let third = hold(&d, 2);
+        assert_eq!(third.dir, d.join("second-3"));
+        // what the second one leaves is not taken while it runs, and comes back once it has quit
+        assert!(write_backup(&second.dir, 1, "written as administrator"));
+        let tabs =
+            vec![TabInfo { id: 1, unsaved: true, number: 1, ..Default::default() }, TabInfo { id: 2, path: Some("C:\\x.txt".into()), ..Default::default() }];
+        assert!(Session { tabs, active: 0 }.save(&second.dir));
+        let mut p = Pads::default();
+        p.list.push(Pad { id: 1, text: "a pad".into(), ..Default::default() });
+        assert!(p.save(&second.dir));
+        assert!(write_backup(&d, 1, "mine"));
+        assert!(Session { tabs: vec![TabInfo { id: 1, unsaved: true, number: 1, ..Default::default() }], active: 0 }.save(&d));
+        assert_eq!(adopt(&d), 0);
+        drop(second);
+        assert_eq!(adopt(&d), 2);
+        let s = open_session(&d).session;
+        assert_eq!(s.tabs.iter().map(|t| (t.id, t.number)).collect::<Vec<_>>(), [(1, 1), (2, 2)]);
+        assert_eq!((read_backup(&d, 1).as_deref(), read_backup(&d, 2).as_deref()), (Some("mine"), Some("written as administrator")));
+        assert_eq!(Pads::load(&d).list[0].text, "a pad");
+        // once
+        assert_eq!(adopt(&d), 0);
+        assert_eq!((backup_ids(&d), backup_ids(&d.join("second"))), (vec![1, 2], vec![]));
+        // the first one quits: its folder is free again
+        drop(first);
+        assert_eq!(hold(&d, 2).dir, d);
+        drop(third);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The texts of a second Plume Notepad stay where they are when they cannot be written here.
+    #[test]
+    fn nothing_is_taken_from_the_second_folder_when_the_disk_is_full() {
+        let d = tmp("adoptfull");
+        let second = d.join("second");
+        assert!(write_backup(&second, 1, "draft"));
+        assert!(Session { tabs: vec![TabInfo { id: 1, unsaved: true, ..Default::default() }], active: 0 }.save(&second));
+        std::fs::write(d.join("tabs"), "a file where the folder goes").unwrap();
+        assert_eq!(adopt(&d), 0);
+        assert_eq!(read_backup(&second, 1).as_deref(), Some("draft"));
+        std::fs::remove_file(d.join("tabs")).unwrap();
+        // its list could not be read: its texts come back all the same
+        std::fs::write(second.join("session.json"), "{\"tabs\": [").unwrap();
+        assert_eq!(adopt(&d), 1);
+        assert_eq!(open_session(&d).session.tabs.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// NOTE-10, NOTE-11: "not there" is said only of a file whose drive answers.
+    #[test]
+    fn a_missing_file_and_a_missing_drive_are_told_apart() {
+        let d = tmp("there");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.txt"), "x").unwrap();
+        assert_eq!(there(&d.join("a.txt")), There::Yes);
+        assert_eq!(there(&d.join("b.txt")), There::No);
+        assert_eq!(there(&d.join("no folder").join("b.txt")), There::No);
+        let free = (b'D'..=b'Z').rev().map(|c| format!("{}:\\", c as char)).find(|r| std::fs::metadata(r).is_err()).expect("a drive letter not used");
+        assert_eq!(there(&Path::new(&free).join("notes").join("a.txt")), There::Unknown);
+        assert_eq!(there(&Path::new(&free).join("a.txt")), There::Unknown);
+        assert_eq!(there_within(&d.join("a.txt"), 5000), There::Yes);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// NOTE-12: a file that has two names keeps both on the same text.
+    #[test]
+    fn a_file_with_two_names_stays_one_file() {
+        let d = tmp("links");
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.txt"), d.join("b.txt"));
+        std::fs::write(&a, "the old text, longer").unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        assert_eq!((names(&a), names(&d.join("none"))), (2, 1));
+        save_file(&a, b"new").unwrap();
+        assert_eq!((std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap()), (b"new".to_vec(), b"new".to_vec()));
+        assert_eq!(names(&b), 2);
+        // through a symbolic link (Windows lets an ordinary account make one only in developer mode)
+        let l = d.join("link.txt");
+        if std::os::windows::fs::symlink_file(&a, &l).is_ok() {
+            save_file(&l, b"by the link").unwrap();
+            assert_eq!(std::fs::read(&b).unwrap(), b"by the link");
+            assert!(std::fs::symlink_metadata(&l).unwrap().file_type().is_symlink());
+            std::fs::remove_file(&l).unwrap();
+        } else {
+            println!("no symbolic link could be made here");
+        }
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "a temporary file was left behind");
         let _ = std::fs::remove_dir_all(&d);
     }
 

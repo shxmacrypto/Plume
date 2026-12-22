@@ -8,6 +8,7 @@ mod props;
 mod timeline;
 
 use crate::{
+    captions,
     export::{self, Spec},
     ffmpeg::{self, Ctl, Frame},
     i18n::tr,
@@ -16,7 +17,8 @@ use crate::{
     project,
     render::Codec,
     settings::Settings,
-    tools,
+    source, tools,
+    voice::{Recorder, Take},
 };
 use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window};
 use std::{
@@ -30,7 +32,7 @@ use std::{
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
-pub const TOP_H: f32 = 52.0;
+pub const TOP_H: f32 = plume_ui::parts::TITLE_H;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -45,6 +47,10 @@ pub enum Dialog {
     Settings,
     /// "Remove this track?" for a track holding clips (its id).
     RemoveTrack(Id),
+    /// The project could not be written: save it elsewhere, leave without it, or stay (`App::then`).
+    Unsaved,
+    /// Closing while an export runs: go on with it, or stop it.
+    Exporting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +124,8 @@ pub enum Hit {
     Media(Id),
     MediaAdd(Id),
     MediaMusic(Id),
+    /// Shows where a file that was not found is now.
+    MediaFind(Id),
     TextPreset(usize),
     TransPreset(usize),
     InstallTools,
@@ -130,6 +138,9 @@ pub enum Hit {
     Aspect,
     // properties
     Slider(Prop),
+    /// The number of a slider (a click types another), and the arrow back to its usual value.
+    Value(Prop),
+    Reset(Prop),
     Chip(&'static str, usize),
     Toggle(&'static str),
     Swatch(&'static str, usize),
@@ -150,16 +161,38 @@ pub enum Hit {
     TrimL(Id),
     TrimR(Id),
     TransMark(Id),
+    /// The name of the project, in the title bar: opens its menu; an entry of it.
+    Project,
+    ProjectMenu(&'static str),
+    /// An entry of the menu of a clip (right click).
+    ClipMenu(&'static str),
     // dialogs
     DialogBg,
     DialogCard,
     Toast,
 }
 
+/// The menu open over the window, and what it opened under.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Menu {
+    /// The languages: the line under the mouse or the arrow keys.
+    Lang(usize),
+    /// The shape of the frame.
+    Aspect(Rect),
+    /// The tracks: the track it was opened on (None: from the tools).
+    Track(Option<Id>, Rect),
+    /// What can be done with the clips selected.
+    Clip(Pt),
+    /// The project: save it elsewhere, its captions.
+    Project(Rect),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tools {
     Ready,
     Missing,
+    /// Another program is fetching it (Plume Suite, right after it installed this app): it will be there soon.
+    Coming,
     /// Download progress, 0..1.
     Installing(f32),
     Failed(String),
@@ -171,6 +204,33 @@ pub enum ExportState {
     Running { frac: f64, note: String, started: Instant },
     Done { path: PathBuf, size: u64 },
     Failed(String),
+}
+
+/// What was asked for when the project could not be saved: done once the question is answered (`Dialog::Unsaved`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Then {
+    Close,
+    Home,
+    New,
+    Open(PathBuf),
+    /// A command line (files from File Explorer, another program).
+    Args(String),
+}
+
+/// One autosave of `p` into `file`: written, `dirty` cleared; not written, it stays changed (tried again a moment
+/// later). What to tell the person comes back: the failure once (`failed` remembers it was said), then "Saved" when it
+/// works again.
+pub fn autosave(p: &Project, file: &Path, dirty: &mut Option<Instant>, failed: &mut bool) -> Option<String> {
+    match project::save(p, file) {
+        Ok(()) => {
+            *dirty = None;
+            std::mem::take(failed).then(|| tr("Saved").to_string())
+        }
+        Err(e) => {
+            *dirty = Some(Instant::now());
+            (!std::mem::replace(failed, true)).then(|| crate::i18n::fill(tr("Could not save: {a}"), &[&e.to_string()]))
+        }
+    }
 }
 
 /// What the mouse is doing after a press.
@@ -189,14 +249,12 @@ pub enum Drag {
 /// Plume Cut's colours: the suite's (plume_ui::Theme), with the magenta of its icon.
 #[derive(Clone)]
 pub struct Pal {
-    pub dark: bool,
+    /// What the shared controls draw with.
+    pub skin: plume_ui::Theme,
     pub bg: Color,
     pub card: Color,
-    pub solid: Color,
     pub solid2: Color,
     pub fill: Color,
-    pub fill2: Color,
-    pub hover: Color,
     pub line: Color,
     pub ring: Color,
     pub t1: Color,
@@ -204,25 +262,19 @@ pub struct Pal {
     pub t3: Color,
     pub t4: Color,
     pub accent: Color,
-    pub on_accent: Color,
     pub green: Color,
     pub red: Color,
     pub orange: Color,
-    pub close_hover: Color,
 }
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
         let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(if dark { Color::hex(0xee3fa6) } else { Color::hex(0xc2187e) })));
         Pal {
-            dark,
             bg: t.bg,
             card: t.card,
-            solid: t.solid,
             solid2: t.solid2,
             fill: t.fill,
-            fill2: t.fill2,
-            hover: t.hover,
             line: t.sep,
             ring: t.ring,
             t1: t.t1,
@@ -230,11 +282,10 @@ impl Pal {
             t3: t.t3,
             t4: t.t4,
             accent: t.accent,
-            on_accent: Color::hex(0xffffff),
             green: t.green,
             red: t.red,
             orange: t.orange,
-            close_hover: t.close_hover,
+            skin: t,
         }
     }
 }
@@ -306,16 +357,31 @@ pub struct App {
     pub trim_left: bool,
     /// Typing in a field since this id was set: one undo step for it all.
     pub typing: Option<Id>,
-    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
-    pub lang_menu: Option<usize>,
-    pub lang_scroll: f32,
-    /// The Language row and the open list, as last drawn.
+    pub menu: Option<Menu>,
+    /// The Language drop-down, as last drawn.
     pub lang_at: Rect,
-    pub lang_box: Rect,
-    /// The menu of tracks, when open: the track it was opened on (None: from the tools) and what it opened under.
-    pub track_menu: Option<(Option<Id>, Rect)>,
+    /// Clips copied (with their tracks), to paste in this project.
+    pub clipboard: Vec<(Id, TrackKind, model::Clip)>,
+    /// The slider whose value is being typed.
+    pub value_prop: Option<Prop>,
+    /// Pictures of the recent projects (None: asked for, or there is none).
+    pub covers: HashMap<PathBuf, Option<Arc<Frame>>>,
+    /// Small pictures as bitmaps of the window's surface (its identity first).
+    pub bitmaps: (usize, HashMap<u64, windows::Win32::Graphics::Direct2D::ID2D1Bitmap>),
+    /// The last save failed (said once; said again when it works).
+    pub save_failed: bool,
+    /// What waits for the answer to `Dialog::Unsaved`.
+    pub then: Option<Then>,
+    /// The window may close: the project is saved, or the person chose to leave it.
+    pub closing: bool,
     /// The height of the timeline's rows as last drawn (to bring a new track into sight).
     pub tl_rows_h: f32,
+    /// Where the texts of the frame shown were drawn.
+    pub text_boxes: Vec<(Id, Rect)>,
+    /// The voice being recorded.
+    pub voice: Option<Take>,
+    /// The person chose to stop the export and close.
+    pub stop_export: bool,
 }
 
 /// The choices of the Language setting: Like Windows, then every language of Plume under its own name (code, label).
@@ -328,9 +394,6 @@ pub fn lang_index(code: &str) -> usize {
     let l = plume_ui::lang::Lang::parse(code);
     plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
 }
-
-/// The height of a line of the language list.
-pub const LANG_ROW: f32 = 32.0;
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
@@ -427,12 +490,19 @@ impl App {
             recents: HashMap::new(),
             trim_left: false,
             typing: None,
-            lang_menu: None,
-            lang_scroll: 0.0,
+            menu: None,
             lang_at: Rect::default(),
-            lang_box: Rect::default(),
-            track_menu: None,
+            clipboard: Vec::new(),
+            value_prop: None,
+            covers: HashMap::new(),
+            bitmaps: (0, HashMap::new()),
+            save_failed: false,
+            then: None,
+            closing: false,
             tl_rows_h: 0.0,
+            text_boxes: Vec::new(),
+            voice: None,
+            stop_export: false,
             set,
         };
         app.win.timer(TICK, Some(250));
@@ -475,6 +545,8 @@ impl App {
         self.history.clear();
         self.selected.clear();
         self.media_sel = None;
+        self.clipboard.clear();
+        self.menu = None;
         self.playhead = 0;
         self.tl_scroll = 0.0;
         self.tl_vscroll = 0.0;
@@ -488,7 +560,9 @@ impl App {
 
     /// A new, empty project saved at once in the projects folder.
     pub fn new_project(&mut self, cx: &mut Cx) -> bool {
-        self.save_now();
+        if !self.may_leave(Then::New) {
+            return false;
+        }
         let dir = project::projects_dir();
         let file = match project::new_file(&dir, tr("Project")) {
             Ok(f) => f,
@@ -510,7 +584,10 @@ impl App {
 
     pub fn open_project(&mut self, file: &Path, cx: &mut Cx) {
         // the open project's last edits first: it may be the file opened now
-        self.save_now();
+        if !self.may_leave(Then::Open(file.to_path_buf())) {
+            cx.repaint();
+            return;
+        }
         match project::load(file) {
             Ok(p) => {
                 self.reset_view();
@@ -541,14 +618,122 @@ impl App {
         }
     }
 
-    /// Writes the project now (when it changed).
-    pub fn save_now(&mut self) {
-        if self.dirty.take().is_some()
-            && let Some(f) = &self.file
-            && project::save(&self.project, f).is_err()
-        {
-            self.note("autosave failed");
+    /// Writes the project now (when it changed). False: it could not be written, it stays changed.
+    pub fn save_now(&mut self) -> bool {
+        if self.dirty.is_none() {
+            return true;
         }
+        let Some(f) = self.file.clone() else {
+            self.dirty = None;
+            return true;
+        };
+        if let Some(msg) = autosave(&self.project, &f, &mut self.dirty, &mut self.save_failed) {
+            self.note(format!("autosave: {msg}"));
+            self.toast = Some((msg, Instant::now()));
+            self.win.repaint();
+        }
+        self.dirty.is_none()
+    }
+
+    /// Before leaving the project (closing, home, another one): true when it is saved; else the question is asked and
+    /// `then` is done once it is answered.
+    pub fn may_leave(&mut self, then: Then) -> bool {
+        self.end_voice();
+        if self.closing || self.save_now() {
+            return true;
+        }
+        self.stop_play();
+        self.then = Some(then);
+        self.dialog = Some(Dialog::Unsaved);
+        false
+    }
+
+    /// The window is about to close (WM_CLOSE): true keeps it open (the project could not be saved: asked first).
+    pub fn ask_close(&mut self, cx: &mut Cx) -> bool {
+        let busy = matches!(self.export, ExportState::Running { .. }) && !self.stop_export;
+        if busy {
+            self.dialog = Some(Dialog::Exporting);
+        }
+        let stay = busy || !self.may_leave(Then::Close);
+        if stay {
+            if std::env::var_os("PLUME_CUT_NOACTIVATE").is_none() {
+                self.win.bring_to_front();
+            }
+            cx.repaint();
+        }
+        stay
+    }
+
+    /// What was asked for before `Dialog::Unsaved`.
+    fn go_on(&mut self, then: Then, cx: &mut Cx) {
+        match then {
+            Then::Close => {
+                self.closing = true;
+                cx.after(|w| w.close());
+            }
+            Then::Home => self.go_home(cx),
+            Then::New => {
+                self.new_project(cx);
+            }
+            Then::Open(f) => self.open_project(&f, cx),
+            Then::Args(t) => self.open_args(&t, cx),
+        }
+    }
+
+    /// The answer to `Dialog::Exporting`: the export goes on, or stops and the window closes.
+    pub fn exporting_answer(&mut self, stop: bool, cx: &mut Cx) {
+        // (it may have ended while the question was there: what it says is shown)
+        self.dialog = Some(Dialog::Export);
+        if stop {
+            self.stop_export = true;
+            cx.after(|w| w.close());
+        }
+        cx.repaint();
+    }
+
+    /// "Save project as…": another file, which is the one worked on from now on. The one before stays as it was last
+    /// saved. False: cancelled, or it could not be written (said).
+    pub fn save_as(&mut self, cx: &mut Cx) -> bool {
+        self.end_voice();
+        let name = format!("{}.{}", self.project.name, project::EXT);
+        let folder = self.file.as_ref().and_then(|f| f.parent()).map(Path::to_path_buf);
+        let Some(p) =
+            plume_ui::dialogs::save_as_in(self.win.hwnd, tr("Save project as…"), &name, project::EXT, &[("Plume Cut", "*.plumecut")], folder.as_deref())
+        else {
+            return false;
+        };
+        let p = if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(project::EXT)) { p } else { p.with_extension(project::EXT) };
+        // a project still named after its file takes the new name
+        let stem = |f: &Path| f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut project = self.project.clone();
+        if self.file.as_ref().is_some_and(|f| stem(f) == project.name) {
+            project.name = stem(&p);
+        }
+        if let Err(e) = project::save(&project, &p) {
+            self.say(crate::i18n::fill(tr("Could not save: {a}"), &[&e.to_string()]), cx);
+            return false;
+        }
+        self.project = project;
+        self.set.opened(&p);
+        self.file = Some(p);
+        self.dirty = None;
+        self.save_failed = false;
+        cx.repaint();
+        true
+    }
+
+    /// The answer to `Dialog::Unsaved`: `save_as` (in another place) or leave without the changes.
+    pub fn unsaved_answer(&mut self, save_as: bool, cx: &mut Cx) {
+        if save_as && !self.save_as(cx) {
+            return;
+        }
+        self.dirty = None;
+        self.save_failed = false;
+        self.dialog = None;
+        if let Some(t) = self.then.take() {
+            self.go_on(t, cx);
+        }
+        cx.repaint();
     }
 
     /// A recent project's name and length (from its file, kept until the start screen shows again).
@@ -566,8 +751,13 @@ impl App {
 
     pub fn go_home(&mut self, cx: &mut Cx) {
         self.stop_play();
-        self.save_now();
+        if !self.may_leave(Then::Home) {
+            cx.repaint();
+            return;
+        }
         self.recents.clear();
+        self.covers.clear();
+        self.menu = None;
         self.screen = Screen::Start;
         self.dialog = None;
         self.edit_for = None;
@@ -648,6 +838,39 @@ impl App {
         cx.repaint();
     }
 
+    /// Keeps the selected clips to paste them.
+    pub fn copy_clips(&mut self) {
+        let list: Vec<_> = self
+            .selected
+            .iter()
+            .filter_map(|id| Some((self.project.track_of(*id)?, self.project.clip(*id)?)))
+            .map(|(t, c)| (t.id, t.kind, c.clone()))
+            .collect();
+        if !list.is_empty() {
+            self.clipboard = list;
+        }
+    }
+
+    /// Puts the clips kept at the playhead, which goes to their end (to paste again after them).
+    pub fn paste_clips(&mut self, cx: &mut Cx) {
+        if self.clipboard.is_empty() {
+            return;
+        }
+        let (list, at) = (self.clipboard.clone(), self.playhead);
+        self.selected = self.edit(|p| p.paste(&list, at));
+        if let Some(end) = self.selected.iter().filter_map(|id| self.project.clip(*id)).map(model::Clip::end).max() {
+            self.seek(end, cx);
+        }
+    }
+
+    pub fn duplicate_clips(&mut self) {
+        let ids = self.selected.clone();
+        let made = self.edit(|p| p.duplicate(&ids));
+        if !made.is_empty() {
+            self.selected = made;
+        }
+    }
+
     pub fn add_text(&mut self, style: TextStyle, cx: &mut Cx) -> Id {
         let at = self.playhead;
         let id = self.edit(|p| p.add_text(at, style));
@@ -683,7 +906,7 @@ impl App {
 
     /// A new empty track of `kind` (from the menu of tracks), brought into sight.
     pub fn add_track(&mut self, kind: TrackKind, cx: &mut Cx) {
-        self.track_menu = None;
+        self.menu = None;
         match self.edit(|p| p.add_track(kind)) {
             Ok(t) => self.reveal_track(t),
             Err(e) => self.say(tr(e), cx),
@@ -693,7 +916,7 @@ impl App {
 
     /// "Remove this track": an empty track goes at once, one holding clips asks first. Never the main track.
     pub fn ask_remove_track(&mut self, id: Id, cx: &mut Cx) {
-        self.track_menu = None;
+        self.menu = None;
         let Some(t) = self.project.tracks.iter().position(|x| x.id == id) else { return };
         if self.project.is_main(t) {
             self.say(tr(model::MAIN_STAYS), cx);
@@ -734,6 +957,13 @@ impl App {
             self.open_project(&pf, cx);
             return;
         }
+        if let Some(srt) = paths.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(captions::EXT))) {
+            if self.screen == Screen::Edit || self.new_project(cx) {
+                self.import_captions(srt, cx);
+            }
+            let rest: Vec<PathBuf> = paths.iter().filter(|p| !p.extension().is_some_and(|e| e.eq_ignore_ascii_case(captions::EXT))).cloned().collect();
+            return self.import(rest, append, cx);
+        }
         let mut files = Vec::new();
         for p in paths {
             if p.is_dir() {
@@ -760,20 +990,26 @@ impl App {
         self.importing += files.len();
         self.add_after_import |= append;
         let sender = cx.sender();
+        let born = self.generation;
         std::thread::spawn(move || {
             // one after the other, in the order given (the timeline keeps it)
             let results: Vec<(PathBuf, Result<model::Media, String>)> = files.into_iter().map(|f| (f.clone(), ffmpeg::probe(&f))).collect();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
-                    app.imported(results, append, cx);
+                    app.imported(results, append, born, cx);
                 }
             });
         });
         cx.repaint();
     }
 
-    fn imported(&mut self, results: Vec<(PathBuf, Result<model::Media, String>)>, append: bool, cx: &mut Cx) {
+    fn imported(&mut self, results: Vec<(PathBuf, Result<model::Media, String>)>, append: bool, born: u64, cx: &mut Cx) {
         self.importing = self.importing.saturating_sub(results.len());
+        if self.generation != born {
+            // they were for the project open then
+            self.note(format!("import dropped: {}", results.len()));
+            return cx.repaint();
+        }
         let mut failed = Vec::new();
         let mut added = Vec::new();
         for (path, r) in results {
@@ -814,12 +1050,200 @@ impl App {
         cx.repaint();
     }
 
+    // ───────────────────────── files moved, captions, voice ─────────────────────────
+
+    /// A file of the project that was not found: the person shows where it is now. The other missing ones are looked
+    /// for beside it.
+    pub fn find_media(&mut self, id: Id, cx: &mut Cx) {
+        let Some(m) = self.project.media(id).filter(|m| m.missing).cloned() else { return };
+        if self.tools != Tools::Ready {
+            self.say(tr("Plume Cut needs FFmpeg to read videos: install it first"), cx);
+            return self.install_tools(cx);
+        }
+        let title = crate::i18n::fill(tr("Where is {a} now?"), &[&m.name()]);
+        let Some(chosen) = plume_ui::dialogs::pick_files(self.win.hwnd, &title).into_iter().next() else { return };
+        let others: Vec<model::Media> = self.project.media.iter().filter(|o| o.missing && o.id != id).cloned().collect();
+        let (sender, born) = (cx.sender(), self.generation);
+        std::thread::spawn(move || {
+            let first = ffmpeg::probe(&chosen);
+            let mut found: Vec<(Id, model::Media)> = Vec::new();
+            if first.as_ref().is_ok_and(|f| f.kind == m.kind) {
+                for o in others {
+                    if let Some(file) = project::beside(&m, &chosen, &o)
+                        && let Ok(f) = ffmpeg::probe(&file)
+                        && f.kind == o.kind
+                    {
+                        found.push((o.id, f));
+                    }
+                }
+            }
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h)
+                    && app.generation == born
+                {
+                    app.found_media(id, first, found, cx);
+                }
+            });
+        });
+    }
+
+    fn found_media(&mut self, id: Id, first: Result<model::Media, String>, mut found: Vec<(Id, model::Media)>, cx: &mut Cx) {
+        match first {
+            Err(e) => return self.say(crate::i18n::tr_dyn(&e), cx),
+            Ok(f) if self.project.media(id).is_some_and(|m| m.kind != f.kind) => {
+                return self.say(tr("This file is not of the same kind: a video replaces a video, a picture a picture, a sound a sound."), cx);
+            }
+            Ok(f) => found.insert(0, (id, f)),
+        }
+        self.edit(|p| {
+            for (id, f) in &found {
+                if let Some(m) = p.media.iter_mut().find(|m| m.id == *id) {
+                    *m = model::Media { id: *id, ..f.clone() };
+                }
+            }
+        });
+        for (id, _) in &found {
+            if let Some(m) = self.project.media(*id).cloned() {
+                self.load_assets(&m, cx);
+            }
+        }
+        let left = self.project.media.iter().filter(|m| m.missing).count();
+        if left > 0 {
+            self.say(crate::i18n::fill(tr("{} file(s) of this project cannot be found"), &[&left.to_string()]), cx);
+        } else {
+            self.say(tr("Every file of this project is there again"), cx);
+        }
+    }
+
+    /// The captions of a `.srt` file, on a new track of texts.
+    pub fn import_captions(&mut self, file: &Path, cx: &mut Cx) {
+        let cues = match captions::read(file) {
+            Ok(c) => c,
+            Err(e) => return self.say(crate::i18n::fill(tr("Could not read the captions: {a}"), &[&e.to_string()]), cx),
+        };
+        let made = self.edit(|p| captions::add(p, &cues));
+        if made.is_empty() {
+            return self.say(tr("There are no captions in this file"), cx);
+        }
+        self.tl_vscroll = 0.0;
+        self.fit_zoom();
+        self.say(crate::i18n::fill(tr("Captions added: {}"), &[&made.len().to_string()]), cx);
+    }
+
+    fn pick_captions(&mut self, cx: &mut Cx) {
+        if let Some(f) = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Import captions (.srt)")).into_iter().next() {
+            self.import_captions(&f, cx);
+        }
+    }
+
+    /// Writes the texts of the timeline to a `.srt` file.
+    fn export_captions(&mut self, cx: &mut Cx) {
+        let cues = captions::from_project(&self.project);
+        if cues.is_empty() {
+            return self.say(tr("There is no text on the timeline"), cx);
+        }
+        let name = format!("{}.{}", self.project.name, captions::EXT);
+        let Some(f) = plume_ui::dialogs::save_as(self.win.hwnd, tr("Save the texts as captions (.srt)"), &name, captions::EXT, &[("SubRip", "*.srt")]) else {
+            return;
+        };
+        let f = if f.extension().is_some() { f } else { f.with_extension(captions::EXT) };
+        match std::fs::write(&f, captions::write(&cues)) {
+            Ok(()) => self.say(tr("Saved"), cx),
+            Err(e) => self.say(crate::i18n::fill(tr("Could not save: {a}"), &[&e.to_string()]), cx),
+        }
+    }
+
+    /// The menu of the project.
+    pub fn project_menu(&mut self, what: &str, cx: &mut Cx) {
+        self.menu = None;
+        match what {
+            "new" => {
+                self.new_project(cx);
+            }
+            "open" => self.pick_project(cx),
+            "save_as" => {
+                if self.save_as(cx) {
+                    self.say(tr("Saved"), cx);
+                }
+            }
+            "srt_in" => self.pick_captions(cx),
+            "srt_out" => self.export_captions(cx),
+            _ => {}
+        }
+    }
+
+    /// Starts recording a voice at the playhead, over the film played without its sound; or ends it.
+    pub fn toggle_voice(&mut self, cx: &mut Cx) {
+        if self.voice.is_some() {
+            self.end_voice();
+            return cx.repaint();
+        }
+        self.stop_play();
+        let Some(dir) = self.file.as_ref().and_then(|f| f.parent()).map(Path::to_path_buf) else { return };
+        // beside the project: "Trip - voice 1.wav"
+        let base = self.file.as_ref().and_then(|f| f.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(file) = (1..10_000).map(|n| dir.join(format!("{base} - {} {n}.wav", tr("voice")))).find(|f| !f.exists()) else { return };
+        if self.playhead >= self.project.duration() - 1 && self.project.duration() > 0 {
+            self.playhead = self.project.duration();
+        }
+        match Recorder::start(&file) {
+            Ok(rec) => {
+                let (w, h) = self.play_size();
+                if self.tools == Tools::Ready {
+                    // (without its sound: the microphone would hear it)
+                    self.player = Player::start(&self.project, self.playhead, w, h, true);
+                }
+                let lead = rec.seconds();
+                self.voice = Some(Take { rec, at: self.playhead, lead });
+            }
+            Err(e) => {
+                self.note(format!("voice: {e}"));
+                self.say(tr("No microphone answers. Look at Windows' Settings, Privacy, Microphone."), cx);
+            }
+        }
+        cx.repaint();
+    }
+
+    /// Ends the recording: the voice goes on a sound track, where it was spoken.
+    pub fn end_voice(&mut self) {
+        let Some(Take { rec, at, lead }) = self.voice.take() else { return };
+        self.stop_play();
+        let file = rec.file.clone();
+        let secs = rec.finish();
+        let len = ((secs - lead) * self.project.fps()).floor() as i64;
+        if len < 1 {
+            // nothing said yet: the file made a moment ago goes
+            let _ = std::fs::remove_file(&file);
+            return;
+        }
+        let media = model::Media { path: file.clone(), kind: MediaKind::Audio, duration: secs, has_audio: true, ..model::Media::default() };
+        let (id, clip) = self.edit(|p| p.add_voice(media, lead, at, len));
+        self.selected = vec![clip];
+        self.tab = Tab::Sound;
+        self.playhead = (at + len).min(self.project.duration());
+        self.note(format!("voice: {} {secs:.2}", file.display()));
+        if let Some(m) = self.project.media(id).cloned() {
+            let sender = self.win.sender();
+            self.load_assets_with(&m, sender);
+        }
+        self.win.repaint();
+    }
+
     /// Thumbnail, filmstrip and sound outline of a media, made on a thread.
     pub fn load_assets(&mut self, m: &model::Media, cx: &mut Cx) {
+        self.load_assets_with(m, cx.sender());
+    }
+
+    fn load_assets_with(&mut self, m: &model::Media, sender: plume_ui::Sender) {
         let m = m.clone();
-        let sender = cx.sender();
         let born = self.generation;
+        let known = source::of(&m.path);
         std::thread::spawn(move || {
+            // what FFmpeg is to be given, first (a project just opened)
+            if m.visual() {
+                let _ = source::look(&m.path);
+            }
+            let read_otherwise = source::of(&m.path).is_some_and(|s| Some(&s) != known.as_ref() && (s.input != m.path || s.hdr.is_some()));
             let mut strip = Vec::new();
             if m.visual() {
                 let (w, h) = (96, 54);
@@ -830,6 +1254,10 @@ impl App {
                 if let Some(app) = with_app(h)
                     && app.generation == born
                 {
+                    if read_otherwise {
+                        // the frames shown until now were read without it
+                        app.cache.clear();
+                    }
                     let strip: Vec<Arc<Frame>> = strip.into_iter().map(Arc::new).collect();
                     if let Some(f) = strip.get(strip.len() / 3) {
                         app.thumbs.insert(m.id, f.clone());
@@ -897,6 +1325,7 @@ impl App {
     }
 
     pub fn stop_play(&mut self) {
+        self.end_voice();
         if let Some(mut p) = self.player.take() {
             p.stop();
         }
@@ -1001,6 +1430,7 @@ impl App {
         let spec = self.spec();
         let proj = self.project.clone();
         let ctl = Arc::new(Ctl::default());
+        let (made, how, began) = (proj.clone(), spec.clone(), Instant::now());
         self.export_ctl = Some(ctl.clone());
         self.export = ExportState::Running { frac: 0.0, note: String::new(), started: Instant::now() };
         crate::today::publish(Some((&self.project.name, 0.0)), None);
@@ -1029,9 +1459,11 @@ impl App {
                     app.export_ctl = None;
                     app.export = match r {
                         Ok((path, size)) => {
+                            export::learn(&made, &how, size, began.elapsed().as_secs_f64(), &mut app.set.learned);
+                            app.set.save();
                             app.note(format!("exported {}", path.display()));
-                            let made = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            crate::today::publish(None, Some((&made, true, app.file.as_deref())));
+                            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            crate::today::publish(None, Some((&name, true, app.file.as_deref())));
                             ExportState::Done { path, size }
                         }
                         Err(e) if e == ffmpeg::CANCELLED => {
@@ -1097,6 +1529,11 @@ impl App {
     }
 
     fn tick(&mut self, cx: &mut Cx) {
+        if self.voice.as_ref().is_some_and(|v| v.rec.ended()) {
+            // the microphone was unplugged, or the disk is full: what was said is kept
+            self.end_voice();
+            self.say(tr("The recording stopped: the microphone no longer answers, or the disk is full."), cx);
+        }
         if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(4500)) {
             self.toast = None;
             cx.repaint();
@@ -1107,9 +1544,30 @@ impl App {
         if self.shuttle != 0.0 || matches!(self.export, ExportState::Running { .. }) {
             cx.repaint();
         }
+        // FFmpeg fetched by another program meanwhile (Plume Suite, right after it installed this app): found when it
+        // is there, said while it comes
+        if matches!(self.tools, Tools::Missing | Tools::Coming | Tools::Failed(_)) {
+            let now = if tools::ready() {
+                Tools::Ready
+            } else if tools::coming() {
+                Tools::Coming
+            } else if self.tools == Tools::Coming {
+                Tools::Missing
+            } else {
+                self.tools.clone()
+            };
+            if now != self.tools {
+                self.tools = now;
+                cx.repaint();
+            }
+        }
     }
 
     pub fn open_args(&mut self, text: &str, cx: &mut Cx) {
+        if split_args(text).iter().any(|a| !a.starts_with("--")) && !self.may_leave(Then::Args(text.to_string())) {
+            cx.repaint();
+            return;
+        }
         let args = split_args(text);
         let mut files: Vec<PathBuf> = Vec::new();
         let mut add = false;
@@ -1135,7 +1593,7 @@ impl App {
         }
     }
 
-    /// Files dropped on the window at `p`: on the timeline they go where they fall, elsewhere into the bin.
+    /// Files dropped on the window at `p`: into the bin, and at the end of their tracks when dropped on the timeline.
     pub fn dropped(&mut self, files: Vec<PathBuf>, p: Option<Pt>, cx: &mut Cx) {
         let on_timeline = p.is_some_and(|p| self.screen == Screen::Edit && self.tl_rect.contains(p));
         if self.screen == Screen::Start {
@@ -1189,10 +1647,8 @@ impl App {
                     return;
                 }
                 let h = self.hits.at(p).cloned();
-                if let Some(Hit::Chip("lang", k)) = h
-                    && self.lang_menu.is_some()
-                {
-                    self.lang_menu = Some(k);
+                if let Some(Hit::Chip("lang", k)) = h {
+                    self.menu = Some(Menu::Lang(k));
                 }
                 if h != self.hover {
                     self.hover = h;
@@ -1206,10 +1662,21 @@ impl App {
             Event::MouseDown { p, button: Button::Left, clicks, mods } => {
                 self.mouse = p;
                 self.pressed = self.hits.at(p).cloned();
+                // while a voice is recorded, a click only ends it (its own button does that too)
+                if self.voice.is_some() && !matches!(self.pressed, None | Some(Hit::Tool("voice") | Hit::Min | Hit::Max | Hit::Close)) {
+                    self.pressed = None;
+                    self.end_voice();
+                    return cx.repaint();
+                }
                 cx.capture(true);
                 if let Some(h) = self.pressed.clone() {
                     self.press(h, p, clicks, mods, cx);
                 }
+                cx.repaint();
+            }
+            Event::MouseDown { p, button: Button::Right, .. } => {
+                self.mouse = p;
+                self.clip_menu(p);
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, mods } => {
@@ -1230,14 +1697,13 @@ impl App {
             Event::EditChanged(text) => {
                 self.edit_text(text, cx);
             }
-            Event::EditKey { vk: 0x0D | 0x1B | 0x09, mods } => {
+            Event::EditKey { vk: vk @ (0x0D | 0x1B | 0x09), .. } => {
                 // Ctrl+Enter ends a text; Enter alone in the one-line fields
-                let _ = mods;
-                self.edit_for = None;
+                self.end_edit(vk != 0x1B);
                 cx.repaint();
             }
             Event::EditBlur => {
-                self.edit_for = None;
+                self.end_edit(true);
                 cx.repaint();
             }
             Event::Timer(TICK) => self.tick(cx),
@@ -1245,7 +1711,7 @@ impl App {
                 self.win.bring_to_front();
                 self.open_args(&text, cx);
             }
-            Event::Close => {
+            Event::Close | Event::EndSession => {
                 self.stop_play();
                 // no half-made video left behind
                 if let Some(c) = &self.export_ctl {
@@ -1270,20 +1736,44 @@ impl App {
         if self.edit_for.is_some() {
             return;
         }
-        let fps = self.project.fps as i64;
-        if self.lang_menu.is_some() {
-            self.lang_key(vk, cx);
-            cx.handled();
-            return;
+        // the mouse holds something: Esc puts it back, the other keys wait (they would change what it holds)
+        if !matches!(self.drag, Drag::None) {
+            if vk == 0x1B {
+                self.cancel_drag(cx);
+            }
+            return cx.handled();
         }
-        // any key closes the menu of tracks; Esc does only that
-        if self.track_menu.take().is_some() && vk == 0x1B {
-            cx.handled();
-            cx.repaint();
-            return;
+        if self.voice.is_some() {
+            // Space, Enter, Esc, K end the recording; nothing else happens meanwhile
+            if matches!(vk, 0x20 | 0x0D | 0x1B | 0x4B) {
+                self.end_voice();
+                cx.repaint();
+            }
+            return cx.handled();
+        }
+        let fps = self.project.fps as i64;
+        match self.menu {
+            Some(Menu::Lang(hi)) => {
+                self.lang_key(hi, vk, cx);
+                return cx.handled();
+            }
+            // (Tab and Enter go through its entries: the window does that)
+            Some(_) => {
+                if vk == 0x1B {
+                    self.menu = None;
+                    cx.handled();
+                    cx.repaint();
+                }
+                return;
+            }
+            None => {}
         }
         if let Some(d) = self.dialog {
             if vk == 0x1B {
+                if d == Dialog::Exporting {
+                    self.exporting_answer(false, cx);
+                    return cx.handled();
+                }
                 if d == Dialog::Export && matches!(self.export, ExportState::Running { .. }) {
                     return;
                 }
@@ -1315,16 +1805,29 @@ impl App {
             0x4B => self.shuttle_key(0, cx),
             0x4C => self.shuttle_key(1, cx),
             0x53 if !mods.ctrl => self.split(cx),
+            0x53 if mods.shift => self.project_menu("save_as", cx),
             0x53 if mods.ctrl => {
+                // said every time: done, or why not
                 self.dirty = Some(Instant::now());
-                self.save_now();
-                self.say(tr("Saved"), cx);
+                self.save_failed = false;
+                if self.save_now() {
+                    self.say(tr("Saved"), cx);
+                }
             }
             0x2E | 0x08 => self.delete(mods.shift, cx),
             0x5A if mods.ctrl && mods.shift => self.redo(cx),
             0x5A if mods.ctrl => self.undo(cx),
             0x59 if mods.ctrl => self.redo(cx),
             0x41 if mods.ctrl => self.selected = self.project.all_ids(),
+            0x43 if mods.ctrl => self.copy_clips(),
+            0x58 if mods.ctrl => {
+                self.copy_clips();
+                if !self.selected.is_empty() {
+                    self.delete(false, cx);
+                }
+            }
+            0x56 if mods.ctrl => self.paste_clips(cx),
+            0x44 if mods.ctrl => self.duplicate_clips(),
             0x45 if mods.ctrl => {
                 self.dialog = Some(Dialog::Export);
                 self.check_hw(cx);
@@ -1337,6 +1840,7 @@ impl App {
             0x54 => {
                 self.add_text(TextStyle { text: tr("Your text").into(), ..TextStyle::default() }, cx);
             }
+            0x52 if !mods.ctrl => self.toggle_voice(cx),
             0x4E => {
                 self.set.snap = !self.set.snap;
                 self.set.save();
@@ -1369,23 +1873,21 @@ impl App {
     }
 
     pub fn zoom_by(&mut self, k: f32, around: Option<f32>) {
-        let x = around.unwrap_or(self.tl_x0 + (self.playhead as f32 * self.zoom - self.tl_scroll));
+        // the point that stays still: the mouse, the playhead, or the middle when the playhead is out of sight
+        let end = (self.tl_rect.right() - 12.0).max(self.tl_x0 + 1.0);
+        let head = self.x_of(self.playhead);
+        let x = around.unwrap_or(if (self.tl_x0..=end).contains(&head) { head } else { (self.tl_x0 + end) / 2.0 });
         let frame = (x - self.tl_x0 + self.tl_scroll) / self.zoom;
         self.zoom = (self.zoom * k).clamp(0.02, 40.0);
         self.tl_scroll = (frame * self.zoom - (x - self.tl_x0)).max(0.0);
     }
 
     fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx) {
-        if self.lang_menu.is_some() && self.lang_box.contains(p) {
-            self.lang_scroll = (self.lang_scroll - dy * 60.0).max(0.0);
-            cx.repaint();
-            return;
-        }
         if self.dialog.is_some() {
             return;
         }
         // the menu of tracks stays with what it opened on: scrolling closes it
-        self.track_menu = None;
+        self.menu = None;
         if self.tl_rect.contains(p) {
             if mods.ctrl {
                 self.zoom_by(if dy > 0.0 { 1.2 } else { 1.0 / 1.2 }, Some(p.x));
@@ -1394,7 +1896,7 @@ impl App {
             } else {
                 self.tl_vscroll = (self.tl_vscroll - dy * 40.0).max(0.0);
             }
-        } else if self.screen == Screen::Edit && p.x < 320.0 {
+        } else if self.screen == Screen::Edit && p.x < panels::PAD + panels::BIN_W {
             self.bin_scroll = (self.bin_scroll - dy * 60.0).clamp(0.0, self.bin_h.max(0.0));
         } else {
             self.props_scroll = (self.props_scroll - dy * 60.0).clamp(0.0, self.props_h.max(0.0));
@@ -1507,6 +2009,36 @@ pub fn track_label(k: TrackKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// A project that cannot be written stays marked changed (tried again later, never dropped); the failure is said
+    /// once, and "Saved" is said when it works again.
+    #[test]
+    fn a_failed_save_keeps_the_changes_and_says_so_once() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _l = crate::i18n::LANG.lock();
+        crate::i18n::set("en");
+        let dir = std::env::temp_dir().join(format!("plume-cut-autosave-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.plumecut");
+        let p = crate::model::Project::default();
+        crate::project::save(&p, &f).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        let (mut dirty, mut failed) = (Some(std::time::Instant::now()), false);
+        let said = super::autosave(&p, &f, &mut dirty, &mut failed);
+        assert!(dirty.is_some() && failed);
+        assert!(said.is_some_and(|s| s.starts_with("Could not save")));
+        // tried again: still failing, not said again
+        assert_eq!(super::autosave(&p, &f, &mut dirty, &mut failed), None);
+        assert!(dirty.is_some());
+        drop(held);
+        assert_eq!(super::autosave(&p, &f, &mut dirty, &mut failed).as_deref(), Some("Saved"));
+        assert!(dirty.is_none() && !failed);
+        // a save that works as usual says nothing
+        dirty = Some(std::time::Instant::now());
+        assert_eq!(super::autosave(&p, &f, &mut dirty, &mut failed), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn args() {
         assert_eq!(super::split_args(r#"--add "C:\a b\c.mp4" "d.png"  e"#), vec!["--add", r"C:\a b\c.mp4", "d.png", "e"]);

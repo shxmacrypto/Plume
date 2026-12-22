@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod capture;
+mod clip;
 mod crypto;
 mod firewall;
 mod gate;
@@ -16,6 +17,7 @@ mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
 mod input;
+mod net;
 mod relay;
 mod rtc;
 mod store;

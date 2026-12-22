@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::sync::OnceLock;
 
 pub const JSON: &str = include_str!("settings.json");
-/// Version du schéma des réglages (0.6 = 1, 0.7 = 2).
+/// Version du schéma des réglages (0.6 = 1, 0.7 = 2, 3 = économie de batterie dès le passage sur batterie).
 pub const SCHEMA: u64 = 3;
 
 pub struct Item {

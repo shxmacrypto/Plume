@@ -238,19 +238,9 @@
    "fr": "Aucun plan de sauvegarde"
   },
   {
-   "id": 47,
-   "en": "Choose the folders to protect and where to copy them.",
-   "fr": "Choisissez les dossiers à protéger et où les copier."
-  },
-  {
    "id": 48,
    "en": "Create a plan",
    "fr": "Créer un plan"
-  },
-  {
-   "id": 49,
-   "en": "Edit",
-   "fr": "Modifier"
   },
   {
    "id": 50,
@@ -273,44 +263,14 @@
    "fr": "Rangement des anciennes versions…"
   },
   {
-   "id": 54,
-   "en": "{} of {} files · {} of {} · {} %",
-   "fr": "{} fichiers sur {} · {} sur {} · {} %"
-  },
-  {
    "id": 55,
    "en": "Waiting for its turn",
    "fr": "En attente de son tour"
   },
   {
-   "id": 56,
-   "en": "Paused: the schedule is off",
-   "fr": "En pause : la planification est arrêtée"
-  },
-  {
    "id": 57,
    "en": "Never backed up",
    "fr": "Jamais sauvegardé"
-  },
-  {
-   "id": 58,
-   "en": "Last backup {}: {} copied, {} unchanged",
-   "fr": "Dernière sauvegarde {} : {} copiés, {} inchangés"
-  },
-  {
-   "id": 59,
-   "en": ", {} removed from the sources (kept)",
-   "fr": ", {} retirés des sources (gardés)"
-  },
-  {
-   "id": 60,
-   "en": ", {} skipped",
-   "fr": ", {} ignorés"
-  },
-  {
-   "id": 61,
-   "en": "Waiting for the destination",
-   "fr": "En attente de la destination"
   },
   {
    "id": 62,
@@ -508,24 +468,9 @@
    "fr": "Aucune sauvegarde pour l'instant."
   },
   {
-   "id": 101,
-   "en": "Version",
-   "fr": "Version"
-  },
-  {
-   "id": 102,
-   "en": "Mirror (latest)",
-   "fr": "Miroir (la plus récente)"
-  },
-  {
    "id": 140,
    "en": "Mirror (interrupted: partly updated)",
    "fr": "Miroir (interrompu : en partie à jour)"
-  },
-  {
-   "id": 103,
-   "en": "Removed from the sources",
-   "fr": "Retirés des sources"
   },
   {
    "id": 104,
@@ -756,6 +701,321 @@
    "id": 150,
    "en": "Plume Backup did not finish in time.",
    "fr": "Plume Backup n'a pas fini à temps."
+  },
+  {
+   "id": 151,
+   "en": "Something needs your attention.",
+   "fr": "Quelque chose demande votre attention."
+  },
+  {
+   "id": 152,
+   "en": "A backup is in progress.",
+   "fr": "Une sauvegarde est en cours."
+  },
+  {
+   "id": 153,
+   "en": "Nothing has been backed up yet.",
+   "fr": "Rien n'a encore été sauvegardé."
+  },
+  {
+   "id": 154,
+   "en": "Your folders are backed up.",
+   "fr": "Vos dossiers sont sauvegardés."
+  },
+  {
+   "id": 155,
+   "en": "See them",
+   "fr": "Les voir"
+  },
+  {
+   "id": 156,
+   "en": "Try again",
+   "fr": "Réessayer"
+  },
+  {
+   "id": 157,
+   "en": "Backing up",
+   "fr": "En cours"
+  },
+  {
+   "id": 158,
+   "en": "Up to date",
+   "fr": "À jour"
+  },
+  {
+   "id": 159,
+   "en": "Files left out",
+   "fr": "Fichiers laissés"
+  },
+  {
+   "id": 160,
+   "en": "Stopped",
+   "fr": "Arrêtée"
+  },
+  {
+   "id": 161,
+   "en": "Destination missing",
+   "fr": "Destination absente"
+  },
+  {
+   "id": 162,
+   "en": "{} days old",
+   "fr": "{} jours"
+  },
+  {
+   "id": 163,
+   "en": "One file could not be backed up. Close the program that uses it, then back up again.",
+   "fr": "Un fichier n'a pas pu être sauvegardé. Fermez le programme qui l'utilise, puis relancez."
+  },
+  {
+   "id": 164,
+   "en": "{} files could not be backed up. Close the programs that use them, then back up again.",
+   "fr": "{} fichiers n'ont pas pu être sauvegardés. Fermez les programmes qui les utilisent, puis relancez."
+  },
+  {
+   "id": 165,
+   "en": "Free some space there, or keep fewer versions.",
+   "fr": "Libérez de la place, ou gardez moins de versions."
+  },
+  {
+   "id": 166,
+   "en": "Put it back, or take it out of the plan.",
+   "fr": "Remettez-le en place, ou retirez-le du plan."
+  },
+  {
+   "id": 167,
+   "en": "The schedule found no moment to run. Back up now, or choose another moment for this plan.",
+   "fr": "La planification n'a pas trouvé de moment. Sauvegardez maintenant, ou choisissez un autre moment pour ce plan."
+  },
+  {
+   "id": 168,
+   "en": "Last backup",
+   "fr": "Dernière sauvegarde"
+  },
+  {
+   "id": 169,
+   "en": "Next backup",
+   "fr": "Prochaine sauvegarde"
+  },
+  {
+   "id": 170,
+   "en": "Free space",
+   "fr": "Espace libre"
+  },
+  {
+   "id": 171,
+   "en": "of {}",
+   "fr": "sur {}"
+  },
+  {
+   "id": 172,
+   "en": "Nothing had changed",
+   "fr": "Rien n'avait changé"
+  },
+  {
+   "id": 173,
+   "en": "{} copied",
+   "fr": "{} copiés"
+  },
+  {
+   "id": 174,
+   "en": "{} changed",
+   "fr": "{} modifiés"
+  },
+  {
+   "id": 175,
+   "en": "{} removed",
+   "fr": "{} retirés"
+  },
+  {
+   "id": 176,
+   "en": "{} versions",
+   "fr": "{} versions"
+  },
+  {
+   "id": 177,
+   "en": "When you ask",
+   "fr": "À la demande"
+  },
+  {
+   "id": 178,
+   "en": "With the drive",
+   "fr": "Avec le disque"
+  },
+  {
+   "id": 179,
+   "en": "With the destination",
+   "fr": "Avec la destination"
+  },
+  {
+   "id": 180,
+   "en": "In a moment",
+   "fr": "Dans un instant"
+  },
+  {
+   "id": 181,
+   "en": "Tomorrow {}",
+   "fr": "Demain {}"
+  },
+  {
+   "id": 182,
+   "en": "Less than a minute left",
+   "fr": "Moins d'une minute"
+  },
+  {
+   "id": 183,
+   "en": "About {} min left",
+   "fr": "Environ {} min restantes"
+  },
+  {
+   "id": 184,
+   "en": "About {} h left",
+   "fr": "Environ {} h restantes"
+  },
+  {
+   "id": 185,
+   "en": "{} of {} files",
+   "fr": "{} fichiers sur {}"
+  },
+  {
+   "id": 186,
+   "en": "{} of {}",
+   "fr": "{} sur {}"
+  },
+  {
+   "id": 187,
+   "en": "{}: less",
+   "fr": "{} : moins"
+  },
+  {
+   "id": 188,
+   "en": "{}: more",
+   "fr": "{} : plus"
+  },
+  {
+   "id": 189,
+   "en": "Leave out {}",
+   "fr": "Retirer {}"
+  },
+  {
+   "id": 190,
+   "en": "They were open in another program, or could not be read. Their previous copy, if there was one, is kept.",
+   "fr": "Ils étaient ouverts dans un autre programme, ou illisibles. Leur copie précédente, s'il y en avait une, est gardée."
+  },
+  {
+   "id": 191,
+   "en": "Files left out of the last backup",
+   "fr": "Fichiers absents de la dernière sauvegarde"
+  },
+  {
+   "id": 192,
+   "en": "Find a file in every backup",
+   "fr": "Chercher dans les sauvegardes"
+  },
+  {
+   "id": 193,
+   "en": "Removed files",
+   "fr": "Fichiers retirés"
+  },
+  {
+   "id": 194,
+   "en": "Only what changed",
+   "fr": "Ce qui a changé"
+  },
+  {
+   "id": 195,
+   "en": "Recent backups",
+   "fr": "Sauvegardes récentes"
+  },
+  {
+   "id": 196,
+   "en": "Nothing found",
+   "fr": "Rien trouvé"
+  },
+  {
+   "id": 197,
+   "en": "No file kept in these backups has this name.",
+   "fr": "Aucun fichier gardé dans ces sauvegardes ne porte ce nom."
+  },
+  {
+   "id": 198,
+   "en": "This backup holds the same files as the one before.",
+   "fr": "Cette sauvegarde contient les mêmes fichiers que la précédente."
+  },
+  {
+   "id": 199,
+   "en": "New",
+   "fr": "Nouveau"
+  },
+  {
+   "id": 200,
+   "en": "Changed",
+   "fr": "Modifié"
+  },
+  {
+   "id": 201,
+   "en": "Removed",
+   "fr": "Retiré"
+  },
+  {
+   "id": 202,
+   "en": "Parent folder",
+   "fr": "Dossier parent"
+  },
+  {
+   "id": 203,
+   "en": "Version: {}",
+   "fr": "Version : {}"
+  },
+  {
+   "id": 204,
+   "en": "Stopped. Already restored: {}",
+   "fr": "Arrêté. Déjà restaurés : {}"
+  },
+  {
+   "id": 205,
+   "en": "Remove the oldest versions",
+   "fr": "Retirer les plus anciennes versions"
+  },
+  {
+   "id": 206,
+   "en": "Remove the oldest versions?",
+   "fr": "Retirer les plus anciennes versions ?"
+  },
+  {
+   "id": 207,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 208,
+   "en": "They go one at a time, until the backup fits. The last {} always stay. The plan does the same the next time its destination is full.",
+   "fr": "Elles partent une par une, jusqu'à ce que la sauvegarde tienne. Les {} dernières restent toujours. Le plan fera de même la prochaine fois que sa destination sera pleine."
+  },
+  {
+   "id": 209,
+   "en": "Make room when the destination is full",
+   "fr": "Faire de la place quand la destination est pleine"
+  },
+  {
+   "id": 210,
+   "en": "The oldest versions go, one at a time, never the last {}.",
+   "fr": "Les plus anciennes versions partent, une par une, jamais les {} dernières."
+  },
+  {
+   "id": 211,
+   "en": "The destination was full. Oldest versions removed: {}.",
+   "fr": "La destination était pleine. Plus anciennes versions retirées : {}."
+  },
+  {
+   "id": 212,
+   "en": "No plan backs up this folder.",
+   "fr": "Aucun plan ne sauvegarde ce dossier."
+  },
+  {
+   "id": 213,
+   "en": "The backups do not hold it yet.",
+   "fr": "Les sauvegardes ne le contiennent pas encore."
   }
  ]
 }

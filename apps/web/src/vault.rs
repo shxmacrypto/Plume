@@ -1,6 +1,7 @@
 //! Coffre à mots de passe chiffré : clé dérivée du mot de passe maître (Argon2id),
 //! contenu chiffré en AES-256-GCM. Rien n'est jamais écrit en clair sur le disque.
 //! Fichier : "PLV1" | sel (16) | nonce (12) | données chiffrées (JSON).
+//! `vault.bak` est la copie du coffre, chiffrée de même : elle sert quand `vault.bin` est abîmé ou absent.
 use aes_gcm::{
     Aes256Gcm, KeyInit,
     aead::{Aead, AeadCore, OsRng, rand_core::RngCore},
@@ -8,8 +9,20 @@ use aes_gcm::{
 use argon2::{Algorithm, Argon2, Params, Version};
 use serde_json::Value;
 use std::path::PathBuf;
+use zeroize::Zeroize;
 
 const MAGIC: &[u8; 4] = b"PLV1";
+
+/// Remplit de zéros chaque texte de `v` (identifiants, mots de passe) avant qu'il soit libéré.
+pub fn wipe(v: &mut Value) {
+    use zeroize::Zeroize;
+    match v {
+        Value::String(s) => s.zeroize(),
+        Value::Array(a) => a.iter_mut().for_each(wipe),
+        Value::Object(o) => o.values_mut().for_each(wipe),
+        _ => {}
+    }
+}
 
 pub struct Vault {
     path: PathBuf,
@@ -26,13 +39,73 @@ fn derive(pw: &str, salt: &[u8; 16]) -> Result<[u8; 32], String> {
     Ok(key)
 }
 
+/// The two ways into a vault: the master password, or the key itself (Windows Hello).
+enum Way<'a> {
+    Password(&'a str),
+    Key([u8; 32]),
+}
+
 impl Vault {
     pub fn new(path: PathBuf) -> Self {
         Vault { path, key: None, salt: [0; 16], items: vec![] }
     }
 
     pub fn exists(&self) -> bool {
-        self.path.exists()
+        self.path.exists() || self.copy().exists()
+    }
+
+    fn copy(&self) -> PathBuf {
+        crate::store::backup_of(&self.path)
+    }
+
+    /// Opens the vault file, or its copy when the file is gone or damaged; the copy then becomes the file again.
+    fn enter(&mut self, way: Way) -> Result<(), String> {
+        use crate::store::{Found, bytes, set_aside, write};
+        let file = bytes(&self.path);
+        if file == Found::Held {
+            return Err("held".into()); // nothing is known of it: neither replaced nor called empty
+        }
+        let file = file.good();
+        let copy = bytes(&self.copy()).good();
+        let whole = |b: &&Vec<u8>| b.len() >= 32 && &b[..4] == MAGIC;
+        let (main, spare) = (file.as_ref().filter(whole), copy.as_ref().filter(whole));
+        let mut err = "corrupt".to_string();
+        let mut known: Option<([u8; 16], [u8; 32])> = None;
+        for (b, is_copy) in [(main, false), (spare, true)] {
+            let Some(b) = b else { continue };
+            let mut salt = [0u8; 16];
+            salt.copy_from_slice(&b[4..20]);
+            // a copy made under another master password says nothing about a file that refuses this one
+            if is_copy && main.is_some_and(|m| m[4..20] != salt) {
+                break;
+            }
+            let key = match (&way, known) {
+                (Way::Key(k), _) => *k,
+                (_, Some((s, k))) if s == salt => k,
+                (Way::Password(pw), _) => derive(pw, &salt)?,
+            };
+            known = Some((salt, key));
+            let Ok(mut plain) = Aes256Gcm::new(&key.into()).decrypt(b[20..32].into(), &b[32..]) else {
+                err = "wrong".into();
+                continue;
+            };
+            let items = serde_json::from_slice::<Vec<Value>>(&plain);
+            plain.zeroize();
+            let Ok(items) = items else {
+                err = "corrupt".into();
+                continue;
+            };
+            (self.items, self.salt, self.key) = (items, salt, Some(key));
+            if !is_copy {
+                if copy.as_ref() != Some(b) {
+                    write(&self.copy(), b);
+                }
+            } else if file.is_none() || set_aside(&self.path) {
+                write(&self.path, b);
+            }
+            return Ok(());
+        }
+        Err(err)
     }
 
     pub fn unlocked(&self) -> bool {
@@ -48,24 +121,18 @@ impl Vault {
         if pw.chars().count() < 8 {
             return Err("short".into());
         }
+        let before = (self.key, self.salt);
         OsRng.fill_bytes(&mut self.salt);
         self.key = Some(derive(pw, &self.salt)?);
-        self.save()
+        let done = self.save();
+        if done.is_err() {
+            (self.key, self.salt) = before; // the file kept its former password, if there was one
+        }
+        done
     }
 
     pub fn unlock(&mut self, pw: &str) -> Result<(), String> {
-        let data = std::fs::read(&self.path).map_err(|e| e.to_string())?;
-        if data.len() < 32 || &data[..4] != MAGIC {
-            return Err("corrupt".into());
-        }
-        let mut salt = [0u8; 16];
-        salt.copy_from_slice(&data[4..20]);
-        let key = derive(pw, &salt)?;
-        let plain = Aes256Gcm::new(&key.into()).decrypt(data[20..32].into(), &data[32..]).map_err(|_| "wrong".to_string())?;
-        self.items = serde_json::from_slice(&plain).unwrap_or_default();
-        self.salt = salt;
-        self.key = Some(key);
-        Ok(())
+        self.enter(Way::Password(pw))
     }
 
     /// Chiffre des données annexes (notes d'onglet…) avec la clé du coffre : nonce (12) | données chiffrées.
@@ -96,15 +163,7 @@ impl Vault {
 
     /// Déverrouillage par une clé déjà connue (Windows Hello) au lieu du mot de passe maître.
     pub fn unlock_with_key(&mut self, key: [u8; 32]) -> Result<(), String> {
-        let data = std::fs::read(&self.path).map_err(|e| e.to_string())?;
-        if data.len() < 32 || &data[..4] != MAGIC {
-            return Err("corrupt".into());
-        }
-        let plain = Aes256Gcm::new(&key.into()).decrypt(data[20..32].into(), &data[32..]).map_err(|_| "wrong".to_string())?;
-        self.items = serde_json::from_slice(&plain).unwrap_or_default();
-        self.salt.copy_from_slice(&data[4..20]);
-        self.key = Some(key);
-        Ok(())
+        self.enter(Way::Key(key))
     }
 
     /// Octets aléatoires (générateur de mots de passe).
@@ -114,28 +173,36 @@ impl Vault {
         b
     }
 
-    /// Oublie la clé et les mots de passe déchiffrés.
+    /// Oublie la clé et les mots de passe déchiffrés (effacés de la mémoire, pas seulement libérés).
     pub fn lock(&mut self) {
         if let Some(k) = self.key.as_mut() {
-            k.fill(0);
+            k.zeroize();
         }
         self.key = None;
+        for it in &mut self.items {
+            wipe(it);
+        }
         self.items.clear();
     }
 
     pub fn save(&self) -> Result<(), String> {
         let key = self.key.ok_or("locked")?;
         let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-        let plain = serde_json::to_vec(&self.items).map_err(|e| e.to_string())?;
-        let ct = Aes256Gcm::new(&key.into()).encrypt(&nonce, plain.as_slice()).map_err(|e| e.to_string())?;
+        let mut plain = serde_json::to_vec(&self.items).map_err(|e| e.to_string())?;
+        let ct = Aes256Gcm::new(&key.into()).encrypt(&nonce, plain.as_slice()).map_err(|e| e.to_string());
+        plain.zeroize();
+        let ct = ct?;
         let mut out = Vec::with_capacity(32 + ct.len());
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&self.salt);
         out.extend_from_slice(&nonce);
         out.extend_from_slice(&ct);
-        let tmp = self.path.with_extension("tmp");
-        std::fs::write(&tmp, out).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+        // one after the other: at any moment one of the two is whole (and a login removed is in neither)
+        if !crate::store::write(&self.path, &out) {
+            return Err("write".into());
+        }
+        crate::store::write(&self.copy(), &out);
+        Ok(())
     }
 
     /// Ajoute ou met à jour (même site, même schéma + même identifiant). Renvoie true si quelque chose a changé.
@@ -158,7 +225,13 @@ impl Vault {
 
     pub fn delete(&mut self) -> Result<(), String> {
         self.lock();
-        std::fs::remove_file(&self.path).map_err(|e| e.to_string())
+        let copy = std::fs::remove_file(self.copy());
+        match std::fs::remove_file(&self.path) {
+            // only the copy was left
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => copy,
+            r => r,
+        }
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -166,6 +239,17 @@ impl Vault {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn lock_and_wipe_leave_no_password_text() {
+        let mut v = json!({"o": "bank.example", "u": "alice", "p": "s3cret", "list": ["x", {"k": "y"}], "t": 1});
+        wipe(&mut v);
+        assert_eq!(v, json!({"o": "", "u": "", "p": "", "list": ["", {"k": ""}], "t": 1}));
+        let mut vault = Vault::new(std::env::temp_dir().join("plume-vault-wipe-none.bin"));
+        vault.items.push(json!({"p": "x"}));
+        vault.lock();
+        assert!(vault.items.is_empty() && !vault.unlocked());
+    }
 
     #[test]
     fn create_unlock_roundtrip() {
@@ -211,6 +295,9 @@ mod tests {
         let mut other = Vault::new(p.clone());
         assert!(other.exists() && !other.unlocked());
         assert!(other.create("second master password").is_err(), "an existing locked vault is not replaced");
+        assert_eq!(other.create("second master password").unwrap_err(), "exists");
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(other.create("second master password").unwrap_err(), "exists", "its copy counts too");
         let mut check = Vault::new(p.clone());
         check.unlock("first master password").expect("the first password still opens the vault");
         assert_eq!(check.items.len(), 1);
@@ -220,6 +307,46 @@ mod tests {
         check.lock();
         check.unlock("second master password").unwrap();
         assert_eq!(check.items[0]["p"], "keep-me");
-        let _ = std::fs::remove_file(&p);
+        check.delete().unwrap();
+        assert!(!check.exists());
+    }
+
+    #[test]
+    fn a_damaged_vault_opens_from_its_copy() {
+        let d = std::env::temp_dir().join(format!("plume-vault-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("vault.bin");
+        let pw = "a long master password";
+        let mut v = Vault::new(p.clone());
+        v.create(pw).unwrap();
+        v.upsert(json!({"o": "bank.example", "s": "https", "u": "alice", "p": "keep-me", "t": 1}));
+        v.save().unwrap();
+        let good = std::fs::read(&p).unwrap();
+        let mut one_bit = good.clone();
+        *one_bit.last_mut().unwrap() ^= 1;
+        for bad in [Some(vec![0u8; good.len()]), Some(vec![]), Some(one_bit.clone()), None] {
+            match &bad {
+                Some(b) => std::fs::write(&p, b).unwrap(),
+                None => std::fs::remove_file(&p).unwrap(),
+            }
+            let mut v = Vault::new(p.clone());
+            assert!(v.unlock("not the password").is_err() && !v.unlocked());
+            v.unlock(pw).unwrap();
+            assert_eq!(v.items[0]["p"], "keep-me");
+            assert_eq!(std::fs::read(&p).unwrap(), good, "the copy is the vault again");
+        }
+        // the same with Windows Hello
+        std::fs::write(&p, &one_bit).unwrap();
+        let key = v.key().unwrap();
+        let mut h = Vault::new(p.clone());
+        h.unlock_with_key(key).unwrap();
+        assert_eq!(h.items.len(), 1);
+        // a vault brought from elsewhere: the copy of the former one does not answer for it
+        let mut other = Vault::new(d.join("other.bin"));
+        other.create("another long password").unwrap();
+        std::fs::copy(d.join("other.bin"), &p).unwrap();
+        assert_eq!(Vault::new(p.clone()).unlock(pw).unwrap_err(), "wrong");
+        Vault::new(p.clone()).unlock("another long password").unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

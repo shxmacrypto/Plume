@@ -143,9 +143,47 @@ fn decoder(wic: &IWICImagingFactory, path: &Path) -> Result<IWICBitmapDecoder, S
     unsafe {
         wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).map_err(|e| {
             // WINCODEC_ERR_COMPONENTNOTFOUND: no codec for this format on this PC
-            if e.code().0 as u32 == 0x8898_2F50 { "no codec".to_string() } else { e.message() }
+            if e.code().0 as u32 == 0x8898_2F50 {
+                "no codec".to_string()
+            } else if std::fs::metadata(path).is_err() {
+                "no file".to_string()
+            } else {
+                e.message()
+            }
         })
     }
+}
+
+/// The picture with its colours converted to sRGB, the one of the window, when it says its colours are of another space:
+/// a photo of a phone (Display P3) or of a camera (Adobe RGB), a scan, a CMYK JPEG. None: nothing to convert.
+unsafe fn to_srgb(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, src: &IWICBitmapSource) -> Option<IWICBitmapSource> {
+    unsafe {
+        let list = color_contexts(wic, frame);
+        let said: Vec<(i32, Vec<u8>, u32)> = list.iter().map(|c| profile_of(c)).collect();
+        // the profile itself says more than EXIF's colour space beside it
+        let at = said
+            .iter()
+            .position(|(kind, b, _)| *kind == WICColorContextProfile.0 && b.len() >= 128)
+            .or_else(|| said.iter().position(|(_, _, exif)| *exif == ADOBE_RGB))?;
+        if is_srgb(&said[at].1) {
+            return None;
+        }
+        let srgb = wic.CreateColorContext().ok()?;
+        srgb.InitializeFromExifColorSpace(1).ok()?;
+        let t = wic.CreateColorTransformer().ok()?;
+        t.Initialize(src, &list[at], &srgb, &GUID_WICPixelFormat32bppBGRA).ok()?;
+        windows::core::Interface::cast(&t).ok()
+    }
+}
+
+/// EXIF's colour space for Adobe RGB.
+const ADOBE_RGB: u32 = 2;
+
+/// An ICC profile which is sRGB itself, by its name (most pictures that carry a profile carry this one).
+fn is_srgb(icc: &[u8]) -> bool {
+    let wide: Vec<u8> = b"sRGB".iter().flat_map(|b| [0, *b]).collect();
+    let head = &icc[..icc.len().min(4096)];
+    head.windows(4).any(|w| w == b"sRGB") || head.windows(8).any(|w| w == wide)
 }
 
 /// Decodes a picture with at most `max` pixels on its long side (`u32::MAX`: full size), turned as its EXIF says.
@@ -180,7 +218,8 @@ pub fn decode(path: &Path, max: u32) -> Result<Decoded, String> {
             r.Initialize(&src, transform_of(o)).map_err(|e| e.message())?;
             src = r.into();
         }
-        let px = pixels(&src).ok_or("pixels")?;
+        // (a profile Windows cannot follow: the picture shows with its colours as they are)
+        let px = to_srgb(&wic, &frame, &src).and_then(|s| pixels(&s)).or_else(|| pixels(&src)).ok_or("pixels")?;
         let (full_w, full_h) = if swaps(o) { (h, w) } else { (w, h) };
         Ok(Decoded { frames: vec![px], delays: vec![], full_w, full_h, full })
     }
@@ -298,27 +337,31 @@ fn gif_frames(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, count: u32, max
     }
 }
 
-/// A picture held in memory (the app's logo), at most `max` pixels on its long side.
-pub fn decode_bytes(bytes: &[u8], max: u32) -> Option<Px> {
-    unsafe {
-        let wic = wic()?;
-        let stream = wic.CreateStream().ok()?;
-        stream.InitializeFromMemory(bytes).ok()?;
-        let dec = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
-        let frame: IWICBitmapSource = windows::core::Interface::cast(&dec.GetFrame(0).ok()?).ok()?;
-        Some(pixels(&frame)?.scaled_to(max.max(1)))
+/// Size of a picture as shown (after its orientation), read from the header only.
+pub fn size_of(path: &Path) -> Option<(u32, u32)> {
+    let (w, h) = stored_size(path)?;
+    Some(if swaps(exif_info::orientation(path)) { (h, w) } else { (w, h) })
+}
+
+/// Width / height of a photo as shown, `turn` being its orientation; 1 (a square) when it cannot be read.
+pub fn ratio(path: &Path, turn: u32) -> f32 {
+    match stored_size(path) {
+        Some((w, h)) if w > 0 && h > 0 => {
+            let r = w as f32 / h as f32;
+            if swaps(turn) { 1.0 / r } else { r }
+        }
+        _ => 1.0,
     }
 }
 
-/// Size of a picture as shown (after its orientation), read from the header only.
-pub fn size_of(path: &Path) -> Option<(u32, u32)> {
+fn stored_size(path: &Path) -> Option<(u32, u32)> {
     let wic = wic()?;
     let dec = decoder(&wic, path).ok()?;
     unsafe {
         let f = dec.GetFrame(0).ok()?;
         let (mut w, mut h) = (0, 0);
         f.GetSize(&mut w, &mut h).ok()?;
-        Some(if swaps(exif_info::orientation(path)) { (h, w) } else { (w, h) })
+        Some((w, h))
     }
 }
 
@@ -333,7 +376,16 @@ pub fn fnv(s: &str) -> u64 {
 }
 
 pub fn thumbs_dir() -> PathBuf {
-    data_dir().join("thumbs")
+    data_dir().join("thumbs2")
+}
+
+/// The thumbnails of versions 1 are of no use any more (their colours were not converted, some HEIC were turned twice).
+/// Away from the window's thread.
+pub fn remove_old_thumbs() {
+    let old = data_dir().join("thumbs");
+    if old.is_dir() {
+        let _ = std::fs::remove_dir_all(old);
+    }
 }
 
 /// Long side of a thumbnail, in pixels.
@@ -402,9 +454,24 @@ impl Format {
     }
 }
 
+/// A new empty file beside `path`, to be written whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp",
+/// made with `create_new`, so a file already there (whatever its name) is never written over.
+pub fn temp_beside(path: &Path) -> std::io::Result<PathBuf> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for n in 0..100 {
+        let t = path.with_file_name(format!("~{name}.{}-{n}.plume-tmp", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
+            Ok(_) => return Ok(t),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("no free name"))
+}
+
 /// Writes pixels into a file (through a temporary file, so a failure leaves nothing half written).
 pub fn save(px: &Px, path: &Path, format: Format) -> bool {
-    let tmp = path.with_extension("plume-tmp");
+    let Ok(tmp) = temp_beside(path) else { return false };
     let ok = (|| unsafe {
         let wic = wic()?;
         let bmp = wic.CreateBitmapFromMemory(px.w, px.h, &GUID_WICPixelFormat32bppPBGRA, px.w * 4, &px.data).ok()?;
@@ -532,8 +599,11 @@ pub fn rotate_file_with(path: &Path, turns: u32, accept_loss: bool) -> Result<Ro
         let (t0, m) = orientation_parts(jpeg_orientation(&data).unwrap_or(1));
         let o = orientation_from(t0 + turns, m);
         let out = jpeg_set_orientation(&data, o as u16).ok_or("EXIF")?;
-        let tmp = path.with_extension("plume-tmp");
-        std::fs::write(&tmp, out).map_err(|e| e.to_string())?;
+        let tmp = temp_beside(path).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::write(&tmp, out) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
         // the new file must still open as a picture before it takes the original's place
         if let Err(e) = decode(&tmp, 64) {
             let _ = std::fs::remove_file(&tmp);
@@ -553,7 +623,7 @@ pub fn rotate_file_with(path: &Path, turns: u32, accept_loss: bool) -> Result<Ro
         _ => return Ok(Rotated::ViewOnly),
     };
     let wic = wic().ok_or("WIC")?;
-    let tmp = path.with_extension("plume-tmp");
+    let tmp = temp_beside(path).map_err(|e| e.to_string())?;
     let done = unsafe { rewrite_turned(&wic, path, &tmp, turns, format, accept_loss) };
     match done {
         Turned::Written => {}
@@ -1096,6 +1166,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// T5: rotating writes a temporary file of a new name of its own: files beside the picture, whatever their
+    /// name, are never written over or taken away (JPEG, PNG, and a thumbnail written by `save`).
+    #[test]
+    fn rotating_never_touches_other_files() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let dir = std::env::temp_dir().join(format!("plume-media-test-rot-tmp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let px = Px { w: 8, h: 4, data: vec![200; 8 * 4 * 4] };
+        let mut mine = vec![];
+        for (name, f) in [("a.jpg", Format::Jpeg), ("b.png", Format::Png)] {
+            let p = dir.join(name);
+            let stem = p.file_stem().unwrap().to_string_lossy().to_string();
+            for other in [dir.join(format!("{stem}.plume-tmp")), dir.join(format!("~{name}.{}-0.plume-tmp", std::process::id()))] {
+                std::fs::write(&other, b"someone's file").unwrap();
+                mine.push(other);
+            }
+            assert!(save(&px, &p, f));
+            assert!(matches!(rotate_file(&p, 1), Ok(Rotated::Lossless | Rotated::Rewritten)), "{name}");
+        }
+        for f in &mine {
+            assert_eq!(std::fs::read(f).unwrap(), b"someone's file", "{}", f.display());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2 + mine.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // ---- M1: a PNG/TIFF turned keeps its depth, colour profile, resolution and metadata ----
 
     fn crc32(data: &[u8]) -> u32 {
@@ -1300,6 +1399,111 @@ mod tests {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
+    }
+
+    /// The Display P3 profile: its primaries (adapted to D50) and a gamma of 2.2.
+    fn display_p3() -> Vec<u8> {
+        let xyz = |v: [f64; 3]| -> Vec<u8> {
+            let mut b = b"XYZ \0\0\0\0".to_vec();
+            v.iter().for_each(|x| b.extend_from_slice(&((x * 65536.0).round() as i32).to_be_bytes()));
+            b
+        };
+        let mut desc = b"desc\0\0\0\0\0\0\0\x0bDisplay P3\0".to_vec();
+        desc.resize(12 + 11 + 78, 0);
+        let gamma = b"curv\0\0\0\0\0\0\0\x01\x02\x33".to_vec();
+        let tags: [(&[u8; 4], Vec<u8>); 9] = [
+            (b"desc", desc),
+            (b"cprt", b"text\0\0\0\0none\0".to_vec()),
+            (b"wtpt", xyz([0.9642, 1.0, 0.8249])),
+            (b"rXYZ", xyz([0.51512, 0.2412, -0.00105])),
+            (b"gXYZ", xyz([0.29198, 0.69225, 0.04189])),
+            (b"bXYZ", xyz([0.1571, 0.06657, 0.78407])),
+            (b"rTRC", gamma.clone()),
+            (b"gTRC", gamma.clone()),
+            (b"bTRC", gamma),
+        ];
+        let mut head = icc()[..128].to_vec();
+        head[44..48].fill(0);
+        head[8..12].copy_from_slice(&[2, 0x40, 0, 0]);
+        // the light of the profile connection space, D50
+        head[68..80].copy_from_slice(&xyz([0.9642, 1.0, 0.8249])[8..]);
+        let (mut table, mut body) = ((tags.len() as u32).to_be_bytes().to_vec(), vec![]);
+        for (name, mut b) in tags {
+            table.extend_from_slice(name);
+            table.extend_from_slice(&((128 + 4 + 9 * 12 + body.len()) as u32).to_be_bytes());
+            table.extend_from_slice(&(b.len() as u32).to_be_bytes());
+            b.resize(b.len().next_multiple_of(4), 0);
+            body.extend(b);
+        }
+        let mut p = [head, table, body].concat();
+        let n = (p.len() as u32).to_be_bytes();
+        p[..4].copy_from_slice(&n);
+        p
+    }
+
+    /// One grey-red pixel, (200, 100, 100), in a PNG with this profile.
+    fn one_pixel(profile: Option<&[u8]>) -> Vec<u8> {
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        chunk(&mut out, b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+        if let Some(p) = profile {
+            chunk(&mut out, b"iCCP", &[b"p\0\0".to_vec(), zlib(p)].concat());
+        }
+        chunk(&mut out, b"IDAT", &zlib(&[0, 200, 100, 100]));
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    /// A photo of a phone (Display P3) shows with its true colours, more vivid than the same numbers read as sRGB; a
+    /// picture without a profile, or with one Windows cannot follow, shows as it is.
+    #[test]
+    fn colours_of_another_space_are_converted() {
+        com();
+        let p = std::env::temp_dir().join(format!("plume-media-p3-{}.png", std::process::id()));
+        let shown = |profile: Option<&[u8]>| {
+            std::fs::write(&p, one_pixel(profile)).unwrap();
+            let d = decode(&p, 64).unwrap();
+            let q = &d.frames[0].data;
+            [q[2], q[1], q[0]]
+        };
+        assert_eq!(shown(None), [200, 100, 100]);
+        assert_eq!(shown(Some(&icc())), [200, 100, 100]);
+        // (by the matrices of the two spaces: about 212, 94, 97)
+        let [r, g, b] = shown(Some(&display_p3()));
+        assert!((207..=217).contains(&r) && (88..=98).contains(&g) && (91..=101).contains(&b), "{r} {g} {b}");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// A file of the HEIF family (HEIC, AVIF) says how it is turned twice: Windows follows the first, the copy in its
+    /// EXIF must not turn it again. 64 x 32, red on the left, to be turned a quarter to the right.
+    #[test]
+    fn a_heif_picture_is_turned_once() {
+        com();
+        let hex = [
+            "00000020667479706176696600000000617669666d6966316d6961664d413142000001366d657461000000000000002168646c7200000000000000007069637400",
+            "0000000000000000000000000000000e7069746d0000000000010000002c696c6f6300000000440000020001000000010000018200000033000200000001000001",
+            "5e000000240000004169696e660000000000020000001a696e6665020000000001000061763031436f6c6f720000000019696e6665020000000002000045786966",
+            "45786966000000001a69726566000000000000000e636473630002000100010000007469707270000000546970636f000000146973706500000000000000400000",
+            "0020000000107069786900000000030808080000000c6176314381000c0000000013636f6c726e636c780001000d0006800000000969726f74030000001869706d",
+            "61000000000000000100010501028304850000005f6d646174000000064578696600004d4d002a0000000800010112000300000001000600000000000012000a09",
+            "18153ffb4404341a10322417878786218492493e400000dcab517016fce28e8a80ddc7b794bdcefae9f27fae0da498",
+        ]
+        .concat();
+        let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let p = std::env::temp_dir().join(format!("plume-media-turned-{}.avif", std::process::id()));
+        std::fs::write(&p, bytes).unwrap();
+        assert_eq!(exif_info::copied_turn(&p), Some(6), "the test file itself");
+        assert_eq!(exif_info::orientation(&p), 1);
+        match decode(&p, 512) {
+            Err(e) if e == "no codec" => println!("skipped: this PC has no AVIF codec"),
+            d => {
+                let d = d.unwrap();
+                assert_eq!((d.full_w, d.full_h), (32, 64));
+                assert_eq!(size_of(&p), Some((32, 64)));
+                let (first, last) = (&d.frames[0].data[..4], d.frames[0].data.last_chunk::<4>().unwrap());
+                assert!(first[2] > 200 && first[0] < 60 && last[0] > 200 && last[2] < 60, "red above blue: {first:?} {last:?}");
+            }
+        }
+        let _ = std::fs::remove_file(&p);
     }
 
     fn turn_checks(name: &str, bytes: &[u8], queries: &[&str]) {

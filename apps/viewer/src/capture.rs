@@ -9,6 +9,8 @@
 //!   goodbye    [4]  (the PC ends the session; sent by the session, see rtc.rs)
 //!   screens    [5][u8 shown][u8 count]  (at the start and at each change: the viewer offers "Next screen" when
 //!              count > 1, and asks for it with {"t":"screen"} on the input channel)
+//!   covered    [6][u8]  (1: Windows shows its lock screen or an administrator's question, which no program can show
+//!              or touch; 0: the desktop is back)
 
 use std::{
     sync::{
@@ -84,6 +86,55 @@ struct Dxgi {
     dup: IDXGIOutputDuplication,
     staging: Option<ID3D11Texture2D>,
     rect: RECT,
+    /// How the picture of the card must be turned to be the one people see (a screen used upright).
+    turn: Turn,
+    /// The picture as the card gives it, when it must be turned.
+    flat: Vec<u8>,
+}
+
+/// Quarter turns clockwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    None,
+    Right,
+    Half,
+    Left,
+}
+
+impl Turn {
+    fn of(r: DXGI_MODE_ROTATION) -> Turn {
+        match r {
+            DXGI_MODE_ROTATION_ROTATE90 => Turn::Right,
+            DXGI_MODE_ROTATION_ROTATE180 => Turn::Half,
+            DXGI_MODE_ROTATION_ROTATE270 => Turn::Left,
+            _ => Turn::None,
+        }
+    }
+}
+
+/// `src` (w × h pixels of 4 bytes) turned into `out`; the size it then has.
+fn turned(src: &[u8], w: usize, h: usize, turn: Turn, out: &mut Vec<u8>) -> (usize, usize) {
+    let (ow, oh) = if matches!(turn, Turn::Right | Turn::Left) { (h, w) } else { (w, h) };
+    out.resize(w * h * 4, 0);
+    let from = src.as_chunks::<4>().0;
+    let to = out.as_chunks_mut::<4>().0;
+    // by blocks: a turned row jumps from line to line, which the memory does not like on a whole screen
+    const B: usize = 32;
+    for by in (0..oh).step_by(B) {
+        for bx in (0..ow).step_by(B) {
+            for y in by..(by + B).min(oh) {
+                for x in bx..(bx + B).min(ow) {
+                    to[y * ow + x] = match turn {
+                        Turn::None => from[y * w + x],
+                        Turn::Right => from[(h - 1 - x) * w + y],
+                        Turn::Half => from[(h - 1 - y) * w + (w - 1 - x)],
+                        Turn::Left => from[x * w + (w - 1 - y)],
+                    };
+                }
+            }
+        }
+    }
+    (ow, oh)
 }
 
 /// A screen of this PC: its place on the Windows desktop, and its monitor (to find its Desktop Duplication).
@@ -160,7 +211,7 @@ impl Dxgi {
                     let (dev, ctx) = (dev?, ctx?);
                     let out1: IDXGIOutput1 = output.cast().ok()?;
                     let dup = out1.DuplicateOutput(&dev).ok()?;
-                    return Some(Dxgi { ctx, dev, dup, staging: None, rect: r });
+                    return Some(Dxgi { ctx, dev, dup, staging: None, rect: r, turn: Turn::of(desc.Rotation), flat: Vec::new() });
                 }
             }
             None
@@ -207,13 +258,16 @@ impl Dxgi {
                 self.ctx.CopyResource(st, &tex);
                 let mut map = D3D11_MAPPED_SUBRESOURCE::default();
                 self.ctx.Map(st, 0, D3D11_MAP_READ, 0, Some(&mut map)).map_err(|_| ())?;
-                buf.resize(w * h * 4, 0);
+                let into = if self.turn == Turn::None { &mut *buf } else { &mut self.flat };
+                into.resize(w * h * 4, 0);
                 for y in 0..h {
                     let src = std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w * 4);
-                    buf[y * w * 4..(y + 1) * w * 4].copy_from_slice(src);
+                    into[y * w * 4..(y + 1) * w * 4].copy_from_slice(src);
                 }
                 self.ctx.Unmap(st, 0);
-                Ok(true)
+                let size = if self.turn == Turn::None { (w, h) } else { turned(&self.flat, w, h, self.turn, buf) };
+                // (a picture of another size than the screen: the screen changed in between, start again)
+                if size == self.size() { Ok(true) } else { Err(()) }
             })();
             let _ = self.dup.ReleaseFrame();
             result
@@ -269,6 +323,28 @@ fn gdi_grab(buf: &mut Vec<u8>, rect: Option<RECT>) -> Option<(usize, usize)> {
         ReleaseDC(None, screen);
         ok.then_some((w as usize, h as usize))
     }
+}
+
+/// Windows shows something that no program can see or touch: the lock screen, an administrator's question. (The desktop
+/// that gets the keyboard is then another one than ours.)
+fn covered() -> bool {
+    use windows::Win32::{
+        Foundation::HANDLE,
+        System::StationsAndDesktops::{CloseDesktop, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME},
+    };
+    unsafe {
+        let Ok(d) = OpenInputDesktop(Default::default(), false, DESKTOP_READOBJECTS) else { return true };
+        let mut name = [0u16; 64];
+        let ok = GetUserObjectInformationW(HANDLE(d.0), UOI_NAME, Some(name.as_mut_ptr() as *mut _), size_of_val(&name) as u32, None).is_ok();
+        let _ = CloseDesktop(d);
+        ok && !String::from_utf16_lossy(&name).trim_end_matches('\0').eq_ignore_ascii_case("default")
+    }
+}
+
+/// Where the shown screen is in a new list of screens (one was plugged in, unplugged or moved): the same one if it is
+/// still there, else the main one.
+fn same_screen(old: Option<Screen>, list: &[Screen]) -> usize {
+    old.and_then(|o| list.iter().position(|s| s.monitor == o.monitor).or_else(|| list.iter().position(|s| s.rect == o.rect))).unwrap_or(0)
 }
 
 /// The pointer, in pixels of the image sent.
@@ -430,8 +506,15 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>,
     }
     let Some(jpeg) = Jpeg::new() else { return };
     let mut dxgi: Option<Dxgi> = None;
-    let mut picked = usize::MAX;
+    let mut list: Vec<Screen> = Vec::new();
+    // the screen shown
     let mut screen: Option<Screen> = None;
+    // the viewer's taps on "Next screen" already followed; None: the screens must be looked at again
+    let mut picked: Option<usize> = None;
+    let mut taps = 0;
+    let mut looked = Instant::now();
+    let mut hidden = false;
+    let mut quick = false;
     let mut raw = Vec::new();
     let mut prev: Vec<u8> = Vec::new();
     let mut bgr = Vec::with_capacity(TILE * TILE * 3 + TILE * 4);
@@ -453,22 +536,48 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>,
                 Err(TryRecvError::Disconnected) => return,
             }
         }
+        if looked.elapsed() > Duration::from_millis(500) || picked.is_none() {
+            looked = Instant::now();
+            let now = covered();
+            if now != hidden {
+                hidden = now;
+                full = true;
+                if out.send(Frame { msgs: vec![vec![6, now as u8]], counted: false }).is_err() {
+                    return;
+                }
+            }
+            // a screen plugged in, unplugged, moved or turned
+            if picked.is_some() && !hidden && screens() != list {
+                picked = None;
+            }
+        }
         // the screen the viewer chose (at the start: the main one); the viewer hears which one, among how many
         let p = pick.load(Ordering::SeqCst);
-        if p != picked {
-            picked = p;
-            let list = screens();
-            let i = shown(p, list.len());
-            screen = list.get(i).copied();
-            dxgi = Dxgi::new(screen.map(|s| s.monitor));
+        if picked != Some(p) {
+            list = screens();
+            let at = shown(same_screen(screen, &list) + (p - taps), list.len());
+            picked = Some(p);
+            taps = p;
+            screen = list.get(at).copied();
+            // (a duplication that ends as soon as it is made is left alone for a while: GDI)
+            dxgi = if quick { None } else { Dxgi::new(screen.map(|s| s.monitor)) };
+            quick = false;
             retry_dxgi = Instant::now();
             full = true;
             // nothing of the screen before is reused (not even its size)
             prev.clear();
             raw.clear();
-            if out.send(Frame { msgs: vec![screens_msg(i, list.len())], counted: false }).is_err() {
+            if out.send(Frame { msgs: vec![screens_msg(at, list.len())], counted: false }).is_err() {
                 return;
             }
+        }
+        if hidden || list.is_empty() {
+            // nothing can be shown for now (the last image stays)
+            std::thread::sleep(Duration::from_millis(100));
+            if list.is_empty() {
+                picked = None;
+            }
+            continue;
         }
         let g = *geom.lock().unwrap();
         if credit == 0 {
@@ -492,9 +601,9 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>,
         }
         // a new image
         if dxgi.is_none() && retry_dxgi.elapsed() > Duration::from_secs(3) {
+            // (still refused: what GDI sent stays valid, the whole screen is not sent again)
             dxgi = Dxgi::new(screen.map(|s| s.monitor));
             retry_dxgi = Instant::now();
-            full = true;
         }
         let grab_start = Instant::now();
         let (w, h, fresh) = match dxgi.as_mut() {
@@ -504,9 +613,11 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>,
                     (w, h, fresh)
                 }
                 Err(()) => {
+                    // the duplication ended: another resolution, a screen that left, the lock screen… The screens are
+                    // looked at again (GDI shows this one meanwhile, if the duplication does not come back at once)
                     dxgi = None;
-                    retry_dxgi = Instant::now();
-                    full = true;
+                    picked = None;
+                    quick = retry_dxgi.elapsed() < Duration::from_secs(1);
                     continue;
                 }
             },
@@ -521,6 +632,7 @@ pub fn run(want: Receiver<Want>, out: SyncSender<Frame>, geom: Arc<Mutex<Geom>>,
                     Some((w, h)) => (w, h, true),
                     None => {
                         std::thread::sleep(Duration::from_millis(200));
+                        picked = None;
                         continue;
                     }
                 }
@@ -699,6 +811,45 @@ mod tests {
         drop(want_tx);
         drop(frame_rx);
         t.join().unwrap();
+    }
+
+    /// A screen used upright: the card gives its picture lying down.
+    #[test]
+    fn a_turned_screen_is_turned_back() {
+        // 3 × 2 pixels:  1 2 3
+        //                4 5 6
+        let px = |l: &[u8]| l.iter().flat_map(|v| [*v, *v, *v, 255]).collect::<Vec<u8>>();
+        let src = px(&[1, 2, 3, 4, 5, 6]);
+        let mut out = Vec::new();
+        assert_eq!(turned(&src, 3, 2, Turn::Right, &mut out), (2, 3));
+        assert_eq!(out, px(&[4, 1, 5, 2, 6, 3]));
+        assert_eq!(turned(&src, 3, 2, Turn::Half, &mut out), (3, 2));
+        assert_eq!(out, px(&[6, 5, 4, 3, 2, 1]));
+        assert_eq!(turned(&src, 3, 2, Turn::Left, &mut out), (2, 3));
+        assert_eq!(out, px(&[3, 6, 2, 5, 1, 4]));
+        // two quarter turns make a half turn, on a size that is not a multiple of a block
+        let (w, h) = (70, 41);
+        let big: Vec<u8> = (0..w * h * 4).map(|i| (i % 253) as u8).collect();
+        let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
+        let (w2, h2) = turned(&big, w, h, Turn::Right, &mut a);
+        assert_eq!(turned(&a, w2, h2, Turn::Right, &mut b), (w, h));
+        turned(&big, w, h, Turn::Half, &mut c);
+        assert_eq!(b, c);
+        assert_eq!(Turn::of(DXGI_MODE_ROTATION_IDENTITY), Turn::None);
+        assert_eq!(Turn::of(DXGI_MODE_ROTATION_ROTATE270), Turn::Left);
+    }
+
+    /// A screen is unplugged: the one shown stays shown if it is still there, else the main one comes.
+    #[test]
+    fn an_unplugged_screen_gives_its_place_to_the_main_one() {
+        let one = |n: isize, left: i32| Screen { monitor: HMONITOR(n as *mut _), ..fake(left, 0, 1920, 1080, n == 1) };
+        let all = [one(1, 0), one(2, 1920), one(3, 3840)];
+        assert_eq!(same_screen(Some(all[2]), &all), 2);
+        assert_eq!(same_screen(Some(all[2]), &[one(1, 0), one(3, 1920)]), 1, "it moved");
+        assert_eq!(same_screen(Some(all[1]), &[one(1, 0)]), 0, "it left");
+        assert_eq!(same_screen(None, &all), 0);
+        // (Windows may give the same screen another handle)
+        assert_eq!(same_screen(Some(all[1]), &[one(7, 0), one(8, 1920)]), 1);
     }
 
     #[test]

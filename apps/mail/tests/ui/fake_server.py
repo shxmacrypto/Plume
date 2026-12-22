@@ -47,7 +47,12 @@ class FakeMail:
         self.hang = False           # IMAP stops answering at all
         self.cut = False            # connections are closed as soon as they speak
         self.attempts = 0           # passwords received, right or wrong
+        self.late = 0.0             # seconds before the last answer of SMTP, once it has the whole message
+        self.cut_at_end = False     # SMTP hangs up instead of giving that answer
+        self.drop_on_send = False   # the IMAP connections fall while a message is received by SMTP
+        self.append_refuses = None  # what IMAP says to a message to keep (a full mailbox)
         self.sockets = set()
+        self.imap_sockets = set()
         self.tokens = set(tokens)   # the access tokens accepted for XOAUTH2 (a Microsoft account)
         self.lock = threading.RLock()
         # the names are the ones the server gives: accents written the IMAP way
@@ -126,7 +131,18 @@ class FakeMail:
 
     # ───────────────────────── IMAP ─────────────────────────
 
+    def drop_imap(self):
+        with self.lock:
+            gone, self.imap_sockets = self.imap_sockets, set()
+        for s in gone:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
     def _imap(self, sock):
+        with self.lock:
+            self.imap_sockets.add(sock)
         f = sock.makefile("rb")
         conn = {"sock": sock}
         send = lambda text: conn["sock"].sendall(text if isinstance(text, bytes) else text.encode("utf-8"))
@@ -234,8 +250,9 @@ class FakeMail:
                 uid_set, _, items = args.partition(" ")
                 out = b""
                 with self.lock:
+                    wanted = {m.uid for m in selected.pick(uid_set)}
                     for n, m in enumerate(selected.messages, 1):
-                        if m not in selected.pick(uid_set):
+                        if m.uid not in wanted:
                             continue
                         flags = " ".join(sorted(m.flags))
                         if "BODY.PEEK[]" in items:
@@ -262,7 +279,7 @@ class FakeMail:
                 send("%s OK idle done\r\n" % tag)
             elif cmd == "UID SEARCH":
                 # « [CHARSET UTF-8] TEXT mot TEXT mot » : chaque mot dans le message, sans tenir compte de la casse
-                words, rest = [], args
+                words, heads, rest = [], [], args
                 while rest.strip():
                     key, _, rest = rest.strip().partition(" ")
                     if key.upper() == "CHARSET":
@@ -270,10 +287,15 @@ class FakeMail:
                     elif key.upper() == "TEXT":
                         word, rest = text_arg(rest)
                         words.append(word.lower())
+                    elif key.upper() == "HEADER":
+                        name, rest = text_arg(rest)
+                        value, rest = text_arg(rest)
+                        heads.append((name.lower() + ":", value.lower()))
                     else:
                         break
                 with self.lock:
-                    hits = [m.uid for m in selected.messages if all(w in m.raw.decode("utf-8", "replace").lower() for w in words)]
+                    hits = [m.uid for m in selected.messages if all(w in m.raw.decode("utf-8", "replace").lower() for w in words)
+                            and all(any(l.startswith(n) and v in l for l in m.header().decode("utf-8", "replace").lower().split("\r\n")) for n, v in heads)]
                 send("* SEARCH%s\r\n%s OK done\r\n" % ("".join(" %d" % u for u in hits), tag))
             elif cmd == "UID STORE":
                 m = re.match(r"(\S+) ([+-])FLAGS(?:\.SILENT)? \(([^)]*)\)", args)
@@ -308,8 +330,8 @@ class FakeMail:
                 raw = f.read(int(m.group(1)))
                 f.readline()
                 with self.lock:
-                    if name not in self.box:
-                        send("%s NO [TRYCREATE] Unknown mailbox\r\n" % tag)
+                    if name not in self.box or self.append_refuses:
+                        send("%s NO %s\r\n" % (tag, self.append_refuses or "[TRYCREATE] Unknown mailbox"))
                         continue
                     box = self.box[name]
                     added = box.add(raw, set(flags.group(1).split()) if flags else {"\\Seen"})
@@ -373,6 +395,13 @@ class FakeMail:
                     if part in (b".\r\n", b""):
                         break
                     data += part[1:] if part.startswith(b"..") else part
+                if self.drop_on_send:
+                    self.drop_imap()
+                if self.cut_at_end:
+                    with self.lock:
+                        self.sent.append((sender, list(rcpt), data))
+                    return
+                time.sleep(self.late)
                 with self.lock:
                     self.sent.append((sender, list(rcpt), data))
                     # mail for our own address lands in the inbox, unread, like on a real server

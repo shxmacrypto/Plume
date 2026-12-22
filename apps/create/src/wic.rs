@@ -13,11 +13,11 @@ use windows::{
         Foundation::GENERIC_READ,
         Graphics::Imaging::*,
         System::{
-            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, StructuredStorage::PROPBAG2, StructuredStorage::PROPVARIANT},
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, StructuredStorage::PROPBAG2},
             Variant::VARIANT,
         },
     },
-    core::{GUID, HSTRING, PCWSTR, PWSTR},
+    core::{GUID, HSTRING, PWSTR},
 };
 
 pub const OPEN_EXT: &[&str] = &["png", "jpg", "jpeg", "jpe", "jfif", "webp", "bmp", "dib", "gif", "tif", "tiff", "heic", "heif", "avif", "ico", "jxr"];
@@ -37,23 +37,7 @@ fn wic() -> Result<IWICImagingFactory, String> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(|e| e.message()) }
 }
 
-fn orientation(frame: &IWICBitmapFrameDecode) -> u32 {
-    unsafe {
-        let Ok(r) = frame.GetMetadataQueryReader() else { return 1 };
-        for name in ["System.Photo.Orientation", "/app1/ifd/{ushort=274}", "/ifd/{ushort=274}"] {
-            let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
-            let mut v = PROPVARIANT::default();
-            if r.GetMetadataByName(PCWSTR(wide.as_ptr()), &mut v).is_ok()
-                && let Ok(o) = u16::try_from(&v)
-            {
-                return o as u32;
-            }
-        }
-        1
-    }
-}
-
-fn transform_of(o: u32) -> WICBitmapTransformOptions {
+fn transform_of(o: u16) -> WICBitmapTransformOptions {
     match o {
         2 => WICBitmapTransformFlipHorizontal,
         3 => WICBitmapTransformRotate180,
@@ -66,7 +50,7 @@ fn transform_of(o: u32) -> WICBitmapTransformOptions {
     }
 }
 
-/// Opens a picture: its first frame, the right way up, at most [`MAX_SIDE`] pixels on its long side.
+/// Opens a picture: its first frame, the right way up, in sRGB, at most [`MAX_SIDE`] pixels on its long side.
 pub fn open(path: &Path) -> Result<Img, String> {
     let wic = wic()?;
     unsafe {
@@ -79,7 +63,7 @@ pub fn open(path: &Path) -> Result<Img, String> {
         if w == 0 || h == 0 {
             return Err("empty".into());
         }
-        let o = orientation(&frame);
+        let o = plume_ui::colour::turn(&dec, &frame);
         let mut src: IWICBitmapSource = windows::core::Interface::cast(&frame).map_err(|e: windows::core::Error| e.message())?;
         if w.max(h) > MAX_SIDE {
             let k = MAX_SIDE as f64 / w.max(h) as f64;
@@ -88,6 +72,8 @@ pub fn open(path: &Path) -> Result<Img, String> {
                 .map_err(|e| e.message())?;
             src = s.into();
         }
+        // a photo in another colour space (Display P3, Adobe RGB, CMYK…) comes in as the colours it means
+        src = plume_ui::colour::to_srgb(&wic, &frame, &src).unwrap_or(src);
         if o > 1 {
             let r = wic.CreateBitmapFlipRotator().map_err(|e| e.message())?;
             r.Initialize(&src, transform_of(o)).map_err(|e| e.message())?;
@@ -103,7 +89,7 @@ pub fn open(path: &Path) -> Result<Img, String> {
     }
 }
 
-/// Decodes a picture held in memory (the app's own logo).
+/// Decodes a picture held in memory, at most `max` pixels on its long side (the app's logo, the recent photos).
 pub fn decode_bytes(bytes: &[u8], max: u32) -> Option<Img> {
     unsafe {
         let wic = wic().ok()?;
@@ -120,6 +106,7 @@ pub fn decode_bytes(bytes: &[u8], max: u32) -> Option<Img> {
             s.Initialize(&src, ((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1), WICBitmapInterpolationModeFant).ok()?;
             src = s.into();
         }
+        src = plume_ui::colour::to_srgb(&wic, &frame, &src).unwrap_or(src);
         let conv = wic.CreateFormatConverter().ok()?;
         conv.Initialize(&src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
         let (mut cw, mut ch) = (0, 0);
@@ -177,7 +164,7 @@ pub fn export(img: &Img, path: &Path, format: Format, quality: u32) -> Result<Pa
 /// it whole. `quality` 1 to 100 (JPEG, WebP). Returns the path written.
 pub fn export_bands<B: Borrow<Img>>(w: u32, h: u32, bands: impl IntoIterator<Item = B>, path: &Path, format: Format, quality: u32) -> Result<PathBuf, String> {
     let path = unique(path);
-    let tmp = path.with_extension("plume-tmp");
+    let tmp = crate::engine::project::temp_beside(&path).map_err(|e| e.to_string())?;
     let r = match format {
         Format::Webp => whole(w, h, bands).and_then(|img| write_webp(&img, &tmp, quality)),
         _ => write_wic(w, h, bands, &tmp, format, quality),
@@ -310,6 +297,28 @@ mod tests {
         }
     }
 
+    /// T5: the temporary file of an export is a new name of its own: files already beside the picture, whatever
+    /// their name, are never written over or taken away.
+    #[test]
+    fn an_export_never_touches_other_files() {
+        com();
+        let dir = std::env::temp_dir().join(format!("plume-create-wic-tmp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mine = [dir.join("pic.plume-tmp"), dir.join(format!("~pic.png.{}-0.plume-tmp", std::process::id()))];
+        for f in &mine {
+            std::fs::write(f, b"someone's file").unwrap();
+        }
+        let p = export(&Img::filled(8, 8, [1, 2, 3, 255]), &dir.join("pic.png"), Format::Png, 90).unwrap();
+        assert_eq!(p, dir.join("pic.png"));
+        for f in &mine {
+            assert_eq!(std::fs::read(f).unwrap(), b"someone's file", "{}", f.display());
+        }
+        // nothing else left behind
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn export_formats_and_never_overwrite() {
         com();
@@ -379,6 +388,62 @@ mod tests {
         left.sort();
         assert_eq!(left, ["bands.jpg", "bands.png", "bands.webp", "whole.jpg", "whole.png", "whole.webp"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A photo in Display P3 opens as the colours it means, not as if its numbers were sRGB; without a profile not a
+    /// pixel changes.
+    #[test]
+    fn a_photo_in_another_colour_space_opens_in_its_colours() {
+        com();
+        let dir = std::env::temp_dir().join(format!("plume-create-wic-p3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = Img::filled(8, 8, [200, 100, 50, 255]);
+        let plain = export(&img, &dir.join("plain.png"), Format::Png, 100).unwrap();
+        assert_eq!(open(&plain).unwrap().data, img.data);
+        // the same file with a P3 profile: an iCCP chunk after IHDR
+        let bytes = std::fs::read(&plain).unwrap();
+        let icc = include_bytes!("../../../crates/plume-ui/testdata/p3.icc");
+        let mut chunk = b"iCCPp3\0\0".to_vec();
+        chunk.extend(miniz_oxide::deflate::compress_to_vec_zlib(icc, 6));
+        let crc = !chunk.iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 == 1 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 }));
+        let mut out = bytes[..33].to_vec();
+        out.extend((chunk.len() as u32 - 4).to_be_bytes());
+        out.extend(chunk);
+        out.extend(crc.to_be_bytes());
+        // (what Windows wrote about sRGB would contradict it)
+        let mut at = 33;
+        while at + 8 <= bytes.len() {
+            let len = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize + 12;
+            if !matches!(&bytes[at + 4..at + 8], b"sRGB" | b"gAMA" | b"cHRM") {
+                out.extend(&bytes[at..at + len]);
+            }
+            at += len;
+        }
+        let p3 = dir.join("p3.png");
+        std::fs::write(&p3, &out).unwrap();
+        for got in [open(&p3).unwrap().get(3, 3), decode_bytes(&out, 64).unwrap().get(3, 3)] {
+            assert!(got.iter().zip([215i32, 93, 31, 255]).all(|(a, b)| (*a as i32 - b).abs() <= 2), "{got:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Photos that say how they are turned open upright: a TIFF, which Windows gives as it was taken, and an AVIF, which
+    /// it gives already turned. 64 x 32, red on the left, to be turned a quarter to the right.
+    #[test]
+    fn a_turned_photo_opens_upright() {
+        com();
+        for name in ["turned.tif", "turned.avif"] {
+            let img = match open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/plume-ui/testdata").join(name)) {
+                Err(e) if name.ends_with("avif") && e == "no codec" => {
+                    println!("skipped: this PC has no AVIF codec");
+                    continue;
+                }
+                i => i.unwrap(),
+            };
+            let (top, bottom) = (img.get(2, 2), img.get(29, 61));
+            assert_eq!((img.w, img.h), (32, 64), "{name}");
+            assert!(top[0] > 200 && top[2] < 60 && bottom[2] > 200 && bottom[0] < 60, "{name}: red above blue: {top:?} {bottom:?}");
+        }
     }
 
     /// A5: the colour of a faint pixel survives an export and an opening (it went through 8-bit premultiplied

@@ -20,6 +20,14 @@ impl Drive {
     pub fn used(&self) -> u64 {
         self.total.saturating_sub(self.free)
     }
+    /// The used part, 0 to 1.
+    pub fn used_part(&self) -> f32 {
+        if self.total > 0 { self.used() as f32 / self.total as f32 } else { 0.0 }
+    }
+    /// A drive ("C:\\"), not the test folder.
+    pub fn is_drive(&self) -> bool {
+        self.root.to_string_lossy().len() <= 3
+    }
     /// "Local Disk (C:)", "USB (E:)".
     pub fn title(&self) -> String {
         let letter = self.root.to_string_lossy().trim_end_matches('\\').to_string();
@@ -37,8 +45,28 @@ fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
+/// Test builds: drives of invented names and sizes for the pictures, "Name|C:\\|total GB|free GB;…" in
+/// PLUME_CLEAN_FAKE_DRIVES.
+#[cfg(feature = "test-hook")]
+fn fake() -> Vec<Drive> {
+    let gb = |s: Option<&str>| s.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) * 1_000_000_000;
+    let list = std::env::var("PLUME_CLEAN_FAKE_DRIVES").unwrap_or_default();
+    list.split(';')
+        .filter(|d| !d.is_empty())
+        .map(|d| {
+            let mut f = d.split('|');
+            let (label, root) = (f.next().unwrap_or("").to_string(), PathBuf::from(f.next().unwrap_or("")));
+            Drive { root, label, total: gb(f.next()), free: gb(f.next()), removable: false }
+        })
+        .collect()
+}
+
 /// Total and free bytes of the volume holding `path`.
 pub fn space(path: &std::path::Path) -> (u64, u64) {
+    #[cfg(feature = "test-hook")]
+    if let Some(d) = fake().first() {
+        return (d.total, d.free);
+    }
     let p = w(&path.to_string_lossy());
     let (mut free, mut total) = (0u64, 0u64);
     unsafe {
@@ -48,6 +76,10 @@ pub fn space(path: &std::path::Path) -> (u64, u64) {
 }
 
 pub fn list() -> Vec<Drive> {
+    #[cfg(feature = "test-hook")]
+    if !fake().is_empty() {
+        return fake();
+    }
     let mut buf = [0u16; 512];
     let n = unsafe { GetLogicalDriveStringsW(Some(&mut buf)) } as usize;
     let mut out = Vec::new();

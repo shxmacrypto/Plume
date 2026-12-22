@@ -5,10 +5,13 @@
 //   plume-passwords.exe --background    no window, only the icon near the clock (start with Windows)
 //   plume-passwords.exe --unregister    no more start with Windows, and the running Plume Passwords quits (uninstall)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// (what the test hook tells of the window is one large json!)
+#![recursion_limit = "256"]
 
 mod alloc;
 mod autotype;
 mod clip;
+mod copies;
 mod csv;
 mod generator;
 mod hello;
@@ -112,6 +115,16 @@ fn main() {
         match msg {
             WM_CLOSE if keep.get() && !q.get() => {
                 sys::show(hwnd, false);
+                sender.send(|h, cx| {
+                    if let Some(app) = ui::with_app(h) {
+                        app.hidden(cx);
+                    }
+                });
+                Some(LRESULT(0))
+            }
+            // changes that are written nowhere yet: said first, and it stays open
+            WM_CLOSE if window::Window { hwnd }.with(|h, cx| ui::with_app(h).is_some_and(|a| a.must_stay(cx))) == Some(true) => {
+                q.set(false);
                 Some(LRESULT(0))
             }
             sys::WM_HOTKEY_MSG => {

@@ -64,7 +64,7 @@ impl App {
             "gif_together" => (vec![tr("One animated GIF").into(), tr("One GIF each").into()], if o.gif_together { 0 } else { 1 }),
             "gif_loop" => (vec![tr("In a loop").into(), tr("Once").into()], if o.gif_loop { 0 } else { 1 }),
             "img_fmt" => (upper(&IMG_FMT), pos(&IMG_FMT, &o.img_fmt.as_str())),
-            "img_quality" => (IMG_Q.iter().map(|q| q.to_string()).collect(), pos(&IMG_Q, &o.img_quality)),
+            "img_quality" => (IMG_Q.iter().map(|q| format!("{q} %")).collect(), pos(&IMG_Q, &o.img_quality)),
             "img_max" => (IMG_MAX.iter().map(|m| if *m == 0 { tr("Same").to_string() } else { format!("{m} px") }).collect(), pos(&IMG_MAX, &o.img_max)),
             "frames_every" => (
                 vec![tr("Every frame").into(), tr("10 a second").into(), tr("1 a second").into(), tr("Every 5 s").into(), tr("Every 10 s").into()],

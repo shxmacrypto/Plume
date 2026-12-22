@@ -2,13 +2,13 @@
 //! home's row of published playlists, and their pages (their songs matched to YouTube Music songs the way imported
 //! playlists are).
 
-use super::{App, Card, CardKind, Hit, Modal, View, homemix::MadeView, liquid::Pane, with_app};
+use super::{App, Card, CardKind, Hit, Modal, View, homemix::MadeView, with_app};
 use crate::{
     community::{self, Cache, Failed, Published, Share},
     i18n::{fill, tr},
     library::Track,
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Pt, Rect, rect};
+use plume_ui::{Align, Btn, Canvas, Cx, Font, Pt, Rect, St, parts::BTN_H, rect};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
@@ -423,7 +423,9 @@ impl App {
     pub fn paint_share(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> {
         let Some(Modal::Share(a)) = self.modal.clone() else { return None };
         let p = self.pal.clone();
-        c.fill(rect(0.0, 0.0, w, h), Color::hex(0).fade(if p.dark { 0.5 } else { 0.28 }));
+        let veil = c.veil(w, h, &"dialog");
+        // clicks stop at the dialog
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::Nothing);
         let mw = (w - 80.0).min(560.0);
         let iw = mw - 56.0;
         let s = &a.share;
@@ -463,7 +465,7 @@ impl App {
             ShareStage::Ask => None,
             ShareStage::Sending => Some((tr("Sending…").to_string(), p.t2)),
             ShareStage::Sent => Some((tr("Sent. The Plume team looks at it before it appears on everyone's home.").to_string(), p.accent)),
-            ShareStage::Failed(e) => Some((e.clone(), Color::hex(0xff453a))),
+            ShareStage::Failed(e) => Some((e.clone(), p.skin.red)),
         };
         let body_h = c.text_height(&what, iw, Font::Small) + 8.0;
         let status_h = status.as_ref().map_or(0.0, |(t, _)| c.text_height(t, iw, Font::BodyBold) + 14.0);
@@ -474,16 +476,7 @@ impl App {
         let rest = 72.0 + body_h + 10.0 + fields_h + status_h + 72.0;
         let list_h = full_list.min((h - 20.0 - rest).max(LIST_ROW + 12.0));
         let mh = rest + list_h;
-        let b = rect((w - mw) / 2.0, ((h - mh) / 2.0).max(10.0), mw, mh);
-        if self.set.glass {
-            self.glass_copy(c, Pane::Menu);
-            self.glass_pane(c, b, 22.0, Pane::Menu);
-        } else {
-            c.fill_round(b, 20.0, p.solid);
-            c.stroke_round(b, 20.0, p.ring, 1.0);
-        }
-        // clicks stop at the dialog
-        self.hits.add(rect(0.0, 0.0, w, h), Hit::Nothing);
+        let b = self.dialog(c, w, h, mw, mh, veil);
         c.text(tr("Share on Plume Music"), rect(b.x + 28.0, b.y + 24.0, iw, 28.0), Font::Large, p.t1, Align::Left);
         let mut y = b.y + 64.0;
         c.text_block(&what, rect(b.x + 28.0, y, iw, body_h), Font::Small, p.t2);
@@ -504,12 +497,8 @@ impl App {
             c.text(l, rect(lr.x + 12.0, ry, lr.w - 30.0, LIST_ROW), Font::Small, p.t1, Align::Left);
         }
         c.unclip();
-        if max > 0.0 {
-            // where the view is in the list
-            let th = (lr.h * lr.h / (lr.h + max)).max(18.0);
-            let ty = lr.y + (lr.h - th) * (scroll / max);
-            c.fill_round(rect(lr.right() - 9.0, ty + 3.0, 4.0, th - 6.0), 2.0, p.t3);
-        }
+        // where the view is in the list
+        c.scroll_bar(lr.inset_xy(0.0, 4.0), lr.h - 8.0 + max, scroll, St::default(), &"share bar");
         y += list_h + 10.0;
         let mut field = None;
         if asking {
@@ -519,22 +508,20 @@ impl App {
                 c.text(label, rect(b.x + 28.0, y + 4.0, iw, 18.0), Font::SmallBold, p.t2, Align::Left);
                 let f = rect(b.x + 28.0, y + 22.0, iw, 38.0);
                 let on = self.edit_for == Some(which);
-                c.fill_round(f, 10.0, p.fill.over(p.solid));
-                c.stroke_round(f, 10.0, if on { p.accent } else { p.ring }, if on { 1.5 } else { 1.0 });
+                self.dialog_field(c, f, label, on, hit);
                 c.icon(&plume_ui::icons::PENCIL, rect(f.x + 13.0, f.y + 10.0, 18.0, 18.0), p.t3);
                 if !on {
                     c.text(&self.share_text(which), rect(f.x + 40.0, f.y, f.w - 52.0, f.h), Font::Body, p.t1, Align::Left);
                 } else {
                     field = Some(f);
                 }
-                self.hits.add(f, hit);
                 y += 66.0;
             }
         }
         if let Some((t, col)) = &status {
             c.text_block(t, rect(b.x + 28.0, y + 6.0, iw, status_h), Font::BodyBold, *col);
         }
-        let by = b.bottom() - 60.0;
+        let by = b.bottom() - 24.0 - BTN_H;
         let mut x = b.right() - 28.0;
         let ok = match a.stage {
             ShareStage::Sent => None,
@@ -542,15 +529,15 @@ impl App {
             _ => Some(tr("Send")),
         };
         if let Some(ok) = ok {
-            let bw = c.text_width(ok, Font::BodyBold) + 40.0;
+            let bw = c.btn_w(&Btn::new(ok));
             x -= bw;
-            self.pill(c, rect(x, by, bw, 36.0), ok, true, Hit::ModalOk);
+            self.pill(c, rect(x, by, bw, BTN_H), ok, true, Hit::ModalOk);
             x -= 10.0;
         }
         let cancel = if matches!(a.stage, ShareStage::Sent) { tr("Close") } else { tr("Cancel") };
-        let cw = c.text_width(cancel, Font::BodyBold) + 36.0;
+        let cw = c.btn_w(&Btn::new(cancel));
         x -= cw;
-        self.pill(c, rect(x, by, cw, 36.0), cancel, false, Hit::ModalCancel);
+        self.pill(c, rect(x, by, cw, BTN_H), cancel, false, Hit::ModalCancel);
         field
     }
 }

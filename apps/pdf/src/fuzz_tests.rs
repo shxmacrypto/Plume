@@ -3,7 +3,7 @@
 //! take long. `PLUME_PDF_FUZZ=<n>` runs n damaged files (a few hundred by default), `PLUME_PDF_FUZZ_SEED` another
 //! series.
 
-use crate::{edit, text};
+use crate::{annots, edit, text};
 use lopdf::Document;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -26,7 +26,27 @@ fn corpus() -> Vec<Vec<u8>> {
         plain(crate::samples::form()),
         edit::tests_crafted_form(),
         edit::to_bytes(&edit::sample(&["secret"]), Some("pw")).unwrap(),
+        plain(marked()),
     ]
+}
+
+/// A page with one annotation of each kind.
+fn marked() -> Document {
+    let mut d = edit::sample(&["marked"]);
+    let one = |kind| edit::Annot {
+        kind,
+        page: 0,
+        rect: [60.0, 60.0, 80.0, 40.0],
+        boxes: vec![],
+        strokes: vec![vec![[0.0, 0.0], [1.0, 1.0]]],
+        text: "a note".into(),
+        color: [1.0, 0.8, 0.2],
+        width: 9.0,
+    };
+    let all = [edit::Kind::Highlight, edit::Kind::Underline, edit::Kind::StrikeOut, edit::Kind::Note, edit::Kind::Ink, edit::Kind::Text, edit::Kind::Signature]
+        .map(one);
+    edit::add_annots(&mut d, &all).unwrap();
+    d
 }
 
 struct Rng(u64);
@@ -120,6 +140,14 @@ fn everything(bytes: &[u8]) {
     let _ = edit::fill(&mut d, &values);
     let _ = edit::rotate_pages(&mut d, &[0], 90);
     let _ = edit::to_bytes(&d, None);
+    // the annotations it holds: other words, moved, deleted (the last one first: the places before it stay)
+    for o in annots::list(&d).iter().rev().take(8) {
+        let _ = annots::set_text(&mut d, o.page, o.at, "Łódź");
+        let _ = annots::shift(&mut d, o.page, o.at, (5.0, 5.0));
+        let _ = annots::delete(&mut d, o.page, o.at);
+    }
+    let _ = edit::may_unprotect(&doc, Some("pw"));
+    let _ = edit::to_bytes(&d, None);
     let _ = edit::extract(&doc, &[n - 1]);
     let mut d = doc.clone();
     let _ = edit::delete_pages(&mut d, &[0]);
@@ -148,7 +176,8 @@ fn damaged_files_never_panic_nor_hang() {
             let path = std::env::temp_dir().join(format!("plume-pdf-fuzz-{i}.pdf"));
             let _ = std::fs::write(&path, &bytes);
             bad.push(format!("#{i} panicked: {msg} ({})", path.display()));
-        } else if took > Duration::from_secs(5) {
+        } else if took > Duration::from_secs(30) {
+            // (well under a second alone; a protected file, in a debug build, while the PC compiles something else: 10 s)
             let path = std::env::temp_dir().join(format!("plume-pdf-fuzz-{i}.pdf"));
             let _ = std::fs::write(&path, &bytes);
             bad.push(format!("#{i} took {took:?} ({})", path.display()));

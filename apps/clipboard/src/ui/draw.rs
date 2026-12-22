@@ -1,110 +1,44 @@
-//! Drawing beyond plume-ui's basics: text in any size, and Plume Clipboard's icons.
+//! What the kit has not: a key drawn as a key, the program an item comes from, and Plume Clipboard's icons.
 
-use plume_ui::{Align, Canvas, Color, Rect, icons::Icon, icons::Part};
-use std::{cell::RefCell, collections::HashMap};
-use windows::{
-    Win32::Graphics::{
-        Direct2D::{Common::D2D_RECT_F, Common::D2D1_COLOR_F, D2D1_DRAW_TEXT_OPTIONS},
-        DirectWrite::{
-            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
-            DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteInlineObject, IDWriteTextFormat,
-        },
-    },
-    core::HSTRING,
-};
-use windows_numerics::Vector2;
+use crate::{image, origin::Origin};
+use plume_ui::{Align, Canvas, Color, Font, Rect, Theme, icons::Icon, icons::Part, parts, rect};
 
-fn col(c: Color) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }
-}
-fn rf(q: Rect) -> D2D_RECT_F {
-    D2D_RECT_F { left: q.x, top: q.y, right: q.x + q.w, bottom: q.y + q.h }
+/// The accent as text or a small icon, readable on the window's background.
+pub fn accent_ink(t: &Theme) -> Color {
+    parts::readable(t.accent, t.bg)
 }
 
-thread_local! {
-    static FORMATS: RefCell<HashMap<(u32, u32, u8, bool), IDWriteTextFormat>> = RefCell::new(HashMap::new());
+/// A key drawn as a key, and what it does. Returns where the next one goes.
+pub fn cap(c: &mut Canvas, t: &Theme, x: f32, cy: f32, keys: &str, label: &str) -> f32 {
+    let kw = (c.text_width(keys, Font::SmallBold).ceil() + 14.0).max(22.0);
+    let k = rect(x, cy - 10.0, kw, 20.0);
+    c.fill_round(k, 6.0, t.fill);
+    c.stroke_round(k, 6.0, t.ring, 1.0);
+    c.text(keys, k, Font::SmallBold, t.t2, Align::Center);
+    let lw = c.text_width(label, Font::Small).ceil() + 2.0;
+    c.text(label, rect(k.right() + 7.0, cy - 10.0, lw, 20.0), Font::Small, t.t2, Align::Left);
+    k.right() + 7.0 + lw + 14.0
 }
 
-fn format(c: &Canvas, size: f32, weight: u32, align: Align, wrap: bool) -> Option<IDWriteTextFormat> {
-    let key = ((size * 4.0) as u32, weight, align as u8, wrap);
-    if let Some(f) = FORMATS.with(|m| m.borrow().get(&key).cloned()) {
-        return Some(f);
-    }
-    let f = unsafe {
-        let f = c
-            .gfx
-            .dw
-            .CreateTextFormat(
-                &HSTRING::from(c.gfx.ui_font),
-                c.gfx.ui_fonts.as_ref(),
-                DWRITE_FONT_WEIGHT(weight as i32),
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size,
-                &HSTRING::from("en-us"),
-            )
-            .ok()?;
-        let _ = f.SetTextAlignment(match align {
-            Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
-            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-            Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
-        });
-        if wrap {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        } else {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        }
-        let sign: Option<IDWriteInlineObject> = c.gfx.dw.CreateEllipsisTrimmingSign(&f).ok();
-        let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
-        f
-    };
-    FORMATS.with(|m| m.borrow_mut().insert(key, f.clone()));
-    Some(f)
+pub fn cap_w(c: &mut Canvas, keys: &str, label: &str) -> f32 {
+    (c.text_width(keys, Font::SmallBold).ceil() + 14.0).max(22.0) + 7.0 + c.text_width(label, Font::Small).ceil() + 2.0
 }
 
-/// One line of text in any size and weight (400 regular, 600 semibold, 700 bold), ending in "…".
-pub fn text(c: &mut Canvas, s: &str, q: Rect, size: f32, weight: u32, color: Color, align: Align) {
-    if s.is_empty() || q.w <= 0.0 || color.a <= 0.0 {
-        return;
-    }
-    let Some(f) = format(c, size, weight, align, false) else { return };
-    let rt = c.target();
-    let w: Vec<u16> = s.encode_utf16().collect();
-    unsafe {
-        let Ok(b) = rt.CreateSolidColorBrush(&col(color), None) else { return };
-        rt.DrawText(&w, &f, &rf(q), &b, D2D1_DRAW_TEXT_OPTIONS(2 | 4), DWRITE_MEASURING_MODE_NATURAL);
-    }
+/// The icon of a program at `r`. False if there is none (yet).
+pub fn origin_icon(c: &mut Canvas, o: &Origin, r: Rect) -> bool {
+    let Some(png) = &o.icon else { return false };
+    let key = parts::key_of(&("origin", &o.name, png.len())) | 1 << 60;
+    let png = png.clone();
+    c.image(key, r, 1.0, || image::drawable(&png));
+    true
 }
 
-/// Text cut into lines at the words, inside `q` (what does not fit is cut off, the last line ends in "…").
-pub fn text_box(c: &mut Canvas, s: &str, q: Rect, size: f32, weight: u32, color: Color) {
-    if s.is_empty() || q.w <= 0.0 || q.h <= 0.0 || color.a <= 0.0 {
-        return;
-    }
-    let Some(f) = format(c, size, weight, Align::Left, true) else { return };
-    let w: Vec<u16> = s.encode_utf16().collect();
-    let rt = c.target();
-    unsafe {
-        let Ok(layout) = c.gfx.dw.CreateTextLayout(&w, &f, q.w, q.h) else { return };
-        if let Ok(b) = rt.CreateSolidColorBrush(&col(color), None) {
-            rt.PushAxisAlignedClip(&rf(q), windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
-            rt.DrawTextLayout(Vector2 { X: q.x, Y: q.y }, &layout, &b, D2D1_DRAW_TEXT_OPTIONS(4));
-            rt.PopAxisAlignedClip();
-        }
-    }
-}
-
-/// The accent as text or a small icon: a touch lighter on dark backgrounds, so that it reads as well as the rest.
-pub fn accent_ink(t: &plume_ui::Theme) -> Color {
-    if t.dark { t.accent.mix(t.t1, 0.28) } else { t.accent }
-}
-
-/// A selected line or page: the accent at 16 %.
-pub fn selection(t: &plume_ui::Theme) -> Color {
-    t.accent.fade(0.16)
+/// The icon and the name of a program on one line, starting at `r.x`. Returns the width used.
+pub fn origin(c: &mut Canvas, o: &Origin, r: Rect, ink: Color) -> f32 {
+    let w = if origin_icon(c, o, rect(r.x, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0)) { 22.0 } else { 0.0 };
+    let tw = c.text_width(&o.name, Font::Small).ceil().min(r.w - w) + 1.0;
+    c.text(&o.name, rect(r.x + w, r.y, tw, r.h), Font::Small, ink, Align::Left);
+    w + tw
 }
 
 /// Plume Clipboard's icons (16 × 16, like Plume's).
@@ -125,6 +59,8 @@ pub mod ic {
         LINK = [P("M6.8 9.2a2.5 2.5 0 0 0 3.6 0l2.2-2.2a2.5 2.5 0 0 0-3.6-3.6l-.8.8M9.2 6.8a2.5 2.5 0 0 0-3.6 0L3.4 9a2.5 2.5 0 0 0 3.6 3.6l.8-.8")];
         IMAGE = [R(2.0, 3.0, 12.0, 10.0, 2.0), C(5.8, 6.4, 1.2), P("M2.5 12l3.5-3.5 2.5 2.5 2-2 3.5 3.5")];
         FILES = [P("M5 2.5h4.5l3 3V12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 12V4A1.5 1.5 0 0 1 5 2.5z"), P("M9.5 2.5v3h3")];
+        READ = [P("M2.5 5V3.5a1 1 0 0 1 1-1H5M11 2.5h1.5a1 1 0 0 1 1 1V5M13.5 11v1.5a1 1 0 0 1-1 1H11M5 13.5H3.5a1 1 0 0 1-1-1V11"), P("M5 5.8h6M8 5.8v5")];
+        OPEN = [P("M6.5 3.5h-3v9h9v-3"), P("M9 3h4v4"), P("M12.7 3.3 7.5 8.5")];
         SNIPPET = [P("M6 2.5c-1.5 0-2 .7-2 2v1.3c0 .9-.5 1.6-1.5 2.2 1 .6 1.5 1.3 1.5 2.2v1.3c0 1.3.5 2 2 2"), P("M10 2.5c1.5 0 2 .7 2 2v1.3c0 .9.5 1.6 1.5 2.2-1 .6-1.5 1.3-1.5 2.2v1.3c0 1.3-.5 2-2 2")];
         KEYBOARD = [R(1.5, 4.0, 13.0, 8.5, 1.8), P("M4.5 7h.01M7 7h.01M9.5 7h.01M12 7h.01M5 10h6")];
         PAUSE = [R(4.0, 3.0, 2.6, 10.0, 0.8), R(9.4, 3.0, 2.6, 10.0, 0.8)];
@@ -136,22 +72,5 @@ pub mod ic {
         GLOBE = [C(8.0, 8.0, 6.0), P("M2 8h12M8 2c1.8 1.8 2.6 3.8 2.6 6S9.8 12.2 8 14M8 2C6.2 3.8 5.4 5.8 5.4 8S6.2 12.2 8 14")];
         EYE = [P("M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"), C(8.0, 8.0, 2.0)];
         EYE_OFF = [P("M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"), C(8.0, 8.0, 2.0), P("M2.5 13.5l11-11")];
-    }
-}
-
-/// "now", "5 min", "3 h", "yesterday", or the date.
-pub fn ago(at: u64, now: u64) -> String {
-    use crate::i18n::{fill, tr};
-    let d = now.saturating_sub(at);
-    if d < 60 {
-        tr("now").to_string()
-    } else if d < 3600 {
-        fill(tr("{n} min ago"), &[&(d / 60).to_string()])
-    } else if d < 86_400 {
-        fill(tr("{n} h ago"), &[&(d / 3600).to_string()])
-    } else if d < 2 * 86_400 {
-        tr("yesterday").to_string()
-    } else {
-        fill(tr("{n} days ago"), &[&(d / 86_400).to_string()])
     }
 }

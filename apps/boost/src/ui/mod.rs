@@ -1,5 +1,5 @@
 //! Plume Boost's window, drawn by hand (Direct2D): a sidebar with the pages, then the page itself — Overview (live
-//! numbers, before/after), Tweaks (tick, then Apply), Processor & graphics (clocks, the plan's processor limits, and
+//! numbers, before/after), Tweaks (switch, then Apply), Processor & graphics (clocks, the plan's processor limits, and
 //! where real overclocking is done), Changes (undo), Settings.
 //!
 //! Applying, undoing and measuring run on other threads; the window only shows their results. Nothing changes the
@@ -15,6 +15,7 @@ pub mod monitor;
 mod overview;
 mod paint;
 mod settings_view;
+mod switches;
 mod tweaks_view;
 
 use crate::{
@@ -35,7 +36,7 @@ use std::{
     time::Instant,
 };
 
-pub const SIDEBAR_W: f32 = 224.0;
+pub use plume_ui::parts::SIDEBAR_W;
 const TOAST: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,15 +80,23 @@ pub enum Hit {
     Nav(Page),
     /// A profile card of the Tweaks page.
     Profile(usize),
-    /// The tick box of TWEAKS[i].
+    /// The switch of TWEAKS[i].
     Tick(usize),
     /// A tweak's row: opens or closes its details.
     Expand(usize),
+    /// A paragraph folded under its title (its id).
+    Fold(&'static str),
+    /// The changes waiting on the Tweaks page are dropped.
+    Discard,
     Apply,
     UndoAll,
     /// Undo of the i-th tweak of the Changes page.
     UndoTweak(usize),
+    /// Puts in place again what something else undid since.
+    ApplyAgain,
     Measure,
+    /// Windows' display settings, from the i-th screen of "Slower than it should be".
+    DisplaySettings(usize),
     /// Overview's profile buttons: go to Tweaks with that profile ticked.
     StartProfile(usize),
     Choice(&'static str, usize),
@@ -148,17 +157,20 @@ pub enum Why {
 pub enum Modal {
     Confirm {
         ids: Vec<&'static str>,
+        /// Tweaks switched off again: put back as before Plume Boost.
+        offs: Vec<&'static str>,
         restore: bool,
     },
     Elevate(Why),
     RestoreFailed {
         ids: Vec<&'static str>,
+        offs: Vec<&'static str>,
         reason: String,
     },
     UndoAll,
     Done {
         applied: Vec<&'static str>,
-        already: usize,
+        back: Vec<&'static str>,
         failed: Vec<(String, String)>,
         after: Option<After>,
     },
@@ -206,27 +218,19 @@ fn take_snap(be: &Shared) -> Snap {
 /// The colours: plume-ui's theme (the same as every Plume app) with Plume Boost's accent, the cyan of its icon.
 #[derive(Clone, Debug)]
 pub struct Pal {
+    /// The theme they come from: what the kit's controls are drawn with.
+    pub skin: plume_ui::Theme,
     pub bg: Color,
-    pub side: Color,
-    pub card: Color,
-    pub solid: Color,
-    pub solid2: Color,
     pub fill: Color,
-    pub fill2: Color,
-    pub hover: Color,
     pub line: Color,
-    pub ring: Color,
     pub t1: Color,
     pub t2: Color,
     pub t3: Color,
     pub t4: Color,
     pub accent: Color,
-    /// Text on the accent (the cyan is light: near-black on it).
-    pub on_accent: Color,
     pub red: Color,
     pub orange: Color,
     pub green: Color,
-    pub close_hover: Color,
 }
 
 /// Plume Boost's icon colour, a little lighter in dark mode and deeper in light mode.
@@ -237,29 +241,20 @@ impl Pal {
     pub fn new(dark: bool) -> Pal {
         // the icon's cyan, unless another colour is chosen in Plume Suite (Appearance)
         let own = Color::hex(if dark { ACCENT_DARK } else { ACCENT_LIGHT });
-        let chosen = plume_ui::look::accent(Some(own)).filter(|a| *a != own);
-        let t = plume_ui::Theme::new(dark, Some(chosen.unwrap_or(own)));
+        let t = plume_ui::Theme::new(dark, plume_ui::look::accent(Some(own)).or(Some(own)));
         Pal {
             bg: t.bg,
-            side: t.bg2,
-            card: t.card,
-            solid: t.solid,
-            solid2: t.solid2,
             fill: t.fill,
-            fill2: t.fill2,
-            hover: t.hover,
             line: t.sep,
-            ring: t.ring,
             t1: t.t1,
             t2: t.t2,
             t3: t.t3,
             t4: t.t4,
             accent: t.accent,
-            on_accent: if dark && chosen.is_none() { Color::hex(0x0b1f24) } else { Color::hex(0xffffff) },
             red: t.red,
             orange: t.orange,
             green: t.green,
-            close_hover: t.close_hover,
+            skin: t,
         }
     }
 }
@@ -279,6 +274,8 @@ pub struct App {
     pub statuses: Vec<Status>,
     /// A copy of the undo log for drawing.
     pub log: UndoLog,
+    /// The tweaks Plume Boost made that something else undid since (and that are not being put back).
+    pub drifted: Vec<&'static str>,
     /// The active plan's processor limits: [plugged in, on battery] × [min, max, boost].
     pub limits: [[Option<u32>; 5]; 2],
     /// Whether the processor settings are shown in Windows' advanced power options (attribute 0).
@@ -293,6 +290,10 @@ pub struct App {
     pub snaps_list: Vec<(std::path::PathBuf, crate::snapshot::Manifest)>,
     /// The last word about the snapshot and Plume Backup's copy.
     pub backup_line: String,
+    /// That word is a warning.
+    pub backup_bad: bool,
+    /// The crash guard could not put a card back: when it tries again.
+    pub guard_again: Option<Instant>,
     /// "Apply without Plume Backup" was chosen: not asked again until Plume Boost restarts.
     pub backup_skip: bool,
     pub monitor: Option<Window>,
@@ -303,6 +304,10 @@ pub struct App {
     pub admin: bool,
     pub battery: bool,
     pub ticked: Vec<&'static str>,
+    /// Tweaks Plume Boost turned on, switched off again: put back at the next Apply.
+    pub offs: Vec<&'static str>,
+    /// The scrolled area being drawn (clicks are cut to it).
+    pub sight: plume_ui::Rect,
     pub expanded: HashSet<&'static str>,
     pub wake: Option<Wake>,
     pub measuring: bool,
@@ -322,10 +327,8 @@ pub struct App {
     pub started: Instant,
     /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
     pub lang_menu: Option<usize>,
-    pub lang_scroll: f32,
-    /// The Language row and the open list, as last drawn.
+    /// The Language drop-down, as last drawn.
     pub lang_at: plume_ui::Rect,
-    pub lang_box: plume_ui::Rect,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -351,6 +354,7 @@ impl App {
         });
         let engine = Arc::new(Mutex::new(Engine::new(be.clone(), Some(settings::data_dir()))));
         let ticked: Vec<&'static str> = set.ticked.iter().filter_map(|id| by_id(id)).map(|t| t.id).collect();
+        let offs: Vec<&'static str> = set.offs.iter().filter_map(|id| by_id(id)).map(|t| t.id).collect();
         let mut app = App {
             win,
             gfx,
@@ -362,6 +366,7 @@ impl App {
             live_ctl,
             statuses: vec![Status::Off; TWEAKS.len()],
             log: UndoLog::default(),
+            drifted: Vec::new(),
             limits: [[None; 5]; 2],
             attribs_shown: false,
             cards: Vec::new(),
@@ -372,6 +377,8 @@ impl App {
             profiles: Default::default(),
             snaps_list: Vec::new(),
             backup_line: String::new(),
+            backup_bad: false,
+            guard_again: None,
             backup_skip: false,
             monitor: None,
             sliders: Vec::new(),
@@ -380,6 +387,8 @@ impl App {
             admin: be.is_admin(),
             battery: be.has_battery(),
             ticked,
+            offs,
+            sight: paint::EVERYWHERE,
             expanded: HashSet::new(),
             wake: None,
             measuring: false,
@@ -397,9 +406,7 @@ impl App {
             notes: Vec::new(),
             started: Instant::now(),
             lang_menu: None,
-            lang_scroll: 0.0,
             lang_at: plume_ui::Rect::default(),
-            lang_box: plume_ui::Rect::default(),
             set,
         };
         app.refresh();
@@ -428,7 +435,9 @@ impl App {
         let Ok(e) = self.engine.try_lock() else { return };
         self.statuses = TWEAKS.iter().map(|t| e.status(t)).collect();
         self.log = e.log.clone();
+        self.drifted = e.drifted();
         drop(e);
+        self.drifted.retain(|id| !self.offs.contains(id));
         let plan = self.be.active_plan().unwrap_or_default();
         self.limits = live::limits(&self.be, &plan);
         self.attribs_shown = crate::snapshot::ATTRIB_SETTINGS.iter().all(|s| self.be.power_attrib(guids::SUB_PROCESSOR, s) == Some(0));
@@ -443,9 +452,24 @@ impl App {
         self.status_of(id) != Status::Unavailable
     }
 
-    /// The ticked tweaks that Apply would change (not already on, available).
+    /// What the switches of the Tweaks page say now. `ours`: [`App::changed`].
+    fn switches<'a>(&'a self, ours: &'a [String]) -> switches::Switches<'a> {
+        switches::Switches { statuses: &self.statuses, ticked: self.ticked.clone(), offs: self.offs.clone(), ours }
+    }
     pub fn to_apply(&self) -> Vec<&'static str> {
-        self.ticked.iter().copied().filter(|id| matches!(self.status_of(id), Status::Off | Status::Partly)).collect()
+        self.switches(&[]).to_apply()
+    }
+    pub fn to_put_back(&self) -> Vec<&'static str> {
+        self.switches(&self.changed()).to_put_back()
+    }
+    pub fn will_be_on(&self, i: usize) -> bool {
+        self.switches(&self.changed()).will_be_on(i)
+    }
+
+    /// How many of a profile's tweaks are on now, and how many it has on this PC.
+    pub fn profile_on(&self, p: Profile) -> (usize, usize) {
+        let ids = self.profile_ticks(p);
+        (ids.iter().filter(|id| self.status_of(id) == Status::On).count(), ids.len())
     }
 
     fn on_live(&mut self, l: Live, cx: &mut Cx) {
@@ -475,6 +499,7 @@ impl App {
                     cx,
                 );
             }
+            self.restore_again(cx);
             // shown last: it matters more (the toast shows one message)
             let bad = self.engine.try_lock().ok().and_then(|e| e.bad_log.clone());
             if let Some(bad) = bad {
@@ -519,6 +544,7 @@ impl App {
 
     pub fn settings_changed(&mut self, cx: &mut Cx) {
         self.set.ticked = self.ticked.iter().map(|s| s.to_string()).collect();
+        self.set.offs = self.offs.iter().map(|s| s.to_string()).collect();
         self.set.save();
         crate::i18n::set(&self.set.lang);
         self.set_theme();
@@ -571,24 +597,37 @@ impl App {
 
     pub fn choose_profile(&mut self, p: Profile, cx: &mut Cx) {
         self.ticked = self.profile_ticks(p);
+        self.offs.clear();
         self.set.profile = p.key().into();
         self.note(format!("profile {}: {:?}", p.key(), self.ticked));
         self.settings_changed(cx);
     }
 
+    /// The switch of TWEAKS[i]: on or off at the next Apply. Nothing changes before.
     pub fn tick(&mut self, i: usize, cx: &mut Cx) {
         let Some(t) = TWEAKS.get(i) else { return };
         if !self.available(t.id) {
             return;
         }
-        if let Some(pos) = self.ticked.iter().position(|x| *x == t.id) {
-            self.ticked.remove(pos);
-        } else {
-            if let Some(g) = t.group {
-                self.ticked.retain(|x| by_id(x).is_none_or(|o| o.group != Some(g)));
-            }
-            self.ticked.push(t.id);
+        let ours = self.changed();
+        let mut sw = self.switches(&ours);
+        if !sw.press(i) {
+            self.say(
+                tf("It was already on before Plume Boost: there is nothing to put back.", "C'était déjà actif avant Plume Boost : il n'y a rien à remettre."),
+                cx,
+            );
+            return;
         }
+        (self.ticked, self.offs) = (sw.ticked, sw.offs);
+        self.match_profile();
+        self.settings_changed(cx);
+    }
+
+    /// Drops the changes waiting for Apply: every switch shows the PC as it is.
+    pub fn discard(&mut self, cx: &mut Cx) {
+        let mut sw = self.switches(&[]);
+        sw.discard();
+        (self.ticked, self.offs) = (sw.ticked, sw.offs);
         self.match_profile();
         self.settings_changed(cx);
     }
@@ -599,38 +638,49 @@ impl App {
         if self.busy.is_some() {
             return;
         }
-        let ids = self.to_apply();
-        if ids.is_empty() {
-            let msg = if self.ticked.is_empty() { tr("Tick at least one tweak first.") } else { tr("Everything ticked is already on.") };
-            self.say(msg, cx);
+        let (ids, offs) = (self.to_apply(), self.to_put_back());
+        self.ask(ids, offs, cx);
+    }
+
+    /// "Apply again" on what Windows or another program undid.
+    fn apply_again(&mut self, cx: &mut Cx) {
+        if self.busy.is_none() {
+            self.ask(self.drifted.clone(), Vec::new(), cx);
+        }
+    }
+
+    fn ask(&mut self, ids: Vec<&'static str>, offs: Vec<&'static str>, cx: &mut Cx) {
+        if ids.is_empty() && offs.is_empty() {
+            self.say(tf("Nothing to apply", "Rien à appliquer"), cx);
             return;
         }
-        let admin_ids = self.engine.lock().map(|e| e.admin_needed(&ids)).unwrap_or_default();
+        let mut admin_ids = self.engine.lock().map(|e| e.admin_needed(&ids)).unwrap_or_default();
+        admin_ids.extend(offs.iter().copied().filter(|id| self.log.entries.iter().any(|e| e.tweak == **id && e.before.needs_admin())));
         self.modal = Some(if !admin_ids.is_empty() && !self.admin {
             Modal::Elevate(Why::Apply(admin_ids))
         } else {
-            Modal::Confirm { ids, restore: self.set.restore_point }
+            Modal::Confirm { ids, offs, restore: self.set.restore_point }
         });
         cx.repaint();
     }
 
     fn confirm_ok(&mut self, cx: &mut Cx) {
-        let Some(Modal::Confirm { ids, restore }) = self.modal.clone() else { return };
+        let Some(Modal::Confirm { ids, offs, restore }) = self.modal.clone() else { return };
         if restore && !self.admin {
             self.modal = Some(Modal::Elevate(Why::RestorePoint));
             cx.repaint();
             return;
         }
         self.modal = None;
-        self.guarded(Pending::Apply { ids, restore }, cx);
+        self.guarded(Pending::Apply { ids, offs, restore }, cx);
     }
 
-    pub fn start_apply(&mut self, ids: Vec<&'static str>, restore: bool, cx: &mut Cx) {
+    pub fn start_apply(&mut self, ids: Vec<&'static str>, offs: Vec<&'static str>, restore: bool, cx: &mut Cx) {
         self.busy = Some(if restore { "Creating a restore point…" } else { "Applying…" });
-        self.note(format!("apply {ids:?} restore={restore}"));
+        self.note(format!("apply {ids:?} put back {offs:?} restore={restore}"));
         cx.repaint();
         let (engine, be, sender) = (self.engine.clone(), self.be.clone(), cx.sender());
-        let (pbe, why, detail, backup) = self.protect_args(&Pending::Apply { ids: ids.clone(), restore });
+        let (pbe, why, detail, backup) = self.protect_args(&Pending::Apply { ids: ids.clone(), offs: offs.clone(), restore });
         std::thread::spawn(move || {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
@@ -646,13 +696,15 @@ impl App {
                         app.busy = None;
                         app.on_protected(&pr);
                         app.note(format!("restore point failed: {reason}"));
-                        app.modal = Some(Modal::RestoreFailed { ids, reason });
+                        app.modal = Some(Modal::RestoreFailed { ids, offs, reason });
                         app.refresh();
                         cx.repaint();
                     }
                 });
                 return;
             }
+            // what was switched off goes back first: a new power plan then starts from the one before Plume Boost
+            let undone: Vec<(&'static str, Option<Fail>)> = offs.iter().map(|id| (*id, e.undo(id).into_iter().next())).collect();
             let r = e.apply(&ids);
             drop(e);
             // let Windows settle (timer, clocks) before reading again
@@ -662,19 +714,21 @@ impl App {
                 if let Some(app) = with_app(h) {
                     app.busy = None;
                     app.on_protected(&pr);
-                    app.note(format!("applied {:?}, already {:?}, failed {:?}", r.applied, r.already, r.failed));
+                    app.note(format!("applied {:?}, already {:?}, failed {:?}, put back {undone:?}", r.applied, r.already, r.failed));
                     app.snaps = Some((before, after));
                     app.refresh();
-                    let needs_admin = r.failed.iter().any(|(_, f)| *f == Fail::NeedsAdmin);
-                    app.modal = Some(if needs_admin && r.applied.is_empty() {
-                        Modal::Elevate(Why::Apply(r.failed.iter().map(|f| f.0).collect()))
+                    let back: Vec<&'static str> = undone.iter().filter(|u| u.1.is_none()).map(|u| u.0).collect();
+                    app.offs.retain(|id| !back.contains(id));
+                    app.settings_changed(cx);
+                    let mut failed: Vec<(&'static str, Fail)> = r.failed.clone();
+                    failed.extend(undone.into_iter().filter_map(|(id, f)| Some((id, f?))));
+                    let needs_admin = failed.iter().any(|(_, f)| *f == Fail::NeedsAdmin);
+                    app.modal = Some(if needs_admin && !app.admin && r.applied.is_empty() && back.is_empty() {
+                        Modal::Elevate(Why::Apply(failed.iter().map(|f| f.0).collect()))
                     } else {
-                        Modal::Done {
-                            applied: r.applied.clone(),
-                            already: r.already.len(),
-                            failed: r.failed.iter().map(|(id, f)| (by_id(id).map(|t| t.title.get()).unwrap_or(id).to_string(), f.text())).collect(),
-                            after: r.after,
-                        }
+                        // (a setting put back waits for what turning it on waited for)
+                        let after = back.iter().filter_map(|id| by_id(id)).map(|t| t.after).chain(r.after).max();
+                        Modal::Done { applied: r.applied.clone(), back, failed: failed.iter().map(|(id, f)| (changed_title(id), f.text())).collect(), after }
                     });
                     cx.repaint();
                 }
@@ -728,13 +782,15 @@ impl App {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
             let pr = prot.map(|(be, why, detail, backup)| flows::protect(&be, why, &detail, backup));
-            let (fails, notices): (Vec<Fail>, Vec<String>) = {
+            // (`gpu`: the graphics cards are as before Plume Boost, so the crash guard has nothing left to watch)
+            let (fails, gpu, notices): (Vec<Fail>, bool, Vec<String>) = {
                 let mut e = engine.lock().unwrap();
-                let fails = match &id {
-                    Some(t) => e.undo(t),
-                    None => e.undo_all().into_iter().map(|f| f.1).collect(),
+                let (fails, gpu) = match &id {
+                    Some(t) => (e.undo(t), t == "gpu"),
+                    None => (e.undo_all().into_iter().map(|f| f.1).collect(), true),
                 };
-                (fails, std::mem::take(&mut e.notices))
+                let gpu = gpu && !e.log.entries.iter().any(|x| x.tweak == "gpu");
+                (fails, gpu, std::mem::take(&mut e.notices))
             };
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -742,7 +798,9 @@ impl App {
                     if let Some(pr) = &pr {
                         app.on_protected(pr);
                     }
-                    crate::gpu::Guard::clear();
+                    if gpu {
+                        crate::gpu::Guard::clear();
+                    }
                     app.refresh();
                     app.sync_signin();
                     app.draft = None;
@@ -897,7 +955,7 @@ impl Handler for App {
             Some(Hit::Max) => Area::MaxButton,
             Some(Hit::Min | Hit::Close) => Area::Control,
             Some(_) => Area::Client,
-            None if p.y < 44.0 && self.modal.is_none() => Area::Caption,
+            None if p.y < plume_ui::parts::TITLE_H && self.modal.is_none() => Area::Caption,
             None => Area::Client,
         }
     }
@@ -974,16 +1032,9 @@ impl App {
                 }
                 cx.repaint();
             }
-            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
-                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
-                if self.lang_box.contains(p) {
-                    self.lang_scroll = (self.lang_scroll - dy * 56.0).max(0.0);
-                } else {
-                    self.lang_menu = None;
-                }
-                cx.repaint();
-            }
             Event::Wheel { dy, .. } => {
+                // (an open list closes: its row moves away from it)
+                self.lang_menu = None;
                 if self.modal.is_none() {
                     let s = self.scroll();
                     self.set_scroll(s - dy * 56.0);
@@ -1022,13 +1073,13 @@ impl App {
             }
             Event::Opened(_) => self.win.bring_to_front(),
             Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
-            Event::Close => {
+            Event::Close | Event::EndSession => {
                 self.live_ctl.stop.store(true, Ordering::Relaxed);
                 self.stress_stop();
                 if let Some(w) = self.monitor.take() {
                     w.close();
                 }
-                // a try still open when the window closes is not kept
+                // a try still open when the window closes, or Windows with it, is not kept
                 if self.trying.is_some() {
                     self.revert("window closed", cx);
                 }
@@ -1061,10 +1112,24 @@ impl App {
                 }
                 cx.repaint();
             }
+            Hit::Fold(id) => {
+                if !self.expanded.remove(id) {
+                    self.expanded.insert(id);
+                }
+                cx.repaint();
+            }
+            Hit::Discard => self.discard(cx),
+            Hit::ApplyAgain => self.apply_again(cx),
             Hit::Apply => self.ask_apply(cx),
             Hit::UndoAll => self.ask_undo_all(cx),
             Hit::UndoTweak(i) => self.undo_tweak(i, cx),
             Hit::Measure => self.measure(cx),
+            Hit::DisplaySettings(_) => {
+                if !self.be.is_test() {
+                    self.win.open("ms-settings:display-advanced");
+                }
+                self.note("display settings");
+            }
             Hit::Choice(key, i) if ["min_", "max_", "boost_", "epp_", "park_"].iter().any(|p| key.starts_with(p)) => {
                 if let Some((_, ac, setting)) = LIMIT_ROWS.iter().find(|r| r.0 == key)
                     && let Some(v) = choices_of(setting).get(i)
@@ -1135,9 +1200,9 @@ impl App {
                     cx.repaint();
                 }
                 Some(Modal::Elevate(_)) => self.elevate(cx),
-                Some(Modal::RestoreFailed { ids, .. }) => {
+                Some(Modal::RestoreFailed { ids, offs, .. }) => {
                     self.modal = None;
-                    self.start_apply(ids, false, cx);
+                    self.start_apply(ids, offs, false, cx);
                 }
                 Some(Modal::UndoAll) => self.undo_all_ok(cx),
                 Some(Modal::Done { .. }) | None => {

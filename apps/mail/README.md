@@ -31,13 +31,17 @@ written until both accept.
 
 | | |
 |---|---|
-| Mailbox | Several accounts, folders, the 500 most recent messages of a folder, unread counts, flags, attachments |
-| New mail | Arrives by itself within seconds on servers that support it (IMAP IDLE); others are checked every three minutes and with F5 |
+| Mailbox | Several accounts, folders, the 500 most recent messages of a folder and, on demand, the older ones, unread counts, flags, attachments |
+| New mail | Arrives by itself within seconds on servers that support it (IMAP IDLE); others are checked every three minutes and with F5. A Windows notification tells it while you are in another window (settings: none, or without the sender and the subject); a click opens the message |
 | Conversations | Messages that answer each other share one line with a count; choosing it opens the older ones under it |
-| Reading | Wrapped text, HTML turned into text, attachments saved where you want, links listed with the server they really lead to |
+| Reading | Wrapped text in a comfortable column, quoted text folded, HTML turned into text, attachments saved where you want, links listed with the server they really lead to |
 | Writing | New message, reply, reply to all, forward (attachments included), Cc and Bcc (hidden from the recipients, kept in your Drafts and Sent copies), attachments (25 MB in all), the sender among your accounts, a signature per account, address suggestions from the people already in your mail, a copy in the Sent folder |
+| Undo send | A sent message waits a few seconds on this PC (5, or 10, 20, none in the settings): *Undo* or Ctrl+Z brings it back. Closing the window sends it first |
 | Drafts | A message you close before sending is kept in the server's Drafts folder; *Edit the draft* reopens it, sending removes it. Closing the window keeps it on this PC, and the next launch brings it back |
-| Actions | Read or unread, flag, delete (to the Trash, then for good after a confirmation) |
+| Actions | Read or unread, flag, archive, move to a folder, delete (to the Trash, then for good after a confirmation); with a right click, without opening the message. *Undo* or Ctrl+Z for a few seconds after a delete, an archive or a move |
+| Several messages | Ctrl+click, Shift+click, Shift with the arrows or Ctrl+A choose several; the same actions then apply to all of them |
+| Near the clock | If you want (settings), closing the window keeps Plume Mail running near the clock, and new mail is still told |
+| List | Sender with an initial, date, subject, and the first words of the messages already read on this PC (nothing is downloaded for them) |
 | Search | Subject and people as you type, then the text of the messages: those kept on this PC, and the server (which also finds older ones) |
 | One window | A second launch brings the first forward; `plume-mail.exe "mailto:..."` opens a message there |
 
@@ -45,7 +49,7 @@ written until both accept.
 
 - No Microsoft accounts yet (see above), and no *Sign in with Google*: Google only gives it to apps after a paid
   security audit.
-- No calendar, no filters, no notifications while the window is closed (close it and it stops).
+- No calendar, no filters. It does not start with Windows, and nothing is told once it has been quit.
 - HTML messages lose their layout and images, on purpose: nothing is downloaded or run.
 - Old messages in Asian encodings other than UTF-8 may not be readable.
 - Messages kept on this PC are ordinary files of your Windows account: they are not encrypted by Plume Mail.
@@ -81,7 +85,8 @@ it, the account dialog says that Microsoft accounts are not supported yet.
 ## Use
 
 At the first launch Plume Mail asks for an account: your name, your address, your password (or app password). The
-`…` menu holds each account's settings and signature, conversations on or off, the theme and the language.
+settings page holds each account's settings and signature, conversations on or off, the time to undo a send, the theme and the
+language.
 
 | Keys | Action |
 |---|---|
@@ -95,13 +100,17 @@ At the first launch Plume Mail asks for an account: your name, your address, you
 | Up, Down, Enter (in To, Cc or Bcc) | choose a suggested address |
 | Esc (writing a message) | close it; it is kept in Drafts |
 | Delete | delete |
+| Ctrl+Shift+A, Ctrl+Shift+V | archive, move to a folder |
+| Ctrl+click, Shift+click, Shift+Up, Shift+Down, Ctrl+A | choose several messages |
+| Ctrl+Z | bring back a sent message that has not left yet, or what was just deleted, archived or moved |
+| Ctrl+, | settings |
 | Ctrl+U, Ctrl+D | mark unread or read, flag |
 | Ctrl+F, Ctrl+E, Ctrl+K | search the folder |
 | F5 | check for new mail |
 
 Data lives in `%LOCALAPPDATA%\Plume\Mail`: `accounts.json` (no password in it), `settings.json`, `unsent` (a message
-being written when the window closed) and one folder per account with the lists and the messages already read
-(`.eml` files). Removing an account in the `…` menu deletes that folder and the saved password; nothing changes on the
+being written when the window closed, or on its way) and one folder per account with the lists and the messages already read
+(`.eml` files). Removing an account in the settings deletes that folder and the saved password; nothing changes on the
 mail server.
 
 ## Tests

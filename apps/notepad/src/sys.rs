@@ -82,6 +82,13 @@ pub fn sep() -> Item {
     Item { id: 0, label: String::new(), checked: false, disabled: false }
 }
 
+/// Presses Tab in the window (after the key being handled): the kit goes to its first control.
+pub fn press_tab(hwnd: HWND) {
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(0x09), LPARAM(0));
+    }
+}
+
 /// Shows a menu at a point of the screen (pixels); returns the chosen command (0: none).
 pub fn popup(hwnd: HWND, items: &[Item], at: Option<(i32, i32)>, tray: bool) -> u32 {
     unsafe {
@@ -186,9 +193,64 @@ pub fn ime_at(hwnd: HWND, caret: Rect, scale: f32, family: &str, size: f32) {
     }
 }
 
-/// Ctrl+Alt+N anywhere: a new pad. False if another app holds it.
+/// The shortcut of a new pad, anywhere in Windows: its key and its name. Ctrl+Alt+N, or another letter if AltGr+N writes
+/// a character on one of the person's keyboards (ń in Polish): Windows would give us the key and the character would
+/// never be written.
+fn hotkey() -> (u16, &'static str) {
+    static KEY: std::sync::OnceLock<(u16, &str)> = std::sync::OnceLock::new();
+    *KEY.get_or_init(|| pick_hotkey(|vk| [false, true].iter().any(|&shift| plume_ui::window::altgr_character(vk, shift).is_some())))
+}
+
+fn pick_hotkey(writes: impl Fn(u16) -> bool) -> (u16, &'static str) {
+    const KEYS: [(u8, &str); 6] =
+        [(b'N', "Ctrl+Alt+N"), (b'P', "Ctrl+Alt+P"), (b'J', "Ctrl+Alt+J"), (b'K', "Ctrl+Alt+K"), (b'H', "Ctrl+Alt+H"), (b'T', "Ctrl+Alt+T")];
+    let (vk, name) = KEYS.into_iter().find(|&(vk, _)| !writes(vk as u16)).unwrap_or(KEYS[0]);
+    (vk as u16, name)
+}
+
+pub fn hotkey_name() -> &'static str {
+    hotkey().1
+}
+
+/// The shortcut anywhere: a new pad. False if another app holds it.
 pub fn register_hotkey(hwnd: HWND) -> bool {
-    unsafe { RegisterHotKey(Some(hwnd), HOTKEY_ID, HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_NOREPEAT.0), b'N' as u32).is_ok() }
+    unsafe { RegisterHotKey(Some(hwnd), HOTKEY_ID, HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_NOREPEAT.0), hotkey().0 as u32).is_ok() }
+}
+
+/// Whether the program a window belongs to runs as administrator. A program that may not even be asked does.
+pub fn window_elevated(hwnd: HWND) -> bool {
+    use windows::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+        System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return true };
+        let mut token = HANDLE::default();
+        let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token);
+        let _ = CloseHandle(process);
+        if opened.is_err() {
+            return true;
+        }
+        let mut e = TOKEN_ELEVATION::default();
+        let mut n = 0;
+        let ok = GetTokenInformation(token, TokenElevation, Some(&mut e as *mut _ as _), size_of::<TOKEN_ELEVATION>() as u32, &mut n).is_ok();
+        let _ = CloseHandle(token);
+        !ok || e.TokenIsElevated != 0
+    }
+}
+
+/// While Windows is shutting down: `why` this program asks it to wait. None: it no longer does.
+pub fn block_shutdown(hwnd: HWND, why: Option<&str>) {
+    use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
+    unsafe {
+        let _ = match why {
+            Some(w) => ShutdownBlockReasonCreate(hwnd, &HSTRING::from(w)),
+            None => ShutdownBlockReasonDestroy(hwnd),
+        };
+    }
 }
 
 /// Over every other window, or not.
@@ -240,6 +302,29 @@ pub fn work_area() -> (i32, i32, i32, i32) {
     (r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
+/// The work areas of every screen (pixels).
+pub fn work_areas() -> Vec<(i32, i32, i32, i32)> {
+    use windows::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+    };
+    unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> windows::core::BOOL {
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        unsafe {
+            if GetMonitorInfoW(m, &mut i).as_bool() {
+                let r = i.rcWork;
+                (*(all.0 as *mut Vec<(i32, i32, i32, i32)>)).push((r.left, r.top, r.right - r.left, r.bottom - r.top));
+            }
+        }
+        true.into()
+    }
+    let mut out = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut out as *mut Vec<(i32, i32, i32, i32)> as isize));
+    }
+    out
+}
+
 /// Runs this exe again as administrator (Windows asks first) with `args`, and waits for it.
 /// Some(true): it worked; Some(false): it ran but failed; None: the user said no.
 #[cfg_attr(feature = "test-hook", allow(dead_code))]
@@ -283,4 +368,24 @@ pub fn raw_args() -> String {
         full.split_once(char::is_whitespace).map_or("", |(_, b)| b)
     };
     rest.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PW-7: on a Polish keyboard AltGr+N is "ń": Ctrl+Alt+N taken in all of Windows ate it.
+    #[test]
+    fn the_shortcut_takes_no_letter_away() {
+        assert_eq!(pick_hotkey(|_| false).1, "Ctrl+Alt+N");
+        assert_eq!(pick_hotkey(|vk| vk == b'N' as u16).1, "Ctrl+Alt+P");
+        assert_eq!(pick_hotkey(|vk| vk == b'N' as u16 || vk == b'P' as u16).1, "Ctrl+Alt+J");
+        assert_eq!(pick_hotkey(|_| true).1, "Ctrl+Alt+N");
+    }
+
+    #[test]
+    fn the_screens_are_known() {
+        let all = work_areas();
+        assert!(!all.is_empty() && all.iter().all(|s| s.2 > 100 && s.3 > 100), "{all:?}");
+    }
 }

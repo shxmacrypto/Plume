@@ -20,7 +20,7 @@
   {
    "id": 3,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 4,
@@ -90,7 +90,7 @@
   {
    "id": 17,
    "en": "Search a program, a process or a PID",
-   "fr": "Rechercher un programme, un processus ou un PID"
+   "fr": "Chercher un programme, un processus, un PID"
   },
   {
    "id": 18,
@@ -165,7 +165,7 @@
   {
    "id": 32,
    "en": "Refreshing is paused in the settings.",
-   "fr": "L'actualisation est en pause dans les paramètres."
+   "fr": "L'actualisation est en pause dans les réglages."
   },
   {
    "id": 33,
@@ -331,6 +331,101 @@
    "id": 65,
    "en": "It has already closed.",
    "fr": "Il s'est déjà fermé."
+  },
+  {
+   "id": 141,
+   "en": "Not responding",
+   "fr": "Ne répond pas"
+  },
+  {
+   "id": 142,
+   "en": "{} is not responding",
+   "fr": "{} ne répond pas"
+  },
+  {
+   "id": 143,
+   "en": "It may be busy: give it a moment. If it doesn't come back, end it; what isn't saved in it is lost.",
+   "fr": "Il est peut-être occupé : laissez-lui un moment. S'il ne revient pas, arrêtez-le ; ce qui n'y est pas enregistré est perdu."
+  },
+  {
+   "id": 144,
+   "en": "Restart",
+   "fr": "Redémarrer"
+  },
+  {
+   "id": 145,
+   "en": "Restart Windows Explorer?",
+   "fr": "Redémarrer l'Explorateur Windows ?"
+  },
+  {
+   "id": 146,
+   "en": "The taskbar, the desktop and the open folder windows close, then come back after a few seconds. Your other programs stay open; a copy of files in progress stops.",
+   "fr": "La barre des tâches, le bureau et les fenêtres de dossiers se ferment, puis reviennent après quelques secondes. Vos autres programmes restent ouverts ; une copie de fichiers en cours s'arrête."
+  },
+  {
+   "id": 147,
+   "en": "Windows Explorer has restarted.",
+   "fr": "L'Explorateur Windows a redémarré."
+  },
+  {
+   "id": 148,
+   "en": "The desktop has not come back. Run explorer.exe from “Run new task”.",
+   "fr": "Le bureau n'est pas revenu. Lancez explorer.exe depuis « Nouvelle tâche »."
+  },
+  {
+   "id": 149,
+   "en": "Run new task",
+   "fr": "Nouvelle tâche"
+  },
+  {
+   "id": 150,
+   "en": "A program, a folder, a document or an internet address: Windows opens it for you.",
+   "fr": "Un programme, un dossier, un document ou une adresse internet : Windows l'ouvre pour vous."
+  },
+  {
+   "id": 151,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 152,
+   "en": "Browse…",
+   "fr": "Parcourir…"
+  },
+  {
+   "id": 153,
+   "en": "Run",
+   "fr": "Lancer"
+  },
+  {
+   "id": 154,
+   "en": "With administrator rights (Windows asks you first)",
+   "fr": "Avec les droits d'administrateur (Windows vous le demande d'abord)"
+  },
+  {
+   "id": 155,
+   "en": "It will have administrator rights, like Plume Task now.",
+   "fr": "Elle aura les droits d'administrateur, comme Plume Task en ce moment."
+  },
+  {
+   "id": 156,
+   "en": "Windows can't find “{}”. Check the name.",
+   "fr": "Windows ne trouve pas « {} ». Vérifiez le nom."
+  },
+  {
+   "id": 157,
+   "en": "Windows could not open “{}”.",
+   "fr": "Windows n'a pas pu ouvrir « {} »."
+  },
+  {
+   "id": 158,
+   "en": "Services",
+   "fr": "Services"
+  },
+  {
+   "id": 159,
+   "en": "{} and {} more",
+   "fr": "{} et {} de plus"
   },
   {
    "id": 134,
@@ -553,9 +648,29 @@
    "fr": "Mémoire dédiée"
   },
   {
+   "id": 160,
+   "en": "30 seconds",
+   "fr": "30 secondes"
+  },
+  {
    "id": 103,
    "en": "60 seconds",
    "fr": "60 secondes"
+  },
+  {
+   "id": 161,
+   "en": "2 minutes",
+   "fr": "2 minutes"
+  },
+  {
+   "id": 162,
+   "en": "Share of the time this disk is busy",
+   "fr": "Part du temps où ce disque travaille"
+  },
+  {
+   "id": 163,
+   "en": "Free space",
+   "fr": "Espace libre"
   },
   {
    "id": 104,
@@ -636,31 +751,6 @@
    "id": 119,
    "en": "Windows refused: this one needs administrator rights.",
    "fr": "Windows a refusé : celle-ci demande les droits d'administrateur."
-  },
-  {
-   "id": 141,
-   "en": "Add a Plume app",
-   "fr": "Ajouter une application Plume"
-  },
-  {
-   "id": 142,
-   "en": "Choose an app: it will open by itself when you sign in to Windows.",
-   "fr": "Choisissez une application : elle s'ouvrira d'elle-même à votre connexion à Windows."
-  },
-  {
-   "id": 143,
-   "en": "Every Plume app you have installed already starts with Windows.",
-   "fr": "Toutes vos applications Plume installées démarrent déjà avec Windows."
-  },
-  {
-   "id": 144,
-   "en": "{} now starts with Windows.",
-   "fr": "{} démarre maintenant avec Windows."
-  },
-  {
-   "id": 145,
-   "en": "{} no longer starts with Windows.",
-   "fr": "{} ne démarre plus avec Windows."
   },
   {
    "id": 120,

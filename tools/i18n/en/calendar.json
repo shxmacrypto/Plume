@@ -125,7 +125,7 @@
   {
    "id": 24,
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 25,
@@ -191,6 +191,11 @@
    "id": 37,
    "en": "Edit",
    "fr": "Modifier"
+  },
+  {
+   "id": 169,
+   "en": "Duplicate",
+   "fr": "Dupliquer"
   },
   {
    "id": 38,
@@ -363,14 +368,14 @@
    "fr": "Événement répété"
   },
   {
-   "id": 72,
-   "en": "Change only this event, or all the events of the series?",
-   "fr": "Modifier seulement cet événement, ou tous ceux de la série ?"
+   "id": 170,
+   "en": "Which events of the series should change?",
+   "fr": "Quels événements de la série faut-il modifier ?"
   },
   {
-   "id": 73,
-   "en": "Delete only this event, or all the events of the series?",
-   "fr": "Supprimer seulement cet événement, ou tous ceux de la série ?"
+   "id": 171,
+   "en": "Which events of the series should be deleted?",
+   "fr": "Quels événements de la série faut-il supprimer ?"
   },
   {
    "id": 74,
@@ -381,6 +386,66 @@
    "id": 75,
    "en": "All events",
    "fr": "Tous les événements"
+  },
+  {
+   "id": 172,
+   "en": "This and following",
+   "fr": "Celui-ci et les suivants"
+  },
+  {
+   "id": 173,
+   "en": "Event moved",
+   "fr": "Événement déplacé"
+  },
+  {
+   "id": 174,
+   "en": "Event saved",
+   "fr": "Événement enregistré"
+  },
+  {
+   "id": 175,
+   "en": "Title, place or notes",
+   "fr": "Titre, lieu ou notes"
+  },
+  {
+   "id": 176,
+   "en": "Search in the events of the calendars shown.",
+   "fr": "Recherche dans les événements des calendriers affichés."
+  },
+  {
+   "id": 177,
+   "en": "No event found",
+   "fr": "Aucun événement trouvé"
+  },
+  {
+   "id": 178,
+   "en": "Upcoming",
+   "fr": "À venir"
+  },
+  {
+   "id": 179,
+   "en": "Past",
+   "fr": "Passés"
+  },
+  {
+   "id": 180,
+   "en": "Not saved",
+   "fr": "Non enregistré"
+  },
+  {
+   "id": 181,
+   "en": "Not saved: the disk is full, or the file is held by another program. Trying again…",
+   "fr": "Non enregistré : le disque est plein, ou un autre programme occupe le fichier. Nouvel essai…"
+  },
+  {
+   "id": 182,
+   "en": "The last changes could not be written on the disk. Quit and lose them?",
+   "fr": "Les derniers changements n'ont pas pu être écrits sur le disque. Quitter et les perdre ?"
+  },
+  {
+   "id": 183,
+   "en": "Everything is saved again",
+   "fr": "Tout est de nouveau enregistré"
   },
   {
    "id": 76,
@@ -533,9 +598,9 @@
    "fr": "Maintenant"
   },
   {
-   "id": 106,
-   "en": "Snooze 5 min",
-   "fr": "Rappeler dans 5 min"
+   "id": 184,
+   "en": "Snooze {}",
+   "fr": "Rappeler dans {}"
   },
   {
    "id": 107,

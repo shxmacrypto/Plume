@@ -67,9 +67,11 @@ pub fn request(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>) -
             all.push_str("\r\n");
         }
         let wh: Vec<u16> = all.encode_utf16().collect();
+        // (no header: no pointer at all, WinINet would read behind it)
+        let heads = (!wh.is_empty()).then_some(&wh[..]);
         let sent = match body {
-            Some(b) => HttpSendRequestW(req.0, Some(&wh), Some(b.as_ptr() as *const _), b.len() as u32),
-            None => HttpSendRequestW(req.0, Some(&wh), None, 0),
+            Some(b) => HttpSendRequestW(req.0, heads, Some(b.as_ptr() as *const _), b.len() as u32),
+            None => HttpSendRequestW(req.0, heads, None, 0),
         };
         sent.map_err(|e| format!("request failed: {}", e.message()))?;
         let (mut status, mut len) = (0u32, 4u32);
@@ -118,6 +120,20 @@ mod tests {
         io::{Read, Write},
         time::{Duration, Instant},
     };
+
+    /// A request without any header is sent like another one.
+    #[test]
+    fn a_request_without_headers() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let _ = s.read(&mut [0u8; 4096]);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        assert_eq!(super::request("GET", &format!("http://127.0.0.1:{port}/"), &[], None), Ok((200, b"ok".to_vec())));
+    }
 
     /// N5: an answer that trickles in (a byte every half second, for minutes) ends at the deadline instead of
     /// holding the download, and with it every later refresh of that calendar, until the program is closed.

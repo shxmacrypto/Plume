@@ -1,6 +1,8 @@
 // Intègre l'icône, et compresse les programmes que porte l'installeur (voir src/pack.rs) : OUT_DIR/payload.bin, le
 // flux, et OUT_DIR/payload.rs, sa table. Recompile l'installeur quand l'un d'eux change.
 include!("../tools/icon_res.rs");
+#[path = "src/exever.rs"]
+mod exever;
 #[path = "src/pack.rs"]
 mod pack;
 #[allow(dead_code)]
@@ -56,6 +58,7 @@ fn main() {
         "cut",
         "create",
         "boost",
+        "snap",
     ];
     if mail {
         apps.push("mail");
@@ -81,6 +84,15 @@ fn main() {
     );
     for (name, offset, size, crc) in &packed.table {
         writeln!(src, "    payload::Entry {{ name: {name:?}, offset: {offset}, size: {size}, crc: {crc:#010x} }},").unwrap();
+    }
+    src.push_str("];\n");
+    // each program's own version (since 2.0.0 the apps have their own), said by --list; read here, so that the
+    // installer never carries the code that looks for it (see src/exever.rs)
+    let versions: Vec<(String, String)> =
+        data.iter().filter(|(n, _)| n.ends_with(".exe")).filter_map(|(n, b)| exever::exe_version(b).map(|v| (n.clone(), v))).collect();
+    writeln!(src, "/// The version information of each program carried (name, \"a.b.c\").\nstatic VERSIONS: [(&str, &str); {}] = [", versions.len()).unwrap();
+    for (n, v) in &versions {
+        writeln!(src, "    ({n:?}, {v:?}),").unwrap();
     }
     src.push_str("];\n");
     std::fs::write(out.join("payload.rs"), src).unwrap();

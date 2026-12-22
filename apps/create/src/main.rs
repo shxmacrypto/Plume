@@ -8,6 +8,7 @@ mod engine;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
+mod recovery;
 mod settings;
 #[cfg(feature = "test-hook")]
 mod test_hook;
@@ -26,7 +27,7 @@ use windows::Win32::{
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP},
-        WindowsAndMessaging::{WM_CLOSE, WM_DROPFILES},
+        WindowsAndMessaging::{WM_CLOSE, WM_DROPFILES, WM_QUERYENDSESSION},
     },
 };
 
@@ -98,6 +99,11 @@ fn main() {
     unsafe { DragAcceptFiles(win.hwnd, true) };
     let sender = win.sender();
     win.set_hook(Some(Rc::new(move |msg, wp, _lp| {
+        // Windows signs out or restarts, or an update closes the app: the same question, and Windows says why it waits
+        if msg == WM_QUERYENDSESSION {
+            let keep = win.with(|h, cx| ui::with_app(h).is_some_and(|app| app.ask_end_session(cx))).unwrap_or(false);
+            return keep.then_some(LRESULT(0));
+        }
         // closing with changes not saved: the window stays and asks first
         if msg == WM_CLOSE {
             let keep = win.with(|h, cx| ui::with_app(h).is_some_and(|app| app.ask_close(cx))).unwrap_or(false);

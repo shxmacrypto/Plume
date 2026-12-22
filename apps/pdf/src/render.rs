@@ -152,6 +152,20 @@ const WRONG_PASSWORD: i32 = 0x8007_052B_u32 as i32;
 
 /// Opens a PDF from memory with Windows' engine.
 pub fn open(bytes: &[u8], password: Option<&str>) -> Result<PdfDocument, LoadFail> {
+    let first = open_here(bytes, password);
+    // Windows' engine does not know the protection of PDF 2.0 (AES-256, revision 6), which Acrobat uses: the file is
+    // read with its password and shown from memory. Nothing of it is written to the disk.
+    match first {
+        Err(LoadFail::Other(why)) => match crate::edit::load(bytes, password) {
+            Ok(doc) if doc.encryption_state.is_some() => crate::edit::to_bytes_unprotected(&doc).map_err(LoadFail::Other).and_then(|b| open_here(&b, None)),
+            Err(crate::edit::LoadError::Password) => Err(LoadFail::Password),
+            _ => Err(LoadFail::Other(why)),
+        },
+        other => other,
+    }
+}
+
+fn open_here(bytes: &[u8], password: Option<&str>) -> Result<PdfDocument, LoadFail> {
     let fail = |e: windows::core::Error| if e.code().0 == WRONG_PASSWORD { LoadFail::Password } else { LoadFail::Other(e.message().to_string()) };
     unsafe {
         let mem: IStream = SHCreateMemStream(Some(bytes)).ok_or_else(|| LoadFail::Other("memory".into()))?;

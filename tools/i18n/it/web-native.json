@@ -40,5 +40,11 @@
  "41": "Non sicuro",
  "42": "Il file scaricato non è quello previsto, quindi non è stato installato nulla",
  "43": "Impossibile verificare yt-dlp, quindi non è stato installato nulla. Riprova più tardi.",
- "44": "Esiste già una cassaforte per le password: sbloccala con la sua password principale."
+ "44": "Esiste già una cassaforte per le password: sbloccala con la sua password principale.",
+ "45": "Cerca “{q}”",
+ "46": "Plume Web ha bisogno di Microsoft Edge WebView2 per mostrare le pagine web, e su questo PC manca. Installa «WebView2 Runtime» dal sito di Microsoft, poi riprova.",
+ "47": "Plume Web non è riuscito ad avviare il motore che mostra le pagine web (Microsoft Edge WebView2). Le tue schede e i tuoi preferiti sono al sicuro.\n\nForse Windows lo sta aggiornando, o un altro programma usa i dati di Plume Web. Se succede ancora, riavvia il PC.",
+ "48": "Il motore che mostra le pagine web (Microsoft Edge WebView2) continua a fermarsi. Le tue schede e i tuoi preferiti sono al sicuro.\n\nRiprovare o chiudere Plume Web?",
+ "49": "Plume Web non riesce a leggere il suo file dei dati (plume.json): lo sta usando un altro programma.\n\nRiprovare, o continuare senza schede, preferiti e impostazioni? Restano nel file, e nulla di ciò che cambi questa volta sarà conservato.",
+ "50": "In questo file non ci sono preferiti"
 }

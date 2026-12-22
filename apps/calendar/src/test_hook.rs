@@ -171,7 +171,7 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
         "key" => {
             let vk = cmd["vk"].as_u64().unwrap_or(0) as u16;
             let mods = Mods { ctrl: cmd["ctrl"].as_bool().unwrap_or(false), shift: cmd["shift"].as_bool().unwrap_or(false), alt: false };
-            if app.edit_for.is_some() && matches!(vk, 0x0D | 0x1B | 0x09) {
+            if app.edit_for.is_some() && matches!(vk, 0x0D | 0x1B | 0x09 | 0x26 | 0x28) {
                 app.event(UiEvent::EditKey { vk, mods }, cx);
             } else {
                 app.event(UiEvent::Key { vk, mods, repeat: false }, cx);
@@ -344,7 +344,12 @@ fn state(app: &mut App) -> Value {
         })
         .collect();
     let (a, b) = app.range();
+    let next = app.next_event().map(|o| app.store.event(&o).title.clone());
     json!({
+        // the event shown in the sidebar; the one the quick-add box has understood: (title, start, whole day)
+        "next": next,
+        "understood": app.understood(&app.quick).map(|(e, _)| json!([e.title, if e.all_day { tz::floating_date(e.start).iso() } else { fmt(e.start) }, e.all_day])),
+        "weeks": app.weeks_shown(),
         "view": format!("{:?}", app.view),
         "anchor": app.anchor.iso(),
         "selected": app.selected.iso(),
@@ -354,10 +359,13 @@ fn state(app: &mut App) -> Value {
         "occs": occs,
         "calendars": app.store.cals.iter().zip(app.store.events.iter()).map(|(c, e)| json!({ "name": c.name, "color": c.color, "visible": c.visible, "url": c.url, "events": e.len(), "error": c.error, "refreshed": c.refreshed })).collect::<Vec<_>>(),
         "refreshing": app.refreshing,
-        "editor": app.editor.as_ref().map(|e| json!({ "title": e.title, "all_day": e.all_day, "start": format!("{}T{}", e.start.date.iso(), crate::i18n::time(e.start.secs, true)), "end": format!("{}T{}", e.end.date.iso(), crate::i18n::time(e.end.secs, true)), "freq": e.freq, "rule": e.rule().map(|r| r.to_ics()), "error": e.error, "new": e.target.is_none() })),
+        "editor": app.editor.as_ref().map(|e| json!({ "title": e.title, "all_day": e.all_day, "start": format!("{}T{}", e.start.date.iso(), crate::i18n::time(e.start.secs, true)), "end": format!("{}T{}", e.end.date.iso(), crate::i18n::time(e.end.secs, true)), "freq": e.freq, "rule": e.rule().map(|r| r.to_ics()), "error": e.error, "new": e.target.is_none(), "cal": e.cal, "reminders": e.reminders, "notes": e.notes })),
         "peek": app.peek.as_ref().map(|p| app.store.events[p.occ.cal][p.occ.ev].title.clone()),
         "dialog": app.dialog.as_ref().map(|d| format!("{:?}: {}", d.kind, d.text)),
         "scope": app.scope.is_some(),
+        "search": app.search.as_ref().map(|s| json!({ "text": s.text, "ahead": s.ahead, "hi": s.hi, "found": s.found.iter().map(|o| json!([app.store.event(o).title, fmt(o.start)])).collect::<Vec<_>>() })),
+        "trouble": app.trouble.get(),
+        "undo": app.undo.is_some(),
         "confirm": app.confirm.as_ref().map(|c| c.text.clone()),
         "menu": app.menu.as_ref().map(|m| m.items.iter().map(|i| i.0.clone()).collect::<Vec<_>>()),
         "toast": app.toast.as_ref().map(|t| t.text.clone()),

@@ -31,10 +31,10 @@ Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese and Chine
 **Videos**
 - Media Foundation's Media Engine in frame-server mode: frames are copied into a bitmap the window draws itself, so
   controls and subtitles are drawn over the picture.
-- Play/pause, seek bar with a preview frame above it, volume, mute, speed 0.5–2×, subtitles from an `.srt` next to
-  the file (`Movie.srt`, `Movie.fr.srt`…), audio track choice, full screen, resume where you stopped.
+- Play/pause, seek bar with a preview frame above it, volume, mute, speed 0.5–2×, subtitles from an `.srt` or `.vtt`
+  next to the file (`Movie.srt`, `Movie.fr.vtt`…), shown sooner or later when they are out of step, audio track choice, full screen, resume where you stopped.
 - Shortcuts: Space/K play-pause, ← → 5 s (Shift: 30 s), ↑ ↓ volume, M mute, F/F11 full screen, C subtitles,
-  [ ] speed, Page Up/Down previous/next file, Esc back.
+  G and H subtitles sooner and later, [ ] speed, Page Up/Down previous/next file, Esc back.
 
 **"Open with"**: Settings → Open with (or `plume-media.exe --register-open-with` / `--unregister-open-with`) adds
 two file types, `PlumeMedia.Photo` and `PlumeMedia.Video`, under `HKCU\Software\Classes` for every supported
@@ -64,6 +64,7 @@ point; a video deleted or moved from a drive of the PC loses it at the next star
 | `PLUME_MEDIA_MUTE` | videos never make a sound (a `test-hook` build never does either) |
 | `PLUME_MEDIA_NOACTIVATE` | the window shows without taking the focus |
 | `PLUME_MEDIA_TEST_PORT` | test socket port (`--features test-hook` builds only) |
+| `PLUME_MEDIA_CUT_EXE` | where Plume Cut is, for "Open in Plume Cut" (tests) |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | language and theme from the suite |
 | `PLUME_MEDIA_TEST_VIDEO` | a video for the `frames_and_tracks` unit test |
 
@@ -76,5 +77,6 @@ cargo clippy -p plume-media --all-targets [--features test-hook]
 ```
 
 The test socket (`src/test_hook.rs`) takes one JSON command per line on 127.0.0.1: `state`, `hits`, `click`,
-`rclick`, `move`, `key`, `wheel`, `open`, `go`, `set`, `seek`, `scroll`, `rescan`, `back`. Tests use pictures and
+`rclick`, `move`, `drag`, `key`, `wheel`, `open`, `go`, `set`, `seek`, `scroll`, `rescan`, `back`, `pin`, `unpin`,
+`move_pin`, `pin_opt`, `rename_start`, `type`, `editkey`, `drop`. Tests use pictures and
 videos generated in a temp folder (WIC/FFmpeg), a moved data folder, a test registry key, and a muted player.

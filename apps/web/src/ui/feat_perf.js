@@ -14,7 +14,6 @@ Object.assign(TXT.en, {
   'pf.stats': 'What Plume saved you', 'pf.stFreed': 'memory freed by sleeping tabs', 'pf.stBlocked': 'ads and trackers blocked',
   'pf.stData': 'data not downloaded (estimate)', 'pf.stTime': 'loading time saved (estimate)', 'pf.stDays': 'Ads and trackers blocked per day',
   'pf.stNote': 'Estimates: 25 kB and 40 ms per blocked request. Everything is computed and kept on your PC.', 'pf.stOff': 'Statistics are turned off (Settings › Performance).',
-  'pf.stResetQ': 'Reset all statistics?',
 });
 Object.assign(TXT.fr, {
   'pg.none': "Cette page Plume n'existe pas.", 'pg.search': 'Rechercher',
@@ -28,8 +27,7 @@ Object.assign(TXT.fr, {
   'pf.liteS.js': 'JS', 'pf.liteS.img': 'images', 'pf.liteS.font': 'polices', 'pf.liteS.auto': 'lecture auto', 'pf.liteNone': 'rien de coupé',
   'pf.stats': "Ce que Plume vous a fait économiser", 'pf.stFreed': 'de mémoire libérée par la veille', 'pf.stBlocked': 'pubs et traqueurs bloqués',
   'pf.stData': 'de données évitées (estimation)', 'pf.stTime': 'de chargement gagné (estimation)', 'pf.stDays': 'Pubs et traqueurs bloqués par jour',
-  'pf.stNote': "Estimations : 25 ko et 40 ms par requête bloquée. Tout est calculé et conservé sur votre PC.", 'pf.stOff': 'Les statistiques sont désactivées (Paramètres › Performance).',
-  'pf.stResetQ': 'Réinitialiser toutes les statistiques ?',
+  'pf.stNote': "Estimations : 25 ko et 40 ms par requête bloquée. Tout est calculé et conservé sur votre PC.", 'pf.stOff': 'Les statistiques sont désactivées (Réglages › Performance).',
 });
 
 /* ---------- #1 Badge mémoire sur les onglets ---------- */
@@ -153,13 +151,13 @@ FX.pages.stats = {
   },
 };
 FX.click['st-period'] = (el) => send('set', { k: 'statsPeriod', v: el.dataset.p });
-FX.set['stats-reset'] = () => { if (confirm(t('pf.stResetQ'))) send('stats-reset'); };
+FX.set['stats-reset'] = () => send('stats-reset'); // (le bouton des réglages demande un second clic)
 // carte discrète sur la nouvelle page
 FX.home.push((x) => {
   if (!on('stats') || !on('statsHome') || x.p) return '';
   if (!STATS_D) { send('stats-get'); return ''; }
   const sum = statsSum(C().statsPeriod || 'week');
   if (!sum.b && !sum.f) return '';
-  return `<button class="stmini" data-f="open-stats" title="plume://stats">${statsCards(sum)}<span class="stper">${t('k.statsPeriod.' + (C().statsPeriod || 'week'))}</span></button>`;
+  return `<section aria-label="${esc(t('pf.stats'))}"><h2>${t('pf.stats')} <small>${t('k.statsPeriod.' + (C().statsPeriod || 'week'))}</small></h2><button class="stmini" data-f="open-stats" title="plume://stats">${statsCards(sum)}</button></section>`;
 });
 FX.click['open-stats'] = () => openPage('stats');

@@ -5,8 +5,9 @@
 //!
 //!   "PPW1" | memory KiB u32 | passes u32 | lanes u32 | salt 16 | key nonce 12 | sealed data key 48 | data nonce 12 | sealed JSON
 //!
-//! The first 92 bytes (everything before the data nonce) are bound to both seals as associated data: changing a
-//! parameter or the salt makes the file unreadable rather than weaker.
+//! The first 32 bytes (magic, Argon2 settings, salt) are the associated data of the data key's seal, and the first
+//! 92 bytes (everything before the data nonce) that of the entries' seal: changing a parameter or the salt makes the
+//! file unreadable rather than weaker.
 
 use aes_gcm::{
     Aes256Gcm, KeyInit,
@@ -34,6 +35,8 @@ pub enum Error {
     Corrupt,
     /// Written by a later version: it holds kinds of items this one does not know (saving would drop them).
     Newer,
+    /// A vault is already there (creating one would replace it).
+    Exists,
     Io(String),
 }
 
@@ -43,6 +46,7 @@ impl std::fmt::Display for Error {
             Error::Wrong => write!(f, "wrong password"),
             Error::Corrupt => write!(f, "not a vault, or damaged"),
             Error::Newer => write!(f, "made by a newer version"),
+            Error::Exists => write!(f, "a vault is already there"),
             Error::Io(e) => write!(f, "{e}"),
         }
     }
@@ -56,6 +60,22 @@ pub enum Kind {
     Totp,
     Note,
     Card,
+}
+
+/// A password an item had before, and until when (Unix seconds).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Old {
+    pub password: String,
+    pub until: u64,
+}
+
+/// Earlier passwords kept for each item, and days an item stays in the bin.
+pub const HISTORY: usize = 10;
+pub const BIN_DAYS: u64 = 30;
+
+fn zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// One item of the vault. One flat shape for every kind: the fields a kind does not use stay empty.
@@ -81,6 +101,12 @@ pub struct Entry {
     /// Unix seconds.
     pub created: u64,
     pub modified: u64,
+    /// The passwords it had before, the last one first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<Old>,
+    /// When it was thrown in the bin (Unix seconds; 0: it is not there).
+    #[serde(skip_serializing_if = "zero")]
+    pub deleted: u64,
 }
 
 impl Entry {
@@ -113,6 +139,20 @@ impl Entry {
         for t in &mut self.tags {
             t.zeroize();
         }
+        for o in &mut self.history {
+            o.password.zeroize();
+        }
+    }
+
+    /// Keeps the password it had until now, if it is another one.
+    pub fn remember(&mut self, password: &str, until: u64) {
+        if password.is_empty() || password == self.password || self.history.first().is_some_and(|o| o.password == password) {
+            return;
+        }
+        self.history.insert(0, Old { password: password.to_string(), until });
+        for mut o in self.history.drain(self.history.len().min(HISTORY)..) {
+            o.password.zeroize();
+        }
     }
 }
 
@@ -122,25 +162,71 @@ pub struct Data {
     pub entries: Vec<Entry>,
     /// Folders, also the empty ones.
     pub folders: Vec<String>,
+    /// Thrown away, kept `BIN_DAYS` days, the last one first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bin: Vec<Entry>,
 }
 
 impl Data {
     pub fn wipe(&mut self) {
-        for e in &mut self.entries {
+        for e in self.entries.iter_mut().chain(&mut self.bin) {
             e.wipe();
         }
         self.entries.clear();
+        self.bin.clear();
         self.folders.clear();
     }
 
-    /// Adds the entries of `other` this vault does not have; for the same item, the newer one wins.
-    /// Returns how many were added or updated.
-    pub fn merge(&mut self, other: Data) -> usize {
+    /// Puts an item in the bin.
+    pub fn throw(&mut self, id: &str, now: u64) -> bool {
+        let Some(i) = self.entries.iter().position(|e| e.id == id) else { return false };
+        let mut e = self.entries.remove(i);
+        e.deleted = now;
+        self.bin.insert(0, e);
+        true
+    }
+
+    /// Takes an item back from the bin.
+    pub fn take_back(&mut self, id: &str) -> bool {
+        let Some(i) = self.bin.iter().position(|e| e.id == id) else { return false };
+        let mut e = self.bin.remove(i);
+        e.deleted = 0;
+        self.entries.push(e);
+        true
+    }
+
+    /// Removes for good the items of the bin for which `gone` says so. Returns how many.
+    pub fn purge(&mut self, gone: impl Fn(&Entry) -> bool) -> usize {
+        let before = self.bin.len();
+        self.bin.retain_mut(|e| {
+            let out = gone(e);
+            if out {
+                e.wipe();
+            }
+            !out
+        });
+        before - self.bin.len()
+    }
+
+    /// Removes for good what has been in the bin longer than `BIN_DAYS`.
+    pub fn purge_old(&mut self, now: u64) -> usize {
+        self.purge(|e| now.saturating_sub(e.deleted) > BIN_DAYS * 86_400)
+    }
+
+    /// Adds the entries of `other` this vault does not have; for the same item, the newer one wins (the password it
+    /// replaces stays among the item's earlier ones). An item that is in the bin here comes back out of it; the bin of
+    /// `other` is left out. Returns how many were added or updated.
+    pub fn merge(&mut self, mut other: Data) -> usize {
         let mut n = 0;
-        for e in other.entries {
+        for e in std::mem::take(&mut other.entries) {
+            if self.take_back(&e.id) {
+                n += 1;
+            }
             match self.entries.iter_mut().find(|x| x.id == e.id) {
                 Some(x) if e.modified > x.modified => {
-                    *x = e;
+                    let mut was = std::mem::replace(x, e);
+                    x.remember(&was.password, x.modified);
+                    was.wipe();
                     n += 1;
                 }
                 Some(_) => {}
@@ -150,11 +236,12 @@ impl Data {
                 }
             }
         }
-        for f in other.folders {
+        for f in std::mem::take(&mut other.folders) {
             if !self.folders.contains(&f) {
                 self.folders.push(f);
             }
         }
+        other.wipe();
         n
     }
 }
@@ -255,25 +342,75 @@ fn kdf_allowed(kdf: (u32, u32, u32)) -> bool {
     (8..=256 * 1024).contains(&mem) && (1..=10).contains(&passes) && (1..=16).contains(&lanes) && mem as u64 * passes as u64 <= 4 * 64 * 1024 * 3
 }
 
+/// A new data key sealed with a new master password, made off the window's thread, then given to `Vault::set_key`.
+pub struct NewKey {
+    key: Zeroizing<[u8; 32]>,
+    header: Header,
+}
+
+/// A new salt and a new data key for this master password (Argon2: call it off the window's thread).
+pub fn new_key(pw: &str) -> Result<NewKey, Error> {
+    let key = Zeroizing::new(random(32).try_into().unwrap());
+    let header = Header::new(pw, &key)?;
+    Ok(NewKey { key, header })
+}
+
 /// The vault file and, once unlocked, its key and its entries.
 pub struct Vault {
     pub path: PathBuf,
     key: Option<Zeroizing<[u8; 32]>>,
     header: Option<Header>,
     pub data: Data,
+    /// The sealed vault that could not be written yet (disk full, the file held by another program): it is what an unlock
+    /// opens, and `retry` writes it.
+    pending: Option<Vec<u8>>,
+    /// The file on the disk holds items (an empty one is not worth a copy).
+    filled: bool,
 }
 
 impl Vault {
     pub fn new(path: PathBuf) -> Vault {
-        Vault { path, key: None, header: None, data: Data::default() }
+        let pending = read_unsaved(&path);
+        Vault { path, key: None, header: None, data: Data::default(), pending, filled: true }
+    }
+
+    /// The same vault, locked: to be opened on another thread.
+    pub fn twin(&self) -> Vault {
+        Vault { path: self.path.clone(), key: None, header: None, data: Data::default(), pending: self.pending.clone(), filled: self.filled }
     }
 
     pub fn exists(&self) -> bool {
-        self.path.is_file()
+        self.pending.is_some() || self.path.is_file()
+    }
+
+    /// The last changes are not in the vault's file yet.
+    pub fn unsaved(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// They are at least in a file next to it: nothing is lost if the app ends now.
+    pub fn rescued(&self) -> bool {
+        self.pending.is_none() || self.pending == std::fs::read(unsaved_path(&self.path)).ok()
+    }
+
+    fn file(&self) -> Result<Vec<u8>, Error> {
+        match &self.pending {
+            Some(b) => Ok(b.clone()),
+            None => std::fs::read(&self.path).map_err(|e| Error::Io(e.to_string())),
+        }
     }
 
     pub fn unlocked(&self) -> bool {
         self.key.is_some()
+    }
+
+    /// A new, empty vault sealed with this master password, only if there is no vault at this place yet (one may
+    /// have come since the window first looked: it is never replaced by an empty one). `Error::Exists` otherwise.
+    pub fn create_new(&mut self, pw: &str) -> Result<(), Error> {
+        if self.path.exists() {
+            return Err(Error::Exists);
+        }
+        self.create(pw)
     }
 
     /// A new, empty vault sealed with this master password (replaces any file there).
@@ -282,14 +419,19 @@ impl Vault {
         self.header = Some(Header::new(pw, &key)?);
         self.key = Some(key);
         self.data = Data::default();
-        self.save()
+        self.pending = None;
+        let bytes = self.sealed()?;
+        self.write(&bytes)?;
+        self.filled = false;
+        Ok(())
     }
 
     pub fn unlock(&mut self, pw: &str) -> Result<(), Error> {
-        let file = std::fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
+        let file = self.file()?;
         let header = Header::parse(&file)?;
         let key = header.data_key(pw)?;
-        self.data = decrypt_all(&file, &key)?;
+        // (the password opened the data key: if the items do not open with it, the file is damaged)
+        self.data = decrypt_all(&file, &key).map_err(|e| if e == Error::Wrong { Error::Corrupt } else { e })?;
         self.key = Some(key);
         self.header = Some(header);
         Ok(())
@@ -297,7 +439,7 @@ impl Vault {
 
     /// Unlock with the data key itself (Windows Hello keeps a copy of it).
     pub fn unlock_with_key(&mut self, key: &[u8; 32]) -> Result<(), Error> {
-        let file = std::fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
+        let file = self.file()?;
         let header = Header::parse(&file)?;
         let key = Zeroizing::new(*key);
         self.data = decrypt_all(&file, &key)?;
@@ -313,7 +455,7 @@ impl Vault {
 
     /// Checks a password against the file, without unlocking anything.
     pub fn check(&self, pw: &str) -> bool {
-        std::fs::read(&self.path).ok().and_then(|f| Header::parse(&f).ok()).is_some_and(|h| h.data_key(pw).is_ok())
+        self.file().ok().and_then(|f| Header::parse(&f).ok()).is_some_and(|h| h.data_key(pw).is_ok())
     }
 
     pub fn lock(&mut self) {
@@ -331,21 +473,116 @@ impl Vault {
         Ok([header.bytes.as_slice(), &nonce, &ct].concat())
     }
 
-    /// Writes the vault: a temporary file first, then it replaces the old one in one step.
-    pub fn save(&self) -> Result<(), Error> {
+    /// Writes the vault: a temporary file first, then it replaces the old one in one step. When it cannot be written,
+    /// the sealed bytes stay here (`unsaved`), are put in a file next to it if that can be done, and `retry` writes them:
+    /// locking meanwhile loses nothing.
+    pub fn save(&mut self) -> Result<(), Error> {
         let bytes = self.sealed()?;
-        write_atomic(&self.path, &bytes)
+        let filled = !self.data.entries.is_empty() || !self.data.bin.is_empty();
+        self.put(bytes, filled)
     }
 
-    /// A new master password: a new salt and a new data key (the old file cannot open the new one).
+    /// Writes again what could not be written. True: everything is saved.
+    pub fn retry(&mut self) -> bool {
+        match self.pending.take() {
+            Some(b) => self.put(b, true).is_ok(),
+            None => true,
+        }
+    }
+
+    fn put(&mut self, bytes: Vec<u8>, filled: bool) -> Result<(), Error> {
+        let r = self.write(&bytes);
+        match r {
+            Ok(()) => {
+                self.pending = None;
+                self.filled = filled;
+            }
+            Err(_) => {
+                let _ = write_atomic(&unsaved_path(&self.path), &bytes);
+                self.pending = Some(bytes);
+            }
+        }
+        r
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), Error> {
+        if self.filled {
+            crate::copies::before_write(&self.path, now());
+        }
+        write_atomic(&self.path, bytes)?;
+        let _ = std::fs::remove_file(unsaved_path(&self.path));
+        Ok(())
+    }
+
+    /// The automatic copies this open vault can read, the newest first: when each was made, and how many items it holds.
+    pub fn copies(&self) -> Vec<(PathBuf, [u16; 6], usize)> {
+        crate::copies::list(&self.path)
+            .into_iter()
+            .filter_map(|p| {
+                let mut d = self.read_copy(&p).ok()?;
+                let n = d.entries.len();
+                d.wipe();
+                Some((p.clone(), crate::copies::made(&p)?, n))
+            })
+            .collect()
+    }
+
+    fn read_copy(&self, path: &Path) -> Result<Data, Error> {
+        let key = self.key.as_ref().ok_or(Error::Wrong)?;
+        let file = std::fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
+        Header::parse(&file)?;
+        decrypt_all(&file, key)
+    }
+
+    /// The vault becomes what this copy holds. What it holds now is kept as a copy first; if that cannot be done, nothing
+    /// changes. An error after that means "not saved yet" (`unsaved`).
+    pub fn go_back(&mut self, copy: &Path) -> Result<(), Error> {
+        let data = self.read_copy(copy)?;
+        if !crate::copies::keep(&self.path, &self.sealed()?, now()) {
+            return Err(Error::Io("copy".into()));
+        }
+        self.data.wipe();
+        self.data = data;
+        self.save()
+    }
+
+    /// A new master password: a new salt and a new data key (the old file cannot open the new one). The window makes
+    /// the key on a thread (`new_key`, `set_key`); this does both at once (tests).
+    #[cfg(test)]
     pub fn change_password(&mut self, pw: &str) -> Result<(), Error> {
         if !self.unlocked() {
             return Err(Error::Wrong);
         }
-        let key = Zeroizing::new(random(32).try_into().unwrap());
-        self.header = Some(Header::new(pw, &key)?);
-        self.key = Some(key);
-        self.save()
+        let k = new_key(pw)?;
+        self.set_key(k)
+    }
+
+    /// Seals the vault with a key made by `new_key` (on another thread: Argon2 takes a moment) and saves it. All or
+    /// nothing: if it cannot be saved, the vault keeps the master password it had. The automatic copies follow: they open
+    /// with the new password too, no longer with the old one.
+    pub fn set_key(&mut self, k: NewKey) -> Result<(), Error> {
+        if !self.unlocked() {
+            return Err(Error::Wrong);
+        }
+        let old = (self.header.replace(k.header), self.key.replace(k.key));
+        if let Err(e) = self.sealed().and_then(|b| self.write(&b)) {
+            (self.header, self.key) = old;
+            return Err(e);
+        }
+        self.pending = None;
+        if let (Some(old), Some(key), Some(header)) = (&old.1, &self.key, &self.header) {
+            for p in crate::copies::list(&self.path) {
+                let Ok(file) = std::fs::read(&p) else { continue };
+                let sealed = Header::parse(&file).ok().and_then(|_| open(old, &file[HEAD..HEAD + 12], &file[..HEAD], &file[HEAD + 12..])).map(|plain| {
+                    let nonce = random(12);
+                    [header.bytes.as_slice(), &nonce, &seal(key, &nonce, &header.bytes, &plain)].concat()
+                });
+                if let Some(b) = sealed {
+                    let _ = write_atomic(&p, &b);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Reads another vault file (a backup) with its password: its items, and how many were left out because a later
@@ -371,18 +608,20 @@ fn decrypt(file: &[u8], key: &[u8; 32]) -> Result<(Data, usize), Error> {
     struct Raw {
         entries: Vec<serde_json::Value>,
         folders: Vec<String>,
+        bin: Vec<serde_json::Value>,
     }
     let plain = open(key, &file[HEAD..HEAD + 12], &file[..HEAD], &file[HEAD + 12..]).ok_or(Error::Wrong)?;
     let raw: Raw = serde_json::from_slice(&plain).map_err(|_| Error::Corrupt)?;
-    let mut data = Data { entries: Vec::with_capacity(raw.entries.len()), folders: raw.folders };
+    let mut data = Data { entries: Vec::with_capacity(raw.entries.len()), folders: raw.folders, bin: Vec::with_capacity(raw.bin.len()) };
     let mut left_out = 0;
-    for v in raw.entries {
+    for (binned, v) in raw.entries.into_iter().map(|v| (false, v)).chain(raw.bin.into_iter().map(|v| (true, v))) {
         let unknown_kind = v.get("kind").and_then(|k| k.as_str()).is_some_and(|k| serde_json::from_value::<Kind>(k.into()).is_err());
         if unknown_kind {
             left_out += 1;
             continue;
         }
         match serde_json::from_value(v) {
+            Ok(e) if binned => data.bin.push(e),
             Ok(e) => data.entries.push(e),
             Err(_) => {
                 data.wipe();
@@ -404,6 +643,22 @@ fn decrypt_all(file: &[u8], key: &[u8; 32]) -> Result<Data, Error> {
     }
 }
 
+/// Where the vault waits when its own file cannot be written.
+fn unsaved_path(vault: &Path) -> PathBuf {
+    vault.with_file_name("vault-unsaved.ppw")
+}
+
+/// What an earlier run could not write in the vault's file, if nothing was written there since.
+fn read_unsaved(vault: &Path) -> Option<Vec<u8>> {
+    let p = unsaved_path(vault);
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let t = time(&p)?;
+    if time(vault).is_some_and(|v| v > t) {
+        return None;
+    }
+    std::fs::read(&p).ok().filter(|b| Header::parse(b).is_ok())
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| Error::Io(e.to_string()))?;
@@ -420,7 +675,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
         f.sync_all()
     };
     write().map_err(|e| Error::Io(e.to_string()))?;
-    std::fs::rename(&tmp, path).map_err(|e| Error::Io(e.to_string()))
+    // (a backup or sync program reading the file holds it for a moment)
+    let mut tries = 0;
+    while let Err(e) = std::fs::rename(&tmp, path) {
+        tries += 1;
+        if tries == 5 {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(Error::Io(e.to_string()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -584,6 +849,191 @@ mod tests {
         let json = r#"{"entries":[{"id":"n1","kind":"login","title":"Forum","username":"me","password":"pw-n"},
             {"id":"n2","kind":"passkey","title":"Future thing"}],"folders":[]}"#;
         write_json(&path, "newer master 3333", json);
+    }
+
+    /// A vault that came after the window showed "Create your vault" (restored by another program meanwhile) is never
+    /// replaced by a new, empty one.
+    #[test]
+    fn creating_never_replaces_a_vault() {
+        let path = temp("exists");
+        let mut v = Vault::new(path.clone());
+        v.create("test master").unwrap();
+        let mut e = Entry::new(Kind::Login);
+        e.title = "Kept".into();
+        v.data.entries.push(e);
+        v.save().unwrap();
+        v.lock();
+        let before = std::fs::read(&path).unwrap();
+        let mut w = Vault::new(path.clone());
+        let r = w.create_new("another master");
+        let after = std::fs::read(&path).unwrap();
+        let mut x = Vault::new(path.clone());
+        let opened = x.unlock("test master").map(|_| x.data.entries.len());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(r, Err(Error::Exists));
+        assert!(!w.unlocked());
+        assert_eq!(after, before, "the vault was written over");
+        assert_eq!(opened, Ok(1));
+        // where there is none, it is made
+        let path = temp("fresh");
+        let mut n = Vault::new(path.clone());
+        let made = n.create_new("test master");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(made, Ok(()));
+    }
+
+    /// The new key is made apart (on a thread), then given to the vault: the old password no longer opens it.
+    #[test]
+    fn new_key_made_apart() {
+        let path = temp("newkey");
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        let k = new_key("test master two").unwrap();
+        v.set_key(k).unwrap();
+        let (old, new) = (Vault::new(path.clone()).check("test master one"), Vault::new(path.clone()).check("test master two"));
+        v.lock();
+        let locked = v.set_key(new_key("x").unwrap());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!((old, new), (false, true));
+        assert_eq!(locked, Err(Error::Wrong), "a locked vault takes no key");
+    }
+
+    /// A folder where the temporary file goes: every write of the vault fails, as with a full disk.
+    fn block(path: &Path, on: bool) {
+        for p in [path.to_path_buf(), unsaved_path(path)] {
+            let mut t = p.into_os_string();
+            t.push(".tmp");
+            let _ = if on { std::fs::create_dir(t) } else { std::fs::remove_dir(t) };
+        }
+    }
+
+    fn login(title: &str, password: &str) -> Entry {
+        Entry { title: title.into(), password: password.into(), ..Entry::new(Kind::Login) }
+    }
+
+    /// A new master password that cannot be saved: the vault keeps the one it had, now and at the next save.
+    #[test]
+    fn a_failed_change_of_master_password_changes_nothing() {
+        let path = temp("half");
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        v.data.entries.push(login("Kept", "a"));
+        v.save().unwrap();
+        block(&path, true);
+        let failed = v.change_password("test master two").is_err();
+        block(&path, false);
+        let again = v.save();
+        let (old, new) = (Vault::new(path.clone()).check("test master one"), Vault::new(path.clone()).check("test master two"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert!(failed);
+        assert_eq!((again, old, new), (Ok(()), true, false));
+    }
+
+    /// What could not be written waits: locking and unlocking keep it, and it goes to the file once that is possible, also
+    /// after the app was closed.
+    #[test]
+    fn what_could_not_be_saved_is_not_lost() {
+        let path = temp("unsaved");
+        let mut v = Vault::new(path.clone());
+        v.create("test master").unwrap();
+        v.data.entries.push(login("New", "a"));
+        block(&path, true);
+        let failed = v.save().is_err();
+        let (waits, safe) = (v.unsaved(), v.rescued());
+        v.lock();
+        let still = (v.retry(), v.unsaved());
+        let mut t = v.twin();
+        t.unlock("test master").unwrap();
+        let seen = t.data.entries.len();
+        drop((v, t));
+        // only the vault's own file is held: the bytes go next to it, and the next start finds them
+        block(&path, false);
+        let held = path.with_file_name("vault.ppw.tmp");
+        std::fs::create_dir(&held).unwrap();
+        let mut w = Vault::new(path.clone());
+        w.unlock("test master").unwrap();
+        w.data.entries.push(login("Second", "b"));
+        let (failed2, safe2) = (w.save().is_err(), w.rescued());
+        drop(w);
+        std::fs::remove_dir(&held).unwrap();
+        let mut x = Vault::new(path.clone());
+        let found = x.unsaved();
+        x.unlock("test master").unwrap();
+        let (n, saved, left) = (x.data.entries.len(), x.retry(), unsaved_path(&path).exists());
+        let mut y = Vault::new(path.clone());
+        y.unlock("test master").unwrap();
+        let on_disk = y.data.entries.len();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!((failed, waits, safe, still, seen), (true, true, false, (false, true), 1));
+        // (the first item was only in memory: that run ended without a place to write it)
+        assert_eq!((failed2, safe2, found, n, saved, left, on_disk), (true, true, true, 1, true, false, 1));
+    }
+
+    /// The automatic copies: one a day, sealed, able to give an earlier state back, and never open with an old password.
+    #[test]
+    fn going_back_to_a_copy() {
+        let path = temp("back");
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        v.data.entries.push(login("First", "secret-one"));
+        v.save().unwrap();
+        let empty = crate::copies::list(&path).len();
+        v.data.entries[0].title = "Changed by mistake".into();
+        v.save().unwrap();
+        let copies = v.copies();
+        let sealed = !std::fs::read(&copies[0].0).unwrap().windows(10).any(|w| w == b"secret-one");
+        v.change_password("test master two").unwrap();
+        let (old, new) = (Vault::new(copies[0].0.clone()).check("test master one"), Vault::new(copies[0].0.clone()).check("test master two"));
+        // (a copy is named after the second it was made in)
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        v.go_back(&copies[0].0).unwrap();
+        let mut w = Vault::new(path.clone());
+        w.unlock("test master two").unwrap();
+        let (title, n) = (w.data.entries[0].title.clone(), w.copies().len());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!((empty, copies.len(), copies[0].2, sealed), (0, 1, 1, true));
+        assert_eq!((old, new), (false, true));
+        assert_eq!((title.as_str(), n), ("First", 2));
+    }
+
+    /// The right password on a damaged file says "damaged", not "wrong password".
+    #[test]
+    fn damaged_is_not_wrong() {
+        let path = temp("damaged");
+        let mut v = Vault::new(path.clone());
+        v.create("test master").unwrap();
+        let mut b = std::fs::read(&path).unwrap();
+        let n = b.len();
+        b[n - 3] ^= 1;
+        std::fs::write(&path, b).unwrap();
+        let r = (Vault::new(path.clone()).unlock("test master"), Vault::new(path.clone()).unlock("other one"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(r, (Err(Error::Corrupt), Err(Error::Wrong)));
+    }
+
+    #[test]
+    fn bin_and_earlier_passwords() {
+        let mut d = Data { entries: vec![login("A", "one"), login("B", "x")], ..Data::default() };
+        let (a, b) = (d.entries[0].id.clone(), d.entries[1].id.clone());
+        for (i, p) in (0..14).map(|i| (i, format!("pw{i}"))) {
+            let was = std::mem::replace(&mut d.entries[0].password, p);
+            d.entries[0].remember(&was, i);
+        }
+        let h: Vec<&str> = d.entries[0].history.iter().map(|o| o.password.as_str()).collect();
+        assert_eq!((h.len(), h[0], h[9]), (HISTORY, "pw12", "pw3"));
+        assert!(d.throw(&a, 1000) && d.throw(&b, 2000) && !d.throw(&a, 1));
+        assert_eq!((d.entries.len(), d.bin.len(), d.bin[0].title.as_str()), (0, 2, "B"));
+        // the bin goes through the file, and an old file without one still opens
+        let json = serde_json::to_string(&d).unwrap();
+        assert_eq!(serde_json::from_str::<Data>(&json).unwrap(), d);
+        assert_eq!(d.purge_old(1000 + BIN_DAYS * 86_400), 0);
+        assert_eq!(d.purge_old(1001 + BIN_DAYS * 86_400), 1);
+        assert!(d.take_back(&b) && !d.take_back(&a));
+        assert_eq!((d.entries[0].title.as_str(), d.entries[0].deleted), ("B", 0));
+        // a restored backup takes an item out of the bin instead of making it twice
+        let backup = d.clone();
+        d.throw(&b, 5);
+        assert_eq!((d.merge(backup), d.entries.len(), d.bin.len()), (1, 1, 0));
     }
 
     #[test]

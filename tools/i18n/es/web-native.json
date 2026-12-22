@@ -40,5 +40,11 @@
  "41": "No seguro",
  "42": "El archivo descargado no es el esperado, así que no se instaló nada",
  "43": "No se pudo comprobar yt-dlp, así que no se instaló nada. Vuelve a intentarlo más tarde.",
- "44": "Ya existe una caja fuerte de contraseñas: desbloquéala con su contraseña maestra."
+ "44": "Ya existe una caja fuerte de contraseñas: desbloquéala con su contraseña maestra.",
+ "45": "Buscar «{q}»",
+ "46": "Plume Web necesita Microsoft Edge WebView2 para mostrar páginas web y no está en este PC. Instala «WebView2 Runtime» desde el sitio de Microsoft e inténtalo de nuevo.",
+ "47": "Plume Web no pudo iniciar el motor que muestra las páginas web (Microsoft Edge WebView2). Tus pestañas y favoritos están a salvo.\n\nPuede que Windows lo esté actualizando o que otro programa use los datos de Plume Web. Si vuelve a ocurrir, reinicia el PC.",
+ "48": "El motor que muestra las páginas web (Microsoft Edge WebView2) se detiene una y otra vez. Tus pestañas y favoritos están a salvo.\n\n¿Intentarlo de nuevo o cerrar Plume Web?",
+ "49": "Plume Web no puede leer su archivo de datos (plume.json): otro programa lo está usando.\n\n¿Intentarlo de nuevo o continuar sin tus pestañas, favoritos y ajustes? Se quedan en el archivo, y nada de lo que cambies esta vez se guardará.",
+ "50": "No hay favoritos en este archivo"
 }

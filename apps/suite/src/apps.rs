@@ -6,6 +6,7 @@
 //! dans ce dossier : Plume Suite s'en sert pour installer une application sans rien télécharger.
 
 use crate::i18n::Strings;
+use plume_update::place;
 use std::{
     fs,
     os::windows::process::CommandExt,
@@ -46,10 +47,11 @@ pub enum App {
     Cut,
     Create,
     Boost,
+    Snap,
 }
 
 /// Nombre d'applications de la suite.
-pub const COUNT: usize = 20;
+pub const COUNT: usize = 21;
 
 /// Dans l'ordre des logos et des textes (l'ordre affiché est [`SHOWN`]).
 pub const ALL: [App; COUNT] = [
@@ -73,10 +75,10 @@ pub const ALL: [App; COUNT] = [
     App::Cut,
     App::Create,
     App::Boost,
+    App::Snap,
 ];
-/// L'ordre des cartes dans la fenêtre : le quotidien d'abord (navigateur, fichiers, musique, photos, création, courrier),
-/// puis le téléphone, les outils et l'entretien du PC.
-pub const SHOWN: [usize; COUNT] = [0, 1, 4, 8, 17, 18, 2, 3, 5, 6, 7, 16, 12, 13, 14, 15, 9, 10, 19, 11];
+/// The order of the apps in the window and in its sentences: group after group (`list::GROUPS`).
+pub const SHOWN: [usize; COUNT] = [0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 17, 18, 3, 9, 10, 19];
 
 /// Nom de la ligne de commande, nom affiché, programme, raccourci du menu Démarrer (dans l'ordre de [`ALL`]).
 const INFO: [(&str, &str, &str, &str); COUNT] = [
@@ -100,6 +102,7 @@ const INFO: [(&str, &str, &str, &str); COUNT] = [
     ("cut", "Plume Cut", "plume-cut.exe", "Plume Cut.lnk"),
     ("create", "Plume Create", "plume-create.exe", "Plume Create.lnk"),
     ("boost", "Plume Boost", "plume-boost.exe", "Plume Boost.lnk"),
+    ("snap", "Plume Snap", "plume-snap.exe", "Plume Snap.lnk"),
 ];
 
 /// Plume Mail fait partie de toute version, sauf compilation avec `PLUME_WITH_MAIL=0` (comme pour l'installeur).
@@ -208,10 +211,13 @@ fn set_aside(name: &Path) -> bool {
 
 /// Ce que les mises à jour laissent derrière elles, dans `programs` (les fichiers mis de côté) et dans `updates`
 /// (les installeurs téléchargés, 10 Mo chacun). Un fichier encore ouvert résiste : il partira une autre fois.
-/// Rend le nombre de fichiers effacés.
+/// Rend le nombre de fichiers effacés. An update that was cut half way first: every program goes back in its place, and
+/// a file set aside that is the only copy of its program stays.
 fn tidy_in(programs: &Path, updates: Option<&Path>) -> usize {
+    let exes: Vec<&str> = ALL.iter().map(|a| a.exe_name()).chain(OTHERS).collect();
+    place::recover(programs, exes);
     let files = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect::<Vec<_>>();
-    let old = files(programs).into_iter().filter(|p| set_aside(p));
+    let old = files(programs).into_iter().filter(|p| set_aside(p) && !place::needed(p));
     old.chain(updates.map(files).unwrap_or_default()).filter(|p| fs::remove_file(p).is_ok()).count()
 }
 
@@ -222,7 +228,7 @@ fn may_tidy() -> bool {
 
 /// Au démarrage de la suite installée, avant qu'elle ne télécharge quoi que ce soit : voir [`tidy_in`].
 pub fn tidy() {
-    if may_tidy() {
+    if may_tidy() && !another_installer() {
         tidy_in(&install_dir(), Some(&data_dir().join("updates")));
     }
 }
@@ -230,8 +236,29 @@ pub fn tidy() {
 /// After "Restart them" (stale.rs): the old programs of the apps that were restarted are free now and go, like at
 /// start. Only those: an update may be downloading into `updates` meanwhile.
 pub fn tidy_old() {
-    if may_tidy() {
+    if may_tidy() && !another_installer() {
         tidy_in(&install_dir(), None);
+    }
+}
+
+/// The files of the programs folder that are not an app's.
+const OTHERS: [&str; 6] = ["plume-suite.exe", "WebView2Loader.dll", "InterVariable.ttf", "InterVariable-OFL.txt", "PlumeSetup.exe", "PlumeSetup.previous.exe"];
+
+/// An installer is writing in the programs folder, whoever started it (it holds a mutex while it works): its files
+/// are left alone meanwhile.
+pub fn another_installer() -> bool {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+    };
+    unsafe {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(place::lock_name(&install_dir()))) {
+            Ok(h) => {
+                let _ = CloseHandle(h);
+                true
+            }
+            Err(_) => false,
+        }
     }
 }
 
@@ -281,8 +308,7 @@ pub fn run_setup(args: &[&str]) -> Result<i32, String> {
     if !setup.is_file() {
         return Err("missing-setup".into());
     }
-    let st = Command::new(&setup).args(args).current_dir(install_dir()).creation_flags(NO_WINDOW).status().map_err(|e| e.to_string())?;
-    Ok(st.code().unwrap_or(-1))
+    plume_update::run_installer(&setup, args)
 }
 
 /// Lance une application installée avec ces arguments, sans fenêtre de console, et attend sa fin
@@ -300,6 +326,31 @@ pub fn defaults_explained() -> bool {
 pub fn set_defaults_explained() {
     let _ = std::fs::create_dir_all(data_dir());
     let _ = std::fs::write(data_dir().join("defaults-explained"), b"1");
+}
+
+/// Plume Suite to start again once this window is gone (after an update, or after going back a version), with
+/// these arguments. Started by [`relaunch`] when the window's loop has ended: the window is destroyed by then, so the
+/// new program (whatever its version) never finds it and hands itself over to it instead of opening.
+static RELAUNCH: std::sync::Mutex<Option<Vec<&'static str>>> = std::sync::Mutex::new(None);
+
+/// Asks for [`relaunch`] (the window is then closed by the caller).
+pub fn relaunch_after_close(args: &[&'static str]) {
+    *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(args.to_vec());
+}
+
+/// The command that starts the installed Plume Suite again: the program itself, no shell in between.
+fn relaunch_command(args: &[&str]) -> Command {
+    let mut c = Command::new(suite_exe());
+    c.args(args).current_dir(install_dir());
+    c
+}
+
+/// At the end of `main`, once the window is destroyed: starts Plume Suite again if it was asked for.
+pub fn relaunch() {
+    let asked = RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(args) = asked {
+        let _ = relaunch_command(&args).spawn();
+    }
 }
 
 /// Ouvre une application installée.
@@ -449,7 +500,7 @@ pub fn register(with_desktop: bool) -> bool {
     let setup = format!("\"{}\"", setup().display());
     let repo = plume_update::REPO;
     ok &= reg_sz(&key, "DisplayName", "Plume Suite")
-        && reg_sz(&key, "DisplayVersion", plume_update::VERSION)
+        && reg_sz(&key, "DisplayVersion", plume_update::SUITE_VERSION)
         && reg_sz(&key, "Publisher", repo.split('/').next().unwrap_or("Plume"))
         && reg_sz(&key, "DisplayIcon", &format!("{},0", exe.display()))
         && reg_sz(&key, "InstallLocation", &dir.display().to_string())
@@ -510,7 +561,29 @@ mod tests {
         // the folder itself stays (it also says an update was made here), and so does anything that is not a file
         assert!(updates.join("kept-folder").is_dir());
         assert_eq!(tidy_in(&programs, Some(&dir.join("missing"))), 0);
+        // an update cut between "the old program aside" and "the new one in": the new one was not whole, so the old
+        // program comes back instead of being deleted with the rest
+        let whole = fs::read(std::env::current_exe().unwrap()).unwrap();
+        fs::write(programs.join("plume-music.old"), &whole).unwrap();
+        fs::write(programs.join("plume-music.new"), &whole[..whole.len() / 2]).unwrap();
+        tidy_in(&programs, None);
+        assert_eq!(fs::read(programs.join("plume-music.exe")).unwrap().len(), whole.len());
+        assert!(!programs.join("plume-music.new").exists() && !programs.join("plume-music.old").exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Starting again after an update runs the installed program itself with its arguments (no shell that would read
+    /// `%` or `&` in the folder's name), and only when asked.
+    #[test]
+    fn starting_again_runs_the_program_itself() {
+        let c = relaunch_command(&["--updated"]);
+        assert_eq!(Path::new(c.get_program()), suite_exe());
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["--updated"]);
+        assert_eq!(c.get_current_dir(), Some(install_dir().as_path()));
+        assert!(relaunch_command(&[]).get_args().next().is_none());
+        // nothing asked: nothing started
+        assert!(RELAUNCH.lock().unwrap().is_none());
+        relaunch();
     }
 
     #[test]

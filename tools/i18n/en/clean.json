@@ -378,14 +378,59 @@
    "fr": "Analyse…"
   },
   {
-   "id": 74,
-   "en": "Selected: {size}",
-   "fr": "Sélection : {size}"
-  },
-  {
    "id": 75,
    "en": "Send to the Recycle Bin",
    "fr": "Envoyer dans la Corbeille"
+  },
+  {
+   "id": 147,
+   "en": "“{name}” is in the Recycle Bin.",
+   "fr": "« {name} » est dans la Corbeille."
+  },
+  {
+   "id": 148,
+   "en": "“{name}” is in use or protected. It stayed.",
+   "fr": "« {name} » est utilisé ou protégé. Il est resté en place."
+  },
+  {
+   "id": 149,
+   "en": "The Recycle Bin cannot take it. Nothing was removed.",
+   "fr": "La Corbeille ne peut pas le prendre. Rien n’a été supprimé."
+  },
+  {
+   "id": 150,
+   "en": "It changed since the scan. Scan again.",
+   "fr": "Il a changé depuis l’analyse. Relancez-la."
+  },
+  {
+   "id": 151,
+   "en": "Windows, a program or your account needs it. Plume Clean leaves it alone.",
+   "fr": "Windows, un programme ou votre compte en a besoin. Plume Clean n’y touche pas."
+  },
+  {
+   "id": 152,
+   "en": "You can get it back from the Recycle Bin. Its space is free once you empty it.",
+   "fr": "Vous pouvez le récupérer dans la Corbeille. Sa place est libre une fois la Corbeille vidée."
+  },
+  {
+   "id": 153,
+   "en": "Programs keep their settings and data here: one of them may lose its own.",
+   "fr": "Les programmes gardent ici leurs réglages et leurs données : l’un d’eux pourrait perdre les siens."
+  },
+  {
+   "id": 154,
+   "en": "OneDrive also removes it from your other devices.",
+   "fr": "OneDrive le supprime aussi de vos autres appareils."
+  },
+  {
+   "id": 155,
+   "en": "Send to the Recycle Bin?",
+   "fr": "Envoyer dans la Corbeille ?"
+  },
+  {
+   "id": 156,
+   "en": "Send",
+   "fr": "Envoyer"
   },
   {
    "id": 76,
@@ -553,11 +598,6 @@
    "fr": "{size} dans {n} fichiers"
   },
   {
-   "id": 106,
-   "en": "{used} used",
-   "fr": "{used} utilisés"
-  },
-  {
    "id": 107,
    "en": "Temporary files",
    "fr": "Fichiers temporaires"
@@ -628,9 +668,9 @@
    "fr": "Dossiers vides"
   },
   {
-   "id": 121,
-   "en": "Files apps left behind while they worked. Apps make new ones when they need them; files still in use are skipped.",
-   "fr": "Des fichiers laissés par les applications pendant leur travail. Elles en refont quand il le faut ; ceux encore utilisés sont ignorés."
+   "id": 157,
+   "en": "Files apps left behind while they worked. Those in use, or changed in the last 24 hours, stay.",
+   "fr": "Des fichiers laissés par les applis pendant leur travail. Ceux qui servent, ou modifiés depuis moins de 24 heures, restent."
   },
   {
    "id": 122,
@@ -686,6 +726,56 @@
    "id": 132,
    "en": "Folders with nothing inside, from the last scan.",
    "fr": "Des dossiers sans rien dedans, trouvés par la dernière analyse."
+  },
+  {
+   "id": 137,
+   "en": "Safe to clean",
+   "fr": "Sans risque"
+  },
+  {
+   "id": 138,
+   "en": "Look before you clean",
+   "fr": "À regarder avant"
+  },
+  {
+   "id": 139,
+   "en": "selected",
+   "fr": "sélectionnés"
+  },
+  {
+   "id": 140,
+   "en": "{free} free now, {after} once the Recycle Bin is emptied",
+   "fr": "{free} libres maintenant, {after} une fois la Corbeille vidée"
+  },
+  {
+   "id": 141,
+   "en": "{free} free now, {after} after",
+   "fr": "{free} libres maintenant, {after} après"
+  },
+  {
+   "id": 142,
+   "en": "Empty the Recycle Bin",
+   "fr": "Vider la Corbeille"
+  },
+  {
+   "id": 143,
+   "en": "Before",
+   "fr": "Avant"
+  },
+  {
+   "id": 144,
+   "en": "After",
+   "fr": "Après"
+  },
+  {
+   "id": 145,
+   "en": "{free} free",
+   "fr": "{free} libres"
+  },
+  {
+   "id": 146,
+   "en": "Up one folder",
+   "fr": "Dossier parent"
   }
  ]
 }

@@ -7,13 +7,16 @@
 //   plume-launcher.exe --unregister    no more start with Windows, and the running Plume Launcher quits (uninstall)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
 mod apps;
 mod calc;
+mod commands;
 mod files;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
 mod icons;
+mod open_windows;
 mod pages;
 mod rank;
 mod settings;
@@ -21,6 +24,7 @@ mod settings_ui;
 mod sys;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod typed;
 mod ui;
 
 use plume_ui::{Gfx, window};
@@ -98,6 +102,7 @@ fn main() {
     let s2 = slot.clone();
     let files = files::start(
         data,
+        set.files,
         Box::new(move |generation, hits| {
             if let Some(sender) = *s2.lock().unwrap() {
                 sender.send(move |h, cx| {

@@ -4,7 +4,11 @@
 //! Music's radios of the person's own songs. Never while a song is being fetched, and nothing at all when the
 //! setting is off.
 
-use super::{App, Card, CardKind, Hit, View, draw, with_app};
+use super::{
+    App, Card, CardKind, Hit, View, draw,
+    settings_view::{Ctl, SetRow},
+    with_app,
+};
 use crate::{
     art,
     i18n::{fill, tr},
@@ -12,7 +16,7 @@ use crate::{
     taste::{self, Genres, Lookup, Plan, Source},
     yt,
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, rect};
+use plume_ui::{Align, Btn, Canvas, Cx, Font, Rect, parts::BTN_H, rect};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
@@ -408,8 +412,8 @@ impl App {
                 c.text(tr("Updating…"), r, Font::Small, p.t3, Align::Right);
             } else {
                 let label = tr("Refresh");
-                let bw = c.text_width(label, Font::BodyBold) + 28.0;
-                self.pill(c, rect(r.right() - bw, r.y, bw, 32.0), label, false, Hit::ForYou("refresh"));
+                let bw = c.btn_w(&Btn::new(label));
+                self.pill(c, rect(r.right() - bw, r.y, bw, BTN_H), label, false, Hit::ForYou("refresh"));
             }
         }
         if let Some(l) = line {
@@ -458,39 +462,37 @@ impl App {
             self.community_match(&id);
         }
         let keys: Vec<String> = m.tracks.iter().map(|t| t.key.clone()).collect();
-        let big = 196.0;
+        let big = 172.0;
         self.made_cover(c, &id, rect(x, y, big, big), 12.0, 400);
         let hx = x + big + 28.0;
         let hw = x + w - hx;
-        c.text(&m.label, rect(hx, y + 40.0, hw, 20.0), Font::SmallBold, p.t2, Align::Left);
+        c.text(&m.label, rect(hx, y + 24.0, hw, 20.0), Font::SmallBold, p.t2, Align::Left);
         let title = m.title.clone();
-        let size = [56.0, 46.0, 38.0, 30.0, 24.0].into_iter().find(|s| draw::text_width(c, &title, *s, 800) <= hw).unwrap_or(24.0);
-        draw::text(c, &title, rect(hx, y + 60.0, hw, size * 1.4), size, 800, p.t1, Align::Left);
+        let size = Self::name_size(c, &title, hw);
+        let head = rect(hx, y + 44.0, hw, size * 1.4);
+        draw::text(c, &title, head, size, 800, p.t1, Align::Left);
+        c.note(head, plume_ui::Role::Heading, &title, Default::default(), &"page title");
         let total: f64 = m.tracks.iter().map(|t| t.dur).sum();
         let mut sub = fill(tr("{n} songs"), &[&keys.len().to_string()]);
         if total > 0.0 {
             sub.push_str(&format!(" · {}", clock(total)));
         }
-        let mut ly = y + 60.0 + size + 14.0;
+        let mut ly = y + 44.0 + size + 14.0;
         if !m.line.is_empty() {
             c.text(&m.line, rect(hx, ly, hw, 20.0), Font::Body, p.t2, Align::Left);
             ly += 24.0;
         }
         c.text(&sub, rect(hx, ly, hw, 20.0), Font::Body, p.t3, Align::Left);
-        let mut y = y + big + 24.0;
+        let mut y = y + big + 18.0;
         if !keys.is_empty() {
-            let pb = rect(x, y, 56.0, 56.0);
-            let hot = self.hovered(&Hit::PlayAll);
-            c.fill_round(if hot { pb.inset(-2.0) } else { pb }, 28.0, p.accent);
-            c.icon_fill(&super::draw::ic::PLAY, rect(pb.x + 17.0, pb.y + 16.0, 24.0, 24.0), p.on_accent);
-            self.hits.add(pb, Hit::PlayAll);
-            self.icon_btn(c, &super::draw::ic::SHUFFLE, rect(x + 72.0, y + 10.0, 36.0, 36.0), Hit::ShuffleAll, if self.set.shuffle { p.accent } else { p.t2 });
+            self.play_btn(c, rect(x, y, 48.0, 48.0));
+            self.icon_btn(c, &super::draw::ic::SHUFFLE, rect(x + 60.0, y + 6.0, 36.0, 36.0), Hit::ShuffleAll, self.set.shuffle);
             let saved = m.saved.as_ref().is_some_and(|pid| self.lib.playlist(pid).is_some());
             let label = if saved { tr("Open the playlist") } else { tr("Save to my playlists") };
-            let bw = c.text_width(label, Font::BodyBold) + 32.0;
-            self.pill(c, rect(x + 124.0, y + 10.0, bw, 36.0), label, false, Hit::ForYou("save"));
-            self.icon_btn(c, &plume_ui::icons::MORE, rect(x + 136.0 + bw, y + 10.0, 36.0, 36.0), Hit::HeaderMore, p.t2);
-            y += 76.0;
+            let bw = c.btn_w(&Btn::new(label));
+            self.pill(c, rect(x + 108.0, y + 8.0, bw, BTN_H), label, false, Hit::ForYou("save"));
+            self.icon_btn(c, &plume_ui::icons::MORE, rect(x + 116.0 + bw, y + 6.0, 36.0, 36.0), Hit::HeaderMore, false);
+            y += 48.0 + 16.0;
         }
         if let Some(n) = &m.note {
             c.text(n, rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
@@ -501,29 +503,11 @@ impl App {
     }
 
     /// The switch in the settings, with what it sends out.
-    pub fn foryou_setting(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
-        let p = self.pal.clone();
+    pub fn foryou_setting(&self) -> SetRow {
         let text = tr(
             "Songs and mixes chosen from the genres of your playlists, on the Search page. The titles and artists of the songs of your playlists go to Apple's search to learn their genre, and YouTube Music gives the songs.",
         );
-        let h = 92.0;
-        let r = rect(x, y, w, h);
-        c.text(tr("Suggestions for you"), rect(x, y + 8.0, w * 0.6, 22.0), Font::Body, p.t1, Align::Left);
-        c.text_block(text, rect(x, y + 32.0, w - 90.0, 54.0), Font::Small, p.t3);
-        if cfg!(feature = "test-hook") {
-            // (tests: its height in this language, against its row)
-            let text_h = c.text_height(text, w - 90.0, Font::Small);
-            self.lay("setting_block", text, rect(x, y + 32.0, w - 90.0, 54.0), text_h);
-            self.lay("setting_row", "", r, h);
-        }
-        let on = self.set.foryou;
-        let sw = rect(r.right() - 48.0, r.y + (r.h - 26.0) / 2.0, 48.0, 26.0);
-        c.fill_round(sw, 13.0, if on { p.accent } else { p.fill2 });
-        let k = if on { sw.right() - 23.0 } else { sw.x + 3.0 };
-        c.fill_round(rect(k, sw.y + 3.0, 20.0, 20.0), 10.0, Color::hex(0xffffff));
-        self.hits.add(r, Hit::ForYou("switch"));
-        c.hline(x, y + h, w, p.line);
-        y + h + 1.0
+        SetRow::new(tr("Suggestions for you"), text, Ctl::Toggle(Hit::ForYou("switch"), self.set.foryou))
     }
 }
 

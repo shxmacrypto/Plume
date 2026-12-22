@@ -68,6 +68,39 @@ pub struct Canvas {
     pub(crate) glass: Option<Box<super::glass::State>>,
     /// Shared glass is on for this image: the glass theme's marks are drawn as the soft background or as panes.
     pub(crate) shared: bool,
+    /// The controls of the image and their movements (see `parts`).
+    pub(crate) parts: super::parts::Parts,
+}
+
+/// Tests: the next surfaces Windows is said to refuse. In a test build of an app, the first ones, as many as
+/// PLUME_FAIL_SURFACE says.
+#[cfg(any(test, feature = "test-hook"))]
+pub(crate) static REFUSE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+fn refused() -> bool {
+    #[cfg(any(test, feature = "test-hook"))]
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        if REFUSE.load(Relaxed) < 0 {
+            REFUSE.store(std::env::var("PLUME_FAIL_SURFACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0), Relaxed);
+        }
+        if REFUSE.load(Relaxed) > 0 {
+            REFUSE.fetch_sub(1, Relaxed);
+            return true;
+        }
+    }
+    false
+}
+
+/// The layers of [`Canvas::soft_shadow`], from the widest to the edge: how far each one reaches and its own opacity.
+/// Laid over one another they go from almost nothing to `strength`, without a visible step.
+fn shadow_layers(spread: f32, strength: f32) -> [(f32, f32); 12] {
+    let n = 12.0f32;
+    let want = |i: f32| strength * (i / n).powi(2);
+    std::array::from_fn(|k| {
+        let (before, now) = (want(k as f32), want(k as f32 + 1.0));
+        (spread * (1.0 - k as f32 / n), ((now - before) / (1.0 - before).max(0.05)).clamp(0.0, 1.0))
+    })
 }
 
 impl Canvas {
@@ -83,6 +116,7 @@ impl Canvas {
             widths: HashMap::new(),
             glass: None,
             shared: false,
+            parts: Default::default(),
         }
     }
 
@@ -94,8 +128,13 @@ impl Canvas {
         D2D_SIZE_U { width: (rc.right - rc.left).max(1) as u32, height: (rc.bottom - rc.top).max(1) as u32 }
     }
 
-    pub(crate) fn rt(&mut self) -> &ID2D1HwndRenderTarget {
+    /// Makes the drawing surface when there is none yet. False when Windows refuses it for now (the graphics driver is
+    /// being reset or updated, video memory is short): the window skips this image and tries again a little later.
+    pub(crate) fn ready(&mut self) -> bool {
         if self.rt.is_none() {
+            if refused() {
+                return false;
+            }
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 // fenêtre opaque : le texte peut utiliser ClearType
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
@@ -104,11 +143,18 @@ impl Canvas {
                 ..Default::default()
             };
             let hw = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: self.pixel_size(), presentOptions: D2D1_PRESENT_OPTIONS_NONE };
-            let rt = unsafe { self.gfx.d2d.CreateHwndRenderTarget(&props, &hw) }.expect("surface Direct2D");
-            self.brush = unsafe { rt.CreateSolidColorBrush(&c(Color::hex(0)), None) }.ok();
+            let Ok(rt) = (unsafe { self.gfx.d2d.CreateHwndRenderTarget(&props, &hw) }) else { return false };
+            let Ok(brush) = (unsafe { rt.CreateSolidColorBrush(&c(Color::hex(0)), None) }) else { return false };
+            self.brush = Some(brush);
             self.rt = Some(rt);
         }
-        self.rt.as_ref().unwrap()
+        true
+    }
+
+    /// The surface, inside an image: `ready` was asked before `begin`.
+    pub(crate) fn rt(&mut self) -> &ID2D1HwndRenderTarget {
+        self.ready();
+        self.rt.as_ref().expect("surface Direct2D")
     }
 
     /// La fenêtre a changé de taille.
@@ -153,11 +199,13 @@ impl Canvas {
         if let Some(g) = &mut self.glass {
             g.new_frame();
         }
+        self.parts.begin();
         unsafe { self.rt().BeginDraw() };
     }
 
-    /// Termine l'image. Si la carte graphique a perdu la surface, elle sera recréée à la prochaine image.
-    pub fn end(&mut self) {
+    /// Termine l'image. Faux si la carte graphique a perdu la surface : elle sera recréée à la prochaine image, que la
+    /// fenêtre doit demander (celle-ci n'est pas à l'écran).
+    pub fn end(&mut self) -> bool {
         let lost = self.rt.as_ref().is_some_and(|rt| unsafe { rt.EndDraw(None, None) }.is_err());
         if lost {
             self.rt = None;
@@ -165,6 +213,7 @@ impl Canvas {
             self.bitmaps.clear();
             self.glass = None;
         }
+        !lost
     }
 
     fn brush(&mut self, col: Color) -> ID2D1SolidColorBrush {
@@ -218,6 +267,15 @@ impl Canvas {
         let b = self.brush(col);
         let rad = radius.min(q.w / 2.0).min(q.h / 2.0);
         unsafe { self.rt().FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(q), radiusX: rad, radiusY: rad }, &b) };
+    }
+
+    /// The soft shadow under a menu, a sheet or a card: `spread` is how far it reaches, `strength` its darkness
+    /// against the edge (0 to 1). Many faint layers, so that no step shows on a light background.
+    pub fn soft_shadow(&mut self, q: Rect, radius: f32, spread: f32, strength: f32) {
+        for (grow, a) in shadow_layers(spread, strength) {
+            let r = super::rect(q.x - grow, q.y - grow + spread * 0.3, q.w + 2.0 * grow, q.h + 2.0 * grow);
+            self.fill_round(r, radius + grow, Color::hexa(0x000000, a));
+        }
     }
 
     /// Contour arrondi tracé à l'intérieur du rectangle (liseré des surfaces de Plume).
@@ -275,10 +333,12 @@ impl Canvas {
 
     /// Limite le dessin à un rectangle, jusqu'à `unclip`.
     pub fn clip(&mut self, q: Rect) {
+        self.parts.clip(q);
         unsafe { self.rt().PushAxisAlignedClip(&r(q), D2D1_ANTIALIAS_MODE_ALIASED) };
     }
 
     pub fn unclip(&mut self) {
+        self.parts.unclip();
         unsafe { self.rt().PopAxisAlignedClip() };
     }
 
@@ -287,6 +347,7 @@ impl Canvas {
         if s.is_empty() || q.is_empty() || col.a <= 0.0 {
             return;
         }
+        self.parts.heard(s, q);
         let b = self.brush(col);
         let f = self.gfx.format(font);
         self.wbuf.clear();
@@ -333,12 +394,25 @@ impl Canvas {
 
     /// Texte sur plusieurs lignes, coupé aux mots, à partir du coin haut gauche de `q` (dont seule la largeur compte).
     pub fn text_block(&mut self, s: &str, q: Rect, font: Font, col: Color) {
+        self.block(s, q, font, col, false);
+    }
+
+    /// The same, each line centred in the width of `q`.
+    pub fn text_center(&mut self, s: &str, q: Rect, font: Font, col: Color) {
+        self.block(s, q, font, col, true);
+    }
+
+    fn block(&mut self, s: &str, q: Rect, font: Font, col: Color, center: bool) {
         if s.is_empty() || q.w <= 0.0 || col.a <= 0.0 {
             return;
         }
+        self.parts.heard(s, q);
         let b = self.brush(col);
         if let Some(layout) = self.layout(s, q.w, font) {
             unsafe {
+                if center {
+                    let _ = layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                }
                 let rt = self.rt.as_ref().unwrap();
                 // 4 : polices en couleur (émojis) ; pas de coupe au rectangle, l'appelant s'en charge (`clip`)
                 rt.DrawTextLayout(Vector2 { X: q.x, Y: q.y }, &layout, &b, D2D1_DRAW_TEXT_OPTIONS(4));
@@ -431,5 +505,25 @@ impl Canvas {
     /// Accès direct à la cible Direct2D, pour les dessins hors du commun.
     pub fn target(&mut self) -> windows::Win32::Graphics::Direct2D::ID2D1RenderTarget {
         self.rt().cast().expect("cible Direct2D")
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::shadow_layers;
+
+    #[test]
+    fn a_shadow_grows_without_a_step() {
+        for strength in [0.12f32, 0.2, 0.4] {
+            let layers = shadow_layers(14.0, strength);
+            let (mut seen, mut last) = (0.0f32, f32::MAX);
+            for (grow, a) in layers {
+                let next = seen + a * (1.0 - seen);
+                assert!(grow < last && grow > 0.0);
+                assert!(next - seen <= strength * 0.17, "a step of {} for {strength}", next - seen);
+                (seen, last) = (next, grow);
+            }
+            assert!((seen - strength).abs() < 0.001, "{seen} instead of {strength}");
+        }
     }
 }

@@ -6,7 +6,7 @@
 //!   {"cmd":"type","text":"…"}               text in the open field (the text to send)
 //!   {"cmd":"share","paths":["C:\\…"]}       offers files, as if dropped on the window
 //!   {"cmd":"scroll","y":300}                scrolls the page
-//!   {"cmd":"set","key":"lang","value":"fr"} a setting (lang, copy_text, open_links, folder)
+//!   {"cmd":"set","key":"lang","value":"fr"} a setting (lang, copy_text, open_links, folder, ip)
 //!   {"cmd":"quit"}                          closes the window
 
 use crate::ui::{App, View};
@@ -72,6 +72,17 @@ fn run(sender: &Sender, line: &str) -> String {
                         None => json!({ "error": "no such target" }),
                     }
                 }
+                "rclick" => {
+                    let want = cmd["id"].as_str().unwrap_or("");
+                    match app.hits.rect_of(|id| format!("{id:?}") == want) {
+                        Some(r) => {
+                            let p = pt(r.x + r.w / 2.0, r.y + r.h / 2.0);
+                            app.event(Event::MouseDown { p, button: Button::Right, clicks: 1, mods: Mods::default() }, cx);
+                            json!({ "ok": true })
+                        }
+                        None => json!({ "error": "no such target" }),
+                    }
+                }
                 "type" => {
                     let text = cmd["text"].as_str().unwrap_or("").to_string();
                     app.win.edit_set_text(&text);
@@ -101,6 +112,11 @@ fn run(sender: &Sender, line: &str) -> String {
                         }
                         "open_links" => {
                             app.settings.open_links = v.as_bool().unwrap_or(false);
+                            true
+                        }
+                        // (pictures: an invented address instead of this PC's)
+                        "ip" => {
+                            app.ip = v.as_str().and_then(|s| s.parse().ok());
                             true
                         }
                         "folder" => {
@@ -148,6 +164,10 @@ fn state(app: &mut App) -> Value {
             "size": e.size, "state": format!("{:?}", e.state), "device": e.device, "saves": e.saves,
         })).collect::<Vec<_>>(),
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
+        "arrival": app.got.as_ref().map(|g| json!({ "device": g.device, "ids": g.ids })),
+        "waiting": app.waiting.len(),
+        "awake": plume_ui::awake::held().0,
+        "pictures": app.thumbs.values().filter(|t| t.is_some()).count(),
         "scroll": app.scroll,
         "log": app.log,
         "hwnd": app.win.hwnd.0 as isize,

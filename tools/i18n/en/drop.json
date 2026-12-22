@@ -323,9 +323,14 @@
    "fr": "{} déconnecté"
   },
   {
-   "id": 64,
-   "en": "{} file(s) offered to your phones",
-   "fr": "{} fichier(s) proposé(s) à vos téléphones"
+   "id": 83,
+   "en": "1 file offered to your phones",
+   "fr": "1 fichier proposé à vos téléphones"
+  },
+  {
+   "id": 84,
+   "en": "{} files offered to your phones",
+   "fr": "{} fichiers proposés à vos téléphones"
   },
   {
    "id": 65,
@@ -416,6 +421,46 @@
    "id": 82,
    "en": "Only {} files can be offered at once. Left out: {}. Send their folder instead.",
    "fr": "{} fichiers au plus à la fois. Laissés de côté : {}. Envoyez plutôt leur dossier."
+  },
+  {
+   "id": 85,
+   "en": "If Windows Firewall asks, allow private networks.",
+   "fr": "Si le Pare-feu Windows demande, autorisez les réseaux privés."
+  },
+  {
+   "id": 86,
+   "en": "or paste copied files with Ctrl+V",
+   "fr": "ou collez des fichiers copiés avec Ctrl+V"
+  },
+  {
+   "id": 87,
+   "en": "Receiving from {}",
+   "fr": "Réception depuis {}"
+  },
+  {
+   "id": 88,
+   "en": "{} files received",
+   "fr": "{} fichiers reçus"
+  },
+  {
+   "id": 89,
+   "en": "Send again",
+   "fr": "Renvoyer"
+  },
+  {
+   "id": 90,
+   "en": "Remove from history",
+   "fr": "Retirer de l'historique"
+  },
+  {
+   "id": 91,
+   "en": "Waiting for {} to come back",
+   "fr": "En attente du retour de {}"
+  },
+  {
+   "id": 92,
+   "en": "Can't save {}: the folder for received files can't be opened",
+   "fr": "Impossible d'enregistrer {} : le dossier des fichiers reçus ne s'ouvre pas"
   }
  ]
 }

@@ -1,7 +1,7 @@
 //! Painting the main window: sidebar, title row, the history, the snippets and their editor.
 
 use super::{
-    App, Field, Hit, LIST_TOP, Page, SIDEBAR_W,
+    App, Field, Hit, LIST_TOP, Page,
     draw::{self, ic},
     thumb_key,
 };
@@ -11,33 +11,22 @@ use crate::{
     image,
     store::{self, Filter, Item, Kind, MASK},
 };
-use plume_ui::{Align, Canvas, Color, EditStyle, Font, PaintCx, Rect, Theme, icons, icons::Icon, m, rect};
+use plume_ui::{
+    Align, Btn, Canvas, EditStyle, Font, PaintCx, Rect, Role, St, Theme, Tone, icons,
+    icons::Icon,
+    parts::{self, PAGE_PAD, SIDEBAR_W},
+    rect,
+};
 
 pub const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-clipboard-256.png");
 const LOGO_KEY: u64 = 1 << 61;
 
-/// The cards of the history and the snippets: radius, padding, gap.
-const CARD_R: f32 = 16.0;
-const PAD: f32 = 20.0;
-const CARD_GAP: f32 = 14.0;
-
-pub fn row_h(kind: Kind) -> f32 {
-    match kind {
-        Kind::Text => 86.0,
-        Kind::Link => 70.0,
-        Kind::Image => 116.0,
-        Kind::Files => 78.0,
-    }
-}
-
-/// A card: Plume's card colour, a hairline around it, lighter under the mouse.
-fn card(c: &mut Canvas, r: Rect, t: &Theme, hot: bool) {
-    c.fill_round(r, CARD_R, t.card);
-    if hot {
-        c.fill_round(r, CARD_R, t.hover);
-    }
-    c.stroke_round(r.inset(0.5), CARD_R, t.sep, 1.0);
-}
+/// A line of the history, the title of a day above some of them, a picture of the Pictures page.
+pub const ROW_H: f32 = 64.0;
+const DAY_H: f32 = 34.0;
+const CELL_H: f32 = 208.0;
+const CELL_W: f32 = 210.0;
+const CELL_GAP: f32 = 14.0;
 
 pub fn kind_icon(kind: Kind) -> &'static Icon {
     match kind {
@@ -50,7 +39,8 @@ pub fn kind_icon(kind: Kind) -> &'static Icon {
 
 /// "12 KB", "3.4 MB".
 pub fn size_label(bytes: u64) -> String {
-    if bytes < 1024 * 1024 { format!("{} KB", bytes.div_ceil(1024)) } else { format!("{:.1} MB", bytes as f64 / 1048576.0) }
+    let said = if bytes < 1024 * 1024 { format!("{} KB", bytes.div_ceil(1024)) } else { format!("{:.1} MB", bytes as f64 / 1048576.0) };
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &said)
 }
 
 /// What a sensitive item is called.
@@ -70,33 +60,164 @@ pub fn secret_icon(s: Secret) -> &'static Icon {
     }
 }
 
-/// The line under an item: where it comes from, when, and how big it is. A sensitive item tells instead when
-/// it goes (`secret_secs`: how long such items are kept), never its length.
-pub fn meta(it: &Item, now: u64, secret_secs: u64) -> String {
-    let mut parts = Vec::new();
-    if !it.app.is_empty() {
-        parts.push(it.app.trim_end_matches(".exe").to_string());
-    }
-    parts.push(draw::ago(it.at, now));
-    if it.secret.is_some() {
-        if it.pin.is_none() {
-            let left = (it.at + secret_secs).saturating_sub(now);
-            parts.push(fill(tr("hidden, removed in {n} min"), &[&left.div_ceil(60).max(1).to_string()]));
-        } else {
-            parts.push(tr("hidden").to_string());
-        }
-        return parts.join("  ·  ");
+/// What a copy says first, and the line under it. A sensitive one tells only its kind and when it goes (`secret_secs`:
+/// how long such items are kept), never its length; `shown`: its value while the eye is held.
+pub fn words(it: &Item, now: u64, secret_secs: u64, shown: bool) -> (String, String) {
+    if let Some(sec) = it.secret {
+        let value = if shown { it.preview_real(120) } else { MASK.to_string() };
+        let left = (it.secret_from() + secret_secs).saturating_sub(now);
+        let until = if it.pin.is_some() { tr("hidden").to_string() } else { fill(tr("hidden, removed in {n} min"), &[&left.div_ceil(60).max(1).to_string()]) };
+        return (secret_label(sec).to_string(), if shown { value } else { format!("{value}  ·  {until}") });
     }
     match it.kind {
-        Kind::Text => parts.push(fill(tr("{n} characters"), &[&it.text.chars().count().to_string()])),
-        Kind::Image => parts.push(size_label(it.bytes)),
-        Kind::Files if it.files.len() > 1 => parts.push(fill(tr("{n} files"), &[&it.files.len().to_string()])),
-        _ => {}
+        Kind::Text => {
+            let (first, rest) = first_line(&it.text);
+            let sub = if rest.is_empty() { fill(tr("{n} characters"), &[&it.text.chars().count().to_string()]) } else { rest };
+            (first, sub)
+        }
+        Kind::Link => {
+            let full = it.text.trim();
+            let bare = full.split_once("://").map_or(full.strip_prefix("mailto:").unwrap_or(full), |(_, r)| r);
+            let bare = bare.strip_prefix("www.").unwrap_or(bare);
+            let (host, path) = bare.find(['/', '?', '#']).map_or((bare, ""), |i| bare.split_at(i));
+            (host.chars().take(200).collect(), if path.len() > 1 { path.chars().take(300).collect() } else { full.chars().take(300).collect() })
+        }
+        Kind::Image => (tr("Picture").to_string(), format!("{} × {}  ·  {}", it.w, it.h, size_label(it.bytes))),
+        Kind::Files => {
+            let folder = it.files.first().and_then(|f| std::path::Path::new(f).parent()).map(|p| p.display().to_string()).unwrap_or_default();
+            let sub = if it.files.len() > 1 { format!("{}  ·  {folder}", fill(tr("{n} files"), &[&it.files.len().to_string()])) } else { folder };
+            (it.preview(200), sub)
+        }
     }
-    if it.count > 1 {
-        parts.push(fill(tr("copied {n} times"), &[&it.count.to_string()]));
+}
+
+/// The first line that says something, and the start of what follows on one line (a copy can be megabytes long).
+fn first_line(text: &str) -> (String, String) {
+    let fold = |s: &str, n: usize| {
+        let mut out = String::new();
+        for w in s.split_whitespace() {
+            if out.len() > n {
+                break;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.extend(w.chars().take(n));
+        }
+        out
+    };
+    let t = text.trim_start();
+    let (first, rest) = t.split_once(['\n', '\r']).unwrap_or((t, ""));
+    (fold(first, 200), fold(rest, 300))
+}
+
+/// What is known of a copy besides its content: how long, how large, when a sensitive one goes.
+pub fn facts(it: &Item, now: u64, secret_secs: u64) -> String {
+    if it.secret.is_some() {
+        return words(it, now, secret_secs, false).1.trim_start_matches(MASK).trim_start_matches([' ', '·']).to_string();
     }
-    parts.join("  ·  ")
+    match it.kind {
+        Kind::Image => format!("{} × {}  ·  {}", it.w, it.h, size_label(it.bytes)),
+        Kind::Files => fill(tr("{n} files"), &[&it.files.len().to_string()]),
+        _ => fill(tr("{n} characters"), &[&it.text.chars().count().to_string()]),
+    }
+}
+
+/// When it was copied, and how many times.
+pub fn when(it: &Item, now: u64) -> String {
+    let ago = ago(it.at, now);
+    if it.count > 1 { format!("{}  ·  {ago}", fill(tr("copied {n} times"), &[&it.count.to_string()])) } else { ago }
+}
+
+/// "now", "5 min ago", "3 h ago", "yesterday", "4 days ago".
+fn ago(at: u64, now: u64) -> String {
+    let d = now.saturating_sub(at);
+    if d < 60 {
+        tr("now").to_string()
+    } else if d < 3600 {
+        fill(tr("{n} min ago"), &[&(d / 60).to_string()])
+    } else if d < 86_400 {
+        fill(tr("{n} h ago"), &[&(d / 3600).to_string()])
+    } else if d < 2 * 86_400 {
+        tr("yesterday").to_string()
+    } else {
+        fill(tr("{n} days ago"), &[&(d / 86_400).to_string()])
+    }
+}
+
+/// The day a copy is listed under. `today`: when this day started.
+fn day(at: u64, today: u64) -> &'static str {
+    if at >= today {
+        "Today"
+    } else if at + 86_400 >= today {
+        "Yesterday"
+    } else {
+        "Earlier"
+    }
+}
+
+/// When this day started, in this PC's time.
+fn day_start(now: u64) -> u64 {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    now.saturating_sub(t.wHour as u64 * 3600 + t.wMinute as u64 * 60 + t.wSecond as u64)
+}
+
+/// The icon of an item in its tile: its picture, or its kind.
+pub fn tile(c: &mut Canvas, t: &Theme, it: &Item, r: Rect, dir: &std::path::Path) {
+    c.fill_round(r, 10.0, t.fill);
+    if it.kind == Kind::Image && it.secret.is_none() {
+        picture(c, it, r.inset(2.0), dir);
+    } else {
+        let s = (r.w * 0.42).round();
+        c.icon(it.secret.map_or(kind_icon(it.kind), secret_icon), r.centered(s, s), t.t2);
+    }
+}
+
+/// An item's thumbnail, whole, in the middle of `r`.
+pub fn picture(c: &mut Canvas, it: &Item, r: Rect, dir: &std::path::Path) {
+    let (tw, th) = image::fit(it.w, it.h, image::THUMB);
+    let k = (r.w / tw as f32).min(r.h / th as f32).min(1.0);
+    let q = r.centered((tw as f32 * k).max(4.0), (th as f32 * k).max(4.0));
+    let (dir, id) = (dir.to_path_buf(), it.id);
+    c.image(thumb_key(id), q, 1.0, || store::read_image(&dir, id, true).and_then(|p| image::drawable(&p)));
+}
+
+/// Where an item of a page is, and the title of the day above it if it is the first of one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cell {
+    pub r: Rect,
+    pub day: Option<&'static str>,
+}
+
+/// The items of a page (`at`: when each was copied) in a width `w`: one under the other, by day; or pictures side by
+/// side (`grid`). Returns their places and the height.
+pub fn cells(at: &[u64], w: f32, today: u64, days: bool, grid: bool) -> (Vec<Cell>, f32) {
+    if grid {
+        let n = columns(w);
+        let cw = (w - (n - 1) as f32 * CELL_GAP) / n as f32;
+        let place = |i: usize| rect((i % n) as f32 * (cw + CELL_GAP), (i / n) as f32 * (CELL_H + CELL_GAP), cw, CELL_H);
+        return ((0..at.len()).map(|i| Cell { r: place(i), day: None }).collect(), (at.len().div_ceil(n) as f32 * (CELL_H + CELL_GAP) - CELL_GAP).max(0.0));
+    }
+    let mut y = 0.0;
+    let mut last = "";
+    let mut out = Vec::with_capacity(at.len());
+    for &t in at {
+        let d = day(t, today);
+        // (what is used again goes back to the top: the days follow each other, but never twice the same title)
+        let head = (days && d != last).then_some(d);
+        if head.is_some() {
+            y += if last.is_empty() { DAY_H - 6.0 } else { DAY_H };
+            last = d;
+        }
+        out.push(Cell { r: rect(0.0, y, w, ROW_H), day: head });
+        y += ROW_H;
+    }
+    (out, y)
+}
+
+/// How many pictures side by side.
+pub fn columns(w: f32) -> usize {
+    ((w + CELL_GAP) / (CELL_W + CELL_GAP)).floor().max(1.0) as usize
 }
 
 impl App {
@@ -104,69 +225,38 @@ impl App {
         self.model.borrow().theme.clone()
     }
 
-    pub fn hovered(&self, h: &Hit) -> bool {
-        self.hover.as_ref() == Some(h)
+    /// How a control is now, for the kit.
+    pub fn st(&self, hit: &Hit) -> St {
+        St::of(hit, self.hover.as_ref(), self.pressed.as_ref())
     }
 
-    pub fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, color: Color) {
-        let t = self.theme();
-        let hot = self.hovered(&hit);
-        if hot {
-            let down = self.pressed.as_ref() == Some(&hit);
-            c.fill_round(r, r.h / 2.0, if down { t.fill2 } else { t.hover });
-        }
-        let s = 16.0;
-        c.icon(icon, r.centered(s, s), if hot { t.t1 } else { color });
+    pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit) {
+        c.btn(r, b, self.st(&hit), &hit);
         self.hits.add(r, hit);
-    }
-
-    /// A round button: primary (accent), secondary (fill), or red.
-    pub fn pill(&mut self, c: &mut Canvas, r: Rect, label: &str, kind: u8, hit: Hit) {
-        let t = self.theme();
-        let hot = self.hovered(&hit);
-        let down = hot && self.pressed.as_ref() == Some(&hit);
-        let (fill, ink) = match kind {
-            1 if down => (t.accent.mix(Color::hex(0x000000), 0.18), Color::hex(0xffffff)),
-            1 => (if hot { t.accent.mix(Color::hex(0xffffff), 0.1) } else { t.accent }, Color::hex(0xffffff)),
-            2 => (
-                t.red.fade(if down {
-                    0.32
-                } else if hot {
-                    0.24
-                } else {
-                    0.16
-                }),
-                t.red,
-            ),
-            _ if down => (t.fill2.over(t.bg).mix(t.t1, 0.06), t.t1),
-            _ => (if hot { t.fill2 } else { t.fill }, t.t1),
-        };
-        c.fill_round(r, r.h / 2.0, fill);
-        c.text(label, r, Font::BodyBold, ink, Align::Center);
-        self.hits.add(r, hit);
-    }
-
-    pub fn pill_w(c: &mut Canvas, label: &str) -> f32 {
-        c.text_width(label, Font::BodyBold) + 34.0
     }
 
     pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.refresh_rows();
         let t = self.theme();
+        c.skin(&t);
         self.hits.clear();
         self.field_rects.clear();
         c.clear(t.bg);
         let (w, h) = (cx.w, cx.h);
         let content = rect(SIDEBAR_W, 0.0, w - SIDEBAR_W, h);
         self.view_h = h - LIST_TOP;
+        self.paint_header(c, content);
         match self.page {
             Page::History(_) => self.paint_history(c, content),
             Page::Snippets => self.paint_snippets(c, content),
             Page::Settings => self.paint_settings(c, content),
         }
-        self.paint_header(c, content);
         self.paint_sidebar(c, rect(0.0, 0.0, SIDEBAR_W, h), cx.active);
-        self.paint_caption(c, w, cx);
+        let ids = [Hit::Min, Hit::Max, Hit::Close];
+        let hot = ids.iter().position(|h| self.hover.as_ref() == Some(h) || self.pressed.as_ref() == Some(h));
+        for (r, id) in c.window_buttons(w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
+        }
         self.paint_lang_menu(c, w, h);
         self.paint_dialog(c, w, h);
         self.paint_toast(c, w, h);
@@ -176,11 +266,14 @@ impl App {
     /// The window's one text field, on the field being typed in.
     fn place_edit(&mut self) {
         let t = self.theme();
-        let want = self.edit_for.and_then(|f| self.field_rects.iter().find(|(g, _)| *g == f).map(|(_, r)| (f, *r)));
+        let want = self.edit_for.and_then(|f| self.field_rects.iter().find(|(g, _)| *g == f).map(|(_, r)| (f, *r))).filter(|_| self.dialog.is_none());
         match want {
             Some((f, r)) => {
-                let inner =
-                    if f == Field::Search { rect(r.x + 36.0, r.y + 7.0, r.w - 46.0, r.h - 14.0) } else { rect(r.x + 12.0, r.y + 8.0, r.w - 24.0, r.h - 16.0) };
+                let inner = match f {
+                    Field::Search => rect(r.x + 36.0, r.y + 7.0, r.w - 46.0, r.h - 14.0),
+                    Field::Body => rect(r.x + 12.0, r.y + 9.0, r.w - 20.0, r.h - 18.0),
+                    _ => rect(r.x + 12.0, r.y + 7.0, r.w - 24.0, r.h - 14.0),
+                };
                 if self.edit_shown != Some(f) {
                     let d = self.draft.clone().unwrap_or_default();
                     let text = match f {
@@ -193,13 +286,14 @@ impl App {
                     let style = EditStyle {
                         fg: t.t1,
                         bg: t.fill.over(t.bg),
-                        size: 14.0,
+                        size: 13.0,
                         select: None,
                         placeholder: match f {
                             Field::Search => tr("Search the history").to_string(),
+                            Field::Name => tr("Signature").to_string(),
                             Field::Trigger => ";sig".to_string(),
                             Field::Ignored => "app.exe".to_string(),
-                            _ => String::new(),
+                            Field::Body => String::new(),
                         },
                         password: false,
                         multiline: f == Field::Body,
@@ -220,103 +314,78 @@ impl App {
         }
     }
 
-    fn paint_caption(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx) {
-        let t = self.theme();
-        let cap_x = w - 3.0 * m::CAPTION_W;
-        let glyphs = [(Hit::Min, '\u{E921}'), (Hit::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Hit::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hovered(&id) || self.pressed.as_ref() == Some(&id);
-            if hot {
-                c.fill(r, if id == Hit::Close { t.close_hover } else { t.hover });
-            }
-            let ink = match (id == Hit::Close && hot, cx.active) {
-                (true, _) => Color::hex(0xffffff),
-                (false, true) => t.t1,
-                (false, false) => t.t3,
-            };
-            c.glyph(glyph, r, ink);
-            self.hits.add(r, id);
-        }
-    }
-
     fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect, active: bool) {
         let t = self.theme();
-        c.fill(r, t.bg2);
-        c.vline(r.right() - 0.5, 0.0, r.h, t.sep);
-        // the title bar's part: the logo and the name
-        c.image(LOGO_KEY, rect(16.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0), 1.0, || image::drawable(LOGO));
-        c.text("Plume Clipboard", rect(42.0, 0.0, r.w - 50.0, m::TITLE_H), Font::BodyBold, if active { t.t1 } else { t.t3 }, Align::Left);
+        c.sidebar(r.h);
+        c.app_name(18.0, r.w - 30.0, "Plume Clipboard", active, LOGO_KEY, || image::drawable(LOGO));
         let counts = {
             let m = self.model.borrow();
             [Filter::All, Filter::Text, Filter::Links, Filter::Images, Filter::Files, Filter::Pinned].map(|f| m.store.count(f))
         };
         let snippets = self.model.borrow().store.snippets.len();
-        let nav: [(Page, &Icon, &str, Option<usize>); 8] = [
-            (Page::History(Filter::All), &ic::ALL, tr("All"), Some(counts[0])),
-            (Page::History(Filter::Text), &ic::TEXT, tr("Text"), Some(counts[1])),
-            (Page::History(Filter::Links), &ic::LINK, tr("Links"), Some(counts[2])),
-            (Page::History(Filter::Images), &ic::IMAGE, tr("Pictures"), Some(counts[3])),
-            (Page::History(Filter::Files), &ic::FILES, tr("Files"), Some(counts[4])),
-            (Page::History(Filter::Pinned), &icons::PIN, tr("Pinned"), Some(counts[5])),
-            (Page::Snippets, &ic::SNIPPET, tr("Snippets"), Some(snippets)),
-            (Page::Settings, &icons::GEAR, tr("Settings"), None),
+        let nav: [(Page, &Icon, &str, usize); 7] = [
+            (Page::History(Filter::All), &ic::ALL, tr("All"), counts[0]),
+            (Page::History(Filter::Text), &ic::TEXT, tr("Text"), counts[1]),
+            (Page::History(Filter::Links), &ic::LINK, tr("Links"), counts[2]),
+            (Page::History(Filter::Images), &ic::IMAGE, tr("Pictures"), counts[3]),
+            (Page::History(Filter::Files), &ic::FILES, tr("Files"), counts[4]),
+            (Page::History(Filter::Pinned), &icons::PIN, tr("Pinned"), counts[5]),
+            (Page::Snippets, &ic::SNIPPET, tr("Snippets"), snippets),
         ];
-        let mut y = m::TITLE_H + 12.0;
+        let mut y = parts::TITLE_H + 14.0;
         for (i, (page, icon, label, n)) in nav.into_iter().enumerate() {
             if i == 6 {
-                c.hline(24.0, y + 6.0, r.w - 48.0, t.sep);
-                y += 12.0;
+                c.hline(24.0, y + 5.0, r.w - 48.0, t.sep);
+                y += 14.0;
             }
-            let row = rect(12.0, y, r.w - 24.0, 40.0);
-            let hit = Hit::Nav(page);
-            let on = self.page == page;
-            if on {
-                c.fill_round(row, 10.0, draw::selection(&t));
-            } else if self.hovered(&hit) {
-                c.fill_round(row, 10.0, t.hover);
-            }
-            c.icon(icon, rect(row.x + 12.0, row.y + 12.0, 16.0, 16.0), if on { draw::accent_ink(&t) } else { t.t2 });
-            c.text(label, rect(row.x + 40.0, row.y, row.w - 80.0, row.h), if on { Font::BodyBold } else { Font::Body }, t.t1, Align::Left);
-            if let Some(n) = n.filter(|n| *n > 0) {
-                c.text(&n.to_string(), rect(row.right() - 52.0, row.y, 40.0, row.h), Font::Small, t.t3, Align::Right);
-            }
-            self.hits.add(row, hit);
-            y += 42.0;
+            self.nav_row(c, rect(10.0, y, r.w - 20.0, parts::NAV_H), icon, label, n, page);
+            y += parts::NAV_H + 4.0;
         }
+        let bottom = r.bottom() - parts::NAV_H - 14.0;
+        self.nav_row(c, rect(10.0, bottom, r.w - 20.0, parts::NAV_H), &icons::GEAR, tr("Settings"), 0, Page::Settings);
         // the shortcut, and what is going on
-        let (label, ok, paused) = {
+        let (label, ok, paused, unsaved) = {
             let m = self.model.borrow();
-            (m.hotkey.map(|h| h.label()).unwrap_or_else(|| m.set.hotkey.clone()), m.hotkey_ok || crate::hotkey::off_for_test(), m.set.paused)
+            // (while new keys are typed the shortcut is off, on purpose)
+            let ok = m.hotkey_ok || self.capturing || crate::hotkey::off_for_test();
+            (m.hotkey.map(|h| h.label()).unwrap_or_else(|| m.set.hotkey.clone()), ok, m.set.paused, m.unsaved)
         };
-        let card = rect(16.0, r.h - 108.0, r.w - 32.0, 92.0);
-        let hit = Hit::OpenPanel;
-        c.fill_round(card, 16.0, t.card);
-        if self.hovered(&hit) {
-            c.fill_round(card, 16.0, t.hover);
-        }
-        c.stroke_round(card.inset(0.5), 16.0, t.sep, 1.0);
-        let icon_r = rect(card.x + 18.0, card.y + 20.0, 16.0, 16.0);
-        if paused {
-            c.icon_fill(&ic::PAUSE, icon_r, t.orange);
-        } else {
-            c.icon(&ic::KEYBOARD, icon_r, draw::accent_ink(&t));
-        }
-        c.text(&label, rect(card.x + 44.0, card.y + 14.0, card.w - 56.0, 28.0), Font::BodyBold, t.t1, Align::Left);
-        let (line, color) = if paused {
+        let (line, color) = if unsaved {
+            (tr("Not saved: is the disk full? It tries again by itself."), t.red)
+        } else if paused {
             (tr("Paused: nothing new is kept"), t.orange)
         } else if !ok {
             (tr("Shortcut unavailable: pick another one in Settings"), t.red)
         } else {
             (tr("Opens the panel in any app"), t.t2)
         };
-        draw::text_box(c, line, rect(card.x + 18.0, card.y + 46.0, card.w - 32.0, 36.0), 12.0, 400, color);
+        let (cw, tw) = (r.w - 28.0, r.w - 28.0 - 28.0);
+        let lh = c.text_height(line, tw, Font::Small);
+        let ch = 14.0 + 22.0 + 4.0 + lh + 12.0;
+        let card = rect(14.0, bottom - 12.0 - ch, cw, ch);
+        let hit = Hit::OpenPanel;
+        c.card_pick(card, tr("Open the panel"), self.st(&hit), &hit);
         self.hits.add(card, hit);
+        let icon_r = rect(card.x + 14.0, card.y + 17.0, 16.0, 16.0);
+        if paused {
+            c.icon_fill(&ic::PAUSE, icon_r, t.orange);
+        } else {
+            c.icon(&ic::KEYBOARD, icon_r, draw::accent_ink(&t));
+        }
+        c.text(&label, rect(card.x + 38.0, card.y + 14.0, card.w - 50.0, 22.0), Font::BodyBold, t.t1, Align::Left);
+        let ink = if color == t.t2 { color } else { parts::readable(color, t.bg2) };
+        c.text_block(line, rect(card.x + 14.0, card.y + 40.0, tw, lh), Font::Small, ink);
+    }
+
+    fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, n: usize, page: Page) {
+        let hit = Hit::Nav(page);
+        let badge = if n > 0 { n.to_string() } else { String::new() };
+        c.nav(row, icon, label, &badge, self.st(&hit).on(self.page == page), &hit);
+        self.hits.add(row, hit);
     }
 
     fn paint_header(&mut self, c: &mut Canvas, r: Rect) {
         let t = self.theme();
-        c.fill(rect(r.x, 0.0, r.w, LIST_TOP - 6.0), t.bg);
         let title = match self.page {
             Page::History(Filter::All) => tr("History"),
             Page::History(Filter::Text) => tr("Text"),
@@ -327,8 +396,8 @@ impl App {
             Page::Snippets => tr("Snippets"),
             Page::Settings => tr("Settings"),
         };
-        let x = r.x + 24.0;
-        c.text(title, rect(x, 42.0, 340.0, 36.0), Font::Hero, t.t1, Align::Left);
+        let x = r.x + PAGE_PAD;
+        let w = r.w - 2.0 * PAGE_PAD;
         let n = self.rows.len().to_string();
         let sub = match self.page {
             Page::History(Filter::Pinned) => tr("Kept forever. The arrows change their order.").to_string(),
@@ -337,38 +406,33 @@ impl App {
             Page::Snippets => tr("Texts you type often. Type their trigger in the panel.").to_string(),
             Page::Settings => tr("Everything stays on this PC.").to_string(),
         };
-        // beside the search (history) or the "New snippet" button
-        let sub_w = if matches!(self.page, Page::History(_)) { (r.w - 48.0 - 470.0).max(260.0) } else { r.w - 48.0 - 180.0 };
-        c.text(&sub, rect(x, 78.0, sub_w, 22.0), Font::Body, t.t3, Align::Left);
-        let mut right = r.right() - 24.0;
+        c.page_title(x, parts::TITLE_H, w, title, &sub);
+        let mut right = r.right() - PAGE_PAD;
         match self.page {
             Page::History(f) => {
                 if f == Filter::All {
                     let confirm = self.confirm_clear.is_some();
-                    let label = if confirm { tr("Click again to clear") } else { tr("Clear") };
-                    let bw = Self::pill_w(c, label);
-                    self.pill(c, rect(right - bw, 46.0, bw, 36.0), label, if confirm { 2 } else { 0 }, Hit::Clear);
+                    let b = Btn::new(if confirm { tr("Click again to clear") } else { tr("Clear") }).tone(if confirm { Tone::Danger } else { Tone::Plain });
+                    let bw = c.btn_w(&b);
+                    self.button(c, rect(right - bw, parts::TITLE_H + 1.0, bw, parts::BTN_H), &b, Hit::Clear);
                     right -= bw + 10.0;
                 }
-                let sw = (r.w - 420.0).clamp(180.0, 320.0);
-                let sr = rect(right - sw, 46.0, sw, 36.0);
+                let sw = (r.w - 430.0).clamp(170.0, 300.0);
+                let sr = rect(right - sw, parts::TITLE_H, sw, parts::FIELD_H);
                 let editing = self.edit_for == Some(Field::Search);
-                c.fill_round(sr, 18.0, t.fill);
-                if editing {
-                    c.stroke_round(sr.inset(0.5), 18.0, t.accent.fade(0.7), 1.5);
-                }
-                c.icon(&icons::SEARCH, rect(sr.x + 13.0, sr.y + 10.0, 16.0, 16.0), t.t3);
+                c.field(sr, tr("Search the history"), editing, self.st(&Hit::Search), &Hit::Search);
+                c.icon(&icons::SEARCH, rect(sr.x + 13.0, sr.y + 9.0, 16.0, 16.0), t.t3);
                 if !editing {
                     let (s, col) = if self.query.is_empty() { (tr("Search the history"), t.t3) } else { (self.query.as_str(), t.t1) };
-                    c.text(s, rect(sr.x + 38.0, sr.y, sr.w - 48.0, sr.h), Font::Body, col, Align::Left);
+                    c.text(s, rect(sr.x + 37.0, sr.y, sr.w - 47.0, sr.h), Font::Body, col, Align::Left);
                 }
                 self.hits.add(sr, Hit::Search);
                 self.field_rects.push((Field::Search, sr));
             }
-            Page::Snippets if self.draft.is_none() => {
-                let label = tr("New snippet");
-                let bw = Self::pill_w(c, label);
-                self.pill(c, rect(right - bw, 46.0, bw, 36.0), label, 1, Hit::NewSnippet);
+            Page::Snippets if self.draft.is_none() && !self.model.borrow().store.snippets.is_empty() => {
+                let b = Btn::new(tr("New snippet")).icon(&icons::PLUS).primary();
+                let bw = c.btn_w(&b);
+                self.button(c, rect(right - bw, parts::TITLE_H + 1.0, bw, parts::BTN_H), &b, Hit::NewSnippet);
             }
             _ => {}
         }
@@ -376,16 +440,15 @@ impl App {
 
     /// An empty page: its icon, a title, one line, and the one button that helps.
     fn empty(&mut self, c: &mut Canvas, r: Rect, icon: &Icon, title: &str, sub: &str, button: (&str, Hit)) {
-        let t = self.theme();
-        let cy = r.y + (r.h * 0.34).min(180.0);
-        let tile = rect(r.x + (r.w - 64.0) / 2.0, cy - 40.0, 64.0, 64.0);
-        c.fill_round(tile, 18.0, t.fill);
-        c.icon(icon, tile.centered(28.0, 28.0), t.t2);
-        c.text(title, rect(r.x, cy + 36.0, r.w, 28.0), Font::Large, t.t1, Align::Center);
-        c.text(sub, rect(r.x + 24.0, cy + 66.0, r.w - 48.0, 22.0), Font::Body, t.t3, Align::Center);
-        let (label, hit) = button;
-        let bw = Self::pill_w(c, label);
-        self.pill(c, rect(r.x + (r.w - bw) / 2.0, cy + 104.0, bw, 36.0), label, 1, hit);
+        let y = c.empty(rect(r.x, r.y, r.w, r.h * 0.86), icon, title, sub);
+        let b = Btn::new(button.0).primary();
+        let bw = c.btn_w(&b);
+        self.button(c, rect(r.x + (r.w - bw) / 2.0, y, bw, parts::BTN_H), &b, button.1);
+    }
+
+    /// The pictures side by side (the Pictures page), or lines.
+    pub fn grid(&self) -> bool {
+        self.page == Page::History(Filter::Images)
     }
 
     fn paint_history(&mut self, c: &mut Canvas, content: Rect) {
@@ -394,7 +457,7 @@ impl App {
         let pinned_page = self.page == Page::History(Filter::Pinned);
         if self.rows.is_empty() {
             self.content_h = 0.0;
-            let hk = self.model.borrow().hotkey.map(|h| h.label()).unwrap_or_default();
+            let hk = self.model.borrow().hotkey.map(|h| h.label()).unwrap_or_else(|| self.model.borrow().set.hotkey.clone());
             if !self.query.is_empty() {
                 self.empty(c, area, &icons::SEARCH, tr("Nothing found"), tr("Try other words."), (tr("Clear the search"), Hit::ClearSearch));
             } else if pinned_page {
@@ -415,119 +478,163 @@ impl App {
         let model = self.model.clone();
         let m = model.borrow();
         let now = store::now();
-        let (x, w) = (area.x + 24.0, area.w - 48.0);
-        let mut y = area.y + 2.0 - self.scroll;
+        // (the lines go a little past the margin: their words are under the title)
+        let grid = self.grid();
+        let (x, w) = if grid { (area.x + PAGE_PAD, area.w - 2.0 * PAGE_PAD) } else { (area.x + PAGE_PAD - 12.0, area.w - 2.0 * PAGE_PAD + 24.0) };
+        self.place_rows(&m.store, w, day_start(now));
+        self.content_h = self.cells_h + 24.0;
+        self.scroll = self.scroll.clamp(0.0, (self.content_h - area.h).max(0.0));
+        let top = self.scroll;
         c.clip(area);
-        let rows = self.rows.clone();
-        let n = rows.len();
-        for (i, id) in rows.iter().enumerate() {
-            let Some(it) = m.store.get(*id) else { continue };
-            let rh = row_h(it.kind);
-            if y + rh >= area.y && y <= area.bottom() {
-                self.paint_row(c, it, rect(x, y, w, rh), &t, now, pinned_page && i > 0, pinned_page && i + 1 < n, &m.dir);
+        let first = self.cells.partition_point(|k| k.r.bottom() < top);
+        for i in first..self.cells.len() {
+            let k = self.cells[i];
+            if k.r.y - DAY_H > top + area.h {
+                break;
             }
-            y += rh + CARD_GAP;
+            let Some(it) = m.store.get(self.rows[i]) else { continue };
+            let r = k.r.offset(x, area.y - top);
+            if let Some(d) = k.day {
+                c.text(tr(d), rect(r.x + 12.0, r.y - 26.0, r.w - 24.0, 20.0), Font::SmallBold, t.t3, Align::Left);
+            }
+            if grid {
+                self.paint_cell(c, it, r, &t, now, area, &m);
+            } else {
+                self.paint_row(c, it, r, &t, now, (pinned_page && i > 0, pinned_page && i + 1 < self.rows.len()), area, &m);
+            }
         }
         c.unclip();
-        self.content_h = y + self.scroll - area.y + 16.0;
-        self.scroll = self.scroll.min((self.content_h - area.h).max(0.0));
         self.scrollbar(c, area);
     }
 
-    fn scrollbar(&mut self, c: &mut Canvas, area: Rect) {
-        if self.content_h <= area.h {
-            return;
+    pub fn scrollbar(&mut self, c: &mut Canvas, area: Rect) {
+        let mut st = self.st(&Hit::Scrollbar);
+        st.down |= self.drag.is_some();
+        if let Some(r) = c.scroll_bar(area, self.content_h, self.scroll, st, &Hit::Scrollbar) {
+            self.hits.add(r, Hit::Scrollbar);
         }
-        let t = self.theme();
-        let h = (area.h * area.h / self.content_h).max(30.0);
-        let y = area.y + (area.h - h) * (self.scroll / (self.content_h - area.h).max(1.0));
-        c.fill_round(rect(area.right() - 7.0, y, 4.0, h), 2.0, t.t1.fade(0.18));
+    }
+
+    /// The buttons of an item, from the right edge at `x`; returns where they start.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_buttons(&mut self, c: &mut Canvas, it: &Item, mut x: f32, cy: f32, all: bool, (up, down): (bool, bool), area: Rect) -> f32 {
+        let id = it.id;
+        let shown = self.reveal.shown(id);
+        let mut list: Vec<(&Icon, &str, Hit, bool)> = vec![];
+        if all {
+            list.push((&icons::TRASH, tr("Delete"), Hit::RowDelete(id), false));
+            list.push((&icons::COPY, tr("Copy"), Hit::RowCopy(id), false));
+            list.push((&icons::PIN, if it.pin.is_some() { tr("Unpin") } else { tr("Pin") }, Hit::RowPin(id), it.pin.is_some()));
+            if it.can_open() {
+                let words = if it.kind == Kind::Link { tr("Open the link") } else { tr("Show in its folder") };
+                list.push((&ic::OPEN, words, Hit::RowOpen(id), false));
+            }
+            if it.kind == Kind::Image {
+                list.push((&ic::READ, tr("Copy its text"), Hit::RowText(id), false));
+            }
+            if it.kind == Kind::Text && it.secret.is_none() && it.text.len() <= 100_000 {
+                list.push((&ic::SNIPPET, tr("Make a snippet of it"), Hit::RowSnippet(id), false));
+            }
+        }
+        if down {
+            list.push((&ic::ARROW_DOWN, tr("Move down"), Hit::RowDown(id), false));
+        }
+        if up {
+            list.push((&ic::ARROW_UP, tr("Move up"), Hit::RowUp(id), false));
+        }
+        if it.secret.is_some() {
+            let icon = if shown { &ic::EYE_OFF } else { &ic::EYE };
+            list.push((icon, tr("Hold to show it"), Hit::RowReveal(id), shown));
+        }
+        for (icon, name, hit, on) in list {
+            x -= 32.0;
+            let r = rect(x, cy - 15.0, 30.0, 30.0);
+            c.btn(r, &Btn::round(icon, name), self.st(&hit).on(on), &hit);
+            if !r.intersect(&area).is_empty() {
+                self.hits.add(r.intersect(&area), hit);
+            }
+        }
+        x
+    }
+
+    /// The pointer or the arrow keys are on this item.
+    fn lit(&self, id: u64) -> (bool, bool) {
+        let hot = matches!(&self.hover, Some(Hit::Row(i) | Hit::RowPin(i) | Hit::RowCopy(i) | Hit::RowDelete(i) | Hit::RowUp(i) | Hit::RowDown(i) | Hit::RowReveal(i) | Hit::RowOpen(i) | Hit::RowText(i) | Hit::RowSnippet(i)) if *i == id);
+        (hot, self.sel == Some(id))
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_row(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, up: bool, down: bool, dir: &std::path::Path) {
-        let id = it.id;
-        let hot = matches!(&self.hover, Some(Hit::Row(i) | Hit::RowPin(i) | Hit::RowCopy(i) | Hit::RowDelete(i) | Hit::RowUp(i) | Hit::RowDown(i) | Hit::RowReveal(i)) if *i == id);
-        card(c, r, t, hot);
-        self.hits.add(r, Hit::Row(id));
-        // the picture, or the kind's tile
-        let mut x0 = r.x + PAD;
-        if it.kind == Kind::Image {
-            let (tw, th) = image::fit(it.w, it.h, 1000);
-            let box_h = r.h - 32.0;
-            let k = (148.0 / tw as f32).min(box_h / th as f32);
-            let (dw, dh) = ((tw as f32 * k).max(8.0), (th as f32 * k).max(8.0));
-            let frame = rect(r.x + 16.0, r.y + 16.0, 148.0, box_h);
-            c.fill_round(frame, 10.0, t.fill);
-            let q = frame.centered(dw, dh);
-            let dir = dir.to_path_buf();
-            c.image(thumb_key(id), q, 1.0, || store::read_image(&dir, id, true).and_then(|p| image::drawable(&p)));
-            self.drawn.insert(id);
-            x0 = frame.right() + 16.0;
+    fn paint_row(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, moves: (bool, bool), area: Rect, m: &crate::model::Model) {
+        let (hot, sel) = self.lit(it.id);
+        let shown = self.reveal.shown(it.id);
+        let (title, sub) = words(it, now, m.set.secret_secs(), shown);
+        let hit = Hit::Row(it.id);
+        let mut st = self.st(&hit).on(sel);
+        st.hot = hot;
+        let stop = self.sel.map_or(self.rows.first() == Some(&it.id), |s| s == it.id);
+        c.list_row(rect(r.x, r.y + 1.0, r.w, r.h - 2.0), &title, st, stop, &hit);
+        self.hits.add(r.intersect(&area), hit);
+        let cy = r.y + r.h / 2.0;
+        let til = rect(r.x + 12.0, cy - 22.0, 44.0, 44.0);
+        tile(c, t, it, til, &m.dir);
+        self.drawn.insert(it.id);
+        // on the right: where it comes from and when; its buttons under the pointer
+        let right = if hot || sel {
+            self.paint_buttons(c, it, r.right() - 10.0, cy, true, moves, area)
         } else {
-            let tile = rect(x0, r.y + 16.0, 40.0, 40.0);
-            c.fill_round(tile, 10.0, t.fill);
-            let icon = it.secret.map_or(kind_icon(it.kind), secret_icon);
-            c.icon(icon, tile.centered(18.0, 18.0), t.t2);
-            x0 = tile.right() + 16.0;
+            let mut edge = r.right() - 12.0;
+            if it.secret.is_some() || moves.0 || moves.1 {
+                edge = self.paint_buttons(c, it, r.right() - 10.0, cy, false, moves, area) - 6.0;
+            }
+            let o = m.origin(&it.app);
+            let nw = (c.text_width(&o.name, Font::Small).ceil() + 24.0).min(200.0);
+            draw::origin(c, &o, rect(edge - nw + if o.icon.is_none() { 22.0 } else { 0.0 }, cy - 20.0, nw, 20.0), t.t2);
+            let time = when(it, now);
+            let tw = c.text_width(&time, Font::Small).ceil() + 2.0;
+            c.text(&time, rect(edge - tw, cy, tw, 20.0), Font::Small, t.t3, Align::Right);
+            let mut left = edge - nw.max(tw);
+            if it.pin.is_some() {
+                c.icon(&icons::PIN, rect(left - 28.0, cy - 7.0, 14.0, 14.0), draw::accent_ink(t));
+                left -= 30.0;
+            }
+            left
+        };
+        let tx = til.right() + 14.0;
+        let tw = (right - tx - 16.0).max(40.0);
+        let ink = if it.kind == Kind::Link && it.secret.is_none() { draw::accent_ink(t) } else { t.t1 };
+        c.text(&title, rect(tx, cy - 20.0, tw, 20.0), Font::BodyBold, ink, Align::Left);
+        let draw_sub = |c: &mut Canvas| c.text(&sub, rect(tx, cy, tw, 20.0), Font::Small, if shown { t.t1 } else { t.t2 }, Align::Left);
+        // (a value shown for a moment is not read aloud)
+        if shown { c.secret(draw_sub) } else { draw_sub(c) }
+    }
+
+    /// A picture of the Pictures page.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_cell(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, area: Rect, m: &crate::model::Model) {
+        let (hot, sel) = self.lit(it.id);
+        let hit = Hit::Row(it.id);
+        let mut st = self.st(&hit).on(sel);
+        st.hot = hot;
+        let (title, sub) = words(it, now, 0, false);
+        let stop = self.sel.map_or(self.rows.first() == Some(&it.id), |s| s == it.id);
+        c.card(r);
+        c.list_row(r, &format!("{title} {sub}"), st, stop, &hit);
+        self.hits.add(r.intersect(&area), hit);
+        let frame = rect(r.x + 8.0, r.y + 8.0, r.w - 16.0, r.h - 64.0);
+        c.fill_round(frame, 9.0, t.fill);
+        picture(c, it, frame.inset(4.0), &m.dir);
+        self.drawn.insert(it.id);
+        let y = frame.bottom() + 8.0;
+        c.text(&sub, rect(r.x + 12.0, y, r.w - 24.0, 18.0), Font::SmallBold, t.t1, Align::Left);
+        if hot || sel {
+            self.paint_buttons(c, it, r.right() - 8.0, r.bottom() - 19.0, true, (false, false), area);
         }
-        let tw = r.right() - x0 - 190.0;
-        let shown = self.reveal.shown(id);
-        match it.kind {
-            // sensitive: its kind, and dots (the value only while the eye is held, or just after a click on it)
-            _ if it.secret.is_some() => {
-                let label = it.secret.map(secret_label).unwrap_or_default();
-                c.text(label, rect(x0, r.y + 13.0, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
-                let (value, ink) = if shown { (it.preview_real(120), t.t1) } else { (MASK.to_string(), t.t2) };
-                c.text(&value, rect(x0, r.y + 33.0, tw, 20.0), Font::Body, ink, Align::Left);
-            }
-            Kind::Text => {
-                let s: String = it.text.chars().take(400).collect::<String>().replace('\t', "    ");
-                draw::text_box(c, s.trim(), rect(x0, r.y + 15.0, tw, 38.0), 13.0, 400, t.t1);
-            }
-            Kind::Link => c.text(it.text.trim(), rect(x0, r.y + 14.0, tw, 22.0), Font::BodyBold, draw::accent_ink(t), Align::Left),
-            Kind::Files => {
-                c.text(&it.preview(200), rect(x0, r.y + 14.0, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
-                let folder = it.files.first().and_then(|f| std::path::Path::new(f).parent()).map(|p| p.display().to_string()).unwrap_or_default();
-                c.text(&folder, rect(x0, r.y + 34.0, tw, 18.0), Font::Small, t.t2, Align::Left);
-            }
-            Kind::Image => {
-                c.text(tr("Picture"), rect(x0, r.y + 16.0, tw, 22.0), Font::Title, t.t1, Align::Left);
-                c.text(&format!("{} × {} px", it.w, it.h), rect(x0, r.y + 38.0, tw, 18.0), Font::Small, t.t2, Align::Left);
-            }
-        }
-        // where it comes from, when
-        let my = r.bottom() - 30.0;
-        let mut mx = x0;
-        if it.pin.is_some() {
-            c.icon_fill(&icons::PIN, rect(mx, my + 3.0, 12.0, 12.0), draw::accent_ink(t));
-            mx += 18.0;
-        }
-        let secs = self.model.borrow().set.secret_secs();
-        c.text(&meta(it, now, secs), rect(mx, my, r.right() - mx - 190.0, 18.0), Font::Small, t.t3, Align::Left);
-        // its buttons: the eye of a sensitive item always, the others on hover
-        if hot || up || down || it.secret.is_some() {
-            let mut bx = r.right() - 16.0;
-            let by = r.y + (r.h - 32.0) / 2.0;
-            let mut btn = |app: &mut App, c: &mut Canvas, icon: &Icon, hit: Hit, color: Color| {
-                bx -= 34.0;
-                app.icon_btn(c, icon, rect(bx, by, 32.0, 32.0), hit, color);
-            };
-            if it.secret.is_some() {
-                let (icon, ink) = if shown { (&ic::EYE_OFF, draw::accent_ink(t)) } else { (&ic::EYE, t.t2) };
-                btn(self, c, icon, Hit::RowReveal(id), ink);
-            }
-            if hot {
-                btn(self, c, &icons::TRASH, Hit::RowDelete(id), t.t2);
-                btn(self, c, &icons::COPY, Hit::RowCopy(id), t.t2);
-                btn(self, c, &icons::PIN, Hit::RowPin(id), if it.pin.is_some() { draw::accent_ink(t) } else { t.t2 });
-            }
-            if down {
-                btn(self, c, &ic::ARROW_DOWN, Hit::RowDown(id), t.t2);
-            }
-            if up {
-                btn(self, c, &ic::ARROW_UP, Hit::RowUp(id), t.t2);
-            }
+        let o = m.origin(&it.app);
+        let time = ago(it.at, now);
+        let keep = if hot || sel { 132.0 } else { 0.0 };
+        let used = draw::origin(c, &o, rect(r.x + 12.0, y + 20.0, (r.w - 24.0 - keep) * 0.6, 20.0), t.t2);
+        if keep == 0.0 {
+            c.text(&time, rect(r.x + 12.0 + used + 8.0, y + 20.0, (r.w - 32.0 - used).max(0.0), 20.0), Font::Small, t.t3, Align::Right);
         }
     }
 
@@ -551,88 +658,91 @@ impl App {
             );
             return;
         }
-        let (x, w) = (area.x + 24.0, area.w - 48.0);
-        let mut y = area.y + 2.0 - self.scroll;
+        let (x, w) = (area.x + PAGE_PAD - 12.0, area.w - 2.0 * PAGE_PAD + 24.0);
+        let mut y = area.y - self.scroll;
         c.clip(area);
         for s in &snippets {
-            let r = rect(x, y, w, 88.0);
-            let hit = Hit::Snippet(s.id);
-            let hot = self.hovered(&hit);
-            card(c, r, &t, hot);
-            let tile = rect(r.x + PAD, r.y + 16.0, 40.0, 40.0);
-            c.fill_round(tile, 10.0, t.fill);
-            c.icon(&ic::SNIPPET, tile.centered(18.0, 18.0), t.t2);
-            let x0 = tile.right() + 16.0;
-            let nw = c.text_width(&s.name, Font::BodyBold).min(w * 0.5);
-            c.text(&s.name, rect(x0, r.y + 15.0, nw + 2.0, 22.0), Font::BodyBold, t.t1, Align::Left);
-            if !s.trigger.is_empty() {
-                let pw = c.text_width(&s.trigger, Font::SmallBold) + 20.0;
-                let pr = rect(x0 + nw + 10.0, r.y + 16.0, pw, 20.0);
-                c.fill_round(pr, 10.0, draw::selection(&t));
-                c.text(&s.trigger, pr, Font::SmallBold, draw::accent_ink(&t), Align::Center);
+            let r = rect(x, y, w, ROW_H);
+            y += ROW_H;
+            if r.bottom() < area.y || r.y > area.bottom() {
+                continue;
             }
-            let preview = s.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            draw::text_box(c, &preview, rect(x0, r.y + 42.0, r.right() - x0 - PAD, 36.0), 13.0, 400, t.t2);
-            self.hits.add(r, hit);
-            y += r.h + CARD_GAP;
+            let hit = Hit::Snippet(s.id);
+            c.row(rect(r.x, r.y + 1.0, r.w, r.h - 2.0), &s.name, self.st(&hit), &hit);
+            self.hits.add(r.intersect(&area), hit);
+            let cy = r.y + r.h / 2.0;
+            let til = rect(r.x + 12.0, cy - 22.0, 44.0, 44.0);
+            c.fill_round(til, 10.0, t.fill);
+            c.icon(&ic::SNIPPET, til.centered(18.0, 18.0), t.t2);
+            let x0 = til.right() + 14.0;
+            let nw = c.text_width(&s.name, Font::BodyBold).ceil().min(w * 0.5) + 2.0;
+            c.text(&s.name, rect(x0, cy - 20.0, nw, 20.0), Font::BodyBold, t.t1, Align::Left);
+            if !s.trigger.is_empty() {
+                c.badge(x0 + nw + 10.0, cy - 10.0, &s.trigger, t.accent);
+            }
+            let (first, rest) = first_line(&s.text);
+            c.text(format!("{first} {rest}").trim(), rect(x0, cy, r.right() - x0 - 16.0, 20.0), Font::Small, t.t2, Align::Left);
         }
         c.unclip();
-        self.content_h = y + self.scroll - area.y + 16.0;
+        self.content_h = y + self.scroll - area.y + 24.0;
         self.scrollbar(c, area);
     }
 
-    fn field(&mut self, c: &mut Canvas, f: Field, r: Rect, value: &str, placeholder: &str) {
+    /// A field of the window, drawn (Windows' own sits on it while it is typed in).
+    pub fn field(&mut self, c: &mut Canvas, f: Field, r: Rect, name: &str, value: &str, placeholder: &str) {
         let t = self.theme();
         let on = self.edit_for == Some(f);
-        c.fill_round(r, 10.0, t.fill);
-        if on {
-            c.stroke_round(r.inset(0.5), 10.0, t.accent.fade(0.7), 1.5);
-        } else {
+        let hit = Hit::Field(f);
+        c.field(r, name, on, self.st(&hit), &hit);
+        if !on {
             let (s, col) = if value.is_empty() { (placeholder, t.t3) } else { (value, t.t1) };
             if f == Field::Body {
-                draw::text_box(c, s, rect(r.x + 12.0, r.y + 9.0, r.w - 24.0, r.h - 18.0), 14.0, 400, col);
+                let q = rect(r.x + 13.0, r.y + 9.0, r.w - 26.0, r.h - 18.0);
+                c.clip(q);
+                c.text_block(s, q, Font::Body, col);
+                c.unclip();
             } else {
-                draw::text(c, s, rect(r.x + 12.0, r.y, r.w - 24.0, r.h), 14.0, 400, col, Align::Left);
+                c.text(s, rect(r.x + 13.0, r.y, r.w - 26.0, r.h), Font::Body, col, Align::Left);
             }
         }
-        self.hits.add(r, Hit::Field(f));
+        self.hits.add(r, hit);
         self.field_rects.push((f, r));
     }
 
     fn paint_editor(&mut self, c: &mut Canvas, area: Rect) {
         let t = self.theme();
         let d = self.draft.clone().unwrap_or_default();
-        let x = area.x + 24.0;
-        let w = (area.w - 48.0).min(720.0);
-        let mut y = area.y + 4.0;
+        let x = area.x + PAGE_PAD;
+        let w = (area.w - 2.0 * PAGE_PAD).min(720.0);
+        let mut y = area.y + 2.0;
         let label = |c: &mut Canvas, s: &str, y: f32| c.text(s, rect(x, y, w, 18.0), Font::SmallBold, t.t2, Align::Left);
         label(c, tr("Name"), y);
-        self.field(c, Field::Name, rect(x, y + 22.0, w, 40.0), &d.name, tr("Signature"));
-        y += 76.0;
+        self.field(c, Field::Name, rect(x, y + 22.0, w, parts::FIELD_H), tr("Name"), &d.name, tr("Signature"));
+        y += 72.0;
         label(c, tr("Trigger"), y);
-        self.field(c, Field::Trigger, rect(x, y + 22.0, 220.0, 40.0), &d.trigger, ";sig");
-        c.text(tr("Type it in the panel to find this snippet."), rect(x + 236.0, y + 22.0, w - 236.0, 40.0), Font::Small, t.t3, Align::Left);
-        y += 76.0;
+        self.field(c, Field::Trigger, rect(x, y + 22.0, 200.0, parts::FIELD_H), tr("Trigger"), &d.trigger, ";sig");
+        c.text(tr("Type it in the panel to find this snippet."), rect(x + 214.0, y + 22.0, w - 214.0, parts::FIELD_H), Font::Small, t.t3, Align::Left);
+        y += 72.0;
         label(c, tr("Text"), y);
-        let body_h = (area.bottom() - y - 110.0).clamp(120.0, 320.0);
-        self.field(c, Field::Body, rect(x, y + 22.0, w, body_h), &d.text, tr("What the snippet pastes"));
+        let body_h = (area.bottom() - y - 104.0).clamp(120.0, 340.0);
+        self.field(c, Field::Body, rect(x, y + 22.0, w, body_h), tr("Text"), &d.text, tr("What the snippet pastes"));
         y += body_h + 40.0;
-        let save = tr("Save");
-        let bw = Self::pill_w(c, save);
-        self.pill(c, rect(x, y, bw, 36.0), save, 1, Hit::Save);
-        let cancel = tr("Cancel");
-        let cw = Self::pill_w(c, cancel);
-        self.pill(c, rect(x + bw + 10.0, y, cw, 36.0), cancel, 0, Hit::Cancel);
+        let save = Btn::new(tr("Save")).primary();
+        let bw = c.btn_w(&save);
+        self.button(c, rect(x, y, bw, parts::BTN_H), &save, Hit::Save);
+        let cancel = Btn::new(tr("Cancel"));
+        let cw = c.btn_w(&cancel);
+        self.button(c, rect(x + bw + 10.0, y, cw, parts::BTN_H), &cancel, Hit::Cancel);
         if d.id.is_some() {
-            let del = tr("Delete");
-            let dw = Self::pill_w(c, del);
-            self.pill(c, rect(x + w - dw, y, dw, 36.0), del, 2, Hit::DeleteSnippet);
+            let del = Btn::new(tr("Delete")).icon(&icons::TRASH);
+            let dw = c.btn_w(&del);
+            self.button(c, rect(x + w - dw, y, dw, parts::BTN_H), &del, Hit::DeleteSnippet);
         }
-        c.text(tr("Ctrl+Enter saves."), rect(x + bw + cw + 24.0, y, 200.0, 36.0), Font::Small, t.t3, Align::Left);
+        c.text(tr("Ctrl+Enter saves."), rect(x + bw + cw + 24.0, y, 200.0, parts::BTN_H), Font::Small, t.t3, Align::Left);
         self.content_h = 0.0;
     }
 
-    /// The question before a sensitive item is pinned: a card over the dimmed window.
+    /// The question before a sensitive item is pinned.
     fn paint_dialog(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some(id) = self.dialog else { return };
         let t = self.theme();
@@ -641,43 +751,96 @@ impl App {
             self.dialog = None;
             return;
         };
-        let all = rect(0.0, 0.0, w, h);
-        c.fill(all, Color::hex(0x000000).fade(if t.dark { 0.5 } else { 0.3 }));
-        self.hits.add(all, Hit::Scrim);
-        let card = rect((w - 420.0) / 2.0, (h - 200.0) / 2.0, 420.0, 200.0);
-        c.fill_round(card, 20.0, t.solid);
-        c.stroke_round(card.inset(0.5), 20.0, t.ring, 1.0);
-        let x = card.x + 24.0;
-        c.icon(secret_icon(kind), rect(x, card.y + 28.0, 20.0, 20.0), t.t2);
-        c.text(tr("Pin this sensitive item?"), rect(x + 32.0, card.y + 22.0, card.w - 80.0, 32.0), Font::Large, t.t1, Align::Left);
         let body = fill(tr("This item ({kind}) will be kept forever instead of a short time. It stays hidden and sealed."), &[secret_label(kind)]);
-        draw::text_box(c, &body, rect(x, card.y + 66.0, card.w - 48.0, 48.0), 13.0, 400, t.t2);
-        let ok = tr("Pin it");
-        let ow = Self::pill_w(c, ok);
-        let by = card.bottom() - 24.0 - 36.0;
-        self.pill(c, rect(card.right() - 24.0 - ow, by, ow, 36.0), ok, 1, Hit::DialogOk);
-        let cancel = tr("Cancel");
-        let cw = Self::pill_w(c, cancel);
-        self.pill(c, rect(card.right() - 24.0 - ow - 10.0 - cw, by, cw, 36.0), cancel, 0, Hit::DialogCancel);
+        let (dw, inner) = (440.0, 440.0 - 48.0);
+        let bh = c.text_height(&body, inner, Font::Body);
+        self.hits.add(rect(0.0, 0.0, w, h), Hit::Scrim);
+        let b = c.sheet(w, h, dw, 28.0 + 30.0 + 12.0 + bh + 26.0 + parts::BTN_H + 24.0, &"pin");
+        let x = b.x + 24.0;
+        c.icon(secret_icon(kind), rect(x, b.y + 33.0, 20.0, 20.0), t.t2);
+        c.text(tr("Pin this sensitive item?"), rect(x + 32.0, b.y + 28.0, inner - 32.0, 30.0), Font::Large, t.t1, Align::Left);
+        c.text_block(&body, rect(x, b.y + 70.0, inner, bh), Font::Body, t.t2);
+        let by = b.bottom() - 24.0 - parts::BTN_H;
+        let (ok, cancel) = (Btn::new(tr("Pin it")).primary(), Btn::new(tr("Cancel")));
+        let (ow, cw) = (c.btn_w(&ok), c.btn_w(&cancel));
+        self.button(c, rect(b.right() - 24.0 - ow - 10.0 - cw, by, cw, parts::BTN_H), &cancel, Hit::DialogCancel);
+        self.button(c, rect(b.right() - 24.0 - ow, by, ow, parts::BTN_H), &ok, Hit::DialogOk);
     }
 
     fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32) {
-        let Some((text, at)) = &self.toast else { return };
-        let t = self.theme();
-        let age = at.elapsed().as_secs_f32();
-        let a = if age < 0.15 {
-            age / 0.15
-        } else if age > super::TOAST_SECS - 0.4 {
-            ((super::TOAST_SECS - age) / 0.4).max(0.0)
+        let Some((text, _)) = self.toast.clone() else { return };
+        if self.toast_undo {
+            let st = self.st(&Hit::Undo);
+            let (r, u) = c.toast_act(w, h, None, &text, tr("Undo"), st, &Hit::Toast, &Hit::Undo);
+            self.hits.add(r, Hit::Toast);
+            self.hits.add(u, Hit::Undo);
         } else {
-            1.0
-        };
-        let text = text.clone();
-        let tw = c.text_width(&text, Font::BodyBold) + 48.0;
-        let r = rect(SIDEBAR_W + (w - SIDEBAR_W - tw) / 2.0, h - 72.0 + (1.0 - a) * 8.0, tw, 40.0);
-        c.fill_round(r, 20.0, t.solid2.fade(a));
-        c.stroke_round(r.inset(0.5), 20.0, t.ring.fade(a), 1.0);
-        c.text(&text, r, Font::BodyBold, t.t1.fade(a), Align::Center);
-        self.hits.add(r, Hit::Toast);
+            let r = c.toast(w, h, None, &text, &Hit::Toast);
+            self.hits.add(r, Hit::Toast);
+        }
+    }
+
+    /// A chip of a list, with the cross that takes it out. Returns its width.
+    pub fn chip(&mut self, c: &mut Canvas, x: f32, y: f32, words: &str, hit: Hit) {
+        let t = self.theme();
+        let r = rect(x, y, Self::chip_w(c, words), 30.0);
+        c.fill_round(r, 15.0, t.fill);
+        c.text(words, rect(r.x + 13.0, r.y, r.w - 42.0, r.h), Font::Small, t.t1, Align::Left);
+        let q = rect(r.right() - 27.0, r.y + 3.0, 24.0, 24.0);
+        let st = self.st(&hit);
+        if st.hot {
+            c.fill_round(q, 12.0, t.fill2);
+        }
+        c.icon(&icons::CLOSE, q.centered(10.0, 10.0), if st.hot { t.t1 } else { t.t2 });
+        c.note_tip(q, Role::Button, &format!("{} {words}", tr("Delete")), st, &hit);
+        self.hits.add(q, hit);
+    }
+
+    pub fn chip_w(c: &mut Canvas, words: &str) -> f32 {
+        c.text_width(words, Font::Small).ceil() + 44.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_copy_says() {
+        crate::i18n::set("en");
+        let w = |it: &Item| words(it, 1000, 3600, false);
+        let s = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(w(&Item::text("\n  Hello   there \r\n\tsecond line\nthird", Kind::Text)), s("Hello there", "second line third"));
+        assert_eq!(w(&Item::text("one line", Kind::Text)), s("one line", "8 characters"));
+        assert_eq!(w(&Item::text("https://www.example.com/a/b?c=1", Kind::Link)), s("example.com", "/a/b?c=1"));
+        assert_eq!(w(&Item::text("https://example.com/", Kind::Link)), s("example.com", "https://example.com/"));
+        assert_eq!(w(&Item::files(vec![r"C:\a\x.txt".into(), r"C:\a\y.txt".into()])), s("x.txt, y.txt", "2 files  ·  C:\\a"));
+        // a sensitive copy says neither its text nor its length
+        let mut it = Item { secret: Some(Secret::Password), at: 1000, ..Item::text("Gx7#kLm2pQ", Kind::Text) };
+        let (title, sub) = w(&it);
+        assert!(title == "Password" && !sub.contains("Gx7") && sub.contains("60 min"), "{title} {sub}");
+        assert_eq!(words(&it, 1000, 3600, true).1, "Gx7#kLm2pQ");
+        it.pin = Some(0);
+        assert!(w(&it).1.ends_with("hidden"));
+        // a huge copy is not read whole
+        let huge = Item::text(&"word ".repeat(1_000_000), Kind::Text);
+        assert!(w(&huge).0.len() < 300);
+    }
+
+    #[test]
+    fn places_by_day_and_side_by_side() {
+        let today = 1_000_000;
+        let at = [today + 50, today + 10, today - 100, today - 86_401, today - 900_000];
+        let (v, h) = cells(&at, 500.0, today, true, false);
+        assert_eq!(v.iter().map(|k| k.day).collect::<Vec<_>>(), [Some("Today"), None, Some("Yesterday"), Some("Earlier"), None]);
+        assert!(v.windows(2).all(|k| k[0].r.bottom() <= k[1].r.y) && h == v[4].r.bottom());
+        // the pins have no day
+        assert!(cells(&at, 500.0, today, false, false).0.iter().all(|k| k.day.is_none()));
+        // side by side: three in a row, inside the width
+        let (v, h) = cells(&at, 660.0, today, true, true);
+        assert_eq!(columns(660.0), 3);
+        assert!(v[0].r.y == v[2].r.y && v[3].r.y > v[0].r.bottom() && (v[2].r.right() - 660.0).abs() < 0.01 && h == v[4].r.bottom());
+        assert_eq!(columns(50.0), 1);
+        assert_eq!(cells(&[], 660.0, today, true, true).1, 0.0);
     }
 }

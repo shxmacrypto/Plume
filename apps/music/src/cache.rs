@@ -222,6 +222,86 @@ pub enum Job {
     Drop(Vec<String>),
     /// Everything that is not in use.
     Clear,
+    /// The other folders that grow with use (covers, animated covers, artists' pages, translations, lyrics), each
+    /// back under its limit; what belongs to the person's songs stays.
+    Folders(Box<Keep>),
+}
+
+/// What the folders' trimming must leave: file names without extension, by folder.
+#[derive(Clone, Debug, Default)]
+pub struct Keep {
+    pub covers: HashSet<String>,
+    pub motion: HashSet<String>,
+    pub lyrics: HashSet<String>,
+}
+
+/// The limit of each folder of the data folder that grows with use (bytes): generous, a library of thousands of songs
+/// stays far under them.
+pub const FOLDERS: [(&str, u64); 5] =
+    [("covers", 1024 << 20), ("motion", 512 << 20), ("artists", 256 << 20), ("translations", 64 << 20), ("lyrics", 128 << 20)];
+
+/// The part of a file name before its first dot ("0123abcd.words.json" → "0123abcd").
+fn stem(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().split('.').next().unwrap_or("").to_string()).unwrap_or_default()
+}
+
+/// Deletes the oldest files of `dir` (last written first) until it is under `max` bytes, only those `may_go` lets go
+/// and nobody has open. Returns the bytes freed.
+pub fn trim_dir(dir: &Path, max: u64, may_go: &dyn Fn(&Path) -> bool) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut files: Vec<(u64, u64, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok().filter(|m| m.is_file())?;
+            Some((m.modified().map(secs).unwrap_or(0), m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= max {
+        return 0;
+    }
+    files.sort();
+    let mut freed = 0;
+    for (_, len, p) in files {
+        if total <= max {
+            break;
+        }
+        if may_go(&p) && delete_unused(&p) {
+            total -= len;
+            freed += len;
+        }
+    }
+    freed
+}
+
+/// Each folder of `FOLDERS` in the data folder `data` back under its limit.
+pub fn trim_folders(data: &Path, keep: &Keep) -> u64 {
+    trim_folders_to(data, keep, &FOLDERS)
+}
+
+fn trim_folders_to(data: &Path, keep: &Keep, limits: &[(&str, u64)]) -> u64 {
+    let mut freed = 0;
+    for &(name, max) in limits {
+        let may_go = |p: &Path| -> bool {
+            let s = stem(p);
+            match name {
+                "covers" => !keep.covers.contains(&s),
+                "motion" => !keep.motion.contains(&s),
+                // the names chosen and what was learned of the artists stay
+                "artists" => p.file_name().is_none_or(|n| n != "memo.json"),
+                // the lyrics of the person's songs, and what the person chose or moved, stay; so do the files of
+                // versions before 1.3 (read only)
+                "lyrics" => {
+                    !keep.lyrics.contains(&s)
+                        && p.extension().is_some_and(|e| e == "json")
+                        && !std::fs::read(p).is_ok_and(|b| crate::lyrics::made_by_person(&b))
+                }
+                _ => true,
+            }
+        };
+        freed += trim_dir(&data.join(name), max, &may_go);
+    }
+    freed
 }
 
 /// The cache as last measured.
@@ -276,6 +356,9 @@ pub fn request(job: Job) {
                             Job::Trim => trim = true,
                             Job::Clear => clear = true,
                             Job::Drop(v) => drops.extend(v),
+                            Job::Folders(k) => {
+                                trim_folders(&crate::library::data_dir(), &k);
+                            }
                         }
                     }
                     let snap = STATE.lock().unwrap().snap.clone();
@@ -348,6 +431,59 @@ mod tests {
 
     fn entry(name: &str, len: u64, mtime: u64) -> Entry {
         Entry { name: name.into(), files: vec![(PathBuf::from(format!("{name}.m4a")), len)], len, mtime, busy: false }
+    }
+
+    /// The folders that grow with use go back under their limit, oldest first, and keep what they must.
+    #[test]
+    fn grown_folders_are_trimmed_but_keep_what_they_must() {
+        let d = std::env::temp_dir().join(format!("plume-music-test-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let covers = d.join("covers");
+        std::fs::create_dir_all(&covers).unwrap();
+        // ten covers of 1 KB, the first written first
+        for i in 0..10 {
+            std::fs::write(covers.join(format!("{i:016x}.img")), vec![0u8; 1024]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let keep = |p: &Path| stem(p) != format!("{:016x}", 0);
+        // under the limit: nothing goes
+        assert_eq!(trim_dir(&covers, 20 * 1024, &keep), 0);
+        // over it: the oldest go first, the one kept stays
+        assert_eq!(trim_dir(&covers, 6 * 1024, &keep), 4 * 1024);
+        let left: Vec<String> = std::fs::read_dir(&covers).unwrap().flatten().map(|e| stem(&e.path())).collect();
+        assert_eq!(left.len(), 6);
+        assert!(left.contains(&format!("{:016x}", 0)) && !left.contains(&format!("{:016x}", 1)) && left.contains(&format!("{:016x}", 9)));
+        // lyrics: what the person chose, and the memo of the artists, stay whatever the room
+        let lyrics = d.join("lyrics");
+        let artists = d.join("artists");
+        std::fs::create_dir_all(&lyrics).unwrap();
+        std::fs::create_dir_all(&artists).unwrap();
+        std::fs::write(lyrics.join("aaaa.json"), br#"{"key":"yt:a","pick":"chosen","text":"x"}"#).unwrap();
+        std::fs::write(lyrics.join("bbbb.json"), br#"{"key":"yt:b","shift":0.5}"#).unwrap();
+        std::fs::write(lyrics.join("cccc.json"), br#"{"key":"yt:c","text":"found"}"#).unwrap();
+        std::fs::write(lyrics.join("dddd.json"), br#"{"key":"yt:d","text":"found"}"#).unwrap();
+        std::fs::write(lyrics.join("dddd.words.json"), b"{}").unwrap();
+        std::fs::write(lyrics.join("eeee.lrc"), b"[00:01.00]x").unwrap();
+        std::fs::write(artists.join("memo.json"), b"{}").unwrap();
+        std::fs::write(artists.join("UCx.json"), b"{}").unwrap();
+        let mut k = Keep::default();
+        k.lyrics.insert("dddd".into());
+        k.covers.insert(format!("{:016x}", 9));
+        let names = |dir: &Path| -> Vec<String> {
+            let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        };
+        // the real limits are far above these few bytes: nothing goes
+        assert_eq!(trim_folders(&d, &k), 0);
+        assert_eq!(names(&lyrics).len(), 6);
+        // every limit at 0 bytes: everything that may go goes, and only that
+        let zero: Vec<(&str, u64)> = FOLDERS.iter().map(|(n, _)| (*n, 0)).collect();
+        assert!(trim_folders_to(&d, &k, &zero) > 0);
+        assert_eq!(names(&lyrics), ["aaaa.json", "bbbb.json", "dddd.json", "dddd.words.json", "eeee.lrc"]);
+        assert_eq!(names(&artists), ["memo.json"]);
+        assert_eq!(names(&covers), [format!("{:016x}.img", 9)]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

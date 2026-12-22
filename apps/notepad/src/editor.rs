@@ -6,6 +6,7 @@ use crate::{
     clip,
     layout::{Measure, shown},
     search::Matcher,
+    spell::Speller,
     text::{Doc, Kind, Pos, Sel, pos},
 };
 use plume_ui::{Canvas, Color, Mods, Pt, Rect, Window, rect};
@@ -31,6 +32,8 @@ pub struct Colors {
     pub line: Color,
     pub sel: Color,
     pub caret: Color,
+    /// Under a wrong word.
+    pub wrong: Color,
     pub found: Color,
     pub found_cur: Color,
     pub bar: Color,
@@ -78,6 +81,11 @@ pub struct Editor {
     widths: RefCell<(u64, HashMap<usize, f32>)>,
     last_double: Option<(Instant, Pos)>,
     pub hover_bar: bool,
+    /// The spelling of what is on screen is shown, with these dictionaries (None: not opened yet).
+    pub spelling: bool,
+    pub speller: Option<Rc<RefCell<Speller>>>,
+    /// Some of the lines on screen are not checked yet: `check_words`, a moment later.
+    pub unchecked: bool,
 }
 
 fn col(c: Color) -> D2D1_COLOR_F {
@@ -104,6 +112,9 @@ impl Editor {
             widths: RefCell::new((u64::MAX, HashMap::new())),
             last_double: None,
             hover_bar: false,
+            spelling: false,
+            speller: None,
+            unchecked: false,
         }
     }
 
@@ -246,9 +257,25 @@ impl Editor {
     /// The x of a position from the start of its row.
     pub fn x_of(&self, p: Pos) -> f32 {
         let rows = self.rows(p.line);
-        let s = rows[Self::row_in(&rows, p.col)];
+        let r = Self::row_in(&rows, p.col);
         let line = self.doc.line(p.line);
-        self.m.width(&line[s..p.col.min(line.len())])
+        let (s, e) = (rows[r], rows.get(r + 1).copied().unwrap_or(line.len()));
+        self.m.x_at(&line[s..e], p.col.min(e) - s)
+    }
+
+    /// A point just inside the character at a position on screen.
+    #[cfg(feature = "test-hook")]
+    pub fn point_of(&self, p: Pos) -> Pt {
+        let tr = self.text_rect();
+        let to = self.vpos(p);
+        let mut at = self.top;
+        let mut n = 0;
+        while at < to
+            && let Some(next) = self.next_row(at)
+        {
+            (at, n) = (next, n + 1);
+        }
+        plume_ui::pt(tr.x - self.sx + self.x_of(p) + 1.0, tr.y + (n as f32 + 0.5) * self.m.line_h)
     }
 
     /// Scrolls so that the caret is on screen.
@@ -290,18 +317,19 @@ impl Editor {
         let i = ((p.y - tr.y) / self.m.line_h).floor() as isize;
         let (l, r) = self.offset_rows(self.top, i);
         let rows = self.rows(l);
-        let line = self.doc.line(l);
-        let (s, e) = (rows[r], rows.get(r + 1).copied().unwrap_or(line.len()));
+        let (s, e) = (rows[r], rows.get(r + 1).copied().unwrap_or(self.doc.line(l).len()));
         let x = p.x - tr.x + self.sx;
         if i < 0 && (l, r) == (0, 0) && x < 0.0 {
             return pos(0, 0);
         }
-        let mut c = s + self.m.col_at(&line[s..e], x);
-        // past the end of a wrapped row: on that row, before its last character
-        if c == e && r + 1 < rows.len() && c > s {
-            c = line[..c].char_indices().next_back().map_or(c, |(i, _)| i);
-        }
-        pos(l, c)
+        self.col_on(l, s, e, r + 1 < rows.len(), x)
+    }
+
+    /// The position nearest to `x` on the row `s..e` of line `l`. `more`: the line goes on below; past the end of such a
+    /// row, the position is before its last character (after it, the caret would be on the next row).
+    fn col_on(&self, l: usize, s: usize, e: usize, more: bool, x: f32) -> Pos {
+        let c = s + self.m.col_at(&self.doc.line(l)[s..e], x);
+        if c == e && more && c > s { self.doc.prev(pos(l, c)) } else { self.doc.snap(pos(l, c)) }
     }
 
     fn vbar(&self) -> Rect {
@@ -369,13 +397,8 @@ impl Editor {
             if n < 0 { pos(0, 0) } else { self.doc.end() }
         } else {
             let rows = self.rows(to.0);
-            let line = self.doc.line(to.0);
-            let (s, e) = (rows[to.1], rows.get(to.1 + 1).copied().unwrap_or(line.len()));
-            let mut col = s + self.m.col_at(&line[s..e], x);
-            if col == e && to.1 + 1 < rows.len() && col > s {
-                col = line[..col].char_indices().next_back().map_or(col, |(i, _)| i);
-            }
-            pos(to.0, col)
+            let (s, e) = (rows[to.1], rows.get(to.1 + 1).copied().unwrap_or(self.doc.line(to.0).len()));
+            self.col_on(to.0, s, e, to.1 + 1 < rows.len(), x)
         };
         self.go(target, extend);
         self.goal = Some(x);
@@ -419,6 +442,10 @@ impl Editor {
         let keep_goal = matches!(vk, 0x26 | 0x28 | 0x21 | 0x22);
         let sel = self.doc.sel;
         match vk {
+            // Alt+Up, Alt+Down: the lines move
+            0x26 | 0x28 if m.alt && !m.ctrl && !shift => {
+                self.doc.move_lines(vk == 0x28);
+            }
             // arrows
             0x25 => {
                 let p = if ctrl {
@@ -676,11 +703,50 @@ impl Editor {
         self.clamp_top();
     }
 
+    // ---- spelling ----
+
+    /// Checks the lines on screen, for a few milliseconds at most (the rest at the next call).
+    pub fn check_words(&mut self) {
+        let Some(sp) = &self.speller else { return };
+        let mut sp = sp.borrow_mut();
+        let start = Instant::now();
+        for l in self.top.0..(self.top.0 + self.visible_rows() + 1).min(self.doc.line_count()) {
+            sp.check(self.doc.line(l));
+            if start.elapsed().as_millis() > 20 {
+                break;
+            }
+        }
+    }
+
+    /// The wrong word at a position.
+    pub fn wrong_at(&self, p: Pos) -> Option<(Pos, Pos)> {
+        let sp = self.speller.as_ref().filter(|_| self.spelling)?;
+        let wrong = sp.borrow_mut().check(self.doc.line(p.line));
+        wrong.iter().find(|w| (w.0..=w.1).contains(&p.col)).map(|w| (pos(p.line, w.0), pos(p.line, w.1)))
+    }
+
+    /// The wave under a wrong word.
+    fn wave(rt: &ID2D1RenderTarget, brush: &ID2D1SolidColorBrush, x0: f32, x1: f32, y: f32) {
+        const STEP: f32 = 2.5;
+        let mut x = x0;
+        let mut up = false;
+        while x < x1 {
+            let to = (x + STEP).min(x1);
+            let (a, b) = if up { (y, y - 2.0) } else { (y - 2.0, y) };
+            unsafe { rt.DrawLine(Vector2 { X: x, Y: a }, Vector2 { X: to, Y: b }, brush, 1.0, None) };
+            (x, up) = (to, !up);
+        }
+    }
+
     // ---- drawing ----
 
     /// Draws a piece of a row from x `x0`, between the screen's `from` and `to` (x in the row).
     #[allow(clippy::too_many_arguments)]
     fn draw_seg(&self, rt: &ID2D1RenderTarget, brush: &ID2D1SolidColorBrush, seg: &str, x0: f32, y: f32, from: f32, to: f32) {
+        if let Some(r) = self.m.shaped(seg) {
+            unsafe { rt.DrawTextLayout(Vector2 { X: x0, Y: y + self.m.text_y }, &r.layout, brush, D2D1_DRAW_TEXT_OPTIONS(4)) };
+            return;
+        }
         let (Some(f), Some(dwf)) = (&self.m.format, &self.m.dw) else { return };
         let mut x = 0.0;
         let mut run: Vec<u16> = Vec::with_capacity(128);
@@ -739,6 +805,8 @@ impl Editor {
             (rt.CreateSolidColorBrush(&col(k.text), None), rt.CreateSolidColorBrush(&col(k.numbers), None), rt.CreateSolidColorBrush(&col(k.numbers_cur), None))
         };
         let (Ok(text_b), Ok(num_b), Ok(cur_b)) = brushes else { return };
+        let wrong_b = unsafe { rt.CreateSolidColorBrush(&col(k.wrong), None) };
+        self.unchecked = false;
         let sel = self.doc.sel;
         let (ss, se) = (sel.start(), sel.end());
         let caret = sel.caret;
@@ -772,11 +840,10 @@ impl Editor {
                     if mb <= s || ma >= e {
                         continue;
                     }
-                    let (a, b) = (ma.max(s), mb.min(e));
-                    let xa = self.m.width(&line[s..a]);
-                    let xb = self.m.width(&line[s..b]);
                     let is_cur = current == Some((pos(l, ma), pos(l, mb)));
-                    c.fill_round(rect(x0 + xa - 1.0, y + 1.0, xb - xa + 2.0, lh - 2.0), 3.0, if is_cur { k.found_cur } else { k.found });
+                    for (xa, xb) in self.m.spans(seg, ma.max(s) - s, mb.min(e) - s) {
+                        c.fill_round(rect(x0 + xa - 1.0, y + 1.0, xb - xa + 2.0, lh - 2.0), 3.0, if is_cur { k.found_cur } else { k.found });
+                    }
                 }
             }
             // the selection on this row
@@ -785,23 +852,42 @@ impl Editor {
             if !sel.is_empty() && ss <= row_b && se >= row_a {
                 let a = if ss > row_a { ss.col } else { s };
                 let b = if se < row_b { se.col } else { e };
-                let xa = self.m.width(&line[s..a]);
-                let mut xb = self.m.width(&line[s..b.max(a)]);
+                for (xa, xb) in self.m.spans(seg, a - s, b.max(a) - s) {
+                    c.fill(rect(x0 + xa, y, xb - xa, lh), k.sel);
+                }
                 // the line break is selected too: a little more
                 if last_row && se.line > l {
-                    xb += space;
-                }
-                if xb > xa {
-                    c.fill(rect(x0 + xa, y, xb - xa, lh), k.sel);
+                    c.fill(rect(x0 + self.m.width(seg), y, space, lh), k.sel);
                 }
             }
             self.draw_seg(&rt, &text_b, seg, x0, y, from, to);
+            if self.spelling {
+                // (the line being typed is checked at once: its waves would blink otherwise)
+                let known = self
+                    .speller
+                    .as_ref()
+                    .and_then(|sp| if l == caret.line && line.len() < 2000 { Some(sp.borrow_mut().check(line)) } else { sp.borrow().known(line) });
+                self.unchecked |= known.is_none();
+                if let (Some(w), Ok(b)) = (known, &wrong_b) {
+                    for &(wa, wb) in w.iter().filter(|w| w.1 > s && w.0 < e) {
+                        // (not the word being typed)
+                        if self.focused && sel.is_empty() && caret == pos(l, wb) {
+                            continue;
+                        }
+                        for (xa, xb) in self.m.spans(seg, wa.max(s) - s, wb.min(e) - s) {
+                            if xb > from && xa < to {
+                                Self::wave(&rt, b, x0 + xa, x0 + xb, y + lh - 1.5);
+                            }
+                        }
+                    }
+                }
+            }
             if !self.wrap {
                 self.widest = self.widest.max(self.line_width(l) + 40.0);
             }
             // the caret
             if l == caret.line && caret.col >= s && (caret.col < e || last_row) {
-                let x = x0 + self.m.width(&line[s..caret.col.min(e)]);
+                let x = x0 + self.m.x_at(seg, caret.col.min(e) - s);
                 let cr = rect(x.round() - 1.0, y, 2.0, lh);
                 self.caret_rect = Some(cr);
                 if self.focused && self.blink_on {

@@ -9,8 +9,10 @@
 //! "Disconnect". The key stops replays of an id alone, and of anything captured before the phone was let in again.
 //!
 //! One thread per connection, one request per connection. Files are streamed to and from the disk in 64 KB pieces,
-//! never held whole in memory. Connections that have not shown the code yet have their own small budget (and the
-//! oldest of the busiest address gives way to a new one): strangers cannot take the places of the phones.
+//! never held whole in memory. A file cut half way (the phone's screen went dark, the Wi-Fi dropped) is kept a while and
+//! goes on from there, both ways: `halves` for what phones send, byte ranges for what they save. Connections that have
+//! not shown the code yet have their own small budget (and the oldest of the busiest address gives way to a new one):
+//! strangers cannot take the places of the phones.
 
 use crate::{
     http::{self, Request},
@@ -22,9 +24,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     cell::Cell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs::File,
-    io::{self, BufReader, BufWriter, Read, Write},
+    io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
@@ -74,6 +76,14 @@ pub const OFFERS_MAX: usize = 60;
 /// A transfer's file left in the inbox by a crash is removed at start once it is this old. A transfer in progress
 /// keeps its file open, and then no one can remove it (see `receive`): the age is a second guard.
 const STALE_PART: Duration = Duration::from_secs(24 * 3600);
+/// A file cut on its way waits this long for its phone to come back and send the rest.
+const HALF_FOR: Duration = Duration::from_secs(15 * 60);
+/// Files cut on their way kept for one phone (the oldest gives way), and uploads finished whose name is remembered (a
+/// phone that lost the answer asks for it).
+const HALVES_PER_DEVICE: usize = 8;
+const ENDED_MAX: usize = 200;
+/// Why Windows keeps the PC awake during a transfer.
+const APP: &str = "Plume Drop";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevState {
@@ -138,6 +148,42 @@ struct Ticket {
     device: String,
     offer: u64,
     at: Instant,
+    /// The download it was good for has started, from this address: it only opens the rest of the same file now.
+    used: Option<Option<IpAddr>>,
+    /// The whole file went through once: said once to the window.
+    saved: bool,
+}
+
+/// A file a phone began to send: `id` is the phone's name for this sending, the same when it goes on after a cut.
+struct Half {
+    device: String,
+    id: String,
+    /// The line of the window.
+    line: u64,
+    name: String,
+    folder: PathBuf,
+    size: u64,
+    got: u64,
+    tmp: PathBuf,
+    /// Open while it waits: nobody else can remove it or put another in its place. None while bytes arrive.
+    file: Option<File>,
+    /// The connection that brings the bytes now, to close it when the phone comes back by another one.
+    live: Option<TcpStream>,
+    since: Instant,
+    /// The phone cancelled: the bytes go.
+    cancelled: bool,
+}
+
+/// What `begin` found for an upload.
+enum Begin {
+    Go(Half),
+    /// The phone and the PC do not agree on where the file stopped: it goes on from here.
+    From(u64),
+    /// This sending is over: the name the file has here.
+    Ended(String),
+    Space,
+    /// The inbox cannot be made, or the file cannot be written there.
+    Folder,
 }
 
 /// What the PC offers to the phones.
@@ -180,10 +226,18 @@ pub enum HubEvent {
     Failed {
         id: u64,
     },
+    /// The phone left before the end: what came is kept a while, and the rest may follow.
+    Waiting {
+        id: u64,
+    },
     /// A file refused before it came: the disk would be (nearly) full.
     NoSpace {
         name: String,
         size: u64,
+    },
+    /// A file refused before it came: the folder for received files cannot be opened (an unplugged drive…).
+    NoFolder {
+        name: String,
     },
     Text {
         id: u64,
@@ -223,6 +277,10 @@ struct Inner {
     tickets: HashMap<String, Ticket>,
     /// Bytes of the uploads in progress (counted against the free space).
     incoming: u64,
+    /// Uploads that can go on after a cut: those running and those waiting for their phone.
+    halves: Vec<Half>,
+    /// Uploads finished lately: (device, the phone's name for the sending, the file's name here).
+    ended: VecDeque<(String, String, String)>,
 }
 
 /// A connection that has not shown the code yet.
@@ -243,6 +301,7 @@ struct Conn {
     id: u64,
     ip: Option<IpAddr>,
     proven: Cell<bool>,
+    stream: Option<TcpStream>,
 }
 
 pub struct Hub {
@@ -271,6 +330,15 @@ impl Read for Timed {
         }
         self.s.read(buf)
     }
+}
+
+/// Closes a connection another thread may be reading: `shutdown` alone does not wake a read that waits already.
+fn close_now(s: &TcpStream) {
+    use std::os::windows::io::AsRawSocket;
+    use windows::Win32::{Foundation::HANDLE, System::IO::CancelIoEx};
+    let _ = s.shutdown(Shutdown::Both);
+    // SAFETY: the socket is open for as long as `s` is borrowed; without a structure, every read of it is cancelled.
+    let _ = unsafe { CancelIoEx(HANDLE(s.as_raw_socket() as *mut _), None) };
 }
 
 fn valid_device_id(id: &str) -> bool {
@@ -371,6 +439,10 @@ impl Inner {
     /// Does the request's key fit the device it names? (Compared in a time that tells nothing about the key.)
     fn proof(&self, id: &str, key: &str) -> Proof {
         let dev = self.devices.get(id);
+        // disconnected: its key no longer counts, whatever it sends; it hears it was disconnected and may ask again
+        if dev.is_some_and(|d| d.state == DevState::Revoked) {
+            return Proof::NoKey;
+        }
         let expected = dev.and_then(|d| d.key.as_deref()).or_else(|| self.known.iter().find(|k| k.id == id).map(|k| k.key.as_str()));
         match expected {
             Some(k) if !key.is_empty() => {
@@ -428,11 +500,11 @@ impl Inner {
 
     /// The ticket of device `device` for offer `offer` (the same until it is used).
     fn ticket(&mut self, device: &str, offer: u64) -> String {
-        if let Some((t, _)) = self.tickets.iter().find(|(_, t)| t.device == device && t.offer == offer && t.at.elapsed() < TICKET_FOR) {
+        if let Some((t, _)) = self.tickets.iter().find(|(_, t)| t.used.is_none() && t.device == device && t.offer == offer && t.at.elapsed() < TICKET_FOR) {
             return t.clone();
         }
         let t = random_text(32);
-        self.tickets.insert(t.clone(), Ticket { device: device.to_string(), offer, at: Instant::now() });
+        self.tickets.insert(t.clone(), Ticket { device: device.to_string(), offer, at: Instant::now(), used: None, saved: false });
         t
     }
 
@@ -453,8 +525,17 @@ impl Inner {
         if let Some(d) = self.devices.get_mut(id) {
             d.state = DevState::Revoked;
             d.asked = Instant::now();
+            // its key is cancelled: let in again, it gets a new one
+            d.key = None;
+            d.fresh = false;
         }
+        self.tickets.retain(|_, t| t.device != id);
         self.bump();
+    }
+
+    /// Is the device still let in, with the key it had when a transfer started?
+    fn still_in(&self, id: &str, key: Option<&str>) -> bool {
+        self.devices.get(id).is_some_and(|d| d.state == DevState::Allowed && d.key.as_deref() == key)
     }
 
     fn views(&self) -> Vec<DeviceView> {
@@ -532,6 +613,8 @@ impl Hub {
                 pc,
                 tickets: HashMap::new(),
                 incoming: 0,
+                halves: Vec::new(),
+                ended: VecDeque::new(),
             }),
             cv: Condvar::new(),
             notify: Box::new(notify),
@@ -564,7 +647,7 @@ impl Hub {
         };
         if let Some(i) = victim {
             let w = d.waiting.remove(i);
-            let _ = w.stream.shutdown(Shutdown::Both);
+            close_now(&w.stream);
         }
         if let Ok(s) = stream.try_clone() {
             d.waiting.push(Door { conn, ip, stream: s });
@@ -620,7 +703,7 @@ impl Hub {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
                 let ip = stream.peer_addr().map(|a| a.ip()).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-                let conn = Conn { id: hub.admit(&stream, ip), ip: Some(ip), proven: Cell::new(false) };
+                let conn = Conn { id: hub.admit(&stream, ip), ip: Some(ip), proven: Cell::new(false), stream: stream.try_clone().ok() };
                 let h = hub.clone();
                 let id = conn.id;
                 let started = std::thread::Builder::new().spawn(move || {
@@ -628,7 +711,7 @@ impl Hub {
                     h.leave(&conn);
                 });
                 if started.is_err() {
-                    hub.leave(&Conn { id, ip: None, proven: Cell::new(false) });
+                    hub.leave(&Conn { id, ip: None, proven: Cell::new(false), stream: None });
                 }
             }
         });
@@ -659,6 +742,7 @@ impl Hub {
     pub fn revoke(&self, id: &str) {
         self.lock().revoke(id);
         self.changed();
+        self.drop_halves(|h| h.device == id);
         (self.notify)(HubEvent::Devices);
     }
 
@@ -670,8 +754,10 @@ impl Hub {
         self.lock().devices.get(id).map(|d| d.name.clone())
     }
 
-    /// Phones that wait for an answer and have gone away are forgotten. True if something changed.
+    /// Phones that wait for an answer and have gone away are forgotten (true if some were), and the beginnings of files
+    /// whose phone did not come back.
     pub fn prune(&self) -> bool {
+        self.drop_halves(|h| h.since.elapsed() >= HALF_FOR);
         let mut i = self.lock();
         let before = i.devices.len();
         i.devices.retain(|_, d| match d.state {
@@ -804,7 +890,7 @@ impl Hub {
             ("GET", "/app.css") => return http::respond(w, 200, "text/css; charset=utf-8", STYLE.as_bytes(), &[]),
             ("GET", "/icon.svg") => return http::respond(w, 200, "image/svg+xml", ICON, &[]),
             (_, p) if !p.starts_with("/api/") => return http::respond(w, 404, "text/plain", b"Not found", &[]),
-            ("GET", p) if p.starts_with("/api/dl/") => return self.ticket_download(w, p, conn),
+            ("GET", p) if p.starts_with("/api/dl/") => return self.ticket_download(req, w, p, conn),
             _ => {}
         }
         // every API request: the code, then the device and its key, in headers only (an address is kept in the
@@ -857,11 +943,16 @@ impl Hub {
                 }
                 let name = self.device_name(&device).unwrap_or_default();
                 match (method, path) {
-                    ("POST", "/api/upload") => self.upload(req, body, w, &name),
+                    ("POST", "/api/upload") => self.upload(req, body, w, &name, &device, conn),
+                    ("GET", "/api/upload") => self.upload_at(req, w, &device),
+                    ("POST", "/api/upload/cancel") => self.upload_cancel(req, w, &device),
                     ("POST", "/api/text") => self.text(req, body, w, &name),
                     ("GET", p) if p.starts_with("/api/file/") => {
                         let id: u64 = p.trim_start_matches("/api/file/").parse().unwrap_or(0);
-                        self.download(w, id, &name, req.param("inline") == Some("1"))
+                        if self.download(req, w, id, &name, &device, req.param("inline") == Some("1"))? {
+                            (self.notify)(HubEvent::Saved { offer: id, device: name, done: true });
+                        }
+                        Ok(())
                     }
                     _ => http::json(w, 404, &json!({ "status": "notfound" })),
                 }
@@ -869,26 +960,33 @@ impl Hub {
         }
     }
 
-    /// The Save button's link: a ticket, good once, for one offer and the device it was given to.
-    fn ticket_download(&self, w: &mut impl Write, path: &str, conn: &Conn) -> io::Result<()> {
+    /// The Save button's link: a ticket, good once, for one offer and the device it was given to. A browser whose
+    /// download was cut asks the same link for the rest: from the same address, and only past the beginning.
+    fn ticket_download(&self, req: &Request, w: &mut impl Write, path: &str, conn: &Conn) -> io::Result<()> {
         let ticket = path.trim_start_matches("/api/dl/");
+        let rest = req.header("range").and_then(first_byte).is_some_and(|b| b > 0);
         let found = {
             let mut i = self.lock();
             if i.blocked(conn.ip) {
                 drop(i);
                 return http::json(w, 429, &json!({ "status": "busy" }));
             }
-            let t = i.tickets.remove(ticket);
-            let ok = t.filter(|t| {
-                t.at.elapsed() < TICKET_FOR
-                    && i.offers.iter().any(|o| o.id == t.offer)
-                    && i.devices.get(&t.device).is_some_and(|d| d.state == DevState::Allowed)
-            });
+            i.tidy_tickets();
+            let ok = match i.tickets.get_mut(ticket) {
+                Some(t) if t.used.is_none() => {
+                    t.used = Some(conn.ip);
+                    Some((t.offer, t.device.clone(), true))
+                }
+                Some(t) if rest && t.used == Some(conn.ip) => Some((t.offer, t.device.clone(), false)),
+                _ => None,
+            };
             match ok {
-                Some(t) => {
-                    // the device's page hears of it at once, with a new ticket for the next save
-                    i.bump();
-                    Some((t.offer, i.devices.get(&t.device).map(|d| d.name.clone()).unwrap_or_default()))
+                Some((offer, device, first)) => {
+                    if first {
+                        // the device's page hears of it at once, with a new ticket for the next save
+                        i.bump();
+                    }
+                    Some((offer, i.devices.get(&device).map(|d| d.name.clone()).unwrap_or_default(), device, first))
                 }
                 None => {
                     i.failed(conn.ip);
@@ -896,12 +994,19 @@ impl Hub {
                 }
             }
         };
-        let Some((offer, name)) = found else { return http::json(w, 404, &json!({ "status": "gone" })) };
-        self.changed();
+        let Some((offer, name, device, first)) = found else { return http::json(w, 404, &json!({ "status": "gone" })) };
+        if first {
+            self.changed();
+        }
         if !self.prove(conn) {
             return http::json(w, 503, &json!({ "status": "busy" }));
         }
-        self.download(w, offer, &name, false)
+        let to_the_end = self.download(req, w, offer, &name, &device, false)?;
+        // (a browser may fetch one file in several pieces: it is one save)
+        if to_the_end && self.lock().tickets.get_mut(ticket).is_none_or(|t| !std::mem::replace(&mut t.saved, true)) {
+            (self.notify)(HubEvent::Saved { offer, device: name, done: true });
+        }
+        Ok(())
     }
 
     fn after_touch(&self, device: &str, ask: bool) {
@@ -995,105 +1100,305 @@ impl Hub {
         self.send_with_key(w, &v, device, key.is_some())
     }
 
-    fn upload(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str) -> io::Result<()> {
+    /// A file from a phone. With `up` (the phone's name for this sending) and `size`, the body is the file from byte
+    /// `at` on, and a cut leaves what came waiting for the rest; without, the body is the whole file.
+    fn upload(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str, dev_id: &str, conn: &Conn) -> io::Result<()> {
         let Some(len) = req.content_length() else { return http::json(w, 411, &json!({ "status": "length" })) };
         let name = safe_name(req.param("name").unwrap_or("file"));
-        let folder = self.lock().folder.clone();
-        if std::fs::create_dir_all(&folder).is_err() {
-            return http::json(w, 500, &json!({ "status": "folder" }));
+        // a name like this app's own transfer files would be taken for a leftover and cleaned at start
+        let name = if is_part_name(&name) { format!("_{name}") } else { name };
+        let up = req.param("up").filter(|u| valid_device_id(u)).unwrap_or("").to_string();
+        let number = |k: &str| req.param(k).and_then(|v| v.parse::<u64>().ok());
+        let (at, size) = if up.is_empty() { (0, len) } else { (number("at").unwrap_or(0), number("size").unwrap_or(len)) };
+        if at.checked_add(len) != Some(size) {
+            return http::json(w, 400, &json!({ "status": "length" }));
         }
-        // the disk keeps FREE_RESERVE free, counting the files on their way: refused before a byte is written
-        let room = {
-            let mut i = self.lock();
-            let fits = free_space(&folder).is_none_or(|free| len.saturating_add(i.incoming).saturating_add(FREE_RESERVE) <= free);
-            if fits {
-                i.incoming += len;
+        let begun = self.begin(dev_id, &up, &name, at, size, conn);
+        // (whatever happens next, the bytes counted here are given back below)
+        let half = match begun {
+            Begin::Go(h) => h,
+            Begin::From(at) => return http::json(w, 409, &json!({ "status": "from", "at": at })),
+            Begin::Ended(name) => return http::json(w, 200, &json!({ "status": "ok", "name": name })),
+            Begin::Space => {
+                (self.notify)(HubEvent::NoSpace { name, size });
+                return http::json(w, 413, &json!({ "status": "space" }));
             }
-            fits
+            Begin::Folder => {
+                (self.notify)(HubEvent::NoFolder { name });
+                return http::json(w, 500, &json!({ "status": "folder" }));
+            }
         };
-        if !room {
-            (self.notify)(HubEvent::NoSpace { name, size: len });
-            return http::json(w, 413, &json!({ "status": "space" }));
+        let _awake = plume_ui::awake::pc(APP);
+        if at == 0 {
+            (self.notify)(HubEvent::Incoming { id: half.line, name, size, device: device.to_string() });
+        } else {
+            (self.notify)(HubEvent::Progress { id: half.line, done: at });
         }
-        let r = self.receive(body, w, device, &folder, &name, len);
+        let r = self.receive(body, w, half);
         let mut i = self.lock();
         i.incoming = i.incoming.saturating_sub(len);
         r
     }
 
-    /// The body of an upload, to a temporary file, then under its own name (never over another file).
-    fn receive(&self, body: &mut impl Read, w: &mut impl Write, device: &str, folder: &Path, name: &str, len: u64) -> io::Result<()> {
-        let name = name.to_string();
-        let id = self.next_id();
-        (self.notify)(HubEvent::Incoming { id, name: name.clone(), size: len, device: device.to_string() });
-        // a name of its own, created only if free: a file already there (ids start again at each launch) is never
-        // written over, nor removed when this transfer fails. Open, it can be read but not removed by anyone else
-        // (no FILE_SHARE_DELETE): the cleaning at start of another Plume Drop never takes it.
-        let tmp = folder.join(format!(".plumedrop-{id}-{}.part", random_text(8)));
-        let created = {
-            use std::os::windows::fs::OpenOptionsExt;
-            use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
-            File::options().read(true).write(true).create_new(true).share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0).open(&tmp)
+    /// Makes room for an upload, or finds the one that goes on: its bytes are then counted in `incoming`.
+    /// One that can go on is listed from here on (`file`: None), so the phone may come back before the PC notices it left.
+    fn begin(&self, device: &str, up: &str, name: &str, at: u64, size: u64, conn: &Conn) -> Begin {
+        if !up.is_empty() {
+            self.stop_running(device, up);
+        }
+        let mut i = self.lock();
+        if let Some((_, _, name)) = i.ended.iter().find(|(d, u, _)| !up.is_empty() && d == device && u == up) {
+            return Begin::Ended(name.clone());
+        }
+        let known = i.halves.iter().position(|h| !up.is_empty() && h.device == device && h.id == up);
+        if let Some(k) = known {
+            let h = &i.halves[k];
+            if h.file.is_none() || h.size != size || h.got != at {
+                return Begin::From(h.got);
+            }
+        } else if at > 0 {
+            return Begin::From(0);
+        }
+        let folder = known.map_or_else(|| i.folder.clone(), |k| i.halves[k].folder.clone());
+        if known.is_none() && std::fs::create_dir_all(&folder).is_err() {
+            return Begin::Folder;
+        }
+        // the disk keeps FREE_RESERVE free, counting the files on their way: refused before a byte is written
+        let len = size - at;
+        if !free_space(&folder).is_none_or(|free| len.saturating_add(i.incoming).saturating_add(FREE_RESERVE) <= free) {
+            return Begin::Space;
+        }
+        let half = match known {
+            Some(k) => i.halves.swap_remove(k),
+            None => {
+                i.next += 1;
+                let line = i.next;
+                // a name of its own, created only if free: a file already there (ids start again at each launch) is never
+                // written over, nor removed when this transfer fails. Open, it can be read but not removed by anyone else
+                // (no FILE_SHARE_DELETE): the cleaning at start of another Plume Drop never takes it.
+                let tmp = folder.join(format!(".plumedrop-{line}-{}.part", random_text(8)));
+                let created = {
+                    use std::os::windows::fs::OpenOptionsExt;
+                    use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+                    File::options().read(true).write(true).create_new(true).share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0).open(&tmp)
+                };
+                let Ok(file) = created else { return Begin::Folder };
+                Half {
+                    device: device.to_string(),
+                    id: up.to_string(),
+                    line,
+                    name: name.to_string(),
+                    folder,
+                    size,
+                    got: 0,
+                    tmp,
+                    file: Some(file),
+                    live: None,
+                    since: Instant::now(),
+                    cancelled: false,
+                }
+            }
         };
-        let ours = created.is_ok();
-        let result = (|| -> io::Result<u64> {
-            let mut file = BufWriter::with_capacity(256 * 1024, created?);
+        i.incoming += len;
+        if !up.is_empty() {
+            let listed = Half {
+                device: half.device.clone(),
+                id: half.id.clone(),
+                name: half.name.clone(),
+                folder: half.folder.clone(),
+                tmp: half.tmp.clone(),
+                file: None,
+                live: conn.stream.as_ref().and_then(|s| s.try_clone().ok()),
+                ..half
+            };
+            i.halves.push(listed);
+        }
+        Begin::Go(half)
+    }
+
+    /// The phone comes back while the PC still waits for bytes on the connection it lost: that one is closed, and what
+    /// came by it is put away first.
+    fn stop_running(&self, device: &str, up: &str) {
+        for _ in 0..200 {
+            {
+                let i = self.lock();
+                let Some(h) = i.halves.iter().find(|h| h.device == device && h.id == up && h.file.is_none()) else { return };
+                if let Some(s) = &h.live {
+                    close_now(s);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// Where an upload stopped: the phone sends the rest from there.
+    fn upload_at(&self, req: &Request, w: &mut impl Write, device: &str) -> io::Result<()> {
+        let up = req.param("up").unwrap_or("");
+        self.stop_running(device, up);
+        let v = {
+            let i = self.lock();
+            match i.ended.iter().find(|(d, u, _)| d == device && u == up) {
+                Some((_, _, name)) => json!({ "status": "ok", "name": name }),
+                None => json!({ "status": "from", "at": i.halves.iter().find(|h| h.device == device && h.id == up).map_or(0, |h| h.got) }),
+            }
+        };
+        http::json(w, 200, &v)
+    }
+
+    /// The person cancelled on the phone: nothing is kept.
+    fn upload_cancel(&self, req: &Request, w: &mut impl Write, device: &str) -> io::Result<()> {
+        let up = req.param("up").unwrap_or("");
+        if !up.is_empty() {
+            if let Some(h) = self.lock().halves.iter_mut().find(|h| h.device == device && h.id == up) {
+                h.cancelled = true;
+            }
+            self.stop_running(device, up);
+            self.drop_halves(|h| h.device == device && h.id == up);
+        }
+        http::json(w, 200, &json!({ "status": "ok" }))
+    }
+
+    /// The beginnings of files that wait for their phone and answer `which` are removed (never one that arrives now).
+    fn drop_halves(&self, which: impl Fn(&Half) -> bool) {
+        let gone: Vec<Half> = {
+            let mut i = self.lock();
+            i.halves.extract_if(.., |h| h.file.is_some() && which(h)).collect()
+        };
+        for h in gone {
+            self.discard(h);
+        }
+    }
+
+    fn discard(&self, h: Half) {
+        let Half { file, tmp, line, .. } = h;
+        // (open, it could not be removed)
+        drop(file);
+        let _ = std::fs::remove_file(tmp);
+        (self.notify)(HubEvent::Failed { id: line });
+    }
+
+    /// The window closes: no beginning of a file stays in the inbox.
+    pub fn close(&self) {
+        self.drop_halves(|_| true);
+    }
+
+    /// The body of an upload, to its temporary file, then under its own name (never over another file).
+    fn receive(&self, body: &mut impl Read, w: &mut impl Write, mut half: Half) -> io::Result<()> {
+        let (line, len, at) = (half.line, half.size, half.got);
+        let resumes = !half.id.is_empty();
+        let key = self.lock().devices.get(&half.device).and_then(|d| d.key.clone());
+        let Some(file) = half.file.take() else { return Ok(()) };
+        let mut out = BufWriter::with_capacity(256 * 1024, file);
+        // Ok(true): whole; Ok(false): the phone left, or the PC disconnected it; Err: the disk refused
+        let result = (|| -> io::Result<bool> {
+            out.seek(SeekFrom::Start(at))?;
             let mut buf = vec![0u8; CHUNK];
-            let mut done = 0u64;
             let mut last = Instant::now();
-            let mut src = body.take(len);
+            let mut src = body.take(len - at);
             loop {
-                let n = src.read(&mut buf)?;
+                let Ok(n) = src.read(&mut buf) else { return Ok(false) };
                 if n == 0 {
                     break;
                 }
-                file.write_all(&buf[..n])?;
-                done += n as u64;
+                out.write_all(&buf[..n])?;
+                half.got += n as u64;
                 if last.elapsed() > Duration::from_millis(200) {
                     last = Instant::now();
-                    (self.notify)(HubEvent::Progress { id, done });
+                    // disconnected meanwhile: the transfer stops
+                    if !self.lock().still_in(&half.device, key.as_deref()) {
+                        return Ok(false);
+                    }
+                    (self.notify)(HubEvent::Progress { id: line, done: half.got });
                 }
             }
-            file.flush()?;
-            Ok(done)
+            Ok(half.got == len)
         })();
-        match result {
-            Ok(done) if done == len => {
-                // the final name is claimed on the disk (created empty, only if free), then the file takes its place:
-                // two uploads of "IMG_1.jpg" at once get two names, and no file already there is ever replaced
-                let path = claim_name(folder, &name).and_then(|path| match std::fs::rename(&tmp, &path) {
-                    Ok(()) => Ok(path),
-                    Err(e) => {
-                        let _ = std::fs::remove_file(&path);
-                        Err(e)
-                    }
-                });
-                match path {
-                    Ok(path) => {
-                        // Windows' mark of a file from elsewhere ("from the internet"): opening a program received this
-                        // way shows Windows' warning first, and Office opens documents in Protected View
-                        let mut mark = path.clone().into_os_string();
-                        mark.push(":Zone.Identifier");
-                        let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
-                        let saved = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                        (self.notify)(HubEvent::Received { id, path });
-                        http::json(w, 200, &json!({ "status": "ok", "name": saved }))
-                    }
-                    Err(_) => {
-                        let _ = std::fs::remove_file(&tmp);
-                        (self.notify)(HubEvent::Failed { id });
-                        http::json(w, 500, &json!({ "status": "save" }))
+        // on the disk before it takes its name: after a power cut, never an empty or partial file under it
+        let written = out.into_inner().map_err(|e| e.into_error()).and_then(|f| if matches!(result, Ok(true)) { f.sync_all().map(|_| f) } else { Ok(f) });
+        let (whole, file) = match (result, written) {
+            (Ok(whole), Ok(file)) => (whole, file),
+            (_, file) => {
+                half.file = file.ok();
+                self.unlist(&half);
+                self.discard(half);
+                return http::json(w, 500, &json!({ "status": "save" }));
+            }
+        };
+        if !whole {
+            let got = half.got;
+            let kept = {
+                let mut i = self.lock();
+                let cancelled = i.halves.iter().any(|h| h.device == half.device && h.id == half.id && h.cancelled);
+                let keep = resumes && !cancelled && half.got > 0 && i.still_in(&half.device, key.as_deref());
+                i.halves.retain(|h| !(h.device == half.device && h.id == half.id));
+                half.file = Some(file);
+                half.since = Instant::now();
+                if keep {
+                    let mine: Vec<Instant> = i.halves.iter().filter(|h| h.device == half.device && h.file.is_some()).map(|h| h.since).collect();
+                    let oldest = if mine.len() >= HALVES_PER_DEVICE { mine.iter().min().copied() } else { None };
+                    let old = oldest.and_then(|o| i.halves.iter().position(|h| h.device == half.device && h.file.is_some() && h.since == o));
+                    let old = old.map(|k| i.halves.swap_remove(k));
+                    i.halves.push(half);
+                    Ok(old)
+                } else {
+                    Err(half)
+                }
+            };
+            match kept {
+                Ok(old) => {
+                    (self.notify)(HubEvent::Progress { id: line, done: got });
+                    (self.notify)(HubEvent::Waiting { id: line });
+                    if let Some(old) = old {
+                        self.discard(old);
                     }
                 }
+                Err(half) => self.discard(half),
             }
-            _ => {
-                if ours {
-                    let _ = std::fs::remove_file(&tmp);
+            // the phone may be gone already: the answer is best effort
+            return http::json(w, 400, &json!({ "status": "cut" }));
+        }
+        drop(file);
+        let tmp = &half.tmp;
+        // the final name is claimed on the disk (created empty, only if free), then the file takes its place:
+        // two uploads of "IMG_1.jpg" at once get two names, and no file already there is ever replaced
+        let path = claim_name(&half.folder, &half.name).and_then(|path| match std::fs::rename(tmp, &path) {
+            Ok(()) => Ok(path),
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                Err(e)
+            }
+        });
+        match path {
+            Ok(path) => {
+                // Windows' mark of a file from elsewhere ("from the internet"): opening a program received this
+                // way shows Windows' warning first, and Office opens documents in Protected View
+                let mut mark = path.clone().into_os_string();
+                mark.push(":Zone.Identifier");
+                let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+                let saved = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                if resumes {
+                    let mut i = self.lock();
+                    i.ended.push_back((half.device.clone(), half.id.clone(), saved.clone()));
+                    if i.ended.len() > ENDED_MAX {
+                        i.ended.pop_front();
+                    }
                 }
-                (self.notify)(HubEvent::Failed { id });
-                // the phone may be gone already: the answer is best effort
-                http::json(w, 400, &json!({ "status": "cut" }))
+                self.unlist(&half);
+                (self.notify)(HubEvent::Received { id: line, path });
+                http::json(w, 200, &json!({ "status": "ok", "name": saved }))
             }
+            Err(_) => {
+                self.unlist(&half);
+                self.discard(half);
+                http::json(w, 500, &json!({ "status": "save" }))
+            }
+        }
+    }
+
+    /// An upload that is over leaves the list of those that can go on.
+    fn unlist(&self, half: &Half) {
+        if !half.id.is_empty() {
+            self.lock().halves.retain(|h| !(h.device == half.device && h.id == half.id));
         }
     }
 
@@ -1109,23 +1414,47 @@ impl Hub {
         http::json(w, 200, &json!({ "status": "ok" }))
     }
 
-    fn download(&self, w: &mut impl Write, id: u64, device: &str, preview: bool) -> io::Result<()> {
+    /// Something offered, whole or from the byte the browser asks for. True when its last byte went through: the caller
+    /// tells the window. (A preview of a picture is not a save: false.)
+    fn download(&self, req: &Request, w: &mut impl Write, id: u64, device: &str, dev_id: &str, preview: bool) -> io::Result<bool> {
+        // disconnected meanwhile: the transfer stops
+        let key = self.lock().devices.get(dev_id).and_then(|d| d.key.clone());
+        let w = &mut Guarded { w, hub: self, id: dev_id, key, last: Instant::now() };
         let offer = self.lock().offers.iter().find(|o| o.id == id).cloned();
-        let Some(Offer { name, path: Some(file_path), folder, .. }) = offer else { return http::json(w, 404, &json!({ "status": "gone" })) };
+        let Some(Offer { name, path: Some(file_path), folder, .. }) = offer else { return http::json(w, 404, &json!({ "status": "gone" })).map(|_| false) };
         if folder {
             return self.download_folder(w, id, device, &name, &file_path);
         }
-        let Ok(mut file) = File::open(&file_path) else { return http::json(w, 404, &json!({ "status": "gone" })) };
-        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let Ok(mut file) = File::open(&file_path) else { return http::json(w, 404, &json!({ "status": "gone" })).map(|_| false) };
+        let meta = file.metadata()?;
+        let len = meta.len();
+        // which version of the file this is: a download cut half way never goes on with another one
+        let when = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        let tag = format!("\"{len:x}-{when:x}\"");
         // a preview of a picture is not a save
         let inline = preview && is_image(&name);
-        http::write_head(w, 200, mime(&name), len, &[("Content-Disposition", disposition(&name, inline))])?;
-        if !inline {
+        let part = match req.header("range").filter(|_| req.header("if-range").is_none_or(|t| t == tag)).map(|r| http::range(r, len)) {
+            Some(http::Part::Of(from, to)) => Some((from, to)),
+            Some(http::Part::Outside) => {
+                return http::respond(w, 416, "text/plain", b"", &[("Content-Range", format!("bytes */{len}"))]).map(|_| false);
+            }
+            Some(http::Part::Whole) | None => None,
+        };
+        let (from, to) = part.unwrap_or((0, len));
+        let mut extra = vec![("Content-Disposition", disposition(&name, inline)), ("Accept-Ranges", "bytes".to_string()), ("ETag", tag)];
+        if part.is_some() {
+            extra.push(("Content-Range", format!("bytes {from}-{}/{len}", to - 1)));
+        }
+        let _awake = (!inline).then(|| plume_ui::awake::pc(APP));
+        http::write_head(w, if part.is_some() { 206 } else { 200 }, mime(&name), to - from, &extra)?;
+        if !inline && from == 0 {
             (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: false });
         }
+        file.seek(SeekFrom::Start(from))?;
+        let mut file = file.take(to - from);
         let mut buf = vec![0u8; CHUNK];
-        let mut sent = 0u64;
-        while sent < len {
+        let mut sent = from;
+        loop {
             let n = file.read(&mut buf)?;
             if n == 0 {
                 break;
@@ -1134,25 +1463,49 @@ impl Hub {
             sent += n as u64;
         }
         w.flush()?;
-        if !inline && sent == len {
-            (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: true });
-        }
-        Ok(())
+        Ok(!inline && sent == len)
     }
 
     /// A folder, as one ZIP made while it is sent: the folder as it is now, its exact size announced first. A file
     /// that cannot be read any more, or changed on the way, cuts the transfer short: the phone sees it failed.
-    fn download_folder(&self, w: &mut impl Write, id: u64, device: &str, name: &str, dir: &Path) -> io::Result<()> {
-        let Ok(tree) = zip::walk(dir) else { return http::json(w, 404, &json!({ "status": "gone" })) };
+    fn download_folder(&self, w: &mut impl Write, id: u64, device: &str, name: &str, dir: &Path) -> io::Result<bool> {
+        let _awake = plume_ui::awake::pc(APP);
+        let Ok(tree) = zip::walk(dir) else { return http::json(w, 404, &json!({ "status": "gone" })).map(|_| false) };
         let len = tree.len();
         http::write_head(w, 200, "application/zip", len, &[("Content-Disposition", disposition(name, false))])?;
         (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: false });
         let sent = tree.write(w)?;
         w.flush()?;
-        if sent == len {
-            (self.notify)(HubEvent::Saved { offer: id, device: device.to_string(), done: true });
+        Ok(sent == len)
+    }
+}
+
+/// The first byte a "Range" header asks for ("bytes=1000-").
+fn first_byte(range: &str) -> Option<u64> {
+    range.trim().strip_prefix("bytes=")?.split_once('-')?.0.trim().parse().ok()
+}
+
+/// A download's writer that stops once its device is disconnected (checked every 200 ms).
+struct Guarded<'a, W: Write> {
+    w: &'a mut W,
+    hub: &'a Hub,
+    id: &'a str,
+    key: Option<String>,
+    last: Instant,
+}
+
+impl<W: Write> Write for Guarded<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.last.elapsed() > Duration::from_millis(200) {
+            self.last = Instant::now();
+            if !self.hub.lock().still_in(self.id, self.key.as_deref()) {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
         }
-        Ok(())
+        self.w.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
     }
 }
 
@@ -1207,6 +1560,8 @@ mod tests {
             pc: "PC".into(),
             tickets: HashMap::new(),
             incoming: 0,
+            halves: Vec::new(),
+            ended: VecDeque::new(),
         }
     }
 
@@ -1237,13 +1592,18 @@ mod tests {
         assert_eq!(i.take_key(PHONE), None);
         // a key for a device the PC does not know
         assert_eq!(i.proof("zzzzzzzzzzzzzzzzzzzz", &key), Proof::Wrong);
-        // Disconnect: the device keeps its key to hear it, and being let in again keeps the same key
+        // Disconnect cancels the key: the device only hears it was disconnected; let in again, it gets a new key
+        assert!(i.still_in(PHONE, Some(&key)));
         i.revoke(PHONE);
-        assert_eq!(i.proof(PHONE, &key), Proof::Key);
+        assert_eq!(i.proof(PHONE, &key), Proof::NoKey);
+        assert!(!i.still_in(PHONE, Some(&key)));
         i.devices.get_mut(PHONE).unwrap().asked -= Duration::from_secs(5);
         assert_eq!(i.touch(PHONE, None, None, true), (DevState::Pending, true));
         assert!(i.answer(PHONE, true));
-        assert_eq!((i.take_key(PHONE), i.known[0].key.as_str()), (None, key.as_str()));
+        let new = i.take_key(PHONE).unwrap();
+        assert_ne!(new, key);
+        assert_eq!(i.known[0].key, new);
+        assert_eq!((i.proof(PHONE, &key), i.proof(PHONE, &new)), (Proof::Wrong, Proof::Key));
         let _ = std::fs::remove_file(&i.known_file);
     }
 

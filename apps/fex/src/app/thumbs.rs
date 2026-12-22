@@ -5,7 +5,7 @@
 //! limite de place), et dessinées dès qu'elles arrivent.
 
 use super::{App, Drag, Id, LIST_TOP, model::Location};
-use crate::ui::{Align, Canvas, Font, Rect, Theme, rect};
+use crate::ui::{Align, Canvas, Font, Rect, St, Theme, parts::ROW_R, rect};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
@@ -50,7 +50,7 @@ pub const SIZES: [Tile; 4] = [
 ];
 
 /// Pixels BGRA prémultipliés, largeur, hauteur.
-pub struct Pix(Vec<u8>, u32, u32);
+pub struct Pix(pub(super) Vec<u8>, pub(super) u32, pub(super) u32);
 
 /// Une miniature : le fichier, et la taille demandée (chaque taille de la vue a la sienne).
 type Want = (PathBuf, i32);
@@ -75,7 +75,7 @@ fn key_of(p: &std::path::Path, ask: i32) -> u64 {
 }
 
 /// La miniature d'un fichier, par le shell (sur le fil des miniatures, COM en appartement).
-fn thumbnail(path: &std::path::Path, ask: i32) -> Option<Pix> {
+pub(super) fn thumbnail(path: &std::path::Path, ask: i32) -> Option<Pix> {
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None::<&IBindCtx>).ok()?;
         let hbmp = item.GetImage(SIZE { cx: ask, cy: ask }, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY).ok()?;
@@ -245,20 +245,17 @@ impl App {
         let last_line = ((scroll + list.h - LIST_TOP) / size.h).ceil().max(0.0) as usize;
         let (first, last) = ((first_line * cols).min(rows), ((last_line + 1) * cols).min(rows));
         let local = matches!(tab.loc, Location::Path(_) | Location::Search { .. });
-        let sel_bg = t.selection(self.active);
+        let stop = tab.focus.filter(|f| (first..last).contains(f)).unwrap_or(first);
         let mut want = vec![];
         c.clip(list);
         for r in first..last {
             let tile = self.tile_rect(r);
             let bg = tile.inset(if size.row { 1.5 } else { 3.0 });
-            let radius = if size.row { 6.0 } else { 10.0 };
+            let radius = ROW_R;
             let tab = self.tab();
             let it = tab.item(r);
-            if it.sel {
-                c.fill_round(bg, radius, sel_bg);
-            } else if self.hover == Some(Id::Row(r)) && !tab.stale {
-                c.fill_round(bg, radius, t.hover);
-            }
+            let hot = self.hover == Some(Id::Row(r)) && !tab.stale;
+            c.list_row(bg, &it.name, St::new(hot, false).on(it.sel), r == stop, &Id::Row(r));
             if self.keyboard && self.active && tab.focus == Some(r) {
                 c.stroke_round(bg, radius, t.t3, 1.0);
             }

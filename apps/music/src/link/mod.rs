@@ -205,14 +205,14 @@ pub fn start(source: Arc<dyn Source>, notify: impl Fn(Note) + Send + Sync + 'sta
 pub fn set_on(on: bool) {
     let mut s = Store::load();
     s.on = on;
-    s.save();
+    s.save_switches();
 }
 
 /// "Keep serving my phone when I close Plume Music".
 pub fn set_keep(keep: bool) {
     let mut s = Store::load();
     s.keep = keep;
-    s.save();
+    s.save_switches();
 }
 
 pub fn keeps() -> bool {

@@ -6,8 +6,19 @@ use crate::{
 };
 use std::{
     io::{self, Read, Write},
+    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
+
+/// Bytes of messages given to the servers since the start, and the messages given whole whose answer is still awaited.
+static GIVEN: AtomicU64 = AtomicU64::new(0);
+static AWAITED: AtomicUsize = AtomicUsize::new(0);
+
+/// How far the messages being sent have gone: (bytes given so far, one is given whole and waits for its answer). A
+/// window that closes looks at it to know whether waiting still makes sense.
+pub fn progress() -> (u64, bool) {
+    (GIVEN.load(Ordering::Relaxed), AWAITED.load(Ordering::Relaxed) > 0)
+}
 
 /// Ce que le serveur a refusé, ou la panne de réseau.
 pub type Result<T> = std::result::Result<T, Trouble>;
@@ -15,6 +26,11 @@ pub type Result<T> = std::result::Result<T, Trouble>;
 /// Une réponse plus longue que cela n'en est pas une.
 const REPLY_MAX: usize = 64 * 1024;
 const REPLY_WAIT: Duration = Duration::from_secs(5 * 60);
+/// The answer that follows a whole message: a server may read a large attachment through before it says yes (RFC 5321
+/// asks for ten minutes of patience here).
+const LAST_WAIT: Duration = Duration::from_secs(10 * 60);
+/// A message leaves by pieces of this size, so that its progress can be seen.
+const PIECE: usize = 32 * 1024;
 
 struct Smtp<'a> {
     host: &'a str,
@@ -25,6 +41,10 @@ struct Smtp<'a> {
 impl Smtp<'_> {
     /// Une réponse du serveur : son code et son texte (toutes ses lignes).
     fn reply(&mut self) -> io::Result<(u16, String)> {
+        self.reply_within(REPLY_WAIT)
+    }
+
+    fn reply_within(&mut self, most: Duration) -> io::Result<(u16, String)> {
         let mut text = String::new();
         let start = Instant::now();
         loop {
@@ -36,7 +56,7 @@ impl Smtp<'_> {
                 if self.buf.len() + text.len() > REPLY_MAX {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "the server answered too much"));
                 }
-                if start.elapsed() > REPLY_WAIT {
+                if start.elapsed() > most {
                     return Err(io::Error::new(io::ErrorKind::TimedOut, "the server took too long"));
                 }
                 let mut chunk = [0u8; 4096];
@@ -191,9 +211,23 @@ fn deliver(mut smtp: Smtp, from: &str, to: &[String], message: &[u8]) -> Result<
     if !body.ends_with(b"\r\n") {
         body.extend_from_slice(b"\r\n");
     }
-    body.extend_from_slice(b".\r\n");
-    smtp.write(&body)?;
-    smtp.expect(2)?;
+    for piece in body.chunks(PIECE) {
+        smtp.write(piece)?;
+        GIVEN.fetch_add(piece.len() as u64, Ordering::Relaxed);
+    }
+    // until this line has left, the server has nothing: a cut before it is a message not sent. After it, no one can
+    // tell, unless the server answers
+    let host = smtp.host;
+    AWAITED.fetch_add(1, Ordering::Relaxed);
+    let _ = smtp.conn.set_read_timeout(Some(LAST_WAIT));
+    let answer = smtp.write(b".\r\n").and_then(|_| smtp.reply_within(LAST_WAIT).map_err(|e| smtp.io(e)));
+    AWAITED.fetch_sub(1, Ordering::Relaxed);
+    match answer {
+        Ok((code, _)) if code / 100 == 2 => {}
+        // a clear no: the message has not left
+        Ok((code, text)) if matches!(code / 100, 4 | 5) => return Err(Trouble::Refused(words(&format!("{code} {text}")))),
+        _ => return Err(Trouble::MaybeSent(host.to_string())),
+    }
     // le message est parti : ce qui suit ne peut plus en faire un envoi manqué, ni faire attendre
     let _ = smtp.conn.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = smtp.say("QUIT", 2);
@@ -303,6 +337,73 @@ pub(crate) mod tests {
         let (port, seen) = stage("AUTH XOAUTH2");
         assert_eq!(check(&server(port, "pw")), Err(Trouble::NoPasswords("127.0.0.1".into())));
         assert!(!seen.recv().unwrap().iter().any(|l| l.contains(&base64(b"\0sam\0pw"))));
+    }
+}
+
+/// What becomes of a message whose server is slow, or goes away, once it has been given whole.
+#[cfg(test)]
+mod patience {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader},
+        net::TcpListener,
+    };
+
+    /// A server that takes everything, then waits before its last answer (None: it hangs up without one). `cut`: it hangs
+    /// up in the middle of the message.
+    fn slow(wait: Duration, last: Option<&'static str>, cut: bool) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut w, _) = listener.accept().unwrap();
+            let reader = BufReader::new(w.try_clone().unwrap());
+            w.write_all(b"220 hi\r\n").unwrap();
+            let mut data = false;
+            for line in reader.lines() {
+                let Ok(line) = line else { return };
+                match (data, line.as_str()) {
+                    (true, ".") => {
+                        std::thread::sleep(wait);
+                        let Some(last) = last else { return };
+                        w.write_all(last.as_bytes()).unwrap();
+                        data = false;
+                    }
+                    (true, _) if cut => return,
+                    (true, _) => {}
+                    (false, "DATA") => {
+                        data = true;
+                        w.write_all(b"354 go\r\n").unwrap();
+                    }
+                    _ => w.write_all(b"250 ok\r\n").unwrap(),
+                }
+            }
+        });
+        port
+    }
+
+    fn give(port: u16, message: &[u8]) -> Result<()> {
+        let smtp = open(&Server { endpoint: Endpoint::new("127.0.0.1", port, Security::Plain), user: "", password: "", bearer: false })?;
+        // the usual wait, shortened: the last answer must not depend on it
+        smtp.conn.set_read_timeout(Some(Duration::from_millis(250))).unwrap();
+        deliver(smtp, "a@b.c", &["d@e.f".into()], message)
+    }
+
+    #[test]
+    fn a_slow_last_answer_is_waited_for() {
+        assert_eq!(give(slow(Duration::from_millis(900), Some("250 queued\r\n"), false), b"x\r\n"), Ok(()));
+        assert!(progress().0 >= 3);
+    }
+
+    #[test]
+    fn a_cut_after_the_last_byte_leaves_a_doubt_and_a_refusal_does_not() {
+        let doubt = Err(Trouble::MaybeSent("127.0.0.1".into()));
+        assert_eq!(give(slow(Duration::ZERO, None, false), b"x\r\n"), doubt);
+        assert_eq!(give(slow(Duration::ZERO, Some("what?\r\n"), false), b"x\r\n"), doubt);
+        assert!(!Trouble::MaybeSent(String::new()).is_network(), "nothing may send it again alone");
+        assert_eq!(give(slow(Duration::ZERO, Some("552 too big\r\n"), false), b"x\r\n"), Err(Trouble::Refused("552 too big".into())));
+        // cut in the middle: it has not left, and trying again is safe
+        let cut = give(slow(Duration::ZERO, None, true), &b"0123456789\r\n".repeat(400_000));
+        assert!(matches!(&cut, Err(why) if why.is_network()), "{cut:?}");
     }
 }
 

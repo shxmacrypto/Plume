@@ -91,16 +91,7 @@ impl App {
             Event::EditBlur => {
                 // a click on another field opens that one; anything else just closes this one
                 if self.field.is_some() {
-                    if matches!(
-                        self.field,
-                        Some(Field::Value(_))
-                            | Some(Field::CustomW)
-                            | Some(Field::CustomH)
-                            | Some(Field::ExportW)
-                            | Some(Field::ExportH)
-                            | Some(Field::CanvasW)
-                            | Some(Field::CanvasH)
-                    ) {
+                    if self.field.as_ref().is_some_and(Field::number) {
                         self.field_enter(cx);
                     } else {
                         self.end_field();
@@ -123,6 +114,10 @@ impl App {
                 let path = line.trim().trim_matches('"').to_string();
                 let p = std::path::PathBuf::from(path);
                 if p.is_file() {
+                    // (a question about changes not saved stays: only its answer opens anything)
+                    if self.dialog.as_ref().is_some_and(|d| !matches!(d, Dialog::Unsaved(_))) {
+                        self.act(Act::CloseDialog, cx);
+                    }
                     if self.editing && crate::wic::is_picture(&p) {
                         self.place_path(&p, cx);
                     } else if crate::wic::ext(&p) == crate::engine::project::EXT && self.ask_unsaved(super::Then::Files(vec![p.clone()])) {
@@ -133,7 +128,19 @@ impl App {
                 }
                 self.win.bring_to_front();
             }
-            Event::Close => self.set.save(),
+            Event::Close => {
+                self.set.save();
+                // nothing left to lose: saved, or left on purpose
+                if !self.dirty || self.closing {
+                    self.keeper.forget();
+                }
+                // (an export going on is written to its end)
+                for j in self.exports.drain(..) {
+                    let _ = j.join();
+                }
+            }
+            Event::EndSession => self.keeper.wait(),
+            Event::Timer(super::KEEP_TIMER) => self.keep_copy(),
             _ => {}
         }
     }
@@ -141,26 +148,36 @@ impl App {
     fn down(&mut self, hit: Option<Hit>, p: Pt, mods: Mods, clicks: u8, cx: &mut Cx) {
         // a field open elsewhere closes (its value kept)
         if self.field.is_some() && !matches!(&hit, Some(Hit::Field(f)) if Some(f) == self.field.as_ref()) {
-            if matches!(
-                self.field,
-                Some(Field::Value(_))
-                    | Some(Field::CustomW)
-                    | Some(Field::CustomH)
-                    | Some(Field::ExportW)
-                    | Some(Field::ExportH)
-                    | Some(Field::CanvasW)
-                    | Some(Field::CanvasH)
-            ) {
+            if self.field.as_ref().is_some_and(Field::number) {
                 self.field_enter(cx);
             } else if !matches!(hit, Some(Hit::FontItem(_))) {
                 self.end_field();
             }
         }
+        // the pipette of the colour picker: the colour under the click, the picker stays open
+        if std::mem::take(&mut self.pipette) && matches!(self.popup, Some(Popup::Colour { .. })) && matches!(hit, Some(Hit::Canvas | Hit::Handle(_))) {
+            let (x, y) = self.to_doc(p);
+            let c = self.renderer.pick(&self.doc, x, y);
+            if c[3] > 0 {
+                self.picker_set(Rgba([c[0], c[1], c[2], 255]));
+            }
+            return;
+        }
         // popups: a click inside works, outside closes them
         if self.popup.is_some() {
-            let inside =
-                matches!(hit, Some(Hit::Popup | Hit::MenuItem(_) | Hit::FontItem(_) | Hit::PickSv | Hit::PickHue | Hit::PickAlpha | Hit::PaletteColour(_)))
-                    || matches!(&hit, Some(Hit::Field(Field::Hex | Field::FontSearch)));
+            let inside = matches!(
+                hit,
+                Some(
+                    Hit::Popup
+                        | Hit::MenuItem(_)
+                        | Hit::FontItem(_)
+                        | Hit::PickSv
+                        | Hit::PickHue
+                        | Hit::PickAlpha
+                        | Hit::PaletteColour(_)
+                        | Hit::Act(Act::Pipette)
+                )
+            ) || matches!(&hit, Some(Hit::Field(Field::Hex | Field::FontSearch)));
             if !inside {
                 self.close_popup();
                 return;
@@ -175,7 +192,16 @@ impl App {
                         | Hit::Seg(..)
                         | Hit::Slider(_)
                         | Hit::Field(_)
-                        | Hit::Act(_)
+                        | Hit::Act(
+                            Act::CloseDialog
+                                | Act::ExportNow
+                                | Act::StartCustom
+                                | Act::SaveAndGo
+                                | Act::Discard
+                                | Act::CopyOpen
+                                | Act::CopyDelete
+                                | Act::Pipette
+                        )
                         | Hit::LangMenu
                         | Hit::Popup
                         | Hit::MenuItem(_)
@@ -203,7 +229,7 @@ impl App {
                 }
                 self.act(a, cx);
             }
-            Hit::Preset(_) | Hit::Template(_) | Hit::Recent(_) => {
+            Hit::Preset(_) | Hit::Template(_) | Hit::Recent(_) | Hit::Kept(_) => {
                 self.home_click(&hit, cx);
             }
             Hit::Tool(t) => self.set_tool(t),
@@ -212,8 +238,8 @@ impl App {
                     self.field_before = Some(self.doc.clone());
                 }
                 let r = self.hits.rect_of(|h| *h == Hit::Slider(sl)).unwrap_or(rect(0.0, 0.0, 1.0, 1.0));
-                // the track is 6 DIP inside the hit area on each side
-                let track = rect(r.x + 6.0, r.y, r.w - 12.0, r.h);
+                // the track is 8 DIP inside the control on each side
+                let track = rect(r.x + 8.0, r.y, r.w - 16.0, r.h);
                 self.drag = Some(Drag::Slider { sl, r: track });
                 self.slider_from_x(sl, track, p.x);
             }
@@ -375,6 +401,11 @@ impl App {
         if self.dialog.is_some() {
             return;
         }
+        if !self.editing {
+            self.home_scroll = (self.home_scroll - dy * 80.0).clamp(0.0, self.home_max);
+            cx.repaint();
+            return;
+        }
         let hit = self.hits.at(p).cloned();
         match hit {
             Some(Hit::Canvas | Hit::Handle(_) | Hit::CropHandle(_)) if self.editing => {
@@ -402,19 +433,26 @@ impl App {
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
         cx.repaint();
         if vk == VK_ESCAPE {
-            if self.popup.is_some() {
+            // (what the hand is doing first: the selection or the crop it is done in stays)
+            if self.drag.is_some() {
+                self.cancel_drag();
+            } else if self.popup.is_some() {
                 self.close_popup();
             } else if self.dialog.is_some() {
-                self.dialog = None;
+                self.act(Act::CloseDialog, cx);
             } else if self.crop.is_some() {
                 self.act(Act::CropCancel, cx);
             } else if self.selection.is_some() {
                 self.selection = None;
-            } else if self.drag.is_some() {
-                self.drag = None;
             } else {
                 self.sel.clear();
             }
+            cx.handled();
+            return;
+        }
+        // the button is down on the canvas or a slider: a key would change the document under the hand, and letting go
+        // would then keep something else than what is seen
+        if self.drag.is_some() {
             cx.handled();
             return;
         }
@@ -444,7 +482,8 @@ impl App {
                     Some(Dialog::Export { .. }) => self.act(Act::ExportNow, cx),
                     Some(Dialog::Custom { .. } | Dialog::Canvas { .. }) => self.act(Act::StartCustom, cx),
                     Some(Dialog::Unsaved(_)) => self.act(Act::SaveAndGo, cx),
-                    _ => self.dialog = None,
+                    Some(Dialog::Recover(_)) => self.act(Act::CopyOpen, cx),
+                    _ => self.act(Act::CloseDialog, cx),
                 }
             }
             return;
@@ -625,6 +664,7 @@ impl App {
             self.win.edit_hide();
         }
         self.popup = None;
+        self.pipette = false;
     }
 
     // ----- the edit box -----
@@ -646,6 +686,7 @@ impl App {
                 let (v, ..) = self.slider_get(*sl);
                 if matches!(sl, Sl::TextLine | Sl::Adj(9)) { format!("{v:.2}") } else { format!("{}", v.round()) }
             }
+            Field::Geo(k) => self.geo_get(*k).map(|v| format!("{}", v.round())).unwrap_or_default(),
             Field::FontSearch => match &self.popup {
                 Some(Popup::Fonts { filter, .. }) => filter.clone(),
                 _ => String::new(),
@@ -671,12 +712,12 @@ impl App {
         };
         let _ = c;
         let multi = self.field_is_multiline();
-        let inner = if matches!(f, Field::Value(_)) {
-            r.inset_xy(4.0, 1.0)
-        } else if multi {
-            r.inset_xy(10.0, 8.0)
-        } else {
-            r.inset_xy(10.0, 7.0)
+        let inner = match f {
+            _ if multi => r.inset_xy(10.0, 8.0),
+            Field::Value(_) => r.inset_xy(6.0, 1.0),
+            // after its letter
+            Field::Geo(_) => rect(r.x + 24.0, r.y + 3.0, r.w - 30.0, r.h - 6.0),
+            _ => r.inset_xy(10.0, ((r.h - 20.0) / 2.0).max(1.0)),
         };
         if self.win.edit_visible() {
             self.win.edit_place(inner);
@@ -684,11 +725,11 @@ impl App {
         }
         let text = self.field_text(&f);
         let p = self.pal.clone();
-        let bg = if matches!(f, Field::Value(_)) {
-            p.fill.over(p.side)
-        } else {
-            p.fill.over(if self.dialog.is_some() || self.popup.is_some() { p.solid } else { p.side })
-        };
+        let bg = p.fill.over(match f {
+            _ if self.dialog.is_some() || self.popup.is_some() => p.solid,
+            Field::Geo(_) | Field::Value(Sl::BrushSize | Sl::BrushHard | Sl::BrushOpacity | Sl::FillTol | Sl::CutoutTol | Sl::Straighten) => p.bg,
+            _ => p.side,
+        });
         let len = text.encode_utf16().count();
         let style = plume_ui::EditStyle {
             fg: p.t1,
@@ -766,6 +807,11 @@ impl App {
                         self.field_before = Some(self.doc.clone());
                     }
                     self.slider_set(sl, v);
+                }
+            }
+            Field::Geo(k) => {
+                if let Some(v) = num {
+                    self.geo_set(k, v);
                 }
             }
             Field::CustomW | Field::CustomH | Field::ExportW | Field::ExportH | Field::CanvasW | Field::CanvasH => {

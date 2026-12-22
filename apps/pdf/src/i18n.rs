@@ -1,5 +1,5 @@
-//! English and French. The interface is written in English; `tr` gives the French when Plume speaks French
-//! (Plume's choice, otherwise Windows').
+//! The interface is written in English; `tr` gives the French when Plume speaks French (Plume's choice, otherwise
+//! Windows'), and the nine other languages of Plume from the generated `i18n_more`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -151,7 +151,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Clear" => "Effacer",
         "Sign here with the mouse or a pen" => "Signez ici avec la souris ou un stylet",
         "Cancel" => "Annuler",
-        "Settings" => "Paramètres",
+        "Settings" => "Réglages",
         "Appearance" => "Apparence",
         "Theme" => "Thème",
         "System" => "Système",
@@ -177,6 +177,68 @@ fn fr(en: &str) -> Option<&'static str> {
         "Default apps…" => "Applications par défaut…",
         "Nothing leaves your computer." => "Rien ne quitte votre ordinateur.",
         "Other value…" => "Autre valeur…",
+        "Move" => "Déplacer",
+        "Select" => "Sélectionner",
+        "Highlight" => "Surligner",
+        "Draw" => "Dessiner",
+        "Sign" => "Signer",
+        "Move around the pages" => "Se déplacer dans les pages",
+        "Drag over text to select it, then copy it" => "Glissez sur le texte pour le sélectionner, puis copiez-le",
+        "Copy" => "Copier",
+        "Text copied" => "Texte copié",
+        "Undo" => "Annuler la dernière action",
+        "Redo" => "Rétablir",
+        "Save" => "Enregistrer",
+        "Yellow" => "Jaune",
+        "Green" => "Vert",
+        "Blue" => "Bleu",
+        "Pink" => "Rose",
+        "Black" => "Noir",
+        "Red" => "Rouge",
+        "Thin" => "Fin",
+        "Underline" => "Souligner",
+        "Strike out" => "Barrer",
+        "Medium" => "Moyen",
+        "Thick" => "Épais",
+        "Text size" => "Taille du texte",
+        "Page {n}" => "Page {n}",
+        "Previous page" => "Page précédente",
+        "Next page" => "Page suivante",
+        "Zoom in" => "Agrandir",
+        "Zoom out" => "Réduire",
+        "Actual size" => "Taille réelle",
+        "Go to a page" => "Aller à une page",
+        "Pages and outline" => "Pages et sommaire",
+        "Close the tab" => "Fermer l'onglet",
+        "Save the changes?" => "Enregistrer les modifications ?",
+        "“{name}” has changes that are not saved. Saving writes them in the file itself." => {
+            "« {name} » a des modifications non enregistrées. Enregistrer les écrit dans le fichier lui-même."
+        }
+        "This annotation can't be changed." => "Cette annotation ne peut pas être modifiée.",
+        "The password will be removed when you save." => "Le mot de passe sera retiré à l'enregistrement.",
+        "The password will be set when you save." => "Le mot de passe sera mis à l'enregistrement.",
+        "This password can't be used. Try letters, digits and signs of your keyboard." => {
+            "Ce mot de passe ne peut pas servir. Essayez des lettres, des chiffres et des signes de votre clavier."
+        }
+        "{n} pages sent to the printer. Not printed: {pages}." => "{n} pages envoyées à l'imprimante. Non imprimées : {pages}.",
+        "Password…" => "Mot de passe…",
+        "“{name}” was changed by another program since you opened it. Replacing it loses those changes. You can save a copy instead." => {
+            "« {name} » a été modifié par un autre programme depuis son ouverture. Le remplacer perd ces modifications. Vous pouvez plutôt enregistrer une copie."
+        }
+        "The author limited what can be done with “{name}”. Enter the author's password to change that." => {
+            "L'auteur a limité ce qu'on peut faire de « {name} ». Entrez le mot de passe de l'auteur pour changer cela."
+        }
+        "The two passwords were not the same. Choose the password again." => "Les deux mots de passe n'étaient pas les mêmes. Choisissez-le à nouveau.",
+        "Choose the password asked for each time “{name}” is opened. Nobody can find it again if it is forgotten. It is set when you save." => {
+            "Choisissez le mot de passe demandé à chaque ouverture de « {name} ». Personne ne peut le retrouver s'il est oublié. Il est mis à l'enregistrement."
+        }
+        "Type the same password again." => "Tapez encore une fois le même mot de passe.",
+        "Set the password" => "Mettre le mot de passe",
+        "Continue" => "Continuer",
+        "Password of the file" => "Mot de passe du fichier",
+        "Remove the password" => "Retirer le mot de passe",
+        "Turn pages to fill the paper" => "Tourner les pages pour remplir la feuille",
+        "When printing, a wide page is laid along the length of the paper." => "À l'impression, une page large est placée dans la longueur de la feuille.",
         _ => return None,
     })
 }
@@ -196,7 +258,7 @@ mod tests {
     fn every_text_has_its_french() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut missing = Vec::new();
-        let mut files = vec![dir.join("ui").join("mod.rs"), dir.join("ui").join("paint.rs"), dir.join("ui").join("settings_view.rs")];
+        let mut files = vec![dir.join("ui").join("mod.rs"), dir.join("ui").join("paint.rs"), dir.join("ui").join("settings_view.rs"), dir.join("annots.rs")];
         files.retain(|f| f.exists());
         for f in files {
             let src = std::fs::read_to_string(&f).unwrap();

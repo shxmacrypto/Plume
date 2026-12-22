@@ -4,11 +4,13 @@
 //   plume-media.exe --register-open-with    offers Plume Media in Windows' "Open with" menu (current user)
 //   plume-media.exe --unregister-open-with  removes it
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(feature = "test-hook", recursion_limit = "256")]
 
 mod exif_info;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
+mod files;
 mod image;
 mod library;
 mod openwith;
@@ -39,7 +41,12 @@ pub fn system_dark() -> bool {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    // (a file given by a relative name: seen from here, not from the folder of a window already open)
+    let whole = |a: String| match std::path::absolute(&a) {
+        Ok(p) if !a.starts_with("--") && p.is_file() => p.to_string_lossy().to_string(),
+        _ => a,
+    };
+    let raw: Vec<String> = std::env::args_os().skip(1).map(|a| whole(a.to_string_lossy().to_string())).collect();
     // --register-defaults / --unregister-defaults: Windows default app (run by Plume Suite and the installer)
     if let Some(code) = plume_defaults::switch(&plume_defaults::MEDIA, &raw) {
         std::process::exit(code);
@@ -106,6 +113,7 @@ fn main() {
                 Some(f) => app.open_file(f, early, cx),
                 None => app.rescan(),
             }
+            app.pool.run((), image::remove_old_thumbs);
             cx.timer(ui::TICK, Some(200));
         }
     });

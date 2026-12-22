@@ -161,6 +161,302 @@ pub fn strings(fr: bool) -> &'static Strings {
     if fr { &FR } else { &EN }
 }
 
+/// A text that is not in `Strings` (whose other languages are generated): it carries its eleven languages itself, the nine
+/// after English and French in the order of plume-ui's list (Español, Deutsch, Italiano, Português, Nederlands, Polski,
+/// Türkçe, 日本語, 简体中文).
+fn each(en: &'static str, fr: &'static str, more: [&'static str; 9]) -> &'static str {
+    match plume_ui::lang::more() {
+        Some(l) => more.get((l as usize).wrapping_sub(2)).copied().unwrap_or(en),
+        None if french() => fr,
+        None => en,
+    }
+}
+
+/// The three steps to connect: what to do, and a word on it ({site}: the page to open).
+pub fn steps() -> [(&'static str, &'static str); 3] {
+    [
+        (
+            each(
+                "Scan the code",
+                "Scannez le code",
+                [
+                    "Escanea el código",
+                    "Code scannen",
+                    "Scansiona il codice",
+                    "Leia o código",
+                    "Scan de code",
+                    "Zeskanuj kod",
+                    "Kodu tarayın",
+                    "コードを読み取る",
+                    "扫描二维码",
+                ],
+            ),
+            each(
+                "With the phone's camera. Or open {site}.",
+                "Avec l'appareil photo du téléphone. Ou ouvrez {site}.",
+                [
+                    "Con la cámara del teléfono. O abre {site}.",
+                    "Mit der Kamera des Handys. Oder {site} öffnen.",
+                    "Con la fotocamera del telefono. Oppure apri {site}.",
+                    "Com a câmera do celular. Ou abra {site}.",
+                    "Met de camera van de telefoon. Of open {site}.",
+                    "Aparatem telefonu. Albo otwórz {site}.",
+                    "Telefonun kamerasıyla. Ya da {site} adresini açın.",
+                    "スマートフォンのカメラで。または {site} を開きます。",
+                    "用手机相机扫描，或打开 {site}。",
+                ],
+            ),
+        ),
+        (
+            each(
+                "Type the ID and the code",
+                "Tapez l'ID et le code",
+                [
+                    "Escribe el ID y el código",
+                    "ID und Code eingeben",
+                    "Scrivi l'ID e il codice",
+                    "Digite o ID e o código",
+                    "Typ de ID en de code",
+                    "Wpisz identyfikator i kod",
+                    "Kimliği ve kodu yazın",
+                    "IDとコードを入力",
+                    "输入 ID 和验证码",
+                ],
+            ),
+            each(
+                "Not needed when the code was scanned.",
+                "Inutile si le code a été scanné.",
+                [
+                    "No hace falta si escaneaste el código.",
+                    "Nicht nötig, wenn der Code gescannt wurde.",
+                    "Non serve se hai scansionato il codice.",
+                    "Não é preciso se o código foi lido.",
+                    "Niet nodig als de code is gescand.",
+                    "Zbędne, jeśli kod został zeskanowany.",
+                    "Kod tarandıysa gerekmez.",
+                    "コードを読み取った場合は不要です。",
+                    "已扫描二维码则无需输入。",
+                ],
+            ),
+        ),
+        (
+            each(
+                "Allow it on this PC",
+                "Acceptez sur ce PC",
+                [
+                    "Permítelo en este PC",
+                    "Auf diesem PC zulassen",
+                    "Consenti su questo PC",
+                    "Permita neste PC",
+                    "Sta het toe op deze pc",
+                    "Zezwól na tym komputerze",
+                    "Bu bilgisayarda izin verin",
+                    "このPCで許可する",
+                    "在这台电脑上允许",
+                ],
+            ),
+            each(
+                "Nobody sees the screen before you accept.",
+                "Personne ne voit l'écran avant votre accord.",
+                [
+                    "Nadie ve la pantalla antes de que aceptes.",
+                    "Niemand sieht den Bildschirm, bevor Sie zustimmen.",
+                    "Nessuno vede lo schermo prima del tuo sì.",
+                    "Ninguém vê a tela antes de você aceitar.",
+                    "Niemand ziet het scherm voor je akkoord gaat.",
+                    "Nikt nie zobaczy ekranu przed twoją zgodą.",
+                    "Siz kabul etmeden kimse ekranı görmez.",
+                    "許可するまで画面は誰にも見えません。",
+                    "在你同意之前，没有人能看到屏幕。",
+                ],
+            ),
+        ),
+    ]
+}
+
+pub fn how_to() -> &'static str {
+    each(
+        "How to connect",
+        "Comment se connecter",
+        [
+            "Cómo conectarse",
+            "So verbinden Sie sich",
+            "Come collegarsi",
+            "Como conectar",
+            "Zo maak je verbinding",
+            "Jak się połączyć",
+            "Nasıl bağlanılır",
+            "接続方法",
+            "如何连接",
+        ],
+    )
+}
+
+pub fn copy_link() -> &'static str {
+    each(
+        "Copy the link",
+        "Copier le lien",
+        [
+            "Copiar el enlace",
+            "Link kopieren",
+            "Copia il link",
+            "Copiar o link",
+            "Link kopiëren",
+            "Kopiuj link",
+            "Bağlantıyı kopyala",
+            "リンクをコピー",
+            "复制链接",
+        ],
+    )
+}
+
+pub fn copy_link_sub() -> &'static str {
+    each(
+        "The ID and the code in one link, for your own device.",
+        "L'ID et le code dans un seul lien, pour votre appareil.",
+        [
+            "El ID y el código en un enlace, para tu dispositivo.",
+            "ID und Code in einem Link, für Ihr eigenes Gerät.",
+            "ID e codice in un solo link, per il tuo dispositivo.",
+            "O ID e o código em um link, para o seu aparelho.",
+            "De ID en de code in één link, voor je eigen apparaat.",
+            "Identyfikator i kod w jednym linku, na twoje urządzenie.",
+            "Kimlik ve kod tek bağlantıda, kendi cihazınız için.",
+            "IDとコードを1つのリンクに。自分の端末用です。",
+            "ID 和验证码合为一个链接，供你自己的设备使用。",
+        ],
+    )
+}
+
+pub fn last_connections() -> &'static str {
+    each(
+        "Last connections",
+        "Dernières connexions",
+        [
+            "Últimas conexiones",
+            "Letzte Verbindungen",
+            "Ultime connessioni",
+            "Últimas conexões",
+            "Laatste verbindingen",
+            "Ostatnie połączenia",
+            "Son bağlantılar",
+            "最近の接続",
+            "最近的连接",
+        ],
+    )
+}
+
+/// The switch that lets a connected device use the clipboard without this PC asking.
+pub fn clip() -> &'static str {
+    each(
+        "Share the clipboard",
+        "Partager le presse-papiers",
+        [
+            "Compartir el portapapeles",
+            "Zwischenablage teilen",
+            "Condividi gli appunti",
+            "Compartilhar a área de transferência",
+            "Klembord delen",
+            "Wspólny schowek",
+            "Panoyu paylaş",
+            "クリップボードを共有",
+            "共享剪贴板",
+        ],
+    )
+}
+
+pub fn clip_sub() -> &'static str {
+    each(
+        "The connected device can read and replace the copied text. Off: this PC asks first.",
+        "L'appareil connecté peut lire et remplacer le texte copié. Désactivé : ce PC demande d'abord.",
+        [
+            "El dispositivo conectado puede leer y reemplazar el texto copiado. Desactivado: este PC pregunta antes.",
+            "Das verbundene Gerät kann den kopierten Text lesen und ersetzen. Aus: Dieser PC fragt zuerst.",
+            "Il dispositivo collegato può leggere e sostituire il testo copiato. Disattivato: prima chiede questo PC.",
+            "O aparelho conectado pode ler e trocar o texto copiado. Desativado: este PC pergunta antes.",
+            "Het verbonden apparaat kan de gekopieerde tekst lezen en vervangen. Uit: deze pc vraagt het eerst.",
+            "Połączone urządzenie może czytać i zastępować skopiowany tekst. Wyłączone: ten komputer najpierw pyta.",
+            "Bağlı cihaz kopyalanan metni okuyup değiştirebilir. Kapalı: önce bu bilgisayar sorar.",
+            "接続中の端末がコピーした文字を読み書きできます。オフの場合は、先にこのPCで確認します。",
+            "已连接的设备可以读取和替换复制的文字。关闭时，这台电脑会先询问。",
+        ],
+    )
+}
+
+/// The question to the person at the PC ({name}: the connected device).
+pub fn clip_ask() -> &'static str {
+    each(
+        "{name} wants to use this PC's clipboard",
+        "{name} veut utiliser le presse-papiers de ce PC",
+        [
+            "{name} quiere usar el portapapeles de este PC",
+            "{name} möchte die Zwischenablage dieses PCs verwenden",
+            "{name} vuole usare gli appunti di questo PC",
+            "{name} quer usar a área de transferência deste PC",
+            "{name} wil het klembord van deze pc gebruiken",
+            "{name} chce użyć schowka tego komputera",
+            "{name} bu bilgisayarın panosunu kullanmak istiyor",
+            "{name} がこのPCのクリップボードを使おうとしています",
+            "{name} 想使用这台电脑的剪贴板",
+        ],
+    )
+}
+
+pub fn clip_ask_sub() -> &'static str {
+    each(
+        "It can then read the text you copy here and put its own in its place, until this session ends.",
+        "Il pourra lire le texte que vous copiez ici et mettre le sien à la place, jusqu'à la fin de cette session.",
+        [
+            "Podrá leer el texto que copies aquí y poner el suyo en su lugar, hasta que termine esta sesión.",
+            "Es kann dann bis zum Ende dieser Sitzung den hier kopierten Text lesen und durch eigenen ersetzen.",
+            "Potrà leggere il testo che copi qui e mettere il suo al suo posto, fino alla fine di questa sessione.",
+            "Ele poderá ler o texto que você copiar aqui e pôr o dele no lugar, até o fim desta sessão.",
+            "Het kan dan de tekst lezen die je hier kopieert en die vervangen, tot het einde van deze sessie.",
+            "Będzie mogło czytać skopiowany tu tekst i wstawiać własny, do końca tej sesji.",
+            "Bu oturum bitene kadar burada kopyaladığınız metni okuyabilir ve yerine kendi metnini koyabilir.",
+            "このセッションが終わるまで、ここでコピーした文字を読み取り、別の文字に置き換えられます。",
+            "在本次会话结束前，它可以读取你在这里复制的文字，并换成它自己的文字。",
+        ],
+    )
+}
+
+/// The link was cut ({name}: the device, {time}: how long it may still come back by itself).
+pub fn away() -> &'static str {
+    each(
+        "{name} lost the connection. It can come back by itself for {time}.",
+        "{name} a perdu la connexion. Il peut revenir de lui-même pendant {time}.",
+        [
+            "{name} perdió la conexión. Puede volver por sí solo durante {time}.",
+            "{name} hat die Verbindung verloren. Es kann noch {time} lang von selbst zurückkommen.",
+            "{name} ha perso la connessione. Può tornare da solo per {time}.",
+            "{name} perdeu a conexão. Pode voltar sozinho por {time}.",
+            "{name} is de verbinding kwijt. Het kan nog {time} vanzelf terugkomen.",
+            "{name}: utracono połączenie. Może wrócić samo jeszcze przez {time}.",
+            "{name} bağlantıyı kaybetti. {time} içinde kendiliğinden geri dönebilir.",
+            "{name} の接続が切れました。あと {time} は自動で再接続できます。",
+            "{name} 的连接已断开。它还可以在 {time} 内自动恢复。",
+        ],
+    )
+}
+
+pub fn not_saved() -> &'static str {
+    each(
+        "The settings could not be written to the disk. Plume Viewer will try again.",
+        "Les réglages n'ont pas pu être écrits sur le disque. Plume Viewer réessaiera.",
+        [
+            "No se pudieron escribir los ajustes en el disco. Plume Viewer volverá a intentarlo.",
+            "Die Einstellungen konnten nicht gespeichert werden. Plume Viewer versucht es erneut.",
+            "Non è stato possibile scrivere le impostazioni sul disco. Plume Viewer riproverà.",
+            "Não foi possível gravar os ajustes no disco. O Plume Viewer tentará de novo.",
+            "De instellingen konden niet op de schijf worden gezet. Plume Viewer probeert het opnieuw.",
+            "Nie udało się zapisać ustawień na dysku. Plume Viewer spróbuje ponownie.",
+            "Ayarlar diske yazılamadı. Plume Viewer yeniden deneyecek.",
+            "設定をディスクに書き込めませんでした。Plume Viewer がもう一度試します。",
+            "无法将设置写入磁盘。Plume Viewer 会再试一次。",
+        ],
+    )
+}
+
 /// Replaces {name}, {id}, {site}.
 pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String {
     let mut out = s.to_string();

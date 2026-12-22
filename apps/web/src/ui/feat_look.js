@@ -16,7 +16,7 @@ Object.assign(TXT.en, {
 });
 Object.assign(TXT.fr, {
   'w.clock': 'Horloge', 'w.weather': 'Météo', 'w.todo': 'Liste de tâches', 'w.freq': 'Sites les plus visités', 'w.up': 'Monter', 'w.down': 'Descendre',
-  'wx.setCity': 'Ajoutez votre ville dans Paramètres › Apparence pour voir la météo.', 'wx.loading': 'Chargement de la météo…', 'wx.noCity': 'Ville introuvable. Vérifiez son nom dans Paramètres › Apparence.',
+  'wx.setCity': 'Ajoutez votre ville dans Réglages › Apparence pour voir la météo.', 'wx.loading': 'Chargement de la météo…', 'wx.noCity': 'Ville introuvable. Vérifiez son nom dans Réglages › Apparence.',
   'wx.err': 'Météo indisponible (pas de connexion ?)', 'wx.c0': 'Ciel dégagé', 'wx.c1': 'Plutôt dégagé', 'wx.c2': 'Partiellement nuageux', 'wx.c3': 'Couvert', 'wx.fog': 'Brouillard', 'wx.drizzle': 'Bruine',
   'wx.rain': 'Pluie', 'wx.snow': 'Neige', 'wx.showers': 'Averses', 'wx.storm': 'Orage',
   'td.title': 'À faire', 'td.ph': 'Ajoutez une tâche puis Entrée', 'td.clear': 'Retirer les tâches faites', 'td.del': 'Supprimer la tâche', 'td.empty': 'Rien à faire. Parfait.',
@@ -76,7 +76,7 @@ $('q').addEventListener('blur', () => { setTimeout(() => { if (LOOK.peek && !mod
 // un menu se ferme pendant que la barre est montrée : elle reste au-dessus de la page
 const lookSetMode0 = setMode;
 setMode = function (m, f) { const r = lookSetMode0(m, f); if (!m && LOOK.peek) send('ov', { v: true }); return r; };
-FX.menu.push(() => (C().zen && C().zen !== 'off' ? row('zen-toggle', t('zn.menu'), S.zen ? true : C().zenKey || '') : '') + row('fullscreen', t('fs.menu'), S.fs ? true : 'F11'));
+FX.menu.push(() => (C().zen && C().zen !== 'off' ? row('zen-toggle', t('zn.menu'), S.zen ? true : C().zenKey || '') : '')); // (le plein écran est à côté du zoom)
 FX.act['zen-toggle'] = () => send('zen-toggle');
 FX.act.fullscreen = () => send('fullscreen');
 FX.pal.push(['zen', () => C().zenKey, () => send('zen-toggle'), () => C().zen && C().zen !== 'off'], ['fs', 'F11', () => send('fullscreen')]);
@@ -85,8 +85,6 @@ FX.pal.push(['zen', () => C().zenKey, () => send('zen-toggle'), () => C().zen &&
 const WIDGETS = ['clock', 'weather', 'todo', 'freq'];
 const wList = () => (Array.isArray(C().widgets) ? C().widgets : []).filter((w, i, a) => WIDGETS.includes(w) && a.indexOf(w) === i);
 const homeLive = () => isBlank() && (!mode || mode === 'omni');
-// « sites les plus visités » : affichés seulement si le widget est ajouté
-window.homeFreq = (o) => (wList().includes('freq') ? o.freq : '');
 const W_RENDER = {};
 
 // horloge : mise à jour toutes les 15 s tant qu'elle est affichée
@@ -98,12 +96,11 @@ const clockNow = () => {
 const clockTick = () => {
   const el = $('wct');
   if (!el) { clearInterval(LOOK.clockT); LOOK.clockT = 0; return; }
-  const [tm, dt] = clockNow(); el.textContent = tm; $('wcd').textContent = dt;
+  const [tm, dt] = clockNow(); el.textContent = tm; if ($('wcd')) $('wcd').textContent = dt;
 };
 W_RENDER.clock = () => {
   if (!LOOK.clockT) LOOK.clockT = setInterval(clockTick, 15000);
-  const [tm, dt] = clockNow();
-  return `<div class="wcard wclock"><b id="wct">${esc(tm)}</b><span id="wcd">${esc(dt)}</span></div>`;
+  return `<div class="hclock"><b id="wct">${esc(clockNow()[0])}</b></div>`; // la date est sous le salut (feat_home.js)
 };
 
 // météo : Plume la garde 30 min ; l'interface la redemande au plus une fois par minute
@@ -122,13 +119,13 @@ const wxKind = (c) => (c === 0 || c === 1 ? ['c' + c, 'sun'] : c === 2 ? ['c2', 
     : c >= 80 && c <= 82 ? ['showers', 'rain'] : c >= 95 ? ['storm', 'storm'] : ['c3', 'cloud']);
 const wxUnit = () => (/^en-(US|LR)|^my/i.test(navigator.language || '') ? 'f' : 'c');
 W_RENDER.weather = () => {
-  if (!(C().wCity || '').trim()) return `<button class="wcard wwx wmsg" data-f="wx-set">${t('wx.setCity')}</button>`;
+  if (!(C().wCity || '').trim()) return `<button class="hwx msg" data-f="wx-set">${t('wx.setCity')}</button>`;
   if (Date.now() - WX.at > 60000) { WX.at = Date.now(); send('wx', { u: wxUnit() }); }
   const d = WX.d;
-  if (!d) return `<div class="wcard wwx wmsg">${t('wx.loading')}</div>`;
-  if (d.err) return `<button class="wcard wwx wmsg" data-f="wx-set">${t(d.err === 'city' ? 'wx.noCity' : 'wx.err')}</button>`;
+  if (!d) return `<div class="hwx msg">${t('wx.loading')}</div>`;
+  if (d.err) return `<button class="hwx msg" data-f="wx-set">${t(d.err === 'city' ? 'wx.noCity' : 'wx.err')}</button>`;
   const [k, ic] = wxKind(+d.code), icon2 = ic === 'sun' && !d.day ? 'moon' : ic, n = (v) => Math.round(+v);
-  return `<div class="wcard wwx"><span class="wxi">${svg(WX_I[icon2], 24)}</span><div class="wxt"><b>${n(d.t)}°</b><span>${esc(d.city || '')} · ${t('wx.' + k)}</span><small>${n(d.max)}° / ${n(d.min)}°</small></div></div>`;
+  return `<div class="hwx">${svg(WX_I[icon2], 24)}<b>${n(d.t)}°</b><span>${t('wx.' + k)} · ${n(d.max)}° / ${n(d.min)}°<small>${esc(d.city || '')}</small></span></div>`;
 };
 window.wxRes = (d) => { WX.d = d; if (homeLive()) renderPanel(); };
 FX.click['wx-set'] = () => { SET.sec = 'look'; setMode('set'); };
@@ -138,7 +135,7 @@ const TODO = { l: null };
 W_RENDER.todo = () => {
   if (TODO.l === null) { TODO.l = []; send('todo-get'); }
   const done = TODO.l.some((x) => x.d);
-  return `<div class="wcard wtodo"><div class="wth"><span>${t('td.title')}</span>${done ? `<button class="mini" data-f="td-clear">${t('td.clear')}</button>` : ''}</div>`
+  return `<div class="wtodo"><div class="wth"><span>${t('td.title')}</span>${done ? `<button class="mini" data-f="td-clear">${t('td.clear')}</button>` : ''}</div>`
     + `<ul>${TODO.l.map((x, i) => `<li class="${x.d ? 'done' : ''}"><button class="tdc" data-f="td-tog" data-i="${i}" role="checkbox" aria-checked="${!!x.d}" aria-label="${esc(x.t)}">${x.d ? I.check : ''}</button><span>${esc(x.t)}</span><button class="tdx icb" data-f="td-del" data-i="${i}" aria-label="${esc(t('td.del'))}">${I.x}</button></li>`).join('') || `<li class="empty2">${t('td.empty')}</li>`}</ul>`
     + `<form class="tdf" id="tdf"><input class="inp" id="tdi" maxlength="200" placeholder="${esc(t('td.ph'))}" aria-label="${esc(t('td.ph'))}" autocomplete="off"></form></div>`;
 };
@@ -159,16 +156,12 @@ FX.click['td-tog'] = (el) => send('todo-tog', { i: +el.dataset.i });
 FX.click['td-del'] = (el) => send('todo-del', { i: +el.dataset.i });
 FX.click['td-clear'] = () => send('todo-clear');
 
-FX.home.unshift((x) => {
-  let h = '';
-  const l = wList().filter((w) => w !== 'freq');
-  if (l.length && !x.p) h += `<div class="wrow">${l.map((w) => W_RENDER[w]()).join('')}</div>`;
-  if (C().ntpBg === 'daily' && S.daily && S.daily.credit) {
-    const cr = esc(S.daily.credit);
-    h += S.daily.link ? `<button class="ntpcredit" data-u="${esc(S.daily.link)}" title="${cr}">${cr}</button>` : `<p class="ntpcredit">${cr}</p>`;
-  }
-  return h;
-});
+// image du jour : son auteur, en bas de la page
+const ntpCredit = () => {
+  if (C().ntpBg !== 'daily' || !S.daily || !S.daily.credit) return '';
+  const cr = esc(S.daily.credit);
+  return S.daily.link ? `<button class="ntpcredit" data-u="${esc(S.daily.link)}" title="${cr}">${cr}</button>` : `<p class="ntpcredit">${cr}</p>`;
+};
 
 // réglages : ajouter, retirer et réordonner les widgets
 const W_I = { up: svg('<path d="M4 10l4-4 4 4"/>'), down: svg('<path d="M4 6l4 4 4-4"/>') };
@@ -187,6 +180,12 @@ FX.click['w-mv'] = (el) => {
   if (i < 0 || j < 0 || j >= l.length) return;
   [l[i], l[j]] = [l[j], l[i]];
   send('set', { k: 'widgets', v: l });
+};
+
+// sites fréquents masqués depuis la nouvelle page : la ligne n'apparaît que s'il y en a
+SPECIAL.freqHide = () => {
+  const l = C().freqHide || [];
+  return l.length ? `<div class="chips">${l.map((h) => `<span class="chip">${esc(h)}<button data-schip="freqHide" data-h="${esc(h)}" aria-label="${esc(t('b.remove'))} ${esc(h)}">${I.x}</button></span>`).join('')}</div>` : '';
 };
 
 /* ---------- #27 Image personnelle ---------- */

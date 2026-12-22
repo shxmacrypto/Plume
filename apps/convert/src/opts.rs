@@ -89,10 +89,57 @@ impl Preset {
         }
     }
 
+    /// Can this preset make something of such a file? (What the file really holds is only known once it is read; a kind
+    /// this program does not know is never refused here.)
+    pub fn fits(self, m: Media) -> bool {
+        match m {
+            Media::Picture => matches!(self, Preset::Images | Preset::Gif),
+            Media::Sound => matches!(self, Preset::Audio | Preset::Trim | Preset::Custom),
+            Media::Video => self != Preset::Images,
+            Media::Other => true,
+        }
+    }
+
+    /// The preset proposed for a file of this kind, when the one chosen makes nothing of it.
+    pub fn for_media(m: Media) -> Preset {
+        match m {
+            Media::Picture => Preset::Images,
+            Media::Sound => Preset::Audio,
+            Media::Video | Media::Other => Preset::Phone,
+        }
+    }
+
     /// True when the result is a picture made by WIC (not FFmpeg).
     pub fn is_image(self) -> bool {
         self == Preset::Images
     }
+}
+
+/// What a file is, from its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Media {
+    Picture,
+    Sound,
+    Video,
+    /// An animated GIF (a video as well as a picture), or a kind this program does not know.
+    Other,
+}
+
+pub fn media(p: &std::path::Path) -> Media {
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if crate::ffmpeg::is_picture(p) {
+        return Media::Picture;
+    }
+    match ext.as_str() {
+        "mp3" | "m4a" | "aac" | "wav" | "flac" | "ogg" | "oga" | "opus" | "wma" | "aiff" | "aif" | "alac" | "amr" => Media::Sound,
+        "mp4" | "m4v" | "mkv" | "mov" | "webm" | "avi" | "wmv" | "flv" | "mpg" | "mpeg" | "ts" | "mts" | "m2ts" | "3gp" | "ogv" | "vob" => Media::Video,
+        _ => Media::Other,
+    }
+}
+
+/// A video, a sound or a picture, from its name: what is taken of a folder.
+pub fn known(p: &std::path::Path) -> bool {
+    media(p) != Media::Other || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,6 +271,21 @@ mod tests {
             assert_eq!(Preset::from_key(p.key()), Some(p));
         }
         assert_eq!(Preset::from_key("nope"), None);
+    }
+
+    #[test]
+    fn presets_that_fit_a_file() {
+        let of = |name: &str| media(std::path::Path::new(name));
+        assert_eq!([of("a.JPG"), of("b.flac"), of("c.mkv"), of("d.gif"), of("e.xyz"), of("f")].map(|m| m as u8), [0, 1, 2, 3, 3, 3]);
+        let list = |m: Media| Preset::ALL.into_iter().filter(|p| p.fits(m)).map(Preset::key).collect::<Vec<_>>();
+        assert_eq!(list(Media::Picture), ["gif", "images"]);
+        assert_eq!(list(Media::Sound), ["audio", "trim", "custom"]);
+        assert_eq!(list(Media::Video).len(), Preset::ALL.len() - 1);
+        assert_eq!(list(Media::Other).len(), Preset::ALL.len());
+        // what is proposed always fits
+        for m in [Media::Picture, Media::Sound, Media::Video, Media::Other] {
+            assert!(Preset::for_media(m).fits(m), "{m:?}");
+        }
     }
 
     #[test]

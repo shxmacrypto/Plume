@@ -4,7 +4,7 @@ These scenarios drive the real Plume FEx window and check what it does: browsing
 refresh, renaming, the Explorer context menu, copy and paste, drag and drop targets, archives (with and without
 a password), instant search and its whole syntax, the filter button and the export, the index following the
 disk and leaving memory when idle, folder sizes, column widths, the maximise button as Windows sees it, the
-Windows integration, servers over SFTP, and the single-window handoff. 220 checks in 14 scenarios.
+Windows integration, servers over SFTP, and the single-window handoff. One `test_*.py` script per scenario; `run.py` runs them all.
 
 They never use the real mouse or keyboard. A test build of Plume FEx (Cargo feature `test-hook`) listens on
 `127.0.0.1` when `PLUME_FEX_TEST_PORT` is set, and the scripts send it events and read back its state. In that

@@ -459,9 +459,8 @@ impl App {
         if k > 0.0 {
             draw::layer(c, rect(0.0, 0.0, 200.0, 64.0), k, |c| {
                 c.fill_round(rect(12.0, 10.0, 90.0, 44.0), 22.0, Color::hex(0).fade(0.42));
-                self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::Stage, white);
-                let ink = if self.set.stage_one { white } else { white.fade(0.66) };
-                self.icon_btn(c, &ic::LYRICS, rect(60.0, 14.0, 36.0, 36.0), Hit::StageStyle, ink);
+                self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::Stage, false);
+                self.icon_btn(c, &ic::LYRICS, rect(60.0, 14.0, 36.0, 36.0), Hit::StageStyle, self.set.stage_one);
             });
             if let Some(t) = self.current().cloned() {
                 if t.artist.is_empty() {

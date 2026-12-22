@@ -3,15 +3,20 @@
 //! thread, each session on its own; they report here through the window's sender.
 
 use crate::{
+    clip::{self, Copied},
     crypto,
     gate::{self, Action, Gate, Mode, Ready, Secrets},
-    i18n::{Strings, fill},
+    i18n::{self, Strings, fill},
     relay::{self, FromRelay, Relay},
     rtc::{self, SessionEvent},
-    store::Store,
+    store::{Past, Store},
     sys,
 };
-use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, EditStyle, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, m, rect};
+use plume_ui::{
+    Align, Area, Btn, Button, Canvas, Color, Cursor, Cx, EditStyle, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, St, Theme, Tone, Window, icons,
+    parts::{self, BTN_H, CARD_R, FIELD_H, PAGE_PAD, TITLE_H},
+    rect,
+};
 use serde_json::json;
 use std::{
     any::Any,
@@ -28,6 +33,9 @@ use windows::{
 };
 
 const TICK: usize = 1;
+const RETRY: usize = 2;
+/// A new ID is taken at most this often: the relay itself says an ID is held, once is enough.
+const NEW_ID_EVERY: Duration = Duration::from_secs(60);
 /// The person at the PC has this long to answer.
 pub const ASK_FOR: Duration = Duration::from_secs(60);
 const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-viewer-256.png");
@@ -50,6 +58,20 @@ pub enum Id {
     Refuse,
     Disconnect,
     Firewall,
+    /// The ID and the code in one link.
+    CopyLink,
+    PasswordField,
+    /// Shows or hides the three steps.
+    How,
+    ClearHistory,
+    /// A connected device may use this PC's clipboard without being asked about.
+    Clipboard,
+    ClipAllow,
+    ClipRefuse,
+    /// The device that was cut may not come back.
+    EndAway,
+    /// The scroll bar of the page.
+    Bar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +99,16 @@ pub struct Live {
     viewer_gone: bool,
     /// Which session this is: the events of a session that was replaced are ignored.
     run: u64,
+    /// The person said whether this device may use the clipboard (None: not asked yet).
+    clip: Option<bool>,
+    /// The PC and its screen stay on while someone looks at it.
+    _awake: Option<plume_ui::awake::Awake>,
+}
+
+/// The device wants the clipboard: to read it, or to put this text there (and paste it).
+pub struct ClipAsk {
+    give: Option<(String, bool)>,
+    since: Instant,
 }
 
 pub struct App {
@@ -95,6 +127,11 @@ pub struct App {
     pw_key: Option<Vec<u8>>,
     pub asks: Vec<Ask>,
     pub live: Option<Live>,
+    pub clip_ask: Option<ClipAsk>,
+    /// When the ID was last changed because the relay said another PC holds it.
+    new_id: Option<Instant>,
+    /// The person was told that the settings could not be written.
+    told_unsaved: bool,
     /// Sessions started so far (each one's number, see `Live::run`).
     runs: u64,
     pub editing: bool,
@@ -104,6 +141,15 @@ pub struct App {
     /// What Windows Firewall does with phones on this network (None: not read yet, or can't be read).
     pub fw: Option<crate::firewall::State>,
     fw_busy: bool,
+    /// The three steps, asked for with "How to connect".
+    how: bool,
+    scroll: f32,
+    content_h: f32,
+    view_h: f32,
+    /// The scroll bar being dragged: the pointer's y and the scroll at the start.
+    drag: Option<(f32, f32)>,
+    /// The part of the window the page shows in (clicks are cut to it).
+    sight: Option<Rect>,
     copied: Option<(Id, Instant)>,
     /// Read by the window hook: closing the window hides it instead (password set, or a session).
     pub keep: Rc<Cell<bool>>,
@@ -137,13 +183,19 @@ pub fn spaced(s: &str, every: usize) -> String {
     out
 }
 
+/// Whether a session accepted but not linked yet gives its place to a message of another viewer: only once its own
+/// viewer left the relay.
+pub fn replaceable(linked: bool, same_viewer: bool, viewer_gone: bool) -> bool {
+    !linked && !same_viewer && viewer_gone
+}
+
 fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
 }
 
-fn start_relay(win: &Window, store: &Store) -> Relay {
+fn start_relay(win: &Window, store: &Store, after: Duration) -> Relay {
     let sender = win.sender();
-    relay::start(&store.relay_url(), &store.id, &store.token, move |ev| {
+    relay::start(&store.relay_url(), &store.id, &store.token, after, move |ev| {
         sender.send(move |h, cx| {
             if let Some(app) = with_app(h) {
                 app.on_relay(ev, cx);
@@ -155,7 +207,7 @@ fn start_relay(win: &Window, store: &Store) -> Relay {
 impl App {
     pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme, s: &'static Strings, keep: Rc<Cell<bool>>) -> App {
         let store = Store::load();
-        let relay = start_relay(&win, &store);
+        let relay = start_relay(&win, &store, Duration::ZERO);
         let pw_key = store.password_key();
         let mut app = App {
             win,
@@ -173,6 +225,9 @@ impl App {
             pw_key,
             asks: Vec::new(),
             live: None,
+            clip_ask: None,
+            new_id: None,
+            told_unsaved: false,
             runs: 0,
             editing: false,
             edit_pending: false,
@@ -180,11 +235,19 @@ impl App {
             toast: None,
             fw: None,
             fw_busy: false,
+            how: false,
+            scroll: 0.0,
+            content_h: 0.0,
+            view_h: 0.0,
+            drag: None,
+            sight: None,
             copied: None,
             keep,
             log: Vec::new(),
             quitting: false,
         };
+        app.gate.restore_guard(app.store.guard_until);
+        app.win.timer(RETRY, Some(5000));
         app.update_keep();
         app.check_firewall(None);
         app
@@ -234,7 +297,7 @@ impl App {
     }
 
     pub fn update_keep(&mut self) {
-        self.keep.set(!self.quitting && (self.pw_key.is_some() || self.live.is_some() || !self.asks.is_empty()));
+        self.keep.set(!self.quitting && (self.pw_key.is_some() || self.live.is_some() || !self.asks.is_empty() || self.gate.away().is_some()));
         crate::today::publish(self.live.as_ref().filter(|l| l.linked).map(|l| (l.run, l.name.as_str(), l.since)));
     }
 
@@ -260,7 +323,10 @@ impl App {
                 self.store.id = crypto::new_id();
                 self.store.token = crypto::hex(&crypto::random(24));
                 self.store.save();
-                self.relay = start_relay(&self.win, &self.store);
+                let wait = self.new_id.map_or(Duration::ZERO, |t| NEW_ID_EVERY.saturating_sub(t.elapsed()));
+                self.new_id = Some(Instant::now());
+                self.net = Net::Connecting;
+                self.relay = start_relay(&self.win, &self.store, wait);
                 sys::tray_add(self.win.hwnd, &self.tray_tip());
             }
             FromRelay::Join(from) => self.note(format!("join {from}")),
@@ -279,9 +345,9 @@ impl App {
             }
             FromRelay::Msg(from, source, msg) => {
                 self.note(format!("msg {from} {}", msg["t"].as_str().unwrap_or("?")));
-                // the accepted viewer left before the link (or never linked: a link takes a few seconds), this one takes
-                // its place
-                if self.live.as_ref().is_some_and(|l| !l.linked && l.from != from && (l.viewer_gone || l.since.elapsed() > Duration::from_secs(10)))
+                // the accepted viewer left the relay before the link (a phone that went to sleep), this one takes its
+                // place (one that is only slow keeps it: the session gives up by itself after 25 s)
+                if self.live.as_ref().is_some_and(|l| replaceable(l.linked, l.from == from, l.viewer_gone))
                     && let Some(old) = self.live.take()
                 {
                     self.note(format!("replaced {}", old.from));
@@ -315,8 +381,24 @@ impl App {
                     self.win.bring_to_front();
                     cx.timer(TICK, Some(500));
                 }
-                Action::Start(ready) => self.start_session(ready),
+                Action::Start(ready) => {
+                    if let Some(old) = self.live.take() {
+                        // the device that was cut is back before this PC noticed the cut
+                        self.note(format!("back {}", old.from));
+                        old.session.end();
+                        self.closed(old);
+                    }
+                    self.start_session(ready);
+                }
+                Action::Go { to } => self.relay.send_ice(&to, json!({ "t": "go" })),
             }
+        }
+        // the password's guard (many wrong tries) survives a restart
+        // (a second more or less is the rounding, not a change)
+        let until = self.gate.guard_until();
+        if until.abs_diff(self.store.guard_until) > 2 && (until > 0 || self.store.guard_until > gate::now_secs()) {
+            self.store.guard_until = until;
+            self.store.save();
         }
         self.update_keep();
         cx.repaint();
@@ -344,7 +426,103 @@ impl App {
                 });
             },
         );
-        self.live = Some(Live { name: ready.name, mode: ready.mode, since: Instant::now(), linked: false, session, from: ready.from, viewer_gone: false, run });
+        self.live = Some(Live {
+            name: ready.name,
+            mode: ready.mode,
+            since: Instant::now(),
+            linked: false,
+            session,
+            from: ready.from,
+            viewer_gone: false,
+            run,
+            clip: None,
+            _awake: None,
+        });
+    }
+
+    /// A session is over: a new code if it used one, and a line in the list of the last connections.
+    fn closed(&mut self, l: Live) {
+        self.clip_ask = None;
+        if l.mode == Mode::Code {
+            // a one-time code
+            self.code = crypto::new_code();
+        }
+        // (only what was really a session: one that never linked showed nothing)
+        if l.linked {
+            let secs = l.since.elapsed().as_secs();
+            self.store.remember(Past { name: l.name, at: (plume_ui::today::now() as u64).saturating_sub(secs), secs, password: l.mode == Mode::Password });
+        }
+    }
+
+    // ───────────────────────── the clipboard ─────────────────────────
+
+    /// The device asks for the text copied here (`give`: None), or gives one. The person at the PC is asked once per
+    /// session, unless they allowed it for good.
+    fn clip_wanted(&mut self, give: Option<(String, bool)>, cx: &mut Cx) {
+        let Some(l) = self.live.as_ref().filter(|l| l.linked) else { return };
+        match l.clip.or(self.store.clipboard.then_some(true)) {
+            Some(true) => self.clip_do(give),
+            Some(false) => l.session.say(json!({ "t": "clip", "no": "denied" })),
+            None => {
+                l.session.say(json!({ "t": "clip", "no": "wait" }));
+                self.note("clipboard asked".into());
+                self.clip_ask = Some(ClipAsk { give, since: Instant::now() });
+                sys::show_quiet(self.win.hwnd);
+                self.win.bring_to_front();
+                cx.timer(TICK, Some(500));
+            }
+        }
+        cx.repaint();
+    }
+
+    fn clip_do(&mut self, give: Option<(String, bool)>) {
+        let Some(l) = &self.live else { return };
+        let said = match give {
+            Some((text, paste)) => {
+                let ok = clip::write(&self.win, &text);
+                if ok {
+                    l.session.say(json!({ "t": "clip", "ok": true }));
+                    if paste {
+                        l.session.paste();
+                    }
+                } else {
+                    l.session.say(json!({ "t": "clip", "no": "busy" }));
+                }
+                format!("clipboard set {ok}")
+            }
+            None => {
+                let why = match clip::read(&self.win) {
+                    Copied::Text(t) if t.chars().count() > rtc::CLIP_MAX => "long",
+                    Copied::Text(t) if !t.is_empty() => {
+                        l.session.give_clip(&t);
+                        ""
+                    }
+                    Copied::Text(_) | Copied::NoText => "empty",
+                    Copied::Private => "private",
+                    Copied::Busy => "busy",
+                };
+                if !why.is_empty() {
+                    l.session.say(json!({ "t": "clip", "no": why }));
+                }
+                format!("clipboard read {why}")
+            }
+        };
+        self.note(said);
+    }
+
+    fn answer_clip(&mut self, allow: bool, cx: &mut Cx) {
+        let Some(a) = self.clip_ask.take() else { return };
+        self.note(format!("clipboard {}", if allow { "allowed" } else { "refused" }));
+        if let Some(l) = &mut self.live {
+            l.clip = Some(allow);
+            if !allow {
+                l.session.say(json!({ "t": "clip", "no": "denied" }));
+            }
+        }
+        if allow {
+            self.clip_do(a.give);
+        }
+        cx.repaint();
     }
 
     pub fn on_session(&mut self, run: u64, ev: SessionEvent, cx: &mut Cx) {
@@ -358,23 +536,41 @@ impl App {
                 if let Some(l) = &mut self.live {
                     l.linked = true;
                     l.since = Instant::now();
+                    l._awake = Some(plume_ui::awake::screen("Plume Viewer"));
+                    // what this PC can do, and what lets this very device come back if the link is cut
+                    let back = self.gate.new_ticket(&l.name, l.mode);
+                    l.session.say(json!({ "t": "can", "clip": true, "back": back, "secs": gate::BACK_FOR.as_secs() }));
                 }
+                if !self.store.used {
+                    self.store.used = true;
+                    self.store.save();
+                }
+                self.how = false;
+                self.scroll = 0.0;
                 self.signal(true);
                 cx.timer(TICK, Some(500));
             }
             SessionEvent::Ended(why) => {
                 self.note(format!("ended {why}"));
-                if let Some(l) = self.live.take()
-                    && l.mode == Mode::Code
-                {
-                    // a one-time code
-                    self.code = crypto::new_code();
+                if let Some(l) = self.live.take() {
+                    self.closed(l);
                 }
                 self.gate.busy = false;
+                match why.as_str() {
+                    // nobody ended it: the device has a few minutes to come back by itself
+                    rtc::LOST => self.gate.cut(),
+                    "no link" => {}
+                    _ => self.gate.forget_ticket(),
+                }
                 self.signal(false);
-                let s = self.s;
-                self.say(s.ended.to_string(), cx);
+                if self.gate.away().is_none() {
+                    let s = self.s;
+                    self.say(s.ended.to_string(), cx);
+                }
+                cx.timer(TICK, Some(500));
             }
+            SessionEvent::ClipAsked => self.clip_wanted(None, cx),
+            SessionEvent::ClipGiven { text, paste } => self.clip_wanted(Some((text, paste)), cx),
         }
         self.update_keep();
         cx.repaint();
@@ -422,6 +618,9 @@ impl App {
         if let Some(l) = &self.live {
             l.session.end_and_wait(Duration::from_secs(1));
         }
+        if self.store.unsaved {
+            self.store.save();
+        }
         crate::today::publish(None);
         self.relay.stop();
         sys::tray_remove(self.win.hwnd);
@@ -435,8 +634,12 @@ impl App {
             Id::Min => cx.after(|w| w.minimize()),
             Id::Max => cx.after(|w| w.toggle_maximize()),
             Id::Close => cx.after(|w| w.close()),
-            Id::CopyNumber | Id::CopyCode => {
-                let text = if id == Id::CopyNumber { self.store.id.clone() } else { self.code.clone() };
+            Id::CopyNumber | Id::CopyCode | Id::CopyLink => {
+                let text = match id {
+                    Id::CopyNumber => self.store.id.clone(),
+                    Id::CopyCode => self.code.clone(),
+                    _ => self.qr_text(),
+                };
                 if self.win.copy_text(&text) {
                     self.copied = Some((id, Instant::now()));
                     cx.timer(TICK, Some(500));
@@ -459,6 +662,23 @@ impl App {
                 self.code = crypto::new_code();
                 self.note("new code".into());
             }
+            Id::How => self.how = !self.how,
+            Id::ClearHistory => {
+                self.store.history.clear();
+                self.store.save();
+            }
+            Id::Clipboard => {
+                self.store.clipboard = !self.store.clipboard;
+                self.store.save();
+            }
+            Id::ClipAllow => self.answer_clip(true, cx),
+            Id::ClipRefuse => self.answer_clip(false, cx),
+            Id::EndAway => {
+                self.gate.forget_ticket();
+                self.note("not waited for".into());
+            }
+            Id::PasswordField => self.win.edit_focus(),
+            Id::Bar => {}
             Id::SetPassword => {
                 // the field opens at the next drawing, where its place is known
                 self.editing = true;
@@ -471,6 +691,7 @@ impl App {
             }
             Id::RemovePassword => {
                 self.store.set_password(None);
+                self.store.save();
                 self.pw_key = None;
                 self.note("password removed".into());
                 self.say(s.password_removed.into(), cx);
@@ -487,6 +708,8 @@ impl App {
             Id::Allow => self.answer_ask(true, cx),
             Id::Refuse => self.answer_ask(false, cx),
             Id::Disconnect => {
+                // (it may not come back by itself either)
+                self.gate.forget_ticket();
                 if let Some(l) = &self.live {
                     l.session.end();
                     self.note("disconnect".into());
@@ -508,7 +731,13 @@ impl App {
         if self.store.set_password(Some(&text)) {
             self.pw_key = self.store.password_key();
             self.note("password set".into());
-            self.say(s.password_saved.into(), cx);
+            // (a failed write is said by the timer, once, and tried again)
+            if self.store.save() {
+                self.say(s.password_saved.into(), cx);
+            } else {
+                self.say(i18n::not_saved().into(), cx);
+                self.told_unsaved = true;
+            }
         }
         self.editing = false;
         cx.after(|w| {
@@ -517,64 +746,41 @@ impl App {
         });
     }
 
-    fn field_bg(&self) -> Color {
-        self.theme.fill.over(self.theme.card)
-    }
-
     // ───────────────────────── drawing ─────────────────────────
 
-    fn button(&mut self, c: &mut Canvas, r: Rect, label: &str, style: u8, id: Id) {
-        // style: 0 secondary, 1 accent, 2 red
-        let t = self.theme.clone();
-        let hot = self.hover == Some(id);
-        let down = hot && self.pressed == Some(id);
-        let base = match style {
-            1 => t.accent,
-            2 => t.red,
-            _ => t.fill,
-        };
-        let fill = match (style, hot, down) {
-            (_, _, true) => base.mix(Color::hex(0), 0.15),
-            (0, true, _) => t.fill2,
-            (_, true, _) => base.mix(Color::hex(0xffffff), 0.1),
-            _ => base,
-        };
-        c.fill_round(r, r.h / 2.0, fill);
-        c.text(label, r, Font::BodyBold, if style == 0 { t.t1 } else { Color::hex(0xffffff) }, Align::Center);
-        self.hits.add(r, id);
+    fn st(&self, id: Id) -> St {
+        St::of(&id, self.hover.as_ref(), self.pressed.as_ref())
     }
 
-    fn pill(c: &mut Canvas, x: f32, y: f32, text: &str, ink: Color) -> f32 {
-        let w = c.text_width(text, Font::SmallBold) + 22.0;
-        let r = rect(x, y, w, 22.0);
-        c.fill_round(r, 11.0, ink.fade(0.16));
-        c.fill_round(rect(x + 9.0, y + 8.0, 6.0, 6.0), 3.0, ink);
-        c.text(text, rect(x + 13.0, y, w - 13.0, 22.0), Font::SmallBold, ink, Align::Center);
-        w
-    }
-
-    fn paint_head(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let t = self.theme.clone();
-        c.gradient_v(rect(0.0, 0.0, cx.w, m::TITLE_H), t.hdr1, t.hdr2);
-        let wic = self.gfx.wic.clone();
-        c.image(1, rect(14.0, (m::TITLE_H - 18.0) / 2.0, 18.0, 18.0), 1.0, || png(&wic, LOGO));
-        c.text(self.s.title, rect(40.0, 0.0, 200.0, m::TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
-        let cap_x = cx.w - 3.0 * m::CAPTION_W;
-        let glyphs = [(Id::Min, '\u{E921}'), (Id::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Id::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, m::TITLE_H - 8.0);
-            let hot = self.hover == Some(id) || self.pressed == Some(id);
-            if hot {
-                c.fill(r, if id == Id::Close { t.close_hover } else { t.hover });
-            }
-            let ink = match (id == Id::Close && hot, cx.active) {
-                (true, _) => Color::hex(0xffffff),
-                (false, true) => t.t1,
-                (false, false) => t.t3,
-            };
-            c.glyph(glyph, r, ink);
+    /// Registers a click, cut to the part of the page in sight.
+    fn hit(&mut self, r: Rect, id: Id) {
+        let q = self.sight.map_or(r, |s| r.intersect(&s));
+        if !q.is_empty() {
+            self.hits.add(q, id);
+        } else if cfg!(feature = "test-hook") {
+            // (a test script clicks by name, wherever the page is scrolled)
             self.hits.add(r, id);
         }
+    }
+
+    fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, id: Id) {
+        c.btn(r, b, self.st(id).off(off), &id);
+        if !off {
+            self.hit(r, id);
+        }
+    }
+
+    /// A button that ends at `right`, in the middle of the band `y`, `h`. Returns its left edge.
+    #[allow(clippy::too_many_arguments)]
+    fn button_left_of(&mut self, c: &mut Canvas, right: f32, y: f32, h: f32, b: &Btn, off: bool, id: Id) -> f32 {
+        let w = c.btn_w(b);
+        self.button(c, rect(right - w, y + (h - BTN_H) / 2.0, w, BTN_H), b, off, id);
+        right - w
+    }
+
+    /// The accent as a text on a card.
+    fn ink(&self) -> Color {
+        parts::readable(self.theme.accent, self.theme.card.over(self.theme.bg))
     }
 
     /// The QR code, black on white with its quiet zone (cameras need it).
@@ -604,17 +810,42 @@ impl App {
         }
     }
 
+    /// The three steps, side by side: shown until a device has connected once, then from the "How to connect" button.
+    fn paint_steps(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
+        let t = self.theme.clone();
+        let host = self.host();
+        let gap = 12.0;
+        let w = (cw - 2.0 * gap) / 3.0;
+        let steps = i18n::steps().map(|(title, sub)| (title, fill(sub, &[("site", &host)])));
+        let tw = w - 36.0;
+        let hs: Vec<(f32, f32)> =
+            steps.iter().map(|(a, b)| (c.text_height(a, tw - 34.0, Font::BodyBold).max(24.0), c.text_height(b, tw, Font::Small))).collect();
+        let (ha, hb) = hs.iter().fold((0.0f32, 0.0f32), |m, h| (m.0.max(h.0), m.1.max(h.1)));
+        let h = 16.0 + ha + 8.0 + hb + 16.0;
+        for (i, (title, sub)) in steps.iter().enumerate() {
+            let card = rect(x + i as f32 * (w + gap), y, w, h);
+            c.card(card);
+            let d = rect(card.x + 18.0, card.y + 16.0, 24.0, 24.0);
+            c.fill_round(d, 12.0, t.accent.fade(0.18));
+            c.text(&(i + 1).to_string(), d, Font::BodyBold, self.ink(), Align::Center);
+            c.text_block(title, rect(d.right() + 10.0, d.y + if hs[i].0 > 26.0 { 0.0 } else { 3.0 }, tw - 34.0, ha), Font::BodyBold, t.t1);
+            c.text_block(sub, rect(d.x, d.y + ha + 8.0, tw, hb), Font::Small, t.t3);
+        }
+        h + 16.0
+    }
+
+    /// This PC's ID and its one-time code, as big as what they are for: read from here and typed there. The QR code
+    /// says both.
     fn paint_main(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
         let t = self.theme.clone();
         let s = self.s;
-        let h = 252.0;
+        let h = 268.0;
         let card = rect(x, y, cw, h);
-        c.fill_round(card, 18.0, t.card);
-        c.stroke_round(card, 18.0, t.sep, 1.0);
-        let qr_size = 204.0;
-        let qr = rect(card.right() - 24.0 - qr_size, y + 24.0, qr_size, qr_size);
-        let left = x + 24.0;
-        let text_w = qr.x - left - 20.0;
+        c.card(card);
+        let qr_size = 212.0;
+        let qr = rect(card.right() - 18.0 - qr_size, y + 18.0, qr_size, qr_size);
+        let left = x + 18.0;
+        let text_w = qr.x - left - 18.0;
         // state of the link
         let (state, ink) = if self.gate.locked() {
             (s.locked, t.orange)
@@ -625,75 +856,88 @@ impl App {
                 Net::Offline => (s.offline, t.red),
             }
         };
-        Self::pill(c, left, y + 24.0, state, ink);
+        c.badge(left, y + 30.0, state, ink);
         let copied = |id: Id, me: &Self| me.copied.is_some_and(|(k, at)| k == id && at.elapsed() < Duration::from_secs(2));
         // ID
-        c.text(s.your_id, rect(left, y + 62.0, text_w, 18.0), Font::Small, t.t3, Align::Left);
+        c.text(s.your_id, rect(left, y + 54.0, text_w, 18.0), Font::Small, t.t2, Align::Left);
         let id_text = spaced(&self.store.id, 3);
-        c.text(&id_text, rect(left, y + 80.0, text_w, 34.0), Font::Hero, t.t1, Align::Left);
-        let iw = c.text_width(&id_text, Font::Hero);
-        let label = if copied(Id::CopyNumber, self) { s.copied } else { s.copy };
-        let bw = c.text_width(label, Font::BodyBold) + 28.0;
-        if left + iw + 16.0 + bw < qr.x - 10.0 {
-            self.button(c, rect(left + iw + 16.0, y + 81.0, bw, 32.0), label, 0, Id::CopyNumber);
-        }
+        big_text(c, &id_text, rect(left, y + 70.0, text_w, 42.0), t.t1);
+        let b =
+            Btn::round(if copied(Id::CopyNumber, self) { &icons::CHECK } else { &icons::COPY }, if copied(Id::CopyNumber, self) { s.copied } else { s.copy });
+        let bx = left + big_width(c, &id_text).min(text_w - 84.0) + 14.0;
+        self.button(c, rect(bx, y + 75.0, BTN_H, BTN_H), &b, false, Id::CopyNumber);
         // code
-        c.text(s.code, rect(left, y + 132.0, text_w, 18.0), Font::Small, t.t3, Align::Left);
+        c.text(s.code, rect(left, y + 122.0, text_w, 18.0), Font::Small, t.t2, Align::Left);
         let code_text = spaced(&self.code, 4);
-        c.text(&code_text, rect(left, y + 150.0, text_w, 34.0), Font::Hero, t.accent, Align::Left);
-        let mut bx = left;
-        let by = y + 196.0;
-        for (label, id) in [(s.new_code, Id::NewCode), (if copied(Id::CopyCode, self) { s.copied } else { s.copy }, Id::CopyCode)] {
-            let bw = c.text_width(label, Font::BodyBold) + 32.0;
-            self.button(c, rect(bx, by, bw, 32.0), label, 0, id);
-            bx += bw + 8.0;
-        }
+        let ink = self.ink();
+        c.secret(|c| big_text(c, &code_text, rect(left, y + 138.0, text_w, 42.0), ink));
+        let b = Btn::round(if copied(Id::CopyCode, self) { &icons::CHECK } else { &icons::COPY }, if copied(Id::CopyCode, self) { s.copied } else { s.copy });
+        let bx = left + big_width(c, &code_text).min(text_w - 84.0) + 14.0;
+        self.button(c, rect(bx, y + 143.0, BTN_H, BTN_H), &b, false, Id::CopyCode);
+        self.button(c, rect(bx + BTN_H + 4.0, y + 143.0, BTN_H, BTN_H), &Btn::round(&icons::RELOAD, s.new_code), false, Id::NewCode);
+        // both in one link, to send to one's own phone
+        let done = copied(Id::CopyLink, self);
+        let b = Btn::new(if done { s.copied } else { i18n::copy_link() }).icon(if done { &icons::CHECK } else { &icons::COPY });
+        let bw = c.btn_w(&b);
+        self.button(c, rect(left, y + 200.0, bw, BTN_H), &b, false, Id::CopyLink);
+        c.text(i18n::copy_link_sub(), rect(left, y + 236.0, text_w, 18.0), Font::Small, t.t3, Align::Left);
         self.paint_qr(c, qr);
-        c.text(s.scan, rect(qr.x - 20.0, qr.bottom() + 2.0, qr.w + 40.0, 18.0), Font::Small, t.t3, Align::Center);
-        h
+        c.text(s.scan, rect(qr.x - 16.0, qr.bottom() + 6.0, qr.w + 32.0, 18.0), Font::Small, t.t2, Align::Center);
+        h + 16.0
     }
 
     fn paint_password(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
         let t = self.theme.clone();
         let s = self.s;
-        let h = if self.editing { 136.0 } else { 92.0 };
-        let card = rect(x, y, cw, h);
-        c.fill_round(card, 18.0, t.card);
-        c.stroke_round(card, 18.0, t.sep, 1.0);
-        let left = x + 24.0;
         let on = self.pw_key.is_some();
-        // buttons on the right
-        let mut right = card.right() - 24.0;
+        let left = x + 18.0;
+        // the button on the right, or the field under the words while it is typed
+        let mut bs: Vec<(Btn, Id)> = Vec::new();
         if !self.editing {
-            let labels: Vec<(&str, u8, Id)> =
-                if on { vec![(s.change, 0, Id::SetPassword), (s.remove, 0, Id::RemovePassword)] } else { vec![(s.set_password, 1, Id::SetPassword)] };
-            for (label, style, id) in labels.into_iter().rev() {
-                let bw = c.text_width(label, Font::BodyBold) + 32.0;
-                self.button(c, rect(right - bw, y + 30.0, bw, 32.0), label, style, id);
-                right -= bw + 8.0;
+            if on {
+                bs.push((Btn::new(s.change), Id::SetPassword));
+                bs.push((Btn::new(s.remove).tone(Tone::Ghost), Id::RemovePassword));
+            } else {
+                bs.push((Btn::new(s.set_password), Id::SetPassword));
             }
         }
-        let tw = right - left - 16.0;
-        c.text(s.password, rect(left, y + 20.0, tw, 22.0), Font::Title, t.t1, Align::Left);
-        c.text(if on { s.password_on } else { s.password_sub }, rect(left, y + 46.0, tw, 20.0), Font::Body, if on { t.green } else { t.t2 }, Align::Left);
+        let bw: f32 = bs.iter().map(|b| c.btn_w(&b.0) + 8.0).sum();
+        let tw = cw - 36.0 - bw - 12.0;
+        let sub = if on { s.password_on } else { s.password_sub };
+        let sh = c.text_height(sub, tw, Font::Small);
+        let h = 42.0 + sh + if self.editing { FIELD_H + 12.0 } else { 0.0 };
+        let card = rect(x, y, cw, h);
+        c.card(card);
+        c.text(s.password, rect(left, y + 11.0, tw, 20.0), Font::Body, t.t1, Align::Left);
+        let ink = if on { parts::readable(t.green, t.card.over(t.bg)) } else { t.t3 };
+        c.text_block(sub, rect(left, y + 31.0, tw, sh), Font::Small, ink);
+        let mut right = card.right() - 18.0;
+        for (b, id) in bs {
+            right = self.button_left_of(c, right, y, h, &b, false, id) - 8.0;
+        }
         if self.editing {
-            let row = y + 82.0;
-            let mut r2 = card.right() - 24.0;
-            for (label, style, id) in [(s.save, 1, Id::SavePassword), (s.cancel, 0, Id::CancelPassword)] {
-                let bw = c.text_width(label, Font::BodyBold) + 32.0;
-                self.button(c, rect(r2 - bw, row, bw, 34.0), label, style, id);
-                r2 -= bw + 8.0;
+            let row = card.bottom() - FIELD_H - 14.0;
+            let fw = (cw - 36.0).min(320.0);
+            let field = rect(left, row, fw, FIELD_H);
+            c.field(field, s.password, true, self.st(Id::PasswordField), &Id::PasswordField);
+            self.hit(field, Id::PasswordField);
+            let mut bx = field.right() + 10.0;
+            for (b, id) in [(Btn::new(s.save).primary(), Id::SavePassword), (Btn::new(s.cancel), Id::CancelPassword)] {
+                let w = c.btn_w(&b);
+                self.button(c, rect(bx, row + 1.0, w, BTN_H), &b, false, id);
+                bx += w + 8.0;
             }
-            let field = rect(left, row, (r2 - left - 6.0).min(360.0), 34.0);
-            c.fill_round(field, 10.0, self.field_bg());
-            c.stroke_round(field, 10.0, t.accent, 1.5);
-            let inner = field.inset_xy(12.0, 7.0);
+            let mut inner = field.inset_xy(12.0, 7.0);
+            if inner.y < TITLE_H {
+                // (scrolled away: Windows' field would show over the title bar)
+                inner.y = -200.0;
+            }
             if self.edit_pending {
                 self.edit_pending = false;
                 let st = EditStyle {
                     fg: t.t1,
-                    bg: self.field_bg(),
-                    size: 14.0,
+                    bg: t.fill.over(t.card.over(t.bg)),
+                    size: 13.0,
                     select: None,
                     placeholder: s.password_hint.to_string(),
                     password: true,
@@ -705,37 +949,50 @@ impl App {
                 self.win.edit_place(inner);
             }
         }
-        h
+        h + 12.0
     }
 
     fn paint_more(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
-        let t = self.theme.clone();
         let s = self.s;
-        let h = 164.0;
-        let card = rect(x, y, cw, h);
-        c.fill_round(card, 18.0, t.card);
-        c.stroke_round(card, 18.0, t.sep, 1.0);
-        let left = x + 24.0;
-        // start with Windows: a switch
-        let sw = rect(card.right() - 24.0 - 44.0, y + 26.0, 44.0, 24.0);
-        let on = self.autostart;
-        c.fill_round(sw, 12.0, if on { t.accent } else { t.fill2 });
-        let knob = if on { sw.right() - 21.0 } else { sw.x + 3.0 };
-        c.fill_round(rect(knob, sw.y + 3.0, 18.0, 18.0), 9.0, Color::hex(0xffffff));
-        let row = rect(x, y, cw, 76.0);
-        self.hits.add(row, Id::Autostart);
-        let tw = sw.x - left - 16.0;
-        c.text(s.autostart, rect(left, y + 16.0, tw, 22.0), Font::Title, t.t1, Align::Left);
-        c.text(s.autostart_sub, rect(left, y + 40.0, tw, 20.0), Font::Body, t.t2, Align::Left);
-        c.hline(left, y + 82.0, cw - 48.0, t.sep);
-        // another PC
-        let label = s.open_viewer;
-        let bw = c.text_width(label, Font::BodyBold) + 32.0;
-        self.button(c, rect(card.right() - 24.0 - bw, y + 104.0, bw, 32.0), label, 0, Id::OpenViewer);
-        let tw = card.right() - 24.0 - bw - left - 16.0;
-        c.text(s.other, rect(left, y + 96.0, tw, 22.0), Font::Title, t.t1, Align::Left);
-        c.text(s.other_sub, rect(left, y + 120.0, tw, 20.0), Font::Body, t.t2, Align::Left);
-        h
+        const ROW: f32 = 60.0;
+        let card = c.rows_card(x, y, cw, 3, ROW);
+        let r = c.setting(card, 0, ROW, s.autostart, s.autostart_sub, parts::TOGGLE_W);
+        c.toggle(r, s.autostart, self.st(Id::Autostart).on(self.autostart), &Id::Autostart);
+        self.hit(rect(card.x, card.y, card.w, ROW), Id::Autostart);
+        let r = c.setting(card, 1, ROW, i18n::clip(), i18n::clip_sub(), parts::TOGGLE_W);
+        c.toggle(r, i18n::clip(), self.st(Id::Clipboard).on(self.store.clipboard), &Id::Clipboard);
+        self.hit(rect(card.x, card.y + ROW, card.w, ROW), Id::Clipboard);
+        let b = Btn::new(s.open_viewer);
+        let bw = c.btn_w(&b);
+        let r = c.setting(card, 2, ROW, s.other, s.other_sub, bw);
+        self.button_left_of(c, r.right(), r.y, r.h, &b, false, Id::OpenViewer);
+        card.h + 24.0
+    }
+
+    /// Who connected lately: the way to notice a connection one does not know.
+    fn paint_history(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
+        if self.store.history.is_empty() {
+            return 0.0;
+        }
+        let t = self.theme.clone();
+        c.group_title(x, y, cw, i18n::last_connections());
+        let b = Btn::new(parts::word(parts::Word::Clear)).tone(Tone::Ghost);
+        self.button_left_of(c, x + cw, y - 5.0, BTN_H, &b, false, Id::ClearHistory);
+        const ROW: f32 = 44.0;
+        let list = self.store.history.clone();
+        let shown = list.iter().rev().take(5);
+        let card = c.rows_card(x, y + 30.0, cw, shown.len(), ROW);
+        let now = plume_ui::today::now() as u64;
+        let lang = plume_ui::dates::lang(i18n::french());
+        for (i, h) in shown.enumerate() {
+            let r = rect(card.x + 18.0, card.y + i as f32 * ROW, card.w - 36.0, ROW);
+            c.icon(&icons::USER, rect(r.x, r.y + 14.0, 16.0, 16.0), t.t3);
+            c.text(&h.name, rect(r.x + 28.0, r.y, r.w * 0.4, r.h), Font::Body, t.t1, Align::Left);
+            let how = if h.password { self.s.password } else { self.s.code };
+            let line = format!("{} · {} · {how}", plume_ui::dates::ago(lang, now.saturating_sub(h.at) / 86_400), clock(h.secs));
+            c.text(&line, rect(r.x + r.w * 0.4 + 28.0, r.y, r.w * 0.6 - 28.0, r.h), Font::Small, t.t3, Align::Right);
+        }
+        card.h + 30.0 + 24.0
     }
 
     /// Windows Firewall blocks phones on this network: say it, with the one button that fixes it.
@@ -745,95 +1002,255 @@ impl App {
         }
         let t = self.theme.clone();
         let s = self.s;
-        let card = rect(x, y, cw, 80.0);
-        c.fill_round(card, 16.0, t.orange.fade(if t.dark { 0.16 } else { 0.1 }));
-        c.stroke_round(card, 16.0, t.orange.fade(0.5), 1.0);
-        let label = if self.fw_busy { "…" } else { s.fw_allow };
-        let bw = c.text_width(s.fw_allow, Font::BodyBold) + 40.0;
-        self.button(c, rect(card.right() - 20.0 - bw, y + 22.0, bw, 36.0), label, 1, Id::Firewall);
-        let tw = card.w - bw - 64.0;
-        c.text(s.fw_title, rect(x + 22.0, y + 14.0, tw, 22.0), Font::Title, t.t1, Align::Left);
-        c.text_block(s.fw_sub, rect(x + 22.0, y + 38.0, tw, 36.0), Font::Small, t.t2);
+        let b = Btn::new(s.fw_allow).primary();
+        let bw = c.btn_w(&b);
+        let tw = cw - bw - 36.0 - 46.0;
+        let sh = c.text_height(s.fw_sub, tw, Font::Small);
+        let card = rect(x, y, cw, 46.0 + sh);
+        c.fill_round(card, CARD_R, t.orange.fade(if t.dark { 0.14 } else { 0.1 }));
+        c.stroke_round(card, CARD_R, t.orange.fade(0.45), 1.0);
+        c.icon(&WARN, rect(x + 18.0, y + 14.0, 18.0, 18.0), t.orange);
+        c.text(s.fw_title, rect(x + 46.0, y + 13.0, tw, 20.0), Font::BodyBold, t.t1, Align::Left);
+        c.text_block(s.fw_sub, rect(x + 46.0, y + 33.0, tw, sh), Font::Small, t.t2);
+        self.button_left_of(c, card.right() - 18.0, y, card.h, &b, self.fw_busy, Id::Firewall);
         card.h + 16.0
     }
 
+    /// Someone is here: who, since when, how they came in, and the way to end it. It takes the place of the ID and the
+    /// code (nobody else can connect meanwhile).
     fn paint_live(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
         let Some(l) = &self.live else { return 0.0 };
         let t = self.theme.clone();
         let s = self.s;
-        let (text, linked, secs) = (fill(if l.linked { s.controlled } else { s.linking }, &[("name", &l.name)]), l.linked, l.since.elapsed().as_secs());
-        let card = rect(x, y, cw, 64.0);
+        let (text, linked) = (fill(if l.linked { s.controlled } else { s.linking }, &[("name", &l.name)]), l.linked);
+        let how = if l.mode == Mode::Password { s.password } else { s.code };
+        let sub = if linked { format!("{} · {how}", clock(l.since.elapsed().as_secs())) } else { how.to_string() };
         let ink = if linked { t.red } else { t.orange };
-        c.fill_round(card, 16.0, ink.fade(if t.dark { 0.18 } else { 0.1 }));
-        c.stroke_round(card, 16.0, ink.fade(0.5), 1.0);
-        let bw = c.text_width(s.disconnect, Font::BodyBold) + 36.0;
-        self.button(c, rect(card.right() - 24.0 - bw, y + 14.0, bw, 36.0), s.disconnect, 2, Id::Disconnect);
-        let tw = card.w - bw - 64.0;
-        c.text(&text, rect(x + 24.0, y + 12.0, tw, 22.0), Font::Title, t.t1, Align::Left);
-        if linked {
-            c.text(&format!("{:02}:{:02}", secs / 60, secs % 60), rect(x + 24.0, y + 34.0, tw, 18.0), Font::Small, t.t2, Align::Left);
-        }
+        let card = rect(x, y, cw, 132.0);
+        c.fill_round(card, CARD_R, ink.fade(if t.dark { 0.2 } else { 0.1 }));
+        c.stroke_round(card, CARD_R, ink, 1.5);
+        let d = rect(x + 22.0, y + 38.0, 56.0, 56.0);
+        c.fill_round(d, 28.0, ink);
+        c.icon(&icons::PC, d.centered(26.0, 26.0), parts::ink_on(ink));
+        let b = Btn::new(s.disconnect).tone(Tone::Danger);
+        let bw = c.btn_w(&b) + 16.0;
+        let br = rect(card.right() - 22.0 - bw, y + 46.0, bw, 40.0);
+        self.button(c, br, &b, false, Id::Disconnect);
+        let tw = br.x - d.right() - 36.0;
+        let font = if c.text_width(&text, Font::Hero) <= tw { Font::Hero } else { Font::Large };
+        let th = c.text_height(&text, tw, font);
+        let ty = y + (132.0 - th - 26.0) / 2.0;
+        c.text_block(&text, rect(d.right() + 18.0, ty, tw, th), font, t.t1);
+        c.text(&sub, rect(d.right() + 18.0, ty + th + 4.0, tw, 22.0), Font::Title, t.t2, Align::Left);
         card.h + 16.0
     }
 
-    fn paint_ask(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let Some(a) = self.asks.first() else { return };
+    /// The device was cut (a phone that changed network): it may come back by itself for a while, unless refused here.
+    fn paint_away(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
+        let Some((name, left)) = self.gate.away() else { return 0.0 };
+        let left = left.as_secs();
+        let text = fill(i18n::away(), &[("name", name), ("time", &clock(left))]);
         let t = self.theme.clone();
-        let s = self.s;
-        let (title, left) = (fill(s.asks, &[("name", &a.name)]), ASK_FOR.saturating_sub(a.since.elapsed()).as_secs());
-        c.fill(rect(0.0, m::TITLE_H, cx.w, cx.h - m::TITLE_H), Color::hexa(0x000000, if t.dark { 0.5 } else { 0.28 }));
-        let w = (cx.w - 80.0).min(480.0);
-        let card = rect((cx.w - w) / 2.0, (cx.h - 230.0) / 2.0 + 10.0, w, 230.0);
-        c.fill_round(card, 20.0, t.solid2);
-        c.stroke_round(card, 20.0, t.ring, 1.0);
-        let wic = self.gfx.wic.clone();
-        c.image(1, rect(card.x + (w - 52.0) / 2.0, card.y + 22.0, 52.0, 52.0), 1.0, || png(&wic, LOGO));
-        c.text(&title, rect(card.x + 24.0, card.y + 86.0, w - 48.0, 24.0), Font::Large, t.t1, Align::Center);
-        let sub_h = c.text_height(s.asks_sub, w - 64.0, Font::Body);
-        c.text_block(s.asks_sub, rect(card.x + 32.0, card.y + 116.0, w - 64.0, sub_h), Font::Body, t.t2);
-        let bw = (w - 48.0 - 12.0) / 2.0;
-        let by = card.bottom() - 60.0;
-        self.button(c, rect(card.x + 24.0, by, bw, 36.0), &format!("{} ({left})", s.refuse), 0, Id::Refuse);
-        self.button(c, rect(card.x + 24.0 + bw + 12.0, by, bw, 36.0), s.allow, 1, Id::Allow);
+        let b = Btn::new(self.s.refuse);
+        let tw = cw - c.btn_w(&b) - 36.0 - 46.0;
+        let th = c.text_height(&text, tw, Font::Body);
+        let card = rect(x, y, cw, (28.0 + th).max(52.0));
+        c.fill_round(card, CARD_R, t.orange.fade(if t.dark { 0.14 } else { 0.1 }));
+        c.stroke_round(card, CARD_R, t.orange.fade(0.45), 1.0);
+        c.icon(&WARN, rect(x + 18.0, y + (card.h - 18.0) / 2.0, 18.0, 18.0), t.orange);
+        c.text_block(&text, rect(x + 46.0, y + (card.h - th) / 2.0, tw, th), Font::Body, t.t1);
+        self.button_left_of(c, card.right() - 18.0, y, card.h, &b, false, Id::EndAway);
+        card.h + 16.0
     }
 
-    fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let Some((text, _)) = &self.toast else { return };
-        let t = &self.theme;
-        let tw = (c.text_width(text, Font::Body) + 40.0).min(cx.w - 40.0);
-        let r = rect((cx.w - tw) / 2.0, cx.h - 64.0, tw, 38.0);
-        c.fill_round(r, 19.0, t.solid2);
-        c.stroke_round(r, 19.0, t.ring, 1.0);
-        c.text(text, r.inset_xy(16.0, 0.0), Font::Body, t.t1, Align::Center);
+    /// A question over the page, with the time left to answer: someone wants to connect, or the connected device wants
+    /// the clipboard.
+    fn paint_ask(&mut self, c: &mut Canvas, cx: &PaintCx) {
+        let t = self.theme.clone();
+        let s = self.s;
+        let (title, sub, since, no, yes) = if let Some(a) = self.asks.first() {
+            (fill(s.asks, &[("name", &a.name)]), s.asks_sub, a.since, Id::Refuse, Id::Allow)
+        } else if let (Some(a), Some(l)) = (&self.clip_ask, &self.live) {
+            (fill(i18n::clip_ask(), &[("name", &l.name)]), i18n::clip_ask_sub(), a.since, Id::ClipRefuse, Id::ClipAllow)
+        } else {
+            return;
+        };
+        let left = ASK_FOR.saturating_sub(since.elapsed()).as_secs();
+        let w = (cx.w - 80.0).min(480.0);
+        let inner = w - 56.0;
+        let th = c.text_height(&title, inner, Font::Large);
+        let sub_h = c.text_height(sub, inner, Font::Body);
+        let h = 24.0 + 52.0 + 14.0 + th + 8.0 + sub_h + 20.0 + 6.0 + 20.0 + 36.0 + 24.0;
+        let r = c.sheet(cx.w, cx.h, w, h, &"ask");
+        let wic = self.gfx.wic.clone();
+        c.image(1, rect(r.x + (w - 52.0) / 2.0, r.y + 24.0, 52.0, 52.0), 1.0, || png(&wic, LOGO));
+        let mut y = r.y + 90.0;
+        if c.text_width(&title, Font::Large) <= inner {
+            c.text(&title, rect(r.x + 28.0, y, inner, th), Font::Large, t.t1, Align::Center);
+        } else {
+            c.text_block(&title, rect(r.x + 28.0, y, inner, th), Font::Large, t.t1);
+        }
+        y += th + 8.0;
+        c.text_block(sub, rect(r.x + 28.0, y, inner, sub_h), Font::Body, t.t2);
+        y += sub_h + 20.0;
+        // the time left to answer: then it is refused
+        c.progress(rect(r.x + 28.0, y, inner, 4.0), left as f32 / ASK_FOR.as_secs() as f32, &"ask-left");
+        y += 26.0;
+        let bw = (inner - 12.0) / 2.0;
+        self.button(c, rect(r.x + 28.0, y, bw, 36.0), &Btn::new(&format!("{} ({left})", s.refuse)).named(s.refuse), false, no);
+        self.button(c, rect(r.x + 40.0 + bw, y, bw, 36.0), &Btn::new(s.allow).primary(), false, yes);
+    }
+
+    fn host(&self) -> String {
+        self.site().trim_start_matches("https://").trim_start_matches("http://").to_string()
+    }
+
+    fn set_scroll(&mut self, v: f32, cx: &mut Cx) {
+        self.scroll = v.clamp(0.0, (self.content_h - self.view_h).max(0.0));
+        cx.repaint();
     }
 }
+
+/// The time a session lasts: "02:05", "1:02:05".
+pub fn clock(secs: u64) -> String {
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
+}
+
+/// The ID and the code are read from here and typed on another device: bigger than any other text of the window.
+const BIG: f32 = 34.0;
+
+/// The format of the ID and the code.
+fn big_format(c: &Canvas) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextFormat> {
+    use windows::{
+        Win32::Graphics::DirectWrite::{
+            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+        },
+        core::{HSTRING, w},
+    };
+    unsafe {
+        let f = c
+            .gfx
+            .dw
+            .CreateTextFormat(
+                &HSTRING::from(c.gfx.ui_font),
+                c.gfx.ui_fonts.as_ref(),
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                BIG,
+                w!("en-us"),
+            )
+            .ok()?;
+        let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        Some(f)
+    }
+}
+
+fn big_width(c: &Canvas, s: &str) -> f32 {
+    use windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS;
+    let text: Vec<u16> = s.encode_utf16().collect();
+    let mut m = DWRITE_TEXT_METRICS::default();
+    big_format(c)
+        .and_then(|f| unsafe { c.gfx.dw.CreateTextLayout(&text, &f, 2000.0, 60.0) }.ok())
+        .and_then(|l| unsafe { l.GetMetrics(&mut m) }.ok())
+        .map_or(0.0, |_| m.widthIncludingTrailingWhitespace)
+}
+
+fn big_text(c: &mut Canvas, s: &str, r: Rect, ink: Color) {
+    use windows::Win32::Graphics::{
+        Direct2D::{
+            Common::{D2D_RECT_F, D2D1_COLOR_F},
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+        },
+        DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
+    };
+    let Some(f) = big_format(c) else { return };
+    // (drawn once without colour by the kit, which says it to screen readers as any text of the page)
+    c.text(s, r, Font::Hero, ink.fade(0.0), Align::Left);
+    let text: Vec<u16> = s.encode_utf16().collect();
+    let q = D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
+    let rt = c.target();
+    unsafe {
+        if let Ok(b) = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: ink.r, g: ink.g, b: ink.b, a: ink.a }, None) {
+            rt.DrawText(&text, &f, &q, &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        }
+    }
+}
+
+const WARN: plume_ui::icons::Icon =
+    plume_ui::icons::Icon { name: "viewer_warn", vb: 16.0, parts: &[icons::Part::P("M8 2.2 14.3 13H1.7z"), icons::Part::P("M8 6.3v3M8 11.2h.01")] };
 
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.theme.clone();
+        c.skin(&t);
         self.hits.clear();
         c.clear(t.bg);
-        let cw = (cx.w - 56.0).clamp(300.0, 820.0);
+        let cw = (cx.w - 2.0 * PAGE_PAD).clamp(300.0, 860.0);
         let x = (cx.w - cw) / 2.0;
-        let mut y = m::TITLE_H + 24.0;
-        c.text(self.s.hero, rect(x, y, cw, 34.0), Font::Hero, t.t1, Align::Left);
-        y += 38.0;
-        let host = self.site().trim_start_matches("https://").trim_start_matches("http://").to_string();
-        c.text(&fill(self.s.sub, &[("site", &host)]), rect(x, y, cw, 20.0), Font::Body, t.t3, Align::Left);
-        y += 34.0;
-        y += self.paint_live(c, x, y, cw);
-        y += self.paint_firewall(c, x, y, cw);
-        y += self.paint_main(c, x, y, cw) + 16.0;
-        y += self.paint_password(c, x, y, cw) + 16.0;
-        self.paint_more(c, x, y, cw);
-        self.paint_head(c, cx);
-        self.paint_toast(c, cx);
+        // the page scrolls under the title bar
+        let area = rect(0.0, TITLE_H, cx.w, cx.h - TITLE_H);
+        self.view_h = area.h;
+        self.sight = Some(area);
+        c.clip(area);
+        let top = area.y + 4.0 - self.scroll;
+        let mut y = top;
+        let steps = self.live.is_none() && (self.how || !self.store.used);
+        if self.live.is_some() {
+            y += self.paint_live(c, x, y + 4.0, cw) + 4.0;
+        } else {
+            let mut w = cw;
+            if self.store.used {
+                let b = Btn::new(i18n::how_to()).tone(Tone::Ghost);
+                w = self.button_left_of(c, x + cw, y, 32.0, &b, false, Id::How) - x - 12.0;
+            }
+            let sub = if steps { String::new() } else { fill(self.s.sub, &[("site", &self.host())]) };
+            y = c.page_title(x, y, w, self.s.hero, &sub);
+            y += self.paint_away(c, x, y, cw);
+            y += self.paint_firewall(c, x, y, cw);
+            if steps {
+                y += self.paint_steps(c, x, y, cw);
+            }
+            y += self.paint_main(c, x, y, cw);
+        }
+        y += self.paint_password(c, x, y, cw);
+        y += self.paint_more(c, x, y, cw);
+        y += self.paint_history(c, x, y, cw);
+        c.unclip();
+        self.sight = None;
+        self.content_h = y - top + 4.0;
+        self.scroll = self.scroll.min((self.content_h - self.view_h).max(0.0));
+        let mut st = self.st(Id::Bar);
+        st.down |= self.drag.is_some();
+        if let Some(r) = c.scroll_bar(area, self.content_h, self.scroll, st, &Id::Bar) {
+            self.hits.add(r, Id::Bar);
+        }
+        // the title bar; a red line across it while someone is in control
+        let wic = self.gfx.wic.clone();
+        c.app_name(18.0, 240.0, self.s.title, cx.active, 1, || png(&wic, LOGO));
+        if self.live.as_ref().is_some_and(|l| l.linked) {
+            c.fill(rect(0.0, 0.0, cx.w, 3.0), t.red);
+        }
+        let ids = [Id::Min, Id::Max, Id::Close];
+        let hot = ids.iter().position(|h| self.hover == Some(*h) || self.pressed == Some(*h));
+        for (r, id) in c.window_buttons(cx.w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
+        }
+        if let Some((text, _)) = &self.toast {
+            c.toast(cx.w, cx.h, None, text, &"toast");
+        }
         self.paint_ask(c, cx);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
+                if let Some((y0, s0)) = self.drag {
+                    self.set_scroll(s0 + (p.y - y0) * self.content_h / self.view_h.max(1.0), cx);
+                    return;
+                }
                 let h = self.hits.at(p).copied();
                 if h != self.hover {
                     self.hover = h;
@@ -846,25 +1263,35 @@ impl Handler for App {
             }
             Event::MouseDown { p, button: Button::Left, .. } => {
                 self.pressed = self.hits.at(p).copied();
+                if self.pressed == Some(Id::Bar) {
+                    self.drag = Some((p.y, self.scroll));
+                }
                 cx.capture(true);
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                self.drag = None;
                 let up = self.hits.at(p).copied();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
                 {
                     // while someone asks, only the answer counts
-                    if self.asks.is_empty() || matches!(a, Id::Allow | Id::Refuse | Id::Min | Id::Max | Id::Close) {
+                    // (Disconnect too, while the connected device waits for the clipboard)
+                    let answer = matches!(a, Id::Allow | Id::Refuse | Id::Min | Id::Max | Id::Close);
+                    let clip = matches!(a, Id::ClipAllow | Id::ClipRefuse | Id::Disconnect);
+                    if answer || self.asks.is_empty() && (clip || self.clip_ask.is_none()) {
                         self.act(a, cx);
                     }
                 }
                 cx.repaint();
             }
+            Event::Wheel { dy, .. } if self.asks.is_empty() && self.clip_ask.is_none() => self.set_scroll(self.scroll - dy * 60.0, cx),
             Event::EditKey { vk: 0x0D, .. } => self.save_password(cx),
             Event::EditKey { vk: 0x1B, .. } => self.act(Id::CancelPassword, cx),
             Event::Key { vk: 0x1B, .. } if !self.asks.is_empty() => self.answer_ask(false, cx),
+            Event::Key { vk: 0x1B, .. } if self.clip_ask.is_some() => self.answer_clip(false, cx),
+            Event::Key { vk: 0x1B, .. } if self.editing => self.act(Id::CancelPassword, cx),
             Event::Timer(TICK) => {
                 // expired questions are refused
                 let expired: Vec<String> = self.asks.iter().filter(|a| a.since.elapsed() >= ASK_FOR).map(|a| a.from.clone()).collect();
@@ -872,6 +1299,9 @@ impl Handler for App {
                     self.asks.retain(|a| a.from != from);
                     let actions = self.gate.deny(&from);
                     self.apply(actions, cx);
+                }
+                if self.clip_ask.as_ref().is_some_and(|a| a.since.elapsed() >= ASK_FOR) {
+                    self.answer_clip(false, cx);
                 }
                 if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4)) {
                     self.toast = None;
@@ -884,6 +1314,7 @@ impl Handler for App {
                 let busy = self.toast.is_some()
                     || !self.asks.is_empty()
                     || self.live.is_some()
+                    || self.gate.away().is_some()
                     || self.copied.is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(3));
                 if !busy {
                     cx.timer(TICK, None);
@@ -891,6 +1322,34 @@ impl Handler for App {
                 self.update_keep();
                 cx.repaint();
             }
+            Event::Timer(RETRY) => {
+                // the settings: written again when the disk refused them, read again when they could not be at the start
+                if self.store.unsaved && !self.store.save() && !self.told_unsaved {
+                    self.told_unsaved = true;
+                    self.say(i18n::not_saved().into(), cx);
+                }
+                self.told_unsaved &= self.store.unsaved;
+                if self.store.held() && self.live.is_none() && self.asks.is_empty() {
+                    let again = Store::load();
+                    if !again.held() {
+                        self.note("settings read at last".into());
+                        self.store = again;
+                        self.pw_key = self.store.password_key();
+                        self.gate.restore_guard(self.store.guard_until);
+                        self.relay.stop();
+                        self.net = Net::Connecting;
+                        self.relay = start_relay(&self.win, &self.store, Duration::ZERO);
+                        sys::tray_add(self.win.hwnd, &self.tray_tip());
+                        self.update_keep();
+                        cx.repaint();
+                    }
+                }
+            }
+            Event::TaskbarCreated => {
+                let tip = self.live.as_ref().filter(|l| l.linked).map(|l| format!("Plume Viewer: {}", fill(self.s.controlled, &[("name", &l.name)])));
+                sys::tray_add(self.win.hwnd, &tip.unwrap_or_else(|| self.tray_tip()));
+            }
+            Event::EndSession => self.shutdown(),
             Event::Opened(text) if text == "quit" => {
                 self.quitting = true;
                 self.update_keep();
@@ -902,7 +1361,13 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::Close => self.shutdown(),
-            Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
+            Event::Active(on) => {
+                if on {
+                    self.autostart = sys::autostart(); // Windows' own list may have changed it
+                }
+                cx.repaint();
+            }
+            Event::Resized | Event::Scale => cx.repaint(),
             _ => {}
         }
     }
@@ -911,19 +1376,77 @@ impl Handler for App {
         match self.hits.at(p) {
             Some(Id::Max) => Area::MaxButton,
             Some(Id::Min | Id::Close) => Area::Control,
-            _ if p.y < m::TITLE_H => Area::Caption,
+            _ if p.y < TITLE_H => Area::Caption,
             _ => Area::Client,
         }
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Id::Min | Id::Max | Id::Close) | None => Cursor::Arrow,
+            Some(Id::Min | Id::Max | Id::Close | Id::PasswordField | Id::Bar) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
 
     fn as_any(&mut self) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(feature = "test-hook")]
+impl App {
+    /// Test builds, for the pictures: someone who asks ("ask"), who connects ("linking"), who is in control ("live"), who
+    /// wants the clipboard ("clip"), whose link is cut ("cut"), and the end of it ("end"), without any device.
+    pub fn pretend(&mut self, what: &str, name: &str, secs: u64, cx: &mut Cx) {
+        let since = Instant::now().checked_sub(Duration::from_secs(secs)).unwrap_or_else(Instant::now);
+        match what {
+            "ask" => self.asks.push(Ask { from: "test".into(), name: name.into(), since }),
+            "linking" | "live" => {
+                self.runs += 1;
+                let mode = if name.ends_with('*') { Mode::Password } else { Mode::Code };
+                let name = name.trim_end_matches('*').to_string();
+                self.live = Some(Live {
+                    name,
+                    mode,
+                    since,
+                    linked: false,
+                    session: rtc::Session::idle(),
+                    from: "test".into(),
+                    viewer_gone: false,
+                    run: self.runs,
+                    clip: None,
+                    _awake: None,
+                });
+                if what == "live" {
+                    self.on_session(self.runs, SessionEvent::Linked, cx);
+                    if let Some(l) = &mut self.live {
+                        l.since = since;
+                    }
+                }
+            }
+            "clip" => self.on_session(self.runs, SessionEvent::ClipAsked, cx),
+            "cut" => self.on_session(self.runs, SessionEvent::Ended(rtc::LOST.into()), cx),
+            _ => self.on_session(self.runs, SessionEvent::Ended("test".into()), cx),
+        }
+        cx.timer(TICK, Some(500));
+        cx.repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_session_says_how_long_it_lasts() {
+        assert_eq!((super::clock(0).as_str(), super::clock(125).as_str(), super::clock(3725).as_str()), ("00:00", "02:05", "1:02:05"));
+    }
+
+    /// A stranger's message never ends a session the person at the PC accepted and that is still linking; a viewer
+    /// that left the relay before the link gives its place.
+    #[test]
+    fn only_a_gone_viewer_gives_its_place() {
+        assert!(!super::replaceable(false, false, false));
+        assert!(super::replaceable(false, false, true));
+        assert!(!super::replaceable(true, false, true));
+        assert!(!super::replaceable(false, true, true));
     }
 }

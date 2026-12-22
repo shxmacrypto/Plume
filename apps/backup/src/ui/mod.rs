@@ -3,6 +3,11 @@
 //! half minute and whenever a drive is plugged in.
 
 mod paint;
+mod restore_view;
+mod status;
+
+use restore_view::List;
+use status::{Info, State};
 
 use crate::{
     engine::{self, Entry, Fail, Mode, Phase, Plan, Progress, Report, Schedule, Snapshot, Target},
@@ -10,7 +15,7 @@ use crate::{
     settings::{Last, PlanState, Settings, Store, fail_code},
     sys,
 };
-use plume_ui::{Area, Button, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Pt, Rect, Theme, Window, dialogs, m};
+use plume_ui::{Area, Button, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Pt, Rect, Theme, Window, dialogs, parts};
 use std::{
     any::Any,
     cell::Cell,
@@ -26,6 +31,9 @@ use std::{
 
 /// Emerald, the colour of the icon.
 pub const ACCENT: u32 = 0x059669;
+
+/// The backups shown under a plan that is alone.
+pub const RECENT: usize = 6;
 
 const TICK: usize = 1;
 const SCHED: usize = 2;
@@ -48,9 +56,6 @@ pub fn lang_index(code: &str) -> usize {
     plume_ui::lang::ALL.iter().position(|a| Some(a.0) == l).map_or(0, |i| i + 1)
 }
 
-/// The height of a line of the language list.
-const LANG_ROW: f32 = 32.0;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Plans,
@@ -64,6 +69,8 @@ pub enum Field {
     Name,
     Dest,
     Excludes,
+    /// The search of the restore page.
+    Find,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +84,17 @@ pub enum Id {
     Stop(usize),
     Edit(usize),
     Open(usize),
+    /// The remedies of a plan's problem: edit it, run it again, see the files left out.
+    Fix(usize),
+    Retry(usize),
+    /// A full destination: lets the plan remove its oldest versions, and runs it again.
+    Room(usize),
+    RoomYes,
+    RoomNo,
+    Errors(usize),
+    ErrorsClose,
+    /// One of the last backups of the only plan: opens it in the restore page.
+    Recent(usize),
     Field(Field),
     AddSource,
     RemoveSource(usize),
@@ -93,6 +111,7 @@ pub enum Id {
     DeletedUp,
     SkipTemp,
     Verify,
+    MakeRoom,
     Paused,
     Save,
     Cancel,
@@ -100,23 +119,37 @@ pub enum Id {
     DeleteYes,
     DeleteNo,
     RPlan(usize),
+    /// The drop-down of the plans (when they are many).
+    RPlans,
+    FindClear,
+    /// "Only what changed".
+    Changes,
+    /// The versions of the selected file: the drop-down, one of them.
+    HistOpen,
+    Hist(usize),
     Snap(usize),
     Row(usize),
     Crumb(usize),
     Up,
     RestoreHere,
     RestoreTo,
+    RestoreStop,
     Autostart,
     Background,
     NotifyOk,
     NotifyFail,
     /// The Language row: opens the list of languages.
     LangOpen,
-    /// A click outside the open list of languages: closes it.
+    /// A click outside the open list: closes it.
     LangShut,
     /// A line of the list of languages (its place in `lang_choices`).
     Lang(u8),
     Theme(u8),
+    /// The scroll bar of a zone.
+    Bar(Zone),
+    /// Under a dialog: takes the clicks, does nothing.
+    Inert,
+    Toast,
 }
 
 /// The plan being edited.
@@ -131,6 +164,36 @@ pub struct Running {
     pub id: u64,
     pub stop: Arc<AtomicBool>,
     pub prog: Progress,
+    /// When it began to copy, for the time left.
+    copying: Option<Instant>,
+}
+
+impl Running {
+    /// Seconds still needed, once there is enough to tell.
+    pub fn left(&self) -> Option<u64> {
+        status::seconds_left(self.prog.bytes_done, self.prog.bytes_total, self.copying?.elapsed().as_secs_f64())
+    }
+}
+
+pub struct Restoring {
+    pub stop: Arc<AtomicBool>,
+    pub prog: Progress,
+}
+
+/// What an open list chooses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuKind {
+    Lang,
+    Plans,
+    History,
+}
+
+/// The open list, under the control `at`. `hot`: the line of the arrow keys.
+#[derive(Clone, Copy, Debug)]
+pub struct Menu {
+    pub kind: MenuKind,
+    pub at: Rect,
+    pub hot: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,8 +213,9 @@ pub enum Zone {
     Snaps,
     Rows,
     Settings,
+    Errors,
 }
-const ZONES: usize = 5;
+const ZONES: usize = 6;
 
 pub struct App {
     pub win: Window,
@@ -168,12 +232,23 @@ pub struct App {
     pub field: Option<Field>,
     edit_pending: bool,
     pub confirm_delete: bool,
+    /// The question before a plan may remove its oldest versions (its place in the list).
+    pub confirm_room: Option<usize>,
     // backups
     pub running: Option<Running>,
     pub queue: Vec<u64>,
     /// Is each plan's destination reachable (last check)?
     pub present: HashMap<u64, bool>,
+    /// What each destination holds and its free space (last check).
+    pub info: HashMap<u64, Info>,
     checking: bool,
+    /// Asked to read while a look was under way: once more after it.
+    look_again: bool,
+    /// The window is in use: what the destinations hold is read again at each look, otherwise only at the runs (a disk
+    /// or a NAS nobody looks at may rest).
+    pub active: bool,
+    /// The plan whose left out files are shown.
+    pub errors_of: Option<u64>,
     // restore
     pub rplan: usize,
     pub browse: Browse,
@@ -181,11 +256,27 @@ pub struct App {
     pub snap: usize,
     pub path: Vec<String>,
     pub rows: Vec<Entry>,
+    /// The folder `rows` was read from: while another one is on its way, its rows cannot be chosen.
+    pub rows_of: PathBuf,
+    /// The last request for the backups of a plan: an answer to an older one is dropped.
+    asked: u64,
     /// Each folder of a backup and its place on this PC: only the plan's own folders (`engine::origins`), with the
     /// backup they were read from.
     pub origins: (PathBuf, Vec<(String, PathBuf)>),
     pub sel: Option<usize>,
-    pub restoring: bool,
+    /// The restore in progress: how far it is, and its stop.
+    pub restoring: Option<Restoring>,
+    /// The search, or what a backup changed, in the place of the folder.
+    pub list: Option<List>,
+    pub query: String,
+    /// The different contents of the selected file: (snapshot, size, date), newest first.
+    pub history: Vec<(usize, u64, u64)>,
+    /// The name to select once the folder is read.
+    want: Option<String>,
+    /// The backup to show once they are read.
+    want_snap: Option<PathBuf>,
+    /// The file of this PC to look for in them (`show_versions`).
+    want_path: Option<PathBuf>,
     // the rest
     pub scroll: [f32; ZONES],
     scroll_max: [f32; ZONES],
@@ -202,12 +293,9 @@ pub struct App {
     /// Command-line requests waiting for a plan's run to end: (plan id, answer id).
     pub cli_waits: Vec<(u64, String)>,
     tip: String,
-    /// The list of languages, when open: the line under the mouse or the arrow keys.
-    pub lang_menu: Option<usize>,
-    lang_scroll: f32,
-    /// The Language row and the open list, as last drawn.
-    lang_at: Rect,
-    lang_box: Rect,
+    pub menu: Option<Menu>,
+    /// The scroll bar being dragged, and where it was taken.
+    drag_bar: Option<(Zone, f32)>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -249,19 +337,32 @@ impl App {
             field: None,
             edit_pending: false,
             confirm_delete: false,
+            confirm_room: None,
             running: None,
             queue: Vec::new(),
             present: HashMap::new(),
+            info: HashMap::new(),
             checking: false,
+            look_again: false,
+            active: false,
+            errors_of: None,
             rplan: 0,
             browse: Browse::Idle,
             snaps: Vec::new(),
             snap: 0,
             path: Vec::new(),
             rows: Vec::new(),
+            rows_of: PathBuf::new(),
+            asked: 0,
             origins: (PathBuf::new(), Vec::new()),
             sel: None,
-            restoring: false,
+            restoring: None,
+            list: None,
+            query: String::new(),
+            history: Vec::new(),
+            want: None,
+            want_snap: None,
+            want_path: None,
             scroll: [0.0; ZONES],
             scroll_max: [0.0; ZONES],
             areas: [Rect::default(); ZONES],
@@ -273,10 +374,8 @@ impl App {
             log: Vec::new(),
             cli_waits: Vec::new(),
             tip: String::new(),
-            lang_menu: None,
-            lang_scroll: 0.0,
-            lang_at: Rect::default(),
-            lang_box: Rect::default(),
+            menu: None,
+            drag_bar: None,
         };
         app.update_keep();
         app
@@ -285,7 +384,7 @@ impl App {
     /// Starts the clock of the schedules (once the window exists).
     pub fn start(&mut self) {
         self.win.timer(SCHED, Some(30_000));
-        self.check_schedules();
+        self.check_schedules(true);
     }
 
     pub fn note(&mut self, what: String) {
@@ -334,6 +433,7 @@ impl App {
                 tr("The backup folder holds a link that Plume Backup did not make: {}. Nothing was changed. Remove the link, then try again."),
                 &[&p.display().to_string()],
             ),
+            Fail::OtherPc => fill(tr("Error: {}"), &["other_pc"]),
             Fail::Io(e) => fill(tr("Error: {}"), &[e]),
         }
     }
@@ -362,20 +462,59 @@ impl App {
     }
 
     /// Looks at which destinations are there (on another thread: a network share can take a while), then starts
-    /// what is due.
-    pub fn check_schedules(&mut self) {
+    /// what is due. `read`: also reads what they hold, for the window.
+    pub fn check_schedules(&mut self, read: bool) {
         if self.checking {
+            self.look_again |= read;
+            return;
+        }
+        let now = engine::now();
+        let plans: Vec<(Plan, bool)> = self
+            .store
+            .plans
+            .iter()
+            .filter_map(|p| match look(p, &self.store.state(p.id), self.present.get(&p.id).copied(), read, now) {
+                Look::Read => Some((p.clone(), true)),
+                Look::There => Some((p.clone(), false)),
+                Look::No => None,
+            })
+            .collect();
+        if plans.is_empty() {
             return;
         }
         self.checking = true;
-        let plans: Vec<(u64, PathBuf, Option<u32>)> = self.store.plans.iter().map(|p| (p.id, p.dest.clone(), p.dest_serial)).collect();
         self.bg(
-            move || plans.into_iter().map(|(id, d, s)| (id, sys::resolve(&d, s).is_some())).collect::<Vec<_>>(),
+            move || {
+                let look = |p: &Plan, read: bool| {
+                    let dest = sys::resolve(&p.dest, p.dest_serial)?;
+                    if !read {
+                        return Some(None);
+                    }
+                    let root = p.root(&dest);
+                    let mut recent = engine::snapshots(&root);
+                    recent.truncate(RECENT + 1);
+                    Some(Some(Info { held: engine::held(&root), space: sys::space(&dest), recent }))
+                };
+                plans.iter().map(|(p, read)| (p.id, look(p, *read))).collect::<Vec<_>>()
+            },
             |app, res, cx| {
                 app.checking = false;
-                app.on_presence(res, engine::now(), cx);
+                let here = res.iter().map(|(id, i)| (*id, i.is_some())).collect();
+                // (a drive that is away: what it held at the last look still stands)
+                app.info.extend(res.into_iter().filter_map(|(id, i)| Some((id, i??))));
+                app.on_presence(here, engine::now(), cx);
+                if std::mem::take(&mut app.look_again) {
+                    app.check_schedules(true);
+                }
             },
         );
+    }
+
+    /// How plan `i` is doing.
+    pub fn plan_state(&self, i: usize, now: u64) -> State {
+        let Some(p) = self.store.plans.get(i) else { return State::Never };
+        let running = self.running.as_ref().is_some_and(|r| r.id == p.id);
+        State::of(p, &self.store.state(p.id), self.present.get(&p.id).copied(), running, self.queue.contains(&p.id), now)
     }
 
     /// Is a plan due, given whether its destination is there and was there at the last check?
@@ -408,13 +547,15 @@ impl App {
         }
         while !self.queue.is_empty() {
             let id = self.queue.remove(0);
-            let Some(plan) = self.store.plan(id).cloned() else { continue };
+            let Some(mut plan) = self.store.plan(id).cloned() else { continue };
+            let others: Vec<String> = self.store.plans.iter().filter(|p| p.id != id).map(|p| p.folder.clone()).collect();
             let stop = Arc::new(AtomicBool::new(false));
-            self.running = Some(Running { id, stop: stop.clone(), prog: Progress::default() });
+            self.running = Some(Running { id, stop: stop.clone(), prog: Progress::default(), copying: None });
             crate::today::running(&self.store, Some(&plan.name));
             self.note(format!("start {}", plan.name));
             let sender = self.win.sender();
             std::thread::spawn(move || {
+                let _awake = plume_ui::awake::pc("Plume Backup");
                 let now = engine::now();
                 let result = if plan.sources.is_empty() {
                     Err(Fail::NoSources)
@@ -427,6 +568,15 @@ impl App {
                             let mut last = Instant::now() - Duration::from_secs(1);
                             let mut end_shown = None;
                             let s2 = sender;
+                            // its folder there is another PC's: it takes one of its own, kept in its plan at once
+                            if let Some(folder) = engine::own_folder(&plan, &dest, &engine::machine(), &others) {
+                                plan.folder = folder.clone();
+                                s2.send(move |h, _| {
+                                    if let Some(app) = with_app(h) {
+                                        app.set_folder(id, folder);
+                                    }
+                                });
+                            }
                             engine::run(&plan, &dest, &sys::stamp(now), now, &stop, &mut |p| {
                                 if forward(p, last.elapsed(), &mut end_shown) {
                                     last = Instant::now();
@@ -454,10 +604,23 @@ impl App {
         }
     }
 
+    /// A run gave its plan a folder of its own at the destination (see `engine::own_folder`).
+    fn set_folder(&mut self, id: u64, folder: String) {
+        if let Some(p) = self.store.plans.iter_mut().find(|p| p.id == id) {
+            let line = format!("own folder {} {folder}", p.name);
+            p.folder = folder;
+            self.store.save();
+            self.note(line);
+        }
+    }
+
     fn on_progress(&mut self, id: u64, p: Progress, cx: &mut Cx) {
         if let Some(r) = &mut self.running
             && r.id == id
         {
+            if p.phase == Phase::Copying && r.copying.is_none() {
+                r.copying = Some(Instant::now());
+            }
             r.prog = p;
             crate::today::progress(&self.store, percent(&r.prog));
             cx.repaint();
@@ -511,6 +674,8 @@ impl App {
             self.load_snaps();
         }
         self.start_next(cx);
+        // the space left, what the destination holds now
+        self.check_schedules(true);
         self.update_tip();
         cx.repaint();
     }
@@ -554,7 +719,11 @@ impl App {
                 if !self.set.notify_ok {
                     return;
                 }
-                (tr("Backup done"), fill(tr("{}: {} copied, {} in all."), &[name, &i18n::count(r.copied), &i18n::files(r.files)]), false)
+                let mut text = fill(tr("{}: {} copied, {} in all."), &[name, &i18n::count(r.copied), &i18n::files(r.files)]);
+                if r.room > 0 {
+                    text = format!("{text} {}", room_text(r.room));
+                }
+                (tr("Backup done"), text, false)
             }
             Ok(r) => {
                 if !self.set.notify_fail {
@@ -591,20 +760,28 @@ impl App {
     }
 
     pub fn field_text(&self, f: Field) -> String {
+        if f == Field::Find {
+            return self.query.clone();
+        }
         let Some(d) = &self.draft else { return String::new() };
         match f {
             Field::Name => d.plan.name.clone(),
             Field::Dest => d.plan.dest.display().to_string(),
             Field::Excludes => d.excludes.clone(),
+            Field::Find => String::new(),
         }
     }
 
     fn set_field(&mut self, f: Field, text: String) {
+        if f == Field::Find {
+            return self.search(text);
+        }
         let Some(d) = &mut self.draft else { return };
         match f {
             Field::Name => d.plan.name = text,
             Field::Dest => d.plan.dest = PathBuf::from(text.trim()),
             Field::Excludes => d.excludes = text,
+            Field::Find => {}
         }
     }
 
@@ -649,16 +826,13 @@ impl App {
         if let Err(f @ Fail::Overlap) = engine::check(&plan, &plan.dest) {
             return self.say(Self::fail_text(&f), cx);
         }
+        let me = engine::machine();
         if plan.folder.is_empty() {
             // two plans saving to the same place get their own folders
+            // and a folder another PC uses there (the same drive for two PCs) is left to it
             let base = engine::safe_name(&plan.name);
-            let mut folder = base.clone();
-            let mut n = 2;
-            while self.store.plans.iter().any(|p| p.id != plan.id && p.folder.eq_ignore_ascii_case(&folder)) {
-                folder = format!("{base} ({n})");
-                n += 1;
-            }
-            plan.folder = folder;
+            let (plans, id) = (&self.store.plans, plan.id);
+            plan.folder = engine::free_folder(&plan.dest, &base, &plan.sources, &me, |f| plans.iter().any(|p| p.id != id && p.folder.eq_ignore_ascii_case(f)));
         }
         let old_dest = d.index.and_then(|i| self.store.plans.get(i)).map(|p| p.dest.clone());
         if old_dest.as_ref() != Some(&plan.dest) || plan.dest_serial.is_none() {
@@ -674,7 +848,7 @@ impl App {
         self.draft = None;
         self.view = View::Plans;
         self.say(fill(tr("Plan “{}” saved"), &[&name]), cx);
-        self.check_schedules();
+        self.check_schedules(true);
     }
 
     fn delete_plan(&mut self, cx: &mut Cx) {
@@ -684,6 +858,7 @@ impl App {
         }
         let plan = self.store.plans.remove(i);
         self.store.states.remove(&plan.id);
+        self.info.remove(&plan.id);
         self.queue.retain(|&q| q != plan.id);
         if let Some(r) = &self.running
             && r.id == plan.id
@@ -707,17 +882,34 @@ impl App {
             return;
         };
         self.browse = Browse::Loading;
-        let keep = self.snaps.get(self.snap).map(|s| s.path.clone());
+        self.asked += 1;
+        let asked = self.asked;
+        let keep = self.want_snap.take().or_else(|| self.snaps.get(self.snap).map(|s| s.path.clone()));
+        let wanted = self.want_path.take();
+        let asked_for = wanted.is_some();
         self.bg(
-            move || sys::resolve(&plan.dest, plan.dest_serial).map(|d| engine::snapshots(&plan.root(&d))),
-            move |app, res, _| match res {
+            move || {
+                let snaps = engine::snapshots(&plan.root(&sys::resolve(&plan.dest, plan.dest_serial)?));
+                let found = wanted.and_then(|p| engine::locate(&snaps, &plan.sources, &p));
+                Some((snaps, found))
+            },
+            move |app, res, cx| match res {
+                // (another plan was chosen since, or the same one asked again: that answer is the one shown)
+                _ if app.asked != asked => {}
                 None => {
                     app.browse = Browse::Missing;
                     app.snaps.clear();
                     app.rows.clear();
+                    app.list = None;
+                    app.history.clear();
                 }
-                Some(snaps) => {
+                Some((snaps, found)) => {
                     app.browse = Browse::Ready;
+                    if asked_for {
+                        app.snaps = snaps;
+                        app.show_found(found, cx);
+                        return;
+                    }
                     let same = keep.as_ref().and_then(|k| snaps.iter().position(|s| &s.path == k));
                     app.snaps = snaps;
                     match same {
@@ -727,10 +919,46 @@ impl App {
                             app.path.clear();
                         }
                     }
-                    app.list_dir();
+                    // (a list open stays: its files are where they were; so does the row chosen in the same backup)
+                    match (&app.list, same) {
+                        (Some(_), _) => {}
+                        (None, Some(_)) => app.read_dir(true),
+                        (None, None) => app.list_dir(),
+                    }
                 }
             },
         );
+    }
+
+    /// Opens the backups on a file or a folder of this PC ("Previous versions" of Plume FEx).
+    pub fn show_versions(&mut self, path: PathBuf, cx: &mut Cx) {
+        let Some(i) = engine::plan_of(&self.store.plans, &path) else {
+            return self.say(tr("No plan backs up this folder.").into(), cx);
+        };
+        self.note(format!("versions {}", path.display()));
+        self.rplan = i;
+        self.snaps.clear();
+        self.rows.clear();
+        self.path.clear();
+        self.want_path = Some(path);
+        self.goto(View::Restore, cx);
+    }
+
+    fn show_found(&mut self, found: Option<(usize, PathBuf)>, cx: &mut Cx) {
+        self.path.clear();
+        self.snap = 0;
+        match found {
+            None => self.say(tr("The backups do not hold it yet.").into(), cx),
+            Some((snap, rel)) => {
+                self.snap = snap;
+                let dir = self.snaps[snap].path.join(&rel).is_dir();
+                self.path = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+                if !dir {
+                    self.want = self.path.pop();
+                }
+            }
+        }
+        self.list_dir();
     }
 
     pub fn dir_now(&self) -> Option<PathBuf> {
@@ -739,27 +967,54 @@ impl App {
     }
 
     pub fn list_dir(&mut self) {
-        self.sel = None;
-        self.scroll[Zone::Rows as usize] = 0.0;
+        self.read_dir(false);
+    }
+
+    /// Reads the folder shown. `again`: the same one, a backup has just ended: the row chosen stays chosen, by its name.
+    fn read_dir(&mut self, again: bool) {
+        let again = again && self.dir_now().is_some_and(|d| d == self.rows_of);
+        if !again {
+            self.sel = None;
+            self.history.clear();
+            self.scroll[Zone::Rows as usize] = 0.0;
+        }
         let Some(dir) = self.dir_now() else {
             self.rows.clear();
+            self.rows_of = PathBuf::new();
             self.origins = (PathBuf::new(), Vec::new());
             return;
         };
         let snap = self.snaps.get(self.snap).map(|s| s.path.clone()).unwrap_or_default();
         let sources = self.store.plans.get(self.rplan).map(|p| p.sources.clone()).unwrap_or_default();
         self.bg(
-            move || (engine::list(&dir), (snap.clone(), engine::origins(&snap, &sources))),
-            |app, (rows, origins), _| {
+            move || (engine::list(&dir), (snap.clone(), engine::origins(&snap, &sources)), dir),
+            move |app, (rows, origins, dir), _| {
+                // (another folder or another plan was opened since: its own answer is on its way)
+                if app.list.is_some() || app.dir_now().as_ref() != Some(&dir) {
+                    return;
+                }
+                let chosen = app.sel.filter(|_| again).and_then(|i| app.rows.get(i)).map(|e| e.name.clone());
                 app.rows = rows;
+                app.rows_of = dir;
                 app.origins = origins;
+                app.sel = None;
+                if let Some(i) = app.want.take().or(chosen).and_then(|w| app.rows.iter().position(|e| e.name == w)) {
+                    app.select_row(i);
+                }
             },
         );
     }
 
     /// What the restore buttons act on: the selected row, otherwise the folder shown (not the top of a backup).
     pub fn restore_rel(&self) -> Option<PathBuf> {
+        if let Some(l) = &self.list {
+            return l.items.get(self.sel?).map(|f| f.rel.clone());
+        }
         let mut rel: PathBuf = self.path.iter().collect();
+        if self.dir_now()? != self.rows_of {
+            // (its rows are not the ones on the screen yet)
+            return None;
+        }
         match self.sel.and_then(|i| self.rows.get(i)) {
             Some(e) => rel.push(&e.name),
             None if !self.path.is_empty() => {}
@@ -776,34 +1031,60 @@ impl App {
 
     /// The places of the backup shown (none while they are being read for another one).
     fn origins_now(&self) -> Vec<(String, PathBuf)> {
-        match self.snaps.get(self.snap) {
+        match self.from() {
             Some(s) if s.path == self.origins.0 => self.origins.1.clone(),
             _ => Vec::new(),
         }
     }
 
-    pub fn do_restore(&mut self, to: Target, cx: &mut Cx) {
-        let (Some(rel), Some(snap)) = (self.restore_rel(), self.snaps.get(self.snap).cloned()) else {
+    /// What is chosen now, and the backup it is in: taken before a dialog opens, so that nothing that happens
+    /// meanwhile (a backup that ends) changes what is restored.
+    fn chosen(&self) -> Option<(PathBuf, Snapshot)> {
+        Some((self.restore_rel()?, self.from()?.clone()))
+    }
+
+    fn do_restore(&mut self, chosen: Option<(PathBuf, Snapshot)>, to: Target, cx: &mut Cx) {
+        let Some((rel, snap)) = chosen else {
             return self.say(tr("Choose a file or a folder first.").into(), cx);
         };
-        if self.restoring {
+        if self.restoring.is_some() {
             return;
         }
         let Some(dest) = engine::restore_target(&rel, &to) else {
             return self.say(tr("This is not one of the plan's folders on this PC. Use “Restore to…” to choose where it goes.").into(), cx);
         };
-        self.restoring = true;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.restoring = Some(Restoring { stop: stop.clone(), prog: Progress::default() });
         self.note(format!("restore {} -> {}", rel.display(), dest.display()));
         let label = sys::stamp(snap.time);
+        let sender = self.win.sender();
         self.bg(
-            move || engine::restore(&snap.path, &rel, &to, &label, &AtomicBool::new(false)),
+            move || {
+                let _awake = plume_ui::awake::pc("Plume Backup");
+                let mut last = Instant::now() - Duration::from_secs(1);
+                engine::restore(&snap.path, &rel, &to, &label, &stop, &mut |p| {
+                    if last.elapsed() < Duration::from_millis(120) {
+                        return;
+                    }
+                    last = Instant::now();
+                    let p = p.clone();
+                    sender.send(move |h, cx| {
+                        if let Some(r) = with_app(h).and_then(|a| a.restoring.as_mut()) {
+                            r.prog = p;
+                            cx.repaint();
+                        }
+                    });
+                })
+            },
             |app, res, cx| {
-                app.restoring = false;
+                app.restoring = None;
                 let text = match res {
                     Ok(r) => {
                         app.note(format!("restored files={} same={} kept={} errors={}", r.files, r.same, r.kept, r.errors.len()));
                         let to = r.to.display().to_string();
-                        let mut t = if r.files == 0 && r.same > 0 && r.errors.is_empty() {
+                        let mut t = if r.stopped {
+                            fill(tr("Stopped. Already restored: {}"), &[&i18n::files(r.files)])
+                        } else if r.files == 0 && r.same > 0 && r.errors.is_empty() {
                             tr("Already there and identical: nothing to restore.").to_string()
                         } else if r.files == 1 && r.same == 0 {
                             fill(tr("Restored: {}"), &[&to])
@@ -833,15 +1114,6 @@ impl App {
         );
     }
 
-    fn open_row(&mut self, i: usize) {
-        if let Some(e) = self.rows.get(i)
-            && e.dir
-        {
-            self.path.push(e.name.clone());
-            self.list_dir();
-        }
-    }
-
     // ───────────────────────── actions ─────────────────────────
 
     pub fn goto(&mut self, v: View, cx: &mut Cx) {
@@ -851,6 +1123,9 @@ impl App {
             self.confirm_delete = false;
         }
         self.view = v;
+        self.menu = None;
+        self.list = None;
+        self.query.clear();
         if v == View::Restore {
             if self.rplan >= self.store.plans.len() {
                 self.rplan = 0;
@@ -905,7 +1180,25 @@ impl App {
                     }
                 }
             }
-            Id::Edit(i) => {
+            Id::Retry(i) => return self.act(Id::Run(i), cx),
+            Id::Room(i) => self.confirm_room = Some(i),
+            Id::RoomNo => self.confirm_room = None,
+            Id::RoomYes => {
+                let Some(i) = self.confirm_room.take() else { return };
+                if let Some(p) = self.store.plans.get_mut(i) {
+                    p.make_room = true;
+                    self.store.save();
+                    return self.act(Id::Run(i), cx);
+                }
+            }
+            Id::Errors(i) => self.errors_of = self.store.plans.get(i).map(|p| p.id),
+            Id::ErrorsClose => self.errors_of = None,
+            Id::Recent(k) => {
+                let path = self.store.plans.first().and_then(|p| self.info.get(&p.id)?.recent.get(k)).map(|s| s.path.clone());
+                self.want_snap = path;
+                return self.act(Id::Open(0), cx);
+            }
+            Id::Edit(i) | Id::Fix(i) => {
                 self.close_field(cx);
                 self.edit_plan(Some(i));
             }
@@ -970,6 +1263,11 @@ impl App {
                     p.verify = !p.verify;
                 }
             }
+            Id::MakeRoom => {
+                if let Some(p) = self.draft_mut() {
+                    p.make_room = !p.make_room;
+                }
+            }
             Id::Paused => {
                 if let Some(p) = self.draft_mut() {
                     p.paused = !p.paused;
@@ -984,7 +1282,11 @@ impl App {
             Id::DeleteYes => self.delete_plan(cx),
             Id::DeleteNo => self.confirm_delete = false,
             Id::RPlan(i) => {
+                self.menu = None;
                 if i != self.rplan {
+                    self.list = None;
+                    self.query.clear();
+                    self.history.clear();
                     self.rplan = i;
                     self.snaps.clear();
                     self.rows.clear();
@@ -993,13 +1295,27 @@ impl App {
                 }
             }
             Id::Snap(i) => {
-                if i != self.snap {
+                if i != self.snap || self.list.is_some() {
+                    self.list = None;
+                    self.query.clear();
                     self.snap = i;
                     self.path.clear();
                     self.list_dir();
                 }
             }
-            Id::Row(i) => self.sel = Some(i),
+            Id::Row(i) => self.select_row(i),
+            Id::RPlans => self.open_menu(MenuKind::Plans, id),
+            Id::FindClear => {
+                self.close_field(cx);
+                self.close_list();
+            }
+            Id::Changes => self.toggle_changes(),
+            Id::HistOpen => self.open_menu(MenuKind::History, id),
+            Id::Hist(k) => {
+                self.menu = None;
+                self.take_version(k);
+            }
+            Id::Bar(_) | Id::Inert | Id::Toast => {}
             Id::Crumb(k) => {
                 self.path.truncate(k);
                 self.list_dir();
@@ -1009,9 +1325,15 @@ impl App {
                     self.list_dir();
                 }
             }
-            Id::RestoreHere => self.do_restore(Target::Original(self.origins_now()), cx),
+            Id::RestoreHere => self.do_restore(self.chosen(), Target::Original(self.origins_now()), cx),
+            Id::RestoreStop => {
+                if let Some(r) = &self.restoring {
+                    r.stop.store(true, Ordering::Relaxed);
+                }
+            }
             Id::RestoreTo => {
-                if self.restore_rel().is_none() {
+                let chosen = self.chosen();
+                if chosen.is_none() {
                     return self.say(tr("Choose a file or a folder first.").into(), cx);
                 }
                 self.pick_folder(
@@ -1021,7 +1343,7 @@ impl App {
                         let w = app.win;
                         w.sender().send(move |h, cx| {
                             if let Some(app) = with_app(h) {
-                                app.do_restore(Target::Folder(p), cx);
+                                app.do_restore(chosen, Target::Folder(p), cx);
                             }
                         });
                     },
@@ -1047,14 +1369,10 @@ impl App {
                 self.set.notify_fail = !self.set.notify_fail;
                 self.set.save();
             }
-            Id::LangOpen => {
-                let cur = lang_index(&self.set.lang);
-                self.lang_menu = Some(cur);
-                self.lang_scroll = (cur as f32 * LANG_ROW - 3.0 * LANG_ROW).max(0.0);
-            }
-            Id::LangShut => self.lang_menu = None,
+            Id::LangOpen => self.open_menu(MenuKind::Lang, id),
+            Id::LangShut => self.menu = None,
             Id::Lang(k) => {
-                self.lang_menu = None;
+                self.menu = None;
                 let choices = lang_choices();
                 self.set.lang = choices[(k as usize).min(choices.len() - 1)].0.into();
                 i18n::set(&self.set.lang);
@@ -1081,39 +1399,119 @@ impl App {
         if let Some(r) = &self.running {
             r.stop.store(true, Ordering::Relaxed);
         }
+        if let Some(r) = &self.restoring {
+            r.stop.store(true, Ordering::Relaxed);
+        }
         sys::tray_remove(self.win.hwnd);
     }
 
-    /// The keys of the open list of languages: arrows, Home, End, Enter, Esc.
-    fn lang_key(&mut self, vk: u16, cx: &mut Cx) {
-        let Some(hi) = self.lang_menu else { return };
-        let last = lang_choices().len() - 1;
-        let hi = match vk {
-            0x26 => hi.saturating_sub(1),
-            0x28 => (hi + 1).min(last),
+    /// Opens a list under the control `id`.
+    fn open_menu(&mut self, kind: MenuKind, id: Id) {
+        let at = self.hits.rect_of(|h| *h == id).unwrap_or_default();
+        self.menu = Some(Menu { kind, at, hot: None });
+    }
+
+    /// The keys of the open list: arrows, Home, End, Enter, Esc.
+    fn menu_key(&mut self, vk: u16, cx: &mut Cx) {
+        let Some(m) = self.menu else { return };
+        let (n, cur) = match m.kind {
+            MenuKind::Lang => (lang_choices().len(), lang_index(&self.set.lang)),
+            MenuKind::Plans => (self.store.plans.len(), self.rplan),
+            MenuKind::History => (self.history.len(), 0),
+        };
+        let Some(last) = n.checked_sub(1) else { return };
+        let hot = match vk {
+            0x26 => m.hot.map_or(cur, |h| h.saturating_sub(1)),
+            0x28 => m.hot.map_or(cur, |h| (h + 1).min(last)),
             0x24 => 0,
             0x23 => last,
-            0x0D | 0x20 => return self.act(Id::Lang(hi as u8), cx),
+            0x0D | 0x20 => {
+                let k = m.hot.unwrap_or(cur);
+                let id = match m.kind {
+                    MenuKind::Lang => Id::Lang(k as u8),
+                    MenuKind::Plans => Id::RPlan(k),
+                    MenuKind::History => Id::Hist(k),
+                };
+                return self.act(id, cx);
+            }
             0x1B => {
-                self.lang_menu = None;
+                self.menu = None;
                 return cx.repaint();
             }
             _ => return,
         };
-        self.lang_menu = Some(hi);
-        // the line stays in sight
-        let (top, h) = (hi as f32 * LANG_ROW, self.lang_box.h - 12.0);
-        if top < self.lang_scroll {
-            self.lang_scroll = top;
-        } else if top + LANG_ROW > self.lang_scroll + h {
-            self.lang_scroll = top + LANG_ROW - h;
-        }
+        self.menu = Some(Menu { hot: Some(hot.min(last)), ..m });
+        self.hover = None;
         cx.repaint();
     }
 
+    /// The keys of the restore page's list of files. True: understood.
+    fn rows_key(&mut self, vk: u16) -> bool {
+        let n = self.row_count();
+        match vk {
+            0x26 | 0x28 | 0x24 | 0x23 if n > 0 => {
+                let cur = self.sel;
+                self.select_row(match vk {
+                    0x26 => cur.map_or(0, |i| i.saturating_sub(1)),
+                    0x28 => cur.map_or(0, |i| (i + 1).min(n - 1)),
+                    0x24 => 0,
+                    _ => n - 1,
+                });
+            }
+            0x0D => {
+                let Some(i) = self.sel else { return false };
+                self.open_row(i);
+            }
+            // back: out of the list, then up one folder
+            0x08 | 0x1B if self.list.is_some() => self.close_list(),
+            0x08 if self.path.pop().is_some() => self.list_dir(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The scroll bar of zone `z` follows the pointer.
+    fn drag_to(&mut self, z: Zone, y: f32) {
+        let k = z as usize;
+        let (area, max) = (self.areas[k], self.scroll_max[k]);
+        let h = (area.h * area.h / (area.h + max)).max(36.0);
+        self.scroll[k] = ((y - area.y - h / 2.0) / (area.h - h).max(1.0)).clamp(0.0, 1.0) * max;
+    }
+
     fn zone_at(&self, p: Pt) -> Option<Zone> {
+        if self.confirm_delete || self.confirm_room.is_some() {
+            return None;
+        }
+        if self.errors_of.is_some() {
+            return Some(Zone::Errors);
+        }
         [Zone::Plans, Zone::Form, Zone::Snaps, Zone::Rows, Zone::Settings].into_iter().find(|z| self.areas[*z as usize].contains(p))
     }
+}
+
+/// What a look at a plan's destination does. Reading what it holds, or only asking whether it is there, wakes a disk
+/// at rest: not at each half minute for a window nobody looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Is it there, and what does it hold?
+    Read,
+    /// Is it there?
+    There,
+    No,
+}
+
+pub fn look(plan: &Plan, st: &PlanState, was: Option<bool>, read: bool, now: u64) -> Look {
+    if read {
+        return Look::Read;
+    }
+    // (plugged in: only a look can tell; away at the last look: is it back?)
+    let wanted = plan.schedule == Schedule::Plug && !plan.paused || was == Some(false) || is_due(plan, st, false, true, was, now);
+    if wanted { Look::There } else { Look::No }
+}
+
+/// "2 oldest versions removed", after a run that made room.
+pub fn room_text(n: u64) -> String {
+    fill(tr("The destination was full. Oldest versions removed: {}."), &[&i18n::count(n)])
 }
 
 /// The rules of the schedules. `here`: the destination is reachable now; `was`: it was at the previous check.
@@ -1166,12 +1564,11 @@ impl Handler for App {
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
-                let h = self.hits.at(p).copied();
-                if let Some(Id::Lang(k)) = h
-                    && self.lang_menu.is_some()
-                {
-                    self.lang_menu = Some(k as usize);
+                if let Some((z, _)) = self.drag_bar {
+                    self.drag_to(z, p.y);
+                    return cx.repaint();
                 }
+                let h = self.hits.at(p).copied();
                 if h != self.hover {
                     self.hover = h;
                     cx.repaint();
@@ -1183,6 +1580,10 @@ impl Handler for App {
             }
             Event::MouseDown { p, button: Button::Left, clicks, .. } => {
                 self.pressed = self.hits.at(p).copied();
+                if let Some(Id::Bar(z)) = self.pressed {
+                    self.drag_bar = Some((z, p.y));
+                    self.drag_to(z, p.y);
+                }
                 if clicks == 2
                     && let Some(Id::Row(i)) = self.pressed
                 {
@@ -1191,24 +1592,22 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
+                self.drag_bar = None;
                 let up = self.hits.at(p).copied();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
                 {
                     // while the delete question is open, only its answer counts
-                    if !self.confirm_delete || matches!(a, Id::DeleteYes | Id::DeleteNo | Id::Min | Id::Max | Id::Close) {
+                    let asking = self.confirm_delete || self.confirm_room.is_some();
+                    if !asking || matches!(a, Id::DeleteYes | Id::DeleteNo | Id::RoomYes | Id::RoomNo | Id::Min | Id::Max | Id::Close) {
                         self.act(a, cx);
                     }
                 }
                 cx.repaint();
             }
-            Event::Wheel { p, dy, .. } if self.lang_menu.is_some() => {
-                // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
-                if self.lang_box.contains(p) {
-                    self.lang_scroll = (self.lang_scroll - dy * 60.0).max(0.0);
-                } else {
-                    self.lang_menu = None;
-                }
+            // an open list closes: its control would move away from it
+            Event::Wheel { .. } if self.menu.is_some() => {
+                self.menu = None;
                 cx.repaint();
             }
             Event::Wheel { p, dy, .. } => {
@@ -1227,20 +1626,42 @@ impl Handler for App {
                     cx.repaint();
                 }
             }
-            Event::EditKey { vk: 0x0D | 0x1B | 0x09, .. } | Event::EditBlur => self.close_field(cx),
-            Event::Key { vk, .. } if self.lang_menu.is_some() => self.lang_key(vk, cx),
+            // the search: Enter or the down arrow goes to its results, Esc clears it
+            Event::EditKey { vk: 0x0D | 0x28, .. } if self.field == Some(Field::Find) => {
+                self.close_field(cx);
+                self.select_row(0);
+            }
+            Event::EditKey { vk: 0x1B, .. } if self.field == Some(Field::Find) => {
+                self.close_field(cx);
+                self.close_list();
+            }
+            // (Tab: the kit goes to the next control, the field closes as it loses the keyboard)
+            Event::EditKey { vk: 0x0D | 0x1B, .. } => self.close_field(cx),
+            // (another field is about to open in its place)
+            Event::EditBlur if self.edit_pending => {}
+            Event::EditBlur => self.close_field(cx),
+            Event::Key { vk, .. } if self.menu.is_some() => {
+                self.menu_key(vk, cx);
+                cx.handled();
+            }
             Event::Key { vk: 0x1B, .. } => {
                 if self.confirm_delete {
                     self.confirm_delete = false;
+                } else if self.confirm_room.take().is_some() || self.errors_of.take().is_some() {
+                } else if self.view == View::Restore {
+                    self.rows_key(0x1B);
                 } else if self.view == View::Edit {
                     self.goto(View::Plans, cx);
                 }
                 cx.repaint();
             }
-            Event::Key { vk: 0x08, .. } if self.view == View::Restore => self.act(Id::Up, cx),
-            Event::Key { vk: 0x0D, .. } if self.view == View::Restore => {
-                if let Some(i) = self.sel {
-                    self.open_row(i);
+            Event::Key { vk, mods, .. } if self.view == View::Restore && !mods.alt => {
+                // Ctrl+F: the search
+                if mods.ctrl && vk == b'F' as u16 {
+                    self.act(Id::Field(Field::Find), cx);
+                    cx.handled();
+                } else if !mods.ctrl && self.rows_key(vk) {
+                    cx.handled();
                     cx.repaint();
                 }
             }
@@ -1255,7 +1676,7 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::Timer(SCHED) | Event::Devices => {
-                self.check_schedules();
+                self.check_schedules(self.active);
                 if self.view == View::Restore && self.browse == Browse::Missing {
                     self.load_snaps();
                 }
@@ -1269,6 +1690,11 @@ impl Handler for App {
                 if let Some((req, nonce)) = crate::cli::read_message(&text) {
                     self.cli_request(req, nonce, cx);
                 }
+            }
+            Event::Opened(text) if text.starts_with("versions ") => {
+                sys::show(self.win.hwnd, true);
+                self.win.bring_to_front();
+                self.show_versions(PathBuf::from(&text["versions ".len()..]), cx);
             }
             Event::Opened(text) if text == "run" => {
                 let ids: Vec<u64> = self.store.plans.iter().filter(|p| !p.paused).map(|p| p.id).collect();
@@ -1288,7 +1714,15 @@ impl Handler for App {
                 }
             }
             Event::Close => self.shutdown(),
-            Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
+            Event::Active(on) => {
+                // back in front: what the destinations hold is read at once
+                if on && !self.active {
+                    self.check_schedules(true);
+                }
+                self.active = on;
+                cx.repaint();
+            }
+            Event::Resized | Event::Scale => cx.repaint(),
             _ => {}
         }
     }
@@ -1296,15 +1730,15 @@ impl Handler for App {
     fn area(&self, p: Pt) -> Area {
         match self.hits.at(p) {
             Some(Id::Max) => Area::MaxButton,
-            Some(_) if p.y < m::TITLE_H => Area::Control,
-            _ if p.y < m::TITLE_H => Area::Caption,
+            Some(_) if p.y < parts::TITLE_H => Area::Control,
+            _ if p.y < parts::TITLE_H => Area::Caption,
             _ => Area::Client,
         }
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Id::Min | Id::Max | Id::Close) | None => Cursor::Arrow,
+            Some(Id::Min | Id::Max | Id::Close | Id::Bar(_) | Id::Inert | Id::LangShut) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -1364,6 +1798,23 @@ mod tests {
         assert_eq!(step(&DAYS, 0, true), 7);
         // a value not in the list starts from the beginning
         assert_eq!(step(&KEEP, 42, true), 5);
+    }
+
+    /// A disk at rest is not woken for a window nobody looks at when nothing is due.
+    #[test]
+    fn a_drive_with_nothing_to_do_is_left_alone() {
+        let now = sys::day_start(engine::now()) + 15 * 3600;
+        let mut plan = Plan { schedule: Schedule::Daily, hour: 12, ..Default::default() };
+        let st = PlanState { last_ok: now - 3600, last_try: now - 3600, ..Default::default() };
+        let of = |plan: &Plan, st: &PlanState, was, read| look(plan, st, was, read, now);
+        assert_eq!(of(&plan, &st, Some(true), false), Look::No);
+        assert_eq!(of(&plan, &st, Some(true), true), Look::Read, "the window shows it");
+        assert_eq!(of(&plan, &st, Some(false), false), Look::There, "away: is it back?");
+        assert_eq!(of(&plan, &PlanState::default(), Some(true), false), Look::There, "due");
+        plan.schedule = Schedule::Plug;
+        assert_eq!(of(&plan, &st, Some(true), false), Look::There);
+        plan.paused = true;
+        assert_eq!(of(&plan, &st, Some(true), false), Look::No);
     }
 
     #[test]

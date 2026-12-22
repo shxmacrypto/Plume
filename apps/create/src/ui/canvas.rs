@@ -325,6 +325,7 @@ impl App {
 
     pub fn canvas_down(&mut self, p: Pt, mods: Mods, clicks: u8, cx: &mut Cx) {
         let (x, y) = self.to_doc(p);
+        self.drag_dirty = self.dirty;
         let space = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x20) } < 0;
         if self.tool == Tool::Hand || space {
             self.drag = Some(Drag::Pan { start: p, ox: self.view.ox, oy: self.view.oy });
@@ -426,6 +427,7 @@ impl App {
 
     pub fn handle_down(&mut self, h: u8, p: Pt) {
         let (x, y) = self.to_doc(p);
+        self.drag_dirty = self.dirty;
         let Some(frame) = self.sel_frame() else { return };
         let orig = self.moving_layers();
         if orig.is_empty() {
@@ -459,8 +461,11 @@ impl App {
             return;
         }
         let mask = self.tool == Tool::Cutout;
+        // the document as it was: a new painting layer or mask made now is part of the stroke (one undo step, and
+        // Esc takes it all back)
+        let before = self.doc.clone();
         let id = match self.tool {
-            Tool::Brush => self.paint_layer(),
+            Tool::Brush => self.paint_layer(false),
             Tool::Cutout => match self.primary().filter(|l| !l.is_group() && !l.locked) {
                 Some(l) => l.id,
                 None => {
@@ -479,13 +484,11 @@ impl App {
         // painting on a mask: give the layer one if it has none
         if mask && self.doc.find(id).is_some_and(|l| l.mask.is_none()) {
             let (mw, mh) = self.doc.find(id).map(super::mask_size).unwrap_or((1, 1));
-            self.change("add mask", |d| {
-                if let Some(l) = d.find_mut(id) {
-                    l.mask = Some(crate::engine::doc::Mask { px: Arc::new(crate::engine::img::Gray::new(mw, mh, 255)), key: 0, on: true });
-                }
-            });
+            if let Some(l) = self.doc.find_mut(id) {
+                l.mask = Some(crate::engine::doc::Mask { px: Arc::new(crate::engine::img::Gray::new(mw, mh, 255)), key: 0, on: true });
+            }
+            self.ver += 1;
         }
-        let before = self.doc.clone();
         let Some(l) = self.doc.find(id) else { return };
         let (target, w, h) = if mask {
             let m = l.mask.as_ref().unwrap().px.clone();
@@ -956,11 +959,38 @@ impl App {
         cx.repaint();
     }
 
+    /// Esc during a drag: what it did is taken back, the document exactly as before it (no undo step, changed or
+    /// not as before).
+    pub fn cancel_drag(&mut self) {
+        self.guides = Default::default();
+        match self.drag.take() {
+            Some(
+                Drag::Move { before, .. }
+                | Drag::Scale { before, .. }
+                | Drag::Rotate { before, .. }
+                | Drag::NewShape { before, .. }
+                | Drag::Stroke { before, .. },
+            ) => {
+                self.doc = before;
+                self.dirty = self.drag_dirty;
+                self.ver += 1;
+                self.clean_sel();
+                self.clone_offset = None;
+            }
+            Some(Drag::Crop { orig, .. }) => self.crop = Some(orig),
+            Some(Drag::Slider { .. }) => {
+                if let Some(before) = self.field_before.take() {
+                    self.doc = before;
+                    self.ver += 1;
+                }
+            }
+            other => drop(other),
+        }
+    }
+
     /// Keeps the change made while a slider moved or a colour was picked, as one undo step.
     pub fn settle(&mut self) {
-        if let Some(before) = self.field_before.take()
-            && (self.doc.layers != before.layers || self.doc.w != before.w || self.doc.h != before.h)
-        {
+        if let Some(before) = self.field_before.take() {
             self.commit(before, "change");
         }
     }

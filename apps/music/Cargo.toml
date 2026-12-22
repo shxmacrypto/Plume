@@ -1,6 +1,6 @@
 [package]
 name = "plume-music"
-version.workspace = true
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Music: your music, YouTube's catalog and your imported playlists, with synced lyrics, in one light native player."
@@ -19,7 +19,7 @@ plume-ui = { path = "../../crates/plume-ui" }
 plume-update = { path = "../../crates/plume-update" }
 plume-defaults = { path = "../../crates/plume-defaults" }
 serde_json = "1"
-symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "alac", "pcm", "adpcm"] }
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "aiff", "alac", "pcm", "adpcm"] }
 lofty = "0.22"
 rubato = "0.16"
 # sans les variantes AVX/SSE/NEON de rustfft (0,5 Mo) : voir vendor/rubato/PLUME.md
@@ -57,6 +57,7 @@ windows = { version = "0.61", features = [
     "Win32_Networking_WinInet",
     "Win32_Security",
     "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
     "Win32_System_SystemInformation",
     "Win32_System_WinRT",
     "Media",
@@ -68,6 +69,8 @@ windows = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
     "Win32_System_Ole",
     "Win32_System_Power",
     "Win32_System_Registry",

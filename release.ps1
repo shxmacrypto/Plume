@@ -10,6 +10,14 @@
 # The download link https://github.com/<owner>/<repo>/releases/latest/download/PlumeSetup.exe
 # always points to the newest release, so the website never needs to change.
 # Plume itself checks for it at every start and installs it in one click.
+#
+# Versions (since 2.0.0): the version given here is Plume Suite's, the release's tag (it must stay above the last
+# one: installed hubs compare the tag with their own). Each app has its own version in apps\<name>\Cargo.toml: raise
+# it for every app you changed before releasing (python tools\versions.py bump music minor; python tools\versions.py
+# table shows them all). build.ps1 stops when an app changed without a new version, packs each app whose version
+# was already published as that very file (the store, %USERPROFILE%\.plume\released), and writes dist\apps.json,
+# uploaded with the installer: the hub and Plume Web read each app's version in it. Once published, the new
+# installer's programs go into the store (step 6), so the next release can pack the apps it does not change.
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [string]$Notes = "",
@@ -26,6 +34,7 @@ function Step($s) { Write-Host "`n==> $s" -ForegroundColor Cyan }
 # GitHub repository: taken from the git remote, otherwise from apps/web/src/main.rs (const REPO)
 $repo = ([regex]::Match((Read-Text "apps\web\src\main.rs"), 'const REPO: &str = "([^"]+)"')).Groups[1].Value
 $isGit = Test-Path (Join-Path $PSScriptRoot ".git")
+$published = $false
 # git runs through cmd (like cargo in build.ps1): it prints progress on stderr, which
 # Windows PowerShell would otherwise turn into a terminating error under "Stop".
 if ($isGit) {
@@ -34,15 +43,36 @@ if ($isGit) {
 }
 Write-Host "Plume $tag  ->  github.com/$repo$(if ($DryRun) { '   (dry run: nothing is changed)' })" -ForegroundColor Green
 
-Step "1/5 Version $Version in Cargo.toml + launcher/Cargo.toml (+ REPO in apps/web/src/main.rs)"
-# Cargo.toml holds the one version of every app ([workspace.package]); the launcher has its own
+# Only files chosen on purpose go into the release commit: a file that is not in git yet (and not ignored) stops the
+# release until it is added with git add (or ignored, or moved away). Checked now, before the build, and again
+# before the commit, which stages tracked changes only (git add -u).
+function Stop-OnUntracked {
+    $untracked = @(cmd /c "git ls-files --others --exclude-standard 2>nul" | Where-Object { $_ })
+    if ($untracked.Count -eq 0) { return }
+    Write-Host "These files are not in git yet, so they would not be part of the release:" -ForegroundColor Red
+    $untracked | ForEach-Object { Write-Host "  $_" }
+    Write-Host "Add the ones that belong to it (git add <file>), ignore or move the others, then run this again." -ForegroundColor Red
+    if (-not $DryRun) { exit 1 }
+}
+if ($isGit) { Stop-OnUntracked }
+
+Step "1/6 Version $Version in Cargo.toml + launcher/Cargo.toml (+ REPO in apps/web/src/main.rs)"
+# Cargo.toml holds Plume Suite's version ([workspace.package]); each app has its own (apps\<name>\Cargo.toml, not
+# changed here); the launcher has its own
 foreach ($f in "Cargo.toml", "launcher\Cargo.toml") {
     $re = [regex]'(?m)^version = "[^"]+"'
     Write-Text $f ($re.Replace((Read-Text $f), "version = `"$Version`""))
 }
 Write-Text "apps\web\src\main.rs" ([regex]::Replace((Read-Text "apps\web\src\main.rs"), 'const REPO: &str = "[^"]+"', "const REPO: &str = `"$repo`""))
+# each app's version since the last release (the guard itself runs in build.ps1)
+$python = if ($env:PLUME_PYTHON) { $env:PLUME_PYTHON } else { "python" }
+& $python tools\versions.py table
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "An app changed without a new version (see above): python tools\versions.py bump <app> patch, then run this again." -ForegroundColor Red
+    if (-not $DryRun) { exit 1 }
+}
 
-Step "2/5 Release notes"
+Step "2/6 Release notes"
 $placeholder = "- (describe the changes)"
 $changelog = Read-Text "CHANGELOG.md"
 $section = [regex]::Match($changelog, "(?ms)^## \[?$([regex]::Escape($Version))\]?[^\n]*\n(.*?)(?=^## |\z)")
@@ -63,11 +93,11 @@ if ((Test-Path $frNotes) -and -not ([IO.File]::ReadAllText($frNotes) -match "(?m
 }
 Write-Host $Notes
 
-Step "3/5 Build"
+Step "3/6 Build"
 if (-not $DryRun) {
     & "$PSScriptRoot\build.ps1"
     if ($LASTEXITCODE) { Write-Host "Build failed, nothing published." -ForegroundColor Red; exit 1 }
-} else { Write-Host "(skipped) .\build.ps1 -> dist\PlumeSetup.exe + dist\PlumeSetup.exe.sha256" }
+} else { Write-Host "(skipped) .\build.ps1 -> dist\PlumeSetup.exe + dist\PlumeSetup.exe.sha256 + dist\apps.json" }
 
 # Website (web\PlumeSite, its own repository): the version and size it shows when GitHub does not answer
 $siteCfg = "..\..\PlumeSite\js\config.js"
@@ -114,13 +144,14 @@ if (Test-Path (Join-Path $PSScriptRoot $wnJson)) {
     }
 }
 
-Step "4/5 Commit, tag, push"
+Step "4/6 Commit, tag, push"
 if (-not $isGit) {
     Write-Host "Not a git repository yet: skipped. (git init; git remote add origin https://github.com/$repo.git)" -ForegroundColor Yellow
 } elseif ($DryRun) {
-    Write-Host "(skipped) git add -A; git commit -m 'Release $tag'; git tag $tag; git push -u origin HEAD; git push origin $tag"
+    Write-Host "(skipped) git add -u; git commit -m 'Release $tag'; git tag $tag; git push -u origin HEAD; git push origin $tag"
 } else {
-    cmd /c "git add -A 2>&1"
+    Stop-OnUntracked
+    cmd /c "git add -u 2>&1"
     cmd /c "git commit -m `"Release $tag`" 2>&1"          # nothing to commit on a re-run: fine
     cmd /c "git tag -a $tag -m `"Plume $Version`" 2>&1"   # tag already there on a re-run: fine
     cmd /c "git push -u origin HEAD 2>&1"
@@ -129,16 +160,18 @@ if (-not $isGit) {
     if ($LASTEXITCODE) { Write-Host "Pushing the tag $tag failed, nothing published." -ForegroundColor Red; exit 1 }
 }
 
-Step "5/5 Publish on GitHub Releases"
-$assets = "dist\PlumeSetup.exe", "dist\PlumeSetup.exe.sha256"
+Step "5/6 Publish on GitHub Releases"
+# apps.json: each app's version (the hub and Plume Web read it; without it they fall back to the tag alone)
+$assets = "dist\PlumeSetup.exe", "dist\PlumeSetup.exe.sha256", "dist\apps.json"
 if ($video) { $assets += $video }   # uploaded under its file name, which is video.file
 if ($DryRun) {
     Write-Host "(skipped) gh release create $tag $($assets -join ' ') --title 'Plume Suite $Version'"
 } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
     gh release create $tag @assets --repo $repo --title "Plume Suite $Version" --notes $Notes
     Write-Host "Published: https://github.com/$repo/releases/tag/$tag" -ForegroundColor Green
+    $published = $true
 } else {
-    # Without the GitHub CLI: open the prefilled release page, the user drops the two files from dist\
+    # Without the GitHub CLI: open the prefilled release page, the user drops the files from dist\ (and the video)
     $url = "https://github.com/$repo/releases/new?tag=$tag&title=" + [uri]::EscapeDataString("Plume Suite $Version")
     $full = $null
     try { $full = $url + "&body=" + [uri]::EscapeDataString($Notes) } catch { }   # .NET refuses very long strings
@@ -159,9 +192,21 @@ if ($DryRun) {
     }
     Start-Process $url
     Start-Process explorer.exe (Join-Path $PSScriptRoot "dist")
-    Write-Host "GitHub CLI (gh) not installed: the release page is open - drag PlumeSetup.exe and PlumeSetup.exe.sha256 from the dist folder, then click 'Publish release'." -ForegroundColor Yellow
+    Write-Host "GitHub CLI (gh) not installed: the release page is open - drag PlumeSetup.exe, PlumeSetup.exe.sha256 and apps.json from the dist folder, then click 'Publish release'." -ForegroundColor Yellow
     if ($video) {
         Start-Process explorer.exe (Split-Path $videoPath)
         Write-Host "Also drag the video $videoFile from docs\whatsnew\$Version\ (folder open) into the same page, before 'Publish release': keep its name." -ForegroundColor Yellow
     }
+}
+
+Step "6/6 The store of published programs"
+# The programs of the installer just published, for the next build to pack the apps it does not change. Checked
+# against the PlumeSetup.exe.sha256 of the GitHub release: only a published installer goes in.
+if ($DryRun) {
+    Write-Host "(skipped) python tools\versions.py store-fill dist\PlumeSetup.exe"
+} elseif ($published) {
+    & $python tools\versions.py store-fill dist\PlumeSetup.exe
+    if ($LASTEXITCODE) { Write-Host "The store was not filled (GitHub may need a minute): run  python tools\versions.py store-fill dist\PlumeSetup.exe  once the release is online." -ForegroundColor Yellow }
+} else {
+    Write-Host "Once the release is published, run  python tools\versions.py store-fill dist\PlumeSetup.exe  (the next build then packs the apps it does not change as these very files)." -ForegroundColor Yellow
 }

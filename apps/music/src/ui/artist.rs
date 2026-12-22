@@ -9,7 +9,7 @@ use crate::{
     i18n::{fill, tr},
     library::{Track, clock},
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Rect, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, Font, Rect, parts::BTN_H, rect};
 use std::collections::{HashMap, HashSet};
 
 /// The rows shown of a list before "Show all".
@@ -106,6 +106,19 @@ impl App {
                 c.fill(rect(lx, r.y + r.h / 2.0 + size * 0.58, lw, 1.0), hot);
             }
             self.hits.add(rect(lx, y, lw, h), hit);
+        }
+    }
+
+    /// The same where Tab stops too (the player, "Now playing": the rows of lists have it in their menu).
+    #[allow(clippy::too_many_arguments)]
+    pub fn artist_links_tab(&mut self, c: &mut Canvas, line: &str, key: &str, r: Rect, font: Font, ink: Color, hot: Color, align: Align) {
+        let before = self.hits.iter().count();
+        self.artist_links(c, line, key, r, font, ink, hot, align);
+        let links: Vec<(Rect, Hit)> = self.hits.iter().skip(before).cloned().collect();
+        for (q, hit) in links {
+            if let Hit::ArtistLink(name, _) = &hit {
+                c.note(q, plume_ui::Role::Button, name, self.st(&hit), &hit);
+            }
         }
     }
 
@@ -375,8 +388,8 @@ impl App {
     fn more_pill(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, what: &'static str, n: usize) {
         let open = self.artists.open.contains(what);
         let label = if open { tr("Show less").to_string() } else { fill(tr("Show all ({n})"), &[&n.to_string()]) };
-        let bw = c.text_width(&label, Font::BodyBold) + 32.0;
-        self.pill(c, rect(x + w - bw, y + 1.0, bw, 32.0), &label, false, Hit::More(what));
+        let bw = c.btn_w(&Btn::new(&label));
+        self.pill(c, rect(x + w - bw, y + 1.0, bw, BTN_H), &label, false, Hit::More(what));
     }
 
     pub fn paint_artist(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 {
@@ -390,38 +403,30 @@ impl App {
         let look = self.artists.names.get(&name.to_lowercase()).cloned();
         let mut y = y;
         // the header: the picture, the name, what the library holds
-        let big = 196.0;
+        let big = 172.0;
         let picture = art.as_ref().and_then(|p| p.picture.clone()).or_else(|| mine.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source));
         self.cover(c, picture.as_deref(), rect(x, y, big, big), big / 2.0, 400);
         let hx = x + big + 28.0;
         let hw = x + w - hx;
-        c.text(tr("Artist"), rect(hx, y + 54.0, hw, 20.0), Font::SmallBold, pal.t2, Align::Left);
+        c.text(tr("Artist"), rect(hx, y + 38.0, hw, 20.0), Font::SmallBold, pal.t2, Align::Left);
         let title = art.as_ref().map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| name.clone());
-        let size = [56.0, 46.0, 38.0, 30.0, 24.0].into_iter().find(|s| draw::text_width(c, &title, *s, 800) <= hw).unwrap_or(24.0);
-        draw::text(c, &title, rect(hx, y + 74.0, hw, size * 1.4), size, 800, pal.t1, Align::Left);
+        let size = Self::name_size(c, &title, hw);
+        let head = rect(hx, y + 58.0, hw, size * 1.4);
+        draw::text(c, &title, head, size, 800, pal.t1, Align::Left);
+        c.note(head, plume_ui::Role::Heading, &title, Default::default(), &"page title");
         let n = mine.len();
         let sub = match n {
             0 => String::new(),
             1 => tr("1 song in your library").to_string(),
             _ => fill(tr("{n} songs in your library"), &[&n.to_string()]),
         };
-        c.text(&sub, rect(hx, y + 74.0 + size + 14.0, hw, 20.0), Font::Body, pal.t2, Align::Left);
-        y += big + 24.0;
+        c.text(&sub, rect(hx, y + 58.0 + size + 14.0, hw, 20.0), Font::Body, pal.t2, Align::Left);
+        y += big + 18.0;
         let any = !top.is_empty() || !mine.is_empty() || !vids.is_empty();
         if any {
-            let pb = rect(x, y, 56.0, 56.0);
-            let hot = self.hovered(&Hit::PlayAll);
-            c.fill_round(if hot { pb.inset(-2.0) } else { pb }, 28.0, pal.accent);
-            c.icon_fill(&super::draw::ic::PLAY, rect(pb.x + 17.0, pb.y + 16.0, 24.0, 24.0), pal.on_accent);
-            self.hits.add(pb, Hit::PlayAll);
-            self.icon_btn(
-                c,
-                &super::draw::ic::SHUFFLE,
-                rect(x + 72.0, y + 10.0, 36.0, 36.0),
-                Hit::ShuffleAll,
-                if self.set.shuffle { pal.accent } else { pal.t2 },
-            );
-            y += 76.0;
+            self.play_btn(c, rect(x, y, 48.0, 48.0));
+            self.icon_btn(c, &super::draw::ic::SHUFFLE, rect(x + 60.0, y + 6.0, 36.0, 36.0), Hit::ShuffleAll, self.set.shuffle);
+            y += 48.0 + 18.0;
         }
         // where the online part is
         let loading = id.as_ref().is_some_and(|i| self.artists.loading.contains(i)) || matches!(look, Some(Look::Searching));
@@ -445,9 +450,9 @@ impl App {
                 y += 34.0;
                 if failed.is_some() {
                     let label = tr("Try again");
-                    let bw = c.text_width(label, Font::BodyBold) + 32.0;
-                    self.pill(c, rect(x, y, bw, 34.0), label, false, Hit::ArtistRetry);
-                    y += 50.0;
+                    let bw = c.btn_w(&Btn::new(label));
+                    self.pill(c, rect(x, y, bw, BTN_H), label, false, Hit::ArtistRetry);
+                    y += BTN_H + 18.0;
                 }
             }
         }
@@ -485,7 +490,7 @@ impl App {
                     continue;
                 }
                 y = self.section(c, x, y, w, title);
-                let per_row = ((w + 18.0) / (176.0 + 18.0)).floor().max(1.0) as usize;
+                let per_row = Self::per_row(w, 0);
                 if list.len() > per_row {
                     self.more_pill(c, x, y - 44.0, w, what, list.len());
                 }
@@ -510,7 +515,7 @@ impl App {
             y += 40.0;
         }
         if let Some(p) = &art {
-            let per_row = ((w + 18.0) / (176.0 + 18.0)).floor().max(1.0) as usize;
+            let per_row = Self::per_row(w, 0);
             if !p.appears.is_empty() {
                 y = self.section(c, x, y, w, tr("Appears on"));
                 if p.appears.len() > per_row {
@@ -653,6 +658,8 @@ impl App {
             "dragging": format!("{:?}", self.drag),
             "radio_wait": self.radio_wait.as_ref().map(|r| r.1.clone()),
             "menu_sel": self.menu_sel,
+            // the control the keyboard is on (Tab)
+            "ring": self.win.ring().and_then(|r| self.hits.iter().find(|(_, h)| plume_ui::parts::key_of(h) == r)).map(|(_, h)| format!("{h:?}")),
             "hover": format!("{:?}", self.hover),
             "page": self.page_keys(),
             "cur": self.cur.as_ref().map(|c| c.1.clone()),

@@ -3,14 +3,18 @@
 //! "Keep these settings?" question goes back by itself unless the user keeps them. Profiles, apply at sign-in, the
 //! stability test, the monitor window, and what Plume Boost doesn't do (no frame counter in games).
 
-use super::{App, Hit, draw::ic};
+use super::{App, Hit, draw::ic, overview::Tile};
 use crate::{
     gpu::{Card, Fan, Knob, show},
     i18n::{fill, tf},
 };
-use plume_ui::{Align, Canvas, Font, Rect, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Font, Rect, Tone, icons,
+    parts::{self, PAGE_PAD},
+    rect,
+};
 
-const ROW: f32 = 74.0;
+const ROW: f32 = 72.0;
 
 fn knob_text(k: Knob, percent: bool) -> (&'static str, &'static str) {
     match k {
@@ -25,7 +29,7 @@ fn knob_text(k: Knob, percent: bool) -> (&'static str, &'static str) {
             tf("Memory clock offset", "Décalage de fréquence de la mémoire"),
             tf(
                 "Faster video memory helps at high resolutions. Too far gives artefacts, or a silent slowdown on cards that correct errors.",
-                "Une mémoire vidéo plus rapide aide en haute résolution. Trop loin : artefacts, ou ralentissement discret sur les cartes qui corrigent les erreurs.",
+                "Une mémoire vidéo plus rapide aide en haute résolution. Trop loin : artefacts, ou ralentissement discret.",
             ),
         ),
         Knob::CoreMax => (
@@ -96,107 +100,111 @@ impl App {
             ),
         );
         let area = rect(page.x, top, page.w, page.h - top);
-        self.view_h = area.h;
-        let scroll = self.scroll();
-        c.clip(area);
-        let x = page.x + 24.0;
-        let w = (page.w - 48.0).min(980.0);
-        let mut y = area.y - scroll;
-        let gap = 14.0;
-
         let Some(card) = self.gpu_card().cloned() else {
-            c.unclip();
             self.content_h = 0.0;
-            self.empty_state(
-                c,
+            c.empty(
                 area,
                 &ic::GPU,
                 tf("No graphics card found", "Aucune carte graphique trouvée"),
                 tf("Windows lists no graphics card Plume Boost can read.", "Windows n'indique aucune carte que Plume Boost peut lire."),
-                None,
             );
             return;
         };
+        let mut y = self.begin_scroll(c, area);
+        let x = page.x + PAGE_PAD;
+        let w = (page.w - 2.0 * PAGE_PAD).min(1080.0);
+        let gap = 12.0;
 
         // which card, when there are several
         if self.cards.len() > 1 {
             let names: Vec<String> = self.cards.iter().map(|c| c.name.replace(" (imaginary)", "")).collect();
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
             let sel = self.cards.iter().position(|c| c.id == card.id);
-            let r = rect(x, y, w, 40.0);
-            self.cards_tabs(c, r, &refs, sel);
-            y += 52.0;
+            let cw = c.choices_w(&refs).min(w);
+            let ids = (0..names.len()).map(Hit::Card).collect();
+            self.choices_of(c, rect(x, y, cw, parts::BTN_H), &refs, sel, ids);
+            y += parts::BTN_H + gap;
         }
 
         // the card and the monitor button
-        let r = rect(x, y, w, 76.0);
-        self.card(c, r);
-        c.icon(&ic::GPU, rect(r.x + 20.0, r.y + 20.0, 20.0, 20.0), p.accent);
-        c.text(&card.name, rect(r.x + 52.0, r.y + 14.0, r.w - 300.0, 24.0), Font::Title, p.t1, Align::Left);
-        let kind = if card.integrated { tf("integrated", "intégrée") } else { tf("dedicated", "dédiée") };
-        c.text(
-            &format!("{} · {kind} · {} {}", card.vendor.name(), tf("driver interface:", "interface du pilote :"), card.api),
-            rect(r.x + 52.0, r.y + 40.0, r.w - 300.0, 20.0),
-            Font::Small,
-            p.t3,
-            Align::Left,
-        );
         let ml = if self.monitor.is_some() { tf("Close the monitor", "Fermer le moniteur") } else { tf("Open the monitor", "Ouvrir le moniteur") };
-        let mw = self.pill_w(c, ml, true);
-        self.pill(c, rect(r.right() - 20.0 - mw, r.y + 20.0, mw, 36.0), ml, Some(&ic::GAUGE), None, true, Hit::Monitor);
-        y = r.bottom() + gap;
+        let b = Btn::new(ml).icon(&ic::GAUGE);
+        let bw = c.btn_w(&b);
+        let kind = if card.integrated { tf("integrated", "intégrée") } else { tf("dedicated", "dédiée") };
+        c.text(&card.name, rect(x, y, w - bw - 16.0, 22.0), Font::Title, p.t1, Align::Left);
+        let line = format!("{} · {kind} · {} {}", card.vendor.name(), tf("driver interface:", "interface du pilote :"), card.api);
+        c.text(&line, rect(x, y + 22.0, w - bw - 16.0, 18.0), Font::Small, p.t3, Align::Left);
+        self.button_left_of(c, x + w, y, 40.0, &b, false, Hit::Monitor);
+        y += 40.0 + gap;
 
-        // readings
-        let t = if self.live.card == card.id { self.live.tel.unwrap_or_default() } else { Default::default() };
-        let dash = || "—".to_string();
-        let tiles: [(&str, String, String); 6] = [
-            (tf("Graphics clock", "Fréquence graphique"), t.core_mhz.map(|v| format!("{v:.0} MHz")).unwrap_or_else(dash), String::new()),
-            (tf("Memory clock", "Fréquence mémoire"), t.mem_mhz.map(|v| format!("{v:.0} MHz")).unwrap_or_else(dash), String::new()),
-            (
-                tf("Temperature", "Température"),
-                t.temp_c.map(|v| format!("{v:.0} °C")).unwrap_or_else(dash),
-                t.hotspot_c.map(|v| fill(tf("hotspot {} °C", "point chaud {} °C"), &[&format!("{v:.0}")])).unwrap_or_default(),
-            ),
-            (
+        // readings, with the last minute of each
+        let l = self.live.clone();
+        let t = if l.card == card.id { l.tel.unwrap_or_default() } else { Default::default() };
+        let h = &l.hist;
+        let show_ = |v: Option<f64>, unit: &str| v.map(|v| format!("{v:.0} {unit}")).unwrap_or("—".into());
+        let tiles = [
+            Tile { name: tf("Load", "Charge"), value: show_(t.usage_pct, "%"), sub: String::new(), hist: &h.gpu_pct, max: 100.0, color: p.accent },
+            Tile {
+                name: tf("Graphics clock", "Fréquence graphique"),
+                value: show_(t.core_mhz, "MHz"),
+                sub: String::new(),
+                hist: &h.gpu_mhz,
+                max: 500.0,
+                color: p.accent,
+            },
+            Tile { name: tf("Memory clock", "Fréquence mémoire"), value: show_(t.mem_mhz, "MHz"), sub: String::new(), hist: &[], max: 1.0, color: p.accent },
+            Tile {
+                name: tf("Temperature", "Température"),
+                value: show_(t.temp_c, "°C"),
+                sub: t.hotspot_c.map(|v| fill(tf("hotspot {} °C", "point chaud {} °C"), &[&format!("{v:.0}")])).unwrap_or_default(),
+                hist: &h.gpu_temp,
+                max: 90.0,
+                color: p.orange,
+            },
+            Tile {
                 // (the watts it draws; "Power" is also the name of a group of tweaks)
-                crate::i18n::each("Power", "Puissance", ["Potencia", "Leistung", "Potenza", "Potência", "Vermogen", "Moc", "Güç", "電力", "功率"]),
-                t.power_w.map(|v| format!("{v:.0} W")).unwrap_or_else(dash),
-                t.power_limit_w.map(|v| fill(tf("limit {} W", "limite {} W"), &[&format!("{v:.0}")])).unwrap_or_default(),
-            ),
-            (
-                tf("Fan", "Ventilateur"),
-                t.fan_pct.map(|v| format!("{v:.0} %")).or(t.fan_rpm.map(|v| format!("{v:.0} rpm"))).unwrap_or_else(dash),
-                t.fan_rpm.filter(|_| t.fan_pct.is_some()).map(|v| format!("{v:.0} rpm")).unwrap_or_default(),
-            ),
-            (tf("Load", "Charge"), t.usage_pct.map(|v| format!("{v:.0} %")).unwrap_or_else(dash), String::new()),
+                name: crate::i18n::each("Power", "Puissance", ["Potencia", "Leistung", "Potenza", "Potência", "Vermogen", "Moc", "Güç", "電力", "功率"]),
+                value: show_(t.power_w, "W"),
+                sub: t.power_limit_w.map(|v| fill(tf("limit {} W", "limite {} W"), &[&format!("{v:.0}")])).unwrap_or_default(),
+                hist: &h.gpu_w,
+                max: 20.0,
+                color: p.orange,
+            },
+            Tile {
+                name: tf("Fan", "Ventilateur"),
+                value: if t.fan_pct.is_some() { show_(t.fan_pct, "%") } else { show_(t.fan_rpm, "rpm") },
+                sub: t.fan_rpm.filter(|_| t.fan_pct.is_some()).map(|v| format!("{v:.0} rpm")).unwrap_or_default(),
+                hist: &h.gpu_fan,
+                max: 100.0,
+                color: p.green,
+            },
         ];
-        let cols = if w > 760.0 { 6 } else { 3 };
+        let cols = if w > 1000.0 { 6 } else { 3 };
         let tw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-        for (i, (k, v, sub)) in tiles.iter().enumerate() {
-            let r = rect(x + (i % cols) as f32 * (tw + gap), y + (i / cols) as f32 * (88.0 + gap), tw, 88.0);
-            self.card(c, r);
-            c.text(k, rect(r.x + 16.0, r.y + 12.0, r.w - 28.0, 18.0), Font::Small, p.t3, Align::Left);
-            c.text(v, rect(r.x + 16.0, r.y + 32.0, r.w - 28.0, 28.0), Font::Large, p.t1, Align::Left);
-            c.text(sub, rect(r.x + 16.0, r.y + 62.0, r.w - 28.0, 18.0), Font::Small, p.t3, Align::Left);
+        const H: f32 = 128.0;
+        for (i, tile) in tiles.into_iter().enumerate() {
+            let r = rect(x + (i % cols) as f32 * (tw + gap), y + (i / cols) as f32 * (H + gap), tw, H);
+            self.tile(c, r, tile, Font::Large);
         }
-        y += (6 / cols) as f32 * (88.0 + gap) + 6.0;
+        y += (6 / cols) as f32 * (H + gap) + 12.0;
 
         if !card.caps.tunable() {
             let text = why_not_text(&card);
-            let h = c.text_height(text, w - 88.0, Font::Body) + 40.0;
+            let h = c.text_height(text, w - 66.0, Font::Body) + 36.0;
             let r = rect(x, y, w, h);
-            self.card(c, r);
-            c.icon(&ic::CHIP, rect(r.x + 22.0, r.y + 20.0, 20.0, 20.0), p.t3);
-            c.text_block(text, rect(r.x + 56.0, r.y + 20.0, w - 88.0, h - 30.0), Font::Body, p.t2);
-            y = r.bottom() + gap + 10.0;
+            c.card(r);
+            c.icon(&ic::CHIP, rect(r.x + 18.0, r.y + 18.0, 18.0, 18.0), p.t3);
+            c.text_block(text, rect(r.x + 48.0, r.y + 18.0, w - 66.0, h - 30.0), Font::Body, p.t2);
+            y = r.bottom() + 24.0;
         } else {
             y = self.paint_tuning(c, &card, x, y, w);
         }
 
         // how it stays safe, and what isn't done
-        y = self.group_title(c, x, y, w, tf("Safety, and what Plume Boost doesn't do", "Sécurité, et ce que Plume Boost ne fait pas"));
-        let paras: [(&str, &str); 4] = [
+        y = c.group_title(x, y, w, tf("Safety, and what Plume Boost doesn't do", "Sécurité, et ce que Plume Boost ne fait pas"));
+        let paras: [(&'static str, &str, &str); 4] = [
             (
+                "gpu-limits",
                 tf("Inside the driver's limits", "Dans les limites du pilote"),
                 tf(
                     "Every value stays within the range the card's driver reports. Each Try takes a snapshot first (kept with Plume Backup), and Changes can undo it.",
@@ -204,6 +212,7 @@ impl App {
                 ),
             ),
             (
+                "gpu-kept",
                 tf("Kept only if you say so", "Gardé seulement si vous le dites"),
                 tf(
                     "After Try, the settings go back by themselves after 15 seconds unless you press Keep, like Windows' display settings. For 10 minutes after a change, a driver reset or a restart without a clean shutdown puts the previous settings back at the next start, and pauses \"apply at sign-in\".",
@@ -211,6 +220,7 @@ impl App {
                 ),
             ),
             (
+                "gpu-fps",
                 tf("No frame counter inside games", "Pas de compteur d'images dans les jeux"),
                 tf(
                     "An on-screen FPS counter works by loading code into each game. Anti-cheat systems can flag that, and it can crash games. Plume Boost injects nothing: the monitor is its own window. Use the game's own counter, or the Game Bar's performance widget (Win+G).",
@@ -218,6 +228,7 @@ impl App {
                 ),
             ),
             (
+                "gpu-fan",
                 tf("No fan curve on NVIDIA cards", "Pas de courbe de ventilateur sur les cartes NVIDIA"),
                 tf(
                     "NVIDIA's driver keeps no curve of its own: a curve would need a program running all the time. Plume Boost offers a fixed speed or automatic there; AMD and Intel Arc keep the curve in their driver.",
@@ -225,114 +236,72 @@ impl App {
                 ),
             ),
         ];
-        y = self.paras(c, x, y, w, &paras) + gap + 10.0;
-        c.unclip();
-        self.content_h = y + scroll - area.y;
-        self.scrollbar(c, area);
-    }
-
-    /// A row of card names (one chosen).
-    fn cards_tabs(&mut self, c: &mut Canvas, r: Rect, names: &[&str], sel: Option<usize>) {
-        let p = self.pal.clone();
-        let mut bx = r.x;
-        for (i, n) in names.iter().enumerate() {
-            let bw = c.text_width(n, Font::Body) + 36.0;
-            let b = rect(bx, r.y, bw, 36.0);
-            let on = sel == Some(i);
-            let hit = Hit::Card(i);
-            c.fill_round(
-                b,
-                18.0,
-                if on {
-                    p.accent.fade(0.16)
-                } else if self.hovered(&hit) {
-                    p.hover
-                } else {
-                    p.fill
-                },
-            );
-            if on {
-                c.stroke_round(b, 18.0, p.accent, 1.4);
-            }
-            c.text(n, b, if on { Font::BodyBold } else { Font::Body }, p.t1, Align::Center);
-            self.hits.add(b, hit);
-            bx += bw + 8.0;
-        }
-    }
-
-    /// Titled paragraphs in a card; returns the bottom.
-    pub fn paras(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, paras: &[(&str, &str)]) -> f32 {
-        let p = self.pal.clone();
-        let inner = w - 48.0;
-        let hs: Vec<f32> = paras.iter().map(|(_, b)| 22.0 + c.text_height(b, inner, Font::Body) + 14.0).collect();
-        let card = rect(x, y, w, hs.iter().sum::<f32>() + 28.0);
-        self.card(c, card);
-        let mut py = card.y + 18.0;
-        for ((t, b), h) in paras.iter().zip(hs) {
-            c.text(t, rect(card.x + 24.0, py, inner, 20.0), Font::BodyBold, p.t1, Align::Left);
-            let bh = c.text_height(b, inner, Font::Body);
-            c.text_block(b, rect(card.x + 24.0, py + 22.0, inner, bh), Font::Body, p.t2);
-            py += h;
-        }
-        card.bottom()
+        y = self.folds(c, x, y, w, &paras) + 24.0;
+        self.end_scroll(c, area, y);
     }
 
     fn paint_tuning(&mut self, c: &mut Canvas, card: &Card, x: f32, mut y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
-        let gap = 14.0;
         let draft = self.draft.clone().unwrap_or_default();
         let now = self.gpu_now.clone().unwrap_or_default();
-        y = self.group_title(c, x, y, w, tf("Tuning", "Réglages"));
+        y = c.group_title(x, y, w, tf("Tuning", "Réglages"));
         let knobs = card.caps.knobs.clone();
         let fan_rows =
             if card.caps.fan_fixed.is_some() || card.caps.fan_curve.is_some() { 1.0 + if matches!(draft.fan, Fan::Curve(_)) { 1.6 } else { 0.0 } } else { 0.0 };
         let r = rect(x, y, w, (knobs.len() as f32 + fan_rows) * ROW);
-        self.card(c, r);
+        c.card(r);
         let mut ry = r.y;
         for (i, (k, range)) in knobs.iter().enumerate() {
             if i > 0 {
-                c.hline(r.x + 20.0, ry, r.w - 40.0, p.line);
+                c.hline(r.x + 18.0, ry, r.w - 36.0, p.line);
             }
             let (label, sub) = knob_text(*k, card.caps.power_percent);
             let v = draft.get(*k).unwrap_or(range.default);
-            let tx = r.x + 20.0;
-            let left = r.w * 0.5 - 20.0;
-            c.text(label, rect(tx, ry + 12.0, left, 22.0), Font::BodyBold, p.t1, Align::Left);
-            c.text_block(sub, rect(tx, ry + 34.0, left, 36.0), Font::Small, p.t3);
+            let tx = r.x + 18.0;
+            let left = r.w * 0.5 - 34.0;
+            c.text(label, rect(tx, ry + 11.0, left, 20.0), Font::Body, p.t1, Align::Left);
+            c.clip(rect(tx, ry + 31.0, left, 33.0));
+            c.text_block(sub, rect(tx, ry + 31.0, left, 33.0), Font::Small, p.t3);
+            c.unclip();
             // value, then − slider +
             let sx = r.x + r.w * 0.5;
-            let val = show(*k, v, card.caps.power_percent);
+            let right = r.right() - 18.0;
+            let say = |v: f64| show(*k, v, card.caps.power_percent);
+            let val = say(v);
             let changed = now.get(*k).is_some_and(|n| (n - v).abs() > 0.01);
-            c.text(&val, rect(sx, ry + 10.0, 120.0, 22.0), Font::BodyBold, if changed { p.accent } else { p.t1 }, Align::Left);
-            let range_txt = format!(
-                "{} … {} · {} {}",
-                show(*k, range.min, card.caps.power_percent),
-                show(*k, range.max, card.caps.power_percent),
-                tf("stock", "origine"),
-                show(*k, range.default, card.caps.power_percent)
-            );
-            c.text(&range_txt, rect(sx + 120.0, ry + 10.0, r.right() - sx - 140.0, 22.0), Font::Small, p.t3, Align::Right);
-            let line_y = ry + 40.0;
-            self.pill(c, rect(sx, line_y, 32.0, 28.0), "−", None, None, true, Hit::KnobStep(*k, -1));
-            self.pill(c, rect(r.right() - 20.0 - 32.0, line_y, 32.0, 28.0), "+", None, None, true, Hit::KnobStep(*k, 1));
-            let track = rect(sx + 44.0, line_y, r.right() - 20.0 - 44.0 - sx - 44.0, 28.0);
+            let ink = if changed { parts::readable(p.accent, p.skin.card.over(p.bg)) } else { p.t1 };
+            c.text(&val, rect(sx, ry + 9.0, 120.0, 20.0), Font::BodyBold, ink, Align::Left);
+            let range_txt = format!("{} … {} · {} {}", say(range.min), say(range.max), tf("stock", "origine"), say(range.default));
+            c.text(&range_txt, rect(sx + 120.0, ry + 9.0, right - sx - 120.0, 20.0), Font::Small, p.t3, Align::Right);
+            let line_y = ry + 34.0;
+            const B: f32 = parts::BTN_SMALL_H;
+            self.button(c, rect(sx, line_y, B, B), &Btn::new("−").named(&format!("{label} −")), false, Hit::KnobStep(*k, -1));
+            let track = rect(sx + B + 8.0, line_y, right - sx - 2.0 * (B + 8.0), B);
             let f = |v: f64| ((v - range.min) / (range.max - range.min)).clamp(0.0, 1.0) as f32;
-            self.slider(c, track, f(v), f(range.default), Hit::Slider(*k));
-            self.sliders.push((*k, track));
+            // a mark where the card's own value is
+            let run = track.inset_xy(8.0, 0.0);
+            c.fill_round(rect(run.x + run.w * f(range.default) - 1.0, track.y + 4.0, 2.0, B - 8.0), 1.0, p.t3);
+            let hit = Hit::Slider(*k);
+            let mut st = self.st(&hit);
+            st.down |= self.drag_knob == Some(*k);
+            c.slider(track, label, &val, f(v), st, &hit);
+            self.hit(track, hit);
+            self.sliders.push((*k, run));
+            self.button(c, rect(right - B, line_y, B, B), &Btn::new("+").named(&format!("{label} +")), false, Hit::KnobStep(*k, 1));
             ry += ROW;
         }
         if fan_rows > 0.0 {
             if !knobs.is_empty() {
-                c.hline(r.x + 20.0, ry, r.w - 40.0, p.line);
+                c.hline(r.x + 18.0, ry, r.w - 36.0, p.line);
             }
-            let tx = r.x + 20.0;
-            c.text(tf("Fans", "Ventilateurs"), rect(tx, ry + 12.0, 300.0, 22.0), Font::BodyBold, p.t1, Align::Left);
+            let tx = r.x + 18.0;
+            c.text(tf("Fans", "Ventilateurs"), rect(tx, ry + 15.0, 300.0, 20.0), Font::Body, p.t1, Align::Left);
             let sub = match &draft.fan {
                 Fan::Auto => tf("The card's own automatic curve.", "La courbe automatique de la carte."),
                 Fan::Fixed(_) => tf("The same speed whatever the temperature.", "La même vitesse quelle que soit la température."),
                 Fan::Curve(_) => tf("Speed by temperature, kept by the driver itself.", "La vitesse selon la température, gardée par le pilote lui-même."),
             };
-            c.text(sub, rect(tx, ry + 36.0, r.w * 0.5 - 40.0, 20.0), Font::Small, p.t3, Align::Left);
+            c.text(sub, rect(tx, ry + 35.0, r.w * 0.5 - 34.0, 20.0), Font::Small, p.t3, Align::Left);
             let mut modes: Vec<(&str, usize)> = Vec::new();
             if card.vendor != crate::gpu::Vendor::Amd {
                 modes.push((tf("Automatic", "Automatique"), 0));
@@ -348,51 +317,34 @@ impl App {
                 Fan::Fixed(_) => 1,
                 Fan::Curve(_) => 2,
             };
-            let mut bx = r.right() - 20.0;
-            for (label, m) in modes.iter().rev() {
-                let bw = c.text_width(label, Font::Small) + 30.0;
-                bx -= bw;
-                let b = rect(bx, ry + 10.0, bw, 30.0);
-                let on = cur == *m;
-                let hit = Hit::FanMode(*m);
-                c.fill_round(
-                    b,
-                    15.0,
-                    if on {
-                        p.fill2.over(p.card)
-                    } else if self.hovered(&hit) {
-                        p.hover
-                    } else {
-                        p.fill
-                    },
-                );
-                if on {
-                    c.stroke_round(b, 15.0, p.ring, 1.0);
-                }
-                c.text(label, b, if on { Font::SmallBold } else { Font::Small }, if on { p.t1 } else { p.t2 }, Align::Center);
-                self.hits.add(b, hit);
-                bx -= 4.0;
-            }
+            let labels: Vec<&str> = modes.iter().map(|m| m.0).collect();
+            let cw = c.choices_w(&labels);
+            let place = rect(r.right() - 18.0 - cw, ry + (ROW - parts::BTN_H) / 2.0, cw, parts::BTN_H);
+            let ids = modes.iter().map(|m| Hit::FanMode(m.1)).collect();
+            self.choices_of(c, place, &labels, modes.iter().position(|m| m.1 == cur), ids);
             if let Fan::Fixed(pct) = draft.fan {
-                let sx = r.x + r.w * 0.5;
-                self.pill(c, rect(sx, ry + 42.0, 32.0, 26.0), "−", None, None, true, Hit::FanFixed(-1));
-                c.text(&format!("{pct} %"), rect(sx + 40.0, ry + 42.0, 70.0, 26.0), Font::BodyBold, p.accent, Align::Center);
-                self.pill(c, rect(sx + 118.0, ry + 42.0, 32.0, 26.0), "+", None, None, true, Hit::FanFixed(1));
+                self.stepper(
+                    c,
+                    rect(r.x + r.w * 0.5, place.y, 130.0, parts::BTN_H),
+                    &format!("{pct} %"),
+                    tf("Fans", "Ventilateurs"),
+                    Hit::FanFixed(-1),
+                    Hit::FanFixed(1),
+                );
             }
             if let Fan::Curve(pts) = &draft.fan {
                 let cy = ry + ROW;
                 let n = pts.len().max(1) as f32;
-                let cw = (r.w - 40.0) / n;
+                let cw = (r.w - 28.0) / n;
                 for (i, (tc, sp)) in pts.iter().enumerate() {
-                    let cx_ = r.x + 20.0 + i as f32 * cw;
+                    let cx_ = r.x + 14.0 + i as f32 * cw;
                     let b = rect(cx_ + 4.0, cy, cw - 8.0, ROW * 1.6 - 12.0);
                     c.fill_round(b, 12.0, p.fill);
                     c.text(&fill(tf("Point {}", "Point {}"), &[&(i + 1).to_string()]), rect(b.x, b.y + 6.0, b.w, 18.0), Font::Small, p.t3, Align::Center);
+                    let point = fill(tf("Point {}", "Point {}"), &[&(i + 1).to_string()]);
                     for (row, (txt, temp)) in [(format!("{tc} °C"), true), (format!("{sp} %"), false)].into_iter().enumerate() {
-                        let yy = b.y + 28.0 + row as f32 * 36.0;
-                        self.pill(c, rect(b.x + 6.0, yy, 28.0, 28.0), "−", None, None, true, Hit::FanPoint(i, temp, -1));
-                        c.text(&txt, rect(b.x + 36.0, yy, b.w - 72.0, 28.0), Font::BodyBold, p.t1, Align::Center);
-                        self.pill(c, rect(b.right() - 34.0, yy, 28.0, 28.0), "+", None, None, true, Hit::FanPoint(i, temp, 1));
+                        let q = rect(b.x + 6.0, b.y + 28.0 + row as f32 * 36.0, b.w - 12.0, parts::BTN_SMALL_H);
+                        self.stepper(c, q, &txt, &point, Hit::FanPoint(i, temp, -1), Hit::FanPoint(i, temp, 1));
                     }
                 }
             }
@@ -402,88 +354,78 @@ impl App {
         // the buttons
         let changed = self.draft_changed();
         let busy = self.busy.is_some() || self.trying.is_some();
-        let tl = tf("Try", "Essayer");
-        let tw_ = self.pill_w(c, tl, true);
-        self.pill(c, rect(x + w - tw_, y, tw_, 38.0), tl, Some(&ic::BOLT), Some(p.accent), changed && !busy, Hit::GpuTry);
-        let mut bx = x + w - tw_ - 10.0;
-        for (label, hit, on) in [
-            (tf("Discard", "Annuler les modifications"), Hit::GpuDiscard, changed),
-            (tf("Stock settings", "Réglages d'origine"), Hit::GpuStock, !busy),
-            (tf("Stability test", "Test de stabilité"), Hit::GpuTest, !busy && self.stress.is_none()),
+        let mut bx = self.button_left_of(c, x + w, y, 32.0, &Btn::new(tf("Try", "Essayer")).icon(&ic::BOLT).primary(), !changed || busy, Hit::GpuTry);
+        if changed {
+            bx = self.button_left_of(c, bx - 10.0, y, 32.0, &Btn::new(tf("Discard", "Annuler les modifications")), false, Hit::GpuDiscard);
+        }
+        for (label, hit, off) in [
+            (tf("Stock settings", "Réglages d'origine"), Hit::GpuStock, busy),
+            (tf("Stability test", "Test de stabilité"), Hit::GpuTest, busy || self.stress.is_some()),
         ] {
-            let bw = self.pill_w(c, label, false);
-            bx -= bw;
-            self.pill(c, rect(bx, y, bw, 38.0), label, None, None, on, hit);
-            bx -= 10.0;
+            bx = self.button_left_of(c, bx - 10.0, y, 32.0, &Btn::new(label).tone(Tone::Ghost), off, hit);
         }
         let hint = if changed {
             tf("Not applied yet: press Try.", "Pas encore appliqué : appuyez sur Essayer.")
         } else {
             tf("These are the card's settings now.", "Ce sont les réglages actuels de la carte.")
         };
-        c.text(hint, rect(x + 4.0, y, (bx - x).max(80.0), 38.0), Font::Small, if changed { p.accent } else { p.t3 }, Align::Left);
-        y += 38.0 + gap + 16.0;
+        c.text(hint, rect(x, y, (bx - x - 12.0).max(60.0), 32.0), Font::Small, if changed { p.t1 } else { p.t3 }, Align::Left);
+        y += 32.0 + 24.0;
 
         // profiles and sign-in
-        y = self.group_title(c, x, y, w, tf("Profiles", "Profils"));
+        y = c.group_title(x, y, w, tf("Profiles", "Profils"));
         let n = self.profiles.list.len();
         let notice = self.set.gpu_signin_blocked && !self.set.gpu_notice.is_empty();
-        let h = 64.0 + n as f32 * 52.0 + if notice { 56.0 } else { 0.0 };
-        let r = rect(x, y, w, h);
-        self.card(c, r);
-        c.text(
-            tf(
-                "Saves every card's settings as they are now. Load puts them in the controls; Try applies them.",
-                "Enregistre les réglages actuels de chaque carte. Charger les met dans les commandes ; Essayer les applique.",
-            ),
-            rect(r.x + 20.0, r.y + 14.0, r.w - 240.0, 36.0),
-            Font::Small,
-            p.t3,
-            Align::Left,
+        let sw = {
+            let b = Btn::new(tf("Save as a profile", "Enregistrer comme profil"));
+            self.button_left_of(c, x + w, y - 34.0, 32.0, &b, false, Hit::ProfileSave)
+        };
+        let how = tf(
+            "Saves every card's settings as they are now. Load puts them in the controls; Try applies them.",
+            "Enregistre les réglages actuels de chaque carte. Charger les met dans les commandes ; Essayer les applique.",
         );
-        let sl = tf("Save as a profile", "Enregistrer comme profil");
-        let sw = self.pill_w(c, sl, false);
-        self.pill(c, rect(r.right() - 20.0 - sw, r.y + 14.0, sw, 34.0), sl, None, None, true, Hit::ProfileSave);
-        let mut py = r.y + 60.0;
+        let hh = c.text_height(how, sw - x - 16.0, Font::Small);
+        c.text_block(how, rect(x, y - 6.0, sw - x - 16.0, hh), Font::Small, p.t3);
+        y += hh + 6.0;
         if notice {
-            let b = rect(r.x + 16.0, py, r.w - 32.0, 46.0);
-            c.fill_round(b, 12.0, p.orange.fade(0.14));
-            c.icon(&ic::WARN, rect(b.x + 12.0, b.y + 14.0, 18.0, 18.0), p.orange);
-            c.text(
-                &fill(tf("Paused at sign-in: {}", "Suspendu à la connexion : {}"), &[&crate::gpu::Reason::notice_text(&self.set.gpu_notice)]),
-                rect(b.x + 40.0, b.y, b.w - 50.0, b.h),
-                Font::Small,
-                p.t1,
-                Align::Left,
-            );
-            py += 56.0;
+            let words = fill(tf("Paused at sign-in: {}", "Suspendu à la connexion : {}"), &[&crate::gpu::Reason::notice_text(&self.set.gpu_notice)]);
+            let th = c.text_height(&words, w - 64.0, Font::Body);
+            let b = rect(x, y, w, (th + 24.0).max(44.0));
+            c.fill_round(b, parts::CARD_R, p.orange.fade(0.14));
+            c.icon(&ic::WARN, rect(b.x + 18.0, b.y + 13.0, 18.0, 18.0), p.orange);
+            c.text_block(&words, rect(b.x + 46.0, b.y + (b.h - th) / 2.0, b.w - 64.0, th), Font::Body, p.t1);
+            y += b.h + 12.0;
         }
+        if n == 0 {
+            return y + 12.0;
+        }
+        const LINE: f32 = 58.0;
+        let r = c.rows_card(x, y, w, n, LINE);
         let signin = self.profiles.signin.clone();
         for i in 0..n {
             let prof = self.profiles.list[i].clone();
-            c.hline(r.x + 20.0, py - 4.0, r.w - 40.0, p.line);
-            c.text(&prof.name, rect(r.x + 20.0, py, 220.0, 44.0), Font::BodyBold, p.t1, Align::Left);
             let what = prof.cards.get(&card.id).map(|t| t.describe()).unwrap_or_else(|| tf("nothing for this card", "rien pour cette carte").into());
-            c.text(&what, rect(r.x + 200.0, py, r.w - 620.0, 44.0), Font::Small, p.t3, Align::Left);
             let on = signin.as_deref() == Some(prof.name.as_str()) && !self.set.gpu_signin_blocked;
-            let mut bx = r.right() - 20.0;
-            for (label, hit, tone) in [
-                (tf("Delete", "Supprimer"), Hit::ProfileDelete(i), None),
-                (if on { tf("At sign-in ✓", "À la connexion ✓") } else { tf("At sign-in", "À la connexion") }, Hit::ProfileSignin(i), on.then_some(p.accent)),
-                // (loads the profile; "Load" is also the reading of how busy the card is)
-                (
-                    crate::i18n::each("Load", "Charger", ["Cargar", "Laden", "Carica", "Carregar", "Laden", "Wczytaj", "Yükle", "読み込む", "加载"]),
-                    Hit::ProfileLoad(i),
-                    None,
-                ),
-            ] {
-                let bw = self.pill_w(c, label, false);
-                bx -= bw;
-                self.pill(c, rect(bx, py + 6.0, bw, 32.0), label, None, tone, true, hit);
-                bx -= 8.0;
-            }
-            py += 52.0;
+            // (loads the profile; "Load" is also the reading of how busy the card is)
+            let load = crate::i18n::each("Load", "Charger", ["Cargar", "Laden", "Carica", "Carregar", "Laden", "Wczytaj", "Yükle", "読み込む", "加载"]);
+            let at = tf("At sign-in", "À la connexion");
+            let aw = c.text_width(at, Font::Small).ceil() + 2.0;
+            let bin = Btn::round(&icons::TRASH, tf("Delete", "Supprimer"));
+            let keep = c.btn_w(&Btn::new(load)) + 10.0 + parts::BTN_H + 18.0 + parts::TOGGLE_W + 8.0 + aw;
+            let q = c.setting(r, i, LINE, &prof.name, &what, keep);
+            let mut bx = self.button_left_of(c, q.right(), q.y, q.h, &bin, false, Hit::ProfileDelete(i));
+            bx = self.button_left_of(c, bx - 10.0, q.y, q.h, &Btn::new(load), false, Hit::ProfileLoad(i));
+            let t = rect(bx - 18.0 - parts::TOGGLE_W, q.y, parts::TOGGLE_W, q.h);
+            self.toggle(c, t, &format!("{at}: {}", prof.name), on, false, Hit::ProfileSignin(i));
+            c.text(at, rect(t.x - 8.0 - aw, q.y, aw, q.h), Font::Small, p.t2, Align::Right);
         }
-        r.bottom() + gap + 10.0
+        r.bottom() + 24.0
+    }
+
+    /// − value +
+    fn stepper(&mut self, c: &mut Canvas, r: Rect, value: &str, name: &str, less: Hit, more: Hit) {
+        self.button(c, rect(r.x, r.y, r.h, r.h), &Btn::new("−").named(&format!("{name}: {value} −")), false, less);
+        c.text(value, rect(r.x + r.h, r.y, r.w - 2.0 * r.h, r.h), Font::BodyBold, self.pal.t1, Align::Center);
+        self.button(c, rect(r.right() - r.h, r.y, r.h, r.h), &Btn::new("+").named(&format!("{name}: {value} +")), false, more);
     }
 }

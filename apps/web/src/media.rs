@@ -11,7 +11,18 @@ use std::{
 };
 use tao::event_loop::EventLoopProxy;
 use windows::{
-    Win32::Networking::WinInet::*,
+    Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        Networking::WinInet::*,
+        System::{
+            Com::CoTaskMemFree,
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+                JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+            },
+        },
+        UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
+    },
     core::{HSTRING, PCWSTR},
 };
 
@@ -38,7 +49,49 @@ const YTDLP_UNCHECKED: &str = "yt-dlp could not be checked, so nothing was insta
 const MAX: usize = 400 * 1024 * 1024;
 
 /// Téléchargements en cours (pour pouvoir les annuler).
-static JOBS: Mutex<Option<HashMap<u32, Child>>> = Mutex::new(None);
+static JOBS: Mutex<Option<HashMap<u32, (Child, Group)>>> = Mutex::new(None);
+
+/// A program and everything it starts (yt-dlp runs its work in a second process, then FFmpeg): stopped together, and
+/// at the latest when Plume Web ends, however it ends.
+struct Group(HANDLE);
+unsafe impl Send for Group {}
+impl Group {
+    fn of(c: &Child) -> Self {
+        use std::os::windows::io::AsRawHandle;
+        unsafe {
+            let job = CreateJobObjectW(None, PCWSTR::null()).unwrap_or_default();
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let _ = SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as _, std::mem::size_of_val(&info) as u32);
+            let _ = AssignProcessToJobObject(job, HANDLE(c.as_raw_handle()));
+            Group(job)
+        }
+    }
+    fn stop(&self) {
+        unsafe {
+            let _ = TerminateJobObject(self.0, 1);
+        }
+    }
+}
+impl Drop for Group {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+/// The person's Downloads folder, wherever they moved it.
+fn downloads_dir() -> PathBuf {
+    let known = unsafe {
+        SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok().map(|p| {
+            let s = p.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(p.0 as _));
+            PathBuf::from(s)
+        })
+    };
+    known.filter(|p| p.is_dir()).or_else(|| std::env::var_os("USERPROFILE").map(|u| PathBuf::from(u).join("Downloads"))).unwrap_or_else(std::env::temp_dir)
+}
 
 pub fn tools_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(r"Plume\tools")
@@ -71,6 +124,25 @@ impl Drop for H {
 /// GET en mémoire par WinINet (proxy de Windows, sans cache ni cookies), redirections suivies : rien n'est écrit
 /// sur le disque avant d'avoir été vérifié.
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    match get(url, INTERNET_FLAG_RELOAD, MAX)? {
+        Got::Body(b) => Ok(b),
+        Got::Moved(_) => Err("HTTP 302".into()),
+    }
+}
+
+/// What one request gives.
+pub enum Got {
+    Body(Vec<u8>),
+    /// the address it sends to instead
+    Moved(String),
+}
+
+/// One request, whose redirection is not followed but told; never the Windows session's sign-in.
+pub fn get_once(url: &str, max: usize) -> Result<Got, String> {
+    get(url, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_AUTO_REDIRECT | INTERNET_FLAG_NO_AUTH, max)
+}
+
+fn get(url: &str, extra: u32, max: usize) -> Result<Got, String> {
     unsafe {
         let net = H(InternetOpenW(
             &HSTRING::from("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Plume"),
@@ -86,13 +158,22 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
             let ms = 30_000u32;
             let _ = InternetSetOptionW(Some(net.0 as *const _), opt, Some(&ms as *const u32 as *const _), 4);
         }
-        let flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_COOKIES;
+        let flags = extra | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_COOKIES;
         let req = H(InternetOpenUrlW(net.0, &HSTRING::from(url), None, flags, None));
         if req.0.is_null() {
             return Err("cannot reach the download server".into());
         }
         let (mut status, mut len) = (0u32, 4u32);
         let _ = HttpQueryInfoW(req.0, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut status as *mut u32 as _), &mut len, None);
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let mut to = [0u16; 2100];
+            let mut len = std::mem::size_of_val(&to) as u32;
+            HttpQueryInfoW(req.0, HTTP_QUERY_LOCATION, Some(to.as_mut_ptr() as _), &mut len, None).map_err(|e| e.message())?;
+            let (mut full, mut n) = ([0u16; 2100], 2100u32);
+            let to = PCWSTR(to.as_ptr());
+            InternetCombineUrlW(&HSTRING::from(url), to, windows::core::PWSTR(full.as_mut_ptr()), &mut n, 0).map_err(|e| e.message())?;
+            return Ok(Got::Moved(String::from_utf16_lossy(&full[..n as usize])));
+        }
         if status != 200 {
             return Err(format!("HTTP {status}"));
         }
@@ -106,14 +187,14 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
                 break;
             }
             out.extend_from_slice(&buf[..n as usize]);
-            if out.len() > MAX {
+            if out.len() > max {
                 return Err("download too large".into());
             }
         }
         if total > 0 && out.len() < total as usize {
             return Err("download cut short".into());
         }
-        Ok(out)
+        Ok(Got::Body(out))
     }
 }
 
@@ -165,13 +246,22 @@ fn install_ffmpeg_from(url: &str, sha256: &str, dir: &Path) -> Result<(), String
 /// Installe yt-dlp (et FFmpeg si demandé). Bloquant : à appeler dans un fil.
 pub fn install(with_ffmpeg: bool, p: &EventLoopProxy<Ev>) -> Result<(), String> {
     let dir = tools_dir();
+    // one program at a time (Plume Suite, Music, Convert, Cut share the folder): the one that waited finds the tool
+    // there and does not download it again
+    let lock = |tool: &str| plume_update::tools::lock(&dir, tool, &mut || {}).map_err(|e| e.to_string());
     if !have_ytdlp() {
         let _ = p.send_event(Ev::Media(json!({"state": "installing", "tool": "yt-dlp"})));
-        install_ytdlp_from(YTDLP_URL, YTDLP_SUMS_URL, &dir)?;
+        let _held = lock("yt-dlp")?;
+        if !have_ytdlp() {
+            install_ytdlp_from(YTDLP_URL, YTDLP_SUMS_URL, &dir)?;
+        }
     }
     if with_ffmpeg && !have_ffmpeg() {
         let _ = p.send_event(Ev::Media(json!({"state": "installing", "tool": "FFmpeg"})));
-        install_ffmpeg_from(FFMPEG_URL, FFMPEG_SHA256, &dir)?;
+        let _held = lock("ffmpeg")?;
+        if !have_ffmpeg() {
+            install_ffmpeg_from(FFMPEG_URL, FFMPEG_SHA256, &dir)?;
+        }
     }
     Ok(())
 }
@@ -236,7 +326,7 @@ fn format_args(kind: &str, fmt: &str, h: u64) -> Vec<String> {
 /// Lance un téléchargement ; la progression arrive dans le panneau Téléchargements.
 pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, p: EventLoopProxy<Ev>) {
     let id = DL_ID.fetch_add(1, Ordering::Relaxed) + 1;
-    let dir = std::env::var_os("USERPROFILE").map(|u| PathBuf::from(u).join("Downloads")).unwrap_or_else(std::env::temp_dir);
+    let dir = downloads_dir();
     let label = format!("{title} ({})", kind.to_uppercase());
     let _ = p.send_event(Ev::Dl(
         json!({"id": id, "name": label, "path": "", "url": url, "total": 0, "recv": 0, "state": "run", "media": true, "t": crate::now_ms()}),
@@ -261,7 +351,8 @@ pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, p: E
         };
         let out = child.stdout.take();
         let err = child.stderr.take();
-        JOBS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, child);
+        let group = Group::of(&child);
+        JOBS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, (child, group));
         // la progression peut arriver sur stderr (mode --quiet) : on la lit des deux côtés
         let pe = p.clone();
         let errt = std::thread::spawn(move || {
@@ -290,7 +381,7 @@ pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, p: E
             }
         }
         let child = JOBS.lock().unwrap().as_mut().and_then(|m| m.remove(&id));
-        let ok = child.map(|mut c| c.wait().is_ok_and(|s| s.success())).unwrap_or(false);
+        let ok = child.map(|(mut c, _group)| c.wait().is_ok_and(|s| s.success())).unwrap_or(false);
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let name = Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned());
         let msg = if ok { Value::Null } else { json!(errt.join().ok().flatten().unwrap_or_else(|| "cancelled".into()).replace("ERROR: ", "")) };
@@ -302,7 +393,8 @@ pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, p: E
 /// Annule un téléchargement média (renvoie false si ce n'en est pas un).
 pub fn cancel(id: u32) -> bool {
     match JOBS.lock().unwrap().as_mut().and_then(|m| m.get_mut(&id)) {
-        Some(c) => {
+        Some((c, group)) => {
+            group.stop();
             let _ = c.kill();
             true
         }
@@ -325,6 +417,22 @@ pub fn self_update() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// yt-dlp.exe works in a second process: stopping the first one alone left it running, and the download with it.
+    #[test]
+    fn a_stopped_download_stops_what_it_started() {
+        use std::io::Read;
+        // cmd → ping, whose output is the same pipe: it closes only when both are gone
+        let mut c = Command::new("cmd").args(["/c", "ping -n 40 127.0.0.1"]).creation_flags(NO_WINDOW).stdout(Stdio::piped()).spawn().unwrap();
+        let g = Group::of(&c);
+        let mut out = c.stdout.take().unwrap();
+        out.read_exact(&mut [0u8; 8]).unwrap(); // ping has started
+        let t0 = std::time::Instant::now();
+        g.stop();
+        out.read_to_end(&mut vec![]).unwrap();
+        assert!(t0.elapsed().as_secs() < 5);
+        c.wait().unwrap();
+    }
 
     /// A local HTTP server answering each path it is given (one request per entry, in any order); a path not
     /// listed gets a 404.

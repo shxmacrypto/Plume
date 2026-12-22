@@ -9,8 +9,26 @@ pub struct Answer {
     pub detail: String,
 }
 
-/// Tries the text as a calculation. None: it is not one (a plain word, a lone number, a syntax error).
-pub fn eval(input: &str) -> Option<Answer> {
+/// Do numbers have a decimal comma in the interface's language ("1.500,25")? English, Japanese and Chinese write
+/// "1,500.25".
+pub fn decimal_comma() -> bool {
+    use plume_ui::lang::{Lang, current};
+    !matches!(current(), Lang::En | Lang::Ja | Lang::Zh)
+}
+
+/// Tries the text as a calculation. None: it is not one (a plain word, a lone number, a syntax error). `comma`: see
+/// [`decimal_comma`]; the answer is written the same way, so that it can be pasted where that language is used.
+pub fn eval(input: &str, comma: bool) -> Option<Answer> {
+    let mut a = compute(input, comma)?;
+    if comma {
+        // (only the number: "1,609344 km")
+        let end = a.value.find(' ').unwrap_or(a.value.len());
+        a.value = a.value[..end].replace('.', ",") + &a.value[end..];
+    }
+    Some(a)
+}
+
+fn compute(input: &str, comma: bool) -> Option<Answer> {
     // full-width digits and signs (Japanese and Chinese keyboards): "１０＋５" is "10+5"
     let s: String = input.chars().map(|c| if ('\u{ff01}'..='\u{ff5e}').contains(&c) { char::from_u32(c as u32 - 0xfee0).unwrap_or(c) } else { c }).collect();
     let s = s.trim();
@@ -19,10 +37,10 @@ pub fn eval(input: &str) -> Option<Answer> {
     if s.is_empty() {
         return None;
     }
-    if let Some(a) = convert(s) {
+    if let Some(a) = convert(s, comma) {
         return Some(a);
     }
-    let toks = lex(s)?;
+    let toks = lex(s, comma)?;
     // a lone number is not a calculation (unless "=" asks for one)
     if !forced && !toks.iter().any(|t| !matches!(t, Tok::Num(_))) {
         return None;
@@ -248,6 +266,17 @@ pub fn format_num(v: f64) -> String {
     if s == "-0" { "0".into() } else { s }
 }
 
+/// An answer as it is shown: a long tail of decimals cut to six, with "≈" in front (what is copied stays whole).
+pub fn short(value: &str) -> String {
+    let (num, unit) = value.split_once(' ').unwrap_or((value, ""));
+    let long = num.split_once(['.', ',']).is_some_and(|(_, d)| d.len() > 6 && !d.contains('e'));
+    let Some(v) = num.replace(',', ".").parse::<f64>().ok().filter(|v| long && v.abs() >= 0.001) else { return value.to_string() };
+    let s = format!("{v:.6}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    let s = if num.contains(',') { s.replace('.', ",") } else { s.to_string() };
+    if unit.is_empty() { format!("\u{2248} {s}") } else { format!("\u{2248} {s} {unit}") }
+}
+
 // ───────────────────────── tokens ─────────────────────────
 
 #[derive(Clone, Debug, PartialEq)]
@@ -257,7 +286,39 @@ enum Tok {
     Op(char),
 }
 
-fn lex(s: &str) -> Option<Vec<Tok>> {
+/// The digits and signs of a number as they are typed ("1,500.25") as a number, by the language's own signs: "1,500" is
+/// fifteen hundred in English and one and a half in French, "1.500" the other way round. A sign that cannot be what that
+/// language makes of it is taken for the other ("3,5" in English, "3.5" in French).
+fn number(typed: &str, comma: bool) -> Option<f64> {
+    let (decimal, thousands) = if comma { (',', '.') } else { ('.', ',') };
+    // groups of three: "12,345,678"
+    let grouped = |s: &str, sign: char| {
+        let mut parts = s.split(sign);
+        parts.next().is_some_and(|p| (1..=3).contains(&p.len()) && p != "0") && parts.all(|p| p.len() == 3)
+    };
+    let (d, t) = match (typed.matches(decimal).count(), typed.matches(thousands).count()) {
+        (0, 0) => return typed.parse().ok(),
+        // both: the last one is the decimal sign, whatever the language
+        (a, b) if a > 0 && b > 0 => {
+            if typed.rfind(decimal) > typed.rfind(thousands) {
+                (decimal, thousands)
+            } else {
+                (thousands, decimal)
+            }
+        }
+        (1, 0) => (decimal, thousands),
+        (_, 0) => (thousands, decimal),
+        (_, 1) if !grouped(typed, thousands) => (thousands, decimal),
+        _ => (decimal, thousands),
+    };
+    let (whole, rest) = typed.split_once(d).map_or((typed, None), |(w, r)| (w, Some(r)));
+    if whole.contains(t) && !grouped(whole, t) || rest.is_some_and(|r| r.contains([d, t])) {
+        return None;
+    }
+    format!("{}.{}", whole.replace(t, ""), rest.unwrap_or("0")).parse().ok()
+}
+
+fn lex(s: &str, comma: bool) -> Option<Vec<Tok>> {
     let cs: Vec<char> = s.chars().collect();
     let mut out = vec![];
     let mut i = 0;
@@ -268,30 +329,39 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
             continue;
         }
         if c.is_ascii_digit() || (c == '.' && cs.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+            let digit = |k: usize| cs.get(k).is_some_and(|n| n.is_ascii_digit());
             let mut t = String::new();
+            let mut spaced = false;
             while i < cs.len() {
                 let d = cs[i];
-                if d.is_ascii_digit() {
-                    t.push(d);
-                } else if (d == '.' || d == ',') && cs.get(i + 1).is_some_and(|n| n.is_ascii_digit()) && !t.contains('.') {
-                    // the comma is the decimal point in French
-                    t.push('.');
-                } else if (d == 'e' || d == 'E')
-                    && (cs.get(i + 1).is_some_and(|n| n.is_ascii_digit())
-                        || (matches!(cs.get(i + 1), Some('-' | '+')) && cs.get(i + 2).is_some_and(|n| n.is_ascii_digit())))
-                    && !t.contains('e')
-                {
-                    t.push('e');
-                    if matches!(cs[i + 1], '-' | '+') {
-                        t.push(cs[i + 1]);
-                        i += 1;
-                    }
-                } else {
+                // the space of the thousands: "12 500" (exactly three digits after it)
+                let space = matches!(d, ' ' | '\u{a0}' | '\u{202f}') && digit(i + 1) && digit(i + 2) && digit(i + 3) && !digit(i + 4);
+                if space && (spaced || (1..=3).contains(&t.len())) && !t.contains(['.', ',']) {
+                    spaced = true;
+                    i += 1;
+                    continue;
+                }
+                if !d.is_ascii_digit() && !(matches!(d, '.' | ',') && digit(i + 1)) {
                     break;
                 }
+                t.push(d);
                 i += 1;
             }
-            out.push(Tok::Num(t.parse().ok()?));
+            let mut v = number(&t, comma)?;
+            // "1e3", "2.5E-9"
+            if i < cs.len() && matches!(cs[i], 'e' | 'E') {
+                let sign = matches!(cs.get(i + 1), Some('-' | '+')) as usize;
+                if digit(i + 1 + sign) {
+                    let from = i + 1;
+                    i = from + sign;
+                    while digit(i) {
+                        i += 1;
+                    }
+                    let e: String = cs[from..i].iter().collect();
+                    v = format!("{v}e{e}").parse().ok()?;
+                }
+            }
+            out.push(Tok::Num(v));
             continue;
         }
         // Turkish suffixes after a number: "150'nin %20'si" is 20% of 150 ("'nin": of, "'si": nothing)
@@ -703,9 +773,9 @@ fn from_kelvin(k: f64, which: f64) -> f64 {
 }
 
 /// "5 km in mi", "70f to c", "3 ft 2 in cm" (not the last), "100 kmh en mph".
-fn convert(s: &str) -> Option<Answer> {
+fn convert(s: &str, comma: bool) -> Option<Answer> {
     let low = s.to_lowercase();
-    INTO.iter().chain(INTO_CJK).find_map(|sep| low.rsplit_once(sep).and_then(|(l, r)| convert_parts(l, r)))
+    INTO.iter().chain(INTO_CJK).find_map(|sep| low.rsplit_once(sep).and_then(|(l, r)| convert_parts(l, r, comma)))
 }
 
 /// Short name of a unit as it is shown ("MB", "KiB", "km").
@@ -720,7 +790,7 @@ fn pretty(name: &'static str, dim: Dim) -> String {
     }
 }
 
-fn convert_parts(left: &str, right: &str) -> Option<Answer> {
+fn convert_parts(left: &str, right: &str, comma: bool) -> Option<Answer> {
     let (to_dim, to_f, to_name) = unit(right)?;
     // the number (an expression, even) is followed by its unit
     let left = left.trim();
@@ -731,7 +801,7 @@ fn convert_parts(left: &str, right: &str) -> Option<Answer> {
         return None;
     }
     let v = {
-        let toks = lex(num)?;
+        let toks = lex(num, comma)?;
         let mut p = Parser::new(&toks);
         let v = p.expr()?;
         (p.at == toks.len()).then_some(v)?
@@ -741,7 +811,8 @@ fn convert_parts(left: &str, right: &str) -> Option<Answer> {
         return None;
     }
     let value = format!("{} {}", format_num(out), pretty(to_name, to_dim));
-    Some(Answer { value, detail: format!("{} {} =", format_num(v), pretty(from_name, from_dim)) })
+    let from = if comma { format_num(v).replace('.', ",") } else { format_num(v) };
+    Some(Answer { value, detail: format!("{from} {} =", pretty(from_name, from_dim)) })
 }
 
 #[cfg(test)]
@@ -749,7 +820,41 @@ mod tests {
     use super::*;
 
     fn v(s: &str) -> String {
-        eval(s).map(|a| a.value).unwrap_or_else(|| "none".into())
+        eval(s, false).map(|a| a.value).unwrap_or_else(|| "none".into())
+    }
+
+    /// The same in a language with a decimal comma.
+    fn c(s: &str) -> String {
+        eval(s, true).map(|a| a.value).unwrap_or_else(|| "none".into())
+    }
+
+    /// "1,500" is fifteen hundred in English; the answer is written as the language writes numbers.
+    #[test]
+    fn numbers_as_each_language_writes_them() {
+        for (typed, en, fr) in [
+            ("1,500 * 2", "3000", "3"),
+            ("1.500 * 2", "3", "3000"),
+            ("1,234,567 + 0", "1234567", "1234567"),
+            ("1,500.25 * 2", "3000.5", "3000,5"),
+            ("1.500,25 * 2", "3000.5", "3000,5"),
+            ("3,5 * 2", "7", "7"),
+            ("7 / 2", "3.5", "3,5"),
+            ("0,125 * 2", "0.25", "0,25"),
+            ("0.125 * 2", "0.25", "0,25"),
+            ("12 500 * 2", "25000", "25000"),
+            ("1\u{202f}234\u{202f}567,5 * 2", "2469135", "2469135"),
+            ("1,609.344 m in km", "1.609344 km", "1,609344 km"),
+            ("2.5e-9 * 1", "2.5e-9", "2,5e-9"),
+            ("2024 100 + 1", "none", "none"),
+            // not numbers
+            ("1,2,3 + 1", "none", "none"),
+            ("1.2.3 + 1", "none", "none"),
+            ("1,50,000 + 1", "none", "none"),
+        ] {
+            assert_eq!((v(typed).as_str(), c(typed).as_str()), (en, fr), "{typed}");
+        }
+        assert_eq!(eval("5,5 km in m", true).unwrap().detail, "5,5 km =");
+        assert_eq!(short("3,10685596119 mi"), "\u{2248} 3,106856 mi");
     }
 
     #[test]
@@ -969,6 +1074,16 @@ mod tests {
         let t = std::time::Instant::now();
         assert_eq!(v(&s), (n + 1).to_string());
         assert!(t.elapsed() < std::time::Duration::from_millis(500), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn shown_short() {
+        assert_eq!(short("3.10685596119 mi"), "\u{2248} 3.106856 mi");
+        assert_eq!(short("0.333333333333"), "\u{2248} 0.333333");
+        // nothing lost: shown as it is
+        for v in ["36", "1.609344 km", "212 °F", "2.5e-9", "0.000012345678", "1234567"] {
+            assert_eq!(short(v), v);
+        }
     }
 
     #[test]

@@ -29,6 +29,9 @@ pub struct Settings {
     pub settings: bool,
     pub calc: bool,
     pub web: bool,
+    /// The windows open now, the commands of Windows (lock, restart…).
+    pub windows: bool,
+    pub commands: bool,
     pub engine: String,
     /// "system", "dark", "light".
     pub theme: String,
@@ -45,6 +48,8 @@ impl Default for Settings {
             settings: true,
             calc: true,
             web: true,
+            windows: true,
+            commands: true,
             engine: "google".into(),
             theme: "system".into(),
             lang: "system".into(),
@@ -65,20 +70,33 @@ impl Settings {
     }
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
-        let tmp = Self::file().with_extension("tmp");
-        if let Ok(b) = serde_json::to_vec_pretty(self)
-            && std::fs::write(&tmp, b).is_ok()
-        {
-            let _ = std::fs::rename(&tmp, Self::file());
+        if let Ok(b) = serde_json::to_vec_pretty(self) {
+            write_atomic(&Self::file(), &b);
         }
     }
     /// The web address that searches `q` with the chosen engine.
     pub fn search_url(&self, q: &str) -> String {
-        let base = ENGINES.iter().find(|e| e.0 == self.engine).unwrap_or(&ENGINES[0]).2;
-        format!("{base}{}", encode(q))
+        search_url(ENGINES.iter().position(|e| e.0 == self.engine).unwrap_or(0), q)
     }
     pub fn engine_name(&self) -> &'static str {
         ENGINES.iter().find(|e| e.0 == self.engine).unwrap_or(&ENGINES[0]).1
+    }
+}
+
+/// The web address that searches `q` with the engine `i` of `ENGINES`.
+pub fn search_url(i: usize, q: &str) -> String {
+    format!("{}{}", ENGINES[i.min(ENGINES.len() - 1)].2, encode(q))
+}
+
+/// Writes `path` through `<name>.tmp`, flushed to the disk before it takes the file's place: after a crash or a
+/// power cut, the old file or the whole new one.
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) {
+    let tmp = path.with_extension("tmp");
+    let written = std::fs::File::create(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes).and_then(|_| f.sync_all()));
+    if written.is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    } else {
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -109,11 +127,29 @@ mod tests {
         assert!(s.search_url("x").starts_with("https://www.google.com/"));
     }
 
+    /// Settings and history reach the disk before they replace the file (read from the code: a flush cannot be watched).
+    #[test]
+    fn saves_reach_the_disk_before_they_take_the_files_place() {
+        let src = include_str!("settings.rs");
+        let body = &src[src.find("pub fn write_atomic").unwrap()..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.find(".sync_all()").expect("sync_all") < body.find("rename(").unwrap());
+        for src in [include_str!("settings.rs"), include_str!("ui.rs")] {
+            assert!(!src.contains(&["std::fs::", "write(&tmp"].concat()), "a save that skips write_atomic");
+        }
+        let dir = std::env::temp_dir().join(format!("plume-launcher-save-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        write_atomic(&dir.join("a.json"), b"[1]");
+        assert_eq!(std::fs::read(dir.join("a.json")).unwrap(), b"[1]");
+        assert!(!dir.join("a.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn old_files_keep_working() {
         // a settings file from an older version (missing keys) takes the defaults for them
         let s: Settings = serde_json::from_str(r#"{"hotkey":"Ctrl+Space","files":false}"#).unwrap();
         assert_eq!(s.hotkey, "Ctrl+Space");
-        assert!(!s.files && s.apps && s.web);
+        assert!(!s.files && s.apps && s.web && s.windows && s.commands);
     }
 }

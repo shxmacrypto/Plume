@@ -73,14 +73,14 @@ pub fn tr(en: &'static str) -> &'static str {
 fn fr(en: &str) -> Option<&'static str> {
     Some(match en {
         "(not set)" => "(absent)",
+        "Plume Boost could not open the settings of the account that asked for administrator rights. Nothing was changed." => {
+            "Plume Boost n'a pas pu ouvrir les réglages du compte qui a demandé les droits d'administrateur. Rien n'a été changé."
+        }
         "1 change applied" => "1 changement appliqué",
         "1 change to apply" => "1 changement à appliquer",
         "99 % (no turbo)" => "99 % (sans turbo)",
         "99 % turns turbo boost off on most Intel processors: cooler and quieter." => {
             "99 % coupe le turbo sur la plupart des processeurs Intel : plus frais et plus silencieux."
-        }
-        "A profile only ticks boxes: change any of them before applying." => {
-            "Un profil ne fait que cocher des cases : modifiez-les à votre guise avant d'appliquer."
         }
         "About" => "À propos",
         "About overclocking" => "À propos de l'overclocking",
@@ -129,15 +129,9 @@ fn fr(en: &str) -> Option<&'static str> {
         }
         "Everything is in use already." => "Tout est déjà en service.",
         "Everything stays on this PC: Plume Boost sends nothing online." => "Tout reste sur ce PC : Plume Boost n'envoie rien en ligne.",
-        "Everything ticked is already on." => "Tout ce qui est coché est déjà actif.",
-        "Everything ticked is on" => "Tout ce qui est coché est actif",
         "Evidence" => "Sources",
         "Graphics" => "Graphiques",
-        "Highest seen since opening" => "Maximum vu depuis l'ouverture",
         "How eagerly the processor goes above its base clock." => "À quel point le processeur monte volontiers au-dessus de sa fréquence de base.",
-        "How late a 1 ms timer really wakes a program. Deep idle states and power saving make it later; High performance plans make it shorter." => {
-            "Le retard réel avec lequel un minuteur de 1 ms réveille un programme. Les états de repos profonds et les économies d'énergie l'allongent ; les modes Performances élevées le raccourcissent."
-        }
         "How slow the processor may go when idle. Higher wakes faster, uses more power." => {
             "Jusqu'où le processeur peut ralentir au repos. Plus haut, il se réveille plus vite et consomme plus."
         }
@@ -168,7 +162,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "No restore point was created" => "Aucun point de restauration n'a été créé",
         "Not on this PC" => "Absent de ce PC",
         "Nothing changed yet" => "Rien n'a encore changé",
-        "Nothing ticked" => "Rien de coché",
         "Nothing was changed" => "Rien n'a été changé",
         "Now (all cores)" => "Maintenant (tous les cœurs)",
         "OK" => "OK",
@@ -176,20 +169,13 @@ fn fr(en: &str) -> Option<&'static str> {
         "Offer a System Restore point before applying" => "Proposer un point de restauration avant d'appliquer",
         "On" => "Actif",
         "On battery" => "Sur batterie",
-        "Only Windows' own settings, each one explained and reversible. Nothing is applied until you tick it and press Apply." => {
-            "Uniquement des réglages de Windows, chacun expliqué et réversible. Rien n'est appliqué tant que vous ne l'avez pas coché et n'avez pas appuyé sur Appliquer."
-        }
         "Other" => "Autre",
         "Overview" => "Aperçu",
         "Overview shows the numbers before and after. Changes lists every change, ready to undo." => {
             "Aperçu montre les chiffres avant et après. Changements liste chaque changement, prêt à être annulé."
         }
         "Partly" => "En partie",
-        "Pick a profile, or tick tweaks one by one." => "Choisissez un profil, ou cochez les réglages un par un.",
         "Plugged in" => "Sur secteur",
-        "Plume Boost opens again as administrator with the same ticks. Press Apply there." => {
-            "Plume Boost se rouvre en administrateur avec les mêmes cases cochées. Appuyez sur Appliquer là-bas."
-        }
         "Plume Boost opens again as administrator. Undo from there." => "Plume Boost se rouvre en administrateur. Annulez depuis là.",
         "Plume Boost puts back the {} settings it changed, newest first, to the values they had before." => {
             "Plume Boost remet les {} réglages qu'il a changés, du plus récent au plus ancien, aux valeurs qu'ils avaient avant."
@@ -207,9 +193,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Processor: the BIOS/UEFI of your motherboard (Precision Boost Overdrive and Curve Optimizer on AMD, power limits on Intel), AMD Ryzen Master, Intel Extreme Tuning Utility on unlocked chips. Graphics card: MSI Afterburner, AMD Software (Performance › Tuning), the NVIDIA app's automatic tuning. Laptops: usually the maker's own app (performance modes)." => {
             "Processeur : le BIOS/UEFI de la carte mère (Precision Boost Overdrive et Curve Optimizer chez AMD, limites de puissance chez Intel), AMD Ryzen Master, Intel Extreme Tuning Utility sur les puces débloquées. Carte graphique : MSI Afterburner, AMD Software (Performances › Réglage), le réglage automatique de l'appli NVIDIA. Portables : en général l'appli du fabricant (modes de performance)."
         }
-        "Real numbers from this PC, read every second. Nothing changes until you tick it and press Apply." => {
-            "De vrais chiffres de ce PC, relus chaque seconde. Rien ne change tant que vous ne l'avez pas coché et n'avez pas appuyé sur Appliquer."
-        }
         "Real overclocking changes multipliers and voltages. On a processor they live in the BIOS/UEFI; on a graphics card they go through the maker's driver. Done wrong, it crashes games, corrupts files silently, or wears the chip out — the 2024 Intel 13th/14th-gen instability came from voltages that were too high. No app can do it safely for every PC, so Plume Boost doesn't try." => {
             "Le vrai overclocking change multiplicateurs et tensions. Pour un processeur, ils se règlent dans le BIOS/UEFI ; pour une carte graphique, via le pilote du fabricant. Mal fait, il plante les jeux, corrompt des fichiers sans prévenir ou use la puce — l'instabilité des Intel de 13e/14e génération en 2024 venait de tensions trop élevées. Aucune appli ne peut le faire sans risque pour tous les PC : Plume Boost ne s'y essaie pas."
         }
@@ -224,8 +207,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Restart as administrator" => "Relancer en administrateur",
         "Restart the game" => "Relancer le jeu",
         "Restore points made by Plume Boost" => "Points de restauration créés par Plume Boost",
-        "Running as administrator." => "Lancé en administrateur.",
-        "Running with standard rights." => "Lancé avec des droits standard.",
         "Safe and reversible: these are Windows' own power settings. A change applies at once, and Changes can undo it." => {
             "Sûr et réversible : ce sont les réglages d'alimentation de Windows. Un changement s'applique tout de suite, et Changements peut l'annuler."
         }
@@ -258,10 +239,6 @@ fn fr(en: &str) -> Option<&'static str> {
             "Ces changements concernent tout le PC, Windows demande donc les droits d'administrateur :"
         }
         "This PC doesn't have it." => "Ce PC ne l'a pas.",
-        "Tick at least one tweak first." => "Cochez d'abord au moins un réglage.",
-        "Tick what you want, then Apply. Every change can be undone from Changes." => {
-            "Cochez ce que vous voulez, puis Appliquer. Chaque changement s'annule depuis Changements."
-        }
         "Timer" => "Minuteur",
         "Timer resolution" => "Résolution du minuteur",
         "Turbo boost mode" => "Mode turbo",
@@ -296,19 +273,16 @@ fn fr(en: &str) -> Option<&'static str> {
             "Windows les restaure depuis Système › Protection du système › Restauration du système."
         }
         "Windows' active plan" => "Le mode actif de Windows",
-        "Your own choice: a profile was changed by hand." => "Votre propre choix : un profil a été modifié à la main.",
         "after a restart" => "après un redémarrage",
         "after signing out" => "après une déconnexion",
         "average of all cores" => "moyenne de tous les cœurs",
         "base {}" => "base {}",
-        "base {} · peak {}" => "base {} · pointe {}",
         "finest {} · coarsest {}" => "de {} à {}",
         "just now" => "à l'instant",
         "needs administrator rights to undo" => "droits d'administrateur nécessaires pour annuler",
         "of {} · {} %" => "sur {} · {} %",
         "on battery" => "sur batterie",
         "plugged in" => "sur secteur",
-        "typical · {} µs at worst 1 in 100" => "typique · {} µs au pire 1 fois sur 100",
         "unknown" => "inconnu",
         "when games start again" => "au prochain lancement des jeux",
         "{} MHz now · {} MHz max · memory {} MHz" => "{} MHz maintenant · {} MHz max · mémoire {} MHz",
@@ -322,7 +296,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "{} need a restart or sign-out" => "{} demandent un redémarrage ou une déconnexion",
         "{} need administrator rights" => "{} demandent les droits d'administrateur",
         "{} settings changed in all. Removing Plume Boost puts them back too." => "{} réglages changés en tout. Désinstaller Plume Boost les remet aussi.",
-        "{} ticked were already on." => "{} cochés étaient déjà actifs.",
         _ => return None,
     })
 }

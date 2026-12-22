@@ -10,6 +10,7 @@ mod cross;
 mod devices;
 pub mod draw;
 mod eq_view;
+mod folders;
 pub mod foryou;
 pub mod homemix;
 pub mod jam;
@@ -28,8 +29,10 @@ pub mod recap;
 mod recap_card;
 mod settings_view;
 pub mod stage;
+pub mod tags;
 mod views;
 mod viz;
+mod wait;
 
 use crate::{
     art,
@@ -37,11 +40,12 @@ use crate::{
     i18n::tr,
     library::{Library, Track},
     lyrics::Answer,
+    order::Sort,
     settings::Settings,
     viz::Viz,
     yt,
 };
-use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window, rect};
+use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Theme, Window, parts, rect};
 use std::{
     any::Any,
     collections::{BTreeSet, HashMap, HashSet},
@@ -58,11 +62,14 @@ pub const TICK: usize = 1;
 pub const ANIM: usize = 2;
 pub const TYPED: usize = 3;
 pub const JAM: usize = 4;
-pub const SIDEBAR_W: f32 = 248.0;
+/// The sidebar, as in every Plume app.
+pub const SIDEBAR_W: f32 = plume_ui::parts::SIDEBAR_W;
 pub const SIDEBAR_SMALL: f32 = 76.0;
 pub const PLAYER_H: f32 = 92.0;
 pub const TOP_H: f32 = 64.0;
+/// The side panel (lyrics, queue, Jam) is this wide at the least, and takes this much of a wide window at most.
 pub const PANEL_W: f32 = 340.0;
+pub const PANEL_MAX: f32 = 440.0;
 pub const ROW_H: f32 = 58.0;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -144,6 +151,11 @@ pub enum Hit {
     ShuffleAll,
     DownloadAll,
     HeaderMore,
+    /// A list of songs: the field that finds in it, its cross, how it is sorted (the list of ways, a column's title).
+    Find,
+    FindClear,
+    SortBy,
+    SortCol(Sort),
     // player bar
     PlayPause,
     Next,
@@ -184,6 +196,8 @@ pub enum Hit {
     Outputs,
     // menus and dialogs
     MenuItem(usize),
+    /// The message at the bottom: its "Undo".
+    ToastUndo,
     ModalOk,
     ModalCancel,
     ModalField,
@@ -194,11 +208,15 @@ pub enum Hit {
     Slider(&'static str),
     EqBand(usize),
     Preset(usize),
+    /// A group of the settings (the row at the top of the page goes there).
+    Group(usize),
     Action(&'static str),
     /// "For you": "refresh", "save" (a mix as a playlist), "switch" (its setting).
     ForYou(&'static str),
     /// The share dialog's fields ("desc", "by").
     Share(&'static str),
+    /// The song info dialog: a field, "pick" or "remove" (its picture).
+    Tags(&'static str),
     /// The Recap: a period ("month", "year", "all"), "save", "show", "on"; its setting: "history", "erase".
     Recap(&'static str),
     FolderRemove(usize),
@@ -248,6 +266,10 @@ pub enum MenuAct {
     QueueRemove(usize, String),
     RemoveFrom(String, usize),
     ShowFile(String),
+    /// "Edit song info", of one or several songs.
+    EditTags(Vec<String>),
+    /// "Save as a playlist file…" (a playlist's id).
+    Export(String),
     CopyLink(String),
     Rename(String),
     DeletePlaylist(String),
@@ -255,6 +277,8 @@ pub enum MenuAct {
     Sleep(u32),
     SleepEnd,
     SleepOff,
+    /// How the list of songs on screen is sorted, and whether it is the way in use (ticked).
+    Sort(Sort, bool),
     /// Songs of a playlist (their rows) to its top, or its bottom.
     MoveEnd(String, Vec<usize>, bool),
     RemoveMany(String, Vec<usize>),
@@ -293,12 +317,16 @@ pub enum Modal {
         with: Option<String>,
     },
     Rename(String),
+    /// "Delete playlist": asked first (its id).
+    DeletePlaylist(String),
     Tools,
     /// "Other lyrics…".
     Lyrics,
     Jam(jam::Ask),
     /// "Share on Plume Music".
     Share(community::ShareAsk),
+    /// "Edit song info".
+    Tags(tags::TagAsk),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -343,10 +371,11 @@ pub enum Dl {
 /// The colours of the window: plume-ui's theme (the same as every Plume app) with Plume Music's accent.
 #[derive(Clone)]
 pub struct Pal {
+    /// What the shared controls are drawn with (`Canvas::skin`).
+    pub skin: Theme,
     pub dark: bool,
     pub bg: Color,
     pub side: Color,
-    pub card: Color,
     /// Dialogs, menus, toasts (opaque).
     pub solid: Color,
     pub solid2: Color,
@@ -360,7 +389,6 @@ pub struct Pal {
     pub accent: Color,
     pub on_accent: Color,
     pub bar: Color,
-    pub close_hover: Color,
 }
 
 impl Pal {
@@ -370,7 +398,6 @@ impl Pal {
             dark,
             bg: t.bg,
             side: t.bg2,
-            card: t.card,
             solid: t.solid,
             solid2: t.solid2,
             fill: t.fill,
@@ -381,9 +408,30 @@ impl Pal {
             t2: t.t2,
             t3: t.t3,
             accent,
-            on_accent: Color::hex(0xffffff),
+            on_accent: parts::ink_on(accent),
             bar: if dark { t.bg2 } else { t.solid },
-            close_hover: t.close_hover,
+            skin: t,
+        }
+    }
+
+    /// Another accent: the palette's and the controls'.
+    fn set_accent(&mut self, a: Color) {
+        self.accent = a;
+        self.on_accent = parts::ink_on(a);
+        self.skin.accent = a;
+    }
+
+    /// The controls over the picture of "Now playing": white, whatever the theme.
+    pub fn over() -> Theme {
+        let white = Color::hex(0xffffff);
+        Theme {
+            accent: white,
+            fill: white.fade(0.14),
+            fill2: white.fade(0.24),
+            hover: white.fade(0.09),
+            t2: white.fade(0.72),
+            t3: white.fade(0.6),
+            ..Theme::dark()
         }
     }
 }
@@ -475,6 +523,15 @@ pub struct App {
     pub prepared: Option<(u64, String)>,
     pub load_gen: u64,
     pub loading: Option<String>,
+    /// Where the song being loaded starts (seconds).
+    pub start_pos: f64,
+    /// The song ready to go on when Play is pressed, and its place (last time's; a song stopped while the network was away).
+    pub resume: Option<(String, f64)>,
+    /// The queue was heard to its end: nothing is loaded in the engine any more.
+    pub queue_over: bool,
+    pub trouble: wait::Trouble,
+    /// The files opened last from outside, when they just were.
+    opened: Option<Opened>,
     pub sleep_at: Option<Instant>,
     pub sleep_end_of_song: bool,
     pub muted_volume: Option<f32>,
@@ -499,7 +556,15 @@ pub struct App {
     pub scroll_to: f32,
     pub content_h: f32,
     pub view_h: f32,
+    /// The songs of the page as they are shown: found by the page's field, sorted (ui/order.rs `arrange_rows`).
     pub rows: Vec<String>,
+    /// The same page's songs all, in the list's own order; where each row is in it; how the rows were made.
+    pub rows_all: Vec<String>,
+    pub rows_at: Vec<usize>,
+    rows_how: Option<(String, Sort)>,
+    /// What the page's field looks for, and where that field is drawn.
+    pub find: String,
+    pub find_rect: Option<Rect>,
     pub rows_for: Option<View>,
     /// The library's `lib_stamp` when the rows were made: they are made again when it changes (before, at every image
     /// while a change was not saved yet, up to 5 s after each song started: a look at the disk for each song).
@@ -525,8 +590,10 @@ pub struct App {
     /// The playlist as it was when the drag began, and the time of its last scroll.
     pub drag_list: Vec<String>,
     pub drag_tick: Instant,
-    /// Moves that Ctrl+Z can undo.
-    pub moves: Vec<order::Moved>,
+    /// The row where Tab stops was drawn in this image (one for the page).
+    pub row_stop: bool,
+    /// What Ctrl+Z can undo, the latest last: moves, songs taken out of a playlist or of the queue.
+    pub undos: Vec<order::Undo>,
     // search
     pub query: String,
     pub results: Vec<String>,
@@ -559,6 +626,10 @@ pub struct App {
     pub modal: Option<Modal>,
     pub modal_text: String,
     pub toast: Option<(String, Instant)>,
+    /// The message has an "Undo".
+    pub toast_undo: bool,
+    /// The groups of the settings page as drawn last: their titles and their tops in the page.
+    pub groups: Vec<(&'static str, f32)>,
     // lyrics
     pub lyrics: Option<(String, Answer)>,
     pub lyrics_loading: Option<String>,
@@ -573,6 +644,8 @@ pub struct App {
     pub lyr_rect: Rect,
     pub lyr_at: Instant,
     pub lyr_manual: Option<Instant>,
+    /// The line the keyboard is on.
+    pub lyr_sel: Option<usize>,
     pub others: Option<lyrics::Others>,
     // the visualizer
     pub viz: Viz,
@@ -629,6 +702,13 @@ pub struct App {
     /// The song that waits for yt-dlp to arrive (its place in the queue).
     pub tools_then: Option<usize>,
     pub scanning: bool,
+    /// The folders changed while they were scanned.
+    scan_again: bool,
+    watcher: Option<crate::watch::Watcher>,
+    /// The playlist file being read, by number (an older answer is not listened to).
+    list_import: u32,
+    /// Pictures that changed: dropped at the next drawing.
+    stale_images: Vec<u64>,
     pub resolving: HashSet<String>,
     /// Songs heard once, waiting to leave the cache; the size it reported after clearing it.
     pub cache_offs: crate::cache::OneOffs,
@@ -776,6 +856,11 @@ impl App {
             prepared: None,
             load_gen: 0,
             loading: None,
+            start_pos: 0.0,
+            resume: None,
+            queue_over: false,
+            trouble: Default::default(),
+            opened: None,
             sleep_at: None,
             sleep_end_of_song: false,
             muted_volume: None,
@@ -794,6 +879,11 @@ impl App {
             content_h: 0.0,
             view_h: 0.0,
             rows: Vec::new(),
+            rows_all: Vec::new(),
+            rows_at: Vec::new(),
+            rows_how: None,
+            find: String::new(),
+            find_rect: None,
             rows_for: None,
             rows_stamp: LibStamp::default(),
             rows_sum: None,
@@ -811,7 +901,8 @@ impl App {
             row_tops: Vec::new(),
             drag_list: Vec::new(),
             drag_tick: Instant::now(),
-            moves: Vec::new(),
+            row_stop: false,
+            undos: Vec::new(),
             query: String::new(),
             results: Vec::new(),
             local_results: Vec::new(),
@@ -838,6 +929,8 @@ impl App {
             modal: None,
             modal_text: String::new(),
             toast: held,
+            toast_undo: false,
+            groups: Vec::new(),
             lyrics: None,
             lyrics_loading: None,
             words_asked: None,
@@ -848,6 +941,7 @@ impl App {
             lyr_rect: Rect::default(),
             lyr_at: Instant::now(),
             lyr_manual: None,
+            lyr_sel: None,
             others: None,
             viz,
             viz_res: None,
@@ -887,6 +981,10 @@ impl App {
             tools_auto: None,
             tools_then: None,
             scanning: false,
+            scan_again: false,
+            watcher: None,
+            list_import: 0,
+            stale_images: Vec::new(),
             resolving: HashSet::new(),
             cache_offs: Default::default(),
             cache_cleared: false,
@@ -950,6 +1048,7 @@ impl App {
             sender.send(|_, cx| cx.repaint());
         });
         app.cache_refresh(Some(crate::cache::Job::Trim));
+        app.folders_trim();
         app.rescan();
         yt::update_tools_weekly();
         // yt-dlp comes by itself at the first launch (20 MB, in the background): nothing to press before the first
@@ -987,12 +1086,28 @@ impl App {
 
     pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx) {
         let text = self.jam_said.take().map_or_else(|| text.into(), String::from);
+        plume_ui::access::say(self.win.hwnd, &text);
         self.toast = Some((text, Instant::now()));
+        self.toast_undo = false;
         cx.repaint();
     }
 
+    /// The same, with "Undo" at its end (what Ctrl+Z does); it stays a little longer.
+    pub fn say_undo(&mut self, text: impl Into<String>, cx: &mut Cx) {
+        self.say(text, cx);
+        self.toast_undo = true;
+    }
+
+    /// How long the message stays.
+    pub fn toast_time(&self) -> Duration {
+        Duration::from_secs(if self.toast_undo { 8 } else { 4 })
+    }
+
     pub fn current(&self) -> Option<&Track> {
-        self.cur.as_ref().and_then(|(_, k)| self.lib.tracks.get(k)).or_else(|| self.loading.as_ref().and_then(|k| self.lib.tracks.get(k)))
+        self.cur
+            .as_ref()
+            .and_then(|(_, k)| self.lib.tracks.get(k))
+            .or_else(|| self.loading.as_ref().or(self.resuming().map(|r| &r.0)).and_then(|k| self.lib.tracks.get(k)))
     }
 
     /// The accent: the cover's color when chosen, else the fixed one.
@@ -1006,7 +1121,7 @@ impl App {
                 a = a.mix(Color::hex(0), 0.25);
             }
         }
-        self.pal.accent = a;
+        self.pal.set_accent(a);
     }
 
     pub fn set_theme(&mut self) {
@@ -1158,6 +1273,10 @@ impl App {
         self.artists.stamp += 1;
         self.pick_none();
         self.rows_for = None;
+        self.find.clear();
+        if self.edit_for == Some("find") {
+            self.edit_for = None;
+        }
         self.menu = None;
         self.show_now(false);
         if self.view == View::Search {
@@ -1208,10 +1327,11 @@ impl App {
     pub fn refresh_rows(&mut self) {
         let stamp = self.lib_stamp();
         if self.rows_for.as_ref() == Some(&self.view) && self.rows_stamp == stamp {
+            self.arrange_rows();
             return;
         }
         self.rows_stamp = stamp;
-        self.rows = match &self.view {
+        self.rows_all = match &self.view {
             View::Songs => self.lib.songs().into_iter().map(|t| t.key.clone()).collect(),
             View::Liked => self.lib.liked(),
             View::Downloads => {
@@ -1240,6 +1360,8 @@ impl App {
         };
         self.rows_for = Some(self.view.clone());
         self.rows_sum = None;
+        self.rows_how = None;
+        self.arrange_rows();
     }
 
     // ───────────────────────── search ─────────────────────────
@@ -1650,7 +1772,10 @@ impl App {
                             app.jam_retry(cx);
                             // the song that was asked for meanwhile starts now
                             match app.tools_then.take() {
-                                Some(i) if app.cur.is_none() && app.loading.is_none() && i < app.queue.len() => app.play_at(i, cx),
+                                Some(i) if app.cur.is_none() && app.loading.is_none() && i < app.queue.len() => {
+                                    let at = app.resuming().map_or(0.0, |r| r.1);
+                                    app.play_from(i, at, cx);
+                                }
                                 _ if !quiet => app.say(tr("Installed"), cx),
                                 _ => {}
                             }
@@ -1679,7 +1804,13 @@ impl App {
     // ───────────────────────── library ─────────────────────────
 
     pub fn rescan(&mut self) {
-        if self.scanning || self.lib.folders.is_empty() {
+        self.watch_folders();
+        if self.lib.folders.is_empty() {
+            return;
+        }
+        if self.scanning {
+            // (a folder added meanwhile)
+            self.scan_again = true;
             return;
         }
         self.scanning = true;
@@ -1700,6 +1831,9 @@ impl App {
                     app.lib.save();
                     app.rows_for = None;
                     app.note(format!("scanned {n}"));
+                    if std::mem::take(&mut app.scan_again) {
+                        app.rescan();
+                    }
                     cx.repaint();
                 }
             });
@@ -1714,6 +1848,17 @@ impl App {
             }
             self.lib.dirty = true;
             self.rows_for = None;
+        }
+        cx.repaint();
+    }
+
+    /// Deletes a playlist (once the person said yes).
+    pub fn delete_playlist(&mut self, id: &str, cx: &mut Cx) {
+        self.lib.playlists.retain(|p| p.id != id);
+        self.lib.dirty = true;
+        self.rows_for = None;
+        if self.view == View::Playlist(id.to_string()) {
+            self.go(View::Home, cx);
         }
         cx.repaint();
     }
@@ -1818,6 +1963,9 @@ impl App {
 
     /// Bitmaps not drawn for a while are dropped (a long list of covers would fill the graphics memory).
     pub fn forget_old_bitmaps(&mut self, c: &mut Canvas) {
+        for k in self.stale_images.drain(..) {
+            c.forget_image(k);
+        }
         const KEEP: usize = 260;
         if self.drawn.len() > KEEP * 2 {
             let mut seen = HashSet::new();
@@ -2006,7 +2154,7 @@ impl Handler for App {
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
             Some(Hit::Min | Hit::Max | Hit::Close) | None => Cursor::Arrow,
-            Some(Hit::SearchBox | Hit::ModalField) => Cursor::Arrow,
+            Some(Hit::SearchBox | Hit::ModalField | Hit::Find | Hit::Nothing) => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -2061,6 +2209,10 @@ impl App {
                     cx.repaint();
                     return;
                 }
+                // (a press elsewhere closes the field of the list; what it found stays)
+                if self.edit_for == Some("find") && !matches!(h, Some(Hit::Find | Hit::FindClear)) {
+                    self.edit_for = None;
+                }
                 self.pressed = h.clone();
                 self.press_squish(h.as_ref());
                 if let Some(h) = &h
@@ -2114,11 +2266,13 @@ impl App {
             Event::Key { vk, mods, .. } => self.key(vk, mods, cx),
             Event::EditChanged(text) => match self.edit_for {
                 Some("search") => self.search_typed(text, cx),
+                Some("find") => self.find_typed(text, cx),
                 Some("modal") => {
                     self.modal_text = text;
                     cx.repaint();
                 }
                 Some("share_desc" | "share_by") => self.share_typed(text, cx),
+                Some(f) if tags::FIELDS.contains(&f) => self.tags_typed(&text, cx),
                 _ => {}
             },
             Event::EditKey { vk: 0x0D, .. } => match self.edit_for {
@@ -2128,8 +2282,29 @@ impl App {
                     self.run_search(cx);
                 }
                 Some("modal") => self.act(Hit::ModalOk, Pt { x: 0.0, y: 0.0 }, cx),
+                Some(f) if tags::FIELDS.contains(&f) => self.act(Hit::ModalOk, Pt { x: 0.0, y: 0.0 }, cx),
+                // (the first song found)
+                Some("find") if !self.rows.is_empty() => self.play_rows(0, cx),
                 _ => {}
             },
+            Event::EditKey { vk: 0x1B, .. } if self.edit_for == Some("find") && self.modal.is_none() => self.find_clear(cx),
+            Event::EditKey { vk: 0x09, mods } if self.edit_for.is_some_and(|f| tags::FIELDS.contains(&f)) => {
+                self.tags_tab(mods.shift, cx);
+                cx.handled();
+            }
+            // (Tab, from a field of the page: it goes to the next control, and this field closes)
+            Event::EditKey { vk: 0x09, .. } if matches!(self.edit_for, Some("find" | "search")) => {
+                self.edit_for = None;
+                cx.repaint();
+            }
+            // (down, from the field: into the songs found)
+            Event::EditKey { vk: 0x28, .. } if self.edit_for == Some("find") => {
+                cx.after(|w| w.edit_hide());
+                self.edit_for = None;
+                self.pick_none();
+                self.pick_step(true, false, cx);
+                cx.handled();
+            }
             Event::EditKey { vk: 0x1B, .. } => {
                 if self.modal.is_some() {
                     self.close_modal(cx);
@@ -2193,18 +2368,33 @@ impl App {
             self.jam_opened(link, cx);
             return;
         }
+        let at = parts.iter().find_map(|p| p.strip_prefix(STARTED)?.parse().ok());
+        // (else now, on the same clock: since 1601)
+        let at = at.unwrap_or_else(|| (std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64) + 11_644_473_600_000);
         let mut keys = Vec::new();
         for part in parts {
             let p = std::path::PathBuf::from(&part);
+            if p.is_file() && crate::m3u::is_list(&p) {
+                self.import_list(&p, cx);
+                return;
+            }
             if p.is_file()
                 && let Some(t) = crate::library::read_file(&p)
             {
                 keys.push(self.lib.upsert(t));
             }
         }
-        if !keys.is_empty() {
+        if keys.is_empty() {
+            return;
+        }
+        // several files opened from Explorer come one by one, each from its own copy of the program: one queue
+        let same = self.opened.take().filter(|o| at + BURST > o.from && at < o.to + BURST && !self.in_jam() && self.queue.len() == o.len);
+        if same.is_some() {
+            self.open_more(keys, cx);
+        } else {
             self.play_list(keys, 0, String::new(), cx);
         }
+        self.opened = Some(Opened { from: same.as_ref().map_or(at, |o| o.from.min(at)), to: same.map_or(at, |o| o.to.max(at)), len: self.queue.len() });
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -2225,6 +2415,7 @@ impl App {
             t.update(self.st.playing, any);
         }
         self.tools_tick();
+        self.wait_tick(cx);
         self.ahead_tick();
         self.words_tick();
         self.foryou_tick(cx);
@@ -2247,7 +2438,7 @@ impl App {
             self.jam_leave(cx);
             self.set_playing(false, cx);
         }
-        if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4)) {
+        if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > self.toast_time()) {
             self.toast = None;
             cx.repaint();
         }
@@ -2277,7 +2468,7 @@ impl App {
         }
         self.modal = None;
         self.others = None;
-        if matches!(self.edit_for, Some("modal" | "share_desc" | "share_by")) {
+        if self.edit_for.is_some_and(|f| matches!(f, "modal" | "share_desc" | "share_by") || tags::FIELDS.contains(&f)) {
             self.edit_for = None;
             cx.after(|w| w.edit_hide());
         }
@@ -2285,8 +2476,17 @@ impl App {
     }
 
     fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx) {
+        self.ring_list();
+        // (the window has the keyboard: the field of the list has not any more)
+        if self.edit_for == Some("find") {
+            self.edit_for = None;
+        }
         // an open menu takes the arrows and Enter; the queue, once chosen, its own keys
         if self.menu.is_some() && self.menu_key(vk, cx) {
+            cx.handled();
+            return;
+        }
+        if self.modal.is_none() && !mods.ctrl && !mods.alt && self.lyrics_key(vk, cx) {
             cx.handled();
             return;
         }
@@ -2295,14 +2495,20 @@ impl App {
             return;
         }
         match (vk, mods.ctrl, mods.shift) {
-            // Tab: the queue (when it is shown) or the page
-            (0x09, false, _) if self.modal.is_none() && self.queue_shown() && self.queue.len() > self.qpos + 1 => {
-                self.qs.sel = if self.qs.sel.is_some() { None } else { Some(self.qpos + 1) };
-                if self.qs.sel.is_some() {
-                    self.pick_none();
-                }
+            // Tab: first the queue, when it is shown; then every control in turn (the window's own Tab)
+            (0x09, false, false)
+                if self.modal.is_none()
+                    && self.menu.is_none()
+                    && self.win.ring().is_none()
+                    && self.qs.sel.is_none()
+                    && self.queue_shown()
+                    && self.queue.len() > self.qpos + 1 =>
+            {
+                self.qs.sel = Some(self.qpos + 1);
+                self.pick_none();
                 cx.handled();
             }
+            (0x09, false, _) => self.qs.sel = None,
             // the menu key, Shift+F10: the menu of the song picked (or playing)
             (0x5D, false, _) | (0x79, false, true) if self.modal.is_none() && self.menu.is_none() => {
                 self.menu_for_selection(cx);
@@ -2323,7 +2529,7 @@ impl App {
                 }
             }
             (0x41, true, _) if !self.now_open => self.pick_all(cx), // Ctrl+A
-            (0x5A, true, _) => self.undo_move(cx),                  // Ctrl+Z
+            (0x5A, true, _) => self.undo_last(cx),                  // Ctrl+Z
             (0xB3, _, _) => self.toggle_play(cx),
             (0x27, false, true) => self.seek_by(10.0),
             (0x25, false, true) => self.seek_by(-10.0),
@@ -2331,6 +2537,8 @@ impl App {
             (0x28, true, _) => self.change_volume(-0.05),
             (0x4C, true, _) if self.now_open => self.toggle_now_panel(Panel::Lyrics), // Ctrl+L
             (0x4C, true, _) => self.toggle_panel(Panel::Lyrics, cx),
+            // Ctrl+Shift+F: the field of the list on screen
+            (0x46, true, true) if self.list_name().is_some() && !self.now_open && self.modal.is_none() => self.act(Hit::Find, Pt { x: 0.0, y: 0.0 }, cx),
             (0x46, true, _) | (0x4B, true, _) => {
                 // Ctrl+F, Ctrl+K: search
                 self.go(View::Search, cx);
@@ -2442,7 +2650,8 @@ impl App {
         }
         let max = (self.content_h - self.view_h).max(0.0);
         self.scroll_to = (self.scroll_to - dy * 120.0).clamp(0.0, max);
-        if self.reduced() {
+        // (Tab scrolls to the control it goes to: there at once)
+        if self.reduced() || self.win.ring().is_some() {
             self.scroll = self.scroll_to;
         }
         cx.repaint();
@@ -2480,6 +2689,20 @@ pub fn clipboard_text(hwnd: windows::Win32::Foundation::HWND) -> Option<String> 
         text
     }
 }
+
+/// Files opened from outside: when their copies of the program were started, and the queue they made.
+struct Opened {
+    /// The first and the last one.
+    from: u64,
+    to: u64,
+    len: usize,
+}
+
+/// Files opened one after the other within this are one selection (milliseconds, `STARTED`).
+const BURST: u64 = 1500;
+/// Written before the moment a copy of the program was started, in what it hands over: on a slow PC the files of one
+/// selection arrive seconds apart.
+pub const STARTED: &str = "started:";
 
 /// Splits a command line into its arguments (quotes kept together).
 pub fn split_args(s: &str) -> Vec<String> {

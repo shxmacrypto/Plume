@@ -1,0 +1,70 @@
+[package]
+name = "plume-snap"
+version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
+edition = "2024"
+build = "build.rs"
+description = "Plume Snap: capture the screen, mark it up, read its text, record it."
+license = "MIT"
+
+[[bin]]
+name = "plume-snap"
+path = "src/main.rs"
+
+[features]
+# The test socket (a script drives the windows, on 127.0.0.1): never in a published version.
+test-hook = ["plume-ui/test-hook"]
+
+[dependencies]
+plume-ui = { path = "../../crates/plume-ui" }
+plume-update = { path = "../../crates/plume-update" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-numerics = "0.2"
+windows = { version = "0.61", features = [
+    "Foundation",
+    "Globalization",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

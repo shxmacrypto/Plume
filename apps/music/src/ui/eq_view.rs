@@ -1,12 +1,15 @@
 //! The equalizer in the settings: its switch, the headroom switch, the presets, and a panel with the real curve of
 //! the ten bands (the one heard), a slider per band and the preamp.
 
-use super::{App, Hit, draw};
+use super::{
+    App, Hit, draw,
+    settings_view::{Ctl, SetRow},
+};
 use crate::{
     eq::{self, FREQS, PRESETS, RANGE},
     i18n::{fill, tr},
 };
-use plume_ui::{Align, Canvas, Color, Font, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Font, Tone, parts::BTN_SMALL_H, rect};
 use windows::Win32::Graphics::Direct2D::{
     Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN},
     ID2D1PathGeometry,
@@ -42,51 +45,43 @@ fn path(c: &Canvas, pts: &[(f32, f32)], floor: Option<f32>) -> Option<ID2D1PathG
 impl App {
     pub fn paint_eq(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let p = self.pal.clone();
-        let mut y = y;
-        let r = self.row(c, x, y, w, tr("Equalizer"), "");
-        let on = self.set.eq_on;
-        self.toggle(c, r, on, "eq_on");
-        y += r.h + 1.0;
-        let r = self.row(c, x, y, w, tr("Prevent clipping"), tr("Lowers the volume by as much as the curve rises: no distortion."));
-        let auto = self.set.eq_auto;
-        self.toggle(c, r, auto, "eq_auto");
-        y += r.h + 14.0;
+        let rows = vec![
+            SetRow::new(tr("Equalizer"), "", Ctl::Toggle(Hit::Toggle("eq_on"), self.set.eq_on)),
+            SetRow::new(
+                tr("Prevent clipping"),
+                tr("Lowers the volume by as much as the curve rises: no distortion."),
+                Ctl::Toggle(Hit::Toggle("eq_auto"), self.set.eq_auto),
+            ),
+        ];
+        let mut y = self.set_card(c, x, y, w, rows) + 14.0;
 
         // presets, then "Reset"
         let mut px = x;
-        let mut py = y;
-        let n = PRESETS.len();
-        #[allow(clippy::needless_range_loop)] // the presets, then one more chip
-        for i in 0..=n {
-            let (label, hit, active) =
-                if i < n { (tr(PRESETS[i].0), Hit::Preset(i), self.set.preset == PRESETS[i].0) } else { (tr("Reset"), Hit::Action("eq_reset"), false) };
-            let tw = c.text_width(label, Font::Small) + 26.0;
+        for i in 0..=PRESETS.len() {
+            let (label, hit, active) = match PRESETS.get(i) {
+                Some(p) => (tr(p.0), Hit::Preset(i), self.set.preset == p.0),
+                None => (tr("Reset"), Hit::Action("eq_reset"), false),
+            };
+            let b = Btn::new(label);
+            let tw = c.btn_w(&b) - 6.0;
             if px + tw > x + w {
                 px = x;
-                py += 38.0;
+                y += BTN_SMALL_H + 6.0;
             }
-            let b = rect(px, py, tw, 30.0);
-            let fill = if active {
-                p.accent
-            } else if self.hovered(&hit) {
-                p.t1.fade(0.14)
-            } else {
-                p.t1.fade(0.07)
+            // (the last one is an action, not a sound: quieter)
+            let b = match (active, i == PRESETS.len()) {
+                (true, _) => b.primary(),
+                (_, true) => b.tone(Tone::Ghost),
+                _ => b,
             };
-            c.fill_round(b, 15.0, fill);
-            if i == n {
-                c.stroke_round(b, 15.0, p.line, 1.0);
-            }
-            c.text(label, b, Font::Small, if active { p.on_accent } else { p.t1 }, Align::Center);
-            self.hits.add(b, hit);
-            px += tw + 8.0;
+            self.button(c, rect(px, y, tw, BTN_SMALL_H), &b, hit);
+            px += tw + 6.0;
         }
-        y = py + 48.0;
+        y += BTN_SMALL_H + 14.0;
 
         // the panel: scale, curve, sliders, preamp
         let card = rect(x, y, w, BH + 92.0);
-        c.fill_round(card, 14.0, p.t1.fade(0.045));
-        c.stroke_round(card, 14.0, p.line, 1.0);
+        self.panel_card(c, card);
         let top = y + 40.0;
         let ydb = |db: f32| top + (RANGE - db.clamp(-RANGE, RANGE)) / (2.0 * RANGE) * BH;
         let pre_w = 86.0;
@@ -147,8 +142,11 @@ impl App {
             c.fill_round(rect(cx - rad - 2.0, ky - rad - 2.0, (rad + 2.0) * 2.0, (rad + 2.0) * 2.0), rad + 2.0, ink.fade(if hot { 0.35 } else { 0.2 }));
             c.fill_round(rect(cx - rad, ky - rad, rad * 2.0, rad * 2.0), rad, if self.set.eq_on { Color::hex(0xffffff) } else { p.t2.over(p.bg) });
             // the whole column is the slider (its height is the scale)
-            self.hits.add(rect(cx - col.min(pre_w) / 2.0, top, col.min(pre_w), BH), hit);
+            let bar = rect(cx - col.min(pre_w) / 2.0, top, col.min(pre_w), BH);
             let value = if db == 0.0 { "0".to_string() } else { format!("{db:+.1}").replace(".0", "") };
+            let name = if i < 10 { format!("{label} Hz").replace("k Hz", " kHz") } else { label.clone() };
+            c.note_slider(bar, &name, &format!("{value} dB"), (db + RANGE) / (2.0 * RANGE), self.st(&hit), &hit);
+            self.hits.add(bar, hit);
             c.text(
                 &value,
                 rect(cx - 30.0, y + 10.0, 60.0, 18.0),
@@ -156,7 +154,9 @@ impl App {
                 if hot { p.t1 } else { p.t2 },
                 Align::Center,
             );
-            c.text(&label, rect(cx - 34.0, top + BH + 14.0, 68.0, 18.0), Font::Small, p.t3, Align::Center);
+            // ("Preamp" is a long word in some languages, and has the room)
+            let half = if i < 10 { 34.0 } else { pre_w / 2.0 };
+            c.text(&label, rect(cx - half, top + BH + 14.0, half * 2.0, 18.0), Font::Small, p.t3, Align::Center);
         }
         y += card.h + 10.0;
         // how much the automatic headroom lowers it
@@ -164,8 +164,9 @@ impl App {
         if self.set.eq_on && self.set.eq_auto && lowered > 0.05 {
             let n = format!("{lowered:.1}");
             c.text(&fill(tr("Lowered by {n} dB so it never clips."), &[&n]), rect(x + 4.0, y, w, 20.0), Font::Small, p.t3, Align::Left);
+            y += 24.0;
         }
-        y + 30.0
+        y
     }
 
     /// A band (or the preamp, 10) dragged to `v` (0 bottom, 1 top): half-decibel steps.

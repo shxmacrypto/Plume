@@ -9,9 +9,10 @@ use crate::{
     clip::{self, Captured, Read},
     i18n::{fill, tr},
     image,
-    model::{self, Model, PRUNE, RETRY, REVEAL, SAVE, TOAST},
+    model::{self, CHECK, Model, NotKept, PRUNE, RETRY, REVEAL, SAVE, TOAST},
+    ocr::Failure,
     settings::{self, Settings},
-    store::{self, Filter},
+    store::{self, Filter, Snippet},
 };
 use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Handler, Hits, PaintCx, Pt, Rect, Window};
 use std::{
@@ -21,8 +22,8 @@ use std::{
     rc::Rc,
     time::Instant,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 
-pub const SIDEBAR_W: f32 = 224.0;
 /// The list starts below the title row.
 pub const LIST_TOP: f32 = 112.0;
 /// How long a message stays at the bottom of the window.
@@ -31,6 +32,9 @@ pub const TOAST_SECS: f32 = 4.5;
 /// A press on the eye shorter than this is a click: the item stays revealed for `REVEAL_SECS`.
 const REVEAL_CLICK: f32 = 0.35;
 const REVEAL_SECS: f32 = 5.0;
+
+/// Another program holds the clipboard: how often it is asked again, a little later each time (about 3 seconds in all).
+const RETRIES: u32 = 8;
 
 /// A sensitive item shown in clear: while its eye is held down, or for a few seconds after a click on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -101,6 +105,12 @@ pub enum Hit {
     RowPin(u64),
     RowCopy(u64),
     RowDelete(u64),
+    /// Opens the link, or the folder of the files.
+    RowOpen(u64),
+    /// Reads the text of a picture.
+    RowText(u64),
+    /// Makes a snippet of a text.
+    RowSnippet(u64),
     /// The eye of a sensitive item: held (or clicked) to see it.
     RowReveal(u64),
     ClearSecrets,
@@ -130,6 +140,9 @@ pub enum Hit {
     IgnoredRemove(usize),
     IgnoredAdd,
     Toast,
+    /// "Undo" in the message after an item was deleted.
+    Undo,
+    Scrollbar,
 }
 
 /// The snippet being written or changed.
@@ -149,6 +162,12 @@ pub struct App {
     /// The items of the page (ids), and what they were computed from.
     pub rows: Vec<u64>,
     rows_from: (u64, Page, String),
+    /// Where each one is, and what that was computed from.
+    pub cells: Vec<paint::Cell>,
+    pub cells_h: f32,
+    cells_from: (u64, Page, String, u32, u64),
+    /// The item the arrow keys are on.
+    pub sel: Option<u64>,
     pub hits: Hits<Hit>,
     pub hover: Option<Hit>,
     pub pressed: Option<Hit>,
@@ -161,9 +180,16 @@ pub struct App {
     pub draft: Option<Draft>,
     pub ignored_text: String,
     pub capturing: bool,
-    pub hotkey_error: bool,
+    /// Why the keys just typed cannot be the shortcut.
+    pub hotkey_error: Option<String>,
     pub confirm_clear: Option<Instant>,
     pub toast: Option<(String, Instant)>,
+    /// The message is about an item deleted: it can be brought back.
+    pub toast_undo: bool,
+    /// The snippet just deleted and its place, while the message offers to bring it back.
+    gone_snippet: Option<(usize, Snippet)>,
+    /// The scroll bar is dragged: where in its thumb.
+    pub drag: Option<f32>,
     pub reveal: Reveal,
     /// Asking before a sensitive item is pinned (kept forever): its id.
     pub dialog: Option<u64>,
@@ -173,14 +199,21 @@ pub struct App {
     pub quitting: Rc<Cell<bool>>,
     /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
     pub lang_menu: Option<usize>,
-    pub lang_scroll: f32,
-    /// The Language row and the open list, as last drawn.
-    pub lang_at: Rect,
-    pub lang_box: Rect,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
     h.as_any().downcast_mut::<App>()
+}
+
+/// Why these keys cannot open the panel, if they cannot. `writes`: what they write on one of the person's keyboards.
+fn refused(h: &crate::hotkey::Hotkey, writes: Option<char>) -> Option<String> {
+    if let Some(c) = writes {
+        Some(fill(tr("These keys write “{c}” on your keyboard: try others."), &[&c.to_string()]))
+    } else if !h.valid() {
+        Some(tr("Use Ctrl or Alt with a letter, a digit or an F key.").into())
+    } else {
+        None
+    }
 }
 
 /// The key under which a thumbnail is kept by a window's canvas.
@@ -197,6 +230,10 @@ impl App {
             query: String::new(),
             rows: Vec::new(),
             rows_from: (0, Page::Settings, String::new()),
+            cells: Vec::new(),
+            cells_h: 0.0,
+            cells_from: (0, Page::Settings, String::new(), 0, 0),
+            sel: None,
             hits: Hits::default(),
             hover: None,
             pressed: None,
@@ -209,23 +246,27 @@ impl App {
             draft: None,
             ignored_text: String::new(),
             capturing: false,
-            hotkey_error: false,
+            hotkey_error: None,
             confirm_clear: None,
             toast: None,
+            toast_undo: false,
+            gone_snippet: None,
+            drag: None,
             reveal: Reveal::default(),
             dialog: None,
             retries: 0,
             drawn: HashSet::new(),
             quitting,
             lang_menu: None,
-            lang_scroll: 0.0,
-            lang_at: Rect::default(),
-            lang_box: Rect::default(),
         }
     }
 
     pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx) {
-        self.toast = Some((text.into(), Instant::now()));
+        let text = text.into();
+        plume_ui::access::say(self.win.hwnd, &text);
+        self.toast = Some((text, Instant::now()));
+        self.toast_undo = false;
+        self.gone_snippet = None;
         cx.timer(TOAST, Some(50));
         cx.repaint();
     }
@@ -241,16 +282,94 @@ impl App {
             Page::History(f) => m.store.search(&self.query, f),
             _ => Vec::new(),
         };
+        if self.sel.is_some_and(|s| !self.rows.contains(&s)) {
+            self.sel = None;
+        }
         self.rows_from = key;
+    }
+
+    /// Where the page's items are in a width `w`, computed again when they or the width changed. `today`: when this day
+    /// started.
+    fn place_rows(&mut self, store: &store::Store, w: f32, today: u64) {
+        let key = (self.rows_from.0, self.page, self.query.clone(), w.to_bits(), today);
+        if key == self.cells_from && self.cells.len() == self.rows.len() {
+            return;
+        }
+        let at: std::collections::HashMap<u64, u64> = store.items.iter().map(|i| (i.id, i.at)).collect();
+        let at: Vec<u64> = self.rows.iter().map(|id| at.get(id).copied().unwrap_or(0)).collect();
+        (self.cells, self.cells_h) = paint::cells(&at, w, today, self.page != Page::History(Filter::Pinned), self.grid());
+        self.cells_from = key;
+    }
+
+    /// The arrow keys: to the item `d` further.
+    fn step(&mut self, d: isize, cx: &mut Cx) {
+        self.refresh_rows();
+        if self.rows.is_empty() {
+            return;
+        }
+        let at = self.sel.and_then(|s| self.rows.iter().position(|r| *r == s));
+        let i = match at {
+            Some(i) => (i as isize + d).clamp(0, self.rows.len() as isize - 1) as usize,
+            None => 0,
+        };
+        self.sel = Some(self.rows[i]);
+        if let Some(k) = self.cells.get(i) {
+            let top = if k.day.is_some() || i == 0 { (k.r.y - 34.0).max(0.0) } else { k.r.y - 4.0 };
+            if top < self.scroll {
+                self.scroll = top;
+            } else if k.r.bottom() + 12.0 > self.scroll + self.view_h {
+                self.scroll = k.r.bottom() + 12.0 - self.view_h;
+            }
+        }
+        cx.repaint();
+    }
+
+    /// Deletes an item; the message can bring it back.
+    fn delete(&mut self, id: u64, cx: &mut Cx) {
+        // the keyboard goes on with the next one
+        if self.sel == Some(id) {
+            let i = self.rows.iter().position(|r| *r == id).unwrap_or(0);
+            self.sel = self.rows.get(i + 1).or(i.checked_sub(1).and_then(|i| self.rows.get(i))).copied();
+        }
+        self.model.borrow_mut().remove(id);
+        self.say(tr("Deleted"), cx);
+        self.toast_undo = self.model.borrow().can_undo();
+    }
+
+    fn undo(&mut self, cx: &mut Cx) {
+        if let Some((pos, s)) = self.gone_snippet.take() {
+            let mut m = self.model.borrow_mut();
+            m.store.restore_snippet(pos, s);
+            m.changed();
+            self.toast = None;
+            return cx.repaint();
+        }
+        let back = self.model.borrow_mut().undo_remove();
+        if let Some(id) = back {
+            self.sel = Some(id);
+            self.toast = None;
+            cx.repaint();
+        }
+    }
+
+    /// No new shortcut is waited for any more: the one of the settings works again.
+    pub fn end_capture(&mut self) {
+        if self.capturing {
+            self.capturing = false;
+            self.model.borrow_mut().register_hotkey();
+            self.win.repaint();
+        }
     }
 
     pub fn go(&mut self, p: Page, cx: &mut Cx) {
         self.lang_menu = None;
+        self.end_capture();
         if self.page != p {
             self.page = p;
             self.scroll = 0.0;
+            self.sel = None;
             self.draft = None;
-            self.capturing = false;
+            self.hotkey_error = None;
             if !matches!(p, Page::History(_)) && self.edit_for == Some(Field::Search) {
                 self.edit_for = None;
             }
@@ -265,34 +384,41 @@ impl App {
 
     /// Windows says the clipboard changed.
     pub fn on_clipboard(&mut self, cx: &mut Cx) {
+        self.retries = 0;
+        cx.timer(RETRY, None);
+        self.read_clipboard(cx);
+    }
+
+    fn read_clipboard(&mut self, cx: &mut Cx) {
         let (seq, own) = (clip::sequence(), self.model.borrow().own_seq);
         if seq == own {
             return;
         }
-        let app = clip::owner_app();
+        let (app, path) = clip::owner_app();
         let refused = self.model.borrow().refuse(&app);
         if let Some(why) = refused {
             self.model.borrow_mut().note(format!("skipped: {why} ({app})"));
             return;
         }
-        let (images, files, max) = {
+        let (images, files) = {
             let s = &self.model.borrow().set;
-            (s.images, s.files, s.max_image_mb as usize * 1024 * 1024)
+            (s.images, s.files)
         };
-        match clip::read(self.win.hwnd, images, files, max) {
+        match clip::read(self.win.hwnd, images, files) {
             Read::Busy => {
                 // another program still holds the clipboard: a few tries, a moment apart
-                if self.retries < 6 {
+                if self.retries < RETRIES {
                     self.retries += 1;
-                    cx.timer(RETRY, Some(80));
+                    cx.timer(RETRY, Some(80 * self.retries));
+                } else {
+                    self.model.borrow_mut().note("skipped: another program holds the clipboard");
                 }
             }
             Read::Skip(why) => {
-                self.retries = 0;
                 self.model.borrow_mut().note(format!("skipped: {why}"));
             }
             Read::Got(c) => {
-                self.retries = 0;
+                self.model.borrow_mut().seen_app(&app, &path);
                 self.ingest(c, app, cx);
             }
         }
@@ -324,9 +450,12 @@ impl App {
                     hash_input.extend_from_slice(&b.px);
                     let hash = store::hash(store::Kind::Image, &hash_input);
                     let (Some(full), Some(thumb)) = (image::encode_png(&b), image::thumb_png(&b)) else { return };
-                    sender.send(move |h, _cx| {
-                        if let Some(app_) = with_app(h) {
-                            app_.model.borrow_mut().add_image(b.w, b.h, hash, &full, &thumb, &app);
+                    sender.send(move |h, cx| {
+                        if let Some(a) = with_app(h) {
+                            let r = a.model.borrow_mut().add_image(b.w, b.h, hash, &full, &thumb, &app);
+                            if r == Err(NotKept::NotSaved) {
+                                a.say(tr("The picture could not be saved: is the disk full?"), cx);
+                            }
                         }
                     });
                 });
@@ -339,6 +468,29 @@ impl App {
     pub fn copy(&mut self, id: u64, cx: &mut Cx) {
         let ok = self.model.borrow_mut().put(id, false);
         self.say(if ok { tr("Copied") } else { tr("Could not copy") }, cx);
+    }
+
+    /// The text of a picture is read: it goes on the clipboard, and the window the person is in says so.
+    pub fn text_read(&mut self, id: u64, read: Result<String, Failure>, cx: &mut Cx) {
+        let (panel, words, new) = {
+            let mut m = self.model.borrow_mut();
+            m.reading = None;
+            let (words, new) = match read {
+                Ok(t) if t.trim().is_empty() => (tr("No text in this picture"), None),
+                Ok(t) => match m.take_text(id, t) {
+                    (true, new) => (tr("Its text is copied"), new),
+                    (false, new) => (tr("Could not copy"), new),
+                },
+                Err(Failure::NoLanguage) => (tr("Windows has no reader for your languages: add one in its language settings."), None),
+                Err(Failure::Failed) => (tr("The text could not be read"), None),
+            };
+            m.note(format!("text of #{id}: {} (#{})", if new.is_some() { "kept" } else { "not kept" }, new.unwrap_or(0)));
+            (m.panel, words, new)
+        };
+        let told = panel.and_then(|p| p.with(|h, cx| h.as_any().downcast_mut::<panel::Panel>().is_some_and(|p| p.text_read(words, new, cx))));
+        if told != Some(true) {
+            self.say(words, cx);
+        }
     }
 
     pub fn open_panel(&mut self) {
@@ -406,6 +558,9 @@ impl App {
         if m.set.paused {
             s.push_str(" — ");
             s.push_str(tr("Paused"));
+        } else if m.unsaved {
+            s.push_str(" — ");
+            s.push_str(tr("Not saved"));
         } else if let Some(h) = m.hotkey.filter(|_| m.hotkey_ok) {
             s.push_str(" — ");
             s.push_str(&h.label());
@@ -482,7 +637,29 @@ impl App {
                 self.model.borrow_mut().set_pin(id, on);
                 self.say(if on { tr("Pinned: kept forever") } else { tr("Unpinned") }, cx);
             }
-            Hit::RowDelete(id) => self.model.borrow_mut().remove(id),
+            Hit::RowDelete(id) => self.delete(id, cx),
+            Hit::Undo => self.undo(cx),
+            Hit::RowOpen(id) => {
+                let ok = self.model.borrow().open_item(id);
+                if !ok {
+                    self.say(tr("Could not open it"), cx);
+                }
+            }
+            Hit::RowText(id) => {
+                if self.model.borrow_mut().read_picture(id) {
+                    self.say(tr("Reading the text…"), cx);
+                }
+            }
+            Hit::RowSnippet(id) => {
+                let text = self.model.borrow().store.get(id).map(|i| i.text.clone());
+                if let Some(text) = text {
+                    self.go(Page::Snippets, cx);
+                    let name = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(40).collect();
+                    self.draft = Some(Draft { name, text, ..Draft::default() });
+                    self.edit_for = Some(Field::Name);
+                    cx.repaint();
+                }
+            }
             Hit::RowUp(id) | Hit::RowDown(id) => {
                 let d = if matches!(h, Hit::RowUp(_)) { -1 } else { 1 };
                 let mut m = self.model.borrow_mut();
@@ -523,8 +700,12 @@ impl App {
             Hit::DeleteSnippet => {
                 if let Some(id) = self.draft.take().and_then(|d| d.id) {
                     let mut m = self.model.borrow_mut();
-                    m.store.remove_snippet(id);
+                    let gone = m.store.remove_snippet(id);
                     m.changed();
+                    drop(m);
+                    self.say(tr("Deleted"), cx);
+                    self.toast_undo = gone.is_some();
+                    self.gone_snippet = gone;
                 }
                 self.edit_for = None;
             }
@@ -532,14 +713,13 @@ impl App {
             Hit::Choice(name, i) => self.choose(name, i, cx),
             Hit::LangOpen | Hit::LangShut | Hit::Lang(_) => self.lang_act(h, cx),
             Hit::Hotkey => {
-                self.capturing = !self.capturing;
-                self.hotkey_error = false;
-                // while a new shortcut is typed, the old one must not open the panel
-                let hwnd = self.win.hwnd;
+                self.hotkey_error = None;
                 if self.capturing {
-                    crate::hotkey::unregister(hwnd);
+                    self.end_capture();
                 } else {
-                    self.model.borrow_mut().register_hotkey();
+                    // while a new shortcut is typed, the old one must not open the panel
+                    self.capturing = true;
+                    crate::hotkey::unregister(self.win.hwnd);
                 }
             }
             Hit::IgnoredRemove(i) => self.change_setting(
@@ -551,8 +731,11 @@ impl App {
                 cx,
             ),
             Hit::IgnoredAdd => self.add_ignored(cx),
-            Hit::Toast => self.toast = None,
-            Hit::RowReveal(_) | Hit::Scrim => {}
+            Hit::Toast => {
+                self.toast = None;
+                self.gone_snippet = None;
+            }
+            Hit::RowReveal(_) | Hit::Scrim | Hit::Scrollbar => {}
             Hit::ClearSecrets => {
                 let n = self.model.borrow_mut().clear_secrets();
                 self.say(fill(tr("{n} sensitive items cleared"), &[&n.to_string()]), cx);
@@ -617,17 +800,21 @@ impl App {
         if self.capturing {
             // the new shortcut: a key with Ctrl or Alt (Escape gives up)
             if vk == 0x1B {
-                self.capturing = false;
-                self.model.borrow_mut().register_hotkey();
+                self.hotkey_error = None;
+                self.end_capture();
             } else if !matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5) {
-                let h = crate::hotkey::Hotkey { ctrl: mods.ctrl, shift: mods.shift, alt: mods.alt, win: false, vk };
-                if h.valid() {
-                    self.capturing = false;
+                // (Ctrl+Alt, or AltGr, with a key that writes a character is not told as Ctrl)
+                let ctrl = mods.ctrl || mods.alt && unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+                let h = crate::hotkey::Hotkey { ctrl, shift: mods.shift, alt: mods.alt, win: false, vk };
+                let writes = if ctrl && mods.alt { plume_ui::window::altgr_character(vk, mods.shift) } else { None };
+                self.hotkey_error = refused(&h, writes);
+                if self.hotkey_error.is_none() {
                     let label = h.label();
                     self.change_setting(|s| s.hotkey = label, cx);
-                    self.hotkey_error = !self.model.borrow().hotkey_ok;
-                } else {
-                    self.hotkey_error = true;
+                    self.end_capture();
+                    if !self.model.borrow().hotkey_ok {
+                        self.hotkey_error = Some(tr("Another app uses it: try other keys.").into());
+                    }
                 }
             }
             cx.handled();
@@ -658,6 +845,42 @@ impl App {
                     self.draft = None;
                     self.edit_for = None;
                 }
+                self.sel = None;
+                cx.handled();
+            }
+            // Ctrl+Z: what was just deleted
+            0x5A if mods.ctrl && (self.gone_snippet.is_some() || self.model.borrow().can_undo()) => {
+                self.undo(cx);
+                cx.handled();
+            }
+            0x25..=0x28 if self.on_history() && (self.grid() || matches!(vk, 0x26 | 0x28)) => {
+                let n = if self.grid() { self.cells.iter().take_while(|k| k.r.y == self.cells[0].r.y).count().max(1) as isize } else { 1 };
+                let d = match vk {
+                    0x26 => -n,
+                    0x28 => n,
+                    0x25 => -1,
+                    _ => 1,
+                };
+                self.step(d, cx);
+                cx.handled();
+            }
+            0x0D | 0x20 if self.on_history() && self.sel.is_some() => {
+                if let Some(id) = self.sel {
+                    self.act(if mods.ctrl { Hit::RowOpen(id) } else { Hit::RowCopy(id) }, cx);
+                }
+                cx.handled();
+            }
+            0x2E if self.on_history() && self.sel.is_some() => {
+                if let Some(id) = self.sel {
+                    self.delete(id, cx);
+                }
+                cx.handled();
+            }
+            // Ctrl+P: pin or unpin
+            0x50 if mods.ctrl && self.on_history() && self.sel.is_some() => {
+                if let Some(id) = self.sel {
+                    self.act(Hit::RowPin(id), cx);
+                }
                 cx.handled();
             }
             0x24 => self.scroll = 0.0,
@@ -667,6 +890,10 @@ impl App {
             _ => return,
         }
         cx.repaint();
+    }
+
+    fn on_history(&self) -> bool {
+        matches!(self.page, Page::History(_)) && self.dialog.is_none()
     }
 
     fn edit_changed(&mut self, text: String, cx: &mut Cx) {
@@ -699,6 +926,7 @@ impl App {
     fn edit_key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx) {
         match (self.edit_for, vk) {
             (Some(Field::Search), 0x1B) => {
+                cx.handled();
                 if self.query.is_empty() {
                     self.edit_for = None;
                 } else {
@@ -706,8 +934,29 @@ impl App {
                     self.win.edit_set_text("");
                 }
             }
-            (Some(Field::Name), 0x0D | 0x09) => self.edit_for = Some(Field::Trigger),
-            (Some(Field::Trigger), 0x0D | 0x09) => self.edit_for = Some(Field::Body),
+            // from the search down into the list
+            (Some(Field::Search), 0x28 | 0x0D) => {
+                self.edit_for = None;
+                self.sel = None;
+                unsafe {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.win.hwnd));
+                }
+                self.step(0, cx);
+            }
+            (Some(Field::Name), 0x0D) => self.edit_for = Some(Field::Trigger),
+            (Some(Field::Name), 0x09) if !mods.shift => {
+                self.edit_for = Some(Field::Trigger);
+                cx.handled();
+            }
+            (Some(Field::Trigger), 0x0D) => self.edit_for = Some(Field::Body),
+            (Some(Field::Trigger), 0x09) => {
+                self.edit_for = Some(if mods.shift { Field::Name } else { Field::Body });
+                cx.handled();
+            }
+            (Some(Field::Body), 0x09) if mods.shift => {
+                self.edit_for = Some(Field::Trigger);
+                cx.handled();
+            }
             (Some(Field::Body), 0x0D) if mods.ctrl => self.save_draft(cx),
             (Some(Field::Ignored), 0x0D) => self.add_ignored(cx),
             (Some(_), 0x1B) => self.edit_for = None,
@@ -716,16 +965,21 @@ impl App {
         cx.repaint();
     }
 
-    fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx) {
-        if self.lang_menu.is_some() {
-            // inside the list it scrolls; elsewhere the list closes (its row would move away from it)
-            if self.lang_box.contains(p) {
-                self.lang_scroll = (self.lang_scroll - dy * 96.0).max(0.0);
-            } else {
-                self.lang_menu = None;
-            }
-            return cx.repaint();
-        }
+    /// The scroll bar's thumb: its top and its height.
+    fn thumb(&self) -> (f32, f32) {
+        let h = (self.view_h * self.view_h / self.content_h.max(1.0)).max(36.0);
+        (LIST_TOP + (self.view_h - h) * self.scroll / (self.content_h - self.view_h).max(1.0), h)
+    }
+
+    fn drag_to(&mut self, y: f32) {
+        let max = (self.content_h - self.view_h).max(0.0);
+        let h = self.thumb().1;
+        self.scroll = ((y - LIST_TOP - self.drag.unwrap_or(0.0)) / (self.view_h - h).max(1.0) * max).clamp(0.0, max);
+    }
+
+    fn wheel(&mut self, dy: f32, cx: &mut Cx) {
+        // (the open list of languages closes: its row moves away from it)
+        self.lang_menu = None;
         let max = (self.content_h - self.view_h).max(0.0);
         self.scroll = (self.scroll - dy * 96.0).clamp(0.0, max);
         cx.repaint();
@@ -733,6 +987,10 @@ impl App {
 
     fn handle(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
+            Event::MouseMove { p, .. } if self.drag.is_some() => {
+                self.drag_to(p.y);
+                cx.repaint();
+            }
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
                 if let Some(Hit::Lang(k)) = h
@@ -751,8 +1009,17 @@ impl App {
             }
             Event::MouseDown { p, button: Button::Left, .. } => {
                 self.pressed = self.hits.at(p).cloned();
+                if self.pressed != Some(Hit::Hotkey) {
+                    self.end_capture();
+                }
                 if let Some(Hit::RowReveal(id)) = self.pressed {
                     self.reveal.press(id);
+                }
+                if self.pressed == Some(Hit::Scrollbar) {
+                    let (y, h) = self.thumb();
+                    self.drag = Some(if (y..y + h).contains(&p.y) { p.y - y } else { h / 2.0 });
+                    self.drag_to(p.y);
+                    cx.capture(true);
                 }
                 // a click outside the open field closes it (its text stays)
                 if self.edit_for.is_some() && !matches!(self.pressed, Some(Hit::Field(_) | Hit::Search | Hit::IgnoredAdd | Hit::Save)) {
@@ -763,6 +1030,9 @@ impl App {
             Event::MouseUp { p, button: Button::Left, .. } => {
                 if self.reveal.held() && self.reveal.release() {
                     cx.timer(REVEAL, Some(200));
+                }
+                if self.drag.take().is_some() {
+                    cx.capture(false);
                 }
                 let up = self.hits.at(p).cloned();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
@@ -780,11 +1050,11 @@ impl App {
                     self.act(Hit::RowPin(id), cx);
                 }
             }
-            Event::Wheel { p, dy, .. } => self.wheel(p, dy, cx),
+            Event::Wheel { dy, .. } => self.wheel(dy, cx),
             Event::Key { vk, mods, .. } => self.key(vk, mods, cx),
             Event::Char(ch) => {
                 // typing anywhere in the history: it goes to the search
-                if matches!(self.page, Page::History(_)) && self.edit_for.is_none() && !self.capturing {
+                if self.on_history() && self.edit_for.is_none() && !self.capturing && !ch.is_control() && (ch != ' ' || self.sel.is_none()) {
                     self.query.push(ch);
                     self.edit_for = Some(Field::Search);
                     self.edit_shown = None;
@@ -802,6 +1072,18 @@ impl App {
             Event::Timer(SAVE) => {
                 cx.timer(SAVE, None);
                 self.model.borrow_mut().save();
+                cx.timer(CHECK, Some(400));
+            }
+            Event::Timer(CHECK) => {
+                let before = self.model.borrow().unsaved;
+                let now = self.model.borrow_mut().check_saved();
+                if let Some(now) = now {
+                    cx.timer(CHECK, None);
+                    if now != before {
+                        crate::sys::tray_tip(self.win.hwnd, &self.tray_tip());
+                        self.say(if now { tr("The history could not be saved: is the disk full?") } else { tr("Everything is saved now") }, cx);
+                    }
+                }
             }
             Event::Timer(PRUNE) => {
                 let mut m = self.model.borrow_mut();
@@ -811,7 +1093,7 @@ impl App {
             }
             Event::Timer(RETRY) => {
                 cx.timer(RETRY, None);
-                self.on_clipboard(cx);
+                self.read_clipboard(cx);
             }
             Event::Timer(REVEAL) => {
                 if !self.reveal.tick() {
@@ -823,6 +1105,7 @@ impl App {
                 let done = self.toast.as_ref().is_none_or(|(_, at)| at.elapsed().as_secs_f32() > TOAST_SECS);
                 if done {
                     self.toast = None;
+                    self.gone_snippet = None;
                     cx.timer(TOAST, None);
                 }
                 if self.confirm_clear.is_some_and(|t| t.elapsed().as_secs_f32() >= 4.0) {
@@ -859,7 +1142,15 @@ impl App {
                 }
                 cx.repaint();
             }
-            Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
+            // Explorer started again: the icon comes back
+            Event::TaskbarCreated => crate::sys::tray_add(self.win.hwnd, &self.tray_tip()),
+            Event::Active(on) => {
+                if !on {
+                    self.end_capture();
+                }
+                cx.repaint();
+            }
+            Event::Resized | Event::Scale => cx.repaint(),
             _ => {}
         }
     }
@@ -905,5 +1196,22 @@ impl Handler for App {
 
     fn as_any(&mut self) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hotkey::Hotkey;
+
+    #[test]
+    fn keys_that_cannot_be_the_shortcut() {
+        crate::i18n::set("en");
+        let keys = |s: &str| Hotkey::parse(s).unwrap();
+        assert_eq!(refused(&keys("Ctrl+Shift+V"), None), None);
+        assert_eq!(refused(&keys("Ctrl+Alt+K"), None), None);
+        // a letter that Ctrl+Alt writes would be taken from every program
+        assert!(refused(&keys("Ctrl+Alt+E"), Some('€')).is_some_and(|w| w.contains("“€”")));
+        assert!(refused(&Hotkey { vk: 0x41, ..Default::default() }, None).is_some());
     }
 }

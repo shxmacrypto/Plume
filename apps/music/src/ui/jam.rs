@@ -20,7 +20,11 @@ use crate::{
     library::Track,
     yt,
 };
-use plume_ui::{Align, Canvas, Color, Cx, Font, Pt, Rect, icons, rect};
+use plume_ui::{
+    Align, Btn, Canvas, Color, Cx, Font, Pt, Rect, St, icons,
+    parts::{BTN_H, TOGGLE_W},
+    rect,
+};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -209,7 +213,9 @@ impl App {
 
     /// Joined: what the person played is put aside.
     fn jam_enter(&mut self) {
-        let key = self.cur.as_ref().map(|c| c.1.clone());
+        // (a song that waits for the network, or that is ready to go on, keeps its place too)
+        let pos = self.song_place();
+        let key = self.current().filter(|t| self.queue.get(self.qpos) == Some(&t.key)).map(|t| t.key.clone());
         let playing = self.st.playing;
         let saved = Saved {
             queue: std::mem::take(&mut self.queue),
@@ -217,7 +223,7 @@ impl App {
             unshuffled: self.unshuffled.take(),
             context: std::mem::replace(&mut self.context, tr("Jam").into()),
             queue_from: self.queue_from.take(),
-            pos: if key.is_some() { self.st.pos } else { 0.0 },
+            pos: if key.is_some() { pos } else { 0.0 },
             key,
             playing,
         };
@@ -225,6 +231,9 @@ impl App {
         self.loading = None;
         self.prepared = None;
         self.cur = None;
+        self.resume = None;
+        self.queue_over = false;
+        self.trouble.wait = None;
         self.engine.send(Cmd::Next(None));
         self.engine.send(Cmd::Pause);
         self.st.playing = false;
@@ -280,6 +289,9 @@ impl App {
                     self.engine.send(Cmd::Load(Spec { id, path, growth: None, gain_db: self.gain(&t), start_at: s.pos }, false));
                     self.st.pos = s.pos;
                     self.prepare_next();
+                } else {
+                    // (its sound is fetched when Play is pressed)
+                    self.resume = Some((t.key.clone(), s.pos));
                 }
                 self.on_track_change(&t, cx);
             }
@@ -461,7 +473,14 @@ impl App {
         let mut over = None;
         for e in events {
             match e {
-                Event::Joined(_) | Event::Queue => self.jam_queue(cx),
+                Event::Joined(back) => {
+                    self.jam_queue(cx);
+                    // (back after a cut: the song that could not be had meanwhile is asked for again)
+                    if back {
+                        self.jam_retry(cx);
+                    }
+                }
+                Event::Queue => self.jam_queue(cx),
                 Event::Now => self.jam_now(cx),
                 Event::Refused(why, of) => self.jam_refused(&why, &of, cx),
                 Event::Over(why) => over = Some(why),
@@ -806,19 +825,6 @@ impl App {
 
     // ───────────────────────── the panel ─────────────────────────
 
-    fn jam_btn(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, hit: Hit, big: bool) {
-        if !big {
-            self.pill(c, r, label, primary, hit);
-            return;
-        }
-        let white = Color::hex(0xffffff);
-        let hot = self.hovered(&hit);
-        let fill = if primary { white.fade(if hot { 1.0 } else { 0.92 }) } else { white.fade(if hot { 0.26 } else { 0.16 }) };
-        c.fill_round(r, r.h / 2.0, fill);
-        c.text(label, r, Font::BodyBold, if primary { Color::hex(0x111111) } else { white }, Align::Center);
-        self.hits.add(r, hit);
-    }
-
     pub fn paint_jam(&mut self, c: &mut Canvas, r: Rect, big: bool) {
         self.jam_rect = r;
         let p = self.pal.clone();
@@ -848,17 +854,17 @@ impl App {
                     c.fill_round(b, 14.0, red.fade(0.14));
                     c.icon(&ic::INFO, rect(b.x + 14.0, b.y + 14.0, 18.0, 18.0), red);
                     draw::text_wrap(c, text, rect(x + 42.0, y + 13.0, w - 80.0, 0.0), 13.5, 500, ink, Align::Left, true);
-                    self.icon_btn(c, &icons::CLOSE, rect(b.right() - 34.0, b.y + 8.0, 26.0, 26.0), Hit::Jam("dismiss"), dim);
+                    self.icon_btn(c, &icons::CLOSE, rect(b.right() - 34.0, b.y + 8.0, 26.0, 26.0), Hit::Jam("dismiss"), false);
                     if again {
                         let l = tr("Try again");
-                        let bw = c.text_width(l, Font::BodyBold) + 32.0;
-                        self.jam_btn(c, rect(b.x + 42.0, b.bottom() - 46.0, bw, 34.0), l, false, Hit::Jam("again"), big);
+                        let bw = c.btn_w(&Btn::new(l));
+                        self.pill(c, rect(b.x + 42.0, b.bottom() - 46.0, bw, BTN_H), l, false, Hit::Jam("again"));
                     }
                     y += bh + 18.0;
                 }
-                self.jam_btn(c, rect(x, y, w, 42.0), tr("Start a Jam"), true, Hit::Jam("start"), big);
-                y += 52.0;
-                self.jam_btn(c, rect(x, y, w, 42.0), tr("Join with a link"), false, Hit::Jam("join"), big);
+                self.pill(c, rect(x, y, w, 36.0), tr("Start a Jam"), true, Hit::Jam("start"));
+                y += 44.0;
+                self.pill(c, rect(x, y, w, 36.0), tr("Join with a link"), false, Hit::Jam("join"));
                 y += 62.0;
                 let text =
                     tr("No sound goes from one PC to another: each one plays the song itself. A Jam ends by itself after 12 hours, and nothing of it is kept.");
@@ -870,7 +876,7 @@ impl App {
                 let text = if j.made { tr("Your Jam is starting.") } else { tr("Joining the Jam.") };
                 c.text(text, rect(x, y, w, 22.0), Font::Body, soft, Align::Left);
                 y += 40.0;
-                self.jam_btn(c, rect(x, y, w, 42.0), tr("Cancel"), false, Hit::Jam("cancel"), big);
+                self.pill(c, rect(x, y, w, 36.0), tr("Cancel"), false, Hit::Jam("cancel"));
                 y += 60.0;
             }
             Some(j) => {
@@ -903,8 +909,8 @@ impl App {
                 let shown = link.trim_start_matches("https://").trim_start_matches("http://");
                 c.text(shown, rect(b.x + 40.0, b.y + 8.0, w - 54.0, 28.0), Font::Small, soft, Align::Left);
                 let half = (w - 28.0 - 8.0) / 2.0;
-                self.jam_btn(c, rect(b.x + 14.0, b.y + 48.0, half, 36.0), tr("Copy link"), true, Hit::Jam("copy"), big);
-                self.jam_btn(c, rect(b.x + 22.0 + half, b.y + 48.0, half, 36.0), tr("Copy for Discord"), false, Hit::Jam("discord"), big);
+                self.pill(c, rect(b.x + 14.0, b.y + 48.0, half, BTN_H), tr("Copy link"), true, Hit::Jam("copy"));
+                self.pill(c, rect(b.x + 22.0 + half, b.y + 48.0, half, BTN_H), tr("Copy for Discord"), false, Hit::Jam("discord"));
                 y += b.h + 20.0;
                 // the people
                 let n = if people.len() == 1 { tr("1 person").to_string() } else { fill(tr("{n} people"), &[&people.len().to_string()]) };
@@ -915,8 +921,8 @@ impl App {
                     let hit = Hit::JamPerson(i);
                     let mine = who.id == me;
                     let can = mine || is_host;
-                    if can && self.hovered(&hit) {
-                        c.fill_round(row, 10.0, ink.fade(0.07));
+                    if can {
+                        c.row(row, &who.name, self.st(&hit), &hit);
                     }
                     let face = rect(row.x + 10.0, row.y + 6.0, 34.0, 34.0);
                     let hue = [0xfb3e6e, 0x8b5cf6, 0x14b8a6, 0x3b82f6, 0xf97316, 0x22a55e][who.id.bytes().map(usize::from).sum::<usize>() % 6];
@@ -960,11 +966,8 @@ impl App {
                     for (name, label, on) in rows {
                         let row = rect(x, y, w, 40.0);
                         c.text(label, rect(x, y, w - 56.0, 40.0), Font::Body, ink, Align::Left);
-                        let sw = rect(row.right() - 44.0, row.y + 8.0, 44.0, 24.0);
-                        let on_fill = if big { white.fade(0.9) } else { p.accent };
-                        c.fill_round(sw, 12.0, if on { on_fill } else { ink.fade(0.18) });
-                        let kx = if on { sw.right() - 21.0 } else { sw.x + 3.0 };
-                        c.fill_round(rect(kx, sw.y + 3.0, 18.0, 18.0), 9.0, if on && big { Color::hex(0x111111) } else { white });
+                        let hit = Hit::Jam(name);
+                        c.toggle(rect(row.right() - TOGGLE_W, row.y, TOGGLE_W, row.h), label, self.st(&hit).on(on), &hit);
                         self.hits.add(row, Hit::Jam(name));
                         y += 42.0;
                     }
@@ -975,10 +978,10 @@ impl App {
                 }
                 y += 12.0;
                 if is_host {
-                    self.jam_btn(c, rect(x, y, half + 14.0, 38.0), tr("Leave"), false, Hit::Jam("leave"), big);
-                    self.jam_btn(c, rect(x + half + 22.0, y, half + 14.0, 38.0), tr("End for everyone"), false, Hit::Jam("end"), big);
+                    self.pill(c, rect(x, y, half + 14.0, 38.0), tr("Leave"), false, Hit::Jam("leave"));
+                    self.pill(c, rect(x + half + 22.0, y, half + 14.0, 38.0), tr("End for everyone"), false, Hit::Jam("end"));
                 } else {
-                    self.jam_btn(c, rect(x, y, w, 38.0), tr("Leave the Jam"), false, Hit::Jam("leave"), big);
+                    self.pill(c, rect(x, y, w, 38.0), tr("Leave the Jam"), false, Hit::Jam("leave"));
                 }
                 y += 52.0;
             }
@@ -990,11 +993,7 @@ impl App {
         if self.jam_scroll > max {
             self.jam_scroll = max;
         }
-        if max > 1.0 {
-            let bh = (r.h * r.h / full).max(30.0);
-            let by = r.y + (r.h - bh) * self.jam_scroll / max;
-            c.fill_round(rect(r.right() - 7.0, by, 4.0, bh), 2.0, ink.fade(0.22));
-        }
+        c.scroll_bar(r, full, self.jam_scroll, St::default(), &"jam bar");
     }
 
     /// Where the Jam is, while this PC does not play it.

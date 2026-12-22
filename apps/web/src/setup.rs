@@ -311,10 +311,11 @@ pub fn uninstall(quiet: bool) -> i32 {
     } else {
         format!("rmdir /s /q \"{}\"", dir.display())
     };
-    let _ = Command::new("cmd").raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & {clean}")).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW).spawn();
+    // (after the message: while it is open this program still runs, and its file cannot go)
     if !quiet {
         dialog(tr("Plume Web has been uninstalled."), MB_ICONINFORMATION);
     }
+    let _ = Command::new("cmd").raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & {clean}")).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW).spawn();
     0
 }
 
@@ -352,6 +353,14 @@ const OWN_FILES: &[&str] = &[
     "reading.tmp",
     "notes.tmp",
     "vault.tmp",
+    "hello.tmp",
+    "ntp-daily.tmp",
+    "clear-pending.json",
+    "clear-pending.tmp",
+    // the copies (store.rs, vault.rs) and the mark of a Plume Web that is running (recover.rs)
+    "plume.bak",
+    "plume.open",
+    "vault.bak",
 ];
 const OWN_DIRS: &[&str] = &["EBWebView", "extensions", "reading"];
 /// Parts of the program kept next to the data, never data: the copies unpacked by the old standalone Plume.exe
@@ -370,6 +379,10 @@ fn own_paths(data: &Path, programs: &Path, wipe: bool) -> Vec<PathBuf> {
         out.push(data.join(TOOLS));
     }
     if wipe {
+        // files set aside because they were damaged (store.rs)
+        for f in OWN_FILES {
+            out.extend((1..=crate::store::ASIDE).map(|n| crate::store::aside(&data.join(f), n)));
+        }
         out.extend(OWN_DIRS.iter().chain(OWN_FILES).map(|n| data.join(n)));
     }
     out
@@ -390,6 +403,7 @@ fn remove_own(data: &Path, programs: &Path, wipe: bool) {
 /// Au démarrage de la version installée : efface les fichiers mis de côté par la mise à jour précédente,
 /// les copies décompressées par l'ancien Plume.exe autonome (≤ 0.5) et les installeurs téléchargés.
 pub fn cleanup() {
+    let start = std::time::SystemTime::now();
     // après un redémarrage, l'ancienne version met un instant à se fermer
     std::thread::sleep(std::time::Duration::from_secs(5));
     if let Ok(r) = std::fs::read_dir(install_dir()) {
@@ -401,13 +415,39 @@ pub fn cleanup() {
             }
         }
     }
-    for d in ["app", "updates"] {
-        let _ = std::fs::remove_dir_all(data_dir().join(d));
+    let _ = std::fs::remove_dir_all(data_dir().join("app"));
+    remove_older(&data_dir().join("updates"), start);
+}
+
+/// Removes what was in `dir` before `start` (an update may be downloading there already), then `dir` if it is empty.
+fn remove_older(dir: &Path, start: std::time::SystemTime) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= start) {
+            continue;
+        }
+        let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
     }
+    let _ = std::fs::remove_dir(dir);
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_update_being_downloaded_is_kept() {
+        let d = std::env::temp_dir().join(format!("plume-updates-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("old.exe"), "x").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let start = std::time::SystemTime::now();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        std::fs::write(d.join("new.part"), "x").unwrap();
+        super::remove_older(&d, start);
+        assert!(!d.join("old.exe").exists() && d.join("new.part").exists());
+        super::remove_older(&d, std::time::SystemTime::now() + std::time::Duration::from_secs(5));
+        assert!(!d.exists());
+    }
+
     #[test]
     fn the_sandbox_switch_works_only_in_a_sandbox() {
         let real = std::path::Path::new(r"C:\Users\x\AppData\Local");

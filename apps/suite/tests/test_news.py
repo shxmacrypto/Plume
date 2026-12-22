@@ -318,20 +318,24 @@ try:
         ui.cmd("refresh")
         time.sleep(0.3)
         h = ui.hits()
-        check("installed and broken: it still opens and can be removed", "Open(3)" in h and "Remove(3)" in h, h)
+        ui.cmd("card", app=3)  # (its menu)
+        time.sleep(0.3)
+        check("installed and broken: it still opens and can be removed", "Open(3)" in h and "Remove(3)" in ui.hits(), (h, ui.hits()))
+        ui.shot("list-broken-menu-dark-en.png")
+        ui.cmd("key", vk=0x1B)
+        time.sleep(0.3)
         ui.shot("list-broken-installed-dark-en.png")
         ui.cmd("reveal", app=11)
         time.sleep(0.3)
         ui.cmd("wheel", dy=-50)
         time.sleep(0.3)
-        check("the start-up switch is at the end of the list", "Startup" in ui.hits(), ui.hits())
-        ui.shot("list-switch-dark-en.png")
+        ui.shot("list-end-dark-en.png")
         ui.close()
         ui = Ui(env={"PLUME_SUITE_LANG": "fr", "PLUME_SUITE_THEME": "light"})
         ui.wait(lambda s: s["update"]["kind"] == "up-to-date", "up to date")
         ui.shot("list-broken-light-fr.png")
         ui.cmd("wheel", dy=-50)
-        ui.shot("list-switch-light-fr.png")
+        ui.shot("list-end-light-fr.png")
         ui.close()
         shutil.rmtree(DIR)
 
@@ -558,9 +562,10 @@ try:
               and "\u202e" not in n["items"][0]["text"][0], n["items"][0])
         check("texts are cut", len(n["items"][1]["title"][0]) == 80 and len(n["items"][1]["text"][0]) <= 240)
         check("unknown apps are ignored", n["items"][1]["app"] is None and n["apps"] == ["music"], n["apps"])
-        # (and the list of versions with news, at this tag, for what was missed since the installed one)
+        # (and the list of versions with news, at this tag, for what was missed since the installed one; since 2.0.0
+        # apps.json of that release too: each app's own version)
         asked = [p for p in Feed.log if not p.startswith(("/releases/latest", "/raw/shxmacrypto/Plume/v9.9.9/docs/whatsnew/9.9.9/"))
-                 and p != "/contents/docs/whatsnew?ref=v9.9.9"]
+                 and p not in ("/contents/docs/whatsnew?ref=v9.9.9", "/releases/download/v9.9.9/apps.json")]
         check("nothing was asked from anywhere else", asked == [], asked)
         kept = sorted(os.listdir(os.path.join(DATA, "whatsnew", NEWV)))
         check("only the manifest and the good picture are on the disk", kept == ["p-good.png", "whatsnew.json"], kept)
@@ -676,9 +681,9 @@ try:
         os.remove(BUSY)
 
     if section("update"):
-        # an installer that waits a second and exits with 0
+        # an installer that waits a few seconds (longer than a picture takes on a busy PC) and exits with 0
         src = os.path.join(WORK, "ok.rs")
-        open(src, "w").write("fn main(){std::thread::sleep(std::time::Duration::from_millis(1800));}")
+        open(src, "w").write("fn main(){std::thread::sleep(std::time::Duration::from_millis(6000));}")
         ok = os.path.join(WORK, "ok.exe")
         r = subprocess.run(["rustc", "-O", src, "-o", ok], capture_output=True, text=True)
         Feed.installer = open(ok, "rb").read() if os.path.exists(ok) else b""
@@ -908,13 +913,14 @@ try:
         feed(tag="v0.0.1")
         ui = Ui()
         ui.wait(lambda s: s["update"]["kind"] == "up-to-date", "up to date")
-        ui.cmd("wheel", dy=-50)
-        time.sleep(0.3)
-        ui.click("Startup")
+        ui.cmd("tab", tab="settings", sub=1)  # the switch of Plume Suite, on Startup and shortcuts
+        time.sleep(0.5)
+        n = "Page(%d)" % ui.cmd("page")["suite_n"]
+        ui.click(n)
         check("the switch removes the entry", reg("Plume Suite") is None and ui.state()["startup_on"] is False)
         register()
         check("an update does not bring it back", reg("Plume Suite") is None and saved()["startup_off"], saved())
-        ui.click("Startup")
+        ui.click(n)
         check("the switch brings it back", reg("Plume Suite") == want and ui.state()["startup_on"])
         ui.close()
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\PlumeSuiteTest\Run", 0, winreg.KEY_WRITE) as k:
@@ -923,9 +929,9 @@ try:
         check("removed by hand (registry, another tool): an update does not bring it back either", reg("Plume Suite") is None and saved()["startup_off"], saved())
         ui = Ui()
         check("and the switch shows it is off", ui.state()["startup_on"] is False)
-        ui.cmd("wheel", dy=-50)
-        time.sleep(0.3)
-        ui.click("Startup")
+        ui.cmd("tab", tab="settings", sub=1)
+        time.sleep(0.5)
+        ui.click(n)
         ui.close()
         os.makedirs(os.path.join(DATA, "whatsnew", "1.0.0"), exist_ok=True)
         subprocess.run([EXE, "--unregister"], env=ENV, timeout=60)

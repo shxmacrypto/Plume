@@ -5,7 +5,7 @@
 //!   {"cmd":"hits"}                         clickable elements and their rectangles
 //!   {"cmd":"click","id":"Tick(3)"}         a click on an element (its name as `hits` gives it)
 //!   {"cmd":"key","vk":27}                  a key (Esc closes a dialog, Enter confirms it)
-//!   {"cmd":"go","page":"tweaks"}           overview, tweaks, cpu, changes, settings
+//!   {"cmd":"go","page":"tweaks"}           overview, tweaks, cpu, gpu, changes, settings
 //!   {"cmd":"expand","id":"hags"}           opens a tweak's details
 //!   {"cmd":"set","key":"lang","value":"fr"} a setting
 //!   {"cmd":"scroll","y":300}               the page's scroll
@@ -167,9 +167,11 @@ fn state(app: &mut App) -> Value {
         "profile": app.set.profile,
         "ticked": app.ticked,
         "to_apply": app.to_apply(),
+        "to_put_back": app.to_put_back(),
         "statuses": statuses,
         "log_entries": app.log.entries.len(),
         "changed": app.changed(),
+        "drifted": app.drifted,
         "restore_points": app.log.restore_points.len(),
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
@@ -177,6 +179,7 @@ fn state(app: &mut App) -> Value {
         "snaps": app.snaps.as_ref().map(|(a, b)| json!({ "before_plan": a.plan, "after_plan": b.plan, "before_timer": a.timer.map(|t| t.0), "after_timer": b.timer.map(|t| t.0), "before_wake": a.wake.map(|w| w.median_us), "after_wake": b.wake.map(|w| w.median_us) })),
         "wake": app.wake.map(|w| json!({ "median_us": w.median_us, "p99_us": w.p99_us, "n": w.n })),
         "live": { "samples": l.samples, "plan": l.plan, "cpu": l.cpu_name, "cpu_mhz": l.cpu_mhz, "base_mhz": l.base_mhz, "timer": l.timer.map(|t| vec![t.0, t.1, t.2]), "mem_used": l.mem_used, "mem_total": l.mem_total, "gpus": l.gpus.iter().map(|g| json!({ "name": g.name, "clock": g.clock })).collect::<Vec<_>>() },
+        "rates": l.rates,
         "limits": app.limits.iter().map(|r| r.to_vec()).collect::<Vec<_>>(),
         "expanded": app.expanded.iter().collect::<Vec<_>>(),
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),

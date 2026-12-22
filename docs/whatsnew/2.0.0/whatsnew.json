@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "version": "2.0.0",
+  "apps": [
+    "web",
+    "snap",
+    "fex",
+    "mail",
+    "viewer",
+    "music",
+    "drop",
+    "launcher",
+    "passwords",
+    "media",
+    "task",
+    "clean",
+    "backup",
+    "clipboard",
+    "pdf",
+    "calendar",
+    "convert",
+    "notepad",
+    "cut",
+    "create",
+    "boost"
+  ],
+  "items": [
+    {
+      "app": "suite",
+      "title": {
+        "en": "Every app redesigned",
+        "fr": "Toutes les applications redessinées"
+      },
+      "text": {
+        "en": "The same buttons, menus and messages everywhere, clearer screens, and everything from the keyboard. Narrator now reads the apps too. And a glowing feather opens Plume Suite.",
+        "fr": "Les mêmes boutons, menus et messages partout, des écrans plus clairs, et tout au clavier. Le Narrateur lit maintenant les applications lui aussi. Et une plume lumineuse ouvre Plume Suite."
+      },
+      "picture": {
+        "dark": "redesign-dark.jpg",
+        "light": "redesign-light.jpg"
+      }
+    },
+    {
+      "app": "snap",
+      "title": {
+        "en": "New app: Plume Snap",
+        "fr": "Nouvelle application : Plume Snap"
+      },
+      "text": {
+        "en": "One key freezes the screen: drag an area, draw on it or hide a part, then copy, save, pin or print it right there. It also records the screen and reads the text of a picture.",
+        "fr": "Une touche fige l'écran : tracez une zone, dessinez, masquez, puis copiez, enregistrez, épinglez ou imprimez sur place. Il filme aussi l'écran et lit le texte d'une image."
+      },
+      "picture": {
+        "dark": "snap-dark.jpg",
+        "light": "snap-light.jpg"
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "Ads blocked from the start",
+        "fr": "Les pubs bloquées dès le départ"
+      },
+      "text": {
+        "en": "Plume Web adds uBlock Origin Lite by itself, from the project's page on GitHub. Switch it off or remove it in Settings › Extensions: it stays that way.",
+        "fr": "Plume Web ajoute uBlock Origin Lite tout seul, depuis la page du projet sur GitHub. Désactivez-le ou supprimez-le dans Réglages › Extensions : il le reste."
+      },
+      "picture": {
+        "dark": "ublock-dark.jpg",
+        "light": "ublock-light.jpg"
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "Choose or make your search engine",
+        "fr": "Choisissez ou créez votre moteur de recherche"
+      },
+      "text": {
+        "en": "Startpage, Mojeek, DuckDuckGo's results in Plume's colours, or any site of yours: Settings › General, or Add this site's search in the menu.",
+        "fr": "Startpage, Mojeek, les résultats de DuckDuckGo aux couleurs de Plume, ou le site de votre choix : Réglages › Général, ou Ajouter la recherche de ce site dans le menu."
+      },
+      "picture": {
+        "dark": "search-dark.jpg",
+        "light": "search-light.jpg"
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "Pause a download, sort your favorites",
+        "fr": "Téléchargements en pause, favoris rangés"
+      },
+      "text": {
+        "en": "Downloads pause and go on where they were, favorites go in folders, and each site keeps its zoom. After a crash or a power cut, your tabs come back.",
+        "fr": "Un téléchargement se met en pause et reprend où il en était, les favoris se rangent dans des dossiers et chaque site garde son zoom. Après un plantage ou une coupure, vos onglets reviennent."
+      }
+    },
+    {
+      "app": "fex",
+      "title": {
+        "en": "See and rename files faster",
+        "fr": "Voir et renommer plus vite"
+      },
+      "text": {
+        "en": "Press Space to see a file in large. Select several and press F2 to rename them all, with the new names shown before anything changes.",
+        "fr": "Appuyez sur Espace pour voir un fichier en grand. Sélectionnez-en plusieurs et appuyez sur F2 pour tous les renommer, avec les nouveaux noms affichés avant tout changement."
+      },
+      "picture": {
+        "dark": "rename-dark.jpg",
+        "light": "rename-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Find and sort in your playlists",
+        "fr": "Cherchez et triez dans vos playlists"
+      },
+      "text": {
+        "en": "Every playlist has its own search and sort menu. Took out a song by mistake? Undo puts it back, in the queue too.",
+        "fr": "Chaque playlist a sa recherche et son menu de tri. Un titre retiré par erreur ? Annuler le remet, dans la file aussi."
+      },
+      "picture": {
+        "dark": "playlist-dark.jpg",
+        "light": "playlist-light.jpg"
+      }
+    },
+    {
+      "app": "media",
+      "title": {
+        "en": "Your photos, in their own shape",
+        "fr": "Vos photos, dans leur vraie forme"
+      },
+      "text": {
+        "en": "The timeline no longer crops them, a rail jumps to any month, and you can select several to copy, favorite or delete.",
+        "fr": "La chronologie ne les recadre plus, une réglette mène à n'importe quel mois, et on peut en sélectionner plusieurs pour les copier, les mettre en favoris ou les supprimer."
+      },
+      "picture": {
+        "dark": "photos-dark.jpg",
+        "light": "photos-light.jpg"
+      }
+    },
+    {
+      "app": "passwords",
+      "title": {
+        "en": "Your passwords have a safety net",
+        "fr": "Vos mots de passe ont un filet"
+      },
+      "text": {
+        "en": "Plume Passwords keeps encrypted copies of the vault, a 30-day bin and the last ten passwords of each login. It also imports from KeePass, LastPass, 1Password and others.",
+        "fr": "Plume Passwords garde des copies chiffrées du coffre, une corbeille de 30 jours et les dix derniers mots de passe de chaque identifiant. Il importe aussi depuis KeePass, LastPass, 1Password et d'autres."
+      }
+    },
+    {
+      "app": "backup",
+      "title": {
+        "en": "Each backup at a glance",
+        "fr": "Chaque sauvegarde d'un coup d'œil"
+      },
+      "text": {
+        "en": "See the last and next backup, the free space and what to do when something is wrong. Restore shows what each backup changed.",
+        "fr": "Voyez la dernière et la prochaine sauvegarde, l'espace libre et quoi faire en cas de problème. Restaurer montre ce que chaque sauvegarde a changé."
+      },
+      "picture": {
+        "dark": "backup-dark.jpg",
+        "light": "backup-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Each app has its own version",
+        "fr": "Chaque application a sa version"
+      },
+      "text": {
+        "en": "Each app shows its version and can be updated alone; one that did not change is left alone. If you like, Settings › Startup and shortcuts installs updates by itself when Windows starts (off by default).",
+        "fr": "Chaque application montre sa version et se met à jour seule ; celle qui n'a pas changé ne bouge pas. Réglages › Démarrage et raccourcis peut aussi installer les mises à jour au démarrage de Windows (désactivé par défaut)."
+      },
+      "picture": {
+        "dark": "versions-dark.jpg",
+        "light": "versions-light.jpg"
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Every app made safer",
+        "fr": "Toutes les applications plus sûres"
+      },
+      "text": {
+        "en": "Every app was reread for what could lose your data or open a door, and corrected. If Plume Notepad replaces Windows Notepad on your PC, turn that switch on once more in its settings.",
+        "fr": "Chaque application a été relue pour trouver ce qui pourrait perdre vos données ou ouvrir une porte, puis corrigée. Si Plume Notepad remplace le Bloc-notes de Windows sur votre PC, réactivez cet interrupteur dans ses réglages."
+      }
+    }
+  ]
+}

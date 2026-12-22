@@ -7,7 +7,11 @@ use crate::{
     sys::{self, Hotkey},
     ui::{Shared, theme_for},
 };
-use plume_ui::{Align, Area, Button, Canvas, Color, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, m, rect, window};
+use plume_ui::{
+    Align, Area, Btn, Button, Canvas, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, St, Theme, Tone, Window,
+    parts::{self, MenuItem, PAGE_PAD, TITLE_H},
+    pt, rect, window,
+};
 use std::{any::Any, rc::Rc, sync::atomic::Ordering};
 use windows::{
     Win32::{
@@ -15,15 +19,13 @@ use windows::{
             GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeMedianCut,
             WICDecodeMetadataCacheOnLoad,
         },
-        UI::Input::KeyboardAndMouse::{GetKeyState, VK_LWIN, VK_RWIN},
+        UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_LWIN, VK_RWIN},
     },
     core::Interface,
 };
 
-const TITLE_H: f32 = m::TITLE_H;
-const MARGIN: f32 = 24.0;
-/// Inner padding of a card.
-const PAD: f32 = 20.0;
+/// The height of a row of a card.
+const ROW: f32 = 60.0;
 const TIMER: usize = 1;
 const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-launcher-256.png");
 
@@ -40,27 +42,6 @@ fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSourc
     }
 }
 
-/// What sits on the right of a settings row.
-enum Control {
-    Toggle(&'static str, bool),
-    Choice(&'static str, Vec<String>, usize),
-    /// A drop-down: the current choice, a click opens the list (the language).
-    Drop(String),
-    /// A button: label, what it does, and whether it has the focus (the shortcut being recorded).
-    Pill(String, Hit, bool),
-}
-
-struct Row {
-    label: String,
-    sub: String,
-    sub_color: Option<Color>,
-    control: Control,
-}
-
-fn row(label: &str, sub: &str, control: Control) -> Row {
-    Row { label: label.into(), sub: sub.into(), sub_color: None, control }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Min,
@@ -75,6 +56,7 @@ pub enum Hit {
     LangClose,
     Rebuild,
     ClearHistory,
+    Scrollbar,
 }
 
 pub struct SettingsApp {
@@ -90,8 +72,13 @@ pub struct SettingsApp {
     pub note: Option<String>,
     scroll: f32,
     content_h: f32,
+    view_h: f32,
     /// The list of languages is open.
     pub lang_open: bool,
+    /// The line of that list the arrow keys are on.
+    lang_sel: usize,
+    /// The scroll bar is dragged: where in its thumb.
+    drag: Option<f32>,
 }
 
 /// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
@@ -114,8 +101,8 @@ pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
     let theme = theme_for(&sh.set.borrow());
     let o = window::Options {
         title: tr("Plume Launcher settings").into(),
-        size: (560.0, 740.0),
-        min: (460.0, 420.0),
+        size: (640.0, 760.0),
+        min: (520.0, 460.0),
         dark: theme.dark,
         background: theme.bg,
         activate: activate && !sys::test_mode(),
@@ -135,7 +122,10 @@ pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
             note: None,
             scroll: 0.0,
             content_h: 0.0,
+            view_h: 0.0,
             lang_open: false,
+            lang_sel: 0,
+            drag: None,
         })
     }) {
         sh.settings_win.set(Some(w));
@@ -148,143 +138,58 @@ impl SettingsApp {
         self.sh.popup.get()
     }
 
-    /// The iOS-style switch, on the right of `r`.
-    fn toggle(&mut self, c: &mut Canvas, r: Rect, on: bool, name: &'static str) {
-        let t = self.theme.clone();
-        let sw = rect(r.right() - 48.0, r.y + (r.h - 28.0) / 2.0, 48.0, 28.0);
-        c.fill_round(sw, 14.0, if on { t.accent } else { t.fill2 });
-        let k = if on { sw.right() - 25.0 } else { sw.x + 3.0 };
-        c.fill_round(rect(k, sw.y + 3.0, 22.0, 22.0), 11.0, Color::hex(0xffffff));
-        self.hits.add(r, Hit::Toggle(name));
+    fn st(&self, hit: Hit) -> St {
+        St::of(&hit, self.hover.as_ref(), self.pressed.as_ref())
     }
 
-    /// The segmented control: a pill track, the chosen segment raised.
-    fn choices(&mut self, c: &mut Canvas, r: Rect, labels: &[String], cur: usize, name: &'static str) {
-        let t = self.theme.clone();
-        let widths: Vec<f32> = labels.iter().map(|l| c.text_width(l, Font::SmallBold) + 24.0).collect();
-        let total: f32 = widths.iter().sum::<f32>() + 8.0;
-        let track = rect(r.right() - total, r.y + (r.h - 32.0) / 2.0, total, 32.0);
-        c.fill_round(track, 16.0, t.fill);
-        let mut x = track.x + 4.0;
-        for (i, (l, w)) in labels.iter().zip(widths).enumerate() {
-            let b = rect(x, track.y + 4.0, w, 24.0);
-            let hit = Hit::Choice(name, i);
-            if i == cur {
-                c.fill_round(b, 12.0, t.fill2);
-                c.stroke_round(b, 12.0, t.ring, 1.0);
-            } else if self.hover == Some(hit) {
-                c.fill_round(b, 12.0, t.hover);
-            }
-            let (font, ink) = if i == cur { (Font::SmallBold, t.t1) } else { (Font::Small, t.t2) };
-            c.text(l, b, font, ink, Align::Center);
-            self.hits.add(b, hit);
-            x += w;
+    /// Row `i` of a card with a switch.
+    #[allow(clippy::too_many_arguments)]
+    fn toggle(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, sub: &str, on: bool, name: &'static str) {
+        let r = c.setting(card, i, ROW, label, sub, parts::TOGGLE_W);
+        let hit = Hit::Toggle(name);
+        c.toggle(r, label, self.st(hit).on(on), &hit);
+        self.hits.add(r, hit);
+    }
+
+    /// Row `i` of a card with a few choices.
+    #[allow(clippy::too_many_arguments)]
+    fn choices(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, labels: &[&str], cur: usize, name: &'static str) {
+        let w = c.choices_w(labels);
+        let r = c.setting(card, i, ROW, label, "", w).centered(w, parts::BTN_H);
+        let ids: Vec<Hit> = (0..labels.len()).map(|k| Hit::Choice(name, k)).collect();
+        let hot = ids.iter().position(|h| self.hover == Some(*h));
+        for (q, id) in c.choices(r, labels, cur, hot, &ids).into_iter().zip(ids) {
+            self.hits.add(q, id);
         }
     }
 
-    /// The drop-down on the right of `r`: the current choice and a chevron.
-    fn drop(&mut self, c: &mut Canvas, r: Rect, label: &str) {
-        let t = self.theme.clone();
-        let w = c.text_width(label, Font::SmallBold) + 52.0;
-        let b = rect(r.right() - w, r.y + (r.h - 32.0) / 2.0, w, 32.0);
-        let bg = if self.lang_open || self.hover == Some(Hit::LangOpen) { t.fill2 } else { t.fill };
-        c.fill_round(b, 16.0, bg);
-        c.text(label, rect(b.x + 16.0, b.y, w - 40.0, 32.0), Font::SmallBold, t.t1, Align::Left);
-        c.icon(&plume_ui::icons::CHEVRON_DOWN, rect(b.right() - 28.0, b.y + 9.0, 14.0, 14.0), t.t2);
-        self.hits.add(b, Hit::LangOpen);
+    /// Row `i` of a card with a button.
+    #[allow(clippy::too_many_arguments)]
+    fn button(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), b: &Btn, on: bool, hit: Hit) {
+        let w = c.btn_w(b);
+        let r = c.setting(card, i, ROW, label, sub, w).centered(w, parts::BTN_H);
+        c.btn(r, b, self.st(hit).on(on), &hit);
+        self.hits.add(r, hit);
     }
 
-    /// The open list of languages, under its drop-down (above it when there is no room below), over everything.
+    /// The open list of languages, over everything; a click beside it closes it.
     fn paint_lang_list(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some(at) = self.hits.rect_of(|h| *h == Hit::LangOpen) else { return };
-        let t = self.theme.clone();
-        const ROW: f32 = 32.0;
-        let list = lang_choices();
         let cur = lang_index(&self.sh.set.borrow().lang);
-        let lw = list.iter().map(|l| c.text_width(l.1, Font::Body)).fold(0.0f32, f32::max).max(at.w - 40.0) + 56.0;
-        let lh = list.len() as f32 * ROW + 8.0;
-        let x = (at.right() - lw).clamp(8.0, (w - lw - 8.0).max(8.0));
-        let below = at.bottom() + 4.0;
-        let y = if below + lh <= h - 8.0 { below } else { (at.y - 4.0 - lh).max(TITLE_H + 4.0) };
-        // a click anywhere else closes it
+        let items: Vec<MenuItem> = lang_choices().into_iter().enumerate().map(|(i, l)| MenuItem { ticked: i == cur, ..MenuItem::new(l.1) }).collect();
+        let ids: Vec<Hit> = (0..items.len()).map(Hit::Lang).collect();
         self.hits.add(rect(0.0, 0.0, w, h), Hit::LangClose);
-        let r = rect(x, y, lw, lh);
-        c.fill_round(r.offset(0.0, 4.0), 12.0, Color::hex(0x000000).fade(if t.dark { 0.35 } else { 0.12 }));
-        c.fill_round(r, 12.0, t.solid);
-        c.stroke_round(r, 12.0, t.ring, 1.0);
-        for (i, (_, name)) in list.iter().enumerate() {
-            let ir = rect(r.x + 4.0, r.y + 4.0 + i as f32 * ROW, r.w - 8.0, ROW);
-            if self.hover == Some(Hit::Lang(i)) {
-                c.fill_round(ir, 8.0, t.hover);
-            }
-            if i == cur {
-                c.icon(&plume_ui::icons::CHECK, rect(ir.x + 10.0, ir.y + 9.0, 14.0, 14.0), t.accent);
-            }
-            let (font, ink) = if i == cur { (Font::BodyBold, t.t1) } else { (Font::Body, t.t1) };
-            c.text(name, rect(ir.x + 34.0, ir.y, ir.w - 40.0, ROW), font, ink, Align::Left);
-            self.hits.add(ir, Hit::Lang(i));
+        let mw = c.menu_size(&items).0;
+        for (r, id) in c.menu(pt(at.right() - mw, at.bottom() + 4.0), (w, h), &items, Some(self.lang_sel), &ids).into_iter().zip(ids) {
+            self.hits.add(r, id);
         }
-    }
-
-    /// A pill button on the right of `r`. `focus`: drawn with the accent (the shortcut being recorded).
-    fn pill(&mut self, c: &mut Canvas, r: Rect, label: &str, focus: bool, hit: Hit) {
-        let t = self.theme.clone();
-        let w = c.text_width(label, Font::BodyBold) + 32.0;
-        let b = rect(r.right() - w, r.y + (r.h - 32.0) / 2.0, w, 32.0);
-        let bg = if focus {
-            t.accent.fade(0.16)
-        } else if self.pressed == Some(hit) {
-            t.fill2.mix(t.t1, 0.06)
-        } else if self.hover == Some(hit) {
-            t.fill2
-        } else {
-            t.fill
-        };
-        c.fill_round(b, 16.0, bg);
-        if focus {
-            c.stroke_round(b, 16.0, t.accent, 1.5);
-        }
-        c.text(label, b, Font::BodyBold, if focus { t.accent } else { t.t1 }, Align::Center);
-        self.hits.add(b, hit);
-    }
-
-    /// A titled card of rows; returns where the next one goes.
-    fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str, rows: Vec<Row>) -> f32 {
-        let t = self.theme.clone();
-        c.text(title, rect(x + 4.0, y, w, 24.0), Font::Title, t.t1, Align::Left);
-        let top = y + 32.0;
-        let heights: Vec<f32> = rows.iter().map(|r| if r.sub.is_empty() { 52.0 } else { 64.0 }).collect();
-        let card = rect(x, top, w, heights.iter().sum());
-        c.fill_round(card, 16.0, t.card);
-        c.stroke_round(card, 16.0, t.sep, 1.0);
-        let (ix, iw) = (x + PAD, w - 2.0 * PAD);
-        let mut ry = top;
-        let n = rows.len();
-        for (k, (row, h)) in rows.into_iter().zip(heights).enumerate() {
-            let r = rect(ix, ry, iw, h);
-            let text_w = iw * 0.62;
-            if row.sub.is_empty() {
-                c.text(&row.label, rect(ix, ry, text_w, h), Font::Body, t.t1, Align::Left);
-            } else {
-                c.text(&row.label, rect(ix, ry + 12.0, text_w, 20.0), Font::Body, t.t1, Align::Left);
-                c.text(&row.sub, rect(ix, ry + 34.0, iw * 0.7, 18.0), Font::Small, row.sub_color.unwrap_or(t.t3), Align::Left);
-            }
-            match row.control {
-                Control::Toggle(name, on) => self.toggle(c, r, on, name),
-                Control::Choice(name, labels, cur) => self.choices(c, r, &labels, cur, name),
-                Control::Drop(label) => self.drop(c, r, &label),
-                Control::Pill(label, hit, focus) => self.pill(c, r, &label, focus, hit),
-            }
-            if k + 1 < n {
-                c.hline(ix, ry + h, iw, t.sep);
-            }
-            ry += h;
-        }
-        card.bottom() + 28.0
     }
 
     fn index_line(&self) -> String {
         let f = &self.sh.files;
+        if !self.sh.set.borrow().files {
+            return tr("Off: their names are not read nor kept").into();
+        }
         if f.building.load(Ordering::Relaxed) {
             return tr("Indexing your folders…").into();
         }
@@ -307,12 +212,11 @@ impl SettingsApp {
     fn paint_content(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let t = self.theme.clone();
         let set = self.sh.set.borrow().clone();
-        let mut y = y;
-        c.text(tr("Settings"), rect(x + 4.0, y, w, 34.0), Font::Hero, t.t1, Align::Left);
-        c.text(tr("What the search box looks in, and how it opens"), rect(x + 4.0, y + 38.0, w, 20.0), Font::Body, t.t3, Align::Left);
-        y += 80.0;
+        let mut y = c.page_title(x, y, w, tr("Settings"), tr("What the search box looks in, and how it opens"));
 
-        let (sub, color) = if self.capturing {
+        y = c.group_title(x, y, w, tr("Shortcut"));
+        let card = c.rows_card(x, y, w, 1, ROW);
+        let (sub, warn) = if self.capturing {
             (tr("Press the new shortcut, or Esc to cancel").to_string(), None)
         } else if let Some(n) = &self.note {
             (n.clone(), Some(t.orange))
@@ -322,43 +226,53 @@ impl SettingsApp {
             (tr("Opens the search box from anywhere").to_string(), None)
         };
         let label = if self.capturing { tr("Press keys…").to_string() } else { Hotkey::parse(&set.hotkey).map_or(set.hotkey.clone(), |h| h.label()) };
-        let mut shortcut = row(tr("Open Plume Launcher"), &sub, Control::Pill(label, Hit::Hotkey, self.capturing));
-        shortcut.sub_color = color;
-        y = self.section(c, x, y, w, tr("Shortcut"), vec![shortcut]);
+        let title = tr("Open Plume Launcher");
+        let b = Btn::new(&label).named(title);
+        self.button(c, card, 0, (title, if warn.is_some() { "\u{a0}" } else { &sub }), &b, self.capturing, Hit::Hotkey);
+        if let Some(col) = warn {
+            // (what is wrong, in its colour, where the explanation was)
+            let ink = parts::readable(col, t.card.over(t.bg));
+            let keep = c.btn_w(&b) + 52.0;
+            c.text(&sub, rect(card.x + 18.0, card.y + ROW / 2.0, card.w - keep, 18.0), Font::Small, ink, Align::Left);
+        }
+        y = card.bottom() + 24.0;
 
-        let engines: Vec<String> = ENGINES.iter().map(|e| e.1.to_string()).collect();
+        y = c.group_title(x, y, w, tr("Search in"));
+        let card = c.rows_card(x, y, w, 9, ROW);
+        self.toggle(c, card, 0, tr("Apps"), tr("Start menu and Store apps"), set.apps, "apps");
+        self.toggle(c, card, 1, tr("Open windows"), tr("Enter brings the window forward"), set.windows, "windows");
+        let line = self.index_line();
+        self.toggle(c, card, 2, tr("Files and folders"), &line, set.files, "files");
+        self.toggle(c, card, 3, tr("Windows settings"), "", set.settings, "settings");
+        self.toggle(c, card, 4, tr("Commands"), tr("Lock, sleep, restart, empty the Recycle Bin…"), set.commands, "commands");
+        self.toggle(c, card, 5, tr("Calculator"), tr("Sums, percentages and units, like 15% of 80 or 5 km in mi"), set.calc, "calc");
+        self.toggle(c, card, 6, tr("Web search"), tr("When nothing else matches, search the web"), set.web, "web");
         let engine = ENGINES.iter().position(|e| e.0 == set.engine).unwrap_or(0);
-        let rows = vec![
-            row(tr("Apps"), tr("Start menu and Store apps"), Control::Toggle("apps", set.apps)),
-            row(tr("Files and folders"), &self.index_line(), Control::Toggle("files", set.files)),
-            row(tr("Windows settings"), "", Control::Toggle("settings", set.settings)),
-            row(tr("Calculator"), tr("Sums, percentages and units, like 15% of 80 or 5 km in mi"), Control::Toggle("calc", set.calc)),
-            row(tr("Web search"), tr("When nothing else matches, search the web"), Control::Toggle("web", set.web)),
-            row(tr("Search engine"), "", Control::Choice("engine", engines, engine)),
-            row(
-                tr("File index"),
-                tr("Desktop, Documents, Downloads, Pictures, Music, Videos, OneDrive"),
-                Control::Pill(tr("Rebuild").into(), Hit::Rebuild, false),
-            ),
-        ];
-        y = self.section(c, x, y, w, tr("Search in"), rows);
+        self.choices(c, card, 7, tr("Search engine"), &ENGINES.map(|e| e.1), engine, "engine");
+        let words = (tr("File index"), tr("Desktop, Documents, Downloads, Pictures, Music, Videos, OneDrive"));
+        if set.files {
+            self.button(c, card, 8, words, &Btn::new(tr("Rebuild")), false, Hit::Rebuild);
+        } else {
+            c.setting(card, 8, ROW, words.0, words.1, 0.0);
+        }
+        y = card.bottom() + 24.0;
 
+        y = c.group_title(x, y, w, tr("General"));
+        let card = c.rows_card(x, y, w, 4, ROW);
         let theme = ["system", "dark", "light"].iter().position(|t| *t == set.theme).unwrap_or(0);
-        let lang = lang_choices()[lang_index(&set.lang)].1.to_string();
-        let n = self.sh.history.borrow().picks.len();
-        let rows = vec![
-            row(tr("Theme"), "", Control::Choice("theme", vec![tr("System").into(), tr("Dark").into(), tr("Light").into()], theme)),
-            row(tr("Language"), "", Control::Drop(lang)),
-            row(tr("Start with Windows"), tr("Runs in the background, with an icon near the clock"), Control::Toggle("autostart", sys::autostart())),
-            row(
-                tr("History"),
-                &fill(tr("{n} results remembered, to put your picks first"), &[&n.to_string()]),
-                Control::Pill(tr("Clear").into(), Hit::ClearHistory, false),
-            ),
-        ];
-        y = self.section(c, x, y, w, tr("General"), rows);
-        c.text(&format!("Plume Launcher {}", plume_update::VERSION), rect(x + 4.0, y - 8.0, w, 20.0), Font::Small, t.t3, Align::Left);
-        y + 32.0
+        self.choices(c, card, 0, tr("Theme"), &[tr("System"), tr("Dark"), tr("Light")], theme, "theme");
+        let lang = lang_choices()[lang_index(&set.lang)].1;
+        let dw = c.drop_w(lang);
+        let r = c.setting(card, 1, ROW, tr("Language"), "", dw).centered(dw, parts::BTN_H);
+        c.drop(r, tr("Language"), lang, self.st(Hit::LangOpen).on(self.lang_open), &Hit::LangOpen);
+        self.hits.add(r, Hit::LangOpen);
+        self.toggle(c, card, 2, tr("Start with Windows"), tr("Runs in the background, with an icon near the clock"), sys::autostart(), "autostart");
+        let n = self.sh.history.borrow().picked();
+        let line = fill(tr("{n} results remembered, to put your picks first"), &[&n.to_string()]);
+        self.button(c, card, 3, (tr("History"), &line), &Btn::new(tr("Clear")).tone(Tone::Plain), false, Hit::ClearHistory);
+        y = card.bottom() + 16.0;
+        c.text(&format!("Plume Launcher {}", plume_update::VERSION), rect(x, y, w, 20.0), Font::Small, t.t3, Align::Left);
+        y + 20.0
     }
 
     fn start_capture(&mut self, cx: &mut Cx) {
@@ -397,7 +311,14 @@ impl SettingsApp {
         }
         let win = unsafe { GetKeyState(VK_LWIN.0 as i32) < 0 || GetKeyState(VK_RWIN.0 as i32) < 0 };
         let h = Hotkey { ctrl, alt, shift, win, vk: vk as u32 };
-        if h.valid() {
+        // Ctrl+Alt+Q writes "@" on a German keyboard (AltGr+Q): as a shortcut it would take that letter from every program
+        // (AltGr itself comes as Alt alone)
+        let altgr = alt && !win && (ctrl || unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 });
+        let written = if altgr { plume_ui::window::altgr_character(vk, shift) } else { None };
+        if let Some(letter) = written {
+            self.note = Some(fill(tr("These keys write “{c}” on your keyboard: try others."), &[&letter.to_string()]));
+            cx.repaint();
+        } else if h.valid() {
             self.end_capture(Some(h), cx);
         } else {
             self.note = Some(tr("Add Ctrl, Alt or Win to the key").into());
@@ -428,13 +349,15 @@ impl SettingsApp {
                         "files" => &mut s.files,
                         "settings" => &mut s.settings,
                         "calc" => &mut s.calc,
+                        "windows" => &mut s.windows,
+                        "commands" => &mut s.commands,
                         _ => &mut s.web,
                     };
                     *v = !*v;
                     s.save();
                 }
-                if name == "files" && self.sh.set.borrow().files {
-                    self.sh.files.rebuild();
+                if name == "files" {
+                    self.sh.files.set_on(self.sh.set.borrow().files);
                 }
             }
             Hit::Choice(name, i) => {
@@ -451,7 +374,11 @@ impl SettingsApp {
                     self.win.set_dark(self.theme.dark);
                 }
             }
-            Hit::LangOpen => self.lang_open = !self.lang_open,
+            Hit::Scrollbar => {}
+            Hit::LangOpen => {
+                self.lang_open = !self.lang_open;
+                self.lang_sel = lang_index(&self.sh.set.borrow().lang);
+            }
             Hit::LangClose => self.lang_open = false,
             Hit::Lang(i) => {
                 self.lang_open = false;
@@ -466,7 +393,7 @@ impl SettingsApp {
             }
             Hit::Rebuild => self.sh.files.rebuild(),
             Hit::ClearHistory => {
-                *self.sh.history.borrow_mut() = Default::default();
+                self.sh.history.borrow_mut().clear();
                 self.sh.save_history();
             }
         }
@@ -477,45 +404,37 @@ impl SettingsApp {
 impl Handler for SettingsApp {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.theme.clone();
+        c.skin(&t);
         c.clear(t.bg);
         self.hits.clear();
         // the content, under the title bar
-        let max = (self.content_h - (cx.h - TITLE_H)).max(0.0);
-        self.scroll = self.scroll.clamp(0.0, max);
-        c.clip(rect(0.0, TITLE_H, cx.w, cx.h - TITLE_H));
-        let w = (cx.w - 2.0 * MARGIN).min(640.0);
-        let x = (cx.w - w) / 2.0;
-        let top = TITLE_H + 16.0 - self.scroll;
+        let area = rect(0.0, TITLE_H, cx.w, cx.h - TITLE_H);
+        self.view_h = area.h;
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll());
+        c.clip(area);
+        let w = (cx.w - 2.0 * PAGE_PAD).min(820.0);
+        let x = ((cx.w - w) / 2.0).round();
+        let top = area.y - self.scroll;
         let end = self.paint_content(c, x, top, w);
-        self.content_h = end - top + 16.0;
+        self.content_h = end - top + 24.0;
         c.unclip();
-        if self.lang_open {
-            self.paint_lang_list(c, cx.w, cx.h);
+        let mut st = self.st(Hit::Scrollbar);
+        st.down |= self.drag.is_some();
+        if let Some(r) = c.scroll_bar(area, self.content_h, self.scroll, st, &Hit::Scrollbar) {
+            self.hits.add(r, Hit::Scrollbar);
         }
-        // the title bar: logo, name, the window's buttons
-        c.gradient_v(rect(0.0, 0.0, cx.w, TITLE_H), t.hdr1, t.hdr2);
         if self.scroll > 0.5 {
             c.hline(0.0, TITLE_H, cx.w, t.sep);
         }
         let wic = self.gfx.wic.clone();
-        c.image(1, rect(14.0, (TITLE_H - 18.0) / 2.0, 18.0, 18.0), 1.0, || png(&wic, LOGO));
-        c.text("Plume Launcher", rect(40.0, 0.0, cx.w - 200.0, TITLE_H), Font::BodyBold, if cx.active { t.t1 } else { t.t3 }, Align::Left);
-        let cap_x = cx.w - 3.0 * m::CAPTION_W;
-        let glyphs = [(Hit::Min, '\u{E921}'), (Hit::Max, if cx.maximized { '\u{E923}' } else { '\u{E922}' }), (Hit::Close, '\u{E8BB}')];
-        for (k, (id, glyph)) in glyphs.into_iter().enumerate() {
-            let r = rect(cap_x + k as f32 * m::CAPTION_W, 0.0, m::CAPTION_W, TITLE_H - 8.0);
-            let hot = self.hover == Some(id) || self.pressed == Some(id);
-            if hot {
-                c.fill(r, if id == Hit::Close { t.close_hover } else { t.hover });
-            }
-            let ink = match (id == Hit::Close && hot, cx.active) {
-                (true, _) => Color::hex(0xffffff),
-                (false, true) => t.t1,
-                (false, false) => t.t3,
-            };
-            c.glyph(glyph, r, ink);
-            // added last: above the scrolled content
+        c.app_name(16.0, cx.w - 200.0, "Plume Launcher", cx.active, 1, || png(&wic, LOGO));
+        let ids = [Hit::Min, Hit::Max, Hit::Close];
+        let hot = ids.iter().position(|h| self.hover == Some(*h) || self.pressed == Some(*h));
+        for (r, id) in c.window_buttons(cx.w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
+        }
+        if self.lang_open {
+            self.paint_lang_list(c, cx.w, cx.h);
         }
     }
 
@@ -525,14 +444,29 @@ impl Handler for SettingsApp {
                 self.capture_key(vk, mods.ctrl, mods.alt, mods.shift, cx);
                 cx.handled();
             }
-            Event::Key { vk: 0x1B, .. } if self.lang_open => {
-                self.lang_open = false;
+            Event::Key { vk, .. } if self.lang_open => {
+                let n = lang_choices().len();
+                match vk {
+                    0x26 => self.lang_sel = (self.lang_sel + n - 1) % n,
+                    0x28 => self.lang_sel = (self.lang_sel + 1) % n,
+                    0x0D | 0x20 => self.click(Hit::Lang(self.lang_sel), cx),
+                    0x1B => self.lang_open = false,
+                    _ => return,
+                }
+                cx.handled();
                 cx.repaint();
             }
             Event::Key { vk: 0x1B, .. } => self.win.close(),
+            Event::MouseMove { p, .. } if self.drag.is_some() => {
+                self.drag_to(p.y);
+                cx.repaint();
+            }
             Event::MouseMove { p, .. } => {
                 let h = self.hit_at(p);
                 if h != self.hover {
+                    if let Some(Hit::Lang(i)) = h {
+                        self.lang_sel = i;
+                    }
                     self.hover = h;
                     cx.repaint();
                 }
@@ -545,6 +479,12 @@ impl Handler for SettingsApp {
             Event::MouseDown { p, button: Button::Left, .. } => {
                 if let Some(h) = self.hit_at(p) {
                     self.pressed = Some(h);
+                    if h == Hit::Scrollbar {
+                        let (y, th) = self.thumb();
+                        self.drag = Some(if (y..y + th).contains(&p.y) { p.y - y } else { th / 2.0 });
+                        self.drag_to(p.y);
+                        cx.capture(true);
+                    }
                     // the window's buttons act on release, like Windows'; the rest at once
                     if !matches!(h, Hit::Min | Hit::Max | Hit::Close) {
                         self.click(h, cx);
@@ -554,6 +494,9 @@ impl Handler for SettingsApp {
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 let was = self.pressed.take();
+                if self.drag.take().is_some() {
+                    cx.capture(false);
+                }
                 if let Some(h) = was.filter(|h| matches!(h, Hit::Min | Hit::Max | Hit::Close))
                     && self.hit_at(p) == Some(h)
                 {
@@ -608,6 +551,19 @@ impl Handler for SettingsApp {
 }
 
 impl SettingsApp {
+    fn max_scroll(&self) -> f32 {
+        (self.content_h - self.view_h).max(0.0)
+    }
+    /// The scroll bar's thumb: its top and its height.
+    fn thumb(&self) -> (f32, f32) {
+        let th = (self.view_h * self.view_h / self.content_h.max(1.0)).max(36.0);
+        (TITLE_H + (self.view_h - th) * self.scroll / self.max_scroll().max(1.0), th)
+    }
+    fn drag_to(&mut self, y: f32) {
+        let th = self.thumb().1;
+        self.scroll = ((y - TITLE_H - self.drag.unwrap_or(0.0)) / (self.view_h - th).max(1.0) * self.max_scroll()).clamp(0.0, self.max_scroll());
+    }
+
     /// What is under the pointer: in the title bar only the window's buttons, below it the content.
     fn hit_at(&self, p: Pt) -> Option<Hit> {
         let h = self.hits.at(p).copied();

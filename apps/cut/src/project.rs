@@ -1,6 +1,7 @@
 //! Project files (`.plumecut`, JSON). Media paths are saved relative to the project file, so a folder holding the
 //! project and its clips can be moved or copied to another PC; the absolute path is kept too, as a fallback.
-//! Writes go to a temporary file renamed over the old one: a crash never leaves half a project.
+//! Writes go to a temporary file of a new name, renamed over the old one: a crash or a failure never leaves half a
+//! project, and no other file is touched.
 
 use crate::model::Project;
 use std::{
@@ -103,13 +104,39 @@ pub fn from_json(json: &str, file: &Path) -> Result<Project, String> {
     Ok(p)
 }
 
+/// A missing file `other`, now that `was` is found again at `now`: in the same place compared with it (a folder moved
+/// whole), or in the same folder.
+pub fn beside(was: &crate::model::Media, now: &Path, other: &crate::model::Media) -> Option<PathBuf> {
+    let name = other.path.file_name()?;
+    let dir = now.parent()?;
+    let same = was.path.parent().and_then(|d| relative(&other.path, d)).map(|r| tidy(&dir.join(r)));
+    same.into_iter().chain([dir.join(name)]).find(|p| p.is_file())
+}
+
+/// A new empty file beside `file`, to be written whole before it takes `file`'s place: "~name.<pid>-<n>.plume-tmp",
+/// made with `create_new`, so a file already there (whatever its name) is never written over.
+fn temp_beside(file: &Path) -> io::Result<PathBuf> {
+    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for n in 0..100 {
+        let t = file.with_file_name(format!("~{name}.{}-{n}.plume-tmp", std::process::id()));
+        match fs::OpenOptions::new().write(true).create_new(true).open(&t) {
+            Ok(_) => return Ok(t),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("no free name"))
+}
+
+/// Writes the project: a failure leaves the file as it was, and nothing behind.
 pub fn save(p: &Project, file: &Path) -> io::Result<()> {
     if let Some(d) = file.parent() {
         fs::create_dir_all(d)?;
     }
-    let tmp = file.with_extension("plumecut.tmp");
-    fs::write(&tmp, to_json(p, file))?;
-    fs::rename(&tmp, file)
+    let tmp = temp_beside(file)?;
+    fs::write(&tmp, to_json(p, file)).and_then(|_| fs::rename(&tmp, file)).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }
 
 pub fn load(file: &Path) -> Result<Project, String> {
@@ -144,6 +171,34 @@ pub fn new_file(dir: &Path, base: &str) -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::model::{Media, MediaKind};
+
+    /// A save goes through a temporary file of a new name: files beside the project are never touched, and a save
+    /// that fails keeps the project as it was, with nothing left behind.
+    #[test]
+    fn saving_touches_no_other_file_and_a_failure_keeps_the_old_project() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("plume-cut-save-tmp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.plumecut");
+        let mine = [dir.join("a.plumecut.tmp"), dir.join(format!("~a.plumecut.{}-0.plume-tmp", std::process::id()))];
+        for m in &mine {
+            fs::write(m, b"someone's file").unwrap();
+        }
+        save(&Project::default(), &f).unwrap();
+        for m in &mine {
+            assert_eq!(fs::read(m).unwrap(), b"someone's file");
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        // held by another program without sharing: the save fails, the old project stays whole
+        let old = fs::read(&f).unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        assert!(save(&Project { name: "other".into(), ..Project::default() }, &f).is_err());
+        drop(held);
+        assert_eq!(fs::read(&f).unwrap(), old);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn relative_paths() {
@@ -190,6 +245,24 @@ mod tests {
         let f1 = new_file(&root, "Project").unwrap();
         let f2 = new_file(&root, "Project").unwrap();
         assert_ne!(f1, f2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A folder of clips moved: once one is shown, the others are found where they are beside it.
+    #[test]
+    fn the_other_files_are_found_beside_the_first() {
+        let root = std::env::temp_dir().join(format!("plume-cut-beside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("new").join("sound")).unwrap();
+        for f in [r"new\a.mp4", r"new\b.mp4", r"new\sound\c.mp3", r"new\flat.wav"] {
+            fs::write(root.join(f), b"x").unwrap();
+        }
+        let at = |p: &str| Media { path: root.join("old").join(p), missing: true, ..Media::default() };
+        let (was, now) = (at("a.mp4"), root.join("new").join("a.mp4"));
+        assert_eq!(beside(&was, &now, &at("b.mp4")), Some(root.join("new").join("b.mp4")));
+        assert_eq!(beside(&was, &now, &at(r"sound\c.mp3")), Some(root.join("new").join("sound").join("c.mp3")));
+        assert_eq!(beside(&was, &now, &at(r"elsewhere\flat.wav")), Some(root.join("new").join("flat.wav")));
+        assert_eq!(beside(&was, &now, &at("gone.mp4")), None);
         let _ = fs::remove_dir_all(&root);
     }
 

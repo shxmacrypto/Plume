@@ -1,4 +1,4 @@
-//! English and French. The interface is written in English; `tr` gives the French when Plume Backup speaks French
+//! English and French here, the other languages of Plume in `i18n_more`. The interface is written in English; `tr` gives the French when Plume Backup speaks French
 //! (its setting, otherwise the suite's, otherwise Windows').
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -164,21 +164,13 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "New plan" => "Nouveau plan",
         "No backup plan yet" => "Aucun plan de sauvegarde",
-        "Choose the folders to protect and where to copy them." => "Choisissez les dossiers à protéger et où les copier.",
         "Create a plan" => "Créer un plan",
-        "Edit" => "Modifier",
         "Stop" => "Arrêter",
         "Back up now" => "Sauvegarder",
         "Looking at the files…" => "Examen des fichiers…",
         "Tidying up old versions…" => "Rangement des anciennes versions…",
-        "{} of {} files · {} of {} · {} %" => "{} fichiers sur {} · {} sur {} · {} %",
         "Waiting for its turn" => "En attente de son tour",
-        "Paused: the schedule is off" => "En pause : la planification est arrêtée",
         "Never backed up" => "Jamais sauvegardé",
-        "Last backup {}: {} copied, {} unchanged" => "Dernière sauvegarde {} : {} copiés, {} inchangés",
-        ", {} removed from the sources (kept)" => ", {} retirés des sources (gardés)",
-        ", {} skipped" => ", {} ignorés",
-        "Waiting for the destination" => "En attente de la destination",
         "Edit the plan" => "Modifier le plan",
         "Name" => "Nom",
         "Name of the plan" => "Nom du plan",
@@ -224,10 +216,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Create a plan first: its backups will show here." => "Créez d'abord un plan : ses sauvegardes apparaîtront ici.",
         "Looking for the backups…" => "Recherche des sauvegardes…",
         "No backup yet." => "Aucune sauvegarde pour l'instant.",
-        "Version" => "Version",
-        "Mirror (latest)" => "Miroir (la plus récente)",
         "Mirror (interrupted: partly updated)" => "Miroir (interrompu : en partie à jour)",
-        "Removed from the sources" => "Retirés des sources",
         "{} files" => "{} fichiers",
         "Size" => "Taille",
         "Modified" => "Modifié",
@@ -284,6 +273,80 @@ pub fn tr(en: &'static str) -> &'static str {
         "Plume Backup is running but did not answer." => "Plume Backup tourne mais n'a pas répondu.",
         "Plume Backup closed before answering." => "Plume Backup s'est fermé avant de répondre.",
         "Plume Backup did not finish in time." => "Plume Backup n'a pas fini à temps.",
+        // 2.0: the plans at a glance, what a backup changed, the search
+        "Something needs your attention." => "Quelque chose demande votre attention.",
+        "A backup is in progress." => "Une sauvegarde est en cours.",
+        "Nothing has been backed up yet." => "Rien n'a encore été sauvegardé.",
+        "Your folders are backed up." => "Vos dossiers sont sauvegardés.",
+        "See them" => "Les voir",
+        "Try again" => "Réessayer",
+        "Backing up" => "En cours",
+        "Up to date" => "À jour",
+        "Files left out" => "Fichiers laissés",
+        "Stopped" => "Arrêtée",
+        "Destination missing" => "Destination absente",
+        "{} days old" => "{} jours",
+        "One file could not be backed up. Close the program that uses it, then back up again." => {
+            "Un fichier n'a pas pu être sauvegardé. Fermez le programme qui l'utilise, puis relancez."
+        }
+        "{} files could not be backed up. Close the programs that use them, then back up again." => {
+            "{} fichiers n'ont pas pu être sauvegardés. Fermez les programmes qui les utilisent, puis relancez."
+        }
+        "Free some space there, or keep fewer versions." => "Libérez de la place, ou gardez moins de versions.",
+        "Put it back, or take it out of the plan." => "Remettez-le en place, ou retirez-le du plan.",
+        "The schedule found no moment to run. Back up now, or choose another moment for this plan." => {
+            "La planification n'a pas trouvé de moment. Sauvegardez maintenant, ou choisissez un autre moment pour ce plan."
+        }
+        "Last backup" => "Dernière sauvegarde",
+        "Next backup" => "Prochaine sauvegarde",
+        "Free space" => "Espace libre",
+        "of {}" => "sur {}",
+        "Nothing had changed" => "Rien n'avait changé",
+        "{} copied" => "{} copiés",
+        "{} changed" => "{} modifiés",
+        "{} removed" => "{} retirés",
+        "{} versions" => "{} versions",
+        "When you ask" => "À la demande",
+        "With the drive" => "Avec le disque",
+        "With the destination" => "Avec la destination",
+        "In a moment" => "Dans un instant",
+        "Tomorrow {}" => "Demain {}",
+        "Less than a minute left" => "Moins d'une minute",
+        "About {} min left" => "Environ {} min restantes",
+        "About {} h left" => "Environ {} h restantes",
+        "{} of {} files" => "{} fichiers sur {}",
+        "{} of {}" => "{} sur {}",
+        "{}: less" => "{} : moins",
+        "{}: more" => "{} : plus",
+        "Leave out {}" => "Retirer {}",
+        "They were open in another program, or could not be read. Their previous copy, if there was one, is kept." => {
+            "Ils étaient ouverts dans un autre programme, ou illisibles. Leur copie précédente, s'il y en avait une, est gardée."
+        }
+        "Files left out of the last backup" => "Fichiers absents de la dernière sauvegarde",
+        "Find a file in every backup" => "Chercher dans les sauvegardes",
+        "Removed files" => "Fichiers retirés",
+        "Only what changed" => "Ce qui a changé",
+        "Recent backups" => "Sauvegardes récentes",
+        "Nothing found" => "Rien trouvé",
+        "No file kept in these backups has this name." => "Aucun fichier gardé dans ces sauvegardes ne porte ce nom.",
+        "This backup holds the same files as the one before." => "Cette sauvegarde contient les mêmes fichiers que la précédente.",
+        "New" => "Nouveau",
+        "Changed" => "Modifié",
+        "Removed" => "Retiré",
+        "Parent folder" => "Dossier parent",
+        "Version: {}" => "Version : {}",
+        "Stopped. Already restored: {}" => "Arrêté. Déjà restaurés : {}",
+        "Remove the oldest versions" => "Retirer les plus anciennes versions",
+        "Remove the oldest versions?" => "Retirer les plus anciennes versions ?",
+        "Remove" => "Retirer",
+        "They go one at a time, until the backup fits. The last {} always stay. The plan does the same the next time its destination is full." => {
+            "Elles partent une par une, jusqu'à ce que la sauvegarde tienne. Les {} dernières restent toujours. Le plan fera de même la prochaine fois que sa destination sera pleine."
+        }
+        "Make room when the destination is full" => "Faire de la place quand la destination est pleine",
+        "The oldest versions go, one at a time, never the last {}." => "Les plus anciennes versions partent, une par une, jamais les {} dernières.",
+        "The destination was full. Oldest versions removed: {}." => "La destination était pleine. Plus anciennes versions retirées : {}.",
+        "No plan backs up this folder." => "Aucun plan ne sauvegarde ce dossier.",
+        "The backups do not hold it yet." => "Les sauvegardes ne le contiennent pas encore.",
         _ => en,
     }
 }

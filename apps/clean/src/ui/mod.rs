@@ -1,5 +1,5 @@
-//! Plume Clean's window, drawn by hand (Direct2D): a top bar with the three pages (Drives, Map, Cleanup) and the
-//! settings, menus and dialogs above. Scans, measures, duplicate checks and cleanups run on other threads and report
+//! Plume Clean's window, drawn by hand (Direct2D): a sidebar with the three pages (Drives, Map, Cleanup), the drives'
+//! space and the settings, menus and dialogs above. Scans, measures, duplicate checks and cleanups run on other threads and report
 //! here through the window's sender.
 
 mod cleanup;
@@ -15,19 +15,33 @@ use crate::{
     scan::{self, Order, Tree},
     settings::Settings,
 };
-use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window};
+use plume_ui::{
+    Area, Button, Canvas, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Mods, PaintCx, Pt, Rect, Window,
+    parts::{TITLE_H, key_of},
+};
 use std::{
     any::Any,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
-pub const TOP_H: f32 = 48.0;
+/// A row of the map's list.
 pub const ROW_H: f32 = 40.0;
+
+/// The scroll bars: of a page (Cleanup, Settings), of the review list, of the map's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bar {
+    Page,
+    Review,
+    Map,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -74,6 +88,10 @@ pub enum Hit {
     Clean,
     GoScan,
     DismissResult,
+    /// Every safe suggestion ticked, or none.
+    TickSafe,
+    /// After a cleanup: empties the Recycle Bin (asks first).
+    EmptyBin,
     // review
     ReviewRow(usize),
     ReviewAll(bool),
@@ -89,6 +107,7 @@ pub enum Hit {
     ModalOk,
     ModalCancel,
     Toast,
+    Bar(Bar),
 }
 
 #[derive(Clone, Debug)]
@@ -98,6 +117,8 @@ pub enum MenuAct {
     Explorer(PathBuf),
     Fex(PathBuf),
     Copy(PathBuf),
+    /// A file or folder of the map, to the Recycle Bin (asks first).
+    Bin(u32),
     /// A language of the Language setting ("system" or a code of `plume_ui::lang::ALL`).
     Lang(&'static str),
 }
@@ -129,6 +150,19 @@ pub enum Modal {
     Confirm,
     /// Restart with administrator rights.
     Elevate,
+    /// A file or folder of the map goes to the Recycle Bin.
+    Bin(Chosen),
+}
+
+/// A file or folder of the map the user wants to remove: what it is now, not at the time of the scan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chosen {
+    /// Its node in the scan.
+    pub node: u32,
+    pub path: PathBuf,
+    pub size: u64,
+    pub files: u64,
+    pub id: Option<clean::FileId>,
 }
 
 /// The icon's lime: Plume Clean's accent.
@@ -137,68 +171,48 @@ pub const LIME: u32 = 0x84cc16;
 /// The colors of the window: Plume's theme (plume_ui::Theme), with the icon's lime as the accent.
 #[derive(Clone)]
 pub struct Pal {
+    /// The theme they come from: what the kit's controls are drawn with.
+    pub skin: plume_ui::Theme,
     pub dark: bool,
     pub bg: Color,
     pub card: Color,
-    pub solid: Color,
-    pub solid2: Color,
     pub fill: Color,
     pub fill2: Color,
     pub hover: Color,
     pub t1: Color,
     pub t2: Color,
     pub t3: Color,
-    pub t4: Color,
     /// Hairlines between things and around cards.
     pub line: Color,
-    pub ring: Color,
-    pub hdr1: Color,
-    pub hdr2: Color,
-    pub close_hover: Color,
     pub red: Color,
     pub warn: Color,
     /// Buttons, ticks, switches, selection.
     pub accent: Color,
-    /// The accent as text or icon on a card (darker in light mode, to stay readable).
+    /// The accent as an icon on a card (darker in light mode, to stay readable).
     pub ink: Color,
-    /// Text on the accent: lime is light, so near-black.
-    pub on_accent: Color,
 }
 
 impl Pal {
     pub fn new(dark: bool) -> Pal {
         // the lime of the icon, unless another colour is chosen in Plume Suite (Appearance)
         let accent = plume_ui::look::accent(Some(Color::hex(LIME))).unwrap_or(Color::hex(LIME));
-        let own = accent == Color::hex(LIME);
         let t = plume_ui::Theme::new(dark, Some(accent));
         Pal {
             dark,
             bg: t.bg,
             card: t.card,
-            solid: t.solid,
-            solid2: t.solid2,
             fill: t.fill,
             fill2: t.fill2,
             hover: t.hover,
             t1: t.t1,
             t2: t.t2,
             t3: t.t3,
-            t4: t.t4,
             line: t.sep,
-            ring: t.ring,
-            hdr1: t.hdr1,
-            hdr2: t.hdr2,
-            close_hover: t.close_hover,
             red: t.red,
             warn: t.orange,
             accent: t.accent,
-            ink: match (own, dark) {
-                (true, true) => Color::hex(0xa3e635),
-                (true, false) => Color::hex(0x4d7c0f),
-                (false, true) => accent.mix(Color::hex(0xffffff), 0.25),
-                (false, false) => accent,
-            },
-            on_accent: if own { Color::hex(0x1a2e05) } else { Color::hex(0xffffff) },
+            ink: plume_ui::parts::readable(t.accent, Color::hex(if dark { 0x26262a } else { 0xf2f2f7 })),
+            skin: t,
         }
     }
 }
@@ -237,15 +251,37 @@ pub struct App {
     pub places: Places,
     pub sugg: Vec<Suggestion>,
     pub measuring: bool,
+    /// Something changed while it was measuring (a setting, the scan): once more after.
+    measure_again: bool,
+    /// Something of the map is being looked at before the question, or on its way to the Recycle Bin.
+    pub binning: bool,
     pub dups: Dups,
     pub dup_progress: Option<Arc<dupes::Progress>>,
     pub cleaning: bool,
+    /// The suggestions being cleaned, and how many are done.
+    pub clean_jobs: usize,
+    pub clean_done: Arc<AtomicUsize>,
     pub result: Option<Outcome>,
+    /// What the last cleanup removed is in the Recycle Bin (its space is not free yet).
+    pub result_in_bin: bool,
+    /// The drive of the cleaned files: its size, its free space before and after the last cleanup.
+    pub gain: Option<(u64, u64, u64)>,
+    /// The same drive now: its size and its free space.
+    pub space: (u64, u64),
     pub clean_scroll: f32,
     pub clean_rect: Rect,
     pub review: Option<usize>,
     pub review_scroll: f32,
     pub review_rect: Rect,
+    /// The row of the review list the arrow keys are on.
+    pub review_cur: usize,
+    pub set_scroll: f32,
+    /// A scroll bar being dragged: which, the pointer's y and the scroll at the start.
+    pub drag_bar: Option<(Bar, f32, f32)>,
+    /// Content height over visible height, of the bar last drawn.
+    pub bar_k: f32,
+    /// The list being drawn: clicks are cut to it.
+    pub sight: Option<Rect>,
     pub elevated: bool,
     // shared
     pub modal: Option<Modal>,
@@ -298,15 +334,27 @@ impl App {
             places,
             sugg: vec![],
             measuring: false,
+            measure_again: false,
+            binning: false,
             dups: Dups::NotYet,
             dup_progress: None,
             cleaning: false,
+            clean_jobs: 0,
+            clean_done: Arc::default(),
             result: None,
+            result_in_bin: false,
+            gain: None,
+            space: (0, 0),
             clean_scroll: 0.0,
             clean_rect: Rect::default(),
             review: None,
             review_scroll: 0.0,
             review_rect: Rect::default(),
+            review_cur: 0,
+            set_scroll: 0.0,
+            drag_bar: None,
+            bar_k: 1.0,
+            sight: None,
             elevated: clean::elevated(),
             modal: None,
             menu: None,
@@ -339,6 +387,9 @@ impl App {
         if v == View::Drives {
             self.drives = drives::list();
         }
+        if v == View::Cleanup {
+            self.space = drives::space(&self.places.local);
+        }
         if v == View::Cleanup && self.sugg.is_empty() && !self.measuring {
             self.measure(cx);
         }
@@ -359,6 +410,7 @@ impl App {
         self.note(format!("scan {}", path.display()));
         let sender = cx.sender();
         std::thread::spawn(move || {
+            let _awake = plume_ui::awake::pc("Plume Clean");
             let tree = scan::scan(&path, scan::threads(), &prog);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -386,7 +438,7 @@ impl App {
         self.sel = None;
         self.refresh_rows();
         // what came from the previous scan is out of date
-        self.dups = Dups::NotYet;
+        self.drop_dupes();
         if !self.sugg.is_empty() {
             self.measure(cx);
         }
@@ -455,6 +507,7 @@ impl App {
     /// change.
     pub fn measure(&mut self, cx: &mut Cx) {
         if self.measuring {
+            self.measure_again = true;
             return;
         }
         self.measuring = true;
@@ -478,6 +531,7 @@ impl App {
 
     fn measured(&mut self, mut list: Vec<Suggestion>, cx: &mut Cx) {
         self.measuring = false;
+        self.space = drives::space(&self.places.local);
         for s in list.iter_mut() {
             // keep the user's ticks, and the duplicates already found for this scan
             if let Some(old) = self.sugg.iter().find(|o| o.kind == s.kind) {
@@ -498,7 +552,18 @@ impl App {
         list.sort_by_key(|s| s.count == 0 && s.kind != Kind::Duplicates);
         self.sugg = list;
         self.note(format!("measured {} suggestions", self.sugg.len()));
+        if std::mem::take(&mut self.measure_again) {
+            self.measure(cx);
+        }
         cx.repaint();
+    }
+
+    /// The duplicates found, or being looked for, are those of another scan or another size: forgotten.
+    fn drop_dupes(&mut self) {
+        if let Some(p) = self.dup_progress.take() {
+            p.cancel.store(true, Ordering::Relaxed);
+        }
+        self.dups = Dups::NotYet;
     }
 
     pub fn find_dupes(&mut self, cx: &mut Cx) {
@@ -513,13 +578,15 @@ impl App {
         let sender = cx.sender();
         let places = self.places.clone();
         std::thread::spawn(move || {
+            let _awake = plume_ui::awake::pc("Plume Clean");
             let files = clean::duplicate_candidates(&tree, min, &places);
             let groups = dupes::find(files, 4, &prog);
             let cancelled = prog.cancel.load(Ordering::Relaxed);
             // each copy's file id read here, off the window's thread
             let s = clean::with_duplicates(&groups);
             sender.send(move |h, cx| {
-                if let Some(app) = with_app(h) {
+                // (another scan may have come since, and another search with it)
+                if let Some(app) = with_app(h).filter(|a| a.dup_progress.as_ref().is_some_and(|p| Arc::ptr_eq(p, &prog))) {
                     app.dup_progress = None;
                     if cancelled {
                         app.dups = Dups::NotYet;
@@ -543,6 +610,13 @@ impl App {
         self.sugg.iter().map(|s| s.selected_size()).sum()
     }
 
+    /// What is ticked goes to the Recycle Bin: its space is free only once the bin is emptied.
+    pub fn to_bin(&self) -> bool {
+        self.set.recycle
+            && self.places.sandbox.is_none()
+            && clean::to_clean(&self.sugg).iter().any(|s| !matches!(s.kind, Kind::RecycleBin | Kind::EmptyFolders))
+    }
+
     pub fn start_clean(&mut self, cx: &mut Cx) {
         if self.cleaning {
             return;
@@ -551,22 +625,34 @@ impl App {
         if jobs.is_empty() {
             return;
         }
+        self.result_in_bin = self.to_bin();
         self.cleaning = true;
+        self.clean_jobs = jobs.len();
+        self.clean_done = Arc::default();
+        let done = self.clean_done.clone();
         self.result = None;
         let places = self.places.clone();
         let recycle = self.set.recycle;
         let sender = cx.sender();
         self.note(format!("clean {}", jobs.iter().map(|j| j.kind.key()).collect::<Vec<_>>().join(",")));
         std::thread::spawn(move || {
+            let _awake = plume_ui::awake::pc("Plume Clean");
+            let (size, before) = drives::space(&places.local);
             let mut total = Outcome::default();
             for s in &jobs {
                 total.add(&clean::clean(s, recycle, &places));
+                done.fetch_add(1, Ordering::Relaxed);
             }
+            let after = drives::space(&places.local).1;
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.cleaning = false;
                     app.note(format!("cleaned: freed {} removed {} failed {} refused {}", total.freed, total.removed, total.failed, total.refused));
+                    app.result_in_bin &= total.freed > 0;
+                    app.gain = Some((size, before, after));
                     app.result = Some(total);
+                    app.clean_scroll = 0.0;
+                    app.drives = drives::list();
                     for s in app.sugg.iter_mut() {
                         s.selected = false;
                     }
@@ -579,6 +665,93 @@ impl App {
             });
         });
         cx.repaint();
+    }
+
+    /// Something of the map to the Recycle Bin: first what it is and weighs now (on another thread), then the question.
+    pub fn ask_bin(&mut self, node: u32, cx: &mut Cx) {
+        let Some(t) = self.tree.clone().filter(|_| !self.binning && !self.cleaning && node != 0) else { return };
+        let path = t.path(node);
+        if t.node(node).flags & (scan::SYSTEM | scan::CLOUD) != 0 || !clean::removable(&path, &self.places) {
+            self.say(tr("Windows, a program or your account needs it. Plume Clean leaves it alone."), cx);
+            return;
+        }
+        self.binning = true;
+        let sender = cx.sender();
+        std::thread::spawn(move || {
+            let id = clean::file_id(&path);
+            let (size, files) = scan::size_of(&path);
+            sender.send(move |h, cx| {
+                let Some(app) = with_app(h) else { return };
+                app.binning = false;
+                // (the page left or another scan: the question has no sense any more)
+                if app.view != View::Map || app.modal.is_some() || !app.tree.as_ref().is_some_and(|now| Arc::ptr_eq(now, &t)) {
+                    return;
+                }
+                if id.is_none() {
+                    app.say(tr("It changed since the scan. Scan again."), cx);
+                    return;
+                }
+                app.modal = Some(Modal::Bin(Chosen { node, path, size, files, id }));
+                cx.repaint();
+            });
+        });
+        cx.repaint();
+    }
+
+    fn start_bin(&mut self, what: Chosen, cx: &mut Cx) {
+        let Some(t) = self.tree.clone() else { return };
+        self.binning = true;
+        self.note(format!("bin {}", what.path.display()));
+        let sender = cx.sender();
+        let places = self.places.clone();
+        std::thread::spawn(move || {
+            let _awake = plume_ui::awake::pc("Plume Clean");
+            let done = clean::to_bin(&what.path, what.id, &places);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.binned(&what, done, t, cx);
+                }
+            });
+        });
+        cx.repaint();
+    }
+
+    fn binned(&mut self, what: &Chosen, done: clean::Binned, of: Arc<Tree>, cx: &mut Cx) {
+        use clean::Binned;
+        self.binning = false;
+        self.note(format!("binned {done:?}"));
+        let name = what.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let said = match done {
+            Binned::Done => fill(tr("“{name}” is in the Recycle Bin."), &[&name]),
+            Binned::NoBin => tr("The Recycle Bin cannot take it. Nothing was removed.").to_string(),
+            Binned::Stays => fill(tr("“{name}” is in use or protected. It stayed."), &[&name]),
+            Binned::Changed => tr("It changed since the scan. Scan again.").to_string(),
+            Binned::Never => tr("Windows, a program or your account needs it. Plume Clean leaves it alone.").to_string(),
+        };
+        self.say(said, cx);
+        if done != Binned::Done {
+            return;
+        }
+        let same = self.tree.as_ref().is_some_and(|now| Arc::ptr_eq(now, &of));
+        drop(of);
+        if same && let Some(t) = &mut self.tree {
+            Arc::make_mut(t).forget(what.node);
+            if t.within(self.cur, what.node) {
+                self.cur = t.node(what.node).parent;
+            }
+            if self.sel.is_some_and(|s| t.within(s, what.node)) {
+                self.sel = None;
+            }
+            let scroll = self.list_scroll;
+            self.refresh_rows();
+            self.list_scroll = scroll;
+        }
+        self.drives = drives::list();
+        // the lists of the Cleanup page come from the scan: what has gone leaves them too
+        self.drop_dupes();
+        if !self.sugg.is_empty() {
+            self.measure(cx);
+        }
     }
 
     /// Restarts the app with administrator rights, after the user said yes. Never in a test build.
@@ -738,17 +911,32 @@ impl App {
                 {
                     s.selected = !s.selected;
                     // ticking a list with nothing picked yet opens it
-                    if s.selected && s.kind.review() && !s.items.iter().any(|x| x.selected) {
-                        self.review = Some(i);
-                        self.review_scroll = 0.0;
+                    let open = s.selected && s.kind.review() && !s.items.iter().any(|x| x.selected);
+                    self.result = None;
+                    if open {
+                        self.open_review(i);
                     }
                 }
             }
-            Hit::Review(i) => {
-                self.review = Some(i);
-                self.review_scroll = 0.0;
+            Hit::Review(i) => self.open_review(i),
+            Hit::TickSafe => {
+                self.result = None;
+                let rows = cleanup::safe_rows(&self.sugg);
+                let on = !rows.iter().all(|&i| self.sugg[i].selected);
+                for i in rows {
+                    self.sugg[i].selected = on;
+                }
+            }
+            Hit::EmptyBin => {
+                if !self.measuring && !self.cleaning {
+                    for s in self.sugg.iter_mut() {
+                        s.selected = s.kind == Kind::RecycleBin;
+                    }
+                    self.modal = Some(Modal::Confirm);
+                }
             }
             Hit::ReviewRow(k) => {
+                self.review_cur = k;
                 if let Some(s) = self.review.and_then(|i| self.sugg.get_mut(i))
                     && let Some(it) = s.items.get_mut(k)
                 {
@@ -803,6 +991,7 @@ impl App {
                         MenuAct::Explorer(p) => self.show_in_explorer(&p, cx),
                         MenuAct::Fex(p) => self.open_in_fex(&p, cx),
                         MenuAct::Copy(p) => self.copy_path(&p, cx),
+                        MenuAct::Bin(id) => self.ask_bin(id, cx),
                         MenuAct::Lang(code) => {
                             self.set.lang = code.into();
                             self.settings_changed(cx);
@@ -813,13 +1002,56 @@ impl App {
             Hit::ModalOk => match self.modal.take() {
                 Some(Modal::Confirm) => self.start_clean(cx),
                 Some(Modal::Elevate) => self.elevate(cx),
+                Some(Modal::Bin(what)) => self.start_bin(what, cx),
                 None => {}
             },
-            Hit::ModalCancel => self.modal = None,
+            Hit::ModalCancel => {
+                // (the bin ticked by "Empty the Recycle Bin" does not stay ticked behind the result)
+                if self.modal.take() == Some(Modal::Confirm) && self.result.is_some() {
+                    for s in self.sugg.iter_mut() {
+                        s.selected = false;
+                    }
+                }
+            }
             Hit::Toast => self.toast = None,
+            Hit::Bar(_) => {}
         }
         let _ = p;
         cx.repaint();
+    }
+
+    fn open_review(&mut self, i: usize) {
+        self.review = Some(i);
+        self.review_scroll = 0.0;
+        self.review_cur = 0;
+    }
+
+    fn scroll_of(&mut self, b: Bar) -> &mut f32 {
+        match (b, self.view) {
+            (Bar::Review, _) => &mut self.review_scroll,
+            (Bar::Map, _) => &mut self.list_scroll,
+            (Bar::Page, View::Settings) => &mut self.set_scroll,
+            (Bar::Page, _) => &mut self.clean_scroll,
+        }
+    }
+
+    /// The arrow keys, Page Up and Down, Home and End in a list of `n` rows `row` high shown in `area`: the row they
+    /// lead to from `cur`, and the scroll that shows it.
+    fn list_step(vk: u16, cur: Option<usize>, n: usize, row: f32, area: Rect, scroll: f32) -> Option<(usize, f32)> {
+        let last = n.checked_sub(1)?;
+        let page = ((area.h / row) as usize).saturating_sub(1).max(1);
+        let to = match (vk, cur) {
+            (0x26, Some(k)) => k.saturating_sub(1),
+            (0x28, Some(k)) => k + 1,
+            (0x21, Some(k)) => k.saturating_sub(page),
+            (0x22, Some(k)) => k + page,
+            (0x23, _) => last,
+            (0x24, _) | (0x26 | 0x28 | 0x21 | 0x22, None) => 0,
+            _ => return None,
+        }
+        .min(last);
+        let top = to as f32 * row;
+        Some((to, scroll.min(top).max(top + row - area.h).max(0.0)))
     }
 
     fn choose(&mut self, key: &str, i: usize, cx: &mut Cx) {
@@ -831,9 +1063,7 @@ impl App {
             "large_mb" => self.set.large_mb = LARGE_MB[i.min(3)],
             "dup_mb" => {
                 self.set.dup_mb = DUP_MB[i.min(3)];
-                if self.dups == Dups::Done {
-                    self.dups = Dups::NotYet;
-                }
+                self.drop_dupes();
             }
             _ => {}
         }
@@ -856,6 +1086,7 @@ impl App {
         items.push((tr("Show in Explorer").to_string(), MenuAct::Explorer(path.clone())));
         items.push((tr("Open in Plume FEx").to_string(), MenuAct::Fex(path.clone())));
         items.push((tr("Copy path").to_string(), MenuAct::Copy(path)));
+        items.push((tr("Send to the Recycle Bin").to_string() + "…", MenuAct::Bin(id)));
         self.sel = Some(id);
         self.menu = Some(Menu { x: p.x, y: p.y, items, checked: None, hi: None });
     }
@@ -877,7 +1108,7 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.scanning.is_some() || self.dups == Dups::Running || self.cleaning || self.measuring || self.toast.is_some()
+        self.scanning.is_some() || self.dups == Dups::Running || self.cleaning || self.measuring || self.binning || self.toast.is_some()
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -898,8 +1129,12 @@ impl App {
             self.review_scroll = (self.review_scroll - step).max(0.0);
         } else if self.view == View::Map && self.list_rect.contains(p) {
             self.list_scroll = (self.list_scroll - step).max(0.0);
-        } else if self.view == View::Cleanup && self.clean_rect.contains(p) {
-            self.clean_scroll = (self.clean_scroll - step).max(0.0);
+        } else if self.review.is_none() && self.clean_rect.contains(p) {
+            match self.view {
+                View::Cleanup => self.clean_scroll = (self.clean_scroll - step).max(0.0),
+                View::Settings => self.set_scroll = (self.set_scroll - step).max(0.0),
+                _ => {}
+            }
         }
         cx.repaint();
     }
@@ -909,7 +1144,19 @@ impl App {
         let b = self.hits.rect_of(|h| *h == Hit::LangMenu).unwrap_or_default();
         let cur = lang_index(&self.set.lang);
         let items = lang_choices().into_iter().map(|(code, name)| (name.to_string(), MenuAct::Lang(code))).collect();
-        self.menu = Some(Menu { x: b.x, y: b.bottom() + 6.0, items, checked: Some(cur), hi: Some(cur) });
+        self.menu = Some(Menu { x: b.x, y: b.bottom() + 4.0, items, checked: Some(cur), hi: Some(cur) });
+    }
+
+    /// The keyboard's ring is on a row of a list, or nowhere: Space and Enter are for the list.
+    fn on_row(&self, row: impl Fn(&Hit) -> bool) -> bool {
+        let ring = self.win.ring();
+        ring.is_none() || self.hits.iter().any(|(_, h)| row(h) && Some(key_of(h)) == ring)
+    }
+
+    /// A folder is entered, a file is shown in Explorer.
+    fn open_node(&mut self, id: u32, cx: &mut Cx) {
+        let Some(t) = self.tree.clone() else { return };
+        if t.node(id).is_dir() { self.enter(id, cx) } else { self.show_in_explorer(&t.path(id), cx) }
     }
 
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
@@ -930,6 +1177,57 @@ impl App {
             cx.handled();
             cx.repaint();
             return;
+        }
+        // the lists: the arrows move, Space ticks (the review), Enter opens (the map)
+        if self.modal.is_none() && self.menu.is_none() && !mods.ctrl && !mods.alt {
+            if let Some(i) = self.review.filter(|_| self.view == View::Cleanup) {
+                let n = self.sugg.get(i).map_or(0, |s| s.items.len());
+                if let Some((k, scroll)) = Self::list_step(vk, Some(self.review_cur), n, cleanup::REVIEW_ROW, self.review_rect, self.review_scroll) {
+                    (self.review_cur, self.review_scroll) = (k, scroll);
+                    cx.handled();
+                    cx.repaint();
+                    return;
+                }
+                if matches!(vk, 0x20 | 0x0D) && self.on_row(|h| matches!(h, Hit::ReviewRow(_))) {
+                    self.act(Hit::ReviewRow(self.review_cur), Pt::default(), cx);
+                    cx.handled();
+                    return;
+                }
+            } else if self.view == View::Map && self.tree.is_some() && self.scanning.is_none() {
+                let at = self.sel.and_then(|id| self.rows.iter().position(|r| *r == id));
+                if let Some((k, scroll)) = Self::list_step(vk, at, self.rows.len(), ROW_H, self.list_rect, self.list_scroll) {
+                    (self.sel, self.list_scroll) = (Some(self.rows[k]), scroll);
+                    cx.handled();
+                    cx.repaint();
+                    return;
+                }
+                if vk == 0x0D
+                    && let Some(id) = self.sel
+                {
+                    self.open_node(id, cx);
+                    cx.handled();
+                    return;
+                }
+                if vk == 0x2E
+                    && let Some(id) = self.sel
+                {
+                    self.ask_bin(id, cx);
+                    cx.handled();
+                    return;
+                }
+                if vk == 0x5D
+                    && let Some(k) = at
+                {
+                    let r = self.hits.rect_of(|h| *h == Hit::Row(k)).unwrap_or(self.list_rect);
+                    self.node_menu(self.rows[k], plume_ui::pt(r.x + 60.0, r.bottom()));
+                    if let Some(m) = &mut self.menu {
+                        m.hi = Some(0);
+                    }
+                    cx.handled();
+                    cx.repaint();
+                    return;
+                }
+            }
         }
         match vk {
             0x1B => {
@@ -957,6 +1255,12 @@ impl App {
     fn handle(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::MouseMove { p, .. } => {
+                if let Some((b, y0, s0)) = self.drag_bar {
+                    let k = self.bar_k;
+                    *self.scroll_of(b) = (s0 + (p.y - y0) * k).max(0.0);
+                    cx.repaint();
+                    return;
+                }
                 let h = self.hits.at(p).cloned();
                 if let (Some(Hit::MenuItem(k)), Some(m)) = (&h, self.menu.as_mut()) {
                     m.hi = Some(*k);
@@ -977,16 +1281,17 @@ impl App {
                     cx.repaint();
                     return;
                 }
+                if let Some(Hit::Bar(b)) = h {
+                    let s = *self.scroll_of(b);
+                    self.drag_bar = Some((b, p.y, s));
+                    cx.capture(true);
+                    return;
+                }
                 if clicks == 2 {
                     match h {
                         Some(Hit::Row(i)) => {
                             if let Some(&id) = self.rows.get(i) {
-                                let dir = self.tree.as_ref().is_some_and(|t| t.node(id).is_dir());
-                                if dir {
-                                    self.enter(id, cx);
-                                } else if let Some(t) = self.tree.clone() {
-                                    self.show_in_explorer(&t.path(id), cx);
-                                }
+                                self.open_node(id, cx);
                             }
                             self.pressed = None;
                             return;
@@ -1009,6 +1314,10 @@ impl App {
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
+                if self.drag_bar.take().is_some() {
+                    cx.repaint();
+                    return;
+                }
                 let up = self.hits.at(p).cloned();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
@@ -1083,14 +1392,14 @@ impl Handler for App {
             Some(Hit::Max) => Area::MaxButton,
             Some(Hit::Min | Hit::Close) => Area::Control,
             Some(_) => Area::Client,
-            None if p.y < TOP_H && self.modal.is_none() => Area::Caption,
+            None if p.y < TITLE_H && self.modal.is_none() => Area::Caption,
             None => Area::Client,
         }
     }
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
-            Some(Hit::Min | Hit::Max | Hit::Close) | None => Cursor::Arrow,
+            Some(Hit::Min | Hit::Max | Hit::Close | Hit::Bar(_) | Hit::Toast) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
     }
@@ -1106,5 +1415,25 @@ pub fn blocked_text(b: &Blocked) -> String {
         Blocked::NeedScan => tr("Scan a drive first").to_string(),
         Blocked::Close(name) => fill(tr("Close {name} first"), &[name]),
         Blocked::Admin => tr("Needs administrator").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plume_ui::rect;
+
+    #[test]
+    fn the_arrow_keys_keep_the_row_in_sight() {
+        let area = rect(0.0, 0.0, 100.0, 200.0);
+        let step = |vk, cur, scroll| App::list_step(vk, cur, 20, 40.0, area, scroll);
+        assert_eq!(step(0x28, None, 0.0), Some((0, 0.0)));
+        assert_eq!(step(0x28, Some(4), 0.0), Some((5, 40.0)));
+        assert_eq!(step(0x26, Some(0), 0.0), Some((0, 0.0)));
+        assert_eq!(step(0x22, Some(0), 0.0), Some((4, 0.0)));
+        assert_eq!(step(0x23, Some(0), 0.0), Some((19, 600.0)));
+        assert_eq!(step(0x24, Some(19), 600.0), Some((0, 0.0)));
+        assert_eq!(step(0x41, Some(3), 0.0), None);
+        assert_eq!(App::list_step(0x28, None, 0, 40.0, area, 0.0), None);
     }
 }

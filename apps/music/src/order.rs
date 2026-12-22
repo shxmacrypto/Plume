@@ -1,6 +1,7 @@
 //! The order of a playlist's songs: moving some of them, undoing it, the queue that follows, and a playlist imported
 //! again without losing the person's order.
 
+use crate::library::Track;
 use std::collections::{HashMap, HashSet};
 
 /// Moves the songs at `rows` (any order, any of them) so that they sit together before position `to` of the list as it
@@ -85,6 +86,95 @@ pub fn merge(mine: &[String], theirs: &[String], same: impl Fn(&str, &str) -> bo
     (out, n)
 }
 
+/// `now` with the songs that a removal took out (`before` was the list, `after` what it left) back beside the songs
+/// they followed, never before place `from`. `cur` is where the song playing is; returns the same for the new list.
+pub fn put_back(now: &[String], before: &[String], after: &[String], from: usize, cur: usize) -> (Vec<String>, usize) {
+    // (which songs were taken out: those of `before` that `after` does not have, read side by side)
+    let mut rest = after.iter().peekable();
+    let (mut out, mut cur) = (now.to_vec(), cur);
+    // where the song before the one looked at is now
+    let mut last: Option<usize> = None;
+    for k in before {
+        let next = last.map_or(0, |l| l + 1).min(out.len());
+        if rest.next_if(|a| *a == k).is_some() {
+            if let Some(i) = out[next..].iter().position(|x| x == k) {
+                last = Some(next + i);
+            }
+            continue;
+        }
+        let at = next.max(from).min(out.len());
+        out.insert(at, k.to_string());
+        if at <= cur && !now.is_empty() {
+            cur += 1;
+        }
+        last = Some(at);
+    }
+    (out, cur)
+}
+
+/// How a list of songs is shown: in its own order, or by one of its columns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Own,
+    Title,
+    Artist,
+    Album,
+    Length,
+    /// The last added first.
+    Added,
+}
+
+pub const SORTS: [Sort; 6] = [Sort::Own, Sort::Title, Sort::Artist, Sort::Album, Sort::Length, Sort::Added];
+
+impl Sort {
+    /// Its name in settings.json.
+    pub fn code(self) -> &'static str {
+        match self {
+            Sort::Own => "",
+            Sort::Title => "title",
+            Sort::Artist => "artist",
+            Sort::Album => "album",
+            Sort::Length => "length",
+            Sort::Added => "added",
+        }
+    }
+    pub fn parse(s: &str) -> Sort {
+        SORTS.into_iter().find(|x| x.code() == s).unwrap_or_default()
+    }
+}
+
+/// The places in `list` of the songs that hold every word of `find` (title, artist or album, whatever the case and the
+/// accents), in the order `sort` (songs that say nothing there come last; equal ones keep the list's order).
+pub fn arrange<'a>(list: &[String], find: &str, sort: Sort, song: impl Fn(&str) -> Option<&'a Track>) -> Vec<usize> {
+    let words = crate::yt::fold_words(find);
+    let mut v: Vec<usize> = (0..list.len()).collect();
+    if !words.is_empty() {
+        v.retain(|i| {
+            song(&list[*i]).is_some_and(|t| {
+                let hay = crate::yt::fold_words(&format!("{} {} {}", t.title, t.artist, t.album)).join(" ");
+                words.iter().all(|w| hay.contains(w.as_str()))
+            })
+        });
+    }
+    let text = |i: &usize, f: fn(&Track) -> &String| {
+        let s = song(&list[*i]).map(|t| crate::yt::fold_words(f(t)).join(" ")).unwrap_or_default();
+        (s.is_empty(), s)
+    };
+    match sort {
+        Sort::Own => {}
+        Sort::Title => v.sort_by_cached_key(|i| text(i, |t| &t.title)),
+        Sort::Artist => v.sort_by_cached_key(|i| text(i, |t| &t.artist)),
+        Sort::Album => v.sort_by_cached_key(|i| text(i, |t| &t.album)),
+        Sort::Length => v.sort_by_cached_key(|i| {
+            let ms = song(&list[*i]).map_or(0, |t| (t.dur * 1000.0) as u64);
+            (ms == 0, ms)
+        }),
+        Sort::Added => v.sort_by_cached_key(|i| std::cmp::Reverse(song(&list[*i]).map_or(0, |t| t.added))),
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +214,61 @@ mod tests {
         assert_eq!(j(&in_order_of(&l("cxa"), &l("abc"))), "acx");
         // copies
         assert_eq!(j(&in_order_of(&l("bbaa"), &l("abab"))), "abab");
+    }
+
+    #[test]
+    fn songs_come_back_where_they_were() {
+        let go = |now: &str, before: &str, after: &str| j(&put_back(&l(now), &l(before), &l(after), 0, 0).0);
+        // nothing changed since: the list of before
+        assert_eq!(go("ad", "abcd", "ad"), "abcd");
+        assert_eq!(go("bcd", "abcd", "bcd"), "abcd");
+        assert_eq!(go("", "ab", ""), "ab");
+        // songs added, moved or removed since stay as they are
+        assert_eq!(go("axd", "abcd", "ad"), "abcxd");
+        assert_eq!(go("da", "abcd", "ad"), "dabc");
+        assert_eq!(go("d", "abcd", "ad"), "bcd");
+        // a song twice in the list: the one taken out comes back, no other
+        assert_eq!(go("aca", "abaca", "aca"), "abaca");
+        // the queue: "c" plays (place 1 now); what comes back never lands before it, and it stays the one playing
+        let (q, p) = put_back(&l("bcd"), &l("abcde"), &l("bcd"), 2, 1);
+        assert_eq!((j(&q), p), ("bcade".into(), 1));
+        let (q, p) = put_back(&l("acd"), &l("abcd"), &l("acd"), 0, 1);
+        assert_eq!((j(&q), p), ("abcd".into(), 2));
+    }
+
+    #[test]
+    fn a_list_found_and_sorted() {
+        let t = |title: &str, artist: &str, album: &str, dur: f64, added: u64| Track {
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            dur,
+            added,
+            ..Default::default()
+        };
+        let songs: HashMap<&str, Track> = HashMap::from([
+            ("1", t("Étoile", "Nova Quill", "", 200.0, 5)),
+            ("2", t("blue kettle", "The Tin Boats", "Harbour", 0.0, 9)),
+            ("3", t("Anchor", "Étienne Bay", "Boats", 100.0, 1)),
+        ]);
+        let list = l("1232");
+        let go = |find: &str, sort: Sort| arrange(&list, find, sort, |k| songs.get(k));
+        assert_eq!(go("", Sort::Own), [0, 1, 2, 3]);
+        // whatever the case and the accents, in the title, the artist or the album; every word
+        assert_eq!(go("etoile", Sort::Own), [0]);
+        assert_eq!(go("BOATS", Sort::Own), [1, 2, 3]);
+        assert_eq!(go("boats blue", Sort::Own), [1, 3]);
+        assert!(go("zebra", Sort::Own).is_empty());
+        assert_eq!(go("", Sort::Title), [2, 1, 3, 0]);
+        assert_eq!(go("", Sort::Artist), [2, 0, 1, 3]);
+        // nothing said: last
+        assert_eq!(go("", Sort::Album), [2, 1, 3, 0]);
+        assert_eq!(go("", Sort::Length), [2, 0, 1, 3]);
+        assert_eq!(go("", Sort::Added), [1, 3, 0, 2]);
+        for s in SORTS {
+            assert_eq!(Sort::parse(s.code()), s);
+        }
+        assert_eq!(Sort::parse("from a later version"), Sort::Own);
     }
 
     #[test]

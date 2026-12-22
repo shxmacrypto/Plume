@@ -13,6 +13,7 @@ mod net;
 mod settings;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod thumb;
 mod today;
 mod ui;
 mod util;

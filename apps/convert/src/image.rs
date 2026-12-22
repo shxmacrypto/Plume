@@ -10,12 +10,12 @@ use windows::{
         System::{
             Com::{
                 CLSCTX_INPROC_SERVER, CoCreateInstance,
-                StructuredStorage::{IPropertyBag2, PROPBAG2, PROPVARIANT, PropVariantClear},
+                StructuredStorage::{IPropertyBag2, PROPBAG2},
             },
-            Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_R4, VT_UI2},
+            Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_R4},
         },
     },
-    core::{GUID, HSTRING, PWSTR, w},
+    core::{GUID, HSTRING, PWSTR},
 };
 
 /// Straight (not premultiplied) BGRA, 4 bytes a pixel, rows packed.
@@ -79,20 +79,6 @@ pub fn orientation_transform(o: u16) -> WICBitmapTransformOptions {
     })
 }
 
-fn orientation(frame: &IWICBitmapFrameDecode) -> u16 {
-    unsafe {
-        let Ok(reader) = frame.GetMetadataQueryReader() else { return 1 };
-        let mut v = PROPVARIANT::default();
-        if reader.GetMetadataByName(w!("/app1/ifd/{ushort=274}"), &mut v).is_err() {
-            return 1;
-        }
-        let inner = &v.Anonymous.Anonymous;
-        let o = if inner.vt == VT_UI2 { inner.Anonymous.uiVal } else { 1 };
-        let _ = PropVariantClear(&mut v);
-        o
-    }
-}
-
 fn copy(src: &IWICBitmapSource, w: u32, h: u32) -> Result<Pixels, String> {
     let mut data = vec![0u8; (w * h * 4) as usize];
     unsafe { src.CopyPixels(std::ptr::null(), w * 4, &mut data).map_err(err)? };
@@ -114,14 +100,16 @@ pub fn load(wic: &IWICImagingFactory, path: &Path) -> Result<Pixels, String> {
             .CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)
             .map_err(|_| "Windows cannot read this picture (its codec may be missing)".to_string())?;
         let frame = dec.GetFrame(0).map_err(err)?;
-        let turn = orientation_transform(orientation(&frame));
-        let src: IWICBitmapSource = if turn.0 != 0 {
+        let turn = orientation_transform(plume_ui::colour::turn(&dec, &frame));
+        let mut src: IWICBitmapSource = frame.clone().into();
+        // a photo in another colour space (Display P3, Adobe RGB, CMYK…): what is written says nothing of it, so its
+        // colours are brought to the ones every screen expects
+        src = plume_ui::colour::to_srgb(wic, &frame, &src).unwrap_or(src);
+        if turn.0 != 0 {
             let rot = wic.CreateBitmapFlipRotator().map_err(err)?;
-            rot.Initialize(&frame, turn).map_err(err)?;
-            rot.into()
-        } else {
-            frame.into()
-        };
+            rot.Initialize(&src, turn).map_err(err)?;
+            src = rot.into();
+        }
         let bgra = to_bgra(wic, &src)?;
         let (mut w, mut h) = (0u32, 0u32);
         bgra.GetSize(&mut w, &mut h).map_err(err)?;
@@ -449,6 +437,26 @@ mod tests {
         assert_eq!(ico_sizes(8), vec![16]);
         assert_eq!(orientation_transform(6), WICBitmapTransformRotate90);
         assert_eq!(orientation_transform(1).0, 0);
+    }
+
+    /// Photos that say how they are turned come out upright: a TIFF, which Windows gives as it was taken, and an AVIF,
+    /// which it gives already turned. 64 x 32, red on the left, to be turned a quarter to the right.
+    #[test]
+    fn a_turned_photo_comes_out_upright() {
+        com();
+        let wic = factory().unwrap();
+        for name in ["turned.tif", "turned.avif"] {
+            let p = match load(&wic, &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/plume-ui/testdata").join(name)) {
+                Err(_) if name.ends_with("avif") => {
+                    println!("skipped: this PC has no AVIF codec");
+                    continue;
+                }
+                p => p.unwrap(),
+            };
+            let (top, bottom) = (&p.data[..4], &p.data[p.data.len() - 4..]);
+            assert_eq!((p.w, p.h), (32, 64), "{name}");
+            assert!(top[2] > 200 && top[0] < 60 && bottom[0] > 200 && bottom[2] < 60, "{name}: red above blue: {top:?} {bottom:?}");
+        }
     }
 
     #[test]

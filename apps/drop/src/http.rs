@@ -85,17 +85,44 @@ pub fn read_head(r: &mut impl BufRead) -> io::Result<Option<Request>> {
 pub fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        206 => "Partial Content",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Payload Too Large",
+        416 => "Range Not Satisfiable",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "Unknown",
+    }
+}
+
+/// What a "Range" header asks of a file of `len` bytes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Part {
+    /// From this byte up to (not with) that one.
+    Of(u64, u64),
+    /// Nothing usable, or several pieces at once: the whole file is a right answer.
+    Whole,
+    Outside,
+}
+
+pub fn range(header: &str, len: u64) -> Part {
+    let Some((a, b)) = header.trim().strip_prefix("bytes=").and_then(|r| r.split_once('-')) else { return Part::Whole };
+    let (a, b) = (a.trim(), b.trim());
+    match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(from), _) if from >= len => Part::Outside,
+        (Ok(from), Ok(last)) if last >= from => Part::Of(from, last.saturating_add(1).min(len)),
+        (Ok(from), Err(_)) if b.is_empty() => Part::Of(from, len),
+        // the last `n` bytes
+        (Err(_), Ok(n)) if a.is_empty() && n > 0 && len > 0 => Part::Of(len.saturating_sub(n), len),
+        (Err(_), Ok(_)) if a.is_empty() => Part::Outside,
+        _ => Part::Whole,
     }
 }
 
@@ -172,6 +199,24 @@ mod tests {
         let mut c = io::Cursor::new(b"POST / HTTP/1.1\r\nContent-Length: 50\r\n\r\nhello".to_vec());
         let r = read_head(&mut c).unwrap().unwrap();
         assert!(read_body(&mut c, &r, 10).is_none());
+    }
+
+    #[test]
+    fn ranges() {
+        assert_eq!(range("bytes=0-", 10), Part::Of(0, 10));
+        assert_eq!(range("bytes=4-", 10), Part::Of(4, 10));
+        assert_eq!(range("bytes=4-6", 10), Part::Of(4, 7));
+        assert_eq!(range("bytes=4-600", 10), Part::Of(4, 10));
+        assert_eq!(range("bytes=4-18446744073709551615", 10), Part::Of(4, 10));
+        assert_eq!(range("bytes=-3", 10), Part::Of(7, 10));
+        assert_eq!(range("bytes=-30", 10), Part::Of(0, 10));
+        for outside in ["bytes=10-", "bytes=99-100", "bytes=-0"] {
+            assert_eq!(range(outside, 10), Part::Outside, "{outside}");
+        }
+        assert_eq!((range("bytes=0-", 0), range("bytes=-5", 0)), (Part::Outside, Part::Outside));
+        for whole in ["", "bytes", "bytes=", "bytes=-", "bytes=6-4", "bytes=0-1,4-5", "lines=1-2", "bytes=a-b"] {
+            assert_eq!(range(whole, 10), Part::Whole, "{whole}");
+        }
     }
 
     #[test]

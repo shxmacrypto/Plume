@@ -13,11 +13,15 @@ pub struct WinX {
     pub split: Option<Split>,
     pub peek: Option<WebView>,
     pub peek_url: String,
+    /// L'identifiant des protections du coup d'œil ouvert (`hook_tab`), comme celui d'un onglet.
+    pub peek_id: u32,
     /// mode zen (#30) : barre et onglets cachés, ils réapparaissent au survol du haut
     pub zen: bool,
     /// une vidéo est en plein écran ; la fenêtre l'était-elle déjà avant (F11) ?
     pub page_fs: bool,
     pub fs_before: bool,
+    /// zones du message (toast) affiché par-dessus la page ; vide : aucun
+    pub tip: Vec<[f64; 4]>,
 }
 
 /// Écran partagé : `a` à gauche (ou en haut), `b` à droite (ou en bas).
@@ -58,6 +62,18 @@ pub fn parse_combo(s: &str) -> Option<(u32, bool, bool, bool)> {
     (vk != 0).then_some((vk, c, sh, al))
 }
 
+/// Les onglets d'une session qu'une session enregistrée par Plume peut contenir : http(s), fichier local, page de
+/// Plume, page d'extension, page vide. Jamais un partage réseau (`file://serveur/…`) ni un autre schéma.
+pub fn session_tabs_ok(tabs: Vec<Value>) -> Vec<Value> {
+    tabs.into_iter()
+        .filter(|t| {
+            let u = t["u"].as_str().unwrap_or("").trim();
+            let low = u.to_ascii_lowercase();
+            crate::guard::may_open(u, crate::guard::Src::Drop) || low.starts_with("plume://") || low.starts_with("chrome-extension://") || low == "about:blank"
+        })
+        .collect()
+}
+
 pub fn custom_accel(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> {
     KEYS.read().ok()?.iter().find(|k| k.0 == vk && k.1 == ctrl && k.2 == shift && k.3 == alt).map(|k| k.4)
 }
@@ -77,16 +93,45 @@ pub fn data_file(name: &str) -> PathBuf {
     setup::data_dir().join(name)
 }
 
+/// The file `name` of the profile, `def` when there is none (what a damaged or held file means: store.rs).
 pub fn load_json(name: &str, def: Value) -> Value {
-    std::fs::read_to_string(data_file(name)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(def)
+    crate::store::json(&data_file(name)).good().unwrap_or(def)
 }
 
 pub fn save_json(name: &str, v: &Value) {
-    let f = data_file(name);
-    let tmp = f.with_extension("tmp");
-    if std::fs::write(&tmp, v.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, f);
+    crate::store::write(&data_file(name), v.to_string().as_bytes());
+}
+
+/// Keeps `max` sessions: the ones saved by themselves leave first, then the oldest. The newest (first) always stays.
+fn trim_sessions(l: &mut Vec<Value>, max: usize) {
+    while l.len() > max.max(1) {
+        let i = l.iter().skip(1).rposition(|s| s["auto"] == true).map_or(l.len() - 1, |i| i + 1);
+        l.remove(i);
     }
+}
+
+/// The groups of a saved session, with numbers free in `now` (a number may since belong to another group). → the tabs
+/// with their new group (0: its group was not saved), and the groups to add.
+fn renumber_groups(tabs: Vec<Value>, saved: &Value, now: &[Value]) -> (Vec<Value>, Vec<Value>) {
+    let mut next = now.iter().filter_map(|g| g["id"].as_u64()).max().unwrap_or(0);
+    let mut new: Vec<(u64, Value)> = vec![];
+    for g in saved.as_array().into_iter().flatten() {
+        let Some(old) = g["id"].as_u64().filter(|o| *o > 0 && !new.iter().any(|n| n.0 == *o)) else { continue };
+        if tabs.iter().any(|t| t["g"].as_u64() == Some(old)) {
+            next += 1;
+            let mut g = g.clone();
+            g["id"] = json!(next);
+            new.push((old, g));
+        }
+    }
+    let tabs = tabs
+        .into_iter()
+        .map(|mut t| {
+            t["g"] = new.iter().find(|n| Some(n.0) == t["g"].as_u64()).map_or(json!(0), |n| n.1["id"].clone());
+            t
+        })
+        .collect();
+    (tabs, new.into_iter().map(|n| n.1).collect())
 }
 
 /// Boîte de dialogue « Enregistrer » / « Ouvrir » pour un fichier JSON (export / import).
@@ -182,6 +227,29 @@ impl App {
         }
         self.save();
         self.push();
+    }
+
+    /// The space on screen has no tab left: another space of the window that has some takes its place (Main first).
+    /// False: the window has no tab at all.
+    pub fn show_stash(&mut self) -> bool {
+        self.x.stash.retain(|s| !s.1.is_empty());
+        let Some(i) = self.x.stash.iter().position(|s| s.0 == 0).or((!self.x.stash.is_empty()).then_some(0)) else { return false };
+        let (sp, tabs, active) = self.x.stash.remove(i);
+        self.x.space = sp;
+        self.tabs = tabs;
+        self.active = usize::MAX;
+        self.activate(active.min(self.tabs.len() - 1));
+        self.save();
+        true
+    }
+
+    /// Spaces switched off: every tab of a window shows again in it.
+    pub fn spaces_off(&mut self) {
+        for (x, tabs) in std::iter::once((&mut self.x, &mut self.tabs)).chain(self.others.iter_mut().map(|w| (&mut w.x, &mut w.tabs))) {
+            x.space = 0;
+            tabs.extend(x.stash.drain(..).flat_map(|s| s.1));
+        }
+        self.order_pins();
     }
 
     pub fn space_nth(&mut self, n: usize) {
@@ -314,6 +382,13 @@ impl App {
         }
     }
 
+    /// The tab `id` leaves the window: a split screen with it ends.
+    pub fn unsplit_from(&mut self, id: u32) {
+        if self.x.split.is_some_and(|sp| sp.a == id || sp.b == id) {
+            self.unsplit();
+        }
+    }
+
     pub fn unsplit(&mut self) {
         let Some(sp) = self.x.split.take() else { return };
         self.sync_scroll(false);
@@ -364,8 +439,8 @@ impl App {
         if cont > 0 && !private {
             b = b.with_profile_name(format!("plume-c{cont}"));
         }
+        // l'adresse n'est chargée qu'une fois les protections en place (plus bas) : la première page passe par elles
         let built = b
-            .with_url(url)
             .with_bounds(self.peek_rect())
             .with_devtools(true)
             .with_initialization_script_for_main_only(
@@ -388,7 +463,11 @@ impl App {
         if let Ok(v) = built {
             clip_siblings(&v);
             let p3 = self.proxy.clone();
+            // les protections d'un onglet (bloqueur, mode focus, téléchargements de Plume), sous un identifiant à part
+            // comme une fenêtre popup ; les raccourcis restent ceux de la fenêtre
+            let pid = self.next();
             unsafe {
+                let _ = hook_tab(&v, pid, &self.proxy);
                 let _ = hook_accel(&v.controller(), &self.proxy, Who::Win(wid));
                 // la barre du coup d'œil suit le document affiché (redirections, liens suivis dans l'aperçu)
                 let mut tok = 0i64;
@@ -399,7 +478,7 @@ impl App {
                             s.Source(&mut u)?;
                             let u = webview2_com::take_pwstr(u);
                             let _ = p3.send_event(Ev::Do(Box::new(move |app: &mut App| {
-                                if app.focus_win(wid) && app.x.peek.is_some() && app.x.peek_url != u {
+                                if app.focus_win(wid) && app.x.peek.is_some() && app.x.peek_url != u && u != "about:blank" {
                                     app.x.peek_url = u.clone();
                                     app.js(&format!("peekUrl({})", json!(u)));
                                 }
@@ -410,9 +489,11 @@ impl App {
                     &mut tok,
                 );
             }
+            let _ = v.load_url(url);
             let _ = v.focus();
             self.x.peek = Some(v);
             self.x.peek_url = url.to_string();
+            self.x.peek_id = pid;
             self.js(&format!("peekOpen({})", json!(url)));
         }
     }
@@ -479,6 +560,13 @@ impl App {
             .collect()
     }
 
+    /// The tabs of a session being opened again, their groups back with them.
+    fn session_groups(&mut self, tabs: Vec<Value>, saved: &Value) -> Vec<Value> {
+        let (tabs, groups) = renumber_groups(tabs, saved, &self.groups);
+        self.groups.extend(groups);
+        tabs
+    }
+
     pub fn save_session(&mut self, name: &str, tabs: Vec<Value>, auto: bool) {
         if tabs.is_empty() {
             return;
@@ -487,12 +575,12 @@ impl App {
         if auto {
             self.sessions.retain(|s| s["auto"] != true);
         }
-        self.sessions.insert(0, json!({"id": id, "n": name, "t": now_ms(), "auto": auto, "tabs": tabs, "groups": self.groups}));
+        let used: Vec<&Value> =
+            self.groups.iter().filter(|g| tabs.iter().any(|t| t["g"].as_u64().is_some_and(|x| x > 0 && Some(x) == g["id"].as_u64()))).collect();
+        let kept = json!({"id": id, "n": name, "t": now_ms(), "auto": auto, "groups": used, "tabs": tabs});
+        self.sessions.insert(0, kept);
         let max = self.cfg["sessMax"].as_u64().unwrap_or(20) as usize;
-        while self.sessions.len() > max {
-            // les plus anciennes partent d'abord
-            self.sessions.pop();
-        }
+        trim_sessions(&mut self.sessions, max);
         save_json("sessions.json", &json!(self.sessions));
     }
 
@@ -506,6 +594,9 @@ impl App {
             }
             for w in &self.others {
                 tabs.extend(self.session_tabs(&w.tabs));
+                for (_, t, _) in &w.x.stash {
+                    tabs.extend(self.session_tabs(t));
+                }
             }
             let name = crate::i18n::tr("Last session");
             self.save_session(name, tabs, true);
@@ -526,36 +617,54 @@ impl App {
     pub fn load_notes(&mut self) {
         let plain = data_file("notes.json");
         let sealed = data_file("notes.bin");
-        self.notes = if self.vault.exists() {
-            if !self.vault.unlocked() {
-                None
-            } else if let Ok(b) = std::fs::read(&sealed) {
-                self.vault.open(&b).and_then(|p| serde_json::from_slice(&p).ok()).or(Some(json!({})))
-            } else {
-                // notes écrites avant la création du coffre : chiffrées maintenant
-                let v = std::fs::read_to_string(&plain).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
-                if plain.exists() {
-                    self.notes = Some(v.clone());
-                    self.save_notes();
-                    let _ = std::fs::remove_file(&plain);
+        if self.vault.exists() && !self.vault.unlocked() {
+            self.notes = None;
+            return;
+        }
+        let map = |v: Option<Value>| v.filter(Value::is_object).unwrap_or(json!({}));
+        if !self.vault.exists() {
+            self.notes = Some(map(crate::store::json(&plain).good()));
+            return;
+        }
+        let kept = match crate::store::bytes(&sealed) {
+            crate::store::Found::Good(b) => {
+                let v = self.vault.open(&b).and_then(|p| serde_json::from_slice::<Value>(&p).ok());
+                if v.is_none() && !crate::store::set_aside(&sealed) {
+                    self.notes = None; // sealed for another vault and still in place: left alone
+                    return;
                 }
-                Some(v)
+                v
             }
-        } else {
-            Some(std::fs::read_to_string(&plain).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})))
+            crate::store::Found::Held => {
+                self.notes = None;
+                return;
+            }
+            _ => None,
         };
+        // notes written while there was no vault (before it, or since the last one was deleted): sealed now
+        let mut all = map(kept.clone());
+        let clear = crate::store::json(&plain).good();
+        for (k, v) in map(clear.clone()).as_object().into_iter().flatten() {
+            all[k] = v.clone();
+        }
+        self.notes = Some(all);
+        if clear.is_some() && self.save_notes() {
+            let _ = std::fs::remove_file(&plain);
+        }
     }
 
-    fn save_notes(&self) {
-        let Some(n) = &self.notes else { return };
-        if self.vault.exists() {
-            if let Some(b) = self.vault.seal(n.to_string().as_bytes()) {
-                let f = data_file("notes.bin");
-                let _ = std::fs::write(f.with_extension("tmp"), b).and_then(|_| std::fs::rename(f.with_extension("tmp"), &f));
-            }
-        } else {
-            save_json("notes.json", n);
+    pub fn save_notes(&self) -> bool {
+        let Some(n) = &self.notes else { return false };
+        if !self.vault.exists() {
+            return crate::store::write(&data_file("notes.json"), n.to_string().as_bytes());
         }
+        self.vault.seal(n.to_string().as_bytes()).is_some_and(|b| crate::store::write(&data_file("notes.bin"), &b))
+    }
+
+    /// The vault is deleted: the notes sealed with its key go with it (nothing can open them any more).
+    pub fn notes_reset(&mut self) {
+        let _ = std::fs::remove_file(data_file("notes.bin"));
+        self.load_notes();
     }
 
     pub fn has_note(&self, url: &str) -> bool {
@@ -596,19 +705,32 @@ impl App {
                 if sid == 0 {
                     return;
                 }
-                if self.x.space == sid {
-                    self.switch_space(0);
-                }
-                // ses onglets rejoignent l'espace Principal
-                if let Some(i) = self.x.stash.iter().position(|s| s.0 == sid) {
-                    let (_, tabs, _) = self.x.stash.remove(i);
-                    if self.x.space == 0 {
-                        self.tabs.extend(tabs);
-                    } else if let Some(m) = self.x.stash.iter_mut().find(|s| s.0 == 0) {
-                        m.1.extend(tabs);
-                    } else {
-                        self.x.stash.push((0, tabs, 0));
+                // ses onglets rejoignent l'espace Principal, dans chaque fenêtre
+                let me = self.wid;
+                for w in self.others.iter().map(|w| w.wid).chain([me]).collect::<Vec<_>>() {
+                    self.focus_win(w);
+                    if self.x.space == sid {
+                        // (a window with nothing in Main keeps showing these tabs, now in Main)
+                        self.x.space = 0;
+                        if let Some(i) = self.x.stash.iter().position(|s| s.0 == 0) {
+                            self.tabs.extend(self.x.stash.remove(i).1);
+                        }
+                    } else if let Some(i) = self.x.stash.iter().position(|s| s.0 == sid) {
+                        let (_, tabs, _) = self.x.stash.remove(i);
+                        if self.x.space == 0 {
+                            self.tabs.extend(tabs);
+                        } else if let Some(m) = self.x.stash.iter_mut().find(|s| s.0 == 0) {
+                            m.1.extend(tabs);
+                        } else {
+                            self.x.stash.push((0, tabs, 0));
+                        }
                     }
+                    self.order_pins();
+                    self.push();
+                }
+                // favourites kept for that space only would show nowhere
+                for b in self.bookmarks.iter_mut().filter(|b| b["sp"] == sid) {
+                    b["sp"] = json!(0);
                 }
                 self.spaces.retain(|x| x["id"].as_u64() != Some(sid as u64));
                 self.save();
@@ -620,6 +742,7 @@ impl App {
                 if sp != self.x.space
                     && let Some(i) = self.idx(id).filter(|_| self.tabs.len() > 1)
                 {
+                    self.unsplit_from(id);
                     let mut t = self.tabs.remove(i);
                     if let Some(w) = &t.view {
                         let _ = w.set_visible(false);
@@ -698,8 +821,6 @@ impl App {
             "sess-list" => self.js(&format!("SESS({})", json!(self.sessions))),
             "sess-save" => {
                 let g = v["g"].as_u64().unwrap_or(0) as u32;
-                let tabs: Vec<Tab> = vec![];
-                let _ = tabs;
                 let list = if g > 0 {
                     let mine: Vec<&Tab> = self.tabs.iter().filter(|t| t.group == g).collect();
                     mine.iter().map(|t| json!({"u": t.url, "t": t.title, "f": t.fav, "g": t.group, "pin": t.pinned})).collect()
@@ -714,7 +835,11 @@ impl App {
             "sess-open" => {
                 let sid = v["sid"].as_u64();
                 if let Some(sess) = self.sessions.iter().find(|x| x["id"].as_u64() == sid).cloned() {
-                    let tabs = sess["tabs"].as_array().cloned().unwrap_or_default();
+                    // (une session importée avant ce contrôle est déjà enregistrée : vérifiée ici aussi)
+                    let tabs = session_tabs_ok(sess["tabs"].as_array().cloned().unwrap_or_default());
+                    if tabs.is_empty() {
+                        return;
+                    }
                     // les notes enregistrées avec la session reviennent aussi
                     if let Some(n) = self.notes.as_mut() {
                         for t in &tabs {
@@ -729,7 +854,8 @@ impl App {
                         }
                         self.save_notes();
                     }
-                    self.want_window.push(WinReq { url: None, private: false, tab: None, restore: tabs, active: 0, pos: None });
+                    let tabs = self.session_groups(tabs, &sess["groups"]);
+                    self.want_window.push(WinReq { url: None, private: false, tab: None, restore: tabs, active: 0, pos: None, space: self.x.space });
                 }
             }
             "sess-rename" => {
@@ -750,9 +876,8 @@ impl App {
             "sess-export" => {
                 let owner = HWND(self.window.hwnd() as _);
                 if let Some(p) = pick_json(owner, true, "plume-sessions.json") {
-                    let _ =
-                        std::fs::write(p, serde_json::to_string_pretty(&json!({"plume": "sessions", "v": 1, "sessions": self.sessions})).unwrap_or_default());
-                    self.toast("sess-exported");
+                    let text = serde_json::to_string_pretty(&json!({"plume": "sessions", "v": 1, "sessions": self.sessions})).unwrap_or_default();
+                    self.toast(if std::fs::write(p, text).is_ok() { "sess-exported" } else { "file-fail" });
                 }
             }
             "sess-import" => {
@@ -763,6 +888,10 @@ impl App {
                     let mut next = self.sessions.iter().filter_map(|s| s["id"].as_u64()).max().unwrap_or(0);
                     let mut n = 0;
                     for mut x in list.into_iter().filter(|x| x["tabs"].is_array()) {
+                        x["tabs"] = json!(session_tabs_ok(x["tabs"].as_array().cloned().unwrap_or_default()));
+                        if x["tabs"].as_array().is_none_or(|t| t.is_empty()) {
+                            continue;
+                        }
                         next += 1;
                         n += 1;
                         x["id"] = json!(next);
@@ -831,5 +960,68 @@ impl App {
             }
             _ => self.on_page07b(i, c, v, trusted),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sessions_kept_by_hand_outlive_the_automatic_ones() {
+        let mut l: Vec<Value> = [("new", false), ("a", false), ("auto", true), ("b", false), ("c", false)].map(|(n, a)| json!({"n": n, "auto": a})).to_vec();
+        let names = |l: &[Value]| l.iter().map(|s| str_of(&s["n"])).collect::<Vec<_>>();
+        trim_sessions(&mut l, 4);
+        assert_eq!(names(&l), ["new", "a", "b", "c"]);
+        trim_sessions(&mut l, 2);
+        assert_eq!(names(&l), ["new", "a"], "then the oldest");
+        // closing Plume at the limit: the automatic one just made is kept, the oldest leaves
+        let mut l = vec![json!({"n": "last", "auto": true}), json!({"n": "a"}), json!({"n": "b"})];
+        trim_sessions(&mut l, 2);
+        assert_eq!(names(&l), ["last", "a"]);
+    }
+
+    /// A session opened again used to give its tabs to whichever group now had the same number.
+    #[test]
+    fn a_session_brings_its_own_groups_back() {
+        let tabs = vec![json!({"u": "a", "g": 1}), json!({"u": "b", "g": 2}), json!({"u": "c", "g": 0}), json!({"u": "d", "g": 9})];
+        let saved = json!([{"id": 1, "name": "Work", "color": "red"}, {"id": 2, "name": "Home"}, {"id": 5, "name": "unused"}]);
+        let (tabs, groups) = renumber_groups(tabs, &saved, &[json!({"id": 1, "name": "Other"}), json!({"id": 3})]);
+        assert_eq!(tabs.iter().map(|t| t["g"].as_u64().unwrap()).collect::<Vec<_>>(), [4, 5, 0, 0]);
+        assert_eq!(groups, [json!({"id": 4, "name": "Work", "color": "red"}), json!({"id": 5, "name": "Home"})]);
+    }
+
+    /// A session file (imported, or imported before this check and already stored) opens only what a session saved by
+    /// Plume can hold; a person's own local files still open.
+    #[test]
+    fn sessions_hold_only_what_plume_saves() {
+        let t = |u: &str| json!({"u": u, "t": "x"});
+        let list = vec![
+            t("https://example.com/"),
+            t("http://127.0.0.1:8000/x"),
+            t("file:///C:/Users/x/page.html"),
+            t("plume://settings"),
+            t("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html"),
+            t("about:blank"),
+            t("file://attacker.example/share/x.html"),
+            t("file:////attacker.example/share/x.html"),
+            t("\\\\attacker.example\\share\\x.html"),
+            t("javascript:alert(1)"),
+            t("data:text/html,x"),
+            t("ms-settings:privacy"),
+            json!({"t": "no address"}),
+        ];
+        let kept: Vec<String> = session_tabs_ok(list).iter().map(|x| str_of(&x["u"])).collect();
+        assert_eq!(
+            kept,
+            [
+                "https://example.com/",
+                "http://127.0.0.1:8000/x",
+                "file:///C:/Users/x/page.html",
+                "plume://settings",
+                "chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",
+                "about:blank"
+            ]
+        );
     }
 }

@@ -29,7 +29,8 @@ try:
     s = x.state()
     check("it stays in memory while results are shown", s["index_ready"] and not s["index_asleep"], (s["index_ready"], s["index_asleep"]))
     # back to the folder: it goes to sleep again, and the folder view does not care
-    x.editkey(VK["ESC"])
+    # (the field may have closed: another window of this PC took the keyboard meanwhile)
+    x.editkey(VK["ESC"]) if x.state()["edit"] else x.key(VK["ESC"])
     s = x.wait(lambda s: s["index_asleep"], timeout=10, what="asleep again")
     check("back in the folder, it sleeps again", s["loc"] == d and s["rows"] == 11, (s["loc"], s["rows"]))
 finally:

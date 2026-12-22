@@ -3,7 +3,7 @@
 
 use crate::engine::{
     doc::{TextAlign, TextL},
-    render::TextRaster,
+    render::{MAX_GLYPHS, TextRaster},
     textfx::Glyphs,
 };
 use windows::{
@@ -127,8 +127,13 @@ impl TextRaster for DwText {
             // room for letters reaching past the box (tall capitals with a tight line height, italics)
             let over = o.left.max(o.top).max(o.right).max(o.bottom).max(0.0).ceil() as u32;
             let pad = pad + over + 2;
-            let gw = (width.ceil() as u32 + 2 * pad).clamp(1, 16384);
-            let gh = (m.height.ceil().max(1.0) as u32 + 2 * pad).clamp(1, 16384);
+            let gw = width.ceil().max(0.0) as u64 + 2 * pad as u64;
+            let gh = m.height.ceil().max(1.0) as u64 + 2 * pad as u64;
+            // more than one bitmap holds: none rather than letters cut off (the renderer asks again, smaller)
+            if gw > MAX_GLYPHS as u64 || gh > MAX_GLYPHS as u64 {
+                return None;
+            }
+            let (gw, gh) = (gw.max(1) as u32, gh.max(1) as u32);
             let bmp = self.wic.CreateBitmap(gw, gh, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad).ok()?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
@@ -190,5 +195,25 @@ mod tests {
         let ink = (0..img.h).flat_map(|y| (0..120).map(move |x| (x, y))).filter(|(x, y)| img.get(*x, *y)[3] > 200).count();
         assert!(ink > 500, "{ink}");
         assert_eq!(img.get(390, 190)[3], 0);
+    }
+
+    /// T4: a text wider than the largest bitmap Windows draws in one piece (16 384 pixels) is drawn whole, its last
+    /// letters included, and a normal text is drawn as before.
+    #[test]
+    fn text_wider_than_the_largest_bitmap_is_drawn_whole() {
+        use crate::engine::{doc::TextAlign, img::IRect};
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let w = 20_000.0;
+        let t = TextL { text: "MM".into(), size: 200.0, color: Rgba::BLACK, align: TextAlign::Right, ..TextL::default() };
+        let r = Renderer::new(Box::new(DwText::new().unwrap()));
+        let h = r.measure(&t, w);
+        let mut d = Doc::new(20_000, 400);
+        d.layers.push(Layer::new(1, "t", Xf::new(w / 2.0, 200.0, w, h), Kind::Text(t)));
+        // the letters, at the right end of the box
+        let b = r.render(&d, 1.0, IRect::new(19_400, 0, 600, 400));
+        let ink = b.px.iter().filter(|p| p[3] > 0.5).count();
+        assert!(ink > 2_000, "{ink}");
     }
 }

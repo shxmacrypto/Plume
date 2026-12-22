@@ -9,11 +9,12 @@
 use crate::{
     i18n::fill,
     news::{self, VideoError},
+    pages::tr,
     screen::rounded,
     ui::{Hub, Id, SUITE_LOGO},
     video::Player,
 };
-use plume_ui::{Align, Button, Canvas, Color, Cx, Event, Font, PaintCx, Rect, icons, m, rect};
+use plume_ui::{Align, Button, Canvas, Color, Cx, Event, Font, PaintCx, Rect, Role, icons, parts::TITLE_H, rect};
 use std::{
     path::PathBuf,
     sync::{
@@ -672,6 +673,9 @@ impl Hub {
         let (w, h) = (text_w + 36.0 + icon_w, (text_h + 20.0).max(40.0) + bar);
         let r = rect((q.x + (q.w - w) / 2.0).round(), (q.y + (q.h - h) / 2.0).round(), w.round(), h.round());
         let hot = button && self.hover == Some(Id::VideoPlay);
+        if button {
+            c.note(r, Role::Button, text, self.st(&Id::VideoPlay), &Id::VideoPlay);
+        }
         let (bg, ink) = match (button, hot) {
             (true, true) => (t.accent.mix(Color::hex(0xffffff), 0.12), Color::hex(0xffffff)),
             (true, false) => (t.accent, Color::hex(0xffffff)),
@@ -721,7 +725,15 @@ impl Hub {
         let (volume, muted) = self.video_sound;
         let dragging = v.drag;
         let y = q.bottom() - 42.0;
+        let s = self.s;
         let button = |hub: &mut Hub, c: &mut Canvas, r: Rect, id: Id, icon: &icons::Icon, fill: bool| {
+            let name = match id {
+                Id::VideoPlay if playing => tr("Pause"),
+                Id::VideoPlay => s.video_play,
+                Id::VideoMute => tr("Sound"),
+                _ => tr("Large view"),
+            };
+            c.note_tip(r, Role::Button, name, hub.st(&id), &id);
             if hub.hover == Some(id) {
                 c.fill_round(r, r.h / 2.0, white.fade(0.16));
             }
@@ -782,7 +794,7 @@ impl Hub {
 
     /// The large view: the video fills the window under its title bar, on black, with the same controls.
     pub fn paint_video_large(&mut self, c: &mut Canvas, cx: &PaintCx) {
-        let q = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H).max(1.0));
+        let q = rect(0.0, TITLE_H, cx.w, (cx.h - TITLE_H).max(1.0));
         self.view = q;
         c.fill(q, Color::hex(0x000000));
         self.paint_video_picture(c, q);

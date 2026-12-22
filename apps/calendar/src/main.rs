@@ -2,7 +2,7 @@
 // reminders near the clock, several local calendars, .ics import and export, and subscriptions to published
 // calendars (the only thing that goes online).
 //
-//   plume-calendar.exe [file.ics | webcal://…]   the window (and imports the file or subscribes)
+//   plume-calendar.exe [file.ics | webcal://…]   the window (imports the file, or offers to subscribe)
 //   plume-calendar.exe --background             no window, only the icon near the clock (start with Windows)
 //   plume-calendar.exe --unregister             no more start with Windows, and the running one quits (uninstall)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -33,7 +33,7 @@ use windows::Win32::{
     System::Ole::OleInitialize,
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
+        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMECHANGE},
     },
 };
 
@@ -123,6 +123,7 @@ fn main() {
     if background {
         sys::show(hwnd, false);
     }
+    let trouble = win.with(|h, _| ui::with_app(h).map(|app| app.trouble.clone())).flatten().unwrap_or_default();
     // the icon near the clock (not during tests unless asked)
     let tray = win
         .with(|h, _| {
@@ -159,6 +160,27 @@ fn main() {
             WM_CLOSE if keep.get() && !q.get() => {
                 sys::show(hwnd, false);
                 Some(LRESULT(0))
+            }
+            // something is not on the disk: a last try, then the person decides
+            WM_CLOSE if trouble.get() => {
+                sender.send(|h, cx| {
+                    if let Some(app) = ui::with_app(h) {
+                        app.quit_unsaved(cx);
+                    }
+                });
+                Some(LRESULT(0))
+            }
+            // the clock was set, or the PC moved to another time zone
+            WM_TIMECHANGE => {
+                tz::forget_local();
+                sender.send(|h, cx| {
+                    if let Some(app) = ui::with_app(h) {
+                        app.store.touch();
+                        app.check_reminders(cx);
+                        cx.repaint();
+                    }
+                });
+                None
             }
             sys::WM_TRAY => {
                 match lp.0 as u32 {

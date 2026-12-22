@@ -11,7 +11,7 @@
 //!   {"cmd":"leave"}                              the mouse leaves the window (no hover left in a screenshot)
 //!   {"cmd":"env","key":"PLUME_TEST_FOLDER","value":"…"}   what the next folder dialog answers
 //!   {"cmd":"wait","timeout":30}                  waits until no backup runs or waits (and no restore)
-//!   {"cmd":"schedules"}                          checks the schedules now
+//!   {"cmd":"schedules","read":true}              checks the schedules now (read false: as when nobody looks at the window)
 //!   {"cmd":"devices"}                            as if a drive was plugged in
 //!   {"cmd":"quit"}                               quits for good (as "Quit" in the icon's menu)
 
@@ -97,7 +97,7 @@ fn run(sender: &Sender, line: &str) -> String {
             let start = Instant::now();
             loop {
                 // a repaint in between, so the hits follow what changed
-                let busy = on_ui(sender, |app, _| json!(app.running.is_some() || !app.queue.is_empty() || app.restoring));
+                let busy = on_ui(sender, |app, _| json!(app.running.is_some() || !app.queue.is_empty() || app.restoring.is_some()));
                 if busy == json!(false) {
                     break json!({ "ok": true, "secs": start.elapsed().as_secs_f64() });
                 }
@@ -152,7 +152,7 @@ fn run(sender: &Sender, line: &str) -> String {
                 json!({ "ok": true })
             }
             "schedules" => {
-                app.check_schedules();
+                app.check_schedules(cmd["read"].as_bool().unwrap_or(true));
                 json!({ "ok": true })
             }
             "devices" => {
@@ -200,6 +200,7 @@ fn state(app: &mut App) -> Value {
                 "skip_temp": p.skip_temp,
                 "verify": p.verify,
                 "paused": p.paused,
+                "make_room": p.make_room,
                 "present": app.present.get(&p.id),
                 "busy": app.busy(p.id),
                 "last_ok": st.last_ok,
@@ -233,9 +234,20 @@ fn state(app: &mut App) -> Value {
             "path": app.path,
             "rows": app.rows.iter().map(|e| json!({ "name": e.name, "dir": e.dir, "size": e.size })).collect::<Vec<_>>(),
             "sel": app.sel,
+            "restoring": app.restoring.as_ref().map(|r| json!({ "done": r.prog.done, "total": r.prog.total })),
+            "list": app.list.as_ref().map(|l| json!({
+                "query": l.query,
+                "busy": l.busy,
+                "items": l.items.iter().map(|f| json!({ "rel": f.rel, "change": f.change.map(|c| format!("{c:?}")), "size": f.size, "snap": f.snap })).collect::<Vec<_>>(),
+            })),
+            "history": app.history,
+            "from": app.from().map(|s| s.stamp.clone()),
             // where "Restore to its place" would put the selection (shown under the list before the click)
             "place": app.restore_place(),
         },
+        "states": (0..app.store.plans.len()).map(|i| format!("{:?}", app.plan_state(i, crate::engine::now()))).collect::<Vec<_>>(),
+        "errors_open": app.errors_of.is_some(),
+        "menu": app.menu.map(|m| format!("{:?}", m.kind)),
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
         "autostart": app.autostart,
         "settings": { "lang": app.set.lang, "theme": app.set.theme, "background": app.set.background, "notify_ok": app.set.notify_ok, "notify_fail": app.set.notify_fail },
@@ -244,6 +256,7 @@ fn state(app: &mut App) -> Value {
         "dark": app.theme.dark,
         "tip": app.tray_text(),
         "log": app.log,
+        "awake": plume_ui::awake::held().0,
         "hwnd": app.win.hwnd.0 as isize,
     })
 }

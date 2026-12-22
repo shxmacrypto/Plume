@@ -2,6 +2,8 @@
 //! avec son application. Tout passe par les API du shell, pour se comporter comme l'Explorateur.
 
 pub mod archive;
+pub mod backups;
+pub mod clip_image;
 pub mod dnd;
 pub mod hotkey;
 pub mod icons;
@@ -11,6 +13,7 @@ pub mod ops;
 pub mod places;
 pub mod sftp;
 pub mod undo;
+pub mod work;
 /// Les boîtes de dialogue de Windows (où enregistrer, quel dossier, quels fichiers) : celles du kit commun.
 pub use crate::ui::dialogs;
 
@@ -26,6 +29,24 @@ use windows::{
     },
     core::{Interface, PCWSTR, w},
 };
+
+/// Un programme de ce numéro tourne-t-il ? Dans le doute, oui.
+pub fn running(pid: u32) -> bool {
+    use windows::Win32::{
+        Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0},
+        System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+    };
+    unsafe {
+        match OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            Ok(h) => {
+                let over = WaitForSingleObject(h, 0) == WAIT_OBJECT_0;
+                let _ = CloseHandle(h);
+                !over
+            }
+            Err(e) => e.code() != ERROR_INVALID_PARAMETER.to_hresult(),
+        }
+    }
+}
 
 /// Chaîne UTF-16 terminée par zéro, pour un chemin.
 pub fn wide(p: &Path) -> Vec<u16> {

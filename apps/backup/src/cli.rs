@@ -127,13 +127,7 @@ pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool),
         Err(f) => return Err(fail_text(&f)),
     }
     let base = engine::safe_name(&plan.name);
-    let mut folder = base.clone();
-    let mut n = 2;
-    while store.plans.iter().any(|p| p.folder.eq_ignore_ascii_case(&folder)) {
-        folder = format!("{base} ({n})");
-        n += 1;
-    }
-    plan.folder = folder;
+    plan.folder = engine::free_folder(&plan.dest, &base, &plan.sources, &engine::machine(), |f| store.plans.iter().any(|p| p.folder.eq_ignore_ascii_case(f)));
     plan.dest_serial = sys::serial_of(&plan.dest);
     let id = plan.id;
     store.plans.push(plan);
@@ -151,10 +145,15 @@ pub fn runnable(store: &Store, name: &str) -> Result<Plan, String> {
     Ok(plan.clone())
 }
 
-/// Runs a plan once, here, and returns how it went (nothing saved).
-pub fn run_once(plan: &Plan, now: u64) -> Result<Report, Fail> {
+/// Runs a plan once, here, and returns how it went (nothing saved). A folder another PC owns there is left to it:
+/// the plan gets one of its own (`engine::own_folder`), put into `plan.folder` for the caller to save.
+pub fn run_once(plan: &mut Plan, now: u64, others: &[String]) -> Result<Report, Fail> {
     let dest = sys::resolve(&plan.dest, plan.dest_serial).ok_or(Fail::DestMissing)?;
+    if let Some(folder) = engine::own_folder(plan, &dest, &engine::machine(), others) {
+        plan.folder = folder;
+    }
     let stop = AtomicBool::new(false);
+    let _awake = plume_ui::awake::pc("Plume Backup");
     engine::run(plan, &dest, &sys::stamp(now), now, &stop, &mut |_| {})
 }
 
@@ -259,12 +258,15 @@ fn here(cli: &Cli) -> Result<String, String> {
             Ok(ensure_text(changed))
         }
         Cli::Run(name) => {
-            let plan = runnable(&Store::load(), name)?;
+            let store = Store::load();
+            let mut plan = runnable(&store, name)?;
+            let others: Vec<String> = store.plans.iter().filter(|p| p.id != plan.id).map(|p| p.folder.clone()).collect();
             let now = engine::now();
-            let result = run_once(&plan, now);
-            // read again: the file may have changed during the run; only this plan's state is written
+            let result = run_once(&mut plan, now, &others);
+            // read again: the file may have changed during the run; only this plan's state (and folder) is written
             let mut store = Store::load();
-            if store.plan(plan.id).is_some() {
+            if let Some(p) = store.plans.iter_mut().find(|p| p.id == plan.id) {
+                p.folder = plan.folder.clone();
                 record(&mut store, plan.id, now, &result);
                 store.save();
             }
@@ -369,10 +371,10 @@ mod tests {
         }
         let mut store = Store::default();
         ensure(&mut store, &Ensure { name: "P".into(), source: src, dest: d.join("Backups"), keep: None }, 1).unwrap();
-        let plan = runnable(&store, "P").unwrap();
+        let mut plan = runnable(&store, "P").unwrap();
         let now = engine::now();
-        run_once(&plan, now).unwrap();
-        let r = run_once(&plan, now + 1).unwrap();
+        run_once(&mut plan, now, &[]).unwrap();
+        let r = run_once(&mut plan, now + 1, &[]).unwrap();
         let numbers: Vec<u64> = report_text(&r).split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
         assert_eq!(numbers, vec![3, 0, 3, 0], "files, copied, unchanged, errors: {}", report_text(&r));
         let _ = std::fs::remove_dir_all(&d);
@@ -454,9 +456,9 @@ mod tests {
         let e = Ensure { name: "Plume Boost settings".into(), source: src.clone(), dest: d.join("Backups"), keep: None };
         let (id, _) = ensure(&mut store, &e, 11).unwrap();
         assert!(runnable(&store, "nope").is_err());
-        let plan = runnable(&store, "plume boost SETTINGS").unwrap();
+        let mut plan = runnable(&store, "plume boost SETTINGS").unwrap();
         let now = engine::now();
-        let r = run_once(&plan, now);
+        let r = run_once(&mut plan, now, &[]);
         let rep = r.clone().unwrap();
         assert_eq!((rep.files, rep.copied), (1, 1));
         record(&mut store, id, now, &r);
@@ -465,7 +467,7 @@ mod tests {
         assert_eq!(snaps.len(), 1, "one dated version at the destination");
         // a run whose destination vanished fails with a message, recorded as such
         std::fs::remove_dir_all(d.join("Backups")).unwrap();
-        let r = run_once(&plan, now + 1);
+        let r = run_once(&mut plan, now + 1, &[]);
         assert_eq!(r, Err(Fail::DestMissing));
         record(&mut store, id, now + 1, &r);
         assert!(!store.state(id).last.unwrap().ok);

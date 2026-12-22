@@ -6,7 +6,7 @@
 
 use super::{Backend, Fail, Hive, Plan, Raw, Res, Val};
 use crate::gpu::{Card, Driver, StressProgress, StressResult, Telemetry, Tuning, Vendor};
-use std::sync::{Mutex, atomic::AtomicBool};
+use std::sync::{Mutex, OnceLock, atomic::AtomicBool};
 use windows::{
     Win32::{
         Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HLOCAL, LocalFree, WIN32_ERROR},
@@ -75,11 +75,87 @@ fn hres(e: windows::core::Error) -> Fail {
     if e.code() == ERROR_ACCESS_DENIED.to_hresult() { Fail::NeedsAdmin } else { Fail::Other(e.message()) }
 }
 
+/// The registry of the account this run works for, when Plume Boost was started as administrator with another
+/// account's password (see [`adopt_user`]): `HKEY_USERS\<SID>`, opened once. Not set: HKEY_CURRENT_USER.
+static USER_ROOT: OnceLock<usize> = OnceLock::new();
+
 fn root(h: Hive) -> HKEY {
     match h {
-        Hive::User => HKEY_CURRENT_USER,
+        Hive::User => USER_ROOT.get().map_or(HKEY_CURRENT_USER, |k| HKEY(*k as *mut _)),
         Hive::Machine => HKEY_LOCAL_MACHINE,
     }
+}
+
+/// This run works for another account than its own (see [`adopt_user`]).
+pub fn for_other_user() -> bool {
+    USER_ROOT.get().is_some()
+}
+
+/// An account's SID in the strict form Windows writes for user accounts: "S-1-5-" then 1 to 15 numbers of 32 bits,
+/// nothing else.
+pub fn valid_sid(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("S-1-5-") else { return false };
+    let parts: Vec<&str> = rest.split('-').collect();
+    (1..=15).contains(&parts.len()) && parts.iter().all(|p| (1..=10).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u32>().is_ok())
+}
+
+/// The account this process runs as, "S-1-5-…" (None: not readable).
+pub fn own_sid() -> Option<String> {
+    use windows::Win32::Security::{GetSidIdentifierAuthority, GetSidSubAuthority, GetSidSubAuthorityCount, IsValidSid, TOKEN_USER, TokenUser};
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut buf = vec![0u64; 64];
+        let mut len = 0u32;
+        let ok = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut _), (buf.len() * 8) as u32, &mut len).is_ok();
+        let _ = CloseHandle(token);
+        if !ok {
+            return None;
+        }
+        let sid = (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid;
+        if !IsValidSid(sid).as_bool() {
+            return None;
+        }
+        let auth = (*GetSidIdentifierAuthority(sid)).Value.iter().fold(0u64, |a, b| a << 8 | *b as u64);
+        let n = *GetSidSubAuthorityCount(sid) as u32;
+        let subs: Vec<String> = (0..n).map(|i| (*GetSidSubAuthority(sid, i)).to_string()).collect();
+        Some(format!("S-1-{auth}-{}", subs.join("-")))
+    }
+}
+
+/// Where another account keeps Plume Boost's data: its profile folder + AppData\Local\Plume\Boost.
+pub fn profile_data_dir(profile: &str) -> std::path::PathBuf {
+    std::path::Path::new(profile).join("AppData").join("Local").join("Plume").join("Boost")
+}
+
+/// Plume Boost started as administrator for the account `sid` (`--user`, given by the copy that asked for the
+/// rights). Ok(None): the same account, nothing to do. Ok(Some(folder)): Windows gave another account's rights (its
+/// password was typed in the UAC prompt); from now on this account's registry is `HKEY_USERS\<sid>` and its data
+/// folder is the one returned, found from its profile in HKLM's ProfileList. Err: the SID is not well formed, or that
+/// account's profile or loaded registry can't be found: nothing may be changed.
+pub fn adopt_user(sid: &str) -> Result<Option<std::path::PathBuf>, ()> {
+    use windows::Win32::System::Registry::{HKEY_USERS, KEY_ALL_ACCESS, RegOpenKeyExW};
+    if !valid_sid(sid) {
+        return Err(());
+    }
+    if own_sid().ok_or(())?.eq_ignore_ascii_case(sid) {
+        return Ok(None);
+    }
+    let profile = match read_value(Hive::Machine, &format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}"), "ProfileImagePath") {
+        Some(Val::Sz(p)) if std::path::Path::new(&p).is_absolute() && std::path::Path::new(&p).is_dir() => p,
+        _ => return Err(()),
+    };
+    let mut key = HKEY::default();
+    if unsafe { RegOpenKeyExW(HKEY_USERS, &HSTRING::from(sid), None, KEY_ALL_ACCESS, &mut key) } != ERROR_SUCCESS {
+        return Err(());
+    }
+    if USER_ROOT.set(key.0 as usize).is_err() {
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        return Err(());
+    }
+    Ok(Some(profile_data_dir(&profile)))
 }
 
 pub fn parse_guid(s: &str) -> Option<GUID> {
@@ -305,19 +381,13 @@ impl Backend for Real {
             Some(String::from_utf16_lossy(&w))
         }
     }
-    fn duplicate_plan(&self, source: &str) -> Res<String> {
+    fn duplicate_plan(&self, source: &str, to: &str) -> Res {
         may_write()?;
         let src = parse_guid(source).ok_or(Fail::Missing)?;
-        unsafe {
-            let mut p: *mut GUID = std::ptr::null_mut();
-            win(PowerDuplicateScheme(None, &src, &mut p))?;
-            if p.is_null() {
-                return Err(Fail::Other("Windows gave no new plan".into()));
-            }
-            let s = show_guid(&*p);
-            let _ = LocalFree(Some(HLOCAL(p as *mut _)));
-            Ok(s)
-        }
+        // (given a GUID, Windows makes the copy with that one and allocates nothing)
+        let mut dest = parse_guid(to).ok_or(Fail::Missing)?;
+        let mut p: *mut GUID = &mut dest;
+        win(unsafe { PowerDuplicateScheme(None, &src, &mut p) })
     }
     fn delete_plan(&self, guid: &str) -> Res {
         may_write()?;
@@ -487,27 +557,66 @@ impl Backend for Real {
             _ => 0,
         }
     }
-    fn driver_resets_since(&self, since: u64) -> u32 {
-        use windows::Win32::System::EventLog::{EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath};
-        let q = format!("*[System[Provider[@Name='Display'] and (EventID=4101) and TimeCreated[@SystemTime>='{}']]]", iso_utc(since));
-        unsafe {
-            let Ok(h) = EvtQuery(None, &HSTRING::from("System"), &HSTRING::from(q), EvtQueryChannelPath.0) else { return 0 };
-            let mut n = 0u32;
-            loop {
-                let mut evs = [0isize; 16];
-                let mut got = 0u32;
-                if EvtNext(h, &mut evs, 0, 0, &mut got).is_err() || got == 0 {
-                    break;
-                }
-                for e in evs.iter().take(got as usize) {
-                    let _ = EvtClose(EVT_HANDLE(*e));
-                }
-                n += got;
-            }
-            let _ = EvtClose(h);
-            n
-        }
+    fn rates(&self) -> crate::slower::Rates {
+        static MEMORY: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+        crate::slower::read(*MEMORY.get_or_init(crate::slower::memory))
     }
+    fn boot_id(&self) -> u32 {
+        // KUSER_SHARED_DATA.BootId (ntddk.h): a page every process can read, at the same address in every Windows 10
+        // and 11
+        unsafe { std::ptr::read_volatile(0x7FFE_02C4 as *const u32) }
+    }
+    fn uptime(&self) -> u64 {
+        unsafe { windows::Win32::System::SystemInformation::GetTickCount64() / 1000 }
+    }
+    fn last_alive(&self, before: u64) -> u64 {
+        // (newest first)
+        let q = format!("*[System[TimeCreated[@SystemTime<'{}']]]", iso_utc(before));
+        system_events(&q, true, 1).first().copied().unwrap_or(0)
+    }
+    fn driver_resets(&self, from: u64, to: u64) -> u32 {
+        let q = format!(
+            "*[System[Provider[@Name='Display'] and (EventID=4101) and TimeCreated[@SystemTime>='{}' and @SystemTime<='{}']]]",
+            iso_utc(from),
+            iso_utc(to)
+        );
+        system_events(&q, false, 100).len() as u32
+    }
+}
+
+/// When the events of Windows' System log that match were written (seconds since 1970; 0 when Windows doesn't say),
+/// `max` at most.
+fn system_events(query: &str, newest_first: bool, max: usize) -> Vec<u64> {
+    use windows::Win32::System::EventLog::{
+        EVT_HANDLE, EVT_VARIANT, EvtClose, EvtCreateRenderContext, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender,
+        EvtRenderContextValues, EvtRenderEventValues,
+    };
+    let mut out = Vec::new();
+    unsafe {
+        let flags = EvtQueryChannelPath.0 | if newest_first { EvtQueryReverseDirection.0 } else { 0 };
+        let Ok(h) = EvtQuery(None, &HSTRING::from("System"), &HSTRING::from(query), flags) else { return out };
+        let path = HSTRING::from("Event/System/TimeCreated/@SystemTime");
+        let ctx = EvtCreateRenderContext(Some(&[windows::core::PCWSTR(path.as_ptr())]), EvtRenderContextValues.0).ok();
+        while out.len() < max {
+            let mut evs = [0isize; 1];
+            let mut got = 0u32;
+            if EvtNext(h, &mut evs, 0, 0, &mut got).is_err() || got == 0 {
+                break;
+            }
+            let e = EVT_HANDLE(evs[0]);
+            let mut v = [EVT_VARIANT::default(); 4];
+            let (mut used, mut n) = (0u32, 0u32);
+            let ok = EvtRender(ctx, e, EvtRenderEventValues.0, size_of_val(&v) as u32, Some(v.as_mut_ptr() as *mut _), &mut used, &mut n).is_ok();
+            // (a FILETIME)
+            out.push(if ok && n == 1 && v[0].Type == 17 { filetime_to_unix(v[0].Anonymous.FileTimeVal) } else { 0 });
+            let _ = EvtClose(e);
+        }
+        if let Some(c) = ctx {
+            let _ = EvtClose(c);
+        }
+        let _ = EvtClose(h);
+    }
+    out
 }
 
 // ── snapshots, graphics cards and the crash guard's sensors ──────────────────────────────────────────────────────
@@ -661,6 +770,32 @@ pub fn filetime_to_unix(ft: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn account_sids_are_strict() {
+        for ok in ["S-1-5-18", "S-1-5-21-1004336348-1177238915-682003330-1001"] {
+            assert!(super::valid_sid(ok), "{ok}");
+        }
+        for bad in ["", "S-1-5-", "S-1-1-0", "S-1-5-21-", "S-1-5--1", "S-1-5-21-x", "S-1-5-21-4294967296", "S-1-5-21-1\\..\\x", "s-1-5-21-1", "S-1-5-21-1 "] {
+            assert!(!super::valid_sid(bad), "{bad}");
+        }
+        assert!(!super::valid_sid(&format!("S-1-5{}", "-1".repeat(16))));
+        let me = super::own_sid().expect("this account's SID");
+        assert!(super::valid_sid(&me), "{me}");
+        assert_eq!(super::profile_data_dir(r"C:\Users\someone"), std::path::PathBuf::from(r"C:\Users\someone\AppData\Local\Plume\Boost"));
+    }
+
+    /// Read only: what the crash guard looks at, on this PC.
+    #[test]
+    fn the_guards_sensors() {
+        use crate::backend::Backend;
+        let r = super::Real::new();
+        let now = crate::engine::now();
+        assert!(r.uptime() > 0 && r.boot_id() == r.boot_id());
+        let alive = r.last_alive(now + 60);
+        assert!(alive == 0 || (alive <= now + 60 && alive > now - 30 * 86_400), "{alive}");
+        assert_eq!(r.driver_resets(now + 1000, now + 2000), 0);
+    }
+
     #[test]
     fn event_log_times() {
         assert_eq!(super::iso_utc(0), "1970-01-01T00:00:00.000Z");

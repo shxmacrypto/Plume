@@ -8,7 +8,11 @@ use crate::{
     library::{self, Item, Progress},
     settings::{self, Pin},
 };
-use plume_ui::{Align, Canvas, Color, Cx, EditStyle, Font, Pt, Rect, Window, icons, rect};
+use plume_ui::{
+    Align, Canvas, Color, Cx, EditStyle, Font, Pt, Window, icons,
+    parts::{BTN_H, NAV_H},
+    rect,
+};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -17,8 +21,8 @@ use std::{
 };
 
 /// Height of a pin's row in the sidebar, and the step between rows.
-pub const PIN_H: f32 = 40.0;
-pub const PIN_STEP: f32 = 42.0;
+pub const PIN_H: f32 = NAV_H;
+pub const PIN_STEP: f32 = NAV_H + 4.0;
 
 /// Which items of a pinned folder show, newest first, with the date each one is sorted by.
 pub fn pin_order(items: &[Item], pin: &Pin, favorite: impl Fn(&Path) -> bool, local: impl Fn(i64) -> i64) -> Vec<(usize, i64)> {
@@ -153,6 +157,7 @@ impl App {
         let Some(pin) = self.current_pin().cloned() else { return };
         let key = Self::pin_key(&pin);
         self.extra = self.pin_cache.get(&key).cloned().unwrap_or_default();
+        self.words.clear();
         if let Some(p) = &self.pin_scanning {
             p.stop.store(true, Ordering::Relaxed);
         }
@@ -179,6 +184,7 @@ impl App {
                 app.pin_cache.insert(key.clone(), items.clone());
                 if app.current_pin().is_some_and(|p| Self::pin_key(p) == key) {
                     app.extra = items;
+                    app.words.clear();
                     app.refresh_list();
                     app.note(format!("pin scan: {} items", app.extra.len()));
                 }
@@ -205,7 +211,7 @@ impl App {
             y += 24.0;
         }
         // at most what fits above the library; the rest scrolls with the wheel
-        let room = ((bottom - y - PIN_STEP - 8.0) / PIN_STEP).floor().max(2.0) as usize;
+        let room = ((bottom - y - 8.0) / PIN_STEP).floor().max(2.0) as usize;
         let shown = n.min(room);
         let area = rect(0.0, y, SIDEBAR_W, shown as f32 * PIN_STEP);
         self.pins_area = area;
@@ -215,38 +221,26 @@ impl App {
             Some(Drag::Pin { i, moved: true, .. }) => Some(*i),
             _ => None,
         };
-        let dropping = matches!(&self.drag, Some(Drag::Card { moved: true, .. })) && self.mouse.x < SIDEBAR_W;
         c.clip(area);
         for i in 0..n {
-            let r = rect(12.0, area.y + i as f32 * PIN_STEP - self.pin_scroll, SIDEBAR_W - 24.0, PIN_H);
+            let r = rect(10.0, area.y + i as f32 * PIN_STEP - self.pin_scroll, SIDEBAR_W - 20.0, PIN_H);
             if r.bottom() < area.y || r.y > area.bottom() {
                 continue;
             }
             let pin = self.set.pins[i].clone();
             let hit = Hit::Pin(i);
             let on = matches!(&self.page, Page::Pin(q) if settings::same(q, &pin.path));
+            let renaming = self.renaming.as_ref().is_some_and(|q| settings::same(q, &pin.path));
             if dragging == Some(i) {
                 c.fill_round(r, 10.0, p.fill);
-            } else if on {
-                c.fill_round(r, 10.0, p.accent.fade(0.16));
-            } else if self.hovered(&hit) {
-                c.fill_round(r, 10.0, p.hover);
             }
-            let renaming = self.renaming.as_ref().is_some_and(|q| settings::same(q, &pin.path));
-            c.icon(&icons::FOLDER, rect(r.x + 12.0, r.y + 12.0, 16.0, 16.0), if on { p.ink } else { p.t2 });
+            let label = if renaming { String::new() } else { pin.label() };
+            c.nav(r, &icons::FOLDER, &label, "", self.st(&hit).on(on), &hit);
             if renaming {
-                let f = rect(r.x + 36.0, r.y + 6.0, r.w - 42.0, r.h - 12.0);
+                let f = rect(r.x + 36.0, r.y + 4.0, r.w - 42.0, r.h - 8.0);
                 c.fill_round(f, 8.0, p.solid);
                 c.stroke_round(f, 8.0, p.accent, 1.5);
                 self.rename_rect = Some(f.inset_xy(8.0, 3.0));
-            } else {
-                c.text(
-                    &pin.label(),
-                    rect(r.x + 40.0, r.y, r.w - 48.0, r.h),
-                    if on { Font::BodyBold } else { Font::Body },
-                    if on { p.t1 } else { p.t2 },
-                    Align::Left,
-                );
             }
             let vis = r.intersect(&area);
             if !vis.is_empty() {
@@ -260,24 +254,21 @@ impl App {
             let ly = area.y + to as f32 * PIN_STEP - self.pin_scroll - 1.0;
             c.fill_round(rect(18.0, ly.clamp(area.y - 2.0, area.bottom()), SIDEBAR_W - 36.0, 3.0), 1.5, p.accent);
         }
-        y = area.bottom() + if n > 0 { 2.0 } else { 0.0 };
-        let add = rect(12.0, y, SIDEBAR_W - 24.0, 36.0);
+        area.bottom()
+    }
+
+    /// "Pin a folder", which also takes a folder card dropped on it.
+    pub fn paint_pin_add(&mut self, c: &mut Canvas, y: f32) {
+        let p = self.pal.clone();
+        let dropping = matches!(&self.drag, Some(Drag::Card { moved: true, .. })) && self.mouse.x < SIDEBAR_W;
+        let add = rect(10.0, y, SIDEBAR_W - 20.0, PIN_H);
         if dropping {
             c.fill_round(add, 10.0, p.accent.fade(0.18));
             c.stroke_round(add, 10.0, p.accent, 1.5);
-        } else if self.hovered(&Hit::PinAdd) {
-            c.fill_round(add, 10.0, p.hover);
         }
-        c.icon(&icons::PIN, rect(add.x + 12.0, add.y + 10.0, 16.0, 16.0), if dropping { p.ink } else { p.t3 });
-        c.text(
-            if dropping { tr("Drop to pin") } else { tr("Pin a folder") },
-            rect(add.x + 40.0, add.y, add.w - 48.0, add.h),
-            Font::Body,
-            if dropping { p.t1 } else { p.t3 },
-            Align::Left,
-        );
+        let label = if dropping { tr("Drop to pin") } else { tr("Pin a folder") };
+        c.nav(add, &icons::PIN, label, "", self.st(&Hit::PinAdd), &Hit::PinAdd);
         self.hits.add(add, Hit::PinAdd);
-        add.bottom() + 8.0
     }
 
     /// Which place a pin dragged to `y` takes.
@@ -293,33 +284,20 @@ impl App {
     pub fn paint_pin_bar(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) {
         let Some(pin) = self.current_pin().cloned() else { return };
         let p = self.pal.clone();
-        let show: Vec<(String, Hit, bool)> = [("all", tr("All")), ("photos", tr("Photos")), ("videos", tr("Videos")), ("favorites", tr("Favorites"))]
-            .into_iter()
-            .map(|(k, l)| (l.to_string(), Hit::Show(k), pin.show == k))
-            .collect();
-        let x1 = self.segmented(c, x, y, &show);
-        let sort: Vec<(String, Hit, bool)> =
-            [("taken", tr("Date taken")), ("modified", tr("Date modified"))].into_iter().map(|(k, l)| (l.to_string(), Hit::Sort(k), pin.sort == k)).collect();
-        let x2 = self.segmented(c, x1 + 12.0, y, &sort);
+        let show = [("all", tr("All")), ("photos", tr("Photos")), ("videos", tr("Videos")), ("favorites", tr("Favorites"))];
+        let x1 = self.choices(c, x, y, &show.map(|(k, l)| (l, Hit::Show(k), pin.show == k)));
+        let sort = [("taken", tr("Date taken")), ("modified", tr("Date modified"))];
+        let x2 = self.choices(c, x1 + 12.0, y, &sort.map(|(k, l)| (l, Hit::Sort(k), pin.sort == k)));
         // the switch, if there is room on the line
         let label = tr("Include subfolders");
-        let lw = c.text_width(label, Font::Body);
-        let sx = (x2 + 20.0).max(x);
-        if sx + lw + 60.0 <= x + w {
-            let r = rect(sx, y, lw + 62.0, 36.0);
+        let lw = c.text_width(label, Font::Body).ceil();
+        let r = rect(x2 + 20.0, y, lw + 58.0, BTN_H);
+        if r.right() <= x + w {
             c.text(label, rect(r.x, r.y, lw + 4.0, r.h), Font::Body, p.t2, Align::Left);
-            self.switch(c, rect(r.x + lw + 12.0, r.y + 6.0, 44.0, 24.0), pin.subfolders);
-            self.hits.add(r, Hit::Subfolders);
+            let hit = Hit::Subfolders;
+            c.toggle(rect(r.right() - 44.0, r.y, 44.0, r.h), label, self.st(&hit).on(pin.subfolders), &hit);
+            self.hits.add(r, hit);
         }
-    }
-
-    /// An iOS-style switch, on = accent.
-    pub fn switch(&mut self, c: &mut Canvas, r: Rect, on: bool) {
-        let p = self.pal.clone();
-        c.fill_round(r, r.h / 2.0, if on { p.accent } else { p.fill2 });
-        let k = r.h - 4.0;
-        let kx = if on { r.right() - k - 2.0 } else { r.x + 2.0 };
-        c.fill_round(rect(kx, r.y + 2.0, k, k), k / 2.0, Color::hex(0xffffff));
     }
 
     /// Opens the field to rename a pin.
@@ -408,7 +386,7 @@ impl App {
         c.fill_round(r.offset(0.0, 3.0), 18.0, Color::hex(0x000000).fade(0.25));
         c.fill_round(r, 18.0, p.solid2);
         c.stroke_round(r, 18.0, p.ring, 1.0);
-        c.icon(&icons::FOLDER, rect(r.x + 14.0, r.y + 10.0, 16.0, 16.0), p.ink);
+        c.icon(&icons::FOLDER, rect(r.x + 14.0, r.y + 10.0, 16.0, 16.0), p.accent);
         c.text(&name, rect(r.x + 38.0, r.y, w - 46.0, r.h), Font::BodyBold, p.t1, Align::Left);
     }
 
@@ -426,7 +404,18 @@ mod tests {
     use super::*;
 
     fn it(name: &str, video: bool, taken: i64, mtime: i64) -> Item {
-        Item { path: PathBuf::from(format!(r"C:\p\{name}")), video, taken, mtime, size: 1 }
+        Item {
+            path: PathBuf::from(format!(r"C:\p\{name}")),
+            video,
+            taken,
+            mtime,
+            size: 1,
+            ratio: 1.5,
+            camera: String::new(),
+            place: String::new(),
+            read: true,
+            away: false,
+        }
     }
 
     #[test]

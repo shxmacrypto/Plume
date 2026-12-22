@@ -77,7 +77,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Apps" => "Applications",
         "Performance" => "Performances",
         "Startup apps" => "Démarrage",
-        "Settings" => "Paramètres",
+        "Settings" => "Réglages",
         "Background processes" => "Processus en arrière-plan",
         "Name" => "Nom",
         "Processor" => "Processeur",
@@ -91,7 +91,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Moderate" => "Modéré",
         "High" => "Élevé",
         "Very high" => "Très élevé",
-        "Search a program, a process or a PID" => "Rechercher un programme, un processus ou un PID",
+        "Search a program, a process or a PID" => "Chercher un programme, un processus, un PID",
         "End task" => "Fin de tâche",
         "Details" => "Détails",
         "Show" => "Voir",
@@ -106,7 +106,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Nothing here is called \u{201c}{}\u{201d}." => "Rien ici ne s'appelle \u{ab}\u{a0}{}\u{a0}\u{bb}.",
         "Clear the search" => "Effacer la recherche",
         "The list is paused" => "La liste est en pause",
-        "Refreshing is paused in the settings." => "L'actualisation est en pause dans les paramètres.",
+        "Refreshing is paused in the settings." => "L'actualisation est en pause dans les réglages.",
         "Resume" => "Reprendre",
         "It takes a second." => "Cela prend une seconde.",
         "Nothing starts with Windows" => "Rien ne démarre avec Windows",
@@ -150,6 +150,37 @@ fn fr(en: &str) -> Option<&'static str> {
             "C'est un service de Windows. Les services s'arrêtent depuis l'application Services de Windows."
         }
         "It has already closed." => "Il s'est déjà fermé.",
+        // a program that is stuck
+        "Not responding" => "Ne répond pas",
+        "{} is not responding" => "{} ne répond pas",
+        "It may be busy: give it a moment. If it doesn't come back, end it; what isn't saved in it is lost." => {
+            "Il est peut-être occupé : laissez-lui un moment. S'il ne revient pas, arrêtez-le ; ce qui n'y est pas enregistré est perdu."
+        }
+        // Windows Explorer
+        "Restart" => "Redémarrer",
+        "Restart Windows Explorer?" => "Redémarrer l'Explorateur Windows ?",
+        "The taskbar, the desktop and the open folder windows close, then come back after a few seconds. Your other programs stay open; a copy of files in progress stops." => {
+            "La barre des tâches, le bureau et les fenêtres de dossiers se ferment, puis reviennent après quelques secondes. Vos autres programmes restent ouverts ; une copie de fichiers en cours s'arrête."
+        }
+        "Windows Explorer has restarted." => "L'Explorateur Windows a redémarré.",
+        "The desktop has not come back. Run explorer.exe from \u{201c}Run new task\u{201d}." => {
+            "Le bureau n'est pas revenu. Lancez explorer.exe depuis \u{ab}\u{a0}Nouvelle tâche\u{a0}\u{bb}."
+        }
+        // run new task
+        "Run new task" => "Nouvelle tâche",
+        "A program, a folder, a document or an internet address: Windows opens it for you." => {
+            "Un programme, un dossier, un document ou une adresse internet : Windows l'ouvre pour vous."
+        }
+        "Open" => "Ouvrir",
+        "Browse…" => "Parcourir…",
+        "Run" => "Lancer",
+        "With administrator rights (Windows asks you first)" => "Avec les droits d'administrateur (Windows vous le demande d'abord)",
+        "It will have administrator rights, like Plume Task now." => "Elle aura les droits d'administrateur, comme Plume Task en ce moment.",
+        "Windows can't find \u{201c}{}\u{201d}. Check the name." => "Windows ne trouve pas \u{ab}\u{a0}{}\u{a0}\u{bb}. Vérifiez le nom.",
+        "Windows could not open \u{201c}{}\u{201d}." => "Windows n'a pas pu ouvrir \u{ab}\u{a0}{}\u{a0}\u{bb}.",
+        // services
+        "Services" => "Services",
+        "{} and {} more" => "{} et {} de plus",
         // restarting as administrator
         "Restart as administrator" => "Redémarrer en administrateur",
         "Restart as administrator?" => "Redémarrer en administrateur ?",
@@ -200,7 +231,11 @@ fn fr(en: &str) -> Option<&'static str> {
         "Send" => "Envoi",
         "Graphics card" => "Carte graphique",
         "Dedicated memory" => "Mémoire dédiée",
+        "30 seconds" => "30 secondes",
         "60 seconds" => "60 secondes",
+        "2 minutes" => "2 minutes",
+        "Share of the time this disk is busy" => "Part du temps où ce disque travaille",
+        "Free space" => "Espace libre",
         // startup
         "Programs that open by themselves when you sign in. Turning one off keeps it installed." => {
             "Les programmes qui s'ouvrent seuls à la connexion. En désactiver un le laisse installé."
@@ -220,14 +255,6 @@ fn fr(en: &str) -> Option<&'static str> {
         "Scheduled task at sign-in" => "Tâche planifiée à la connexion",
         "This entry can't be changed here." => "Cette entrée ne peut pas être modifiée ici.",
         "Windows refused: this one needs administrator rights." => "Windows a refusé : celle-ci demande les droits d'administrateur.",
-        // "Add a Plume app" (startup.rs, ui/startup_view.rs, ui/paint.rs)
-        "Add a Plume app" => "Ajouter une application Plume",
-        "Choose an app: it will open by itself when you sign in to Windows." => {
-            "Choisissez une application : elle s'ouvrira d'elle-même à votre connexion à Windows."
-        }
-        "Every Plume app you have installed already starts with Windows." => "Toutes vos applications Plume installées démarrent déjà avec Windows.",
-        "{} now starts with Windows." => "{} démarre maintenant avec Windows.",
-        "{} no longer starts with Windows." => "{} ne démarre plus avec Windows.",
         // settings
         "Language" => "Langue",
         "Theme" => "Thème",

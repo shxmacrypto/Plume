@@ -15,15 +15,17 @@ use crate::{
     pages::{
         self, look,
         look::core::{self as look_core, MODES},
+        rows::{self, PAD, Row},
         tr,
     },
     state::State,
     ui::{Hub, Id, SUITE_LOGO},
 };
 use plume_ui::{
-    Canvas, Cx, Font, PaintCx,
+    Align, Btn, Canvas, Cx, Font, PaintCx, Tone,
     lang::{self, Lang},
-    m, rect,
+    parts::TITLE_H,
+    rect,
 };
 use serde_json::{Value, json};
 
@@ -33,8 +35,6 @@ pub const THEME: u16 = 20;
 pub const GLASS: u16 = 30;
 /// Height of the bar at the bottom that holds "Get started" (always in view; the rest scrolls above it).
 const BAR_H: f32 = 68.0;
-const PAD: f32 = 20.0;
-const GAP: f32 = 14.0;
 
 /// The screen is open (nothing to keep: every choice is in the settings file at once).
 pub struct Welcome;
@@ -89,7 +89,7 @@ impl Hub {
     /// Opens the screen, and writes the settings file at once (it never opens again). What's new does not open
     /// over it in this launch.
     pub fn open_welcome(&mut self) {
-        pages::set_setting("welcome", Value::from(plume_update::VERSION));
+        pages::set_setting("welcome", Value::from(plume_update::SUITE_VERSION));
         self.welcome = Some(Welcome);
         self.offered = true;
         self.scroll = 0.0;
@@ -130,74 +130,91 @@ impl Hub {
 
     pub fn paint_welcome(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let t = self.theme.clone();
-        self.view = rect(0.0, m::TITLE_H, cx.w, (cx.h - m::TITLE_H - BAR_H).max(0.0));
+        self.view = rect(0.0, TITLE_H, cx.w, (cx.h - TITLE_H - BAR_H).max(0.0));
         self.clamp_scroll();
-        let top = m::TITLE_H - self.scroll;
-        let cw = (cx.w - 64.0).clamp(300.0, 720.0);
+        let cw = (cx.w - 64.0).clamp(300.0, 620.0);
         let x = ((cx.w - cw) / 2.0).round();
-        let (ix, iw) = (x + PAD, (cw - 2.0 * PAD).max(40.0));
         let choice = look_core::read(&pages::settings());
+        // in the middle of a tall window (its height is the one of the image before)
+        let spare = ((self.view.h - self.content_h) * 0.4).max(0.0).round();
+        let top = TITLE_H - self.scroll;
+        self.scrolled = true;
         c.clip(self.view);
-        let mut y = top + 32.0;
+        let mut y = top + spare + 28.0;
 
-        // the logo, the welcome and one line
-        self.logo(c, SUITE_LOGO, rect(x, y, 48.0, 48.0));
-        y += 48.0 + 16.0;
+        // the logo, the welcome and one line, in the middle
+        self.logo(c, SUITE_LOGO, rect(x + (cw - 64.0) / 2.0, y, 64.0, 64.0));
+        y += 64.0 + 18.0;
         let title = tr("Welcome to Plume Suite");
-        let h = c.text_height(title, cw, Font::Hero);
-        c.text_block(title, rect(x, y, cw, h), Font::Hero, t.t1);
-        y += h + 8.0;
+        c.text(title, rect(x, y, cw, 34.0), Font::Hero, t.t1, Align::Center);
+        y += 40.0;
         let sub = tr("Choose your language and how Plume looks. You can change all of this later in Settings.");
-        let h = c.text_height(sub, cw, Font::Body);
-        c.text_block(sub, rect(x, y, cw, h), Font::Body, t.t2);
-        y += h + 24.0;
+        if c.text_width(sub, Font::Body) <= cw {
+            c.text(sub, rect(x, y, cw, 20.0), Font::Body, t.t2, Align::Center);
+            y += 20.0;
+        } else {
+            let h = c.text_height(sub, cw, Font::Body);
+            c.text_block(sub, rect(x, y, cw, h), Font::Body, t.t2);
+            y += h;
+        }
+        y += 26.0;
 
         // language: each in its own language
-        let names: Vec<String> = lang::ALL.iter().map(|l| l.2.to_string()).collect();
-        let (pills, ph) = look::flow(c, ix, iw, &names);
-        let head = look::text_h(c, None, iw);
-        let card = rect(x, y, cw, PAD + head + 12.0 + ph + PAD);
-        self.card(c, card);
-        look::heading(c, self, ix, y + PAD, iw, tr("Language"), None);
-        let at = y + PAD + head + 12.0;
+        y = c.group_title(x, y, cw, tr("Language"));
         let now = lang::current();
-        for (i, r) in pills.iter().enumerate() {
-            self.page_button(c, r.offset(0.0, at), &names[i], lang::ALL[i].0 == now, Some(LANG + i as u16));
+        let (ix, iw) = (x + PAD, cw - 2.0 * PAD);
+        let mut at = Vec::new();
+        let (mut px, mut py) = (0.0, 0.0);
+        for l in &lang::ALL {
+            let w = c.btn_w(&Btn::new(l.2));
+            if px > 0.0 && px + w > iw {
+                px = 0.0;
+                py += 40.0;
+            }
+            at.push(rect(ix + px, y + PAD + py, w, 32.0));
+            px += w + 8.0;
         }
-        y = card.bottom() + GAP;
-
-        // theme: the choices of Appearance
-        let labels: Vec<String> = MODES.iter().map(|m| look::mode_name(*m).to_string()).collect();
-        let (pills, ph) = look::flow(c, ix, iw, &labels);
-        let card = rect(x, y, cw, PAD + head + 12.0 + ph + PAD);
-        self.card(c, card);
-        look::heading(c, self, ix, y + PAD, iw, tr("Theme"), None);
-        let at = y + PAD + head + 12.0;
-        for (i, r) in pills.iter().enumerate() {
-            self.page_button(c, r.offset(0.0, at), &labels[i], choice.mode == MODES[i], Some(THEME + i as u16));
+        let card = rect(x, y, cw, 2.0 * PAD + py + 32.0);
+        c.card(card);
+        for (i, r) in at.into_iter().enumerate() {
+            let id = Id::Page(LANG + i as u16);
+            let on = lang::ALL[i].0 == now;
+            c.btn(r, &Btn::new(lang::ALL[i].2).tone(if on { Tone::Accent } else { Tone::Plain }), self.st(&id).on(on), &id);
+            self.place(r, id);
         }
-        y = card.bottom() + GAP;
+        y = card.bottom() + rows::GROUP;
 
-        // glass: its switch and one line
-        let explain = tr("Frosted glass over a soft coloured background, in every Plume app.");
-        let head = look::text_h(c, Some(explain), iw);
-        let label = tr("Glass in every app");
-        let card = rect(x, y, cw, PAD + head + 12.0 + 24.0 + PAD);
-        self.card(c, card);
-        look::heading(c, self, ix, y + PAD, iw, tr("Glass"), Some(explain));
-        self.toggle(c, ix, y + PAD + head + 12.0, label, choice.glass, GLASS);
-        y = card.bottom() + 24.0;
+        // the choices of Appearance that matter first
+        y = c.group_title(x, y, cw, tr("Appearance"));
+        let labels = MODES.map(look::mode_name);
+        let list = [
+            Row { label: tr("Theme"), keep: c.choices_w(&labels), ..Row::default() },
+            Row {
+                label: tr("Glass in every app"),
+                sub: tr("Frosted glass over a soft coloured background, in every Plume app."),
+                keep: 42.0,
+                ..Row::default()
+            },
+        ];
+        let (at, bottom) = rows::card(self, c, x, y, cw, &list);
+        let mode = MODES.iter().position(|m| *m == choice.mode).unwrap_or(0);
+        self.page_choices(c, at[0].0.centered(at[0].0.w, 32.0), &labels, mode, &[THEME, THEME + 1, THEME + 2]);
+        self.page_switch(c, at[1].0, list[1].label, choice.glass, GLASS);
         c.unclip();
-        self.content_h = y - top;
-        self.paint_scrollbar(c, cx);
+        self.scrolled = false;
+        let content = bottom + 24.0 - top - spare;
+        if (content - self.content_h).abs() > 0.5 {
+            self.content_h = content;
+            self.again = true;
+        }
+        self.paint_scrollbar(c);
 
         // the bar at the bottom: "Get started", the only thing to click to go on
         let by = cx.h - BAR_H;
-        c.fill(rect(0.0, by, cx.w, BAR_H), t.bg);
         c.hline(0.0, by, cx.w, t.sep);
-        let go = tr("Get started");
-        let bw = (c.text_width(go, Font::BodyBold) + 48.0).min(cw);
-        self.button(c, rect(x + cw - bw, by + (BAR_H - 36.0) / 2.0, bw, 36.0), go, true, Some(Id::GetStarted));
+        let go = Btn::new(tr("Get started")).primary();
+        let bw = c.btn_w(&go).max(140.0).min(cw);
+        self.btn(c, rect(x + (cw - bw) / 2.0, by + (BAR_H - 36.0) / 2.0, bw, 36.0), &go, Some(Id::GetStarted));
     }
 
     /// For the test hook: what the screen shows and chooses.

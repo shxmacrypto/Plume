@@ -2,10 +2,10 @@
 //! the month at that height, dragging scrolls there. The whole timeline maps onto the rail's height.
 
 use super::{App, Drag, Hit, Row};
-use plume_ui::{Align, Canvas, Font, Rect, rect};
+use plume_ui::{Align, Canvas, Color, Font, Rect, Role, St, rect};
 
 /// Width of the rail (the grid leaves it room).
-pub const RAIL_W: f32 = 52.0;
+pub const RAIL_W: f32 = 58.0;
 
 /// A month's title in the timeline: where it starts (content y), and which month.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,7 +59,7 @@ pub fn year_labels(marks: &[Mark], max_scroll: f32, track_h: f32, gap: f32) -> V
 }
 
 impl App {
-    /// The rail along `r` (grid pages with months only).
+    /// The rail along `r` (grid pages with months only): the years, a dot per month, a handle where the page is.
     pub fn paint_rail(&mut self, c: &mut Canvas, r: Rect) {
         if self.content_h <= self.view_h + 1.0 || self.rows.is_empty() {
             return;
@@ -68,32 +68,41 @@ impl App {
         let marks = marks(&self.rows);
         let max = self.max_scroll();
         let track = rect(r.x, r.y + 10.0, r.w, (r.h - 20.0).max(20.0));
-        let active = self.hovered(&Hit::Rail) || matches!(self.drag, Some(Drag::Rail));
-        if active {
-            c.fill_round(rect(track.x + 4.0, track.y - 6.0, track.w - 8.0, track.h + 12.0), 12.0, p.hover);
+        let dragging = matches!(self.drag, Some(Drag::Rail));
+        let active = self.hovered(&Hit::Rail) || dragging;
+        let k = c.ease(&Hit::Rail, 0, active as u8 as f32, 0.15);
+        c.fill_round(rect(track.x + 2.0, track.y - 6.0, track.w - 4.0, track.h + 12.0), 12.0, p.hover.fade(k));
+        let years = year_labels(&marks, max, track.h, 22.0);
+        for (y, year) in &years {
+            c.text(&year.to_string(), rect(track.x, track.y + y - 9.0, track.w - 17.0, 18.0), Font::SmallBold, p.t3.mix(p.t1, k), Align::Right);
         }
-        for (y, year) in year_labels(&marks, max, track.h, 22.0) {
-            c.text(&year.to_string(), rect(track.x, track.y + y - 9.0, track.w - 10.0, 18.0), Font::Small, p.t3, Align::Right);
+        let mut last = -9.0;
+        for m in &marks {
+            let y = frac_for(m.y, max) * track.h;
+            if y - last >= 5.0 {
+                c.fill_round(rect(track.right() - 10.0, track.y + y - 1.0, 4.0, 2.0), 1.0, p.t3.fade(0.35 + 0.45 * k));
+                last = y;
+            }
         }
         // the handle: where the page is
         let hy = track.y + frac_for(self.scroll, max) * track.h;
-        c.fill_round(rect(track.right() - 7.0, hy - 14.0, 4.0, 28.0), 2.0, if active { p.ink } else { p.t3.fade(0.6) });
-        self.hits.add(rect(r.x, r.y, r.w, r.h), Hit::Rail);
-        // the month under the pointer (or being dragged to)
-        let at = if matches!(self.drag, Some(Drag::Rail)) {
-            Some(self.scroll)
+        c.fill_round(rect(track.right() - 11.0, hy - 13.0, 6.0, 26.0), 3.0, p.t3.mix(p.accent, k));
+        self.hits.add(r, Hit::Rail);
+        let month = |s: f32| month_at(&marks, s).map(|(y, m)| crate::i18n::month_year(y, m));
+        let here = month(self.scroll).unwrap_or_default();
+        c.note(r, Role::Text, &here, St::default(), &Hit::Rail);
+        // the month under the pointer, being dragged to, or passing by
+        let at = if dragging || (!active && (self.scroll_to - self.scroll).abs() > 60.0) {
+            Some((here, hy))
         } else if self.hovered(&Hit::Rail) {
-            Some(scroll_for((self.mouse.y - track.y) / track.h, max))
+            month(scroll_for((self.mouse.y - track.y) / track.h, max)).map(|m| (m, self.mouse.y.clamp(track.y, track.bottom())))
         } else {
             None
         };
-        if let Some(s) = at
-            && let Some((y, m)) = month_at(&marks, s)
-        {
-            let label = crate::i18n::month_year(y, m);
-            let by = if matches!(self.drag, Some(Drag::Rail)) { hy } else { self.mouse.y.clamp(track.y, track.bottom()) };
-            let w = c.text_width(&label, Font::BodyBold) + 32.0;
-            let b = rect(track.x - w - 6.0, by - 17.0, w, 34.0);
+        if let Some((label, y)) = at {
+            let w = c.text_width(&label, Font::BodyBold).ceil() + 32.0;
+            let b = rect(track.x - w - 6.0, y - 17.0, w, 34.0);
+            c.fill_round(b.offset(0.0, 3.0), 17.0, Color::hex(0x000000).fade(0.2));
             c.fill_round(b, 17.0, p.solid2);
             c.stroke_round(b, 17.0, p.ring, 1.0);
             c.text(&label, b, Font::BodyBold, p.t1, Align::Center);

@@ -1,96 +1,33 @@
-//! Drawing beyond plume-ui's basics: wrapped text in any font (annotation text is shown in Arial, which has
-//! Helvetica's widths, so it wraps as it will in the file), soft shadows under the pages, free lines, and
+//! Drawing beyond plume-ui's basics: the text of annotations and fields (in Arial, which has Helvetica's widths, so it
+//! wraps as it will in the file), soft shadows under the pages, free lines, and
 //! Plume PDF's own icons.
 
-use plume_ui::{Align, Canvas, Color, Rect, icons::Icon, icons::Part, rect};
-use std::{cell::RefCell, collections::HashMap};
-use windows::{
-    Win32::Graphics::{
-        Direct2D::{Common::D2D1_COLOR_F, D2D1_DRAW_TEXT_OPTIONS},
-        DirectWrite::{
-            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
-            DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteInlineObject, IDWriteTextFormat,
-        },
-    },
-    core::HSTRING,
-};
+use plume_ui::{Canvas, Color, Rect, icons::Icon, icons::Part};
+use windows::Win32::Graphics::Direct2D::{Common::D2D1_COLOR_F, D2D1_DRAW_TEXT_OPTIONS};
 use windows_numerics::Vector2;
 
 fn col(c: Color) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }
 }
 
-/// (family, size × 4, weight, alignment, wrapping)
-type FormatKey = (String, u32, u32, u8, bool);
-
-thread_local! {
-    static FORMATS: RefCell<HashMap<FormatKey, IDWriteTextFormat>> = RefCell::new(HashMap::new());
-}
-
-fn format(c: &Canvas, family: Option<&str>, size: f32, weight: u32, align: Align, wrap: bool) -> Option<IDWriteTextFormat> {
-    let fam = family.unwrap_or(c.gfx.ui_font).to_string();
-    let key = (fam.clone(), (size * 4.0) as u32, weight, align as u8, wrap);
-    if let Some(f) = FORMATS.with(|m| m.borrow().get(&key).cloned()) {
-        return Some(f);
-    }
-    let f = unsafe {
-        let f = c
-            .gfx
-            .dw
-            .CreateTextFormat(
-                &HSTRING::from(fam.as_str()),
-                c.gfx.fonts_for(&fam),
-                DWRITE_FONT_WEIGHT(weight as i32),
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size,
-                &HSTRING::from("en-us"),
-            )
-            .ok()?;
-        let _ = f.SetTextAlignment(match align {
-            Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
-            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-            Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
-        });
-        if wrap {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        } else {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let sign: Option<IDWriteInlineObject> = c.gfx.dw.CreateEllipsisTrimmingSign(&f).ok();
-            let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, sign.as_ref());
-        }
-        f
-    };
-    FORMATS.with(|m| m.borrow_mut().insert(key, f.clone()));
-    Some(f)
-}
-
-/// Text cut into lines at the words, from the top of `q` (its width counts), in `family` (None: the interface's).
-#[allow(clippy::too_many_arguments)]
-pub fn text_wrap(c: &mut Canvas, s: &str, q: Rect, family: Option<&str>, size: f32, weight: u32, color: Color, align: Align) {
+/// Text as it will be in the file (`fonts::layout`): its top left at `at`, lines `lead` apart, cut at `width`.
+pub fn text(c: &mut Canvas, s: &str, at: (f32, f32), width: Option<f32>, size: f32, lead: f32, color: Color) {
     if s.is_empty() || color.a <= 0.0 || size < 1.0 {
         return;
     }
-    let Some(f) = format(c, family, size, weight, align, true) else { return };
-    let w: Vec<u16> = s.encode_utf16().collect();
+    let Ok(layout) = crate::fonts::layout(s, width, size, lead) else { return };
+    let rt = c.target();
     unsafe {
-        let Ok(layout) = c.gfx.dw.CreateTextLayout(&w, &f, q.w.max(1.0), q.h.max(1.0)) else { return };
-        let rt = c.target();
         if let Ok(b) = rt.CreateSolidColorBrush(&col(color), None) {
-            rt.DrawTextLayout(Vector2 { X: q.x, Y: q.y }, &layout, &b, D2D1_DRAW_TEXT_OPTIONS(4 | 2));
+            // (4: colour emoji)
+            rt.DrawTextLayout(Vector2 { X: at.0, Y: at.1 }, &layout, &b, D2D1_DRAW_TEXT_OPTIONS(4));
         }
     }
 }
 
 /// A soft shadow around `q` (pages and cards).
 pub fn shadow(c: &mut Canvas, q: Rect, radius: f32, strength: f32) {
-    for (k, a) in [(1.0, 0.10), (3.0, 0.07), (6.0, 0.045), (10.0, 0.025)] {
-        let r = rect(q.x - k * 0.6, q.y - k * 0.2, q.w + k * 1.2, q.h + k * 1.4);
-        c.fill_round(r, radius + k, Color::hexa(0x000000, a * strength));
-    }
+    c.soft_shadow(q, radius, 10.0, 0.2 * strength);
 }
 
 /// A line through points (ink, signature), round ends.
@@ -132,7 +69,8 @@ pub mod ic {
     icons! {
         SAVE = [R(2.5, 2.5, 11.0, 11.0, 1.8), P("M5 2.5v3h5.5v-3M5 13.5v-4h6v4")];
         PRINT = [P("M4.5 6V2.5h7V6"), R(2.0, 6.0, 12.0, 5.5, 1.5), P("M4.5 9.5h7v4h-7z")];
-        POINTER = [P("M4 2.5l8 5.6-3.5.8 2 4-1.7.8-2-4L4 12.4z")];
+        HAND = [P("M5.2 8.6V4a1 1 0 0 1 2 0v3.4M7.2 7V2.8a1 1 0 0 1 2 0V7M9.2 7V3.8a1 1 0 0 1 2 0V8M11.2 7.6V5.8a1 1 0 0 1 2 0v3.6a4.6 4.6 0 0 1-4.6 4.6c-1.9 0-3-.8-4-2.4L2.7 9.3a1 1 0 0 1 1.7-1l.8 1")];
+        SELECT = [P("M5.8 2.5h1.2a1 1 0 0 1 1 1 1 1 0 0 1 1-1h1.2M8 3.5v9M5.8 13.5h1.2a1 1 0 0 0 1-1 1 1 0 0 0 1 1h1.2")];
         MARKER = [P("M9.6 2.6l3.8 3.8-5.6 5.6H4v-3.8z"), P("M2.5 14h11")];
         NOTE = [P("M3 2.5h10v7.5l-3.5 3.5H3z"), P("M9.5 13.5V10H13"), P("M5.5 5.5h5M5.5 8h3")];
         PEN = [P("M11 2.6l2.4 2.4-7.9 7.9H3.1v-2.4z"), P("M9.4 4.2l2.4 2.4")];
@@ -148,6 +86,8 @@ pub mod ic {
         PAGES = [R(2.5, 2.0, 7.5, 9.5, 1.3), P("M6.5 14h5.8a1.2 1.2 0 0 0 1.2-1.2V5.5")];
         OUTLINE = [P("M6 4h7.5M6 8h7.5M8.5 12h5"), C(3.2, 4.0, 0.6), C(3.2, 8.0, 0.6), C(5.7, 12.0, 0.6)];
         UNDO = [P("M5.5 3 2.5 6l3 3"), P("M2.5 6h7a3.8 3.8 0 0 1 0 7.6H7")];
+        REDO = [P("M10.5 3l3 3-3 3"), P("M13.5 6h-7a3.8 3.8 0 0 0 0 7.6H9")];
+        SPLIT = [P("M4 6V2.5h5l3 3V6M4 10v3.5h8V10M1.5 8h1.6M5.2 8h1.6M9 8h1.6M12.8 8h1.6")];
         LOCK = [R(3.5, 7.0, 9.0, 7.0, 1.6), P("M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7")];
         CHEV_UP = [P("m4 10 4-4 4 4")];
         DOC = [P("M4 1.8h5.2L12.5 5v9.2H4z"), P("M9 1.8V5.2h3.5"), P("M6 8.5h4.5M6 11h3")];
