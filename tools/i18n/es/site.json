@@ -2047,5 +2047,19 @@
  "2050": "2,6&nbsp;MB",
  "2051": "2,9&nbsp;MB",
  "2052": "Un programa de 2,9 MB en el PC, una página web en el teléfono.",
- "2053": "Plume Web es un navegador ultraligero escrito en Rust. Pestañas que se duermen, un bloqueador de anuncios integrado, contraseñas cifradas. Una de las aplicaciones de Plume Suite."
+ "2053": "Plume Web es un navegador ultraligero escrito en Rust. Pestañas que se duermen, un bloqueador de anuncios integrado, contraseñas cifradas. Una de las aplicaciones de Plume Suite.",
+ "2054": "Plume Suite {v}: Plume Boost encuentra lo que frena tu PC",
+ "2055": "Plume Boost busca ahora lo que de verdad frena tu PC. Y desde la 2.0.0, cada aplicación tiene un aspecto nuevo, Plume Web bloquea los anuncios por sí solo y Plume Suite actualiza cada aplicación por separado. El instalador ocupa solo {size}.",
+ "2056": "La página Lo que frena este PC de Plume Boost: qué se ha encontrado, cuánto cuesta, quién lo midió y qué hacer.",
+ "2057": "Lo que frena este PC",
+ "2058": "Plume Boost busca lo que de verdad frena tu PC: un solo módulo de memoria, una imagen de juego que pasa por el chip gráfico equivocado, una pantalla que se quedó en 60 Hz y más. De cada cosa dice cuánto cuesta, quién lo midió y qué hacer. Solo lee.",
+ "2059": "Todos los tipos de núcleo",
+ "2060": "En los procesadores Intel con dos tipos de núcleos, la página Procesador de Plume Boost ahora llega también a los rápidos.",
+ "2061": "Plume Suite actualiza solo las aplicaciones que han cambiado, una por una si quieres. Las demás no se tocan: nada que reiniciar.",
+ "2062": "Un solo módulo de memoria, el chip gráfico equivocado, Resizable BAR desactivado, el calor, un cargador débil, una pantalla que se quedó en 60 Hz: Plume Boost los busca y dice cuánto cuesta cada uno, quién lo midió y qué hacer. Solo lee: tú decides.",
+ "2063": "Estado mínimo y máximo del procesador y turbo, para los núcleos rápidos y los eficientes, reversibles.",
+ "2064": "Lo que frena este PC.",
+ "2065": "2,5 MB",
+ "2066": "Un solo archivo: PlumeSetup.exe (12,9&nbsp;MB).",
+ "2067": "2,5&nbsp;MB"
 }

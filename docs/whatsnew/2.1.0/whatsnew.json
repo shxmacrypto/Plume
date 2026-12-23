@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "version": "2.1.0",
+  "apps": [
+    "boost"
+  ],
+  "items": [
+    {
+      "app": "boost",
+      "title": {
+        "en": "What slows this PC",
+        "fr": "Ce qui freine ce PC"
+      },
+      "text": {
+        "en": "Plume Boost looks for what really holds your PC back: a single memory stick, the wrong graphics chip, a screen left at 60 Hz… Each one says what it costs, who measured it and what to do. It only reads.",
+        "fr": "Plume Boost cherche ce qui retient vraiment votre PC : une seule barrette de mémoire, la mauvaise puce graphique, un écran resté à 60 Hz… Chacun dit ce qu'il coûte, qui l'a mesuré et que faire. Il ne fait que lire."
+      },
+      "picture": {
+        "dark": "slow-dark.jpg",
+        "light": "slow-light.jpg"
+      }
+    },
+    {
+      "app": "boost",
+      "title": {
+        "en": "Every kind of core",
+        "fr": "Toutes les sortes de cœurs"
+      },
+      "text": {
+        "en": "On Intel processors with two kinds of cores, the Processor page now reaches the fast ones too. And startup apps no longer wait, on Windows 11 24H2 as well.",
+        "fr": "Sur les processeurs Intel qui ont deux sortes de cœurs, la page Processeur atteint maintenant aussi les rapides. Et les applis au démarrage n'attendent plus, sous Windows 11 24H2 aussi."
+      }
+    }
+  ]
+}

@@ -2047,5 +2047,19 @@
  "2050": "2,6&nbsp;MB",
  "2051": "2,9&nbsp;MB",
  "2052": "Jeden program 2,9 MB na komputerze, strona internetowa na telefonie.",
- "2053": "Plume Web to ultralekka przeglądarka napisana w Rust. Karty, które zasypiają, wbudowane blokowanie reklam, zaszyfrowane hasła. Jedna z aplikacji Plume Suite."
+ "2053": "Plume Web to ultralekka przeglądarka napisana w Rust. Karty, które zasypiają, wbudowane blokowanie reklam, zaszyfrowane hasła. Jedna z aplikacji Plume Suite.",
+ "2054": "Plume Suite {v}: Plume Boost znajduje to, co spowalnia komputer",
+ "2055": "Plume Boost szuka teraz tego, co naprawdę hamuje komputer. A od wersji 2.0.0 każda aplikacja ma nowy wygląd, Plume Web sam blokuje reklamy, a Plume Suite aktualizuje każdą aplikację osobno. Instalator waży tylko {size}.",
+ "2056": "Strona Co spowalnia ten komputer w Plume Boost: co znaleziono, ile to kosztuje, kto to zmierzył i co zrobić.",
+ "2057": "Co spowalnia ten komputer",
+ "2058": "Plume Boost szuka tego, co naprawdę hamuje komputer: jednego modułu pamięci, obrazu gry, który przechodzi przez niewłaściwy układ graficzny, ekranu pozostawionego na 60 Hz i nie tylko. Przy każdej rzeczy mówi, ile kosztuje, kto to zmierzył i co zrobić. Tylko odczytuje.",
+ "2059": "Każdy rodzaj rdzeni",
+ "2060": "W procesorach Intel z dwoma rodzajami rdzeni strona Procesor w Plume Boost obejmuje teraz także te szybkie.",
+ "2061": "Plume Suite aktualizuje tylko te aplikacje, które się zmieniły, po jednej, jeśli chcesz. Pozostałych nie rusza: niczego nie trzeba uruchamiać ponownie.",
+ "2062": "Jeden moduł pamięci, niewłaściwy układ graficzny, wyłączone Resizable BAR, ciepło, słaba ładowarka, ekran pozostawiony na 60 Hz: Plume Boost ich szuka i mówi, ile każda z tych rzeczy kosztuje, kto to zmierzył i co zrobić. Tylko odczytuje: decyzja należy do ciebie.",
+ "2063": "Minimalny i maksymalny stan procesora i turbo, dla rdzeni szybkich i oszczędnych, do cofnięcia.",
+ "2064": "Co spowalnia ten komputer.",
+ "2065": "2,5 MB",
+ "2066": "Jeden plik: PlumeSetup.exe (12,9&nbsp;MB).",
+ "2067": "2,5&nbsp;MB"
 }

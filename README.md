@@ -46,7 +46,7 @@
 | **[Plume Cut](apps/cut)** | A video editor with a timeline (video, text, overlay, sound and music tracks), cuts, text, captions (.srt), voice recording, transitions, colour and speed, exported in 9:16, 16:9 or 1:1 with the graphics card. |
 | **[Plume Create](apps/create)** | Photo editing and graphic design in one app: layers, crop, adjustments and looks, background remover, text effects, templates for stories and posts. |
 | **[Plume Snap](apps/snap)** | Capture an area of the screen and draw on it at once: arrows, text, numbered steps, blur; then copy, save, pin, print or read its text. Records videos of the screen with their sound, and keeps a history. |
-| **[Plume Boost](apps/boost)** | Measured Windows performance tweaks and graphics card tuning (NVIDIA, AMD, Intel Arc) with a keep-or-revert countdown, a stability test and a crash guard; every change undoable and backed up with Plume Backup. |
+| **[Plume Boost](apps/boost)** | Finds what slows the PC down (what it costs, who measured it, what to do), and measured Windows performance tweaks and graphics card tuning (NVIDIA, AMD, Intel Arc) with a keep-or-revert countdown, a stability test and a crash guard; every change undoable and backed up with Plume Backup. |
 | **[Plume Mail](apps/mail)** | Gmail, Yahoo, iCloud, Fastmail and other mail as safe text: no remote image, no script. (Outlook.com and Microsoft 365: not yet.) |
 
 Each app is a single program drawn by Windows itself (FEx and Mail use Direct2D, no web view). When a new version

@@ -2,7 +2,7 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
-## 2.1.0 - not released yet
+## 2.1.0 - 2026-12-23
 
 ### Plume Boost
 - **New page: What slows this PC.** Plume Boost looks for what really holds a PC back: a game picture that goes through the wrong graphics chip, a single memory stick, Resizable BAR off, a processor held back by heat, a weak charger, a recorder left open, two antiviruses, a screen left at 60 Hz and more. Each one says what it costs, who measured it and what to do. It only reads: nothing on your PC is changed.

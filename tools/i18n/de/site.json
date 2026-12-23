@@ -2047,5 +2047,19 @@
  "2050": "2,6&nbsp;MB",
  "2051": "2,9&nbsp;MB",
  "2052": "Ein Programm mit 2,9 MB auf dem PC, eine Webseite auf dem Handy.",
- "2053": "Plume Web ist ein ultraleichter Browser in Rust. Tabs, die einschlafen, ein integrierter Werbeblocker, verschlüsselte Passwörter. Eine der Apps von Plume Suite."
+ "2053": "Plume Web ist ein ultraleichter Browser in Rust. Tabs, die einschlafen, ein integrierter Werbeblocker, verschlüsselte Passwörter. Eine der Apps von Plume Suite.",
+ "2054": "Plume Suite {v}: Plume Boost findet, was Ihren PC bremst",
+ "2055": "Plume Boost sucht jetzt, was Ihren PC wirklich ausbremst. Und seit 2.0.0 hat jede App ein neues Aussehen, Plume Web blockiert Werbung von selbst und Plume Suite aktualisiert jede App einzeln. Das Installationsprogramm wiegt nur {size}.",
+ "2056": "Die Seite „Was diesen PC bremst“ in Plume Boost: was gefunden wurde, was es kostet, wer es gemessen hat und was zu tun ist.",
+ "2057": "Was diesen PC bremst",
+ "2058": "Plume Boost sucht, was Ihren PC wirklich ausbremst: ein einzelner Speicherriegel, ein Spielbild, das über den falschen Grafikchip läuft, ein Bildschirm, der bei 60 Hz geblieben ist, und mehr. Zu jedem Punkt steht, was er kostet, wer es gemessen hat und was zu tun ist. Es wird nur gelesen.",
+ "2059": "Jede Art von Kern",
+ "2060": "Bei Intel-Prozessoren mit zwei Arten von Kernen erreicht die Seite „Prozessor“ von Plume Boost jetzt auch die schnellen.",
+ "2061": "Plume Suite aktualisiert nur die Apps, die sich geändert haben, auf Wunsch einzeln. Die anderen bleiben unberührt: kein Neustart nötig.",
+ "2062": "Ein einzelner Speicherriegel, der falsche Grafikchip, ausgeschaltetes Resizable BAR, Hitze, ein schwaches Netzteil, ein Bildschirm, der bei 60 Hz geblieben ist: Plume Boost sucht danach und sagt, was jeder Punkt kostet, wer es gemessen hat und was zu tun ist. Es wird nur gelesen: Sie entscheiden.",
+ "2063": "Minimaler und maximaler Prozessorzustand und Turbo, für die schnellen und die effizienten Kerne, umkehrbar.",
+ "2064": "Was diesen PC bremst.",
+ "2065": "2,5 MB",
+ "2066": "Eine Datei: PlumeSetup.exe (12,9&nbsp;MB).",
+ "2067": "2,5&nbsp;MB"
 }

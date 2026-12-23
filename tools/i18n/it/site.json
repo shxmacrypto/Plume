@@ -2047,5 +2047,19 @@
  "2050": "2,6&nbsp;MB",
  "2051": "2,9&nbsp;MB",
  "2052": "Un programma da 2,9 MB sul PC, una pagina web sul telefono.",
- "2053": "Plume Web è un browser ultraleggero scritto in Rust. Schede che si addormentano, blocco annunci integrato, password crittografate. Una delle app di Plume Suite."
+ "2053": "Plume Web è un browser ultraleggero scritto in Rust. Schede che si addormentano, blocco annunci integrato, password crittografate. Una delle app di Plume Suite.",
+ "2054": "Plume Suite {v}: Plume Boost trova cosa rallenta il tuo PC",
+ "2055": "Plume Boost ora cerca cosa frena davvero il tuo PC. E dalla 2.0.0 ogni app ha un aspetto nuovo, Plume Web blocca la pubblicità da solo e Plume Suite aggiorna ogni app per conto suo. Il programma di installazione pesa solo {size}.",
+ "2056": "La pagina Cosa rallenta questo PC di Plume Boost: cosa è stato trovato, quanto costa, chi l'ha misurato e cosa fare.",
+ "2057": "Cosa rallenta questo PC",
+ "2058": "Plume Boost cerca cosa frena davvero il tuo PC: un solo modulo di memoria, l'immagine di un gioco che passa dal chip grafico sbagliato, uno schermo rimasto a 60 Hz e altro. Di ogni cosa dice quanto costa, chi l'ha misurata e cosa fare. Legge soltanto.",
+ "2059": "Ogni tipo di core",
+ "2060": "Sui processori Intel con due tipi di core, la pagina Processore di Plume Boost ora raggiunge anche quelli veloci.",
+ "2061": "Plume Suite aggiorna solo le app che sono cambiate, una per una se vuoi. Le altre non vengono toccate: niente da riavviare.",
+ "2062": "Un solo modulo di memoria, il chip grafico sbagliato, Resizable BAR disattivato, il calore, un caricatore debole, uno schermo rimasto a 60 Hz: Plume Boost li cerca e dice quanto costa ognuno, chi l'ha misurato e cosa fare. Legge soltanto: decidi tu.",
+ "2063": "Stato minimo e massimo del processore e turbo, per i core veloci e quelli efficienti, annullabili.",
+ "2064": "Cosa rallenta questo PC.",
+ "2065": "2,5 MB",
+ "2066": "Un solo file: PlumeSetup.exe (12,9&nbsp;MB).",
+ "2067": "2,5&nbsp;MB"
 }

@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
-## 2.1.0 - pas encore publiée
+## 2.1.0 - 2026-12-23
 
 ### Plume Boost
 - **Nouvelle page : Ce qui freine ce PC.** Plume Boost cherche ce qui retient vraiment un PC : une image de jeu qui passe par la mauvaise puce graphique, une seule barrette de mémoire, Resizable BAR désactivé, un processeur bridé par la chaleur, un chargeur trop faible, un enregistreur laissé ouvert, deux antivirus, un écran resté à 60 Hz, et d'autres. Chacun dit ce qu'il coûte, qui l'a mesuré et que faire. La page ne fait que lire : rien n'est changé sur votre PC.

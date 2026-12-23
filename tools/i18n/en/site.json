@@ -9085,6 +9085,90 @@
    "en": "Plume Web is an ultra-light browser written in Rust. Tabs that fall asleep, a built-in ad blocker, encrypted passwords. One of the apps of Plume Suite.",
    "fr": "Plume Web est un navigateur ultra-léger écrit en Rust. Des onglets qui s'endorment, un bloqueur de pubs intégré, des mots de passe chiffrés. Une des applis de Plume Suite.",
    "field": "html"
+  },
+  {
+   "id": 2054,
+   "en": "Plume Suite {v}: Plume Boost finds what slows your PC down",
+   "fr": "Plume Suite {v} : Plume Boost trouve ce qui freine votre PC",
+   "field": "html"
+  },
+  {
+   "id": 2055,
+   "en": "Plume Boost now looks for what really holds your PC back. And since 2.0.0, every app has a new look, Plume Web blocks ads by itself and Plume Suite updates each app on its own. The installer weighs only {size}.",
+   "fr": "Plume Boost cherche maintenant ce qui retient vraiment votre PC. Et depuis la 2.0.0, chaque application a une nouvelle apparence, Plume Web bloque les pubs tout seul et Plume Suite met à jour chaque application séparément. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 2056,
+   "en": "The page What slows this PC of Plume Boost: what was found, what it costs, who measured it and what to do.",
+   "fr": "La page Ce qui freine ce PC de Plume Boost : ce qui a été trouvé, ce que cela coûte, qui l'a mesuré et que faire.",
+   "field": "text"
+  },
+  {
+   "id": 2057,
+   "en": "What slows this PC",
+   "fr": "Ce qui freine ce PC",
+   "field": "html"
+  },
+  {
+   "id": 2058,
+   "en": "Plume Boost looks for what really holds your PC back: a single memory stick, a game's picture that goes through the wrong graphics chip, a screen left at 60 Hz and more. Each one says what it costs, who measured it and what to do. It only reads.",
+   "fr": "Plume Boost cherche ce qui retient vraiment votre PC : une seule barrette de mémoire, une image de jeu qui passe par la mauvaise puce graphique, un écran resté à 60 Hz, et d'autres. Chacun dit ce qu'il coûte, qui l'a mesuré et que faire. Il ne fait que lire.",
+   "field": "html"
+  },
+  {
+   "id": 2059,
+   "en": "Every kind of core",
+   "fr": "Toutes les sortes de cœurs",
+   "field": "html"
+  },
+  {
+   "id": 2060,
+   "en": "On Intel processors with two kinds of cores, Plume Boost's Processor page now reaches the fast ones too.",
+   "fr": "Sur les processeurs Intel qui ont deux sortes de cœurs, la page Processeur de Plume Boost atteint maintenant aussi les rapides.",
+   "field": "html"
+  },
+  {
+   "id": 2061,
+   "en": "Plume Suite updates only the apps that changed, one by one if you like. The others are left alone: nothing to restart.",
+   "fr": "Plume Suite ne met à jour que les applications qui ont changé, une par une si vous voulez. Les autres ne bougent pas : rien à relancer.",
+   "field": "html"
+  },
+  {
+   "id": 2062,
+   "en": "A single memory stick, the wrong graphics chip, Resizable BAR off, heat, a weak charger, a screen left at 60 Hz: Plume Boost looks for them and says what each one costs, who measured it and what to do. It only reads: you decide.",
+   "fr": "Une seule barrette de mémoire, la mauvaise puce graphique, Resizable BAR désactivé, la chaleur, un chargeur trop faible, un écran resté à 60 Hz : Plume Boost les cherche et dit ce que chacun coûte, qui l'a mesuré et que faire. Il ne fait que lire : c'est vous qui décidez.",
+   "field": "html"
+  },
+  {
+   "id": 2063,
+   "en": "Minimum and maximum processor state and turbo, for the fast and the efficient cores, undoable.",
+   "fr": "État minimum et maximum du processeur et turbo, pour les cœurs rapides et les cœurs économes, annulables.",
+   "field": "html"
+  },
+  {
+   "id": 2064,
+   "en": "What slows this PC.",
+   "fr": "Ce qui freine ce PC.",
+   "field": "html"
+  },
+  {
+   "id": 2065,
+   "en": "2.5 MB",
+   "fr": "2,5 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2066,
+   "en": "One file: PlumeSetup.exe (12.9&nbsp;MB).",
+   "fr": "Un seul fichier : PlumeSetup.exe (12,9 Mo).",
+   "field": "html"
+  },
+  {
+   "id": 2067,
+   "en": "2.5&nbsp;MB",
+   "fr": "2,5&nbsp;Mo",
+   "field": "html"
   }
  ]
 }

@@ -2047,5 +2047,19 @@
  "2050": "2,6&nbsp;MB",
  "2051": "2,9&nbsp;MB",
  "2052": "Bilgisayarda 2,9 MB'lık tek bir program, telefonda bir web sayfası.",
- "2053": "Plume Web, Rust ile yazılmış ultra hafif bir tarayıcıdır. Uykuya dalan sekmeler, yerleşik reklam engelleyici, şifrelenmiş parolalar. Plume Suite uygulamalarından biri."
+ "2053": "Plume Web, Rust ile yazılmış ultra hafif bir tarayıcıdır. Uykuya dalan sekmeler, yerleşik reklam engelleyici, şifrelenmiş parolalar. Plume Suite uygulamalarından biri.",
+ "2054": "Plume Suite {v}: Plume Boost bilgisayarınızı yavaşlatanları buluyor",
+ "2055": "Plume Boost artık bilgisayarınızı gerçekten yavaşlatan şeyleri arıyor. 2.0.0'dan beri de her uygulamanın yeni bir görünümü var, Plume Web reklamları kendiliğinden engelliyor ve Plume Suite her uygulamayı ayrı ayrı güncelliyor. Yükleyici yalnızca {size}.",
+ "2056": "Plume Boost'un Bu bilgisayarı yavaşlatanlar sayfası: ne bulundu, neye mal oluyor, kim ölçtü ve ne yapmalı.",
+ "2057": "Bu bilgisayarı yavaşlatanlar",
+ "2058": "Plume Boost bilgisayarınızı gerçekten yavaşlatan şeyleri arar: tek bir bellek modülü, yanlış grafik yongasından geçen bir oyun görüntüsü, 60 Hz'de kalmış bir ekran ve daha fazlası. Her biri için neye mal olduğunu, kimin ölçtüğünü ve ne yapılacağını söyler. Yalnızca okur.",
+ "2059": "Her tür çekirdek",
+ "2060": "İki tür çekirdeği olan Intel işlemcilerde, Plume Boost'un İşlemci sayfası artık hızlı çekirdeklere de ulaşıyor.",
+ "2061": "Plume Suite yalnızca değişen uygulamaları günceller, isterseniz tek tek. Diğerlerine dokunmaz: yeniden başlatılacak bir şey yok.",
+ "2062": "Tek bir bellek modülü, yanlış grafik yongası, kapalı Resizable BAR, ısı, zayıf bir şarj cihazı, 60 Hz'de kalmış bir ekran: Plume Boost bunları arar; her birinin neye mal olduğunu, kimin ölçtüğünü ve ne yapılacağını söyler. Yalnızca okur: karar sizin.",
+ "2063": "Hızlı ve verimli çekirdekler için minimum ve maksimum işlemci durumu ve turbo, geri alınabilir.",
+ "2064": "Bu bilgisayarı yavaşlatanlar.",
+ "2065": "2,5 MB",
+ "2066": "Tek dosya: PlumeSetup.exe (12,9&nbsp;MB).",
+ "2067": "2,5&nbsp;MB"
 }

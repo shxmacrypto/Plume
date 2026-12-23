@@ -2047,5 +2047,19 @@
  "2050": "2,6&nbsp;MB",
  "2051": "2,9&nbsp;MB",
  "2052": "Um programa de 2,9 MB no PC, uma página web no celular.",
- "2053": "O Plume Web é um navegador ultraleve escrito em Rust. Guias que adormecem, um bloqueador de anúncios integrado, senhas criptografadas. Um dos aplicativos do Plume Suite."
+ "2053": "O Plume Web é um navegador ultraleve escrito em Rust. Guias que adormecem, um bloqueador de anúncios integrado, senhas criptografadas. Um dos aplicativos do Plume Suite.",
+ "2054": "Plume Suite {v}: o Plume Boost encontra o que deixa seu PC lento",
+ "2055": "O Plume Boost agora procura o que realmente segura o seu PC. E desde a 2.0.0, cada app tem um visual novo, o Plume Web bloqueia anúncios sozinho e o Plume Suite atualiza cada app separadamente. O instalador tem só {size}.",
+ "2056": "A página O que deixa este PC lento do Plume Boost: o que foi encontrado, quanto custa, quem mediu e o que fazer.",
+ "2057": "O que deixa este PC lento",
+ "2058": "O Plume Boost procura o que realmente segura o seu PC: um só pente de memória, a imagem de um jogo que passa pelo chip gráfico errado, uma tela que ficou em 60 Hz e mais. Para cada item, ele diz quanto custa, quem mediu e o que fazer. Ele só lê.",
+ "2059": "Todos os tipos de núcleo",
+ "2060": "Nos processadores Intel com dois tipos de núcleos, a página Processador do Plume Boost agora alcança também os rápidos.",
+ "2061": "O Plume Suite atualiza só os apps que mudaram, um por um se você quiser. Os outros não são tocados: nada para reiniciar.",
+ "2062": "Um só pente de memória, o chip gráfico errado, o Resizable BAR desativado, o calor, um carregador fraco, uma tela que ficou em 60 Hz: o Plume Boost procura tudo isso e diz quanto cada um custa, quem mediu e o que fazer. Ele só lê: você decide.",
+ "2063": "Estado mínimo e máximo do processador e turbo, para os núcleos rápidos e os eficientes, reversíveis.",
+ "2064": "O que deixa este PC lento.",
+ "2065": "2,5 MB",
+ "2066": "Um arquivo: PlumeSetup.exe (12,9&nbsp;MB).",
+ "2067": "2,5&nbsp;MB"
 }
