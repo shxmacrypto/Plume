@@ -2061,5 +2061,17 @@
  "2064": "Cosa rallenta questo PC.",
  "2065": "2,5 MB",
  "2066": "Un solo file: PlumeSetup.exe (12,9&nbsp;MB).",
- "2067": "2,5&nbsp;MB"
+ "2067": "2,5&nbsp;MB",
+ "2068": "Plume Suite {v}: i brani partono prima, tutti allo stesso livello",
+ "2069": "Plume Music ora avvia i brani in meno di un secondo, quasi sempre, e li riproduce tutti allo stesso livello. E dalla 2.0.0 ogni app ha un aspetto nuovo, Plume Web blocca la pubblicità da solo e Plume Suite aggiorna ogni app per conto suo. Il programma di installazione pesa solo {size}.",
+ "2079": "YouTube Music (ricerca, pagine degli artisti), YouTube per l'audio e i video musicali, con un numero di visitatore anonimo che assegna e che resta sul tuo PC al massimo 5 ore, e per il titolo e il canale di un video musicale prima di mostrarlo, LRCLIB e YouTube per i testi, e le pagine delle playlist che importi. Per <i>Per te</i>, titoli e artisti dei brani delle tue playlist vanno alla ricerca pubblica di Apple per conoscerne il genere (disattivala in <i>Impostazioni › Suggerimenti per te</i>); la ricerca di Apple fornisce anche le copertine animate quando sono attive. Quando fai clic su <i>Traduci</i>, le righe del testo vanno a MyMemory, che conserva ciò che riceve, oppure a DeepL con la tua chiave. Discord vede il tuo brano solo tramite l'app Discord sul tuo PC, e puoi disattivarlo. Solo in una Jam: un piccolo server che vede i nomi scelti, il brano e il punto in cui sei, mai alcun suono. L'elenco delle playlist della community arriva da questo sito, al massimo una volta ogni sei ore. Quando scegli <i>Condividi su Plume Music</i>, e solo allora, la playlist va al Discord del team di Plume tramite un piccolo relay su questo sito: il suo nome, la descrizione e la firma che scrivi, e titolo e artista di ogni brano, con album, durata e ID YouTube quando li ha. Mai un percorso di file, niente sul tuo PC, e vedi tutto prima dell'invio. Con <i>Impostazioni › Telefono</i> attivo, i brani che un telefono collegato chiede gli arrivano direttamente o, fuori casa, tramite il relay di Plume, sigillati in modo che non possa leggerli. La tua cronologia degli ascolti, il tuo riepilogo e i tuoi mix restano sul tuo PC. Nessun account, nessuna telemetria.",
+ "2070": "La pagina iniziale di Plume Music: playlist, mix e brani ascoltati.",
+ "2071": "I brani partono prima",
+ "2072": "Plume Music ora chiede il brano direttamente a YouTube: di solito parte in meno di un secondo. Se YouTube rifiuta, riprova da solo. E tutti i brani suonano allo stesso livello, da YouTube, da SoundCloud o dai tuoi file.",
+ "2073": "Meno di 1 s",
+ "2074": "dal clic al suono, quasi sempre",
+ "2075": "Un brano di solito parte in meno di un secondo e il successivo viene preparato mentre suona questo. Senza pause.",
+ "2076": "Lo stesso livello per ogni brano",
+ "2077": "Da YouTube, da SoundCloud o dai tuoi file. I brani deboli vengono alzati solo fin dove è possibile senza distorsione.",
+ "2078": "I tuoi file vengono riprodotti dal PC. Per gli altri brani, Plume Music li trova su YouTube Music e ne riproduce l'audio, chiesto direttamente a YouTube. Quando non funziona, e per SoundCloud, lo recupera lo strumento open source yt-dlp: viene scaricato quando installi Plume Music o la prima volta che serve, e installato solo quando la sua stessa versione pubblicata conferma il file."
 }

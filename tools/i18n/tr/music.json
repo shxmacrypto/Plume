@@ -171,7 +171,6 @@
  "136": "Kapalı",
  "137": "Boşluksuz çalma",
  "138": "Ses düzeyini eşitle",
- "139": "Varsa şarkıların ReplayGain değerini kullanır.",
  "140": "Otomatik çalma",
  "141": "Sıra bitince benzer şarkılarla devam et.",
  "142": "Müstehcen şarkılara izin ver",
@@ -661,5 +660,6 @@
  "667": "Bağlantı yok: geri gelir gelmez bu şarkı devam eder.",
  "668": "Art arda birkaç şarkı çalınamadı: {s}",
  "669": "Oraya eklenen, yeniden adlandırılan veya silinen şarkılar burada kendiliğinden görünür.",
- "670": "Bu bilgisayar Opus şarkılarını okuyamıyor: Windows'un çözücüsü eksik."
+ "670": "Bu bilgisayar Opus şarkılarını okuyamıyor: Windows'un çözücüsü eksik.",
+ "671": "YouTube, SoundCloud veya dosyalarınızdan, tüm şarkılar aynı ses düzeyinde çalar."
 }

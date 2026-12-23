@@ -152,11 +152,11 @@ impl Source for AppSource {
         if t.yt.is_none() && t.url.is_none() {
             return Err(Why::Unknown);
         }
-        if !crate::yt::have_ytdlp() {
+        if !crate::yt::can_fetch(t) {
             return Err(Why::Tools);
         }
         // the same fetch as a song played here: same cache, same one-fetch-per-song, same trimming afterwards
-        let (path, g) = crate::yt::fetch(t).map_err(|_| Why::Failed)?;
+        let (path, g) = crate::yt::fetch(t).map_err(|e| if e == crate::yt::NO_YTDLP { Why::Tools } else { Why::Failed })?;
         let start = Instant::now();
         loop {
             if g.done.load(Ordering::Acquire) {

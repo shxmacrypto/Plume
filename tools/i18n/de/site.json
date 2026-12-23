@@ -2061,5 +2061,17 @@
  "2064": "Was diesen PC bremst.",
  "2065": "2,5 MB",
  "2066": "Eine Datei: PlumeSetup.exe (12,9&nbsp;MB).",
- "2067": "2,5&nbsp;MB"
+ "2067": "2,5&nbsp;MB",
+ "2068": "Plume Suite {v}: Songs starten schneller, alle gleich laut",
+ "2069": "Plume Music startet Songs jetzt meist in weniger als einer Sekunde und spielt sie alle gleich laut. Und seit 2.0.0 hat jede App ein neues Aussehen, Plume Web blockiert Werbung von selbst und Plume Suite aktualisiert jede App einzeln. Das Installationsprogramm wiegt nur {size}.",
+ "2079": "YouTube Music (Suche, Künstlerseiten), YouTube für den Ton und die Musikvideos, mit einer anonymen Besuchernummer, die es vergibt und die höchstens 5 Stunden auf Ihrem PC bleibt, und für Titel und Kanal eines Musikvideos, bevor es gezeigt wird, LRCLIB und YouTube für Songtexte, und die Seiten der Playlists, die Sie importieren. Für <i>Für Sie</i> gehen Titel und Interpreten der Songs Ihrer Playlists an die öffentliche Apple-Suche, um ihr Genre zu erfahren (ausschaltbar unter <i>Einstellungen › Vorschläge für Sie</i>); die Apple-Suche liefert auch animierte Cover, wenn diese eingeschaltet sind. Wenn Sie auf <i>Übersetzen</i> klicken, gehen die Zeilen des Songtexts an MyMemory, das speichert, was es erhält, oder mit Ihrem eigenen Schlüssel an DeepL. Discord sieht Ihren Song nur über die Discord-App auf Ihrem PC, und Sie können das ausschalten. Nur in einer Jam: ein kleiner Server, der die gewählten Namen, den Song und die Stelle darin sieht, nie Ton. Die Liste der Community-Playlists kommt von dieser Website, höchstens alle sechs Stunden. Wenn Sie <i>Auf Plume Music teilen</i> wählen, und nur dann, geht die Playlist über ein kleines Relais auf dieser Website an den Discord des Plume-Teams: ihr Name, die Beschreibung und die Signatur, die Sie eingeben, und von jedem Song Titel und Interpret, mit Album, Länge und YouTube-ID, wenn er sie hat. Nie ein Dateipfad, nichts über Ihren PC, und Sie sehen alles, bevor es gesendet wird. Mit eingeschaltetem <i>Einstellungen › Handy</i> gehen die Songs, die ein verbundenes Telefon anfordert, direkt an es oder, unterwegs, über das Relais von Plume, versiegelt, sodass es sie nicht lesen kann. Ihr Hörverlauf, Ihr Rückblick und Ihre Mixe bleiben auf Ihrem PC. Kein Konto, keine Telemetrie.",
+ "2070": "Die Startseite von Plume Music: Playlists, Mixe und was gehört wurde.",
+ "2071": "Songs starten schneller",
+ "2072": "Plume Music fragt YouTube jetzt direkt nach einem Song: Er startet meist in weniger als einer Sekunde. Lehnt YouTube ab, versucht es Plume Music von selbst noch einmal. Und alle Songs sind gleich laut, ob von YouTube, von SoundCloud oder aus Ihren Dateien.",
+ "2073": "Unter 1 s",
+ "2074": "vom Klick bis zum Ton, meistens",
+ "2075": "Ein Song startet meist in weniger als einer Sekunde, und der nächste wird geholt, während dieser läuft. Lückenlos.",
+ "2076": "Gleiche Lautstärke für jeden Song",
+ "2077": "Von YouTube, von SoundCloud oder aus Ihren Dateien. Leise Songs werden nur so weit angehoben, wie es ohne Verzerrung geht.",
+ "2078": "Ihre Dateien werden von Ihrem PC abgespielt. Andere Songs findet Plume Music auf YouTube Music und spielt deren Audio, das direkt bei YouTube angefragt wird. Wenn das nicht klappt, und für SoundCloud, holt es das Open-Source-Tool yt-dlp: Es wird bei der Installation von Plume Music oder beim ersten Bedarf heruntergeladen und nur installiert, wenn seine eigene Veröffentlichung die Datei bestätigt."
 }

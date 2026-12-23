@@ -27,10 +27,11 @@ Single instance: if a window marked `PlumeMusicWindow` (`MARK`) exists, the quot
 | Address | When | Module |
 |---|---|---|
 | `https://music.youtube.com/youtubei/v1/{search, next, browse, music/get_search_suggestions}` | search, suggestions, radio, artist/album pages, lyrics, clip candidates | `yt.rs`, `artist.rs`, `lyrics/youtube.rs` |
+| `https://www.youtube.com/sw.js_data`, `https://www.youtube.com/youtubei/v1/{player, search}`, `…/videoplayback`, `…/api/timedtext` | an anonymous visitor id, then a song's address, loudness and captions, and its bytes | `direct.rs` |
 | `https://www.youtube.com/oembed?…` | real title/channel of a clip candidate | `yt::clip_real` |
 | `https://www.youtube.com/youtubei/v1/next` (client `WEB`) | is a clip's channel verified | `yt::channel_verified` |
 | `https://music.youtube.com/generate_204`, `https://soundcloud.com/robots.txt` | a song of that service could not be had: is the network there? (then every 5 s until it is) | `yt::reachable` |
-| YouTube/SoundCloud media through yt-dlp; direct `…/videoplayback` addresses found by yt-dlp | sound, videos, captions, playlists | `yt.rs`, `lyrics/timing.rs` |
+| YouTube (when the direct way fails) and SoundCloud media through yt-dlp | sound, videos, captions, playlists | `yt.rs`, `lyrics/timing.rs` |
 | `https://i.ytimg.com/vi/<id>/…` | thumbnails of community/YouTube-list songs | `community.rs`, `yt::list_entries` |
 | cover URLs given by YouTube Music, Spotify, Apple, Deezer, SoundCloud | covers | `art::fetch` |
 | `https://itunes.apple.com/search` | covers (`itunes_cover`), genres ("For you"), animated covers; album pages on `music.apple.com` and HLS video for motion covers (FFmpeg) | `yt.rs`, `taste.rs`, `art.rs` |
@@ -58,6 +59,7 @@ Test-hook builds only unless said otherwise.
 | `PLUME_MUSIC_NOACTIVATE` | window not activated at start (all builds) |
 | `PLUME_MUSIC_MARK` | the window's mark: a test of several copies never meets the person's window |
 | `PLUME_MUSIC_AUTO_TOOLS` | a test window also fetches yt-dlp by itself |
+| `PLUME_MUSIC_YOUTUBE` | YouTube base URL of `direct.rs` (without it a test window never asks YouTube directly) |
 | `PLUME_MUSIC_YTM` | YouTube Music base URL (also thumbnails, clip checks trust it) |
 | `PLUME_MUSIC_LRCLIB`, `PLUME_MUSIC_ITUNES`, `PLUME_MUSIC_SPOTIFY`, `PLUME_MUSIC_DEEZER`, `PLUME_MUSIC_APPLE`, `PLUME_MUSIC_MYMEMORY`, `PLUME_MUSIC_DEEPL`, `PLUME_MUSIC_COMMUNITY` (loopback only) | fake servers |
 | `PLUME_MUSIC_JAM_SERVER` | Jam/relay server (also a build-time variable for the default) |

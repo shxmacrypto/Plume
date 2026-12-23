@@ -171,7 +171,6 @@
  "136": "Disattivata",
  "137": "Riproduzione senza pause",
  "138": "Normalizza il volume",
- "139": "Usa il ReplayGain dei brani quando ce l'hanno.",
  "140": "Riproduzione automatica",
  "141": "Quando la coda finisce, continua con brani simili.",
  "142": "Consenti brani espliciti",
@@ -661,5 +660,6 @@
  "667": "Nessuna connessione: il brano riprende appena torna.",
  "668": "Impossibile riprodurre diversi brani di fila: {s}",
  "669": "I brani aggiunti, rinominati o eliminati lì si aggiornano qui da soli.",
- "670": "Questo PC non può leggere i brani Opus: manca il decodificatore di Windows."
+ "670": "Questo PC non può leggere i brani Opus: manca il decodificatore di Windows.",
+ "671": "Tutti i brani suonano allo stesso livello, da YouTube, SoundCloud o dai tuoi file."
 }

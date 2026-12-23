@@ -36,9 +36,19 @@ fn request_max(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, m
 /// As `request`, with a user agent of its own (Plume's relays want to know which app speaks).
 pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> {
     let mut out = Vec::new();
-    let status = request_with(method, url, agent, headers, body, false, &mut |_, b| {
+    let status = request_with(method, url, agent, headers, body, false, TIMEOUT, &mut |_, b| {
         out.extend_from_slice(b);
         if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
+    })?;
+    Ok((status, out))
+}
+
+/// As `request_as`, for an answer not worth waiting for longer than `ms` (to connect, to send, between two reads).
+pub fn request_within(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, ms: u32) -> Result<(u16, Vec<u8>), String> {
+    let mut out = Vec::new();
+    let status = request_with(method, url, agent, headers, body, false, ms, &mut |_, b| {
+        out.extend_from_slice(b);
+        if out.len() > MAX { Err("answer too large".into()) } else { Ok(()) }
     })?;
     Ok((status, out))
 }
@@ -48,7 +58,7 @@ pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: 
 /// the server uses to see it once.
 pub fn post_once(url: &str, agent: &str, headers: &[&str], body: &[u8], max: usize) -> Result<(u16, Vec<u8>), String> {
     let mut out = Vec::new();
-    let status = request_with("POST", url, agent, headers, Some(body), true, &mut |_, b| {
+    let status = request_with("POST", url, agent, headers, Some(body), true, TIMEOUT, &mut |_, b| {
         out.extend_from_slice(b);
         if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
     })?;
@@ -61,10 +71,14 @@ pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>;
 /// A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound. `sink` stops
 /// the transfer by returning an error.
 pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> {
-    request_with("GET", url, UA, headers, None, false, sink)
+    request_with("GET", url, UA, headers, None, false, TIMEOUT, sink)
 }
 
-fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, sink: Sink) -> Result<u16, String> {
+/// Milliseconds to connect, to send, and between two reads.
+const TIMEOUT: u32 = 15_000;
+
+#[allow(clippy::too_many_arguments)]
+fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, timeout: u32, sink: Sink) -> Result<u16, String> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -86,8 +100,7 @@ fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Op
             return Err("network unavailable".into());
         }
         for opt in [INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_OPTION_RECEIVE_TIMEOUT] {
-            let ms = 15_000u32;
-            let _ = InternetSetOptionW(Some(net.0 as *const _), opt, Some(&ms as *const u32 as *const _), 4);
+            let _ = InternetSetOptionW(Some(net.0 as *const _), opt, Some(&timeout as *const u32 as *const _), 4);
         }
         let conn = H(InternetConnectW(net.0, &HSTRING::from(host), port, PCWSTR::null(), PCWSTR::null(), INTERNET_SERVICE_HTTP, 0, None));
         if conn.0.is_null() {

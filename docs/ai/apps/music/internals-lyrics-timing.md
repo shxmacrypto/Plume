@@ -10,7 +10,7 @@ YouTube's speech recognition (automatic captions, one time per word) is often wr
 
 ## `timing::find(t, lyrics)` (blocking, its own thread, only when the words are on screen)
 
-1. Needs synced lyrics and yt-dlp.
+1. Needs synced lyrics, and `yt::can_ask()` (the direct way or yt-dlp). Everything below is asked directly first (`direct::captions`, `direct::search`, `yt::to_file`), through yt-dlp when that fails. When nobody answered (no yt-dlp behind), nothing is written: a search in vain is only noted when it was really answered.
 2. Kept file `<data_dir>\lyrics\<fnv64(key)>.words.json`: `Kept { key, lines: fnv of the lines and their times, from: upload id, times: per line [(start, end)], tried }`. Used only when key and lines hash match and word counts agree (`rebuild`). A search in vain is not repeated for `WEEK` (7 days).
 3. Candidates (`candidates`, up to 5 tried): the song's own video (offset 0); the music video the app already placed (`<cache>/<name>.clip.sync` through `yt::placed_clip`, only when its offset is the same all along within 0.25 s); then `yt-dlp --flat-playlist -J ytsearch4:"<artist> <title>"` results whose length fits (−25 s … +150 s).
 4. For each: automatic captions in the language YouTube heard (key ending `-orig` of `automatic_captions`, accepted only if `yt::lang_code_ok`), fetched with `--write-auto-subs --sub-format json3` into `<data_dir>\captions\auto-<id>.<lang>.json3`, read, then deleted. Accepted when ≥ 15 heard words are in the lyrics vocabulary (words ≥ 3 letters) and ≥ 20 % of the heard words.

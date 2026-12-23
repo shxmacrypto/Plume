@@ -5,6 +5,7 @@
 
 use crate::{
     audio::Growth,
+    direct::{self, Want},
     library::{Track, data_dir},
     net,
 };
@@ -333,6 +334,32 @@ pub fn update_tools_weekly() {
             }
         }
     });
+}
+
+/// yt-dlp for a video of YouTube, as the visitor songs are served to when one is known (else it draws its own, and
+/// about one in three is refused: see direct.rs).
+fn cmd_youtube() -> Command {
+    let mut c = cmd();
+    if let Some(v) = direct::good_visitor() {
+        c.arg("--extractor-args").arg(format!("youtube:visitor_data={v}"));
+    }
+    c
+}
+
+/// yt-dlp's words for a refusal that another run (another visitor) may not meet.
+fn refusal(err: &str) -> bool {
+    err.contains("403") || err.contains("not a bot")
+}
+/// Runs of yt-dlp for one file, when YouTube refuses.
+const RUNS: usize = 3;
+
+/// Videos of YouTube can be read: yt-dlp is there, or YouTube itself can be asked.
+pub fn can_ask() -> bool {
+    have_ytdlp() || direct::open()
+}
+/// This song can be fetched.
+pub fn can_fetch(t: &Track) -> bool {
+    have_ytdlp() || t.yt.is_some() && direct::open()
 }
 
 fn cmd() -> Command {
@@ -1470,9 +1497,6 @@ fn song_file(t: &Track) -> Result<PathBuf, String> {
 
 /// Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
 fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> {
-    if !have_ytdlp() {
-        return Err("yt-dlp missing".into());
-    }
     // the clip's sound is fetched while the song's own is still on its way (the clip is looked for as soon as the
     // song is asked): compared once both are there
     let name = clip_name(t, clip_id);
@@ -1480,15 +1504,7 @@ fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> {
     let marker = cache_dir().join(format!("{name}.clip.sound.downloading"));
     let _ = std::fs::create_dir_all(cache_dir());
     let _ = std::fs::write(&marker, b"");
-    let ok = cmd()
-        .args(["-f", "140/bestaudio[ext=m4a]", "--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
-        .arg(&sound)
-        .arg("--")
-        .arg(format!("https://www.youtube.com/watch?v={clip_id}"))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
+    let ok = to_file(clip_id, Want::Sound, &sound).is_ok();
     crate::clip::log(format!("clip: its sound fetched ({ok})"));
     let r = if !ok {
         Err("its sound could not be fetched".into())
@@ -1505,6 +1521,51 @@ fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> {
 /// closest to `h` without going over, else the smallest above. Another MP4 codec (AV1) only when there is no H.264.
 pub fn clip_format(h: u32) -> [String; 4] {
     ["-f".into(), "bv*[vcodec^=avc1][ext=mp4][protocol=https]/bv*[ext=mp4][protocol=https]".into(), "-S".into(), format!("res:{h}")]
+}
+
+/// The sound or the picture of a video whole into `file`: from YouTube itself, else by yt-dlp. Blocking.
+pub fn to_file(id: &str, want: Want, file: &Path) -> Result<(), String> {
+    if let Ok(first) = direct::find(id, want) {
+        let (stop, opened) = Default::default();
+        let len = first.len;
+        match download_direct(first, file, &stop, &opened, &mut |cur, at| another(id, want, cur, at)) {
+            Ok(()) => return Ok(()),
+            Err(e) => crate::clip::log(format!("direct download of {id} ({want:?}, {len:?} bytes): {e}")),
+        }
+        let _ = std::fs::remove_file(file);
+    }
+    if !have_ytdlp() {
+        return Err("yt-dlp missing".into());
+    }
+    let format: Vec<String> = match want {
+        Want::Sound => vec!["-f".into(), "140/bestaudio[ext=m4a]".into()],
+        Want::Picture(h) => clip_format(h).into(),
+    };
+    let mut last = String::new();
+    for run in 0..RUNS {
+        // (refused once as the visitor known: yt-dlp draws its own)
+        let mut c = if run == 0 { cmd_youtube() } else { cmd() };
+        let out = c
+            .args(&format)
+            .args(["--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
+            .arg(file)
+            .arg("--")
+            .arg(format!("https://www.youtube.com/watch?v={id}"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() && file.is_file() {
+            return Ok(());
+        }
+        let err = String::from_utf8_lossy(&out.stderr);
+        last = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").chars().take(200).collect();
+        if !refusal(&err) {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(file);
+    Err(last)
 }
 
 /// Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into
@@ -1554,34 +1615,14 @@ fn clip_video(clip_id: &str, h: u32, file: &Path) -> Result<(), String> {
         }
         return Ok(());
     }
-    if !have_ytdlp() {
-        return Err("yt-dlp missing".into());
-    }
     std::fs::create_dir_all(cache_dir()).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(file);
     let _ = std::fs::write(&marker, b"");
-    let format = clip_format(h);
-    crate::clip::log(format!("clip: yt-dlp {} -o {} {clip_id}", format.join(" "), file.display()));
     let start = Instant::now();
-    let out = cmd()
-        .args(&format)
-        .args(["--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
-        .arg(file)
-        .arg("--")
-        .arg(format!("https://www.youtube.com/watch?v={clip_id}"))
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output();
-    let ok = out.as_ref().is_ok_and(|o| o.status.success()) && file.is_file();
+    let got = to_file(clip_id, Want::Picture(h), file);
+    let ok = got.is_ok() && file.is_file();
     if crate::clip::logging() {
-        match &out {
-            Ok(o) => {
-                let err = String::from_utf8_lossy(&o.stderr);
-                let tail: Vec<&str> = err.lines().rev().take(6).collect();
-                crate::clip::log(format!("clip: yt-dlp exit {:?} in {:.1}s, stderr: {}", o.status.code(), start.elapsed().as_secs_f64(), tail.join(" | ")));
-            }
-            Err(e) => crate::clip::log(format!("clip: yt-dlp did not start: {e}")),
-        }
+        crate::clip::log(format!("clip: picture of {clip_id} at {h} lines in {:.1}s: {got:?}", start.elapsed().as_secs_f64()));
         if ok {
             crate::clip::log(format!("clip: file {} bytes, {}", std::fs::metadata(file).map(|m| m.len()).unwrap_or(0), probe(file)));
         }
@@ -1705,7 +1746,7 @@ pub fn video_info(id: &str) -> Result<Value, String> {
     if !have_ytdlp() {
         return Err("yt-dlp missing".into());
     }
-    let out = cmd()
+    let out = cmd_youtube()
         .args(["-J", "--skip-download", "--", &format!("https://www.youtube.com/watch?v={id}")])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1731,7 +1772,7 @@ pub fn caption(id: &str, code: &str) -> Option<String> {
     let dir = data_dir().join("captions");
     std::fs::create_dir_all(&dir).ok()?;
     let name = format!("cc-{}", crate::library::safe_name(id));
-    let _ = cmd()
+    let _ = cmd_youtube()
         .args(["--skip-download", "--write-subs", "--no-write-auto-subs", "--sub-langs", code, "--sub-format", "vtt", "-o"])
         .arg(dir.join(format!("{name}.%(ext)s")))
         .args(["--", &format!("https://www.youtube.com/watch?v={id}")])
@@ -1774,21 +1815,21 @@ pub fn cached(t: &Track) -> Option<PathBuf> {
 
 // ───────────────────────── addresses ahead ─────────────────────────
 //
-// yt-dlp needs about two seconds to find a song's audio address (its start, YouTube's page and player). Asked
-// ahead for the rows someone is likely to play, the press of Play then only downloads: YouTube gives the address
-// for about six hours, it is kept in memory, and its bytes come straight into the cache file. yt-dlp stays the way
-// that always works: at the first failure of a direct download, it takes over, and the direct way rests a while.
+// Finding a song's audio address takes 0.1 to 0.3 s when YouTube is asked directly (direct.rs), about two seconds
+// through yt-dlp. Asked ahead for the rows someone is likely to play, the press of Play then only downloads: YouTube
+// gives the address for about six hours, it is kept in memory, and its bytes come straight into the cache file.
+// yt-dlp stays the way behind: when a direct download fails for good, it takes over.
 
 /// yt-dlp's choice of a song's sound: YouTube's AAC as it is served.
 const SONG_FORMAT: &str = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]";
-/// How long the direct way rests after a failure (so no song pays for it twice).
-const DIRECT_REST: Duration = Duration::from_secs(15 * 60);
+/// How long the direct way rests after `DIRECT_FAILURES` failures in a row (so no song pays for it again).
+const DIRECT_REST: Duration = Duration::from_secs(10 * 60);
+const DIRECT_FAILURES: u32 = 2;
 /// Bytes per ranged request, as large as YouTube serves at full speed.
 const CHUNK: u64 = 10 * 1024 * 1024;
 
 struct Addr {
-    url: String,
-    len: Option<u64>,
+    at: direct::Sound,
     until: Instant,
 }
 
@@ -1800,7 +1841,9 @@ struct Ahead {
     /// Ids waiting for their turn, the most likely first.
     wanted: Vec<String>,
     worker: bool,
-    /// The direct download failed: yt-dlp alone until then.
+    /// Direct downloads that failed since the last good one.
+    failures: u32,
+    /// Direct downloads failed: yt-dlp alone until then.
     rest_until: Option<Instant>,
 }
 
@@ -1827,7 +1870,7 @@ pub fn resolve_ahead(tracks: &[Track]) {
     if std::env::var_os("PLUME_MUSIC_NO_AHEAD").is_some() {
         return;
     }
-    if !have_ytdlp() {
+    if !have_ytdlp() && !direct::open() {
         return;
     }
     let ids: Vec<String> = tracks.iter().filter(|t| cached(t).is_none()).filter_map(|t| t.yt.clone()).take(4).collect();
@@ -1865,11 +1908,18 @@ pub fn resolve_ahead(tracks: &[Track]) {
     });
 }
 
-/// The address yt-dlp gives for a song's sound, and how long it lasts (its "expire" parameter).
+/// The address of a song's sound, and how long it lasts (its "expire" parameter): YouTube's own answer, else yt-dlp's.
 fn find_addr(id: &str) -> Option<Addr> {
+    match direct::find(id, Want::Sound) {
+        Ok(at) => return Some(Addr { until: lasts(&at.url, unix_now())?, at: broken(at) }),
+        Err(e) => crate::clip::log(format!("direct address of {id}: {e:?}")),
+    }
+    if !have_ytdlp() {
+        return None;
+    }
     // (asked for a song that may never be played: below the normal priority, the song that plays comes first)
     const BELOW_NORMAL: u32 = 0x0000_4000;
-    let out = cmd()
+    let out = cmd_youtube()
         .creation_flags(NO_WINDOW | BELOW_NORMAL)
         .args(["-f", SONG_FORMAT, "-g", "--", &format!("https://music.youtube.com/watch?v={id}")])
         .stdout(Stdio::piped())
@@ -1880,30 +1930,57 @@ fn find_addr(id: &str) -> Option<Addr> {
         return None;
     }
     let addr = addr_from(String::from_utf8_lossy(&out.stdout).lines().next()?.trim(), unix_now())?;
-    // (a test breaks the address as YouTube would refuse it: the fallback to yt-dlp is measured)
-    #[cfg(feature = "test-hook")]
-    if std::env::var_os("PLUME_MUSIC_DIRECT_BROKEN").is_some() {
-        return Some(Addr { url: addr.url.replace("sig=", "sig=0"), ..addr });
-    }
-    Some(addr)
+    Some(Addr { at: broken(addr.at), ..addr })
 }
 
-/// An address as yt-dlp prints it: kept while it lasts (its "expire", unix seconds, minus a margin), with its
-/// size ("clen") when it says it. None for anything but one plain file (not a playlist of pieces).
+/// (A test breaks the address as YouTube would refuse it: what follows is measured.)
+fn broken(at: direct::Sound) -> direct::Sound {
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_MUSIC_DIRECT_BROKEN").is_some() {
+        return direct::Sound { url: at.url.replace("sig=", "sig=0"), ..at };
+    }
+    at
+}
+
+fn param(url: &str, k: &str) -> Option<u64> {
+    url.split(['?', '&']).find_map(|p| p.strip_prefix(k)?.strip_prefix('=')).and_then(|v| v.parse().ok())
+}
+
+/// Until when an address is used: its "expire" (unix seconds), minus a margin (a song started near the end still
+/// downloads before it expires). None: too late.
+fn lasts(url: &str, now: u64) -> Option<Instant> {
+    let left = param(url, "expire").map_or(3600, |e| e.saturating_sub(now));
+    Some(Instant::now() + Duration::from_secs(left.checked_sub(15 * 60)?))
+}
+
+/// An address as yt-dlp prints it, with its size ("clen") when it says it. None for anything but one plain file (not a
+/// playlist of pieces).
 fn addr_from(url: &str, now: u64) -> Option<Addr> {
     if !url.starts_with("https://") || !url.contains("/videoplayback") {
         return None;
     }
-    let param = |k: &str| url.split(['?', '&']).find_map(|p| p.strip_prefix(k)?.strip_prefix('=')).and_then(|v| v.parse::<u64>().ok());
-    let left = param("expire").map_or(3600, |e| e.saturating_sub(now));
-    // (a margin: a song started near the end still downloads before it expires)
-    let keep = left.checked_sub(15 * 60)?;
-    Some(Addr { url: url.to_string(), len: param("clen"), until: Instant::now() + Duration::from_secs(keep) })
+    Some(Addr { until: lasts(url, now)?, at: direct::Sound { url: url.to_string(), len: param(url, "clen"), ..Default::default() } })
 }
 
-/// A fresh address of this song, waiting a few seconds when yt-dlp is looking for it now (Play pressed while its
-/// address was being found ahead).
-fn take_addr(id: &str) -> Option<(String, Option<u64>)> {
+/// A fresh address of this song: the one found ahead (waited for a few seconds when it is being looked for now), else
+/// YouTube is asked for it.
+fn take_addr(id: &str) -> Option<direct::Sound> {
+    if let Some(a) = found_ahead(id) {
+        return Some(a);
+    }
+    if resting(&ahead()) {
+        return None;
+    }
+    match direct::find(id, Want::Sound) {
+        Ok(at) => Some(broken(at)),
+        Err(e) => {
+            crate::clip::log(format!("direct address of {id}: {e:?}"));
+            None
+        }
+    }
+}
+
+fn found_ahead(id: &str) -> Option<direct::Sound> {
     let mut a = ahead();
     let end = Instant::now() + Duration::from_secs(6);
     while a.busy.contains(id) && !fresh(&a, id) {
@@ -1914,32 +1991,114 @@ fn take_addr(id: &str) -> Option<(String, Option<u64>)> {
         return None;
     }
     // used once: a second download of it would be a new song's
-    a.addrs.remove(id).map(|x| (x.url, x.len))
+    a.addrs.remove(id).map(|x| x.at)
 }
 
-/// The direct way failed: forgotten addresses, yt-dlp alone for a while.
+/// A direct download failed for good: the addresses found with it are forgotten, and after a few of them in a row,
+/// yt-dlp alone for a while.
 fn direct_failed(why: &str) {
     let mut a = ahead();
     a.addrs.clear();
-    a.wanted.clear();
-    a.rest_until = Some(Instant::now() + DIRECT_REST);
-    crate::clip::log(format!("direct sound download failed ({why}): yt-dlp alone for a while"));
+    a.failures += 1;
+    let rests = a.failures >= DIRECT_FAILURES;
+    if rests {
+        a.wanted.clear();
+        a.failures = 0;
+        a.rest_until = Some(Instant::now() + DIRECT_REST);
+    }
+    crate::clip::log(format!("direct sound download failed ({why}){}", if rests { ": yt-dlp alone for a while" } else { "" }));
 }
 
-/// Downloads `url` into `file` in ranged requests, retrying a request twice. Err when it stopped for good. The
-/// file is created with the first bytes (`opened` says so): before them, nothing holds it.
-fn download_direct(url: &str, len: Option<u64>, file: &Path, stop: &AtomicBool, opened: &AtomicBool) -> Result<(), String> {
-    use std::io::Write;
-    let mut out: Option<std::fs::File> = None;
-    let (mut at, mut tries) = (0u64, 0);
+/// The address `cur` is refused (a visitor YouTube stopped serving, an address too old) after `at` bytes: another one,
+/// as another visitor. Once bytes were written, only of the very same file.
+fn another(id: &str, want: Want, cur: &direct::Sound, at: u64) -> Option<direct::Sound> {
+    direct::refused(&cur.visitor);
+    // (addresses found ahead as that visitor are refused too)
+    ahead().addrs.retain(|_, x| x.at.visitor != cur.visitor);
+    let new = direct::find(id, want).ok()?;
+    let ok = at == 0 || cur.same_file(&new);
+    crate::clip::log(format!("direct download of {id}: refused at byte {at}, {}", if ok { "goes on as another visitor" } else { "another file: given up" }));
+    ok.then_some(new)
+}
+
+/// Tries of a request the network fails, before the first bytes (someone waits: yt-dlp may do better) and after (the
+/// song plays from what is there: half a minute of patience against a cut).
+const TRIES: (u32, u32) = (2, 7);
+/// Another address asked for one download when YouTube refuses the current one.
+const ADDRESSES: u32 = 3;
+
+/// The song someone is waiting for now, by cache name: the other downloads leave it the line until its first bytes are
+/// there (on a slow line, songs skipped a moment ago would otherwise hold it back).
+static AWAITED: Mutex<Option<String>> = Mutex::new(None);
+/// They never wait longer than this.
+const MANNERS: Duration = Duration::from_secs(8);
+
+fn awaited() -> MutexGuard<'static, Option<String>> {
+    AWAITED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `fetch`, for a song someone pressed Play on.
+pub fn fetch_now(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
+    let name = cache_name(t);
+    awaited().clone_from(&name);
+    let r = fetch(t);
+    let mut a = awaited();
+    // (another song may have been chosen meanwhile)
+    if *a == name {
+        *a = None;
+    }
+    r
+}
+
+/// Called between two pieces of a download: waits while another song is awaited, `MANNERS` at most for each such song
+/// (`waited`: which one, and how long already).
+fn after_you(name: &str, stop: &AtomicBool, waited: &mut (String, Duration)) {
+    let start = Instant::now();
     loop {
+        match awaited().as_ref() {
+            Some(a) if a != name => {
+                if waited.0 != *a {
+                    *waited = (a.clone(), Duration::ZERO);
+                }
+            }
+            _ => break,
+        }
+        if waited.1 + start.elapsed() >= MANNERS || stop.load(Ordering::Acquire) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    waited.1 += start.elapsed();
+}
+
+type Another<'a> = &'a mut dyn FnMut(&direct::Sound, u64) -> Option<direct::Sound>;
+
+/// Downloads `from` into `file` in ranged requests. A request the network fails is tried again; an address YouTube
+/// refuses is replaced (`another`, given the bytes already written). Err when it stopped for good. The file is
+/// created with the first bytes (`opened` says so): before them, nothing holds it.
+fn download_direct(from: direct::Sound, file: &Path, stop: &AtomicBool, opened: &AtomicBool, another: Another) -> Result<(), String> {
+    use std::io::Write;
+    let mut cur = from;
+    let name = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut out: Option<std::fs::File> = None;
+    let (mut at, mut tries, mut addresses) = (0u64, 0, 0);
+    let mut waited = (String::new(), Duration::ZERO);
+    // the disk refused a write (full…): final, as what was half written would be followed by the same bytes again
+    let mut disk: Option<String> = None;
+    loop {
+        let len = cur.len;
         if len.is_some_and(|l| at >= l) {
+            if at > direct::BEHIND {
+                direct::served(&cur.visitor);
+            }
             return Ok(());
         }
         let before = at;
         let to = len.map_or(at + CHUNK, |l| l.min(at + CHUNK)) - 1;
         let range = format!("Range: bytes={at}-{to}");
-        let r = net::get_stream(url, &["Accept: */*", &range], &mut |status, b| {
+        let mut said = 0;
+        let r = net::get_stream(&cur.url, &["Accept: */*", &range], &mut |status, b| {
+            said = status;
             // 206: the part asked; 200: the whole file (only right from the start)
             if status != 206 && !(status == 200 && before == 0) {
                 return Err(format!("HTTP {status}"));
@@ -1951,27 +2110,48 @@ fn download_direct(url: &str, len: Option<u64>, file: &Path, stop: &AtomicBool, 
                 out = Some(std::fs::File::create(file).map_err(|e| e.to_string())?);
                 opened.store(true, Ordering::Release);
             }
-            out.as_mut().map_or(Ok(()), |f| f.write_all(b)).map_err(|e| e.to_string())?;
+            if let Err(e) = out.as_mut().map_or(Ok(()), |f| f.write_all(b)) {
+                disk = Some(e.to_string());
+                return Err(e.to_string());
+            }
             at += b.len() as u64;
+            after_you(&name, stop, &mut waited);
             Ok(())
         });
-        match r {
-            Ok(_) if at > before => tries = 0,
-            // the end of a file of unknown size: nothing more (or YouTube's 416)
-            Ok(_) if len.is_none() && at > 0 => return Ok(()),
-            Ok(s) => {
-                tries += 1;
-                if tries > 2 {
-                    return Err(format!("HTTP {s}"));
-                }
+        let status = *r.as_ref().unwrap_or(&said);
+        if stop.load(Ordering::Acquire) {
+            return Err("stopped".into());
+        }
+        if let Some(e) = disk {
+            return Err(e);
+        }
+        if at > before {
+            tries = 0;
+            // (whole, or cut on the way: the next turn of the loop asks for the rest)
+            if r.is_ok() {
+                continue;
             }
-            Err(e) => {
-                tries += 1;
-                if tries > 2 || stop.load(Ordering::Acquire) || e.starts_with("HTTP ") {
-                    return Err(e);
-                }
-                std::thread::sleep(Duration::from_millis(400));
+        }
+        // the end of a file of unknown size: nothing more (or YouTube's 416)
+        if len.is_none() && at > 0 && (r.is_ok() && matches!(status, 200 | 206) || status == 416) {
+            return Ok(());
+        }
+        if matches!(status, 403 | 404 | 410) {
+            addresses += 1;
+            match (addresses <= ADDRESSES).then(|| another(&cur, at)).flatten() {
+                Some(new) => cur = new,
+                None => return Err(format!("HTTP {status}")),
             }
+            continue;
+        }
+        tries += 1;
+        if tries > if at == 0 { TRIES.0 } else { TRIES.1 } {
+            return Err(r.err().unwrap_or_else(|| format!("HTTP {status}")));
+        }
+        // 0.4, 0.8, 1.6… 8 s, stopped at once when nobody wants it any more
+        let end = Instant::now() + Duration::from_millis((200u64 << tries).min(8000));
+        while Instant::now() < end && !stop.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -2025,7 +2205,7 @@ const ABANDONED: u8 = 3;
 /// yt-dlp must do it (no address, or it failed before the first bytes; `g` then stays the fetch's progress).
 fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth>) -> Option<(PathBuf, Arc<Growth>)> {
     let asked = Instant::now();
-    let (url, len) = take_addr(id)?;
+    let from = take_addr(id)?;
     crate::clip::log(format!("direct sound of {name}: address in {:.2}s", asked.elapsed().as_secs_f64()));
     let _ = std::fs::remove_file(file);
     let _ = std::fs::write(marker, b"");
@@ -2036,9 +2216,9 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
     let ended = Arc::new(AtomicBool::new(false));
     {
         let (g, state, stop, opened, ended) = (g.clone(), state.clone(), stop.clone(), opened.clone(), ended.clone());
-        let (file, marker, name) = (file.to_path_buf(), marker.to_path_buf(), name.to_string());
+        let (file, marker, name, id) = (file.to_path_buf(), marker.to_path_buf(), name.to_string(), id.to_string());
         std::thread::spawn(move || {
-            let r = download_direct(&url, len, &file, &stop, &opened);
+            let r = download_direct(from, &file, &stop, &opened, &mut |cur, at| another(&id, Want::Sound, cur, at));
             ended.store(true, Ordering::Release);
             let owner = match &r {
                 Ok(()) => state.compare_exchange(WAITING, HANDED, Ordering::AcqRel, Ordering::Acquire).unwrap_or_else(|s| s),
@@ -2054,6 +2234,7 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
             }
             match r {
                 Ok(()) => {
+                    ahead().failures = 0;
                     let _ = std::fs::remove_file(&marker);
                     g.done.store(true, Ordering::Release);
                 }
@@ -2079,8 +2260,9 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
             crate::clip::log(format!("direct sound of {name}: first bytes in {:.2}s", start.elapsed().as_secs_f64()));
             return Some((file.to_path_buf(), g));
         }
-        // too slow before the first sound
-        if start.elapsed() > Duration::from_secs(6) && state.compare_exchange(WAITING, ABANDONED, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        // nothing comes, or far too slowly (while it does come, yt-dlp starting over would only be later)
+        let patience = if std::fs::metadata(file).is_ok_and(|m| m.len() > 0) { 40 } else { 8 };
+        if start.elapsed() > Duration::from_secs(patience) && state.compare_exchange(WAITING, ABANDONED, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             stop.store(true, Ordering::Release);
             break "too slow";
         }
@@ -2093,6 +2275,46 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
     }
     direct_failed(why);
     None
+}
+
+/// Nothing to fetch a song with yet (the window offers yt-dlp).
+pub const NO_YTDLP: &str = "yt-dlp missing";
+
+/// Starts yt-dlp on a song and waits for its first bytes (or its end, or its error).
+fn first_run(mut c: Command, format: &str, url: &str, file: &Path) -> Result<std::process::Child, String> {
+    let mut child = c
+        // no "fixup": the player reads YouTube's stream format as it is, and keeps the file open while it plays
+        .args(["-f", format, "--no-part", "--no-mtime", "--no-continue", "--force-overwrites", "--fixup", "never", "-o"])
+        .arg(file)
+        .arg("--")
+        .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let start = Instant::now();
+    loop {
+        if std::fs::metadata(file).is_ok_and(|m| m.len() >= FIRST_BYTES) {
+            return Ok(child);
+        }
+        if let Ok(Some(st)) = child.try_wait() {
+            if st.success() && file.is_file() {
+                return Ok(child);
+            }
+            let mut err = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                use std::io::Read;
+                let _ = e.read_to_string(&mut err);
+            }
+            let line = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").replace("ERROR: ", "");
+            return Err(line.chars().take(200).collect());
+        }
+        if start.elapsed() > Duration::from_secs(40) {
+            let _ = child.kill();
+            return Err("timed out".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Starts fetching a song's sound into the cache. Returns the file and its progress as soon as the first bytes are
@@ -2112,8 +2334,8 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
     };
     let file = dir.join(format!("{name}.{ext}"));
     let marker = dir.join(format!("{name}.downloading"));
-    if !have_ytdlp() {
-        return Err("yt-dlp missing".into());
+    if !can_fetch(t) {
+        return Err(NO_YTDLP.into());
     }
     // one fetch per song: looked up and registered at once (two asks at the same moment would both start one)
     let g = {
@@ -2145,54 +2367,36 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
     {
         return Ok(r);
     }
-    let _ = std::fs::remove_file(&file);
-    let _ = std::fs::write(&marker, b"");
-    let child = cmd()
-        // no "fixup": the player reads YouTube's stream format as it is, and keeps the file open while it plays
-        .args(["-f", format, "--no-part", "--no-mtime", "--no-continue", "--force-overwrites", "--fixup", "never", "-o"])
-        .arg(&file)
-        .arg("--")
-        .arg(&url)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = std::fs::remove_file(&marker);
-            return give_up(e.to_string());
-        }
-    };
-    // wait for the first bytes (or the end, or an error)
-    let start = Instant::now();
-    loop {
-        if std::fs::metadata(&file).is_ok_and(|m| m.len() >= FIRST_BYTES) {
-            break;
-        }
-        if let Ok(Some(st)) = child.try_wait() {
-            if st.success() && file.is_file() {
+    if !have_ytdlp() {
+        let _ = std::fs::remove_file(&marker);
+        return give_up(NO_YTDLP.into());
+    }
+    // yt-dlp, again when YouTube refuses the visitor it drew
+    let mut last = String::new();
+    let mut child = None;
+    for run in 0..RUNS {
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::write(&marker, b"");
+        let c = if run == 0 && t.yt.is_some() { cmd_youtube() } else { cmd() };
+        match first_run(c, format, &url, &file) {
+            Ok(c) => {
+                child = Some(c);
                 break;
             }
-            let mut err = String::new();
-            if let Some(mut e) = child.stderr.take() {
-                use std::io::Read;
-                let _ = e.read_to_string(&mut err);
+            Err(e) => {
+                crate::clip::log(format!("yt-dlp for {name}, run {run}: {e}"));
+                last = e;
+                if t.yt.is_none() || !refusal(&last) {
+                    break;
+                }
             }
-            let _ = std::fs::remove_file(&marker);
-            g.failed.store(true, Ordering::Release);
-            unregister(&name, &g);
-            let line = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").replace("ERROR: ", "");
-            return Err(line.chars().take(200).collect());
         }
-        if start.elapsed() > Duration::from_secs(40) {
-            let _ = child.kill();
-            let _ = std::fs::remove_file(&marker);
-            g.failed.store(true, Ordering::Release);
-            unregister(&name, &g);
-            return Err("timed out".into());
-        }
-        std::thread::sleep(Duration::from_millis(20));
     }
+    let Some(mut child) = child else {
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(&marker);
+        return give_up(last);
+    };
     // the rest arrives while the song plays
     let g2 = g.clone();
     let f2 = file.clone();
@@ -2377,7 +2581,7 @@ mod tests {
     fn direct_addresses() {
         let now = 1_000_000;
         let a = super::addr_from("https://rr1---sn-x.googlevideo.com/videoplayback?expire=1021600&itag=140&clen=4557665&sig=AB", now).unwrap();
-        assert_eq!(a.len, Some(4_557_665));
+        assert_eq!(a.at.len, Some(4_557_665));
         let left = a.until.duration_since(std::time::Instant::now()).as_secs();
         assert!((20_690..=20_700).contains(&left), "{left}");
         // nearly expired, a playlist of pieces, not an address: not kept
@@ -2385,7 +2589,7 @@ mod tests {
         assert!(super::addr_from("https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/1021600/index.m3u8", now).is_none());
         assert!(super::addr_from("ERROR: nothing", now).is_none());
         // no size given: read to the end
-        assert_eq!(super::addr_from("https://x.googlevideo.com/videoplayback?expire=1021600", now).unwrap().len, None);
+        assert_eq!(super::addr_from("https://x.googlevideo.com/videoplayback?expire=1021600", now).unwrap().at.len, None);
     }
 
     use super::*;
@@ -2986,5 +3190,154 @@ mod pin_tests {
         let base = serve(vec![("/SHA2-256SUMS", sums.into_bytes()), ("/yt-dlp.exe", b"MZ something else".to_vec())], 2);
         assert_eq!(install_exe(&format!("{base}/yt-dlp.exe"), &d), Err(YTDLP_UNCHECKED.to_string()));
         assert!(entries(&d).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod direct_tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        sync::atomic::AtomicUsize,
+    };
+
+    /// What was asked: the path, the first byte.
+    type Asked = Arc<Mutex<Vec<(String, usize)>>>;
+
+    /// A server of `size` known bytes that answers ranges. `/bad…` refuses from the second megabyte on, `/cut…` closes
+    /// the line in the middle of its first two answers, `/gone…` refuses everything.
+    fn serve(size: usize) -> (String, Asked) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        let asked: Asked = Default::default();
+        let (log, cuts) = (asked.clone(), Arc::new(AtomicUsize::new(0)));
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let (Ok(mut s), log, cuts) = (s, log.clone(), cuts.clone()) else { return };
+                std::thread::spawn(move || {
+                    let (mut req, mut b) = (Vec::new(), [0u8; 1024]);
+                    while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match s.read(&mut b) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => req.extend_from_slice(&b[..n]),
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&req).to_string();
+                    let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
+                    let range = text.lines().find_map(|l| l.strip_prefix("Range: bytes=")).unwrap_or("0-");
+                    let (a, z) = range.split_once('-').unwrap();
+                    let (a, z) = (a.parse::<usize>().unwrap(), z.trim().parse::<usize>().unwrap_or(size - 1).min(size - 1));
+                    log.lock().unwrap().push((path.clone(), a));
+                    // YouTube serves the first megabyte to a refused visitor, then nothing
+                    let z = if path.starts_with("/bad") { z.min(1_000_000 - 1) } else { z };
+                    if path.starts_with("/gone") || a > z {
+                        let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        return;
+                    }
+                    let body: Vec<u8> = (a..=z).map(byte).collect();
+                    let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = s.write_all(head.as_bytes());
+                    let cut = path.starts_with("/cut") && cuts.fetch_add(1, Ordering::SeqCst) < 2;
+                    let _ = s.write_all(&body[..if cut { body.len() / 3 } else { body.len() }]);
+                });
+            }
+        });
+        (at, asked)
+    }
+
+    fn byte(i: usize) -> u8 {
+        (i.wrapping_mul(2_654_435_761) >> 13) as u8
+    }
+
+    fn sound(url: String, len: usize) -> direct::Sound {
+        direct::Sound { url, len: Some(len as u64), made: "1".into(), visitor: String::new() }
+    }
+
+    fn whole(f: &Path, size: usize) -> bool {
+        std::fs::read(f).is_ok_and(|b| b.len() == size && b.iter().enumerate().all(|(i, x)| *x == byte(i)))
+    }
+
+    fn place(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("plume-music-direct-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d.join(tag)
+    }
+
+    const SIZE: usize = 2_500_000;
+
+    /// Refused in the middle of a song, the download goes on at the same byte with another visitor's address.
+    #[test]
+    fn a_refused_download_goes_on_as_another_visitor() {
+        let (at, asked) = serve(SIZE);
+        let f = place("other");
+        let mut given = Vec::new();
+        let r = download_direct(sound(format!("{at}/bad"), SIZE), &f, &AtomicBool::new(false), &AtomicBool::new(false), &mut |_, n| {
+            given.push(n);
+            Some(sound(format!("{at}/good"), SIZE))
+        });
+        assert_eq!((r, given), (Ok(()), vec![1_000_000]));
+        assert!(whole(&f, SIZE));
+        assert_eq!(asked.lock().unwrap().last(), Some(&("/good".to_string(), 1_000_000)));
+    }
+
+    /// No other address, or addresses that are all refused: given up after a few, not asked for ever.
+    #[test]
+    fn a_download_refused_everywhere_ends() {
+        let (at, asked) = serve(SIZE);
+        let f = place("none");
+        let mut n = 0;
+        let mut again = |_: &direct::Sound, _: u64| {
+            n += 1;
+            Some(sound(format!("{at}/gone{n}"), SIZE))
+        };
+        let opened = AtomicBool::new(false);
+        let r = download_direct(sound(format!("{at}/gone"), SIZE), &f, &AtomicBool::new(false), &opened, &mut again);
+        assert_eq!(r, Err("HTTP 403".into()));
+        assert_eq!((n, asked.lock().unwrap().len()), (ADDRESSES, ADDRESSES as usize + 1));
+        // (nothing was written: yt-dlp finds no file in its way)
+        assert!(!opened.load(Ordering::Acquire) && !f.exists());
+        let r = download_direct(sound(format!("{at}/bad"), SIZE), &f, &AtomicBool::new(false), &opened, &mut |_, _| None);
+        assert_eq!(r, Err("HTTP 403".into()));
+    }
+
+    /// The line cut twice: the rest is asked for, no byte is missing or written twice.
+    #[test]
+    fn a_cut_line_is_taken_up_again() {
+        let (at, _) = serve(SIZE);
+        let f = place("cut");
+        let r = download_direct(sound(format!("{at}/cut"), SIZE), &f, &AtomicBool::new(false), &AtomicBool::new(false), &mut |_, _| None);
+        assert_eq!(r, Ok(()));
+        assert!(whole(&f, SIZE));
+    }
+
+    /// A song someone waits for has the line to itself: the others go on once it is there.
+    #[test]
+    fn other_downloads_wait_for_the_song_awaited() {
+        *awaited() = Some("yt-awaited".into());
+        let stop = AtomicBool::new(false);
+        let t = Instant::now();
+        let mut waited = Default::default();
+        after_you("yt-awaited", &stop, &mut waited);
+        assert!(t.elapsed() < Duration::from_millis(200));
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            *awaited() = None;
+        });
+        after_you("yt-other", &stop, &mut waited);
+        assert!(t.elapsed() >= Duration::from_millis(280) && t.elapsed() < MANNERS);
+        // (its patience is for the whole wait, not for each piece)
+        *awaited() = Some("yt-awaited".into());
+        let (mut spent, t) = (("yt-awaited".to_string(), MANNERS), Instant::now());
+        after_you("yt-other", &stop, &mut spent);
+        assert!(t.elapsed() < Duration::from_millis(200));
+        *awaited() = None;
+    }
+
+    /// Nobody wants it any more: nothing is asked.
+    #[test]
+    fn a_stopped_download_stops() {
+        let (at, _) = serve(SIZE);
+        let r = download_direct(sound(format!("{at}/good"), SIZE), &place("stop"), &AtomicBool::new(true), &AtomicBool::new(false), &mut |_, _| None);
+        assert_eq!(r, Err("stopped".into()));
     }
 }

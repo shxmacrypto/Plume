@@ -2061,5 +2061,17 @@
  "2064": "Co spowalnia ten komputer.",
  "2065": "2,5 MB",
  "2066": "Jeden plik: PlumeSetup.exe (12,9&nbsp;MB).",
- "2067": "2,5&nbsp;MB"
+ "2067": "2,5&nbsp;MB",
+ "2068": "Plume Suite {v}: utwory zaczynają się szybciej, wszystkie na tym samym poziomie",
+ "2069": "Plume Music zaczyna teraz utwory zwykle w niecałą sekundę i odtwarza wszystkie na tym samym poziomie. A od wersji 2.0.0 każda aplikacja ma nowy wygląd, Plume Web sam blokuje reklamy, a Plume Suite aktualizuje każdą aplikację osobno. Instalator waży tylko {size}.",
+ "2079": "YouTube Music (wyszukiwanie, strony wykonawców), YouTube dla dźwięku i teledysków, z anonimowym numerem gościa, który nadaje i który pozostaje na twoim komputerze najwyżej 5 godzin, oraz dla tytułu i kanału teledysku przed jego pokazaniem, LRCLIB i YouTube dla tekstów oraz strony playlist, które importujesz. Na potrzeby <i>Dla ciebie</i> tytuły i wykonawcy utworów z twoich playlist trafiają do publicznej wyszukiwarki Apple, aby poznać ich gatunek (wyłączysz to w <i>Ustawienia › Propozycje dla ciebie</i>); wyszukiwarka Apple daje też animowane okładki, gdy są włączone. Gdy klikniesz <i>Przetłumacz</i>, linie tekstu trafiają do MyMemory, który zachowuje to, co otrzymuje, albo do DeepL z twoim własnym kluczem. Discord widzi twój utwór tylko przez aplikację Discord na twoim komputerze i możesz to wyłączyć. Tylko w Jam: mały serwer, który widzi wybrane nazwy, utwór i miejsce, w którym jesteś, nigdy żadnego dźwięku. Lista playlist społeczności pochodzi z tej strony, najwyżej raz na sześć godzin. Gdy wybierzesz <i>Udostępnij w Plume Music</i>, i tylko wtedy, playlista trafia na Discord zespołu Plume przez mały przekaźnik na tej stronie: jej nazwa, opis i podpis, które wpiszesz, oraz tytuł i wykonawca każdego utworu, z albumem, długością i identyfikatorem YouTube, jeśli je ma. Nigdy ścieżka pliku, nic o twoim komputerze, a wszystko widzisz przed wysłaniem. Gdy <i>Ustawienia › Telefon</i> są włączone, utwory, o które prosi połączony telefon, trafiają do niego bezpośrednio albo, poza domem, przez przekaźnik Plume, zapieczętowane tak, że nie może ich odczytać. Twoja historia słuchania, podsumowanie i miksy zostają na twoim komputerze. Bez konta, bez telemetrii.",
+ "2070": "Strona główna Plume Music: playlisty, miksy i to, czego słuchano.",
+ "2071": "Utwory zaczynają się szybciej",
+ "2072": "Plume Music prosi teraz o utwór bezpośrednio YouTube: zwykle zaczyna się w niecałą sekundę. Gdy YouTube odmówi, program sam próbuje ponownie. A wszystkie utwory grają na tym samym poziomie, z YouTube, SoundCloud czy z twoich plików.",
+ "2073": "Poniżej 1 s",
+ "2074": "od kliknięcia do dźwięku, zazwyczaj",
+ "2075": "Utwór zwykle zaczyna się w niecałą sekundę, a następny jest pobierany, gdy gra bieżący. Bez przerw.",
+ "2076": "Ten sam poziom dla każdego utworu",
+ "2077": "Z YouTube, SoundCloud czy z twoich plików. Ciche utwory są podgłaśniane tylko na tyle, na ile można bez zniekształceń.",
+ "2078": "Twoje pliki są odtwarzane z komputera. Inne utwory Plume Music znajduje w YouTube Music i odtwarza ich dźwięk, o który prosi bezpośrednio YouTube. Gdy to nie działa, oraz dla SoundCloud, pobiera go narzędzie open source yt-dlp: jest ściągane przy instalacji Plume Music lub gdy pierwszy raz jest potrzebne, a instalowane tylko wtedy, gdy jego własne wydanie potwierdza plik."
 }

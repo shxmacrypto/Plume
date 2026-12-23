@@ -165,10 +165,7 @@ impl App {
         let net = radios_allowed();
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            unsafe {
-                use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            }
+            crate::viz::quietly();
             let t0 = Instant::now();
             let wait = |ms: u64| {
                 std::thread::sleep(Duration::from_millis(ms));

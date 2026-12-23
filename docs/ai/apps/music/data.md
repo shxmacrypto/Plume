@@ -18,6 +18,7 @@ Read this when you need where Plume Music keeps something (path, format, who wri
 | `settings.json` | pretty JSON of `Settings` | `Settings::save` (`.tmp` + rename) on every settings change, slider release, close | unreadable: frozen (never written this session); unparsable: set aside as `settings.broken-<time>.json` (`library::read_state`) |
 | `library.json` | JSON of `Library { tracks, playlists, folders, recent, searches, swaps }` | `Library::save` (`write_atomic`) at most every 5 s when `dirty` and nothing animates, after scans and imports, at close; `dirty` stays set until a write really landed (a refused rename is tried again at the next save) | same frozen / set-aside rules; the window shows "Your library could not be read…" when frozen. On load, songs only seen (not added, played, liked, local, in a playlist, in `recent` or `swaps`) are dropped |
 | `queue.json` | `{ queue, pos, context, from, at, unshuffled }` (`at`: seconds in the song at `pos`) | `save_queue` (`library::write_atomic`), every 30 s while a song plays; a damaged file only means an empty queue at launch | [internals-playback-queue.md](internals-playback-queue.md) |
+| `visitor.json` | `{ id, born }` | `direct::served` | the anonymous YouTube visitor songs are served to; not used after 5 h, deleted when refused |
 | `history.tsv` | `at\theard\tkey\ttitle\tartist\n` | append per song heard | [internals-recap-history.md](internals-recap-history.md) |
 | `genres.json` | `{ songs: { ident: genre } }` | each genre learned | [internals-foryou-mixes.md](internals-foryou-mixes.md) |
 | `foryou.json` | `Plan` (rows, mixes, day, seed, top, made, saved) | each build | |
@@ -56,7 +57,7 @@ The song cache has its own rules ([internals-cache.md](internals-cache.md)).
 
 ## Library model (`library.rs`)
 
-- `Track { key, title, artist, album, dur, path, yt, url, cover, year, no, added, plays, last, liked, gain, explicit, checked }`. Keys: `f:<path>` (file), `yt:<video id>`, `sc:<page url>`; Jam-only `jam:<item id>`; Spotify while importing `sp:<id>`. A downloaded file whose comment is `plume:yt:<id>` (valid id only, `yt_from_comment`) gets the `yt:` key.
+- `Track { key, title, artist, album, dur, path, yt, url, cover, year, no, added, plays, last, liked, gain, level, explicit, checked }`. `level`: loudness correction in dB (missing: not known yet). Keys: `f:<path>` (file), `yt:<video id>`, `sc:<page url>`; Jam-only `jam:<item id>`; Spotify while importing `sp:<id>`. A downloaded file whose comment is `plume:yt:<id>` (valid id only, `yt_from_comment`) gets the `yt:` key.
 - `Playlist { id ("p<hex time><hex n>"), name, desc, tracks, source (import link), cover, created, pinned }`.
 - `Swap { old, new, places, liked_old, liked_new, plays_new, last_new, added_new }`: version replacements, undoable.
 - `recent` ≤ 200 keys; `searches` ≤ 12.
@@ -79,7 +80,7 @@ The song cache has its own rules ([internals-cache.md](internals-cache.md)).
 | `glass_strength` | u8 | 0 | 0 subtle, 1 strong |
 | `crossfade` | f32 s | 0 | 0..12, slider in whole seconds |
 | `gapless` | bool | true | off: 2 s silence between songs |
-| `normalize` | bool | true | ReplayGain track gain (−12…+6 dB) |
+| `normalize` | bool | true | every song at −14 LUFS (`App::gain`) |
 | `eq_on`, `eq` [10 × f32 dB], `preamp`, `preset`, `eq_auto` | | false, zeros, 0, `Flat`, true | [internals-equalizer.md](internals-equalizer.md) |
 | `volume` | f32 0..1 | 0.8 | heard as volume² |
 | `output` | string | "" | "Play on" endpoint id; "" = like Windows |

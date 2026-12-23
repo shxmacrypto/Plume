@@ -350,7 +350,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Off: 2 seconds of silence between songs (not with a crossfade)." => "Désactivé : 2 secondes de silence entre les titres (pas avec un fondu enchaîné).",
         "File not found: {s}" => "Fichier introuvable : {s}",
         "Normalize volume" => "Normaliser le volume",
-        "Uses the songs' ReplayGain when they have one." => "Utilise le ReplayGain des titres quand ils en ont un.",
+        "Every song plays at the same level, whether it comes from YouTube, SoundCloud or your files." => {
+            "Tous les titres jouent au même niveau, qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers."
+        }
         "Autoplay" => "Lecture automatique",
         "When the queue ends, keep playing similar songs." => "À la fin de la file, continuer avec des titres similaires.",
         "Allow explicit songs" => "Autoriser les titres explicites",

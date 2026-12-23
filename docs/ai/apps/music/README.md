@@ -12,7 +12,7 @@ Plume Music: local files and YouTube Music songs in one native player (Rust, Win
 | equalizer, limiter | `src/eq.rs`, `src/ui/eq_view.rs` | [internals-equalizer.md](internals-equalizer.md) |
 | backgrounds that follow the music | `src/viz.rs`, `src/ui/viz.rs` | [internals-visualizer.md](internals-visualizer.md) |
 | search, matching, versions, radio | `src/yt.rs`, `src/net.rs` | [internals-youtube-music.md](internals-youtube-music.md) |
-| fetching songs, downloads, yt-dlp, FFmpeg | `src/yt.rs`, `src/zip.rs` | [internals-ytdlp-ffmpeg.md](internals-ytdlp-ffmpeg.md) |
+| fetching songs, downloads, yt-dlp, FFmpeg | `src/yt.rs`, `src/direct.rs`, `src/zip.rs` | [internals-ytdlp-ffmpeg.md](internals-ytdlp-ffmpeg.md) |
 | cache of streamed songs | `src/cache.rs`, `src/ui/keep.rs` | [internals-cache.md](internals-cache.md) |
 | queue, shuffle, autoplay, ordering, media keys, taskbar | `src/ui/player.rs`, `src/ui/queue.rs`, `src/ui/order.rs`, `src/smtc.rs`, `src/taskbar.rs` | [internals-playback-queue.md](internals-playback-queue.md) |
 | waiting for the network, last time's song | `src/ui/wait.rs` | [internals-playback-queue.md](internals-playback-queue.md) |

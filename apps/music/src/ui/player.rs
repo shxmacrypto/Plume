@@ -16,6 +16,20 @@ use serde_json::json;
 /// crossfade (the songs then overlap).
 pub const PAUSE: f32 = 2.0;
 
+/// The file of a song once it is whole: a song of the web is still coming in when it starts to play.
+fn whole_file(t: &Track) -> Option<std::path::PathBuf> {
+    if t.local() {
+        return t.path.clone();
+    }
+    for _ in 0..60 {
+        if let Some(p) = yt::cached(t) {
+            return Some(p);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    None
+}
+
 impl App {
     /// Plays `keys` from `start` (the page's songs, an album, a playlist…).
     pub fn play_list(&mut self, keys: Vec<String>, start: usize, context: String, cx: &mut Cx) {
@@ -205,7 +219,7 @@ impl App {
             self.after_start(cx);
             return;
         }
-        if !yt::have_ytdlp() {
+        if !yt::can_fetch(&t) {
             self.loading = None;
             // (it is on its way, or the person installs it from here: this song starts when it is there)
             self.tools_then = Some(i);
@@ -215,10 +229,11 @@ impl App {
             return;
         }
         let sender = self.win.sender();
-        let gain = self.gain(&t);
+        // how loud it is, asked at the same time as its sound (usually there before it)
+        self.level_early(&t);
         std::thread::spawn(move || {
             let asked = std::time::Instant::now();
-            let r = yt::fetch(&t);
+            let r = yt::fetch_now(&t);
             // (no sound: is it this song, or the network?)
             let online = r.is_ok() || yt::reachable(&t);
             crate::clip::log(format!("play {}: sound fetched in {:.2}s", t.key, asked.elapsed().as_secs_f64()));
@@ -231,11 +246,19 @@ impl App {
                     Ok((path, growth)) => {
                         let id = app.new_id();
                         let done = growth.done.load(std::sync::atomic::Ordering::Acquire);
-                        let spec = Spec { id, path, growth: (!done).then_some(growth), gain_db: gain, start_at: app.start_pos };
+                        let gain_db = app.gain(&t);
+                        let spec = Spec { id, path, growth: (!done).then_some(growth), gain_db, start_at: app.start_pos };
                         app.cur = Some((id, key));
                         app.loading = None;
                         app.engine.send(Cmd::Load(spec, true));
                         app.after_start(cx);
+                    }
+                    // YouTube itself could not be asked, and yt-dlp is not there: this song starts when it is
+                    Err(e) if e == yt::NO_YTDLP && online => {
+                        app.loading = None;
+                        app.tools_then = Some(i);
+                        app.resume = Some((key, app.start_pos));
+                        app.modal = Some(super::Modal::Tools);
                     }
                     // the next one, unless the network is away or every song fails
                     Err(e) => {
@@ -254,8 +277,78 @@ impl App {
         self.next_id
     }
 
-    pub(super) fn gain(&self, t: &Track) -> f32 {
-        if self.set.normalize { t.gain.unwrap_or(0.0).clamp(-12.0, 6.0) } else { 0.0 }
+    pub fn gain(&self, t: &Track) -> f32 {
+        if !self.set.normalize {
+            return 0.0;
+        }
+        let youtube = || crate::direct::known_loudness(t.yt.as_deref()?).and_then(crate::loud::from_youtube);
+        t.level.or_else(youtube).or_else(|| t.gain.map(crate::loud::from_replaygain)).unwrap_or(0.0)
+    }
+
+    /// Asks YouTube how loud this song is, when nothing says it yet.
+    pub(super) fn level_early(&self, t: &Track) {
+        if let Some(yt) = t.yt.clone().filter(|_| self.set.normalize && t.level.is_none() && t.gain.is_none()) {
+            std::thread::spawn(move || crate::direct::loudness(&yt));
+        }
+    }
+
+    /// Finds how loud a song that plays (or is prepared to play next) is, when nothing says it yet: YouTube's own
+    /// figure, else measured once its whole sound is here. The engine then corrects it; when the song has been heard
+    /// for a while already, only the next time.
+    pub(super) fn level_find(&self, t: &Track) {
+        if !self.set.normalize || t.level.is_some() || t.gain.is_some() {
+            return;
+        }
+        // (one song at a time; a file that cannot be measured stays here, not read again and again)
+        static ASKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if !ASKED.lock().unwrap_or_else(|e| e.into_inner()).insert(t.key.clone()) {
+            return;
+        }
+        let (t, sender) = (t.clone(), self.win.sender());
+        std::thread::spawn(move || {
+            let said = t.yt.as_deref().and_then(crate::direct::loudness).and_then(crate::loud::from_youtube);
+            let mut unreadable = false;
+            let level = said.or_else(|| {
+                let file = whole_file(&t)?;
+                let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+                crate::viz::quietly();
+                match crate::loud::measure(&file) {
+                    Ok(l) => Some(l.correction()),
+                    Err(e) => {
+                        crate::clip::log(format!("loudness of {}: {e}", t.key));
+                        unreadable = true;
+                        None
+                    }
+                }
+            });
+            if !unreadable {
+                ASKED.lock().unwrap_or_else(|e| e.into_inner()).remove(&t.key);
+            }
+            let Some(level) = level else { return };
+            sender.send(move |h, _cx| {
+                let Some(app) = with_app(h) else { return };
+                if let Some(x) = app.lib.tracks.get_mut(&t.key) {
+                    x.level = Some(level);
+                    app.lib.dirty = true;
+                }
+                app.note(format!("level {} {level:.1}", t.key));
+                // (whatever the engine calls it by now: it may have been started again meanwhile)
+                for (id, _) in app.cur.iter().chain(&app.prepared).filter(|c| app.set.normalize && c.1 == t.key) {
+                    app.engine.send(Cmd::Gain { id: *id, db: level, always: false });
+                }
+            });
+        });
+    }
+
+    /// "Normalize volume" was turned on or off: heard on the song that plays.
+    pub fn level_changed(&self) {
+        for (id, key) in self.cur.iter().chain(&self.prepared) {
+            if let Some(t) = self.lib.tracks.get(key) {
+                self.engine.send(Cmd::Gain { id: *id, db: self.gain(t), always: true });
+                self.level_find(t);
+            }
+        }
     }
 
     /// Gapless playback (Settings), as the engine must play it: no silence between two songs, or `PAUSE` seconds of it.
@@ -268,6 +361,9 @@ impl App {
     pub(super) fn after_start(&mut self, cx: &mut Cx) {
         if let Some((_, k)) = self.cur.clone() {
             self.lib.played(&k);
+            if let Some(t) = self.lib.tracks.get(&k) {
+                self.level_find(t);
+            }
         }
         // (before the next song is prepared: it follows with or without a pause)
         self.send_gap();
@@ -319,14 +415,15 @@ impl App {
         if let Some(src) = art::source(&t) {
             self.prepare_art(&src);
         }
-        let gain = self.gain(&t);
         if t.local() {
             let id = self.new_id();
+            let gain = self.gain(&t);
+            self.level_find(&t);
             self.prepared = Some((id, key));
             self.engine.send(Cmd::Next(Some(Spec { id, path: t.path.clone().unwrap(), growth: None, gain_db: gain, start_at: 0.0 })));
             return;
         }
-        if !yt::have_ytdlp() || self.resolving.contains(&key) {
+        if !yt::can_fetch(&t) || self.resolving.contains(&key) {
             return;
         }
         self.resolving.insert(key.clone());
@@ -349,7 +446,9 @@ impl App {
                         let id = app.new_id();
                         let done = growth.done.load(std::sync::atomic::Ordering::Acquire);
                         app.prepared = Some((id, key));
-                        app.engine.send(Cmd::Next(Some(Spec { id, path, growth: (!done).then_some(growth), gain_db: gain, start_at: 0.0 })));
+                        let gain_db = app.gain(&t);
+                        app.engine.send(Cmd::Next(Some(Spec { id, path, growth: (!done).then_some(growth), gain_db, start_at: 0.0 })));
+                        app.level_find(&t);
                     }
                     Err(e) => {
                         app.note(format!("next not ready {key}: {e}"));

@@ -2061,5 +2061,17 @@
  "2064": "Wat deze pc vertraagt.",
  "2065": "2,5 MB",
  "2066": "Eén bestand: PlumeSetup.exe (12,9&nbsp;MB).",
- "2067": "2,5&nbsp;MB"
+ "2067": "2,5&nbsp;MB",
+ "2068": "Plume Suite {v}: nummers starten sneller, allemaal even luid",
+ "2069": "Plume Music start nummers nu meestal in minder dan een seconde en speelt ze allemaal even luid. En sinds 2.0.0 ziet elke app er nieuw uit, blokkeert Plume Web vanzelf advertenties en werkt Plume Suite elke app apart bij. Het installatieprogramma is maar {size}.",
+ "2079": "YouTube Music (zoeken, artiestpagina's), YouTube voor het geluid en de videoclips, met een anoniem bezoekersnummer dat het geeft en dat hooguit 5 uur op je pc blijft, en voor de titel en het kanaal van een videoclip voordat die wordt getoond, LRCLIB en YouTube voor songteksten, en de pagina's van de afspeellijsten die je importeert. Voor <i>Voor jou</i> gaan de titels en artiesten van de nummers in je afspeellijsten naar de openbare zoekfunctie van Apple om hun genre te bepalen (uit te zetten in <i>Instellingen › Suggesties voor jou</i>); de zoekfunctie van Apple levert ook geanimeerde hoezen als die aanstaan. Als je op <i>Vertalen</i> klikt, gaan de regels van de songtekst naar MyMemory, dat bewaart wat het krijgt, of naar DeepL met je eigen sleutel. Discord ziet je nummer alleen via de Discord-app op je pc, en je kunt het uitzetten. Alleen in een Jam: een kleine server die de gekozen namen ziet, het nummer en waar je bent, nooit geluid. De lijst met afspeellijsten van de community komt van deze site, hooguit eens per zes uur. Als je <i>Delen op Plume Music</i> kiest, en alleen dan, gaat de afspeellijst via een kleine relay op deze site naar de Discord van het Plume-team: de naam, de beschrijving en ondertekening die je typt, en van elk nummer de titel en artiest, met album, duur en YouTube-id als het die heeft. Nooit een bestandspad, niets over je pc, en je ziet alles voordat het wordt verstuurd. Met <i>Instellingen › Telefoon</i> aan gaan de nummers die een gekoppelde telefoon vraagt er rechtstreeks heen of, buiten de deur, via de relay van Plume, verzegeld zodat die ze niet kan lezen. Je luistergeschiedenis, je terugblik en je mixen blijven op je pc. Geen account, geen telemetrie.",
+ "2070": "De startpagina van Plume Music: afspeellijsten, mixen en wat er is beluisterd.",
+ "2071": "Nummers starten sneller",
+ "2072": "Plume Music vraagt een nummer nu rechtstreeks aan YouTube: het start meestal in minder dan een seconde. Weigert YouTube, dan probeert het vanzelf opnieuw. En elk nummer klinkt even luid, of het nu van YouTube, van SoundCloud of uit je eigen bestanden komt.",
+ "2073": "Minder dan 1 s",
+ "2074": "van klik tot geluid, meestal",
+ "2075": "Een nummer start meestal in minder dan een seconde, en het volgende wordt opgehaald terwijl dit speelt. Naadloos.",
+ "2076": "Hetzelfde niveau voor elk nummer",
+ "2077": "Van YouTube, van SoundCloud of uit je bestanden. Zachte nummers worden alleen zo ver verhoogd als zonder vervorming kan.",
+ "2078": "Je bestanden worden vanaf je pc afgespeeld. Andere nummers zoekt Plume Music op YouTube Music en speelt hun audio af, rechtstreeks aan YouTube gevraagd. Als dat niet werkt, en voor SoundCloud, haalt de opensourcetool yt-dlp het op: die wordt gedownload bij de installatie van Plume Music of de eerste keer dat het nodig is, en alleen geïnstalleerd als zijn eigen release het bestand bevestigt."
 }

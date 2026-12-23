@@ -171,7 +171,6 @@
  "136": "Desativado",
  "137": "Reprodução sem pausas",
  "138": "Normalizar volume",
- "139": "Usa o ReplayGain das músicas quando elas têm.",
  "140": "Reprodução automática",
  "141": "Quando a fila acabar, continuar tocando músicas parecidas.",
  "142": "Permitir músicas explícitas",
@@ -661,5 +660,6 @@
  "667": "Sem ligação: esta música continua assim que ela voltar.",
  "668": "Não foi possível reproduzir várias músicas seguidas: {s}",
  "669": "As músicas adicionadas, renomeadas ou eliminadas aí aparecem aqui sozinhas.",
- "670": "Este PC não consegue ler músicas Opus: falta o descodificador do Windows."
+ "670": "Este PC não consegue ler músicas Opus: falta o descodificador do Windows.",
+ "671": "Todas as músicas tocam no mesmo nível, do YouTube, do SoundCloud ou dos seus arquivos."
 }

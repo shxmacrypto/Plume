@@ -119,7 +119,7 @@ impl App {
                 self.clip_main();
                 return;
             }
-            if self.clips_none.contains(&t.key) || !yt::have_ytdlp() || (t.yt.is_none() && t.title.is_empty()) {
+            if self.clips_none.contains(&t.key) || !yt::can_ask() || (t.yt.is_none() && t.title.is_empty()) {
                 self.clip = Some(ClipBg::new(t.key.clone(), height, ClipState::Missing));
                 return;
             }
@@ -187,7 +187,7 @@ impl App {
                 return;
             }
             let Some(t) = self.lib.tracks.get(&key).cloned() else { return };
-            let state = if self.clips_none.contains(&t.key) || !yt::have_ytdlp() || (t.yt.is_none() && t.title.is_empty()) {
+            let state = if self.clips_none.contains(&t.key) || !yt::can_ask() || (t.yt.is_none() && t.title.is_empty()) {
                 ClipState::Missing
             } else {
                 crate::clip::log(format!("clip: the next one ready ahead {} at {height}p", t.key));
@@ -293,7 +293,7 @@ impl App {
     /// The next song's clip fetched while this one plays, so that it shows at once when that song starts: only while the
     /// video can be seen, once this song's own clip is settled, one song ahead and one fetch at a time.
     fn clip_ahead(&mut self, height: u32) {
-        if !self.clip_visible() || self.loading.is_some() || self.in_jam() || !yt::have_ytdlp() {
+        if !self.clip_visible() || self.loading.is_some() || self.in_jam() || !yt::can_ask() {
             return;
         }
         if self.clip.as_ref().is_none_or(|b| matches!(b.state, ClipState::Finding)) {

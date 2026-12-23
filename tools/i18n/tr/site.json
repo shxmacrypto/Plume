@@ -2061,5 +2061,17 @@
  "2064": "Bu bilgisayarı yavaşlatanlar.",
  "2065": "2,5 MB",
  "2066": "Tek dosya: PlumeSetup.exe (12,9&nbsp;MB).",
- "2067": "2,5&nbsp;MB"
+ "2067": "2,5&nbsp;MB",
+ "2068": "Plume Suite {v}: şarkılar daha çabuk başlıyor, hepsi aynı düzeyde",
+ "2069": "Plume Music artık şarkıları çoğu zaman bir saniyeden kısa sürede başlatıyor ve hepsini aynı düzeyde çalıyor. 2.0.0'dan beri de her uygulamanın yeni bir görünümü var, Plume Web reklamları kendiliğinden engelliyor ve Plume Suite her uygulamayı ayrı ayrı güncelliyor. Yükleyici yalnızca {size}.",
+ "2079": "YouTube Music (arama, sanatçı sayfaları), verdiği ve bilgisayarınızda en fazla 5 saat kalan anonim bir ziyaretçi numarasıyla ses ve müzik videoları için YouTube, bir müzik videosu gösterilmeden önce başlığı ve kanalı için YouTube, sözler için LRCLIB ve YouTube ve içe aktardığınız çalma listelerinin sayfaları. <i>Sizin için</i> önerilerinde, çalma listelerinizdeki şarkıların adları ve sanatçıları türlerini öğrenmek üzere Apple'ın herkese açık aramasına gider (<i>Ayarlar › Sizin için öneriler</i> içinden kapatın); hareketli kapaklar açıkken Apple'ın araması onları da verir. <i>Çevir</i>'e tıkladığınızda sözlerin satırları, kendisine gönderileni saklayan MyMemory'ye veya kendi anahtarınızla DeepL'e gider. Discord şarkınızı yalnızca bilgisayarınızdaki Discord uygulaması aracılığıyla görür ve bunu kapatabilirsiniz. Yalnızca bir Jam'de: insanların seçtiği adları, şarkıyı ve şarkının neresinde olduğunuzu gören küçük bir sunucu, asla ses değil. Topluluk çalma listelerinin listesi bu siteden, en fazla altı saatte bir gelir. <i>Plume Music'te paylaş</i>'ı seçtiğinizde, ve yalnızca o zaman, çalma listesi bu sitedeki küçük bir aktarıcı üzerinden Plume ekibinin Discord'una gider: adı, yazdığınız açıklama ve imza, ve her şarkının adı ve sanatçısı, varsa albümü, süresi ve YouTube kimliğiyle. Asla bir dosya yolu, bilgisayarınızla ilgili hiçbir şey; ve gönderilmeden önce hepsini görürsünüz. <i>Ayarlar › Telefon</i> açıkken bağlı bir telefonun istediği şarkılar ona doğrudan ya da evden uzaktayken, okuyamayacağı şekilde mühürlenmiş olarak Plume'un aktarıcısı üzerinden gider. Dinleme geçmişiniz, Özetiniz ve mix'leriniz bilgisayarınızda kalır. Hesap yok, telemetri yok.",
+ "2070": "Plume Music'in ana sayfası: çalma listeleri, miksler ve dinlenenler.",
+ "2071": "Şarkılar daha çabuk başlıyor",
+ "2072": "Plume Music artık şarkıyı doğrudan YouTube'dan istiyor: genellikle bir saniyeden kısa sürede başlıyor. YouTube reddederse kendiliğinden yeniden deniyor. Ve YouTube'dan, SoundCloud'dan ya da dosyalarınızdan, her şarkı aynı düzeyde çalıyor.",
+ "2073": "1 sn'den az",
+ "2074": "tıklamadan sese, çoğu zaman",
+ "2075": "Bir şarkı genellikle bir saniyeden kısa sürede başlar ve bu çalarken sonraki getirilir. Boşluksuz.",
+ "2076": "Her şarkı için aynı düzey",
+ "2077": "YouTube'dan, SoundCloud'dan ya da dosyalarınızdan. Sessiz şarkılar yalnızca bozulma olmadan yükseltilebildiği kadar yükseltilir.",
+ "2078": "Dosyalarınız bilgisayarınızdan çalınır. Diğer şarkılar için Plume Music onları YouTube Music'te bulur ve doğrudan YouTube'dan istenen seslerini çalar. Bu işe yaramadığında ve SoundCloud için sesi açık kaynaklı yt-dlp aracı getirir: Plume Music kurulurken ya da ilk gerektiğinde indirilir ve yalnızca kendi sürüm yayını dosyayı doğruladığında kurulur."
 }

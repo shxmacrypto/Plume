@@ -2061,5 +2061,17 @@
  "2064": "Lo que frena este PC.",
  "2065": "2,5 MB",
  "2066": "Un solo archivo: PlumeSetup.exe (12,9&nbsp;MB).",
- "2067": "2,5&nbsp;MB"
+ "2067": "2,5&nbsp;MB",
+ "2068": "Plume Suite {v}: las canciones empiezan antes, todas al mismo nivel",
+ "2069": "Plume Music empieza ahora las canciones en menos de un segundo, la mayoría de las veces, y las reproduce todas al mismo nivel. Y desde la 2.0.0, cada aplicación tiene un aspecto nuevo, Plume Web bloquea los anuncios por sí solo y Plume Suite actualiza cada aplicación por separado. El instalador ocupa solo {size}.",
+ "2079": "YouTube Music (búsqueda, páginas de artista), YouTube para el sonido y los videoclips, con un número de visitante anónimo que da y que se queda en tu PC 5 horas como máximo, y para el título y el canal de un videoclip antes de mostrarlo, LRCLIB y YouTube para las letras, y las páginas de las playlists que importas. Para <i>Para ti</i>, los títulos y artistas de las canciones de tus playlists van a la búsqueda pública de Apple para conocer su género (desactívalo en <i>Configuración › Sugerencias para ti</i>); la búsqueda de Apple también da las portadas animadas cuando están activadas. Cuando haces clic en <i>Traducir</i>, las líneas de la letra van a MyMemory, que conserva lo que recibe, o a DeepL con tu propia clave. Discord ve tu canción solo a través de la aplicación de Discord de tu PC, y puedes desactivarlo. Solo en una Jam: un pequeño servidor que ve los nombres que eligió cada uno, la canción y por dónde va, nunca el sonido. La lista de playlists de la comunidad viene de este sitio, como mucho una vez cada seis horas. Cuando eliges <i>Compartir en Plume Music</i>, y solo entonces, la playlist va al Discord del equipo de Plume a través de un pequeño relé en este sitio: su nombre, la descripción y la firma que escribes, y el título y el artista de cada canción, con su álbum, duración e identificador de YouTube cuando los tiene. Nunca una ruta de archivo, nada sobre tu PC, y lo ves todo antes de que se envíe. Con <i>Configuración › Teléfono</i> activado, las canciones que pide un teléfono vinculado le llegan directamente o, fuera de casa, a través del relé de Plume, selladas para que no pueda leerlas. Tu historial de escucha, tu resumen y tus mixes se quedan en tu PC. Sin cuenta, sin telemetría.",
+ "2070": "La página de inicio de Plume Music: playlists, mezclas y lo que se ha escuchado.",
+ "2071": "Las canciones empiezan antes",
+ "2072": "Plume Music pide ahora la canción directamente a YouTube: suele empezar en menos de un segundo. Si YouTube la rechaza, lo vuelve a intentar por sí solo. Y todas las canciones suenan al mismo nivel, vengan de YouTube, de SoundCloud o de tus archivos.",
+ "2073": "Menos de 1 s",
+ "2074": "del clic al sonido, la mayoría de las veces",
+ "2075": "Una canción suele empezar en menos de un segundo, y la siguiente se prepara mientras suena esta. Sin pausas.",
+ "2076": "El mismo nivel para todas las canciones",
+ "2077": "De YouTube, de SoundCloud o de tus archivos. Las canciones flojas solo se suben hasta donde es posible sin distorsión.",
+ "2078": "Tus archivos se reproducen desde tu PC. Para otras canciones, Plume Music las encuentra en YouTube Music y reproduce su audio, pedido directamente a YouTube. Cuando eso no funciona, y para SoundCloud, lo obtiene la herramienta de código abierto yt-dlp: se descarga al instalar Plume Music o la primera vez que hace falta, y solo se instala cuando su propia publicación confirma el archivo."
 }

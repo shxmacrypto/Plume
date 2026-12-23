@@ -16,11 +16,14 @@ Also: `resume: Option<(key, place)>` (the song ready to go on when Play is press
 2. Not playable (a missing file and no stream source, or a song the library does not know any more): toast "File not found: {s}", then the next playable song (never yt-dlp per missing song).
 3. `load_gen += 1`, cancels a crossfade on screen, `Cmd::Next(None)`, `on_track_change` (cover, accent, lyrics, animated cover).
 4. Local file → `Cmd::Load(Spec { gain_db: gain(t), … }, true)` at once.
-5. Stream without yt-dlp → tools dialog; the song starts when the tools arrive (`tools_then`).
-6. Stream → `yt::fetch` on a thread; on answer (same `load_gen`) `Cmd::Load` with the `Growth`; on error `song_failed` (below).
+5. Stream that cannot be fetched (`yt::can_fetch`: no yt-dlp, and not a YouTube song or the direct way rests) → tools dialog; the song starts when the tools arrive (`tools_then`).
+6. Stream → `yt::fetch_now` on a thread, and its loudness asked at the same time (`level_early`); on answer (same `load_gen`) `Cmd::Load` with the `Growth`; on error `song_failed` (below).
 7. `after_start`: `lib.played` (plays + 1, `last`, `recent` ≤ 200), `send_gap`, `prepare_next`, `cache_started`, `clip_update`, queue saved soon, SMTC/Discord/Today updated.
 
-- `gain(t)`: setting `normalize` (default true) → the file's ReplayGain track gain clamped −12…+6 dB, else 0. Streams have no gain value.
+- **Same level for every song** (setting `normalize`, default true). `gain(t)`, in dB: `Track.level` when known, else YouTube's figure already asked, else the file's ReplayGain brought to the same level, else 0. The level is −14 LUFS, YouTube's own (`loud::LEVEL`); ReplayGain aims 4 dB lower, `from_replaygain` corrects that without raising more than the tag asks.
+- `level_find(t)` (from `after_start` and `prepare_next`; a song with ReplayGain is skipped): YouTube's figure (`direct::loudness`), used only to lower (`from_youtube`: a quieter song has unknown peaks); else `loud::measure` on the whole file, on a thread behind everything, one song at a time (BS.1770: K-weighting, gates, highest sample). A quiet song is raised at most 9 dB and never past −1 dB of its peaks. Kept in `Track.level`.
+- Found while the song plays: `Cmd::Gain { id, db, always: false }` to whatever id the song has **by then** (Next pressed during the measurement starts it again under another id), a glide of about a second. The engine ignores it once `LEVEL_LATE` = 8 s of the song were heard (`Source::heard`, not its place: a Jam joined in the middle starts at 90 s); the level is then used the next time. The setting's switch sends `always: true`.
+- `Track.level` is cleared when the sound changes (`library::retag`, `upsert`: another length, ReplayGain, path or video).
 - `send_gap`: `Cmd::Gap(0)` when `gapless` (default true) or in a Jam, else `PAUSE` = 2.0 s (like CD tracks); ignored by the engine while a crossfade is set.
 - Crossfade: setting `crossfade` (seconds, 0 = off) → `Cmd::Crossfade`.
 

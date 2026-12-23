@@ -7,12 +7,12 @@ Read this when you need to know whether Plume Music does something, which file a
 | Feature | Where | Limits, default |
 |---|---|---|
 | Local files (MP3, AAC/M4A, FLAC, ALAC, Ogg Vorbis, Opus, WAV, AIFF, PCM, ADPCM) | `audio.rs` (Symphonia), `opus.rs` (Windows' decoder), `library::read_file` | first two channels only; resampled to the device rate |
-| Any YouTube Music song, SoundCloud tracks | `yt::fetch` (yt-dlp, or direct address) | needs yt-dlp (fetched by itself at first launch, again every 2 min while missing); starts after 64 KiB |
+| Any YouTube Music song, SoundCloud tracks | `yt::fetch` (YouTube asked directly, else yt-dlp) | SoundCloud needs yt-dlp (fetched by itself at first launch, again every 2 min while missing); starts after 64 KiB |
 | Next song prepared ahead (no wait between streamed songs) | `App::prepare_next` | not in a Jam |
 | Gapless, or 2 s pause between songs | `audio::Cmd::Gap`, `player::PAUSE` | `gapless` on |
 | Crossfade 0–12 s (equal power), with picture, lyrics, colours and clips crossing | `audio.rs`, `ui/cross.rs` | `crossfade` 0 (off) |
 | Volume (squared curve), mute, limiter at 0.98 | `audio.rs`, `eq::Limiter` | `volume` 0.8 |
-| ReplayGain normalisation | `App::gain` | `normalize` on; files only |
+| Same level for every song | `App::gain`, `level_find`, `loud.rs` | `normalize` on; YouTube's figure, ReplayGain, or measured |
 | 10-band equalizer, 13 presets, automatic headroom | `eq.rs`, `ui/eq_view.rs` | off; ±12 dB sliders |
 | "Play on": choose output, follow Windows' default, connect a paired Bluetooth device | `devices.rs`, `ui/devices.rs` | Windows' default never changed; 10 s connect wait |
 | Shuffle, repeat all / one | `ui/player.rs` | off in a Jam |

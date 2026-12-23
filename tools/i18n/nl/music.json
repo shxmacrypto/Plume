@@ -131,7 +131,6 @@
  "136": "Uit",
  "137": "Naadloos afspelen",
  "138": "Volume normaliseren",
- "139": "Gebruikt de ReplayGain van de nummers als die er is.",
  "140": "Automatisch afspelen",
  "141": "Als de wachtrij op is, vergelijkbare nummers blijven afspelen.",
  "142": "Expliciete nummers toestaan",
@@ -661,5 +660,6 @@
  "667": "Geen verbinding: dit nummer gaat verder zodra die terug is.",
  "668": "Meerdere nummers achter elkaar konden niet worden afgespeeld: {s}",
  "669": "Nummers die daar worden toegevoegd, hernoemd of verwijderd, verschijnen hier vanzelf.",
- "670": "Deze pc kan geen Opus-nummers lezen: de decoder van Windows ontbreekt."
+ "670": "Deze pc kan geen Opus-nummers lezen: de decoder van Windows ontbreekt.",
+ "671": "Alle nummers klinken even luid, van YouTube, SoundCloud of je eigen bestanden."
 }

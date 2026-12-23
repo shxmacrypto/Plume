@@ -171,7 +171,6 @@
  "136": "Aus",
  "137": "Lückenlose Wiedergabe",
  "138": "Lautstärke angleichen",
- "139": "Nutzt das ReplayGain der Songs, wenn vorhanden.",
  "140": "Autoplay",
  "141": "Wenn die Warteschlange endet, ähnliche Songs weiterspielen.",
  "142": "Explizite Songs erlauben",
@@ -661,5 +660,6 @@
  "667": "Keine Verbindung: Dieser Titel läuft weiter, sobald sie wieder da ist.",
  "668": "Mehrere Titel nacheinander konnten nicht abgespielt werden: {s}",
  "669": "Dort hinzugefügte, umbenannte oder gelöschte Titel erscheinen hier von selbst.",
- "670": "Dieser PC kann keine Opus-Titel lesen: Der Decoder von Windows fehlt."
+ "670": "Dieser PC kann keine Opus-Titel lesen: Der Decoder von Windows fehlt.",
+ "671": "Alle Songs klingen gleich laut, ob von YouTube, SoundCloud oder aus Ihren Dateien."
 }

@@ -65,7 +65,7 @@ pub fn kept(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> {
 /// Word times for a song's timed lyrics, found and kept (blocking: network, a few seconds to a minute). None: none
 /// found (or searched in vain this week).
 pub fn find(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> {
-    if !l.synced || l.lines.is_empty() || !yt::have_ytdlp() {
+    if !l.synced || l.lines.is_empty() || !yt::can_ask() {
         return None;
     }
     if let Some(w) = kept(t, l) {
@@ -95,7 +95,8 @@ pub fn find(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> {
 }
 
 /// Uploads to listen to, in order: (video id, how far ahead of the song it plays when known).
-fn candidates(t: &Track) -> Vec<(String, Option<f64>)> {
+/// And whether the search itself was answered.
+fn candidates(t: &Track) -> (Vec<(String, Option<f64>)>, bool) {
     let mut out: Vec<(String, Option<f64>)> = Vec::new();
     if let Some(id) = &t.yt {
         out.push((id.clone(), Some(0.0)));
@@ -110,19 +111,31 @@ fn candidates(t: &Track) -> Vec<(String, Option<f64>)> {
     }
     // uploads found by name (placed by their sound later)
     let q = format!("{} {}", t.artist.split(',').next().unwrap_or("").trim(), t.title.trim());
-    if let Ok(o) = ytdlp().args(["--flat-playlist", "-J", "--", &format!("ytsearch4:{q}")]).stdout(Stdio::piped()).stderr(Stdio::null()).output()
-        && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout)
-    {
-        for e in v["entries"].as_array().into_iter().flatten() {
-            let (Some(id), d) = (e["id"].as_str(), e["duration"].as_f64().unwrap_or(0.0)) else { continue };
-            // the same length, or a little longer (a clip's scenes)
-            let fits = t.dur <= 0.0 || d <= 0.0 || (d > t.dur - 25.0 && d < t.dur + 150.0);
-            if fits && !out.iter().any(|c| c.0 == id) {
-                out.push((id.to_string(), None));
-            }
+    // (nothing found directly: yt-dlp may read an answer that changed)
+    let direct = crate::direct::search(&q);
+    let answered = direct.is_ok() || yt::have_ytdlp();
+    let found = direct.ok().filter(|l| !l.is_empty()).or_else(|| ytdlp_search(&q).ok()).unwrap_or_default();
+    for (id, d) in found.into_iter().take(4) {
+        // the same length, or a little longer (a clip's scenes)
+        let fits = t.dur <= 0.0 || d <= 0.0 || (d > t.dur - 25.0 && d < t.dur + 150.0);
+        if fits && !out.iter().any(|c| c.0 == id) {
+            out.push((id, None));
         }
     }
-    out
+    (out, answered)
+}
+
+/// The first videos of a search, through yt-dlp: (id, length).
+fn ytdlp_search(q: &str) -> Result<Vec<(String, f64)>, String> {
+    let o = ytdlp()
+        .args(["--flat-playlist", "-J", "--", &format!("ytsearch4:{q}")])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).map_err(|e| e.to_string())?;
+    let one = |e: &serde_json::Value| Some((e["id"].as_str()?.to_string(), e["duration"].as_f64().unwrap_or(0.0)));
+    Ok(v["entries"].as_array().into_iter().flatten().filter_map(one).collect())
 }
 
 /// The music video the app placed in time (its ".clip.sync" file, read as yt.rs writes it): its id and how far ahead
@@ -134,12 +147,20 @@ fn placed(s: &str) -> Option<(String, f64)> {
 /// The upload heard, and the words' times.
 type Found = (String, Vec<Vec<Word>>);
 
-/// Err: the song's sound is not there yet to compare with.
+/// Err: not known now (the song's sound is not there yet to compare with, or YouTube did not answer).
 fn search(t: &Track, l: &Lyrics) -> Result<Option<Found>, ()> {
     let vocabulary: std::collections::HashSet<String> = l.lines.iter().flat_map(|x| x.1.split_whitespace().map(heard::norm)).filter(|w| w.len() >= 3).collect();
     let mut song: Option<Vec<f32>> = None;
-    for (id, offset) in candidates(t).into_iter().take(5) {
-        let Some(words) = captions(&id) else { continue };
+    let (list, mut answered) = candidates(t);
+    for (id, offset) in list.into_iter().take(5) {
+        let words = match captions(&id) {
+            Ok(Some(w)) => w,
+            Ok(None) => continue,
+            Err(()) => {
+                answered = false;
+                continue;
+            }
+        };
         // captions of the lyrics' language and of this song (YouTube sometimes hears another language)
         let known = words.iter().filter(|w| vocabulary.contains(&w.text)).count();
         if known < 15 || (known as f64) < words.len() as f64 * 0.2 {
@@ -161,7 +182,7 @@ fn search(t: &Track, l: &Lyrics) -> Result<Option<Found>, ()> {
             return Ok(Some((id, w)));
         }
     }
-    Ok(None)
+    if answered { Ok(None) } else { Err(()) }
 }
 
 /// The song's own file, waiting a little for its download to end.
@@ -185,7 +206,21 @@ fn ytdlp() -> Command {
 }
 
 /// The words YouTube heard in a video (its automatic captions in the language it heard), or None.
-fn captions(id: &str) -> Option<Vec<heard::Heard>> {
+/// Err: nobody answered (without yt-dlp behind, a failure is not an answer).
+fn captions(id: &str) -> Result<Option<Vec<heard::Heard>>, ()> {
+    if let Ok(list) = crate::direct::captions(id) {
+        // (none heard: a sure answer, no need for yt-dlp to say it again)
+        let Some(c) = list.iter().find(|c| c.heard) else { return Ok(None) };
+        let words = heard::json3(&c.text("json3").unwrap_or_default());
+        if !words.is_empty() {
+            return Ok(Some(words));
+        }
+    }
+    if yt::have_ytdlp() { Ok(ytdlp_captions(id)) } else { Err(()) }
+}
+
+/// The same through yt-dlp.
+fn ytdlp_captions(id: &str) -> Option<Vec<heard::Heard>> {
     let v = yt::video_info(id).ok()?;
     let lang = v["automatic_captions"].as_object()?.keys().find(|k| k.ends_with("-orig") && yt::lang_code_ok(k))?.clone();
     let dir = data_dir().join("captions");
@@ -209,14 +244,7 @@ fn captions(id: &str) -> Option<Vec<heard::Heard>> {
 /// another recording.
 fn place(id: &str, song: &[f32]) -> Option<f64> {
     let tmp: PathBuf = std::env::temp_dir().join(format!("plume-music-words-{}.m4a", crate::library::safe_name(id)));
-    let ok = ytdlp()
-        .args(["-f", "140/bestaudio[ext=m4a]", "--no-part", "--force-overwrites", "--fixup", "never", "-o"])
-        .arg(&tmp)
-        .args(["--", &format!("https://www.youtube.com/watch?v={id}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
+    let ok = yt::to_file(id, crate::direct::Want::Sound, &tmp).is_ok();
     let r = if ok { other(&tmp).and_then(|o| crate::align::offset(song, &o)) } else { None };
     let _ = std::fs::remove_file(&tmp);
     r

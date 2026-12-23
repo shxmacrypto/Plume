@@ -2,6 +2,15 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 2.2.0 - 2026-12-23
+
+### Plume Music
+- **Songs start sooner.** Plume Music now asks YouTube for a song directly, instead of starting yt-dlp each time. yt-dlp is still there, and takes over by itself when the direct way does not work.
+- **Fewer songs that refuse to start.** YouTube sometimes refuses every song to a visitor, whatever the song. Plume Music now notices, tries as another visitor and keeps the one that works. A song refused in the middle goes on where it was.
+- **Every song at the same level**, from YouTube, SoundCloud or your files. *Normalize volume* only worked before with files that had a ReplayGain tag. Quiet songs are raised only as far as they can be without distortion.
+- **On a slow connection**, the song you just chose comes first: the other downloads wait for it.
+- **Music videos, video captions and word times** no longer wait for yt-dlp either.
+
 ## 2.1.0 - 2026-12-23
 
 ### Plume Boost

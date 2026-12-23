@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "version": "2.2.0",
+  "apps": [
+    "music"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Songs start sooner",
+        "fr": "Les titres démarrent plus vite"
+      },
+      "text": {
+        "en": "Plume Music now asks YouTube for a song directly: it usually starts in under a second. When YouTube refuses, it tries again by itself, and yt-dlp is still there behind.",
+        "fr": "Plume Music demande maintenant le titre directement à YouTube : il démarre en général en moins d'une seconde. Si YouTube refuse, il réessaie tout seul, et yt-dlp est toujours là derrière."
+      },
+      "picture": {
+        "dark": "music-dark.jpg",
+        "light": "music-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Every song at the same level",
+        "fr": "Tous les titres au même niveau"
+      },
+      "text": {
+        "en": "From YouTube, SoundCloud or your own files: no more reaching for the volume between two songs. Quiet songs are raised only as far as they can be without distortion.",
+        "fr": "Qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers : plus besoin de toucher au volume entre deux titres. Les titres faibles ne sont montés que jusqu'où c'est possible sans distorsion."
+      }
+    }
+  ]
+}

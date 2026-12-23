@@ -17,7 +17,7 @@ default-members = ["apps/web"]
 exclude = ["launcher", "vendor/wry"]
 
 [workspace.package]
-version = "2.1.0"
+version = "2.2.0"
 
 [profile.release]
 opt-level = "s"

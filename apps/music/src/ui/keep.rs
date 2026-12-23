@@ -128,7 +128,7 @@ impl App {
         if self.versions.is_some() {
             return;
         }
-        if !yt::have_ytdlp() && std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none() {
+        if !yt::can_ask() && std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none() {
             // (the search needs no yt-dlp, but playing the new songs does)
             self.modal = Some(super::Modal::Tools);
             cx.repaint();

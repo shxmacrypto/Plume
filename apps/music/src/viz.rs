@@ -20,6 +20,14 @@ const LOW: f32 = 40.0;
 const HIGH: f32 = 16_000.0;
 const RING: usize = 1 << 14;
 
+/// This thread works behind everything else (the sound and the window come first).
+pub fn quietly() {
+    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
 // ───────────────────────── the ring ─────────────────────────
 
 /// The last third of a second of sound (mono). One writer (the audio thread), one reader.

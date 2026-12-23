@@ -171,7 +171,6 @@
  "136": "Wyłączone",
  "137": "Odtwarzanie bez przerw",
  "138": "Wyrównaj głośność",
- "139": "Używa ReplayGain utworów, jeśli go mają.",
  "140": "Autoodtwarzanie",
  "141": "Gdy kolejka się skończy, odtwarzaj podobne utwory.",
  "142": "Zezwalaj na utwory explicit",
@@ -661,5 +660,6 @@
  "667": "Brak połączenia: utwór zagra dalej, gdy tylko wróci.",
  "668": "Nie udało się odtworzyć kilku utworów z rzędu: {s}",
  "669": "Utwory dodane tam, zmienione lub usunięte pojawiają się tu same.",
- "670": "Ten komputer nie odczyta utworów Opus: brakuje dekodera systemu Windows."
+ "670": "Ten komputer nie odczyta utworów Opus: brakuje dekodera systemu Windows.",
+ "671": "Wszystkie utwory grają równie głośno: z YouTube, SoundCloud i z twoich plików."
 }

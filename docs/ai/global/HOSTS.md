@@ -76,6 +76,6 @@ Every host written in the code outside the tests (some are only links that the u
 | `www.tiktok.com` | `apps/web/src/ui/feat_nav.js` |
 | `www.tomshardware.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.twitch.tv` | `apps/web/src/ui/feat_nav.js` |
-| `www.youtube.com` | `apps/music/src/lyrics/timing.rs`, `apps/music/src/yt.rs`, `apps/web/src/ui/feat_nav.js` |
+| `www.youtube.com` | `apps/music/src/direct.rs`, `apps/music/src/lyrics/timing.rs`, `apps/music/src/yt.rs`, `apps/web/src/ui/feat_nav.js` |
 | `www.zoho.com` | `crates/mail-core/src/providers.rs` |
 | `x.com` | `apps/web/src/ui/feat_nav.js` |

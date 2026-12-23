@@ -1258,9 +1258,9 @@
    "fr": "Normaliser le volume"
   },
   {
-   "id": 139,
-   "en": "Uses the songs' ReplayGain when they have one.",
-   "fr": "Utilise le ReplayGain des titres quand ils en ont un."
+   "id": 671,
+   "en": "Every song plays at the same level, whether it comes from YouTube, SoundCloud or your files.",
+   "fr": "Tous les titres jouent au même niveau, qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers."
   },
   {
    "id": 140,

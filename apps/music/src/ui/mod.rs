@@ -1888,7 +1888,7 @@ impl App {
         if t.local() || matches!(self.downloads.get(key), Some(Dl::Queued | Dl::Running)) {
             return;
         }
-        if !yt::have_ytdlp() {
+        if !yt::can_fetch(&t) {
             self.modal = Some(Modal::Tools);
             cx.repaint();
             return;

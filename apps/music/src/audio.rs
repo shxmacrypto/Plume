@@ -99,6 +99,9 @@ impl MediaSource for GrowingFile {
 
 // ───────────────────────── one song ─────────────────────────
 
+/// A loudness correction found later than this in a song (seconds heard) waits for the next time it plays.
+const LEVEL_LATE: u64 = 8;
+
 #[derive(Clone)]
 pub struct Spec {
     /// Who asked for it (the player's queue entry), given back in the notes.
@@ -106,7 +109,7 @@ pub struct Spec {
     pub path: PathBuf,
     /// Some: the file is still being written.
     pub growth: Option<Arc<Growth>>,
-    /// ReplayGain or loudness correction, in dB.
+    /// Loudness correction, in dB.
     pub gain_db: f32,
     pub start_at: f64,
 }
@@ -134,7 +137,11 @@ struct Source {
     sh: Arc<Shared>,
     /// Stereo frames heard so far, at the output rate (moves on seek).
     pos: u64,
+    /// The loudness correction heard now, and the one it glides to.
     gain: f32,
+    gain_to: f32,
+    /// Frames heard of it, wherever it was started from.
+    heard: u64,
     rate: u32,
     /// Played this much faster (a Jam closing a small gap; 1: as it is), and how far between two frames we are.
     speed: f64,
@@ -180,10 +187,37 @@ impl Source {
             sh,
             pos: (spec.start_at.max(0.0) * rate as f64) as u64,
             gain: 10f32.powf(spec.gain_db / 20.0),
+            gain_to: 10f32.powf(spec.gain_db / 20.0),
+            heard: 0,
             rate,
             speed: 1.0,
             frac: 0.0,
         }
+    }
+
+    /// Another loudness correction (it was not known when the song started): at once before anything is heard, else in
+    /// a glide of about a second.
+    fn correct(&mut self, db: f32, always: bool) {
+        // (in the middle of a song, a change of level would be heard as one)
+        if !always && self.heard > LEVEL_LATE * self.rate as u64 {
+            return;
+        }
+        self.spec.gain_db = db;
+        self.gain_to = 10f32.powf(db / 20.0);
+        if self.heard == 0 {
+            self.gain = self.gain_to;
+        }
+    }
+
+    /// The correction over the next `n` frames: where it is, and how much it moves at each frame.
+    fn glide(&mut self, n: usize) -> (f32, f32) {
+        let from = self.gain;
+        if from != self.gain_to {
+            // (as fast for a small step as for a large one: 1 s from full to silence)
+            let most = n as f32 / self.rate as f32;
+            self.gain += (self.gain_to - self.gain).clamp(-most, most);
+        }
+        (from, (self.gain - from) / n.max(1) as f32)
     }
 
     fn seek(&mut self, t: f64) {
@@ -207,13 +241,14 @@ impl Source {
 
     /// Takes up to `n` stereo frames into `out` (added, multiplied by `k`). Returns the frames taken.
     fn take(&mut self, out: &mut [f32], n: usize, k: f32) -> usize {
+        let (level, slope) = self.glide(n);
         let mut g = self.sh.inner.lock().unwrap();
         if g.seek.is_some() {
             return 0;
         }
         if self.speed != 1.0 {
             // a little faster or slower: between the frames (a fraction of a percent, nothing to hear)
-            let (have, k) = (g.buf.len() / 2, k * self.gain);
+            let have = g.buf.len() / 2;
             let mut i = 0;
             while i < n {
                 let x = self.frac + i as f64 * self.speed;
@@ -222,6 +257,7 @@ impl Source {
                     break;
                 }
                 let f = (x - j as f64) as f32;
+                let k = k * (level + slope * i as f32);
                 for ch in 0..2 {
                     out[i * 2 + ch] += (g.buf[j * 2 + ch] * (1.0 - f) + g.buf[j * 2 + 2 + ch] * f) * k;
                 }
@@ -236,16 +272,17 @@ impl Source {
                 g.buf.clear();
             }
             self.pos += used as u64;
+            self.heard += used as u64;
             drop(g);
             self.sh.cv.notify_all();
             return i;
         }
         let have = (g.buf.len() / 2).min(n);
-        let k = k * self.gain;
         for (i, s) in g.buf.drain(..have * 2).enumerate() {
-            out[i] += s * k;
+            out[i] += s * k * (level + slope * (i / 2) as f32);
         }
         self.pos += have as u64;
+        self.heard += have as u64;
         drop(g);
         self.sh.cv.notify_all();
         have
@@ -548,6 +585,13 @@ pub enum Cmd {
     /// A little faster or slower (0.98 to 1.02; 1: as it is).
     Speed(f64),
     Volume(f32),
+    /// The loudness correction of this song (the current or the next one), in dB. Not `always`: only while it has
+    /// hardly been heard (`LEVEL_LATE`), else it waits for the next time.
+    Gain {
+        id: u64,
+        db: f32,
+        always: bool,
+    },
     /// The equalizer's sliders (it glides to them).
     Eq(crate::eq::Params),
     Crossfade(f32),
@@ -573,6 +617,8 @@ pub struct Status {
     pub device_ok: bool,
     /// Times the sound card ran out of sound while a song played (0: no glitch).
     pub underruns: u64,
+    /// The loudness correction the current song goes to, in dB.
+    pub gain_db: f32,
     /// A crossfade being heard (None: none).
     pub fade: Option<Fade>,
     /// The output the sound goes to (its endpoint id; a pretended one in tests), and whether it is Windows' default
@@ -761,6 +807,10 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     tail = None;
                 }
                 Cmd::Volume(v) => volume = v.clamp(0.0, 1.0),
+                Cmd::Gain { id, db, always } => {
+                    [&mut cur, &mut next].into_iter().flatten().filter(|s| s.id == id).for_each(|s| s.correct(db, always));
+                    next_spec.iter_mut().filter(|s| s.id == id).for_each(|s| s.gain_db = db);
+                }
                 Cmd::Eq(p) => eq.set(p),
                 Cmd::Crossfade(s) => xfade = s.clamp(0.0, 12.0),
                 Cmd::Gap(s) => {
@@ -1028,6 +1078,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             s.rate = rate;
             s.level = s.level * 0.7 + level * 0.3;
             s.underruns = underruns;
+            s.gain_db = cur.as_ref().map_or(0.0, |c| c.spec.gain_db);
             s.output = opened.clone();
             s.following = want.is_none();
             // the crossfade as heard: what Windows still holds was mixed earlier
@@ -1269,6 +1320,49 @@ mod tests {
 #[cfg(test)]
 mod growing_tests {
     use super::*;
+
+    /// A correction that comes late glides, without a jump, to exactly what is asked; before the first sound it is
+    /// there at once.
+    #[test]
+    fn a_late_correction_glides() {
+        let sh = || {
+            Arc::new(Shared {
+                inner: Mutex::new(Inner { buf: vec![0.5f32; 48_000 * 2 * 3].into(), seek: None, epoch: 0, finished: true, error: None, duration: None }),
+                cv: Condvar::new(),
+                stop: Default::default(),
+            })
+        };
+        let spec = Spec { id: 1, path: PathBuf::new(), growth: None, gain_db: 0.0, start_at: 0.0 };
+        let source = || Source { id: 1, spec: spec.clone(), sh: sh(), pos: 0, gain: 1.0, gain_to: 1.0, heard: 0, rate: 48_000, speed: 1.0, frac: 0.0 };
+        let want = 10f32.powf(-6.0 / 20.0);
+        let mut s = source();
+        s.correct(-6.0, false);
+        let mut out = vec![0f32; 960];
+        assert_eq!(s.take(&mut out, 480, 1.0), 480);
+        assert!(out.iter().all(|x| (x - 0.5 * want).abs() < 1e-6));
+        for speed in [1.0, 1.01] {
+            let mut s = source();
+            s.speed = speed;
+            let mut all = vec![0f32; 960];
+            s.take(&mut all, 480, 1.0);
+            s.correct(-6.0, false);
+            for _ in 0..200 {
+                let mut out = vec![0f32; 960];
+                s.take(&mut out, 480, 1.0);
+                all.extend(out);
+            }
+            let left: Vec<f32> = all.iter().step_by(2).copied().collect();
+            let jump = left.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f32::max);
+            assert!(jump < 0.0002, "{speed}: {jump}");
+            assert!((left.last().unwrap() - 0.5 * want).abs() < 1e-5, "{speed}");
+            // heard for long already: only when asked for
+            s.heard = (LEVEL_LATE + 1) * 48_000;
+            s.correct(-3.0, false);
+            assert_eq!((s.gain_to, s.spec.gain_db), (want, -6.0));
+            s.correct(-3.0, true);
+            assert_eq!(s.spec.gain_db, -3.0);
+        }
+    }
 
     /// A YouTube file read while it is still being written (as yt-dlp does).
     #[test]

@@ -485,7 +485,12 @@ impl App {
         )];
         for (name, label, sub, on) in [
             ("gapless", tr("Gapless playback"), tr("Off: 2 seconds of silence between songs (not with a crossfade)."), self.set.gapless),
-            ("normalize", tr("Normalize volume"), tr("Uses the songs' ReplayGain when they have one."), self.set.normalize),
+            (
+                "normalize",
+                tr("Normalize volume"),
+                tr("Every song plays at the same level, whether it comes from YouTube, SoundCloud or your files."),
+                self.set.normalize,
+            ),
             ("autoplay", tr("Autoplay"), tr("When the queue ends, keep playing similar songs."), self.set.autoplay),
             ("explicit", tr("Allow explicit songs"), "", self.set.explicit),
             ("notify", tr("Notifications"), tr("Show the song in Windows' media overlay and use the media keys."), self.set.notify),
@@ -735,6 +740,9 @@ impl App {
                 }
                 if name == "discord" {
                     self.update_presence();
+                }
+                if name == "normalize" {
+                    self.level_changed();
                 }
                 if name == "gapless" {
                     self.send_gap();

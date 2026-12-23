@@ -1,6 +1,6 @@
 [package]
 name = "plume-music"
-version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Music: your music, YouTube's catalog and your imported playlists, with synced lyrics, in one light native player."

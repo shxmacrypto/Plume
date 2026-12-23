@@ -131,7 +131,6 @@
  "136": "Desactivado",
  "137": "Reproducción sin pausas",
  "138": "Normalizar volumen",
- "139": "Usa el ReplayGain de las canciones cuando lo tienen.",
  "140": "Reproducción automática",
  "141": "Cuando termine la cola, seguir con canciones parecidas.",
  "142": "Permitir canciones explícitas",
@@ -661,5 +660,6 @@
  "667": "Sin conexión: esta canción sigue en cuanto vuelva.",
  "668": "No se pudieron reproducir varias canciones seguidas: {s}",
  "669": "Las canciones añadidas, renombradas o eliminadas ahí aparecen aquí solas.",
- "670": "Este PC no puede leer canciones Opus: falta el decodificador de Windows."
+ "670": "Este PC no puede leer canciones Opus: falta el decodificador de Windows.",
+ "671": "Todas las canciones suenan al mismo nivel, vengan de YouTube, SoundCloud o tus archivos."
 }

@@ -104,6 +104,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_LAUNCHER_TEST_PORT` | `apps/launcher/src/main.rs`, `apps/launcher/src/test_hook.rs` |
 | `PLUME_LAUNCHER_WINDOWS` | `apps/launcher/src/open_windows.rs` |
 | `PLUME_LOADER_DLL` | `build.ps1`, `launcher/build.rs` |
+| `PLUME_LOUD_FILES` | `apps/music/src/loud.rs` |
 | `PLUME_LYRICS_LIST` | `apps/music/src/lyrics.rs` |
 | `PLUME_MAIL_EXE` | `build.ps1` |
 | `PLUME_MAIL_MS_CLIENT_ID` | `crates/mail-core/src/oauth.rs` |
@@ -154,8 +155,9 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_MUSIC_SLEEP_MIN` | `apps/music/src/ui/phone_tray.rs` |
 | `PLUME_MUSIC_SPOTIFY` | `apps/music/src/import.rs` |
 | `PLUME_MUSIC_TASTE_MS` | `apps/music/src/ui/foryou.rs` |
-| `PLUME_MUSIC_TEST_PORT` | `apps/music/src/audio.rs`, `apps/music/src/community.rs`, `apps/music/src/jam/discord.rs`, `apps/music/src/main.rs`, `apps/music/src/test_hook.rs`, `apps/music/src/ui/community.rs` and 9 more |
+| `PLUME_MUSIC_TEST_PORT` | `apps/music/src/audio.rs`, `apps/music/src/community.rs`, `apps/music/src/direct.rs`, `apps/music/src/jam/discord.rs`, `apps/music/src/main.rs`, `apps/music/src/test_hook.rs` and 10 more |
 | `PLUME_MUSIC_WEBVIEW2_LOADER` | `apps/music/src/webpage.rs` |
+| `PLUME_MUSIC_YOUTUBE` | `apps/music/src/direct.rs` |
 | `PLUME_MUSIC_YTDLP_URL` | `apps/music/src/yt.rs` |
 | `PLUME_MUSIC_YTM` | `apps/music/src/community.rs`, `apps/music/src/ui/community.rs`, `apps/music/src/ui/homemix.rs`, `apps/music/src/yt.rs` |
 | `PLUME_NOTEPAD_DIR` | `apps/notepad/src/store.rs`, `apps/notepad/tests/e2e.py` |

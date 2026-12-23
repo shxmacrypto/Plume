@@ -240,15 +240,15 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 ## apps/music
 
 - [README.md](apps/music/README.md) (1.4k) music: the card
-- [MAP.md](apps/music/MAP.md) (4.8k) apps/music: files
-- [SYMBOLS.md](apps/music/SYMBOLS.md) (60.6k) apps/music: items, with their line
+- [MAP.md](apps/music/MAP.md) (4.9k) apps/music: files
+- [SYMBOLS.md](apps/music/SYMBOLS.md) (63.2k) apps/music: items, with their line
 - [architecture.md](apps/music/architecture.md) (1.5k) music: architecture (start, threads, state, message flow, shutdown)
-- [data.md](apps/music/data.md) (2.7k) music: files, folders and settings
-- [features.md](apps/music/features.md) (2.2k) music: every feature (what, where, limits, default)
-- [interfaces.md](apps/music/interfaces.md) (2.2k) music: command line, messages, network addresses, environment, test hook
-- [internals-art-and-clips.md](apps/music/internals-art-and-clips.md) (1.9k) music: covers, colours, animated covers, GIFs and music videos
+- [data.md](apps/music/data.md) (2.8k) music: files, folders and settings
+- [features.md](apps/music/features.md) (2.3k) music: every feature (what, where, limits, default)
+- [interfaces.md](apps/music/interfaces.md) (2.3k) music: command line, messages, network addresses, environment, test hook
+- [internals-art-and-clips.md](apps/music/internals-art-and-clips.md) (2.0k) music: covers, colours, animated covers, GIFs and music videos
 - [internals-artist-pages.md](apps/music/internals-artist-pages.md) (863) music: artist and album pages (YouTube Music)
-- [internals-audio.md](apps/music/internals-audio.md) (2.5k) music: audio engine and output
+- [internals-audio.md](apps/music/internals-audio.md) (2.6k) music: audio engine and output
 - [internals-cache.md](apps/music/internals-cache.md) (967) music: cache of streamed songs
 - [internals-community.md](apps/music/internals-community.md) (964) music: community playlists (share and published list)
 - [internals-discord.md](apps/music/internals-discord.md) (733) music: Discord Rich Presence
@@ -261,16 +261,16 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [internals-lyrics-timing.md](apps/music/internals-lyrics-timing.md) (1.3k) music: word timing and sound alignment
 - [internals-lyrics.md](apps/music/internals-lyrics.md) (2.1k) music: lyrics (sources, LRC, per-song records, display actions)
 - [internals-phone-link.md](apps/music/internals-phone-link.md) (2.0k) music: phone link (Plume Music on the person's own phone)
-- [internals-playback-queue.md](apps/music/internals-playback-queue.md) (2.7k) music: playback, queue, order, crossfade on screen, media controls
+- [internals-playback-queue.md](apps/music/internals-playback-queue.md) (3.0k) music: playback, queue, order, crossfade on screen, media controls
 - [internals-recap-history.md](apps/music/internals-recap-history.md) (1.4k) music: listening history and Recap
 - [internals-stage-overlay.md](apps/music/internals-stage-overlay.md) (1.1k) music: stage, lyrics over games, Liquid glass
 - [internals-translate-romanize.md](apps/music/internals-translate-romanize.md) (1.3k) music: lyric translation and Latin letters (romanization)
 - [internals-visualizer.md](apps/music/internals-visualizer.md) (1.2k) music: visualizer (spectrum analysis and moving backgrounds)
 - [internals-youtube-music.md](apps/music/internals-youtube-music.md) (1.6k) music: YouTube Music client (search, matching, versions, radio)
-- [internals-ytdlp-ffmpeg.md](apps/music/internals-ytdlp-ffmpeg.md) (2.0k) music: yt-dlp, FFmpeg, song fetching and saving
+- [internals-ytdlp-ffmpeg.md](apps/music/internals-ytdlp-ffmpeg.md) (2.8k) music: yt-dlp, FFmpeg, song fetching and saving
 - [recipes.md](apps/music/recipes.md) (1.3k) music: recipes for usual changes
 - [tests.md](apps/music/tests.md) (1.3k) music: tests
-- [traps.md](apps/music/traps.md) (1.7k) music: traps, invariants and reasons
+- [traps.md](apps/music/traps.md) (1.9k) music: traps, invariants and reasons
 - [ui.md](apps/music/ui.md) (2.8k) music: the window (pages, controls, menus, dialogs, keys)
 
 ## apps/notepad

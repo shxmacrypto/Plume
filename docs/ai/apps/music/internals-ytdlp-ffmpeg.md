@@ -38,20 +38,35 @@ Returns `(path, Arc<Growth>)` as soon as `FIRST_BYTES` = 64 KiB are on disk (MP4
 1. Already cached (`cached(t)`: `<cache>/<name>.{m4a,mp3,aac,ogg,opus,webm}` without `<name>.downloading`) → done Growth.
 2. `cache_name(t)`: `yt-<safe id>` for YouTube, `sc-<fnv64 hex of url>` for SoundCloud (`fnv` = FNV-1a 64).
 3. One fetch per song: `RUNNING` map by name; a second ask waits on the first (`first_bytes`, 40 s).
-4. YouTube with a fresh pre-resolved address: `fetch_direct` (below). Otherwise yt-dlp:
+4. YouTube: asked directly (`fetch_direct`, below), usually 0.1 to 0.3 s to the address. When that fails, and for SoundCloud, yt-dlp (up to `RUNS` = 3 runs when YouTube refuses the visitor: `refusal`), started by `first_run`:
    - YouTube: URL `https://music.youtube.com/watch?v=<id>`, format `SONG_FORMAT` = `140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]` (YouTube's AAC as served, no re-encode), ext `m4a`.
    - SoundCloud: page URL, format `http_mp3_128/hls_mp3_128/bestaudio[ext=mp3]/bestaudio[acodec^=mp4a]/bestaudio`, ext `mp3`.
    - Args `--no-part --no-mtime --no-continue --force-overwrites --fixup never -o <file>`. A `<name>.downloading` marker exists while writing.
    - Waits 40 s at most for 64 KiB; on exit failure returns the last `ERROR` line of stderr (200 chars). Then a thread waits for the child: success → marker removed, `done`; failure → file and marker deleted, `failed`. Then `cache::request(Job::Trim)`.
 
+### YouTube asked directly (`direct.rs`)
+
+- A write the disk refuses ends the download (tried again, the same bytes would follow the half-written ones).
+
+- `direct::find(id, Want::Sound | Want::Picture(lines))` asks `/youtubei/v1/player` as the `VISION` client (the one that gets plain addresses, no script to run) and returns `Sound { url, len, made, visitor }`: AAC 140 first (never a dubbed or flattened track), or H.264 at the height closest below.
+- **The visitor decides, not the song nor the age of the address.** Measured on 2026-12-23 (16 visitors, 4 songs each): with some of the anonymous ids YouTube hands out every song is served, with the others every song is refused (403) after its first megabyte. yt-dlp draws a new one at each run: 5 runs out of 16 were refused. So `serves` asks one byte behind `BEHIND` (1.2 MB); a refused visitor is dropped (`refused`), at most `TRIES` = 6 are tried; a good one is `proven`, kept `KEEP` = 5 h in `visitor.json`, and given to yt-dlp too (`cmd_youtube`, `--extractor-args youtube:visitor_data=…`).
+- No answer from the sound's server (`serves` = None) is not a refusal: the download starts and tells.
+- `Fail::Song` (this song cannot be had this way) or `Fail::Way` (the way does not work now). Every visitor refused: rests `REST` = 10 min; but when one of them had been served other songs, it is this song that is refused (`Fail::Song`), and that visitor is kept.
+- `loudness(id)`: the `QUEST` client says `loudnessDb` (its addresses are refused, only that number is used). See [internals-playback-queue.md](internals-playback-queue.md).
+- `captions(id)` and `search(q)`: caption tracks and videos, without yt-dlp.
+- `yt::can_ask()` / `can_fetch(t)`: what the window asks before it shows the tools dialog (yt-dlp, or the direct way for a YouTube song). `NO_YTDLP` is the error that opens the dialog later.
+- `yt::to_file(id, want, file)`: a whole file (a clip's picture, a sound to compare), direct then yt-dlp.
+- Test server: `PLUME_MUSIC_YOUTUBE`. With the test port and no such server, the direct way is closed: no test reaches YouTube by accident.
+
 ### Addresses ahead (direct download)
 
-- Comment: yt-dlp needs ~2 s to find an address; YouTube gives it for ~6 h. `resolve_ahead(tracks)` (called by the UI for the rows likely to be played) resolves at most 4 uncached ids, one at a time on a worker thread, with `yt-dlp -f SONG_FORMAT -g` at `BELOW_NORMAL_PRIORITY_CLASS`. A new wish replaces the waiting ones.
+- YouTube gives an address for ~6 h. `resolve_ahead(tracks)` (called by the UI for the rows likely to be played) resolves at most 4 uncached ids, one at a time on a worker thread, directly, else with `yt-dlp -f SONG_FORMAT -g` at `BELOW_NORMAL_PRIORITY_CLASS` (about 2 s). A new wish replaces the waiting ones.
 - `addr_from`: only `https://…/videoplayback` URLs; kept until `expire` − 15 min (`expire` missing: 3600 s); `clen` gives the size.
-- `take_addr`: waits up to 6 s if that id is being resolved; an address is used once.
-- `download_direct`: ranged GETs of `CHUNK` = 10 MiB (`206`, or `200` only from byte 0), each retried twice (400 ms), file created at the first bytes.
-- Ownership of the file between the asking thread and the download thread is a one-time state: `WAITING` → `HANDED` (asker got 64 KiB; thread finishes the song) / `FAILED_EARLY` (asker cleans up and runs yt-dlp) / `ABANDONED` (no first bytes in 6 s; thread only stops). Before yt-dlp rewrites the file, the asker waits up to 20 s for the direct thread to release it.
-- Any direct failure → `direct_failed`: addresses forgotten, direct way rests `DIRECT_REST` = 15 min (yt-dlp alone).
+- `take_addr`: the address found ahead (waits up to 6 s if that id is being resolved; used once), else `direct::find` now.
+- `download_direct`: ranged GETs of `CHUNK` = 10 MiB (`206`, or `200` only from byte 0), file created at the first bytes. A request the network fails is tried again (2 times before the first bytes, 7 after, 0.4 to 8 s apart). A refusal (403, 404, 410) asks `another` address as another visitor, at most `ADDRESSES` = 3, and goes on **at the same byte** only when it is the very same file (`same_file`: length and `lastModified`).
+- `fetch_now` (Play pressed) marks the song as awaited: the other downloads pause (`after_you`, `MANNERS` = 8 s at most in all for each song awaited) until its first bytes are there. On a slow line, songs skipped a moment ago held it back.
+- Ownership of the file between the asking thread and the download thread is a one-time state: `WAITING` → `HANDED` (asker got 64 KiB; thread finishes the song) / `FAILED_EARLY` (asker cleans up and runs yt-dlp) / `ABANDONED` (no byte in 8 s, or no 64 KiB in 40 s; thread only stops). Before yt-dlp rewrites the file, the asker waits up to 20 s for the direct thread to release it.
+- A direct failure → `direct_failed`: addresses forgotten; after `DIRECT_FAILURES` = 2 in a row the direct way rests `DIRECT_REST` = 10 min (yt-dlp alone).
 - Test switches: `PLUME_MUSIC_NO_AHEAD` (disable), `PLUME_MUSIC_DIRECT_BROKEN` (break the signature to test the fallback).
 
 ## Saving a song for good (`yt::download`)
@@ -66,6 +81,7 @@ Returns `(path, Arc<Growth>)` as soon as `FIRST_BYTES` = 64 KiB are on disk (MP4
 
 ## Captions and video info
 
+- Asked directly first (`direct::captions`), yt-dlp when that way does not answer.
 - `video_info(id)`: `yt-dlp -J --skip-download` (language, caption list).
 - `caption(id, code)`: the code must pass `lang_code_ok` (1–24 chars of letters, digits, `-`, `_`, not starting with `-`), else nothing is asked; `--skip-download --write-subs --no-write-auto-subs --sub-langs <code> --sub-format vtt` into `<data>\captions\cc-<id>.<code>.vtt`, read then deleted. Only captions people wrote, never automatic ones (those are read elsewhere for word timing: [internals-lyrics-timing.md](internals-lyrics-timing.md)).
 

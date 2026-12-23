@@ -39,12 +39,18 @@ Read this before changing Plume Music: what must stay true, decisions that look 
 - Interactive searches are never "patient"; only import threads call `yt::be_patient()` (429/503 backoff shared through `CALM_UNTIL`).
 - "When in doubt, no clip": wrong clips are worse than the cover (`find_clip` comment). Memos marked `c2`; older memos are discarded.
 
+## YouTube asked directly
+
+- A 403 in the middle of a song is about the **visitor**, not the address's age: waiting does not help, another visitor does (`direct.rs`, measured). Never go on from another file at the same byte: `same_file` first.
+- Only `VISION` gives addresses that are served; only `QUEST` says `loudnessDb`. When YouTube changes this, yt-dlp takes over by itself: look at `PLUME_MUSIC_CLIP_LOG`, and run the ignored test `direct_way_on_youtube`.
+- A quieter song is never raised on YouTube's word alone: its peaks are unknown and it would distort. It is measured first.
+
 ## Lyrics
 
 - Wrong lyrics are worse than none (`names.rs` comment): only `Match::Same` lyrics keep their timing; other recordings are stored untimed.
 - A person's pick (`chosen`/`none`) always wins over searches, even one that finishes after the pick (`store`).
 - YouTube's automatic captions are used only as word times and never shown or stored (`timing.rs`, `heard.rs` comments).
-- Word timing is fetched only when words are on screen (it runs yt-dlp several times).
+- Word timing is fetched only when words are on screen (it asks YouTube several times).
 
 ## Jam and phone link
 

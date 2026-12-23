@@ -2,6 +2,15 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 2.2.0 - 2026-12-23
+
+### Plume Music
+- **Les titres démarrent plus vite.** Plume Music demande maintenant le titre directement à YouTube, au lieu de lancer yt-dlp à chaque fois. yt-dlp est toujours là et prend le relais tout seul quand la demande directe ne marche pas.
+- **Moins de titres qui refusent de démarrer.** YouTube refuse parfois tous les titres à un visiteur, quel que soit le titre. Plume Music le remarque, essaie avec un autre visiteur et garde celui qui marche. Un titre refusé en cours de route reprend où il en était.
+- **Tous les titres au même niveau**, qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers. *Normaliser le volume* ne marchait jusqu'ici qu'avec les fichiers qui avaient une étiquette ReplayGain. Les titres faibles ne sont montés que jusqu'où c'est possible sans distorsion.
+- **Sur une connexion lente**, le titre que vous venez de choisir passe en premier : les autres téléchargements l'attendent.
+- **Les clips, les sous-titres des vidéos et le minutage des mots** n'attendent plus yt-dlp non plus.
+
 ## 2.1.0 - 2026-12-23
 
 ### Plume Boost

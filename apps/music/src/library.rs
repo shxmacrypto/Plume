@@ -47,6 +47,9 @@ pub struct Track {
     pub liked: bool,
     /// ReplayGain of the file, in dB.
     pub gain: Option<f32>,
+    /// The correction to the level every song plays at, in dB, once known (YouTube's own figure, or measured: loud.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<f32>,
     pub explicit: bool,
     /// When its other version (explicit or clean) was last looked for (0: never).
     pub checked: u64,
@@ -222,6 +225,12 @@ impl Library {
         let key = t.key.clone();
         match self.tracks.get_mut(&key) {
             Some(old) => {
+                // another sound under the same name (the file was changed, another video was chosen): its loudness is
+                // to be found again
+                let moved = t.path.is_some() && (t.path != old.path || t.gain != old.gain || t.dur > 0.0 && (t.dur - old.dur).abs() > 0.05);
+                if t.level.is_some() || moved || t.yt.is_some() && t.yt != old.yt {
+                    old.level = t.level;
+                }
                 if !t.title.is_empty() {
                     old.title = t.title;
                 }
@@ -547,6 +556,10 @@ impl Library {
         if let Some(o) = self.tracks.get_mut(&t.key) {
             // (a downloaded song: what its service said stays where the file says nothing)
             let file = person || t.key.starts_with("f:");
+            // (another sound: its loudness is to be found again)
+            if t.gain != o.gain || t.dur > 0.0 && (t.dur - o.dur).abs() > 0.05 {
+                o.level = None;
+            }
             if file || !t.artist.is_empty() {
                 o.artist.clone_from(&t.artist);
             }
@@ -741,6 +754,13 @@ mod tests {
         l.dirty = false;
         l.changed(vec![song("b.mp3", "Two")], &[]);
         assert!(!l.dirty);
+        // its loudness stays known while its sound is the same
+        let b = song("b.mp3", "").key;
+        l.tracks.get_mut(&b).unwrap().level = Some(-4.0);
+        l.changed(vec![Track { year: 2019, ..song("b.mp3", "Two") }], &[]);
+        assert_eq!(l.tracks[&b].level, Some(-4.0));
+        l.changed(vec![Track { dur: l.tracks[&b].dur + 9.0, ..song("b.mp3", "Two") }], &[]);
+        assert_eq!(l.tracks[&b].level, None);
         // changed by another program, a field emptied
         l.changed(vec![Track { artist: String::new(), year: 2020, ..song("b.mp3", "Two again") }], &[]);
         let t = &l.tracks[&song("b.mp3", "").key];

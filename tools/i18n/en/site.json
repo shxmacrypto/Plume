@@ -9169,6 +9169,78 @@
    "en": "2.5&nbsp;MB",
    "fr": "2,5&nbsp;Mo",
    "field": "html"
+  },
+  {
+   "id": 2068,
+   "en": "Plume Suite {v}: songs start sooner, all at the same level",
+   "fr": "Plume Suite {v} : les titres démarrent plus vite, tous au même niveau",
+   "field": "html"
+  },
+  {
+   "id": 2069,
+   "en": "Plume Music now starts songs in under a second, most of the time, and plays them all at the same level. And since 2.0.0, every app has a new look, Plume Web blocks ads by itself and Plume Suite updates each app on its own. The installer weighs only {size}.",
+   "fr": "Plume Music démarre maintenant les titres en moins d'une seconde, la plupart du temps, et les joue tous au même niveau. Et depuis la 2.0.0, chaque application a une nouvelle apparence, Plume Web bloque les pubs tout seul et Plume Suite met à jour chaque application séparément. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 2070,
+   "en": "The home page of Plume Music: playlists, mixes and what was played.",
+   "fr": "L'accueil de Plume Music : les playlists, les mix et ce qui a été écouté.",
+   "field": "text"
+  },
+  {
+   "id": 2071,
+   "en": "Songs start sooner",
+   "fr": "Les titres démarrent plus vite",
+   "field": "html"
+  },
+  {
+   "id": 2072,
+   "en": "Plume Music now asks YouTube for a song directly: it usually starts in under a second. When YouTube refuses, it tries again by itself. And every song plays at the same level, from YouTube, SoundCloud or your files.",
+   "fr": "Plume Music demande maintenant le titre directement à YouTube : il démarre en général en moins d'une seconde. Si YouTube refuse, il réessaie tout seul. Et tous les titres sont au même niveau, qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers.",
+   "field": "html"
+  },
+  {
+   "id": 2073,
+   "en": "Under 1 s",
+   "fr": "Moins d'1 s",
+   "field": "html"
+  },
+  {
+   "id": 2074,
+   "en": "from click to sound, most of the time",
+   "fr": "du clic au son, la plupart du temps",
+   "field": "html"
+  },
+  {
+   "id": 2075,
+   "en": "A song usually starts in under a second, and the next one is fetched while this one plays. Gapless.",
+   "fr": "Un titre démarre en général en moins d'une seconde, et le suivant est préparé pendant celui-ci. Sans blanc.",
+   "field": "html"
+  },
+  {
+   "id": 2076,
+   "en": "The same level for every song",
+   "fr": "Le même niveau pour tous les titres",
+   "field": "html"
+  },
+  {
+   "id": 2077,
+   "en": "From YouTube, SoundCloud or your files. Quiet songs are raised only as far as they can be without distortion.",
+   "fr": "Qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers. Les titres faibles ne sont montés que jusqu'où c'est possible sans distorsion.",
+   "field": "html"
+  },
+  {
+   "id": 2078,
+   "en": "Your files are played from your PC. For other songs, Plume Music finds them on YouTube Music and plays their audio, asked from YouTube directly. When that does not work, and for SoundCloud, the open-source tool yt-dlp fetches it: it is downloaded when you install Plume Music or the first time it's needed, and installed only when its own release confirms the file.",
+   "fr": "Vos fichiers sont lus depuis votre PC. Pour les autres titres, Plume Music les trouve sur YouTube Music et lit leur son, demandé directement à YouTube. Quand cela ne marche pas, et pour SoundCloud, c'est l'outil open source yt-dlp qui le récupère : il est téléchargé à l'installation de Plume Music ou la première fois qu'il en a besoin, et installé seulement quand sa propre version publiée confirme le fichier.",
+   "field": "html"
+  },
+  {
+   "id": 2079,
+   "en": "YouTube Music (search, artist pages), YouTube for the sound and the music videos, with an anonymous visitor number it gives and that stays on your PC for 5 hours at most, and for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. With <i>Settings › Phone</i> on, the songs a linked phone asks for go to it directly or, away from home, through Plume's relay, sealed so that it cannot read them. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
+   "fr": "YouTube Music (recherche, pages d'artiste), YouTube pour le son et les clips, avec un numéro de visiteur anonyme qu'il donne et qui reste sur votre PC 5 heures au plus, et pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Réglages › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Avec <i>Réglages › Téléphone</i> activé, les titres qu'un téléphone associé demande lui sont envoyés directement ou, hors de chez vous, par le relais de Plume, scellés pour qu'il ne puisse pas les lire. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
+   "field": "html"
   }
  ]
 }

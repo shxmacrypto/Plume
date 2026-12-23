@@ -106,15 +106,36 @@ fn plain(v: &Value) -> Option<(String, String)> {
 /// sung; the others can be translations, and wait to be chosen.
 pub fn captions(t: &Track, all: bool) -> Result<Vec<Found>, String> {
     let Some(id) = &t.yt else { return Ok(Vec::new()) };
-    let v = yt::video_info(id)?;
-    let (lang, list) = human(&v);
+    // asked directly; yt-dlp when YouTube does not answer that way, or does not say which language is sung
+    let direct = crate::direct::captions(id).ok().map(|l| {
+        let lang = l.iter().find(|c| c.heard).map(|c| primary(&c.lang).to_lowercase());
+        (lang, l.into_iter().filter(|c| !c.heard).collect::<Vec<_>>())
+    });
+    let mut read = Vec::new();
+    let (lang, list) = match direct {
+        Some((lang, l)) if all || l.is_empty() || lang.is_some() => {
+            let named = l.iter().enumerate().map(|(i, c)| {
+                let again = l[..i].iter().filter(|o| o.lang == c.lang).count();
+                (if again > 0 { format!("{}-{again}", c.lang) } else { c.lang.clone() }, c.name.split(" - ").next().unwrap_or("").to_string())
+            });
+            let named = named.collect();
+            read = l;
+            (lang, named)
+        }
+        _ => human(&yt::video_info(id)?),
+    };
     let mut out = Vec::new();
-    for (code, name) in list.into_iter().take(if all { 6 } else { 12 }) {
+    for (n, (code, name)) in list.into_iter().enumerate().take(if all { 6 } else { 12 }) {
         let sure = lang.as_deref().is_some_and(|l| l == primary(&code));
         if !sure && !all {
             continue;
         }
-        let Some(vtt) = yt::caption(id, &code) else { continue };
+        let Some(vtt) = (match read.get(n) {
+            Some(c) => c.text("vtt").or_else(|| yt::caption(id, &c.lang)),
+            None => yt::caption(id, &code),
+        }) else {
+            continue;
+        };
         let lines = cues(&vtt);
         let text = to_lrc(&lines);
         if lines.iter().filter(|l| !l.1.is_empty()).count() < 6 || !usable(&text) {

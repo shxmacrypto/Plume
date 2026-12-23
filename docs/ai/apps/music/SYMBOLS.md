@@ -222,38 +222,41 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 75: GrowingFile::fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64>
 92: GrowingFile::fn is_seekable(&self) -> bool — Not while it grows: the MP4 reader then reads it as a stream, up to the first media data, without asking for its total size (unkno
 95: GrowingFile::fn byte_len(&self) -> Option<u64>
-103: pub struct Spec
-114: struct Inner
-125: struct Shared
-131: struct Source
-145: Source::fn drop(&mut self)
-152: Source::fn start(spec: Spec, rate: u32) -> Source
-189: Source::fn seek(&mut self, t: f64)
-199: Source::fn duration(&self) -> Option<f64>
-204: Source::fn remaining(&self) -> Option<u64> — Frames left, if the length is known.
-209: Source::fn take(&mut self, out: &mut [f32], n: usize, k: f32) -> usize — Takes up to `n` stereo frames into `out` (added, multiplied by `k`).
-255: Source::fn skip(&mut self, n: usize) -> usize — Passes over up to `n` frames already decoded, without playing them.
-269: Source::fn over(&self) -> bool — Everything is decoded and heard.
-275: Source::fn ready(&self) -> bool — Enough is decoded to start without a gap.
-280: Source::fn error(&self) -> Option<String>
-285: type Opened = (Box<dyn symphonia::core::formats::FormatReader>, Box<dyn symphonia::core::codecs::Decoder>, symphonia::core::formats::Track);
-290: fn open_patiently(path: &std::path::Path, stop: &std::sync::atomic::AtomicBool) -> std::io::Result<File> — Opens a file that another program may hold for an instant (an antivirus or a sync tool looking at a file that was just written): W
-305: fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> — Opens the song's file (as a stream while it is still downloading).
-333: const CHUNK: usize = 1024; — Frames of each channel given to the resampler at a time.
-336: fn resampler(from: u32, to: u32) -> Option<FftFixedIn<f32>> — The resampler from a file's rate to the output's (None: same rate, or a rate it refuses).
-344: fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> — The decoding thread of a song: until the end, or until the song is dropped.
-521: fn push(sh: &Shared, epoch: u64, planar: &[Vec<f32>], frames: std::ops::Range<usize>) — Adds these frames of planar stereo to the buffer, unless a seek made them stale.
-535: pub enum Cmd
-562: pub struct Status
-587: pub struct Fade — A crossfade as it is heard: the song going, the one coming, how far the mix is (0: only the first, 1: only the second, as the soun
-596: pub enum Note
-610: pub struct Engine
-618: Engine::pub fn start(notes: impl Fn(Note) + Send + 'static) -> Engine
-628: Engine::pub fn send(&self, c: Cmd)
-632: Engine::pub fn status(&self) -> Status
-639: fn follower(next: &mut Option<Source>, asked: &mut Option<Spec>, rate: u32) -> Option<Source> — The song that takes the place of one that ended by itself: the one prepared, else the one asked that did not start to decode yet (
-645: fn muted() -> bool — Tests never make a sound, whatever the volume.
-649: fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(Note))
+103: const LEVEL_LATE: u64 = 8; — A loudness correction found later than this in a song (seconds heard) waits for the next time it plays.
+106: pub struct Spec
+117: struct Inner
+128: struct Shared
+134: struct Source
+152: Source::fn drop(&mut self)
+159: Source::fn start(spec: Spec, rate: u32) -> Source
+200: Source::fn correct(&mut self, db: f32, always: bool) — Another loudness correction (it was not known when the song started): at once before anything is heard, else in a glide of about a
+213: Source::fn glide(&mut self, n: usize) -> (f32, f32) — The correction over the next `n` frames: where it is, and how much it moves at each frame.
+223: Source::fn seek(&mut self, t: f64)
+233: Source::fn duration(&self) -> Option<f64>
+238: Source::fn remaining(&self) -> Option<u64> — Frames left, if the length is known.
+243: Source::fn take(&mut self, out: &mut [f32], n: usize, k: f32) -> usize — Takes up to `n` stereo frames into `out` (added, multiplied by `k`).
+292: Source::fn skip(&mut self, n: usize) -> usize — Passes over up to `n` frames already decoded, without playing them.
+306: Source::fn over(&self) -> bool — Everything is decoded and heard.
+312: Source::fn ready(&self) -> bool — Enough is decoded to start without a gap.
+317: Source::fn error(&self) -> Option<String>
+322: type Opened = (Box<dyn symphonia::core::formats::FormatReader>, Box<dyn symphonia::core::codecs::Decoder>, symphonia::core::formats::Track);
+327: fn open_patiently(path: &std::path::Path, stop: &std::sync::atomic::AtomicBool) -> std::io::Result<File> — Opens a file that another program may hold for an instant (an antivirus or a sync tool looking at a file that was just written): W
+342: fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> — Opens the song's file (as a stream while it is still downloading).
+370: const CHUNK: usize = 1024; — Frames of each channel given to the resampler at a time.
+373: fn resampler(from: u32, to: u32) -> Option<FftFixedIn<f32>> — The resampler from a file's rate to the output's (None: same rate, or a rate it refuses).
+381: fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> — The decoding thread of a song: until the end, or until the song is dropped.
+558: fn push(sh: &Shared, epoch: u64, planar: &[Vec<f32>], frames: std::ops::Range<usize>) — Adds these frames of planar stereo to the buffer, unless a seek made them stale.
+572: pub enum Cmd
+606: pub struct Status
+633: pub struct Fade — A crossfade as it is heard: the song going, the one coming, how far the mix is (0: only the first, 1: only the second, as the soun
+642: pub enum Note
+656: pub struct Engine
+664: Engine::pub fn start(notes: impl Fn(Note) + Send + 'static) -> Engine
+674: Engine::pub fn send(&self, c: Cmd)
+678: Engine::pub fn status(&self) -> Status
+685: fn follower(next: &mut Option<Source>, asked: &mut Option<Spec>, rate: u32) -> Option<Source> — The song that takes the place of one that ended by itself: the one prepared, else the one asked that did not start to decode yet (
+691: fn muted() -> bool — Tests never make a sound, whatever the volume.
+695: fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(Note))
 
 ## apps/music/src/cache.rs
 20: pub struct Info — What the library knows of a song in the cache.
@@ -380,6 +383,53 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 194: pub fn is_active(id: &str) -> bool — This output can be played to now.
 203: pub fn real_id(id: Option<&str>) -> Option<String> — What opens the sound: the real endpoint for a real id;
 208: pub fn connector() -> Box<dyn Connect> — The connector (the real one;
+
+## apps/music/src/direct.rs
+20: const KEEP: u64 = 5 * 3600; — A visitor id is not used longer than this (nobody is followed for long under one id either).
+22: const TRIES: usize = 6; — New visitors tried for one song before giving up.
+24: const REST: Duration = Duration::from_secs(10 * 60); — After that, the direct way rests (yt-dlp alone), so that no song pays for it again.
+26: const SILENCE: Duration = Duration::from_secs(2); — How long YouTube is not asked for a visitor id after it gave none.
+28: pub const BEHIND: u64 = 1_200_000; — YouTube refuses from the second megabyte on: a byte asked behind it tells whether a visitor is a good one.
+30: const PATIENCE: u32 = 6_000; — An answer that takes longer than this is not worth waiting for: yt-dlp instead.
+33: struct Client — How YouTube is asked: as a headset's player, which gets plain addresses (no script to run), like yt-dlp does.
+41: const VISION: Client = Client — Gives the addresses, says nothing of the loudness.
+48: const QUEST: Client = Client — Says the loudness;
+57: pub enum Want — What is wanted of a video.
+66: pub struct Sound — Where a file of YouTube is (a song's sound, a video's picture).
+77: Sound::pub fn same_file(&self, o: &Sound) -> bool — The same file as `o`, byte for byte (a download can go on from one to the other).
+83: pub enum Fail
+92: struct Visitor
+102: Visitor::fn fresh(&self, now: u64) -> bool
+108: struct State
+117: static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
+119: static ASKING: Mutex<()> = Mutex::new(()); — One visitor is asked for at a time (two songs at once would draw two).
+121: fn state() -> MutexGuard<'static, State>
+126: fn file() -> PathBuf — Where the visitor that works is kept between two launches.
+130: fn now() -> u64
+135: fn base() -> Option<String> — YouTube's address (a test gives its own server;
+149: pub fn open() -> bool — The direct way can be tried now.
+154: fn visitor_in(text: &str) -> Option<String> — The visitor id written in YouTube's own start-up data (`/sw.js_data`): "Cgt…" or "Cgs…", base64 with "%3D".
+171: fn visitor() -> Option<Visitor> — The current visitor, or a new one.
+205: fn read_from(file: &Path) -> Option<Visitor>
+213: pub fn refused(id: &str) — Songs are refused to this visitor: another one next time.
+223: pub fn served(id: &str) — A song was served to this visitor past its first megabyte: kept, for the next launch too.
+235: pub fn good_visitor() -> Option<String> — The visitor songs are served to, for yt-dlp (None: none is known, yt-dlp draws its own).
+240: fn rest(why: &str)
+245: fn ask(c: &Client, id: &str, visitor: &str) -> Result<Value, String>
+265: enum Answer — What YouTube says of a song: its sound, "another visitor", or no.
+272: fn answer(v: &Value, want: Want, visitor: &str) -> Answer — The file wanted in a player's answer.
+314: fn serves(s: &Sound) -> Option<bool> — Whether the bytes behind the first megabyte are served at this address (None: the network did not say).
+325: pub fn find(id: &str, want: Want) -> Result<Sound, Fail> — Where the sound (or the picture) of the YouTube video `id` is, at an address seen to be served whole.
+376: pub struct Caption — One of the captions of a video.
+387: Caption::pub fn text(&self, format: &str) -> Option<String> — Its text ("vtt", or "json3" with a time per word).
+396: fn captions_in(v: &Value) -> Vec<Caption>
+412: pub fn captions(id: &str) -> Result<Vec<Caption>, String> — The captions of a video (none is an answer too).
+424: pub fn search(q: &str) -> Result<Vec<(String, f64)>, String> — The first videos YouTube finds for `q`: (id, length in seconds, 0 when it is not said).
+440: fn videos_in(v: &Value, out: &mut Vec<(String, f64)>) — The videos of a search's answer, in order.
+461: static LOUD: LazyLock<Mutex<HashMap<String, Option<f32>>>> — Loudness already asked (dB above YouTube's level;
+463: fn loud_in(v: &Value) -> Option<f32>
+469: pub fn known_loudness(id: &str) -> Option<f32> — `loudness`, when it was asked already.
+475: pub fn loudness(id: &str) -> Option<f32> — How much louder (or, below 0, quieter) than its own level (-14 LUFS) YouTube finds this song.
 
 ## apps/music/src/eq.rs
 8: pub const FREQS: [f32; 10] — Center of each band (Hz).
@@ -738,44 +788,44 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 13: pub fn now() -> u64
 17: pub fn data_dir() -> PathBuf
 26: pub struct Track
-57: Track::pub fn playable(&self) -> bool — Something to play (a file, or a source yt-dlp can fetch).
-61: Track::fn says(&self, f: &Track) -> bool — This file says nothing the song does not have already.
-67: Track::pub fn local(&self) -> bool
-70: Track::pub fn album_key(&self) -> String
-78: pub struct Playlist
-92: pub struct Library
-114: pub fn read_state<T: serde::de::DeserializeOwned>(path: &Path) -> (Option<T>, bool) — How a state file of the app was read: what it holds (None: missing or unreadable), and whether the app may write it.
-140: pub struct Swap — A song replaced by its other version: what to put back.
-154: pub fn music_folder() -> PathBuf — The user's Music folder (Windows' known folder), the default place to scan and download to.
-172: Library::fn file() -> PathBuf
-176: Library::pub fn load() -> Library
-180: Library::fn load_from(path: &Path) -> Library
-200: Library::pub fn save(&mut self)
-204: Library::fn save_to(&mut self, path: &Path)
-221: Library::pub fn upsert(&mut self, mut t: Track) -> String — Adds a song (or completes the one already known: new information wins, the user's own stays).
-274: Library::pub fn playlist(&self, id: &str) -> Option<&Playlist>
-278: Library::pub fn playlist_mut(&mut self, id: &str) -> Option<&mut Playlist>
-283: Library::pub fn new_playlist(&mut self, name: &str) -> String
-290: Library::pub fn played(&mut self, key: &str)
-302: Library::pub fn songs(&self) -> Vec<&Track> — Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
-318: Library::fn in_playlist(&self, key: &str) -> bool
-324: Library::pub fn albums(&self) -> Vec<(String, String, Vec<String>)> — Albums (artist, album, its songs in order), the most recently added first.
-346: Library::pub fn artists(&self) -> Vec<(String, usize)> — Artists and how many songs each has (a song counts for its first artist).
-360: Library::pub fn liked(&self) -> Vec<String>
-366: Library::pub fn downloaded(&self) -> Vec<String>
-373: Library::pub fn search(&self, q: &str) -> Vec<String> — Simple local search: every word must appear in the title, artist or album.
-394: Library::pub fn swap(&mut self, old_key: &str, new: Track) -> bool — Puts the other version of a song (explicit or clean) in its place in every playlist;
-441: Library::pub fn undo_swaps(&mut self) -> usize — Puts back every song replaced by its other version.
-484: Library::pub fn take_in(&mut self, tracks: Vec<Track>) -> Vec<String> — Songs read from files or links: added, or the ones already known by the same file (however its path is written).
-499: Library::pub fn changed(&mut self, found: Vec<Track>, gone: &[PathBuf]) -> Vec<(String, String)> — What a watched folder told: songs `found` (new or changed files), places `gone` (files or folders;
-546: Library::pub fn retag(&mut self, t: Track, person: bool) -> String — The file of a song says something else now: exactly that is known of it (an emptied field too).
-566: Library::pub fn forget_missing(&mut self) — Files that disappeared: the song stays (with its YouTube source if it has one) but loses its file.
-591: pub fn read_file(path: &Path) -> Option<Track> — Reads a music file's tags (lofty).
-630: pub fn yt_from_comment(c: &str) -> Option<String> — The YouTube video a downloaded file came from, as Plume Music writes it in the file's comment ("plume:yt:<id>").
-635: pub fn scan(folders: &[PathBuf], mut each: impl FnMut(Track)) — Every music file under these folders (not following links, at most 20 levels deep).
-659: pub fn clock(secs: f64) -> String — "3:07", "1:02:03".
-666: pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a whole file through a temporary one beside it, renamed over it: a reader (or a crash) never sees half of it.
-682: pub fn safe_name(s: &str) -> String — A file name that Windows accepts.
+60: Track::pub fn playable(&self) -> bool — Something to play (a file, or a source yt-dlp can fetch).
+64: Track::fn says(&self, f: &Track) -> bool — This file says nothing the song does not have already.
+70: Track::pub fn local(&self) -> bool
+73: Track::pub fn album_key(&self) -> String
+81: pub struct Playlist
+95: pub struct Library
+117: pub fn read_state<T: serde::de::DeserializeOwned>(path: &Path) -> (Option<T>, bool) — How a state file of the app was read: what it holds (None: missing or unreadable), and whether the app may write it.
+143: pub struct Swap — A song replaced by its other version: what to put back.
+157: pub fn music_folder() -> PathBuf — The user's Music folder (Windows' known folder), the default place to scan and download to.
+175: Library::fn file() -> PathBuf
+179: Library::pub fn load() -> Library
+183: Library::fn load_from(path: &Path) -> Library
+203: Library::pub fn save(&mut self)
+207: Library::fn save_to(&mut self, path: &Path)
+224: Library::pub fn upsert(&mut self, mut t: Track) -> String — Adds a song (or completes the one already known: new information wins, the user's own stays).
+283: Library::pub fn playlist(&self, id: &str) -> Option<&Playlist>
+287: Library::pub fn playlist_mut(&mut self, id: &str) -> Option<&mut Playlist>
+292: Library::pub fn new_playlist(&mut self, name: &str) -> String
+299: Library::pub fn played(&mut self, key: &str)
+311: Library::pub fn songs(&self) -> Vec<&Track> — Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
+327: Library::fn in_playlist(&self, key: &str) -> bool
+333: Library::pub fn albums(&self) -> Vec<(String, String, Vec<String>)> — Albums (artist, album, its songs in order), the most recently added first.
+355: Library::pub fn artists(&self) -> Vec<(String, usize)> — Artists and how many songs each has (a song counts for its first artist).
+369: Library::pub fn liked(&self) -> Vec<String>
+375: Library::pub fn downloaded(&self) -> Vec<String>
+382: Library::pub fn search(&self, q: &str) -> Vec<String> — Simple local search: every word must appear in the title, artist or album.
+403: Library::pub fn swap(&mut self, old_key: &str, new: Track) -> bool — Puts the other version of a song (explicit or clean) in its place in every playlist;
+450: Library::pub fn undo_swaps(&mut self) -> usize — Puts back every song replaced by its other version.
+493: Library::pub fn take_in(&mut self, tracks: Vec<Track>) -> Vec<String> — Songs read from files or links: added, or the ones already known by the same file (however its path is written).
+508: Library::pub fn changed(&mut self, found: Vec<Track>, gone: &[PathBuf]) -> Vec<(String, String)> — What a watched folder told: songs `found` (new or changed files), places `gone` (files or folders;
+555: Library::pub fn retag(&mut self, t: Track, person: bool) -> String — The file of a song says something else now: exactly that is known of it (an emptied field too).
+579: Library::pub fn forget_missing(&mut self) — Files that disappeared: the song stays (with its YouTube source if it has one) but loses its file.
+604: pub fn read_file(path: &Path) -> Option<Track> — Reads a music file's tags (lofty).
+643: pub fn yt_from_comment(c: &str) -> Option<String> — The YouTube video a downloaded file came from, as Plume Music writes it in the file's comment ("plume:yt:<id>").
+648: pub fn scan(folders: &[PathBuf], mut each: impl FnMut(Track)) — Every music file under these folders (not following links, at most 20 levels deep).
+672: pub fn clock(secs: f64) -> String — "3:07", "1:02:03".
+679: pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a whole file through a temporary one beside it, renamed over it: a reader (or a crash) never sees half of it.
+695: pub fn safe_name(s: &str) -> String — A file name that Windows accepts.
 
 ## apps/music/src/link/gate.rs
 13: pub const MAX_WRONG: u32 = 5;
@@ -978,6 +1028,24 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 207: Store::pub fn remove(&mut self, id: &str) -> bool
 217: Store::pub fn seen(&mut self, id: &str)
 
+## apps/music/src/loud.rs
+11: pub const LEVEL: f32 = -14.0; — The level every song is brought to (LUFS): YouTube's own.
+13: const REPLAYGAIN: f32 = 4.0; — ReplayGain brings songs to -18 LUFS: this much below.
+15: const ROOM: f32 = 1.0; — A song made louder keeps this much room under full scale (dB): never distorted.
+17: const MOST: (f32, f32) = (-15.0, 9.0); — The most a song is lowered and raised (dB).
+21: pub struct Loud — What was measured of a song.
+30: Loud::pub fn correction(&self) -> f32 — The correction to `LEVEL`, in dB: raised only as far as its peaks allow.
+38: pub fn from_youtube(over: f32) -> Option<f32> — The correction of a song YouTube says is `over` dB above its level.
+44: pub fn from_replaygain(gain: f32) -> f32 — The correction of a file's ReplayGain (made for a level 4 dB lower): the same as if it had been measured, without ever raising mor
+50: struct Biquad — A second-order filter, one channel.
+58: Biquad::fn run(&mut self, x: f64) -> f64
+67: fn weighting(rate: f64) -> [Biquad; 2] — The two filters of BS.1770 ("K-weighting": the head, then the low end) at this rate.
+85: pub struct Meter — Measures a sound given piece by piece (stereo;
+97: Meter::pub fn new(rate: u32) -> Meter
+102: Meter::pub fn frame(&mut self, l: f32, r: f32)
+117: Meter::pub fn end(&self) -> Option<Loud> — None: too short, or silent.
+131: pub fn measure(path: &Path) -> Result<Loud, String> — Measures a whole file (under a second for a song, in a release build).
+
 ## apps/music/src/lyrics.rs
 25: pub struct Lyrics
 44: pub enum Timing — Where the word times come from, from the surest.
@@ -1105,15 +1173,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 44: fn rebuild(l: &Lyrics, times: &[Vec<(f64, f64)>]) -> Option<Vec<Vec<Word>>>
 60: pub fn kept(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> — The word times kept for these lyrics, without searching (quick: one small file).
 67: pub fn find(t: &Track, l: &Lyrics) -> Option<Vec<Vec<Word>>> — Word times for a song's timed lyrics, found and kept (blocking: network, a few seconds to a minute).
-98: fn candidates(t: &Track) -> Vec<(String, Option<f64>)> — Uploads to listen to, in order: (video id, how far ahead of the song it plays when known).
-130: fn placed(s: &str) -> Option<(String, f64)> — The music video the app placed in time (its ".clip.sync" file, read as yt.rs writes it): its id and how far ahead of the song it p
-135: type Found = (String, Vec<Vec<Word>>); — The upload heard, and the words' times.
-138: fn search(t: &Track, l: &Lyrics) -> Result<Option<Found>, ()> — Err: the song's sound is not there yet to compare with.
-168: fn song_file(t: &Track) -> Option<PathBuf> — The song's own file, waiting a little for its download to end.
-181: fn ytdlp() -> Command
-188: fn captions(id: &str) -> Option<Vec<heard::Heard>> — The words YouTube heard in a video (its automatic captions in the language it heard), or None.
-210: fn place(id: &str, song: &[f32]) -> Option<f64> — How far ahead of the song the upload plays, by comparing their sounds (its sound fetched, then deleted).
-225: fn other(p: &Path) -> Option<Vec<f32>>
+99: fn candidates(t: &Track) -> (Vec<(String, Option<f64>)>, bool) — Uploads to listen to, in order: (video id, how far ahead of the song it plays when known).
+129: fn ytdlp_search(q: &str) -> Result<Vec<(String, f64)>, String> — The first videos of a search, through yt-dlp: (id, length).
+143: fn placed(s: &str) -> Option<(String, f64)> — The music video the app placed in time (its ".clip.sync" file, read as yt.rs writes it): its id and how far ahead of the song it p
+148: type Found = (String, Vec<Vec<Word>>); — The upload heard, and the words' times.
+151: fn search(t: &Track, l: &Lyrics) -> Result<Option<Found>, ()> — Err: not known now (the song's sound is not there yet to compare with, or YouTube did not answer).
+189: fn song_file(t: &Track) -> Option<PathBuf> — The song's own file, waiting a little for its download to end.
+202: fn ytdlp() -> Command
+210: fn captions(id: &str) -> Result<Option<Vec<heard::Heard>>, ()> — The words YouTube heard in a video (its automatic captions in the language it heard), or None.
+223: fn ytdlp_captions(id: &str) -> Option<Vec<heard::Heard>> — The same through yt-dlp.
+245: fn place(id: &str, song: &[f32]) -> Option<f64> — How far ahead of the song the upload plays, by comparing their sounds (its sound fetched, then deleted).
+253: fn other(p: &Path) -> Option<Vec<f32>>
 
 ## apps/music/src/lyrics/youtube.rs
 13: pub fn music(t: &Track, all: bool) -> Result<Vec<Found>, String> — YouTube Music's lyrics for a song: of its own video, and of the same song under another video.
@@ -1123,10 +1193,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 85: fn timed(v: &Value) -> Option<(Vec<(f64, String)>, String)> — (time, line), and who wrote them down.
 97: fn plain(v: &Value) -> Option<(String, String)>
 107: pub fn captions(t: &Track, all: bool) -> Result<Vec<Found>, String> — The captions people wrote for the video that plays.
-141: fn primary(code: &str) -> &str
-146: fn human(v: &Value) -> (Option<String>, Vec<(String, String)>) — The language spoken in the video (when YouTube tells), and its human captions (code, name).
-164: fn cues(vtt: &str) -> Vec<(f64, String)> — The lines of a WebVTT file.
-199: fn untag(l: &str) -> String — A caption's line without its tags, its notes ("[Music]") and its music signs.
+162: fn primary(code: &str) -> &str
+167: fn human(v: &Value) -> (Option<String>, Vec<(String, String)>) — The language spoken in the video (when YouTube tells), and its human captions (code, name).
+185: fn cues(vtt: &str) -> Vec<(f64, String)> — The lines of a WebVTT file.
+220: fn untag(l: &str) -> String — A caption's line without its tags, its notes ("[Music]") and its music signs.
 
 ## apps/music/src/m3u.rs
 12: const MAX_BYTES: u64 = 8 << 20; — The biggest list read, and the most songs taken from it.
@@ -1148,13 +1218,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 210: pub fn write(name: &str, keys: &[String], lib: &Library, dir: &Path) -> (String, usize) — The list of these songs, for a file put in `dir`;
 
 ## apps/music/src/main.rs
-72: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-music-256.png");
-73: const MARK: &str = "PlumeMusicWindow";
-76: fn mark() -> String — The mark of the window, by which the next start finds it.
-85: fn alone() -> bool — One window for everything that is opened (tests open as many as they want).
-95: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-100: fn started() -> u64 — When this copy of the program was started (milliseconds, Windows' clock).
-106: fn main()
+74: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-music-256.png");
+75: const MARK: &str = "PlumeMusicWindow";
+78: fn mark() -> String — The mark of the window, by which the next start finds it.
+87: fn alone() -> bool — One window for everything that is opened (tests open as many as they want).
+97: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+102: fn started() -> u64 — When this copy of the program was started (milliseconds, Windows' clock).
+108: fn main()
 
 ## apps/music/src/mp4.rs
 13: struct Bx<'a> — One box of a buffer: its type, the whole box and what is inside it.
@@ -1186,17 +1256,19 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 28: pub fn request(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>) -> Result<(u16, Vec<u8>), String> — (status, body).
 32: fn request_max(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String>
 37: pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> — As `request`, with a user agent of its own (Plume's relays want to know which app speaks).
-49: pub fn post_once(url: &str, agent: &str, headers: &[&str], body: &[u8], max: usize) -> Result<(u16, Vec<u8>), String> — A POST sent once by this code: never again by itself, never redirected (the server may have acted on it).
-59: pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>; — Where a body goes as it arrives: (status, bytes);
-63: pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> — A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound.
-67: fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, sink: Sink) -> Result<u16, String>
-136: pub fn get_tool(url: &str) -> Result<Vec<u8>, String> — A large download (yt-dlp, FFmpeg), kept in memory until it is written.
-145: pub fn get_tool_progress(url: &str, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> — `get_tool` that reports its progress (0..1, when the server gives the size) and refuses a download cut short (fewer bytes than ann
-189: pub fn get(url: &str) -> Result<Vec<u8>, String>
-196: pub fn get_text(url: &str) -> Result<String, String>
-202: pub fn get_text_as(url: &str, ua: &str) -> Result<(u16, String), String> — A page asked for under another name than a browser's (some sites draw the whole page on their side for a program, and only an empt
-207: pub fn get_json(url: &str) -> Result<serde_json::Value, String>
-212: pub fn enc(q: &str) -> String — `q` with %-escapes for a URL.
+47: pub fn request_within(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, ms: u32) -> Result<(u16, Vec<u8>), String> — As `request_as`, for an answer not worth waiting for longer than `ms` (to connect, to send, between two reads).
+59: pub fn post_once(url: &str, agent: &str, headers: &[&str], body: &[u8], max: usize) -> Result<(u16, Vec<u8>), String> — A POST sent once by this code: never again by itself, never redirected (the server may have acted on it).
+69: pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>; — Where a body goes as it arrives: (status, bytes);
+73: pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> — A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound.
+78: const TIMEOUT: u32 = 15_000; — Milliseconds to connect, to send, and between two reads.
+81: fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, timeout: u32, sink: Sink) -> Result<u16, Stri
+149: pub fn get_tool(url: &str) -> Result<Vec<u8>, String> — A large download (yt-dlp, FFmpeg), kept in memory until it is written.
+158: pub fn get_tool_progress(url: &str, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> — `get_tool` that reports its progress (0..1, when the server gives the size) and refuses a download cut short (fewer bytes than ann
+202: pub fn get(url: &str) -> Result<Vec<u8>, String>
+209: pub fn get_text(url: &str) -> Result<String, String>
+215: pub fn get_text_as(url: &str, ua: &str) -> Result<(u16, String), String> — A page asked for under another name than a browser's (some sites draw the whole page on their side for a program, and only an empt
+220: pub fn get_json(url: &str) -> Result<serde_json::Value, String>
+225: pub fn enc(q: &str) -> String — `q` with %-escapes for a URL.
 
 ## apps/music/src/nocase.rs
 9: pub fn starts_with(text: &str, key: &str) -> Option<usize> — When `text` begins with `key` (`key` already in lower case), compared in lower case: the length in bytes of that beginning in `tex
@@ -1671,15 +1743,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 117: App::fn homemix_show(&mut self) — The songs of the mixes become known to the window (for display;
 127: App::pub fn homemix_tick(&mut self) — Every tick: new mixes when they are due (never while a song is being fetched).
 142: App::fn homemix_build(&mut self, now: u64)
-243: App::fn home_mix(&self, id: &str) -> Option<&HomeMix>
-247: App::pub fn home_mix_title(m: &HomeMix) -> String
-257: App::fn home_mix_line(m: &HomeMix) -> String
-272: App::pub fn made_covers(&self, id: &str) -> Vec<String> — The covers of a made playlist's card: up to four different ones (a mosaic), else one.
-300: App::pub fn made_cover(&mut self, c: &mut Canvas, id: &str, r: Rect, radius: f32, px: u32) — A made playlist's cover: four of its songs' covers, or one.
-316: App::pub fn paint_home_mixes(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, first_run: bool) -> f32 — The home's row of mixes;
-345: App::pub fn made_view(&self, id: &str) -> Option<MadeView> — The page of a made playlist (a home mix, a community playlist, a mix of "For you").
-364: App::pub fn save_made(&mut self, id: &str, cx: &mut Cx) — "Save to my playlists" on a made playlist's page (again: opens the copy).
-393: pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value — For the tests: the mixes, and moving the clock ({"shift": seconds}) or asking for new ones ({"check": true}).
+240: App::fn home_mix(&self, id: &str) -> Option<&HomeMix>
+244: App::pub fn home_mix_title(m: &HomeMix) -> String
+254: App::fn home_mix_line(m: &HomeMix) -> String
+269: App::pub fn made_covers(&self, id: &str) -> Vec<String> — The covers of a made playlist's card: up to four different ones (a mosaic), else one.
+297: App::pub fn made_cover(&mut self, c: &mut Canvas, id: &str, r: Rect, radius: f32, px: u32) — A made playlist's cover: four of its songs' covers, or one.
+313: App::pub fn paint_home_mixes(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, first_run: bool) -> f32 — The home's row of mixes;
+342: App::pub fn made_view(&self, id: &str) -> Option<MadeView> — The page of a made playlist (a home mix, a community playlist, a mix of "For you").
+361: App::pub fn save_made(&mut self, id: &str, cx: &mut Cx) — "Save to my playlists" on a made playlist's page (again: opens the copy).
+390: pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value — For the tests: the mixes, and moving the clock ({"shift": seconds}) or asking for new ones ({"check": true}).
 
 ## apps/music/src/ui/jam.rs
 35: pub const EVERY: u32 = 50; — The window's timer while a Jam lasts, in milliseconds.
@@ -1718,17 +1790,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 584: App::fn jam_covers(&mut self, keys: Vec<String>) — Covers of songs this PC did not know (Apple's public search;
 610: App::fn jam_do(&mut self, a: Action, cx: &mut Cx) — An order of the Jam for the player.
 646: App::fn jam_load(&mut self, item: Item, load: Option<f64>, cx: &mut Cx) — Finds a song's sound.
-724: App::fn jam_loaded(&mut self, item: &str, key: &str, path: PathBuf, growth: Option<Arc<Growth>>, load: Option<f64>, cx: &mut Cx)
-747: App::fn jam_cannot(&mut self, item: &str, shown: Option<String>, cx: &mut Cx) — `shown`: the song that should play (it stays shown, silent).
-760: App::pub fn jam_retry(&mut self, cx: &mut Cx) — yt-dlp was just installed: the song that could not play is tried again.
-769: App::pub fn jam_note(&mut self, n: Note, cx: &mut Cx) — News from the engine, in a Jam.
-806: App::pub fn update_presence(&mut self) — What Discord shows (only when the person wants it, and this build can).
-828: App::pub fn paint_jam(&mut self, c: &mut Canvas, r: Rect, big: bool)
-1000: App::pub fn jam_position(&self) -> Option<f64> — Where the Jam is, while this PC does not play it.
-1009: App::pub fn jam_wheel(&mut self, dy: f32)
-1016: fn j_idle(app: &App) -> bool — Nothing plays: nobody is getting a song.
-1021: fn offline() -> bool — A test never looks for songs or covers online.
-1027: pub fn state(app: &App) -> serde_json::Value — The state of the Jam, for the test socket.
+731: App::fn jam_loaded(&mut self, item: &str, key: &str, path: PathBuf, growth: Option<Arc<Growth>>, load: Option<f64>, cx: &mut Cx)
+754: App::fn jam_cannot(&mut self, item: &str, shown: Option<String>, cx: &mut Cx) — `shown`: the song that should play (it stays shown, silent).
+767: App::pub fn jam_retry(&mut self, cx: &mut Cx) — yt-dlp was just installed: the song that could not play is tried again.
+776: App::pub fn jam_note(&mut self, n: Note, cx: &mut Cx) — News from the engine, in a Jam.
+813: App::pub fn update_presence(&mut self) — What Discord shows (only when the person wants it, and this build can).
+835: App::pub fn paint_jam(&mut self, c: &mut Canvas, r: Rect, big: bool)
+1007: App::pub fn jam_position(&self) -> Option<f64> — Where the Jam is, while this PC does not play it.
+1016: App::pub fn jam_wheel(&mut self, dy: f32)
+1023: fn j_idle(app: &App) -> bool — Nothing plays: nobody is getting a song.
+1028: fn offline() -> bool — A test never looks for songs or covers online.
+1034: pub fn state(app: &App) -> serde_json::Value — The state of the Jam, for the test socket.
 
 ## apps/music/src/ui/keep.rs
 22: const CHECK_AGAIN: u64 = 30 * 86_400; — The other version of a song is looked for again after this long (it may have come out since).
@@ -2140,46 +2212,50 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/music/src/ui/player.rs
 17: pub const PAUSE: f32 = 2.0; — Gapless playback switched off: the silence between two songs (seconds), as between the tracks of a CD.
-21: App::pub fn play_list(&mut self, keys: Vec<String>, start: usize, context: String, cx: &mut Cx) — Plays `keys` from `start` (the page's songs, an album, a playlist…).
-48: App::pub fn open_more(&mut self, keys: Vec<String>, cx: &mut Cx) — More files of the selection that was just opened: they join the queue in the order of their names, the one that came first goes on
-66: App::pub fn play_rows(&mut self, i: usize, cx: &mut Cx) — Double-click (or play button) on a row of the current page.
-91: App::pub fn queue_is_page(&mut self) — The queue just started is the playlist of the page: it follows its order.
-100: App::fn shuffle_rest(&mut self, all: bool) — Mixes what comes after the current song (Fisher–Yates on the indexes, with Windows' random numbers).
-121: App::pub fn toggle_shuffle(&mut self, cx: &mut Cx)
-149: App::pub fn cycle_repeat(&mut self, cx: &mut Cx)
-161: App::pub fn play_at(&mut self, i: usize, cx: &mut Cx) — Starts the song at `i` of the queue (fetching its sound first if it comes from YouTube or SoundCloud).
-166: App::pub fn play_from(&mut self, i: usize, at: f64, cx: &mut Cx) — The same, from this place of the song (seconds).
-252: App::pub fn new_id(&mut self) -> u64
-257: App::pub fn gain(&self, t: &Track) -> f32
-263: App::pub fn send_gap(&self) — Gapless playback (Settings), as the engine must play it: no silence between two songs, or `PAUSE` seconds of it.
-268: App::pub fn after_start(&mut self, cx: &mut Cx)
-283: App::pub fn next_index(&self) -> Option<usize> — The song after this one, by the queue and repeat (None: the end).
-297: App::pub fn prepare_next(&mut self) — Prepares the next song in the engine (its sound fetched ahead when it comes from the network).
-366: App::pub fn ahead_tick(&mut self) — Every tick: the audio addresses of the songs likely to be played next are asked for ahead, so that Play only has to download (see 
-413: App::pub fn play_search(&mut self, i: usize, cx: &mut Cx) — A song of a search played: it alone at first, then its radio (the same artist and similar ones) instead of the other results.
-445: App::fn search_radio(&mut self, g: u64, key: &str, r: Result<Vec<Track>, String>, cx: &mut Cx) — The radio of a song asked for in a search is here: it follows the song (after what was queued by hand meanwhile).
-501: App::fn autoplay_more(&mut self) — The queue is ending: similar songs from YouTube Music's radio of the last one.
-557: App::pub fn on_note(&mut self, n: Note, cx: &mut Cx) — News from the engine.
-656: App::pub fn on_track_change(&mut self, t: &Track, cx: &mut Cx) — A new song is heard: its lyrics, its colors, its animated cover.
-671: App::fn load_motion(&mut self, t: &Track)
-700: App::pub fn toggle_play(&mut self, cx: &mut Cx)
-734: App::pub fn set_playing(&mut self, on: bool, cx: &mut Cx) — Plays or pauses the song that is loaded.
-754: App::pub fn seek_to(&mut self, t: f64) — Goes to `t` seconds of the song.
-776: App::pub fn skip(&mut self, dir: i32, cx: &mut Cx) — Next (1) or previous (-1).
-803: App::pub fn seek_by(&mut self, d: f64)
-811: App::pub fn change_volume(&mut self, d: f32)
-817: App::pub fn toggle_panel(&mut self, p: Panel, cx: &mut Cx)
-824: App::pub fn play_next(&mut self, key: &str)
-838: App::pub fn add_queue(&mut self, key: &str)
-847: App::pub fn start_radio(&mut self, key: &str, cx: &mut Cx)
-875: App::pub fn save_queue(&self)
-887: App::pub fn restore_queue(&mut self)
-912: App::pub fn update_smtc(&mut self)
-925: struct Named(std::path::PathBuf); — A file, in the order Explorer shows names.
-927: Named::fn cmp(&self, o: &Named) -> std::cmp::Ordering
-932: Named::fn partial_cmp(&self, o: &Named) -> Option<std::cmp::Ordering>
-939: fn again(a: &Track, b: &Track) -> bool — The same song (another version, the music video, a live one of the same title): same title, same main artist, whatever its length.
-945: fn getrandom_fill(b: &mut [u8]) -> bool
+20: fn whole_file(t: &Track) -> Option<std::path::PathBuf> — The file of a song once it is whole: a song of the web is still coming in when it starts to play.
+35: App::pub fn play_list(&mut self, keys: Vec<String>, start: usize, context: String, cx: &mut Cx) — Plays `keys` from `start` (the page's songs, an album, a playlist…).
+62: App::pub fn open_more(&mut self, keys: Vec<String>, cx: &mut Cx) — More files of the selection that was just opened: they join the queue in the order of their names, the one that came first goes on
+80: App::pub fn play_rows(&mut self, i: usize, cx: &mut Cx) — Double-click (or play button) on a row of the current page.
+105: App::pub fn queue_is_page(&mut self) — The queue just started is the playlist of the page: it follows its order.
+114: App::fn shuffle_rest(&mut self, all: bool) — Mixes what comes after the current song (Fisher–Yates on the indexes, with Windows' random numbers).
+135: App::pub fn toggle_shuffle(&mut self, cx: &mut Cx)
+163: App::pub fn cycle_repeat(&mut self, cx: &mut Cx)
+175: App::pub fn play_at(&mut self, i: usize, cx: &mut Cx) — Starts the song at `i` of the queue (fetching its sound first if it comes from YouTube or SoundCloud).
+180: App::pub fn play_from(&mut self, i: usize, at: f64, cx: &mut Cx) — The same, from this place of the song (seconds).
+275: App::pub fn new_id(&mut self) -> u64
+280: App::pub fn gain(&self, t: &Track) -> f32
+289: App::pub fn level_early(&self, t: &Track) — Asks YouTube how loud this song is, when nothing says it yet.
+298: App::pub fn level_find(&self, t: &Track) — Finds how loud a song that plays (or is prepared to play next) is, when nothing says it yet: YouTube's own figure, else measured o
+345: App::pub fn level_changed(&self) — "Normalize volume" was turned on or off: heard on the song that plays.
+356: App::pub fn send_gap(&self) — Gapless playback (Settings), as the engine must play it: no silence between two songs, or `PAUSE` seconds of it.
+361: App::pub fn after_start(&mut self, cx: &mut Cx)
+379: App::pub fn next_index(&self) -> Option<usize> — The song after this one, by the queue and repeat (None: the end).
+393: App::pub fn prepare_next(&mut self) — Prepares the next song in the engine (its sound fetched ahead when it comes from the network).
+465: App::pub fn ahead_tick(&mut self) — Every tick: the audio addresses of the songs likely to be played next are asked for ahead, so that Play only has to download (see 
+512: App::pub fn play_search(&mut self, i: usize, cx: &mut Cx) — A song of a search played: it alone at first, then its radio (the same artist and similar ones) instead of the other results.
+544: App::fn search_radio(&mut self, g: u64, key: &str, r: Result<Vec<Track>, String>, cx: &mut Cx) — The radio of a song asked for in a search is here: it follows the song (after what was queued by hand meanwhile).
+600: App::fn autoplay_more(&mut self) — The queue is ending: similar songs from YouTube Music's radio of the last one.
+656: App::pub fn on_note(&mut self, n: Note, cx: &mut Cx) — News from the engine.
+755: App::pub fn on_track_change(&mut self, t: &Track, cx: &mut Cx) — A new song is heard: its lyrics, its colors, its animated cover.
+770: App::fn load_motion(&mut self, t: &Track)
+799: App::pub fn toggle_play(&mut self, cx: &mut Cx)
+833: App::pub fn set_playing(&mut self, on: bool, cx: &mut Cx) — Plays or pauses the song that is loaded.
+853: App::pub fn seek_to(&mut self, t: f64) — Goes to `t` seconds of the song.
+875: App::pub fn skip(&mut self, dir: i32, cx: &mut Cx) — Next (1) or previous (-1).
+902: App::pub fn seek_by(&mut self, d: f64)
+910: App::pub fn change_volume(&mut self, d: f32)
+916: App::pub fn toggle_panel(&mut self, p: Panel, cx: &mut Cx)
+923: App::pub fn play_next(&mut self, key: &str)
+937: App::pub fn add_queue(&mut self, key: &str)
+946: App::pub fn start_radio(&mut self, key: &str, cx: &mut Cx)
+974: App::pub fn save_queue(&self)
+986: App::pub fn restore_queue(&mut self)
+1011: App::pub fn update_smtc(&mut self)
+1024: struct Named(std::path::PathBuf); — A file, in the order Explorer shows names.
+1026: Named::fn cmp(&self, o: &Named) -> std::cmp::Ordering
+1031: Named::fn partial_cmp(&self, o: &Named) -> Option<std::cmp::Ordering>
+1038: fn again(a: &Track, b: &Track) -> bool — The same song (another version, the music video, a live one of the same title): same title, same main artist, whatever its length.
+1044: fn getrandom_fill(b: &mut [u8]) -> bool
 
 ## apps/music/src/ui/queue.rs
 14: pub const QROW: f32 = 58.0; — From one row of the queue to the next.
@@ -2285,9 +2361,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 207: App::pub fn set_card(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, rows: Vec<SetRow>) -> f32 — A card of settings, each as high as its words need in this language.
 260: App::fn set_ctl(&mut self, c: &mut Canvas, row: Rect, at: Rect, under: bool, set: SetRow) — The control of a row: at the right of `at` (at its left when it is under the words).
 344: App::pub fn paint_settings(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, _page: Rect) -> f32
-673: App::pub fn set_slider(&mut self, name: &'static str, v: f32)
-693: App::pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx)
-880: App::pub fn pick_gif(&mut self)
+678: App::pub fn set_slider(&mut self, name: &'static str, v: f32)
+698: App::pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx)
+888: App::pub fn pick_gif(&mut self)
 
 ## apps/music/src/ui/stage.rs
 14: const STIRRED: Duration = Duration::from_millis(2600); — How long the way out stays after the pointer moved.
@@ -2450,33 +2526,34 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 19: const LOW: f32 = 40.0;
 20: const HIGH: f32 = 16_000.0;
 21: const RING: usize = 1 << 14;
-26: pub struct Tap — The last third of a second of sound (mono).
-34: Tap::pub fn new() -> Tap
-40: Tap::pub fn writer(&self, rate: u32) -> Option<Writer<'_>> — For one block of sound.
-49: Tap::fn latest(&self, out: &mut [f32]) — The newest samples, oldest first.
-58: pub struct Writer<'a>
-65: Writer::pub fn push(&mut self, x: f32)
-72: Writer::fn drop(&mut self)
-81: pub struct Frame — One picture of the sound.
-97: Frame::fn default() -> Self
-104: Frame::pub fn still(&self) -> bool — Nothing moves any more.
-111: pub fn band_of(hz: f32) -> usize — The band a frequency falls in.
-116: fn edge(i: usize) -> f32
-121: fn follow(v: &mut f32, to: f32, dt: f32, up: f32, down: f32) — Keeps a value in step with another: fast up, slow down, the same at any frame rate.
-130: pub struct Analyzer — Everything is allocated once, in `new`.
-145: Analyzer::pub fn new() -> Analyzer
-166: Analyzer::fn transform(&mut self, x: &[f32]) — The size of each frequency of `x` (a sine of 1 gives 1 in its bin), in `self.mag`.
-203: Analyzer::pub fn step(&mut self, x: &[f32], rate: u32, dt: f32, sensitivity: f32, smoothing: f32, f: &mut Frame) — The next picture of the sound: `x` are the newest `SIZE` samples, `dt` the time since the last picture.
-284: fn follow_signed(v: &mut f32, to: f32, dt: f32)
-293: struct Shared
-305: pub struct Viz — The analysis thread.
-312: Viz::pub fn start(tap: Arc<Tap>, ready: impl Fn() + Send + 'static) -> Viz — `ready`: called on the analysis thread after each picture (the window draws it at once).
-327: Viz::pub fn set(&self, fps: u32) — Wakes the analysis (`fps` pictures per second) or puts it to sleep (0).
-340: Viz::pub fn tune(&self, sensitivity: f32, smoothing: f32)
-346: Viz::pub fn frame(&self) -> Frame — The last picture of the sound.
-351: Viz::pub fn busy_us(&self) -> u64
-356: Viz::pub fn fps(&self) -> u32
-361: fn run(tap: &Tap, sh: &Shared, ready: &dyn Fn())
+24: pub fn quietly() — This thread works behind everything else (the sound and the window come first).
+34: pub struct Tap — The last third of a second of sound (mono).
+42: Tap::pub fn new() -> Tap
+48: Tap::pub fn writer(&self, rate: u32) -> Option<Writer<'_>> — For one block of sound.
+57: Tap::fn latest(&self, out: &mut [f32]) — The newest samples, oldest first.
+66: pub struct Writer<'a>
+73: Writer::pub fn push(&mut self, x: f32)
+80: Writer::fn drop(&mut self)
+89: pub struct Frame — One picture of the sound.
+105: Frame::fn default() -> Self
+112: Frame::pub fn still(&self) -> bool — Nothing moves any more.
+119: pub fn band_of(hz: f32) -> usize — The band a frequency falls in.
+124: fn edge(i: usize) -> f32
+129: fn follow(v: &mut f32, to: f32, dt: f32, up: f32, down: f32) — Keeps a value in step with another: fast up, slow down, the same at any frame rate.
+138: pub struct Analyzer — Everything is allocated once, in `new`.
+153: Analyzer::pub fn new() -> Analyzer
+174: Analyzer::fn transform(&mut self, x: &[f32]) — The size of each frequency of `x` (a sine of 1 gives 1 in its bin), in `self.mag`.
+211: Analyzer::pub fn step(&mut self, x: &[f32], rate: u32, dt: f32, sensitivity: f32, smoothing: f32, f: &mut Frame) — The next picture of the sound: `x` are the newest `SIZE` samples, `dt` the time since the last picture.
+292: fn follow_signed(v: &mut f32, to: f32, dt: f32)
+301: struct Shared
+313: pub struct Viz — The analysis thread.
+320: Viz::pub fn start(tap: Arc<Tap>, ready: impl Fn() + Send + 'static) -> Viz — `ready`: called on the analysis thread after each picture (the window draws it at once).
+335: Viz::pub fn set(&self, fps: u32) — Wakes the analysis (`fps` pictures per second) or puts it to sleep (0).
+348: Viz::pub fn tune(&self, sensitivity: f32, smoothing: f32)
+354: Viz::pub fn frame(&self) -> Frame — The last picture of the sound.
+359: Viz::pub fn busy_us(&self) -> u64
+364: Viz::pub fn fps(&self) -> u32
+369: fn run(tap: &Tap, sh: &Shared, ready: &dyn Fn())
 
 ## apps/music/src/wasapi.rs
 25: pub struct Output
@@ -2533,159 +2610,181 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 10: const scroller = g =>
 
 ## apps/music/src/yt.rs
-25: const NO_WINDOW: u32 = 0x0800_0000;
-26: const YTDLP_URL: &str
-27: const YTDLP_ZIP_URL: &str
-32: const FFMPEG_URL: &str
-33: const FFMPEG_SHA256: &str
-36: const FFMPEG_MARK: &str = "ffmpeg.pinned"; — Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found there without it i
-38: const BAD_DOWNLOAD: &str — The FFmpeg archive is not the pinned one (translated in i18n.rs).
-40: const YTDLP_UNCHECKED: &str — yt-dlp is kept only when its release's SHA2-256SUMS was had and matches;
-42: const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"; — Filters "songs" and "videos" of YouTube Music's search.
-43: const VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D";
-44: const CLIENT_VERSION: &str = "1.20241023.01.00";
-46: pub fn tools_dir() -> PathBuf
-54: fn ytdlp_dir() -> PathBuf — Music's own yt-dlp: the folder build (yt-dlp_win.zip).
-58: pub fn ytdlp() -> PathBuf — The folder build when it is there, else the one-file exe shared with Plume Web.
-62: pub fn ffmpeg() -> PathBuf
-65: pub fn have_ytdlp() -> bool
-68: pub fn have_ffmpeg() -> bool
-72: pub fn cache_dir() -> PathBuf
-76: fn ytdlp_url() -> String
-86: fn ytdlp_zip_url() -> Option<String> — Where the folder build comes from.
-95: fn ytdlp_zip_sum(zip_url: &str) -> Option<String> — The SHA-256 the release lists for yt-dlp_win.zip (a small file next to it): the 24 MB come only when it changed.
-100: fn release_sum(url: &str, file: &str) -> Option<String> — The SHA-256 that the SHA2-256SUMS file next to `url` (same release) lists for `file`.
-105: fn release_sum_or(url: &str, file: &str) -> Result<Option<String>, String> — `release_sum`, with Err when the list itself could not be had (no connection: worth trying again).
-117: fn ffmpeg_source() -> (String, String) — The pinned FFmpeg archive and its SHA-256.
-127: fn install_exe(url: &str, dir: &Path) -> Result<(), String> — The one-file yt-dlp.exe from `url`, kept only when the release's SHA2-256SUMS lists these very bytes.
-131: fn install_exe_steps(url: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
-152: fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> — The pinned FFmpeg: checked in memory, then only the missing programs are taken out (an FFmpeg already there, even an older one, st
-156: fn install_ffmpeg_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
-181: fn install_folder(url: &str, sum: Option<&str>, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames, so `have_ytdlp()` 
-233: pub fn install(with_ffmpeg: bool) -> Result<(), String> — Downloads yt-dlp (and FFmpeg if asked).
-242: fn fetch_ytdlp(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — yt-dlp when it is missing: the folder build first, the one-file exe if it cannot be had.
-262: fn fetch_ffmpeg(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — The pinned FFmpeg when it is missing.
-273: pub fn command(args: &[String]) -> Option<i32> — `plume-music.exe --install-tools [--check] [--hub]`, without a window: yt-dlp (every song from YouTube) and FFmpeg (animated cover
-290: pub fn update_tools_weekly() — YouTube changes often: yt-dlp is renewed at most once a week (on a thread).
-338: fn cmd() -> Command
-349: fn api() -> String
-358: pub fn reachable(t: &Track) -> bool — The service this song comes from answers (whatever it says): the network is there.
-366: pub fn innertube(endpoint: &str, body: Value) -> Result<Value, String>
-371: pub fn innertube_mobile(endpoint: &str, body: Value) -> Result<Value, String> — The same answers as a phone gets them (timed lyrics are only there).
-376: pub fn innertube_visitor(endpoint: &str, body: Value, visitor: Option<&str>) -> Result<Value, String> — The same, as the visitor of an earlier answer (YouTube Music gives the rest of a long list only to it).
-388: static CALM_UNTIL: Mutex<Option<Instant>> = Mutex::new(None); — Until when the patient threads hold back (YouTube Music said "too many requests").
-393: pub fn be_patient() — From now on this thread (an import's, which asks for hundreds of songs) waits and asks again when YouTube Music says "too many req
-397: fn innertube_as(client: Value, endpoint: &str, body: Value) -> Result<Value, String>
-434: fn runs_text(v: &Value) -> String
-439: pub fn parse_clock(s: &str) -> Option<f64> — "3:22" → 202.
-450: pub fn big_thumb(url: &str, px: u32) -> String — A bigger version of a YouTube Music / Google picture (the search gives 120 px).
-458: pub fn search(q: &str) -> Result<Vec<Track>, String> — Songs of YouTube Music for `q` (title, artists, album, length, cover).
-463: pub fn search_videos(q: &str) -> Result<Vec<Track>, String> — Music videos (some songs are on YouTube Music only as their video or "official audio").
-468: pub fn explicit_badge(r: &Value) -> bool — The "E" badge of YouTube Music (explicit lyrics), on a song of a search or of a radio.
-478: fn video_type(v: &Value) -> String — What kind of video YouTube Music says it is: "MUSIC_VIDEO_TYPE_OMV" (the official clip), "…_ATV" (the song with its cover), "…_UGC
-491: fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> — Songs (or videos) and what kind of video each one is.
-560: pub fn suggest(q: &str) -> Vec<String> — Search suggestions while typing.
-578: pub fn bare_title(s: &str) -> String — The title without its "(feat.
-602: fn words(s: &str) -> Vec<String>
-611: pub fn score(want: &Track, got: &Track) -> f64 — How well a found song matches the wanted one (0..1): words of the title and artist, and the length.
-678: pub fn best_of(want: &Track, results: Vec<Track>, explicit: Option<bool>) -> Option<(f64, Track)> — The best match;
-697: pub fn find_match(want: &Track, explicit: Option<bool>) -> Option<Track> — The YouTube Music song for a song known by its title, artist and length (an imported one).
-719: const VERSION_WORDS: [&str; 11] — Words that only say which version a song is.
-722: pub fn plain_title(s: &str) -> String — The title (or album) without what only names the version: "(Clean)", "[Explicit]", "(Edited Version)", "- Clean".
-751: pub fn same_song(a: &Track, b: &Track) -> bool — Two entries of the same song (whatever their version): same title and main artist, same album or same length, lengths close.
-775: pub fn prefer(list: Vec<Track>, explicit: Option<bool>) -> Vec<Track> — With a version wanted, a list keeps one entry per song: the wanted version, at the place of the first of the two.
-802: pub struct Version — What a search says about the other version of a song.
-810: pub fn find_version(t: &Track, explicit: bool) -> Result<Version, String> — Looks for the explicit (or clean) version of a song on YouTube Music.
-816: pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version
-832: const CLIP_JUNK: [&str; 55] = [ — Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio with its cover, it
-893: const CLIP_SAYS_CLIP: [&str; 4] = ["clip", "mv", "video", "videoclip"]; — Words of a real YouTube title that say it is the clip itself.
-896: pub fn fold_words(s: &str) -> Vec<String> — Lowercase, without accents, words of letters and digits only: "Clip Vidéo" and "CLIP VIDEO" read the same.
-912: fn clip_junk(title: &str, song: &Track) -> bool — A word of the title says it is something else than the clip (a word of the song's own title or artist does not).
-918: const OMV: &str = "MUSIC_VIDEO_TYPE_OMV"; — What YouTube Music calls an official music video, and what it calls anybody's upload.
-919: const UGC: &str = "MUSIC_VIDEO_TYPE_UGC";
-923: fn named_like_artist(channel: &str, song: &Track) -> bool — The channel bears exactly the name of one of the song's artists ("JuicemanSF", "Angèle Officiel", "DamsoVEVO"), not merely a name 
-942: pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool — Can this video be the clip of the song, by what YouTube Music lists: official ("OMV"), or a plain upload ("UGC") on a channel that
-958: pub struct ClipPick — The clip chosen for a song.
-964: struct ClipCandidate — A video YouTube Music lists, its kind, and the artist pages its byline links to.
-971: fn artist_pages(runs: &Value) -> Vec<String> — The artist pages (channel ids) a byline links to.
-982: fn clip_search(q: &str) -> Result<Vec<ClipCandidate>, String> — YouTube Music's search of videos, with the artist pages of each (the search of songs does not keep them).
-1013: fn clip_real(v: &Track) -> Result<Option<(String, String)>, String> — What YouTube itself shows of a video (YouTube Music cleans the titles: "Song (Lyrics)" becomes "Song"): its real title and its cha
-1034: fn own_channel(channel: &str, song: &Track) -> bool — Is a channel the artist's own: its name (or handle) holds the artist's ("DamsoVEVO", "JuL", "Angèle").
-1041: fn same_word(a: &str, b: &str) -> bool — Two spellings of one word of a title: the same, or a long word and the same word with one or two letters more at its end ("Breakin
-1047: fn says_official_video(title: &str) -> bool — The real title says "official video" (or clip): what a label or a director writes on the clip it posts.
-1054: fn names_an_artist(title: &str, song: &Track) -> bool — One of the song's artists is named in the title, whole.
-1064: fn channel_verified(v: &Track) -> Result<bool, String> — YouTube marks the channel of this video as verified (the tick of big channels: labels, directors, media;
-1085: fn verified_in(v: &Value) -> bool — The owner of the video in YouTube's answer carries a "verified" badge.
-1105: fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)> — The verdict on a video once its real title and channel are known: Some((own channel, says it is the clip)).
-1129: pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> — The official music video of a song, if there is one: among the videos YouTube Music lists for it ("video" side of the song, then i
-1194: fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: bool) -> Result<Option<ClipPick>, String> — The clip among these videos, if one of them is it.
-1271: fn clip_memo(t: &Track) -> Option<PathBuf> — Where the search of a song's clip is remembered (see `read_clip_memo`), next to its sound in the cache (it goes with it).
-1277: const CLIP_NONE_DAYS: u64 = 3; — Songs without a clip are searched again after this long (one may come out, and what YouTube Music lists for a song changes from on
-1281: const CLIP_MARK: &str = "c2"; — The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video YouTube Music lis
-1283: fn unix_now() -> u64
-1289: fn read_clip_memo(s: &str) -> Option<Option<ClipPick>> — What the memo says ("c2 <clip id> <seconds> <own channel 0|1>", or "c2 none <when>"): Some(Some(clip)), Some(None) for "no clip", 
-1304: fn forget_old_clips(t: &Track) — Every clip file of a song (memo, offsets, pictures) written by an older version: they may hold a wrong clip.
-1316: pub fn clip_of(t: &Track) -> Result<Option<ClipPick>, String> — The official clip of a song: remembered from an earlier search (that search takes a second or so), else searched.
-1341: static CLIP_TURNS: (std::sync::Mutex<Vec<String>>, std::sync::Condvar) — Songs whose clip is being fetched: one fetch per song at a time (the next song's clip, fetched ahead, may still be on its way when
-1343: struct ClipTurn(String);
-1346: ClipTurn::fn take(key: &str) -> ClipTurn
-1358: ClipTurn::fn drop(&mut self)
-1366: pub type ClipMap = Vec<(f64, f64)>; — Where the song is in its clip all along: from each song time on (seconds), how far ahead of the song the clip plays.
-1370: pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — The music video of the song `t` at `height`, found and fetched (see `fetch_clip`), or from the cache.
-1384: fn clip_name(t: &Track, clip_id: &str) -> String — The name of a song's files in the cache (its music video's files start with it too).
-1389: pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf — Where a song's music video is kept: next to its sound in the cache (they go together), one file per height.
-1394: fn write_map(id: &str, map: Option<&ClipMap>) -> String — The offsets as kept in the cache: "c2 <clip id> none", or "c2 <clip id> <from>:<offset> …".
-1403: fn read_map(s: &str, id: &str) -> Option<Option<ClipMap>> — What such a line says of the clip `id`: Some(None) when it was found not to follow the song (not fetched and compared again at eac
-1419: pub fn placed_clip(s: &str) -> Option<(String, f64)> — The clip a ".clip.sync" line is about, and how far ahead of the song it plays, when that is the same all along (within a quarter s
-1426: fn known_sync(t: &Track, id: &str) -> Option<Option<ClipMap>>
-1433: fn clip_sync(t: &Track, pick: &ClipPick) -> Option<ClipMap> — Where the song is in its clip `pick`, kept in the cache next to it.
-1455: fn song_file(t: &Track) -> Result<PathBuf, String> — The song's whole sound: the person's file, or the cache once its download is done (waited for).
-1472: fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> — Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
-1506: pub fn clip_format(h: u32) -> [String; 4] — The yt-dlp choice of a music video at `h` lines: picture only, H.264 in MP4 (what Windows always decodes), from YouTube's DASH str
-1513: pub fn fetch_clip(t: &Track, pick: &ClipPick, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into the cache, as 
-1545: fn clip_video(clip_id: &str, h: u32, file: &Path) -> Result<(), String> — The picture of the clip `clip_id` at `h` lines into `file` (from the cache when it is there), as a plain MP4.
-1601: fn plain_clip(file: &Path) -> Result<(), String> — YouTube's DASH video comes in fragments, and Media Foundation cannot seek in those (it jumps to the end): the file is rewritten as
-1619: fn probe(file: &Path) -> String — For the log: what a video file holds (ffprobe, next to FFmpeg, when it is there).
-1634: pub fn itunes_cover(t: &Track) -> Option<String> — The album cover of a song from Apple's public search (600 px).
-1650: pub fn radio(id: &str) -> Result<Vec<Track>, String> — Songs like this one (YouTube Music's radio of a song): for autoplay and "Song radio".
-1704: pub fn video_info(id: &str) -> Result<Value, String> — What yt-dlp knows of a video, without fetching it (its language, its captions).
-1722: pub fn lang_code_ok(code: &str) -> bool — A caption language as YouTube names it ("en", "pt-BR", "fr-orig", "zh-Hans"): letters, digits, "-" and "_" only, as it goes into a
-1727: pub fn caption(id: &str, code: &str) -> Option<String> — The captions people wrote in one language (WebVTT).
-1750: pub fn cache_name(t: &Track) -> Option<String> — Where a source's sound is kept: <cache>/<name>.m4a (or .mp3 for SoundCloud).
-1757: pub fn fnv(s: &str) -> u64
-1767: pub fn cached(t: &Track) -> Option<PathBuf> — A finished copy in the cache, if any.
-1783: const SONG_FORMAT: &str = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"; — yt-dlp's choice of a song's sound: YouTube's AAC as it is served.
-1785: const DIRECT_REST: Duration = Duration::from_secs(15 * 60); — How long the direct way rests after a failure (so no song pays for it twice).
-1787: const CHUNK: u64 = 10 * 1024 * 1024; — Bytes per ranged request, as large as YouTube serves at full speed.
-1789: struct Addr
-1796: struct Ahead
-1807: static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Default::default);
-1808: static AHEAD_CV: Condvar = Condvar::new();
-1810: fn ahead() -> MutexGuard<'static, Ahead>
-1814: fn resting(a: &Ahead) -> bool
-1818: fn fresh(a: &Ahead, id: &str) -> bool
-1824: pub fn resolve_ahead(tracks: &[Track]) — Asks yt-dlp, in the background and one at a time, for the audio addresses of these songs (the most likely first, at most 4).
-1869: fn find_addr(id: &str) -> Option<Addr> — The address yt-dlp gives for a song's sound, and how long it lasts (its "expire" parameter).
-1893: fn addr_from(url: &str, now: u64) -> Option<Addr> — An address as yt-dlp prints it: kept while it lasts (its "expire", unix seconds, minus a margin), with its size ("clen") when it s
-1906: fn take_addr(id: &str) -> Option<(String, Option<u64>)> — A fresh address of this song, waiting a few seconds when yt-dlp is looking for it now (Play pressed while its address was being fo
-1921: fn direct_failed(why: &str) — The direct way failed: forgotten addresses, yt-dlp alone for a while.
-1931: fn download_direct(url: &str, len: Option<u64>, file: &Path, stop: &AtomicBool, opened: &AtomicBool) -> Result<(), String> — Downloads `url` into `file` in ranged requests, retrying a request twice.
-1981: static RUNNING: LazyLock<Mutex<HashMap<String, Arc<Growth>>>> — Sound fetches running now, by cache name: a second ask for the same song (the next song fetched ahead, then chosen) waits for the 
-1983: fn running() -> MutexGuard<'static, HashMap<String, Arc<Growth>>>
-1988: fn first_bytes(file: &Path, g: Arc<Growth>, limit: Duration) -> Result<(PathBuf, Arc<Growth>), String> — Waits until `file` has enough bytes to start playing (or is complete), as a fetch's answer.
-2005: const FIRST_BYTES: u64 = 64 * 1024; — What the player needs before it starts (the MP4 header and the first moments of sound).
-2008: fn unregister(name: &str, g: &Arc<Growth>) — Takes a fetch out of the running ones, if it is still this one (a later fetch of the same song may be there).
-2016: const WAITING: u8 = 0;
-2018: const HANDED: u8 = 1; — The asker got its first bytes: the thread finishes the song (or cleans up after a failure).
-2020: const FAILED_EARLY: u8 = 2; — The thread failed before: the asker cleans up and calls yt-dlp.
-2022: const ABANDONED: u8 = 3; — The asker gave up waiting: same, and the thread only stops.
-2026: fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth>) -> Option<(PathBuf, Arc<Growth>)> — The direct way for a YouTube song whose address is known: Some once its first bytes are there, None when yt-dlp must do it (no add
-2100: pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — Starts fetching a song's sound into the cache.
-2218: pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> Result<PathBuf, String> — Saves a song for good in `folder` ("Artist - Title.m4a"), with its tags and cover.
-2253: fn make_download(src: &Path, src_ext: &str, part: &Path, mp3: bool) -> Result<(), String> — The sound `src` as the file `part`: an MP3, a plain M4A, or a copy.
-2284: pub fn write_tags(path: &Path, t: &Track, cover: Option<Vec<u8>>) -> Result<(), String> — Title, artist, album, cover, and where the song came from (to recognise it when the folder is scanned).
-2316: pub fn list(url: &str) -> Result<(String, Vec<Track>), String> — Songs of a playlist yt-dlp can read (SoundCloud sets, YouTube playlists): title, artist, length, page.
-2338: fn list_entries(v: &Value, soundcloud: bool) -> (String, Vec<Track>) — The songs of what yt-dlp listed (-J): its title, and its entries (or itself when it is one song).
+26: const NO_WINDOW: u32 = 0x0800_0000;
+27: const YTDLP_URL: &str
+28: const YTDLP_ZIP_URL: &str
+33: const FFMPEG_URL: &str
+34: const FFMPEG_SHA256: &str
+37: const FFMPEG_MARK: &str = "ffmpeg.pinned"; — Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found there without it i
+39: const BAD_DOWNLOAD: &str — The FFmpeg archive is not the pinned one (translated in i18n.rs).
+41: const YTDLP_UNCHECKED: &str — yt-dlp is kept only when its release's SHA2-256SUMS was had and matches;
+43: const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"; — Filters "songs" and "videos" of YouTube Music's search.
+44: const VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D";
+45: const CLIENT_VERSION: &str = "1.20241023.01.00";
+47: pub fn tools_dir() -> PathBuf
+55: fn ytdlp_dir() -> PathBuf — Music's own yt-dlp: the folder build (yt-dlp_win.zip).
+59: pub fn ytdlp() -> PathBuf — The folder build when it is there, else the one-file exe shared with Plume Web.
+63: pub fn ffmpeg() -> PathBuf
+66: pub fn have_ytdlp() -> bool
+69: pub fn have_ffmpeg() -> bool
+73: pub fn cache_dir() -> PathBuf
+77: fn ytdlp_url() -> String
+87: fn ytdlp_zip_url() -> Option<String> — Where the folder build comes from.
+96: fn ytdlp_zip_sum(zip_url: &str) -> Option<String> — The SHA-256 the release lists for yt-dlp_win.zip (a small file next to it): the 24 MB come only when it changed.
+101: fn release_sum(url: &str, file: &str) -> Option<String> — The SHA-256 that the SHA2-256SUMS file next to `url` (same release) lists for `file`.
+106: fn release_sum_or(url: &str, file: &str) -> Result<Option<String>, String> — `release_sum`, with Err when the list itself could not be had (no connection: worth trying again).
+118: fn ffmpeg_source() -> (String, String) — The pinned FFmpeg archive and its SHA-256.
+128: fn install_exe(url: &str, dir: &Path) -> Result<(), String> — The one-file yt-dlp.exe from `url`, kept only when the release's SHA2-256SUMS lists these very bytes.
+132: fn install_exe_steps(url: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
+153: fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> — The pinned FFmpeg: checked in memory, then only the missing programs are taken out (an FFmpeg already there, even an older one, st
+157: fn install_ffmpeg_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
+182: fn install_folder(url: &str, sum: Option<&str>, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames, so `have_ytdlp()` 
+234: pub fn install(with_ffmpeg: bool) -> Result<(), String> — Downloads yt-dlp (and FFmpeg if asked).
+243: fn fetch_ytdlp(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — yt-dlp when it is missing: the folder build first, the one-file exe if it cannot be had.
+263: fn fetch_ffmpeg(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — The pinned FFmpeg when it is missing.
+274: pub fn command(args: &[String]) -> Option<i32> — `plume-music.exe --install-tools [--check] [--hub]`, without a window: yt-dlp (every song from YouTube) and FFmpeg (animated cover
+291: pub fn update_tools_weekly() — YouTube changes often: yt-dlp is renewed at most once a week (on a thread).
+341: fn cmd_youtube() -> Command — yt-dlp for a video of YouTube, as the visitor songs are served to when one is known (else it draws its own, and about one in three
+350: fn refusal(err: &str) -> bool — yt-dlp's words for a refusal that another run (another visitor) may not meet.
+354: const RUNS: usize = 3; — Runs of yt-dlp for one file, when YouTube refuses.
+357: pub fn can_ask() -> bool — Videos of YouTube can be read: yt-dlp is there, or YouTube itself can be asked.
+361: pub fn can_fetch(t: &Track) -> bool — This song can be fetched.
+365: fn cmd() -> Command
+376: fn api() -> String
+385: pub fn reachable(t: &Track) -> bool — The service this song comes from answers (whatever it says): the network is there.
+393: pub fn innertube(endpoint: &str, body: Value) -> Result<Value, String>
+398: pub fn innertube_mobile(endpoint: &str, body: Value) -> Result<Value, String> — The same answers as a phone gets them (timed lyrics are only there).
+403: pub fn innertube_visitor(endpoint: &str, body: Value, visitor: Option<&str>) -> Result<Value, String> — The same, as the visitor of an earlier answer (YouTube Music gives the rest of a long list only to it).
+415: static CALM_UNTIL: Mutex<Option<Instant>> = Mutex::new(None); — Until when the patient threads hold back (YouTube Music said "too many requests").
+420: pub fn be_patient() — From now on this thread (an import's, which asks for hundreds of songs) waits and asks again when YouTube Music says "too many req
+424: fn innertube_as(client: Value, endpoint: &str, body: Value) -> Result<Value, String>
+461: fn runs_text(v: &Value) -> String
+466: pub fn parse_clock(s: &str) -> Option<f64> — "3:22" → 202.
+477: pub fn big_thumb(url: &str, px: u32) -> String — A bigger version of a YouTube Music / Google picture (the search gives 120 px).
+485: pub fn search(q: &str) -> Result<Vec<Track>, String> — Songs of YouTube Music for `q` (title, artists, album, length, cover).
+490: pub fn search_videos(q: &str) -> Result<Vec<Track>, String> — Music videos (some songs are on YouTube Music only as their video or "official audio").
+495: pub fn explicit_badge(r: &Value) -> bool — The "E" badge of YouTube Music (explicit lyrics), on a song of a search or of a radio.
+505: fn video_type(v: &Value) -> String — What kind of video YouTube Music says it is: "MUSIC_VIDEO_TYPE_OMV" (the official clip), "…_ATV" (the song with its cover), "…_UGC
+518: fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> — Songs (or videos) and what kind of video each one is.
+587: pub fn suggest(q: &str) -> Vec<String> — Search suggestions while typing.
+605: pub fn bare_title(s: &str) -> String — The title without its "(feat.
+629: fn words(s: &str) -> Vec<String>
+638: pub fn score(want: &Track, got: &Track) -> f64 — How well a found song matches the wanted one (0..1): words of the title and artist, and the length.
+705: pub fn best_of(want: &Track, results: Vec<Track>, explicit: Option<bool>) -> Option<(f64, Track)> — The best match;
+724: pub fn find_match(want: &Track, explicit: Option<bool>) -> Option<Track> — The YouTube Music song for a song known by its title, artist and length (an imported one).
+746: const VERSION_WORDS: [&str; 11] — Words that only say which version a song is.
+749: pub fn plain_title(s: &str) -> String — The title (or album) without what only names the version: "(Clean)", "[Explicit]", "(Edited Version)", "- Clean".
+778: pub fn same_song(a: &Track, b: &Track) -> bool — Two entries of the same song (whatever their version): same title and main artist, same album or same length, lengths close.
+802: pub fn prefer(list: Vec<Track>, explicit: Option<bool>) -> Vec<Track> — With a version wanted, a list keeps one entry per song: the wanted version, at the place of the first of the two.
+829: pub struct Version — What a search says about the other version of a song.
+837: pub fn find_version(t: &Track, explicit: bool) -> Result<Version, String> — Looks for the explicit (or clean) version of a song on YouTube Music.
+843: pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version
+859: const CLIP_JUNK: [&str; 55] = [ — Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio with its cover, it
+920: const CLIP_SAYS_CLIP: [&str; 4] = ["clip", "mv", "video", "videoclip"]; — Words of a real YouTube title that say it is the clip itself.
+923: pub fn fold_words(s: &str) -> Vec<String> — Lowercase, without accents, words of letters and digits only: "Clip Vidéo" and "CLIP VIDEO" read the same.
+939: fn clip_junk(title: &str, song: &Track) -> bool — A word of the title says it is something else than the clip (a word of the song's own title or artist does not).
+945: const OMV: &str = "MUSIC_VIDEO_TYPE_OMV"; — What YouTube Music calls an official music video, and what it calls anybody's upload.
+946: const UGC: &str = "MUSIC_VIDEO_TYPE_UGC";
+950: fn named_like_artist(channel: &str, song: &Track) -> bool — The channel bears exactly the name of one of the song's artists ("JuicemanSF", "Angèle Officiel", "DamsoVEVO"), not merely a name 
+969: pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool — Can this video be the clip of the song, by what YouTube Music lists: official ("OMV"), or a plain upload ("UGC") on a channel that
+985: pub struct ClipPick — The clip chosen for a song.
+991: struct ClipCandidate — A video YouTube Music lists, its kind, and the artist pages its byline links to.
+998: fn artist_pages(runs: &Value) -> Vec<String> — The artist pages (channel ids) a byline links to.
+1009: fn clip_search(q: &str) -> Result<Vec<ClipCandidate>, String> — YouTube Music's search of videos, with the artist pages of each (the search of songs does not keep them).
+1040: fn clip_real(v: &Track) -> Result<Option<(String, String)>, String> — What YouTube itself shows of a video (YouTube Music cleans the titles: "Song (Lyrics)" becomes "Song"): its real title and its cha
+1061: fn own_channel(channel: &str, song: &Track) -> bool — Is a channel the artist's own: its name (or handle) holds the artist's ("DamsoVEVO", "JuL", "Angèle").
+1068: fn same_word(a: &str, b: &str) -> bool — Two spellings of one word of a title: the same, or a long word and the same word with one or two letters more at its end ("Breakin
+1074: fn says_official_video(title: &str) -> bool — The real title says "official video" (or clip): what a label or a director writes on the clip it posts.
+1081: fn names_an_artist(title: &str, song: &Track) -> bool — One of the song's artists is named in the title, whole.
+1091: fn channel_verified(v: &Track) -> Result<bool, String> — YouTube marks the channel of this video as verified (the tick of big channels: labels, directors, media;
+1112: fn verified_in(v: &Value) -> bool — The owner of the video in YouTube's answer carries a "verified" badge.
+1132: fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)> — The verdict on a video once its real title and channel are known: Some((own channel, says it is the clip)).
+1156: pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> — The official music video of a song, if there is one: among the videos YouTube Music lists for it ("video" side of the song, then i
+1221: fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: bool) -> Result<Option<ClipPick>, String> — The clip among these videos, if one of them is it.
+1298: fn clip_memo(t: &Track) -> Option<PathBuf> — Where the search of a song's clip is remembered (see `read_clip_memo`), next to its sound in the cache (it goes with it).
+1304: const CLIP_NONE_DAYS: u64 = 3; — Songs without a clip are searched again after this long (one may come out, and what YouTube Music lists for a song changes from on
+1308: const CLIP_MARK: &str = "c2"; — The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video YouTube Music lis
+1310: fn unix_now() -> u64
+1316: fn read_clip_memo(s: &str) -> Option<Option<ClipPick>> — What the memo says ("c2 <clip id> <seconds> <own channel 0|1>", or "c2 none <when>"): Some(Some(clip)), Some(None) for "no clip", 
+1331: fn forget_old_clips(t: &Track) — Every clip file of a song (memo, offsets, pictures) written by an older version: they may hold a wrong clip.
+1343: pub fn clip_of(t: &Track) -> Result<Option<ClipPick>, String> — The official clip of a song: remembered from an earlier search (that search takes a second or so), else searched.
+1368: static CLIP_TURNS: (std::sync::Mutex<Vec<String>>, std::sync::Condvar) — Songs whose clip is being fetched: one fetch per song at a time (the next song's clip, fetched ahead, may still be on its way when
+1370: struct ClipTurn(String);
+1373: ClipTurn::fn take(key: &str) -> ClipTurn
+1385: ClipTurn::fn drop(&mut self)
+1393: pub type ClipMap = Vec<(f64, f64)>; — Where the song is in its clip all along: from each song time on (seconds), how far ahead of the song the clip plays.
+1397: pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — The music video of the song `t` at `height`, found and fetched (see `fetch_clip`), or from the cache.
+1411: fn clip_name(t: &Track, clip_id: &str) -> String — The name of a song's files in the cache (its music video's files start with it too).
+1416: pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf — Where a song's music video is kept: next to its sound in the cache (they go together), one file per height.
+1421: fn write_map(id: &str, map: Option<&ClipMap>) -> String — The offsets as kept in the cache: "c2 <clip id> none", or "c2 <clip id> <from>:<offset> …".
+1430: fn read_map(s: &str, id: &str) -> Option<Option<ClipMap>> — What such a line says of the clip `id`: Some(None) when it was found not to follow the song (not fetched and compared again at eac
+1446: pub fn placed_clip(s: &str) -> Option<(String, f64)> — The clip a ".clip.sync" line is about, and how far ahead of the song it plays, when that is the same all along (within a quarter s
+1453: fn known_sync(t: &Track, id: &str) -> Option<Option<ClipMap>>
+1460: fn clip_sync(t: &Track, pick: &ClipPick) -> Option<ClipMap> — Where the song is in its clip `pick`, kept in the cache next to it.
+1482: fn song_file(t: &Track) -> Result<PathBuf, String> — The song's whole sound: the person's file, or the cache once its download is done (waited for).
+1499: fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> — Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
+1522: pub fn clip_format(h: u32) -> [String; 4] — The yt-dlp choice of a music video at `h` lines: picture only, H.264 in MP4 (what Windows always decodes), from YouTube's DASH str
+1527: pub fn to_file(id: &str, want: Want, file: &Path) -> Result<(), String> — The sound or the picture of a video whole into `file`: from YouTube itself, else by yt-dlp.
+1574: pub fn fetch_clip(t: &Track, pick: &ClipPick, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into the cache, as 
+1606: fn clip_video(clip_id: &str, h: u32, file: &Path) -> Result<(), String> — The picture of the clip `clip_id` at `h` lines into `file` (from the cache when it is there), as a plain MP4.
+1642: fn plain_clip(file: &Path) -> Result<(), String> — YouTube's DASH video comes in fragments, and Media Foundation cannot seek in those (it jumps to the end): the file is rewritten as
+1660: fn probe(file: &Path) -> String — For the log: what a video file holds (ffprobe, next to FFmpeg, when it is there).
+1675: pub fn itunes_cover(t: &Track) -> Option<String> — The album cover of a song from Apple's public search (600 px).
+1691: pub fn radio(id: &str) -> Result<Vec<Track>, String> — Songs like this one (YouTube Music's radio of a song): for autoplay and "Song radio".
+1745: pub fn video_info(id: &str) -> Result<Value, String> — What yt-dlp knows of a video, without fetching it (its language, its captions).
+1763: pub fn lang_code_ok(code: &str) -> bool — A caption language as YouTube names it ("en", "pt-BR", "fr-orig", "zh-Hans"): letters, digits, "-" and "_" only, as it goes into a
+1768: pub fn caption(id: &str, code: &str) -> Option<String> — The captions people wrote in one language (WebVTT).
+1791: pub fn cache_name(t: &Track) -> Option<String> — Where a source's sound is kept: <cache>/<name>.m4a (or .mp3 for SoundCloud).
+1798: pub fn fnv(s: &str) -> u64
+1808: pub fn cached(t: &Track) -> Option<PathBuf> — A finished copy in the cache, if any.
+1824: const SONG_FORMAT: &str = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"; — yt-dlp's choice of a song's sound: YouTube's AAC as it is served.
+1826: const DIRECT_REST: Duration = Duration::from_secs(10 * 60); — How long the direct way rests after `DIRECT_FAILURES` failures in a row (so no song pays for it again).
+1827: const DIRECT_FAILURES: u32 = 2;
+1829: const CHUNK: u64 = 10 * 1024 * 1024; — Bytes per ranged request, as large as YouTube serves at full speed.
+1831: struct Addr
+1837: struct Ahead
+1850: static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Default::default);
+1851: static AHEAD_CV: Condvar = Condvar::new();
+1853: fn ahead() -> MutexGuard<'static, Ahead>
+1857: fn resting(a: &Ahead) -> bool
+1861: fn fresh(a: &Ahead, id: &str) -> bool
+1867: pub fn resolve_ahead(tracks: &[Track]) — Asks yt-dlp, in the background and one at a time, for the audio addresses of these songs (the most likely first, at most 4).
+1912: fn find_addr(id: &str) -> Option<Addr> — The address of a song's sound, and how long it lasts (its "expire" parameter): YouTube's own answer, else yt-dlp's.
+1937: fn broken(at: direct::Sound) -> direct::Sound — (A test breaks the address as YouTube would refuse it: what follows is measured.)
+1945: fn param(url: &str, k: &str) -> Option<u64>
+1951: fn lasts(url: &str, now: u64) -> Option<Instant> — Until when an address is used: its "expire" (unix seconds), minus a margin (a song started near the end still downloads before it 
+1958: fn addr_from(url: &str, now: u64) -> Option<Addr> — An address as yt-dlp prints it, with its size ("clen") when it says it.
+1967: fn take_addr(id: &str) -> Option<direct::Sound> — A fresh address of this song: the one found ahead (waited for a few seconds when it is being looked for now), else YouTube is aske
+1983: fn found_ahead(id: &str) -> Option<direct::Sound>
+1999: fn direct_failed(why: &str) — A direct download failed for good: the addresses found with it are forgotten, and after a few of them in a row, yt-dlp alone for a
+2014: fn another(id: &str, want: Want, cur: &direct::Sound, at: u64) -> Option<direct::Sound> — The address `cur` is refused (a visitor YouTube stopped serving, an address too old) after `at` bytes: another one, as another vis
+2026: const TRIES: (u32, u32) = (2, 7); — Tries of a request the network fails, before the first bytes (someone waits: yt-dlp may do better) and after (the song plays from 
+2028: const ADDRESSES: u32 = 3; — Another address asked for one download when YouTube refuses the current one.
+2032: static AWAITED: Mutex<Option<String>> = Mutex::new(None); — The song someone is waiting for now, by cache name: the other downloads leave it the line until its first bytes are there (on a sl
+2034: const MANNERS: Duration = Duration::from_secs(8); — They never wait longer than this.
+2036: fn awaited() -> MutexGuard<'static, Option<String>>
+2041: pub fn fetch_now(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — `fetch`, for a song someone pressed Play on.
+2055: fn after_you(name: &str, stop: &AtomicBool, waited: &mut (String, Duration)) — Called between two pieces of a download: waits while another song is awaited, `MANNERS` at most for each such song (`waited`: whic
+2074: type Another<'a> = &'a mut dyn FnMut(&direct::Sound, u64) -> Option<direct::Sound>;
+2079: fn download_direct(from: direct::Sound, file: &Path, stop: &AtomicBool, opened: &AtomicBool, another: Another) -> Result<(), String> — Downloads `from` into `file` in ranged requests.
+2161: static RUNNING: LazyLock<Mutex<HashMap<String, Arc<Growth>>>> — Sound fetches running now, by cache name: a second ask for the same song (the next song fetched ahead, then chosen) waits for the 
+2163: fn running() -> MutexGuard<'static, HashMap<String, Arc<Growth>>>
+2168: fn first_bytes(file: &Path, g: Arc<Growth>, limit: Duration) -> Result<(PathBuf, Arc<Growth>), String> — Waits until `file` has enough bytes to start playing (or is complete), as a fetch's answer.
+2185: const FIRST_BYTES: u64 = 64 * 1024; — What the player needs before it starts (the MP4 header and the first moments of sound).
+2188: fn unregister(name: &str, g: &Arc<Growth>) — Takes a fetch out of the running ones, if it is still this one (a later fetch of the same song may be there).
+2196: const WAITING: u8 = 0;
+2198: const HANDED: u8 = 1; — The asker got its first bytes: the thread finishes the song (or cleans up after a failure).
+2200: const FAILED_EARLY: u8 = 2; — The thread failed before: the asker cleans up and calls yt-dlp.
+2202: const ABANDONED: u8 = 3; — The asker gave up waiting: same, and the thread only stops.
+2206: fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth>) -> Option<(PathBuf, Arc<Growth>)> — The direct way for a YouTube song whose address is known: Some once its first bytes are there, None when yt-dlp must do it (no add
+2281: pub const NO_YTDLP: &str = "yt-dlp missing"; — Nothing to fetch a song with yet (the window offers yt-dlp).
+2284: fn first_run(mut c: Command, format: &str, url: &str, file: &Path) -> Result<std::process::Child, String> — Starts yt-dlp on a song and waits for its first bytes (or its end, or its error).
+2322: pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — Starts fetching a song's sound into the cache.
+2422: pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> Result<PathBuf, String> — Saves a song for good in `folder` ("Artist - Title.m4a"), with its tags and cover.
+2457: fn make_download(src: &Path, src_ext: &str, part: &Path, mp3: bool) -> Result<(), String> — The sound `src` as the file `part`: an MP3, a plain M4A, or a copy.
+2488: pub fn write_tags(path: &Path, t: &Track, cover: Option<Vec<u8>>) -> Result<(), String> — Title, artist, album, cover, and where the song came from (to recognise it when the folder is scanned).
+2520: pub fn list(url: &str) -> Result<(String, Vec<Track>), String> — Songs of a playlist yt-dlp can read (SoundCloud sets, YouTube playlists): title, artist, length, page.
+2542: fn list_entries(v: &Value, soundcloud: bool) -> (String, Vec<Track>) — The songs of what yt-dlp listed (-J): its title, and its entries (or itself when it is one song).
 
 ## apps/music/src/zip.rs
 9: fn u16le(d: &[u8], i: usize) -> usize

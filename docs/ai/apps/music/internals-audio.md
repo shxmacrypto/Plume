@@ -39,7 +39,7 @@ The window talks to the engine only through `Engine::send(Cmd)` (an `mpsc` chann
 
 ## One song: `Source` and its decode thread
 
-- `Spec { id, path, growth, gain_db, start_at }`. `gain_db` is the loudness correction (ReplayGain/normalize, decided by the UI) turned into a linear factor.
+- `Spec { id, path, growth, gain_db, start_at }`. `gain_db` is the loudness correction (`App::gain`, see [internals-playback-queue.md](internals-playback-queue.md)) turned into a linear factor. `Cmd::Gain { id, db, always }` changes it for the current or next song: at once before its first sound, else in a glide (`Source::glide`, per frame, no step).
 - Buffer: `Inner.buf: VecDeque<f32>` interleaved stereo at the output rate. The decoder fills up to `AHEAD` = 2.0 s and waits on a `Condvar` (200 ms timeout).
 - `epoch`: bumped on every seek; `push` drops data of an older epoch so stale samples never play.
 - Decode: Symphonia probe with `enable_gapless: true` (encoder delay/padding removed), default track, codec from the registry. Enabled codecs (Cargo features): mp3, aac, isomp4, flac, vorbis, ogg, wav, aiff, alac, pcm, adpcm; Opus through Windows' own decoder (`opus.rs`, a Media Foundation transform added to Symphonia's registry by `opus::codecs()`; without it the song says so). `opus::lead` is what is cut at the start of an Opus song (`decode`), and a jump starts 80 ms earlier. `header::source` reads the file's numbers first ([internals-files-and-tags.md](internals-files-and-tags.md)).
@@ -51,7 +51,7 @@ The window talks to the engine only through `Engine::send(Cmd)` (an `mpsc` chann
 
 ### Reading a file that is still downloading (`Growth`, `GrowingFile`)
 
-- `Growth { done, failed }` is shared with the downloader (yt-dlp writer, see [internals-ytdlp-ffmpeg.md](internals-ytdlp-ffmpeg.md)).
+- `Growth { done, failed }` is shared with the downloader (direct download or yt-dlp, see [internals-ytdlp-ffmpeg.md](internals-ytdlp-ffmpeg.md)).
 - `GrowingFile::read` waits 25 ms per loop for new bytes; error after 60 s without bytes ("download stalled"), on `failed` or on `stop`. After `done` it reads once more (last bytes may have landed in between).
 - `is_seekable()` and `byte_len()` are false/None until done, so the MP4 reader streams up to the first media data without asking for the total size.
 - `Seek(End)` blocks until done.

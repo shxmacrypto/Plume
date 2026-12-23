@@ -583,6 +583,9 @@ fn more(app: &App) -> Value {
         "resume": app.resume,
         "place": app.shown_position().0,
         "queue_over": app.queue_over,
+        // the loudness correction of the song playing, in dB
+        "engine_gain": app.engine.status().gain_db,
+        "gain": app.cur.as_ref().and_then(|c| app.lib.tracks.get(&c.1)).map(|t| app.gain(t)),
         "tags": crate::ui::tags::hook(app),
     })
 }

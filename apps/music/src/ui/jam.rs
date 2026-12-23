@@ -671,7 +671,7 @@ impl App {
             }
         }
         let named = key.starts_with(bridge::ONLY_NAMED);
-        if !named && !yt::have_ytdlp() {
+        if !named && !yt::can_fetch(&t) {
             if load.is_some() && self.modal.is_none() {
                 self.modal = Some(Modal::Tools);
             }
@@ -683,10 +683,13 @@ impl App {
         if !j.busy.insert(item.id.clone()) {
             return;
         }
+        if !named {
+            self.level_early(&t);
+        }
         let sender = self.win.sender();
         std::thread::spawn(move || {
             let found = if named { if offline() { None } else { yt::find_match(&t, None).filter(|g| bridge::safe(&t, g)) } } else { Some(t) };
-            let got = found.as_ref().filter(|t| t.playable()).map(|t| if yt::have_ytdlp() || t.local() { yt::fetch(t) } else { Err("yt-dlp missing".into()) });
+            let got = found.as_ref().filter(|t| t.playable()).map(|t| if yt::can_fetch(t) || t.local() { yt::fetch(t) } else { Err(yt::NO_YTDLP.into()) });
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
                 let Some(j) = &mut app.jam else { return };
@@ -709,7 +712,11 @@ impl App {
                     }
                     (_, Some(Err(e))) => {
                         app.note(format!("jam fetch failed: {e}"));
-                        if playing {
+                        if playing && e == yt::NO_YTDLP {
+                            if app.modal.is_none() {
+                                app.modal = Some(Modal::Tools);
+                            }
+                        } else if playing {
                             app.say(fill(tr("Could not play this song: {s}"), &[&e]), cx);
                         }
                         app.jam_cannot(&item.id, playing.then_some(key), cx);

@@ -30,10 +30,10 @@ reads the page of a long Spotify playlist during an import).
   after scanning a code (it works once, within 5 minutes, and the PC asks you to confirm), lists your songs and
   playlists and fetches the ones it wants from the PC, directly and encrypted, or sealed through the relay. It works,
   but it is not under active work.
-- **Play** without waiting: a YouTube song starts in about 3 seconds, and the next one is fetched while the current one
+- **Play** without waiting: a YouTube song usually starts in under a second, and the next one is fetched while the current one
   plays, so songs follow each other without a gap. Gapless playback (switched off: 2 seconds of silence between
   songs, as between the tracks of a CD; never with a crossfade, where the songs overlap), crossfade (up to 12 s),
-  volume normalization (ReplayGain), a 10-band equalizer with presets, shuffle, repeat, sleep timer.
+  the same level for every song (YouTube's figure, ReplayGain, or measured on the PC), a 10-band equalizer with presets, shuffle, repeat, sleep timer.
 - **Autoplay**: when the queue ends, similar songs follow (YouTube Music's radio of the last song). Every song also
   has its own *Song radio*.
 - **When the connection drops**, the song waits and goes on where it was as soon as it is back; the queue does not run
@@ -105,7 +105,8 @@ reads the page of a long Spotify playlist during an import).
   size, playback, equalizer, download format and folder, music folders, cache size, language (the one chosen in Plume
   Suite, or any of Plume's languages, each by its own name, from a menu).
 
-YouTube and SoundCloud sounds are fetched by [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloaded by itself at the
+YouTube is asked for its sounds directly. When that does not work, and for SoundCloud, they are fetched by
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), downloaded by itself at the
 first launch (its folder build, which starts faster, in `%LOCALAPPDATA%\Plume\tools\yt-dlp_win`, checked against the
 release's SHA-256 and renewed when a new one is out, looked for every week); FFmpeg is only needed for animated covers
 (on by default), MP3 downloads and songs sent to a phone. Installed from Plume Suite, the app gets both right after
@@ -145,15 +146,16 @@ expected file, 4 disk, 10 missing (`--check`).
 
 ## What goes online
 
-- YouTube Music's search, suggestions and radio (`music.youtube.com`), and the sound through yt-dlp (or straight
-  from the address yt-dlp found a moment before, for a song you point at). For a music video: its title and channel
-  from YouTube (`youtube.com/oembed`), then the video through yt-dlp.
+- YouTube Music's search, suggestions and radio (`music.youtube.com`), and the sound, its loudness and the
+  music video from YouTube itself (`www.youtube.com`, `googlevideo.com`), or through yt-dlp when that does not work.
+  YouTube gives an anonymous visitor number for that; it is kept on the PC for 5 hours at most, then replaced. For a
+  music video: its title and channel too (`youtube.com/oembed`).
 - When a song cannot be fetched: a small question to its service (`music.youtube.com` or `soundcloud.com`), again every
   5 seconds, to know when the connection is back.
 - The public page of a playlist you import (`open.spotify.com`: its embed page, its public page, and for a long
   playlist that page shown in a hidden page; `music.apple.com`; Deezer's public API `api.deezer.com`; SoundCloud and
   YouTube through yt-dlp).
-- Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video through yt-dlp (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, through yt-dlp, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify, Apple, Deezer or SoundCloud, and `i.ytimg.com` for videos. A
+- Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video on YouTube (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify, Apple, Deezer or SoundCloud, and `i.ytimg.com` for videos. A
   music video is checked on `www.youtube.com` (its title and channel, and whether YouTube verified the channel).
 - yt-dlp itself: `github.com/yt-dlp/yt-dlp` releases, right after the app is installed from Plume Suite (else at the
   first launch), and when a new one is out.
@@ -191,6 +193,8 @@ Recap's picture is made on the PC. Switch it off or erase it in the settings, un
 src/audio.rs      the engine: a decoding thread per song (Symphonia), resampling (Rubato), crossfade, gapless, EQ
 src/wasapi.rs     the sound card (WASAPI, shared mode, event driven)
 src/yt.rs         YouTube Music search and radio, matching, fetching (yt-dlp), downloads and tags
+src/direct.rs     YouTube asked directly: a song's address, loudness and captions
+src/loud.rs       how loud a song is (BS.1770), and the correction to the common level
 src/import.rs     playlist links: Spotify, Apple Music, SoundCloud, YouTube
 src/lyrics.rs     lyrics: what is kept per song, .lrc files, LRC parsing, when to look again
 src/lyrics/       names.rs (is it the same song?), lrclib.rs, youtube.rs (YouTube Music and captions), tags.rs (word times in a file), heard.rs and timing.rs (word times from automatic captions)
