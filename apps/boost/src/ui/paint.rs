@@ -157,6 +157,7 @@ impl App {
         self.view_h = h;
         match self.page {
             Page::Overview => self.paint_overview(c, page),
+            Page::Slow => self.paint_slow(c, page),
             Page::Tweaks => self.paint_tweaks(c, page),
             Page::Cpu => self.paint_cpu(c, page),
             Page::Gpu => self.paint_gpu(c, page),
@@ -181,15 +182,22 @@ impl App {
         c.app_name(18.0, r.w - 30.0, "Plume Boost", active, 7, || draw::png(&wic, crate::LOGO));
         let mut y = parts::TITLE_H + 14.0;
         let changes = self.changed().len();
-        let navs: [(&Icon, &str, Page); 5] = [
+        let found = self.report.as_ref().map_or(0, |r| r.found.len());
+        let navs: [(&Icon, &str, Page); 6] = [
             (&ic::GAUGE, tr("Overview"), Page::Overview),
+            (&ic::MAGNIFIER, tf("Slowdowns", "Ce qui freine"), Page::Slow),
             (&ic::SLIDERS, tr("Tweaks"), Page::Tweaks),
             (&ic::CHIP, tf("Processor", "Processeur"), Page::Cpu),
             (&ic::GPU, tf("Graphics card", "Carte graphique"), Page::Gpu),
             (&ic::HISTORY, tr("Changes"), Page::Changes),
         ];
         for (icon, label, pg) in navs {
-            let count = if pg == Page::Changes && changes > 0 { changes.to_string() } else { String::new() };
+            let count = match pg {
+                Page::Changes => changes,
+                Page::Slow => found,
+                _ => 0,
+            };
+            let count = if count > 0 { count.to_string() } else { String::new() };
             self.nav_row(c, rect(r.x + 10.0, y, r.w - 20.0, parts::NAV_H), icon, label, &count, pg);
             y += parts::NAV_H + 4.0;
         }

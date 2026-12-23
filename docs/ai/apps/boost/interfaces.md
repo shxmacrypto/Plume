@@ -23,6 +23,7 @@ The uninstaller calls `--undo-all` (comment in `main.rs`).
 | `%SystemRoot%\System32\nvidia-smi.exe` | `-i <n> -pl <watts>` | NVIDIA power limit when NVML says not supported |
 | `plume-backup.exe` (same folder, or `PLUME_BOOST_BACKUP_EXE`) | `--ensure-plan "Plume Boost settings" --source <dir> --dest <dir> --keep 60`, then `--run-plan "Plume Boost settings"` | copy of the snapshots |
 | `PlumeSetup.exe` (same folder, or `PLUME_BOOST_SETUP_EXE`) | `--install backup` | install Plume Backup on request |
+| `taskmgr.exe`, `ms-settings:` pages, a source's https address | `Window::open` | buttons and links of "What slows this PC" (not on the fake PC) |
 | shell open of a snapshot folder | `Window::open` | "Open" on a snapshot (not on the fake PC) |
 
 ## Libraries loaded at run time (System32, full path)
@@ -62,4 +63,4 @@ Package `plume-boost`, binary `plume-boost`. Feature `test-hook` (= `plume-ui/te
 
 ## Test socket commands (`src/test_hook.rs`)
 
-One JSON per line on 127.0.0.1:`PLUME_BOOST_TEST_PORT`, one JSON answer per line: `state` (page, test, admin, battery, profile, ticked, to_apply, to_put_back, statuses, log entries, changed, drifted, rates, modal, toast, busy, snaps, wake, live, limits, settings, gpu {...}, snapshots, backup_line, attribs_shown...), `ui_lang`, `hits`, `click {id}` (id = `Debug` of `Hit`, e.g. `Tick(3)`), `key {vk}`, `go {page}`, `expand {id}`, `set {key, value}` (any `Settings` field), `scroll {y}`, `repaint`, `knob {key, value}`, `event {what: reset|crash|restart|update|slow}` (`update`: Windows turns the captures on again; `slow`: a screen and memory that could be faster), `guard`. Errors: `bad json`, `unknown command`, `no such target`, `window closed`, `timeout` (30 s).
+One JSON per line on 127.0.0.1:`PLUME_BOOST_TEST_PORT`, one JSON answer per line: `state` (page, test, admin, battery, profile, ticked, to_apply, to_put_back, statuses, log entries, changed, drifted, rates, checking, report, modal, toast, busy, snaps, wake, live, limits, settings, gpu {...}, snapshots, backup_line, attribs_shown...), `ui_lang`, `hits`, `click {id}` (id = `Debug` of `Hit`, e.g. `Tick(3)`), `key {vk}`, `go {page}`, `expand {id}`, `set {key, value}` (any `Settings` field), `scroll {y}`, `repaint`, `knob {key, value}`, `event {what: reset|crash|restart|update|slow|brakes|blind}` (`update`: Windows turns the captures on again; `slow`: a screen and memory that could be faster; `brakes`: everything "What slows this PC" can find; `blind`: nothing readable), `guard`. Errors: `bad json`, `unknown command`, `no such target`, `window closed`, `timeout` (30 s).

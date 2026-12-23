@@ -117,6 +117,28 @@ pub mod guids {
     pub const EPP: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6863";
     /// Processor performance core parking min cores, % of cores kept unparked (CPMINCORES).
     pub const PARK_MIN: &str = "0cc5b647-c1df-4637-891a-dec35c318583";
+
+    // On a processor with several kinds of cores (Intel hybrid), the settings above reach only the slowest kind
+    // (Processor Power Efficiency Class 0). The faster kinds have their own, whose names end in 1 and 2.
+    pub const PROC_MIN_1: &str = "893dee8e-2bef-41e0-89c6-b55d0929964d";
+    pub const PROC_MIN_2: &str = "893dee8e-2bef-41e0-89c6-b55d0929964e";
+    pub const PROC_MAX_1: &str = "bc5038f7-23e0-4960-96da-33abaf5935ed";
+    pub const PROC_MAX_2: &str = "bc5038f7-23e0-4960-96da-33abaf5935ee";
+    pub const EPP_1: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6864";
+    pub const EPP_2: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6865";
+    pub const PARK_MIN_1: &str = "0cc5b647-c1df-4637-891a-dec35c318584";
+
+    /// A setting for every kind of core of a processor that has `classes` kinds, the slowest first.
+    pub fn for_classes(setting: &'static str, classes: usize) -> Vec<&'static str> {
+        let more: &[&'static str] = match setting {
+            PROC_MIN => &[PROC_MIN_1, PROC_MIN_2],
+            PROC_MAX => &[PROC_MAX_1, PROC_MAX_2],
+            EPP => &[EPP_1, EPP_2],
+            PARK_MIN => &[PARK_MIN_1],
+            _ => &[],
+        };
+        std::iter::once(setting).chain(more.iter().copied().take(classes.saturating_sub(1))).collect()
+    }
 }
 
 /// A registry value as Windows stores it: its type (REG_SZ 1, REG_EXPAND_SZ 2, REG_BINARY 3, REG_DWORD 4,
@@ -164,6 +186,8 @@ pub trait Backend: Send + Sync {
     fn is_admin(&self) -> bool;
     /// The PC has a battery (a laptop).
     fn has_battery(&self) -> bool;
+    /// How many kinds of cores the processor has: 1, or 2 and 3 on hybrid ones (P-cores and E-cores).
+    fn core_classes(&self) -> usize;
 
     fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>;
     /// A value exactly as stored (type and bytes, never expanded), for the undo log. Ok(None): it doesn't exist; an
@@ -240,6 +264,9 @@ pub trait Backend: Send + Sync {
 
     /// The rates of the screens and of the memory, now and at best (reads only).
     fn rates(&self) -> crate::slower::Rates;
+    /// What "What slows this PC" looks at, but for the rates, the plan and the battery ([`crate::checkup::look`] adds
+    /// them). Reads only; some seconds: never on the window's thread, and COM must be ready on the calling one.
+    fn facts(&self) -> crate::checkup::Facts;
 
     // ── what the crash guard looks at ────────────────────────────────────────────────────────────────────────────
 

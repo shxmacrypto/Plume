@@ -16,6 +16,7 @@ Every host written in the code outside the tests (some are only links that the u
 | `api.open-meteo.com` | `apps/web/src/look07.rs` |
 | `api.pwnedpasswords.com` | `apps/web/src/pwgen.rs` |
 | `app.fastmail.com` | `crates/mail-core/src/providers.rs` |
+| `av-comparatives.org` | `apps/boost/src/ui/slow_view.rs` |
 | `chromewebstore.google.com` | `apps/web/src/ui/settings.js` |
 | `clients2.google.com` | `apps/web/src/extupd.rs` |
 | `cloudflare-dns.com` | `apps/web/src/priv07.rs` |
@@ -50,21 +51,30 @@ Every host written in the code outside the tests (some are only links that the u
 | `soundcloud.com` | `apps/music/src/jam/proto.rs`, `apps/music/src/yt.rs` |
 | `stackoverflow.com` | `apps/web/src/ui/feat_nav.js` |
 | `support.gmx.com` | `crates/mail-core/src/providers.rs` |
+| `support.microsoft.com` | `apps/boost/src/ui/slow_view.rs` |
 | `translate.google.com` | `apps/web/src/main.rs` |
 | `www.bing.com` | `apps/launcher/src/settings.rs`, `apps/web/src/look07.rs`, `apps/web/src/search.rs`, `apps/web/src/ui/feat_nav.js` |
+| `www.club386.com` | `apps/boost/src/ui/slow_view.rs` |
+| `www.computerbase.de` | `apps/boost/src/ui/slow_view.rs` |
 | `www.ecosia.org` | `apps/launcher/src/settings.rs`, `apps/web/src/search.rs` |
 | `www.facebook.com` | `apps/web/src/ui/feat_nav.js` |
 | `www.google.com` | `apps/launcher/src/settings.rs`, `apps/web/src/search.rs`, `apps/web/src/ui/feat_nav.js` |
 | `www.gyan.dev` | `apps/convert/src/tools.rs` |
+| `www.howtogeek.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.imdb.com` | `apps/web/src/ui/feat_nav.js` |
 | `www.leboncoin.fr` | `apps/web/src/ui/feat_nav.js` |
+| `www.legitreviews.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.linkedin.com` | `apps/web/src/ui/feat_nav.js` |
+| `www.lttlabs.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.mojeek.com` | `apps/web/src/search.rs` |
 | `www.netflix.com` | `apps/web/src/ui/feat_nav.js` |
+| `www.notebookcheck.net` | `apps/boost/src/ui/slow_view.rs` |
+| `www.pcgameshardware.de` | `apps/boost/src/ui/slow_view.rs` |
 | `www.qwant.com` | `apps/web/src/search.rs` |
 | `www.reddit.com` | `apps/web/src/ui/feat_nav.js` |
 | `www.startpage.com` | `apps/web/src/search.rs` |
 | `www.tiktok.com` | `apps/web/src/ui/feat_nav.js` |
+| `www.tomshardware.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.twitch.tv` | `apps/web/src/ui/feat_nav.js` |
 | `www.youtube.com` | `apps/music/src/lyrics/timing.rs`, `apps/music/src/yt.rs`, `apps/web/src/ui/feat_nav.js` |
 | `www.zoho.com` | `crates/mail-core/src/providers.rs` |

@@ -248,6 +248,10 @@ pub fn setting_name(guid: &str) -> &'static str {
         guids::BOOST_MODE => tr("Processor boost mode"),
         guids::EPP => crate::i18n::tf("Energy performance preference", "Préférence performances / énergie"),
         guids::PARK_MIN => crate::i18n::tf("Core parking: minimum cores", "Parcage des cœurs : cœurs minimum"),
+        guids::PROC_MIN_1 | guids::PROC_MIN_2 => crate::i18n::tf("Minimum processor state (fast cores)", "État minimal du processeur (cœurs rapides)"),
+        guids::PROC_MAX_1 | guids::PROC_MAX_2 => crate::i18n::tf("Maximum processor state (fast cores)", "État maximal du processeur (cœurs rapides)"),
+        guids::EPP_1 | guids::EPP_2 => crate::i18n::tf("Energy performance preference (fast cores)", "Préférence performances / énergie (cœurs rapides)"),
+        guids::PARK_MIN_1 => crate::i18n::tf("Core parking: minimum cores (fast cores)", "Parcage des cœurs : cœurs minimum (cœurs rapides)"),
         _ => tr("Power setting"),
     }
 }
@@ -332,6 +336,11 @@ pub fn dx_put(s: &str, name: &str, val: Option<&str>) -> String {
         out.push_str(&format!("{name}={v};"));
     }
     out
+}
+
+/// A part this tweak got in a later version: missing on a PC where the tweak was applied before, though nothing undid it.
+fn added_later(op: &Op) -> bool {
+    matches!(op, Op::Reg { name: "WaitForIdleState", .. })
 }
 
 /// The key (see [`Before::key`]) of what an operation changes; a processor setting without its plan.
@@ -694,9 +703,27 @@ impl Engine {
     }
 
     /// A processor setting of the active plan, chosen on the Processor page (kept in the log as "cpu").
-    pub fn set_power(&mut self, setting: &str, ac: bool, val: u32) -> Res {
+    /// On a processor with several kinds of cores, for all of them: all or none.
+    pub fn set_power(&mut self, setting: &'static str, ac: bool, val: u32) -> Res {
         let plan = self.be.active_plan().ok_or_else(|| Fail::Other("no active power plan".into()))?;
-        self.set_power_on("cpu", &plan, setting, ac, val)
+        let mark = self.log.entries.len();
+        let mut done: Vec<(&'static str, u32)> = Vec::new();
+        for (i, s) in guids::for_classes(setting, self.be.core_classes()).into_iter().enumerate() {
+            let Some(cur) = self.be.power_get(&plan, guids::SUB_PROCESSOR, s, ac) else {
+                // (an older Windows doesn't know the faster cores' own setting: the first one is then for all)
+                if i == 0 { return Err(Fail::Missing) } else { continue }
+            };
+            if let Err(e) = self.set_power_on("cpu", &plan, s, ac, val) {
+                let back = done.iter().all(|(s, v)| self.be.power_set(&plan, guids::SUB_PROCESSOR, s, ac, *v).is_ok());
+                if back {
+                    self.log.entries.truncate(mark);
+                    let _ = self.save();
+                }
+                return Err(e);
+            }
+            done.push((s, cur));
+        }
+        Ok(())
     }
 
     /// The tweaks among `ids` that need administrator rights and are not on yet.
@@ -773,7 +800,7 @@ impl Engine {
         TWEAKS
             .iter()
             .filter(|t| self.log.entries.iter().any(|e| e.tweak == t.id) && self.available(t))
-            .filter(|t| t.ops.iter().any(|op| !self.op_done(op) && last(&op_key(op)).is_none_or(|e| e.tweak == t.id)))
+            .filter(|t| t.ops.iter().any(|op| !self.op_done(op) && last(&op_key(op)).map_or(!added_later(op), |e| e.tweak == t.id)))
             .map(|t| t.id)
             .collect()
     }
@@ -1182,8 +1209,9 @@ mod tests {
     fn plans_exclude_each_other_and_power_goes_to_the_new_plan() {
         let (mut e, fake) = engine(true);
         // ticked in the "wrong" order: the plan still comes first, and only the last plan ticked is used
-        let r = e.apply(&["battery_boost_efficient", "plan_ultimate", "plan_high"]);
-        assert_eq!(r.applied, vec!["plan_high", "battery_boost_efficient"]);
+        let r = e.apply(&["game_mode", "plan_ultimate", "plan_high"]);
+        assert_eq!(r.applied, vec!["plan_high"]);
+        e.set_power(guids::BOOST_MODE, false, 3).unwrap();
         let s = fake.snapshot();
         assert_eq!(s.active, guids::HIGH);
         assert_eq!(e.be.power_get(guids::HIGH, guids::SUB_PROCESSOR, guids::BOOST_MODE, false), Some(3));
@@ -1278,10 +1306,46 @@ mod tests {
         let (mut e, _fake) = engine(false);
         e.set_power(guids::PROC_MAX, true, 99).unwrap();
         e.set_power(guids::PROC_MAX, true, 80).unwrap();
-        assert_eq!(e.log.entries.len(), 1, "the first value is the one kept");
+        assert_eq!(e.log.entries.len(), 2, "one for each kind of core, and the first value is the one kept");
         assert_eq!(e.be.power_get(guids::BALANCED, guids::SUB_PROCESSOR, guids::PROC_MAX, true), Some(80));
         e.undo("cpu");
         assert_eq!(e.be.power_get(guids::BALANCED, guids::SUB_PROCESSOR, guids::PROC_MAX, true), Some(100));
+    }
+
+    /// A choice of the Processor page reaches the fast cores too, or no core at all.
+    #[test]
+    fn a_processor_choice_reaches_every_kind_of_core() {
+        let get = |e: &Engine, s: &str| e.be.power_get(guids::BALANCED, guids::SUB_PROCESSOR, s, true).unwrap();
+        let (mut e, fake) = engine(true);
+        e.set_power(guids::EPP, true, 80).unwrap();
+        assert_eq!((get(&e, guids::EPP), get(&e, guids::EPP_1)), (80, 80));
+        assert!(e.undo("cpu").is_empty());
+        assert_eq!((get(&e, guids::EPP), get(&e, guids::EPP_1)), (25, 25));
+        // refused for the fast cores: the others go back, even when an earlier choice is already in the log
+        e.set_power(guids::PARK_MIN, true, 50).unwrap();
+        fake.poke(|s| s.fail.push(format!("power {}|{}|ac", guids::BALANCED, guids::PARK_MIN_1)));
+        let n = e.log.entries.len();
+        assert!(e.set_power(guids::PARK_MIN, true, 100).is_err());
+        assert_eq!((get(&e, guids::PARK_MIN), get(&e, guids::PARK_MIN_1), e.log.entries.len()), (50, 50, n));
+        // one kind of core only: nothing else is written
+        let (mut e, fake) = engine(true);
+        fake.poke(|s| s.classes = 1);
+        e.set_power(guids::PARK_MIN, true, 100).unwrap();
+        assert_eq!((get(&e, guids::PARK_MIN), get(&e, guids::PARK_MIN_1)), (100, 0));
+    }
+
+    /// The startup delay applied by Plume Boost 2.0 has one value: the second is missing, but nothing undid it.
+    #[test]
+    fn a_part_added_later_is_not_said_undone() {
+        let (mut e, fake) = engine(true);
+        e.apply(&["startup_delay_off"]);
+        assert!(e.drifted().is_empty());
+        e.log.entries.retain(|x| !x.before.key().contains("waitforidlestate"));
+        fake.poke(|s| s.reg.retain(|k, _| !k.contains("waitforidlestate")));
+        assert_eq!(e.status(by_id("startup_delay_off").unwrap()), Status::Partly);
+        assert!(e.drifted().is_empty());
+        fake.poke(|s| s.reg.retain(|k, _| !k.contains("startupdelayinmsec")));
+        assert_eq!(e.drifted(), ["startup_delay_off"]);
     }
 
     #[test]
@@ -1292,7 +1356,7 @@ mod tests {
         {
             let mut e = Engine::new(fake.clone(), Some(dir.clone()));
             e.apply(&["transparency_off", "startup_delay_off"]);
-            assert_eq!(e.log.entries.len(), 2);
+            assert_eq!(e.log.entries.len(), 3);
         }
         let fake2 = Arc::new(Fake::open(dir.join("pc")));
         let mut e = Engine::new(fake2.clone(), Some(dir.clone()));
@@ -1395,10 +1459,11 @@ mod tests {
 
     #[test]
     fn unavailable_tweaks_are_not_applied() {
-        let state = State { admin: true, battery: false, ..State::default() };
+        let mut state = State { admin: true, ..State::default() };
+        state.templates.remove(guids::ULTIMATE);
         let fake = Arc::new(Fake::memory(state));
         let mut e = Engine::new(fake.clone(), None);
-        let t = by_id("battery_boost_efficient").unwrap();
+        let t = by_id("plan_ultimate").unwrap();
         assert_eq!(e.status(t), Status::Unavailable);
         assert_eq!(e.apply(&[t.id]).failed, vec![(t.id, Fail::Missing)]);
         assert!(fake.snapshot().writes.is_empty());

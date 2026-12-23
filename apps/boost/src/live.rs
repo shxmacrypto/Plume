@@ -320,11 +320,17 @@ pub fn plan(be: &Shared) -> (String, String) {
     (g, name)
 }
 
-/// The processor settings of a plan: (min, max, boost, EPP, parking) plugged in, then on battery.
-pub fn limits(be: &Shared, plan: &str) -> [[Option<u32>; 5]; 2] {
-    let read =
-        |ac: bool| [guids::PROC_MIN, guids::PROC_MAX, guids::BOOST_MODE, guids::EPP, guids::PARK_MIN].map(|s| be.power_get(plan, guids::SUB_PROCESSOR, s, ac));
-    [read(true), read(false)]
+/// [plugged in, on battery] × [min, max, boost, EPP, parking]: the value for each kind of core, the slowest first (none:
+/// unknown).
+pub type Limits = [[Vec<u32>; 5]; 2];
+
+/// The processor settings of a plan.
+pub fn limits(be: &Shared, plan: &str) -> Limits {
+    let classes = be.core_classes();
+    [true, false].map(|ac| {
+        [guids::PROC_MIN, guids::PROC_MAX, guids::BOOST_MODE, guids::EPP, guids::PARK_MIN]
+            .map(|s| guids::for_classes(s, classes).into_iter().filter_map(|s| be.power_get(plan, guids::SUB_PROCESSOR, s, ac)).collect())
+    })
 }
 
 pub struct Control {

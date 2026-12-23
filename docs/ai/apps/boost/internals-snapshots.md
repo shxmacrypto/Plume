@@ -23,7 +23,7 @@ Source: `src/snapshot.rs`, `src/regfile.rs`, `src/backup_link.rs`, `src/ui/flows
 | `snapshot.json` | `Manifest { time, why, detail, reg_values, plans, services, gpus, export_failures }` |
 | `README.txt` | English then French: what it holds, how to restore by hand (double-click the .reg; `powercfg /import`; services.msc) |
 
-`POWER_SETTINGS` = PROC_MIN, PROC_MAX, BOOST_MODE, EPP, PARK_MIN. `ATTRIB_SETTINGS` = BOOST_MODE, EPP, PARK_MIN.
+`POWER_SETTINGS` = PROC_MIN, PROC_MAX, BOOST_MODE, EPP, PARK_MIN, and those of the faster cores (`PROC_MIN_1`, `PROC_MIN_2`...: 12 in all). `ATTRIB_SETTINGS` = BOOST_MODE, EPP, PARK_MIN.
 
 ## Restoring (`plan`, `vet`, `apply`, `restore_now`)
 

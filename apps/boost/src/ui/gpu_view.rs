@@ -223,8 +223,8 @@ impl App {
                 "gpu-fps",
                 tf("No frame counter inside games", "Pas de compteur d'images dans les jeux"),
                 tf(
-                    "An on-screen FPS counter works by loading code into each game. Anti-cheat systems can flag that, and it can crash games. Plume Boost injects nothing: the monitor is its own window. Use the game's own counter, or the Game Bar's performance widget (Win+G).",
-                    "Un compteur d'images à l'écran fonctionne en chargeant du code dans chaque jeu. Les anti-triche peuvent le signaler, et cela peut faire planter des jeux. Plume Boost n'injecte rien : le moniteur est sa propre fenêtre. Utilisez le compteur du jeu, ou le widget Performances de la Game Bar (Win+G).",
+                    "Plume Boost has no FPS counter. Some load code into the game, and anti-cheat systems can flag that; others, like PresentMon, only read what Windows measures. The monitor injects nothing: it is its own window. To see your FPS, use the game's own counter, or the Game Bar's performance widget (Win+G).",
+                    "Plume Boost n'a pas de compteur d'images par seconde. Certains chargent du code dans le jeu, et les anti-triche peuvent le signaler ; d'autres, comme PresentMon, lisent seulement ce que Windows mesure. Le moniteur n'injecte rien : c'est sa propre fenêtre. Pour voir vos FPS, utilisez le compteur du jeu, ou le widget Performances de la Game Bar (Win+G).",
                 ),
             ),
             (

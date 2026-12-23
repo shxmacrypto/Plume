@@ -14,6 +14,7 @@ Read this when you need the start-up order, which thread owns what, how a change
 | `src/engine.rs` | `Engine`: apply, status, undo, undo log, allow-list |
 | `src/snapshot.rs`, `src/regfile.rs`, `src/backup_link.rs` | snapshots, .reg files, Plume Backup copy |
 | `src/gpu/` | graphics drivers, tuning model, profiles, crash guard, stability test |
+| `src/checkup.rs`, `src/checkup_read.rs` | "What slows this PC": `Facts` and `judge`; the Windows reads |
 | `src/live.rs` | live readings thread, wake-up delay |
 | `src/settings.rs` | `Settings`, data folder, `save_json` |
 | `src/i18n.rs` | `tr`, `tf`, `each`, `fill`; French table; other languages from `i18n_more` |
@@ -38,6 +39,7 @@ Read this when you need the start-up order, which thread owns what, how a change
 | UI (window) | `App`: settings, ticks, statuses, copies of the log, modal, draft | - |
 | live (`live::start`) | PDH query, NVML read handle; reads every second | `Sender::send` closure → `App::on_live` |
 | worker per change (`start_apply`, `run_undo`, `flows::work`) | locks `Arc<Mutex<Engine>>` for the change; takes the snapshot and Plume Backup copy first | `Sender::send` → sets `busy = None`, `on_protected`, `refresh`, modal or toast |
+| check (`App::check_now`) | `Backend::facts` (COM MTA, about 3 s) | `Sender::send` → `App.report` |
 | wake measure | one `measure_wake(400)` | `Sender::send` |
 | Plume Backup install | `backup_link::install` | `Sender::send` |
 | stress test | Direct3D 11 device; progress every ≥ 200 ms | `Sender::send` → `on_stress` |

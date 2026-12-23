@@ -26,7 +26,21 @@ use std::{
 };
 
 /// The processor settings saved for every plan.
-pub const POWER_SETTINGS: [&str; 5] = [guids::PROC_MIN, guids::PROC_MAX, guids::BOOST_MODE, guids::EPP, guids::PARK_MIN];
+pub const POWER_SETTINGS: [&str; 12] = [
+    guids::PROC_MIN,
+    guids::PROC_MAX,
+    guids::BOOST_MODE,
+    guids::EPP,
+    guids::PARK_MIN,
+    // the faster cores of a hybrid processor
+    guids::PROC_MIN_1,
+    guids::PROC_MIN_2,
+    guids::PROC_MAX_1,
+    guids::PROC_MAX_2,
+    guids::EPP_1,
+    guids::EPP_2,
+    guids::PARK_MIN_1,
+];
 /// The power settings whose visibility Plume Boost can change.
 pub const ATTRIB_SETTINGS: [&str; 3] = [guids::BOOST_MODE, guids::EPP, guids::PARK_MIN];
 pub const SERVICES: [&str; 2] = ["SysMain", "WSearch"];

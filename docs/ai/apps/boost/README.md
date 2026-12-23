@@ -2,7 +2,7 @@
 
 Read this first for Plume Boost: what it is, where each thing lives, which file of this folder to open next.
 
-Plume Boost (`plume-boost.exe`, crate `plume-boost`, folder `apps/boost`): Windows' own performance settings (15 tweaks), the active plan's processor settings, and graphics card tuning through each maker's driver; each change logged before it is made, undoable one by one or all at once, preceded by a snapshot copied with Plume Backup. Window mark `PlumeBoostWindow`; monitor `PlumeBoostMonitor`. Threads: UI, live readings (1 s), one worker per change, stress test, test socket. Nothing goes online.
+Plume Boost (`plume-boost.exe`, crate `plume-boost`, folder `apps/boost`): Windows' own performance settings (14 tweaks), the active plan's processor settings, and graphics card tuning through each maker's driver; each change logged before it is made, undoable one by one or all at once, preceded by a snapshot copied with Plume Backup. Window mark `PlumeBoostWindow`; monitor `PlumeBoostMonitor`. Threads: UI, live readings (1 s), one worker per change, stress test, test socket. Nothing goes online.
 
 ## To change X, open Y
 
@@ -14,6 +14,7 @@ Plume Boost (`plume-boost.exe`, crate `plume-boost`, folder `apps/boost`): Windo
 | registry, plans, services, restore point access | `src/backend/real.rs` `Real` | [architecture.md](architecture.md) |
 | snapshots, .reg, Plume Backup | `src/snapshot.rs`, `src/regfile.rs`, `src/backup_link.rs` | [internals-snapshots.md](internals-snapshots.md) |
 | graphics cards, try/keep, guard, profiles | `src/gpu/`, `src/ui/flows.rs` | [internals-gpu.md](internals-gpu.md) |
+| "What slows this PC": what is judged, what is read, its texts | `src/checkup.rs` `judge`, `src/checkup_read.rs` `read`, `src/ui/slow_view.rs` `words` | [internals-checkup.md](internals-checkup.md) |
 | live numbers, wake-up delay | `src/live.rs` | [internals-live.md](internals-live.md) |
 | what the tweak switches mean | `src/ui/switches.rs` `Switches` | [features.md](features.md) |
 | a page, dialog, control | `src/ui/*_view.rs`, `src/ui/paint.rs`, `src/ui/mod.rs` | [ui.md](ui.md), [features.md](features.md) |
@@ -30,7 +31,7 @@ Plume Boost (`plume-boost.exe`, crate `plume-boost`, folder `apps/boost`): Windo
 - [ui.md](ui.md): hits, dialogs, keys, scrolling, monitor window.
 - [data.md](data.md): files, settings keys and defaults, system state touched.
 - [interfaces.md](interfaces.md): command line, child programs, env vars, test commands.
-- [internals-undo.md](internals-undo.md), [internals-snapshots.md](internals-snapshots.md), [internals-gpu.md](internals-gpu.md), [internals-live.md](internals-live.md).
+- [internals-undo.md](internals-undo.md), [internals-snapshots.md](internals-snapshots.md), [internals-gpu.md](internals-gpu.md), [internals-live.md](internals-live.md), [internals-checkup.md](internals-checkup.md).
 - [recipes.md](recipes.md), [tests.md](tests.md), [traps.md](traps.md).
 
 ## Five worst traps

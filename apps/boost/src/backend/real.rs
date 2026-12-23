@@ -268,6 +268,11 @@ impl Backend for Real {
         unsafe { GetSystemPowerStatus(&mut s).is_ok() && s.BatteryFlag != 128 && s.BatteryFlag != 255 }
     }
 
+    fn core_classes(&self) -> usize {
+        static CLASSES: OnceLock<usize> = OnceLock::new();
+        *CLASSES.get_or_init(core_classes)
+    }
+
     fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val> {
         read_value(hive, path, name)
     }
@@ -561,6 +566,15 @@ impl Backend for Real {
         static MEMORY: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
         crate::slower::read(*MEMORY.get_or_init(crate::slower::memory))
     }
+    fn facts(&self) -> crate::checkup::Facts {
+        // "The speed of processor … is being limited by system firmware": Windows writes one for each logical
+        // processor, so those of the same minute count once
+        let q = "*[System[Provider[@Name='Microsoft-Windows-Kernel-Processor-Power'] and (EventID=37) and TimeCreated[timediff(@SystemTime) <= 604800000]]]";
+        let mut times = system_events(q, true, 2000);
+        times.sort_unstable();
+        times.dedup_by(|b, a| *b < *a + 60);
+        crate::checkup::Facts { firmware_limits: Some(times.len() as u32), ..crate::checkup_read::read() }
+    }
     fn boot_id(&self) -> u32 {
         // KUSER_SHARED_DATA.BootId (ntddk.h): a page every process can read, at the same address in every Windows 10
         // and 11
@@ -581,6 +595,33 @@ impl Backend for Real {
             iso_utc(to)
         );
         system_events(&q, false, 100).len() as u32
+    }
+}
+
+/// The kinds of cores of this processor (Windows gives each core an efficiency class; the fastest have the highest).
+fn core_classes() -> usize {
+    use windows::Win32::System::SystemInformation::{GetLogicalProcessorInformationEx, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX};
+    let mut len = 0u32;
+    unsafe {
+        let _ = GetLogicalProcessorInformationEx(RelationProcessorCore, None, &mut len);
+        // (8 bytes aligned, as the structure asks)
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        if len == 0 || GetLogicalProcessorInformationEx(RelationProcessorCore, Some(buf.as_mut_ptr() as *mut _), &mut len).is_err() {
+            return 1;
+        }
+        let bytes = std::slice::from_raw_parts(buf.as_ptr() as *const u8, len as usize);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut at = 0;
+        // each record: its relation, its size, then the core (its flags, its efficiency class)
+        while at + 10 <= bytes.len() {
+            let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize;
+            if size < 10 || size > size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>().max(4096) {
+                break;
+            }
+            seen.insert(bytes[at + 9]);
+            at += size;
+        }
+        seen.len().max(1)
     }
 }
 

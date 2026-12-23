@@ -13,65 +13,67 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 140: FakeGpu::fn unstable(&self) -> bool
 145: FakeGpu::fn telemetry(&self, load: f64, t: f64) -> Telemetry — Readings that follow the settings: more clock with an offset, more heat and power under load.
 181: pub struct State
-225: State::fn default() -> Self
-308: pub fn rkey(hive: Hive, path: &str, name: &str) -> String
-313: pub fn kkey(hive: Hive, path: &str) -> String — A registry key as the imaginary PC names it: "HKCU\path" (path in lowercase).
-318: fn add_key(keys: &mut BTreeSet<String>, k: &str) — The key `k` ("HKCU\a\b") and every key above it ("HKCU\a"), as Windows makes them for a value.
-329: fn pkey(plan: &str, setting: &str, ac: bool) -> String
-333: pub struct Fake
-340: Fake::pub fn open(dir: PathBuf) -> Fake — The imaginary PC saved in `dir` (a new one when the folder has none).
-361: Fake::pub fn memory(state: State) -> Fake — An imaginary PC that is never saved (unit tests).
-366: Fake::pub fn snapshot(&self) -> State
-371: Fake::pub fn poke(&self, f: impl FnOnce(&mut State)) — Changes the imaginary PC directly (tests: a driver reset, a restart…).
-377: Fake::pub fn set_admin(&self, on: bool) — Gives or takes administrator rights (what "Restart as administrator" does in test mode).
-381: Fake::fn save(&self)
-395: Fake::fn change(&self, needs_admin: bool, what: String, f: impl FnOnce(&mut State) -> Res) -> Res
-416: Fake::fn gpu_index(s: &State, card: &str) -> Option<usize>
-422: Fake::fn is_test(&self) -> bool
-425: Fake::fn is_admin(&self) -> bool
-428: Fake::fn has_battery(&self) -> bool
-432: Fake::fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>
-439: Fake::fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>
-442: Fake::fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res
-453: Fake::fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res
-460: Fake::fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>
-466: Fake::fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>
-485: Fake::fn plans(&self) -> Vec<Plan>
-488: Fake::fn active_plan(&self) -> Option<String>
-491: Fake::fn set_active_plan(&self, guid: &str) -> Res
-501: Fake::fn plan_name(&self, guid: &str) -> Option<String>
-506: Fake::fn duplicate_plan(&self, source: &str, to: &str) -> Res
-517: Fake::fn delete_plan(&self, guid: &str) -> Res
-528: Fake::fn power_get(&self, plan: &str, _sub: &str, setting: &str, ac: bool) -> Option<u32>
-531: Fake::fn power_set(&self, plan: &str, _sub: &str, setting: &str, ac: bool, v: u32) -> Res
-543: Fake::fn service_start(&self, name: &str) -> Option<u32>
-546: Fake::fn set_service_start(&self, name: &str, start: u32) -> Res
-557: Fake::fn grant_admin_for_test(&self) -> bool
-562: Fake::fn test_event(&self, what: &str) -> bool
-588: Fake::fn restore_point(&self, desc: &str) -> Res
-598: Fake::fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>
-604: Fake::fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res
-608: Fake::fn power_export(&self, plan: &str, file: &Path) -> Res
-619: Fake::fn power_import(&self, plan: &str, file: &Path) -> Res
-632: Fake::fn power_attrib(&self, _sub: &str, setting: &str) -> Option<u32>
-635: Fake::fn set_power_attrib(&self, _sub: &str, setting: &str, attrib: u32) -> Res
-645: Fake::fn gpus(&self) -> Vec<Card>
-648: Fake::fn gpu_telemetry(&self, card: &str) -> Option<Telemetry>
-653: Fake::fn gpu_get(&self, card: &str) -> Option<Tuning>
-657: Fake::fn gpu_set(&self, card: &str, t: &Tuning) -> Res
-696: Fake::fn gpu_waiver(&self, card: &str) -> Res
-704: Fake::fn gpu_stress(&self, card: &str, secs: f64, stop: &AtomicBool, progress: StressProgress) -> StressResult
-752: Fake::fn boot_time(&self) -> u64
-755: Fake::fn clean_shutdown_time(&self) -> u64
-758: Fake::fn boot_id(&self) -> u32
-761: Fake::fn uptime(&self) -> u64
-765: Fake::fn last_alive(&self, _before: u64) -> u64
-768: Fake::fn rates(&self) -> crate::slower::Rates
-771: Fake::fn driver_resets(&self, from: u64, to: u64) -> u32
-777: struct Loads(Mutex<BTreeMap<String, f64>>); — The load each imaginary card is under (1 during its stability test), shared in this process.
-780: Loads::fn set(&self, card: &str, v: f64)
-783: Loads::fn get(&self, card: &str) -> f64
-788: static LOADS: Loads = Loads(Mutex::new(BTreeMap::new()));
+229: State::fn default() -> Self
+324: pub fn rkey(hive: Hive, path: &str, name: &str) -> String
+329: pub fn kkey(hive: Hive, path: &str) -> String — A registry key as the imaginary PC names it: "HKCU\path" (path in lowercase).
+334: fn add_key(keys: &mut BTreeSet<String>, k: &str) — The key `k` ("HKCU\a\b") and every key above it ("HKCU\a"), as Windows makes them for a value.
+345: fn pkey(plan: &str, setting: &str, ac: bool) -> String
+349: pub struct Fake
+356: Fake::pub fn open(dir: PathBuf) -> Fake — The imaginary PC saved in `dir` (a new one when the folder has none).
+377: Fake::pub fn memory(state: State) -> Fake — An imaginary PC that is never saved (unit tests).
+382: Fake::pub fn snapshot(&self) -> State
+387: Fake::pub fn poke(&self, f: impl FnOnce(&mut State)) — Changes the imaginary PC directly (tests: a driver reset, a restart…).
+393: Fake::pub fn set_admin(&self, on: bool) — Gives or takes administrator rights (what "Restart as administrator" does in test mode).
+397: Fake::fn save(&self)
+411: Fake::fn change(&self, needs_admin: bool, what: String, f: impl FnOnce(&mut State) -> Res) -> Res
+432: Fake::fn gpu_index(s: &State, card: &str) -> Option<usize>
+438: Fake::fn is_test(&self) -> bool
+441: Fake::fn is_admin(&self) -> bool
+444: Fake::fn has_battery(&self) -> bool
+448: Fake::fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>
+455: Fake::fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>
+458: Fake::fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res
+469: Fake::fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res
+476: Fake::fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>
+482: Fake::fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>
+501: Fake::fn plans(&self) -> Vec<Plan>
+504: Fake::fn active_plan(&self) -> Option<String>
+507: Fake::fn set_active_plan(&self, guid: &str) -> Res
+517: Fake::fn plan_name(&self, guid: &str) -> Option<String>
+522: Fake::fn duplicate_plan(&self, source: &str, to: &str) -> Res
+533: Fake::fn delete_plan(&self, guid: &str) -> Res
+544: Fake::fn power_get(&self, plan: &str, _sub: &str, setting: &str, ac: bool) -> Option<u32>
+547: Fake::fn power_set(&self, plan: &str, _sub: &str, setting: &str, ac: bool, v: u32) -> Res
+559: Fake::fn service_start(&self, name: &str) -> Option<u32>
+562: Fake::fn set_service_start(&self, name: &str, start: u32) -> Res
+573: Fake::fn grant_admin_for_test(&self) -> bool
+578: Fake::fn test_event(&self, what: &str) -> bool
+616: Fake::fn restore_point(&self, desc: &str) -> Res
+626: Fake::fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>
+632: Fake::fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res
+636: Fake::fn power_export(&self, plan: &str, file: &Path) -> Res
+647: Fake::fn power_import(&self, plan: &str, file: &Path) -> Res
+660: Fake::fn power_attrib(&self, _sub: &str, setting: &str) -> Option<u32>
+663: Fake::fn set_power_attrib(&self, _sub: &str, setting: &str, attrib: u32) -> Res
+673: Fake::fn gpus(&self) -> Vec<Card>
+676: Fake::fn gpu_telemetry(&self, card: &str) -> Option<Telemetry>
+681: Fake::fn gpu_get(&self, card: &str) -> Option<Tuning>
+685: Fake::fn gpu_set(&self, card: &str, t: &Tuning) -> Res
+724: Fake::fn gpu_waiver(&self, card: &str) -> Res
+732: Fake::fn gpu_stress(&self, card: &str, secs: f64, stop: &AtomicBool, progress: StressProgress) -> StressResult
+780: Fake::fn boot_time(&self) -> u64
+783: Fake::fn clean_shutdown_time(&self) -> u64
+786: Fake::fn boot_id(&self) -> u32
+789: Fake::fn uptime(&self) -> u64
+793: Fake::fn last_alive(&self, _before: u64) -> u64
+796: Fake::fn rates(&self) -> crate::slower::Rates
+799: Fake::fn core_classes(&self) -> usize
+802: Fake::fn facts(&self) -> crate::checkup::Facts
+805: Fake::fn driver_resets(&self, from: u64, to: u64) -> u32
+811: struct Loads(Mutex<BTreeMap<String, f64>>); — The load each imaginary card is under (1 during its stability test), shared in this process.
+814: Loads::fn set(&self, card: &str, v: f64)
+817: Loads::fn get(&self, card: &str) -> f64
+822: static LOADS: Loads = Loads(Mutex::new(BTreeMap::new()));
 
 ## apps/boost/src/backend/mod.rs
 17: pub enum Hive — The two registry roots Plume Boost touches.
@@ -83,56 +85,58 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 79: pub enum Fail — Why a change did not happen.
 89: Fail::pub fn text(&self) -> String
 98: pub type Res<T = ()> = Result<T, Fail>;
-125: pub struct Raw — A registry value as Windows stores it: its type (REG_SZ 1, REG_EXPAND_SZ 2, REG_BINARY 3, REG_DWORD 4, REG_MULTI_SZ 7, REG_QWORD 1
-132: Raw::pub fn from_val(name: &str, v: &Val) -> Raw
-142: Raw::pub fn to_val(&self) -> Option<Val> — The value as Plume Boost's own types, when it is one of them.
-156: pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run"; — The Run value that applies a graphics profile when Windows starts.
-157: pub const RUN_NAME: &str = "PlumeBoostGpu";
-160: pub trait Backend: Send + Sync — Access to the PC (or to the imaginary one).
-162: Backend::fn is_test(&self) -> bool; — True for the imaginary PC of the tests.
-164: Backend::fn is_admin(&self) -> bool; — Plume Boost runs with administrator rights.
-166: Backend::fn has_battery(&self) -> bool; — The PC has a battery (a laptop).
-168: Backend::fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>;
-171: Backend::fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>; — A value exactly as stored (type and bytes, never expanded), for the undo log.
-172: Backend::fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res;
-174: Backend::fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res; — Removes a value (absent already counts as done).
-177: Backend::fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>; — The key exists.
-180: Backend::fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>; — Deletes the key when it holds no value and no key.
-183: Backend::fn plans(&self) -> Vec<Plan>; — The plans the user can choose.
-184: Backend::fn active_plan(&self) -> Option<String>;
-185: Backend::fn set_active_plan(&self, guid: &str) -> Res;
-187: Backend::fn plan_name(&self, guid: &str) -> Option<String>; — The name of a plan or of a hidden template (None: unknown on this PC).
-189: Backend::fn duplicate_plan(&self, source: &str, to: &str) -> Res; — Copies a plan or a hidden template into a new plan whose GUID is `to`.
-190: Backend::fn delete_plan(&self, guid: &str) -> Res;
-192: Backend::fn power_get(&self, plan: &str, sub: &str, setting: &str, ac: bool) -> Option<u32>; — A processor setting of a plan, plugged in (`ac`) or on battery.
-194: Backend::fn power_set(&self, plan: &str, sub: &str, setting: &str, ac: bool, v: u32) -> Res; — Writes a setting;
-197: Backend::fn service_start(&self, name: &str) -> Option<u32>; — A service's start type: 2 automatic, 3 manual, 4 disabled.
-198: Backend::fn set_service_start(&self, name: &str, start: u32) -> Res;
-201: Backend::fn restore_point(&self, desc: &str) -> Res; — A System Restore point named `desc`.
-206: Backend::fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>; — Every value of a registry key (not its subkeys);
-208: Backend::fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res; — Writes a value of any type (a snapshot being restored).
-210: Backend::fn power_export(&self, plan: &str, file: &std::path::Path) -> Res; — `powercfg /export <file> <plan>`: the whole plan in Windows' own format.
-212: Backend::fn power_import(&self, plan: &str, file: &std::path::Path) -> Res; — `powercfg /import <file> <plan>`: brings back a plan that was deleted.
-214: Backend::fn power_attrib(&self, sub: &str, setting: &str) -> Option<u32>; — A power setting's attributes (1: hidden from Windows' advanced power options).
-216: Backend::fn set_power_attrib(&self, sub: &str, setting: &str, attrib: u32) -> Res; — Shows (0) or hides (1) a power setting in Windows' advanced power options.
-221: Backend::fn gpus(&self) -> Vec<crate::gpu::Card>; — The graphics cards and what can be changed on each (read once, then kept).
-222: Backend::fn gpu_telemetry(&self, card: &str) -> Option<crate::gpu::Telemetry>;
-224: Backend::fn gpu_get(&self, card: &str) -> Option<crate::gpu::Tuning>; — What the card is set to now.
-226: Backend::fn gpu_set(&self, card: &str, t: &crate::gpu::Tuning) -> Res; — Sets the card (values already inside its ranges: the engine clamps them).
-228: Backend::fn gpu_reset(&self, card: &str) -> Res — Back to the card's stock settings (AMD: the driver's own reset to factory settings).
-233: Backend::fn gpu_waiver(&self, _card: &str) -> Res — Intel's overclocking waiver, accepted by the user in Plume Boost.
-237: Backend::fn gpu_stress(&self, card: &str, secs: f64, stop: &std::sync::atomic::AtomicBool, progress: crate::gpu::StressProgress) -> crate::gpu::Stress — A stability test: a Direct3D 11 compute load for `secs`, checked for wrong results and driver resets.
-242: Backend::fn rates(&self) -> crate::slower::Rates; — The rates of the screens and of the memory, now and at best (reads only).
-247: Backend::fn boot_time(&self) -> u64; — When Windows started (seconds since 1970).
-249: Backend::fn clean_shutdown_time(&self) -> u64; — When Windows last shut down properly (seconds since 1970).
-251: Backend::fn boot_id(&self) -> u32; — The number Windows gives to its start (another one: the PC restarted, whatever its clock says).
-253: Backend::fn uptime(&self) -> u64; — Seconds since Windows started: a clock nobody can set.
-255: Backend::fn last_alive(&self, before: u64) -> u64; — The last sign of life before `before`: when the last event of Windows' System log was written.
-257: Backend::fn driver_resets(&self, from: u64, to: u64) -> u32; — Graphics driver resets (TDR, "Display driver stopped responding and has recovered") in this time.
-262: Backend::fn test_event(&self, _what: &str) -> bool — Test builds: things that happen to the imaginary PC ("reset": a driver reset now;
-268: Backend::fn grant_admin_for_test(&self) -> bool — The imaginary PC's stand-in for "Restart as administrator": it gets the rights and says so.
-273: pub type Shared = Arc<dyn Backend>;
-277: pub fn choose() -> (Shared, Option<std::path::PathBuf>) — The backend this run uses: the imaginary PC when PLUME_BOOST_FAKE is set, and always in a test build.
+147: pub struct Raw — A registry value as Windows stores it: its type (REG_SZ 1, REG_EXPAND_SZ 2, REG_BINARY 3, REG_DWORD 4, REG_MULTI_SZ 7, REG_QWORD 1
+154: Raw::pub fn from_val(name: &str, v: &Val) -> Raw
+164: Raw::pub fn to_val(&self) -> Option<Val> — The value as Plume Boost's own types, when it is one of them.
+178: pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run"; — The Run value that applies a graphics profile when Windows starts.
+179: pub const RUN_NAME: &str = "PlumeBoostGpu";
+182: pub trait Backend: Send + Sync — Access to the PC (or to the imaginary one).
+184: Backend::fn is_test(&self) -> bool; — True for the imaginary PC of the tests.
+186: Backend::fn is_admin(&self) -> bool; — Plume Boost runs with administrator rights.
+188: Backend::fn has_battery(&self) -> bool; — The PC has a battery (a laptop).
+190: Backend::fn core_classes(&self) -> usize; — How many kinds of cores the processor has: 1, or 2 and 3 on hybrid ones (P-cores and E-cores).
+192: Backend::fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>;
+195: Backend::fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>; — A value exactly as stored (type and bytes, never expanded), for the undo log.
+196: Backend::fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res;
+198: Backend::fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res; — Removes a value (absent already counts as done).
+201: Backend::fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>; — The key exists.
+204: Backend::fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>; — Deletes the key when it holds no value and no key.
+207: Backend::fn plans(&self) -> Vec<Plan>; — The plans the user can choose.
+208: Backend::fn active_plan(&self) -> Option<String>;
+209: Backend::fn set_active_plan(&self, guid: &str) -> Res;
+211: Backend::fn plan_name(&self, guid: &str) -> Option<String>; — The name of a plan or of a hidden template (None: unknown on this PC).
+213: Backend::fn duplicate_plan(&self, source: &str, to: &str) -> Res; — Copies a plan or a hidden template into a new plan whose GUID is `to`.
+214: Backend::fn delete_plan(&self, guid: &str) -> Res;
+216: Backend::fn power_get(&self, plan: &str, sub: &str, setting: &str, ac: bool) -> Option<u32>; — A processor setting of a plan, plugged in (`ac`) or on battery.
+218: Backend::fn power_set(&self, plan: &str, sub: &str, setting: &str, ac: bool, v: u32) -> Res; — Writes a setting;
+221: Backend::fn service_start(&self, name: &str) -> Option<u32>; — A service's start type: 2 automatic, 3 manual, 4 disabled.
+222: Backend::fn set_service_start(&self, name: &str, start: u32) -> Res;
+225: Backend::fn restore_point(&self, desc: &str) -> Res; — A System Restore point named `desc`.
+230: Backend::fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>; — Every value of a registry key (not its subkeys);
+232: Backend::fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res; — Writes a value of any type (a snapshot being restored).
+234: Backend::fn power_export(&self, plan: &str, file: &std::path::Path) -> Res; — `powercfg /export <file> <plan>`: the whole plan in Windows' own format.
+236: Backend::fn power_import(&self, plan: &str, file: &std::path::Path) -> Res; — `powercfg /import <file> <plan>`: brings back a plan that was deleted.
+238: Backend::fn power_attrib(&self, sub: &str, setting: &str) -> Option<u32>; — A power setting's attributes (1: hidden from Windows' advanced power options).
+240: Backend::fn set_power_attrib(&self, sub: &str, setting: &str, attrib: u32) -> Res; — Shows (0) or hides (1) a power setting in Windows' advanced power options.
+245: Backend::fn gpus(&self) -> Vec<crate::gpu::Card>; — The graphics cards and what can be changed on each (read once, then kept).
+246: Backend::fn gpu_telemetry(&self, card: &str) -> Option<crate::gpu::Telemetry>;
+248: Backend::fn gpu_get(&self, card: &str) -> Option<crate::gpu::Tuning>; — What the card is set to now.
+250: Backend::fn gpu_set(&self, card: &str, t: &crate::gpu::Tuning) -> Res; — Sets the card (values already inside its ranges: the engine clamps them).
+252: Backend::fn gpu_reset(&self, card: &str) -> Res — Back to the card's stock settings (AMD: the driver's own reset to factory settings).
+257: Backend::fn gpu_waiver(&self, _card: &str) -> Res — Intel's overclocking waiver, accepted by the user in Plume Boost.
+261: Backend::fn gpu_stress(&self, card: &str, secs: f64, stop: &std::sync::atomic::AtomicBool, progress: crate::gpu::StressProgress) -> crate::gpu::Stress — A stability test: a Direct3D 11 compute load for `secs`, checked for wrong results and driver resets.
+266: Backend::fn rates(&self) -> crate::slower::Rates; — The rates of the screens and of the memory, now and at best (reads only).
+269: Backend::fn facts(&self) -> crate::checkup::Facts; — What "What slows this PC" looks at, but for the rates, the plan and the battery ([`crate::checkup::look`] adds them).
+274: Backend::fn boot_time(&self) -> u64; — When Windows started (seconds since 1970).
+276: Backend::fn clean_shutdown_time(&self) -> u64; — When Windows last shut down properly (seconds since 1970).
+278: Backend::fn boot_id(&self) -> u32; — The number Windows gives to its start (another one: the PC restarted, whatever its clock says).
+280: Backend::fn uptime(&self) -> u64; — Seconds since Windows started: a clock nobody can set.
+282: Backend::fn last_alive(&self, before: u64) -> u64; — The last sign of life before `before`: when the last event of Windows' System log was written.
+284: Backend::fn driver_resets(&self, from: u64, to: u64) -> u32; — Graphics driver resets (TDR, "Display driver stopped responding and has recovered") in this time.
+289: Backend::fn test_event(&self, _what: &str) -> bool — Test builds: things that happen to the imaginary PC ("reset": a driver reset now;
+295: Backend::fn grant_admin_for_test(&self) -> bool — The imaginary PC's stand-in for "Restart as administrator": it gets the rights and says so.
+300: pub type Shared = Arc<dyn Backend>;
+304: pub fn choose() -> (Shared, Option<std::path::PathBuf>) — The backend this run uses: the imaginary PC when PLUME_BOOST_FAKE is set, and always in a test build.
 
 ## apps/boost/src/backend/real.rs
 34: pub struct Real
@@ -155,53 +159,56 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 260: Real::fn is_test(&self) -> bool
 263: Real::fn is_admin(&self) -> bool
 266: Real::fn has_battery(&self) -> bool
-271: Real::fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>
-274: Real::fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>
-277: Real::fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res
-293: Real::fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res
-300: Real::fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>
-315: Real::fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>
-339: Real::fn plans(&self) -> Vec<Plan>
-353: Real::fn active_plan(&self) -> Option<String>
-364: Real::fn set_active_plan(&self, guid: &str) -> Res
-369: Real::fn plan_name(&self, guid: &str) -> Option<String>
-384: Real::fn duplicate_plan(&self, source: &str, to: &str) -> Res
-392: Real::fn delete_plan(&self, guid: &str) -> Res
-397: Real::fn power_get(&self, plan: &str, sub: &str, setting: &str, ac: bool) -> Option<u32>
-409: Real::fn power_set(&self, plan: &str, sub: &str, setting: &str, ac: bool, v: u32) -> Res
-426: Real::fn service_start(&self, name: &str) -> Option<u32>
-432: Real::fn set_service_start(&self, name: &str, start: u32) -> Res
-463: Real::fn restore_point(&self, desc: &str) -> Res
-491: Real::fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>
-494: Real::fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res
-504: Real::fn power_export(&self, plan: &str, file: &std::path::Path) -> Res
-508: Real::fn power_import(&self, plan: &str, file: &std::path::Path) -> Res
-512: Real::fn power_attrib(&self, sub: &str, setting: &str) -> Option<u32>
-516: Real::fn set_power_attrib(&self, sub: &str, setting: &str, attrib: u32) -> Res
-522: Real::fn gpus(&self) -> Vec<Card>
-525: Real::fn gpu_telemetry(&self, card: &str) -> Option<Telemetry>
-528: Real::fn gpu_get(&self, card: &str) -> Option<Tuning>
-531: Real::fn gpu_set(&self, card: &str, t: &Tuning) -> Res
-535: Real::fn gpu_reset(&self, card: &str) -> Res
-539: Real::fn gpu_waiver(&self, card: &str) -> Res
-543: Real::fn gpu_stress(&self, card: &str, secs: f64, stop: &AtomicBool, progress: StressProgress) -> StressResult
-550: Real::fn boot_time(&self) -> u64
-554: Real::fn clean_shutdown_time(&self) -> u64
-560: Real::fn rates(&self) -> crate::slower::Rates
-564: Real::fn boot_id(&self) -> u32
-569: Real::fn uptime(&self) -> u64
-572: Real::fn last_alive(&self, before: u64) -> u64
-577: Real::fn driver_resets(&self, from: u64, to: u64) -> u32
-589: fn system_events(query: &str, newest_first: bool, max: usize) -> Vec<u64> — When the events of Windows' System log that match were written (seconds since 1970;
-625: pub struct Gpus — The graphics drivers, loaded the first time a card is asked about, and the cards found.
-630: fn load_gpus() -> Gpus
-661: fn dxgi_cards() -> Vec<(String, Vendor, bool)> — The graphics cards Windows lists (DXGI): name, maker, integrated (little dedicated memory).
-688: Real::fn with_gpus<R>(&self, f: impl FnOnce(&Gpus) -> R) -> R
-694: Real::fn with_driver<R>(&self, card: &str, f: impl FnOnce(&dyn Driver) -> Option<R>) -> Option<R>
-698: Real::fn reg_values_impl(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>
-736: fn powercfg(args: &[&std::ffi::OsStr]) -> Res
-750: pub fn iso_utc(t: u64) -> String — Seconds since 1970 as "2026-11-11T10:00:00.000Z" (the event log's time format).
-767: pub fn filetime_to_unix(ft: u64) -> u64
+271: Real::fn core_classes(&self) -> usize
+276: Real::fn reg_get(&self, hive: Hive, path: &str, name: &str) -> Option<Val>
+279: Real::fn reg_get_raw(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Raw>>
+282: Real::fn reg_set(&self, hive: Hive, path: &str, name: &str, v: &Val) -> Res
+298: Real::fn reg_del(&self, hive: Hive, path: &str, name: &str) -> Res
+305: Real::fn reg_key_exists(&self, hive: Hive, path: &str) -> Res<bool>
+320: Real::fn reg_del_key_if_empty(&self, hive: Hive, path: &str) -> Res<bool>
+344: Real::fn plans(&self) -> Vec<Plan>
+358: Real::fn active_plan(&self) -> Option<String>
+369: Real::fn set_active_plan(&self, guid: &str) -> Res
+374: Real::fn plan_name(&self, guid: &str) -> Option<String>
+389: Real::fn duplicate_plan(&self, source: &str, to: &str) -> Res
+397: Real::fn delete_plan(&self, guid: &str) -> Res
+402: Real::fn power_get(&self, plan: &str, sub: &str, setting: &str, ac: bool) -> Option<u32>
+414: Real::fn power_set(&self, plan: &str, sub: &str, setting: &str, ac: bool, v: u32) -> Res
+431: Real::fn service_start(&self, name: &str) -> Option<u32>
+437: Real::fn set_service_start(&self, name: &str, start: u32) -> Res
+468: Real::fn restore_point(&self, desc: &str) -> Res
+496: Real::fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>
+499: Real::fn reg_set_raw(&self, hive: Hive, path: &str, v: &Raw) -> Res
+509: Real::fn power_export(&self, plan: &str, file: &std::path::Path) -> Res
+513: Real::fn power_import(&self, plan: &str, file: &std::path::Path) -> Res
+517: Real::fn power_attrib(&self, sub: &str, setting: &str) -> Option<u32>
+521: Real::fn set_power_attrib(&self, sub: &str, setting: &str, attrib: u32) -> Res
+527: Real::fn gpus(&self) -> Vec<Card>
+530: Real::fn gpu_telemetry(&self, card: &str) -> Option<Telemetry>
+533: Real::fn gpu_get(&self, card: &str) -> Option<Tuning>
+536: Real::fn gpu_set(&self, card: &str, t: &Tuning) -> Res
+540: Real::fn gpu_reset(&self, card: &str) -> Res
+544: Real::fn gpu_waiver(&self, card: &str) -> Res
+548: Real::fn gpu_stress(&self, card: &str, secs: f64, stop: &AtomicBool, progress: StressProgress) -> StressResult
+555: Real::fn boot_time(&self) -> u64
+559: Real::fn clean_shutdown_time(&self) -> u64
+565: Real::fn rates(&self) -> crate::slower::Rates
+569: Real::fn facts(&self) -> crate::checkup::Facts
+578: Real::fn boot_id(&self) -> u32
+583: Real::fn uptime(&self) -> u64
+586: Real::fn last_alive(&self, before: u64) -> u64
+591: Real::fn driver_resets(&self, from: u64, to: u64) -> u32
+602: fn core_classes() -> usize — The kinds of cores of this processor (Windows gives each core an efficiency class;
+630: fn system_events(query: &str, newest_first: bool, max: usize) -> Vec<u64> — When the events of Windows' System log that match were written (seconds since 1970;
+666: pub struct Gpus — The graphics drivers, loaded the first time a card is asked about, and the cards found.
+671: fn load_gpus() -> Gpus
+702: fn dxgi_cards() -> Vec<(String, Vendor, bool)> — The graphics cards Windows lists (DXGI): name, maker, integrated (little dedicated memory).
+729: Real::fn with_gpus<R>(&self, f: impl FnOnce(&Gpus) -> R) -> R
+735: Real::fn with_driver<R>(&self, card: &str, f: impl FnOnce(&dyn Driver) -> Option<R>) -> Option<R>
+739: Real::fn reg_values_impl(&self, hive: Hive, path: &str) -> Option<Vec<Raw>>
+777: fn powercfg(args: &[&std::ffi::OsStr]) -> Res
+791: pub fn iso_utc(t: u64) -> String — Seconds since 1970 as "2026-11-11T10:00:00.000Z" (the event log's time format).
+808: pub fn filetime_to_unix(ft: u64) -> u64
 
 ## apps/boost/src/backup_link.rs
 17: pub const PLAN: &str = "Plume Boost settings";
@@ -216,6 +223,48 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 96: pub enum Outcome — How keeping the copy went.
 107: pub fn sync(limit: Duration) -> Outcome — Makes sure the plan exists, then backs up the snapshots now (waits up to `limit`).
 124: pub fn install() -> Result<(), String> — `PlumeSetup.exe --install backup`, waited for.
+
+## apps/boost/src/checkup.rs
+16: pub struct Sticks — Memory modules in slots (not soldered).
+26: pub struct Hog — A program and what it takes of the whole processor, %.
+33: pub struct Facts
+75: Facts::pub fn good() -> Facts — An imaginary PC where everything was read and nothing is wrong.
+97: Facts::pub fn bad() -> Facts — An imaginary laptop that has everything against it.
+123: pub fn look(be: &Shared) -> Facts — Everything the page needs from this PC: what [`Backend::facts`] reads, the rates, and the active plan.
+135: pub enum Brake — Something that slows the PC, or that is worth knowing.
+162: pub enum Check — What was looked at (one line each when all is well, or when it could not be read).
+180: pub struct Report
+188: const HOG_PCT: f32 = 15.0; — A program that takes this much of the whole processor for some seconds is said.
+189: const MEMORY_PCT: f32 = 90.0;
+190: const FREE_PCT: f32 = 5.0;
+192: const LIMIT_PCT: f32 = 95.0; — Below this "% Performance Limit", or from this many slowdowns by the firmware in a week.
+193: const LIMIT_TIMES: u32 = 3;
+195: const DRAIN_MW: u32 = 2000; — A battery that gives less than this while plugged in is only being looked after by the PC.
+197: const DEFENDER: [&str; 2] = ["Windows Defender", "Microsoft Defender"];
+200: pub fn maker_app(maker: &str) -> Option<&'static str> — The app of the maker of a laptop where its performance mode is chosen.
+224: pub fn judge(f: &Facts) -> Report — What the facts say: the brakes by order of what they usually cost.
+311: pub fn sticks_of(tables: &[u8]) -> Option<Sticks> — Memory modules, from the firmware's tables.
+
+## apps/boost/src/checkup_read.rs
+25: pub fn read() -> Facts — Everything but what the plan, the rates and the event log say (`Real::facts` adds them).
+53: fn system_drive() -> String — The disk of Windows: "C:".
+61: fn process_times() -> Option<HashMap<u32, (String, u64)>> — The processor time each program used so far (100 ns), by process number: SystemProcessInformation, which tells it for every proces
+101: const RECORDERS: [(&str, &str); 4] =
+106: fn watch(time: Duration) -> (Option<Vec<Hog>>, Option<Vec<String>>, Option<f32>) — Watches the processor for a while: the programs that use it most (without the one in front, nor Plume Boost), the recording progra
+164: fn memory() -> Option<(f32, f32)> — Memory in use, and memory promised out of what can be, %.
+174: fn power() -> (Option<bool>, Option<u32>) — Plugged in, and what the battery gives all the same.
+192: struct Adapter
+201: fn adapters() -> Option<Vec<Adapter>>
+240: fn made_for_bar(ids: (u32, u32)) -> bool — The graphics cards whose memory the processor can see whole when the PC's firmware allows it: GeForce RTX 30 and later, Radeon RX 
+250: fn graphics() -> (Option<String>, Option<Vec<bool>>, Option<Vec<(String, bool)>>) — The dedicated card next to an integrated one;
+267: fn screens() -> Option<Vec<((u32, i32), bool)>> — The screens in use: the card each is wired to, and whether it is the screen of a laptop.
+294: fn window_of(ids: (u32, u32)) -> Option<u64> — The largest window of memory Windows gave to a graphics card (its resources, as Device Manager shows them).
+349: fn free_pct() -> Option<f32>
+356: fn is_ssd() -> Option<bool> — The disk of Windows has no moving arm.
+386: fn encrypted() -> Option<bool> — BitLocker or device encryption on the disk of Windows, as Explorer knows it.
+403: fn antivirus() -> Option<Vec<String>> — The antiviruses that are on, as Windows Security lists them.
+420: fn integrity() -> Option<bool> — Memory integrity runs (SystemCodeIntegrityInformation, HVCI_KMCI_ENABLED).
+428: fn cables() -> Option<Vec<(String, u32)>> — The network cables that carry 100 Mb/s or less.
 
 ## apps/boost/src/engine.rs
 14: const DX_PATH: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
@@ -239,62 +288,63 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 203: Before::pub fn trusted(&self) -> bool — Whether Plume Boost itself could have written this entry (see [`managed_reg`]).
 236: UndoLog::pub fn take_untrusted(&mut self) -> Vec<Entry> — Takes out the entries Plume Boost never writes;
 243: pub fn setting_name(guid: &str) -> &'static str
-255: pub fn start_name(s: u32) -> &'static str
-266: pub struct Entry
-276: pub struct UndoLog
-283: pub enum Status
-294: pub struct Report — What a batch did.
-301: pub fn now() -> u64
-305: pub fn now_f64() -> f64
-310: pub fn dx_get(s: &str, name: &str) -> Option<String> — The `name=value;` pairs of the DirectX settings string.
-315: pub fn dx_put(s: &str, name: &str, val: Option<&str>) -> String — The string with `name` set to `val` (or removed when None), other pairs kept in their order.
-338: fn op_key(op: &Op) -> String — The key (see [`Before::key`]) of what an operation changes;
-349: fn power_key(key: &str) -> Option<&str> — "power|<plan>|<setting>|<ac>" without its plan.
-353: pub struct Engine
-370: pub const NO_WAIVER: &str = "waiver"; — The error when an Intel card is changed before its waiver was accepted.
-373: const SAVE_FAILED: (&str, &str) = ( — When the old value could not be saved (English, French).
-379: const HALF: (&str, &str) = ( — A change was refused half-way and what it had already done could not be put back (English, French).
-385: fn new_guid() -> String — A new GUID for a power plan, written to the undo list before the plan is made.
-392: fn card_model(id: &str) -> Option<(&str, &str)> — The maker and the model of a card's id ("nvidia-1-rtx4070" → "nvidia", "rtx4070"): the number between them is the slot, which chan
-398: fn keep_aside(f: &std::path::Path) -> Option<PathBuf> — Renames `f` to a free "undo.bad.json" ("undo.bad (2).json"…) next to it.
-412: Engine::pub fn new(be: Shared, dir: Option<PathBuf>) -> Engine — The engine with the log saved in `dir` (None: kept in memory only, for unit tests).
-438: Engine::fn save(&self) -> Res — Writes the log (to a temporary file, then in place).
-455: Engine::fn dx_string(&self) -> String
-464: Engine::fn old_reg(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Val>> — A registry value as the undo log keeps it: exactly its type and bytes (see [`Val::exact`]), None only when it doesn't exist.
-470: Engine::fn missing_key(&self, hive: Hive, path: &str) -> Res<Option<String>> — The highest key of `path` that doesn't exist (writing a value there creates it and the keys below), None when `path` exists.
-486: Engine::fn remove_made_keys(&self, hive: Hive, path: &str, made: &str) -> Res — After a value that didn't exist was deleted again: the keys the change made (`made`, the highest), from `path` up, each one only w
-496: Engine::fn plan_is_active(&self, src: &str) -> bool — The plan `src` is active (the GUID itself, or Plume Boost's copy of a hidden template, found by name).
-509: Engine::fn find_plan(&self, src: &str) -> Option<String> — An existing plan that is `src` or a copy of it.
-518: Engine::pub fn available(&self, t: &Tweak) -> bool
-527: Engine::fn op_done(&self, op: &Op) -> bool
-540: Engine::pub fn status(&self, t: &Tweak) -> Status
-558: Engine::fn record(&mut self, tweak: &str, before: Before) -> Res<bool> — Logs the value a setting had and saves the log (before the setting changes).
-578: Engine::fn change_logged(&mut self, tweak: &str, before: Before, change: impl FnOnce(&Shared) -> Res) -> Res<bool> — Saves the old value first (see [`Engine::record`]), then makes the change.
-596: Engine::fn is_still(&self, b: &Before) -> bool — The setting is now what the entry says it was.
-615: Engine::fn card_now(&self, id: &str) -> Option<crate::gpu::Card> — The card an entry speaks of: itself, or the only one of the same maker and model (it was moved to another slot).
-625: Engine::fn apply_op(&mut self, tweak: &str, op: &Op) -> Res
-685: Engine::fn set_power_on(&mut self, tweak: &str, plan: &str, setting: &str, ac: bool, val: u32) -> Res
-697: Engine::pub fn set_power(&mut self, setting: &str, ac: bool, val: u32) -> Res — A processor setting of the active plan, chosen on the Processor page (kept in the log as "cpu").
-703: Engine::pub fn admin_needed(&self, ids: &[&str]) -> Vec<&'static str> — The tweaks among `ids` that need administrator rights and are not on yet.
-709: Engine::pub fn apply(&mut self, ids: &[&str]) -> Report — Applies the ticked tweaks: power plans first (other power settings then go to the new plan), skipping those already on or unavaila
-757: Engine::fn put_back_from(&mut self, mark: usize) — Puts back the newest entries, down to `mark`.
-769: Engine::pub fn drifted(&self) -> Vec<&'static str> — The tweaks Plume Boost turned on and that are not in place any more: Windows (an update) or another program changed them.
-782: Engine::pub fn made_plans(&self) -> Vec<String> — The power plans Plume Boost made (they are deleted when the change that made them is undone).
-787: Engine::fn restore(&self, b: &Before) -> Res<Option<String>> — Puts one entry back.
-873: Engine::fn take_entry(&mut self, i: usize) — Takes entry `i` out of the log.
-887: Engine::fn settle(&mut self, j: usize, older: &Before) -> Res — Entry `j` could not be put back, then an older entry of the same setting (`older`) was: the setting is as it was before Plume Boos
-904: Engine::pub fn undo(&mut self, tweak: &str) -> Vec<Fail> — Undoes one tweak (or "cpu").
-949: Engine::pub fn undo_all(&mut self) -> Vec<(String, Fail)> — Undoes every change, newest first.
-996: Engine::pub fn undo_needs_admin(&self) -> bool — The log holds changes that only an administrator can put back.
-1005: Engine::pub fn set_gpu(&mut self, card: &str, t: &crate::gpu::Tuning) -> Res<(crate::gpu::Tuning, bool)> — Sets a graphics card, every value brought inside the ranges its driver reports.
-1020: Engine::pub fn reset_gpu(&mut self, card: &str) -> Res<crate::gpu::Tuning> — Back to the card's stock settings (logged like any change).
-1027: Engine::pub fn revert_gpu(&mut self, card: &str, prev: &crate::gpu::Tuning, logged: bool) -> Res — Undoes a try: the card gets `prev` back, and the log entry the try added (if any) goes.
-1040: Engine::pub fn forget_cards_put_back(&mut self) — The crash guard put a card back: when it has the settings of before Plume Boost again, nothing is left to undo.
-1050: Engine::pub fn set_attrib(&mut self, setting: &str, attrib: u32) -> Res — Shows (0) or hides (1) a power setting in Windows' advanced power options;
-1060: Engine::pub fn set_reg(&mut self, tweak: &str, hive: Hive, path: &str, name: &str, v: Option<Val>) -> Res — Sets (Some) or removes (None) a registry value, logged under `tweak` (the sign-in value of "gpu_signin").
-1074: Engine::pub fn replace_log(&mut self, mut log: UndoLog) — The log of a snapshot that was restored completely replaces this one (the PC is as it was then).
-1080: Engine::pub fn restore_point(&mut self) -> Res
-1091: UndoLog::pub fn changed(&self) -> Vec<String> — The tweaks that have entries in the log, newest first.
+259: pub fn start_name(s: u32) -> &'static str
+270: pub struct Entry
+280: pub struct UndoLog
+287: pub enum Status
+298: pub struct Report — What a batch did.
+305: pub fn now() -> u64
+309: pub fn now_f64() -> f64
+314: pub fn dx_get(s: &str, name: &str) -> Option<String> — The `name=value;` pairs of the DirectX settings string.
+319: pub fn dx_put(s: &str, name: &str, val: Option<&str>) -> String — The string with `name` set to `val` (or removed when None), other pairs kept in their order.
+342: fn added_later(op: &Op) -> bool — A part this tweak got in a later version: missing on a PC where the tweak was applied before, though nothing undid it.
+347: fn op_key(op: &Op) -> String — The key (see [`Before::key`]) of what an operation changes;
+358: fn power_key(key: &str) -> Option<&str> — "power|<plan>|<setting>|<ac>" without its plan.
+362: pub struct Engine
+379: pub const NO_WAIVER: &str = "waiver"; — The error when an Intel card is changed before its waiver was accepted.
+382: const SAVE_FAILED: (&str, &str) = ( — When the old value could not be saved (English, French).
+388: const HALF: (&str, &str) = ( — A change was refused half-way and what it had already done could not be put back (English, French).
+394: fn new_guid() -> String — A new GUID for a power plan, written to the undo list before the plan is made.
+401: fn card_model(id: &str) -> Option<(&str, &str)> — The maker and the model of a card's id ("nvidia-1-rtx4070" → "nvidia", "rtx4070"): the number between them is the slot, which chan
+407: fn keep_aside(f: &std::path::Path) -> Option<PathBuf> — Renames `f` to a free "undo.bad.json" ("undo.bad (2).json"…) next to it.
+421: Engine::pub fn new(be: Shared, dir: Option<PathBuf>) -> Engine — The engine with the log saved in `dir` (None: kept in memory only, for unit tests).
+447: Engine::fn save(&self) -> Res — Writes the log (to a temporary file, then in place).
+464: Engine::fn dx_string(&self) -> String
+473: Engine::fn old_reg(&self, hive: Hive, path: &str, name: &str) -> Res<Option<Val>> — A registry value as the undo log keeps it: exactly its type and bytes (see [`Val::exact`]), None only when it doesn't exist.
+479: Engine::fn missing_key(&self, hive: Hive, path: &str) -> Res<Option<String>> — The highest key of `path` that doesn't exist (writing a value there creates it and the keys below), None when `path` exists.
+495: Engine::fn remove_made_keys(&self, hive: Hive, path: &str, made: &str) -> Res — After a value that didn't exist was deleted again: the keys the change made (`made`, the highest), from `path` up, each one only w
+505: Engine::fn plan_is_active(&self, src: &str) -> bool — The plan `src` is active (the GUID itself, or Plume Boost's copy of a hidden template, found by name).
+518: Engine::fn find_plan(&self, src: &str) -> Option<String> — An existing plan that is `src` or a copy of it.
+527: Engine::pub fn available(&self, t: &Tweak) -> bool
+536: Engine::fn op_done(&self, op: &Op) -> bool
+549: Engine::pub fn status(&self, t: &Tweak) -> Status
+567: Engine::fn record(&mut self, tweak: &str, before: Before) -> Res<bool> — Logs the value a setting had and saves the log (before the setting changes).
+587: Engine::fn change_logged(&mut self, tweak: &str, before: Before, change: impl FnOnce(&Shared) -> Res) -> Res<bool> — Saves the old value first (see [`Engine::record`]), then makes the change.
+605: Engine::fn is_still(&self, b: &Before) -> bool — The setting is now what the entry says it was.
+624: Engine::fn card_now(&self, id: &str) -> Option<crate::gpu::Card> — The card an entry speaks of: itself, or the only one of the same maker and model (it was moved to another slot).
+634: Engine::fn apply_op(&mut self, tweak: &str, op: &Op) -> Res
+694: Engine::fn set_power_on(&mut self, tweak: &str, plan: &str, setting: &str, ac: bool, val: u32) -> Res
+707: Engine::pub fn set_power(&mut self, setting: &'static str, ac: bool, val: u32) -> Res — A processor setting of the active plan, chosen on the Processor page (kept in the log as "cpu").
+730: Engine::pub fn admin_needed(&self, ids: &[&str]) -> Vec<&'static str> — The tweaks among `ids` that need administrator rights and are not on yet.
+736: Engine::pub fn apply(&mut self, ids: &[&str]) -> Report — Applies the ticked tweaks: power plans first (other power settings then go to the new plan), skipping those already on or unavaila
+784: Engine::fn put_back_from(&mut self, mark: usize) — Puts back the newest entries, down to `mark`.
+796: Engine::pub fn drifted(&self) -> Vec<&'static str> — The tweaks Plume Boost turned on and that are not in place any more: Windows (an update) or another program changed them.
+809: Engine::pub fn made_plans(&self) -> Vec<String> — The power plans Plume Boost made (they are deleted when the change that made them is undone).
+814: Engine::fn restore(&self, b: &Before) -> Res<Option<String>> — Puts one entry back.
+900: Engine::fn take_entry(&mut self, i: usize) — Takes entry `i` out of the log.
+914: Engine::fn settle(&mut self, j: usize, older: &Before) -> Res — Entry `j` could not be put back, then an older entry of the same setting (`older`) was: the setting is as it was before Plume Boos
+931: Engine::pub fn undo(&mut self, tweak: &str) -> Vec<Fail> — Undoes one tweak (or "cpu").
+976: Engine::pub fn undo_all(&mut self) -> Vec<(String, Fail)> — Undoes every change, newest first.
+1023: Engine::pub fn undo_needs_admin(&self) -> bool — The log holds changes that only an administrator can put back.
+1032: Engine::pub fn set_gpu(&mut self, card: &str, t: &crate::gpu::Tuning) -> Res<(crate::gpu::Tuning, bool)> — Sets a graphics card, every value brought inside the ranges its driver reports.
+1047: Engine::pub fn reset_gpu(&mut self, card: &str) -> Res<crate::gpu::Tuning> — Back to the card's stock settings (logged like any change).
+1054: Engine::pub fn revert_gpu(&mut self, card: &str, prev: &crate::gpu::Tuning, logged: bool) -> Res — Undoes a try: the card gets `prev` back, and the log entry the try added (if any) goes.
+1067: Engine::pub fn forget_cards_put_back(&mut self) — The crash guard put a card back: when it has the settings of before Plume Boost again, nothing is left to undo.
+1077: Engine::pub fn set_attrib(&mut self, setting: &str, attrib: u32) -> Res — Shows (0) or hides (1) a power setting in Windows' advanced power options;
+1087: Engine::pub fn set_reg(&mut self, tweak: &str, hive: Hive, path: &str, name: &str, v: Option<Val>) -> Res — Sets (Some) or removes (None) a registry value, logged under `tweak` (the sign-in value of "gpu_signin").
+1101: Engine::pub fn replace_log(&mut self, mut log: UndoLog) — The log of a snapshot that was restored completely replaces this one (the PC is as it was then).
+1107: Engine::pub fn restore_point(&mut self) -> Res
+1118: UndoLog::pub fn changed(&self) -> Vec<String> — The tweaks that have entries in the log, newest first.
 
 ## apps/boost/src/gpu/amd.rs
 20: type Obj = *mut c_void;
@@ -584,19 +634,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 304: Pdh::fn load(&self) -> Option<f32> — Processor load since the last reading, %.
 310: pub fn cpu_now() -> Option<f32> — The processor's clock now, MHz: two readings half a second apart (PDH needs two to compute a rate).
 317: pub fn plan(be: &Shared) -> (String, String) — The active plan and its name.
-324: pub fn limits(be: &Shared, plan: &str) -> [[Option<u32>; 5]; 2] — The processor settings of a plan: (min, max, boost, EPP, parking) plugged in, then on battery.
-330: pub struct Control
-337: pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control> — Reads the numbers once a second on its own thread and hands them to `deliver`.
+325: pub type Limits = [[Vec<u32>; 5]; 2]; — [plugged in, on battery] × [min, max, boost, EPP, parking]: the value for each kind of core, the slowest first (none: unknown).
+328: pub fn limits(be: &Shared, plan: &str) -> Limits — The processor settings of a plan.
+336: pub struct Control
+343: pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control> — Reads the numbers once a second on its own thread and hands them to `deliver`.
 
 ## apps/boost/src/main.rs
-51: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-boost-256.png");
-52: const MARK: &str = "PlumeBoostWindow";
-56: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-62: pub fn run_elevated(owner: Option<HWND>, args: &str, wait: bool) -> Option<u32> — Starts Plume Boost again as administrator: Windows shows its UAC prompt and the user decides.
-97: fn elevated_args(args: &str, sid: Option<&str>) -> String — The arguments of the copy started as administrator: `args`, and the account it works for (this one), so that the rights of another
-105: fn user_arg(args: &[String]) -> Option<&str> — The value of `--user`, when given.
-110: fn undo_all_headless(be: backend::Shared) -> i32 — `--undo-all`: 0 when everything was put back (or nothing had been changed), 1 otherwise.
-136: fn main()
+53: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-boost-256.png");
+54: const MARK: &str = "PlumeBoostWindow";
+58: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+64: pub fn run_elevated(owner: Option<HWND>, args: &str, wait: bool) -> Option<u32> — Starts Plume Boost again as administrator: Windows shows its UAC prompt and the user decides.
+99: fn elevated_args(args: &str, sid: Option<&str>) -> String — The arguments of the copy started as administrator: `args`, and the account it works for (this one), so that the rights of another
+107: fn user_arg(args: &[String]) -> Option<&str> — The value of `--user`, when given.
+112: fn undo_all_headless(be: backend::Shared) -> i32 — `--undo-all`: 0 when everything was put back (or nothing had been changed), 1 otherwise.
+138: fn main()
 
 ## apps/boost/src/regfile.rs
 8: pub enum Line
@@ -630,45 +681,49 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 33: Rates::pub fn slow_memory(&self) -> Option<(u32, u32)> — The memory, when it runs clearly under what it announces.
 37: Rates::pub fn any(&self) -> bool
 44: pub fn memory_of(tables: &[u8]) -> Option<(u32, u32)> — The memory's speed now and the one it announces, from the PC's firmware tables (SMBIOS, "Memory Device", type 17).
-82: pub fn read(memory: Option<(u32, u32)>) -> Rates — This PC's (reads only).
-122: pub fn memory() -> Option<(u32, u32)> — The memory's two speeds on this PC (they change only with a restart: read once).
+67: pub fn structures(tables: &[u8]) -> Vec<&[u8]> — The structures of the firmware tables, each without its texts, up to the one that says it is the end.
+71: fn walk(tables: &[u8]) -> Vec<(&[u8], &[u8])>
+94: pub fn maker_of(tables: &[u8]) -> String — Who made the PC ("System Information", type 1: its first text).
+104: pub fn read(memory: Option<(u32, u32)>) -> Rates — This PC's (reads only).
+144: pub fn memory() -> Option<(u32, u32)> — The memory's two speeds on this PC (they change only with a restart: read once).
+149: pub fn tables() -> Option<Vec<u8>> — The tables this PC's firmware leaves for Windows (SMBIOS).
 
 ## apps/boost/src/snapshot.rs
-29: pub const POWER_SETTINGS: [&str; 5] — The processor settings saved for every plan.
-31: pub const ATTRIB_SETTINGS: [&str; 3] = [guids::BOOST_MODE, guids::EPP, guids::PARK_MIN]; — The power settings whose visibility Plume Boost can change.
-32: pub const SERVICES: [&str; 2] = ["SysMain", "WSearch"];
-34: pub const KEEP: usize = 60; — Snapshots kept on this PC (Plume Backup keeps its own copies).
-37: pub enum Why
-46: Why::pub fn text(self) -> &'static str
-59: pub struct Manifest
-73: pub struct PlanSave
-83: pub struct PowerSave
-90: pub struct GpuSave
-96: pub fn root() -> PathBuf
-101: pub fn stamp() -> String — "2026-11-11 14-30-05" in local time.
-107: pub fn managed_values() -> Vec<(Hive, String, Vec<String>)> — Every registry value Plume Boost can change, grouped by key.
-122: fn write_json<T: Serialize>(p: &Path, v: &T) -> std::io::Result<()>
-126: fn read_json<T: for<'a> Deserialize<'a>>(p: &Path) -> Option<T>
-131: pub fn take(be: &Shared, why: Why, detail: &str) -> std::io::Result<PathBuf> — Takes a snapshot now.
-135: pub fn take_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Result<PathBuf>
-216: fn readme(m: &Manifest, name: &str) -> String
-273: fn prune(root: &Path, new: &Path) — Only the newest KEEP snapshots stay on this PC, and always the one just made (`new`: the clock may have been set back since the ot
-281: pub fn list() -> Vec<(PathBuf, Manifest)> — The snapshots, newest first.
-285: pub fn list_in(root: &Path) -> Vec<(PathBuf, Manifest)>
-299: pub enum Change — One difference between a snapshot and the PC now.
-344: Change::pub fn needs_admin(&self) -> bool
-347: Change::pub fn describe(&self) -> String
-377: fn same_value(now: Option<&Raw>, want: &Raw) -> bool
-386: pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, String> — What restoring this snapshot would change on the PC now (nothing is changed).
-459: fn vet(c: Change) -> Change — The change itself when Plume Boost could have saved it, [`Change::Refused`] otherwise (see [`crate::engine::managed_reg`]).
-492: pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> — Makes the changes;
-529: pub fn saved_log(dir: &Path) -> crate::engine::UndoLog — The undo log saved in a snapshot.
+29: pub const POWER_SETTINGS: [&str; 12] = [ — The processor settings saved for every plan.
+45: pub const ATTRIB_SETTINGS: [&str; 3] = [guids::BOOST_MODE, guids::EPP, guids::PARK_MIN]; — The power settings whose visibility Plume Boost can change.
+46: pub const SERVICES: [&str; 2] = ["SysMain", "WSearch"];
+48: pub const KEEP: usize = 60; — Snapshots kept on this PC (Plume Backup keeps its own copies).
+51: pub enum Why
+60: Why::pub fn text(self) -> &'static str
+73: pub struct Manifest
+87: pub struct PlanSave
+97: pub struct PowerSave
+104: pub struct GpuSave
+110: pub fn root() -> PathBuf
+115: pub fn stamp() -> String — "2026-11-11 14-30-05" in local time.
+121: pub fn managed_values() -> Vec<(Hive, String, Vec<String>)> — Every registry value Plume Boost can change, grouped by key.
+136: fn write_json<T: Serialize>(p: &Path, v: &T) -> std::io::Result<()>
+140: fn read_json<T: for<'a> Deserialize<'a>>(p: &Path) -> Option<T>
+145: pub fn take(be: &Shared, why: Why, detail: &str) -> std::io::Result<PathBuf> — Takes a snapshot now.
+149: pub fn take_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Result<PathBuf>
+230: fn readme(m: &Manifest, name: &str) -> String
+287: fn prune(root: &Path, new: &Path) — Only the newest KEEP snapshots stay on this PC, and always the one just made (`new`: the clock may have been set back since the ot
+295: pub fn list() -> Vec<(PathBuf, Manifest)> — The snapshots, newest first.
+299: pub fn list_in(root: &Path) -> Vec<(PathBuf, Manifest)>
+313: pub enum Change — One difference between a snapshot and the PC now.
+358: Change::pub fn needs_admin(&self) -> bool
+361: Change::pub fn describe(&self) -> String
+391: fn same_value(now: Option<&Raw>, want: &Raw) -> bool
+400: pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, String> — What restoring this snapshot would change on the PC now (nothing is changed).
+473: fn vet(c: Change) -> Change — The change itself when Plume Boost could have saved it, [`Change::Refused`] otherwise (see [`crate::engine::managed_reg`]).
+506: pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> — Makes the changes;
+543: pub fn saved_log(dir: &Path) -> crate::engine::UndoLog — The undo log saved in a snapshot.
 
 ## apps/boost/src/test_hook.rs
-30: pub fn start(win: Window)
-53: fn click(app: &mut App, want: &str, cx: &mut plume_ui::Cx) -> Value
-67: fn run(sender: &Sender, line: &str) -> String
-145: fn state(app: &mut App) -> Value
+31: pub fn start(win: Window)
+54: fn click(app: &mut App, want: &str, cx: &mut plume_ui::Cx) -> Value
+68: fn run(sender: &Sender, line: &str) -> String
+146: fn state(app: &mut App) -> Value
 
 ## apps/boost/src/tweaks.rs
 10: pub struct L — A text in English and French.
@@ -688,18 +743,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 151: Tweak::pub fn needs_admin(&self) -> bool
 156: const ADV: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 158: pub static TWEAKS: &[Tweak] = &[
-685: pub fn by_id(id: &str) -> Option<&'static Tweak>
-690: pub fn any_by_id(id: &str) -> Option<&'static Tweak> — A tweak of now or of an earlier version (titles in the Changes page).
-696: pub static RETIRED: &[Tweak] = &[ — Tweaks earlier versions offered and that were taken out after the audit of version 1.2 (see NO_EFFECT): kept only so an undo log t
-773: pub static NO_EFFECT: &[(L, L)] = &[ — Popular "optimizations" Plume Boost doesn't offer, and why: none has a measurable effect on a current Windows, and some do harm.
-833: pub fn registry_values() -> Vec<(Hive, String, String)> — Every registry value the tweaks (current and retired), the DirectX string and the sign-in value can change.
-851: pub enum Profile
-858: Profile::pub const ALL: [Profile; 3] = [Profile::Gaming, Profile::Balanced, Profile::Battery];
-859: Profile::pub fn key(self) -> &'static str
-866: Profile::pub fn title(self) -> L
-873: Profile::pub fn line(self) -> L
-881: Profile::pub fn ids(self) -> &'static [&'static str] — The tweaks it ticks, in order of preference (the first available plan of the list is used).
-889: Profile::pub fn ticks(self, available: impl Fn(&str) -> bool) -> Vec<&'static str> — The ticks of this profile on a PC where `available` tells what exists: only one plan, the first available.
+664: pub fn by_id(id: &str) -> Option<&'static Tweak>
+669: pub fn any_by_id(id: &str) -> Option<&'static Tweak> — A tweak of now or of an earlier version (titles in the Changes page).
+675: pub static RETIRED: &[Tweak] = &[ — Tweaks earlier versions offered and that were taken out, after the audit of version 1.2 or since (see NO_EFFECT): kept only so an 
+782: pub static NO_EFFECT: &[(L, L)] = &[ — Popular "optimizations" Plume Boost doesn't offer, and why: none has a measurable effect on a current Windows, and some do harm.
+849: pub fn registry_values() -> Vec<(Hive, String, String)> — Every registry value the tweaks (current and retired), the DirectX string and the sign-in value can change.
+867: pub enum Profile
+874: Profile::pub const ALL: [Profile; 3] = [Profile::Gaming, Profile::Balanced, Profile::Battery];
+875: Profile::pub fn key(self) -> &'static str
+882: Profile::pub fn title(self) -> L
+889: Profile::pub fn line(self) -> L
+897: Profile::pub fn ids(self) -> &'static [&'static str] — The tweaks it ticks, in order of preference (the first available plan of the list is used).
+905: Profile::pub fn ticks(self, available: impl Fn(&str) -> bool) -> Vec<&'static str> — The ticks of this profile on a PC where `available` tells what exists: only one plan, the first available.
 
 ## apps/boost/src/ui/changes_view.rs
 16: const ROW: f32 = 58.0;
@@ -710,7 +765,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/boost/src/ui/cpu_view.rs
 21: fn setting_text(setting: &str) -> (&'static str, &'static str) — A setting's name and what it does (with its evidence).
 61: fn choice_label(setting: &str, v: u32) -> String
-77: App::pub fn paint_cpu(&mut self, c: &mut Canvas, page: Rect)
+76: App::pub fn paint_cpu(&mut self, c: &mut Canvas, page: Rect)
 
 ## apps/boost/src/ui/draw.rs
 16: pub fn png(wic: &IWICImagingFactory, bytes: &[u8]) -> Option<IWICBitmapSource> — A PNG (the app's logo) as a picture source.
@@ -789,73 +844,73 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 426: App::fn stepper(&mut self, c: &mut Canvas, r: Rect, value: &str, name: &str, less: Hit, more: Hit) — − value +
 
 ## apps/boost/src/ui/mod.rs
-40: const TOAST: usize = 2;
-43: pub enum Page
-53: Page::pub fn key(self) -> &'static str
-63: Page::pub fn from_key(k: &str) -> Page
-76: pub enum Hit
-147: pub enum Why — Why administrator rights are asked for.
-157: pub enum Modal
-205: pub struct Snap — Numbers taken just before and just after a batch.
-213: fn take_snap(be: &Shared) -> Snap
-220: pub struct Pal — The colours: plume-ui's theme (the same as every Plume app) with Plume Boost's accent, the cyan of its icon.
-237: pub const ACCENT_DARK: u32 = 0x22d3ee; — Plume Boost's icon colour, a little lighter in dark mode and deeper in light mode.
-238: pub const ACCENT_LIGHT: u32 = 0x0891b2;
-241: Pal::pub fn new(dark: bool) -> Pal
-262: pub struct App
-334: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-339: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool, be: Shared) -> App
-418: App::pub fn note(&mut self, s: impl Into<String>)
-425: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-434: App::pub fn refresh(&mut self) — Reads the tweaks' state, the log and the plan's limits again (skipped while a batch holds the engine).
-447: App::pub fn status_of(&self, id: &str) -> Status
-451: App::pub fn available(&self, id: &str) -> bool
-456: App::fn switches<'a>(&'a self, ours: &'a [String]) -> switches::Switches<'a> — What the switches of the Tweaks page say now.
-459: App::pub fn to_apply(&self) -> Vec<&'static str>
-462: App::pub fn to_put_back(&self) -> Vec<&'static str>
-465: App::pub fn will_be_on(&self, i: usize) -> bool
-470: App::pub fn profile_on(&self, p: Profile) -> (usize, usize) — How many of a profile's tweaks are on now, and how many it has on this PC.
-475: App::fn on_live(&mut self, l: Live, cx: &mut Cx)
-535: App::pub fn set_theme(&mut self)
-545: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-554: App::pub fn go(&mut self, p: Page, cx: &mut Cx)
-569: App::pub fn scroll(&self) -> f32
-573: App::pub fn set_scroll(&mut self, v: f32)
-580: App::fn profile_ticks(&self, p: Profile) -> Vec<&'static str>
-584: App::fn match_profile(&mut self)
-598: App::pub fn choose_profile(&mut self, p: Profile, cx: &mut Cx)
-607: App::pub fn tick(&mut self, i: usize, cx: &mut Cx) — The switch of TWEAKS[i]: on or off at the next Apply.
-627: App::pub fn discard(&mut self, cx: &mut Cx) — Drops the changes waiting for Apply: every switch shows the PC as it is.
-637: App::pub fn ask_apply(&mut self, cx: &mut Cx)
-646: App::fn apply_again(&mut self, cx: &mut Cx) — "Apply again" on what Windows or another program undid.
-652: App::fn ask(&mut self, ids: Vec<&'static str>, offs: Vec<&'static str>, cx: &mut Cx)
-667: App::fn confirm_ok(&mut self, cx: &mut Cx)
-678: App::pub fn start_apply(&mut self, ids: Vec<&'static str>, offs: Vec<&'static str>, restore: bool, cx: &mut Cx)
-741: App::pub fn ask_undo_all(&mut self, cx: &mut Cx)
-749: App::fn undo_all_ok(&mut self, cx: &mut Cx)
-759: App::pub fn undo_tweak(&mut self, i: usize, cx: &mut Cx)
-771: App::pub fn run_undo(&mut self, id: Option<String>, cx: &mut Cx) — Undoes one tweak, or everything (None: after a snapshot), on another thread.
-824: App::pub fn changed(&self) -> Vec<String> — The tweaks with changes in the log, newest first.
-831: App::pub fn set_limit(&mut self, setting: &'static str, ac: bool, val: u32, cx: &mut Cx) — A processor limit chosen on the Processor page: applied at once to the active plan, logged as "cpu".
-844: App::fn slide_to(&mut self, k: crate::gpu::Knob, x: f32) — A slider dragged to `x`.
-851: App::pub fn measure(&mut self, cx: &mut Cx)
-875: App::pub fn elevate(&mut self, cx: &mut Cx) — "Restart as administrator": Windows' UAC prompt, then this window closes and the new one opens on the same page with the same tick
-896: pub fn changed_title(id: &str) -> String — The title of a tweak (or of the Processor / Graphics pages' own changes).
-907: pub const LIMIT_ROWS: [(&str, bool, &str); 10] = [ — "Plugged in" / "On battery" × the processor settings: the Processor page's choices.
-919: pub const MIN_CHOICES: [u32; 3] = [5, 50, 100];
-920: pub const MAX_CHOICES: [u32; 3] = [100, 99, 80];
-921: pub const BOOST_CHOICES: [u32; 4] = [0, 1, 2, 3];
-922: pub const EPP_CHOICES: [u32; 5] = [0, 25, 50, 80, 100];
-923: pub const PARK_CHOICES: [u32; 3] = [10, 50, 100];
-925: pub fn choices_of(setting: &str) -> &'static [u32]
-936: pub fn limit_index(setting: &str) -> usize — The index of a setting in `limits`.
-947: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-950: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-953: App::fn area(&self, p: Pt) -> Area
-962: App::fn cursor(&self, p: Pt) -> Cursor
-968: App::fn as_any(&mut self) -> &mut dyn Any
-974: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-1092: App::pub fn act(&mut self, h: Hit, cx: &mut Cx)
+41: const TOAST: usize = 2;
+44: pub enum Page
+56: Page::pub fn key(self) -> &'static str
+67: Page::pub fn from_key(k: &str) -> Page
+81: pub enum Hit
+158: pub enum Why — Why administrator rights are asked for.
+168: pub enum Modal
+216: pub struct Snap — Numbers taken just before and just after a batch.
+224: fn take_snap(be: &Shared) -> Snap
+231: pub struct Pal — The colours: plume-ui's theme (the same as every Plume app) with Plume Boost's accent, the cyan of its icon.
+248: pub const ACCENT_DARK: u32 = 0x22d3ee; — Plume Boost's icon colour, a little lighter in dark mode and deeper in light mode.
+249: pub const ACCENT_LIGHT: u32 = 0x0891b2;
+252: Pal::pub fn new(dark: bool) -> Pal
+273: pub struct App
+348: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+353: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool, be: Shared) -> App
+434: App::pub fn note(&mut self, s: impl Into<String>)
+441: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+450: App::pub fn refresh(&mut self) — Reads the tweaks' state, the log and the plan's limits again (skipped while a batch holds the engine).
+463: App::pub fn status_of(&self, id: &str) -> Status
+467: App::pub fn available(&self, id: &str) -> bool
+472: App::fn switches<'a>(&'a self, ours: &'a [String]) -> switches::Switches<'a> — What the switches of the Tweaks page say now.
+475: App::pub fn to_apply(&self) -> Vec<&'static str>
+478: App::pub fn to_put_back(&self) -> Vec<&'static str>
+481: App::pub fn will_be_on(&self, i: usize) -> bool
+486: App::pub fn profile_on(&self, p: Profile) -> (usize, usize) — How many of a profile's tweaks are on now, and how many it has on this PC.
+491: App::fn on_live(&mut self, l: Live, cx: &mut Cx)
+555: App::pub fn set_theme(&mut self)
+565: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+574: App::pub fn go(&mut self, p: Page, cx: &mut Cx)
+592: App::pub fn scroll(&self) -> f32
+596: App::pub fn set_scroll(&mut self, v: f32)
+603: App::fn profile_ticks(&self, p: Profile) -> Vec<&'static str>
+607: App::fn match_profile(&mut self)
+621: App::pub fn choose_profile(&mut self, p: Profile, cx: &mut Cx)
+630: App::pub fn tick(&mut self, i: usize, cx: &mut Cx) — The switch of TWEAKS[i]: on or off at the next Apply.
+650: App::pub fn discard(&mut self, cx: &mut Cx) — Drops the changes waiting for Apply: every switch shows the PC as it is.
+660: App::pub fn ask_apply(&mut self, cx: &mut Cx)
+669: App::fn apply_again(&mut self, cx: &mut Cx) — "Apply again" on what Windows or another program undid.
+675: App::fn ask(&mut self, ids: Vec<&'static str>, offs: Vec<&'static str>, cx: &mut Cx)
+690: App::fn confirm_ok(&mut self, cx: &mut Cx)
+701: App::pub fn start_apply(&mut self, ids: Vec<&'static str>, offs: Vec<&'static str>, restore: bool, cx: &mut Cx)
+764: App::pub fn ask_undo_all(&mut self, cx: &mut Cx)
+772: App::fn undo_all_ok(&mut self, cx: &mut Cx)
+782: App::pub fn undo_tweak(&mut self, i: usize, cx: &mut Cx)
+794: App::pub fn run_undo(&mut self, id: Option<String>, cx: &mut Cx) — Undoes one tweak, or everything (None: after a snapshot), on another thread.
+847: App::pub fn changed(&self) -> Vec<String> — The tweaks with changes in the log, newest first.
+854: App::pub fn set_limit(&mut self, setting: &'static str, ac: bool, val: u32, cx: &mut Cx) — A processor limit chosen on the Processor page: applied at once to the active plan, logged as "cpu".
+869: App::fn slide_to(&mut self, k: crate::gpu::Knob, x: f32) — A slider dragged to `x`.
+876: App::pub fn measure(&mut self, cx: &mut Cx)
+900: App::pub fn elevate(&mut self, cx: &mut Cx) — "Restart as administrator": Windows' UAC prompt, then this window closes and the new one opens on the same page with the same tick
+921: pub fn changed_title(id: &str) -> String — The title of a tweak (or of the Processor / Graphics pages' own changes).
+932: pub const LIMIT_ROWS: [(&str, bool, &str); 10] = [ — "Plugged in" / "On battery" × the processor settings: the Processor page's choices.
+944: pub const MIN_CHOICES: [u32; 3] = [5, 50, 100];
+945: pub const MAX_CHOICES: [u32; 3] = [100, 99, 80];
+947: pub const BOOST_CHOICES: [u32; 2] = [0, 2]; — Off, or on: on processors that choose their own clocks, Microsoft documents the other modes as the same as on.
+948: pub const EPP_CHOICES: [u32; 5] = [0, 25, 50, 80, 100];
+949: pub const PARK_CHOICES: [u32; 3] = [10, 50, 100];
+951: pub fn choices_of(setting: &str) -> &'static [u32]
+962: pub fn limit_index(setting: &str) -> usize — The index of a setting in `limits`.
+973: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+976: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+979: App::fn area(&self, p: Pt) -> Area
+988: App::fn cursor(&self, p: Pt) -> Cursor
+994: App::fn as_any(&mut self) -> &mut dyn Any
+1000: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+1118: App::pub fn act(&mut self, h: Hit, cx: &mut Cx)
 
 ## apps/boost/src/ui/monitor.rs
 18: enum Hit
@@ -899,15 +954,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 115: App::pub fn page_title(&mut self, c: &mut Canvas, page: Rect, title: &str, sub: &str) -> f32 — The title of a page, at the top left;
 120: App::pub fn folds(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, paras: &[(&'static str, &str, &str)]) -> f32 — Paragraphs folded under their titles, in one card: a press on a title opens its text.
 149: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-177: App::fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect, active: bool)
-235: App::fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, badge: &str, pg: Page)
-241: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
-576: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
-589: pub fn stress_line(r: &crate::gpu::StressResult) -> String — One line about a stability test.
-619: pub fn ghz(mhz: f32) -> String
-623: pub fn ms(v: f32) -> String
-627: pub fn gb(b: u64) -> String
-632: pub fn ago(secs: u64) -> String — "just now", "5 min ago"…
+178: App::fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect, active: bool)
+243: App::fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, badge: &str, pg: Page)
+249: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
+584: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
+597: pub fn stress_line(r: &crate::gpu::StressResult) -> String — One line about a stability test.
+627: pub fn ghz(mhz: f32) -> String
+631: pub fn ms(v: f32) -> String
+635: pub fn gb(b: u64) -> String
+640: pub fn ago(secs: u64) -> String — "just now", "5 min ago"…
 
 ## apps/boost/src/ui/settings_view.rs
 11: const THEMES: [(&str, &str); 3]
@@ -919,6 +974,31 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 103: App::pub fn paint_lang_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list of languages, under its row, the current one ticked.
 118: App::pub fn lang_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open list of languages: arrows, Home, End, Enter, Esc.
 137: App::pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx)
+
+## apps/boost/src/ui/slow_view.rs
+13: pub struct Source — Where a number comes from.
+20: pub enum Go — Where the button of a card leads.
+27: pub struct Words — What is said of a brake.
+36: const PCGH: Source = Source
+40: const MUX: Source
+41: const HVCI: Source =
+43: const BAR: Source
+44: const LTT: Source
+45: const VIVOBOOK: Source = Source
+49: const YOGA: Source = Source
+53: const CHARGER: Source
+54: const LOADS: Source
+55: const FULL: Source
+56: const LOCKER: Source
+57: const AV: Source
+59: const TASKS: Go = Go::Open("taskmgr.exe");
+61: pub fn words(b: &Brake) -> Words
+421: fn check_name(c: Check) -> &'static str — What was looked at, in a few words that read well after a tick.
+442: App::pub fn check_now(&mut self, cx: &mut Cx) — Looks at the PC on another thread;
+466: App::pub fn slow_act(&mut self, h: &Hit, cx: &mut Cx) — The button of the i-th brake found, or its source.
+489: App::pub fn paint_slow(&mut self, c: &mut Canvas, page: Rect)
+552: App::fn slow_report(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32, r: &Report) -> f32
+593: App::fn brake_card(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, b: &Words, known: bool, i: usize) -> f32 — One brake: its name, what happens, then what it costs (with its source) and what to do, each after its label.
 
 ## apps/boost/src/ui/switches.rs
 11: pub struct Switches<'a>
@@ -941,18 +1021,21 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 195: App::fn paint_apply_bar(&mut self, c: &mut Canvas, r: Rect)
 
 ## apps/boost/tests/e2e.py
-31: def ok(name, cond, found=""):
-40: def until(f, secs=15):
-49: class App:
-50: def __init__(self, lang="en", theme="dark", admin=True, fake=FAKE):
-69: def cmd(self, cmd, **kw):
-74: def __call__(self):
-77: def free(self):
-85: def click(self, i):
-94: def wait(self, pred, secs=15):
-97: def idle(self):
-101: def pc(self):
-104: def kill(self):
-109: def close(self):
-116: def shot(self, name):
-142: def main():
+35: def ok(name, cond, found=""):
+44: def until(f, secs=15):
+53: class App:
+54: def __init__(self, lang="en", theme="dark", admin=True, fake=FAKE):
+73: def cmd(self, cmd, **kw):
+78: def __call__(self):
+81: def free(self):
+89: def click(self, i):
+98: def wait(self, pred, secs=15):
+101: def idle(self):
+105: def pc(self):
+108: def kill(self):
+113: def close(self):
+120: def shot(self, name):
+146: def changes():
+252: def looks():
+276: def slow():
+286: def again(what, pred):

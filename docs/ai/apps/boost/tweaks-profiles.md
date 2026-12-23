@@ -12,10 +12,9 @@ A profile only sets switches; it never applies anything. `Profile::ids` lists tw
 |---|---|---|---|
 | `Gaming` | `gaming` | Gaming | `plan_ultimate`, `plan_high`, `game_mode`, `hags`, `windowed_opt`, `vrr`, `gamedvr_off` |
 | `Balanced` | `balanced` | Balanced | `plan_balanced`, `game_mode`, `windowed_opt`, `gamedvr_off`, `startup_delay_off`, `fast_startup_on` |
-| `Battery` | `battery` | Laptop on battery | `plan_balanced`, `battery_boost_efficient`, `game_mode`, `transparency_off`, `visual_fx`, `gamedvr_off`, `fast_startup_on` |
+| `Battery` | `battery` | Laptop on battery | `plan_balanced`, `game_mode`, `transparency_off`, `visual_fx`, `gamedvr_off`, `fast_startup_on` |
 
 - Gaming on a PC without the Ultimate template falls back to `plan_high` (unit test `profiles_tick_one_plan`).
-- Battery on a desktop drops `battery_boost_efficient` (`Needs::Battery`).
 - `App::choose_profile` sets `Settings.profile` to the key; `App::tick` calls `match_profile`, which sets `profile` to the key of the profile whose ticks equal the current ticks (sorted), or "" ("Your own choice").
 - Overview's "Start from a profile" (`Hit::StartProfile`) and the Tweaks page cards (`Hit::Profile`) both call `choose_profile`, then go to Tweaks.
 
@@ -27,12 +26,13 @@ Removed from the offer in Boost 1.2 (comment on `RETIRED`, CHANGELOG audit). The
 |---|---|---|
 | `background_apps_off` | Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications` `GlobalUserDisabled` = 1 (absent 0); `HKCU\Software\Microsoft\Windows\CurrentVersion\Search` `BackgroundAppGlobalToggle` = 0 (absent 1) |
 | `search_off` | Services | service `WSearch` start 4 (Disabled), After Restart |
+| `battery_boost_efficient` (retired in 2.1) | Power | PERFBOOSTMODE = 3 on battery, active plan: the same as 1 on processors that choose their own clocks |
 
 Never delete an entry of `RETIRED`: an undo log holding its entries would then refuse them ("not put back: Plume Boost never changes this").
 
 ## "No measurable effect: not offered" (`NO_EFFECT`)
 
-Pairs (title, reason), English and French, drawn at the bottom of the Tweaks page. Items: Stop background apps (Windows 11); Turn off Windows Search indexing; "RAM cleaners"; registry cleaners and "speed" values (NetworkThrottlingIndex, SystemResponsiveness = 0, Win32PrioritySeparation, TcpAckFrequency); a global 0.5 ms timer resolution; HPET off / bcdedit / MSI mode; turning off Defender, memory integrity, Windows Update; a "performance score". The module comment states the policy: only Windows' own settings, none that weakens security, none whose gain is folklore.
+Pairs (title, reason), English and French, drawn at the bottom of the Tweaks page. Items: Stop background apps (Windows 11); Turn off Windows Search indexing; Gentler turbo on battery; "RAM cleaners"; registry cleaners and "speed" values (NetworkThrottlingIndex, SystemResponsiveness = 0, Win32PrioritySeparation, TcpAckFrequency); a global 0.5 ms timer resolution; HPET off / bcdedit / MSI mode; turning off Defender, memory integrity, Windows Update; a "performance score". The module comment states the policy: only Windows' own settings, none that weakens security, none whose gain is folklore.
 
 ## Categories (`Cat`)
 

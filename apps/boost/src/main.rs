@@ -14,6 +14,8 @@
 
 mod backend;
 mod backup_link;
+mod checkup;
+mod checkup_read;
 mod engine;
 mod gpu;
 mod i18n;

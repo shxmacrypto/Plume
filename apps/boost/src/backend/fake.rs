@@ -212,6 +212,10 @@ pub struct State {
     pub alive: u64,
     /// The rates of the imaginary screens and memory.
     pub rates: crate::slower::Rates,
+    /// What "What slows this PC" reads of it: nothing wrong by default.
+    pub facts: crate::checkup::Facts,
+    /// The kinds of cores of the processor (a hybrid one by default).
+    pub classes: usize,
     /// Tests: a knob (its key) the graphics driver refuses for want of administrator rights, after it took the ones
     /// before it.
     pub gpu_refuses: String,
@@ -245,6 +249,8 @@ impl Default for State {
             uptime: 0,
             alive: 0,
             rates: Default::default(),
+            facts: crate::checkup::Facts::good(),
+            classes: 2,
             gpu_refuses: String::new(),
             gpu_stuck: false,
             gpu_stops: false,
@@ -260,8 +266,18 @@ impl Default for State {
             (guids::ULTIMATE, (100, 100), (100, 100), (2, 2), (0, 0), (100, 100)),
             (guids::POWER_SAVER, (5, 5), (100, 70), (0, 0), (50, 70), (10, 10)),
         ] {
-            for (setting, (ac, dc)) in [(guids::PROC_MIN, min), (guids::PROC_MAX, max), (guids::BOOST_MODE, boost), (guids::EPP, epp), (guids::PARK_MIN, park)]
-            {
+            for (setting, (ac, dc)) in [
+                (guids::PROC_MIN, min),
+                (guids::PROC_MAX, max),
+                (guids::BOOST_MODE, boost),
+                (guids::EPP, epp),
+                (guids::PARK_MIN, park),
+                // the faster cores
+                (guids::PROC_MIN_1, min),
+                (guids::PROC_MAX_1, max),
+                (guids::EPP_1, epp),
+                (guids::PARK_MIN_1, (0, 0)),
+            ] {
                 s.power.insert(pkey(plan, setting, true), ac);
                 s.power.insert(pkey(plan, setting, false), dc);
             }
@@ -576,6 +592,18 @@ impl Backend for Fake {
                 use crate::slower::{Rates, Screen};
                 s.rates = Rates { screens: vec![Screen { number: 2, width: 2560, height: 1440, hz: 60, best: 144 }], memory: Some((2666, 3200)) };
             }),
+            // everything "What slows this PC" can find, but what excludes the rest (being on battery)
+            "brakes" => {
+                self.test_event("slow");
+                self.poke(|s| {
+                    s.facts = crate::checkup::Facts::bad();
+                    let plan = s.active.clone();
+                    s.power.insert(pkey(&plan, guids::PROC_MAX_1, true), 99);
+                    s.power.insert(pkey(&plan, guids::BOOST_MODE, true), 0);
+                })
+            }
+            // nothing of it can be read
+            "blind" => self.poke(|s| s.facts = Default::default()),
             // an update of Windows that turns the captures on again
             "update" => {
                 let _ = self.reg_set(Hive::User, r"System\GameConfigStore", "GameDVR_Enabled", &Val::Dword(1));
@@ -767,6 +795,12 @@ impl Backend for Fake {
     }
     fn rates(&self) -> crate::slower::Rates {
         self.state.lock().unwrap().rates.clone()
+    }
+    fn core_classes(&self) -> usize {
+        self.state.lock().unwrap().classes
+    }
+    fn facts(&self) -> crate::checkup::Facts {
+        self.state.lock().unwrap().facts.clone()
     }
     fn driver_resets(&self, from: u64, to: u64) -> u32 {
         self.state.lock().unwrap().resets.iter().filter(|t| **t >= from && **t <= to).count() as u32

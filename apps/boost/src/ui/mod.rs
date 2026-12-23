@@ -1,5 +1,5 @@
 //! Plume Boost's window, drawn by hand (Direct2D): a sidebar with the pages, then the page itself — Overview (live
-//! numbers, before/after), Tweaks (switch, then Apply), Processor & graphics (clocks, the plan's processor limits, and
+//! numbers, before/after), Slowdowns (what holds this PC back), Tweaks (switch, then Apply), Processor & graphics (clocks, the plan's processor limits, and
 //! where real overclocking is done), Changes (undo), Settings.
 //!
 //! Applying, undoing and measuring run on other threads; the window only shows their results. Nothing changes the
@@ -15,6 +15,7 @@ pub mod monitor;
 mod overview;
 mod paint;
 mod settings_view;
+mod slow_view;
 mod switches;
 mod tweaks_view;
 
@@ -42,6 +43,8 @@ const TOAST: usize = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Overview,
+    /// What slows this PC.
+    Slow,
     Tweaks,
     Cpu,
     Gpu,
@@ -53,6 +56,7 @@ impl Page {
     pub fn key(self) -> &'static str {
         match self {
             Page::Overview => "overview",
+            Page::Slow => "slow",
             Page::Tweaks => "tweaks",
             Page::Cpu => "cpu",
             Page::Gpu => "gpu",
@@ -62,6 +66,7 @@ impl Page {
     }
     pub fn from_key(k: &str) -> Page {
         match k {
+            "slow" => Page::Slow,
             "tweaks" => Page::Tweaks,
             "cpu" => Page::Cpu,
             "gpu" => Page::Gpu,
@@ -97,6 +102,12 @@ pub enum Hit {
     Measure,
     /// Windows' display settings, from the i-th screen of "Slower than it should be".
     DisplaySettings(usize),
+    // ── what slows this PC ──
+    CheckAgain,
+    /// The button of the i-th brake found.
+    BrakeGo(usize),
+    /// Where a number comes from: (one that is only worth knowing, its place).
+    BrakeSource(bool, usize),
     /// Overview's profile buttons: go to Tweaks with that profile ticked.
     StartProfile(usize),
     Choice(&'static str, usize),
@@ -276,8 +287,8 @@ pub struct App {
     pub log: UndoLog,
     /// The tweaks Plume Boost made that something else undid since (and that are not being put back).
     pub drifted: Vec<&'static str>,
-    /// The active plan's processor limits: [plugged in, on battery] × [min, max, boost].
-    pub limits: [[Option<u32>; 5]; 2],
+    /// The active plan's processor settings.
+    pub limits: live::Limits,
     /// Whether the processor settings are shown in Windows' advanced power options (attribute 0).
     pub attribs_shown: bool,
     pub cards: Vec<crate::gpu::Card>,
@@ -311,6 +322,9 @@ pub struct App {
     pub expanded: HashSet<&'static str>,
     pub wake: Option<Wake>,
     pub measuring: bool,
+    /// What slows this PC, once looked at; and whether it is being looked at.
+    pub report: Option<crate::checkup::Report>,
+    pub checking: bool,
     pub busy: Option<&'static str>,
     pub snaps: Option<(Snap, Snap)>,
     pub hits: Hits<Hit>,
@@ -367,7 +381,7 @@ impl App {
             statuses: vec![Status::Off; TWEAKS.len()],
             log: UndoLog::default(),
             drifted: Vec::new(),
-            limits: [[None; 5]; 2],
+            limits: Default::default(),
             attribs_shown: false,
             cards: Vec::new(),
             gpu_now: None,
@@ -392,6 +406,8 @@ impl App {
             expanded: HashSet::new(),
             wake: None,
             measuring: false,
+            report: None,
+            checking: false,
             busy: None,
             snaps: None,
             hits: Hits::default(),
@@ -483,6 +499,10 @@ impl App {
         }
         if self.first_live {
             self.first_live = false;
+            // (the page Plume Boost was left on)
+            if self.page == Page::Slow {
+                self.check_now(cx);
+            }
             if self.set.monitor && self.monitor.is_none() {
                 self.monitor = monitor::open(&self.gfx, self.pal.clone(), self.live.clone());
             }
@@ -559,6 +579,9 @@ impl App {
         self.refresh();
         if p == Page::Gpu {
             self.reload_gpu();
+        }
+        if p == Page::Slow && self.report.is_none() {
+            self.check_now(cx);
         }
         if p == Page::Changes {
             self.snaps_list = crate::snapshot::list();
@@ -832,8 +855,10 @@ impl App {
         if self.busy.is_some() {
             return;
         }
-        let cur = self.limits[if ac { 0 } else { 1 }][limit_index(setting)];
-        if cur == Some(val) {
+        let cur = &self.limits[if ac { 0 } else { 1 }][limit_index(setting)];
+        // (every way of having the turbo on is "On")
+        let same = |v: u32| v == val || (setting == guids::BOOST_MODE && v != 0 && val != 0);
+        if !cur.is_empty() && cur.iter().all(|v| same(*v)) {
             return;
         }
         self.note(format!("limit {setting} ac={ac} -> {val}"));
@@ -918,7 +943,8 @@ pub const LIMIT_ROWS: [(&str, bool, &str); 10] = [
 ];
 pub const MIN_CHOICES: [u32; 3] = [5, 50, 100];
 pub const MAX_CHOICES: [u32; 3] = [100, 99, 80];
-pub const BOOST_CHOICES: [u32; 4] = [0, 1, 2, 3];
+/// Off, or on: on processors that choose their own clocks, Microsoft documents the other modes as the same as on.
+pub const BOOST_CHOICES: [u32; 2] = [0, 2];
 pub const EPP_CHOICES: [u32; 5] = [0, 25, 50, 80, 100];
 pub const PARK_CHOICES: [u32; 3] = [10, 50, 100];
 
@@ -1124,6 +1150,8 @@ impl App {
             Hit::UndoAll => self.ask_undo_all(cx),
             Hit::UndoTweak(i) => self.undo_tweak(i, cx),
             Hit::Measure => self.measure(cx),
+            Hit::CheckAgain => self.check_now(cx),
+            Hit::BrakeGo(_) | Hit::BrakeSource(..) => self.slow_act(&h, cx),
             Hit::DisplaySettings(_) => {
                 if !self.be.is_test() {
                     self.win.open("ms-settings:display-advanced");

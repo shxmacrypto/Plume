@@ -5,12 +5,13 @@
 //!   {"cmd":"hits"}                         clickable elements and their rectangles
 //!   {"cmd":"click","id":"Tick(3)"}         a click on an element (its name as `hits` gives it)
 //!   {"cmd":"key","vk":27}                  a key (Esc closes a dialog, Enter confirms it)
-//!   {"cmd":"go","page":"tweaks"}           overview, tweaks, cpu, gpu, changes, settings
+//!   {"cmd":"go","page":"tweaks"}           overview, slow, tweaks, cpu, gpu, changes, settings
 //!   {"cmd":"expand","id":"hags"}           opens a tweak's details
 //!   {"cmd":"set","key":"lang","value":"fr"} a setting
 //!   {"cmd":"scroll","y":300}               the page's scroll
 //!   {"cmd":"knob","key":"core_offset","value":150}   a graphics card control (as if its slider was dragged)
-//!   {"cmd":"event","what":"reset"}         the imaginary PC: "reset" (driver reset), "crash", "restart"
+//!   {"cmd":"event","what":"reset"}         the imaginary PC: "reset" (driver reset), "crash", "restart",
+//!                                        "slow", "brakes", "blind" (what could not be read), "update"
 //!   {"cmd":"guard"}                        the crash guard checks now
 
 use crate::{
@@ -180,6 +181,8 @@ fn state(app: &mut App) -> Value {
         "wake": app.wake.map(|w| json!({ "median_us": w.median_us, "p99_us": w.p99_us, "n": w.n })),
         "live": { "samples": l.samples, "plan": l.plan, "cpu": l.cpu_name, "cpu_mhz": l.cpu_mhz, "base_mhz": l.base_mhz, "timer": l.timer.map(|t| vec![t.0, t.1, t.2]), "mem_used": l.mem_used, "mem_total": l.mem_total, "gpus": l.gpus.iter().map(|g| json!({ "name": g.name, "clock": g.clock })).collect::<Vec<_>>() },
         "rates": l.rates,
+        "checking": app.checking,
+        "report": app.report.as_ref().map(|r| json!({ "found": r.found.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(), "know": r.know.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(), "fine": r.fine.len(), "unread": r.unread.len() })),
         "limits": app.limits.iter().map(|r| r.to_vec()).collect::<Vec<_>>(),
         "expanded": app.expanded.iter().collect::<Vec<_>>(),
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),

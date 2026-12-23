@@ -14,6 +14,13 @@ Read this when you are about to add or change a tweak, a profile, a setting, a p
 8. Bump the app version (`python tools\versions.py bump boost patch`).
 Mistake: writing a tweak that turns off a security feature or has no measurable effect: the module comment of `tweaks.rs` forbids it; such ideas go to `NO_EFFECT`.
 
+## Add a check to "What slows this PC"
+
+1. `src/checkup.rs`: a field of `Facts` (`Option`: None = could not be read), a `Brake`, a `Check`, and its line in `judge`. Put its value in `Facts::good` and `Facts::bad`.
+2. `src/checkup_read.rs`: read it, without administrator rights and without writing.
+3. `src/ui/slow_view.rs`: its `words` (a cost needs a source that was opened and read, or says that no measurement was found) and its `check_name`.
+4. The unit tests (`each_brake_is_found_alone`, the counts), `tests/e2e.py` part `slow`, the nine translations.
+
 ## Retire a tweak
 
 Move it from `TWEAKS` to `RETIRED` (never delete it), add a `NO_EFFECT` line saying why, remove it from `Profile::ids`. Old undo logs then still undo it.

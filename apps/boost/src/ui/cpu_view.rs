@@ -37,8 +37,8 @@ fn setting_text(setting: &str) -> (&'static str, &'static str) {
         guids::BOOST_MODE => (
             tf("Turbo boost mode", "Mode turbo"),
             tf(
-                "How eagerly the processor goes above its base clock. Efficient saves power on short bursts. (PERFBOOSTMODE.)",
-                "Avec quel empressement le processeur dépasse sa fréquence de base. Efficace économise sur les courtes rafales. (PERFBOOSTMODE.)",
+                "Lets the processor go above its base clock. Off is cooler and quieter, and clearly slower under load. (PERFBOOSTMODE: on processors that choose their own clocks, Microsoft documents its other modes as the same as On.)",
+                "Laisse le processeur dépasser sa fréquence de base. Coupé, il est plus frais et silencieux, et nettement plus lent en charge. (PERFBOOSTMODE : sur les processeurs qui choisissent leurs fréquences, Microsoft indique que les autres modes reviennent à Activé.)",
             ),
         ),
         guids::EPP => (
@@ -60,14 +60,13 @@ fn setting_text(setting: &str) -> (&'static str, &'static str) {
 
 fn choice_label(setting: &str, v: u32) -> String {
     match setting {
-        guids::BOOST_MODE => boost_name(v).to_string(),
+        guids::BOOST_MODE => boost_name(v.min(1)).to_string(),
         guids::PROC_MAX if v == 99 => tr("99 % (no turbo)").to_string(),
         guids::EPP => match v {
             0 => tf("0 speed", "0 vitesse").into(),
             100 => tf("100 saving", "100 économie").into(),
             v => v.to_string(),
         },
-        guids::PARK_MIN if v == 10 => tf("10 % (default)", "10 % (défaut)").into(),
         guids::PARK_MIN if v == 100 => tf("100 % (none parked)", "100 % (aucun parqué)").into(),
         _ => format!("{v} %"),
     }
@@ -152,14 +151,25 @@ impl App {
             let mut lines: Vec<Line> = Vec::new();
             for &i in &rows {
                 let (_, _, setting) = LIMIT_ROWS[i];
-                let cur = self.limits[if ac { 0 } else { 1 }][limit_index(setting)];
+                let all = self.limits[if ac { 0 } else { 1 }][limit_index(setting)].clone();
+                let cur = all.first().copied();
+                // the kinds of cores of a hybrid processor can have different values
+                let mixed = all.iter().any(|v| Some(*v) != cur);
                 let (label, sub) = setting_text(setting);
                 let ch = choices_of(setting);
-                let sel = cur.and_then(|v| ch.iter().position(|x| *x == v));
+                let sel = match cur {
+                    Some(v) if setting == guids::BOOST_MODE => Some((v != 0) as usize),
+                    Some(v) if !mixed => ch.iter().position(|x| *x == v),
+                    _ => None,
+                };
                 // the value is written only when none of the choices says it
                 let label = match cur {
                     None => format!("{label}: {}", tr("unknown")),
-                    Some(v) if sel.is_none() && setting == guids::BOOST_MODE => format!("{label}: {}", boost_name(v)),
+                    Some(_) if mixed => {
+                        let unit = if setting == guids::EPP { "" } else { " %" };
+                        let values: Vec<String> = all.iter().map(|v| format!("{v}{unit}")).collect();
+                        fill(tf("{}: {} (efficient cores / fast cores)", "{} : {} (cœurs économes / cœurs rapides)"), &[label, &values.join(" / ")])
+                    }
                     Some(v) if sel.is_none() && setting == guids::EPP => format!("{label}: {v}"),
                     Some(v) if sel.is_none() => format!("{label}: {v} %"),
                     Some(_) => label.to_string(),

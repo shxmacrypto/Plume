@@ -878,6 +878,26 @@
    "fr": "Parcage des cœurs : cœurs minimum"
   },
   {
+   "id": 567,
+   "en": "Minimum processor state (fast cores)",
+   "fr": "État minimal du processeur (cœurs rapides)"
+  },
+  {
+   "id": 568,
+   "en": "Maximum processor state (fast cores)",
+   "fr": "État maximal du processeur (cœurs rapides)"
+  },
+  {
+   "id": 569,
+   "en": "Energy performance preference (fast cores)",
+   "fr": "Préférence performances / énergie (cœurs rapides)"
+  },
+  {
+   "id": 570,
+   "en": "Core parking: minimum cores (fast cores)",
+   "fr": "Parcage des cœurs : cœurs minimum (cœurs rapides)"
+  },
+  {
    "id": 526,
    "en": "The power plan used before no longer exists: {} is active instead.",
    "fr": "Le mode d'alimentation utilisé avant n'existe plus : {} est actif à la place."
@@ -1153,41 +1173,6 @@
    "fr": "Aperçu › la fréquence du processeur au repos tombe bien sous sa base ; l'autonomie dans le rapport de batterie de Windows (powercfg /batteryreport)."
   },
   {
-   "id": 241,
-   "en": "Gentler turbo on battery",
-   "fr": "Turbo plus doux sur batterie"
-  },
-  {
-   "id": 242,
-   "en": "On battery, the processor boosts only when it's worth it.",
-   "fr": "Sur batterie, le processeur ne monte en turbo que quand ça vaut la peine."
-  },
-  {
-   "id": 243,
-   "en": "Sets the active plan's \"processor performance boost mode\" to Efficient enabled on battery (plugged in is unchanged). The processor still boosts, but less eagerly.",
-   "fr": "Règle le « mode de boost des performances du processeur » du mode actif sur Efficace activé sur batterie (sur secteur, rien ne change). Le processeur monte encore en turbo, mais moins vite."
-  },
-  {
-   "id": 244,
-   "en": "Cooler and quieter laptop on battery, and more battery life: turbo clocks cost far more power than the speed they add.",
-   "fr": "Un portable plus frais et plus silencieux sur batterie, et plus d'autonomie : les fréquences turbo coûtent bien plus d'énergie que la vitesse qu'elles ajoutent."
-  },
-  {
-   "id": 245,
-   "en": "Short bursts of work (opening apps, compiling) are a little slower on battery.",
-   "fr": "Les courtes rafales de travail (ouvrir une appli, compiler) sont un peu plus lentes sur batterie."
-  },
-  {
-   "id": 246,
-   "en": "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) is documented by Microsoft in the processor power management options; values 0-6.",
-   "fr": "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) est documenté par Microsoft dans les options de gestion de l'alimentation du processeur ; valeurs 0 à 6."
-  },
-  {
-   "id": 247,
-   "en": "On battery, the processor clock under short loads (Overview) and the discharge rate in Windows' battery report.",
-   "fr": "Sur batterie, la fréquence sous de courtes charges (Aperçu) et la vitesse de décharge dans le rapport de batterie de Windows."
-  },
-  {
    "id": 248,
    "en": "Game Mode",
    "fr": "Mode Jeu"
@@ -1443,9 +1428,9 @@
    "fr": "Les applis qui démarrent avec Windows s'ouvrent dès la connexion."
   },
   {
-   "id": 299,
-   "en": "Removes the delay (about 10 seconds) Windows waits after you sign in before starting the programs of the Startup list.",
-   "fr": "Supprime le délai (environ 10 secondes) que Windows attend après la connexion avant de lancer les programmes de démarrage."
+   "id": 571,
+   "en": "Removes the delay (about 10 seconds) Windows waits after you sign in before starting the programs of the Startup list, and the wait for a quiet moment that Windows 11 has added since version 24H2.",
+   "fr": "Supprime le délai (environ 10 secondes) que Windows attend après la connexion avant de lancer les programmes de démarrage, et l'attente d'un moment calme que Windows 11 y ajoute depuis la version 24H2."
   },
   {
    "id": 300,
@@ -1458,9 +1443,9 @@
    "fr": "Les premières secondes après la connexion sont plus chargées ; sur un disque dur (pas SSD), le bureau peut sembler plus lent à se poser."
   },
   {
-   "id": 302,
-   "en": "Explorer reads StartupDelayInMSec under Explorer\\Serialize (documented by Microsoft engineers in Windows Performance Toolkit talks).",
-   "fr": "L'Explorateur lit StartupDelayInMSec sous Explorer\\Serialize (décrit par des ingénieurs Microsoft dans des présentations du Windows Performance Toolkit)."
+   "id": 572,
+   "en": "Explorer reads StartupDelayInMSec under Explorer\\Serialize (described by Microsoft engineers in Windows Performance Toolkit talks). WaitForIdleState is not documented by Microsoft: users of 24H2 and later timed 90 s down to 47 s, others only 3 to 6 s (Windows Latest, 2026).",
+   "fr": "L'Explorateur lit StartupDelayInMSec sous Explorer\\Serialize (décrit par des ingénieurs Microsoft dans des présentations du Windows Performance Toolkit). WaitForIdleState n'est pas documenté par Microsoft : des utilisateurs de 24H2 et plus sont passés de 90 à 47 s, d'autres n'ont gagné que 3 à 6 s (Windows Latest, 2026)."
   },
   {
    "id": 303,
@@ -1573,6 +1558,41 @@
    "fr": "Les scintillements ou flashs noirs disparaissent (sinon, annulez-le)."
   },
   {
+   "id": 241,
+   "en": "Gentler turbo on battery",
+   "fr": "Turbo plus doux sur batterie"
+  },
+  {
+   "id": 242,
+   "en": "On battery, the processor boosts only when it's worth it.",
+   "fr": "Sur batterie, le processeur ne monte en turbo que quand ça vaut la peine."
+  },
+  {
+   "id": 243,
+   "en": "Sets the active plan's \"processor performance boost mode\" to Efficient enabled on battery (plugged in is unchanged). The processor still boosts, but less eagerly.",
+   "fr": "Règle le « mode de boost des performances du processeur » du mode actif sur Efficace activé sur batterie (sur secteur, rien ne change). Le processeur monte encore en turbo, mais moins vite."
+  },
+  {
+   "id": 244,
+   "en": "Cooler and quieter laptop on battery, and more battery life: turbo clocks cost far more power than the speed they add.",
+   "fr": "Un portable plus frais et plus silencieux sur batterie, et plus d'autonomie : les fréquences turbo coûtent bien plus d'énergie que la vitesse qu'elles ajoutent."
+  },
+  {
+   "id": 245,
+   "en": "Short bursts of work (opening apps, compiling) are a little slower on battery.",
+   "fr": "Les courtes rafales de travail (ouvrir une appli, compiler) sont un peu plus lentes sur batterie."
+  },
+  {
+   "id": 246,
+   "en": "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) is documented by Microsoft in the processor power management options; values 0-6.",
+   "fr": "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) est documenté par Microsoft dans les options de gestion de l'alimentation du processeur ; valeurs 0 à 6."
+  },
+  {
+   "id": 247,
+   "en": "On battery, the processor clock under short loads (Overview) and the discharge rate in Windows' battery report.",
+   "fr": "Sur batterie, la fréquence sous de courtes charges (Aperçu) et la vitesse de décharge dans le rapport de batterie de Windows."
+  },
+  {
    "id": 325,
    "en": "Stop background apps",
    "fr": "Arrêter les applis en arrière-plan"
@@ -1631,6 +1651,11 @@
    "id": 336,
    "en": "Microsoft Learn: \"Windows Search\" service; Settings › Privacy & security › Searching Windows lets you limit indexing to fewer folders instead.",
    "fr": "Microsoft Learn : service « Windows Search » ; Paramètres › Confidentialité et sécurité › Recherche dans Windows permet plutôt de limiter l'index à moins de dossiers."
+  },
+  {
+   "id": 573,
+   "en": "Removed in Plume Boost 2.1. It set the turbo mode to \"Efficient enabled\", which Microsoft documents as the same as \"Enabled\" on processors that choose their own clocks, so on today's laptops it changed nothing.",
+   "fr": "Retiré dans Plume Boost 2.1. Il réglait le mode turbo sur « Efficace activé », que Microsoft décrit comme identique à « Activé » sur les processeurs qui choisissent leurs fréquences : sur les portables actuels, il ne changeait rien."
   },
   {
    "id": 337,
@@ -1813,9 +1838,9 @@
    "fr": "99 % coupe le turbo sur la plupart des processeurs Intel : plus frais et silencieux, plus lent en charge. (PROCTHROTTLEMAX.)"
   },
   {
-   "id": 370,
-   "en": "How eagerly the processor goes above its base clock. Efficient saves power on short bursts. (PERFBOOSTMODE.)",
-   "fr": "Avec quel empressement le processeur dépasse sa fréquence de base. Efficace économise sur les courtes rafales. (PERFBOOSTMODE.)"
+   "id": 574,
+   "en": "Lets the processor go above its base clock. Off is cooler and quieter, and clearly slower under load. (PERFBOOSTMODE: on processors that choose their own clocks, Microsoft documents its other modes as the same as On.)",
+   "fr": "Laisse le processeur dépasser sa fréquence de base. Coupé, il est plus frais et silencieux, et nettement plus lent en charge. (PERFBOOSTMODE : sur les processeurs qui choisissent leurs fréquences, Microsoft indique que les autres modes reviennent à Activé.)"
   },
   {
    "id": 371,
@@ -1836,11 +1861,6 @@
    "id": 374,
    "en": "100 saving",
    "fr": "100 économie"
-  },
-  {
-   "id": 375,
-   "en": "10 % (default)",
-   "fr": "10 % (défaut)"
   },
   {
    "id": 376,
@@ -1871,6 +1891,11 @@
    "id": 380,
    "en": "Windows' own power settings. A choice applies at once after a snapshot, and Changes can undo it.",
    "fr": "Les réglages d'alimentation de Windows. Un choix s'applique aussitôt après un instantané, et Changements peut l'annuler."
+  },
+  {
+   "id": 575,
+   "en": "{}: {} (efficient cores / fast cores)",
+   "fr": "{} : {} (cœurs économes / cœurs rapides)"
   },
   {
    "id": 381,
@@ -2243,9 +2268,9 @@
    "fr": "Pas de compteur d'images dans les jeux"
   },
   {
-   "id": 449,
-   "en": "An on-screen FPS counter works by loading code into each game. Anti-cheat systems can flag that, and it can crash games. Plume Boost injects nothing: the monitor is its own window. Use the game's own counter, or the Game Bar's performance widget (Win+G).",
-   "fr": "Un compteur d'images à l'écran fonctionne en chargeant du code dans chaque jeu. Les anti-triche peuvent le signaler, et cela peut faire planter des jeux. Plume Boost n'injecte rien : le moniteur est sa propre fenêtre. Utilisez le compteur du jeu, ou le widget Performances de la Game Bar (Win+G)."
+   "id": 700,
+   "en": "Plume Boost has no FPS counter. Some load code into the game, and anti-cheat systems can flag that; others, like PresentMon, only read what Windows measures. The monitor injects nothing: it is its own window. To see your FPS, use the game's own counter, or the Game Bar's performance widget (Win+G).",
+   "fr": "Plume Boost n'a pas de compteur d'images par seconde. Certains chargent du code dans le jeu, et les anti-triche peuvent le signaler ; d'autres, comme PresentMon, lisent seulement ce que Windows mesure. Le moniteur n'injecte rien : c'est sa propre fenêtre. Pour voir vos FPS, utilisez le compteur du jeu, ou le widget Performances de la Game Bar (Win+G)."
   },
   {
    "id": 450,
@@ -2503,6 +2528,11 @@
    "fr": "{} sur {} actifs"
   },
   {
+   "id": 576,
+   "en": "Slowdowns",
+   "fr": "Ce qui freine"
+  },
+  {
    "id": 483,
    "en": "Plume Boost keeps a copy of your settings with Plume Backup: before each change it saves them, and Plume Backup keeps dated copies elsewhere on your disk.",
    "fr": "Plume Boost garde une copie de vos réglages avec Plume Backup : avant chaque changement il les enregistre, et Plume Backup en garde des copies datées ailleurs sur le disque."
@@ -2686,6 +2716,621 @@
    "id": 543,
    "en": "Only Windows' own settings, each one explained and reversible. Nothing changes until you press Apply.",
    "fr": "Seulement les réglages de Windows, chacun expliqué et réversible. Rien ne change avant que vous n'appuyiez sur Appliquer."
+  },
+  {
+   "id": 577,
+   "en": "Task Manager",
+   "fr": "Gestionnaire des tâches"
+  },
+  {
+   "id": 578,
+   "en": "Processor page",
+   "fr": "Page Processeur"
+  },
+  {
+   "id": 579,
+   "en": "The picture goes through the integrated graphics",
+   "fr": "L'image passe par la puce graphique intégrée"
+  },
+  {
+   "id": 580,
+   "en": "{} draws the games, but each picture is then copied to the integrated graphics, which the laptop's screen is wired to.",
+   "fr": "{} calcule les jeux, mais chaque image est ensuite copiée vers la puce intégrée, à laquelle l'écran du portable est relié."
+  },
+  {
+   "id": 581,
+   "en": "14 % and 19 % fewer frames per second on two gaming laptops, at 1080p.",
+   "fr": "14 % et 19 % d'images par seconde en moins sur deux portables de jeu, en 1080p."
+  },
+  {
+   "id": 582,
+   "en": "If your laptop has the option, choose the dedicated graphics (MUX switch) in its maker's app or in the BIOS. It uses more battery. Without the option, a screen plugged into the dedicated card does the same.",
+   "fr": "Si votre portable a l'option, choisissez la carte dédiée (MUX) dans l'application du fabricant ou dans le BIOS. La batterie dure alors moins longtemps. Sans l'option, un écran branché sur la carte dédiée fait pareil."
+  },
+  {
+   "id": 583,
+   "en": "A screen is plugged into the wrong port",
+   "fr": "Un écran est branché sur la mauvaise prise"
+  },
+  {
+   "id": 584,
+   "en": "It is wired to the integrated graphics, not to {}: each picture of a game makes a detour.",
+   "fr": "Il est relié à la puce graphique intégrée, pas à {} : chaque image d'un jeu fait un détour."
+  },
+  {
+   "id": 585,
+   "en": "The same detour cost 14 % and 19 % of the frames per second on two gaming laptops.",
+   "fr": "Le même détour a coûté 14 % et 19 % des images par seconde sur deux portables de jeu."
+  },
+  {
+   "id": 586,
+   "en": "Plug the screen's cable into the graphics card itself. On a laptop, try another port: some are wired to the dedicated card.",
+   "fr": "Branchez le câble de l'écran sur la carte graphique elle-même. Sur un portable, essayez une autre prise : certaines sont reliées à la carte dédiée."
+  },
+  {
+   "id": 587,
+   "en": "One memory stick instead of two",
+   "fr": "Une seule barrette de mémoire au lieu de deux"
+  },
+  {
+   "id": 588,
+   "en": "With one stick, the processor reads the memory through one channel: half the speed.",
+   "fr": "Avec une seule barrette, le processeur lit la mémoire par un seul canal : moitié moins vite."
+  },
+  {
+   "id": 589,
+   "en": "With two sticks, up to 28 % more in the slowest moments of a game, 11 % in another, almost nothing in a third.",
+   "fr": "Avec deux barrettes, jusqu'à 28 % de plus dans les moments les plus lents d'un jeu, 11 % dans un autre, presque rien dans un troisième."
+  },
+  {
+   "id": 590,
+   "en": "Add a second stick of the same size and speed, in the slot the PC's manual gives.",
+   "fr": "Ajoutez une deuxième barrette de même taille et de même vitesse, dans l'emplacement qu'indique le manuel du PC."
+  },
+  {
+   "id": 591,
+   "en": "Memory at {} MT/s, made for {}",
+   "fr": "Mémoire à {} MT/s, faite pour {}"
+  },
+  {
+   "id": 592,
+   "en": "The memory runs below the speed it announces.",
+   "fr": "La mémoire tourne sous la vitesse qu'elle annonce."
+  },
+  {
+   "id": 593,
+   "en": "It depends on the game and the processor.",
+   "fr": "Cela dépend du jeu et du processeur."
+  },
+  {
+   "id": 594,
+   "en": "If the processor allows this speed, it is set in the PC's BIOS. Some processors limit it: it is then normal.",
+   "fr": "Si le processeur permet cette vitesse, elle se règle dans le BIOS du PC. Certains processeurs la limitent : c'est alors normal."
+  },
+  {
+   "id": 595,
+   "en": "Memory {} % full",
+   "fr": "Mémoire pleine à {} %"
+  },
+  {
+   "id": 596,
+   "en": "Windows then moves memory to the disk and back, and everything waits for it.",
+   "fr": "Windows déplace alors de la mémoire vers le disque et retour, et tout l'attend."
+  },
+  {
+   "id": 597,
+   "en": "Programs that freeze for a moment when you go back to them.",
+   "fr": "Des programmes qui se figent un instant quand vous y revenez."
+  },
+  {
+   "id": 598,
+   "en": "Close what uses the most of it. If it is always this full, more memory is the only real cure: programs that \"free\" memory make it worse.",
+   "fr": "Fermez ce qui en utilise le plus. Si elle est toujours aussi pleine, ajouter de la mémoire est le seul vrai remède : les programmes qui « libèrent » la mémoire aggravent les choses."
+  },
+  {
+   "id": 599,
+   "en": "Resizable BAR is off",
+   "fr": "Resizable BAR est désactivé"
+  },
+  {
+   "id": 600,
+   "en": "The processor reaches the memory of {} through a small window instead of all of it.",
+   "fr": "Le processeur accède à la mémoire de {} par une petite fenêtre au lieu de la voir en entier."
+  },
+  {
+   "id": 601,
+   "en": "1 to 17 % more frames per second once on, depending on the game.",
+   "fr": "1 à 17 % d'images par seconde en plus une fois activé, selon le jeu."
+  },
+  {
+   "id": 602,
+   "en": "In the PC's BIOS, turn on \"Above 4G Decoding\" and \"Resizable BAR\" (\"Smart Access Memory\" for AMD). An older PC may not have them.",
+   "fr": "Dans le BIOS du PC, activez « Above 4G Decoding » et « Resizable BAR » (« Smart Access Memory » chez AMD). Un PC plus ancien peut ne pas les avoir."
+  },
+  {
+   "id": 603,
+   "en": "The power plan holds the processor at {} %",
+   "fr": "Le mode d'alimentation retient le processeur à {} %"
+  },
+  {
+   "id": 604,
+   "en": "Its maximum state is below 100 % while the PC is plugged in. Even 99 % can take the turbo away.",
+   "fr": "Son état maximal est sous 100 % alors que le PC est branché. Même 99 % peut enlever le turbo."
+  },
+  {
+   "id": 605,
+   "en": "The gap between the base clock and the turbo of your processor, on everything it does.",
+   "fr": "L'écart entre la fréquence de base et le turbo de votre processeur, sur tout ce qu'il fait."
+  },
+  {
+   "id": 606,
+   "en": "Set the maximum back to 100 %, unless you chose it to keep the PC cool and quiet.",
+   "fr": "Remettez le maximum à 100 %, sauf si vous l'avez choisi pour garder le PC frais et silencieux."
+  },
+  {
+   "id": 607,
+   "en": "The turbo is off",
+   "fr": "Le turbo est désactivé"
+  },
+  {
+   "id": 608,
+   "en": "The power plan forbids the processor to go above its base clock while the PC is plugged in.",
+   "fr": "Le mode d'alimentation interdit au processeur de dépasser sa fréquence de base alors que le PC est branché."
+  },
+  {
+   "id": 609,
+   "en": "Turn it back on, unless you turned it off to keep the PC cool and quiet.",
+   "fr": "Réactivez-le, sauf si vous l'avez coupé pour garder le PC frais et silencieux."
+  },
+  {
+   "id": 610,
+   "en": "The processor is being held back",
+   "fr": "Le processeur est bridé"
+  },
+  {
+   "id": 611,
+   "en": "The PC limits it to {} % of its speed right now: heat, or not enough power.",
+   "fr": "Le PC le limite à {} % de sa vitesse en ce moment : la chaleur, ou pas assez de courant."
+  },
+  {
+   "id": 612,
+   "en": "Windows noted it {} times in 7 days: heat, or not enough power.",
+   "fr": "Windows l'a noté {} fois en 7 jours : la chaleur, ou pas assez de courant."
+  },
+  {
+   "id": 613,
+   "en": "Up to 25 % on a thin laptop under a long load.",
+   "fr": "Jusqu'à 25 % sur un portable fin pendant une longue charge."
+  },
+  {
+   "id": 614,
+   "en": "Free the air vents and clean out the dust. On a laptop, use its own charger, and its performance mode when you need speed.",
+   "fr": "Dégagez les aérations et enlevez la poussière. Sur un portable, utilisez son propre chargeur, et son mode performance quand il faut de la vitesse."
+  },
+  {
+   "id": 615,
+   "en": "The charger does not give enough",
+   "fr": "Le chargeur ne fournit pas assez"
+  },
+  {
+   "id": 616,
+   "en": "The PC is plugged in, and yet the battery empties at {} W.",
+   "fr": "Le PC est branché, et pourtant la batterie se vide à {} W."
+  },
+  {
+   "id": 617,
+   "en": "No reliable measurement found. Many laptops lower their speed when power runs short.",
+   "fr": "Aucune mesure fiable trouvée. Beaucoup de portables baissent leur vitesse quand le courant manque."
+  },
+  {
+   "id": 618,
+   "en": "Use the charger sold with the PC, or one of at least the same power, plugged into the PC rather than through a dock.",
+   "fr": "Utilisez le chargeur vendu avec le PC, ou un autre au moins aussi puissant, branché sur le PC plutôt que par une station d'accueil."
+  },
+  {
+   "id": 619,
+   "en": "The PC runs on battery",
+   "fr": "Le PC est sur batterie"
+  },
+  {
+   "id": 620,
+   "en": "Laptops hold themselves back to make it last.",
+   "fr": "Les portables se retiennent pour la faire durer."
+  },
+  {
+   "id": 621,
+   "en": "46 % slower on one core and 27 % on all cores, on one laptop with a Core i9.",
+   "fr": "46 % plus lent sur un cœur et 27 % sur tous les cœurs, sur un portable avec un Core i9."
+  },
+  {
+   "id": 622,
+   "en": "Plug it in to play or for long work, then check again.",
+   "fr": "Branchez-le pour jouer ou pour un long travail, puis vérifiez à nouveau."
+  },
+  {
+   "id": 623,
+   "en": "{} is open",
+   "fr": "{} est ouvert"
+  },
+  {
+   "id": 624,
+   "en": "It copies and draws the screen as long as it runs.",
+   "fr": "Il copie et dessine l'écran tant qu'il tourne."
+  },
+  {
+   "id": 625,
+   "en": "While recording: 5 to 19 % fewer frames per second with OBS, 11 to 20 % with Streamlabs, about 3 % with NVIDIA's own recorder.",
+   "fr": "Pendant l'enregistrement : 5 à 19 % d'images par seconde en moins avec OBS, 11 à 20 % avec Streamlabs, environ 3 % avec l'enregistreur de NVIDIA."
+  },
+  {
+   "id": 626,
+   "en": "Close it when you do not record. For a simple recording, the one of your graphics card costs less.",
+   "fr": "Fermez-le quand vous n'enregistrez pas. Pour un simple enregistrement, celui de votre carte graphique coûte moins."
+  },
+  {
+   "id": 627,
+   "en": "{} uses {} % of the processor",
+   "fr": "{} utilise {} % du processeur"
+  },
+  {
+   "id": 628,
+   "en": "Measured over three seconds, while it was in the background.",
+   "fr": "Mesuré pendant trois secondes, alors qu'il était à l'arrière-plan."
+  },
+  {
+   "id": 629,
+   "en": "What it takes, the rest of the PC does not have.",
+   "fr": "Ce qu'il prend, le reste du PC ne l'a pas."
+  },
+  {
+   "id": 630,
+   "en": "Normal for a game, a video being made or an update. If you do not know why it works, look at it in Task Manager.",
+   "fr": "Normal pour un jeu, une vidéo en préparation ou une mise à jour. Si vous ne savez pas pourquoi il travaille, regardez-le dans le Gestionnaire des tâches."
+  },
+  {
+   "id": 631,
+   "en": "Two antiviruses are on",
+   "fr": "Deux antivirus sont actifs"
+  },
+  {
+   "id": 632,
+   "en": "{}: each one checks every file that opens.",
+   "fr": "{} : chacun vérifie tous les fichiers ouverts."
+  },
+  {
+   "id": 633,
+   "en": "No reliable measurement found, but the work is done twice.",
+   "fr": "Aucune mesure fiable trouvée, mais le travail est fait deux fois."
+  },
+  {
+   "id": 634,
+   "en": "Keep one and uninstall the other. Never stay without any.",
+   "fr": "Gardez-en un et désinstallez l'autre. Ne restez jamais sans aucun."
+  },
+  {
+   "id": 635,
+   "en": "Installed apps",
+   "fr": "Applications installées"
+  },
+  {
+   "id": 636,
+   "en": "A new picture every {} ms instead of every {} ms.",
+   "fr": "Une nouvelle image toutes les {} ms au lieu de toutes les {} ms."
+  },
+  {
+   "id": 637,
+   "en": "Choose the highest rate in Windows' advanced display settings.",
+   "fr": "Choisissez la fréquence la plus haute dans les paramètres d'affichage avancés de Windows."
+  },
+  {
+   "id": 638,
+   "en": "Windows is on a hard disk",
+   "fr": "Windows est sur un disque dur"
+  },
+  {
+   "id": 639,
+   "en": "A hard disk moves an arm to each file. Starting Windows and opening programs are thousands of small files.",
+   "fr": "Un disque dur déplace un bras vers chaque fichier. Démarrer Windows et ouvrir des programmes, ce sont des milliers de petits fichiers."
+  },
+  {
+   "id": 640,
+   "en": "A game that loads in 34 s from an SSD needs 42 s from a hard disk. For Windows itself the gap is usually wider.",
+   "fr": "Un jeu qui se charge en 34 s depuis un SSD en demande 42 depuis un disque dur. Pour Windows lui-même, l'écart est en général plus grand."
+  },
+  {
+   "id": 641,
+   "en": "Move Windows to an SSD, even a small one: no setting comes close to it.",
+   "fr": "Mettez Windows sur un SSD, même petit : aucun réglage ne s'en approche."
+  },
+  {
+   "id": 642,
+   "en": "Only {} % of the Windows disk is free",
+   "fr": "Il ne reste que {} % de libre sur le disque de Windows"
+  },
+  {
+   "id": 643,
+   "en": "An SSD needs empty room to write quickly, and Windows needs some to update.",
+   "fr": "Un SSD a besoin de place vide pour écrire vite, et Windows pour se mettre à jour."
+  },
+  {
+   "id": 644,
+   "en": "On an SSD 95 % full, some writes were more than five times slower. Games loaded just as fast.",
+   "fr": "Sur un SSD plein à 95 %, certaines écritures étaient plus de cinq fois plus lentes. Les jeux se chargeaient aussi vite."
+  },
+  {
+   "id": 645,
+   "en": "Free some space: 10 to 15 % is comfortable.",
+   "fr": "Libérez de la place : 10 à 15 %, c'est confortable."
+  },
+  {
+   "id": 646,
+   "en": "Storage settings",
+   "fr": "Paramètres de stockage"
+  },
+  {
+   "id": 647,
+   "en": "{}: only {} Mb/s",
+   "fr": "{} : seulement {} Mb/s"
+  },
+  {
+   "id": 648,
+   "en": "Network cards of today carry 1,000 Mb/s or more. A damaged or old cable falls to 100.",
+   "fr": "Les cartes réseau actuelles font 1 000 Mb/s ou plus. Un câble abîmé ou ancien tombe à 100."
+  },
+  {
+   "id": 649,
+   "en": "Downloads stop at about 12 MB/s, whatever your internet connection.",
+   "fr": "Les téléchargements plafonnent à environ 12 Mo/s, quelle que soit votre connexion internet."
+  },
+  {
+   "id": 650,
+   "en": "Try another cable (Cat 5e or better) and another port of the box. If the box only does 100 Mb/s, it is normal.",
+   "fr": "Essayez un autre câble (Cat 5e ou mieux) et une autre prise de la box. Si la box ne fait que 100 Mb/s, c'est normal."
+  },
+  {
+   "id": 651,
+   "en": "Your laptop's own performance mode",
+   "fr": "Le mode performance de votre portable"
+  },
+  {
+   "id": 652,
+   "en": "Laptops have a quiet, a balanced and a performance mode of their own ({}). Windows does not say which one is on.",
+   "fr": "Les portables ont leur propre mode silencieux, équilibré ou performance ({}). Windows ne dit pas lequel est actif."
+  },
+  {
+   "id": 653,
+   "en": "On one laptop with a Core i9, the quiet mode was 63 % slower than the performance one, and the standard mode 16 %.",
+   "fr": "Sur un portable avec un Core i9, le mode silencieux était 63 % plus lent que le mode performance, et le mode standard 16 %."
+  },
+  {
+   "id": 654,
+   "en": "Look at it before anything else: no Windows setting weighs as much. The fans are louder in performance mode.",
+   "fr": "Regardez-le avant tout le reste : aucun réglage de Windows ne pèse autant. Les ventilateurs font plus de bruit en mode performance."
+  },
+  {
+   "id": 655,
+   "en": "Your antivirus: {}",
+   "fr": "Votre antivirus : {}"
+  },
+  {
+   "id": 656,
+   "en": "It replaces the one of Windows. Some weigh more than others.",
+   "fr": "Il remplace celui de Windows. Certains pèsent plus que d'autres."
+  },
+  {
+   "id": 657,
+   "en": "In one comparison the lightest had an impact score of 3.1 and Microsoft Defender 13.5 (lower is better).",
+   "fr": "Dans un comparatif, le plus léger a un score d'impact de 3,1 et Microsoft Defender 13,5 (plus bas, c'est mieux)."
+  },
+  {
+   "id": 658,
+   "en": "Look up yours in the comparison. Changing it can help; staying without one is never worth it.",
+   "fr": "Cherchez le vôtre dans le comparatif. En changer peut aider ; rester sans antivirus n'en vaut jamais la peine."
+  },
+  {
+   "id": 659,
+   "en": "The disk is encrypted",
+   "fr": "Le disque est chiffré"
+  },
+  {
+   "id": 660,
+   "en": "Without your key, nobody reads your files on a lost or stolen PC.",
+   "fr": "Sans votre clé, personne ne lit vos fichiers sur un PC perdu ou volé."
+  },
+  {
+   "id": 661,
+   "en": "Up to 45 % on small writes on a very fast SSD, and 3 % when reading a large file. In games and daily use it is hard to notice.",
+   "fr": "Jusqu'à 45 % sur les petites écritures d'un SSD très rapide, et 3 % en lecture d'un gros fichier. En jeu et au quotidien, cela se remarque à peine."
+  },
+  {
+   "id": 662,
+   "en": "Keep it on, above all on a laptop. Plume Boost does not touch it.",
+   "fr": "Gardez-le, surtout sur un portable. Plume Boost n'y touche pas."
+  },
+  {
+   "id": 663,
+   "en": "Memory integrity is on",
+   "fr": "L'intégrité de la mémoire est active"
+  },
+  {
+   "id": 664,
+   "en": "Windows checks each driver in a place malware cannot reach.",
+   "fr": "Windows vérifie chaque pilote dans un endroit que les logiciels malveillants ne peuvent pas atteindre."
+  },
+  {
+   "id": 665,
+   "en": "6 % fewer frames per second on a Ryzen 7 5800X when the processor is the limit (720p). Less when the graphics card is.",
+   "fr": "6 % d'images par seconde en moins sur un Ryzen 7 5800X quand le processeur est la limite (720p). Moins quand c'est la carte graphique."
+  },
+  {
+   "id": 666,
+   "en": "Keep it on: it protects the whole PC. Plume Boost does not touch it.",
+   "fr": "Gardez-la : elle protège tout le PC. Plume Boost n'y touche pas."
+  },
+  {
+   "id": 667,
+   "en": "Screens at their best rate",
+   "fr": "Écrans à leur meilleure fréquence"
+  },
+  {
+   "id": 668,
+   "en": "Screens on the dedicated graphics card",
+   "fr": "Écrans sur la carte graphique dédiée"
+  },
+  {
+   "id": 669,
+   "en": "Number of memory sticks",
+   "fr": "Nombre de barrettes de mémoire"
+  },
+  {
+   "id": 670,
+   "en": "Memory speed",
+   "fr": "Vitesse de la mémoire"
+  },
+  {
+   "id": 671,
+   "en": "Room left in memory",
+   "fr": "Place libre en mémoire"
+  },
+  {
+   "id": 672,
+   "en": "Processor limits of the power plan",
+   "fr": "Limites du processeur dans le mode d'alimentation"
+  },
+  {
+   "id": 673,
+   "en": "Processor held back by heat or power",
+   "fr": "Processeur bridé par la chaleur ou le courant"
+  },
+  {
+   "id": 674,
+   "en": "Charger",
+   "fr": "Chargeur"
+  },
+  {
+   "id": 675,
+   "en": "Screen recorders",
+   "fr": "Enregistreurs d'écran"
+  },
+  {
+   "id": 676,
+   "en": "Programs busy in the background",
+   "fr": "Programmes occupés à l'arrière-plan"
+  },
+  {
+   "id": 677,
+   "en": "One antivirus only",
+   "fr": "Un seul antivirus"
+  },
+  {
+   "id": 678,
+   "en": "Windows disk",
+   "fr": "Disque de Windows"
+  },
+  {
+   "id": 679,
+   "en": "Network cable",
+   "fr": "Câble réseau"
+  },
+  {
+   "id": 680,
+   "en": "What really holds a PC back, looked for on yours. Plume Boost only reads: you decide.",
+   "fr": "Ce qui freine vraiment un PC, cherché sur le vôtre. Plume Boost ne fait que lire : c'est vous qui décidez."
+  },
+  {
+   "id": 681,
+   "en": "What slows this PC",
+   "fr": "Ce qui freine ce PC"
+  },
+  {
+   "id": 682,
+   "en": "Looking at this PC…",
+   "fr": "Examen de ce PC…"
+  },
+  {
+   "id": 683,
+   "en": "Nothing found that slows this PC",
+   "fr": "Rien trouvé qui freine ce PC"
+  },
+  {
+   "id": 684,
+   "en": "1 thing slows this PC",
+   "fr": "1 chose freine ce PC"
+  },
+  {
+   "id": 685,
+   "en": "{} things slow this PC",
+   "fr": "{} choses freinent ce PC"
+  },
+  {
+   "id": 686,
+   "en": "Checking…",
+   "fr": "Vérification…"
+  },
+  {
+   "id": 687,
+   "en": "Check again",
+   "fr": "Vérifier à nouveau"
+  },
+  {
+   "id": 688,
+   "en": "About 3 seconds, most of them watching the processor.",
+   "fr": "Environ 3 secondes, surtout pour observer le processeur."
+  },
+  {
+   "id": 689,
+   "en": "What Plume Boost cannot see",
+   "fr": "Ce que Plume Boost ne voit pas"
+  },
+  {
+   "id": 690,
+   "en": "The fast profile of the memory (XMP, EXPO)",
+   "fr": "Le profil rapide de la mémoire (XMP, EXPO)"
+  },
+  {
+   "id": 691,
+   "en": "When it is off, the memory announces its ordinary speed, so nothing looks wrong. If you bought fast memory, compare the speed on its box with the one in Task Manager (Performance, Memory). The profile is turned on in the BIOS; it is an overclock, and some PCs are not stable with it.",
+   "fr": "Quand il est désactivé, la mémoire annonce sa vitesse ordinaire, donc rien ne paraît anormal. Si vous avez acheté de la mémoire rapide, comparez la vitesse de la boîte avec celle du Gestionnaire des tâches (Performances, Mémoire). Le profil s'active dans le BIOS ; c'est un overclocking, et certains PC ne sont pas stables avec."
+  },
+  {
+   "id": 692,
+   "en": "Heat during a game",
+   "fr": "La chaleur pendant un jeu"
+  },
+  {
+   "id": 693,
+   "en": "This check sees the processor as it is now. Heat comes after ten minutes of load: play, come back here with the game still open, and check again.",
+   "fr": "Cette vérification voit le processeur tel qu'il est maintenant. La chaleur vient après dix minutes de charge : jouez, revenez ici avec le jeu encore ouvert, et vérifiez à nouveau."
+  },
+  {
+   "id": 694,
+   "en": "Found on this PC",
+   "fr": "Trouvé sur ce PC"
+  },
+  {
+   "id": 695,
+   "en": "Worth knowing",
+   "fr": "Bon à savoir"
+  },
+  {
+   "id": 696,
+   "en": "Looked at, and fine",
+   "fr": "Vérifié, tout va bien"
+  },
+  {
+   "id": 697,
+   "en": "Could not be read on this PC",
+   "fr": "Illisible sur ce PC"
+  },
+  {
+   "id": 698,
+   "en": "What to do",
+   "fr": "Que faire"
+  },
+  {
+   "id": 699,
+   "en": "Source: {}",
+   "fr": "Source : {}"
   },
   {
    "id": 518,

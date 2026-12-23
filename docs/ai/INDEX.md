@@ -22,22 +22,23 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 ## apps/boost
 
-- [README.md](apps/boost/README.md) (853) apps/boost: the card
-- [MAP.md](apps/boost/MAP.md) (1.6k) apps/boost: files
-- [SYMBOLS.md](apps/boost/SYMBOLS.md) (17.6k) apps/boost: items, with their line
-- [architecture.md](apps/boost/architecture.md) (1.5k) apps/boost: architecture
+- [README.md](apps/boost/README.md) (915) apps/boost: the card
+- [MAP.md](apps/boost/MAP.md) (1.7k) apps/boost: files
+- [SYMBOLS.md](apps/boost/SYMBOLS.md) (19.2k) apps/boost: items, with their line
+- [architecture.md](apps/boost/architecture.md) (1.6k) apps/boost: architecture
 - [data.md](apps/boost/data.md) (1.4k) apps/boost: files, registry and settings
-- [features.md](apps/boost/features.md) (1.7k) apps/boost: features (what the user sees and does)
+- [features.md](apps/boost/features.md) (1.9k) apps/boost: features (what the user sees and does)
 - [interfaces.md](apps/boost/interfaces.md) (1.3k) apps/boost: command line, other programs, environment, features
+- [internals-checkup.md](apps/boost/internals-checkup.md) (651) apps/boost: "What slows this PC", from the reads to the words
 - [internals-gpu.md](apps/boost/internals-gpu.md) (2.5k) apps/boost: graphics card tuning, stability test, crash guard
 - [internals-live.md](apps/boost/internals-live.md) (812) apps/boost: live numbers and the wake-up delay
 - [internals-snapshots.md](apps/boost/internals-snapshots.md) (1.4k) apps/boost: snapshots, .reg files and the Plume Backup copy
 - [internals-undo.md](apps/boost/internals-undo.md) (1.9k) apps/boost: the engine and the undo log
-- [recipes.md](apps/boost/recipes.md) (832) apps/boost: recipes
-- [tests.md](apps/boost/tests.md) (1.2k) apps/boost: tests
+- [recipes.md](apps/boost/recipes.md) (972) apps/boost: recipes
+- [tests.md](apps/boost/tests.md) (1.4k) apps/boost: tests
 - [traps.md](apps/boost/traps.md) (1.1k) apps/boost: traps and invariants
-- [tweaks-profiles.md](apps/boost/tweaks-profiles.md) (1.0k) apps/boost: profiles, retired tweaks, "not offered" list, categories
-- [tweaks.md](apps/boost/tweaks.md) (2.2k) apps/boost: the tweak catalogue (every tweak, what it writes)
+- [tweaks-profiles.md](apps/boost/tweaks-profiles.md) (1.1k) apps/boost: profiles, retired tweaks, "not offered" list, categories
+- [tweaks.md](apps/boost/tweaks.md) (2.1k) apps/boost: the tweak catalogue (every tweak, what it writes)
 - [ui.md](apps/boost/ui.md) (1.1k) apps/boost: window, hits, dialogs, keys
 
 ## apps/calendar
@@ -516,7 +517,7 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 ## global
 
 - [ENV.md](global/ENV.md) (6.6k) global: environment variables
-- [HOSTS.md](global/HOSTS.md) (1.2k) global: web addresses
+- [HOSTS.md](global/HOSTS.md) (1.4k) global: web addresses
 - [architecture.md](global/architecture.md) (1.4k) global: how the parts fit together
 - [assets.md](global/assets.md) (961) global: the assets/ folder (logos, icons, font)
 - [build.md](global/build.md) (2.3k) global: building (build.ps1, profiles, features, icons and version resources)

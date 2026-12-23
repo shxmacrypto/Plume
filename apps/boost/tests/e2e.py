@@ -1,8 +1,10 @@
 """Plume Boost on screen, on the imaginary PC only: a test-hook build is driven by its socket.
 
-    python apps/boost/tests/e2e.py <plume-boost.exe built with --features test-hook> [folder for the pictures]
+    python apps/boost/tests/e2e.py <plume-boost.exe built with --features test-hook> [folder for the pictures] [part]
 
-A test build changes nothing on this PC. Port 9532. Its files are in %TEMP%\\plume-next\\boost and go away at the
+Parts: changes (with the graphics card), looks, slow; all of them, one after the other, when none is given. Each has its
+own port, so they can run at the same time.
+A test build changes nothing on this PC. Ports 9532 to 9534. Its files are in %TEMP%\\plume-next\\boost and go away at the
 end; only the windows it started are closed, by PID."""
 import ctypes
 import ctypes.wintypes as wt
@@ -18,7 +20,9 @@ import time
 sys.stdout.reconfigure(encoding="utf-8")
 EXE = os.path.abspath(sys.argv[1])
 SHOTS = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
-PORT = 9532
+PARTS = ["changes", "looks", "slow"]
+PART = sys.argv[3] if len(sys.argv) > 3 else None
+PORT = 9532 + (PARTS.index(PART) if PART else 0)
 ROOT = os.path.join(tempfile.gettempdir(), "plume-next", "boost")
 os.makedirs(ROOT, exist_ok=True)
 DIR = tempfile.mkdtemp(prefix="e2e-", dir=ROOT)
@@ -136,10 +140,10 @@ class App:
         u32.ReleaseDC(h, dc)
 
 
-TWEAKS = ["plan_ultimate", "plan_high", "plan_balanced", "battery_boost_efficient", "game_mode", "hags", "windowed_opt", "vrr", "gamedvr_off"]
+TWEAKS = ["plan_ultimate", "plan_high", "plan_balanced", "game_mode", "hags", "windowed_opt", "vrr", "gamedvr_off"]
 
 
-def main():
+def changes():
     app = App()
     ok("the imaginary PC only", app()["test"] is True)
     fresh = app.pc()
@@ -244,7 +248,8 @@ def main():
     app.click("ModalCancel")
     app.close()
 
-    # ---- the other looks ----
+
+def looks():
     for lang, theme in (("fr", "light"), ("de", "dark")):
         f = os.path.join(DIR, "pc-" + lang)
         app = App(lang, theme, fake=f)
@@ -266,11 +271,61 @@ def main():
         app.cmd("go", page="gpu")
         app.shot("gpu-not-kept-%s-%s" % (lang, theme))
         app.close()
-    ok("nothing crashed", not os.path.exists(os.path.join(DIR, "crashes.log")))
+
+
+def slow():
+    """What slows this PC."""
+    app = App(fake=os.path.join(DIR, "pc-slow"))
+    ok("nothing is looked at before the page is opened", app()["report"] is None and not app()["checking"])
+    app.cmd("go", page="slow")
+    s = app.wait(lambda s: s["report"])
+    ok("a good PC is said good", s["report"]["found"] == [] and s["report"]["fine"] == 10 and s["report"]["unread"] == 2, s["report"])
+    app.shot("slow-good-dark")
+    before = app.pc()["writes"]
+
+    def again(what, pred):
+        app.cmd("event", what=what)
+        app.cmd("repaint")
+        time.sleep(0.3)
+        app.click("CheckAgain")
+        return app.wait(lambda s: not s["checking"] and pred(s["report"]))
+    s = again("brakes", lambda r: r["found"])
+    ok("everything against it is found", len(s["report"]["found"]) == 17 and len(s["report"]["know"]) == 2, s["report"])
+    ok("the fast cores held at 99 % are seen", "Capped { max: 99 }" in s["report"]["found"], s["report"]["found"])
+    app.shot("slow-bad-1-dark")
+    app.click("BrakeSource(false, 0)")
+    notes = app()["notes"]
+    ok("a source opens its own page", notes[-1].startswith("open https://www.computerbase.de/"), notes[-1])
+    app.click("BrakeGo(%d)" % next(i for i, b in enumerate(s["report"]["found"]) if b.startswith("Hog")))
+    ok("a busy program leads to Task Manager", app()["notes"][-1] == "open taskmgr.exe", app()["notes"][-1])
+    app.click("BrakeGo(%d)" % s["report"]["found"].index("NoTurbo"))
+    ok("the turbo leads to the Processor page", app()["page"] == "cpu", app()["page"])
+    app.shot("slow-cpu-dark")
+    ok("looking changes nothing", app.pc()["writes"] == before, app.pc()["writes"])
+    app.cmd("go", page="slow")
+    s = again("blind", lambda r: r["unread"])
+    ok("what could not be read is said, not called fine", s["report"]["unread"] == 9, s["report"])
+    app.shot("slow-blind-dark")
+    ok("it closes", app.close() == 0)
+    for lang, theme in (("fr", "light"), ("de", "dark"), ("ja", "light")):
+        app = App(lang, theme, fake=os.path.join(DIR, "pc-slow-" + lang))
+        app.cmd("event", what="brakes")
+        app.cmd("go", page="slow")
+        app.wait(lambda s: s["report"])
+        time.sleep(0.3)
+        high = app()["content_h"]
+        for i in range(12):
+            if i * 480 > high:
+                break
+            app.cmd("scroll", y=i * 480)
+            app.shot("slow-%s-%s-%02d" % (lang, theme, i))
+        app.close()
 
 
 try:
-    main()
+    for part in [PART] if PART else PARTS:
+        globals()[part]()
+    ok("nothing crashed", not os.path.exists(os.path.join(DIR, "crashes.log")))
 except Exception:  # noqa: BLE001
     import traceback
     ok("the test ran to its end", False, traceback.format_exc())

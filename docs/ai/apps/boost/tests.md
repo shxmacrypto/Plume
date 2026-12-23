@@ -17,6 +17,8 @@ Nothing in a test touches the real PC: `Real` refuses every write when `cfg!(tes
 | `src/ui/switches.rs` | what a switch shows; one plan at a time; what can be put back |
 | `src/snapshot.rs` | contents and restore; deleted plan imported back; tampered snapshot changes only managed settings; a value of an unknown registry type is refused; pruning to 60 (also after the clock was set back); the plan copies made since go |
 | `src/slower.rs` | firmware memory tables, what counts as slower; reads this PC |
+| `src/checkup.rs`, `src/ui/slow_view.rs` | each brake found alone, what is normal is not said, unread is not fine, the plan for every kind of core; every brake has its words |
+| `src/checkup_read.rs` | `this_pc_is_read`: reads this PC (about 3 s); `-- --nocapture` prints everything |
 | `src/regfile.rs` | .reg round trip |
 | `src/gpu/mod.rs`, `src/gpu/stress.rs`, `src/gpu/intel.rs` | guard verdicts (a crash hours later, a clock that jumps, an unanswered try), stress verdicts, CPU side of the check, Intel telemetry parsing; `probe_this_pc_read_only` (ignored; reads the real Intel library) |
 | `src/ui/flows.rs` | a planted `gpu_guard.json` stays inside card limits; a setting refused half way is put back; a crash inside the change is undone at the next start; the guard keeps the oldest settings of every card; a restore is under the guard too; a failed snapshot is said |
@@ -33,8 +35,8 @@ Starts as a fresh Windows 11 laptop: Balanced (active) and High performance; Ult
 
 Build: `cargo build --profile fast -p plume-boost --features test-hook`. Run with `PLUME_BOOST_TEST_PORT=<port>`, `PLUME_BOOST_FAKE=<temp dir>`, `PLUME_BOOST_NOACTIVATE=1`, optionally `PLUME_BOOST_FAKE_ADMIN=1`, `PLUME_BOOST_FAKE_GPU=nvidia,amd`, `PLUME_BOOST_STRESS_SECS=3`. Commands in [interfaces.md](interfaces.md). Read results from `state` and from `<fake dir>/fake_system.json`, `undo.json`, `Snapshots\`.
 
-`python apps/boost/tests/e2e.py <exe> [pictures folder]` does it: a change and the update that undoes it, Apply again, Undo everything, a program killed during a try, a driver that refuses half, no rights; three languages, light and dark.
+`python apps/boost/tests/e2e.py <exe> [pictures folder] [changes|looks|slow]` does it (the three parts have their own port and can run at the same time; none given: all): a change and the update that undoes it, Apply again, Undo everything, a program killed during a try, a driver that refuses half, no rights; "What slows this PC" (good, everything wrong, nothing readable); several languages, light and dark.
 
 ## Not covered
 
-Running as administrator for another account (`adopt_user` with a second real account: needs two accounts and a real UAC prompt); real drivers of NVIDIA and AMD (module comments: never run on real cards); the real UAC path; real `powercfg` export/import; real System Restore; `nvidia-smi` fallback; the Plume Backup child on a real install.
+The reads of "What slows this PC" on a PC with a dedicated card (screens through the integrated graphics, Resizable BAR), with a hard disk, a weak charger or a throttled processor: only judged from made-up facts; Running as administrator for another account (`adopt_user` with a second real account: needs two accounts and a real UAC prompt); real drivers of NVIDIA and AMD (module comments: never run on real cards); the real UAC path; real `powercfg` export/import; real System Restore; `nvidia-smi` fallback; the Plume Backup child on a real install.

@@ -2,6 +2,15 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 2.1.0 - pas encore publiée
+
+### Plume Boost
+- **Nouvelle page : Ce qui freine ce PC.** Plume Boost cherche ce qui retient vraiment un PC : une image de jeu qui passe par la mauvaise puce graphique, une seule barrette de mémoire, Resizable BAR désactivé, un processeur bridé par la chaleur, un chargeur trop faible, un enregistreur laissé ouvert, deux antivirus, un écran resté à 60 Hz, et d'autres. Chacun dit ce qu'il coûte, qui l'a mesuré et que faire. La page ne fait que lire : rien n'est changé sur votre PC.
+- **La page Processeur atteint maintenant aussi les cœurs rapides.** Sur les processeurs Intel qui ont deux sortes de cœurs, ses choix ne changeaient que les cœurs lents.
+- **Pas d'attente pour les applis au démarrage** supprime aussi l'attente que Windows 11 a ajoutée dans la version 24H2.
+- **Turbo plus doux sur batterie disparaît** : sur les processeurs qui choisissent leur propre vitesse, donc la plupart des récents, cette valeur de Windows fait la même chose que le turbo normal. Si vous l'aviez activé, *Changements* permet toujours de le remettre.
+- La page Carte graphique disait que tout compteur d'images par seconde charge du code dans les jeux. C'était faux, et c'est corrigé.
+
 ## 2.0.0 - 2026-12-22
 
 **Toutes les applications Plume sont redessinées, une nouvelle s'occupe de vos captures d'écran, chaque application a sa propre version, et Plume Web bloque les pubs dès la première ouverture.** Les applications partagent maintenant les mêmes boutons, champs et menus, s'utilisent au clavier et parlent aux lecteurs d'écran, et chacune a appris quelque chose de nouveau au passage. Avec Plume Snap, Plume Suite compte maintenant 21 applications. Plume Web ajoute uBlock Origin Lite tout seul et vous laisse choisir, ou créer, votre moteur de recherche. Les applications qui ont besoin de FFmpeg ou de yt-dlp les reçoivent à leur installation, et une plume lumineuse ouvre Plume Suite.

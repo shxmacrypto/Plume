@@ -14,6 +14,7 @@ Read this when a change touches the engine, the undo log, snapshots, GPU writes 
 - **Libraries only from System32 by full path** (`system_dll`), never the current folder.
 - **Test builds never write to the PC** (`may_write`); keep that check in every new `Real` writer.
 - **HKCU is the launching account's.** Elevated copies get `--user <SID>`; with another account's rights `Real` writes `HKEY_USERS\<SID>` and uses that profile's data folder. Never read HKCU or `%LOCALAPPDATA%` directly in new code: go through `Backend` and `settings::data_dir`.
+- **Every kind of core.** On hybrid Intel processors `PROC_MIN`, `PROC_MAX`, `EPP` and `PARK_MIN` reach only the slow cores; the fast ones have their own GUIDs (`PROC_MAX_1`, `PROC_MAX_2`...). Write through `Engine::set_power` (all or none), read through `live::limits`, both on `guids::for_classes`.
 - **One plan only** per batch: plans exclude each other and run first.
 
 ## Things that look wrong but are right

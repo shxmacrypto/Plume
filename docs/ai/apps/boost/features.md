@@ -14,6 +14,13 @@ Every change: logged first (undoable), and (except single Undo) preceded by a sn
 - "Windows undid this" (`drift_card`): the tweaks that an update or another program changed back, with "Apply again". Also on Changes.
 - No score (module comment: only things Windows can measure).
 
+## What slows this PC (`src/ui/slow_view.rs`, sidebar "Slowdowns")
+
+- Looked at when the page is first opened (or is the page Boost starts on), then with "Check again". Read only.
+- "Found on this PC": a card per brake (`brake_card`): what happens, what it costs with its source (a link), what to do, and a button when there is a place to go (Processor page, Task Manager, Windows settings).
+- "Worth knowing" (maker's performance mode, one antivirus, encryption, memory integrity), "Looked at, and fine", "Could not be read on this PC", "What Plume Boost cannot see" (XMP/EXPO, heat during a game).
+- The sidebar shows the number found. Details: [internals-checkup.md](internals-checkup.md).
+
 ## Tweaks (`src/ui/tweaks_view.rs`, `src/ui/switches.rs`)
 
 - Profile cards (Gaming, Balanced, Laptop on battery), with their progress.
@@ -33,11 +40,11 @@ Every change: logged first (undoable), and (except single Undo) preceded by a sn
 |---|---|---|
 | Minimum processor state | PROC_MIN | 5, 50, 100 % (`MIN_CHOICES`) |
 | Maximum processor state | PROC_MAX | 100, 99 ("99 % (no turbo)"), 80 % (`MAX_CHOICES`) |
-| Processor boost mode | BOOST_MODE | 0 Off, 1 On, 2 Aggressive, 3 Efficient (`BOOST_CHOICES`) |
+| Processor boost mode | BOOST_MODE | 0 Off, 2 On (`BOOST_CHOICES`; any other value than 0 shows as On) |
 | Energy performance preference | EPP | 0 ("0 speed"), 25, 50, 80, 100 ("100 saving") (`EPP_CHOICES`) |
-| Core parking: minimum cores | PARK_MIN | 10 ("10 % (default)"), 50, 100 ("100 % (none parked)") (`PARK_CHOICES`) |
+| Core parking: minimum cores | PARK_MIN | 10, 50, 100 ("100 % (none parked)") (`PARK_CHOICES`) |
 
-  A row shows no choices when Windows does not report the value ("unknown"). A value not in the list shows no selected segment.
+  A row shows no choices when Windows does not report the value ("unknown"). A value not in the list shows no selected segment. A choice is written for every kind of core (`guids::for_classes`); when they differ the row says "10 % / 0 % (efficient cores / fast cores)" and nothing is selected.
 - "Show them" / "Hide them again": makes boost mode, EPP and core parking visible (0) or hidden (1) in Windows' advanced power options; admin; the three together.
 - Text (folded paragraphs) on why Boost does not undervolt or change multipliers (would need a kernel driver).
 
@@ -63,7 +70,7 @@ Language (list of all Plume languages, "Same as Windows" first), Theme (Same as 
 
 ## Sidebar (`src/ui/paint.rs` `paint_sidebar`)
 
-Pages Overview, Tweaks, Processor, Graphics card, Changes (with the number of changed items), Settings at the bottom; always-visible plan, processor clock and timer; "Administrator"/"Standard rights" (its tooltip says what that changes) and "Test mode: imaginary PC".
+Pages Overview, Slowdowns (with the number found), Tweaks, Processor, Graphics card, Changes (with the number of changed items), Settings at the bottom; always-visible plan, processor clock and timer; "Administrator"/"Standard rights" (its tooltip says what that changes) and "Test mode: imaginary PC".
 
 ## Messages
 

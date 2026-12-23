@@ -2,6 +2,15 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 2.1.0 - not released yet
+
+### Plume Boost
+- **New page: What slows this PC.** Plume Boost looks for what really holds a PC back: a game picture that goes through the wrong graphics chip, a single memory stick, Resizable BAR off, a processor held back by heat, a weak charger, a recorder left open, two antiviruses, a screen left at 60 Hz and more. Each one says what it costs, who measured it and what to do. It only reads: nothing on your PC is changed.
+- **The Processor page now reaches the fast cores too.** On Intel processors with two kinds of cores, its choices only changed the slow ones.
+- **No wait for startup apps** also removes the wait that Windows 11 added in version 24H2.
+- **Gentler turbo on battery is gone**: on processors that choose their own speed, which means most recent ones, this Windows value does the same as the normal turbo. If you had turned it on, *Changes* still puts it back.
+- The Graphics card page said that every FPS counter loads code into games. That was wrong, and is corrected.
+
 ## 2.0.0 - 2026-12-22
 
 **Every Plume app is redesigned, a new one takes your screenshots, each app has its own version, and Plume Web blocks ads from the first start.** The apps now share the same buttons, fields and menus, work from the keyboard and speak to screen readers, and each of them learned something new on the way. With Plume Snap, Plume Suite now has 21 apps. Plume Web gets uBlock Origin Lite by itself and lets you choose, or make, your search engine. Apps that need FFmpeg or yt-dlp get them when you install them, and a glowing feather opens Plume Suite.

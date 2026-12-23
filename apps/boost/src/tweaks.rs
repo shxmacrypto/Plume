@@ -253,36 +253,6 @@ pub static TWEAKS: &[Tweak] = &[
         group: Some("plan"),
         needs: Needs::Plan(guids::BALANCED),
     },
-    Tweak {
-        id: "battery_boost_efficient",
-        cat: Cat::Power,
-        title: l("Gentler turbo on battery", "Turbo plus doux sur batterie"),
-        summary: l("On battery, the processor boosts only when it's worth it.", "Sur batterie, le processeur ne monte en turbo que quand ça vaut la peine."),
-        what: l(
-            "Sets the active plan's \"processor performance boost mode\" to Efficient enabled on battery (plugged in is unchanged). The processor still boosts, but less eagerly.",
-            "Règle le « mode de boost des performances du processeur » du mode actif sur Efficace activé sur batterie (sur secteur, rien ne change). Le processeur monte encore en turbo, mais moins vite.",
-        ),
-        gain: l(
-            "Cooler and quieter laptop on battery, and more battery life: turbo clocks cost far more power than the speed they add.",
-            "Un portable plus frais et plus silencieux sur batterie, et plus d'autonomie : les fréquences turbo coûtent bien plus d'énergie que la vitesse qu'elles ajoutent.",
-        ),
-        cost: l(
-            "Short bursts of work (opening apps, compiling) are a little slower on battery.",
-            "Les courtes rafales de travail (ouvrir une appli, compiler) sont un peu plus lentes sur batterie.",
-        ),
-        evidence: l(
-            "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) is documented by Microsoft in the processor power management options; values 0-6.",
-            "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) est documenté par Microsoft dans les options de gestion de l'alimentation du processeur ; valeurs 0 à 6.",
-        ),
-        check: l(
-            "On battery, the processor clock under short loads (Overview) and the discharge rate in Windows' battery report.",
-            "Sur batterie, la fréquence sous de courtes charges (Aperçu) et la vitesse de décharge dans le rapport de batterie de Windows.",
-        ),
-        after: After::Now,
-        ops: &[Op::Power { setting: guids::BOOST_MODE, ac: false, val: 3 }],
-        group: None,
-        needs: Needs::Battery,
-    },
     // ── games ────────────────────────────────────────────────────────────────────────────────────────────────────
     Tweak {
         id: "game_mode",
@@ -546,8 +516,8 @@ pub static TWEAKS: &[Tweak] = &[
         title: l("No wait for startup apps", "Pas d'attente pour les applis au démarrage"),
         summary: l("Apps that start with Windows open right after you sign in.", "Les applis qui démarrent avec Windows s'ouvrent dès la connexion."),
         what: l(
-            "Removes the delay (about 10 seconds) Windows waits after you sign in before starting the programs of the Startup list.",
-            "Supprime le délai (environ 10 secondes) que Windows attend après la connexion avant de lancer les programmes de démarrage.",
+            "Removes the delay (about 10 seconds) Windows waits after you sign in before starting the programs of the Startup list, and the wait for a quiet moment that Windows 11 has added since version 24H2.",
+            "Supprime le délai (environ 10 secondes) que Windows attend après la connexion avant de lancer les programmes de démarrage, et l'attente d'un moment calme que Windows 11 y ajoute depuis la version 24H2.",
         ),
         gain: l(
             "Your startup apps are ready several seconds sooner. Measurable with a stopwatch from sign-in.",
@@ -558,21 +528,30 @@ pub static TWEAKS: &[Tweak] = &[
             "Les premières secondes après la connexion sont plus chargées ; sur un disque dur (pas SSD), le bureau peut sembler plus lent à se poser.",
         ),
         evidence: l(
-            "Explorer reads StartupDelayInMSec under Explorer\\Serialize (documented by Microsoft engineers in Windows Performance Toolkit talks).",
-            "L'Explorateur lit StartupDelayInMSec sous Explorer\\Serialize (décrit par des ingénieurs Microsoft dans des présentations du Windows Performance Toolkit).",
+            "Explorer reads StartupDelayInMSec under Explorer\\Serialize (described by Microsoft engineers in Windows Performance Toolkit talks). WaitForIdleState is not documented by Microsoft: users of 24H2 and later timed 90 s down to 47 s, others only 3 to 6 s (Windows Latest, 2026).",
+            "L'Explorateur lit StartupDelayInMSec sous Explorer\\Serialize (décrit par des ingénieurs Microsoft dans des présentations du Windows Performance Toolkit). WaitForIdleState n'est pas documenté par Microsoft : des utilisateurs de 24H2 et plus sont passés de 90 à 47 s, d'autres n'ont gagné que 3 à 6 s (Windows Latest, 2026).",
         ),
         check: l(
             "A stopwatch from sign-in to your startup apps' icons near the clock: several seconds sooner.",
             "Un chronomètre de la connexion jusqu'aux icônes des applis de démarrage près de l'horloge : plusieurs secondes plus tôt.",
         ),
         after: After::SignOut,
-        ops: &[Op::Reg {
-            hive: Hive::User,
-            path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
-            name: "StartupDelayInMSec",
-            val: V::D(0),
-            absent: None,
-        }],
+        ops: &[
+            Op::Reg {
+                hive: Hive::User,
+                path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+                name: "StartupDelayInMSec",
+                val: V::D(0),
+                absent: None,
+            },
+            Op::Reg {
+                hive: Hive::User,
+                path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+                name: "WaitForIdleState",
+                val: V::D(0),
+                absent: None,
+            },
+        ],
         group: None,
         needs: Needs::Nothing,
     },
@@ -691,9 +670,39 @@ pub fn any_by_id(id: &str) -> Option<&'static Tweak> {
     by_id(id).or_else(|| RETIRED.iter().find(|t| t.id == id))
 }
 
-/// Tweaks earlier versions offered and that were taken out after the audit of version 1.2 (see NO_EFFECT): kept only
+/// Tweaks earlier versions offered and that were taken out, after the audit of version 1.2 or since (see NO_EFFECT): kept only
 /// so an undo log that still holds them shows their names, and so snapshots save their values.
 pub static RETIRED: &[Tweak] = &[
+    Tweak {
+        id: "battery_boost_efficient",
+        cat: Cat::Power,
+        title: l("Gentler turbo on battery", "Turbo plus doux sur batterie"),
+        summary: l("On battery, the processor boosts only when it's worth it.", "Sur batterie, le processeur ne monte en turbo que quand ça vaut la peine."),
+        what: l(
+            "Sets the active plan's \"processor performance boost mode\" to Efficient enabled on battery (plugged in is unchanged). The processor still boosts, but less eagerly.",
+            "Règle le « mode de boost des performances du processeur » du mode actif sur Efficace activé sur batterie (sur secteur, rien ne change). Le processeur monte encore en turbo, mais moins vite.",
+        ),
+        gain: l(
+            "Cooler and quieter laptop on battery, and more battery life: turbo clocks cost far more power than the speed they add.",
+            "Un portable plus frais et plus silencieux sur batterie, et plus d'autonomie : les fréquences turbo coûtent bien plus d'énergie que la vitesse qu'elles ajoutent.",
+        ),
+        cost: l(
+            "Short bursts of work (opening apps, compiling) are a little slower on battery.",
+            "Les courtes rafales de travail (ouvrir une appli, compiler) sont un peu plus lentes sur batterie.",
+        ),
+        evidence: l(
+            "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) is documented by Microsoft in the processor power management options; values 0-6.",
+            "PERFBOOSTMODE (be337238-0d82-4146-a960-4f3749d470c7) est documenté par Microsoft dans les options de gestion de l'alimentation du processeur ; valeurs 0 à 6.",
+        ),
+        check: l(
+            "On battery, the processor clock under short loads (Overview) and the discharge rate in Windows' battery report.",
+            "Sur batterie, la fréquence sous de courtes charges (Aperçu) et la vitesse de décharge dans le rapport de batterie de Windows.",
+        ),
+        after: After::Now,
+        ops: &[Op::Power { setting: guids::BOOST_MODE, ac: false, val: 3 }],
+        group: None,
+        needs: Needs::Battery,
+    },
     Tweak {
         id: "background_apps_off",
         cat: Cat::Windows,
@@ -771,6 +780,13 @@ pub static RETIRED: &[Tweak] = &[
 /// Popular "optimizations" Plume Boost doesn't offer, and why: none has a measurable effect on a current Windows, and
 /// some do harm. Shown on the Tweaks page.
 pub static NO_EFFECT: &[(L, L)] = &[
+    (
+        l("Gentler turbo on battery", "Turbo plus doux sur batterie"),
+        l(
+            "Removed in Plume Boost 2.1. It set the turbo mode to \"Efficient enabled\", which Microsoft documents as the same as \"Enabled\" on processors that choose their own clocks, so on today's laptops it changed nothing.",
+            "Retiré dans Plume Boost 2.1. Il réglait le mode turbo sur « Efficace activé », que Microsoft décrit comme identique à « Activé » sur les processeurs qui choisissent leurs fréquences : sur les portables actuels, il ne changeait rien.",
+        ),
+    ),
     (
         l("Stop background apps (Windows 11)", "Arrêter les applis en arrière-plan (Windows 11)"),
         l(
@@ -882,7 +898,7 @@ impl Profile {
         match self {
             Profile::Gaming => &["plan_ultimate", "plan_high", "game_mode", "hags", "windowed_opt", "vrr", "gamedvr_off"],
             Profile::Balanced => &["plan_balanced", "game_mode", "windowed_opt", "gamedvr_off", "startup_delay_off", "fast_startup_on"],
-            Profile::Battery => &["plan_balanced", "battery_boost_efficient", "game_mode", "transparency_off", "visual_fx", "gamedvr_off", "fast_startup_on"],
+            Profile::Battery => &["plan_balanced", "game_mode", "transparency_off", "visual_fx", "gamedvr_off", "fast_startup_on"],
         }
     }
     /// The ticks of this profile on a PC where `available` tells what exists: only one plan, the first available.
@@ -942,8 +958,5 @@ mod tests {
         // a laptop that hides Ultimate Performance falls back to High performance
         let no_ult = Profile::Gaming.ticks(|id| id != "plan_ultimate");
         assert!(no_ult.contains(&"plan_high") && !no_ult.contains(&"plan_ultimate"));
-        // a desktop: no battery tweak
-        let desk = Profile::Battery.ticks(|id| id != "battery_boost_efficient");
-        assert!(!desk.contains(&"battery_boost_efficient") && desk.contains(&"plan_balanced"));
     }
 }

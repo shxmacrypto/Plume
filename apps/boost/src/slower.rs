@@ -44,13 +44,7 @@ impl Rates {
 pub fn memory_of(tables: &[u8]) -> Option<(u32, u32)> {
     let (mut now, mut best) = (None::<u32>, None::<u32>);
     let low = |a: Option<u32>, b: u32| Some(a.map_or(b, |a| a.min(b)));
-    let mut at = 0;
-    while at + 4 <= tables.len() {
-        let (kind, len) = (tables[at], tables[at + 1] as usize);
-        if len < 4 || at + len > tables.len() {
-            break;
-        }
-        let s = &tables[at..at + len];
+    for s in structures(tables) {
         let word = |i: usize| s.get(i..i + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32);
         // 0xFFFF: the number is too large for two bytes, and is further on
         let speed = |i: usize, far: usize| match word(i) {
@@ -58,14 +52,28 @@ pub fn memory_of(tables: &[u8]) -> Option<(u32, u32)> {
             v => v,
         };
         // (an empty slot has no size)
-        if kind == 17 && word(0x0c) != 0 {
+        if s[0] == 17 && word(0x0c) != 0 {
             let (announced, set) = (speed(0x15, 0x54), speed(0x20, 0x58));
             if announced == 0 || set == 0 {
                 return None; // a module that does not say: nothing can be compared
             }
             (now, best) = (low(now, set), low(best, announced));
         }
-        if kind == 127 {
+    }
+    Some((now?, best?))
+}
+
+/// The structures of the firmware tables, each without its texts, up to the one that says it is the end.
+pub fn structures(tables: &[u8]) -> Vec<&[u8]> {
+    walk(tables).into_iter().map(|(s, _)| s).collect()
+}
+
+fn walk(tables: &[u8]) -> Vec<(&[u8], &[u8])> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at + 4 <= tables.len() {
+        let (kind, len) = (tables[at], tables[at + 1] as usize);
+        if len < 4 || at + len > tables.len() {
             break;
         }
         // its texts follow, ended by two zeros
@@ -73,9 +81,23 @@ pub fn memory_of(tables: &[u8]) -> Option<(u32, u32)> {
         while end + 1 < tables.len() && (tables[end], tables[end + 1]) != (0, 0) {
             end += 1;
         }
+        out.push((&tables[at..at + len], &tables[at + len..end.min(tables.len())]));
+        if kind == 127 {
+            break;
+        }
         at = end + 2;
     }
-    Some((now?, best?))
+    out
+}
+
+/// Who made the PC ("System Information", type 1: its first text).
+pub fn maker_of(tables: &[u8]) -> String {
+    let text = |(s, texts): (&[u8], &[u8])| {
+        let n = *s.get(4)? as usize;
+        let t = texts.split(|b| *b == 0).nth(n.checked_sub(1)?)?;
+        Some(String::from_utf8_lossy(t).trim().to_string())
+    };
+    walk(tables).into_iter().find(|(s, _)| s[0] == 1).and_then(text).unwrap_or_default()
 }
 
 /// This PC's (reads only).
@@ -120,12 +142,17 @@ pub fn read(memory: Option<(u32, u32)>) -> Rates {
 
 /// The memory's two speeds on this PC (they change only with a restart: read once).
 pub fn memory() -> Option<(u32, u32)> {
+    memory_of(&tables()?)
+}
+
+/// The tables this PC's firmware leaves for Windows (SMBIOS).
+pub fn tables() -> Option<Vec<u8>> {
     use windows::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
     let size = unsafe { GetSystemFirmwareTable(RSMB, 0, None) } as usize;
     let mut buf = vec![0u8; size];
     let n = unsafe { GetSystemFirmwareTable(RSMB, 0, Some(&mut buf)) } as usize;
     // 8 bytes of Windows before the tables
-    memory_of(buf.get(8..n.min(size))?)
+    buf.get(8..n.min(size)).map(<[u8]>::to_vec)
 }
 
 #[cfg(test)]
@@ -159,6 +186,14 @@ mod tests {
         assert_eq!(of(&[]), None);
         assert_eq!(memory_of(&module(1, 3200, 3200, None)[..20]), None);
         assert_eq!(memory_of(&[17, 0, 0, 0]), None);
+    }
+
+    #[test]
+    fn the_firmware_says_who_made_the_pc() {
+        let system = |n: u8| [&[1u8, 8, 0, 0, n, 2, 0, 0][..], b"Micro-Star International Co., Ltd.\0Modern 15\0\0"].concat();
+        assert_eq!(maker_of(&system(1)), "Micro-Star International Co., Ltd.");
+        // no text, one that isn't there, no such structure
+        assert_eq!((maker_of(&system(0)), maker_of(&system(9)), maker_of(&[])), Default::default());
     }
 
     #[test]

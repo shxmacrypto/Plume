@@ -22,12 +22,11 @@ Source: `src/tweaks.rs` (`TWEAKS`, `Op`, `V`, `After`, `Needs`, `Cat`), GUIDs in
 | `plan_ultimate` | `Op::Plan(ULTIMATE)` = `e9a42b02-d5df-448d-aa00-03f14749eb61` (hidden template, copied the first time) | no | Now | `Needs::Plan(ULTIMATE)` |
 | `plan_high` | `Op::Plan(HIGH)` = `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c` | no | Now | `Needs::Plan(HIGH)` |
 | `plan_balanced` | `Op::Plan(BALANCED)` = `381b4222-f694-41f0-9685-ff5bb260df2e` | no | Now | `Needs::Plan(BALANCED)` |
-| `battery_boost_efficient` | `Op::Power { BOOST_MODE, ac: false, val: 3 }`: PERFBOOSTMODE `be337238-0d82-4146-a960-4f3749d470c7` = 3 (Efficient enabled), on battery, active plan | no | Now | `Needs::Battery` |
 
 Notes:
 - `Needs::Plan(g)` is met when `find_plan(g)` finds a listed plan with that GUID or the same friendly name, or when `plan_name(g)` knows it (a hidden template). Some laptops (Modern Standby) have no Ultimate template: the tweak shows "Not on this PC".
 - A plan tweak is "On" when `plan_is_active(src)`: the active GUID is `src`, or (for a template, or a built-in plan that is not in the list) the active plan has the same friendly name as `src`.
-- `battery_boost_efficient` is applied after the plan of the same batch (plans are sorted first), so it lands on the new plan. Values of PERFBOOSTMODE: 0 off, 1 on, 2 aggressive, 3 efficient, 4 efficient aggressive (`boost_name`).
+- Values of PERFBOOSTMODE: 0 off, 1 on, 2 aggressive, 3 efficient, 4 efficient aggressive; 1 to 4 are the same on processors that choose their own clocks.
 - `Needs::Battery` = `Backend::has_battery`; the real one reads `GetSystemPowerStatus` and says no battery when `BatteryFlag` is 128 or 255.
 
 ## Games (`Cat::Games`)
