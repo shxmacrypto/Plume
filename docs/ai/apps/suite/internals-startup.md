@@ -69,18 +69,23 @@ Postponed until the next calendar day (local time) and at least 6 hours later; a
 ## Startup and shortcuts page
 
 `TABLE` in `autostart_core.rs`: per app, `folder`, `start` (`Start::Run(name)`: Viewer, Launcher, Passwords, Backup,
-Clipboard, Calendar, Notepad; `Start::Own("Plume FEx Win+E")`: shown with an "Open" button, never switched here),
+Clipboard, Calendar, Notepad, Snap, Replay; `Start::Own("Plume FEx Win+E")`: shown with an "Open" button, never switched here),
 `start_what`, `shortcuts`, `settings_arg`.
 - Each app's own background start: `set_start(app, on)` writes `starter(app).command(install_dir)` (`"<exe>"
   --background`), the same value the app's switch writes (the apps read the Run key back, they keep no copy).
 - Every other installed app (and FEx's window): a "starts its window" switch, `set_window` writes `"<exe>"` with no
   argument (the value Plume Task wrote in 1.9.0).
-- The card menu's "Start with Windows" (card_menu.rs) uses `switchable` + `set_start` (the seven Run apps only).
+- The card menu's "Start with Windows" (card_menu.rs) uses `switchable` + `set_start` (the nine Run apps only).
 - Shortcuts that work everywhere, read from each app's `settings.json` (BOM allowed): Launcher `hotkey` (default
-  `Alt+Space`, `--settings` opens its setting), Clipboard `hotkey` (`Ctrl+Shift+V`), Passwords `hotkey` index into
-  `Ctrl+Alt+A`/`Ctrl+Shift+L`/`Ctrl+Alt+P` while `autotype` (default true), Music fixed `Ctrl+Shift+L`, Notepad fixed
-  `Ctrl+Alt+N`, FEx `Win+E` while its Run value exists. `Keys::parse` needs Ctrl, Alt or Win; conflicts: two in-use
-  lines with equal keys (`Conflict::Plume`), a key in `RESERVED` (Windows' own) → `Windows`, or `Replaces` for FEx's
-  Win+E.
+  `Alt+Space`), Clipboard `hotkey` (`Ctrl+Shift+V`), Snap `key_area` (`Win+Alt+S`), Replay `key_save` (`Alt+F8`),
+  Passwords `hotkey` index into `Ctrl+Alt+A`/`Ctrl+Shift+L`/`Ctrl+Alt+P` while `autotype` (default true), Music fixed
+  `Ctrl+Shift+L`, Notepad fixed `Ctrl+Alt+N`, FEx `Win+E` while its Run value exists. Launcher, Snap and Replay open on
+  their settings with `--settings`. An empty setting = no key: the line shows no frame.
+- `Keys::parse` reads what the apps write. It wants Ctrl, Alt or Win, except for the keys that write nothing: F1 to F24
+  (not F12, which Windows keeps for debuggers), the number pad, Pause, PrintScreen, Insert, Home, the buttons of the
+  mouse... A sign is saved by the number of its key (`KeyDE`) and shown as it is printed on this keyboard (`printed`).
+  An app that offers a key unknown here shows as "no key": add it to `KEY_NAMES`.
+- Conflicts: two in-use lines with equal keys (`Conflict::Plume`), a key in `RESERVED` (Windows' own) → `Windows`, or
+  `Replaces` for FEx's Win+E.
 - Page places: `SWITCH` 100 + app (Plume Suite itself: 100 + `COUNT`), `KEYS` 200 + line, `OPEN` 300 + app,
   `WINDOW` 400 + app. Rescanned on a thread every time the page shows and after each switch.

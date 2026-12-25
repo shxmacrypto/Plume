@@ -37,13 +37,13 @@ A test builds a fake PE with a decoy version 9.9.9 in its code section and the r
 
 ## The start-up table (`src/startup.rs`)
 
-One table, `STARTERS: [Starter; 22]`, so a start switched on in the hub is byte for byte the value the app writes
+One table, `STARTERS: [Starter; 23]`, so a start switched on in the hub is byte for byte the value the app writes
 itself (and the value Plume Task's "Add a Plume app" wrote in 1.9.0). `Starter { key, name, exe, arg }`:
 
 - Value name in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `name` ("Plume Music").
 - Data = `Starter::command(dir)`: `"<dir>\<exe>"` then ` <arg>` if any.
 - `arg`: `Some("--startup")` for `suite` (Plume Suite); `Some("--background")` (`BG`) for viewer, launcher, passwords,
-  backup, clipboard, calendar, notepad, snap; None for the others (their window opens at sign-in).
+  backup, clipboard, calendar, notepad, snap, replay (a test holds this list); None for the others (their window opens at sign-in).
 - Order: suite, then the hub's `ALL` order.
 - `by_name(name)` (case ignored, as Windows compares value names), `by_key(key)`.
 - Not in the table: Plume FEx's `"Plume FEx Win+E"` (`--hotkey`, only FEx changes it) and Plume Boost's

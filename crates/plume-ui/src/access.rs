@@ -23,16 +23,16 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::Gdi::ClientToScreen,
         System::{
-            Com::SAFEARRAY,
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, SAFEARRAY},
             Ole::{SafeArrayCreateVector, SafeArrayPutElement},
             Variant::{VARIANT, VT_I4},
         },
         UI::{
             Accessibility::*,
-            WindowsAndMessaging::{GetWindowTextW, PostMessageW},
+            WindowsAndMessaging::{GetWindowTextW, OBJID_CLIENT, PostMessageW},
         },
     },
-    core::{BSTR, Error, IUnknown, Interface, Result, implement},
+    core::{BSTR, Error, IUnknown, Interface, PCWSTR, Result, implement},
 };
 
 /// Messages to the window: press the control whose key is in WPARAM; put the keyboard on it.
@@ -63,32 +63,42 @@ fn gone() -> Error {
 
 /// What a reader is told of the controls of an image: those with a name, on screen, above `floor`. One per key: a reader
 /// goes from a control to the next by its key, and with the same key twice it would go round for ever (on the window's
-/// own thread, which then never answers again).
+/// own thread, which then never answers again). A tooltip that only gives whole the name of the control it is on is
+/// left out: it would be read twice.
 pub(crate) fn told(nodes: &[Node], floor: usize) -> Vec<Node> {
     let mut seen = std::collections::HashSet::new();
-    nodes[floor.min(nodes.len())..]
+    let nodes = &nodes[floor.min(nodes.len())..];
+    let again = |n: &Node| n.tip && n.role == Role::Text && nodes.iter().any(|o| o.key != n.key && !o.tip && o.name.contains(&n.name) && o.rect.contains(n.at));
+    nodes
         .iter()
+        .filter(|n| !again(n))
         .filter(|n| !n.name.is_empty() && n.clip.is_none_or(|c| !c.intersect(&n.rect).is_empty()))
         .filter(|n| seen.insert(n.key))
         .cloned()
         .collect()
 }
 
-/// The controls of the image just drawn (those a dialog covers are left out).
-pub(crate) fn publish(hwnd: HWND, nodes: &[Node], floor: usize, focus: Option<u64>, scale: f32) {
+/// The controls of the image just drawn (those a dialog covers are left out). Returns what tells the tools of it, to be
+/// called when nothing of the window is held.
+pub(crate) fn publish(hwnd: HWND, nodes: &[Node], floor: usize, focus: Option<u64>, scale: f32) -> Option<impl FnOnce() + use<>> {
     if !on() {
-        return;
+        return None;
     }
     let new = told(nodes, floor);
-    let (changed, moved) = TREES.with(|t| {
+    // (a control on its way into sight: it has the keyboard for a reader once it can be asked about)
+    let focus = focus.filter(|k| new.iter().any(|n| n.key == *k));
+    let at = |nodes: &[Node]| nodes.iter().find(|n| Some(n.key) == focus).cloned();
+    let now = at(&new);
+    let (changed, moved, before) = TREES.with(|t| {
         let mut t = t.borrow_mut();
         let t = t.entry(hwnd.0 as isize).or_default();
+        let before = at(&t.nodes).filter(|_| t.focus == focus);
         let changed = t.nodes.len() != new.len() || t.nodes.iter().zip(&new).any(|(a, b)| a.key != b.key);
         let moved = t.focus != focus;
         *t = Tree { nodes: new, focus, scale };
-        (changed, moved)
+        (changed, moved, before)
     });
-    unsafe {
+    Some(move || unsafe {
         if changed {
             let root: IRawElementProviderSimple = Root { hwnd: hwnd.0 as isize }.into();
             let mut id = [UiaAppendRuntimeId as i32, 0];
@@ -98,7 +108,46 @@ pub(crate) fn publish(hwnd: HWND, nodes: &[Node], floor: usize, focus: Option<u6
             let el: IRawElementProviderSimple = Element { hwnd: hwnd.0 as isize, key }.into();
             let _ = UiaRaiseAutomationEvent(&el, UIA_AutomationFocusChangedEventId);
         }
+        // the control one is on says what it became: a switch turned, a slider moved, a button whose words change
+        if let (Some(a), Some(b)) = (before, now) {
+            let el: IRawElementProviderSimple = Element { hwnd: hwnd.0 as isize, key: b.key }.into();
+            let tell = |id, old: VARIANT, new: VARIANT| {
+                let _ = UiaRaiseAutomationPropertyChangedEvent(&el, id, &old, &new);
+            };
+            if full_name(&a) != full_name(&b) {
+                tell(UIA_NamePropertyId, BSTR::from(full_name(&a)).into(), BSTR::from(full_name(&b)).into());
+            }
+            match b.role {
+                _ if a.on == b.on => {}
+                Role::Toggle => tell(UIA_ToggleToggleStatePropertyId, (a.on as i32).into(), (b.on as i32).into()),
+                Role::Choice | Role::Tab | Role::Item => tell(UIA_SelectionItemIsSelectedPropertyId, a.on.into(), b.on.into()),
+                _ => {}
+            }
+        }
+    })
+}
+
+/// What a control is called: its name, and the value it shows.
+fn full_name(n: &Node) -> String {
+    if n.value.is_empty() { n.name.clone() } else { format!("{}, {}", n.name, n.value) }
+}
+
+/// The text field of Windows laid over a field of the image has no name of its own: it takes that of the frame.
+pub(crate) fn name_edit(edit: HWND, name: &str) {
+    thread_local! {
+        static GIVEN: RefCell<HashMap<isize, String>> = RefCell::new(HashMap::new());
     }
+    if !on() || GIVEN.with(|g| g.borrow().get(&(edit.0 as isize)).is_some_and(|n| n == name)) {
+        return;
+    }
+    let words: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    unsafe {
+        let all: Result<IAccPropServices> = CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER);
+        if let Ok(p) = all {
+            let _ = p.SetHwndPropStr(edit, OBJID_CLIENT.0 as u32, 0, PROPID_ACC_NAME, PCWSTR(words.as_ptr()));
+        }
+    }
+    GIVEN.with(|g| g.borrow_mut().insert(edit.0 as isize, name.into()));
 }
 
 /// The answer to `WM_GETOBJECT` when it is UI Automation that asks. None: Windows answers.
@@ -271,7 +320,7 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
                 }
                 .0,
             ),
-            UIA_NamePropertyId => VARIANT::from(BSTR::from(if n.value.is_empty() { n.name.clone() } else { format!("{}, {}", n.name, n.value) }.as_str())),
+            UIA_NamePropertyId => VARIANT::from(BSTR::from(full_name(&n))),
             UIA_AutomationIdPropertyId => VARIANT::from(BSTR::from(format!("{:016x}", n.key).as_str())),
             UIA_IsEnabledPropertyId => VARIANT::from(!n.off),
             UIA_IsKeyboardFocusablePropertyId => VARIANT::from(n.focusable()),

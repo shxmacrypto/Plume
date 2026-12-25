@@ -4,12 +4,15 @@
 //!
 //! Only each app's `settings.json`, and only the lines of [`TABLE`] that have one: Plume Web keeps its settings with
 //! its history, and Plume Viewer with this PC's own ID, so theirs are not in. What a settings file may hold of a
-//! secret (a password, a token, a key) is taken out of the copy ([`without_secrets`]). The file is an ordinary Plume
+//! secret (a password, a token, an API key) is taken out of the copy ([`without_secrets`]). The file is an ordinary Plume
 //! file marked `part`: putting it back replaces these settings files and nothing else.
 
 use crate::{
     apps,
-    pages::moving_core::{self as core, Class, Info, Plan, TABLE},
+    pages::{
+        autostart_core::Keys,
+        moving_core::{self as core, Class, Info, Plan, TABLE},
+    },
 };
 use serde_json::Value;
 use std::{
@@ -55,7 +58,8 @@ fn due(folder: &Path, now: u64) -> bool {
     }
 }
 
-/// Takes out every value whose name says that it is a secret; a yes or no ("hide_passwords") and a number stay.
+/// Takes out every value whose name says that it is a secret; a yes or no ("hide_passwords") and a number stay, and a
+/// "key" that is a keyboard shortcut or none ("key_save": "Alt+F8").
 fn without_secrets(v: &mut Value) {
     const WORDS: [&str; 15] = [
         "password",
@@ -74,7 +78,7 @@ fn without_secrets(v: &mut Value) {
         "auth",
         "pin",
     ];
-    let secret = |k: &str| {
+    let secret = |k: &str, v: &Value| {
         // "apiKey", "api_key", "refresh-token": the words of the name
         let mut words = vec![String::new()];
         for c in k.chars() {
@@ -87,11 +91,13 @@ fn without_secrets(v: &mut Value) {
                 w.extend(c.to_lowercase());
             }
         }
-        words.iter().any(|w| WORDS.contains(&w.as_str()) || w == "key" || w == "keys" || w.ends_with("token") || w.ends_with("password") || w == "apikey")
+        let shortcut = || v.as_str().is_some_and(|s| s.is_empty() || Keys::parse(s).is_some());
+        words.iter().any(|w| WORDS.contains(&w.as_str()) || w.ends_with("token") || w.ends_with("password") || w == "apikey")
+            || (words.iter().any(|w| w == "key" || w == "keys") && !shortcut())
     };
     match v {
         Value::Object(m) => {
-            m.retain(|k, v| v.is_boolean() || v.is_number() || !secret(k));
+            m.retain(|k, v| v.is_boolean() || v.is_number() || !secret(k, v));
             m.values_mut().for_each(without_secrets);
         }
         Value::Array(l) => l.iter_mut().for_each(without_secrets),
@@ -170,6 +176,17 @@ mod tests {
         for kept in ["theme", "hotkey", "hide_passwords", "hide_keys", "autolock_min", "example.org", "ann", "pinned"] {
             assert!(t.contains(kept), "{kept}");
         }
+    }
+
+    /// A "key" in a name is a secret ("api_key") or a keyboard shortcut (Plume Snap's "key_area", Plume Replay's
+    /// "key_save"): the shortcut stays, and so does none (""), or putting the copy back would lose the person's choice.
+    #[test]
+    fn keyboard_shortcuts_stay() {
+        let mut v: Value =
+            serde_json::from_str(r#"{"key_save":"Pause","key_area":"Win+Alt+S","key_text":"","api_key":"s1","key":"s2","keys":["s3"],"password":"Alt+X"}"#)
+                .unwrap();
+        without_secrets(&mut v);
+        assert_eq!(v, serde_json::json!({"key_save":"Pause","key_area":"Win+Alt+S","key_text":""}));
     }
 
     /// The copy holds the settings files only, without their secrets; putting it back replaces these files and

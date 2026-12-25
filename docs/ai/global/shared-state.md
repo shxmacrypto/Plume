@@ -11,7 +11,7 @@ Read this when an app reads or writes something another Plume program also uses,
 | `%LOCALAPPDATA%\Plume\Suite\settings.json` | `lang`, `theme`, `accent`, `scale`, `glass`, `splash`: read by every app, written only by the hub | [suite](../apps/suite/internals-settings.md) |
 | `%LOCALAPPDATA%\Plume\tools` | FFmpeg and yt-dlp, one copy for Web, Music, Convert, Cut | [lock](../crates/plume-update/internals-tools.md) |
 | `%LOCALAPPDATA%\Plume\<App>\today.json` | what the Today page shows | [format](../crates/plume-ui/data.md) |
-
+| `%LOCALAPPDATA%\Plume\<App>\settings.json` of Launcher, Clipboard, Passwords, Snap, Replay | the hub reads their shortcuts there (`hotkey`, `key_area`, `key_save`): a renamed setting or another way to write a key must be followed in the hub | [start-up](../apps/suite/internals-startup.md) |
 | `%LOCALAPPDATA%\Plume\crashes.log` | one line per fault that closed an app of the kit; nothing sends it | [kit](../crates/plume-ui/data.md) |
 
 The exact files of each app are in its `data.md`. In tests every folder is replaced: `PLUME_<APP>_DIR`, `PLUME_TOOLS_DIR`, `PLUME_SETUP_SANDBOX` ([ENV.md](ENV.md)).
@@ -37,9 +37,9 @@ Tests use other roots (`PLUME_DEFAULTS_ROOT`, `PLUME_SUITE_TEST_KEY`, `PLUME_TAS
 ## Messages between programs
 
 - **Second launch → open window**: `WM_COPYDATA` with plume-ui's mark (`window::find(MARK)`, `Window::send_text`), received as `Event::Opened(text)`.
-  Text = the paths quoted, or a word (`open`, `quit`, `panel`, `pad`...) listed in each app's `interfaces.md`. Plume Web has its own version of it in `apps/web/src/defbrowser.rs`.
+  Text = the paths quoted, a word (`open`, `quit`, `panel`, `pad`...), or the arguments one per line (Replay: `--save`, `--quit`...), as each app's `interfaces.md` says. Plume Web has its own version of it in `apps/web/src/defbrowser.rs`.
   Windows drops messages sent up to a program that runs as administrator: `send_text` returns false, and the caller must cope.
-- **Uninstaller → app**: the switch in the table `APPS` of `launcher/src/main.rs` (`--unregister`, `--undo-all`, `--unregister-open-with`), plus `--unregister-defaults`.
+- **Uninstaller → app**: the switch in the table `ONES` of `launcher/src/main.rs` (`--unregister`, `--undo-all`, `--unregister-open-with`), plus `--unregister-defaults`.
 - **Hub → app**: `--install-tools [--check] [--hub]`, only for apps of 1.9.1 or later (lines on standard output); `--register-defaults`.
 - **App → hub**: `--update-now`.
 - **Browser extension or web page → app**: none. Links `plume-music://` open Plume Music, which asks before joining.

@@ -59,6 +59,7 @@ fn main() {
         "create",
         "boost",
         "snap",
+        "replay",
     ];
     if mail {
         apps.push("mail");

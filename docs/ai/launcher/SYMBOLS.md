@@ -5,7 +5,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## launcher/build.rs
 14: fn main()
-102: fn workspace_version(root: &std::path::Path) -> String — La version de `[workspace.package]` dans le Cargo.toml de la suite (ou PLUME_TEST_VERSION, pour les essais).
+103: fn workspace_version(root: &std::path::Path) -> String — La version de `[workspace.package]` dans le Cargo.toml de la suite (ou PLUME_TEST_VERSION, pour les essais).
 
 ## launcher/src/desk.rs
 39: pub struct Running — A process whose program file is in the folder (its handle keeps its number from being given to another one).
@@ -45,84 +45,84 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 223: pub fn strings(lang: Lang) -> &'static Strings — Les textes dans cette langue (l'anglais pour une langue pas encore traduite ;
 
 ## launcher/src/main.rs
-67: fn unpacker() -> Payload<'static> — Le flux des programmes, décompressé au fil des besoins.
-72: fn carried(name: &str) -> bool — Ce fichier fait-il partie de cet installeur ?
-77: struct One — Une application de la suite qui tient en un seul programme.
-91: static ONES: [One; 20] = [ — Dans l'ordre de Plume Suite (et des mises à jour).
-119: const DEFAULTS: [(&str, &str, &str, &[&str]); 6] = [ — Celles que Plume Suite peut faire ouvrir les fichiers à la place des applications de Windows (« Set as default », crates/plume-def
-129: const VERSION: &str = env!("PLUME_SETUP_VERSION"); — La version de la suite (build.rs la prend dans le Cargo.toml de l'espace de travail).
-130: const NO_WINDOW: u32 = 0x0800_0000;
-153: const HKCU: isize = 0x8000_0001_u32 as i32 as isize; — HKEY_CURRENT_USER
-155: const HKLM: isize = 0x8000_0002_u32 as i32 as isize; — HKEY_LOCAL_MACHINE (only read: Windows Notepad's replacement)
-157: fn wide(s: &str) -> Vec<u16>
-162: fn alert(text: &str, kind: u32) -> bool — Boîte de message ;
-166: fn local_appdata() -> PathBuf
-171: fn why(e: &io::Error, t: &Strings) -> String — La raison d'un échec d'installation, dite simplement quand on la connaît.
-183: fn sandbox() -> bool — Essais : PLUME_SETUP_SANDBOX évite tout ce qui touche Windows au-delà des fichiers (registre, raccourcis).
-187: fn sandbox_for(asked: bool, local: &Path, real: Option<&Path>) -> bool
-192: fn real_local_appdata() -> Option<PathBuf> — This user's own %LOCALAPPDATA%, as Windows keeps it (not the environment variable).
-201: fn same_dir(a: &Path, b: &Path) -> bool
-208: enum App — Plume Web (le navigateur, qui a sa propre installation) ou l'une des applications d'un seul programme.
-214: App::fn parse(s: &str) -> Option<App>
-222: App::fn key(self) -> &'static str
-228: App::fn name(self) -> &'static str
-234: App::fn exe(self, dir: &Path) -> PathBuf
-241: App::fn needs(self) -> &'static [&'static str] — Les applications à installer avec elle.
-247: App::fn installed(self, dir: &Path) -> bool
-251: App::fn write(self, dir: &Path, files: &mut Payload) -> io::Result<Put> — Écrit les fichiers de l'application.
-263: fn apps() -> impl Iterator<Item = App> — Toutes les applications : Plume Web, puis celles de `ONES`.
-270: fn put(dir: &Path, name: &str, files: &mut Payload) -> io::Result<Put> — Écrit un fichier même s'il est en cours d'utilisation : un exe ou une DLL chargés ne peuvent pas être remplacés, mais peuvent être
-275: fn run(exe: &Path, args: &[&str]) -> i32 — Lance un programme du dossier et attend sa fin.
-280: const UNDO_LIMIT: std::time::Duration = std::time::Duration::from_secs(180); — How long an app's undo switch may take at uninstall: long enough for an administrator's prompt to be answered.
-284: fn run_within(exe: &Path, args: &[&str], limit: std::time::Duration) -> i32 — [`run`] for an app's undo switch: waits at most `limit`, then goes on (-1) and leaves the program running (its file then cannot be
-299: fn write_suite(dir: &Path, files: &mut Payload) -> io::Result<Put> — La copie de cet installeur (pour installer une application plus tard sans télécharger), puis Plume Suite elle-même.
-316: fn write_all(dir: &Path, apps: &[App], files: &mut Payload) -> Vec<Line> — Writes Plume Suite, then the `apps`, and says what happened to each.
-331: fn suite_data() -> PathBuf — Plume Suite's data folder (its settings, its updates).
-336: fn names_of(files: impl Iterator<Item = String>) -> String — "Plume Music, Plume Cut": the apps of these programs' files (`plume-music.exe`, `plume-music.old`), each once.
-352: fn close_apps(dir: &Path, title: &str, text: &str, keep: &str, t: &Strings, wanted: &dyn Fn(&str) -> bool) -> bool — Asks to close the Plume apps that show a window (`wanted`: among those), closes them properly when the person agrees, and asks aga
-371: fn register(dir: &Path, desktop: bool) -> bool — Raccourcis et entrées dans Windows : Plume Web s'occupe des siens (et de ce qui fait de lui un navigateur), Plume Suite des autres
-389: fn reg_text(key: &str, name: &str) -> Option<String> — Valeur texte d'une clé de HKCU (`name` vide : la valeur par défaut).
-393: fn reg_text_in(hive: isize, key: &str, name: &str) -> Option<String>
-404: fn fex_cleanup() — Plume FEx retiré : tout ce qui faisait de lui l'explorateur de Windows s'en va, même si son propre `--unregister` n'a pas pu tourn
-444: fn defaults_cleanup(name: &str, key: &str, progids: &[&str]) — Une application qui ouvrait des fichiers à la place de celles de Windows est retirée : ses types de fichiers, ses Capabilities et 
-460: const IFEO: &str — Where Plume Notepad replaces Windows Notepad for every account (Image File Execution Options).
-463: const NOTEPAD_STILL_ON: i32 = 6; — Exit code: Plume Notepad was kept, because Windows Notepad is still replaced by it (removing it would leave notepad.exe pointing a
-466: fn notepads(debugger: &str) -> bool — A `Debugger` value is Plume Notepad's (`"…\plume-notepad.exe" --ifeo`).
-472: fn notepad_debuggers(hive: isize, key: &str) -> Vec<String> — Plume Notepad's `Debugger` values on `key` of `hive` and on its filters (Windows 11 keeps them in subkeys): one or more means Wind
-497: fn notepad_replaced(hive: isize, key: &str) -> bool — Windows Notepad is replaced by Plume Notepad: a `Debugger` of Plume Notepad on `key` of `hive` or on one of its filters.
-502: fn notepad_on() -> bool — Windows Notepad is replaced by Plume Notepad on this PC.
-509: fn notepad_needs_folder(debuggers: &[String], dir: &Path) -> bool — Does one of these `Debugger` values start the program in `dir` (the person's folder)? Up to 1.9.0 the replacement pointed there;
-523: fn notepad_on_in(dir: &Path) -> bool — Windows Notepad is replaced by Plume Notepad's program in `dir`: removing it would leave notepad.exe pointing at a missing file.
-530: fn notepad_off(present: bool, still_on: &dyn Fn() -> bool, rewrite: &mut dyn FnMut() -> bool, unregister: &mut dyn FnMut()) -> bool — Removes Plume Notepad's program only when Windows Notepad is no longer replaced by it.
-542: fn shared_loader(app: App, dir: &Path) — Le chargeur que Plume Music partageait avec le navigateur part avec le dernier des deux.
-549: const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run"; — The Run key of the person's account, and Windows' on/off marks of its values.
-550: const RUN_APPROVED: &str
-556: fn start_cleanup(run: &str, approved: &str, name: &str, exe: &str) — An app removed no longer starts with Windows: the value named after it in the Run key (written by its own switch, by Plume Suite o
-568: fn cleanups(app: App) — What an app left in Windows, removed after its program (and even without it: [`uninstall`]).
-583: fn start_menu() -> PathBuf — The Start menu's programs folder of this account (the sandbox's when APPDATA is moved, like Plume Web's own).
-588: fn desktop() -> Option<PathBuf> — This account's desktop folder, as Windows keeps it.
-598: const WEB_PROGID: &str = "PlumeHTML"; — Plume Web's ProgID and the files it is offered for in "Open with" (apps/web/src/defbrowser.rs).
-599: const WEB_FILES: [&str; 5] = [".htm", ".html", ".shtml", ".xht", ".xhtml"];
-606: fn web_cleanup(root: &str, start_menu: &Path, desktop: Option<&Path>, suite: bool) — Plume Web removed while its program was already gone (deleted, quarantined): what its own `--uninstall` undoes (apps/web/src/setup
-638: fn program_names() -> Vec<&'static str> — The files Plume writes in the programs folder: the programs this installer carries or ever carried (Plume Mail included), the font
-648: fn plumes(name: &str) -> bool — Is `name` one of Plume's files in the programs folder: one of [`program_names`], or what writing one leaves behind (`.new` while w
-667: fn remove_programs(dir: &Path) -> Vec<String> — Removes Plume's files from the programs folder `dir`, then the folder if nothing else is in it.
-693: fn leftover_command(left: &[String]) -> String — What cmd runs from the folder above the programs one, once this installer has exited: deletes `left` (names of [`plumes`] only: le
-701: fn clear_asides(app: App, dir: &Path) — What updates left of an app that is removed (its versions set aside while it ran, a new one not put in place): gone with it, so th
-709: fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 — Retire une application.
-817: fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 — Retire toute la suite (Paramètres › Applications › Plume Suite › Désinstaller).
-871: fn listing(entries: &[payload::Entry], files: &mut Payload) -> (String, bool) — `--list` : la version et chaque fichier de `entries` (nom, taille, SHA-256 du contenu décompressé et vérifié), en JSON.
-892: fn carried_version(name: &str) -> Option<&'static str> — The version of a program this installer carries (build.rs read it from its version information).
-897: fn other_program(dir: &Path, name: &str) -> bool — The program in the folder is not this installer's: another version, or not even its size.
-905: fn update_keys(args: &[String]) -> Result<Option<Vec<App>>, String> — `--update [app…]`: None, everything installed;
-925: fn writes(app: App, installed: bool, only: Option<&[App]>, install: Option<App>) -> bool — Whether this run writes `app`'s files: the app asked for (`--install`) and the ones it needs;
-931: fn repairable(what: &str) -> bool — Ce que `--repair` sait réécrire : `suite`, `font`, ou la clé d'une application que porte cet installeur.
-937: fn repair(dir: &Path, what: &[String], files: &mut Payload) -> io::Result<Put> — `--repair <quoi>…` : réécrit ces fichiers seulement (un fichier identique n'est pas touché), comme une installation.
-958: fn newer_installed(dir: &Path) -> Option<String> — The version installed in `dir`, when it is newer than this installer's: Plume Suite's (its kept installer says it), else the one o
-964: fn same_installed(dir: &Path) -> bool — This very version is installed already: running the installer again is for repairing it.
-971: fn to_repair(dir: &Path, menu: &Path) -> Vec<App> — The apps to repair: those installed, and those whose program is gone (deleted, put in quarantine) while their shortcut is still in
-982: fn exit_code(update: bool, before: Option<&str>, written: bool, registered: bool) -> i32 — What a silent installation answers: 0, everything is done;
-993: fn main()
+68: fn unpacker() -> Payload<'static> — Le flux des programmes, décompressé au fil des besoins.
+73: fn carried(name: &str) -> bool — Ce fichier fait-il partie de cet installeur ?
+78: struct One — Une application de la suite qui tient en un seul programme.
+92: static ONES: [One; 21] = [ — Dans l'ordre de Plume Suite (et des mises à jour).
+122: const DEFAULTS: [(&str, &str, &str, &[&str]); 6] = [ — Celles que Plume Suite peut faire ouvrir les fichiers à la place des applications de Windows (« Set as default », crates/plume-def
+132: const VERSION: &str = env!("PLUME_SETUP_VERSION"); — La version de la suite (build.rs la prend dans le Cargo.toml de l'espace de travail).
+133: const NO_WINDOW: u32 = 0x0800_0000;
+156: const HKCU: isize = 0x8000_0001_u32 as i32 as isize; — HKEY_CURRENT_USER
+158: const HKLM: isize = 0x8000_0002_u32 as i32 as isize; — HKEY_LOCAL_MACHINE (only read: Windows Notepad's replacement)
+160: fn wide(s: &str) -> Vec<u16>
+165: fn alert(text: &str, kind: u32) -> bool — Boîte de message ;
+169: fn local_appdata() -> PathBuf
+174: fn why(e: &io::Error, t: &Strings) -> String — La raison d'un échec d'installation, dite simplement quand on la connaît.
+186: fn sandbox() -> bool — Essais : PLUME_SETUP_SANDBOX évite tout ce qui touche Windows au-delà des fichiers (registre, raccourcis).
+190: fn sandbox_for(asked: bool, local: &Path, real: Option<&Path>) -> bool
+195: fn real_local_appdata() -> Option<PathBuf> — This user's own %LOCALAPPDATA%, as Windows keeps it (not the environment variable).
+204: fn same_dir(a: &Path, b: &Path) -> bool
+211: enum App — Plume Web (le navigateur, qui a sa propre installation) ou l'une des applications d'un seul programme.
+217: App::fn parse(s: &str) -> Option<App>
+225: App::fn key(self) -> &'static str
+231: App::fn name(self) -> &'static str
+237: App::fn exe(self, dir: &Path) -> PathBuf
+244: App::fn needs(self) -> &'static [&'static str] — Les applications à installer avec elle.
+250: App::fn installed(self, dir: &Path) -> bool
+254: App::fn write(self, dir: &Path, files: &mut Payload) -> io::Result<Put> — Écrit les fichiers de l'application.
+266: fn apps() -> impl Iterator<Item = App> — Toutes les applications : Plume Web, puis celles de `ONES`.
+273: fn put(dir: &Path, name: &str, files: &mut Payload) -> io::Result<Put> — Écrit un fichier même s'il est en cours d'utilisation : un exe ou une DLL chargés ne peuvent pas être remplacés, mais peuvent être
+278: fn run(exe: &Path, args: &[&str]) -> i32 — Lance un programme du dossier et attend sa fin.
+283: const UNDO_LIMIT: std::time::Duration = std::time::Duration::from_secs(180); — How long an app's undo switch may take at uninstall: long enough for an administrator's prompt to be answered.
+287: fn run_within(exe: &Path, args: &[&str], limit: std::time::Duration) -> i32 — [`run`] for an app's undo switch: waits at most `limit`, then goes on (-1) and leaves the program running (its file then cannot be
+302: fn write_suite(dir: &Path, files: &mut Payload) -> io::Result<Put> — La copie de cet installeur (pour installer une application plus tard sans télécharger), puis Plume Suite elle-même.
+319: fn write_all(dir: &Path, apps: &[App], files: &mut Payload) -> Vec<Line> — Writes Plume Suite, then the `apps`, and says what happened to each.
+334: fn suite_data() -> PathBuf — Plume Suite's data folder (its settings, its updates).
+339: fn names_of(files: impl Iterator<Item = String>) -> String — "Plume Music, Plume Cut": the apps of these programs' files (`plume-music.exe`, `plume-music.old`), each once.
+355: fn close_apps(dir: &Path, title: &str, text: &str, keep: &str, t: &Strings, wanted: &dyn Fn(&str) -> bool) -> bool — Asks to close the Plume apps that show a window (`wanted`: among those), closes them properly when the person agrees, and asks aga
+374: fn register(dir: &Path, desktop: bool) -> bool — Raccourcis et entrées dans Windows : Plume Web s'occupe des siens (et de ce qui fait de lui un navigateur), Plume Suite des autres
+392: fn reg_text(key: &str, name: &str) -> Option<String> — Valeur texte d'une clé de HKCU (`name` vide : la valeur par défaut).
+396: fn reg_text_in(hive: isize, key: &str, name: &str) -> Option<String>
+407: fn fex_cleanup() — Plume FEx retiré : tout ce qui faisait de lui l'explorateur de Windows s'en va, même si son propre `--unregister` n'a pas pu tourn
+447: fn defaults_cleanup(name: &str, key: &str, progids: &[&str]) — Une application qui ouvrait des fichiers à la place de celles de Windows est retirée : ses types de fichiers, ses Capabilities et 
+463: const IFEO: &str — Where Plume Notepad replaces Windows Notepad for every account (Image File Execution Options).
+466: const NOTEPAD_STILL_ON: i32 = 6; — Exit code: Plume Notepad was kept, because Windows Notepad is still replaced by it (removing it would leave notepad.exe pointing a
+469: fn notepads(debugger: &str) -> bool — A `Debugger` value is Plume Notepad's (`"…\plume-notepad.exe" --ifeo`).
+475: fn notepad_debuggers(hive: isize, key: &str) -> Vec<String> — Plume Notepad's `Debugger` values on `key` of `hive` and on its filters (Windows 11 keeps them in subkeys): one or more means Wind
+500: fn notepad_replaced(hive: isize, key: &str) -> bool — Windows Notepad is replaced by Plume Notepad: a `Debugger` of Plume Notepad on `key` of `hive` or on one of its filters.
+505: fn notepad_on() -> bool — Windows Notepad is replaced by Plume Notepad on this PC.
+512: fn notepad_needs_folder(debuggers: &[String], dir: &Path) -> bool — Does one of these `Debugger` values start the program in `dir` (the person's folder)? Up to 1.9.0 the replacement pointed there;
+526: fn notepad_on_in(dir: &Path) -> bool — Windows Notepad is replaced by Plume Notepad's program in `dir`: removing it would leave notepad.exe pointing at a missing file.
+533: fn notepad_off(present: bool, still_on: &dyn Fn() -> bool, rewrite: &mut dyn FnMut() -> bool, unregister: &mut dyn FnMut()) -> bool — Removes Plume Notepad's program only when Windows Notepad is no longer replaced by it.
+545: fn shared_loader(app: App, dir: &Path) — Le chargeur que Plume Music partageait avec le navigateur part avec le dernier des deux.
+552: const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run"; — The Run key of the person's account, and Windows' on/off marks of its values.
+553: const RUN_APPROVED: &str
+559: fn start_cleanup(run: &str, approved: &str, name: &str, exe: &str) — An app removed no longer starts with Windows: the value named after it in the Run key (written by its own switch, by Plume Suite o
+571: fn cleanups(app: App) — What an app left in Windows, removed after its program (and even without it: [`uninstall`]).
+586: fn start_menu() -> PathBuf — The Start menu's programs folder of this account (the sandbox's when APPDATA is moved, like Plume Web's own).
+591: fn desktop() -> Option<PathBuf> — This account's desktop folder, as Windows keeps it.
+601: const WEB_PROGID: &str = "PlumeHTML"; — Plume Web's ProgID and the files it is offered for in "Open with" (apps/web/src/defbrowser.rs).
+602: const WEB_FILES: [&str; 5] = [".htm", ".html", ".shtml", ".xht", ".xhtml"];
+609: fn web_cleanup(root: &str, start_menu: &Path, desktop: Option<&Path>, suite: bool) — Plume Web removed while its program was already gone (deleted, quarantined): what its own `--uninstall` undoes (apps/web/src/setup
+641: fn program_names() -> Vec<&'static str> — The files Plume writes in the programs folder: the programs this installer carries or ever carried (Plume Mail included), the font
+651: fn plumes(name: &str) -> bool — Is `name` one of Plume's files in the programs folder: one of [`program_names`], or what writing one leaves behind (`.new` while w
+670: fn remove_programs(dir: &Path) -> Vec<String> — Removes Plume's files from the programs folder `dir`, then the folder if nothing else is in it.
+696: fn leftover_command(left: &[String]) -> String — What cmd runs from the folder above the programs one, once this installer has exited: deletes `left` (names of [`plumes`] only: le
+704: fn clear_asides(app: App, dir: &Path) — What updates left of an app that is removed (its versions set aside while it ran, a new one not put in place): gone with it, so th
+712: fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 — Retire une application.
+820: fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 — Retire toute la suite (Paramètres › Applications › Plume Suite › Désinstaller).
+874: fn listing(entries: &[payload::Entry], files: &mut Payload) -> (String, bool) — `--list` : la version et chaque fichier de `entries` (nom, taille, SHA-256 du contenu décompressé et vérifié), en JSON.
+895: fn carried_version(name: &str) -> Option<&'static str> — The version of a program this installer carries (build.rs read it from its version information).
+900: fn other_program(dir: &Path, name: &str) -> bool — The program in the folder is not this installer's: another version, or not even its size.
+908: fn update_keys(args: &[String]) -> Result<Option<Vec<App>>, String> — `--update [app…]`: None, everything installed;
+928: fn writes(app: App, installed: bool, only: Option<&[App]>, install: Option<App>) -> bool — Whether this run writes `app`'s files: the app asked for (`--install`) and the ones it needs;
+934: fn repairable(what: &str) -> bool — Ce que `--repair` sait réécrire : `suite`, `font`, ou la clé d'une application que porte cet installeur.
+940: fn repair(dir: &Path, what: &[String], files: &mut Payload) -> io::Result<Put> — `--repair <quoi>…` : réécrit ces fichiers seulement (un fichier identique n'est pas touché), comme une installation.
+961: fn newer_installed(dir: &Path) -> Option<String> — The version installed in `dir`, when it is newer than this installer's: Plume Suite's (its kept installer says it), else the one o
+967: fn same_installed(dir: &Path) -> bool — This very version is installed already: running the installer again is for repairing it.
+974: fn to_repair(dir: &Path, menu: &Path) -> Vec<App> — The apps to repair: those installed, and those whose program is gone (deleted, put in quarantine) while their shortcut is still in
+985: fn exit_code(update: bool, before: Option<&str>, written: bool, registered: bool) -> i32 — What a silent installation answers: 0, everything is done;
+996: fn main()
 
 ## launcher/src/pack.rs
 11: pub struct Packed — Le flux compressé et sa table : (nom, position, taille, CRC-32) par fichier.

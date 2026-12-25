@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "version": "2.3.0",
+  "apps": [
+    "replay"
+  ],
+  "items": [
+    {
+      "app": "replay",
+      "title": {
+        "en": "New app: Plume Replay",
+        "fr": "Nouvelle application : Plume Replay"
+      },
+      "text": {
+        "en": "Press a key, keep what just happened: the last moments of your game stay in memory, and Alt+F8 saves them as a clip. It notices your games by itself and is made to take as little as possible from them.",
+        "fr": "Une touche, et vous gardez ce qui vient de se passer : les derniers instants de votre jeu restent en mémoire, et Alt+F8 en fait un clip. Plume Replay repère vos jeux tout seul et est fait pour les ralentir le moins possible."
+      },
+      "picture": {
+        "dark": "replay-dark.jpg",
+        "light": "replay-light.jpg"
+      }
+    },
+    {
+      "app": "replay",
+      "title": {
+        "en": "Cut, copy, paste",
+        "fr": "Coupez, copiez, collez"
+      },
+      "text": {
+        "en": "Keep only the part that counts without losing any quality. Copy it under 20 MB for Discord, with a lighter picture if needed, or make a vertical one for phones. The original never changes.",
+        "fr": "Gardez seulement le bon passage sans perdre en qualité. Copiez-le à moins de 20 Mo pour Discord, avec une image allégée si besoin, ou faites-en un clip vertical pour téléphone. L'original ne change jamais."
+      },
+      "picture": {
+        "dark": "cut-dark.jpg",
+        "light": "cut-light.jpg"
+      }
+    },
+    {
+      "app": "replay",
+      "title": {
+        "en": "Your clips stay on your PC",
+        "fr": "Vos clips restent sur votre PC"
+      },
+      "text": {
+        "en": "Ordinary MP4 files, one folder per game, no account and nothing online. The microphone is off until you turn it on.",
+        "fr": "De simples fichiers MP4, un dossier par jeu. Pas de compte, rien en ligne. Le micro est coupé tant que vous ne l'activez pas."
+      }
+    }
+  ]
+}

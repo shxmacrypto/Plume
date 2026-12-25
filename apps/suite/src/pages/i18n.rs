@@ -136,6 +136,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Lets your phone reach this PC as soon as Windows starts." => "Votre téléphone peut joindre ce PC dès le démarrage de Windows.",
         "Waits near the clock for its shortcut." => "Attend son raccourci près de l'horloge.",
         "Waits near the clock, locked, so auto-type works." => "Attend près de l'horloge, verrouillé, pour que la saisie automatique marche.",
+        "Waits for a game, to keep its last moments in memory." => "Attend un jeu, pour garder ses derniers instants en mémoire.",
         "Runs scheduled backups without opening its window." => "Fait les sauvegardes prévues sans ouvrir sa fenêtre.",
         "Keeps what you copy from the moment Windows starts." => "Garde ce que vous copiez dès le démarrage de Windows.",
         "Shows reminders even when its window is closed." => "Montre les rappels même quand sa fenêtre est fermée.",
@@ -154,6 +155,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Types the password of the app in front" => "Tape le mot de passe de l'appli qui est devant",
         "Opens the clipboard history" => "Ouvre l'historique du presse-papiers",
         "Captures an area of the screen" => "Capture une zone de l'écran",
+        "Saves the last moments of the game" => "Enregistre les derniers instants du jeu",
         "Makes a new sticky pad" => "Crée une nouvelle note autocollante",
         "Conflict" => "Conflit",
         "{apps} uses the same keys. Only the first app opened gets them." => "{apps} utilise les mêmes touches. Seule la première appli ouverte les obtient.",
@@ -313,8 +315,12 @@ pub fn tr(en: &'static str) -> &'static str {
         "Pinned folders, recent places, saved servers and settings" => "Dossiers épinglés, emplacements récents, serveurs enregistrés et réglages",
         "Your accounts (without their passwords), signatures and settings" => "Vos comptes (sans leurs mots de passe), signatures et réglages",
         "Your settings, shortcuts included" => "Vos réglages, raccourcis compris",
+        "Your settings, shortcuts included, and your favourites" => "Vos réglages, raccourcis compris, et vos favoris",
         "Not your captures: the saved ones are in your Pictures folder, the others stay on this PC" => {
             "Pas vos captures : celles que vous avez enregistrées sont dans votre dossier Images, les autres restent sur ce PC"
+        }
+        "Not your clips: they are ordinary videos in your Videos folder, copy them yourself" => {
+            "Pas vos clips : ce sont des vidéos ordinaires dans votre dossier Vidéos, copiez-les vous-même"
         }
         "Your settings" => "Vos réglages",
         "Not its settings: they stay with this PC's Viewer ID" => "Pas ses réglages : ils restent avec l'identifiant Viewer de ce PC",
@@ -544,6 +550,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Video editing" => "Montage vidéo",
         "Photo editing, design" => "Retouche et création",
         "Screenshots and video" => "Captures et vidéos",
+        "Clips of your games" => "Clips de vos jeux",
         "A faster Windows" => "Un Windows plus rapide",
         // the pages, the sidebar and the video's buttons (2.0.0)
         "On top of Windows' display scale." => "En plus de l'échelle d'affichage de Windows.",

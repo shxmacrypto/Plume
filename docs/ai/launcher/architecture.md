@@ -14,7 +14,7 @@ One thread, no window of its own (Windows' own questions, `desk::ask`, and `Mess
 
 ## The apps model
 
-- `ONES: [One; 20]` = apps that are one program: `key`, `name`, `exe`, `unregister` (switch run before removal), `needs` (apps installed with it; only `boost` needs `backup`). Order = Plume Suite's order and the update order; Mail last (may be absent).
+- `ONES: [One; 21]` = apps that are one program: `key`, `name`, `exe`, `unregister` (switch run before removal), `needs` (apps installed with it; only `boost` needs `backup`). Order = Plume Suite's order and the update order; Mail last (may be absent).
 - `App` = `Web` (`plume.exe`, has its own setup) or `One(i)`. `apps()` iterates Web then `ONES`.
 - `App::installed(dir)` = its exe exists. There is no other record of what is installed.
 - `App::write`: Web writes `WebView2Loader.dll` then `plume.exe`; Music writes `WebView2Loader.dll` then its exe; an app not carried writes nothing; others write their exe.

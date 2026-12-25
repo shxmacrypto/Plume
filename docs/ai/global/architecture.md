@@ -11,7 +11,7 @@ PlumeSetup.exe (launcher/)  carries every program, compressed; installs, updates
 plume-suite.exe (apps/suite)  the hub: cards of the apps, updates, shared settings, start-up, move to another PC
       |  runs PlumeSetup.exe for each change, and each app with a switch (--register-defaults, --install-tools...)
       v
-21 apps (apps/*)  independent programs: each works alone, none needs the hub to be running
+22 apps (apps/*)  independent programs: each works alone, none needs the hub to be running
       |
       v
 crates/  plume-ui (interface kit), plume-update (updates, downloads, tools lock), plume-defaults (file types),
@@ -23,7 +23,7 @@ Outside the PC, written in this repository: `apps/music/jam-server` (listening t
 
 ## Which library each program uses
 
-`plume-ui`: all 22. `plume-update`: all but Create. `plume-defaults`: Suite, Media, Music, PDF, Notepad, Cut, Create.
+`plume-ui`: all 23 programs. `plume-update`: all but Create. `plume-defaults`: Suite, Media, Music, PDF, Notepad, Cut, Create.
 `fex-core`: FEx, Launcher, Clean. `mail-core`: Mail. `apps/web` draws its interface in HTML inside WebView2 (`vendor/wry`) and uses
 plume-ui only for language, look and small helpers. Every other app paints its whole window itself, from its state.
 
@@ -31,7 +31,7 @@ plume-ui only for language, look and small helpers. Every other app paints its w
 
 1. `main.rs`: switches that need no window first (`--register-defaults`, `--install-tools`, `--unregister`...), each ends the process.
 2. Single instance: `window::find(MARK)`; the arguments go to the open window with `send_text`, then this process ends. Skipped when the app's `PLUME_<APP>_TEST_PORT` is set.
-3. DPI awareness, COM and OLE, `Gfx::new()`, language and look, `window::create(...)` with the app as `Handler`, `win.mark(MARK)`.
+3. DPI awareness, COM and OLE, `Gfx::new()`, language and look, `window::create(...)` with the app as `Handler`, `win.mark(MARK)`. An app that starts near the clock can use `window::create_hidden` ([why](../crates/plume-ui/recipes.md)).
 4. `test_hook::start` in test builds only, then `window::run()`, the message loop.
 
 State lives on the window's thread. Slow work runs on threads that give back a closure through `Sender`. Details: [plume-ui architecture](../crates/plume-ui/architecture.md).
@@ -58,8 +58,9 @@ Data goes to `%LOCALAPPDATA%\Plume\<App>\` (the browser: `%LOCALAPPDATA%\Plume` 
 | Suite | the installer, every app |
 | Any app's Update button | `plume-suite.exe --update-now` |
 | Media | `plume-cut.exe <video>` ("Open in Plume Cut") |
-| Clean, and "show in folder" of Convert, Cut, Drop, Launcher, Media, Music, Task | `plume-fex.exe` when present or default |
+| Clean, and "show in folder" of Clipboard, Convert, Cut, Drop, Launcher, Media, Music, Replay, Snap, Task | `plume-fex.exe` when present or default |
 | Snap | `plume-create.exe`, `plume-convert.exe`, `plume-drop.exe` with a file, when installed |
+| Replay | `plume-cut.exe` with a clip, when installed |
 | Boost | `plume-backup.exe --ensure-plan`, `--run-plan` (copies of its snapshots), and the installer to add Backup |
 | Boost, Clean, Task, Viewer, Notepad | themselves as administrator (`runas`), only after a click |
 | Music, Web | `yt-dlp.exe`; Music, Web, Convert, Cut: `ffmpeg.exe`; FEx: Windows' `tar.exe`, `ssh`, `sftp`, WinRAR when installed |

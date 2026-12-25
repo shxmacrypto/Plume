@@ -76,7 +76,8 @@ At each start `apps::tidy` first puts back what a cut left half done (`plume_upd
   pid ≤ 4, not this hub) whose image path (`QueryFullProcessImageNameW`, which gives the renamed name) is directly in
   `install_dir()` and named like `plume-<app>.old[0-9]` or `plume.old` (`app_of`; `plume-suite.old` is not an app),
   for installed apps. `windowed`: it has a visible, non-cloaked window of at least 2×2 px (a window cloaked by the
-  shell, another virtual desktop, counts as visible).
+  shell, another virtual desktop, counts as visible). The word Plume Replay lays over the screen for a few seconds
+  (class `PlumeReplayWord`) is not one: it was taken for the person's window, and Replay stayed on its old version.
 - Checked at window creation, on `Event::Active(true)`, after an app update and after a restart. The Apps tab shows a
   card "Still running the version before: …" with "Restart it"/"Restart them" (`list.rs`, `notices`).
 - `restart(list)` (thread):
@@ -85,7 +86,7 @@ At each start `apps::tidy` first puts back what a cut left half done (`plume_upd
   3. Posts `WM_CLOSE` to its visible windows, its own `PlumeWindow` windows and its message-only windows whose class
      starts with "Plume" (all processes at once), then waits up to `CLOSE_WAIT` = 4 s in total.
   4. Still there, no window shown, and not in `NEVER_FORCE` (Backup, Viewer, Music, Cut, Convert, Snap, Web): sends
-     `WM_QUERYENDSESSION` (2 s) and `WM_ENDSESSION` (3 s) with `ENDSESSION_CLOSEAPP` to its Plume windows (so it saves,
+     `WM_QUERYENDSESSION` (2 s) and `WM_ENDSESSION` (5 s) with `ENDSESSION_CLOSEAPP` to its Plume windows (so it saves,
      as at sign-out), then `TerminateProcess`, waits `END_WAIT` = 2 s → `Ended` or `Left`.
   5. Each app with a `Closed`/`Ended` process starts again once from its new file: no argument if one of its processes
      had a window, else `--background` (apps with a Run start) or `--hotkey` (FEx).

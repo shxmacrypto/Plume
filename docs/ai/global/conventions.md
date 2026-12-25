@@ -5,8 +5,8 @@ Read this before writing code in any app or crate, so it looks and behaves like 
 ## Formatting and lint
 
 - `rustfmt.toml`: `edition = "2024"`, `max_width = 160`, `use_small_heuristics = "Max"` (whatever fits on one line stays on one line). `cargo fmt --all --check` must print nothing.
-- `cargo clippy --workspace --all-targets` must be clean. No crate-level `#![allow]` is used in `apps/`, `crates/`, `launcher/`; item-level `#[allow(..)]` appears in about 65 places, each on one item.
-- Generated tables: their functions and statics carry `#[rustfmt::skip]` (written by `tools/i18n/generate.py`), and 21 of the 23 `mod i18n_more;` declarations are also under `#[rustfmt::skip]` (not in `apps/web/src/main.rs` and `launcher/src/main.rs`).
+- `cargo clippy --workspace --all-targets` must be clean. No crate-level `#![allow]` is used in `apps/`, `crates/`, `launcher/`; item-level `#[allow(..)]` appears in about 110 places, each on one item.
+- Generated tables: their functions and statics carry `#[rustfmt::skip]` (written by `tools/i18n/generate.py`), and 23 of the 25 `mod i18n_more;` declarations are also under `#[rustfmt::skip]` (not in `apps/web/src/main.rs` and `launcher/src/main.rs`).
 - `.ps1` scripts are ASCII only (`AGENTS.md`): French text in `tools/discord-release.ps1` is built from char codes, `tools/winget.ps1` uses `\u` escapes with `[regex]::Unescape`.
 - Edition 2024 everywhere: `let ... else`, let chains (`if let Some(x) = a && cond`), `unsafe extern`, `unsafe {}` inside `unsafe fn` bodies are used freely.
 
@@ -46,7 +46,7 @@ Read this before writing code in any app or crate, so it looks and behaves like 
 
 - Only one feature convention: `test-hook` (never published). Everything a test needs (sockets, fakes, dialogs answered from variables, local servers for downloads) is behind it or behind a `PLUME_*` variable that only a test build honours.
 - `cfg!(feature = "test-hook")` short-circuits dangerous actions in test builds (Plume Boost never elevates: `run_elevated` returns `None`).
-- Optional dependencies are avoided; `default-features = false` with an explicit feature list is the rule for heavy crates (size of the installer, about 11.7 MB).
+- Optional dependencies are avoided; `default-features = false` with an explicit feature list is the rule for heavy crates (size of the installer, 12.9 MB at 2.2.0).
 
 ## Behaviour rules every app follows (from `AGENTS.md` and the code)
 

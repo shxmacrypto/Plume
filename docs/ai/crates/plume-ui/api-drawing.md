@@ -32,6 +32,7 @@ One per window, owned by the kit (`State::canvas`), passed to `Handler::paint`. 
 | `image(key, q, opacity, make)` | draws bitmap `key`; `make() -> Option<IWICBitmapSource>` is called only the first time; a `None` is remembered (nothing drawn until `forget_image(key)`) |
 | `forget_image(key)` | drop a cached bitmap |
 | `target() -> ID2D1RenderTarget` | raw Direct2D for unusual drawing (keep transforms and states balanced) |
+| `picture() -> Option<(w, h, Vec<u8>)>` | feature `test-hook` only: what is drawn so far, read back (blue, green, red, 255). To be called at the end of the app's `paint`; for tests that look at a window no screen shows |
 | `begin()`, `end()`, `resize()`, `set_dpi(u32)`, `set_dpi_f(f32)` | called by the kit; `set_dpi_f` floors at 24 |
 | `glass_source`, `glass_capable`, `glass`, `glass_shape_new`, `glass_shape` | liquid glass: `internals-glass.md` |
 

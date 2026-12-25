@@ -4,8 +4,8 @@
 //!
 //! Every start is a value of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` named exactly after
 //! the program ("Plume Music"), whose data is `"<install folder>\<exe>"` and, for some, one argument:
-//! - `--background`: Launcher, Passwords, Backup, Clipboard, Calendar, Viewer, Notepad, Snap wait near the clock (each one
-//!   reads that value back as its own "Start with Windows" setting);
+//! - `--background`: Launcher, Passwords, Backup, Clipboard, Calendar, Viewer, Notepad, Snap, Replay wait near the clock
+//!   (each one reads that value back as its own "Start with Windows" setting);
 //! - `--startup`: Plume Suite looks for what is new, quietly (`apps/suite/src/startup.rs`);
 //! - nothing: the app's window opens when the person signs in.
 //!
@@ -36,7 +36,7 @@ const fn s(key: &'static str, name: &'static str, exe: &'static str, arg: Option
 const BG: Option<&str> = Some("--background");
 
 /// Plume Suite, then the apps in the order of the hub (`apps/suite/src/apps.rs`, `ALL`).
-pub const STARTERS: [Starter; 22] = [
+pub const STARTERS: [Starter; 23] = [
     s("suite", "Plume Suite", "plume-suite.exe", Some("--startup")),
     s("web", "Plume Web", "plume.exe", None),
     s("fex", "Plume FEx", "plume-fex.exe", None),
@@ -59,6 +59,7 @@ pub const STARTERS: [Starter; 22] = [
     s("create", "Plume Create", "plume-create.exe", None),
     s("boost", "Plume Boost", "plume-boost.exe", None),
     s("snap", "Plume Snap", "plume-snap.exe", BG),
+    s("replay", "Plume Replay", "plume-replay.exe", BG),
 ];
 
 impl Starter {
@@ -98,7 +99,7 @@ mod tests {
         // the watcher is FEx's alone, and Plume Boost's graphics profile is Boost's
         assert!(by_name("Plume FEx Win+E").is_none() && by_name("PlumeBoostGpu").is_none() && by_name("Plume").is_none());
         let bg: Vec<&str> = STARTERS.iter().filter(|s| s.arg == Some("--background")).map(|s| s.key).collect();
-        assert_eq!(bg, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap"]);
+        assert_eq!(bg, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap", "replay"]);
     }
 
     #[test]

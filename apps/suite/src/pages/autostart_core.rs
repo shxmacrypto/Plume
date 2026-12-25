@@ -3,7 +3,7 @@
 //! conflicts between them and with the keys Windows keeps for itself; and switching a start with Windows.
 //!
 //! How each app does it (read from its code):
-//! - Launcher, Clipboard, Passwords, Backup, Calendar, Viewer, Notepad, Snap: a value named after the app in
+//! - Launcher, Clipboard, Passwords, Backup, Calendar, Viewer, Notepad, Snap, Replay: a value named after the app in
 //!   HKCU\Software\Microsoft\Windows\CurrentVersion\Run, `"<exe>" --background`. That value IS the app's setting:
 //!   each one reads it back from the registry when it shows its switch (none keeps a copy in its settings file), so
 //!   writing the same value here is exactly what the app's own switch does.
@@ -151,6 +151,17 @@ pub const TABLE: [Entry; COUNT] = [
         settings_arg: Some("--settings"),
         ..e(App::Snap, "Snap")
     },
+    Entry {
+        start: Some(Start::Run("Plume Replay")),
+        start_what: "Waits for a game, to keep its last moments in memory.",
+        shortcuts: &[Shortcut {
+            what: "Saves the last moments of the game",
+            source: Source::Text { key: "key_save", default: "Alt+F8" },
+            replaces_windows: false,
+        }],
+        settings_arg: Some("--settings"),
+        ..e(App::Replay, "Replay")
+    },
 ];
 
 pub fn entry(app: App) -> &'static Entry {
@@ -203,6 +214,16 @@ const KEY_NAMES: &[(&str, &str)] = &[
     ("PGDN", "PageDown"),
     ("PRINTSCREEN", "PrintScreen"),
     ("PRTSC", "PrintScreen"),
+    ("PAUSE", "Pause"),
+    ("SCROLLLOCK", "ScrollLock"),
+    ("NUMMULTIPLY", "NumMultiply"),
+    ("NUMPLUS", "NumPlus"),
+    ("NUMMINUS", "NumMinus"),
+    ("NUMDECIMAL", "NumDecimal"),
+    ("NUMDIVIDE", "NumDivide"),
+    ("MOUSEMIDDLE", "MouseMiddle"),
+    ("MOUSE4", "Mouse4"),
+    ("MOUSE5", "Mouse5"),
     ("LEFT", "Left"),
     ("RIGHT", "Right"),
     ("UP", "Up"),
@@ -211,7 +232,8 @@ const KEY_NAMES: &[(&str, &str)] = &[
 
 impl Keys {
     /// "Ctrl+Shift+V", "shift + ctrl + v", "Win+Alt+F9" (the apps' own way of writing them). None: not a
-    /// shortcut that works everywhere (no Ctrl, Alt or Win, an unknown word, nothing).
+    /// shortcut that works everywhere (an unknown word, nothing, or no Ctrl, Alt or Win: only the keys that write
+    /// nothing do without, in Plume Snap and Plume Replay; F12 is kept by Windows for the debuggers).
     pub fn parse(s: &str) -> Option<Keys> {
         // "Ctrl++" would be the + key: not a key any Plume app offers
         let parts: Vec<&str> = s.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
@@ -231,11 +253,19 @@ impl Keys {
             shown.to_string()
         } else if up.chars().count() == 1 {
             up
+        } else if let Some(n) = up.strip_prefix("NUM").filter(|n| matches!(n.as_bytes(), [b'0'..=b'9'])) {
+            format!("Num{n}")
+        } else if let Some(n) = up.strip_prefix("KEY").filter(|n| matches!(n.as_bytes(), [a, b] if a.is_ascii_hexdigit() && b.is_ascii_hexdigit())) {
+            // a sign, by the number of its key for Windows
+            format!("Key{n}")
         } else {
             let n = up.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=24).contains(n))?;
             format!("F{n}")
         };
-        (k.ctrl || k.alt || k.win).then_some(k)
+        const ALONE: [&str; 11] = ["PrintScreen", "Pause", "ScrollLock", "Insert", "Home", "End", "PageUp", "PageDown", "MouseMiddle", "Mouse4", "Mouse5"];
+        let f = k.key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok());
+        let alone = ALONE.contains(&k.key.as_str()) || k.key.starts_with("Num") || f.is_some_and(|n| n != 12);
+        (k.ctrl || k.alt || k.win || alone).then_some(k)
     }
 
     /// The keys as shown: "Ctrl+Alt+Shift+Win+V".
@@ -246,9 +276,18 @@ impl Keys {
                 s.push_str(n);
             }
         }
-        s.push_str(&self.key);
+        s.push_str(printed(&self.key).as_deref().unwrap_or(&self.key));
         s
     }
+}
+
+/// What this keyboard has on a sign's key ("KeyDE": "'"), as Plume Snap and Plume Replay show it.
+fn printed(key: &str) -> Option<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyNameTextW, MAPVK_VK_TO_VSC, MapVirtualKeyW};
+    let vk = u32::from_str_radix(key.strip_prefix("Key")?, 16).ok()?;
+    let mut buf = [0u16; 32];
+    let n = unsafe { GetKeyNameTextW((MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) << 16) as i32, &mut buf) };
+    (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
 }
 
 /// Keys Windows keeps for itself (an app that asks for them does not get them, or takes them from Windows).
@@ -482,7 +521,7 @@ mod tests {
             assert!(Keys::parse(k).is_some(), "{k}");
         }
         let run: Vec<&str> = ALL.iter().filter(|a| switchable(**a)).map(|a| a.key()).collect();
-        assert_eq!(run, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap"]);
+        assert_eq!(run, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap", "replay"]);
         assert!(!switchable(App::Fex) && entry(App::Fex).start.is_some());
         assert!(data_folder(App::Clipboard).ends_with(r"Plume\Clipboard"));
         assert!(data_folder(App::Pdf).ends_with(r"Plume\PDF"));
@@ -532,6 +571,41 @@ mod tests {
         assert!(!reserved(&Keys::parse("Ctrl+Shift+V").unwrap()));
     }
 
+    /// What Plume Snap and Plume Replay can save and the other apps cannot (their `keys.rs`): the number pad, Pause,
+    /// the signs of the keyboard, and the keys that need no Ctrl, Alt or Win.
+    #[test]
+    fn keys_of_snap_and_replay() {
+        for k in [
+            "PrintScreen",
+            "Pause",
+            "F9",
+            "F13",
+            "F24",
+            "Shift+F13",
+            "Ctrl+Pause",
+            "Alt+Num0",
+            "Ctrl+Shift+Num9",
+            "Num5",
+            "NumPlus",
+            "Mouse4",
+            "ScrollLock",
+            "Insert",
+        ] {
+            assert_eq!(Keys::parse(k).map(|k| k.label()).as_deref(), Some(k));
+        }
+        for k in ["F12", "KeyDE", "Space", "Shift+A", "Tab"] {
+            assert!(Keys::parse(k).is_none(), "{k} needs Ctrl, Alt or Win");
+        }
+        // a sign is saved by the number of its key, and shown as it is printed on this keyboard
+        assert_eq!(Keys::parse("alt+keyde").unwrap().key, "KeyDE");
+        for k in ["Alt+Key", "Alt+KeyD", "Alt+KeyZZ", "Alt+KeyDEF", "Alt+Key+1", "Alt+Num", "Alt+Num10", "Alt+Num+"] {
+            assert!(Keys::parse(k).is_none(), "{k}");
+        }
+        for v in ["Pause", "F9", "Mouse5", "Alt+KeyDE"] {
+            assert!(read(App::Replay, sc(App::Replay), Some(&json!({"key_save": v})), &|_| false).on, "{v} is in use");
+        }
+    }
+
     #[test]
     fn launcher_format() {
         // what Plume Launcher writes (serde_json pretty)
@@ -563,6 +637,21 @@ mod tests {
         // an empty shortcut: none
         let l = read(App::Clipboard, sc(App::Clipboard), Some(&json!({"hotkey": ""})), &|_| false);
         assert!(!l.on);
+    }
+
+    #[test]
+    fn replay_format() {
+        let line = |v: Option<Value>| read(App::Replay, sc(App::Replay), v.as_ref(), &|_| false);
+        // no settings yet: the app's default; other keys; none
+        let l = line(None);
+        assert_eq!((l.keys.unwrap().label(), l.on, l.changeable), ("Alt+F8".into(), true, true));
+        assert_eq!(line(file("replay", "{\n  \"key_save\": \"Ctrl+Shift+F9\"\n}")).keys.unwrap().label(), "Ctrl+Shift+F9");
+        assert!(!line(Some(json!({"key_save": ""}))).on);
+        assert!(data_folder(App::Replay).ends_with(r"Plume\Replay"));
+        // its default keys are nobody else's, with every app on its own defaults
+        let mut all: Vec<Line> = ALL.iter().flat_map(|a| entry(*a).shortcuts.iter().map(|s| read(*a, s, None, &|_| true))).collect();
+        find_conflicts(&mut all);
+        assert_eq!(all.iter().find(|l| l.app == App::Replay).unwrap().conflict, Conflict::None);
     }
 
     #[test]

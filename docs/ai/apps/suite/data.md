@@ -19,7 +19,7 @@ Read this when you need where the hub keeps something, its format, who writes it
 | `whatsnew.json` | `{"startup_off":bool,"startup_written":bool,"skipped":"v","later":{"version","at"},"seen":"v","auto_failed":"v"}` (`later` may be null) | `State::change` (tmp + rename, only when changed) | read again when another program holds it, and never written over when it cannot be read; damaged file → `startup_off` true (nothing starts); `auto_failed`: the version whose automatic installation did not work; `at` = local seconds since 1970 |
 | `whatsnew\<version>\whatsnew.json`, `p-<picture>`, `notes.txt`, `v-<video>.mp4` (`.part` while downloading) | raw files | `news::load`, `fetch_video_in` | only the shown version and `SUITE_VERSION` kept; whole folder deleted by `--unregister` |
 | `last-update.json` | [launcher data](../../launcher/data.md) | the installer | what the last run did to each app; read by `outcome.rs`, deleted once said |
-| `backups\Settings YYYY-MM-DD.plumepack` | a Plume file marked `part` ([internals-moving.md](internals-moving.md)) | `weekly::make` | the last 4, once a week; no password, token or key in it; `.work-<pid>\` while it is made |
+| `backups\Settings YYYY-MM-DD.plumepack` | a Plume file marked `part` ([internals-moving.md](internals-moving.md)) | `weekly::make` | the last 4, once a week; no password, token or API key in it (keyboard shortcuts stay); `.work-<pid>\` while it is made |
 | `updates\PlumeSetup-<v>.exe` | installer downloads, go-back copy | `plume_update::download`, `verified_previous` | every file deleted at the next start |
 | `previous.json` | `{"version","sha256"}` of `PlumeSetup.previous.exe` | `keep_previous` | deleted first, written last; removed after going back |
 | `tools-pending` | one app key per line | `tools::set_pending` | apps whose tools were asked for and did not all come |
@@ -29,7 +29,7 @@ Read this when you need where the hub keeps something, its format, who writes it
 ## Plume folder `%LOCALAPPDATA%\Plume` (`apps::plume_data`, `moving_core::root`)
 
 - Each app's folder (`FEx`, `Music`, `PDF`…; Plume Web's files sit in the root). Read by Move (scan), Today
-  (`today.json` of `PUBLISHERS`), Startup page (`settings.json` of Launcher, Clipboard, Passwords for shortcuts), card
+  (`today.json` of `PUBLISHERS`), Startup page (`settings.json` of Launcher, Clipboard, Passwords, Snap, Replay for shortcuts), card
   menu (opens the folder).
 - `.restoring\` during a restore; `<Dir> (before restore YYYY-MM-DD HH-MM-SS)\` kept copies.
 - `tools\` (FFmpeg, yt-dlp, `<tool>.lock`): not written by the hub itself.
@@ -40,7 +40,7 @@ Read this when you need where the hub keeps something, its format, who writes it
 |---|---|---|
 | `Software\Microsoft\Windows\CurrentVersion\Uninstall\Plume` (DisplayName…NoRepair) | `--register`; deleted by `--unregister` | test: `…\Uninstall\PlumeSuiteTest` |
 | `Software\Microsoft\Windows\CurrentVersion\Run` value `Plume Suite` = `"<install>\plume-suite.exe" --startup` | `startup::write` | test: `Software\PlumeSuiteTest\Run` |
-| same Run key, values `Plume <App>` | Startup page, card menu (`set_start_value`) | `--background` for 8 apps, no argument for "opens its window" |
+| same Run key, values `Plume <App>` | Startup page, card menu (`set_start_value`) | `--background` for 9 apps, no argument for "opens its window" |
 | `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` | read; the hub's value deleted when it switches | odd first byte = off |
 | `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` `EnableTransparency` | read | feather blur |
 | file associations | not written by the hub: the app's `--register-defaults` (plume-defaults crate) | `plume_defaults::state` read |

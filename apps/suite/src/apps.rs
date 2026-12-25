@@ -48,10 +48,11 @@ pub enum App {
     Create,
     Boost,
     Snap,
+    Replay,
 }
 
 /// Nombre d'applications de la suite.
-pub const COUNT: usize = 21;
+pub const COUNT: usize = 22;
 
 /// Dans l'ordre des logos et des textes (l'ordre affiché est [`SHOWN`]).
 pub const ALL: [App; COUNT] = [
@@ -76,9 +77,10 @@ pub const ALL: [App; COUNT] = [
     App::Create,
     App::Boost,
     App::Snap,
+    App::Replay,
 ];
 /// The order of the apps in the window and in its sentences: group after group (`list::GROUPS`).
-pub const SHOWN: [usize; COUNT] = [0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 17, 18, 3, 9, 10, 19];
+pub const SHOWN: [usize; COUNT] = [0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 21, 17, 18, 3, 9, 10, 19];
 
 /// Nom de la ligne de commande, nom affiché, programme, raccourci du menu Démarrer (dans l'ordre de [`ALL`]).
 const INFO: [(&str, &str, &str, &str); COUNT] = [
@@ -103,6 +105,7 @@ const INFO: [(&str, &str, &str, &str); COUNT] = [
     ("create", "Plume Create", "plume-create.exe", "Plume Create.lnk"),
     ("boost", "Plume Boost", "plume-boost.exe", "Plume Boost.lnk"),
     ("snap", "Plume Snap", "plume-snap.exe", "Plume Snap.lnk"),
+    ("replay", "Plume Replay", "plume-replay.exe", "Plume Replay.lnk"),
 ];
 
 /// Plume Mail fait partie de toute version, sauf compilation avec `PLUME_WITH_MAIL=0` (comme pour l'installeur).

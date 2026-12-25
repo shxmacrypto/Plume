@@ -13,6 +13,8 @@
 //!   {"cmd":"wheel","dy":-1}               la molette (dx : le pavé tactile)
 //!   {"cmd":"drag","dx":-200}              un glissement de l'image des nouveautés (hold : sans relâcher)
 //!   {"cmd":"resize","w":560,"h":560}      la taille de la fenêtre
+//!   {"cmd":"shot","file":"C:/…/a.bmp"}    a picture of the window, taken where it is drawn (nothing on the screen is
+//!                                         needed); the file is there once it is whole
 //!   {"cmd":"close"}                       la croix de la fenêtre
 //!   {"cmd":"reveal","app":9}              fait défiler la liste jusqu'à la carte de cette application
 //!   {"cmd":"tab","tab":"settings","sub":2}  shows a tab (apps, today, settings) and, for Settings, one of its pages
@@ -42,7 +44,7 @@
 //!                                         the state's "tools" says, per app, where its tools are
 
 use crate::ui::{Hub, Tab, Upd};
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -50,6 +52,24 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+thread_local! { static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
 
 pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_SUITE_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -228,6 +248,11 @@ fn run(sender: &Sender, line: &str) -> String {
                         use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
                         let _ = SetWindowPos(hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
                     });
+                    json!({ "ok": true })
+                }
+                "shot" => {
+                    SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+                    cx.repaint();
                     json!({ "ok": true })
                 }
                 "close" => {

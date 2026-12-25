@@ -15,7 +15,7 @@ Source: `src/window.rs` (all items below unless named otherwise).
    - `set_dark(o.dark)` (DWM `DWMWA_USE_IMMERSIVE_DARK_MODE`);
    - sizes the window: `Options::size` in DIP times `scale_of`; if larger than the work area minus 32 px it is shrunk (at least 200 x 150 px) and centred; `SWP_FRAMECHANGED` makes Windows recompute the frame now that the state exists;
    - restores `Options::placement` only if `w >= 300 && h >= 200` (`SetWindowPlacement` with `SW_HIDE`, Windows brings an off-screen rect back); maximised only when `activate` is true;
-   - `ShowWindow(SW_SHOWNORMAL)` or `SW_SHOWNOACTIVATE` when `Options::activate` is false (tests), then `UpdateWindow`.
+   - `ShowWindow(SW_SHOWNORMAL)` or `SW_SHOWNOACTIVATE` when `Options::activate` is false (tests), then `UpdateWindow`. `create_hidden` leaves this step out and marks the window `asleep`.
 4. Optional: `win.mark("<App>Window")` so a second launch finds it (`find`), test hook start.
 5. `window::run()`: `GetMessageW` / `TranslateMessage` / `DispatchMessageW` until the quit message posted by `PostQuitMessage`.
 
@@ -27,7 +27,7 @@ Everything of the kit lives on the UI thread: `Gfx` and `Canvas` are `Rc`/COM si
 
 ## The private State
 
-`State` holds: `handler: RefCell<Box<dyn Handler>>`, `canvas: RefCell<Canvas>`, `min` (DIP), mouse tracking flags `tracking` and `tracking_nc`, `active`, `high` (first half of a UTF-16 surrogate pair from `WM_CHAR`), `mute_syschar`, two lazily created EDIT controls `edit` and `edit_multi` (`OnceCell<Option<Edit>>`), `multi` (which one is in use), `font` (GDI name, from `Gfx::edit_font`), `hook`, `waiting` (queue of tasks).
+`State` holds: `handler: RefCell<Box<dyn Handler>>`, `canvas: RefCell<Canvas>`, `min` (DIP), mouse tracking flags `tracking` and `tracking_nc`, `active`, `high` (first half of a UTF-16 surrogate pair from `WM_CHAR`), `mute_syschar`, two lazily created EDIT controls `edit` and `edit_multi` (`OnceCell<Option<Edit>>`), `multi` (which one is in use), `font` (GDI name, from `Gfx::edit_font`), `hook`, `waiting` (queue of tasks), `ring` (the control the keyboard is on), `asleep` (hidden for long: no surface, nothing drawn until it is shown).
 
 The `RefCell` on the handler is the re-entrancy guard: `dispatch` does `try_borrow_mut`; if the app is already inside an event (a modal loop it opened), the new event is **dropped** (`dispatch` returns false). Hit tests (`WM_NCHITTEST`) and cursor queries use `try_borrow` and fall back to `Area::Client` / `Cursor::Arrow`.
 
@@ -43,12 +43,13 @@ The `RefCell` on the handler is the re-entrancy guard: `dispatch` does `try_borr
 | `WM_KEYDOWN` / `WM_SYSKEYDOWN` | `Key { vk, mods, repeat }` (`repeat` = bit 30); if the app calls `cx.handled()` the message is not passed to `DefWindowProcW`, and after a handled `WM_SYSKEYDOWN` the next `WM_SYSCHAR` is swallowed (no beep) |
 | `WM_CHAR` | `Char(ch)`; surrogate pairs joined; control characters never sent |
 | `WM_ACTIVATE` | `Active(bool)` + repaint |
-| `WM_SIZE` | `Canvas::resize`, `Resized`, then an immediate `paint` (not when minimised) so a live resize has no empty bands |
+| `WM_SIZE` | `Canvas::resize`, `Resized`, then an immediate `paint` (not when minimised nor `asleep`) so a live resize has no empty bands |
+| `WM_SHOWWINDOW` (wp != 0) of an `asleep` window | awake again, and `paint` before it is on the screen: it never appears empty |
 | `WM_DPICHANGED` | `Canvas::set_dpi_f(new dpi * zoom())`, window moved to the suggested rect, `Scale` |
 | `WM_SETTINGCHANGE` | `SystemTheme` (any setting change, not only the theme) |
-| `WM_TIMER` | `Timer(id)` |
+| `WM_TIMER` | `Timer(id)`; Windows gives it only when nothing else waits, an image included (`traps.md`) |
 | `WM_DEVICECHANGE` with `0x8000` / `0x8004` | `Devices` |
-| `WM_COPYDATA` with `dwData == COPY_TEXT` (`0x504C_464D`), at most 1 MiB | `Opened(String)` (UTF-8, lossy) |
+| `WM_COPYDATA` with `dwData == COPY_TEXT` (`0x504C_464D`), at most 1 MiB | `Opened(String)` (UTF-8, lossy). It can come in the middle of an image or of a dialog: then it joins the tasks that wait (`State::waiting`) and runs right after |
 | `WM_COMMAND` / `EN_CHANGE` from the EDIT, unless `Edit::quiet` | `EditChanged(text)` |
 | `WM_APP_EDIT_KEY` (`WM_APP + 2`) | `EditKey { vk, mods }` |
 | `WM_APP_EDIT_BLUR` (`WM_APP + 3`) | `EditBlur`, only if the EDIT is visible and lost focus |
@@ -67,7 +68,9 @@ The `RefCell` on the handler is the re-entrancy guard: `dispatch` does `try_borr
 
 ## Painting
 
-`paint` (on `WM_PAINT`, and directly after `WM_SIZE`): `ValidateRect`, borrow handler and canvas (skip if either is busy), build `PaintCx { w, h, active, maximized, animate: false }`, `Canvas::begin`, `Canvas::shared_begin` (shared glass background, see `internals-glass.md`), `Handler::paint`, then if an EDIT is shown and shared glass is on, `Edit::adopt` with the colours under it (`Canvas::shared_under`), `Canvas::end`. If the app set `cx.animate = true`, the kit calls `DwmFlush` (waits for the next display frame) and invalidates again: animation at the display rate without a busy timer. The app always paints the whole window; there is no dirty-rect API. A drawing surface that Windows refuses (memory full, screen driver starting again) or loses is never a fault: the frame is left out and asked for again by a timer of the kit (`RETRY_TIMER`) until one is drawn.
+`paint` (on `WM_PAINT`, and directly after `WM_SIZE`): `ValidateRect`, borrow handler and canvas (skip if either is busy), build `PaintCx { w, h, active, maximized, animate: false }`, `Canvas::begin`, `Canvas::shared_begin` (shared glass background, see `internals-glass.md`), `Handler::paint`, then if an EDIT is shown and shared glass is on, `Edit::adopt` with the colours under it (`Canvas::shared_under`), `Canvas::end`. If the app set `cx.animate = true`, the kit calls `DwmFlush` (waits for the next display frame) and invalidates again: animation at the display rate without a busy timer. While it lasts, an image always waits, and timers may never come (`traps.md`). The app always paints the whole window; there is no dirty-rect API. A drawing surface that Windows refuses (memory full, screen driver starting again) or loses is never a fault: the frame is left out and asked for again by a timer of the kit (`RETRY_TIMER`) until one is drawn.
+
+The surface is made by the first image (`Canvas::ready`), not with the window. `Window::rest` gives it back while the window is hidden (`Canvas::rest`: surface, brush, pictures, glass), and the next image makes it again.
 
 ## After an event: `finish`
 
@@ -96,6 +99,7 @@ Each `dispatch` builds a fresh `Cx` and, after the handler returns, `finish` app
 
 - messages the kit ignores: `WM_DROPFILES` after `DragAcceptFiles` (`apps/convert/src/main.rs` `main`), a tray icon's private message (`apps/backup/src/main.rs` `main`);
 - cancelling a close: answer `WM_CLOSE` with `Some(LRESULT(0))` and hide the window instead (Plume Backup keeps running in the tray);
+- letting a timer pass before each image (`WM_PAINT`, `apps/replay/src/main.rs`; the reason: `traps.md`);
 - a shell context menu: `IContextMenu2/3` fill and draw some submenus themselves and need `WM_INITMENUPOPUP`, `WM_DRAWITEM`, `WM_MEASUREITEM`, `WM_MENUCHAR` (`apps/fex/src/shell/menu.rs`).
 
 Inside a hook the handler may be borrowed; reach the app through `Sender::send` (as `apps/convert/src/main.rs` does), not by touching state captured by reference.

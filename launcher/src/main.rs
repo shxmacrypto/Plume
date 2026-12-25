@@ -29,7 +29,8 @@
 // Whatever interrupts an installation, each program in the folder is the one before or the new one, whole
 // (crates/plume-update/src/place.rs), and the next run finishes what a power cut left. An app that cannot be written
 // does not stop the others; what happened to each is kept for Plume Suite (src/report.rs).
-#![windows_subsystem = "windows"]
+// (the test program has a console: without one, every console program the tests start opens a window on the screen)
+#![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod desk;
 #[cfg(test)]
@@ -88,7 +89,7 @@ struct One {
 }
 
 /// Dans l'ordre de Plume Suite (et des mises à jour). Plume Mail en dernier : il peut manquer à cette version.
-static ONES: [One; 20] = [
+static ONES: [One; 21] = [
     One { key: "fex", name: "Plume FEx", exe: "plume-fex.exe", unregister: "--unregister", needs: &[] },
     One { key: "viewer", name: "Plume Viewer", exe: "plume-viewer.exe", unregister: "--unregister", needs: &[] },
     One { key: "music", name: "Plume Music", exe: "plume-music.exe", unregister: "", needs: &[] },
@@ -111,6 +112,8 @@ static ONES: [One; 20] = [
     One { key: "boost", name: "Plume Boost", exe: "plume-boost.exe", unregister: "--undo-all", needs: &["backup"] },
     // Plume Snap gives Print Screen back to Windows, and its start with Windows goes
     One { key: "snap", name: "Plume Snap", exe: "plume-snap.exe", unregister: "--unregister", needs: &[] },
+    // Plume Replay quits if it waits near the clock, and its start with Windows goes
+    One { key: "replay", name: "Plume Replay", exe: "plume-replay.exe", unregister: "--unregister", needs: &[] },
     One { key: "mail", name: "Plume Mail", exe: "plume-mail.exe", unregister: "", needs: &[] },
 ];
 /// Celles que Plume Suite peut faire ouvrir les fichiers à la place des applications de Windows (« Set as default »,

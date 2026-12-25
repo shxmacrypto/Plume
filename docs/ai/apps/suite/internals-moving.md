@@ -28,6 +28,7 @@ sub-folders), `include`, `exclude`, `locked` (protected by Windows for this user
 | clipboard | Clipboard | all | locked+tied `history.dat`, `images/*.dat` | |
 | boost | Boost | `settings.json` only | snapshots, undo list, graphics profiles | |
 | snap | Snap | `settings.json` only | the history, the captures not saved elsewhere, the links | |
+| replay | Replay | `settings.json`, `stars.json` (favourites: they find their clips again once these are copied to the new PC) | the clips (ordinary videos, in the Videos folder unless another was chosen), `library.json`, `thumbs` | |
 | suite | Suite | `settings.json` (shared language and look) | | |
 | drop, task, clean, pdf, calendar, convert, notepad, cut, create | own name | all (`settings_only`) | | |
 
@@ -62,6 +63,8 @@ passes, 1 lane) = Plume Passwords' vault setting (tests: 1024, 1, 1), `KDF_MAX` 
 ## A copy of the settings only (`part`)
 
 `weekly.rs` writes ordinary Plume files whose manifest says `"part":true` and `"format":2` (an older Plume Suite answers "made by a newer version" instead of replacing whole apps). Restoring one replaces the files it brings and nothing else (`swap_all`), keeps the ones before like any restore, and can be undone. The page shows "Its settings only" for each app.
+
+`without_secrets` takes out of the copy every value whose name holds a word such as `password`, `token`, `pin`, `auth` or `key`. A yes or no and a number stay. So does a `key` that is a keyboard shortcut, or none (`"key_save": "Alt+F8"`): `autostart_core::Keys::parse` must understand it, or the person's keys are lost when the copy is put back.
 
 ## Saving (`save`)
 

@@ -203,6 +203,8 @@ pub(crate) struct Parts {
     pub(crate) nodes: Vec<Node>,
     /// The controls before this one are behind a dialog.
     pub(crate) floor: usize,
+    /// The control the app itself put the keyboard on, with a mark of its own (the line of a menu, a card of a list).
+    pub(crate) here: Option<u64>,
     clips: Vec<Rect>,
     /// Texts drawn by a control are its name, not texts of the page.
     quiet: u32,
@@ -239,6 +241,7 @@ impl Default for Parts {
             motion: motion_wanted(),
             nodes: Vec::new(),
             floor: 0,
+            here: None,
             clips: Vec::new(),
             quiet: 0,
             reading: false,
@@ -257,6 +260,7 @@ impl Parts {
         self.nodes.clear();
         self.clips.clear();
         self.floor = 0;
+        self.here = None;
         self.quiet = 0;
     }
 
@@ -296,7 +300,8 @@ impl Parts {
         if !self.reading || self.quiet > 0 || s.trim().is_empty() || self.nodes.len() > 4000 {
             return;
         }
-        let key = key_of(&(s, q.x as i32, q.y as i32));
+        // (its place, not its words: a time that runs would be another text each time, and all would be read again)
+        let key = key_of(&("text", q.x as i32, q.y as i32));
         self.note(Node { role: Role::Text, ..blank(key, q, s) });
     }
 
@@ -446,10 +451,35 @@ impl Canvas {
         self.parts.note(n);
     }
 
+    /// The keyboard is on this control, and the app shows it by itself: screen readers follow, and Tab goes on from there.
+    pub fn here(&mut self, id: &impl Debug) {
+        self.parts.here = Some(key_of(id));
+    }
+
+    /// How many controls were declared so far in this image, for [`Canvas::arrange`].
+    pub fn noted(&self) -> usize {
+        self.parts.nodes.len()
+    }
+
+    /// Puts the controls declared since `from` in the order the eyes read them, when they were drawn in another one: Tab
+    /// and screen readers go from one to the next.
+    pub fn arrange(&mut self, from: usize, f: impl FnOnce(&mut [Node])) {
+        f(self.parts.nodes.get_mut(from..).unwrap_or_default());
+    }
+
+    /// What the last `n` controls are about, said after their name: a choice alone ("60 fps") does not tell it.
+    pub fn about(&mut self, n: usize, words: &str) {
+        let from = self.parts.nodes.len().saturating_sub(n);
+        self.parts.nodes[from..].iter_mut().for_each(|n| n.value = words.to_string());
+    }
+
     /// A slider the app draws itself, along `r` (`v`: 0 to 1 from its left edge, or from its bottom when it is higher than
     /// wide): the arrows start from its value.
     pub fn note_slider(&mut self, r: Rect, name: &str, value: &str, v: f32, st: St, id: &impl Debug) {
-        let n = Node { role: Role::Slider, on: st.on, off: st.off, value: value.to_string(), part: v.clamp(0.0, 1.0), tip: true, ..blank(key_of(id), r, name) };
+        let v = v.clamp(0.0, 1.0);
+        // (pressed where its value is: Enter must not change it)
+        let at = if r.h > r.w { pt(r.x + r.w / 2.0, r.bottom() - r.h * v) } else { pt(r.x + r.w * v, r.y + r.h / 2.0) };
+        let n = Node { role: Role::Slider, on: st.on, off: st.off, value: value.to_string(), part: v, tip: true, at, ..blank(key_of(id), r, name) };
         self.parts.note(n);
     }
 
@@ -989,6 +1019,7 @@ impl Canvas {
         let t = self.parts.skin.clone();
         let k = self.parts.ease_from(key, 0, 0.0, 1.0, 0.12);
         self.parts.floor = self.parts.nodes.len();
+        self.parts.here = None;
         let b = r.offset(0.0, (1.0 - k) * from);
         self.soft_shadow(b, 13.0, 14.0, 0.2 * k);
         self.fill_round(b, 13.0, (if t.dark { Color::hex(0x2e2e32) } else { WHITE }).fade(0.4 + 0.6 * k));
@@ -1046,6 +1077,9 @@ impl Canvas {
             });
             let n = Node { on: it.ticked, off: it.off, value: it.keys.to_string(), ..blank(key_of(&ids[i]), r, it.label) };
             self.parts.note(n);
+            if on {
+                self.here(&ids[i]);
+            }
             out.push(r);
         }
         out
@@ -1058,6 +1092,7 @@ impl Canvas {
         let k = self.parts.ease_from(key_of(&("veil", id)), 0, 0.0, 1.0, 0.18);
         self.fill(rect(0.0, 0.0, w, h), BLACK.fade((if self.parts.skin.dark { 0.55 } else { 0.32 }) * k));
         self.parts.floor = self.parts.nodes.len();
+        self.parts.here = None;
         k
     }
 
@@ -1178,6 +1213,13 @@ mod tests {
         assert_eq!(went, [1, 2, 3, 1]);
         // and a screen reader is told of it once
         assert_eq!(crate::access::told(&v, 0).iter().map(|n| n.key).collect::<Vec<_>>(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_name_cut_short_is_read_once() {
+        let words = |key, role, tip, s: &str| Node { role, tip, ..blank(key, rect(0.0, 0.0, 10.0, 10.0), s) };
+        let v = [words(1, Role::Item, false, "A long name, Monday"), words(2, Role::Text, true, "A long name"), words(3, Role::Text, true, "Rename")];
+        assert_eq!(crate::access::told(&v, 0).iter().map(|n| n.key).collect::<Vec<_>>(), [1, 3]);
     }
 
     #[test]

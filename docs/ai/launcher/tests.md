@@ -10,9 +10,11 @@ Read this when you change the installer and need to know what is tested, how to 
 | `PLUME_SUITE_EXE` | `plume-suite.exe` |
 | `PLUME_CORE_EXE` | `plume.exe` (Plume Web) |
 | `PLUME_LOADER_DLL` | `WebView2Loader.dll` (x64, from the `webview2-com-sys` crate in the cargo registry) |
-| `PLUME_<APP>_EXE` | `plume-<app>.exe` for fex, viewer, music, drop, launcher, passwords, media, task, clean, backup, clipboard, pdf, calendar, convert, notepad, cut, create, boost, snap, and mail unless `PLUME_WITH_MAIL=0` |
+| `PLUME_<APP>_EXE` | `plume-<app>.exe` for fex, viewer, music, drop, launcher, passwords, media, task, clean, backup, clipboard, pdf, calendar, convert, notepad, cut, create, boost, snap, replay, and mail unless `PLUME_WITH_MAIL=0` |
 
 Windows paths (backslashes). Built programs in the root `target\release` serve. Then `cargo test --manifest-path launcher\Cargo.toml` (no `fast` profile in this workspace). The tests use temp folders and test keys under HKCU only: never run the installer itself against the real profile, only in its sandbox (`apps/suite/tests/test_setup.py`).
+
+The tests start console programs (`cmd`, `ping`, `reg`). `src/main.rs` makes the installer a windowed program **except in tests**: a console program started by a program without a console opens a terminal window of its own on the screen; from a program that has one, it uses that one.
 
 | Test (`src/main.rs` unless said) | Covers |
 |---|---|

@@ -10,48 +10,50 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 45: struct Tree
 56: pub fn on() -> bool — A tool reads this program's windows.
 60: fn gone() -> Error
-67: pub fn told(nodes: &[Node], floor: usize) -> Vec<Node> — What a reader is told of the controls of an image: those with a name, on screen, above `floor`.
-78: pub fn publish(hwnd: HWND, nodes: &[Node], floor: usize, focus: Option<u64>, scale: f32) — The controls of the image just drawn (those a dialog covers are left out).
-106: pub fn object(hwnd: HWND, wp: WPARAM, lp: LPARAM, fill: impl FnOnce()) -> Option<LRESULT> — The answer to `WM_GETOBJECT` when it is UI Automation that asks.
-118: pub fn forget(hwnd: HWND) — The window goes away.
-128: pub fn say(hwnd: HWND, words: &str) — Says a short message out loud (a toast), if someone listens.
-137: fn node(hwnd: isize, key: u64) -> Option<Node>
-141: fn screen(hwnd: isize, r: Rect) -> UiaRect
-148: fn client(hwnd: isize, x: f64, y: f64) -> Pt
-155: struct Root — The window itself.
-160: Root_Impl::fn ProviderOptions(&self) -> Result<ProviderOptions>
-163: Root_Impl::fn GetPatternProvider(&self, _: UIA_PATTERN_ID) -> Result<IUnknown>
-166: Root_Impl::fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT>
-177: Root_Impl::fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple>
-183: Root_Impl::fn Navigate(&self, d: NavigateDirection) -> Result<IRawElementProviderFragment>
-195: Root_Impl::fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY>
-198: Root_Impl::fn BoundingRectangle(&self) -> Result<UiaRect>
-201: Root_Impl::fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY>
-204: Root_Impl::fn SetFocus(&self) -> Result<()>
-207: Root_Impl::fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot>
-213: Root_Impl::fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment>
-218: Root_Impl::fn GetFocus(&self) -> Result<IRawElementProviderFragment>
-226: struct Element — One control or text of the window.
-232: Element_Impl::fn node(&self) -> Result<Node>
-235: Element_Impl::fn press(&self) -> Result<()>
-245: Element_Impl::fn ProviderOptions(&self) -> Result<ProviderOptions>
-248: Element_Impl::fn GetPatternProvider(&self, id: UIA_PATTERN_ID) -> Result<IUnknown>
-258: Element_Impl::fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT>
-284: Element_Impl::fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple>
-290: Element_Impl::fn Navigate(&self, d: NavigateDirection) -> Result<IRawElementProviderFragment>
-307: Element_Impl::fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY>
-319: Element_Impl::fn BoundingRectangle(&self) -> Result<UiaRect>
-323: Element_Impl::fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY>
-326: Element_Impl::fn SetFocus(&self) -> Result<()>
-329: Element_Impl::fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot>
-335: Element_Impl::fn Invoke(&self) -> Result<()>
-341: Element_Impl::fn Toggle(&self) -> Result<()>
-344: Element_Impl::fn ToggleState(&self) -> Result<ToggleState>
-350: Element_Impl::fn Select(&self) -> Result<()>
-353: Element_Impl::fn AddToSelection(&self) -> Result<()>
-356: Element_Impl::fn RemoveFromSelection(&self) -> Result<()>
-359: Element_Impl::fn IsSelected(&self) -> Result<windows::core::BOOL>
-362: Element_Impl::fn SelectionContainer(&self) -> Result<IRawElementProviderSimple>
+68: pub fn told(nodes: &[Node], floor: usize) -> Vec<Node> — What a reader is told of the controls of an image: those with a name, on screen, above `floor`.
+83: pub fn publish(hwnd: HWND, nodes: &[Node], floor: usize, focus: Option<u64>, scale: f32) -> Option<impl FnOnce() + use<>> — The controls of the image just drawn (those a dialog covers are left out).
+131: fn full_name(n: &Node) -> String — What a control is called: its name, and the value it shows.
+136: pub fn name_edit(edit: HWND, name: &str) — The text field of Windows laid over a field of the image has no name of its own: it takes that of the frame.
+155: pub fn object(hwnd: HWND, wp: WPARAM, lp: LPARAM, fill: impl FnOnce()) -> Option<LRESULT> — The answer to `WM_GETOBJECT` when it is UI Automation that asks.
+167: pub fn forget(hwnd: HWND) — The window goes away.
+177: pub fn say(hwnd: HWND, words: &str) — Says a short message out loud (a toast), if someone listens.
+186: fn node(hwnd: isize, key: u64) -> Option<Node>
+190: fn screen(hwnd: isize, r: Rect) -> UiaRect
+197: fn client(hwnd: isize, x: f64, y: f64) -> Pt
+204: struct Root — The window itself.
+209: Root_Impl::fn ProviderOptions(&self) -> Result<ProviderOptions>
+212: Root_Impl::fn GetPatternProvider(&self, _: UIA_PATTERN_ID) -> Result<IUnknown>
+215: Root_Impl::fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT>
+226: Root_Impl::fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple>
+232: Root_Impl::fn Navigate(&self, d: NavigateDirection) -> Result<IRawElementProviderFragment>
+244: Root_Impl::fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY>
+247: Root_Impl::fn BoundingRectangle(&self) -> Result<UiaRect>
+250: Root_Impl::fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY>
+253: Root_Impl::fn SetFocus(&self) -> Result<()>
+256: Root_Impl::fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot>
+262: Root_Impl::fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment>
+267: Root_Impl::fn GetFocus(&self) -> Result<IRawElementProviderFragment>
+275: struct Element — One control or text of the window.
+281: Element_Impl::fn node(&self) -> Result<Node>
+284: Element_Impl::fn press(&self) -> Result<()>
+294: Element_Impl::fn ProviderOptions(&self) -> Result<ProviderOptions>
+297: Element_Impl::fn GetPatternProvider(&self, id: UIA_PATTERN_ID) -> Result<IUnknown>
+307: Element_Impl::fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT>
+333: Element_Impl::fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple>
+339: Element_Impl::fn Navigate(&self, d: NavigateDirection) -> Result<IRawElementProviderFragment>
+356: Element_Impl::fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY>
+368: Element_Impl::fn BoundingRectangle(&self) -> Result<UiaRect>
+372: Element_Impl::fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY>
+375: Element_Impl::fn SetFocus(&self) -> Result<()>
+378: Element_Impl::fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot>
+384: Element_Impl::fn Invoke(&self) -> Result<()>
+390: Element_Impl::fn Toggle(&self) -> Result<()>
+393: Element_Impl::fn ToggleState(&self) -> Result<ToggleState>
+399: Element_Impl::fn Select(&self) -> Result<()>
+402: Element_Impl::fn AddToSelection(&self) -> Result<()>
+405: Element_Impl::fn RemoveFromSelection(&self) -> Result<()>
+408: Element_Impl::fn IsSelected(&self) -> Result<windows::core::BOOL>
+411: Element_Impl::fn SelectionContainer(&self) -> Result<IRawElementProviderSimple>
 
 ## crates/plume-ui/src/awake.rs
 29: const CONTEXT_VERSION: u32 = 0; — `POWER_REQUEST_CONTEXT_VERSION`.
@@ -86,34 +88,37 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 188: Canvas::pub fn size(&self) -> (f32, f32) — Taille de la fenêtre en DIP.
 194: Canvas::pub fn snap(&self, v: f32) -> f32 — Aligne une coordonnée sur un pixel réel.
 198: Canvas::pub fn begin(&mut self)
-208: Canvas::pub fn end(&mut self) -> bool — Termine l'image.
-219: Canvas::fn brush(&mut self, col: Color) -> ID2D1SolidColorBrush
-228: Canvas::fn shared_fill(&mut self, q: Rect, radius: f32, col: Color) -> bool — Under shared glass, a mark of the glass theme is not painted as a colour: the soft background or a pane of glass takes its place.
-241: Canvas::pub fn clear(&mut self, col: Color)
-249: Canvas::pub fn fill(&mut self, q: Rect, col: Color)
-260: Canvas::pub fn fill_round(&mut self, q: Rect, radius: f32, col: Color)
-274: Canvas::pub fn soft_shadow(&mut self, q: Rect, radius: f32, spread: f32, strength: f32) — The soft shadow under a menu, a sheet or a card: `spread` is how far it reaches, `strength` its darkness against the edge (0 to 1)
-282: Canvas::pub fn stroke_round(&mut self, q: Rect, radius: f32, col: Color, width: f32) — Contour arrondi tracé à l'intérieur du rectangle (liseré des surfaces de Plume).
-293: Canvas::pub fn hline(&mut self, x: f32, y: f32, w: f32, col: Color) — Filet horizontal d'un pixel réel.
-300: Canvas::pub fn vline(&mut self, x: f32, y: f32, h: f32, col: Color) — Filet vertical d'un pixel réel.
-306: Canvas::fn fill_aliased(&mut self, q: Rect, col: Color)
-317: Canvas::pub fn gradient_v(&mut self, q: Rect, top: Color, bottom: Color) — Dégradé vertical (en-tête de Plume).
-335: Canvas::pub fn clip(&mut self, q: Rect) — Limite le dessin à un rectangle, jusqu'à `unclip`.
-340: Canvas::pub fn unclip(&mut self)
-346: Canvas::pub fn text(&mut self, s: &str, q: Rect, font: Font, col: Color, align: Align) — Texte sur une ligne, centré en hauteur dans `q`, terminé par « … » s'il dépasse.
-367: Canvas::fn layout(&mut self, s: &str, w: f32, font: Font) -> Option<IDWriteTextLayout> — La mise en page d'un texte sur plusieurs lignes, coupé aux mots dans la largeur `w`.
-383: Canvas::pub fn text_height(&mut self, s: &str, w: f32, font: Font) -> f32 — Hauteur d'un texte une fois coupé aux mots dans la largeur `w` (un paragraphe vide : une ligne).
-396: Canvas::pub fn text_block(&mut self, s: &str, q: Rect, font: Font, col: Color) — Texte sur plusieurs lignes, coupé aux mots, à partir du coin haut gauche de `q` (dont seule la largeur compte).
-401: Canvas::pub fn text_center(&mut self, s: &str, q: Rect, font: Font, col: Color) — The same, each line centred in the width of `q`.
-405: Canvas::fn block(&mut self, s: &str, q: Rect, font: Font, col: Color, center: bool)
-424: Canvas::pub fn text_width(&mut self, s: &str, font: Font) -> f32 — Largeur d'un texte, gardée en mémoire (les mêmes libellés reviennent à chaque image).
-453: Canvas::pub fn icon(&mut self, ic: &Icon, q: Rect, col: Color) — Icône vectorielle au trait (1,9 unité pour une icône de 16), comme dans Plume.
-457: Canvas::pub fn icon_stroke(&mut self, ic: &Icon, q: Rect, col: Color, weight: f32)
-470: Canvas::pub fn icon_fill(&mut self, ic: &Icon, q: Rect, col: Color) — Icône pleine (étoile d'un favori, par exemple).
-483: Canvas::pub fn glyph(&mut self, ch: char, q: Rect, col: Color) — Symbole de la police d'icônes de Windows (boutons de fenêtre), centré dans `q`.
-489: Canvas::pub fn image(&mut self, key: u64, q: Rect, opacity: f32, make: impl FnOnce() -> Option<IWICBitmapSource>) — Dessine l'image `key` dans `q`.
-501: Canvas::pub fn forget_image(&mut self, key: u64) — Oublie une image (elle sera redemandée au prochain dessin).
-506: Canvas::pub fn target(&mut self) -> windows::Win32::Graphics::Direct2D::ID2D1RenderTarget — Accès direct à la cible Direct2D, pour les dessins hors du commun.
+207: Canvas::pub fn rest(&mut self) — Gives back the surface and all that belongs to it.
+215: Canvas::pub fn has_surface(&self) -> bool
+221: Canvas::pub fn end(&mut self) -> bool — Termine l'image.
+229: Canvas::fn brush(&mut self, col: Color) -> ID2D1SolidColorBrush
+238: Canvas::fn shared_fill(&mut self, q: Rect, radius: f32, col: Color) -> bool — Under shared glass, a mark of the glass theme is not painted as a colour: the soft background or a pane of glass takes its place.
+251: Canvas::pub fn clear(&mut self, col: Color)
+259: Canvas::pub fn fill(&mut self, q: Rect, col: Color)
+270: Canvas::pub fn fill_round(&mut self, q: Rect, radius: f32, col: Color)
+284: Canvas::pub fn soft_shadow(&mut self, q: Rect, radius: f32, spread: f32, strength: f32) — The soft shadow under a menu, a sheet or a card: `spread` is how far it reaches, `strength` its darkness against the edge (0 to 1)
+292: Canvas::pub fn stroke_round(&mut self, q: Rect, radius: f32, col: Color, width: f32) — Contour arrondi tracé à l'intérieur du rectangle (liseré des surfaces de Plume).
+303: Canvas::pub fn hline(&mut self, x: f32, y: f32, w: f32, col: Color) — Filet horizontal d'un pixel réel.
+310: Canvas::pub fn vline(&mut self, x: f32, y: f32, h: f32, col: Color) — Filet vertical d'un pixel réel.
+316: Canvas::fn fill_aliased(&mut self, q: Rect, col: Color)
+327: Canvas::pub fn gradient_v(&mut self, q: Rect, top: Color, bottom: Color) — Dégradé vertical (en-tête de Plume).
+345: Canvas::pub fn clip(&mut self, q: Rect) — Limite le dessin à un rectangle, jusqu'à `unclip`.
+350: Canvas::pub fn unclip(&mut self)
+356: Canvas::pub fn text(&mut self, s: &str, q: Rect, font: Font, col: Color, align: Align) — Texte sur une ligne, centré en hauteur dans `q`, terminé par « … » s'il dépasse.
+377: Canvas::fn layout(&mut self, s: &str, w: f32, font: Font) -> Option<IDWriteTextLayout> — La mise en page d'un texte sur plusieurs lignes, coupé aux mots dans la largeur `w`.
+393: Canvas::pub fn text_height(&mut self, s: &str, w: f32, font: Font) -> f32 — Hauteur d'un texte une fois coupé aux mots dans la largeur `w` (un paragraphe vide : une ligne).
+406: Canvas::pub fn text_block(&mut self, s: &str, q: Rect, font: Font, col: Color) — Texte sur plusieurs lignes, coupé aux mots, à partir du coin haut gauche de `q` (dont seule la largeur compte).
+411: Canvas::pub fn text_center(&mut self, s: &str, q: Rect, font: Font, col: Color) — The same, each line centred in the width of `q`.
+415: Canvas::fn block(&mut self, s: &str, q: Rect, font: Font, col: Color, center: bool)
+434: Canvas::pub fn text_width(&mut self, s: &str, font: Font) -> f32 — Largeur d'un texte, gardée en mémoire (les mêmes libellés reviennent à chaque image).
+463: Canvas::pub fn icon(&mut self, ic: &Icon, q: Rect, col: Color) — Icône vectorielle au trait (1,9 unité pour une icône de 16), comme dans Plume.
+467: Canvas::pub fn icon_stroke(&mut self, ic: &Icon, q: Rect, col: Color, weight: f32)
+480: Canvas::pub fn icon_fill(&mut self, ic: &Icon, q: Rect, col: Color) — Icône pleine (étoile d'un favori, par exemple).
+493: Canvas::pub fn glyph(&mut self, ch: char, q: Rect, col: Color) — Symbole de la police d'icônes de Windows (boutons de fenêtre), centré dans `q`.
+500: Canvas::pub fn image(&mut self, key: u64, q: Rect, opacity: f32, make: impl FnOnce() -> Option<IWICBitmapSource>) — Dessine l'image `key` dans `q`.
+512: Canvas::pub fn forget_image(&mut self, key: u64) — Oublie une image (elle sera redemandée au prochain dessin).
+517: Canvas::pub fn target(&mut self) -> windows::Win32::Graphics::Direct2D::ID2D1RenderTarget — Accès direct à la cible Direct2D, pour les dessins hors du commun.
+524: Canvas::pub fn picture(&mut self) -> Option<(u32, u32, Vec<u8>)> — What is drawn so far, read back from the graphics card: width, height, then the rows (blue, green, red, 255).
 
 ## crates/plume-ui/src/colour.rs
 17: const EXIF_SRGB: u32 = 1; — EXIF's colour spaces, as cameras write them.
@@ -210,22 +215,22 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 202: unsafe fn fit_scroll_bar(h: HWND) — Shows the vertical scroll bar of a multi-line field only when its text does not fit, hides it otherwise.
 227: unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, multiline: usize) -> LRESULT
 290: unsafe fn edit_proc_inner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, multiline: usize) -> LRESULT
-350: Edit::pub fn create(parent: HWND, family: &str, multiline: bool) -> Option<Edit>
-391: Edit::fn set_font(&self, px: i32)
-430: Edit::pub fn place(&self, r: Rect, scale: f32) — Place le contrôle : `r` est la zone de texte du champ, en DIP.
-446: Edit::fn set_bg(&self, bg: Color)
-466: Edit::fn swap_brush(&self, new: HBRUSH) -> HBRUSH
-479: Edit::pub fn adopt(&self, cols: &[Color]) — Shared glass: the field sits on glass, whose colours only the drawing knows.
-529: Edit::pub fn rect_px(&self) -> Option<(u32, u32, u32, u32)> — The field's rectangle in its window, in pixels (x, y, width, height), when it is shown.
-545: Edit::pub fn show(&self, r: Rect, scale: f32, text: &str, st: &EditStyle)
-580: Edit::pub fn set_text(&self, text: &str) — Remplace le texte sans prévenir l'application (elle vient de le décider), curseur à la fin.
-594: Edit::pub fn mask(&self, on: bool) — Cache (points) ou montre le texte saisi : champ de mot de passe.
-602: Edit::pub fn focus(&self) — Redonne le clavier au champ.
-608: Edit::pub fn hide(&self)
-616: Edit::pub fn visible(&self) -> bool
-620: Edit::pub fn text(&self) -> String
-630: Edit::pub fn colors(&self, dc: HDC) -> LRESULT — Couleurs du contrôle, demandées par Windows avant chaque dessin (WM_CTLCOLOREDIT).
-644: Edit::fn drop(&mut self)
+354: Edit::pub fn create(parent: HWND, family: &str, multiline: bool) -> Option<Edit>
+395: Edit::fn set_font(&self, px: i32)
+434: Edit::pub fn place(&self, r: Rect, scale: f32) — Place le contrôle : `r` est la zone de texte du champ, en DIP.
+450: Edit::fn set_bg(&self, bg: Color)
+470: Edit::fn swap_brush(&self, new: HBRUSH) -> HBRUSH
+483: Edit::pub fn adopt(&self, cols: &[Color]) — Shared glass: the field sits on glass, whose colours only the drawing knows.
+533: Edit::pub fn rect_px(&self) -> Option<(u32, u32, u32, u32)> — The field's rectangle in its window, in pixels (x, y, width, height), when it is shown.
+549: Edit::pub fn show(&self, r: Rect, scale: f32, text: &str, st: &EditStyle)
+584: Edit::pub fn set_text(&self, text: &str) — Remplace le texte sans prévenir l'application (elle vient de le décider), curseur à la fin.
+598: Edit::pub fn mask(&self, on: bool) — Cache (points) ou montre le texte saisi : champ de mot de passe.
+606: Edit::pub fn focus(&self) — Redonne le clavier au champ.
+612: Edit::pub fn hide(&self)
+620: Edit::pub fn visible(&self) -> bool
+624: Edit::pub fn text(&self) -> String
+634: Edit::pub fn colors(&self, dc: HDC) -> LRESULT — Couleurs du contrôle, demandées par Windows avant chaque dessin (WM_CTLCOLOREDIT).
+648: Edit::fn drop(&mut self)
 
 ## crates/plume-ui/src/folder.rs
 12: pub fn show(path: &Path) — Montre `path` : un dossier s'ouvre, un fichier apparaît sélectionné dans son dossier.
@@ -405,19 +410,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 200: pub fn web() -> Web — Le choix de Plume Web (lu une fois).
 206: pub fn reload() — Relire les fichiers au prochain appel (Plume Suite vient de changer son choix).
 213: pub fn windows_dark() -> bool — Windows est en sombre (pour les applications).
-218: pub fn windows_accent() -> Option<Color> — La couleur d'accent de Windows.
-225: fn reg_dword(key: windows::core::PCWSTR, name: windows::core::PCWSTR) -> Option<u32>
-233: pub fn decide_dark(app: &str, hub: Mode, web: Option<bool>, windows: impl FnOnce() -> bool) -> bool — Sombre ou non : le réglage de l'appli (« dark », « light » ;
-244: pub fn decide_accent(hub: Accent, app: Option<Color>, windows: impl FnOnce() -> Option<Color>) -> Option<Color> — L'accent : celui choisi dans Plume Suite, sinon celui de l'appli (`app`, None : celui du thème de Plume).
-253: pub fn dark(app: &str) -> bool — Sombre ou non, pour une appli dont le réglage de thème est `app` (« system » ou "" si elle n'en a pas).
-259: pub fn accent(app: Option<Color>) -> Option<Color> — L'accent d'une appli dont la couleur propre est `app` : à mettre là où elle construit son thème, sauf quand la personne a choisi u
-264: pub fn theme(app: &str, app_accent: Option<Color>) -> Theme — Le thème entier : réglage de l'appli, couleur propre de l'appli.
-270: pub fn glass() -> bool — Glass is chosen in Plume Suite: every app then draws its surfaces as panes of glass (see `Theme::new`).
-275: pub fn suite_glass() -> bool — The Glass switch of Plume Suite as it is, also in an app that draws its own glass (to follow it there).
-279: static OWN_GLASS: std::sync::atomic::AtomicBool
-283: pub fn own_glass() — This app draws its own glass (Plume Music's Liquid glass): the shared glass never draws in it, so the two are never seen at once.
-288: pub fn scale() -> f32 — La taille de l'interface choisie dans Plume Suite (1.0 : celle de Windows).
-293: pub fn contrast(a: Color, b: Color) -> f32 — Rapport de contraste entre deux couleurs opaques (1 à 21, selon les règles d'accessibilité du web).
+219: pub fn contrast_theme() -> Option<bool> — A contrast theme of Windows is on: whether its windows are dark.
+242: pub fn windows_accent() -> Option<Color> — La couleur d'accent de Windows.
+249: fn reg_dword(key: windows::core::PCWSTR, name: windows::core::PCWSTR) -> Option<u32>
+257: pub fn decide_dark(app: &str, hub: Mode, web: Option<bool>, windows: impl FnOnce() -> bool) -> bool — Sombre ou non : le réglage de l'appli (« dark », « light » ;
+268: pub fn decide_accent(hub: Accent, app: Option<Color>, windows: impl FnOnce() -> Option<Color>) -> Option<Color> — L'accent : celui choisi dans Plume Suite, sinon celui de l'appli (`app`, None : celui du thème de Plume).
+277: pub fn dark(app: &str) -> bool — Sombre ou non, pour une appli dont le réglage de thème est `app` (« system » ou "" si elle n'en a pas).
+283: pub fn accent(app: Option<Color>) -> Option<Color> — L'accent d'une appli dont la couleur propre est `app` : à mettre là où elle construit son thème, sauf quand la personne a choisi u
+288: pub fn theme(app: &str, app_accent: Option<Color>) -> Theme — Le thème entier : réglage de l'appli, couleur propre de l'appli.
+294: pub fn glass() -> bool — Glass is chosen in Plume Suite: every app then draws its surfaces as panes of glass (see `Theme::new`).
+299: pub fn suite_glass() -> bool — The Glass switch of Plume Suite as it is, also in an app that draws its own glass (to follow it there).
+303: static OWN_GLASS: std::sync::atomic::AtomicBool
+307: pub fn own_glass() — This app draws its own glass (Plume Music's Liquid glass): the shared glass never draws in it, so the two are never seen at once.
+312: pub fn scale() -> f32 — La taille de l'interface choisie dans Plume Suite (1.0 : celle de Windows).
+317: pub fn contrast(a: Color, b: Color) -> f32 — Rapport de contraste entre deux couleurs opaques (1 à 21, selon les règles d'accessibilité du web).
 
 ## crates/plume-ui/src/parts.rs
 21: pub const BTN_H: f32 = 32.0; — Heights and radii shared by the controls.
@@ -456,77 +462,81 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 181: Node::pub fn focusable(&self) -> bool
 187: struct Anim
 193: pub struct Parts — What the controls of a window keep from one image to the next.
-214: pub fn motion_wanted() -> bool — Windows' "Show animations in Windows".
-231: Parts::fn default() -> Parts
-250: Parts::pub fn begin(&mut self)
-263: Parts::pub fn end(&mut self)
-268: Parts::fn ease_from(&mut self, key: u64, slot: u8, from: f32, target: f32, secs: f32) -> f32
-286: Parts::pub fn clip(&mut self, q: Rect)
-290: Parts::pub fn unclip(&mut self)
-295: Parts::pub fn heard(&mut self, s: &str, q: Rect) — A text of the page drawn by the app itself, for screen readers.
-303: Parts::fn note(&mut self, mut n: Node)
-309: fn blank(key: u64, r: Rect, name: &str) -> Node
-328: pub fn key_of(id: &impl Debug) -> u64 — A number for an id: the same from one image to the next (FNV-1a over what `Debug` writes;
-343: fn luminance(c: Color) -> f32
-349: pub fn contrast(a: Color, b: Color) -> f32 — The contrast between two opaque colours (WCAG: 1 to 21).
-355: pub fn ink_on(fill: Color) -> Color — The ink that reads on a filled colour: white, or near black when white would not be read (yellow, cyan, light green).
-361: pub fn readable(c: Color, bg: Color) -> Color — The colour with which `c` can be read as a text on `bg`: moved toward white or black until its contrast is 4.5.
-376: pub enum Word — The few words the kit says itself.
-389: pub fn word(w: Word) -> &'static str — A word in the language in use ([`super::lang::current`]).
-393: fn word_in(w: Word, l: super::lang::Lang) -> &'static str
-411: const WHITE: Color = Color::hex(0xffffff);
-412: const BLACK: Color = Color::hex(0x000000);
-416: Canvas::pub fn skin(&mut self, t: &Theme) — The theme of this image's controls: first thing in the app's `paint`.
-422: Canvas::pub fn ease(&mut self, id: &impl Debug, slot: u8, target: f32, secs: f32) -> f32 — A value that goes to `target` in about `secs` seconds, image after image (at once on its first image, and when animations are off)
-427: Canvas::pub fn ease_from(&mut self, id: &impl Debug, slot: u8, from: f32, target: f32, secs: f32) -> f32 — The same, starting from `from` when it appears.
-431: Canvas::fn quiet(&mut self, f: impl FnOnce(&mut Canvas))
-438: Canvas::pub fn note(&mut self, r: Rect, role: Role, name: &str, st: St, id: &impl Debug) — Declares a control the app draws itself, so that Tab reaches it and screen readers say it.
-444: Canvas::pub fn note_tip(&mut self, r: Rect, role: Role, name: &str, st: St, id: &impl Debug) — The same with a tooltip (a control that shows no word).
-451: Canvas::pub fn note_slider(&mut self, r: Rect, name: &str, value: &str, v: f32, st: St, id: &impl Debug) — A slider the app draws itself, along `r` (`v`: 0 to 1 from its left edge, or from its bottom when it is higher than wide): the arr
-457: Canvas::pub fn tip(&mut self, r: Rect, words: &str, id: &impl Debug) — Only a tooltip for something already drawn (a shortened name, a small sign).
-463: Canvas::pub fn secret(&mut self, f: impl FnOnce(&mut Canvas)) — What `f` draws is not read by screen readers (a password shown, a code).
-470: Canvas::pub fn btn_w(&mut self, b: &Btn) -> f32 — The width a button wants.
-477: Canvas::pub fn btn(&mut self, r: Rect, b: &Btn, st: St, id: &impl Debug)
-536: Canvas::fn accent_ink(&self, t: &Theme) -> Color — The accent as an ink: it can be read on the window's background.
-543: Canvas::pub fn toggle(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — A switch, `TOGGLE_W` x `TOGGLE_H` in the middle of `r`.
-564: Canvas::pub fn tick(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — A tick box of 20 in the middle of `r`.
-583: Canvas::pub fn choices_w(&mut self, labels: &[&str]) -> f32 — The width a row of choices wants (each as wide as its label).
-589: Canvas::pub fn choices<T: Debug>(&mut self, r: Rect, labels: &[&str], chosen: usize, hot: Option<usize>, ids: &[T]) -> Vec<Rect> — A few choices side by side, one chosen;
-627: Canvas::pub fn nav(&mut self, r: Rect, icon: &Icon, label: &str, badge: &str, st: St, id: &impl Debug) — An entry of the sidebar (`NAV_H` high).
-654: Canvas::pub fn rows_card(&mut self, x: f32, y: f32, w: f32, n: usize, row: f32) -> Rect — A card of `n` rows of `row` high, with a line between them (settings, lists that do not scroll by themselves).
-666: Canvas::pub fn setting(&mut self, card: Rect, i: usize, row: f32, label: &str, sub: &str, keep: f32) -> Rect — The words of row `i` of such a card: a label and, under it, a smaller line.
-680: Canvas::pub fn drop_w(&mut self, label: &str) -> f32 — The width of a drop-down that shows `label`.
-685: Canvas::pub fn drop(&mut self, r: Rect, name: &str, label: &str, st: St, id: &impl Debug) — A drop-down closed: what is chosen and a chevron.
-699: Canvas::pub fn card(&mut self, r: Rect) — The background of a card.
-706: Canvas::pub fn card_pick(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — A card that is itself pressed or chosen.
-719: Canvas::pub fn row(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — The background of a row of a list.
-736: Canvas::pub fn list_row(&mut self, r: Rect, name: &str, st: St, stop: bool, id: &impl Debug) — A row of a list that has its own keys (arrows, Enter, Space, the menu key): the whole list is one stop for Tab, the row for which 
-746: Canvas::pub fn page_title(&mut self, x: f32, y: f32, w: f32, title: &str, sub: &str) -> f32 — The title of a page and the line that explains it.
-762: Canvas::pub fn group_title(&mut self, x: f32, y: f32, w: f32, title: &str) -> f32 — The title of a group inside a page.
-772: Canvas::pub fn badge(&mut self, x: f32, cy: f32, words: &str, col: Color) -> f32 — A small pill that says a state ("Installed", "Admin").
-783: Canvas::pub fn empty(&mut self, r: Rect, icon: &Icon, title: &str, words: &str) -> f32 — An empty page or list: an icon in a soft circle, a title, a sentence.
-802: Canvas::pub fn toast(&mut self, w: f32, h: f32, icon: Option<&Icon>, words: &str, id: &impl Debug) -> Rect — A short message at the bottom of the window (on several lines when it is long).
-809: Canvas::pub fn toast_act(&mut self, w: f32, h: f32, icon: Option<&Icon>, words: &str, action: &str, st: St, id: &impl Debug, act: &impl Debug) -> (Rec — The same with one action at its end ("Undo"), whose id is `act` and state `st`.
-824: Canvas::fn toast_box(&mut self, w: f32, h: f32, icon: Option<&Icon>, words: &str, more: f32, id: &impl Debug) -> (Rect, f32) — The box and the words of a message, `more` wide at its end left free.
-854: Canvas::pub fn field(&mut self, r: Rect, name: &str, lit: bool, st: St, id: &impl Debug) — The frame of a text field (the text itself is the app's or Windows' field).
-867: Canvas::pub fn slider(&mut self, r: Rect, name: &str, value: &str, v: f32, st: St, id: &impl Debug) — A slider along `r` (`v`: 0 to 1).
-874: Canvas::pub fn slider_from(&mut self, r: Rect, name: &str, value: &str, v: f32, from: f32, st: St, id: &impl Debug) — The same for a value that goes both ways: the filled part goes from `from` (0 to 1: where the value is zero, marked by a small lin
-900: Canvas::pub fn progress(&mut self, r: Rect, v: f32, id: &impl Debug) — A progress bar (`v`: 0 to 1), which follows its value smoothly.
-911: Canvas::pub fn scroll_bar(&mut self, area: Rect, content: f32, top: f32, st: St, id: &impl Debug) -> Option<Rect> — The scroll bar of an area whose content is `content` high and scrolled by `top`.
-929: Canvas::pub fn window_buttons<T: Debug>(&mut self, w: f32, maximized: bool, active: bool, hot: Option<usize>, ids: &[T; 3]) -> [Rect; 3] — The three buttons of the window (minimise, maximise or restore, close) at the top right.
-948: Canvas::pub fn app_name( — The logo (drawn by the app under the key `logo`) and the name of the app at the top left of a sidebar or a title bar.
-963: Canvas::pub fn sidebar(&mut self, h: f32) — The sidebar's background, with its line on the right.
-970: Canvas::pub fn menu_size(&mut self, items: &[MenuItem]) -> (f32, f32) — The size a menu wants.
-983: Canvas::pub fn popover(&mut self, r: Rect, id: &impl Debug) -> Rect — The frame of a small window opened over the page (a colour, a date, a list of fonts), like a menu's, for contents the app draws it
-988: Canvas::fn pop_frame(&mut self, r: Rect, from: f32, key: u64) -> Rect — `from`: how far it comes from when it opens.
-1001: Canvas::pub fn menu<T: Debug>(&mut self, at: Pt, view: (f32, f32), items: &[MenuItem], hot: Option<usize>, ids: &[T]) -> Vec<Rect> — A menu opened at `at`, kept inside the window (`view`: its width and height).
-1057: Canvas::pub fn veil(&mut self, w: f32, h: f32, id: &impl Debug) -> f32 — The veil under a dialog.
-1066: Canvas::pub fn sheet(&mut self, w: f32, h: f32, sw: f32, sh: f32, id: &impl Debug) -> Rect — A dialog's sheet in the middle of the window, over the veil.
-1072: Canvas::pub fn sheet_at(&mut self, r: Rect, k: f32) -> Rect — The same sheet at a place chosen by the app, after [`Canvas::veil`] (`k`: what it returned).
-1084: Canvas::pub fn focus_ring(&mut self, n: &Node) — The ring around the control the keyboard is on.
-1103: Canvas::pub fn tooltip(&mut self, n: &Node, w: f32, h: f32) — A tooltip under (or over) the control it explains.
-1120: pub fn next_focus(nodes: &[Node], floor: usize, from: Option<u64>, back: bool) -> Option<u64> — The control Tab goes to from `from` (its key), `back`ward or not, among those from `floor` on: in the order they were drawn;
-1153: pub fn next_choice(nodes: &[Node], from: u64, back: bool) -> Option<u64> — The choice beside `from` in its group (arrow keys).
+216: pub fn motion_wanted() -> bool — Windows' "Show animations in Windows".
+233: Parts::fn default() -> Parts
+253: Parts::pub fn begin(&mut self)
+267: Parts::pub fn end(&mut self)
+272: Parts::fn ease_from(&mut self, key: u64, slot: u8, from: f32, target: f32, secs: f32) -> f32
+290: Parts::pub fn clip(&mut self, q: Rect)
+294: Parts::pub fn unclip(&mut self)
+299: Parts::pub fn heard(&mut self, s: &str, q: Rect) — A text of the page drawn by the app itself, for screen readers.
+308: Parts::fn note(&mut self, mut n: Node)
+314: fn blank(key: u64, r: Rect, name: &str) -> Node
+333: pub fn key_of(id: &impl Debug) -> u64 — A number for an id: the same from one image to the next (FNV-1a over what `Debug` writes;
+348: fn luminance(c: Color) -> f32
+354: pub fn contrast(a: Color, b: Color) -> f32 — The contrast between two opaque colours (WCAG: 1 to 21).
+360: pub fn ink_on(fill: Color) -> Color — The ink that reads on a filled colour: white, or near black when white would not be read (yellow, cyan, light green).
+366: pub fn readable(c: Color, bg: Color) -> Color — The colour with which `c` can be read as a text on `bg`: moved toward white or black until its contrast is 4.5.
+381: pub enum Word — The few words the kit says itself.
+394: pub fn word(w: Word) -> &'static str — A word in the language in use ([`super::lang::current`]).
+398: fn word_in(w: Word, l: super::lang::Lang) -> &'static str
+416: const WHITE: Color = Color::hex(0xffffff);
+417: const BLACK: Color = Color::hex(0x000000);
+421: Canvas::pub fn skin(&mut self, t: &Theme) — The theme of this image's controls: first thing in the app's `paint`.
+427: Canvas::pub fn ease(&mut self, id: &impl Debug, slot: u8, target: f32, secs: f32) -> f32 — A value that goes to `target` in about `secs` seconds, image after image (at once on its first image, and when animations are off)
+432: Canvas::pub fn ease_from(&mut self, id: &impl Debug, slot: u8, from: f32, target: f32, secs: f32) -> f32 — The same, starting from `from` when it appears.
+436: Canvas::fn quiet(&mut self, f: impl FnOnce(&mut Canvas))
+443: Canvas::pub fn note(&mut self, r: Rect, role: Role, name: &str, st: St, id: &impl Debug) — Declares a control the app draws itself, so that Tab reaches it and screen readers say it.
+449: Canvas::pub fn note_tip(&mut self, r: Rect, role: Role, name: &str, st: St, id: &impl Debug) — The same with a tooltip (a control that shows no word).
+455: Canvas::pub fn here(&mut self, id: &impl Debug) — The keyboard is on this control, and the app shows it by itself: screen readers follow, and Tab goes on from there.
+460: Canvas::pub fn noted(&self) -> usize — How many controls were declared so far in this image, for [`Canvas::arrange`].
+466: Canvas::pub fn arrange(&mut self, from: usize, f: impl FnOnce(&mut [Node])) — Puts the controls declared since `from` in the order the eyes read them, when they were drawn in another one: Tab and screen reade
+471: Canvas::pub fn about(&mut self, n: usize, words: &str) — What the last `n` controls are about, said after their name: a choice alone ("60 fps") does not tell it.
+478: Canvas::pub fn note_slider(&mut self, r: Rect, name: &str, value: &str, v: f32, st: St, id: &impl Debug) — A slider the app draws itself, along `r` (`v`: 0 to 1 from its left edge, or from its bottom when it is higher than wide): the arr
+487: Canvas::pub fn tip(&mut self, r: Rect, words: &str, id: &impl Debug) — Only a tooltip for something already drawn (a shortened name, a small sign).
+493: Canvas::pub fn secret(&mut self, f: impl FnOnce(&mut Canvas)) — What `f` draws is not read by screen readers (a password shown, a code).
+500: Canvas::pub fn btn_w(&mut self, b: &Btn) -> f32 — The width a button wants.
+507: Canvas::pub fn btn(&mut self, r: Rect, b: &Btn, st: St, id: &impl Debug)
+566: Canvas::fn accent_ink(&self, t: &Theme) -> Color — The accent as an ink: it can be read on the window's background.
+573: Canvas::pub fn toggle(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — A switch, `TOGGLE_W` x `TOGGLE_H` in the middle of `r`.
+594: Canvas::pub fn tick(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — A tick box of 20 in the middle of `r`.
+613: Canvas::pub fn choices_w(&mut self, labels: &[&str]) -> f32 — The width a row of choices wants (each as wide as its label).
+619: Canvas::pub fn choices<T: Debug>(&mut self, r: Rect, labels: &[&str], chosen: usize, hot: Option<usize>, ids: &[T]) -> Vec<Rect> — A few choices side by side, one chosen;
+657: Canvas::pub fn nav(&mut self, r: Rect, icon: &Icon, label: &str, badge: &str, st: St, id: &impl Debug) — An entry of the sidebar (`NAV_H` high).
+684: Canvas::pub fn rows_card(&mut self, x: f32, y: f32, w: f32, n: usize, row: f32) -> Rect — A card of `n` rows of `row` high, with a line between them (settings, lists that do not scroll by themselves).
+696: Canvas::pub fn setting(&mut self, card: Rect, i: usize, row: f32, label: &str, sub: &str, keep: f32) -> Rect — The words of row `i` of such a card: a label and, under it, a smaller line.
+710: Canvas::pub fn drop_w(&mut self, label: &str) -> f32 — The width of a drop-down that shows `label`.
+715: Canvas::pub fn drop(&mut self, r: Rect, name: &str, label: &str, st: St, id: &impl Debug) — A drop-down closed: what is chosen and a chevron.
+729: Canvas::pub fn card(&mut self, r: Rect) — The background of a card.
+736: Canvas::pub fn card_pick(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — A card that is itself pressed or chosen.
+749: Canvas::pub fn row(&mut self, r: Rect, name: &str, st: St, id: &impl Debug) — The background of a row of a list.
+766: Canvas::pub fn list_row(&mut self, r: Rect, name: &str, st: St, stop: bool, id: &impl Debug) — A row of a list that has its own keys (arrows, Enter, Space, the menu key): the whole list is one stop for Tab, the row for which 
+776: Canvas::pub fn page_title(&mut self, x: f32, y: f32, w: f32, title: &str, sub: &str) -> f32 — The title of a page and the line that explains it.
+792: Canvas::pub fn group_title(&mut self, x: f32, y: f32, w: f32, title: &str) -> f32 — The title of a group inside a page.
+802: Canvas::pub fn badge(&mut self, x: f32, cy: f32, words: &str, col: Color) -> f32 — A small pill that says a state ("Installed", "Admin").
+813: Canvas::pub fn empty(&mut self, r: Rect, icon: &Icon, title: &str, words: &str) -> f32 — An empty page or list: an icon in a soft circle, a title, a sentence.
+832: Canvas::pub fn toast(&mut self, w: f32, h: f32, icon: Option<&Icon>, words: &str, id: &impl Debug) -> Rect — A short message at the bottom of the window (on several lines when it is long).
+839: Canvas::pub fn toast_act(&mut self, w: f32, h: f32, icon: Option<&Icon>, words: &str, action: &str, st: St, id: &impl Debug, act: &impl Debug) -> (Rec — The same with one action at its end ("Undo"), whose id is `act` and state `st`.
+854: Canvas::fn toast_box(&mut self, w: f32, h: f32, icon: Option<&Icon>, words: &str, more: f32, id: &impl Debug) -> (Rect, f32) — The box and the words of a message, `more` wide at its end left free.
+884: Canvas::pub fn field(&mut self, r: Rect, name: &str, lit: bool, st: St, id: &impl Debug) — The frame of a text field (the text itself is the app's or Windows' field).
+897: Canvas::pub fn slider(&mut self, r: Rect, name: &str, value: &str, v: f32, st: St, id: &impl Debug) — A slider along `r` (`v`: 0 to 1).
+904: Canvas::pub fn slider_from(&mut self, r: Rect, name: &str, value: &str, v: f32, from: f32, st: St, id: &impl Debug) — The same for a value that goes both ways: the filled part goes from `from` (0 to 1: where the value is zero, marked by a small lin
+930: Canvas::pub fn progress(&mut self, r: Rect, v: f32, id: &impl Debug) — A progress bar (`v`: 0 to 1), which follows its value smoothly.
+941: Canvas::pub fn scroll_bar(&mut self, area: Rect, content: f32, top: f32, st: St, id: &impl Debug) -> Option<Rect> — The scroll bar of an area whose content is `content` high and scrolled by `top`.
+959: Canvas::pub fn window_buttons<T: Debug>(&mut self, w: f32, maximized: bool, active: bool, hot: Option<usize>, ids: &[T; 3]) -> [Rect; 3] — The three buttons of the window (minimise, maximise or restore, close) at the top right.
+978: Canvas::pub fn app_name( — The logo (drawn by the app under the key `logo`) and the name of the app at the top left of a sidebar or a title bar.
+993: Canvas::pub fn sidebar(&mut self, h: f32) — The sidebar's background, with its line on the right.
+1000: Canvas::pub fn menu_size(&mut self, items: &[MenuItem]) -> (f32, f32) — The size a menu wants.
+1013: Canvas::pub fn popover(&mut self, r: Rect, id: &impl Debug) -> Rect — The frame of a small window opened over the page (a colour, a date, a list of fonts), like a menu's, for contents the app draws it
+1018: Canvas::fn pop_frame(&mut self, r: Rect, from: f32, key: u64) -> Rect — `from`: how far it comes from when it opens.
+1032: Canvas::pub fn menu<T: Debug>(&mut self, at: Pt, view: (f32, f32), items: &[MenuItem], hot: Option<usize>, ids: &[T]) -> Vec<Rect> — A menu opened at `at`, kept inside the window (`view`: its width and height).
+1091: Canvas::pub fn veil(&mut self, w: f32, h: f32, id: &impl Debug) -> f32 — The veil under a dialog.
+1101: Canvas::pub fn sheet(&mut self, w: f32, h: f32, sw: f32, sh: f32, id: &impl Debug) -> Rect — A dialog's sheet in the middle of the window, over the veil.
+1107: Canvas::pub fn sheet_at(&mut self, r: Rect, k: f32) -> Rect — The same sheet at a place chosen by the app, after [`Canvas::veil`] (`k`: what it returned).
+1119: Canvas::pub fn focus_ring(&mut self, n: &Node) — The ring around the control the keyboard is on.
+1138: Canvas::pub fn tooltip(&mut self, n: &Node, w: f32, h: f32) — A tooltip under (or over) the control it explains.
+1155: pub fn next_focus(nodes: &[Node], floor: usize, from: Option<u64>, back: bool) -> Option<u64> — The control Tab goes to from `from` (its key), `back`ward or not, among those from `floor` on: in the order they were drawn;
+1188: pub fn next_choice(nodes: &[Node], from: u64, back: bool) -> Option<u64> — The choice beside `from` in its group (arrow keys).
 
 ## crates/plume-ui/src/program.rs
 11: pub fn description(path: &Path) -> Option<String> — The "File description" written in a program, in the language it gives first.
@@ -566,9 +576,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 68: Theme::pub fn light() -> Theme
 96: Theme::pub fn new(dark: bool, accent: Option<Color>) -> Theme
 116: Theme::pub fn glass(dark: bool) -> Theme — The theme when Glass is chosen in Plume Suite.
-147: Theme::pub fn selection(&self, active: bool) -> Color — Fond d'une ligne sélectionnée (fenêtre active ou non).
-154: pub enum GlassClass — What a colour of the glass theme stands for.
-164: pub fn glass_class(c: Color) -> Option<GlassClass> — The class of a colour when it is one of the glass theme's marks (dark or light).
+147: Theme::pub fn contrasted(dark: bool, accent: Option<Color>) -> Theme — For a person who chose a contrast theme in Windows: a plain ground, words and edges that stand out of it.
+167: Theme::pub fn selection(&self, active: bool) -> Color — Fond d'une ligne sélectionnée (fenêtre active ou non).
+174: pub enum GlassClass — What a colour of the glass theme stands for.
+184: pub fn glass_class(c: Color) -> Option<GlassClass> — The class of a colour when it is one of the glass theme's marks (dark or light).
 
 ## crates/plume-ui/src/today.rs
 36: pub const FILE: &str = "today.json"; — The file's name in the app's data folder.
@@ -644,81 +655,87 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 237: Sender::pub fn send(&self, f: impl FnOnce(&mut dyn Handler, &mut Cx) + Send + 'static) -> bool — Exécute `f` sur le fil de l'interface.
 249: pub type Hook = Rc<dyn Fn(u32, WPARAM, LPARAM) -> Option<LRESULT>>; — Regard sur les messages de la fenêtre, le temps d'un menu du shell (il dessine lui-même certains sous-menus).
 251: struct State
-287: State::fn edit(&self) -> Option<&Edit> — Le champ de saisie en service : celui d'une ligne, ou celui de plusieurs.
-296: fn state<'a>(hwnd: HWND) -> Option<&'a State>
-303: static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); — La taille de l'interface choisie dans Plume Suite (1.0 : celle de Windows), en bits ;
-307: pub fn zoom() -> f32 — La taille de l'interface : un zoom de toutes les fenêtres du kit par-dessus l'échelle de l'écran (les mesures en DIP ne changent p
-319: pub fn set_zoom(z: f32) — Change la taille de l'interface pour les fenêtres à venir ;
-325: fn scale_of(hwnd: HWND) -> f32 — Pixels réels par DIP dans cette fenêtre : l'échelle de l'écran fois la taille choisie.
-330: fn work_area(hwnd: HWND) -> Option<RECT> — L'espace de travail (sans la barre des tâches) de l'écran de la fenêtre, en pixels.
-337: fn min_px(hwnd: HWND, min: (f32, f32)) -> (i32, i32) — La taille minimale en pixels : celle demandée par l'appli, sans jamais dépasser l'écran.
-347: fn held(vk: u16) -> bool
-352: fn altgr() -> bool — AltGr is held (Windows adds a left Ctrl to the right Alt on the keyboards that have one).
-356: fn mods() -> Mods
-361: pub fn mods_for(vk: u16) -> Mods — [`Mods`] for the key `vk`: AltGr, or Ctrl+Alt used in its place, writes a character, it is not a shortcut.
-368: fn writes(vk: u16, shift: bool, layout: HKL) -> Option<char> — The character that Ctrl+Alt (AltGr) with the key `vk` writes on the keyboard `layout`, if any;
-386: pub fn altgr_character(vk: u16, shift: bool) -> Option<char> — A global shortcut Ctrl+Alt+`vk` would take this character away from every program: AltGr writes it on one of the keyboards install
-395: fn client_pt(hwnd: HWND, lp: LPARAM) -> Pt — Position du pointeur (coordonnées client en pixels dans LPARAM) en DIP.
-401: fn screen_pt(hwnd: HWND, lp: LPARAM) -> Pt — Position écran (pixels dans LPARAM) en DIP dans la fenêtre.
-411: Window::pub fn sender(&self) -> Sender
-416: Window::pub fn with<R>(&self, f: impl FnOnce(&mut dyn Handler, &mut Cx) -> R) -> Option<R> — Donne la main à l'application (hors de tout événement en cours).
-428: Window::pub fn repaint(&self)
-436: Window::pub fn ring(&self) -> Option<u64> — The control the keyboard is on ([`super::parts::key_of`] its id), while its ring shows: which of two lists the arrows are for, for
-439: Window::pub fn is_maximized(&self) -> bool
-443: Window::pub fn minimize(&self)
-449: Window::pub fn toggle_maximize(&self)
-455: Window::pub fn close(&self)
-461: Window::pub fn set_title(&self, title: &str)
-469: Window::pub fn set_dark(&self, dark: bool) — Cadre et ombre de Windows en sombre ou en clair.
-477: Window::pub fn to_screen(&self, p: Pt) -> (i32, i32) — Point de la fenêtre (DIP) en coordonnées écran (pixels), pour placer un menu.
-486: Window::pub fn scale(&self) -> f32
-493: Window::pub fn rezoom(&self) — La taille de l'interface a changé ([`set_zoom`]) : la fenêtre redessine tout à la nouvelle taille, garde sa place à l'écran et gra
-522: Window::pub fn from_screen(&self, x: i32, y: i32) -> Pt — Point de l'écran (pixels) en coordonnées de la fenêtre (DIP).
-532: Window::pub fn placement(&self) -> Option<Placement> — Position à retrouver au prochain lancement.
-539: Window::pub fn is_active(&self) -> bool
-543: Window::pub fn is_minimized(&self) -> bool
-548: Window::pub fn timer(&self, id: usize, ms: Option<u32>) — Minuteur répétitif de la fenêtre (`None` l'arrête) ;
-562: Window::pub fn bring_to_front(&self) — Passe la fenêtre au premier plan (restaurée si elle était réduite).
-572: Window::pub fn edit_show(&self, r: Rect, text: &str, style: &EditStyle) — Ouvre le champ de saisie sur `r` (zone de texte, en DIP) et lui donne le clavier.
-588: Window::pub fn edit_place(&self, r: Rect) — Déplace le champ de saisie ouvert (la fenêtre a changé de taille).
-595: Window::pub fn edit_hide(&self) — Ferme le champ de saisie et rend le clavier à la fenêtre.
-606: Window::pub fn edit_visible(&self) -> bool
-611: Window::pub fn edit_text(&self) -> Option<String> — Texte du champ de saisie ouvert.
-616: Window::pub fn edit_mask(&self, on: bool) — Cache ou montre le texte du champ de saisie ouvert (mot de passe).
-623: Window::pub fn edit_focus(&self) — Redonne le clavier au champ de saisie ouvert.
-630: Window::pub fn edit_set_text(&self, text: &str) — Remplace le texte du champ de saisie ouvert, sans événement `EditChanged`.
-637: Window::pub fn copy_text(&self, text: &str) -> bool — Place un texte dans le presse-papiers.
-673: Window::pub fn open(&self, target: &str) -> bool — Ouvre un fichier ou une adresse web avec l'application que Windows lui associe.
-680: Window::pub fn mark(&self, id: &str) — Marque la fenêtre d'un nom, pour qu'un autre lancement du programme la retrouve ([`find`]).
-689: Window::pub fn send_text(&self, text: &str) -> bool — Envoie un texte à cette fenêtre (d'un autre processus) : elle le reçoit par `Event::Opened`.
-711: Window::pub fn set_hook(&self, hook: Option<Hook>) — Installe (ou retire) un regard sur les messages de la fenêtre.
-719: fn finish(hwnd: HWND, cx: Cx) -> bool — Applique ce que l'événement a demandé.
-751: fn dispatch(hwnd: HWND, st: &State, ev: Event) -> bool
-763: fn wake(hwnd: HWND, st: &State) — The application is free again: if tasks arrived meanwhile, one message (no task in it) has them run at the next turn of the messag
-772: fn run_waiting(hwnd: HWND) — Runs the waiting tasks, oldest first, as long as the application is free.
-785: fn paint(hwnd: HWND, st: &State)
-838: const RETRY_TIMER: usize = usize::MAX - 8;
-842: fn missed(hwnd: HWND, st: &State) — This image did not reach the screen: another one is asked for, a little later (the graphics card is coming back), for as long as i
-852: const TIP_TIMER: usize = usize::MAX - 7;
-855: fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) — What the window draws over the app: the ring of the keyboard, the tooltip.
-888: fn tip_under(hwnd: HWND, st: &State, p: Option<Pt>) — The pointer is at `p` (None: it left, or a key or button was pressed): the tooltip of what it is over comes after a moment, at onc
-914: fn controls(st: &State) -> (Vec<super::parts::Node>, usize) — The controls of the last image, and the first one that counts (those before are behind a dialog).
-919: fn ring_on(hwnd: HWND, st: &State, key: u64) — Puts the ring on a control, and scrolls until it is seen.
-943: fn tab(hwnd: HWND, st: &State, back: bool) -> bool — Tab: the next control (the one before with Shift).
-964: fn leave_field(hwnd: HWND, st: &State, px: (u32, u32, u32, u32), back: bool) — Tab in a text field: the keyboard goes back to the window, on the control after the field (`px`: where it is).
-979: fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods) -> bool — A key while the ring is shown: Enter and Space press its control, the arrows change a choice or a slider, the menu key opens its m
-1024: fn press(hwnd: HWND, key: u64) — Presses the control `key`, as a click in its middle would.
-1033: fn click(hwnd: HWND, p: Pt, button: Button) — A click at `p` without the mouse;
-1059: pub fn paint_note(line: &str) — Test builds only: one line per event of drawing in the file named by PLUME_PAINT_LOG ("paint <µs> <µs>" for each image: begin to t
-1075: unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
-1453: fn taskbar_created() -> u32 — The message Explorer sends to every window when it makes the taskbar (if Windows gave no number, one that is never sent).
-1463: pub struct Placement — Position d'une fenêtre : rectangle restauré (coordonnées de l'espace de travail, en pixels) et état agrandi.
-1471: pub struct Options
-1486: pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Crée une fenêtre.
-1530: pub struct Popup — A window without a frame that belongs over the others: a panel, a preview, a picture kept on the screen.
-1545: pub fn create_popup(gfx: &Rc<Gfx>, o: Popup, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Creates a [`Popup`], hidden: the app shows it (ShowWindow, SetWindowPos) once it has something to show.
-1566: fn make_window( — The window itself, hidden, with its state.
-1631: pub fn find(id: &str) -> Option<Window> — La fenêtre (de n'importe quel processus) marquée de ce nom par [`Window::mark`].
-1656: fn ours(hwnd: HWND) -> bool — A window of the kit in a program of this program's folder: another program's window carrying the same mark is not a Plume app (it 
-1680: fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool — Two programs in the same folder (letter case and the form of the path aside).
-1687: pub fn run() — Boucle de messages : rend la main quand la dernière fenêtre est fermée.
+292: State::fn edit(&self) -> Option<&Edit> — Le champ de saisie en service : celui d'une ligne, ou celui de plusieurs.
+301: fn state<'a>(hwnd: HWND) -> Option<&'a State>
+308: static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); — La taille de l'interface choisie dans Plume Suite (1.0 : celle de Windows), en bits ;
+312: pub fn zoom() -> f32 — La taille de l'interface : un zoom de toutes les fenêtres du kit par-dessus l'échelle de l'écran (les mesures en DIP ne changent p
+324: pub fn set_zoom(z: f32) — Change la taille de l'interface pour les fenêtres à venir ;
+330: fn scale_of(hwnd: HWND) -> f32 — Pixels réels par DIP dans cette fenêtre : l'échelle de l'écran fois la taille choisie.
+335: fn work_area(hwnd: HWND) -> Option<RECT> — L'espace de travail (sans la barre des tâches) de l'écran de la fenêtre, en pixels.
+342: fn min_px(hwnd: HWND, min: (f32, f32)) -> (i32, i32) — La taille minimale en pixels : celle demandée par l'appli, sans jamais dépasser l'écran.
+352: fn held(vk: u16) -> bool
+357: fn altgr() -> bool — AltGr is held (Windows adds a left Ctrl to the right Alt on the keyboards that have one).
+361: fn mods() -> Mods
+366: pub fn mods_for(vk: u16) -> Mods — [`Mods`] for the key `vk`: AltGr, or Ctrl+Alt used in its place, writes a character, it is not a shortcut.
+373: fn writes(vk: u16, shift: bool, layout: HKL) -> Option<char> — The character that Ctrl+Alt (AltGr) with the key `vk` writes on the keyboard `layout`, if any;
+391: pub fn altgr_character(vk: u16, shift: bool) -> Option<char> — A global shortcut Ctrl+Alt+`vk` would take this character away from every program: AltGr writes it on one of the keyboards install
+400: fn client_pt(hwnd: HWND, lp: LPARAM) -> Pt — Position du pointeur (coordonnées client en pixels dans LPARAM) en DIP.
+406: fn screen_pt(hwnd: HWND, lp: LPARAM) -> Pt — Position écran (pixels dans LPARAM) en DIP dans la fenêtre.
+416: Window::pub fn sender(&self) -> Sender
+421: Window::pub fn with<R>(&self, f: impl FnOnce(&mut dyn Handler, &mut Cx) -> R) -> Option<R> — Donne la main à l'application (hors de tout événement en cours).
+433: Window::pub fn repaint(&self)
+441: Window::pub fn ring(&self) -> Option<u64> — The control the keyboard is on ([`super::parts::key_of`] its id), while its ring shows: which of two lists the arrows are for, for
+446: Window::pub fn rest(&self) — The window is hidden, maybe for hours: its drawing surface and its pictures are given back to Windows.
+455: Window::pub fn ring_off(&self) — Takes the ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field).
+462: Window::pub fn is_maximized(&self) -> bool
+466: Window::pub fn minimize(&self)
+472: Window::pub fn toggle_maximize(&self)
+478: Window::pub fn close(&self)
+484: Window::pub fn set_title(&self, title: &str)
+492: Window::pub fn set_dark(&self, dark: bool) — Cadre et ombre de Windows en sombre ou en clair.
+500: Window::pub fn to_screen(&self, p: Pt) -> (i32, i32) — Point de la fenêtre (DIP) en coordonnées écran (pixels), pour placer un menu.
+509: Window::pub fn scale(&self) -> f32
+516: Window::pub fn rezoom(&self) — La taille de l'interface a changé ([`set_zoom`]) : la fenêtre redessine tout à la nouvelle taille, garde sa place à l'écran et gra
+545: Window::pub fn from_screen(&self, x: i32, y: i32) -> Pt — Point de l'écran (pixels) en coordonnées de la fenêtre (DIP).
+555: Window::pub fn placement(&self) -> Option<Placement> — Position à retrouver au prochain lancement.
+562: Window::pub fn is_active(&self) -> bool
+566: Window::pub fn is_minimized(&self) -> bool
+571: Window::pub fn timer(&self, id: usize, ms: Option<u32>) — Minuteur répétitif de la fenêtre (`None` l'arrête) ;
+585: Window::pub fn bring_to_front(&self) — Passe la fenêtre au premier plan (restaurée si elle était réduite).
+595: Window::pub fn edit_show(&self, r: Rect, text: &str, style: &EditStyle) — Ouvre le champ de saisie sur `r` (zone de texte, en DIP) et lui donne le clavier.
+611: Window::pub fn edit_place(&self, r: Rect) — Déplace le champ de saisie ouvert (la fenêtre a changé de taille).
+618: Window::pub fn edit_hide(&self) — Ferme le champ de saisie et rend le clavier à la fenêtre.
+629: Window::pub fn edit_visible(&self) -> bool
+634: Window::pub fn edit_text(&self) -> Option<String> — Texte du champ de saisie ouvert.
+639: Window::pub fn edit_mask(&self, on: bool) — Cache ou montre le texte du champ de saisie ouvert (mot de passe).
+646: Window::pub fn edit_focus(&self) — Redonne le clavier au champ de saisie ouvert.
+653: Window::pub fn edit_set_text(&self, text: &str) — Remplace le texte du champ de saisie ouvert, sans événement `EditChanged`.
+660: Window::pub fn copy_text(&self, text: &str) -> bool — Place un texte dans le presse-papiers.
+696: Window::pub fn open(&self, target: &str) -> bool — Ouvre un fichier ou une adresse web avec l'application que Windows lui associe.
+703: Window::pub fn mark(&self, id: &str) — Marque la fenêtre d'un nom, pour qu'un autre lancement du programme la retrouve ([`find`]).
+712: Window::pub fn send_text(&self, text: &str) -> bool — Envoie un texte à cette fenêtre (d'un autre processus) : elle le reçoit par `Event::Opened`.
+734: Window::pub fn set_hook(&self, hook: Option<Hook>) — Installe (ou retire) un regard sur les messages de la fenêtre.
+742: fn finish(hwnd: HWND, cx: Cx) -> bool — Applique ce que l'événement a demandé.
+774: fn dispatch(hwnd: HWND, st: &State, ev: Event) -> bool
+786: fn wake(hwnd: HWND, st: &State) — The application is free again: if tasks arrived meanwhile, one message (no task in it) has them run at the next turn of the messag
+795: fn run_waiting(hwnd: HWND) — Runs the waiting tasks, oldest first, as long as the application is free.
+808: fn paint(hwnd: HWND, st: &State)
+871: const RETRY_TIMER: usize = usize::MAX - 8;
+875: fn missed(hwnd: HWND, st: &State) — This image did not reach the screen: another one is asked for, a little later (the graphics card is coming back), for as long as i
+885: const TIP_TIMER: usize = usize::MAX - 7;
+888: fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) — What the window draws over the app: the ring of the keyboard, the tooltip.
+929: fn tip_under(hwnd: HWND, st: &State, p: Option<Pt>) — The pointer is at `p` (None: it left, or a key or button was pressed): the tooltip of what it is over comes after a moment, at onc
+955: fn controls(st: &State) -> (Vec<super::parts::Node>, usize) — The controls of the last image, and the first one that counts (those before are behind a dialog).
+960: fn ring_on(hwnd: HWND, st: &State, key: u64) — Puts the ring on a control, and scrolls until it is seen.
+969: fn in_sight(hwnd: HWND, key: u64) — Scrolls until a control is seen.
+989: fn tab(hwnd: HWND, st: &State, back: bool) -> bool — Tab: the next control (the one before with Shift).
+1018: fn leave_field(hwnd: HWND, st: &State, px: (u32, u32, u32, u32), back: bool) — Tab in a text field: the keyboard goes back to the window, on the control after the field (`px`: where it is).
+1033: fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods, repeat: bool) -> bool — A key while the ring is shown: Enter and Space press its control, the arrows change a choice or a slider, the menu key opens its m
+1088: fn brought(hwnd: HWND, key: u64) -> Option<super::parts::Node> — The control `key`, scrolled where it can be pressed (elsewhere, the press would be for what is drawn there: the window's own butto
+1103: fn press(hwnd: HWND, key: u64) — Presses the control `key`, as a click in its middle would.
+1110: fn click(hwnd: HWND, p: Pt, button: Button) — A click at `p` without the mouse;
+1136: pub fn paint_note(line: &str) — Test builds only: one line per event of drawing in the file named by PLUME_PAINT_LOG ("paint <µs> <µs>" for each image: begin to t
+1152: unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
+1544: fn taskbar_created() -> u32 — The message Explorer sends to every window when it makes the taskbar (if Windows gave no number, one that is never sent).
+1554: pub struct Placement — Position d'une fenêtre : rectangle restauré (coordonnées de l'espace de travail, en pixels) et état agrandi.
+1562: pub struct Options
+1577: pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Crée une fenêtre.
+1583: pub fn create_hidden(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — The same window, neither shown nor drawn: for an app that starts near the clock.
+1587: fn create_as(gfx: &Rc<Gfx>, o: Options, shown: bool, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window>
+1636: pub struct Popup — A window without a frame that belongs over the others: a panel, a preview, a picture kept on the screen.
+1651: pub fn create_popup(gfx: &Rc<Gfx>, o: Popup, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Creates a [`Popup`], hidden: the app shows it (ShowWindow, SetWindowPos) once it has something to show.
+1672: fn make_window( — The window itself, hidden, with its state.
+1739: pub fn find(id: &str) -> Option<Window> — La fenêtre (de n'importe quel processus) marquée de ce nom par [`Window::mark`].
+1764: fn ours(hwnd: HWND) -> bool — A window of the kit in a program of this program's folder: another program's window carrying the same mark is not a Plume app (it 
+1788: fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool — Two programs in the same folder (letter case and the form of the path aside).
+1795: pub fn run() — Boucle de messages : rend la main quand la dernière fenêtre est fermée.

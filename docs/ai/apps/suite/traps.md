@@ -29,7 +29,7 @@ source of each reason is given (comment, test, or code).
    (comment in `State::parse`: never re-enable what was perhaps switched off).
 10. **Switching on deletes Windows' StartupApproved mark** too, or the value would exist and still not start (test
     `windows_off_mark_counts`).
-11. **The hub writes exactly the value each app writes** (`plume_update::startup::STARTERS`); the seven background
+11. **The hub writes exactly the value each app writes** (`plume_update::startup::STARTERS`); the nine background
     apps read the Run key back as their own setting (module comment of `autostart_core.rs`). FEx's Win+E watcher is
     shown, never switched here (it also changes what opens folders).
 12. **`--startup` uses no CPU while waiting**: it waits on its own named event; `--register`/`--unregister` signal it

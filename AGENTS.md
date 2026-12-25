@@ -1,6 +1,6 @@
 # Plume Suite: start here (AI agents)
 
-22 native Windows programs in Rust (Win32, Direct2D, DirectWrite; the browser uses WebView2) and their installer.
+23 native Windows programs in Rust (Win32, Direct2D, DirectWrite; the browser uses WebView2) and their installer.
 The whole source is about 5.5 million tokens. **Never explore it blindly.** Everything is described in `docs/ai/`, in small files.
 
 ## How to find anything (cheapest first)
@@ -20,7 +20,7 @@ translations), `Cargo.lock`, `CHANGELOG*.md`, any `SYMBOLS.md`, `docs/ai/global/
 | Hub: installs, updates, settings of all | `apps/suite` | [suite](docs/ai/apps/suite/README.md) |
 | Browser | `apps/web` | [web](docs/ai/apps/web/README.md) |
 | Files: explorer, backup, sending to a device, PDF, conversion | `apps/fex`, `apps/backup`, `apps/drop`, `apps/pdf`, `apps/convert` | [fex](docs/ai/apps/fex/README.md), [backup](docs/ai/apps/backup/README.md), [drop](docs/ai/apps/drop/README.md), [pdf](docs/ai/apps/pdf/README.md), [convert](docs/ai/apps/convert/README.md) |
-| Sound, pictures, video | `apps/music`, `apps/media`, `apps/cut`, `apps/create`, `apps/snap` | [music](docs/ai/apps/music/README.md), [media](docs/ai/apps/media/README.md), [cut](docs/ai/apps/cut/README.md), [create](docs/ai/apps/create/README.md), [snap](docs/ai/apps/snap/README.md) |
+| Sound, pictures, video | `apps/music`, `apps/media`, `apps/cut`, `apps/create`, `apps/snap`, `apps/replay` | [music](docs/ai/apps/music/README.md), [media](docs/ai/apps/media/README.md), [cut](docs/ai/apps/cut/README.md), [create](docs/ai/apps/create/README.md), [snap](docs/ai/apps/snap/README.md), [replay](docs/ai/apps/replay/README.md) |
 | Every day | `apps/mail`, `apps/calendar`, `apps/notepad`, `apps/clipboard`, `apps/passwords`, `apps/launcher` | [mail](docs/ai/apps/mail/README.md), [calendar](docs/ai/apps/calendar/README.md), [notepad](docs/ai/apps/notepad/README.md), [clipboard](docs/ai/apps/clipboard/README.md), [passwords](docs/ai/apps/passwords/README.md), [launcher](docs/ai/apps/launcher/README.md) |
 | The PC | `apps/task`, `apps/clean`, `apps/boost`, `apps/viewer` | [task](docs/ai/apps/task/README.md), [clean](docs/ai/apps/clean/README.md), [boost](docs/ai/apps/boost/README.md), [viewer](docs/ai/apps/viewer/README.md) |
 | Interface kit of every native app | `crates/plume-ui` | [plume-ui](docs/ai/crates/plume-ui/README.md) |
@@ -52,7 +52,7 @@ python tools\ai_docs.py maps ; python tools\ai_docs.py check         # after cha
 2. **Every text of the interface exists in 11 languages**, written in English in the code and looked up by its English. Follow [i18n](docs/ai/global/i18n.md); do not edit the generated tables.
 3. **Tests never touch the real PC**: no real profile, registry, accounts, firewall or network service. Each app has `PLUME_<APP>_DIR` and similar variables for this. No sound, no stolen focus (`PLUME_<APP>_NOACTIVATE`). End only processes you started, by PID.
 4. **Nothing goes online unless the user asked for it**, and the app's README and the website say what does. A new address must be written there.
-5. **No code copied from GPL or AGPL projects.** A library under MPL-2.0 used unmodified is accepted (symphonia in Music). New dependency: check its licence and its weight (the installer is about 11.7 MB).
+5. **No code copied from GPL or AGPL projects.** A library under MPL-2.0 used unmodified is accepted (symphonia in Music). New dependency: check its licence and its weight (the installer is about 13.5 MB).
 6. `.ps1` files are ASCII only. Set `CARGO_TARGET_DIR` with backslashes only, or the programs lose their icon and version information.
 7. Keep every folder of `docs/whatsnew/`: installed versions still read them.
 8. Commit, push, tag, publish or announce only when the owner says so.

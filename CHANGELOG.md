@@ -2,6 +2,20 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 2.3.0 - 2026-12-25
+
+**A new app, Plume Replay: press a key and keep what just happened in your game.** With it, Plume Suite now has 22 apps. The others are not touched by this update.
+
+### New app: Plume Replay
+- **Alt+F8 saves the last minute of your game as a clip.** Or the last 15 or 30 seconds, 2 or 5 minutes, with the key or the mouse button you prefer. A short sound says that it is saved.
+- **Nothing to set up for each game.** Plume Replay notices them by itself, from Steam, Epic Games, GOG, Riot, Xbox and other stores. When it is not sure, it asks once.
+- **Made to take as little as possible from the game.** The video part of the graphics card does the encoding, and the last moments stay in memory: nothing of the game is written to the disk until you save a clip. Nothing is put in the game, and when no game runs, nothing is captured (unless you choose to keep the main screen). The settings show, live, what it costs on your PC.
+- **Cut it and copy it in the same window, then paste it where you like.** Keep only the part that counts without losing any quality, copy it under 20 MB (the limit of a free Discord account; the picture is made lighter if needed), or make a vertical clip for phones. The original never changes.
+- **Your clips are ordinary MP4 files**, one folder per game in your videos. No account, nothing goes online. Plume Replay never deletes a clip by itself, and the ones you delete go to the Recycle Bin.
+- **Your microphone is off until you turn it on.** It can also have a track of its own, for a video editor.
+- It does not record a whole evening, stream, or make clips by itself.
+- So far it has only been tried on Windows 11 with an Intel graphics card. If something is wrong with an NVIDIA or AMD card, an HDR screen or Windows 10, tell us with *Report a problem* in Plume Suite.
+
 ## 2.2.0 - 2026-12-23
 
 ### Plume Music

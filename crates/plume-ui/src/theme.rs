@@ -143,6 +143,26 @@ impl Theme {
         }
     }
 
+    /// For a person who chose a contrast theme in Windows: a plain ground, words and edges that stand out of it.
+    pub fn contrasted(dark: bool, accent: Option<Color>) -> Theme {
+        let t = if dark { Theme::dark() } else { Theme::light() };
+        let (ink, ground) = (t.t1, Color::hex(if dark { 0x000000 } else { 0xffffff }));
+        Theme {
+            bg: ground,
+            bg2: ground,
+            card: ground,
+            fill: t.fill.fade(1.7),
+            fill2: t.fill2.fade(1.9),
+            t2: ink.fade(0.92),
+            t3: ink.fade(0.82),
+            t4: ink.fade(0.62),
+            sep: ink.fade(0.55),
+            ring: ink.fade(0.6),
+            accent: accent.unwrap_or(t.accent),
+            ..t
+        }
+    }
+
     /// Fond d'une ligne sélectionnée (fenêtre active ou non).
     pub fn selection(&self, active: bool) -> Color {
         if active { self.accent.fade(if self.dark { 0.34 } else { 0.22 }) } else { self.fill }

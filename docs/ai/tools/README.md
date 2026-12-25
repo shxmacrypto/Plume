@@ -8,7 +8,7 @@ Folder `tools/`: no Rust program, nothing shipped. Python 3.11+ standard library
 |---|---|---|---|
 | `versions.py` | each app's version: guard `check`, `table`, `bump`, `plan`, `apps-json`, `store-fill` | `build.ps1`, `release.ps1`, you | `versions-py.md`, `docs/ai/global/versions.md` |
 | `test_versions.py` | its tests (scratch git repository) | `python -m unittest tools.test_versions` | `versions-py.md` |
-| `icon_res.rs` | `embed_icon`: icon, version information, manifest of every exe | every `build.rs` (22) | `release-helpers.md`, `docs/ai/global/build.md` |
+| `icon_res.rs` | `embed_icon`: icon, version information, manifest of every exe | every `build.rs` (24) | `release-helpers.md`, `docs/ai/global/build.md` |
 | `i18n/common.py`, `extract.py`, `check.py`, `generate.py`, `web_extract.js` | translations of every app into 9 languages | you, after a text changes | `i18n-scripts.md`, `docs/ai/global/i18n.md` |
 | `i18n/en/*.json`, `i18n/<code>/*.json` | texts with ids, translations (huge: never read whole) | the scripts | `i18n-scripts.md` |
 | `site-notes.ps1` | changelogs → the website's release-notes data | `release.ps1` | `release-helpers.md` |

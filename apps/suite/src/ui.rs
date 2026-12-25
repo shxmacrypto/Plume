@@ -54,6 +54,7 @@ const LOGOS: [&[u8]; COUNT + 1] = [
     include_bytes!("../../../assets/brand/plume-create-256.png"),
     include_bytes!("../../../assets/brand/plume-boost-256.png"),
     include_bytes!("../../../assets/brand/plume-snap-256.png"),
+    include_bytes!("../../../assets/brand/plume-replay-256.png"),
     include_bytes!("../../../assets/brand/plume-suite-256.png"),
 ];
 /// Le logo de Plume Suite (dans la barre de titre).
@@ -1084,8 +1085,8 @@ impl Hub {
     }
 }
 
-impl Handler for Hub {
-    fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
+impl Hub {
+    fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         let t = self.theme.clone();
         c.skin(&t);
         self.hits.clear();
@@ -1132,6 +1133,14 @@ impl Handler for Hub {
         if std::mem::take(&mut self.again) {
             cx.animate = true;
         }
+    }
+}
+
+impl Handler for Hub {
+    fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
+        self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

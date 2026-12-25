@@ -2,7 +2,7 @@
 
 Read this when you write or change an app's `Handler`, open a window, use timers, capture, the clipboard, single-instance or window placement.
 
-Everything here is in `src/window.rs`; re-exported at the crate root: `Area`, `Button`, `Cursor`, `Cx`, `Event`, `Handler`, `Mods`, `PaintCx`, `Sender`, `Window`. `Options`, `Placement`, `create`, `find`, `run`, `zoom`, `set_zoom`, `Hook` are reached as `plume_ui::window::...`. How messages flow: `architecture.md`.
+Everything here is in `src/window.rs`; re-exported at the crate root: `Area`, `Button`, `Cursor`, `Cx`, `Event`, `Handler`, `Mods`, `PaintCx`, `Sender`, `Window`. `Options`, `Placement`, `create`, `create_hidden`, `find`, `run`, `zoom`, `set_zoom`, `Hook` are reached as `plume_ui::window::...`. How messages flow: `architecture.md`.
 
 ## `Handler` (the app implements it)
 
@@ -35,7 +35,7 @@ pub trait Handler: 'static {
 | `Resized` | new client size (read it in `paint` from `PaintCx`, or `Canvas::size`) |
 | `Scale` | DPI or kit zoom changed |
 | `SystemTheme` | `WM_SETTINGCHANGE` (any setting): re-read `look` and rebuild the theme |
-| `Timer(usize)` | a timer id set by `Cx::timer` or `Window::timer` |
+| `Timer(usize)` | a timer id set by `Cx::timer` or `Window::timer`. None comes while the window draws without end (`traps.md`) |
 | `Devices` | a drive was plugged or removed |
 | `Opened(String)` | text from another launch (`Window::send_text`) |
 | `EditChanged(String)` | text of the open field changed by the user |
@@ -80,7 +80,10 @@ pub trait Handler: 'static {
 | `rezoom()` | apply a new `set_zoom` to this open window: canvas DPI, grows to its minimum if needed (kept on screen), sends `Scale`, repaints. Call outside an event (`cx.after`) |
 | `placement() -> Option<Placement>` | restored rect (workspace pixels) and `maximized`, to save on `Close` |
 | `timer(id, Option<ms>)` | same as `Cx::timer`, immediate |
-| `bring_to_front()` | restore if minimised, `SetForegroundWindow` |
+| `bring_to_front()` | restore if minimised, `SetForegroundWindow`. It does not show a hidden window |
+| `rest()` | for a window that was just hidden, maybe for hours: gives its drawing surface, its pictures and its glass back to Windows. Nothing is drawn until the window is shown; the first image makes them again. The graphics card's driver stays loaded. Call it after `ShowWindow(SW_HIDE)`, not from `paint` |
+| `ring() -> Option<u64>` | the control the keyboard is on (`parts::key_of` its id), while its ring shows |
+| `ring_off()` | takes that ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field) |
 | `edit_show`, `edit_place`, `edit_hide`, `edit_visible`, `edit_text`, `edit_mask`, `edit_focus`, `edit_set_text` | the text field: `api-edit.md` |
 | `copy_text(&str) -> bool` | clipboard, `CF_UNICODETEXT` (13); tries for 90 ms when another program holds it. False: say so, never "Copied" |
 | `open(&str) -> bool` | `ShellExecuteW("open")`: a file or a URL with its default program; true if the result is > 32 |
@@ -93,6 +96,7 @@ pub trait Handler: 'static {
 | Function | What it does |
 |---|---|
 | `create(&Rc<Gfx>, Options, make: FnOnce(Window) -> Box<dyn Handler>) -> windows::core::Result<Window>` | opens and shows a window |
+| `create_hidden(..)`, same arguments | the same window, neither shown nor drawn: for an app that starts near the clock. What draws (the graphics card's driver takes some 30 MB) is loaded only when the window is shown. The app shows it itself, with `ShowWindow`. `Options::activate` and `Placement::maximized` have no effect here |
 | `run()` | message loop; returns when the thread's last kit window is destroyed |
 | `find(id) -> Option<Window>` | a window marked `id` by a program of the same folder (`architecture.md`) |
 | `mods_for(vk) -> Mods` | the modifiers held now, for the key `vk` (AltGr is not Ctrl) |

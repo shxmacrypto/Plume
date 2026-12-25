@@ -7,9 +7,9 @@ Code: `src/apps.rs`.
 
 ## The table
 
-- `App` enum, 21 variants, `COUNT` = 21. `ALL` is the order of logos and texts (`LOGOS` in `src/ui.rs`, `Strings::desc`
+- `App` enum, 22 variants, `COUNT` = 22. `ALL` is the order of logos and texts (`LOGOS` in `src/ui.rs`, `Strings::desc`
   in `src/i18n.rs`, and every per-app array of the hub are indexed by `app as usize`).
-- `SHOWN: [usize; COUNT]` = `[0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 17, 18, 3, 9, 10, 19]`: the order
+- `SHOWN: [usize; COUNT]` = `[0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 21, 17, 18, 3, 9, 10, 19]`: the order
   of the page, group after group (`list::GROUPS`: Every day, Files, Sound and pictures, The PC), and of the sentences
   that name apps. Tests check it is a permutation, that Mail is in the first 8, and that the groups hold it exactly.
 - `INFO`: per app (key, name, program, Start menu shortcut): key = installer command-line name (`web`, `fex`…),
@@ -23,7 +23,7 @@ Code: `src/apps.rs`.
 - `BROKEN: &[(App, Why)]` = `[(App::Viewer, |s| s.broken_viewer)]`. A broken app keeps install/open/remove; its card
   shows the red "Broken" pill and the reason line (translated through `Strings`). Remove the line once fixed.
 
-Other tables keyed by the same apps: `pages/autostart_core.rs` `TABLE` (start and shortcuts), `pages/moving_core.rs`
+Other tables keyed by the same apps: `list.rs` `what` (the two or three words of a tile), `pages/autostart_core.rs` `TABLE` (start and shortcuts), `pages/moving_core.rs`
 `TABLE` (data to move), `pages/today_core.rs` `PUBLISHERS`, `src/stale.rs` `NEVER_FORCE`, `src/tools.rs`
 `has_tools`, and `plume_update::catalog::KEYS` / `plume_update::startup::STARTERS`.
 

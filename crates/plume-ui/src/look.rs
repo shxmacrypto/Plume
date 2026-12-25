@@ -214,6 +214,30 @@ pub fn windows_dark() -> bool {
     reg_dword(w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("AppsUseLightTheme")) == Some(0)
 }
 
+/// A contrast theme of Windows is on: whether its windows are dark. (It does not touch the setting that
+/// [`windows_dark`] reads.) Tests: PLUME_SUITE_CONTRAST (dark | light).
+pub fn contrast_theme() -> Option<bool> {
+    use windows::Win32::{
+        Graphics::Gdi::{COLOR_WINDOW, GetSysColor},
+        UI::{
+            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+            WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW},
+        },
+    };
+    #[cfg(feature = "test-hook")]
+    if let Ok(v) = std::env::var("PLUME_SUITE_CONTRAST") {
+        return Some(v == "dark");
+    }
+    let mut h = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, h.cbSize, Some(&mut h as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    // (0x00BBGGRR)
+    let ground = |v: u32| Color::hex(((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff));
+    (read.is_ok() && h.dwFlags.contains(HCF_HIGHCONTRASTON)).then(|| {
+        let c = ground(unsafe { GetSysColor(COLOR_WINDOW) });
+        contrast(c, Color::hex(0xffffff)) > contrast(c, Color::hex(0x000000))
+    })
+}
+
 /// La couleur d'accent de Windows.
 pub fn windows_accent() -> Option<Color> {
     // 0xAABBGGRR

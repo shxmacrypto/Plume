@@ -251,10 +251,11 @@ fn class_of(h: HWND) -> String {
 }
 
 /// A window a person sees: visible, with a size, and not cloaked (a window on another virtual desktop is cloaked
-/// by the shell only: it is still a window of the person's).
+/// by the shell only: it is still a window of the person's). Not the word Plume Replay lays over the screen for five
+/// seconds when its window closes for the first time (apps/replay/src/toast.rs).
 fn seen(h: HWND) -> bool {
     unsafe {
-        if !IsWindowVisible(h).as_bool() {
+        if !IsWindowVisible(h).as_bool() || class_of(h) == "PlumeReplayWord" {
             return false;
         }
         let mut r = RECT::default();
@@ -344,7 +345,7 @@ fn tell_to_save(pid: u32) {
             unsafe {
                 let mut answer = 0usize;
                 SendMessageTimeoutW(h, WM_QUERYENDSESSION, WPARAM(0), LPARAM(CLOSE_APP), SMTO_ABORTIFHUNG, 2000, Some(&mut answer));
-                SendMessageTimeoutW(h, WM_ENDSESSION, WPARAM(1), LPARAM(CLOSE_APP), SMTO_ABORTIFHUNG, 3000, Some(&mut answer));
+                SendMessageTimeoutW(h, WM_ENDSESSION, WPARAM(1), LPARAM(CLOSE_APP), SMTO_ABORTIFHUNG, 5000, Some(&mut answer));
             }
         }
     }
@@ -538,14 +539,14 @@ mod tests {
         for app in [App::Backup, App::Viewer, App::Music, App::Cut, App::Convert, App::Web] {
             assert!(never_force(app), "{}", app.name());
         }
-        for app in [App::Launcher, App::Clipboard, App::Calendar, App::Passwords, App::Notepad, App::Fex, App::Pdf, App::Task] {
+        for app in [App::Launcher, App::Clipboard, App::Calendar, App::Passwords, App::Notepad, App::Fex, App::Pdf, App::Task, App::Replay] {
             assert!(!never_force(app), "{}", app.name());
         }
     }
 
     #[test]
     fn background_starts() {
-        for app in [App::Launcher, App::Clipboard, App::Calendar, App::Passwords, App::Notepad, App::Backup, App::Viewer] {
+        for app in [App::Launcher, App::Clipboard, App::Calendar, App::Passwords, App::Notepad, App::Backup, App::Viewer, App::Replay] {
             assert_eq!(background_args(app), Some(&["--background"][..]), "{}", app.name());
         }
         assert_eq!(background_args(App::Fex), Some(&["--hotkey"][..]));

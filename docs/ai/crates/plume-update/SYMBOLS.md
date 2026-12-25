@@ -7,17 +7,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 17: pub const FILE: &str = "apps.json"; — The file's name in a release.
 19: pub const MAX_BYTES: usize = 64 * 1024; — More than this is not an `apps.json` (the real one is about 3 KB).
 21: pub const FORMAT: u64 = 1; — The format this version reads.
-24: pub const KEYS: [(&str, &str); 21] = [ — The apps a release can name: key (the installer's `--install music`) and program.
-49: pub fn key_of_exe(file_name: &str) -> Option<&'static str> — The app whose program has this file name (`plume-fex.exe`: fex;
-55: pub struct Entry — One app in a release.
-64: pub struct Catalog — A release's `apps.json`.
-70: pub fn plain_version(v: &str) -> bool — "a.b.c", three numbers of at most five digits: the only form of version this file holds.
-75: fn hex64(s: &str) -> bool
-81: Catalog::pub fn parse(bytes: &[u8], tag: &str) -> Result<Catalog, String> — Reads `bytes` as the `apps.json` of the release `tag` (`v2.0.0` or `2.0.0`).
-114: Catalog::pub fn newer_for(&self, key: &str, own: &str) -> Option<String> — The version of the app `key` in this release, when it is newer than `own`.
-122: pub fn url(tag: &str) -> Option<String> — The address of a release's `apps.json` (this repository's, or the local test server's).
-128: pub fn fetch(tag: &str) -> Result<Option<Catalog>, String> — The `apps.json` of the release `tag`.
-133: pub fn fetch_from(url: &str, tag: &str, lim: &crate::Limits) -> Result<Option<Catalog>, String>
+24: pub const KEYS: [(&str, &str); 22] = [ — The apps a release can name: key (the installer's `--install music`) and program.
+50: pub fn key_of_exe(file_name: &str) -> Option<&'static str> — The app whose program has this file name (`plume-fex.exe`: fex;
+56: pub struct Entry — One app in a release.
+65: pub struct Catalog — A release's `apps.json`.
+71: pub fn plain_version(v: &str) -> bool — "a.b.c", three numbers of at most five digits: the only form of version this file holds.
+76: fn hex64(s: &str) -> bool
+82: Catalog::pub fn parse(bytes: &[u8], tag: &str) -> Result<Catalog, String> — Reads `bytes` as the `apps.json` of the release `tag` (`v2.0.0` or `2.0.0`).
+115: Catalog::pub fn newer_for(&self, key: &str, own: &str) -> Option<String> — The version of the app `key` in this release, when it is newer than `own`.
+123: pub fn url(tag: &str) -> Option<String> — The address of a release's `apps.json` (this repository's, or the local test server's).
+129: pub fn fetch(tag: &str) -> Result<Option<Catalog>, String> — The `apps.json` of the release `tag`.
+134: pub fn fetch_from(url: &str, tag: &str, lim: &crate::Limits) -> Result<Option<Catalog>, String>
 
 ## crates/plume-update/src/lib.rs
 17: pub const REPO: &str = "shxmacrypto/Plume"; — Dépôt GitHub de la suite (le même que `REPO` dans le navigateur, réécrit par release.ps1).
@@ -110,10 +110,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 21: pub struct Starter — One Plume program that can start with Windows.
 32: const fn s(key: &'static str, name: &'static str, exe: &'static str, arg: Option<&'static str>) -> Starter
 36: const BG: Option<&str> = Some("--background");
-39: pub const STARTERS: [Starter; 22] = [ — Plume Suite, then the apps in the order of the hub (`apps/suite/src/apps.rs`, `ALL`).
-66: Starter::pub fn command(&self, dir: &Path) -> String — The data of its Run value: `"C:\…\Programs\Plume\plume-music.exe"`, then its argument if it has one.
-76: pub fn by_name(name: &str) -> Option<&'static Starter> — The program whose start-with-Windows value has this name (Windows compares value names without case).
-80: pub fn by_key(key: &str) -> Option<&'static Starter>
+39: pub const STARTERS: [Starter; 23] = [ — Plume Suite, then the apps in the order of the hub (`apps/suite/src/apps.rs`, `ALL`).
+67: Starter::pub fn command(&self, dir: &Path) -> String — The data of its Run value: `"C:\…\Programs\Plume\plume-music.exe"`, then its argument if it has one.
+77: pub fn by_name(name: &str) -> Option<&'static Starter> — The program whose start-with-Windows value has this name (Windows compares value names without case).
+81: pub fn by_key(key: &str) -> Option<&'static Starter>
 
 ## crates/plume-update/src/tools.rs
 31: pub const EXIT_DONE: i32 = 0; — Everything the app needs is there.

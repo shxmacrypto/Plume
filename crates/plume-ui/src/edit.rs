@@ -302,6 +302,10 @@ unsafe fn edit_proc_inner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize,
                     [VK_RETURN.0, VK_ESCAPE.0, VK_TAB.0, VK_UP.0, VK_DOWN.0, VK_F2.0, VK_F4.0].contains(&vk)
                 };
                 if leaves {
+                    // (Enter still held since the press that opened the field: it would close it at once)
+                    if vk == VK_RETURN.0 && lp.0 & (1 << 30) != 0 {
+                        return LRESULT(0);
+                    }
                     if let Ok(parent) = GetParent(h) {
                         SendMessageW(parent, WM_APP_EDIT_KEY, Some(wp), Some(LPARAM(0)));
                     }

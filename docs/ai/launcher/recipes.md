@@ -5,7 +5,7 @@ Read this when you add an app to the installer, add an undo step, a message, a s
 
 1. `build.rs`: add its key to `apps` (before `mail`). It reads `PLUME_<KEY>_EXE`.
 2. `build.ps1`: make sure the app is built and the variable set (it loops over the app list; see `docs/ai/tools`).
-3. `src/main.rs` `ONES`: add `One { key, name, exe, unregister, needs }` before `mail`, and change the array length `[One; 19]`.
+3. `src/main.rs` `ONES`: add `One { key, name, exe, unregister, needs }` before `mail`, and raise the array length.
 4. `unregister`: the switch the app offers to undo what it did in Windows (`--unregister`, `--undo-all`…), or `""`.
 5. If it can be a default app: a row in `DEFAULTS` (and change `[...; 6]`), plus the `crates/plume-defaults` spec ([../crates/plume-defaults/recipes.md](../crates/plume-defaults/recipes.md)).
 6. If it leaves something in Windows that its program cannot be trusted to undo (shell menu, CLSID), add a clean-up in `cleanups` and in the `App::One` branch of `uninstall`, like Convert's `*\shell\PlumeConvert`.
@@ -34,6 +34,7 @@ Add it to the `files` vector in `build.rs` (position = when it is needed), write
 
 ## Mistakes people make
 
+- Taking the console away from the test program (`cfg_attr(not(test), windows_subsystem = "windows")`): each console program a test starts would open a terminal window on the person's screen.
 - Bumping `launcher/Cargo.toml`'s version to change the installer's version: it is ignored; the suite's workspace version is used.
 - Running `cargo test` at the repository root and thinking the installer was tested.
 - Calling `exever` from installer code (breaks the hubs' version reading).

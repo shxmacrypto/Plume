@@ -360,6 +360,23 @@ pub const TABLE: &[AppData] = &[
         extras: &[],
     },
     AppData {
+        key: "replay",
+        app: Some(App::Replay),
+        dir: "Replay",
+        scope: Scope::Folder,
+        // (a favourite is known by its place in the folder of the clips: it is one again once its clip is copied there)
+        include: &["settings.json", "stars.json"],
+        exclude: NONE,
+        locked: NONE,
+        tied: NONE,
+        aside_all: false,
+        what: "Your settings, shortcuts included, and your favourites",
+        not: "Not your clips: they are ordinary videos in your Videos folder, copy them yourself",
+        locked_note: "",
+        always_note: "",
+        extras: &[],
+    },
+    AppData {
         key: "suite",
         app: None,
         dir: "Suite",
@@ -1746,6 +1763,10 @@ mod tests {
         assert_eq!(TABLE[entry("clipboard").unwrap()].class("images/3.dat"), Class::Locked);
         assert_eq!(TABLE[entry("clipboard").unwrap()].class("images/3.png"), Class::In);
         assert_eq!(TABLE[entry("boost").unwrap()].class("Snapshots/x/snapshot.json"), Class::Out);
+        // Plume Replay: its settings and its favourites, never a video or a picture of one that would be in its folder
+        let replay = &TABLE[entry("replay").unwrap()];
+        assert!(["settings.json", "stars.json"].iter().all(|f| replay.class(f) == Class::In));
+        assert!(["clip.mp4", "thumbs/1.jpg", "library.json", "settings.json.tmp"].iter().all(|f| replay.class(f) == Class::Out));
         assert_eq!(TABLE[entry("launcher").unwrap()].class("files.bin"), Class::Out);
     }
 

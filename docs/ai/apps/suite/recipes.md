@@ -9,12 +9,13 @@ Read this when you make one of the usual changes to Plume Suite; each lists ever
 2. `src/ui.rs` `LOGOS`: its 256 px PNG in `assets/brand/` at the same index (the suite logo stays last).
 3. `src/i18n.rs`: `desc` in EN and FR; the other languages through `tools/i18n` (see the global i18n document).
 4. `src/pages/autostart_core.rs` `TABLE` (in `ALL` order; test `table`), `src/pages/moving_core.rs` `TABLE` or
-   `NOTHING` (a test requires one), `src/pages/today_core.rs` `PUBLISHERS` if it writes `today.json`,
+   `NOTHING` (a test requires one), the French of their texts in `src/pages/i18n.rs`, `src/pages/today_core.rs` `PUBLISHERS` if it writes `today.json`,
    `src/stale.rs` `NEVER_FORCE` if it must never be killed, `src/tools.rs` `has_tools` if it needs FFmpeg/yt-dlp.
 5. `crates/plume-update/src/catalog.rs` `KEYS` and `src/startup.rs` `STARTERS` (tests compare them; the installer
    in `launcher/` has its own copy of names: its test compares too).
 6. The installer must carry it (launcher area) and `build.ps1` must put it in `apps.json`.
-Mistake: forgetting one per-app array; most are indexed by `app as usize` and fail only at run time.
+7. `tests/test_setup.py`: `NEW` and `COUNT`. All the places, outside the hub too: [new-app](../../global/new-app.md).
+Mistake: another place in one of the per-app arrays: they are indexed by `app as usize`. A missing item does not compile; a wrong order is only seen at run time (another app's logo or text).
 
 ## Add a setting shared with every app
 

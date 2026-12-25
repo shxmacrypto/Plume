@@ -14,7 +14,7 @@ comment; those scripts are documented in the tools area).
 
 | Field | Rule in `Catalog::parse` | On failure |
 |---|---|---|
-| whole file | at most `MAX_BYTES` = 64 KiB (the real one is about 3 KB), UTF-8, a JSON object | whole file refused |
+| whole file | at most `MAX_BYTES` = 64 KiB (the real one is under 4 KB), UTF-8, a JSON object | whole file refused |
 | `format` | must be the number 1 (`"1"` refused) | refused |
 | `suite` | `plain_version` and equal to the tag without its `v` | `"apps.json is for X, not for Y"` |
 | `apps` | an object | refused |
@@ -28,9 +28,9 @@ Rule: anything wrong in what this version knows refuses the whole file, as if it
 
 ## The keys
 
-`KEYS: [(&str, &str); 21]`: (key, program) in the hub's order: web `plume.exe`, fex, mail, viewer, music, drop,
-launcher, passwords, media, task, clean, backup, clipboard, pdf, calendar, convert, notepad, cut, create, boost, snap (each
-`plume-<key>.exe`). The key is also the installer's command-line name (`--install music`). `key_of_exe(name)` maps a
+`KEYS: [(&str, &str); 22]`: (key, program) in the hub's order: web `plume.exe`, fex, mail, viewer, music, drop,
+launcher, passwords, media, task, clean, backup, clipboard, pdf, calendar, convert, notepad, cut, create, boost, snap,
+replay (each `plume-<key>.exe`). The key is also the installer's command-line name (`--install music`). `key_of_exe(name)` maps a
 program file name (case ignored) to its key; `plume-suite.exe` and `PlumeSetup.exe` give None. A test checks every key
 and program also appears in `startup.rs`'s table.
 

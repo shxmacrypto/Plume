@@ -272,6 +272,9 @@ struct State {
     waiting: RefCell<std::collections::VecDeque<Task>>,
     /// The control the keyboard is on (its key), shown by a ring: since Tab was pressed, until the mouse is.
     ring: Cell<Option<u64>>,
+    /// Where it was when it went by itself (Escape, a control that is gone): Tab brings it back there. True: a menu or a
+    /// dialog hides that control, and the ring is back by itself once it is closed.
+    ring_was: Cell<Option<(u64, bool)>>,
     /// It is on a row of a list that has its own keys: where that list is.
     ring_list: Cell<Option<Rect>>,
     /// The control under the pointer that has a tooltip, whether it is shown, and when the last one was.
@@ -280,6 +283,8 @@ struct State {
     tip_last: Cell<Option<std::time::Instant>>,
     /// Images in a row that did not reach the screen (no drawing surface, or lost while drawing).
     missed: Cell<u32>,
+    /// Hidden for long ([`create_hidden`], [`Window::rest`]): nothing is drawn until it is shown.
+    asleep: Cell<bool>,
 }
 
 impl State {
@@ -435,6 +440,24 @@ impl Window {
     /// arrows are for, for example.
     pub fn ring(&self) -> Option<u64> {
         state(self.hwnd).and_then(|s| s.ring.get())
+    }
+    /// The window is hidden, maybe for hours: its drawing surface and its pictures are given back to Windows. The next
+    /// image makes them again.
+    pub fn rest(&self) {
+        if let Some(st) = state(self.hwnd)
+            && let Ok(mut c) = st.canvas.try_borrow_mut()
+        {
+            c.rest();
+            st.asleep.set(true);
+        }
+    }
+    /// Takes the ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field).
+    pub fn ring_off(&self) {
+        if let Some(s) = state(self.hwnd) {
+            s.ring.set(None);
+            s.ring_was.set(None);
+            self.repaint();
+        }
     }
     pub fn is_maximized(&self) -> bool {
         unsafe { IsZoomed(self.hwnd) }.as_bool()
@@ -786,7 +809,7 @@ fn paint(hwnd: HWND, st: &State) {
     unsafe {
         let _ = ValidateRect(Some(hwnd), None);
     }
-    let (animate, shown) = {
+    let (animate, shown, news) = {
         let (Ok(mut h), Ok(mut c)) = (st.handler.try_borrow_mut(), st.canvas.try_borrow_mut()) else { return };
         // (no surface for now: the window stays, with its last image, and the app is not asked to draw)
         if !c.ready() {
@@ -805,20 +828,26 @@ fn paint(hwnd: HWND, st: &State) {
         over_the_app(st, &mut c, &cx);
         c.parts.end();
         cx.animate |= c.parts.moving;
-        access::publish(hwnd, &c.parts.nodes, c.parts.floor, st.ring.get(), c.scale());
+        let news = access::publish(hwnd, &c.parts.nodes, c.parts.floor, st.ring.get().or(c.parts.here), c.scale());
         // (shared glass: a text field of Windows takes the colour of the glass drawn under it)
         if let Some(e) = st.edit()
             && let Some(px) = e.rect_px()
-            && let Some(under) = c.shared_under(px)
         {
-            e.adopt(&under);
+            let s = c.scale();
+            let p = pt((px.0 as f32 + px.2 as f32 / 2.0) / s, (px.1 as f32 + px.3 as f32 / 2.0) / s);
+            if let Some(n) = c.parts.nodes.iter().rev().find(|n| n.role == Role::Field && n.rect.contains(p)) {
+                access::name_edit(e.hwnd, &n.name);
+            }
+            if let Some(under) = c.shared_under(px) {
+                e.adopt(&under);
+            }
         }
         #[cfg(feature = "test-hook")]
         let drawn = started.elapsed().as_micros();
         let shown = c.end();
         #[cfg(feature = "test-hook")]
         paint_note(&format!("paint {drawn} {}", started.elapsed().as_micros()));
-        (cx.animate, shown)
+        (cx.animate, shown, news)
     };
     if shown {
         st.missed.set(0)
@@ -826,6 +855,10 @@ fn paint(hwnd: HWND, st: &State) {
         missed(hwnd, st)
     }
     wake(hwnd, st);
+    // (told once the application is free again: what comes from Windows while a screen reader is called would be lost)
+    if let Some(tell) = news {
+        tell();
+    }
     if animate {
         unsafe {
             // attend l'image suivante de l'écran : l'animation suit la fréquence d'affichage sans occuper le processeur
@@ -857,6 +890,11 @@ fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) {
         let floor = c.parts.floor;
         key.and_then(|k| c.parts.nodes.iter().skip(floor).find(|n| n.key == k).cloned())
     };
+    if let (None, Some((key, true))) = (st.ring.get(), st.ring_was.get())
+        && find(c, Some(key)).is_some()
+    {
+        st.ring.set(Some(key));
+    }
     if st.ring.get().is_some() {
         // (in a list with its own keys, the ring follows its current row; two lists in one window: the one it is in)
         let place = |n: &super::parts::Node| n.clip.unwrap_or_default();
@@ -871,8 +909,11 @@ fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) {
         match find(c, st.ring.get()) {
             Some(n) if cx.active || cfg!(feature = "test-hook") => c.focus_ring(&n),
             Some(_) => {}
-            // (the control is gone: another page, a dialog closed)
-            None => st.ring.set(None),
+            // (the control is gone: another page, a dialog closed; or a menu is over it)
+            None => {
+                let was = st.ring.take();
+                st.ring_was.set(was.map(|k| (k, c.parts.nodes.iter().any(|n| n.key == k))));
+            }
         }
     }
     if st.tip_shown.get() {
@@ -921,6 +962,11 @@ fn ring_on(hwnd: HWND, st: &State, key: u64) {
     unsafe {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
+    in_sight(hwnd, key);
+}
+
+/// Scrolls until a control is seen.
+fn in_sight(hwnd: HWND, key: u64) {
     let mut before = f32::NAN;
     for _ in 0..60 {
         let Some(st) = state(hwnd) else { return };
@@ -941,8 +987,16 @@ fn ring_on(hwnd: HWND, st: &State, key: u64) {
 
 /// Tab: the next control (the one before with Shift). False when the image has none.
 fn tab(hwnd: HWND, st: &State, back: bool) -> bool {
-    let (nodes, floor) = controls(st);
-    match super::parts::next_focus(&nodes, floor, st.ring.get(), back) {
+    let (mut nodes, mut floor) = controls(st);
+    if !nodes.iter().skip(floor).any(|n| n.focusable()) {
+        // (the key has just brought them back: the controls over a film)
+        paint(hwnd, st);
+        (nodes, floor) = controls(st);
+    }
+    let from = st.ring.get().or_else(|| st.canvas.try_borrow().ok().and_then(|c| c.parts.here));
+    // (the ring went by itself: it is back where it was)
+    let was = st.ring_was.take().map(|w| w.0).filter(|k| from.is_none() && nodes.iter().skip(floor).any(|n| n.key == *k && n.focusable()));
+    match was.or_else(|| super::parts::next_focus(&nodes, floor, from, back)) {
         Some(key) => {
             ring_on(hwnd, st, key);
             // (a text field opens at once: one types straight away; its own frame lights up, no ring is needed)
@@ -976,10 +1030,10 @@ fn leave_field(hwnd: HWND, st: &State, px: (u32, u32, u32, u32), back: bool) {
 
 /// A key while the ring is shown: Enter and Space press its control, the arrows change a choice or a slider, the menu
 /// key opens its menu. False: the key is for the app.
-fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods) -> bool {
+fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods, repeat: bool) -> bool {
     let Some(key) = st.ring.get() else { return false };
     let (nodes, floor) = controls(st);
-    let Some(n) = nodes.iter().skip(floor).find(|n| n.key == key) else { return false };
+    let Some(mut n) = nodes.iter().skip(floor).find(|n| n.key == key).cloned() else { return false };
     let arrow = match VIRTUAL_KEY(vk) {
         VK_LEFT | VK_UP => Some(true),
         VK_RIGHT | VK_DOWN => Some(false),
@@ -988,7 +1042,15 @@ fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods) -> bool {
     if m.ctrl || m.alt || (n.list.is_some() && vk != VK_ESCAPE.0) {
         return false;
     }
+    if matches!(VIRTUAL_KEY(vk), VK_APPS | VK_F10) || (n.role == Role::Slider && arrow.is_some()) {
+        match brought(hwnd, key) {
+            Some(b) => n = b,
+            None => return false,
+        }
+    }
     match (VIRTUAL_KEY(vk), n.role, arrow) {
+        // (held down, it presses once: "Delete" would act on one thing after the other)
+        (VK_RETURN | VK_SPACE, ..) if !m.shift && repeat => {}
         (VK_RETURN | VK_SPACE, ..) if !m.shift => press(hwnd, key),
         (_, Role::Choice, Some(back)) => {
             if let Some(k) = super::parts::next_choice(&nodes, key, back) {
@@ -1010,6 +1072,7 @@ fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods) -> bool {
         (VK_ESCAPE, ..) => {
             // (the ring goes away, and the app has the key: it may close a dialog)
             st.ring.set(None);
+            st.ring_was.set(Some((key, false)));
             unsafe {
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
@@ -1020,11 +1083,25 @@ fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods) -> bool {
     true
 }
 
+/// The control `key`, scrolled where it can be pressed (elsewhere, the press would be for what is drawn there: the
+/// window's own buttons). None: it cannot be.
+fn brought(hwnd: HWND, key: u64) -> Option<super::parts::Node> {
+    let find = || {
+        let (nodes, floor) = controls(state(hwnd)?);
+        nodes.into_iter().skip(floor).find(|n| n.key == key && n.focusable())
+    };
+    let seen = |n: &super::parts::Node| n.clip.is_none_or(|c| c.contains(n.at));
+    let n = find()?;
+    if seen(&n) {
+        return Some(n);
+    }
+    in_sight(hwnd, key);
+    find().filter(seen)
+}
+
 /// Presses the control `key`, as a click in its middle would.
 fn press(hwnd: HWND, key: u64) {
-    let Some(st) = state(hwnd) else { return };
-    let (nodes, floor) = controls(st);
-    if let Some(n) = nodes.iter().skip(floor).find(|n| n.key == key && n.focusable()) {
+    if let Some(n) = brought(hwnd, key) {
         click(hwnd, n.at, Button::Left);
     }
 }
@@ -1202,10 +1279,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // (state looked up again: the window may have been closed during what the event opened)
                 if wp.0 as u32 != SIZE_MINIMIZED
                     && let Some(st) = state(hwnd)
+                    && !st.asleep.get()
                 {
                     paint(hwnd, st);
                 }
                 LRESULT(0)
+            }
+            // (drawn before it is on the screen: it never appears empty)
+            WM_SHOWWINDOW if wp.0 != 0 && st.asleep.replace(false) => {
+                paint(hwnd, st);
+                DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DPICHANGED => {
                 let rc = &*(lp.0 as *const RECT);
@@ -1265,6 +1348,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 // (the mouse takes over from the keyboard)
                 st.ring.set(None);
+                st.ring_was.set(None);
                 tip_under(hwnd, st, None);
                 dispatch(hwnd, st, Event::MouseDown { p: client_pt(hwnd, lp), button, clicks, mods: mods() });
                 LRESULT(matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONDBLCLK) as isize)
@@ -1294,8 +1378,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let (vk, m) = (wp.0 as u16, mods_for(wp.0 as u16));
                 tip_under(hwnd, st, None);
                 // the control the ring is on answers first; Tab, last: the app may have its own use for it
-                let handled = ring_key(hwnd, st, vk, m)
-                    || dispatch(hwnd, st, Event::Key { vk, mods: m, repeat: lp.0 & (1 << 30) != 0 })
+                let repeat = lp.0 & (1 << 30) != 0;
+                let handled = ring_key(hwnd, st, vk, m, repeat)
+                    || dispatch(hwnd, st, Event::Key { vk, mods: m, repeat })
                     || (vk == VK_TAB.0 && !m.ctrl && !m.alt && state(hwnd).is_some_and(|st| tab(hwnd, st, m.shift)));
                 if handled {
                     // (state looked up again: the window may have been closed during a dialog the key opened)
@@ -1387,7 +1472,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     return LRESULT(0);
                 }
                 let bytes = if data.lpData.is_null() { &[][..] } else { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) };
-                dispatch(hwnd, st, Event::Opened(String::from_utf8_lossy(bytes).into_owned()));
+                let text = String::from_utf8_lossy(bytes).into_owned();
+                if st.handler.try_borrow_mut().is_ok() {
+                    dispatch(hwnd, st, Event::Opened(text));
+                } else {
+                    // (it came in the middle of an image, or of a dialog: the application takes it right after)
+                    st.waiting.borrow_mut().push_back(Box::new(move |h, cx| h.event(Event::Opened(text), cx)));
+                }
                 LRESULT(1)
             }
             // DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE : clé USB, disque externe, lecteur réseau
@@ -1484,10 +1575,23 @@ pub struct Options {
 
 /// Crée une fenêtre. `make` construit l'application, qui reçoit la poignée de sa fenêtre.
 pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> {
+    create_as(gfx, o, true, make)
+}
+
+/// The same window, neither shown nor drawn: for an app that starts near the clock. What draws (the graphics card's
+/// driver takes some 30 MB) is only loaded once the window is shown.
+pub fn create_hidden(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> {
+    create_as(gfx, o, false, make)
+}
+
+fn create_as(gfx: &Rc<Gfx>, o: Options, shown: bool, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> {
     // WS_CLIPCHILDREN : le dessin de la fenêtre ne passe pas sur le champ de saisie
     let place = (CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT);
     let win = make_window(gfx, &o.title, (WINDOW_EX_STYLE(0), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN), place, o.min, o.background, make)?;
     let hwnd = win.hwnd;
+    if let Some(st) = state(hwnd) {
+        st.asleep.set(!shown);
+    }
     unsafe {
         win.set_dark(o.dark);
         // taille demandée (jamais plus grande que l'écran, même agrandie par la taille choisie), et cadre recalculé
@@ -1520,8 +1624,10 @@ pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Ha
                 show = SW_SHOWMAXIMIZED;
             }
         }
-        let _ = ShowWindow(hwnd, show);
-        let _ = UpdateWindow(hwnd);
+        if shown {
+            let _ = ShowWindow(hwnd, show);
+            let _ = UpdateWindow(hwnd);
+        }
         Ok(win)
     }
 }
@@ -1613,11 +1719,13 @@ fn make_window(
             hook: RefCell::new(None),
             waiting: RefCell::new(Default::default()),
             ring: Cell::new(None),
+            ring_was: Cell::new(None),
             ring_list: Cell::new(None),
             tip: Cell::new(None),
             tip_shown: Cell::new(false),
             tip_last: Cell::new(None),
             missed: Cell::new(0),
+            asleep: Cell::new(false),
         });
         // (a program run as administrator hears it too)
         let _ = ChangeWindowMessageFilterEx(hwnd, taskbar_created(), MSGFLT_ALLOW, None);
@@ -1793,11 +1901,13 @@ pub(crate) mod tests {
                 hook: RefCell::new(None),
                 waiting: RefCell::new(Default::default()),
                 ring: Cell::new(None),
+                ring_was: Cell::new(None),
                 ring_list: Cell::new(None),
                 tip: Cell::new(None),
                 tip_shown: Cell::new(false),
                 tip_last: Cell::new(None),
                 missed: Cell::new(0),
+                asleep: Cell::new(false),
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
             WINDOWS.with(|n| n.set(n.get() + 1));
@@ -1908,6 +2018,28 @@ pub(crate) mod tests {
         assert!(gone(hwnd));
         assert_eq!(ran.load(Ordering::SeqCst), 0, "the window was gone before the application was free");
         assert_eq!(dropped.load(Ordering::SeqCst), 1, "the task was freed");
+    }
+
+    /// What a second launch hands over (a file, an order) while the application is busy is not lost: it takes it right after.
+    #[test]
+    fn a_text_handed_over_to_a_busy_application_waits_for_it() {
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let g = got.clone();
+        let (hwnd, _) = hidden(move |ev, cx| match ev {
+            Event::Timer(1) => {
+                assert!(cx.window.send_text("busy"));
+                g.borrow_mut().push("end of the event".to_string());
+            }
+            Event::Opened(text) => g.borrow_mut().push(text.clone()),
+            _ => {}
+        });
+        Window { hwnd }.send_text("free");
+        unsafe { SendMessageW(hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0))) };
+        pump(1000, || got.borrow().len() == 3);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!(*got.borrow(), ["free", "end of the event", "busy"]);
     }
 
     /// Finding 2: a key that opens a dialog (after the event) during which the window is closed: nothing is written
@@ -2071,6 +2203,32 @@ pub(crate) mod tests {
         }
         assert!(missed > 0 && armed, "another image was not asked for");
         assert!(after == 0 && drawn, "never drawn again");
+    }
+
+    /// A window that is put away gives its surface back; it is drawn again when it returns.
+    #[test]
+    fn a_window_put_away_gives_its_surface_back() {
+        let (hwnd, _) = hidden(|_, _| {});
+        let st = state(hwnd).unwrap();
+        let has = || st.canvas.borrow().has_surface();
+        // (a few images: another test may be having Windows refuse the surfaces)
+        let draw = || {
+            for _ in 0..20 {
+                unsafe { SendMessageW(hwnd, WM_PAINT, None, None) };
+            }
+        };
+        draw();
+        let before = has();
+        Window { hwnd }.rest();
+        unsafe { SendMessageW(hwnd, WM_SIZE, None, None) };
+        let away = has();
+        unsafe { SendMessageW(hwnd, WM_SHOWWINDOW, Some(WPARAM(1)), None) };
+        draw();
+        let back = has() && !st.asleep.get();
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!((before, away, back), (true, false, true));
     }
 
     /// The end of the session and a new taskbar reach the application; a cancelled sign out does not.

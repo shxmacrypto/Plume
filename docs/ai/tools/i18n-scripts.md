@@ -14,7 +14,7 @@ Never open the translation files whole (`tools/i18n/<code>/*.json`, about 2 mill
 | `check.py <code> [app]` | reports what is missing or wrong in one language |
 | `generate.py` | writes every generated table |
 | `README.md` | short human guide |
-| `en/<app>.json` | the source texts with their ids: 25 files from these scripts (apps, `suite-pages`, `web`, `web-native`, `mail-words`, `setup`) plus `site.json`, written by the website's extractor |
+| `en/<app>.json` | the source texts with their ids: 27 files from these scripts (apps, `suite-pages`, `web`, `web-native`, `mail-words`, `setup`) plus `site.json`, written by the website's extractor |
 | `<code>/<app>.json` | translations, `{"<id>": "text"}` |
 
 ## `en/<app>.json` formats

@@ -1,7 +1,7 @@
 # launcher (installer): command line, exit codes, environment
 Read this when you run `PlumeSetup.exe` from another program (Plume Suite, Plume Web, plume-update, winget, a test) or add a switch.
 
-Program `PlumeSetup.exe` (crate `plume-launcher` in `launcher/`, `[[bin]] name = "PlumeSetup"`), Windows subsystem (no console). This is the **installer**, not the Plume Launcher app (`apps/launcher`, `plume-launcher.exe`).
+Program `PlumeSetup.exe` (crate `plume-launcher` in `launcher/`, `[[bin]] name = "PlumeSetup"`), Windows subsystem (no console; only its test program has one, [why](tests.md)). This is the **installer**, not the Plume Launcher app (`apps/launcher`, `plume-launcher.exe`).
 
 ## Switches (`main` in `src/main.rs`)
 
@@ -18,7 +18,7 @@ Arguments are lower-cased first. Checked in this order; the first match wins.
 | `--update <app>…` | the suite and these apps only, if installed (`update_keys`) | none |
 | (nothing), `--quiet`, `/s`, `--no-desktop` | first install or update of everything installed, then opens Plume Suite | the questions and the result ([features.md](features.md)); nothing at all when silent |
 
-`<app>` is a key of `ONES` or `web`: `fex viewer music drop launcher passwords media task clean backup clipboard pdf calendar convert notepad cut create boost snap mail`, plus `web`. Names after `--update` or `--repair` are read until the next argument starting with `-` or `/`. `--repair` also accepts `suite` and `font`.
+`<app>` is a key of `ONES` or `web`: `fex viewer music drop launcher passwords media task clean backup clipboard pdf calendar convert notepad cut create boost snap replay mail`, plus `web`. Names after `--update` or `--repair` are read until the next argument starting with `-` or `/`. `--repair` also accepts `suite` and `font`.
 
 An app this build does not carry (Plume Mail with `PLUME_WITH_MAIL=0`) is refused by `--install` and `--repair` (`App::parse` returns None unless the raw command line contains `--uninstall`), skipped silently by `--update <app>`, but can still be uninstalled.
 

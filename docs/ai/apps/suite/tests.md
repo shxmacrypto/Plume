@@ -24,13 +24,13 @@ Read this when you run or add tests of Plume Suite.
 | feather: when it shows, timeline, smoothness, halo, blur area, placement | `splash.rs`; blur layers `splash_blur.rs` |
 | welcome: first launch rules | `welcome.rs` |
 | Appearance places and file | `pages/look_core.rs` |
-| Startup table, Plume Task's values, key parsing, settings formats of Launcher/Clipboard/Passwords, conflicts | `pages/autostart_core.rs` |
+| Startup table, Plume Task's values, key parsing, settings formats of Launcher/Clipboard/Passwords/Replay, conflicts; Replay's first key is nobody else's | `pages/autostart_core.rs` |
 | Repair: listing, PE versions and whole programs, classify, folder compare, previous installer, go back | `pages/repair_core.rs` |
 | Move: patterns, safe paths, save/open/restore/undo, hostile packs, passwords, manifest cap on saving, an app opened during a restore | `pages/moving_core.rs` (`a_save_too_large_to_open_again_is_refused`, `an_app_opened_during_the_unpacking_stops_the_restore_before_anything_moves`, …) |
 | Today: judging lines, order, args | `pages/today_core.rs`, `pages/today.rs` |
 | Report: scrub, body, relay address rules | `report.rs` |
 | Result of an update; a cut one; a second try | `outcome.rs` |
-| Automatic updates: which version; weekly copy: secrets, making and putting back | `auto_update.rs`, `weekly.rs` |
+| Automatic updates: which version; weekly copy: secrets go, keyboard shortcuts stay, making and putting back | `auto_update.rs`, `weekly.rs` |
 | A choices file that cannot be read is never written over | `state.rs` |
 
 ## End-to-end (Python, Windows)
@@ -48,7 +48,7 @@ Build first: `cargo build --profile fast -p plume-suite --features test-hook`.
   copy of the hub (which refuses `--install-tools`, the command it gives to its apps, for that reason).
 - `python apps/suite/tests/test_setup.py <PlumeSetup.exe built with test programs>`: installer and hub in a sandbox
   (own LOCALAPPDATA/APPDATA, `PLUME_SETUP_SANDBOX` for install steps, `PLUME_SUITE_TEST_KEY` for registration),
-  steps: fresh install, apps one by one, update, removal, the window driving the installer, registration, an update
+  steps (its `NEW` and `COUNT` name and count the apps): fresh install, apps one by one, update, removal, the window driving the installer, registration, an update
   from a local "GitHub", uninstall. Ports 47862, 47863. Output in `target/suite-test`.
 
 - `python apps/suite/tests/test_update_chain.py <published 1.9.0 PlumeSetup.exe> <PlumeSetup.exe> <newer one> [pictures]`:

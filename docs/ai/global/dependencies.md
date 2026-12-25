@@ -2,7 +2,7 @@
 
 Read this before adding, removing or updating a crate, when you need to know why an app pulls a crate, or what the copies in `vendor/` change.
 
-Versions below are the ones locked in `Cargo.lock` (482 packages in all, mostly transitive); the installer has its own `launcher/Cargo.lock`. Licences are from each crate's `Cargo.toml` `license` field.
+Versions below are the ones locked in `Cargo.lock` (484 packages in all, mostly transitive); the installer has its own `launcher/Cargo.lock`. Licences are from each crate's `Cargo.toml` `license` field.
 
 ## Shared by almost everything
 
@@ -10,7 +10,7 @@ Versions below are the ones locked in `Cargo.lock` (482 packages in all, mostly 
 |---|---|---|---|
 | `windows` 0.61.3 | MIT OR Apache-2.0 | every package except the installer | Win32, COM, Direct2D, DirectWrite, WIC, Media Foundation... each package lists the API features it needs |
 | `windows-numerics` 0.2.0 | MIT OR Apache-2.0 | `plume-ui` and most native apps | `Matrix3x2`, `Vector2` for Direct2D |
-| `windows-core` 0.61.2 | MIT OR Apache-2.0 | fex, media, music | COM interface implementation |
+| `windows-core` 0.61.2 | MIT OR Apache-2.0 | `plume-ui`, fex, media, music, pdf, replay | COM interface implementation |
 | `serde_json` 1.0.154 | MIT OR Apache-2.0 | every app, `plume-ui`, `plume-update`, `mail-core` | settings, `today.json`, `apps.json`, test sockets |
 | `serde` 1.0.229 (`derive`) | MIT OR Apache-2.0 | most apps | settings structs |
 | `sha2` 0.10.9 | MIT OR Apache-2.0 | `plume-update`, `mail-core`, suite, web, backup, clean, music, passwords, viewer | SHA-256: installer and tool downloads, backups, duplicate finder, PKCE, proofs |
@@ -38,6 +38,7 @@ Versions below are the ones locked in `Cargo.lock` (482 packages in all, mostly 
 | backup | `sha2` | file hashes (`engine.rs`) |
 | clean | `sha2` | duplicate finder (`dupes.rs`) |
 | boost, calendar, clipboard, snap, task | only `windows`, `serde`, `serde_json`, `windows-numerics` | |
+| replay | the same, `windows-core`, `windows-future` 0.2.1 (MIT OR Apache-2.0) | `windows-core`: COM interfaces (sound of one program, a file read by Media Foundation); `windows-future`: the answer Windows gives later when asked for a capture without its yellow border |
 | installer (`launcher`) | `lzma-rust2` 0.25.0 (Apache-2.0, `std`, `optimization`; `encoder` for build and tests) | LZMA payload, packed by `launcher/build.rs` |
 
 Internal crates: `plume-ui` (`docs/ai/crates/plume-ui/README.md`), `plume-update` (no third-party crate but `sha2`), `plume-defaults` (only `windows`), `fex-core`, `mail-core`.
@@ -46,7 +47,7 @@ Internal crates: `plume-ui` (`docs/ai/crates/plume-ui/README.md`), `plume-update
 
 | Copy | Upstream | Change (from its `PLUME.md`) |
 |---|---|---|
-| `vendor/wry` | wry 0.53.5 | 4 changes: `with_profile_name()` sets the WebView2 profile name (containers); IPC from `file:///`, `about:`, `data:` pages no longer panics (`attach_ipc_handler`, address rewritten to `file://localhost/...` or `<scheme>://unparsed/`); `NewWindowFeatures::user_initiated` exposes `IsUserInitiated` (popup blocking); the main-thread dispatcher is also attached when a new-window handler exists (`window.open` no longer hangs). Excluded from the workspace, `cargo fmt` and `clippy` |
+| `vendor/wry` | wry 0.53.5 | 5 changes: `with_profile_name()` sets the WebView2 profile name (containers); IPC from `file:///`, `about:`, `data:` pages no longer panics (`attach_ipc_handler`, address rewritten to `file://localhost/...` or `<scheme>://unparsed/`); `NewWindowFeatures::user_initiated` exposes `IsUserInitiated` (popup blocking); the main-thread dispatcher is also attached when a new-window handler exists (`window.open` no longer hangs); every wait for an answer of WebView2 has an end (`wait_for_answer`). Excluded from the workspace, `cargo fmt` and `clippy` |
 | `vendor/lazy_static` | lazy_static 1.5.1 | the value is boxed on the heap; the static keeps a pointer. Symphonia's tables no longer sit in `.data`: plume-music exe 0.57 MB smaller (measured) |
 | `vendor/rubato` | rubato 0.16.2 | `realfft` without default features: no AVX/SSE/NEON variants of rustfft (0.5 MB); about twice the CPU time for resampling, still under 0.2 % of real time (measured 2026-12-03) |
 
@@ -55,13 +56,8 @@ To update one: copy the new upstream version into the folder and re-apply the bl
 ## Adding a dependency: checklist
 
 1. Licence: `AGENTS.md`: no code copied from GPL or AGPL projects; a library under MPL-2.0 used unmodified is accepted (`symphonia` in Plume Music). Prefer MIT, Apache-2.0, BSD, Zlib, ISC.
-2. Weight: the installer is about 11.7 MB; use `default-features = false` and list features; check the exe size before and after (the website's **tools/sizes.py** reads `dist\apps.json`).
+2. Weight: the installer is 12.9 MB at 2.2.0; use `default-features = false` and list features; check the exe size before and after (the website's **tools/sizes.py** reads `dist\apps.json`).
 3. No C compilation: the documented toolchain is Rust GNU plus binutils only (no gcc; `tools/icon_res.rs` even fakes the preprocessor), and comments in `Cargo.toml` files prefer pure Rust crates (`lopdf`, `zip`, `sevenz-rust2`).
 4. Network: a crate that goes online must not do so on its own; every address is listed in the app README and the website.
 5. The apps that get the new crate need a version bump; `tools/versions.py check` lists them as a notice when only `Cargo.lock` moved.
 6. Credit it in the README "Credits" if it is a notable part.
-
-## Disagreements found
-
-- `README.md` (Build from source) says `vendor/wry` has two small changes; `vendor/wry/PLUME.md` lists four.
-- `README.md` "Project layout" mentions only `vendor/wry/`; `vendor/lazy_static` and `vendor/rubato` also exist and are patched in.

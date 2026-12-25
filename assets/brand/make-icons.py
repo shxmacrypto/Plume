@@ -30,6 +30,7 @@ LOGOS = {
     "plume-calendar": os.path.join(HERE, "plume-calendar.svg"),
     "plume-convert": os.path.join(HERE, "plume-convert.svg"),
     "plume-snap": os.path.join(HERE, "plume-snap.svg"),
+    "plume-replay": os.path.join(HERE, "plume-replay.svg"),
 }
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 BIG = 1024

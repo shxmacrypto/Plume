@@ -29,7 +29,7 @@ A second launch sends its arguments (joined by spaces) to the open window (`Wind
 | `PlumeSetup-<v>.exe --update` (version before) | `repair_core::go_back` | yes |
 | `<app>.exe --register-defaults` | `Hub::set_default` | yes |
 | `<app>.exe --install-tools --check` / `--install-tools --hub` | `src/tools.rs` | yes; stdout lines |
-| `<app>.exe` [`--background` / `--hotkey`] | Open, stale restart, Today, Startup page (`--settings` for Launcher) | no |
+| `<app>.exe` [`--background` / `--hotkey`] | Open, stale restart, Today, Startup page (`--settings` for Launcher, Snap, Replay) | no |
 | `<install>\plume-suite.exe [--updated]` | `apps::relaunch`, after the window is destroyed (update / go back) | no |
 
 All run from the install folder; installer and tools commands with `CREATE_NO_WINDOW`. Links open with
@@ -76,6 +76,7 @@ Feature `test-hook` (`plume-ui/test-hook`): the test hook; never in a published 
 ## Test hook (`src/test_hook.rs`, feature `test-hook`)
 
 Listens on `127.0.0.1:<PLUME_SUITE_TEST_PORT>`, JSON commands, one answer each. Commands: `state`, `click` (by `Id`
-name), `hits`, `refresh`, `update`, `key`, `hover`, `wheel`, `drag`, `resize`, `close`, `reveal`, `tab`, `page`,
+name), `hits`, `refresh`, `update`, `key`, `hover`, `wheel`, `drag`, `resize`, `shot`, `close`, `reveal`, `tab`, `page`,
 `act`, `card`, `welcome`, `report`, `app-update`, `versions`, `stale`, `press`, `move`, `release`, `window`, `video`,
-`tools` (full list with arguments at the top of the file).
+`tools` (full list with arguments at the top of the file). `shot` writes a `.bmp` of the window as it draws itself, so it also
+works on a Windows desktop that nobody sees, where `PrintWindow` gives a white picture.

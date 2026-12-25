@@ -12,7 +12,7 @@ Read this when you build anything: one app for a test, the whole installer, a pr
 
 ## Workspace (`Cargo.toml` at the root)
 
-- `members`: the 22 apps (`apps/web` package `plume`, every other `apps/<key>` package `plume-<key>`) and the crates `fex-core`, `mail-core`, `plume-ui`, `plume-update`, `plume-defaults`.
+- `members`: the 23 programs (`apps/web` package `plume`, every other `apps/<key>` package `plume-<key>`) and the crates `fex-core`, `mail-core`, `plume-ui`, `plume-update`, `plume-defaults`.
 - `default-members = ["apps/web"]`: a bare `cargo build` builds only the browser. Always pass `-p <package>`.
 - `exclude = ["launcher", "vendor/wry"]`: the installer has its own `launcher/Cargo.lock` and is built with `--manifest-path launcher\Cargo.toml`.
 - `[workspace.package] version`: Plume Suite's version (the release tag); `release.ps1` writes it. Each app has its own `version` (`docs/ai/global/versions.md`).
@@ -25,7 +25,7 @@ Read this when you build anything: one app for a test, the whole installer, a pr
 | `release` | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` | published programs (size first) |
 | `release`, packages `fex-core` and `plume-fex` | `opt-level = 3`; `plume-fex` repeats `strip = true` (without it cargo keeps 0.6 MB of FEx symbols, says the comment) | FEx listing, sort and search speed |
 | `fast` | inherits `release`, `opt-level = 2`, `lto = false`, `codegen-units = 16`, `strip = false` | quick builds for tests: `cargo build --profile fast -p plume-<app> --features test-hook`, output in `target\fast\` |
-| `dev` (debug) | default | `cargo test`; a debug build shows a console (`#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` in each `main.rs`) |
+| `dev` (debug) | default | `cargo test`; a debug build shows a console (`#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` in each `main.rs`; Plume Replay has one in `test-hook` builds too) |
 
 `panic = "abort"` in release: a panic ends the program at once, no unwinding.
 
@@ -71,10 +71,10 @@ The installer's `launcher/build.rs` sets `CARGO_PKG_VERSION` to the workspace ve
 5. `python tools\versions.py plan` → JSON list `{key, package, exe, version, stored}`. Prints each app "published file <path>" (packed from the store) or "built".
 6. `cargo build --release -p plume-suite -p <every app not stored>` (through `cmd /c` so stderr progress does not stop PowerShell).
 7. For each app, `PLUME_<KEY>_EXE` (Plume Web: `PLUME_CORE_EXE`) = the stored file or `target\release\<exe>`; `PLUME_SUITE_EXE`; `PLUME_LOADER_DLL` = the last `WebView2Loader.dll` found under `%USERPROFILE%\.cargo\registry\src\*\webview2-com-sys-*\x64\`. With `PLUME_WITH_MAIL=0`, `PLUME_MAIL_EXE` is removed.
-8. `cargo build --release --manifest-path launcher\Cargo.toml`: `launcher/build.rs` compresses `plume-suite.exe`, `InterVariable.ttf`, `InterVariable-OFL.txt`, `plume.exe`, `WebView2Loader.dll`, then the apps in the order of its list (mail last), and records each exe's version.
+8. `cargo build --release --manifest-path launcher\Cargo.toml`: `launcher/build.rs` compresses `plume-suite.exe`, `InterVariable.ttf`, `InterVariable-OFL.txt`, `plume.exe`, `WebView2Loader.dll`, then the apps in the order of its list (`fex` first, `replay`, then `mail` last), and records each exe's version.
 9. Empties `dist\` (files only), copies `launcher\target\release\PlumeSetup.exe` to `dist\PlumeSetup.exe`, writes `dist\PlumeSetup.exe.sha256` (`<hex>  PlumeSetup.exe`, lower case, LF).
 10. `python tools\versions.py apps-json dist\apps.json --exe key=path ...` (checks each program's version information against its `Cargo.toml`).
-11. Prints the path, the workspace version and the size in KB.
+11. Prints the path, the workspace version and the size in KB (2.2.0, with 21 apps: 13,206 KB, 12.9 MB).
 
 Outputs: `dist\PlumeSetup.exe`, `dist\PlumeSetup.exe.sha256`, `dist\apps.json`. Never put a sub-folder in `dist` (`tools/winget.ps1` comment: it breaks `build.ps1`, which only removes files).
 

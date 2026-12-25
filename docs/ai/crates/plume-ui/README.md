@@ -2,7 +2,7 @@
 
 Read this first for anything about the native interface kit shared by every Plume app: what it is, where each thing is, which file of this folder to open.
 
-Crate `plume-ui` (`crates/plume-ui`), library, MIT, version of the workspace. Used by all 22 app packages. Win32 + Direct2D + DirectWrite + WIC, no other UI framework. Window class `PlumeWindow`. Everything runs on the app's UI thread; other threads give work back through `Sender` (`WM_APP + 1`). The app implements `Handler` (paint the whole window from its state, receive `Event`s, say what is under the pointer with `area`). Optional feature `test-hook`.
+Crate `plume-ui` (`crates/plume-ui`), library, MIT, version of the workspace. Used by all 23 app packages. Win32 + Direct2D + DirectWrite + WIC, no other UI framework. Window class `PlumeWindow`. Everything runs on the app's UI thread; other threads give work back through `Sender` (`WM_APP + 1`). The app implements `Handler` (paint the whole window from its state, receive `Event`s, say what is under the pointer with `area`). Optional feature `test-hook`.
 
 ## To change X, open Y
 
@@ -20,6 +20,7 @@ Crate `plume-ui` (`crates/plume-ui`), library, MIT, version of the workspace. Us
 | keeping the PC (or the screen) awake during long work | `src/awake.rs` (`pc`, `screen`) | `recipes.md` |
 | bringing a decoded picture to sRGB (Display P3, Adobe RGB, CMYK); how much is left to turn a photo | `src/colour.rs` (`to_srgb`, `turn`) | its comments; used by Create, Convert and Cut |
 | features, environment variables, window messages | `Cargo.toml`, the modules above | `interfaces.md` |
+| a window that waits hidden near the clock, and its memory | `src/window.rs` (`create_hidden`, `Window::rest`), `src/canvas.rs` (`Canvas::rest`) | `recipes.md` |
 | a new app window, a button, a timer, a thread, a dialog | | `recipes.md` |
 | what is tested | | `tests.md` |
 | invariants, quirks, mistakes | | `traps.md` |

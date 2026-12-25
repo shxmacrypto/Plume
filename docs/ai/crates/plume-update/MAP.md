@@ -6,9 +6,9 @@ Paths start at `crates/plume-update/`. Reading everything would cost about 40.3k
 | File | Lines | Tokens | Items | What it says about itself |
 |---|---:|---:|---:|---|
 | `Cargo.toml` | 15 | 128 | 0 |  |
-| `src/catalog.rs` | 316 | 4.1k | 14 | `apps.json`, published next to PlumeSetup.exe since 2.0.0 (build.ps1 writes it, release.ps1 uploads it): the suite's version and, for each app, its own version and its pr… |
+| `src/catalog.rs` | 317 | 4.1k | 14 | `apps.json`, published next to PlumeSetup.exe since 2.0.0 (build.ps1 writes it, release.ps1 uploads it): the suite's version and, for each app, its own version and its pr… |
 | `src/lib.rs` | 1350 | 16.8k | 72 | Mises à jour de la suite Plume : la dernière version publiée sur GitHub, le téléchargement de PlumeSetup.exe et la vérification de son empreinte SHA-256. |
 | `src/place.rs` | 402 | 4.8k | 11 | Putting a program in the place of the installed one, so that whatever happens on the way (power cut, full disk, a file held by an antivirus) the folder always holds a wor… |
-| `src/startup.rs` | 111 | 1.4k | 7 | Who writes what to start with Windows: one table for the whole suite, read by Plume Suite (its Startup and shortcuts page), so that a start switched on there is the same… |
+| `src/startup.rs` | 112 | 1.4k | 7 | Who writes what to start with Windows: one table for the whole suite, read by Plume Suite (its Startup and shortcuts page), so that a start switched on there is the same… |
 | `src/tools.rs` | 467 | 4.9k | 36 | FFmpeg and yt-dlp, shared by Plume Music, Convert, Cut and Web in %LOCALAPPDATA%\Plume\tools: what those apps share about fetching them. |
 | `src/whatsnew.rs` | 664 | 8.1k | 34 | Ce qu'il y a de nouveau dans une version : le petit manifeste et les images rangés dans le dépôt, au tag de la version (`docs/whatsnew/<version>/`), et à défaut le texte… |

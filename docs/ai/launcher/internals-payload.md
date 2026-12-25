@@ -57,4 +57,4 @@ FIPS 180-4, written here so the installer gets no extra dependency. `hex(data)` 
 
 ## Size
 
-`build.ps1` prints the size; `AGENTS.md` quotes about 11.7 MB. Test `the_installer_carries_every_program` requires `BLOB` to be less than half the uncompressed total.
+`build.ps1` prints the size; 2.2.0: 12.9 MB. Test `the_installer_carries_every_program` requires `BLOB` to be less than half the uncompressed total.

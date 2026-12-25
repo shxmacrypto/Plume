@@ -67,7 +67,7 @@ check("--install fex", setup("--install", "fex", exe=CACHED) == 0 and there("plu
 check("--install web brings the browser and its WebView2 loader", setup("--install", "web", exe=CACHED) == 0 and there("plume.exe", "WebView2Loader.dll"), files())
 check("--install viewer", setup("--install", "viewer", exe=CACHED) == 0 and there("plume-viewer.exe"), files())
 check("--install music", setup("--install", "music", exe=CACHED) == 0 and there("plume-music.exe"), files())
-NEW = ['drop', 'launcher', 'passwords', 'media', 'task', 'clean', 'backup', 'clipboard', 'pdf', 'calendar', 'convert', 'notepad', 'cut', 'create', 'boost', 'snap']
+NEW = ['drop', 'launcher', 'passwords', 'media', 'task', 'clean', 'backup', 'clipboard', 'pdf', 'calendar', 'convert', 'notepad', 'cut', 'create', 'boost', 'snap', 'replay']
 for key in NEW:
     check("--install " + key, setup("--install", key, exe=CACHED) == 0 and there("plume-%s.exe" % key), files())
 # an app installs what it needs: Plume Boost keeps a copy of its settings with Plume Backup
@@ -143,7 +143,7 @@ def reg_value(key, name):
             return winreg.QueryValueEx(k, name)[0]
     except OSError:
         return None
-COUNT = 21
+COUNT = 22
 NONE = [False] * COUNT
 FEX_ONLY = [False, True] + [False] * (COUNT - 2)
 ui = Ui(UENV)

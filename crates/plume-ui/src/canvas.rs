@@ -203,15 +203,25 @@ impl Canvas {
         unsafe { self.rt().BeginDraw() };
     }
 
+    /// Gives back the surface and all that belongs to it. The next image makes them again.
+    pub(crate) fn rest(&mut self) {
+        self.rt = None;
+        self.brush = None;
+        self.bitmaps.clear();
+        self.glass = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_surface(&self) -> bool {
+        self.rt.is_some()
+    }
+
     /// Termine l'image. Faux si la carte graphique a perdu la surface : elle sera recréée à la prochaine image, que la
     /// fenêtre doit demander (celle-ci n'est pas à l'écran).
     pub fn end(&mut self) -> bool {
         let lost = self.rt.as_ref().is_some_and(|rt| unsafe { rt.EndDraw(None, None) }.is_err());
         if lost {
-            self.rt = None;
-            self.brush = None;
-            self.bitmaps.clear();
-            self.glass = None;
+            self.rest();
         }
         !lost
     }
@@ -482,7 +492,8 @@ impl Canvas {
     /// Symbole de la police d'icônes de Windows (boutons de fenêtre), centré dans `q`.
     pub fn glyph(&mut self, ch: char, q: Rect, col: Color) {
         let mut buf = [0u8; 4];
-        self.text(ch.encode_utf8(&mut buf), q, Font::Glyph, col, Align::Center);
+        // (a sign has no words: nothing to read aloud)
+        self.secret(|c| c.text(ch.encode_utf8(&mut buf), q, Font::Glyph, col, Align::Center));
     }
 
     /// Dessine l'image `key` dans `q`. `make` la fournit la première fois (None : image indisponible, rien n'est dessiné).
@@ -505,6 +516,42 @@ impl Canvas {
     /// Accès direct à la cible Direct2D, pour les dessins hors du commun.
     pub fn target(&mut self) -> windows::Win32::Graphics::Direct2D::ID2D1RenderTarget {
         self.rt().cast().expect("cible Direct2D")
+    }
+
+    /// What is drawn so far, read back from the graphics card: width, height, then the rows (blue, green, red, 255). For the
+    /// tests, which look at windows that no screen shows (Windows gives a white picture of those).
+    #[cfg(feature = "test-hook")]
+    pub fn picture(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        use windows::Win32::Graphics::Direct2D::{
+            D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_PROPERTIES1, D2D1_MAP_OPTIONS_READ, ID2D1DeviceContext,
+        };
+        let rt = self.target();
+        // SAFETY: Direct2D objects of this thread; the bitmap is read between Map and Unmap, `pitch` bytes per row
+        unsafe {
+            let _ = rt.Flush(None, None);
+            let size = rt.GetPixelSize();
+            let dc: ID2D1DeviceContext = rt.cast().ok()?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                ..Default::default()
+            };
+            let b = dc.CreateBitmap(size, None, 0, &props).ok()?;
+            b.CopyFromRenderTarget(None, &rt, None).ok()?;
+            let m = b.Map(D2D1_MAP_OPTIONS_READ).ok()?;
+            let row = size.width as usize * 4;
+            let mut px = vec![0u8; row * size.height as usize];
+            for (y, to) in px.chunks_exact_mut(row).enumerate() {
+                to.copy_from_slice(std::slice::from_raw_parts(m.bits.add(y * m.pitch as usize), row));
+            }
+            let _ = b.Unmap();
+            for q in px.as_chunks_mut::<4>().0 {
+                q[3] = 255;
+            }
+            Some((size.width, size.height, px))
+        }
     }
 }
 

@@ -46,7 +46,8 @@ APPS = {
     "web": ("web", "plume", "plume.exe"),
     **{k: (k, "plume-" + k, "plume-%s.exe" % k) for k in [
         "fex", "mail", "viewer", "music", "drop", "launcher", "passwords", "media", "task", "clean", "backup",
-        "clipboard", "pdf", "calendar", "convert", "notepad", "cut", "create", "boost", "snap"]},
+        "clipboard", "pdf", "calendar", "convert", "notepad", "cut", "create", "boost", "snap",
+        "replay"]},
 }
 VERSION_RE = re.compile(r"^\d{1,5}\.\d{1,5}\.\d{1,5}$")
 

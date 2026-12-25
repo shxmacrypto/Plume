@@ -331,6 +331,26 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [traps.md](apps/pdf/traps.md) (1.1k) apps/pdf: traps and invariants
 - [ui.md](apps/pdf/ui.md) (2.4k) apps/pdf: the window (layout, controls, shortcuts, dialogs)
 
+## apps/replay
+
+- [README.md](apps/replay/README.md) (803) replay: card
+- [MAP.md](apps/replay/MAP.md) (1.9k) apps/replay: files
+- [SYMBOLS.md](apps/replay/SYMBOLS.md) (40.3k) apps/replay: items, with their line
+- [architecture.md](apps/replay/architecture.md) (1.8k) replay: architecture
+- [data.md](apps/replay/data.md) (1.1k) replay: data
+- [features.md](apps/replay/features.md) (997) replay: features
+- [interfaces.md](apps/replay/interfaces.md) (2.3k) replay: interfaces
+- [internals-capture.md](apps/replay/internals-capture.md) (2.2k) replay: how the pictures are taken
+- [internals-encoder-and-ring.md](apps/replay/internals-encoder-and-ring.md) (1.1k) replay: encoder and memory
+- [internals-games.md](apps/replay/internals-games.md) (963) replay: which program is a game
+- [internals-mp4.md](apps/replay/internals-mp4.md) (726) replay: MP4 files
+- [internals-player.md](apps/replay/internals-player.md) (670) replay: player and small pictures
+- [internals-sound.md](apps/replay/internals-sound.md) (1.2k) replay: sound
+- [recipes.md](apps/replay/recipes.md) (973) replay: recipes
+- [tests.md](apps/replay/tests.md) (1.8k) replay: tests
+- [traps.md](apps/replay/traps.md) (2.3k) replay: traps
+- [ui.md](apps/replay/ui.md) (1.6k) replay: window, pages, keys
+
 ## apps/snap
 
 - [README.md](apps/snap/README.md) (708) snap: card
@@ -352,22 +372,22 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 - [README.md](apps/suite/README.md) (959) suite: card
 - [MAP.md](apps/suite/MAP.md) (2.1k) apps/suite: files
-- [SYMBOLS.md](apps/suite/SYMBOLS.md) (29.8k) apps/suite: items, with their line
+- [SYMBOLS.md](apps/suite/SYMBOLS.md) (29.9k) apps/suite: items, with their line
 - [architecture.md](apps/suite/architecture.md) (1.5k) suite: architecture
 - [data.md](apps/suite/data.md) (1.3k) suite: files, folders, registry
 - [features.md](apps/suite/features.md) (1.5k) suite: features
-- [interfaces.md](apps/suite/interfaces.md) (1.5k) suite: command line, programs started, addresses, environment, test hook
+- [interfaces.md](apps/suite/interfaces.md) (1.6k) suite: command line, programs started, addresses, environment, test hook
 - [internals-app-table.md](apps/suite/internals-app-table.md) (1.5k) suite: the app table, folders and Windows registration
-- [internals-install-and-update.md](apps/suite/internals-install-and-update.md) (1.9k) suite: installing, removing, updating everything, restarting stale apps
-- [internals-moving.md](apps/suite/internals-moving.md) (2.2k) suite: Move to another PC (`.plumepack` save, restore, undo)
+- [internals-install-and-update.md](apps/suite/internals-install-and-update.md) (2.0k) suite: installing, removing, updating everything, restarting stale apps
+- [internals-moving.md](apps/suite/internals-moving.md) (2.3k) suite: Move to another PC (`.plumepack` save, restore, undo)
 - [internals-repair.md](apps/suite/internals-repair.md) (1.4k) suite: Repair, the kept installer and going back a version
 - [internals-settings.md](apps/suite/internals-settings.md) (1.1k) suite: settings shared with every app (language, theme, accent, size, glass), Appearance and the welcome screen
 - [internals-splash.md](apps/suite/internals-splash.md) (1.7k) suite: the feather at start (transparent window, halo, host backdrop blur)
-- [internals-startup.md](apps/suite/internals-startup.md) (1.8k) suite: start with Windows (`--startup`, the Run key, Startup and shortcuts page)
+- [internals-startup.md](apps/suite/internals-startup.md) (1.9k) suite: start with Windows (`--startup`, the Run key, Startup and shortcuts page)
 - [internals-tools.md](apps/suite/internals-tools.md) (866) suite: fetching FFmpeg and yt-dlp after an install
 - [internals-versions.md](apps/suite/internals-versions.md) (1.0k) suite: each app's own version and updating one app
 - [internals-whatsnew.md](apps/suite/internals-whatsnew.md) (1.7k) suite: the what's new screen, its pictures, "What you missed" and the video
-- [recipes.md](apps/suite/recipes.md) (989) suite: recipes
+- [recipes.md](apps/suite/recipes.md) (1.1k) suite: recipes
 - [tests.md](apps/suite/tests.md) (1.4k) suite: tests
 - [traps.md](apps/suite/traps.md) (1.6k) suite: traps, invariants and why
 - [ui.md](apps/suite/ui.md) (1.2k) suite: interface
@@ -484,21 +504,21 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 ## crates/plume-ui
 
-- [README.md](crates/plume-ui/README.md) (986) plume-ui: card
+- [README.md](crates/plume-ui/README.md) (1.0k) plume-ui: card
 - [MAP.md](crates/plume-ui/MAP.md) (1.1k) crates/plume-ui: files
-- [SYMBOLS.md](crates/plume-ui/SYMBOLS.md) (17.1k) crates/plume-ui: items, with their line
-- [api-drawing.md](crates/plume-ui/api-drawing.md) (2.0k) plume-ui: drawing API (Canvas, text, fonts, icons, geometry)
+- [SYMBOLS.md](crates/plume-ui/SYMBOLS.md) (17.8k) crates/plume-ui: items, with their line
+- [api-drawing.md](crates/plume-ui/api-drawing.md) (2.1k) plume-ui: drawing API (Canvas, text, fonts, icons, geometry)
 - [api-edit.md](crates/plume-ui/api-edit.md) (1.5k) plume-ui: the text field (EDIT control)
-- [api-look.md](crates/plume-ui/api-look.md) (2.0k) plume-ui: theme, look, interface size and language
-- [api-window.md](crates/plume-ui/api-window.md) (2.1k) plume-ui: window API (Handler, Cx, Window, Options)
-- [architecture.md](crates/plume-ui/architecture.md) (2.8k) plume-ui: window and event model
+- [api-look.md](crates/plume-ui/api-look.md) (2.2k) plume-ui: theme, look, interface size and language
+- [api-window.md](crates/plume-ui/api-window.md) (2.4k) plume-ui: window API (Handler, Cx, Window, Options)
+- [architecture.md](crates/plume-ui/architecture.md) (3.0k) plume-ui: window and event model
 - [data.md](crates/plume-ui/data.md) (1.8k) plume-ui: files, registry, Today contract and system helpers
 - [interfaces.md](crates/plume-ui/interfaces.md) (877) plume-ui: features, environment variables, window messages
 - [internals-glass.md](crates/plume-ui/internals-glass.md) (2.1k) plume-ui: liquid glass and shared glass
-- [parts.md](crates/plume-ui/parts.md) (1.3k) plume-ui: the shared controls (`parts`), keyboard, tooltips, screen readers
-- [recipes.md](crates/plume-ui/recipes.md) (1.8k) plume-ui: recipes (a minimal app, usual changes)
-- [tests.md](crates/plume-ui/tests.md) (1.2k) plume-ui: tests
-- [traps.md](crates/plume-ui/traps.md) (1.6k) plume-ui: traps and common mistakes
+- [parts.md](crates/plume-ui/parts.md) (1.7k) plume-ui: the shared controls (`parts`), keyboard, tooltips, screen readers
+- [recipes.md](crates/plume-ui/recipes.md) (2.1k) plume-ui: recipes (a minimal app, usual changes)
+- [tests.md](crates/plume-ui/tests.md) (1.4k) plume-ui: tests
+- [traps.md](crates/plume-ui/traps.md) (1.8k) plume-ui: traps and common mistakes
 
 ## crates/plume-update
 
@@ -506,9 +526,9 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [MAP.md](crates/plume-update/MAP.md) (400) crates/plume-update: files
 - [SYMBOLS.md](crates/plume-update/SYMBOLS.md) (5.0k) crates/plume-update: items, with their line
 - [interfaces.md](crates/plume-update/interfaces.md) (1.2k) plume-update: public API, addresses, environment variables
-- [internals-catalog.md](crates/plume-update/internals-catalog.md) (714) plume-update: `apps.json`, each app's version in a release
+- [internals-catalog.md](crates/plume-update/internals-catalog.md) (716) plume-update: `apps.json`, each app's version in a release
 - [internals-download-and-hash.md](crates/plume-update/internals-download-and-hash.md) (2.2k) plume-update: finding a release, downloading the installer, checking its SHA-256
-- [internals-own-version.md](crates/plume-update/internals-own-version.md) (928) plume-update: versions (suite, own program, any program file) and the start-up table
+- [internals-own-version.md](crates/plume-update/internals-own-version.md) (937) plume-update: versions (suite, own program, any program file) and the start-up table
 - [internals-tools.md](crates/plume-update/internals-tools.md) (1.1k) plume-update: FFmpeg and yt-dlp, the shared lock and `--install-tools`
 - [internals-whatsnew-fetch.md](crates/plume-update/internals-whatsnew-fetch.md) (965) plume-update: fetching what is new (manifest, pictures, notes, video)
 - [tests.md](crates/plume-update/tests.md) (822) plume-update: tests
@@ -516,20 +536,20 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 ## global
 
-- [ENV.md](global/ENV.md) (6.6k) global: environment variables
+- [ENV.md](global/ENV.md) (7.7k) global: environment variables
 - [HOSTS.md](global/HOSTS.md) (1.4k) global: web addresses
-- [architecture.md](global/architecture.md) (1.4k) global: how the parts fit together
-- [assets.md](global/assets.md) (961) global: the assets/ folder (logos, icons, font)
+- [architecture.md](global/architecture.md) (1.5k) global: how the parts fit together
+- [assets.md](global/assets.md) (931) global: the assets/ folder (logos, icons, font)
 - [build.md](global/build.md) (2.3k) global: building (build.ps1, profiles, features, icons and version resources)
 - [conventions.md](global/conventions.md) (1.7k) global: code style and conventions actually used
 - [dependencies.md](global/dependencies.md) (2.0k) global: third-party dependencies, vendored crates, licences
-- [glossary.md](global/glossary.md) (1.4k) global: glossary (the project's own words)
+- [glossary.md](global/glossary.md) (1.6k) global: glossary (the project's own words)
 - [i18n.md](global/i18n.md) (1.9k) global: translations (11 languages)
-- [new-app.md](global/new-app.md) (1.7k) global: adding a 22nd app (every place to touch)
+- [new-app.md](global/new-app.md) (2.1k) global: adding an app (every place to touch)
 - [release.md](global/release.md) (1.7k) global: releasing a version (release.ps1, what goes where)
-- [security.md](global/security.md) (1.2k) global: security and data-safety rules
-- [shared-state.md](global/shared-state.md) (1.0k) global: what the apps share (files, registry, messages)
-- [testing.md](global/testing.md) (1.5k) global: tests (kinds, the test hook, how to run each)
+- [security.md](global/security.md) (1.7k) global: security and data-safety rules
+- [shared-state.md](global/shared-state.md) (1.1k) global: what the apps share (files, registry, messages)
+- [testing.md](global/testing.md) (1.9k) global: tests (kinds, the test hook, how to run each)
 - [versions.md](global/versions.md) (1.8k) global: versions (one per app, apps.json, the store of published programs)
 - [website.md](global/website.md) (2.2k) global: the website (the PlumeSite repository)
 - [whatsnew.md](global/whatsnew.md) (1.1k) global: the "what's new" screen (docs/whatsnew)
@@ -544,15 +564,15 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [features.md](launcher/features.md) (1.6k) launcher (installer): features and messages
 - [interfaces.md](launcher/interfaces.md) (1.8k) launcher (installer): command line, exit codes, environment
 - [internals-payload.md](launcher/internals-payload.md) (1.4k) launcher (installer): the payload (compression, table, versions, hashes)
-- [internals-uninstall.md](launcher/internals-uninstall.md) (2.6k) launcher (installer): uninstall, and what each app is asked to undo
-- [recipes.md](launcher/recipes.md) (768) launcher (installer): recipes
-- [tests.md](launcher/tests.md) (1.6k) launcher (installer): tests
+- [internals-uninstall.md](launcher/internals-uninstall.md) (2.7k) launcher (installer): uninstall, and what each app is asked to undo
+- [recipes.md](launcher/recipes.md) (813) launcher (installer): recipes
+- [tests.md](launcher/tests.md) (1.7k) launcher (installer): tests
 - [traps.md](launcher/traps.md) (1.4k) launcher (installer): traps and invariants
 
 ## tools
 
 - [README.md](tools/README.md) (896) tools: card
-- [MAP.md](tools/MAP.md) (1.2k) tools: files
+- [MAP.md](tools/MAP.md) (1.3k) tools: files
 - [SYMBOLS.md](tools/SYMBOLS.md) (991) tools: items, with their line
 - [ai-docs.md](tools/ai-docs.md) (1.0k) tools: ai_docs.py (maps and checks of docs/ai)
 - [i18n-scripts.md](tools/i18n-scripts.md) (1.4k) tools: the translation scripts (tools/i18n)

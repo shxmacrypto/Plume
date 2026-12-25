@@ -28,6 +28,17 @@ Read this before code that receives anything from outside (web page, network, fi
 9. **Text from the network** is cleaned before it is shown (control characters, length) and never becomes a path, a link or a command without a check.
 10. **Mail**: HTML is turned into text; nothing is loaded or run. Programs attached are saved with the mark of the internet.
 
+## Looking at other programs (Plume Replay)
+
+Plume Replay films the window of a game. Games are watched by programs that hunt cheats, so a game is never touched. Keep it so:
+
+- **Nothing goes into another program**: no code, no hook, no reading of its memory. Its process is opened only to know its file's name and to wait for its end (`PROCESS_QUERY_LIMITED_INFORMATION`, `PROCESS_SYNCHRONIZE`). Windows tells which window is in front from outside (`SetWinEventHook` with `WINEVENT_OUTOFCONTEXT`). Code: `apps/replay/src/games.rs`.
+- **Pictures come from Windows**: Windows.Graphics.Capture (the game's window alone), or Desktop Duplication (a screen, of which only the game's part is kept, and only while the game is in front). A whole screen is kept only when the person switched that on (`screen`, off at first), and for the few seconds of the trial the person starts (`App::try_it`: a clip of five seconds of the screen the window is on). Code: `apps/replay/src/engine/grab.rs`, `apps/replay/src/ui/flow.rs`.
+- **No keyboard hook**: Windows is asked for one key (`RegisterHotKey`). When another program has that key, or when it is a button of the mouse, the state of that key (and of Ctrl, Shift, Alt and Win) is read, and only while a game (or the screen) is kept, 30 seconds more after a game closed, or while the app asks whether the program in front is a game. The other keys are looked at only in the settings and at the first start, while the person chooses the key there. Code: `apps/replay/src/keys.rs`, `apps/replay/src/ui/settings.rs`.
+- **The last moments stay in memory** until the person presses the key. The microphone is off at first.
+- **The lists of the game stores are files like any other** (`apps/replay/src/stores.rs`): read, never believed. They give a name and a folder, nothing is run from them.
+- **Nothing goes online**: the program has no address of its own. Its updates come with Plume Suite.
+
 ## Never lose the person's data
 
 - **Save**: write a temporary file beside, flush it to the disk (`sync_all`), then rename over the old one. On failure keep the old file, keep the "unsaved" state, and say it. Best example: `apps/notepad/src/store.rs`.

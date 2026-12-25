@@ -90,7 +90,18 @@ The glyph code points are the Segoe Fluent Icons / MDL2 ones Plume Boost uses (`
 ## A timer or animation
 
 - Periodic: `cx.timer(ID, Some(ms))`, handle `Event::Timer(ID)`, stop with `cx.timer(ID, None)`. Ids are per window; pick constants.
-- Animation: keep a start `Instant`, in `paint` compute progress and set `cx.animate = true` until it ends. No timer needed.
+- Animation: keep a start `Instant`, in `paint` compute progress and set `cx.animate = true` until it ends. No timer needed; do not count on one meanwhile (`traps.md`).
+
+## An app that waits near the clock
+
+Its window is hidden for hours: it should cost next to nothing. Measured on Plume Replay, on one PC: about 50 MB of private memory with its window open, 4 MB when it was started with `--background` and its window was never shown.
+
+- **Started with Windows** (`--background`): `window::create_hidden` instead of `window::create`, then `mark`, the hook and the icon as usual. The graphics card's driver is not loaded.
+- **Put away** (`WM_CLOSE` answered in a hook, see `architecture.md`): in `cx.after`, `ShowWindow(w.hwnd, SW_HIDE)`, then `w.rest()`. The surface and the pictures go, and nothing is drawn while it is hidden. The driver stays loaded: in the same measure the private memory stayed above 50 MB. The large saving is `create_hidden`'s alone.
+- **Shown again**: `ShowWindow(hwnd, SW_SHOW)` then `SetForegroundWindow`. The kit draws the window before it appears.
+- Also stop what the page started (timers, sounds, pictures in memory): the kit only gives back its own.
+
+Example: `apps/replay/src/main.rs`, `App::show` and `App::put_away` in `apps/replay/src/ui/mod.rs`, `apps/replay/src/sys.rs` `show`. Plume Replay is the only one that uses this. Plume Snap draws its window once, out of sight, on purpose: the graphics card is then ready for the first capture.
 
 ## Work on another thread
 

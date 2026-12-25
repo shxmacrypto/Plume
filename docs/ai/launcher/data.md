@@ -60,6 +60,8 @@ All under HKCU. Details and conditions in [internals-uninstall.md](internals-uni
 
 None directly. Writes happen through the programs it runs: `plume-suite.exe --register` (shortcuts, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Plume` with `UninstallString` = `"<dir>\PlumeSetup.exe" --uninstall-all`, `QuietUninstallString`, `DisplayVersion`, `NoModify` = 1, `NoRepair` = 1, `EstimatedSize`…), `plume.exe --register` (browser), `plume-music.exe --register-links` ([../crates/plume-defaults/data.md](../crates/plume-defaults/data.md)), `plume-fex.exe --make-default`.
 
+Plume's programs have no console, so none shows. `cmd` has one: it is started with `NO_WINDOW` (`src/main.rs`), or a terminal window would open on the screen. The tests: [tests.md](tests.md).
+
 ## Build inputs
 
 `payload.bin` and `payload.rs` in cargo's `OUT_DIR` (generated, see [internals-payload.md](internals-payload.md)); `assets/brand/plume-suite.ico`; `assets/fonts/InterVariable.ttf`, `assets/fonts/OFL.txt`.

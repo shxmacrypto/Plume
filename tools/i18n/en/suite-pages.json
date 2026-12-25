@@ -518,6 +518,11 @@
    "fr": "Attend près de l'horloge, verrouillé, pour que la saisie automatique marche."
   },
   {
+   "id": 417,
+   "en": "Waits for a game, to keep its last moments in memory.",
+   "fr": "Attend un jeu, pour garder ses derniers instants en mémoire."
+  },
+  {
    "id": 94,
    "en": "Runs scheduled backups without opening its window.",
    "fr": "Fait les sauvegardes prévues sans ouvrir sa fenêtre."
@@ -596,6 +601,11 @@
    "id": 413,
    "en": "Captures an area of the screen",
    "fr": "Capture une zone de l'écran"
+  },
+  {
+   "id": 418,
+   "en": "Saves the last moments of the game",
+   "fr": "Enregistre les derniers instants du jeu"
   },
   {
    "id": 108,
@@ -1168,9 +1178,19 @@
    "fr": "Vos réglages, raccourcis compris"
   },
   {
+   "id": 421,
+   "en": "Your settings, shortcuts included, and your favourites",
+   "fr": "Vos réglages, raccourcis compris, et vos favoris"
+  },
+  {
    "id": 415,
    "en": "Not your captures: the saved ones are in your Pictures folder, the others stay on this PC",
    "fr": "Pas vos captures : celles que vous avez enregistrées sont dans votre dossier Images, les autres restent sur ce PC"
+  },
+  {
+   "id": 419,
+   "en": "Not your clips: they are ordinary videos in your Videos folder, copy them yourself",
+   "fr": "Pas vos clips : ce sont des vidéos ordinaires dans votre dossier Vidéos, copiez-les vous-même"
   },
   {
    "id": 199,
@@ -2016,6 +2036,11 @@
    "id": 416,
    "en": "Screenshots and video",
    "fr": "Captures et vidéos"
+  },
+  {
+   "id": 420,
+   "en": "Clips of your games",
+   "fr": "Clips de vos jeux"
   },
   {
    "id": 382,

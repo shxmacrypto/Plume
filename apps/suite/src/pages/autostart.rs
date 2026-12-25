@@ -234,11 +234,13 @@ impl Page for Autostart {
             for (k, (l, (_, _, ink, chip, kw, _))) in keys.iter().zip(&texts).enumerate() {
                 let r = at[k].0;
                 let r = r.centered(r.w, 32.0);
-                // the keys in a small frame (its edge in the colour of a conflict)
-                let key = rect(r.x, r.y + 2.0, *kw, 28.0);
-                c.fill_round(key, 8.0, t.fill);
-                c.stroke_round(key, 8.0, ink.unwrap_or(t.ring), 1.0);
-                c.text(chip, key, Font::BodyBold, if l.on { t.t1 } else { t.t3 }, Align::Center);
+                // the keys in a small frame (its edge in the colour of a conflict); none: no frame
+                if !chip.is_empty() {
+                    let key = rect(r.x, r.y + 2.0, *kw, 28.0);
+                    c.fill_round(key, 8.0, t.fill);
+                    c.stroke_round(key, 8.0, ink.unwrap_or(t.ring), 1.0);
+                    c.text(chip, key, Font::BodyBold, if l.on { t.t1 } else { t.t3 }, Align::Center);
+                }
                 let b = Btn::new(button_label(l)).named(rows[k].label);
                 hub.btn(c, rect(r.x + kw + 10.0, r.y, widest, 32.0), &b, Some(Id::Page(KEYS + k as u16)));
             }

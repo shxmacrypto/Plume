@@ -23,7 +23,7 @@ use plume_ui::{
 
 /// The groups of the page: their name and their apps (indexes of [`ALL`]). Together: `apps::SHOWN`.
 pub const GROUPS: [(&str, &[usize]); 4] =
-    [("Every day", &[0, 2, 6, 7, 16, 12, 13, 14]), ("Files", &[1, 5, 15, 11]), ("Sound and pictures", &[4, 8, 20, 17, 18]), ("The PC", &[3, 9, 10, 19])];
+    [("Every day", &[0, 2, 6, 7, 16, 12, 13, 14]), ("Files", &[1, 5, 15, 11]), ("Sound and pictures", &[4, 8, 20, 21, 17, 18]), ("The PC", &[3, 9, 10, 19])];
 
 const TILE_H: f32 = 64.0;
 const GAP: f32 = 10.0;
@@ -55,6 +55,7 @@ pub fn what(app: App) -> &'static str {
         App::Create => tr("Photo editing, design"),
         App::Boost => tr("A faster Windows"),
         App::Snap => tr("Screenshots and video"),
+        App::Replay => tr("Clips of your games"),
     }
 }
 

@@ -19,6 +19,9 @@ Read this before changing the kit or when an app's window behaves oddly: events 
 13. **Setting `PLUME_SUITE_*` after start**: `look::hub` is cached; `look::reload()` is needed.
 14. **Using `T` in an icon path**: unsupported command, the path stops there (debug assert).
 15. **Two icons with the same `name`**: they share the cached geometry of the first one drawn.
+16. **Counting on a timer while a page draws without end** (`cx.animate = true` on every image: a film, a level that moves). Windows hands out `WM_TIMER` only when nothing else waits, `WM_PAINT` included, and here an image always waits: `Event::Timer` may not come for as long as it lasts, and neither do the kit's own timers (tooltips). The kit does nothing about it. Either do the timed work in `paint` from an `Instant`, or let one timer pass before each image, as Plume Replay does in its `WM_PAINT` hook (`apps/replay/src/main.rs`): `PeekMessageW` for `WM_TIMER` only, `DispatchMessageW`, then look whether the window still exists (a timer may have closed it).
+17. **Calling `Window::rest` on a window that is on the screen**: it stays there with its last image. Hide it first.
+18. **Expecting `create_hidden` to open maximised**: `Placement::maximized` is not kept. The app must maximise the window itself when it shows it.
 
 ## Invariants of the kit
 
@@ -56,8 +59,3 @@ Read this before changing the kit or when an app's window behaves oddly: events 
 - `text` sets the alignment on a shared cached `IDWriteTextFormat` at every call: formats are per `Font`, alignment is per call.
 - `shared_pane` does not bend the background: a decision measured (comment cites about 60 MB more GPU memory for Plume Suite's cards).
 - The kit has French comments in older files and English ones in newer files (`today.rs`, `dates.rs`, `glass.rs`): both are current.
-
-## Disagreements with older text
-
-- `crates/plume-ui/README.md` says the kit is used by "Plume FEx, Plume Mail"; all 22 app packages depend on it, `apps/web` included.
-- The module comment of `src/look.rs` lists `PLUME_SUITE_THEME`, `PLUME_SUITE_ACCENT`, `PLUME_SUITE_SCALE` but not `PLUME_SUITE_GLASS`, which `read_hub` also reads.

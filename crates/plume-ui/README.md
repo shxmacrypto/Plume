@@ -1,11 +1,13 @@
 # plume-ui
 
-The interface kit shared by every Plume app (the 22 programs of the suite). It knows nothing about files or
+The interface kit shared by every Plume app (the 23 programs of the suite). It knows nothing about files or
 mail: an app gives it a state to paint and receives events.
 
 - `window`: a frameless window that keeps the real Windows frame (shadow, rounded corners, snapping, the snap
   layouts of Windows 11), events, timers, work handed back from other threads (`Sender`), work done after the
-  current event (`Cx::after`, for anything that opens a menu or a dialog).
+  current event (`Cx::after`, for anything that opens a menu or a dialog). For an app that waits near the clock:
+  `create_hidden` makes the window without showing or drawing it, and `Window::rest` gives back its drawing surface
+  while it is hidden.
 - `canvas`: Direct2D drawing in device-independent pixels; one-line text with an ellipsis, wrapped text, text
   measuring, vector icons, images.
 - `edit`: the text field. A real Windows `EDIT` control placed over the window while the user types (one line,

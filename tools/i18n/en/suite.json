@@ -178,6 +178,13 @@
    "fr": "Capturez une zone de l'écran, dessinez dessus aussitôt, copiez ou enregistrez. Fait aussi des vidéos."
   },
   {
+   "id": 94,
+   "field": "app",
+   "n": 2,
+   "en": "Keeps the last seconds of your game: one key saves a clip to trim and paste. Nothing is sent.",
+   "fr": "Garde les derniers instants de votre jeu : une touche en fait un clip à raccourcir et à coller. Rien n'est envoyé."
+  },
+  {
    "id": 24,
    "field": "installed",
    "n": 0,

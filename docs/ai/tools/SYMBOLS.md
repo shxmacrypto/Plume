@@ -30,11 +30,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 12: def width(t):
 
 ## tools/i18n/common.py
-50: def unescape(s):
-75: def escape(s):
-96: def read(path):
-100: def load(code, app):
-105: def struct_body(text, name):
+51: def unescape(s):
+76: def escape(s):
+97: def read(path):
+101: def load(code, app):
+106: def struct_body(text, name):
 
 ## tools/i18n/extract.py
 14: def old_ids(app, key):
@@ -93,39 +93,39 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 260: def test_it_says_each_program_and_checks_its_version(self):
 
 ## tools/versions.py
-54: class Fail(Exception):
-58: def vtuple(v):
-62: def store_dir():
-68: def workspace_version(text):
-73: def package_version(text, workspace_text):
-84: def without_version(text):
-98: def read(path):
-103: def app_version_now(key):
-107: def set_version(text, new):
-125: def bumped(v, part):
-132: def git(*args, ok_fail=False):
-139: def last_tag():
-147: def at_tag(tag, path):
-151: def changed_since(tag, prefix):
-158: def counts_for_exe(path):
-171: def lock_graph(lock_text):
-181: def closure(graph, root):
-192: def shared_packages():
-207: def survey(since=None):
-258: def without_workspace_version(text):
-272: def mentions(folder, name):
-288: def judge(rows, shared):
-312: def sha256_file(path):
-320: def first_word(path):
-325: def stored(key, version, store=None):
-339: def file_version(path):
-355: def published_sha256(version):
-374: def store_fill(setup, sha=None, store=None, log=print):
-449: def with_mail():
-453: def plan(store=None):
-464: def apps_json(exes, suite):
-482: def opt(args, name):
-491: def main(argv):
+55: class Fail(Exception):
+59: def vtuple(v):
+63: def store_dir():
+69: def workspace_version(text):
+74: def package_version(text, workspace_text):
+85: def without_version(text):
+99: def read(path):
+104: def app_version_now(key):
+108: def set_version(text, new):
+126: def bumped(v, part):
+133: def git(*args, ok_fail=False):
+140: def last_tag():
+148: def at_tag(tag, path):
+152: def changed_since(tag, prefix):
+159: def counts_for_exe(path):
+172: def lock_graph(lock_text):
+182: def closure(graph, root):
+193: def shared_packages():
+208: def survey(since=None):
+259: def without_workspace_version(text):
+273: def mentions(folder, name):
+289: def judge(rows, shared):
+313: def sha256_file(path):
+321: def first_word(path):
+326: def stored(key, version, store=None):
+340: def file_version(path):
+356: def published_sha256(version):
+375: def store_fill(setup, sha=None, store=None, log=print):
+450: def with_mail():
+454: def plan(store=None):
+465: def apps_json(exes, suite):
+483: def opt(args, name):
+492: def main(argv):
 
 ## tools/winget.ps1
 37: function Text([string]$s) { [regex]::Unescape($s) }

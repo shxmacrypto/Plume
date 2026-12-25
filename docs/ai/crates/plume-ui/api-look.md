@@ -38,6 +38,10 @@ Accent (`look::decide_accent`, `look::accent(app_colour)`): Plume Suite's colour
 
 Other items: `look::SCALES` = `[0.9, 1.0, 1.1, 1.25, 1.5]`; `look::SWATCHES` (10 accent colours with English names: Blue `0x2563eb`, Indigo, Purple, Pink, Red, Orange, Amber, Green, Teal, Graphite `0x64748b`; tested: white text readable on each, contrast >= 4.0 on light `bg`, >= 3.0 on dark `bg`, none equal to Plume's blue); `look::clean_scale` (0.899..=1.501 rounded to 0.01, else 1.0); `look::hex(Color)`; `look::contrast(a, b)` (WCAG ratio); `Mode::parse`/`code`, `Accent::parse`/`code`.
 
+Contrast themes of Windows: `look::contrast_theme() -> Option<bool>` (Some: one is on; true: its windows are dark), and `Theme::contrasted(dark, accent)`, plain ground with words and edges that stand out. No app gets them by itself: Plume Replay uses them (`theme_for` in `apps/replay/src/ui/mod.rs`), the others still keep their own greys. Tests: `PLUME_SUITE_CONTRAST` (`dark` | `light`), test-hook builds only.
+
+The small grey words (`t3`) of the light theme are at 3.5:1 on its ground, under the usual 4.5. Plume Replay raises them in its own theme; the kit's value is unchanged, so that the other apps look as published.
+
 Test overrides (read in `read_hub`, over the file): `PLUME_SUITE_THEME` (`light` | `dark`; other values ignored), `PLUME_SUITE_ACCENT` (`#rrggbb` | `windows` | anything else = default), `PLUME_SUITE_SCALE` (number, cleaned), `PLUME_SUITE_GLASS` (`1` on, anything else off).
 
 ## Interface size (zoom)

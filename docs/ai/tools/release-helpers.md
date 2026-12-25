@@ -37,7 +37,7 @@ Writes the four winget manifests of a version, for a pull request to `microsoft/
 
 ## `tools/icon_res.rs` (`embed_icon`)
 
-Not a program: a file `include!`d by every `build.rs` (21 apps and `launcher/build.rs`). `embed_icon(ico, description, file_name)` writes `app.manifest`, `icon.rc` and an identity preprocessor `pp.bat` into `OUT_DIR`, runs `windres`, and links `icon.o`. Resource contents, version source (`CARGO_PKG_VERSION`) and what a `windres` failure does (stops a `PLUME_RELEASE` build, warns otherwise): `docs/ai/global/build.md`. A change to this file is listed by `tools/versions.py check` as a shared change used by every app.
+Not a program: a file `include!`d by every `build.rs` (23 programs and `launcher/build.rs`). `embed_icon(ico, description, file_name)` writes `app.manifest`, `icon.rc` and an identity preprocessor `pp.bat` into `OUT_DIR`, runs `windres`, and links `icon.o`. Resource contents, version source (`CARGO_PKG_VERSION`) and what a `windres` failure does (stops a `PLUME_RELEASE` build, warns otherwise): `docs/ai/global/build.md`. A change to this file is listed by `tools/versions.py check` as a shared change used by every app.
 
 ## `tools/ai_docs.py`
 

@@ -21,7 +21,7 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const FORMAT: u64 = 1;
 
 /// The apps a release can name: key (the installer's `--install music`) and program.
-pub const KEYS: [(&str, &str); 21] = [
+pub const KEYS: [(&str, &str); 22] = [
     ("web", "plume.exe"),
     ("fex", "plume-fex.exe"),
     ("mail", "plume-mail.exe"),
@@ -43,6 +43,7 @@ pub const KEYS: [(&str, &str); 21] = [
     ("create", "plume-create.exe"),
     ("boost", "plume-boost.exe"),
     ("snap", "plume-snap.exe"),
+    ("replay", "plume-replay.exe"),
 ];
 
 /// The app whose program has this file name (`plume-fex.exe`: fex; any case). None for anything else.

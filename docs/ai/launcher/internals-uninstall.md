@@ -1,7 +1,7 @@
 # launcher (installer): uninstall, and what each app is asked to undo
 Read this when you change how an app is removed, add an app that changes Windows (startup, file types, shell menus), or debug something left behind after removal.
 
-Code: `launcher/src/main.rs`, functions `uninstall`, `uninstall_all`, `cleanups`, `start_cleanup`, `fex_cleanup`, `defaults_cleanup`, `notepad_off`, `notepad_replaced`, `shared_loader`. Data stays (everything under `%LOCALAPPDATA%\Plume\<App>`), except the two folders named below.
+Code: `launcher/src/main.rs`, functions `uninstall`, `uninstall_all`, `cleanups`, `start_cleanup`, `fex_cleanup`, `defaults_cleanup`, `notepad_off`, `notepad_replaced`, `shared_loader`. Data stays (everything under `%LOCALAPPDATA%\Plume\<App>`), except the two folders named below and what Plume Replay's own switch deletes (its row).
 
 ## What each app is asked to undo (`ONES[i].unregister`, `DEFAULTS`)
 
@@ -19,6 +19,7 @@ Code: `launcher/src/main.rs`, functions `uninstall`, `uninstall_all`, `cleanups`
 | `backup`, `clipboard`, `calendar` | `plume-<key>.exe` | `--unregister` | no | Run value |
 | `notepad` | `plume-notepad.exe` | `--unregister` | yes | `defaults_cleanup` + Run value; guarded by the Notepad rule below |
 | `snap` | `plume-snap.exe` | `--unregister`: gives Print Screen back to Windows as it was, removes the Run value, quits the one that runs | no | Run value |
+| `replay` | `plume-replay.exe` | `--unregister`: removes the Run value, asks the one that runs to quit and waits up to 5 s for it, then deletes `thumbs` and `copies` in its data folder (small pictures, copies made to be pasted) | no | Run value |
 | `boost` | `plume-boost.exe` | `--undo-all` (puts back every Windows setting it changed) | no | Run value |
 
 What each app's own switch does is in that app's `interfaces.md`.

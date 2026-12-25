@@ -2,6 +2,20 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 2.3.0 - 2026-12-25
+
+**Une nouvelle application, Plume Replay : une touche, et vous gardez ce qui vient de se passer dans votre jeu.** Avec elle, Plume Suite compte maintenant 22 applications. Les autres ne changent pas avec cette mise à jour.
+
+### Nouvelle application : Plume Replay
+- **Alt+F8 enregistre la dernière minute de votre jeu dans un clip.** Ou les 15 ou 30 dernières secondes, 2 ou 5 minutes, avec la touche ou le bouton de souris de votre choix. Un petit son dit que c'est fait.
+- **Rien à régler pour chaque jeu.** Plume Replay repère vos jeux tout seul, qu'ils viennent de Steam, d'Epic Games, de GOG, de Riot, de Xbox ou d'une autre boutique. S'il n'est pas sûr, il demande une fois.
+- **Fait pour ralentir le jeu le moins possible.** C'est la partie vidéo de la carte graphique qui encode, et les derniers instants restent en mémoire : rien du jeu n'est écrit sur le disque tant que vous n'enregistrez pas un clip. Rien n'est ajouté dans le jeu, et sans jeu ouvert, rien n'est capturé (sauf si vous choisissez de garder l'écran principal). Les réglages montrent en direct ce que Plume Replay prend à votre PC.
+- **Coupez et copiez dans la même fenêtre, puis collez où vous voulez.** Gardez seulement le bon passage sans perdre en qualité, copiez-le à moins de 20 Mo (la limite d'un compte Discord gratuit ; l'image est allégée si besoin), ou faites-en un clip vertical pour téléphone. L'original ne change jamais.
+- **Vos clips sont de simples fichiers MP4**, un dossier par jeu dans vos vidéos. Pas de compte, rien ne part en ligne. Plume Replay ne supprime jamais un clip de lui-même, et ceux que vous supprimez vont à la Corbeille.
+- **Votre micro est coupé tant que vous ne l'activez pas.** Il peut aussi avoir sa propre piste, pour un logiciel de montage.
+- Il n'enregistre pas une soirée entière, ne diffuse pas en direct et ne fait pas de clips tout seul.
+- Pour l'instant, il n'a été essayé que sur Windows 11 avec une carte graphique Intel. Si quelque chose ne va pas avec une carte NVIDIA ou AMD, un écran HDR ou Windows 10, dites-le-nous avec *Signaler un problème* dans Plume Suite.
+
 ## 2.2.0 - 2026-12-23
 
 ### Plume Music

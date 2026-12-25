@@ -3563,7 +3563,7 @@
   {
    "id": 745,
    "en": "bytes sent anywhere",
-   "fr": "octet envoyé nulle part",
+   "fr": "octet envoyé hors de votre PC",
    "field": "html"
   },
   {
@@ -9240,6 +9240,570 @@
    "id": 2079,
    "en": "YouTube Music (search, artist pages), YouTube for the sound and the music videos, with an anonymous visitor number it gives and that stays on your PC for 5 hours at most, and for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. With <i>Settings › Phone</i> on, the songs a linked phone asks for go to it directly or, away from home, through Plume's relay, sealed so that it cannot read them. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
    "fr": "YouTube Music (recherche, pages d'artiste), YouTube pour le son et les clips, avec un numéro de visiteur anonyme qu'il donne et qui reste sur votre PC 5 heures au plus, et pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Réglages › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Avec <i>Réglages › Téléphone</i> activé, les titres qu'un téléphone associé demande lui sont envoyés directement ou, hors de chez vous, par le relais de Plume, scellés pour qu'il ne puisse pas les lire. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
+   "field": "html"
+  },
+  {
+   "id": 2080,
+   "en": "Plume Suite is 22 ultra-light apps for Windows, written in Rust: a browser, a file explorer, a music player, a password vault and more. Free, open source.",
+   "fr": "Plume Suite : 22 applications ultra-légères pour Windows, écrites en Rust. Navigateur, explorateur, lecteur de musique, coffre de mots de passe. Gratuites.",
+   "field": "text"
+  },
+  {
+   "id": 2081,
+   "en": "Press a key, keep what just happened in your game.",
+   "fr": "Une touche, et vous gardez ce qui vient de se passer dans votre jeu.",
+   "field": "html"
+  },
+  {
+   "id": 2082,
+   "en": "Plume Suite {v}: a new app for your game clips, Plume Replay",
+   "fr": "Plume Suite {v} : une nouvelle appli pour vos clips de jeu, Plume Replay",
+   "field": "html"
+  },
+  {
+   "id": 2083,
+   "en": "A browser, a file explorer, a music player, your mail, a password vault, files between PC and phone, and 16 more. Native Windows apps written in Rust that open instantly and keep your data on your PC.",
+   "fr": "Un navigateur, un explorateur de fichiers, un lecteur de musique, vos e-mails, un coffre de mots de passe, vos fichiers entre PC et téléphone, et 16 autres. Des applis Windows natives écrites en Rust, qui s'ouvrent tout de suite et gardent vos données sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2084,
+   "en": "22 apps",
+   "fr": "22 applis",
+   "field": "html"
+  },
+  {
+   "id": 2085,
+   "en": "49&nbsp;MB",
+   "fr": "49 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2086,
+   "en": "Plume Replay keeps the last moments of your game, and one key makes a clip of them. Plume Music starts songs in under a second, most of the time, and plays them all at the same level. And since 2.0.0, every app has a new look, Plume Web blocks ads by itself and Plume Suite updates each app on its own. The installer weighs only {size}.",
+   "fr": "Plume Replay garde les derniers instants de votre jeu, et une touche en fait un clip. Plume Music démarre les titres en moins d'une seconde, la plupart du temps, et les joue tous au même niveau. Et depuis la 2.0.0, chaque application a une nouvelle apparence, Plume Web bloque les pubs tout seul et Plume Suite met à jour chaque application séparément. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 2087,
+   "en": "The clips of Plume Replay, by day and by game.",
+   "fr": "Les clips de Plume Replay, par jour et par jeu.",
+   "field": "text"
+  },
+  {
+   "id": 2088,
+   "en": "A new app: Plume Replay",
+   "fr": "Une nouvelle application : Plume Replay",
+   "field": "html"
+  },
+  {
+   "id": 2089,
+   "en": "Press Alt+F8 and the last minute of your game is a clip: cut it, copy it and paste it to your friends, in one window. Plume Replay notices your games by itself, the graphics card does the encoding, and nothing is written to the disk until you save.",
+   "fr": "Appuyez sur Alt+F8 et la dernière minute de votre jeu devient un clip : coupez-le, copiez-le et collez-le à vos amis, dans une seule fenêtre. Plume Replay repère vos jeux tout seul, la carte graphique encode, et rien n'est écrit sur le disque tant que vous n'enregistrez pas.",
+   "field": "html"
+  },
+  {
+   "id": 2090,
+   "en": "It just happened.<br><em>It's a clip.</em>",
+   "fr": "Ça vient d'arriver.<br><em>C'est un clip.</em>",
+   "field": "html"
+  },
+  {
+   "id": 2091,
+   "en": "Alt+F8 saves the last minute of your game, ready to cut and send to your friends.",
+   "fr": "Alt+F8 enregistre la dernière minute de votre jeu, prête à couper et à envoyer à vos amis.",
+   "field": "html"
+  },
+  {
+   "id": 2092,
+   "en": "A clip in Plume Replay, with the part to keep on its timeline.",
+   "fr": "Un clip dans Plume Replay, avec le passage à garder sur sa ligne de temps.",
+   "field": "text"
+  },
+  {
+   "id": 2093,
+   "en": "for all 22 apps and Plume Suite, together.",
+   "fr": "pour les 22 applis et Plume Suite, ensemble.",
+   "field": "html"
+  },
+  {
+   "id": 2094,
+   "en": "1.7 MB",
+   "fr": "1,7 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2095,
+   "en": "A family of 22 small Windows apps that share one look and one way of working, from a browser and a file explorer to a music player, a password vault and files between your PC and your phone. They are written in Rust, free and open source.",
+   "fr": "Une famille de 22 petites applications Windows qui partagent le même style et les mêmes habitudes, d'un navigateur et d'un explorateur à un lecteur de musique, un coffre de mots de passe et vos fichiers entre PC et téléphone. Elles sont écrites en Rust, gratuites et open source.",
+   "field": "html"
+  },
+  {
+   "id": 2096,
+   "en": "Plume Replay — press a key, keep what just happened",
+   "fr": "Plume Replay — une touche, et vous gardez ce qui vient de se passer",
+   "field": "text"
+  },
+  {
+   "id": 2097,
+   "en": "Plume Replay keeps the last moments of your game in memory. One key saves them as a clip, ready to cut and send to your friends. Light, free, open source.",
+   "fr": "Plume Replay garde en mémoire les derniers instants de votre jeu. Une touche en fait un clip, prêt à couper et à envoyer à vos amis. Léger, gratuit et open source.",
+   "field": "text"
+  },
+  {
+   "id": 2098,
+   "en": "Game clips, without the weight",
+   "fr": "Des clips de jeu, sans le poids",
+   "field": "html"
+  },
+  {
+   "id": 2099,
+   "en": "Press a key.<br><span class=\"grad\">Keep what just happened.</span>",
+   "fr": "Une touche.<br><span class=\"grad\">Et c'est gardé.</span>",
+   "field": "html"
+  },
+  {
+   "id": 2100,
+   "en": "While you play, Plume Replay keeps the last moments in memory. Something worth showing just happened? Press Alt+F8: the last minute is now a clip, ready to cut, copy and send to your friends.",
+   "fr": "Pendant que vous jouez, Plume Replay garde les derniers instants en mémoire. Il vient de se passer quelque chose ? Appuyez sur Alt+F8 : la dernière minute devient un clip, prêt à couper, à copier et à envoyer à vos amis.",
+   "field": "html"
+  },
+  {
+   "id": 2101,
+   "en": "Plume Replay: its main window.",
+   "fr": "Plume Replay : sa fenêtre principale.",
+   "field": "text"
+  },
+  {
+   "id": 2102,
+   "en": "or another key, or a mouse button",
+   "fr": "ou une autre touche, ou un bouton de souris",
+   "field": "html"
+  },
+  {
+   "id": 2103,
+   "en": "Easy on the game",
+   "fr": "Léger pour le jeu",
+   "field": "html"
+  },
+  {
+   "id": 2104,
+   "en": "the graphics card encodes",
+   "fr": "la carte graphique encode",
+   "field": "html"
+  },
+  {
+   "id": 2105,
+   "en": "Stays on your PC",
+   "fr": "Reste sur votre PC",
+   "field": "html"
+  },
+  {
+   "id": 2106,
+   "en": "no account, nothing online",
+   "fr": "sans compte, rien en ligne",
+   "field": "html"
+  },
+  {
+   "id": 2107,
+   "en": "1.7&nbsp;MB",
+   "fr": "1,7&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2108,
+   "en": "of your game at most, 1 min at first",
+   "fr": "de votre jeu au plus, 1 min par défaut",
+   "field": "html"
+  },
+  {
+   "id": 2109,
+   "en": "bytes of the game on the disk until you save",
+   "fr": "octet du jeu sur le disque tant que vous n'enregistrez pas",
+   "field": "html"
+  },
+  {
+   "id": 2110,
+   "en": "Cut it on the spot",
+   "fr": "Coupez sur place",
+   "field": "html"
+  },
+  {
+   "id": 2111,
+   "en": "Play the clip, drag both ends to keep the part that counts, and save it as a new clip at once. Nothing is encoded again, so nothing is lost, and the original never changes.",
+   "fr": "Lisez le clip, tirez les deux bouts pour garder le bon passage, et enregistrez-le aussitôt comme un nouveau clip. Rien n'est encodé une deuxième fois, donc rien n'est perdu, et l'original ne change jamais.",
+   "field": "html"
+  },
+  {
+   "id": 2112,
+   "en": "Ready to paste, ready for phones",
+   "fr": "Prêt à coller, prêt pour les téléphones",
+   "field": "html"
+  },
+  {
+   "id": 2113,
+   "en": "Copy a clip under 20 MB, the limit of a free Discord account, and paste it. Or choose what a tall picture shows, and save a clip for phones.",
+   "fr": "Copiez un clip à moins de 20 Mo, la limite d'un compte Discord gratuit, et collez-le. Ou choisissez ce que montre une image verticale, et enregistrez un clip pour téléphone.",
+   "field": "html"
+  },
+  {
+   "id": 2114,
+   "en": "See what it costs",
+   "fr": "Voyez ce qu'il prend à votre PC",
+   "field": "html"
+  },
+  {
+   "id": 2115,
+   "en": "The video part of your graphics card does the encoding, and the last moments stay in memory. The settings show what Plume Replay takes from the processor, the graphics card and the memory of your PC, measured as you play.",
+   "fr": "C'est la partie vidéo de votre carte graphique qui encode, et les derniers instants restent en mémoire. Les réglages montrent ce que Plume Replay prend au processeur, à la carte graphique et à la mémoire de votre PC, mesuré pendant que vous jouez.",
+   "field": "html"
+  },
+  {
+   "id": 2116,
+   "en": "You decide what is kept",
+   "fr": "C'est vous qui décidez",
+   "field": "html"
+  },
+  {
+   "id": 2117,
+   "en": "Nothing is captured before you agree, nor when no game runs. Your microphone is off until you turn it on. On Windows 11, only the window of the game is captured: a message that comes over it is not in the clip.",
+   "fr": "Rien n'est capturé avant votre accord, ni quand aucun jeu n'est ouvert. Votre micro est coupé tant que vous ne l'activez pas. Sur Windows 11, seule la fenêtre du jeu est capturée : un message qui passe devant n'est pas dans le clip.",
+   "field": "html"
+  },
+  {
+   "id": 2118,
+   "en": "Your games, noticed",
+   "fr": "Vos jeux, repérés",
+   "field": "html"
+  },
+  {
+   "id": 2119,
+   "en": "From Steam, Epic Games, GOG, Ubisoft, EA, Rockstar, Battle.net, Riot and Xbox. When it is not sure, it asks once.",
+   "fr": "De Steam, Epic Games, GOG, Ubisoft, EA, Rockstar, Battle.net, Riot et Xbox. S'il n'est pas sûr, il demande une fois.",
+   "field": "html"
+  },
+  {
+   "id": 2120,
+   "en": "Too late? Not yet",
+   "fr": "Trop tard ? Pas encore",
+   "field": "html"
+  },
+  {
+   "id": 2121,
+   "en": "A game you have just closed can still be saved for three minutes.",
+   "fr": "Un jeu que vous venez de fermer peut encore être enregistré pendant trois minutes.",
+   "field": "html"
+  },
+  {
+   "id": 2122,
+   "en": "The sound you want",
+   "fr": "Le son que vous voulez",
+   "field": "html"
+  },
+  {
+   "id": 2123,
+   "en": "Everything the PC plays, the game only, or nothing. Your microphone can have a track of its own, for a video editor.",
+   "fr": "Tout ce que joue le PC, le jeu seul, ou rien. Votre micro peut avoir sa propre piste, pour un logiciel de montage.",
+   "field": "html"
+  },
+  {
+   "id": 2124,
+   "en": "Ordinary files",
+   "fr": "De simples fichiers",
+   "field": "html"
+  },
+  {
+   "id": 2125,
+   "en": "MP4 files that any player opens, one folder per game. Drag them out of the window, or open them in Plume Cut.",
+   "fr": "Des fichiers MP4 que tout lecteur ouvre, un dossier par jeu. Glissez-les hors de la fenêtre, ou ouvrez-les dans Plume Cut.",
+   "field": "html"
+  },
+  {
+   "id": 2126,
+   "en": "Easy to find again",
+   "fr": "Faciles à retrouver",
+   "field": "html"
+  },
+  {
+   "id": 2127,
+   "en": "By day and by game, with favorites and a search.",
+   "fr": "Par jour et par jeu, avec des favoris et une recherche.",
+   "field": "html"
+  },
+  {
+   "id": 2128,
+   "en": "Nothing deleted behind your back",
+   "fr": "Rien de supprimé dans votre dos",
+   "field": "html"
+  },
+  {
+   "id": 2129,
+   "en": "Plume Replay never deletes a clip by itself, and the ones you delete go to the Recycle Bin.",
+   "fr": "Plume Replay ne supprime jamais un clip de lui-même, et ceux que vous supprimez vont à la Corbeille.",
+   "field": "html"
+  },
+  {
+   "id": 2130,
+   "en": "Also: from 15 seconds to 5 minutes, three qualities, up to 1440p or as the game, 30 or 60 frames per second, full screen, frame by frame, light or dark, eleven languages.",
+   "fr": "Et aussi : de 15 secondes à 5 minutes, trois qualités, jusqu'à 1440p ou comme le jeu, 30 ou 60 images par seconde, plein écran, image par image, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2131,
+   "en": "Your clips, by day and by game.",
+   "fr": "Vos clips, par jour et par jeu.",
+   "field": "html"
+  },
+  {
+   "id": 2132,
+   "en": "A clip, and the part to keep.",
+   "fr": "Un clip, et le passage à garder.",
+   "field": "html"
+  },
+  {
+   "id": 2133,
+   "en": "The same clip for phones.",
+   "fr": "Le même clip pour téléphone.",
+   "field": "html"
+  },
+  {
+   "id": 2134,
+   "en": "The settings: length, key, picture and sound.",
+   "fr": "Les réglages : durée, touche, image et son.",
+   "field": "html"
+  },
+  {
+   "id": 2135,
+   "en": "Plume Replay is young. Here is what it does not do today.",
+   "fr": "Plume Replay est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
+   "field": "html"
+  },
+  {
+   "id": 2136,
+   "en": "<b>No recording of a whole evening</b> and no streaming: Plume Replay keeps the last moments, 5 minutes at most.",
+   "fr": "<b>Pas d'enregistrement d'une soirée entière</b> ni de diffusion en direct : Plume Replay garde les derniers instants, 5 minutes au plus.",
+   "field": "html"
+  },
+  {
+   "id": 2137,
+   "en": "<b>No clips made by themselves</b>: you press the key.",
+   "fr": "<b>Pas de clips faits tout seuls</b> : c'est vous qui appuyez sur la touche.",
+   "field": "html"
+  },
+  {
+   "id": 2138,
+   "en": "<b>Not tried on every PC</b>: so far, on Windows 11 with an Intel graphics card. It needs a graphics card that can encode video, as nearly all can. NVIDIA and AMD cards, HDR screens and Windows 10 use the same code: tell us if something is wrong.",
+   "fr": "<b>Pas essayé sur tous les PC</b> : pour l'instant, sur Windows 11 avec une carte graphique Intel. Il faut une carte graphique qui sait encoder la vidéo, comme presque toutes. Les cartes NVIDIA et AMD, les écrans HDR et Windows 10 passent par le même code : dites-nous si quelque chose ne va pas.",
+   "field": "html"
+  },
+  {
+   "id": 2139,
+   "en": "Plume Replay for Windows",
+   "fr": "Plume Replay pour Windows",
+   "field": "html"
+  },
+  {
+   "id": 2140,
+   "en": "Run it: Plume Suite opens. Click Install next to Plume Replay. No admin rights needed.",
+   "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Replay. Sans droits administrateur.",
+   "field": "html"
+  },
+  {
+   "id": 2141,
+   "en": "Does it slow my game down?",
+   "fr": "Est-ce qu'il ralentit mon jeu ?",
+   "field": "html"
+  },
+  {
+   "id": 2142,
+   "en": "Any capture takes a little, and how much depends on the PC and the game. Plume Replay is made to take as little as it can: the video part of the graphics card encodes, nothing of the game is written to the disk while you play, and nothing is captured when no game runs. Its settings show what it costs on your PC.",
+   "fr": "Toute capture prend un peu, et combien dépend du PC et du jeu. Plume Replay est fait pour prendre le moins possible : c'est la partie vidéo de la carte graphique qui encode, rien du jeu n'est écrit sur le disque pendant que vous jouez, et rien n'est capturé quand aucun jeu n'est ouvert. Ses réglages montrent ce qu'il coûte sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2143,
+   "en": "Does it touch the game?",
+   "fr": "Est-ce qu'il touche au jeu ?",
+   "field": "html"
+  },
+  {
+   "id": 2144,
+   "en": "No. It puts nothing in the game and never reads its memory: it asks Windows for the picture of its window. We cannot speak for every anti-cheat, but Plume Replay leaves nothing in the game.",
+   "fr": "Non. Il n'ajoute rien dans le jeu et ne lit jamais sa mémoire : il demande à Windows l'image de sa fenêtre. Nous ne pouvons pas parler au nom de tous les anti-triche, mais Plume Replay ne laisse rien dans le jeu.",
+   "field": "html"
+  },
+  {
+   "id": 2145,
+   "en": "How much memory does it take?",
+   "fr": "Combien de mémoire prend-il ?",
+   "field": "html"
+  },
+  {
+   "id": 2146,
+   "en": "About 145 MB for one minute in 1080p at 60 frames per second and normal quality, plus what the program needs to work. The settings show the figure for your choice.",
+   "fr": "Environ 145 Mo pour une minute en 1080p à 60 images par seconde et en qualité normale, en plus de ce qu'il faut au programme pour travailler. Les réglages montrent le chiffre pour votre choix.",
+   "field": "html"
+  },
+  {
+   "id": 2147,
+   "en": "The picture of my game is black. Why?",
+   "fr": "L'image de mon jeu est noire. Pourquoi ?",
+   "field": "html"
+  },
+  {
+   "id": 2148,
+   "en": "Choose the borderless window mode in the video settings of the game: it solves most cases. A few games forbid being captured, and Plume Replay does not look for a way around.",
+   "fr": "Choisissez le mode fenêtré sans bordure dans les réglages vidéo du jeu : cela règle la plupart des cas. Quelques jeux interdisent la capture, et Plume Replay ne cherche pas à contourner.",
+   "field": "html"
+  },
+  {
+   "id": 2149,
+   "en": "Press Alt+F8 and the last minute of your game is a clip: cut it and copy it in one window, then paste it where you like. Plume Replay notices your games by itself, the graphics card does the encoding, and nothing of the game is written to the disk until you save.",
+   "fr": "Appuyez sur Alt+F8 et la dernière minute de votre jeu devient un clip : coupez-le et copiez-le dans la même fenêtre, puis collez-le où vous voulez. Plume Replay repère vos jeux tout seul, la carte graphique encode, et rien du jeu n'est écrit sur le disque tant que vous n'enregistrez pas.",
+   "field": "html"
+  },
+  {
+   "id": 2150,
+   "en": "Freeze the screen, draw on it",
+   "fr": "Figez l'écran, dessinez dessus",
+   "field": "html"
+  },
+  {
+   "id": 2151,
+   "en": "Drop a video, a song or a picture, pick what you want among the choices that fit it, and it's converted next to the original. Videos fit under 10, 25 or 50 MB for Discord, in two passes, phones get a file they play, and nothing is ever overwritten.",
+   "fr": "Déposez une vidéo, un son ou une image, choisissez parmi ce qui lui convient, et il est converti à côté de l'original. Les vidéos passent sous 10, 25 ou 50 Mo pour Discord, en deux passes, les téléphones reçoivent un fichier qu'ils lisent, et rien n'est jamais écrasé.",
+   "field": "html"
+  },
+  {
+   "id": 2152,
+   "en": "for Discord, in two passes",
+   "fr": "pour Discord, en deux passes",
+   "field": "html"
+  },
+  {
+   "id": 2153,
+   "en": "sizes for Discord: 10, 25, 50 MB",
+   "fr": "tailles pour Discord : 10, 25, 50 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2154,
+   "en": "5 min",
+   "fr": "5&nbsp;min",
+   "field": "html"
+  },
+  {
+   "id": 2155,
+   "en": "Play the clip, drag both ends to keep the part that counts (the start moves about a second at a time), and save it as a new clip at once. Nothing is encoded again, so nothing is lost, and the original never changes.",
+   "fr": "Regardez le clip, tirez les deux bords pour garder le bon passage (le début avance d'environ une seconde à la fois), et enregistrez-le aussitôt comme un nouveau clip. Rien n'est encodé une deuxième fois, donc rien n'est perdu, et l'original ne change jamais.",
+   "field": "html"
+  },
+  {
+   "id": 2156,
+   "en": "Copy a clip under 20 MB, the limit of a free Discord account, and paste it: the picture is made lighter when it has to be, and a very long clip has to be cut first. Or frame what matters in a vertical picture, and save a clip for phones.",
+   "fr": "Copiez un clip à moins de 20 Mo, la limite d'un compte Discord gratuit, et collez-le : l'image est allégée s'il le faut, et un très long clip doit d'abord être raccourci. Ou cadrez l'essentiel dans une image verticale, et enregistrez un clip pour téléphone.",
+   "field": "html"
+  },
+  {
+   "id": 2157,
+   "en": "The video part of your graphics card does the encoding, and the last moments stay in memory. The settings show, live, what Plume Replay takes from the processor, the graphics card and the memory of your PC.",
+   "fr": "C'est la partie vidéo de votre carte graphique qui encode, et les derniers instants restent en mémoire. Les réglages montrent en direct ce que Plume Replay prend au processeur, à la carte graphique et à la mémoire de votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2158,
+   "en": "Nothing is captured before you agree, nor when no game runs, unless you ask for the screen. Your microphone is off until you turn it on. On Windows 11, the picture is the one of the game's window: a notification over it is not in the clip, except with some games that can only be taken from the screen.",
+   "fr": "Rien n'est capturé avant votre accord, ni quand aucun jeu n'est ouvert, sauf si vous demandez l'écran. Votre micro est coupé tant que vous ne l'activez pas. Sur Windows 11, c'est l'image de la fenêtre du jeu qui est gardée : une notification qui passe devant n'est pas dans le clip, sauf avec certains jeux qu'il faut prendre à l'écran.",
+   "field": "html"
+  },
+  {
+   "id": 2159,
+   "en": "The last moments of a game you have just closed can still be saved for three minutes, as long as no other one opens.",
+   "fr": "Pendant trois minutes, vous pouvez encore enregistrer les derniers instants d'un jeu que vous venez de fermer, tant qu'aucun autre ne s'ouvre.",
+   "field": "html"
+  },
+  {
+   "id": 2160,
+   "en": "At first, everything the PC plays, the voices of a call included. Or the game only, or nothing. Your microphone can also have a track of its own, for a video editor.",
+   "fr": "Au départ, tout ce que joue le PC, y compris les voix d'un appel. Ou le jeu seul, ou rien. Votre micro peut aussi avoir sa propre piste, pour un logiciel de montage.",
+   "field": "html"
+  },
+  {
+   "id": 2161,
+   "en": "Also: from 15 seconds to 5 minutes, three qualities, up to 1440p or the same as the game, 30 or 60 frames per second, full screen, frame by frame, light or dark, eleven languages.",
+   "fr": "Et aussi : de 15 secondes à 5 minutes, trois qualités, jusqu'à 1440p ou comme le jeu, 30 ou 60 images par seconde, plein écran, image par image, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2162,
+   "en": "<b>Not tried on every PC</b>: so far, only on Windows 11 with an Intel graphics card. It needs a graphics card that can encode video, as nearly all can. NVIDIA and AMD cards go through the same code; HDR screens and Windows 10 go through parts that were never tried on a real one. Tell us if something is wrong.",
+   "fr": "<b>Pas essayé sur tous les PC</b> : pour l'instant, seulement sur Windows 11 avec une carte graphique Intel. Il faut une carte graphique qui sait encoder la vidéo, ce que presque toutes savent faire. Les cartes NVIDIA et AMD passent par le même code ; les écrans HDR et Windows 10 passent par des parties jamais essayées en vrai. Dites-nous si quelque chose ne va pas.",
+   "field": "html"
+  },
+  {
+   "id": 2163,
+   "en": "<b>Less on an older Windows</b>: on Windows 10, a message that comes over the game can be in the clip, and before Windows 11 24H2 the sound of the game alone may crackle after a while.",
+   "fr": "<b>Moins bien sur un Windows plus ancien</b> : sur Windows 10, un message qui passe devant le jeu peut être dans le clip, et avant Windows 11 24H2 le son du jeu seul peut grésiller au bout d'un moment.",
+   "field": "html"
+  },
+  {
+   "id": 2164,
+   "en": "A little, like any capture: how much depends on the PC and the game. Plume Replay is made to take as little as it can: the video part of the graphics card encodes, nothing of the game is written to the disk until you save a clip, and nothing is captured when no game runs, unless you ask for the screen. Its settings show what it costs on your PC.",
+   "fr": "Un peu, comme toute capture, plus ou moins selon le PC et le jeu. Plume Replay est fait pour ralentir votre jeu le moins possible : c'est la partie vidéo de la carte graphique qui encode, rien du jeu n'est écrit sur le disque tant que vous n'enregistrez pas de clip, et rien n'est capturé quand aucun jeu n'est ouvert, sauf si vous demandez l'écran. Ses réglages montrent ce qu'il prend à votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2165,
+   "en": "No. It puts nothing in the game and never reads its memory: it only asks Windows for the picture. We cannot speak for every anti-cheat, but Plume Replay leaves nothing in the game.",
+   "fr": "Non. Il n'ajoute rien dans le jeu et ne lit jamais sa mémoire : il demande seulement l'image à Windows. Nous ne pouvons pas parler au nom de tous les anti-triche, mais Plume Replay ne laisse rien dans le jeu.",
+   "field": "html"
+  },
+  {
+   "id": 2166,
+   "en": "About 144 MB for one minute in 1080p at 60 frames per second and normal quality, and about as much again for the program itself while it captures. With no game and its window closed, a few megabytes. The settings show the figure for your choice, and what it takes in all.",
+   "fr": "Environ 144 Mo pour une minute en 1080p à 60 images par seconde et en qualité normale, et à peu près autant pour le programme lui-même pendant qu'il capture. Sans jeu et fenêtre fermée, quelques mégaoctets. Les réglages montrent le chiffre pour votre choix, et ce qu'il prend en tout.",
+   "field": "html"
+  },
+  {
+   "id": 2167,
+   "en": "Choose the borderless window mode in the video settings of the game: it solves most cases. A few games forbid being captured: they stay black.",
+   "fr": "Choisissez le mode fenêtré sans bordure dans les réglages vidéo du jeu : cela règle la plupart des cas. Quelques jeux interdisent la capture : ils restent noirs.",
+   "field": "html"
+  },
+  {
+   "id": 2168,
+   "en": "Nothing: Plume Replay makes no connection at all. Your clips go to your Videos folder: if OneDrive or another program copies that folder online, choose another one in the settings.",
+   "fr": "Rien : Plume Replay n'ouvre aucune connexion. Vos clips vont dans votre dossier Vidéos : si OneDrive ou un autre programme copie ce dossier en ligne, choisissez-en un autre dans les réglages.",
+   "field": "html"
+  },
+  {
+   "id": 2169,
+   "en": "2.0 MB",
+   "fr": "2,0 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2170,
+   "en": "One file: PlumeSetup.exe (13.5&nbsp;MB).",
+   "fr": "Un seul fichier : PlumeSetup.exe (13,5 Mo).",
+   "field": "html"
+  },
+  {
+   "id": 2171,
+   "en": "2.0&nbsp;MB",
+   "fr": "2,0&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2172,
+   "en": "The picture of my game is black, or stands still. Why?",
+   "fr": "L'image de mon jeu est noire, ou figée. Pourquoi ?",
+   "field": "html"
+  },
+  {
+   "id": 2173,
+   "en": "Choose the borderless window mode in the video settings of the game: it solves most cases. Since Windows 11 24H2, games drawn with OpenGL that take the whole screen, such as Minecraft Java with F11, may give a picture that stands still: play them in a window. A few games forbid being captured: they stay black.",
+   "fr": "Choisissez le mode fenêtré sans bordure dans les réglages vidéo du jeu : cela règle la plupart des cas. Depuis Windows 11 24H2, les jeux OpenGL qui prennent tout l'écran, comme Minecraft Java avec F11, peuvent donner une image figée : jouez-y dans une fenêtre. Quelques jeux interdisent la capture : ils restent noirs.",
    "field": "html"
   }
  ]
